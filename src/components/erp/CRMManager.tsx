@@ -381,12 +381,29 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
     const file = e.target.files?.[0];
     if (!file) return;
 
+    const lowerName = file.name.toLowerCase();
+    if (lowerName.endsWith('.xlsx') || lowerName.endsWith('.xls')) {
+      e.target.value = '';
+      onShowToast(
+        'Vui lòng lưu bảng tính dưới định dạng .csv (UTF-8) hoặc tải File Mẫu .csv chuẩn của hệ thống để nhập dữ liệu chính xác!',
+        'error'
+      );
+      return;
+    }
+
     setUploadedFileName(file.name);
     const reader = new FileReader();
 
     reader.onload = (evt) => {
       try {
         const rawText = String(evt.target?.result || '').replace(/^\uFEFF/, '');
+        if (rawText.startsWith('PK\x03\x04')) {
+          onShowToast(
+            'File đang ở định dạng nén nhị phân (.xlsx). Vui lòng xuất ra định dạng .csv (UTF-8) trước khi tải lên!',
+            'error'
+          );
+          return;
+        }
         const lines = rawText
           .split(/\r?\n/)
           .map((l) => l.trim())
@@ -710,7 +727,7 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
       <input
         ref={quickFileInputRef}
         type="file"
-        accept=".xlsx,.xls,.csv"
+        accept=".csv,.tsv,text/csv,text/tab-separated-values"
         onChange={handleExcelFileUpload}
         className="hidden"
       />
@@ -1065,7 +1082,7 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
                   <input
                     ref={fileInputRef}
                     type="file"
-                    accept=".xlsx,.xls,.csv"
+                    accept=".csv,.tsv,text/csv,text/tab-separated-values"
                     onChange={handleExcelFileUpload}
                     className="hidden"
                   />

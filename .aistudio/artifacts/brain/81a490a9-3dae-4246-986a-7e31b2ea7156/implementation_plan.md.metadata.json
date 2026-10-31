@@ -1,6 +1,6 @@
 {
-  "summary":  "Kế hoạch khắc phục toàn diện 26 hạng mục trong Báo cáo rà soát MIG Enterprise Platform: khóa chặt Firestore Rules (Default-Deny, RBAC, Token cổng ký/QR), chuyển xác thực hoàn toàn sang Firebase Auth (Google & Email) không lưu mật khẩu thô, bảo mật Cổng ký số 2 bên & QR Tài sản, xử lý chống cộng trùng công nợ kế toán, loại bỏ lỗ hổng XSS & xlsx, lưu trữ thật quy trình Phê duyệt đa cấp / CMS / Bảo hành / Cổng đối tác lên Firestore, và bật kiểm tra kiểu nghiêm ngặt.",
-  "updatedAt":  "2026-10-31T14:26:39.268985994Z",
+  "summary":  "Kế hoạch khắc phục triệt để các lỗ hổng bảo mật Firestore Rules, xác thực tài khoản, cơ chế Token ký số/QR độc lập, phân quyền Kế toán/Con dấu và đồng bộ dữ liệu thực theo báo cáo xác minh xac-minh-sua-loi-mig.md.",
+  "updatedAt":  "2026-10-31T16:17:04.714109627Z",
   "requestFeedback":  true,
   "userFacing":  true
 }

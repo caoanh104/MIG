@@ -68,9 +68,11 @@ import {
   deleteErpDocument,
   sanitizeErpPayload,
   sanitizeDocId,
+  generateCryptoSignToken,
+  saveSigningCapabilityToken,
+  SigningSecretRecord,
   signInWithGooglePopup,
   signInWithEmailPassword,
-  registerWithEmailPassword,
   triggerPasswordResetEmail,
   signOutFirebase
 } from '../lib/firebase';
@@ -200,18 +202,15 @@ const ERPContext = createContext<ERPContextValue | undefined>(undefined);
 const MAX_FAILED_LOGIN_ATTEMPTS = 5;
 const LOGIN_LOCKOUT_MS = 60 * 1000;
 
-export function generateDeterministicSignToken(id: string, code: string): string {
-  const raw = `MIG_SIGN_TOKEN_2026::${id}::${code}`;
-  let h1 = 0xdeadbeef ^ raw.length;
-  let h2 = 0x41c6ce57 ^ raw.length;
-  for (let i = 0; i < raw.length; i++) {
-    const ch = raw.charCodeAt(i);
-    h1 = Math.imul(h1 ^ ch, 2654435761);
-    h2 = Math.imul(h2 ^ ch, 1597334677);
-  }
-  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
-  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
-  return `st_${(h2 >>> 0).toString(36)}_${(h1 >>> 0).toString(36)}`;
+const inMemoryTokenByDocId = new Map<string, string>();
+
+export function getOrGenerateDocToken(docId: string): string {
+  const cleanId = sanitizeDocId(docId);
+  const existing = inMemoryTokenByDocId.get(cleanId);
+  if (existing) return existing;
+  const fresh = generateCryptoSignToken();
+  inMemoryTokenByDocId.set(cleanId, fresh);
+  return fresh;
 }
 
 function normalizeCollectionItemInMemory<T>(colName: string, item: T): T {
@@ -228,15 +227,24 @@ function normalizeCollectionItemInMemory<T>(colName: string, item: T): T {
     if (!copy.username) {
       copy.username = matchedSeed?.username || (emailStr ? emailStr.split('@')[0] : 'user');
     }
+    if (!copy.roleCode) {
+      copy.roleCode = typeof copy.role === 'string' ? copy.role : 'STAFF';
+    }
   }
   if (colName === 'erp_quotes' || colName === 'erp_contracts') {
-    if (!copy.signToken && typeof copy.id === 'string' && typeof copy.code === 'string') {
-      copy.signToken = generateDeterministicSignToken(copy.id, copy.code);
+    if (typeof copy.signToken === 'string' && copy.signToken.length >= 16 && typeof copy.id === 'string') {
+      inMemoryTokenByDocId.set(sanitizeDocId(copy.id), copy.signToken);
+    }
+    if (typeof copy.id === 'string') {
+      copy.signToken = getOrGenerateDocToken(copy.id);
     }
   }
   if (colName === 'erp_assets') {
-    if (!copy.verifyToken && typeof copy.id === 'string' && typeof copy.assetCode === 'string') {
-      copy.verifyToken = generateDeterministicSignToken(copy.id, copy.assetCode);
+    if (typeof copy.verifyToken === 'string' && copy.verifyToken.length >= 16 && typeof copy.id === 'string') {
+      inMemoryTokenByDocId.set(sanitizeDocId(copy.id), copy.verifyToken);
+    }
+    if (typeof copy.id === 'string') {
+      copy.verifyToken = getOrGenerateDocToken(copy.id);
     }
   }
   return copy as T;
@@ -275,6 +283,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [warrantyTickets, setWarrantyTickets] = useState<ERPWarrantyTicket[]>(INITIAL_WARRANTY_TICKETS);
   const [maintenanceSchedules, setMaintenanceSchedules] = useState<ERPMaintenanceSchedule[]>(INITIAL_MAINTENANCE_SCHEDULES);
   const [auditLogs, setAuditLogs] = useState<ERPAuditLog[]>(INITIAL_AUDIT_LOGS);
+  const [signingSecrets, setSigningSecrets] = useState<SigningSecretRecord[]>([]);
 
   const [isSynced, setIsSynced] = useState(false);
   const [currentUser, setCurrentUser] = useState<ERPUserAccount | null>(null);
@@ -323,9 +332,13 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   ): ERPUserAccount | undefined => {
     const clean = input.trim().toLowerCase();
     if (!clean) return undefined;
-    if (clean === 'admin' || clean === 'admin@mig.com.vn' || clean.startsWith('caoanh104')) {
+    if (clean === 'admin' || clean === 'admin@mig.com.vn' || clean === 'caoanh104@gmail.com') {
       return accountsList.find(
-        (u) => u.role === 'SUPREME_ADMIN' || u.id === 'usr-supreme-admin' || u.id === 'usr-supreme-caoanh'
+        (u) =>
+          u.email.toLowerCase() === clean ||
+          u.role === 'SUPREME_ADMIN' ||
+          u.id === 'usr-supreme-admin' ||
+          u.id === 'usr-supreme-caoanh'
       );
     }
     return accountsList.find(
@@ -336,7 +349,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     );
   };
 
-  // Real-time session sync with Firebase Auth state
+  // Real-time session sync with Firebase Auth state (Never write to /admins from client)
   useEffect(() => {
     const unsubAuth = onAuthStateChanged(auth, async (fbUser) => {
       if (!fbUser || !fbUser.email) {
@@ -346,17 +359,6 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const email = fbUser.email.trim().toLowerCase();
       const matched = resolveAccountByIdentifier(email, userAccounts);
       if (matched && matched.status === 'ACTIVE') {
-        if (matched.role === 'SUPREME_ADMIN') {
-          try {
-            await setDoc(
-              doc(db, 'admins', fbUser.uid),
-              { id: fbUser.uid, role: 'SUPREME_ADMIN', updatedAt: new Date().toISOString() },
-              { merge: true }
-            );
-          } catch {
-            // Ignore if already exists
-          }
-        }
         setCurrentUser(matched);
       }
     });
@@ -390,25 +392,58 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return () => unsubCms();
   }, []);
 
+  // Synchronize tokens from erp_signing_secrets into in-memory quotes/contracts/assets
+  useEffect(() => {
+    if (signingSecrets.length === 0) return;
+    signingSecrets.forEach((sec) => {
+      if (sec.docId && sec.token) {
+        inMemoryTokenByDocId.set(sanitizeDocId(sec.docId), sec.token);
+      }
+    });
+    setQuotes((prev) =>
+      prev.map((q) => {
+        const mapped = inMemoryTokenByDocId.get(sanitizeDocId(q.id));
+        return mapped && mapped !== q.signToken ? { ...q, signToken: mapped } : q;
+      })
+    );
+    setContracts((prev) =>
+      prev.map((c) => {
+        const mapped = inMemoryTokenByDocId.get(sanitizeDocId(c.id));
+        return mapped && mapped !== c.signToken ? { ...c, signToken: mapped } : c;
+      })
+    );
+    setAssets((prev) =>
+      prev.map((a) => {
+        const mapped = inMemoryTokenByDocId.get(sanitizeDocId(a.id));
+        return mapped && mapped !== a.verifyToken ? { ...a, verifyToken: mapped } : a;
+      })
+    );
+  }, [signingSecrets]);
+
   // Authenticated ERP Subscriptions: ONLY subscribe to internal collections when currentUser is authenticated
   useEffect(() => {
     if (!currentUser || currentUser.status === 'LOCKED') {
       return;
     }
 
+    const isCurrentAdmin = currentUser.role === 'SUPREME_ADMIN';
+
     const syncCollection = <T extends { id: string }>(
       colName: string,
       seedItems: T[],
-      setter: React.Dispatch<React.SetStateAction<T[]>>
+      setter: React.Dispatch<React.SetStateAction<T[]>>,
+      adminOnlyCreate = false
     ) => {
       return subscribeErpCollection<T>(colName, async (items) => {
         if (items.length === 0 && !seededFlagsRef.current[colName]) {
           seededFlagsRef.current[colName] = true;
           const normalizedSeeds = seedItems.map((it) => normalizeCollectionItemInMemory(colName, it));
           setter(normalizedSeeds);
-          saveErpDocumentsBatch(colName, normalizedSeeds).catch((err) => {
-            console.warn(`Batch seed warning for ${colName}:`, err);
-          });
+          if (!adminOnlyCreate || isCurrentAdmin) {
+            saveErpDocumentsBatch(colName, normalizedSeeds).catch((err) => {
+              console.warn(`Batch seed warning for ${colName}:`, err);
+            });
+          }
         } else if (items.length > 0) {
           const normalized = items.map((it) => normalizeCollectionItemInMemory(colName, it));
           setter(normalized);
@@ -418,8 +453,8 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
 
     const unsubs = [
-      syncCollection('erp_users', INITIAL_USERS, setUserAccounts),
-      syncCollection('erp_departments', INITIAL_DEPT_PERMISSIONS, setDeptPermissions),
+      syncCollection('erp_users', INITIAL_USERS, setUserAccounts, true),
+      syncCollection('erp_departments', INITIAL_DEPT_PERMISSIONS, setDeptPermissions, true),
       syncCollection('erp_customers', INITIAL_CUSTOMERS, setCustomers),
       syncCollection('erp_leads', INITIAL_LEADS, setLeads),
       syncCollection('erp_quotes', INITIAL_QUOTES, setQuotes),
@@ -432,7 +467,21 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       syncCollection('erp_login_logs', INITIAL_LOGIN_LOGS, setLoginLogs),
       syncCollection('erp_approvals', INITIAL_APPROVALS, setApprovals),
       syncCollection('erp_cms_posts', INITIAL_CMS_POSTS, setCmsPosts),
-      syncCollection('erp_warranty_tickets', INITIAL_WARRANTY_TICKETS, setWarrantyTickets)
+      syncCollection('erp_warranty_tickets', INITIAL_WARRANTY_TICKETS, setWarrantyTickets),
+      syncCollection('erp_sales_activities', INITIAL_SALES_ACTIVITIES, setSalesActivities),
+      syncCollection('erp_price_policies', INITIAL_PRICE_POLICIES, setPricePolicies),
+      syncCollection('erp_site_surveys', INITIAL_SURVEYS, setSiteSurveys),
+      syncCollection('erp_deployment_handovers', INITIAL_DEPLOYMENT_HANDOVERS, setDeploymentHandovers),
+      syncCollection('erp_customer_care', INITIAL_CUSTOMER_CARE, setCustomerCareRecords),
+      syncCollection('erp_sales_targets', INITIAL_SALES_TARGETS, setSalesTargets),
+      syncCollection('erp_commissions', INITIAL_COMMISSIONS, setCommissions),
+      syncCollection('erp_maintenance_schedules', INITIAL_MAINTENANCE_SCHEDULES, setMaintenanceSchedules),
+      syncCollection('erp_audit_logs', INITIAL_AUDIT_LOGS, setAuditLogs),
+      subscribeErpCollection<SigningSecretRecord>('erp_signing_secrets', (items) => {
+        if (items.length > 0) {
+          setSigningSecrets(items);
+        }
+      })
     ];
 
     return () => {
@@ -564,10 +613,18 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       summary: params.summary
     };
     setAuditLogs((prev) => [newLog, ...prev]);
+    if (auth.currentUser) {
+      saveErpDocument('erp_audit_logs', newLog).catch((err) =>
+        console.warn('Could not save audit log:', err)
+      );
+    }
   };
 
   const addLoginLog = async (log: ERPLoginLog) => {
-    await saveErpDocument('erp_login_logs', log);
+    await saveErpDocument('erp_login_logs', {
+      ...log,
+      userName: log.fullName
+    });
     setLoginLogs((prev) => [log, ...prev.filter((l) => l.id !== log.id)]);
   };
 
@@ -604,8 +661,23 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!currentUser || (!isSupremeAdmin && !isSelfUpdate)) {
       throw new Error('Từ chối truy cập: Chỉ Quản trị viên tối cao mới có quyền cấp phát hoặc sửa đổi tài khoản!');
     }
-    const cleanUser = normalizeCollectionItemInMemory('erp_users', user);
-    await saveErpDocument('erp_users', cleanUser);
+    const baseUser = !isSupremeAdmin && currentUser
+      ? {
+          ...user,
+          role: currentUser.role,
+          departmentCode: currentUser.departmentCode,
+          departmentName: currentUser.departmentName,
+          entity: currentUser.entity,
+          status: currentUser.status,
+          customSubsystems: currentUser.customSubsystems
+        }
+      : user;
+
+    const cleanUser = normalizeCollectionItemInMemory('erp_users', baseUser);
+    await saveErpDocument('erp_users', {
+      ...cleanUser,
+      roleCode: cleanUser.role
+    });
     setUserAccounts((prev) => {
       const exists = prev.some((u) => u.id === cleanUser.id);
       return exists ? prev.map((u) => (u.id === cleanUser.id ? cleanUser : u)) : [cleanUser, ...prev];
@@ -616,7 +688,11 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!isSupremeAdmin) {
       throw new Error('Từ chối truy cập: Chỉ Quản trị viên tối cao mới có quyền thay đổi ma trận phân quyền phòng ban!');
     }
-    await saveErpDocument('erp_departments', perm);
+    await saveErpDocument('erp_departments', {
+      ...perm,
+      code: perm.deptCode,
+      name: perm.deptName
+    });
     setDeptPermissions((prev) => {
       const exists = prev.some((p) => p.id === perm.id);
       return exists ? prev.map((p) => (p.id === perm.id ? perm : p)) : [perm, ...prev];
@@ -640,7 +716,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const existing = resolveAccountByIdentifier(cleanInput, userAccounts);
     if (!existing) {
       recordFailedLoginAttempt();
-      throw new Error('Tài khoản chưa được cấp quyền trong danh mục nhân sự ERP!');
+      throw new Error('Tài khoản chưa được Quản trị viên cấp quyền trong danh mục nhân sự ERP!');
     }
 
     if (existing.status === 'LOCKED') {
@@ -650,38 +726,12 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const authEmail = cleanInput.includes('@') ? cleanInput : existing.email;
 
     try {
-      const cred = await signInWithEmailPassword(authEmail, pass);
-      if (existing.role === 'SUPREME_ADMIN' && cred.user) {
-        await setDoc(
-          doc(db, 'admins', cred.user.uid),
-          { id: cred.user.uid, role: 'SUPREME_ADMIN', updatedAt: new Date().toISOString() },
-          { merge: true }
-        );
-      }
-    } catch (err: unknown) {
-      const errCode = (err as { code?: string })?.code || '';
-      // If the user is in the authorized ERP directory and signing in for the first time with a strong password (>= 8 chars), provision their Firebase Auth account
-      if (
-        (errCode === 'auth/user-not-found' || errCode === 'auth/invalid-credential') &&
-        pass.length >= 8
-      ) {
-        try {
-          const created = await registerWithEmailPassword(authEmail, pass);
-          if (existing.role === 'SUPREME_ADMIN' && created.user) {
-            await setDoc(
-              doc(db, 'admins', created.user.uid),
-              { id: created.user.uid, role: 'SUPREME_ADMIN', updatedAt: new Date().toISOString() },
-              { merge: true }
-            );
-          }
-        } catch {
-          recordFailedLoginAttempt();
-          throw new Error('Thông tin xác thực Firebase Auth (Email / Mật khẩu) không chính xác!');
-        }
-      } else {
-        recordFailedLoginAttempt();
-        throw new Error('Thông tin xác thực Firebase Auth (Email / Mật khẩu) không chính xác!');
-      }
+      await signInWithEmailPassword(authEmail, pass);
+    } catch {
+      recordFailedLoginAttempt();
+      throw new Error(
+        'Thông tin xác thực Firebase Auth (Email / Mật khẩu) không chính xác hoặc tài khoản chưa được Quản trị viên khởi tạo!'
+      );
     }
 
     resetBruteForceCounter();
@@ -694,9 +744,15 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
 
     setCurrentUser(activeAcc);
-    await saveErpDocument('erp_users', activeAcc);
+    try {
+      await saveErpDocument('erp_users', {
+        ...activeAcc,
+        roleCode: activeAcc.role
+      });
+    } catch {
+      // Non-blocking if profile metadata doc hasn't been seeded by Admin yet
+    }
 
-    // Log ALL logins including Supreme Admin (Remediation #14)
     await addLoginLog({
       id: `log-${Date.now()}`,
       email: activeAcc.email,
@@ -736,14 +792,6 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     resetBruteForceCounter();
 
-    if (matched.role === 'SUPREME_ADMIN') {
-      await setDoc(
-        doc(db, 'admins', fbUser.uid),
-        { id: fbUser.uid, role: 'SUPREME_ADMIN', updatedAt: new Date().toISOString() },
-        { merge: true }
-      );
-    }
-
     const activeAcc: ERPUserAccount = normalizeCollectionItemInMemory('erp_users', {
       ...matched,
       avatarUrl: fbUser.photoURL || matched.avatarUrl,
@@ -753,7 +801,14 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
 
     setCurrentUser(activeAcc);
-    await saveErpDocument('erp_users', activeAcc);
+    try {
+      await saveErpDocument('erp_users', {
+        ...activeAcc,
+        roleCode: activeAcc.role
+      });
+    } catch {
+      // Non-blocking if profile metadata doc hasn't been seeded by Admin yet
+    }
 
     await addLoginLog({
       id: `log-${Date.now()}`,
@@ -842,12 +897,32 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const upsertQuote = async (quote: ERPQuote) => {
+    const token =
+      quote.signToken && quote.signToken.length >= 16
+        ? quote.signToken
+        : getOrGenerateDocToken(quote.id);
+    inMemoryTokenByDocId.set(sanitizeDocId(quote.id), token);
+
     const withToken: ERPQuote = {
       ...quote,
-      signToken: quote.signToken || generateDeterministicSignToken(quote.id, quote.code),
+      signToken: token,
       taxAmount: quote.vatAmount ?? 0
     } as ERPQuote;
-    await saveErpDocument('erp_quotes', withToken);
+
+    const firestoreDoc: Record<string, unknown> & { id: string } = {
+      ...(withToken as unknown as Record<string, unknown>),
+      id: withToken.id
+    };
+    delete firestoreDoc.signToken;
+
+    await saveErpDocument('erp_quotes', firestoreDoc);
+    await saveSigningCapabilityToken({
+      token,
+      docId: withToken.id,
+      docType: 'quote',
+      payload: withToken
+    });
+
     setQuotes((prev) => {
       const exists = prev.some((q) => q.id === withToken.id);
       return exists ? prev.map((q) => (q.id === withToken.id ? withToken : q)) : [withToken, ...prev];
@@ -855,27 +930,56 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const upsertContract = async (contract: ERPContract) => {
+    const token =
+      contract.signToken && contract.signToken.length >= 16
+        ? contract.signToken
+        : getOrGenerateDocToken(contract.id);
+    inMemoryTokenByDocId.set(sanitizeDocId(contract.id), token);
+
     const withToken: ERPContract = {
       ...contract,
-      signToken: contract.signToken || generateDeterministicSignToken(contract.id, contract.code),
+      signToken: token,
       customerName: contract.partnerName,
       subtotal: contract.subtotalValue ?? contract.value,
       totalValue: contract.value,
       remainingAmount: Math.max(0, (contract.value || 0) - (contract.paidAmount || 0))
     } as ERPContract;
-    await saveErpDocument('erp_contracts', withToken);
+
+    const firestoreDoc: Record<string, unknown> & { id: string } = {
+      ...(withToken as unknown as Record<string, unknown>),
+      id: withToken.id
+    };
+    delete firestoreDoc.signToken;
+
+    await saveErpDocument('erp_contracts', firestoreDoc);
+    await saveSigningCapabilityToken({
+      token,
+      docId: withToken.id,
+      docType: 'contract',
+      payload: withToken
+    });
+
     setContracts((prev) => {
       const exists = prev.some((c) => c.id === withToken.id);
       return exists ? prev.map((c) => (c.id === withToken.id ? withToken : c)) : [withToken, ...prev];
     });
   };
 
-  // Validate required fields before converting Quote to Contract & never auto-sign Party B without authorization
+  // Validate required fields & APPROVED status before converting Quote to Contract & never auto-sign Party B without authorization
   const convertQuoteToContract = async (
     quote: ERPQuote
   ): Promise<{ contract: ERPContract; alreadyExisted: boolean }> => {
     if (!canCreateEdit) {
       throw new Error('Bạn không có quyền khởi tạo Hợp đồng kinh tế!');
+    }
+    if (
+      quote.status !== 'APPROVED' &&
+      quote.status !== 'ACCEPTED' &&
+      quote.status !== 'CONVERTED'
+    ) {
+      throw new Error(
+        'Chỉ Báo giá đã được phê duyệt (APPROVED) hoặc Khách hàng chấp thuận (ACCEPTED) mới được phép chuyển thành Hợp đồng kinh tế!'
+      );
     }
     if (!quote.customerName?.trim() || !quote.customerTaxId?.trim() || !quote.customerAddress?.trim()) {
       throw new Error(
@@ -884,6 +988,11 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     if (!quote.totalAmount || quote.totalAmount <= 0) {
       throw new Error('Tổng giá trị báo giá phải lớn hơn 0 VNĐ mới được phép chuyển thành Hợp đồng!');
+    }
+
+    const safeItems = Array.isArray(quote.items) ? quote.items : [];
+    if (safeItems.length === 0) {
+      throw new Error('Báo giá chưa có hạng mục hàng hóa / giải pháp nào để lập Hợp đồng!');
     }
 
     const deterministicContractId = quote.convertedContractId || `ct-from-${quote.id}`;
@@ -927,12 +1036,12 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       paidAmount: 0,
       period: `${today} - 31/12/2026`,
       status: 'pending',
-      itemsSummary: quote.items.map((i) => `${i.quantity} ${i.unit} ${i.itemCode}`).join(' + '),
+      itemsSummary: safeItems.map((i) => `${i.quantity} ${i.unit} ${i.itemCode}`).join(' + '),
       revenueRecognized: 0,
       paymentTerms: quote.paymentTerms,
       deliveryLocation: quote.customerAddress.trim(),
-      warrantyMonths: quote.items[0]?.warrantyMonths || 24,
-      signToken: generateDeterministicSignToken(deterministicContractId, contractCode),
+      warrantyMonths: safeItems[0]?.warrantyMonths || 24,
+      signToken: getOrGenerateDocToken(deterministicContractId),
       versionHistory: [
         {
           version: 1,
@@ -942,7 +1051,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           note: `Chuyển đổi từ báo giá ${quote.code}`
         }
       ],
-      items: quote.items,
+      items: safeItems,
       annexes: [],
       acceptances: [],
       paymentRequests: [],
@@ -986,8 +1095,9 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     inFlightPaymentIdsRef.current.add(payment.id);
     try {
       const effectiveStatus =
-        payment.accountingStatus ||
-        (canConfirmAccountingCash ? 'CONFIRMED_BY_ACCOUNTING' : 'PENDING_ACCOUNTING');
+        canConfirmAccountingCash
+          ? payment.accountingStatus || 'CONFIRMED_BY_ACCOUNTING'
+          : 'PENDING_ACCOUNTING';
 
       const normalizedPayment: ERPPayment = {
         ...payment,
@@ -1016,7 +1126,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       );
 
       let updatedContractForState: ERPContract | null = null;
-      if (effectiveStatus === 'CONFIRMED_BY_ACCOUNTING') {
+      if (effectiveStatus === 'CONFIRMED_BY_ACCOUNTING' && canConfirmAccountingCash) {
         const targetContract = contracts.find(
           (c) => c.id === normalizedPayment.contractId || c.code === normalizedPayment.contractCode
         );
@@ -1046,18 +1156,19 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             updatedAt: new Date().toISOString()
           };
           const ctDocId = sanitizeDocId(updatedContractForState.id);
-          batch.set(
-            doc(db, 'erp_contracts', ctDocId),
-            sanitizeErpPayload({
-              ...updatedContractForState,
-              id: ctDocId,
-              customerName: updatedContractForState.partnerName,
-              subtotal: updatedContractForState.subtotalValue ?? updatedContractForState.value,
-              totalValue: updatedContractForState.value,
-              remainingAmount: Math.max(0, updatedContractForState.value - newPaidAmount)
-            }),
-            { merge: true }
-          );
+          const ctPayload = {
+            ...updatedContractForState,
+            id: ctDocId,
+            customerName: updatedContractForState.partnerName,
+            subtotal: updatedContractForState.subtotalValue ?? updatedContractForState.value,
+            totalValue: updatedContractForState.value,
+            remainingAmount: Math.max(0, updatedContractForState.value - newPaidAmount)
+          } as Record<string, unknown>;
+          delete ctPayload.signToken;
+
+          batch.set(doc(db, 'erp_contracts', ctDocId), sanitizeErpPayload(ctPayload), {
+            merge: true
+          });
         }
       }
 
@@ -1145,18 +1256,19 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         };
         updatedContract = nextContract;
         const ctDocId = sanitizeDocId(nextContract.id);
-        batch.set(
-          doc(db, 'erp_contracts', ctDocId),
-          sanitizeErpPayload({
-            ...nextContract,
-            id: ctDocId,
-            customerName: nextContract.partnerName,
-            subtotal: nextContract.subtotalValue ?? nextContract.value,
-            totalValue: nextContract.value,
-            remainingAmount: Math.max(0, nextContract.value - newPaidAmount)
-          }),
-          { merge: true }
-        );
+        const ctPayload = {
+          ...nextContract,
+          id: ctDocId,
+          customerName: nextContract.partnerName,
+          subtotal: nextContract.subtotalValue ?? nextContract.value,
+          totalValue: nextContract.value,
+          remainingAmount: Math.max(0, nextContract.value - newPaidAmount)
+        } as Record<string, unknown>;
+        delete ctPayload.signToken;
+
+        batch.set(doc(db, 'erp_contracts', ctDocId), sanitizeErpPayload(ctPayload), {
+          merge: true
+        });
       }
 
       await batch.commit();
@@ -1230,17 +1342,32 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const upsertAsset = async (asset: ERPAsset) => {
+    const token =
+      asset.verifyToken && asset.verifyToken.length >= 16
+        ? asset.verifyToken
+        : getOrGenerateDocToken(asset.id);
+    inMemoryTokenByDocId.set(sanitizeDocId(asset.id), token);
+
     const withToken: ERPAsset = {
       ...asset,
-      verifyToken: asset.verifyToken || generateDeterministicSignToken(asset.id, asset.assetCode)
+      verifyToken: token
     };
     const payload = {
       ...withToken,
       code: withToken.assetCode,
       purchasePrice: withToken.value,
       currentBookValue: withToken.value
-    };
-    await saveErpDocument('erp_assets', payload);
+    } as Record<string, unknown>;
+    delete payload.verifyToken;
+
+    await saveErpDocument('erp_assets', payload as { id: string });
+    await saveSigningCapabilityToken({
+      token,
+      docId: withToken.id,
+      docType: 'asset',
+      payload: withToken
+    });
+
     setAssets((prev) => {
       const exists = prev.some((a) => a.id === withToken.id);
       return exists ? prev.map((a) => (a.id === withToken.id ? withToken : a)) : [withToken, ...prev];
@@ -1287,12 +1414,13 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setCmsPosts((prev) => prev.filter((p) => p.id !== id));
   };
 
-  // Extended KD01 - KD11 Upsert Helpers
+  // Extended KD01 - KD11 Upsert Helpers (Persisted to Firestore)
   const upsertSalesActivity = async (item: ERPSalesActivity) => {
     setSalesActivities((prev) => {
       const exists = prev.some((x) => x.id === item.id);
       return exists ? prev.map((x) => (x.id === item.id ? item : x)) : [item, ...prev];
     });
+    await saveErpDocument('erp_sales_activities', item);
   };
 
   const upsertPricePolicy = async (item: ERPPricePolicy) => {
@@ -1300,12 +1428,14 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const exists = prev.some((x) => x.id === item.id);
       return exists ? prev.map((x) => (x.id === item.id ? item : x)) : [item, ...prev];
     });
+    await saveErpDocument('erp_price_policies', item);
   };
 
   const deletePricePolicy = async (id: string) => {
     if (!canDeleteRecord) {
       throw new Error('Chỉ Quản trị viên tối cao mới có quyền xóa chính sách giá!');
     }
+    await deleteErpDocument('erp_price_policies', id);
     setPricePolicies((prev) => prev.filter((x) => x.id !== id));
   };
 
@@ -1314,6 +1444,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const exists = prev.some((x) => x.id === item.id);
       return exists ? prev.map((x) => (x.id === item.id ? item : x)) : [item, ...prev];
     });
+    await saveErpDocument('erp_site_surveys', item);
   };
 
   const upsertDeploymentHandover = async (item: ERPDeploymentHandover) => {
@@ -1321,6 +1452,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const exists = prev.some((x) => x.id === item.id);
       return exists ? prev.map((x) => (x.id === item.id ? item : x)) : [item, ...prev];
     });
+    await saveErpDocument('erp_deployment_handovers', item);
   };
 
   const upsertCustomerCareRecord = async (item: ERPCustomerCareRecord) => {
@@ -1328,6 +1460,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const exists = prev.some((x) => x.id === item.id);
       return exists ? prev.map((x) => (x.id === item.id ? item : x)) : [item, ...prev];
     });
+    await saveErpDocument('erp_customer_care', item);
   };
 
   const upsertSalesTarget = async (item: ERPSalesTarget) => {
@@ -1335,6 +1468,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const exists = prev.some((x) => x.id === item.id);
       return exists ? prev.map((x) => (x.id === item.id ? item : x)) : [item, ...prev];
     });
+    await saveErpDocument('erp_sales_targets', item);
   };
 
   const upsertCommissionRecord = async (item: ERPCommissionRecord) => {
@@ -1353,6 +1487,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           )
         : [item, ...prev];
     });
+    await saveErpDocument('erp_commissions', item);
   };
 
   const upsertWarrantyTicket = async (item: ERPWarrantyTicket) => {
@@ -1369,6 +1504,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const exists = prev.some((x) => x.id === item.id);
       return exists ? prev.map((x) => (x.id === item.id ? item : x)) : [item, ...prev];
     });
+    await saveErpDocument('erp_maintenance_schedules', item);
   };
 
   const deleteDocById = async (collectionName: string, id: string) => {
@@ -1391,10 +1527,26 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!resolvedToken) {
       if (type === 'quote') {
         const q = quotes.find((x) => x.id === docId || x.code === docId);
-        resolvedToken = q?.signToken || (q ? generateDeterministicSignToken(q.id, q.code) : undefined);
+        resolvedToken = q?.signToken || (q ? getOrGenerateDocToken(q.id) : undefined);
+        if (q && resolvedToken) {
+          saveSigningCapabilityToken({
+            token: resolvedToken,
+            docId: q.id,
+            docType: 'quote',
+            payload: q
+          });
+        }
       } else {
         const c = contracts.find((x) => x.id === docId || x.code === docId);
-        resolvedToken = c?.signToken || (c ? generateDeterministicSignToken(c.id, c.code) : undefined);
+        resolvedToken = c?.signToken || (c ? getOrGenerateDocToken(c.id) : undefined);
+        if (c && resolvedToken) {
+          saveSigningCapabilityToken({
+            token: resolvedToken,
+            docId: c.id,
+            docType: 'contract',
+            payload: c
+          });
+        }
       }
     }
     setActiveSigningTarget({ type, docId, subId, token: resolvedToken });
@@ -1408,6 +1560,16 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const openAssetVerification = (assetIdOrCode: string) => {
+    const matched = assets.find((a) => a.assetCode === assetIdOrCode || a.id === assetIdOrCode);
+    if (matched) {
+      const token = matched.verifyToken || getOrGenerateDocToken(matched.id);
+      saveSigningCapabilityToken({
+        token,
+        docId: matched.id,
+        docType: 'asset',
+        payload: matched
+      });
+    }
     setActiveAssetVerifyId(assetIdOrCode);
   };
 
@@ -1433,10 +1595,26 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     let token = '';
     if (type === 'quote') {
       const q = quotes.find((x) => x.id === docId || x.code === docId);
-      token = q?.signToken || (q ? generateDeterministicSignToken(q.id, q.code) : '');
+      token = q?.signToken || (q ? getOrGenerateDocToken(q.id) : '');
+      if (q && token) {
+        saveSigningCapabilityToken({
+          token,
+          docId: q.id,
+          docType: 'quote',
+          payload: q
+        });
+      }
     } else {
       const c = contracts.find((x) => x.id === docId || x.code === docId);
-      token = c?.signToken || (c ? generateDeterministicSignToken(c.id, c.code) : '');
+      token = c?.signToken || (c ? getOrGenerateDocToken(c.id) : '');
+      if (c && token) {
+        saveSigningCapabilityToken({
+          token,
+          docId: c.id,
+          docType: 'contract',
+          payload: c
+        });
+      }
     }
 
     const params = new URLSearchParams();
@@ -1449,14 +1627,21 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const getPublicAssetQrUrl = (assetCode: string): string => {
     const baseUrl = window.location.origin + window.location.pathname;
     const matched = assets.find((a) => a.assetCode === assetCode || a.id === assetCode);
-    const token =
-      matched?.verifyToken ||
-      (matched ? generateDeterministicSignToken(matched.id, matched.assetCode) : '');
+    const token = matched?.verifyToken || (matched ? getOrGenerateDocToken(matched.id) : '');
+    if (matched && token) {
+      saveSigningCapabilityToken({
+        token,
+        docId: matched.id,
+        docType: 'asset',
+        payload: matched
+      });
+    }
     const params = new URLSearchParams();
     params.set('assetVerify', assetCode);
     if (token) params.set('token', token);
     return `${baseUrl}?${params.toString()}`;
   };
+
 
   return (
     <ERPContext.Provider

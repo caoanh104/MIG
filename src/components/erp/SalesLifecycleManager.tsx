@@ -3090,9 +3090,11 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
       })()}
 
       {/* =================================================================== */}
-      {/* KD03: CƠ HỘI KINH DOANH (PIPELINE 6 BƯỚC CHUẨN)                     */}
+      {/* KD03 / PHẦN 3 TRONG KD01: CƠ HỘI KINH DOANH (PIPELINE 6 BƯỚC CHUẨN) */}
       {/* =================================================================== */}
-      {activeModule === 'KD03' && (
+      {(activeModule === 'KD03' ||
+        (effectiveActiveModule === 'KD01' &&
+          (kd01SubView === 'ALL' || kd01SubView === 'OPPORTUNITIES'))) && (
         <div className="space-y-6">
           {/* 6-Stage Kanban Board & Weighted Forecast */}
           <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs space-y-5 text-xs">

@@ -16,7 +16,7 @@ import {
 import { useERP } from '../../context/ERPContext';
 import { COMPANY_CONFIG } from '../../config/company';
 import { printAssetHandoverA4, exportAssetHandoverToWord } from '../../utils/wordExportUtils';
-import { fetchErpDocumentById } from '../../lib/firebase';
+import { fetchErpDocumentById, fetchSigningCapabilityToken } from '../../lib/firebase';
 import { ERPAsset } from '../../types/erp';
 
 interface AssetQRVerificationPortalProps {
@@ -36,7 +36,13 @@ export const AssetQRVerificationPortal: React.FC<AssetQRVerificationPortalProps>
   const { currentUser, canExportPrint } = erp;
 
   const [fetchedAsset, setFetchedAsset] = useState<ERPAsset | null>(null);
+  const [tokenVerified, setTokenVerified] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
+
+  const effectiveToken =
+    typeof window !== 'undefined'
+      ? new URLSearchParams(window.location.search).get('token') || undefined
+      : undefined;
 
   const localAsset = assets.find(
     (a) =>
@@ -48,11 +54,33 @@ export const AssetQRVerificationPortal: React.FC<AssetQRVerificationPortalProps>
   useEffect(() => {
     let cancelled = false;
     const loadAsset = async () => {
-      if (!localAsset && assetIdOrCode) {
-        setIsLoading(true);
-        const remote = await fetchErpDocumentById<ERPAsset>('erp_assets', assetIdOrCode);
+      setIsLoading(true);
+      try {
+        if (effectiveToken) {
+          const cap = await fetchSigningCapabilityToken<ERPAsset>(effectiveToken);
+          if (!cancelled && cap && cap.status === 'ACTIVE' && cap.payload) {
+            const p = cap.payload;
+            if (
+              cap.docId === assetIdOrCode ||
+              p.id === assetIdOrCode ||
+              p.assetCode === assetIdOrCode ||
+              p.serialNumber === assetIdOrCode
+            ) {
+              setFetchedAsset(p);
+              setTokenVerified(true);
+              setIsLoading(false);
+              return;
+            }
+          }
+        }
+        if (currentUser && !localAsset && assetIdOrCode) {
+          const remote = await fetchErpDocumentById<ERPAsset>('erp_assets', assetIdOrCode);
+          if (!cancelled) {
+            setFetchedAsset(remote);
+          }
+        }
+      } finally {
         if (!cancelled) {
-          setFetchedAsset(remote);
           setIsLoading(false);
         }
       }
@@ -61,11 +89,20 @@ export const AssetQRVerificationPortal: React.FC<AssetQRVerificationPortalProps>
     return () => {
       cancelled = true;
     };
-  }, [assetIdOrCode, localAsset]);
+  }, [assetIdOrCode, effectiveToken, currentUser, localAsset]);
 
   // Never fall back to assets[0] (Finding #6)
-  const asset = localAsset || fetchedAsset || undefined;
+  const candidateAsset = fetchedAsset || localAsset || undefined;
   const isInternalUser = Boolean(currentUser);
+  const isQrAuthorized = Boolean(
+    isInternalUser ||
+      tokenVerified ||
+      (candidateAsset &&
+        candidateAsset.verifyToken &&
+        effectiveToken &&
+        candidateAsset.verifyToken === effectiveToken)
+  );
+  const asset = isQrAuthorized ? candidateAsset : undefined;
 
   if (isLoading) {
     return (
@@ -73,7 +110,7 @@ export const AssetQRVerificationPortal: React.FC<AssetQRVerificationPortalProps>
         <div className="max-w-md w-full bg-slate-900 border border-slate-800 rounded-2xl p-8 text-center">
           <div className="w-12 h-12 border-4 border-emerald-500 border-t-transparent rounded-full animate-spin mx-auto mb-4" />
           <h2 className="text-lg font-bold mb-1">Đang truy xuất dữ liệu QR thiết bị...</h2>
-          <p className="text-xs text-slate-400">Đang xác thực mã định danh tài sản trên hệ thống.</p>
+          <p className="text-xs text-slate-400">Đang xác thực mã định danh tài sản và Token bảo mật trên hệ thống.</p>
         </div>
       </div>
     );
@@ -84,10 +121,10 @@ export const AssetQRVerificationPortal: React.FC<AssetQRVerificationPortalProps>
       <div className="min-h-screen bg-slate-950 text-white flex items-center justify-center p-6">
         <div className="max-w-md w-full bg-slate-900 border border-rose-500/40 rounded-2xl p-8 text-center">
           <AlertTriangle className="w-14 h-14 text-amber-400 mx-auto mb-4" />
-          <h2 className="text-xl font-bold mb-2">Mã QR không tồn tại hoặc không hợp lệ</h2>
+          <h2 className="text-xl font-bold mb-2">Mã QR không tồn tại hoặc thiếu Token xác thực</h2>
           <p className="text-sm text-slate-400 mb-6">
-            Không tìm thấy thiết bị tương ứng với mã định danh{' '}
-            <span className="text-white font-mono">{assetIdOrCode}</span>. Vui lòng kiểm tra lại tem QR trên thiết bị.
+            Không tìm thấy thiết bị hợp lệ cho mã định danh{' '}
+            <span className="text-white font-mono">{assetIdOrCode}</span> hoặc liên kết QR thiếu Token bảo mật. Vui lòng quét trực tiếp từ tem QR chính hãng trên thiết bị.
           </p>
           {onClose && (
             <button

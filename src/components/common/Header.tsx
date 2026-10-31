@@ -26,9 +26,11 @@ interface HeaderProps {
 export const Header: React.FC<HeaderProps> = ({
   currentView,
   onViewChange,
+  selectedEntity = 'ALL',
+  onEntityChange,
   onOpenGoogleLogin
 }) => {
-  const { currentUser, logoutUser } = useERP();
+  const { currentUser, logoutUser, canSelectAllEntities } = useERP();
 
   return (
     <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-xl text-slate-900 border-b border-blue-100 shadow-[0_8px_30px_rgb(37,99,235,0.08)] relative overflow-hidden">
@@ -94,6 +96,18 @@ export const Header: React.FC<HeaderProps> = ({
                 <Building2 className="w-4 h-4" />
                 <span>Quản trị</span>
               </button>
+            )}
+            {currentUser && onEntityChange && (
+              <select
+                value={selectedEntity}
+                onChange={(e) => onEntityChange(e.target.value as LegalEntityId)}
+                className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-white text-slate-700 border border-slate-200 focus:outline-none cursor-pointer"
+                title="Chọn pháp nhân điều hành"
+              >
+                {canSelectAllEntities && <option value="ALL">Toàn Tập Đoàn (ALL)</option>}
+                <option value="MIG">MIG JSC</option>
+                <option value="GFI">GFI Co., Ltd</option>
+              </select>
             )}
 
             <button

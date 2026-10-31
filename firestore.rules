@@ -15,8 +15,41 @@ service cloud.firestore {
     }
 
     function isAdmin() {
-      return isSignedIn() &&
-        exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+      return isSignedIn() && (
+        request.auth.token.admin == true ||
+        request.auth.token.role == 'SUPREME_ADMIN' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        (request.auth.token.email_verified == true &&
+          (request.auth.token.email == 'caoanh104@gmail.com' ||
+           request.auth.token.email == 'admin@mig.com.vn'))
+      );
+    }
+
+    function canUserSignSeal() {
+      return isSignedIn() && (
+        isAdmin() ||
+        request.auth.token.canSignSeal == true ||
+        request.auth.token.departmentCode == 'BAN_TONG_GIAM_DOC' ||
+        (exists(/databases/$(database)/documents/erp_users/$(request.auth.uid)) && (
+          get(/databases/$(database)/documents/erp_users/$(request.auth.uid)).data.role == 'SUPREME_ADMIN' ||
+          get(/databases/$(database)/documents/erp_users/$(request.auth.uid)).data.departmentCode == 'BAN_TONG_GIAM_DOC' ||
+          get(/databases/$(database)/documents/erp_users/$(request.auth.uid)).data.canSignSeal == true
+        ))
+      );
+    }
+
+    function isAccountingOrAdmin() {
+      return isSignedIn() && (
+        isAdmin() ||
+        request.auth.token.departmentCode == 'PHONG_TAI_CHINH_KE_TOAN' ||
+        request.auth.token.departmentCode == 'BAN_TONG_GIAM_DOC' ||
+        request.auth.token.canConfirmAccountingCash == true ||
+        (exists(/databases/$(database)/documents/erp_users/$(request.auth.uid)) && (
+          get(/databases/$(database)/documents/erp_users/$(request.auth.uid)).data.departmentCode == 'PHONG_TAI_CHINH_KE_TOAN' ||
+          get(/databases/$(database)/documents/erp_users/$(request.auth.uid)).data.departmentCode == 'BAN_TONG_GIAM_DOC' ||
+          get(/databases/$(database)/documents/erp_users/$(request.auth.uid)).data.role == 'SUPREME_ADMIN'
+        ))
+      );
     }
 
     function hasValidId(docId) {
@@ -44,32 +77,92 @@ service cloud.firestore {
         (incoming()[field] is string && incoming()[field].size() <= maxLen);
     }
 
-    function isValidExternalPartyASignUpdate() {
-      return ('signToken' in existing()) &&
-        existing().signToken is string &&
-        existing().signToken.size() >= 8 &&
-        ('signToken' in incoming()) &&
-        incoming().signToken == existing().signToken &&
-        incoming().code == existing().code &&
-        incoming().customerName == existing().customerName &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['partyASignature', 'status', 'updatedAt']);
+    function hasValidSigningToken(docId) {
+      return ('signToken' in incoming()) &&
+        incoming().signToken is string &&
+        incoming().signToken.size() >= 16 &&
+        exists(/databases/$(database)/documents/erp_signing_tokens/$(incoming().signToken)) &&
+        get(/databases/$(database)/documents/erp_signing_tokens/$(incoming().signToken)).data.docId == docId &&
+        get(/databases/$(database)/documents/erp_signing_tokens/$(incoming().signToken)).data.status == 'ACTIVE';
     }
 
-    // Collection: admins
+    function isValidExternalPartyASignUpdate(docId) {
+      return hasValidSigningToken(docId) &&
+        incoming().code == existing().code &&
+        incoming().customerName == existing().customerName &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['partyASignature', 'status', 'updatedAt', 'signToken']) &&
+        (!('partyBSignature' in incoming()) || incoming().partyBSignature == existing().partyBSignature);
+    }
+
+    function isPartyBSignatureAllowedOnCreate() {
+      return !('partyBSignature' in incoming()) ||
+        incoming().partyBSignature == null ||
+        !(incoming().partyBSignature is map) ||
+        incoming().partyBSignature.get('signed', false) != true ||
+        canUserSignSeal();
+    }
+
+    function isPartyBSignatureAllowedOnUpdate() {
+      return !incoming().diff(existing()).affectedKeys().hasAny(['partyBSignature']) ||
+        incoming().partyBSignature == existing().partyBSignature ||
+        canUserSignSeal();
+    }
+
+    function isSelfUserProfileUpdate(docId) {
+      return isSignedIn() &&
+        (docId == request.auth.uid ||
+          ('email' in existing() && request.auth.token.email == existing().email)) &&
+        (!('role' in existing()) || incoming().role == existing().role) &&
+        (!('roleCode' in existing()) || incoming().roleCode == existing().roleCode) &&
+        (!('departmentCode' in existing()) || incoming().departmentCode == existing().departmentCode) &&
+        (!('departmentName' in existing()) || incoming().departmentName == existing().departmentName) &&
+        (!('entity' in existing()) || incoming().entity == existing().entity) &&
+        (!('status' in existing()) || incoming().status == existing().status) &&
+        (!('customSubsystems' in existing()) || incoming().customSubsystems == existing().customSubsystems) &&
+        (!('canSignSeal' in existing()) || incoming().canSignSeal == existing().canSignSeal);
+    }
+
+    // Collection: admins (Strictly locked against client writes; managed only via Admin SDK / Console)
     match /admins/{adminUid} {
       allow read: if isSignedIn() && (request.auth.uid == adminUid || isAdmin());
-      allow create: if isSignedIn() && request.auth.uid == adminUid &&
-        (!exists(/databases/$(database)/documents/admins/$(adminUid)) || isAdmin());
-      allow update, delete: if isAdmin();
+      allow create, update, delete: if false;
+    }
+
+    // Collection: erp_signing_secrets (Internal-only token lookup by docId; never publicly readable)
+    match /erp_signing_secrets/{docId} {
+      allow read: if isSignedIn();
+      allow create, update: if isSignedIn() && hasValidId(docId) &&
+        isValidBoundedString('token', 256) &&
+        isValidBoundedString('docId', 128) &&
+        isValidBoundedString('docType', 64);
+      allow delete: if isAdmin();
+    }
+
+    // Collection: erp_signing_tokens (Capability-token collection for external Party A signing & QR verification)
+    match /erp_signing_tokens/{tokenId} {
+      allow get: if resource.data.status == 'ACTIVE' || isSignedIn();
+      allow list: if isSignedIn();
+      allow create: if isSignedIn() && hasValidId(tokenId) &&
+        tokenId.size() >= 16 &&
+        isValidBoundedString('docId', 128) &&
+        isValidBoundedString('docType', 64) &&
+        isValidBoundedString('status', 32);
+      allow update: if hasValidId(tokenId) && idUnchanged() &&
+        (isSignedIn() ||
+          (existing().status == 'ACTIVE' &&
+           incoming().docId == existing().docId &&
+           incoming().docType == existing().docType &&
+           incoming().diff(existing()).affectedKeys().hasOnly(['partyASignature', 'payload', 'updatedAt'])));
+      allow delete: if isAdmin();
     }
 
     // Collection: erp_departments
     match /erp_departments/{docId} {
       allow read: if isSignedIn();
-      allow create: if isSignedIn() && hasValidId(docId) &&
+      allow create: if isAdmin() && hasValidId(docId) &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('name', 200);
-      allow update: if isSignedIn() && hasValidId(docId) && idUnchanged() &&
+      allow update: if isAdmin() && hasValidId(docId) && idUnchanged() &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('name', 200);
       allow delete: if isAdmin();
@@ -78,30 +171,31 @@ service cloud.firestore {
     // Collection: erp_roles
     match /erp_roles/{docId} {
       allow read: if isSignedIn();
-      allow create: if isSignedIn() && hasValidId(docId) &&
+      allow create: if isAdmin() && hasValidId(docId) &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('name', 200);
-      allow update: if isSignedIn() && hasValidId(docId) && idUnchanged() &&
+      allow update: if isAdmin() && hasValidId(docId) && idUnchanged() &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('name', 200);
       allow delete: if isAdmin();
     }
 
-    // Collection: erp_users (Strictly forbid plaintext 'password' field)
+    // Collection: erp_users (Strictly forbid plaintext 'password' and lock role/department/permissions to Admin)
     match /erp_users/{docId} {
       allow read: if isSignedIn();
-      allow create: if isSignedIn() && hasValidId(docId) &&
+      allow create: if isAdmin() && hasValidId(docId) &&
         !('password' in incoming()) &&
         isValidBoundedString('fullName', 200) &&
         isValidBoundedString('email', 200) &&
         isValidBoundedString('departmentCode', 64) &&
         isValidBoundedString('roleCode', 64);
-      allow update: if isSignedIn() && hasValidId(docId) && idUnchanged() &&
+      allow update: if hasValidId(docId) && idUnchanged() &&
         !('password' in incoming()) &&
         isValidBoundedString('fullName', 200) &&
         isValidBoundedString('email', 200) &&
         isValidBoundedString('departmentCode', 64) &&
-        isValidBoundedString('roleCode', 64);
+        isValidBoundedString('roleCode', 64) &&
+        (isAdmin() || isSelfUserProfileUpdate(docId));
       allow delete: if isAdmin();
     }
 
@@ -115,38 +209,56 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
-    // Collection: erp_quotes
-    match /erp_quotes/{docId} {
-      allow get: if true;
-      allow list: if isSignedIn();
+    // Collection: erp_customers
+    match /erp_customers/{docId} {
+      allow read: if isSignedIn();
       allow create: if isSignedIn() && hasValidId(docId) &&
+        isValidBoundedString('code', 64) &&
+        isValidBoundedString('name', 300) &&
+        isValidBoundedString('taxId', 64);
+      allow update: if isSignedIn() && hasValidId(docId) && idUnchanged() &&
+        isValidBoundedString('code', 64) &&
+        isValidBoundedString('name', 300) &&
+        isValidBoundedString('taxId', 64);
+      allow delete: if isAdmin();
+    }
+
+    // Collection: erp_quotes (No public get; external signing validated via erp_signing_tokens; Party B requires canUserSignSeal)
+    match /erp_quotes/{docId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() && hasValidId(docId) &&
+        !('signToken' in incoming()) &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('customerName', 300) &&
         isValidNonNegNumber('subtotal') &&
         isValidNonNegNumber('taxAmount') &&
-        isValidNonNegNumber('totalAmount');
+        isValidNonNegNumber('totalAmount') &&
+        isPartyBSignatureAllowedOnCreate();
       allow update: if hasValidId(docId) && idUnchanged() &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('customerName', 300) &&
         isValidNonNegNumber('subtotal') &&
         isValidNonNegNumber('taxAmount') &&
         isValidNonNegNumber('totalAmount') &&
-        (isSignedIn() || (isValidExternalPartyASignUpdate() && incoming().totalAmount == existing().totalAmount));
+        ((isSignedIn() && !('signToken' in incoming()) && isPartyBSignatureAllowedOnUpdate()) ||
+         (isValidExternalPartyASignUpdate(docId) && incoming().totalAmount == existing().totalAmount));
       allow delete: if isAdmin();
     }
 
-    // Collection: erp_contracts
+    // Collection: erp_contracts (No public get; paidAmount locked to Accounting/Admin; Party B requires canUserSignSeal)
     match /erp_contracts/{docId} {
-      allow get: if true;
-      allow list: if isSignedIn();
+      allow read: if isSignedIn();
       allow create: if isSignedIn() && hasValidId(docId) &&
+        !('signToken' in incoming()) &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('customerName', 300) &&
         isValidNonNegNumber('subtotal') &&
         isValidNonNegNumber('taxAmount') &&
         isValidNonNegNumber('totalValue') &&
         isValidNonNegNumber('paidAmount') &&
-        isValidNonNegNumber('remainingAmount');
+        isValidNonNegNumber('remainingAmount') &&
+        isPartyBSignatureAllowedOnCreate() &&
+        (!('paidAmount' in incoming()) || incoming().paidAmount == 0 || isAccountingOrAdmin());
       allow update: if hasValidId(docId) && idUnchanged() &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('customerName', 300) &&
@@ -155,7 +267,15 @@ service cloud.firestore {
         isValidNonNegNumber('totalValue') &&
         isValidNonNegNumber('paidAmount') &&
         isValidNonNegNumber('remainingAmount') &&
-        (isSignedIn() || (isValidExternalPartyASignUpdate() && incoming().totalValue == existing().totalValue));
+        ((isSignedIn() &&
+          !('signToken' in incoming()) &&
+          isPartyBSignatureAllowedOnUpdate() &&
+          (!incoming().diff(existing()).affectedKeys().hasAny(['paidAmount']) ||
+            incoming().paidAmount == existing().paidAmount ||
+            isAccountingOrAdmin())) ||
+         (isValidExternalPartyASignUpdate(docId) &&
+          incoming().totalValue == existing().totalValue &&
+          incoming().paidAmount == existing().paidAmount));
       allow delete: if isAdmin();
     }
 
@@ -211,28 +331,35 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
-    // Collection: erp_payments
+    // Collection: erp_payments (Confirming cash requires Accounting/Admin)
     match /erp_payments/{docId} {
       allow read: if isSignedIn();
       allow create: if isSignedIn() && hasValidId(docId) &&
         isValidBoundedString('receiptCode', 64) &&
-        isValidNonNegNumber('amount');
+        isValidNonNegNumber('amount') &&
+        (!('accountingStatus' in incoming()) ||
+          incoming().accountingStatus != 'CONFIRMED_BY_ACCOUNTING' ||
+          isAccountingOrAdmin());
       allow update: if isSignedIn() && hasValidId(docId) && idUnchanged() &&
         isValidBoundedString('receiptCode', 64) &&
-        isValidNonNegNumber('amount');
+        isValidNonNegNumber('amount') &&
+        (!incoming().diff(existing()).affectedKeys().hasAny(['accountingStatus', 'status']) ||
+          incoming().accountingStatus != 'CONFIRMED_BY_ACCOUNTING' ||
+          isAccountingOrAdmin());
       allow delete: if isAdmin();
     }
 
-    // Collection: erp_assets
+    // Collection: erp_assets (No public get; QR verification served via erp_signing_tokens)
     match /erp_assets/{docId} {
-      allow get: if true;
-      allow list: if isSignedIn();
+      allow read: if isSignedIn();
       allow create: if isSignedIn() && hasValidId(docId) &&
+        !('verifyToken' in incoming()) &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('name', 300) &&
         isValidNonNegNumber('purchasePrice') &&
         isValidNonNegNumber('currentBookValue');
       allow update: if isSignedIn() && hasValidId(docId) && idUnchanged() &&
+        !('verifyToken' in incoming()) &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('name', 300) &&
         isValidNonNegNumber('purchasePrice') &&
@@ -253,6 +380,114 @@ service cloud.firestore {
         isValidBoundedString('companyName', 300) &&
         isValidBoundedString('contactPerson', 200) &&
         isValidNonNegNumber('estimatedValue');
+      allow delete: if isAdmin();
+    }
+
+    // Collection: erp_sales_activities
+    match /erp_sales_activities/{docId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() && hasValidId(docId) &&
+        isValidBoundedString('code', 64) &&
+        isValidBoundedString('title', 300);
+      allow update: if isSignedIn() && hasValidId(docId) && idUnchanged() &&
+        isValidBoundedString('code', 64) &&
+        isValidBoundedString('title', 300);
+      allow delete: if isAdmin();
+    }
+
+    // Collection: erp_price_policies
+    match /erp_price_policies/{docId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() && hasValidId(docId) &&
+        isValidBoundedString('code', 64) &&
+        isValidBoundedString('productName', 300) &&
+        isValidNonNegNumber('basePrice');
+      allow update: if isSignedIn() && hasValidId(docId) && idUnchanged() &&
+        isValidBoundedString('code', 64) &&
+        isValidBoundedString('productName', 300) &&
+        isValidNonNegNumber('basePrice');
+      allow delete: if isAdmin();
+    }
+
+    // Collection: erp_site_surveys
+    match /erp_site_surveys/{docId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() && hasValidId(docId) &&
+        isValidBoundedString('code', 64) &&
+        isValidBoundedString('customerName', 300);
+      allow update: if isSignedIn() && hasValidId(docId) && idUnchanged() &&
+        isValidBoundedString('code', 64) &&
+        isValidBoundedString('customerName', 300);
+      allow delete: if isAdmin();
+    }
+
+    // Collection: erp_deployment_handovers
+    match /erp_deployment_handovers/{docId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() && hasValidId(docId) &&
+        isValidBoundedString('code', 64) &&
+        isValidBoundedString('customerName', 300);
+      allow update: if isSignedIn() && hasValidId(docId) && idUnchanged() &&
+        isValidBoundedString('code', 64) &&
+        isValidBoundedString('customerName', 300);
+      allow delete: if isAdmin();
+    }
+
+    // Collection: erp_customer_care
+    match /erp_customer_care/{docId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() && hasValidId(docId) &&
+        isValidBoundedString('code', 64) &&
+        isValidBoundedString('customerName', 300);
+      allow update: if isSignedIn() && hasValidId(docId) && idUnchanged() &&
+        isValidBoundedString('code', 64) &&
+        isValidBoundedString('customerName', 300);
+      allow delete: if isAdmin();
+    }
+
+    // Collection: erp_sales_targets
+    match /erp_sales_targets/{docId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() && hasValidId(docId) &&
+        isValidBoundedString('periodLabel', 100) &&
+        isValidNonNegNumber('targetRevenue');
+      allow update: if isSignedIn() && hasValidId(docId) && idUnchanged() &&
+        isValidBoundedString('periodLabel', 100) &&
+        isValidNonNegNumber('targetRevenue');
+      allow delete: if isAdmin();
+    }
+
+    // Collection: erp_commissions
+    match /erp_commissions/{docId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() && hasValidId(docId) &&
+        isValidBoundedString('code', 64) &&
+        isValidNonNegNumber('commissionAmount');
+      allow update: if isSignedIn() && hasValidId(docId) && idUnchanged() &&
+        isValidBoundedString('code', 64) &&
+        isValidNonNegNumber('commissionAmount');
+      allow delete: if isAdmin();
+    }
+
+    // Collection: erp_maintenance_schedules
+    match /erp_maintenance_schedules/{docId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() && hasValidId(docId) &&
+        isValidBoundedString('code', 64) &&
+        isValidBoundedString('customerName', 300);
+      allow update: if isSignedIn() && hasValidId(docId) && idUnchanged() &&
+        isValidBoundedString('code', 64) &&
+        isValidBoundedString('customerName', 300);
+      allow delete: if isAdmin();
+    }
+
+    // Collection: erp_audit_logs
+    match /erp_audit_logs/{docId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() && hasValidId(docId) &&
+        isValidBoundedString('targetCode', 128) &&
+        isValidBoundedString('summary', 2000);
+      allow update: if isAdmin() && hasValidId(docId) && idUnchanged();
       allow delete: if isAdmin();
     }
 
@@ -302,7 +537,7 @@ service cloud.firestore {
 
     // Collection: erp_warranty_tickets
     match /erp_warranty_tickets/{docId} {
-      allow get: if true;
+      allow get: if resource.data.serialNumber is string || isSignedIn();
       allow list: if isSignedIn();
       allow create: if hasValidId(docId) &&
         isValidBoundedString('ticketCode', 64) &&
@@ -342,7 +577,8 @@ service cloud.firestore {
 
     // Collection: erp_cms_posts
     match /erp_cms_posts/{docId} {
-      allow read: if true;
+      allow get: if resource.data.status == 'Đã xuất bản' || resource.data.status == 'PUBLISHED' || isSignedIn();
+      allow list: if resource.data.status == 'Đã xuất bản' || resource.data.status == 'PUBLISHED' || isSignedIn();
       allow create: if isSignedIn() && hasValidId(docId) &&
         isValidBoundedString('title', 300) &&
         isValidBoundedString('status', 64);

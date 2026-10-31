@@ -15,6 +15,7 @@ import {
   getDoc,
   getDocFromServer,
   setDoc,
+  updateDoc,
   deleteDoc,
   collection,
   onSnapshot,
@@ -28,6 +29,21 @@ const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
+
+export function generateCryptoSignToken(): string {
+  const bytes = new Uint8Array(24);
+  if (typeof globalThis !== 'undefined' && globalThis.crypto && typeof globalThis.crypto.getRandomValues === 'function') {
+    globalThis.crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < bytes.length; i++) {
+      bytes[i] = Math.floor(Math.random() * 256);
+    }
+  }
+  const hex = Array.from(bytes)
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+  return `st_${hex}`;
+}
 
 export enum OperationType {
   CREATE = 'create',
@@ -227,6 +243,94 @@ export async function saveErpDocument<T extends { id: string }>(
 }
 
 /**
+ * Cập nhật đúng danh sách trường chỉ định (dùng cho luồng Khách hàng Bên A ký số với affectedKeys().hasOnly)
+ */
+export async function updateErpDocumentFields(
+  collectionName: string,
+  rawDocId: string,
+  fields: Record<string, unknown>
+): Promise<void> {
+  const docId = sanitizeDocId(rawDocId);
+  const path = `${collectionName}/${docId}`;
+  const sanitized = sanitizeErpPayload(fields);
+  const cleanFields = JSON.parse(JSON.stringify(sanitized)) as { [x: string]: never };
+  try {
+    await withFirestoreRetry(() => updateDoc(doc(db, collectionName, docId), cleanFields));
+    lastSavedHashByPath.delete(path);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export interface SigningCapabilityRecord<T = unknown> {
+  id: string;
+  token: string;
+  docId: string;
+  docType: string;
+  status: 'ACTIVE' | 'REVOKED';
+  payload: T;
+  partyASignature?: unknown;
+  updatedAt: string;
+}
+
+export interface SigningSecretRecord {
+  id: string;
+  docId: string;
+  docType: string;
+  token: string;
+  updatedAt: string;
+}
+
+export async function saveSigningCapabilityToken<T extends { id: string }>(params: {
+  token: string;
+  docId: string;
+  docType: string;
+  payload: T;
+}): Promise<void> {
+  if (!auth.currentUser) return;
+  const cleanToken = sanitizeDocId(params.token);
+  const cleanDocId = sanitizeDocId(params.docId);
+  if (cleanToken.length < 16) return;
+
+  const cleanPayload = { ...(params.payload as Record<string, unknown>) };
+  delete cleanPayload.signToken;
+  delete cleanPayload.verifyToken;
+
+  const nowIso = new Date().toISOString();
+  const capRecord: SigningCapabilityRecord = {
+    id: cleanToken,
+    token: cleanToken,
+    docId: cleanDocId,
+    docType: params.docType,
+    status: 'ACTIVE',
+    payload: cleanPayload,
+    updatedAt: nowIso
+  };
+  const secretRecord: SigningSecretRecord = {
+    id: cleanDocId,
+    docId: cleanDocId,
+    docType: params.docType,
+    token: cleanToken,
+    updatedAt: nowIso
+  };
+
+  try {
+    await saveErpDocument('erp_signing_tokens', capRecord);
+    await saveErpDocument('erp_signing_secrets', secretRecord);
+  } catch (err) {
+    console.warn('Could not persist signing capability token:', err);
+  }
+}
+
+export async function fetchSigningCapabilityToken<T>(
+  token: string
+): Promise<SigningCapabilityRecord<T> | null> {
+  if (!token || token.trim().length < 16) return null;
+  const cleanToken = sanitizeDocId(token);
+  return fetchErpDocumentById<SigningCapabilityRecord<T>>('erp_signing_tokens', cleanToken);
+}
+
+/**
  * Ghi hàng loạt (Batch Write) tối đa 400 bản ghi/lần
  */
 export async function saveErpDocumentsBatch<T extends { id: string }>(
@@ -244,7 +348,19 @@ export async function saveErpDocumentsBatch<T extends { id: string }>(
         const nowIso = new Date().toISOString();
         for (const item of chunk) {
           const docId = sanitizeDocId(item.id);
-          const sanitized = sanitizeErpPayload({ ...item, id: docId });
+          const copy: Record<string, unknown> & { id: string } = {
+            ...(item as unknown as Record<string, unknown>),
+            id: docId
+          };
+          if (
+            collectionName === 'erp_quotes' ||
+            collectionName === 'erp_contracts' ||
+            collectionName === 'erp_assets'
+          ) {
+            delete copy.signToken;
+            delete copy.verifyToken;
+          }
+          const sanitized = sanitizeErpPayload(copy);
           const cleanData = JSON.parse(
             JSON.stringify({
               ...sanitized,
@@ -350,4 +466,5 @@ export async function signOutFirebase() {
 }
 
 export { onAuthStateChanged };
+
 

@@ -38,7 +38,11 @@ import {
   printLiquidationA4,
   exportLiquidationToWord,
 } from '../../utils/wordExportUtils';
-import { fetchErpDocumentById } from '../../lib/firebase';
+import {
+  fetchErpDocumentById,
+  fetchSigningCapabilityToken,
+  updateErpDocumentFields,
+} from '../../lib/firebase';
 import {
   ERPQuote,
   ERPContract,
@@ -83,7 +87,14 @@ export const OnlineSigningPortal: React.FC<OnlineSigningPortalProps> = ({
 
   const [fetchedQuote, setFetchedQuote] = useState<ERPQuote | null>(null);
   const [fetchedContract, setFetchedContract] = useState<ERPContract | null>(null);
+  const [tokenVerifiedFromFirestore, setTokenVerifiedFromFirestore] = useState(false);
   const [isLoadingDoc, setIsLoadingDoc] = useState(false);
+
+  const effectiveToken =
+    token ||
+    (typeof window !== 'undefined'
+      ? new URLSearchParams(window.location.search).get('token') || undefined
+      : undefined);
 
   const isQuoteDoc = docType === 'quote';
   const localQuote = isQuoteDoc ? quotes.find((q) => q.id === docId || q.code === docId) : undefined;
@@ -92,18 +103,37 @@ export const OnlineSigningPortal: React.FC<OnlineSigningPortalProps> = ({
   useEffect(() => {
     let cancelled = false;
     const loadTargetDoc = async () => {
-      if (isQuoteDoc && !localQuote && docId) {
-        setIsLoadingDoc(true);
-        const remote = await fetchErpDocumentById<ERPQuote>('erp_quotes', docId);
-        if (!cancelled) {
-          setFetchedQuote(remote);
-          setIsLoadingDoc(false);
+      setIsLoadingDoc(true);
+      try {
+        if (effectiveToken) {
+          const cap = await fetchSigningCapabilityToken<ERPQuote | ERPContract>(effectiveToken);
+          if (!cancelled && cap && cap.status === 'ACTIVE' && cap.payload) {
+            if (isQuoteDoc && (cap.docId === docId || (cap.payload as ERPQuote).code === docId)) {
+              setFetchedQuote(cap.payload as ERPQuote);
+              setTokenVerifiedFromFirestore(true);
+              setIsLoadingDoc(false);
+              return;
+            }
+            if (!isQuoteDoc && (cap.docId === docId || (cap.payload as ERPContract).code === docId)) {
+              setFetchedContract(cap.payload as ERPContract);
+              setTokenVerifiedFromFirestore(true);
+              setIsLoadingDoc(false);
+              return;
+            }
+          }
         }
-      } else if (!isQuoteDoc && !localContract && docId) {
-        setIsLoadingDoc(true);
-        const remote = await fetchErpDocumentById<ERPContract>('erp_contracts', docId);
+
+        if (currentUser) {
+          if (isQuoteDoc && !localQuote && docId) {
+            const remote = await fetchErpDocumentById<ERPQuote>('erp_quotes', docId);
+            if (!cancelled) setFetchedQuote(remote);
+          } else if (!isQuoteDoc && !localContract && docId) {
+            const remote = await fetchErpDocumentById<ERPContract>('erp_contracts', docId);
+            if (!cancelled) setFetchedContract(remote);
+          }
+        }
+      } finally {
         if (!cancelled) {
-          setFetchedContract(remote);
           setIsLoadingDoc(false);
         }
       }
@@ -112,10 +142,10 @@ export const OnlineSigningPortal: React.FC<OnlineSigningPortalProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [isQuoteDoc, docId, localQuote, localContract]);
+  }, [isQuoteDoc, docId, effectiveToken, currentUser, localQuote, localContract]);
 
-  const quote = localQuote || fetchedQuote || undefined;
-  const contract = localContract || fetchedContract || undefined;
+  const quote = fetchedQuote || localQuote || undefined;
+  const contract = fetchedContract || localContract || undefined;
   const rootDoc = isQuoteDoc ? quote : contract;
 
   const entity = (rootDoc?.entity || 'MIG') as 'MIG' | 'MVN' | 'MSG';
@@ -132,16 +162,10 @@ export const OnlineSigningPortal: React.FC<OnlineSigningPortalProps> = ({
   const liquidationSubDoc =
     docType === 'liquidation' && contract ? contract.liquidation : undefined;
 
-  // Token verification: required when unauthenticated external visitor accesses the portal
-  const effectiveToken =
-    token ||
-    (typeof window !== 'undefined'
-      ? new URLSearchParams(window.location.search).get('token') || undefined
-      : undefined);
-
   const isInternalAuthorized = Boolean(currentUser);
   const isTokenValid = Boolean(
     isInternalAuthorized ||
+      tokenVerifiedFromFirestore ||
       (rootDoc && rootDoc.signToken && effectiveToken && rootDoc.signToken === effectiveToken)
   );
 
@@ -480,23 +504,41 @@ export const OnlineSigningPortal: React.FC<OnlineSigningPortalProps> = ({
 
     setIsSubmitting(true);
     try {
+      const nowIso = new Date().toISOString();
       if (isQuoteDoc && quote) {
+        const nextStatus =
+          selectedParty === 'PARTY_A' && quote.status === 'SENT'
+            ? 'ACCEPTED'
+            : quote.status === 'DRAFT' && selectedParty === 'PARTY_B'
+            ? 'APPROVED'
+            : quote.status;
         const updatedQuote: ERPQuote = {
           ...quote,
           partyASignature: selectedParty === 'PARTY_A' ? sigObj : quote.partyASignature,
           partyBSignature: selectedParty === 'PARTY_B' ? sigObj : quote.partyBSignature,
-          status:
-            selectedParty === 'PARTY_A' && quote.status === 'SENT'
-              ? 'ACCEPTED'
-              : quote.status === 'DRAFT' && selectedParty === 'PARTY_B'
-              ? 'APPROVED'
-              : quote.status,
-          updatedAt: new Date().toISOString(),
+          status: nextStatus,
+          updatedAt: nowIso,
         };
-        await upsertQuote(updatedQuote);
+        if (!isInternalAuthorized && selectedParty === 'PARTY_A' && effectiveToken) {
+          await updateErpDocumentFields('erp_quotes', quote.id, {
+            partyASignature: sigObj,
+            status: nextStatus,
+            updatedAt: nowIso,
+            signToken: effectiveToken,
+          });
+          const payloadCopy = { ...(updatedQuote as unknown as Record<string, unknown>) };
+          delete payloadCopy.signToken;
+          await updateErpDocumentFields('erp_signing_tokens', effectiveToken, {
+            partyASignature: sigObj,
+            payload: payloadCopy,
+            updatedAt: nowIso,
+          }).catch(() => {});
+        } else {
+          await upsertQuote(updatedQuote);
+        }
         if (fetchedQuote) setFetchedQuote(updatedQuote);
       } else if (contract) {
-        let updatedContract: ERPContract = { ...contract, updatedAt: new Date().toISOString() };
+        let updatedContract: ERPContract = { ...contract, updatedAt: nowIso };
         if (docType === 'acceptance' || docType === 'handover') {
           updatedContract.acceptances = contract.acceptances.map((a) => {
             if (acceptanceSubDoc && a.id === acceptanceSubDoc.id) {
@@ -542,7 +584,23 @@ export const OnlineSigningPortal: React.FC<OnlineSigningPortalProps> = ({
           updatedContract.partyBSignature =
             selectedParty === 'PARTY_B' ? sigObj : contract.partyBSignature;
         }
-        await upsertContract(updatedContract);
+        if (!isInternalAuthorized && selectedParty === 'PARTY_A' && effectiveToken) {
+          await updateErpDocumentFields('erp_contracts', contract.id, {
+            partyASignature: sigObj,
+            status: updatedContract.status,
+            updatedAt: nowIso,
+            signToken: effectiveToken,
+          });
+          const payloadCopy = { ...(updatedContract as unknown as Record<string, unknown>) };
+          delete payloadCopy.signToken;
+          await updateErpDocumentFields('erp_signing_tokens', effectiveToken, {
+            partyASignature: sigObj,
+            payload: payloadCopy,
+            updatedAt: nowIso,
+          }).catch(() => {});
+        } else {
+          await upsertContract(updatedContract);
+        }
         if (fetchedContract) setFetchedContract(updatedContract);
       }
 

@@ -97,6 +97,25 @@ export const SerialTraceModal: React.FC<SerialTraceModalProps> = ({
   );
   const [errorMessage, setErrorMessage] = useState('');
 
+  React.useEffect(() => {
+    if (!isOpen) return;
+    const targetSerial = (initialSerial || '').trim();
+    if (targetSerial) {
+      setSearchTerm(targetSerial);
+      const matched = mergedDatabase.find(
+        (s) =>
+          s.serialNumber.toLowerCase() === targetSerial.toLowerCase() ||
+          (s.imei && s.imei.toLowerCase() === targetSerial.toLowerCase())
+      );
+      if (matched) {
+        setActiveRecord(matched);
+        setErrorMessage('');
+      }
+    } else if (!activeRecord && mergedDatabase.length > 0) {
+      setActiveRecord(mergedDatabase[0]);
+    }
+  }, [initialSerial, isOpen, mergedDatabase]);
+
   if (!isOpen) return null;
 
   const handleSearch = (e?: React.FormEvent) => {

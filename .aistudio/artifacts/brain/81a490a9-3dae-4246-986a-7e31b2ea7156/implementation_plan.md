@@ -1,120 +1,78 @@
-# Kế Hoạch Khắc Phục Toàn Diện 26 Mục Báo Cáo Rà Soát MIG Enterprise Platform
+# Kế Hoạch Khắc Phục Toàn Diện Theo Báo Cáo Xác Minh (`xac-minh-sua-loi-mig.md`)
 
-Kế hoạch này giải quyết triệt để toàn bộ 26 phát hiện (Nghiêm trọng, Cao, Trung bình, Thấp) trong Báo cáo rà soát bảo mật và nghiệp vụ ngày 31/10/2026 cho nền tảng **MIG Enterprise Platform**, đảm bảo hệ thống đạt chuẩn an toàn dữ liệu Zero-Trust, xác thực thực tế qua Firebase Auth và vận hành chuẩn xác trên dữ liệu Firestore thời gian thực.
-
----
-
-## Quyết Định Đã Thống Nhất Với Người Dùng
-
-> [!IMPORTANT]
-> Các quyết định kiến trúc cốt lõi dưới đây đã được xác nhận và sẽ được áp dụng xuyên suốt toàn bộ hệ thống:
-
-- **Quyết định 1 — Cơ chế Xác thực & Quản lý Phiên (Mục 1, 2, 13, 24, 25, 26)**: Chuyển hoàn toàn sang **Firebase Authentication (Đăng nhập qua Google & Email/Link xác thực)**. Loại bỏ hoàn toàn mật khẩu mặc định (`password`) khỏi mã nguồn, bộ nhớ trình duyệt, bundle biên dịch và các bản ghi Firestore. Phiên đăng nhập do Firebase Auth quản lý trực tiếp thay vì chữ ký giả lập trong `localStorage`.
-- **Quyết định 2 — Bảo mật Cổng Ký Số Trực Tuyến & Quét QR Tài Sản (Mục 1, 3, 5, 6, 19)**: Các đường dẫn ký số và xác thực QR bên ngoài bắt buộc đi kèm **mã Token bảo mật (`signToken` / `verifyToken`)** chỉ truy vấn đúng 1 tài liệu (`getDoc`), tuyệt đối không `list` toàn bộ danh sách. Khách hàng mở link ngoài chỉ được ký ở tư cách **Bên A** (bắt buộc vẽ/tải chữ ký thật, cấm tự sinh chữ ký khi canvas trống); chữ ký và con dấu đỏ **Bên B (MIG)** chỉ thực hiện được bởi tài khoản nội bộ đã xác thực và có quyền `canSignSeal`. Cổng QR chỉ hiển thị thông tin công khai (mã, tên thiết bị, trạng thái bảo hành), ẩn thông tin nhân sự giữ tài sản và báo lỗi rõ ràng nếu mã không tồn tại.
-- **Quyết định 3 — Phạm vi Khắc phục Toàn diện 26 Hạng mục (Mục 4, 7–23)**: Sửa đồng bộ toàn bộ 26 mục bao gồm: khóa chặt `firestore.rules` (thống nhất với `DRAFT_firestore.rules` và bộ kiểm thử), chặn tự nâng quyền RBAC, chống cộng trùng công nợ kế toán, loại bỏ lỗ hổng XSS và thư viện `xlsx`, nối dữ liệu Firestore thật cho Phê duyệt đa cấp (Phân hệ 19), CMS (Phân hệ 02), Bảo hành (Phân hệ 14), Cổng Khách hàng/Đối tác, Form Yêu cầu Báo giá và Truy xuất Serial.
+Kế hoạch này giải quyết triệt để **5 nhóm ưu tiên trọng tâm** cùng toàn bộ các điểm còn tồn đọng trong báo cáo xác minh (`N1–N4`, `C1–C6`, `T1–T7`, `H1–H2`), đảm bảo **không thay đổi giao diện hay tính năng hiện có** của hệ thống.
 
 ---
 
-## 1. Tổng Quan & Mục Tiêu Cốt Lõi
+## 1. Khóa chặt phân quyền `/admins` và `erp_users` trong `firestore.rules` (Xử lý N1, N2)
 
-- **Mục tiêu Hệ thống**: Chuyển đổi MIG Enterprise Platform từ mô hình kiểm soát quyền trên giao diện (Client-side UI gating) sang mô hình **Bảo mật Đa tầng Thực thi từ Máy chủ & Cơ sở dữ liệu (Database-Enforced RBAC & Token Gate)**, đồng thời hoàn thiện luồng dữ liệu thật xuyên suốt 20 phân hệ.
-- **Đối tượng Sử dụng**:
-  - **Ban Giám Đốc & Quản trị viên Hệ thống**: Điều hành 3 pháp nhân (`MIG`, `MVN`, `MSG`), phê duyệt đa cấp theo đúng trình tự, phân quyền phòng ban và ký đóng dấu đỏ Bên B.
-  - **Khối Kinh doanh, Kế toán, Sản xuất & Kỹ thuật**: Quản lý khách hàng, báo giá, hợp đồng, đối soát thực thu kế toán không trùng lặp, truy xuất nguồn gốc Serial thiết bị.
-  - **Khách hàng & Đối tác bên ngoài**: Gửi yêu cầu báo giá trực tiếp vào CRM, ký xác nhận Bên A qua đường dẫn có Token bảo mật, tra cứu bảo hành thiết bị qua QR và theo dõi hợp đồng theo đúng mã đối tác.
-- **Giá trị Đạt được**: Chặn đứng truy cập/xóa dữ liệu trái phép từ bên ngoài; xóa bỏ hoàn toàn mật khẩu cứng trong bundle; đảm bảo tính chính xác tuyệt đối của sổ quỹ kế toán và tính pháp lý của văn bản ký kết.
-
----
-
-## 2. Thiết Kế Trải Nghiệm Người Dùng & Giao Diện
-
-- **Luồng Trải nghiệm Chính**:
-  1. **Đăng nhập Quản trị (Firebase Auth)**: Người dùng nội bộ mở cổng **Đăng nhập**, xác thực qua Google hoặc Email được cấp phép trong danh sách `erp_users`. Hệ thống đối chiếu UID/Email từ token xác thực của Firebase Auth, ghi nhật ký đăng nhập (`erp_login_logs`) cho mọi tài khoản (kể cả Admin) và mở khóa đúng các phân hệ được phân quyền.
-  2. **Điều hướng Pháp nhân & Phân hệ**: Thanh Header cung cấp bộ chọn pháp nhân (`Tất cả Pháp nhân`, `MIG`, `MVN`, `MSG`) cho lãnh đạo có quyền `canSelectAllEntities`. Khi người dùng chuyển sang phân hệ chưa được cấp quyền, hệ thống chặn hiển thị dữ liệu bên dưới thay vì chỉ hiện cảnh báo nhưng vẫn dựng bảng dữ liệu.
-  3. **Luồng Ký số 2 Bên Có Token Bảo Mật**:
-     - Bước 1: Nhân sự có quyền `canSignSeal` phát hành đường dẫn ký cho khách hàng kèm `signToken` duy nhất được lưu trên tài liệu.
-     - Bước 2: Khách hàng mở link chỉ tải đúng văn bản đó, giao diện khóa cố định ở vai trò **Khách hàng (Bên A)**, yêu cầu vẽ chữ ký trên khung Canvas chuẩn tỷ lệ hoặc tải ảnh đã nén chuẩn kích thước (< 150 KB).
-     - Bước 3: Chỉ khi cả Bên A và Bên B (do người có quyền `canSignSeal` nội bộ ký) hoàn tất, trạng thái hợp đồng/báo giá mới chuyển sang hiệu lực hoàn tất.
-- **Định hướng Thẩm mỹ & Bố cục**:
-  - Giữ vững phong cách **Enterprise SaaS Dashboard** sáng rõ, tương phản cao (`#0F172A` Slate, `#2563EB` Primary Blue, `#059669` Nominal Emerald, `#D97706` Warning Amber, `#DC2626` Alert Crimson).
-  - Toàn bộ số liệu tài chính, công nợ, mã hợp đồng và chỉ số sản xuất áp dụng định dạng chữ số thẳng hàng (`tabular-nums` / `font-mono`).
-  - Mọi bảng dữ liệu đều có đủ 4 trạng thái: Đang tải (Loading Skeleton), Đầy đủ dữ liệu (Populated), Trống (Empty State kèm nút tạo mới) và Lỗi truy vấn (Error Banner thân thiện, không làm sập ứng dụng).
+- **Chặn hoàn toàn Client tự ghi `/admins/{adminUid}`**:
+  - Đổi rule tại `/admins/{adminUid}` thành `allow create, update, delete: if false;` để ngăn mọi hành vi tự nâng quyền từ phía trình duyệt.
+  - Hàm `isAdmin()` kết hợp kiểm tra **Firebase Custom Claims** (`request.auth.token.admin == true` hoặc `request.auth.token.role == 'SUPREME_ADMIN'`), sự tồn tại của document `/admins/$(request.auth.uid)` (do Admin SDK/Console cấp), và email quản trị gốc đã xác thực (`request.auth.token.email_verified == true && request.auth.token.email == 'caoanh104@gmail.com'`).
+- **Khóa trường nhạy cảm trên `/erp_users/{userId}`**:
+  - Chỉ `isAdmin()` mới có quyền `create` hoặc `delete` hồ sơ nhân sự trong `erp_users`, hoặc cập nhật các trường phân quyền (`role`, `departmentCode`, `departmentName`, `entity`, `status`, `customSubsystems`).
+  - Nhân sự thông thường khi đăng nhập chỉ được `update` đúng hồ sơ của chính mình (`userId == request.auth.uid` hoặc `resource.data.email == request.auth.token.email`) và **bắt buộc giữ nguyên** `role`, `departmentCode`, `departmentName`, `entity`, `status`, `customSubsystems` (chỉ được cập nhật thông tin cá nhân/trạng thái phiên như `lastLoginAt`, `loginCount`, `avatarUrl`, `notes`, `updatedAt`).
 
 ---
 
-## 3. Quyết Định Kỹ Thuật & Đánh Đổi Chiến Lược
+## 2. Xác thực Tài khoản Nghiêm ngặt & Loại bỏ Tự tạo User / Alias (Xử lý N3)
 
-- **Quyết định 1: Khóa chặt Firestore Security Rules & Đồng bộ hóa Bản nháp (Mục 1, 14, 26)**
-  - *Giải pháp lựa chọn*: Thiết lập Default-Deny (`allow read, write: if false;`), yêu cầu `isSignedIn()` và kiểm tra vai trò từ bản ghi định danh cho mọi thao tác `list`, `create`, `update`, `delete` trên 23 collections ERP (bổ sung thêm `erp_approvals` và `erp_cms_posts`). Chỉ cho phép `get` công khai trên `erp_quotes`, `erp_contracts` và `erp_assets` khi truy vấn đơn lẻ (`getDoc`) phục vụ cổng ký/QR, và chỉ cho phép cập nhật đúng trường chữ ký Bên A (`partyASignature`) khi khớp `signToken`. Cấm tuyệt đối trường `password` trong `isValidUserAccount` và loại bỏ email cá nhân cứng trong rules.
-  - *Lý do*: Ngăn chặn hoàn toàn việc đọc trộm danh sách hợp đồng, công nợ, lương nhân sự hoặc xóa dữ liệu qua REST API.
-
-- **Quyết định 2: Giao dịch Kế toán Bất biến & Kiểm soát Thực tế trước khi Cập nhật Giao diện (Mục 7, 15, 20, 21)**
-  - *Giải pháp lựa chọn*:
-    - Sử dụng `runTransaction` của Firestore khi xác nhận phiếu thu kế toán (`confirmPaymentByAccounting`) để kiểm tra trạng thái `CONFIRMED_BY_ACCOUNTING` và mã phiếu duy nhất trước khi cộng `paidAmount` vào hợp đồng; chỉ hiển thị thông báo thành công khi hàm trả về `true`.
-    - Chờ `saveErpDocument` hoàn tất thành công rồi mới cập nhật trạng thái giao diện (hoặc hoàn tác ngay trong khối `catch` nếu ghi lỗi), đồng thời từ chối giá trị `NaN` thay vì tự đổi thành `0`.
-    - Khi chuyển Báo giá sang Hợp đồng, bắt buộc kiểm tra đầy đủ Mã số thuế, Người đại diện, Số điện thoại và danh mục hàng hóa (không tự điền MST giả `0108889999` và không tự đóng dấu đỏ Bên B trước khi ký).
-    - Nâng cấp hàm đọc số tiền bằng chữ (`readMoneyInVietnamese`) hỗ trợ số âm, số thập phân và các bậc đơn vị lớn.
-
-- **Quyết định 3: Triệt tiêu Lỗ hổng XSS & Thay thế Thư viện `xlsx` (Mục 8, 9, 17, 23)**
-  - *Giải pháp lựa chọn*:
-    - Loại bỏ gói `xlsx` (có lỗ hổng Prototype Pollution & ReDoS) cùng các gói không sử dụng (`@google/genai`, `express`, `dotenv`) khỏi `package.json`, thay thế bằng bộ đọc/xuất CSV & bảng chuẩn UTF-8 BOM an toàn, đồng thời cấu hình `manualChunks` trong `vite.config.ts` để chia nhỏ bundle.
-    - Viết hàm `escapeHtmlStrict` mã hóa toàn bộ ký tự đặc biệt (`&`, `<`, `>`, `"`, `'`, `/`) cho mọi trường dữ liệu khách hàng trước khi đưa vào biểu mẫu in/xuất Word và áp dụng thuộc tính `sandbox` cho khung in.
+- **Bỏ hoàn toàn `createUserWithEmailAndPassword` khi đăng nhập thất bại**:
+  - Trong `src/context/ERPContext.tsx`, khi `signInWithEmailAndPassword` trả về lỗi (`auth/user-not-found`, `auth/invalid-credential`, v.v.), hệ thống trả về thông báo lỗi xác thực rõ ràng, tuyệt đối không tự động tạo tài khoản Firebase Auth mới trên client.
+  - Tài khoản nhân sự chỉ được khởi tạo bởi Quản trị viên (thông qua phân hệ Quản trị Nhân sự dùng secondary Firebase App instance để không làm gián đoạn phiên của Admin hoặc qua Admin SDK).
+- **Loại bỏ alias `startsWith('caoanh104')`**:
+  - Trong `resolveAuthorizedErpUser` (`src/context/ERPContext.tsx`), xóa bỏ điều kiện `clean.startsWith('caoanh104')` và chỉ đối khớp chính xác `email.toLowerCase().trim()` với danh sách tài khoản trong `erp_users`.
 
 ---
 
-## 4. Kiến Trúc Kỹ Thuật & Luồng Dữ Liệu
+## 3. Cơ chế Token Ký số Ngẫu nhiên (`crypto`), Tách Collection Riêng & Kiểm tra Quyền Ký Đóng Dấu (Xử lý N4, C1, C6, T1)
 
-### Sơ đồ Kiến trúc Bảo mật & Luồng Nghiệp vụ
+- **Sinh Token ngẫu nhiên chuẩn mật mã (`crypto.getRandomValues`)**:
+  - Thay thế hàm `generateDeterministicSignToken` bằng hàm sinh token ngẫu nhiên 192-bit sử dụng `window.crypto.getRandomValues(new Uint8Array(24))` (mã hóa hex/base64url không thể đoán trước).
+- **Tách lưu trữ Token sang Collection riêng (`/erp_signing_tokens/{tokenId}`)**:
+  - Không lưu hoặc trả `signToken` trực tiếp trong bản ghi công khai của `erp_quotes`, `erp_contracts`, hay `erp_assets`.
+  - Khi phát hành link ký số hoặc mã QR tra cứu tài sản, hệ thống lưu bản ghi phiên ký/tra cứu tại `/erp_signing_tokens/{tokenId}` (với `tokenId` chính là chuỗi token ngẫu nhiên, chứa `docType`, `docId`, dữ liệu hiển thị cho khách/QR và trạng thái hiệu lực) kèm bản đồ quản lý nội bộ `/erp_signing_secrets/{docId}` (chỉ nội bộ được đọc).
+  - Trên `/erp_signing_tokens/{tokenId}`: cấm tuyệt đối `allow list: if isSignedIn();` đối với khách vãng lai; khách bên ngoài chỉ có thể `get` khi biết chính xác `tokenId` (Capability URL) và chỉ được cập nhật chữ ký Bên A (`partyASignature`, `signedAt`, `status`).
+- **Kiểm soát chặt cập nhật chữ ký Bên A & Quyền đóng dấu Bên B (`canSignSeal`)**:
+  - Trên `OnlineSigningPortal.tsx`, khi khách hàng (Bên A) ký, client chỉ gửi đúng các trường được phép (`partyASignature`, `status`, `updatedAt`, `signToken`) thay vì gọi `upsertQuote`/`upsertContract` ghi đè toàn bộ object.
+  - Khi cập nhật `erp_quotes` / `erp_contracts` từ luồng ký Bên A, `firestore.rules` xác thực token hợp lệ thông qua `exists(/databases/$(database)/documents/erp_signing_tokens/$(request.resource.data.signToken))` và kiểm tra khớp `docId`.
+  - Khi ký đại diện Công ty (Bên B - `partyBSignature`), `firestore.rules` bắt buộc người dùng đã đăng nhập và có quyền ký đóng dấu (`isAdmin()`, custom claim `request.auth.token.canSignSeal == true`, hoặc hồ sơ `/erp_users/$(request.auth.uid)` / phòng ban được cấp `canSignSeal == true`).
 
-```
-┌──────────────────────────────────────────────────────────────────────────────┐
-│                        MIG ENTERPRISE PLATFORM CLIENT                        │
-├───────────────────────────────┬──────────────────────────────────────────────┤
-│   CỔNG CÔNG KHAI (PUBLIC)     │       TRUNG TÂM QUẢN TRỊ (INTERNAL ERP)      │
-│ ┌───────────────────────────┐ │ ┌──────────────────────────────────────────┐ │
-│ │ Website & Yêu cầu Báo giá │ │ │ Xác thực Firebase Auth (Google / Email)  │ │
-│ │  └─> Ghi mới vào erp_leads│ │ │  └─> Đối chiếu UID/Email trong erp_users │ │
-│ ├───────────────────────────┤ │ ├──────────────────────────────────────────┤ │
-│ │ Cổng Ký Số (?token=...)   │ │ │ 20 Phân hệ Nghiệp vụ (Gắn RBAC Thật)     │ │
-│ │  └─> getDoc đơn lẻ        │ │ │  ├─> KD01–KD11: CRM, Báo giá, Hợp đồng   │ │
-│ │  └─> Chỉ ký Bên A (Khách) │ │ │  ├─> Kế toán: Transaction cộng paidAmount│ │
-│ ├───────────────────────────┤ │ │  ├─> Phê duyệt (19): Lưu từng cấp duyệt  │ │
-│ │ Cổng QR (?assetVerify=...)│ │ │  ├─> CMS (02) & Bảo hành (14): Firestore │ │
-│ │  └─> Chỉ hiện TT bảo hành │ │ │  └─> Ký Bên B: Kiểm tra cờ canSignSeal   │ │
-│ └─────────────┬─────────────┘ │ └────────────────────┬─────────────────────┘ │
-└───────────────┼──────────────────────────────────────┼───────────────────────┘
-                │                                      │
-                ▼                                      ▼
-┌──────────────────────────────────────────────────────────────────────────────┐
-│                 FIRESTORE SECURITY RULES (ZERO-TRUST GATE)                   │
-│  • Default-Deny toàn cục; cấm trường 'password' trong mọi bản ghi            │
-│  • Chặn ẩn danh list/delete; kiểm tra vai trò từ bản ghi người dùng xác thực │
-│  • Kiểm tra khớp request.resource.data.id == docId & giới hạn kích thước     │
-│  • Cho phép cập nhật có điều kiện chữ ký Bên A khi khớp signToken hợp lệ     │
-└──────────────────────────────────────────────────────────────────────────────┘
-```
+---
 
-### Ánh xạ Xử lý Chi tiết cho 26 Hạng mục Rà soát
+## 4. Khóa `get` Công khai trên Báo giá/Hợp đồng/Tài sản & Bảo vệ Trường Kế toán (Xử lý C1, C2)
 
-1. **Khóa chặt `firestore.rules` & `DRAFT_firestore.rules` (Mục 1, 14, 26)**:
-   - Đồng bộ hóa một chuẩn rules duy nhất cho toàn bộ collections (`erp_customers`, `erp_leads`, `erp_quotes`, `erp_contracts`, `erp_payments`, `erp_expenses`, `erp_tasks`, `erp_employees`, `erp_assets`, `erp_users`, `erp_department_permissions`, `erp_login_logs`, `erp_sales_activities`, `erp_price_policies`, `erp_surveys`, `erp_deployment_handovers`, `erp_customer_care`, `erp_sales_targets`, `erp_commissions`, `erp_warranty_tickets`, `erp_maintenance_schedules`, `erp_audit_logs`, `erp_approvals`, `erp_cms_posts`).
-   - Bắt buộc `isSignedIn()` cho `list`, `create`, `update`, `delete`. Riêng `delete` trên các bảng trọng yếu yêu cầu quyền quản trị (`isAdmin()`).
-   - Bắt buộc `incoming().id == docId` và cấm tuyệt đối khóa `password` trong `erp_users`.
+- **Gỡ bỏ `allow get: if true;` trên `erp_quotes`, `erp_contracts`, `erp_assets`**:
+  - Toàn bộ thao tác `get` và `list` trên `erp_quotes`, `erp_contracts`, `erp_assets` yêu cầu `isSignedIn()` (nhân sự nội bộ).
+  - Khách hàng ký hợp đồng/báo giá bên ngoài và người dùng quét QR thiết bị sẽ đọc dữ liệu trình chiếu thông qua document token tương ứng tại `/erp_signing_tokens/{tokenId}` (hoặc `/erp_public_Lookups/{tokenId}`), đảm bảo không ai có thể dò ID tuần tự (`BG-2026-001`, `HD-2026-001`) để xem trộm giá trị hợp đồng hay thông tin khách hàng.
+- **Khóa quyền sửa `paidAmount` và `accountingStatus`**:
+  - Trong `firestore.rules`, định nghĩa hàm `isAccountingOrAdmin()` (kiểm tra `isAdmin()`, custom claim `departmentCode == 'PHONG_TAI_CHINH_KE_TOAN'`, hoặc hồ sơ `/erp_users/$(request.auth.uid)` thuộc `PHONG_TAI_CHINH_KE_TOAN` / `BAN_GIAM_DOC`).
+  - Mọi thao tác thay đổi `paidAmount` trên `erp_contracts` hoặc duyệt trạng thái thanh toán `accountingStatus` trên `erp_payments` đều bắt buộc thỏa mãn `isAccountingOrAdmin()`.
 
-2. **Xác thực Firebase Auth & Quản trị Phân quyền RBAC (Mục 2, 4, 5, 13, 24, 25)**:
-   - Xóa toàn bộ trường `password` khỏi dữ liệu khởi tạo, giao diện Phân hệ 20 và bộ chuẩn hóa dữ liệu.
-   - Sử dụng `onAuthStateChanged` của Firebase Auth làm nguồn xác thực duy nhất; ghi nhận `erp_login_logs` cho mọi lần đăng nhập thành công.
-   - Chặn người dùng tự sửa trường `role` hoặc `departmentCode` của chính mình trong `upsertUserAccount`; kiểm tra quyền `isSupremeAdmin` trước khi cho phép xóa tài khoản hoặc sửa ma trận phân quyền.
-   - Không tự động cộng quyền `KD01–KD11` theo tên phòng nếu ma trận phân quyền đã gỡ; không mở mặc định Phân hệ 20 cho tài khoản thường; ẩn hoàn toàn nội dung phân hệ khi tài khoản không có quyền truy cập.
-   - Không chạy tiến trình khởi tạo dữ liệu mẫu (`seed`) khi người dùng chưa đăng nhập.
+---
 
-3. **Cổng Ký Số 2 Bên, Chữ ký Canvas & Quét QR Tài sản (Mục 3, 6, 19)**:
-   - Gắn `signToken` ngẫu nhiên bảo mật khi phát hành link ký; cổng công khai chỉ gọi `getDoc` cho đúng 1 văn bản và khóa vai trò ở **Bên A**.
-   - Bắt buộc người ký vẽ chữ ký thực tế (tối thiểu số điểm nét vẽ) hoặc tải ảnh hợp lệ; khóa kích thước thật của Canvas trùng khớp khung hiển thị để không lệch nét và nén ảnh chữ ký dưới 100 KB.
-   - Ký đóng dấu đỏ **Bên B** chỉ thực hiện được khi nhân sự nội bộ đã đăng nhập và có quyền `canSignSeal`.
-   - Cổng QR chỉ tải đúng 1 thiết bị theo mã; nếu không tìm thấy sẽ hiển thị trạng thái **Mã thiết bị không tồn tại / không hợp lệ** (không lấy `assets[0]` làm mặc định) và ẩn thông tin người giữ nội bộ.
+## 5. Bổ sung Rules & Lưu trữ Firestore cho `erp_customers`, 9 Sổ KD và Render Tab Pipeline `OPPORTUNITIES` (Xử lý C3, C4, C5, T2–T7, H1–H2)
 
-4. **Nghiệp vụ Kế toán, Phê duyệt Đa cấp, Điều hướng & Chất lượng Mã nguồn (Mục 7, 8, 9, 10, 11, 12, 15, 16, 17, 18, 20, 21, 22)**:
-   - **Kế toán (Mục 7, 15, 20, 21)**: Chống cộng trùng `paidAmount` bằng kiểm tra idempotency theo mã phiếu và hợp đồng; hiển thị thông báo đúng theo kết quả trả về; chặn lập phiếu thu khi danh sách hợp đồng trống; kiểm tra đủ MST/SĐT/Người đại diện trước khi chuyển Báo giá sang Hợp đồng.
-   - **Phê duyệt Đa cấp & Phân hệ Dữ liệu thật (Mục 10, 11, 12, 18)**: Lưu danh sách phê duyệt vào Firestore (`erp_approvals`), mỗi lần bấm duyệt chỉ duyệt đúng cấp hiện hành kèm thời gian thực `new Date()`; nối nút Yêu cầu Báo giá trên Website vào `QuoteRequestModal` và lưu thẳng vào `erp_leads`; đồng bộ `initialSerial` trong `SerialTraceModal` và tra cứu từ dữ liệu thiết bị thật; nối Phân hệ 02 (CMS), Phân hệ 14 (Bảo hành) và Cổng Khách hàng/Đối tác vào dữ liệu Firestore thật.
-   - **Hiệu năng & Kiểm tra Kiểu (Mục 16, 17, 22)**: Bổ sung sắp xếp và chỉ mở listener khi đã xác thực; bật kiểm tra kiểu chặt chẽ trong `tsconfig.json` và dọn sạch các biến/props dư thừa.
+- **Bổ sung Rules cho `erp_customers` và toàn bộ các sổ Kinh doanh (KD)**:
+  - Cập nhật `firebase-blueprint.json`, `DRAFT_firestore.rules` và `firestore.rules` bổ sung đầy đủ schema validation & quyền truy cập cho:
+    1. `erp_customers`
+    2. `erp_sales_activities`
+    3. `erp_price_policies`
+    4. `erp_site_surveys`
+    5. `erp_deployment_handovers`
+    6. `erp_customer_care`
+    7. `erp_sales_targets`
+    8. `erp_commissions`
+    9. `erp_maintenance_schedules`
+    10. `erp_audit_logs`
+  - Khắc phục cảnh báo ESLint `@firebase/security-rules/no-open-reads` tại `erp_cms_posts` để `npx eslint . --max-warnings 0` đạt 0 lỗi, 0 cảnh báo.
+- **Đồng bộ Firestore thời gian thực cho các sổ KD trong `ERPContext.tsx`**:
+  - Kích hoạt `subscribeErpCollection` và `saveErpDocument` cho cả 9 sổ KD nêu trên thay vì chỉ lưu trong RAM/localStorage.
+- **Hiển thị Tab Pipeline Cơ hội (`OPPORTUNITIES`) trong `SalesLifecycleManager.tsx`**:
+  - Bổ sung nhánh render khi `kd01SubView === 'OPPORTUNITIES'` (và hiển thị trong `'ALL'`) cho phép theo dõi phễu 6 bước B2B (`leadStage`), lọc theo giai đoạn, xem chi tiết giá trị dự kiến, xác suất chốt và chuyển đổi trạng thái trực tiếp.
+- **Xử lý trọn vẹn các lỗi logic còn lại trong báo cáo**:
+  - `convertQuoteToContract` (`ERPContext.tsx`): Kiểm tra bắt buộc `quote.status === 'APPROVED'` và kiểm tra an toàn mảng `quote.items` trước khi tạo hợp đồng.
+  - `SerialTraceModal.tsx`: Đồng bộ prop `initialSerial` qua `useEffect` khi mở modal từ các thiết bị khác nhau.
+  - `Header.tsx`: Kết nối sự kiện `onEntityChange` vào bộ chọn pháp nhân hoặc ẩn mũi tên nếu chỉ hiển thị tĩnh.
+  - `CRMManager.tsx` & `FinanceManager.tsx`: Giới hạn input file import chỉ nhận `.csv`/`.tsv` và chỉnh lại thông báo toast khi tạo phiếu thu ở trạng thái chờ Kế toán đối soát.
+  - Chuẩn hóa bộ test rules và kiểm tra toàn bộ bằng `npm run lint`, `npx eslint . --max-warnings 0`, `npm run build`, sau đó triển khai Firestore Rules và đẩy code lên GitHub (nếu đã cấu hình remote hoặc hướng dẫn kết nối GitHub repo).

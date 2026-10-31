@@ -24,7 +24,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
   selectedEntity,
   onShowToast
 }) => {
-  const { contracts, payments, expenses, addPayment, addExpense } = useERP();
+  const { contracts, payments, expenses, addPayment, addExpense, canConfirmAccountingCash } = useERP();
   const [activeTab, setActiveTab] = useState<'cashflow' | 'debts' | 'audited'>('cashflow');
 
   // Modals for Phiếu thu & Phiếu chi
@@ -87,10 +87,17 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
 
     await addPayment(newPayment);
     setIsReceiptOpen(false);
-    onShowToast(
-      `Đã lập Phiếu thu ${newPayment.code} (+${newPayment.amount.toLocaleString('vi-VN')} đ) và tự động trừ công nợ Hợp đồng ${ct.code}!`,
-      'success'
-    );
+    if (canConfirmAccountingCash) {
+      onShowToast(
+        `Đã lập và xác nhận Phiếu thu ${newPayment.code} (+${newPayment.amount.toLocaleString('vi-VN')} đ), tự động trừ công nợ Hợp đồng ${ct.code}!`,
+        'success'
+      );
+    } else {
+      onShowToast(
+        `Đã lập Đề nghị / Phiếu thu ${newPayment.code} (+${newPayment.amount.toLocaleString('vi-VN')} đ) ở trạng thái chờ Kế toán đối soát sao kê ngân hàng!`,
+        'info'
+      );
+    }
   };
 
   const handleCreateExpense = async (e: React.FormEvent) => {
