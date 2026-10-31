@@ -1,0 +1,300 @@
+{
+  "entities": {
+    "ERPCustomer": {
+      "title": "ERPCustomer",
+      "description": "Corporate B2B Customer or Partner of MIG",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "code": { "type": "string", "maxLength": 64 },
+        "name": { "type": "string", "maxLength": 300 },
+        "taxId": { "type": "string", "maxLength": 64 },
+        "address": { "type": "string", "maxLength": 500 },
+        "representative": { "type": "string", "maxLength": 200 },
+        "position": { "type": "string", "maxLength": 200 },
+        "phone": { "type": "string", "maxLength": 64 },
+        "email": { "type": "string", "maxLength": 200 },
+        "bankAccount": { "type": "string", "maxLength": 300 },
+        "category": { "type": "string", "maxLength": 100 },
+        "entity": { "type": "string", "maxLength": 32 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "name"]
+    },
+    "ERPLead": {
+      "title": "ERPLead",
+      "description": "CRM Sales Opportunity / Pipeline item",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "code": { "type": "string", "maxLength": 64 },
+        "title": { "type": "string", "maxLength": 300 },
+        "customerId": { "type": "string", "maxLength": 128 },
+        "customerName": { "type": "string", "maxLength": 300 },
+        "contactPerson": { "type": "string", "maxLength": 200 },
+        "phone": { "type": "string", "maxLength": 64 },
+        "productInterest": { "type": "string", "maxLength": 300 },
+        "estimatedValue": { "type": "number" },
+        "stage": { "type": "string", "maxLength": 64 },
+        "assignedTo": { "type": "string", "maxLength": 200 },
+        "notes": { "type": "string", "maxLength": 2000 },
+        "entity": { "type": "string", "maxLength": 32 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "title", "customerName"]
+    },
+    "ERPQuote": {
+      "title": "ERPQuote",
+      "description": "Technical & Commercial Quotation with 2-party digital signature support",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "code": { "type": "string", "maxLength": 100 },
+        "date": { "type": "string", "maxLength": 64 },
+        "validUntil": { "type": "string", "maxLength": 64 },
+        "customerId": { "type": "string", "maxLength": 128 },
+        "customerName": { "type": "string", "maxLength": 300 },
+        "customerTaxId": { "type": "string", "maxLength": 64 },
+        "customerAddress": { "type": "string", "maxLength": 500 },
+        "customerRep": { "type": "string", "maxLength": 200 },
+        "customerPosition": { "type": "string", "maxLength": 200 },
+        "customerPhone": { "type": "string", "maxLength": 64 },
+        "subject": { "type": "string", "maxLength": 500 },
+        "subtotal": { "type": "number" },
+        "vatRate": { "type": "number" },
+        "vatAmount": { "type": "number" },
+        "totalAmount": { "type": "number" },
+        "status": { "type": "string", "maxLength": 64 },
+        "entity": { "type": "string", "maxLength": 32 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "code", "customerName"]
+    },
+    "ERPContract": {
+      "title": "ERPContract",
+      "description": "Economic Contract with embedded Annexes, Acceptances, Handovers, Payment Requests, and Liquidation",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "code": { "type": "string", "maxLength": 100 },
+        "signDate": { "type": "string", "maxLength": 64 },
+        "partnerName": { "type": "string", "maxLength": 300 },
+        "partnerTaxId": { "type": "string", "maxLength": 64 },
+        "partnerAddress": { "type": "string", "maxLength": 500 },
+        "partnerRep": { "type": "string", "maxLength": 200 },
+        "partnerPosition": { "type": "string", "maxLength": 200 },
+        "partnerPhone": { "type": "string", "maxLength": 64 },
+        "partnerBank": { "type": "string", "maxLength": 300 },
+        "entity": { "type": "string", "maxLength": 32 },
+        "description": { "type": "string", "maxLength": 1000 },
+        "value": { "type": "number" },
+        "paidAmount": { "type": "number" },
+        "period": { "type": "string", "maxLength": 200 },
+        "status": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "code", "partnerName"]
+    },
+    "ERPPayment": {
+      "title": "ERPPayment",
+      "description": "Incoming receipt voucher (Phieu thu) linked to contract",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "code": { "type": "string", "maxLength": 100 },
+        "date": { "type": "string", "maxLength": 64 },
+        "contractId": { "type": "string", "maxLength": 128 },
+        "contractCode": { "type": "string", "maxLength": 100 },
+        "partnerName": { "type": "string", "maxLength": 300 },
+        "amount": { "type": "number" },
+        "method": { "type": "string", "maxLength": 64 },
+        "note": { "type": "string", "maxLength": 1000 },
+        "entity": { "type": "string", "maxLength": 32 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "code", "amount"]
+    },
+    "ERPExpense": {
+      "title": "ERPExpense",
+      "description": "Outgoing payment voucher (Phieu chi)",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "code": { "type": "string", "maxLength": 100 },
+        "date": { "type": "string", "maxLength": 64 },
+        "category": { "type": "string", "maxLength": 100 },
+        "recipient": { "type": "string", "maxLength": 300 },
+        "amount": { "type": "number" },
+        "method": { "type": "string", "maxLength": 64 },
+        "note": { "type": "string", "maxLength": 1000 },
+        "status": { "type": "string", "maxLength": 64 },
+        "entity": { "type": "string", "maxLength": 32 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "code", "amount"]
+    },
+    "ERPTask": {
+      "title": "ERPTask",
+      "description": "Internal project task assignment",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "code": { "type": "string", "maxLength": 64 },
+        "title": { "type": "string", "maxLength": 300 },
+        "projectCode": { "type": "string", "maxLength": 100 },
+        "projectName": { "type": "string", "maxLength": 300 },
+        "assignee": { "type": "string", "maxLength": 200 },
+        "department": { "type": "string", "maxLength": 200 },
+        "dueDate": { "type": "string", "maxLength": 64 },
+        "priority": { "type": "string", "maxLength": 32 },
+        "status": { "type": "string", "maxLength": 64 },
+        "progress": { "type": "number" },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "title"]
+    },
+    "ERPEmployee": {
+      "title": "ERPEmployee",
+      "description": "Employee record in MIG HR database",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "code": { "type": "string", "maxLength": 64 },
+        "fullName": { "type": "string", "maxLength": 200 },
+        "degree": { "type": "string", "maxLength": 100 },
+        "position": { "type": "string", "maxLength": 200 },
+        "department": { "type": "string", "maxLength": 200 },
+        "entity": { "type": "string", "maxLength": 32 },
+        "phone": { "type": "string", "maxLength": 64 },
+        "email": { "type": "string", "maxLength": 200 },
+        "joinDate": { "type": "string", "maxLength": 64 },
+        "status": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "code", "fullName"]
+    },
+    "ERPAsset": {
+      "title": "ERPAsset",
+      "description": "Fixed Asset & R&D Equipment with QR code identification and handover history",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "assetCode": { "type": "string", "maxLength": 100 },
+        "name": { "type": "string", "maxLength": 300 },
+        "category": { "type": "string", "maxLength": 200 },
+        "department": { "type": "string", "maxLength": 200 },
+        "entity": { "type": "string", "maxLength": 32 },
+        "serialNumber": { "type": "string", "maxLength": 128 },
+        "model": { "type": "string", "maxLength": 200 },
+        "value": { "type": "number" },
+        "purchaseDate": { "type": "string", "maxLength": 64 },
+        "warrantyUntil": { "type": "string", "maxLength": 64 },
+        "status": { "type": "string", "maxLength": 64 },
+        "holderName": { "type": "string", "maxLength": 200 },
+        "holderPosition": { "type": "string", "maxLength": 200 },
+        "holderDept": { "type": "string", "maxLength": 200 },
+        "location": { "type": "string", "maxLength": 300 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "assetCode", "name"]
+    },
+    "ERPUserAccount": {
+      "title": "ERPUserAccount",
+      "description": "Authorized Google login account and RBAC role assignment",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "maxLength": 200 },
+        "fullName": { "type": "string", "maxLength": 200 },
+        "title": { "type": "string", "maxLength": 200 },
+        "departmentCode": { "type": "string", "maxLength": 64 },
+        "departmentName": { "type": "string", "maxLength": 200 },
+        "role": { "type": "string", "maxLength": 64 },
+        "entity": { "type": "string", "maxLength": 32 },
+        "status": { "type": "string", "maxLength": 32 },
+        "lastLoginAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "email", "fullName", "role"]
+    },
+    "ERPDepartmentPermission": {
+      "title": "ERPDepartmentPermission",
+      "description": "Department-level permission matrix across 20 MIG subsystems",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "deptCode": { "type": "string", "maxLength": 64 },
+        "deptName": { "type": "string", "maxLength": 200 },
+        "leadName": { "type": "string", "maxLength": 200 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "deptCode", "deptName"]
+    },
+    "ERPLoginLog": {
+      "title": "ERPLoginLog",
+      "description": "Google sign-in and active work session audit log",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "maxLength": 200 },
+        "fullName": { "type": "string", "maxLength": 200 },
+        "role": { "type": "string", "maxLength": 64 },
+        "departmentName": { "type": "string", "maxLength": 200 },
+        "authMethod": { "type": "string", "maxLength": 64 },
+        "timestamp": { "type": "string", "maxLength": 64 },
+        "status": { "type": "string", "maxLength": 32 }
+      },
+      "required": ["id", "email", "fullName"]
+    }
+  },
+  "firestore": {
+    "/erp_customers/{customerId}": {
+      "schema": { "$ref": "#/entities/ERPCustomer" },
+      "description": "Corporate B2B Customers"
+    },
+    "/erp_leads/{leadId}": {
+      "schema": { "$ref": "#/entities/ERPLead" },
+      "description": "CRM Sales Pipeline Leads"
+    },
+    "/erp_quotes/{quoteId}": {
+      "schema": { "$ref": "#/entities/ERPQuote" },
+      "description": "Quotations and Online Quote Signing documents"
+    },
+    "/erp_contracts/{contractId}": {
+      "schema": { "$ref": "#/entities/ERPContract" },
+      "description": "Economic Contracts with Annexes, Acceptances, Handovers, Payment Requests, and Liquidations"
+    },
+    "/erp_payments/{paymentId}": {
+      "schema": { "$ref": "#/entities/ERPPayment" },
+      "description": "Incoming payment receipts (Phieu thu)"
+    },
+    "/erp_expenses/{expenseId}": {
+      "schema": { "$ref": "#/entities/ERPExpense" },
+      "description": "Outgoing expense vouchers (Phieu chi)"
+    },
+    "/erp_tasks/{taskId}": {
+      "schema": { "$ref": "#/entities/ERPTask" },
+      "description": "Project tasks and assignments"
+    },
+    "/erp_employees/{employeeId}": {
+      "schema": { "$ref": "#/entities/ERPEmployee" },
+      "description": "Personnel and employee directory"
+    },
+    "/erp_assets/{assetId}": {
+      "schema": { "$ref": "#/entities/ERPAsset" },
+      "description": "Fixed assets and R&D equipment with QR tracking"
+    },
+    "/erp_users/{userId}": {
+      "schema": { "$ref": "#/entities/ERPUserAccount" },
+      "description": "Authorized Google login users and RBAC role assignments"
+    },
+    "/erp_department_permissions/{deptId}": {
+      "schema": { "$ref": "#/entities/ERPDepartmentPermission" },
+      "description": "Department-level permissions for the 20 subsystems"
+    },
+    "/erp_login_logs/{logId}": {
+      "schema": { "$ref": "#/entities/ERPLoginLog" },
+      "description": "Real-time Google login and session audit logs"
+    }
+  }
+}

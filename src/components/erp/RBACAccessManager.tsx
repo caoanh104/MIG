@@ -1,0 +1,1048 @@
+import React, { useState } from 'react';
+import { useERP } from '../../context/ERPContext';
+import {
+  ERPUserAccount,
+  ERPUserRole,
+  ERPDepartmentCode,
+  ERPDepartmentPermission
+} from '../../types/erp';
+import { DEPARTMENT_DIRECTORY, ALL_SUBSYSTEM_CODES } from '../../data/rbacSeedData';
+import { SUBSYSTEMS } from '../../data/migData';
+import { getSubsystemTheme } from '../../config/subsystemColors';
+import {
+  ShieldCheck,
+  Crown,
+  Users,
+  Building2,
+  History,
+  Plus,
+  Mail,
+  CheckCircle2,
+  Lock,
+  Unlock,
+  LogIn,
+  Edit3,
+  Trash2,
+  Search,
+  X,
+  KeyRound,
+  AlertTriangle
+} from 'lucide-react';
+
+interface RBACAccessManagerProps {
+  onShowToast: (msg: string, type?: 'success' | 'info' | 'error') => void;
+  onOpenLoginModal: () => void;
+}
+
+const ROLE_LABELS: Record<ERPUserRole, { label: string; badgeClass: string }> = {
+  SUPREME_ADMIN: {
+    label: 'ADMIN TỐI CAO (TOÀN QUYỀN)',
+    badgeClass: 'bg-gradient-to-r from-red-600 to-rose-600 text-white shadow-2xs'
+  },
+  DEPT_HEAD: {
+    label: 'TRƯỞNG PHÒNG / QUẢN LÝ',
+    badgeClass: 'bg-indigo-100 text-indigo-800 border border-indigo-200'
+  },
+  STAFF: {
+    label: 'CHUYÊN VIÊN / NHÂN SỰ',
+    badgeClass: 'bg-slate-100 text-slate-700 border border-slate-200'
+  }
+};
+
+export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
+  onShowToast,
+  onOpenLoginModal
+}) => {
+  const {
+    userAccounts,
+    deptPermissions,
+    loginLogs,
+    currentUser,
+    isSupremeAdmin,
+    upsertUserAccount,
+    upsertDeptPermission,
+    deleteDocById,
+    loginWithGoogle,
+    loginWithEmailQuick
+  } = useERP();
+
+  const [activeTab, setActiveTab] = useState<'users' | 'departments' | 'logs'>('users');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [deptFilter, setDeptFilter] = useState<string>('ALL');
+  const [selectedDeptCode, setSelectedDeptCode] = useState<ERPDepartmentCode>('PHONG_KINH_DOANH');
+
+  // Add / Edit User Modal state
+  const [isUserModalOpen, setIsUserModalOpen] = useState(false);
+  const [editingUser, setEditingUser] = useState<ERPUserAccount | null>(null);
+  const [uEmail, setUEmail] = useState('');
+  const [uAltEmail, setUAltEmail] = useState('');
+  const [uFullName, setUFullName] = useState('');
+  const [uTitle, setUTitle] = useState('Chuyên viên Kinh doanh B2B');
+  const [uDeptCode, setUDeptCode] = useState<ERPDepartmentCode>('PHONG_KINH_DOANH');
+  const [uRole, setURole] = useState<ERPUserRole>('STAFF');
+  const [uEntity, setUEntity] = useState<'ALL' | 'MIG' | 'MVN' | 'MSG'>('MIG');
+  const [uNotes, setUNotes] = useState('');
+
+  const supremeAdmins = userAccounts.filter((u) => u.role === 'SUPREME_ADMIN');
+
+  const openAddUserModal = () => {
+    setEditingUser(null);
+    setUEmail('');
+    setUAltEmail('');
+    setUFullName('');
+    setUTitle('Chuyên viên / Kỹ sư MIG');
+    setUDeptCode('PHONG_KINH_DOANH');
+    setURole('STAFF');
+    setUEntity('MIG');
+    setUNotes('Đăng nhập xác thực bằng email Google cá nhân/công ty');
+    setIsUserModalOpen(true);
+  };
+
+  const openEditUserModal = (user: ERPUserAccount) => {
+    setEditingUser(user);
+    setUEmail(user.email);
+    setUAltEmail((user.alternateEmails || []).join(', '));
+    setUFullName(user.fullName);
+    setUTitle(user.title);
+    setUDeptCode(user.departmentCode);
+    setURole(user.role);
+    setUEntity(user.entity);
+    setUNotes(user.notes || '');
+    setIsUserModalOpen(true);
+  };
+
+  const handleSaveUser = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!uEmail.trim() || !uFullName.trim()) return;
+
+    const deptInfo = DEPARTMENT_DIRECTORY[uDeptCode];
+    const altList = uAltEmail
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+    const userPayload: ERPUserAccount = {
+      id: editingUser ? editingUser.id : `usr-${Date.now()}`,
+      email: uEmail.trim().toLowerCase(),
+      alternateEmails: altList,
+      fullName: uFullName.trim(),
+      title: uTitle.trim(),
+      departmentCode: uDeptCode,
+      departmentName: deptInfo?.name || 'Phòng Kinh Doanh & Dự Án B2B',
+      role: uRole,
+      entity: uRole === 'SUPREME_ADMIN' ? 'ALL' : uEntity,
+      status: editingUser ? editingUser.status : 'ACTIVE',
+      customSubsystems: uRole === 'SUPREME_ADMIN' ? ALL_SUBSYSTEM_CODES : editingUser?.customSubsystems,
+      lastLoginAt: editingUser?.lastLoginAt || 'Chưa đăng nhập',
+      loginCount: editingUser?.loginCount || 0,
+      notes: uNotes.trim(),
+      updatedAt: new Date().toISOString()
+    };
+
+    await upsertUserAccount(userPayload);
+    setIsUserModalOpen(false);
+    onShowToast(
+      editingUser
+        ? `Đã cập nhật phân quyền cho tài khoản ${userPayload.email}!`
+        : `Đã cấp quyền đăng nhập Google cho ${userPayload.fullName} (${userPayload.email})!`,
+      'success'
+    );
+  };
+
+  const handleToggleLock = async (user: ERPUserAccount) => {
+    if (
+      user.email.toLowerCase() === 'caoanh104@gmail.com' ||
+      user.id === 'usr-supreme-hatranminh' ||
+      user.id === 'usr-supreme-sututan'
+    ) {
+      onShowToast('Không thể khóa 3 tài khoản Admin Tối Cao của hệ thống MIG!', 'error');
+      return;
+    }
+    const nextStatus = user.status === 'LOCKED' ? 'ACTIVE' : 'LOCKED';
+    await upsertUserAccount({
+      ...user,
+      status: nextStatus,
+      updatedAt: new Date().toISOString()
+    });
+    onShowToast(
+      nextStatus === 'LOCKED'
+        ? `Đã tạm khóa quyền đăng nhập của ${user.email}`
+        : `Đã mở khóa quyền đăng nhập cho ${user.email}`,
+      'info'
+    );
+  };
+
+  const handleToggleSubsystemForDept = async (
+    perm: ERPDepartmentPermission,
+    subCode: string
+  ) => {
+    if (!isSupremeAdmin) {
+      onShowToast('Chỉ Admin Tối Cao (Cao Anh, TS. Hà Trần Minh, Ông Sử Từ Tân) mới được sửa ma trận phân quyền!', 'error');
+      return;
+    }
+    if (perm.deptCode === 'BAN_TONG_GIAM_DOC') {
+      onShowToast('Ban Tổng Giám Đốc & Admin Tối Cao luôn giữ toàn quyền 20/20 phân hệ!', 'info');
+      return;
+    }
+    const hasSub = perm.allowedSubsystems.includes(subCode);
+    const updatedList = hasSub
+      ? perm.allowedSubsystems.filter((c) => c !== subCode)
+      : [...perm.allowedSubsystems, subCode];
+
+    await upsertDeptPermission({
+      ...perm,
+      allowedSubsystems: updatedList,
+      updatedAt: new Date().toISOString()
+    });
+    onShowToast(`Đã cập nhật quyền truy cập phân hệ cho ${perm.deptName}!`, 'success');
+  };
+
+  const handleToggleDeptActionFlag = async (
+    perm: ERPDepartmentPermission,
+    field: 'canView' | 'canCreateEdit' | 'canApprove' | 'canSignSeal' | 'canExportPrint'
+  ) => {
+    if (!isSupremeAdmin) {
+      onShowToast('Chỉ Admin Tối Cao mới có quyền thay đổi quyền hạn thao tác của Phòng ban!', 'error');
+      return;
+    }
+    await upsertDeptPermission({
+      ...perm,
+      [field]: !perm[field],
+      updatedAt: new Date().toISOString()
+    });
+    onShowToast(`Đã lưu cấu hình quyền thao tác của ${perm.deptName}!`, 'success');
+  };
+
+  const filteredUsers = userAccounts.filter((u) => {
+    if (deptFilter !== 'ALL' && u.departmentCode !== deptFilter) return false;
+    if (!searchQuery.trim()) return true;
+    const q = searchQuery.toLowerCase();
+    return (
+      u.email.toLowerCase().includes(q) ||
+      u.fullName.toLowerCase().includes(q) ||
+      u.title.toLowerCase().includes(q) ||
+      u.departmentName.toLowerCase().includes(q) ||
+      u.alternateEmails?.some((a) => a.toLowerCase().includes(q))
+    );
+  });
+
+  const activeDeptPerm =
+    deptPermissions.find((d) => d.deptCode === selectedDeptCode) || deptPermissions[0];
+
+  return (
+    <div className="space-y-6">
+      {/* Top Banner: 3 Supreme Admins Highlight */}
+      <div className="bg-gradient-to-br from-slate-900 via-slate-900 to-indigo-950 text-white p-6 rounded-2xl border border-slate-800 shadow-lg space-y-5">
+        <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-800 pb-4">
+          <div className="space-y-1">
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-500/20 border border-amber-400/40 text-amber-300 text-[11px] font-bold">
+              <Crown className="w-3.5 h-3.5 text-amber-400" />
+              HỘI ĐỒNG QUẢN TRỊ & ADMIN TỐI CAO (SUPREME ACCESS CONTROL)
+            </div>
+            <h3 className="text-lg sm:text-xl font-black tracking-tight text-white">
+              Hệ Thống Xác Thực Google OAuth 2.0 & Phân Quyền Phòng Ban MIG
+            </h3>
+            <p className="text-xs text-slate-300 max-w-3xl">
+              Mọi nhân sự vào làm việc phải đăng nhập bằng tài khoản Google Email đã được cấp quyền. Ba tài khoản <strong>Admin Tối Cao</strong> dưới đây có toàn quyền điều hành 20/20 phân hệ, phê duyệt, ký số đóng dấu đỏ và cấp quyền cho từng Phòng ban.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              onClick={async () => {
+                try {
+                  const acc = await loginWithGoogle();
+                  onShowToast(`Đã xác thực Google thành công: ${acc.fullName} (${acc.email})`, 'success');
+                } catch {
+                  onOpenLoginModal();
+                }
+              }}
+              className="px-4 py-2.5 bg-white hover:bg-slate-100 text-slate-900 rounded-xl text-xs font-extrabold flex items-center gap-2 shadow-md transition-all"
+            >
+              <Mail className="w-4 h-4 text-red-600" />
+              <span>Đăng Nhập Bằng Google (Gmail)</span>
+            </button>
+
+            <button
+              onClick={openAddUserModal}
+              className="px-4 py-2.5 bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-600 hover:to-orange-700 text-white rounded-xl text-xs font-extrabold flex items-center gap-1.5 shadow-md transition-all"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Cấp Quyền Email Đăng Nhập Mới</span>
+            </button>
+          </div>
+        </div>
+
+        {/* 3 Supreme Admin Cards */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          {supremeAdmins.map((admin) => {
+            const isCurrent = currentUser?.id === admin.id;
+            return (
+              <div
+                key={admin.id}
+                className={`p-4 rounded-xl border transition-all flex flex-col justify-between space-y-3 ${
+                  isCurrent
+                    ? 'bg-gradient-to-br from-amber-500/20 via-slate-900 to-slate-900 border-amber-400 ring-2 ring-amber-400/30'
+                    : 'bg-slate-800/70 border-slate-700/80 hover:border-slate-600'
+                }`}
+              >
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase bg-gradient-to-r from-amber-400 to-orange-500 text-slate-950 flex items-center gap-1">
+                      <Crown className="w-3 h-3" /> QUYỀN TỐI CAO (20/20)
+                    </span>
+                    {isCurrent && (
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-400/40 flex items-center gap-1">
+                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                        Đang đăng nhập
+                      </span>
+                    )}
+                  </div>
+
+                  <div>
+                    <h4 className="text-sm font-black text-white">{admin.fullName}</h4>
+                    <div className="text-[11px] font-semibold text-amber-300/90 mt-0.5">
+                      {admin.title}
+                    </div>
+                  </div>
+
+                  <div className="p-2.5 rounded-lg bg-slate-950/70 border border-slate-800 text-[11px] space-y-1">
+                    <div className="flex items-center justify-between">
+                      <span className="text-slate-400">Google Email:</span>
+                      <span className="font-mono font-bold text-blue-300">{admin.email}</span>
+                    </div>
+                    {admin.alternateEmails && admin.alternateEmails.length > 0 && (
+                      <div className="flex items-center justify-between">
+                        <span className="text-slate-400">Email liên kết:</span>
+                        <span className="font-mono text-[10px] text-slate-300">
+                          {admin.alternateEmails.join(', ')}
+                        </span>
+                      </div>
+                    )}
+                    <div className="flex items-center justify-between">
+                      <span className="text-slate-400">Phạm vi pháp nhân:</span>
+                      <span className="font-bold text-emerald-400">Tất cả (MIG • MVN • MSG)</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between gap-2 pt-1">
+                  <button
+                    onClick={() => openEditUserModal(admin)}
+                    className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-semibold border border-slate-700 flex items-center gap-1"
+                  >
+                    <Edit3 className="w-3 h-3" /> Sửa Email Google
+                  </button>
+
+                  {!isCurrent ? (
+                    <button
+                      onClick={async () => {
+                        const acc = await loginWithEmailQuick(admin.email);
+                        onShowToast(
+                          `Đã chuyển phiên làm việc sang quyền Tối Cao: ${acc.fullName} (${acc.email})`,
+                          'success'
+                        );
+                      }}
+                      className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-[11px] font-extrabold flex items-center gap-1 shadow-xs"
+                    >
+                      <LogIn className="w-3 h-3" /> Chuyển Phiên Tối Cao
+                    </button>
+                  ) : (
+                    <span className="text-[11px] text-emerald-400 font-bold flex items-center gap-1">
+                      <CheckCircle2 className="w-3.5 h-3.5" /> Toàn quyền hệ thống
+                    </span>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Main Navigation Tabs */}
+      <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+        <div className="p-4 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              onClick={() => setActiveTab('users')}
+              className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-all ${
+                activeTab === 'users'
+                  ? 'bg-slate-900 text-white shadow-xs'
+                  : 'bg-white text-slate-700 hover:bg-slate-100 border border-slate-200'
+              }`}
+            >
+              <Users className="w-4 h-4 text-blue-500" />
+              <span>1. Quản Lý Danh Sách Đăng Nhập Google ({userAccounts.length})</span>
+            </button>
+
+            <button
+              onClick={() => setActiveTab('departments')}
+              className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-all ${
+                activeTab === 'departments'
+                  ? 'bg-slate-900 text-white shadow-xs'
+                  : 'bg-white text-slate-700 hover:bg-slate-100 border border-slate-200'
+              }`}
+            >
+              <Building2 className="w-4 h-4 text-indigo-500" />
+              <span>2. Cấp Quyền Theo Phòng Ban ({deptPermissions.length} Khối/Phòng)</span>
+            </button>
+
+            <button
+              onClick={() => setActiveTab('logs')}
+              className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-all ${
+                activeTab === 'logs'
+                  ? 'bg-slate-900 text-white shadow-xs'
+                  : 'bg-white text-slate-700 hover:bg-slate-100 border border-slate-200'
+              }`}
+            >
+              <History className="w-4 h-4 text-emerald-500" />
+              <span>3. Nhật Ký Đăng Nhập Làm Việc ({loginLogs.length})</span>
+            </button>
+          </div>
+
+          <div className="text-xs text-slate-600 flex items-center gap-2">
+            <span>Phiên hiện tại:</span>
+            <span className="px-2.5 py-1 rounded-lg bg-blue-50 text-blue-800 border border-blue-200 font-bold">
+              {currentUser?.fullName} ({currentUser?.email})
+            </span>
+          </div>
+        </div>
+
+        {/* TAB 1: DANH SÁCH ĐĂNG NHẬP GOOGLE */}
+        {activeTab === 'users' && (
+          <div className="p-6 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="relative flex-1 min-w-[240px] max-w-md">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Tìm theo email Google (vd: caoanh104@gmail.com), họ tên, phòng ban..."
+                  className="w-full pl-9 pr-4 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <select
+                  value={deptFilter}
+                  onChange={(e) => setDeptFilter(e.target.value)}
+                  className="p-2 bg-slate-50 border border-slate-300 rounded-xl font-semibold text-xs"
+                >
+                  <option value="ALL">Tất cả Phòng ban ({userAccounts.length})</option>
+                  {(Object.keys(DEPARTMENT_DIRECTORY) as ERPDepartmentCode[]).map((code) => (
+                    <option key={code} value={code}>
+                      {DEPARTMENT_DIRECTORY[code].name}
+                    </option>
+                  ))}
+                </select>
+
+                <button
+                  onClick={openAddUserModal}
+                  className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-bold flex items-center gap-1.5 shadow-xs"
+                >
+                  <Plus className="w-4 h-4" /> Thêm Email Đăng Nhập
+                </button>
+              </div>
+            </div>
+
+            <div className="overflow-x-auto border border-slate-200 rounded-xl">
+              <table className="w-full text-xs text-left">
+                <thead className="bg-slate-100 text-slate-700 font-bold uppercase text-[11px] border-b border-slate-200">
+                  <tr>
+                    <th className="p-3">Email Đăng Nhập Google</th>
+                    <th className="p-3">Họ Tên & Chức Danh</th>
+                    <th className="p-3">Phòng Ban Được Phân Công</th>
+                    <th className="p-3">Cấp Quyền Hệ Thống</th>
+                    <th className="p-3">Pháp Nhân</th>
+                    <th className="p-3">Đăng Nhập Gần Nhất</th>
+                    <th className="p-3">Trạng Thái</th>
+                    <th className="p-3 text-right">Thao Tác Quản Trị</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200">
+                  {filteredUsers.map((user) => {
+                    const deptInfo = DEPARTMENT_DIRECTORY[user.departmentCode];
+                    const roleInfo = ROLE_LABELS[user.role] || ROLE_LABELS.STAFF;
+                    const isActiveSession = currentUser?.id === user.id;
+
+                    return (
+                      <tr
+                        key={user.id}
+                        className={`transition-colors ${
+                          isActiveSession ? 'bg-blue-50/50' : 'hover:bg-slate-50'
+                        }`}
+                      >
+                        <td className="p-3">
+                          <div className="flex items-center gap-2">
+                            <Mail className="w-3.5 h-3.5 text-red-500 shrink-0" />
+                            <span className="font-mono font-bold text-blue-700">
+                              {user.email}
+                            </span>
+                          </div>
+                          {user.alternateEmails && user.alternateEmails.length > 0 && (
+                            <div className="text-[10px] text-slate-400 font-mono pl-5 mt-0.5">
+                              Alias: {user.alternateEmails.join(', ')}
+                            </div>
+                          )}
+                        </td>
+
+                        <td className="p-3">
+                          <div className="font-bold text-slate-900 flex items-center gap-1.5">
+                            <span>{user.fullName}</span>
+                            {user.role === 'SUPREME_ADMIN' && (
+                              <Crown className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                            )}
+                          </div>
+                          <div className="text-[11px] text-slate-500">{user.title}</div>
+                        </td>
+
+                        <td className="p-3">
+                          <select
+                            value={user.departmentCode}
+                            disabled={!isSupremeAdmin}
+                            onChange={async (e) => {
+                              const newCode = e.target.value as ERPDepartmentCode;
+                              await upsertUserAccount({
+                                ...user,
+                                departmentCode: newCode,
+                                departmentName: DEPARTMENT_DIRECTORY[newCode].name,
+                                updatedAt: new Date().toISOString()
+                              });
+                              onShowToast(
+                                `Đã chuyển ${user.fullName} sang ${DEPARTMENT_DIRECTORY[newCode].name}`,
+                                'success'
+                              );
+                            }}
+                            className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border ${
+                              deptInfo?.badgeColor || 'bg-slate-100 text-slate-800 border-slate-200'
+                            }`}
+                          >
+                            {(Object.keys(DEPARTMENT_DIRECTORY) as ERPDepartmentCode[]).map(
+                              (code) => (
+                                <option key={code} value={code}>
+                                  {DEPARTMENT_DIRECTORY[code].name}
+                                </option>
+                              )
+                            )}
+                          </select>
+                        </td>
+
+                        <td className="p-3 whitespace-nowrap">
+                          <select
+                            value={user.role}
+                            disabled={!isSupremeAdmin}
+                            onChange={async (e) => {
+                              const newRole = e.target.value as ERPUserRole;
+                              await upsertUserAccount({
+                                ...user,
+                                role: newRole,
+                                entity: newRole === 'SUPREME_ADMIN' ? 'ALL' : user.entity,
+                                updatedAt: new Date().toISOString()
+                              });
+                              onShowToast(
+                                `Đã cập nhật cấp quyền của ${user.fullName} thành ${ROLE_LABELS[newRole].label}`,
+                                'success'
+                              );
+                            }}
+                            className={`px-2.5 py-1 rounded-lg text-[10px] font-extrabold ${roleInfo.badgeClass}`}
+                          >
+                            <option value="SUPREME_ADMIN" className="bg-white text-slate-900">
+                              ADMIN TỐI CAO (TOÀN QUYỀN)
+                            </option>
+                            <option value="DEPT_HEAD" className="bg-white text-slate-900">
+                              TRƯỞNG PHÒNG / QUẢN LÝ
+                            </option>
+                            <option value="STAFF" className="bg-white text-slate-900">
+                              CHUYÊN VIÊN / NHÂN SỰ
+                            </option>
+                          </select>
+                        </td>
+
+                        <td className="p-3 font-mono font-bold text-slate-700 whitespace-nowrap">
+                          {user.entity === 'ALL' ? 'Tất cả (ALL)' : user.entity}
+                        </td>
+
+                        <td className="p-3 text-slate-600 whitespace-nowrap">
+                          <div className="font-mono text-[11px]">{user.lastLoginAt || '—'}</div>
+                          <div className="text-[10px] text-slate-400">
+                            {user.loginCount || 0} phiên làm việc
+                          </div>
+                        </td>
+
+                        <td className="p-3 whitespace-nowrap">
+                          <span
+                            className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
+                              user.status === 'ACTIVE'
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : user.status === 'LOCKED'
+                                ? 'bg-red-100 text-red-800'
+                                : 'bg-amber-100 text-amber-800'
+                            }`}
+                          >
+                            {user.status === 'ACTIVE'
+                              ? 'Được phép đăng nhập'
+                              : user.status === 'LOCKED'
+                              ? 'Đã khóa'
+                              : 'Chờ phê duyệt'}
+                          </span>
+                        </td>
+
+                        <td className="p-3 text-right whitespace-nowrap">
+                          <div className="inline-flex items-center gap-1.5">
+                            {!isActiveSession && user.status === 'ACTIVE' && (
+                              <button
+                                onClick={async () => {
+                                  const acc = await loginWithEmailQuick(user.email);
+                                  onShowToast(
+                                    `Đã đăng nhập làm việc với tài khoản: ${acc.fullName} (${acc.email})`,
+                                    'info'
+                                  );
+                                }}
+                                title="Giả lập/Chuyển sang tài khoản này để kiểm tra phân quyền"
+                                className="px-2.5 py-1 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-lg font-bold text-[11px] flex items-center gap-1"
+                              >
+                                <LogIn className="w-3 h-3" /> Đăng nhập thử
+                              </button>
+                            )}
+                            <button
+                              onClick={() => openEditUserModal(user)}
+                              title="Chỉnh sửa Email & Quyền"
+                              className="p-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg"
+                            >
+                              <Edit3 className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              onClick={() => handleToggleLock(user)}
+                              title={user.status === 'LOCKED' ? 'Mở khóa tài khoản' : 'Khóa tài khoản'}
+                              className={`p-1.5 rounded-lg ${
+                                user.status === 'LOCKED'
+                                  ? 'bg-emerald-100 text-emerald-700 hover:bg-emerald-200'
+                                  : 'bg-amber-100 text-amber-700 hover:bg-amber-200'
+                              }`}
+                            >
+                              {user.status === 'LOCKED' ? (
+                                <Unlock className="w-3.5 h-3.5" />
+                              ) : (
+                                <Lock className="w-3.5 h-3.5" />
+                              )}
+                            </button>
+                            {user.role !== 'SUPREME_ADMIN' && (
+                              <button
+                                onClick={async () => {
+                                  await deleteDocById('erp_users', user.id);
+                                  onShowToast(`Đã xóa tài khoản ${user.email} khỏi danh sách đăng nhập.`, 'info');
+                                }}
+                                title="Xóa tài khoản"
+                                className="p-1.5 bg-red-50 hover:bg-red-100 text-red-600 rounded-lg"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 2: MA TRẬN CẤP QUYỀN THEO PHÒNG BAN */}
+        {activeTab === 'departments' && activeDeptPerm && (
+          <div className="p-6 space-y-6">
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+              {/* Left Column: List of 9 Departments */}
+              <div className="space-y-2">
+                <div className="text-xs font-extrabold uppercase text-slate-500 tracking-wider px-1">
+                  Chọn Phòng Ban / Khối Nghiệp Vụ ({deptPermissions.length})
+                </div>
+                <div className="space-y-1.5">
+                  {deptPermissions.map((dept) => {
+                    const isSelected = dept.deptCode === selectedDeptCode;
+                    return (
+                      <button
+                        key={dept.id}
+                        onClick={() => setSelectedDeptCode(dept.deptCode)}
+                        className={`w-full p-3.5 rounded-xl border text-left transition-all flex items-center justify-between gap-2 ${
+                          isSelected
+                            ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
+                            : 'bg-slate-50 hover:bg-slate-100 text-slate-800 border-slate-200'
+                        }`}
+                      >
+                        <div className="space-y-0.5 truncate">
+                          <div className="font-bold text-xs truncate">{dept.deptName}</div>
+                          <div
+                            className={`text-[11px] truncate ${
+                              isSelected ? 'text-indigo-100' : 'text-slate-500'
+                            }`}
+                          >
+                            Trưởng bộ phận: {dept.leadName}
+                          </div>
+                        </div>
+                        <span
+                          className={`px-2 py-0.5 rounded-full font-mono text-[10px] font-bold shrink-0 ${
+                            isSelected
+                              ? 'bg-white text-indigo-700'
+                              : 'bg-indigo-100 text-indigo-800'
+                          }`}
+                        >
+                          {dept.allowedSubsystems.length}/20 Phân hệ
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Right 2 Columns: Permission Matrix for Selected Department */}
+              <div className="lg:col-span-2 bg-slate-50 p-5 rounded-2xl border border-slate-200 space-y-5">
+                <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 pb-4">
+                  <div>
+                    <span className="px-2.5 py-0.5 rounded bg-indigo-100 text-indigo-800 font-mono text-[10px] font-bold">
+                      MÃ PHÒNG BAN: {activeDeptPerm.deptCode}
+                    </span>
+                    <h4 className="text-base font-black text-slate-900 mt-1">
+                      {activeDeptPerm.deptName}
+                    </h4>
+                    <p className="text-xs text-slate-600 mt-0.5">
+                      {activeDeptPerm.description}
+                    </p>
+                  </div>
+                  <div className="text-right text-xs">
+                    <span className="text-slate-500 block">Số phân hệ được cấp:</span>
+                    <span className="text-lg font-black text-indigo-700 font-mono">
+                      {activeDeptPerm.allowedSubsystems.length} / 20 Phân hệ
+                    </span>
+                  </div>
+                </div>
+
+                {/* Operational Action Permissions */}
+                <div className="space-y-2">
+                  <div className="text-xs font-bold text-slate-700 uppercase tracking-wider">
+                    Quyền Thao Tác Nghiệp Vụ Của Phòng Ban Này:
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 text-xs">
+                    {(
+                      [
+                        { key: 'canView', label: 'Xem dữ liệu' },
+                        { key: 'canCreateEdit', label: 'Tạo & Sửa hồ sơ' },
+                        { key: 'canApprove', label: 'Duyệt cấp phòng' },
+                        { key: 'canSignSeal', label: 'Ký số & Đóng dấu' },
+                        { key: 'canExportPrint', label: 'In A4 & Xuất Word' }
+                      ] as const
+                    ).map((act) => {
+                      const checked = activeDeptPerm[act.key];
+                      return (
+                        <button
+                          key={act.key}
+                          onClick={() => handleToggleDeptActionFlag(activeDeptPerm, act.key)}
+                          className={`p-2.5 rounded-xl border font-bold flex items-center gap-2 transition-colors ${
+                            checked
+                              ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
+                              : 'bg-white border-slate-200 text-slate-400'
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            readOnly
+                            className="rounded text-emerald-600"
+                          />
+                          <span className="truncate">{act.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* 20 Subsystems Toggle Grid */}
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-slate-700 uppercase tracking-wider">
+                      Tick Chọn Các Phân Hệ Cho Phép Nhân Sự Thuộc Phòng Ban Này Truy Cập:
+                    </span>
+                    {isSupremeAdmin && activeDeptPerm.deptCode !== 'BAN_TONG_GIAM_DOC' && (
+                      <div className="flex items-center gap-2 text-[11px]">
+                        <button
+                          onClick={async () => {
+                            await upsertDeptPermission({
+                              ...activeDeptPerm,
+                              allowedSubsystems: ALL_SUBSYSTEM_CODES,
+                              updatedAt: new Date().toISOString()
+                            });
+                            onShowToast(`Đã cấp toàn bộ 20 phân hệ cho ${activeDeptPerm.deptName}`, 'success');
+                          }}
+                          className="text-indigo-600 hover:underline font-bold"
+                        >
+                          Chọn tất cả (20)
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {SUBSYSTEMS.map((sub) => {
+                      const isAllowed = activeDeptPerm.allowedSubsystems.includes(sub.code);
+                      const theme = getSubsystemTheme(sub.code);
+                      return (
+                        <div
+                          key={sub.code}
+                          onClick={() => handleToggleSubsystemForDept(activeDeptPerm, sub.code)}
+                          className={`p-3 rounded-xl border cursor-pointer transition-all flex items-center justify-between gap-2 ${
+                            isAllowed
+                              ? 'bg-white border-indigo-300 shadow-2xs'
+                              : 'bg-slate-100/70 border-slate-200 opacity-60 hover:opacity-90'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2.5 truncate">
+                            <input
+                              type="checkbox"
+                              checked={isAllowed}
+                              readOnly
+                              className="rounded text-indigo-600 w-4 h-4 shrink-0"
+                            />
+                            <span
+                              className={`font-mono text-[10px] px-1.5 py-0.5 rounded border font-bold shrink-0 ${theme.numBadge}`}
+                            >
+                              {sub.number}
+                            </span>
+                            <div className="truncate">
+                              <div className="text-xs font-bold text-slate-900 truncate">
+                                {sub.title}
+                              </div>
+                              <div className="text-[10px] text-slate-500 truncate">
+                                Đầu mối: {sub.leadDept}
+                              </div>
+                            </div>
+                          </div>
+
+                          <span
+                            className={`text-[10px] font-bold px-2 py-0.5 rounded shrink-0 ${
+                              isAllowed
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : 'bg-slate-200 text-slate-600'
+                            }`}
+                          >
+                            {isAllowed ? 'Được phép' : 'Bị khóa'}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 3: NHẬT KÝ ĐĂNG NHẬP LÀM VIỆC */}
+        {activeTab === 'logs' && (
+          <div className="p-6 space-y-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <h4 className="text-sm font-bold text-slate-900">
+                  Nhật Ký Xác Thực Google OAuth 2.0 & Phiên Làm Việc Thực Tế
+                </h4>
+                <p className="text-xs text-slate-500">
+                  Mọi lượt đăng nhập bằng Google Email đều được ghi vết bất biến trên Firestore (<code>erp_login_logs</code>).
+                </p>
+              </div>
+            </div>
+
+            <div className="overflow-x-auto border border-slate-200 rounded-xl">
+              <table className="w-full text-xs text-left">
+                <thead className="bg-slate-100 text-slate-700 font-bold uppercase text-[11px] border-b border-slate-200">
+                  <tr>
+                    <th className="p-3">Thời Gian Đăng Nhập</th>
+                    <th className="p-3">Email Google</th>
+                    <th className="p-3">Người Đăng Nhập</th>
+                    <th className="p-3">Phòng Ban</th>
+                    <th className="p-3">Cấp Quyền</th>
+                    <th className="p-3">Phương Thức Xác Thực</th>
+                    <th className="p-3 text-right">Trạng Thái</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200">
+                  {loginLogs.map((log) => (
+                    <tr key={log.id} className="hover:bg-slate-50">
+                      <td className="p-3 font-mono text-slate-700 whitespace-nowrap">
+                        {log.timestamp}
+                      </td>
+                      <td className="p-3 font-mono font-bold text-blue-700">
+                        {log.email}
+                      </td>
+                      <td className="p-3 font-bold text-slate-900">{log.fullName}</td>
+                      <td className="p-3 text-slate-700">{log.departmentName}</td>
+                      <td className="p-3">
+                        <span
+                          className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                            ROLE_LABELS[log.role]?.badgeClass || 'bg-slate-100 text-slate-700'
+                          }`}
+                        >
+                          {ROLE_LABELS[log.role]?.label || log.role}
+                        </span>
+                      </td>
+                      <td className="p-3 text-slate-600">{log.authMethod}</td>
+                      <td className="p-3 text-right">
+                        <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">
+                          Hợp lệ ({log.status})
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Modal Thêm / Chỉnh Sửa Tài Khoản Google Đăng Nhập */}
+      {isUserModalOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-lg w-full border border-slate-200 shadow-2xl overflow-hidden">
+            <div className="p-5 bg-slate-900 text-white flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <KeyRound className="w-5 h-5 text-amber-400" />
+                <h3 className="text-sm font-bold">
+                  {editingUser
+                    ? `Cập Nhật Tài Khoản & Phân Quyền: ${editingUser.fullName}`
+                    : 'Cấp Quyền Email Google Được Phép Đăng Nhập Làm Việc'}
+                </h3>
+              </div>
+              <button
+                onClick={() => setIsUserModalOpen(false)}
+                className="text-slate-400 hover:text-white"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveUser} className="p-6 space-y-4 text-xs">
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">
+                  Địa chỉ Email Google Chính Thức (Gmail / Google Workspace) *
+                </label>
+                <input
+                  type="email"
+                  required
+                  value={uEmail}
+                  onChange={(e) => setUEmail(e.target.value)}
+                  placeholder="Ví dụ: caoanh104@gmail.com hoặc nhanvien@gmail.com"
+                  className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl font-mono text-xs"
+                />
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">
+                  Email Google Phụ / Dự Phòng (Cách nhau bằng dấu phẩy nếu có)
+                </label>
+                <input
+                  type="text"
+                  value={uAltEmail}
+                  onChange={(e) => setUAltEmail(e.target.value)}
+                  placeholder="Ví dụ: caoanh104@gmai.com, hatranminh@gmail.com"
+                  className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl font-mono text-xs"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">
+                    Họ và Tên Nhân Sự *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={uFullName}
+                    onChange={(e) => setUFullName(e.target.value)}
+                    placeholder="Nhập họ và tên..."
+                    className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">
+                    Chức Danh / Vị Trí *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={uTitle}
+                    onChange={(e) => setUTitle(e.target.value)}
+                    placeholder="Ví dụ: Kỹ sư R&D / Chuyên viên KD"
+                    className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">
+                    Phòng Ban Trực Thuộc *
+                  </label>
+                  <select
+                    value={uDeptCode}
+                    onChange={(e) => setUDeptCode(e.target.value as ERPDepartmentCode)}
+                    className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl font-semibold"
+                  >
+                    {(Object.keys(DEPARTMENT_DIRECTORY) as ERPDepartmentCode[]).map((code) => (
+                      <option key={code} value={code}>
+                        {DEPARTMENT_DIRECTORY[code].name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">
+                    Cấp Quyền Hệ Thống *
+                  </label>
+                  <select
+                    value={uRole}
+                    onChange={(e) => setURole(e.target.value as ERPUserRole)}
+                    className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl font-bold text-indigo-700"
+                  >
+                    <option value="STAFF">CHUYÊN VIÊN / NHÂN SỰ (Theo Phòng ban)</option>
+                    <option value="DEPT_HEAD">TRƯỞNG PHÒNG / QUẢN LÝ</option>
+                    <option value="SUPREME_ADMIN">ADMIN TỐI CAO (Toàn quyền 20/20)</option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">
+                  Ghi chú phân quyền / Phạm vi công việc
+                </label>
+                <input
+                  type="text"
+                  value={uNotes}
+                  onChange={(e) => setUNotes(e.target.value)}
+                  className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-200">
+                <button
+                  type="button"
+                  onClick={() => setIsUserModalOpen(false)}
+                  className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-semibold"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="submit"
+                  className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-bold shadow-sm"
+                >
+                  Lưu & Đồng Bộ Firestore
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

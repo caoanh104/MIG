@@ -1,0 +1,943 @@
+import { LegalEntityId, SubsystemCode } from './mig';
+
+export interface DigitalSignatureInfo {
+  signed: boolean;
+  signerName: string;
+  signerTitle: string;
+  signedAt: string;
+  signatureDataUrl: string;
+  method: 'draw' | 'auto' | 'upload';
+  hasRedSeal?: boolean;
+  ipOrDevice?: string;
+}
+
+export type DecisionRoleType =
+  | 'DECISION_MAKER' // Người quyết định chốt mua
+  | 'INFLUENCER' // Người ảnh hưởng / Cố vấn
+  | 'TECHNICAL_EVALUATOR' // Thẩm định kỹ thuật
+  | 'PROCUREMENT' // Mua hàng / Đấu thầu
+  | 'END_USER' // Người vận hành trực tiếp
+  | 'APPROVER'
+  | 'TECHNICAL'
+  | 'ACCOUNTING'
+  | 'USER';
+
+export interface CustomerContact {
+  id: string;
+  fullName: string;
+  position: string;
+  phone: string;
+  email: string;
+  decisionRole: DecisionRoleType;
+  isPrimary: boolean;
+  notes?: string;
+}
+
+export interface CustomerAssignmentLog {
+  id: string;
+  date: string;
+  fromPerson?: string;
+  toPerson?: string;
+  fromAssignee?: string;
+  toAssignee?: string;
+  reason: string;
+  actorEmail?: string;
+}
+
+export interface ERPCustomer {
+  id: string;
+  code: string;
+  name: string;
+  taxId: string;
+  address: string;
+  representative: string;
+  position: string;
+  phone: string;
+  email: string;
+  bankAccount?: string;
+  category:
+    | 'Cơ quan Nhà nước / An ninh'
+    | 'Tập đoàn Viễn thông / Điện lực'
+    | 'Doanh nghiệp B2B Nội địa'
+    | 'Đối tác Quốc tế (FDI / Xuất khẩu)';
+  entity: LegalEntityId;
+  // Extended KD01 fields (backward compatible)
+  customerType?: 'CORPORATE' | 'INDIVIDUAL' | 'PROSPECT';
+  status?: string;
+  industry?: string;
+  leadSource?: string;
+  assignedTo?: string;
+  tags?: string[];
+  contacts?: CustomerContact[];
+  assignmentHistory?: CustomerAssignmentLog[];
+  convertedFromLeadId?: string;
+  lastContactedAt?: string;
+  updatedAt: string;
+}
+
+export type LeadStage =
+  | 'NEW'
+  | 'QUALIFIED'
+  | 'SOLUTION'
+  | 'SURVEY'
+  | 'DEMO_SAMPLE'
+  | 'QUOTING'
+  | 'NEGOTIATION'
+  | 'WON'
+  | 'LOST'
+  | 'ON_HOLD';
+
+export interface OpportunityStageLog {
+  id: string;
+  fromStage: string;
+  toStage: string;
+  changedAt: string;
+  changedBy: string;
+  durationDays: number;
+  note?: string;
+}
+
+export interface ERPLead {
+  id: string;
+  code: string;
+  title: string;
+  customerId: string;
+  customerName: string;
+  contactPerson: string;
+  phone: string;
+  productInterest: string;
+  estimatedValue: number;
+  stage: LeadStage;
+  assignedTo: string;
+  notes: string;
+  entity: LegalEntityId;
+  // Extended KD01 & KD03 fields
+  taxId?: string;
+  email?: string;
+  address?: string;
+  leadSource?: string;
+  customerNeed?: string;
+  budgetEstimate?: number;
+  decisionMaker?: string;
+  competitors?: string;
+  probability?: number; // 0 - 100
+  expectedCloseDate?: string;
+  winLossReason?: string;
+  stageHistory?: OpportunityStageLog[];
+  convertedCustomerId?: string;
+  updatedAt: string;
+}
+
+// KD02 — HOẠT ĐỘNG BÁN HÀNG
+export type SalesActivityType =
+  | 'CALL'
+  | 'MEETING'
+  | 'CONSULTATION'
+  | 'DEMO'
+  | 'SITE_SURVEY'
+  | 'SURVEY'
+  | 'FOLLOW_UP';
+
+export interface ERPSalesActivity {
+  id: string;
+  code: string;
+  type: SalesActivityType;
+  title: string;
+  customerId: string;
+  customerName: string;
+  contactPerson?: string;
+  opportunityId?: string;
+  opportunityCode?: string;
+  assignedTo: string;
+  teamName?: string;
+  dueDate?: string; // YYYY-MM-DD HH:mm or DD/MM/YYYY
+  scheduledAt?: string;
+  completedAt?: string;
+  status: 'PLANNED' | 'IN_PROGRESS' | 'DONE' | 'OVERDUE' | 'CANCELLED';
+  outcome?: string;
+  customerReaction?: 'POSITIVE' | 'NEUTRAL' | 'NEEDS_INFO' | 'DELAYED';
+  nextAction: string;
+  nextActionDate?: string;
+  nextStepModule?: 'KD02' | 'KD03' | 'KD05' | 'KD06' | 'KD07' | 'KD09';
+  nextStepRecordCode?: string;
+  attachmentName?: string;
+  entity: LegalEntityId;
+  updatedAt: string;
+}
+
+// KD04 — SẢN PHẨM, DỊCH VỤ, TÍNH NĂNG PHẦN CỨNG/PHẦN MỀM, HÌNH ẢNH & CHÍNH SÁCH GIÁ + LIÊN KẾT HỆ THỐNG THÔNG MINH
+export interface ERPSmartSystemLink {
+  id: string;
+  systemCode: string;
+  systemName: string;
+  category: 'CUSTOMER_SMART_SYSTEM' | 'IOT_CLOUD' | 'GOV_GATEWAY' | 'INTERNAL_ERP';
+  protocol: string;
+  endpointOrTopic: string;
+  syncStatus: 'ACTIVE' | 'CONFIGURING' | 'PAUSED';
+  subsystemTarget?: SubsystemCode;
+  dataFlowSummary?: string;
+}
+
+export interface ERPPricePolicy {
+  id: string;
+  code: string;
+  productId?: string;
+  productCode: string; // Links directly to ProductItem.code in migData.ts (Phân hệ 07)
+  productName: string;
+  description?: string;
+  imageUrl?: string;
+  hardwareFeatures?: string[];
+  softwareFeatures?: string[];
+  smartSystemLinks?: ERPSmartSystemLink[];
+  firmwareVersion?: string;
+  bomCode?: string;
+  warrantyMonths?: number;
+  serviceType?: 'HARDWARE' | 'SOFTWARE_LICENSE' | 'DEPLOYMENT' | 'SUBSCRIPTION' | 'MAINTENANCE' | 'BUNDLE';
+  productType?: string;
+  billingCycle?: 'ONE_TIME' | 'MONTHLY' | 'ANNUAL';
+  unit: string;
+  customerCategory: string;
+  listPrice?: number;
+  basePrice?: number;
+  costPrice: number; // Protected by canViewCostAndProfit
+  vatRate?: number;
+  minQuantity?: number;
+  maxAutoDiscountPercent?: number; // Above this requires Manager/Director approval
+  maxDiscountPercentWithoutApproval?: number;
+  bundleItems?: string[];
+  validFrom?: string;
+  validTo?: string;
+  effectiveFrom?: string;
+  effectiveTo?: string;
+  approvalStatus?: 'ACTIVE' | 'PENDING_DISCOUNT_APPROVAL' | 'EXPIRED';
+  status?: string;
+  priceHistory?: {
+    date: string;
+    actor: string;
+    oldPrice: number;
+    newPrice: number;
+    note: string;
+  }[];
+  entity: LegalEntityId;
+  updatedAt: string;
+}
+
+// KD05 — PHIẾU KHẢO SÁT & GIẢI PHÁP KỸ THUẬT
+export interface ERPSiteSurvey {
+  id: string;
+  code: string;
+  title?: string;
+  customerId: string;
+  customerName: string;
+  opportunityId?: string;
+  opportunityCode?: string;
+  surveyDate: string;
+  location?: string;
+  siteAddress?: string;
+  surveyTeam?: string;
+  currentStatusSummary?: string;
+  currentCondition?: string;
+  technicalRequirements?: string;
+  proposedSolution?: string;
+  proposedArchitecture?: string;
+  hardwareBomSummary?: string;
+  bomSummary?: string;
+  salesOwner?: string;
+  technicalEngineer?: string;
+  attachmentDocs?: string;
+  status: 'DRAFT' | 'SURVEYING' | 'SOLUTION_APPROVED' | 'QUOTED' | 'PROPOSED';
+  entity: LegalEntityId;
+  updatedAt: string;
+}
+
+export interface QuoteLineItem {
+  id: string;
+  itemCode: string;
+  description: string;
+  category:
+    | 'Thiết bị phần cứng'
+    | 'Phí R&D / NRE'
+    | 'Khuôn mẫu / Jig'
+    | 'Bản quyền Phần mềm'
+    | 'Triển khai & Lắp đặt'
+    | 'Thuê bao định kỳ'
+    | 'Bảo trì & SLA';
+  unit: string;
+  quantity: number;
+  unitPrice: number;
+  discountPercent?: number;
+  discountAmount?: number;
+  taxRate?: number;
+  billingCycle?: 'ONE_TIME' | 'MONTHLY' | 'ANNUAL';
+  amount: number;
+  warrantyMonths: number;
+}
+
+export interface ERPQuote {
+  id: string;
+  code: string;
+  date: string;
+  validUntil: string;
+  customerId: string;
+  customerName: string;
+  customerTaxId: string;
+  customerAddress: string;
+  customerRep: string;
+  customerPosition: string;
+  customerPhone: string;
+  subject: string;
+  items: QuoteLineItem[];
+  subtotal: number;
+  totalDiscount?: number;
+  vatRate: number;
+  vatAmount: number;
+  totalAmount: number;
+  deliveryTerms: string;
+  paymentTerms: string;
+  warrantyTerms: string;
+  maintenanceTerms?: string;
+  status:
+    | 'DRAFT'
+    | 'PENDING_APPROVAL'
+    | 'APPROVED'
+    | 'SENT'
+    | 'ACCEPTED'
+    | 'REJECTED'
+    | 'EXPIRED'
+    | 'CONVERTED';
+  convertedContractId?: string;
+  opportunityId?: string;
+  surveyId?: string;
+  version?: number;
+  versionHistory?: {
+    version: number;
+    date: string;
+    actor: string;
+    totalAmount: number;
+    note: string;
+  }[];
+  entity: 'MIG' | 'MVN' | 'MSG';
+  partyASignature?: DigitalSignatureInfo;
+  partyBSignature?: DigitalSignatureInfo;
+  updatedAt: string;
+}
+
+export interface ContractAnnex {
+  id: string;
+  code: string;
+  signDate: string;
+  title: string;
+  contentSummary: string;
+  adjustmentAmount: number; // + hoặc - giá trị điều chỉnh
+  newDeliveryDate?: string;
+  items: QuoteLineItem[];
+  status: 'DRAFT' | 'SIGNED';
+  partyASignature?: DigitalSignatureInfo;
+  partyBSignature?: DigitalSignatureInfo;
+}
+
+export interface ContractAcceptance {
+  id: string;
+  code: string;
+  type: 'ACCEPTANCE' | 'HANDOVER'; // Nghiệm thu hoặc Bàn giao
+  batchNumber: number;
+  date: string;
+  title: string;
+  location: string;
+  items: {
+    id: string;
+    name: string;
+    unit: string;
+    contractQty: number;
+    acceptedQty: number;
+    serialRange: string;
+    qualityResult: string;
+  }[];
+  acceptedValue: number;
+  notes: string;
+  status: 'PENDING' | 'SIGNED';
+  partyASignature?: DigitalSignatureInfo;
+  partyBSignature?: DigitalSignatureInfo;
+}
+
+export interface ContractPaymentRequest {
+  id: string;
+  code: string;
+  batchNumber: number;
+  date: string;
+  dueDate: string;
+  milestoneName: string;
+  requestedAmount: number;
+  amountInWords: string;
+  supportingDocs: string;
+  bankAccountInfo: string;
+  status: 'PENDING' | 'APPROVED' | 'PAID';
+  invoiceRequested?: boolean;
+  invoiceNumber?: string;
+  partyASignature?: DigitalSignatureInfo;
+  partyBSignature?: DigitalSignatureInfo;
+}
+
+export interface ContractLiquidation {
+  id: string;
+  code: string;
+  date: string;
+  totalContractValue: number;
+  totalAnnexAdjustment: number;
+  finalContractValue: number;
+  paidAmount: number;
+  remainingAmount: number;
+  paymentTerms: string;
+  qualityEvaluation: string;
+  warrantyCommitment: string;
+  status: 'DRAFT' | 'LIQUIDATED';
+  partyASignature?: DigitalSignatureInfo;
+  partyBSignature?: DigitalSignatureInfo;
+}
+
+export interface ERPContract {
+  id: string;
+  code: string;
+  signDate: string;
+  quoteId?: string;
+  convertedFromQuoteId?: string;
+  opportunityId?: string;
+  customerId?: string;
+  partnerName: string;
+  partnerTaxId: string;
+  partnerAddress: string;
+  partnerRep: string;
+  partnerPosition: string;
+  partnerPhone: string;
+  partnerBank: string;
+  entity: 'MIG' | 'MVN' | 'MSG';
+  description: string;
+  subtotalValue?: number;
+  taxAmount?: number;
+  value: number;
+  paidAmount: number;
+  period: string;
+  status: 'active' | 'completed' | 'pending' | 'liquidated' | 'extended' | 'terminated';
+  itemsSummary: string;
+  revenueRecognized?: number;
+  paymentTerms: string;
+  deliveryLocation: string;
+  warrantyMonths: number;
+  signedCopyAttachment?: string;
+  versionHistory?: {
+    version: number;
+    date: string;
+    actor: string;
+    action: string;
+    note: string;
+  }[];
+  items: QuoteLineItem[];
+  annexes: ContractAnnex[];
+  acceptances: ContractAcceptance[];
+  paymentRequests: ContractPaymentRequest[];
+  liquidation?: ContractLiquidation;
+  partyASignature?: DigitalSignatureInfo;
+  partyBSignature?: DigitalSignatureInfo;
+  updatedAt: string;
+}
+
+// KD07 — QUẢN LÝ DỰ ÁN, THEO DÕI LỢI NHUẬN, PHÂN CÔNG VAI TRÒ & NHIỆM VỤ THEO HỢP ĐỒNG GẮN VỚI KPI
+export type ERPProjectRoleTitle =
+  | 'PROJECT_DIRECTOR'
+  | 'PROJECT_MANAGER'
+  | 'SALES_OWNER'
+  | 'SOLUTION_ARCHITECT'
+  | 'HARDWARE_ENGINEER'
+  | 'DEPLOYMENT_LEAD'
+  | 'QA_ACCEPTANCE'
+  | 'FINANCE_CONTROLLER';
+
+export interface ERPProjectFinancials {
+  contractValue: number; // Giá trị hợp đồng (VNĐ)
+  collectedAmount: number; // Tiền thực thu đã về (VNĐ)
+  hardwareBomCost: number; // Giá vốn thiết bị phần cứng & BOM
+  softwareCloudCost: number; // Chi phí bản quyền phần mềm, Cloud & SIM M2M
+  deploymentLaborCost: number; // Chi phí khảo sát, lắp đặt hiện trường & vận chuyển
+  commissionAndBonusCost: number; // Chi phí thưởng KPI dự án & hoa hồng kinh doanh
+  warrantyReserveCost: number; // Chi phí dự phòng bảo hành & SLA
+  targetMarginPercent?: number; // Định mức biên lợi nhuận mục tiêu (%)
+}
+
+export interface ERPProjectRoleMember {
+  id: string;
+  personName: string;
+  department: string;
+  roleTitle: ERPProjectRoleTitle;
+  roleLabel: string;
+  responsibility: string;
+  allocationPercent: number; // Tỷ lệ thời gian tham gia dự án (%)
+  bonusWeightPercent: number; // Tỷ trọng thưởng KPI dự án (%)
+}
+
+export interface ERPProjectContractTaskKpi {
+  id: string;
+  taskCode: string;
+  title: string;
+  assigneeName: string;
+  roleLabel: string;
+  dueDate: string;
+  progressPercent: number;
+  status: 'TODO' | 'IN_PROGRESS' | 'COMPLETED' | 'OVERDUE';
+  kpiMetricName: string; // Tên chỉ số KPI gắn với nhiệm vụ
+  kpiTargetValue: string; // Chỉ tiêu KPI cam kết
+  kpiActualValue: string; // Kết quả KPI thực tế
+  kpiWeightPercent: number; // Trọng số KPI (%)
+  kpiScorePercent: number; // Điểm hoàn thành KPI (0 - 120%)
+  deliverableNote?: string;
+}
+
+export interface ERPDeploymentHandover {
+  id: string;
+  code: string;
+  projectName?: string;
+  contractId: string;
+  contractCode: string;
+  customerId: string;
+  customerName: string;
+  projectCode?: string; // Links to ERPTask.projectCode in Phân hệ 13
+  handoverDate: string;
+  deadlineDate?: string;
+  salesOwner: string;
+  techLead?: string;
+  techManager?: string;
+  siteContact?: string;
+  committedFeatures: string;
+  hardwareConfig?: string;
+  scopeIncluded?: string;
+  includedScope?: string;
+  scopeExcluded?: string;
+  excludedScope?: string;
+  acceptanceCriteria?: string;
+  financials?: ERPProjectFinancials;
+  roleAssignments?: ERPProjectRoleMember[];
+  contractTasks?: ERPProjectContractTaskKpi[];
+  milestones: {
+    id: string;
+    name: string;
+    owner: string;
+    dueDate: string;
+    status: 'TODO' | 'PENDING' | 'IN_PROGRESS' | 'ISSUE_BLOCKED' | 'DONE';
+    issueNote?: string;
+  }[];
+  customerConfirmed?: boolean;
+  customerConfirmedAt?: string;
+  warrantyActivated: boolean;
+  warrantyRecordCode?: string;
+  status: 'DRAFT' | 'HANDED_OVER' | 'DEPLOYING' | 'IN_DEPLOYMENT' | 'ACCEPTED' | 'WARRANTY_ACTIVE';
+  entity: LegalEntityId;
+  updatedAt: string;
+}
+
+// KD08 — THANH TOÁN & CÔNG NỢ BÁN HÀNG
+export interface ERPPayment {
+  id: string;
+  code: string;
+  date: string;
+  dueDate?: string;
+  contractId: string;
+  contractCode: string;
+  customerId?: string;
+  partnerName: string;
+  amount: number;
+  method: 'Chuyển khoản Ngân hàng' | 'Tiền mặt' | 'Bù trừ công nợ';
+  bankRef?: string;
+  milestone?: string;
+  note: string;
+  collector?: string;
+  paymentType?: 'DEPOSIT' | 'INSTALLMENT' | 'FINAL_SETTLEMENT' | 'REFUND' | 'ADJUSTMENT';
+  accountingStatus?: 'PENDING_ACCOUNTING' | 'CONFIRMED_BY_ACCOUNTING' | 'REJECTED';
+  status?: string;
+  confirmedByAccountant?: string;
+  confirmedByAccounting?: string;
+  confirmedAt?: string;
+  invoiceRequested?: boolean;
+  invoiceNumber?: string;
+  invoiceDate?: string;
+  entity: 'MIG' | 'MVN' | 'MSG';
+  updatedAt: string;
+}
+
+// KD09 — CHĂM SÓC, TÁI KÝ & PHÁT TRIỂN KHÁCH HÀNG
+export interface ERPCustomerCareRecord {
+  id: string;
+  code: string;
+  customerId: string;
+  customerName: string;
+  contractId?: string;
+  contractCode?: string;
+  careType?:
+    | 'CARE_PLAN'
+    | 'CSAT_SURVEY'
+    | 'COMPLAINT'
+    | 'RENEWAL_ALERT'
+    | 'UPSELL_CROSS_SELL'
+    | 'REFERRAL'
+    | string;
+  type?: string;
+  title: string;
+  careDate: string;
+  expiryOrRenewalDate?: string;
+  renewalDate?: string;
+  csatScore?: number; // 1 to 5
+  feedbackSummary?: string;
+  feedback?: string;
+  actionPlan?: string;
+  linkedSupportTicketCode?: string;
+  createdOpportunityCode?: string;
+  upsellOpportunityId?: string;
+  expansionValue?: number;
+  assignedTo: string;
+  status: 'OPEN' | 'IN_PROGRESS' | 'RESOLVED' | 'RENEWED_CONVERTED';
+  entity: LegalEntityId;
+  updatedAt: string;
+}
+
+// KD10 — ĐIỀU HÀNH KINH DOANH, KPI & HOA HỒNG
+export interface ERPSalesTarget {
+  id: string;
+  code: string;
+  periodLabel?: string; // e.g. 'Quý 3/2026', 'Năm 2026'
+  period?: string;
+  assigneeName: string;
+  teamName?: string;
+  entity: LegalEntityId;
+  targetNewCustomers?: number;
+  targetOpportunityValue?: number;
+  targetSignedContractValue?: number;
+  targetCollectedCash?: number;
+  targetRevenue?: number;
+  signedRevenue?: number;
+  collectedCash?: number;
+  updatedAt: string;
+}
+
+export interface ERPCommissionRecord {
+  id: string;
+  code: string;
+  periodLabel?: string;
+  contractId?: string;
+  contractCode: string;
+  paymentId?: string; // Unique link to ERPPayment to prevent duplicate calculation
+  paymentCode?: string;
+  customerName: string;
+  productLine?: string;
+  contractValue?: number;
+  collectedCashAmount?: number;
+  collectedCashBasis?: number;
+  commissionRatePercent?: number;
+  commissionRate?: number;
+  commissionAmount: number;
+  beneficiaryName?: string;
+  salesRepName?: string;
+  roleInDeal: string;
+  status: 'PROVISIONAL' | 'PENDING_APPROVAL' | 'APPROVED' | 'PERIOD_LOCKED' | 'CLAWBACK_REFUND' | 'PAID' | 'ELIGIBLE';
+  clawbackReason?: string;
+  approvedBy?: string;
+  entity: LegalEntityId;
+  updatedAt: string;
+}
+
+// KD11 — BẢO HÀNH, BẢO TRÌ & HỖ TRỢ KỸ THUẬT
+export type SupportTicketStatus =
+  | 'NEW'
+  | 'RECEIVED'
+  | 'CLASSIFIED'
+  | 'QUOTED'
+  | 'PROCESSING'
+  | 'ASSIGNED'
+  | 'IN_PROGRESS'
+  | 'WAITING_PART_OR_CUSTOMER'
+  | 'COMPLETED'
+  | 'DELIVERED'
+  | 'RESOLVED'
+  | 'CLOSED'
+  | 'REOPENED';
+
+export type WarrantyTicketStep =
+  | 'RECEIVED'
+  | 'CLASSIFIED'
+  | 'QUOTED'
+  | 'PROCESSING'
+  | 'COMPLETED'
+  | 'DELIVERED'
+  | 'CLOSED';
+
+export interface ERPWarrantyTicket {
+  id: string;
+  code: string;
+  customerId: string;
+  customerName: string;
+  contractCode: string;
+  assetType?: 'HARDWARE_DEVICE' | 'SOFTWARE_SYSTEM';
+  serialNumber: string; // Links to SAMPLE_SERIAL_DATABASE or contract serials
+  productCode?: string;
+  productName?: string;
+  modelOrSoftwareName?: string;
+  softwareVersion?: string;
+  installationSite?: string;
+  handoverDate?: string;
+  receivedDate?: string;
+  completedDate?: string;
+  warrantyExpireDate: string;
+  issueCategory?: string;
+  issueDescription: string;
+  technicalDiagnosis?: string;
+  solution?: string;
+  priority: 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW';
+  assignedEngineer: string;
+  appointmentDate?: string;
+  mediaAttachmentNote?: string;
+  status?: SupportTicketStatus;
+  step?: WarrantyTicketStep;
+  reopenReason?: string;
+  warrantyCoverage?: 'FREE_WARRANTY' | 'PAID_SERVICE' | 'PENDING_VERIFICATION';
+  warrantyStatus?: 'IN_WARRANTY' | 'OUT_OF_WARRANTY';
+  repairMethod?: 'REPAIR_BOARD' | 'SWAP_NEW_SERIAL' | 'LOAN_DEVICE' | 'REMOTE_FIRMWARE_FIX';
+  replacementSerial?: string;
+  loanDeviceSerial?: string;
+  temporaryLoanSerial?: string;
+  sparePartsUsed?: string;
+  serviceFeeAmount?: number;
+  repairFee?: number;
+  feeQuoteApproved?: boolean;
+  slaResponseHoursLimit?: number;
+  slaResolveHoursLimit?: number;
+  slaTargetHours?: number;
+  slaActualHours?: number;
+  actualResolutionHours?: number;
+  slaPaused?: boolean;
+  slaPauseReason?: string;
+  slaBreached?: boolean;
+  resolutionResult?: string;
+  evidenceNote?: string;
+  customerConfirmedClose?: boolean;
+  closeReasonNote?: string;
+  csatRating?: number;
+  activityLogs?: {
+    time: string;
+    actor: string;
+    action: string;
+  }[];
+  entity: LegalEntityId;
+  updatedAt: string;
+}
+
+export interface ERPMaintenanceSchedule {
+  id: string;
+  code: string;
+  title?: string;
+  customerId: string;
+  customerName: string;
+  contractCode: string;
+  scheduleType?: 'PERIODIC_MAINTENANCE' | 'MAINTENANCE_CONTRACT';
+  scopeDescription?: string;
+  cycleLabel?: string;
+  cycle?: string;
+  contractFee?: number;
+  startDate?: string;
+  endDate?: string;
+  nextMaintenanceDate?: string;
+  scheduledDate?: string;
+  technician?: string;
+  checklistSummary?: string;
+  checklist?: {
+    item: string;
+    done: boolean;
+  }[];
+  reportAttachmentNote?: string;
+  status: 'SCHEDULED' | 'IN_PROGRESS' | 'COMPLETED' | 'OVERDUE' | 'RENEWAL_NEEDED';
+  entity: LegalEntityId;
+  updatedAt: string;
+}
+
+// NHẬT KÝ THAO TÁC QUAN TRỌNG (AUDIT LOG)
+export interface ERPAuditLog {
+  id: string;
+  timestamp: string;
+  actorEmail: string;
+  actorName: string;
+  actorRole: string;
+  departmentName: string;
+  entity: LegalEntityId;
+  moduleCode?: string;
+  subsystem?: string;
+  actionType?:
+    | 'CHANGE_ASSIGNEE'
+    | 'PRICE_OR_DISCOUNT_CHANGE'
+    | 'APPROVAL_DECISION'
+    | 'CONTRACT_STATUS_CHANGE'
+    | 'ACCOUNTING_CASH_CONFIRM'
+    | 'COMMISSION_UPDATE'
+    | 'TICKET_CLOSE_OR_REOPEN'
+    | 'DATA_IMPORT_OR_CONVERT'
+    | string;
+  action?: string;
+  targetId?: string;
+  targetCode: string;
+  summary: string;
+}
+
+export interface ERPExpense {
+  id: string;
+  code: string;
+  date: string;
+  category:
+    | 'Mua linh kiện & BOM'
+    | 'Chi phí R&D / Khuôn mẫu'
+    | 'Gia công ngoài (Sunhouse/Hòa An)'
+    | 'Lương & Phúc lợi'
+    | 'Vận hành & Triển khai';
+  recipient: string;
+  contractCode?: string;
+  amount: number;
+  method: 'Chuyển khoản Ngân hàng' | 'Tiền mặt';
+  note: string;
+  approvedBy: string;
+  status: 'APPROVED' | 'PAID' | 'PENDING';
+  entity: 'MIG' | 'MVN' | 'MSG';
+  updatedAt: string;
+}
+
+export interface ERPTask {
+  id: string;
+  code: string;
+  title: string;
+  projectCode: string;
+  projectName: string;
+  assignee: string;
+  department: string;
+  dueDate: string;
+  priority: 'HIGH' | 'MEDIUM' | 'LOW';
+  status: 'TODO' | 'IN_PROGRESS' | 'REVIEW' | 'DONE';
+  progress: number;
+  updatedAt: string;
+}
+
+export interface ERPEmployee {
+  id: string;
+  code: string;
+  fullName: string;
+  degree: 'Tiến sĩ' | 'Thạc sĩ' | 'Kỹ sư' | 'Cử nhân' | 'Chuyên viên / KTV';
+  position: string;
+  department: string;
+  entity: 'MIG' | 'MVN' | 'MSG';
+  phone: string;
+  email: string;
+  joinDate: string;
+  skills: string[];
+  status: 'ACTIVE' | 'ON_LEAVE';
+  updatedAt: string;
+}
+
+export interface AssetAssignmentRecord {
+  id: string;
+  handoverCode: string;
+  date: string;
+  fromPerson: string;
+  toPerson: string;
+  toPosition: string;
+  toDepartment: string;
+  location: string;
+  condition: string;
+  purpose: string;
+  giverSignature?: DigitalSignatureInfo;
+  receiverSignature?: DigitalSignatureInfo;
+}
+
+export interface ERPAsset {
+  id: string;
+  assetCode: string;
+  name: string;
+  category:
+    | 'Thiết bị Đo kiểm R&D'
+    | 'Dây chuyền Máy SMT / FA'
+    | 'Khuôn mẫu & Đồ gá Jig'
+    | 'Máy trạm & Hạ tầng CNTT';
+  department: string;
+  entity: 'MIG' | 'MVN' | 'MSG';
+  serialNumber: string;
+  model: string;
+  value: number;
+  purchaseDate: string;
+  warrantyUntil: string;
+  calibrationDate?: string;
+  status: 'IN_USE' | 'AVAILABLE' | 'MAINTENANCE' | 'CALIBRATING';
+  holderName: string;
+  holderPosition: string;
+  holderDept: string;
+  location: string;
+  specsSummary: string;
+  assignmentHistory: AssetAssignmentRecord[];
+  updatedAt: string;
+}
+
+export type SigningDocumentType =
+  | 'quote'
+  | 'contract'
+  | 'acceptance'
+  | 'handover'
+  | 'paymentRequest'
+  | 'liquidation';
+
+export type ERPUserRole = 'SUPREME_ADMIN' | 'DEPT_HEAD' | 'STAFF';
+
+export type ERPDepartmentCode =
+  | 'BAN_TONG_GIAM_DOC'
+  | 'PHONG_KINH_DOANH'
+  | 'KHOI_RD_CONG_NGHE'
+  | 'PHONG_TAI_CHINH_KE_TOAN'
+  | 'KHOI_SAN_XUAT_MES'
+  | 'PHONG_MUA_HANG_KHO'
+  | 'PHONG_QA_QC'
+  | 'PHONG_HANH_CHINH_NHAN_SU'
+  | 'PHONG_CSKH_BAO_HANH';
+
+export interface ERPUserAccount {
+  id: string;
+  email: string;
+  alternateEmails?: string[];
+  fullName: string;
+  title: string;
+  departmentCode: ERPDepartmentCode;
+  departmentName: string;
+  role: ERPUserRole;
+  entity: 'ALL' | 'MIG' | 'MVN' | 'MSG';
+  status: 'ACTIVE' | 'PENDING' | 'LOCKED';
+  customSubsystems?: string[];
+  avatarUrl?: string;
+  lastLoginAt?: string;
+  loginCount?: number;
+  notes?: string;
+  updatedAt: string;
+}
+
+export interface ERPDepartmentPermission {
+  id: string;
+  deptCode: ERPDepartmentCode;
+  deptName: string;
+  leadName: string;
+  description: string;
+  allowedSubsystems: string[];
+  canView: boolean;
+  canCreateEdit: boolean;
+  canApprove: boolean;
+  canSignSeal: boolean;
+  canExportPrint: boolean;
+  updatedAt: string;
+}
+
+export interface ERPLoginLog {
+  id: string;
+  email: string;
+  fullName: string;
+  role: ERPUserRole;
+  departmentName: string;
+  authMethod: string;
+  timestamp: string;
+  status: 'SUCCESS' | 'PENDING_APPROVAL' | 'BLOCKED';
+}

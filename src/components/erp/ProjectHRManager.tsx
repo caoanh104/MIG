@@ -1,0 +1,471 @@
+import React, { useState } from 'react';
+import { useERP } from '../../context/ERPContext';
+import { ERPTask, ERPEmployee } from '../../types/erp';
+import { LegalEntityId } from '../../types/mig';
+import { PERSONNEL_STRUCTURE } from '../../data/migData';
+import {
+  UserCheck,
+  Plus,
+  CheckSquare,
+  Users,
+  Briefcase,
+  X,
+  Phone,
+  Mail
+} from 'lucide-react';
+
+interface ProjectHRManagerProps {
+  mode: 'projects' | 'hr';
+  selectedEntity: LegalEntityId;
+  onShowToast: (msg: string, type?: 'success' | 'info' | 'error') => void;
+}
+
+export const ProjectHRManager: React.FC<ProjectHRManagerProps> = ({
+  mode,
+  selectedEntity,
+  onShowToast
+}) => {
+  const { tasks, employees, upsertTask, upsertEmployee } = useERP();
+  const [isTaskModalOpen, setIsTaskModalOpen] = useState(false);
+  const [isEmpModalOpen, setIsEmpModalOpen] = useState(false);
+
+  // Task Form
+  const [tTitle, setTTitle] = useState('');
+  const [tProjectName, setTProjectName] = useState('Dự án R&D & Triển khai Thiết bị MIG 2026');
+  const [tAssignee, setTAssignee] = useState(employees[0]?.fullName || 'KS. Trần Đức Minh');
+  const [tDept, setTDept] = useState('Khối Phần cứng (Hardware R&D)');
+  const [tDueDate, setTDueDate] = useState('30/10/2026');
+  const [tPriority, setTPriority] = useState<ERPTask['priority']>('HIGH');
+
+  // Employee Form
+  const [eFullName, setEFullName] = useState('');
+  const [eDegree, setEDegree] = useState<ERPEmployee['degree']>('Kỹ sư');
+  const [ePosition, setEPosition] = useState('Kỹ sư Thiết kế Phần cứng / Firmware');
+  const [eDept, setEDept] = useState('Khối Phần cứng (Hardware R&D)');
+  const [ePhone, setEPhone] = useState('');
+  const [eEmail, setEEmail] = useState('');
+
+  const handleCreateTask = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const newTask: ERPTask = {
+      id: `tsk-${Date.now()}`,
+      code: `TSK-2026-${tasks.length + 105}`,
+      title: tTitle,
+      projectCode: `PRJ-2026-${tasks.length + 1}`,
+      projectName: tProjectName,
+      assignee: tAssignee,
+      department: tDept,
+      dueDate: tDueDate,
+      priority: tPriority,
+      status: 'IN_PROGRESS',
+      progress: 25,
+      updatedAt: new Date().toISOString()
+    };
+    await upsertTask(newTask);
+    setIsTaskModalOpen(false);
+    setTTitle('');
+    onShowToast(`Đã giao việc "${newTask.title}" cho ${newTask.assignee}!`, 'success');
+  };
+
+  const handleCreateEmployee = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const entity =
+      selectedEntity === 'MVN' || selectedEntity === 'MSG' ? selectedEntity : 'MIG';
+    const newEmp: ERPEmployee = {
+      id: `emp-${Date.now()}`,
+      code: `MIG-HR-${employees.length + 110}`,
+      fullName: eFullName,
+      degree: eDegree,
+      position: ePosition,
+      department: eDept,
+      entity,
+      phone: ePhone,
+      email: eEmail,
+      joinDate: new Date().toLocaleDateString('vi-VN'),
+      skills: ['R&D Điện tử', 'ISO 9001:2015'],
+      status: 'ACTIVE',
+      updatedAt: new Date().toISOString()
+    };
+    await upsertEmployee(newEmp);
+    setIsEmpModalOpen(false);
+    setEFullName('');
+    onShowToast(`Đã lưu hồ sơ nhân sự ${newEmp.fullName} vào Firestore!`, 'success');
+  };
+
+  if (mode === 'projects') {
+    return (
+      <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs space-y-6">
+        <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-slate-200">
+          <div>
+            <h3 className="text-base font-bold text-slate-900">
+              Quản Lý Dự Án Nội Bộ & Phân Công Công Việc (Tasks)
+            </h3>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Theo dõi tiến độ thực hiện giữa 6 Khối R&D, Nhà máy SMT và Đội triển khai dự án hiện trường.
+            </p>
+          </div>
+          <button
+            onClick={() => setIsTaskModalOpen(true)}
+            className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5"
+          >
+            <Plus className="w-4 h-4" /> + Giao Việc Mới (Task)
+          </button>
+        </div>
+
+        <div className="overflow-x-auto border border-slate-200 rounded-xl">
+          <table className="w-full text-xs text-left">
+            <thead className="bg-slate-100 text-slate-700 font-bold uppercase text-[11px]">
+              <tr>
+                <th className="p-3">Mã Việc</th>
+                <th className="p-3">Nội Dung Công Việc & Dự Án</th>
+                <th className="p-3">Nhân Sự Phụ Trách</th>
+                <th className="p-3">Hạn Chót</th>
+                <th className="p-3">Tiến Độ</th>
+                <th className="p-3">Trạng Thái</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-200">
+              {tasks.map((tsk) => (
+                <tr key={tsk.id} className="hover:bg-slate-50">
+                  <td className="p-3 font-mono font-bold text-blue-700 whitespace-nowrap">
+                    {tsk.code}
+                  </td>
+                  <td className="p-3">
+                    <div className="font-bold text-slate-900">{tsk.title}</div>
+                    <div className="text-[11px] text-slate-500 mt-0.5">
+                      Dự án: <strong>{tsk.projectName}</strong> ({tsk.department})
+                    </div>
+                  </td>
+                  <td className="p-3 font-semibold text-slate-800">{tsk.assignee}</td>
+                  <td className="p-3 font-mono text-slate-600 whitespace-nowrap">{tsk.dueDate}</td>
+                  <td className="p-3 w-36">
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="range"
+                        min={0}
+                        max={100}
+                        step={5}
+                        value={tsk.progress}
+                        onChange={(e) =>
+                          upsertTask({
+                            ...tsk,
+                            progress: Number(e.target.value),
+                            status: Number(e.target.value) === 100 ? 'DONE' : 'IN_PROGRESS'
+                          })
+                        }
+                        className="w-20 accent-blue-600 cursor-pointer"
+                      />
+                      <span className="font-mono font-bold text-slate-800 tabular-nums">
+                        {tsk.progress}%
+                      </span>
+                    </div>
+                  </td>
+                  <td className="p-3">
+                    <select
+                      value={tsk.status}
+                      onChange={(e) =>
+                        upsertTask({
+                          ...tsk,
+                          status: e.target.value as ERPTask['status'],
+                          progress: e.target.value === 'DONE' ? 100 : tsk.progress
+                        })
+                      }
+                      className="p-1.5 bg-slate-50 border border-slate-300 rounded-lg font-bold text-[11px]"
+                    >
+                      <option value="TODO">Chưa bắt đầu</option>
+                      <option value="IN_PROGRESS">Đang thực hiện</option>
+                      <option value="REVIEW">Chờ nghiệm thu</option>
+                      <option value="DONE">Hoàn thành 100%</option>
+                    </select>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+
+        {isTaskModalOpen && (
+          <div className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4">
+            <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-lg overflow-hidden">
+              <div className="bg-slate-900 text-white px-5 py-3.5 flex items-center justify-between">
+                <h4 className="text-sm font-bold">Giao Việc Dự Án Mới (Task Assignment)</h4>
+                <button onClick={() => setIsTaskModalOpen(false)} className="text-slate-400 hover:text-white">
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <form onSubmit={handleCreateTask} className="p-5 space-y-3.5 text-xs">
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Tên công việc:</label>
+                  <input
+                    type="text"
+                    required
+                    value={tTitle}
+                    onChange={(e) => setTTitle(e.target.value)}
+                    placeholder="VD: Kiểm thử FCT lô 500 bộ MIG-4G-C8i..."
+                    className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Thuộc Dự án / Lệnh SX:</label>
+                  <input
+                    type="text"
+                    required
+                    value={tProjectName}
+                    onChange={(e) => setTProjectName(e.target.value)}
+                    className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg"
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">Giao cho nhân sự:</label>
+                    <input
+                      type="text"
+                      required
+                      value={tAssignee}
+                      onChange={(e) => setTAssignee(e.target.value)}
+                      className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg font-semibold"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">Hạn hoàn thành:</label>
+                    <input
+                      type="text"
+                      required
+                      value={tDueDate}
+                      onChange={(e) => setTDueDate(e.target.value)}
+                      className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg"
+                    />
+                  </div>
+                </div>
+                <div className="flex justify-end gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setIsTaskModalOpen(false)}
+                    className="px-4 py-2 bg-slate-200 text-slate-700 rounded-lg font-semibold"
+                  >
+                    Hủy
+                  </button>
+                  <button
+                    type="submit"
+                    className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-bold"
+                  >
+                    Giao Việc
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  // HR Mode
+  return (
+    <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-slate-200">
+        <div>
+          <h3 className="text-base font-bold text-slate-900">
+            Phân Hệ 16: Quản Trị Hồ Sơ Nhân Sự, Phòng Ban & Năng Lực Chuyên Môn ({PERSONNEL_STRUCTURE.total} Nhân sự)
+          </h3>
+          <p className="text-xs text-slate-500 mt-0.5">
+            Đội ngũ lãnh đạo & chuyên gia nòng cốt: TS. Hà Trần Minh, ThS. Sử Từ Tân (Tổng Giám đốc), ThS. Nguyễn Quang Huy cùng 6 Khối R&D và Nhà máy.
+          </p>
+        </div>
+        <button
+          onClick={() => setIsEmpModalOpen(true)}
+          className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5"
+        >
+          <Plus className="w-4 h-4" /> + Thêm Hồ Sơ Nhân Sự
+        </button>
+      </div>
+
+      {/* 3 Structure Cards */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 space-y-2 text-xs">
+          <h4 className="font-bold text-slate-900 text-sm">Nhân Sự Cấp Cao (15 Người)</h4>
+          <div className="space-y-1 text-slate-600">
+            <div className="flex justify-between">
+              <span>Tiến sĩ:</span> <strong>1 (TS. Hà Trần Minh)</strong>
+            </div>
+            <div className="flex justify-between">
+              <span>Thạc sĩ:</span> <strong>3 (ThS. Sử Từ Tân, ThS. Nguyễn Quang Huy...)</strong>
+            </div>
+            <div className="flex justify-between">
+              <span>Kỹ sư trưởng & Cử nhân:</span> <strong>11</strong>
+            </div>
+          </div>
+        </div>
+
+        <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 space-y-2 text-xs">
+          <h4 className="font-bold text-slate-900 text-sm">Kỹ Sư Tay Nghề Cao (34 Người)</h4>
+          <div className="space-y-1 text-slate-600">
+            <div className="flex justify-between">
+              <span>Khối Hardware & Firmware:</span> <strong>24 Kỹ sư</strong>
+            </div>
+            <div className="flex justify-between">
+              <span>Khối Cơ khí & Phần mềm:</span> <strong>10 Kỹ sư</strong>
+            </div>
+            <div className="flex justify-between">
+              <span>Trình độ Đại học / Trên ĐH:</span> <strong>100%</strong>
+            </div>
+          </div>
+        </div>
+
+        <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 space-y-2 text-xs">
+          <h4 className="font-bold text-slate-900 text-sm">Công Nhân Kỹ Thuật Nhà Máy (60 Người)</h4>
+          <div className="space-y-1 text-slate-600">
+            <div className="flex justify-between">
+              <span>Vận hành dây chuyền SMT:</span> <strong>24 người</strong>
+            </div>
+            <div className="flex justify-between">
+              <span>Lắp ráp FA & Đóng gói:</span> <strong>22 người</strong>
+            </div>
+            <div className="flex justify-between">
+              <span>Kiểm định QC / FCT / OQC:</span> <strong>14 người</strong>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Employee Directory Table */}
+      <div className="overflow-x-auto border border-slate-200 rounded-xl">
+        <table className="w-full text-xs text-left">
+          <thead className="bg-slate-100 text-slate-700 font-bold uppercase text-[11px]">
+            <tr>
+              <th className="p-3">Mã NV</th>
+              <th className="p-3">Họ Tên & Học Vị</th>
+              <th className="p-3">Chức Vụ & Phòng Ban</th>
+              <th className="p-3">Pháp Nhân</th>
+              <th className="p-3">Liên Hệ</th>
+              <th className="p-3">Chuyên Môn Nổi Bật</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-200">
+            {employees.map((emp) => (
+              <tr key={emp.id} className="hover:bg-slate-50">
+                <td className="p-3 font-mono font-bold text-blue-700 whitespace-nowrap">
+                  {emp.code}
+                </td>
+                <td className="p-3">
+                  <div className="font-bold text-slate-900">{emp.fullName}</div>
+                  <div className="text-[11px] text-slate-500">Học vị: {emp.degree}</div>
+                </td>
+                <td className="p-3">
+                  <div className="font-semibold text-slate-900">{emp.position}</div>
+                  <div className="text-[11px] text-slate-500">{emp.department}</div>
+                </td>
+                <td className="p-3 font-mono font-bold text-slate-700">{emp.entity}</td>
+                <td className="p-3 text-[11px] text-slate-600">
+                  <div>{emp.phone}</div>
+                  <div className="text-slate-400">{emp.email}</div>
+                </td>
+                <td className="p-3 text-[11px] text-slate-600">
+                  {(emp.skills || []).join(' · ')}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      {isEmpModalOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-lg overflow-hidden">
+            <div className="bg-slate-900 text-white px-5 py-3.5 flex items-center justify-between">
+              <h4 className="text-sm font-bold">Thêm Hồ Sơ Nhân Sự Mới (MIG HR)</h4>
+              <button onClick={() => setIsEmpModalOpen(false)} className="text-slate-400 hover:text-white">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form onSubmit={handleCreateEmployee} className="p-5 space-y-3.5 text-xs">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Họ và tên:</label>
+                  <input
+                    type="text"
+                    required
+                    value={eFullName}
+                    onChange={(e) => setEFullName(e.target.value)}
+                    className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Trình độ / Học vị:</label>
+                  <select
+                    value={eDegree}
+                    onChange={(e) => setEDegree(e.target.value as ERPEmployee['degree'])}
+                    className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg"
+                  >
+                    <option value="Tiến sĩ">Tiến sĩ</option>
+                    <option value="Thạc sĩ">Thạc sĩ</option>
+                    <option value="Kỹ sư">Kỹ sư</option>
+                    <option value="Cử nhân">Cử nhân</option>
+                    <option value="Chuyên viên / KTV">Chuyên viên / KTV</option>
+                  </select>
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Chức danh:</label>
+                  <input
+                    type="text"
+                    required
+                    value={ePosition}
+                    onChange={(e) => setEPosition(e.target.value)}
+                    className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Phòng ban / Khối:</label>
+                  <input
+                    type="text"
+                    required
+                    value={eDept}
+                    onChange={(e) => setEDept(e.target.value)}
+                    className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Điện thoại:</label>
+                  <input
+                    type="text"
+                    value={ePhone}
+                    onChange={(e) => setEPhone(e.target.value)}
+                    className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Email công vụ:</label>
+                  <input
+                    type="email"
+                    value={eEmail}
+                    onChange={(e) => setEEmail(e.target.value)}
+                    className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg"
+                  />
+                </div>
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setIsEmpModalOpen(false)}
+                  className="px-4 py-2 bg-slate-200 text-slate-700 rounded-lg font-semibold"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="submit"
+                  className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-bold"
+                >
+                  Lưu Nhân Sự
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

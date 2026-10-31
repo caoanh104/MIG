@@ -1,0 +1,136 @@
+/**
+ * TIỆN ÍCH IN ẤN CHUẨN KHỔ GIẤY A4 KHÔNG LỖI (printCleanElement & printHtmlDocument)
+ * Đảm bảo in qua iframe ẩn độc lập chuẩn khổ giấy A4, phông chữ Times New Roman sắc nét,
+ * không bị cắt trang bởi thanh cuộn modal và không bị dính nền tối giao diện.
+ */
+
+export function printHtmlDocument(title: string, bodyHtml: string): void {
+  const existingFrame = document.getElementById('mig-clean-print-iframe');
+  if (existingFrame) {
+    existingFrame.remove();
+  }
+
+  const iframe = document.createElement('iframe');
+  iframe.id = 'mig-clean-print-iframe';
+  iframe.style.position = 'fixed';
+  iframe.style.right = '0';
+  iframe.style.bottom = '0';
+  iframe.style.width = '0';
+  iframe.style.height = '0';
+  iframe.style.border = '0';
+  document.body.appendChild(iframe);
+
+  const doc = iframe.contentWindow?.document;
+  if (!doc) return;
+
+  doc.open();
+  doc.write(`<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <title>${title}</title>
+  <style>
+    @page {
+      size: A4 portrait;
+      margin: 15mm 15mm 15mm 18mm;
+    }
+    * {
+      box-sizing: border-box;
+      -webkit-print-color-adjust: exact !important;
+      print-color-adjust: exact !important;
+    }
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: #ffffff !important;
+      color: #000000 !important;
+      font-family: "Times New Roman", Times, serif;
+      font-size: 13pt;
+      line-height: 1.45;
+    }
+    .a4-container {
+      width: 100%;
+      max-width: 190mm;
+      margin: 0 auto;
+      background: #ffffff !important;
+      color: #000000 !important;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 10px 0;
+      page-break-inside: auto;
+    }
+    tr {
+      page-break-inside: avoid;
+      page-break-after: auto;
+    }
+    th, td {
+      border: 1px solid #1e293b;
+      padding: 6px 8px;
+      font-size: 11.5pt;
+      vertical-align: top;
+    }
+    th {
+      background-color: #f1f5f9 !important;
+      font-weight: bold;
+      text-align: center;
+    }
+    .no-border, .no-border td, .no-border th {
+      border: none !important;
+    }
+    .signature-grid {
+      display: table;
+      width: 100%;
+      margin-top: 24px;
+      page-break-inside: avoid;
+    }
+    .signature-col {
+      display: table-cell;
+      width: 50%;
+      text-align: center;
+      vertical-align: top;
+      padding: 0 10px;
+    }
+    .text-center { text-align: center; }
+    .text-right { text-align: right; }
+    .text-left { text-align: left; }
+    .font-bold { font-weight: bold; }
+    .italic { font-style: italic; }
+    .uppercase { text-transform: uppercase; }
+    img {
+      max-width: 100%;
+      height: auto;
+    }
+  </style>
+</head>
+<body>
+  <div class="a4-container">
+    ${bodyHtml}
+  </div>
+</body>
+</html>`);
+  doc.close();
+
+  setTimeout(() => {
+    iframe.contentWindow?.focus();
+    iframe.contentWindow?.print();
+  }, 350);
+}
+
+/**
+ * In trực tiếp nội dung của một phần tử DOM theo chuẩn A4 sạch sẽ
+ */
+export function printCleanElement(elementIdOrRef: string | HTMLElement | null, documentTitle: string = 'Van_Ban_MIG_A4'): void {
+  const el =
+    typeof elementIdOrRef === 'string'
+      ? document.getElementById(elementIdOrRef)
+      : elementIdOrRef;
+
+  if (!el) {
+    console.warn('printCleanElement: Không tìm thấy phần tử cần in.');
+    return;
+  }
+
+  printHtmlDocument(documentTitle, el.innerHTML);
+}

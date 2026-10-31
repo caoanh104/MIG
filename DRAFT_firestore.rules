@@ -1,0 +1,208 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global Safety Net: Default-deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Reusable Hardened Global Helpers
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        (request.auth.token.email == 'caoanh104@gmail.com' && request.auth.token.email_verified == true) ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    // Schema Blueprints (Anti-Update-Gap & Boundary Enforcement)
+    function isValidCustomer(data) {
+      return data.keys().hasAll(['id', 'name']) &&
+        data.id is string && data.id.size() <= 128 &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 300 &&
+        (!('entity' in data) || (data.entity is string && data.entity.size() <= 32));
+    }
+
+    function isValidLead(data) {
+      return data.keys().hasAll(['id', 'title', 'customerName']) &&
+        data.id is string && data.id.size() <= 128 &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 300 &&
+        data.customerName is string && data.customerName.size() <= 300 &&
+        (!('estimatedValue' in data) || (data.estimatedValue is number && data.estimatedValue >= 0));
+    }
+
+    function isValidQuote(data) {
+      return data.keys().hasAll(['id', 'code', 'customerName']) &&
+        data.id is string && data.id.size() <= 128 &&
+        data.code is string && data.code.size() >= 1 && data.code.size() <= 100 &&
+        data.customerName is string && data.customerName.size() <= 300 &&
+        (!('totalAmount' in data) || (data.totalAmount is number && data.totalAmount >= 0));
+    }
+
+    function isValidContract(data) {
+      return data.keys().hasAll(['id', 'code', 'partnerName']) &&
+        data.id is string && data.id.size() <= 128 &&
+        data.code is string && data.code.size() >= 1 && data.code.size() <= 100 &&
+        data.partnerName is string && data.partnerName.size() <= 300 &&
+        (!('value' in data) || (data.value is number && data.value >= 0));
+    }
+
+    function isValidPayment(data) {
+      return data.keys().hasAll(['id', 'code', 'amount']) &&
+        data.id is string && data.id.size() <= 128 &&
+        data.code is string && data.code.size() >= 1 && data.code.size() <= 100 &&
+        data.amount is number && data.amount >= 0;
+    }
+
+    function isValidExpense(data) {
+      return data.keys().hasAll(['id', 'code', 'amount']) &&
+        data.id is string && data.id.size() <= 128 &&
+        data.code is string && data.code.size() >= 1 && data.code.size() <= 100 &&
+        data.amount is number && data.amount >= 0;
+    }
+
+    function isValidTask(data) {
+      return data.keys().hasAll(['id', 'title']) &&
+        data.id is string && data.id.size() <= 128 &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 300 &&
+        (!('progress' in data) || (data.progress is number && data.progress >= 0 && data.progress <= 100));
+    }
+
+    function isValidEmployee(data) {
+      return data.keys().hasAll(['id', 'code', 'fullName']) &&
+        data.id is string && data.id.size() <= 128 &&
+        data.code is string && data.code.size() >= 1 && data.code.size() <= 64 &&
+        data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 200;
+    }
+
+    function isValidAsset(data) {
+      return data.keys().hasAll(['id', 'assetCode', 'name']) &&
+        data.id is string && data.id.size() <= 128 &&
+        data.assetCode is string && data.assetCode.size() >= 1 && data.assetCode.size() <= 100 &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 300;
+    }
+
+    function isValidUserAccount(data) {
+      return data.keys().hasAll(['id', 'email', 'fullName', 'role']) &&
+        data.id is string && data.id.size() <= 128 &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 200 &&
+        data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 200 &&
+        data.role is string && data.role.size() <= 64;
+    }
+
+    function isValidDeptPermission(data) {
+      return data.keys().hasAll(['id', 'deptCode', 'deptName']) &&
+        data.id is string && data.id.size() <= 128 &&
+        data.deptCode is string && data.deptCode.size() <= 64 &&
+        data.deptName is string && data.deptName.size() <= 200;
+    }
+
+    function isValidLoginLog(data) {
+      return data.keys().hasAll(['id', 'email', 'fullName']) &&
+        data.id is string && data.id.size() <= 128 &&
+        data.email is string && data.email.size() <= 200 &&
+        data.fullName is string && data.fullName.size() <= 200;
+    }
+
+    // Connection test endpoint
+    match /test/{docId} {
+      allow get: if isValidId(docId);
+    }
+
+    // ERP Collections
+    match /erp_customers/{customerId} {
+      allow get: if isValidId(customerId);
+      allow list: if resource.data.id is string && resource.data.id.size() <= 128;
+      allow create, update: if isValidId(customerId) && isValidCustomer(incoming());
+      allow delete: if isValidId(customerId) || isAdmin();
+    }
+
+    match /erp_leads/{leadId} {
+      allow get: if isValidId(leadId);
+      allow list: if resource.data.id is string && resource.data.id.size() <= 128;
+      allow create, update: if isValidId(leadId) && isValidLead(incoming());
+      allow delete: if isValidId(leadId) || isAdmin();
+    }
+
+    match /erp_quotes/{quoteId} {
+      allow get: if isValidId(quoteId);
+      allow list: if resource.data.id is string && resource.data.id.size() <= 128;
+      allow create, update: if isValidId(quoteId) && isValidQuote(incoming());
+      allow delete: if isValidId(quoteId) || isAdmin();
+    }
+
+    match /erp_contracts/{contractId} {
+      allow get: if isValidId(contractId);
+      allow list: if resource.data.id is string && resource.data.id.size() <= 128;
+      allow create, update: if isValidId(contractId) && isValidContract(incoming());
+      allow delete: if isValidId(contractId) || isAdmin();
+    }
+
+    match /erp_payments/{paymentId} {
+      allow get: if isValidId(paymentId);
+      allow list: if resource.data.id is string && resource.data.id.size() <= 128;
+      allow create, update: if isValidId(paymentId) && isValidPayment(incoming());
+      allow delete: if isValidId(paymentId) || isAdmin();
+    }
+
+    match /erp_expenses/{expenseId} {
+      allow get: if isValidId(expenseId);
+      allow list: if resource.data.id is string && resource.data.id.size() <= 128;
+      allow create, update: if isValidId(expenseId) && isValidExpense(incoming());
+      allow delete: if isValidId(expenseId) || isAdmin();
+    }
+
+    match /erp_tasks/{taskId} {
+      allow get: if isValidId(taskId);
+      allow list: if resource.data.id is string && resource.data.id.size() <= 128;
+      allow create, update: if isValidId(taskId) && isValidTask(incoming());
+      allow delete: if isValidId(taskId) || isAdmin();
+    }
+
+    match /erp_employees/{employeeId} {
+      allow get: if isValidId(employeeId);
+      allow list: if resource.data.id is string && resource.data.id.size() <= 128;
+      allow create, update: if isValidId(employeeId) && isValidEmployee(incoming());
+      allow delete: if isValidId(employeeId) || isAdmin();
+    }
+
+    match /erp_assets/{assetId} {
+      allow get: if isValidId(assetId);
+      allow list: if resource.data.id is string && resource.data.id.size() <= 128;
+      allow create, update: if isValidId(assetId) && isValidAsset(incoming());
+      allow delete: if isValidId(assetId) || isAdmin();
+    }
+
+    match /erp_users/{userId} {
+      allow get: if isValidId(userId);
+      allow list: if resource.data.id is string && resource.data.id.size() <= 128;
+      allow create, update: if isValidId(userId) && isValidUserAccount(incoming());
+      allow delete: if isValidId(userId) || isAdmin();
+    }
+
+    match /erp_department_permissions/{deptId} {
+      allow get: if isValidId(deptId);
+      allow list: if resource.data.id is string && resource.data.id.size() <= 128;
+      allow create, update: if isValidId(deptId) && isValidDeptPermission(incoming());
+      allow delete: if isValidId(deptId) || isAdmin();
+    }
+
+    match /erp_login_logs/{logId} {
+      allow get: if isValidId(logId);
+      allow list: if resource.data.id is string && resource.data.id.size() <= 128;
+      allow create, update: if isValidId(logId) && isValidLoginLog(incoming());
+      allow delete: if isValidId(logId) || isAdmin();
+    }
+  }
+}

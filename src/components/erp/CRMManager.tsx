@@ -1,0 +1,1586 @@
+import React, { useState, useRef } from 'react';
+import * as XLSX from 'xlsx';
+import { useERP } from '../../context/ERPContext';
+import { ERPCustomer, ERPLead, LeadStage, ERPQuote } from '../../types/erp';
+import { LegalEntityId } from '../../types/mig';
+import { COMPANY_CONFIG, generateAutoSignatureDataUrl } from '../../config/company';
+import {
+  Plus,
+  Search,
+  Building2,
+  Phone,
+  Mail,
+  FileText,
+  X,
+  FileSpreadsheet,
+  Upload,
+  Download,
+  CheckCircle2,
+  AlertCircle,
+  Trash2,
+  Sparkles,
+  RefreshCw
+} from 'lucide-react';
+
+interface CRMManagerProps {
+  selectedEntity: LegalEntityId;
+  onNavigateToQuotes: () => void;
+  onShowToast: (msg: string, type?: 'success' | 'info' | 'error') => void;
+  initialTab?: 'pipeline' | 'customers';
+  onOpenCustomer360?: (customerId: string) => void;
+}
+
+const STAGE_META: Record<LeadStage, { label: string; colorClass: string }> = {
+  NEW: { label: '01. Mới tiếp nhận', colorClass: 'text-slate-700 bg-slate-100' },
+  QUALIFIED: { label: '02. Đã xác minh nhu cầu', colorClass: 'text-sky-800 bg-sky-100' },
+  SURVEY: { label: '02b. Khảo sát kỹ thuật', colorClass: 'text-amber-800 bg-amber-100' },
+  SOLUTION: { label: '03. Tư vấn & Giải pháp', colorClass: 'text-indigo-800 bg-indigo-100' },
+  DEMO_SAMPLE: { label: '03b. Gửi mẫu EVT/DVT', colorClass: 'text-blue-800 bg-blue-100' },
+  QUOTING: { label: '04. Báo giá kỹ thuật', colorClass: 'text-purple-800 bg-purple-100' },
+  NEGOTIATION: { label: '05. Đàm phán thương mại', colorClass: 'text-orange-800 bg-orange-100' },
+  WON: { label: '06. Thắng thầu / Đã ký HĐ', colorClass: 'text-emerald-800 bg-emerald-100' },
+  LOST: { label: '07. Thất bại / Đóng', colorClass: 'text-rose-800 bg-rose-100' },
+  ON_HOLD: { label: '08. Tạm hoãn', colorClass: 'text-red-800 bg-red-100' }
+};
+
+const CUSTOMER_CATEGORIES: ERPCustomer['category'][] = [
+  'Cơ quan Nhà nước / An ninh',
+  'Tập đoàn Viễn thông / Điện lực',
+  'Doanh nghiệp B2B Nội địa',
+  'Đối tác Quốc tế (FDI / Xuất khẩu)'
+];
+
+interface ParsedCustomerRow {
+  tempId: string;
+  code: string;
+  name: string;
+  taxId: string;
+  category: ERPCustomer['category'];
+  address: string;
+  representative: string;
+  position: string;
+  phone: string;
+  email: string;
+  bankAccount: string;
+  entity: LegalEntityId;
+  isDuplicateTaxId: boolean;
+  existingCustomerId?: string;
+  isValid: boolean;
+  errorMsg?: string;
+}
+
+const SAMPLE_EXCEL_CUSTOMERS: Omit<
+  ParsedCustomerRow,
+  'tempId' | 'isDuplicateTaxId' | 'isValid' | 'existingCustomerId' | 'errorMsg'
+>[] = [
+  {
+    code: 'KH-EVNNPC',
+    name: 'Tổng Công ty Điện lực Miền Bắc (EVNNPC)',
+    taxId: '0100100417',
+    category: 'Tập đoàn Viễn thông / Điện lực',
+    address: 'Số 20 Trần Nguyên Hãn, Quận Hoàn Kiếm, TP Hà Nội',
+    representative: 'Ông Nguyễn Đức Thiện',
+    position: 'Tổng Giám đốc',
+    phone: '024.2210.0628',
+    email: 'vanhanhluoidien@npc.com.vn',
+    bankAccount: '112000019283 - VietinBank CN Hà Nội',
+    entity: 'MIG'
+  },
+  {
+    code: 'KH-VIETTEL-NET',
+    name: 'Tổng Công ty Mạng lưới Viettel (Viettel Networks)',
+    taxId: '0100109106-019',
+    category: 'Tập đoàn Viễn thông / Điện lực',
+    address: 'Tòa nhà Viettel, Phố Duy Tân, Quận Cầu Giấy, TP Hà Nội',
+    representative: 'Ông Đào Xuân Vũ',
+    position: 'Tổng Giám đốc',
+    phone: '0983.198.198',
+    email: 'noc-procurement@viettel.com.vn',
+    bankAccount: '211100088999 - MB Bank Hội Sở',
+    entity: 'MIG'
+  },
+  {
+    code: 'KH-MAI-LINH',
+    name: 'Công ty Cổ phần Tập đoàn Mai Linh',
+    taxId: '0300981029',
+    category: 'Doanh nghiệp B2B Nội địa',
+    address: '22 Nguyễn Bỉnh Khiêm, Phường Đa Kao, Quận 1, TP. Hồ Chí Minh',
+    representative: 'Ông Hồ Huy',
+    position: 'Chủ tịch HĐQT',
+    phone: '028.3829.8888',
+    email: 'fleet-management@mailinh.vn',
+    bankAccount: '0071000881920 - Vietcombank CN TP.HCM',
+    entity: 'MSG'
+  },
+  {
+    code: 'KH-VINFAST',
+    name: 'Công ty TNHH Sản xuất và Kinh doanh VinFast',
+    taxId: '0107894416',
+    category: 'Doanh nghiệp B2B Nội địa',
+    address: 'Khu kinh tế Đình Vũ - Cát Hải, Đảo Cát Hải, TP Hải Phòng',
+    representative: 'Bà Lê Thị Thu Thủy',
+    position: 'Tổng Giám đốc Điều hành',
+    phone: '0225.399.8888',
+    email: 'supplychain.iot@vinfast.vn',
+    bankAccount: '19032888999011 - Techcombank Hội Sở',
+    entity: 'MVN'
+  },
+  {
+    code: 'KH-SAMSUNG-RD',
+    name: 'Trung tâm Nghiên cứu & Phát triển Samsung Việt Nam (SRV)',
+    taxId: '0101245918',
+    category: 'Đối tác Quốc tế (FDI / Xuất khẩu)',
+    address: 'Lô B1-CC3 Khu đô thị Tây Hồ Tây, Quận Bắc Từ Liêm, TP Hà Nội',
+    representative: 'Ông Suk Jiwon',
+    position: 'Giám đốc Trung tâm R&D',
+    phone: '024.3768.9000',
+    email: 'partner.srv@samsung.com',
+    bankAccount: '700019283711 - Shinhan Bank Việt Nam',
+    entity: 'MIG'
+  }
+];
+
+function normalizeCategory(raw: string): ERPCustomer['category'] {
+  const val = (raw || '').trim().toLowerCase();
+  if (val.includes('nhà nước') || val.includes('an ninh') || val.includes('cơ quan')) {
+    return 'Cơ quan Nhà nước / An ninh';
+  }
+  if (val.includes('viễn thông') || val.includes('điện lực') || val.includes('tập đoàn')) {
+    return 'Tập đoàn Viễn thông / Điện lực';
+  }
+  if (val.includes('quốc tế') || val.includes('fdi') || val.includes('xuất khẩu')) {
+    return 'Đối tác Quốc tế (FDI / Xuất khẩu)';
+  }
+  return 'Doanh nghiệp B2B Nội địa';
+}
+
+function normalizeEntity(raw: string, fallback: LegalEntityId): LegalEntityId {
+  const val = (raw || '').trim().toUpperCase();
+  if (val === 'MIG' || val === 'MVN' || val === 'MSG') return val;
+  return fallback === 'ALL' ? 'MIG' : fallback;
+}
+
+export const CRMManager: React.FC<CRMManagerProps> = ({
+  selectedEntity,
+  onNavigateToQuotes,
+  onShowToast,
+  initialTab = 'customers',
+  onOpenCustomer360
+}) => {
+  const { customers, leads, quotes, upsertCustomer, upsertLead, upsertQuote } = useERP();
+  const [activeTab, setActiveTab] = useState<'pipeline' | 'customers'>(initialTab);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [stageFilter, setStageFilter] = useState<string>('ALL');
+
+  React.useEffect(() => {
+    setActiveTab(initialTab);
+  }, [initialTab]);
+
+  // Modals for adding Lead, Customer, or Bulk Excel Import
+  const [isLeadModalOpen, setIsLeadModalOpen] = useState(false);
+  const [isCustModalOpen, setIsCustModalOpen] = useState(false);
+  const [isExcelModalOpen, setIsExcelModalOpen] = useState(false);
+
+  // Bulk Excel Upload State
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const quickFileInputRef = useRef<HTMLInputElement | null>(null);
+  const [parsedRows, setParsedRows] = useState<ParsedCustomerRow[]>([]);
+  const [uploadedFileName, setUploadedFileName] = useState<string>('');
+  const [isImporting, setIsImporting] = useState<boolean>(false);
+  const [importProgress, setImportProgress] = useState<{ current: number; total: number }>({
+    current: 0,
+    total: 0
+  });
+
+  // Lead Form State
+  const [leadTitle, setLeadTitle] = useState('');
+  const [leadCustomerId, setLeadCustomerId] = useState(customers[0]?.id || '');
+  const [leadProduct, setLeadProduct] = useState('MIG-4G-C8i & MIG Smartcar Platform');
+  const [leadValue, setLeadValue] = useState<number>(2500000000);
+  const [leadStage, setLeadStage] = useState<LeadStage>('QUOTING');
+  const [leadAssignee, setLeadAssignee] = useState('Nguyễn Văn Hải (TP Kinh doanh)');
+  const [leadNotes, setLeadNotes] = useState('');
+
+  // Customer Form State
+  const [custName, setCustName] = useState('');
+  const [custTaxId, setCustTaxId] = useState('');
+  const [custAddress, setCustAddress] = useState('');
+  const [custRep, setCustRep] = useState('');
+  const [custPosition, setCustPosition] = useState('Giám đốc');
+  const [custPhone, setCustPhone] = useState('');
+  const [custEmail, setCustEmail] = useState('');
+  const [custBank, setCustBank] = useState('');
+  const [custCategory, setCustCategory] = useState<ERPCustomer['category']>('Doanh nghiệp B2B Nội địa');
+
+  const filteredLeads = leads.filter((l) => {
+    const matchEntity = selectedEntity === 'ALL' || l.entity === selectedEntity;
+    const matchStage = stageFilter === 'ALL' || l.stage === stageFilter;
+    const matchSearch =
+      !searchQuery ||
+      l.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      l.customerName.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      l.code.toLowerCase().includes(searchQuery.toLowerCase());
+    return matchEntity && matchStage && matchSearch;
+  });
+
+  const filteredCustomers = customers.filter((c) => {
+    const matchEntity = selectedEntity === 'ALL' || c.entity === selectedEntity;
+    const matchSearch =
+      !searchQuery ||
+      c.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      c.taxId.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      c.representative.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      c.code.toLowerCase().includes(searchQuery.toLowerCase());
+    return matchEntity && matchSearch;
+  });
+
+  const totalPipelineValue = filteredLeads.reduce((sum, l) => sum + (l.estimatedValue || 0), 0);
+
+  // ============================================================================
+  // EXCEL TEMPLATE DOWNLOAD & EXPORT FUNCTIONS
+  // ============================================================================
+  const handleDownloadExcelTemplate = () => {
+    const templateData = SAMPLE_EXCEL_CUSTOMERS.map((item, idx) => ({
+      'STT': idx + 1,
+      'Mã Khách Hàng (Tự sinh nếu để trống)': item.code,
+      'Tên Pháp Nhân / Doanh Nghiệp (*)': item.name,
+      'Mã Số Thuế (*)': item.taxId,
+      'Nhóm Khách Hàng': item.category,
+      'Địa Chỉ Trụ Sở': item.address,
+      'Người Đại Diện Pháp Luật': item.representative,
+      'Chức Vụ': item.position,
+      'Số Điện Thoại': item.phone,
+      'Email Liên Hệ': item.email,
+      'Tài Khoản Ngân Hàng': item.bankAccount,
+      'Pháp Nhân Phụ Trách (MIG/MVN/MSG)': item.entity
+    }));
+
+    const guideData = [
+      {
+        'Cột Dữ Liệu': 'Tên Pháp Nhân / Doanh Nghiệp (*)',
+        'Bắt Buộc': 'Bắt buộc (*)',
+        'Hướng Dẫn Nhập Liệu': 'Nhập đầy đủ tên công ty theo Giấy phép ĐKKD (VD: Công ty Cổ phần Năng lượng AVIC)'
+      },
+      {
+        'Cột Dữ Liệu': 'Mã Số Thuế (*)',
+        'Bắt Buộc': 'Bắt buộc (*)',
+        'Hướng Dẫn Nhập Liệu': 'Nhập mã số thuế doanh nghiệp. Nếu trùng MST đã có trên hệ thống, hệ thống sẽ tự động cập nhật thông tin mới.'
+      },
+      {
+        'Cột Dữ Liệu': 'Nhóm Khách Hàng',
+        'Bắt Buộc': 'Tùy chọn',
+        'Hướng Dẫn Nhập Liệu': 'Chọn 1 trong 4 nhóm: Cơ quan Nhà nước / An ninh | Tập đoàn Viễn thông / Điện lực | Doanh nghiệp B2B Nội địa | Đối tác Quốc tế (FDI / Xuất khẩu)'
+      },
+      {
+        'Cột Dữ Liệu': 'Pháp Nhân Phụ Trách (MIG/MVN/MSG)',
+        'Bắt Buộc': 'Tùy chọn',
+        'Hướng Dẫn Nhập Liệu': 'Nhập MIG (Giải pháp MIG), MVN (MIG Việt Nam), hoặc MSG (MIG Sài Gòn). Mặc định là MIG.'
+      }
+    ];
+
+    const wb = XLSX.utils.book_new();
+    const wsCustomers = XLSX.utils.json_to_sheet(templateData);
+    wsCustomers['!cols'] = [
+      { wch: 6 },
+      { wch: 24 },
+      { wch: 42 },
+      { wch: 16 },
+      { wch: 30 },
+      { wch: 45 },
+      { wch: 24 },
+      { wch: 18 },
+      { wch: 16 },
+      { wch: 28 },
+      { wch: 32 },
+      { wch: 20 }
+    ];
+
+    const wsGuide = XLSX.utils.json_to_sheet(guideData);
+    wsGuide['!cols'] = [{ wch: 35 }, { wch: 15 }, { wch: 80 }];
+
+    XLSX.utils.book_append_sheet(wb, wsCustomers, 'Danh_Sach_Khach_Hang_B2B');
+    XLSX.utils.book_append_sheet(wb, wsGuide, 'Huong_Dan_Nhap_Excel');
+
+    XLSX.writeFile(wb, 'Mau_Nhap_Danh_Sach_Khach_Hang_B2B_MIG.xlsx');
+    onShowToast(
+      'Đã tải xuống file mẫu Excel (Mau_Nhap_Danh_Sach_Khach_Hang_B2B_MIG.xlsx) gồm 5 doanh nghiệp mẫu!',
+      'success'
+    );
+  };
+
+  const handleExportExistingCustomersToExcel = () => {
+    const exportData = filteredCustomers.map((c, idx) => ({
+      'STT': idx + 1,
+      'Mã Khách Hàng': c.code,
+      'Tên Pháp Nhân / Doanh Nghiệp': c.name,
+      'Mã Số Thuế': c.taxId,
+      'Nhóm Khách Hàng': c.category,
+      'Địa Chỉ Trụ Sở': c.address,
+      'Người Đại Diện Pháp Luật': c.representative,
+      'Chức Vụ': c.position,
+      'Số Điện Thoại': c.phone,
+      'Email Liên Hệ': c.email,
+      'Tài Khoản Ngân Hàng': c.bankAccount || '',
+      'Pháp Nhân': c.entity,
+      'Cập Nhật Lần Cuối': c.updatedAt ? new Date(c.updatedAt).toLocaleString('vi-VN') : ''
+    }));
+
+    const wb = XLSX.utils.book_new();
+    const ws = XLSX.utils.json_to_sheet(exportData);
+    ws['!cols'] = [
+      { wch: 6 },
+      { wch: 16 },
+      { wch: 40 },
+      { wch: 16 },
+      { wch: 30 },
+      { wch: 45 },
+      { wch: 24 },
+      { wch: 18 },
+      { wch: 16 },
+      { wch: 26 },
+      { wch: 30 },
+      { wch: 12 },
+      { wch: 22 }
+    ];
+    XLSX.utils.book_append_sheet(wb, ws, 'Danh_Ba_Khach_Hang_B2B');
+    XLSX.writeFile(wb, `Danh_Ba_Khach_Hang_B2B_MIG_${new Date().toISOString().slice(0, 10)}.xlsx`);
+    onShowToast(`Đã xuất ${exportData.length} hồ sơ khách hàng B2B ra file Excel!`, 'info');
+  };
+
+  // ============================================================================
+  // EXCEL UPLOAD PARSING & VALIDATION
+  // ============================================================================
+  const buildValidatedRows = (
+    rawItems: Omit<
+      ParsedCustomerRow,
+      'tempId' | 'isDuplicateTaxId' | 'isValid' | 'existingCustomerId' | 'errorMsg'
+    >[]
+  ): ParsedCustomerRow[] => {
+    return rawItems.map((item, index) => {
+      const cleanName = (item.name || '').trim();
+      const cleanTaxId = String(item.taxId || '').trim();
+      const existingByTax = cleanTaxId
+        ? customers.find((c) => c.taxId.trim().toLowerCase() === cleanTaxId.toLowerCase())
+        : undefined;
+
+      const isValid = Boolean(cleanName && cleanTaxId);
+      const errorMsg = !cleanName
+        ? 'Thiếu Tên doanh nghiệp'
+        : !cleanTaxId
+        ? 'Thiếu Mã số thuế'
+        : undefined;
+
+      return {
+        ...item,
+        tempId: `row-${Date.now()}-${index}`,
+        code:
+          (item.code || '').trim() ||
+          existingByTax?.code ||
+          `KH-${Math.floor(1000 + Math.random() * 8999)}`,
+        name: cleanName,
+        taxId: cleanTaxId,
+        representative: (item.representative || '').trim() || 'Đại diện Pháp luật',
+        position: (item.position || '').trim() || 'Giám đốc',
+        address: (item.address || '').trim() || 'Việt Nam',
+        phone: String(item.phone || '').trim(),
+        email: (item.email || '').trim(),
+        bankAccount: (item.bankAccount || '').trim(),
+        isDuplicateTaxId: Boolean(existingByTax),
+        existingCustomerId: existingByTax?.id,
+        isValid,
+        errorMsg
+      };
+    });
+  };
+
+  const handleExcelFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    setUploadedFileName(file.name);
+    const reader = new FileReader();
+
+    reader.onload = (evt) => {
+      try {
+        const data = evt.target?.result;
+        const workbook = XLSX.read(data, { type: 'array' });
+        const firstSheetName = workbook.SheetNames[0];
+        const worksheet = workbook.Sheets[firstSheetName];
+        const jsonRows = XLSX.utils.sheet_to_json<Record<string, unknown>>(worksheet, {
+          defval: ''
+        });
+
+        if (!jsonRows || jsonRows.length === 0) {
+          onShowToast('File Excel đang trống hoặc không có dòng dữ liệu nào!', 'error');
+          return;
+        }
+
+        const mapped = jsonRows
+          .map((row) => {
+            const getField = (keywords: string[]): string => {
+              const foundKey = Object.keys(row).find((k) => {
+                const lowerKey = k.toLowerCase().trim();
+                return keywords.some((kw) => lowerKey.includes(kw));
+              });
+              return foundKey ? String(row[foundKey] ?? '').trim() : '';
+            };
+
+            const code = getField(['mã kh', 'mã khách', 'code', 'ma kh']);
+            const name = getField([
+              'tên pháp nhân',
+              'tên doanh nghiệp',
+              'tên công ty',
+              'khách hàng',
+              'company',
+              'name',
+              'đơn vị'
+            ]);
+            const taxId = getField(['mã số thuế', 'mst', 'tax']);
+            const rawCategory = getField(['nhóm khách', 'phân loại', 'loại hình', 'category']);
+            const address = getField(['địa chỉ', 'trụ sở', 'address']);
+            const representative = getField(['người đại diện', 'đại diện', 'giám đốc', 'rep', 'liên hệ']);
+            const position = getField(['chức vụ', 'chức danh', 'position', 'title']);
+            const phone = getField(['điện thoại', 'sđt', 'phone', 'hotline', 'mobile']);
+            const email = getField(['email', 'thư điện tử', 'mail']);
+            const bankAccount = getField(['ngân hàng', 'tài khoản', 'bank', 'stk']);
+            const rawEntity = getField(['pháp nhân phụ trách', 'entity', 'chi nhánh']);
+
+            return {
+              code,
+              name,
+              taxId,
+              category: normalizeCategory(rawCategory),
+              address,
+              representative,
+              position: position || 'Giám đốc',
+              phone,
+              email,
+              bankAccount,
+              entity: normalizeEntity(rawEntity, selectedEntity)
+            };
+          })
+          .filter((r) => r.name || r.taxId || r.phone || r.email);
+
+        const validated = buildValidatedRows(mapped);
+        setParsedRows(validated);
+        setActiveTab('customers');
+        setIsExcelModalOpen(true);
+        onShowToast(
+          `Đã đọc thành công ${validated.length} khách hàng từ file "${file.name}". Vui lòng kiểm tra trước khi lưu!`,
+          'info'
+        );
+      } catch (err) {
+        console.error('Excel parse error:', err);
+        onShowToast('Không thể đọc file Excel. Vui lòng kiểm tra định dạng .xlsx / .xls / .csv!', 'error');
+      } finally {
+        e.target.value = '';
+      }
+    };
+
+    reader.readAsArrayBuffer(file);
+  };
+
+  const handleLoadSampleRowsIntoModal = () => {
+    const validated = buildValidatedRows(SAMPLE_EXCEL_CUSTOMERS);
+    setUploadedFileName('Mau_5_Khach_Hang_B2B_MIG.xlsx (Dữ liệu mẫu)');
+    setParsedRows(validated);
+    setIsExcelModalOpen(true);
+    onShowToast('Đã nạp 5 khách hàng doanh nghiệp B2B mẫu vào bảng xem trước!', 'info');
+  };
+
+  const handleUpdateParsedRow = (
+    tempId: string,
+    field: keyof ParsedCustomerRow,
+    value: string
+  ) => {
+    setParsedRows((prev) =>
+      prev.map((row) => {
+        if (row.tempId !== tempId) return row;
+        const updated = { ...row, [field]: value };
+        const cleanName = updated.name.trim();
+        const cleanTaxId = updated.taxId.trim();
+        const existingByTax = cleanTaxId
+          ? customers.find((c) => c.taxId.trim().toLowerCase() === cleanTaxId.toLowerCase())
+          : undefined;
+        const isValid = Boolean(cleanName && cleanTaxId);
+        const errorMsg = !cleanName
+          ? 'Thiếu Tên doanh nghiệp'
+          : !cleanTaxId
+          ? 'Thiếu Mã số thuế'
+          : undefined;
+        return {
+          ...updated,
+          isDuplicateTaxId: Boolean(existingByTax),
+          existingCustomerId: existingByTax?.id,
+          isValid,
+          errorMsg
+        };
+      })
+    );
+  };
+
+  const handleRemoveParsedRow = (tempId: string) => {
+    setParsedRows((prev) => prev.filter((r) => r.tempId !== tempId));
+  };
+
+  const handleConfirmBulkImport = async () => {
+    const validRows = parsedRows.filter((r) => r.isValid);
+    if (validRows.length === 0) {
+      onShowToast('Không có dòng khách hàng hợp lệ nào để lưu. Vui lòng kiểm tra Tên DN và MST!', 'error');
+      return;
+    }
+
+    setIsImporting(true);
+    setImportProgress({ current: 0, total: validRows.length });
+
+    try {
+      let completed = 0;
+      const nowIso = new Date().toISOString();
+
+      await Promise.all(
+        validRows.map(async (row, idx) => {
+          const customerPayload: ERPCustomer = {
+            id: row.existingCustomerId || `cust-excel-${Date.now()}-${idx}`,
+            code: row.code || `KH-${Math.floor(1000 + Math.random() * 8999)}`,
+            name: row.name.trim(),
+            taxId: row.taxId.trim(),
+            address: row.address.trim() || 'Việt Nam',
+            representative: row.representative.trim() || 'Đại diện Pháp luật',
+            position: row.position.trim() || 'Giám đốc',
+            phone: row.phone.trim(),
+            email: row.email.trim(),
+            bankAccount: row.bankAccount.trim(),
+            category: row.category,
+            entity: row.entity,
+            updatedAt: nowIso
+          };
+          await upsertCustomer(customerPayload);
+          completed += 1;
+          setImportProgress({ current: completed, total: validRows.length });
+        })
+      );
+
+      setIsExcelModalOpen(false);
+      setParsedRows([]);
+      setUploadedFileName('');
+      setActiveTab('customers');
+      onShowToast(
+        `Đã nhập hàng loạt thành công ${validRows.length} khách hàng B2B lên hệ thống Firestore!`,
+        'success'
+      );
+    } catch (error) {
+      console.error('Bulk import error:', error);
+      onShowToast('Có lỗi xảy ra khi lưu danh sách khách hàng lên Firestore.', 'error');
+    } finally {
+      setIsImporting(false);
+    }
+  };
+
+  // ============================================================================
+  // SINGLE CREATE HANDLERS
+  // ============================================================================
+  const handleCreateLead = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cust = customers.find((c) => c.id === leadCustomerId) || customers[0];
+    const num = leads.length + 95;
+    const newLead: ERPLead = {
+      id: `lead-${Date.now()}`,
+      code: `OPP-2026-0${num}`,
+      title: leadTitle,
+      customerId: cust?.id || 'cust-new',
+      customerName: cust?.name || 'Khách hàng Doanh nghiệp',
+      contactPerson: cust?.representative || 'Đại diện Liên hệ',
+      phone: cust?.phone || '0901.234.567',
+      productInterest: leadProduct,
+      estimatedValue: Number(leadValue) || 0,
+      stage: leadStage,
+      assignedTo: leadAssignee,
+      notes: leadNotes,
+      entity: selectedEntity === 'ALL' ? 'MIG' : selectedEntity,
+      updatedAt: new Date().toISOString()
+    };
+    await upsertLead(newLead);
+    setIsLeadModalOpen(false);
+    setLeadTitle('');
+    setLeadNotes('');
+    onShowToast(`Đã thêm cơ hội bán hàng ${newLead.code} vào Firestore!`, 'success');
+  };
+
+  const handleCreateCustomer = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const newCustomer: ERPCustomer = {
+      id: `cust-${Date.now()}`,
+      code: `KH-${Math.floor(100 + Math.random() * 899)}`,
+      name: custName,
+      taxId: custTaxId,
+      address: custAddress,
+      representative: custRep,
+      position: custPosition,
+      phone: custPhone,
+      email: custEmail,
+      bankAccount: custBank,
+      category: custCategory,
+      entity: selectedEntity === 'ALL' ? 'MIG' : selectedEntity,
+      updatedAt: new Date().toISOString()
+    };
+    await upsertCustomer(newCustomer);
+    setIsCustModalOpen(false);
+    setCustName('');
+    setCustTaxId('');
+    onShowToast(`Đã lưu hồ sơ khách hàng ${newCustomer.name} lên Firestore!`, 'success');
+  };
+
+  const handleCreateQuoteFromLead = async (lead: ERPLead) => {
+    const cust = customers.find((c) => c.id === lead.customerId);
+    const quoteNum = quotes.length + 101;
+    const subtotal = Math.round(lead.estimatedValue / 1.1);
+    const vatAmount = lead.estimatedValue - subtotal;
+
+    const newQuote: ERPQuote = {
+      id: `qt-from-${lead.id}`,
+      code: `BG-2026-${quoteNum}/MIG`,
+      date: new Date().toLocaleDateString('vi-VN'),
+      validUntil: '30/11/2026',
+      customerId: lead.customerId,
+      customerName: lead.customerName,
+      customerTaxId: cust?.taxId || '0108889999',
+      customerAddress: cust?.address || 'TP Hà Nội',
+      customerRep: cust?.representative || lead.contactPerson,
+      customerPosition: cust?.position || 'Giám đốc',
+      customerPhone: cust?.phone || lead.phone,
+      subject: lead.title,
+      items: [
+        {
+          id: `qi-${Date.now()}`,
+          itemCode: 'MIG-IOT-SOL',
+          description: lead.productInterest,
+          category: 'Thiết bị phần cứng',
+          unit: 'Trọn gói',
+          quantity: 1,
+          unitPrice: subtotal,
+          amount: subtotal,
+          warrantyMonths: 24
+        }
+      ],
+      subtotal,
+      vatRate: 10,
+      vatAmount,
+      totalAmount: lead.estimatedValue,
+      deliveryTerms: 'Giao hàng trong vòng 30 ngày kể từ ngày Hợp đồng có hiệu lực.',
+      paymentTerms: 'Tạm ứng 30% sau khi ký HĐ; 50% khi giao hàng; 20% sau khi nghiệm thu.',
+      warrantyTerms: 'Bảo hành chính hãng 24 tháng theo số Serial điện tử.',
+      status: 'APPROVED',
+      entity: 'MIG',
+      partyBSignature: {
+        signed: true,
+        signerName: COMPANY_CONFIG.representativeName,
+        signerTitle: COMPANY_CONFIG.representativeTitle,
+        signedAt: new Date().toLocaleString('vi-VN'),
+        signatureDataUrl: generateAutoSignatureDataUrl(
+          COMPANY_CONFIG.representativeName,
+          COMPANY_CONFIG.representativeTitle,
+          true,
+          'MIG'
+        ),
+        method: 'auto',
+        hasRedSeal: true
+      },
+      updatedAt: new Date().toISOString()
+    };
+
+    await upsertQuote(newQuote);
+    await upsertLead({ ...lead, stage: 'QUOTING' });
+    onShowToast(
+      `Đã khởi tạo Báo giá ${newQuote.code} từ cơ hội ${lead.code}! Đang chuyển sang Phân hệ Báo giá & Hợp đồng...`,
+      'success'
+    );
+    onNavigateToQuotes();
+  };
+
+  const validCount = parsedRows.filter((r) => r.isValid).length;
+  const updateCount = parsedRows.filter((r) => r.isValid && r.isDuplicateTaxId).length;
+  const newCount = validCount - updateCount;
+
+  return (
+    <div className="space-y-6">
+      {/* Hidden File Input for Quick Excel Upload */}
+      <input
+        ref={quickFileInputRef}
+        type="file"
+        accept=".xlsx,.xls,.csv"
+        onChange={handleExcelFileUpload}
+        className="hidden"
+      />
+
+      {/* Top CRM Bar */}
+      <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-slate-200">
+          <div>
+            <h3 className="text-base font-bold text-slate-900">
+              Phân Hệ 04: Quản Trị Khách Hàng Doanh Nghiệp (CRM) & Pipeline Cơ Hội Bán Hàng
+            </h3>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Đồng bộ thời gian thực Firestore (<code>erp_customers</code> & <code>erp_leads</code>) • Hỗ trợ tải File Mẫu Excel & Upload hàng loạt danh sách khách hàng B2B trong 1 lần
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center bg-indigo-50/80 border border-indigo-100 p-1 rounded-xl">
+              <button
+                onClick={() => setActiveTab('pipeline')}
+                className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap shrink-0 ${
+                  activeTab === 'pipeline'
+                    ? 'bg-indigo-600 text-white shadow-xs'
+                    : 'text-indigo-900/70 hover:text-indigo-950'
+                }`}
+              >
+                Pipeline Cơ Hội ({filteredLeads.length})
+              </button>
+              <button
+                onClick={() => setActiveTab('customers')}
+                className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap shrink-0 ${
+                  activeTab === 'customers'
+                    ? 'bg-indigo-600 text-white shadow-xs'
+                    : 'text-indigo-900/70 hover:text-indigo-950'
+                }`}
+              >
+                Danh Bạ Khách Hàng B2B ({filteredCustomers.length})
+              </button>
+            </div>
+
+            {/* Excel Template & Bulk Upload Buttons Always Accessible */}
+            <button
+              onClick={handleDownloadExcelTemplate}
+              className="px-3.5 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-xl text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
+              title="Tải file Excel mẫu chuẩn (.xlsx) để điền danh sách khách hàng"
+            >
+              <Download className="w-3.5 h-3.5 text-emerald-600" /> Tải Mẫu Excel (.xlsx)
+            </button>
+
+            <button
+              onClick={() => {
+                setActiveTab('customers');
+                setIsExcelModalOpen(true);
+              }}
+              className="px-3.5 py-2 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 shadow-xs transition-all"
+            >
+              <FileSpreadsheet className="w-3.5 h-3.5" /> Up Hàng Loạt Bằng Excel
+            </button>
+
+            {activeTab === 'pipeline' ? (
+              <button
+                onClick={() => setIsLeadModalOpen(true)}
+                className="px-4 py-2 bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-700 hover:to-violet-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 shadow-xs"
+              >
+                <Plus className="w-4 h-4" /> Thêm Cơ Hội Mới
+              </button>
+            ) : (
+              <button
+                onClick={() => setIsCustModalOpen(true)}
+                className="px-4 py-2 bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-700 hover:to-violet-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 shadow-xs"
+              >
+                <Plus className="w-4 h-4" /> Thêm Khách Hàng B2B
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Dedicated Bulk Excel Import Banner on Customers Tab */}
+        {activeTab === 'customers' && (
+          <div className="p-4 rounded-xl bg-gradient-to-r from-emerald-50/90 via-teal-50/70 to-indigo-50/60 border border-emerald-200/80 flex flex-wrap items-center justify-between gap-4">
+            <div className="flex items-start gap-3">
+              <div className="w-9 h-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+                <FileSpreadsheet className="w-5 h-5" />
+              </div>
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h4 className="text-xs font-black text-slate-900 uppercase tracking-wide">
+                    Nhập Hàng Loạt Danh Sách Khách Hàng Doanh Nghiệp Bằng Excel (.xlsx / .xls / .csv)
+                  </h4>
+                  <span className="px-2 py-0.5 bg-emerald-100 text-emerald-800 rounded-md text-[10px] font-bold">
+                    Tự động kiểm tra trùng MST
+                  </span>
+                </div>
+                <p className="text-[11px] text-slate-600 mt-0.5">
+                  Bước 1: Tải file mẫu Excel chuẩn của MIG • Bước 2: Điền danh sách khách hàng B2B • Bước 3: Upload file lên để nhập toàn bộ trong 1 lần duy nhất.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                onClick={handleDownloadExcelTemplate}
+                className="px-3 py-2 bg-white hover:bg-emerald-50 text-emerald-800 border border-emerald-300 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 shadow-2xs transition-colors whitespace-nowrap"
+              >
+                <Download className="w-3.5 h-3.5 text-emerald-600" /> 1. Tải File Mẫu (.xlsx)
+              </button>
+
+              <button
+                onClick={() => quickFileInputRef.current?.click()}
+                className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold inline-flex items-center gap-1.5 shadow-xs transition-colors whitespace-nowrap"
+              >
+                <Upload className="w-3.5 h-3.5" /> 2. Chọn File Excel Upload Ngay
+              </button>
+
+              <button
+                onClick={handleLoadSampleRowsIntoModal}
+                className="px-3 py-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                title="Nạp thử 5 khách hàng mẫu để kiểm tra tính năng nhập hàng loạt"
+              >
+                <Sparkles className="w-3.5 h-3.5 text-indigo-600" /> Nạp Thử 5 KH Mẫu
+              </button>
+
+              <button
+                onClick={handleExportExistingCustomersToExcel}
+                className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                title="Xuất danh sách khách hàng hiện tại ra file Excel"
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5 text-slate-600" /> Xuất Danh Bạ ({filteredCustomers.length})
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Filter & KPI Row */}
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="relative flex-1 min-w-[240px] max-w-md">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Tìm theo mã cơ hội, tên khách hàng, MST, người đại diện..."
+              className="w-full pl-9 pr-4 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            />
+          </div>
+
+          {activeTab === 'pipeline' && (
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span className="text-slate-500 font-medium">Tổng giá trị Pipeline:</span>
+              <span className="font-mono font-black text-indigo-700 text-sm tabular-nums">
+                {totalPipelineValue.toLocaleString('vi-VN')} VNĐ
+              </span>
+              <select
+                value={stageFilter}
+                onChange={(e) => setStageFilter(e.target.value)}
+                className="ml-2 p-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold"
+              >
+                <option value="ALL">Tất cả giai đoạn ({leads.length})</option>
+                {(Object.keys(STAGE_META) as LeadStage[]).map((st) => (
+                  <option key={st} value={st}>
+                    {STAGE_META[st].label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+        </div>
+
+        {/* Tab 1: Pipeline Table */}
+        {activeTab === 'pipeline' && (
+          <div className="overflow-x-auto border border-indigo-100 rounded-xl">
+            <table className="w-full text-xs text-left">
+              <thead className="bg-indigo-50/70 text-indigo-950 font-bold uppercase text-[11px] border-b border-indigo-100">
+                <tr>
+                  <th className="p-3 whitespace-nowrap">Mã Cơ Hội</th>
+                  <th className="p-3 min-w-[200px]">Khách Hàng / Chủ Đầu Tư</th>
+                  <th className="p-3 min-w-[190px]">Giải Pháp & Sản Phẩm</th>
+                  <th className="p-3 text-right whitespace-nowrap">Giá Trị Dự Kiến</th>
+                  <th className="p-3 whitespace-nowrap">Phụ Trách</th>
+                  <th className="p-3 whitespace-nowrap">Giai Đoạn Pipeline</th>
+                  <th className="p-3 text-right whitespace-nowrap">Thao Tác</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200">
+                {filteredLeads.map((lead) => (
+                  <tr key={lead.id} className="hover:bg-indigo-50/30 transition-colors">
+                    <td className="p-3 font-mono font-bold text-indigo-700 whitespace-nowrap">
+                      {lead.code}
+                    </td>
+                    <td className="p-3 max-w-[260px]">
+                      <div className="font-bold text-slate-900 leading-snug">{lead.customerName}</div>
+                      <div className="text-[11px] text-slate-500 mt-0.5 line-clamp-2">{lead.title}</div>
+                    </td>
+                    <td className="p-3 text-slate-700 max-w-[220px]">
+                      <div className="font-semibold leading-snug">{lead.productInterest}</div>
+                      <div className="text-[11px] text-slate-500 line-clamp-1 mt-0.5">{lead.notes}</div>
+                    </td>
+                    <td className="p-3 text-right font-mono font-bold text-slate-900 tabular-nums whitespace-nowrap">
+                      {lead.estimatedValue.toLocaleString('vi-VN')} đ
+                    </td>
+                    <td className="p-3 text-slate-700 whitespace-nowrap">{lead.assignedTo}</td>
+                    <td className="p-3 whitespace-nowrap">
+                      <select
+                        value={lead.stage}
+                        onChange={(e) =>
+                          upsertLead({ ...lead, stage: e.target.value as LeadStage })
+                        }
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border border-slate-200 ${
+                          STAGE_META[lead.stage]?.colorClass || 'bg-slate-100 text-slate-800'
+                        }`}
+                      >
+                        {(Object.keys(STAGE_META) as LeadStage[]).map((st) => (
+                          <option key={st} value={st}>
+                            {STAGE_META[st].label}
+                          </option>
+                        ))}
+                      </select>
+                    </td>
+                    <td className="p-3 text-right whitespace-nowrap">
+                      <button
+                        onClick={() => handleCreateQuoteFromLead(lead)}
+                        className="px-3 py-1.5 bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-700 hover:to-violet-700 text-white rounded-lg font-bold text-[11px] inline-flex items-center gap-1.5 shadow-xs transition-all"
+                      >
+                        <FileText className="w-3.5 h-3.5 shrink-0" /> Lập Báo Giá
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {/* Tab 2: Corporate Customers Directory */}
+        {activeTab === 'customers' && (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {filteredCustomers.map((cust) => (
+              <div
+                key={cust.id}
+                className="p-4 bg-slate-50 rounded-xl border border-slate-200 space-y-2.5 text-xs flex flex-col justify-between hover:border-indigo-200 transition-colors"
+              >
+                <div className="space-y-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
+                    <span className="font-mono font-bold text-blue-700">{cust.code}</span>
+                    <span>•</span>
+                    <span>
+                      MST: <strong className="font-mono text-slate-800">{cust.taxId}</strong>
+                    </span>
+                    <span>•</span>
+                    <span className="truncate">{cust.category}</span>
+                  </div>
+                  <h4 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                    <Building2 className="w-4 h-4 text-blue-600 shrink-0" />
+                    {cust.name}
+                  </h4>
+                  <p className="text-slate-600">{cust.address}</p>
+                </div>
+
+                <div className="pt-2.5 border-t border-slate-200/80 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600">
+                  <div>
+                    Người đại diện: <strong className="text-slate-900">{cust.representative}</strong> ({cust.position})
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="flex items-center gap-1 whitespace-nowrap">
+                      <Phone className="w-3 h-3 text-blue-600 shrink-0" /> {cust.phone}
+                    </span>
+                    <span className="flex items-center gap-1 truncate max-w-[160px]">
+                      <Mail className="w-3 h-3 text-slate-400 shrink-0" /> {cust.email}
+                    </span>
+                    {onOpenCustomer360 && (
+                      <button
+                        onClick={() => onOpenCustomer360(cust.id)}
+                        className="px-2.5 py-1 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg font-bold text-[10px] whitespace-nowrap shadow-2xs transition-colors"
+                      >
+                        Hồ Sơ 360°
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* ===================================================================== */}
+      {/* MODAL: BULK EXCEL UPLOAD & PREVIEW                                    */}
+      {/* ===================================================================== */}
+      {isExcelModalOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-6xl max-h-[90vh] flex flex-col overflow-hidden">
+            {/* Modal Header */}
+            <div className="bg-slate-900 text-white px-6 py-4 flex items-center justify-between shrink-0">
+              <div className="flex items-center gap-3">
+                <div className="w-9 h-9 rounded-xl bg-emerald-600/20 border border-emerald-500/40 flex items-center justify-center text-emerald-400">
+                  <FileSpreadsheet className="w-5 h-5" />
+                </div>
+                <div>
+                  <h4 className="text-sm font-bold">
+                    Nhập Hàng Loạt Danh Sách Khách Hàng Doanh Nghiệp (B2B) Từ Excel
+                  </h4>
+                  <p className="text-[11px] text-slate-400">
+                    Hỗ trợ định dạng <code>.xlsx</code>, <code>.xls</code>, <code>.csv</code> • Kiểm tra dữ liệu trực tiếp & đồng bộ toàn bộ lên Firestore trong 1 lần
+                  </p>
+                </div>
+              </div>
+              <button
+                onClick={() => setIsExcelModalOpen(false)}
+                className="text-slate-400 hover:text-white p-1"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Modal Body */}
+            <div className="p-6 overflow-y-auto space-y-5 flex-1">
+              {/* Step 1 & Step 2 Controls */}
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+                {/* Step 1: Download Template Card */}
+                <div className="lg:col-span-5 p-4 rounded-xl bg-slate-50 border border-slate-200 flex flex-col justify-between space-y-3">
+                  <div className="space-y-1">
+                    <span className="inline-block px-2 py-0.5 bg-emerald-100 text-emerald-800 rounded text-[10px] font-bold uppercase">
+                      Bước 1 • Chuẩn Bị File Mẫu
+                    </span>
+                    <h5 className="text-xs font-bold text-slate-900">
+                      Tải File Excel Mẫu Chuẩn (Có sẵn cấu trúc cột & 5 KH mẫu)
+                    </h5>
+                    <p className="text-[11px] text-slate-600 leading-relaxed">
+                      File mẫu gồm các cột: Mã KH, Tên Pháp Nhân (*), Mã Số Thuế (*), Nhóm Khách Hàng, Địa Chỉ, Người Đại Diện, Chức Vụ, SĐT, Email, Tài Khoản NH, Pháp Nhân.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={handleDownloadExcelTemplate}
+                      className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold inline-flex items-center gap-1.5 shadow-xs transition-colors"
+                    >
+                      <Download className="w-3.5 h-3.5" /> Tải Mẫu Excel (.xlsx)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleLoadSampleRowsIntoModal}
+                      className="px-3 py-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition-colors"
+                    >
+                      <Sparkles className="w-3.5 h-3.5 text-indigo-600" /> Nạp Thử 5 KH Mẫu
+                    </button>
+                  </div>
+                </div>
+
+                {/* Step 2: Upload Excel Dropzone */}
+                <div className="lg:col-span-7">
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept=".xlsx,.xls,.csv"
+                    onChange={handleExcelFileUpload}
+                    className="hidden"
+                  />
+                  <div
+                    onClick={() => fileInputRef.current?.click()}
+                    className="h-full min-h-[130px] p-5 rounded-xl border-2 border-dashed border-emerald-400 bg-emerald-50/40 hover:bg-emerald-50/80 transition-colors cursor-pointer flex flex-col items-center justify-center text-center space-y-2"
+                  >
+                    <div className="w-10 h-10 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center">
+                      <Upload className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <p className="text-xs font-bold text-slate-900">
+                        Bước 2: Nhấn vào đây để chọn file Excel (<code>.xlsx</code>, <code>.xls</code>, <code>.csv</code>) từ máy tính
+                      </p>
+                      <p className="text-[11px] text-slate-500 mt-0.5">
+                        {uploadedFileName ? (
+                          <span className="text-emerald-700 font-semibold">
+                            Đang chọn: {uploadedFileName} ({parsedRows.length} dòng)
+                          </span>
+                        ) : (
+                          'Hệ thống tự động nhận diện tiêu đề cột Tiếng Việt và kiểm tra Mã số thuế trùng lặp'
+                        )}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Preview Table Section */}
+              {parsedRows.length > 0 ? (
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-100 px-4 py-2.5 rounded-xl border border-slate-200 text-xs">
+                    <div className="flex flex-wrap items-center gap-3">
+                      <span className="font-bold text-slate-800">
+                        Bảng Xem Trước & Chỉnh Sửa Nhanh ({parsedRows.length} dòng):
+                      </span>
+                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-emerald-100 text-emerald-800 font-bold text-[11px]">
+                        <CheckCircle2 className="w-3.5 h-3.5" /> Hợp lệ: {validCount}
+                      </span>
+                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-blue-100 text-blue-800 font-bold text-[11px]">
+                        Thêm mới: {newCount}
+                      </span>
+                      {updateCount > 0 && (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-amber-100 text-amber-800 font-bold text-[11px]">
+                          Trùng MST (Sẽ cập nhật): {updateCount}
+                        </span>
+                      )}
+                      {parsedRows.length - validCount > 0 && (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-red-100 text-red-800 font-bold text-[11px]">
+                          <AlertCircle className="w-3.5 h-3.5" /> Lỗi thiếu TT: {parsedRows.length - validCount}
+                        </span>
+                      )}
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setParsedRows([]);
+                        setUploadedFileName('');
+                      }}
+                      className="text-red-600 hover:text-red-800 font-semibold text-[11px] inline-flex items-center gap-1"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" /> Xóa danh sách xem trước
+                    </button>
+                  </div>
+
+                  <div className="overflow-x-auto border border-slate-200 rounded-xl max-h-[360px]">
+                    <table className="w-full text-xs text-left">
+                      <thead className="bg-slate-900 text-white font-bold uppercase text-[10px] sticky top-0 z-10">
+                        <tr>
+                          <th className="p-2.5 whitespace-nowrap">#</th>
+                          <th className="p-2.5 whitespace-nowrap">Trạng Thái</th>
+                          <th className="p-2.5 min-w-[110px]">Mã KH</th>
+                          <th className="p-2.5 min-w-[220px]">Tên Pháp Nhân / Doanh Nghiệp (*)</th>
+                          <th className="p-2.5 min-w-[130px]">Mã Số Thuế (*)</th>
+                          <th className="p-2.5 min-w-[180px]">Nhóm Khách Hàng</th>
+                          <th className="p-2.5 min-w-[150px]">Người Đại Diện</th>
+                          <th className="p-2.5 min-w-[110px]">Chức Vụ</th>
+                          <th className="p-2.5 min-w-[120px]">Điện Thoại</th>
+                          <th className="p-2.5 min-w-[160px]">Email</th>
+                          <th className="p-2.5 min-w-[200px]">Địa Chỉ Trụ Sở</th>
+                          <th className="p-2.5 text-center whitespace-nowrap">Xóa</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-200 bg-white">
+                        {parsedRows.map((row, idx) => (
+                          <tr
+                            key={row.tempId}
+                            className={
+                              !row.isValid
+                                ? 'bg-red-50/60'
+                                : row.isDuplicateTaxId
+                                ? 'bg-amber-50/40'
+                                : 'hover:bg-slate-50'
+                            }
+                          >
+                            <td className="p-2 font-mono text-slate-500">{idx + 1}</td>
+                            <td className="p-2 whitespace-nowrap">
+                              {!row.isValid ? (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-red-100 text-red-800 font-bold text-[10px]">
+                                  <AlertCircle className="w-3 h-3" /> {row.errorMsg}
+                                </span>
+                              ) : row.isDuplicateTaxId ? (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-100 text-amber-800 font-bold text-[10px]">
+                                  Cập nhật MST cũ
+                                </span>
+                              ) : (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-bold text-[10px]">
+                                  <CheckCircle2 className="w-3 h-3" /> Mới hợp lệ
+                                </span>
+                              )}
+                            </td>
+                            <td className="p-2">
+                              <input
+                                type="text"
+                                value={row.code}
+                                onChange={(e) =>
+                                  handleUpdateParsedRow(row.tempId, 'code', e.target.value)
+                                }
+                                className="w-full px-2 py-1 bg-slate-50 border border-slate-200 rounded font-mono text-[11px] font-bold text-indigo-700"
+                              />
+                            </td>
+                            <td className="p-2">
+                              <input
+                                type="text"
+                                value={row.name}
+                                placeholder="Nhập tên công ty..."
+                                onChange={(e) =>
+                                  handleUpdateParsedRow(row.tempId, 'name', e.target.value)
+                                }
+                                className={`w-full px-2 py-1 border rounded font-bold text-[11px] ${
+                                  !row.name.trim()
+                                    ? 'border-red-400 bg-red-50'
+                                    : 'border-slate-200 bg-slate-50'
+                                }`}
+                              />
+                            </td>
+                            <td className="p-2">
+                              <input
+                                type="text"
+                                value={row.taxId}
+                                placeholder="Mã số thuế..."
+                                onChange={(e) =>
+                                  handleUpdateParsedRow(row.tempId, 'taxId', e.target.value)
+                                }
+                                className={`w-full px-2 py-1 border rounded font-mono text-[11px] ${
+                                  !row.taxId.trim()
+                                    ? 'border-red-400 bg-red-50'
+                                    : 'border-slate-200 bg-slate-50'
+                                }`}
+                              />
+                            </td>
+                            <td className="p-2">
+                              <select
+                                value={row.category}
+                                onChange={(e) =>
+                                  handleUpdateParsedRow(row.tempId, 'category', e.target.value)
+                                }
+                                className="w-full px-2 py-1 bg-slate-50 border border-slate-200 rounded text-[11px]"
+                              >
+                                {CUSTOMER_CATEGORIES.map((cat) => (
+                                  <option key={cat} value={cat}>
+                                    {cat}
+                                  </option>
+                                ))}
+                              </select>
+                            </td>
+                            <td className="p-2">
+                              <input
+                                type="text"
+                                value={row.representative}
+                                onChange={(e) =>
+                                  handleUpdateParsedRow(row.tempId, 'representative', e.target.value)
+                                }
+                                className="w-full px-2 py-1 bg-slate-50 border border-slate-200 rounded text-[11px]"
+                              />
+                            </td>
+                            <td className="p-2">
+                              <input
+                                type="text"
+                                value={row.position}
+                                onChange={(e) =>
+                                  handleUpdateParsedRow(row.tempId, 'position', e.target.value)
+                                }
+                                className="w-full px-2 py-1 bg-slate-50 border border-slate-200 rounded text-[11px]"
+                              />
+                            </td>
+                            <td className="p-2">
+                              <input
+                                type="text"
+                                value={row.phone}
+                                onChange={(e) =>
+                                  handleUpdateParsedRow(row.tempId, 'phone', e.target.value)
+                                }
+                                className="w-full px-2 py-1 bg-slate-50 border border-slate-200 rounded font-mono text-[11px]"
+                              />
+                            </td>
+                            <td className="p-2">
+                              <input
+                                type="text"
+                                value={row.email}
+                                onChange={(e) =>
+                                  handleUpdateParsedRow(row.tempId, 'email', e.target.value)
+                                }
+                                className="w-full px-2 py-1 bg-slate-50 border border-slate-200 rounded text-[11px]"
+                              />
+                            </td>
+                            <td className="p-2">
+                              <input
+                                type="text"
+                                value={row.address}
+                                onChange={(e) =>
+                                  handleUpdateParsedRow(row.tempId, 'address', e.target.value)
+                                }
+                                className="w-full px-2 py-1 bg-slate-50 border border-slate-200 rounded text-[11px]"
+                              />
+                            </td>
+                            <td className="p-2 text-center">
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveParsedRow(row.tempId)}
+                                className="p-1 text-slate-400 hover:text-red-600 rounded"
+                                title="Xóa dòng này"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              ) : (
+                <div className="p-8 rounded-xl bg-slate-50 border border-slate-200 text-center space-y-2">
+                  <FileSpreadsheet className="w-8 h-8 text-slate-400 mx-auto" />
+                  <p className="text-xs font-bold text-slate-700">
+                    Chưa có dữ liệu khách hàng trong bảng xem trước
+                  </p>
+                  <p className="text-[11px] text-slate-500">
+                    Hãy nhấn <strong>&ldquo;Tải Mẫu Excel (.xlsx)&rdquo;</strong> để lấy biểu mẫu chuẩn, điền danh sách khách hàng rồi chọn file tải lên — hoặc nhấn <strong>&ldquo;Nạp Thử 5 KH Mẫu&rdquo;</strong> để trải nghiệm ngay.
+                  </p>
+                </div>
+              )}
+            </div>
+
+            {/* Modal Footer */}
+            <div className="bg-slate-50 px-6 py-4 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3 shrink-0">
+              <div className="text-xs text-slate-600">
+                {isImporting ? (
+                  <span className="inline-flex items-center gap-2 font-bold text-emerald-700">
+                    <RefreshCw className="w-4 h-4 animate-spin" />
+                    Đang đồng bộ lên Firestore ({importProgress.current}/{importProgress.total} khách hàng)...
+                  </span>
+                ) : (
+                  <span>
+                    Sẵn sàng nhập <strong>{validCount}</strong> khách hàng doanh nghiệp hợp lệ vào phân hệ CRM.
+                  </span>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={isImporting}
+                  onClick={() => setIsExcelModalOpen(false)}
+                  className="px-4 py-2 bg-slate-200 hover:bg-slate-300 text-slate-700 rounded-xl text-xs font-semibold"
+                >
+                  Đóng
+                </button>
+                <button
+                  type="button"
+                  disabled={isImporting || validCount === 0}
+                  onClick={handleConfirmBulkImport}
+                  className="px-5 py-2.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold inline-flex items-center gap-2 shadow-sm transition-all"
+                >
+                  <CheckCircle2 className="w-4 h-4" />
+                  {isImporting
+                    ? `Đang Lưu (${importProgress.current}/${importProgress.total})...`
+                    : `Xác Nhận Nhập Hàng Loạt (${validCount} Khách Hàng)`}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal: Add Lead */}
+      {isLeadModalOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-lg overflow-hidden">
+            <div className="bg-slate-900 text-white px-5 py-3.5 flex items-center justify-between">
+              <h4 className="text-sm font-bold">Thêm Cơ Hội Bán Hàng Mới (CRM Pipeline)</h4>
+              <button onClick={() => setIsLeadModalOpen(false)} className="text-slate-400 hover:text-white">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form onSubmit={handleCreateLead} className="p-5 space-y-3.5 text-xs">
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Khách hàng / Đối tác:</label>
+                <select
+                  value={leadCustomerId}
+                  onChange={(e) => setLeadCustomerId(e.target.value)}
+                  className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg font-semibold"
+                >
+                  {customers.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name} (MST: {c.taxId})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Tên cơ hội / Gói thầu:</label>
+                <input
+                  type="text"
+                  required
+                  value={leadTitle}
+                  onChange={(e) => setLeadTitle(e.target.value)}
+                  placeholder="VD: Cung cấp 1.000 bộ MIG-4G-C8i & Phần mềm giám sát..."
+                  className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Sản phẩm quan tâm:</label>
+                  <input
+                    type="text"
+                    required
+                    value={leadProduct}
+                    onChange={(e) => setLeadProduct(e.target.value)}
+                    className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Giá trị dự kiến (VNĐ):</label>
+                  <input
+                    type="number"
+                    required
+                    value={leadValue}
+                    onChange={(e) => setLeadValue(Number(e.target.value))}
+                    className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg font-mono font-bold"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Giai đoạn hiện tại:</label>
+                  <select
+                    value={leadStage}
+                    onChange={(e) => setLeadStage(e.target.value as LeadStage)}
+                    className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg"
+                  >
+                    {(Object.keys(STAGE_META) as LeadStage[]).map((st) => (
+                      <option key={st} value={st}>
+                        {STAGE_META[st].label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Nhân sự phụ trách:</label>
+                  <input
+                    type="text"
+                    value={leadAssignee}
+                    onChange={(e) => setLeadAssignee(e.target.value)}
+                    className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Ghi chú kỹ thuật / Yêu cầu đặc biệt:</label>
+                <textarea
+                  rows={2}
+                  value={leadNotes}
+                  onChange={(e) => setLeadNotes(e.target.value)}
+                  className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg"
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setIsLeadModalOpen(false)}
+                  className="px-4 py-2 bg-slate-200 text-slate-700 rounded-lg font-semibold"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="submit"
+                  className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-bold"
+                >
+                  Lưu Cơ Hội
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal: Add Corporate Customer */}
+      {isCustModalOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-lg overflow-hidden">
+            <div className="bg-slate-900 text-white px-5 py-3.5 flex items-center justify-between">
+              <h4 className="text-sm font-bold">Thêm Hồ Sơ Khách Hàng Doanh Nghiệp (B2B)</h4>
+              <button onClick={() => setIsCustModalOpen(false)} className="text-slate-400 hover:text-white">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form onSubmit={handleCreateCustomer} className="p-5 space-y-3 text-xs">
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Tên pháp nhân Khách hàng / Chủ đầu tư:</label>
+                <input
+                  type="text"
+                  required
+                  value={custName}
+                  onChange={(e) => setCustName(e.target.value)}
+                  placeholder="VD: Tổng Công ty Điện lực Miền Bắc..."
+                  className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg font-bold"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Mã số thuế:</label>
+                  <input
+                    type="text"
+                    required
+                    value={custTaxId}
+                    onChange={(e) => setCustTaxId(e.target.value)}
+                    className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Nhóm khách hàng:</label>
+                  <select
+                    value={custCategory}
+                    onChange={(e) => setCustCategory(e.target.value as ERPCustomer['category'])}
+                    className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg"
+                  >
+                    {CUSTOMER_CATEGORIES.map((cat) => (
+                      <option key={cat} value={cat}>
+                        {cat}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Địa chỉ trụ sở:</label>
+                <input
+                  type="text"
+                  required
+                  value={custAddress}
+                  onChange={(e) => setCustAddress(e.target.value)}
+                  className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Người đại diện pháp luật:</label>
+                  <input
+                    type="text"
+                    required
+                    value={custRep}
+                    onChange={(e) => setCustRep(e.target.value)}
+                    className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Chức vụ:</label>
+                  <input
+                    type="text"
+                    required
+                    value={custPosition}
+                    onChange={(e) => setCustPosition(e.target.value)}
+                    className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Số điện thoại:</label>
+                  <input
+                    type="text"
+                    value={custPhone}
+                    onChange={(e) => setCustPhone(e.target.value)}
+                    className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Email:</label>
+                  <input
+                    type="email"
+                    value={custEmail}
+                    onChange={(e) => setCustEmail(e.target.value)}
+                    className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg"
+                  />
+                </div>
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setIsCustModalOpen(false)}
+                  className="px-4 py-2 bg-slate-200 text-slate-700 rounded-lg font-semibold"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="submit"
+                  className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-bold"
+                >
+                  Lưu Khách Hàng
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
