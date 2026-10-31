@@ -104,6 +104,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     currentUser,
     isSupremeAdmin,
     canAccessSubsystem,
+    canApprove,
+    canCreateEdit,
+    cmsPosts,
+    upsertCmsPost,
+    deleteCmsPost,
+    approvals: erpApprovals,
+    decideApproval,
     loginWithEmailQuick
   } = useERP();
   const currentMeta = SUBSYSTEMS.find(s => s.code === activeSubsystem) || SUBSYSTEMS[0];
@@ -121,6 +128,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [activeNPIPhase, setActiveNPIPhase] = useState<number>(5); // DVT phase
   const [activeStepFilter, setActiveStepFilter] = useState<number>(0);
   const [cmsDraftStatus, setCmsDraftStatus] = useState<string>('Đã xuất bản');
+  const [newCmsTitle, setNewCmsTitle] = useState<string>('');
+  const [newCmsCat, setNewCmsCat] = useState<string>('Tin Công Nghệ');
   const [filterQuery, setFilterQuery] = useState<string>('');
 
   // Helper to filter items by entity if needed
@@ -130,7 +139,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   };
 
   const pendingApprovalsCount = approvals.filter(a => a.status === 'PENDING').length;
-  const filteredContracts = filterByEntity(erpContracts.length > 0 ? erpContracts : CONTRACTS_LIST);
+  const filteredContracts = erpContracts.length > 0 ? filterByEntity(erpContracts) : filterByEntity(CONTRACTS_LIST);
   const activeProjectsCount = filteredContracts.length;
   const activeCustomerTickets = 6; // Active tickets across B2B partners (Sao Mộc, AVIC, C08, EVN)
 
@@ -481,6 +490,117 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               <p className="text-slate-500 text-[11px]">
                 Hệ thống áp dụng sandbox phân tách tệp nội bộ và tệp công khai.
               </p>
+            </div>
+          </div>
+
+          {/* Firestore CMS Posts Management */}
+          <div className="pt-4 border-t border-slate-200 space-y-4 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h4 className="font-bold text-slate-900 text-sm">
+                Danh Sách Bài Viết & Thông Cáo Xuất Bản (Đồng bộ Firestore <code>erp_cms_posts</code>)
+              </h4>
+              {canCreateEdit && (
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    if (!newCmsTitle.trim()) return;
+                    await upsertCmsPost({
+                      id: `CMS-${Date.now().toString().slice(-4)}`,
+                      title: newCmsTitle.trim(),
+                      cat: newCmsCat,
+                      status: 'Bản nháp',
+                      date: new Date().toLocaleDateString('vi-VN'),
+                      updatedAt: new Date().toISOString()
+                    });
+                    setNewCmsTitle('');
+                    handleToast('Đã tạo bài viết CMS mới trên Firestore!', 'success');
+                  }}
+                  className="flex flex-wrap items-center gap-2"
+                >
+                  <input
+                    type="text"
+                    value={newCmsTitle}
+                    onChange={(e) => setNewCmsTitle(e.target.value)}
+                    placeholder="Nhập tiêu đề bài viết / thông cáo mới..."
+                    className="px-3 py-1.5 bg-slate-50 border border-slate-300 rounded-lg w-64"
+                  />
+                  <select
+                    value={newCmsCat}
+                    onChange={(e) => setNewCmsCat(e.target.value)}
+                    className="px-2.5 py-1.5 bg-slate-50 border border-slate-300 rounded-lg font-medium"
+                  >
+                    <option value="Tin Công Nghệ">Tin Công Nghệ</option>
+                    <option value="Dự Án Trọng Điểm">Dự Án Trọng Điểm</option>
+                    <option value="Chứng Nhận Pháp Lý">Chứng Nhận Pháp Lý</option>
+                  </select>
+                  <button
+                    type="submit"
+                    className="px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg flex items-center gap-1"
+                  >
+                    <Plus className="w-3.5 h-3.5" /> Tạo Bài Viết
+                  </button>
+                </form>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {cmsPosts.map((post) => (
+                <div
+                  key={post.id}
+                  className="p-3.5 bg-slate-50 rounded-xl border border-slate-200 flex items-center justify-between gap-3"
+                >
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono text-[10px] font-bold text-blue-700 bg-white px-2 py-0.5 rounded border border-slate-200">
+                        {post.id}
+                      </span>
+                      <span className="text-[11px] font-semibold text-slate-600">{post.cat}</span>
+                      <span
+                        className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                          post.status === 'Đã xuất bản'
+                            ? 'bg-emerald-100 text-emerald-800'
+                            : 'bg-amber-100 text-amber-800'
+                        }`}
+                      >
+                        {post.status}
+                      </span>
+                    </div>
+                    <div className="font-bold text-slate-900 mt-1">{post.title}</div>
+                    <div className="text-[11px] text-slate-500 mt-0.5">Ngày cập nhật: {post.date}</div>
+                  </div>
+                  {canCreateEdit && (
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const nextStatus =
+                            post.status === 'Đã xuất bản' ? 'Bản nháp' : 'Đã xuất bản';
+                          await upsertCmsPost({
+                            ...post,
+                            status: nextStatus,
+                            updatedAt: new Date().toISOString()
+                          });
+                          setCmsDraftStatus(nextStatus);
+                          handleToast(`Đã chuyển bài viết ${post.id} sang "${nextStatus}"!`, 'info');
+                        }}
+                        className="px-2.5 py-1 bg-white hover:bg-blue-50 text-blue-700 border border-blue-200 rounded-lg font-semibold text-[11px]"
+                      >
+                        {post.status === 'Đã xuất bản' ? 'Gỡ nháp' : 'Xuất bản'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await deleteCmsPost(post.id);
+                          handleToast(`Đã xóa bài viết ${post.id}!`, 'info');
+                        }}
+                        className="px-2 py-1 bg-white hover:bg-rose-50 text-rose-600 border border-rose-200 rounded-lg font-semibold text-[11px]"
+                      >
+                        Xóa
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ))}
             </div>
           </div>
         </div>
@@ -1340,7 +1460,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 </div>
 
                 {/* Actions for Pending Requests */}
-                {req.status === 'PENDING' && (
+                {req.status === 'PENDING' && canApprove && (
                   <div className="flex items-center justify-end gap-3 pt-2">
                     <button
                       onClick={() => onReject(req.id)}
@@ -1359,6 +1479,71 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               </div>
             ))}
           </div>
+
+          {/* Real-time Firestore Approval Queue (erp_approvals) */}
+          {erpApprovals.length > 0 && (
+            <div className="pt-4 border-t border-slate-200 space-y-3 text-xs">
+              <h4 className="font-bold text-slate-900 text-sm">
+                Tờ Trình Nội Bộ Đồng Bộ Thời Gian Thực (<code>erp_approvals</code>)
+              </h4>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {erpApprovals.map((ap) => (
+                  <div
+                    key={ap.id}
+                    className="p-4 bg-slate-50 rounded-xl border border-slate-200 flex flex-wrap items-center justify-between gap-3"
+                  >
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono font-bold text-blue-700 bg-white px-2 py-0.5 rounded border border-slate-200">
+                          {ap.id}
+                        </span>
+                        <span className="text-slate-600 font-semibold">{ap.dept}</span>
+                        <span
+                          className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                            ap.status === 'Đã phê duyệt'
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : ap.status === 'Từ chối'
+                              ? 'bg-red-100 text-red-800'
+                              : 'bg-amber-100 text-amber-800'
+                          }`}
+                        >
+                          {ap.status}
+                        </span>
+                      </div>
+                      <div className="font-bold text-slate-900 mt-1">{ap.title}</div>
+                      <div className="text-[11px] text-slate-500 mt-0.5">
+                        Người trình: <strong>{ap.requester}</strong> • Ngày: {ap.createdAt}
+                      </div>
+                    </div>
+                    {ap.status === 'Chờ phê duyệt' && canApprove && (
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await decideApproval(ap.id, 'Từ chối');
+                            handleToast(`Đã từ chối tờ trình ${ap.id}!`, 'error');
+                          }}
+                          className="px-3 py-1.5 bg-slate-200 hover:bg-red-100 text-slate-700 hover:text-red-700 rounded-lg font-semibold"
+                        >
+                          Từ chối
+                        </button>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await decideApproval(ap.id, 'Đã phê duyệt');
+                            handleToast(`Đã phê duyệt tờ trình ${ap.id} trên Firestore!`, 'success');
+                          }}
+                          className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-bold"
+                        >
+                          Phê duyệt
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -1388,7 +1573,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 </h4>
                 <div className="space-y-2 text-[11px]">
                   <div className="p-2.5 bg-white rounded-lg border border-slate-200">
-                    <strong className="text-slate-900">Admin Tối Cao (Cao Anh • TS. Hà Trần Minh • ThS. Sử Từ Tân):</strong> Toàn quyền 20/20 phân hệ, quản lý danh sách đăng nhập Google, cấp quyền phòng ban và ký số pháp nhân.
+                    <strong className="text-slate-900">Ban Quản Trị Hệ Thống & Ban Tổng Giám Đốc (TS. Hà Trần Minh • ThS. Sử Từ Tân):</strong> Toàn quyền 20/20 phân hệ, quản lý danh sách đăng nhập Google, cấp quyền phòng ban và ký số pháp nhân.
                   </div>
                   <div className="p-2.5 bg-white rounded-lg border border-slate-200">
                     <strong className="text-slate-900">Kinh Doanh:</strong> Quản lý CRM, báo giá, hợp đồng. Bị chặn xem chi tiết BOM, lương và mã nguồn.

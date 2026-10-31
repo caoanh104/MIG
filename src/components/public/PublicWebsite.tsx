@@ -62,7 +62,7 @@ const FLASH_HIGHLIGHT_LINES = [
   }
 ];
 
-export const PublicWebsite: React.FC<PublicWebsiteProps> = () => {
+export const PublicWebsite: React.FC<PublicWebsiteProps> = ({ onOpenQuoteModal }) => {
   const [activeCategory, setActiveCategory] = useState<string>('ALL');
   const [activeHighlightIndex, setActiveHighlightIndex] = useState<number>(0);
   const [spotlightPos, setSpotlightPos] = useState<{ x: number; y: number }>({ x: 50, y: 35 });
@@ -224,6 +224,19 @@ export const PublicWebsite: React.FC<PublicWebsiteProps> = () => {
                   <span>Server Việt Nam</span>
                 </div>
               </div>
+
+              {onOpenQuoteModal && (
+                <div className="pt-2">
+                  <button
+                    type="button"
+                    onClick={() => onOpenQuoteModal()}
+                    className="px-6 py-3.5 rounded-2xl bg-gradient-to-r from-blue-600 via-indigo-600 to-cyan-600 hover:from-blue-500 hover:to-indigo-500 text-white font-black text-xs sm:text-sm shadow-lg shadow-blue-500/25 flex items-center gap-2 transition-all cursor-pointer"
+                  >
+                    <Sparkles className="w-4 h-4 text-amber-300" />
+                    <span>Đăng Ký Tư Vấn Kỹ Thuật & Đặt Hàng R&D / SMT</span>
+                  </button>
+                </div>
+              )}
             </div>
 
             {/* Right Column: Luminous Flash-Illuminated Capacity Showcase */}

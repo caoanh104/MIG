@@ -114,12 +114,14 @@ function AppContent() {
         docType={activeSigningTarget.type}
         docId={activeSigningTarget.docId}
         subId={activeSigningTarget.subId}
+        token={activeSigningTarget.token}
         quotes={quotes}
         contracts={contracts}
         onUpdateQuote={upsertQuote}
         onUpdateContract={upsertContract}
         onClose={closeOnlineSigning}
         getPublicSigningUrl={getPublicSigningUrl}
+        onShowToast={showToast}
       />
     );
   }
@@ -190,7 +192,7 @@ function AppContent() {
       <main className="flex-1">
         {/* 1. WEBSITE BÊN NGOÀI (Mặc định khi chưa đăng nhập - Không đưa video lên giao diện website) */}
         {(activeView === 'public_website' || (!currentUser && activeView === 'internal_admin')) && (
-          <PublicWebsite />
+          <PublicWebsite onOpenQuoteModal={() => setIsQuoteModalOpen(true)} />
         )}
 
         {/* 2. CỔNG KHÁCH HÀNG */}

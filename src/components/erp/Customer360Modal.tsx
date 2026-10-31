@@ -600,7 +600,7 @@ export const Customer360Modal: React.FC<Customer360ModalProps> = ({
                   </div>
                   <div className="text-right shrink-0">
                     <span className="font-bold text-indigo-700">{tk.status}</span>
-                    <div className="text-[11px] text-slate-500">{tk.warrantyCoverage === 'FREE_WARRANTY' ? 'Bảo hành miễn phí' : `Có phí: ${tk.serviceFeeAmount.toLocaleString('vi-VN')} đ`}</div>
+                    <div className="text-[11px] text-slate-500">{tk.warrantyCoverage === 'FREE_WARRANTY' ? 'Bảo hành miễn phí' : `Có phí: ${(tk.serviceFeeAmount ?? 0).toLocaleString('vi-VN')} đ`}</div>
                   </div>
                 </div>
               ))}

@@ -110,36 +110,52 @@ export function getCompanyProfile(entity?: string): CompanyLegalProfile {
 }
 
 /**
+ * Escape HTML/SVG entities nghiêm ngặt chống XSS khi nội suy dữ liệu người dùng vào SVG, Word (.doc) hoặc iframe in A4
+ */
+export function escapeHtmlStrict(val: unknown): string {
+  if (val === null || val === undefined) return '';
+  return String(val)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+/**
  * Tạo SVG Con dấu đỏ pháp nhân chính thức của Công ty Cổ phần Giải pháp MIG
  */
 export function generateRedSealSvgString(entity: 'MIG' | 'MVN' | 'MSG' = 'MIG'): string {
   const profile = getCompanyProfile(entity);
+  const safeEntity = escapeHtmlStrict(entity);
+  const safeTop = escapeHtmlStrict(profile.sealTextTop);
+  const safeTax = escapeHtmlStrict(profile.taxId);
+  const safeCenter = escapeHtmlStrict(profile.sealTextCenter);
+
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 220" width="160" height="160">
     <defs>
-      <path id="topArc_${entity}" d="M 32,110 A 78,78 0 1,1 188,110" />
-      <path id="bottomArc_${entity}" d="M 188,110 A 78,78 0 1,1 32,110" />
+      <path id="topArc_${safeEntity}" d="M 32,110 A 78,78 0 1,1 188,110" />
+      <path id="bottomArc_${safeEntity}" d="M 188,110 A 78,78 0 1,1 32,110" />
     </defs>
     <g opacity="0.92" transform="rotate(-6 110 110)">
       <circle cx="110" cy="110" r="102" fill="none" stroke="#dc2626" stroke-width="4.5" />
       <circle cx="110" cy="110" r="95" fill="none" stroke="#dc2626" stroke-width="1.5" />
       <circle cx="110" cy="110" r="64" fill="none" stroke="#dc2626" stroke-width="1.8" stroke-dasharray="3,2" />
       <text fill="#dc2626" font-family="Arial, sans-serif" font-size="11.5" font-weight="bold" letter-spacing="1.5">
-        <textPath href="#topArc_${entity}" startOffset="50%" text-anchor="middle">${profile.sealTextTop}</textPath>
+        <textPath href="#topArc_${safeEntity}" startOffset="50%" text-anchor="middle">${safeTop}</textPath>
       </text>
       <text fill="#dc2626" font-family="Arial, sans-serif" font-size="9.5" font-weight="bold" letter-spacing="1">
-        <textPath href="#bottomArc_${entity}" startOffset="50%" text-anchor="middle">★ MST: ${profile.taxId} ★</textPath>
+        <textPath href="#bottomArc_${safeEntity}" startOffset="50%" text-anchor="middle">★ MST: ${safeTax} ★</textPath>
       </text>
       <polygon points="110,66 114,76 125,76 116,82 119,92 110,86 101,92 104,82 95,76 106,76" fill="#dc2626" />
-      <text x="110" y="114" text-anchor="middle" fill="#dc2626" font-family="Arial, sans-serif" font-size="13.5" font-weight="900">${profile.sealTextCenter}</text>
+      <text x="110" y="114" text-anchor="middle" fill="#dc2626" font-family="Arial, sans-serif" font-size="13.5" font-weight="900">${safeCenter}</text>
       <text x="110" y="132" text-anchor="middle" fill="#dc2626" font-family="Arial, sans-serif" font-size="9" font-weight="bold">ĐÃ KÝ SỐ PHÁP NHÂN</text>
     </g>
   </svg>`;
 }
 
 /**
- * Tự động sinh ảnh chữ ký số (Data URL PNG/SVG) từ Họ tên người ký và tùy chọn đóng dấu đỏ MIG.
- * Đảm bảo khi người dùng bấm "Xác nhận ký duyệt" mà chưa vẽ lên Canvas thì hệ thống tự động
- * sinh chữ ký số hợp lệ 100% mà không báo lỗi chặn.
+ * Sinh ảnh chữ ký số nội bộ (Data URL SVG) đã được escape chống XSS tuyệt đối
  */
 export function generateAutoSignatureDataUrl(
   signerName: string,
@@ -147,9 +163,15 @@ export function generateAutoSignatureDataUrl(
   includeRedSeal: boolean = false,
   entity: 'MIG' | 'MVN' | 'MSG' = 'MIG'
 ): string {
-  const cleanName = (signerName || COMPANY_CONFIG.representativeName).replace(/^(Ông|Bà|TS\.|ThS\.)\s+/i, '').trim();
+  const rawName = (signerName || COMPANY_CONFIG.representativeName).trim();
+  const cleanName = escapeHtmlStrict(rawName.replace(/^(Ông|Bà|TS\.|ThS\.)\s+/i, '').trim());
+  const safeFullName = escapeHtmlStrict(rawName);
+  const safeTitle = escapeHtmlStrict(signerTitle || COMPANY_CONFIG.representativeTitle);
   const profile = getCompanyProfile(entity);
-  const timestamp = new Date().toLocaleString('vi-VN');
+  const safeTop = escapeHtmlStrict(profile.sealTextTop);
+  const safeCenter = escapeHtmlStrict(profile.sealTextCenter);
+  const safeTax = escapeHtmlStrict(profile.taxId);
+  const timestamp = escapeHtmlStrict(new Date().toLocaleString('vi-VN'));
 
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="380" height="170" viewBox="0 0 380 170">
     <rect width="380" height="170" fill="transparent" />
@@ -158,18 +180,18 @@ export function generateAutoSignatureDataUrl(
       <circle cx="110" cy="110" r="100" fill="none" stroke="#dc2626" stroke-width="5" />
       <circle cx="110" cy="110" r="92" fill="none" stroke="#dc2626" stroke-width="1.8" />
       <circle cx="110" cy="110" r="62" fill="none" stroke="#dc2626" stroke-width="1.5" stroke-dasharray="3,2" />
-      <text x="110" y="42" text-anchor="middle" fill="#dc2626" font-family="Arial, sans-serif" font-size="11" font-weight="bold">${profile.sealTextTop}</text>
+      <text x="110" y="42" text-anchor="middle" fill="#dc2626" font-family="Arial, sans-serif" font-size="11" font-weight="bold">${safeTop}</text>
       <polygon points="110,64 114,74 124,74 116,80 119,90 110,84 101,90 104,80 96,74 106,74" fill="#dc2626" />
-      <text x="110" y="112" text-anchor="middle" fill="#dc2626" font-family="Arial, sans-serif" font-size="13" font-weight="900">${profile.sealTextCenter}</text>
-      <text x="110" y="130" text-anchor="middle" fill="#dc2626" font-family="Arial, sans-serif" font-size="9.5" font-weight="bold">MST: ${profile.taxId}</text>
+      <text x="110" y="112" text-anchor="middle" fill="#dc2626" font-family="Arial, sans-serif" font-size="13" font-weight="900">${safeCenter}</text>
+      <text x="110" y="130" text-anchor="middle" fill="#dc2626" font-family="Arial, sans-serif" font-size="9.5" font-weight="bold">MST: ${safeTax}</text>
       <text x="110" y="186" text-anchor="middle" fill="#dc2626" font-family="Arial, sans-serif" font-size="10" font-weight="bold">★ TP. HÀ NỘI ★</text>
     </g>
     ` : ''}
     <g transform="translate(${includeRedSeal ? '135' : '30'}, 25)">
       <path d="M 10,65 Q 45,15 80,55 T 155,40 Q 185,35 215,58 M 30,75 L 195,62" fill="none" stroke="#1d4ed8" stroke-width="2.6" stroke-linecap="round" />
       <text x="105" y="55" text-anchor="middle" fill="#1e3a8a" font-family="Georgia, 'Times New Roman', serif" font-style="italic" font-weight="bold" font-size="25">${cleanName}</text>
-      <text x="105" y="92" text-anchor="middle" fill="#0f172a" font-family="Arial, sans-serif" font-weight="bold" font-size="12.5">${signerName || COMPANY_CONFIG.representativeName}</text>
-      <text x="105" y="110" text-anchor="middle" fill="#475569" font-family="Arial, sans-serif" font-size="10.5">${signerTitle || COMPANY_CONFIG.representativeTitle}</text>
+      <text x="105" y="92" text-anchor="middle" fill="#0f172a" font-family="Arial, sans-serif" font-weight="bold" font-size="12.5">${safeFullName}</text>
+      <text x="105" y="110" text-anchor="middle" fill="#475569" font-family="Arial, sans-serif" font-size="10.5">${safeTitle}</text>
       <rect x="10" y="118" width="195" height="20" rx="4" fill="#ecfdf5" stroke="#10b981" stroke-width="1" />
       <text x="107" y="132" text-anchor="middle" fill="#047857" font-family="monospace, sans-serif" font-weight="bold" font-size="9.5">✓ Ký số xác thực: ${timestamp}</text>
     </g>
@@ -180,11 +202,22 @@ export function generateAutoSignatureDataUrl(
 
 /**
  * Chuyển đổi số tiền (VNĐ) sang chữ tiếng Việt chuẩn kế toán - pháp lý
+ * Hỗ trợ đầy đủ số âm (điều chỉnh giảm phụ lục), số thập phân và số lớn (tỷ tỷ)
  */
 export function numberToVietnameseWords(amount: number): string {
-  if (!amount || isNaN(amount) || amount <= 0) return 'Không đồng';
+  if (amount === null || amount === undefined || Number.isNaN(amount) || !Number.isFinite(amount)) {
+    return 'Không đồng';
+  }
+  if (amount === 0) return 'Không đồng chẵn.';
 
-  const units = ['', 'nghìn', 'triệu', 'tỷ', 'nghìn tỷ', 'triệu tỷ'];
+  const isNegative = amount < 0;
+  const absAmount = Math.abs(amount);
+  const integerPart = Math.floor(absAmount);
+  const decimalStr = absAmount.toString().includes('.')
+    ? absAmount.toFixed(2).split('.')[1].replace(/0+$/, '')
+    : '';
+
+  const units = ['', 'nghìn', 'triệu', 'tỷ', 'nghìn tỷ', 'triệu tỷ', 'tỷ tỷ'];
   const digits = ['không', 'một', 'hai', 'ba', 'bốn', 'năm', 'sáu', 'bảy', 'tám', 'chín'];
 
   const readThreeDigits = (num: number, showZeroHundred: boolean): string => {
@@ -217,14 +250,14 @@ export function numberToVietnameseWords(amount: number): string {
     return result.trim();
   };
 
-  let remaining = Math.round(amount);
+  let remaining = integerPart;
   const groups: number[] = [];
   while (remaining > 0) {
     groups.push(remaining % 1000);
     remaining = Math.floor(remaining / 1000);
   }
 
-  let textParts: string[] = [];
+  const textParts: string[] = [];
   for (let i = groups.length - 1; i >= 0; i--) {
     const grp = groups[i];
     if (grp > 0) {
@@ -235,7 +268,24 @@ export function numberToVietnameseWords(amount: number): string {
     }
   }
 
-  const fullText = textParts.join(' ').replace(/\s+/g, ' ').trim();
-  if (!fullText) return 'Không đồng';
-  return fullText.charAt(0).toUpperCase() + fullText.slice(1) + ' đồng chẵn.';
+  let fullText = textParts.join(' ').replace(/\s+/g, ' ').trim();
+  if (!fullText) fullText = 'không';
+
+  if (decimalStr) {
+    const decWords = decimalStr
+      .split('')
+      .map((ch) => digits[Number(ch)] || '')
+      .join(' ');
+    fullText += ` phẩy ${decWords} đồng.`;
+  } else {
+    fullText += ' đồng chẵn.';
+  }
+
+  if (isNegative) {
+    fullText = `âm ${fullText}`;
+  }
+
+  return fullText.charAt(0).toUpperCase() + fullText.slice(1);
 }
+
+export const readMoneyInVietnamese = numberToVietnameseWords;

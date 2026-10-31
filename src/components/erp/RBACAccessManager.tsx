@@ -25,8 +25,7 @@ import {
   Trash2,
   Search,
   X,
-  KeyRound,
-  AlertTriangle
+  KeyRound
 } from 'lucide-react';
 
 interface RBACAccessManagerProps {
@@ -50,8 +49,7 @@ const ROLE_LABELS: Record<ERPUserRole, { label: string; badgeClass: string }> = 
 };
 
 export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
-  onShowToast,
-  onOpenLoginModal
+  onShowToast
 }) => {
   const {
     userAccounts,
@@ -62,7 +60,6 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
     upsertUserAccount,
     upsertDeptPermission,
     deleteDocById,
-    loginWithGoogle,
     loginWithEmailQuick
   } = useERP();
 
@@ -71,12 +68,11 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
   const [deptFilter, setDeptFilter] = useState<string>('ALL');
   const [selectedDeptCode, setSelectedDeptCode] = useState<ERPDepartmentCode>('PHONG_KINH_DOANH');
 
-  // Add / Edit User Modal state
+  // Add / Edit User Modal state (No plaintext password stored or displayed)
   const [isUserModalOpen, setIsUserModalOpen] = useState(false);
   const [editingUser, setEditingUser] = useState<ERPUserAccount | null>(null);
   const [uEmail, setUEmail] = useState('');
   const [uUsername, setUUsername] = useState('');
-  const [uPassword, setUPassword] = useState('');
   const [uAltEmail, setUAltEmail] = useState('');
   const [uFullName, setUFullName] = useState('');
   const [uTitle, setUTitle] = useState('Chuyên viên Kinh doanh B2B');
@@ -84,12 +80,11 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
   const [uRole, setURole] = useState<ERPUserRole>('STAFF');
   const [uEntity, setUEntity] = useState<'ALL' | 'MIG' | 'MVN' | 'MSG'>('MIG');
   const [uNotes, setUNotes] = useState('');
-  const [revealedPassIds, setRevealedPassIds] = useState<Record<string, boolean>>({});
 
   const executiveDirectors = userAccounts
     .filter(
       (u) =>
-        u.email.toLowerCase() !== 'caoanh104@gmail.com' &&
+        u.role !== 'SUPREME_ADMIN' &&
         (u.departmentCode === 'BAN_TONG_GIAM_DOC' ||
           u.departmentCode === 'PHONG_TAI_CHINH_KE_TOAN' ||
           u.departmentCode === 'PHONG_KINH_DOANH')
@@ -104,29 +99,26 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
     setEditingUser(null);
     setUEmail('');
     setUUsername('');
-    setUPassword('Mig@2026');
     setUAltEmail('');
     setUFullName('');
     setUTitle('Chuyên viên / Kỹ sư MIG');
     setUDeptCode('PHONG_KINH_DOANH');
     setURole('STAFF');
     setUEntity('MIG');
-    setUNotes('Được cấp quyền đăng nhập theo Username, Password & Email');
+    setUNotes('Được cấp quyền xác thực qua Firebase Auth (Google OAuth 2.0 & Email)');
     setIsUserModalOpen(true);
   };
 
   const openEditUserModal = (user: ERPUserAccount) => {
     if (!isSupremeAdmin && currentUser?.id !== user.id) {
-      onShowToast('Chỉ Quản trị viên Hệ thống mới có quyền sửa thông tin tài khoản và mật khẩu!', 'error');
+      onShowToast('Chỉ Quản trị viên Hệ thống mới có quyền sửa thông tin tài khoản!', 'error');
       return;
     }
-    const isRootAdmin = user.email.toLowerCase() === 'caoanh104@gmail.com';
     setEditingUser(user);
     setUEmail(user.email);
-    setUUsername(user.username || (isRootAdmin ? 'admin' : user.email.split('@')[0]));
-    setUPassword(user.password || (isRootAdmin ? 'Caoanh@104' : 'Mig@2026'));
+    setUUsername(user.username || user.email.split('@')[0]);
     setUAltEmail((user.alternateEmails || []).join(', '));
-    setUFullName(isRootAdmin ? 'Quản Trị Viên Hệ Thống' : user.fullName);
+    setUFullName(user.fullName);
     setUTitle(user.title);
     setUDeptCode(user.departmentCode);
     setURole(user.role);
@@ -137,8 +129,8 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
 
   const handleSaveUser = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!uEmail.trim() || !uUsername.trim() || !uPassword.trim() || !uFullName.trim()) {
-      onShowToast('Vui lòng nhập đầy đủ Email, Username, Password và Họ tên!', 'error');
+    if (!uEmail.trim() || !uUsername.trim() || !uFullName.trim()) {
+      onShowToast('Vui lòng nhập đầy đủ Email, Username và Họ tên!', 'error');
       return;
     }
 
@@ -149,23 +141,21 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
       .filter(Boolean);
 
     const cleanEmail = uEmail.trim().toLowerCase();
-    const isRootAdmin = cleanEmail === 'caoanh104@gmail.com';
 
     const userPayload: ERPUserAccount = {
       id: editingUser ? editingUser.id : `usr-${Date.now()}`,
       email: cleanEmail,
       username: uUsername.trim().toLowerCase(),
-      password: uPassword.trim(),
       alternateEmails: altList,
-      fullName: isRootAdmin ? 'Quản Trị Viên Hệ Thống' : uFullName.trim(),
+      fullName: uFullName.trim(),
       title: uTitle.trim(),
       departmentCode: uDeptCode,
       departmentName: deptInfo?.name || 'Phòng Kinh Doanh & Dự Án B2B',
-      role: isRootAdmin ? 'SUPREME_ADMIN' : uRole,
-      entity: isRootAdmin || uRole === 'SUPREME_ADMIN' ? 'ALL' : uEntity,
+      role: uRole,
+      entity: uRole === 'SUPREME_ADMIN' ? 'ALL' : uEntity,
       status: editingUser ? editingUser.status : 'ACTIVE',
       customSubsystems:
-        isRootAdmin || uRole === 'SUPREME_ADMIN'
+        uRole === 'SUPREME_ADMIN'
           ? ALL_SUBSYSTEM_CODES
           : editingUser?.customSubsystems,
       lastLoginAt: editingUser?.lastLoginAt || 'Chưa đăng nhập',
@@ -174,14 +164,18 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
       updatedAt: new Date().toISOString()
     };
 
-    await upsertUserAccount(userPayload);
-    setIsUserModalOpen(false);
-    onShowToast(
-      editingUser
-        ? `Đã cập nhật Username (${userPayload.username}) & Mật khẩu thành công!`
-        : `Đã cấp quyền đăng nhập cho ${userPayload.fullName} (Username: ${userPayload.username})!`,
-      'success'
-    );
+    try {
+      await upsertUserAccount(userPayload);
+      setIsUserModalOpen(false);
+      onShowToast(
+        editingUser
+          ? `Đã cập nhật phân quyền cho ${userPayload.fullName} (${userPayload.email})!`
+          : `Đã cấp quyền đăng nhập cho ${userPayload.fullName} (${userPayload.email})!`,
+        'success'
+      );
+    } catch (err: unknown) {
+      onShowToast(err instanceof Error ? err.message : 'Không thể lưu tài khoản!', 'error');
+    }
   };
 
   const handleToggleLock = async (user: ERPUserAccount) => {
@@ -189,7 +183,7 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
       onShowToast('Chỉ Quản trị viên Hệ thống mới có quyền khóa/mở khóa tài khoản!', 'error');
       return;
     }
-    if (user.email.toLowerCase() === 'caoanh104@gmail.com') {
+    if (user.role === 'SUPREME_ADMIN') {
       onShowToast('Không thể khóa tài khoản Quản trị Hệ thống!', 'error');
       return;
     }
@@ -272,34 +266,26 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
           <div className="space-y-1">
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-500/20 border border-amber-400/40 text-amber-300 text-[11px] font-bold">
               <Crown className="w-3.5 h-3.5 text-amber-400" />
-              BAN TỔNG GIÁM ĐỐC ĐIỀU HÀNH & PHÂN QUYỀN PHÒNG BAN MIG
+              BAN TỔNG GIÁM ĐỐC ĐIỀU HÀNH & PHÂN QUYỀN RBAC ZERO-TRUST
             </div>
             <h3 className="text-lg sm:text-xl font-black tracking-tight text-white">
-              Hệ Thống Quản Trị Tài Khoản (Username / Password) & Phân Quyền Phòng Ban
+              Hệ Thống Quản Trị Định Danh (Firebase Auth) & Ma Trận Phân Quyền Phòng Ban
             </h3>
             <p className="text-xs text-slate-300 max-w-3xl">
-              Mọi nhân sự vào làm việc phải đăng nhập bằng Username, Password và Email đã được cấp quyền. Ban Tổng Giám Đốc điều hành chiến lược 20/20 phân hệ, phê duyệt, ký số đóng dấu đỏ và kiểm soát hoạt động các Khối/Phòng ban.
+              Mọi nhân sự vào làm việc xác thực trực tiếp qua Firebase Authentication (Google OAuth 2.0 & Email). Tuyệt đối không lưu mật khẩu thô trên cơ sở dữ liệu.
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
-            {currentUser && (
+            {isSupremeAdmin && (
               <button
-                onClick={() => openEditUserModal(currentUser)}
-                className="px-4 py-2.5 bg-white hover:bg-slate-100 text-slate-900 rounded-xl text-xs font-extrabold flex items-center gap-2 shadow-md transition-all"
+                onClick={openAddUserModal}
+                className="px-4 py-2.5 bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-600 hover:to-orange-700 text-white rounded-xl text-xs font-extrabold flex items-center gap-1.5 shadow-md transition-all"
               >
-                <KeyRound className="w-4 h-4 text-amber-600" />
-                <span>Đổi Mật Khẩu Của Tôi</span>
+                <Plus className="w-4 h-4" />
+                <span>Cấp Quyền Tài Khoản Mới</span>
               </button>
             )}
-
-            <button
-              onClick={openAddUserModal}
-              className="px-4 py-2.5 bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-600 hover:to-orange-700 text-white rounded-xl text-xs font-extrabold flex items-center gap-1.5 shadow-md transition-all"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Cấp Quyền Tài Khoản Mới</span>
-            </button>
           </div>
         </div>
 
@@ -342,7 +328,7 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
                       <span className="font-mono font-bold text-blue-300">{director.email}</span>
                     </div>
                     <div className="flex items-center justify-between">
-                      <span className="text-slate-400">Username:</span>
+                      <span className="text-slate-400">Định danh:</span>
                       <span className="font-mono font-bold text-amber-300">
                         {director.username || director.email.split('@')[0]}
                       </span>
@@ -355,12 +341,14 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
                 </div>
 
                 <div className="flex items-center justify-between gap-2 pt-1">
-                  <button
-                    onClick={() => openEditUserModal(director)}
-                    className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-semibold border border-slate-700 flex items-center gap-1"
-                  >
-                    <Edit3 className="w-3 h-3" /> Sửa Tài Khoản
-                  </button>
+                  {isSupremeAdmin && (
+                    <button
+                      onClick={() => openEditUserModal(director)}
+                      className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-semibold border border-slate-700 flex items-center gap-1"
+                    >
+                      <Edit3 className="w-3 h-3" /> Sửa Phân Quyền
+                    </button>
+                  )}
 
                   {!isCurrent && isSupremeAdmin ? (
                     <button
@@ -400,7 +388,7 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
               }`}
             >
               <Users className="w-4 h-4 text-blue-500" />
-              <span>1. Quản Lý Danh Sách Tài Khoản Đăng Nhập ({userAccounts.length})</span>
+              <span>1. Danh Sách Tài Khoản Được Cấp Quyền ({userAccounts.length})</span>
             </button>
 
             <button
@@ -424,16 +412,14 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
               }`}
             >
               <History className="w-4 h-4 text-emerald-500" />
-              <span>3. Nhật Ký Đăng Nhập Làm Việc ({loginLogs.length})</span>
+              <span>3. Nhật Ký Xác Thực Làm Việc ({loginLogs.length})</span>
             </button>
           </div>
 
           <div className="text-xs text-slate-600 flex items-center gap-2">
             <span>Phiên hiện tại:</span>
             <span className="px-2.5 py-1 rounded-lg bg-blue-50 text-blue-800 border border-blue-200 font-bold">
-              {currentUser?.email.toLowerCase() === 'caoanh104@gmail.com'
-                ? 'Quản Trị Viên Hệ Thống (Ẩn danh)'
-                : `${currentUser?.fullName} (${currentUser?.email})`}
+              {currentUser ? `${currentUser.fullName} (${currentUser.email})` : 'Chưa đăng nhập'}
             </span>
           </div>
         </div>
@@ -467,12 +453,14 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
                   ))}
                 </select>
 
-                <button
-                  onClick={openAddUserModal}
-                  className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-bold flex items-center gap-1.5 shadow-xs"
-                >
-                  <Plus className="w-4 h-4" /> Thêm Email Đăng Nhập
-                </button>
+                {isSupremeAdmin && (
+                  <button
+                    onClick={openAddUserModal}
+                    className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-bold flex items-center gap-1.5 shadow-xs"
+                  >
+                    <Plus className="w-4 h-4" /> Thêm Email Đăng Nhập
+                  </button>
+                )}
               </div>
             </div>
 
@@ -481,7 +469,7 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
                 <thead className="bg-slate-100 text-slate-700 font-bold uppercase text-[11px] border-b border-slate-200">
                   <tr>
                     <th className="p-3">Email Được Cấp Quyền</th>
-                    <th className="p-3">Username & Password</th>
+                    <th className="p-3">Phương Thức Bảo Mật</th>
                     <th className="p-3">Họ Tên & Chức Danh</th>
                     <th className="p-3">Phòng Ban Được Phân Công</th>
                     <th className="p-3">Cấp Quyền Hệ Thống</th>
@@ -496,12 +484,7 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
                     const deptInfo = DEPARTMENT_DIRECTORY[user.departmentCode];
                     const roleInfo = ROLE_LABELS[user.role] || ROLE_LABELS.STAFF;
                     const isActiveSession = currentUser?.id === user.id;
-                    const isCaoAnh = user.email.toLowerCase() === 'caoanh104@gmail.com';
-                    const displayUsername =
-                      user.username || (isCaoAnh ? 'admin' : user.email.split('@')[0]);
-                    const displayPassword =
-                      user.password || (isCaoAnh ? 'Caoanh@104' : 'Mig@2026');
-                    const isPassRevealed = Boolean(revealedPassIds[user.id]);
+                    const displayUsername = user.username || user.email.split('@')[0];
 
                     return (
                       <tr
@@ -514,10 +497,10 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
                           <div className="flex items-center gap-2">
                             <Mail className="w-3.5 h-3.5 text-red-500 shrink-0" />
                             <span className="font-mono font-bold text-blue-700">
-                              {isCaoAnh ? 'admin (Quản trị ẩn danh)' : user.email}
+                              {user.email}
                             </span>
                           </div>
-                          {!isCaoAnh && user.alternateEmails && user.alternateEmails.length > 0 && (
+                          {user.alternateEmails && user.alternateEmails.length > 0 && (
                             <div className="text-[10px] text-slate-400 font-mono pl-5 mt-0.5">
                               Alias: {user.alternateEmails.join(', ')}
                             </div>
@@ -527,43 +510,21 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
                         <td className="p-3">
                           <div className="space-y-1 font-mono text-[11px]">
                             <div>
-                              <span className="text-slate-400">User: </span>
+                              <span className="text-slate-400">ID: </span>
                               <span className="font-bold text-slate-900 bg-slate-100 px-1.5 py-0.5 rounded border border-slate-200">
                                 {displayUsername}
                               </span>
                             </div>
-                            <div className="flex items-center gap-1.5">
-                              <span className="text-slate-400">Pass: </span>
-                              <span className="font-bold text-amber-800 bg-amber-50 px-1.5 py-0.5 rounded border border-amber-200">
-                                {isSupremeAdmin
-                                  ? isPassRevealed
-                                    ? displayPassword
-                                    : '••••••••'
-                                  : '••••••••'}
-                              </span>
-                              {isSupremeAdmin && (
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setRevealedPassIds((prev) => ({
-                                      ...prev,
-                                      [user.id]: !prev[user.id]
-                                    }))
-                                  }
-                                  className="text-[10px] text-blue-600 hover:underline font-sans font-bold"
-                                >
-                                  {isPassRevealed ? 'Ẩn' : 'Hiện'}
-                                </button>
-                              )}
+                            <div className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-800 font-sans text-[10px] font-bold">
+                              <ShieldCheck className="w-3 h-3 text-emerald-600" />
+                              Firebase Auth (Không lưu MK thô)
                             </div>
                           </div>
                         </td>
 
                         <td className="p-3">
                           <div className="font-bold text-slate-900 flex items-center gap-1.5">
-                            <span>
-                              {isCaoAnh ? 'Quản Trị Viên Hệ Thống' : user.fullName}
-                            </span>
+                            <span>{user.fullName}</span>
                             {user.role === 'SUPREME_ADMIN' && (
                               <Crown className="w-3.5 h-3.5 text-amber-500 shrink-0" />
                             )}
@@ -664,54 +625,58 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
 
                         <td className="p-3 text-right whitespace-nowrap">
                           <div className="inline-flex items-center gap-1.5">
-                            {!isActiveSession && user.status === 'ACTIVE' && (
+                            {isSupremeAdmin && !isActiveSession && user.status === 'ACTIVE' && (
                               <button
                                 onClick={async () => {
                                   const acc = await loginWithEmailQuick(user.email);
                                   onShowToast(
-                                    `Đã đăng nhập làm việc với tài khoản: ${acc.fullName} (${acc.email})`,
+                                    `Đã chuyển phiên kiểm tra phân quyền sang: ${acc.fullName} (${acc.email})`,
                                     'info'
                                   );
                                 }}
-                                title="Giả lập/Chuyển sang tài khoản này để kiểm tra phân quyền"
+                                title="Kiểm tra phân quyền dưới góc nhìn tài khoản này"
                                 className="px-2.5 py-1 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-lg font-bold text-[11px] flex items-center gap-1"
                               >
-                                <LogIn className="w-3 h-3" /> Đăng nhập thử
+                                <LogIn className="w-3 h-3" /> Kiểm tra quyền
                               </button>
                             )}
-                            <button
-                              onClick={() => openEditUserModal(user)}
-                              title="Chỉnh sửa Email & Quyền"
-                              className="p-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg"
-                            >
-                              <Edit3 className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              onClick={() => handleToggleLock(user)}
-                              title={user.status === 'LOCKED' ? 'Mở khóa tài khoản' : 'Khóa tài khoản'}
-                              className={`p-1.5 rounded-lg ${
-                                user.status === 'LOCKED'
-                                  ? 'bg-emerald-100 text-emerald-700 hover:bg-emerald-200'
-                                  : 'bg-amber-100 text-amber-700 hover:bg-amber-200'
-                              }`}
-                            >
-                              {user.status === 'LOCKED' ? (
-                                <Unlock className="w-3.5 h-3.5" />
-                              ) : (
-                                <Lock className="w-3.5 h-3.5" />
-                              )}
-                            </button>
-                            {user.role !== 'SUPREME_ADMIN' && (
-                              <button
-                                onClick={async () => {
-                                  await deleteDocById('erp_users', user.id);
-                                  onShowToast(`Đã xóa tài khoản ${user.email} khỏi danh sách đăng nhập.`, 'info');
-                                }}
-                                title="Xóa tài khoản"
-                                className="p-1.5 bg-red-50 hover:bg-red-100 text-red-600 rounded-lg"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
+                            {isSupremeAdmin && (
+                              <>
+                                <button
+                                  onClick={() => openEditUserModal(user)}
+                                  title="Chỉnh sửa Email & Quyền"
+                                  className="p-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg"
+                                >
+                                  <Edit3 className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  onClick={() => handleToggleLock(user)}
+                                  title={user.status === 'LOCKED' ? 'Mở khóa tài khoản' : 'Khóa tài khoản'}
+                                  className={`p-1.5 rounded-lg ${
+                                    user.status === 'LOCKED'
+                                      ? 'bg-emerald-100 text-emerald-700 hover:bg-emerald-200'
+                                      : 'bg-amber-100 text-amber-700 hover:bg-amber-200'
+                                  }`}
+                                >
+                                  {user.status === 'LOCKED' ? (
+                                    <Unlock className="w-3.5 h-3.5" />
+                                  ) : (
+                                    <Lock className="w-3.5 h-3.5" />
+                                  )}
+                                </button>
+                                {user.role !== 'SUPREME_ADMIN' && (
+                                  <button
+                                    onClick={async () => {
+                                      await deleteDocById('erp_users', user.id);
+                                      onShowToast(`Đã xóa tài khoản ${user.email} khỏi danh sách đăng nhập.`, 'info');
+                                    }}
+                                    title="Xóa tài khoản"
+                                    className="p-1.5 bg-red-50 hover:bg-red-100 text-red-600 rounded-lg"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                              </>
                             )}
                           </div>
                         </td>
@@ -918,10 +883,10 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
             <div className="flex items-center justify-between">
               <div>
                 <h4 className="text-sm font-bold text-slate-900">
-                  Nhật Ký Xác Thực Google OAuth 2.0 & Phiên Làm Việc Thực Tế
+                  Nhật Ký Xác Thực Firebase Auth & Phiên Làm Việc Thực Tế
                 </h4>
                 <p className="text-xs text-slate-500">
-                  Mọi lượt đăng nhập bằng Google Email đều được ghi vết bất biến trên Firestore (<code>erp_login_logs</code>).
+                  Mọi lượt đăng nhập (bao gồm cả Quản trị viên tối cao) đều được ghi vết bất biến trên Firestore (<code>erp_login_logs</code>).
                 </p>
               </div>
             </div>
@@ -931,7 +896,7 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
                 <thead className="bg-slate-100 text-slate-700 font-bold uppercase text-[11px] border-b border-slate-200">
                   <tr>
                     <th className="p-3">Thời Gian Đăng Nhập</th>
-                    <th className="p-3">Email Google</th>
+                    <th className="p-3">Email Xác Thực</th>
                     <th className="p-3">Người Đăng Nhập</th>
                     <th className="p-3">Phòng Ban</th>
                     <th className="p-3">Cấp Quyền</th>
@@ -974,7 +939,7 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
         )}
       </div>
 
-      {/* Modal Thêm / Chỉnh Sửa Tài Khoản Google Đăng Nhập */}
+      {/* Modal Thêm / Chỉnh Sửa Tài Khoản Được Cấp Quyền */}
       {isUserModalOpen && (
         <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-lg w-full border border-slate-200 shadow-2xl overflow-hidden">
@@ -984,7 +949,7 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
                 <h3 className="text-sm font-bold">
                   {editingUser
                     ? `Cập Nhật Tài Khoản & Phân Quyền: ${editingUser.fullName}`
-                    : 'Cấp Quyền Email Google Được Phép Đăng Nhập Làm Việc'}
+                    : 'Cấp Quyền Email Được Phép Đăng Nhập Qua Firebase Auth'}
                 </h3>
               </div>
               <button
@@ -996,50 +961,36 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
             </div>
 
             <form onSubmit={handleSaveUser} className="p-6 space-y-4 text-xs">
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">
-                  Địa chỉ Email Được Cấp Quyền *
-                </label>
-                <input
-                  type="email"
-                  required
-                  value={uEmail}
-                  onChange={(e) => {
-                    setUEmail(e.target.value);
-                    if (!editingUser && !uUsername) {
-                      setUUsername(e.target.value.split('@')[0]);
-                    }
-                  }}
-                  placeholder="Ví dụ: nhanvien@mig.com.vn"
-                  className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl font-mono text-xs"
-                />
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3.5 rounded-xl bg-amber-50/70 border border-amber-200">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-bold text-slate-800 mb-1">
-                    Tên đăng nhập (Username) *
+                  <label className="block font-bold text-slate-700 mb-1">
+                    Địa chỉ Email Được Cấp Quyền *
+                  </label>
+                  <input
+                    type="email"
+                    required
+                    value={uEmail}
+                    onChange={(e) => {
+                      setUEmail(e.target.value);
+                      if (!editingUser && !uUsername) {
+                        setUUsername(e.target.value.split('@')[0]);
+                      }
+                    }}
+                    placeholder="Ví dụ: nhanvien@mig.com.vn"
+                    className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl font-mono text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">
+                    Mã Định Danh (Username) *
                   </label>
                   <input
                     type="text"
                     required
                     value={uUsername}
                     onChange={(e) => setUUsername(e.target.value)}
-                    placeholder="Ví dụ: admin hoặc nguyenvanhai"
-                    className="w-full p-2.5 bg-white border border-amber-300 rounded-xl font-mono font-bold text-xs"
-                  />
-                </div>
-                <div>
-                  <label className="block font-bold text-slate-800 mb-1">
-                    Mật khẩu đăng nhập (Password) *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={uPassword}
-                    onChange={(e) => setUPassword(e.target.value)}
-                    placeholder="Nhập mật khẩu cấp cho tài khoản..."
-                    className="w-full p-2.5 bg-white border border-amber-300 rounded-xl font-mono font-bold text-xs text-amber-900"
+                    placeholder="Ví dụ: nguyenvanhai"
+                    className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl font-mono font-bold text-xs"
                   />
                 </div>
               </div>

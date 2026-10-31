@@ -1,21 +1,34 @@
-# Security Specification - MIG Enterprise ERP & CRM
+# Đặc Tả Bảo Mật Firestore (Security Spec — MIG Enterprise Platform)
 
-## 1. Data Invariants
-1. All document IDs across all collections (`erp_customers`, `erp_leads`, `erp_quotes`, `erp_contracts`, `erp_payments`, `erp_expenses`, `erp_tasks`, `erp_employees`, `erp_assets`) must match `^[a-zA-Z0-9_\-]+$` and be `<= 128` characters.
-2. Every document write must satisfy strict schema validation (`isValidCustomer`, `isValidLead`, `isValidQuote`, `isValidContract`, `isValidPayment`, `isValidExpense`, `isValidTask`, `isValidEmployee`, `isValidAsset`) with bounded string sizes to prevent resource exhaustion ("Denial of Wallet").
-3. Default catch-all rule (`match /{document=**}`) denies all reads and writes (`allow read, write: if false;`).
-4. Online 2-party digital signing (`OnlineSigningPortal`) and QR Asset Verification (`AssetQRVerificationPortal`) require unblocked read and validated `setDoc(..., { merge: true })` writes on valid ERP documents while rejecting malformed/oversized payloads.
+## 1. Xác thực & Quản trị Tối cao (Authentication & Supreme Admin)
+- Mọi người dùng nội bộ phải xác thực qua **Firebase Authentication** (`request.auth != null`).
+- Quyền Quản trị tối cao (`isAdmin()`) được kiểm tra thông qua sự tồn tại của document `/admins/$(request.auth.uid)` hoặc claim xác thực — **tuyệt đối không hardcode email cá nhân** trong `firestore.rules`.
+- Cấm lưu trữ trường `password` trên bất kỳ document nào trong `/erp_users/{docId}` (`!('password' in request.resource.data)`).
 
-## 2. The "Dirty Dozen" Payloads
-1. **Oversized ID Poisoning**: Document ID with >128 characters or special path characters.
-2. **Missing Required Fields (Quote)**: Creating an `erp_quotes` document without `code` or `customerName`.
-3. **Missing Required Fields (Contract)**: Creating an `erp_contracts` document without `code` or `partnerName`.
-4. **Type Confusion (Contract Value)**: Writing a string into numeric `value` field on `erp_contracts`.
-5. **String Bomb (Customer Name)**: Writing a >300 character string into `name` on `erp_customers`.
-6. **Negative Payment Amount**: Writing a negative number into `amount` on `erp_payments`.
-7. **Unprotected Collection Write**: Writing to an undeclared collection `/unprotected_collection/doc1`.
-8. **Invalid Entity Code**: Writing an `entity` string exceeding 32 characters.
-9. **Missing Asset Code**: Creating an `erp_assets` document without `assetCode` or `name`.
-10. **Task Progress Out of Bounds**: Writing `progress > 100` or `progress < 0` on `erp_tasks`.
-11. **Missing Employee Code**: Creating an `erp_employees` document without `code` or `fullName`.
-12. **Lead Estimated Value Type Poisoning**: Writing a boolean into `estimatedValue` on `erp_leads`.
+## 2. Chống Giả mạo Khóa chính (ID Binding)
+- Mọi thao tác `create` và `update` trên tất cả các collection đều bắt buộc kiểm tra `request.resource.data.id == docId` và không cho phép thay đổi `id` khi cập nhật.
+
+## 3. Phân quyền Truy cập Collection Nội bộ vs. Công khai
+- **Nhân sự & Phân quyền (`erp_users`, `erp_departments`, `erp_roles`)**:
+  - Chỉ người dùng đã đăng nhập (`isSignedIn()`) mới được đọc (`get`, `list`).
+  - Chỉ Admin (`isAdmin()`) hoặc chủ tài khoản hợp lệ mới được tạo/cập nhật; chỉ Admin được xóa (`delete`).
+- **Báo giá & Hợp đồng (`erp_quotes`, `erp_contracts`)**:
+  - `list` và `create`: Chỉ dành cho người dùng nội bộ đã đăng nhập (`isSignedIn()`).
+  - `get`: Cho phép tra cứu đơn lẻ qua ID để phục vụ cổng ký số có `signToken`.
+  - `update`: Cho phép nhân sự nội bộ cập nhật, hoặc khách hàng bên ngoài cập nhật chữ ký Bên A (`partyASignature`) khi gửi kèm đúng `signToken` khớp với `resource.data.signToken` và không tự ý sửa đổi giá trị tiền tệ hay chữ ký Bên B.
+  - `delete`: Chỉ dành cho `isAdmin()`.
+- **Tài sản (`erp_assets`)**:
+  - `get`: Cho phép tra cứu đơn lẻ để xác thực bảo hành QR.
+  - `list`, `create`, `update`: Yêu cầu `isSignedIn()`.
+  - `delete`: Yêu cầu `isAdmin()`.
+- **Khách hàng tiềm năng & Yêu cầu bảo hành (`erp_leads`, `erp_warranty_tickets`)**:
+  - Cho phép khách hàng công khai gửi yêu cầu mới (`create`) với kiểm tra kích thước và kiểu dữ liệu nghiêm ngặt.
+  - `read`, `update`: Yêu cầu `isSignedIn()`.
+  - `delete`: Yêu cầu `isAdmin()`.
+- **Tài chính, Phụ lục, Nghiệm thu, Đề nghị thanh toán, Thanh lý, Sổ cái, Nhân sự, Dự án, Kho, Phê duyệt, Nhật ký (`erp_payments`, `erp_annexes`, `erp_acceptances`, `erp_payment_requests`, `erp_liquidations`, `erp_finance_entries`, `erp_employees`, `erp_projects`, `erp_inventory`, `erp_approvals`, `erp_login_logs`)**:
+  - `read`, `create`, `update`: Yêu cầu `isSignedIn()`.
+  - `delete`: Yêu cầu `isAdmin()`.
+- **Nội dung CMS (`erp_cms_posts`)**:
+  - `read`: Công khai cho khách truy cập website.
+  - `create`, `update`: Yêu cầu `isSignedIn()`.
+  - `delete`: Yêu cầu `isAdmin()`.

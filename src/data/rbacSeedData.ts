@@ -2,7 +2,9 @@ import {
   ERPUserAccount,
   ERPDepartmentPermission,
   ERPLoginLog,
-  ERPDepartmentCode
+  ERPDepartmentCode,
+  ERPApprovalRequest,
+  ERPCmsPost
 } from '../types/erp';
 import { SUBSYSTEMS } from './migData';
 
@@ -59,14 +61,17 @@ export const DEPARTMENT_DIRECTORY: Record<
   }
 };
 
+/**
+ * Danh sách tài khoản được cấp quyền RBAC (Xác thực hoàn toàn qua Firebase Auth Google & Email,
+ * tuyệt đối không lưu mật khẩu thô trong mã nguồn hoặc Firestore)
+ */
 export const INITIAL_USERS: ERPUserAccount[] = [
-  // 1. QUẢN TRỊ VIÊN HỆ THỐNG (ẨN DANH)
+  // 1. QUẢN TRỊ VIÊN HỆ THỐNG
   {
-    id: 'usr-supreme-caoanh',
-    email: 'caoanh104@gmail.com',
+    id: 'usr-supreme-admin',
+    email: 'admin@mig.com.vn',
     username: 'admin',
-    password: 'Caoanh@104',
-    alternateEmails: ['caoanh104@gmai.com', 'caoanh104'],
+    alternateEmails: [],
     fullName: 'Quản Trị Viên Hệ Thống',
     title: 'Quản Trị Hệ Thống & Phân Quyền Bảo Mật',
     departmentCode: 'BAN_TONG_GIAM_DOC',
@@ -77,7 +82,7 @@ export const INITIAL_USERS: ERPUserAccount[] = [
     customSubsystems: ALL_SUBSYSTEM_CODES,
     lastLoginAt: '29/10/2026 13:40',
     loginCount: 48,
-    notes: 'Tài khoản Quản trị viên hệ thống ẩn danh — Toàn quyền cấp phát Username/Password & điều phối hệ thống',
+    notes: 'Tài khoản Quản trị viên hệ thống — Xác thực qua Firebase Auth & điều phối toàn bộ phân hệ',
     updatedAt: '2026-10-29T13:40:00.000Z'
   },
   // 2. CHỦ TỊCH HỘI ĐỒNG CỐ VẤN - TS. HÀ TRẦN MINH
@@ -85,7 +90,6 @@ export const INITIAL_USERS: ERPUserAccount[] = [
     id: 'usr-supreme-hatranminh',
     email: 'hatranminh@mig.com.vn',
     username: 'hatranminh',
-    password: 'Mig@2026',
     alternateEmails: ['hatranminh@gmail.com', 'minh.hatran@mig.com.vn'],
     fullName: 'TS. Hà Trần Minh',
     title: 'Chủ Tịch Hội Đồng Cố Vấn / Ban Giám Đốc MIG',
@@ -105,7 +109,6 @@ export const INITIAL_USERS: ERPUserAccount[] = [
     id: 'usr-supreme-sututan',
     email: 'sututan@mig.com.vn',
     username: 'sututan',
-    password: 'Mig@2026',
     alternateEmails: ['sututan@gmail.com', 'tan.sutu@mig.com.vn'],
     fullName: 'ThS. Sử Từ Tân',
     title: 'Tổng Giám Đốc / Người Đại Diện Pháp Luật',
@@ -125,7 +128,6 @@ export const INITIAL_USERS: ERPUserAccount[] = [
     id: 'usr-dept-nguyenquanghuy',
     email: 'huy.nguyenquang@mig.com.vn',
     username: 'nguyenquanghuy',
-    password: 'Mig@2026',
     alternateEmails: ['nguyenquanghuy.mig@gmail.com'],
     fullName: 'ThS. Nguyễn Quang Huy',
     title: 'Kế Toán Trưởng / Giám Đốc Tài Chính',
@@ -144,7 +146,6 @@ export const INITIAL_USERS: ERPUserAccount[] = [
     id: 'usr-dept-nguyenvanhai',
     email: 'hai.nguyenvan@mig.com.vn',
     username: 'nguyenvanhai',
-    password: 'Mig@2026',
     alternateEmails: ['nguyenvanhai.mig@gmail.com'],
     fullName: 'Nguyễn Văn Hải',
     title: 'Trưởng Phòng Kinh Doanh B2B',
@@ -163,7 +164,6 @@ export const INITIAL_USERS: ERPUserAccount[] = [
     id: 'usr-dept-tranducminh',
     email: 'minh.tranduc@mig.com.vn',
     username: 'tranducminh',
-    password: 'Mig@2026',
     alternateEmails: ['tranducminh.mig@gmail.com'],
     fullName: 'KS. Trần Đức Minh',
     title: 'Trưởng Khối R&D Phần Cứng & NPI',
@@ -182,7 +182,6 @@ export const INITIAL_USERS: ERPUserAccount[] = [
     id: 'usr-dept-lequanghung',
     email: 'hung.lequang@mig.com.vn',
     username: 'lequanghung',
-    password: 'Mig@2026',
     alternateEmails: ['lequanghung.mig@gmail.com'],
     fullName: 'KS. Lê Quang Hùng',
     title: 'Giám Đốc Sản Xuất MES & Nhà Máy SMT',
@@ -201,7 +200,6 @@ export const INITIAL_USERS: ERPUserAccount[] = [
     id: 'usr-dept-vuthihuong',
     email: 'huong.vuthi@mig.com.vn',
     username: 'vuthihuong',
-    password: 'Mig@2026',
     alternateEmails: ['vuthihuong.mig@gmail.com'],
     fullName: 'Vũ Thị Hương',
     title: 'Trưởng Phòng Hành Chính - Nhân Sự',
@@ -435,7 +433,7 @@ export const INITIAL_LOGIN_LOGS: ERPLoginLog[] = [
     fullName: 'ThS. Nguyễn Quang Huy (Giám đốc Tài chính)',
     role: 'DEPT_HEAD',
     departmentName: 'Phòng Tài Chính - Kế Toán',
-    authMethod: 'Xác thực Quản trị (Username & Password)',
+    authMethod: 'Firebase Auth (Email & Password)',
     timestamp: '29/10/2026 13:40:12',
     status: 'SUCCESS'
   },
@@ -445,7 +443,7 @@ export const INITIAL_LOGIN_LOGS: ERPLoginLog[] = [
     fullName: 'ThS. Sử Từ Tân',
     role: 'SUPREME_ADMIN',
     departmentName: 'Ban Tổng Giám Đốc & Quản Trị Tối Cao',
-    authMethod: 'Google Workspace SSO',
+    authMethod: 'Firebase Auth (Google OAuth 2.0)',
     timestamp: '29/10/2026 10:05:44',
     status: 'SUCCESS'
   },
@@ -455,7 +453,7 @@ export const INITIAL_LOGIN_LOGS: ERPLoginLog[] = [
     fullName: 'TS. Hà Trần Minh',
     role: 'SUPREME_ADMIN',
     departmentName: 'Ban Tổng Giám Đốc & Quản Trị Tối Cao',
-    authMethod: 'Google Workspace SSO',
+    authMethod: 'Firebase Auth (Google OAuth 2.0)',
     timestamp: '29/10/2026 09:15:20',
     status: 'SUCCESS'
   },
@@ -465,8 +463,75 @@ export const INITIAL_LOGIN_LOGS: ERPLoginLog[] = [
     fullName: 'Nguyễn Văn Hải',
     role: 'DEPT_HEAD',
     departmentName: 'Phòng Kinh Doanh & Dự Án B2B',
-    authMethod: 'Google OAuth 2.0',
+    authMethod: 'Firebase Auth (Google OAuth 2.0)',
     timestamp: '29/10/2026 08:50:05',
     status: 'SUCCESS'
+  }
+];
+
+export const INITIAL_APPROVALS: ERPApprovalRequest[] = [
+  {
+    id: 'APR-2026-108',
+    title: 'Phê duyệt BOM v2.4 & Gerber cho lô sản xuất MIG-SAFE-01 (500 bộ)',
+    dept: 'R&D -> Ban Giám đốc',
+    requester: 'KS. Trần Đức Minh',
+    status: 'Chờ phê duyệt',
+    createdAt: '28/10/2026',
+    updatedAt: '2026-10-28T09:00:00.000Z'
+  },
+  {
+    id: 'APR-2026-109',
+    title: 'Đề nghị đặt mua linh kiện MCU STM32 & Module 4G Quectel (PO-2026-089)',
+    dept: 'Mua hàng -> Tài chính -> BGĐ',
+    requester: 'Phạm Thị Lan',
+    status: 'Chờ phê duyệt',
+    createdAt: '29/10/2026',
+    updatedAt: '2026-10-29T10:00:00.000Z'
+  },
+  {
+    id: 'APR-2026-105',
+    title: 'Phê duyệt xuất xưởng lô 200 bộ Thiết bị giám sát Kho thông minh (OQC Pass)',
+    dept: 'QA/QC -> Kho vận',
+    requester: 'KS. Hoàng Minh Tuấn',
+    status: 'Đã phê duyệt',
+    approvedBy: 'ThS. Sử Từ Tân',
+    approvedAt: '27/10/2026 15:30',
+    createdAt: '27/10/2026',
+    updatedAt: '2026-10-27T15:30:00.000Z'
+  }
+];
+
+export const INITIAL_CMS_POSTS: ERPCmsPost[] = [
+  {
+    id: 'cms-post-01',
+    title: 'MIG ra mắt thế hệ Thiết bị truyền tin cảnh báo sự cố PCCC chuẩn Nghị định 136/2020/NĐ-CP',
+    cat: 'Tin công nghệ & Sản phẩm',
+    status: 'Đã xuất bản',
+    date: '15/10/2026',
+    updatedAt: '2026-10-15T08:00:00.000Z'
+  },
+  {
+    id: 'cms-post-02',
+    title: 'Nhà máy Meritronics Sài Gòn vận hành đồng bộ 10 dây chuyền SMT và 13 dây chuyền lắp ráp FA',
+    cat: 'Năng lực Sản xuất',
+    status: 'Đã xuất bản',
+    date: '02/10/2026',
+    updatedAt: '2026-10-02T08:00:00.000Z'
+  },
+  {
+    id: 'cms-post-03',
+    title: 'Ứng dụng công nghệ Potting đổ keo chống ẩm IP67/IP68 cho mạch điện tử công nghiệp tại Việt Nam',
+    cat: 'Góc chuyên gia R&D',
+    status: 'Đã xuất bản',
+    date: '20/09/2026',
+    updatedAt: '2026-09-20T08:00:00.000Z'
+  },
+  {
+    id: 'cms-post-04',
+    title: 'Tuyển dụng Kỹ sư Thiết kế Mạch cứng (PCB/Altium) & Kỹ sư Nhúng Firmware Quý 4/2026',
+    cat: 'Tuyển dụng',
+    status: 'Bản nháp',
+    date: '25/10/2026',
+    updatedAt: '2026-10-25T08:00:00.000Z'
   }
 ];

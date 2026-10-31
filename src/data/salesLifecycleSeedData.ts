@@ -496,7 +496,7 @@ export const INITIAL_DEPLOYMENT_HANDOVERS: ERPDeploymentHandover[] = [
     roleAssignments: [
       {
         id: 'role-sm-1',
-        personName: 'Cao Anh',
+        personName: 'Quản trị viên Hệ thống',
         department: 'Ban Tổng Giám đốc & R&D',
         roleTitle: 'PROJECT_DIRECTOR',
         roleLabel: 'Giám đốc Dự án (Project Director)',

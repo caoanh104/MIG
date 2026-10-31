@@ -12,15 +12,15 @@ import {
 interface HeaderProps {
   currentView: ViewMode;
   onViewChange: (view: ViewMode) => void;
-  selectedEntity: LegalEntityId;
-  onEntityChange: (entity: LegalEntityId) => void;
-  onOpenSerialTrace: () => void;
-  onOpenQuoteModal: () => void;
-  pendingApprovalsCount: number;
+  selectedEntity?: LegalEntityId;
+  onEntityChange?: (entity: LegalEntityId) => void;
+  onOpenSerialTrace?: () => void;
+  onOpenQuoteModal?: () => void;
+  pendingApprovalsCount?: number;
   userRole?: string;
   onRoleChange?: (role: string) => void;
   onOpenGoogleLogin: () => void;
-  onOpenRBACSubsystem: () => void;
+  onOpenRBACSubsystem?: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({

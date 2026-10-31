@@ -1,20 +1,25 @@
 import React, { useState } from 'react';
-import { X, Send, CheckCircle2, ShieldAlert, Building, Phone, Mail, FileText } from 'lucide-react';
+import { X, Send, CheckCircle2, Building, Phone, Mail, FileText, AlertCircle } from 'lucide-react';
 import { PRODUCTS_LIST } from '../../data/migData';
+import { useERP } from '../../context/ERPContext';
+import { ERPLead } from '../../types/erp';
 
 interface QuoteRequestModalProps {
   isOpen: boolean;
   onClose: () => void;
   defaultProductCode?: string;
   onSuccessSubmit?: (data: any) => void;
+  onSuccess?: () => void;
 }
 
 export const QuoteRequestModal: React.FC<QuoteRequestModalProps> = ({
   isOpen,
   onClose,
   defaultProductCode = '',
-  onSuccessSubmit
+  onSuccessSubmit,
+  onSuccess,
 }) => {
+  const { upsertLead } = useERP();
   const [formData, setFormData] = useState({
     companyName: '',
     taxId: '',
@@ -24,22 +29,65 @@ export const QuoteRequestModal: React.FC<QuoteRequestModalProps> = ({
     productCode: defaultProductCode || 'MIG-4G-C8i',
     quantity: '100',
     deploymentScope: 'Bắc Bộ',
-    note: ''
+    note: '',
   });
   const [submitted, setSubmitted] = useState(false);
+  const [createdCode, setCreatedCode] = useState('');
+  const [isSaving, setIsSaving] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
 
   if (!isOpen) return null;
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setSubmitted(true);
-    if (onSuccessSubmit) {
-      onSuccessSubmit(formData);
+    setSubmitError(null);
+    setIsSaving(true);
+
+    try {
+      const selectedProduct = PRODUCTS_LIST.find((p) => p.code === formData.productCode);
+      const qty = Math.max(1, Number(formData.quantity) || 100);
+      const oppCode = `OPP-2026-MIG${Math.floor(Math.random() * 899 + 100)}`;
+      const leadDoc: ERPLead = {
+        id: `lead-web-${Date.now()}`,
+        code: oppCode,
+        title: `[Website] ${formData.companyName.trim()} — ${
+          selectedProduct ? selectedProduct.name : formData.productCode
+        } (${qty} bộ)`,
+        customerId: `web-cus-${Date.now()}`,
+        customerName: formData.companyName.trim(),
+        contactPerson: formData.contactPerson.trim(),
+        phone: formData.phone.trim(),
+        email: formData.email.trim(),
+        taxId: formData.taxId.trim(),
+        productInterest: selectedProduct
+          ? `[${selectedProduct.code}] ${selectedProduct.name}`
+          : formData.productCode,
+        estimatedValue: qty * 1850000,
+        stage: 'NEW',
+        assignedTo: 'Phòng Kinh Doanh Dự Án MIG',
+        notes: `Khu vực: ${formData.deploymentScope}. Ghi chú: ${formData.note.trim() || 'Đăng ký từ Website MIG'}`,
+        leadSource: 'Website Công Khai MIG',
+        entity: 'MIG',
+        updatedAt: new Date().toISOString(),
+      };
+
+      await upsertLead(leadDoc);
+      setCreatedCode(oppCode);
+      setSubmitted(true);
+      if (onSuccessSubmit) onSuccessSubmit(formData);
+      if (onSuccess) onSuccess();
+    } catch (err: any) {
+      setSubmitError(
+        err?.message || 'Không thể gửi yêu cầu lúc này. Vui lòng kiểm tra thông tin và thử lại.'
+      );
+    } finally {
+      setIsSaving(false);
     }
   };
 
   const handleReset = () => {
     setSubmitted(false);
+    setSubmitError(null);
     onClose();
   };
 
@@ -53,7 +101,9 @@ export const QuoteRequestModal: React.FC<QuoteRequestModalProps> = ({
             </div>
             <div>
               <h3 className="text-base font-bold">Yêu Cầu Báo Giá & Tư Vấn Kỹ Thuật MIG</h3>
-              <p className="text-xs text-blue-200">Hệ thống tự động liên thông tạo Cơ hội bán hàng (CRM Phân hệ 04)</p>
+              <p className="text-xs text-blue-200">
+                Hệ thống tự động liên thông tạo Cơ hội bán hàng trên Firestore (CRM Phân hệ 04)
+              </p>
             </div>
           </div>
           <button
@@ -71,8 +121,10 @@ export const QuoteRequestModal: React.FC<QuoteRequestModalProps> = ({
             </div>
             <h4 className="text-lg font-bold text-slate-900">Gửi Yêu Cầu Báo Giá Thành Công!</h4>
             <p className="text-sm text-slate-600 max-w-md mx-auto">
-              Thông tin đã được ghi nhận vào hệ thống CRM nội bộ MIG với mã cơ hội <strong className="font-mono text-blue-700">OPP-2026-MIG{Math.floor(Math.random()*899+100)}</strong>. 
-              Trưởng bộ phận Kinh doanh đã phân công chuyên viên liên hệ giải pháp kỹ thuật và gửi hồ sơ báo giá trong vòng 04 giờ làm việc.
+              Thông tin đã được lưu trực tiếp vào hệ thống CRM nội bộ MIG với mã cơ hội{' '}
+              <strong className="font-mono text-blue-700">{createdCode}</strong>. Trưởng bộ phận
+              Kinh doanh đã phân công chuyên viên liên hệ giải pháp kỹ thuật và gửi hồ sơ báo giá
+              trong vòng 04 giờ làm việc.
             </p>
             <div className="pt-4">
               <button
@@ -85,6 +137,13 @@ export const QuoteRequestModal: React.FC<QuoteRequestModalProps> = ({
           </div>
         ) : (
           <form onSubmit={handleSubmit} className="p-6 space-y-4 text-xs">
+            {submitError && (
+              <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                <span>{submitError}</span>
+              </div>
+            )}
+
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">
@@ -104,7 +163,9 @@ export const QuoteRequestModal: React.FC<QuoteRequestModalProps> = ({
               </div>
 
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">Mã số thuế (nếu có)</label>
+                <label className="block font-semibold text-slate-700 mb-1">
+                  Mã số thuế (nếu có)
+                </label>
                 <input
                   type="text"
                   placeholder="VD: 0109685908"
@@ -180,12 +241,16 @@ export const QuoteRequestModal: React.FC<QuoteRequestModalProps> = ({
                       [{p.code}] {p.name}
                     </option>
                   ))}
-                  <option value="CUSTOM_RD">Yêu cầu Đặt hàng R&D / Thiết kế Phần cứng theo yêu cầu</option>
+                  <option value="CUSTOM_RD">
+                    Yêu cầu Đặt hàng R&D / Thiết kế Phần cứng theo yêu cầu
+                  </option>
                 </select>
               </div>
 
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">Dự kiến số lượng (Bộ / Chiếc)</label>
+                <label className="block font-semibold text-slate-700 mb-1">
+                  Dự kiến số lượng (Bộ / Chiếc)
+                </label>
                 <input
                   type="number"
                   placeholder="100"
@@ -197,7 +262,9 @@ export const QuoteRequestModal: React.FC<QuoteRequestModalProps> = ({
             </div>
 
             <div>
-              <label className="block font-semibold text-slate-700 mb-1">Ghi chú yêu cầu kỹ thuật đặc thù</label>
+              <label className="block font-semibold text-slate-700 mb-1">
+                Ghi chú yêu cầu kỹ thuật đặc thù
+              </label>
               <textarea
                 rows={3}
                 placeholder="VD: Cần cấu hình giao thức truyền tin nội bộ APN riêng, kiểm định hợp quy, tích hợp phần mềm theo dõi..."
@@ -217,9 +284,11 @@ export const QuoteRequestModal: React.FC<QuoteRequestModalProps> = ({
               </button>
               <button
                 type="submit"
-                className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-lg shadow-sm flex items-center gap-1.5 transition-colors"
+                disabled={isSaving}
+                className="px-5 py-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white font-semibold rounded-lg shadow-sm flex items-center gap-1.5 transition-colors"
               >
-                <Send className="w-4 h-4" /> Gửi Yêu Cầu Báo Giá
+                <Send className="w-4 h-4" />
+                {isSaving ? 'Đang lưu lên CRM...' : 'Gửi Yêu Cầu Báo Giá'}
               </button>
             </div>
           </form>

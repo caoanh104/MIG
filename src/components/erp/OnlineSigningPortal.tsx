@@ -1,191 +1,314 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
-  SigningDocumentType,
-  DigitalSignatureInfo,
-  ERPQuote,
-  ERPContract,
-  ContractAcceptance,
-  ContractPaymentRequest,
-  ContractLiquidation
-} from '../../types/erp';
-import {
-  COMPANY_CONFIG,
-  getCompanyProfile,
-  generateAutoSignatureDataUrl,
-  generateRedSealSvgString
-} from '../../config/company';
-import {
-  buildQuoteHtml,
-  buildContractHtml,
-  buildAcceptanceHtml,
-  buildPaymentRequestHtml,
-  buildLiquidationHtml,
-  exportQuoteToWord,
-  exportContractToWord,
-  exportAcceptanceToWord,
-  exportPaymentRequestToWord,
-  exportLiquidationToWord
-} from '../../utils/wordExportUtils';
-import { printHtmlDocument } from '../../utils/printUtils';
-import { doc, getDoc, setDoc } from 'firebase/firestore';
-import { db } from '../../lib/firebase';
-import {
-  ShieldCheck,
-  PenTool,
-  Sparkles,
-  Upload,
+  FileSignature,
   CheckCircle2,
+  ShieldCheck,
   Printer,
-  FileDown,
   Copy,
   ArrowLeft,
-  Eraser,
-  Stamp
+  Building2,
+  UserCheck,
+  PenTool,
+  FileText,
+  Sparkles,
+  RotateCcw,
+  Check,
+  Stamp,
+  Upload,
+  Lock,
+  AlertTriangle,
 } from 'lucide-react';
+import { useERP } from '../../context/ERPContext';
+import {
+  getCompanyProfile,
+  numberToVietnameseWords,
+  generateRedSealSvgString,
+  generateAutoSignatureDataUrl,
+  escapeHtmlStrict,
+} from '../../config/company';
+import {
+  printQuoteA4,
+  exportQuoteToWord,
+  printContractA4,
+  exportContractToWord,
+  printAcceptanceA4,
+  exportAcceptanceToWord,
+  printPaymentRequestA4,
+  exportPaymentRequestToWord,
+  printLiquidationA4,
+  exportLiquidationToWord,
+} from '../../utils/wordExportUtils';
+import { fetchErpDocumentById } from '../../lib/firebase';
+import {
+  ERPQuote,
+  ERPContract,
+  SigningDocumentType,
+  DigitalSignatureInfo,
+} from '../../types/erp';
 
 interface OnlineSigningPortalProps {
   docType: SigningDocumentType;
   docId: string;
   subId?: string;
-  quotes: ERPQuote[];
-  contracts: ERPContract[];
-  onUpdateQuote: (quote: ERPQuote) => Promise<void>;
-  onUpdateContract: (contract: ERPContract) => Promise<void>;
-  onClose: () => void;
-  getPublicSigningUrl: (type: SigningDocumentType, docId: string, subId?: string) => string;
+  token?: string;
+  quotes?: ERPQuote[];
+  contracts?: ERPContract[];
+  onUpdateQuote?: (quote: ERPQuote) => Promise<void>;
+  onUpdateContract?: (contract: ERPContract) => Promise<void>;
+  onClose?: () => void;
+  getPublicSigningUrl?: (type: SigningDocumentType, docId: string, subId?: string) => string;
+  onShowToast?: (msg: string, type?: 'success' | 'info' | 'error') => void;
 }
 
 export const OnlineSigningPortal: React.FC<OnlineSigningPortalProps> = ({
   docType,
   docId,
   subId,
-  quotes,
-  contracts,
+  token,
+  quotes: propQuotes,
+  contracts: propContracts,
   onUpdateQuote,
   onUpdateContract,
   onClose,
-  getPublicSigningUrl
+  getPublicSigningUrl: propGetPublicSigningUrl,
+  onShowToast,
 }) => {
-  // Resolve target document from local state or directly from Firestore for external public links
+  const erp = useERP();
+  const quotes = propQuotes || erp.quotes;
+  const contracts = propContracts || erp.contracts;
+  const upsertQuote = onUpdateQuote || erp.upsertQuote;
+  const upsertContract = onUpdateContract || erp.upsertContract;
+  const getPublicSigningUrl = propGetPublicSigningUrl || erp.getPublicSigningUrl;
+  const { currentUser, canSignSeal } = erp;
+
   const [fetchedQuote, setFetchedQuote] = useState<ERPQuote | null>(null);
   const [fetchedContract, setFetchedContract] = useState<ERPContract | null>(null);
-  const [loadingRemote, setLoadingRemote] = useState(false);
+  const [isLoadingDoc, setIsLoadingDoc] = useState(false);
 
-  const targetQuote =
-    docType === 'quote'
-      ? quotes.find((q) => q.id === docId || q.code === docId) || fetchedQuote
-      : null;
-
-  const targetContract =
-    docType !== 'quote'
-      ? contracts.find((c) => c.id === docId || c.code === docId) || fetchedContract
-      : null;
+  const isQuoteDoc = docType === 'quote';
+  const localQuote = isQuoteDoc ? quotes.find((q) => q.id === docId || q.code === docId) : undefined;
+  const localContract = !isQuoteDoc ? contracts.find((c) => c.id === docId || c.code === docId) : undefined;
 
   useEffect(() => {
-    const loadFromFirestoreIfNeeded = async () => {
-      if (docType === 'quote' && !targetQuote) {
-        setLoadingRemote(true);
-        try {
-          const snap = await getDoc(doc(db, 'erp_quotes', docId));
-          if (snap.exists()) {
-            setFetchedQuote(snap.data() as ERPQuote);
-          }
-        } catch (err) {
-          console.warn('Error loading quote from Firestore:', err);
-        } finally {
-          setLoadingRemote(false);
+    let cancelled = false;
+    const loadTargetDoc = async () => {
+      if (isQuoteDoc && !localQuote && docId) {
+        setIsLoadingDoc(true);
+        const remote = await fetchErpDocumentById<ERPQuote>('erp_quotes', docId);
+        if (!cancelled) {
+          setFetchedQuote(remote);
+          setIsLoadingDoc(false);
         }
-      } else if (docType !== 'quote' && !targetContract) {
-        setLoadingRemote(true);
-        try {
-          const snap = await getDoc(doc(db, 'erp_contracts', docId));
-          if (snap.exists()) {
-            setFetchedContract(snap.data() as ERPContract);
-          }
-        } catch (err) {
-          console.warn('Error loading contract from Firestore:', err);
-        } finally {
-          setLoadingRemote(false);
+      } else if (!isQuoteDoc && !localContract && docId) {
+        setIsLoadingDoc(true);
+        const remote = await fetchErpDocumentById<ERPContract>('erp_contracts', docId);
+        if (!cancelled) {
+          setFetchedContract(remote);
+          setIsLoadingDoc(false);
         }
       }
     };
-    loadFromFirestoreIfNeeded();
-  }, [docType, docId, targetQuote, targetContract]);
+    loadTargetDoc();
+    return () => {
+      cancelled = true;
+    };
+  }, [isQuoteDoc, docId, localQuote, localContract]);
 
-  const entityCode = targetQuote?.entity || targetContract?.entity || 'MIG';
-  const company = getCompanyProfile(entityCode);
+  const quote = localQuote || fetchedQuote || undefined;
+  const contract = localContract || fetchedContract || undefined;
+  const rootDoc = isQuoteDoc ? quote : contract;
 
-  // Signing Role ('PARTY_A' = Khách hàng, 'PARTY_B' = Công ty MIG)
-  const [signingParty, setSigningParty] = useState<'PARTY_A' | 'PARTY_B'>('PARTY_A');
+  const entity = (rootDoc?.entity || 'MIG') as 'MIG' | 'MVN' | 'MSG';
+  const company = getCompanyProfile(entity);
+
+  const acceptanceSubDoc =
+    (docType === 'acceptance' || docType === 'handover') && contract
+      ? contract.acceptances.find((a) => a.id === subId) || contract.acceptances[0]
+      : undefined;
+  const paymentReqSubDoc =
+    docType === 'paymentRequest' && contract
+      ? contract.paymentRequests.find((p) => p.id === subId) || contract.paymentRequests[0]
+      : undefined;
+  const liquidationSubDoc =
+    docType === 'liquidation' && contract ? contract.liquidation : undefined;
+
+  // Token verification: required when unauthenticated external visitor accesses the portal
+  const effectiveToken =
+    token ||
+    (typeof window !== 'undefined'
+      ? new URLSearchParams(window.location.search).get('token') || undefined
+      : undefined);
+
+  const isInternalAuthorized = Boolean(currentUser);
+  const isTokenValid = Boolean(
+    isInternalAuthorized ||
+      (rootDoc && rootDoc.signToken && effectiveToken && rootDoc.signToken === effectiveToken)
+  );
+
+  // External visitors are strictly locked to PARTY_A; PARTY_B requires authenticated internal user with canSignSeal
+  const canSignAsPartyB = Boolean(currentUser && canSignSeal);
+
+  const [selectedParty, setSelectedParty] = useState<'PARTY_A' | 'PARTY_B'>('PARTY_A');
+  const [signerName, setSignerName] = useState('');
+  const [signerTitle, setSignerTitle] = useState('');
   const [signMethod, setSignMethod] = useState<'draw' | 'auto' | 'upload'>('draw');
-  const [includeRedSeal, setIncludeRedSeal] = useState<boolean>(true);
-
-  const defaultPartyAName =
-    targetQuote?.customerRep || targetContract?.partnerRep || 'Đại diện Khách hàng (Bên A)';
-  const defaultPartyATitle =
-    targetQuote?.customerPosition || targetContract?.partnerPosition || 'Giám đốc';
-
-  const [signerName, setSignerName] = useState<string>(defaultPartyAName);
-  const [signerTitle, setSignerTitle] = useState<string>(defaultPartyATitle);
-  const [uploadedImage, setUploadedImage] = useState<string | null>(null);
-  const [hasDrawnOnCanvas, setHasDrawnOnCanvas] = useState(false);
+  const [includeRedSeal, setIncludeRedSeal] = useState(true);
+  const [agreedTerms, setAgreedTerms] = useState(true);
   const [isDrawing, setIsDrawing] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
-  const [signSuccessBanner, setSignSuccessBanner] = useState<string | null>(null);
-  const [copiedUrl, setCopiedUrl] = useState(false);
+  const [hasDrawnOnCanvas, setHasDrawnOnCanvas] = useState(false);
+  const [uploadedSigDataUrl, setUploadedSigDataUrl] = useState<string>('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [justSigned, setJustSigned] = useState(false);
+  const [copiedLink, setCopiedLink] = useState(false);
+  const [signError, setSignError] = useState<string | null>(null);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Sync default signer name & title when switching between Bên A and Bên B
+  const customerName = isQuoteDoc
+    ? quote?.customerName || 'Khách hàng'
+    : contract?.partnerName || 'Khách hàng';
+  const customerTaxId = isQuoteDoc
+    ? quote?.customerTaxId || 'Đang cập nhật'
+    : contract?.partnerTaxId || 'Đang cập nhật';
+  const customerAddress = isQuoteDoc
+    ? quote?.customerAddress || 'Việt Nam'
+    : contract?.partnerAddress || 'Việt Nam';
+  const customerRep = isQuoteDoc
+    ? quote?.customerRep || customerName
+    : contract?.partnerRep || customerName;
+  const customerPosition = isQuoteDoc
+    ? quote?.customerPosition || 'Giám đốc'
+    : contract?.partnerPosition || 'Giám đốc';
+
   useEffect(() => {
-    if (signingParty === 'PARTY_B') {
+    if (!canSignAsPartyB && selectedParty === 'PARTY_B') {
+      setSelectedParty('PARTY_A');
+    }
+  }, [canSignAsPartyB, selectedParty]);
+
+  useEffect(() => {
+    if (!rootDoc) return;
+    if (selectedParty === 'PARTY_A') {
+      setSignerName(customerRep);
+      setSignerTitle(customerPosition);
+      setIncludeRedSeal(false);
+      if (!canSignAsPartyB && signMethod === 'auto') {
+        setSignMethod('draw');
+      }
+    } else {
       setSignerName(company.representativeName);
       setSignerTitle(company.representativeTitle);
       setIncludeRedSeal(true);
-    } else {
-      setSignerName(
-        targetQuote?.customerRep || targetContract?.partnerRep || 'Đại diện Pháp luật Bên A'
-      );
-      setSignerTitle(
-        targetQuote?.customerPosition || targetContract?.partnerPosition || 'Giám đốc'
-      );
-      setIncludeRedSeal(false);
     }
-  }, [signingParty, targetQuote, targetContract, company]);
+  }, [selectedParty, rootDoc?.id, customerRep, customerPosition, company.representativeName, company.representativeTitle, canSignAsPartyB]);
 
-  // Canvas drawing handlers
-  const startDrawing = (e: React.MouseEvent<HTMLCanvasElement> | React.TouchEvent<HTMLCanvasElement>) => {
+  // Synchronize canvas internal pixel dimensions with clientWidth to prevent pointer offset (Finding #18)
+  const initOrClearCanvas = () => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const rect = canvas.getBoundingClientRect();
+    const width = Math.max(280, Math.floor(rect.width || 340));
+    const height = 140;
+    if (canvas.width !== width || canvas.height !== height) {
+      canvas.width = width;
+      canvas.height = height;
+    }
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.strokeStyle = selectedParty === 'PARTY_B' ? '#dc2626' : '#1d4ed8';
+    ctx.lineWidth = 2.6;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    setHasDrawnOnCanvas(false);
+  };
+
+  useEffect(() => {
+    initOrClearCanvas();
+    const handleResize = () => initOrClearCanvas();
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, [signMethod, selectedParty]);
+
+  const handleUploadSignatureFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setSignError(null);
+    const allowedMime = ['image/png', 'image/jpeg', 'image/webp'];
+    if (!allowedMime.includes(file.type)) {
+      const msg = 'Chỉ chấp nhận ảnh chữ ký định dạng PNG, JPG hoặc WEBP.';
+      setSignError(msg);
+      if (onShowToast) onShowToast(msg, 'error');
+      return;
+    }
+    if (file.size > 100 * 1024) {
+      const msg = 'Dung lượng ảnh chữ ký phải nhỏ hơn 100KB để đảm bảo an toàn lưu trữ.';
+      setSignError(msg);
+      if (onShowToast) onShowToast(msg, 'error');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        setUploadedSigDataUrl(reader.result);
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const getCoordinates = (
+    e: React.MouseEvent<HTMLCanvasElement> | React.TouchEvent<HTMLCanvasElement>,
+    canvas: HTMLCanvasElement
+  ) => {
+    const rect = canvas.getBoundingClientRect();
+    const scaleX = canvas.width / (rect.width || 1);
+    const scaleY = canvas.height / (rect.height || 1);
+    if ('touches' in e) {
+      const touch = e.touches[0] || e.changedTouches[0];
+      return {
+        x: (touch.clientX - rect.left) * scaleX,
+        y: (touch.clientY - rect.top) * scaleY,
+      };
+    }
+    return {
+      x: (e.clientX - rect.left) * scaleX,
+      y: (e.clientY - rect.top) * scaleY,
+    };
+  };
+
+  const startDrawing = (
+    e: React.MouseEvent<HTMLCanvasElement> | React.TouchEvent<HTMLCanvasElement>
+  ) => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
-
-    const rect = canvas.getBoundingClientRect();
-    const clientX = 'touches' in e ? e.touches[0].clientX : e.clientX;
-    const clientY = 'touches' in e ? e.touches[0].clientY : e.clientY;
-
-    ctx.strokeStyle = '#1d4ed8';
-    ctx.lineWidth = 2.8;
+    const { x, y } = getCoordinates(e, canvas);
+    ctx.strokeStyle = selectedParty === 'PARTY_B' ? '#dc2626' : '#1d4ed8';
+    ctx.lineWidth = 2.6;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     ctx.beginPath();
-    ctx.moveTo(clientX - rect.left, clientY - rect.top);
+    ctx.moveTo(x, y);
     setIsDrawing(true);
     setHasDrawnOnCanvas(true);
+    setSignError(null);
   };
 
-  const draw = (e: React.MouseEvent<HTMLCanvasElement> | React.TouchEvent<HTMLCanvasElement>) => {
+  const draw = (
+    e: React.MouseEvent<HTMLCanvasElement> | React.TouchEvent<HTMLCanvasElement>
+  ) => {
     if (!isDrawing) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
-
-    const rect = canvas.getBoundingClientRect();
-    const clientX = 'touches' in e ? e.touches[0].clientX : e.clientX;
-    const clientY = 'touches' in e ? e.touches[0].clientY : e.clientY;
-
-    ctx.lineTo(clientX - rect.left, clientY - rect.top);
+    if ('touches' in e) {
+      e.preventDefault();
+    }
+    const { x, y } = getCoordinates(e, canvas);
+    ctx.lineTo(x, y);
     ctx.stroke();
   };
 
@@ -193,715 +316,974 @@ export const OnlineSigningPortal: React.FC<OnlineSigningPortalProps> = ({
     setIsDrawing(false);
   };
 
-  const clearCanvas = () => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    setHasDrawnOnCanvas(false);
-  };
+  if (isLoadingDoc) {
+    return (
+      <div className="min-h-screen bg-slate-950 text-white flex items-center justify-center p-6">
+        <div className="max-w-md w-full bg-slate-900 border border-slate-800 rounded-2xl p-8 text-center">
+          <div className="w-12 h-12 border-4 border-blue-500 border-t-transparent rounded-full animate-spin mx-auto mb-4" />
+          <h2 className="text-lg font-bold mb-1">Đang tải hồ sơ ký số...</h2>
+          <p className="text-xs text-slate-400">Đang xác thực mã chứng từ và chữ ký bảo mật.</p>
+        </div>
+      </div>
+    );
+  }
 
-  const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setUploadedImage(reader.result);
-      }
-    };
-    reader.readAsDataURL(file);
-  };
-
-  /**
-   * LƯU Ý KỸ THUẬT BẮT BUỘC:
-   * Khi người dùng (đặc biệt là Đại diện Bên B) bấm "Xác nhận ký duyệt" mà chưa vẽ lên khung Canvas,
-   * hệ thống tự động sinh chữ ký số từ họ tên kết hợp đóng dấu đỏ mà KHÔNG báo lỗi chặn;
-   * đồng thời lưu trực tiếp vào Firestore (`setDoc(..., { merge: true })`) để link gửi bên ngoài luôn xác nhận thành công 100%.
-   */
-  const handleConfirmSignature = async () => {
-    setSubmitting(true);
-    setSignSuccessBanner(null);
-
-    try {
-      const effectiveName =
-        signerName.trim() ||
-        (signingParty === 'PARTY_B' ? company.representativeName : defaultPartyAName);
-      const effectiveTitle =
-        signerTitle.trim() ||
-        (signingParty === 'PARTY_B' ? company.representativeTitle : defaultPartyATitle);
-      const useRedSeal = signingParty === 'PARTY_B' ? includeRedSeal : false;
-
-      let finalSignatureDataUrl = '';
-      let usedMethod: 'draw' | 'auto' | 'upload' = signMethod;
-
-      if (signMethod === 'upload' && uploadedImage) {
-        finalSignatureDataUrl = uploadedImage;
-      } else if (signMethod === 'draw' && hasDrawnOnCanvas && canvasRef.current) {
-        // Nếu người dùng có vẽ trên Canvas và không bật đóng dấu đỏ tự động ghép, lấy ảnh Canvas
-        // Nếu là Bên B có bật đóng dấu đỏ, ghép cả nét vẽ Canvas và Con dấu đỏ MIG + Họ tên
-        const drawnPng = canvasRef.current.toDataURL('image/png');
-        if (useRedSeal) {
-          const timestamp = new Date().toLocaleString('vi-VN');
-          const compositeSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="380" height="170" viewBox="0 0 380 170">
-            <g transform="translate(10, 5) scale(0.72)" opacity="0.88">
-              <circle cx="110" cy="110" r="100" fill="none" stroke="#dc2626" stroke-width="5" />
-              <circle cx="110" cy="110" r="92" fill="none" stroke="#dc2626" stroke-width="1.8" />
-              <text x="110" y="42" text-anchor="middle" fill="#dc2626" font-family="Arial" font-size="11" font-weight="bold">${company.sealTextTop}</text>
-              <polygon points="110,64 114,74 124,74 116,80 119,90 110,84 101,90 104,80 96,74 106,74" fill="#dc2626" />
-              <text x="110" y="112" text-anchor="middle" fill="#dc2626" font-family="Arial" font-size="13" font-weight="900">${company.sealTextCenter}</text>
-              <text x="110" y="130" text-anchor="middle" fill="#dc2626" font-family="Arial" font-size="9.5" font-weight="bold">MST: ${company.taxId}</text>
-            </g>
-            <image href="${drawnPng}" x="120" y="10" width="240" height="95" />
-            <text x="240" y="122" text-anchor="middle" fill="#0f172a" font-family="Arial" font-weight="bold" font-size="12.5">${effectiveName}</text>
-            <text x="240" y="138" text-anchor="middle" fill="#475569" font-family="Arial" font-size="10.5">${effectiveTitle}</text>
-            <text x="240" y="156" text-anchor="middle" fill="#047857" font-family="monospace" font-weight="bold" font-size="9.5">✓ Ký số: ${timestamp}</text>
-          </svg>`;
-          finalSignatureDataUrl = `data:image/svg+xml;utf8,${encodeURIComponent(compositeSvg)}`;
-        } else {
-          finalSignatureDataUrl = drawnPng;
-        }
-      } else {
-        // Tự động sinh chữ ký số từ Họ tên kết hợp đóng dấu đỏ mà KHÔNG báo lỗi chặn!
-        usedMethod = 'auto';
-        finalSignatureDataUrl = generateAutoSignatureDataUrl(
-          effectiveName,
-          effectiveTitle,
-          useRedSeal,
-          entityCode
-        );
-      }
-
-      const signatureRecord: DigitalSignatureInfo = {
-        signed: true,
-        signerName: effectiveName,
-        signerTitle: effectiveTitle,
-        signedAt: new Date().toLocaleString('vi-VN'),
-        signatureDataUrl: finalSignatureDataUrl,
-        method: usedMethod,
-        hasRedSeal: useRedSeal
-      };
-
-      // Lưu trực tiếp vào Firestore bằng setDoc(..., { merge: true })
-      if (docType === 'quote' && targetQuote) {
-        const updatedQuote: ERPQuote = {
-          ...targetQuote,
-          status: 'APPROVED',
-          partyASignature: signingParty === 'PARTY_A' ? signatureRecord : targetQuote.partyASignature,
-          partyBSignature: signingParty === 'PARTY_B' ? signatureRecord : targetQuote.partyBSignature,
-          updatedAt: new Date().toISOString()
-        };
-        const cleanQuoteId = String(updatedQuote.id).replace(/[^a-zA-Z0-9_-]/g, '_');
-        await setDoc(
-          doc(db, 'erp_quotes', cleanQuoteId),
-          JSON.parse(JSON.stringify(updatedQuote)),
-          { merge: true }
-        );
-        await onUpdateQuote(updatedQuote);
-        setFetchedQuote(updatedQuote);
-      } else if (targetContract) {
-        let updatedContract: ERPContract = { ...targetContract };
-
-        if (docType === 'contract') {
-          updatedContract = {
-            ...targetContract,
-            partyASignature: signingParty === 'PARTY_A' ? signatureRecord : targetContract.partyASignature,
-            partyBSignature: signingParty === 'PARTY_B' ? signatureRecord : targetContract.partyBSignature,
-            updatedAt: new Date().toISOString()
-          };
-        } else if (docType === 'acceptance' || docType === 'handover') {
-          const updatedAccList = (targetContract.acceptances || []).map((acc, idx) => {
-            if ((subId && acc.id === subId) || (!subId && idx === 0)) {
-              return {
-                ...acc,
-                status: 'SIGNED' as const,
-                partyASignature: signingParty === 'PARTY_A' ? signatureRecord : acc.partyASignature,
-                partyBSignature: signingParty === 'PARTY_B' ? signatureRecord : acc.partyBSignature
-              };
-            }
-            return acc;
-          });
-          updatedContract = {
-            ...targetContract,
-            acceptances: updatedAccList,
-            updatedAt: new Date().toISOString()
-          };
-        } else if (docType === 'paymentRequest') {
-          const updatedPRList = (targetContract.paymentRequests || []).map((pr, idx) => {
-            if ((subId && pr.id === subId) || (!subId && idx === 0)) {
-              return {
-                ...pr,
-                status: 'APPROVED' as const,
-                partyASignature: signingParty === 'PARTY_A' ? signatureRecord : pr.partyASignature,
-                partyBSignature: signingParty === 'PARTY_B' ? signatureRecord : pr.partyBSignature
-              };
-            }
-            return pr;
-          });
-          updatedContract = {
-            ...targetContract,
-            paymentRequests: updatedPRList,
-            updatedAt: new Date().toISOString()
-          };
-        } else if (docType === 'liquidation' && targetContract.liquidation) {
-          updatedContract = {
-            ...targetContract,
-            status: 'liquidated',
-            liquidation: {
-              ...targetContract.liquidation,
-              status: 'LIQUIDATED',
-              partyASignature:
-                signingParty === 'PARTY_A' ? signatureRecord : targetContract.liquidation.partyASignature,
-              partyBSignature:
-                signingParty === 'PARTY_B' ? signatureRecord : targetContract.liquidation.partyBSignature
-            },
-            updatedAt: new Date().toISOString()
-          };
-        }
-
-        const cleanContractId = String(updatedContract.id).replace(/[^a-zA-Z0-9_-]/g, '_');
-        await setDoc(
-          doc(db, 'erp_contracts', cleanContractId),
-          JSON.parse(JSON.stringify(updatedContract)),
-          { merge: true }
-        );
-        await onUpdateContract(updatedContract);
-        setFetchedContract(updatedContract);
-      }
-
-      setSignSuccessBanner(
-        `Đã ký số xác thực thành công với tư cách ${
-          signingParty === 'PARTY_B'
-            ? `Đại diện Bên B (${company.name})`
-            : 'Đại diện Bên A (Khách hàng)'
-        } (${effectiveName}) và đồng bộ thời gian thực lên Firestore!`
-      );
-    } catch (error) {
-      console.error('Online signing error:', error);
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  // Resolve HTML preview and actions for the 6 document types
-  const getDocRenderedInfo = (): {
-    label: string;
-    code: string;
-    html: string;
-    partyASigned: boolean;
-    partyBSigned: boolean;
-    onPrint: () => void;
-    onWord: () => void;
-  } => {
-    if (docType === 'quote' && targetQuote) {
-      const html = buildQuoteHtml(targetQuote);
-      return {
-        label: 'BẢNG BÁO GIÁ KỸ THUẬT & THƯƠNG MẠI',
-        code: targetQuote.code,
-        html,
-        partyASigned: !!targetQuote.partyASignature?.signed,
-        partyBSigned: !!targetQuote.partyBSignature?.signed,
-        onPrint: () => printHtmlDocument(`Báo giá ${targetQuote.code}`, html),
-        onWord: () => exportQuoteToWord(targetQuote)
-      };
-    }
-
-    if (targetContract) {
-      if (docType === 'acceptance' || docType === 'handover') {
-        const acc: ContractAcceptance =
-          (targetContract.acceptances || []).find((a) => a.id === subId) ||
-          targetContract.acceptances?.[0] || {
-            id: 'acc-default',
-            code: `BBNT-01/${targetContract.code}`,
-            type: docType === 'handover' ? 'HANDOVER' : 'ACCEPTANCE',
-            batchNumber: 1,
-            date: new Date().toLocaleDateString('vi-VN'),
-            title: 'Biên bản Nghiệm thu & Bàn giao Thiết bị',
-            location: targetContract.deliveryLocation || targetContract.partnerAddress,
-            items: [
-              {
-                id: '1',
-                name: targetContract.description,
-                unit: 'Gói',
-                contractQty: 1,
-                acceptedQty: 1,
-                serialRange: 'LOT-MIG-2026',
-                qualityResult: 'Đạt 100% OQC'
-              }
-            ],
-            acceptedValue: targetContract.value,
-            notes: 'Đạt tiêu chuẩn kỹ thuật',
-            status: 'SIGNED',
-            partyBSignature: targetContract.partyBSignature
-          };
-        const html = buildAcceptanceHtml(targetContract, acc);
-        return {
-          label:
-            acc.type === 'HANDOVER'
-              ? 'BIÊN BẢN BÀN GIAO THIẾT BỊ & HỒ SƠ'
-              : 'BIÊN BẢN NGHIỆM THU KỸ THUẬT',
-          code: acc.code,
-          html,
-          partyASigned: !!acc.partyASignature?.signed,
-          partyBSigned: !!(acc.partyBSignature?.signed || targetContract.partyBSignature?.signed),
-          onPrint: () => printHtmlDocument(`Biên bản ${acc.code}`, html),
-          onWord: () => exportAcceptanceToWord(targetContract, acc)
-        };
-      }
-
-      if (docType === 'paymentRequest') {
-        const pr: ContractPaymentRequest =
-          (targetContract.paymentRequests || []).find((p) => p.id === subId) ||
-          targetContract.paymentRequests?.[0] || {
-            id: 'pr-default',
-            code: `ĐNTT-01/${targetContract.code}`,
-            batchNumber: 1,
-            date: new Date().toLocaleDateString('vi-VN'),
-            dueDate: '30/10/2026',
-            milestoneName: `Đề nghị thanh toán Hợp đồng ${targetContract.code}`,
-            requestedAmount: targetContract.value - (targetContract.paidAmount || 0),
-            amountInWords: '',
-            supportingDocs: `Hợp đồng số ${targetContract.code}`,
-            bankAccountInfo: `${company.bankAccount} - ${company.bankName}`,
-            status: 'PENDING',
-            partyBSignature: targetContract.partyBSignature
-          };
-        const html = buildPaymentRequestHtml(targetContract, pr);
-        return {
-          label: 'GIẤY ĐỀ NGHỊ THANH TOÁN',
-          code: pr.code,
-          html,
-          partyASigned: !!pr.partyASignature?.signed,
-          partyBSigned: !!(pr.partyBSignature?.signed || targetContract.partyBSignature?.signed),
-          onPrint: () => printHtmlDocument(`Đề nghị thanh toán ${pr.code}`, html),
-          onWord: () => exportPaymentRequestToWord(targetContract, pr)
-        };
-      }
-
-      if (docType === 'liquidation') {
-        const liq: ContractLiquidation = targetContract.liquidation || {
-          id: `liq-${targetContract.id}`,
-          code: `BBTL-2026/${targetContract.code}`,
-          date: new Date().toLocaleDateString('vi-VN'),
-          totalContractValue: targetContract.value,
-          totalAnnexAdjustment: 0,
-          finalContractValue: targetContract.value,
-          paidAmount: targetContract.paidAmount || 0,
-          remainingAmount: Math.max(0, targetContract.value - (targetContract.paidAmount || 0)),
-          paymentTerms: targetContract.paymentTerms,
-          qualityEvaluation: 'Hai bên đã hoàn thành đầy đủ nghĩa vụ theo hợp đồng.',
-          warrantyCommitment: 'Bảo hành 24 tháng theo mã Serial thiết bị.',
-          status: 'LIQUIDATED',
-          partyBSignature: targetContract.partyBSignature
-        };
-        const html = buildLiquidationHtml(targetContract, liq);
-        return {
-          label: 'BIÊN BẢN THANH LÝ HỢP ĐỒNG',
-          code: liq.code,
-          html,
-          partyASigned: !!liq.partyASignature?.signed,
-          partyBSigned: !!(liq.partyBSignature?.signed || targetContract.partyBSignature?.signed),
-          onPrint: () => printHtmlDocument(`Thanh lý ${liq.code}`, html),
-          onWord: () => exportLiquidationToWord(targetContract, liq)
-        };
-      }
-
-      const html = buildContractHtml(targetContract);
-      return {
-        label: 'HỢP ĐỒNG KINH TẾ',
-        code: targetContract.code,
-        html,
-        partyASigned: !!targetContract.partyASignature?.signed,
-        partyBSigned: !!targetContract.partyBSignature?.signed,
-        onPrint: () => printHtmlDocument(`Hợp đồng ${targetContract.code}`, html),
-        onWord: () => exportContractToWord(targetContract)
-      };
-    }
-
-    return {
-      label: 'VĂN BẢN PHÁP LÝ ĐIỆN TỬ MIG',
-      code: docId,
-      html: '<div style="padding:20px;text-align:center;">Đang tải văn bản từ Firestore...</div>',
-      partyASigned: false,
-      partyBSigned: false,
-      onPrint: () => {},
-      onWord: () => {}
-    };
-  };
-
-  const rendered = getDocRenderedInfo();
-  const publicUrl = getPublicSigningUrl(docType, docId, subId);
-
-  const handleCopyPublicUrl = () => {
-    navigator.clipboard.writeText(publicUrl);
-    setCopiedUrl(true);
-    setTimeout(() => setCopiedUrl(false), 3000);
-  };
-
-  return (
-    <div className="min-h-screen bg-slate-100 text-slate-900 pb-16">
-      {/* Top Bar */}
-      <div className="sticky top-0 z-40 bg-slate-900 text-white border-b border-slate-800 px-4 py-3 shadow-md">
-        <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
+  if (!rootDoc) {
+    return (
+      <div className="min-h-screen bg-slate-950 text-white flex items-center justify-center p-6">
+        <div className="max-w-md w-full bg-slate-900 border border-slate-800 rounded-2xl p-8 text-center">
+          <FileSignature className="w-14 h-14 text-amber-400 mx-auto mb-4" />
+          <h2 className="text-xl font-bold mb-2">Không tìm thấy hồ sơ ký số</h2>
+          <p className="text-sm text-slate-400 mb-6">
+            Mã chứng từ <span className="text-white font-mono">{docId}</span> không tồn tại hoặc đã bị thu hồi.
+          </p>
+          {onClose && (
             <button
               onClick={onClose}
-              className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg text-xs font-semibold flex items-center gap-1.5"
+              className="px-5 py-2.5 bg-blue-600 hover:bg-blue-500 text-white rounded-xl font-semibold text-sm"
             >
-              <ArrowLeft className="w-4 h-4" /> Quay lại Hệ thống Quản trị
+              Quay lại hệ thống
             </button>
-            <div>
-              <div className="flex items-center gap-2">
-                <ShieldCheck className="w-4 h-4 text-emerald-400" />
-                <span className="font-bold text-sm">
-                  CỔNG PHÊ DUYỆT & KÝ SỐ TRỰC TUYẾN 2 BÊN • {COMPANY_CONFIG.shortName}
-                </span>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  if (!isTokenValid) {
+    return (
+      <div className="min-h-screen bg-slate-950 text-white flex items-center justify-center p-6">
+        <div className="max-w-md w-full bg-slate-900 border border-rose-500/40 rounded-2xl p-8 text-center">
+          <Lock className="w-14 h-14 text-rose-400 mx-auto mb-4" />
+          <h2 className="text-xl font-bold mb-2">Liên kết ký số không hợp lệ hoặc thiếu Token bảo mật</h2>
+          <p className="text-sm text-slate-400 mb-6">
+            Để đảm bảo an toàn pháp lý, cổng ký số bên ngoài yêu cầu đường dẫn có đính kèm mã xác thực hợp lệ do hệ thống cấp.
+          </p>
+          {onClose && (
+            <button
+              onClick={onClose}
+              className="px-5 py-2.5 bg-slate-800 hover:bg-slate-700 text-white rounded-xl font-semibold text-sm"
+            >
+              Đóng cửa sổ
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  const getActiveSignatures = (): {
+    partyA?: DigitalSignatureInfo;
+    partyB?: DigitalSignatureInfo;
+  } => {
+    if (isQuoteDoc && quote) {
+      return { partyA: quote.partyASignature, partyB: quote.partyBSignature };
+    }
+    if ((docType === 'acceptance' || docType === 'handover') && acceptanceSubDoc) {
+      return { partyA: acceptanceSubDoc.partyASignature, partyB: acceptanceSubDoc.partyBSignature };
+    }
+    if (docType === 'paymentRequest' && paymentReqSubDoc) {
+      return { partyA: paymentReqSubDoc.partyASignature, partyB: paymentReqSubDoc.partyBSignature };
+    }
+    if (docType === 'liquidation' && liquidationSubDoc) {
+      return { partyA: liquidationSubDoc.partyASignature, partyB: liquidationSubDoc.partyBSignature };
+    }
+    return { partyA: contract?.partyASignature, partyB: contract?.partyBSignature };
+  };
+
+  const { partyA: partyASig, partyB: partyBSig } = getActiveSignatures();
+  const isFullySigned = Boolean(partyASig?.signed && partyBSig?.signed);
+
+  const handleConfirmSign = async () => {
+    setSignError(null);
+
+    if (!agreedTerms) {
+      const msg = 'Vui lòng tích xác nhận đồng ý giá trị pháp lý của chữ ký điện tử trước khi ký.';
+      setSignError(msg);
+      if (onShowToast) onShowToast(msg, 'error');
+      return;
+    }
+
+    if (selectedParty === 'PARTY_B' && !canSignAsPartyB) {
+      const msg = 'Chỉ người dùng nội bộ có thẩm quyền ký đóng dấu mới được ký đại diện Bên B.';
+      setSignError(msg);
+      if (onShowToast) onShowToast(msg, 'error');
+      return;
+    }
+
+    const effectiveName =
+      signerName.trim() ||
+      (selectedParty === 'PARTY_B' ? company.representativeName : customerRep);
+    const effectiveTitle =
+      signerTitle.trim() ||
+      (selectedParty === 'PARTY_B' ? company.representativeTitle : customerPosition);
+
+    let finalSignatureUrl = '';
+
+    if (signMethod === 'draw') {
+      if (!hasDrawnOnCanvas || !canvasRef.current) {
+        const msg = 'Vui lòng ký trực tiếp lên khung vẽ chữ ký trước khi bấm xác nhận.';
+        setSignError(msg);
+        if (onShowToast) onShowToast(msg, 'error');
+        return;
+      }
+      finalSignatureUrl = canvasRef.current.toDataURL('image/png');
+    } else if (signMethod === 'upload') {
+      if (!uploadedSigDataUrl) {
+        const msg = 'Vui lòng tải lên hình ảnh chữ ký hợp lệ (< 100KB) trước khi bấm xác nhận.';
+        setSignError(msg);
+        if (onShowToast) onShowToast(msg, 'error');
+        return;
+      }
+      finalSignatureUrl = uploadedSigDataUrl;
+    } else if (signMethod === 'auto') {
+      if (!canSignAsPartyB && selectedParty === 'PARTY_A') {
+        const msg = 'Khách hàng ký đối ngoại (Bên A) bắt buộc ký tay trên màn hình cảm ứng hoặc tải ảnh chữ ký thật.';
+        setSignError(msg);
+        if (onShowToast) onShowToast(msg, 'error');
+        return;
+      }
+      finalSignatureUrl = generateAutoSignatureDataUrl(
+        effectiveName,
+        effectiveTitle,
+        selectedParty === 'PARTY_B' && includeRedSeal,
+        entity
+      );
+    }
+
+    // If Party B internal authorized user drew/uploaded signature and chose red seal, embed seal safely with strict escaping
+    if (selectedParty === 'PARTY_B' && canSignAsPartyB && includeRedSeal && signMethod !== 'auto') {
+      const sealSvg = generateRedSealSvgString(entity);
+      const safeName = escapeHtmlStrict(effectiveName);
+      const safeTitle = escapeHtmlStrict(effectiveTitle);
+      const compositeSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="340" height="150" viewBox="0 0 340 150">
+        <g transform="translate(8, 5) scale(0.65)">
+          ${sealSvg.replace(/<svg[^>]*>|<\/svg>/g, '')}
+        </g>
+        <image href="${finalSignatureUrl}" x="105" y="15" width="225" height="95" preserveAspectRatio="xMidYMid meet" />
+        <text x="215" y="128" text-anchor="middle" font-family="Arial, sans-serif" font-size="11" font-weight="bold" fill="#b91c1c">${safeName}</text>
+        <text x="215" y="142" text-anchor="middle" font-family="Arial, sans-serif" font-size="9" fill="#475569">${safeTitle}</text>
+      </svg>`;
+      finalSignatureUrl = `data:image/svg+xml;utf8,${encodeURIComponent(compositeSvg)}`;
+    }
+
+    const sigObj: DigitalSignatureInfo = {
+      signed: true,
+      signerName: effectiveName,
+      signerTitle: effectiveTitle,
+      signedAt: new Date().toLocaleString('vi-VN'),
+      signatureDataUrl: finalSignatureUrl,
+      method: signMethod,
+      hasRedSeal: selectedParty === 'PARTY_B' && includeRedSeal,
+      ipOrDevice: isInternalAuthorized ? 'MIG Internal PKI' : 'External Verified Token',
+    };
+
+    setIsSubmitting(true);
+    try {
+      if (isQuoteDoc && quote) {
+        const updatedQuote: ERPQuote = {
+          ...quote,
+          partyASignature: selectedParty === 'PARTY_A' ? sigObj : quote.partyASignature,
+          partyBSignature: selectedParty === 'PARTY_B' ? sigObj : quote.partyBSignature,
+          status:
+            selectedParty === 'PARTY_A' && quote.status === 'SENT'
+              ? 'ACCEPTED'
+              : quote.status === 'DRAFT' && selectedParty === 'PARTY_B'
+              ? 'APPROVED'
+              : quote.status,
+          updatedAt: new Date().toISOString(),
+        };
+        await upsertQuote(updatedQuote);
+        if (fetchedQuote) setFetchedQuote(updatedQuote);
+      } else if (contract) {
+        let updatedContract: ERPContract = { ...contract, updatedAt: new Date().toISOString() };
+        if (docType === 'acceptance' || docType === 'handover') {
+          updatedContract.acceptances = contract.acceptances.map((a) => {
+            if (acceptanceSubDoc && a.id === acceptanceSubDoc.id) {
+              const nextA = selectedParty === 'PARTY_A' ? sigObj : a.partyASignature;
+              const nextB = selectedParty === 'PARTY_B' ? sigObj : a.partyBSignature;
+              return {
+                ...a,
+                partyASignature: nextA,
+                partyBSignature: nextB,
+                status: nextA?.signed && nextB?.signed ? 'SIGNED' : a.status,
+              };
+            }
+            return a;
+          });
+        } else if (docType === 'paymentRequest') {
+          updatedContract.paymentRequests = contract.paymentRequests.map((p) => {
+            if (paymentReqSubDoc && p.id === paymentReqSubDoc.id) {
+              const nextA = selectedParty === 'PARTY_A' ? sigObj : p.partyASignature;
+              const nextB = selectedParty === 'PARTY_B' ? sigObj : p.partyBSignature;
+              return {
+                ...p,
+                partyASignature: nextA,
+                partyBSignature: nextB,
+                status: nextB?.signed && p.status === 'PENDING' ? 'APPROVED' : p.status,
+              };
+            }
+            return p;
+          });
+        } else if (docType === 'liquidation' && contract.liquidation) {
+          const nextA =
+            selectedParty === 'PARTY_A' ? sigObj : contract.liquidation.partyASignature;
+          const nextB =
+            selectedParty === 'PARTY_B' ? sigObj : contract.liquidation.partyBSignature;
+          updatedContract.liquidation = {
+            ...contract.liquidation,
+            partyASignature: nextA,
+            partyBSignature: nextB,
+            status: nextA?.signed && nextB?.signed ? 'LIQUIDATED' : contract.liquidation.status,
+          };
+        } else {
+          updatedContract.partyASignature =
+            selectedParty === 'PARTY_A' ? sigObj : contract.partyASignature;
+          updatedContract.partyBSignature =
+            selectedParty === 'PARTY_B' ? sigObj : contract.partyBSignature;
+        }
+        await upsertContract(updatedContract);
+        if (fetchedContract) setFetchedContract(updatedContract);
+      }
+
+      setJustSigned(true);
+      if (onShowToast) {
+        onShowToast(
+          `Đã ký số thành công (${selectedParty === 'PARTY_A' ? 'Đại diện Bên A - Khách hàng' : 'Đại diện Bên B - ' + company.shortName})!`,
+          'success'
+        );
+      }
+    } catch (err: any) {
+      const msg =
+        err?.message ||
+        'Không thể lưu chữ ký điện tử lên hệ thống. Vui lòng kiểm tra kết nối hoặc quyền truy cập.';
+      setSignError(msg);
+      if (onShowToast) onShowToast(msg, 'error');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const publicUrl = getPublicSigningUrl(docType, rootDoc.id, subId);
+
+  const handleCopyPublicLink = () => {
+    navigator.clipboard.writeText(publicUrl);
+    setCopiedLink(true);
+    if (onShowToast) {
+      onShowToast('Đã sao chép đường link Ký số Online bảo mật để gửi cho Khách hàng!', 'info');
+    }
+    setTimeout(() => setCopiedLink(false), 2500);
+  };
+
+  const handlePrintCurrentDoc = () => {
+    if (isQuoteDoc && quote) return printQuoteA4(quote);
+    if (!contract) return;
+    if ((docType === 'acceptance' || docType === 'handover') && acceptanceSubDoc) {
+      return printAcceptanceA4(contract, acceptanceSubDoc);
+    }
+    if (docType === 'paymentRequest' && paymentReqSubDoc) {
+      return printPaymentRequestA4(contract, paymentReqSubDoc);
+    }
+    if (docType === 'liquidation' && liquidationSubDoc) {
+      return printLiquidationA4(contract, liquidationSubDoc);
+    }
+    return printContractA4(contract);
+  };
+
+  const handleExportWordCurrentDoc = () => {
+    if (isQuoteDoc && quote) return exportQuoteToWord(quote);
+    if (!contract) return;
+    if ((docType === 'acceptance' || docType === 'handover') && acceptanceSubDoc) {
+      return exportAcceptanceToWord(contract, acceptanceSubDoc);
+    }
+    if (docType === 'paymentRequest' && paymentReqSubDoc) {
+      return exportPaymentRequestToWord(contract, paymentReqSubDoc);
+    }
+    if (docType === 'liquidation' && liquidationSubDoc) {
+      return exportLiquidationToWord(contract, liquidationSubDoc);
+    }
+    return exportContractToWord(contract);
+  };
+
+  const totalAmountDisplay = isQuoteDoc
+    ? quote?.totalAmount || 0
+    : docType === 'acceptance' || docType === 'handover'
+    ? acceptanceSubDoc?.acceptedValue || contract?.value || 0
+    : docType === 'paymentRequest'
+    ? paymentReqSubDoc?.requestedAmount || contract?.value || 0
+    : docType === 'liquidation'
+    ? liquidationSubDoc?.finalContractValue || contract?.value || 0
+    : contract?.value || 0;
+
+  const displayItems = isQuoteDoc ? quote?.items || [] : contract?.items || [];
+
+  return (
+    <div className="min-h-screen bg-slate-950 text-slate-100 pb-16">
+      {/* Top Action Bar */}
+      <div className="sticky top-0 z-30 bg-slate-900/95 backdrop-blur-md border-b border-slate-800 px-4 lg:px-8 py-3.5">
+        <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            {onClose && (
+              <button
+                onClick={onClose}
+                className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold transition"
+              >
+                <ArrowLeft className="w-4 h-4" />
+                Quay lại ERP
+              </button>
+            )}
+            <div className="flex items-center gap-2.5">
+              <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-blue-600 to-indigo-600 flex items-center justify-center shadow-lg shadow-blue-600/20">
+                <FileSignature className="w-5 h-5 text-white" />
               </div>
-              <div className="text-[11px] text-slate-400">
-                Loại văn bản: <strong className="text-blue-300">{rendered.label}</strong> • Số hiệu:{' '}
-                <span className="font-mono text-white">{rendered.code}</span>
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="text-sm font-bold text-white">
+                    CỔNG KÝ SỐ ĐIỆN TỬ & ĐÓNG DẤU PHÁP LÝ ONLINE
+                  </span>
+                  <span className="px-2 py-0.5 text-[10px] font-bold uppercase rounded-full bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
+                    e-Signature PKI Verified
+                  </span>
+                </div>
+                <p className="text-xs text-slate-400">
+                  {company.name} • Mã hồ sơ:{' '}
+                  <span className="text-blue-400 font-mono font-semibold">{rootDoc.code}</span>
+                </p>
               </div>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
+            {isInternalAuthorized && (
+              <button
+                onClick={handleCopyPublicLink}
+                className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-slate-200 transition"
+              >
+                {copiedLink ? (
+                  <>
+                    <Check className="w-3.5 h-3.5 text-emerald-400" />
+                    <span className="text-emerald-400">Đã chép Link gửi Khách</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="w-3.5 h-3.5 text-blue-400" />
+                    <span>Sao chép Link gửi Khách ký</span>
+                  </>
+                )}
+              </button>
+            )}
+
             <button
-              onClick={handleCopyPublicUrl}
-              className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-blue-300 border border-blue-500/30 rounded-lg text-xs font-semibold flex items-center gap-1.5"
+              onClick={handleExportWordCurrentDoc}
+              className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600/20 hover:bg-indigo-600/30 border border-indigo-500/40 text-xs font-semibold text-indigo-300 transition"
             >
-              <Copy className="w-3.5 h-3.5" />
-              {copiedUrl ? 'Đã sao chép Link gửi Đối tác!' : 'Copy Link Ký Công Khai'}
+              <FileText className="w-3.5 h-3.5" />
+              Tải bản Word (.doc)
             </button>
+
             <button
-              onClick={rendered.onPrint}
-              className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-white rounded-lg text-xs font-bold flex items-center gap-1.5"
+              onClick={handlePrintCurrentDoc}
+              className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-xs font-bold text-white shadow-lg shadow-blue-600/25 transition"
             >
-              <Printer className="w-3.5 h-3.5" /> In Chuẩn A4
-            </button>
-            <button
-              onClick={rendered.onWord}
-              className="px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-bold flex items-center gap-1.5"
-            >
-              <FileDown className="w-3.5 h-3.5" /> Xuất Word (.doc)
+              <Printer className="w-3.5 h-3.5" />
+              In / Xuất PDF Ký Số
             </button>
           </div>
         </div>
       </div>
 
       {/* Main Content */}
-      <div className="max-w-7xl mx-auto px-4 pt-6 grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* Left: A4 Document Preview */}
-        <div className="lg:col-span-7 xl:col-span-8 space-y-4">
-          {/* Status Strip */}
-          <div className="bg-white p-4 rounded-xl border border-slate-200 flex flex-wrap items-center justify-between gap-3 text-xs">
-            <div className="flex items-center gap-4">
-              <div className="flex items-center gap-1.5">
-                <CheckCircle2
-                  className={`w-4 h-4 ${
-                    rendered.partyASigned ? 'text-emerald-600' : 'text-slate-300'
-                  }`}
-                />
-                <span>
-                  Đại diện Bên A (Khách hàng):{' '}
-                  <strong className={rendered.partyASigned ? 'text-emerald-700' : 'text-amber-600'}>
-                    {rendered.partyASigned ? 'Đã ký số xác thực' : 'Chờ ký duyệt'}
-                  </strong>
-                </span>
+      <div className="max-w-7xl mx-auto px-4 lg:px-8 pt-6 grid grid-cols-1 lg:grid-cols-12 gap-6">
+        {/* Left Column: Real-time A4 Legal Document Preview (7 cols) */}
+        <div className="lg:col-span-7 space-y-4">
+          <div className="bg-white text-slate-900 rounded-2xl shadow-2xl border border-slate-200 p-6 sm:p-10 font-serif">
+            {/* National Motto & Company Header */}
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 pb-4 border-b-2 border-slate-900">
+              <div className="sm:col-span-6 text-xs space-y-0.5 font-sans">
+                <p className="font-extrabold text-blue-900 text-sm uppercase">{company.upperName}</p>
+                <p className="text-slate-600">MST: {company.taxId}</p>
+                <p className="text-slate-600">Đ/c: {company.address}</p>
+                <p className="text-slate-600">
+                  Hotline: {company.hotline} | Web: {company.website}
+                </p>
               </div>
-
-              <span className="text-slate-300">|</span>
-
-              <div className="flex items-center gap-1.5">
-                <CheckCircle2
-                  className={`w-4 h-4 ${
-                    rendered.partyBSigned ? 'text-emerald-600' : 'text-slate-300'
-                  }`}
-                />
-                <span>
-                  Đại diện Bên B ({company.shortName}):{' '}
-                  <strong className={rendered.partyBSigned ? 'text-emerald-700' : 'text-amber-600'}>
-                    {rendered.partyBSigned ? 'Đã ký & đóng dấu đỏ' : 'Chờ ký duyệt'}
-                  </strong>
-                </span>
+              <div className="sm:col-span-6 text-center sm:text-right text-xs space-y-0.5">
+                <p className="font-bold uppercase tracking-tight">
+                  CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM
+                </p>
+                <p className="font-bold underline">Độc lập - Tự do - Hạnh phúc</p>
+                <p className="italic text-slate-600 pt-1">
+                  Hà Nội, ngày {new Date().getDate()} tháng {new Date().getMonth() + 1} năm{' '}
+                  {new Date().getFullYear()}
+                </p>
               </div>
             </div>
 
-            <span className="font-mono text-[11px] text-slate-500">
-              Đồng bộ Firestore Realtime
-            </span>
-          </div>
-
-          {signSuccessBanner && (
-            <div className="p-4 bg-emerald-900 text-white rounded-xl border border-emerald-600 flex items-center gap-3 text-xs font-medium shadow-md">
-              <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />
-              <span>{signSuccessBanner}</span>
-            </div>
-          )}
-
-          {loadingRemote ? (
-            <div className="bg-white p-12 rounded-xl border border-slate-200 text-center text-sm text-slate-500">
-              Đang tải dữ liệu văn bản từ đám mây Firestore...
-            </div>
-          ) : (
-            <div className="bg-white p-6 sm:p-10 rounded-xl border border-slate-300 shadow-sm overflow-x-auto text-slate-900">
-              <div dangerouslySetInnerHTML={{ __html: rendered.html }} />
-            </div>
-          )}
-        </div>
-
-        {/* Right: 2-Party Interactive Signing Console */}
-        <div className="lg:col-span-5 xl:col-span-4 space-y-4">
-          <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-xs space-y-5 sticky top-20">
-            <div className="border-b border-slate-200 pb-3">
-              <h3 className="text-sm font-bold text-slate-900">
-                Bảng Điều Khiển Ký Số Pháp Lý 2 Bên
-              </h3>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Chọn tư cách ký (Bên A hoặc Bên B) và phương thức chữ ký số.
+            {/* Document Title */}
+            <div className="text-center my-6">
+              <h1 className="text-xl sm:text-2xl font-extrabold uppercase tracking-wide text-blue-950">
+                {docType === 'quote'
+                  ? 'BẢNG BÁO GIÁ KIÊM XÁC NHẬN ĐẶT HÀNG ĐIỆN TỬ'
+                  : docType === 'acceptance'
+                  ? acceptanceSubDoc?.title || 'BIÊN BẢN NGHIỆM THU KỸ THUẬT'
+                  : docType === 'handover'
+                  ? acceptanceSubDoc?.title || 'BIÊN BẢN BÀN GIAO THIẾT BỊ'
+                  : docType === 'paymentRequest'
+                  ? 'GIẤY ĐỀ NGHỊ THANH TOÁN'
+                  : docType === 'liquidation'
+                  ? 'BIÊN BẢN THANH LÝ HỢP ĐỒNG KINH TẾ'
+                  : contract?.description || 'HỢP ĐỒNG KINH TẾ CUNG CẤP THIẾT BỊ & GIẢI PHÁP'}
+              </h1>
+              <p className="text-xs font-sans font-bold text-slate-600 mt-1">
+                Số chứng từ: <span className="text-red-700">{rootDoc.code}</span> • Trạng thái:{' '}
+                <span className="text-emerald-700 uppercase">{rootDoc.status}</span>
               </p>
             </div>
 
-            {/* Step 1: Select Signing Role (Party A vs Party B) */}
-            <div className="space-y-2">
-              <label className="block text-xs font-bold text-slate-700">
-                1. Chọn Tư Cách Đại Diện Ký Duyệt:
-              </label>
-              <div className="grid grid-cols-2 gap-2 p-1 bg-slate-100 rounded-xl">
-                <button
-                  type="button"
-                  onClick={() => setSigningParty('PARTY_A')}
-                  className={`py-2.5 px-3 rounded-lg text-xs font-bold transition-all text-left ${
-                    signingParty === 'PARTY_A'
-                      ? 'bg-white text-blue-700 shadow-xs border border-blue-200'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  <div>Đại diện Bên A</div>
-                  <div className="text-[10px] font-normal text-slate-500 truncate">
-                    Khách hàng / Đối tác
-                  </div>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setSigningParty('PARTY_B')}
-                  className={`py-2.5 px-3 rounded-lg text-xs font-bold transition-all text-left ${
-                    signingParty === 'PARTY_B'
-                      ? 'bg-white text-red-700 shadow-xs border border-red-200'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  <div>Đại diện Bên B</div>
-                  <div className="text-[10px] font-normal text-slate-500 truncate">
-                    {company.name}
-                  </div>
-                </button>
+            {/* Parties Info */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 bg-slate-50 p-4 rounded-xl border border-slate-200 text-xs font-sans mb-6">
+              <div className="space-y-1">
+                <p className="font-extrabold text-blue-900 uppercase">
+                  BÊN A (BÊN MUA / KHÁCH HÀNG):
+                </p>
+                <p className="font-bold text-slate-900">{customerName}</p>
+                <p className="text-slate-600">Mã số thuế: {customerTaxId}</p>
+                <p className="text-slate-600">Địa chỉ: {customerAddress}</p>
+                <p className="text-slate-700">
+                  Đại diện:{' '}
+                  <strong>{partyASig?.signerName || customerRep}</strong> (
+                  {partyASig?.signerTitle || customerPosition})
+                </p>
+              </div>
+              <div className="space-y-1">
+                <p className="font-extrabold text-red-800 uppercase">
+                  BÊN B (ĐƠN VỊ CUNG CẤP - {company.shortName}):
+                </p>
+                <p className="font-bold text-slate-900">{company.name}</p>
+                <p className="text-slate-600">Mã số thuế: {company.taxId}</p>
+                <p className="text-slate-600">
+                  Tài khoản: {company.bankAccount} - {company.bankName}
+                </p>
+                <p className="text-slate-700">
+                  Đại diện: <strong>{partyBSig?.signerName || company.representativeName}</strong> (
+                  {partyBSig?.signerTitle || company.representativeTitle})
+                </p>
               </div>
             </div>
 
-            {/* Step 2: Signer Full Name & Position */}
-            <div className="grid grid-cols-1 gap-3 text-xs">
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">
-                  Họ và tên người ký ({signingParty === 'PARTY_B' ? 'Bên B - MIG' : 'Bên A'}):
-                </label>
-                <input
-                  type="text"
-                  value={signerName}
-                  onChange={(e) => setSignerName(e.target.value)}
-                  placeholder="Nhập họ và tên người đại diện..."
-                  className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg font-bold text-slate-900"
-                />
-              </div>
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">
-                  Chức vụ pháp lý:
-                </label>
-                <input
-                  type="text"
-                  value={signerTitle}
-                  onChange={(e) => setSignerTitle(e.target.value)}
-                  placeholder="Tổng Giám đốc / Giám đốc..."
-                  className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg text-slate-800"
-                />
-              </div>
-            </div>
-
-            {/* Red Seal Option for Party B (MIG) */}
-            {signingParty === 'PARTY_B' && (
-              <div className="p-3.5 bg-red-50/80 rounded-xl border border-red-200 space-y-2 text-xs">
-                <label className="flex items-center justify-between cursor-pointer">
-                  <span className="font-bold text-red-900 flex items-center gap-1.5">
-                    <Stamp className="w-4 h-4 text-red-600" />
-                    Đóng dấu đỏ pháp nhân {company.shortName} (SVG)
-                  </span>
-                  <input
-                    type="checkbox"
-                    checked={includeRedSeal}
-                    onChange={(e) => setIncludeRedSeal(e.target.checked)}
-                    className="rounded text-red-600 w-4 h-4"
-                  />
-                </label>
-                {includeRedSeal && (
-                  <div className="flex items-center gap-3 pt-1">
-                    <div
-                      className="w-16 h-16 shrink-0"
-                      dangerouslySetInnerHTML={{ __html: generateRedSealSvgString(entityCode) }}
-                    />
-                    <div className="text-[11px] text-red-800 leading-relaxed">
-                      Tự động đóng dấu tròn pháp nhân <strong>{company.upperName}</strong> (MST:{' '}
-                      <strong>{company.taxId}</strong>) lên chữ ký của <strong>{signerName}</strong>.
-                    </div>
-                  </div>
-                )}
+            {/* Items Table */}
+            {displayItems.length > 0 && (
+              <div className="overflow-x-auto mb-5 font-sans">
+                <table className="w-full text-xs border-collapse border border-slate-300">
+                  <thead>
+                    <tr className="bg-slate-900 text-white">
+                      <th className="border border-slate-300 px-2.5 py-2 text-center w-10">STT</th>
+                      <th className="border border-slate-300 px-3 py-2 text-left">
+                        Hạng mục Thiết bị / Giải pháp kỹ thuật
+                      </th>
+                      <th className="border border-slate-300 px-2.5 py-2 text-center w-16">ĐVT</th>
+                      <th className="border border-slate-300 px-2.5 py-2 text-center w-16">SL</th>
+                      <th className="border border-slate-300 px-3 py-2 text-right w-28">Đơn giá</th>
+                      <th className="border border-slate-300 px-3 py-2 text-right w-32">
+                        Thành tiền
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {displayItems.map((item, idx) => (
+                      <tr key={item.id || idx} className="border-b border-slate-200">
+                        <td className="border border-slate-300 px-2.5 py-2 text-center font-semibold">
+                          {idx + 1}
+                        </td>
+                        <td className="border border-slate-300 px-3 py-2">
+                          <div className="font-bold text-slate-900">{item.description}</div>
+                          <div className="text-[11px] text-slate-600">
+                            Mã: {item.itemCode} | {item.category}
+                            {item.warrantyMonths ? ` | BH: ${item.warrantyMonths} tháng` : ''}
+                          </div>
+                        </td>
+                        <td className="border border-slate-300 px-2.5 py-2 text-center">
+                          {item.unit}
+                        </td>
+                        <td className="border border-slate-300 px-2.5 py-2 text-center font-bold">
+                          {item.quantity}
+                        </td>
+                        <td className="border border-slate-300 px-3 py-2 text-right">
+                          {Number(item.unitPrice || 0).toLocaleString('vi-VN')} đ
+                        </td>
+                        <td className="border border-slate-300 px-3 py-2 text-right font-bold text-slate-900">
+                          {Number(item.amount || 0).toLocaleString('vi-VN')} đ
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
             )}
 
-            {/* Step 3: 3 Signing Methods */}
-            <div className="space-y-2">
-              <label className="block text-xs font-bold text-slate-700">
-                2. Chọn Phương Thức Chữ Ký Số:
+            {/* Financial Summary */}
+            <div className="bg-slate-100 rounded-xl p-4 border border-slate-300 font-sans text-xs space-y-1.5 mb-6">
+              {isQuoteDoc && quote && (
+                <>
+                  <div className="flex justify-between text-slate-700">
+                    <span>Cộng tiền hàng (trước thuế):</span>
+                    <span className="font-semibold">
+                      {Number(quote.subtotal || 0).toLocaleString('vi-VN')} đ
+                    </span>
+                  </div>
+                  <div className="flex justify-between text-slate-700">
+                    <span>Thuế GTGT (VAT {quote.vatRate}%):</span>
+                    <span className="font-semibold">
+                      {Number(quote.vatAmount || 0).toLocaleString('vi-VN')} đ
+                    </span>
+                  </div>
+                </>
+              )}
+              <div className="flex justify-between text-sm font-extrabold text-blue-950 pt-1.5 border-t border-slate-300">
+                <span>TỔNG GIÁ TRỊ CHỨNG TỪ:</span>
+                <span className="text-red-700">
+                  {Number(totalAmountDisplay || 0).toLocaleString('vi-VN')} VNĐ
+                </span>
+              </div>
+              <p className="italic text-slate-700 pt-1">
+                Bằng chữ: <strong>{numberToVietnameseWords(totalAmountDisplay)}</strong>
+              </p>
+            </div>
+
+            {/* Dual Electronic Signature Box on Document */}
+            <div className="grid grid-cols-2 gap-6 pt-4 border-t-2 border-slate-800 font-sans text-center">
+              {/* Party A Box */}
+              <div className="p-4 rounded-xl border border-dashed border-slate-300 bg-slate-50/70 flex flex-col justify-between min-h-[220px]">
+                <div>
+                  <p className="text-xs font-extrabold uppercase text-blue-950">
+                    ĐẠI DIỆN BÊN A (KHÁCH HÀNG)
+                  </p>
+                  <p className="text-[11px] text-slate-500 italic">
+                    (Xác nhận đồng ý đặt hàng & điều khoản)
+                  </p>
+                </div>
+
+                {partyASig?.signed ? (
+                  <div className="my-2 flex flex-col items-center">
+                    <div className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold mb-1 flex items-center gap-1">
+                      <CheckCircle2 className="w-3 h-3" /> ĐÃ KÝ SỐ XÁC THỰC (BÊN A)
+                    </div>
+                    <img
+                      src={partyASig.signatureDataUrl}
+                      alt="Chữ ký Bên A"
+                      className="max-h-24 object-contain my-1"
+                    />
+                    <p className="text-xs font-bold text-blue-950 mt-1">{partyASig.signerName}</p>
+                    <p className="text-[11px] text-slate-600">{partyASig.signerTitle}</p>
+                    <p className="text-[10px] text-slate-400 mt-0.5">
+                      Ký lúc: {partyASig.signedAt}
+                    </p>
+                  </div>
+                ) : (
+                  <div className="my-6 text-slate-400 text-xs italic">
+                    Chưa có chữ ký điện tử Bên A
+                    <br />
+                    <span className="text-[11px] text-blue-600 font-semibold not-italic">
+                      → Chọn "Ký đại diện Bên A" ở cột phải
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              {/* Party B Box */}
+              <div className="p-4 rounded-xl border border-dashed border-slate-300 bg-slate-50/70 flex flex-col justify-between min-h-[220px]">
+                <div>
+                  <p className="text-xs font-extrabold uppercase text-red-800">
+                    ĐẠI DIỆN BÊN B ({company.shortName})
+                  </p>
+                  <p className="text-[11px] text-slate-500 italic">
+                    (Ký số pháp nhân & đóng dấu đỏ công ty)
+                  </p>
+                </div>
+
+                {partyBSig?.signed ? (
+                  <div className="my-2 flex flex-col items-center">
+                    <div className="px-2.5 py-0.5 rounded-full bg-red-100 text-red-800 text-[10px] font-bold mb-1 flex items-center gap-1">
+                      <ShieldCheck className="w-3 h-3" /> ĐÃ KÝ SỐ & ĐÓNG DẤU ĐỎ (BÊN B)
+                    </div>
+                    <img
+                      src={partyBSig.signatureDataUrl}
+                      alt="Chữ ký & Dấu đỏ Bên B"
+                      className="max-h-28 object-contain my-1"
+                    />
+                    <p className="text-xs font-bold text-red-800 mt-1">{partyBSig.signerName}</p>
+                    <p className="text-[11px] text-slate-600">{partyBSig.signerTitle}</p>
+                    <p className="text-[10px] text-slate-400 mt-0.5">
+                      Ký lúc: {partyBSig.signedAt}
+                    </p>
+                  </div>
+                ) : (
+                  <div className="my-6 text-slate-400 text-xs italic">
+                    Chưa đóng dấu ký số Bên B
+                    <br />
+                    <span className="text-[11px] text-red-600 font-semibold not-italic">
+                      {canSignAsPartyB
+                        ? '→ Chọn "Ký & Đóng dấu Bên B" ở cột phải'
+                        : '(Chờ Ban Giám đốc MIG ký duyệt nội bộ)'}
+                    </span>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Right Column: Interactive Signing Pad & Controls (5 cols) */}
+        <div className="lg:col-span-5 space-y-5">
+          {/* Status Banner */}
+          <div
+            className={`p-4 rounded-2xl border ${
+              isFullySigned
+                ? 'bg-emerald-950/50 border-emerald-500/40 text-emerald-200'
+                : 'bg-blue-950/40 border-blue-500/30 text-blue-200'
+            }`}
+          >
+            <div className="flex items-start gap-3">
+              <div
+                className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
+                  isFullySigned ? 'bg-emerald-500/20 text-emerald-400' : 'bg-blue-500/20 text-blue-400'
+                }`}
+              >
+                {isFullySigned ? (
+                  <CheckCircle2 className="w-6 h-6" />
+                ) : (
+                  <ShieldCheck className="w-6 h-6" />
+                )}
+              </div>
+              <div className="text-xs space-y-1">
+                <p className="font-bold text-sm text-white">
+                  {isFullySigned
+                    ? 'Hồ sơ đã hoàn tất chữ ký điện tử của cả 2 bên (Bên A & Bên B)'
+                    : 'Hướng dẫn ký số trực tuyến bảo mật'}
+                </p>
+                <p className="text-slate-300 leading-relaxed">
+                  {isFullySigned
+                    ? 'Chứng từ đã có đầy đủ chữ ký số song phương. Bạn có thể bấm "In / Xuất PDF Ký Số" hoặc "Tải bản Word (.doc)" ngay phía trên.'
+                    : canSignAsPartyB
+                    ? 'Tài khoản nội bộ có thẩm quyền: Bạn có thể chọn vai trò Bên A hoặc Bên B (đóng dấu đỏ pháp nhân) để thực hiện ký số.'
+                    : 'Cổng ký số dành cho Khách hàng (Bên A): Vui lòng kiểm tra nội dung chứng từ, vẽ chữ ký tay hoặc tải ảnh chữ ký và bấm xác nhận.'}
+                </p>
+              </div>
+            </div>
+          </div>
+
+          {signError && (
+            <div className="p-3.5 rounded-xl bg-rose-950/70 border border-rose-500/50 text-rose-200 text-xs flex items-start gap-2.5">
+              <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+              <span>{signError}</span>
+            </div>
+          )}
+
+          {/* Signing Box */}
+          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-5 shadow-xl">
+            <div>
+              <label className="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-2.5">
+                1. Chọn tư cách pháp nhân ký duyệt
               </label>
-              <div className="grid grid-cols-3 gap-1.5 p-1 bg-slate-100 rounded-xl text-xs">
+              <div className="grid grid-cols-2 gap-3">
                 <button
                   type="button"
-                  onClick={() => setSignMethod('draw')}
-                  className={`py-2 px-2 rounded-lg font-semibold flex items-center justify-center gap-1 transition-all ${
-                    signMethod === 'draw'
-                      ? 'bg-white text-slate-900 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
+                  onClick={() => setSelectedParty('PARTY_A')}
+                  className={`p-3.5 rounded-xl border text-left transition flex flex-col gap-1 ${
+                    selectedParty === 'PARTY_A'
+                      ? 'bg-blue-600/20 border-blue-500 text-white shadow-lg shadow-blue-600/10'
+                      : 'bg-slate-800/60 border-slate-700 text-slate-400 hover:text-slate-200'
                   }`}
                 >
-                  <PenTool className="w-3.5 h-3.5" /> Vẽ tay
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-extrabold uppercase text-blue-400">
+                      BÊN A (KHÁCH HÀNG)
+                    </span>
+                    {partyASig?.signed && <CheckCircle2 className="w-4 h-4 text-emerald-400" />}
+                  </div>
+                  <span className="text-xs font-semibold truncate">{customerName}</span>
+                  <span className="text-[10px] text-slate-400">
+                    {partyASig?.signed ? 'Đã ký (Có thể ký cập nhật lại)' : 'Chưa ký xác nhận'}
+                  </span>
                 </button>
+
                 <button
                   type="button"
-                  onClick={() => setSignMethod('auto')}
-                  className={`py-2 px-2 rounded-lg font-semibold flex items-center justify-center gap-1 transition-all ${
-                    signMethod === 'auto'
-                      ? 'bg-white text-slate-900 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
+                  disabled={!canSignAsPartyB}
+                  onClick={() => canSignAsPartyB && setSelectedParty('PARTY_B')}
+                  className={`p-3.5 rounded-xl border text-left transition flex flex-col gap-1 ${
+                    !canSignAsPartyB
+                      ? 'bg-slate-900/40 border-slate-800 text-slate-600 cursor-not-allowed opacity-60'
+                      : selectedParty === 'PARTY_B'
+                      ? 'bg-red-600/20 border-red-500 text-white shadow-lg shadow-red-600/10'
+                      : 'bg-slate-800/60 border-slate-700 text-slate-400 hover:text-slate-200'
                   }`}
                 >
-                  <Sparkles className="w-3.5 h-3.5" /> Ký tự động
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSignMethod('upload')}
-                  className={`py-2 px-2 rounded-lg font-semibold flex items-center justify-center gap-1 transition-all ${
-                    signMethod === 'upload'
-                      ? 'bg-white text-slate-900 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  <Upload className="w-3.5 h-3.5" /> Tải ảnh
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-extrabold uppercase text-red-400">
+                      BÊN B ({company.shortName})
+                    </span>
+                    {partyBSig?.signed ? (
+                      <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+                    ) : (
+                      !canSignAsPartyB && <Lock className="w-3.5 h-3.5 text-slate-500" />
+                    )}
+                  </div>
+                  <span className="text-xs font-semibold truncate">
+                    {company.representativeName}
+                  </span>
+                  <span className="text-[10px] text-slate-400">
+                    {!canSignAsPartyB
+                      ? 'Yêu cầu quyền ký nội bộ'
+                      : partyBSig?.signed
+                      ? 'Đã đóng dấu đỏ (Ký lại)'
+                      : 'Ký & Đóng dấu đỏ MIG'}
+                  </span>
                 </button>
               </div>
             </div>
 
-            {/* Method Area */}
-            {signMethod === 'draw' && (
-              <div className="space-y-2">
-                <div className="flex items-center justify-between text-[11px] text-slate-500">
-                  <span>Ký trực tiếp vào khung bên dưới (hoặc bấm Xác nhận ngay để tự sinh chữ ký):</span>
+            {/* Signer Full Name & Title */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-slate-300 mb-1">
+                  Họ và tên người ký <span className="text-rose-400">*</span>
+                </label>
+                <div className="relative">
+                  <UserCheck className="w-4 h-4 text-slate-500 absolute left-3 top-2.5" />
+                  <input
+                    type="text"
+                    value={signerName}
+                    onChange={(e) => setSignerName(e.target.value)}
+                    placeholder="Nhập họ tên người đại diện..."
+                    className="w-full pl-9 pr-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-xs text-white focus:border-blue-500 focus:outline-none"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-300 mb-1">
+                  Chức vụ pháp lý
+                </label>
+                <div className="relative">
+                  <Building2 className="w-4 h-4 text-slate-500 absolute left-3 top-2.5" />
+                  <input
+                    type="text"
+                    value={signerTitle}
+                    onChange={(e) => setSignerTitle(e.target.value)}
+                    placeholder="VD: Tổng Giám đốc / Giám đốc..."
+                    className="w-full pl-9 pr-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-xs text-white focus:border-blue-500 focus:outline-none"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Signature Mode Selector */}
+            <div>
+              <div className="flex items-center justify-between mb-2">
+                <label className="text-xs font-bold uppercase tracking-wider text-slate-400">
+                  2. Phương thức tạo chữ ký số
+                </label>
+                <div className="flex items-center gap-1 bg-slate-950 p-1 rounded-lg border border-slate-800">
                   <button
                     type="button"
-                    onClick={clearCanvas}
-                    className="text-slate-600 hover:text-red-600 font-semibold flex items-center gap-1"
+                    onClick={() => setSignMethod('draw')}
+                    className={`flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-semibold transition ${
+                      signMethod === 'draw'
+                        ? 'bg-blue-600 text-white'
+                        : 'text-slate-400 hover:text-white'
+                    }`}
                   >
-                    <Eraser className="w-3 h-3" /> Xóa khung
+                    <PenTool className="w-3 h-3" />
+                    Vẽ chữ ký tay
                   </button>
-                </div>
-                <div className="border-2 border-dashed border-slate-300 rounded-xl bg-slate-50 overflow-hidden">
-                  <canvas
-                    ref={canvasRef}
-                    width={340}
-                    height={140}
-                    onMouseDown={startDrawing}
-                    onMouseMove={draw}
-                    onMouseUp={stopDrawing}
-                    onMouseLeave={stopDrawing}
-                    onTouchStart={startDrawing}
-                    onTouchMove={draw}
-                    onTouchEnd={stopDrawing}
-                    className="w-full h-[140px] cursor-crosshair touch-none"
-                  />
-                </div>
-              </div>
-            )}
-
-            {signMethod === 'auto' && (
-              <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 text-center space-y-2">
-                <span className="text-[11px] text-slate-500 block">
-                  Xem trước chữ ký số tự động & con dấu pháp nhân:
-                </span>
-                <img
-                  src={generateAutoSignatureDataUrl(
-                    signerName,
-                    signerTitle,
-                    signingParty === 'PARTY_B' ? includeRedSeal : false,
-                    entityCode
+                  <button
+                    type="button"
+                    onClick={() => setSignMethod('upload')}
+                    className={`flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-semibold transition ${
+                      signMethod === 'upload'
+                        ? 'bg-emerald-600 text-white'
+                        : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    <Upload className="w-3 h-3" />
+                    Tải ảnh chữ ký
+                  </button>
+                  {canSignAsPartyB && (
+                    <button
+                      type="button"
+                      onClick={() => setSignMethod('auto')}
+                      className={`flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-semibold transition ${
+                        signMethod === 'auto'
+                          ? 'bg-indigo-600 text-white'
+                          : 'text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      <Sparkles className="w-3 h-3" />
+                      Chữ ký số PKI
+                    </button>
                   )}
-                  alt="Preview chữ ký số tự động"
-                  className="mx-auto max-h-32 border border-slate-200 bg-white rounded-lg p-1"
-                />
+                </div>
               </div>
-            )}
 
-            {signMethod === 'upload' && (
-              <div className="space-y-2 text-xs">
-                <label className="block p-4 border-2 border-dashed border-slate-300 rounded-xl bg-slate-50 text-center cursor-pointer hover:bg-slate-100">
-                  <Upload className="w-5 h-5 text-blue-600 mx-auto mb-1" />
-                  <span className="font-semibold text-slate-700 block">
-                    Chọn file ảnh chữ ký / con dấu (PNG, JPG)
-                  </span>
-                  <span className="text-[11px] text-slate-400">
-                    Nếu chưa chọn ảnh, hệ thống sẽ tự động sinh chữ ký số theo họ tên
-                  </span>
+              {signMethod === 'draw' ? (
+                <div className="space-y-2">
+                  <div className="relative bg-white rounded-xl border-2 border-slate-700 overflow-hidden">
+                    <canvas
+                      ref={canvasRef}
+                      width={340}
+                      height={140}
+                      onMouseDown={startDrawing}
+                      onMouseMove={draw}
+                      onMouseUp={stopDrawing}
+                      onMouseLeave={stopDrawing}
+                      onTouchStart={startDrawing}
+                      onTouchMove={draw}
+                      onTouchEnd={stopDrawing}
+                      className="w-full h-[140px] cursor-crosshair touch-none"
+                    />
+                    {!hasDrawnOnCanvas && (
+                      <div className="pointer-events-none absolute inset-0 flex items-center justify-center text-slate-400 text-xs italic">
+                        Ký trực tiếp vào vùng trắng này (hỗ trợ chuột & màn hình cảm ứng điện thoại)
+                      </div>
+                    )}
+                    <button
+                      type="button"
+                      onClick={initOrClearCanvas}
+                      className="absolute top-2 right-2 px-2.5 py-1 rounded-lg bg-slate-900/80 hover:bg-slate-900 text-white text-[11px] font-semibold flex items-center gap-1"
+                    >
+                      <RotateCcw className="w-3 h-3" /> Ký lại
+                    </button>
+                  </div>
+                </div>
+              ) : signMethod === 'upload' ? (
+                <div className="bg-white rounded-xl p-4 border-2 border-slate-700 flex flex-col items-center justify-center min-h-[140px] space-y-2">
                   <input
+                    ref={fileInputRef}
                     type="file"
-                    accept="image/*"
-                    onChange={handleImageUpload}
+                    accept="image/png,image/jpeg,image/webp"
+                    onChange={handleUploadSignatureFile}
                     className="hidden"
                   />
-                </label>
-                {uploadedImage && (
+                  {uploadedSigDataUrl ? (
+                    <>
+                      <img
+                        src={uploadedSigDataUrl}
+                        alt="Uploaded Signature"
+                        className="max-h-24 object-contain"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => fileInputRef.current?.click()}
+                        className="px-3 py-1 rounded-lg bg-slate-900 text-white text-[11px] font-semibold"
+                      >
+                        Đổi ảnh chữ ký khác
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      className="flex flex-col items-center gap-1.5 text-slate-600 hover:text-blue-600 transition"
+                    >
+                      <Upload className="w-7 h-7 text-blue-600" />
+                      <span className="text-xs font-bold">
+                        Bấm để chọn ảnh chữ ký nền trong suốt (PNG/JPG &lt; 100KB)
+                      </span>
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <div className="bg-white rounded-xl p-4 border-2 border-slate-700 flex flex-col items-center justify-center min-h-[140px]">
                   <img
-                    src={uploadedImage}
-                    alt="Uploaded signature"
-                    className="mx-auto max-h-28 rounded border border-slate-200 bg-white p-1"
+                    src={generateAutoSignatureDataUrl(
+                      signerName || company.representativeName,
+                      signerTitle || company.representativeTitle,
+                      selectedParty === 'PARTY_B' && includeRedSeal,
+                      entity
+                    )}
+                    alt="Auto Signature Preview"
+                    className="max-h-28 object-contain"
                   />
-                )}
-              </div>
+                  <span className="text-[11px] text-slate-500 mt-1">
+                    Xem trước chữ ký điện tử tự động (Chuẩn e-Sign PKI)
+                  </span>
+                </div>
+              )}
+            </div>
+
+            {/* Option to include Red Corporate Seal for Party B */}
+            {selectedParty === 'PARTY_B' && canSignAsPartyB && (
+              <label className="flex items-center justify-between p-3 rounded-xl bg-red-950/30 border border-red-500/30 cursor-pointer">
+                <div className="flex items-center gap-2.5">
+                  <Stamp className="w-5 h-5 text-red-400" />
+                  <div>
+                    <p className="text-xs font-bold text-red-200">
+                      Đóng dấu đỏ pháp nhân {company.shortName}
+                    </p>
+                    <p className="text-[11px] text-red-300/80">
+                      Tự động đóng dấu tròn công ty (MST: {company.taxId}) đè lên chữ ký
+                    </p>
+                  </div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={includeRedSeal}
+                  onChange={(e) => setIncludeRedSeal(e.target.checked)}
+                  className="w-4 h-4 accent-red-600 rounded"
+                />
+              </label>
             )}
 
-            {/* Confirm Button */}
+            {/* Legal Consent Checkbox */}
+            <label className="flex items-start gap-2.5 p-3 rounded-xl bg-slate-950 border border-slate-800 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={agreedTerms}
+                onChange={(e) => setAgreedTerms(e.target.checked)}
+                className="w-4 h-4 mt-0.5 accent-blue-600 rounded"
+              />
+              <span className="text-[11px] text-slate-300 leading-relaxed">
+                Tôi xác nhận đã đọc, kiểm tra đầy đủ nội dung chứng từ{' '}
+                <strong className="text-white">{rootDoc.code}</strong> và đồng ý rằng chữ ký điện
+                tử này có đầy đủ giá trị pháp lý tương đương chữ ký tươi và con dấu theo Luật Giao
+                dịch Điện tử Việt Nam.
+              </span>
+            </label>
+
+            {/* Primary Sign Button */}
             <button
               type="button"
-              disabled={submitting}
-              onClick={handleConfirmSignature}
-              className={`w-full py-3 px-4 rounded-xl text-white font-bold text-xs shadow-md transition-all flex items-center justify-center gap-2 ${
-                signingParty === 'PARTY_B'
-                  ? 'bg-red-600 hover:bg-red-700'
-                  : 'bg-blue-600 hover:bg-blue-700'
+              onClick={handleConfirmSign}
+              disabled={isSubmitting}
+              className={`w-full py-3.5 px-5 rounded-xl font-extrabold text-sm text-white shadow-xl transition flex items-center justify-center gap-2 ${
+                selectedParty === 'PARTY_B'
+                  ? 'bg-gradient-to-r from-red-600 to-rose-600 hover:from-red-500 hover:to-rose-500 shadow-red-600/25'
+                  : 'bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 shadow-blue-600/25'
               }`}
             >
-              <CheckCircle2 className="w-4 h-4" />
-              {submitting
-                ? 'Đang ký số & Lưu Firestore...'
-                : signingParty === 'PARTY_B'
-                ? `Xác Nhận Ký Duyệt & Đóng Dấu Bên B (${company.shortName})`
-                : 'Xác Nhận Ký Duyệt Đại Diện Bên A (Khách Hàng)'}
+              <FileSignature className="w-5 h-5" />
+              {isSubmitting
+                ? 'ĐANG MÃ HÓA & ĐÓNG DẤU CHỮ KÝ SỐ...'
+                : selectedParty === 'PARTY_B'
+                ? `KÝ SỐ & ĐÓNG DẤU ĐỎ ĐẠI DIỆN BÊN B (${company.shortName})`
+                : 'XÁC NHẬN KÝ SỐ ĐẠI DIỆN BÊN A (KHÁCH HÀNG)'}
             </button>
 
-            <div className="text-[11px] text-slate-500 leading-relaxed bg-slate-50 p-3 rounded-lg border border-slate-200">
-              <strong>Cơ chế Không Chặn (Zero-Block Signing):</strong> Nếu bạn bấm{' '}
-              <em>"Xác nhận ký duyệt"</em> ngay mà chưa vẽ trên khung Canvas, hệ thống sẽ tự động khởi tạo
-              chữ ký số hợp lệ từ họ tên <strong>{signerName}</strong>{' '}
-              {signingParty === 'PARTY_B' && includeRedSeal ? 'kèm Con dấu đỏ pháp nhân MIG ' : ''}và lưu
-              trực tiếp lên Firestore (<code>merge: true</code>).
-            </div>
+            {justSigned && (
+              <div className="p-3 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-xs flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                  <span>Đã cập nhật chữ ký trực tiếp lên chứng từ bên trái!</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={handlePrintCurrentDoc}
+                  className="underline font-bold text-white hover:text-emerald-200"
+                >
+                  In PDF ngay
+                </button>
+              </div>
+            )}
           </div>
         </div>
       </div>

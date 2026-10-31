@@ -1,5 +1,14 @@
 import { initializeApp } from 'firebase/app';
-import { getAuth, GoogleAuthProvider, signInWithPopup } from 'firebase/auth';
+import {
+  getAuth,
+  GoogleAuthProvider,
+  signInWithPopup,
+  signInWithEmailAndPassword,
+  createUserWithEmailAndPassword,
+  sendPasswordResetEmail,
+  signOut as firebaseSignOut,
+  onAuthStateChanged
+} from 'firebase/auth';
 import {
   getFirestore,
   doc,
@@ -83,26 +92,40 @@ testConnection();
 const lastSavedHashByPath = new Map<string, string>();
 const inFlightWritesByPath = new Map<string, Promise<void>>();
 
-const DANGEROUS_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+const DANGEROUS_KEYS = new Set(['__proto__', 'constructor', 'prototype', 'password']);
 
 /**
- * Làm sạch dữ liệu đầu vào chống XSS, Prototype Pollution và đảm bảo giới hạn kích thước trường của Firestore Rules
+ * Làm sạch dữ liệu đầu vào chống XSS (kể cả thuộc tính không dấu nháy, thẻ iframe/svg/object/embed, data:text/html),
+ * chống Prototype Pollution, chặn NaN/Infinity và giới hạn kích thước trường của Firestore Rules
  */
 export function sanitizeErpPayload<T>(input: T, depth = 0): T {
   if (depth > 12 || input === null || input === undefined) {
     return input;
   }
   if (typeof input === 'string') {
-    const cleaned = input
+    const isAllowedSignatureSvg = input.startsWith('data:image/svg+xml;utf8,');
+    let cleaned = input
       .replace(/<\s*script[^>]*>[\s\S]*?<\s*\/\s*script\s*>/gi, '')
+      .replace(/<\s*(iframe|object|embed|applet|meta|link|style)[^>]*>[\s\S]*?<\s*\/\s*\1\s*>/gi, '')
+      .replace(/<\s*(iframe|object|embed|applet|meta|link)\b[^>]*\/?>/gi, '')
       .replace(/javascript\s*:/gi, '')
-      .replace(/on\w+\s*=\s*["'][^"']*["']/gi, '');
-    // Preserve base64 data URLs up to 500KB, cap normal text strings at 20,000 chars
+      .replace(/vbscript\s*:/gi, '')
+      .replace(/data\s*:\s*text\/html[^"'\s>]*/gi, '')
+      .replace(/\bon\w+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '');
+
+    if (!isAllowedSignatureSvg) {
+      cleaned = cleaned
+        .replace(/<\s*svg[^>]*>[\s\S]*?<\s*\/\s*svg\s*>/gi, '')
+        .replace(/<\s*svg\b[^>]*\/?>/gi, '');
+    }
     const maxLen = cleaned.startsWith('data:image/') ? 500_000 : 20_000;
     return (cleaned.length > maxLen ? cleaned.slice(0, maxLen) : cleaned) as unknown as T;
   }
   if (typeof input === 'number') {
-    return (Number.isFinite(input) ? input : 0) as unknown as T;
+    if (!Number.isFinite(input) || Number.isNaN(input)) {
+      throw new Error(`Giá trị số không hợp lệ (NaN hoặc vô cực): ${String(input)}`);
+    }
+    return input;
   }
   if (Array.isArray(input)) {
     const bounded = input.slice(0, 500);
@@ -121,7 +144,7 @@ export function sanitizeErpPayload<T>(input: T, depth = 0): T {
 }
 
 /**
- * Tự động thử lại với Exponential Backoff + Jitter khi có hàng vạn người dùng ghi đồng thời (tránh lỗi contention/rate-limit)
+ * Tự động thử lại với Exponential Backoff + Jitter khi có hàng vạn người dùng ghi đồng thời
  */
 async function withFirestoreRetry<T>(fn: () => Promise<T>, maxRetries = 4): Promise<T> {
   let attempt = 0;
@@ -204,7 +227,7 @@ export async function saveErpDocument<T extends { id: string }>(
 }
 
 /**
- * Ghi hàng loạt (Batch Write) tối đa 400 bản ghi/lần giúp chịu tải cao khi import Excel hoặc khởi tạo dữ liệu
+ * Ghi hàng loạt (Batch Write) tối đa 400 bản ghi/lần
  */
 export async function saveErpDocumentsBatch<T extends { id: string }>(
   collectionName: string,
@@ -260,14 +283,16 @@ export async function fetchErpDocumentById<T>(collectionName: string, docId: str
     }
     return null;
   } catch (error) {
-    handleFirestoreError(error, OperationType.GET, path);
+    console.warn(`Không thể tải tài liệu ${path}:`, error);
+    return null;
   }
 }
 
 export function subscribeErpCollection<T>(
   collectionName: string,
   onData: (items: T[]) => void,
-  maxItems = 500
+  maxItems = 500,
+  onError?: (err: FirestoreErrorInfo) => void
 ): () => void {
   const q = query(collection(db, collectionName), limit(Math.min(maxItems, 1000)));
   return onSnapshot(
@@ -280,7 +305,26 @@ export function subscribeErpCollection<T>(
       onData(list);
     },
     (error) => {
-      handleFirestoreError(error, OperationType.LIST, collectionName);
+      const errInfo: FirestoreErrorInfo = {
+        error: error instanceof Error ? error.message : String(error),
+        authInfo: {
+          userId: auth.currentUser?.uid ?? null,
+          email: auth.currentUser?.email ?? null,
+          emailVerified: auth.currentUser?.emailVerified ?? null,
+          isAnonymous: auth.currentUser?.isAnonymous ?? null,
+          tenantId: auth.currentUser?.tenantId ?? null,
+          providerInfo: auth.currentUser?.providerData?.map(provider => ({
+            providerId: provider.providerId,
+            email: provider.email,
+          })) || []
+        },
+        operationType: OperationType.LIST,
+        path: collectionName
+      };
+      console.warn(`Firestore subscription warning on ${collectionName}:`, JSON.stringify(errInfo));
+      if (onError) {
+        onError(errInfo);
+      }
     }
   );
 }
@@ -288,4 +332,22 @@ export function subscribeErpCollection<T>(
 export async function signInWithGooglePopup() {
   return signInWithPopup(auth, googleProvider);
 }
+
+export async function signInWithEmailPassword(email: string, password: string) {
+  return signInWithEmailAndPassword(auth, email.trim(), password);
+}
+
+export async function registerWithEmailPassword(email: string, password: string) {
+  return createUserWithEmailAndPassword(auth, email.trim(), password);
+}
+
+export async function triggerPasswordResetEmail(email: string) {
+  return sendPasswordResetEmail(auth, email.trim());
+}
+
+export async function signOutFirebase() {
+  return firebaseSignOut(auth);
+}
+
+export { onAuthStateChanged };
 

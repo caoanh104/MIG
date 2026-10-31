@@ -317,6 +317,7 @@ export interface ERPQuote {
     note: string;
   }[];
   entity: 'MIG' | 'MVN' | 'MSG';
+  signToken?: string;
   partyASignature?: DigitalSignatureInfo;
   partyBSignature?: DigitalSignatureInfo;
   updatedAt: string;
@@ -436,6 +437,7 @@ export interface ERPContract {
   acceptances: ContractAcceptance[];
   paymentRequests: ContractPaymentRequest[];
   liquidation?: ContractLiquidation;
+  signToken?: string;
   partyASignature?: DigitalSignatureInfo;
   partyBSignature?: DigitalSignatureInfo;
   updatedAt: string;
@@ -872,6 +874,7 @@ export interface ERPAsset {
   holderDept: string;
   location: string;
   specsSummary: string;
+  verifyToken?: string;
   assignmentHistory: AssetAssignmentRecord[];
   updatedAt: string;
 }
@@ -901,7 +904,6 @@ export interface ERPUserAccount {
   id: string;
   email: string;
   username?: string;
-  password?: string;
   alternateEmails?: string[];
   fullName: string;
   title: string;
@@ -943,3 +945,26 @@ export interface ERPLoginLog {
   timestamp: string;
   status: 'SUCCESS' | 'PENDING_APPROVAL' | 'BLOCKED';
 }
+
+export interface ERPApprovalRequest {
+  id: string;
+  title: string;
+  dept: string;
+  requester: string;
+  status: 'Chờ phê duyệt' | 'Đã phê duyệt' | 'Từ chối';
+  approvedBy?: string;
+  approvedAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ERPCmsPost {
+  id: string;
+  title: string;
+  cat: string;
+  status: 'Đã xuất bản' | 'Bản nháp';
+  date: string;
+  summary?: string;
+  updatedAt: string;
+}
+

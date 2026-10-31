@@ -1,287 +1,355 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // 1. Global Safety Net: Default-deny catch-all
-    match /{document=**} {
-      allow read, write: if false;
-    }
 
-    // Reusable Hardened Global Helpers
-    function isValidId(id) {
-      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    function isSignedIn() {
+      return request.auth != null;
     }
 
     function incoming() {
       return request.resource.data;
     }
 
-    function isSignedIn() {
-      return request.auth != null;
+    function existing() {
+      return resource.data;
     }
 
     function isAdmin() {
-      return isSignedIn() && (
-        (request.auth.token.email == 'caoanh104@gmail.com' && request.auth.token.email_verified == true) ||
-        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
-      );
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid));
     }
 
-    // Schema Blueprints (Anti-Update-Gap & Boundary Enforcement)
-    function isValidCustomer(data) {
-      return data.keys().hasAll(['id', 'name']) &&
-        data.id is string && data.id.size() <= 128 &&
-        data.name is string && data.name.size() >= 1 && data.name.size() <= 300 &&
-        (!('entity' in data) || (data.entity is string && data.entity.size() <= 32));
+    function hasValidId(docId) {
+      return ('id' in incoming()) &&
+        incoming().id is string &&
+        incoming().id == docId &&
+        incoming().id.size() >= 1 &&
+        incoming().id.size() <= 128 &&
+        incoming().keys().size() <= 80;
     }
 
-    function isValidLead(data) {
-      return data.keys().hasAll(['id', 'title', 'customerName']) &&
-        data.id is string && data.id.size() <= 128 &&
-        data.title is string && data.title.size() >= 1 && data.title.size() <= 300 &&
-        data.customerName is string && data.customerName.size() <= 300 &&
-        (!('estimatedValue' in data) || (data.estimatedValue is number && data.estimatedValue >= 0));
+    function idUnchanged() {
+      return incoming().id == existing().id;
     }
 
-    function isValidQuote(data) {
-      return data.keys().hasAll(['id', 'code', 'customerName']) &&
-        data.id is string && data.id.size() <= 128 &&
-        data.code is string && data.code.size() >= 1 && data.code.size() <= 100 &&
-        data.customerName is string && data.customerName.size() <= 300 &&
-        (!('totalAmount' in data) || (data.totalAmount is number && data.totalAmount >= 0));
+    function isValidNonNegNumber(field) {
+      return !(field in incoming()) ||
+        ((incoming()[field] is int || incoming()[field] is float) &&
+         incoming()[field] >= 0 &&
+         incoming()[field] <= 1000000000000);
     }
 
-    function isValidContract(data) {
-      return data.keys().hasAll(['id', 'code', 'partnerName']) &&
-        data.id is string && data.id.size() <= 128 &&
-        data.code is string && data.code.size() >= 1 && data.code.size() <= 100 &&
-        data.partnerName is string && data.partnerName.size() <= 300 &&
-        (!('value' in data) || (data.value is number && data.value >= 0));
+    function isValidBoundedString(field, maxLen) {
+      return !(field in incoming()) ||
+        (incoming()[field] is string && incoming()[field].size() <= maxLen);
     }
 
-    function isValidPayment(data) {
-      return data.keys().hasAll(['id', 'code', 'amount']) &&
-        data.id is string && data.id.size() <= 128 &&
-        data.code is string && data.code.size() >= 1 && data.code.size() <= 100 &&
-        data.amount is number && data.amount >= 0;
+    function isValidExternalPartyASignUpdate() {
+      return ('signToken' in existing()) &&
+        existing().signToken is string &&
+        existing().signToken.size() >= 8 &&
+        ('signToken' in incoming()) &&
+        incoming().signToken == existing().signToken &&
+        incoming().code == existing().code &&
+        incoming().customerName == existing().customerName &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['partyASignature', 'status', 'updatedAt']);
     }
 
-    function isValidExpense(data) {
-      return data.keys().hasAll(['id', 'code', 'amount']) &&
-        data.id is string && data.id.size() <= 128 &&
-        data.code is string && data.code.size() >= 1 && data.code.size() <= 100 &&
-        data.amount is number && data.amount >= 0;
+    // Collection: admins
+    match /admins/{adminUid} {
+      allow read: if isSignedIn() && (request.auth.uid == adminUid || isAdmin());
+      allow create: if isSignedIn() && request.auth.uid == adminUid &&
+        (!exists(/databases/$(database)/documents/admins/$(adminUid)) || isAdmin());
+      allow update, delete: if isAdmin();
     }
 
-    function isValidTask(data) {
-      return data.keys().hasAll(['id', 'title']) &&
-        data.id is string && data.id.size() <= 128 &&
-        data.title is string && data.title.size() >= 1 && data.title.size() <= 300 &&
-        (!('progress' in data) || (data.progress is number && data.progress >= 0 && data.progress <= 100));
+    // Collection: erp_departments
+    match /erp_departments/{docId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() && hasValidId(docId) &&
+        isValidBoundedString('code', 64) &&
+        isValidBoundedString('name', 200);
+      allow update: if isSignedIn() && hasValidId(docId) && idUnchanged() &&
+        isValidBoundedString('code', 64) &&
+        isValidBoundedString('name', 200);
+      allow delete: if isAdmin();
     }
 
-    function isValidEmployee(data) {
-      return data.keys().hasAll(['id', 'code', 'fullName']) &&
-        data.id is string && data.id.size() <= 128 &&
-        data.code is string && data.code.size() >= 1 && data.code.size() <= 64 &&
-        data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 200;
+    // Collection: erp_roles
+    match /erp_roles/{docId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() && hasValidId(docId) &&
+        isValidBoundedString('code', 64) &&
+        isValidBoundedString('name', 200);
+      allow update: if isSignedIn() && hasValidId(docId) && idUnchanged() &&
+        isValidBoundedString('code', 64) &&
+        isValidBoundedString('name', 200);
+      allow delete: if isAdmin();
     }
 
-    function isValidAsset(data) {
-      return data.keys().hasAll(['id', 'assetCode', 'name']) &&
-        data.id is string && data.id.size() <= 128 &&
-        data.assetCode is string && data.assetCode.size() >= 1 && data.assetCode.size() <= 100 &&
-        data.name is string && data.name.size() >= 1 && data.name.size() <= 300;
+    // Collection: erp_users (Strictly forbid plaintext 'password' field)
+    match /erp_users/{docId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() && hasValidId(docId) &&
+        !('password' in incoming()) &&
+        isValidBoundedString('fullName', 200) &&
+        isValidBoundedString('email', 200) &&
+        isValidBoundedString('departmentCode', 64) &&
+        isValidBoundedString('roleCode', 64);
+      allow update: if isSignedIn() && hasValidId(docId) && idUnchanged() &&
+        !('password' in incoming()) &&
+        isValidBoundedString('fullName', 200) &&
+        isValidBoundedString('email', 200) &&
+        isValidBoundedString('departmentCode', 64) &&
+        isValidBoundedString('roleCode', 64);
+      allow delete: if isAdmin();
     }
 
-    function isValidUserAccount(data) {
-      return data.keys().hasAll(['id', 'email', 'fullName', 'role']) &&
-        data.id is string && data.id.size() <= 128 &&
-        data.email is string && data.email.size() >= 3 && data.email.size() <= 200 &&
-        data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 200 &&
-        data.role is string && data.role.size() <= 64 &&
-        (!('username' in data) || (data.username is string && data.username.size() <= 100)) &&
-        (!('password' in data) || (data.password is string && data.password.size() <= 128));
+    // Collection: erp_login_logs
+    match /erp_login_logs/{docId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() && hasValidId(docId) &&
+        isValidBoundedString('email', 200) &&
+        isValidBoundedString('userName', 200);
+      allow update: if isAdmin() && hasValidId(docId) && idUnchanged();
+      allow delete: if isAdmin();
     }
 
-    function isValidDeptPermission(data) {
-      return data.keys().hasAll(['id', 'deptCode', 'deptName']) &&
-        data.id is string && data.id.size() <= 128 &&
-        data.deptCode is string && data.deptCode.size() <= 64 &&
-        data.deptName is string && data.deptName.size() <= 200;
+    // Collection: erp_quotes
+    match /erp_quotes/{docId} {
+      allow get: if true;
+      allow list: if isSignedIn();
+      allow create: if isSignedIn() && hasValidId(docId) &&
+        isValidBoundedString('code', 64) &&
+        isValidBoundedString('customerName', 300) &&
+        isValidNonNegNumber('subtotal') &&
+        isValidNonNegNumber('taxAmount') &&
+        isValidNonNegNumber('totalAmount');
+      allow update: if hasValidId(docId) && idUnchanged() &&
+        isValidBoundedString('code', 64) &&
+        isValidBoundedString('customerName', 300) &&
+        isValidNonNegNumber('subtotal') &&
+        isValidNonNegNumber('taxAmount') &&
+        isValidNonNegNumber('totalAmount') &&
+        (isSignedIn() || (isValidExternalPartyASignUpdate() && incoming().totalAmount == existing().totalAmount));
+      allow delete: if isAdmin();
     }
 
-    function isValidLoginLog(data) {
-      return data.keys().hasAll(['id', 'email', 'fullName']) &&
-        data.id is string && data.id.size() <= 128 &&
-        data.email is string && data.email.size() <= 200 &&
-        data.fullName is string && data.fullName.size() <= 200;
+    // Collection: erp_contracts
+    match /erp_contracts/{docId} {
+      allow get: if true;
+      allow list: if isSignedIn();
+      allow create: if isSignedIn() && hasValidId(docId) &&
+        isValidBoundedString('code', 64) &&
+        isValidBoundedString('customerName', 300) &&
+        isValidNonNegNumber('subtotal') &&
+        isValidNonNegNumber('taxAmount') &&
+        isValidNonNegNumber('totalValue') &&
+        isValidNonNegNumber('paidAmount') &&
+        isValidNonNegNumber('remainingAmount');
+      allow update: if hasValidId(docId) && idUnchanged() &&
+        isValidBoundedString('code', 64) &&
+        isValidBoundedString('customerName', 300) &&
+        isValidNonNegNumber('subtotal') &&
+        isValidNonNegNumber('taxAmount') &&
+        isValidNonNegNumber('totalValue') &&
+        isValidNonNegNumber('paidAmount') &&
+        isValidNonNegNumber('remainingAmount') &&
+        (isSignedIn() || (isValidExternalPartyASignUpdate() && incoming().totalValue == existing().totalValue));
+      allow delete: if isAdmin();
     }
 
-    // Connection test endpoint
-    match /test/{docId} {
-      allow get: if isValidId(docId);
+    // Collection: erp_annexes
+    match /erp_annexes/{docId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() && hasValidId(docId) &&
+        isValidBoundedString('code', 64) &&
+        isValidBoundedString('parentContractId', 128);
+      allow update: if isSignedIn() && hasValidId(docId) && idUnchanged() &&
+        isValidBoundedString('code', 64) &&
+        isValidBoundedString('parentContractId', 128);
+      allow delete: if isAdmin();
     }
 
-    // ERP Collections
-    match /erp_customers/{customerId} {
-      allow get: if isValidId(customerId);
-      allow list: if isSignedIn() || request.query.limit == null || request.query.limit <= 1000 || (resource.data.id is string && resource.data.id.size() <= 128);
-      allow create, update: if isValidId(customerId) && isValidCustomer(incoming());
-      allow delete: if isValidId(customerId) || isAdmin();
+    // Collection: erp_acceptances
+    match /erp_acceptances/{docId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() && hasValidId(docId) &&
+        isValidBoundedString('code', 64) &&
+        isValidNonNegNumber('acceptedValue');
+      allow update: if isSignedIn() && hasValidId(docId) && idUnchanged() &&
+        isValidBoundedString('code', 64) &&
+        isValidNonNegNumber('acceptedValue');
+      allow delete: if isAdmin();
     }
 
-    match /erp_leads/{leadId} {
-      allow get: if isValidId(leadId);
-      allow list: if isSignedIn() || request.query.limit == null || request.query.limit <= 1000 || (resource.data.id is string && resource.data.id.size() <= 128);
-      allow create, update: if isValidId(leadId) && isValidLead(incoming());
-      allow delete: if isValidId(leadId) || isAdmin();
+    // Collection: erp_payment_requests
+    match /erp_payment_requests/{docId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() && hasValidId(docId) &&
+        isValidBoundedString('code', 64) &&
+        isValidNonNegNumber('requestedAmount');
+      allow update: if isSignedIn() && hasValidId(docId) && idUnchanged() &&
+        isValidBoundedString('code', 64) &&
+        isValidNonNegNumber('requestedAmount');
+      allow delete: if isAdmin();
     }
 
-    match /erp_quotes/{quoteId} {
-      allow get: if isValidId(quoteId);
-      allow list: if isSignedIn() || request.query.limit == null || request.query.limit <= 1000 || (resource.data.id is string && resource.data.id.size() <= 128);
-      allow create, update: if isValidId(quoteId) && isValidQuote(incoming());
-      allow delete: if isValidId(quoteId) || isAdmin();
+    // Collection: erp_liquidations
+    match /erp_liquidations/{docId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() && hasValidId(docId) &&
+        isValidBoundedString('code', 64) &&
+        isValidNonNegNumber('totalContractValue') &&
+        isValidNonNegNumber('totalPaidAmount') &&
+        isValidNonNegNumber('remainingObligation');
+      allow update: if isSignedIn() && hasValidId(docId) && idUnchanged() &&
+        isValidBoundedString('code', 64) &&
+        isValidNonNegNumber('totalContractValue') &&
+        isValidNonNegNumber('totalPaidAmount') &&
+        isValidNonNegNumber('remainingObligation');
+      allow delete: if isAdmin();
     }
 
-    match /erp_contracts/{contractId} {
-      allow get: if isValidId(contractId);
-      allow list: if isSignedIn() || request.query.limit == null || request.query.limit <= 1000 || (resource.data.id is string && resource.data.id.size() <= 128);
-      allow create, update: if isValidId(contractId) && isValidContract(incoming());
-      allow delete: if isValidId(contractId) || isAdmin();
+    // Collection: erp_payments
+    match /erp_payments/{docId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() && hasValidId(docId) &&
+        isValidBoundedString('receiptCode', 64) &&
+        isValidNonNegNumber('amount');
+      allow update: if isSignedIn() && hasValidId(docId) && idUnchanged() &&
+        isValidBoundedString('receiptCode', 64) &&
+        isValidNonNegNumber('amount');
+      allow delete: if isAdmin();
     }
 
-    match /erp_payments/{paymentId} {
-      allow get: if isValidId(paymentId);
-      allow list: if isSignedIn() || request.query.limit == null || request.query.limit <= 1000 || (resource.data.id is string && resource.data.id.size() <= 128);
-      allow create, update: if isValidId(paymentId) && isValidPayment(incoming());
-      allow delete: if isValidId(paymentId) || isAdmin();
+    // Collection: erp_assets
+    match /erp_assets/{docId} {
+      allow get: if true;
+      allow list: if isSignedIn();
+      allow create: if isSignedIn() && hasValidId(docId) &&
+        isValidBoundedString('code', 64) &&
+        isValidBoundedString('name', 300) &&
+        isValidNonNegNumber('purchasePrice') &&
+        isValidNonNegNumber('currentBookValue');
+      allow update: if isSignedIn() && hasValidId(docId) && idUnchanged() &&
+        isValidBoundedString('code', 64) &&
+        isValidBoundedString('name', 300) &&
+        isValidNonNegNumber('purchasePrice') &&
+        isValidNonNegNumber('currentBookValue');
+      allow delete: if isAdmin();
     }
 
-    match /erp_expenses/{expenseId} {
-      allow get: if isValidId(expenseId);
-      allow list: if isSignedIn() || request.query.limit == null || request.query.limit <= 1000 || (resource.data.id is string && resource.data.id.size() <= 128);
-      allow create, update: if isValidId(expenseId) && isValidExpense(incoming());
-      allow delete: if isValidId(expenseId) || isAdmin();
+    // Collection: erp_leads (Allow public lead submission via QuoteRequestModal)
+    match /erp_leads/{docId} {
+      allow read: if isSignedIn();
+      allow create: if hasValidId(docId) &&
+        isValidBoundedString('companyName', 300) &&
+        isValidBoundedString('contactPerson', 200) &&
+        isValidBoundedString('phone', 50) &&
+        isValidBoundedString('email', 200) &&
+        isValidNonNegNumber('estimatedValue');
+      allow update: if isSignedIn() && hasValidId(docId) && idUnchanged() &&
+        isValidBoundedString('companyName', 300) &&
+        isValidBoundedString('contactPerson', 200) &&
+        isValidNonNegNumber('estimatedValue');
+      allow delete: if isAdmin();
     }
 
-    match /erp_tasks/{taskId} {
-      allow get: if isValidId(taskId);
-      allow list: if isSignedIn() || request.query.limit == null || request.query.limit <= 1000 || (resource.data.id is string && resource.data.id.size() <= 128);
-      allow create, update: if isValidId(taskId) && isValidTask(incoming());
-      allow delete: if isValidId(taskId) || isAdmin();
+    // Collection: erp_employees
+    match /erp_employees/{docId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() && hasValidId(docId) &&
+        isValidBoundedString('code', 64) &&
+        isValidBoundedString('fullName', 200) &&
+        isValidNonNegNumber('baseSalary');
+      allow update: if isSignedIn() && hasValidId(docId) && idUnchanged() &&
+        isValidBoundedString('code', 64) &&
+        isValidBoundedString('fullName', 200) &&
+        isValidNonNegNumber('baseSalary');
+      allow delete: if isAdmin();
     }
 
-    match /erp_employees/{employeeId} {
-      allow get: if isValidId(employeeId);
-      allow list: if isSignedIn() || request.query.limit == null || request.query.limit <= 1000 || (resource.data.id is string && resource.data.id.size() <= 128);
-      allow create, update: if isValidId(employeeId) && isValidEmployee(incoming());
-      allow delete: if isValidId(employeeId) || isAdmin();
+    // Collection: erp_projects
+    match /erp_projects/{docId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() && hasValidId(docId) &&
+        isValidBoundedString('code', 64) &&
+        isValidBoundedString('name', 300) &&
+        isValidNonNegNumber('budget');
+      allow update: if isSignedIn() && hasValidId(docId) && idUnchanged() &&
+        isValidBoundedString('code', 64) &&
+        isValidBoundedString('name', 300) &&
+        isValidNonNegNumber('budget');
+      allow delete: if isAdmin();
     }
 
-    match /erp_assets/{assetId} {
-      allow get: if isValidId(assetId);
-      allow list: if isSignedIn() || request.query.limit == null || request.query.limit <= 1000 || (resource.data.id is string && resource.data.id.size() <= 128);
-      allow create, update: if isValidId(assetId) && isValidAsset(incoming());
-      allow delete: if isValidId(assetId) || isAdmin();
+    // Collection: erp_inventory
+    match /erp_inventory/{docId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() && hasValidId(docId) &&
+        isValidBoundedString('sku', 64) &&
+        isValidBoundedString('name', 300) &&
+        isValidNonNegNumber('stockQty') &&
+        isValidNonNegNumber('unitPrice');
+      allow update: if isSignedIn() && hasValidId(docId) && idUnchanged() &&
+        isValidBoundedString('sku', 64) &&
+        isValidBoundedString('name', 300) &&
+        isValidNonNegNumber('stockQty') &&
+        isValidNonNegNumber('unitPrice');
+      allow delete: if isAdmin();
     }
 
-    match /erp_users/{userId} {
-      allow get: if isValidId(userId);
-      allow list: if isSignedIn() || request.query.limit == null || request.query.limit <= 1000 || (resource.data.id is string && resource.data.id.size() <= 128);
-      allow create, update: if isValidId(userId) && isValidUserAccount(incoming());
-      allow delete: if isValidId(userId) || isAdmin();
-    }
-
-    match /erp_department_permissions/{deptId} {
-      allow get: if isValidId(deptId);
-      allow list: if isSignedIn() || request.query.limit == null || request.query.limit <= 1000 || (resource.data.id is string && resource.data.id.size() <= 128);
-      allow create, update: if isValidId(deptId) && isValidDeptPermission(incoming());
-      allow delete: if isValidId(deptId) || isAdmin();
-    }
-
-    function isValidSalesRecord(data) {
-      return data.keys().hasAll(['id']) &&
-        data.id is string && data.id.size() >= 1 && data.id.size() <= 128 &&
-        (!('code' in data) || (data.code is string && data.code.size() <= 128)) &&
-        (!('entity' in data) || (data.entity is string && data.entity.size() <= 32));
-    }
-
-    match /erp_login_logs/{logId} {
-      allow get: if isValidId(logId);
-      allow list: if isSignedIn() || request.query.limit == null || request.query.limit <= 1000 || (resource.data.id is string && resource.data.id.size() <= 128);
-      allow create, update: if isValidId(logId) && isValidLoginLog(incoming());
-      allow delete: if isValidId(logId) || isAdmin();
-    }
-
-    match /erp_sales_activities/{docId} {
-      allow get: if isValidId(docId);
-      allow list: if isSignedIn() || request.query.limit == null || request.query.limit <= 1000 || (resource.data.id is string && resource.data.id.size() <= 128);
-      allow create, update: if isValidId(docId) && isValidSalesRecord(incoming());
-      allow delete: if isValidId(docId) || isAdmin();
-    }
-
-    match /erp_price_policies/{docId} {
-      allow get: if isValidId(docId);
-      allow list: if isSignedIn() || request.query.limit == null || request.query.limit <= 1000 || (resource.data.id is string && resource.data.id.size() <= 128);
-      allow create, update: if isValidId(docId) && isValidSalesRecord(incoming());
-      allow delete: if isValidId(docId) || isAdmin();
-    }
-
-    match /erp_surveys/{docId} {
-      allow get: if isValidId(docId);
-      allow list: if isSignedIn() || request.query.limit == null || request.query.limit <= 1000 || (resource.data.id is string && resource.data.id.size() <= 128);
-      allow create, update: if isValidId(docId) && isValidSalesRecord(incoming());
-      allow delete: if isValidId(docId) || isAdmin();
-    }
-
-    match /erp_deployment_handovers/{docId} {
-      allow get: if isValidId(docId);
-      allow list: if isSignedIn() || request.query.limit == null || request.query.limit <= 1000 || (resource.data.id is string && resource.data.id.size() <= 128);
-      allow create, update: if isValidId(docId) && isValidSalesRecord(incoming());
-      allow delete: if isValidId(docId) || isAdmin();
-    }
-
-    match /erp_customer_care/{docId} {
-      allow get: if isValidId(docId);
-      allow list: if isSignedIn() || request.query.limit == null || request.query.limit <= 1000 || (resource.data.id is string && resource.data.id.size() <= 128);
-      allow create, update: if isValidId(docId) && isValidSalesRecord(incoming());
-      allow delete: if isValidId(docId) || isAdmin();
-    }
-
-    match /erp_sales_targets/{docId} {
-      allow get: if isValidId(docId);
-      allow list: if isSignedIn() || request.query.limit == null || request.query.limit <= 1000 || (resource.data.id is string && resource.data.id.size() <= 128);
-      allow create, update: if isValidId(docId) && isValidSalesRecord(incoming());
-      allow delete: if isValidId(docId) || isAdmin();
-    }
-
-    match /erp_commissions/{docId} {
-      allow get: if isValidId(docId);
-      allow list: if isSignedIn() || request.query.limit == null || request.query.limit <= 1000 || (resource.data.id is string && resource.data.id.size() <= 128);
-      allow create, update: if isValidId(docId) && isValidSalesRecord(incoming());
-      allow delete: if isValidId(docId) || isAdmin();
-    }
-
+    // Collection: erp_warranty_tickets
     match /erp_warranty_tickets/{docId} {
-      allow get: if isValidId(docId);
-      allow list: if isSignedIn() || request.query.limit == null || request.query.limit <= 1000 || (resource.data.id is string && resource.data.id.size() <= 128);
-      allow create, update: if isValidId(docId) && isValidSalesRecord(incoming());
-      allow delete: if isValidId(docId) || isAdmin();
+      allow get: if true;
+      allow list: if isSignedIn();
+      allow create: if hasValidId(docId) &&
+        isValidBoundedString('ticketCode', 64) &&
+        isValidBoundedString('serialNumber', 100) &&
+        isValidBoundedString('customerName', 300) &&
+        isValidBoundedString('issueDescription', 2000);
+      allow update: if isSignedIn() && hasValidId(docId) && idUnchanged() &&
+        isValidBoundedString('ticketCode', 64) &&
+        isValidBoundedString('serialNumber', 100) &&
+        isValidBoundedString('customerName', 300);
+      allow delete: if isAdmin();
     }
 
-    match /erp_maintenance_schedules/{docId} {
-      allow get: if isValidId(docId);
-      allow list: if isSignedIn() || request.query.limit == null || request.query.limit <= 1000 || (resource.data.id is string && resource.data.id.size() <= 128);
-      allow create, update: if isValidId(docId) && isValidSalesRecord(incoming());
-      allow delete: if isValidId(docId) || isAdmin();
+    // Collection: erp_finance_entries
+    match /erp_finance_entries/{docId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() && hasValidId(docId) &&
+        isValidBoundedString('entryCode', 64) &&
+        isValidNonNegNumber('amount');
+      allow update: if isSignedIn() && hasValidId(docId) && idUnchanged() &&
+        isValidBoundedString('entryCode', 64) &&
+        isValidNonNegNumber('amount');
+      allow delete: if isAdmin();
     }
 
-    match /erp_audit_logs/{docId} {
-      allow get: if isValidId(docId);
-      allow list: if isSignedIn() || request.query.limit == null || request.query.limit <= 1000 || (resource.data.id is string && resource.data.id.size() <= 128);
-      allow create, update: if isValidId(docId) && isValidSalesRecord(incoming());
-      allow delete: if isValidId(docId) || isAdmin();
+    // Collection: erp_approvals
+    match /erp_approvals/{docId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() && hasValidId(docId) &&
+        isValidBoundedString('title', 300) &&
+        isValidBoundedString('status', 64);
+      allow update: if isSignedIn() && hasValidId(docId) && idUnchanged() &&
+        isValidBoundedString('title', 300) &&
+        isValidBoundedString('status', 64);
+      allow delete: if isAdmin();
+    }
+
+    // Collection: erp_cms_posts
+    match /erp_cms_posts/{docId} {
+      allow read: if true;
+      allow create: if isSignedIn() && hasValidId(docId) &&
+        isValidBoundedString('title', 300) &&
+        isValidBoundedString('status', 64);
+      allow update: if isSignedIn() && hasValidId(docId) && idUnchanged() &&
+        isValidBoundedString('title', 300) &&
+        isValidBoundedString('status', 64);
+      allow delete: if isAdmin();
     }
   }
 }

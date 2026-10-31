@@ -4,6 +4,8 @@
  * không bị cắt trang bởi thanh cuộn modal và không bị dính nền tối giao diện.
  */
 
+import { escapeHtmlStrict } from '../config/company';
+
 export function printHtmlDocument(title: string, bodyHtml: string): void {
   const existingFrame = document.getElementById('mig-clean-print-iframe');
   if (existingFrame) {
@@ -23,12 +25,17 @@ export function printHtmlDocument(title: string, bodyHtml: string): void {
   const doc = iframe.contentWindow?.document;
   if (!doc) return;
 
+  const safeTitle = escapeHtmlStrict(title);
+  const safeBody = bodyHtml
+    .replace(/<\s*script[^>]*>[\s\S]*?<\s*\/\s*script\s*>/gi, '')
+    .replace(/\bon\w+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '');
+
   doc.open();
   doc.write(`<!DOCTYPE html>
 <html lang="vi">
 <head>
   <meta charset="UTF-8" />
-  <title>${title}</title>
+  <title>${safeTitle}</title>
   <style>
     @page {
       size: A4 portrait;
@@ -106,7 +113,7 @@ export function printHtmlDocument(title: string, bodyHtml: string): void {
 </head>
 <body>
   <div class="a4-container">
-    ${bodyHtml}
+    ${safeBody}
   </div>
 </body>
 </html>`);

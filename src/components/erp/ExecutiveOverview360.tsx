@@ -660,7 +660,7 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
                       color: '#f8fafc',
                       fontSize: '12px'
                     }}
-                    formatter={(value: number) => [`${value.toLocaleString('vi-VN')} Tỷ VNĐ`, '']}
+                    formatter={(value: unknown) => [`${Number(value ?? 0).toLocaleString('vi-VN')} Tỷ VNĐ`, '']}
                   />
                   <Legend wrapperStyle={{ fontSize: '11px', paddingTop: '6px' }} />
                   {(chartEntityFilter === 'ALL' || chartEntityFilter === 'MVN') && (
@@ -757,7 +757,7 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
                       color: '#f8fafc',
                       fontSize: '12px'
                     }}
-                    formatter={(value: number) => [`${value.toLocaleString('vi-VN')} Tỷ VNĐ`, '']}
+                    formatter={(value: unknown) => [`${Number(value ?? 0).toLocaleString('vi-VN')} Tỷ VNĐ`, '']}
                   />
                   <Legend wrapperStyle={{ fontSize: '11px', paddingTop: '6px' }} />
                   <Area
@@ -926,9 +926,9 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
                         color: '#f8fafc',
                         fontSize: '11px'
                       }}
-                      formatter={(val: number, _name: string, props: any) => [
-                        `${val} Tỷ VNĐ (${props.payload.count} TB)`,
-                        props.payload.name
+                      formatter={(val: unknown, _name: unknown, props: any) => [
+                        `${Number(val ?? 0)} Tỷ VNĐ (${props?.payload?.count ?? 0} TB)`,
+                        props?.payload?.name ?? ''
                       ]}
                     />
                   </PieChart>

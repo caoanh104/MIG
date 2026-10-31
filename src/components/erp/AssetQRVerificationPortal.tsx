@@ -1,186 +1,261 @@
-import React from 'react';
-import { ERPAsset } from '../../types/erp';
-import { COMPANY_CONFIG, getCompanyProfile } from '../../config/company';
-import { generateDeterministicQrSvg } from './AssetManager';
-import { printAssetHandoverA4, exportAssetHandoverToWord } from '../../utils/wordExportUtils';
+import React, { useEffect, useState } from 'react';
 import {
-  ShieldCheck,
   QrCode,
-  ArrowLeft,
-  UserCheck,
-  MapPin,
-  Calendar,
-  Wrench,
   Printer,
-  FileDown,
-  CheckCircle2
+  ArrowLeft,
+  Cpu,
+  UserCheck,
+  Calendar,
+  MapPin,
+  Wrench,
+  CheckCircle2,
+  History,
+  AlertTriangle,
+  FileText,
 } from 'lucide-react';
+import { useERP } from '../../context/ERPContext';
+import { COMPANY_CONFIG } from '../../config/company';
+import { printAssetHandoverA4, exportAssetHandoverToWord } from '../../utils/wordExportUtils';
+import { fetchErpDocumentById } from '../../lib/firebase';
+import { ERPAsset } from '../../types/erp';
 
 interface AssetQRVerificationPortalProps {
   assetIdOrCode: string;
-  assets: ERPAsset[];
-  onClose: () => void;
-  getPublicAssetQrUrl: (assetCode: string) => string;
+  assets?: ERPAsset[];
+  onClose?: () => void;
+  getPublicAssetQrUrl?: (assetIdOrCode: string) => string;
 }
 
 export const AssetQRVerificationPortal: React.FC<AssetQRVerificationPortalProps> = ({
   assetIdOrCode,
-  assets,
+  assets: propAssets,
   onClose,
-  getPublicAssetQrUrl
 }) => {
-  const asset =
-    assets.find(
-      (a) =>
-        a.assetCode.toLowerCase() === assetIdOrCode.toLowerCase() ||
-        a.id.toLowerCase() === assetIdOrCode.toLowerCase()
-    ) || assets[0];
+  const erp = useERP();
+  const assets = propAssets || erp.assets;
+  const { currentUser, canExportPrint } = erp;
 
-  const company = getCompanyProfile(asset?.entity || 'MIG');
-  const qrUrl = getPublicAssetQrUrl(asset.assetCode);
-  const qrSvg = generateDeterministicQrSvg(qrUrl, 140);
+  const [fetchedAsset, setFetchedAsset] = useState<ERPAsset | null>(null);
+  const [isLoading, setIsLoading] = useState(false);
 
-  return (
-    <div className="min-h-screen bg-slate-100 text-slate-900 pb-14">
-      {/* Top Bar */}
-      <div className="bg-slate-900 text-white px-4 py-3.5 border-b border-slate-800 shadow-md">
-        <div className="max-w-3xl mx-auto flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <button
-              onClick={onClose}
-              className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg text-xs font-semibold flex items-center gap-1.5"
-            >
-              <ArrowLeft className="w-4 h-4" /> Quay lại Hệ thống
-            </button>
-            <div>
-              <div className="flex items-center gap-1.5 text-emerald-400 text-xs font-bold">
-                <ShieldCheck className="w-4 h-4" />
-                XÁC THỰC MÃ QR TÀI SẢN & THIẾT BỊ CHÍNH HÃNG MIG
-              </div>
-              <div className="text-[11px] text-slate-400">{company.upperName}</div>
-            </div>
-          </div>
+  const localAsset = assets.find(
+    (a) =>
+      a.id === assetIdOrCode ||
+      a.assetCode === assetIdOrCode ||
+      a.serialNumber === assetIdOrCode
+  );
 
-          <div className="flex items-center gap-2">
-            <button
-              onClick={() => printAssetHandoverA4(asset)}
-              className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-white rounded-lg text-xs font-bold flex items-center gap-1.5"
-            >
-              <Printer className="w-3.5 h-3.5" /> In Biên Bản A4
-            </button>
-            <button
-              onClick={() => exportAssetHandoverToWord(asset)}
-              className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-bold flex items-center gap-1.5"
-            >
-              <FileDown className="w-3.5 h-3.5" /> Tải Word (.doc)
-            </button>
-          </div>
+  useEffect(() => {
+    let cancelled = false;
+    const loadAsset = async () => {
+      if (!localAsset && assetIdOrCode) {
+        setIsLoading(true);
+        const remote = await fetchErpDocumentById<ERPAsset>('erp_assets', assetIdOrCode);
+        if (!cancelled) {
+          setFetchedAsset(remote);
+          setIsLoading(false);
+        }
+      }
+    };
+    loadAsset();
+    return () => {
+      cancelled = true;
+    };
+  }, [assetIdOrCode, localAsset]);
+
+  // Never fall back to assets[0] (Finding #6)
+  const asset = localAsset || fetchedAsset || undefined;
+  const isInternalUser = Boolean(currentUser);
+
+  if (isLoading) {
+    return (
+      <div className="min-h-screen bg-slate-950 text-white flex items-center justify-center p-6">
+        <div className="max-w-md w-full bg-slate-900 border border-slate-800 rounded-2xl p-8 text-center">
+          <div className="w-12 h-12 border-4 border-emerald-500 border-t-transparent rounded-full animate-spin mx-auto mb-4" />
+          <h2 className="text-lg font-bold mb-1">Đang truy xuất dữ liệu QR thiết bị...</h2>
+          <p className="text-xs text-slate-400">Đang xác thực mã định danh tài sản trên hệ thống.</p>
         </div>
       </div>
+    );
+  }
 
-      {/* Verification Card */}
-      <div className="max-w-3xl mx-auto px-4 pt-6 space-y-5">
-        <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-6">
-          <div className="flex flex-col sm:flex-row items-center sm:items-start gap-5 pb-5 border-b border-slate-200">
-            <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 shrink-0 text-center">
-              <div dangerouslySetInnerHTML={{ __html: qrSvg }} />
-              <span className="font-mono text-[10px] font-bold text-slate-600 block mt-1">
-                {asset.assetCode}
-              </span>
-            </div>
+  if (!asset) {
+    return (
+      <div className="min-h-screen bg-slate-950 text-white flex items-center justify-center p-6">
+        <div className="max-w-md w-full bg-slate-900 border border-rose-500/40 rounded-2xl p-8 text-center">
+          <AlertTriangle className="w-14 h-14 text-amber-400 mx-auto mb-4" />
+          <h2 className="text-xl font-bold mb-2">Mã QR không tồn tại hoặc không hợp lệ</h2>
+          <p className="text-sm text-slate-400 mb-6">
+            Không tìm thấy thiết bị tương ứng với mã định danh{' '}
+            <span className="text-white font-mono">{assetIdOrCode}</span>. Vui lòng kiểm tra lại tem QR trên thiết bị.
+          </p>
+          {onClose && (
+            <button
+              onClick={onClose}
+              className="px-5 py-2.5 bg-blue-600 hover:bg-blue-500 text-white rounded-xl font-semibold text-sm"
+            >
+              Quay lại trang chủ
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  }
 
-            <div className="space-y-2 flex-1 text-center sm:text-left">
-              <div className="inline-flex items-center gap-1.5 text-emerald-700 font-bold text-xs">
-                <CheckCircle2 className="w-4 h-4" /> Thiết bị đã xác thực trên Cơ sở dữ liệu Firestore MIG
-              </div>
-              <h1 className="text-lg font-black text-slate-900">{asset.name}</h1>
-              <p className="text-xs text-slate-600 leading-relaxed">{asset.specsSummary}</p>
-              <div className="pt-1 flex flex-wrap items-center justify-center sm:justify-start gap-3 text-xs text-slate-600">
-                <span>
-                  Mã TS: <strong className="font-mono text-blue-700">{asset.assetCode}</strong>
-                </span>
-                <span>•</span>
-                <span>
-                  Model: <strong>{asset.model}</strong>
-                </span>
-                <span>•</span>
-                <span>
-                  Serial: <code className="font-mono font-bold text-slate-900">{asset.serialNumber}</code>
-                </span>
-              </div>
-            </div>
-          </div>
-
-          {/* Current Custodian / Holder Info */}
-          <div className="p-4 bg-blue-50/70 rounded-xl border border-blue-200 space-y-2 text-xs">
-            <div className="font-bold text-blue-950 uppercase tracking-wider flex items-center gap-1.5">
-              <UserCheck className="w-4 h-4 text-blue-600" />
-              Nhân Sự Đang Quản Lý & Sử Dụng Thiết Bị
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-              <div>
-                <span className="text-slate-500 block">Họ và tên người giữ:</span>
-                <strong className="text-sm text-slate-900">{asset.holderName}</strong>
-                <div className="text-slate-600">{asset.holderPosition}</div>
-              </div>
-              <div>
-                <span className="text-slate-500 block">Bộ phận & Vị trí đặt thiết bị:</span>
-                <strong className="text-slate-900">{asset.holderDept}</strong>
-                <div className="text-slate-600 flex items-center gap-1 mt-0.5">
-                  <MapPin className="w-3.5 h-3.5 text-blue-600 shrink-0" /> {asset.location}
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Warranty & Calibration Status */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
-            <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200">
-              <span className="text-slate-500 block">Tình trạng Bảo hành:</span>
-              <strong className="text-emerald-700 text-sm block mt-0.5">
-                Còn hạn đến {asset.warrantyUntil}
-              </strong>
-              <span className="text-[11px] text-slate-500">Ngày mua: {asset.purchaseDate}</span>
-            </div>
-            <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200">
-              <span className="text-slate-500 block">Hiệu chuẩn kỹ thuật:</span>
-              <strong className="text-blue-700 text-sm block mt-0.5">
-                {asset.calibrationDate || 'Đã hiệu chuẩn định kỳ'}
-              </strong>
-              <span className="text-[11px] text-slate-500">Đạt chuẩn ISO 9001:2015</span>
-            </div>
-            <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200">
-              <span className="text-slate-500 block">Đơn vị sở hữu pháp lý:</span>
-              <strong className="text-slate-900 text-sm block mt-0.5">{company.shortName}</strong>
-              <span className="text-[11px] text-slate-500">MST: {company.taxId}</span>
-            </div>
-          </div>
-
-          {/* Assignment History */}
-          <div className="space-y-2.5 pt-2 border-t border-slate-200 text-xs">
-            <h3 className="font-bold text-slate-800 uppercase tracking-wider">
-              Lịch Sử Cấp Phát & Bàn Giao Thiết Bị
-            </h3>
-            {(asset.assignmentHistory || []).map((rec) => (
-              <div
-                key={rec.id}
-                className="p-3.5 bg-slate-50 rounded-xl border border-slate-200 flex flex-wrap items-center justify-between gap-2"
+  return (
+    <div className="min-h-screen bg-slate-950 text-slate-100 py-8 px-4">
+      <div className="max-w-3xl mx-auto space-y-6">
+        {/* Top Header */}
+        <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-900 border border-slate-800 rounded-2xl p-4">
+          <div className="flex items-center gap-3">
+            {onClose && (
+              <button
+                onClick={onClose}
+                className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200"
               >
-                <div>
-                  <div className="font-mono font-bold text-blue-700">
-                    {rec.handoverCode} • Ngày: {rec.date}
-                  </div>
-                  <div className="text-slate-800 mt-0.5">
-                    Bàn giao cho: <strong>{rec.toPerson}</strong> ({rec.toPosition} - {rec.toDepartment})
-                  </div>
-                  <div className="text-[11px] text-slate-500 mt-0.5">
-                    Tình trạng: {rec.condition} • Mục đích: {rec.purpose}
-                  </div>
-                </div>
-                <span className="text-emerald-700 font-bold text-[11px]">✓ Đã ký biên bản</span>
+                <ArrowLeft className="w-4 h-4" /> Quay lại
+              </button>
+            )}
+            <div className="flex items-center gap-2.5">
+              <div className="w-10 h-10 rounded-xl bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center text-emerald-400">
+                <QrCode className="w-5 h-5" />
               </div>
-            ))}
+              <div>
+                <div className="flex items-center gap-2">
+                  <h1 className="text-sm font-extrabold text-white uppercase">
+                    XÁC THỰC QR TÀI SẢN & THIẾT BỊ CHÍNH HÃNG
+                  </h1>
+                  <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 text-[10px] font-bold">
+                    VERIFIED
+                  </span>
+                </div>
+                <p className="text-xs text-slate-400">{COMPANY_CONFIG.name}</p>
+              </div>
+            </div>
           </div>
+
+          {isInternalUser && canExportPrint && (
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => exportAssetHandoverToWord(asset)}
+                className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-indigo-600/20 hover:bg-indigo-600/30 border border-indigo-500/40 text-xs font-semibold text-indigo-300"
+              >
+                <FileText className="w-3.5 h-3.5" /> Tải Word (.doc)
+              </button>
+              <button
+                onClick={() => printAssetHandoverA4(asset)}
+                className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-xs font-bold text-white shadow-lg shadow-blue-600/25"
+              >
+                <Printer className="w-3.5 h-3.5" /> In Biên Bản Bàn Giao / Tem QR
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* Main Asset Verification Card */}
+        <div className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden shadow-2xl">
+          <div className="bg-gradient-to-r from-blue-900/60 via-slate-900 to-emerald-900/40 p-6 border-b border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div>
+              <span className="px-2.5 py-1 rounded-lg bg-blue-500/20 border border-blue-500/30 text-blue-300 text-xs font-mono font-bold">
+                Mã Tài Sản: {asset.assetCode}
+              </span>
+              <h2 className="text-xl font-extrabold text-white mt-2">{asset.name}</h2>
+              <p className="text-xs text-slate-300 mt-1">
+                Phân loại: <strong>{asset.category}</strong> • Model:{' '}
+                <strong>{asset.model}</strong> • Số Serial:{' '}
+                <span className="font-mono text-emerald-400 font-bold">{asset.serialNumber}</span>
+              </p>
+            </div>
+            <div className="flex flex-col items-start sm:items-end">
+              <span className="px-3 py-1 rounded-full bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-xs font-bold flex items-center gap-1.5">
+                <CheckCircle2 className="w-4 h-4" />
+                {asset.status === 'IN_USE'
+                  ? 'Đang vận hành tốt'
+                  : asset.status === 'AVAILABLE'
+                  ? 'Sẵn sàng trong kho'
+                  : asset.status}
+              </span>
+              {isInternalUser && (
+                <span className="text-xs text-slate-400 mt-2">
+                  Nguyên giá:{' '}
+                  <strong className="text-white">
+                    {Number(asset.value || 0).toLocaleString('vi-VN')} VNĐ
+                  </strong>
+                </span>
+              )}
+            </div>
+          </div>
+
+          <div className="p-6 grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+            <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
+              <div className="flex items-center gap-2 text-blue-400 font-bold uppercase">
+                <UserCheck className="w-4 h-4" />
+                <span>Đơn vị quản lý & vận hành</span>
+              </div>
+              {isInternalUser ? (
+                <>
+                  <p className="text-sm font-bold text-white">{asset.holderName}</p>
+                  <p className="text-slate-400">
+                    Chức vụ: {asset.holderPosition || 'Cán bộ chuyên trách'}
+                  </p>
+                </>
+              ) : (
+                <p className="text-sm font-bold text-white">
+                  Đã cấp phát & Quản lý chính hãng bởi {COMPANY_CONFIG.shortName}
+                </p>
+              )}
+              <p className="text-slate-400">Phòng ban: {asset.holderDept || asset.department}</p>
+              <p className="text-slate-400 flex items-center gap-1">
+                <MapPin className="w-3.5 h-3.5 text-slate-500" /> Vị trí:{' '}
+                {asset.location || COMPANY_CONFIG.address}
+              </p>
+            </div>
+
+            <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
+              <div className="flex items-center gap-2 text-emerald-400 font-bold uppercase">
+                <Cpu className="w-4 h-4" />
+                <span>Thông số kỹ thuật & Bảo hành</span>
+              </div>
+              <p className="text-slate-200 font-medium">{asset.specsSummary}</p>
+              <p className="text-slate-400 flex items-center gap-1">
+                <Calendar className="w-3.5 h-3.5 text-slate-500" /> Ngày mua / trang bị:{' '}
+                {asset.purchaseDate}
+              </p>
+              <p className="text-slate-400 flex items-center gap-1">
+                <Wrench className="w-3.5 h-3.5 text-slate-500" /> Hạn bảo hành:{' '}
+                <strong className="text-emerald-400">
+                  {asset.warrantyUntil || '36 tháng chính hãng'}
+                </strong>
+              </p>
+            </div>
+          </div>
+
+          {/* Assignment History visible only to authenticated internal staff */}
+          {isInternalUser && asset.assignmentHistory && asset.assignmentHistory.length > 0 && (
+            <div className="px-6 pb-6">
+              <div className="p-4 rounded-xl bg-slate-950 border border-slate-800">
+                <div className="flex items-center gap-2 text-xs font-bold uppercase text-slate-300 mb-3">
+                  <History className="w-4 h-4 text-indigo-400" />
+                  <span>Nhật ký cấp phát & luân chuyển tài sản nội bộ</span>
+                </div>
+                <div className="space-y-2">
+                  {asset.assignmentHistory.map((h) => (
+                    <div
+                      key={h.id}
+                      className="flex flex-wrap items-center justify-between gap-2 text-xs p-2.5 rounded-lg bg-slate-900 border border-slate-800"
+                    >
+                      <div>
+                        <span className="font-bold text-white">{h.handoverCode}</span> • Người nhận:{' '}
+                        <strong className="text-blue-400">{h.toPerson}</strong> ({h.toDepartment})
+                        <p className="text-[11px] text-slate-400 mt-0.5">{h.purpose}</p>
+                      </div>
+                      <span className="text-[11px] font-mono text-slate-400">{h.date}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       </div>
     </div>

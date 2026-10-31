@@ -1,97 +1,150 @@
-/**
- * Firestore Security Rules Test Suite (Dirty Dozen Verification)
- */
-export interface SecurityTestCase {
-  name: string;
-  collection: string;
-  docId: string;
-  payload: Record<string, unknown>;
-  expectedResult: 'PERMISSION_DENIED' | 'ALLOWED';
-}
+import {
+  assertFails,
+  assertSucceeds,
+  initializeTestEnvironment,
+  RulesTestEnvironment,
+} from '@firebase/rules-unit-testing';
+import { doc, getDoc, setDoc, updateDoc, deleteDoc } from 'firebase/firestore';
+import { readFileSync } from 'fs';
+import { beforeAll, afterAll, beforeEach, describe, it } from 'vitest';
 
-export const DIRTY_DOZEN_TESTS: SecurityTestCase[] = [
-  {
-    name: '1. Oversized ID Poisoning',
-    collection: 'erp_contracts',
-    docId: 'a'.repeat(150),
-    payload: { id: 'a'.repeat(150), code: 'HD-01', partnerName: 'Partner A' },
-    expectedResult: 'PERMISSION_DENIED'
-  },
-  {
-    name: '2. Missing Required Fields (Quote)',
-    collection: 'erp_quotes',
-    docId: 'qt-01',
-    payload: { id: 'qt-01' },
-    expectedResult: 'PERMISSION_DENIED'
-  },
-  {
-    name: '3. Missing Required Fields (Contract)',
-    collection: 'erp_contracts',
-    docId: 'ct-01',
-    payload: { id: 'ct-01', code: '01/HDKT' },
-    expectedResult: 'PERMISSION_DENIED'
-  },
-  {
-    name: '4. Type Confusion (Contract Value)',
-    collection: 'erp_contracts',
-    docId: 'ct-01',
-    payload: { id: 'ct-01', code: '01/HDKT', partnerName: 'AVIC', value: 'NOT_A_NUMBER' },
-    expectedResult: 'PERMISSION_DENIED'
-  },
-  {
-    name: '5. String Bomb (Customer Name)',
-    collection: 'erp_customers',
-    docId: 'cust-01',
-    payload: { id: 'cust-01', name: 'X'.repeat(500) },
-    expectedResult: 'PERMISSION_DENIED'
-  },
-  {
-    name: '6. Negative Payment Amount',
-    collection: 'erp_payments',
-    docId: 'pay-01',
-    payload: { id: 'pay-01', code: 'PT-01', amount: -500000 },
-    expectedResult: 'PERMISSION_DENIED'
-  },
-  {
-    name: '7. Unprotected Collection Write',
-    collection: 'shadow_collection',
-    docId: 'doc-01',
-    payload: { hacked: true },
-    expectedResult: 'PERMISSION_DENIED'
-  },
-  {
-    name: '8. Invalid Entity Code Length',
-    collection: 'erp_customers',
-    docId: 'cust-02',
-    payload: { id: 'cust-02', name: 'Valid Name', entity: 'E'.repeat(50) },
-    expectedResult: 'PERMISSION_DENIED'
-  },
-  {
-    name: '9. Missing Asset Code',
-    collection: 'erp_assets',
-    docId: 'ast-01',
-    payload: { id: 'ast-01', name: 'Oscilloscope' },
-    expectedResult: 'PERMISSION_DENIED'
-  },
-  {
-    name: '10. Task Progress Out of Bounds',
-    collection: 'erp_tasks',
-    docId: 'tsk-01',
-    payload: { id: 'tsk-01', title: 'Test PCB', progress: 250 },
-    expectedResult: 'PERMISSION_DENIED'
-  },
-  {
-    name: '11. Missing Employee Code',
-    collection: 'erp_employees',
-    docId: 'emp-01',
-    payload: { id: 'emp-01', fullName: 'Nguyen Van A' },
-    expectedResult: 'PERMISSION_DENIED'
-  },
-  {
-    name: '12. Lead Estimated Value Type Poisoning',
-    collection: 'erp_leads',
-    docId: 'lead-01',
-    payload: { id: 'lead-01', title: 'Deal', customerName: 'EVN', estimatedValue: true },
-    expectedResult: 'PERMISSION_DENIED'
+let testEnv: RulesTestEnvironment;
+
+beforeAll(async () => {
+  testEnv = await initializeTestEnvironment({
+    projectId: 'mig-enterprise-security-test',
+    firestore: {
+      rules: readFileSync('firestore.rules', 'utf8'),
+    },
+  });
+});
+
+afterAll(async () => {
+  if (testEnv) {
+    await testEnv.cleanup();
   }
-];
+});
+
+beforeEach(async () => {
+  if (testEnv) {
+    await testEnv.clearFirestore();
+  }
+});
+
+describe('MIG Enterprise Firestore Security Rules', () => {
+  it('denies unauthenticated users from reading or writing erp_users', async () => {
+    const unauthDb = testEnv.unauthenticatedContext().firestore();
+    await assertFails(getDoc(doc(unauthDb, 'erp_users/user-1')));
+    await assertFails(
+      setDoc(doc(unauthDb, 'erp_users/user-1'), {
+        id: 'user-1',
+        fullName: 'Test User',
+        email: 'test@mig.com.vn',
+        departmentCode: 'PHONG_KINH_DOANH',
+        roleCode: 'NV_KINH_DOANH',
+      })
+    );
+  });
+
+  it('rejects any erp_users write containing a plaintext password field', async () => {
+    const staffDb = testEnv.authenticatedContext('staff-1').firestore();
+    await assertFails(
+      setDoc(doc(staffDb, 'erp_users/staff-1'), {
+        id: 'staff-1',
+        fullName: 'Staff One',
+        email: 'staff1@mig.com.vn',
+        departmentCode: 'PHONG_KINH_DOANH',
+        roleCode: 'NV_KINH_DOANH',
+        password: 'LeakedPlaintextPassword',
+      })
+    );
+  });
+
+  it('enforces document ID binding (incoming().id == docId)', async () => {
+    const staffDb = testEnv.authenticatedContext('staff-1').firestore();
+    await assertFails(
+      setDoc(doc(staffDb, 'erp_users/staff-1'), {
+        id: 'spoofed-id',
+        fullName: 'Staff One',
+        email: 'staff1@mig.com.vn',
+        departmentCode: 'PHONG_KINH_DOANH',
+        roleCode: 'NV_KINH_DOANH',
+      })
+    );
+    await assertSucceeds(
+      setDoc(doc(staffDb, 'erp_users/staff-1'), {
+        id: 'staff-1',
+        fullName: 'Staff One',
+        email: 'staff1@mig.com.vn',
+        departmentCode: 'PHONG_KINH_DOANH',
+        roleCode: 'NV_KINH_DOANH',
+      })
+    );
+  });
+
+  it('allows external customer to sign Party A only with matching signToken and unchanged totalAmount', async () => {
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'erp_quotes/q-1'), {
+        id: 'q-1',
+        code: 'BG-2026-001',
+        customerName: 'Công ty Khách Hàng',
+        subtotal: 10000000,
+        taxAmount: 800000,
+        totalAmount: 10800000,
+        status: 'SENT',
+        signToken: 'sec_token_987654321',
+      });
+    });
+
+    const unauthDb = testEnv.unauthenticatedContext().firestore();
+
+    // Fails when wrong signToken is provided
+    await assertFails(
+      updateDoc(doc(unauthDb, 'erp_quotes/q-1'), {
+        id: 'q-1',
+        signToken: 'wrong_token',
+        partyASignature: { signed: true, signerName: 'Khách A' },
+        status: 'PARTIALLY_SIGNED',
+      })
+    );
+
+    // Fails when external visitor tries to alter totalAmount
+    await assertFails(
+      updateDoc(doc(unauthDb, 'erp_quotes/q-1'), {
+        id: 'q-1',
+        signToken: 'sec_token_987654321',
+        totalAmount: 1000,
+        partyASignature: { signed: true, signerName: 'Khách A' },
+        status: 'PARTIALLY_SIGNED',
+      })
+    );
+
+    // Succeeds when valid signToken and only Party A signature + status are updated
+    await assertSucceeds(
+      updateDoc(doc(unauthDb, 'erp_quotes/q-1'), {
+        id: 'q-1',
+        signToken: 'sec_token_987654321',
+        partyASignature: { signed: true, signerName: 'Khách A' },
+        status: 'PARTIALLY_SIGNED',
+      })
+    );
+  });
+
+  it('restricts document deletion strictly to admins in /admins/{uid}', async () => {
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'admins/admin-uid'), { role: 'SUPREME_ADMIN' });
+      await setDoc(doc(ctx.firestore(), 'erp_quotes/q-del'), {
+        id: 'q-del',
+        code: 'BG-DEL',
+        customerName: 'Test',
+        totalAmount: 5000000,
+      });
+    });
+
+    const staffDb = testEnv.authenticatedContext('staff-1').firestore();
+    const adminDb = testEnv.authenticatedContext('admin-uid').firestore();
+
+    await assertFails(deleteDoc(doc(staffDb, 'erp_quotes/q-del')));
+    await assertSucceeds(deleteDoc(doc(adminDb, 'erp_quotes/q-del')));
+  });
+});

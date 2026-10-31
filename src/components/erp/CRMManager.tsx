@@ -1,9 +1,8 @@
 import React, { useState, useRef } from 'react';
-import * as XLSX from 'xlsx';
 import { useERP } from '../../context/ERPContext';
 import { ERPCustomer, ERPLead, LeadStage, ERPQuote } from '../../types/erp';
 import { LegalEntityId } from '../../types/mig';
-import { COMPANY_CONFIG, generateAutoSignatureDataUrl } from '../../config/company';
+import { COMPANY_CONFIG } from '../../config/company';
 import {
   Plus,
   Search,
@@ -237,114 +236,99 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
   const totalPipelineValue = filteredLeads.reduce((sum, l) => sum + (l.estimatedValue || 0), 0);
 
   // ============================================================================
-  // EXCEL TEMPLATE DOWNLOAD & EXPORT FUNCTIONS
+  // CSV / EXCEL UTF-8 TEMPLATE DOWNLOAD & EXPORT FUNCTIONS
   // ============================================================================
+  const escapeCsvCell = (val: unknown) => `"${String(val ?? '').replace(/"/g, '""')}"`;
+
   const handleDownloadExcelTemplate = () => {
-    const templateData = SAMPLE_EXCEL_CUSTOMERS.map((item, idx) => ({
-      'STT': idx + 1,
-      'Mã Khách Hàng (Tự sinh nếu để trống)': item.code,
-      'Tên Pháp Nhân / Doanh Nghiệp (*)': item.name,
-      'Mã Số Thuế (*)': item.taxId,
-      'Nhóm Khách Hàng': item.category,
-      'Địa Chỉ Trụ Sở': item.address,
-      'Người Đại Diện Pháp Luật': item.representative,
-      'Chức Vụ': item.position,
-      'Số Điện Thoại': item.phone,
-      'Email Liên Hệ': item.email,
-      'Tài Khoản Ngân Hàng': item.bankAccount,
-      'Pháp Nhân Phụ Trách (MIG/MVN/MSG)': item.entity
-    }));
-
-    const guideData = [
-      {
-        'Cột Dữ Liệu': 'Tên Pháp Nhân / Doanh Nghiệp (*)',
-        'Bắt Buộc': 'Bắt buộc (*)',
-        'Hướng Dẫn Nhập Liệu': 'Nhập đầy đủ tên công ty theo Giấy phép ĐKKD (VD: Công ty Cổ phần Năng lượng AVIC)'
-      },
-      {
-        'Cột Dữ Liệu': 'Mã Số Thuế (*)',
-        'Bắt Buộc': 'Bắt buộc (*)',
-        'Hướng Dẫn Nhập Liệu': 'Nhập mã số thuế doanh nghiệp. Nếu trùng MST đã có trên hệ thống, hệ thống sẽ tự động cập nhật thông tin mới.'
-      },
-      {
-        'Cột Dữ Liệu': 'Nhóm Khách Hàng',
-        'Bắt Buộc': 'Tùy chọn',
-        'Hướng Dẫn Nhập Liệu': 'Chọn 1 trong 4 nhóm: Cơ quan Nhà nước / An ninh | Tập đoàn Viễn thông / Điện lực | Doanh nghiệp B2B Nội địa | Đối tác Quốc tế (FDI / Xuất khẩu)'
-      },
-      {
-        'Cột Dữ Liệu': 'Pháp Nhân Phụ Trách (MIG/MVN/MSG)',
-        'Bắt Buộc': 'Tùy chọn',
-        'Hướng Dẫn Nhập Liệu': 'Nhập MIG (Giải pháp MIG), MVN (MIG Việt Nam), hoặc MSG (MIG Sài Gòn). Mặc định là MIG.'
-      }
+    const headers = [
+      'STT',
+      'Mã Khách Hàng (Tự sinh nếu để trống)',
+      'Tên Pháp Nhân / Doanh Nghiệp (*)',
+      'Mã Số Thuế (*)',
+      'Nhóm Khách Hàng',
+      'Địa Chỉ Trụ Sở',
+      'Người Đại Diện Pháp Luật',
+      'Chức Vụ',
+      'Số Điện Thoại',
+      'Email Liên Hệ',
+      'Tài Khoản Ngân Hàng',
+      'Pháp Nhân Phụ Trách (MIG/MVN/MSG)'
     ];
+    const rows = SAMPLE_EXCEL_CUSTOMERS.map((item, idx) => [
+      idx + 1,
+      item.code,
+      item.name,
+      item.taxId,
+      item.category,
+      item.address,
+      item.representative,
+      item.position,
+      item.phone,
+      item.email,
+      item.bankAccount,
+      item.entity
+    ]);
 
-    const wb = XLSX.utils.book_new();
-    const wsCustomers = XLSX.utils.json_to_sheet(templateData);
-    wsCustomers['!cols'] = [
-      { wch: 6 },
-      { wch: 24 },
-      { wch: 42 },
-      { wch: 16 },
-      { wch: 30 },
-      { wch: 45 },
-      { wch: 24 },
-      { wch: 18 },
-      { wch: 16 },
-      { wch: 28 },
-      { wch: 32 },
-      { wch: 20 }
-    ];
-
-    const wsGuide = XLSX.utils.json_to_sheet(guideData);
-    wsGuide['!cols'] = [{ wch: 35 }, { wch: 15 }, { wch: 80 }];
-
-    XLSX.utils.book_append_sheet(wb, wsCustomers, 'Danh_Sach_Khach_Hang_B2B');
-    XLSX.utils.book_append_sheet(wb, wsGuide, 'Huong_Dan_Nhap_Excel');
-
-    XLSX.writeFile(wb, 'Mau_Nhap_Danh_Sach_Khach_Hang_B2B_MIG.xlsx');
+    const csvContent =
+      '\uFEFF' +
+      [headers.map(escapeCsvCell).join(','), ...rows.map((r) => r.map(escapeCsvCell).join(','))].join('\r\n');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'Mau_Nhap_Danh_Sach_Khach_Hang_B2B_MIG.csv';
+    a.click();
+    URL.revokeObjectURL(url);
     onShowToast(
-      'Đã tải xuống file mẫu Excel (Mau_Nhap_Danh_Sach_Khach_Hang_B2B_MIG.xlsx) gồm 5 doanh nghiệp mẫu!',
+      'Đã tải xuống file mẫu (Mau_Nhap_Danh_Sach_Khach_Hang_B2B_MIG.csv - mở trực tiếp bằng Excel) gồm 5 doanh nghiệp mẫu!',
       'success'
     );
   };
 
   const handleExportExistingCustomersToExcel = () => {
-    const exportData = filteredCustomers.map((c, idx) => ({
-      'STT': idx + 1,
-      'Mã Khách Hàng': c.code,
-      'Tên Pháp Nhân / Doanh Nghiệp': c.name,
-      'Mã Số Thuế': c.taxId,
-      'Nhóm Khách Hàng': c.category,
-      'Địa Chỉ Trụ Sở': c.address,
-      'Người Đại Diện Pháp Luật': c.representative,
-      'Chức Vụ': c.position,
-      'Số Điện Thoại': c.phone,
-      'Email Liên Hệ': c.email,
-      'Tài Khoản Ngân Hàng': c.bankAccount || '',
-      'Pháp Nhân': c.entity,
-      'Cập Nhật Lần Cuối': c.updatedAt ? new Date(c.updatedAt).toLocaleString('vi-VN') : ''
-    }));
-
-    const wb = XLSX.utils.book_new();
-    const ws = XLSX.utils.json_to_sheet(exportData);
-    ws['!cols'] = [
-      { wch: 6 },
-      { wch: 16 },
-      { wch: 40 },
-      { wch: 16 },
-      { wch: 30 },
-      { wch: 45 },
-      { wch: 24 },
-      { wch: 18 },
-      { wch: 16 },
-      { wch: 26 },
-      { wch: 30 },
-      { wch: 12 },
-      { wch: 22 }
+    const headers = [
+      'STT',
+      'Mã Khách Hàng',
+      'Tên Pháp Nhân / Doanh Nghiệp',
+      'Mã Số Thuế',
+      'Nhóm Khách Hàng',
+      'Địa Chỉ Trụ Sở',
+      'Người Đại Diện Pháp Luật',
+      'Chức Vụ',
+      'Số Điện Thoại',
+      'Email Liên Hệ',
+      'Tài Khoản Ngân Hàng',
+      'Pháp Nhân',
+      'Cập Nhật Lần Cuối'
     ];
-    XLSX.utils.book_append_sheet(wb, ws, 'Danh_Ba_Khach_Hang_B2B');
-    XLSX.writeFile(wb, `Danh_Ba_Khach_Hang_B2B_MIG_${new Date().toISOString().slice(0, 10)}.xlsx`);
-    onShowToast(`Đã xuất ${exportData.length} hồ sơ khách hàng B2B ra file Excel!`, 'info');
+    const rows = filteredCustomers.map((c, idx) => [
+      idx + 1,
+      c.code,
+      c.name,
+      c.taxId,
+      c.category,
+      c.address,
+      c.representative,
+      c.position,
+      c.phone,
+      c.email,
+      c.bankAccount || '',
+      c.entity,
+      c.updatedAt ? new Date(c.updatedAt).toLocaleString('vi-VN') : ''
+    ]);
+
+    const csvContent =
+      '\uFEFF' +
+      [headers.map(escapeCsvCell).join(','), ...rows.map((r) => r.map(escapeCsvCell).join(','))].join('\r\n');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `Danh_Ba_Khach_Hang_B2B_MIG_${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    onShowToast(`Đã xuất ${rows.length} hồ sơ khách hàng B2B ra file CSV chuẩn Excel!`, 'info');
   };
 
   // ============================================================================
@@ -402,17 +386,51 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
 
     reader.onload = (evt) => {
       try {
-        const data = evt.target?.result;
-        const workbook = XLSX.read(data, { type: 'array' });
-        const firstSheetName = workbook.SheetNames[0];
-        const worksheet = workbook.Sheets[firstSheetName];
-        const jsonRows = XLSX.utils.sheet_to_json<Record<string, unknown>>(worksheet, {
-          defval: ''
-        });
+        const rawText = String(evt.target?.result || '').replace(/^\uFEFF/, '');
+        const lines = rawText
+          .split(/\r?\n/)
+          .map((l) => l.trim())
+          .filter(Boolean);
 
-        if (!jsonRows || jsonRows.length === 0) {
-          onShowToast('File Excel đang trống hoặc không có dòng dữ liệu nào!', 'error');
+        if (lines.length <= 1) {
+          onShowToast('File dữ liệu đang trống hoặc không có dòng khách hàng nào!', 'error');
           return;
+        }
+
+        const parseCsvLine = (line: string): string[] => {
+          const delimiter = line.includes('\t') && !line.includes(',') ? '\t' : ',';
+          const result: string[] = [];
+          let current = '';
+          let inQuotes = false;
+          for (let i = 0; i < line.length; i++) {
+            const ch = line[i];
+            if (ch === '"') {
+              if (inQuotes && line[i + 1] === '"') {
+                current += '"';
+                i++;
+              } else {
+                inQuotes = !inQuotes;
+              }
+            } else if (ch === delimiter && !inQuotes) {
+              result.push(current.trim());
+              current = '';
+            } else {
+              current += ch;
+            }
+          }
+          result.push(current.trim());
+          return result;
+        };
+
+        const headerCols = parseCsvLine(lines[0]);
+        const jsonRows: Record<string, string>[] = [];
+        for (let i = 1; i < lines.length; i++) {
+          const vals = parseCsvLine(lines[i]);
+          const rowObj: Record<string, string> = {};
+          headerCols.forEach((h, colIdx) => {
+            rowObj[h] = vals[colIdx] || '';
+          });
+          jsonRows.push(rowObj);
         }
 
         const mapped = jsonRows
@@ -470,14 +488,13 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
           'info'
         );
       } catch (err) {
-        console.error('Excel parse error:', err);
-        onShowToast('Không thể đọc file Excel. Vui lòng kiểm tra định dạng .xlsx / .xls / .csv!', 'error');
+        onShowToast('Không thể đọc file dữ liệu. Vui lòng kiểm tra định dạng .csv!', 'error');
       } finally {
         e.target.value = '';
       }
     };
 
-    reader.readAsArrayBuffer(file);
+    reader.readAsText(file, 'utf-8');
   };
 
   const handleLoadSampleRowsIntoModal = () => {
@@ -669,29 +686,15 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
       deliveryTerms: 'Giao hàng trong vòng 30 ngày kể từ ngày Hợp đồng có hiệu lực.',
       paymentTerms: 'Tạm ứng 30% sau khi ký HĐ; 50% khi giao hàng; 20% sau khi nghiệm thu.',
       warrantyTerms: 'Bảo hành chính hãng 24 tháng theo số Serial điện tử.',
-      status: 'APPROVED',
+      status: 'DRAFT',
       entity: 'MIG',
-      partyBSignature: {
-        signed: true,
-        signerName: COMPANY_CONFIG.representativeName,
-        signerTitle: COMPANY_CONFIG.representativeTitle,
-        signedAt: new Date().toLocaleString('vi-VN'),
-        signatureDataUrl: generateAutoSignatureDataUrl(
-          COMPANY_CONFIG.representativeName,
-          COMPANY_CONFIG.representativeTitle,
-          true,
-          'MIG'
-        ),
-        method: 'auto',
-        hasRedSeal: true
-      },
       updatedAt: new Date().toISOString()
     };
 
     await upsertQuote(newQuote);
     await upsertLead({ ...lead, stage: 'QUOTING' });
     onShowToast(
-      `Đã khởi tạo Báo giá ${newQuote.code} từ cơ hội ${lead.code}! Đang chuyển sang Phân hệ Báo giá & Hợp đồng...`,
+      `Đã khởi tạo Báo giá nháp ${newQuote.code} từ cơ hội ${lead.code} (chờ duyệt & ký số)! Đang chuyển sang Phân hệ Báo giá & Hợp đồng...`,
       'success'
     );
     onNavigateToQuotes();

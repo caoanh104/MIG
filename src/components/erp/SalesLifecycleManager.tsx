@@ -1059,7 +1059,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
     if (existingPol && prevPrice !== priceVal) {
       updatedHistory.unshift({
         date: new Date().toLocaleDateString('vi-VN'),
-        actor: currentUser?.fullName || 'Cao Anh (Admin Hệ thống)',
+        actor: currentUser?.fullName || 'Quản trị viên Hệ thống',
         oldPrice: prevPrice,
         newPrice: priceVal,
         note: 'Cập nhật cấu hình tính năng phần cứng/phần mềm & điều chỉnh đơn giá niêm yết'
@@ -1444,7 +1444,10 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
   const handleCreateHandover = async (e: React.FormEvent) => {
     e.preventDefault();
     const ct = contracts.find((c) => c.id === hdContractId) || contracts[0];
-    if (!ct) return;
+    if (!ct) {
+      onShowToast('Chưa có hợp đồng nào trên hệ thống để khởi tạo dự án bàn giao!', 'error');
+      return;
+    }
     const newHd = buildDefaultProjectFromContract(ct, hdProjectName, hdTechLead, hdScopeIn, hdScopeOut);
     await upsertDeploymentHandover(newHd);
     setHdProjectName('');
@@ -1657,7 +1660,10 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
   const handleCreatePaymentRequestKD08 = async (e: React.FormEvent) => {
     e.preventDefault();
     const ct = contracts.find((c) => c.id === payContractId) || contracts[0];
-    if (!ct) return;
+    if (!ct) {
+      onShowToast('Chưa có hợp đồng nào trên hệ thống để lập đề nghị thanh toán!', 'error');
+      return;
+    }
     const cust = customers.find((c) => c.name === ct.partnerName);
     const newPay: ERPPayment = {
       id: `pay-${Date.now()}`,
@@ -1687,7 +1693,11 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
 
   const handleAccountingConfirmPayment = async (payment: ERPPayment) => {
     try {
-      await confirmPaymentByAccounting(payment);
+      const confirmed = await confirmPaymentByAccounting(payment);
+      if (!confirmed) {
+        onShowToast(`Phiếu ${payment.code} đã được xác nhận thực thu trước đó (chống cộng trùng)!`, 'info');
+        return;
+      }
       onShowToast(
         `Kế toán đã xác nhận tiền về cho phiếu ${payment.code} (${payment.amount.toLocaleString('vi-VN')} đ) và cập nhật công nợ Hợp đồng!`,
         'success'

@@ -65,6 +65,10 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
   const handleCreateReceipt = async (e: React.FormEvent) => {
     e.preventDefault();
     const ct = contracts.find((c) => c.id === rContractId) || contracts[0];
+    if (!ct) {
+      onShowToast('Chưa có hợp đồng nào trên hệ thống để lập phiếu thu!', 'error');
+      return;
+    }
     const newPayment: ERPPayment = {
       id: `pay-${Date.now()}`,
       code: `PT-2026-${payments.length + 160}`,

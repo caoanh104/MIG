@@ -135,12 +135,15 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
   const handleCreateQuote = async (e: React.FormEvent) => {
     e.preventDefault();
     const cust = customers.find((c) => c.id === qCustomerId) || customers[0];
+    if (!cust) {
+      onShowToast('Vui lòng tạo hồ sơ Khách hàng trong phân hệ CRM trước khi lập Báo giá!', 'error');
+      return;
+    }
     const subtotal = (Number(qQty) || 1) * (Number(qPrice) || 0);
     const vatAmount = Math.round(subtotal * 0.1);
     const totalAmount = subtotal + vatAmount;
     const entity =
       selectedEntity === 'MVN' || selectedEntity === 'MSG' ? selectedEntity : 'MIG';
-    const company = getCompanyProfile(entity);
 
     const newQuote: ERPQuote = {
       id: `qt-${Date.now()}`,
@@ -176,36 +179,25 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
       paymentTerms:
         'Tạm ứng 30% khi ký HĐ; 50% khi bàn giao thiết bị; 20% khi nghiệm thu hoàn tất.',
       warrantyTerms: 'Bảo hành chính hãng 24 tháng theo mã Serial điện tử. SLA <= 2 giờ.',
-      status: 'APPROVED',
+      status: 'DRAFT',
       entity,
-      partyBSignature: {
-        signed: true,
-        signerName: company.representativeName,
-        signerTitle: company.representativeTitle,
-        signedAt: new Date().toLocaleString('vi-VN'),
-        signatureDataUrl: generateAutoSignatureDataUrl(
-          company.representativeName,
-          company.representativeTitle,
-          true,
-          entity
-        ),
-        method: 'auto',
-        hasRedSeal: true
-      },
       updatedAt: new Date().toISOString()
     };
 
     await upsertQuote(newQuote);
     setIsNewQuoteOpen(false);
-    onShowToast(`Đã lập Báo giá ${newQuote.code} và ký số Bên B (${company.shortName})!`, 'success');
+    onShowToast(`Đã lập Báo giá ${newQuote.code} (Trạng thái Nháp - chờ duyệt & ký số)!`, 'success');
   };
 
   const handleCreateContract = async (e: React.FormEvent) => {
     e.preventDefault();
     const cust = customers.find((c) => c.id === cCustomerId) || customers[0];
+    if (!cust) {
+      onShowToast('Vui lòng tạo hồ sơ Khách hàng trong phân hệ CRM trước khi lập Hợp đồng!', 'error');
+      return;
+    }
     const entity =
       selectedEntity === 'MVN' || selectedEntity === 'MSG' ? selectedEntity : 'MIG';
-    const company = getCompanyProfile(entity);
 
     const newContract: ERPContract = {
       id: `ct-${Date.now()}`,
@@ -223,7 +215,7 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
       value: Number(cValue) || 0,
       paidAmount: 0,
       period: `${new Date().toLocaleDateString('vi-VN')} - 31/12/2026`,
-      status: 'active',
+      status: 'pending',
       itemsSummary: cDesc,
       revenueRecognized: 0,
       paymentTerms: cPaymentTerms,
@@ -233,26 +225,12 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
       annexes: [],
       acceptances: [],
       paymentRequests: [],
-      partyBSignature: {
-        signed: true,
-        signerName: company.representativeName,
-        signerTitle: company.representativeTitle,
-        signedAt: new Date().toLocaleString('vi-VN'),
-        signatureDataUrl: generateAutoSignatureDataUrl(
-          company.representativeName,
-          company.representativeTitle,
-          true,
-          entity
-        ),
-        method: 'auto',
-        hasRedSeal: true
-      },
       updatedAt: new Date().toISOString()
     };
 
     await upsertContract(newContract);
     setIsNewContractOpen(false);
-    onShowToast(`Đã tạo Hợp đồng kinh tế ${newContract.code} trên Firestore!`, 'success');
+    onShowToast(`Đã khởi tạo Hợp đồng kinh tế ${newContract.code} (Chờ ký số 2 bên)!`, 'success');
   };
 
   // Keep open modal contract synced with real-time updates
@@ -817,7 +795,7 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
                       const ct = filteredContracts[0];
                       if (ct) {
                         const subId = ct.paymentRequests?.[0]?.id;
-                        openOnlineSigning('payment_request', ct.id, subId);
+                        openOnlineSigning('paymentRequest', ct.id, subId);
                       }
                     }}
                     className="flex-1 py-1.5 bg-red-600 hover:bg-red-700 text-white rounded-lg font-bold text-[11px] flex items-center justify-center gap-1"
