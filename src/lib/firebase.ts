@@ -17,6 +17,7 @@ import {
   setDoc,
   updateDoc,
   deleteDoc,
+  deleteField,
   collection,
   onSnapshot,
   query,
@@ -209,7 +210,11 @@ export async function saveErpDocument<T extends { id: string }>(
   delete payloadWithoutTimestamp.updatedAt;
   const contentFingerprint = JSON.stringify(payloadWithoutTimestamp);
 
-  if (lastSavedHashByPath.get(path) === contentFingerprint) {
+  const clearsCapabilityField =
+    collectionName === 'erp_quotes' ||
+    collectionName === 'erp_contracts' ||
+    collectionName === 'erp_assets';
+  if (!clearsCapabilityField && lastSavedHashByPath.get(path) === contentFingerprint) {
     return;
   }
 
@@ -224,10 +229,28 @@ export async function saveErpDocument<T extends { id: string }>(
             id: docId,
             updatedAt: new Date().toISOString()
           })
-        );
+        ) as Record<string, unknown>;
+        if (collectionName === 'erp_quotes' || collectionName === 'erp_contracts') {
+          cleanData.signToken = deleteField();
+        }
+        if (collectionName === 'erp_assets') {
+          cleanData.verifyToken = deleteField();
+        }
         await withFirestoreRetry(() =>
           setDoc(doc(db, collectionName, docId), cleanData, { merge: true })
         );
+        if (collectionName === 'erp_users' && typeof cleanData.email === 'string') {
+          const email = cleanData.email.trim().toLowerCase();
+          if (email) {
+            await withFirestoreRetry(() =>
+              setDoc(doc(db, 'erp_user_by_email', email), {
+                profileId: docId,
+                email,
+                updatedAt: cleanData.updatedAt,
+              })
+            );
+          }
+        }
         lastSavedHashByPath.set(path, contentFingerprint);
       } catch (error) {
         handleFirestoreError(error, OperationType.WRITE, path);
@@ -278,7 +301,25 @@ export interface SigningSecretRecord {
   docId: string;
   docType: string;
   token: string;
+  status?: 'ACTIVE' | 'REVOKED';
   updatedAt: string;
+}
+
+export async function submitPartyAProof(params: {
+  docId: string;
+  token: string;
+  partyASignature: unknown;
+  status: string;
+}): Promise<void> {
+  const docId = sanitizeDocId(params.docId);
+  const signature = sanitizeErpPayload(params.partyASignature);
+  await setDoc(doc(db, 'erp_party_a_proofs', docId), {
+    token: params.token,
+    docId,
+    partyASignature: signature,
+    status: params.status,
+    updatedAt: new Date().toISOString(),
+  });
 }
 
 export async function saveSigningCapabilityToken<T extends { id: string }>(params: {
@@ -295,6 +336,21 @@ export async function saveSigningCapabilityToken<T extends { id: string }>(param
   const cleanPayload = { ...(params.payload as Record<string, unknown>) };
   delete cleanPayload.signToken;
   delete cleanPayload.verifyToken;
+  if (params.docType === 'asset') {
+    for (const key of [
+      'holderName',
+      'holderPosition',
+      'holderDept',
+      'department',
+      'location',
+      'assignmentHistory',
+      'value',
+      'purchasePrice',
+      'currentBookValue',
+    ]) {
+      delete cleanPayload[key];
+    }
+  }
 
   const nowIso = new Date().toISOString();
   const capRecord: SigningCapabilityRecord = {
@@ -311,6 +367,7 @@ export async function saveSigningCapabilityToken<T extends { id: string }>(param
     docId: cleanDocId,
     docType: params.docType,
     token: cleanToken,
+    status: 'ACTIVE',
     updatedAt: nowIso
   };
 
@@ -367,8 +424,24 @@ export async function saveErpDocumentsBatch<T extends { id: string }>(
               id: docId,
               updatedAt: nowIso
             })
-          );
+          ) as Record<string, unknown>;
+          if (collectionName === 'erp_quotes' || collectionName === 'erp_contracts') {
+            cleanData.signToken = deleteField();
+          }
+          if (collectionName === 'erp_assets') {
+            cleanData.verifyToken = deleteField();
+          }
           batch.set(doc(db, collectionName, docId), cleanData, { merge: true });
+          if (collectionName === 'erp_users' && typeof cleanData.email === 'string') {
+            const email = cleanData.email.trim().toLowerCase();
+            if (email) {
+              batch.set(doc(db, 'erp_user_by_email', email), {
+                profileId: docId,
+                email,
+                updatedAt: nowIso,
+              });
+            }
+          }
         }
         await batch.commit();
       });

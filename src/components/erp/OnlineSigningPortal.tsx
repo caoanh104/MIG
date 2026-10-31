@@ -41,6 +41,7 @@ import {
 import {
   fetchErpDocumentById,
   fetchSigningCapabilityToken,
+  submitPartyAProof,
   updateErpDocumentFields,
 } from '../../lib/firebase';
 import {
@@ -520,19 +521,17 @@ export const OnlineSigningPortal: React.FC<OnlineSigningPortalProps> = ({
           updatedAt: nowIso,
         };
         if (!isInternalAuthorized && selectedParty === 'PARTY_A' && effectiveToken) {
+          await submitPartyAProof({
+            docId: quote.id,
+            token: effectiveToken,
+            partyASignature: sigObj,
+            status: nextStatus,
+          });
           await updateErpDocumentFields('erp_quotes', quote.id, {
             partyASignature: sigObj,
             status: nextStatus,
             updatedAt: nowIso,
-            signToken: effectiveToken,
           });
-          const payloadCopy = { ...(updatedQuote as unknown as Record<string, unknown>) };
-          delete payloadCopy.signToken;
-          await updateErpDocumentFields('erp_signing_tokens', effectiveToken, {
-            partyASignature: sigObj,
-            payload: payloadCopy,
-            updatedAt: nowIso,
-          }).catch(() => {});
         } else {
           await upsertQuote(updatedQuote);
         }
@@ -585,19 +584,17 @@ export const OnlineSigningPortal: React.FC<OnlineSigningPortalProps> = ({
             selectedParty === 'PARTY_B' ? sigObj : contract.partyBSignature;
         }
         if (!isInternalAuthorized && selectedParty === 'PARTY_A' && effectiveToken) {
+          await submitPartyAProof({
+            docId: contract.id,
+            token: effectiveToken,
+            partyASignature: sigObj,
+            status: String(updatedContract.status || 'pending'),
+          });
           await updateErpDocumentFields('erp_contracts', contract.id, {
             partyASignature: sigObj,
             status: updatedContract.status,
             updatedAt: nowIso,
-            signToken: effectiveToken,
           });
-          const payloadCopy = { ...(updatedContract as unknown as Record<string, unknown>) };
-          delete payloadCopy.signToken;
-          await updateErpDocumentFields('erp_signing_tokens', effectiveToken, {
-            partyASignature: sigObj,
-            payload: payloadCopy,
-            updatedAt: nowIso,
-          }).catch(() => {});
         } else {
           await upsertContract(updatedContract);
         }

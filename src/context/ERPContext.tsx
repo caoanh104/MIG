@@ -70,6 +70,7 @@ import {
   sanitizeDocId,
   generateCryptoSignToken,
   saveSigningCapabilityToken,
+  fetchErpDocumentById,
   SigningSecretRecord,
   signInWithGooglePopup,
   signInWithEmailPassword,
@@ -428,6 +429,27 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     const isCurrentAdmin = currentUser.role === 'SUPREME_ADMIN';
 
+    const hydrateSigningSecrets = async (ids: string[]) => {
+      const unique = Array.from(new Set(ids.map((id) => sanitizeDocId(id)).filter(Boolean))).slice(0, 200);
+      const found: SigningSecretRecord[] = [];
+      await Promise.all(
+        unique.map(async (id) => {
+          const sec = await fetchErpDocumentById<SigningSecretRecord>('erp_signing_secrets', id);
+          if (sec?.token) {
+            inMemoryTokenByDocId.set(id, sec.token);
+            found.push(sec);
+          }
+        })
+      );
+      if (found.length > 0) {
+        setSigningSecrets((prev) => {
+          const map = new Map(prev.map((item) => [item.docId || item.id, item]));
+          found.forEach((item) => map.set(item.docId || item.id, item));
+          return Array.from(map.values());
+        });
+      }
+    };
+
     const syncCollection = <T extends { id: string }>(
       colName: string,
       seedItems: T[],
@@ -448,6 +470,13 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           const normalized = items.map((it) => normalizeCollectionItemInMemory(colName, it));
           setter(normalized);
           setIsSynced(true);
+          if (
+            colName === 'erp_quotes' ||
+            colName === 'erp_contracts' ||
+            colName === 'erp_assets'
+          ) {
+            hydrateSigningSecrets(normalized.map((it) => it.id)).catch(() => {});
+          }
         }
       });
     };
@@ -476,12 +505,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       syncCollection('erp_sales_targets', INITIAL_SALES_TARGETS, setSalesTargets),
       syncCollection('erp_commissions', INITIAL_COMMISSIONS, setCommissions),
       syncCollection('erp_maintenance_schedules', INITIAL_MAINTENANCE_SCHEDULES, setMaintenanceSchedules),
-      syncCollection('erp_audit_logs', INITIAL_AUDIT_LOGS, setAuditLogs),
-      subscribeErpCollection<SigningSecretRecord>('erp_signing_secrets', (items) => {
-        if (items.length > 0) {
-          setSigningSecrets(items);
-        }
-      })
+      syncCollection('erp_audit_logs', INITIAL_AUDIT_LOGS, setAuditLogs)
     ];
 
     return () => {

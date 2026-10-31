@@ -16,39 +16,83 @@ service cloud.firestore {
 
     function isAdmin() {
       return isSignedIn() && (
-        request.auth.token.admin == true ||
-        request.auth.token.role == 'SUPREME_ADMIN' ||
-        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
-        (request.auth.token.email_verified == true &&
-          (request.auth.token.email == 'caoanh104@gmail.com' ||
-           request.auth.token.email == 'admin@mig.com.vn'))
+        request.auth.token.get('admin', false) == true ||
+        request.auth.token.get('role', '') == 'SUPREME_ADMIN' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
       );
+    }
+
+    function authEmail() {
+      return request.auth.token.email;
+    }
+
+    function hasEmailIndex() {
+      return isSignedIn() &&
+        authEmail() is string &&
+        exists(/databases/$(database)/documents/erp_user_by_email/$(authEmail())) &&
+        get(/databases/$(database)/documents/erp_user_by_email/$(authEmail())).data.profileId is string;
+    }
+
+    function hasLinkedProfile() {
+      return hasEmailIndex() &&
+        exists(/databases/$(database)/documents/erp_users/$(get(/databases/$(database)/documents/erp_user_by_email/$(authEmail())).data.profileId));
+    }
+
+    function linkedProfile() {
+      return get(/databases/$(database)/documents/erp_users/$(get(/databases/$(database)/documents/erp_user_by_email/$(authEmail())).data.profileId)).data;
+    }
+
+    function hasUidProfile() {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/erp_users/$(request.auth.uid));
+    }
+
+    function uidProfile() {
+      return get(/databases/$(database)/documents/erp_users/$(request.auth.uid)).data;
+    }
+
+    function profileCanSignSeal() {
+      return (hasLinkedProfile() && (
+          linkedProfile().get('role', '') == 'SUPREME_ADMIN' ||
+          linkedProfile().get('departmentCode', '') == 'BAN_TONG_GIAM_DOC' ||
+          linkedProfile().get('canSignSeal', false) == true
+        )) ||
+        (hasUidProfile() && (
+          uidProfile().get('role', '') == 'SUPREME_ADMIN' ||
+          uidProfile().get('departmentCode', '') == 'BAN_TONG_GIAM_DOC' ||
+          uidProfile().get('canSignSeal', false) == true
+        ));
+    }
+
+    function profileCanAccount() {
+      return (hasLinkedProfile() && (
+          linkedProfile().get('role', '') == 'SUPREME_ADMIN' ||
+          linkedProfile().get('departmentCode', '') == 'PHONG_TAI_CHINH_KE_TOAN' ||
+          linkedProfile().get('departmentCode', '') == 'BAN_TONG_GIAM_DOC'
+        )) ||
+        (hasUidProfile() && (
+          uidProfile().get('role', '') == 'SUPREME_ADMIN' ||
+          uidProfile().get('departmentCode', '') == 'PHONG_TAI_CHINH_KE_TOAN' ||
+          uidProfile().get('departmentCode', '') == 'BAN_TONG_GIAM_DOC'
+        ));
     }
 
     function canUserSignSeal() {
       return isSignedIn() && (
         isAdmin() ||
-        request.auth.token.canSignSeal == true ||
-        request.auth.token.departmentCode == 'BAN_TONG_GIAM_DOC' ||
-        (exists(/databases/$(database)/documents/erp_users/$(request.auth.uid)) && (
-          get(/databases/$(database)/documents/erp_users/$(request.auth.uid)).data.role == 'SUPREME_ADMIN' ||
-          get(/databases/$(database)/documents/erp_users/$(request.auth.uid)).data.departmentCode == 'BAN_TONG_GIAM_DOC' ||
-          get(/databases/$(database)/documents/erp_users/$(request.auth.uid)).data.canSignSeal == true
-        ))
+        request.auth.token.get('canSignSeal', false) == true ||
+        request.auth.token.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC' ||
+        profileCanSignSeal()
       );
     }
 
     function isAccountingOrAdmin() {
       return isSignedIn() && (
         isAdmin() ||
-        request.auth.token.departmentCode == 'PHONG_TAI_CHINH_KE_TOAN' ||
-        request.auth.token.departmentCode == 'BAN_TONG_GIAM_DOC' ||
-        request.auth.token.canConfirmAccountingCash == true ||
-        (exists(/databases/$(database)/documents/erp_users/$(request.auth.uid)) && (
-          get(/databases/$(database)/documents/erp_users/$(request.auth.uid)).data.departmentCode == 'PHONG_TAI_CHINH_KE_TOAN' ||
-          get(/databases/$(database)/documents/erp_users/$(request.auth.uid)).data.departmentCode == 'BAN_TONG_GIAM_DOC' ||
-          get(/databases/$(database)/documents/erp_users/$(request.auth.uid)).data.role == 'SUPREME_ADMIN'
-        ))
+        request.auth.token.get('departmentCode', '') == 'PHONG_TAI_CHINH_KE_TOAN' ||
+        request.auth.token.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC' ||
+        request.auth.token.get('canConfirmAccountingCash', false) == true ||
+        profileCanAccount()
       );
     }
 
@@ -77,21 +121,34 @@ service cloud.firestore {
         (incoming()[field] is string && incoming()[field].size() <= maxLen);
     }
 
-    function hasValidSigningToken(docId) {
-      return ('signToken' in incoming()) &&
-        incoming().signToken is string &&
-        incoming().signToken.size() >= 16 &&
-        exists(/databases/$(database)/documents/erp_signing_tokens/$(incoming().signToken)) &&
-        get(/databases/$(database)/documents/erp_signing_tokens/$(incoming().signToken)).data.docId == docId &&
-        get(/databases/$(database)/documents/erp_signing_tokens/$(incoming().signToken)).data.status == 'ACTIVE';
+    function secretFor(docId) {
+      return get(/databases/$(database)/documents/erp_signing_secrets/$(docId)).data;
+    }
+
+    function proofFor(docId) {
+      return get(/databases/$(database)/documents/erp_party_a_proofs/$(docId)).data;
+    }
+
+    function hasMatchingPartyAProof(docId) {
+      return exists(/databases/$(database)/documents/erp_signing_secrets/$(docId)) &&
+        secretFor(docId).status == 'ACTIVE' &&
+        secretFor(docId).token is string &&
+        secretFor(docId).token.size() >= 16 &&
+        exists(/databases/$(database)/documents/erp_party_a_proofs/$(docId)) &&
+        proofFor(docId).token == secretFor(docId).token &&
+        proofFor(docId).docId == docId &&
+        proofFor(docId).partyASignature == incoming().partyASignature;
     }
 
     function isValidExternalPartyASignUpdate(docId) {
-      return hasValidSigningToken(docId) &&
+      return request.auth == null &&
+        hasMatchingPartyAProof(docId) &&
+        !('signToken' in incoming()) &&
         incoming().code == existing().code &&
         incoming().customerName == existing().customerName &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['partyASignature', 'status', 'updatedAt', 'signToken']) &&
-        (!('partyBSignature' in incoming()) || incoming().partyBSignature == existing().partyBSignature);
+        incoming().diff(existing()).affectedKeys().hasOnly(['partyASignature', 'status', 'updatedAt']) &&
+        (!('partyBSignature' in incoming()) ||
+          (('partyBSignature' in existing()) && incoming().partyBSignature == existing().partyBSignature));
     }
 
     function isPartyBSignatureAllowedOnCreate() {
@@ -104,22 +161,31 @@ service cloud.firestore {
 
     function isPartyBSignatureAllowedOnUpdate() {
       return !incoming().diff(existing()).affectedKeys().hasAny(['partyBSignature']) ||
-        incoming().partyBSignature == existing().partyBSignature ||
-        canUserSignSeal();
+        canUserSignSeal() ||
+        (('partyBSignature' in existing()) &&
+          ('partyBSignature' in incoming()) &&
+          incoming().partyBSignature == existing().partyBSignature);
+    }
+
+    function fieldLocked(field) {
+      return (field in existing())
+        ? ((field in incoming()) && incoming()[field] == existing()[field])
+        : !(field in incoming());
     }
 
     function isSelfUserProfileUpdate(docId) {
       return isSignedIn() &&
         (docId == request.auth.uid ||
-          ('email' in existing() && request.auth.token.email == existing().email)) &&
-        (!('role' in existing()) || incoming().role == existing().role) &&
-        (!('roleCode' in existing()) || incoming().roleCode == existing().roleCode) &&
-        (!('departmentCode' in existing()) || incoming().departmentCode == existing().departmentCode) &&
-        (!('departmentName' in existing()) || incoming().departmentName == existing().departmentName) &&
-        (!('entity' in existing()) || incoming().entity == existing().entity) &&
-        (!('status' in existing()) || incoming().status == existing().status) &&
-        (!('customSubsystems' in existing()) || incoming().customSubsystems == existing().customSubsystems) &&
-        (!('canSignSeal' in existing()) || incoming().canSignSeal == existing().canSignSeal);
+          ('email' in existing() && authEmail() is string && authEmail() == existing().email)) &&
+        fieldLocked('role') &&
+        fieldLocked('roleCode') &&
+        fieldLocked('departmentCode') &&
+        fieldLocked('departmentName') &&
+        fieldLocked('entity') &&
+        fieldLocked('status') &&
+        fieldLocked('customSubsystems') &&
+        fieldLocked('canSignSeal') &&
+        fieldLocked('email');
     }
 
     // Collection: admins (Strictly locked against client writes; managed only via Admin SDK / Console)
@@ -128,32 +194,60 @@ service cloud.firestore {
       allow create, update, delete: if false;
     }
 
-    // Collection: erp_signing_secrets (Internal-only token lookup by docId; never publicly readable)
-    match /erp_signing_secrets/{docId} {
-      allow read: if isSignedIn();
-      allow create, update: if isSignedIn() && hasValidId(docId) &&
-        isValidBoundedString('token', 256) &&
-        isValidBoundedString('docId', 128) &&
-        isValidBoundedString('docType', 64);
+    // Collection: erp_user_by_email (email -> usr-* profile id; not listable)
+    match /erp_user_by_email/{email} {
+      allow get: if isSignedIn() && (isAdmin() || (authEmail() is string && authEmail() == email));
+      allow list: if isAdmin();
+      allow create, update: if isSignedIn() &&
+        incoming().profileId is string &&
+        incoming().profileId.size() <= 128 &&
+        (
+          isAdmin() ||
+          (authEmail() is string &&
+            authEmail() == email &&
+            exists(/databases/$(database)/documents/erp_users/$(incoming().profileId)) &&
+            get(/databases/$(database)/documents/erp_users/$(incoming().profileId)).data.email == email)
+        );
       allow delete: if isAdmin();
     }
 
-    // Collection: erp_signing_tokens (Capability-token collection for external Party A signing & QR verification)
+    // Collection: erp_signing_secrets (get by known doc id only; staff cannot list)
+    match /erp_signing_secrets/{docId} {
+      allow get: if isSignedIn();
+      allow list: if isAdmin();
+      allow create, update: if isSignedIn() && hasValidId(docId) &&
+        isValidBoundedString('token', 256) &&
+        isValidBoundedString('docId', 128) &&
+        isValidBoundedString('docType', 64) &&
+        isValidBoundedString('status', 32);
+      allow delete: if isAdmin();
+    }
+
+    // Proof that the guest knows the signing token. Clients cannot read it.
+    match /erp_party_a_proofs/{docId} {
+      allow get, list: if isAdmin();
+      allow create, update: if request.auth == null &&
+        incoming().token is string &&
+        incoming().token.size() >= 16 &&
+        incoming().docId == docId &&
+        incoming().partyASignature is map &&
+        incoming().keys().hasOnly(['token', 'docId', 'partyASignature', 'status', 'updatedAt']) &&
+        exists(/databases/$(database)/documents/erp_signing_secrets/$(docId)) &&
+        get(/databases/$(database)/documents/erp_signing_secrets/$(docId)).data.token == incoming().token &&
+        get(/databases/$(database)/documents/erp_signing_secrets/$(docId)).data.status == 'ACTIVE';
+      allow delete: if isAdmin();
+    }
+
+    // Collection: erp_signing_tokens (guests may get one active token; they cannot update payload or list)
     match /erp_signing_tokens/{tokenId} {
       allow get: if resource.data.status == 'ACTIVE' || isSignedIn();
-      allow list: if isSignedIn();
+      allow list: if isAdmin();
       allow create: if isSignedIn() && hasValidId(tokenId) &&
         tokenId.size() >= 16 &&
         isValidBoundedString('docId', 128) &&
         isValidBoundedString('docType', 64) &&
         isValidBoundedString('status', 32);
-      allow update: if hasValidId(tokenId) && idUnchanged() &&
-        (isSignedIn() ||
-          (existing().status == 'ACTIVE' &&
-           incoming().docId == existing().docId &&
-           incoming().docType == existing().docType &&
-           incoming().diff(existing()).affectedKeys().hasOnly(['partyASignature', 'payload', 'updatedAt'])));
-      allow delete: if isAdmin();
+      allow update, delete: if isAdmin();
     }
 
     // Collection: erp_departments
@@ -537,8 +631,7 @@ service cloud.firestore {
 
     // Collection: erp_warranty_tickets
     match /erp_warranty_tickets/{docId} {
-      allow get: if resource.data.serialNumber is string || isSignedIn();
-      allow list: if isSignedIn();
+      allow get, list: if isSignedIn();
       allow create: if hasValidId(docId) &&
         isValidBoundedString('ticketCode', 64) &&
         isValidBoundedString('serialNumber', 100) &&
