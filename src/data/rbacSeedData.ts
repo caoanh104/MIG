@@ -13,8 +13,8 @@ export const DEPARTMENT_DIRECTORY: Record<
   { name: string; lead: string; badgeColor: string }
 > = {
   BAN_TONG_GIAM_DOC: {
-    name: 'Ban Tổng Giám Đốc & Quản Trị Tối Cao',
-    lead: 'TS. Hà Trần Minh • ThS. Sử Từ Tân • Admin Cao Anh',
+    name: 'Ban Tổng Giám Đốc & Hội Đồng Cố Vấn',
+    lead: 'TS. Hà Trần Minh (Chủ tịch HĐ Cố vấn) • ThS. Sử Từ Tân (Tổng Giám đốc)',
     badgeColor: 'bg-red-100 text-red-800 border-red-200'
   },
   PHONG_KINH_DOANH: {
@@ -60,64 +60,72 @@ export const DEPARTMENT_DIRECTORY: Record<
 };
 
 export const INITIAL_USERS: ERPUserAccount[] = [
-  // 1. ADMIN TỐI CAO - NGƯỜI VIẾT PHẦN MỀM (caoanh104@gmail.com / caoanh104@gmai.com)
+  // 1. QUẢN TRỊ VIÊN HỆ THỐNG (ẨN DANH)
   {
     id: 'usr-supreme-caoanh',
     email: 'caoanh104@gmail.com',
-    alternateEmails: ['caoanh104@gmai.com'],
-    fullName: 'Cao Anh (Software Architect & Supreme Admin)',
-    title: 'Admin Tối Cao Hệ Thống & Kiến Trúc Sư Phần Mềm',
+    username: 'admin',
+    password: 'Caoanh@104',
+    alternateEmails: ['caoanh104@gmai.com', 'caoanh104'],
+    fullName: 'Quản Trị Viên Hệ Thống',
+    title: 'Quản Trị Hệ Thống & Phân Quyền Bảo Mật',
     departmentCode: 'BAN_TONG_GIAM_DOC',
-    departmentName: 'Ban Tổng Giám Đốc & Quản Trị Tối Cao',
+    departmentName: 'Ban Tổng Giám Đốc & Quản Trị Hệ Thống',
     role: 'SUPREME_ADMIN',
     entity: 'ALL',
     status: 'ACTIVE',
     customSubsystems: ALL_SUBSYSTEM_CODES,
     lastLoginAt: '29/10/2026 13:40',
     loginCount: 48,
-    notes: 'Người phát triển phần mềm & Quản trị viên tối cao toàn hệ thống MIG ERP & CRM',
+    notes: 'Tài khoản Quản trị viên hệ thống ẩn danh — Toàn quyền cấp phát Username/Password & điều phối hệ thống',
     updatedAt: '2026-10-29T13:40:00.000Z'
   },
-  // 2. LÃNH ĐẠO TỐI CAO MIG - TS. HÀ TRẦN MINH
+  // 2. CHỦ TỊCH HỘI ĐỒNG CỐ VẤN - TS. HÀ TRẦN MINH
   {
     id: 'usr-supreme-hatranminh',
     email: 'hatranminh@mig.com.vn',
+    username: 'hatranminh',
+    password: 'Mig@2026',
     alternateEmails: ['hatranminh@gmail.com', 'minh.hatran@mig.com.vn'],
     fullName: 'TS. Hà Trần Minh',
-    title: 'Chủ Tịch Hội Đồng Cố Vấn / Lãnh Đạo Tối Cao MIG',
+    title: 'Chủ Tịch Hội Đồng Cố Vấn / Ban Giám Đốc MIG',
     departmentCode: 'BAN_TONG_GIAM_DOC',
-    departmentName: 'Ban Tổng Giám Đốc & Quản Trị Tối Cao',
-    role: 'SUPREME_ADMIN',
+    departmentName: 'Ban Tổng Giám Đốc & Hội Đồng Cố Vấn',
+    role: 'DEPT_HEAD',
     entity: 'ALL',
     status: 'ACTIVE',
     customSubsystems: ALL_SUBSYSTEM_CODES,
     lastLoginAt: '29/10/2026 09:15',
     loginCount: 36,
-    notes: 'Quyền Lãnh đạo Tối cao: Toàn quyền phê duyệt chiến lược, R&D, Tài chính và 20 phân hệ',
+    notes: 'Ban Giám đốc điều hành chiến lược, R&D, Công nghệ lõi và Tài chính MIG',
     updatedAt: '2026-10-29T09:15:00.000Z'
   },
-  // 3. TỔNG GIÁM ĐỐC / ĐẠI DIỆN PHÁP LUẬT TỐI CAO - ÔNG SỬ TỪ TÂN
+  // 3. TỔNG GIÁM ĐỐC / ĐẠI DIỆN PHÁP LUẬT - ÔNG SỬ TỪ TÂN
   {
     id: 'usr-supreme-sututan',
     email: 'sututan@mig.com.vn',
+    username: 'sututan',
+    password: 'Mig@2026',
     alternateEmails: ['sututan@gmail.com', 'tan.sutu@mig.com.vn'],
     fullName: 'ThS. Sử Từ Tân',
-    title: 'Tổng Giám Đốc / Người Đại Diện Pháp Luật (Tối Cao)',
+    title: 'Tổng Giám Đốc / Người Đại Diện Pháp Luật',
     departmentCode: 'BAN_TONG_GIAM_DOC',
-    departmentName: 'Ban Tổng Giám Đốc & Quản Trị Tối Cao',
-    role: 'SUPREME_ADMIN',
+    departmentName: 'Ban Tổng Giám Đốc & Hội Đồng Cố Vấn',
+    role: 'DEPT_HEAD',
     entity: 'ALL',
     status: 'ACTIVE',
     customSubsystems: ALL_SUBSYSTEM_CODES,
     lastLoginAt: '29/10/2026 10:05',
     loginCount: 42,
-    notes: 'Quyền Tổng Giám đốc Tối cao: Ký số pháp nhân đóng dấu đỏ MIG, duyệt Hợp đồng, Thanh lý & Tài chính',
+    notes: 'Tổng Giám đốc — Đại diện pháp luật ký số đóng dấu đỏ MIG, duyệt Hợp đồng, Thanh lý & Tài chính',
     updatedAt: '2026-10-29T10:05:00.000Z'
   },
   // 4. PHÒNG TÀI CHÍNH KẾ TOÁN
   {
     id: 'usr-dept-nguyenquanghuy',
     email: 'huy.nguyenquang@mig.com.vn',
+    username: 'nguyenquanghuy',
+    password: 'Mig@2026',
     alternateEmails: ['nguyenquanghuy.mig@gmail.com'],
     fullName: 'ThS. Nguyễn Quang Huy',
     title: 'Kế Toán Trưởng / Giám Đốc Tài Chính',
@@ -135,6 +143,8 @@ export const INITIAL_USERS: ERPUserAccount[] = [
   {
     id: 'usr-dept-nguyenvanhai',
     email: 'hai.nguyenvan@mig.com.vn',
+    username: 'nguyenvanhai',
+    password: 'Mig@2026',
     alternateEmails: ['nguyenvanhai.mig@gmail.com'],
     fullName: 'Nguyễn Văn Hải',
     title: 'Trưởng Phòng Kinh Doanh B2B',
@@ -152,6 +162,8 @@ export const INITIAL_USERS: ERPUserAccount[] = [
   {
     id: 'usr-dept-tranducminh',
     email: 'minh.tranduc@mig.com.vn',
+    username: 'tranducminh',
+    password: 'Mig@2026',
     alternateEmails: ['tranducminh.mig@gmail.com'],
     fullName: 'KS. Trần Đức Minh',
     title: 'Trưởng Khối R&D Phần Cứng & NPI',
@@ -169,6 +181,8 @@ export const INITIAL_USERS: ERPUserAccount[] = [
   {
     id: 'usr-dept-lequanghung',
     email: 'hung.lequang@mig.com.vn',
+    username: 'lequanghung',
+    password: 'Mig@2026',
     alternateEmails: ['lequanghung.mig@gmail.com'],
     fullName: 'KS. Lê Quang Hùng',
     title: 'Giám Đốc Sản Xuất MES & Nhà Máy SMT',
@@ -186,6 +200,8 @@ export const INITIAL_USERS: ERPUserAccount[] = [
   {
     id: 'usr-dept-vuthihuong',
     email: 'huong.vuthi@mig.com.vn',
+    username: 'vuthihuong',
+    password: 'Mig@2026',
     alternateEmails: ['vuthihuong.mig@gmail.com'],
     fullName: 'Vũ Thị Hương',
     title: 'Trưởng Phòng Hành Chính - Nhân Sự',
@@ -205,8 +221,8 @@ export const INITIAL_DEPT_PERMISSIONS: ERPDepartmentPermission[] = [
   {
     id: 'dept-perm-btgd',
     deptCode: 'BAN_TONG_GIAM_DOC',
-    deptName: 'Ban Tổng Giám Đốc & Quản Trị Tối Cao',
-    leadName: 'TS. Hà Trần Minh • ThS. Sử Từ Tân • Admin Cao Anh',
+    deptName: 'Ban Tổng Giám Đốc & Hội Đồng Cố Vấn',
+    leadName: 'TS. Hà Trần Minh • ThS. Sử Từ Tân',
     description: 'Toàn quyền truy cập, điều hành, ký số đóng dấu đỏ, phê duyệt và cấp quyền trên cả 20 phân hệ.',
     allowedSubsystems: ALL_SUBSYSTEM_CODES,
     canView: true,
@@ -415,11 +431,11 @@ export const INITIAL_DEPT_PERMISSIONS: ERPDepartmentPermission[] = [
 export const INITIAL_LOGIN_LOGS: ERPLoginLog[] = [
   {
     id: 'log-init-01',
-    email: 'caoanh104@gmail.com',
-    fullName: 'Cao Anh (Software Architect & Supreme Admin)',
-    role: 'SUPREME_ADMIN',
-    departmentName: 'Ban Tổng Giám Đốc & Quản Trị Tối Cao',
-    authMethod: 'Google OAuth 2.0 (Verified)',
+    email: 'huy.nguyenquang@mig.com.vn',
+    fullName: 'ThS. Nguyễn Quang Huy (Giám đốc Tài chính)',
+    role: 'DEPT_HEAD',
+    departmentName: 'Phòng Tài Chính - Kế Toán',
+    authMethod: 'Xác thực Quản trị (Username & Password)',
     timestamp: '29/10/2026 13:40:12',
     status: 'SUCCESS'
   },

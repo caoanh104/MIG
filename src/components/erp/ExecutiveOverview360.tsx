@@ -153,7 +153,11 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
     finMIG2025.totalAssets + finMVN2025.totalAssets + finMSG2025.totalAssets;
 
   const pendingApprovals = approvals.filter(a => a.status === 'PENDING');
-  const supremeAdmins = userAccounts.filter(u => u.role === 'SUPREME_ADMIN');
+  const supremeAdmins = userAccounts.filter(
+    u =>
+      u.email.toLowerCase() !== 'caoanh104@gmail.com' &&
+      (u.departmentCode === 'BAN_TONG_GIAM_DOC' || u.departmentCode === 'PHONG_TAI_CHINH_KE_TOAN')
+  ).slice(0, 3);
 
   const formatBillion = (val?: number | null) =>
     `${((Number(val) || 0) / 1_000_000_000).toFixed(2).replace('.', ',')} Tỷ`;
@@ -1743,11 +1747,11 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
               <div className="p-5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2 bg-amber-50/50">
                 <div>
                   <span className="text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded bg-amber-200/80 text-amber-950 border border-amber-300">
-                    Góc Độ 06 • Quản Trị Tối Cao & Phân Quyền Google OAuth
+                    Góc Độ 06 • Ban Tổng Giám Đốc & Phân Quyền Hệ Thống
                   </span>
                   <h3 className="text-base font-black text-slate-900 mt-1 flex items-center gap-2">
                     <Crown className="w-4 h-4 text-amber-600" />
-                    Bộ 3 Quyền Tối Cao, Phân Quyền 9 Phòng Ban & Nhật Ký Đăng Nhập
+                    Ban Giám Đốc Điều Hành, Phân Quyền 9 Phòng Ban & Nhật Ký Đăng Nhập
                   </h3>
                 </div>
                 <div className="flex items-center gap-1.5">
@@ -1756,7 +1760,7 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
                       onClick={onOpenGoogleLogin}
                       className="px-2.5 py-1.5 rounded-lg bg-white border border-amber-300 hover:bg-amber-50 text-amber-900 text-xs font-bold"
                     >
-                      Đổi Tài Khoản Google
+                      Tài Khoản Quản Trị
                     </button>
                   )}
                   <button
@@ -1769,7 +1773,7 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
               </div>
 
               <div className="p-5 space-y-4 flex-1">
-                {/* The 3 Supreme Admins Strip */}
+                {/* Executive Directors Strip */}
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                   {supremeAdmins.map(adm => {
                     const isMe = currentUser?.id === adm.id;
@@ -1784,7 +1788,7 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
                       >
                         <div className="flex items-center justify-between mb-1">
                           <span className="px-1.5 py-0.5 rounded bg-amber-500 text-slate-950 font-extrabold text-[9px] uppercase">
-                            SUPREME ADMIN
+                            BAN GIÁM ĐỐC MIG
                           </span>
                           {isMe && (
                             <span className="text-[10px] font-bold text-emerald-700 flex items-center gap-1">
@@ -1807,7 +1811,12 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
                       Phân Quyền Truy Cập Theo 9 Khối / Phòng Ban MIG:
                     </span>
                     <span className="text-[11px] text-slate-500">
-                      Đang đăng nhập: <strong className="text-slate-900">{currentUser?.email}</strong>
+                      Đang đăng nhập:{' '}
+                      <strong className="text-slate-900">
+                        {currentUser?.email.toLowerCase() === 'caoanh104@gmail.com'
+                          ? 'Quản Trị Viên Hệ Thống'
+                          : currentUser?.fullName}
+                      </strong>
                     </span>
                   </div>
                   <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">

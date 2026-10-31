@@ -98,7 +98,9 @@ service cloud.firestore {
         data.id is string && data.id.size() <= 128 &&
         data.email is string && data.email.size() >= 3 && data.email.size() <= 200 &&
         data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 200 &&
-        data.role is string && data.role.size() <= 64;
+        data.role is string && data.role.size() <= 64 &&
+        (!('username' in data) || (data.username is string && data.username.size() <= 100)) &&
+        (!('password' in data) || (data.password is string && data.password.size() <= 128));
     }
 
     function isValidDeptPermission(data) {

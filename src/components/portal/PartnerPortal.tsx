@@ -20,20 +20,33 @@ import { CONTRACTS_LIST, SAMPLE_SERIAL_DATABASE } from '../../data/migData';
 
 interface PartnerPortalProps {
   onOpenSerialTrace: () => void;
+  portalType?: 'customer' | 'partner';
 }
 
-export const PartnerPortal: React.FC<PartnerPortalProps> = ({ onOpenSerialTrace }) => {
-  // Switch between demo partner accounts
-  const [activePartner, setActivePartner] = useState<string>('Sao Mộc');
-  const [activeTab, setActiveTab] = useState<'contracts' | 'devices' | 'tickets' | 'shared_docs'>('contracts');
-
-  const partnerAccounts = [
+export const PartnerPortal: React.FC<PartnerPortalProps> = ({
+  portalType = 'customer'
+}) => {
+  const customerAccounts = [
     { id: 'Sao Mộc', name: 'Công ty Cổ phần Công nghệ & Ứng dụng Sao Mộc', type: 'Khách hàng Doanh nghiệp' },
     { id: 'AVIC', name: 'Công ty Cổ phần Năng lượng AVIC', type: 'Khách hàng Năng lượng EVN' },
-    { id: 'SAVIOR BRAIN, INC', name: 'SAVIOR BRAIN, INC (Bắc Mỹ)', type: 'Khách hàng Quốc tế' },
+    { id: 'SAVIOR BRAIN, INC', name: 'SAVIOR BRAIN, INC (Bắc Mỹ)', type: 'Khách hàng Quốc tế' }
+  ];
+
+  const strategicPartnerAccounts = [
     { id: 'Sunhouse', name: 'CTCP NC&SX Công nghệ Sunhouse', type: 'Đối tác Gia công SMT' },
     { id: 'Hòa An', name: 'CTCP XNK Hòa An', type: 'Đối tác Gia công Khuôn vỏ' }
   ];
+
+  const partnerAccounts = portalType === 'partner' ? strategicPartnerAccounts : customerAccounts;
+
+  const [activePartner, setActivePartner] = useState<string>(
+    portalType === 'partner' ? 'Sunhouse' : 'Sao Mộc'
+  );
+  const [activeTab, setActiveTab] = useState<'contracts' | 'devices' | 'tickets' | 'shared_docs'>('contracts');
+
+  React.useEffect(() => {
+    setActivePartner(portalType === 'partner' ? 'Sunhouse' : 'Sao Mộc');
+  }, [portalType]);
 
   // Filter contracts for this partner
   const myContracts = CONTRACTS_LIST.filter(c =>
@@ -115,13 +128,19 @@ export const PartnerPortal: React.FC<PartnerPortalProps> = ({ onOpenSerialTrace 
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h2 className="text-xl font-bold">Cổng Khách Hàng & Đối Tác Chiến Lược MIG</h2>
+                <h2 className="text-xl font-bold">
+                  {portalType === 'partner'
+                    ? 'Cổng Đối Tác Chiến Lược MIG'
+                    : 'Cổng Khách Hàng Doanh Nghiệp MIG'}
+                </h2>
                 <span className="px-2 py-0.5 bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 rounded text-xs font-semibold">
                   Tài khoản bảo mật B2B
                 </span>
               </div>
               <p className="text-xs text-slate-300 mt-1">
-                Không gian làm việc chuyên biệt: Tra cứu hợp đồng, tiến độ bàn giao, bảo hành thiết bị & tài liệu kỹ thuật chia sẻ.
+                {portalType === 'partner'
+                  ? 'Không gian làm việc dành cho Đối tác gia công & cung ứng: Theo dõi hợp đồng, đơn hàng gia công, chất lượng & bản vẽ kỹ thuật.'
+                  : 'Không gian làm việc dành cho Khách hàng: Theo dõi hợp đồng, tiến độ bàn giao, bảo hành thiết bị & hỗ trợ kỹ thuật SLA.'}
               </p>
             </div>
           </div>
@@ -265,12 +284,6 @@ export const PartnerPortal: React.FC<PartnerPortalProps> = ({ onOpenSerialTrace 
             <h3 className="text-sm font-bold text-slate-900">
               Thiết bị đã xuất kho & Bàn giao lắp đặt
             </h3>
-            <button
-              onClick={onOpenSerialTrace}
-              className="px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors shadow-sm"
-            >
-              <QrCode className="w-4 h-4" /> Mở công cụ tra cứu Serial chi tiết
-            </button>
           </div>
 
           {myDevices.length > 0 ? (
@@ -294,12 +307,6 @@ export const PartnerPortal: React.FC<PartnerPortalProps> = ({ onOpenSerialTrace 
 
                   <div className="flex items-center gap-2">
                     <button
-                      onClick={onOpenSerialTrace}
-                      className="px-3 py-1.5 bg-blue-50 text-blue-700 hover:bg-blue-100 rounded-lg text-xs font-semibold border border-blue-200"
-                    >
-                      Xem lịch sử 11 công đoạn SX
-                    </button>
-                    <button
                       onClick={() => {
                         setActiveTab('tickets');
                         setIsAddingTicket(true);
@@ -314,16 +321,10 @@ export const PartnerPortal: React.FC<PartnerPortalProps> = ({ onOpenSerialTrace 
               ))}
             </div>
           ) : (
-            <div className="p-8 bg-white rounded-2xl border border-slate-200 text-center space-y-3">
+            <div className="p-8 bg-white rounded-2xl border border-slate-200 text-center space-y-2">
               <p className="text-xs text-slate-500">
-                Chưa có thiết bị nào gắn trực tiếp dưới tên {activePartner}. Bạn có thể sử dụng công cụ tra cứu số Serial toàn hệ thống.
+                Chưa có thiết bị nào gắn trực tiếp dưới tên {activePartner}.
               </p>
-              <button
-                onClick={onOpenSerialTrace}
-                className="px-4 py-2 bg-blue-600 text-white rounded-lg text-xs font-semibold inline-flex items-center gap-1.5"
-              >
-                <QrCode className="w-4 h-4" /> Tra cứu số Serial bất kỳ
-              </button>
             </div>
           )}
         </div>

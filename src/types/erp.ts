@@ -900,6 +900,8 @@ export type ERPDepartmentCode =
 export interface ERPUserAccount {
   id: string;
   email: string;
+  username?: string;
+  password?: string;
   alternateEmails?: string[];
   fullName: string;
   title: string;

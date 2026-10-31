@@ -205,6 +205,8 @@
       "properties": {
         "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "email": { "type": "string", "maxLength": 200 },
+        "username": { "type": "string", "maxLength": 100 },
+        "password": { "type": "string", "maxLength": 128 },
         "fullName": { "type": "string", "maxLength": 200 },
         "title": { "type": "string", "maxLength": 200 },
         "departmentCode": { "type": "string", "maxLength": 64 },

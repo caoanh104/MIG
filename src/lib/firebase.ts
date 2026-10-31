@@ -10,7 +10,8 @@ import {
   collection,
   onSnapshot,
   query,
-  limit
+  limit,
+  writeBatch
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 
@@ -78,39 +79,182 @@ async function testConnection() {
 }
 testConnection();
 
+// High-concurrency deduplication & per-document write serialization
+const lastSavedHashByPath = new Map<string, string>();
+const inFlightWritesByPath = new Map<string, Promise<void>>();
+
+const DANGEROUS_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
 /**
- * Lưu hoặc cập nhật tài liệu vào Firestore với { merge: true }
- * Đảm bảo cổng ký số trực tuyến 2 bên và các nghiệp vụ ERP luôn lưu thành công 100%.
+ * Làm sạch dữ liệu đầu vào chống XSS, Prototype Pollution và đảm bảo giới hạn kích thước trường của Firestore Rules
+ */
+export function sanitizeErpPayload<T>(input: T, depth = 0): T {
+  if (depth > 12 || input === null || input === undefined) {
+    return input;
+  }
+  if (typeof input === 'string') {
+    const cleaned = input
+      .replace(/<\s*script[^>]*>[\s\S]*?<\s*\/\s*script\s*>/gi, '')
+      .replace(/javascript\s*:/gi, '')
+      .replace(/on\w+\s*=\s*["'][^"']*["']/gi, '');
+    // Preserve base64 data URLs up to 500KB, cap normal text strings at 20,000 chars
+    const maxLen = cleaned.startsWith('data:image/') ? 500_000 : 20_000;
+    return (cleaned.length > maxLen ? cleaned.slice(0, maxLen) : cleaned) as unknown as T;
+  }
+  if (typeof input === 'number') {
+    return (Number.isFinite(input) ? input : 0) as unknown as T;
+  }
+  if (Array.isArray(input)) {
+    const bounded = input.slice(0, 500);
+    return bounded.map((item) => sanitizeErpPayload(item, depth + 1)) as unknown as T;
+  }
+  if (typeof input === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [key, val] of Object.entries(input as Record<string, unknown>)) {
+      if (DANGEROUS_KEYS.has(key) || val === undefined) continue;
+      const safeKey = key.slice(0, 100);
+      out[safeKey] = sanitizeErpPayload(val, depth + 1);
+    }
+    return out as T;
+  }
+  return input;
+}
+
+/**
+ * Tự động thử lại với Exponential Backoff + Jitter khi có hàng vạn người dùng ghi đồng thời (tránh lỗi contention/rate-limit)
+ */
+async function withFirestoreRetry<T>(fn: () => Promise<T>, maxRetries = 4): Promise<T> {
+  let attempt = 0;
+  while (true) {
+    try {
+      return await fn();
+    } catch (err: unknown) {
+      attempt++;
+      const msg = err instanceof Error ? err.message.toLowerCase() : String(err).toLowerCase();
+      const isRetryable =
+        msg.includes('aborted') ||
+        msg.includes('unavailable') ||
+        msg.includes('deadline-exceeded') ||
+        msg.includes('resource-exhausted') ||
+        msg.includes('failed-precondition');
+      if (!isRetryable || attempt > maxRetries) {
+        throw err;
+      }
+      const jitter = Math.floor(Math.random() * 120);
+      const delayMs = Math.min(2000, Math.pow(2, attempt) * 100 + jitter);
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
+    }
+  }
+}
+
+export function sanitizeDocId(rawId: string): string {
+  const cleaned = String(rawId || '')
+    .trim()
+    .replace(/[^a-zA-Z0-9_-]/g, '_')
+    .slice(0, 128);
+  return cleaned || `doc_${Date.now()}`;
+}
+
+/**
+ * Lưu hoặc cập nhật tài liệu vào Firestore với { merge: true }, chống ghi trùng lặp và tuần tự hóa theo từng docId
  */
 export async function saveErpDocument<T extends { id: string }>(
   collectionName: string,
   data: T
 ): Promise<void> {
-  const docId = String(data.id).replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 128);
+  const docId = sanitizeDocId(data.id);
   const path = `${collectionName}/${docId}`;
-  try {
-    const cleanData = JSON.parse(JSON.stringify({ ...data, id: docId, updatedAt: new Date().toISOString() }));
-    await setDoc(doc(db, collectionName, docId), cleanData, { merge: true });
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, path);
+
+  const sanitized = sanitizeErpPayload({ ...data, id: docId });
+  const payloadWithoutTimestamp = { ...(sanitized as Record<string, unknown>) };
+  delete payloadWithoutTimestamp.updatedAt;
+  const contentFingerprint = JSON.stringify(payloadWithoutTimestamp);
+
+  if (lastSavedHashByPath.get(path) === contentFingerprint) {
+    return;
+  }
+
+  const prevPromise = inFlightWritesByPath.get(path) || Promise.resolve();
+  const writePromise = prevPromise
+    .catch(() => {})
+    .then(async () => {
+      try {
+        const cleanData = JSON.parse(
+          JSON.stringify({
+            ...sanitized,
+            id: docId,
+            updatedAt: new Date().toISOString()
+          })
+        );
+        await withFirestoreRetry(() =>
+          setDoc(doc(db, collectionName, docId), cleanData, { merge: true })
+        );
+        lastSavedHashByPath.set(path, contentFingerprint);
+      } catch (error) {
+        handleFirestoreError(error, OperationType.WRITE, path);
+      } finally {
+        if (inFlightWritesByPath.get(path) === writePromise) {
+          inFlightWritesByPath.delete(path);
+        }
+      }
+    });
+
+  inFlightWritesByPath.set(path, writePromise);
+  return writePromise;
+}
+
+/**
+ * Ghi hàng loạt (Batch Write) tối đa 400 bản ghi/lần giúp chịu tải cao khi import Excel hoặc khởi tạo dữ liệu
+ */
+export async function saveErpDocumentsBatch<T extends { id: string }>(
+  collectionName: string,
+  items: T[]
+): Promise<void> {
+  if (!items.length) return;
+  const CHUNK_SIZE = 400;
+  for (let i = 0; i < items.length; i += CHUNK_SIZE) {
+    const chunk = items.slice(i, i + CHUNK_SIZE);
+    const path = `${collectionName}/batch_${i}`;
+    try {
+      await withFirestoreRetry(async () => {
+        const batch = writeBatch(db);
+        const nowIso = new Date().toISOString();
+        for (const item of chunk) {
+          const docId = sanitizeDocId(item.id);
+          const sanitized = sanitizeErpPayload({ ...item, id: docId });
+          const cleanData = JSON.parse(
+            JSON.stringify({
+              ...sanitized,
+              id: docId,
+              updatedAt: nowIso
+            })
+          );
+          batch.set(doc(db, collectionName, docId), cleanData, { merge: true });
+        }
+        await batch.commit();
+      });
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, path);
+    }
   }
 }
 
 export async function deleteErpDocument(collectionName: string, docId: string): Promise<void> {
-  const cleanId = String(docId).replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 128);
+  const cleanId = sanitizeDocId(docId);
   const path = `${collectionName}/${cleanId}`;
   try {
-    await deleteDoc(doc(db, collectionName, cleanId));
+    await withFirestoreRetry(() => deleteDoc(doc(db, collectionName, cleanId)));
+    lastSavedHashByPath.delete(path);
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }
 }
 
 export async function fetchErpDocumentById<T>(collectionName: string, docId: string): Promise<T | null> {
-  const cleanId = String(docId).replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 128);
+  const cleanId = sanitizeDocId(docId);
   const path = `${collectionName}/${cleanId}`;
   try {
-    const snap = await getDoc(doc(db, collectionName, cleanId));
+    const snap = await withFirestoreRetry(() => getDoc(doc(db, collectionName, cleanId)));
     if (snap.exists()) {
       return snap.data() as T;
     }
@@ -122,9 +266,10 @@ export async function fetchErpDocumentById<T>(collectionName: string, docId: str
 
 export function subscribeErpCollection<T>(
   collectionName: string,
-  onData: (items: T[]) => void
+  onData: (items: T[]) => void,
+  maxItems = 500
 ): () => void {
-  const q = query(collection(db, collectionName), limit(500));
+  const q = query(collection(db, collectionName), limit(Math.min(maxItems, 1000)));
   return onSnapshot(
     q,
     (snapshot) => {
@@ -143,3 +288,4 @@ export function subscribeErpCollection<T>(
 export async function signInWithGooglePopup() {
   return signInWithPopup(auth, googleProvider);
 }
+

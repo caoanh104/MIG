@@ -2,16 +2,11 @@ import React from 'react';
 import { ViewMode, LegalEntityId } from '../../types/mig';
 import { useERP } from '../../context/ERPContext';
 import {
-  Globe,
   Building2,
-  Users2,
-  Bell,
-  ChevronDown,
-  ShieldCheck,
-  QrCode,
-  Crown,
-  Mail,
-  KeyRound
+  Users,
+  Handshake,
+  Lock,
+  LogOut
 } from 'lucide-react';
 
 interface HeaderProps {
@@ -22,224 +17,137 @@ interface HeaderProps {
   onOpenSerialTrace: () => void;
   onOpenQuoteModal: () => void;
   pendingApprovalsCount: number;
-  userRole: string;
-  onRoleChange: (role: string) => void;
-  onOpenGoogleLogin?: () => void;
-  onOpenRBACSubsystem?: () => void;
+  userRole?: string;
+  onRoleChange?: (role: string) => void;
+  onOpenGoogleLogin: () => void;
+  onOpenRBACSubsystem: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
   currentView,
   onViewChange,
-  selectedEntity,
-  onEntityChange,
-  onOpenSerialTrace,
-  onOpenQuoteModal,
-  pendingApprovalsCount,
-  onOpenGoogleLogin,
-  onOpenRBACSubsystem
+  onOpenGoogleLogin
 }) => {
-  const {
-    currentUser,
-    userAccounts,
-    isSupremeAdmin,
-    allowedSubsystems,
-    loginWithEmailQuick
-  } = useERP();
+  const { currentUser, logoutUser } = useERP();
 
   return (
-    <header className="sticky top-0 z-40 bg-slate-900 border-b border-slate-800 text-white shadow-md">
-      {/* Row 1: Top Utility & Identity Bar */}
-      <div className="bg-slate-950/95 px-4 lg:px-6 py-1.5 text-[11px] border-b border-slate-800/80">
-        <div className="flex flex-wrap lg:flex-nowrap items-center justify-between gap-3">
-          {/* Left: Legal Entity Info */}
-          <div className="flex items-center gap-2.5 text-slate-400 min-w-0">
-            <span className="flex items-center gap-1.5 text-blue-400 font-semibold whitespace-nowrap">
-              <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-              <span>Công ty Cổ phần Giải pháp MIG • MST: 0109685908</span>
-            </span>
-            <span className="hidden xl:inline text-slate-700">|</span>
-            <span className="hidden xl:inline text-slate-400 truncate">
-              Đại diện Pháp luật: <strong className="text-slate-200">Ông Sử Từ Tân (Tổng Giám đốc)</strong>
-            </span>
-          </div>
-
-          {/* Right: Active Account, Google Auth & RBAC Controls */}
-          <div className="flex flex-wrap sm:flex-nowrap items-center justify-end gap-2 shrink-0 ml-auto">
-            {isSupremeAdmin ? (
-              <span className="px-2 py-0.5 rounded-md bg-gradient-to-r from-amber-400 to-orange-500 text-slate-950 font-black text-[10px] flex items-center gap-1 whitespace-nowrap shadow-2xs">
-                <Crown className="w-3 h-3 shrink-0" /> ADMIN TỐI CAO (20/20)
-              </span>
-            ) : (
-              <span className="px-2 py-0.5 rounded-md bg-indigo-500/20 border border-indigo-400/40 text-indigo-300 font-bold text-[10px] whitespace-nowrap">
-                {currentUser?.departmentName || 'Nhân sự'} ({allowedSubsystems.length}/20 Phân hệ)
-              </span>
-            )}
-
-            <div className="relative">
-              <select
-                value={currentUser?.email || 'caoanh104@gmail.com'}
-                onChange={(e) => loginWithEmailQuick(e.target.value)}
-                aria-label="Chọn tài khoản Google đang làm việc"
-                className="bg-slate-900 text-amber-200 border border-slate-700/90 hover:border-slate-600 rounded-md pl-2.5 pr-6 py-0.5 text-[11px] focus:outline-none focus:ring-1 focus:ring-amber-400 font-semibold cursor-pointer max-w-[240px] xl:max-w-[310px] truncate appearance-none"
-              >
-                <optgroup label="★ 3 TÀI KHOẢN QUYỀN ADMIN TỐI CAO (TOÀN QUYỀN)">
-                  {userAccounts
-                    .filter((u) => u.role === 'SUPREME_ADMIN')
-                    .map((u) => (
-                      <option key={u.id} value={u.email}>
-                        👑 {u.fullName} ({u.email})
-                      </option>
-                    ))}
-                </optgroup>
-                <optgroup label="🏢 TÀI KHOẢN THEO PHÒNG BAN MIG">
-                  {userAccounts
-                    .filter((u) => u.role !== 'SUPREME_ADMIN')
-                    .map((u) => (
-                      <option key={u.id} value={u.email}>
-                        • {u.fullName} — {u.departmentName} ({u.email})
-                      </option>
-                    ))}
-                </optgroup>
-              </select>
-              <ChevronDown className="w-3 h-3 text-slate-400 absolute right-1.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-            </div>
-
-            {onOpenGoogleLogin && (
-              <button
-                onClick={onOpenGoogleLogin}
-                className="px-2.5 py-0.5 rounded-md bg-white hover:bg-slate-100 text-slate-900 font-extrabold text-[11px] flex items-center gap-1.5 shadow-2xs transition-colors whitespace-nowrap"
-              >
-                <Mail className="w-3 h-3 text-red-600 shrink-0" />
-                <span>Đăng nhập Google</span>
-              </button>
-            )}
-
-            {onOpenRBACSubsystem && (
-              <button
-                onClick={onOpenRBACSubsystem}
-                className="px-2.5 py-0.5 rounded-md bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/40 text-amber-300 font-bold text-[11px] flex items-center gap-1.5 transition-colors whitespace-nowrap"
-              >
-                <KeyRound className="w-3 h-3 text-amber-400 shrink-0" />
-                <span>Cấp Quyền & DS Đăng Nhập</span>
-              </button>
-            )}
-          </div>
-        </div>
+    <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-xl text-slate-900 border-b border-blue-100 shadow-[0_8px_30px_rgb(37,99,235,0.08)] relative overflow-hidden">
+      {/* Dynamic Flash Light Beam Sweep across Header */}
+      <div className="pointer-events-none absolute inset-0 overflow-hidden">
+        <div className="w-1/3 h-full bg-gradient-to-r from-transparent via-sky-200/45 to-transparent animate-flash-beam" />
       </div>
 
-      {/* Row 2: Main Navigation Bar */}
-      <div className="px-4 lg:px-6 py-2.5">
-        <div className="flex flex-wrap lg:flex-nowrap items-center justify-between gap-4">
-          {/* Left: Brand Identity */}
-          <div
-            onClick={() => onViewChange('public_website')}
-            className="flex items-center gap-3 cursor-pointer group shrink-0"
-          >
-            <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-blue-600 via-indigo-600 to-cyan-500 p-0.5 shadow-md shadow-blue-500/20 group-hover:scale-105 transition-transform flex items-center justify-center shrink-0">
-              <div className="w-full h-full bg-slate-900 rounded-[10px] flex items-center justify-center">
-                <span className="font-extrabold text-transparent bg-clip-text bg-gradient-to-r from-blue-400 via-sky-300 to-indigo-300 tracking-wider text-xs">
-                  MIG
-                </span>
-              </div>
-            </div>
+      {/* Top Luminous Accent Line */}
+      <div className="h-1 w-full bg-gradient-to-r from-blue-600 via-cyan-400 to-indigo-600 animate-text-shimmer" />
+
+      <div className="max-w-[1600px] mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-4 relative z-10">
+        {/* Brand Identity: Ở ngoài chỉ hiển thị thương hiệu Website MIG, khi đăng nhập mới hiển thị MIG PLATFORM */}
+        <div
+          onClick={() => onViewChange(currentUser ? 'internal_admin' : 'public_website')}
+          className="flex items-center space-x-3.5 cursor-pointer group"
+        >
+          <div className="relative w-11 h-11 rounded-xl bg-gradient-to-br from-blue-600 via-sky-500 to-indigo-700 flex items-center justify-center shadow-lg shadow-blue-500/30 group-hover:scale-105 transition-transform overflow-hidden">
+            <div className="absolute inset-0 bg-gradient-to-r from-transparent via-white/40 to-transparent animate-flash-beam-fast" />
+            <span className="font-black text-lg tracking-tighter text-white relative z-10">MIG</span>
+          </div>
+          {currentUser ? (
             <div>
-              <div className="flex items-center gap-2">
-                <span className="font-black text-sm sm:text-base tracking-tight text-white group-hover:text-blue-400 transition-colors whitespace-nowrap">
+              <div className="flex items-center space-x-2">
+                <span className="font-black text-lg tracking-tight bg-gradient-to-r from-slate-950 via-blue-700 to-indigo-700 bg-clip-text text-transparent">
                   MIG PLATFORM
                 </span>
-                <span className="px-1.5 py-0.5 rounded bg-blue-500/20 border border-blue-400/30 text-blue-300 text-[10px] font-bold font-mono whitespace-nowrap">
+                <span className="text-[10px] font-mono uppercase px-2 py-0.5 rounded bg-blue-600 text-white font-bold shadow-xs">
                   ERP & CRM
                 </span>
               </div>
-              <p className="text-[11px] text-slate-400 font-normal leading-tight whitespace-nowrap">
+              <p className="text-xs text-slate-600 font-medium">
                 Hệ thống Quản trị Điều hành & Kinh doanh Khép kín
               </p>
             </div>
-          </div>
+          ) : (
+            <div>
+              <div className="flex items-center space-x-2">
+                <span className="font-black text-base sm:text-lg tracking-tight bg-gradient-to-r from-blue-900 via-blue-600 to-cyan-600 bg-clip-text text-transparent animate-text-shimmer">
+                  CÔNG TY CỔ PHẦN GIẢI PHÁP MIG
+                </span>
+              </div>
+              <p className="text-xs text-slate-600 font-medium">
+                Nghiên cứu • Thiết kế • Sản xuất Điện tử & Giải pháp IoT Chuyên dụng
+              </p>
+            </div>
+          )}
+        </div>
 
-          {/* Center: 3 Main View Switcher Tabs */}
-          <div className="flex items-center bg-slate-800/90 p-1 rounded-xl border border-slate-700/80 shadow-inner overflow-x-auto max-w-full">
+        {/* Navigation */}
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex items-center bg-slate-100/90 p-1 rounded-xl border border-slate-200/80 overflow-x-auto max-w-full shadow-inner">
+            {/* Chỉ hiển thị nút Quản trị khi ĐÃ ĐĂNG NHẬP */}
+            {currentUser && (
+              <button
+                onClick={() => onViewChange('internal_admin')}
+                className={`flex items-center space-x-2 px-4 py-2 rounded-lg text-xs font-bold transition-all whitespace-nowrap cursor-pointer ${
+                  currentView === 'internal_admin'
+                    ? 'bg-gradient-to-r from-indigo-600 to-blue-600 text-white shadow-md shadow-indigo-500/25'
+                    : 'text-slate-700 hover:text-blue-700 hover:bg-white'
+                }`}
+              >
+                <Building2 className="w-4 h-4" />
+                <span>Quản trị</span>
+              </button>
+            )}
+
             <button
-              onClick={() => onViewChange('public_website')}
-              className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all whitespace-nowrap ${
-                currentView === 'public_website'
-                  ? 'bg-blue-600 text-white shadow-sm'
-                  : 'text-slate-300 hover:text-white hover:bg-slate-700/60'
+              onClick={() => onViewChange('customer_portal')}
+              className={`flex items-center space-x-2 px-4 py-2 rounded-lg text-xs font-bold transition-all whitespace-nowrap cursor-pointer ${
+                currentView === 'customer_portal'
+                  ? 'bg-gradient-to-r from-blue-600 to-cyan-600 text-white shadow-md shadow-blue-500/25'
+                  : 'text-slate-700 hover:text-blue-700 hover:bg-white'
               }`}
             >
-              <Globe className="w-3.5 h-3.5 shrink-0" />
-              <span>Website Công Khai</span>
-            </button>
-
-            <button
-              onClick={() => onViewChange('internal_admin')}
-              className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all whitespace-nowrap ${
-                currentView === 'internal_admin'
-                  ? 'bg-blue-600 text-white shadow-sm'
-                  : 'text-slate-300 hover:text-white hover:bg-slate-700/60'
-              }`}
-            >
-              <Building2 className="w-3.5 h-3.5 shrink-0" />
-              <span>Cổng Điều Hành (20 Phân hệ)</span>
+              <Users className="w-4 h-4" />
+              <span>Cổng khách hàng</span>
             </button>
 
             <button
               onClick={() => onViewChange('partner_portal')}
-              className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all whitespace-nowrap ${
+              className={`flex items-center space-x-2 px-4 py-2 rounded-lg text-xs font-bold transition-all whitespace-nowrap cursor-pointer ${
                 currentView === 'partner_portal'
-                  ? 'bg-blue-600 text-white shadow-sm'
-                  : 'text-slate-300 hover:text-white hover:bg-slate-700/60'
+                  ? 'bg-gradient-to-r from-emerald-600 to-teal-600 text-white shadow-md shadow-emerald-500/25'
+                  : 'text-slate-700 hover:text-emerald-700 hover:bg-white'
               }`}
             >
-              <Users2 className="w-3.5 h-3.5 shrink-0" />
-              <span>Cổng Khách Hàng & Đối Tác</span>
+              <Handshake className="w-4 h-4" />
+              <span>Đối tác</span>
             </button>
           </div>
 
-          {/* Right: Entity Scope Selector & Notification Bell */}
-          <div className="flex items-center justify-end gap-2.5 shrink-0 ml-auto lg:ml-0">
-            {currentView === 'internal_admin' && (
-              <div className="relative">
-                <select
-                  value={selectedEntity}
-                  onChange={(e) => onEntityChange(e.target.value as LegalEntityId)}
-                  aria-label="Phạm vi pháp nhân"
-                  className="bg-slate-800/90 hover:bg-slate-800 border border-slate-700 text-slate-200 text-xs rounded-xl pl-3 pr-8 py-1.5 focus:ring-2 focus:ring-blue-500 focus:outline-none appearance-none cursor-pointer font-medium whitespace-nowrap"
-                >
-                  <option value="ALL">🏢 Toàn hệ thống (MIG + MVN + MSG)</option>
-                  <option value="MIG">Công ty Cổ phần Giải pháp MIG</option>
-                  <option value="MVN">CTCP Meritronics Việt Nam (48.5%)</option>
-                  <option value="MSG">CTCP Meritronics Sài Gòn (Nhà máy)</option>
-                </select>
-                <ChevronDown className="w-3.5 h-3.5 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-              </div>
-            )}
+          <button
+            onClick={onOpenGoogleLogin}
+            className="relative overflow-hidden px-4 py-2.5 rounded-xl bg-gradient-to-r from-blue-600 via-indigo-600 to-cyan-600 hover:from-blue-500 hover:to-indigo-500 text-white text-xs font-extrabold flex items-center gap-1.5 shadow-md shadow-blue-500/25 transition-all cursor-pointer"
+          >
+            <span className="pointer-events-none absolute inset-0 w-1/2 bg-gradient-to-r from-transparent via-white/35 to-transparent animate-flash-beam-fast" />
+            <Lock className="w-3.5 h-3.5 text-amber-300 relative z-10" />
+            <span className="relative z-10">Đăng nhập</span>
+          </button>
 
-            {currentView === 'public_website' && (
-              <button
-                onClick={onOpenQuoteModal}
-                className="flex items-center gap-1.5 px-3.5 py-1.5 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white rounded-xl text-xs font-bold transition-all shadow-sm whitespace-nowrap"
-              >
-                <span>Yêu Cầu Báo Giá</span>
-              </button>
-            )}
-
+          {currentUser && (
             <button
-              onClick={() => onViewChange('internal_admin')}
-              className="p-2 rounded-xl bg-slate-800/90 hover:bg-slate-700 border border-slate-700/80 text-slate-300 transition-colors relative shrink-0"
-              title="Thông báo công việc & phê duyệt chờ xử lý"
+              onClick={async () => {
+                await logoutUser();
+                onViewChange('public_website');
+              }}
+              className="px-3 py-2.5 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer"
+              title="Đăng xuất và quay về Website bên ngoài"
             >
-              <Bell className="w-4 h-4" />
-              {pendingApprovalsCount > 0 && (
-                <span className="absolute -top-1.5 -right-1.5 min-w-4 h-4 px-1 rounded-full bg-red-500 text-white text-[10px] font-bold flex items-center justify-center animate-pulse">
-                  {pendingApprovalsCount}
-                </span>
-              )}
+              <LogOut className="w-3.5 h-3.5" />
+              <span>Thoát</span>
             </button>
-          </div>
+          )}
         </div>
       </div>
     </header>
   );
 };
+
+
+

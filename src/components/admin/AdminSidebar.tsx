@@ -29,13 +29,16 @@ import {
   ChevronDown,
   Briefcase,
   Lock,
-  Crown
+  Crown,
+  X
 } from 'lucide-react';
 
 interface AdminSidebarProps {
   activeSubsystem: SubsystemCode;
   onSelectSubsystem: (code: SubsystemCode) => void;
   pendingApprovalsCount: number;
+  isMobileDrawer?: boolean;
+  onCloseMobileDrawer?: () => void;
 }
 
 const ICON_MAP: Record<string, React.ReactNode> = {
@@ -78,7 +81,9 @@ const SALES_CODES: SubsystemCode[] = [
 export const AdminSidebar: React.FC<AdminSidebarProps> = ({
   activeSubsystem,
   onSelectSubsystem,
-  pendingApprovalsCount
+  pendingApprovalsCount,
+  isMobileDrawer = false,
+  onCloseMobileDrawer
 }) => {
   const { currentUser, isSupremeAdmin, allowedSubsystems, canAccessSubsystem } = useERP();
   const [searchFilter, setSearchFilter] = useState('');
@@ -112,21 +117,54 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
     s.leadDept.toLowerCase().includes(searchFilter.toLowerCase())
   );
 
+  const handleSelect = (code: SubsystemCode) => {
+    onSelectSubsystem(code);
+    if (onCloseMobileDrawer) {
+      onCloseMobileDrawer();
+    }
+  };
+
   return (
-    <aside className="w-72 bg-white border-r border-slate-200 flex flex-col h-[calc(100vh-85px)] sticky top-[85px] shadow-xs">
+    <aside
+      className={
+        isMobileDrawer
+          ? 'w-full h-full bg-white flex flex-col overflow-hidden'
+          : 'w-72 bg-white border-r border-slate-200 flex flex-col h-[calc(100vh-85px)] sticky top-[85px] shadow-xs'
+      }
+    >
       {/* Current User RBAC Mini Card */}
-      <div className="p-3 border-b border-slate-200 bg-slate-900 text-white space-y-1.5">
+      <div className="p-3 border-b border-slate-200 bg-slate-900 text-white space-y-1.5 shrink-0">
         <div className="flex items-center justify-between gap-1">
           <span className="text-[10px] font-extrabold uppercase tracking-wider text-amber-400 flex items-center gap-1">
             {isSupremeAdmin && <Crown className="w-3 h-3" />}
-            {isSupremeAdmin ? 'QUYỀN ADMIN TỐI CAO' : 'PHÂN QUYỀN PHÒNG BAN'}
+            {isSupremeAdmin ? 'QUẢN TRỊ HỆ THỐNG' : 'PHÂN QUYỀN PHÒNG BAN'}
           </span>
-          <span className="px-1.5 py-0.2 rounded bg-emerald-500/20 text-emerald-300 font-mono text-[10px] font-bold tabular-nums">
-            {allowedSubsystems.length}/{SUBSYSTEMS.length} Phân hệ
-          </span>
+          <div className="flex items-center gap-1.5">
+            <span className="px-1.5 py-0.2 rounded bg-emerald-500/20 text-emerald-300 font-mono text-[10px] font-bold tabular-nums">
+              {allowedSubsystems.length}/{SUBSYSTEMS.length} Phân hệ
+            </span>
+            {isMobileDrawer && onCloseMobileDrawer && (
+              <button
+                type="button"
+                onClick={onCloseMobileDrawer}
+                className="p-1 rounded-lg bg-white/10 hover:bg-white/20 text-white cursor-pointer"
+                aria-label="Đóng danh sách phân hệ"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
+          </div>
         </div>
-        <div className="text-xs font-bold truncate">{currentUser?.fullName}</div>
-        <div className="text-[10px] text-slate-400 font-mono truncate">{currentUser?.email}</div>
+        <div className="text-xs font-bold truncate">
+          {currentUser?.email.toLowerCase() === 'caoanh104@gmail.com'
+            ? 'Quản Trị Viên Hệ Thống'
+            : currentUser?.fullName}
+        </div>
+        <div className="text-[10px] text-slate-400 font-mono truncate">
+          {currentUser?.email.toLowerCase() === 'caoanh104@gmail.com'
+            ? 'Ban Quản Trị Hệ Thống MIG'
+            : currentUser?.email}
+        </div>
       </div>
 
       {/* Sidebar search */}
@@ -157,7 +195,7 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
               return (
                 <button
                   key={s.code}
-                  onClick={() => onSelectSubsystem(s.code)}
+                  onClick={() => handleSelect(s.code)}
                   className={`group w-full flex items-center justify-between p-2 rounded-xl text-left transition-all ${
                     isActive
                       ? `${theme.activeBg} font-bold shadow-md ${theme.activeShadow}`
@@ -279,7 +317,7 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
                         return (
                           <button
                             key={s.code}
-                            onClick={() => onSelectSubsystem(s.code)}
+                            onClick={() => handleSelect(s.code)}
                             className={`group w-full flex items-center justify-between px-2 py-1.5 rounded-lg text-left transition-all ${
                               isActive
                                 ? `${theme.activeBg} font-bold shadow-xs`
@@ -326,7 +364,7 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
                   return (
                     <button
                       key={s.code}
-                      onClick={() => onSelectSubsystem(s.code)}
+                      onClick={() => handleSelect(s.code)}
                       className={`group w-full flex items-center justify-between px-2 py-1.5 rounded-xl text-left transition-all ${
                         isActive
                           ? `${theme.activeBg} font-bold shadow-md ${theme.activeShadow}`

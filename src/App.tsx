@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { ViewMode, SubsystemCode, LegalEntityId, ApprovalRequest } from './types/mig';
-import { APPROVAL_REQUESTS } from './data/migData';
+import { APPROVAL_REQUESTS, SUBSYSTEMS } from './data/migData';
 import { Header } from './components/common/Header';
 import { PublicWebsite } from './components/public/PublicWebsite';
 import { PartnerPortal } from './components/portal/PartnerPortal';
@@ -12,10 +12,11 @@ import { ERPProvider, useERP } from './context/ERPContext';
 import { OnlineSigningPortal } from './components/erp/OnlineSigningPortal';
 import { AssetQRVerificationPortal } from './components/erp/AssetQRVerificationPortal';
 import { GoogleLoginModal } from './components/erp/GoogleLoginModal';
-import { CheckCircle2, AlertCircle, Info, X } from 'lucide-react';
+import { CheckCircle2, AlertCircle, Info, X, LayoutGrid, ChevronDown, ChevronLeft } from 'lucide-react';
 
 function AppContent() {
   const {
+    currentUser,
     quotes,
     contracts,
     assets,
@@ -29,16 +30,28 @@ function AppContent() {
     getPublicAssetQrUrl
   } = useERP();
 
-  const [activeView, setActiveView] = useState<ViewMode>('internal_admin');
+  const [activeView, setActiveView] = useState<ViewMode>(() =>
+    currentUser ? 'internal_admin' : 'public_website'
+  );
   const [activeSubsystem, setActiveSubsystem] = useState<SubsystemCode>('01_DIEU_HANH');
   const [selectedEntity, setSelectedEntity] = useState<LegalEntityId>('ALL');
   const [userRole, setUserRole] = useState<string>('Ban Lãnh Đạo (Tất cả Pháp nhân)');
 
-  // Modals
+  React.useEffect(() => {
+    if (!currentUser && activeView === 'internal_admin') {
+      setActiveView('public_website');
+    }
+  }, [currentUser, activeView]);
+
+  // Modals & Mobile Right-Side Subsystem Drawer
   const [isSerialModalOpen, setIsSerialModalOpen] = useState(false);
   const [initialTraceSerial, setInitialTraceSerial] = useState<string | undefined>(undefined);
   const [isQuoteModalOpen, setIsQuoteModalOpen] = useState(false);
   const [isGoogleLoginOpen, setIsGoogleLoginOpen] = useState(false);
+  const [isMobileSubsystemOpen, setIsMobileSubsystemOpen] = useState(false);
+
+  const currentSubsystemMeta =
+    SUBSYSTEMS.find((s) => s.code === activeSubsystem) || SUBSYSTEMS[0];
 
   // Approvals workflow state
   const [approvals, setApprovals] = useState<ApprovalRequest[]>(APPROVAL_REQUESTS);
@@ -147,6 +160,10 @@ function AppContent() {
       <Header
         currentView={activeView}
         onViewChange={(view) => {
+          if (view === 'internal_admin' && !currentUser) {
+            setIsGoogleLoginOpen(true);
+            return;
+          }
           setActiveView(view);
           window.scrollTo({ top: 0, behavior: 'smooth' });
         }}
@@ -159,6 +176,10 @@ function AppContent() {
         onRoleChange={setUserRole}
         onOpenGoogleLogin={() => setIsGoogleLoginOpen(true)}
         onOpenRBACSubsystem={() => {
+          if (!currentUser) {
+            setIsGoogleLoginOpen(true);
+            return;
+          }
           setActiveView('internal_admin');
           setActiveSubsystem('20_QUAN_TRI_HE_THONG');
           window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -167,33 +188,98 @@ function AppContent() {
 
       {/* Main Views */}
       <main className="flex-1">
-        {/* 1. PUBLIC WEBSITE */}
-        {activeView === 'public_website' && (
-          <PublicWebsite
-            onOpenSerialTrace={handleOpenSerialTrace}
-            onOpenQuoteRequest={() => setIsQuoteModalOpen(true)}
-            onExploreInternal={() => {
-              setActiveView('internal_admin');
-              setActiveSubsystem('20_QUAN_TRI_HE_THONG');
-            }}
-            onSelectSubsystem={(code) => {
-              setActiveView('internal_admin');
-              setActiveSubsystem(code);
-            }}
-          />
+        {/* 1. WEBSITE BÊN NGOÀI (Mặc định khi chưa đăng nhập - Không đưa video lên giao diện website) */}
+        {(activeView === 'public_website' || (!currentUser && activeView === 'internal_admin')) && (
+          <PublicWebsite />
         )}
 
-        {/* 2. PARTNER B2B PORTAL */}
-        {activeView === 'partner_portal' && (
+        {/* 2. CỔNG KHÁCH HÀNG */}
+        {activeView === 'customer_portal' && (
           <PartnerPortal
+            portalType="customer"
             onOpenSerialTrace={() => handleOpenSerialTrace()}
           />
         )}
 
-        {/* 3. INTERNAL ADMIN (20 SUBSYSTEMS + LIVE ERP & CRM + RBAC) */}
-        {activeView === 'internal_admin' && (
-          <div className="max-w-[1720px] mx-auto flex">
-            {/* Sidebar with 20 Subsystems */}
+        {/* 3. ĐỐI TÁC */}
+        {activeView === 'partner_portal' && (
+          <PartnerPortal
+            portalType="partner"
+            onOpenSerialTrace={() => handleOpenSerialTrace()}
+          />
+        )}
+
+        {/* 4. HỆ THỐNG QUẢN TRỊ PLATFORM BÊN TRONG (Chỉ hiển thị sau khi đã đăng nhập) */}
+        {activeView === 'internal_admin' && currentUser && (
+          <div className="max-w-[1720px] mx-auto flex flex-col md:flex-row relative">
+            {/* Thanh Điều Khiển Phân Hệ Trên Điện Thoại (Nút sổ danh sách nằm bên phải để thao tác nhanh) */}
+            <div className="md:hidden sticky top-[64px] z-30 bg-white/95 backdrop-blur-md border-b border-blue-200 px-3.5 py-2.5 shadow-sm flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="px-2 py-0.5 rounded-md bg-blue-600 text-white font-mono text-[11px] font-black shrink-0">
+                  {currentSubsystemMeta.number}
+                </span>
+                <span className="text-xs font-extrabold text-slate-900 truncate">
+                  {currentSubsystemMeta.title}
+                </span>
+              </div>
+
+              {/* Nút nằm bên phải để sổ danh sách 20 Phân hệ Điều hành */}
+              <button
+                type="button"
+                onClick={() => setIsMobileSubsystemOpen((prev) => !prev)}
+                className="ml-auto shrink-0 px-3.5 py-2 rounded-xl bg-gradient-to-r from-indigo-600 via-blue-600 to-cyan-600 text-white text-xs font-extrabold flex items-center gap-1.5 shadow-md shadow-blue-500/25 active:scale-95 transition-all cursor-pointer"
+              >
+                <LayoutGrid className="w-3.5 h-3.5 text-amber-300" />
+                <span>Phân hệ Điều hành</span>
+                <ChevronDown
+                  className={`w-3.5 h-3.5 transition-transform duration-200 ${
+                    isMobileSubsystemOpen ? 'rotate-180' : ''
+                  }`}
+                />
+              </button>
+            </div>
+
+            {/* Nút Gạt Nhanh Nằm Sát Cạnh Phải Màn Hình Điện Thoại Khi Đang Cuộn Trang */}
+            {!isMobileSubsystemOpen && (
+              <button
+                type="button"
+                onClick={() => setIsMobileSubsystemOpen(true)}
+                className="md:hidden fixed right-0 top-1/2 -translate-y-1/2 z-40 bg-gradient-to-b from-blue-600 to-indigo-700 text-white pl-2.5 pr-1.5 py-3.5 rounded-l-2xl shadow-[0_8px_30px_rgba(37,99,235,0.45)] border-y border-l border-cyan-300/50 flex flex-col items-center gap-1.5 active:scale-95 transition-all cursor-pointer"
+                title="Mở danh sách Phân hệ Điều hành bên phải"
+              >
+                <ChevronLeft className="w-4 h-4 text-amber-300 animate-pulse" />
+                <span className="text-[10px] font-black uppercase tracking-tighter [writing-mode:vertical-rl] rotate-180">
+                  PHÂN HỆ ({currentSubsystemMeta.number})
+                </span>
+              </button>
+            )}
+
+            {/* Ngăn Sổ Ra Từ Bên Phải Trên Điện Thoại (Right-Side Slide-Out Subsystem Drawer) */}
+            {isMobileSubsystemOpen && (
+              <div className="md:hidden fixed inset-0 z-50 flex justify-end">
+                {/* Lớp nền mờ bấm để đóng */}
+                <div
+                  onClick={() => setIsMobileSubsystemOpen(false)}
+                  className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs transition-opacity"
+                />
+                {/* Khung Phân Hệ Nằm Bên Phải Sổ Ra */}
+                <div className="relative z-10 w-[86vw] max-w-[340px] h-full bg-white shadow-2xl border-l-2 border-blue-500 flex flex-col animate-in slide-in-from-right duration-200">
+                  <AdminSidebar
+                    activeSubsystem={activeSubsystem}
+                    onSelectSubsystem={(code) => {
+                      setActiveSubsystem(code);
+                      setIsMobileSubsystemOpen(false);
+                      window.scrollTo({ top: 0, behavior: 'smooth' });
+                    }}
+                    pendingApprovalsCount={pendingApprovalsCount}
+                    isMobileDrawer
+                    onCloseMobileDrawer={() => setIsMobileSubsystemOpen(false)}
+                  />
+                </div>
+              </div>
+            )}
+
+            {/* Sidebar with 20 Subsystems on Desktop */}
             <div className="hidden md:block shrink-0">
               <AdminSidebar
                 activeSubsystem={activeSubsystem}
@@ -206,7 +292,7 @@ function AppContent() {
             </div>
 
             {/* Subsystem Content Area */}
-            <div className="flex-1 p-4 sm:p-6 lg:p-8 min-w-0 overflow-x-hidden">
+            <div className="flex-1 p-3.5 sm:p-6 lg:p-8 min-w-0 overflow-x-hidden">
               <AdminDashboard
                 activeSubsystem={activeSubsystem}
                 onSelectSubsystem={(code) => {
@@ -248,6 +334,9 @@ function AppContent() {
         isOpen={isGoogleLoginOpen}
         onClose={() => setIsGoogleLoginOpen(false)}
         onShowToast={showToast}
+        onLoginSuccess={() => {
+          setActiveView('internal_admin');
+        }}
         onGoToRBACManage={() => {
           setActiveView('internal_admin');
           setActiveSubsystem('20_QUAN_TRI_HE_THONG');

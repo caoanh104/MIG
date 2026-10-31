@@ -356,7 +356,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       </div>
       )}
 
-      {/* RBAC Department Permission Warning Banner (when testing a restricted department account) */}
+      {/* RBAC Department Permission Warning Banner */}
       {!hasPermissionForCurrentSubsystem && (
         <div className="bg-amber-50 border-2 border-amber-300 p-5 rounded-2xl shadow-sm flex flex-wrap items-center justify-between gap-4 text-xs">
           <div className="space-y-1 max-w-2xl">
@@ -365,19 +365,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               Phân Hệ {currentMeta.number} ({currentMeta.title}) Chưa Được Cấp Cho {currentUser?.departmentName}
             </div>
             <p className="text-amber-800">
-              Bạn đang đăng nhập dưới tài khoản <strong>{currentUser?.fullName} ({currentUser?.email})</strong> thuộc <strong>{currentUser?.departmentName}</strong>. Vui lòng chuyển sang 1 trong 3 tài khoản <strong>Admin Tối Cao</strong> (Cao Anh <code>caoanh104@gmail.com</code>, TS. Hà Trần Minh, Ông Sử Từ Tân) hoặc mở Phân hệ 20 để cấp thêm quyền cho phòng ban này.
+              Bạn đang đăng nhập dưới tài khoản <strong>{currentUser?.fullName}</strong> thuộc <strong>{currentUser?.departmentName}</strong>. Vui lòng liên hệ Ban Tổng Giám Đốc (TS. Hà Trần Minh, ThS. Sử Từ Tân) hoặc Quản trị viên Hệ thống để được cấp thêm quyền truy cập phân hệ này.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <button
-              onClick={async () => {
-                await loginWithEmailQuick('caoanh104@gmail.com');
-                handleToast('Đã chuyển sang quyền Admin Tối Cao: Cao Anh (caoanh104@gmail.com)', 'success');
-              }}
-              className="px-3.5 py-2 bg-gradient-to-r from-amber-500 to-orange-600 text-white rounded-xl font-extrabold flex items-center gap-1.5 shadow-xs"
-            >
-              <Crown className="w-4 h-4" /> Chuyển Sang Admin Tối Cao (caoanh104@gmail.com)
-            </button>
             <button
               onClick={() => onSelectSubsystem('20_QUAN_TRI_HE_THONG')}
               className="px-3.5 py-2 bg-slate-900 text-white rounded-xl font-bold flex items-center gap-1.5"

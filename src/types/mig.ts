@@ -3,7 +3,7 @@
  * Dựa trên Hồ sơ năng lực & Mô hình Quản trị Doanh nghiệp MIG
  */
 
-export type ViewMode = 'public_website' | 'internal_admin' | 'partner_portal';
+export type ViewMode = 'public_website' | 'internal_admin' | 'customer_portal' | 'partner_portal';
 
 export type LegalEntityId = 'ALL' | 'MIG' | 'MVN' | 'MSG' | 'SUNHOUSE' | 'HOAAN';
 
