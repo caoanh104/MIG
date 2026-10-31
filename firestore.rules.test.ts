@@ -280,6 +280,79 @@ async function main() {
     'staff contract note does not need accounting',
     updateDoc(doc(staff, 'erp_contracts', 'ct-1'), { note: 'ghi chu noi bo' })
   );
+  const unverifiedAccountant = testEnv.authenticatedContext('unverified-acct', {
+    email: 'ketoan@mig.com.vn',
+    email_verified: false,
+  }).firestore();
+  const mixedCaseAccountant = testEnv.authenticatedContext('mixed-acct', {
+    email: 'Ketoan@mig.com.vn',
+    email_verified: true,
+  }).firestore();
+  await expectDeny(
+    'unverified email cannot use usr-* accounting profile',
+    updateDoc(doc(unverifiedAccountant, 'erp_contracts', 'ct-1'), { paidAmount: 1 })
+  );
+  await expectAllow(
+    'verified mixed-case email matches lowercase index',
+    updateDoc(doc(mixedCaseAccountant, 'erp_contracts', 'ct-1'), { paidAmount: 2 })
+  );
+  await expectDeny(
+    'staff retarget own email index to accountant',
+    setDoc(doc(staff, 'erp_user_by_email', 'staff@mig.com.vn'), {
+      profileId: 'usr-ketoan',
+      email: 'staff@mig.com.vn',
+    })
+  );
+  await expectDeny(
+    'staff overwrite accountant index',
+    setDoc(doc(staff, 'erp_user_by_email', 'ketoan@mig.com.vn'), {
+      profileId: 'usr-staff',
+      email: 'ketoan@mig.com.vn',
+    })
+  );
+  await expectDeny(
+    'staff delete email index',
+    deleteDoc(doc(staff, 'erp_user_by_email', 'ketoan@mig.com.vn'))
+  );
+  await expectDeny(
+    'guest create email index',
+    setDoc(doc(guest, 'erp_user_by_email', 'guest@mig.com.vn'), {
+      profileId: 'usr-ketoan',
+      email: 'guest@mig.com.vn',
+    })
+  );
+  await expectDeny(
+    'staff create privileged usr-* profile',
+    setDoc(doc(staff, 'erp_users', 'usr-evil'), {
+      id: 'usr-evil',
+      email: 'staff@mig.com.vn',
+      fullName: 'Evil',
+      role: 'SUPREME_ADMIN',
+      roleCode: 'SUPREME_ADMIN',
+      departmentCode: 'PHONG_TAI_CHINH_KE_TOAN',
+      canSignSeal: true,
+      status: 'ACTIVE',
+    })
+  );
+  await expectDeny(
+    'staff change accountant email',
+    updateDoc(doc(staff, 'erp_users', 'usr-ketoan'), { email: 'staff@mig.com.vn' })
+  );
+  await expectAllow(
+    'claim admin writes lowercase email index',
+    setDoc(doc(claimAdmin, 'erp_user_by_email', 'ketoan@mig.com.vn'), {
+      profileId: 'usr-ketoan',
+      email: 'ketoan@mig.com.vn',
+    })
+  );
+  await expectDeny(
+    'claim admin mixed-case index key',
+    setDoc(doc(claimAdmin, 'erp_user_by_email', 'Ketoan@mig.com.vn'), {
+      profileId: 'usr-ketoan',
+      email: 'Ketoan@mig.com.vn',
+    })
+  );
+
   await expectDeny('guest delete contract', deleteDoc(doc(guest, 'erp_contracts', 'ct-1')));
   await expectDeny('staff delete user', deleteDoc(doc(staff, 'erp_users', 'other-1')));
 

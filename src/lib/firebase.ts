@@ -187,6 +187,24 @@ async function withFirestoreRetry<T>(fn: () => Promise<T>, maxRetries = 4): Prom
   }
 }
 
+async function writeEmailIndex(profileId: string, rawEmail: unknown, updatedAt: unknown): Promise<void> {
+  if (typeof rawEmail !== 'string') return;
+  const email = rawEmail.trim().toLowerCase();
+  if (!email) return;
+  try {
+    await setDoc(doc(db, 'erp_user_by_email', email), {
+      profileId,
+      email,
+      updatedAt: typeof updatedAt === 'string' ? updatedAt : new Date().toISOString(),
+    });
+  } catch (error) {
+    console.warn(
+      'erp_user_by_email was not written. Only an admin custom claim or the Admin SDK may update this index.',
+      error
+    );
+  }
+}
+
 export function sanitizeDocId(rawId: string): string {
   const cleaned = String(rawId || '')
     .trim()
@@ -239,17 +257,8 @@ export async function saveErpDocument<T extends { id: string }>(
         await withFirestoreRetry(() =>
           setDoc(doc(db, collectionName, docId), cleanData, { merge: true })
         );
-        if (collectionName === 'erp_users' && typeof cleanData.email === 'string') {
-          const email = cleanData.email.trim().toLowerCase();
-          if (email) {
-            await withFirestoreRetry(() =>
-              setDoc(doc(db, 'erp_user_by_email', email), {
-                profileId: docId,
-                email,
-                updatedAt: cleanData.updatedAt,
-              })
-            );
-          }
+        if (collectionName === 'erp_users') {
+          await writeEmailIndex(docId, cleanData.email, cleanData.updatedAt);
         }
         lastSavedHashByPath.set(path, contentFingerprint);
       } catch (error) {
@@ -432,18 +441,15 @@ export async function saveErpDocumentsBatch<T extends { id: string }>(
             cleanData.verifyToken = deleteField();
           }
           batch.set(doc(db, collectionName, docId), cleanData, { merge: true });
-          if (collectionName === 'erp_users' && typeof cleanData.email === 'string') {
-            const email = cleanData.email.trim().toLowerCase();
-            if (email) {
-              batch.set(doc(db, 'erp_user_by_email', email), {
-                profileId: docId,
-                email,
-                updatedAt: nowIso,
-              });
-            }
-          }
         }
         await batch.commit();
+        if (collectionName === 'erp_users') {
+          for (const item of chunk) {
+            const docId = sanitizeDocId(item.id);
+            const email = (item as { email?: unknown }).email;
+            await writeEmailIndex(docId, email, nowIso);
+          }
+        }
       });
     } catch (error) {
       handleFirestoreError(error, OperationType.WRITE, path);

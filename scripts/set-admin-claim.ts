@@ -12,7 +12,7 @@
  *    (emailVerified = true). Đổi mật khẩu ngay sau lần đăng nhập đầu.
  *
  * Chạy (tại thư mục gốc repo, sau npm install):
- *   npx tsx scripts/set-admin-claim.ts --email admin@mig.com.vn
+ *   npx tsx scripts/set-admin-claim.ts --email admin@mig.com.vn --profile-id usr-supreme-admin
  *   npx tsx scripts/set-admin-claim.ts --email caoanh104@gmail.com --admin
  *
  * Mặc định khi chỉ truyền --email: cấp admin + canSignSeal + kế toán +
@@ -22,10 +22,17 @@
  *   npx tsx scripts/set-admin-claim.ts --email ketoan@mig.com.vn --accounting
  *   npx tsx scripts/set-admin-claim.ts --email giamdoc@mig.com.vn --canSignSeal
  *
+ * --profile-id ghi erp_user_by_email/{email} bằng Admin SDK (client thường không được ghi chỉ mục này).
+ * Dùng id hồ sơ usr-* , ví dụ usr-supreme-admin. Email trong chỉ mục luôn là chữ thường.
+ *
  * Sau khi chạy, người dùng phải đăng xuất và đăng nhập lại để ID token nhận claim mới.
  */
-import { initializeApp, applicationDefault } from 'firebase-admin/app';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { getApp, initializeApp, applicationDefault } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
+import { getFirestore } from 'firebase-admin/firestore';
 
 interface CliOptions {
   email: string;
@@ -33,6 +40,7 @@ interface CliOptions {
   canSignSeal: boolean;
   accounting: boolean;
   departmentCode?: string;
+  profileId?: string;
 }
 
 function readOptions(argv: string[]): CliOptions {
@@ -56,6 +64,9 @@ function readOptions(argv: string[]): CliOptions {
       options.accounting = true;
     } else if (arg === '--department' && next) {
       options.departmentCode = next.trim();
+      i += 1;
+    } else if (arg === '--profile-id' && next) {
+      options.profileId = next.trim();
       i += 1;
     }
   }
@@ -110,7 +121,34 @@ async function main() {
   await auth.setCustomUserClaims(user.uid, claims);
   console.log(`Đã ghi custom claim cho ${options.email} (uid ${user.uid}):`);
   console.log(JSON.stringify(claims, null, 2));
+
+  if (options.profileId) {
+    const databaseId = process.env.FIRESTORE_DATABASE_ID || readDatabaseId();
+    const db = getFirestore(getApp(), databaseId);
+    const email = options.email.toLowerCase();
+    await db.collection('erp_user_by_email').doc(email).set(
+      {
+        profileId: options.profileId,
+        email,
+        updatedAt: new Date().toISOString(),
+      },
+      { merge: true }
+    );
+    console.log(`Đã ghi erp_user_by_email/${email} -> ${options.profileId} (database ${databaseId}).`);
+  }
+
   console.log('Người dùng phải đăng xuất và đăng nhập lại để token mới có hiệu lực.');
+}
+
+function readDatabaseId(): string {
+  const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+  const applet = JSON.parse(readFileSync(join(root, 'firebase-applet-config.json'), 'utf8')) as {
+    firestoreDatabaseId?: string;
+  };
+  if (!applet.firestoreDatabaseId) {
+    throw new Error('Thiếu firestoreDatabaseId. Đặt biến FIRESTORE_DATABASE_ID.');
+  }
+  return applet.firestoreDatabaseId;
 }
 
 main().catch((error: unknown) => {
