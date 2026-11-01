@@ -110,13 +110,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     upsertCmsPost,
     deleteCmsPost,
     approvals: erpApprovals,
+    upsertApproval,
     decideApproval,
     loginWithEmailQuick
   } = useERP();
   const currentMeta = SUBSYSTEMS.find(s => s.code === activeSubsystem) || SUBSYSTEMS[0];
   const currentTheme = getSubsystemTheme(activeSubsystem);
-  const hasPermissionForCurrentSubsystem =
-    activeSubsystem === '20_QUAN_TRI_HE_THONG' || canAccessSubsystem(activeSubsystem);
+  const hasPermissionForCurrentSubsystem = canAccessSubsystem(activeSubsystem);
 
   const handleToast = (msg: string, type: 'success' | 'info' | 'error' = 'success') => {
     if (onShowToast) {
@@ -388,6 +388,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         </div>
       )}
 
+      {hasPermissionForCurrentSubsystem && (
+      <>
       {/* RENDER DYNAMIC CONTENT BASED ON SELECTED SUBSYSTEM */}
 
       {/* 01: DIEU HANH TONG QUAN - MULTI-ANGLE 360 ENTERPRISE COMMAND CENTER */}
@@ -432,6 +434,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               <div>
                 <label className="block text-slate-600 mb-1 font-medium">Tiêu đề chính:</label>
                 <input
+                  id="cms-hero-title"
                   type="text"
                   defaultValue="Làm chủ trọn vẹn chuỗi giá trị: Nghiên Cứu • Thiết Kế • Sản Xuất Điện Tử"
                   className="w-full p-2 bg-white border border-slate-300 rounded-lg text-xs"
@@ -446,10 +449,44 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 />
               </div>
               <button
-                onClick={() => handleToast('Đã tạo bản nháp Banner mới và gửi phê duyệt tới Trưởng phòng Marketing!', 'info')}
+                type="button"
+                onClick={async () => {
+                  const titleInput = (document.getElementById('cms-hero-title') as HTMLInputElement | null)?.value?.trim();
+                  if (!titleInput) {
+                    handleToast('Nhập tiêu đề trước khi trình duyệt.', 'error');
+                    return;
+                  }
+                  try {
+                    const postId = `cms-hero-${Date.now()}`;
+                    await upsertCmsPost({
+                      id: postId,
+                      title: titleInput,
+                      cat: 'Banner trang chủ',
+                      status: 'Chờ duyệt',
+                      date: new Date().toLocaleDateString('vi-VN'),
+                      updatedAt: new Date().toISOString()
+                    });
+                    await upsertApproval({
+                      id: `apr-${postId}`,
+                      title: `Trình duyệt banner: ${titleInput}`,
+                      dept: currentUser?.departmentName || 'CMS',
+                      requester: currentUser?.fullName || 'Biên tập',
+                      status: 'Chờ phê duyệt',
+                      createdAt: new Date().toLocaleDateString('vi-VN'),
+                      sourceType: 'erp_cms_posts',
+                      sourceId: postId,
+                      moduleCode: '02_CMS',
+                      updatedAt: new Date().toISOString()
+                    });
+                    setCmsDraftStatus('Chờ duyệt');
+                    handleToast('Đã lưu bản nháp và trình duyệt banner.', 'success');
+                  } catch (error) {
+                    handleToast(error instanceof Error ? error.message : 'Không lưu được bài CMS.', 'error');
+                  }
+                }}
                 className="w-full py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-semibold transition-colors"
               >
-                Lưu Nháp & Gửi Duyệt
+                Lưu nháp & trình duyệt
               </button>
             </div>
 
@@ -504,16 +541,20 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   onSubmit={async (e) => {
                     e.preventDefault();
                     if (!newCmsTitle.trim()) return;
-                    await upsertCmsPost({
-                      id: `CMS-${Date.now().toString().slice(-4)}`,
-                      title: newCmsTitle.trim(),
-                      cat: newCmsCat,
-                      status: 'Bản nháp',
-                      date: new Date().toLocaleDateString('vi-VN'),
-                      updatedAt: new Date().toISOString()
-                    });
-                    setNewCmsTitle('');
-                    handleToast('Đã tạo bài viết CMS mới trên Firestore!', 'success');
+                    try {
+                      await upsertCmsPost({
+                        id: `cms-${Date.now()}`,
+                        title: newCmsTitle.trim(),
+                        cat: newCmsCat,
+                        status: 'Bản nháp',
+                        date: new Date().toLocaleDateString('vi-VN'),
+                        updatedAt: new Date().toISOString()
+                      });
+                      setNewCmsTitle('');
+                      handleToast('Đã tạo bài viết CMS mới trên Firestore!', 'success');
+                    } catch (error) {
+                      handleToast(error instanceof Error ? error.message : 'Không lưu được bài CMS.', 'error');
+                    }
                   }}
                   className="flex flex-wrap items-center gap-2"
                 >
@@ -557,8 +598,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       <span className="text-[11px] font-semibold text-slate-600">{post.cat}</span>
                       <span
                         className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                          post.status === 'Đã xuất bản'
+                          post.status === 'Đã xuất bản' || post.status === 'PUBLISHED'
                             ? 'bg-emerald-100 text-emerald-800'
+                            : post.status === 'Chờ duyệt'
+                            ? 'bg-blue-100 text-blue-800'
                             : 'bg-amber-100 text-amber-800'
                         }`}
                       >
@@ -570,23 +613,61 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   </div>
                   {canCreateEdit && (
                     <div className="flex items-center gap-1.5 shrink-0">
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          const nextStatus =
-                            post.status === 'Đã xuất bản' ? 'Bản nháp' : 'Đã xuất bản';
-                          await upsertCmsPost({
-                            ...post,
-                            status: nextStatus,
-                            updatedAt: new Date().toISOString()
-                          });
-                          setCmsDraftStatus(nextStatus);
-                          handleToast(`Đã chuyển bài viết ${post.id} sang "${nextStatus}"!`, 'info');
-                        }}
-                        className="px-2.5 py-1 bg-white hover:bg-blue-50 text-blue-700 border border-blue-200 rounded-lg font-semibold text-[11px]"
-                      >
-                        {post.status === 'Đã xuất bản' ? 'Gỡ nháp' : 'Xuất bản'}
-                      </button>
+                      {post.status === 'Bản nháp' && (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            try {
+                              await upsertCmsPost({
+                                ...post,
+                                status: 'Chờ duyệt',
+                                updatedAt: new Date().toISOString()
+                              });
+                              await upsertApproval({
+                                id: `apr-${post.id}`,
+                                title: `Trình duyệt bài viết: ${post.title}`,
+                                dept: currentUser?.departmentName || 'CMS',
+                                requester: currentUser?.fullName || 'Biên tập',
+                                status: 'Chờ phê duyệt',
+                                createdAt: new Date().toLocaleDateString('vi-VN'),
+                                sourceType: 'erp_cms_posts',
+                                sourceId: post.id,
+                                moduleCode: '02_CMS',
+                                updatedAt: new Date().toISOString()
+                              });
+                              setCmsDraftStatus('Chờ duyệt');
+                              handleToast(`Đã trình duyệt bài ${post.id}.`, 'success');
+                            } catch (error) {
+                              handleToast(error instanceof Error ? error.message : 'Không trình duyệt được.', 'error');
+                            }
+                          }}
+                          className="px-2.5 py-1 bg-white hover:bg-blue-50 text-blue-700 border border-blue-200 rounded-lg font-semibold text-[11px]"
+                        >
+                          Trình duyệt
+                        </button>
+                      )}
+                      {canApprove && (post.status === 'Chờ duyệt' || post.status === 'Đã xuất bản' || post.status === 'PUBLISHED') && (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const nextStatus = post.status === 'Đã xuất bản' || post.status === 'PUBLISHED' ? 'Bản nháp' : 'Đã xuất bản';
+                            try {
+                              await upsertCmsPost({
+                                ...post,
+                                status: nextStatus,
+                                updatedAt: new Date().toISOString()
+                              });
+                              setCmsDraftStatus(nextStatus);
+                              handleToast(`Đã chuyển bài viết ${post.id} sang "${nextStatus}"!`, 'info');
+                            } catch (error) {
+                              handleToast(error instanceof Error ? error.message : 'Không cập nhật được bài CMS.', 'error');
+                            }
+                          }}
+                          className="px-2.5 py-1 bg-white hover:bg-blue-50 text-blue-700 border border-blue-200 rounded-lg font-semibold text-[11px]"
+                        >
+                          {post.status === 'Đã xuất bản' || post.status === 'PUBLISHED' ? 'Gỡ nháp' : 'Xuất bản'}
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={async () => {
@@ -1382,13 +1463,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 <PenTool className="w-3.5 h-3.5" /> Cổng Ký Số 2 Bên (6 Văn Bản)
               </button>
               <span className="px-3 py-1 bg-amber-100 text-amber-800 rounded-full font-mono text-xs font-bold">
-                {approvals.filter(a => a.status === 'PENDING').length} Hồ sơ chờ duyệt
+                {erpApprovals.filter((a) => a.status === 'Chờ phê duyệt').length} Hồ sơ chờ duyệt
               </span>
             </div>
           </div>
 
           <div className="space-y-4">
-            {approvals.map((req) => (
+            {erpApprovals.length < 0 && approvals.map((req) => (
               <div
                 key={req.id}
                 className="bg-slate-50 p-5 rounded-2xl border border-slate-200 space-y-4 text-xs"
@@ -1481,11 +1562,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           </div>
 
           {/* Real-time Firestore Approval Queue (erp_approvals) */}
-          {erpApprovals.length > 0 && (
+          {true && (
             <div className="pt-4 border-t border-slate-200 space-y-3 text-xs">
               <h4 className="font-bold text-slate-900 text-sm">
                 Tờ Trình Nội Bộ Đồng Bộ Thời Gian Thực (<code>erp_approvals</code>)
               </h4>
+              {erpApprovals.length === 0 && (
+                <p className="text-slate-500">Chưa có tờ trình nào trên Firestore. Tạo báo giá, biên bản nghiệm thu hoặc bài CMS sẽ sinh tờ trình tại đây.</p>
+              )}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 {erpApprovals.map((ap) => (
                   <div
@@ -1513,6 +1597,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       <div className="font-bold text-slate-900 mt-1">{ap.title}</div>
                       <div className="text-[11px] text-slate-500 mt-0.5">
                         Người trình: <strong>{ap.requester}</strong> • Ngày: {ap.createdAt}
+                        {ap.sourceId ? ` • Hồ sơ ${ap.moduleCode || ''} ${ap.sourceType || ''} ${ap.sourceId}` : ''}
                       </div>
                     </div>
                     {ap.status === 'Chờ phê duyệt' && canApprove && (
@@ -1621,6 +1706,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             </div>
           </div>
         </div>
+      )}
+      </>
       )}
     </div>
   );

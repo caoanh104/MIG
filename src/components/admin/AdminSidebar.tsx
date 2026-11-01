@@ -141,7 +141,7 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
           </span>
           <div className="flex items-center gap-1.5">
             <span className="px-1.5 py-0.2 rounded bg-emerald-500/20 text-emerald-300 font-mono text-[10px] font-bold tabular-nums">
-              {allowedSubsystems.length}/{SUBSYSTEMS.length} Phân hệ
+              {SUBSYSTEMS.filter((s) => allowedSubsystems.includes(s.code)).length}/{SUBSYSTEMS.length} Phân hệ
             </span>
             {isMobileDrawer && onCloseMobileDrawer && (
               <button

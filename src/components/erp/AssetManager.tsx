@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useERP } from '../../context/ERPContext';
 import { ERPAsset, AssetAssignmentRecord } from '../../types/erp';
 import { LegalEntityId } from '../../types/mig';
@@ -10,6 +10,8 @@ import {
   buildAssetHandoverHtml
 } from '../../utils/wordExportUtils';
 import { printHtmlDocument } from '../../utils/printUtils';
+import { generateQrSvg } from '../../utils/qrCode';
+import { buildApprovalRequest } from '../../utils/approvals';
 import {
   QrCode,
   Printer,
@@ -23,57 +25,25 @@ import {
   ShieldCheck
 } from 'lucide-react';
 
-/**
- * Tạo mã QR SVG sắc nét, hoạt động offline 100% không phụ thuộc máy chủ ảnh bên ngoài
- */
-export function generateDeterministicQrSvg(text: string, size: number = 140): string {
-  const gridSize = 21;
-  let hash = 2166136261;
-  for (let i = 0; i < text.length; i++) {
-    hash ^= text.charCodeAt(i);
-    hash = Math.imul(hash, 16777619);
+function ScannableQr({ text, size }: { text: string; size: number }) {
+  const [svg, setSvg] = useState('');
+  useEffect(() => {
+    let cancelled = false;
+    generateQrSvg(text, size)
+      .then((markup) => {
+        if (!cancelled) setSvg(markup);
+      })
+      .catch(() => {
+        if (!cancelled) setSvg('');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [text, size]);
+  if (!svg) {
+    return <div style={{ width: size, height: size }} className="bg-slate-100 rounded" />;
   }
-
-  const isFinderPattern = (r: number, c: number) => {
-    const topLeft = r < 7 && c < 7;
-    const topRight = r < 7 && c >= gridSize - 7;
-    const bottomLeft = r >= gridSize - 7 && c < 7;
-    return topLeft || topRight || bottomLeft;
-  };
-
-  const getFinderModule = (r: number, c: number): boolean => {
-    const lr = r >= gridSize - 7 ? r - (gridSize - 7) : r;
-    const lc = c >= gridSize - 7 ? c - (gridSize - 7) : c;
-    if (lr === 0 || lr === 6 || lc === 0 || lc === 6) return true;
-    if (lr >= 2 && lr <= 4 && lc >= 2 && lc <= 4) return true;
-    return false;
-  };
-
-  const cellSize = size / (gridSize + 2);
-  let rects = '';
-
-  for (let r = 0; r < gridSize; r++) {
-    for (let c = 0; c < gridSize; c++) {
-      let dark = false;
-      if (isFinderPattern(r, c)) {
-        dark = getFinderModule(r, c);
-      } else {
-        const seed = (r * 31 + c * 17 + (hash >>> ((r + c) % 16))) & 0xff;
-        const charByte = text.charCodeAt((r * gridSize + c) % text.length);
-        dark = ((seed ^ charByte) & 1) === 1;
-      }
-      if (dark) {
-        const x = (c + 1) * cellSize;
-        const y = (r + 1) * cellSize;
-        rects += `<rect x="${x.toFixed(2)}" y="${y.toFixed(2)}" width="${cellSize.toFixed(2)}" height="${cellSize.toFixed(2)}" fill="#0f172a" />`;
-      }
-    }
-  }
-
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${size} ${size}" width="${size}" height="${size}">
-    <rect width="${size}" height="${size}" fill="#ffffff" rx="6" />
-    ${rects}
-  </svg>`;
+  return <div dangerouslySetInnerHTML={{ __html: svg }} />;
 }
 
 interface AssetManagerProps {
@@ -87,8 +57,11 @@ export const AssetManager: React.FC<AssetManagerProps> = ({
 }) => {
   const {
     assets,
-    employees,
+    userAccounts,
     upsertAsset,
+    upsertApproval,
+    currentUser,
+    canSignSeal,
     openAssetVerification,
     getPublicAssetQrUrl
   } = useERP();
@@ -98,9 +71,10 @@ export const AssetManager: React.FC<AssetManagerProps> = ({
   const [isNewAssetOpen, setIsNewAssetOpen] = useState(false);
 
   // Handover / Assignment Form State
-  const [toPerson, setToPerson] = useState(employees[0]?.fullName || 'KS. Trần Đức Minh');
-  const [toPosition, setToPosition] = useState(employees[0]?.position || 'Trưởng Khối Phần cứng');
-  const [toDepartment, setToDepartment] = useState(employees[0]?.department || 'Khối Phần cứng (Hardware R&D)');
+  const handoverStaff = userAccounts.filter((u) => u.status === 'ACTIVE');
+  const [toPerson, setToPerson] = useState(handoverStaff[0]?.fullName || '');
+  const [toPosition, setToPosition] = useState(handoverStaff[0]?.title || '');
+  const [toDepartment, setToDepartment] = useState(handoverStaff[0]?.departmentName || '');
   const [toLocation, setToLocation] = useState('Phòng Lab R&D Tầng 2 - BT2-15 Trung Văn, Đại Mỗ, Hà Nội');
   const [condition, setCondition] = useState('Hoạt động tốt 100%, nguyên tem hiệu chuẩn & tem QR');
   const [purpose, setPurpose] = useState('Cấp phát phục vụ nghiên cứu R&D và kiểm định sản xuất');
@@ -121,9 +95,9 @@ export const AssetManager: React.FC<AssetManagerProps> = ({
   /**
    * In Tem Nhãn Mã QR (để dán lên thiết bị vật lý)
    */
-  const handlePrintQrLabel = (asset: ERPAsset) => {
+  const handlePrintQrLabel = async (asset: ERPAsset) => {
     const verifyUrl = getPublicAssetQrUrl(asset.assetCode);
-    const qrSvg = generateDeterministicQrSvg(verifyUrl, 150);
+    const qrSvg = await generateQrSvg(verifyUrl, 150);
     const labelHtml = `
       <div style="border:2px solid #0f172a; border-radius:10px; padding:16px; max-width:440px; margin:20px auto; font-family:Arial, sans-serif;">
         <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:2px solid #0f172a; padding-bottom:8px; margin-bottom:12px;">
@@ -144,11 +118,6 @@ export const AssetManager: React.FC<AssetManagerProps> = ({
             <td class="no-border" style="vertical-align:top; padding-left:12px; border:none; font-size:10.5pt;">
               <div style="margin-bottom:6px;">Mã tài sản: <strong style="font-family:monospace; font-size:12pt;">${asset.assetCode}</strong></div>
               <div style="margin-bottom:6px;">Tên thiết bị: <strong>${asset.name}</strong></div>
-              <div style="margin-bottom:4px;">Model: ${asset.model}</div>
-              <div style="margin-bottom:4px;">S/N: <code>${asset.serialNumber}</code></div>
-              <div style="margin-bottom:4px;">Người giữ: <strong>${asset.holderName}</strong></div>
-              <div style="margin-bottom:4px;">Bộ phận: ${asset.holderDept}</div>
-              <div>Bảo hành đến: <strong>${asset.warrantyUntil}</strong></div>
             </td>
           </tr>
         </table>
@@ -176,20 +145,23 @@ export const AssetManager: React.FC<AssetManagerProps> = ({
       location: toLocation,
       condition,
       purpose,
-      giverSignature: {
-        signed: true,
-        signerName: COMPANY_CONFIG.representativeName,
-        signerTitle: COMPANY_CONFIG.representativeTitle,
-        signedAt: new Date().toLocaleString('vi-VN'),
-        signatureDataUrl: generateAutoSignatureDataUrl(
-          COMPANY_CONFIG.representativeName,
-          COMPANY_CONFIG.representativeTitle,
-          true,
-          assignModalAsset.entity
-        ),
-        method: 'auto',
-        hasRedSeal: true
-      },
+      approvalStatus: 'PENDING',
+      giverSignature: canSignSeal
+        ? {
+            signed: true,
+            signerName: COMPANY_CONFIG.representativeName,
+            signerTitle: COMPANY_CONFIG.representativeTitle,
+            signedAt: new Date().toLocaleString('vi-VN'),
+            signatureDataUrl: generateAutoSignatureDataUrl(
+              COMPANY_CONFIG.representativeName,
+              COMPANY_CONFIG.representativeTitle,
+              true,
+              assignModalAsset.entity
+            ),
+            method: 'auto',
+            hasRedSeal: true
+          }
+        : undefined,
       receiverSignature: {
         signed: true,
         signerName: toPerson,
@@ -218,6 +190,17 @@ export const AssetManager: React.FC<AssetManagerProps> = ({
     };
 
     await upsertAsset(updatedAsset);
+    await upsertApproval(
+      buildApprovalRequest({
+        id: `apr-asset-${newRecord.id}`,
+        title: `Trình duyệt bàn giao ${updatedAsset.assetCode} cho ${toPerson}`,
+        dept: currentUser?.departmentName || 'Quản lý tài sản',
+        requester: currentUser?.fullName || 'Quản trị thiết bị',
+        sourceType: 'asset_handover',
+        sourceId: `${updatedAsset.id}/${newRecord.id}`,
+        moduleCode: '17_TAI_SAN'
+      })
+    );
     setAssignModalAsset(null);
     setHistoryModalAsset(updatedAsset);
     onShowToast(
@@ -244,8 +227,8 @@ export const AssetManager: React.FC<AssetManagerProps> = ({
       warrantyUntil: '31/12/2028',
       calibrationDate: new Date().toLocaleDateString('vi-VN'),
       status: 'IN_USE',
-      holderName: employees[0]?.fullName || 'KS. Trần Đức Minh',
-      holderPosition: employees[0]?.position || 'Trưởng Khối Phần cứng',
+      holderName: handoverStaff[0]?.fullName || 'Chưa bàn giao',
+      holderPosition: handoverStaff[0]?.title || '',
       holderDept: 'Khối Phần cứng (Hardware R&D)',
       location: 'Phòng Lab R&D Trung Văn, Hà Nội',
       specsSummary: newSpecs || 'Thiết bị tiêu chuẩn đo kiểm phòng Lab R&D MIG',
@@ -287,7 +270,6 @@ export const AssetManager: React.FC<AssetManagerProps> = ({
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
           {filteredAssets.map((asset) => {
             const verifyUrl = getPublicAssetQrUrl(asset.assetCode);
-            const qrSvg = generateDeterministicQrSvg(verifyUrl, 112);
 
             return (
               <div
@@ -301,7 +283,7 @@ export const AssetManager: React.FC<AssetManagerProps> = ({
                     title="Click để mở Cổng Tra cứu QR Thiết bị trên điện thoại"
                     className="p-2 bg-white rounded-xl border border-slate-200 shadow-xs shrink-0 cursor-pointer hover:border-blue-500 transition-colors text-center"
                   >
-                    <div dangerouslySetInnerHTML={{ __html: qrSvg }} />
+                    <ScannableQr text={verifyUrl} size={112} />
                     <span className="text-[10px] font-mono font-bold text-blue-700 block mt-1">
                       Quét / Xem QR
                     </span>
@@ -442,18 +424,18 @@ export const AssetManager: React.FC<AssetManagerProps> = ({
                 </label>
                 <select
                   onChange={(e) => {
-                    const emp = employees.find((x) => x.id === e.target.value);
+                    const emp = handoverStaff.find((x) => x.id === e.target.value);
                     if (emp) {
                       setToPerson(emp.fullName);
-                      setToPosition(emp.position);
-                      setToDepartment(emp.department);
+                      setToPosition(emp.title);
+                      setToDepartment(emp.departmentName);
                     }
                   }}
                   className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg font-semibold"
                 >
-                  {employees.map((emp) => (
+                  {handoverStaff.map((emp) => (
                     <option key={emp.id} value={emp.id}>
-                      {emp.fullName} — {emp.position} ({emp.department})
+                      {emp.fullName} — {emp.title} ({emp.departmentName})
                     </option>
                   ))}
                 </select>

@@ -3,6 +3,7 @@ import { useERP } from '../../context/ERPContext';
 import { ERPTask, ERPEmployee } from '../../types/erp';
 import { LegalEntityId } from '../../types/mig';
 import { PERSONNEL_STRUCTURE } from '../../data/migData';
+import { buildApprovalRequest } from '../../utils/approvals';
 import {
   UserCheck,
   Plus,
@@ -25,7 +26,7 @@ export const ProjectHRManager: React.FC<ProjectHRManagerProps> = ({
   selectedEntity,
   onShowToast
 }) => {
-  const { tasks, employees, upsertTask, upsertEmployee } = useERP();
+  const { tasks, employees, upsertTask, upsertEmployee, upsertApproval, currentUser } = useERP();
   const [isTaskModalOpen, setIsTaskModalOpen] = useState(false);
   const [isEmpModalOpen, setIsEmpModalOpen] = useState(false);
 
@@ -83,10 +84,21 @@ export const ProjectHRManager: React.FC<ProjectHRManagerProps> = ({
       email: eEmail,
       joinDate: new Date().toLocaleDateString('vi-VN'),
       skills: ['R&D Điện tử', 'ISO 9001:2015'],
-      status: 'ACTIVE',
+      status: 'PENDING_APPROVAL',
       updatedAt: new Date().toISOString()
     };
     await upsertEmployee(newEmp);
+    await upsertApproval(
+      buildApprovalRequest({
+        id: `apr-hr-${newEmp.id}`,
+        title: `Trình duyệt hồ sơ nhân sự ${newEmp.fullName}`,
+        dept: currentUser?.departmentName || 'Hành chính nhân sự',
+        requester: currentUser?.fullName || 'Nhân sự',
+        sourceType: 'erp_employees',
+        sourceId: newEmp.id,
+        moduleCode: '16_NHAN_SU'
+      })
+    );
     setIsEmpModalOpen(false);
     setEFullName('');
     onShowToast(`Đã lưu hồ sơ nhân sự ${newEmp.fullName} vào Firestore!`, 'success');

@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import { useERP } from '../../context/ERPContext';
-import { ERPQuote, ERPContract, QuoteLineItem } from '../../types/erp';
+import { ERPQuote, ERPContract, QuoteLineItem, ERPLead } from '../../types/erp';
+import { shouldAdvanceLeadStage } from '../../utils/pipeline';
+import { buildApprovalRequest } from '../../utils/approvals';
 import { LegalEntityId } from '../../types/mig';
 import {
   COMPANY_CONFIG,
@@ -49,10 +51,14 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
 }) => {
   const {
     customers,
+    leads,
     quotes,
     contracts,
+    currentUser,
     upsertQuote,
+    upsertLead,
     upsertContract,
+    upsertApproval,
     convertQuoteToContract,
     openOnlineSigning,
     getPublicSigningUrl
@@ -117,19 +123,54 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
   };
 
   const handleOneTouchConvert = async (quote: ERPQuote) => {
-    const { contract, alreadyExisted } = await convertQuoteToContract(quote);
-    if (alreadyExisted) {
+    try {
+      const { contract, alreadyExisted } = await convertQuoteToContract(quote);
+      if (alreadyExisted) {
+        onShowToast(
+          `Báo giá ${quote.code} đã được chuyển thành Hợp đồng ${contract.code} trước đó (chống tạo trùng hợp đồng).`,
+          'info'
+        );
+      } else {
+        onShowToast(
+          `Chuyển đổi 1 chạm thành công! Đã khởi tạo Hợp đồng kinh tế số ${contract.code} trên Firestore.`,
+          'success'
+        );
+      }
+      setActiveTab('contracts');
+    } catch (error) {
       onShowToast(
-        `Báo giá ${quote.code} đã được chuyển thành Hợp đồng ${contract.code} trước đó (chống tạo trùng hợp đồng).`,
-        'info'
-      );
-    } else {
-      onShowToast(
-        `Chuyển đổi 1 chạm thành công! Đã khởi tạo Hợp đồng kinh tế số ${contract.code} trên Firestore.`,
-        'success'
+        error instanceof Error ? error.message : 'Không chuyển được báo giá sang hợp đồng.',
+        'error'
       );
     }
-    setActiveTab('contracts');
+  };
+
+  const advanceLeadForQuote = async (customerId: string, opportunityId?: string) => {
+    const linked =
+      leads.find((l) => l.id === opportunityId) ||
+      leads.find(
+        (l) => l.customerId === customerId && l.stage !== 'LOST' && l.stage !== 'WON' && l.stage !== 'ON_HOLD'
+      );
+    if (!linked || !shouldAdvanceLeadStage(linked.stage, 'QUOTING')) return linked;
+    const next: ERPLead = {
+      ...linked,
+      stage: 'QUOTING',
+      stageHistory: [
+        ...(linked.stageHistory || []),
+        {
+          id: `stg-${Date.now()}`,
+          fromStage: linked.stage,
+          toStage: 'QUOTING',
+          changedAt: new Date().toLocaleString('vi-VN'),
+          changedBy: currentUser?.fullName || 'Kinh doanh MIG',
+          durationDays: 0,
+          note: 'Tự động chuyển bước khi lập báo giá'
+        }
+      ],
+      updatedAt: new Date().toISOString()
+    };
+    await upsertLead(next);
+    return next;
   };
 
   const handleCreateQuote = async (e: React.FormEvent) => {
@@ -184,7 +225,21 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
       updatedAt: new Date().toISOString()
     };
 
+    const linked = await advanceLeadForQuote(cust.id);
+    if (linked) newQuote.opportunityId = linked.id;
     await upsertQuote(newQuote);
+    await upsertApproval({
+      id: `apr-quote-${newQuote.id}`,
+      title: `Trình duyệt báo giá ${newQuote.code} — ${newQuote.customerName}`,
+      dept: currentUser?.departmentName || 'Phòng Kinh doanh',
+      requester: currentUser?.fullName || 'Kinh doanh MIG',
+      status: 'Chờ phê duyệt',
+      createdAt: new Date().toLocaleDateString('vi-VN'),
+      sourceType: 'erp_quotes',
+      sourceId: newQuote.id,
+      moduleCode: 'KD05',
+      updatedAt: new Date().toISOString()
+    });
     setIsNewQuoteOpen(false);
     onShowToast(`Đã lập Báo giá ${newQuote.code} (Trạng thái Nháp - chờ duyệt & ký số)!`, 'success');
   };
@@ -210,6 +265,9 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
       partnerPosition: cust.position,
       partnerPhone: cust.phone,
       partnerBank: cust.bankAccount || 'Tài khoản Ngân hàng Bên A',
+      customerId: cust.id,
+      customerEmail: cust.email,
+      approvalStatus: 'PENDING',
       entity,
       description: cDesc,
       value: Number(cValue) || 0,
@@ -229,6 +287,17 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
     };
 
     await upsertContract(newContract);
+    await upsertApproval(
+      buildApprovalRequest({
+        id: `apr-contract-${newContract.id}`,
+        title: `Trình duyệt hợp đồng ${newContract.code} — ${newContract.partnerName}`,
+        dept: currentUser?.departmentName || 'Phòng Kinh doanh',
+        requester: currentUser?.fullName || 'Kinh doanh MIG',
+        sourceType: 'erp_contracts',
+        sourceId: newContract.id,
+        moduleCode: 'KD06'
+      })
+    );
     setIsNewContractOpen(false);
     onShowToast(`Đã khởi tạo Hợp đồng kinh tế ${newContract.code} (Chờ ký số 2 bên)!`, 'success');
   };
@@ -571,16 +640,28 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
                         </div>
                       </td>
                       <td className="p-3 text-center whitespace-nowrap">
-                        {qt.status === 'CONVERTED' ? (
+                        {qt.status === 'CONVERTED' &&
+                        contracts.some(
+                          (c) => c.id === qt.convertedContractId || c.quoteId === qt.id
+                        ) ? (
                           <span className="text-emerald-700 font-bold text-[11px] inline-flex items-center gap-1">
                             <CheckCircle2 className="w-3.5 h-3.5" /> Đã lên Hợp đồng
                           </span>
-                        ) : (
+                        ) : qt.status === 'APPROVED' || qt.status === 'ACCEPTED' || qt.status === 'CONVERTED' ? (
                           <button
                             onClick={() => handleOneTouchConvert(qt)}
                             className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-bold text-[11px] inline-flex items-center gap-1.5 shadow-xs transition-colors"
                           >
                             <Zap className="w-3.5 h-3.5" /> Chuyển Sang Hợp Đồng (1 Chạm)
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled
+                            title="Chỉ hiện khi báo giá đã được phê duyệt (APPROVED) hoặc khách hàng đã chấp thuận (ACCEPTED)."
+                            className="px-3 py-1.5 bg-slate-100 text-slate-400 rounded-lg font-bold text-[11px] inline-flex items-center gap-1.5 cursor-not-allowed"
+                          >
+                            <Zap className="w-3.5 h-3.5" /> Chờ phê duyệt báo giá
                           </button>
                         )}
                       </td>

@@ -34,6 +34,16 @@ service cloud.firestore {
       return authEmail().lower();
     }
 
+    function isInternalStaff() {
+      return isAdmin() || hasLinkedProfile() || hasUidProfile();
+    }
+
+    function portalOwns(data) {
+      return isSignedIn() &&
+        emailIsVerified() &&
+        data.viewerEmails.hasAny([request.auth.token.email]);
+    }
+
     function hasEmailIndex() {
       return isSignedIn() &&
         emailIsVerified() &&
@@ -159,6 +169,59 @@ service cloud.firestore {
         incoming().diff(existing()).affectedKeys().hasOnly(['partyASignature', 'status', 'updatedAt']) &&
         (!('partyBSignature' in incoming()) ||
           (('partyBSignature' in existing()) && incoming().partyBSignature == existing().partyBSignature));
+    }
+
+    function cmsIsPublished(data) {
+      return data.status == 'Đã xuất bản' || data.status == 'PUBLISHED';
+    }
+
+    function canPublishCms() {
+      return isAdmin() ||
+        request.auth.token.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC' ||
+        (hasUidProfile() && (
+          uidProfile().get('role', '') == 'SUPREME_ADMIN' ||
+          uidProfile().get('departmentCode', '') == 'BAN_TONG_GIAM_DOC' ||
+          (uidProfile().get('departmentCode', '') == 'PHONG_KINH_DOANH' &&
+            uidProfile().get('role', '') == 'DEPT_HEAD')
+        )) ||
+        (hasLinkedProfile() && (
+          linkedProfile().get('role', '') == 'SUPREME_ADMIN' ||
+          linkedProfile().get('departmentCode', '') == 'BAN_TONG_GIAM_DOC' ||
+          (linkedProfile().get('departmentCode', '') == 'PHONG_KINH_DOANH' &&
+            linkedProfile().get('role', '') == 'DEPT_HEAD')
+        ));
+    }
+
+    function canWriteCms() {
+      return isSignedIn() && (
+        canPublishCms() ||
+        request.auth.token.get('departmentCode', '') == 'PHONG_KINH_DOANH' ||
+        (hasUidProfile() && (
+          uidProfile().get('departmentCode', '') == 'PHONG_KINH_DOANH' ||
+          uidProfile().get('role', '') == 'SUPREME_ADMIN'
+        )) ||
+        (hasLinkedProfile() && (
+          linkedProfile().get('departmentCode', '') == 'PHONG_KINH_DOANH' ||
+          linkedProfile().get('role', '') == 'SUPREME_ADMIN'
+        )) ||
+        emailIsVerified()
+      );
+    }
+
+    function canDecideApproval() {
+      return isAdmin() ||
+        request.auth.token.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC' ||
+        request.auth.token.get('departmentCode', '') == 'PHONG_TAI_CHINH_KE_TOAN' ||
+        (hasUidProfile() && (
+          uidProfile().get('role', '') == 'SUPREME_ADMIN' ||
+          uidProfile().get('role', '') == 'DEPT_HEAD' ||
+          uidProfile().get('departmentCode', '') == 'BAN_TONG_GIAM_DOC'
+        )) ||
+        (hasLinkedProfile() && (
+          linkedProfile().get('role', '') == 'SUPREME_ADMIN' ||
+          linkedProfile().get('role', '') == 'DEPT_HEAD' ||
+          linkedProfile().get('departmentCode', '') == 'BAN_TONG_GIAM_DOC'
+        ));
     }
 
     function isPartyBSignatureAllowedOnCreate() {
@@ -319,7 +382,7 @@ service cloud.firestore {
 
     // Collection: erp_customers
     match /erp_customers/{docId} {
-      allow read: if isSignedIn();
+      allow read: if isInternalStaff() || portalOwns(resource.data);
       allow create: if isSignedIn() && hasValidId(docId) &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('name', 300) &&
@@ -355,7 +418,7 @@ service cloud.firestore {
 
     // Collection: erp_contracts (No public get; paidAmount locked to Accounting/Admin; Party B requires canUserSignSeal)
     match /erp_contracts/{docId} {
-      allow read: if isSignedIn();
+      allow read: if isInternalStaff() || portalOwns(resource.data);
       allow create: if isSignedIn() && hasValidId(docId) &&
         !('signToken' in incoming()) &&
         isValidBoundedString('code', 64) &&
@@ -401,7 +464,7 @@ service cloud.firestore {
 
     // Collection: erp_acceptances
     match /erp_acceptances/{docId} {
-      allow read: if isSignedIn();
+      allow read: if isInternalStaff() || portalOwns(resource.data);
       allow create: if isSignedIn() && hasValidId(docId) &&
         isValidBoundedString('code', 64) &&
         isValidNonNegNumber('acceptedValue');
@@ -645,7 +708,7 @@ service cloud.firestore {
 
     // Collection: erp_warranty_tickets
     match /erp_warranty_tickets/{docId} {
-      allow get, list: if isSignedIn();
+      allow get, list: if isInternalStaff() || portalOwns(resource.data);
       allow create: if hasValidId(docId) &&
         isValidBoundedString('ticketCode', 64) &&
         isValidBoundedString('serialNumber', 100) &&
@@ -670,28 +733,31 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
-    // Collection: erp_approvals
+    // Collection: erp_approvals (staff submit; only approvers change the decision)
     match /erp_approvals/{docId} {
       allow read: if isSignedIn();
       allow create: if isSignedIn() && hasValidId(docId) &&
         isValidBoundedString('title', 300) &&
-        isValidBoundedString('status', 64);
+        incoming().status == 'Chờ phê duyệt';
       allow update: if isSignedIn() && hasValidId(docId) && idUnchanged() &&
         isValidBoundedString('title', 300) &&
-        isValidBoundedString('status', 64);
+        isValidBoundedString('status', 64) &&
+        (incoming().status == existing().status || canDecideApproval());
       allow delete: if isAdmin();
     }
 
-    // Collection: erp_cms_posts
+    // Collection: erp_cms_posts (Kinh doanh / Ban TGĐ / admin write; public reads published only)
     match /erp_cms_posts/{docId} {
-      allow get: if resource.data.status == 'Đã xuất bản' || resource.data.status == 'PUBLISHED' || isSignedIn();
-      allow list: if resource.data.status == 'Đã xuất bản' || resource.data.status == 'PUBLISHED' || isSignedIn();
-      allow create: if isSignedIn() && hasValidId(docId) &&
+      allow get: if cmsIsPublished(resource.data) || isSignedIn();
+      allow list: if cmsIsPublished(resource.data) || isSignedIn();
+      allow create: if canWriteCms() && hasValidId(docId) &&
         isValidBoundedString('title', 300) &&
-        isValidBoundedString('status', 64);
-      allow update: if isSignedIn() && hasValidId(docId) && idUnchanged() &&
+        isValidBoundedString('status', 64) &&
+        (!cmsIsPublished(incoming()) || canPublishCms());
+      allow update: if canWriteCms() && hasValidId(docId) && idUnchanged() &&
         isValidBoundedString('title', 300) &&
-        isValidBoundedString('status', 64);
+        isValidBoundedString('status', 64) &&
+        (!cmsIsPublished(incoming()) || canPublishCms());
       allow delete: if isAdmin();
     }
   }

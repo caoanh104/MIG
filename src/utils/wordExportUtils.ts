@@ -481,7 +481,7 @@ export function buildAcceptanceHtml(contract: ERPContract, acc: ContractAcceptan
       acc.partyASignature,
       company.representativeTitle,
       company.representativeName,
-      acc.partyBSignature || contract.partyBSignature
+      acc.partyBSignature
     )}
   `;
 }

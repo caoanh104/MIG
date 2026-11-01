@@ -3,13 +3,19 @@
  * Cần firebase-tools và @firebase/rules-unit-testing (devDependency).
  */
 import assert from 'node:assert/strict';
+import { customerCodeSlug } from './src/utils/vietnamese';
 import { readFileSync } from 'node:fs';
 import { initializeTestEnvironment, type RulesTestEnvironment } from '@firebase/rules-unit-testing';
-import { doc, getDoc, setDoc, updateDoc, deleteDoc, collection, getDocs, query, limit } from 'firebase/firestore';
+import { doc, getDoc, setDoc, updateDoc, deleteDoc, collection, getDocs, query, limit, where } from 'firebase/firestore';
 
 const TOKEN = 'st_0123456789abcdef0123456789abcdef0123456789abcdef';
 
 async function main() {
+  assert.equal(customerCodeSlug('Sao Việt'), 'SAOVIET');
+  assert.equal(customerCodeSlug('Công ty Sao Việt'), 'SAOVIET');
+  assert.equal(customerCodeSlug('Đồng Nai'), 'DONGNAI');
+  assert.equal(customerCodeSlug('đường Điện'), 'DUONGDIEN');
+
   const testEnv: RulesTestEnvironment = await initializeTestEnvironment({
     projectId: 'demo-mig-rules',
     firestore: {
@@ -59,6 +65,18 @@ async function main() {
   }).firestore();
   const sealer = testEnv.authenticatedContext('seal-other', {
     email: 'giamdoc@mig.com.vn',
+    email_verified: true,
+  }).firestore();
+  const hr = testEnv.authenticatedContext('hr-1', {
+    email: 'hr@mig.com.vn',
+    email_verified: true,
+  }).firestore();
+  const customerA = testEnv.authenticatedContext('cust-a', {
+    email: 'a@khach.vn',
+    email_verified: true,
+  }).firestore();
+  const customerB = testEnv.authenticatedContext('cust-b', {
+    email: 'b@khach.vn',
     email_verified: true,
   }).firestore();
 
@@ -134,6 +152,7 @@ async function main() {
       paidAmount: 0,
       remainingAmount: 110,
       status: 'pending',
+      viewerEmails: [],
     });
     await setDoc(doc(db, 'erp_assets', 'ast-1'), {
       id: 'ast-1',
@@ -160,12 +179,99 @@ async function main() {
       status: 'ACTIVE',
       payload: { id: 'q-1', customerName: 'Khach A' },
     });
+    await setDoc(doc(db, 'erp_users', 'hr-1'), {
+      id: 'hr-1',
+      fullName: 'Nhan su',
+      email: 'hr@mig.com.vn',
+      departmentCode: 'PHONG_HANH_CHINH_NHAN_SU',
+      role: 'DEPT_HEAD',
+      roleCode: 'DEPT_HEAD',
+      status: 'ACTIVE',
+    });
+    await setDoc(doc(db, 'erp_cms_posts', 'cms-pub'), {
+      id: 'cms-pub',
+      title: 'Bai da xuat ban',
+      status: 'Đã xuất bản',
+      cat: 'Tin',
+    });
+    await setDoc(doc(db, 'erp_cms_posts', 'cms-draft'), {
+      id: 'cms-draft',
+      title: 'Bai nhap',
+      status: 'Bản nháp',
+      cat: 'Tin',
+    });
+    await setDoc(doc(db, 'erp_approvals', 'apr-1'), {
+      id: 'apr-1',
+      title: 'To trinh mau',
+      status: 'Chờ phê duyệt',
+      dept: 'Kinh doanh',
+      requester: 'Nhan vien',
+    });
+    await setDoc(doc(db, 'erp_contracts', 'ct-a'), {
+      id: 'ct-a',
+      code: 'HD-A',
+      customerName: 'Khach A',
+      customerEmail: 'a@khach.vn',
+      viewerEmails: ['a@khach.vn'],
+      subtotal: 10,
+      taxAmount: 1,
+      totalValue: 11,
+      paidAmount: 0,
+      remainingAmount: 11,
+      status: 'pending',
+    });
+    await setDoc(doc(db, 'erp_contracts', 'ct-b'), {
+      id: 'ct-b',
+      code: 'HD-B',
+      customerName: 'Khach B',
+      customerEmail: 'b@khach.vn',
+      viewerEmails: ['b@khach.vn'],
+      subtotal: 10,
+      taxAmount: 1,
+      totalValue: 11,
+      paidAmount: 0,
+      remainingAmount: 11,
+      status: 'pending',
+    });
+    await setDoc(doc(db, 'erp_warranty_tickets', 'wt-a'), {
+      id: 'wt-a',
+      ticketCode: 'BH-A',
+      serialNumber: 'SN-A',
+      customerName: 'Khach A',
+      customerEmail: 'a@khach.vn',
+      viewerEmails: ['a@khach.vn'],
+      issueDescription: 'Loi A',
+    });
+    await setDoc(doc(db, 'erp_warranty_tickets', 'wt-b'), {
+      id: 'wt-b',
+      ticketCode: 'BH-B',
+      serialNumber: 'SN-B',
+      customerName: 'Khach B',
+      customerEmail: 'b@khach.vn',
+      viewerEmails: ['b@khach.vn'],
+      issueDescription: 'Loi B',
+    });
+    await setDoc(doc(db, 'erp_acceptances', 'acc-a'), {
+      id: 'acc-a',
+      code: 'BBNT-A',
+      acceptedValue: 10,
+      customerEmail: 'a@khach.vn',
+      viewerEmails: ['a@khach.vn'],
+    });
+    await setDoc(doc(db, 'erp_acceptances', 'acc-b'), {
+      id: 'acc-b',
+      code: 'BBNT-B',
+      acceptedValue: 10,
+      customerEmail: 'b@khach.vn',
+      viewerEmails: ['b@khach.vn'],
+    });
     await setDoc(doc(db, 'erp_warranty_tickets', 'wt-1'), {
       id: 'wt-1',
       ticketCode: 'BH-1',
       serialNumber: 'SN-1',
       customerName: 'Khach',
       issueDescription: 'Loi',
+      viewerEmails: [],
     });
   });
 
@@ -352,6 +458,78 @@ async function main() {
       email: 'Ketoan@mig.com.vn',
     })
   );
+
+  const cmsDraft = {
+    id: 'cms-new',
+    title: 'Bai moi',
+    cat: 'Tin',
+    status: 'Bản nháp',
+    date: '01/11/2026',
+  };
+  const unverified = testEnv.authenticatedContext('plain-1', {
+    email: 'plain@mig.com.vn',
+    email_verified: false,
+  }).firestore();
+  await expectAllow('sales staff creates cms draft', setDoc(doc(staff, 'erp_cms_posts', 'cms-new'), cmsDraft));
+  await expectAllow('verified hr creates cms draft', setDoc(doc(hr, 'erp_cms_posts', 'cms-hr'), { ...cmsDraft, id: 'cms-hr' }));
+  await expectDeny(
+    'hr cannot publish cms',
+    updateDoc(doc(hr, 'erp_cms_posts', 'cms-hr'), { status: 'Đã xuất bản' })
+  );
+  await expectDeny('guest cannot create cms post', setDoc(doc(guest, 'erp_cms_posts', 'cms-guest'), { ...cmsDraft, id: 'cms-guest' }));
+  await expectDeny(
+    'unverified user cannot create cms post',
+    setDoc(doc(unverified, 'erp_cms_posts', 'cms-plain'), { ...cmsDraft, id: 'cms-plain' })
+  );
+  await expectDeny(
+    'sales staff cannot publish cms',
+    updateDoc(doc(staff, 'erp_cms_posts', 'cms-new'), { status: 'Đã xuất bản' })
+  );
+  await expectAllow(
+    'admin publishes cms',
+    updateDoc(doc(claimAdmin, 'erp_cms_posts', 'cms-new'), { status: 'Đã xuất bản' })
+  );
+  await expectAllow('guest reads published cms', getDoc(doc(guest, 'erp_cms_posts', 'cms-pub')));
+  await expectDeny('guest reads cms draft', getDoc(doc(guest, 'erp_cms_posts', 'cms-draft')));
+  await expectAllow('signed-in reads cms draft', getDoc(doc(staff, 'erp_cms_posts', 'cms-draft')));
+  await expectAllow(
+    'staff submits approval',
+    setDoc(doc(staff, 'erp_approvals', 'apr-new'), {
+      id: 'apr-new',
+      title: 'Trinh duyet bao gia',
+      status: 'Chờ phê duyệt',
+      dept: 'Kinh doanh',
+      requester: 'Nhan vien',
+      sourceType: 'erp_quotes',
+      sourceId: 'q-1',
+    })
+  );
+  await expectDeny(
+    'staff cannot approve',
+    updateDoc(doc(staff, 'erp_approvals', 'apr-1'), { status: 'Đã phê duyệt' })
+  );
+  await expectAllow(
+    'admin decides approval',
+    updateDoc(doc(claimAdmin, 'erp_approvals', 'apr-1'), { status: 'Đã phê duyệt' })
+  );
+
+  await expectAllow('customer A reads own contract', getDoc(doc(customerA, 'erp_contracts', 'ct-a')));
+  await expectDeny('customer A reads customer B contract', getDoc(doc(customerA, 'erp_contracts', 'ct-b')));
+  await expectDeny('customer B reads customer A contract', getDoc(doc(customerB, 'erp_contracts', 'ct-a')));
+  await expectDeny(
+    'customer A cannot list every contract',
+    getDocs(query(collection(customerA, 'erp_contracts'), limit(10)))
+  );
+  await expectAllow(
+    'customer A lists only own contracts',
+    getDocs(query(collection(customerA, 'erp_contracts'), where('viewerEmails', 'array-contains', 'a@khach.vn'), limit(10)))
+  );
+  await expectAllow('staff still lists contracts', getDocs(query(collection(staff, 'erp_contracts'), limit(10))));
+  await expectAllow('customer A reads own warranty', getDoc(doc(customerA, 'erp_warranty_tickets', 'wt-a')));
+  await expectDeny('customer A reads customer B warranty', getDoc(doc(customerA, 'erp_warranty_tickets', 'wt-b')));
+  await expectAllow('staff still reads warranty', getDoc(doc(staff, 'erp_warranty_tickets', 'wt-1')));
+  await expectAllow('customer A reads own acceptance', getDoc(doc(customerA, 'erp_acceptances', 'acc-a')));
+  await expectDeny('customer A reads customer B acceptance', getDoc(doc(customerA, 'erp_acceptances', 'acc-b')));
 
   await expectDeny('guest delete contract', deleteDoc(doc(guest, 'erp_contracts', 'ct-1')));
   await expectDeny('staff delete user', deleteDoc(doc(staff, 'erp_users', 'other-1')));

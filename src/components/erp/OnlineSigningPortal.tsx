@@ -154,7 +154,8 @@ export const OnlineSigningPortal: React.FC<OnlineSigningPortalProps> = ({
 
   const acceptanceSubDoc =
     (docType === 'acceptance' || docType === 'handover') && contract
-      ? contract.acceptances.find((a) => a.id === subId) || contract.acceptances[0]
+      ? contract.acceptances.find((a) => a.id === subId) ||
+        (!subId ? contract.acceptances[0] : undefined)
       : undefined;
   const paymentReqSubDoc =
     docType === 'paymentRequest' && contract
@@ -362,12 +363,12 @@ export const OnlineSigningPortal: React.FC<OnlineSigningPortalProps> = ({
           <p className="text-sm text-slate-400 mb-6">
             Mã chứng từ <span className="text-white font-mono">{docId}</span> không tồn tại hoặc đã bị thu hồi.
           </p>
-          {onClose && (
+          {onClose && erp.currentUser && (
             <button
               onClick={onClose}
               className="px-5 py-2.5 bg-blue-600 hover:bg-blue-500 text-white rounded-xl font-semibold text-sm"
             >
-              Quay lại hệ thống
+              Quay lại ERP
             </button>
           )}
         </div>
@@ -417,7 +418,16 @@ export const OnlineSigningPortal: React.FC<OnlineSigningPortalProps> = ({
   };
 
   const { partyA: partyASig, partyB: partyBSig } = getActiveSignatures();
-  const isFullySigned = Boolean(partyASig?.signed && partyBSig?.signed);
+  const partyADone = Boolean(partyASig?.signed);
+  const partyBDone = Boolean(partyBSig?.signed);
+  const isFullySigned = partyADone && partyBDone;
+  const signingStatusLabel = isFullySigned
+    ? 'Đã hoàn tất chữ ký của cả 2 bên'
+    : partyBDone && !partyADone
+    ? 'Bên B đã ký — khách hàng (Bên A) chưa ký'
+    : partyADone && !partyBDone
+    ? 'Khách hàng đã ký — chờ Ban Giám đốc (Bên B) ký'
+    : 'Chưa có chữ ký của hai bên';
 
   const handleConfirmSign = async () => {
     setSignError(null);
@@ -670,7 +680,34 @@ export const OnlineSigningPortal: React.FC<OnlineSigningPortalProps> = ({
     ? liquidationSubDoc?.finalContractValue || contract?.value || 0
     : contract?.value || 0;
 
-  const displayItems = isQuoteDoc ? quote?.items || [] : contract?.items || [];
+  const acceptanceItems =
+    (docType === 'acceptance' || docType === 'handover') && acceptanceSubDoc
+      ? acceptanceSubDoc.items
+      : [];
+  const acceptanceQtyTotal = acceptanceItems.reduce((sum, it) => sum + (Number(it.acceptedQty) || 0), 0) || 1;
+  const displayItems = isQuoteDoc
+    ? quote?.items || []
+    : acceptanceSubDoc
+    ? acceptanceItems.map((it) => {
+        const qty = Number(it.acceptedQty) || 0;
+        const amount = Math.round(((acceptanceSubDoc.acceptedValue || 0) * qty) / acceptanceQtyTotal);
+        return {
+          id: it.id,
+          itemCode: it.serialRange || 'ĐỢT',
+          description: `${it.name} (SL hợp đồng ${it.contractQty}, nghiệm thu đợt này ${it.acceptedQty})`,
+          category: 'Thiết bị phần cứng' as const,
+          unit: it.unit,
+          quantity: qty,
+          unitPrice: qty > 0 ? Math.round(amount / qty) : 0,
+          amount,
+          warrantyMonths: 0
+        };
+      })
+    : contract?.items || [];
+  const displayDocCode =
+    acceptanceSubDoc?.code ||
+    (docType === 'paymentRequest' ? paymentReqSubDoc?.code : undefined) ||
+    rootDoc.code;
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 pb-16">
@@ -678,7 +715,7 @@ export const OnlineSigningPortal: React.FC<OnlineSigningPortalProps> = ({
       <div className="sticky top-0 z-30 bg-slate-900/95 backdrop-blur-md border-b border-slate-800 px-4 lg:px-8 py-3.5">
         <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            {onClose && (
+            {onClose && erp.currentUser && (
               <button
                 onClick={onClose}
                 className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold transition"
@@ -790,8 +827,8 @@ export const OnlineSigningPortal: React.FC<OnlineSigningPortalProps> = ({
                   : contract?.description || 'HỢP ĐỒNG KINH TẾ CUNG CẤP THIẾT BỊ & GIẢI PHÁP'}
               </h1>
               <p className="text-xs font-sans font-bold text-slate-600 mt-1">
-                Số chứng từ: <span className="text-red-700">{rootDoc.code}</span> • Trạng thái:{' '}
-                <span className="text-emerald-700 uppercase">{rootDoc.status}</span>
+                Số chứng từ: <span className="text-red-700">{displayDocCode}</span> • Trạng thái ký:{' '}
+                <span className="text-emerald-700">{signingStatusLabel}</span>
               </p>
             </div>
 
@@ -1014,7 +1051,7 @@ export const OnlineSigningPortal: React.FC<OnlineSigningPortalProps> = ({
                 <p className="font-bold text-sm text-white">
                   {isFullySigned
                     ? 'Hồ sơ đã hoàn tất chữ ký điện tử của cả 2 bên (Bên A & Bên B)'
-                    : 'Hướng dẫn ký số trực tuyến bảo mật'}
+                    : signingStatusLabel}
                 </p>
                 <p className="text-slate-300 leading-relaxed">
                   {isFullySigned

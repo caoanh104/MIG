@@ -3,6 +3,7 @@ import { useERP } from '../../context/ERPContext';
 import { ERPCustomer, ERPLead, LeadStage, ERPQuote } from '../../types/erp';
 import { LegalEntityId } from '../../types/mig';
 import { COMPANY_CONFIG } from '../../config/company';
+import { shouldAdvanceLeadStage } from '../../utils/pipeline';
 import {
   Plus,
   Search,
@@ -166,7 +167,7 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
   initialTab = 'customers',
   onOpenCustomer360
 }) => {
-  const { customers, leads, quotes, upsertCustomer, upsertLead, upsertQuote } = useERP();
+  const { customers, leads, quotes, currentUser, upsertCustomer, upsertLead, upsertQuote, upsertApproval } = useERP();
   const [activeTab, setActiveTab] = useState<'pipeline' | 'customers'>(initialTab);
   const [searchQuery, setSearchQuery] = useState('');
   const [stageFilter, setStageFilter] = useState<string>('ALL');
@@ -705,11 +706,42 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
       warrantyTerms: 'Bảo hành chính hãng 24 tháng theo số Serial điện tử.',
       status: 'DRAFT',
       entity: 'MIG',
+      opportunityId: lead.id,
       updatedAt: new Date().toISOString()
     };
 
     await upsertQuote(newQuote);
-    await upsertLead({ ...lead, stage: 'QUOTING' });
+    if (shouldAdvanceLeadStage(lead.stage, 'QUOTING')) {
+      await upsertLead({
+        ...lead,
+        stage: 'QUOTING',
+        stageHistory: [
+          ...(lead.stageHistory || []),
+          {
+            id: `stg-${Date.now()}`,
+            fromStage: lead.stage,
+            toStage: 'QUOTING',
+            changedAt: new Date().toLocaleString('vi-VN'),
+            changedBy: currentUser?.fullName || 'Kinh doanh MIG',
+            durationDays: 0,
+            note: `Lập báo giá ${newQuote.code}`
+          }
+        ],
+        updatedAt: new Date().toISOString()
+      });
+    }
+    await upsertApproval({
+      id: `apr-quote-${newQuote.id}`,
+      title: `Trình duyệt báo giá ${newQuote.code} — ${newQuote.customerName}`,
+      dept: currentUser?.departmentName || 'Phòng Kinh doanh',
+      requester: currentUser?.fullName || 'Kinh doanh MIG',
+      status: 'Chờ phê duyệt',
+      createdAt: new Date().toLocaleDateString('vi-VN'),
+      sourceType: 'erp_quotes',
+      sourceId: newQuote.id,
+      moduleCode: 'KD03',
+      updatedAt: new Date().toISOString()
+    });
     onShowToast(
       `Đã khởi tạo Báo giá nháp ${newQuote.code} từ cơ hội ${lead.code} (chờ duyệt & ký số)! Đang chuyển sang Phân hệ Báo giá & Hợp đồng...`,
       'success'

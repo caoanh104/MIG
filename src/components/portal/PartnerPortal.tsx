@@ -1,20 +1,19 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { collection, limit, onSnapshot, query, where } from 'firebase/firestore';
 import {
   Users2,
   FileText,
   ShieldCheck,
   Wrench,
   Download,
-  PlusCircle,
   CheckCircle2,
-  Send,
   Layers,
   FileCheck,
   PenTool,
 } from 'lucide-react';
-import { CONTRACTS_LIST, SAMPLE_SERIAL_DATABASE } from '../../data/migData';
 import { useERP } from '../../context/ERPContext';
-import { ERPWarrantyTicket } from '../../types/erp';
+import { db } from '../../lib/firebase';
+import { ERPContract, ERPWarrantyTicket } from '../../types/erp';
 import { printContractA4 } from '../../utils/wordExportUtils';
 
 interface PartnerPortalProps {
@@ -27,106 +26,82 @@ export const PartnerPortal: React.FC<PartnerPortalProps> = ({
   portalType = 'customer',
 }) => {
   const {
-    contracts: erpContracts,
-    warrantyTickets,
-    upsertWarrantyTicket,
+    currentUser,
     openOnlineSigning,
   } = useERP();
+  const [scopedContracts, setScopedContracts] = useState<ERPContract[]>([]);
+  const [scopedTickets, setScopedTickets] = useState<ERPWarrantyTicket[]>([]);
+  const [portalError, setPortalError] = useState<string | null>(null);
 
-  const customerAccounts = [
-    { id: 'Sao Mộc', name: 'Công ty Cổ phần Công nghệ & Ứng dụng Sao Mộc', type: 'Khách hàng Doanh nghiệp' },
-    { id: 'AVIC', name: 'Công ty Cổ phần Năng lượng AVIC', type: 'Khách hàng Năng lượng EVN' },
-    { id: 'SAVIOR BRAIN, INC', name: 'SAVIOR BRAIN, INC (Bắc Mỹ)', type: 'Khách hàng Quốc tế' },
-  ];
-
-  const strategicPartnerAccounts = [
-    { id: 'Sunhouse', name: 'CTCP NC&SX Công nghệ Sunhouse', type: 'Đối tác Gia công SMT' },
-    { id: 'Hòa An', name: 'CTCP XNK Hòa An', type: 'Đối tác Gia công Khuôn vỏ' },
-  ];
-
-  const partnerAccounts = portalType === 'partner' ? strategicPartnerAccounts : customerAccounts;
-
-  const [activePartner, setActivePartner] = useState<string>(
-    portalType === 'partner' ? 'Sunhouse' : 'Sao Mộc'
-  );
   const [activeTab, setActiveTab] = useState<'contracts' | 'devices' | 'tickets' | 'shared_docs'>('contracts');
   const [portalNotice, setPortalNotice] = useState<string | null>(null);
-
-  React.useEffect(() => {
-    setActivePartner(portalType === 'partner' ? 'Sunhouse' : 'Sao Mộc');
-  }, [portalType]);
 
   const notify = (msg: string) => {
     setPortalNotice(msg);
     setTimeout(() => setPortalNotice(null), 4000);
   };
 
-  // Merge real Firestore contracts with static seed list
-  const combinedContracts = erpContracts.length > 0 ? erpContracts : CONTRACTS_LIST;
-  const myContracts = combinedContracts.filter((c) =>
-    c.partnerName.toLowerCase().includes(activePartner.toLowerCase())
-  );
+  const loginEmail = (currentUser?.email || '').trim().toLowerCase();
 
-  // Filter devices for this partner
-  const myDevices = SAMPLE_SERIAL_DATABASE.filter((d) =>
-    d.customerName.toLowerCase().includes(activePartner.toLowerCase())
-  );
-
-  const [newTicketTitle, setNewTicketTitle] = useState('');
-  const [newTicketSerial, setNewTicketSerial] = useState('');
-  const [newTicketNote, setNewTicketNote] = useState('');
-  const [isAddingTicket, setIsAddingTicket] = useState(false);
-  const [isSubmittingTicket, setIsSubmittingTicket] = useState(false);
-
-  const handleCreateTicket = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newTicketTitle.trim()) return;
-    setIsSubmittingTicket(true);
-    try {
-      const code = `BH-2026-${Math.floor(Math.random() * 899 + 100)}`;
-      const ticketPayload: ERPWarrantyTicket = {
-        id: `wt-portal-${Date.now()}`,
-        code,
-        customerId: `partner-${activePartner}`,
-        customerName: activePartner,
-        contractCode: myContracts[0]?.code || 'HĐ-MIG-2026',
-        serialNumber: newTicketSerial.trim() || myDevices[0]?.serialNumber || 'MIG-C8I-2025-0892',
-        productCode: myDevices[0]?.productCode || 'MIG-4G-C8i',
-        productName: myDevices[0]?.productName || 'Thiết bị Giám sát & Điều khiển MIG',
-        warrantyStatus: 'IN_WARRANTY',
-        warrantyExpireDate: '31/12/2027',
-        issueDescription: `${newTicketTitle.trim()}${newTicketNote.trim() ? ' — ' + newTicketNote.trim() : ''}`,
-        technicalDiagnosis: 'Đã tiếp nhận từ Cổng Khách hàng/Đối tác B2B, đang phân luồng kỹ sư SLA.',
-        solution: 'Kiểm tra log OTA từ xa và phản hồi trong 02 giờ làm việc.',
-        step: 'RECEIVED',
-        status: 'RECEIVED',
-        priority: 'MEDIUM',
-        slaTargetHours: 4,
-        slaActualHours: 0,
-        assignedEngineer: 'Ban Kỹ thuật & Bảo hành MIG',
-        receivedDate: new Date().toLocaleDateString('vi-VN'),
-        entity: 'MIG',
-        updatedAt: new Date().toISOString(),
-      };
-      await upsertWarrantyTicket(ticketPayload);
-      setNewTicketTitle('');
-      setNewTicketSerial('');
-      setNewTicketNote('');
-      setIsAddingTicket(false);
-      notify(`Đã ghi nhận phiếu hỗ trợ kỹ thuật ${code} lên hệ thống Bảo hành Firestore!`);
-    } catch (err: any) {
-      notify(err?.message || 'Không thể tạo phiếu hỗ trợ lúc này.');
-    } finally {
-      setIsSubmittingTicket(false);
+  useEffect(() => {
+    if (!loginEmail) {
+      setScopedContracts([]);
+      setScopedTickets([]);
+      return;
     }
-  };
+    const contractQuery = query(
+      collection(db, 'erp_contracts'),
+      where('viewerEmails', 'array-contains', loginEmail),
+      limit(50)
+    );
+    const ticketQuery = query(
+      collection(db, 'erp_warranty_tickets'),
+      where('viewerEmails', 'array-contains', loginEmail),
+      limit(50)
+    );
+    const unsubContracts = onSnapshot(
+      contractQuery,
+      (snapshot) => {
+        setPortalError(null);
+        setScopedContracts(snapshot.docs.map((entry) => entry.data() as ERPContract));
+      },
+      () => setPortalError('Không đọc được hợp đồng của email này.')
+    );
+    const unsubTickets = onSnapshot(
+      ticketQuery,
+      (snapshot) => {
+        setScopedTickets(snapshot.docs.map((entry) => entry.data() as ERPWarrantyTicket));
+      },
+      () => setPortalError('Không đọc được phiếu bảo hành của email này.')
+    );
+    return () => {
+      unsubContracts();
+      unsubTickets();
+    };
+  }, [loginEmail]);
 
-  const filteredTickets = warrantyTickets.filter((t) =>
-    t.customerName.toLowerCase().includes(activePartner.toLowerCase())
+  const myContracts = scopedContracts;
+  const portalLabel = myContracts[0]?.partnerName || loginEmail;
+  const myDevices = myContracts.flatMap((contract) =>
+    (contract.acceptances || []).flatMap((acceptance) =>
+      acceptance.items.map((item) => ({
+        serialNumber: item.serialRange,
+        productName: item.name,
+        installationSite: acceptance.location,
+        warrantyExpireDate: contract.period?.split('-').pop()?.trim() || 'Theo hợp đồng',
+        warrantyStatus: 'ACTIVE' as const
+      }))
+    )
   );
+  const filteredTickets = scopedTickets;
 
   return (
     <div className="max-w-7xl mx-auto px-4 py-8 space-y-8">
+      {portalError && (
+        <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs">
+          {portalError} Nếu hồ sơ được tạo trước khi có email trên chứng từ, cần chạy script gắn email một lần.
+        </div>
+      )}
       {portalNotice && (
         <div className="p-4 rounded-xl bg-emerald-900 text-white text-xs font-semibold flex items-center gap-2 shadow-lg">
           <CheckCircle2 className="w-4 h-4 text-emerald-300 shrink-0" />
@@ -160,22 +135,13 @@ export const PartnerPortal: React.FC<PartnerPortalProps> = ({
             </div>
           </div>
 
-          <div className="bg-slate-800/90 p-2.5 rounded-xl border border-slate-700 text-xs">
-            <label className="block text-slate-400 text-[11px] mb-1 font-medium">
-              Đang xem hồ sơ của đơn vị:
-            </label>
-            <select
-              value={activePartner}
-              onChange={(e) => setActivePartner(e.target.value)}
-              aria-label="Chọn tài khoản đối tác"
-              className="bg-slate-900 text-white border border-slate-700 rounded-lg px-3 py-1.5 font-bold focus:ring-2 focus:ring-blue-500 focus:outline-none"
-            >
-              {partnerAccounts.map((acc) => (
-                <option key={acc.id} value={acc.id}>
-                  {acc.name} ({acc.type})
-                </option>
-              ))}
-            </select>
+          <div className="bg-slate-800/90 p-2.5 rounded-xl border border-slate-700 text-xs max-w-sm">
+            <div className="text-slate-400 text-[11px] mb-1 font-medium">Hồ sơ gắn với email đăng nhập</div>
+            <div className="font-bold text-white">
+              {!currentUser
+                ? 'Chưa đăng nhập'
+                : portalLabel || loginEmail || 'Email chưa được gắn với khách hàng'}
+            </div>
           </div>
         </div>
       </div>
@@ -246,7 +212,7 @@ export const PartnerPortal: React.FC<PartnerPortalProps> = ({
           {myContracts.length > 0 ? (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
               {myContracts.map((ct) => {
-                const fullErpContract = erpContracts.find((ec) => ec.id === ct.id || ec.code === ct.code);
+                const fullErpContract = ct;
                 return (
                   <div
                     key={ct.id}
@@ -363,17 +329,9 @@ export const PartnerPortal: React.FC<PartnerPortalProps> = ({
                     >
                       Truy xuất nguồn gốc
                     </button>
-                    <button
-                      onClick={() => {
-                        setActiveTab('tickets');
-                        setIsAddingTicket(true);
-                        setNewTicketSerial(dev.serialNumber);
-                        setNewTicketTitle(`Yêu cầu bảo dưỡng / kiểm tra thiết bị Serial ${dev.serialNumber}`);
-                      }}
-                      className="px-3 py-1.5 bg-slate-800 text-white hover:bg-slate-900 rounded-lg text-xs font-semibold"
-                    >
-                      Báo sự cố thiết bị
-                    </button>
+                    <span className="px-3 py-1.5 bg-slate-100 text-slate-500 rounded-lg text-xs font-semibold">
+                      Chỉ xem
+                    </span>
                   </div>
                 </div>
               ))}
@@ -381,7 +339,7 @@ export const PartnerPortal: React.FC<PartnerPortalProps> = ({
           ) : (
             <div className="p-8 bg-white rounded-2xl border border-slate-200 text-center space-y-2">
               <p className="text-xs text-slate-500">
-                Chưa có thiết bị nào gắn trực tiếp dưới tên {activePartner}.
+                Chưa có thiết bị đã bàn giao trên hợp đồng của tài khoản này.
               </p>
             </div>
           )}
@@ -401,81 +359,10 @@ export const PartnerPortal: React.FC<PartnerPortalProps> = ({
               </p>
             </div>
 
-            <button
-              onClick={() => setIsAddingTicket(!isAddingTicket)}
-              className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 shadow-sm transition-colors"
-            >
-              <PlusCircle className="w-4 h-4" />
-              <span>Tạo Phiếu Hỗ Trợ Mới</span>
-            </button>
+            <span className="px-3 py-1.5 bg-slate-100 text-slate-600 rounded-lg text-xs font-semibold">
+              Cổng chỉ xem — không tạo phiếu từ đây
+            </span>
           </div>
-
-          {isAddingTicket && (
-            <form
-              onSubmit={handleCreateTicket}
-              className="bg-white p-5 rounded-xl border border-blue-200 shadow-md space-y-3 text-xs"
-            >
-              <h4 className="font-bold text-slate-900 text-sm">
-                Gửi Yêu Cầu Kỹ Thuật Cho Đội Ngũ MIG CSKH
-              </h4>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">
-                    Tiêu đề yêu cầu / Sự cố <span className="text-red-500">*</span>
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="VD: Cần hỗ trợ cập nhật firmware cho lô thiết bị C8i..."
-                    value={newTicketTitle}
-                    onChange={(e) => setNewTicketTitle(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500"
-                  />
-                </div>
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">
-                    Số Serial thiết bị (nếu có)
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="VD: MIG-C8I-2025-0892"
-                    value={newTicketSerial}
-                    onChange={(e) => setNewTicketSerial(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono focus:ring-2 focus:ring-blue-500"
-                  />
-                </div>
-              </div>
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">
-                  Mô tả chi tiết hiện tượng kỹ thuật
-                </label>
-                <textarea
-                  rows={2}
-                  placeholder="Mô tả hiện tượng, mã lỗi, mốc thời gian phát sinh..."
-                  value={newTicketNote}
-                  onChange={(e) => setNewTicketNote(e.target.value)}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500"
-                />
-              </div>
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setIsAddingTicket(false)}
-                  className="px-3 py-1.5 text-slate-600 hover:text-slate-900"
-                >
-                  Hủy
-                </button>
-                <button
-                  type="submit"
-                  disabled={isSubmittingTicket}
-                  className="px-4 py-1.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white font-semibold rounded-lg flex items-center gap-1"
-                >
-                  <Send className="w-3.5 h-3.5" />
-                  {isSubmittingTicket ? 'Đang gửi...' : 'Gửi Yêu Cầu'}
-                </button>
-              </div>
-            </form>
-          )}
 
           {/* Tickets List */}
           <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-sm">
@@ -527,7 +414,7 @@ export const PartnerPortal: React.FC<PartnerPortalProps> = ({
                   {filteredTickets.length === 0 && (
                     <tr>
                       <td colSpan={7} className="p-6 text-center text-slate-500">
-                        Chưa có phiếu yêu cầu hỗ trợ kỹ thuật nào cho đơn vị {activePartner}.
+                        Chưa có phiếu yêu cầu hỗ trợ kỹ thuật nào cho tài khoản này.
                       </td>
                     </tr>
                   )}

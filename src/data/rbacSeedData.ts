@@ -469,37 +469,8 @@ export const INITIAL_LOGIN_LOGS: ERPLoginLog[] = [
   }
 ];
 
-export const INITIAL_APPROVALS: ERPApprovalRequest[] = [
-  {
-    id: 'APR-2026-108',
-    title: 'Phê duyệt BOM v2.4 & Gerber cho lô sản xuất MIG-SAFE-01 (500 bộ)',
-    dept: 'R&D -> Ban Giám đốc',
-    requester: 'KS. Trần Đức Minh',
-    status: 'Chờ phê duyệt',
-    createdAt: '28/10/2026',
-    updatedAt: '2026-10-28T09:00:00.000Z'
-  },
-  {
-    id: 'APR-2026-109',
-    title: 'Đề nghị đặt mua linh kiện MCU STM32 & Module 4G Quectel (PO-2026-089)',
-    dept: 'Mua hàng -> Tài chính -> BGĐ',
-    requester: 'Phạm Thị Lan',
-    status: 'Chờ phê duyệt',
-    createdAt: '29/10/2026',
-    updatedAt: '2026-10-29T10:00:00.000Z'
-  },
-  {
-    id: 'APR-2026-105',
-    title: 'Phê duyệt xuất xưởng lô 200 bộ Thiết bị giám sát Kho thông minh (OQC Pass)',
-    dept: 'QA/QC -> Kho vận',
-    requester: 'KS. Hoàng Minh Tuấn',
-    status: 'Đã phê duyệt',
-    approvedBy: 'ThS. Sử Từ Tân',
-    approvedAt: '27/10/2026 15:30',
-    createdAt: '27/10/2026',
-    updatedAt: '2026-10-27T15:30:00.000Z'
-  }
-];
+/** Không seed tờ trình demo. Tờ trình chỉ phát sinh từ hồ sơ thật. */
+export const INITIAL_APPROVALS: ERPApprovalRequest[] = [];
 
 export const INITIAL_CMS_POSTS: ERPCmsPost[] = [
   {
