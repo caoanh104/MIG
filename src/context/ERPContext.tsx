@@ -58,6 +58,7 @@ import {
   INITIAL_CMS_POSTS,
   ALL_SUBSYSTEM_CODES
 } from '../data/rbacSeedData';
+import { customerCodeSlug } from '../utils/vietnamese';
 import {
   auth,
   db,
@@ -65,6 +66,7 @@ import {
   subscribeErpCollection,
   saveErpDocument,
   saveErpDocumentsBatch,
+  commitErpWrites,
   deleteErpDocument,
   sanitizeErpPayload,
   sanitizeDocId,
@@ -1024,20 +1026,22 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       (c) => c.id === deterministicContractId || c.quoteId === quote.id
     );
     if (existingContract) {
+      if (quote.status !== 'CONVERTED' || quote.convertedContractId !== existingContract.id) {
+        await upsertQuote({
+          ...quote,
+          status: 'CONVERTED',
+          convertedContractId: existingContract.id,
+          updatedAt: new Date().toISOString()
+        });
+      }
       return { contract: existingContract, alreadyExisted: true };
     }
 
     const today = new Date().toLocaleDateString('vi-VN');
     const randomSuffix = Math.floor(100 + Math.random() * 900);
-    const contractCode = `${randomSuffix}/2026/HĐKT/MIG-${
-      quote.customerName
-        .split(' ')
-        .slice(-2)
-        .join('')
-        .toUpperCase()
-        .replace(/[^A-Z0-9]/g, '') || 'KH'
-    }`;
+    const contractCode = `${randomSuffix}/2026/HĐKT/MIG-${customerCodeSlug(quote.customerName)}`;
 
+    const copyPartyBSeal = Boolean(canSignSeal && quote.partyBSignature?.signed);
     const newContract: ERPContract = {
       id: deterministicContractId,
       code: contractCode,
@@ -1080,7 +1084,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       acceptances: [],
       paymentRequests: [],
       partyASignature: quote.partyASignature,
-      partyBSignature: quote.partyBSignature?.signed ? quote.partyBSignature : undefined,
+      partyBSignature: copyPartyBSeal ? quote.partyBSignature : undefined,
       updatedAt: new Date().toISOString()
     };
 
@@ -1091,8 +1095,60 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       updatedAt: new Date().toISOString()
     };
 
-    await upsertQuote(updatedQuote);
-    await upsertContract(newContract);
+    const quoteWrite = {
+      ...updatedQuote,
+      taxAmount: updatedQuote.vatAmount ?? 0
+    };
+    const contractWrite = {
+      ...newContract,
+      customerName: newContract.partnerName,
+      subtotal: newContract.subtotalValue ?? newContract.value,
+      totalValue: newContract.value,
+      remainingAmount: Math.max(0, (newContract.value || 0) - (newContract.paidAmount || 0))
+    };
+    if (!copyPartyBSeal) {
+      delete contractWrite.partyBSignature;
+    }
+
+    try {
+      await commitErpWrites([
+        { collectionName: 'erp_quotes', data: quoteWrite },
+        { collectionName: 'erp_contracts', data: contractWrite }
+      ]);
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      throw new Error(
+        `Không tạo được hợp đồng nên báo giá ${quote.code} vẫn giữ nguyên trạng thái (chưa đánh dấu đã chuyển). ${detail}`
+      );
+    }
+
+    const quoteToken = getOrGenerateDocToken(updatedQuote.id);
+    const contractToken = getOrGenerateDocToken(newContract.id);
+    inMemoryTokenByDocId.set(sanitizeDocId(updatedQuote.id), quoteToken);
+    inMemoryTokenByDocId.set(sanitizeDocId(newContract.id), contractToken);
+    await saveSigningCapabilityToken({
+      token: quoteToken,
+      docId: updatedQuote.id,
+      docType: 'quote',
+      payload: { ...updatedQuote, signToken: quoteToken }
+    });
+    await saveSigningCapabilityToken({
+      token: contractToken,
+      docId: newContract.id,
+      docType: 'contract',
+      payload: { ...newContract, signToken: contractToken }
+    });
+
+    setQuotes((prev) => {
+      const exists = prev.some((q) => q.id === updatedQuote.id);
+      const next = { ...updatedQuote, signToken: quoteToken };
+      return exists ? prev.map((q) => (q.id === next.id ? next : q)) : [next, ...prev];
+    });
+    setContracts((prev) => {
+      const exists = prev.some((c) => c.id === newContract.id);
+      const next = { ...newContract, signToken: contractToken };
+      return exists ? prev.map((c) => (c.id === next.id ? next : c)) : [next, ...prev];
+    });
     await recordAuditLog({
       moduleCode: 'KD05',
       actionType: 'CONTRACT_STATUS_CHANGE',
@@ -1236,13 +1292,16 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     inFlightPaymentIdsRef.current.add(paymentId);
     try {
+      const confirmedAt = new Date().toLocaleString('vi-VN');
+      const confirmedBy = currentUser?.fullName || 'Kế toán trưởng MIG';
       const updatedPayment: ERPPayment = {
         ...targetPayment,
         accountingStatus: 'CONFIRMED_BY_ACCOUNTING',
         status: 'CONFIRMED',
-        confirmedByAccountant: currentUser?.fullName || 'Kế toán trưởng MIG',
-        confirmedByAccounting: currentUser?.fullName || 'Kế toán trưởng MIG',
-        confirmedAt: new Date().toLocaleString('vi-VN'),
+        confirmedByAccountant: confirmedBy,
+        confirmedByAccounting: confirmedBy,
+        confirmedAt,
+        note: `Kế toán đã xác nhận thực thu ${targetPayment.amount.toLocaleString('vi-VN')} đ (${confirmedBy}, ${confirmedAt}).`,
         invoiceNumber: invoiceNumber || targetPayment.invoiceNumber,
         updatedAt: new Date().toISOString()
       };
@@ -1276,6 +1335,11 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             newPaidAmount >= targetContract.value && targetContract.value > 0
               ? 'completed'
               : targetContract.status,
+          paymentRequests: (targetContract.paymentRequests || []).map((pr) =>
+            updatedPayment.paymentRequestId && pr.id === updatedPayment.paymentRequestId
+              ? { ...pr, status: 'PAID' as const, invoiceNumber: updatedPayment.invoiceNumber }
+              : pr
+          ),
           updatedAt: new Date().toISOString()
         };
         updatedContract = nextContract;
@@ -1420,6 +1484,18 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       updatedAt: new Date().toISOString()
     };
     await upsertApproval(updated);
+    if (decision === 'Đã phê duyệt' && target.sourceType === 'erp_quotes' && target.sourceId) {
+      const quote = quotes.find((q) => q.id === target.sourceId);
+      if (quote && (quote.status === 'DRAFT' || quote.status === 'PENDING_APPROVAL' || quote.status === 'SENT')) {
+        await upsertQuote({ ...quote, status: 'APPROVED', updatedAt: new Date().toISOString() });
+      }
+    }
+    if (decision === 'Đã phê duyệt' && target.sourceType === 'erp_cms_posts' && target.sourceId) {
+      const post = cmsPosts.find((p) => p.id === target.sourceId);
+      if (post && post.status !== 'Đã xuất bản') {
+        await upsertCmsPost({ ...post, status: 'Đã xuất bản', updatedAt: new Date().toISOString() });
+      }
+    }
   };
 
   const upsertCmsPost = async (post: ERPCmsPost) => {

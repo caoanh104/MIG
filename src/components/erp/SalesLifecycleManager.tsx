@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useERP } from '../../context/ERPContext';
 import { LegalEntityId, SalesModuleCode, SubsystemCode } from '../../types/mig';
-import { PRODUCTS_LIST, SAMPLE_SERIAL_DATABASE, SUBSYSTEMS } from '../../data/migData';
+import { PRODUCTS_LIST, SUBSYSTEMS } from '../../data/migData';
 import {
   ERPCustomer,
   ERPLead,
@@ -547,6 +547,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
   const [payAmount, setPayAmount] = useState<number>(450000000);
   const [payMilestone, setPayMilestone] = useState('Đợt 2 - Thanh toán 50% khi bàn giao lô thiết bị');
   const [payDueDate, setPayDueDate] = useState('15/11/2026');
+  const [payRequestId, setPayRequestId] = useState('');
 
   // --- KD09 State: New Customer Care ---
   const [careCustId, setCareCustId] = useState(customers[0]?.id || '');
@@ -556,7 +557,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
   const [careActionPlan, setCareActionPlan] = useState('');
 
   // --- KD11 State: New Warranty Ticket ---
-  const [wtSerial, setWtSerial] = useState(SAMPLE_SERIAL_DATABASE[0]?.serialNumber || 'MIG-C8I-20260800192');
+  const [wtSerial, setWtSerial] = useState('');
   const [wtIssue, setWtIssue] = useState('');
   const [wtSolution, setWtSolution] = useState('Kiểm tra log OTA từ xa / Thay module nguồn bảo hành');
   const [wtPriority, setWtPriority] = useState<ERPWarrantyTicket['priority']>('HIGH');
@@ -1283,12 +1284,17 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
     customScopeIn?: string,
     customScopeOut?: string
   ): ERPDeploymentHandover => {
-    const cust = customers.find((c) => c.name === ct.partnerName) || customers[0];
-    const contractVal = Number(ct.value) || 1850000000;
-    const paidVal = Number(ct.paidAmount) || Math.round(contractVal * 0.3);
-    const pmName = customTechLead || hdTechLead || 'KS. Trần Đức Minh (PM Khối Triển khai)';
-    const salesName = currentUser?.fullName || 'Nguyễn Văn Hải (TP Kinh doanh)';
+    const cust = customers.find((c) => c.id === ct.customerId) || customers.find((c) => c.name === ct.partnerName);
+    const contractVal = Number(ct.value) || 0;
+    const paidVal = Number(ct.paidAmount) || 0;
+    const pmName = customTechLead || hdTechLead || 'Chưa phân công';
+    const salesName = currentUser?.fullName || 'Phòng Kinh doanh';
     const nextIdx = deploymentHandovers.length + 101;
+    const lineItems = Array.isArray(ct.items) ? ct.items : [];
+    const scopeFromItems =
+      lineItems.map((item) => `${item.quantity} ${item.unit} ${item.description || item.itemCode}`).join('; ') ||
+      ct.itemsSummary ||
+      ct.description;
 
     return {
       id: `hd-${Date.now()}`,
@@ -1299,25 +1305,25 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
         `Dự án Triển khai Hợp đồng ${ct.code} — ${ct.partnerName}`,
       contractId: ct.id,
       contractCode: ct.code,
-      customerId: cust?.id || 'cust-avic',
+      customerId: cust?.id || ct.customerId || '',
       customerName: ct.partnerName,
       handoverDate: new Date().toLocaleDateString('vi-VN'),
       deadlineDate: ct.period || '30/12/2026',
       salesOwner: salesName,
       techLead: pmName,
       techManager: pmName,
-      committedFeatures: hdCommitted,
-      includedScope: customScopeIn || hdScopeIn,
+      committedFeatures: scopeFromItems,
+      includedScope: customScopeIn?.trim() ? customScopeIn : scopeFromItems,
       excludedScope: customScopeOut || hdScopeOut,
       siteContact: `${ct.partnerRep} (${ct.partnerPhone})`,
       financials: {
         contractValue: contractVal,
         collectedAmount: paidVal,
-        hardwareBomCost: Math.round(contractVal * 0.56),
-        softwareCloudCost: Math.round(contractVal * 0.06),
-        deploymentLaborCost: Math.round(contractVal * 0.08),
-        commissionAndBonusCost: Math.round(contractVal * 0.04),
-        warrantyReserveCost: Math.round(contractVal * 0.02)
+        hardwareBomCost: 0,
+        softwareCloudCost: 0,
+        deploymentLaborCost: 0,
+        commissionAndBonusCost: 0,
+        warrantyReserveCost: 0
       },
       roleAssignments: [
         {
@@ -1342,8 +1348,8 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
         },
         {
           id: `role-3-${Date.now() + 2}`,
-          personName: 'KS. Vũ Quang Huy',
-          department: 'Khối R&D & Giải pháp IoT',
+          personName: 'Chưa phân công',
+          department: 'Theo hợp đồng',
           roleTitle: 'SOLUTION_ARCHITECT',
           roleLabel: ROLE_TITLE_LABELS.SOLUTION_ARCHITECT,
           responsibility: 'Cấu hình Firmware, máy chủ MIG Platform và tích hợp API liên thông hệ thống khách hàng.',
@@ -1352,8 +1358,8 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
         },
         {
           id: `role-4-${Date.now() + 3}`,
-          personName: 'KS. Lê Hoàng Nam',
-          department: 'Nhà máy Meritronics & QA/QC',
+          personName: 'Chưa phân công',
+          department: 'Theo hợp đồng',
           roleTitle: 'QA_ACCEPTANCE',
           roleLabel: ROLE_TITLE_LABELS.QA_ACCEPTANCE,
           responsibility: 'Kiểm định chất lượng FPY thiết bị theo Serial, bàn giao hồ sơ CO/CQ & kích hoạt bảo hành.',
@@ -1361,56 +1367,29 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
           bonusWeightPercent: 20
         }
       ],
-      contractTasks: [
-        {
-          id: `ctask-1-${Date.now()}`,
-          taskCode: `NV-${nextIdx}-01`,
-          title: `Chốt phụ lục kỹ thuật & Thu tiền tạm ứng Đợt 1 theo Hợp đồng ${ct.code}`,
-          assigneeName: salesName,
-          roleLabel: ROLE_TITLE_LABELS.SALES_OWNER,
-          dueDate: '05/11/2026',
-          status: 'COMPLETED',
-          progressPercent: 100,
-          kpiMetricName: 'Tỷ lệ thu tạm ứng đúng hạn & Ký biên bản khởi động DA',
-          kpiTargetValue: 'Thu đủ tạm ứng 30% trong 7 ngày',
-          kpiActualValue: 'Đã hoàn thành đúng tiến độ 100%',
-          kpiWeightPercent: 25,
-          kpiScorePercent: 100,
-          deliverableNote: 'UNC ngân hàng & Biên bản Kick-off dự án'
-        },
-        {
-          id: `ctask-2-${Date.now() + 1}`,
-          taskCode: `NV-${nextIdx}-02`,
-          title: 'Sản xuất, nạp Firmware, QC Serial & Xuất kho lô thiết bị hợp đồng',
-          assigneeName: 'KS. Lê Hoàng Nam',
-          roleLabel: ROLE_TITLE_LABELS.QA_ACCEPTANCE,
-          dueDate: '18/11/2026',
-          status: 'IN_PROGRESS',
-          progressPercent: 75,
-          kpiMetricName: 'Tỷ lệ FPY xuất xưởng >= 99.5% & Đúng lịch giao hàng',
-          kpiTargetValue: 'FPY >= 99.5%, đủ 100% Serial',
-          kpiActualValue: 'Đã QC đạt 75% số lượng lô hàng',
-          kpiWeightPercent: 35,
-          kpiScorePercent: 85,
-          deliverableNote: 'Danh sách Serial/IMEI gán theo hợp đồng tại Phân hệ 09'
-        },
-        {
-          id: `ctask-3-${Date.now() + 2}`,
-          taskCode: `NV-${nextIdx}-03`,
-          title: 'Triển khai lắp đặt hiện trường, tích hợp hệ thống & Ký nghiệm thu tổng thể',
-          assigneeName: pmName,
-          roleLabel: ROLE_TITLE_LABELS.PROJECT_MANAGER,
-          dueDate: '30/11/2026',
-          status: 'IN_PROGRESS',
-          progressPercent: 50,
-          kpiMetricName: 'Tỷ lệ thiết bị Online liên tục & Nghiệm thu đúng hạn',
-          kpiTargetValue: 'Online >= 99.5%, nghiệm thu trước hạn',
-          kpiActualValue: 'Đang lắp đặt cuốn chiếu tại hiện trường',
-          kpiWeightPercent: 40,
-          kpiScorePercent: 80,
-          deliverableNote: 'Biên bản nghiệm thu bàn giao đưa vào sử dụng'
-        }
-      ],
+      contractTasks: (lineItems.length > 0 ? lineItems : [{
+        id: 'scope',
+        itemCode: ct.code,
+        description: ct.description,
+        unit: 'Gói',
+        quantity: 1,
+        amount: contractVal
+      }]).map((item, index) => ({
+        id: `ctask-${ct.id}-${index}`,
+        taskCode: `NV-${nextIdx}-${String(index + 1).padStart(2, '0')}`,
+        title: `Triển khai ${item.quantity} ${item.unit} ${item.description || item.itemCode} theo ${ct.code}`,
+        assigneeName: pmName,
+        roleLabel: ROLE_TITLE_LABELS.PROJECT_MANAGER,
+        dueDate: ct.period?.split('-').pop()?.trim() || 'Theo hợp đồng',
+        status: 'TODO' as const,
+        progressPercent: 0,
+        kpiMetricName: 'Khối lượng hạng mục hợp đồng hoàn thành',
+        kpiTargetValue: `${item.quantity} ${item.unit}`,
+        kpiActualValue: 'Chưa ghi nhận',
+        kpiWeightPercent: Math.max(1, Math.round(100 / Math.max(lineItems.length, 1))),
+        kpiScorePercent: 0,
+        deliverableNote: `Giá trị hạng mục ${(item.amount || 0).toLocaleString('vi-VN')} đ`
+      })),
       milestones: [
         {
           id: `ms-1-${Date.now()}`,
@@ -1665,20 +1644,30 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
       return;
     }
     const cust = customers.find((c) => c.name === ct.partnerName);
+    const linkedRequest = (ct.paymentRequests || []).find((pr) => pr.id === payRequestId);
+    const sourceContract = linkedRequest
+      ? ct
+      : contracts.find((c) => (c.paymentRequests || []).some((pr) => pr.id === payRequestId)) || ct;
+    const requestOnSource = (sourceContract.paymentRequests || []).find((pr) => pr.id === payRequestId) || linkedRequest;
     const newPay: ERPPayment = {
-      id: `pay-${Date.now()}`,
-      code: `DNTT-2026-${payments.length + 201}`,
-      contractId: ct.id,
-      contractCode: ct.code,
-      customerId: cust?.id,
-      partnerName: ct.partnerName,
+      id: requestOnSource ? `pay-${requestOnSource.id}` : `pay-${Date.now()}`,
+      code: requestOnSource ? `PT-${requestOnSource.code}`.slice(0, 64) : `DNTT-2026-${payments.length + 201}`,
+      contractId: sourceContract.id,
+      contractCode: sourceContract.code,
+      customerId: cust?.id || sourceContract.customerId,
+      partnerName: sourceContract.partnerName,
       date: new Date().toLocaleDateString('vi-VN'),
-      dueDate: payDueDate,
-      amount: Number(payAmount) || 0,
+      dueDate: requestOnSource?.dueDate || payDueDate,
+      amount: requestOnSource ? requestOnSource.requestedAmount : Number(payAmount) || 0,
       method: 'Chuyển khoản Ngân hàng',
-      milestone: payMilestone,
-      note: `Đề nghị thanh toán theo tiến độ Hợp đồng ${ct.code} (Chờ Kế toán xác nhận thực thu)`,
-      entity: ct.entity,
+      milestone: requestOnSource?.milestoneName || payMilestone,
+      paymentRequestId: requestOnSource?.id,
+      paymentRequestCode: requestOnSource?.code,
+      note: requestOnSource
+        ? `Phiếu thu gắn đề nghị ${requestOnSource.code} (Chờ Kế toán xác nhận thực thu)`
+        : `Đề nghị thanh toán theo tiến độ Hợp đồng ${ct.code} (Chờ Kế toán xác nhận thực thu)`,
+      entity: sourceContract.entity,
+      accountingStatus: 'PENDING_ACCOUNTING',
       status: 'REQUESTED',
       invoiceNumber: `HD-VAT-${Math.floor(1000 + Math.random() * 8999)}`,
       invoiceDate: new Date().toLocaleDateString('vi-VN'),
@@ -1760,13 +1749,34 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
     onSelectModule('KD03');
   };
 
+  const deliveredSerialOptions = contracts.flatMap((ct) =>
+    (ct.acceptances || []).flatMap((acc) =>
+      acc.items.map((it) => ({
+        serialNumber: it.serialRange,
+        productCode: it.name.slice(0, 40),
+        productName: it.name,
+        customerName: ct.partnerName,
+        contractCode: ct.code,
+        warrantyStatus: 'ACTIVE' as const,
+        warrantyExpireDate: ct.period?.split('-').pop()?.trim() || 'Theo hợp đồng'
+      }))
+    )
+  );
+
   const handleCreateWarrantyTicket = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!wtIssue.trim()) return;
-    const serialRecord =
-      SAMPLE_SERIAL_DATABASE.find((s) => s.serialNumber === wtSerial) || SAMPLE_SERIAL_DATABASE[0];
+    if (!wtIssue.trim() || !wtSerial.trim()) return;
+    const serialRecord = deliveredSerialOptions.find((s) => s.serialNumber === wtSerial) || {
+      serialNumber: wtSerial.trim(),
+      productCode: 'THEO-HOP-DONG',
+      productName: 'Thiết bị theo hợp đồng / dải serial đã bàn giao',
+      customerName: customers.find((c) => c.id === wtSerial)?.name || contracts[0]?.partnerName || 'Khách hàng',
+      contractCode: contracts[0]?.code || '',
+      warrantyStatus: 'ACTIVE' as const,
+      warrantyExpireDate: 'Theo hợp đồng'
+    };
     const cust =
-      customers.find((c) => c.name.includes(serialRecord.customerName.split(' ')[0])) ||
+      customers.find((c) => c.name === serialRecord.customerName) ||
       customers[0];
     const isUnderWarranty = serialRecord.warrantyStatus === 'ACTIVE';
 
@@ -4442,15 +4452,21 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
         // Compute portfolio-wide P&L and KPI summary
         const portfolioStats = entHandovers.reduce(
           (acc, hd) => {
-            const fin = hd.financials || {
-              contractValue: 1850000000,
-              collectedAmount: 925000000,
-              hardwareBomCost: 1020000000,
-              softwareCloudCost: 110000000,
-              deploymentLaborCost: 145000000,
-              commissionAndBonusCost: 65000000,
-              warrantyReserveCost: 35000000
-            };
+            const linkedCt = contracts.find((c) => c.id === hd.contractId || c.code === hd.contractCode);
+            const storedFin = hd.financials;
+            const isTemplateFin =
+              storedFin?.contractValue === 1850000000 && storedFin?.hardwareBomCost === 1020000000;
+            const fin = !storedFin || isTemplateFin
+              ? {
+                  contractValue: linkedCt?.value || storedFin?.contractValue || 0,
+                  collectedAmount: linkedCt?.paidAmount || 0,
+                  hardwareBomCost: 0,
+                  softwareCloudCost: 0,
+                  deploymentLaborCost: 0,
+                  commissionAndBonusCost: 0,
+                  warrantyReserveCost: 0
+                }
+              : storedFin;
             const totalCost =
               fin.hardwareBomCost +
               fin.softwareCloudCost +
@@ -4649,15 +4665,21 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
             {/* Project Management Cards */}
             <div className="space-y-6">
               {entHandovers.map((hd) => {
-                const fin = hd.financials || {
-                  contractValue: 1850000000,
-                  collectedAmount: 925000000,
-                  hardwareBomCost: 1020000000,
-                  softwareCloudCost: 110000000,
-                  deploymentLaborCost: 145000000,
-                  commissionAndBonusCost: 65000000,
-                  warrantyReserveCost: 35000000
-                };
+                const linkedCt = contracts.find((c) => c.id === hd.contractId || c.code === hd.contractCode);
+                const storedFin = hd.financials;
+                const isTemplateFin =
+                  storedFin?.contractValue === 1850000000 && storedFin?.hardwareBomCost === 1020000000;
+                const fin = !storedFin || isTemplateFin
+                  ? {
+                      contractValue: linkedCt?.value || storedFin?.contractValue || 0,
+                      collectedAmount: linkedCt?.paidAmount || 0,
+                      hardwareBomCost: 0,
+                      softwareCloudCost: 0,
+                      deploymentLaborCost: 0,
+                      commissionAndBonusCost: 0,
+                      warrantyReserveCost: 0
+                    }
+                  : storedFin;
                 const totalCost =
                   fin.hardwareBomCost +
                   fin.softwareCloudCost +
@@ -5405,6 +5427,35 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
             className="p-4 bg-slate-50 rounded-xl border border-slate-200 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3"
           >
             <select
+              value={payRequestId}
+              onChange={(e) => {
+                const nextId = e.target.value;
+                setPayRequestId(nextId);
+                const owner = entContracts.find((c) =>
+                  (c.paymentRequests || []).some((pr) => pr.id === nextId)
+                );
+                const pr = owner?.paymentRequests?.find((item) => item.id === nextId);
+                if (owner && pr) {
+                  setPayContractId(owner.id);
+                  setPayAmount(pr.requestedAmount);
+                  setPayMilestone(pr.milestoneName);
+                  setPayDueDate(pr.dueDate);
+                }
+              }}
+              className="p-2 bg-white border border-slate-300 rounded-lg font-semibold"
+            >
+              <option value="">Phiếu thu không gắn ĐNTT (KD06)</option>
+              {entContracts.flatMap((c) =>
+                (c.paymentRequests || [])
+                  .filter((pr) => pr.status !== 'PAID')
+                  .map((pr) => (
+                    <option key={pr.id} value={pr.id}>
+                      {pr.code} — {c.partnerName} ({pr.requestedAmount.toLocaleString('vi-VN')} đ)
+                    </option>
+                  ))
+              )}
+            </select>
+            <select
               value={payContractId}
               onChange={(e) => setPayContractId(e.target.value)}
               className="p-2 bg-white border border-slate-300 rounded-lg font-semibold"
@@ -5471,7 +5522,14 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
                       </td>
                       <td className="p-3">
                         <div className="font-bold text-slate-900">{pay.partnerName}</div>
-                        <div className="text-[11px] text-slate-600">{pay.milestone || pay.note}</div>
+                        <div className="text-[11px] text-slate-600">
+                          {pay.paymentRequestCode
+                            ? `Theo đề nghị ${pay.paymentRequestCode}`
+                            : pay.milestone}
+                        </div>
+                        <div className="text-[11px] text-slate-500">
+                          {isConfirmed ? 'Kế toán đã xác nhận thực thu' : pay.note}
+                        </div>
                       </td>
                       <td className="p-3 text-right font-mono font-bold text-slate-900 whitespace-nowrap">
                         {(pay.amount || 0).toLocaleString('vi-VN')} đ
@@ -5798,17 +5856,30 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
             onSubmit={handleCreateWarrantyTicket}
             className="p-4 bg-slate-50 rounded-xl border border-slate-200 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3"
           >
-            <select
-              value={wtSerial}
-              onChange={(e) => setWtSerial(e.target.value)}
-              className="p-2 bg-white border border-slate-300 rounded-lg font-mono font-semibold"
-            >
-              {SAMPLE_SERIAL_DATABASE.map((s) => (
-                <option key={s.serialNumber} value={s.serialNumber}>
-                  {s.serialNumber} ({s.customerName})
-                </option>
-              ))}
-            </select>
+            {deliveredSerialOptions.length > 0 ? (
+              <select
+                value={wtSerial}
+                onChange={(e) => setWtSerial(e.target.value)}
+                className="p-2 bg-white border border-slate-300 rounded-lg font-mono font-semibold"
+                required
+              >
+                <option value="">Chọn serial đã bàn giao theo hợp đồng</option>
+                {deliveredSerialOptions.map((s) => (
+                  <option key={`${s.contractCode}-${s.serialNumber}`} value={s.serialNumber}>
+                    {s.serialNumber} ({s.customerName})
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <input
+                type="text"
+                value={wtSerial}
+                onChange={(e) => setWtSerial(e.target.value)}
+                placeholder="Serial theo hợp đồng / thiết bị đã giao"
+                className="p-2 bg-white border border-slate-300 rounded-lg font-mono"
+                required
+              />
+            )}
             <select
               value={wtPriority}
               onChange={(e) => setWtPriority(e.target.value as ERPWarrantyTicket['priority'])}

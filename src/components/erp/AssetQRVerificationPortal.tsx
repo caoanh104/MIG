@@ -126,12 +126,12 @@ export const AssetQRVerificationPortal: React.FC<AssetQRVerificationPortalProps>
             Không tìm thấy thiết bị hợp lệ cho mã định danh{' '}
             <span className="text-white font-mono">{assetIdOrCode}</span> hoặc liên kết QR thiếu Token bảo mật. Vui lòng quét trực tiếp từ tem QR chính hãng trên thiết bị.
           </p>
-          {onClose && (
+          {onClose && currentUser && (
             <button
               onClick={onClose}
               className="px-5 py-2.5 bg-blue-600 hover:bg-blue-500 text-white rounded-xl font-semibold text-sm"
             >
-              Quay lại trang chủ
+              Quay lại ERP
             </button>
           )}
         </div>
@@ -145,12 +145,12 @@ export const AssetQRVerificationPortal: React.FC<AssetQRVerificationPortalProps>
         {/* Top Header */}
         <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-900 border border-slate-800 rounded-2xl p-4">
           <div className="flex items-center gap-3">
-            {onClose && (
+            {onClose && currentUser && (
               <button
                 onClick={onClose}
                 className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200"
               >
-                <ArrowLeft className="w-4 h-4" /> Quay lại
+                <ArrowLeft className="w-4 h-4" /> Quay lại ERP
               </button>
             )}
             <div className="flex items-center gap-2.5">

@@ -3,6 +3,7 @@
  * Cần firebase-tools và @firebase/rules-unit-testing (devDependency).
  */
 import assert from 'node:assert/strict';
+import { customerCodeSlug } from './src/utils/vietnamese';
 import { readFileSync } from 'node:fs';
 import { initializeTestEnvironment, type RulesTestEnvironment } from '@firebase/rules-unit-testing';
 import { doc, getDoc, setDoc, updateDoc, deleteDoc, collection, getDocs, query, limit } from 'firebase/firestore';
@@ -10,6 +11,11 @@ import { doc, getDoc, setDoc, updateDoc, deleteDoc, collection, getDocs, query, 
 const TOKEN = 'st_0123456789abcdef0123456789abcdef0123456789abcdef';
 
 async function main() {
+  assert.equal(customerCodeSlug('Sao Việt'), 'SAOVIET');
+  assert.equal(customerCodeSlug('Công ty Sao Việt'), 'SAOVIET');
+  assert.equal(customerCodeSlug('Đồng Nai'), 'DONGNAI');
+  assert.equal(customerCodeSlug('đường Điện'), 'DUONGDIEN');
+
   const testEnv: RulesTestEnvironment = await initializeTestEnvironment({
     projectId: 'demo-mig-rules',
     firestore: {
@@ -59,6 +65,10 @@ async function main() {
   }).firestore();
   const sealer = testEnv.authenticatedContext('seal-other', {
     email: 'giamdoc@mig.com.vn',
+    email_verified: true,
+  }).firestore();
+  const hr = testEnv.authenticatedContext('hr-1', {
+    email: 'hr@mig.com.vn',
     email_verified: true,
   }).firestore();
 
@@ -159,6 +169,34 @@ async function main() {
       docType: 'quote',
       status: 'ACTIVE',
       payload: { id: 'q-1', customerName: 'Khach A' },
+    });
+    await setDoc(doc(db, 'erp_users', 'hr-1'), {
+      id: 'hr-1',
+      fullName: 'Nhan su',
+      email: 'hr@mig.com.vn',
+      departmentCode: 'PHONG_HANH_CHINH_NHAN_SU',
+      role: 'DEPT_HEAD',
+      roleCode: 'DEPT_HEAD',
+      status: 'ACTIVE',
+    });
+    await setDoc(doc(db, 'erp_cms_posts', 'cms-pub'), {
+      id: 'cms-pub',
+      title: 'Bai da xuat ban',
+      status: 'Đã xuất bản',
+      cat: 'Tin',
+    });
+    await setDoc(doc(db, 'erp_cms_posts', 'cms-draft'), {
+      id: 'cms-draft',
+      title: 'Bai nhap',
+      status: 'Bản nháp',
+      cat: 'Tin',
+    });
+    await setDoc(doc(db, 'erp_approvals', 'apr-1'), {
+      id: 'apr-1',
+      title: 'To trinh mau',
+      status: 'Chờ phê duyệt',
+      dept: 'Kinh doanh',
+      requester: 'Nhan vien',
     });
     await setDoc(doc(db, 'erp_warranty_tickets', 'wt-1'), {
       id: 'wt-1',
@@ -351,6 +389,60 @@ async function main() {
       profileId: 'usr-ketoan',
       email: 'Ketoan@mig.com.vn',
     })
+  );
+
+  const cmsDraft = {
+    id: 'cms-new',
+    title: 'Bai moi',
+    cat: 'Tin',
+    status: 'Bản nháp',
+    date: '01/11/2026',
+  };
+  const unverified = testEnv.authenticatedContext('plain-1', {
+    email: 'plain@mig.com.vn',
+    email_verified: false,
+  }).firestore();
+  await expectAllow('sales staff creates cms draft', setDoc(doc(staff, 'erp_cms_posts', 'cms-new'), cmsDraft));
+  await expectAllow('verified hr creates cms draft', setDoc(doc(hr, 'erp_cms_posts', 'cms-hr'), { ...cmsDraft, id: 'cms-hr' }));
+  await expectDeny(
+    'hr cannot publish cms',
+    updateDoc(doc(hr, 'erp_cms_posts', 'cms-hr'), { status: 'Đã xuất bản' })
+  );
+  await expectDeny('guest cannot create cms post', setDoc(doc(guest, 'erp_cms_posts', 'cms-guest'), { ...cmsDraft, id: 'cms-guest' }));
+  await expectDeny(
+    'unverified user cannot create cms post',
+    setDoc(doc(unverified, 'erp_cms_posts', 'cms-plain'), { ...cmsDraft, id: 'cms-plain' })
+  );
+  await expectDeny(
+    'sales staff cannot publish cms',
+    updateDoc(doc(staff, 'erp_cms_posts', 'cms-new'), { status: 'Đã xuất bản' })
+  );
+  await expectAllow(
+    'admin publishes cms',
+    updateDoc(doc(claimAdmin, 'erp_cms_posts', 'cms-new'), { status: 'Đã xuất bản' })
+  );
+  await expectAllow('guest reads published cms', getDoc(doc(guest, 'erp_cms_posts', 'cms-pub')));
+  await expectDeny('guest reads cms draft', getDoc(doc(guest, 'erp_cms_posts', 'cms-draft')));
+  await expectAllow('signed-in reads cms draft', getDoc(doc(staff, 'erp_cms_posts', 'cms-draft')));
+  await expectAllow(
+    'staff submits approval',
+    setDoc(doc(staff, 'erp_approvals', 'apr-new'), {
+      id: 'apr-new',
+      title: 'Trinh duyet bao gia',
+      status: 'Chờ phê duyệt',
+      dept: 'Kinh doanh',
+      requester: 'Nhan vien',
+      sourceType: 'erp_quotes',
+      sourceId: 'q-1',
+    })
+  );
+  await expectDeny(
+    'staff cannot approve',
+    updateDoc(doc(staff, 'erp_approvals', 'apr-1'), { status: 'Đã phê duyệt' })
+  );
+  await expectAllow(
+    'admin decides approval',
+    updateDoc(doc(claimAdmin, 'erp_approvals', 'apr-1'), { status: 'Đã phê duyệt' })
   );
 
   await expectDeny('guest delete contract', deleteDoc(doc(guest, 'erp_contracts', 'ct-1')));

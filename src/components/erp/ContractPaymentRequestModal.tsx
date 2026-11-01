@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { ERPContract, ContractPaymentRequest } from '../../types/erp';
+import { useERP } from '../../context/ERPContext';
+import { ERPContract, ContractPaymentRequest, ERPPayment } from '../../types/erp';
 import {
   COMPANY_CONFIG,
   getCompanyProfile,
@@ -61,6 +62,7 @@ export const ContractPaymentRequestModal: React.FC<ContractPaymentRequestModalPr
     `Hợp đồng kinh tế số ${contract.code}; Biên bản nghiệm thu bàn giao thiết bị; Hóa đơn GTGT điện tử.`
   );
   const [saving, setSaving] = useState(false);
+  const { upsertPayment } = useERP();
 
   if (!isOpen) return null;
 
@@ -105,6 +107,27 @@ export const ContractPaymentRequestModal: React.FC<ContractPaymentRequestModalPr
       };
 
       await onSaveContract(updatedContract);
+      const linkedReceipt: ERPPayment = {
+        id: `pay-${newPR.id}`,
+        code: `PT-${newPR.code}`.slice(0, 64),
+        date: newPR.date,
+        dueDate: newPR.dueDate,
+        contractId: contract.id,
+        contractCode: contract.code,
+        customerId: contract.customerId,
+        partnerName: contract.partnerName,
+        amount: newPR.requestedAmount,
+        method: 'Chuyển khoản Ngân hàng',
+        milestone: newPR.milestoneName,
+        paymentRequestId: newPR.id,
+        paymentRequestCode: newPR.code,
+        note: `Phiếu thu gắn đề nghị ${newPR.code} (Chờ Kế toán xác nhận thực thu)`,
+        entity: contract.entity,
+        status: 'REQUESTED',
+        accountingStatus: 'PENDING_ACCOUNTING',
+        updatedAt: new Date().toISOString()
+      };
+      await upsertPayment(linkedReceipt);
       setSelectedPR(newPR);
       setIsCreating(false);
     } finally {

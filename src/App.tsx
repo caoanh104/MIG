@@ -27,7 +27,8 @@ function AppContent() {
     getPublicSigningUrl,
     activeAssetVerifyId,
     closeAssetQrVerify,
-    getPublicAssetQrUrl
+    getPublicAssetQrUrl,
+    approvals: liveApprovals
   } = useERP();
 
   const [activeView, setActiveView] = useState<ViewMode>(() =>
@@ -105,7 +106,7 @@ function AppContent() {
     showToast(`Hồ sơ ${id} đã được trả lại / từ chối phê duyệt.`, 'error');
   };
 
-  const pendingApprovalsCount = approvals.filter(a => a.status === 'PENDING').length;
+  const pendingApprovalsCount = liveApprovals.filter((a) => a.status === 'Chờ phê duyệt').length;
 
   // 1. Public Online 2-Party Signing Portal
   if (activeSigningTarget) {

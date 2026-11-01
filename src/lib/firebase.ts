@@ -457,6 +457,49 @@ export async function saveErpDocumentsBatch<T extends { id: string }>(
   }
 }
 
+/**
+ * Ghi nhiều collection trong một batch. Ném lỗi nếu commit thất bại — caller không được cập nhật state trước đó.
+ */
+export async function commitErpWrites(
+  records: { collectionName: string; data: { id: string } }[]
+): Promise<void> {
+  if (!records.length) return;
+  const path = records.map((r) => `${r.collectionName}/${r.data.id}`).join(',');
+  try {
+    await withFirestoreRetry(async () => {
+      const batch = writeBatch(db);
+      const nowIso = new Date().toISOString();
+      for (const record of records) {
+        const docId = sanitizeDocId(record.data.id);
+        const copy: Record<string, unknown> = {
+          ...(record.data as unknown as Record<string, unknown>),
+          id: docId
+        };
+        delete copy.signToken;
+        delete copy.verifyToken;
+        const sanitized = sanitizeErpPayload(copy);
+        const cleanData = JSON.parse(
+          JSON.stringify({
+            ...sanitized,
+            id: docId,
+            updatedAt: nowIso
+          })
+        ) as Record<string, unknown>;
+        if (record.collectionName === 'erp_quotes' || record.collectionName === 'erp_contracts') {
+          cleanData.signToken = deleteField();
+        }
+        if (record.collectionName === 'erp_assets') {
+          cleanData.verifyToken = deleteField();
+        }
+        batch.set(doc(db, record.collectionName, docId), cleanData, { merge: true });
+      }
+      await batch.commit();
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
 export async function deleteErpDocument(collectionName: string, docId: string): Promise<void> {
   const cleanId = sanitizeDocId(docId);
   const path = `${collectionName}/${cleanId}`;

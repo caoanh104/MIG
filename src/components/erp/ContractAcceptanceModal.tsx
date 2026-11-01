@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useERP } from '../../context/ERPContext';
 import { ERPContract, ContractAcceptance } from '../../types/erp';
 import { COMPANY_CONFIG, generateAutoSignatureDataUrl } from '../../config/company';
 import {
@@ -55,8 +56,18 @@ export const ContractAcceptanceModal: React.FC<ContractAcceptanceModalProps> = (
     'Thiết bị mới 100%, đã vượt qua 11 công đoạn kiểm định FCT/OQC của MIG và kích hoạt bảo hành điện tử theo mã Serial.'
   );
   const [saving, setSaving] = useState(false);
+  const { canSignSeal, currentUser, upsertApproval } = useERP();
 
   if (!isOpen) return null;
+
+  const signLabel = (acc: ContractAcceptance) => {
+    const partyA = Boolean(acc.partyASignature?.signed);
+    const partyB = Boolean(acc.partyBSignature?.signed);
+    if (partyA && partyB) return 'Đã hoàn tất 2 bên';
+    if (partyB && !partyA) return 'Bên B đã ký — chờ khách hàng ký';
+    if (partyA && !partyB) return 'Khách hàng đã ký — chờ TGĐ ký';
+    return 'Chưa ký — đã trình ký';
+  };
 
   const handleCreateBatch = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -83,21 +94,23 @@ export const ContractAcceptanceModal: React.FC<ContractAcceptanceModalProps> = (
         ],
         acceptedValue: Number(acceptedValue) || 0,
         notes,
-        status: 'SIGNED',
-        partyBSignature: {
-          signed: true,
-          signerName: COMPANY_CONFIG.representativeName,
-          signerTitle: COMPANY_CONFIG.representativeTitle,
-          signedAt: new Date().toLocaleString('vi-VN'),
-          signatureDataUrl: generateAutoSignatureDataUrl(
-            COMPANY_CONFIG.representativeName,
-            COMPANY_CONFIG.representativeTitle,
-            true,
-            contract.entity
-          ),
-          method: 'auto',
-          hasRedSeal: true
-        }
+        status: 'PENDING',
+        partyBSignature: canSignSeal
+          ? {
+              signed: true,
+              signerName: COMPANY_CONFIG.representativeName,
+              signerTitle: COMPANY_CONFIG.representativeTitle,
+              signedAt: new Date().toLocaleString('vi-VN'),
+              signatureDataUrl: generateAutoSignatureDataUrl(
+                COMPANY_CONFIG.representativeName,
+                COMPANY_CONFIG.representativeTitle,
+                true,
+                contract.entity
+              ),
+              method: 'auto',
+              hasRedSeal: true
+            }
+          : undefined
       };
 
       const updatedContract: ERPContract = {
@@ -107,6 +120,20 @@ export const ContractAcceptanceModal: React.FC<ContractAcceptanceModalProps> = (
       };
 
       await onSaveContract(updatedContract);
+      if (!canSignSeal) {
+        await upsertApproval({
+          id: `apr-acc-${newAcc.id}`,
+          title: `Trình ký ${newAcc.code} — ${contract.partnerName}`,
+          dept: currentUser?.departmentName || 'Phòng Kinh doanh',
+          requester: currentUser?.fullName || 'Kinh doanh MIG',
+          status: 'Chờ phê duyệt',
+          createdAt: new Date().toLocaleDateString('vi-VN'),
+          sourceType: 'acceptance',
+          sourceId: `${contract.id}/${newAcc.id}`,
+          moduleCode: 'KD06',
+          updatedAt: new Date().toISOString()
+        });
+      }
       setSelectedDoc(newAcc);
       setIsCreating(false);
     } finally {
@@ -201,9 +228,7 @@ export const ContractAcceptanceModal: React.FC<ContractAcceptanceModalProps> = (
                       <span className="font-mono font-bold text-emerald-700 tabular-nums">
                         {acc.acceptedValue.toLocaleString('vi-VN')} đ
                       </span>
-                      <span className="text-slate-500">
-                        {acc.partyASignature?.signed ? '✓ Đã ký đủ 2 bên' : 'Đã ký Bên B (Chờ Bên A)'}
-                      </span>
+                      <span className="text-slate-500">{signLabel(acc)}</span>
                     </div>
                   </div>
                 ))}
@@ -370,7 +395,11 @@ export const ContractAcceptanceModal: React.FC<ContractAcceptanceModalProps> = (
                     disabled={saving}
                     className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-bold shadow-xs"
                   >
-                    {saving ? 'Đang lưu Firestore...' : 'Phát Hành & Ký Số Bên B (MIG)'}
+                    {saving
+                      ? 'Đang lưu Firestore...'
+                      : canSignSeal
+                      ? 'Phát hành và ký số Bên B (TGĐ)'
+                      : 'Lưu chưa ký và trình TGĐ ký'}
                   </button>
                 </div>
               </form>

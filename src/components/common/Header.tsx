@@ -136,6 +136,7 @@ export const Header: React.FC<HeaderProps> = ({
             </button>
           </div>
 
+          {!currentUser && (
           <button
             onClick={onOpenGoogleLogin}
             className="relative overflow-hidden px-4 py-2.5 rounded-xl bg-gradient-to-r from-blue-600 via-indigo-600 to-cyan-600 hover:from-blue-500 hover:to-indigo-500 text-white text-xs font-extrabold flex items-center gap-1.5 shadow-md shadow-blue-500/25 transition-all cursor-pointer"
@@ -144,6 +145,7 @@ export const Header: React.FC<HeaderProps> = ({
             <Lock className="w-3.5 h-3.5 text-amber-300 relative z-10" />
             <span className="relative z-10">Đăng nhập</span>
           </button>
+          )}
 
           {currentUser && (
             <button

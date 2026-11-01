@@ -549,6 +549,8 @@ export interface ERPPayment {
   method: 'Chuyển khoản Ngân hàng' | 'Tiền mặt' | 'Bù trừ công nợ';
   bankRef?: string;
   milestone?: string;
+  paymentRequestId?: string;
+  paymentRequestCode?: string;
   note: string;
   collector?: string;
   paymentType?: 'DEPOSIT' | 'INSTALLMENT' | 'FINAL_SETTLEMENT' | 'REFUND' | 'ADJUSTMENT';
@@ -955,6 +957,9 @@ export interface ERPApprovalRequest {
   approvedBy?: string;
   approvedAt?: string;
   createdAt: string;
+  sourceType?: string;
+  sourceId?: string;
+  moduleCode?: string;
   updatedAt: string;
 }
 
@@ -962,7 +967,7 @@ export interface ERPCmsPost {
   id: string;
   title: string;
   cat: string;
-  status: 'Đã xuất bản' | 'Bản nháp';
+  status: 'Đã xuất bản' | 'Bản nháp' | 'Chờ duyệt' | 'PUBLISHED';
   date: string;
   summary?: string;
   updatedAt: string;

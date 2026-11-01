@@ -119,24 +119,56 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
   const [activeAngle, setActiveAngle] = useState<ExecutiveAngle>('ALL_360');
   const [chartEntityFilter, setChartEntityFilter] = useState<'ALL' | 'MIG' | 'MVN' | 'MSG'>('ALL');
 
-  // --- Computed Real-Time Enterprise Metrics ---
-  const totalPipelineValue = leads.reduce((sum, l) => sum + (l.estimatedValue || 0), 0);
-  const totalQuoteValue = quotes.reduce((sum, q) => sum + (q.totalAmount || 0), 0);
-  const totalContractValue = contracts.reduce((sum, c) => sum + (c.value || 0), 0);
-  const totalPaidValue = contracts.reduce((sum, c) => sum + (c.paidAmount || 0), 0);
-  const totalReceivableValue = contracts.reduce(
-    (sum, c) => sum + Math.max(0, (c.value || 0) - (c.paidAmount || 0)),
-    0
+  const deptCode = currentUser?.departmentCode;
+  const seeGroupFinance = Boolean(
+    isSupremeAdmin ||
+      deptCode === 'BAN_TONG_GIAM_DOC' ||
+      deptCode === 'PHONG_TAI_CHINH_KE_TOAN'
   );
-  const totalExpenseValue = expenses.reduce((sum, e) => sum + (e.amount || 0), 0);
-  const totalReceiptsCount = payments.length;
+  const seeCommercial = seeGroupFinance || deptCode === 'PHONG_KINH_DOANH';
+  const scopedEntity =
+    seeGroupFinance
+      ? selectedEntity
+      : currentUser?.entity && currentUser.entity !== 'ALL'
+      ? currentUser.entity
+      : 'MIG';
+  const inScope = <T extends { entity?: string }>(items: T[]) => {
+    if (seeGroupFinance && selectedEntity === 'ALL') return items;
+    return items.filter((item) => item.entity === scopedEntity);
+  };
+  const scopedLeads = inScope(leads);
+  const scopedQuotes = inScope(quotes);
+  const scopedContracts = inScope(contracts);
+  const scopedPayments = inScope(payments);
 
-  // Closed-loop legal document counts across all contracts
-  const totalAnnexes = contracts.reduce((s, c) => s + (c.annexes?.length || 0), 0);
-  const totalAcceptances = contracts.reduce((s, c) => s + (c.acceptances?.length || 0), 0);
-  const totalPaymentRequests = contracts.reduce((s, c) => s + (c.paymentRequests?.length || 0), 0);
-  const totalLiquidations = contracts.reduce((s, c) => s + (c.liquidation ? 1 : 0), 0);
-  const fullySignedContracts = contracts.filter(
+  // --- Computed Real-Time Enterprise Metrics ---
+  const totalPipelineValue = seeCommercial
+    ? scopedLeads.reduce((sum, l) => sum + (l.estimatedValue || 0), 0)
+    : 0;
+  const totalQuoteValue = seeCommercial
+    ? scopedQuotes.reduce((sum, q) => sum + (q.totalAmount || 0), 0)
+    : 0;
+  const totalContractValue = seeCommercial
+    ? scopedContracts.reduce((sum, c) => sum + (c.value || 0), 0)
+    : 0;
+  const totalPaidValue = seeCommercial
+    ? scopedContracts.reduce((sum, c) => sum + (c.paidAmount || 0), 0)
+    : 0;
+  const totalReceivableValue = seeCommercial
+    ? scopedContracts.reduce(
+        (sum, c) => sum + Math.max(0, (c.value || 0) - (c.paidAmount || 0)),
+        0
+      )
+    : 0;
+  const totalExpenseValue = expenses.reduce((sum, e) => sum + (e.amount || 0), 0);
+  const totalReceiptsCount = seeCommercial ? scopedPayments.length : 0;
+
+  // Closed-loop legal document counts across the caller's scope
+  const totalAnnexes = scopedContracts.reduce((s, c) => s + (c.annexes?.length || 0), 0);
+  const totalAcceptances = scopedContracts.reduce((s, c) => s + (c.acceptances?.length || 0), 0);
+  const totalPaymentRequests = scopedContracts.reduce((s, c) => s + (c.paymentRequests?.length || 0), 0);
+  const totalLiquidations = scopedContracts.reduce((s, c) => s + (c.liquidation ? 1 : 0), 0);
+  const fullySignedContracts = scopedContracts.filter(
     c => Boolean(c.partyASignature?.signatureDataUrl) && Boolean(c.partyBSignature?.signatureDataUrl)
   ).length;
 
@@ -401,7 +433,7 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
             </div>
             <div className="flex items-end justify-between gap-2">
               <div className="text-xl font-black font-mono text-white">
-                {formatBillion(consolidatedRevenue2025)}
+                {seeGroupFinance ? formatBillion(consolidatedRevenue2025) : '—'}
               </div>
               <svg className="w-14 h-6 text-emerald-400 shrink-0" viewBox="0 0 56 24" fill="none">
                 <path d="M2 20L14 16L26 12L38 8L54 2" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
@@ -409,7 +441,7 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
               </svg>
             </div>
             <div className="mt-1.5 flex items-center justify-between text-[11px] text-slate-400">
-              <span>LN Ròng: {formatBillion(consolidatedNetProfit2025)}</span>
+              <span>{seeGroupFinance ? `LN Ròng: ${formatBillion(consolidatedNetProfit2025)}` : 'Ngoài phạm vi phòng ban'}</span>
               <span className="text-emerald-400 font-bold">+77,7%</span>
             </div>
           </div>
@@ -425,7 +457,7 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
             </div>
             <div className="flex items-end justify-between gap-2">
               <div className="text-xl font-black font-mono text-white">
-                {formatBillion(totalContractValue)}
+                {seeCommercial ? formatBillion(totalContractValue) : '—'}
               </div>
               <svg className="w-14 h-6 text-indigo-400 shrink-0" viewBox="0 0 56 24" fill="none">
                 <path d="M2 19L15 14L28 15L41 7L54 3" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
@@ -433,8 +465,8 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
               </svg>
             </div>
             <div className="mt-1.5 flex items-center justify-between text-[11px] text-slate-400">
-              <span>{contracts.length} HĐ • {quotes.length} Báo giá</span>
-              <span className="text-indigo-300 font-bold">{leads.length} Cơ hội</span>
+              <span>{seeCommercial ? `${scopedContracts.length} HĐ • ${scopedQuotes.length} Báo giá` : 'Không hiện doanh số'}</span>
+              <span className="text-indigo-300 font-bold">{seeCommercial ? `${scopedLeads.length} Cơ hội` : ''}</span>
             </div>
           </div>
 
@@ -986,7 +1018,7 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
           } gap-6`}
         >
           {/* GÓC ĐỘ 1: TÀI CHÍNH, DÒNG TIỀN & HỆ SINH THÁI 3 PHÁP NHÂN (MIG - MVN - MSG) */}
-          {showSection('FINANCE_ENTITIES') && (
+          {seeGroupFinance && showSection('FINANCE_ENTITIES') && (
             <div
               className={`${
                 activeAngle === 'ALL_360' ? 'xl:col-span-6' : ''
