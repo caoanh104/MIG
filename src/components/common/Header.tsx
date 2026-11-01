@@ -106,7 +106,8 @@ export const Header: React.FC<HeaderProps> = ({
               >
                 {canSelectAllEntities && <option value="ALL">Toàn Tập Đoàn (ALL)</option>}
                 <option value="MIG">MIG JSC</option>
-                <option value="GFI">GFI Co., Ltd</option>
+                <option value="MVN">Meritronics Việt Nam</option>
+                <option value="MSG">Meritronics Sài Gòn</option>
               </select>
             )}
 

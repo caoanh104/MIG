@@ -1,209 +1,366 @@
-import {
-  assertFails,
-  assertSucceeds,
-  initializeTestEnvironment,
-  RulesTestEnvironment,
-} from '@firebase/rules-unit-testing';
-import { doc, getDoc, setDoc, updateDoc, deleteDoc } from 'firebase/firestore';
-import { readFileSync } from 'fs';
-import { beforeAll, afterAll, beforeEach, describe, it } from 'vitest';
+/**
+ * Chạy: npm run test:rules
+ * Cần firebase-tools và @firebase/rules-unit-testing (devDependency).
+ */
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { initializeTestEnvironment, type RulesTestEnvironment } from '@firebase/rules-unit-testing';
+import { doc, getDoc, setDoc, updateDoc, deleteDoc, collection, getDocs, query, limit } from 'firebase/firestore';
 
-let testEnv: RulesTestEnvironment;
+const TOKEN = 'st_0123456789abcdef0123456789abcdef0123456789abcdef';
 
-beforeAll(async () => {
-  testEnv = await initializeTestEnvironment({
-    projectId: 'mig-enterprise-security-test',
+async function main() {
+  const testEnv: RulesTestEnvironment = await initializeTestEnvironment({
+    projectId: 'demo-mig-rules',
     firestore: {
       rules: readFileSync('firestore.rules', 'utf8'),
+      host: '127.0.0.1',
+      port: 8080,
     },
   });
-});
 
-afterAll(async () => {
-  if (testEnv) {
-    await testEnv.cleanup();
-  }
-});
+  const expectDeny = async (name: string, promise: Promise<unknown>) => {
+    try {
+      await promise;
+      throw new Error(`EXPECTED DENY: ${name}`);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (message.startsWith('EXPECTED DENY')) throw error;
+    }
+  };
+  const expectAllow = async (name: string, promise: Promise<unknown>) => {
+    try {
+      await promise;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      throw new Error(`EXPECTED ALLOW: ${name}\n${message}`);
+    }
+  };
 
-beforeEach(async () => {
-  if (testEnv) {
-    await testEnv.clearFirestore();
-  }
-});
+  await testEnv.clearFirestore();
 
-describe('MIG Enterprise Firestore Security Rules', () => {
-  it('forbids client from creating or updating /admins/{uid}', async () => {
-    const staffDb = testEnv.authenticatedContext('staff-1').firestore();
-    await assertFails(
-      setDoc(doc(staffDb, 'admins/staff-1'), {
-        role: 'SUPREME_ADMIN',
-      })
-    );
-  });
+  const guest = testEnv.unauthenticatedContext().firestore();
+  const staff = testEnv.authenticatedContext('staff-1', {
+    email: 'staff@mig.com.vn',
+    email_verified: true,
+  }).firestore();
+  const claimAdmin = testEnv.authenticatedContext('boss-1', {
+    email: 'owner@mig.com.vn',
+    email_verified: true,
+    admin: true,
+  }).firestore();
+  const legacyEmail = testEnv.authenticatedContext('legacy-1', {
+    email: 'admin@mig.com.vn',
+    email_verified: true,
+  }).firestore();
+  const accounting = testEnv.authenticatedContext('acc-other', {
+    email: 'ketoan@mig.com.vn',
+    email_verified: true,
+  }).firestore();
+  const sealer = testEnv.authenticatedContext('seal-other', {
+    email: 'giamdoc@mig.com.vn',
+    email_verified: true,
+  }).firestore();
 
-  it('denies unauthenticated users and non-admin staff from creating erp_users or escalating role', async () => {
-    await testEnv.withSecurityRulesDisabled(async (ctx) => {
-      await setDoc(doc(ctx.firestore(), 'admins/admin-uid'), { role: 'SUPREME_ADMIN' });
-      await setDoc(doc(ctx.firestore(), 'erp_users/staff-1'), {
-        id: 'staff-1',
-        fullName: 'Staff One',
-        email: 'staff1@mig.com.vn',
-        departmentCode: 'PHONG_KINH_DOANH',
-        roleCode: 'NV_KINH_DOANH',
-        role: 'STAFF',
-        canSignSeal: false,
-      });
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await setDoc(doc(db, 'erp_users', 'staff-1'), {
+      id: 'staff-1',
+      fullName: 'Nhan vien',
+      email: 'staff@mig.com.vn',
+      departmentCode: 'PHONG_KINH_DOANH',
+      roleCode: 'STAFF',
+      role: 'STAFF',
+      status: 'ACTIVE',
     });
-
-    const unauthDb = testEnv.unauthenticatedContext().firestore();
-    const staffDb = testEnv.authenticatedContext('staff-1').firestore();
-    const adminDb = testEnv.authenticatedContext('admin-uid').firestore();
-
-    await assertFails(getDoc(doc(unauthDb, 'erp_users/staff-1')));
-
-    // Non-admin cannot create a new user
-    await assertFails(
-      setDoc(doc(staffDb, 'erp_users/new-user'), {
-        id: 'new-user',
-        fullName: 'New User',
-        email: 'new@mig.com.vn',
-        departmentCode: 'PHONG_KINH_DOANH',
-        roleCode: 'NV_KINH_DOANH',
-      })
-    );
-
-    // Non-admin cannot escalate own role or canSignSeal
-    await assertFails(
-      updateDoc(doc(staffDb, 'erp_users/staff-1'), {
-        role: 'DIRECTOR',
-        canSignSeal: true,
-      })
-    );
-
-    // Admin can create a valid user without password field
-    await assertSucceeds(
-      setDoc(doc(adminDb, 'erp_users/new-user'), {
-        id: 'new-user',
-        fullName: 'New User',
-        email: 'new@mig.com.vn',
-        departmentCode: 'PHONG_KINH_DOANH',
-        roleCode: 'NV_KINH_DOANH',
-      })
-    );
-  });
-
-  it('denies public get on erp_quotes and allows external Party A signing only with valid capability token in erp_signing_tokens', async () => {
-    const validToken = 'st_0123456789abcdef0123456789abcdef0123456789abcdef';
-    await testEnv.withSecurityRulesDisabled(async (ctx) => {
-      await setDoc(doc(ctx.firestore(), 'erp_quotes/q-1'), {
-        id: 'q-1',
-        code: 'BG-2026-001',
-        customerName: 'Công ty Khách Hàng',
-        subtotal: 10000000,
-        taxAmount: 800000,
-        totalAmount: 10800000,
-        status: 'SENT',
-      });
-      await setDoc(doc(ctx.firestore(), `erp_signing_tokens/${validToken}`), {
-        token: validToken,
-        docId: 'q-1',
-        docType: 'QUOTE',
-        status: 'ACTIVE',
-      });
+    await setDoc(doc(db, 'erp_users', 'other-1'), {
+      id: 'other-1',
+      fullName: 'Nguoi khac',
+      email: 'other@mig.com.vn',
+      role: 'STAFF',
+      roleCode: 'STAFF',
+      departmentCode: 'PHONG_KINH_DOANH',
+      status: 'ACTIVE',
     });
-
-    const unauthDb = testEnv.unauthenticatedContext().firestore();
-
-    // Unauthenticated direct get on erp_quotes is denied
-    await assertFails(getDoc(doc(unauthDb, 'erp_quotes/q-1')));
-
-    // Unauthenticated get on active capability token is allowed
-    await assertSucceeds(getDoc(doc(unauthDb, `erp_signing_tokens/${validToken}`)));
-
-    // Fails when wrong signToken is provided
-    await assertFails(
-      updateDoc(doc(unauthDb, 'erp_quotes/q-1'), {
-        signToken: 'wrong_token_value_1234567890',
-        partyASignature: { signed: true, signerName: 'Khách A' },
-        status: 'PARTIALLY_SIGNED',
-        updatedAt: '2026-10-31T10:00:00Z',
-      })
-    );
-
-    // Fails when external visitor tries to alter totalAmount
-    await assertFails(
-      updateDoc(doc(unauthDb, 'erp_quotes/q-1'), {
-        signToken: validToken,
-        totalAmount: 1000,
-        partyASignature: { signed: true, signerName: 'Khách A' },
-        status: 'PARTIALLY_SIGNED',
-        updatedAt: '2026-10-31T10:00:00Z',
-      })
-    );
-
-    // Succeeds when valid capability token is presented and only Party A fields change
-    await assertSucceeds(
-      updateDoc(doc(unauthDb, 'erp_quotes/q-1'), {
-        signToken: validToken,
-        partyASignature: { signed: true, signerName: 'Khách A' },
-        status: 'PARTIALLY_SIGNED',
-        updatedAt: '2026-10-31T10:00:00Z',
-      })
-    );
-  });
-
-  it('enforces canSignSeal for Party B signature and isAccountingOrAdmin for paidAmount', async () => {
-    await testEnv.withSecurityRulesDisabled(async (ctx) => {
-      await setDoc(doc(ctx.firestore(), 'erp_users/sales-1'), {
-        id: 'sales-1',
-        fullName: 'Sales Staff',
-        email: 'sales@mig.com.vn',
-        departmentCode: 'PHONG_KINH_DOANH',
-        roleCode: 'NV_KINH_DOANH',
-        role: 'STAFF',
-        canSignSeal: false,
-      });
-      await setDoc(doc(ctx.firestore(), 'erp_users/acct-1'), {
-        id: 'acct-1',
-        fullName: 'Chief Accountant',
-        email: 'acct@mig.com.vn',
-        departmentCode: 'PHONG_TAI_CHINH_KE_TOAN',
-        roleCode: 'KE_TOAN_TRUONG',
-        role: 'ACCOUNTING',
-        canSignSeal: false,
-      });
-      await setDoc(doc(ctx.firestore(), 'erp_contracts/ct-1'), {
-        id: 'ct-1',
-        code: 'HĐ-2026-001',
-        customerName: 'Khách Hàng B2B',
-        totalAmount: 50000000,
-        paidAmount: 0,
-        status: 'PENDING_SEAL',
-      });
+    await setDoc(doc(db, 'erp_users', 'norole-1'), {
+      id: 'norole-1',
+      fullName: 'Thieu role',
+      email: 'staff@mig.com.vn',
+      status: 'ACTIVE',
     });
-
-    const salesDb = testEnv.authenticatedContext('sales-1').firestore();
-    const acctDb = testEnv.authenticatedContext('acct-1').firestore();
-
-    // Sales without canSignSeal cannot sign Party B
-    await assertFails(
-      updateDoc(doc(salesDb, 'erp_contracts/ct-1'), {
-        partyBSignature: { signed: true, signerName: 'Sales Staff' },
-      })
-    );
-
-    // Sales cannot modify paidAmount
-    await assertFails(
-      updateDoc(doc(salesDb, 'erp_contracts/ct-1'), {
-        paidAmount: 25000000,
-      })
-    );
-
-    // Accounting can modify paidAmount
-    await assertSucceeds(
-      updateDoc(doc(acctDb, 'erp_contracts/ct-1'), {
-        paidAmount: 25000000,
-      })
-    );
+    await setDoc(doc(db, 'erp_users', 'usr-ketoan'), {
+      id: 'usr-ketoan',
+      fullName: 'Ke toan',
+      email: 'ketoan@mig.com.vn',
+      departmentCode: 'PHONG_TAI_CHINH_KE_TOAN',
+      role: 'STAFF',
+      roleCode: 'STAFF',
+      status: 'ACTIVE',
+    });
+    await setDoc(doc(db, 'erp_user_by_email', 'ketoan@mig.com.vn'), {
+      profileId: 'usr-ketoan',
+      email: 'ketoan@mig.com.vn',
+    });
+    await setDoc(doc(db, 'erp_users', 'usr-seal'), {
+      id: 'usr-seal',
+      fullName: 'Giam doc',
+      email: 'giamdoc@mig.com.vn',
+      departmentCode: 'PHONG_KINH_DOANH',
+      role: 'STAFF',
+      roleCode: 'STAFF',
+      canSignSeal: true,
+      status: 'ACTIVE',
+    });
+    await setDoc(doc(db, 'erp_user_by_email', 'giamdoc@mig.com.vn'), {
+      profileId: 'usr-seal',
+      email: 'giamdoc@mig.com.vn',
+    });
+    await setDoc(doc(db, 'erp_quotes', 'q-1'), {
+      id: 'q-1',
+      code: 'BG-01',
+      customerName: 'Khach A',
+      subtotal: 100,
+      taxAmount: 10,
+      totalAmount: 110,
+      status: 'SENT',
+    });
+    await setDoc(doc(db, 'erp_contracts', 'ct-1'), {
+      id: 'ct-1',
+      code: 'HD-01',
+      customerName: 'Khach A',
+      subtotal: 100,
+      taxAmount: 10,
+      totalValue: 110,
+      paidAmount: 0,
+      remainingAmount: 110,
+      status: 'pending',
+    });
+    await setDoc(doc(db, 'erp_assets', 'ast-1'), {
+      id: 'ast-1',
+      code: 'TS-01',
+      name: 'May do',
+      holderName: 'Nguyen Van A',
+      holderDept: 'R&D',
+      location: 'Lab 3',
+      purchasePrice: 1000,
+      currentBookValue: 800,
+    });
+    await setDoc(doc(db, 'erp_signing_secrets', 'q-1'), {
+      id: 'q-1',
+      docId: 'q-1',
+      docType: 'quote',
+      token: TOKEN,
+      status: 'ACTIVE',
+    });
+    await setDoc(doc(db, 'erp_signing_tokens', TOKEN), {
+      id: TOKEN,
+      token: TOKEN,
+      docId: 'q-1',
+      docType: 'quote',
+      status: 'ACTIVE',
+      payload: { id: 'q-1', customerName: 'Khach A' },
+    });
+    await setDoc(doc(db, 'erp_warranty_tickets', 'wt-1'), {
+      id: 'wt-1',
+      ticketCode: 'BH-1',
+      serialNumber: 'SN-1',
+      customerName: 'Khach',
+      issueDescription: 'Loi',
+    });
   });
+
+  await expectDeny('guest create admins', setDoc(doc(guest, 'admins', 'guest'), { role: 'SUPREME_ADMIN' }));
+  await expectDeny('staff create admins', setDoc(doc(staff, 'admins', 'staff-1'), { id: 'staff-1', role: 'SUPREME_ADMIN' }));
+  await expectDeny('claim admin write admins', setDoc(doc(claimAdmin, 'admins', 'boss-1'), { id: 'boss-1', role: 'SUPREME_ADMIN' }));
+
+  await expectDeny('guest get quote', getDoc(doc(guest, 'erp_quotes', 'q-1')));
+  await expectDeny('guest get contract', getDoc(doc(guest, 'erp_contracts', 'ct-1')));
+  await expectDeny('guest get asset', getDoc(doc(guest, 'erp_assets', 'ast-1')));
+  await expectDeny('guest get warranty', getDoc(doc(guest, 'erp_warranty_tickets', 'wt-1')));
+  await expectAllow('guest get active token', getDoc(doc(guest, 'erp_signing_tokens', TOKEN)));
+  await expectDeny('guest list tokens', getDocs(query(collection(guest, 'erp_signing_tokens'), limit(10))));
+  await expectDeny('guest get secret', getDoc(doc(guest, 'erp_signing_secrets', 'q-1')));
+  await expectDeny('staff list secrets', getDocs(query(collection(staff, 'erp_signing_secrets'), limit(10))));
+  await expectAllow('staff get secret by id', getDoc(doc(staff, 'erp_signing_secrets', 'q-1')));
+  await expectDeny(
+    'guest update token payload',
+    updateDoc(doc(guest, 'erp_signing_tokens', TOKEN), {
+      payload: { id: 'q-1', customerName: 'HACKED' },
+      updatedAt: 'now',
+    })
+  );
+
+  await expectDeny(
+    'staff self role',
+    updateDoc(doc(staff, 'erp_users', 'staff-1'), { role: 'SUPREME_ADMIN', roleCode: 'SUPREME_ADMIN' })
+  );
+  await expectDeny(
+    'staff edit other role',
+    updateDoc(doc(staff, 'erp_users', 'other-1'), { role: 'SUPREME_ADMIN' })
+  );
+  await expectDeny(
+    'staff add role when absent',
+    updateDoc(doc(staff, 'erp_users', 'norole-1'), { role: 'SUPREME_ADMIN', roleCode: 'SUPREME_ADMIN' })
+  );
+  await expectDeny(
+    'staff add canSignSeal when absent',
+    updateDoc(doc(staff, 'erp_users', 'staff-1'), { canSignSeal: true })
+  );
+  await expectAllow('staff rename self', updateDoc(doc(staff, 'erp_users', 'staff-1'), { fullName: 'Ten moi' }));
+
+  await expectDeny('staff paidAmount', updateDoc(doc(staff, 'erp_contracts', 'ct-1'), { paidAmount: 999 }));
+  await expectDeny('legacy email paidAmount', updateDoc(doc(legacyEmail, 'erp_contracts', 'ct-1'), { paidAmount: 999 }));
+  await expectDeny(
+    'legacy email party B',
+    updateDoc(doc(legacyEmail, 'erp_quotes', 'q-1'), { partyBSignature: { signed: true }, updatedAt: 't' })
+  );
+  await expectAllow('usr-* accounting paidAmount', updateDoc(doc(accounting, 'erp_contracts', 'ct-1'), { paidAmount: 40 }));
+  await expectAllow('claim admin paidAmount', updateDoc(doc(claimAdmin, 'erp_contracts', 'ct-1'), { paidAmount: 50 }));
+
+  await expectDeny(
+    'staff party B',
+    updateDoc(doc(staff, 'erp_quotes', 'q-1'), { partyBSignature: { signed: true }, updatedAt: 't' })
+  );
+  await expectAllow(
+    'usr-* seal signer party B',
+    updateDoc(doc(sealer, 'erp_quotes', 'q-1'), { partyBSignature: { signed: true, signerName: 'GD' }, updatedAt: 't2' })
+  );
+
+  const partyASignature = { signed: true, signerName: 'Khach A' };
+  await expectDeny(
+    'guest quote update with signToken and no proof',
+    updateDoc(doc(guest, 'erp_quotes', 'q-1'), {
+      signToken: TOKEN,
+      partyASignature,
+      status: 'ACCEPTED',
+      updatedAt: 'now',
+    })
+  );
+  await expectDeny(
+    'guest proof wrong token',
+    setDoc(doc(guest, 'erp_party_a_proofs', 'q-1'), {
+      token: 'st_wrong_token_value_000000',
+      docId: 'q-1',
+      partyASignature,
+      status: 'ACCEPTED',
+      updatedAt: 'now',
+    })
+  );
+  await expectAllow(
+    'guest proof valid token',
+    setDoc(doc(guest, 'erp_party_a_proofs', 'q-1'), {
+      token: TOKEN,
+      docId: 'q-1',
+      partyASignature,
+      status: 'ACCEPTED',
+      updatedAt: 'now',
+    })
+  );
+  await expectAllow(
+    'guest party A without storing signToken',
+    updateDoc(doc(guest, 'erp_quotes', 'q-1'), {
+      partyASignature,
+      status: 'ACCEPTED',
+      updatedAt: 'now',
+    })
+  );
+  const signed = await getDoc(doc(staff, 'erp_quotes', 'q-1'));
+  assert.equal(signed.exists(), true);
+  assert.equal(signed.data()?.signToken, undefined);
+  assert.equal(signed.data()?.status, 'ACCEPTED');
+  await expectAllow(
+    'staff internal update after party A',
+    updateDoc(doc(staff, 'erp_quotes', 'q-1'), { note: 'sua noi bo' })
+  );
+  const after = await getDoc(doc(staff, 'erp_quotes', 'q-1'));
+  assert.equal(after.data()?.note, 'sua noi bo');
+  assert.equal(after.data()?.signToken, undefined);
+
+  await expectAllow(
+    'staff contract note does not need accounting',
+    updateDoc(doc(staff, 'erp_contracts', 'ct-1'), { note: 'ghi chu noi bo' })
+  );
+  const unverifiedAccountant = testEnv.authenticatedContext('unverified-acct', {
+    email: 'ketoan@mig.com.vn',
+    email_verified: false,
+  }).firestore();
+  const mixedCaseAccountant = testEnv.authenticatedContext('mixed-acct', {
+    email: 'Ketoan@mig.com.vn',
+    email_verified: true,
+  }).firestore();
+  await expectDeny(
+    'unverified email cannot use usr-* accounting profile',
+    updateDoc(doc(unverifiedAccountant, 'erp_contracts', 'ct-1'), { paidAmount: 1 })
+  );
+  await expectAllow(
+    'verified mixed-case email matches lowercase index',
+    updateDoc(doc(mixedCaseAccountant, 'erp_contracts', 'ct-1'), { paidAmount: 2 })
+  );
+  await expectDeny(
+    'staff retarget own email index to accountant',
+    setDoc(doc(staff, 'erp_user_by_email', 'staff@mig.com.vn'), {
+      profileId: 'usr-ketoan',
+      email: 'staff@mig.com.vn',
+    })
+  );
+  await expectDeny(
+    'staff overwrite accountant index',
+    setDoc(doc(staff, 'erp_user_by_email', 'ketoan@mig.com.vn'), {
+      profileId: 'usr-staff',
+      email: 'ketoan@mig.com.vn',
+    })
+  );
+  await expectDeny(
+    'staff delete email index',
+    deleteDoc(doc(staff, 'erp_user_by_email', 'ketoan@mig.com.vn'))
+  );
+  await expectDeny(
+    'guest create email index',
+    setDoc(doc(guest, 'erp_user_by_email', 'guest@mig.com.vn'), {
+      profileId: 'usr-ketoan',
+      email: 'guest@mig.com.vn',
+    })
+  );
+  await expectDeny(
+    'staff create privileged usr-* profile',
+    setDoc(doc(staff, 'erp_users', 'usr-evil'), {
+      id: 'usr-evil',
+      email: 'staff@mig.com.vn',
+      fullName: 'Evil',
+      role: 'SUPREME_ADMIN',
+      roleCode: 'SUPREME_ADMIN',
+      departmentCode: 'PHONG_TAI_CHINH_KE_TOAN',
+      canSignSeal: true,
+      status: 'ACTIVE',
+    })
+  );
+  await expectDeny(
+    'staff change accountant email',
+    updateDoc(doc(staff, 'erp_users', 'usr-ketoan'), { email: 'staff@mig.com.vn' })
+  );
+  await expectAllow(
+    'claim admin writes lowercase email index',
+    setDoc(doc(claimAdmin, 'erp_user_by_email', 'ketoan@mig.com.vn'), {
+      profileId: 'usr-ketoan',
+      email: 'ketoan@mig.com.vn',
+    })
+  );
+  await expectDeny(
+    'claim admin mixed-case index key',
+    setDoc(doc(claimAdmin, 'erp_user_by_email', 'Ketoan@mig.com.vn'), {
+      profileId: 'usr-ketoan',
+      email: 'Ketoan@mig.com.vn',
+    })
+  );
+
+  await expectDeny('guest delete contract', deleteDoc(doc(guest, 'erp_contracts', 'ct-1')));
+  await expectDeny('staff delete user', deleteDoc(doc(staff, 'erp_users', 'other-1')));
+
+  await testEnv.cleanup();
+  console.log('firestore.rules.test.ts: all assertions passed');
+}
+
+main().catch((error: unknown) => {
+  console.error(error);
+  process.exit(1);
 });

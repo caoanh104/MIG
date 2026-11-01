@@ -235,17 +235,17 @@ export const AssetQRVerificationPortal: React.FC<AssetQRVerificationPortalProps>
                   <p className="text-slate-400">
                     Chức vụ: {asset.holderPosition || 'Cán bộ chuyên trách'}
                   </p>
+                  <p className="text-slate-400">Phòng ban: {asset.holderDept || asset.department}</p>
+                  <p className="text-slate-400 flex items-center gap-1">
+                    <MapPin className="w-3.5 h-3.5 text-slate-500" /> Vị trí:{' '}
+                    {asset.location || COMPANY_CONFIG.address}
+                  </p>
                 </>
               ) : (
                 <p className="text-sm font-bold text-white">
-                  Đã cấp phát & Quản lý chính hãng bởi {COMPANY_CONFIG.shortName}
+                  Thiết bị chính hãng do {COMPANY_CONFIG.shortName} xác thực
                 </p>
               )}
-              <p className="text-slate-400">Phòng ban: {asset.holderDept || asset.department}</p>
-              <p className="text-slate-400 flex items-center gap-1">
-                <MapPin className="w-3.5 h-3.5 text-slate-500" /> Vị trí:{' '}
-                {asset.location || COMPANY_CONFIG.address}
-              </p>
             </div>
 
             <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
