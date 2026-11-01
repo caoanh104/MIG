@@ -1,4 +1,5 @@
 import { LegalEntityId, SubsystemCode } from './mig';
+import type { ProjectBomLine } from '../utils/projectBom';
 
 export interface DigitalSignatureInfo {
   signed: boolean;
@@ -68,6 +69,7 @@ export interface ERPCustomer {
   leadSource?: string;
   assignedTo?: string;
   tags?: string[];
+  viewerEmails?: string[];
   contacts?: CustomerContact[];
   assignmentHistory?: CustomerAssignmentLog[];
   convertedFromLeadId?: string;
@@ -357,6 +359,7 @@ export interface ContractAcceptance {
   acceptedValue: number;
   notes: string;
   status: 'PENDING' | 'SIGNED';
+  approvalStatus?: 'PENDING' | 'APPROVED' | 'REJECTED';
   partyASignature?: DigitalSignatureInfo;
   partyBSignature?: DigitalSignatureInfo;
 }
@@ -372,7 +375,7 @@ export interface ContractPaymentRequest {
   amountInWords: string;
   supportingDocs: string;
   bankAccountInfo: string;
-  status: 'PENDING' | 'APPROVED' | 'PAID';
+  status: 'PENDING' | 'APPROVED' | 'PAID' | 'REJECTED';
   invoiceRequested?: boolean;
   invoiceNumber?: string;
   partyASignature?: DigitalSignatureInfo;
@@ -404,6 +407,9 @@ export interface ERPContract {
   convertedFromQuoteId?: string;
   opportunityId?: string;
   customerId?: string;
+  customerEmail?: string;
+  viewerEmails?: string[];
+  approvalStatus?: 'PENDING' | 'APPROVED' | 'REJECTED';
   partnerName: string;
   partnerTaxId: string;
   partnerAddress: string;
@@ -516,6 +522,7 @@ export interface ERPDeploymentHandover {
   excludedScope?: string;
   acceptanceCriteria?: string;
   financials?: ERPProjectFinancials;
+  bomLines?: ProjectBomLine[];
   roleAssignments?: ERPProjectRoleMember[];
   contractTasks?: ERPProjectContractTaskKpi[];
   milestones: {
@@ -677,6 +684,8 @@ export interface ERPWarrantyTicket {
   customerId: string;
   customerName: string;
   contractCode: string;
+  customerEmail?: string;
+  viewerEmails?: string[];
   assetType?: 'HARDWARE_DEVICE' | 'SOFTWARE_SYSTEM';
   serialNumber: string; // Links to SAMPLE_SERIAL_DATABASE or contract serials
   productCode?: string;
@@ -802,7 +811,7 @@ export interface ERPExpense {
   method: 'Chuyển khoản Ngân hàng' | 'Tiền mặt';
   note: string;
   approvedBy: string;
-  status: 'APPROVED' | 'PAID' | 'PENDING';
+  status: 'APPROVED' | 'PAID' | 'PENDING' | 'REJECTED';
   entity: 'MIG' | 'MVN' | 'MSG';
   updatedAt: string;
 }
@@ -834,7 +843,7 @@ export interface ERPEmployee {
   email: string;
   joinDate: string;
   skills: string[];
-  status: 'ACTIVE' | 'ON_LEAVE';
+  status: 'ACTIVE' | 'ON_LEAVE' | 'PENDING_APPROVAL' | 'REJECTED';
   updatedAt: string;
 }
 
@@ -849,6 +858,7 @@ export interface AssetAssignmentRecord {
   location: string;
   condition: string;
   purpose: string;
+  approvalStatus?: 'PENDING' | 'APPROVED' | 'REJECTED';
   giverSignature?: DigitalSignatureInfo;
   receiverSignature?: DigitalSignatureInfo;
 }

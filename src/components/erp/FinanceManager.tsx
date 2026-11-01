@@ -4,6 +4,7 @@ import { ERPPayment, ERPExpense } from '../../types/erp';
 import { LegalEntityId } from '../../types/mig';
 import { FINANCIAL_DATA, LEGAL_ENTITIES } from '../../data/migData';
 import { COMPANY_CONFIG, numberToVietnameseWords } from '../../config/company';
+import { buildApprovalRequest } from '../../utils/approvals';
 import {
   DollarSign,
   Plus,
@@ -24,7 +25,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
   selectedEntity,
   onShowToast
 }) => {
-  const { contracts, payments, expenses, addPayment, addExpense, canConfirmAccountingCash } = useERP();
+  const { contracts, payments, expenses, addPayment, addExpense, canConfirmAccountingCash, currentUser, upsertApproval } = useERP();
   const [activeTab, setActiveTab] = useState<'cashflow' | 'debts' | 'audited'>('cashflow');
 
   // Modals for Phiếu thu & Phiếu chi
@@ -41,6 +42,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
   // Expense Form
   const [eCategory, setECategory] = useState<ERPExpense['category']>('Mua linh kiện & BOM');
   const [eRecipient, setERecipient] = useState('Nhà cung cấp Linh kiện / Đối tác gia công');
+  const [eContractCode, setEContractCode] = useState('');
   const [eAmount, setEAmount] = useState<number>(250000000);
   const [eNote, setENote] = useState('Thanh toán chi phí mua vật tư phục vụ sản xuất');
 
@@ -110,19 +112,31 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
       date: new Date().toLocaleDateString('vi-VN'),
       category: eCategory,
       recipient: eRecipient,
+      contractCode: eContractCode || undefined,
       amount: Number(eAmount) || 0,
       method: 'Chuyển khoản Ngân hàng',
       note: eNote,
-      approvedBy: COMPANY_CONFIG.representativeName,
-      status: 'PAID',
+      approvedBy: '',
+      status: 'PENDING',
       entity,
       updatedAt: new Date().toISOString()
     };
 
     await addExpense(newExpense);
+    await upsertApproval(
+      buildApprovalRequest({
+        id: `apr-exp-${newExpense.id}`,
+        title: `Trình duyệt phiếu chi ${newExpense.code} — ${newExpense.recipient}`,
+        dept: currentUser?.departmentName || 'Tài chính',
+        requester: currentUser?.fullName || 'Kế toán',
+        sourceType: 'erp_finance_entries',
+        sourceId: newExpense.id,
+        moduleCode: '15_TAI_CHINH'
+      })
+    );
     setIsExpenseOpen(false);
     onShowToast(
-      `Đã lập Phiếu chi ${newExpense.code} (-${newExpense.amount.toLocaleString('vi-VN')} đ) trên Firestore!`,
+      `Đã lập Phiếu chi ${newExpense.code} và trình duyệt (-${newExpense.amount.toLocaleString('vi-VN')} đ).`,
       'success'
     );
   };
@@ -522,6 +536,21 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
               </button>
             </div>
             <form onSubmit={handleCreateExpense} className="p-5 space-y-3.5 text-xs">
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Hợp đồng / dự án ghi nhận chi phí:</label>
+                <select
+                  value={eContractCode}
+                  onChange={(e) => setEContractCode(e.target.value)}
+                  className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg font-semibold"
+                >
+                  <option value="">Không gắn hợp đồng</option>
+                  {contracts.map((contract) => (
+                    <option key={contract.id} value={contract.code}>
+                      {contract.code} — {contract.partnerName}
+                    </option>
+                  ))}
+                </select>
+              </div>
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">Khoản mục chi:</label>
                 <select

@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { customerCodeSlug } from './src/utils/vietnamese';
 import { readFileSync } from 'node:fs';
 import { initializeTestEnvironment, type RulesTestEnvironment } from '@firebase/rules-unit-testing';
-import { doc, getDoc, setDoc, updateDoc, deleteDoc, collection, getDocs, query, limit } from 'firebase/firestore';
+import { doc, getDoc, setDoc, updateDoc, deleteDoc, collection, getDocs, query, limit, where } from 'firebase/firestore';
 
 const TOKEN = 'st_0123456789abcdef0123456789abcdef0123456789abcdef';
 
@@ -69,6 +69,14 @@ async function main() {
   }).firestore();
   const hr = testEnv.authenticatedContext('hr-1', {
     email: 'hr@mig.com.vn',
+    email_verified: true,
+  }).firestore();
+  const customerA = testEnv.authenticatedContext('cust-a', {
+    email: 'a@khach.vn',
+    email_verified: true,
+  }).firestore();
+  const customerB = testEnv.authenticatedContext('cust-b', {
+    email: 'b@khach.vn',
     email_verified: true,
   }).firestore();
 
@@ -144,6 +152,7 @@ async function main() {
       paidAmount: 0,
       remainingAmount: 110,
       status: 'pending',
+      viewerEmails: [],
     });
     await setDoc(doc(db, 'erp_assets', 'ast-1'), {
       id: 'ast-1',
@@ -198,12 +207,71 @@ async function main() {
       dept: 'Kinh doanh',
       requester: 'Nhan vien',
     });
+    await setDoc(doc(db, 'erp_contracts', 'ct-a'), {
+      id: 'ct-a',
+      code: 'HD-A',
+      customerName: 'Khach A',
+      customerEmail: 'a@khach.vn',
+      viewerEmails: ['a@khach.vn'],
+      subtotal: 10,
+      taxAmount: 1,
+      totalValue: 11,
+      paidAmount: 0,
+      remainingAmount: 11,
+      status: 'pending',
+    });
+    await setDoc(doc(db, 'erp_contracts', 'ct-b'), {
+      id: 'ct-b',
+      code: 'HD-B',
+      customerName: 'Khach B',
+      customerEmail: 'b@khach.vn',
+      viewerEmails: ['b@khach.vn'],
+      subtotal: 10,
+      taxAmount: 1,
+      totalValue: 11,
+      paidAmount: 0,
+      remainingAmount: 11,
+      status: 'pending',
+    });
+    await setDoc(doc(db, 'erp_warranty_tickets', 'wt-a'), {
+      id: 'wt-a',
+      ticketCode: 'BH-A',
+      serialNumber: 'SN-A',
+      customerName: 'Khach A',
+      customerEmail: 'a@khach.vn',
+      viewerEmails: ['a@khach.vn'],
+      issueDescription: 'Loi A',
+    });
+    await setDoc(doc(db, 'erp_warranty_tickets', 'wt-b'), {
+      id: 'wt-b',
+      ticketCode: 'BH-B',
+      serialNumber: 'SN-B',
+      customerName: 'Khach B',
+      customerEmail: 'b@khach.vn',
+      viewerEmails: ['b@khach.vn'],
+      issueDescription: 'Loi B',
+    });
+    await setDoc(doc(db, 'erp_acceptances', 'acc-a'), {
+      id: 'acc-a',
+      code: 'BBNT-A',
+      acceptedValue: 10,
+      customerEmail: 'a@khach.vn',
+      viewerEmails: ['a@khach.vn'],
+    });
+    await setDoc(doc(db, 'erp_acceptances', 'acc-b'), {
+      id: 'acc-b',
+      code: 'BBNT-B',
+      acceptedValue: 10,
+      customerEmail: 'b@khach.vn',
+      viewerEmails: ['b@khach.vn'],
+    });
     await setDoc(doc(db, 'erp_warranty_tickets', 'wt-1'), {
       id: 'wt-1',
       ticketCode: 'BH-1',
       serialNumber: 'SN-1',
       customerName: 'Khach',
       issueDescription: 'Loi',
+      viewerEmails: [],
     });
   });
 
@@ -444,6 +512,24 @@ async function main() {
     'admin decides approval',
     updateDoc(doc(claimAdmin, 'erp_approvals', 'apr-1'), { status: 'Đã phê duyệt' })
   );
+
+  await expectAllow('customer A reads own contract', getDoc(doc(customerA, 'erp_contracts', 'ct-a')));
+  await expectDeny('customer A reads customer B contract', getDoc(doc(customerA, 'erp_contracts', 'ct-b')));
+  await expectDeny('customer B reads customer A contract', getDoc(doc(customerB, 'erp_contracts', 'ct-a')));
+  await expectDeny(
+    'customer A cannot list every contract',
+    getDocs(query(collection(customerA, 'erp_contracts'), limit(10)))
+  );
+  await expectAllow(
+    'customer A lists only own contracts',
+    getDocs(query(collection(customerA, 'erp_contracts'), where('viewerEmails', 'array-contains', 'a@khach.vn'), limit(10)))
+  );
+  await expectAllow('staff still lists contracts', getDocs(query(collection(staff, 'erp_contracts'), limit(10))));
+  await expectAllow('customer A reads own warranty', getDoc(doc(customerA, 'erp_warranty_tickets', 'wt-a')));
+  await expectDeny('customer A reads customer B warranty', getDoc(doc(customerA, 'erp_warranty_tickets', 'wt-b')));
+  await expectAllow('staff still reads warranty', getDoc(doc(staff, 'erp_warranty_tickets', 'wt-1')));
+  await expectAllow('customer A reads own acceptance', getDoc(doc(customerA, 'erp_acceptances', 'acc-a')));
+  await expectDeny('customer A reads customer B acceptance', getDoc(doc(customerA, 'erp_acceptances', 'acc-b')));
 
   await expectDeny('guest delete contract', deleteDoc(doc(guest, 'erp_contracts', 'ct-1')));
   await expectDeny('staff delete user', deleteDoc(doc(staff, 'erp_users', 'other-1')));

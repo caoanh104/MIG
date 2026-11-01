@@ -34,6 +34,16 @@ service cloud.firestore {
       return authEmail().lower();
     }
 
+    function isInternalStaff() {
+      return isAdmin() || hasLinkedProfile() || hasUidProfile();
+    }
+
+    function portalOwns(data) {
+      return isSignedIn() &&
+        emailIsVerified() &&
+        data.viewerEmails.hasAny([request.auth.token.email]);
+    }
+
     function hasEmailIndex() {
       return isSignedIn() &&
         emailIsVerified() &&
@@ -372,7 +382,7 @@ service cloud.firestore {
 
     // Collection: erp_customers
     match /erp_customers/{docId} {
-      allow read: if isSignedIn();
+      allow read: if isInternalStaff() || portalOwns(resource.data);
       allow create: if isSignedIn() && hasValidId(docId) &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('name', 300) &&
@@ -408,7 +418,7 @@ service cloud.firestore {
 
     // Collection: erp_contracts (No public get; paidAmount locked to Accounting/Admin; Party B requires canUserSignSeal)
     match /erp_contracts/{docId} {
-      allow read: if isSignedIn();
+      allow read: if isInternalStaff() || portalOwns(resource.data);
       allow create: if isSignedIn() && hasValidId(docId) &&
         !('signToken' in incoming()) &&
         isValidBoundedString('code', 64) &&
@@ -454,7 +464,7 @@ service cloud.firestore {
 
     // Collection: erp_acceptances
     match /erp_acceptances/{docId} {
-      allow read: if isSignedIn();
+      allow read: if isInternalStaff() || portalOwns(resource.data);
       allow create: if isSignedIn() && hasValidId(docId) &&
         isValidBoundedString('code', 64) &&
         isValidNonNegNumber('acceptedValue');
@@ -698,7 +708,7 @@ service cloud.firestore {
 
     // Collection: erp_warranty_tickets
     match /erp_warranty_tickets/{docId} {
-      allow get, list: if isSignedIn();
+      allow get, list: if isInternalStaff() || portalOwns(resource.data);
       allow create: if hasValidId(docId) &&
         isValidBoundedString('ticketCode', 64) &&
         isValidBoundedString('serialNumber', 100) &&

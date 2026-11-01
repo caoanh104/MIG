@@ -11,6 +11,7 @@ import {
 } from '../../utils/wordExportUtils';
 import { printHtmlDocument } from '../../utils/printUtils';
 import { generateQrSvg } from '../../utils/qrCode';
+import { buildApprovalRequest } from '../../utils/approvals';
 import {
   QrCode,
   Printer,
@@ -58,6 +59,9 @@ export const AssetManager: React.FC<AssetManagerProps> = ({
     assets,
     userAccounts,
     upsertAsset,
+    upsertApproval,
+    currentUser,
+    canSignSeal,
     openAssetVerification,
     getPublicAssetQrUrl
   } = useERP();
@@ -141,20 +145,23 @@ export const AssetManager: React.FC<AssetManagerProps> = ({
       location: toLocation,
       condition,
       purpose,
-      giverSignature: {
-        signed: true,
-        signerName: COMPANY_CONFIG.representativeName,
-        signerTitle: COMPANY_CONFIG.representativeTitle,
-        signedAt: new Date().toLocaleString('vi-VN'),
-        signatureDataUrl: generateAutoSignatureDataUrl(
-          COMPANY_CONFIG.representativeName,
-          COMPANY_CONFIG.representativeTitle,
-          true,
-          assignModalAsset.entity
-        ),
-        method: 'auto',
-        hasRedSeal: true
-      },
+      approvalStatus: 'PENDING',
+      giverSignature: canSignSeal
+        ? {
+            signed: true,
+            signerName: COMPANY_CONFIG.representativeName,
+            signerTitle: COMPANY_CONFIG.representativeTitle,
+            signedAt: new Date().toLocaleString('vi-VN'),
+            signatureDataUrl: generateAutoSignatureDataUrl(
+              COMPANY_CONFIG.representativeName,
+              COMPANY_CONFIG.representativeTitle,
+              true,
+              assignModalAsset.entity
+            ),
+            method: 'auto',
+            hasRedSeal: true
+          }
+        : undefined,
       receiverSignature: {
         signed: true,
         signerName: toPerson,
@@ -183,6 +190,17 @@ export const AssetManager: React.FC<AssetManagerProps> = ({
     };
 
     await upsertAsset(updatedAsset);
+    await upsertApproval(
+      buildApprovalRequest({
+        id: `apr-asset-${newRecord.id}`,
+        title: `Trình duyệt bàn giao ${updatedAsset.assetCode} cho ${toPerson}`,
+        dept: currentUser?.departmentName || 'Quản lý tài sản',
+        requester: currentUser?.fullName || 'Quản trị thiết bị',
+        sourceType: 'asset_handover',
+        sourceId: `${updatedAsset.id}/${newRecord.id}`,
+        moduleCode: '17_TAI_SAN'
+      })
+    );
     setAssignModalAsset(null);
     setHistoryModalAsset(updatedAsset);
     onShowToast(

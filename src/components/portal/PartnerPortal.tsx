@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { collection, limit, onSnapshot, query, where } from 'firebase/firestore';
 import {
   Users2,
   FileText,
@@ -11,6 +12,8 @@ import {
   PenTool,
 } from 'lucide-react';
 import { useERP } from '../../context/ERPContext';
+import { db } from '../../lib/firebase';
+import { ERPContract, ERPWarrantyTicket } from '../../types/erp';
 import { printContractA4 } from '../../utils/wordExportUtils';
 
 interface PartnerPortalProps {
@@ -24,11 +27,11 @@ export const PartnerPortal: React.FC<PartnerPortalProps> = ({
 }) => {
   const {
     currentUser,
-    customers,
-    contracts: erpContracts,
-    warrantyTickets,
     openOnlineSigning,
   } = useERP();
+  const [scopedContracts, setScopedContracts] = useState<ERPContract[]>([]);
+  const [scopedTickets, setScopedTickets] = useState<ERPWarrantyTicket[]>([]);
+  const [portalError, setPortalError] = useState<string | null>(null);
 
   const [activeTab, setActiveTab] = useState<'contracts' | 'devices' | 'tickets' | 'shared_docs'>('contracts');
   const [portalNotice, setPortalNotice] = useState<string | null>(null);
@@ -39,24 +42,46 @@ export const PartnerPortal: React.FC<PartnerPortalProps> = ({
   };
 
   const loginEmail = (currentUser?.email || '').trim().toLowerCase();
-  const myCustomers = customers.filter((customer) => {
-    const emails = [customer.email, ...(customer.contacts || []).map((contact) => contact.email)]
-      .filter(Boolean)
-      .map((value) => value.toLowerCase());
-    if (!emails.includes(loginEmail)) return false;
-    if (portalType === 'partner') {
-      return customer.category.includes('Đối tác') || customer.name.toLowerCase().includes('sunhouse') || customer.name.toLowerCase().includes('hòa an');
+
+  useEffect(() => {
+    if (!loginEmail) {
+      setScopedContracts([]);
+      setScopedTickets([]);
+      return;
     }
-    return true;
-  });
-  const customerIds = new Set(myCustomers.map((customer) => customer.id));
-  const customerNames = new Set(myCustomers.map((customer) => customer.name.toLowerCase()));
-  const myContracts = erpContracts.filter(
-    (contract) =>
-      (contract.customerId && customerIds.has(contract.customerId)) ||
-      customerNames.has(contract.partnerName.toLowerCase())
-  );
-  const portalLabel = myCustomers.map((customer) => customer.name).join(', ');
+    const contractQuery = query(
+      collection(db, 'erp_contracts'),
+      where('viewerEmails', 'array-contains', loginEmail),
+      limit(50)
+    );
+    const ticketQuery = query(
+      collection(db, 'erp_warranty_tickets'),
+      where('viewerEmails', 'array-contains', loginEmail),
+      limit(50)
+    );
+    const unsubContracts = onSnapshot(
+      contractQuery,
+      (snapshot) => {
+        setPortalError(null);
+        setScopedContracts(snapshot.docs.map((entry) => entry.data() as ERPContract));
+      },
+      () => setPortalError('Không đọc được hợp đồng của email này.')
+    );
+    const unsubTickets = onSnapshot(
+      ticketQuery,
+      (snapshot) => {
+        setScopedTickets(snapshot.docs.map((entry) => entry.data() as ERPWarrantyTicket));
+      },
+      () => setPortalError('Không đọc được phiếu bảo hành của email này.')
+    );
+    return () => {
+      unsubContracts();
+      unsubTickets();
+    };
+  }, [loginEmail]);
+
+  const myContracts = scopedContracts;
+  const portalLabel = myContracts[0]?.partnerName || loginEmail;
   const myDevices = myContracts.flatMap((contract) =>
     (contract.acceptances || []).flatMap((acceptance) =>
       acceptance.items.map((item) => ({
@@ -68,13 +93,15 @@ export const PartnerPortal: React.FC<PartnerPortalProps> = ({
       }))
     )
   );
-  const filteredTickets = warrantyTickets.filter(
-    (ticket) =>
-      customerIds.has(ticket.customerId) || customerNames.has(ticket.customerName.toLowerCase())
-  );
+  const filteredTickets = scopedTickets;
 
   return (
     <div className="max-w-7xl mx-auto px-4 py-8 space-y-8">
+      {portalError && (
+        <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs">
+          {portalError} Nếu hồ sơ được tạo trước khi có email trên chứng từ, cần chạy script gắn email một lần.
+        </div>
+      )}
       {portalNotice && (
         <div className="p-4 rounded-xl bg-emerald-900 text-white text-xs font-semibold flex items-center gap-2 shadow-lg">
           <CheckCircle2 className="w-4 h-4 text-emerald-300 shrink-0" />
@@ -185,7 +212,7 @@ export const PartnerPortal: React.FC<PartnerPortalProps> = ({
           {myContracts.length > 0 ? (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
               {myContracts.map((ct) => {
-                const fullErpContract = erpContracts.find((ec) => ec.id === ct.id || ec.code === ct.code);
+                const fullErpContract = ct;
                 return (
                   <div
                     key={ct.id}

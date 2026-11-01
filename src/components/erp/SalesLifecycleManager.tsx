@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useERP } from '../../context/ERPContext';
 import { LegalEntityId, SalesModuleCode, SubsystemCode } from '../../types/mig';
 import { PRODUCTS_LIST, SUBSYSTEMS } from '../../data/migData';
+import { bomIsComplete, bomLinesFromContractItems, bomTotal, ProjectBomLine } from '../../utils/projectBom';
 import {
   ERPCustomer,
   ERPLead,
@@ -325,6 +326,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
     salesTargets,
     commissions,
     warrantyTickets,
+    expenses,
     maintenanceSchedules,
     auditLogs,
     currentUser,
@@ -1017,7 +1019,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
     setPolBillingCycle((pol.billingCycle || 'ONE_TIME') as 'ONE_TIME' | 'ANNUAL' | 'MONTHLY');
     const unitPrice = pol.basePrice ?? pol.listPrice ?? 1850000;
     setPolBasePrice(unitPrice);
-    setPolCostPrice(pol.costPrice ?? Math.round(unitPrice * 0.62));
+    setPolCostPrice(pol.costPrice > 0 ? pol.costPrice : 0);
     setPolMaxDiscount(pol.maxDiscountPercentWithoutApproval ?? pol.maxAutoDiscountPercent ?? 8);
     setPolCustCat(pol.customerCategory || 'Doanh nghiệp B2B Nội địa');
     setPolWarrantyMonths(rich.warrantyMonths);
@@ -1053,7 +1055,10 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
     const finalName = polCustomName.trim() || prod.name;
     const existingPol = editingPolicyId ? pricePolicies.find((p) => p.id === editingPolicyId) : undefined;
     const priceVal = Number(polBasePrice) || 1850000;
-    const costVal = Number(polCostPrice) || Math.round(priceVal * 0.62);
+    const typedCost = Number(polCostPrice);
+    const costVal = canViewCostAndProfit
+      ? (Number.isFinite(typedCost) && typedCost > 0 ? typedCost : 0)
+      : (existingPol?.costPrice ?? 0);
 
     const prevPrice = existingPol ? existingPol.basePrice ?? existingPol.listPrice ?? priceVal : priceVal;
     const updatedHistory = [...(existingPol?.priceHistory || [])];
@@ -1291,6 +1296,8 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
     const salesName = currentUser?.fullName || 'Phòng Kinh doanh';
     const nextIdx = deploymentHandovers.length + 101;
     const lineItems = Array.isArray(ct.items) ? ct.items : [];
+    const bomLines = bomLinesFromContractItems(lineItems, pricePolicies);
+    const bomReady = bomIsComplete(bomLines);
     const scopeFromItems =
       lineItems.map((item) => `${item.quantity} ${item.unit} ${item.description || item.itemCode}`).join('; ') ||
       ct.itemsSummary ||
@@ -1316,10 +1323,11 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
       includedScope: customScopeIn?.trim() ? customScopeIn : scopeFromItems,
       excludedScope: customScopeOut || hdScopeOut,
       siteContact: `${ct.partnerRep} (${ct.partnerPhone})`,
+      bomLines,
       financials: {
         contractValue: contractVal,
         collectedAmount: paidVal,
-        hardwareBomCost: 0,
+        hardwareBomCost: bomReady ? bomTotal(bomLines) : 0,
         softwareCloudCost: 0,
         deploymentLaborCost: 0,
         commissionAndBonusCost: 0,
@@ -3914,11 +3922,11 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
               .map((pol) => {
                 const rich = resolvePolicyRichProfile(pol);
                 const unitPrice = pol.basePrice ?? pol.listPrice ?? 0;
-                const costPriceVal = pol.costPrice ?? Math.round(unitPrice * 0.62);
+                const costPriceVal = pol.costPrice > 0 ? pol.costPrice : 0;
                 const marginPct =
-                  costPriceVal && unitPrice > 0
+                  costPriceVal > 0 && unitPrice > 0
                     ? Math.round(((unitPrice - costPriceVal) / unitPrice) * 100)
-                    : 38;
+                    : null;
                 const maxDisc =
                   pol.maxDiscountPercentWithoutApproval ?? pol.maxAutoDiscountPercent ?? 8;
                 const sType = pol.serviceType || pol.productType || 'HARDWARE';
@@ -4011,7 +4019,9 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
                             <span className="text-slate-500">Giá vốn BOM &amp; Biên gộp:</span>
                             {canViewCostAndProfit ? (
                               <span className="font-mono font-bold text-emerald-700">
-                                {costPriceVal.toLocaleString('vi-VN')} đ ({marginPct}%)
+                                {costPriceVal > 0
+                                  ? `${costPriceVal.toLocaleString('vi-VN')} đ (${marginPct}%)`
+                                  : 'Chưa nhập giá vốn'}
                               </span>
                             ) : (
                               <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-200 text-slate-600">
@@ -4467,13 +4477,26 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
                   warrantyReserveCost: 0
                 }
               : storedFin;
-            const totalCost =
-              fin.hardwareBomCost +
-              fin.softwareCloudCost +
-              fin.deploymentLaborCost +
-              fin.commissionAndBonusCost +
-              fin.warrantyReserveCost;
-            const netProfit = fin.contractValue - totalCost;
+            const summaryLines = hd.bomLines?.length
+              ? hd.bomLines
+              : bomLinesFromContractItems(linkedCt?.items || [], pricePolicies);
+            const summaryReady = bomIsComplete(summaryLines);
+            const summaryExpense = expenses
+              .filter(
+                (expense) =>
+                  expense.contractCode === hd.contractCode &&
+                  (expense.status === 'PAID' || expense.status === 'APPROVED')
+              )
+              .reduce((sum, expense) => sum + (expense.amount || 0), 0);
+            const totalCost = summaryReady
+              ? bomTotal(summaryLines) +
+                summaryExpense +
+                (fin.softwareCloudCost || 0) +
+                (fin.deploymentLaborCost || 0) +
+                (fin.commissionAndBonusCost || 0) +
+                (fin.warrantyReserveCost || 0)
+              : 0;
+            const netProfit = summaryReady ? fin.contractValue - totalCost : 0;
             const tasks = hd.contractTasks || [];
             const kpiAvg =
               tasks.length > 0
@@ -4680,15 +4703,29 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
                       warrantyReserveCost: 0
                     }
                   : storedFin;
+                const bomLines: ProjectBomLine[] = hd.bomLines?.length
+                  ? hd.bomLines
+                  : bomLinesFromContractItems(linkedCt?.items || [], pricePolicies);
+                const costReady = bomIsComplete(bomLines);
+                const bomValue = costReady ? bomTotal(bomLines) : 0;
+                const projectExpenseTotal = expenses
+                  .filter(
+                    (expense) =>
+                      expense.contractCode === hd.contractCode &&
+                      (expense.status === 'PAID' || expense.status === 'APPROVED')
+                  )
+                  .reduce((sum, expense) => sum + (expense.amount || 0), 0);
                 const totalCost =
-                  fin.hardwareBomCost +
-                  fin.softwareCloudCost +
-                  fin.deploymentLaborCost +
-                  fin.commissionAndBonusCost +
-                  fin.warrantyReserveCost;
-                const netProfit = fin.contractValue - totalCost;
-                const profitMargin =
-                  fin.contractValue > 0 ? ((netProfit / fin.contractValue) * 100).toFixed(1) : '0.0';
+                  bomValue +
+                  projectExpenseTotal +
+                  (fin.softwareCloudCost || 0) +
+                  (fin.deploymentLaborCost || 0) +
+                  (fin.commissionAndBonusCost || 0) +
+                  (fin.warrantyReserveCost || 0);
+                const netProfit = costReady ? fin.contractValue - totalCost : 0;
+                const profitMargin = costReady && fin.contractValue > 0
+                  ? ((netProfit / fin.contractValue) * 100).toFixed(1)
+                  : '—';
                 const roles = hd.roleAssignments || [];
                 const tasks = hd.contractTasks || [];
                 const completedTasksCount = tasks.filter((t) => t.status === 'COMPLETED').length;
@@ -4850,7 +4887,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
                             <div className="p-3 rounded-xl bg-slate-800/90 border border-slate-700">
                               <div className="text-[10px] text-slate-400">Giá vốn Phần cứng (BOM)</div>
                               <div className="font-mono font-bold text-sm text-amber-300 mt-0.5">
-                                {fin.hardwareBomCost.toLocaleString('vi-VN')} đ
+                                {costReady ? `${bomValue.toLocaleString('vi-VN')} đ` : 'Chưa nhập giá vốn'}
                               </div>
                             </div>
                             <div className="p-3 rounded-xl bg-slate-800/90 border border-slate-700">
@@ -4873,12 +4910,58 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
                             </div>
                             <div className="p-3 rounded-xl bg-emerald-950/90 border border-emerald-500/50">
                               <div className="text-[10px] text-emerald-300 font-bold">
-                                LỢI NHUẬN RÒNG ({profitMargin}%)
+                                {costReady ? `LỢI NHUẬN RÒNG (${profitMargin}%)` : 'LỢI NHUẬN RÒNG'}
                               </div>
                               <div className="font-mono font-black text-sm text-emerald-400 mt-0.5">
-                                +{netProfit.toLocaleString('vi-VN')} đ
+                                {costReady ? `${netProfit.toLocaleString('vi-VN')} đ` : 'Chưa nhập giá vốn'}
                               </div>
                             </div>
+                          </div>
+
+                          <div className="space-y-2">
+                            <div className="text-[11px] text-slate-300">
+                              Giá vốn lấy từ danh mục sản phẩm lúc lập dự án. Chi phí phiếu chi đã duyệt của hợp đồng:{' '}
+                              <strong className="text-white">{projectExpenseTotal.toLocaleString('vi-VN')} đ</strong>.
+                              {!costReady && ' Có hạng mục chưa có giá vốn — lợi nhuận chưa được tính.'}
+                            </div>
+                            {bomLines.map((line) => (
+                              <div key={line.id} className="grid grid-cols-1 sm:grid-cols-5 gap-2 items-center text-[11px]">
+                                <div className="sm:col-span-2 text-slate-200">
+                                  {line.quantity} {line.unit} {line.description}
+                                </div>
+                                <div className="text-slate-400">
+                                  {line.costSource === 'MANUAL' ? 'Sửa tay' : line.costSource === 'CATALOG' ? 'Danh mục' : 'Chưa nhập giá vốn'}
+                                </div>
+                                <input
+                                  type="number"
+                                  value={line.unitCost ?? ''}
+                                  placeholder="Giá vốn / đơn vị"
+                                  onChange={async (event) => {
+                                    const nextCost = Number(event.target.value);
+                                    const nextLines = bomLines.map((entry) =>
+                                      entry.id === line.id
+                                        ? {
+                                            ...entry,
+                                            unitCost: Number.isFinite(nextCost) && nextCost > 0 ? nextCost : null,
+                                            costSource: Number.isFinite(nextCost) && nextCost > 0 ? 'MANUAL' as const : 'MISSING' as const
+                                          }
+                                        : entry
+                                    );
+                                    const nextReady = bomIsComplete(nextLines);
+                                    await upsertDeploymentHandover({
+                                      ...hd,
+                                      bomLines: nextLines,
+                                      financials: {
+                                        ...fin,
+                                        hardwareBomCost: nextReady ? bomTotal(nextLines) : 0
+                                      },
+                                      updatedAt: new Date().toISOString()
+                                    });
+                                  }}
+                                  className="sm:col-span-2 p-2 rounded-lg bg-slate-900 border border-slate-700 font-mono text-white"
+                                />
+                              </div>
+                            ))}
                           </div>
 
                           {/* Inline P&L Editor */}

@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useERP } from '../../context/ERPContext';
 import { ERPQuote, ERPContract, QuoteLineItem, ERPLead } from '../../types/erp';
 import { shouldAdvanceLeadStage } from '../../utils/pipeline';
+import { buildApprovalRequest } from '../../utils/approvals';
 import { LegalEntityId } from '../../types/mig';
 import {
   COMPANY_CONFIG,
@@ -264,6 +265,9 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
       partnerPosition: cust.position,
       partnerPhone: cust.phone,
       partnerBank: cust.bankAccount || 'Tài khoản Ngân hàng Bên A',
+      customerId: cust.id,
+      customerEmail: cust.email,
+      approvalStatus: 'PENDING',
       entity,
       description: cDesc,
       value: Number(cValue) || 0,
@@ -283,6 +287,17 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
     };
 
     await upsertContract(newContract);
+    await upsertApproval(
+      buildApprovalRequest({
+        id: `apr-contract-${newContract.id}`,
+        title: `Trình duyệt hợp đồng ${newContract.code} — ${newContract.partnerName}`,
+        dept: currentUser?.departmentName || 'Phòng Kinh doanh',
+        requester: currentUser?.fullName || 'Kinh doanh MIG',
+        sourceType: 'erp_contracts',
+        sourceId: newContract.id,
+        moduleCode: 'KD06'
+      })
+    );
     setIsNewContractOpen(false);
     onShowToast(`Đã khởi tạo Hợp đồng kinh tế ${newContract.code} (Chờ ký số 2 bên)!`, 'success');
   };

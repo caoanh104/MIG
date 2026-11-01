@@ -59,6 +59,9 @@ import {
   ALL_SUBSYSTEM_CODES
 } from '../data/rbacSeedData';
 import { customerCodeSlug } from '../utils/vietnamese';
+import { generateAutoSignatureDataUrl } from '../config/company';
+import { viewerEmailsForCustomer, viewerEmailsFromSources } from '../utils/portalAccess';
+import { buildApprovalRequest, isUnlinkedSeedApproval } from '../utils/approvals';
 import {
   auth,
   db,
@@ -242,6 +245,25 @@ function normalizeCollectionItemInMemory<T>(colName: string, item: T): T {
       copy.signToken = getOrGenerateDocToken(copy.id);
     }
   }
+  if (colName === 'erp_customers' && !Array.isArray(copy.viewerEmails)) {
+    copy.viewerEmails = viewerEmailsForCustomer({
+      email: typeof copy.email === 'string' ? copy.email : '',
+      contacts: Array.isArray(copy.contacts) ? (copy.contacts as Array<{ email?: string }>) : []
+    });
+  }
+  if (colName === 'erp_contracts' || colName === 'erp_warranty_tickets') {
+    const name = String(copy.partnerName || copy.customerName || '');
+    const customerId = typeof copy.customerId === 'string' ? copy.customerId : '';
+    const customer = INITIAL_CUSTOMERS.find((item) => item.id === customerId || item.name === name);
+    const emails = viewerEmailsFromSources(
+      Array.isArray(copy.viewerEmails) ? (copy.viewerEmails as unknown[]) : [],
+      [copy.customerEmail, customer?.email]
+    );
+    if (emails.length > 0) {
+      copy.viewerEmails = emails;
+      if (!copy.customerEmail) copy.customerEmail = emails[0];
+    }
+  }
   if (colName === 'erp_assets') {
     if (typeof copy.verifyToken === 'string' && copy.verifyToken.length >= 16 && typeof copy.id === 'string') {
       inMemoryTokenByDocId.set(sanitizeDocId(copy.id), copy.verifyToken);
@@ -272,7 +294,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [userAccounts, setUserAccounts] = useState<ERPUserAccount[]>(INITIAL_USERS);
   const [deptPermissions, setDeptPermissions] = useState<ERPDepartmentPermission[]>(INITIAL_DEPT_PERMISSIONS);
   const [loginLogs, setLoginLogs] = useState<ERPLoginLog[]>(INITIAL_LOGIN_LOGS);
-  const [approvals, setApprovals] = useState<ERPApprovalRequest[]>(INITIAL_APPROVALS);
+  const [approvals, setApprovals] = useState<ERPApprovalRequest[]>([]);
   const [cmsPosts, setCmsPosts] = useState<ERPCmsPost[]>(INITIAL_CMS_POSTS);
 
   // Extended KD01 - KD11 State
@@ -455,7 +477,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const syncCollection = <T extends { id: string }>(
       colName: string,
       seedItems: T[],
-      setter: React.Dispatch<React.SetStateAction<T[]>>,
+      setter: (items: T[]) => void,
       adminOnlyCreate = false
     ) => {
       return subscribeErpCollection<T>(colName, async (items) => {
@@ -496,7 +518,9 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       syncCollection('erp_employees', INITIAL_EMPLOYEES, setEmployees),
       syncCollection('erp_assets', INITIAL_ASSETS, setAssets),
       syncCollection('erp_login_logs', INITIAL_LOGIN_LOGS, setLoginLogs),
-      syncCollection('erp_approvals', INITIAL_APPROVALS, setApprovals),
+      syncCollection('erp_approvals', [], (items) => {
+        setApprovals(items.filter((item) => !isUnlinkedSeedApproval(item)));
+      }),
       syncCollection('erp_cms_posts', INITIAL_CMS_POSTS, setCmsPosts),
       syncCollection('erp_warranty_tickets', INITIAL_WARRANTY_TICKETS, setWarrantyTickets),
       syncCollection('erp_sales_activities', INITIAL_SALES_ACTIVITIES, setSalesActivities),
@@ -903,11 +927,15 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!canCreateEdit) {
       throw new Error('Phòng ban của bạn không có quyền tạo hoặc sửa hồ sơ khách hàng!');
     }
+    const withPortal = {
+      ...customer,
+      viewerEmails: viewerEmailsForCustomer(customer)
+    };
     setCustomers((prev) => {
-      const exists = prev.some((c) => c.id === customer.id);
-      return exists ? prev.map((c) => (c.id === customer.id ? customer : c)) : [customer, ...prev];
+      const exists = prev.some((c) => c.id === withPortal.id);
+      return exists ? prev.map((c) => (c.id === withPortal.id ? withPortal : c)) : [withPortal, ...prev];
     });
-    await saveErpDocument('erp_customers', customer);
+    await saveErpDocument('erp_customers', withPortal);
   };
 
   const upsertLead = async (lead: ERPLead) => {
@@ -962,10 +990,21 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         : getOrGenerateDocToken(contract.id);
     inMemoryTokenByDocId.set(sanitizeDocId(contract.id), token);
 
+    const linkedCustomer =
+      customers.find((item) => item.id === contract.customerId) ||
+      customers.find((item) => item.name === contract.partnerName) ||
+      INITIAL_CUSTOMERS.find((item) => item.id === contract.customerId || item.name === contract.partnerName);
+    const portalEmails = viewerEmailsFromSources(
+      contract.viewerEmails,
+      [contract.customerEmail, linkedCustomer?.email],
+      (linkedCustomer?.contacts || []).map((contact) => contact.email)
+    );
     const withToken: ERPContract = {
       ...contract,
       signToken: token,
       customerName: contract.partnerName,
+      customerEmail: portalEmails[0] || contract.customerEmail,
+      viewerEmails: portalEmails,
       subtotal: contract.subtotalValue ?? contract.value,
       totalValue: contract.value,
       remainingAmount: Math.max(0, (contract.value || 0) - (contract.paidAmount || 0))
@@ -1042,6 +1081,11 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const contractCode = `${randomSuffix}/2026/HĐKT/MIG-${customerCodeSlug(quote.customerName)}`;
 
     const copyPartyBSeal = Boolean(canSignSeal && quote.partyBSignature?.signed);
+    const linkedCustomer =
+      customers.find((item) => item.id === quote.customerId) ||
+      customers.find((item) => item.name === quote.customerName) ||
+      INITIAL_CUSTOMERS.find((item) => item.id === quote.customerId || item.name === quote.customerName);
+    const portalEmails = viewerEmailsForCustomer(linkedCustomer);
     const newContract: ERPContract = {
       id: deterministicContractId,
       code: contractCode,
@@ -1049,6 +1093,9 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       quoteId: quote.id,
       opportunityId: quote.opportunityId,
       customerId: quote.customerId,
+      customerEmail: portalEmails[0],
+      viewerEmails: portalEmails,
+      approvalStatus: 'PENDING',
       partnerName: quote.customerName.trim(),
       partnerTaxId: quote.customerTaxId.trim(),
       partnerAddress: quote.customerAddress.trim(),
@@ -1155,6 +1202,17 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       targetCode: newContract.code,
       summary: `Chuyển đổi Báo giá ${quote.code} thành Hợp đồng kinh tế ${newContract.code} trị giá ${newContract.value.toLocaleString('vi-VN')} đ`
     });
+    await upsertApproval(
+      buildApprovalRequest({
+        id: `apr-contract-${newContract.id}`,
+        title: `Trình duyệt hợp đồng ${newContract.code} — ${newContract.partnerName}`,
+        dept: currentUser?.departmentName || 'Phòng Kinh doanh',
+        requester: currentUser?.fullName || 'Kinh doanh MIG',
+        sourceType: 'erp_contracts',
+        sourceId: newContract.id,
+        moduleCode: 'KD06'
+      })
+    );
     return { contract: newContract, alreadyExisted: false };
   };
 
@@ -1484,16 +1542,125 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       updatedAt: new Date().toISOString()
     };
     await upsertApproval(updated);
-    if (decision === 'Đã phê duyệt' && target.sourceType === 'erp_quotes' && target.sourceId) {
-      const quote = quotes.find((q) => q.id === target.sourceId);
-      if (quote && (quote.status === 'DRAFT' || quote.status === 'PENDING_APPROVAL' || quote.status === 'SENT')) {
-        await upsertQuote({ ...quote, status: 'APPROVED', updatedAt: new Date().toISOString() });
+    const approved = decision === 'Đã phê duyệt';
+    const sourceId = target.sourceId || '';
+    if (target.sourceType === 'erp_quotes' && sourceId) {
+      const quote = quotes.find((q) => q.id === sourceId);
+      if (quote) {
+        await upsertQuote({
+          ...quote,
+          status: approved ? 'APPROVED' : 'REJECTED',
+          updatedAt: new Date().toISOString()
+        });
       }
     }
-    if (decision === 'Đã phê duyệt' && target.sourceType === 'erp_cms_posts' && target.sourceId) {
-      const post = cmsPosts.find((p) => p.id === target.sourceId);
-      if (post && post.status !== 'Đã xuất bản') {
-        await upsertCmsPost({ ...post, status: 'Đã xuất bản', updatedAt: new Date().toISOString() });
+    if (target.sourceType === 'erp_contracts' && sourceId) {
+      const contract = contracts.find((item) => item.id === sourceId);
+      if (contract) {
+        await upsertContract({
+          ...contract,
+          approvalStatus: approved ? 'APPROVED' : 'REJECTED',
+          updatedAt: new Date().toISOString()
+        });
+      }
+    }
+    if (target.sourceType === 'payment_request' && sourceId.includes('/')) {
+      const [contractId, requestId] = sourceId.split('/');
+      const contract = contracts.find((item) => item.id === contractId);
+      if (contract) {
+        await upsertContract({
+          ...contract,
+          paymentRequests: (contract.paymentRequests || []).map((request) =>
+            request.id === requestId
+              ? { ...request, status: approved ? 'APPROVED' : 'REJECTED' }
+              : request
+          ),
+          updatedAt: new Date().toISOString()
+        });
+      }
+    }
+    if (target.sourceType === 'acceptance' && sourceId.includes('/')) {
+      const [contractId, acceptanceId] = sourceId.split('/');
+      const contract = contracts.find((item) => item.id === contractId);
+      if (contract) {
+        await upsertContract({
+          ...contract,
+          acceptances: (contract.acceptances || []).map((acceptance) => {
+            if (acceptance.id !== acceptanceId) return acceptance;
+            if (!approved) return { ...acceptance, approvalStatus: 'REJECTED', status: 'PENDING' };
+            if (canSignSeal && !acceptance.partyBSignature?.signed) {
+              return {
+                ...acceptance,
+                approvalStatus: 'APPROVED',
+                status: 'SIGNED',
+                partyBSignature: {
+                  signed: true,
+                  signerName: currentUser?.fullName || 'Ban Tổng Giám đốc',
+                  signerTitle: currentUser?.title || 'Người có thẩm quyền đóng dấu',
+                  signedAt: new Date().toLocaleString('vi-VN'),
+                  signatureDataUrl: generateAutoSignatureDataUrl(
+                    currentUser?.fullName || 'Ban Tổng Giám đốc',
+                    currentUser?.title || 'Người có thẩm quyền đóng dấu',
+                    true,
+                    contract.entity
+                  ),
+                  method: 'auto',
+                  hasRedSeal: true
+                }
+              };
+            }
+            return { ...acceptance, approvalStatus: 'APPROVED' };
+          }),
+          updatedAt: new Date().toISOString()
+        });
+      }
+    }
+    if (target.sourceType === 'erp_cms_posts' && sourceId) {
+      const post = cmsPosts.find((item) => item.id === sourceId);
+      if (post) {
+        await upsertCmsPost({
+          ...post,
+          status: approved ? 'Đã xuất bản' : 'Bản nháp',
+          updatedAt: new Date().toISOString()
+        });
+      }
+    }
+    if (target.sourceType === 'erp_finance_entries' && sourceId) {
+      const expense = expenses.find((item) => item.id === sourceId);
+      if (expense) {
+        const next = {
+          ...expense,
+          status: approved ? 'APPROVED' as const : 'REJECTED' as const,
+          approvedBy: approved ? currentUser?.fullName || expense.approvedBy : expense.approvedBy,
+          updatedAt: new Date().toISOString()
+        };
+        await saveErpDocument('erp_finance_entries', { ...next, entryCode: next.code });
+        setExpenses((prev) => prev.map((item) => (item.id === sourceId ? next : item)));
+      }
+    }
+    if (target.sourceType === 'erp_employees' && sourceId) {
+      const employee = employees.find((item) => item.id === sourceId);
+      if (employee) {
+        await upsertEmployee({
+          ...employee,
+          status: approved ? 'ACTIVE' : 'REJECTED',
+          updatedAt: new Date().toISOString()
+        });
+      }
+    }
+    if (target.sourceType === 'asset_handover' && sourceId.includes('/')) {
+      const [assetId, assignmentId] = sourceId.split('/');
+      const asset = assets.find((item) => item.id === assetId);
+      if (asset) {
+        await upsertAsset({
+          ...asset,
+          assignmentHistory: (asset.assignmentHistory || []).map((record) =>
+            record.id === assignmentId
+              ? { ...record, approvalStatus: approved ? 'APPROVED' : 'REJECTED' }
+              : record
+          ),
+          updatedAt: new Date().toISOString()
+        });
       }
     }
   };
@@ -1591,11 +1758,29 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const upsertWarrantyTicket = async (item: ERPWarrantyTicket) => {
-    const payload = { ...item, ticketCode: item.code };
+    const linkedCustomer =
+      customers.find((entry) => entry.id === item.customerId) ||
+      customers.find((entry) => entry.name === item.customerName) ||
+      INITIAL_CUSTOMERS.find((entry) => entry.id === item.customerId || entry.name === item.customerName);
+    const portalEmails = viewerEmailsFromSources(
+      item.viewerEmails,
+      [item.customerEmail, linkedCustomer?.email]
+    );
+    const payload = {
+      ...item,
+      ticketCode: item.code,
+      customerEmail: portalEmails[0] || item.customerEmail,
+      viewerEmails: portalEmails
+    };
     await saveErpDocument('erp_warranty_tickets', payload);
+    const stored: ERPWarrantyTicket = {
+      ...item,
+      customerEmail: payload.customerEmail,
+      viewerEmails: payload.viewerEmails
+    };
     setWarrantyTickets((prev) => {
-      const exists = prev.some((x) => x.id === item.id);
-      return exists ? prev.map((x) => (x.id === item.id ? item : x)) : [item, ...prev];
+      const exists = prev.some((x) => x.id === stored.id);
+      return exists ? prev.map((x) => (x.id === stored.id ? stored : x)) : [stored, ...prev];
     });
   };
 

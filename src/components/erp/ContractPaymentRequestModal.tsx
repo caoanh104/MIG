@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useERP } from '../../context/ERPContext';
+import { buildApprovalRequest } from '../../utils/approvals';
 import { ERPContract, ContractPaymentRequest, ERPPayment } from '../../types/erp';
 import {
   COMPANY_CONFIG,
@@ -62,7 +63,7 @@ export const ContractPaymentRequestModal: React.FC<ContractPaymentRequestModalPr
     `Hợp đồng kinh tế số ${contract.code}; Biên bản nghiệm thu bàn giao thiết bị; Hóa đơn GTGT điện tử.`
   );
   const [saving, setSaving] = useState(false);
-  const { upsertPayment } = useERP();
+  const { upsertPayment, upsertApproval, currentUser } = useERP();
 
   if (!isOpen) return null;
 
@@ -128,6 +129,17 @@ export const ContractPaymentRequestModal: React.FC<ContractPaymentRequestModalPr
         updatedAt: new Date().toISOString()
       };
       await upsertPayment(linkedReceipt);
+      await upsertApproval(
+        buildApprovalRequest({
+          id: `apr-pr-${newPR.id}`,
+          title: `Trình duyệt đề nghị thanh toán ${newPR.code} — ${contract.partnerName}`,
+          dept: currentUser?.departmentName || 'Phòng Kinh doanh',
+          requester: currentUser?.fullName || 'Kinh doanh MIG',
+          sourceType: 'payment_request',
+          sourceId: `${contract.id}/${newPR.id}`,
+          moduleCode: 'KD06'
+        })
+      );
       setSelectedPR(newPR);
       setIsCreating(false);
     } finally {

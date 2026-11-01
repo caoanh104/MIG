@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useERP } from '../../context/ERPContext';
+import { buildApprovalRequest } from '../../utils/approvals';
 import { ERPContract, ContractAcceptance } from '../../types/erp';
 import { COMPANY_CONFIG, generateAutoSignatureDataUrl } from '../../config/company';
 import {
@@ -94,7 +95,8 @@ export const ContractAcceptanceModal: React.FC<ContractAcceptanceModalProps> = (
         ],
         acceptedValue: Number(acceptedValue) || 0,
         notes,
-        status: 'PENDING',
+        status: canSignSeal ? 'SIGNED' : 'PENDING',
+        approvalStatus: 'PENDING',
         partyBSignature: canSignSeal
           ? {
               signed: true,
@@ -120,20 +122,17 @@ export const ContractAcceptanceModal: React.FC<ContractAcceptanceModalProps> = (
       };
 
       await onSaveContract(updatedContract);
-      if (!canSignSeal) {
-        await upsertApproval({
+      await upsertApproval(
+        buildApprovalRequest({
           id: `apr-acc-${newAcc.id}`,
           title: `Trình ký ${newAcc.code} — ${contract.partnerName}`,
           dept: currentUser?.departmentName || 'Phòng Kinh doanh',
           requester: currentUser?.fullName || 'Kinh doanh MIG',
-          status: 'Chờ phê duyệt',
-          createdAt: new Date().toLocaleDateString('vi-VN'),
           sourceType: 'acceptance',
           sourceId: `${contract.id}/${newAcc.id}`,
-          moduleCode: 'KD06',
-          updatedAt: new Date().toISOString()
-        });
-      }
+          moduleCode: 'KD06'
+        })
+      );
       setSelectedDoc(newAcc);
       setIsCreating(false);
     } finally {
