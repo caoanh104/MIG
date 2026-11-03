@@ -106,6 +106,120 @@ service cloud.firestore {
       );
     }
 
+    function isSupportVendor() {
+      return isSignedIn() && (
+        isAdmin() ||
+        (authEmail() is string && (
+          authEmail().lower() == 'admin@mig.com.vn' ||
+          authEmail().lower() == 'caoanh104@gmail.com'
+        )) ||
+        request.auth.token.get('support', false) == true ||
+        request.auth.token.get('role', '') == 'SUPPORT'
+      );
+    }
+
+    function callerDepartment() {
+      return request.auth.token.get('departmentCode', '');
+    }
+
+    function isExecutiveReader() {
+      return isSupportVendor() ||
+        callerDepartment() == 'BAN_TONG_GIAM_DOC' ||
+        (hasLinkedProfile() && (
+          linkedProfile().get('departmentCode', '') == 'BAN_TONG_GIAM_DOC' ||
+          linkedProfile().get('role', '') == 'SUPREME_ADMIN'
+        ));
+    }
+
+    function headDepartment() {
+      return request.auth.token.get('role', '') == 'DEPT_HEAD' && callerDepartment() is string && callerDepartment().size() > 0
+        ? callerDepartment()
+        : (hasLinkedProfile() && linkedProfile().get('role', '') == 'DEPT_HEAD'
+            ? linkedProfile().get('departmentCode', '')
+            : '');
+    }
+
+    function supportTicket(ticketId) {
+      return get(/databases/$(database)/documents/support_tickets/$(ticketId)).data;
+    }
+
+    function canReadSupportTicket() {
+      return isExecutiveReader() ||
+        resource.data.reporterUid == request.auth.uid ||
+        (headDepartment() != '' && resource.data.departmentCode == headDepartment());
+    }
+
+    function computedSupportPriority() {
+      return (incoming().type == 'QUESTION' || incoming().type == 'IDEA')
+        ? 'P4'
+        : (incoming().impact == 'MANY' && incoming().workaround == 'NO')
+          ? 'P1'
+          : ((incoming().impact == 'MANY' && incoming().workaround == 'YES') ||
+             (incoming().impact == 'DEPARTMENT' && incoming().workaround == 'NO'))
+            ? 'P2'
+            : 'P3';
+    }
+
+    function supportTicketCreateOk(docId) {
+      return isSignedIn() &&
+        emailIsVerified() &&
+        authEmail() is string &&
+        incoming().id == docId &&
+        incoming().code == docId &&
+        docId.matches('^GY-[0-9]{4,8}$') &&
+        incoming().keys().size() <= 60 &&
+        incoming().type in ['BUG', 'QUESTION', 'IDEA', 'DATA'] &&
+        incoming().title is string &&
+        incoming().title.size() > 0 &&
+        incoming().title.size() <= 200 &&
+        isValidBoundedString('moduleCode', 80) &&
+        isValidBoundedString('moduleLabel', 160) &&
+        isValidBoundedString('documentCode', 80) &&
+        isValidBoundedString('steps', 8000) &&
+        isValidBoundedString('expected', 8000) &&
+        isValidBoundedString('actual', 8000) &&
+        isValidBoundedString('question', 8000) &&
+        incoming().status == 'NEW' &&
+        incoming().priority == computedSupportPriority() &&
+        incoming().priorityOverridden == false &&
+        incoming().reporterUid == request.auth.uid &&
+        incoming().reporterEmail == authEmail().lower() &&
+        incoming().get('assigneeUid', '') == '' &&
+        incoming().get('duplicateOf', '') == '' &&
+        incoming().get('fixVersion', '') == '' &&
+        incoming().reopenCount == 0 &&
+        incoming().unreadForReporter == false &&
+        incoming().unreadForVendor == true;
+    }
+
+    function reporterSupportUpdateOk() {
+      return isSignedIn() &&
+        existing().reporterUid == request.auth.uid &&
+        incoming().reporterUid == existing().reporterUid &&
+        incoming().priority == existing().priority &&
+        incoming().id == existing().id &&
+        (
+          incoming().diff(existing()).affectedKeys().hasOnly(['unreadForReporter', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['unreadForVendor', 'lastMessageAt', 'lastMessageFrom', 'updatedAt']) ||
+          (existing().status == 'WAITING_CONFIRM' &&
+            incoming().status == 'CLOSED' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt', 'closedAt'])) ||
+          (existing().status == 'WAITING_CONFIRM' &&
+            incoming().status == 'CLOSED' &&
+            incoming().satisfaction is int &&
+            incoming().satisfaction >= 1 &&
+            incoming().satisfaction <= 5 &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'satisfaction', 'updatedAt', 'closedAt'])) ||
+          (existing().status == 'WAITING_CONFIRM' &&
+            incoming().status == 'REOPENED' &&
+            incoming().reopenCount == existing().reopenCount + 1 &&
+            incoming().reopenReason is string &&
+            incoming().reopenReason.size() > 0 &&
+            incoming().reopenReason.size() <= 2000 &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reopenCount', 'reopenReason', 'updatedAt', 'unreadForVendor']))
+        );
+    }
+
     function isAccountingOrAdmin() {
       return isSignedIn() && (
         isAdmin() ||
@@ -769,6 +883,78 @@ service cloud.firestore {
         isValidBoundedString('status', 64) &&
         (!cmsIsPublished(incoming()) || canPublishCms());
       allow delete: if isAdmin();
+    }
+
+    // Góp ý & Hỗ trợ. Vendor = claim support/SUPPORT, admin, hoặc hai tài khoản vận hành.
+    match /support_counters/{docId} {
+      allow read: if isSignedIn() && docId == 'tickets';
+      allow create: if isSignedIn() && docId == 'tickets' &&
+        incoming().keys().hasOnly(['value']) &&
+        incoming().value is int &&
+        incoming().value == 1;
+      allow update: if isSignedIn() && docId == 'tickets' &&
+        incoming().keys().hasOnly(['value']) &&
+        incoming().value is int &&
+        incoming().value == existing().value + 1;
+      allow delete: if isAdmin();
+    }
+
+    match /support_tickets/{docId} {
+      allow get: if isSignedIn() && canReadSupportTicket();
+      allow list: if isSignedIn() && canReadSupportTicket();
+      allow create: if supportTicketCreateOk(docId);
+      allow update: if reporterSupportUpdateOk() ||
+        (isSupportVendor() &&
+          incoming().reporterUid == existing().reporterUid &&
+          incoming().reporterEmail == existing().reporterEmail &&
+          incoming().id == existing().id &&
+          incoming().code == existing().code &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().type == existing().type);
+      allow delete: if isAdmin();
+
+      match /messages/{messageId} {
+        allow read: if isSupportVendor() ||
+          (isSignedIn() && resource.data.internal == false && (
+            resource.data.reporterUid == request.auth.uid ||
+            isExecutiveReader() ||
+            (headDepartment() != '' && resource.data.departmentCode == headDepartment())
+          ));
+        allow create: if isSignedIn() &&
+          incoming().id == messageId &&
+          incoming().ticketId == docId &&
+          incoming().body is string &&
+          incoming().body.size() <= 8000 &&
+          incoming().attachments is list &&
+          incoming().attachments.size() <= 10 &&
+          incoming().reporterUid == supportTicket(docId).reporterUid &&
+          incoming().departmentCode == supportTicket(docId).departmentCode &&
+          (
+            (supportTicket(docId).reporterUid == request.auth.uid &&
+              incoming().internal == false &&
+              incoming().authorRole == 'REPORTER' &&
+              incoming().authorUid == request.auth.uid) ||
+            (isSupportVendor() &&
+              incoming().authorRole == 'VENDOR' &&
+              incoming().authorName == 'Đội ngũ triển khai MIG' &&
+              incoming().internal == false)
+          );
+        allow update: if false;
+        allow delete: if isAdmin();
+      }
+
+      match /internal_notes/{noteId} {
+        allow read: if isSupportVendor();
+        allow create: if isSupportVendor() &&
+          incoming().id == noteId &&
+          incoming().ticketId == docId &&
+          incoming().authorName == 'Đội ngũ triển khai MIG' &&
+          incoming().body is string &&
+          incoming().body.size() > 0 &&
+          incoming().body.size() <= 8000;
+        allow update: if false;
+        allow delete: if isAdmin();
+      }
     }
   }
 }

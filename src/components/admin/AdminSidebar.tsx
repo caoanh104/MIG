@@ -3,6 +3,7 @@ import { SubsystemCode } from '../../types/mig';
 import { SUBSYSTEMS } from '../../data/migData';
 import { getSubsystemTheme, GROUP_ACCENT_COLORS } from '../../config/subsystemColors';
 import { useERP } from '../../context/ERPContext';
+import { SupportSidebarButton } from '../support/SupportDesk';
 import {
   LayoutDashboard,
   Users,
@@ -418,6 +419,7 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
         )}
       </div>
 
+      <SupportSidebarButton />
       {/* Footer Info */}
       <div className="p-3 border-t border-slate-200 bg-slate-50 text-[11px] text-slate-500 space-y-1">
         <div className="flex justify-between items-center">

@@ -1,0 +1,168 @@
+import { getStorage, connectStorageEmulator, ref, uploadBytesResumable, getDownloadURL, type FirebaseStorage } from 'firebase/storage';
+import { firebaseApp } from './firebase';
+
+const EMULATOR_BUCKET = 'mig-enterprise-support';
+
+export function supportStorageBucket(): string {
+  const fromEnv = (import.meta.env.VITE_SUPPORT_STORAGE_BUCKET || '').trim();
+  if (fromEnv) return fromEnv;
+  if (import.meta.env.VITE_USE_FIREBASE_EMULATOR === 'true') return EMULATOR_BUCKET;
+  return '';
+}
+
+let cached: FirebaseStorage | null | undefined;
+
+export function getSupportStorage(): FirebaseStorage | null {
+  if (cached !== undefined) return cached;
+  const bucket = supportStorageBucket();
+  if (!bucket) {
+    cached = null;
+    return null;
+  }
+  const storage = getStorage(firebaseApp, `gs://${bucket}`);
+  if (import.meta.env.VITE_USE_FIREBASE_EMULATOR === 'true') {
+    connectStorageEmulator(storage, '127.0.0.1', 9199);
+  }
+  cached = storage;
+  return storage;
+}
+
+export const MAX_ATTACHMENT_BYTES = 100 * 1024 * 1024;
+export const MAX_ATTACHMENTS = 10;
+
+const IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp']);
+const VIDEO_TYPES = new Set(['video/mp4', 'video/webm', 'video/quicktime']);
+
+export function isAllowedAttachment(file: File): boolean {
+  return IMAGE_TYPES.has(file.type) || VIDEO_TYPES.has(file.type);
+}
+
+export async function compressImageFile(file: File): Promise<File> {
+  if (!IMAGE_TYPES.has(file.type) || file.size < 1_200_000) return file;
+  const bitmap = await createImageBitmap(file);
+  const maxEdge = 1920;
+  const scale = Math.min(1, maxEdge / Math.max(bitmap.width, bitmap.height));
+  const width = Math.max(1, Math.round(bitmap.width * scale));
+  const height = Math.max(1, Math.round(bitmap.height * scale));
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return file;
+  ctx.drawImage(bitmap, 0, 0, width, height);
+  bitmap.close();
+  const blob = await new Promise<Blob | null>((resolve) => {
+    canvas.toBlob((result) => resolve(result), 'image/webp', 0.8);
+  });
+  if (!blob || blob.size >= file.size) return file;
+  const base = file.name.replace(/\.[^.]+$/, '') || 'anh';
+  return new File([blob], `${base}.webp`, { type: 'image/webp' });
+}
+
+export function storagePath(ticketId: string, fileId: string, fileName: string): string {
+  const safeName = fileName.replace(/[^A-Za-z0-9._-]+/g, '_').slice(0, 80);
+  return `mig-support/${ticketId}/${fileId}-${safeName}`;
+}
+
+export async function uploadSupportFile(params: {
+  ticketId: string;
+  fileId: string;
+  file: File;
+  uploaderUid: string;
+  onProgress?: (ratio: number) => void;
+}): Promise<{ storagePath: string; contentType: string; size: number; name: string }> {
+  const storage = getSupportStorage();
+  if (!storage) {
+    throw new Error('Chưa cấu hình bucket lưu tệp. Phiếu vẫn gửi được, nhưng chưa đính kèm file.');
+  }
+  const prepared = await compressImageFile(params.file);
+  if (prepared.size > MAX_ATTACHMENT_BYTES) {
+    throw new Error('Tệp vượt quá 100 MB.');
+  }
+  const path = storagePath(params.ticketId, params.fileId, prepared.name);
+  const fileRef = ref(storage, path);
+  await new Promise<void>((resolve, reject) => {
+    const task = uploadBytesResumable(fileRef, prepared, {
+      contentType: prepared.type,
+      customMetadata: {
+        uploaderUid: params.uploaderUid,
+        ticketId: params.ticketId,
+      },
+    });
+    task.on(
+      'state_changed',
+      (snap) => {
+        if (snap.totalBytes > 0) params.onProgress?.(snap.bytesTransferred / snap.totalBytes);
+      },
+      reject,
+      () => resolve()
+    );
+  });
+  return { storagePath: path, contentType: prepared.type, size: prepared.size, name: prepared.name };
+}
+
+export async function downloadUrlFor(path: string): Promise<string> {
+  const storage = getSupportStorage();
+  if (!storage) throw new Error('Chưa cấu hình bucket lưu tệp.');
+  return getDownloadURL(ref(storage, path));
+}
+
+export async function captureDisplayFrame(): Promise<File> {
+  const stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
+  try {
+    const video = document.createElement('video');
+    video.srcObject = stream;
+    video.muted = true;
+    await video.play();
+    await new Promise((resolve) => window.setTimeout(resolve, 250));
+    const canvas = document.createElement('canvas');
+    canvas.width = video.videoWidth || 1280;
+    canvas.height = video.videoHeight || 720;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('Không tạo được ảnh chụp màn hình.');
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob((value) => resolve(value), 'image/png'));
+    if (!blob) throw new Error('Không tạo được ảnh chụp màn hình.');
+    return new File([blob], `chup-man-hinh-${Date.now()}.png`, { type: 'image/png' });
+  } finally {
+    stream.getTracks().forEach((track) => track.stop());
+  }
+}
+
+export function startDisplayRecording(): Promise<{
+  stop: () => Promise<File>;
+  cancel: () => void;
+}> {
+  return navigator.mediaDevices.getDisplayMedia({ video: true, audio: false }).then((stream) => {
+    const mime = MediaRecorder.isTypeSupported('video/webm;codecs=vp8')
+      ? 'video/webm;codecs=vp8'
+      : 'video/webm';
+    const recorder = new MediaRecorder(stream, { mimeType: mime });
+    const chunks: Blob[] = [];
+    recorder.ondataavailable = (event) => {
+      if (event.data.size > 0) chunks.push(event.data);
+    };
+    recorder.start(1000);
+    const finish = (asFile: boolean) =>
+      new Promise<File>((resolve, reject) => {
+        recorder.onstop = () => {
+          stream.getTracks().forEach((track) => track.stop());
+          if (!asFile) {
+            resolve(new File([], 'huy.webm', { type: 'video/webm' }));
+            return;
+          }
+          const blob = new Blob(chunks, { type: 'video/webm' });
+          resolve(new File([blob], `quay-man-hinh-${Date.now()}.webm`, { type: 'video/webm' }));
+        };
+        recorder.onerror = () => reject(new Error('Không quay được màn hình.'));
+        if (recorder.state !== 'inactive') recorder.stop();
+        else stream.getTracks().forEach((track) => track.stop());
+      });
+    return {
+      stop: () => finish(true),
+      cancel: () => {
+        void finish(false);
+      },
+    };
+  });
+}
