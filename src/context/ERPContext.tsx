@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
-import { doc, setDoc, updateDoc, writeBatch } from 'firebase/firestore';
+import { doc, getDoc, setDoc, updateDoc, writeBatch } from 'firebase/firestore';
 import {
   ERPCustomer,
   ERPLead,
@@ -424,15 +424,17 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           return;
         }
         const email = (fbUser.email || '').trim().toLowerCase();
-        const index = email
-          ? await fetchErpDocumentById<{ profileId?: string }>('erp_user_by_email', email)
-          : null;
-        if (index?.profileId && (await fetchErpDocumentById('erp_users', index.profileId))) {
+        // Chỉ mục lưu theo email thô (xem writeEmailIndex), không qua sanitizeDocId,
+        // nên phải đọc trực tiếp thay vì dùng fetchErpDocumentById.
+        const indexSnap = email ? await getDoc(doc(db, 'erp_user_by_email', email)) : null;
+        const index = indexSnap?.exists() ? (indexSnap.data() as { profileId?: unknown }) : null;
+        const profileId = typeof index?.profileId === 'string' ? index.profileId : '';
+        if (profileId && (await getDoc(doc(db, 'erp_users', profileId))).exists()) {
           if (!cancelled) setIsProfileLinked(true);
           return;
         }
-        const uidProfile = await fetchErpDocumentById('erp_users', fbUser.uid);
-        if (!cancelled) setIsProfileLinked(Boolean(uidProfile));
+        const uidProfile = await getDoc(doc(db, 'erp_users', fbUser.uid));
+        if (!cancelled) setIsProfileLinked(uidProfile.exists());
       } catch {
         // Không xác định được (mất mạng...) thì không cảnh báo nhầm
         if (!cancelled) setIsProfileLinked(null);

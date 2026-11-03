@@ -115,7 +115,9 @@ export const SerialTraceModal: React.FC<SerialTraceModalProps> = ({
         setActiveRecord(null);
         setErrorMessage(`Không tìm thấy dữ liệu truy xuất cho mã "${targetSerial}".`);
       }
-    } else if (!activeRecord && mergedDatabase.length > 0) {
+    } else if (!activeRecord && !errorMessage && mergedDatabase.length > 0) {
+      // Không tự chọn lại bản ghi mẫu khi người dùng vừa tra một mã không tồn tại
+      // (effect chạy lại mỗi khi snapshot assets/warranty làm mới mergedDatabase)
       setActiveRecord(mergedDatabase[0]);
     }
   }, [initialSerial, isOpen, mergedDatabase]);

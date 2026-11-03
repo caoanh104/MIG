@@ -3,7 +3,12 @@ export function downloadCsv(filename: string, rows: Array<Array<string | number>
     .map((row) =>
       row
         .map((cell) => {
-          const text = String(cell ?? '');
+          let text = String(cell ?? '');
+          // Chống chèn công thức (CSV/formula injection): dữ liệu do khách nhập như
+          // "=HYPERLINK(...)" sẽ bị Excel/Sheets thực thi khi mở file nếu không vô hiệu hóa.
+          if (typeof cell === 'string' && /^[=+\-@\t\r]/.test(text)) {
+            text = `'${text}`;
+          }
           return `"${text.replace(/"/g, '""')}"`;
         })
         .join(',')
