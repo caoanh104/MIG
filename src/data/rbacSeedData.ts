@@ -220,7 +220,7 @@ export const INITIAL_DEPT_PERMISSIONS: ERPDepartmentPermission[] = [
     deptCode: 'BAN_TONG_GIAM_DOC',
     deptName: 'Ban Tổng Giám Đốc & Hội Đồng Cố Vấn',
     leadName: 'TS. Hà Trần Minh • ThS. Sử Từ Tân',
-    description: 'Toàn quyền truy cập, điều hành, ký số đóng dấu đỏ, phê duyệt và cấp quyền trên cả 20 phân hệ.',
+    description: `Toàn quyền truy cập, điều hành, ký số đóng dấu đỏ, phê duyệt và cấp quyền trên cả ${ALL_SUBSYSTEM_CODES.length} phân hệ.`,
     allowedSubsystems: ALL_SUBSYSTEM_CODES,
     canView: true,
     canCreateEdit: true,

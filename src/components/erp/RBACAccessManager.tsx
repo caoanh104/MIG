@@ -754,7 +754,7 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
                               : 'bg-indigo-100 text-indigo-800'
                           }`}
                         >
-                          {dept.allowedSubsystems.length}/20 Phân hệ
+                          {dept.allowedSubsystems.length}/{ALL_SUBSYSTEM_CODES.length} Phân hệ
                         </span>
                       </button>
                     );
@@ -773,13 +773,16 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
                       {activeDeptPerm.deptName}
                     </h4>
                     <p className="text-xs text-slate-600 mt-0.5">
-                      {activeDeptPerm.description}
+                      {activeDeptPerm.description.replace(
+                        /cả 20 phân hệ/g,
+                        `cả ${ALL_SUBSYSTEM_CODES.length} phân hệ`
+                      )}
                     </p>
                   </div>
                   <div className="text-right text-xs">
                     <span className="text-slate-500 block">Số phân hệ được cấp:</span>
                     <span className="text-lg font-black text-indigo-700 font-mono">
-                      {activeDeptPerm.allowedSubsystems.length} / 20 Phân hệ
+                      {activeDeptPerm.allowedSubsystems.length} / {ALL_SUBSYSTEM_CODES.length} Phân hệ
                     </span>
                   </div>
                 </div>
@@ -823,7 +826,7 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
                   </div>
                 </div>
 
-                {/* 20 Subsystems Toggle Grid */}
+                {/* Subsystem toggle grid */}
                 <div className="space-y-2.5">
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-bold text-slate-700 uppercase tracking-wider">
@@ -838,11 +841,14 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
                               allowedSubsystems: ALL_SUBSYSTEM_CODES,
                               updatedAt: new Date().toISOString()
                             });
-                            onShowToast(`Đã cấp toàn bộ 20 phân hệ cho ${activeDeptPerm.deptName}`, 'success');
+                            onShowToast(
+                              `Đã cấp toàn bộ ${ALL_SUBSYSTEM_CODES.length} phân hệ cho ${activeDeptPerm.deptName}`,
+                              'success'
+                            );
                           }}
                           className="text-indigo-600 hover:underline font-bold"
                         >
-                          Chọn tất cả (20)
+                          Chọn tất cả ({ALL_SUBSYSTEM_CODES.length})
                         </button>
                       </div>
                     )}
@@ -1101,7 +1107,9 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
                   >
                     <option value="STAFF">CHUYÊN VIÊN / NHÂN SỰ (Theo Phòng ban)</option>
                     <option value="DEPT_HEAD">TRƯỞNG PHÒNG / QUẢN LÝ</option>
-                    <option value="SUPREME_ADMIN">ADMIN TỐI CAO (Toàn quyền 20/20)</option>
+                    <option value="SUPREME_ADMIN">
+                      ADMIN TỐI CAO (Toàn quyền {ALL_SUBSYSTEM_CODES.length}/{ALL_SUBSYSTEM_CODES.length})
+                    </option>
                   </select>
                 </div>
               </div>
