@@ -111,8 +111,13 @@ export const SerialTraceModal: React.FC<SerialTraceModalProps> = ({
       if (matched) {
         setActiveRecord(matched);
         setErrorMessage('');
+      } else {
+        setActiveRecord(null);
+        setErrorMessage(`Không tìm thấy dữ liệu truy xuất cho mã "${targetSerial}".`);
       }
-    } else if (!activeRecord && mergedDatabase.length > 0) {
+    } else if (!activeRecord && !errorMessage && mergedDatabase.length > 0) {
+      // Không tự chọn lại bản ghi mẫu khi người dùng vừa tra một mã không tồn tại
+      // (effect chạy lại mỗi khi snapshot assets/warranty làm mới mergedDatabase)
       setActiveRecord(mergedDatabase[0]);
     }
   }, [initialSerial, isOpen, mergedDatabase]);
@@ -122,6 +127,11 @@ export const SerialTraceModal: React.FC<SerialTraceModalProps> = ({
   const handleSearch = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     const term = searchTerm.trim().toLowerCase();
+    if (!term) {
+      setActiveRecord(null);
+      setErrorMessage('Vui lòng nhập số Serial hoặc IMEI cần tra cứu.');
+      return;
+    }
     const found = mergedDatabase.find(
       s => s.serialNumber.toLowerCase() === term || (s.imei && s.imei.toLowerCase() === term)
     );
@@ -129,7 +139,9 @@ export const SerialTraceModal: React.FC<SerialTraceModalProps> = ({
       setActiveRecord(found);
       setErrorMessage('');
     } else {
-      setErrorMessage(`Không tìm thấy dữ liệu truy xuất cho mã "${searchTerm}". Thử mã mẫu: MIG-C8I-2025-0892 hoặc MIG-SEC-2025-0019`);
+      // Xóa kết quả cũ để không hiển thị nhầm thiết bị của lần tra trước
+      setActiveRecord(null);
+      setErrorMessage(`Không tìm thấy dữ liệu truy xuất cho mã "${searchTerm.trim()}". Thử mã mẫu: MIG-C8I-2025-0892 hoặc MIG-SEC-2025-0019`);
     }
   };
 

@@ -26,11 +26,15 @@ export default defineConfig(() => {
       chunkSizeWarningLimit: 700,
       rollupOptions: {
         output: {
-          manualChunks: {
-            'vendor-react': ['react', 'react-dom'],
-            'vendor-firebase': ['firebase/app', 'firebase/auth', 'firebase/firestore', 'firebase/storage'],
-            'vendor-charts': ['recharts'],
-            'vendor-icons': ['lucide-react', 'motion'],
+          // Dạng hàm theo đường dẫn node_modules: dạng object để chunk vendor-react rỗng
+          // vì React được gộp qua react/jsx-runtime và react-dom/client
+          manualChunks(id) {
+            if (!id.includes('node_modules')) return undefined;
+            if (/[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/.test(id)) return 'vendor-react';
+            if (/[\\/]node_modules[\\/](@firebase|firebase)[\\/]/.test(id)) return 'vendor-firebase';
+            if (/[\\/]node_modules[\\/](recharts|d3-[^\\/]+|victory-vendor)[\\/]/.test(id)) return 'vendor-charts';
+            if (/[\\/]node_modules[\\/](lucide-react|motion|framer-motion)[\\/]/.test(id)) return 'vendor-icons';
+            return undefined;
           },
         },
       },

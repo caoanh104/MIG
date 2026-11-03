@@ -23,6 +23,7 @@ import {
   onSnapshot,
   query,
   limit,
+  where,
   writeBatch
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
@@ -546,6 +547,34 @@ export async function fetchErpDocumentById<T>(collectionName: string, docId: str
     console.warn(`Không thể tải tài liệu ${path}:`, error);
     return null;
   }
+}
+
+/** Các giá trị trạng thái được firestore.rules coi là "đã xuất bản" (hàm cmsIsPublished) */
+export const CMS_PUBLISHED_STATUSES = ['Đã xuất bản', 'PUBLISHED'] as const;
+
+/**
+ * Khách chưa đăng nhập chỉ được đọc bài đã xuất bản. Truy vấn phải tự lọc theo status,
+ * nếu không rules sẽ từ chối toàn bộ truy vấn list.
+ */
+export function subscribePublishedCmsPosts<T>(onData: (items: T[]) => void, maxItems = 100): () => void {
+  const q = query(
+    collection(db, 'erp_cms_posts'),
+    where('status', 'in', [...CMS_PUBLISHED_STATUSES]),
+    limit(Math.min(maxItems, 500))
+  );
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const list: T[] = [];
+      snapshot.forEach((docSnap) => {
+        list.push(docSnap.data() as T);
+      });
+      onData(list);
+    },
+    (error) => {
+      console.warn('Không tải được bài CMS đã xuất bản:', error instanceof Error ? error.message : String(error));
+    }
+  );
 }
 
 export function subscribeErpCollection<T>(

@@ -1,0 +1,56 @@
+# MIG Enterprise Platform: hướng dẫn cho Claude
+
+Ứng dụng React 19 + Vite 6 + Tailwind 4 + Firebase (Auth, Firestore, Storage). Gồm website công khai, cổng khách hàng/đối tác và khu quản trị nội bộ với các phân hệ ERP/CRM. Giao diện và nội dung viết bằng tiếng Việt.
+
+## Quy trình làm việc của chủ repo (đọc trước khi sửa)
+
+1. **Grok bot** sửa code và push thẳng lên GitHub (thường merge vào `main` qua PR).
+2. Chủ repo vào **Google AI Studio**, kéo bản mới nhất từ GitHub về rồi **publish lên web thật**.
+3. **Claude** sửa/nâng cấp trên nhánh riêng và mở PR.
+
+Vì vậy `main` thay đổi thường xuyên trong lúc Claude đang làm, và PR rất hay bị xung đột. Quy tắc:
+
+- **Luôn bắt đầu từ `main` mới nhất.** Clone mặc định là shallow, single-branch, nên dùng `git fetch origin main` rồi tạo nhánh từ `origin/main`.
+- **Trước khi báo xong, và mỗi khi PR báo xung đột:** `git fetch origin main`, rồi `git merge origin/main` vào nhánh, gỡ xung đột và chạy lại toàn bộ kiểm tra bên dưới.
+- **Không rebase, không amend, không force-push** lên nhánh đã đẩy. Chỉ thêm merge commit, để không làm hỏng code Grok/AI Studio đang dùng.
+- **Khi gỡ xung đột, giữ thay đổi của cả hai phía.** Chỉ hỏi chủ repo khi hai bên sửa cùng một logic và chọn bên nào cũng làm mất hành vi.
+- **Giảm vùng đụng nhau:** đặt logic mới vào **file mới** (ví dụ `src/utils/subsystemExport.ts`) và sửa ít nhất có thể trong các file lớn hay bị Grok sửa: `src/components/erp/SalesLifecycleManager.tsx`, `src/context/ERPContext.tsx`, `src/components/admin/AdminDashboard.tsx`.
+- **Giữ PR nhỏ** để chủ repo merge sớm. PR để lâu sẽ dồn xung đột.
+- **Sau khi merge PR**, nhắc chủ repo kéo bản mới nhất về AI Studio trước khi sửa hoặc publish ở đó. Nếu AI Studio đẩy ngược lên GitHub từ một bản cũ, nó có thể ghi đè các thay đổi đã merge.
+
+## Lệnh
+
+Lockfile của dự án là `bun.lock`. Nếu dùng `npm install`, **đừng commit** file `package-lock.json` sinh ra.
+
+```bash
+npm install                 # hoặc bun install
+npx tsc --noEmit            # kiểm tra kiểu (npm run lint)
+npx vite build              # build production
+npm run test:rules          # test SLA + Firestore rules + Storage rules (cần Java; tự bật emulator)
+```
+
+`npm run test:rules` dùng các cổng 8080, 9099, 9199. Nếu đã có emulator chạy sẵn thì phải tắt trước.
+
+## Chạy thử app an toàn (không đụng Firebase thật)
+
+`firebase-applet-config.json` trỏ tới **Firebase production**. Khi test giao diện, luôn dùng emulator:
+
+```bash
+npx firebase emulators:start --only auth,firestore --project leafy-summer-428518-c1
+VITE_USE_FIREBASE_EMULATOR=true npx vite --port=3000 --host=127.0.0.1
+```
+
+Tạo tài khoản thử trên Auth emulator. Gọi `accounts:signUp`, sau đó gọi `projects/leafy-summer-428518-c1/accounts:update` với header `Authorization: Bearer owner` để đặt `emailVerified: true`. Riêng tài khoản admin cần thêm `customAttributes` là `{"admin":true,"role":"SUPREME_ADMIN"}`.
+
+- **Đăng nhập:** nút "Đăng nhập", chọn tab "Email & Mật Khẩu".
+- **Chờ trang tải trong Playwright:** dùng `waitUntil: 'load'` cộng thêm vài giây chờ. Kết nối Firestore giữ mạng mở liên tục nên `networkidle` sẽ không bao giờ xong.
+
+## Ghi chú kỹ thuật
+
+- **Phân quyền:** quyền thật nằm ở `firestore.rules` (`isAdmin`, `isInternalStaff`, ...). Kiểm tra RBAC ở client (`ERPContext`) chỉ để hiển thị. Đổi rules thì phải thêm test vào `firestore.rules.test.ts`.
+- **Dữ liệu seed:** dữ liệu trong `src/data/*` là **giả định**, không phải dữ liệu thật, và được đóng gói vào bundle công khai.
+- **Truy vấn của khách:** khách chưa đăng nhập chỉ được truy vấn kèm điều kiện mà rules chứng minh được. Ví dụ `erp_cms_posts` phải có `where('status', 'in', [...])`, nếu không cả truy vấn bị từ chối.
+- **`vite.config.ts`:**
+  - Giữ nguyên phần `server` (HMR/watch do AI Studio điều khiển).
+  - `manualChunks` dùng dạng hàm theo đường dẫn `node_modules`. Dạng object làm chunk `vendor-react` bị rỗng.
+- **Tải theo nhu cầu:** `App.tsx` tải lười (lazy) `AdminDashboard`, `PartnerPortal` và các cổng ký số/QR để trang công khai nhẹ. Thêm màn hình lớn mới thì nên lazy-load tương tự.

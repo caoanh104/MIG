@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
-import { doc, setDoc, updateDoc, writeBatch } from 'firebase/firestore';
+import { doc, getDoc, setDoc, updateDoc, writeBatch } from 'firebase/firestore';
 import {
   ERPCustomer,
   ERPLead,
@@ -68,6 +68,7 @@ import {
   db,
   onAuthStateChanged,
   subscribeErpCollection,
+  subscribePublishedCmsPosts,
   saveErpDocument,
   saveErpDocumentsBatch,
   commitErpWrites,
@@ -123,6 +124,11 @@ interface ERPContextValue {
 
   isSynced: boolean;
   isFirestoreReady: boolean;
+  /**
+   * null = chưa kiểm tra; false = đăng nhập Firebase thành công nhưng tài khoản chưa được
+   * liên kết hồ sơ erp_users (firestore.rules sẽ từ chối dữ liệu nội bộ)
+   */
+  isProfileLinked: boolean | null;
 
   // Auth & RBAC State
   currentUser: ERPUserAccount | null;
@@ -401,6 +407,44 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return () => unsubAuth();
   }, [userAccounts]);
 
+  // Kiểm tra tài khoản đã được cấp hồ sơ trên Firestore chưa (khớp isInternalStaff() trong firestore.rules)
+  const [isProfileLinked, setIsProfileLinked] = useState<boolean | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    const fbUser = auth.currentUser;
+    if (!currentUser || !fbUser || currentUser.accountKind === 'CUSTOMER') {
+      setIsProfileLinked(null);
+      return;
+    }
+    (async () => {
+      try {
+        const tokenResult = await fbUser.getIdTokenResult();
+        if (tokenResult.claims.admin === true || tokenResult.claims.role === 'SUPREME_ADMIN') {
+          if (!cancelled) setIsProfileLinked(true);
+          return;
+        }
+        const email = (fbUser.email || '').trim().toLowerCase();
+        // Chỉ mục lưu theo email thô (xem writeEmailIndex), không qua sanitizeDocId,
+        // nên phải đọc trực tiếp thay vì dùng fetchErpDocumentById.
+        const indexSnap = email ? await getDoc(doc(db, 'erp_user_by_email', email)) : null;
+        const index = indexSnap?.exists() ? (indexSnap.data() as { profileId?: unknown }) : null;
+        const profileId = typeof index?.profileId === 'string' ? index.profileId : '';
+        if (profileId && (await getDoc(doc(db, 'erp_users', profileId))).exists()) {
+          if (!cancelled) setIsProfileLinked(true);
+          return;
+        }
+        const uidProfile = await getDoc(doc(db, 'erp_users', fbUser.uid));
+        if (!cancelled) setIsProfileLinked(uidProfile.exists());
+      } catch {
+        // Không xác định được (mất mạng...) thì không cảnh báo nhầm
+        if (!cancelled) setIsProfileLinked(null);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [currentUser?.id]);
+
   // Revoke session immediately if account is locked remotely
   useEffect(() => {
     if (currentUser) {
@@ -418,15 +462,18 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const seededFlagsRef = React.useRef<Record<string, boolean>>({});
 
-  // Public CMS Posts subscription (safe for public website news section)
+  // Public CMS Posts subscription (khách chưa đăng nhập: chỉ bài đã xuất bản).
+  // Khi đã đăng nhập, erp_cms_posts được đồng bộ đầy đủ qua syncCollection bên dưới.
+  const isSignedInForCms = Boolean(currentUser);
   useEffect(() => {
-    const unsubCms = subscribeErpCollection<ERPCmsPost>('erp_cms_posts', (items) => {
+    if (isSignedInForCms) return;
+    const unsubCms = subscribePublishedCmsPosts<ERPCmsPost>((items) => {
       if (items.length > 0) {
         setCmsPosts(items);
       }
     });
     return () => unsubCms();
-  }, []);
+  }, [isSignedInForCms]);
 
   // Synchronize tokens from erp_signing_secrets into in-memory quotes/contracts/assets
   useEffect(() => {
@@ -2181,6 +2228,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         auditLogs,
         isSynced,
         isFirestoreReady: isSynced,
+        isProfileLinked,
         currentUser,
         isSupremeAdmin,
         allowedSubsystems,

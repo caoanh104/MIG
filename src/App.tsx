@@ -1,20 +1,38 @@
-import React, { useState } from 'react';
+import React, { Suspense, lazy, useState } from 'react';
 import { ViewMode, SubsystemCode, LegalEntityId, ApprovalRequest } from './types/mig';
 import { APPROVAL_REQUESTS, SUBSYSTEMS } from './data/migData';
 import { Header } from './components/common/Header';
 import { PublicWebsite } from './components/public/PublicWebsite';
-import { PartnerPortal } from './components/portal/PartnerPortal';
 import { AdminSidebar } from './components/admin/AdminSidebar';
-import { AdminDashboard } from './components/admin/AdminDashboard';
 import { SerialTraceModal } from './components/modals/SerialTraceModal';
 import { QuoteRequestModal } from './components/modals/QuoteRequestModal';
 import { ERPProvider, useERP } from './context/ERPContext';
-import { OnlineSigningPortal } from './components/erp/OnlineSigningPortal';
-import { AssetQRVerificationPortal } from './components/erp/AssetQRVerificationPortal';
 import { GoogleLoginModal } from './components/erp/GoogleLoginModal';
 import { SupportDesk } from './components/support/SupportDesk';
 import { setSupportRouteContext } from './support/routeContext';
 import { CheckCircle2, AlertCircle, Info, X, LayoutGrid, ChevronDown, ChevronLeft } from 'lucide-react';
+
+// Tải theo nhu cầu: khách xem website công khai không phải tải mã của khu quản trị / cổng ký số
+const AdminDashboard = lazy(() =>
+  import('./components/admin/AdminDashboard').then((m) => ({ default: m.AdminDashboard }))
+);
+const PartnerPortal = lazy(() =>
+  import('./components/portal/PartnerPortal').then((m) => ({ default: m.PartnerPortal }))
+);
+const OnlineSigningPortal = lazy(() =>
+  import('./components/erp/OnlineSigningPortal').then((m) => ({ default: m.OnlineSigningPortal }))
+);
+const AssetQRVerificationPortal = lazy(() =>
+  import('./components/erp/AssetQRVerificationPortal').then((m) => ({ default: m.AssetQRVerificationPortal }))
+);
+
+function LoadingPanel() {
+  return (
+    <div className="w-full py-24 flex items-center justify-center text-sm text-slate-500" role="status">
+      Đang tải...
+    </div>
+  );
+}
 
 function AppContent() {
   const {
@@ -128,6 +146,7 @@ function AppContent() {
   // 1. Public Online 2-Party Signing Portal
   if (activeSigningTarget) {
     return (
+      <Suspense fallback={<LoadingPanel />}>
       <OnlineSigningPortal
         docType={activeSigningTarget.type}
         docId={activeSigningTarget.docId}
@@ -141,18 +160,21 @@ function AppContent() {
         getPublicSigningUrl={getPublicSigningUrl}
         onShowToast={showToast}
       />
+      </Suspense>
     );
   }
 
   // 2. Public QR Asset Verification Portal
   if (activeAssetVerifyId) {
     return (
+      <Suspense fallback={<LoadingPanel />}>
       <AssetQRVerificationPortal
         assetIdOrCode={activeAssetVerifyId}
         assets={assets}
         onClose={closeAssetQrVerify}
         getPublicAssetQrUrl={getPublicAssetQrUrl}
       />
+      </Suspense>
     );
   }
 
@@ -208,6 +230,7 @@ function AppContent() {
 
       {/* Main Views */}
       <main className="flex-1">
+        <Suspense fallback={<LoadingPanel />}>
         {/* 1. WEBSITE BÊN NGOÀI (Mặc định khi chưa đăng nhập - Không đưa video lên giao diện website) */}
         {(activeView === 'public_website' || (!currentUser && activeView === 'internal_admin')) && (
           <PublicWebsite onOpenQuoteModal={() => setIsQuoteModalOpen(true)} />
@@ -330,6 +353,7 @@ function AppContent() {
             </div>
           </div>
         )}
+        </Suspense>
       </main>
 
       {/* Modals */}
