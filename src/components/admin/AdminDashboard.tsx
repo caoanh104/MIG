@@ -16,6 +16,7 @@ import {
 import { downloadCsv } from '../../utils/csv';
 import { buildExportRows, sectionsFromDomTables, type ExportSection } from '../../utils/subsystemExport';
 import { DemoDataBanner } from '../common/DemoDataBanner';
+import { ConfirmDialog } from '../common/ConfirmDialog';
 import { expandSerialRange } from '../../utils/serials';
 import { addMonthsToViDate } from '../../utils/viDate';
 import { WarrantySerialLookup } from '../erp/WarrantySerialLookup';
@@ -163,6 +164,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [newCmsCat, setNewCmsCat] = useState<string>('Tin Công Nghệ');
   const [filterQuery, setFilterQuery] = useState<string>('');
   const [warrantyLookupOpen, setWarrantyLookupOpen] = useState(false);
+  const [cmsToDelete, setCmsToDelete] = useState<string | null>(null);
+  const [deletingCms, setDeletingCms] = useState(false);
 
   // Helper to filter items by entity if needed
   const filterByEntity = <T extends { entity?: string }>(items: T[]): T[] => {
@@ -851,10 +854,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       {canDeleteRecord && (
                       <button
                         type="button"
-                        onClick={async () => {
-                          await deleteCmsPost(post.id);
-                          handleToast(`Đã xóa bài viết ${post.id}!`, 'info');
-                        }}
+                        onClick={() => setCmsToDelete(post.id)}
                         className="px-2 py-1 bg-white hover:bg-rose-50 text-rose-600 border border-rose-200 rounded-lg font-semibold text-[11px]"
                       >
                         Xóa
@@ -1961,6 +1961,26 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       )}
       </>
       )}
+      <ConfirmDialog
+        open={!!cmsToDelete}
+        title="Xóa bài viết?"
+        message={cmsToDelete ? `Xóa bài viết ${cmsToDelete} khỏi hệ thống?` : ''}
+        busy={deletingCms}
+        onClose={() => setCmsToDelete(null)}
+        onConfirm={async () => {
+          if (!cmsToDelete) return;
+          setDeletingCms(true);
+          try {
+            await deleteCmsPost(cmsToDelete);
+            handleToast(`Đã xóa bài viết ${cmsToDelete}!`, 'info');
+            setCmsToDelete(null);
+          } catch (err) {
+            handleToast(err instanceof Error ? err.message : 'Không xóa được bài viết.', 'error');
+          } finally {
+            setDeletingCms(false);
+          }
+        }}
+      />
     </div>
   );
 };

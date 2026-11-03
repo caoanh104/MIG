@@ -1,3 +1,6 @@
+import { Modal } from '../common/Modal';
+import { DraftRestoreNotice } from '../common/DraftRestoreNotice';
+import { useDraftAutosave } from '../../hooks/useDraftAutosave';
 import React, { useState } from 'react';
 import { useERP } from '../../context/ERPContext';
 import { ERPPayment, ERPExpense } from '../../types/erp';
@@ -33,6 +36,8 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
   // Modals for Phiếu thu & Phiếu chi
   const [isReceiptOpen, setIsReceiptOpen] = useState(false);
   const [isExpenseOpen, setIsExpenseOpen] = useState(false);
+  const [savingReceipt, setSavingReceipt] = useState(false);
+  const [savingExpense, setSavingExpense] = useState(false);
 
   // Receipt Form
   const [rContractId, setRContractId] = useState(contracts[0]?.id || '');
@@ -40,6 +45,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
   const [rMethod, setRMethod] = useState<ERPPayment['method']>('Chuyển khoản Ngân hàng');
   const [rBankRef, setRBankRef] = useState(`TCB-FT${Math.floor(100000 + Math.random() * 900000)}`);
   const [rNote, setRNote] = useState('Thu tiền thanh toán theo đợt nghiệm thu hợp đồng');
+  const receiptDraft = useDraftAutosave('finance-receipt', { rContractId, rAmount, rMethod, rNote });
 
   // Expense Form
   const [eCategory, setECategory] = useState<ERPExpense['category']>('Mua linh kiện & BOM');
@@ -47,6 +53,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
   const [eContractCode, setEContractCode] = useState('');
   const [eAmount, setEAmount] = useState<number>(250000000);
   const [eNote, setENote] = useState('Thanh toán chi phí mua vật tư phục vụ sản xuất');
+  const expenseDraft = useDraftAutosave('finance-expense', { eCategory, eRecipient, eContractCode, eAmount, eNote });
 
   const filteredPayments = payments.filter(
     (p) => selectedEntity === 'ALL' || p.entity === selectedEntity
@@ -92,18 +99,26 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
       updatedAt: new Date().toISOString()
     };
 
-    await addPayment(newPayment);
-    setIsReceiptOpen(false);
-    if (canConfirmAccountingCash) {
-      onShowToast(
-        `Đã lập và xác nhận Phiếu thu ${newPayment.code} (+${newPayment.amount.toLocaleString('vi-VN')} đ), tự động trừ công nợ Hợp đồng ${ct.code}!`,
-        'success'
-      );
-    } else {
-      onShowToast(
-        `Đã lập Đề nghị / Phiếu thu ${newPayment.code} (+${newPayment.amount.toLocaleString('vi-VN')} đ) ở trạng thái chờ Kế toán đối soát sao kê ngân hàng!`,
-        'info'
-      );
+    setSavingReceipt(true);
+    try {
+      await addPayment(newPayment);
+      setIsReceiptOpen(false);
+      receiptDraft.clearSavedDraft();
+      if (canConfirmAccountingCash) {
+        onShowToast(
+          `Đã lập và xác nhận Phiếu thu ${newPayment.code} (+${newPayment.amount.toLocaleString('vi-VN')} đ), tự động trừ công nợ Hợp đồng ${ct.code}!`,
+          'success'
+        );
+      } else {
+        onShowToast(
+          `Đã lập Đề nghị / Phiếu thu ${newPayment.code} (+${newPayment.amount.toLocaleString('vi-VN')} đ) ở trạng thái chờ Kế toán đối soát sao kê ngân hàng!`,
+          'info'
+        );
+      }
+    } catch (err) {
+      onShowToast(err instanceof Error ? err.message : 'Không lưu được phiếu thu.', 'error');
+    } finally {
+      setSavingReceipt(false);
     }
   };
 
@@ -127,23 +142,31 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
       updatedAt: new Date().toISOString()
     };
 
-    await addExpense(newExpense);
-    await upsertApproval(
-      buildApprovalRequest({
-        id: `apr-exp-${newExpense.id}`,
-        title: `Trình duyệt phiếu chi ${newExpense.code} — ${newExpense.recipient}`,
-        dept: currentUser?.departmentName || 'Tài chính',
-        requester: currentUser?.fullName || 'Kế toán',
-        sourceType: 'erp_finance_entries',
-        sourceId: newExpense.id,
-        moduleCode: '15_TAI_CHINH'
-      })
-    );
-    setIsExpenseOpen(false);
-    onShowToast(
-      `Đã lập Phiếu chi ${newExpense.code} và trình duyệt (-${newExpense.amount.toLocaleString('vi-VN')} đ).`,
-      'success'
-    );
+    setSavingExpense(true);
+    try {
+      await addExpense(newExpense);
+      await upsertApproval(
+        buildApprovalRequest({
+          id: `apr-exp-${newExpense.id}`,
+          title: `Trình duyệt phiếu chi ${newExpense.code} — ${newExpense.recipient}`,
+          dept: currentUser?.departmentName || 'Tài chính',
+          requester: currentUser?.fullName || 'Kế toán',
+          sourceType: 'erp_finance_entries',
+          sourceId: newExpense.id,
+          moduleCode: '15_TAI_CHINH'
+        })
+      );
+      setIsExpenseOpen(false);
+      expenseDraft.clearSavedDraft();
+      onShowToast(
+        `Đã lập Phiếu chi ${newExpense.code} và trình duyệt (-${newExpense.amount.toLocaleString('vi-VN')} đ).`,
+        'success'
+      );
+    } catch (err) {
+      onShowToast(err instanceof Error ? err.message : 'Không lưu được phiếu chi.', 'error');
+    } finally {
+      setSavingExpense(false);
+    }
   };
 
   return (
@@ -455,7 +478,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
 
       {/* Modal: Create Receipt (Phiếu thu) */}
       {isReceiptOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4">
+        <Modal open onClose={() => setIsReceiptOpen(false)} className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-lg overflow-hidden">
             <div className="bg-slate-900 text-white px-5 py-3.5 flex items-center justify-between">
               <h4 className="text-sm font-bold">Lập Phiếu Thu Hợp Đồng (Tự động trừ công nợ)</h4>
@@ -464,6 +487,19 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
               </button>
             </div>
             <form onSubmit={handleCreateReceipt} className="p-5 space-y-3.5 text-xs">
+              <DraftRestoreNotice
+                visible={!!receiptDraft.savedDraft}
+                onDismiss={receiptDraft.dismissDraft}
+                onRestore={() => {
+                  const saved = receiptDraft.savedDraft;
+                  if (!saved) return;
+                  if (typeof saved.rContractId === 'string') setRContractId(saved.rContractId);
+                  if (typeof saved.rAmount === 'number') setRAmount(saved.rAmount);
+                  if (saved.rMethod === 'Chuyển khoản Ngân hàng' || saved.rMethod === 'Tiền mặt' || saved.rMethod === 'Bù trừ công nợ') setRMethod(saved.rMethod);
+                  if (typeof saved.rNote === 'string') setRNote(saved.rNote);
+                  receiptDraft.dismissDraft();
+                }}
+              />
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">
                   Chọn Hợp đồng thu tiền:
@@ -528,19 +564,20 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-bold"
+                  disabled={savingReceipt}
+                  className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white rounded-lg font-bold"
                 >
-                  Lưu Phiếu Thu & Cập Nhật HĐ
+                  {savingReceipt ? 'Đang lưu...' : 'Lưu Phiếu Thu & Cập Nhật HĐ'}
                 </button>
               </div>
             </form>
           </div>
-        </div>
+        </Modal>
       )}
 
       {/* Modal: Create Expense (Phiếu chi) */}
       {isExpenseOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4">
+        <Modal open onClose={() => setIsExpenseOpen(false)} className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-lg overflow-hidden">
             <div className="bg-slate-900 text-white px-5 py-3.5 flex items-center justify-between">
               <h4 className="text-sm font-bold">Lập Phiếu Chi Ngân Sách (erp_expenses)</h4>
@@ -549,6 +586,19 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
               </button>
             </div>
             <form onSubmit={handleCreateExpense} className="p-5 space-y-3.5 text-xs">
+              <DraftRestoreNotice
+                visible={!!expenseDraft.savedDraft}
+                onDismiss={expenseDraft.dismissDraft}
+                onRestore={() => {
+                  const saved = expenseDraft.savedDraft;
+                  if (!saved) return;
+                  if (typeof saved.eRecipient === 'string') setERecipient(saved.eRecipient);
+                  if (typeof saved.eContractCode === 'string') setEContractCode(saved.eContractCode);
+                  if (typeof saved.eAmount === 'number') setEAmount(saved.eAmount);
+                  if (typeof saved.eNote === 'string') setENote(saved.eNote);
+                  expenseDraft.dismissDraft();
+                }}
+              />
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">Hợp đồng / dự án ghi nhận chi phí:</label>
                 <select
@@ -620,14 +670,15 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg font-bold"
+                  disabled={savingExpense}
+                  className="px-5 py-2 bg-red-600 hover:bg-red-700 disabled:opacity-60 text-white rounded-lg font-bold"
                 >
-                  Lưu Phiếu Chi
+                  {savingExpense ? 'Đang lưu...' : 'Lưu Phiếu Chi'}
                 </button>
               </div>
             </form>
           </div>
-        </div>
+        </Modal>
       )}
     </div>
   );

@@ -1,7 +1,7 @@
+import { Modal } from '../common/Modal';
 import React, { useMemo, useState } from 'react';
 import { QrCode, Search, X } from 'lucide-react';
 import { useERP } from '../../context/ERPContext';
-import { useDismissOnEscape } from '../../hooks/useDismissOnEscape';
 import { findSerialOwner, serialInSpec } from '../../utils/serialOwner';
 
 interface WarrantySerialLookupProps {
@@ -14,7 +14,6 @@ export const WarrantySerialLookup: React.FC<WarrantySerialLookupProps> = ({ open
   const { contracts, assets, customers, warrantyTickets } = useERP();
   const [serial, setSerial] = useState('');
   const [query, setQuery] = useState('');
-  useDismissOnEscape(open, onClose);
 
   const result = useMemo(() => {
     const term = query.trim();
@@ -27,7 +26,7 @@ export const WarrantySerialLookup: React.FC<WarrantySerialLookupProps> = ({ open
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4">
+    <Modal open onClose={onClose} className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4">
       <div className="w-full max-w-2xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
         <div className="flex items-center justify-between bg-slate-900 px-5 py-3.5 text-white">
           <div className="flex items-center gap-2">
@@ -101,6 +100,6 @@ export const WarrantySerialLookup: React.FC<WarrantySerialLookupProps> = ({ open
           )}
         </form>
       </div>
-    </div>
+    </Modal>
   );
 };

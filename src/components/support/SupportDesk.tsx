@@ -1,4 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { useDraftAutosave } from '../../hooks/useDraftAutosave';
+import { DraftRestoreNotice } from '../common/DraftRestoreNotice';
 import { MessageSquarePlus, X, Paperclip, Camera, Video, Send, LifeBuoy } from 'lucide-react';
 import { useERP } from '../../context/ERPContext';
 import { auth } from '../../lib/firebase';
@@ -287,6 +289,10 @@ function TabButton({ active, onClick, children }: { active: boolean; onClick: ()
 function Composer({ onCreated, onError }: { onCreated: (ticket: SupportTicket) => void; onError: (message: string) => void }) {
   const { currentUser } = useERP();
   const [draft, setDraft] = useState<TicketDraft>(() => emptyDraft());
+  const { savedDraft, dismissDraft, clearSavedDraft } = useDraftAutosave(
+    'support-ticket',
+    draft as unknown as Record<string, unknown>
+  );
   const [files, setFiles] = useState<PendingFile[]>([]);
   const [busy, setBusy] = useState(false);
   const [recording, setRecording] = useState<{ stop: () => Promise<File>; cancel: () => void } | null>(null);
@@ -379,6 +385,8 @@ function Composer({ onCreated, onError }: { onCreated: (ticket: SupportTicket) =
         }
         await addReporterMessage(ticket, 'Tệp đính kèm khi gửi phiếu.', attachments);
       }
+      clearSavedDraft();
+      setDraft(emptyDraft());
       onCreated(ticket);
     } catch (err) {
       const raw = err instanceof Error ? err.message : '';
@@ -393,6 +401,14 @@ function Composer({ onCreated, onError }: { onCreated: (ticket: SupportTicket) =
 
   return (
     <form onSubmit={submit} className="space-y-3 text-xs">
+      <DraftRestoreNotice
+        visible={!!savedDraft}
+        onDismiss={dismissDraft}
+        onRestore={() => {
+          if (savedDraft) setDraft({ ...emptyDraft(), ...(savedDraft as Partial<TicketDraft>) });
+          dismissDraft();
+        }}
+      />
       <div>
         <FieldLabel>Loại</FieldLabel>
         <select className={inputClass} value={draft.type} onChange={(e) => set({ type: e.target.value as TicketType })}>

@@ -1,6 +1,7 @@
+import { Modal } from '../common/Modal';
+import { ConfirmDialog } from '../common/ConfirmDialog';
 import React, { useState } from 'react';
 import { useERP } from '../../context/ERPContext';
-import { useDismissOnEscape } from '../../hooks/useDismissOnEscape';
 import {
   ERPUserAccount,
   ERPUserRole,
@@ -71,6 +72,8 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
 
   // Add / Edit User Modal state (No plaintext password stored or displayed)
   const [isUserModalOpen, setIsUserModalOpen] = useState(false);
+  const [userToDelete, setUserToDelete] = useState<ERPUserAccount | null>(null);
+  const [deletingUser, setDeletingUser] = useState(false);
   const [editingUser, setEditingUser] = useState<ERPUserAccount | null>(null);
   const [uEmail, setUEmail] = useState('');
   const [uUsername, setUUsername] = useState('');
@@ -81,7 +84,6 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
   const [uRole, setURole] = useState<ERPUserRole>('STAFF');
   const [uEntity, setUEntity] = useState<'ALL' | 'MIG' | 'MVN' | 'MSG'>('MIG');
   const [uNotes, setUNotes] = useState('');
-  useDismissOnEscape(isUserModalOpen, () => setIsUserModalOpen(false));
 
   const executiveDirectors = userAccounts
     .filter(
@@ -669,10 +671,7 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
                                 </button>
                                 {user.role !== 'SUPREME_ADMIN' && (
                                   <button
-                                    onClick={async () => {
-                                      await deleteDocById('erp_users', user.id);
-                                      onShowToast(`Đã xóa tài khoản ${user.email} khỏi danh sách đăng nhập.`, 'info');
-                                    }}
+                                    onClick={() => setUserToDelete(user)}
                                     title="Xóa tài khoản"
                                     className="p-1.5 bg-red-50 hover:bg-red-100 text-red-600 rounded-lg"
                                   >
@@ -950,7 +949,7 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
 
       {/* Modal Thêm / Chỉnh Sửa Tài Khoản Được Cấp Quyền */}
       {isUserModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
+        <Modal open onClose={() => setIsUserModalOpen(false)} className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-lg w-full border border-slate-200 shadow-2xl overflow-hidden">
             <div className="p-5 bg-slate-900 text-white flex items-center justify-between">
               <div className="flex items-center gap-2">
@@ -1116,8 +1115,32 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
               </div>
             </form>
           </div>
-        </div>
+        </Modal>
       )}
+      <ConfirmDialog
+        open={!!userToDelete}
+        title="Xóa tài khoản?"
+        message={
+          userToDelete
+            ? `Xóa hồ sơ ${userToDelete.fullName} (${userToDelete.email}) khỏi danh sách đăng nhập? Thao tác này không hoàn tác trên hệ thống.`
+            : ''
+        }
+        busy={deletingUser}
+        onClose={() => setUserToDelete(null)}
+        onConfirm={async () => {
+          if (!userToDelete) return;
+          setDeletingUser(true);
+          try {
+            await deleteDocById('erp_users', userToDelete.id);
+            onShowToast(`Đã xóa tài khoản ${userToDelete.email} khỏi danh sách đăng nhập.`, 'info');
+            setUserToDelete(null);
+          } catch (err) {
+            onShowToast(err instanceof Error ? err.message : 'Không xóa được tài khoản.', 'error');
+          } finally {
+            setDeletingUser(false);
+          }
+        }}
+      />
     </div>
   );
 };

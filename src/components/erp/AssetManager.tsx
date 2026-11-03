@@ -1,3 +1,6 @@
+import { Modal } from '../common/Modal';
+import { DraftRestoreNotice } from '../common/DraftRestoreNotice';
+import { useDraftAutosave } from '../../hooks/useDraftAutosave';
 import React, { useEffect, useState } from 'react';
 import { useERP } from '../../context/ERPContext';
 import { ERPAsset, AssetAssignmentRecord } from '../../types/erp';
@@ -13,7 +16,6 @@ import {
 import { printHtmlDocument } from '../../utils/printUtils';
 import { generateQrSvg } from '../../utils/qrCode';
 import { buildApprovalRequest } from '../../utils/approvals';
-import { useDismissOnEscape } from '../../hooks/useDismissOnEscape';
 import {
   QrCode,
   Printer,
@@ -71,7 +73,7 @@ export const AssetManager: React.FC<AssetManagerProps> = ({
   const [assignModalAsset, setAssignModalAsset] = useState<ERPAsset | null>(null);
   const [historyModalAsset, setHistoryModalAsset] = useState<ERPAsset | null>(null);
   const [isNewAssetOpen, setIsNewAssetOpen] = useState(false);
-  useDismissOnEscape(isNewAssetOpen, () => setIsNewAssetOpen(false));
+  const [savingAsset, setSavingAsset] = useState(false);
 
   // Handover / Assignment Form State
   const handoverStaff = userAccounts.filter((u) => u.status === 'ACTIVE');
@@ -90,6 +92,7 @@ export const AssetManager: React.FC<AssetManagerProps> = ({
   const [newSerial, setNewSerial] = useState('');
   const [newValue, setNewValue] = useState<number>(185000000);
   const [newSpecs, setNewSpecs] = useState('');
+  const assetDraft = useDraftAutosave('asset-create', { newCode, newName, newModel, newSerial, newValue, newSpecs });
 
   const filteredAssets = assets.filter(
     (a) => selectedEntity === 'ALL' || a.entity === selectedEntity
@@ -239,10 +242,18 @@ export const AssetManager: React.FC<AssetManagerProps> = ({
       updatedAt: new Date().toISOString()
     };
 
-    await upsertAsset(created);
-    setIsNewAssetOpen(false);
-    setNewName('');
-    onShowToast(`Đã thêm thiết bị ${created.assetCode} và tự động sinh Mã QR định danh!`, 'success');
+    setSavingAsset(true);
+    try {
+      await upsertAsset(created);
+      setIsNewAssetOpen(false);
+      setNewName('');
+      assetDraft.clearSavedDraft();
+      onShowToast(`Đã thêm thiết bị ${created.assetCode} và tự động sinh Mã QR định danh!`, 'success');
+    } catch (err) {
+      onShowToast(err instanceof Error ? err.message : 'Không lưu được thiết bị.', 'error');
+    } finally {
+      setSavingAsset(false);
+    }
   };
 
   return (
@@ -407,7 +418,7 @@ export const AssetManager: React.FC<AssetManagerProps> = ({
 
       {/* Modal: Cấp phát / Bàn giao Thiết bị cho Nhân sự */}
       {assignModalAsset && (
-        <div className="fixed inset-0 z-50 bg-slate-950/75 flex items-center justify-center p-4">
+        <Modal open onClose={() => setAssignModalAsset(null)} className="fixed inset-0 z-50 bg-slate-950/75 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-lg overflow-hidden">
             <div className="bg-slate-900 text-white px-5 py-3.5 flex items-center justify-between">
               <div>
@@ -532,12 +543,12 @@ export const AssetManager: React.FC<AssetManagerProps> = ({
               </div>
             </form>
           </div>
-        </div>
+        </Modal>
       )}
 
       {/* Modal: Lịch sử Luân chuyển & In Biên Bản Bàn Giao Tài Sản Chuẩn A4 */}
       {historyModalAsset && (
-        <div className="fixed inset-0 z-50 bg-slate-950/75 flex items-center justify-center p-4 overflow-y-auto">
+        <Modal open onClose={() => setHistoryModalAsset(null)} className="fixed inset-0 z-50 bg-slate-950/75 flex items-center justify-center p-4 overflow-y-auto">
           <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-5xl overflow-hidden flex flex-col max-h-[92vh]">
             <div className="bg-slate-900 text-white px-6 py-4 flex flex-wrap items-center justify-between gap-3">
               <div>
@@ -603,12 +614,12 @@ export const AssetManager: React.FC<AssetManagerProps> = ({
               />
             </div>
           </div>
-        </div>
+        </Modal>
       )}
 
       {/* Modal: Thêm Thiết bị mới */}
       {isNewAssetOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4">
+        <Modal open onClose={() => setIsNewAssetOpen(false)} className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-lg overflow-hidden">
             <div className="bg-slate-900 text-white px-5 py-3.5 flex items-center justify-between">
               <h4 className="text-sm font-bold">Thêm Tài Sản / Thiết Bị Mới & Sinh Mã QR</h4>
@@ -617,6 +628,21 @@ export const AssetManager: React.FC<AssetManagerProps> = ({
               </button>
             </div>
             <form onSubmit={handleCreateAsset} className="p-5 space-y-3.5 text-xs">
+              <DraftRestoreNotice
+                visible={!!assetDraft.savedDraft}
+                onDismiss={assetDraft.dismissDraft}
+                onRestore={() => {
+                  const saved = assetDraft.savedDraft;
+                  if (!saved) return;
+                  if (typeof saved.newCode === 'string') setNewCode(saved.newCode);
+                  if (typeof saved.newName === 'string') setNewName(saved.newName);
+                  if (typeof saved.newModel === 'string') setNewModel(saved.newModel);
+                  if (typeof saved.newSerial === 'string') setNewSerial(saved.newSerial);
+                  if (typeof saved.newValue === 'number') setNewValue(saved.newValue);
+                  if (typeof saved.newSpecs === 'string') setNewSpecs(saved.newSpecs);
+                  assetDraft.dismissDraft();
+                }}
+              />
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">Mã Tài sản (QR ID):</label>
@@ -689,14 +715,15 @@ export const AssetManager: React.FC<AssetManagerProps> = ({
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-bold"
+                  disabled={savingAsset}
+                  className="px-5 py-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white rounded-lg font-bold"
                 >
-                  Lưu Thiết Bị & Tạo QR
+                  {savingAsset ? 'Đang lưu...' : 'Lưu Thiết Bị & Tạo QR'}
                 </button>
               </div>
             </form>
           </div>
-        </div>
+        </Modal>
       )}
     </div>
   );

@@ -1,5 +1,9 @@
+import { Modal } from '../common/Modal';
+import { DraftRestoreNotice } from '../common/DraftRestoreNotice';
+import { useDraftAutosave } from '../../hooks/useDraftAutosave';
 import React, { useState, useRef } from 'react';
 import { useERP } from '../../context/ERPContext';
+import { csvImportIssue } from '../../utils/uploadLimits';
 import { ERPCustomer, ERPLead, LeadStage, ERPQuote } from '../../types/erp';
 import { LegalEntityId } from '../../types/mig';
 import { COMPANY_CONFIG } from '../../config/company';
@@ -215,6 +219,12 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
   const [custEmail, setCustEmail] = useState('');
   const [custBank, setCustBank] = useState('');
   const [custCategory, setCustCategory] = useState<ERPCustomer['category']>('Doanh nghiệp B2B Nội địa');
+  const leadDraft = useDraftAutosave('crm-lead', {
+    leadTitle, leadCustomerId, leadProduct, leadValue, leadStage, leadAssignee, leadNotes
+  });
+  const customerDraft = useDraftAutosave('crm-customer', {
+    custName, custTaxId, custAddress, custRep, custPosition, custPhone, custEmail, custBank, custCategory
+  });
 
   const filteredLeads = leads.filter((l) => {
     const matchEntity = selectedEntity === 'ALL' || l.entity === selectedEntity;
@@ -396,6 +406,12 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
       return;
     }
 
+    const csvIssue = csvImportIssue(file);
+    if (csvIssue) {
+      e.target.value = '';
+      onShowToast(csvIssue, 'error');
+      return;
+    }
     setUploadedFileName(file.name);
     const reader = new FileReader();
 
@@ -642,6 +658,7 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
     setIsLeadModalOpen(false);
     setLeadTitle('');
     setLeadNotes('');
+    leadDraft.clearSavedDraft();
     onShowToast(`Đã thêm cơ hội bán hàng ${newLead.code} vào Firestore!`, 'success');
   };
 
@@ -666,6 +683,7 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
     setIsCustModalOpen(false);
     setCustName('');
     setCustTaxId('');
+    customerDraft.clearSavedDraft();
     onShowToast(`Đã lưu hồ sơ khách hàng ${newCustomer.name} lên Firestore!`, 'success');
   };
 
@@ -1053,7 +1071,7 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
       {/* MODAL: BULK EXCEL UPLOAD & PREVIEW                                    */}
       {/* ===================================================================== */}
       {isExcelModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-4">
+        <Modal open onClose={() => setIsExcelModalOpen(false)} className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-6xl max-h-[90vh] flex flex-col overflow-hidden">
             {/* Modal Header */}
             <div className="bg-slate-900 text-white px-6 py-4 flex items-center justify-between shrink-0">
@@ -1403,12 +1421,12 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
               </div>
             </div>
           </div>
-        </div>
+        </Modal>
       )}
 
       {/* Modal: Add Lead */}
       {isLeadModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4">
+        <Modal open onClose={() => setIsLeadModalOpen(false)} className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-lg overflow-hidden">
             <div className="bg-slate-900 text-white px-5 py-3.5 flex items-center justify-between">
               <h4 className="text-sm font-bold">Thêm Cơ Hội Bán Hàng Mới (CRM Pipeline)</h4>
@@ -1417,6 +1435,19 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
               </button>
             </div>
             <form onSubmit={handleCreateLead} className="p-5 space-y-3.5 text-xs">
+              <DraftRestoreNotice
+                visible={!!leadDraft.savedDraft}
+                onDismiss={leadDraft.dismissDraft}
+                onRestore={() => {
+                  const saved = leadDraft.savedDraft;
+                  if (!saved) return;
+                  if (typeof saved.leadTitle === 'string') setLeadTitle(saved.leadTitle);
+                  if (typeof saved.leadProduct === 'string') setLeadProduct(saved.leadProduct);
+                  if (typeof saved.leadNotes === 'string') setLeadNotes(saved.leadNotes);
+                  if (typeof saved.leadValue === 'number') setLeadValue(saved.leadValue);
+                  leadDraft.dismissDraft();
+                }}
+              />
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">Khách hàng / Đối tác:</label>
                 <select
@@ -1515,12 +1546,12 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
               </div>
             </form>
           </div>
-        </div>
+        </Modal>
       )}
 
       {/* Modal: Add Corporate Customer */}
       {isCustModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4">
+        <Modal open onClose={() => setIsCustModalOpen(false)} className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-lg overflow-hidden">
             <div className="bg-slate-900 text-white px-5 py-3.5 flex items-center justify-between">
               <h4 className="text-sm font-bold">Thêm Hồ Sơ Khách Hàng Doanh Nghiệp (B2B)</h4>
@@ -1529,6 +1560,19 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
               </button>
             </div>
             <form onSubmit={handleCreateCustomer} className="p-5 space-y-3 text-xs">
+              <DraftRestoreNotice
+                visible={!!customerDraft.savedDraft}
+                onDismiss={customerDraft.dismissDraft}
+                onRestore={() => {
+                  const saved = customerDraft.savedDraft;
+                  if (!saved) return;
+                  if (typeof saved.custName === 'string') setCustName(saved.custName);
+                  if (typeof saved.custTaxId === 'string') setCustTaxId(saved.custTaxId);
+                  if (typeof saved.custPhone === 'string') setCustPhone(saved.custPhone);
+                  if (typeof saved.custEmail === 'string') setCustEmail(saved.custEmail);
+                  customerDraft.dismissDraft();
+                }}
+              />
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">Tên pháp nhân Khách hàng / Chủ đầu tư:</label>
                 <input
@@ -1635,7 +1679,7 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
               </div>
             </form>
           </div>
-        </div>
+        </Modal>
       )}
     </div>
   );
