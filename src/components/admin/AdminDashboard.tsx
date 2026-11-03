@@ -275,9 +275,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     }
   };
 
+  // Chỉ cho xuất khi vừa có quyền xuất vừa có quyền xem phân hệ đang mở,
+  // để nút Xuất Excel không vượt qua phân quyền phân hệ (RBAC) trên giao diện.
+  const canExportCurrentSubsystem = canExportPrint && hasPermissionForCurrentSubsystem;
+
   const handleExportCsv = () => {
-    if (!canExportPrint) {
-      handleToast('Tài khoản của bạn không có quyền xuất dữ liệu.', 'error');
+    if (!canExportCurrentSubsystem) {
+      handleToast('Tài khoản của bạn không có quyền xuất dữ liệu của phân hệ này.', 'error');
       return;
     }
     let rows = buildExportRows(getExportSections(activeSubsystem), {
@@ -506,13 +510,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 <span>Truy Xuất Serial</span>
               </button>
             )}
-            <button
-              onClick={handleExportCsv}
-              className="px-3.5 py-2 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 rounded-xl font-semibold flex items-center gap-1.5 transition-colors shadow-2xs"
-            >
-              <FileSpreadsheet className="w-4 h-4 text-emerald-600" />
-              <span>Xuất Excel</span>
-            </button>
+            {canExportCurrentSubsystem && (
+              <button
+                onClick={handleExportCsv}
+                className="px-3.5 py-2 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 rounded-xl font-semibold flex items-center gap-1.5 transition-colors shadow-2xs"
+              >
+                <FileSpreadsheet className="w-4 h-4 text-emerald-600" />
+                <span>Xuất Excel</span>
+              </button>
+            )}
           </div>
         </div>
       </div>
