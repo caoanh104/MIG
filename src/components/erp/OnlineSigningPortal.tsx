@@ -41,6 +41,7 @@ import {
 import {
   fetchErpDocumentById,
   fetchSigningCapabilityToken,
+  saveErpDocument,
   submitPartyAProof,
   updateErpDocumentFields,
 } from '../../lib/firebase';
@@ -172,7 +173,9 @@ export const OnlineSigningPortal: React.FC<OnlineSigningPortalProps> = ({
   );
 
   // External visitors are strictly locked to PARTY_A; PARTY_B requires authenticated internal user with canSignSeal
-  const canSignAsPartyB = Boolean(currentUser && canSignSeal);
+  const isInternalStaffUser = Boolean(currentUser && currentUser.accountKind !== 'CUSTOMER');
+  const canSignAsPartyA = !isInternalStaffUser;
+  const canSignAsPartyB = Boolean(isInternalStaffUser && canSignSeal);
 
   const [selectedParty, setSelectedParty] = useState<'PARTY_A' | 'PARTY_B'>('PARTY_A');
   const [signerName, setSignerName] = useState('');
@@ -211,7 +214,10 @@ export const OnlineSigningPortal: React.FC<OnlineSigningPortalProps> = ({
     if (!canSignAsPartyB && selectedParty === 'PARTY_B') {
       setSelectedParty('PARTY_A');
     }
-  }, [canSignAsPartyB, selectedParty]);
+    if (!canSignAsPartyA && selectedParty === 'PARTY_A' && canSignAsPartyB) {
+      setSelectedParty('PARTY_B');
+    }
+  }, [canSignAsPartyA, canSignAsPartyB, selectedParty]);
 
   useEffect(() => {
     if (!rootDoc) return;
@@ -439,6 +445,12 @@ export const OnlineSigningPortal: React.FC<OnlineSigningPortalProps> = ({
       return;
     }
 
+    if (selectedParty === 'PARTY_A' && !canSignAsPartyA) {
+      const msg = 'Nhân viên nội bộ không được ký thay khách hàng (Bên A). Chỉ khách hàng mới ký tư cách Bên A.';
+      setSignError(msg);
+      if (onShowToast) onShowToast(msg, 'error');
+      return;
+    }
     if (selectedParty === 'PARTY_B' && !canSignAsPartyB) {
       const msg = 'Chỉ người dùng nội bộ có thẩm quyền ký đóng dấu mới được ký đại diện Bên B.';
       setSignError(msg);
@@ -557,7 +569,7 @@ export const OnlineSigningPortal: React.FC<OnlineSigningPortalProps> = ({
                 ...a,
                 partyASignature: nextA,
                 partyBSignature: nextB,
-                status: nextA?.signed && nextB?.signed ? 'SIGNED' : a.status,
+                status: nextA?.signed && nextB?.signed ? 'SIGNED' : 'PENDING',
               };
             }
             return a;
@@ -593,7 +605,23 @@ export const OnlineSigningPortal: React.FC<OnlineSigningPortalProps> = ({
           updatedContract.partyBSignature =
             selectedParty === 'PARTY_B' ? sigObj : contract.partyBSignature;
         }
-        if (!isInternalAuthorized && selectedParty === 'PARTY_A' && effectiveToken) {
+        const acceptanceTarget =
+          (docType === 'acceptance' || docType === 'handover') && acceptanceSubDoc
+            ? updatedContract.acceptances.find((item) => item.id === acceptanceSubDoc.id)
+            : undefined;
+        if (!isInternalAuthorized && selectedParty === 'PARTY_A' && effectiveToken && acceptanceTarget) {
+          await submitPartyAProof({
+            docId: acceptanceTarget.id,
+            token: effectiveToken,
+            partyASignature: sigObj,
+            status: acceptanceTarget.status,
+          });
+          await updateErpDocumentFields('erp_acceptances', acceptanceTarget.id, {
+            partyASignature: sigObj,
+            status: acceptanceTarget.status,
+            updatedAt: nowIso,
+          });
+        } else if (!isInternalAuthorized && selectedParty === 'PARTY_A' && effectiveToken) {
           await submitPartyAProof({
             docId: contract.id,
             token: effectiveToken,
@@ -607,6 +635,17 @@ export const OnlineSigningPortal: React.FC<OnlineSigningPortalProps> = ({
           });
         } else {
           await upsertContract(updatedContract);
+          if (acceptanceTarget) {
+            await saveErpDocument('erp_acceptances', {
+              ...acceptanceTarget,
+              id: acceptanceTarget.id,
+              contractId: contract.id,
+              customerName: contract.partnerName,
+              customerEmail: contract.customerEmail,
+              viewerEmails: contract.viewerEmails || [],
+              updatedAt: nowIso
+            });
+          }
         }
         if (fetchedContract) setFetchedContract(updatedContract);
       }
@@ -1057,7 +1096,7 @@ export const OnlineSigningPortal: React.FC<OnlineSigningPortalProps> = ({
                   {isFullySigned
                     ? 'Chứng từ đã có đầy đủ chữ ký số song phương. Bạn có thể bấm "In / Xuất PDF Ký Số" hoặc "Tải bản Word (.doc)" ngay phía trên.'
                     : canSignAsPartyB
-                    ? 'Tài khoản nội bộ có thẩm quyền: Bạn có thể chọn vai trò Bên A hoặc Bên B (đóng dấu đỏ pháp nhân) để thực hiện ký số.'
+                    ? 'Tài khoản nội bộ chỉ được ký Bên B (đóng dấu pháp nhân). Không ký thay khách hàng.'
                     : 'Cổng ký số dành cho Khách hàng (Bên A): Vui lòng kiểm tra nội dung chứng từ, vẽ chữ ký tay hoặc tải ảnh chữ ký và bấm xác nhận.'}
                 </p>
               </div>
@@ -1080,9 +1119,12 @@ export const OnlineSigningPortal: React.FC<OnlineSigningPortalProps> = ({
               <div className="grid grid-cols-2 gap-3">
                 <button
                   type="button"
-                  onClick={() => setSelectedParty('PARTY_A')}
+                  disabled={!canSignAsPartyA}
+                  onClick={() => canSignAsPartyA && setSelectedParty('PARTY_A')}
                   className={`p-3.5 rounded-xl border text-left transition flex flex-col gap-1 ${
-                    selectedParty === 'PARTY_A'
+                    !canSignAsPartyA
+                      ? 'bg-slate-900/40 border-slate-800 text-slate-600 cursor-not-allowed opacity-60'
+                      : selectedParty === 'PARTY_A'
                       ? 'bg-blue-600/20 border-blue-500 text-white shadow-lg shadow-blue-600/10'
                       : 'bg-slate-800/60 border-slate-700 text-slate-400 hover:text-slate-200'
                   }`}

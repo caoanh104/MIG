@@ -353,7 +353,7 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
       id: 'ALL_360',
       label: 'Toàn Cảnh 360° (Đa Góc Độ)',
       shortDesc: 'Nhìn tổng thể 6 trụ cột chiến lược trên 1 màn hình',
-      badge: '20 Phân hệ',
+      badge: `${SUBSYSTEMS.length} Phân hệ`,
       colorClass: 'text-blue-700 bg-blue-50 border-blue-200 hover:bg-blue-100',
       activeClass: 'bg-gradient-to-r from-blue-700 to-indigo-700 text-white border-transparent shadow-md shadow-blue-600/20',
       icon: <Compass className="w-4 h-4" />

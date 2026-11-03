@@ -251,6 +251,13 @@ async function main() {
       viewerEmails: ['b@khach.vn'],
       issueDescription: 'Loi B',
     });
+    await setDoc(doc(db, 'erp_signing_secrets', 'acc-a'), {
+      id: 'acc-a',
+      docId: 'acc-a',
+      docType: 'acceptance',
+      token: TOKEN,
+      status: 'ACTIVE',
+    });
     await setDoc(doc(db, 'erp_acceptances', 'acc-a'), {
       id: 'acc-a',
       code: 'BBNT-A',
@@ -528,6 +535,32 @@ async function main() {
   await expectAllow('customer A reads own warranty', getDoc(doc(customerA, 'erp_warranty_tickets', 'wt-a')));
   await expectDeny('customer A reads customer B warranty', getDoc(doc(customerA, 'erp_warranty_tickets', 'wt-b')));
   await expectAllow('staff still reads warranty', getDoc(doc(staff, 'erp_warranty_tickets', 'wt-1')));
+  await expectDeny(
+    'guest cannot sign acceptance without proof',
+    updateDoc(doc(guest, 'erp_acceptances', 'acc-a'), {
+      partyASignature: { signed: true, signerName: 'Khach A' },
+      status: 'PENDING',
+      updatedAt: 'now',
+    })
+  );
+  await expectAllow(
+    'guest proof for acceptance',
+    setDoc(doc(guest, 'erp_party_a_proofs', 'acc-a'), {
+      token: TOKEN,
+      docId: 'acc-a',
+      partyASignature: { signed: true, signerName: 'Khach A' },
+      status: 'PENDING',
+      updatedAt: 'now',
+    })
+  );
+  await expectAllow(
+    'guest signs acceptance without touching the contract',
+    updateDoc(doc(guest, 'erp_acceptances', 'acc-a'), {
+      partyASignature: { signed: true, signerName: 'Khach A' },
+      status: 'PENDING',
+      updatedAt: 'now',
+    })
+  );
   await expectAllow('customer A reads own acceptance', getDoc(doc(customerA, 'erp_acceptances', 'acc-a')));
   await expectDeny('customer A reads customer B acceptance', getDoc(doc(customerA, 'erp_acceptances', 'acc-b')));
 

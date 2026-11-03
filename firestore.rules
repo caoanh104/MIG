@@ -463,14 +463,24 @@ service cloud.firestore {
     }
 
     // Collection: erp_acceptances
+    function isValidAcceptancePartyAUpdate(docId) {
+      return request.auth == null &&
+        hasMatchingPartyAProof(docId) &&
+        !('signToken' in incoming()) &&
+        incoming().code == existing().code &&
+        incoming().acceptedValue == existing().acceptedValue &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['partyASignature', 'status', 'updatedAt']);
+    }
+
     match /erp_acceptances/{docId} {
       allow read: if isInternalStaff() || portalOwns(resource.data);
       allow create: if isSignedIn() && hasValidId(docId) &&
         isValidBoundedString('code', 64) &&
         isValidNonNegNumber('acceptedValue');
-      allow update: if isSignedIn() && hasValidId(docId) && idUnchanged() &&
+      allow update: if hasValidId(docId) && idUnchanged() &&
         isValidBoundedString('code', 64) &&
-        isValidNonNegNumber('acceptedValue');
+        isValidNonNegNumber('acceptedValue') &&
+        (isSignedIn() || isValidAcceptancePartyAUpdate(docId));
       allow delete: if isAdmin();
     }
 

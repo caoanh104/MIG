@@ -60,6 +60,7 @@ export interface ERPCustomer {
     | 'Cơ quan Nhà nước / An ninh'
     | 'Tập đoàn Viễn thông / Điện lực'
     | 'Doanh nghiệp B2B Nội địa'
+    | 'Cá nhân'
     | 'Đối tác Quốc tế (FDI / Xuất khẩu)';
   entity: LegalEntityId;
   // Extended KD01 fields (backward compatible)
@@ -929,6 +930,7 @@ export interface ERPUserAccount {
   lastLoginAt?: string;
   loginCount?: number;
   notes?: string;
+  accountKind?: 'STAFF' | 'CUSTOMER';
   updatedAt: string;
 }
 

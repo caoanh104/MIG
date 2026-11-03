@@ -1,6 +1,7 @@
 import { initializeApp } from 'firebase/app';
 import {
   getAuth,
+  connectAuthEmulator,
   GoogleAuthProvider,
   signInWithPopup,
   signInWithEmailAndPassword,
@@ -11,6 +12,7 @@ import {
 } from 'firebase/auth';
 import {
   getFirestore,
+  connectFirestoreEmulator,
   doc,
   getDoc,
   getDocFromServer,
@@ -30,6 +32,11 @@ const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
+
+if (import.meta.env.VITE_USE_FIREBASE_EMULATOR === 'true') {
+  connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
+  connectFirestoreEmulator(db, '127.0.0.1', 8080);
+}
 
 export function generateCryptoSignToken(): string {
   const bytes = new Uint8Array(24);
@@ -386,6 +393,20 @@ export async function saveSigningCapabilityToken<T extends { id: string }>(param
   } catch (err) {
     console.warn('Could not persist signing capability token:', err);
   }
+}
+
+export async function saveSigningSecretOnly(docId: string, docType: string, token: string): Promise<void> {
+  const cleanDocId = sanitizeDocId(docId);
+  const cleanToken = sanitizeDocId(token);
+  if (cleanToken.length < 16) return;
+  await saveErpDocument('erp_signing_secrets', {
+    id: cleanDocId,
+    docId: cleanDocId,
+    docType,
+    token: cleanToken,
+    status: 'ACTIVE',
+    updatedAt: new Date().toISOString()
+  });
 }
 
 export async function fetchSigningCapabilityToken<T>(
