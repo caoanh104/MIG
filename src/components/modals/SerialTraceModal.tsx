@@ -5,6 +5,8 @@ import { DemoDataBanner } from '../common/DemoDataBanner';
 import { SerialTraceInfo } from '../../types/mig';
 import { useERP } from '../../context/ERPContext';
 import { safeText, traceRecordFromAsset, traceRecordFromWarranty } from '../../utils/serialTraceSafe';
+import { findSerialOwner } from '../../utils/serialOwner';
+import { useDismissOnEscape } from '../../hooks/useDismissOnEscape';
 
 interface SerialTraceModalProps {
   isOpen: boolean;
@@ -17,7 +19,8 @@ export const SerialTraceModal: React.FC<SerialTraceModalProps> = ({
   onClose,
   initialSerial = ''
 }) => {
-  const { assets, warrantyTickets } = useERP();
+  const { assets, warrantyTickets, contracts, customers } = useERP();
+  useDismissOnEscape(isOpen, onClose);
 
   const mergedDatabase = useMemo<SerialTraceInfo[]>(() => {
     const dynamicFromAssets = assets
@@ -28,11 +31,27 @@ export const SerialTraceModal: React.FC<SerialTraceModalProps> = ({
     );
     const dynamicFromTickets = warrantyTickets
       .map((ticket) => traceRecordFromWarranty(ticket))
-      .filter((item): item is SerialTraceInfo => item != null && !knownSerials.has(item.serialNumber.toLowerCase()));
-    return [...SAMPLE_SERIAL_DATABASE, ...dynamicFromAssets, ...dynamicFromTickets].filter((item) =>
-      safeText(item.serialNumber)
-    );
-  }, [assets, warrantyTickets]);
+      .filter(
+        (item): item is SerialTraceInfo =>
+          item != null &&
+          Boolean(safeText(item.serialNumber)) &&
+          !knownSerials.has(safeText(item.serialNumber).toLowerCase())
+      );
+    return [...SAMPLE_SERIAL_DATABASE, ...dynamicFromAssets, ...dynamicFromTickets]
+      .filter((item) => safeText(item.serialNumber))
+      .map((item) => {
+        const owner = findSerialOwner(safeText(item.serialNumber), { contracts, assets, customers });
+        if (!owner) return item;
+        return {
+          ...item,
+          customerName: owner.customerName || item.customerName,
+          contractCode: owner.contractCode || item.contractCode,
+          deliveryDate: owner.handoverDate || item.deliveryDate,
+          warrantyExpireDate: owner.warrantyExpireDate || item.warrantyExpireDate,
+          installationSite: owner.installationSite || item.installationSite
+        };
+      });
+  }, [assets, warrantyTickets, contracts, customers]);
 
   const [searchTerm, setSearchTerm] = useState(initialSerial || 'MIG-C8I-2025-0892');
   const [activeRecord, setActiveRecord] = useState<SerialTraceInfo | null>(
@@ -231,7 +250,7 @@ export const SerialTraceModal: React.FC<SerialTraceModalProps> = ({
                 </div>
 
                 <div className="space-y-3 relative before:absolute before:inset-0 before:left-3.5 before:w-0.5 before:bg-slate-200">
-                  {activeRecord.processHistory.map((item, idx) => (
+                  {(activeRecord.processHistory || []).map((item, idx) => (
                     <div key={idx} className="relative flex items-start gap-4 pl-8">
                       <div className="absolute left-2 top-1 -translate-x-1/2 w-4 h-4 rounded-full bg-emerald-500 border-2 border-white flex items-center justify-center text-white">
                         <CheckCircle2 className="w-3 h-3" />
@@ -276,14 +295,14 @@ export const SerialTraceModal: React.FC<SerialTraceModalProps> = ({
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
-                      {activeRecord.lotComponents.map((comp, idx) => (
+                      {(activeRecord.lotComponents || []).map((comp, idx) => (
                         <tr key={idx} className="hover:bg-slate-50">
                           <td className="p-2.5 font-medium text-slate-900">{comp.partName}</td>
                           <td className="p-2.5 font-mono text-blue-700 font-semibold">{comp.lotCode}</td>
                           <td className="p-2.5 text-slate-600">{comp.supplier}</td>
                           <td className="p-2.5">
                             <span className={`px-2 py-0.5 rounded text-[11px] font-medium ${
-                              comp.origin.includes('Việt Nam')
+                              String(comp.origin || '').includes('Việt Nam')
                                 ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
                                 : 'bg-amber-50 text-amber-700 border border-amber-200'
                             }`}>

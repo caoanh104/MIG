@@ -1,6 +1,6 @@
 /** Tách "MIG-E08-2025-0001 → MIG-E08-2025-0050" thành từng serial nếu dải không quá dài. */
 export function expandSerialRange(range: string, maxCount = 200): string[] {
-  const text = range.trim();
+  const text = String(range ?? '').trim();
   const parts = text.split(/\s*(?:→|->|đến)\s*/i);
   if (parts.length !== 2) return text ? [text] : [];
   const startMatch = parts[0].match(/^(.*?)(\d+)$/);

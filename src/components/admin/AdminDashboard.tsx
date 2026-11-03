@@ -17,6 +17,8 @@ import { downloadCsv } from '../../utils/csv';
 import { buildExportRows, sectionsFromDomTables, type ExportSection } from '../../utils/subsystemExport';
 import { DemoDataBanner } from '../common/DemoDataBanner';
 import { expandSerialRange } from '../../utils/serials';
+import { addMonthsToViDate } from '../../utils/viDate';
+import { WarrantySerialLookup } from '../erp/WarrantySerialLookup';
 import {
   LayoutDashboard,
   Users,
@@ -160,6 +162,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [newCmsTitle, setNewCmsTitle] = useState<string>('');
   const [newCmsCat, setNewCmsCat] = useState<string>('Tin Công Nghệ');
   const [filterQuery, setFilterQuery] = useState<string>('');
+  const [warrantyLookupOpen, setWarrantyLookupOpen] = useState(false);
 
   // Helper to filter items by entity if needed
   const filterByEntity = <T extends { entity?: string }>(items: T[]): T[] => {
@@ -1325,7 +1328,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             manufacturingOrder: acceptance.code,
                             firmwareVersion: contract.code,
                             customerName: contract.partnerName,
-                            warrantyExpireDate: contract.period || ''
+                            warrantyExpireDate:
+                              addMonthsToViDate(acceptance.date || '', Number(contract.warrantyMonths)) ||
+                              'Chưa cập nhật'
                           }))
                         )
                       )
@@ -1539,7 +1544,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               </p>
             </div>
             <button
-              onClick={() => onOpenSerialTrace()}
+              onClick={() => setWarrantyLookupOpen(true)}
               className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors"
             >
               <QrCode className="w-4 h-4" /> Tra Cứu Bảo Hành Theo Serial
@@ -1580,6 +1585,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               </div>
             </div>
           </div>
+          <WarrantySerialLookup open={warrantyLookupOpen} onClose={() => setWarrantyLookupOpen(false)} />
         </div>
       )}
 

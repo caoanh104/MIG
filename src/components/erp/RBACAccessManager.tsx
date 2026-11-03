@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useERP } from '../../context/ERPContext';
-import { provisionEmulatorLogin } from '../../lib/provisionLogin';
+import { useDismissOnEscape } from '../../hooks/useDismissOnEscape';
 import {
   ERPUserAccount,
   ERPUserRole,
@@ -73,7 +73,6 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
   const [isUserModalOpen, setIsUserModalOpen] = useState(false);
   const [editingUser, setEditingUser] = useState<ERPUserAccount | null>(null);
   const [uEmail, setUEmail] = useState('');
-  const [uPassword, setUPassword] = useState('');
   const [uUsername, setUUsername] = useState('');
   const [uAltEmail, setUAltEmail] = useState('');
   const [uFullName, setUFullName] = useState('');
@@ -82,6 +81,7 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
   const [uRole, setURole] = useState<ERPUserRole>('STAFF');
   const [uEntity, setUEntity] = useState<'ALL' | 'MIG' | 'MVN' | 'MSG'>('MIG');
   const [uNotes, setUNotes] = useState('');
+  useDismissOnEscape(isUserModalOpen, () => setIsUserModalOpen(false));
 
   const executiveDirectors = userAccounts
     .filter(
@@ -107,7 +107,7 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
     setUDeptCode('PHONG_KINH_DOANH');
     setURole('STAFF');
     setUEntity('MIG');
-    setUNotes('Được cấp quyền xác thực qua Firebase Auth (Google OAuth 2.0 & Email)');
+    setUNotes('Hồ sơ tài khoản đã tạo. Quyền đăng nhập do đội quản trị kích hoạt.');
     setIsUserModalOpen(true);
   };
 
@@ -143,30 +143,7 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
       .filter(Boolean);
 
     const cleanEmail = uEmail.trim().toLowerCase();
-    let accountId = editingUser ? editingUser.id : `usr-${Date.now()}`;
-    if (!editingUser) {
-      if (uPassword.trim().length < 8) {
-        onShowToast('Nhập mật khẩu ít nhất 8 ký tự để tạo đăng nhập.', 'error');
-        return;
-      }
-      try {
-        const created = await provisionEmulatorLogin({
-          email: cleanEmail,
-          password: uPassword.trim(),
-          claims: {
-            departmentCode: uDeptCode,
-            role: uRole
-          }
-        });
-        accountId = created.uid;
-      } catch (error) {
-        onShowToast(
-          error instanceof Error ? error.message : 'Chưa tạo được tài khoản đăng nhập.',
-          'error'
-        );
-        return;
-      }
-    }
+    const accountId = editingUser ? editingUser.id : `usr-${Date.now()}`;
 
     const userPayload: ERPUserAccount = {
       id: accountId,
@@ -196,7 +173,7 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
       onShowToast(
         editingUser
           ? `Đã cập nhật phân quyền cho ${userPayload.fullName} (${userPayload.email})!`
-          : `Đã cấp quyền đăng nhập cho ${userPayload.fullName} (${userPayload.email})!`,
+          : `Đã tạo hồ sơ tài khoản cho ${userPayload.fullName} (${userPayload.email}). Tài khoản này chưa đăng nhập được. Đội quản trị sẽ kích hoạt quyền đăng nhập sau.`,
         'success'
       );
     } catch (err: unknown) {
@@ -981,7 +958,7 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
                 <h3 className="text-sm font-bold">
                   {editingUser
                     ? `Cập Nhật Tài Khoản & Phân Quyền: ${editingUser.fullName}`
-                    : 'Cấp Quyền Email Được Phép Đăng Nhập Qua Firebase Auth'}
+                    : 'Tạo hồ sơ tài khoản mới'}
                 </h3>
               </div>
               <button
@@ -993,6 +970,11 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
             </div>
 
             <form onSubmit={handleSaveUser} className="p-6 space-y-4 text-xs">
+              {!editingUser && (
+                <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-amber-950 leading-relaxed">
+                  Bước này chỉ tạo hồ sơ nhân sự trên hệ thống. Quyền đăng nhập chưa được kích hoạt — đội quản trị sẽ cấp sau. Nhân sự chưa thể đăng nhập bằng tài khoản này.
+                </p>
+              )}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">
@@ -1011,15 +993,6 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
                     placeholder="Ví dụ: nhanvien@mig.com.vn"
                     className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl font-mono text-xs"
                   />
-                  {!editingUser && (
-                    <input
-                      type="password"
-                      value={uPassword}
-                      onChange={(event) => setUPassword(event.target.value)}
-                      placeholder="Mật khẩu đăng nhập (tối thiểu 8 ký tự)"
-                      className="w-full mt-2 p-2.5 bg-slate-50 border border-slate-300 rounded-xl"
-                    />
-                  )}
                 </div>
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">
