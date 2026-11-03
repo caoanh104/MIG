@@ -9,6 +9,7 @@ import { QuoteRequestModal } from './components/modals/QuoteRequestModal';
 import { ERPProvider, useERP } from './context/ERPContext';
 import { GoogleLoginModal } from './components/erp/GoogleLoginModal';
 import { SupportDesk } from './components/support/SupportDesk';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { setSupportRouteContext } from './support/routeContext';
 import { CheckCircle2, AlertCircle, Info, X, LayoutGrid, ChevronDown, ChevronLeft } from 'lucide-react';
 
@@ -147,6 +148,7 @@ function AppContent() {
   if (activeSigningTarget) {
     return (
       <Suspense fallback={<LoadingPanel />}>
+      <ErrorBoundary title="Không mở được cổng ký số">
       <OnlineSigningPortal
         docType={activeSigningTarget.type}
         docId={activeSigningTarget.docId}
@@ -160,6 +162,7 @@ function AppContent() {
         getPublicSigningUrl={getPublicSigningUrl}
         onShowToast={showToast}
       />
+      </ErrorBoundary>
       </Suspense>
     );
   }
@@ -168,12 +171,14 @@ function AppContent() {
   if (activeAssetVerifyId) {
     return (
       <Suspense fallback={<LoadingPanel />}>
+      <ErrorBoundary title="Không mở được trang quét mã tài sản">
       <AssetQRVerificationPortal
         assetIdOrCode={activeAssetVerifyId}
         assets={assets}
         onClose={closeAssetQrVerify}
         getPublicAssetQrUrl={getPublicAssetQrUrl}
       />
+      </ErrorBoundary>
       </Suspense>
     );
   }
@@ -238,18 +243,22 @@ function AppContent() {
 
         {/* 2. CỔNG KHÁCH HÀNG */}
         {activeView === 'customer_portal' && (
+          <ErrorBoundary title="Không mở được cổng khách hàng">
           <PartnerPortal
             portalType="customer"
             onOpenSerialTrace={() => handleOpenSerialTrace()}
           />
+          </ErrorBoundary>
         )}
 
         {/* 3. ĐỐI TÁC */}
         {activeView === 'partner_portal' && (
+          <ErrorBoundary title="Không mở được cổng đối tác">
           <PartnerPortal
             portalType="partner"
             onOpenSerialTrace={() => handleOpenSerialTrace()}
           />
+          </ErrorBoundary>
         )}
 
         {/* 4. HỆ THỐNG QUẢN TRỊ PLATFORM BÊN TRONG (Chỉ hiển thị sau khi đã đăng nhập) */}
@@ -336,6 +345,7 @@ function AppContent() {
 
             {/* Subsystem Content Area */}
             <div className="flex-1 p-3.5 sm:p-6 lg:p-8 min-w-0 overflow-x-hidden">
+              <ErrorBoundary title="Không mở được phân hệ quản trị">
               <AdminDashboard
                 activeSubsystem={activeSubsystem}
                 onSelectSubsystem={(code) => {
@@ -350,6 +360,7 @@ function AppContent() {
                 onShowToast={showToast}
                 onOpenGoogleLogin={() => setIsGoogleLoginOpen(true)}
               />
+              </ErrorBoundary>
             </div>
           </div>
         )}
@@ -357,6 +368,7 @@ function AppContent() {
       </main>
 
       {/* Modals */}
+      <ErrorBoundary title="Không mở được tra cứu serial">
       <SerialTraceModal
         isOpen={isSerialModalOpen}
         onClose={() => {
@@ -365,6 +377,7 @@ function AppContent() {
         }}
         initialSerial={initialTraceSerial}
       />
+      </ErrorBoundary>
 
       <QuoteRequestModal
         isOpen={isQuoteModalOpen}

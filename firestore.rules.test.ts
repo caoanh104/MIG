@@ -79,6 +79,10 @@ async function main() {
     email: 'b@khach.vn',
     email_verified: true,
   }).firestore();
+  const stranger = testEnv.authenticatedContext('stranger-1', {
+    email: 'stranger@example.com',
+    email_verified: true,
+  }).firestore();
 
   await testEnv.withSecurityRulesDisabled(async (ctx) => {
     const db = ctx.firestore();
@@ -571,6 +575,53 @@ async function main() {
   );
   await expectAllow('customer A reads own acceptance', getDoc(doc(customerA, 'erp_acceptances', 'acc-a')));
   await expectDeny('customer A reads customer B acceptance', getDoc(doc(customerA, 'erp_acceptances', 'acc-b')));
+
+  const internalCollections = [
+    'erp_users',
+    'erp_login_logs',
+    'erp_audit_logs',
+    'erp_employees',
+    'erp_departments',
+    'erp_roles',
+    'erp_payments',
+    'erp_finance_entries',
+    'erp_commissions',
+    'erp_sales_targets',
+    'erp_payment_requests',
+    'erp_liquidations',
+    'erp_quotes',
+    'erp_leads',
+    'erp_sales_activities',
+    'erp_price_policies',
+    'erp_site_surveys',
+    'erp_customer_care',
+    'erp_projects',
+    'erp_assets',
+    'erp_deployment_handovers',
+    'erp_maintenance_schedules',
+    'erp_annexes',
+    'erp_inventory',
+    'erp_approvals',
+  ];
+  for (const name of internalCollections) {
+    await expectDeny(
+      `stranger cannot read ${name}`,
+      getDoc(doc(stranger, name, 'probe-1'))
+    );
+    await expectAllow(
+      `linked staff can read ${name}`,
+      getDoc(doc(staff, name, 'probe-1'))
+    );
+  }
+  await expectDeny('stranger cannot read signing secret', getDoc(doc(stranger, 'erp_signing_secrets', 'q-1')));
+  await expectDeny('customer cannot read signing secret', getDoc(doc(customerA, 'erp_signing_secrets', 'q-1')));
+  await expectDeny('stranger cannot read cms draft', getDoc(doc(stranger, 'erp_cms_posts', 'cms-draft')));
+  await expectAllow('stranger can read published cms', getDoc(doc(stranger, 'erp_cms_posts', 'cms-pub')));
+  await expectDeny('stranger cannot read payments', getDoc(doc(stranger, 'erp_payments', 'pay-1')));
+  await expectDeny('customer cannot read another internal quote', getDoc(doc(customerA, 'erp_quotes', 'q-1')));
+  await expectDeny('customer cannot read assets', getDoc(doc(customerA, 'erp_assets', 'ast-1')));
+  await expectAllow('customer A still reads only own contract', getDoc(doc(customerA, 'erp_contracts', 'ct-a')));
+  await expectDeny('customer A still cannot read contract B', getDoc(doc(customerA, 'erp_contracts', 'ct-b')));
 
   await expectDeny('guest delete contract', deleteDoc(doc(guest, 'erp_contracts', 'ct-1')));
   await expectDeny('staff delete user', deleteDoc(doc(staff, 'erp_users', 'other-1')));
