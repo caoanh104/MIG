@@ -1,3 +1,4 @@
+import { Modal } from '../common/Modal';
 import React, { useState } from 'react';
 import { useERP } from '../../context/ERPContext';
 import { buildApprovalRequest } from '../../utils/approvals';
@@ -156,7 +157,7 @@ export const ContractPaymentRequestModal: React.FC<ContractPaymentRequestModalPr
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+    <Modal open onClose={onClose} className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
       <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-6xl overflow-hidden flex flex-col max-h-[92vh]">
         {/* Header */}
         <div className="bg-slate-900 text-white px-6 py-4 flex flex-wrap items-center justify-between gap-3 border-b border-slate-800">
@@ -409,6 +410,6 @@ export const ContractPaymentRequestModal: React.FC<ContractPaymentRequestModalPr
           </div>
         </div>
       </div>
-    </div>
+    </Modal>
   );
 };

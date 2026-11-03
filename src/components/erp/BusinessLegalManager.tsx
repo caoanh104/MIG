@@ -1,3 +1,6 @@
+import { Modal } from '../common/Modal';
+import { DraftRestoreNotice } from '../common/DraftRestoreNotice';
+import { useDraftAutosave } from '../../hooks/useDraftAutosave';
 import React, { useState } from 'react';
 import { useERP } from '../../context/ERPContext';
 import { ERPQuote, ERPContract, QuoteLineItem, ERPLead } from '../../types/erp';
@@ -105,6 +108,8 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
   const [cPaymentTerms, setCPaymentTerms] = useState(
     'Thanh toán chuyển khoản 03 đợt: Tạm ứng 30% khi ký HĐ; 50% khi bàn giao thiết bị; 20% sau khi ký Biên bản nghiệm thu tổng thể.'
   );
+  const quoteDraft = useDraftAutosave('quote-create', { qCustomerId, qSubject, quoteLines });
+  const contractDraft = useDraftAutosave('contract-create', { cCode, cCustomerId, cDesc, cValue, cPaymentTerms });
 
   const filteredContracts = contracts.filter(
     (c) => selectedEntity === 'ALL' || c.entity === selectedEntity
@@ -255,6 +260,7 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
       updatedAt: new Date().toISOString()
     });
     setIsNewQuoteOpen(false);
+    quoteDraft.clearSavedDraft();
     onShowToast(`Đã lập Báo giá ${newQuote.code} (Trạng thái Nháp - chờ duyệt & ký số)!`, 'success');
   };
 
@@ -313,6 +319,7 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
       })
     );
     setIsNewContractOpen(false);
+    contractDraft.clearSavedDraft();
     onShowToast(`Đã khởi tạo Hợp đồng kinh tế ${newContract.code} (Chờ ký số 2 bên)!`, 'success');
   };
 
@@ -989,7 +996,7 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
 
       {/* Modal: Create New Quote */}
       {isNewQuoteOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4">
+        <Modal open onClose={() => setIsNewQuoteOpen(false)} className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-lg overflow-hidden">
             <div className="bg-slate-900 text-white px-5 py-3.5 flex items-center justify-between">
               <h4 className="text-sm font-bold">Lập Báo Giá Kỹ Thuật & Thương Mại Mới</h4>
@@ -998,6 +1005,18 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
               </button>
             </div>
             <form onSubmit={handleCreateQuote} className="p-5 space-y-3.5 text-xs">
+              <DraftRestoreNotice
+                visible={!!quoteDraft.savedDraft}
+                onDismiss={quoteDraft.dismissDraft}
+                onRestore={() => {
+                  const saved = quoteDraft.savedDraft;
+                  if (!saved) return;
+                  if (typeof saved.qCustomerId === 'string') setQCustomerId(saved.qCustomerId);
+                  if (typeof saved.qSubject === 'string') setQSubject(saved.qSubject);
+                  if (Array.isArray(saved.quoteLines)) setQuoteLines(saved.quoteLines as typeof quoteLines);
+                  quoteDraft.dismissDraft();
+                }}
+              />
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">Khách hàng (Bên A):</label>
                 <select
@@ -1125,12 +1144,12 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
               </div>
             </form>
           </div>
-        </div>
+        </Modal>
       )}
 
       {/* Modal: Create New Contract */}
       {isNewContractOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4">
+        <Modal open onClose={() => setIsNewContractOpen(false)} className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-lg overflow-hidden">
             <div className="bg-slate-900 text-white px-5 py-3.5 flex items-center justify-between">
               <h4 className="text-sm font-bold">Tạo Hợp Đồng Kinh Tế Mới</h4>
@@ -1139,6 +1158,20 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
               </button>
             </div>
             <form onSubmit={handleCreateContract} className="p-5 space-y-3.5 text-xs">
+              <DraftRestoreNotice
+                visible={!!contractDraft.savedDraft}
+                onDismiss={contractDraft.dismissDraft}
+                onRestore={() => {
+                  const saved = contractDraft.savedDraft;
+                  if (!saved) return;
+                  if (typeof saved.cCode === 'string') setCCode(saved.cCode);
+                  if (typeof saved.cCustomerId === 'string') setCCustomerId(saved.cCustomerId);
+                  if (typeof saved.cDesc === 'string') setCDesc(saved.cDesc);
+                  if (typeof saved.cValue === 'number') setCValue(saved.cValue);
+                  if (typeof saved.cPaymentTerms === 'string') setCPaymentTerms(saved.cPaymentTerms);
+                  contractDraft.dismissDraft();
+                }}
+              />
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">Số Hợp đồng:</label>
@@ -1211,7 +1244,7 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
               </div>
             </form>
           </div>
-        </div>
+        </Modal>
       )}
     </div>
   );

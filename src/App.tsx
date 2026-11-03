@@ -1,3 +1,4 @@
+import { Modal } from './components/common/Modal';
 import React, { Suspense, lazy, useState } from 'react';
 import { ViewMode, SubsystemCode, LegalEntityId, ApprovalRequest } from './types/mig';
 import { APPROVAL_REQUESTS, SUBSYSTEMS } from './data/migData';
@@ -308,7 +309,7 @@ function AppContent() {
 
             {/* Ngăn Sổ Ra Từ Bên Phải Trên Điện Thoại (Right-Side Slide-Out Subsystem Drawer) */}
             {isMobileSubsystemOpen && (
-              <div className="md:hidden fixed inset-0 z-50 flex justify-end">
+              <Modal open onClose={() => setIsMobileSubsystemOpen(false)} className="md:hidden fixed inset-0 z-50 flex justify-end">
                 {/* Lớp nền mờ bấm để đóng */}
                 <div
                   onClick={() => setIsMobileSubsystemOpen(false)}
@@ -328,7 +329,7 @@ function AppContent() {
                     onCloseMobileDrawer={() => setIsMobileSubsystemOpen(false)}
                   />
                 </div>
-              </div>
+              </Modal>
             )}
 
             {/* Sidebar with the subsystem list on desktop */}

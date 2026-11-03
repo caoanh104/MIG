@@ -1,3 +1,4 @@
+import { Modal } from '../common/Modal';
 import React, { useState } from 'react';
 import { ERPContract, ContractAnnex } from '../../types/erp';
 import { COMPANY_CONFIG, generateAutoSignatureDataUrl } from '../../config/company';
@@ -90,7 +91,7 @@ export const ContractAnnexModal: React.FC<ContractAnnexModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+    <Modal open onClose={onClose} className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
       <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-5xl overflow-hidden flex flex-col max-h-[92vh]">
         {/* Header */}
         <div className="bg-slate-900 text-white px-6 py-4 flex items-center justify-between border-b border-slate-800">
@@ -303,6 +304,6 @@ export const ContractAnnexModal: React.FC<ContractAnnexModalProps> = ({
           </div>
         </div>
       </div>
-    </div>
+    </Modal>
   );
 };

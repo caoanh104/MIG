@@ -1,3 +1,4 @@
+import { Modal } from '../common/Modal';
 import React, { useState, useMemo } from 'react';
 import { Search, X, CheckCircle2, AlertTriangle, ShieldCheck, Factory, Cpu, GitCommit, FileText, MapPin, Calendar, QrCode } from 'lucide-react';
 import { SAMPLE_SERIAL_DATABASE } from '../../data/migData';
@@ -6,8 +7,6 @@ import { SerialTraceInfo } from '../../types/mig';
 import { useERP } from '../../context/ERPContext';
 import { safeText, traceRecordFromAsset, traceRecordFromWarranty } from '../../utils/serialTraceSafe';
 import { findSerialOwner } from '../../utils/serialOwner';
-import { useDismissOnEscape } from '../../hooks/useDismissOnEscape';
-
 interface SerialTraceModalProps {
   isOpen: boolean;
   onClose: () => void;
@@ -20,7 +19,6 @@ export const SerialTraceModal: React.FC<SerialTraceModalProps> = ({
   initialSerial = ''
 }) => {
   const { assets, warrantyTickets, contracts, customers } = useERP();
-  useDismissOnEscape(isOpen, onClose);
 
   const mergedDatabase = useMemo<SerialTraceInfo[]>(() => {
     const dynamicFromAssets = assets
@@ -116,7 +114,7 @@ export const SerialTraceModal: React.FC<SerialTraceModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/70 backdrop-blur-sm overflow-y-auto">
+    <Modal open onClose={onClose} className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/70 backdrop-blur-sm overflow-y-auto">
       <div className="relative w-full max-w-4xl bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden my-8">
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 bg-gradient-to-r from-slate-900 via-blue-950 to-slate-900 text-white border-b border-blue-800/40">
@@ -355,6 +353,6 @@ export const SerialTraceModal: React.FC<SerialTraceModalProps> = ({
           </button>
         </div>
       </div>
-    </div>
+    </Modal>
   );
 };

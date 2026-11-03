@@ -1,3 +1,6 @@
+import { Modal } from '../common/Modal';
+import { DraftRestoreNotice } from '../common/DraftRestoreNotice';
+import { useDraftAutosave } from '../../hooks/useDraftAutosave';
 import React, { useState } from 'react';
 import { useERP } from '../../context/ERPContext';
 import { ERPTask, ERPEmployee } from '../../types/erp';
@@ -29,6 +32,8 @@ export const ProjectHRManager: React.FC<ProjectHRManagerProps> = ({
   const { tasks, employees, userAccounts, upsertTask, upsertEmployee, upsertApproval, currentUser } = useERP();
   const [isTaskModalOpen, setIsTaskModalOpen] = useState(false);
   const [isEmpModalOpen, setIsEmpModalOpen] = useState(false);
+  const [savingTask, setSavingTask] = useState(false);
+  const [savingEmployee, setSavingEmployee] = useState(false);
 
   // Task Form
   const [tTitle, setTTitle] = useState('');
@@ -45,6 +50,8 @@ export const ProjectHRManager: React.FC<ProjectHRManagerProps> = ({
   const [eDept, setEDept] = useState('Khối Phần cứng (Hardware R&D)');
   const [ePhone, setEPhone] = useState('');
   const [eEmail, setEEmail] = useState('');
+  const taskDraft = useDraftAutosave('project-task', { tTitle, tProjectName, tAssignee, tDept, tDueDate, tPriority });
+  const employeeDraft = useDraftAutosave('hr-employee', { eFullName, eDegree, ePosition, eDept, ePhone, eEmail });
 
   const handleCreateTask = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -62,10 +69,18 @@ export const ProjectHRManager: React.FC<ProjectHRManagerProps> = ({
       progress: 25,
       updatedAt: new Date().toISOString()
     };
-    await upsertTask(newTask);
-    setIsTaskModalOpen(false);
-    setTTitle('');
-    onShowToast(`Đã giao việc "${newTask.title}" cho ${newTask.assignee}!`, 'success');
+    setSavingTask(true);
+    try {
+      await upsertTask(newTask);
+      setIsTaskModalOpen(false);
+      setTTitle('');
+      taskDraft.clearSavedDraft();
+      onShowToast(`Đã giao việc "${newTask.title}" cho ${newTask.assignee}!`, 'success');
+    } catch (err) {
+      onShowToast(err instanceof Error ? err.message : 'Không giao được việc.', 'error');
+    } finally {
+      setSavingTask(false);
+    }
   };
 
   const handleCreateEmployee = async (e: React.FormEvent) => {
@@ -87,21 +102,29 @@ export const ProjectHRManager: React.FC<ProjectHRManagerProps> = ({
       status: 'PENDING_APPROVAL',
       updatedAt: new Date().toISOString()
     };
-    await upsertEmployee(newEmp);
-    await upsertApproval(
-      buildApprovalRequest({
-        id: `apr-hr-${newEmp.id}`,
-        title: `Trình duyệt hồ sơ nhân sự ${newEmp.fullName}`,
-        dept: currentUser?.departmentName || 'Hành chính nhân sự',
-        requester: currentUser?.fullName || 'Nhân sự',
-        sourceType: 'erp_employees',
-        sourceId: newEmp.id,
-        moduleCode: '16_NHAN_SU'
-      })
-    );
-    setIsEmpModalOpen(false);
-    setEFullName('');
-    onShowToast(`Đã lưu hồ sơ nhân sự ${newEmp.fullName} vào Firestore!`, 'success');
+    setSavingEmployee(true);
+    try {
+      await upsertEmployee(newEmp);
+      await upsertApproval(
+        buildApprovalRequest({
+          id: `apr-hr-${newEmp.id}`,
+          title: `Trình duyệt hồ sơ nhân sự ${newEmp.fullName}`,
+          dept: currentUser?.departmentName || 'Hành chính nhân sự',
+          requester: currentUser?.fullName || 'Nhân sự',
+          sourceType: 'erp_employees',
+          sourceId: newEmp.id,
+          moduleCode: '16_NHAN_SU'
+        })
+      );
+      setIsEmpModalOpen(false);
+      setEFullName('');
+      employeeDraft.clearSavedDraft();
+      onShowToast(`Đã lưu hồ sơ nhân sự ${newEmp.fullName} vào Firestore!`, 'success');
+    } catch (err) {
+      onShowToast(err instanceof Error ? err.message : 'Không lưu được hồ sơ nhân sự.', 'error');
+    } finally {
+      setSavingEmployee(false);
+    }
   };
 
   if (mode === 'projects') {
@@ -197,7 +220,7 @@ export const ProjectHRManager: React.FC<ProjectHRManagerProps> = ({
         </div>
 
         {isTaskModalOpen && (
-          <div className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4">
+          <Modal open onClose={() => setIsTaskModalOpen(false)} className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4">
             <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-lg overflow-hidden">
               <div className="bg-slate-900 text-white px-5 py-3.5 flex items-center justify-between">
                 <h4 className="text-sm font-bold">Giao Việc Dự Án Mới (Task Assignment)</h4>
@@ -206,6 +229,19 @@ export const ProjectHRManager: React.FC<ProjectHRManagerProps> = ({
                 </button>
               </div>
               <form onSubmit={handleCreateTask} className="p-5 space-y-3.5 text-xs">
+                <DraftRestoreNotice
+                  visible={!!taskDraft.savedDraft}
+                  onDismiss={taskDraft.dismissDraft}
+                  onRestore={() => {
+                    const saved = taskDraft.savedDraft;
+                    if (!saved) return;
+                    if (typeof saved.tTitle === 'string') setTTitle(saved.tTitle);
+                    if (typeof saved.tProjectName === 'string') setTProjectName(saved.tProjectName);
+                    if (typeof saved.tAssignee === 'string') setTAssignee(saved.tAssignee);
+                    if (typeof saved.tDueDate === 'string') setTDueDate(saved.tDueDate);
+                    taskDraft.dismissDraft();
+                  }}
+                />
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">Tên công việc:</label>
                   <input
@@ -266,14 +302,15 @@ export const ProjectHRManager: React.FC<ProjectHRManagerProps> = ({
                   </button>
                   <button
                     type="submit"
-                    className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-bold"
+                    disabled={savingTask}
+                    className="px-5 py-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white rounded-lg font-bold"
                   >
-                    Giao Việc
+                    {savingTask ? 'Đang lưu...' : 'Giao Việc'}
                   </button>
                 </div>
               </form>
             </div>
-          </div>
+          </Modal>
         )}
       </div>
     );
@@ -389,7 +426,7 @@ export const ProjectHRManager: React.FC<ProjectHRManagerProps> = ({
       </div>
 
       {isEmpModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4">
+        <Modal open onClose={() => setIsEmpModalOpen(false)} className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-lg overflow-hidden">
             <div className="bg-slate-900 text-white px-5 py-3.5 flex items-center justify-between">
               <h4 className="text-sm font-bold">Thêm Hồ Sơ Nhân Sự Mới (MIG HR)</h4>
@@ -398,6 +435,19 @@ export const ProjectHRManager: React.FC<ProjectHRManagerProps> = ({
               </button>
             </div>
             <form onSubmit={handleCreateEmployee} className="p-5 space-y-3.5 text-xs">
+              <DraftRestoreNotice
+                visible={!!employeeDraft.savedDraft}
+                onDismiss={employeeDraft.dismissDraft}
+                onRestore={() => {
+                  const saved = employeeDraft.savedDraft;
+                  if (!saved) return;
+                  if (typeof saved.eFullName === 'string') setEFullName(saved.eFullName);
+                  if (typeof saved.ePosition === 'string') setEPosition(saved.ePosition);
+                  if (typeof saved.ePhone === 'string') setEPhone(saved.ePhone);
+                  if (typeof saved.eEmail === 'string') setEEmail(saved.eEmail);
+                  employeeDraft.dismissDraft();
+                }}
+              />
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">Họ và tên:</label>
@@ -476,14 +526,15 @@ export const ProjectHRManager: React.FC<ProjectHRManagerProps> = ({
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-bold"
+                  disabled={savingEmployee}
+                  className="px-5 py-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white rounded-lg font-bold"
                 >
-                  Lưu Nhân Sự
+                  {savingEmployee ? 'Đang lưu...' : 'Lưu Nhân Sự'}
                 </button>
               </div>
             </form>
           </div>
-        </div>
+        </Modal>
       )}
     </div>
   );

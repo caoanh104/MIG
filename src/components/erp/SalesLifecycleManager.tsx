@@ -1,3 +1,7 @@
+import { Modal } from '../common/Modal';
+import { ConfirmDialog } from '../common/ConfirmDialog';
+import { DraftRestoreNotice } from '../common/DraftRestoreNotice';
+import { useDraftAutosave } from '../../hooks/useDraftAutosave';
 import React, { useState } from 'react';
 import { useERP } from '../../context/ERPContext';
 import { LegalEntityId, SalesModuleCode, SubsystemCode } from '../../types/mig';
@@ -9,6 +13,7 @@ import { expandSerialRange } from '../../utils/serials';
 import { findSerialOwner } from '../../utils/serialOwner';
 import { paymentRequestIssues } from '../../utils/paymentRequestForm';
 import { warrantyStepLabel } from '../../utils/warrantyStep';
+import { productImageIssue } from '../../utils/uploadLimits';
 import {
   ERPCustomer,
   ERPLead,
@@ -364,6 +369,12 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
   // Customer 360 Modal, Audit Log Modal & Module Dropdown
   const [customer360Id, setCustomer360Id] = useState<string | null>(null);
   const [isAuditModalOpen, setIsAuditModalOpen] = useState(false);
+  const [pendingDelete, setPendingDelete] = useState<
+    | { kind: 'policy'; policy: ERPPricePolicy }
+    | { kind: 'task'; handover: ERPDeploymentHandover; taskId: string; taskTitle: string }
+    | null
+  >(null);
+  const [deletingRecord, setDeletingRecord] = useState(false);
   const [isKdDropdownOpen, setIsKdDropdownOpen] = useState(false);
 
   // Unified KD01 Sub-View ('ALL' | 'CUSTOMERS' | 'ACTIVITIES' | 'OPPORTUNITIES')
@@ -575,6 +586,23 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
   const [wtIssue, setWtIssue] = useState('');
   const [wtSolution, setWtSolution] = useState('');
   const [wtPriority, setWtPriority] = useState<ERPWarrantyTicket['priority']>('HIGH');
+  const paymentDraft = useDraftAutosave('kd08-payment', {
+    payContractId,
+    payAmount,
+    payMilestone,
+    payDueDate
+  });
+  const careDraft = useDraftAutosave('kd09-care', {
+    careCustId,
+    careTitle,
+    careType,
+    careActionPlan
+  });
+  const warrantyDraft = useDraftAutosave('kd11-warranty', {
+    wtSerial,
+    wtIssue,
+    wtPriority
+  });
 
   const selectedCustomer360 = customer360Id
     ? customers.find((c) => c.id === customer360Id) || null
@@ -984,6 +1012,12 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
   const handleImageFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    const issue = productImageIssue(file);
+    if (issue) {
+      e.target.value = '';
+      onShowToast(issue, 'error');
+      return;
+    }
     const reader = new FileReader();
     reader.onload = () => {
       if (typeof reader.result === 'string') {
@@ -1707,6 +1741,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
       setPayMilestone('');
       setPayDueDate('');
       setPayRequestId('');
+      paymentDraft.clearSavedDraft();
       onShowToast(
         `Đã tạo Đề nghị thanh toán ${newPay.code} (${newPay.amount.toLocaleString('vi-VN')} đ). Chờ Kế toán xác nhận tiền về!`,
         'info'
@@ -1797,6 +1832,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
       await upsertCustomerCare(newCare);
       setCareTitle('');
       setCareActionPlan('');
+      careDraft.clearSavedDraft();
       onShowToast(`Đã ghi nhận phiếu Chăm sóc / Tái ký ${newCare.code}!`, 'success');
     } catch (err) {
       onShowToast(err instanceof Error ? err.message : 'Không tạo được phiếu chăm sóc khách hàng.', 'error');
@@ -1885,6 +1921,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
       setWtIssue('');
       setWtSolution('');
       setWtSerial('');
+      warrantyDraft.clearSavedDraft();
       onShowToast(
         owner
           ? `Đã lập phiếu ${newTicket.code} cho serial ${newTicket.serialNumber}, khách hàng ${newTicket.customerName} (${
@@ -4070,7 +4107,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
                         {canDeleteRecord && (
                         <button
                           type="button"
-                          onClick={() => handleDeletePolicyItem(pol)}
+                          onClick={() => setPendingDelete({ kind: 'policy', policy: pol })}
                           className="px-2.5 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold flex items-center gap-1 transition"
                           title="Xóa bỏ sản phẩm / chính sách giá này"
                         >
@@ -5457,7 +5494,14 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
                                     )}
                                     <button
                                       type="button"
-                                      onClick={() => handleDeleteProjectTask(hd, t.id)}
+                                      onClick={() =>
+                                        setPendingDelete({
+                                          kind: 'task',
+                                          handover: hd,
+                                          taskId: t.id,
+                                          taskTitle: t.title
+                                        })
+                                      }
                                       className="text-[10px] text-slate-400 hover:text-rose-600"
                                     >
                                       Xóa nhiệm vụ
@@ -5623,6 +5667,19 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
           </div>
 
           {/* Create Payment Request Form */}
+          <DraftRestoreNotice
+            visible={!!paymentDraft.savedDraft}
+            onDismiss={paymentDraft.dismissDraft}
+            onRestore={() => {
+              const saved = paymentDraft.savedDraft;
+              if (!saved) return;
+              if (typeof saved.payContractId === 'string') setPayContractId(saved.payContractId);
+              if (typeof saved.payMilestone === 'string') setPayMilestone(saved.payMilestone);
+              if (typeof saved.payDueDate === 'string') setPayDueDate(saved.payDueDate);
+              if (typeof saved.payAmount === 'number' || saved.payAmount === '') setPayAmount(saved.payAmount);
+              paymentDraft.dismissDraft();
+            }}
+          />
           <form
             onSubmit={handleCreatePaymentRequestKD08}
             className="p-4 bg-slate-50 rounded-xl border border-slate-200 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3"
@@ -5850,6 +5907,19 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
             </div>
           </div>
 
+          <DraftRestoreNotice
+            visible={!!careDraft.savedDraft}
+            onDismiss={careDraft.dismissDraft}
+            onRestore={() => {
+              const saved = careDraft.savedDraft;
+              if (!saved) return;
+              if (typeof saved.careCustId === 'string') setCareCustId(saved.careCustId);
+              if (typeof saved.careTitle === 'string') setCareTitle(saved.careTitle);
+              if (typeof saved.careActionPlan === 'string') setCareActionPlan(saved.careActionPlan);
+              if (typeof saved.careType === 'string') setCareType(saved.careType);
+              careDraft.dismissDraft();
+            }}
+          />
           <form
             onSubmit={handleCreateCareRecord}
             className="p-4 bg-slate-50 rounded-xl border border-slate-200 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3"
@@ -6099,6 +6169,20 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
           </div>
 
           {/* Create Warranty Ticket Form */}
+          <DraftRestoreNotice
+            visible={!!warrantyDraft.savedDraft}
+            onDismiss={warrantyDraft.dismissDraft}
+            onRestore={() => {
+              const saved = warrantyDraft.savedDraft;
+              if (!saved) return;
+              if (typeof saved.wtSerial === 'string') setWtSerial(saved.wtSerial);
+              if (typeof saved.wtIssue === 'string') setWtIssue(saved.wtIssue);
+              if (saved.wtPriority === 'CRITICAL' || saved.wtPriority === 'HIGH' || saved.wtPriority === 'MEDIUM' || saved.wtPriority === 'LOW') {
+                setWtPriority(saved.wtPriority);
+              }
+              warrantyDraft.dismissDraft();
+            }}
+          />
           <form
             onSubmit={handleCreateWarrantyTicket}
             className="p-4 bg-slate-50 rounded-xl border border-slate-200 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3"
@@ -6311,7 +6395,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
 
       {/* AUDIT LOG MODAL */}
       {isAuditModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-4">
+        <Modal open onClose={() => setIsAuditModalOpen(false)} className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-4xl max-h-[85vh] flex flex-col overflow-hidden text-xs">
             <div className="bg-slate-900 text-white px-6 py-4 flex items-center justify-between">
               <div className="flex items-center gap-2">
@@ -6350,8 +6434,34 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
               ))}
             </div>
           </div>
-        </div>
+        </Modal>
       )}
+      <ConfirmDialog
+        open={!!pendingDelete}
+        title={pendingDelete?.kind === 'task' ? 'Xóa nhiệm vụ?' : 'Xóa sản phẩm?'}
+        message={
+          pendingDelete?.kind === 'task'
+            ? `Xóa nhiệm vụ "${pendingDelete.taskTitle}" khỏi dự án?`
+            : pendingDelete?.kind === 'policy'
+              ? `Xóa sản phẩm ${pendingDelete.policy.productCode} khỏi danh mục giá?`
+              : ''
+        }
+        busy={deletingRecord}
+        onClose={() => setPendingDelete(null)}
+        onConfirm={async () => {
+          if (!pendingDelete) return;
+          setDeletingRecord(true);
+          try {
+            if (pendingDelete.kind === 'policy') await handleDeletePolicyItem(pendingDelete.policy);
+            else await handleDeleteProjectTask(pendingDelete.handover, pendingDelete.taskId);
+            setPendingDelete(null);
+          } catch (err) {
+            onShowToast(err instanceof Error ? err.message : 'Không xóa được bản ghi.', 'error');
+          } finally {
+            setDeletingRecord(false);
+          }
+        }}
+      />
     </div>
   );
 };

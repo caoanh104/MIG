@@ -1,3 +1,4 @@
+import { Modal } from '../common/Modal';
 import React, { useState } from 'react';
 import { X, Send, CheckCircle2, Building, Phone, Mail, FileText, AlertCircle } from 'lucide-react';
 import { PRODUCTS_LIST } from '../../data/migData';
@@ -92,7 +93,7 @@ export const QuoteRequestModal: React.FC<QuoteRequestModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/70 backdrop-blur-sm overflow-y-auto">
+    <Modal open onClose={onClose} className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/70 backdrop-blur-sm overflow-y-auto">
       <div className="relative w-full max-w-xl bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden my-8">
         <div className="flex items-center justify-between px-6 py-4 bg-blue-900 text-white">
           <div className="flex items-center gap-2.5">
@@ -294,6 +295,6 @@ export const QuoteRequestModal: React.FC<QuoteRequestModalProps> = ({
           </form>
         )}
       </div>
-    </div>
+    </Modal>
   );
 };
