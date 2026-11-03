@@ -1,0 +1,59 @@
+rules_version = '2';
+// Rules for the DEDICATED MIG support bucket only.
+// Do not deploy this file onto the shared default bucket
+// leafy-summer-428518-c1.firebasestorage.app — the catch-all below would lock other apps.
+service firebase.storage {
+  match /b/{bucket}/o {
+    function signedIn() {
+      return request.auth != null;
+    }
+    function supportVendor() {
+      return signedIn() && (
+        request.auth.token.get('admin', false) == true ||
+        request.auth.token.get('support', false) == true ||
+        request.auth.token.get('role', '') == 'SUPREME_ADMIN' ||
+        request.auth.token.get('role', '') == 'SUPPORT' ||
+        (request.auth.token.email is string && (
+          request.auth.token.email.lower() == 'admin@mig.com.vn' ||
+          request.auth.token.email.lower() == 'caoanh104@gmail.com'
+        ))
+      );
+    }
+    function ticket(ticketId) {
+      return firestore.get(/databases/ai-studio-migenterprisepla-81a490a9-3dae-4246-986a-7e31b2ea7156/documents/support_tickets/$(ticketId)).data;
+    }
+    function allowedType() {
+      return request.resource.contentType in [
+        'image/png', 'image/jpeg', 'image/webp', 'video/mp4', 'video/webm', 'video/quicktime'
+      ];
+    }
+    match /mig-support/{ticketId}/{fileId} {
+      allow read: if signedIn() &&
+        ticketId.matches('^GY-[0-9]{4,8}$') &&
+        (
+          supportVendor() ||
+          ticket(ticketId).reporterUid == request.auth.uid ||
+          request.auth.token.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC' ||
+          (request.auth.token.get('role', '') == 'DEPT_HEAD' &&
+            ticket(ticketId).departmentCode == request.auth.token.get('departmentCode', ''))
+        );
+      allow create: if signedIn() &&
+        ticketId.matches('^GY-[0-9]{4,8}$') &&
+        fileId.matches('^[A-Za-z0-9_.-]{8,160}$') &&
+        allowedType() &&
+        request.resource.size > 0 &&
+        request.resource.size < 104857600 &&
+        request.resource.metadata.uploaderUid == request.auth.uid &&
+        request.resource.metadata.ticketId == ticketId &&
+        (
+          supportVendor() ||
+          ticket(ticketId).reporterUid == request.auth.uid
+        );
+      allow update: if false;
+      allow delete: if signedIn() && request.auth.token.get('admin', false) == true;
+    }
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

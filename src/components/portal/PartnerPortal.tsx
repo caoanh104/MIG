@@ -15,6 +15,7 @@ import { useERP } from '../../context/ERPContext';
 import { db } from '../../lib/firebase';
 import { ERPContract, ERPWarrantyTicket } from '../../types/erp';
 import { printContractA4 } from '../../utils/wordExportUtils';
+import { openSupportDesk } from '../../support/routeContext';
 
 interface PartnerPortalProps {
   onOpenSerialTrace: (serial?: string) => void;
@@ -135,6 +136,13 @@ export const PartnerPortal: React.FC<PartnerPortalProps> = ({
             </div>
           </div>
 
+          <button
+            type="button"
+            onClick={() => openSupportDesk('compose')}
+            className="rounded-xl bg-white px-3 py-2 text-xs font-bold text-slate-900"
+          >
+            Góp ý
+          </button>
           <div className="bg-slate-800/90 p-2.5 rounded-xl border border-slate-700 text-xs max-w-sm">
             <div className="text-slate-400 text-[11px] mb-1 font-medium">Hồ sơ gắn với email đăng nhập</div>
             <div className="font-bold text-white">
