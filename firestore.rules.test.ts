@@ -211,6 +211,22 @@ async function main() {
       dept: 'Kinh doanh',
       requester: 'Nhan vien',
     });
+    await setDoc(doc(db, 'erp_customers', 'cus-a'), {
+      id: 'cus-a',
+      code: 'KH-A',
+      name: 'Khach A',
+      taxId: '0100000001',
+      email: 'a@khach.vn',
+      viewerEmails: ['a@khach.vn'],
+    });
+    await setDoc(doc(db, 'erp_customers', 'cus-b'), {
+      id: 'cus-b',
+      code: 'KH-B',
+      name: 'Khach B',
+      taxId: '0100000002',
+      email: 'b@khach.vn',
+      viewerEmails: ['b@khach.vn'],
+    });
     await setDoc(doc(db, 'erp_contracts', 'ct-a'), {
       id: 'ct-a',
       code: 'HD-A',
@@ -543,6 +559,20 @@ async function main() {
     'customer A lists only own contracts',
     getDocs(query(collection(customerA, 'erp_contracts'), where('viewerEmails', 'array-contains', 'a@khach.vn'), limit(10)))
   );
+  // Cổng khách tra hồ sơ đăng nhập theo viewerEmails (src/lib/portalCustomer.ts)
+  await expectAllow(
+    'customer A finds own customer profile by viewerEmails',
+    getDocs(query(collection(customerA, 'erp_customers'), where('viewerEmails', 'array-contains', 'a@khach.vn'), limit(1)))
+  );
+  await expectDeny(
+    'customer A cannot look up customer B profile',
+    getDocs(query(collection(customerA, 'erp_customers'), where('viewerEmails', 'array-contains', 'b@khach.vn'), limit(1)))
+  );
+  await expectDeny(
+    'customer A cannot list every customer',
+    getDocs(query(collection(customerA, 'erp_customers'), limit(10)))
+  );
+  await expectDeny('customer A reads customer B profile', getDoc(doc(customerA, 'erp_customers', 'cus-b')));
   await expectAllow('staff still lists contracts', getDocs(query(collection(staff, 'erp_contracts'), limit(10))));
   await expectAllow('customer A reads own warranty', getDoc(doc(customerA, 'erp_warranty_tickets', 'wt-a')));
   await expectDeny('customer A reads customer B warranty', getDoc(doc(customerA, 'erp_warranty_tickets', 'wt-b')));

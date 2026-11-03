@@ -50,6 +50,11 @@ Tạo tài khoản thử trên Auth emulator. Gọi `accounts:signUp`, sau đó 
 - **Phân quyền:** quyền thật nằm ở `firestore.rules` (`isAdmin`, `isInternalStaff`, ...). Kiểm tra RBAC ở client (`ERPContext`) chỉ để hiển thị. Đổi rules thì phải thêm test vào `firestore.rules.test.ts`.
 - **Dữ liệu seed:** dữ liệu trong `src/data/*` là **giả định**, không phải dữ liệu thật, và được đóng gói vào bundle công khai.
 - **Truy vấn của khách:** khách chưa đăng nhập chỉ được truy vấn kèm điều kiện mà rules chứng minh được. Ví dụ `erp_cms_posts` phải có `where('status', 'in', [...])`, nếu không cả truy vấn bị từ chối.
+- **Cổng khách hàng/đối tác:**
+  - Tài khoản `accountKind: 'CUSTOMER'` không đồng bộ collection nội bộ trong `ERPContext`.
+  - Hồ sơ khách được tra **sau khi đăng nhập Firebase**, bằng `findPortalCustomerByEmail` (`src/lib/portalCustomer.ts`, truy vấn `viewerEmails array-contains`).
+  - Hợp đồng và phiếu bảo hành được `PartnerPortal` truy vấn theo `viewerEmails`.
+  - Hồ sơ cũ thiếu `viewerEmails` thì bổ sung bằng `scripts/backfill-portal-emails.ts` (mặc định chỉ xem trước, cần `--apply` mới ghi).
 - **`vite.config.ts`:**
   - Giữ nguyên phần `server` (HMR/watch do AI Studio điều khiển).
   - `manualChunks` dùng dạng hàm theo đường dẫn `node_modules`. Dạng object làm chunk `vendor-react` bị rỗng.
