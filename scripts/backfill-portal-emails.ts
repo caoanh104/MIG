@@ -85,17 +85,22 @@ async function main() {
       const customerId = typeof data.customerId === 'string' ? data.customerId : '';
       const label = String(data.partnerName || data.customerName || '');
       const nonEmpty = (list?: string[]) => (list && list.length > 0 ? list : undefined);
+      // customerId là liên kết chính xác: nếu có thì CHỈ tin khách đó, không bao giờ dò theo tên
+      // (tên trùng hoặc lệch có thể cấp quyền xem hồ sơ cho một khách khác).
       const fromCustomer =
-        nonEmpty(byId.get(customerId)) || nonEmpty(byName.get(label)) || emailsFromCustomer(data);
-      const current = Array.isArray(data.viewerEmails) ? data.viewerEmails.map(String) : [];
-      // Giữ email đã gắn tay trước đó, chỉ thêm email còn thiếu
+        customerId && byId.has(customerId)
+          ? nonEmpty(byId.get(customerId)) || emailsFromCustomer(data)
+          : nonEmpty(byName.get(label)) || emailsFromCustomer(data);
+      const rawCurrent = Array.isArray(data.viewerEmails) ? data.viewerEmails.map(String) : [];
+      // Giữ email đã gắn tay trước đó (chuẩn hóa chữ thường như rules/truy vấn), chỉ thêm email còn thiếu
+      const current = rawCurrent.map((email) => email.trim().toLowerCase()).filter((email) => email.includes('@'));
       const emails = Array.from(new Set([...fromCustomer, ...current]));
       if (emails.length === 0) {
         console.log(`Bỏ qua ${name}/${docSnap.id}: không tìm thấy email khách.`);
         continue;
       }
       const same =
-        current.length === emails.length && emails.every((email) => current.includes(email));
+        rawCurrent.length === emails.length && emails.every((email) => rawCurrent.includes(email));
       if (same && (data.customerEmail || fromCustomer.length === 0)) continue;
       updates += 1;
       console.log(`${apply ? 'Ghi' : 'Sẽ ghi'} ${name}/${docSnap.id} -> ${emails.join(', ')}`);
