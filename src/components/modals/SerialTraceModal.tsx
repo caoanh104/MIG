@@ -123,7 +123,7 @@ export const SerialTraceModal: React.FC<SerialTraceModalProps> = ({
               <QrCode className="w-6 h-6" />
             </div>
             <div>
-              <h3 className="text-lg font-bold">Hệ Thống Truy Xuất Nguồn Gốc Thiết Bị (MIG Traceability Engine)</h3>
+              <h3 className="text-lg font-bold">Hệ thống truy xuất nguồn gốc thiết bị MIG</h3>
               <p className="text-xs text-blue-200">Liên thông dữ liệu: Lô linh kiện → 11 Công đoạn sản xuất → Firmware OTP → Hợp đồng → Bảo hành</p>
             </div>
           </div>
@@ -227,7 +227,7 @@ export const SerialTraceModal: React.FC<SerialTraceModalProps> = ({
                     <span className="font-mono font-semibold text-blue-700">{activeRecord.firmwareVersion}</span>
                   </div>
                   <div className="p-2.5 bg-slate-50 rounded-lg">
-                    <span className="text-slate-500 block">GitLab Commit</span>
+                    <span className="text-slate-500 block">Mã GitLab</span>
                     <span className="font-mono font-semibold text-slate-700">{activeRecord.gitCommit}</span>
                   </div>
                   <div className="p-2.5 bg-slate-50 rounded-lg">
@@ -244,7 +244,7 @@ export const SerialTraceModal: React.FC<SerialTraceModalProps> = ({
                     <Factory className="w-4 h-4 text-blue-600" />
                     Lịch Sử Thực Hiện 11 Công Đoạn Sản Xuất & Kiểm Tra
                   </h5>
-                  <span className="text-xs text-slate-500 font-mono">VN-SME Execution Log</span>
+                  <span className="text-xs text-slate-500 font-mono">Nhật ký thực hiện VN-SME</span>
                 </div>
 
                 <div className="space-y-3 relative before:absolute before:inset-0 before:left-3.5 before:w-0.5 before:bg-slate-200">
@@ -332,7 +332,7 @@ export const SerialTraceModal: React.FC<SerialTraceModalProps> = ({
                     <div className="flex items-center gap-2">
                       <span className="text-slate-600">Trạng thái bảo hành:</span>
                       <span className="px-2 py-0.5 bg-emerald-600 text-white font-bold rounded text-[11px]">
-                        {activeRecord.warrantyStatus === 'ACTIVE' ? 'Đang hiệu lực (Active SLA)' : 'Hết hạn'}
+                        {activeRecord.warrantyStatus === 'ACTIVE' ? 'Đang hiệu lực (SLA)' : 'Hết hạn'}
                       </span>
                     </div>
                   </div>

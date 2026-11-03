@@ -1,6 +1,7 @@
 import { Modal } from '../common/Modal';
 import React, { useState } from 'react';
 import { useERP } from '../../context/ERPContext';
+import { viLabel } from '../../lib/viLabels';
 import { ERPCustomer, CustomerContact, DecisionRoleType } from '../../types/erp';
 import { SalesModuleCode } from '../../types/mig';
 import { SAMPLE_SERIAL_DATABASE } from '../../data/migData';
@@ -415,7 +416,7 @@ export const Customer360Modal: React.FC<Customer360ModalProps> = ({
                   }}
                   className="text-indigo-600 hover:underline font-bold flex items-center gap-1"
                 >
-                  Mở KD03 Pipeline Cơ hội <ExternalLink className="w-3.5 h-3.5" />
+                  Mở KD03 phễu cơ hội <ExternalLink className="w-3.5 h-3.5" />
                 </button>
               </div>
               {custLeads.map((l) => (
@@ -426,7 +427,7 @@ export const Customer360Modal: React.FC<Customer360ModalProps> = ({
                   </div>
                   <div className="text-right shrink-0">
                     <div className="font-mono font-black text-indigo-700">{l.estimatedValue.toLocaleString('vi-VN')} đ</div>
-                    <div className="text-[11px] text-slate-500">Giai đoạn: <strong>{l.stage}</strong></div>
+                    <div className="text-[11px] text-slate-500">Giai đoạn: <strong>{viLabel(l.stage)}</strong></div>
                   </div>
                 </div>
               ))}
@@ -509,7 +510,7 @@ export const Customer360Modal: React.FC<Customer360ModalProps> = ({
                 <div key={h.id} className="p-4 bg-slate-50 rounded-xl border border-slate-200 space-y-2">
                   <div className="flex justify-between items-center">
                     <div className="font-bold text-slate-900">{h.code} (HĐ: {h.contractCode} • Dự án: {h.projectCode})</div>
-                    <span className="font-bold text-indigo-700">{h.status}</span>
+                    <span className="font-bold text-indigo-700">{viLabel(h.status)}</span>
                   </div>
                   <div className="text-slate-600">Cấu hình bàn giao: <strong>{h.hardwareConfig}</strong></div>
                   <div className="text-slate-600">Cam kết tính năng: {h.committedFeatures}</div>
@@ -602,7 +603,7 @@ export const Customer360Modal: React.FC<Customer360ModalProps> = ({
                     {tk.resolutionResult && <div className="text-emerald-700 font-medium mt-0.5">Xử lý: {tk.resolutionResult}</div>}
                   </div>
                   <div className="text-right shrink-0">
-                    <span className="font-bold text-indigo-700">{tk.status}</span>
+                    <span className="font-bold text-indigo-700">{viLabel(tk.status)}</span>
                     <div className="text-[11px] text-slate-500">{tk.warrantyCoverage === 'FREE_WARRANTY' ? 'Bảo hành miễn phí' : `Có phí: ${(tk.serviceFeeAmount ?? 0).toLocaleString('vi-VN')} đ`}</div>
                   </div>
                 </div>
@@ -613,7 +614,7 @@ export const Customer360Modal: React.FC<Customer360ModalProps> = ({
                     <div className="font-bold text-slate-900">{m.code}: {m.scopeDescription}</div>
                     <div className="text-slate-600">Chu kỳ: {m.cycleLabel} • Lần kế tiếp: <strong>{m.nextMaintenanceDate}</strong></div>
                   </div>
-                  <span className="font-bold text-purple-800">{m.status}</span>
+                  <span className="font-bold text-purple-800">{viLabel(m.status)}</span>
                 </div>
               ))}
             </div>

@@ -11,7 +11,8 @@ import { isGeneratedInvoiceNumber } from '../../utils/invoiceNumber';
 import { todayVi } from '../../utils/csv';
 import { expandSerialRange } from '../../utils/serials';
 import { findSerialOwner } from '../../utils/serialOwner';
-import { paymentRequestIssues } from '../../utils/paymentRequestForm';
+import { normalizeViDueDate, paymentRequestIssues } from '../../utils/paymentRequestForm';
+import { viLabel } from '../../lib/viLabels';
 import { warrantyStepLabel } from '../../utils/warrantyStep';
 import { productImageIssue } from '../../utils/uploadLimits';
 import {
@@ -1320,7 +1321,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
   const ROLE_TITLE_LABELS: Record<ERPProjectRoleTitle, string> = {
     PROJECT_DIRECTOR: 'Giám đốc Dự án (Project Director)',
     PROJECT_MANAGER: 'Quản lý Dự án (Project Manager - PM)',
-    SALES_OWNER: 'Chủ trì Hợp đồng & KH (Account Manager)',
+    SALES_OWNER: 'Chủ trì hợp đồng và khách hàng',
     SOLUTION_ARCHITECT: 'Kiến trúc sư Giải pháp (Solution Architect)',
     HARDWARE_ENGINEER: 'Kỹ sư Phần cứng / BOM / Firmware',
     DEPLOYMENT_LEAD: 'Đội trưởng Triển khai Hiện trường',
@@ -1699,7 +1700,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
     const requestOnSource = (ct?.paymentRequests || []).find((pr) => pr.id === payRequestId);
     const amount = requestOnSource ? requestOnSource.requestedAmount : Number(payAmount);
     const milestone = requestOnSource?.milestoneName || payMilestone;
-    const dueDate = requestOnSource?.dueDate || payDueDate;
+    const dueDate = normalizeViDueDate(requestOnSource?.dueDate || payDueDate);
     const issue = paymentRequestIssues({
       contractId: ct?.id || '',
       amount,
@@ -1861,7 +1862,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
     };
     await upsertLead(newLead);
     await upsertCustomerCare({ ...care, upsellOpportunityId: newLead.id, status: 'RESOLVED' });
-    onShowToast(`Đã khởi tạo Cơ hội tái ký/mở rộng ${newLead.code} vào Pipeline (KD03)!`, 'success');
+    onShowToast(`Đã khởi tạo cơ hội tái ký/mở rộng ${newLead.code} vào phễu KD03!`, 'success');
     onSelectModule('KD03');
   };
 
@@ -1926,7 +1927,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
         owner
           ? `Đã lập phiếu ${newTicket.code} cho serial ${newTicket.serialNumber}, khách hàng ${newTicket.customerName} (${
               isUnderWarranty ? 'còn hạn bảo hành' : 'hết hạn bảo hành'
-            }).`
+            })${owner.warrantyMonthsAssumed ? '. Hợp đồng chưa ghi số tháng bảo hành, tạm tính 12 tháng.' : '.'}`
           : `Đã lập phiếu ${newTicket.code} cho serial ${newTicket.serialNumber}. Chưa gắn được khách hàng vì serial không có trên hợp đồng hoặc tài sản.`,
         owner ? 'success' : 'info'
       );
@@ -2102,7 +2103,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
                 </h3>
               </div>
               <p className="text-xs text-slate-500 mt-1">
-                Toàn bộ dữ liệu khách hàng, khách tiềm năng, lịch &amp; báo cáo kết quả hoạt động bán hàng, cùng Pipeline cơ hội kinh doanh 6 bước được gộp chung vào một không gian điều hành duy nhất.
+                Toàn bộ dữ liệu khách hàng, khách tiềm năng, lịch và báo cáo kết quả hoạt động bán hàng, cùng phễu cơ hội kinh doanh 6 bước được gộp chung vào một không gian điều hành duy nhất.
               </p>
             </div>
 
@@ -2170,7 +2171,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
               }`}
             >
               <TrendingUp className="w-3.5 h-3.5" />
-              3. Cơ Hội Kinh Doanh &amp; Pipeline 6 Bước ({entLeads.length})
+              3. Cơ hội kinh doanh và phễu 6 bước ({entLeads.length})
             </button>
           </div>
         </div>
@@ -2332,7 +2333,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
 
         const nextStepModuleLabel: Record<string, { name: string; color: string }> = {
           KD02: { name: 'KD02 • Lịch bám sát tiếp theo', color: 'bg-sky-100 text-sky-800 border-sky-300' },
-          KD03: { name: 'KD03 • Pipeline Cơ hội KD', color: 'bg-indigo-100 text-indigo-800 border-indigo-300' },
+          KD03: { name: 'KD03 • Phễu cơ hội kinh doanh', color: 'bg-indigo-100 text-indigo-800 border-indigo-300' },
           KD05: { name: 'KD05 • Khảo sát & Báo giá', color: 'bg-purple-100 text-purple-800 border-purple-300' },
           KD06: { name: 'KD06 • Đàm phán & Hợp đồng', color: 'bg-emerald-100 text-emerald-800 border-emerald-300' },
           KD07: { name: 'KD07 • Bàn giao triển khai', color: 'bg-amber-100 text-amber-800 border-amber-300' },
@@ -2831,7 +2832,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
                               </span>
                             </div>
                             <div className="text-[10px] text-slate-300 mt-1">
-                              Tạo mới hoặc đẩy Cơ hội kinh doanh sang bước tiếp theo trong Pipeline 6 bước.
+                              Tạo mới hoặc đẩy cơ hội kinh doanh sang bước tiếp theo trong phễu 6 bước.
                             </div>
                           </button>
 
@@ -2909,7 +2910,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
                         <div className="p-3 rounded-xl bg-indigo-950/40 border border-indigo-500/40 grid grid-cols-1 sm:grid-cols-2 gap-3">
                           <div>
                             <label className="block text-[10px] font-bold text-indigo-200 mb-1">
-                              Bước Pipeline Cơ hội mục tiêu (KD03)
+                              Bước phễu cơ hội mục tiêu (KD03)
                             </label>
                             <select
                               value={reportTargetLeadStage}
@@ -3232,7 +3233,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
             <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-slate-200">
               <div>
                 <h3 className="text-base font-bold text-slate-900">
-                  KD03 — Pipeline Cơ Hội Kinh Doanh 6 Giai Đoạn & Dự Báo Doanh Thu Có Trọng Số
+                  KD03 — Phễu cơ hội kinh doanh 6 giai đoạn và dự báo doanh thu có trọng số
                 </h3>
                 <p className="text-xs text-slate-500">
                   Luồng chuẩn: Mới → Đã xác minh → Tư vấn/Giải pháp → Báo giá → Đàm phán → Thắng thầu / Thất bại.
@@ -3241,7 +3242,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
               <div className="flex flex-wrap items-center gap-3">
                 <div className="px-3.5 py-2 bg-indigo-50 rounded-xl border border-indigo-200">
                   <span className="text-[10px] font-bold text-indigo-700 uppercase block">
-                    Tổng Pipeline Dự Kiến
+                    Tổng giá trị phễu dự kiến
                   </span>
                   <span className="font-mono font-black text-sm text-indigo-950">
                     {entLeads.reduce((s, l) => s + (l.estimatedValue || 0), 0).toLocaleString('vi-VN')} đ
@@ -4461,7 +4462,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
                   <div className="flex items-center justify-between">
                     <span className="font-mono font-bold text-indigo-700">{srv.code}</span>
                     <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">
-                      {srv.status} • {srv.surveyDate}
+                      {viLabel(srv.status)} • {srv.surveyDate}
                     </span>
                   </div>
                   <div className="font-bold text-slate-900 text-sm">
@@ -4935,7 +4936,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
                             Hợp đồng: {hd.contractCode}
                           </span>
                           <span className="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-bold">
-                            {hd.status}
+                            {viLabel(hd.status)}
                           </span>
                           <span className="px-2.5 py-1 rounded-full bg-amber-100 text-amber-900 text-[11px] font-bold">
                             Điểm KPI Dự án: {weightedKpiScore}%
@@ -5631,7 +5632,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
                                 : 'bg-slate-100 text-slate-600'
                             }`}
                           >
-                            {ms.status}
+                            {viLabel(ms.status)}
                           </span>
                         </div>
                       ))}
@@ -5697,7 +5698,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
                   setPayContractId(owner.id);
                   setPayAmount(pr.requestedAmount);
                   setPayMilestone(pr.milestoneName);
-                  setPayDueDate(pr.dueDate);
+                  setPayDueDate(normalizeViDueDate(pr.dueDate) || pr.dueDate);
                 }
               }}
               className="p-2 bg-white border border-slate-300 rounded-lg font-semibold"
@@ -6133,7 +6134,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
                                 : 'bg-amber-100 text-amber-800'
                             }`}
                           >
-                            {cm.status}
+                            {viLabel(cm.status)}
                           </span>
                         </td>
                       </tr>
@@ -6369,7 +6370,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
                     <span className="font-mono">{ms.contractCode}</span>
                   </div>
                   <div className="text-[11px] text-slate-600 bg-white p-2.5 rounded-lg border border-slate-200">
-                    <strong>Checklist:</strong>{' '}
+                    <strong>Danh mục kiểm tra:</strong>{' '}
                     {ms.checklistSummary ||
                       (Array.isArray(ms.checklist)
                         ? ms.checklist.map((c) => c.item).join(' • ')

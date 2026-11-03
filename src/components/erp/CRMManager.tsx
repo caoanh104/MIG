@@ -791,7 +791,7 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-slate-200">
           <div>
             <h3 className="text-base font-bold text-slate-900">
-              Phân Hệ 04: Quản Trị Khách Hàng Doanh Nghiệp (CRM) & Pipeline Cơ Hội Bán Hàng
+              Phân hệ 04: Quản trị khách hàng doanh nghiệp (CRM) và phễu cơ hội bán hàng
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
               Đồng bộ thời gian thực Firestore (<code>erp_customers</code> & <code>erp_leads</code>) • Hỗ trợ tải File Mẫu Excel & Upload hàng loạt danh sách khách hàng B2B trong 1 lần

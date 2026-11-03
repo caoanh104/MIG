@@ -1622,7 +1622,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               'Chưa gán account manager'
             );
           })(),
-          roleInDeal: 'Chủ trì Deal (Account Manager)',
+          roleInDeal: 'Chủ trì hợp đồng',
           status: 'PENDING_APPROVAL',
           entity: updatedPayment.entity || 'MIG',
           updatedAt: new Date().toISOString()
