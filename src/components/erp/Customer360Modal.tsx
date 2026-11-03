@@ -3,6 +3,7 @@ import { useERP } from '../../context/ERPContext';
 import { ERPCustomer, CustomerContact, DecisionRoleType } from '../../types/erp';
 import { SalesModuleCode } from '../../types/mig';
 import { SAMPLE_SERIAL_DATABASE } from '../../data/migData';
+import { DemoDataBanner } from '../common/DemoDataBanner';
 import {
   X,
   Building2,
@@ -551,6 +552,7 @@ export const Customer360Modal: React.FC<Customer360ModalProps> = ({
           {/* TAB 9: THIẾT BỊ & PHẦN MỀM ĐÃ BÀN GIAO */}
           {activeTab === 'devices_software' && (
             <div className="space-y-3">
+              <DemoDataBanner />
               <h4 className="font-bold text-slate-900">Danh Mục Thiết Bị Theo Serial & Hệ Thống Phần Mềm Đang Vận Hành</h4>
               {custSerials.map((sr) => (
                 <div key={sr.serialNumber} className="p-3.5 bg-slate-50 rounded-xl border border-slate-200 flex justify-between items-center gap-4">

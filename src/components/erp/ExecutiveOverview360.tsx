@@ -13,6 +13,7 @@ import {
 } from '../../data/migData';
 import { useERP } from '../../context/ERPContext';
 import { COMPANY_CONFIG } from '../../config/company';
+import { DemoDataBanner } from '../common/DemoDataBanner';
 import { getSubsystemTheme } from '../../config/subsystemColors';
 import {
   ResponsiveContainer,
@@ -419,6 +420,7 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
 
   return (
     <div className="space-y-6">
+      <DemoDataBanner />
       {/* 1. 6-PILLAR PULSE STRIP WITH REAL-TIME TELEMETRY SPARKLINES */}
       <div className="bg-gradient-to-br from-slate-900 via-slate-900 to-indigo-950 text-white rounded-3xl border border-slate-800 shadow-lg overflow-hidden">
         <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 divide-y md:divide-y-0 md:divide-x divide-slate-800/90 bg-slate-900/60">
