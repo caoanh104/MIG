@@ -3,6 +3,7 @@ import { useERP } from '../../context/ERPContext';
 import { LegalEntityId, SalesModuleCode, SubsystemCode } from '../../types/mig';
 import { PRODUCTS_LIST, SUBSYSTEMS } from '../../data/migData';
 import { bomIsComplete, bomLinesFromContractItems, bomTotal, ProjectBomLine } from '../../utils/projectBom';
+import { isGeneratedInvoiceNumber } from '../../utils/invoiceNumber';
 import { todayVi } from '../../utils/csv';
 import { expandSerialRange } from '../../utils/serials';
 import {
@@ -342,6 +343,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
     upsertContract,
     upsertPayment,
     confirmPaymentByAccounting,
+    savePaymentInvoice,
     upsertSalesActivity,
     upsertPricePolicy,
     deletePricePolicy,
@@ -553,6 +555,9 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
   const [payMilestone, setPayMilestone] = useState('Đợt 2 - Thanh toán 50% khi bàn giao lô thiết bị');
   const [payDueDate, setPayDueDate] = useState('15/11/2026');
   const [payRequestId, setPayRequestId] = useState('');
+  const [invoiceDrafts, setInvoiceDrafts] = useState<
+    Record<string, { number: string; date: string }>
+  >({});
 
   // --- KD09 State: New Customer Care ---
   const [careCustId, setCareCustId] = useState(customers[0]?.id || '');
@@ -1680,8 +1685,6 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
       entity: sourceContract.entity,
       accountingStatus: 'PENDING_ACCOUNTING',
       status: 'REQUESTED',
-      invoiceNumber: `HD-VAT-${Math.floor(1000 + Math.random() * 8999)}`,
-      invoiceDate: new Date().toLocaleDateString('vi-VN'),
       updatedAt: new Date().toISOString()
     };
     await upsertPayment(newPay);
@@ -1691,9 +1694,32 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
     );
   };
 
+  const invoiceDraftFor = (payment: ERPPayment) =>
+    invoiceDrafts[payment.id] ?? {
+      number: payment.invoiceNumber || '',
+      date: payment.invoiceDate || ''
+    };
+
+  const patchInvoiceDraft = (
+    payment: ERPPayment,
+    patch: Partial<{ number: string; date: string }>
+  ) => {
+    setInvoiceDrafts((prev) => {
+      const current = prev[payment.id] ?? {
+        number: payment.invoiceNumber || '',
+        date: payment.invoiceDate || ''
+      };
+      return { ...prev, [payment.id]: { ...current, ...patch } };
+    });
+  };
+
   const handleAccountingConfirmPayment = async (payment: ERPPayment) => {
+    const draft = invoiceDraftFor(payment);
     try {
-      const confirmed = await confirmPaymentByAccounting(payment);
+      const confirmed = await confirmPaymentByAccounting(payment, {
+        invoiceNumber: draft.number.trim(),
+        invoiceDate: draft.date.trim()
+      });
       if (!confirmed) {
         onShowToast(`Phiếu ${payment.code} đã được xác nhận thực thu trước đó (chống cộng trùng)!`, 'info');
         return;
@@ -1704,6 +1730,19 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
       );
     } catch (err) {
       onShowToast(err instanceof Error ? err.message : 'Không đủ quyền xác nhận thực thu kế toán', 'error');
+    }
+  };
+
+  const handleSavePaymentInvoice = async (payment: ERPPayment) => {
+    const draft = invoiceDraftFor(payment);
+    try {
+      await savePaymentInvoice(payment, {
+        invoiceNumber: draft.number.trim(),
+        invoiceDate: draft.date.trim()
+      });
+      onShowToast(`Đã lưu số hóa đơn điện tử cho phiếu ${payment.code}.`, 'success');
+    } catch (err) {
+      onShowToast(err instanceof Error ? err.message : 'Không lưu được số hóa đơn điện tử', 'error');
     }
   };
 
@@ -5664,8 +5703,19 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
                       <td className="p-3 text-right font-mono font-bold text-slate-900 whitespace-nowrap">
                         {(pay.amount || 0).toLocaleString('vi-VN')} đ
                       </td>
-                      <td className="p-3 font-mono text-[11px] whitespace-nowrap">
-                        <div>HĐ VAT: {pay.invoiceNumber || 'Chờ xuất'}</div>
+                      <td className="p-3 font-mono text-[11px] align-top">
+                        <div>
+                          HĐ VAT:{' '}
+                          {pay.invoiceNumber?.trim() ? pay.invoiceNumber : 'Chưa có số hóa đơn'}
+                        </div>
+                        {isGeneratedInvoiceNumber(pay.invoiceNumber) && (
+                          <div className="mt-1 max-w-[220px] whitespace-normal rounded border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold leading-snug text-amber-900">
+                            Số tự sinh, cần nhập số hóa đơn thật
+                          </div>
+                        )}
+                        {pay.invoiceDate?.trim() && (
+                          <div className="text-slate-500">Ngày HĐ: {pay.invoiceDate}</div>
+                        )}
                         <div className="text-slate-500">Hạn: {pay.dueDate || pay.date}</div>
                       </td>
                       <td className="p-3 whitespace-nowrap">
@@ -5690,20 +5740,49 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
                           </div>
                         )}
                       </td>
-                      <td className="p-3 text-right whitespace-nowrap">
-                        {!isConfirmed ? (
-                          canConfirmAccountingCash ? (
-                            <button
-                              onClick={() => handleAccountingConfirmPayment(pay)}
-                              className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-bold text-[11px] inline-flex items-center gap-1 shadow-xs"
-                            >
-                              <CheckCircle2 className="w-3.5 h-3.5" /> Kế Toán Xác Nhận Tiền Về
-                            </button>
-                          ) : (
-                            <span className="px-2.5 py-1 rounded bg-slate-100 text-slate-500 text-[10px] font-semibold">
-                              🔒 Chờ Kế toán duyệt thu
-                            </span>
-                          )
+                      <td className="p-3 text-right align-top">
+                        {canConfirmAccountingCash ? (
+                          <div className="ml-auto w-[260px] space-y-1.5 text-left">
+                            <label className="block text-[10px] font-semibold leading-snug text-slate-700">
+                              Số hóa đơn điện tử (phát hành bên MISA/nhà cung cấp HĐĐT)
+                            </label>
+                            <input
+                              type="text"
+                              value={invoiceDraftFor(pay).number}
+                              onChange={(e) => patchInvoiceDraft(pay, { number: e.target.value })}
+                              placeholder="Nhập số hóa đơn thật"
+                              className="w-full rounded-lg border border-slate-300 bg-white p-1.5 font-mono text-[11px]"
+                            />
+                            <label className="block text-[10px] font-semibold text-slate-700">
+                              Ngày hóa đơn
+                            </label>
+                            <input
+                              type="text"
+                              value={invoiceDraftFor(pay).date}
+                              onChange={(e) => patchInvoiceDraft(pay, { date: e.target.value })}
+                              placeholder="DD/MM/YYYY"
+                              className="w-full rounded-lg border border-slate-300 bg-white p-1.5 font-mono text-[11px]"
+                            />
+                            {!isConfirmed ? (
+                              <button
+                                onClick={() => handleAccountingConfirmPayment(pay)}
+                                className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-bold text-[11px] inline-flex items-center gap-1 shadow-xs"
+                              >
+                                <CheckCircle2 className="w-3.5 h-3.5" /> Kế Toán Xác Nhận Tiền Về
+                              </button>
+                            ) : (
+                              <button
+                                onClick={() => handleSavePaymentInvoice(pay)}
+                                className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg font-bold text-[11px] inline-flex items-center gap-1 shadow-xs"
+                              >
+                                Lưu số hóa đơn
+                              </button>
+                            )}
+                          </div>
+                        ) : !isConfirmed ? (
+                          <span className="px-2.5 py-1 rounded bg-slate-100 text-slate-500 text-[10px] font-semibold">
+                            🔒 Chờ Kế toán duyệt thu
+                          </span>
                         ) : (
                           <span className="text-emerald-700 font-bold text-[11px]">Đã ghi sổ cái</span>
                         )}

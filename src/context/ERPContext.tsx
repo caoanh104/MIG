@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
-import { doc, setDoc, writeBatch } from 'firebase/firestore';
+import { doc, setDoc, updateDoc, writeBatch } from 'firebase/firestore';
 import {
   ERPCustomer,
   ERPLead,
@@ -159,7 +159,14 @@ interface ERPContextValue {
   upsertContract: (contract: ERPContract) => Promise<void>;
   addPayment: (payment: ERPPayment) => Promise<void>;
   upsertPayment: (payment: ERPPayment) => Promise<void>;
-  confirmPaymentByAccounting: (paymentOrId: string | ERPPayment, invoiceNumber?: string) => Promise<boolean>;
+  confirmPaymentByAccounting: (
+    paymentOrId: string | ERPPayment,
+    invoice?: string | { invoiceNumber?: string; invoiceDate?: string }
+  ) => Promise<boolean>;
+  savePaymentInvoice: (
+    paymentOrId: string | ERPPayment,
+    invoice: { invoiceNumber?: string; invoiceDate?: string }
+  ) => Promise<void>;
   addExpense: (expense: ERPExpense) => Promise<void>;
   upsertTask: (task: ERPTask) => Promise<void>;
   upsertEmployee: (employee: ERPEmployee) => Promise<void>;
@@ -1447,10 +1454,32 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
+  const resolveInvoiceWrite = (
+    invoice: string | { invoiceNumber?: string; invoiceDate?: string } | undefined,
+    existing: ERPPayment
+  ): { invoiceNumber: string; invoiceDate: string } => {
+    if (typeof invoice === 'string') {
+      return {
+        invoiceNumber: invoice.trim(),
+        invoiceDate: existing.invoiceDate || ''
+      };
+    }
+    if (invoice) {
+      return {
+        invoiceNumber: (invoice.invoiceNumber ?? existing.invoiceNumber ?? '').trim(),
+        invoiceDate: (invoice.invoiceDate ?? existing.invoiceDate ?? '').trim()
+      };
+    }
+    return {
+      invoiceNumber: existing.invoiceNumber || '',
+      invoiceDate: existing.invoiceDate || ''
+    };
+  };
+
   // Idempotent & atomic Accounting Confirmation (Remediation #8)
   const confirmPaymentByAccounting = async (
     paymentOrId: string | ERPPayment,
-    invoiceNumber?: string
+    invoice?: string | { invoiceNumber?: string; invoiceDate?: string }
   ): Promise<boolean> => {
     if (!canConfirmAccountingCash) {
       return false;
@@ -1474,6 +1503,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     try {
       const confirmedAt = new Date().toLocaleString('vi-VN');
       const confirmedBy = currentUser?.fullName || 'Kế toán trưởng MIG';
+      const resolvedInvoice = resolveInvoiceWrite(invoice, targetPayment);
       const updatedPayment: ERPPayment = {
         ...targetPayment,
         accountingStatus: 'CONFIRMED_BY_ACCOUNTING',
@@ -1482,7 +1512,8 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         confirmedByAccounting: confirmedBy,
         confirmedAt,
         note: `Kế toán đã xác nhận thực thu ${targetPayment.amount.toLocaleString('vi-VN')} đ (${confirmedBy}, ${confirmedAt}).`,
-        invoiceNumber: invoiceNumber || targetPayment.invoiceNumber,
+        invoiceNumber: resolvedInvoice.invoiceNumber || undefined,
+        invoiceDate: resolvedInvoice.invoiceDate || undefined,
         updatedAt: new Date().toISOString()
       };
 
@@ -1493,7 +1524,9 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         sanitizeErpPayload({
           ...updatedPayment,
           id: payDocId,
-          receiptCode: updatedPayment.code
+          receiptCode: updatedPayment.code,
+          invoiceNumber: resolvedInvoice.invoiceNumber,
+          invoiceDate: resolvedInvoice.invoiceDate
         }),
         { merge: true }
       );
@@ -1517,7 +1550,11 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               : targetContract.status,
           paymentRequests: (targetContract.paymentRequests || []).map((pr) =>
             updatedPayment.paymentRequestId && pr.id === updatedPayment.paymentRequestId
-              ? { ...pr, status: 'PAID' as const, invoiceNumber: updatedPayment.invoiceNumber }
+              ? {
+                  ...pr,
+                  status: 'PAID' as const,
+                  invoiceNumber: resolvedInvoice.invoiceNumber || undefined
+                }
               : pr
           ),
           updatedAt: new Date().toISOString()
@@ -1599,6 +1636,82 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } finally {
       inFlightPaymentIdsRef.current.delete(paymentId);
     }
+  };
+
+  // Invoice-only write. Does not confirm cash or change paidAmount.
+  const savePaymentInvoice = async (
+    paymentOrId: string | ERPPayment,
+    invoice: { invoiceNumber?: string; invoiceDate?: string }
+  ): Promise<void> => {
+    if (!canConfirmAccountingCash) {
+      throw new Error('Chỉ Kế toán hoặc Ban Tổng Giám đốc được nhập số hóa đơn điện tử.');
+    }
+    const paymentId = typeof paymentOrId === 'string' ? paymentOrId : paymentOrId.id;
+    const targetPayment =
+      payments.find((p) => p.id === paymentId) ||
+      (typeof paymentOrId === 'object' ? paymentOrId : undefined);
+    if (!targetPayment) {
+      throw new Error('Không tìm thấy phiếu thanh toán.');
+    }
+    const resolvedInvoice = resolveInvoiceWrite(invoice, targetPayment);
+    const updatedAt = new Date().toISOString();
+    const updatedPayment: ERPPayment = {
+      ...targetPayment,
+      invoiceNumber: resolvedInvoice.invoiceNumber || undefined,
+      invoiceDate: resolvedInvoice.invoiceDate || undefined,
+      updatedAt
+    };
+    const payDocId = sanitizeDocId(updatedPayment.id);
+    const invoicePayload = {
+      invoiceNumber: resolvedInvoice.invoiceNumber,
+      invoiceDate: resolvedInvoice.invoiceDate,
+      updatedAt
+    };
+    try {
+      await updateDoc(doc(db, 'erp_payments', payDocId), invoicePayload);
+    } catch (error) {
+      const code = (error as { code?: string }).code || '';
+      if (!code.includes('not-found')) throw error;
+      await setDoc(
+        doc(db, 'erp_payments', payDocId),
+        sanitizeErpPayload({
+          ...updatedPayment,
+          id: payDocId,
+          receiptCode: updatedPayment.code,
+          invoiceNumber: resolvedInvoice.invoiceNumber,
+          invoiceDate: resolvedInvoice.invoiceDate
+        }),
+        { merge: true }
+      );
+    }
+    setPayments((prev) => prev.map((p) => (p.id === paymentId ? updatedPayment : p)));
+
+    if (!updatedPayment.paymentRequestId) return;
+    const targetContract = contracts.find(
+      (c) => c.id === updatedPayment.contractId || c.code === updatedPayment.contractCode
+    );
+    if (!targetContract) return;
+    const nextContract: ERPContract = {
+      ...targetContract,
+      paymentRequests: (targetContract.paymentRequests || []).map((pr) =>
+        pr.id === updatedPayment.paymentRequestId
+          ? { ...pr, invoiceNumber: resolvedInvoice.invoiceNumber || undefined }
+          : pr
+      ),
+      updatedAt
+    };
+    const ctDocId = sanitizeDocId(nextContract.id);
+    const ctPayload = {
+      ...nextContract,
+      id: ctDocId,
+      customerName: nextContract.partnerName,
+      subtotal: nextContract.subtotalValue ?? nextContract.value,
+      totalValue: nextContract.value,
+      remainingAmount: Math.max(0, nextContract.value - (nextContract.paidAmount || 0))
+    } as Record<string, unknown>;
+    delete ctPayload.signToken;
+    await setDoc(doc(db, 'erp_contracts', ctDocId), sanitizeErpPayload(ctPayload), { merge: true });
+    setContracts((prev) => prev.map((c) => (c.id === nextContract.id ? nextContract : c)));
   };
 
   const addExpense = async (expense: ERPExpense) => {
@@ -2141,6 +2254,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         addPayment,
         upsertPayment: addPayment,
         confirmPaymentByAccounting,
+        savePaymentInvoice,
         addExpense,
         upsertTask,
         upsertEmployee,

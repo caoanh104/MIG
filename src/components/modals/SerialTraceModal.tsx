@@ -1,6 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { Search, X, CheckCircle2, AlertTriangle, ShieldCheck, Factory, Cpu, GitCommit, FileText, MapPin, Calendar, QrCode } from 'lucide-react';
 import { SAMPLE_SERIAL_DATABASE } from '../../data/migData';
+import { DemoDataBanner } from '../common/DemoDataBanner';
 import { SerialTraceInfo } from '../../types/mig';
 import { useERP } from '../../context/ERPContext';
 
@@ -174,6 +175,7 @@ export const SerialTraceModal: React.FC<SerialTraceModalProps> = ({
         </div>
 
         <div className="p-6 space-y-6 max-h-[82vh] overflow-y-auto">
+          <DemoDataBanner />
           {/* Search Box & Presets */}
           <div className="bg-slate-50 p-4 rounded-xl border border-slate-200">
             <form onSubmit={handleSearch} className="flex gap-2">

@@ -1,6 +1,6 @@
 {
   "name": "MIG Enterprise Platform",
-  "description": "Nền tảng quản trị doanh nghiệp MIG gồm Website công khai, Cổng điều hành nội bộ 20 phân hệ và Cổng khách hàng - đối tác liên thông dữ liệu.",
+  "description": "Nền tảng quản trị doanh nghiệp MIG gồm Website công khai, Cổng điều hành nội bộ các phân hệ và Cổng khách hàng - đối tác liên thông dữ liệu.",
   "requestFramePermissions": [],
   "majorCapabilities": []
 }

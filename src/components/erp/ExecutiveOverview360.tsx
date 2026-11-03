@@ -13,6 +13,7 @@ import {
 } from '../../data/migData';
 import { useERP } from '../../context/ERPContext';
 import { COMPANY_CONFIG } from '../../config/company';
+import { DemoDataBanner } from '../common/DemoDataBanner';
 import { getSubsystemTheme } from '../../config/subsystemColors';
 import {
   ResponsiveContainer,
@@ -419,6 +420,7 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
 
   return (
     <div className="space-y-6">
+      <DemoDataBanner />
       {/* 1. 6-PILLAR PULSE STRIP WITH REAL-TIME TELEMETRY SPARKLINES */}
       <div className="bg-gradient-to-br from-slate-900 via-slate-900 to-indigo-950 text-white rounded-3xl border border-slate-800 shadow-lg overflow-hidden">
         <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 divide-y md:divide-y-0 md:divide-x divide-slate-800/90 bg-slate-900/60">
@@ -1862,7 +1864,7 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
                           {dp.deptName}
                         </span>
                         <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 font-mono font-bold text-[10px] shrink-0">
-                          {(dp.allowedSubsystems || []).length}/20
+                          {(dp.allowedSubsystems || []).length}/{SUBSYSTEMS.length}
                         </span>
                       </div>
                     ))}
@@ -1900,17 +1902,15 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
         </div>
       )}
 
-      {/* =====================================================================
-          3. BẢN ĐỒ ĐIỀU HÀNH TOÀN DIỆN 20 PHÂN HỆ (20-SUBSYSTEM COMMAND MATRIX)
-         ===================================================================== */}
+      {/* Command matrix of every subsystem */}
       <div className="bg-white rounded-3xl border border-slate-200 shadow-xs p-5 sm:p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
           <div>
             <span className="text-[10px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-slate-900 text-amber-300">
-              Ma Trận Điều Hành 20 Phân Hệ Chuyên Biệt
+              Ma Trận Điều Hành {SUBSYSTEMS.length} Phân Hệ Chuyên Biệt
             </span>
             <h3 className="text-base sm:text-lg font-black text-slate-900 mt-1">
-              Bản Đồ Nhiệt Toàn Bộ 20 Phân Hệ Nghiệp Vụ Doanh Nghiệp MIG (Bấm Để Đi Tới Phân Hệ)
+              Bản Đồ Nhiệt Toàn Bộ {SUBSYSTEMS.length} Phân Hệ Nghiệp Vụ Doanh Nghiệp MIG (Bấm Để Đi Tới Phân Hệ)
             </h3>
           </div>
           <span className="text-xs text-slate-500">

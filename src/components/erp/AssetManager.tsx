@@ -3,6 +3,7 @@ import { useERP } from '../../context/ERPContext';
 import { ERPAsset, AssetAssignmentRecord } from '../../types/erp';
 import { LegalEntityId } from '../../types/mig';
 import { RD_EQUIPMENT_BY_DEPT } from '../../data/migData';
+import { DemoDataBanner } from '../common/DemoDataBanner';
 import { COMPANY_CONFIG, generateAutoSignatureDataUrl } from '../../config/company';
 import {
   printAssetHandoverA4,
@@ -244,6 +245,7 @@ export const AssetManager: React.FC<AssetManagerProps> = ({
 
   return (
     <div className="space-y-6">
+      <DemoDataBanner />
       <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-slate-200">
           <div>

@@ -15,6 +15,7 @@ import {
 } from '../../data/migData';
 import { downloadCsv } from '../../utils/csv';
 import { buildExportRows, sectionsFromDomTables, type ExportSection } from '../../utils/subsystemExport';
+import { DemoDataBanner } from '../common/DemoDataBanner';
 import { expandSerialRange } from '../../utils/serials';
 import {
   LayoutDashboard,
@@ -1176,6 +1177,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       {/* 08: MUA HANG VA GIA CONG */}
       {activeSubsystem === '08_MUA_HANG_GIA_CONG' && (
         <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-6">
+          <DemoDataBanner />
           <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-slate-200">
             <div>
               <h3 className="text-base font-bold text-slate-900">Mua Hàng, Báo Giá Nhà Cung Cấp & Quản Lý Gia Công Ngoài</h3>
@@ -1246,6 +1248,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       {/* 09: KHO VA TRUY XUAT */}
       {activeSubsystem === '09_KHO_TRUY_XUAT' && (
         <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-6">
+          <DemoDataBanner />
           <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-slate-200">
             <div>
               <h3 className="text-base font-bold text-slate-900">Hệ Thống Kho & Truy Xuất Nguồn Gốc Serial / Lot / Date Code</h3>

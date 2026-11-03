@@ -252,7 +252,7 @@ function AppContent() {
                 </span>
               </div>
 
-              {/* Nút nằm bên phải để sổ danh sách 20 Phân hệ Điều hành */}
+              {/* Nút nằm bên phải để sổ danh sách phân hệ điều hành */}
               <button
                 type="button"
                 onClick={() => setIsMobileSubsystemOpen((prev) => !prev)}
@@ -308,7 +308,7 @@ function AppContent() {
               </div>
             )}
 
-            {/* Sidebar with 20 Subsystems on Desktop */}
+            {/* Sidebar with the subsystem list on desktop */}
             <div className="hidden md:block shrink-0">
               <AdminSidebar
                 activeSubsystem={activeSubsystem}
