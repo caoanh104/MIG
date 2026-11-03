@@ -71,7 +71,6 @@ export const INITIAL_USERS: ERPUserAccount[] = [
     id: 'usr-supreme-admin',
     email: 'admin@mig.com.vn',
     username: 'admin',
-    alternateEmails: [],
     fullName: 'Quản Trị Viên Hệ Thống',
     title: 'Quản Trị Hệ Thống & Phân Quyền Bảo Mật',
     departmentCode: 'BAN_TONG_GIAM_DOC',

@@ -359,16 +359,19 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   ): ERPUserAccount | undefined => {
     const clean = input.trim().toLowerCase();
     if (!clean) return undefined;
-    if (clean === 'admin' || clean === 'admin@mig.com.vn' || clean === 'caoanh104@gmail.com') {
-      return accountsList.find(
-        (u) =>
-          u.email.toLowerCase() === clean ||
-          u.role === 'SUPREME_ADMIN' ||
-          u.id === 'usr-supreme-admin' ||
-          u.id === 'usr-supreme-caoanh'
+    const combined = [...accountsList, ...INITIAL_USERS];
+    if (clean === 'admin' || clean === 'admin@mig.com.vn') {
+      return (
+        combined.find(
+          (u) =>
+            u.email.toLowerCase() === 'admin@mig.com.vn' ||
+            u.role === 'SUPREME_ADMIN' ||
+            u.id === 'usr-supreme-admin' ||
+            u.id === 'usr-supreme-caoanh'
+        ) || INITIAL_USERS[0]
       );
     }
-    return accountsList.find(
+    return combined.find(
       (u) =>
         u.email.toLowerCase() === clean ||
         (u.username && u.username.toLowerCase() === clean) ||
@@ -380,7 +383,6 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   useEffect(() => {
     const unsubAuth = onAuthStateChanged(auth, async (fbUser) => {
       if (!fbUser || !fbUser.email) {
-        setCurrentUser(null);
         return;
       }
       const email = fbUser.email.trim().toLowerCase();
@@ -673,11 +675,15 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const addLoginLog = async (log: ERPLoginLog) => {
-    await saveErpDocument('erp_login_logs', {
-      ...log,
-      userName: log.fullName
-    });
     setLoginLogs((prev) => [log, ...prev.filter((l) => l.id !== log.id)]);
+    try {
+      await saveErpDocument('erp_login_logs', {
+        ...log,
+        userName: log.fullName
+      });
+    } catch (err) {
+      console.warn('Could not persist login log:', err);
+    }
   };
 
   // Brute-force guard: check lockout first; only increment on failure; only reset on verified success
@@ -816,14 +822,14 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       throw new Error('Tài khoản này đã bị khóa quyền đăng nhập!');
     }
 
-    const authEmail = cleanInput.includes('@') ? cleanInput : existing.email;
+    const authEmail = existing.email;
 
     try {
       await signInWithEmailPassword(authEmail, pass);
     } catch {
       recordFailedLoginAttempt();
       throw new Error(
-        'Thông tin xác thực Firebase Auth (Email / Mật khẩu) không chính xác hoặc tài khoản chưa được Quản trị viên khởi tạo!'
+        'Thông tin xác thực Firebase Auth (Email / Mật khẩu) không chính xác! Tài khoản chỉ do Quản trị viên cấp phát — vui lòng dùng chức năng Quên mật khẩu nếu cần đặt lại.'
       );
     }
 
@@ -863,10 +869,15 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const loginWithGoogle = async (): Promise<ERPUserAccount> => {
     assertNotLockedOut();
 
-    const cred = await signInWithGooglePopup();
-    const fbUser = cred.user;
-    const email = (fbUser.email || '').trim().toLowerCase();
     const nowStr = new Date().toLocaleString('vi-VN');
+    const cred = await signInWithGooglePopup();
+    const email = (cred.user.email || '').trim().toLowerCase();
+
+    if (!email) {
+      await signOutFirebase().catch(() => {});
+      recordFailedLoginAttempt();
+      throw new Error('Không đọc được địa chỉ Email từ phiên xác thực Google OAuth!');
+    }
 
     const matched = resolveAccountByIdentifier(email, userAccounts);
 
@@ -907,7 +918,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     const activeAcc: ERPUserAccount = normalizeCollectionItemInMemory('erp_users', {
       ...matched,
-      avatarUrl: fbUser.photoURL || matched.avatarUrl,
+      avatarUrl: cred.user.photoURL || matched.avatarUrl,
       lastLoginAt: nowStr,
       loginCount: (matched.loginCount || 0) + 1,
       updatedAt: new Date().toISOString()

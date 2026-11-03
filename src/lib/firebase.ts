@@ -5,7 +5,6 @@ import {
   GoogleAuthProvider,
   signInWithPopup,
   signInWithEmailAndPassword,
-  createUserWithEmailAndPassword,
   sendPasswordResetEmail,
   signOut as firebaseSignOut,
   onAuthStateChanged
@@ -32,6 +31,7 @@ const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
+googleProvider.setCustomParameters({ prompt: 'select_account' });
 
 if (import.meta.env.VITE_USE_FIREBASE_EMULATOR === 'true') {
   connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
@@ -594,10 +594,6 @@ export async function signInWithGooglePopup() {
 
 export async function signInWithEmailPassword(email: string, password: string) {
   return signInWithEmailAndPassword(auth, email.trim(), password);
-}
-
-export async function registerWithEmailPassword(email: string, password: string) {
-  return createUserWithEmailAndPassword(auth, email.trim(), password);
 }
 
 export async function triggerPasswordResetEmail(email: string) {
