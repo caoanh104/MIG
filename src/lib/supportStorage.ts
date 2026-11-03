@@ -1,13 +1,11 @@
 import { getStorage, connectStorageEmulator, ref, uploadBytesResumable, getDownloadURL, type FirebaseStorage } from 'firebase/storage';
 import { firebaseApp } from './firebase';
 
-const EMULATOR_BUCKET = 'mig-enterprise-support';
+const DEFAULT_SUPPORT_BUCKET = 'mig-enterprise-support';
 
 export function supportStorageBucket(): string {
   const fromEnv = (import.meta.env.VITE_SUPPORT_STORAGE_BUCKET || '').trim();
-  if (fromEnv) return fromEnv;
-  if (import.meta.env.VITE_USE_FIREBASE_EMULATOR === 'true') return EMULATOR_BUCKET;
-  return '';
+  return fromEnv || DEFAULT_SUPPORT_BUCKET;
 }
 
 let cached: FirebaseStorage | null | undefined;

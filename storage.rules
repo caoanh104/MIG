@@ -39,7 +39,7 @@ service firebase.storage {
         );
       allow create: if signedIn() &&
         ticketId.matches('^GY-[0-9]{4,8}$') &&
-        fileId.matches('^[A-Za-z0-9_-]{8,120}$') &&
+        fileId.matches('^[A-Za-z0-9_.-]{8,160}$') &&
         allowedType() &&
         request.resource.size > 0 &&
         request.resource.size < 104857600 &&

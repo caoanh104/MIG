@@ -2,7 +2,7 @@
  * Xử lý phiếu Góp ý từ máy chủ, không qua giao diện.
  *
  *   export MIG_FIREBASE_SERVICE_ACCOUNT='{"type":"service_account",...}'
- *   export MIG_SUPPORT_STORAGE_BUCKET=mig-enterprise-support
+ *   Bucket mặc định là mig-enterprise-support khi không đặt MIG_SUPPORT_STORAGE_BUCKET.
  *   npx tsx scripts/support-tickets.ts list --status new,reopened --json
  *   npx tsx scripts/support-tickets.ts reply --id GY-0001 --message-file ./tra-loi.txt --status waiting
  *   npx tsx scripts/support-tickets.ts reply --id GY-0001 --message-file ./noi-bo.txt --internal
