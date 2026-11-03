@@ -1,5 +1,6 @@
 import { getStorage, connectStorageEmulator, ref, uploadBytesResumable, getDownloadURL, type FirebaseStorage } from 'firebase/storage';
 import { firebaseApp } from './firebase';
+import { contentTypeForUpload, isAllowedSupportFile } from '../support/captureSupport';
 
 const DEFAULT_SUPPORT_BUCKET = 'mig-enterprise-support';
 
@@ -28,16 +29,21 @@ export function getSupportStorage(): FirebaseStorage | null {
 export const MAX_ATTACHMENT_BYTES = 100 * 1024 * 1024;
 export const MAX_ATTACHMENTS = 10;
 
-const IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp']);
-const VIDEO_TYPES = new Set(['video/mp4', 'video/webm', 'video/quicktime']);
+const COMPRESSIBLE_TYPES = new Set(['image/png', 'image/jpeg', 'image/jpg', 'image/webp']);
 
-export function isAllowedAttachment(file: File): boolean {
-  return IMAGE_TYPES.has(file.type) || VIDEO_TYPES.has(file.type);
+export function isAllowedAttachment(file: { name?: string; type?: string }): boolean {
+  return isAllowedSupportFile(file);
 }
 
 export async function compressImageFile(file: File): Promise<File> {
-  if (!IMAGE_TYPES.has(file.type) || file.size < 1_200_000) return file;
-  const bitmap = await createImageBitmap(file);
+  const type = (file.type || '').toLowerCase();
+  if (!COMPRESSIBLE_TYPES.has(type) || file.size < 1_200_000) return file;
+  let bitmap: ImageBitmap;
+  try {
+    bitmap = await createImageBitmap(file);
+  } catch {
+    return file;
+  }
   const maxEdge = 1920;
   const scale = Math.min(1, maxEdge / Math.max(bitmap.width, bitmap.height));
   const width = Math.max(1, Math.round(bitmap.width * scale));
@@ -79,9 +85,10 @@ export async function uploadSupportFile(params: {
   }
   const path = storagePath(params.ticketId, params.fileId, prepared.name);
   const fileRef = ref(storage, path);
+  const contentType = contentTypeForUpload(prepared);
   await new Promise<void>((resolve, reject) => {
     const task = uploadBytesResumable(fileRef, prepared, {
-      contentType: prepared.type,
+      contentType,
       customMetadata: {
         uploaderUid: params.uploaderUid,
         ticketId: params.ticketId,
