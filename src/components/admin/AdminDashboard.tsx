@@ -13,6 +13,8 @@ import {
   PERSONNEL_STRUCTURE,
   CORE_PLATFORMS
 } from '../../data/migData';
+import { downloadCsv } from '../../utils/csv';
+import { expandSerialRange } from '../../utils/serials';
 import {
   LayoutDashboard,
   Users,
@@ -106,6 +108,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     canAccessSubsystem,
     canApprove,
     canCreateEdit,
+    canDeleteRecord,
+    recordAuditLog,
     cmsPosts,
     upsertCmsPost,
     deleteCmsPost,
@@ -138,7 +142,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     return items.filter(i => !i.entity || i.entity === selectedEntity);
   };
 
-  const pendingApprovalsCount = approvals.filter(a => a.status === 'PENDING').length;
+  const pendingApprovalsCount = erpApprovals.filter((item) => item.status === 'Chờ phê duyệt').length;
   const filteredContracts = erpContracts.length > 0 ? filterByEntity(erpContracts) : filterByEntity(CONTRACTS_LIST);
   const activeProjectsCount = filteredContracts.length;
   const activeCustomerTickets = 6; // Active tickets across B2B partners (Sao Mộc, AVIC, C08, EVN)
@@ -354,7 +358,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               </button>
             )}
             <button
-              onClick={() => handleToast(`Đã trích xuất báo cáo dữ liệu định dạng Excel cho Phân hệ ${currentMeta.number} (${currentMeta.title})`, 'info')}
+              onClick={() => {
+                downloadCsv(`phan-he-${currentMeta.number}.csv`, [
+                  ['Phân hệ', 'Mã', 'Tiêu đề'],
+                  ...SUBSYSTEMS.map((item) => [item.number, item.code, item.title])
+                ]);
+                handleToast(`Đã tải file CSV phân hệ ${currentMeta.number}.`, 'success');
+              }}
               className="px-3.5 py-2 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 rounded-xl font-semibold flex items-center gap-1.5 transition-colors shadow-2xs"
             >
               <FileSpreadsheet className="w-4 h-4 text-emerald-600" />
@@ -668,6 +678,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           {post.status === 'Đã xuất bản' || post.status === 'PUBLISHED' ? 'Gỡ nháp' : 'Xuất bản'}
                         </button>
                       )}
+                      {canDeleteRecord && (
                       <button
                         type="button"
                         onClick={async () => {
@@ -678,6 +689,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       >
                         Xóa
                       </button>
+                      )}
                     </div>
                   )}
                 </div>
@@ -939,7 +951,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               </p>
             </div>
             <button
-              onClick={() => handleToast('Mở giao diện đề xuất Thay đổi Kỹ thuật (ECN - Engineering Change Notice)...', 'info')}
+              onClick={async () => {
+                const code = `ECN-${Date.now()}`;
+                await recordAuditLog({
+                  moduleCode: '07_SAN_PHAM_CAU_HINH',
+                  action: 'TAO_ECN',
+                  targetCode: code,
+                  summary: `Đề xuất thay đổi kỹ thuật ${code}`
+                });
+                downloadCsv(`${code}.csv`, [['Mã', 'Nội dung'], [code, 'Đề xuất thay đổi kỹ thuật']]);
+                handleToast(`Đã lưu ${code} và tải CSV.`, 'success');
+              }}
               className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5"
             >
               <Plus className="w-4 h-4" /> Tạo Đề Xuất ECN Mới
@@ -973,7 +995,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 <div className="flex items-center justify-between pt-2">
                   <span className="text-slate-500 text-[11px]">BOM: Cấu trúc 4 cấp (SMT, DIP, Cơ khí, Đóng gói)</span>
                   <button
-                    onClick={() => handleToast(`Xem chi tiết BOM & bản vẽ PCB của mã ${prod.code}`, 'info')}
+                    onClick={() => {
+                      downloadCsv(`BOM-${prod.code}.csv`, [
+                        ['Mã', 'Tên', 'Thông số', 'Giá trị'],
+                        ...Object.entries(prod.specs || {}).map(([key, value]) => [prod.code, prod.name, key, String(value)])
+                      ]);
+                      handleToast(`Đã tải cây BOM của ${prod.code}.`, 'success');
+                    }}
                     className="text-blue-600 hover:underline font-semibold"
                   >
                     Xem Cây BOM Đầy Đủ →
@@ -1110,7 +1138,30 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {SAMPLE_SERIAL_DATABASE.map((item) => (
+                  {[
+                    ...SAMPLE_SERIAL_DATABASE.map((item) => ({
+                      serialNumber: item.serialNumber,
+                      productName: item.productName,
+                      manufacturingOrder: item.manufacturingOrder,
+                      firmwareVersion: item.firmwareVersion,
+                      customerName: item.customerName,
+                      warrantyExpireDate: item.warrantyExpireDate
+                    })),
+                    ...erpContracts.flatMap((contract) =>
+                      (contract.acceptances || []).flatMap((acceptance) =>
+                        acceptance.items.flatMap((item) =>
+                          expandSerialRange(item.serialRange).map((serialNumber) => ({
+                            serialNumber,
+                            productName: item.name,
+                            manufacturingOrder: acceptance.code,
+                            firmwareVersion: contract.code,
+                            customerName: contract.partnerName,
+                            warrantyExpireDate: contract.period || ''
+                          }))
+                        )
+                      )
+                    )
+                  ].map((item) => (
                     <tr key={item.serialNumber} className="hover:bg-slate-50">
                       <td className="p-3 font-mono font-bold text-blue-700">{item.serialNumber}</td>
                       <td className="p-3 font-medium text-slate-800">{item.productName}</td>
@@ -1227,7 +1278,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     <CheckCircle2 className="w-3.5 h-3.5" /> Chuẩn SOP
                   </span>
                   <button
-                    onClick={() => handleToast(`Ghi nhận dữ liệu kiểm trạm ${step.name}...`, 'info')}
+                    onClick={async () => {
+                      const code = `MES-${Date.now()}`;
+                      await recordAuditLog({
+                        moduleCode: '11_THUC_HIEN_SX',
+                        action: 'QUET_MA_MES',
+                        targetCode: code,
+                        summary: `Quét mã công đoạn ${step.name}`
+                      });
+                      downloadCsv(`${code}.csv`, [['Công đoạn', 'Thời điểm'], [step.name, new Date().toISOString()]]);
+                      handleToast(`Đã ghi nhận quét mã ${step.name}.`, 'success');
+                    }}
                     className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-lg"
                   >
                     Quét Mã
@@ -1250,7 +1311,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               </p>
             </div>
             <button
-              onClick={() => handleToast('Lập biên bản sản phẩm không phù hợp NCR mới...', 'info')}
+              onClick={async () => {
+                const code = `NCR-${Date.now()}`;
+                await recordAuditLog({
+                  moduleCode: '12_CHAT_LUONG',
+                  action: 'TAO_NCR',
+                  targetCode: code,
+                  summary: `Biên bản không phù hợp ${code}`
+                });
+                downloadCsv(`${code}.csv`, [['Mã NCR', 'Mô tả'], [code, 'Sản phẩm không phù hợp']]);
+                handleToast(`Đã lưu biên bản ${code} và tải CSV.`, 'success');
+              }}
               className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5"
             >
               <AlertTriangle className="w-4 h-4" /> Lập Biên Bản NCR
@@ -1379,7 +1450,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               </p>
             </div>
             <button
-              onClick={() => handleToast('Đang khởi tạo bộ Hồ sơ năng lực MIG 2026 định dạng PDF/Word...', 'info')}
+              onClick={() => {
+                downloadCsv('ho-so-thau.csv', [
+                  ['Hạng mục', 'Chi tiết'],
+                  ...CORE_PLATFORMS.map((item) => [item.name, item.certNumber])
+                ]);
+                handleToast('Đã tải hồ sơ thầu dạng CSV.', 'success');
+              }}
               className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors"
             >
               <Download className="w-4 h-4" /> Xuất Hồ Sơ Thầu (PDF)
@@ -1658,7 +1735,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 </h4>
                 <div className="space-y-2 text-[11px]">
                   <div className="p-2.5 bg-white rounded-lg border border-slate-200">
-                    <strong className="text-slate-900">Ban Quản Trị Hệ Thống & Ban Tổng Giám Đốc (TS. Hà Trần Minh • ThS. Sử Từ Tân):</strong> Toàn quyền 20/20 phân hệ, quản lý danh sách đăng nhập Google, cấp quyền phòng ban và ký số pháp nhân.
+                    <strong className="text-slate-900">Ban Quản Trị Hệ Thống & Ban Tổng Giám Đốc (TS. Hà Trần Minh • ThS. Sử Từ Tân):</strong> Toàn quyền {SUBSYSTEMS.length}/{SUBSYSTEMS.length} phân hệ, quản lý danh sách đăng nhập Google, cấp quyền phòng ban và ký số pháp nhân.
                   </div>
                   <div className="p-2.5 bg-white rounded-lg border border-slate-200">
                     <strong className="text-slate-900">Kinh Doanh:</strong> Quản lý CRM, báo giá, hợp đồng. Bị chặn xem chi tiết BOM, lương và mã nguồn.

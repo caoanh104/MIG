@@ -82,12 +82,17 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
   const [qSubject, setQSubject] = useState(
     'Cung cấp Thiết bị Giám sát Hành trình MIG-4G-C8i & Tích hợp Nền tảng MIG Smartcar'
   );
-  const [qItemCode, setQItemCode] = useState('MIG-4G-C8i');
-  const [qItemDesc, setQItemDesc] = useState(
-    'Thiết bị Giám sát Hành trình Ô tô Hợp chuẩn 4G LTE (QCVN 31:2014/BGTVT)'
-  );
-  const [qQty, setQQty] = useState<number>(500);
-  const [qPrice, setQPrice] = useState<number>(1850000);
+  const [quoteLines, setQuoteLines] = useState<
+    Array<{ id: string; itemCode: string; description: string; quantity: number; unitPrice: number }>
+  >([
+    {
+      id: 'ln-1',
+      itemCode: '',
+      description: '',
+      quantity: 1,
+      unitPrice: 0
+    }
+  ]);
 
   // Create Contract Modal
   const [isNewContractOpen, setIsNewContractOpen] = useState(false);
@@ -180,7 +185,28 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
       onShowToast('Vui lòng tạo hồ sơ Khách hàng trong phân hệ CRM trước khi lập Báo giá!', 'error');
       return;
     }
-    const subtotal = (Number(qQty) || 1) * (Number(qPrice) || 0);
+    const items = quoteLines
+      .filter((line) => line.itemCode.trim() || line.description.trim())
+      .map((line) => {
+        const quantity = Number(line.quantity) || 0;
+        const unitPrice = Number(line.unitPrice) || 0;
+        return {
+          id: line.id,
+          itemCode: line.itemCode.trim() || 'HANG-MUC',
+          description: line.description.trim() || line.itemCode.trim(),
+          category: 'Thiết bị phần cứng' as const,
+          unit: 'Bộ',
+          quantity,
+          unitPrice,
+          amount: quantity * unitPrice,
+          warrantyMonths: 24
+        };
+      });
+    if (items.length === 0) {
+      onShowToast('Báo giá cần ít nhất một hạng mục.', 'error');
+      return;
+    }
+    const subtotal = items.reduce((sum, item) => sum + item.amount, 0);
     const vatAmount = Math.round(subtotal * 0.1);
     const totalAmount = subtotal + vatAmount;
     const entity =
@@ -199,19 +225,7 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
       customerPosition: cust.position,
       customerPhone: cust.phone,
       subject: qSubject,
-      items: [
-        {
-          id: `item-${Date.now()}`,
-          itemCode: qItemCode,
-          description: qItemDesc,
-          category: 'Thiết bị phần cứng',
-          unit: 'Bộ',
-          quantity: Number(qQty) || 1,
-          unitPrice: Number(qPrice) || 0,
-          amount: subtotal,
-          warrantyMonths: 24
-        }
-      ],
+      items,
       subtotal,
       vatRate: 10,
       vatAmount,
@@ -647,7 +661,9 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
                           <span className="text-emerald-700 font-bold text-[11px] inline-flex items-center gap-1">
                             <CheckCircle2 className="w-3.5 h-3.5" /> Đã lên Hợp đồng
                           </span>
-                        ) : qt.status === 'APPROVED' || qt.status === 'ACCEPTED' || qt.status === 'CONVERTED' ? (
+                        ) : (qt.status === 'APPROVED' || qt.status === 'ACCEPTED' || qt.status === 'CONVERTED') &&
+                          qt.partyASignature?.signed &&
+                          qt.partyBSignature?.signed ? (
                           <button
                             onClick={() => handleOneTouchConvert(qt)}
                             className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-bold text-[11px] inline-flex items-center gap-1.5 shadow-xs transition-colors"
@@ -658,7 +674,7 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
                           <button
                             type="button"
                             disabled
-                            title="Chỉ hiện khi báo giá đã được phê duyệt (APPROVED) hoặc khách hàng đã chấp thuận (ACCEPTED)."
+                            title="Chỉ chuyển khi báo giá đã duyệt và cả hai bên đã ký."
                             className="px-3 py-1.5 bg-slate-100 text-slate-400 rounded-lg font-bold text-[11px] inline-flex items-center gap-1.5 cursor-not-allowed"
                           >
                             <Zap className="w-3.5 h-3.5" /> Chờ phê duyệt báo giá
@@ -1006,50 +1022,91 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
                   className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg"
                 />
               </div>
-              <div className="grid grid-cols-3 gap-3">
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Mã sản phẩm:</label>
-                  <input
-                    type="text"
-                    required
-                    value={qItemCode}
-                    onChange={(e) => setQItemCode(e.target.value)}
-                    className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg font-mono font-bold"
-                  />
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <label className="block font-semibold text-slate-700">Hạng mục</label>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setQuoteLines((lines) => [
+                        ...lines,
+                        { id: `ln-${Date.now()}`, itemCode: '', description: '', quantity: 1, unitPrice: 0 }
+                      ])
+                    }
+                    className="text-blue-700 font-bold"
+                  >
+                    + Thêm dòng
+                  </button>
                 </div>
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Số lượng (Bộ):</label>
-                  <input
-                    type="number"
-                    required
-                    value={qQty}
-                    onChange={(e) => setQQty(Number(e.target.value))}
-                    className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg font-mono"
-                  />
-                </div>
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Đơn giá (VNĐ):</label>
-                  <input
-                    type="number"
-                    required
-                    value={qPrice}
-                    onChange={(e) => setQPrice(Number(e.target.value))}
-                    className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg font-mono font-bold"
-                  />
-                </div>
-              </div>
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">Mô tả chi tiết kỹ thuật:</label>
-                <input
-                  type="text"
-                  required
-                  value={qItemDesc}
-                  onChange={(e) => setQItemDesc(e.target.value)}
-                  className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg"
-                />
+                {quoteLines.map((line, index) => (
+                  <div key={line.id} className="grid grid-cols-12 gap-2">
+                    <input
+                      className="col-span-3 p-2 bg-slate-50 border border-slate-300 rounded-lg font-mono"
+                      placeholder="Mã"
+                      value={line.itemCode}
+                      onChange={(event) =>
+                        setQuoteLines((lines) =>
+                          lines.map((item) => (item.id === line.id ? { ...item, itemCode: event.target.value } : item))
+                        )
+                      }
+                    />
+                    <input
+                      className="col-span-4 p-2 bg-slate-50 border border-slate-300 rounded-lg"
+                      placeholder="Mô tả"
+                      value={line.description}
+                      onChange={(event) =>
+                        setQuoteLines((lines) =>
+                          lines.map((item) =>
+                            item.id === line.id ? { ...item, description: event.target.value } : item
+                          )
+                        )
+                      }
+                    />
+                    <input
+                      type="number"
+                      className="col-span-2 p-2 bg-slate-50 border border-slate-300 rounded-lg font-mono"
+                      value={line.quantity}
+                      onChange={(event) =>
+                        setQuoteLines((lines) =>
+                          lines.map((item) =>
+                            item.id === line.id ? { ...item, quantity: Number(event.target.value) } : item
+                          )
+                        )
+                      }
+                    />
+                    <input
+                      type="number"
+                      className="col-span-2 p-2 bg-slate-50 border border-slate-300 rounded-lg font-mono"
+                      value={line.unitPrice}
+                      onChange={(event) =>
+                        setQuoteLines((lines) =>
+                          lines.map((item) =>
+                            item.id === line.id ? { ...item, unitPrice: Number(event.target.value) } : item
+                          )
+                        )
+                      }
+                    />
+                    <button
+                      type="button"
+                      className="col-span-1 text-rose-600"
+                      onClick={() =>
+                        setQuoteLines((lines) => (lines.length === 1 ? lines : lines.filter((item) => item.id !== line.id)))
+                      }
+                    >
+                      {index + 1}
+                    </button>
+                  </div>
+                ))}
               </div>
               <div className="p-3 bg-blue-50 rounded-lg border border-blue-200 text-blue-900">
-                Tổng cộng sau thuế VAT 10%: <strong>{Math.round(qQty * qPrice * 1.1).toLocaleString('vi-VN')} VNĐ</strong>
+                Tổng cộng sau thuế VAT 10%:{' '}
+                <strong>
+                  {Math.round(
+                    quoteLines.reduce((sum, line) => sum + (Number(line.quantity) || 0) * (Number(line.unitPrice) || 0), 0) *
+                      1.1
+                  ).toLocaleString('vi-VN')}{' '}
+                  VNĐ
+                </strong>
               </div>
               <div className="flex justify-end gap-2 pt-2">
                 <button

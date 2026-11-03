@@ -59,6 +59,7 @@ import {
   ALL_SUBSYSTEM_CODES
 } from '../data/rbacSeedData';
 import { customerCodeSlug } from '../utils/vietnamese';
+import { emulatorLoginEnabled, provisionEmulatorLogin } from '../lib/provisionLogin';
 import { generateAutoSignatureDataUrl } from '../config/company';
 import { viewerEmailsForCustomer, viewerEmailsFromSources } from '../utils/portalAccess';
 import { buildApprovalRequest, isUnlinkedSeedApproval } from '../utils/approvals';
@@ -75,6 +76,7 @@ import {
   sanitizeDocId,
   generateCryptoSignToken,
   saveSigningCapabilityToken,
+  saveSigningSecretOnly,
   fetchErpDocumentById,
   SigningSecretRecord,
   signInWithGooglePopup,
@@ -764,8 +766,49 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
 
     const existing = resolveAccountByIdentifier(cleanInput, userAccounts);
-    if (!existing) {
+    const portalCustomer = customers.find((customer) => {
+      const emails = [customer.email, ...(customer.contacts || []).map((contact) => contact.email)]
+        .filter(Boolean)
+        .map((value) => value.toLowerCase());
+      return emails.includes(cleanInput.includes('@') ? cleanInput : '');
+    });
+    if (!existing && !portalCustomer) {
       recordFailedLoginAttempt();
+      throw new Error('Tài khoản chưa được Quản trị viên cấp quyền trong danh mục nhân sự ERP!');
+    }
+    if (!existing && portalCustomer) {
+      const authEmailForCustomer = portalCustomer.email.trim().toLowerCase();
+      try {
+        await signInWithEmailPassword(authEmailForCustomer, pass);
+      } catch {
+        if (!emulatorLoginEnabled()) {
+          recordFailedLoginAttempt();
+          throw new Error(
+            'Email khách hàng đã có trên hồ sơ nhưng chưa có tài khoản đăng nhập. Trên máy local bật Auth emulator; trên hệ thống thật chạy scripts/provision-login.ts --customer.'
+          );
+        }
+        await provisionEmulatorLogin({ email: authEmailForCustomer, password: pass });
+        await signInWithEmailPassword(authEmailForCustomer, pass);
+      }
+      resetBruteForceCounter();
+      const portalAccount: ERPUserAccount = {
+        id: `portal-${portalCustomer.id}`,
+        email: authEmailForCustomer,
+        fullName: portalCustomer.representative || portalCustomer.name,
+        title: 'Khách hàng',
+        departmentCode: 'PHONG_KINH_DOANH',
+        departmentName: 'Cổng khách hàng',
+        role: 'STAFF',
+        entity: portalCustomer.entity === 'MVN' || portalCustomer.entity === 'MSG' ? portalCustomer.entity : 'MIG',
+        status: 'ACTIVE',
+        accountKind: 'CUSTOMER',
+        notes: portalCustomer.id,
+        updatedAt: new Date().toISOString()
+      };
+      setCurrentUser(portalAccount);
+      return portalAccount;
+    }
+    if (!existing) {
       throw new Error('Tài khoản chưa được Quản trị viên cấp quyền trong danh mục nhân sự ERP!');
     }
 
@@ -828,6 +871,26 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const matched = resolveAccountByIdentifier(email, userAccounts);
 
     if (!matched) {
+      const portalCustomer = customers.find((customer) => customer.email.trim().toLowerCase() === email);
+      if (portalCustomer) {
+        resetBruteForceCounter();
+        const portalAccount: ERPUserAccount = {
+          id: `portal-${portalCustomer.id}`,
+          email,
+          fullName: portalCustomer.representative || portalCustomer.name,
+          title: 'Khách hàng',
+          departmentCode: 'PHONG_KINH_DOANH',
+          departmentName: 'Cổng khách hàng',
+          role: 'STAFF',
+          entity: portalCustomer.entity === 'MVN' || portalCustomer.entity === 'MSG' ? portalCustomer.entity : 'MIG',
+          status: 'ACTIVE',
+          accountKind: 'CUSTOMER',
+          notes: portalCustomer.id,
+          updatedAt: new Date().toISOString()
+        };
+        setCurrentUser(portalAccount);
+        return portalAccount;
+      }
       await signOutFirebase().catch(() => {});
       recordFailedLoginAttempt();
       throw new Error(
@@ -1045,6 +1108,9 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       throw new Error(
         'Chỉ Báo giá đã được phê duyệt (APPROVED) hoặc Khách hàng chấp thuận (ACCEPTED) mới được phép chuyển thành Hợp đồng kinh tế!'
       );
+    }
+    if (!quote.partyASignature?.signed || !quote.partyBSignature?.signed) {
+      throw new Error('Cần đủ chữ ký Bên A (khách hàng) và Bên B (đóng dấu) trước khi chuyển thành hợp đồng.');
     }
     if (!quote.customerName?.trim() || !quote.customerTaxId?.trim() || !quote.customerAddress?.trim()) {
       throw new Error(
@@ -1441,7 +1507,23 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           collectedCashAmount: updatedPayment.amount,
           commissionRatePercent: rate,
           commissionAmount: Math.round((updatedPayment.amount * rate) / 100),
-          beneficiaryName: updatedPayment.collector || 'Nguyễn Văn Hải (TP Kinh doanh)',
+          beneficiaryName: (() => {
+            const owner = customers.find(
+              (customer) =>
+                customer.id === targetContract?.customerId || customer.name === updatedPayment.partnerName
+            );
+            const project = deploymentHandovers.find(
+              (item) =>
+                item.contractId === targetContract?.id || item.contractCode === updatedPayment.contractCode
+            );
+            return (
+              project?.roleAssignments?.find((role) => role.roleTitle === 'SALES_OWNER')?.personName ||
+              project?.salesOwner ||
+              owner?.assignedTo ||
+              currentUser?.fullName ||
+              'Chưa gán account manager'
+            );
+          })(),
           roleInDeal: 'Chủ trì Deal (Account Manager)',
           status: 'PENDING_APPROVAL',
           entity: updatedPayment.entity || 'MIG',
@@ -1899,6 +1981,23 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           docType: 'contract',
           payload: c
         });
+      }
+    }
+
+    if (subId && (type === 'acceptance' || type === 'handover') && token) {
+      const contract = contracts.find((item) => item.id === docId || item.code === docId);
+      const acceptance = contract?.acceptances?.find((item) => item.id === subId);
+      if (contract && acceptance) {
+        void saveSigningSecretOnly(acceptance.id, type, token);
+        saveErpDocument('erp_acceptances', {
+          ...acceptance,
+          id: acceptance.id,
+          contractId: contract.id,
+          customerName: contract.partnerName,
+          customerEmail: contract.customerEmail || '',
+          viewerEmails: contract.viewerEmails || [],
+          updatedAt: new Date().toISOString()
+        }).catch(() => {});
       }
     }
 

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useERP } from '../../context/ERPContext';
 import { buildApprovalRequest } from '../../utils/approvals';
+import { todayVi } from '../../utils/csv';
 import { ERPContract, ContractPaymentRequest, ERPPayment } from '../../types/erp';
 import {
   COMPANY_CONFIG,
@@ -52,7 +53,7 @@ export const ContractPaymentRequestModal: React.FC<ContractPaymentRequestModalPr
 
   const [code, setCode] = useState(`ĐNTT-0${nextBatch}/2026/MIG`);
   const [date, setDate] = useState(new Date().toLocaleDateString('vi-VN'));
-  const [dueDate, setDueDate] = useState('15/10/2026');
+  const [dueDate, setDueDate] = useState(todayVi());
   const [milestoneName, setMilestoneName] = useState(
     `Đề nghị thanh toán Đợt ${nextBatch} theo tiến độ Hợp đồng số ${contract.code}`
   );

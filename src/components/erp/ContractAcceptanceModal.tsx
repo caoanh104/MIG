@@ -95,7 +95,7 @@ export const ContractAcceptanceModal: React.FC<ContractAcceptanceModalProps> = (
         ],
         acceptedValue: Number(acceptedValue) || 0,
         notes,
-        status: canSignSeal ? 'SIGNED' : 'PENDING',
+        status: 'PENDING',
         approvalStatus: 'PENDING',
         partyBSignature: canSignSeal
           ? {

@@ -42,6 +42,9 @@ function AppContent() {
     if (!currentUser && activeView === 'internal_admin') {
       setActiveView('public_website');
     }
+    if (currentUser?.accountKind === 'CUSTOMER' && activeView === 'internal_admin') {
+      setActiveView('customer_portal');
+    }
   }, [currentUser, activeView]);
 
   // Modals & Mobile Right-Side Subsystem Drawer

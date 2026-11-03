@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useERP } from '../../context/ERPContext';
+import { provisionEmulatorLogin } from '../../lib/provisionLogin';
 import {
   ERPUserAccount,
   ERPUserRole,
@@ -72,6 +73,7 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
   const [isUserModalOpen, setIsUserModalOpen] = useState(false);
   const [editingUser, setEditingUser] = useState<ERPUserAccount | null>(null);
   const [uEmail, setUEmail] = useState('');
+  const [uPassword, setUPassword] = useState('');
   const [uUsername, setUUsername] = useState('');
   const [uAltEmail, setUAltEmail] = useState('');
   const [uFullName, setUFullName] = useState('');
@@ -141,9 +143,33 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
       .filter(Boolean);
 
     const cleanEmail = uEmail.trim().toLowerCase();
+    let accountId = editingUser ? editingUser.id : `usr-${Date.now()}`;
+    if (!editingUser) {
+      if (uPassword.trim().length < 8) {
+        onShowToast('Nhập mật khẩu ít nhất 8 ký tự để tạo đăng nhập.', 'error');
+        return;
+      }
+      try {
+        const created = await provisionEmulatorLogin({
+          email: cleanEmail,
+          password: uPassword.trim(),
+          claims: {
+            departmentCode: uDeptCode,
+            role: uRole
+          }
+        });
+        accountId = created.uid;
+      } catch (error) {
+        onShowToast(
+          error instanceof Error ? error.message : 'Chưa tạo được tài khoản đăng nhập.',
+          'error'
+        );
+        return;
+      }
+    }
 
     const userPayload: ERPUserAccount = {
-      id: editingUser ? editingUser.id : `usr-${Date.now()}`,
+      id: accountId,
       email: cleanEmail,
       username: uUsername.trim().toLowerCase(),
       alternateEmails: altList,
@@ -210,7 +236,7 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
       return;
     }
     if (perm.deptCode === 'BAN_TONG_GIAM_DOC') {
-      onShowToast('Ban Tổng Giám Đốc luôn giữ toàn quyền 20/20 phân hệ!', 'info');
+      onShowToast(`Ban Tổng Giám Đốc luôn giữ toàn quyền ${ALL_SUBSYSTEM_CODES.length} phân hệ!`, 'info');
       return;
     }
     const hasSub = perm.allowedSubsystems.includes(subCode);
@@ -979,6 +1005,15 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
                     placeholder="Ví dụ: nhanvien@mig.com.vn"
                     className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl font-mono text-xs"
                   />
+                  {!editingUser && (
+                    <input
+                      type="password"
+                      value={uPassword}
+                      onChange={(event) => setUPassword(event.target.value)}
+                      placeholder="Mật khẩu đăng nhập (tối thiểu 8 ký tự)"
+                      className="w-full mt-2 p-2.5 bg-slate-50 border border-slate-300 rounded-xl"
+                    />
+                  )}
                 </div>
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">

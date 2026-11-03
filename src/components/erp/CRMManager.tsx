@@ -47,6 +47,7 @@ const CUSTOMER_CATEGORIES: ERPCustomer['category'][] = [
   'Cơ quan Nhà nước / An ninh',
   'Tập đoàn Viễn thông / Điện lực',
   'Doanh nghiệp B2B Nội địa',
+  'Cá nhân',
   'Đối tác Quốc tế (FDI / Xuất khẩu)'
 ];
 
@@ -147,6 +148,9 @@ function normalizeCategory(raw: string): ERPCustomer['category'] {
   }
   if (val.includes('viễn thông') || val.includes('điện lực') || val.includes('tập đoàn')) {
     return 'Tập đoàn Viễn thông / Điện lực';
+  }
+  if (val.includes('cá nhân') || val.includes('ca nhan') || val.includes('retail')) {
+    return 'Cá nhân';
   }
   if (val.includes('quốc tế') || val.includes('fdi') || val.includes('xuất khẩu')) {
     return 'Đối tác Quốc tế (FDI / Xuất khẩu)';

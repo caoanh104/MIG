@@ -26,7 +26,7 @@ export const ProjectHRManager: React.FC<ProjectHRManagerProps> = ({
   selectedEntity,
   onShowToast
 }) => {
-  const { tasks, employees, upsertTask, upsertEmployee, upsertApproval, currentUser } = useERP();
+  const { tasks, employees, userAccounts, upsertTask, upsertEmployee, upsertApproval, currentUser } = useERP();
   const [isTaskModalOpen, setIsTaskModalOpen] = useState(false);
   const [isEmpModalOpen, setIsEmpModalOpen] = useState(false);
 
@@ -230,13 +230,20 @@ export const ProjectHRManager: React.FC<ProjectHRManagerProps> = ({
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <label className="block font-semibold text-slate-700 mb-1">Giao cho nhân sự:</label>
-                    <input
-                      type="text"
+                    <select
                       required
                       value={tAssignee}
                       onChange={(e) => setTAssignee(e.target.value)}
                       className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg font-semibold"
-                    />
+                    >
+                      {userAccounts
+                        .filter((user) => user.status === 'ACTIVE')
+                        .map((user) => (
+                          <option key={user.id} value={user.fullName}>
+                            {user.fullName} — {user.departmentName}
+                          </option>
+                        ))}
+                    </select>
                   </div>
                   <div>
                     <label className="block font-semibold text-slate-700 mb-1">Hạn hoàn thành:</label>

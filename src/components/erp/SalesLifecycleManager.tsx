@@ -3,6 +3,8 @@ import { useERP } from '../../context/ERPContext';
 import { LegalEntityId, SalesModuleCode, SubsystemCode } from '../../types/mig';
 import { PRODUCTS_LIST, SUBSYSTEMS } from '../../data/migData';
 import { bomIsComplete, bomLinesFromContractItems, bomTotal, ProjectBomLine } from '../../utils/projectBom';
+import { todayVi } from '../../utils/csv';
+import { expandSerialRange } from '../../utils/serials';
 import {
   ERPCustomer,
   ERPLead,
@@ -334,6 +336,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
     canApproveDiscountOrContract,
     canViewCostAndProfit,
     canViewCommission,
+    canDeleteRecord,
     upsertCustomer,
     upsertLead,
     upsertContract,
@@ -418,7 +421,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
   const [reportOutcome, setReportOutcome] = useState('');
   const [reportReaction, setReportReaction] = useState<'POSITIVE' | 'NEEDS_INFO' | 'NEUTRAL' | 'DELAYED'>('POSITIVE');
   const [reportNextAction, setReportNextAction] = useState('');
-  const [reportNextDate, setReportNextDate] = useState('05/11/2026');
+  const [reportNextDate, setReportNextDate] = useState(todayVi());
   const [reportChainMode, setReportChainMode] = useState<
     'NONE' | 'FOLLOWUP_KD02' | 'OPPORTUNITY_KD03' | 'SURVEY_KD05' | 'CONTRACT_KD06'
   >('SURVEY_KD05');
@@ -1759,15 +1762,17 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
 
   const deliveredSerialOptions = contracts.flatMap((ct) =>
     (ct.acceptances || []).flatMap((acc) =>
-      acc.items.map((it) => ({
-        serialNumber: it.serialRange,
-        productCode: it.name.slice(0, 40),
-        productName: it.name,
-        customerName: ct.partnerName,
-        contractCode: ct.code,
-        warrantyStatus: 'ACTIVE' as const,
-        warrantyExpireDate: ct.period?.split('-').pop()?.trim() || 'Theo hợp đồng'
-      }))
+      acc.items.flatMap((it) =>
+        expandSerialRange(it.serialRange).map((serialNumber) => ({
+          serialNumber,
+          productCode: it.name.slice(0, 40),
+          productName: it.name,
+          customerName: ct.partnerName,
+          contractCode: ct.code,
+          warrantyStatus: 'ACTIVE' as const,
+          warrantyExpireDate: ct.period?.split('-').pop()?.trim() || 'Theo hợp đồng'
+        }))
+      )
     )
   );
 
@@ -3287,7 +3292,21 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => setIsCustomProductMode(!isCustomProductMode)}
+                    onClick={() => {
+                      const next = !isCustomProductMode;
+                      setIsCustomProductMode(next);
+                      if (next) {
+                        setPolCustomCode('');
+                        setPolCustomName('');
+                        setPolDescription('');
+                        setPolImageUrl('');
+                        setPolHwFeatures([]);
+                        setPolSwFeatures([]);
+                        setPolSmartLinks([]);
+                        setPolBasePrice(0);
+                        setPolCostPrice(0);
+                      }
+                    }}
                     className={`px-3 py-1.5 rounded-lg font-bold border transition ${
                       isCustomProductMode
                         ? 'bg-purple-600 text-white border-purple-600'
@@ -3385,6 +3404,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
                     <option value="Doanh nghiệp B2B Nội địa">Doanh nghiệp B2B Nội địa</option>
                     <option value="Tập đoàn Viễn thông / Điện lực">Tập đoàn Viễn thông / Điện lực</option>
                     <option value="Cơ quan Nhà nước / An ninh">Cơ quan Nhà nước / An ninh (B2G)</option>
+                    <option value="Cá nhân">Cá nhân</option>
                     <option value="Đối tác Quốc tế (FDI / Xuất khẩu)">Đối tác Quốc tế (FDI / Xuất khẩu)</option>
                   </select>
                 </div>
@@ -3976,6 +3996,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
                           <FileText className="w-3.5 h-3.5" />
                           Đưa vào Báo giá (KD05)
                         </button>
+                        {canDeleteRecord && (
                         <button
                           type="button"
                           onClick={() => handleDeletePolicyItem(pol)}
@@ -3985,6 +4006,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
                           <Trash2 className="w-3.5 h-3.5" />
                           Xóa
                         </button>
+                        )}
                       </div>
                     </div>
 
@@ -4703,11 +4725,36 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
                       warrantyReserveCost: 0
                     }
                   : storedFin;
-                const bomLines: ProjectBomLine[] = hd.bomLines?.length
-                  ? hd.bomLines
-                  : bomLinesFromContractItems(linkedCt?.items || [], pricePolicies);
-                const costReady = bomIsComplete(bomLines);
-                const bomValue = costReady ? bomTotal(bomLines) : 0;
+                const explicitBom = hd.bomLines || [];
+                const catalogBom = bomLinesFromContractItems(linkedCt?.items || [], pricePolicies);
+                const storedBom = fin.hardwareBomCost || 0;
+                const storedExtra =
+                  (fin.softwareCloudCost || 0) +
+                  (fin.deploymentLaborCost || 0) +
+                  (fin.commissionAndBonusCost || 0) +
+                  (fin.warrantyReserveCost || 0);
+                const catalogWouldLoseMoney =
+                  bomIsComplete(catalogBom) &&
+                  fin.contractValue - bomTotal(catalogBom) - storedExtra < 0 &&
+                  storedBom > 0 &&
+                  fin.contractValue - storedBom - storedExtra >= 0;
+                const bomLines: ProjectBomLine[] = explicitBom.length
+                  ? explicitBom
+                  : catalogWouldLoseMoney
+                  ? []
+                  : catalogBom;
+                const costReady = explicitBom.length
+                  ? bomIsComplete(explicitBom)
+                  : catalogWouldLoseMoney
+                  ? storedBom > 0
+                  : bomIsComplete(bomLines);
+                const bomValue = explicitBom.length
+                  ? bomTotal(explicitBom)
+                  : catalogWouldLoseMoney
+                  ? storedBom
+                  : costReady
+                  ? bomTotal(bomLines)
+                  : 0;
                 const projectExpenseTotal = expenses
                   .filter(
                     (expense) =>
@@ -5944,25 +5991,23 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
                 value={wtSerial}
                 onChange={(e) => setWtSerial(e.target.value)}
                 className="p-2 bg-white border border-slate-300 rounded-lg font-mono font-semibold"
-                required
               >
-                <option value="">Chọn serial đã bàn giao theo hợp đồng</option>
+                <option value="">Chọn một serial đã bàn giao</option>
                 {deliveredSerialOptions.map((s) => (
                   <option key={`${s.contractCode}-${s.serialNumber}`} value={s.serialNumber}>
                     {s.serialNumber} ({s.customerName})
                   </option>
                 ))}
               </select>
-            ) : (
-              <input
-                type="text"
-                value={wtSerial}
-                onChange={(e) => setWtSerial(e.target.value)}
-                placeholder="Serial theo hợp đồng / thiết bị đã giao"
-                className="p-2 bg-white border border-slate-300 rounded-lg font-mono"
-                required
-              />
-            )}
+            ) : null}
+            <input
+              type="text"
+              value={wtSerial}
+              onChange={(e) => setWtSerial(e.target.value)}
+              placeholder="Một serial, ví dụ MIG-E08-2025-0007"
+              className="p-2 bg-white border border-slate-300 rounded-lg font-mono"
+              required
+            />
             <select
               value={wtPriority}
               onChange={(e) => setWtPriority(e.target.value as ERPWarrantyTicket['priority'])}
