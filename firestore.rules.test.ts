@@ -575,6 +575,197 @@ async function main() {
   await expectDeny('guest delete contract', deleteDoc(doc(guest, 'erp_contracts', 'ct-1')));
   await expectDeny('staff delete user', deleteDoc(doc(staff, 'erp_users', 'other-1')));
 
+  const supporter = testEnv.authenticatedContext('support-1', {
+    email: 'triage@mig.com.vn',
+    email_verified: true,
+    support: true,
+  }).firestore();
+  const deptHead = testEnv.authenticatedContext('head-kd', {
+    email: 'truongphong@mig.com.vn',
+    email_verified: true,
+    role: 'DEPT_HEAD',
+    departmentCode: 'PHONG_KINH_DOANH',
+  }).firestore();
+  const executive = testEnv.authenticatedContext('exec-bgd', {
+    email: 'bgd@mig.com.vn',
+    email_verified: true,
+    role: 'DEPT_HEAD',
+    departmentCode: 'BAN_TONG_GIAM_DOC',
+  }).firestore();
+
+  const ticket = (uid: string, email: string, overrides: Record<string, unknown> = {}) => ({
+    id: 'GY-0001',
+    code: 'GY-0001',
+    type: 'BUG',
+    title: 'Khong luu duoc phieu',
+    moduleCode: 'KD08',
+    moduleLabel: 'Thanh toan',
+    documentCode: '',
+    steps: 'Bam luu',
+    expected: 'Luu duoc',
+    actual: 'Bao loi',
+    impact: 'MANY',
+    workaround: 'NO',
+    reproducible: 'Luon lap lai',
+    deadline: '',
+    question: '',
+    currentState: '',
+    desired: '',
+    benefit: '',
+    userCount: 0,
+    status: 'NEW',
+    priority: 'P1',
+    priorityOverridden: false,
+    assigneeUid: '',
+    assigneeName: '',
+    duplicateOf: '',
+    fixVersion: '',
+    reopenCount: 0,
+    reopenReason: '',
+    satisfaction: 0,
+    reporterUid: uid,
+    reporterName: 'Nhan vien',
+    reporterEmail: email,
+    reporterDepartment: 'Kinh doanh',
+    reporterDepartmentCode: 'PHONG_KINH_DOANH',
+    reporterRole: 'STAFF',
+    reporterKind: 'STAFF',
+    departmentCode: 'PHONG_KINH_DOANH',
+    route: 'internal_admin/KD08',
+    url: 'http://localhost/kd08',
+    userAgent: 'test',
+    screenSize: '1440x900',
+    appVersion: '0.0.0',
+    createdAt: '2026-11-03T02:00:00.000Z',
+    updatedAt: '2026-11-03T02:00:00.000Z',
+    lastMessageAt: '2026-11-03T02:00:00.000Z',
+    lastMessageFrom: 'REPORTER',
+    firstResponseAt: '',
+    closedAt: '',
+    slaResponseDueAt: '2026-11-03T03:00:00.000Z',
+    slaFixDueAt: '2026-11-04T02:00:00.000Z',
+    unreadForReporter: false,
+    unreadForVendor: true,
+    ...overrides,
+  });
+
+  await expectAllow(
+    'counter starts at 1',
+    setDoc(doc(staff, 'support_counters', 'tickets'), { value: 1 })
+  );
+  await expectDeny(
+    'counter cannot jump',
+    updateDoc(doc(staff, 'support_counters', 'tickets'), { value: 3 })
+  );
+  await expectAllow(
+    'counter increments by one',
+    updateDoc(doc(staff, 'support_counters', 'tickets'), { value: 2 })
+  );
+  await expectDeny('staff cannot delete counter', deleteDoc(doc(staff, 'support_counters', 'tickets')));
+
+  await expectDeny(
+    'cannot create a ticket for someone else',
+    setDoc(doc(staff, 'support_tickets', 'GY-0002'), ticket('other-1', 'staff@mig.com.vn', { id: 'GY-0002', code: 'GY-0002' }))
+  );
+  await expectDeny(
+    'cannot invent priority',
+    setDoc(doc(staff, 'support_tickets', 'GY-0003'), ticket('staff-1', 'staff@mig.com.vn', { id: 'GY-0003', code: 'GY-0003', priority: 'P4' }))
+  );
+  await expectAllow(
+    'reporter creates own ticket',
+    setDoc(doc(staff, 'support_tickets', 'GY-0001'), ticket('staff-1', 'staff@mig.com.vn'))
+  );
+  await expectDeny('other staff cannot read the ticket', getDoc(doc(customerA, 'support_tickets', 'GY-0001')));
+  await expectAllow('reporter reads own ticket', getDoc(doc(staff, 'support_tickets', 'GY-0001')));
+  await expectAllow('department head reads department ticket', getDoc(doc(deptHead, 'support_tickets', 'GY-0001')));
+  await expectAllow('executive reads any ticket', getDoc(doc(executive, 'support_tickets', 'GY-0001')));
+  await expectAllow(
+    'reporter lists only own tickets',
+    getDocs(query(collection(staff, 'support_tickets'), where('reporterUid', '==', 'staff-1'), limit(10)))
+  );
+  await expectDeny(
+    'reporter cannot change priority',
+    updateDoc(doc(staff, 'support_tickets', 'GY-0001'), { priority: 'P4', updatedAt: 'now' })
+  );
+  await expectAllow(
+    'support claim sets priority',
+    updateDoc(doc(supporter, 'support_tickets', 'GY-0001'), { priority: 'P2', priorityOverridden: true, updatedAt: 'now' })
+  );
+  await expectAllow(
+    'named operator email can assign',
+    updateDoc(doc(legacyEmail, 'support_tickets', 'GY-0001'), { assigneeName: 'Trien khai', updatedAt: 'now' })
+  );
+  await expectDeny(
+    'department head cannot assign',
+    updateDoc(doc(deptHead, 'support_tickets', 'GY-0001'), { assigneeName: 'Truong phong', updatedAt: 'now' })
+  );
+
+  const message = {
+    id: 'msg-1',
+    ticketId: 'GY-0001',
+    authorUid: 'staff-1',
+    authorName: 'Nhan vien',
+    authorRole: 'REPORTER',
+    body: 'Them chi tiet',
+    internal: false,
+    reporterUid: 'staff-1',
+    departmentCode: 'PHONG_KINH_DOANH',
+    attachments: [],
+    createdAt: '2026-11-03T02:05:00.000Z',
+  };
+  await expectAllow('reporter adds a message', setDoc(doc(staff, 'support_tickets', 'GY-0001', 'messages', 'msg-1'), message));
+  await expectDeny(
+    'stranger cannot add a message',
+    setDoc(doc(customerA, 'support_tickets', 'GY-0001', 'messages', 'msg-x'), { ...message, id: 'msg-x', authorUid: 'cust-a' })
+  );
+  await expectAllow(
+    'vendor reply uses the deployment team name',
+    setDoc(doc(supporter, 'support_tickets', 'GY-0001', 'messages', 'msg-2'), {
+      ...message,
+      id: 'msg-2',
+      authorUid: 'support-1',
+      authorName: 'Đội ngũ triển khai MIG',
+      authorRole: 'VENDOR',
+      body: 'Da nhan',
+    })
+  );
+  await expectDeny(
+    'vendor cannot use another display name',
+    setDoc(doc(supporter, 'support_tickets', 'GY-0001', 'messages', 'msg-3'), {
+      ...message,
+      id: 'msg-3',
+      authorUid: 'support-1',
+      authorName: 'Bot',
+      authorRole: 'VENDOR',
+    })
+  );
+  await expectAllow(
+    'support writes an internal note',
+    setDoc(doc(supporter, 'support_tickets', 'GY-0001', 'internal_notes', 'note-1'), {
+      id: 'note-1',
+      ticketId: 'GY-0001',
+      authorUid: 'support-1',
+      authorName: 'Đội ngũ triển khai MIG',
+      body: 'Noi bo',
+      createdAt: '2026-11-03T02:06:00.000Z',
+    })
+  );
+  await expectDeny(
+    'reporter cannot read internal notes',
+    getDoc(doc(staff, 'support_tickets', 'GY-0001', 'internal_notes', 'note-1'))
+  );
+  await expectAllow(
+    'reporter lists public messages',
+    getDocs(query(
+      collection(staff, 'support_tickets', 'GY-0001', 'messages'),
+      where('internal', '==', false),
+      where('reporterUid', '==', 'staff-1'),
+      limit(20)
+    ))
+  );
+  await expectDeny('reporter cannot delete a ticket', deleteDoc(doc(staff, 'support_tickets', 'GY-0001')));
+  await expectAllow('admin deletes a ticket', deleteDoc(doc(claimAdmin, 'support_tickets', 'GY-0001')));
+
   await testEnv.cleanup();
   console.log('firestore.rules.test.ts: all assertions passed');
 }

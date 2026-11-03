@@ -8,6 +8,8 @@ import { SerialTraceModal } from './components/modals/SerialTraceModal';
 import { QuoteRequestModal } from './components/modals/QuoteRequestModal';
 import { ERPProvider, useERP } from './context/ERPContext';
 import { GoogleLoginModal } from './components/erp/GoogleLoginModal';
+import { SupportDesk } from './components/support/SupportDesk';
+import { setSupportRouteContext } from './support/routeContext';
 import { CheckCircle2, AlertCircle, Info, X, LayoutGrid, ChevronDown, ChevronLeft } from 'lucide-react';
 
 // Tải theo nhu cầu: khách xem website công khai không phải tải mã của khu quản trị / cổng ký số
@@ -128,6 +130,18 @@ function AppContent() {
   };
 
   const pendingApprovalsCount = liveApprovals.filter((a) => a.status === 'Chờ phê duyệt').length;
+
+  React.useEffect(() => {
+    const audience =
+      activeView === 'partner_portal' ? 'PARTNER' : activeView === 'customer_portal' ? 'CUSTOMER' : 'STAFF';
+    const portalLabel = audience === 'PARTNER' ? 'Cổng đối tác' : audience === 'CUSTOMER' ? 'Cổng khách hàng' : currentSubsystemMeta.title;
+    setSupportRouteContext({
+      moduleCode: audience === 'STAFF' ? activeSubsystem : audience,
+      moduleLabel: portalLabel,
+      route: `${activeView}/${audience === 'STAFF' ? activeSubsystem : audience}`,
+      audience,
+    });
+  }, [activeView, activeSubsystem, currentSubsystemMeta.title]);
 
   // 1. Public Online 2-Party Signing Portal
   if (activeSigningTarget) {
@@ -360,6 +374,7 @@ function AppContent() {
         }}
       />
 
+      {currentUser && <SupportDesk />}
       <GoogleLoginModal
         isOpen={isGoogleLoginOpen}
         onClose={() => setIsGoogleLoginOpen(false)}
