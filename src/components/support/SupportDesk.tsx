@@ -57,6 +57,13 @@ import {
   startDisplayRecording,
   uploadSupportFile,
 } from '../../lib/supportStorage';
+import {
+  FILE_INPUT_ACCEPT,
+  MOBILE_CAPTURE_HINT,
+  canOfferDisplayCapture,
+  currentCaptureEnvironment,
+  mapCaptureError,
+} from '../../support/captureSupport';
 
 interface PendingFile {
   id: string;
@@ -302,7 +309,7 @@ function Composer({ onCreated, onError }: { onCreated: (ticket: SupportTicket) =
     for (const file of list) {
       if (next.length >= MAX_ATTACHMENTS) break;
       if (!isAllowedAttachment(file)) {
-        onError('Chỉ nhận ảnh png, jpg, webp và video mp4, webm, mov.');
+        onError('Chỉ nhận ảnh (png, jpg, webp, heic) và video (mp4, webm, mov).');
         continue;
       }
       if (file.size > MAX_ATTACHMENT_BYTES) {
@@ -374,7 +381,11 @@ function Composer({ onCreated, onError }: { onCreated: (ticket: SupportTicket) =
       }
       onCreated(ticket);
     } catch (err) {
-      onError(err instanceof Error ? err.message : 'Không tạo được phiếu góp ý.');
+      const raw = err instanceof Error ? err.message : '';
+      const friendly = raw.startsWith('Tệp vượt') || raw.startsWith('Chưa cấu hình') || raw.startsWith('Nhập ') || raw.startsWith('Với ') || raw.startsWith('Phiên ')
+        ? raw
+        : 'Không gửi được phiếu hoặc tệp đính kèm. Hãy thử lại.';
+      onError(friendly);
     } finally {
       setBusy(false);
     }
@@ -502,20 +513,28 @@ function Composer({ onCreated, onError }: { onCreated: (ticket: SupportTicket) =
           try {
             addFiles([await captureDisplayFrame()]);
           } catch (err) {
-            onError(err instanceof Error ? err.message : 'Không chụp được màn hình.');
+            const message = mapCaptureError(err);
+            if (message) onError(message);
           }
         }}
         onRecord={async () => {
           if (recording) {
-            const file = await recording.stop();
-            setRecording(null);
-            if (file.size > 0) addFiles([file]);
+            try {
+              const file = await recording.stop();
+              setRecording(null);
+              if (file.size > 0) addFiles([file]);
+            } catch (err) {
+              setRecording(null);
+              const message = mapCaptureError(err);
+              if (message) onError(message);
+            }
             return;
           }
           try {
             setRecording(await startDisplayRecording());
           } catch (err) {
-            onError(err instanceof Error ? err.message : 'Trình duyệt không cho quay màn hình.');
+            const message = mapCaptureError(err);
+            if (message) onError(message);
           }
         }}
       />
@@ -544,6 +563,7 @@ function AttachmentBox({
   onShot: () => void;
   onRecord: () => void;
 }) {
+  const offerCapture = canOfferDisplayCapture(currentCaptureEnvironment());
   return (
     <div
       className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-3"
@@ -564,21 +584,28 @@ function AttachmentBox({
             type="file"
             className="hidden"
             multiple
-            accept="image/png,image/jpeg,image/webp,video/mp4,video/webm,video/quicktime"
+            accept={FILE_INPUT_ACCEPT}
             onChange={(event) => {
               onAdd(Array.from(event.target.files || []));
               event.target.value = '';
             }}
           />
         </label>
-        <button type="button" onClick={onShot} className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2 py-1 font-semibold text-slate-700">
-          <Camera className="h-3.5 w-3.5" /> Chụp màn hình
-        </button>
-        <button type="button" onClick={onRecord} className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2 py-1 font-semibold text-slate-700">
-          <Video className="h-3.5 w-3.5" /> {recording ? 'Dừng quay' : 'Quay màn hình'}
-        </button>
+        {offerCapture && (
+          <>
+            <button type="button" onClick={onShot} className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2 py-1 font-semibold text-slate-700">
+              <Camera className="h-3.5 w-3.5" /> Chụp màn hình
+            </button>
+            <button type="button" onClick={onRecord} className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2 py-1 font-semibold text-slate-700">
+              <Video className="h-3.5 w-3.5" /> {recording ? 'Dừng quay' : 'Quay màn hình'}
+            </button>
+          </>
+        )}
       </div>
-      <p className="mt-2 text-[10px] text-slate-500">Kéo thả hoặc dán ảnh từ clipboard. Tối đa 10 tệp, mỗi video khoảng 100 MB. Ảnh lớn được nén trước khi tải lên.</p>
+      {!offerCapture && (
+        <p className="mt-2 text-[11px] font-semibold leading-relaxed text-slate-700">{MOBILE_CAPTURE_HINT}</p>
+      )}
+      <p className="mt-2 text-[10px] text-slate-500">Kéo thả hoặc dán ảnh từ clipboard. Tối đa 10 tệp, mỗi video khoảng 100 MB. Ảnh lớn được nén trước khi tải lên. Ảnh HEIC và video MOV từ máy ảnh vẫn đính kèm được.</p>
       <ul className="mt-2 space-y-1">
         {files.map((item) => (
           <li key={item.id} className="flex items-center justify-between gap-2 rounded-lg bg-white px-2 py-1">
