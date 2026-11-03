@@ -62,22 +62,22 @@ export function traceRecordFromAsset(asset: ERPAsset): SerialTraceInfo | null {
 export function traceRecordFromWarranty(ticket: ERPWarrantyTicket): SerialTraceInfo | null {
   const serialNumber = safeText(ticket?.serialNumber);
   if (!serialNumber) return null;
-  const received = safeText(ticket.receivedDate, '01/03/2026');
-  const handover = safeText(ticket.handoverDate, '15/03/2026');
+  const received = safeText(ticket.receivedDate, 'Chưa cập nhật');
+  const handover = safeText(ticket.handoverDate);
   return {
     serialNumber,
     productCode: safeText(ticket.productCode, 'MIG-IOT'),
     productName: safeText(ticket.productName, 'Thiết bị Điện tử Chuyên dụng MIG'),
     manufacturingOrder: 'MO-2026-WARRANTY',
     factory: 'Nhà máy Meritronics Sài Gòn (Đồng Nai)',
-    productionDate: received,
+    productionDate: 'Chưa cập nhật',
     firmwareVersion: safeText(ticket.softwareVersion, 'v4.1.8-OTA'),
     gitCommit: 'a42b901c',
     bomVersion: 'BOM-REV3.2',
     contractCode: safeText(ticket.contractCode),
     customerName: safeText(ticket.customerName, 'Khách hàng'),
     installationSite: safeText(ticket.installationSite, 'Hiện trường Khách hàng'),
-    deliveryDate: handover,
+    deliveryDate: handover || 'Chưa có ngày bàn giao',
     warrantyExpireDate: safeText(ticket.warrantyExpireDate, 'Chưa cập nhật'),
     warrantyStatus: ticket.warrantyStatus === 'OUT_OF_WARRANTY' ? 'EXPIRED' : 'ACTIVE',
     supportTicketsCount: 1,

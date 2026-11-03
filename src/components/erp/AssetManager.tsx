@@ -13,6 +13,7 @@ import {
 import { printHtmlDocument } from '../../utils/printUtils';
 import { generateQrSvg } from '../../utils/qrCode';
 import { buildApprovalRequest } from '../../utils/approvals';
+import { useDismissOnEscape } from '../../hooks/useDismissOnEscape';
 import {
   QrCode,
   Printer,
@@ -70,6 +71,7 @@ export const AssetManager: React.FC<AssetManagerProps> = ({
   const [assignModalAsset, setAssignModalAsset] = useState<ERPAsset | null>(null);
   const [historyModalAsset, setHistoryModalAsset] = useState<ERPAsset | null>(null);
   const [isNewAssetOpen, setIsNewAssetOpen] = useState(false);
+  useDismissOnEscape(isNewAssetOpen, () => setIsNewAssetOpen(false));
 
   // Handover / Assignment Form State
   const handoverStaff = userAccounts.filter((u) => u.status === 'ACTIVE');

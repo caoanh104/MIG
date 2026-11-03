@@ -6,6 +6,7 @@ import { FINANCIAL_DATA, LEGAL_ENTITIES } from '../../data/migData';
 import { DemoDataBanner } from '../common/DemoDataBanner';
 import { COMPANY_CONFIG, numberToVietnameseWords } from '../../config/company';
 import { buildApprovalRequest } from '../../utils/approvals';
+import { isConfirmedReceipt, isPendingAccountingReceipt } from '../../utils/financeReceipt';
 import {
   DollarSign,
   Plus,
@@ -57,7 +58,10 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
     (c) => selectedEntity === 'ALL' || c.entity === selectedEntity
   );
 
-  const totalReceipts = filteredPayments.reduce((s, p) => s + (p.amount || 0), 0);
+  const confirmedReceipts = filteredPayments.filter(isConfirmedReceipt);
+  const pendingReceipts = filteredPayments.filter(isPendingAccountingReceipt);
+  const totalReceipts = confirmedReceipts.reduce((s, p) => s + (p.amount || 0), 0);
+  const pendingReceiptTotal = pendingReceipts.reduce((s, p) => s + (p.amount || 0), 0);
   const totalOutflows = filteredExpenses.reduce((s, e) => s + (e.amount || 0), 0);
   const netCashflow = totalReceipts - totalOutflows;
   const totalReceivable = filteredContracts.reduce(
@@ -215,7 +219,14 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
             <div className="text-xl font-black text-emerald-700 font-mono mt-1 tabular-nums">
               {totalReceipts.toLocaleString('vi-VN')} đ
             </div>
-            <span className="text-[11px] text-emerald-600">{filteredPayments.length} chứng từ thu</span>
+            <span className="text-[11px] text-emerald-600">
+              {confirmedReceipts.length} phiếu đã xác nhận
+            </span>
+            {pendingReceipts.length > 0 && (
+              <div className="mt-1 text-[11px] font-semibold text-amber-700">
+                Chờ kế toán: {pendingReceiptTotal.toLocaleString('vi-VN')} đ ({pendingReceipts.length} đề nghị)
+              </div>
+            )}
           </div>
 
           <div className="p-4 bg-red-50/70 rounded-xl border border-red-200">

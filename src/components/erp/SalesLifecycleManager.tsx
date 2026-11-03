@@ -6,6 +6,9 @@ import { bomIsComplete, bomLinesFromContractItems, bomTotal, ProjectBomLine } fr
 import { isGeneratedInvoiceNumber } from '../../utils/invoiceNumber';
 import { todayVi } from '../../utils/csv';
 import { expandSerialRange } from '../../utils/serials';
+import { findSerialOwner } from '../../utils/serialOwner';
+import { paymentRequestIssues } from '../../utils/paymentRequestForm';
+import { warrantyStepLabel } from '../../utils/warrantyStep';
 import {
   ERPCustomer,
   ERPLead,
@@ -329,6 +332,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
     salesTargets,
     commissions,
     warrantyTickets,
+    assets,
     expenses,
     maintenanceSchedules,
     auditLogs,
@@ -550,10 +554,10 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
   >({});
 
   // --- KD08 State: New Payment Request ---
-  const [payContractId, setPayContractId] = useState(contracts[0]?.id || '');
-  const [payAmount, setPayAmount] = useState<number>(450000000);
-  const [payMilestone, setPayMilestone] = useState('Đợt 2 - Thanh toán 50% khi bàn giao lô thiết bị');
-  const [payDueDate, setPayDueDate] = useState('15/11/2026');
+  const [payContractId, setPayContractId] = useState('');
+  const [payAmount, setPayAmount] = useState<number | ''>('');
+  const [payMilestone, setPayMilestone] = useState('');
+  const [payDueDate, setPayDueDate] = useState('');
   const [payRequestId, setPayRequestId] = useState('');
   const [invoiceDrafts, setInvoiceDrafts] = useState<
     Record<string, { number: string; date: string }>
@@ -569,7 +573,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
   // --- KD11 State: New Warranty Ticket ---
   const [wtSerial, setWtSerial] = useState('');
   const [wtIssue, setWtIssue] = useState('');
-  const [wtSolution, setWtSolution] = useState('Kiểm tra log OTA từ xa / Thay module nguồn bảo hành');
+  const [wtSolution, setWtSolution] = useState('');
   const [wtPriority, setWtPriority] = useState<ERPWarrantyTicket['priority']>('HIGH');
 
   const selectedCustomer360 = customer360Id
@@ -1654,17 +1658,26 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
 
   const handleCreatePaymentRequestKD08 = async (e: React.FormEvent) => {
     e.preventDefault();
-    const ct = contracts.find((c) => c.id === payContractId) || contracts[0];
-    if (!ct) {
-      onShowToast('Chưa có hợp đồng nào trên hệ thống để lập đề nghị thanh toán!', 'error');
+    const linkedOwner = payRequestId
+      ? contracts.find((c) => (c.paymentRequests || []).some((pr) => pr.id === payRequestId))
+      : undefined;
+    const ct = contracts.find((c) => c.id === payContractId) || linkedOwner;
+    const requestOnSource = (ct?.paymentRequests || []).find((pr) => pr.id === payRequestId);
+    const amount = requestOnSource ? requestOnSource.requestedAmount : Number(payAmount);
+    const milestone = requestOnSource?.milestoneName || payMilestone;
+    const dueDate = requestOnSource?.dueDate || payDueDate;
+    const issue = paymentRequestIssues({
+      contractId: ct?.id || '',
+      amount,
+      milestone,
+      dueDate
+    });
+    if (issue || !ct) {
+      onShowToast(issue || 'Chọn hợp đồng trước khi tạo đề nghị thu tiền.', 'error');
       return;
     }
     const cust = customers.find((c) => c.name === ct.partnerName);
-    const linkedRequest = (ct.paymentRequests || []).find((pr) => pr.id === payRequestId);
-    const sourceContract = linkedRequest
-      ? ct
-      : contracts.find((c) => (c.paymentRequests || []).some((pr) => pr.id === payRequestId)) || ct;
-    const requestOnSource = (sourceContract.paymentRequests || []).find((pr) => pr.id === payRequestId) || linkedRequest;
+    const sourceContract = ct;
     const newPay: ERPPayment = {
       id: requestOnSource ? `pay-${requestOnSource.id}` : `pay-${Date.now()}`,
       code: requestOnSource ? `PT-${requestOnSource.code}`.slice(0, 64) : `DNTT-2026-${payments.length + 201}`,
@@ -1687,11 +1700,20 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
       status: 'REQUESTED',
       updatedAt: new Date().toISOString()
     };
-    await upsertPayment(newPay);
-    onShowToast(
-      `Đã tạo Đề nghị thanh toán ${newPay.code} (${newPay.amount.toLocaleString('vi-VN')} đ). Chờ Kế toán xác nhận tiền về!`,
-      'info'
-    );
+    try {
+      await upsertPayment(newPay);
+      setPayContractId('');
+      setPayAmount('');
+      setPayMilestone('');
+      setPayDueDate('');
+      setPayRequestId('');
+      onShowToast(
+        `Đã tạo Đề nghị thanh toán ${newPay.code} (${newPay.amount.toLocaleString('vi-VN')} đ). Chờ Kế toán xác nhận tiền về!`,
+        'info'
+      );
+    } catch (err) {
+      onShowToast(err instanceof Error ? err.message : 'Không tạo được đề nghị thu tiền.', 'error');
+    }
   };
 
   const invoiceDraftFor = (payment: ERPPayment) =>
@@ -1749,28 +1771,36 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
   const handleCreateCareRecord = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!careTitle.trim()) return;
-    const cust = customers.find((c) => c.id === careCustId) || customers[0];
+    const cust = customers.find((c) => c.id === careCustId);
+    if (!cust) {
+      onShowToast('Chọn khách hàng trước khi tạo phiếu chăm sóc.', 'error');
+      return;
+    }
     const newCare: ERPCustomerCareRecord = {
       id: `care-${Date.now()}`,
       code: `CSKH-2026-${customerCareRecords.length + 101}`,
       customerId: cust.id,
       customerName: cust.name,
-      type: careType,
+      type: careType || 'PERIODIC_CARE',
       title: careTitle.trim(),
       careDate: new Date().toLocaleDateString('vi-VN'),
-      csatScore: careCsat,
+      csatScore: Number.isFinite(careCsat) ? careCsat : undefined,
       feedback: careActionPlan.trim() || 'Khách hàng hài lòng với độ ổn định của thiết bị và nền tảng MIG.',
       actionPlan: 'Theo dõi định kỳ và đề xuất gói mở rộng dịch vụ năm 2027',
       renewalDate: '31/12/2026',
       status: 'IN_PROGRESS',
       assignedTo: currentUser?.fullName || 'Nguyễn Văn Hải (TP Kinh doanh)',
-      entity: cust.entity,
+      entity: cust.entity === 'MVN' || cust.entity === 'MSG' || cust.entity === 'MIG' ? cust.entity : 'MIG',
       updatedAt: new Date().toISOString()
     };
-    await upsertCustomerCare(newCare);
-    setCareTitle('');
-    setCareActionPlan('');
-    onShowToast(`Đã ghi nhận phiếu Chăm sóc / Tái ký ${newCare.code}!`, 'success');
+    try {
+      await upsertCustomerCare(newCare);
+      setCareTitle('');
+      setCareActionPlan('');
+      onShowToast(`Đã ghi nhận phiếu Chăm sóc / Tái ký ${newCare.code}!`, 'success');
+    } catch (err) {
+      onShowToast(err instanceof Error ? err.message : 'Không tạo được phiếu chăm sóc khách hàng.', 'error');
+    }
   };
 
   const handleSpawnRenewalOpportunity = async (care: ERPCustomerCareRecord) => {
@@ -1801,15 +1831,13 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
 
   const deliveredSerialOptions = contracts.flatMap((ct) =>
     (ct.acceptances || []).flatMap((acc) =>
-      acc.items.flatMap((it) =>
-        expandSerialRange(it.serialRange).map((serialNumber) => ({
+      (acc.items || []).flatMap((it) =>
+        expandSerialRange(it.serialRange || '').map((serialNumber) => ({
           serialNumber,
-          productCode: it.name.slice(0, 40),
-          productName: it.name,
+          productCode: String(it.name || '').slice(0, 40),
+          productName: it.name || 'Thiết bị theo hợp đồng',
           customerName: ct.partnerName,
-          contractCode: ct.code,
-          warrantyStatus: 'ACTIVE' as const,
-          warrantyExpireDate: ct.period?.split('-').pop()?.trim() || 'Theo hợp đồng'
+          contractCode: ct.code
         }))
       )
     )
@@ -1817,53 +1845,57 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
 
   const handleCreateWarrantyTicket = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!wtIssue.trim() || !wtSerial.trim()) return;
-    const serialRecord = deliveredSerialOptions.find((s) => s.serialNumber === wtSerial) || {
-      serialNumber: wtSerial.trim(),
-      productCode: 'THEO-HOP-DONG',
-      productName: 'Thiết bị theo hợp đồng / dải serial đã bàn giao',
-      customerName: customers.find((c) => c.id === wtSerial)?.name || contracts[0]?.partnerName || 'Khách hàng',
-      contractCode: contracts[0]?.code || '',
-      warrantyStatus: 'ACTIVE' as const,
-      warrantyExpireDate: 'Theo hợp đồng'
-    };
-    const cust =
-      customers.find((c) => c.name === serialRecord.customerName) ||
-      customers[0];
-    const isUnderWarranty = serialRecord.warrantyStatus === 'ACTIVE';
+    const serial = wtSerial.trim();
+    if (!wtIssue.trim() || !serial) return;
+    const owner = findSerialOwner(serial, { contracts, assets, customers });
+    const listed = deliveredSerialOptions.find((item) => item.serialNumber === serial);
+    const isUnderWarranty = owner ? owner.warrantyActive : false;
+    const solution = wtSolution.trim();
 
     const newTicket: ERPWarrantyTicket = {
       id: `wt-${Date.now()}`,
       code: `BH-2026-${warrantyTickets.length + 301}`,
-      serialNumber: serialRecord.serialNumber,
-      productCode: serialRecord.productCode,
-      productName: serialRecord.productName,
-      customerId: cust.id,
-      customerName: serialRecord.customerName,
-      contractCode: serialRecord.contractCode,
-      warrantyStatus: isUnderWarranty ? 'IN_WARRANTY' : 'OUT_OF_WARRANTY',
-      warrantyExpireDate: serialRecord.warrantyExpireDate,
+      serialNumber: serial,
+      productCode: listed?.productCode || 'THEO-HOP-DONG',
+      productName: owner?.productName || listed?.productName || 'Thiết bị theo hợp đồng / dải serial đã bàn giao',
+      customerId: owner?.customerId || '',
+      customerName: owner?.customerName || 'Chưa gắn khách hàng',
+      customerEmail: owner?.customerEmail,
+      contractCode: owner?.contractCode || '',
+      installationSite: owner?.installationSite,
+      handoverDate: owner?.handoverDate || undefined,
+      warrantyStatus: owner ? (isUnderWarranty ? 'IN_WARRANTY' : 'OUT_OF_WARRANTY') : undefined,
+      warrantyCoverage: owner ? (isUnderWarranty ? 'FREE_WARRANTY' : 'PAID_SERVICE') : 'PENDING_VERIFICATION',
+      warrantyExpireDate: owner?.warrantyExpireDate || 'Chưa cập nhật',
       issueDescription: wtIssue.trim(),
       technicalDiagnosis: 'Đang kiểm tra log thiết bị và đo kiểm bo mạch tại Trung tâm Bảo hành MIG.',
-      solution: wtSolution.trim(),
+      solution: solution || undefined,
       step: 'RECEIVED',
       priority: wtPriority,
       slaTargetHours: 2,
       slaActualHours: 0.5,
-      repairFee: isUnderWarranty ? 0 : 450000,
+      repairFee: owner && !isUnderWarranty ? 450000 : 0,
       assignedEngineer: 'KS. Trần Quốc Bảo (TT Bảo hành & Dịch vụ KT)',
       receivedDate: new Date().toLocaleDateString('vi-VN'),
-      entity: cust.entity,
+      entity: owner?.entity || 'MIG',
       updatedAt: new Date().toISOString()
     };
-    await upsertWarrantyTicket(newTicket);
-    setWtIssue('');
-    onShowToast(
-      `Đã lập Phiếu bảo hành/hỗ trợ kỹ thuật ${newTicket.code} cho Serial ${newTicket.serialNumber} (${
-        isUnderWarranty ? 'Miễn phí trong hạn BH' : 'Ngoài hạn BH - Có tính phí'
-      })!`,
-      'success'
-    );
+    try {
+      await upsertWarrantyTicket(newTicket);
+      setWtIssue('');
+      setWtSolution('');
+      setWtSerial('');
+      onShowToast(
+        owner
+          ? `Đã lập phiếu ${newTicket.code} cho serial ${newTicket.serialNumber}, khách hàng ${newTicket.customerName} (${
+              isUnderWarranty ? 'còn hạn bảo hành' : 'hết hạn bảo hành'
+            }).`
+          : `Đã lập phiếu ${newTicket.code} cho serial ${newTicket.serialNumber}. Chưa gắn được khách hàng vì serial không có trên hợp đồng hoặc tài sản.`,
+        owner ? 'success' : 'info'
+      );
+    } catch (err) {
+      onShowToast(err instanceof Error ? err.message : 'Không tạo được phiếu bảo hành.', 'error');
+    }
   };
 
   return (
@@ -5627,8 +5659,10 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
             <select
               value={payContractId}
               onChange={(e) => setPayContractId(e.target.value)}
+              required
               className="p-2 bg-white border border-slate-300 rounded-lg font-semibold"
             >
+              <option value="">Chọn hợp đồng</option>
               {entContracts.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.code} - {c.partnerName}
@@ -5640,13 +5674,16 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
               value={payMilestone}
               onChange={(e) => setPayMilestone(e.target.value)}
               placeholder="Đợt thanh toán (VD: Đợt 2 - 50%)"
+              required
               className="p-2 bg-white border border-slate-300 rounded-lg"
             />
             <input
               type="number"
+              min={1}
               value={payAmount}
-              onChange={(e) => setPayAmount(Number(e.target.value))}
+              onChange={(e) => setPayAmount(e.target.value === '' ? '' : Number(e.target.value))}
               placeholder="Số tiền đề nghị thu (VNĐ)"
+              required
               className="p-2 bg-white border border-slate-300 rounded-lg font-mono"
             />
             <input
@@ -5654,6 +5691,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
               value={payDueDate}
               onChange={(e) => setPayDueDate(e.target.value)}
               placeholder="Hạn thanh toán (DD/MM/YYYY)"
+              required
               className="p-2 bg-white border border-slate-300 rounded-lg font-mono"
             />
             <button
@@ -5866,7 +5904,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
                       </span>
                     )}
                     <span className="px-2 py-0.5 rounded bg-blue-100 text-blue-800 text-[10px] font-bold">
-                      {c.type || c.careType}
+                      {String(c.type || c.careType || '')}
                     </span>
                   </div>
                 </div>
@@ -6130,7 +6168,8 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
                   const isFreeWarranty =
                     tk.warrantyStatus === 'IN_WARRANTY' ||
                     tk.warrantyCoverage === 'FREE_WARRANTY';
-                  const feeVal = tk.repairFee ?? tk.serviceFeeAmount ?? 0;
+                  const feeRaw = tk.repairFee ?? tk.serviceFeeAmount ?? 0;
+                  const feeVal = typeof feeRaw === 'number' && Number.isFinite(feeRaw) ? feeRaw : 0;
                   const currentStep: WarrantyTicketStep =
                     tk.step ||
                     (tk.status === 'CLOSED'
@@ -6153,7 +6192,10 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
                         <div className="font-bold text-slate-900">{tk.customerName}</div>
                         <div className="text-slate-700 mt-0.5">{tk.issueDescription}</div>
                         <div className="text-[11px] text-emerald-700 mt-0.5">
-                          → Xử lý: {tk.solution || tk.resolutionResult || 'Đang kiểm tra kỹ thuật'}
+                          → Xử lý:{' '}
+                          {(typeof tk.solution === 'string' && tk.solution.trim()) ||
+                            (typeof tk.resolutionResult === 'string' && tk.resolutionResult.trim()) ||
+                            'Đang kiểm tra kỹ thuật'}
                         </div>
                       </td>
                       <td className="p-3 whitespace-nowrap">
@@ -6164,7 +6206,11 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
                               : 'bg-amber-100 text-amber-800'
                           }`}
                         >
-                          {isFreeWarranty ? 'Còn hạn BH (Miễn phí)' : 'Ngoài hạn BH (Có phí)'}
+                          {tk.warrantyCoverage === 'PENDING_VERIFICATION'
+                            ? 'Chưa xác minh hạn bảo hành'
+                            : isFreeWarranty
+                            ? 'Còn hạn BH (Miễn phí)'
+                            : 'Ngoài hạn BH (Có phí)'}
                         </span>
                         <div className="font-mono font-bold text-slate-800 mt-1">
                           Phí: {feeVal.toLocaleString('vi-VN')} đ
@@ -6195,7 +6241,10 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
                                   : tk.completedDate,
                               updatedAt: new Date().toISOString()
                             });
-                            onShowToast(`Đã chuyển phiếu bảo hành ${tk.code} sang bước ${nextStep}!`, 'info');
+                            onShowToast(
+                              `Đã chuyển phiếu bảo hành ${tk.code} sang bước ${warrantyStepLabel(nextStep)}!`,
+                              'info'
+                            );
                           }}
                           className="p-1.5 bg-purple-50 border border-purple-200 text-purple-900 rounded-lg font-bold text-[11px]"
                         >
@@ -6238,7 +6287,9 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
                   <div className="text-[11px] text-slate-600 bg-white p-2.5 rounded-lg border border-slate-200">
                     <strong>Checklist:</strong>{' '}
                     {ms.checklistSummary ||
-                      (ms.checklist ? ms.checklist.map((c) => c.item).join(' • ') : 'Kiểm tra định kỳ hệ thống')}
+                      (Array.isArray(ms.checklist)
+                        ? ms.checklist.map((c) => c.item).join(' • ')
+                        : 'Kiểm tra định kỳ hệ thống')}
                   </div>
                 </div>
               ))}
