@@ -7,6 +7,13 @@
  *
  * --customer chỉ tạo Auth (emailVerified) và không ghi erp_users / chỉ mục nhân sự.
  * Mật khẩu cũng có thể lấy từ biến PROVISION_PASSWORD để khỏi để trên lệnh.
+ *
+ * An toàn: project cho phép tự đăng ký email/mật khẩu và các email khách/nhân viên có trong
+ * bundle công khai, nên một tài khoản CÓ SẴN nhưng CHƯA xác minh có thể do người khác tạo trước.
+ * Script từ chối xác minh tài khoản đó. Chỉ khi đã kiểm tra, thêm --reset-existing: script XÓA
+ * tài khoản chưa xác minh đó và tạo tài khoản mới (UID mới) với mật khẩu mới. Mọi phiên, token,
+ * số điện thoại hay nhà cung cấp mà người tạo trước đã gắn đều mất theo UID cũ. Cổng khách phân
+ * quyền theo email (viewerEmails), không theo UID, nên không mất dữ liệu.
  */
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -36,6 +43,7 @@ async function main() {
   const profileId = arg('--profile-id');
   const department = arg('--department');
   const customerOnly = process.argv.includes('--customer');
+  const resetExisting = process.argv.includes('--reset-existing');
   if (!email.includes('@')) throw new Error('Thiếu --email.');
   if (password.length < 8) throw new Error('Thiếu mật khẩu >= 8 ký tự (--password hoặc PROVISION_PASSWORD).');
 
@@ -44,12 +52,24 @@ async function main() {
   let user;
   try {
     user = await auth.getUserByEmail(email);
-  } catch {
+  } catch (error) {
+    if ((error as { code?: string }).code !== 'auth/user-not-found') throw error;
     user = await auth.createUser({ email, password, emailVerified: true });
     console.log(`Đã tạo Auth user ${email} (${user.uid}).`);
   }
   if (!user.emailVerified) {
-    await auth.updateUser(user.uid, { emailVerified: true });
+    if (!resetExisting) {
+      throw new Error(
+        `Auth user ${email} (${user.uid}) đã tồn tại nhưng chưa xác minh email, có thể do người khác tự đăng ký. ` +
+          'Không xác minh tài khoản này. Kiểm tra lại, rồi chạy với --reset-existing để xóa và tạo lại tài khoản với mật khẩu mới.'
+      );
+    }
+    // Không sửa tài khoản của người khác cho "sạch": xóa hẳn rồi tạo lại để mọi refresh token,
+    // số điện thoại, nhà cung cấp đăng nhập đã liên kết với UID cũ đều vô hiệu.
+    const oldUid = user.uid;
+    await auth.deleteUser(oldUid);
+    user = await auth.createUser({ email, password, emailVerified: true });
+    console.log(`Đã xóa tài khoản chưa xác minh ${oldUid} và tạo lại ${email} (${user.uid}) đã xác minh.`);
   }
   if (!customerOnly) {
     const claims: Record<string, unknown> = { ...(user.customClaims || {}) };

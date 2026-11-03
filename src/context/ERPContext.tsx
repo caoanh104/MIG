@@ -60,6 +60,7 @@ import {
 } from '../data/rbacSeedData';
 import { customerCodeSlug } from '../utils/vietnamese';
 import { emulatorLoginEnabled, provisionEmulatorLogin } from '../lib/provisionLogin';
+import { buildPortalAccount, findPortalCustomerByEmail } from '../lib/portalCustomer';
 import { generateAutoSignatureDataUrl } from '../config/company';
 import { viewerEmailsForCustomer, viewerEmailsFromSources } from '../utils/portalAccess';
 import { buildApprovalRequest, isUnlinkedSeedApproval } from '../utils/approvals';
@@ -402,6 +403,14 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const matched = resolveAccountByIdentifier(email, userAccounts);
       if (matched && matched.status === 'ACTIVE') {
         setCurrentUser(matched);
+        return;
+      }
+      if (!matched) {
+        // Giữ phiên cổng khách hàng/đối tác khi tải lại trang
+        const portalCustomer = await findPortalCustomerByEmail(email);
+        if (portalCustomer && auth.currentUser?.uid === fbUser.uid) {
+          setCurrentUser((prev) => prev ?? buildPortalAccount(portalCustomer, email));
+        }
       }
     });
     return () => unsubAuth();
@@ -509,6 +518,12 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // Authenticated ERP Subscriptions: ONLY subscribe to internal collections when currentUser is authenticated
   useEffect(() => {
     if (!currentUser || currentUser.status === 'LOCKED') {
+      return;
+    }
+    // Tài khoản cổng khách hàng/đối tác không đọc được collection nội bộ (rules dùng
+    // isInternalStaff); cổng tự truy vấn phần của mình theo viewerEmails trong PartnerPortal.
+    // Không đồng bộ ở đây để tránh truy vấn bị từ chối và ghi dữ liệu mẫu vào hệ thống.
+    if (currentUser.accountKind === 'CUSTOMER') {
       return;
     }
 
@@ -835,44 +850,38 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         .map((value) => value.toLowerCase());
       return emails.includes(cleanInput.includes('@') ? cleanInput : '');
     });
-    if (!existing && !portalCustomer) {
-      recordFailedLoginAttempt();
-      throw new Error('Tài khoản chưa được Quản trị viên cấp quyền trong danh mục nhân sự ERP!');
-    }
-    if (!existing && portalCustomer) {
-      const authEmailForCustomer = portalCustomer.email.trim().toLowerCase();
+    if (!existing) {
+      // Khách hàng/đối tác: đăng nhập Firebase trước rồi mới tra hồ sơ trên Firestore.
+      // Khi chưa đăng nhập, danh sách `customers` trong bộ nhớ chỉ là dữ liệu mẫu (có trong
+      // bundle công khai), nên chỉ dùng làm dự phòng trên emulator, không bao giờ trên hệ thống thật.
+      const seedCustomer = emulatorLoginEnabled() ? portalCustomer : undefined;
+      // Luôn đăng nhập bằng đúng email người dùng gõ: email liên hệ (contacts) có tài khoản riêng,
+      // không mượn email chính của hồ sơ khách.
+      const authEmailForCustomer = cleanInput;
+      if (!authEmailForCustomer.includes('@')) {
+        recordFailedLoginAttempt();
+        throw new Error('Tài khoản chưa được Quản trị viên cấp quyền trong danh mục nhân sự ERP!');
+      }
       try {
         await signInWithEmailPassword(authEmailForCustomer, pass);
       } catch {
-        if (!emulatorLoginEnabled()) {
+        if (!seedCustomer) {
           recordFailedLoginAttempt();
-          throw new Error(
-            'Email khách hàng đã có trên hồ sơ nhưng chưa có tài khoản đăng nhập. Trên máy local bật Auth emulator; trên hệ thống thật chạy scripts/provision-login.ts --customer.'
-          );
+          throw new Error('Tài khoản chưa được Quản trị viên cấp quyền hoặc mật khẩu không đúng.');
         }
         await provisionEmulatorLogin({ email: authEmailForCustomer, password: pass });
         await signInWithEmailPassword(authEmailForCustomer, pass);
       }
+      const matchedCustomer = (await findPortalCustomerByEmail(authEmailForCustomer)) || seedCustomer;
+      if (!matchedCustomer) {
+        await signOutFirebase().catch(() => {});
+        recordFailedLoginAttempt();
+        throw new Error('Tài khoản chưa được Quản trị viên cấp quyền trong danh mục nhân sự ERP!');
+      }
       resetBruteForceCounter();
-      const portalAccount: ERPUserAccount = {
-        id: `portal-${portalCustomer.id}`,
-        email: authEmailForCustomer,
-        fullName: portalCustomer.representative || portalCustomer.name,
-        title: 'Khách hàng',
-        departmentCode: 'PHONG_KINH_DOANH',
-        departmentName: 'Cổng khách hàng',
-        role: 'STAFF',
-        entity: portalCustomer.entity === 'MVN' || portalCustomer.entity === 'MSG' ? portalCustomer.entity : 'MIG',
-        status: 'ACTIVE',
-        accountKind: 'CUSTOMER',
-        notes: portalCustomer.id,
-        updatedAt: new Date().toISOString()
-      };
+      const portalAccount = buildPortalAccount(matchedCustomer, authEmailForCustomer);
       setCurrentUser(portalAccount);
       return portalAccount;
-    }
-    if (!existing) {
-      throw new Error('Tài khoản chưa được Quản trị viên cấp quyền trong danh mục nhân sự ERP!');
     }
 
     if (existing.status === 'LOCKED') {
@@ -939,23 +948,14 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const matched = resolveAccountByIdentifier(email, userAccounts);
 
     if (!matched) {
-      const portalCustomer = customers.find((customer) => customer.email.trim().toLowerCase() === email);
+      const portalCustomer =
+        (await findPortalCustomerByEmail(email)) ||
+        (emulatorLoginEnabled()
+          ? customers.find((customer) => customer.email.trim().toLowerCase() === email)
+          : undefined);
       if (portalCustomer) {
         resetBruteForceCounter();
-        const portalAccount: ERPUserAccount = {
-          id: `portal-${portalCustomer.id}`,
-          email,
-          fullName: portalCustomer.representative || portalCustomer.name,
-          title: 'Khách hàng',
-          departmentCode: 'PHONG_KINH_DOANH',
-          departmentName: 'Cổng khách hàng',
-          role: 'STAFF',
-          entity: portalCustomer.entity === 'MVN' || portalCustomer.entity === 'MSG' ? portalCustomer.entity : 'MIG',
-          status: 'ACTIVE',
-          accountKind: 'CUSTOMER',
-          notes: portalCustomer.id,
-          updatedAt: new Date().toISOString()
-        };
+        const portalAccount = buildPortalAccount(portalCustomer, email);
         setCurrentUser(portalAccount);
         return portalAccount;
       }

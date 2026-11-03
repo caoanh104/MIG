@@ -1,6 +1,8 @@
 /**
- * Gắn email khách/đối tác lên hợp đồng, phiếu bảo hành và biên bản nghiệm thu
- * để Firestore rules cho cổng khách đọc đúng hồ sơ.
+ * Gắn email khách/đối tác (viewerEmails) lên chính hồ sơ erp_customers, hợp đồng,
+ * phiếu bảo hành và biên bản nghiệm thu để Firestore rules cho cổng khách đọc đúng hồ sơ.
+ * Cổng khách tra hồ sơ đăng nhập bằng where('viewerEmails', 'array-contains', email)
+ * trên erp_customers, nên hồ sơ khách thiếu viewerEmails sẽ không đăng nhập cổng được.
  *
  * Chỉ chuẩn bị script. Không tự chạy trên production.
  * Mặc định là xem trước. Thêm --apply mới ghi dữ liệu.
@@ -51,6 +53,20 @@ async function main() {
   const customers = await db.collection('erp_customers').get();
   const byId = new Map<string, string[]>();
   const byName = new Map<string, string[]>();
+  let updates = 0;
+  for (const snap of customers.docs) {
+    const data = snap.data();
+    const emails = emailsFromCustomer(data);
+    if (emails.length === 0) continue;
+    const current = Array.isArray(data.viewerEmails) ? data.viewerEmails.map(String) : [];
+    const same = current.length === emails.length && emails.every((email) => current.includes(email));
+    if (same) continue;
+    updates += 1;
+    console.log(`${apply ? 'Ghi' : 'Sẽ ghi'} erp_customers/${snap.id} -> ${emails.join(', ')}`);
+    if (apply) {
+      await snap.ref.set({ viewerEmails: emails }, { merge: true });
+    }
+  }
   customers.forEach((snap) => {
     const data = snap.data();
     const emails = emailsFromCustomer(data);
@@ -62,27 +78,35 @@ async function main() {
   });
 
   const collections = ['erp_contracts', 'erp_warranty_tickets', 'erp_acceptances'] as const;
-  let updates = 0;
   for (const name of collections) {
     const snap = await db.collection(name).get();
     for (const docSnap of snap.docs) {
       const data = docSnap.data();
       const customerId = typeof data.customerId === 'string' ? data.customerId : '';
       const label = String(data.partnerName || data.customerName || '');
-      const emails = byId.get(customerId) || byName.get(label) || emailsFromCustomer(data);
+      const nonEmpty = (list?: string[]) => (list && list.length > 0 ? list : undefined);
+      // customerId là liên kết chính xác: nếu có thì CHỈ tin khách đó, không bao giờ dò theo tên
+      // (tên trùng hoặc lệch có thể cấp quyền xem hồ sơ cho một khách khác).
+      const fromCustomer =
+        customerId && byId.has(customerId)
+          ? nonEmpty(byId.get(customerId)) || emailsFromCustomer(data)
+          : nonEmpty(byName.get(label)) || emailsFromCustomer(data);
+      const rawCurrent = Array.isArray(data.viewerEmails) ? data.viewerEmails.map(String) : [];
+      // Giữ email đã gắn tay trước đó (chuẩn hóa chữ thường như rules/truy vấn), chỉ thêm email còn thiếu
+      const current = rawCurrent.map((email) => email.trim().toLowerCase()).filter((email) => email.includes('@'));
+      const emails = Array.from(new Set([...fromCustomer, ...current]));
       if (emails.length === 0) {
         console.log(`Bỏ qua ${name}/${docSnap.id}: không tìm thấy email khách.`);
         continue;
       }
-      const current = Array.isArray(data.viewerEmails) ? data.viewerEmails.map(String) : [];
       const same =
-        current.length === emails.length && emails.every((email) => current.includes(email));
-      if (same && data.customerEmail === emails[0]) continue;
+        rawCurrent.length === emails.length && emails.every((email) => rawCurrent.includes(email));
+      if (same && (data.customerEmail || fromCustomer.length === 0)) continue;
       updates += 1;
       console.log(`${apply ? 'Ghi' : 'Sẽ ghi'} ${name}/${docSnap.id} -> ${emails.join(', ')}`);
       if (apply) {
         await docSnap.ref.set(
-          { viewerEmails: emails, customerEmail: emails[0] },
+          { viewerEmails: emails, customerEmail: data.customerEmail || fromCustomer[0] || emails[0] },
           { merge: true }
         );
       }

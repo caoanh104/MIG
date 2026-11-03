@@ -41,7 +41,8 @@ service cloud.firestore {
     function portalOwns(data) {
       return isSignedIn() &&
         emailIsVerified() &&
-        data.viewerEmails.hasAny([request.auth.token.email]);
+        authEmail() is string &&
+        data.viewerEmails.hasAny([normalizedAuthEmail()]);
     }
 
     function hasEmailIndex() {
