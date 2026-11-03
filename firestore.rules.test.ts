@@ -500,6 +500,14 @@ async function main() {
   await expectDeny('guest reads cms draft', getDoc(doc(guest, 'erp_cms_posts', 'cms-draft')));
   await expectAllow('signed-in reads cms draft', getDoc(doc(staff, 'erp_cms_posts', 'cms-draft')));
   await expectAllow(
+    'guest lists published cms with status filter',
+    getDocs(query(collection(guest, 'erp_cms_posts'), where('status', 'in', ['Đã xuất bản', 'PUBLISHED']), limit(100)))
+  );
+  await expectDeny(
+    'guest lists cms without status filter',
+    getDocs(query(collection(guest, 'erp_cms_posts'), limit(100)))
+  );
+  await expectAllow(
     'staff submits approval',
     setDoc(doc(staff, 'erp_approvals', 'apr-new'), {
       id: 'apr-new',

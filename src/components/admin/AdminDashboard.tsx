@@ -14,6 +14,7 @@ import {
   CORE_PLATFORMS
 } from '../../data/migData';
 import { downloadCsv } from '../../utils/csv';
+import { buildExportRows, sectionsFromDomTables, type ExportSection } from '../../utils/subsystemExport';
 import { expandSerialRange } from '../../utils/serials';
 import {
   LayoutDashboard,
@@ -116,8 +117,31 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     approvals: erpApprovals,
     upsertApproval,
     decideApproval,
-    loginWithEmailQuick
+    loginWithEmailQuick,
+    customers: erpCustomers,
+    leads: erpLeads,
+    payments: erpPayments,
+    expenses: erpExpenses,
+    tasks: erpTasks,
+    employees: erpEmployees,
+    userAccounts: erpUserAccounts,
+    deptPermissions: erpDeptPermissions,
+    auditLogs: erpAuditLogs,
+    salesActivities: erpSalesActivities,
+    pricePolicies: erpPricePolicies,
+    siteSurveys: erpSiteSurveys,
+    deploymentHandovers: erpDeploymentHandovers,
+    customerCareRecords: erpCustomerCareRecords,
+    salesTargets: erpSalesTargets,
+    commissions: erpCommissions,
+    warrantyTickets: erpWarrantyTickets,
+    maintenanceSchedules: erpMaintenanceSchedules,
+    canExportPrint,
+    canViewCostAndProfit,
+    canViewCommission,
+    isProfileLinked
   } = useERP();
+  const contentRootRef = React.useRef<HTMLDivElement>(null);
   const currentMeta = SUBSYSTEMS.find(s => s.code === activeSubsystem) || SUBSYSTEMS[0];
   const currentTheme = getSubsystemTheme(activeSubsystem);
   const hasPermissionForCurrentSubsystem = canAccessSubsystem(activeSubsystem);
@@ -147,8 +171,132 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const activeProjectsCount = filteredContracts.length;
   const activeCustomerTickets = 6; // Active tickets across B2B partners (Sao Mộc, AVIC, C08, EVN)
 
+  const getExportSections = (code: SubsystemCode): ExportSection[] => {
+    const contractsSource = erpContracts.length > 0 ? erpContracts : CONTRACTS_LIST;
+    switch (code) {
+      case '01_DIEU_HANH':
+        return [
+          { title: 'Hợp đồng', items: contractsSource },
+          { title: 'Phê duyệt', items: erpApprovals },
+          { title: 'Công việc', items: erpTasks }
+        ];
+      case 'KD01':
+      case '04_CRM':
+        return [
+          { title: 'Khách hàng', items: erpCustomers },
+          { title: 'Cơ hội & Tiềm năng', items: erpLeads },
+          { title: 'Hoạt động bán hàng', items: erpSalesActivities }
+        ];
+      case 'KD04':
+        return [
+          { title: 'Chính sách giá', items: erpPricePolicies },
+          { title: 'Sản phẩm', items: PRODUCTS_LIST }
+        ];
+      case 'KD05':
+        return [
+          { title: 'Khảo sát hiện trường', items: erpSiteSurveys },
+          { title: 'Báo giá', items: erpQuotes }
+        ];
+      case 'KD06':
+      case '05_BAO_GIA_HOP_DONG':
+        return [{ title: 'Hợp đồng & Đơn hàng', items: contractsSource }];
+      case 'KD07':
+        return [
+          { title: 'Hợp đồng / Dự án', items: contractsSource },
+          { title: 'Chi phí', items: erpExpenses },
+          { title: 'Công việc dự án', items: erpTasks }
+        ];
+      case 'KD08':
+        return [{ title: 'Thanh toán & Công nợ', items: erpPayments }];
+      case 'KD09':
+        return [{ title: 'Chăm sóc khách hàng', items: erpCustomerCareRecords }];
+      case 'KD10':
+        return [
+          { title: 'Chỉ tiêu KPI', items: erpSalesTargets },
+          ...(canViewCommission ? [{ title: 'Hoa hồng', items: erpCommissions }] : [])
+        ];
+      case 'KD11':
+        return [
+          { title: 'Phiếu bảo hành', items: erpWarrantyTickets },
+          { title: 'Lịch bảo trì', items: erpMaintenanceSchedules }
+        ];
+      case '02_CMS':
+        return [{ title: 'Bài viết CMS', items: cmsPosts }];
+      case '03_TO_CHUC':
+        return [{ title: 'Pháp nhân', items: LEGAL_ENTITIES }];
+      case '06_RD_NPI':
+        return [
+          { title: 'Giai đoạn NPI', items: NPI_PHASES },
+          { title: 'Thiết bị R&D', items: RD_EQUIPMENT_BY_DEPT }
+        ];
+      case '07_SAN_PHAM_CAU_HINH':
+        return [
+          { title: 'Sản phẩm', items: PRODUCTS_LIST },
+          { title: 'Nền tảng lõi', items: CORE_PLATFORMS }
+        ];
+      case '09_KHO_TRUY_XUAT':
+        return [{ title: 'Serial truy xuất', items: SAMPLE_SERIAL_DATABASE }];
+      case '11_THUC_HIEN_SX':
+        return [{ title: '11 công đoạn sản xuất', items: PRODUCTION_11_STEPS }];
+      case '13_TRIEN_KHAI_DA':
+        return [
+          { title: 'Công việc dự án', items: erpTasks },
+          { title: 'Biên bản bàn giao', items: erpDeploymentHandovers }
+        ];
+      case '14_DICH_VU_BAO_HANH':
+        return [{ title: 'Phiếu bảo hành', items: erpWarrantyTickets }];
+      case '15_TAI_CHINH':
+        return [
+          { title: 'Phiếu thu', items: erpPayments },
+          { title: 'Phiếu chi', items: erpExpenses }
+        ];
+      case '16_NHAN_SU':
+        return [{ title: 'Nhân sự', items: erpEmployees }];
+      case '17_TAI_SAN':
+        return [{ title: 'Tài sản', items: erpAssets }];
+      case '18_HO_SO_NANG_LUC':
+        return [{ title: 'Nền tảng & Chứng nhận', items: CORE_PLATFORMS }];
+      case '19_CONG_VIEC_PHE_DUYET':
+        return [
+          { title: 'Phê duyệt', items: erpApprovals },
+          { title: 'Công việc', items: erpTasks }
+        ];
+      case '20_QUAN_TRI_HE_THONG':
+        return isSupremeAdmin
+          ? [
+              { title: 'Tài khoản', items: erpUserAccounts },
+              { title: 'Quyền phòng ban', items: erpDeptPermissions },
+              { title: 'Nhật ký kiểm toán', items: erpAuditLogs }
+            ]
+          : [];
+      default:
+        return [];
+    }
+  };
+
+  const handleExportCsv = () => {
+    if (!canExportPrint) {
+      handleToast('Tài khoản của bạn không có quyền xuất dữ liệu.', 'error');
+      return;
+    }
+    let rows = buildExportRows(getExportSections(activeSubsystem), {
+      entity: selectedEntity,
+      includeCost: canViewCostAndProfit,
+      includeCommission: canViewCommission
+    });
+    if (rows.length === 0) {
+      rows = sectionsFromDomTables(contentRootRef.current);
+    }
+    if (rows.length === 0) {
+      handleToast(`Phân hệ ${currentMeta.number} chưa có dữ liệu dạng bảng để xuất.`, 'info');
+      return;
+    }
+    downloadCsv(`phan-he-${currentMeta.number}-${new Date().toISOString().slice(0, 10)}.csv`, rows);
+    handleToast(`Đã tải file CSV dữ liệu phân hệ ${currentMeta.number}.`, 'success');
+  };
+
   return (
-    <div className="space-y-6 pb-12">
+    <div ref={contentRootRef} className="space-y-6 pb-12">
       {/* High-Level Operational Summary Metrics Row with Mini Telemetry Sparklines */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
         {/* Metric 1: Pending Approvals */}
@@ -358,13 +506,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               </button>
             )}
             <button
-              onClick={() => {
-                downloadCsv(`phan-he-${currentMeta.number}.csv`, [
-                  ['Phân hệ', 'Mã', 'Tiêu đề'],
-                  ...SUBSYSTEMS.map((item) => [item.number, item.code, item.title])
-                ]);
-                handleToast(`Đã tải file CSV phân hệ ${currentMeta.number}.`, 'success');
-              }}
+              onClick={handleExportCsv}
               className="px-3.5 py-2 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 rounded-xl font-semibold flex items-center gap-1.5 transition-colors shadow-2xs"
             >
               <FileSpreadsheet className="w-4 h-4 text-emerald-600" />
@@ -373,6 +515,24 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           </div>
         </div>
       </div>
+      )}
+
+      {/* Tài khoản đăng nhập được nhưng chưa có hồ sơ erp_users: Firestore sẽ từ chối dữ liệu nội bộ */}
+      {isProfileLinked === false && (
+        <div
+          role="alert"
+          className="bg-red-50 border-2 border-red-300 p-5 rounded-2xl shadow-sm text-xs space-y-1"
+        >
+          <div className="font-black text-red-900 text-sm flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 text-red-600" />
+            Tài khoản chưa được cấp hồ sơ trên hệ thống
+          </div>
+          <p className="text-red-800 leading-relaxed">
+            Email <strong>{currentUser?.email}</strong> đã đăng nhập Firebase nhưng chưa được Quản trị viên liên kết
+            hồ sơ nhân sự (erp_users). Dữ liệu nội bộ sẽ không tải được và số liệu đang hiển thị chỉ là dữ liệu mẫu.
+            Vui lòng liên hệ Quản trị viên (Phân hệ 20) để được cấp quyền.
+          </p>
+        </div>
       )}
 
       {/* RBAC Department Permission Warning Banner */}
