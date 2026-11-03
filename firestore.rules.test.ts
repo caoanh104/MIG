@@ -79,6 +79,11 @@ async function main() {
     email: 'b@khach.vn',
     email_verified: true,
   }).firestore();
+  // Token Google có thể giữ chữ hoa trong email; viewerEmails luôn lưu chữ thường
+  const customerAMixedCase = testEnv.authenticatedContext('cust-a-google', {
+    email: 'A@Khach.VN',
+    email_verified: true,
+  }).firestore();
   const stranger = testEnv.authenticatedContext('stranger-1', {
     email: 'stranger@example.com',
     email_verified: true,
@@ -573,6 +578,16 @@ async function main() {
     getDocs(query(collection(customerA, 'erp_customers'), limit(10)))
   );
   await expectDeny('customer A reads customer B profile', getDoc(doc(customerA, 'erp_customers', 'cus-b')));
+  await expectAllow(
+    'mixed-case token email finds own customer profile',
+    getDocs(query(collection(customerAMixedCase, 'erp_customers'), where('viewerEmails', 'array-contains', 'a@khach.vn'), limit(1)))
+  );
+  await expectAllow(
+    'mixed-case token email lists own contracts',
+    getDocs(query(collection(customerAMixedCase, 'erp_contracts'), where('viewerEmails', 'array-contains', 'a@khach.vn'), limit(10)))
+  );
+  await expectAllow('mixed-case token email reads own contract', getDoc(doc(customerAMixedCase, 'erp_contracts', 'ct-a')));
+  await expectDeny('mixed-case token email cannot read customer B contract', getDoc(doc(customerAMixedCase, 'erp_contracts', 'ct-b')));
   await expectAllow('staff still lists contracts', getDocs(query(collection(staff, 'erp_contracts'), limit(10))));
   await expectAllow('customer A reads own warranty', getDoc(doc(customerA, 'erp_warranty_tickets', 'wt-a')));
   await expectDeny('customer A reads customer B warranty', getDoc(doc(customerA, 'erp_warranty_tickets', 'wt-b')));
