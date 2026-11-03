@@ -404,7 +404,7 @@ service cloud.firestore {
 
     // Collection: erp_signing_secrets (get by known doc id only; staff cannot list)
     match /erp_signing_secrets/{docId} {
-      allow get: if isSignedIn();
+      allow get: if isInternalStaff();
       allow list: if isAdmin();
       allow create, update: if isSignedIn() && hasValidId(docId) &&
         isValidBoundedString('token', 256) &&
@@ -431,7 +431,7 @@ service cloud.firestore {
 
     // Collection: erp_signing_tokens (guests may get one active token; they cannot update payload or list)
     match /erp_signing_tokens/{tokenId} {
-      allow get: if resource.data.status == 'ACTIVE' || isSignedIn();
+      allow get: if resource.data.status == 'ACTIVE' || isInternalStaff();
       allow list: if isAdmin();
       allow create: if isSignedIn() && hasValidId(tokenId) &&
         tokenId.size() >= 16 &&
@@ -443,7 +443,7 @@ service cloud.firestore {
 
     // Collection: erp_departments
     match /erp_departments/{docId} {
-      allow read: if isSignedIn();
+      allow read: if isInternalStaff();
       allow create: if isAdmin() && hasValidId(docId) &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('name', 200);
@@ -455,7 +455,7 @@ service cloud.firestore {
 
     // Collection: erp_roles
     match /erp_roles/{docId} {
-      allow read: if isSignedIn();
+      allow read: if isInternalStaff();
       allow create: if isAdmin() && hasValidId(docId) &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('name', 200);
@@ -467,7 +467,7 @@ service cloud.firestore {
 
     // Collection: erp_users (Strictly forbid plaintext 'password' and lock role/department/permissions to Admin)
     match /erp_users/{docId} {
-      allow read: if isSignedIn();
+      allow read: if isInternalStaff();
       allow create: if isAdmin() && hasValidId(docId) &&
         !('password' in incoming()) &&
         isValidBoundedString('fullName', 200) &&
@@ -486,7 +486,7 @@ service cloud.firestore {
 
     // Collection: erp_login_logs
     match /erp_login_logs/{docId} {
-      allow read: if isSignedIn();
+      allow read: if isInternalStaff();
       allow create: if isSignedIn() && hasValidId(docId) &&
         isValidBoundedString('email', 200) &&
         isValidBoundedString('userName', 200);
@@ -510,7 +510,7 @@ service cloud.firestore {
 
     // Collection: erp_quotes (No public get; external signing validated via erp_signing_tokens; Party B requires canUserSignSeal)
     match /erp_quotes/{docId} {
-      allow read: if isSignedIn();
+      allow read: if isInternalStaff();
       allow create: if isSignedIn() && hasValidId(docId) &&
         !('signToken' in incoming()) &&
         isValidBoundedString('code', 64) &&
@@ -566,7 +566,7 @@ service cloud.firestore {
 
     // Collection: erp_annexes
     match /erp_annexes/{docId} {
-      allow read: if isSignedIn();
+      allow read: if isInternalStaff();
       allow create: if isSignedIn() && hasValidId(docId) &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('parentContractId', 128);
@@ -600,7 +600,7 @@ service cloud.firestore {
 
     // Collection: erp_payment_requests
     match /erp_payment_requests/{docId} {
-      allow read: if isSignedIn();
+      allow read: if isInternalStaff();
       allow create: if isSignedIn() && hasValidId(docId) &&
         isValidBoundedString('code', 64) &&
         isValidNonNegNumber('requestedAmount');
@@ -612,7 +612,7 @@ service cloud.firestore {
 
     // Collection: erp_liquidations
     match /erp_liquidations/{docId} {
-      allow read: if isSignedIn();
+      allow read: if isInternalStaff();
       allow create: if isSignedIn() && hasValidId(docId) &&
         isValidBoundedString('code', 64) &&
         isValidNonNegNumber('totalContractValue') &&
@@ -628,7 +628,7 @@ service cloud.firestore {
 
     // Collection: erp_payments (Confirming cash requires Accounting/Admin)
     match /erp_payments/{docId} {
-      allow read: if isSignedIn();
+      allow read: if isInternalStaff();
       allow create: if isSignedIn() && hasValidId(docId) &&
         isValidBoundedString('receiptCode', 64) &&
         isValidNonNegNumber('amount') &&
@@ -646,7 +646,7 @@ service cloud.firestore {
 
     // Collection: erp_assets (No public get; QR verification served via erp_signing_tokens)
     match /erp_assets/{docId} {
-      allow read: if isSignedIn();
+      allow read: if isInternalStaff();
       allow create: if isSignedIn() && hasValidId(docId) &&
         !('verifyToken' in incoming()) &&
         isValidBoundedString('code', 64) &&
@@ -664,7 +664,7 @@ service cloud.firestore {
 
     // Collection: erp_leads (Allow public lead submission via QuoteRequestModal)
     match /erp_leads/{docId} {
-      allow read: if isSignedIn();
+      allow read: if isInternalStaff();
       allow create: if hasValidId(docId) &&
         isValidBoundedString('companyName', 300) &&
         isValidBoundedString('contactPerson', 200) &&
@@ -680,7 +680,7 @@ service cloud.firestore {
 
     // Collection: erp_sales_activities
     match /erp_sales_activities/{docId} {
-      allow read: if isSignedIn();
+      allow read: if isInternalStaff();
       allow create: if isSignedIn() && hasValidId(docId) &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('title', 300);
@@ -692,7 +692,7 @@ service cloud.firestore {
 
     // Collection: erp_price_policies
     match /erp_price_policies/{docId} {
-      allow read: if isSignedIn();
+      allow read: if isInternalStaff();
       allow create: if isSignedIn() && hasValidId(docId) &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('productName', 300) &&
@@ -706,7 +706,7 @@ service cloud.firestore {
 
     // Collection: erp_site_surveys
     match /erp_site_surveys/{docId} {
-      allow read: if isSignedIn();
+      allow read: if isInternalStaff();
       allow create: if isSignedIn() && hasValidId(docId) &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('customerName', 300);
@@ -718,7 +718,7 @@ service cloud.firestore {
 
     // Collection: erp_deployment_handovers
     match /erp_deployment_handovers/{docId} {
-      allow read: if isSignedIn();
+      allow read: if isInternalStaff();
       allow create: if isSignedIn() && hasValidId(docId) &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('customerName', 300);
@@ -730,7 +730,7 @@ service cloud.firestore {
 
     // Collection: erp_customer_care
     match /erp_customer_care/{docId} {
-      allow read: if isSignedIn();
+      allow read: if isInternalStaff();
       allow create: if isSignedIn() && hasValidId(docId) &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('customerName', 300);
@@ -742,7 +742,7 @@ service cloud.firestore {
 
     // Collection: erp_sales_targets
     match /erp_sales_targets/{docId} {
-      allow read: if isSignedIn();
+      allow read: if isInternalStaff();
       allow create: if isSignedIn() && hasValidId(docId) &&
         isValidBoundedString('periodLabel', 100) &&
         isValidNonNegNumber('targetRevenue');
@@ -754,7 +754,7 @@ service cloud.firestore {
 
     // Collection: erp_commissions
     match /erp_commissions/{docId} {
-      allow read: if isSignedIn();
+      allow read: if isInternalStaff();
       allow create: if isSignedIn() && hasValidId(docId) &&
         isValidBoundedString('code', 64) &&
         isValidNonNegNumber('commissionAmount');
@@ -766,7 +766,7 @@ service cloud.firestore {
 
     // Collection: erp_maintenance_schedules
     match /erp_maintenance_schedules/{docId} {
-      allow read: if isSignedIn();
+      allow read: if isInternalStaff();
       allow create: if isSignedIn() && hasValidId(docId) &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('customerName', 300);
@@ -778,7 +778,7 @@ service cloud.firestore {
 
     // Collection: erp_audit_logs
     match /erp_audit_logs/{docId} {
-      allow read: if isSignedIn();
+      allow read: if isInternalStaff();
       allow create: if isSignedIn() && hasValidId(docId) &&
         isValidBoundedString('targetCode', 128) &&
         isValidBoundedString('summary', 2000);
@@ -788,7 +788,7 @@ service cloud.firestore {
 
     // Collection: erp_employees
     match /erp_employees/{docId} {
-      allow read: if isSignedIn();
+      allow read: if isInternalStaff();
       allow create: if isSignedIn() && hasValidId(docId) &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('fullName', 200) &&
@@ -802,7 +802,7 @@ service cloud.firestore {
 
     // Collection: erp_projects
     match /erp_projects/{docId} {
-      allow read: if isSignedIn();
+      allow read: if isInternalStaff();
       allow create: if isSignedIn() && hasValidId(docId) &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('name', 300) &&
@@ -816,7 +816,7 @@ service cloud.firestore {
 
     // Collection: erp_inventory
     match /erp_inventory/{docId} {
-      allow read: if isSignedIn();
+      allow read: if isInternalStaff();
       allow create: if isSignedIn() && hasValidId(docId) &&
         isValidBoundedString('sku', 64) &&
         isValidBoundedString('name', 300) &&
@@ -847,7 +847,7 @@ service cloud.firestore {
 
     // Collection: erp_finance_entries
     match /erp_finance_entries/{docId} {
-      allow read: if isSignedIn();
+      allow read: if isInternalStaff();
       allow create: if isSignedIn() && hasValidId(docId) &&
         isValidBoundedString('entryCode', 64) &&
         isValidNonNegNumber('amount');
@@ -859,7 +859,7 @@ service cloud.firestore {
 
     // Collection: erp_approvals (staff submit; only approvers change the decision)
     match /erp_approvals/{docId} {
-      allow read: if isSignedIn();
+      allow read: if isInternalStaff();
       allow create: if isSignedIn() && hasValidId(docId) &&
         isValidBoundedString('title', 300) &&
         incoming().status == 'Chờ phê duyệt';
@@ -872,8 +872,8 @@ service cloud.firestore {
 
     // Collection: erp_cms_posts (Kinh doanh / Ban TGĐ / admin write; public reads published only)
     match /erp_cms_posts/{docId} {
-      allow get: if cmsIsPublished(resource.data) || isSignedIn();
-      allow list: if cmsIsPublished(resource.data) || isSignedIn();
+      allow get: if cmsIsPublished(resource.data) || isInternalStaff();
+      allow list: if cmsIsPublished(resource.data) || isInternalStaff();
       allow create: if canWriteCms() && hasValidId(docId) &&
         isValidBoundedString('title', 300) &&
         isValidBoundedString('status', 64) &&

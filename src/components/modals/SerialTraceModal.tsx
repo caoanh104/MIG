@@ -4,6 +4,7 @@ import { SAMPLE_SERIAL_DATABASE } from '../../data/migData';
 import { DemoDataBanner } from '../common/DemoDataBanner';
 import { SerialTraceInfo } from '../../types/mig';
 import { useERP } from '../../context/ERPContext';
+import { safeText, traceRecordFromAsset, traceRecordFromWarranty } from '../../utils/serialTraceSafe';
 
 interface SerialTraceModalProps {
   isOpen: boolean;
@@ -19,77 +20,18 @@ export const SerialTraceModal: React.FC<SerialTraceModalProps> = ({
   const { assets, warrantyTickets } = useERP();
 
   const mergedDatabase = useMemo<SerialTraceInfo[]>(() => {
-    const dynamicFromAssets: SerialTraceInfo[] = assets.map((a) => ({
-      serialNumber: a.serialNumber,
-      productCode: a.assetCode,
-      productName: a.name,
-      manufacturingOrder: `MO-${a.purchaseDate.replace(/\D/g, '').slice(0, 6) || '202601'}`,
-      factory: a.entity === 'MSG' ? 'Nhà máy Meritronics Sài Gòn (Đồng Nai)' : ' Trung tâm R&D & Sản xuất MIG Hà Nội',
-      productionDate: a.purchaseDate,
-      firmwareVersion: 'v4.2.0-MIG-Signed',
-      gitCommit: '8f91c4e2',
-      bomVersion: `BOM-${a.model || 'STD'}`,
-      contractCode: 'HĐ-MIG-ASSET',
-      customerName: `${a.holderDept} (${a.entity})`,
-      installationSite: a.location,
-      deliveryDate: a.purchaseDate,
-      handoverDate: a.purchaseDate,
-      warrantyExpireDate: a.warrantyUntil,
-      warrantyStatus: 'ACTIVE',
-      supportTicketsCount: 0,
-      lotComponents: [
-        { partName: a.model || 'Mainboard MCU', lotCode: `LOT-${a.assetCode}`, supplier: 'MIG / Meritronics', origin: 'Tự chủ Thiết kế Việt Nam' }
-      ],
-      processHistory: [
-        {
-          stepIndex: 1,
-          stepName: 'Kiểm tra xuất xưởng OQC & Cấp mã QR định danh',
-          timestamp: a.purchaseDate,
-          operator: 'Phòng QA/QC MIG',
-          lineName: 'Line 01',
-          result: 'PASS',
-          notes: a.specsSummary
-        }
-      ]
-    }));
-
-    const dynamicFromTickets: SerialTraceInfo[] = warrantyTickets
-      .filter((wt) => !SAMPLE_SERIAL_DATABASE.some((s) => s.serialNumber === wt.serialNumber))
-      .map((wt) => ({
-        serialNumber: wt.serialNumber,
-        productCode: wt.productCode || 'MIG-IOT',
-        productName: wt.productName || 'Thiết bị Điện tử Chuyên dụng MIG',
-        manufacturingOrder: 'MO-2026-WARRANTY',
-        factory: 'Nhà máy Meritronics Sài Gòn (Đồng Nai)',
-        productionDate: wt.receivedDate || '01/03/2026',
-        firmwareVersion: wt.softwareVersion || 'v4.1.8-OTA',
-        gitCommit: 'a42b901c',
-        bomVersion: 'BOM-REV3.2',
-        contractCode: wt.contractCode,
-        customerName: wt.customerName,
-        installationSite: wt.installationSite || 'Hiện trường Khách hàng',
-        deliveryDate: wt.handoverDate || '15/03/2026',
-        handoverDate: wt.handoverDate || '15/03/2026',
-        warrantyExpireDate: wt.warrantyExpireDate,
-        warrantyStatus: wt.warrantyStatus === 'OUT_OF_WARRANTY' ? 'EXPIRED' : 'ACTIVE',
-        supportTicketsCount: 1,
-        lotComponents: [
-          { partName: 'Bo mạch chính SMT', lotCode: 'LOT-2026-MIG', supplier: 'Meritronics VN', origin: 'Sản xuất tại Việt Nam' }
-        ],
-        processHistory: [
-          {
-            stepIndex: 1,
-            stepName: `Phiếu bảo hành ${wt.code}: ${wt.issueDescription}`,
-            timestamp: wt.receivedDate || '2026',
-            operator: wt.assignedEngineer,
-            lineName: 'Trung tâm Bảo hành MIG',
-            result: 'PASS',
-            notes: wt.solution || wt.technicalDiagnosis
-          }
-        ]
-      }));
-
-    return [...SAMPLE_SERIAL_DATABASE, ...dynamicFromAssets, ...dynamicFromTickets];
+    const dynamicFromAssets = assets
+      .map((asset) => traceRecordFromAsset(asset))
+      .filter((item): item is SerialTraceInfo => item != null);
+    const knownSerials = new Set(
+      [...SAMPLE_SERIAL_DATABASE, ...dynamicFromAssets].map((item) => safeText(item.serialNumber).toLowerCase())
+    );
+    const dynamicFromTickets = warrantyTickets
+      .map((ticket) => traceRecordFromWarranty(ticket))
+      .filter((item): item is SerialTraceInfo => item != null && !knownSerials.has(item.serialNumber.toLowerCase()));
+    return [...SAMPLE_SERIAL_DATABASE, ...dynamicFromAssets, ...dynamicFromTickets].filter((item) =>
+      safeText(item.serialNumber)
+    );
   }, [assets, warrantyTickets]);
 
   const [searchTerm, setSearchTerm] = useState(initialSerial || 'MIG-C8I-2025-0892');
@@ -105,8 +47,8 @@ export const SerialTraceModal: React.FC<SerialTraceModalProps> = ({
       setSearchTerm(targetSerial);
       const matched = mergedDatabase.find(
         (s) =>
-          s.serialNumber.toLowerCase() === targetSerial.toLowerCase() ||
-          (s.imei && s.imei.toLowerCase() === targetSerial.toLowerCase())
+          safeText(s.serialNumber).toLowerCase() === targetSerial.toLowerCase() ||
+          (s.imei && safeText(s.imei).toLowerCase() === targetSerial.toLowerCase())
       );
       if (matched) {
         setActiveRecord(matched);
@@ -133,7 +75,7 @@ export const SerialTraceModal: React.FC<SerialTraceModalProps> = ({
       return;
     }
     const found = mergedDatabase.find(
-      s => s.serialNumber.toLowerCase() === term || (s.imei && s.imei.toLowerCase() === term)
+      (s) => safeText(s.serialNumber).toLowerCase() === term || (s.imei && safeText(s.imei).toLowerCase() === term)
     );
     if (found) {
       setActiveRecord(found);

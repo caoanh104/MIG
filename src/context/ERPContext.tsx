@@ -435,9 +435,12 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
         const uidProfile = await getDoc(doc(db, 'erp_users', fbUser.uid));
         if (!cancelled) setIsProfileLinked(uidProfile.exists());
-      } catch {
-        // Không xác định được (mất mạng...) thì không cảnh báo nhầm
-        if (!cancelled) setIsProfileLinked(null);
+      } catch (error) {
+        const code = (error as { code?: string }).code || '';
+        const message = error instanceof Error ? error.message : String(error);
+        const denied = code.includes('permission-denied') || message.toLowerCase().includes('permission');
+        // Từ chối đọc erp_users nghĩa là tài khoản chưa được liên kết, không phải lỗi mạng.
+        if (!cancelled) setIsProfileLinked(denied ? false : null);
       }
     })();
     return () => {
