@@ -52,7 +52,9 @@ Tạo tài khoản thử trên Auth emulator. Gọi `accounts:signUp`, sau đó 
 - **Truy vấn của khách:** khách chưa đăng nhập chỉ được truy vấn kèm điều kiện mà rules chứng minh được. Ví dụ `erp_cms_posts` phải có `where('status', 'in', [...])`, nếu không cả truy vấn bị từ chối.
 - **Cổng khách hàng/đối tác:**
   - Tài khoản `accountKind: 'CUSTOMER'` không đồng bộ collection nội bộ trong `ERPContext`.
-  - Hồ sơ khách được tra **sau khi đăng nhập Firebase**, bằng `findPortalCustomerByEmail` (`src/lib/portalCustomer.ts`, truy vấn `viewerEmails array-contains`).
+  - Hồ sơ khách được tra **sau khi đăng nhập Firebase** (bằng đúng email người dùng gõ), qua `findPortalCustomerByEmail` (`src/lib/portalCustomer.ts`, truy vấn `viewerEmails array-contains`).
+  - Danh sách khách mẫu trong bộ nhớ chỉ được dùng làm dự phòng khi chạy emulator, **không bao giờ** trên production.
+  - Tạo tài khoản đăng nhập bằng `scripts/provision-login.ts`. Script từ chối xác minh tài khoản đã tồn tại mà chưa xác minh (có thể do người lạ tự đăng ký trước). `--reset-existing` xóa tài khoản đó rồi tạo lại với UID mới.
   - Hợp đồng và phiếu bảo hành được `PartnerPortal` truy vấn theo `viewerEmails`.
   - Hồ sơ cũ thiếu `viewerEmails` thì bổ sung bằng `scripts/backfill-portal-emails.ts` (mặc định chỉ xem trước, cần `--apply` mới ghi).
 - **`vite.config.ts`:**

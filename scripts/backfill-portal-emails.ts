@@ -84,20 +84,24 @@ async function main() {
       const data = docSnap.data();
       const customerId = typeof data.customerId === 'string' ? data.customerId : '';
       const label = String(data.partnerName || data.customerName || '');
-      const emails = byId.get(customerId) || byName.get(label) || emailsFromCustomer(data);
+      const nonEmpty = (list?: string[]) => (list && list.length > 0 ? list : undefined);
+      const fromCustomer =
+        nonEmpty(byId.get(customerId)) || nonEmpty(byName.get(label)) || emailsFromCustomer(data);
+      const current = Array.isArray(data.viewerEmails) ? data.viewerEmails.map(String) : [];
+      // Giữ email đã gắn tay trước đó, chỉ thêm email còn thiếu
+      const emails = Array.from(new Set([...fromCustomer, ...current]));
       if (emails.length === 0) {
         console.log(`Bỏ qua ${name}/${docSnap.id}: không tìm thấy email khách.`);
         continue;
       }
-      const current = Array.isArray(data.viewerEmails) ? data.viewerEmails.map(String) : [];
       const same =
         current.length === emails.length && emails.every((email) => current.includes(email));
-      if (same && data.customerEmail === emails[0]) continue;
+      if (same && (data.customerEmail || fromCustomer.length === 0)) continue;
       updates += 1;
       console.log(`${apply ? 'Ghi' : 'Sẽ ghi'} ${name}/${docSnap.id} -> ${emails.join(', ')}`);
       if (apply) {
         await docSnap.ref.set(
-          { viewerEmails: emails, customerEmail: emails[0] },
+          { viewerEmails: emails, customerEmail: data.customerEmail || fromCustomer[0] || emails[0] },
           { merge: true }
         );
       }

@@ -852,9 +852,12 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
     if (!existing) {
       // Khách hàng/đối tác: đăng nhập Firebase trước rồi mới tra hồ sơ trên Firestore.
-      // Khi chưa đăng nhập, danh sách `customers` trong bộ nhớ chỉ là dữ liệu mẫu nên
-      // khách thật mới thêm trên hệ thống sẽ không bao giờ khớp nếu chỉ tìm ở đó.
-      const authEmailForCustomer = (portalCustomer?.email || cleanInput).trim().toLowerCase();
+      // Khi chưa đăng nhập, danh sách `customers` trong bộ nhớ chỉ là dữ liệu mẫu (có trong
+      // bundle công khai), nên chỉ dùng làm dự phòng trên emulator, không bao giờ trên hệ thống thật.
+      const seedCustomer = emulatorLoginEnabled() ? portalCustomer : undefined;
+      // Luôn đăng nhập bằng đúng email người dùng gõ: email liên hệ (contacts) có tài khoản riêng,
+      // không mượn email chính của hồ sơ khách.
+      const authEmailForCustomer = cleanInput;
       if (!authEmailForCustomer.includes('@')) {
         recordFailedLoginAttempt();
         throw new Error('Tài khoản chưa được Quản trị viên cấp quyền trong danh mục nhân sự ERP!');
@@ -862,18 +865,14 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       try {
         await signInWithEmailPassword(authEmailForCustomer, pass);
       } catch {
-        if (!portalCustomer || !emulatorLoginEnabled()) {
+        if (!seedCustomer) {
           recordFailedLoginAttempt();
-          throw new Error(
-            portalCustomer
-              ? 'Email khách hàng đã có trên hồ sơ nhưng chưa có tài khoản đăng nhập. Trên máy local bật Auth emulator; trên hệ thống thật chạy scripts/provision-login.ts --customer.'
-              : 'Tài khoản chưa được Quản trị viên cấp quyền hoặc mật khẩu không đúng.'
-          );
+          throw new Error('Tài khoản chưa được Quản trị viên cấp quyền hoặc mật khẩu không đúng.');
         }
         await provisionEmulatorLogin({ email: authEmailForCustomer, password: pass });
         await signInWithEmailPassword(authEmailForCustomer, pass);
       }
-      const matchedCustomer = (await findPortalCustomerByEmail(authEmailForCustomer)) || portalCustomer;
+      const matchedCustomer = (await findPortalCustomerByEmail(authEmailForCustomer)) || seedCustomer;
       if (!matchedCustomer) {
         await signOutFirebase().catch(() => {});
         recordFailedLoginAttempt();
@@ -951,7 +950,9 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!matched) {
       const portalCustomer =
         (await findPortalCustomerByEmail(email)) ||
-        customers.find((customer) => customer.email.trim().toLowerCase() === email);
+        (emulatorLoginEnabled()
+          ? customers.find((customer) => customer.email.trim().toLowerCase() === email)
+          : undefined);
       if (portalCustomer) {
         resetBruteForceCounter();
         const portalAccount = buildPortalAccount(portalCustomer, email);
