@@ -71,6 +71,7 @@ import {
   subscribeErpCollection,
   subscribePublishedCmsPosts,
   saveErpDocument,
+  saveAuditLog,
   saveErpDocumentsBatch,
   commitErpWrites,
   deleteErpDocument,
@@ -554,14 +555,18 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       colName: string,
       seedItems: T[],
       setter: (items: T[]) => void,
-      adminOnlyCreate = false
+      adminOnlyCreate = false,
+      persistSeed = true
     ) => {
       return subscribeErpCollection<T>(colName, async (items) => {
         if (items.length === 0 && !seededFlagsRef.current[colName]) {
           seededFlagsRef.current[colName] = true;
           const normalizedSeeds = seedItems.map((it) => normalizeCollectionItemInMemory(colName, it));
           setter(normalizedSeeds);
-          if (!adminOnlyCreate || isCurrentAdmin) {
+          // Chỉ nhân sự nội bộ mới ghi seed. Khách/cổng không vào nhánh này.
+          // Nhật ký không seed lên server: rules bắt actorUid của người đang đăng nhập.
+          const staffSession = currentUser.accountKind !== 'CUSTOMER';
+          if (persistSeed && staffSession && (!adminOnlyCreate || isCurrentAdmin)) {
             saveErpDocumentsBatch(colName, normalizedSeeds).catch((err) => {
               console.warn(`Batch seed warning for ${colName}:`, err);
             });
@@ -607,7 +612,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       syncCollection('erp_sales_targets', INITIAL_SALES_TARGETS, setSalesTargets),
       syncCollection('erp_commissions', INITIAL_COMMISSIONS, setCommissions),
       syncCollection('erp_maintenance_schedules', INITIAL_MAINTENANCE_SCHEDULES, setMaintenanceSchedules),
-      syncCollection('erp_audit_logs', INITIAL_AUDIT_LOGS, setAuditLogs)
+      syncCollection('erp_audit_logs', INITIAL_AUDIT_LOGS, setAuditLogs, false, false)
     ];
 
     return () => {
@@ -740,7 +745,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
     setAuditLogs((prev) => [newLog, ...prev]);
     if (auth.currentUser) {
-      saveErpDocument('erp_audit_logs', newLog).catch((err) =>
+      saveAuditLog(newLog as unknown as { id: string } & Record<string, unknown>).catch((err) =>
         console.warn('Could not save audit log:', err)
       );
     }

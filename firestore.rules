@@ -308,19 +308,56 @@ service cloud.firestore {
     }
 
     function canWriteCms() {
-      return isSignedIn() && (
-        canPublishCms() ||
-        request.auth.token.get('departmentCode', '') == 'PHONG_KINH_DOANH' ||
-        (hasUidProfile() && (
-          uidProfile().get('departmentCode', '') == 'PHONG_KINH_DOANH' ||
-          uidProfile().get('role', '') == 'SUPREME_ADMIN'
-        )) ||
-        (hasLinkedProfile() && (
-          linkedProfile().get('departmentCode', '') == 'PHONG_KINH_DOANH' ||
-          linkedProfile().get('role', '') == 'SUPREME_ADMIN'
-        )) ||
-        emailIsVerified()
-      );
+      return isInternalStaff();
+    }
+
+    function paymentAmountUnchanged() {
+      return ('amount' in existing()) &&
+        ('amount' in incoming()) &&
+        incoming().amount == existing().amount;
+    }
+
+    function paymentConfirmLocked() {
+      return !incoming().diff(existing()).affectedKeys()
+          .hasAny(['accountingStatus', 'status', 'confirmedByAccountant', 'confirmedByAccounting', 'confirmedAt']) ||
+        isAccountingOrAdmin();
+    }
+
+    function isPublicWebsiteLead(docId) {
+      return request.auth == null &&
+        hasValidId(docId) &&
+        incoming().keys().hasOnly([
+          'id', 'code', 'title', 'customerId', 'customerName', 'companyName',
+          'contactPerson', 'phone', 'email', 'taxId', 'productInterest',
+          'estimatedValue', 'stage', 'assignedTo', 'notes', 'leadSource',
+          'entity', 'updatedAt'
+        ]) &&
+        incoming().stage == 'NEW' &&
+        incoming().leadSource == 'Website Công Khai MIG' &&
+        incoming().entity == 'MIG' &&
+        incoming().customerName is string &&
+        incoming().customerName.size() > 0 &&
+        incoming().customerName.size() <= 300 &&
+        incoming().contactPerson is string &&
+        incoming().contactPerson.size() <= 200 &&
+        incoming().phone is string &&
+        incoming().phone.size() <= 50 &&
+        incoming().email is string &&
+        incoming().email.size() <= 200 &&
+        incoming().title is string &&
+        incoming().title.size() <= 500 &&
+        incoming().notes is string &&
+        incoming().notes.size() <= 2000 &&
+        incoming().productInterest is string &&
+        incoming().productInterest.size() <= 300 &&
+        incoming().taxId is string &&
+        incoming().taxId.size() <= 64 &&
+        incoming().code is string &&
+        incoming().code.size() <= 64 &&
+        incoming().companyName is string &&
+        incoming().companyName.size() <= 300 &&
+        'estimatedValue' in incoming() &&
+        isValidNonNegNumber('estimatedValue');
     }
 
     function canDecideApproval() {
@@ -407,7 +444,7 @@ service cloud.firestore {
     match /erp_signing_secrets/{docId} {
       allow get: if isInternalStaff();
       allow list: if isAdmin();
-      allow create, update: if isSignedIn() && hasValidId(docId) &&
+      allow create, update: if isInternalStaff() && hasValidId(docId) &&
         isValidBoundedString('token', 256) &&
         isValidBoundedString('docId', 128) &&
         isValidBoundedString('docType', 64) &&
@@ -434,7 +471,7 @@ service cloud.firestore {
     match /erp_signing_tokens/{tokenId} {
       allow get: if resource.data.status == 'ACTIVE' || isInternalStaff();
       allow list: if isAdmin();
-      allow create: if isSignedIn() && hasValidId(tokenId) &&
+      allow create: if isInternalStaff() && hasValidId(tokenId) &&
         tokenId.size() >= 16 &&
         isValidBoundedString('docId', 128) &&
         isValidBoundedString('docType', 64) &&
@@ -488,7 +525,7 @@ service cloud.firestore {
     // Collection: erp_login_logs
     match /erp_login_logs/{docId} {
       allow read: if isInternalStaff();
-      allow create: if isSignedIn() && hasValidId(docId) &&
+      allow create: if isInternalStaff() && hasValidId(docId) &&
         isValidBoundedString('email', 200) &&
         isValidBoundedString('userName', 200);
       allow update: if isAdmin() && hasValidId(docId) && idUnchanged();
@@ -498,11 +535,11 @@ service cloud.firestore {
     // Collection: erp_customers
     match /erp_customers/{docId} {
       allow read: if isInternalStaff() || portalOwns(resource.data);
-      allow create: if isSignedIn() && hasValidId(docId) &&
+      allow create: if isInternalStaff() && hasValidId(docId) &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('name', 300) &&
         isValidBoundedString('taxId', 64);
-      allow update: if isSignedIn() && hasValidId(docId) && idUnchanged() &&
+      allow update: if isInternalStaff() && hasValidId(docId) && idUnchanged() &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('name', 300) &&
         isValidBoundedString('taxId', 64);
@@ -512,7 +549,7 @@ service cloud.firestore {
     // Collection: erp_quotes (No public get; external signing validated via erp_signing_tokens; Party B requires canUserSignSeal)
     match /erp_quotes/{docId} {
       allow read: if isInternalStaff();
-      allow create: if isSignedIn() && hasValidId(docId) &&
+      allow create: if isInternalStaff() && hasValidId(docId) &&
         !('signToken' in incoming()) &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('customerName', 300) &&
@@ -526,7 +563,7 @@ service cloud.firestore {
         isValidNonNegNumber('subtotal') &&
         isValidNonNegNumber('taxAmount') &&
         isValidNonNegNumber('totalAmount') &&
-        ((isSignedIn() && !('signToken' in incoming()) && isPartyBSignatureAllowedOnUpdate()) ||
+        ((isInternalStaff() && !('signToken' in incoming()) && isPartyBSignatureAllowedOnUpdate()) ||
          (isValidExternalPartyASignUpdate(docId) && incoming().totalAmount == existing().totalAmount));
       allow delete: if isAdmin();
     }
@@ -534,7 +571,7 @@ service cloud.firestore {
     // Collection: erp_contracts (No public get; paidAmount locked to Accounting/Admin; Party B requires canUserSignSeal)
     match /erp_contracts/{docId} {
       allow read: if isInternalStaff() || portalOwns(resource.data);
-      allow create: if isSignedIn() && hasValidId(docId) &&
+      allow create: if isInternalStaff() && hasValidId(docId) &&
         !('signToken' in incoming()) &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('customerName', 300) &&
@@ -553,7 +590,7 @@ service cloud.firestore {
         isValidNonNegNumber('totalValue') &&
         isValidNonNegNumber('paidAmount') &&
         isValidNonNegNumber('remainingAmount') &&
-        ((isSignedIn() &&
+        ((isInternalStaff() &&
           !('signToken' in incoming()) &&
           isPartyBSignatureAllowedOnUpdate() &&
           (!incoming().diff(existing()).affectedKeys().hasAny(['paidAmount']) ||
@@ -568,10 +605,10 @@ service cloud.firestore {
     // Collection: erp_annexes
     match /erp_annexes/{docId} {
       allow read: if isInternalStaff();
-      allow create: if isSignedIn() && hasValidId(docId) &&
+      allow create: if isInternalStaff() && hasValidId(docId) &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('parentContractId', 128);
-      allow update: if isSignedIn() && hasValidId(docId) && idUnchanged() &&
+      allow update: if isInternalStaff() && hasValidId(docId) && idUnchanged() &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('parentContractId', 128);
       allow delete: if isAdmin();
@@ -589,23 +626,23 @@ service cloud.firestore {
 
     match /erp_acceptances/{docId} {
       allow read: if isInternalStaff() || portalOwns(resource.data);
-      allow create: if isSignedIn() && hasValidId(docId) &&
+      allow create: if isInternalStaff() && hasValidId(docId) &&
         isValidBoundedString('code', 64) &&
         isValidNonNegNumber('acceptedValue');
       allow update: if hasValidId(docId) && idUnchanged() &&
         isValidBoundedString('code', 64) &&
         isValidNonNegNumber('acceptedValue') &&
-        (isSignedIn() || isValidAcceptancePartyAUpdate(docId));
+        (isInternalStaff() || isValidAcceptancePartyAUpdate(docId));
       allow delete: if isAdmin();
     }
 
     // Collection: erp_payment_requests
     match /erp_payment_requests/{docId} {
       allow read: if isInternalStaff();
-      allow create: if isSignedIn() && hasValidId(docId) &&
+      allow create: if isInternalStaff() && hasValidId(docId) &&
         isValidBoundedString('code', 64) &&
         isValidNonNegNumber('requestedAmount');
-      allow update: if isSignedIn() && hasValidId(docId) && idUnchanged() &&
+      allow update: if isInternalStaff() && hasValidId(docId) && idUnchanged() &&
         isValidBoundedString('code', 64) &&
         isValidNonNegNumber('requestedAmount');
       allow delete: if isAdmin();
@@ -614,12 +651,12 @@ service cloud.firestore {
     // Collection: erp_liquidations
     match /erp_liquidations/{docId} {
       allow read: if isInternalStaff();
-      allow create: if isSignedIn() && hasValidId(docId) &&
+      allow create: if isInternalStaff() && hasValidId(docId) &&
         isValidBoundedString('code', 64) &&
         isValidNonNegNumber('totalContractValue') &&
         isValidNonNegNumber('totalPaidAmount') &&
         isValidNonNegNumber('remainingObligation');
-      allow update: if isSignedIn() && hasValidId(docId) && idUnchanged() &&
+      allow update: if isInternalStaff() && hasValidId(docId) && idUnchanged() &&
         isValidBoundedString('code', 64) &&
         isValidNonNegNumber('totalContractValue') &&
         isValidNonNegNumber('totalPaidAmount') &&
@@ -630,31 +667,31 @@ service cloud.firestore {
     // Collection: erp_payments (Confirming cash requires Accounting/Admin)
     match /erp_payments/{docId} {
       allow read: if isInternalStaff();
-      allow create: if isSignedIn() && hasValidId(docId) &&
+      allow create: if isInternalStaff() && hasValidId(docId) &&
         isValidBoundedString('receiptCode', 64) &&
         isValidNonNegNumber('amount') &&
+        (!('status' in incoming()) || incoming().status != 'CONFIRMED' || isAccountingOrAdmin()) &&
         (!('accountingStatus' in incoming()) ||
           incoming().accountingStatus != 'CONFIRMED_BY_ACCOUNTING' ||
           isAccountingOrAdmin());
-      allow update: if isSignedIn() && hasValidId(docId) && idUnchanged() &&
+      allow update: if isInternalStaff() && hasValidId(docId) && idUnchanged() &&
         isValidBoundedString('receiptCode', 64) &&
         isValidNonNegNumber('amount') &&
-        (!incoming().diff(existing()).affectedKeys().hasAny(['accountingStatus', 'status']) ||
-          incoming().accountingStatus != 'CONFIRMED_BY_ACCOUNTING' ||
-          isAccountingOrAdmin());
+        paymentAmountUnchanged() &&
+        paymentConfirmLocked();
       allow delete: if isAdmin();
     }
 
     // Collection: erp_assets (No public get; QR verification served via erp_signing_tokens)
     match /erp_assets/{docId} {
       allow read: if isInternalStaff();
-      allow create: if isSignedIn() && hasValidId(docId) &&
+      allow create: if isInternalStaff() && hasValidId(docId) &&
         !('verifyToken' in incoming()) &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('name', 300) &&
         isValidNonNegNumber('purchasePrice') &&
         isValidNonNegNumber('currentBookValue');
-      allow update: if isSignedIn() && hasValidId(docId) && idUnchanged() &&
+      allow update: if isInternalStaff() && hasValidId(docId) && idUnchanged() &&
         !('verifyToken' in incoming()) &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('name', 300) &&
@@ -663,16 +700,17 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
-    // Collection: erp_leads (Allow public lead submission via QuoteRequestModal)
+    // Collection: erp_leads (public website quote form only, strict whitelist; staff otherwise)
     match /erp_leads/{docId} {
       allow read: if isInternalStaff();
-      allow create: if hasValidId(docId) &&
-        isValidBoundedString('companyName', 300) &&
-        isValidBoundedString('contactPerson', 200) &&
-        isValidBoundedString('phone', 50) &&
-        isValidBoundedString('email', 200) &&
-        isValidNonNegNumber('estimatedValue');
-      allow update: if isSignedIn() && hasValidId(docId) && idUnchanged() &&
+      allow create: if isPublicWebsiteLead(docId) ||
+        (isInternalStaff() && hasValidId(docId) &&
+          isValidBoundedString('companyName', 300) &&
+          isValidBoundedString('contactPerson', 200) &&
+          isValidBoundedString('phone', 50) &&
+          isValidBoundedString('email', 200) &&
+          isValidNonNegNumber('estimatedValue'));
+      allow update: if isInternalStaff() && hasValidId(docId) && idUnchanged() &&
         isValidBoundedString('companyName', 300) &&
         isValidBoundedString('contactPerson', 200) &&
         isValidNonNegNumber('estimatedValue');
@@ -682,10 +720,10 @@ service cloud.firestore {
     // Collection: erp_sales_activities
     match /erp_sales_activities/{docId} {
       allow read: if isInternalStaff();
-      allow create: if isSignedIn() && hasValidId(docId) &&
+      allow create: if isInternalStaff() && hasValidId(docId) &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('title', 300);
-      allow update: if isSignedIn() && hasValidId(docId) && idUnchanged() &&
+      allow update: if isInternalStaff() && hasValidId(docId) && idUnchanged() &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('title', 300);
       allow delete: if isAdmin();
@@ -694,11 +732,11 @@ service cloud.firestore {
     // Collection: erp_price_policies
     match /erp_price_policies/{docId} {
       allow read: if isInternalStaff();
-      allow create: if isSignedIn() && hasValidId(docId) &&
+      allow create: if isInternalStaff() && hasValidId(docId) &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('productName', 300) &&
         isValidNonNegNumber('basePrice');
-      allow update: if isSignedIn() && hasValidId(docId) && idUnchanged() &&
+      allow update: if isInternalStaff() && hasValidId(docId) && idUnchanged() &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('productName', 300) &&
         isValidNonNegNumber('basePrice');
@@ -708,10 +746,10 @@ service cloud.firestore {
     // Collection: erp_site_surveys
     match /erp_site_surveys/{docId} {
       allow read: if isInternalStaff();
-      allow create: if isSignedIn() && hasValidId(docId) &&
+      allow create: if isInternalStaff() && hasValidId(docId) &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('customerName', 300);
-      allow update: if isSignedIn() && hasValidId(docId) && idUnchanged() &&
+      allow update: if isInternalStaff() && hasValidId(docId) && idUnchanged() &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('customerName', 300);
       allow delete: if isAdmin();
@@ -720,10 +758,10 @@ service cloud.firestore {
     // Collection: erp_deployment_handovers
     match /erp_deployment_handovers/{docId} {
       allow read: if isInternalStaff();
-      allow create: if isSignedIn() && hasValidId(docId) &&
+      allow create: if isInternalStaff() && hasValidId(docId) &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('customerName', 300);
-      allow update: if isSignedIn() && hasValidId(docId) && idUnchanged() &&
+      allow update: if isInternalStaff() && hasValidId(docId) && idUnchanged() &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('customerName', 300);
       allow delete: if isAdmin();
@@ -732,10 +770,10 @@ service cloud.firestore {
     // Collection: erp_customer_care
     match /erp_customer_care/{docId} {
       allow read: if isInternalStaff();
-      allow create: if isSignedIn() && hasValidId(docId) &&
+      allow create: if isInternalStaff() && hasValidId(docId) &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('customerName', 300);
-      allow update: if isSignedIn() && hasValidId(docId) && idUnchanged() &&
+      allow update: if isInternalStaff() && hasValidId(docId) && idUnchanged() &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('customerName', 300);
       allow delete: if isAdmin();
@@ -744,10 +782,10 @@ service cloud.firestore {
     // Collection: erp_sales_targets
     match /erp_sales_targets/{docId} {
       allow read: if isInternalStaff();
-      allow create: if isSignedIn() && hasValidId(docId) &&
+      allow create: if isInternalStaff() && hasValidId(docId) &&
         isValidBoundedString('periodLabel', 100) &&
         isValidNonNegNumber('targetRevenue');
-      allow update: if isSignedIn() && hasValidId(docId) && idUnchanged() &&
+      allow update: if isInternalStaff() && hasValidId(docId) && idUnchanged() &&
         isValidBoundedString('periodLabel', 100) &&
         isValidNonNegNumber('targetRevenue');
       allow delete: if isAdmin();
@@ -756,10 +794,10 @@ service cloud.firestore {
     // Collection: erp_commissions
     match /erp_commissions/{docId} {
       allow read: if isInternalStaff();
-      allow create: if isSignedIn() && hasValidId(docId) &&
+      allow create: if isInternalStaff() && hasValidId(docId) &&
         isValidBoundedString('code', 64) &&
         isValidNonNegNumber('commissionAmount');
-      allow update: if isSignedIn() && hasValidId(docId) && idUnchanged() &&
+      allow update: if isInternalStaff() && hasValidId(docId) && idUnchanged() &&
         isValidBoundedString('code', 64) &&
         isValidNonNegNumber('commissionAmount');
       allow delete: if isAdmin();
@@ -768,33 +806,35 @@ service cloud.firestore {
     // Collection: erp_maintenance_schedules
     match /erp_maintenance_schedules/{docId} {
       allow read: if isInternalStaff();
-      allow create: if isSignedIn() && hasValidId(docId) &&
+      allow create: if isInternalStaff() && hasValidId(docId) &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('customerName', 300);
-      allow update: if isSignedIn() && hasValidId(docId) && idUnchanged() &&
+      allow update: if isInternalStaff() && hasValidId(docId) && idUnchanged() &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('customerName', 300);
       allow delete: if isAdmin();
     }
 
-    // Collection: erp_audit_logs
+    // Collection: erp_audit_logs (append-only; actor and time come from Auth, not the form)
     match /erp_audit_logs/{docId} {
       allow read: if isInternalStaff();
-      allow create: if isSignedIn() && hasValidId(docId) &&
+      allow create: if isInternalStaff() && hasValidId(docId) &&
+        incoming().actorUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
         isValidBoundedString('targetCode', 128) &&
         isValidBoundedString('summary', 2000);
-      allow update: if isAdmin() && hasValidId(docId) && idUnchanged();
+      allow update: if false;
       allow delete: if isAdmin();
     }
 
     // Collection: erp_employees
     match /erp_employees/{docId} {
       allow read: if isInternalStaff();
-      allow create: if isSignedIn() && hasValidId(docId) &&
+      allow create: if isInternalStaff() && hasValidId(docId) &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('fullName', 200) &&
         isValidNonNegNumber('baseSalary');
-      allow update: if isSignedIn() && hasValidId(docId) && idUnchanged() &&
+      allow update: if isInternalStaff() && hasValidId(docId) && idUnchanged() &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('fullName', 200) &&
         isValidNonNegNumber('baseSalary');
@@ -804,11 +844,11 @@ service cloud.firestore {
     // Collection: erp_projects
     match /erp_projects/{docId} {
       allow read: if isInternalStaff();
-      allow create: if isSignedIn() && hasValidId(docId) &&
+      allow create: if isInternalStaff() && hasValidId(docId) &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('name', 300) &&
         isValidNonNegNumber('budget');
-      allow update: if isSignedIn() && hasValidId(docId) && idUnchanged() &&
+      allow update: if isInternalStaff() && hasValidId(docId) && idUnchanged() &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('name', 300) &&
         isValidNonNegNumber('budget');
@@ -818,12 +858,12 @@ service cloud.firestore {
     // Collection: erp_inventory
     match /erp_inventory/{docId} {
       allow read: if isInternalStaff();
-      allow create: if isSignedIn() && hasValidId(docId) &&
+      allow create: if isInternalStaff() && hasValidId(docId) &&
         isValidBoundedString('sku', 64) &&
         isValidBoundedString('name', 300) &&
         isValidNonNegNumber('stockQty') &&
         isValidNonNegNumber('unitPrice');
-      allow update: if isSignedIn() && hasValidId(docId) && idUnchanged() &&
+      allow update: if isInternalStaff() && hasValidId(docId) && idUnchanged() &&
         isValidBoundedString('sku', 64) &&
         isValidBoundedString('name', 300) &&
         isValidNonNegNumber('stockQty') &&
@@ -834,12 +874,12 @@ service cloud.firestore {
     // Collection: erp_warranty_tickets
     match /erp_warranty_tickets/{docId} {
       allow get, list: if isInternalStaff() || portalOwns(resource.data);
-      allow create: if hasValidId(docId) &&
+      allow create: if isInternalStaff() && hasValidId(docId) &&
         isValidBoundedString('ticketCode', 64) &&
         isValidBoundedString('serialNumber', 100) &&
         isValidBoundedString('customerName', 300) &&
         isValidBoundedString('issueDescription', 2000);
-      allow update: if isSignedIn() && hasValidId(docId) && idUnchanged() &&
+      allow update: if isInternalStaff() && hasValidId(docId) && idUnchanged() &&
         isValidBoundedString('ticketCode', 64) &&
         isValidBoundedString('serialNumber', 100) &&
         isValidBoundedString('customerName', 300);
@@ -849,10 +889,10 @@ service cloud.firestore {
     // Collection: erp_finance_entries
     match /erp_finance_entries/{docId} {
       allow read: if isInternalStaff();
-      allow create: if isSignedIn() && hasValidId(docId) &&
+      allow create: if isInternalStaff() && hasValidId(docId) &&
         isValidBoundedString('entryCode', 64) &&
         isValidNonNegNumber('amount');
-      allow update: if isSignedIn() && hasValidId(docId) && idUnchanged() &&
+      allow update: if isInternalStaff() && hasValidId(docId) && idUnchanged() &&
         isValidBoundedString('entryCode', 64) &&
         isValidNonNegNumber('amount');
       allow delete: if isAdmin();
@@ -861,10 +901,10 @@ service cloud.firestore {
     // Collection: erp_approvals (staff submit; only approvers change the decision)
     match /erp_approvals/{docId} {
       allow read: if isInternalStaff();
-      allow create: if isSignedIn() && hasValidId(docId) &&
+      allow create: if isInternalStaff() && hasValidId(docId) &&
         isValidBoundedString('title', 300) &&
         incoming().status == 'Chờ phê duyệt';
-      allow update: if isSignedIn() && hasValidId(docId) && idUnchanged() &&
+      allow update: if isInternalStaff() && hasValidId(docId) && idUnchanged() &&
         isValidBoundedString('title', 300) &&
         isValidBoundedString('status', 64) &&
         (incoming().status == existing().status || canDecideApproval());
