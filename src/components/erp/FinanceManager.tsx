@@ -3,6 +3,7 @@ import { useERP } from '../../context/ERPContext';
 import { ERPPayment, ERPExpense } from '../../types/erp';
 import { LegalEntityId } from '../../types/mig';
 import { FINANCIAL_DATA, LEGAL_ENTITIES } from '../../data/migData';
+import { DemoDataBanner } from '../common/DemoDataBanner';
 import { COMPANY_CONFIG, numberToVietnameseWords } from '../../config/company';
 import { buildApprovalRequest } from '../../utils/approvals';
 import {
@@ -374,6 +375,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
         {/* TAB 3: AUDITED FINANCIAL STATEMENTS 2023-2025 */}
         {activeTab === 'audited' && (
           <div className="space-y-5">
+            <DemoDataBanner />
             {(['MIG', 'MVN', 'MSG'] as const).map((entityKey) => {
               const data = FINANCIAL_DATA[entityKey];
               const entityObj = LEGAL_ENTITIES.find((e) => e.id === entityKey);
