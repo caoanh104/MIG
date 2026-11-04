@@ -95,6 +95,15 @@ async function main() {
 
   await testEnv.withSecurityRulesDisabled(async (ctx) => {
     const db = ctx.firestore();
+    // Canonical ACL fixtures (admin-managed real documents; never rely on menu hiding).
+    await setDoc(doc(db, 'erp_departments', 'dept-perm-kd'), {
+      id:'dept-perm-kd',code:'PHONG_KINH_DOANH',name:'Kinh doanh',
+      allowedSubsystems:['01_DIEU_HANH','KD08','05_BAO_GIA_HOP_DONG']
+    });
+    await setDoc(doc(db, 'erp_departments', 'dept-perm-tckt'), {
+      id:'dept-perm-tckt',code:'PHONG_TAI_CHINH_KE_TOAN',name:'Ke toan',
+      allowedSubsystems:['01_DIEU_HANH','15_TAI_CHINH','KD08']
+    });
     await setDoc(doc(db, 'erp_users', 'staff-1'), {
       id: 'staff-1',
       fullName: 'Nhan vien',
@@ -683,6 +692,9 @@ async function main() {
     if (name === 'erp_employees') {
       await expectDeny('sales cannot read payroll directory', getDoc(doc(staff, name, 'probe-1')));
       await expectAllow('finance clerk can read payroll directory', getDoc(doc(accounting, name, 'probe-1')));
+    } else if (name === 'erp_finance_entries' || name === 'erp_inventory') {
+      // A valid internal login is not, by itself, a grant to money or stock.
+      await expectDeny(`sales without module cannot read ${name}`, getDoc(doc(staff, name, 'probe-1')));
     } else {
       await expectAllow(
         `linked staff can read ${name}`,
