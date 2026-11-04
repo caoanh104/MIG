@@ -1,0 +1,43 @@
+{
+  "version": "2026-11-05",
+  "language": "vi-VN",
+  "voice": "vi-VN-HoaiMyNeural",
+  "source": "MIG source modules + Grok tutorial style; narrative is a reconstructed example",
+  "scripts": {
+    "01": [
+      "Kính chào Ban Giám đốc. Đây là video hướng dẫn số một của nền tảng MIG Enterprise.",
+      "Ở phân hệ Điều hành và Tổng quan, lãnh đạo theo dõi chỉ số tổng hợp và công việc cần xử lý theo từng nhóm.",
+      "Chọn thẻ thông tin để xem chi tiết doanh số, tiến độ, chất lượng và các hồ sơ liên quan.",
+      "Tại phân hệ Công việc và Phê duyệt, kiểm tra người trình, nội dung và thời hạn trước khi đưa ra quyết định.",
+      "Mỗi quyết định được xử lý theo quyền tài khoản. Ưu tiên hồ sơ quá hạn và các cảnh báo cần phối hợp."
+    ],
+    "02": [
+      "Video số hai dành cho phòng Kinh doanh, giới thiệu quản lý khách hàng và cơ hội trong MIG.",
+      "Tiếp nhận liên hệ, kiểm tra thông tin khách hàng, ghi nhận nhu cầu và phân công người phụ trách.",
+      "Mỗi cơ hội có giai đoạn, giá trị dự kiến và kế hoạch hành động; không để lịch chăm sóc bị bỏ quên.",
+      "Cập nhật kết quả từng lần trao đổi. Trưởng phòng theo dõi tiến độ theo quyền được cấp.",
+      "Khi đủ thông tin, chuyển sang khảo sát, phương án kỹ thuật và báo giá. Đây là dữ liệu minh họa."
+    ],
+    "03": [
+      "Video số ba hướng dẫn quy trình báo giá, hợp đồng và trình phê duyệt theo hạn mức.",
+      "Nhân viên lập báo giá, kiểm tra chi phí, điều kiện thương mại và lưu đúng phiên bản.",
+      "Hệ thống chuyển hồ sơ lên cấp duyệt phù hợp với hạn mức đã cấu hình cho pháp nhân.",
+      "Người phê duyệt kiểm tra tờ trình, quyết định hoặc trả lại có lý do; không tự duyệt đề xuất của mình.",
+      "Sau khi được phê duyệt, hồ sơ liên kết với hợp đồng và kế hoạch thực hiện, giúp giảm bỏ sót bàn giao."
+    ],
+    "05": [
+      "Video số năm giới thiệu sự phối hợp giữa kho, sản xuất và quản lý chất lượng.",
+      "Bộ phận Kho theo dõi mã vật tư, lô hàng, vị trí lưu và nhu cầu cung ứng cho sản xuất.",
+      "Trên quy trình M E S, các công đoạn được ghi nhận theo lô và số sê ri, từ đầu vào đến thành phẩm.",
+      "Bộ phận Q A, Q C kiểm tra lỗi và kết quả công đoạn; sai lệch cần được xử lý theo quy trình.",
+      "Nhờ truy xuất nguồn gốc, nhóm liên quan tìm lại được lịch sử vật tư, sản xuất và chất lượng."
+    ],
+    "08": [
+      "Video số tám giới thiệu quản lý bảo hành, chăm sóc khách hàng và hỗ trợ kỹ thuật.",
+      "Khi có yêu cầu, nhân viên tiếp nhận phiếu, tra cứu thiết bị theo số sê ri và kiểm tra điều kiện bảo hành.",
+      "Phân công người xử lý, cập nhật tình trạng, ghi nhận kết quả và thời gian phản hồi theo S L A.",
+      "Tệp đính kèm và dữ liệu khách hàng chỉ được truy cập theo quyền hợp lệ của tài khoản và pháp nhân.",
+      "Kết thúc, lưu lịch sử xử lý để thuận tiện đối soát, đánh giá chất lượng dịch vụ và hỗ trợ lần sau."
+    ]
+  }
+}
