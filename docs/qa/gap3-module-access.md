@@ -150,3 +150,23 @@ Không tính cache/reuse của Rules Engine. Kết quả emulator chứng minh d
 ### Hành động trước merge / rollback
 
 Owner xác nhận ngoại lệ liên phòng Sales/Finance/MES, quyền KTT xác nhận qua claim, 9 cấu hình department canonical, kết quả UAT và tên nhân sự được gán trong hệ thống. Nếu owner duyệt, operator áp dụng **chỉ Firestore named DB MIG** bằng Rules API operator script; lưu ruleset/release cũ, đợi khoảng bốn phút, đối chiếu release live, rollback đúng release trước đó bằng script nếu không đạt. Tuyệt đối không dùng `firebase deploy --only firestore:rules` trong project dùng chung.
+
+
+## 10. Gap3 — chặn Auth claim cash stale và quyền tự nâng cấp (05/11)
+
+**Lý do:** `paymentCanConfirmWithActor` trước đây OR trực tiếp `request.auth.token.financeDuty`, `departmentCode`, `canConfirmAccountingCash` với `claimLive()`. Một nhân viên ACTIVE bị hạ quyền nhưng còn ID token cũ có thể ghi `status/accountingStatus` vào phiếu thu đang chờ. Trên `main@7bf9672`, `isSelfUserProfileUpdate` cũng **thiếu** `fieldLocked('canConfirmAccountingCash')`, trong khi trigger `syncErpUserAccess` đồng bộ trường này vào Auth claims. **Đây là lỗ hổng quan sát bằng mã/test trên Emulator, không phải bằng chứng dữ liệu Production bị xâm nhập.**
+
+**Bằng chứng RED trước sửa:**
+- [CI #41917669764](https://github.com/caoanh104/MIG/actions/runs/41917669764), commit `62a0a54c`: **59/64**, 5 FAIL, bao gồm token KTT/BGĐ stale của HR, token cash flag stale, email-linked HR stale. Test G3-058 lúc đó phụ thuộc dữ liệu đã bị test âm thay đổi nên không dùng làm bằng chứng.
+- [CI #41918185718](https://github.com/caoanh104/MIG/actions/runs/41918185718), commit `e5ffffe4`: **60/67**, 7 FAIL. Cải tiến tách từng phép thử xác nhận tiền qua `resetCashReceipt()`. Bổ sung G3-065 tự ghi quyền `canConfirmAccountingCash` (ALLOW trái mong đợi); G3-066 quyền ủy quyền được lưu server cần ALLOW; G3-067 quyền đã thu hồi nhưng token cũ còn cache phải DENY.
+- [Continuous QA #41918185787](https://github.com/caoanh104/MIG/actions/runs/41918185787) **SUCCESS** ở commit RED `e5ffffe4`, chứng minh kiểm thử hồi quy hiện có chưa phủ 7 ca mới.
+
+**Bản vá (chỉ Draft PR này):** `paymentCanConfirmWithActor` dùng `admin || cashProfile(actor) || actor.canConfirmAccountingCash===true` **trên hồ sơ ACTIVE được nạp qua UID/email verified**, bỏ hoàn toàn token-only grant ở Payment. Thêm `fieldLocked('canConfirmAccountingCash')` vào self-update để không thể tự nâng quyền. `canConfirmAccountingCash` của nhân viên được ủy quyền hợp lệ phải có trong persisted `erp_users` (trigger `syncErpUserAccess` đã dựa trên trường này). Không đổi `canConfirmCash()` ở các collection khác trong lượt này.
+
+**Lookup mỗi request:** nhánh email-linked trên Payment vẫn `isAdmin` admins exists=1 + uid exists=1 + email index exists+get=2 + linked profile index+profile get=2 = **6**; không còn `claimLive()` phụ, so với trần cũ 7. UID thường **3**, token admin không khớp profile có thể tăng thành **5**, đều ≤7. `fieldLocked` so sánh trên dữ liệu request/resource, **0** lookup tăng thêm.
+
+**Chặn merge/deploy:**
+- Cần đối soát tài khoản trước đây được cấp `canConfirmAccountingCash` **chỉ qua Auth claim** nhưng chưa mirror vào `erp_users`. Các tài khoản đó có thể mất quyền xác nhận trên server sau khi áp dụng, đây là thay đổi bảo mật chủ đích cần owner duyệt.
+- Hiển thị nút trên UI có thể còn dựa trên token stale tới khi đồng bộ, song backend từ chối; cần staging UAT với KTT/BGĐ, staff ủy quyền, revoke/lock và phản hồi lỗi.
+- Riêng **[Draft PR #52](https://github.com/caoanh104/MIG/pull/52)** tách một dòng `fieldLocked` thành hotfix từ `main` vì rủi ro hiện tại độc lập với Gap3. Nếu #52 được owner duyệt/merge trước, PR #50 vẫn cần merge `main` vào nhánh và chạy CI lại để không trùng bản vá.
+- Không áp dụng rules lên project dùng chung tự động; chỉ operator dùng release của **named MIG DB** sau phê duyệt; lưu release cũ, rollback bằng operator script, đợi đồng bộ rồi smoke; không ghi Production trong các test.
