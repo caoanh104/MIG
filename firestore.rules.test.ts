@@ -2083,6 +2083,133 @@ async function main() {
     })
   );
 
+  const lockedMail = testEnv.authenticatedContext('locked-mail', {
+    email: 'locked.mail@mig.com.vn',
+    email_verified: true,
+  }).firestore();
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const setup = ctx.firestore();
+    await setDoc(doc(setup, 'erp_users', 'usr-locked-mail'), {
+      id: 'usr-locked-mail',
+      email: 'locked.mail@mig.com.vn',
+      departmentCode: 'PHONG_KINH_DOANH',
+      role: 'STAFF',
+      entity: 'MIG',
+      status: 'LOCKED',
+    });
+    await setDoc(doc(setup, 'erp_user_by_email', 'locked.mail@mig.com.vn'), {
+      profileId: 'usr-locked-mail',
+      email: 'locked.mail@mig.com.vn',
+    });
+    await setDoc(doc(setup, 'erp_approvals', 'apr-locked-edit'), {
+      ...lowFeas,
+      id: 'apr-locked-edit',
+      requesterUid: 'usr-locked-mail',
+      createdByUid: 'locked-mail',
+    });
+    await setDoc(doc(setup, 'erp_approvals', 'apr-locked-rework'), {
+      ...lowFeas,
+      id: 'apr-locked-rework',
+      status: 'Từ chối',
+      reworkCount: 0,
+      requesterUid: 'usr-locked-mail',
+      createdByUid: 'locked-mail',
+    });
+    await setDoc(doc(setup, 'erp_execution_plans', 'plan-locked'), {
+      ...plan,
+      id: 'plan-locked',
+      status: 'DRAFT',
+      requesterUid: 'locked-mail',
+      createdByUid: 'locked-mail',
+    });
+  });
+  await expectDeny(
+    'locked email-linked requester cannot edit a pending approval',
+    updateDoc(doc(lockedMail, 'erp_approvals', 'apr-locked-edit'), { brief: 'Sua khi bi khoa' })
+  );
+  await expectDeny(
+    'locked email-linked requester cannot resubmit',
+    updateDoc(doc(lockedMail, 'erp_approvals', 'apr-locked-rework'), {
+      status: 'Chờ phê duyệt',
+      reworkCount: 1,
+      brief: 'Trinh lai khi bi khoa',
+    })
+  );
+  await expectDeny(
+    'locked email-linked requester cannot move a plan to pending',
+    updateDoc(doc(lockedMail, 'erp_execution_plans', 'plan-locked'), { status: 'PENDING' })
+  );
+
+  await expectAllow(
+    'board lowers the MIG threshold to 100M',
+    updateDoc(doc(executive, 'erp_settings', 'sales-approval-MIG'), { amountThresholdVnd: 100000000 })
+  );
+  await expectDeny(
+    '150M create on the department route is denied after the threshold drop',
+    setDoc(doc(staff, 'erp_approvals', 'apr-below-lowered'), {
+      ...lowFeas,
+      id: 'apr-below-lowered',
+      amountVnd: 150000000,
+      orderType: 'SAN_PHAM_MOI',
+      routeTo: 'TRUONG_PHONG_KD',
+    })
+  );
+  await expectAllow(
+    '90M create on the department route stays allowed under a 100M threshold',
+    setDoc(doc(staff, 'erp_approvals', 'apr-under-lowered'), {
+      ...lowFeas,
+      id: 'apr-under-lowered',
+      amountVnd: 90000000,
+      orderType: 'SAN_PHAM_MOI',
+      routeTo: 'TRUONG_PHONG_KD',
+    })
+  );
+
+  await expectDeny(
+    'sales create rejects a title over 300 characters',
+    setDoc(doc(staff, 'erp_approvals', 'apr-long-title'), {
+      ...lowFeas,
+      id: 'apr-long-title',
+      title: 'A'.repeat(301),
+    })
+  );
+  await expectDeny(
+    'sales create rejects a missing due date',
+    setDoc(doc(staff, 'erp_approvals', 'apr-no-due'), {
+      ...lowFeas,
+      id: 'apr-no-due',
+      dueAt: '',
+    })
+  );
+  await expectDeny(
+    'sales create rejects a brief over 2000 characters',
+    setDoc(doc(staff, 'erp_approvals', 'apr-long-brief'), {
+      ...lowFeas,
+      id: 'apr-long-brief',
+      brief: 'B'.repeat(2001),
+    })
+  );
+  await expectDeny(
+    'sales create rejects more than 80 price lines',
+    setDoc(doc(staff, 'erp_approvals', 'apr-too-many-lines'), {
+      ...lowFeas,
+      id: 'apr-too-many-lines',
+      priceLines: Array.from({ length: 81 }, (_, index) => ({
+        id: `l-${index}`,
+        description: 'Hang',
+        quantity: 1,
+        costUnit: 1,
+        sellUnit: 1,
+      })),
+    })
+  );
+  const tooManyKeys: Record<string, unknown> = { ...lowFeas, id: 'apr-too-many-keys' };
+  for (let index = 0; index < 80; index += 1) tooManyKeys[`extra${index}`] = 'x';
+  await expectDeny(
+    'sales create rejects more than 80 fields',
+    setDoc(doc(staff, 'erp_approvals', 'apr-too-many-keys'), tooManyKeys)
+  );
+
   await testEnv.cleanup();
   console.log('firestore.rules.test.ts: all assertions passed');
 }

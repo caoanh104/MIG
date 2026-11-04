@@ -682,11 +682,13 @@ service cloud.firestore {
     }
 
     // Chốt duyệt: nạp một hồ sơ, xét Ban TGĐ trước trưởng phòng. Không gọi isDeptHeadOf.
-    // Đếm exists/get thực chạy (cùng đường tính hai lần nếu gọi hai lần). Trần production: 10.
+    // Đếm exists/get thực chạy. Trần production: 10.
     // Chốt thành công, hồ sơ uid: exists+get uid = 2. Không email, không admins, không erp_settings.
-    // Chốt thành công, chỉ có usr-* qua email: exists uid (trượt) + exists/get email + exists/get usr = 5.
-    // Từ chối khi uid không phải người duyệt và không có email: + exists email + exists admins.
-    // Trình lại: các lời gọi ở trên rồi exists+get đúng một erp_settings (+2). Tối đa khoảng 8.
+    // Chốt thành công, chỉ usr-* qua email: exists uid (trượt) + exists/get email + exists/get usr = 5.
+    // Người trình uid ACTIVE sửa/trình lại: exists+get uid = 2, rồi exists+get một erp_settings = 4.
+    // Người trình chỉ có email, ACTIVE: 1 (uid trượt) + 4 (email/usr) + 2 (ngưỡng) = 7.
+    // Hồ sơ LOCKED: dừng sau exists+get uid (2) hoặc sau hồ sơ email (5), không đọc ngưỡng.
+    // Tạo phiếu tuyến phòng: exists+get ngưỡng (1–2) + exists+get uid (2). Email thay uid thì +4. Tối đa 7.
     function profileMayDecide(data, actorKey) {
       let dept = data.get('departmentCode', '');
       let role = data.get('role', '');
@@ -711,7 +713,7 @@ service cloud.firestore {
 
     function uidMayDecideSales() {
       let path = /databases/$(database)/documents/erp_users/$(request.auth.uid);
-      return exists(path) && profileMayDecide(get(path).data, request.auth.uid);
+      return emailIsVerified() && exists(path) && profileMayDecide(get(path).data, request.auth.uid);
     }
 
     function emailMayDecideSales() {
@@ -737,20 +739,28 @@ service cloud.firestore {
       return uidMayDecideSales() || emailMayDecideSales() || adminMayDecideSales();
     }
 
-    function isDirectParty() {
-      return existing().get('requesterUid', '') == request.auth.uid ||
-        existing().get('createdByUid', '') == request.auth.uid;
-    }
-
-    function emailIsParty() {
-      let ready = emailIsVerified() && authEmail() is string;
+    function emailIsActiveParty() {
+      let ready = emailIsVerified() && authEmail() is string && request.auth.token.get('locked', false) != true;
       let path = /databases/$(database)/documents/erp_user_by_email/$(normalizedAuthEmail());
       let indexed = ready && exists(path);
       let profileId = indexed ? get(path).data.get('profileId', '') : '';
-      return profileId is string && profileId.size() > 0 && (
-        existing().get('requesterUid', '') == profileId ||
-        existing().get('createdByUid', '') == profileId
-      );
+      let linked = indexed && profileId is string && profileId.size() > 0 && profileId.size() <= 128 &&
+        exists(/databases/$(database)/documents/erp_users/$(profileId));
+      return linked &&
+        get(/databases/$(database)/documents/erp_users/$(profileId)).data.get('status', 'ACTIVE') == 'ACTIVE' &&
+        (existing().get('requesterUid', '') == profileId || existing().get('createdByUid', '') == profileId);
+    }
+
+    // Hồ sơ uid LOCKED/DELETED không được rơi sang email. Claim locked cùng nghĩa với Storage.
+    function requesterIsActiveParty() {
+      let path = /databases/$(database)/documents/erp_users/$(request.auth.uid);
+      let uidExists = exists(path);
+      let uidActiveParty = uidExists &&
+        request.auth.token.get('locked', false) != true &&
+        get(path).data.get('status', 'ACTIVE') == 'ACTIVE' &&
+        (existing().get('requesterUid', '') == request.auth.uid ||
+          existing().get('createdByUid', '') == request.auth.uid);
+      return uidExists ? uidActiveParty : emailIsActiveParty();
     }
 
     function salesApprovalMutationOk() {
@@ -766,7 +776,7 @@ service cloud.firestore {
       let partyShape = (existing().status == 'Chờ phê duyệt' && incoming().status == 'Chờ phê duyệt') ||
         (existing().status == 'Từ chối' && incoming().status == 'Chờ phê duyệt' &&
           incoming().get('reworkCount', 0) == existing().get('reworkCount', 0) + 1);
-      return partyShape && (isDirectParty() || emailIsParty()) && salesRouteMatchesAmount();
+      return partyShape && requesterIsActiveParty() && salesRouteMatchesAmount();
     }
 
     function salesPlanMutationOk() {
@@ -778,7 +788,7 @@ service cloud.firestore {
       let partyShape = existing().status in ['DRAFT', 'REJECTED', 'PENDING'] &&
         incoming().status in ['DRAFT', 'PENDING'];
       return deciding || (
-        partyShape && (isDirectParty() || emailIsParty()) &&
+        partyShape && requesterIsActiveParty() &&
         (incoming().status != 'PENDING' || planRouteMatches())
       );
     }
@@ -830,17 +840,45 @@ service cloud.firestore {
       return linked && uidDataMayFile(get(/databases/$(database)/documents/erp_users/$(profileId)).data);
     }
 
-    // Ngưỡng 200_000_000 cố định trên đường tạo: đọc erp_settings cùng lúc với tờ trình giá
-    // vượt giới hạn 1000 biểu thức. Trình lại và kế hoạch vẫn đọc tài liệu ngưỡng.
+    // Tuyến trưởng phòng: không có erp_settings, hoặc ngưỡng đã lưu >= số tiền, hoặc đơn cũ.
+    // exists + get một tài liệu. Đơn cũ trên ngưỡng vẫn được tuyến phòng.
+    function lowRouteWithinSettings() {
+      let entity = incoming().get('entity', 'MIG');
+      let docId = entity == 'MVN' ? 'sales-approval-MVN' : entity == 'MSG' ? 'sales-approval-MSG' : 'sales-approval-MIG';
+      let path = /databases/$(database)/documents/erp_settings/$(docId);
+      let present = exists(path);
+      let legacy = incoming().get('orderType', '') == 'SAN_PHAM_CU' || incoming().get('orderType', '') == 'GIA_CONG_CU';
+      return !present || legacy ||
+        get(path).data.get('amountThresholdVnd', 200000000) >= incoming().get('amountVnd', 0);
+    }
+
+    function salesCreateFieldsOk(docId) {
+      let title = incoming().get('title', '');
+      let dueAt = incoming().get('dueAt', '');
+      return incoming().get('id', '') == docId &&
+        title is string && title.size() > 0 && title.size() <= 300 &&
+        dueAt is string && dueAt.size() > 0 && dueAt.size() <= 40 &&
+        (!('brief' in incoming()) || (incoming().brief is string && incoming().brief.size() <= 2000)) &&
+        (!('priceLines' in incoming()) || (incoming().priceLines is list && incoming().priceLines.size() <= 80)) &&
+        (!('milestones' in incoming()) || (incoming().milestones is list && incoming().milestones.size() <= 40)) &&
+        incoming().keys().size() <= 80;
+    }
+
+    // Mốc 200_000_000 vẫn chọn tuyến khi chưa có tài liệu ngưỡng.
+    // Nếu đã lưu ngưỡng thấp hơn, tuyến phòng bị từ chối khi số tiền vượt ngưỡng đó.
     function migSalesCreateOk() {
       let amount = incoming().get('amountVnd', 0);
       let legacy = incoming().get('orderType', '') == 'SAN_PHAM_CU' || incoming().get('orderType', '') == 'GIA_CONG_CU';
       let low = legacy || amount < 200000000;
       let selling = incoming().get('sellingTotal', 0);
+      let routeOk = low
+        ? incoming().get('routeTo', '') == 'TRUONG_PHONG_KD'
+        : incoming().get('routeTo', '') == 'BAN_TONG_GIAM_DOC';
       return (incoming().get('entity', '') == 'MIG' || incoming().get('entity', '') == 'MVN' || incoming().get('entity', '') == 'MSG') &&
         amount > 0 &&
         (selling == 0 || amount >= selling) &&
-        (low ? incoming().get('routeTo', '') == 'TRUONG_PHONG_KD' : incoming().get('routeTo', '') == 'BAN_TONG_GIAM_DOC') &&
+        routeOk &&
+        (incoming().get('routeTo', '') != 'TRUONG_PHONG_KD' || lowRouteWithinSettings()) &&
         (uidMayFileSales() || emailMayFileSales());
     }
 
@@ -1671,8 +1709,9 @@ service cloud.firestore {
       allow create: if !isSalesKind(incoming()) && isInternalStaff() && hasValidId(docId) &&
         isValidBoundedString('title', 300) &&
         incoming().status == 'Chờ phê duyệt';
-      allow create: if isSalesKind(incoming()) && incoming().id == docId &&
+      allow create: if isSalesKind(incoming()) &&
         incoming().status == 'Chờ phê duyệt' &&
+        salesCreateFieldsOk(docId) &&
         migSalesCreateOk();
       allow update: if !isSalesKind(existing()) && isInternalStaff() && hasValidId(docId) && idUnchanged() &&
         isValidBoundedString('title', 300) &&
