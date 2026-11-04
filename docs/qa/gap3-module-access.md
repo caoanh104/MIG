@@ -1,0 +1,81 @@
+# MIG — Gap 3: ACL phân hệ tại Firestore Rules (DRAFT, 05/11/2026)
+
+**Tracking:** [Issue #48](https://github.com/caoanh104/MIG/issues/48), [Issue #49](https://github.com/caoanh104/MIG/issues/49), [PR #50](https://github.com/caoanh104/MIG/pull/50).  
+**Trạng thái:** CHƯA TRIỂN KHAI, chưa phê duyệt semantics liên phòng ban. Chỉ kiểm thử với `demo-mig-rules` trên Firestore Emulator. Không tác động production.
+
+## 1. Lý do và phạm vi thay đổi
+
+Trên `main@7bf9672`, `ERPContext.tsx` tính `deptPermissions.allowedSubsystems ∪ erp_users.customSubsystems` để ẩn/hiện menu. Nhưng Firestore `erp_finance_entries`, `erp_inventory`, `erp_payments` cho mọi nhân viên hợp lệ cùng pháp nhân đọc trực tiếp qua SDK, bất kể có được cấp phân hệ hay không.
+
+CI baseline [41880334560](https://github.com/caoanh104/MIG/actions/runs/41880334560) chứng minh **9/13 PASS, 4 FAIL**: G3-001/002 đọc sổ tài chính, G3-007 kho và G3-009 thanh toán cho tài khoản HR không có quyền. Đây là kết quả RED trước sửa, không phải CI xanh.
+
+Bản vá PR #50 thay `allow get/list` của đúng **ba** collection, giữ nguyên các rule `create/update/delete` hiện có (quyền ghi tài chính và kho vẫn có guard riêng). Gọi trực tiếp SDK và query trả kết quả giống logic ACL: **admin**, hoặc **tài khoản ACTIVE cùng pháp nhân có quyền từ hồ sơ user hoặc cấu hình phòng ban**. Hồ sơ LOCKED và Auth token giả tên phòng ban không tự cấp quyền. `resource == null` cho phép GET tài liệu không tồn tại chỉ nếu actor có quyền phân hệ, trả về not-found thay vì permission error.
+
+| Collection | Phân hệ yêu cầu | Các grant hợp lệ | Điều kiện bổ sung |
+| --- | --- | --- | --- |
+| `erp_finance_entries` | `15_TAI_CHINH` | `customSubsystems` hoặc `erp_departments.allowedSubsystems` | cùng pháp nhân, trừ admin/BGĐ theo cấu hình |
+| `erp_inventory` | `09_KHO_TRUY_XUAT` | tương tự | cùng pháp nhân |
+| `erp_payments` | `KD08` | `KD08` hoặc alias `05_BAO_GIA_HOP_DONG` (đúng mở rộng ở React) | cùng pháp nhân |
+
+**Giới hạn:** Cần chủ dự án duyệt việc cấp quyền Finance cho nhân viên không thuộc Kế toán nhưng có custom grant. Một số luồng kinh doanh dùng `erp_payments` liên phòng; không siết `create/update` trong PR này để tránh đổi nghiệp vụ trái quyết định. Bộ dữ liệu sản xuất chưa được kiểm tra xem 9 bản ghi `erp_departments/dept-perm-*` có đủ hay không. **Không phát hành rules trước khi kiểm tra bản ghi, grants và luồng nghiệp vụ**.
+
+## 2. Nguồn quyền và tính kháng giả mạo
+
+- `erp_users/{uid}`: `status`, `entity`, `departmentCode`, `customSubsystems`, chỉ admin được sửa grants (self-update có fieldLocked).
+- Email-linked nhân sự cũ không có UID doc: `erp_user_by_email/{lowerEmail}` → `erp_users/{profileId}`, phải email verified. UID doc nếu tồn tại mà LOCKED hoặc email chưa xác minh **không** fallback.
+- `erp_departments/{id}`: 9 ID canonical từ `src/data/rbacSeedData.ts`. Phòng ban truy vấn cấu hình **động**, không hard-code mảng quyền. Không có cấu hình thì fail-closed, trừ custom grant hợp lệ.
+- `admin` dùng `isAdmin()`, vẫn bị chặn nếu hồ sơ UID LOCKED; `BAN_TONG_GIAM_DOC` hoặc `entity: ALL` đọc liên pháp nhân chỉ khi có module; quyền kế toán ghi tiền vẫn giữ guard của rule cũ.
+
+## 3. Lookup budget (không dựa vào cache)
+
+Đếm **mỗi** `exists/get` theo nhánh thực thi; không lấy giới hạn 10 làm mục tiêu. Helper mới dùng `subsystemCanReadDoc(data,code)` cho GET/LIST, `subsystemCanRead(code)` cho GET missing. Không gọi `mayRead` và `staffCanReadDoc` thêm lần nữa trong ba rule.
+
+| Nhánh | admins exists | uid exists | uid get | email index exists+get | linked profile get index+profile | dept get | Tối đa |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Staff UID ACTIVE, claim thường | 1 | 1 | 1 | 0 | 0 | 1 | **4** |
+| Staff UID với admin claim không hợp lệ (hồ sơ còn ACTIVE) | 1 | 2 (isAdmin+actor) | 2 (isAdmin+actor) | 0 | 0 | 1 | **6** |
+| Staff email-linked, không có UID doc | 1 | 1 | 0 | 2 | 2 | 1 | **7** |
+| Admin có claim đúng, profile UID ACTIVE | 0 | 1 | 1 | 0 | 0 | 0 | **2** |
+| Admin không có profile UID, claim hợp lệ | 0 | 1 | 0 | 0 | 0 | 0 | **1** |
+| Admin qua collection admins với UID ACTIVE | 1 | 1 | 1 | 0 | 0 | 0 | **3** |
+
+Nếu được cấp custom grant, `dept get` **không thực hiện** (short-circuit). Danh sách trên là trần logic tĩnh; cần thêm dấu vết emulator cho từng request nhạy cảm trước khi quyết định release. Nếu query client không có điều kiện `entity` và người dùng không phải cross-entity reader, Firestore **từ chối toàn query**, đúng hành vi bảo mật.
+
+## 4. Tương thích giao diện
+
+`ERPContext` trước bản vá mở realtime listener `erp_payments`/`erp_finance_entries` cho mọi staff, kể cả khi menu ẩn. Bản vá tránh subscribe khi không có module, đồng thời xóa dữ liệu state khi mất quyền và bật lại listener khi chữ ký grants thay đổi (không dựa vào địa chỉ email để phân quyền). `erp_inventory` không nằm trong danh sách đồng bộ của context này; mọi listener trực tiếp tại các màn hình chức năng khác cần test kỹ trước release.
+
+**Rủi ro cần kiểm tra với người dùng thật trong staging:**
+1. Bộ phận Kinh doanh dùng hợp đồng → thanh toán, đề nghị thanh toán, CRM/ báo giá với alias.
+2. Bộ phận Kho/QA/CSKH liên kết `erp_inventory` trong quét serial/MES.
+3. Ban TGĐ có danh sách phòng ban thật; Finance được cấp module nhưng không được sửa amount ngoài guard.
+4. Lịch sử được nhập trước đây không có `entity`: GET fallback MIG, LIST không lọc chỉ dành cho quyền cross-entity; client phải lọc.
+5. Revoke `customSubsystems` và `allowedSubsystems` phải có hiệu lực sau khi snapshot mới được cấp; không dựa vào token Auth cũ.
+
+## 5. Kiểm thử / tiêu chí nghiệm thu
+
+Workflow: `.github/workflows/mig-gap3-permission-qa.yml`; test: `docs/qa/tests/mig-gap3-subsystem-access.test.ts`. Tất cả sử dụng fixture giả và Emulator trên `demo-mig-rules`, tuyệt đối không trỏ project thật.
+
+- `bun install --frozen-lockfile`; `npm --prefix functions ci`
+- `bun run lint`, `bun run build`, `npm --prefix functions run build`
+- `bun run test:rules` kiểm soát hồi quy; riêng negative/positive probes của Gap 3
+- Bằng chứng CI phải có tổng PASS/FAIL và log, file `qa-test-results/mig-gap3-subsystem-rights.json`.
+
+**Chưa được coi là nghiệm thu:** chỉ một bộ test xanh. Cần duyệt ngoại lệ liên phòng ban, test thử menu/queries qua UI ở emulator/staging và số đếm lookup.
+
+## 6. Hướng phát hành & rollback — chỉ sau khi owner duyệt
+
+1. Người vận hành kiểm `erp_departments/dept-perm-*` của **named DB MIG** và danh sách `erp_users` liên quan (chỉ đọc, tránh tải dữ liệu nhạy cảm); chốt mô hình quyền và người dùng bị từ chối. Chuẩn bị backup/snapshot release và phương án phục hồi. Không seed dữ liệu thử vào production.
+2. Owner duyệt PR và riêng bước phát hành rules. Người được phân quyền dùng **operator script Rules API dành riêng Firestore named DB MIG**; KHÔNG dùng `firebase deploy`, `firebase deploy --only firestore:rules` hoặc deploy trần ở project chia sẻ.
+3. Lưu `rulesetId` / `releaseId` live **trước** apply, chờ khoảng 4 phút, xác minh release live rồi mới smoke test. Nếu API trả 503, kiểm live release trước khi retry.
+4. Rollback bằng operator script ghi lại **rulesetId trước đó** cho đúng release của named DB MIG, không chạm `(default)`, Storage hay Functions. Test lại quyền admin, kế toán, Kho, Kinh doanh, HR, LOCKED và liên pháp nhân.
+5. Phần đổi React sau khi owner duyệt merge mới đồng bộ GitHub qua AI Studio → Publish; phải kiểm hai URL mới nhận phiên bản. **Không tự publish**.
+
+## 7. Quyết định cần chủ dự án xác nhận
+
+- Các màn hình nào đọc Finance/Kho/Payment ngoài đúng ba phân hệ trên?
+- Có dùng quyền custom `15_TAI_CHINH` như *read-only Finance* không (write vẫn qua guard Kế toán/BGĐ)?
+- Có chắc 9 doc `dept-perm-*` đúng ID như `rbacSeedData.ts` trong named DB MIG?
+- Khi phòng ban đổi cấu hình, có cần API sync thông báo/refresh ngay cho người dùng đã đăng nhập hay chờ listener cập nhật?
+
+Đến khi được chốt, PR nên giữ **Draft**, không merge/deploy.
