@@ -14,6 +14,7 @@ import { findSerialOwner } from '../../utils/serialOwner';
 import { normalizeViDueDate, paymentRequestIssues } from '../../utils/paymentRequestForm';
 import { viLabel } from '../../lib/viLabels';
 import { warrantyStepLabel } from '../../utils/warrantyStep';
+import { compressProductImage } from '../../utils/compressProductImage';
 import { productImageIssue } from '../../utils/uploadLimits';
 import {
   ERPCustomer,
@@ -1012,21 +1013,21 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
 
   const handleImageFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
     const issue = productImageIssue(file);
     if (issue) {
-      e.target.value = '';
       onShowToast(issue, 'error');
       return;
     }
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setPolImageUrl(reader.result);
+    void compressProductImage(file)
+      .then((url) => {
+        setPolImageUrl(url);
         onShowToast(`Đã tải lên hình ảnh "${file.name}" cho sản phẩm!`, 'info');
-      }
-    };
-    reader.readAsDataURL(file);
+      })
+      .catch((err: unknown) => {
+        onShowToast(err instanceof Error ? err.message : 'Không xử lý được ảnh.', 'error');
+      });
   };
 
   const handleAddCustomSmartSystem = () => {

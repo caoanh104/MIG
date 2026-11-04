@@ -781,7 +781,7 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
       <input
         ref={quickFileInputRef}
         type="file"
-        accept=".csv,.tsv,text/csv,text/tab-separated-values"
+        accept=".csv,text/csv"
         onChange={handleExcelFileUpload}
         className="hidden"
       />
@@ -1136,7 +1136,7 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
                   <input
                     ref={fileInputRef}
                     type="file"
-                    accept=".csv,.tsv,text/csv,text/tab-separated-values"
+                    accept=".csv,text/csv"
                     onChange={handleExcelFileUpload}
                     className="hidden"
                   />
