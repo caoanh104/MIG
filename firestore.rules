@@ -797,34 +797,68 @@ service cloud.firestore {
         incoming().amount == existing().amount;
     }
 
-    function paymentConfirmLocked() {
-      return !incoming().diff(existing()).affectedKeys()
-          .hasAny(['accountingStatus', 'status', 'confirmedByAccountant', 'confirmedByAccounting', 'confirmedAt', 'rejectReason']) ||
-        (
-          isAccountingOrAdmin() &&
-          (
-            incoming().get('accountingStatus', '') != 'REJECTED' ||
-            (incoming().rejectReason is string && incoming().rejectReason.size() > 0 && incoming().rejectReason.size() <= 2000)
-          )
-        );
+    // Gap3: payment WRITE legal-entity guard, reusing one live actor lookup.
+    // Keep the existing Sales/HR pending receipt workflow and the explicit
+    // accounting/BGĐ/administrator confirmation paths; do NOT silently require
+    // KD08 for writes (the current sales workflow has not been approved for change).
+    // Read rights remain gated separately by subsystemCanReadDoc('KD08').
+    //
+    // Lookup upper bound for non-admin email-linked staff (no cache assumed):
+    // isAdmin -> admins exists (1), subsystemActor -> uid exists (1),
+    // email index exists+get (2), linkedProfile -> index get + user get (2).
+    // Any eligible confirmation token may add claimLive -> uid exists (1).
+    // Total <= 7. UID-backed staff use fewer. Admin branch short-circuits actor.
+    function paymentCanConfirmWithActor(admin, actor) {
+      return admin || cashProfile(actor) ||
+        (((request.auth.token.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC') ||
+          (request.auth.token.get('financeDuty', '') == 'KE_TOAN_TRUONG') ||
+          (request.auth.token.get('canConfirmAccountingCash', false) == true)) &&
+          claimLive());
     }
 
-    function paymentIdentityLocked() {
-      return isAdmin() || (
+    function paymentCreateAllowed(data) {
+      let admin = isAdmin();
+      let actor = admin ? {} : subsystemActor();
+      // actor={} for unknown or unverified UIDs; profileIsActive({}) alone
+      // would be a false-positive because absent status defaults to ACTIVE.
+      let scoped = admin || (
+        emailIsVerified() && actor.keys().size() > 0 &&
+        profileIsActive(actor) && profileSees(actor, data)
+      );
+      let accounting = paymentCanConfirmWithActor(admin, actor);
+      return scoped && (accounting || (
+        (!('accountingStatus' in data) || data.accountingStatus == 'PENDING_ACCOUNTING') &&
+        (!('status' in data) || data.status in ['REQUESTED', 'OVERDUE', 'PENDING'])
+      ));
+    }
+
+    function paymentUpdateAllowed(data) {
+      let admin = isAdmin();
+      let actor = admin ? {} : subsystemActor();
+      let scoped = admin || (
+        emailIsVerified() && actor.keys().size() > 0 &&
+        profileIsActive(actor) && profileSees(actor, data)
+      );
+      let entityFrozen = admin ||
+        incoming().get('entity', 'MIG') == existing().get('entity', 'MIG');
+      let identityFrozen = admin || (
         incoming().get('amount', 0) == existing().get('amount', 0) &&
         incoming().get('contractId', '') == existing().get('contractId', '') &&
-        (
-          incoming().get('receiptCode', '') == existing().get('receiptCode', '') ||
-          existing().get('receiptCode', '') == ''
-        )
+        (incoming().get('receiptCode', '') == existing().get('receiptCode', '') ||
+          existing().get('receiptCode', '') == '')
       );
-    }
-
-    function paymentCreateStatusOk() {
-      return isAccountingOrAdmin() || (
-        (!('accountingStatus' in incoming()) || incoming().accountingStatus == 'PENDING_ACCOUNTING') &&
-        (!('status' in incoming()) || incoming().status == 'REQUESTED' || incoming().status == 'OVERDUE' || incoming().status == 'PENDING')
-      );
+      let accounting = paymentCanConfirmWithActor(admin, actor);
+      let confirmationSafe =
+        !incoming().diff(existing()).affectedKeys().hasAny([
+          'accountingStatus', 'status', 'confirmedByAccountant',
+          'confirmedByAccounting', 'confirmedAt', 'rejectReason'
+        ]) || (accounting && (
+          incoming().get('accountingStatus', '') != 'REJECTED' ||
+          (incoming().get('rejectReason', '') is string &&
+            incoming().get('rejectReason', '').size() > 0 &&
+            incoming().get('rejectReason', '').size() <= 2000)
+        ));
+      return scoped && entityFrozen && identityFrozen && confirmationSafe;
     }
 
     function contractIsExecuted() {
@@ -1653,16 +1687,13 @@ service cloud.firestore {
     match /erp_payments/{docId} {
       allow get: if resource == null ? subsystemCanRead('KD08') : subsystemCanReadDoc(resource.data, 'KD08');
       allow list: if subsystemCanReadDoc(resource.data, 'KD08');
-      allow create: if isInternalStaff() && hasValidId(docId) &&
+      allow create: if paymentCreateAllowed(incoming()) && hasValidId(docId) &&
         incoming().receiptCode == docId &&
         isValidBoundedString('receiptCode', 64) &&
-        isValidNonNegNumber('amount') &&
-        paymentCreateStatusOk();
-      allow update: if isInternalStaff() && hasValidId(docId) && idUnchanged() &&
+        isValidNonNegNumber('amount');
+      allow update: if paymentUpdateAllowed(existing()) && hasValidId(docId) && idUnchanged() &&
         isValidBoundedString('receiptCode', 64) &&
-        isValidNonNegNumber('amount') &&
-        paymentIdentityLocked() &&
-        paymentConfirmLocked();
+        isValidNonNegNumber('amount');
       allow delete: if isAdmin();
     }
 
