@@ -431,6 +431,10 @@ export function FeasibilityActions({
       onToast('Chọn phân loại đơn trước khi trình duyệt nhận làm đơn.', 'error');
       return;
     }
+    if (!(amount > 0)) {
+      onToast('Giá trị đơn phải lớn hơn 0 trước khi trình duyệt nhận làm đơn.', 'error');
+      return;
+    }
     if (!currentUser) return;
     const nextLead: ERPLead = {
       ...lead,
