@@ -823,7 +823,11 @@ service cloud.firestore {
       // would be a false-positive because absent status defaults to ACTIVE.
       let scoped = admin || (
         emailIsVerified() && actor.keys().size() > 0 &&
-        profileIsActive(actor) && profileSees(actor, data)
+        profileIsActive(actor) &&
+        // Shared entity ALL is a read visibility marker, never a non-admin
+        // writable payment ledger. Only MIG/MVN/MSG are payment owners.
+        data.get('entity', 'MIG') in ['MIG', 'MVN', 'MSG'] &&
+        profileSees(actor, data)
       );
       let accounting = paymentCanConfirmWithActor(admin, actor);
       return scoped && (accounting || (
@@ -837,7 +841,11 @@ service cloud.firestore {
       let actor = admin ? {} : subsystemActor();
       let scoped = admin || (
         emailIsVerified() && actor.keys().size() > 0 &&
-        profileIsActive(actor) && profileSees(actor, data)
+        profileIsActive(actor) &&
+        // Shared entity ALL is a read visibility marker, never a non-admin
+        // writable payment ledger. Only MIG/MVN/MSG are payment owners.
+        data.get('entity', 'MIG') in ['MIG', 'MVN', 'MSG'] &&
+        profileSees(actor, data)
       );
       let entityFrozen = admin ||
         incoming().get('entity', 'MIG') == existing().get('entity', 'MIG');
