@@ -299,10 +299,10 @@ async function main() {
       }));
 
 
-    // Cash confirmation is more sensitive than ordinary payment metadata edits.
-    // Do not trust stale tokens: actor duties must match the currently persisted
-    // ACTIVE erp_users profile (UID or verified email-linked legacy profile).
-    // Added after 54 previous probes; expected RED on the unpatched claim fallback.
+
+    // Cash confirmation has stronger duties than a pending receipt edit.
+    // Keep each probe isolated: on a vulnerable baseline DENY tests may mutate
+    // Firestore, and must not turn later checks into no-op UPDATEs.
     await env.withSecurityRulesDisabled(async(setup)=>{
       const db=setup.firestore();
       await setDoc(doc(db,'erp_users','gap3-chief'),{
@@ -323,36 +323,75 @@ async function main() {
       await setDoc(doc(db,'erp_user_by_email','legacy-hr@qa.invalid'),{
         profileId:'qa-gap3-legacy-hr',email:'legacy-hr@qa.invalid'
       });
+      await setDoc(doc(db,'erp_users','gap3-delegated'),{
+        id:'gap3-delegated',email:'delegated@qa.invalid',fullName:'Delegated Cash Controller',
+        role:'STAFF',departmentCode:'PHONG_HANH_CHINH_NHAN_SU',
+        entity:'MIG',status:'ACTIVE',customSubsystems:[],canConfirmAccountingCash:true
+      });
     });
     const fakeCashDuty=context('gap3-hr','hr@qa.invalid',{financeDuty:'KE_TOAN_TRUONG'});
     const fakeCashFlag=context('gap3-hr','hr@qa.invalid',{canConfirmAccountingCash:true});
     const fakeBoard=context('gap3-hr','hr@qa.invalid',{departmentCode:'BAN_TONG_GIAM_DOC'});
     const chief=context('gap3-chief','chief@qa.invalid');
     const board=context('gap3-board','board@qa.invalid');
+    const delegated=context('gap3-delegated','delegated@qa.invalid');
     const staleLinkedCash=context('gap3-legacy-unlinked-uid','legacy-hr@qa.invalid',{financeDuty:'KE_TOAN_TRUONG'});
+    const cashReceiptId='PT-GAP3-EXCLUSIVE-CASH-CHECK';
+    const cashReceipt=()=>doc(hr,'erp_payments',cashReceiptId);
+    const cashReceiptFor=(db:ReturnType<typeof context>)=>doc(db,'erp_payments',cashReceiptId);
+    const resetCashReceipt=()=>env.withSecurityRulesDisabled(async(setup)=>{
+      await setDoc(doc(setup.firestore(),'erp_payments',cashReceiptId),{
+        id:cashReceiptId,receiptCode:cashReceiptId,amount:95000,contractId:'HD-CASH-DEMO',
+        status:'REQUESTED',accountingStatus:'PENDING_ACCOUNTING',entity:'MIG'
+      });
+    });
+    await resetCashReceipt();
     await check('G3-055','Stale financeDuty claim on ACTIVE HR must not mark receipt PAID','KD08','DENY',
-      ()=>updateDoc(doc(fakeCashDuty,'erp_payments','PT-GAP3-001'),{status:'PAID'}));
+      ()=>updateDoc(cashReceiptFor(fakeCashDuty),{status:'PAID'}));
+    await resetCashReceipt();
     await check('G3-056','Stale canConfirmAccountingCash claim on ACTIVE HR must not confirm accounting','KD08','DENY',
-      ()=>updateDoc(doc(fakeCashFlag,'erp_payments','PT-GAP3-001'),{accountingStatus:'CONFIRMED'}));
+      ()=>updateDoc(cashReceiptFor(fakeCashFlag),{accountingStatus:'CONFIRMED'}));
     await check('G3-057','Stale Board department claim on ACTIVE HR must not CREATE a PAID receipt','KD08','DENY',
       ()=>setDoc(doc(fakeBoard,'erp_payments','PT-GAP3-FAKE-BOARD'),{
         id:'PT-GAP3-FAKE-BOARD',receiptCode:'PT-GAP3-FAKE-BOARD',
         amount:100,contractId:'HD-DEMO',status:'PAID',entity:'MIG',accountingStatus:'CONFIRMED'
       }));
+    await resetCashReceipt();
     await check('G3-058','Regular Finance worker without financeDuty must not mark receipt PAID','KD08','DENY',
-      ()=>updateDoc(doc(finance,'erp_payments','PT-GAP3-001'),{status:'PAID'}));
+      ()=>updateDoc(cashReceiptFor(finance),{status:'PAID'}));
+    await resetCashReceipt();
     await check('G3-059','Active chief accountant persisted in erp_users CAN confirm receipt','KD08','ALLOW',
-      ()=>updateDoc(doc(chief,'erp_payments','PT-GAP3-001'),{accountingStatus:'CONFIRMED'}));
+      ()=>updateDoc(cashReceiptFor(chief),{accountingStatus:'CONFIRMED'}));
+    await resetCashReceipt();
     await check('G3-060','Active Board member persisted in erp_users CAN mark receipt PAID','KD08','ALLOW',
-      ()=>updateDoc(doc(board,'erp_payments','PT-GAP3-001'),{status:'PAID'}));
+      ()=>updateDoc(cashReceiptFor(board),{status:'PAID'}));
     await check('G3-061','Validated administrator CAN approve a cross-entity receipt','KD08','ALLOW',
       ()=>updateDoc(doc(admin,'erp_payments','PT-GAP3-MVN-EXISTING'),{status:'PAID'}));
+    await resetCashReceipt();
     await check('G3-062','Legacy email-linked ACTIVE HR with stale financeDuty claim cannot approve receipt','KD08','DENY',
-      ()=>updateDoc(doc(staleLinkedCash,'erp_payments','PT-GAP3-001'),{accountingStatus:'REJECTED',rejectReason:'stale claim'}));
+      ()=>updateDoc(cashReceiptFor(staleLinkedCash),{accountingStatus:'REJECTED',rejectReason:'stale claim'}));
+    await resetCashReceipt();
     await check('G3-063','Unknown UID with forged cash-confirmation claim cannot mark receipt PAID','KD08','DENY',
-      ()=>updateDoc(doc(context('gap3-outsider','outside@qa.invalid',{canConfirmAccountingCash:true}),'erp_payments','PT-GAP3-001'),{status:'PAID'}));
+      ()=>updateDoc(cashReceiptFor(context('gap3-outsider','outside@qa.invalid',{canConfirmAccountingCash:true})),{status:'PAID'}));
+    await resetCashReceipt();
     await check('G3-064','LOCKED UID cannot confirm receipt even if its token carries old financeDuty','KD08','DENY',
-      ()=>updateDoc(doc(context('gap3-locked','locked@qa.invalid',{financeDuty:'KE_TOAN_TRUONG'}),'erp_payments','PT-GAP3-001'),{status:'PAID'}));
+      ()=>updateDoc(cashReceiptFor(context('gap3-locked','locked@qa.invalid',{financeDuty:'KE_TOAN_TRUONG'})),{status:'PAID'}));
+
+    // The grants in erp_users are authoritative only if self-UPDATE cannot edit
+    // them. Current main locks role/financeDuty/customSubsystems but omitted
+    // canConfirmAccountingCash; this would become direct privilege escalation
+    // after accepting profile-based cash authorization.
+    await check('G3-065','ACTIVE employee cannot self-grant canConfirmAccountingCash in persisted profile','KD08','DENY',
+      ()=>updateDoc(doc(hr,'erp_users','gap3-hr'),{canConfirmAccountingCash:true}));
+    await resetCashReceipt();
+    await check('G3-066','Persisted ACTIVE delegated cash grant CAN confirm without token refresh','KD08','ALLOW',
+      ()=>updateDoc(cashReceiptFor(delegated),{accountingStatus:'CONFIRMED'}));
+    await env.withSecurityRulesDisabled(async(setup)=>{
+      await updateDoc(doc(setup.firestore(),'erp_users','gap3-delegated'),{canConfirmAccountingCash:false});
+    });
+    await resetCashReceipt();
+    await check('G3-067','Revoked persisted cash grant must deny even if old token still says true','KD08','DENY',
+      ()=>updateDoc(cashReceiptFor(context('gap3-delegated','delegated@qa.invalid',{canConfirmAccountingCash:true})),{status:'PAID'}));
 
     const summary={
       scope:'MIG Gap3 TDD baseline, Firebase Emulator ONLY, fake data',
