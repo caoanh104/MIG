@@ -840,7 +840,14 @@ service cloud.firestore {
         'confirmedByAccountant', 'confirmedByAccounting', 'confirmedAt',
         'rejectReason'
       ]);
-      return scoped && attestationFieldsSafe && (accounting || (
+      // Invoice numbers/dates are entered by authorized accounting staff only.
+      // Ordinary pending-payment creators may send empty UI placeholders.
+      // Payload-only checks: no additional Firestore document lookups.
+      let invoiceFieldsSafe = accounting || (
+        (!('invoiceNumber' in data) || data.invoiceNumber == '') &&
+        (!('invoiceDate' in data) || data.invoiceDate == '')
+      );
+      return scoped && attestationFieldsSafe && invoiceFieldsSafe && (accounting || (
         (!('accountingStatus' in data) || data.accountingStatus == 'PENDING_ACCOUNTING') &&
         (!('status' in data) || data.status in ['REQUESTED', 'OVERDUE', 'PENDING'])
       ));
@@ -876,7 +883,12 @@ service cloud.firestore {
             incoming().get('rejectReason', '').size() > 0 &&
             incoming().get('rejectReason', '').size() <= 2000)
         ));
-      return scoped && entityFrozen && identityFrozen && confirmationSafe;
+      // Protect the invoice-only UI workflow at the server boundary, including
+      // clearing an already-issued invoice. Unrelated pending-payment edits
+      // remain allowed; no get()/exists() calls are added.
+      let invoiceSafe = accounting ||
+        !incoming().diff(existing()).affectedKeys().hasAny(['invoiceNumber', 'invoiceDate']);
+      return scoped && entityFrozen && identityFrozen && confirmationSafe && invoiceSafe;
     }
 
     function contractIsExecuted() {
