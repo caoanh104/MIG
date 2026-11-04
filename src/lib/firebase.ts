@@ -24,7 +24,8 @@ import {
   query,
   limit,
   where,
-  writeBatch
+  writeBatch,
+  serverTimestamp
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 
@@ -225,6 +226,18 @@ export function sanitizeDocId(rawId: string): string {
 /**
  * Lưu hoặc cập nhật tài liệu vào Firestore với { merge: true }, chống ghi trùng lặp và tuần tự hóa theo từng docId
  */
+/** Nhật ký chỉ ghi được khi actorUid là người đang đăng nhập và createdAt là giờ máy chủ. */
+export async function saveAuditLog(entry: { id: string } & Record<string, unknown>): Promise<void> {
+  const user = auth.currentUser;
+  if (!user) return;
+  const docId = sanitizeDocId(entry.id);
+  const sanitized = sanitizeErpPayload({ ...entry, id: docId, actorUid: user.uid });
+  const cleanData = JSON.parse(JSON.stringify(sanitized)) as Record<string, unknown>;
+  delete cleanData.createdAt;
+  cleanData.createdAt = serverTimestamp();
+  await setDoc(doc(db, 'erp_audit_logs', docId), cleanData);
+}
+
 export async function saveErpDocument<T extends { id: string }>(
   collectionName: string,
   data: T
