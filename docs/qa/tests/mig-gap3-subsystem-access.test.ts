@@ -200,6 +200,36 @@ async function main() {
     await check('G3-034','Finance staff cannot change legal entity on existing finance entry','15_TAI_CHINH','DENY',
       ()=>updateDoc(doc(finance,'erp_finance_entries','qa-gap3-finance-mig'),{entity:'MVN'}));
 
+    await check('G3-035','HR with forged Finance claim cannot CREATE finance ledger','15_TAI_CHINH','DENY',
+      ()=>setDoc(doc(forgedFinance,'erp_finance_entries','qa-gap3-fake-create'),{
+        id:'qa-gap3-fake-create',entryCode:'KT-GAP3-FORGED',amount:6000,status:'PENDING',entity:'MIG'
+      }));
+    await check('G3-036','Finance staff can CREATE PENDING ledger entry for own entity','15_TAI_CHINH','ALLOW',
+      ()=>setDoc(doc(finance,'erp_finance_entries','qa-gap3-proper-create'),{
+        id:'qa-gap3-proper-create',entryCode:'KT-GAP3-VALID',amount:1000,status:'PENDING',entity:'MIG'
+      }));
+    await check('G3-037','Finance staff cannot CREATE ledger entry for another legal entity','15_TAI_CHINH','DENY',
+      ()=>setDoc(doc(finance,'erp_finance_entries','qa-gap3-cross-create'),{
+        id:'qa-gap3-cross-create',entryCode:'KT-GAP3-CROSS',amount:1000,status:'PENDING',entity:'MVN'
+      }));
+    await env.withSecurityRulesDisabled(async(setup)=>{
+      await setDoc(doc(setup.firestore(),'erp_users','qa-gap3-legacy-finance'),{
+        id:'qa-gap3-legacy-finance',email:'legacy-finance@qa.invalid',fullName:'Legacy Finance',
+        role:'STAFF',departmentCode:'PHONG_TAI_CHINH_KE_TOAN',
+        entity:'MIG',status:'ACTIVE',customSubsystems:[]
+      });
+      await setDoc(doc(setup.firestore(),'erp_user_by_email','legacy-finance@qa.invalid'),{
+        profileId:'qa-gap3-legacy-finance',email:'legacy-finance@qa.invalid'
+      });
+    });
+    const linkedFinance=context('qa-gap3-legacy-auth','legacy-finance@qa.invalid');
+    await check('G3-038','Email-linked Finance profile can CREATE own ledger entry','15_TAI_CHINH','ALLOW',
+      ()=>setDoc(doc(linkedFinance,'erp_finance_entries','qa-gap3-linked-create'),{
+        id:'qa-gap3-linked-create',entryCode:'KT-GAP3-LINKED',amount:2000,status:'PENDING',entity:'MIG'
+      }));
+    await check('G3-039','Email-linked Finance profile can UPDATE own entity entry within lookup budget','15_TAI_CHINH','ALLOW',
+      ()=>updateDoc(doc(linkedFinance,'erp_finance_entries','qa-gap3-proper-create'),{description:'Legacy verified staff'}));
+
     const summary={
       scope:'MIG Gap3 TDD baseline, Firebase Emulator ONLY, fake data',
       baseCommit:'7bf96720b4e9e88e2ae02d6fb3a7e162f7a88bb3',
