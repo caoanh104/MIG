@@ -6,7 +6,7 @@
  */
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { initializeTestEnvironment } from '@firebase/rules-unit-testing';
-import { collection, doc, getDoc, getDocs, query, setDoc, updateDoc, where } from 'firebase/firestore';
+import { collection, deleteField, doc, getDoc, getDocs, query, setDoc, updateDoc, where } from 'firebase/firestore';
 
 type Expected = 'ALLOW' | 'DENY';
 type Observation = Expected | 'ERROR';
@@ -431,6 +431,44 @@ async function main() {
         accountingStatus:'CONFIRMED_BY_ACCOUNTING',entity:'MIG',
         confirmedByAccountant:'Finance Chief',confirmedAt:'05/11/2026 06:10'
       }));
+
+
+    // New invoice-only authorization probes: the UI deliberately limits
+    // savePaymentInvoice() to canConfirmAccountingCash. Direct Firestore SDK
+    // must enforce the same restriction (CREATE, UPDATE and field removal).
+    // Empty invoice fields on a pending receipt remain compatible with clients.
+    await check('G3-073','HR cannot CREATE pending receipt with a forged invoice number','KD08','DENY',
+      ()=>setDoc(doc(hr,'erp_payments','PT-GAP3-FAKE-INVOICE-NUM'),{
+        id:'PT-GAP3-FAKE-INVOICE-NUM',receiptCode:'PT-GAP3-FAKE-INVOICE-NUM',
+        amount:1000,contractId:'HD-DEMO',status:'REQUESTED',
+        accountingStatus:'PENDING_ACCOUNTING',entity:'MIG',invoiceNumber:'FAKE-VAT-0001'
+      }));
+    await check('G3-074','HR cannot CREATE pending receipt with a forged invoice date','KD08','DENY',
+      ()=>setDoc(doc(hr,'erp_payments','PT-GAP3-FAKE-INVOICE-DATE'),{
+        id:'PT-GAP3-FAKE-INVOICE-DATE',receiptCode:'PT-GAP3-FAKE-INVOICE-DATE',
+        amount:1000,contractId:'HD-DEMO',status:'REQUESTED',
+        accountingStatus:'PENDING_ACCOUNTING',entity:'MIG',invoiceDate:'2026-11-05'
+      }));
+    await check('G3-075','Pending receipt with empty invoice placeholders remains valid','KD08','ALLOW',
+      ()=>setDoc(doc(hr,'erp_payments','PT-GAP3-EMPTY-INVOICE'),{
+        id:'PT-GAP3-EMPTY-INVOICE',receiptCode:'PT-GAP3-EMPTY-INVOICE',
+        amount:1000,contractId:'HD-DEMO',status:'REQUESTED',
+        accountingStatus:'PENDING_ACCOUNTING',entity:'MIG',
+        invoiceNumber:'',invoiceDate:''
+      }));
+    await resetCashReceipt();
+    await check('G3-076','HR cannot UPDATE pending receipt to insert invoice number','KD08','DENY',
+      ()=>updateDoc(cashReceiptFor(hr),{invoiceNumber:'FAKE-VAT-0002'}));
+    await resetCashReceipt();
+    await check('G3-077','HR cannot UPDATE pending receipt to insert invoice date','KD08','DENY',
+      ()=>updateDoc(cashReceiptFor(hr),{invoiceDate:'2026-11-05'}));
+    await resetCashReceipt();
+    await check('G3-078','Persisted chief accountant CAN edit invoice-only fields','KD08','ALLOW',
+      ()=>updateDoc(cashReceiptFor(chief),{invoiceNumber:'VAT-APPROVED-1',invoiceDate:'2026-11-05'}));
+    await check('G3-079','HR cannot remove invoice approved by chief accountant','KD08','DENY',
+      ()=>updateDoc(cashReceiptFor(hr),{invoiceNumber:deleteField()}));
+    await check('G3-080','HR CAN update non-accounting description on invoiced pending receipt','KD08','ALLOW',
+      ()=>updateDoc(cashReceiptFor(hr),{description:'Routine follow-up without invoice modification'}));
 
     const summary={
       scope:'MIG Gap3 TDD baseline, Firebase Emulator ONLY, fake data',
