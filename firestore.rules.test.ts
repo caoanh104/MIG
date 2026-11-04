@@ -2602,6 +2602,33 @@ async function main() {
       requester: 'Nhan vien',
     });
   });
+  const staleBoardDept = testEnv.authenticatedContext('stale-board-dept', {
+    email: 'stale.board.dept@mig.com.vn',
+    email_verified: true,
+    role: 'STAFF',
+    departmentCode: 'BAN_TONG_GIAM_DOC',
+  }).firestore();
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), 'erp_users', 'stale-board-dept'), {
+      id: 'stale-board-dept',
+      email: 'stale.board.dept@mig.com.vn',
+      role: 'STAFF',
+      departmentCode: 'PHONG_KINH_DOANH',
+      entity: 'MIG',
+      status: 'ACTIVE',
+    });
+  });
+  await expectDeny(
+    'sales profile with a stale board department claim cannot write the approval threshold',
+    setDoc(doc(staleBoardDept, 'erp_settings', 'sales-approval-MIG'), {
+      id: 'sales-approval-MIG',
+      entity: 'MIG',
+      kind: 'SALES_APPROVAL',
+      amountThresholdVnd: 150000000,
+      slaWorkingDays: 2,
+      updatedAt: '2026-11-04T00:00:00.000Z',
+    })
+  );
   await expectDeny(
     'demoted staff with stale supreme token cannot write the approval threshold',
     setDoc(doc(staleSupreme, 'erp_settings', 'sales-approval-MIG'), {

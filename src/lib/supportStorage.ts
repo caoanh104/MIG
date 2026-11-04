@@ -1,5 +1,6 @@
 import { getStorage, connectStorageEmulator, ref, uploadBytesResumable, getBlob, type FirebaseStorage } from 'firebase/storage';
 import { auth, firebaseApp } from './firebase';
+import { blobFailureMessage } from './blobFetchError';
 import { buildSupportStoragePath } from '../support/attachmentAccess';
 import { contentTypeForUpload, isAllowedSupportFile } from '../support/captureSupport';
 
@@ -111,8 +112,7 @@ export async function uploadSupportFile(params: {
   return { storagePath: path, contentType: prepared.type, size: prepared.size, name: prepared.name };
 }
 
-export const BLOB_FETCH_ERROR =
-  'Không mở được tệp. Nếu trình duyệt chặn, bucket mig-enterprise-support cần CORS cho trang này.';
+export { BLOB_CORS_ERROR, BLOB_DENIED_ERROR, blobFailureMessage } from './blobFetchError';
 
 /** Tải qua SDK (rules còn hiệu lực). Không dùng getDownloadURL — link bearer không hết hạn. */
 export async function blobUrlFor(path: string): Promise<string> {
@@ -121,8 +121,8 @@ export async function blobUrlFor(path: string): Promise<string> {
   try {
     const blob = await getBlob(ref(storage, path));
     return URL.createObjectURL(blob);
-  } catch {
-    throw new Error(BLOB_FETCH_ERROR);
+  } catch (error) {
+    throw new Error(blobFailureMessage(error));
   }
 }
 

@@ -803,9 +803,18 @@ service cloud.firestore {
         );
     }
 
+    // Claim Ban TGĐ chỉ khi không có hồ sơ uid, hoặc hồ sơ vừa nạp đúng là Ban TGĐ.
+    // Không thêm exists/get so với claimLive.
+    function boardDeptClaimOk() {
+      let path = /databases/$(database)/documents/erp_users/$(request.auth.uid);
+      let hit = exists(path);
+      let data = hit ? get(path).data : {};
+      return !hit || boardProfile(data);
+    }
+
     function isBoardWriter() {
       return isAdmin() ||
-        (request.auth.token.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC' && claimLive()) ||
+        (request.auth.token.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC' && boardDeptClaimOk()) ||
         (hasUidProfile() && boardProfile(uidProfile())) ||
         (!hasUidProfile() && hasLinkedProfile() && boardProfile(linkedProfile()));
     }

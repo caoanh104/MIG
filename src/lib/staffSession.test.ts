@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { classifyStaffDocument, messageForDisabledAuth, passwordChangeIssue, staffAccountFromProfile, BLOCKED_STAFF_MESSAGE } from './staffProfile';
+import { BLOB_CORS_ERROR, BLOB_DENIED_ERROR, blobFailureMessage } from './blobFetchError';
 
 const imported = staffAccountFromProfile('uid-1', {
   email: 'Lan.Tran@mig.com.vn',
@@ -41,5 +42,10 @@ assert.equal(passwordChangeIssue('tam-1234', 'moi-12345', 'khac'), 'Mật khẩu
 assert.equal(passwordChangeIssue('tam-1234', 'moi-12345', 'moi-12345'), null);
 assert.equal(messageForDisabledAuth('auth/user-disabled'), BLOCKED_STAFF_MESSAGE);
 assert.equal(messageForDisabledAuth('auth/wrong-password'), null);
+assert.equal(blobFailureMessage({ code: 'storage/unauthorized' }), BLOB_DENIED_ERROR);
+assert.equal(blobFailureMessage({ code: 'storage/unauthenticated' }), BLOB_DENIED_ERROR);
+assert.equal(blobFailureMessage(new TypeError('Failed to fetch')), BLOB_CORS_ERROR);
+assert.equal(blobFailureMessage({ code: 'storage/unknown', message: 'CORS' }), BLOB_CORS_ERROR);
+assert.equal(blobFailureMessage({ code: 'storage/object-not-found' }), 'Không mở được tệp.');
 
 console.log('staffSession.test.ts: ok');
