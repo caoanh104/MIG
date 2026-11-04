@@ -178,6 +178,6 @@ test('wrong-entity SOP denies scan', () => denied('SOP_NOT_RELEASED', {
 }));
 test('wrong-BOM SOP denies scan', () => denied('SOP_NOT_RELEASED', {
   sops: [{ ...sop, bomRevision: 'B04' }]
-});
+}));
 
 console.log('firmwareReleaseGate.test.ts: ' + executed + '/' + executed + ' PASS (pure domain only; NOT Firestore UAT)');
