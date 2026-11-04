@@ -930,7 +930,7 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
 
           {activeTab === 'pipeline' && (
             <div className="flex flex-wrap items-center gap-2 text-xs">
-              <span className="text-slate-500 font-medium">Tổng giá trị Pipeline:</span>
+              <span className="text-slate-500 font-medium">Tổng giá trị phễu:</span>
               <span className="font-mono font-black text-indigo-700 text-sm tabular-nums">
                 {totalPipelineValue.toLocaleString('vi-VN')} VNĐ
               </span>
@@ -961,7 +961,7 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
                   <th className="p-3 min-w-[190px]">Giải Pháp & Sản Phẩm</th>
                   <th className="p-3 text-right whitespace-nowrap">Giá Trị Dự Kiến</th>
                   <th className="p-3 whitespace-nowrap">Phụ Trách</th>
-                  <th className="p-3 whitespace-nowrap">Giai Đoạn Pipeline</th>
+                  <th className="p-3 whitespace-nowrap">Giai đoạn phễu</th>
                   <th className="p-3 text-right whitespace-nowrap">Thao Tác</th>
                 </tr>
               </thead>

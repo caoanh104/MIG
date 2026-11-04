@@ -371,7 +371,7 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
     {
       id: 'BUSINESS_LEGAL',
       label: '2. Kinh Doanh & Pháp Lý Ký Số',
-      shortDesc: 'CRM Pipeline → Báo giá → HĐ → Nghiệm thu → Thanh lý',
+      shortDesc: 'Phễu CRM → Báo giá → Hợp đồng → Nghiệm thu → Thanh lý',
       badge: `${contracts.length} HĐKT`,
       colorClass: 'text-indigo-700 bg-indigo-50 border-indigo-200 hover:bg-indigo-100',
       activeClass: 'bg-gradient-to-r from-indigo-600 to-violet-700 text-white border-transparent shadow-md shadow-indigo-600/20',
@@ -1224,7 +1224,7 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
                   </span>
                   <h3 className="text-base font-black text-slate-900 mt-1 flex items-center gap-2">
                     <Scale className="w-4 h-4 text-indigo-600" />
-                    Phễu CRM Pipeline, Hợp Đồng Kinh Tế & Ký Số Đóng Dấu Đỏ 2 Bên
+                    Phễu CRM, hợp đồng kinh tế và ký số đóng dấu đỏ hai bên
                   </h3>
                 </div>
                 <div className="flex items-center gap-1.5">
