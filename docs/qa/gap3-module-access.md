@@ -170,3 +170,18 @@ Owner xác nhận ngoại lệ liên phòng Sales/Finance/MES, quyền KTT xác 
 - Hiển thị nút trên UI có thể còn dựa trên token stale tới khi đồng bộ, song backend từ chối; cần staging UAT với KTT/BGĐ, staff ủy quyền, revoke/lock và phản hồi lỗi.
 - Riêng **[Draft PR #52](https://github.com/caoanh104/MIG/pull/52)** tách một dòng `fieldLocked` thành hotfix từ `main` vì rủi ro hiện tại độc lập với Gap3. Nếu #52 được owner duyệt/merge trước, PR #50 vẫn cần merge `main` vào nhánh và chạy CI lại để không trùng bản vá.
 - Không áp dụng rules lên project dùng chung tự động; chỉ operator dùng release của **named MIG DB** sau phê duyệt; lưu release cũ, rollback bằng operator script, đợi đồng bộ rồi smoke; không ghi Production trong các test.
+
+
+## 11. Gap3 — quyền nhập hóa đơn điện tử trên phiếu thu (05/11, bổ sung TDD)
+
+**Căn cứ giao diện/code:** `src/context/ERPContext.tsx::savePaymentInvoice()` yêu cầu `canConfirmAccountingCash` để nhập `invoiceNumber` và `invoiceDate`. Nhưng bảo vệ nút UI không đủ: Firestore Rules trên Draft PR #50 trước bản vá vẫn cho nhân viên thường ghi trực tiếp hai trường này vào phiếu `erp_payments` có cùng pháp nhân, dù họ không có quyền kế toán.
+
+**RED đã kiểm chứng bằng Firebase Emulator:** Commit `c50cabaaca9507db9a7087714df587d97432dee4`, [CI #41935742713](https://github.com/caoanh104/MIG/actions/runs/41935742713) báo **75/80 PASS, 5 FAIL, 0 ERROR**; đúng G3-073/074 (CREATE hóa đơn giả), G3-076/077 (UPDATE số/ngày), G3-079 (xóa số hóa đơn đã nhập). Ba positive G3-075/078/080 PASS: nhân viên tạo phiếu với placeholder hóa đơn rỗng, KTT nhập hóa đơn, nhân viên sửa mô tả không đụng hóa đơn. Tất cả là fixture `demo-mig-rules`, **không phải chứng minh có giả mạo trên Production**.
+
+**Bản vá nhỏ — `firestore.rules`:**
+- `paymentCreateAllowed()`: non-accountant chỉ được để `invoiceNumber/invoiceDate` vắng mặt hoặc chuỗi rỗng; có quyền kế toán theo persisted ACTIVE `erp_users` mới được ghi giá trị hóa đơn.
+- `paymentUpdateAllowed()`: non-accountant không được thay đổi **hoặc xóa** hai trường trên (`affectedKeys`); đổi `description` trên phiếu pending hợp lệ vẫn cho phép.
+- Bảo vệ server-side áp dụng trực tiếp trên Firestore; UI kiểm tra quyền vẫn giữ nguyên, không mở quyền xác nhận tiền và không siết luồng tạo phiếu pending của nhân viên.
+- **Tác động lookup: 0 `get()/exists()` mới**. Tái dùng biến `accounting`/actor của hai hàm payment đã được tính; tối đa email-linked **6** và UID thông thường **3**, dưới trần **≤7**. Hai phép kiểm tra chỉ đọc `keys()` và `diff().affectedKeys()` trên request/resource.
+
+**Bộ kiểm thử mới:** `docs/qa/tests/mig-gap3-subsystem-access.test.ts`, G3-073..080. Điều kiện nghiệm thu: Gap3 CI **80/80** và Continuous QA thành công ở HEAD có cả test và bản vá; nếu CI chưa hoàn tất, không gọi bản vá đã nghiệm thu. Việc merge/release phải do owner duyệt độc lập, đối soát grants KTT/BGĐ/ủy quyền tại MIG named DB, chạy staging UAT và dùng operator script Rules API cho **riêng MIG DB**, snapshot release cũ + rollback, chờ ~4 phút trước smoke; không dùng `firebase deploy` chung.
