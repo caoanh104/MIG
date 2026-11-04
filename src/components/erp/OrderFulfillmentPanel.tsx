@@ -822,7 +822,8 @@ function AttachmentList({
             type="button"
             className="font-bold text-indigo-700 underline"
             onClick={() => {
-              const popup = window.open('', '_blank', 'noopener');
+              const popup = window.open('', '_blank');
+              if (popup) popup.opener = null;
               void grantOrderRead(recordId, collectionName)
                 .then(() => downloadUrlFor(file.storagePath))
                 .then((url) => {
