@@ -55,3 +55,21 @@
 - Việc dựng bản chính thức cần 5 luồng nghiệp vụ và ảnh demo không chứa thông tin khách hàng/nhân sự nhạy cảm. Không gán chức danh từ video cũ cho nhân sự hiện tại nếu chưa được xác minh.
 
 **Kết luận:** Bây giờ đã có đúng mẫu Grok MIG. Các video mới phải theo **giao diện thao tác thật + panel nhân sự/phân bước bên trái + lower-third xanh + phụ đề tiếng Việt + card navy/tím**, thay vì phong cách MV.
+
+
+## 5. Video Ban Giám đốc 01 — tham chiếu mới 05/11
+
+Nguồn được chủ dự án cung cấp trực tiếp trên [Google Drive](https://drive.google.com/file/d/1PWZV9P8ANep2MS50qbAdxr45rwDMHTx0/view?usp=drivesdk), tệp `01_ban-giam-doc.mp4`. Đã đọc **video thực**, không chỉ tên tệp.
+
+- **H.264, 1920×1080, 30 fps, AAC stereo**, dài **184,37 giây**.
+- **Mở đầu:** Logo MIG ở góc trên trái, `VIDEO HƯỚNG DẪN SỬ DỤNG — SỐ 01`, đối tượng `Ban Giám đốc`; hai phần `01 · Điều hành & Tổng quan` và `19 · Công việc & Phê duyệt`.
+- **Chương thao tác:** Top bar xanh navy hiển thị MIG Enterprise Platform và Phần 1/2; màn hình MIG thật phía trái chiếm phần lớn chiều rộng. Panel giải thích bên phải với nhãn `PHẦN 1`, `01`, `BƯỚC 2/8`, mô tả theo bước và dải tick vàng/cam tiến độ bên dưới.
+- **Tập trung thao tác:** Màn hình tối nhẹ, một nút hoặc thẻ KPI được viền cam sáng với con trỏ gần điểm nhấn. Phụ đề đặt trên dải navy/đen sát đáy.
+- **Kết thúc:** Card navy `Cảm ơn anh chị đã theo dõi` và gợi ý dùng `Góp ý & Hỗ trợ`; không tiếp tục phô diễn dashboard.
+- **Ứng dụng vào video mới:** Dùng riêng layout 01 cho cảnh lãnh đạo và khâu phê duyệt; kết hợp B4 panel người thao tác bên trái/lower-third cho video tác vụ. Đọc tiếng Việt nữ Hoài Mỹ thay lời dẫn gốc nếu dựng bản mới, không thay đổi sự thật nghiệp vụ.
+
+### Bản họp dựng trên máy làm việc
+
+Đã tạo **5 MP4 1920×1080**, tổng hợp 188,52 giây, giọng `vi-VN-HoaiMyNeural`, SRT, nhạc ambient tự tổng hợp. Hình từ video Grok được trích vào bài 01 và 05; bài 02/03/08 sử dụng **giao diện mô phỏng có gắn nhãn**, không phải thao tác thực Production.
+
+**Lưu ý công nghệ:** Bản video họp được dựng bằng PIL + FFmpeg theo nguyên tắc shot/card của video-shotcraft, **không sử dụng Remotion trong bản xuất đó**. Repo video-shotcraft đã cài và kiểm thử qua [CI #41887405442](https://github.com/caoanh104/MIG/actions/runs/41887405442); lời đọc Hoài Mỹ được tổng hợp từ Edge TTS qua [CI #41889601014](https://github.com/caoanh104/MIG/actions/runs/41889601014). Tệp MP4 giao ở cuộc trò chuyện ChatGPT, không commit video nguồn hoặc thông tin nhạy cảm vào GitHub.
