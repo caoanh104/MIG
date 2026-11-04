@@ -44,6 +44,8 @@ export interface SerialOwner {
   handoverDate: string;
   warrantyExpireDate: string;
   warrantyActive: boolean;
+  warrantyKnown: boolean;
+  warrantyMonthsAssumed: boolean;
   installationSite: string;
   source: 'contract' | 'asset';
 }
@@ -73,6 +75,7 @@ export function serialInSpec(serial: string, spec: string): boolean {
   if (!Number.isFinite(start) || !Number.isFinite(end) || !Number.isFinite(value) || end < start) {
     return false;
   }
+  if (targetMatch[2].length !== startMatch[2].length) return false;
   return value >= start && value <= end;
 }
 
@@ -88,7 +91,7 @@ function customerForContract(contract: SerialContractRef, customers: SerialCusto
 
 function isActive(expire: string, today: Date): boolean {
   const end = parseViDate(expire);
-  if (!end) return true;
+  if (!end) return false;
   const endOfDay = new Date(end.getFullYear(), end.getMonth(), end.getDate(), 23, 59, 59, 999);
   return today.getTime() <= endOfDay.getTime();
 }
@@ -118,9 +121,13 @@ export function findSerialOwner(
         if (!serialInSpec(target, item.serialRange || '')) continue;
         const customer = customerForContract(contract, customers);
         const handoverDate = (acceptance.date || '').trim();
-        const months = Number(contract.warrantyMonths);
-        const warrantyExpireDate =
-          handoverDate && Number.isFinite(months) ? addMonthsToViDate(handoverDate, months) : '';
+        const rawMonths = Number(contract.warrantyMonths);
+        const hasMonths = Number.isFinite(rawMonths) && rawMonths > 0;
+        const warrantyMonthsAssumed = !hasMonths && !!handoverDate;
+        const warrantyExpireDate = handoverDate
+          ? addMonthsToViDate(handoverDate, hasMonths ? rawMonths : 12)
+          : '';
+        const warrantyKnown = !!warrantyExpireDate;
         const at = parseViDate(handoverDate)?.getTime() ?? -1;
         if (best && at < best.at) continue;
         best = {
@@ -136,7 +143,9 @@ export function findSerialOwner(
             productName: item.name || 'Thiết bị theo hợp đồng',
             handoverDate,
             warrantyExpireDate,
-            warrantyActive: isActive(warrantyExpireDate, today),
+            warrantyActive: warrantyKnown ? isActive(warrantyExpireDate, today) : false,
+            warrantyKnown,
+            warrantyMonthsAssumed,
             installationSite: acceptance.location || '',
             source: 'contract'
           }
@@ -151,7 +160,10 @@ export function findSerialOwner(
   );
   if (!asset) return null;
   const handoverDate = (asset.purchaseDate || '').trim();
-  const warrantyExpireDate = (asset.warrantyUntil || '').trim();
+  const statedEnd = (asset.warrantyUntil || '').trim();
+  const warrantyMonthsAssumed = !statedEnd && !!handoverDate;
+  const warrantyExpireDate = statedEnd || (warrantyMonthsAssumed ? addMonthsToViDate(handoverDate, 12) : '');
+  const warrantyKnown = !!warrantyExpireDate;
   return {
     serialNumber: target,
     customerId: '',
@@ -162,7 +174,9 @@ export function findSerialOwner(
     productName: asset.name || 'Tài sản',
     handoverDate,
     warrantyExpireDate,
-    warrantyActive: isActive(warrantyExpireDate, today),
+    warrantyActive: warrantyKnown ? isActive(warrantyExpireDate, today) : false,
+    warrantyKnown,
+    warrantyMonthsAssumed,
     installationSite: asset.location || '',
     source: 'asset'
   };

@@ -13,7 +13,8 @@ service firebase.storage {
         request.auth.token.get('support', false) == true ||
         request.auth.token.get('role', '') == 'SUPREME_ADMIN' ||
         request.auth.token.get('role', '') == 'SUPPORT' ||
-        (request.auth.token.email is string && (
+        (request.auth.token.get('email_verified', false) == true &&
+          request.auth.token.email is string && (
           request.auth.token.email.lower() == 'admin@mig.com.vn' ||
           request.auth.token.email.lower() == 'caoanh104@gmail.com'
         ))

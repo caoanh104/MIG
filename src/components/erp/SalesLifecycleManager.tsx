@@ -11,8 +11,13 @@ import { isGeneratedInvoiceNumber } from '../../utils/invoiceNumber';
 import { todayVi } from '../../utils/csv';
 import { expandSerialRange } from '../../utils/serials';
 import { findSerialOwner } from '../../utils/serialOwner';
-import { paymentRequestIssues } from '../../utils/paymentRequestForm';
+import { normalizeViDueDate, paymentRequestIssues } from '../../utils/paymentRequestForm';
+import { viLabel } from '../../lib/viLabels';
+import { isConfirmedReceipt } from '../../utils/financeReceipt';
+import { financeDutyOf } from '../../utils/dutyRoles';
+import { RejectReasonDialog } from './RejectReasonDialog';
 import { warrantyStepLabel } from '../../utils/warrantyStep';
+import { compressProductImage } from '../../utils/compressProductImage';
 import { productImageIssue } from '../../utils/uploadLimits';
 import {
   ERPCustomer,
@@ -352,6 +357,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
     upsertContract,
     upsertPayment,
     confirmPaymentByAccounting,
+    rejectPaymentByAccounting,
     savePaymentInvoice,
     upsertSalesActivity,
     upsertPricePolicy,
@@ -566,6 +572,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
 
   // --- KD08 State: New Payment Request ---
   const [payContractId, setPayContractId] = useState('');
+  const [rejectPaymentId, setRejectPaymentId] = useState<string | null>(null);
   const [payAmount, setPayAmount] = useState<number | ''>('');
   const [payMilestone, setPayMilestone] = useState('');
   const [payDueDate, setPayDueDate] = useState('');
@@ -1011,21 +1018,21 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
 
   const handleImageFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
     const issue = productImageIssue(file);
     if (issue) {
-      e.target.value = '';
       onShowToast(issue, 'error');
       return;
     }
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setPolImageUrl(reader.result);
+    void compressProductImage(file)
+      .then((url) => {
+        setPolImageUrl(url);
         onShowToast(`Đã tải lên hình ảnh "${file.name}" cho sản phẩm!`, 'info');
-      }
-    };
-    reader.readAsDataURL(file);
+      })
+      .catch((err: unknown) => {
+        onShowToast(err instanceof Error ? err.message : 'Không xử lý được ảnh.', 'error');
+      });
   };
 
   const handleAddCustomSmartSystem = () => {
@@ -1320,7 +1327,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
   const ROLE_TITLE_LABELS: Record<ERPProjectRoleTitle, string> = {
     PROJECT_DIRECTOR: 'Giám đốc Dự án (Project Director)',
     PROJECT_MANAGER: 'Quản lý Dự án (Project Manager - PM)',
-    SALES_OWNER: 'Chủ trì Hợp đồng & KH (Account Manager)',
+    SALES_OWNER: 'Chủ trì hợp đồng và khách hàng',
     SOLUTION_ARCHITECT: 'Kiến trúc sư Giải pháp (Solution Architect)',
     HARDWARE_ENGINEER: 'Kỹ sư Phần cứng / BOM / Firmware',
     DEPLOYMENT_LEAD: 'Đội trưởng Triển khai Hiện trường',
@@ -1699,7 +1706,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
     const requestOnSource = (ct?.paymentRequests || []).find((pr) => pr.id === payRequestId);
     const amount = requestOnSource ? requestOnSource.requestedAmount : Number(payAmount);
     const milestone = requestOnSource?.milestoneName || payMilestone;
-    const dueDate = requestOnSource?.dueDate || payDueDate;
+    const dueDate = normalizeViDueDate(requestOnSource?.dueDate || payDueDate);
     const issue = paymentRequestIssues({
       contractId: ct?.id || '',
       amount,
@@ -1790,6 +1797,17 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
     }
   };
 
+  const handleRejectPayment = async (reason: string) => {
+    if (!rejectPaymentId) return;
+    try {
+      await rejectPaymentByAccounting(rejectPaymentId, reason);
+      onShowToast('Đã từ chối phiếu thu. Tiền chưa ghi vào công nợ đã thu.', 'info');
+      setRejectPaymentId(null);
+    } catch (err) {
+      onShowToast(err instanceof Error ? err.message : 'Không từ chối được phiếu thu.', 'error');
+    }
+  };
+
   const handleSavePaymentInvoice = async (payment: ERPPayment) => {
     const draft = invoiceDraftFor(payment);
     try {
@@ -1861,7 +1879,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
     };
     await upsertLead(newLead);
     await upsertCustomerCare({ ...care, upsellOpportunityId: newLead.id, status: 'RESOLVED' });
-    onShowToast(`Đã khởi tạo Cơ hội tái ký/mở rộng ${newLead.code} vào Pipeline (KD03)!`, 'success');
+    onShowToast(`Đã khởi tạo cơ hội tái ký/mở rộng ${newLead.code} vào phễu KD03!`, 'success');
     onSelectModule('KD03');
   };
 
@@ -1926,7 +1944,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
         owner
           ? `Đã lập phiếu ${newTicket.code} cho serial ${newTicket.serialNumber}, khách hàng ${newTicket.customerName} (${
               isUnderWarranty ? 'còn hạn bảo hành' : 'hết hạn bảo hành'
-            }).`
+            })${owner.warrantyMonthsAssumed ? '. Hợp đồng chưa ghi số tháng bảo hành, tạm tính 12 tháng.' : '.'}`
           : `Đã lập phiếu ${newTicket.code} cho serial ${newTicket.serialNumber}. Chưa gắn được khách hàng vì serial không có trên hợp đồng hoặc tài sản.`,
         owner ? 'success' : 'info'
       );
@@ -2102,7 +2120,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
                 </h3>
               </div>
               <p className="text-xs text-slate-500 mt-1">
-                Toàn bộ dữ liệu khách hàng, khách tiềm năng, lịch &amp; báo cáo kết quả hoạt động bán hàng, cùng Pipeline cơ hội kinh doanh 6 bước được gộp chung vào một không gian điều hành duy nhất.
+                Toàn bộ dữ liệu khách hàng, khách tiềm năng, lịch và báo cáo kết quả hoạt động bán hàng, cùng phễu cơ hội kinh doanh 6 bước được gộp chung vào một không gian điều hành duy nhất.
               </p>
             </div>
 
@@ -2170,7 +2188,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
               }`}
             >
               <TrendingUp className="w-3.5 h-3.5" />
-              3. Cơ Hội Kinh Doanh &amp; Pipeline 6 Bước ({entLeads.length})
+              3. Cơ hội kinh doanh và phễu 6 bước ({entLeads.length})
             </button>
           </div>
         </div>
@@ -2332,7 +2350,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
 
         const nextStepModuleLabel: Record<string, { name: string; color: string }> = {
           KD02: { name: 'KD02 • Lịch bám sát tiếp theo', color: 'bg-sky-100 text-sky-800 border-sky-300' },
-          KD03: { name: 'KD03 • Pipeline Cơ hội KD', color: 'bg-indigo-100 text-indigo-800 border-indigo-300' },
+          KD03: { name: 'KD03 • Phễu cơ hội kinh doanh', color: 'bg-indigo-100 text-indigo-800 border-indigo-300' },
           KD05: { name: 'KD05 • Khảo sát & Báo giá', color: 'bg-purple-100 text-purple-800 border-purple-300' },
           KD06: { name: 'KD06 • Đàm phán & Hợp đồng', color: 'bg-emerald-100 text-emerald-800 border-emerald-300' },
           KD07: { name: 'KD07 • Bàn giao triển khai', color: 'bg-amber-100 text-amber-800 border-amber-300' },
@@ -2831,7 +2849,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
                               </span>
                             </div>
                             <div className="text-[10px] text-slate-300 mt-1">
-                              Tạo mới hoặc đẩy Cơ hội kinh doanh sang bước tiếp theo trong Pipeline 6 bước.
+                              Tạo mới hoặc đẩy cơ hội kinh doanh sang bước tiếp theo trong phễu 6 bước.
                             </div>
                           </button>
 
@@ -2909,7 +2927,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
                         <div className="p-3 rounded-xl bg-indigo-950/40 border border-indigo-500/40 grid grid-cols-1 sm:grid-cols-2 gap-3">
                           <div>
                             <label className="block text-[10px] font-bold text-indigo-200 mb-1">
-                              Bước Pipeline Cơ hội mục tiêu (KD03)
+                              Bước phễu cơ hội mục tiêu (KD03)
                             </label>
                             <select
                               value={reportTargetLeadStage}
@@ -3232,7 +3250,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
             <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-slate-200">
               <div>
                 <h3 className="text-base font-bold text-slate-900">
-                  KD03 — Pipeline Cơ Hội Kinh Doanh 6 Giai Đoạn & Dự Báo Doanh Thu Có Trọng Số
+                  KD03 — Phễu cơ hội kinh doanh 6 giai đoạn và dự báo doanh thu có trọng số
                 </h3>
                 <p className="text-xs text-slate-500">
                   Luồng chuẩn: Mới → Đã xác minh → Tư vấn/Giải pháp → Báo giá → Đàm phán → Thắng thầu / Thất bại.
@@ -3241,7 +3259,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
               <div className="flex flex-wrap items-center gap-3">
                 <div className="px-3.5 py-2 bg-indigo-50 rounded-xl border border-indigo-200">
                   <span className="text-[10px] font-bold text-indigo-700 uppercase block">
-                    Tổng Pipeline Dự Kiến
+                    Tổng giá trị phễu dự kiến
                   </span>
                   <span className="font-mono font-black text-sm text-indigo-950">
                     {entLeads.reduce((s, l) => s + (l.estimatedValue || 0), 0).toLocaleString('vi-VN')} đ
@@ -4461,7 +4479,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
                   <div className="flex items-center justify-between">
                     <span className="font-mono font-bold text-indigo-700">{srv.code}</span>
                     <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">
-                      {srv.status} • {srv.surveyDate}
+                      {viLabel(srv.status)} • {srv.surveyDate}
                     </span>
                   </div>
                   <div className="font-bold text-slate-900 text-sm">
@@ -4935,7 +4953,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
                             Hợp đồng: {hd.contractCode}
                           </span>
                           <span className="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-bold">
-                            {hd.status}
+                            {viLabel(hd.status)}
                           </span>
                           <span className="px-2.5 py-1 rounded-full bg-amber-100 text-amber-900 text-[11px] font-bold">
                             Điểm KPI Dự án: {weightedKpiScore}%
@@ -5631,7 +5649,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
                                 : 'bg-slate-100 text-slate-600'
                             }`}
                           >
-                            {ms.status}
+                            {viLabel(ms.status)}
                           </span>
                         </div>
                       ))}
@@ -5655,7 +5673,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
                 KD08 — Đề Nghị Thanh Toán, Xuất Hóa Đơn VAT & Đối Soát Công Nợ Phải Thu
               </h3>
               <p className="text-xs text-slate-500">
-                Nguyên tắc kiểm soát nội bộ: Kinh doanh phát hành Đề nghị thanh toán; <strong>chỉ Phòng Tài chính - Kế toán (hoặc Admin Tối Cao)</strong> mới có quyền xác nhận Tiền về thực tế.
+                Nguyên tắc kiểm soát nội bộ: Kinh doanh phát hành đề nghị; Kế toán viên ghi nhận chờ xác nhận; <strong>chỉ Kế toán trưởng, Ban Giám đốc hoặc quản trị viên</strong> xác nhận tiền về hoặc từ chối kèm lý do.
               </p>
             </div>
             <button
@@ -5697,7 +5715,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
                   setPayContractId(owner.id);
                   setPayAmount(pr.requestedAmount);
                   setPayMilestone(pr.milestoneName);
-                  setPayDueDate(pr.dueDate);
+                  setPayDueDate(normalizeViDueDate(pr.dueDate) || pr.dueDate);
                 }
               }}
               className="p-2 bg-white border border-slate-300 rounded-lg font-semibold"
@@ -5774,10 +5792,8 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
               </thead>
               <tbody className="divide-y divide-slate-200">
                 {entPayments.map((pay) => {
-                  const isConfirmed =
-                    pay.status === 'CONFIRMED' ||
-                    pay.accountingStatus === 'CONFIRMED_BY_ACCOUNTING' ||
-                    (!pay.status && !pay.accountingStatus);
+                  const isConfirmed = isConfirmedReceipt(pay);
+                  const isRejected = pay.accountingStatus === 'REJECTED' || pay.status === 'REJECTED';
                   return (
                     <tr key={pay.id} className="hover:bg-slate-50">
                       <td className="p-3 font-mono whitespace-nowrap">
@@ -5824,10 +5840,12 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
                           }`}
                         >
                           {isConfirmed
-                            ? '✓ Kế toán đã xác nhận tiền về'
+                            ? '✓ Kế toán trưởng đã xác nhận tiền về'
+                            : isRejected
+                            ? 'Từ chối'
                             : pay.status === 'OVERDUE'
                             ? 'Quá hạn thanh toán'
-                            : 'Chờ Kế toán xác nhận thực thu'}
+                            : 'Chờ Kế toán trưởng xác nhận'}
                         </span>
                         {(pay.confirmedByAccounting || pay.confirmedByAccountant) && (
                           <div className="text-[10px] text-slate-500 mt-0.5">
@@ -5858,13 +5876,22 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
                               placeholder="DD/MM/YYYY"
                               className="w-full rounded-lg border border-slate-300 bg-white p-1.5 font-mono text-[11px]"
                             />
-                            {!isConfirmed ? (
-                              <button
-                                onClick={() => handleAccountingConfirmPayment(pay)}
-                                className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-bold text-[11px] inline-flex items-center gap-1 shadow-xs"
-                              >
-                                <CheckCircle2 className="w-3.5 h-3.5" /> Kế Toán Xác Nhận Tiền Về
-                              </button>
+                            {!isConfirmed && !isRejected ? (
+                              <div className="flex flex-wrap gap-1">
+                                <button
+                                  onClick={() => handleAccountingConfirmPayment(pay)}
+                                  className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-bold text-[11px] inline-flex items-center gap-1 shadow-xs"
+                                >
+                                  <CheckCircle2 className="w-3.5 h-3.5" /> Kế toán trưởng xác nhận tiền về
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setRejectPaymentId(pay.id)}
+                                  className="px-3 py-1.5 bg-slate-200 hover:bg-rose-100 text-slate-700 rounded-lg font-bold text-[11px]"
+                                >
+                                  Từ chối
+                                </button>
+                              </div>
                             ) : (
                               <button
                                 onClick={() => handleSavePaymentInvoice(pay)}
@@ -5876,7 +5903,9 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
                           </div>
                         ) : !isConfirmed ? (
                           <span className="px-2.5 py-1 rounded bg-slate-100 text-slate-500 text-[10px] font-semibold">
-                            🔒 Chờ Kế toán duyệt thu
+                            {financeDutyOf(currentUser) === 'KE_TOAN_VIEN'
+                              ? 'Bạn là Kế toán viên: phiếu đang chờ Kế toán trưởng xác nhận.'
+                              : 'Chờ Kế toán trưởng xác nhận tiền về.'}
                           </span>
                         ) : (
                           <span className="text-emerald-700 font-bold text-[11px]">Đã ghi sổ cái</span>
@@ -5890,6 +5919,14 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
           </div>
         </div>
       )}
+
+      <RejectReasonDialog
+        open={!!rejectPaymentId}
+        title="Từ chối phiếu thu"
+        message="Phiếu bị từ chối không được tính vào thực thu và công nợ đã thu."
+        onClose={() => setRejectPaymentId(null)}
+        onConfirm={(reason) => void handleRejectPayment(reason)}
+      />
 
       {/* =================================================================== */}
       {/* KD09: CHĂM SÓC, TÁI KÝ & PHÁT TRIỂN KHÁCH HÀNG                      */}
@@ -6133,7 +6170,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
                                 : 'bg-amber-100 text-amber-800'
                             }`}
                           >
-                            {cm.status}
+                            {viLabel(cm.status)}
                           </span>
                         </td>
                       </tr>
@@ -6369,7 +6406,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
                     <span className="font-mono">{ms.contractCode}</span>
                   </div>
                   <div className="text-[11px] text-slate-600 bg-white p-2.5 rounded-lg border border-slate-200">
-                    <strong>Checklist:</strong>{' '}
+                    <strong>Danh mục kiểm tra:</strong>{' '}
                     {ms.checklistSummary ||
                       (Array.isArray(ms.checklist)
                         ? ms.checklist.map((c) => c.item).join(' • ')

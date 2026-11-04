@@ -223,7 +223,7 @@ export const ProjectHRManager: React.FC<ProjectHRManagerProps> = ({
           <Modal open onClose={() => setIsTaskModalOpen(false)} className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4">
             <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-lg overflow-hidden">
               <div className="bg-slate-900 text-white px-5 py-3.5 flex items-center justify-between">
-                <h4 className="text-sm font-bold">Giao Việc Dự Án Mới (Task Assignment)</h4>
+                <h4 className="text-sm font-bold">Giao việc dự án mới</h4>
                 <button onClick={() => setIsTaskModalOpen(false)} className="text-slate-400 hover:text-white">
                   <X className="w-4 h-4" />
                 </button>

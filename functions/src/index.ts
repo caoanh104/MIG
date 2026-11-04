@@ -146,6 +146,7 @@ export const manageStaffAccount = onCall({ region: REGION }, async (request) => 
 
     const role = String(request.data?.role || 'STAFF');
     const departmentCode = String(request.data?.departmentCode || 'PHONG_KINH_DOANH');
+    const requestedDuty = request.data?.financeDuty;
     const user = await getAuth().createUser({
       email: targetEmail,
       password,
@@ -165,6 +166,9 @@ export const manageStaffAccount = onCall({ region: REGION }, async (request) => 
       role,
       roleCode: role,
       entity: role === 'SUPREME_ADMIN' ? 'ALL' : String(request.data?.entity || 'MIG'),
+      ...(departmentCode === 'PHONG_TAI_CHINH_KE_TOAN'
+        ? { financeDuty: requestedDuty === 'KE_TOAN_TRUONG' ? 'KE_TOAN_TRUONG' : 'KE_TOAN_VIEN' }
+        : {}),
       status: 'ACTIVE',
       accountKind: 'STAFF',
       notes: String(request.data?.notes || ''),

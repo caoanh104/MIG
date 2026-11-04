@@ -781,7 +781,7 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
       <input
         ref={quickFileInputRef}
         type="file"
-        accept=".csv,.tsv,text/csv,text/tab-separated-values"
+        accept=".csv,text/csv"
         onChange={handleExcelFileUpload}
         className="hidden"
       />
@@ -791,7 +791,7 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-slate-200">
           <div>
             <h3 className="text-base font-bold text-slate-900">
-              Phân Hệ 04: Quản Trị Khách Hàng Doanh Nghiệp (CRM) & Pipeline Cơ Hội Bán Hàng
+              Phân hệ 04: Quản trị khách hàng doanh nghiệp (CRM) và phễu cơ hội bán hàng
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
               Đồng bộ thời gian thực Firestore (<code>erp_customers</code> & <code>erp_leads</code>) • Hỗ trợ tải File Mẫu Excel & Upload hàng loạt danh sách khách hàng B2B trong 1 lần
@@ -808,7 +808,7 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
                     : 'text-indigo-900/70 hover:text-indigo-950'
                 }`}
               >
-                Pipeline Cơ Hội ({filteredLeads.length})
+                Phễu cơ hội ({filteredLeads.length})
               </button>
               <button
                 onClick={() => setActiveTab('customers')}
@@ -930,7 +930,7 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
 
           {activeTab === 'pipeline' && (
             <div className="flex flex-wrap items-center gap-2 text-xs">
-              <span className="text-slate-500 font-medium">Tổng giá trị Pipeline:</span>
+              <span className="text-slate-500 font-medium">Tổng giá trị phễu:</span>
               <span className="font-mono font-black text-indigo-700 text-sm tabular-nums">
                 {totalPipelineValue.toLocaleString('vi-VN')} VNĐ
               </span>
@@ -961,7 +961,7 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
                   <th className="p-3 min-w-[190px]">Giải Pháp & Sản Phẩm</th>
                   <th className="p-3 text-right whitespace-nowrap">Giá Trị Dự Kiến</th>
                   <th className="p-3 whitespace-nowrap">Phụ Trách</th>
-                  <th className="p-3 whitespace-nowrap">Giai Đoạn Pipeline</th>
+                  <th className="p-3 whitespace-nowrap">Giai đoạn phễu</th>
                   <th className="p-3 text-right whitespace-nowrap">Thao Tác</th>
                 </tr>
               </thead>
@@ -1136,7 +1136,7 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
                   <input
                     ref={fileInputRef}
                     type="file"
-                    accept=".csv,.tsv,text/csv,text/tab-separated-values"
+                    accept=".csv,text/csv"
                     onChange={handleExcelFileUpload}
                     className="hidden"
                   />
@@ -1429,7 +1429,7 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
         <Modal open onClose={() => setIsLeadModalOpen(false)} className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-lg overflow-hidden">
             <div className="bg-slate-900 text-white px-5 py-3.5 flex items-center justify-between">
-              <h4 className="text-sm font-bold">Thêm Cơ Hội Bán Hàng Mới (CRM Pipeline)</h4>
+              <h4 className="text-sm font-bold">Thêm cơ hội bán hàng mới</h4>
               <button onClick={() => setIsLeadModalOpen(false)} className="text-slate-400 hover:text-white">
                 <X className="w-4 h-4" />
               </button>

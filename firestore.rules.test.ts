@@ -63,6 +63,10 @@ async function main() {
     email: 'ketoan@mig.com.vn',
     email_verified: true,
   }).firestore();
+  const chief = testEnv.authenticatedContext('chief-1', {
+    email: 'chief@mig.com.vn',
+    email_verified: true,
+  }).firestore();
   const sealer = testEnv.authenticatedContext('seal-other', {
     email: 'giamdoc@mig.com.vn',
     email_verified: true,
@@ -98,6 +102,7 @@ async function main() {
       departmentCode: 'PHONG_KINH_DOANH',
       roleCode: 'STAFF',
       role: 'STAFF',
+      entity: 'MIG',
       status: 'ACTIVE',
     });
     await setDoc(doc(db, 'erp_users', 'other-1'), {
@@ -117,12 +122,29 @@ async function main() {
     });
     await setDoc(doc(db, 'erp_users', 'usr-ketoan'), {
       id: 'usr-ketoan',
-      fullName: 'Ke toan',
+      fullName: 'Ke toan vien',
       email: 'ketoan@mig.com.vn',
       departmentCode: 'PHONG_TAI_CHINH_KE_TOAN',
       role: 'STAFF',
       roleCode: 'STAFF',
+      entity: 'MIG',
+      financeDuty: 'KE_TOAN_VIEN',
       status: 'ACTIVE',
+    });
+    await setDoc(doc(db, 'erp_users', 'usr-chief'), {
+      id: 'usr-chief',
+      fullName: 'Ke toan truong',
+      email: 'chief@mig.com.vn',
+      departmentCode: 'PHONG_TAI_CHINH_KE_TOAN',
+      role: 'DEPT_HEAD',
+      roleCode: 'DEPT_HEAD',
+      entity: 'MIG',
+      financeDuty: 'KE_TOAN_TRUONG',
+      status: 'ACTIVE',
+    });
+    await setDoc(doc(db, 'erp_user_by_email', 'chief@mig.com.vn'), {
+      profileId: 'usr-chief',
+      email: 'chief@mig.com.vn',
     });
     await setDoc(doc(db, 'erp_user_by_email', 'ketoan@mig.com.vn'), {
       profileId: 'usr-ketoan',
@@ -319,7 +341,8 @@ async function main() {
   await expectDeny('guest list tokens', getDocs(query(collection(guest, 'erp_signing_tokens'), limit(10))));
   await expectDeny('guest get secret', getDoc(doc(guest, 'erp_signing_secrets', 'q-1')));
   await expectDeny('staff list secrets', getDocs(query(collection(staff, 'erp_signing_secrets'), limit(10))));
-  await expectAllow('staff get secret by id', getDoc(doc(staff, 'erp_signing_secrets', 'q-1')));
+  await expectDeny('sales staff cannot read signing secret by id', getDoc(doc(staff, 'erp_signing_secrets', 'q-1')));
+  await expectAllow('admin reads signing secret', getDoc(doc(claimAdmin, 'erp_signing_secrets', 'q-1')));
   await expectDeny(
     'guest update token payload',
     updateDoc(doc(guest, 'erp_signing_tokens', TOKEN), {
@@ -352,7 +375,7 @@ async function main() {
     'legacy email party B',
     updateDoc(doc(legacyEmail, 'erp_quotes', 'q-1'), { partyBSignature: { signed: true }, updatedAt: 't' })
   );
-  await expectAllow('usr-* accounting paidAmount', updateDoc(doc(accounting, 'erp_contracts', 'ct-1'), { paidAmount: 40 }));
+  await expectDeny('finance clerk cannot change paidAmount', updateDoc(doc(accounting, 'erp_contracts', 'ct-1'), { paidAmount: 40 }));
   await expectAllow('claim admin paidAmount', updateDoc(doc(claimAdmin, 'erp_contracts', 'ct-1'), { paidAmount: 50 }));
 
   await expectDeny(
@@ -432,7 +455,7 @@ async function main() {
   );
   await expectAllow(
     'verified mixed-case email matches lowercase index',
-    updateDoc(doc(mixedCaseAccountant, 'erp_contracts', 'ct-1'), { paidAmount: 2 })
+    updateDoc(doc(mixedCaseAccountant, 'erp_contracts', 'ct-1'), { note: 'doi soat email' })
   );
   await expectDeny(
     'staff retarget own email index to accountant',
@@ -588,7 +611,11 @@ async function main() {
   );
   await expectAllow('mixed-case token email reads own contract', getDoc(doc(customerAMixedCase, 'erp_contracts', 'ct-a')));
   await expectDeny('mixed-case token email cannot read customer B contract', getDoc(doc(customerAMixedCase, 'erp_contracts', 'ct-b')));
-  await expectAllow('staff still lists contracts', getDocs(query(collection(staff, 'erp_contracts'), limit(10))));
+  await expectDeny('staff cannot list every legal entity', getDocs(query(collection(staff, 'erp_contracts'), limit(10))));
+  await expectAllow(
+    'staff lists own entity contracts',
+    getDocs(query(collection(staff, 'erp_contracts'), where('entity', '==', 'MIG'), limit(10)))
+  );
   await expectAllow('customer A reads own warranty', getDoc(doc(customerA, 'erp_warranty_tickets', 'wt-a')));
   await expectDeny('customer A reads customer B warranty', getDoc(doc(customerA, 'erp_warranty_tickets', 'wt-b')));
   await expectAllow('staff still reads warranty', getDoc(doc(staff, 'erp_warranty_tickets', 'wt-1')));
@@ -653,10 +680,15 @@ async function main() {
       `stranger cannot read ${name}`,
       getDoc(doc(stranger, name, 'probe-1'))
     );
-    await expectAllow(
-      `linked staff can read ${name}`,
-      getDoc(doc(staff, name, 'probe-1'))
-    );
+    if (name === 'erp_employees') {
+      await expectDeny('sales cannot read payroll directory', getDoc(doc(staff, name, 'probe-1')));
+      await expectAllow('finance clerk can read payroll directory', getDoc(doc(accounting, name, 'probe-1')));
+    } else {
+      await expectAllow(
+        `linked staff can read ${name}`,
+        getDoc(doc(staff, name, 'probe-1'))
+      );
+    }
   }
   await expectDeny('stranger cannot read signing secret', getDoc(doc(stranger, 'erp_signing_secrets', 'q-1')));
   await expectDeny('customer cannot read signing secret', getDoc(doc(customerA, 'erp_signing_secrets', 'q-1')));
@@ -909,6 +941,89 @@ async function main() {
     'guest cannot update a lead',
     updateDoc(doc(guest, 'erp_leads', 'lead-web-1'), { stage: 'WON' })
   );
+  const portalLead = { ...websiteLead, id: 'lead-web-portal', code: 'OPP-WEB-P' };
+  await expectAllow(
+    'signed-in portal user submits website quote lead',
+    setDoc(doc(customerA, 'erp_leads', 'lead-web-portal'), portalLead)
+  );
+  await expectDeny(
+    'signed-in portal user cannot add extra lead fields',
+    setDoc(doc(customerA, 'erp_leads', 'lead-web-portal-x'), { ...portalLead, id: 'lead-web-portal-x', role: 'SUPREME_ADMIN' })
+  );
+  await expectDeny(
+    'signed-in portal user cannot update a lead',
+    updateDoc(doc(customerA, 'erp_leads', 'lead-web-portal'), { stage: 'WON' })
+  );
+  const strangerLead = { ...websiteLead, id: 'lead-web-stranger', code: 'OPP-WEB-S' };
+  await expectAllow(
+    'signed-in stranger submits website quote lead',
+    setDoc(doc(stranger, 'erp_leads', 'lead-web-stranger'), strangerLead)
+  );
+  await expectDeny(
+    'signed-in stranger cannot add extra lead fields',
+    setDoc(doc(stranger, 'erp_leads', 'lead-web-stranger-x'), { ...strangerLead, id: 'lead-web-stranger-x', role: 'SUPREME_ADMIN' })
+  );
+
+  const portalLoginLog = {
+    id: 'log-portal-a',
+    uid: 'cust-a',
+    customerId: 'cus-a',
+    email: 'a@khach.vn',
+    fullName: 'Khach A',
+    userName: 'Khach A',
+    role: 'STAFF',
+    departmentName: 'Cong khach hang',
+    authMethod: 'Firebase Auth (Email & Password)',
+    timestamp: '03/11/2026, 10:00:00',
+    status: 'SUCCESS',
+    updatedAt: '2026-11-03T03:00:00.000Z',
+  };
+  await expectAllow(
+    'portal customer writes own login log',
+    setDoc(doc(customerA, 'erp_login_logs', 'log-portal-a'), portalLoginLog)
+  );
+  await expectDeny(
+    'portal customer cannot write another uid',
+    setDoc(doc(customerA, 'erp_login_logs', 'log-portal-uid'), { ...portalLoginLog, id: 'log-portal-uid', uid: 'cust-b' })
+  );
+  await expectDeny(
+    'portal customer cannot write another email',
+    setDoc(doc(customerA, 'erp_login_logs', 'log-portal-mail'), {
+      ...portalLoginLog,
+      id: 'log-portal-mail',
+      email: 'b@khach.vn',
+    })
+  );
+  await expectDeny(
+    'portal customer cannot log in against another customer profile',
+    setDoc(doc(customerA, 'erp_login_logs', 'log-portal-cus'), {
+      ...portalLoginLog,
+      id: 'log-portal-cus',
+      customerId: 'cus-b',
+    })
+  );
+  await expectDeny(
+    'portal customer cannot add extra login-log fields',
+    setDoc(doc(customerA, 'erp_login_logs', 'log-portal-extra'), {
+      ...portalLoginLog,
+      id: 'log-portal-extra',
+      roleCode: 'SUPREME_ADMIN',
+    })
+  );
+  await expectDeny(
+    'portal customer cannot update a login log',
+    updateDoc(doc(customerA, 'erp_login_logs', 'log-portal-a'), { status: 'BLOCKED' })
+  );
+  await expectDeny(
+    'stranger cannot write a portal login log',
+    setDoc(doc(stranger, 'erp_login_logs', 'log-stranger'), {
+      ...portalLoginLog,
+      id: 'log-stranger',
+      uid: 'stranger-1',
+      email: 'stranger@example.com',
+      customerId: 'cus-a',
+    })
+  );
   await expectDeny(
     'guest cannot open a warranty ticket',
     setDoc(doc(guest, 'erp_warranty_tickets', 'wt-public'), {
@@ -957,36 +1072,52 @@ async function main() {
 
   await expectAllow(
     'staff creates a payment request receipt',
-    setDoc(doc(staff, 'erp_payments', 'pay-new'), {
-      id: 'pay-new',
+    setDoc(doc(staff, 'erp_payments', 'PT-NEW'), {
+      id: 'PT-NEW',
       receiptCode: 'PT-NEW',
       amount: 1000,
       accountingStatus: 'PENDING_ACCOUNTING',
       status: 'REQUESTED',
+      entity: 'MIG',
     })
   );
   await expectDeny(
     'staff cannot change payment amount',
-    updateDoc(doc(staff, 'erp_payments', 'pay-new'), { amount: 5 })
+    updateDoc(doc(staff, 'erp_payments', 'PT-NEW'), { amount: 5 })
   );
   await expectDeny(
     'staff cannot confirm cash',
-    updateDoc(doc(staff, 'erp_payments', 'pay-new'), {
+    updateDoc(doc(staff, 'erp_payments', 'PT-NEW'), {
       accountingStatus: 'CONFIRMED_BY_ACCOUNTING',
       status: 'CONFIRMED',
     })
   );
   await expectDeny(
     'accounting cannot change payment amount',
-    updateDoc(doc(accounting, 'erp_payments', 'pay-new'), { amount: 5 })
+    updateDoc(doc(accounting, 'erp_payments', 'PT-NEW'), { amount: 5 })
   );
-  await expectAllow(
-    'accounting confirms cash without changing amount',
-    updateDoc(doc(accounting, 'erp_payments', 'pay-new'), {
+  await expectDeny(
+    'finance clerk cannot confirm cash',
+    updateDoc(doc(accounting, 'erp_payments', 'PT-NEW'), {
       accountingStatus: 'CONFIRMED_BY_ACCOUNTING',
       status: 'CONFIRMED',
     })
   );
+  await expectDeny(
+    'finance clerk cannot reject cash without a reason',
+    updateDoc(doc(accounting, 'erp_payments', 'PT-NEW'), {
+      accountingStatus: 'REJECTED',
+      status: 'REJECTED',
+    })
+  );
+  await expectAllow(
+    'chief accountant confirms cash without changing amount',
+    updateDoc(doc(chief, 'erp_payments', 'PT-NEW'), {
+      accountingStatus: 'CONFIRMED_BY_ACCOUNTING',
+      status: 'CONFIRMED',
+    })
+  );
+  await expectAllow('chief accountant can change paidAmount', updateDoc(doc(chief, 'erp_contracts', 'ct-1'), { paidAmount: 40 }));
 
   const staffCreates: Array<[string, string, Record<string, unknown>]> = [
     ['erp_customers', 'cus-new', { id: 'cus-new', code: 'KH-9', name: 'Moi', taxId: '0109' }],
@@ -999,19 +1130,14 @@ async function main() {
     ['erp_assets', 'ast-new', { id: 'ast-new', code: 'TS-9', name: 'May', purchasePrice: 10, currentBookValue: 10 }],
     ['erp_leads', 'lead-staff', { id: 'lead-staff', companyName: 'Noi bo', contactPerson: 'An', estimatedValue: 10 }],
     ['erp_sales_activities', 'act-new', { id: 'act-new', code: 'HD-9', title: 'Goi dien' }],
-    ['erp_price_policies', 'pol-new', { id: 'pol-new', code: 'GIA-9', productName: 'C8i', basePrice: 10 }],
     ['erp_site_surveys', 'sv-new', { id: 'sv-new', code: 'KS-9', customerName: 'Moi' }],
     ['erp_deployment_handovers', 'hd-new', { id: 'hd-new', code: 'BG-9', customerName: 'Moi' }],
     ['erp_customer_care', 'care-new', { id: 'care-new', code: 'CS-9', customerName: 'Moi' }],
     ['erp_sales_targets', 'tgt-new', { id: 'tgt-new', periodLabel: '2026', targetRevenue: 10 }],
-    ['erp_commissions', 'hh-new', { id: 'hh-new', code: 'HH-9', commissionAmount: 10 }],
     ['erp_maintenance_schedules', 'bt-new', { id: 'bt-new', code: 'BT-9', customerName: 'Moi' }],
-    ['erp_employees', 'emp-new', { id: 'emp-new', code: 'NV-9', fullName: 'An', baseSalary: 10 }],
     ['erp_projects', 'prj-new', { id: 'prj-new', code: 'DA-9', name: 'Du an', budget: 10 }],
-    ['erp_inventory', 'inv-new', { id: 'inv-new', sku: 'SKU-9', name: 'Linh kien', stockQty: 1, unitPrice: 10 }],
-    ['erp_finance_entries', 'fin-new', { id: 'fin-new', entryCode: 'PC-9', amount: 10 }],
     ['erp_login_logs', 'log-new', { id: 'log-new', email: 'staff@mig.com.vn', userName: 'Nhan vien' }],
-    ['erp_signing_secrets', 'sec-new', { id: 'sec-new', token: TOKEN, docId: 'q-new', docType: 'quote', status: 'ACTIVE' }],
+    ['erp_signing_secrets', 'sec-new', { id: 'sec-new', token: TOKEN, docId: 'q-new', docType: 'quote', status: 'ACTIVE', createdByUid: 'staff-1' }],
     ['erp_signing_tokens', 'st_staff_token_0001', { id: 'st_staff_token_0001', docId: 'q-new', docType: 'quote', status: 'ACTIVE' }],
   ];
   for (const [collectionName, id, data] of staffCreates) {
@@ -1023,6 +1149,286 @@ async function main() {
     await expectDeny(`staff cannot delete ${collectionName}`, deleteDoc(doc(staff, collectionName, id)));
   }
   await expectAllow('admin can delete a customer record', deleteDoc(doc(claimAdmin, 'erp_customers', 'cus-new')));
+
+  await expectDeny(
+    'sales cannot create a finance ledger',
+    setDoc(doc(staff, 'erp_finance_entries', 'fin-new'), { id: 'fin-new', entryCode: 'PC-9', amount: 10, status: 'PENDING', entity: 'MIG' })
+  );
+  await expectAllow(
+    'chief creates a pending expense',
+    setDoc(doc(chief, 'erp_finance_entries', 'fin-new'), { id: 'fin-new', entryCode: 'PC-9', amount: 10, status: 'PENDING', entity: 'MIG' })
+  );
+  await expectDeny(
+    'sales cannot overwrite finance amount',
+    updateDoc(doc(staff, 'erp_finance_entries', 'fin-new'), { amount: 99 })
+  );
+  await expectDeny(
+    'finance clerk cannot approve an expense',
+    updateDoc(doc(accounting, 'erp_finance_entries', 'fin-new'), { status: 'APPROVED' })
+  );
+  await expectAllow(
+    'chief approves an expense',
+    updateDoc(doc(chief, 'erp_finance_entries', 'fin-new'), { status: 'APPROVED' })
+  );
+  await expectDeny(
+    'sales cannot create inventory',
+    setDoc(doc(staff, 'erp_inventory', 'inv-new'), { id: 'inv-new', sku: 'SKU-9', name: 'Linh kien', stockQty: 1, unitPrice: 10, entity: 'MIG' })
+  );
+  await expectAllow(
+    'admin creates inventory',
+    setDoc(doc(claimAdmin, 'erp_inventory', 'inv-new'), { id: 'inv-new', sku: 'SKU-9', name: 'Linh kien', stockQty: 1, unitPrice: 10, entity: 'MIG' })
+  );
+  await expectDeny(
+    'sales cannot change stock quantity',
+    updateDoc(doc(staff, 'erp_inventory', 'inv-new'), { stockQty: 999 })
+  );
+  await expectDeny(
+    'sales cannot create payroll record',
+    setDoc(doc(staff, 'erp_employees', 'emp-new'), { id: 'emp-new', code: 'NV-9', fullName: 'An', baseSalary: 10, entity: 'MIG' })
+  );
+  await expectAllow(
+    'finance clerk creates payroll record',
+    setDoc(doc(accounting, 'erp_employees', 'emp-new'), { id: 'emp-new', code: 'NV-9', fullName: 'An', baseSalary: 10, entity: 'MIG' })
+  );
+  await expectDeny(
+    'sales cannot create a commission',
+    setDoc(doc(staff, 'erp_commissions', 'hh-new'), { id: 'hh-new', code: 'HH-9', commissionAmount: 10, entity: 'MIG' })
+  );
+  await expectAllow(
+    'chief creates a commission',
+    setDoc(doc(chief, 'erp_commissions', 'hh-new'), { id: 'hh-new', code: 'HH-9', commissionAmount: 10, entity: 'MIG' })
+  );
+  await expectDeny(
+    'sales cannot change commission amount',
+    updateDoc(doc(staff, 'erp_commissions', 'hh-new'), { commissionAmount: 99999 })
+  );
+  await expectDeny(
+    'sales cannot write a price policy',
+    setDoc(doc(staff, 'erp_price_policies', 'pol-new'), { id: 'pol-new', code: 'GIA-9', productName: 'C8i', basePrice: 10, costPrice: 1, entity: 'MIG' })
+  );
+  await expectAllow(
+    'chief writes cost price',
+    setDoc(doc(chief, 'erp_price_policies', 'pol-new'), { id: 'pol-new', code: 'GIA-9', productName: 'C8i', basePrice: 10, costPrice: 4, entity: 'MIG' })
+  );
+  await expectDeny(
+    'sales cannot create an already approved payment request',
+    setDoc(doc(staff, 'erp_payment_requests', 'pr-approved'), { id: 'pr-approved', code: 'DN-A', requestedAmount: 10, status: 'APPROVED' })
+  );
+  await expectDeny(
+    'negative BOM cost is rejected',
+    setDoc(doc(staff, 'erp_deployment_handovers', 'hd-bom'), {
+      id: 'hd-bom',
+      code: 'BG-BOM',
+      customerName: 'Moi',
+      entity: 'MIG',
+      financials: { hardwareBomCost: -5 },
+    })
+  );
+
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const setup = ctx.firestore();
+    await setDoc(doc(setup, 'erp_contracts', 'contract-mvn-isolation'), {
+      id: 'contract-mvn-isolation',
+      code: 'HD-MVN-TEST',
+      entity: 'MVN',
+      customerName: 'Khach hang MVN',
+      subtotal: 100,
+      taxAmount: 10,
+      totalValue: 110,
+      paidAmount: 0,
+      remainingAmount: 110,
+      viewerEmails: [],
+      status: 'SIGNED',
+    });
+    await setDoc(doc(setup, 'erp_contracts', 'contract-mig-signed'), {
+      id: 'contract-mig-signed',
+      code: 'HD-MIG-SIGNED',
+      entity: 'MIG',
+      customerName: 'Khach MIG',
+      subtotal: 100,
+      taxAmount: 10,
+      totalValue: 110,
+      paidAmount: 0,
+      remainingAmount: 110,
+      status: 'SIGNED',
+    });
+  });
+  await expectDeny(
+    'staff in MIG cannot read contract owned by MVN',
+    getDoc(doc(staff, 'erp_contracts', 'contract-mvn-isolation'))
+  );
+  await expectDeny(
+    'sales cannot change total value after signature',
+    updateDoc(doc(staff, 'erp_contracts', 'contract-mig-signed'), { totalValue: 700 })
+  );
+  await expectDeny(
+    'sales cannot overwrite remainingAmount directly',
+    updateDoc(doc(staff, 'erp_contracts', 'contract-mig-signed'), { remainingAmount: 1 })
+  );
+  await expectDeny(
+    'sales cannot overwrite total value of a signed contract',
+    updateDoc(doc(staff, 'erp_contracts', 'contract-mvn-isolation'), { totalValue: 1 })
+  );
+  await expectAllow(
+    'admin reads another legal entity',
+    getDoc(doc(claimAdmin, 'erp_contracts', 'contract-mvn-isolation'))
+  );
+
+  const salesHead = testEnv.authenticatedContext('sales-head-mig', {
+    email: 'truongkd.mig@mig.com.vn',
+    email_verified: true,
+  }).firestore();
+  const hrMig = testEnv.authenticatedContext('hr-mig', {
+    email: 'nhansu.mig@mig.com.vn',
+    email_verified: true,
+  }).firestore();
+  const salesProfile = testEnv.authenticatedContext('auth-sales-uid', {
+    email: 'sale.profile@mig.com.vn',
+    email_verified: true,
+  }).firestore();
+  const claimedClerk = testEnv.authenticatedContext('claim-clerk', {
+    email: 'ketoan@mig.com.vn',
+    email_verified: true,
+    canConfirmAccountingCash: true,
+  }).firestore();
+
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const setup = ctx.firestore();
+    await setDoc(doc(setup, 'erp_users', 'sales-head-mig'), {
+      id: 'sales-head-mig',
+      fullName: 'Truong KD MIG',
+      email: 'truongkd.mig@mig.com.vn',
+      departmentCode: 'PHONG_KINH_DOANH',
+      role: 'DEPT_HEAD',
+      roleCode: 'DEPT_HEAD',
+      entity: 'MIG',
+      status: 'ACTIVE',
+    });
+    await setDoc(doc(setup, 'erp_users', 'hr-mig'), {
+      id: 'hr-mig',
+      fullName: 'Nhan su MIG',
+      email: 'nhansu.mig@mig.com.vn',
+      departmentCode: 'PHONG_HANH_CHINH_NHAN_SU',
+      role: 'STAFF',
+      roleCode: 'STAFF',
+      entity: 'MIG',
+      status: 'ACTIVE',
+    });
+    await setDoc(doc(setup, 'erp_users', 'usr-sale'), {
+      id: 'usr-sale',
+      fullName: 'Sale MIG',
+      email: 'sale.profile@mig.com.vn',
+      departmentCode: 'PHONG_KINH_DOANH',
+      role: 'STAFF',
+      roleCode: 'STAFF',
+      entity: 'MIG',
+      status: 'ACTIVE',
+    });
+    await setDoc(doc(setup, 'erp_user_by_email', 'sale.profile@mig.com.vn'), {
+      profileId: 'usr-sale',
+      email: 'sale.profile@mig.com.vn',
+    });
+    await setDoc(doc(setup, 'erp_commissions', 'hh-mig'), {
+      id: 'hh-mig',
+      code: 'HH-MIG',
+      commissionAmount: 20,
+      entity: 'MIG',
+      beneficiaryUid: 'usr-sale',
+    });
+    await setDoc(doc(setup, 'erp_commissions', 'hh-mvn'), {
+      id: 'hh-mvn',
+      code: 'HH-MVN',
+      commissionAmount: 20,
+      entity: 'MVN',
+      beneficiaryUid: 'usr-other',
+    });
+    await setDoc(doc(setup, 'erp_employees', 'emp-mig'), {
+      id: 'emp-mig',
+      code: 'NV-MIG',
+      fullName: 'Nhan vien MIG',
+      baseSalary: 10,
+      entity: 'MIG',
+    });
+    await setDoc(doc(setup, 'erp_employees', 'emp-mvn'), {
+      id: 'emp-mvn',
+      code: 'NV-MVN',
+      fullName: 'Nhan vien MVN',
+      baseSalary: 10,
+      entity: 'MVN',
+    });
+    await setDoc(doc(setup, 'erp_payments', 'legacy-pay'), {
+      id: 'legacy-pay',
+      amount: 500,
+      contractId: 'ct-1',
+      status: 'REQUESTED',
+      accountingStatus: 'PENDING_ACCOUNTING',
+      entity: 'MIG',
+    });
+    await setDoc(doc(setup, 'erp_payments', 'claim-pay'), {
+      id: 'claim-pay',
+      amount: 80,
+      contractId: 'ct-1',
+      status: 'REQUESTED',
+      accountingStatus: 'PENDING_ACCOUNTING',
+      entity: 'MIG',
+    });
+  });
+
+  await expectDeny(
+    'sales head MIG cannot list commissions without an entity filter',
+    getDocs(query(collection(salesHead, 'erp_commissions'), limit(10)))
+  );
+  await expectAllow(
+    'sales head MIG lists commissions in their entity',
+    getDocs(query(collection(salesHead, 'erp_commissions'), where('entity', '==', 'MIG'), limit(10)))
+  );
+  await expectAllow('sales head MIG reads a MIG commission', getDoc(doc(salesHead, 'erp_commissions', 'hh-mig')));
+  await expectDeny('sales head MIG cannot read an MVN commission', getDoc(doc(salesHead, 'erp_commissions', 'hh-mvn')));
+
+  await expectDeny(
+    'HR MIG cannot list employees without an entity filter',
+    getDocs(query(collection(hrMig, 'erp_employees'), limit(10)))
+  );
+  await expectAllow(
+    'HR MIG lists employees in their entity',
+    getDocs(query(collection(hrMig, 'erp_employees'), where('entity', '==', 'MIG'), limit(10)))
+  );
+  await expectAllow('HR MIG reads a MIG employee', getDoc(doc(hrMig, 'erp_employees', 'emp-mig')));
+  await expectDeny('HR MIG cannot read an MVN employee', getDoc(doc(hrMig, 'erp_employees', 'emp-mvn')));
+
+  await expectAllow(
+    'salesperson lists commissions stored under their profile id',
+    getDocs(query(collection(salesProfile, 'erp_commissions'), where('beneficiaryUid', '==', 'usr-sale'), limit(10)))
+  );
+  await expectAllow(
+    'salesperson reads their own commission by profile id',
+    getDoc(doc(salesProfile, 'erp_commissions', 'hh-mig'))
+  );
+  await expectDeny(
+    'salesperson cannot read another person commission',
+    getDoc(doc(salesProfile, 'erp_commissions', 'hh-mvn'))
+  );
+
+  await expectAllow(
+    'chief sets receiptCode on a legacy payment while confirming',
+    updateDoc(doc(chief, 'erp_payments', 'legacy-pay'), {
+      accountingStatus: 'CONFIRMED_BY_ACCOUNTING',
+      status: 'CONFIRMED',
+      receiptCode: 'PT-LEGACY',
+    })
+  );
+  await expectDeny(
+    'chief cannot change receiptCode after it is set',
+    updateDoc(doc(chief, 'erp_payments', 'legacy-pay'), { receiptCode: 'PT-OTHER' })
+  );
+  await expectAllow(
+    'claim canConfirmAccountingCash still confirms cash without financeDuty',
+    updateDoc(doc(claimedClerk, 'erp_payments', 'claim-pay'), {
+      accountingStatus: 'CONFIRMED_BY_ACCOUNTING',
+      status: 'CONFIRMED',
+      receiptCode: 'PT-CLAIM',
+    })
+  );
 
   await testEnv.withSecurityRulesDisabled(async (ctx) => {
     await updateDoc(doc(ctx.firestore(), 'erp_users', 'staff-1'), { status: 'LOCKED' });

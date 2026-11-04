@@ -133,6 +133,7 @@ export const INITIAL_USERS: ERPUserAccount[] = [
     departmentCode: 'PHONG_TAI_CHINH_KE_TOAN',
     departmentName: 'Phòng Tài Chính - Kế Toán',
     role: 'DEPT_HEAD',
+    financeDuty: 'KE_TOAN_TRUONG',
     entity: 'ALL',
     status: 'ACTIVE',
     lastLoginAt: '29/10/2026 08:45',
@@ -155,7 +156,7 @@ export const INITIAL_USERS: ERPUserAccount[] = [
     status: 'ACTIVE',
     lastLoginAt: '29/10/2026 11:20',
     loginCount: 31,
-    notes: 'Phụ trách CRM Khách hàng, Pipeline cơ hội, Báo giá và Hợp đồng kinh tế',
+    notes: 'Phụ trách CRM khách hàng, phễu cơ hội, báo giá và hợp đồng kinh tế',
     updatedAt: '2026-10-29T11:20:00.000Z'
   },
   // 6. KHỐI R&D CÔNG NGHỆ
@@ -234,7 +235,7 @@ export const INITIAL_DEPT_PERMISSIONS: ERPDepartmentPermission[] = [
     deptCode: 'PHONG_KINH_DOANH',
     deptName: 'Phòng Kinh Doanh & Dự Án B2B',
     leadName: 'Nguyễn Văn Hải',
-    description: 'Quản lý trọn vẹn 11 phân hệ Kinh doanh (KD01-KD11), CRM Khách hàng, Pipeline, Báo giá, Hợp đồng, Bàn giao triển khai, Công nợ bán hàng, Chăm sóc tái ký và KPI.',
+    description: 'Quản lý trọn vẹn 11 phân hệ Kinh doanh (KD01-KD11), CRM khách hàng, phễu cơ hội, báo giá, hợp đồng, bàn giao triển khai, công nợ bán hàng, chăm sóc tái ký và KPI.',
     allowedSubsystems: [
       '01_DIEU_HANH',
       '02_CMS',

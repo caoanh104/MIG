@@ -4,6 +4,7 @@ import { manageStaffAccount } from '../../lib/staffAccounts';
 import { passwordIssue } from '../../../functions/src/policy';
 import React, { useState } from 'react';
 import { useERP } from '../../context/ERPContext';
+import { viLabel } from '../../lib/viLabels';
 import {
   ERPUserAccount,
   ERPUserRole,
@@ -11,6 +12,8 @@ import {
   ERPDepartmentPermission
 } from '../../types/erp';
 import { DEPARTMENT_DIRECTORY, ALL_SUBSYSTEM_CODES } from '../../data/rbacSeedData';
+import { FinanceDutyField } from './FinanceDutyField';
+import { financeDutyOf, type FinanceDuty } from '../../utils/dutyRoles';
 import { SUBSYSTEMS } from '../../data/migData';
 import { getSubsystemTheme } from '../../config/subsystemColors';
 import {
@@ -88,6 +91,7 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
   const [uTitle, setUTitle] = useState('Chuyên viên Kinh doanh B2B');
   const [uDeptCode, setUDeptCode] = useState<ERPDepartmentCode>('PHONG_KINH_DOANH');
   const [uRole, setURole] = useState<ERPUserRole>('STAFF');
+  const [uFinanceDuty, setUFinanceDuty] = useState<FinanceDuty>('KE_TOAN_VIEN');
   const [uEntity, setUEntity] = useState<'ALL' | 'MIG' | 'MVN' | 'MSG'>('MIG');
   const [uNotes, setUNotes] = useState('');
 
@@ -114,6 +118,7 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
     setUTitle('Chuyên viên / Kỹ sư MIG');
     setUDeptCode('PHONG_KINH_DOANH');
     setURole('STAFF');
+    setUFinanceDuty('KE_TOAN_VIEN');
     setUEntity('MIG');
     setUNotes('');
     setChosenPassword('');
@@ -133,6 +138,7 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
     setUTitle(user.title);
     setUDeptCode(user.departmentCode);
     setURole(user.role);
+    setUFinanceDuty(financeDutyOf(user) || 'KE_TOAN_VIEN');
     setUEntity(user.entity);
     setUNotes(user.notes || '');
     setIsUserModalOpen(true);
@@ -171,6 +177,7 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
       departmentCode: uDeptCode,
       departmentName: deptInfo?.name || 'Phòng Kinh Doanh & Dự Án B2B',
       role: uRole,
+      financeDuty: uDeptCode === 'PHONG_TAI_CHINH_KE_TOAN' ? uFinanceDuty : undefined,
       entity: uRole === 'SUPREME_ADMIN' ? 'ALL' : uEntity,
       status: editingUser ? editingUser.status : 'ACTIVE',
       customSubsystems:
@@ -197,6 +204,7 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
           departmentName: userPayload.departmentName,
           role: userPayload.role,
           entity: userPayload.entity,
+          financeDuty: userPayload.financeDuty,
           notes: userPayload.notes
         });
         setIsUserModalOpen(false);
@@ -974,13 +982,13 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
                             ROLE_LABELS[log.role]?.badgeClass || 'bg-slate-100 text-slate-700'
                           }`}
                         >
-                          {ROLE_LABELS[log.role]?.label || log.role}
+                          {ROLE_LABELS[log.role]?.label || viLabel(log.role)}
                         </span>
                       </td>
-                      <td className="p-3 text-slate-600">{log.authMethod}</td>
+                      <td className="p-3 text-slate-600">{viLabel(log.authMethod)}</td>
                       <td className="p-3 text-right">
                         <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">
-                          Hợp lệ ({log.status})
+                          Hợp lệ ({viLabel(log.status)})
                         </span>
                       </td>
                     </tr>
@@ -1142,6 +1150,8 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
                   </select>
                 </div>
               </div>
+
+              <FinanceDutyField departmentCode={uDeptCode} value={uFinanceDuty} onChange={setUFinanceDuty} />
 
               <div>
                 <label className="block font-bold text-slate-700 mb-1">

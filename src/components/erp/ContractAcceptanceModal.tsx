@@ -424,7 +424,7 @@ export const ContractAcceptanceModal: React.FC<ContractAcceptanceModalProps> = (
                       className="px-3 py-1.5 bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 rounded-lg text-xs font-semibold flex items-center gap-1.5"
                     >
                       <Copy className="w-3.5 h-3.5 text-blue-600" />
-                      {copiedLink ? 'Đã sao chép Link ký!' : 'Copy Link Ký Online'}
+                      {copiedLink ? 'Đã sao chép liên kết ký!' : 'Sao chép liên kết ký trực tuyến'}
                     </button>
                   </div>
 

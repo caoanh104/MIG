@@ -1,0 +1,130 @@
+import type { ERPApprovalRequest, ERPUserAccount } from '../types/erp';
+
+export type FinanceDuty = 'KE_TOAN_VIEN' | 'KE_TOAN_TRUONG';
+
+type DutyUser = Pick<ERPUserAccount, 'role' | 'departmentCode' | 'entity' | 'status'> & {
+  financeDuty?: FinanceDuty | string;
+  id?: string;
+  email?: string;
+};
+
+/** Hồ sơ tài chính chưa gắn chức danh được coi là Kế toán viên. */
+export function financeDutyOf(user: DutyUser | null | undefined): FinanceDuty | null {
+  if (!user || user.departmentCode !== 'PHONG_TAI_CHINH_KE_TOAN') return null;
+  return user.financeDuty === 'KE_TOAN_TRUONG' ? 'KE_TOAN_TRUONG' : 'KE_TOAN_VIEN';
+}
+
+export function isAccountActive(user: DutyUser | null | undefined): boolean {
+  if (!user) return false;
+  return user.status !== 'LOCKED' && user.status !== 'DELETED';
+}
+
+export function isExecutiveUser(user: DutyUser | null | undefined): boolean {
+  if (!isAccountActive(user) || !user) return false;
+  return user.role === 'SUPREME_ADMIN' || user.departmentCode === 'BAN_TONG_GIAM_DOC';
+}
+
+export function isDeptHeadOf(user: DutyUser | null | undefined, departmentCode: string): boolean {
+  if (!isAccountActive(user) || !user) return false;
+  return user.role === 'DEPT_HEAD' && user.departmentCode === departmentCode;
+}
+
+/**
+ * Kế toán trưởng, Ban Giám đốc, quản trị viên, hoặc claim canConfirmAccountingCash
+ * (đã cấp trước khi có financeDuty) được xác nhận tiền và duyệt phiếu chi.
+ */
+export function canConfirmCash(user: DutyUser | null | undefined, tokenClaim?: boolean): boolean {
+  if (!isAccountActive(user) || !user) return false;
+  if (tokenClaim === true) return true;
+  return isExecutiveUser(user) || financeDutyOf(user) === 'KE_TOAN_TRUONG';
+}
+
+/** Hồ sơ tài chính chưa gắn chức danh giữ Kế toán viên. --promote mới nâng Kế toán trưởng. */
+export function nextFinanceDuty(
+  current: unknown,
+  profileId: string,
+  promoteIds: ReadonlySet<string>
+): FinanceDuty {
+  if (promoteIds.has(profileId)) return 'KE_TOAN_TRUONG';
+  if (current === 'KE_TOAN_TRUONG') return 'KE_TOAN_TRUONG';
+  return 'KE_TOAN_VIEN';
+}
+
+/** Kế toán viên trở lên được lập phiếu thu/chi ở trạng thái chờ. */
+export function canPrepareFinance(user: DutyUser | null | undefined): boolean {
+  if (!isAccountActive(user) || !user) return false;
+  return isExecutiveUser(user) || user.departmentCode === 'PHONG_TAI_CHINH_KE_TOAN';
+}
+
+export function canApproveEcn(user: DutyUser | null | undefined): boolean {
+  return isExecutiveUser(user) || isDeptHeadOf(user, 'KHOI_RD_CONG_NGHE');
+}
+
+export function canApproveNcr(user: DutyUser | null | undefined): boolean {
+  return isExecutiveUser(user) || isDeptHeadOf(user, 'PHONG_QA_QC');
+}
+
+export function canConfirmScan(user: DutyUser | null | undefined): boolean {
+  return (
+    isExecutiveUser(user) ||
+    isDeptHeadOf(user, 'KHOI_SAN_XUAT_MES') ||
+    isDeptHeadOf(user, 'PHONG_QA_QC')
+  );
+}
+
+export function canReadPayroll(user: DutyUser | null | undefined): boolean {
+  if (!isAccountActive(user) || !user) return false;
+  return (
+    isExecutiveUser(user) ||
+    user.departmentCode === 'PHONG_TAI_CHINH_KE_TOAN' ||
+    user.departmentCode === 'PHONG_HANH_CHINH_NHAN_SU'
+  );
+}
+
+export function canReadAllCommissions(user: DutyUser | null | undefined): boolean {
+  if (!isAccountActive(user) || !user) return false;
+  return (
+    isExecutiveUser(user) ||
+    user.departmentCode === 'PHONG_TAI_CHINH_KE_TOAN' ||
+    isDeptHeadOf(user, 'PHONG_KINH_DOANH')
+  );
+}
+
+/** null = được xem mọi pháp nhân (admin, BGĐ, hồ sơ entity ALL). */
+export function listEntityScope(user: DutyUser | null | undefined): 'MIG' | 'MVN' | 'MSG' | null {
+  if (!user) return 'MIG';
+  if (isExecutiveUser(user) || user.entity === 'ALL') return null;
+  if (user.entity === 'MVN' || user.entity === 'MSG' || user.entity === 'MIG') return user.entity;
+  return 'MIG';
+}
+
+export function approvalNeedsChiefAccountant(item: Pick<ERPApprovalRequest, 'sourceType' | 'moduleCode'>): boolean {
+  return item.sourceType === 'erp_finance_entries' || item.moduleCode === '15_TAI_CHINH';
+}
+
+export function canDecideApprovalItem(
+  user: DutyUser | null | undefined,
+  item: Pick<ERPApprovalRequest, 'sourceType' | 'moduleCode' | 'requesterUid' | 'status'>,
+  tokenCanConfirmCash?: boolean
+): boolean {
+  if (!isAccountActive(user) || !user) return false;
+  if (item.requesterUid && item.requesterUid === user.id) return false;
+  if (approvalNeedsChiefAccountant(item)) return canConfirmCash(user, tokenCanConfirmCash);
+  if (item.sourceType === 'erp_ecn' || item.moduleCode === '07_SAN_PHAM_CAU_HINH') return canApproveEcn(user);
+  if (item.sourceType === 'erp_ncr' || item.moduleCode === '12_CHAT_LUONG') return canApproveNcr(user);
+  if (item.sourceType === 'erp_scan_events' || item.moduleCode === '11_THUC_HIEN_SX') return canConfirmScan(user);
+  return isExecutiveUser(user) || user.role === 'DEPT_HEAD' || user.departmentCode === 'PHONG_TAI_CHINH_KE_TOAN';
+}
+
+export const FINANCE_DUTY_OPTIONS: Array<{ value: FinanceDuty; label: string; hint: string }> = [
+  {
+    value: 'KE_TOAN_VIEN',
+    label: 'Kế toán viên',
+    hint: 'Lập phiếu thu/chi và ghi nhận tiền về ở trạng thái chờ xác nhận.'
+  },
+  {
+    value: 'KE_TOAN_TRUONG',
+    label: 'Kế toán trưởng',
+    hint: 'Xác nhận tiền về ở KD08, duyệt hoặc từ chối phiếu chi.'
+  }
+];

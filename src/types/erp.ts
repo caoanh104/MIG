@@ -563,6 +563,7 @@ export interface ERPPayment {
   collector?: string;
   paymentType?: 'DEPOSIT' | 'INSTALLMENT' | 'FINAL_SETTLEMENT' | 'REFUND' | 'ADJUSTMENT';
   accountingStatus?: 'PENDING_ACCOUNTING' | 'CONFIRMED_BY_ACCOUNTING' | 'REJECTED';
+  rejectReason?: string;
   status?: string;
   confirmedByAccountant?: string;
   confirmedByAccounting?: string;
@@ -645,6 +646,8 @@ export interface ERPCommissionRecord {
   commissionRate?: number;
   commissionAmount: number;
   beneficiaryName?: string;
+  /** Id hồ sơ erp_users (usr-…), không phải uid Auth. */
+  beneficiaryUid?: string;
   salesRepName?: string;
   roleInDeal: string;
   status: 'PROVISIONAL' | 'PENDING_APPROVAL' | 'APPROVED' | 'PERIOD_LOCKED' | 'CLAWBACK_REFUND' | 'PAID' | 'ELIGIBLE';
@@ -813,6 +816,7 @@ export interface ERPExpense {
   note: string;
   approvedBy: string;
   status: 'APPROVED' | 'PAID' | 'PENDING' | 'REJECTED';
+  rejectReason?: string;
   entity: 'MIG' | 'MVN' | 'MSG';
   updatedAt: string;
 }
@@ -923,6 +927,8 @@ export interface ERPUserAccount {
   departmentCode: ERPDepartmentCode;
   departmentName: string;
   role: ERPUserRole;
+  /** Chức danh trong phòng tài chính. Thiếu trường = Kế toán viên. */
+  financeDuty?: 'KE_TOAN_VIEN' | 'KE_TOAN_TRUONG';
   entity: 'ALL' | 'MIG' | 'MVN' | 'MSG';
   status: 'ACTIVE' | 'PENDING' | 'LOCKED' | 'DELETED';
   customSubsystems?: string[];
@@ -958,6 +964,10 @@ export interface ERPLoginLog {
   authMethod: string;
   timestamp: string;
   status: 'SUCCESS' | 'PENDING_APPROVAL' | 'BLOCKED';
+  /** Có khi khách cổng tự ghi nhật ký: phải trùng auth.uid. */
+  uid?: string;
+  /** Hồ sơ erp_customers mà email khách được xem. */
+  customerId?: string;
 }
 
 export interface ERPApprovalRequest {
@@ -965,7 +975,9 @@ export interface ERPApprovalRequest {
   title: string;
   dept: string;
   requester: string;
+  requesterUid?: string;
   status: 'Chờ phê duyệt' | 'Đã phê duyệt' | 'Từ chối';
+  rejectReason?: string;
   approvedBy?: string;
   approvedAt?: string;
   createdAt: string;

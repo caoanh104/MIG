@@ -70,6 +70,7 @@ assert.equal(isConfirmedReceipt({ status: 'CONFIRMED' }), true);
 assert.equal(isConfirmedReceipt({ accountingStatus: 'PENDING_ACCOUNTING', status: 'REQUESTED' }), false);
 assert.equal(isConfirmedReceipt({ status: 'OVERDUE' }), false);
 assert.equal(isConfirmedReceipt({ accountingStatus: 'REJECTED' }), false);
+assert.equal(isConfirmedReceipt({ status: 'CONFIRMED', accountingStatus: 'REJECTED' }), false);
 assert.equal(isPendingAccountingReceipt({ accountingStatus: 'PENDING_ACCOUNTING', status: 'REQUESTED' }), true);
 assert.equal(isPendingAccountingReceipt({}), false);
 assert.equal(isPendingAccountingReceipt({ accountingStatus: 'REJECTED' }), false);
