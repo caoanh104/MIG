@@ -1774,13 +1774,25 @@ service cloud.firestore {
       return hit ? get(/databases/$(database)/documents/erp_users/$(profileId)).data : {};
     }
 
+    function employeeProfileAllowed(actor) {
+      return actorActive(actor) && actorDept(actor) in [
+        'PHONG_HANH_CHINH_NHAN_SU', 'PHONG_TAI_CHINH_KE_TOAN', 'BAN_TONG_GIAM_DOC'
+      ];
+    }
+
+    // LIST must use the explicit entity field: get(..., 'MIG') cannot prove query scope.
+    function employeeListAllowed() {
+      let admin = isAdmin();
+      let actor = admin ? {} : employeeLiveActor();
+      return admin || (employeeProfileAllowed(actor) &&
+        (broadProfile(actor) || resource.data.entity == actor.get('entity', 'MIG')));
+    }
+
     // Worst denied path: stale admin claim + LOCKED UID + admins row = 5+2=7.
     function employeeAccessAllowed(data, checkEntity, updating) {
       let admin = isAdmin();
       let actor = admin ? {} : employeeLiveActor();
-      let authorized = actorActive(actor) && actorDept(actor) in [
-        'PHONG_HANH_CHINH_NHAN_SU', 'PHONG_TAI_CHINH_KE_TOAN', 'BAN_TONG_GIAM_DOC'
-      ];
+      let authorized = employeeProfileAllowed(actor);
       return admin || (authorized &&
         (!checkEntity || profileSees(actor, data)) &&
         (!updating || incoming().get('entity', 'MIG') == existing().get('entity', 'MIG')));
@@ -1789,7 +1801,7 @@ service cloud.firestore {
     // Collection: erp_employees
     match /erp_employees/{docId} {
       allow get: if employeeAccessAllowed(resource == null ? {} : resource.data, resource != null, false);
-      allow list: if employeeAccessAllowed(resource.data, true, false);
+      allow list: if employeeListAllowed();
       allow create: if employeeAccessAllowed(incoming(), true, false) && hasValidId(docId) &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('fullName', 200) &&

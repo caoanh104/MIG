@@ -10,7 +10,9 @@ async function check(scenario: string, expected: Result['expected'], action: () 
   let details = '';
   try { await action(); } catch (error) {
     const e = error as { code?: string; message?: string };
-    actual = e.code === 'permission-denied' ? 'DENY' : 'ERROR';
+    // A lookup/expression LIMIT failure is never evidence of a healthy denial.
+    const evaluationFailure = /maximum of|exceeded.*(access|call|limit)/i.test(String(e.message));
+    actual = e.code === 'permission-denied' && !evaluationFailure ? 'DENY' : 'ERROR';
     details = String(e.message ?? error).slice(0, 300);
   }
   const result = actual === 'ERROR' ? 'ERROR' : actual === expected ? 'PASS' : 'FAIL';
@@ -33,7 +35,7 @@ async function main() {
   try {
     await env.clearFirestore();
     const actors = [
-      { uid: 'emp-hr', dept: HR },
+      { uid: 'emp-hr', dept: HR, token: { departmentCode: HR } },
       { uid: 'emp-finance', dept: FINANCE },
       { uid: 'emp-board', dept: BOARD, entity: 'ALL' },
       { uid: 'emp-admin', dept: BOARD, role: 'SUPREME_ADMIN', entity: 'ALL', token: { admin: true } },
@@ -46,11 +48,16 @@ async function main() {
       { uid: 'emp-legacy-hr', dept: HR, linked: true },
       { uid: 'emp-legacy-stale', dept: SALES, linked: true, token: { departmentCode: HR } },
       { uid: 'emp-conflicting', dept: HR, status: 'LOCKED', alternate: true },
+      { uid: 'emp-stale-admin', dept: SALES, token: { admin: true } },
+      { uid: 'emp-locked-admin', dept: BOARD, role: 'SUPREME_ADMIN', status: 'LOCKED', token: { admin: true }, adminRow: true },
+      { uid: 'emp-missing-link', dept: SALES, missing: true, brokenLink: true, token: { departmentCode: HR } },
       { uid: 'emp-no-profile', dept: SALES, missing: true, token: { departmentCode: HR } }
     ];
     await env.withSecurityRulesDisabled(async ctx => {
       const db = ctx.firestore();
       for (const actor of actors) {
+        if (actor.adminRow) await setDoc(doc(db, 'admins', actor.uid), { testOnly: true });
+        if (actor.brokenLink) await setDoc(doc(db, 'erp_user_by_email', `${actor.uid}@qa.invalid`), { profileId: 'missing-profile' });
         if (actor.missing) continue;
         const profileId = actor.linked ? `usr-${actor.uid}` : actor.uid;
         await setDoc(doc(db, 'erp_users', profileId), { id: profileId, email: `${actor.uid}@qa.invalid`, fullName: 'QA synthetic', role: actor.role ?? 'STAFF', departmentCode: actor.dept, status: actor.status ?? 'ACTIVE', entity: actor.entity ?? 'MIG', accountKind: actor.accountKind ?? 'STAFF' });
@@ -78,8 +85,9 @@ async function main() {
       await check(`${uid}: UPDATE ${entity} salary`, expected, () => updateDoc(doc(db, 'erp_employees', `employee-${entity}`), { baseSalary: 200 + serial }));
     };
     for (const uid of ['emp-stale-finance', 'emp-stale-hr', 'emp-legacy-stale']) await exercise(uid, 'DENY');
+    await exercise('emp-stale-admin', 'DENY');
     for (const uid of ['emp-hr', 'emp-finance', 'emp-board', 'emp-admin', 'emp-legacy-hr']) await exercise(uid, 'ALLOW');
-    for (const uid of ['emp-sales', 'emp-locked', 'emp-unverified', 'emp-customer', 'emp-conflicting', 'emp-no-profile']) {
+    for (const uid of ['emp-sales', 'emp-locked', 'emp-unverified', 'emp-customer', 'emp-conflicting', 'emp-no-profile', 'emp-locked-admin', 'emp-missing-link']) {
       const db = dbFor(uid);
       await check(`${uid}: GET denied without a live authorized actor`, 'DENY', () => getDoc(doc(db, 'erp_employees', 'employee-MIG')));
       const id = `blocked-${++serial}`;
