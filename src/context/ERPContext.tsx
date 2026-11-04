@@ -763,6 +763,28 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
+  const recordPortalLogin = async (
+    account: ERPUserAccount,
+    customerId: string,
+    authMethod: string,
+    timestamp: string
+  ) => {
+    const uid = auth.currentUser?.uid;
+    if (!uid || !customerId) return;
+    await addLoginLog({
+      id: `log-${Date.now()}`,
+      uid,
+      customerId,
+      email: account.email,
+      fullName: account.fullName,
+      role: account.role,
+      departmentName: account.departmentName,
+      authMethod,
+      timestamp,
+      status: 'SUCCESS'
+    });
+  };
+
   // Brute-force guard: check lockout first; only increment on failure; only reset on verified success
   const assertNotLockedOut = () => {
     const now = Date.now();
@@ -886,6 +908,12 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       resetBruteForceCounter();
       const portalAccount = buildPortalAccount(matchedCustomer, authEmailForCustomer);
       setCurrentUser(portalAccount);
+      await recordPortalLogin(
+        portalAccount,
+        matchedCustomer.id,
+        'Firebase Auth (Email & Password)',
+        nowStr
+      );
       return portalAccount;
     }
 
@@ -962,6 +990,12 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         resetBruteForceCounter();
         const portalAccount = buildPortalAccount(portalCustomer, email);
         setCurrentUser(portalAccount);
+        await recordPortalLogin(
+          portalAccount,
+          portalCustomer.id,
+          'Firebase Auth (Google OAuth 2.0)',
+          nowStr
+        );
         return portalAccount;
       }
       await signOutFirebase().catch(() => {});

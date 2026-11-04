@@ -958,6 +958,10 @@ export interface ERPLoginLog {
   authMethod: string;
   timestamp: string;
   status: 'SUCCESS' | 'PENDING_APPROVAL' | 'BLOCKED';
+  /** Có khi khách cổng tự ghi nhật ký: phải trùng auth.uid. */
+  uid?: string;
+  /** Hồ sơ erp_customers mà email khách được xem. */
+  customerId?: string;
 }
 
 export interface ERPApprovalRequest {

@@ -909,6 +909,89 @@ async function main() {
     'guest cannot update a lead',
     updateDoc(doc(guest, 'erp_leads', 'lead-web-1'), { stage: 'WON' })
   );
+  const portalLead = { ...websiteLead, id: 'lead-web-portal', code: 'OPP-WEB-P' };
+  await expectAllow(
+    'signed-in portal user submits website quote lead',
+    setDoc(doc(customerA, 'erp_leads', 'lead-web-portal'), portalLead)
+  );
+  await expectDeny(
+    'signed-in portal user cannot add extra lead fields',
+    setDoc(doc(customerA, 'erp_leads', 'lead-web-portal-x'), { ...portalLead, id: 'lead-web-portal-x', role: 'SUPREME_ADMIN' })
+  );
+  await expectDeny(
+    'signed-in portal user cannot update a lead',
+    updateDoc(doc(customerA, 'erp_leads', 'lead-web-portal'), { stage: 'WON' })
+  );
+  const strangerLead = { ...websiteLead, id: 'lead-web-stranger', code: 'OPP-WEB-S' };
+  await expectAllow(
+    'signed-in stranger submits website quote lead',
+    setDoc(doc(stranger, 'erp_leads', 'lead-web-stranger'), strangerLead)
+  );
+  await expectDeny(
+    'signed-in stranger cannot add extra lead fields',
+    setDoc(doc(stranger, 'erp_leads', 'lead-web-stranger-x'), { ...strangerLead, id: 'lead-web-stranger-x', role: 'SUPREME_ADMIN' })
+  );
+
+  const portalLoginLog = {
+    id: 'log-portal-a',
+    uid: 'cust-a',
+    customerId: 'cus-a',
+    email: 'a@khach.vn',
+    fullName: 'Khach A',
+    userName: 'Khach A',
+    role: 'STAFF',
+    departmentName: 'Cong khach hang',
+    authMethod: 'Firebase Auth (Email & Password)',
+    timestamp: '03/11/2026, 10:00:00',
+    status: 'SUCCESS',
+    updatedAt: '2026-11-03T03:00:00.000Z',
+  };
+  await expectAllow(
+    'portal customer writes own login log',
+    setDoc(doc(customerA, 'erp_login_logs', 'log-portal-a'), portalLoginLog)
+  );
+  await expectDeny(
+    'portal customer cannot write another uid',
+    setDoc(doc(customerA, 'erp_login_logs', 'log-portal-uid'), { ...portalLoginLog, id: 'log-portal-uid', uid: 'cust-b' })
+  );
+  await expectDeny(
+    'portal customer cannot write another email',
+    setDoc(doc(customerA, 'erp_login_logs', 'log-portal-mail'), {
+      ...portalLoginLog,
+      id: 'log-portal-mail',
+      email: 'b@khach.vn',
+    })
+  );
+  await expectDeny(
+    'portal customer cannot log in against another customer profile',
+    setDoc(doc(customerA, 'erp_login_logs', 'log-portal-cus'), {
+      ...portalLoginLog,
+      id: 'log-portal-cus',
+      customerId: 'cus-b',
+    })
+  );
+  await expectDeny(
+    'portal customer cannot add extra login-log fields',
+    setDoc(doc(customerA, 'erp_login_logs', 'log-portal-extra'), {
+      ...portalLoginLog,
+      id: 'log-portal-extra',
+      roleCode: 'SUPREME_ADMIN',
+    })
+  );
+  await expectDeny(
+    'portal customer cannot update a login log',
+    updateDoc(doc(customerA, 'erp_login_logs', 'log-portal-a'), { status: 'BLOCKED' })
+  );
+  await expectDeny(
+    'stranger cannot write a portal login log',
+    setDoc(doc(stranger, 'erp_login_logs', 'log-stranger'), {
+      ...portalLoginLog,
+      id: 'log-stranger',
+      uid: 'stranger-1',
+      email: 'stranger@example.com',
+      customerId: 'cus-a',
+    })
+  );
   await expectDeny(
     'guest cannot open a warranty ticket',
     setDoc(doc(guest, 'erp_warranty_tickets', 'wt-public'), {

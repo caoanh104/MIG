@@ -323,9 +323,11 @@ service cloud.firestore {
         isAccountingOrAdmin();
     }
 
+    // Form "Yêu cầu báo giá" gửi được khi chưa đăng nhập hoặc đã đăng nhập
+    // (khách cổng, tài khoản bất kỳ). Danh sách trường và giới hạn kích thước giữ nguyên.
+    // Cập nhật lead vẫn chỉ nhân sự nội bộ.
     function isPublicWebsiteLead(docId) {
-      return request.auth == null &&
-        hasValidId(docId) &&
+      return hasValidId(docId) &&
         incoming().keys().hasOnly([
           'id', 'code', 'title', 'customerId', 'customerName', 'companyName',
           'contactPerson', 'phone', 'email', 'taxId', 'productInterest',
@@ -522,12 +524,54 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
+    // Khách cổng chỉ được ghi nhật ký đăng nhập của chính mình.
+    // customerId phải trỏ tới hồ sơ erp_customers có viewerEmails chứa email đã xác minh,
+    // nên tài khoản ngẫu nhiên (không phải khách) không ghi được.
+    function isOwnPortalLoginLog(docId) {
+      return isSignedIn() &&
+        emailIsVerified() &&
+        hasValidId(docId) &&
+        authEmail() is string &&
+        incoming().uid is string &&
+        incoming().uid == request.auth.uid &&
+        incoming().uid.size() <= 128 &&
+        incoming().customerId is string &&
+        incoming().customerId.size() >= 1 &&
+        incoming().customerId.size() <= 128 &&
+        exists(/databases/$(database)/documents/erp_customers/$(incoming().customerId)) &&
+        portalOwns(get(/databases/$(database)/documents/erp_customers/$(incoming().customerId)).data) &&
+        incoming().email is string &&
+        incoming().email.size() > 0 &&
+        incoming().email.size() <= 200 &&
+        incoming().email.lower() == authEmail().lower() &&
+        incoming().keys().hasOnly([
+          'id', 'uid', 'customerId', 'email', 'fullName', 'userName', 'role',
+          'departmentName', 'authMethod', 'timestamp', 'status', 'updatedAt'
+        ]) &&
+        incoming().fullName is string &&
+        incoming().fullName.size() > 0 &&
+        incoming().fullName.size() <= 200 &&
+        incoming().userName is string &&
+        incoming().userName.size() <= 200 &&
+        incoming().role == 'STAFF' &&
+        incoming().departmentName is string &&
+        incoming().departmentName.size() <= 200 &&
+        incoming().authMethod is string &&
+        incoming().authMethod.size() <= 80 &&
+        incoming().timestamp is string &&
+        incoming().timestamp.size() <= 80 &&
+        incoming().status == 'SUCCESS' &&
+        incoming().updatedAt is string &&
+        incoming().updatedAt.size() <= 40;
+    }
+
     // Collection: erp_login_logs
     match /erp_login_logs/{docId} {
       allow read: if isInternalStaff();
-      allow create: if isInternalStaff() && hasValidId(docId) &&
+      allow create: if (isInternalStaff() && hasValidId(docId) &&
         isValidBoundedString('email', 200) &&
-        isValidBoundedString('userName', 200);
+        isValidBoundedString('userName', 200)) ||
+        isOwnPortalLoginLog(docId);
       allow update: if isAdmin() && hasValidId(docId) && idUnchanged();
       allow delete: if isAdmin();
     }
@@ -700,7 +744,7 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
-    // Collection: erp_leads (public website quote form only, strict whitelist; staff otherwise)
+    // Collection: erp_leads (public quote form for signed-out or signed-in, strict whitelist; staff otherwise)
     match /erp_leads/{docId} {
       allow read: if isInternalStaff();
       allow create: if isPublicWebsiteLead(docId) ||
