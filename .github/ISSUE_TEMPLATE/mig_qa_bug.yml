@@ -1,0 +1,58 @@
+name: "MIG · Báo lỗi kiểm thử"
+description: "Báo cáo lỗi MIG có thể tái hiện, liên kết test case và bằng chứng"
+title: "[MIG QA] "
+labels: ["bug"]
+body:
+  - type: input
+    id: testcase
+    attributes:
+      label: "Mã test case"
+      placeholder: "MIG-TC-001"
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: "Commit SHA / build / môi trường"
+      placeholder: "staging · commit abcdef0"
+    validations:
+      required: true
+  - type: dropdown
+    id: severity
+    attributes:
+      label: "Mức nghiêm trọng"
+      options:
+        - "Blocker"
+        - "Critical"
+        - "High"
+        - "Medium"
+        - "Low"
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: "Các bước tái hiện"
+      description: "Dùng dữ liệu mẫu, không đưa mật khẩu, token hay thông tin khách hàng vào Issue."
+      placeholder: "1. Đăng nhập bằng tài khoản mẫu\n2. Mở phân hệ...\n3. Nhấn..."
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: "Kết quả mong đợi"
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: "Kết quả thực tế và tần suất"
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: "Bằng chứng đã ẩn dữ liệu nhạy cảm"
+      description: "Ảnh, video, trace, log hoặc đường dẫn CI (đã che PII)."
+    validations:
+      required: false
