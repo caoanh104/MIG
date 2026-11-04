@@ -10,6 +10,8 @@ import {
   ERPDepartmentPermission
 } from '../../types/erp';
 import { DEPARTMENT_DIRECTORY, ALL_SUBSYSTEM_CODES } from '../../data/rbacSeedData';
+import { FinanceDutyField } from './FinanceDutyField';
+import { financeDutyOf, type FinanceDuty } from '../../utils/dutyRoles';
 import { SUBSYSTEMS } from '../../data/migData';
 import { getSubsystemTheme } from '../../config/subsystemColors';
 import {
@@ -83,6 +85,7 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
   const [uTitle, setUTitle] = useState('Chuyên viên Kinh doanh B2B');
   const [uDeptCode, setUDeptCode] = useState<ERPDepartmentCode>('PHONG_KINH_DOANH');
   const [uRole, setURole] = useState<ERPUserRole>('STAFF');
+  const [uFinanceDuty, setUFinanceDuty] = useState<FinanceDuty>('KE_TOAN_VIEN');
   const [uEntity, setUEntity] = useState<'ALL' | 'MIG' | 'MVN' | 'MSG'>('MIG');
   const [uNotes, setUNotes] = useState('');
 
@@ -109,6 +112,7 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
     setUTitle('Chuyên viên / Kỹ sư MIG');
     setUDeptCode('PHONG_KINH_DOANH');
     setURole('STAFF');
+    setUFinanceDuty('KE_TOAN_VIEN');
     setUEntity('MIG');
     setUNotes('Hồ sơ tài khoản đã tạo. Quyền đăng nhập do đội quản trị kích hoạt.');
     setIsUserModalOpen(true);
@@ -127,6 +131,7 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
     setUTitle(user.title);
     setUDeptCode(user.departmentCode);
     setURole(user.role);
+    setUFinanceDuty(financeDutyOf(user) || 'KE_TOAN_VIEN');
     setUEntity(user.entity);
     setUNotes(user.notes || '');
     setIsUserModalOpen(true);
@@ -158,6 +163,7 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
       departmentCode: uDeptCode,
       departmentName: deptInfo?.name || 'Phòng Kinh Doanh & Dự Án B2B',
       role: uRole,
+      financeDuty: uDeptCode === 'PHONG_TAI_CHINH_KE_TOAN' ? uFinanceDuty : undefined,
       entity: uRole === 'SUPREME_ADMIN' ? 'ALL' : uEntity,
       status: editingUser ? editingUser.status : 'ACTIVE',
       customSubsystems:
@@ -1086,6 +1092,8 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
                   </select>
                 </div>
               </div>
+
+              <FinanceDutyField departmentCode={uDeptCode} value={uFinanceDuty} onChange={setUFinanceDuty} />
 
               <div>
                 <label className="block font-bold text-slate-700 mb-1">

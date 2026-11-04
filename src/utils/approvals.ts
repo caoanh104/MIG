@@ -20,6 +20,7 @@ export function buildApprovalRequest(params: {
   title: string;
   dept: string;
   requester: string;
+  requesterUid?: string;
   sourceType: string;
   sourceId: string;
   moduleCode: string;
@@ -29,6 +30,7 @@ export function buildApprovalRequest(params: {
     title: params.title,
     dept: params.dept,
     requester: params.requester,
+    requesterUid: params.requesterUid,
     status: 'Chờ phê duyệt',
     createdAt: new Date().toLocaleDateString('vi-VN'),
     sourceType: params.sourceType,

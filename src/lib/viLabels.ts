@@ -8,7 +8,7 @@ const LABELS: Record<string, string> = {
   NEGOTIATION: 'Đang đàm phán',
   WON: 'Đã thắng',
   LOST: 'Không thành',
-  DRAFT: 'Bản nháp',
+  DRAFT: 'Nháp',
   SENT: 'Đã gửi',
   ACCEPTED: 'Đã chấp nhận',
   REJECTED: 'Từ chối',
@@ -63,7 +63,16 @@ const LABELS: Record<string, string> = {
   GOOGLE: 'Google',
   PASS: 'Đạt',
   FAIL: 'Không đạt',
-  REWORK: 'Làm lại'
+  REWORK: 'Làm lại',
+  KE_TOAN_VIEN: 'Kế toán viên',
+  KE_TOAN_TRUONG: 'Kế toán trưởng',
+  PENDING_ACCOUNTING: 'Chờ xác nhận',
+  PENDING_CONFIRM: 'Chờ xác nhận',
+  PENDING_CLOSE: 'Chờ duyệt đóng',
+  CONFIRMED_BY_ACCOUNTING: 'Đã xác nhận tiền về',
+  QC_PASS: 'QC đạt',
+  QC_FAIL: 'QC không đạt',
+  HANDOFF: 'Bàn giao công đoạn'
 };
 
 export function viLabel(value: unknown): string {

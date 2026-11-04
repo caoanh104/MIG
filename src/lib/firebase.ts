@@ -333,6 +333,7 @@ export interface SigningSecretRecord {
   docType: string;
   token: string;
   status?: 'ACTIVE' | 'REVOKED';
+  createdByUid?: string;
   updatedAt: string;
 }
 
@@ -399,6 +400,7 @@ export async function saveSigningCapabilityToken<T extends { id: string }>(param
     docType: params.docType,
     token: cleanToken,
     status: 'ACTIVE',
+    createdByUid: auth.currentUser.uid,
     updatedAt: nowIso
   };
 
@@ -420,6 +422,7 @@ export async function saveSigningSecretOnly(docId: string, docType: string, toke
     docType,
     token: cleanToken,
     status: 'ACTIVE',
+    createdByUid: auth.currentUser?.uid || '',
     updatedAt: new Date().toISOString()
   });
 }
@@ -594,9 +597,14 @@ export function subscribeErpCollection<T>(
   collectionName: string,
   onData: (items: T[]) => void,
   maxItems = 500,
-  onError?: (err: FirestoreErrorInfo) => void
+  onError?: (err: FirestoreErrorInfo) => void,
+  equals: Array<{ field: string; value: string }> = []
 ): () => void {
-  const q = query(collection(db, collectionName), limit(Math.min(maxItems, 1000)));
+  const q = query(
+    collection(db, collectionName),
+    ...equals.map((item) => where(item.field, '==', item.value)),
+    limit(Math.min(maxItems, 1000))
+  );
   return onSnapshot(
     q,
     (snapshot) => {

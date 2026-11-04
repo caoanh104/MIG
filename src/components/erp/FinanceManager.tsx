@@ -9,7 +9,9 @@ import { FINANCIAL_DATA, LEGAL_ENTITIES } from '../../data/migData';
 import { DemoDataBanner } from '../common/DemoDataBanner';
 import { COMPANY_CONFIG, numberToVietnameseWords } from '../../config/company';
 import { buildApprovalRequest } from '../../utils/approvals';
-import { isConfirmedReceipt, isPendingAccountingReceipt } from '../../utils/financeReceipt';
+import { isBookedExpense, isConfirmedReceipt, isPendingAccountingReceipt } from '../../utils/financeReceipt';
+import { canPrepareFinance } from '../../utils/dutyRoles';
+import { viLabel } from '../../lib/viLabels';
 import {
   DollarSign,
   Plus,
@@ -31,6 +33,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
   onShowToast
 }) => {
   const { contracts, payments, expenses, addPayment, addExpense, canConfirmAccountingCash, currentUser, upsertApproval } = useERP();
+  const mayPrepareFinance = canPrepareFinance(currentUser);
   const [activeTab, setActiveTab] = useState<'cashflow' | 'debts' | 'audited'>('cashflow');
 
   // Modals for Phiếu thu & Phiếu chi
@@ -69,7 +72,8 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
   const pendingReceipts = filteredPayments.filter(isPendingAccountingReceipt);
   const totalReceipts = confirmedReceipts.reduce((s, p) => s + (p.amount || 0), 0);
   const pendingReceiptTotal = pendingReceipts.reduce((s, p) => s + (p.amount || 0), 0);
-  const totalOutflows = filteredExpenses.reduce((s, e) => s + (e.amount || 0), 0);
+  const bookedExpenses = filteredExpenses.filter(isBookedExpense);
+  const totalOutflows = bookedExpenses.reduce((s, e) => s + (e.amount || 0), 0);
   const netCashflow = totalReceipts - totalOutflows;
   const totalReceivable = filteredContracts.reduce(
     (s, c) => s + Math.max(0, c.value - (c.paidAmount || 0)),
@@ -151,6 +155,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
           title: `Trình duyệt phiếu chi ${newExpense.code} — ${newExpense.recipient}`,
           dept: currentUser?.departmentName || 'Tài chính',
           requester: currentUser?.fullName || 'Kế toán',
+          requesterUid: currentUser?.id,
           sourceType: 'erp_finance_entries',
           sourceId: newExpense.id,
           moduleCode: '15_TAI_CHINH'
@@ -218,12 +223,16 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
             </div>
 
             <button
+              disabled={!mayPrepareFinance}
+              title={mayPrepareFinance ? '' : 'Chỉ nhân sự Tài chính - Kế toán được lập phiếu thu/chi'}
               onClick={() => setIsReceiptOpen(true)}
               className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0"
             >
               <Plus className="w-3.5 h-3.5" /> + Lập Phiếu Thu
             </button>
             <button
+              disabled={!mayPrepareFinance}
+              title={mayPrepareFinance ? '' : 'Chỉ nhân sự Tài chính - Kế toán được lập phiếu thu/chi'}
               onClick={() => setIsExpenseOpen(true)}
               className="px-3.5 py-2 bg-red-600 hover:bg-red-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0"
             >
@@ -260,7 +269,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
             <div className="text-xl font-black text-red-600 font-mono mt-1 tabular-nums">
               {totalOutflows.toLocaleString('vi-VN')} đ
             </div>
-            <span className="text-[11px] text-red-600">{filteredExpenses.length} chứng từ chi</span>
+            <span className="text-[11px] text-red-600">{bookedExpenses.length} phiếu chi đã ghi nhận</span>
           </div>
 
           <div className="p-4 bg-blue-50/70 rounded-xl border border-blue-200">
@@ -348,6 +357,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
                           <div className="font-bold text-slate-900">{ex.recipient}</div>
                           <div className="text-[11px] text-slate-600 font-semibold">{ex.category}</div>
                           <div className="text-[10px] text-slate-500 line-clamp-1">{ex.note}</div>
+                          <div className="text-[10px] font-semibold text-slate-600">{viLabel(ex.status)}{ex.rejectReason ? ` — ${ex.rejectReason}` : ''}</div>
                         </td>
                         <td className="p-2.5 text-right font-mono font-bold text-red-600 tabular-nums whitespace-nowrap">
                           -{ex.amount.toLocaleString('vi-VN')} đ

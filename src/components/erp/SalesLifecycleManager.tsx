@@ -13,6 +13,9 @@ import { expandSerialRange } from '../../utils/serials';
 import { findSerialOwner } from '../../utils/serialOwner';
 import { normalizeViDueDate, paymentRequestIssues } from '../../utils/paymentRequestForm';
 import { viLabel } from '../../lib/viLabels';
+import { isConfirmedReceipt } from '../../utils/financeReceipt';
+import { financeDutyOf } from '../../utils/dutyRoles';
+import { RejectReasonDialog } from './RejectReasonDialog';
 import { warrantyStepLabel } from '../../utils/warrantyStep';
 import { compressProductImage } from '../../utils/compressProductImage';
 import { productImageIssue } from '../../utils/uploadLimits';
@@ -354,6 +357,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
     upsertContract,
     upsertPayment,
     confirmPaymentByAccounting,
+    rejectPaymentByAccounting,
     savePaymentInvoice,
     upsertSalesActivity,
     upsertPricePolicy,
@@ -568,6 +572,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
 
   // --- KD08 State: New Payment Request ---
   const [payContractId, setPayContractId] = useState('');
+  const [rejectPaymentId, setRejectPaymentId] = useState<string | null>(null);
   const [payAmount, setPayAmount] = useState<number | ''>('');
   const [payMilestone, setPayMilestone] = useState('');
   const [payDueDate, setPayDueDate] = useState('');
@@ -1789,6 +1794,17 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
       );
     } catch (err) {
       onShowToast(err instanceof Error ? err.message : 'Không đủ quyền xác nhận thực thu kế toán', 'error');
+    }
+  };
+
+  const handleRejectPayment = async (reason: string) => {
+    if (!rejectPaymentId) return;
+    try {
+      await rejectPaymentByAccounting(rejectPaymentId, reason);
+      onShowToast('Đã từ chối phiếu thu. Tiền chưa ghi vào công nợ đã thu.', 'info');
+      setRejectPaymentId(null);
+    } catch (err) {
+      onShowToast(err instanceof Error ? err.message : 'Không từ chối được phiếu thu.', 'error');
     }
   };
 
@@ -5657,7 +5673,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
                 KD08 — Đề Nghị Thanh Toán, Xuất Hóa Đơn VAT & Đối Soát Công Nợ Phải Thu
               </h3>
               <p className="text-xs text-slate-500">
-                Nguyên tắc kiểm soát nội bộ: Kinh doanh phát hành Đề nghị thanh toán; <strong>chỉ Phòng Tài chính - Kế toán (hoặc Admin Tối Cao)</strong> mới có quyền xác nhận Tiền về thực tế.
+                Nguyên tắc kiểm soát nội bộ: Kinh doanh phát hành đề nghị; Kế toán viên ghi nhận chờ xác nhận; <strong>chỉ Kế toán trưởng, Ban Giám đốc hoặc quản trị viên</strong> xác nhận tiền về hoặc từ chối kèm lý do.
               </p>
             </div>
             <button
@@ -5776,10 +5792,8 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
               </thead>
               <tbody className="divide-y divide-slate-200">
                 {entPayments.map((pay) => {
-                  const isConfirmed =
-                    pay.status === 'CONFIRMED' ||
-                    pay.accountingStatus === 'CONFIRMED_BY_ACCOUNTING' ||
-                    (!pay.status && !pay.accountingStatus);
+                  const isConfirmed = isConfirmedReceipt(pay);
+                  const isRejected = pay.accountingStatus === 'REJECTED' || pay.status === 'REJECTED';
                   return (
                     <tr key={pay.id} className="hover:bg-slate-50">
                       <td className="p-3 font-mono whitespace-nowrap">
@@ -5826,10 +5840,12 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
                           }`}
                         >
                           {isConfirmed
-                            ? '✓ Kế toán đã xác nhận tiền về'
+                            ? '✓ Kế toán trưởng đã xác nhận tiền về'
+                            : isRejected
+                            ? 'Từ chối'
                             : pay.status === 'OVERDUE'
                             ? 'Quá hạn thanh toán'
-                            : 'Chờ Kế toán xác nhận thực thu'}
+                            : 'Chờ Kế toán trưởng xác nhận'}
                         </span>
                         {(pay.confirmedByAccounting || pay.confirmedByAccountant) && (
                           <div className="text-[10px] text-slate-500 mt-0.5">
@@ -5860,13 +5876,22 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
                               placeholder="DD/MM/YYYY"
                               className="w-full rounded-lg border border-slate-300 bg-white p-1.5 font-mono text-[11px]"
                             />
-                            {!isConfirmed ? (
-                              <button
-                                onClick={() => handleAccountingConfirmPayment(pay)}
-                                className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-bold text-[11px] inline-flex items-center gap-1 shadow-xs"
-                              >
-                                <CheckCircle2 className="w-3.5 h-3.5" /> Kế Toán Xác Nhận Tiền Về
-                              </button>
+                            {!isConfirmed && !isRejected ? (
+                              <div className="flex flex-wrap gap-1">
+                                <button
+                                  onClick={() => handleAccountingConfirmPayment(pay)}
+                                  className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-bold text-[11px] inline-flex items-center gap-1 shadow-xs"
+                                >
+                                  <CheckCircle2 className="w-3.5 h-3.5" /> Kế toán trưởng xác nhận tiền về
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setRejectPaymentId(pay.id)}
+                                  className="px-3 py-1.5 bg-slate-200 hover:bg-rose-100 text-slate-700 rounded-lg font-bold text-[11px]"
+                                >
+                                  Từ chối
+                                </button>
+                              </div>
                             ) : (
                               <button
                                 onClick={() => handleSavePaymentInvoice(pay)}
@@ -5878,7 +5903,9 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
                           </div>
                         ) : !isConfirmed ? (
                           <span className="px-2.5 py-1 rounded bg-slate-100 text-slate-500 text-[10px] font-semibold">
-                            🔒 Chờ Kế toán duyệt thu
+                            {financeDutyOf(currentUser) === 'KE_TOAN_VIEN'
+                              ? 'Bạn là Kế toán viên: phiếu đang chờ Kế toán trưởng xác nhận.'
+                              : 'Chờ Kế toán trưởng xác nhận tiền về.'}
                           </span>
                         ) : (
                           <span className="text-emerald-700 font-bold text-[11px]">Đã ghi sổ cái</span>
@@ -5892,6 +5919,14 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
           </div>
         </div>
       )}
+
+      <RejectReasonDialog
+        open={!!rejectPaymentId}
+        title="Từ chối phiếu thu"
+        message="Phiếu bị từ chối không được tính vào thực thu và công nợ đã thu."
+        onClose={() => setRejectPaymentId(null)}
+        onConfirm={(reason) => void handleRejectPayment(reason)}
+      />
 
       {/* =================================================================== */}
       {/* KD09: CHĂM SÓC, TÁI KÝ & PHÁT TRIỂN KHÁCH HÀNG                      */}
