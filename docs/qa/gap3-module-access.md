@@ -9,7 +9,7 @@ Trên `main@7bf9672`, `ERPContext.tsx` tính `deptPermissions.allowedSubsystems 
 
 CI baseline [41880334560](https://github.com/caoanh104/MIG/actions/runs/41880334560) chứng minh **9/13 PASS, 4 FAIL**: G3-001/002 đọc sổ tài chính, G3-007 kho và G3-009 thanh toán cho tài khoản HR không có quyền. Đây là kết quả RED trước sửa, không phải CI xanh.
 
-Bản vá PR #50 thay `allow get/list` của đúng **ba** collection, giữ nguyên các rule `create/update/delete` hiện có (quyền ghi tài chính và kho vẫn có guard riêng). Gọi trực tiếp SDK và query trả kết quả giống logic ACL: **admin**, hoặc **tài khoản ACTIVE cùng pháp nhân có quyền từ hồ sơ user hoặc cấu hình phòng ban**. Hồ sơ LOCKED và Auth token giả tên phòng ban không tự cấp quyền. `resource == null` cho phép GET tài liệu không tồn tại chỉ nếu actor có quyền phân hệ, trả về not-found thay vì permission error.
+Bản vá PR #50 thay `allow get/list` của **ba** collection. Bổ sung thêm hardening `create/update` **chỉ cho** `erp_finance_entries` và `erp_inventory` sau khi Emulator chứng minh lỗi WRITE; `erp_payments` WRITE chưa thay đổi vì semantics thanh toán liên phòng cần owner chốt. Gọi trực tiếp SDK và query trả kết quả giống logic ACL: **admin**, hoặc **tài khoản ACTIVE cùng pháp nhân có quyền từ hồ sơ user hoặc cấu hình phòng ban**. Hồ sơ LOCKED và Auth token giả tên phòng ban không tự cấp quyền. `resource == null` cho phép GET tài liệu không tồn tại chỉ nếu actor có quyền phân hệ, trả về not-found thay vì permission error.
 
 | Collection | Phân hệ yêu cầu | Các grant hợp lệ | Điều kiện bổ sung |
 | --- | --- | --- | --- |
@@ -79,3 +79,39 @@ Workflow: `.github/workflows/mig-gap3-permission-qa.yml`; test: `docs/qa/tests/m
 - Khi phòng ban đổi cấu hình, có cần API sync thông báo/refresh ngay cho người dùng đã đăng nhập hay chờ listener cập nhật?
 
 Đến khi được chốt, PR nên giữ **Draft**, không merge/deploy.
+
+
+## 8. Mở rộng QA WRITE — phát hiện 4 đường sai quyền (05/11/2026, lượt kiểm tra tiếp theo)
+
+Đã thêm 6 probe WRITE độc lập vào CI trước khi sửa. [Run RED #41903650302](https://github.com/caoanh104/MIG/actions/runs/41903650302), commit `937e3986`: **30/34 PASS; bốn FAIL có thật**, trong khi nhóm control 42/42 và edge 47/47 PASS.
+
+| Probe | Hiện tượng trên code trước vá WRITE | Quy tắc sau vá |
+| --- | --- | --- |
+| G3-029 | Nhân viên HR có Auth token stale/giả `departmentCode: PHONG_TAI_CHINH_KE_TOAN` vẫn **UPDATE** được mô tả sổ Finance | Chỉ hồ sơ `erp_users` ACTIVE và đúng phòng ban mới được chỉnh theo quyền Finance |
+| G3-031 | Finance pháp nhân MIG sửa được mô tả sổ của MVN | Mọi CREATE/UPDATE Finance phải khớp pháp nhân, ngoại trừ admin thật |
+| G3-032 | Nhân viên HR có Auth token stale/giả `departmentCode: PHONG_MUA_HANG_KHO` vẫn **UPDATE** được tồn kho | Kho/MES/BGĐ dựa trên persisted profile, không dựa thuần token |
+| G3-034 | Finance đổi được `entity` của bản ghi kế toán đang có | Khóa `entity` khi UPDATE đối với non-admin |
+
+Đã thêm probe mới G3-035–039: HR giả Finance CREATE bị chặn, Finance CREATE hợp lệ được phép, không cho CREATE chéo pháp nhân, và kiểm thử CREATE/UPDATE cho **tài khoản liên kết email cũ**. Kết quả CI của commit cuối phải được kiểm tra riêng trước khi gọi PASS.
+
+### Bộ quy tắc mới và khả năng tương thích
+
+- `inventoryWriteAllowed(data, updating)`: dùng `subsystemActor()`, `inventoryProfile()`, `profileSees()` và giữ ngoại lệ admin đổi pháp nhân; tránh nhân đôi truy vấn qua `staffCanReadDoc`.
+- `financeLedgerCreateAllowed(data)`: bộ phận Finance hoặc BGĐ có hồ sơ hợp lệ được CREATE PENDING cùng pháp nhân; trạng thái APPROVED/PAID/REJECTED vẫn cần kế toán trưởng/BGĐ/admin **xác minh bằng hồ sơ server**.
+- `financeLedgerUpdateAllowed(data)`: phân quyền Finance sửa trường thường nhưng khóa `amount/status`; Kế toán trưởng/BGĐ/admin mới được duyệt trạng thái. Nhân sự không được đổi pháp nhân; admin vẫn có ngoại lệ như trước.
+- Quyền `customSubsystems: ['15_TAI_CHINH']` **chỉ cấp READ**, không tự cấp CREATE/UPDATE/confirm.
+- **Thay đổi hành vi cần owner review:** claim-only `financeDuty` / `canConfirmAccountingCash` hoặc `departmentCode` không còn đủ để ghi sổ Finance nếu hồ sơ hiện tại không xác nhận; những tài khoản nghiệp vụ đặc biệt phải có cấu hình profile chính thức hoặc được thiết kế ngoại lệ có kiểm soát. Chưa triển khai.
+
+### Đếm lookup max của helper WRITE mới (không dựa vào cache)
+
+| Nhánh WRITE | admins | erp_users/uid | email index + linked profile | Tổng max |
+| --- | ---: | ---: | ---: | ---: |
+| UID thường, không admin claim | 1 | 1 exists + 1 get | 0 | **3** |
+| UID mang admin claim nhưng profile không khớp | 1 exists admins + 1 exists + 1 get kiểm claim | 1 exists + 1 get actor | 0 | **5** |
+| Email-linked (không có UID profile) | 1 exists admins | 1 exists uid | 1 exists + 2 get index + 1 get profile | **6** |
+| Admin thật (không có UID profile) | 1 exists UID để check claim | 0 thêm | 0 | **1** |
+
+`entity` bất biến được kiểm tra **trong cùng helper**, tái dùng cờ `admin`; không gọi `entityUnchanged()` lặp lại (đặc biệt với Auth claim stale), tránh vượt ngân sách ≤7. Đường admin có hồ sơ UID có thể tốn thêm exists+get, nhưng vẫn ≤7. Đây là **phân tích tĩnh nhánh**, không phải đo billing thực tế; Emulator và review quy tắc cần bổ sung trước duyệt.
+
+**Các đường WRITE khác vẫn cần audit riêng:** `erp_payments` create/update và các helper chia sẻ như `isAccountingOrAdmin()` / `canConfirmCash()` có thể tiếp tục dùng claims. Chưa mở rộng thay đổi sang những đường đó vì có rủi ro phá nghiệp vụ thanh toán đang vận hành. Mọi thay đổi quyền phải được owner duyệt trước merge/deploy.
+
