@@ -43,7 +43,17 @@ jobs:
         run: |
           bunx tsx src/utils/financeReceipt.test.ts
           bunx tsx src/utils/portalAccess.test.ts
+      - name: MIG domain utility probes (BOM, serial, finance, warranty)
+        run: bunx tsx docs/qa/tests/mig125-domain-utils.test.ts
+      - name: Upload MIG domain probe results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mig-qa-domain-probes
+          path: qa-test-results/mig125-domain-probes.json
+          if-no-files-found: warn
       - name: Unit tests and Firestore / Storage rules (local emulator only)
+        if: always()
         run: bun run test:rules
         env:
           CI: 'true'
