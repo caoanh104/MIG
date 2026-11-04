@@ -1,0 +1,57 @@
+name: MIG QA retest PR36 merged
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.4'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install frozen
+        run: bun install --frozen-lockfile
+      - name: Typecheck
+        run: bun run lint
+      - name: Build
+        run: bun run build
+      - name: All suite including dynamic threshold / Firebase emulators
+        shell: bash
+        run: |
+          set -o pipefail
+          bun run test:rules 2>&1 | tee qa-pr36-merged.log
+        env:
+          CI: 'true'
+      - name: 7 original Storage ownership probes
+        if: always()
+        shell: bash
+        run: |
+          set -o pipefail
+          bunx firebase emulators:exec --only storage --project demo-mig-rules "bunx tsx docs/qa/tests/mig-storage-ownership-retest.test.ts" 2>&1 | tee qa-storage-open-issue33.log
+        env:
+          CI: 'true'
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mig-new-main-retest-evidence
+          path: |
+            qa-pr36-merged.log
+            qa-storage-open-issue33.log
+            qa-test-results/*.json
+          if-no-files-found: warn
