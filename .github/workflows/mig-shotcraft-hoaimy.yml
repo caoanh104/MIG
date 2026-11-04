@@ -1,0 +1,39 @@
+name: MIG videos - video-shotcraft + Vietnamese HoaiMy trial
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/mig-shotcraft-hoaimy.yml','tools/mig-video/**']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  install-and-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install genuine video-shotcraft repository
+        run: |
+          git clone --depth 1 https://github.com/Vincentwei1021/video-shotcraft.git /tmp/video-shotcraft
+          git -C /tmp/video-shotcraft rev-parse HEAD
+          test -f /tmp/video-shotcraft/SKILL.md
+          test -f /tmp/video-shotcraft/assets/lib/FlashCut.tsx
+          test -f /tmp/video-shotcraft/template/package.json
+          mkdir -p shotcraft-test
+          cp /tmp/video-shotcraft/SKILL.md shotcraft-test/
+          cp /tmp/video-shotcraft/assets/lib/FlashCut.tsx shotcraft-test/
+          git -C /tmp/video-shotcraft rev-parse HEAD > shotcraft-test/SOURCE_COMMIT.txt
+      - name: Install no-key Edge Vietnamese TTS
+        run: |
+          python -m pip install edge-tts==7.2.7
+          edge-tts --voice vi-VN-HoaiMyNeural --text "Xin chào. Đây là MIG Enterprise, nền tảng quản trị doanh nghiệp. Hệ thống kết nối kinh doanh, sản xuất và bảo hành." --write-media shotcraft-test/hoaimy-sample.mp3
+          ffprobe -v error -show_entries format=duration,size -of json shotcraft-test/hoaimy-sample.mp3
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mig-shotcraft-hoaimy-install-test
+          path: shotcraft-test/
+          if-no-files-found: warn
