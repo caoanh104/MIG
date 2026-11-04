@@ -111,6 +111,59 @@ service cloud.firestore {
       return profileIsActive(profile) && profileSees(profile, data);
     }
 
+    // Gap 3: read-only module ACL. Use a canonical department document instead of
+    // trusting the client's hidden/visible module state or a stale Auth department claim.
+    // Department permissions are admin-writable in erp_departments; customSubsystems
+    // can only be changed by admin in erp_users. Missing department config fails closed.
+    function subsystemDepartmentId(code) {
+      return code == 'BAN_TONG_GIAM_DOC' ? 'dept-perm-btgd' :
+        code == 'PHONG_KINH_DOANH' ? 'dept-perm-kd' :
+        code == 'KHOI_RD_CONG_NGHE' ? 'dept-perm-rd' :
+        code == 'PHONG_TAI_CHINH_KE_TOAN' ? 'dept-perm-tckt' :
+        code == 'KHOI_SAN_XUAT_MES' ? 'dept-perm-sx' :
+        code == 'PHONG_MUA_HANG_KHO' ? 'dept-perm-mh' :
+        code == 'PHONG_QA_QC' ? 'dept-perm-qaqc' :
+        code == 'PHONG_HANH_CHINH_NHAN_SU' ? 'dept-perm-hcns' :
+        code == 'PHONG_CSKH_BAO_HANH' ? 'dept-perm-cskh' : '';
+    }
+
+    function subsystemActor() {
+      let path = /databases/$(database)/documents/erp_users/$(request.auth.uid);
+      let uidHit = isSignedIn() && exists(path);
+      // Email-linked legacy accounts have no UID profile. One email-index lookup
+      // and one profile GET after validating that the email index exists.
+      let emailHit = !uidHit && isSignedIn() && emailIsVerified() && hasEmailIndex();
+      return uidHit
+        ? (emailIsVerified() ? get(path).data : {})
+        : (emailHit ? linkedProfile() : {});
+    }
+
+    function hasSubsystemReadGrant(profile, code) {
+      let accepted = code == 'KD08'
+        ? ['KD08', '05_BAO_GIA_HOP_DONG'] : [code];
+      let custom = profile.get('customSubsystems', []);
+      let deptId = subsystemDepartmentId(profile.get('departmentCode', ''));
+      // Short circuit the department lookup for direct custom grants.
+      let personal = custom is list && custom.hasAny(accepted);
+      return personal || (deptId != '' &&
+        get(/databases/$(database)/documents/erp_departments/$(deptId))
+          .data.get('allowedSubsystems', []).hasAny(accepted));
+    }
+
+    function subsystemCanRead(code) {
+      let admin = isAdmin();
+      let profile = admin ? {} : subsystemActor();
+      return admin || (profileIsActive(profile) &&
+        hasSubsystemReadGrant(profile, code));
+    }
+
+    function subsystemCanReadDoc(data, code) {
+      let admin = isAdmin();
+      let profile = admin ? {} : subsystemActor();
+      return admin || (profileIsActive(profile) &&
+        profileSees(profile, data) && hasSubsystemReadGrant(profile, code));
+    }
+
     function staffCanReadDoc(data) {
       return isAdmin() ||
         (request.auth.token.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC' && claimLive()) ||
@@ -1552,8 +1605,8 @@ service cloud.firestore {
     // Collection: erp_payments (Confirming cash requires chief accountant / BGĐ / admin)
     // Mã phiếu là id tài liệu, nên không tạo được hai phiếu cùng mã.
     match /erp_payments/{docId} {
-      allow get: if mayRead() && (resource == null || staffCanReadDoc(resource.data));
-      allow list: if isCrossEntityReader() || (mayRead() && resource.data.entity == staffEntityValue());
+      allow get: if resource == null ? subsystemCanRead('KD08') : subsystemCanReadDoc(resource.data, 'KD08');
+      allow list: if subsystemCanReadDoc(resource.data, 'KD08');
       allow create: if isInternalStaff() && hasValidId(docId) &&
         incoming().receiptCode == docId &&
         isValidBoundedString('receiptCode', 64) &&
@@ -1786,8 +1839,8 @@ service cloud.firestore {
 
     // Collection: erp_inventory
     match /erp_inventory/{docId} {
-      allow get: if mayRead() && (resource == null || staffCanReadDoc(resource.data));
-      allow list: if isCrossEntityReader() || (mayRead() && resource.data.entity == staffEntityValue());
+      allow get: if resource == null ? subsystemCanRead('09_KHO_TRUY_XUAT') : subsystemCanReadDoc(resource.data, '09_KHO_TRUY_XUAT');
+      allow list: if subsystemCanReadDoc(resource.data, '09_KHO_TRUY_XUAT');
       allow create: if canWriteInventory() && hasValidId(docId) && staffCanReadDoc(incoming()) &&
         isValidBoundedString('sku', 64) &&
         isValidBoundedString('name', 300) &&
@@ -1821,8 +1874,8 @@ service cloud.firestore {
 
     // Collection: erp_finance_entries
     match /erp_finance_entries/{docId} {
-      allow get: if mayRead() && (resource == null || staffCanReadDoc(resource.data));
-      allow list: if isCrossEntityReader() || (mayRead() && resource.data.entity == staffEntityValue());
+      allow get: if resource == null ? subsystemCanRead('15_TAI_CHINH') : subsystemCanReadDoc(resource.data, '15_TAI_CHINH');
+      allow list: if subsystemCanReadDoc(resource.data, '15_TAI_CHINH');
       allow create: if canWriteFinanceLedger() && hasValidId(docId) && staffCanReadDoc(incoming()) &&
         isValidBoundedString('entryCode', 64) &&
         isValidNonNegNumber('amount') &&
