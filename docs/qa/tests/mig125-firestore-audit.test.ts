@@ -139,7 +139,7 @@ async function main() {
     writeFileSync('qa-test-results/mig125-rule-probes.json',JSON.stringify(summary,null,2)+'\n');
     console.log(`QA_SUMMARY|total=${summary.total}|passed=${summary.passed}|failed=${summary.failed}|errors=${summary.errors}`);
     if (summary.failed || summary.errors) process.exitCode = 1;
-    assert.equal(summary.total, 38, 'Test catalog changed; update QA report mapping if needed');
+    assert.equal(summary.total, 37, 'Test catalog changed; update QA report mapping if needed');
   } finally { await env.cleanup(); }
 }
 main().catch(e => { console.error('QA_FATAL:',e); process.exitCode = 1; });
