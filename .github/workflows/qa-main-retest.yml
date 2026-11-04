@@ -40,6 +40,14 @@ jobs:
           bun run test:rules 2>&1 | tee qa-retest.log
         env:
           CI: 'true'
+      - name: Post-fix edge-case authorization audit (emulator)
+        if: always()
+        shell: bash
+        run: |
+          set -o pipefail
+          bunx firebase emulators:exec --only firestore --project demo-mig-rules "bunx tsx docs/qa/tests/mig-postfix-edge-audit.test.ts" 2>&1 | tee qa-edge-retest.log
+        env:
+          CI: 'true'
       - name: Upload independently generated QA evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -47,5 +55,6 @@ jobs:
           name: mig-main-retest-evidence
           path: |
             qa-retest.log
+            qa-edge-retest.log
             qa-test-results/*.json
           if-no-files-found: warn
