@@ -1188,6 +1188,9 @@ service cloud.firestore {
         fieldLocked('customSubsystems') &&
         fieldLocked('canSignSeal') &&
         fieldLocked('financeDuty') &&
+        // This field is mirrored into privileged Auth claims by syncErpUserAccess.
+        // Only an authorized administrator may grant/revoke cash confirmation.
+        fieldLocked('canConfirmAccountingCash') &&
         fieldLocked('email') &&
         fieldLocked('mustChangePassword');
     }
