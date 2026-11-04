@@ -5,8 +5,10 @@ import {
   decideSupportUploadGrant,
   fileIntentIssue,
   isClosedSupportTicket,
+  mergeOrderReadGrant,
   mergeOrderUploadGrant,
   mergeUploadGrant,
+  ORDER_READ_TTL_MS,
   resolvedStaffStatus,
   type OrderUploadGrantInput,
   type UploadGrantInput,
@@ -166,7 +168,9 @@ const orderDeny = (overrides: Partial<OrderUploadGrantInput>, code: string) => {
 };
 
 orderAllow();
-orderAllow({ profileStatus: '' });
+orderDeny({ profileStatus: '' }, 'permission-denied');
+orderDeny({ role: '' }, 'permission-denied');
+orderDeny({ files: [] }, 'invalid-argument');
 orderAllow({ departmentCode: 'PHONG_MUA_HANG_KHO', role: 'STAFF' });
 orderAllow({ collectionName: 'erp_order_shipments', departmentCode: 'PHONG_MUA_HANG_KHO' });
 orderAllow({ collectionName: 'erp_order_shipments', departmentCode: 'PHONG_KINH_DOANH' });
@@ -186,16 +190,53 @@ orderDeny({ files: [{ leaf: 'bienban01', contentType: 'text/plain', size: 20 }] 
 orderDeny({ recordId: 'ab' }, 'invalid-argument');
 orderDeny({ recordId: 'bad id' }, 'invalid-argument');
 
+const readOk = decideOrderUploadGrant(orderInput({
+  mode: 'read',
+  files: [],
+  collectionName: 'erp_order_shipments',
+  departmentCode: 'PHONG_TAI_CHINH_KE_TOAN',
+  role: 'STAFF',
+}));
+assert.equal(readOk.ok, true);
+if (readOk.ok) assert.equal(readOk.expiresAt, NOW + ORDER_READ_TTL_MS);
+orderDeny({
+  mode: 'read',
+  files: [],
+  collectionName: 'erp_order_shipments',
+  departmentCode: 'PHONG_TAI_CHINH_KE_TOAN',
+  entity: 'MVN',
+  recordEntity: 'MIG',
+}, 'permission-denied');
+orderDeny({
+  mode: 'read',
+  files: [],
+  collectionName: 'erp_order_shipments',
+  departmentCode: 'PHONG_QA_QC',
+}, 'permission-denied');
+orderAllow({
+  mode: 'read',
+  files: [],
+  collectionName: 'erp_order_acceptance',
+  departmentCode: 'PHONG_QA_QC',
+});
+
 const orderClaims = mergeOrderUploadGrant(
-  { migUploadTicket: 'GY-0042', migUploadExp: 9, migStaff: true },
+  { migUploadTicket: 'GY-0042', migUploadExp: 9, migStaff: true, migOrderEntity: 'MIG' },
   'plan-new-1',
   'MIG',
+  'erp_order_shipments',
   NOW + GRANT_TTL_MS
 );
 assert.equal(orderClaims.migUploadTicket, 'GY-0042');
 assert.equal(orderClaims.migUploadOrder, 'plan-new-1');
 assert.equal(orderClaims.migUploadOrderEntity, 'MIG');
-assert.equal(orderClaims.migOrderEntity, 'MIG');
+assert.equal(orderClaims.migUploadOrderCollection, 'erp_order_shipments');
+assert.equal(orderClaims.migOrderEntity, undefined);
 assert.equal(orderClaims.migStaff, true);
+const readClaims = mergeOrderReadGrant(orderClaims, 'MIG', 'erp_order_shipments', NOW + ORDER_READ_TTL_MS);
+assert.equal(readClaims.migOrderReadEntity, 'MIG');
+assert.equal(readClaims.migOrderReadCollection, 'erp_order_shipments');
+assert.equal(readClaims.migOrderReadExp, NOW + ORDER_READ_TTL_MS);
+assert.equal(readClaims.migOrderEntity, undefined);
 
 console.log('uploadGrant.test.ts: passed');

@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { auth, saveErpDocument, subscribeErpCollection } from '../../lib/firebase';
-import { uploadOrderFile } from '../../lib/orderUpload';
+import { grantOrderRead, uploadOrderFile } from '../../lib/orderUpload';
 import { downloadUrlFor } from '../../lib/supportStorage';
 import { useERP } from '../../context/ERPContext';
 import { Modal } from '../common/Modal';
@@ -28,6 +28,7 @@ import {
   initialPnl,
   initialShipment,
   lockOrderPnl,
+  releaseLotReservation,
   reserveLotForShipment,
   markSampleMade,
   massProductionGate,
@@ -199,7 +200,7 @@ function OrderFulfillmentDialog({
           onRun={run}
           onToast={onToast}
         />
-        <LotSection acceptance={acceptance} lots={lots} ncrs={ncrs} busy={busy} onRun={run} />
+        <LotSection acceptance={acceptance} lots={lots} shipments={shipments} ncrs={ncrs} busy={busy} onRun={run} />
         <ShipmentSection acceptance={acceptance} lots={lots} shipments={shipments} busy={busy} onRun={run} onToast={onToast} />
         <PnlSection
           contract={contract}
@@ -289,7 +290,7 @@ function SampleSection({
           {acceptance.sampleMadeNote && <p>Làm mẫu: {acceptance.sampleMadeNote}</p>}
           {acceptance.qaNote && <p>QA/KCS ({acceptance.qaResult || '—'}): {acceptance.qaNote}</p>}
           {acceptance.customerNote && <p>Ý khách ({acceptance.customerDecision || '—'}): {acceptance.customerNote}</p>}
-          <AttachmentList files={acceptance.attachments} onToast={onToast} />
+          <AttachmentList files={acceptance.attachments} recordId={acceptance.planId} collectionName="erp_order_acceptance" onToast={onToast} />
           {(canMarkSampleMade(currentUser, entity) && (acceptance.sampleStatus === 'OPEN' || acceptance.sampleStatus === 'REDO')) && (
             <NoteForm
               label="Ghi chú làm hàng mẫu"
@@ -354,12 +355,14 @@ function SampleSection({
 function LotSection({
   acceptance,
   lots,
+  shipments,
   ncrs,
   busy,
   onRun
 }: {
   acceptance: OrderAcceptance | null;
   lots: OrderLot[];
+  shipments: OrderShipment[];
   ncrs: Array<{ id: string; code?: string; title?: string; planId?: string; contractId?: string }>;
   busy: boolean;
   onRun: (work: () => Promise<void>, ok: string) => Promise<void>;
@@ -388,6 +391,22 @@ function LotSection({
               {lot.quantityRejected.toLocaleString('vi-VN')}
               {lot.ncrId ? ` · NCR ${lot.ncrId}` : ''}
               {lot.note ? ` · ${lot.note}` : ''}
+              {lot.linkedShipmentId && (canRecordLot(currentUser, acceptance.entity) || canEditShipment(currentUser, acceptance.entity)) && (
+                <button
+                  type="button"
+                  className="ml-2 font-bold text-slate-600 underline"
+                  disabled={busy || shipments.some((item) => item.id === lot.linkedShipmentId && item.status !== 'CANCELLED')}
+                  onClick={() => {
+                    void onRun(async () => {
+                      const next = releaseLotReservation(lot, uidOf(currentUser?.id));
+                      if (!next.ok) throw new Error(next.message);
+                      await saveErpDocument('erp_order_lots', next.value);
+                    }, 'Đã nhả giữ lô.');
+                  }}
+                >
+                  Nhả giữ
+                </button>
+              )}
             </li>
           ))}
         </ul>
@@ -616,7 +635,7 @@ function ShipmentCard({
           </label>
         </div>
       )}
-      <AttachmentList files={shipment.attachments} onToast={onToast} />
+      <AttachmentList files={shipment.attachments} recordId={shipment.id} collectionName="erp_order_shipments" onToast={onToast} />
     </div>
   );
 }
@@ -785,9 +804,13 @@ function PnlSection({
 
 function AttachmentList({
   files,
+  recordId,
+  collectionName,
   onToast
 }: {
   files: OrderAttachment[];
+  recordId: string;
+  collectionName: 'erp_order_acceptance' | 'erp_order_lots' | 'erp_order_shipments';
   onToast: (message: string, type?: 'success' | 'info' | 'error') => void;
 }) {
   if (files.length === 0) return null;
@@ -799,9 +822,10 @@ function AttachmentList({
             type="button"
             className="font-bold text-indigo-700 underline"
             onClick={() => {
-              void downloadUrlFor(file.storagePath)
+              void grantOrderRead(recordId, collectionName)
+                .then(() => downloadUrlFor(file.storagePath))
                 .then((url) => window.open(url, '_blank', 'noopener'))
-                .catch(() => onToast('Không mở được tệp. Hãy đăng nhập lại hoặc xin quyền tải.', 'error'));
+                .catch((error: unknown) => onToast(error instanceof Error ? error.message : 'Không mở được tệp.', 'error'));
             }}
           >
             {file.name}

@@ -2300,19 +2300,21 @@ service cloud.firestore {
     function lotUpdateOk(docId) {
       let admin = orderIsTokenAdmin();
       let data = admin ? {} : orderActor();
-      let qa = admin || (
-        actorActive(data) && actorEntityOk(data) && (actorBoard(data) || actorDept(data) == 'PHONG_QA_QC')
-      );
-      return qa &&
-        lotShapeOk(docId) &&
+      let active = admin || (actorActive(data) && actorEntityOk(data));
+      let qa = active && (admin || actorBoard(data) || actorDept(data) == 'PHONG_QA_QC');
+      let shipper = active && (admin || logisticsActor(data));
+      return lotShapeOk(docId) &&
         incoming().planId == existing().planId &&
         incoming().entity == existing().entity &&
         incoming().contractId == existing().contractId &&
-        lotQuantityLockOk() &&
-        (incoming().ncrId == existing().get('ncrId', '') || lotNcrOk());
+        (
+          (qa && lotQuantityLockOk() && (incoming().ncrId == existing().get('ncrId', '') || lotNcrOk())) ||
+          (shipper && lotLinkOnlyOk())
+        );
     }
 
-    // Giữ số lượng khi lô đã trỏ tới một lô hàng. Nhả giữ chỉ khi lô hàng đó chưa được tạo.
+    // Giữ số lượng khi lô đã trỏ tới một lô hàng.
+    // Nhả giữ khi lô hàng chưa tồn tại hoặc đã hủy. exists + get chỉ chạy ở nhánh nhả. Hồ sơ email: tối đa 5.
     function lotQuantityLockOk() {
       let linked = existing().get('linkedShipmentId', '');
       let nextLink = incoming().linkedShipmentId;
@@ -2332,8 +2334,46 @@ service cloud.firestore {
         incoming().acceptedFloor == 0 &&
         incoming().quantityAccepted == existing().quantityAccepted &&
         incoming().quantityRejected == existing().quantityRejected &&
-        !exists(/databases/$(database)/documents/erp_order_shipments/$(linked));
+        shipmentGoneOrCancelled(linked);
       return open || locking || frozen || release;
+    }
+
+    // Kho vận và kinh doanh chỉ được giữ hoặc nhả liên kết lô hàng. Mọi trường khác giữ nguyên.
+    // Giữ: chưa có lô hàng (tạo ngay sau đó). Nhả: lô hàng chưa có hoặc đã hủy, cùng pháp nhân và cùng kế hoạch.
+    function lotLinkOnlyOk() {
+      let linked = existing().get('linkedShipmentId', '');
+      let nextLink = incoming().linkedShipmentId;
+      let sameLot = incoming().quantityAccepted == existing().quantityAccepted &&
+        incoming().quantityRejected == existing().quantityRejected &&
+        incoming().lotCode == existing().lotCode &&
+        incoming().ncrId == existing().get('ncrId', '') &&
+        incoming().note == existing().get('note', '') &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['linkedShipmentId', 'acceptedFloor', 'updatedAt', 'updatedByUid']);
+      let reserve = linked == '' &&
+        nextLink.size() >= 4 &&
+        nextLink.size() <= 128 &&
+        incoming().acceptedFloor == incoming().quantityAccepted &&
+        sameLot;
+      let release = linked != '' &&
+        nextLink == '' &&
+        incoming().acceptedFloor == 0 &&
+        sameLot &&
+        shipmentGoneOrCancelled(linked);
+      return reserve || release;
+    }
+
+    function shipmentGoneOrCancelled(shipmentId) {
+      let path = /databases/$(database)/documents/erp_order_shipments/$(shipmentId);
+      let present = exists(path);
+      return !present || cancelledOnThisLot(path);
+    }
+
+    function cancelledOnThisLot(path) {
+      let ship = get(path).data;
+      return ship.status == 'CANCELLED' &&
+        ship.entity == existing().entity &&
+        ship.planId == existing().planId &&
+        ship.lotId == existing().id;
     }
 
     function shipmentKeysOk() {
@@ -2581,28 +2621,28 @@ service cloud.firestore {
       allow get, list: if fulfillmentReadOk();
       allow create: if acceptanceCreateOk(docId);
       allow update: if acceptanceUpdateOk();
-      allow delete: if isAdmin();
+      allow delete: if orderIsTokenAdmin();
     }
 
     match /erp_order_lots/{docId} {
       allow get, list: if fulfillmentReadOk();
       allow create: if lotCreateOk(docId);
       allow update: if lotUpdateOk(docId);
-      allow delete: if isAdmin();
+      allow delete: if orderIsTokenAdmin();
     }
 
     match /erp_order_shipments/{docId} {
       allow get, list: if fulfillmentReadOk();
       allow create: if shipmentCreateOk(docId);
       allow update: if shipmentUpdateOk(docId);
-      allow delete: if isAdmin();
+      allow delete: if orderIsTokenAdmin();
     }
 
     match /erp_order_pnl/{docId} {
       allow get, list: if pnlReadOk();
       allow create: if pnlCreateOk(docId);
       allow update: if pnlUpdateOk(docId);
-      allow delete: if isAdmin();
+      allow delete: if orderIsTokenAdmin();
     }
 
     // Góp ý & Hỗ trợ. Vendor = claim support/SUPPORT, admin, hoặc hai tài khoản vận hành.

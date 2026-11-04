@@ -16,6 +16,7 @@ import {
   reserveLotForShipment,
   recordSampleQa,
   reopenSample,
+  releaseLotReservation,
   saveShipment,
   applyPnlActuals,
   lockOrderPnl,
@@ -362,6 +363,63 @@ async function main() {
   const stored = (await getDoc(doc(qa, 'erp_order_acceptance', 'plan-new-1'))).data() as OrderAcceptance;
   assert.equal(stored.massOpen, true);
   assert.equal(stored.sampleStatus, 'PASSED');
+
+  const lotLog = must(initialLot({
+    id: 'lot-log-1',
+    acceptance: stored,
+    lotCode: 'LO-LOG',
+    quantityAccepted: 4,
+    quantityRejected: 0,
+    uid: 'qa-1',
+    now: NOW
+  }), 'lot-log');
+  await expectAllow('QA tạo lô cho kho vận', setDoc(doc(qa, 'erp_order_lots', 'lot-log-1'), lotLog));
+  await expectDeny('kho vận không sửa ghi chú lô', setDoc(doc(logistics, 'erp_order_lots', 'lot-log-1'), {
+    ...lotLog,
+    note: 'sửa kho',
+    updatedByUid: 'log-1'
+  }));
+  const reservedLog = must(reserveLotForShipment(lotLog, 'ship-log-1', 'log-1', NOW), 'reserve-log');
+  await expectAllow('kho vận giữ lô rồi mới tạo lô hàng', setDoc(doc(logistics, 'erp_order_lots', 'lot-log-1'), reservedLog));
+  const shipLog = must(initialShipment({
+    id: 'ship-log-1',
+    acceptance: stored,
+    lot: reservedLog,
+    uid: 'log-1',
+    now: NOW
+  }), 'ship-log');
+  await expectAllow('kho vận tạo lô hàng từ lô vừa giữ', setDoc(doc(logistics, 'erp_order_shipments', 'ship-log-1'), shipLog));
+  await expectDeny(
+    'kho vận không nhả lô khi lô hàng còn nháp',
+    setDoc(doc(logistics, 'erp_order_lots', 'lot-log-1'), must(releaseLotReservation(reservedLog, 'log-1', NOW), 'release-early'))
+  );
+  const cancelledLog = must(saveShipment(shipLog, { status: 'CANCELLED' }, 'log-1', NOW), 'cancel-log');
+  await expectAllow('kho vận hủy lô hàng nháp', setDoc(doc(logistics, 'erp_order_shipments', 'ship-log-1'), cancelledLog));
+  await expectAllow(
+    'kho vận nhả lô khi lô hàng đã hủy',
+    setDoc(doc(logistics, 'erp_order_lots', 'lot-log-1'), must(releaseLotReservation(reservedLog, 'log-1', NOW), 'release-log'))
+  );
+
+  const lotKd = must(initialLot({
+    id: 'lot-kd-1',
+    acceptance: stored,
+    lotCode: 'LO-KD',
+    quantityAccepted: 3,
+    quantityRejected: 0,
+    uid: 'qa-1',
+    now: NOW
+  }), 'lot-kd');
+  await expectAllow('QA tạo lô cho kinh doanh', setDoc(doc(qa, 'erp_order_lots', 'lot-kd-1'), lotKd));
+  const reservedKd = must(reserveLotForShipment(lotKd, 'ship-kd-1', 'sales-1', NOW), 'reserve-kd');
+  await expectAllow('kinh doanh giữ lô', setDoc(doc(sales, 'erp_order_lots', 'lot-kd-1'), reservedKd));
+  const shipKd = must(initialShipment({
+    id: 'ship-kd-1',
+    acceptance: stored,
+    lot: reservedKd,
+    uid: 'sales-1',
+    now: NOW
+  }), 'ship-kd');
+  await expectAllow('kinh doanh tạo lô hàng từ lô vừa giữ', setDoc(doc(sales, 'erp_order_shipments', 'ship-kd-1'), shipKd));
 
   const badNcr = must(initialLot({
     id: 'lot-bad-ncr',

@@ -14,6 +14,7 @@ import { HttpsError, onCall } from 'firebase-functions/v2/https';
 import {
   decideOrderUploadGrant,
   decideSupportUploadGrant,
+  mergeOrderReadGrant,
   mergeOrderUploadGrant,
   mergeUploadGrant,
   resolvedStaffStatus,
@@ -144,11 +145,19 @@ async function resolveOrderActor(uid: string, email: string) {
   return (await read(profileId)) || uidDoc;
 }
 
-async function readOrderRecord(collectionName: string, recordId: string): Promise<{ exists: boolean; entity: string }> {
+async function readOrderRecord(
+  collectionName: string,
+  recordId: string
+): Promise<{ exists: boolean; entity: string; actorUid: string }> {
   const snap = await db().collection(collectionName).doc(recordId).get();
-  if (!snap.exists) return { exists: false, entity: '' };
+  if (!snap.exists) return { exists: false, entity: '', actorUid: '' };
   const entity = snap.get('entity');
-  return { exists: true, entity: typeof entity === 'string' ? entity : '' };
+  const actorUid = snap.get('updatedByUid');
+  return {
+    exists: true,
+    entity: typeof entity === 'string' ? entity : '',
+    actorUid: typeof actorUid === 'string' ? actorUid : '',
+  };
 }
 
 export const grantOrderUpload = onCall({
@@ -163,12 +172,13 @@ export const grantOrderUpload = onCall({
   const email = String(token.email || '').trim().toLowerCase();
   const recordId = String(request.data?.recordId || '').trim();
   const collectionName = String(request.data?.collectionName || '').trim();
+  const mode = request.data?.mode === 'read' ? 'read' : 'upload';
   const files = asFiles(request.data?.files);
   const actor = await resolveOrderActor(uid, email);
   const knownCollection = collectionName === 'erp_order_acceptance' || collectionName === 'erp_order_lots' || collectionName === 'erp_order_shipments';
   const record = knownCollection && ORDER_ID_OK(recordId)
     ? await readOrderRecord(collectionName, recordId)
-    : { exists: false, entity: '' };
+    : { exists: false, entity: '', actorUid: '' };
   const decision = decideOrderUploadGrant({
     signedIn: true,
     emailVerified: token.email_verified === true,
@@ -187,6 +197,8 @@ export const grantOrderUpload = onCall({
     recordId,
     recordExists: record.exists,
     recordEntity: record.entity,
+    recordActorUid: record.actorUid,
+    mode,
     files,
     nowMs: Date.now(),
   });
@@ -194,15 +206,21 @@ export const grantOrderUpload = onCall({
     throw new HttpsError(decision.code as GrantCode, decision.message);
   }
   const user = await getAuth().getUser(uid);
+  const previous = user.customClaims as Record<string, unknown> | undefined;
+  const profileEntity = actor?.entity || '';
   await getAuth().setCustomUserClaims(
     uid,
-    mergeOrderUploadGrant(user.customClaims as Record<string, unknown> | undefined, recordId, record.entity, decision.expiresAt)
+    mode === 'read'
+      ? mergeOrderReadGrant(previous, profileEntity, collectionName, decision.expiresAt)
+      : mergeOrderUploadGrant(previous, recordId, record.entity, collectionName, decision.expiresAt)
   );
   return {
+    mode,
     recordId,
-    entity: record.entity,
+    entity: mode === 'read' ? profileEntity : record.entity,
+    collectionName,
     expiresAt: decision.expiresAt,
-    storagePrefix: `mig-orders/${record.entity}/${recordId}/${uid}/`,
+    storagePrefix: mode === 'upload' ? `mig-orders/${record.entity}/${recordId}/${uid}/` : '',
   };
 });
 

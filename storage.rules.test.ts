@@ -325,9 +325,15 @@ async function main() {
     await expectDeny('BAN_TONG_GIAM_DOC cannot delete', office.ref(OWN_FILE).delete());
     await expectDeny('locked admin cannot delete', lockedAdmin.ref(OWN_FILE).delete());
     await expectAllow('admin claim can delete', admin.ref(OWN_FILE).delete());
-    const orderMeta = (uid: string, recordId: string, entity = 'MIG', contentType = 'application/pdf') => ({
+    const orderMeta = (
+      uid: string,
+      recordId: string,
+      entity = 'MIG',
+      contentType = 'application/pdf',
+      collectionName = 'erp_order_shipments'
+    ) => ({
       contentType,
-      customMetadata: { uploaderUid: uid, recordId, entity },
+      customMetadata: { uploaderUid: uid, recordId, entity, collection: collectionName },
     });
     const orderAt = (entity: string, uid: string, recordId: string, fileId: string) =>
       `mig-orders/${entity}/${recordId}/${uid}/${fileId}`;
@@ -337,6 +343,7 @@ async function main() {
         email_verified: true,
         migUploadOrder: recordId,
         migUploadOrderEntity: entity,
+        migUploadOrderCollection: 'erp_order_shipments',
         migUploadOrderExp: Date.now() + 15 * 60 * 1000,
         ...claims,
       }).storage(BUCKET);
@@ -378,17 +385,26 @@ async function main() {
       'migStaff claim cannot read an order file',
       orderStorage('order-staff', 'plan-new-1', 'MIG', { migStaff: true }).ref(orderFile).getMetadata()
     );
+    const readClaims = (entity: string, exp: number, collectionName = 'erp_order_shipments') => ({
+      migOrderReadEntity: entity,
+      migOrderReadCollection: collectionName,
+      migOrderReadExp: exp,
+    });
     await expectDeny(
-      'a claim for another entity cannot read the file',
-      orderStorage('order-other-entity', 'plan-new-1', 'MIG', { migOrderEntity: 'MVN' }).ref(orderFile).getMetadata()
+      'a read claim for another entity cannot read the file',
+      orderStorage('order-other-entity', 'plan-new-1', 'MIG', readClaims('MVN', Date.now() + 60 * 60 * 1000)).ref(orderFile).getMetadata()
+    );
+    await expectDeny(
+      'an expired read claim is denied',
+      orderStorage('order-expired', 'plan-new-1', 'MIG', readClaims('MIG', Date.now() - 1000)).ref(orderFile).getMetadata()
     );
     await expectAllow(
-      'same-entity read claim can get the file',
-      orderStorage('order-reader', 'other-rec', 'MVN', { migOrderEntity: 'MIG' }).ref(orderFile).getMetadata()
+      'accounting read claim can open a shipment file without uploading it',
+      orderStorage('order-accountant', 'other-rec', 'MVN', readClaims('MIG', Date.now() + 60 * 60 * 1000)).ref(orderFile).getMetadata()
     );
     await expectDeny(
-      'same-entity read claim cannot list order files',
-      orderStorage('order-reader', 'other-rec', 'MVN', { migOrderEntity: 'MIG' }).ref('mig-orders/MIG/plan-new-1/order-1').listAll()
+      'a read claim cannot list order files',
+      orderStorage('order-accountant', 'other-rec', 'MVN', readClaims('MIG', Date.now() + 60 * 60 * 1000)).ref('mig-orders/MIG/plan-new-1/order-1').listAll()
     );
     await expectAllow(
       'admin can read the order file',

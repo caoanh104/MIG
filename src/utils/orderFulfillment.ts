@@ -479,6 +479,15 @@ export function initialLot(input: {
   };
 }
 
+export function releaseLotReservation(lot: OrderLot, uid: string, now?: string): Gate<OrderLot> {
+  if (!lot.linkedShipmentId) return fail('Lô chưa gắn lô hàng.');
+  if (!validId(uid)) return fail('Phiên đăng nhập không hợp lệ.');
+  return {
+    ok: true,
+    value: stamp({ ...lot, linkedShipmentId: '', acceptedFloor: 0 }, uid, now)
+  };
+}
+
 export function reserveLotForShipment(lot: OrderLot, shipmentId: string, uid: string, now?: string): Gate<OrderLot> {
   if (!validId(shipmentId) || !validId(uid)) return fail('Mã lô hàng không hợp lệ.');
   if (lot.linkedShipmentId && lot.linkedShipmentId !== shipmentId) return fail('Lô đã được giữ cho một lô hàng khác.');

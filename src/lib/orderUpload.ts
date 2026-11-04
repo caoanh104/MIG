@@ -6,11 +6,14 @@ import { messageForGrantError, type UploadFileIntent } from '../support/uploadGr
 
 let emulatorConnected = false;
 
-export async function grantOrderUpload(
-  recordId: string,
-  collectionName: 'erp_order_acceptance' | 'erp_order_lots' | 'erp_order_shipments',
-  files: UploadFileIntent[]
-): Promise<{ recordId: string; entity: string; expiresAt: number; storagePrefix: string }> {
+type OrderCollection = 'erp_order_acceptance' | 'erp_order_lots' | 'erp_order_shipments';
+
+async function callOrderGrant(payload: {
+  recordId: string;
+  collectionName: OrderCollection;
+  mode: 'upload' | 'read';
+  files: UploadFileIntent[];
+}): Promise<{ recordId: string; entity: string; expiresAt: number; storagePrefix: string; collectionName: string }> {
   const { getFunctions, httpsCallable, connectFunctionsEmulator } = await import('firebase/functions');
   const functions = getFunctions(firebaseApp, 'asia-southeast1');
   if (import.meta.env.VITE_USE_FIREBASE_EMULATOR === 'true' && !emulatorConnected) {
@@ -18,11 +21,11 @@ export async function grantOrderUpload(
     emulatorConnected = true;
   }
   const call = httpsCallable<
-    { recordId: string; collectionName: string; files: UploadFileIntent[] },
-    { recordId: string; entity: string; expiresAt: number; storagePrefix: string }
+    { recordId: string; collectionName: string; mode: 'upload' | 'read'; files: UploadFileIntent[] },
+    { recordId: string; entity: string; expiresAt: number; storagePrefix: string; collectionName: string }
   >(functions, 'grantOrderUpload');
   try {
-    const response = await call({ recordId, collectionName, files });
+    const response = await call(payload);
     if (!auth.currentUser) throw new Error('Phiên đăng nhập chưa sẵn sàng. Hãy đăng nhập lại.');
     await auth.currentUser.getIdToken(true);
     return response.data;
@@ -32,6 +35,18 @@ export async function grantOrderUpload(
     const message = error instanceof Error ? error.message : '';
     throw new Error(messageForGrantError(code, message));
   }
+}
+
+export function grantOrderUpload(
+  recordId: string,
+  collectionName: OrderCollection,
+  files: UploadFileIntent[]
+) {
+  return callOrderGrant({ recordId, collectionName, mode: 'upload', files });
+}
+
+export function grantOrderRead(recordId: string, collectionName: OrderCollection) {
+  return callOrderGrant({ recordId, collectionName, mode: 'read', files: [] });
 }
 
 function leafFor(file: File): string {
@@ -60,7 +75,7 @@ export async function uploadOrderFile(
   await new Promise<void>((resolve, reject) => {
     const task = uploadBytesResumable(fileRef, file, {
       contentType,
-      customMetadata: { uploaderUid: uid, recordId, entity: grant.entity }
+      customMetadata: { uploaderUid: uid, recordId, entity: grant.entity, collection: collectionName }
     });
     task.on('state_changed', () => undefined, reject, () => resolve());
   });

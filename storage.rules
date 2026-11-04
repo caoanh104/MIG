@@ -108,6 +108,14 @@ service firebase.storage {
         'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
       ];
     }
+    function orderReadGrantOk(entity) {
+      return request.auth.token.get('migOrderReadExp', 0) > request.time.toMillis() &&
+        (
+          request.auth.token.get('migOrderReadEntity', '') == entity ||
+          request.auth.token.get('migOrderReadEntity', '') == 'ALL'
+        ) &&
+        request.auth.token.get('migOrderReadCollection', '') == resource.metadata.get('collection', '');
+    }
     function orderPrivileged() {
       return request.auth.token.get('admin', false) == true ||
         request.auth.token.get('role', '') == 'SUPREME_ADMIN' ||
@@ -116,8 +124,8 @@ service firebase.storage {
 
     // Chứng từ nghiệm thu và xuất hàng, tách theo pháp nhân.
     // Storage không đọc Firestore. Create cần claim migUploadOrder + migUploadOrderEntity còn hạn.
-    // Đọc từng tệp: người tải, admin, Ban TGĐ, hoặc claim migOrderEntity đúng pháp nhân.
-    // List không dùng claim tải tệp, để không liệt kê cả kho chứng từ.
+    // Đọc từng tệp: người tải, admin, Ban TGĐ, hoặc claim đọc còn hạn đúng pháp nhân và đúng loại hồ sơ.
+    // List không dùng claim đọc hay claim tải.
     match /mig-orders/{entity} {
       allow list: if orderEntityOk(entity) && signedIn() && notLocked() && emailVerified() && orderPrivileged();
     }
@@ -132,7 +140,7 @@ service firebase.storage {
         uid == request.auth.uid ||
         resource.metadata.get('uploaderUid', '') == request.auth.uid ||
         orderPrivileged() ||
-        request.auth.token.get('migOrderEntity', '') == entity
+        orderReadGrantOk(entity)
       );
       allow list: if orderEntityOk(entity) && signedIn() && notLocked() && emailVerified() && orderPrivileged();
       allow create: if signedIn() &&
@@ -148,7 +156,8 @@ service firebase.storage {
         request.resource.size < 31457280 &&
         request.resource.metadata.get('uploaderUid', '') == request.auth.uid &&
         request.resource.metadata.get('recordId', '') == recordId &&
-        request.resource.metadata.get('entity', '') == entity;
+        request.resource.metadata.get('entity', '') == entity &&
+        request.resource.metadata.get('collection', '') == request.auth.token.get('migUploadOrderCollection', '');
       allow update: if false;
       allow delete: if signedIn() && notLocked() && request.auth.token.get('admin', false) == true;
     }
