@@ -264,6 +264,40 @@ async function main() {
     await check('G3-048','LOCKED staff cannot UPDATE own entity payment','KD08','DENY',
       ()=>updateDoc(doc(locked,'erp_payments','PT-GAP3-001'),{description:'Locked staff write'}));
 
+    // Entity ALL is a cross-entity *read* marker; a payment receipt must not
+    // become a shared financial WRITE document for an ordinary MIG employee.
+    await env.withSecurityRulesDisabled(async(setup)=>{
+      await setDoc(doc(setup.firestore(),'erp_payments','PT-GAP3-ALL-EXISTING'),{
+        id:'PT-GAP3-ALL-EXISTING',receiptCode:'PT-GAP3-ALL-EXISTING',
+        amount:70000,contractId:'HD-ALL-DEMO',status:'REQUESTED',entity:'ALL'
+      });
+    });
+    await check('G3-049','Ordinary staff cannot CREATE a payment with entity ALL','KD08','DENY',
+      ()=>setDoc(doc(hr,'erp_payments','PT-GAP3-HR-ALL'),{
+        id:'PT-GAP3-HR-ALL',receiptCode:'PT-GAP3-HR-ALL',
+        amount:20000,contractId:'HD-DEMO',status:'REQUESTED',entity:'ALL'
+      }));
+    await check('G3-050','Ordinary staff cannot UPDATE shared entity ALL payment','KD08','DENY',
+      ()=>updateDoc(doc(hr,'erp_payments','PT-GAP3-ALL-EXISTING'),{description:'unscoped payment edit'}));
+    await check('G3-051','Email-linked legacy Finance profile can CREATE same-entity pending payment','KD08','ALLOW',
+      ()=>setDoc(doc(linkedFinance,'erp_payments','PT-GAP3-LEGACY-CREATE'),{
+        id:'PT-GAP3-LEGACY-CREATE',receiptCode:'PT-GAP3-LEGACY-CREATE',
+        amount:40000,contractId:'HD-LEGACY',status:'REQUESTED',entity:'MIG'
+      }));
+    await check('G3-052','Email-linked legacy Finance profile can UPDATE same-entity payment','KD08','ALLOW',
+      ()=>updateDoc(doc(linkedFinance,'erp_payments','PT-GAP3-LEGACY-CREATE'),{description:'Legacy payment memo'}));
+    const unverified=context('gap3-hr','hr@qa.invalid',{email_verified:false});
+    await check('G3-053','Unverified UID employee cannot CREATE payment on same entity','KD08','DENY',
+      ()=>setDoc(doc(unverified,'erp_payments','PT-GAP3-UNVERIFIED'),{
+        id:'PT-GAP3-UNVERIFIED',receiptCode:'PT-GAP3-UNVERIFIED',
+        amount:100,contractId:'HD-DEMO',status:'REQUESTED',entity:'MIG'
+      }));
+    await check('G3-054','Administrator can CREATE cross-entity MVN pending receipt','KD08','ALLOW',
+      ()=>setDoc(doc(admin,'erp_payments','PT-GAP3-ADMIN-MVN'),{
+        id:'PT-GAP3-ADMIN-MVN',receiptCode:'PT-GAP3-ADMIN-MVN',
+        amount:100,contractId:'HD-DEMO',status:'REQUESTED',entity:'MVN'
+      }));
+
     const summary={
       scope:'MIG Gap3 TDD baseline, Firebase Emulator ONLY, fake data',
       baseCommit:'7bf96720b4e9e88e2ae02d6fb3a7e162f7a88bb3',
