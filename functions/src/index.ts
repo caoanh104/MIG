@@ -144,16 +144,11 @@ async function resolveOrderActor(uid: string, email: string) {
   return (await read(profileId)) || uidDoc;
 }
 
-async function findOrderRecord(recordId: string): Promise<{ exists: boolean; entity: string }> {
-  const names = ['erp_order_acceptance', 'erp_order_shipments', 'erp_order_lots'] as const;
-  for (const name of names) {
-    const snap = await db().collection(name).doc(recordId).get();
-    if (snap.exists) {
-      const entity = snap.get('entity');
-      return { exists: true, entity: typeof entity === 'string' ? entity : '' };
-    }
-  }
-  return { exists: false, entity: '' };
+async function readOrderRecord(collectionName: string, recordId: string): Promise<{ exists: boolean; entity: string }> {
+  const snap = await db().collection(collectionName).doc(recordId).get();
+  if (!snap.exists) return { exists: false, entity: '' };
+  const entity = snap.get('entity');
+  return { exists: true, entity: typeof entity === 'string' ? entity : '' };
 }
 
 export const grantOrderUpload = onCall({
@@ -167,9 +162,13 @@ export const grantOrderUpload = onCall({
   const token = request.auth.token as Record<string, unknown>;
   const email = String(token.email || '').trim().toLowerCase();
   const recordId = String(request.data?.recordId || '').trim();
+  const collectionName = String(request.data?.collectionName || '').trim();
   const files = asFiles(request.data?.files);
   const actor = await resolveOrderActor(uid, email);
-  const record = ORDER_ID_OK(recordId) ? await findOrderRecord(recordId) : { exists: false, entity: '' };
+  const knownCollection = collectionName === 'erp_order_acceptance' || collectionName === 'erp_order_lots' || collectionName === 'erp_order_shipments';
+  const record = knownCollection && ORDER_ID_OK(recordId)
+    ? await readOrderRecord(collectionName, recordId)
+    : { exists: false, entity: '' };
   const decision = decideOrderUploadGrant({
     signedIn: true,
     emailVerified: token.email_verified === true,
@@ -184,6 +183,7 @@ export const grantOrderUpload = onCall({
     departmentCode: actor?.departmentCode || '',
     entity: actor?.entity || '',
     role: actor?.role || '',
+    collectionName,
     recordId,
     recordExists: record.exists,
     recordEntity: record.entity,
@@ -196,12 +196,13 @@ export const grantOrderUpload = onCall({
   const user = await getAuth().getUser(uid);
   await getAuth().setCustomUserClaims(
     uid,
-    mergeOrderUploadGrant(user.customClaims as Record<string, unknown> | undefined, recordId, decision.expiresAt)
+    mergeOrderUploadGrant(user.customClaims as Record<string, unknown> | undefined, recordId, record.entity, decision.expiresAt)
   );
   return {
     recordId,
+    entity: record.entity,
     expiresAt: decision.expiresAt,
-    storagePrefix: `mig-orders/${recordId}/${uid}/`,
+    storagePrefix: `mig-orders/${record.entity}/${recordId}/${uid}/`,
   };
 });
 

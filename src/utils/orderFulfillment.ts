@@ -16,7 +16,7 @@ export const ORDER_ATTACHMENT_TYPES = [
 ] as const;
 
 const ID_RE = /^[A-Za-z0-9_-]{4,128}$/;
-const PATH_RE = /^mig-orders\/[A-Za-z0-9_-]{4,128}\/[A-Za-z0-9_-]{1,128}\/[A-Za-z0-9_.-]{8,160}$/;
+const PATH_RE = /^mig-orders\/(MIG|MVN|MSG)\/[A-Za-z0-9_-]{4,128}\/[A-Za-z0-9_-]{1,128}\/[A-Za-z0-9_.-]{8,160}$/;
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 const ORDER_TYPES: OrderType[] = [
   'SAN_PHAM_CU',
@@ -76,6 +76,9 @@ export interface OrderLot {
   quantityRejected: number;
   ncrId: string;
   note: string;
+  /** Rỗng cho đến khi tạo lô hàng. Sau đó số lượng không đổi. */
+  linkedShipmentId: string;
+  acceptedFloor: number;
   updatedAt: string;
   updatedByUid: string;
 }
@@ -223,8 +226,7 @@ export function canEditShipment(user: Actor | null | undefined, entity: string):
 export function canReadOrderPnl(user: Actor | null | undefined, entity: string): boolean {
   if (!sameFulfillmentEntity(user, entity) || !user) return false;
   if (isExecutiveUser(user) || user.departmentCode === 'PHONG_TAI_CHINH_KE_TOAN') return true;
-  if (isDeptHeadOf(user, 'PHONG_KINH_DOANH')) return true;
-  return entity === 'MVN' && isDeptHeadOf(user, 'KHOI_SAN_XUAT_MES');
+  return isDeptHeadOf(user, 'PHONG_KINH_DOANH');
 }
 
 export function canEditOrderPnl(user: Actor | null | undefined, entity: string): boolean {
@@ -434,6 +436,8 @@ export function initialLot(input: {
   quantityRejected: number;
   ncrId?: string;
   ncrEntity?: string;
+  ncrPlanId?: string;
+  ncrContractId?: string;
   note?: string;
   uid: string;
   now?: string;
@@ -450,6 +454,9 @@ export function initialLot(input: {
   const ncrId = (input.ncrId || '').trim();
   if (ncrId && !validId(ncrId)) return fail('Mã NCR không hợp lệ.');
   if (ncrId && input.ncrEntity !== input.acceptance.entity) return fail('NCR phải thuộc cùng pháp nhân với đơn.');
+  if (ncrId && input.ncrPlanId !== input.acceptance.planId && input.ncrContractId !== input.acceptance.contractId) {
+    return fail('NCR phải thuộc cùng kế hoạch hoặc cùng hợp đồng.');
+  }
   const note = (input.note || '').trim();
   if (note.length > 2000) return fail('Ghi chú lô quá dài.');
   return {
@@ -464,15 +471,36 @@ export function initialLot(input: {
       quantityRejected: rejected,
       ncrId,
       note,
+      linkedShipmentId: '',
+      acceptedFloor: 0,
       updatedAt: nowIso(input.now),
       updatedByUid: input.uid
     }
   };
 }
 
+export function reserveLotForShipment(lot: OrderLot, shipmentId: string, uid: string, now?: string): Gate<OrderLot> {
+  if (!validId(shipmentId) || !validId(uid)) return fail('Mã lô hàng không hợp lệ.');
+  if (lot.linkedShipmentId && lot.linkedShipmentId !== shipmentId) return fail('Lô đã được giữ cho một lô hàng khác.');
+  if (lot.quantityAccepted <= 0) return fail('Chỉ giữ lô khi đã có số lượng đạt.');
+  return {
+    ok: true,
+    value: stamp({ ...lot, linkedShipmentId: shipmentId, acceptedFloor: lot.quantityAccepted }, uid, now)
+  };
+}
+
 export function updateLot(
   current: OrderLot,
-  patch: { quantityAccepted: number; quantityRejected: number; ncrId?: string; ncrEntity?: string; note?: string; lotCode?: string },
+  patch: {
+    quantityAccepted: number;
+    quantityRejected: number;
+    ncrId?: string;
+    ncrEntity?: string;
+    ncrPlanId?: string;
+    ncrContractId?: string;
+    note?: string;
+    lotCode?: string;
+  },
   uid: string,
   now?: string
 ): Gate<OrderLot> {
@@ -483,6 +511,12 @@ export function updateLot(
   const ncrId = (patch.ncrId || '').trim();
   if (ncrId && !validId(ncrId)) return fail('Mã NCR không hợp lệ.');
   if (ncrId && patch.ncrEntity !== current.entity) return fail('NCR phải thuộc cùng pháp nhân với đơn.');
+  if (ncrId && patch.ncrPlanId !== current.planId && patch.ncrContractId !== current.contractId) {
+    return fail('NCR phải thuộc cùng kế hoạch hoặc cùng hợp đồng.');
+  }
+  if (current.linkedShipmentId && (accepted !== current.quantityAccepted || rejected !== current.quantityRejected)) {
+    return fail('Lô đã gắn lô hàng. Không đổi số lượng đạt hoặc không đạt.');
+  }
   const lotCode = (patch.lotCode || current.lotCode).trim();
   if (!lotCode || lotCode.length > 64) return fail('Cần mã lô, tối đa 64 ký tự.');
   const note = (patch.note ?? current.note).trim();
@@ -519,6 +553,9 @@ export function initialShipment(input: {
     return fail('Lô không thuộc đơn này.');
   }
   if (input.lot.quantityAccepted <= 0) return fail('Chỉ xuất hàng sau khi lô có số lượng đạt.');
+  if (input.lot.linkedShipmentId !== input.id || input.lot.acceptedFloor !== input.lot.quantityAccepted) {
+    return fail('Cần giữ số lượng đạt của lô trước khi tạo lô hàng.');
+  }
   if (!validId(input.id) || !validId(input.uid)) return fail('Mã lô hàng không hợp lệ.');
   return {
     ok: true,
@@ -552,7 +589,21 @@ export function saveShipment(
   uid: string,
   now?: string
 ): Gate<OrderShipment> {
-  if (!canAdvanceShipment(current.status, patch.status)) return fail('Không nhảy cóc trạng thái xuất hàng.');
+  if (current.status === 'DELIVERED' || current.status === 'CANCELLED') {
+    if (patch.status !== current.status) return fail('Lô hàng đã kết thúc.');
+    const same =
+      (patch.packingList ?? current.packingList).trim() === current.packingList &&
+      (patch.invoiceNumber ?? current.invoiceNumber).trim() === current.invoiceNumber &&
+      (patch.incoterm ?? current.incoterm) === current.incoterm &&
+      (patch.bookingNo ?? current.bookingNo).trim() === current.bookingNo &&
+      (patch.customsDeclarationNo ?? current.customsDeclarationNo).trim() === current.customsDeclarationNo &&
+      (patch.customsStatus ?? current.customsStatus) === current.customsStatus &&
+      (patch.shipDate ?? current.shipDate).trim() === current.shipDate &&
+      (patch.deliveredDate ?? current.deliveredDate).trim() === current.deliveredDate;
+    if (!same) return fail('Lô hàng đã kết thúc. Chỉ được thêm chứng từ.');
+  } else if (!canAdvanceShipment(current.status, patch.status)) {
+    return fail('Không nhảy cóc trạng thái xuất hàng.');
+  }
   const next: OrderShipment = stamp(
     {
       ...current,

@@ -325,39 +325,45 @@ async function main() {
     await expectDeny('BAN_TONG_GIAM_DOC cannot delete', office.ref(OWN_FILE).delete());
     await expectDeny('locked admin cannot delete', lockedAdmin.ref(OWN_FILE).delete());
     await expectAllow('admin claim can delete', admin.ref(OWN_FILE).delete());
-    const orderMeta = (uid: string, recordId: string, contentType = 'application/pdf') => ({
+    const orderMeta = (uid: string, recordId: string, entity = 'MIG', contentType = 'application/pdf') => ({
       contentType,
-      customMetadata: { uploaderUid: uid, recordId },
+      customMetadata: { uploaderUid: uid, recordId, entity },
     });
-    const orderAt = (uid: string, recordId: string, fileId: string) => `mig-orders/${recordId}/${uid}/${fileId}`;
-    const orderStorage = (uid: string, recordId: string, claims: Record<string, unknown> = {}) =>
+    const orderAt = (entity: string, uid: string, recordId: string, fileId: string) =>
+      `mig-orders/${entity}/${recordId}/${uid}/${fileId}`;
+    const orderStorage = (uid: string, recordId: string, entity = 'MIG', claims: Record<string, unknown> = {}) =>
       testEnv.authenticatedContext(uid, {
         email: `${uid}@qa.invalid`,
         email_verified: true,
         migUploadOrder: recordId,
+        migUploadOrderEntity: entity,
         migUploadOrderExp: Date.now() + 15 * 60 * 1000,
         ...claims,
       }).storage(BUCKET);
-    const orderUser = orderStorage('order-1', 'plan-new-1');
-    const orderFile = orderAt('order-1', 'plan-new-1', 'bienban01');
+    const orderUser = orderStorage('order-1', 'plan-new-1', 'MIG');
+    const orderFile = orderAt('MIG', 'order-1', 'plan-new-1', 'bienban01');
     await expectDeny(
       'order upload without grant is denied',
       testEnv.authenticatedContext('order-nogrant', { email: 'order-nogrant@qa.invalid', email_verified: true })
         .storage(BUCKET)
-        .ref(orderAt('order-nogrant', 'plan-new-1', 'nogrant01'))
+        .ref(orderAt('MIG', 'order-nogrant', 'plan-new-1', 'nogrant01'))
         .putString('a', 'raw', orderMeta('order-nogrant', 'plan-new-1'))
     );
     await expectDeny(
+      'order upload with the wrong entity claim is denied',
+      orderStorage('order-mvn', 'plan-new-1', 'MVN').ref(orderFile).putString('a', 'raw', orderMeta('order-mvn', 'plan-new-1'))
+    );
+    await expectDeny(
       'order upload into another uid folder is denied',
-      orderUser.ref(orderAt('other-1', 'plan-new-1', 'spooforder')).putString('a', 'raw', orderMeta('order-1', 'plan-new-1'))
+      orderUser.ref(orderAt('MIG', 'other-1', 'plan-new-1', 'spooforder')).putString('a', 'raw', orderMeta('order-1', 'plan-new-1'))
     );
     await expectDeny(
       'plain text is not an order document',
-      orderUser.ref(orderAt('order-1', 'plan-new-1', 'notes1234')).putString('a', 'raw', orderMeta('order-1', 'plan-new-1', 'text/plain'))
+      orderUser.ref(orderAt('MIG', 'order-1', 'plan-new-1', 'notes1234')).putString('a', 'raw', orderMeta('order-1', 'plan-new-1', 'MIG', 'text/plain'))
     );
     await expectDeny(
       'order file of 30MB is denied',
-      orderUser.ref(orderAt('order-1', 'plan-new-1', 'toobigord1')).put(new Uint8Array(30 * 1024 * 1024), orderMeta('order-1', 'plan-new-1'))
+      orderUser.ref(orderAt('MIG', 'order-1', 'plan-new-1', 'toobigord1')).put(new Uint8Array(30 * 1024 * 1024), orderMeta('order-1', 'plan-new-1'))
     );
     await expectAllow(
       'staff can upload a pdf onto an order record',
@@ -368,13 +374,29 @@ async function main() {
       'another staff member cannot read the order file',
       orderStorage('order-2', 'plan-new-1').ref(orderFile).getMetadata()
     );
-    await expectAllow(
-      'admin can read the order file',
-      orderStorage('order-admin', 'plan-new-1', { admin: true }).ref(orderFile).getMetadata()
+    await expectDeny(
+      'migStaff claim cannot read an order file',
+      orderStorage('order-staff', 'plan-new-1', 'MIG', { migStaff: true }).ref(orderFile).getMetadata()
+    );
+    await expectDeny(
+      'a claim for another entity cannot read the file',
+      orderStorage('order-other-entity', 'plan-new-1', 'MIG', { migOrderEntity: 'MVN' }).ref(orderFile).getMetadata()
     );
     await expectAllow(
-      'migStaff claim can read the order file',
-      orderStorage('order-staff', 'plan-new-1', { migStaff: true }).ref(orderFile).getMetadata()
+      'same-entity read claim can get the file',
+      orderStorage('order-reader', 'other-rec', 'MVN', { migOrderEntity: 'MIG' }).ref(orderFile).getMetadata()
+    );
+    await expectDeny(
+      'same-entity read claim cannot list order files',
+      orderStorage('order-reader', 'other-rec', 'MVN', { migOrderEntity: 'MIG' }).ref('mig-orders/MIG/plan-new-1/order-1').listAll()
+    );
+    await expectAllow(
+      'admin can read the order file',
+      orderStorage('order-admin', 'plan-new-1', 'MIG', { admin: true }).ref(orderFile).getMetadata()
+    );
+    await expectAllow(
+      'admin can list order files',
+      orderStorage('order-admin', 'plan-new-1', 'MIG', { admin: true }).ref('mig-orders/MIG/plan-new-1/order-1').listAll()
     );
     await expectDeny('order uploader cannot delete', orderUser.ref(orderFile).delete());
 

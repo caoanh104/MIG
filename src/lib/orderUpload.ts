@@ -8,8 +8,9 @@ let emulatorConnected = false;
 
 export async function grantOrderUpload(
   recordId: string,
+  collectionName: 'erp_order_acceptance' | 'erp_order_lots' | 'erp_order_shipments',
   files: UploadFileIntent[]
-): Promise<{ recordId: string; expiresAt: number; storagePrefix: string }> {
+): Promise<{ recordId: string; entity: string; expiresAt: number; storagePrefix: string }> {
   const { getFunctions, httpsCallable, connectFunctionsEmulator } = await import('firebase/functions');
   const functions = getFunctions(firebaseApp, 'asia-southeast1');
   if (import.meta.env.VITE_USE_FIREBASE_EMULATOR === 'true' && !emulatorConnected) {
@@ -17,11 +18,11 @@ export async function grantOrderUpload(
     emulatorConnected = true;
   }
   const call = httpsCallable<
-    { recordId: string; files: UploadFileIntent[] },
-    { recordId: string; expiresAt: number; storagePrefix: string }
+    { recordId: string; collectionName: string; files: UploadFileIntent[] },
+    { recordId: string; entity: string; expiresAt: number; storagePrefix: string }
   >(functions, 'grantOrderUpload');
   try {
-    const response = await call({ recordId, files });
+    const response = await call({ recordId, collectionName, files });
     if (!auth.currentUser) throw new Error('Phiên đăng nhập chưa sẵn sàng. Hãy đăng nhập lại.');
     await auth.currentUser.getIdToken(true);
     return response.data;
@@ -38,7 +39,11 @@ function leafFor(file: File): string {
   return raw.padEnd(8, 'x').slice(0, 40);
 }
 
-export async function uploadOrderFile(recordId: string, file: File): Promise<OrderAttachment> {
+export async function uploadOrderFile(
+  recordId: string,
+  collectionName: 'erp_order_acceptance' | 'erp_order_lots' | 'erp_order_shipments',
+  file: File
+): Promise<OrderAttachment> {
   const storage = getSupportStorage();
   if (!storage) throw new Error('Chưa cấu hình bucket lưu tệp.');
   const uid = auth.currentUser?.uid || '';
@@ -49,13 +54,13 @@ export async function uploadOrderFile(recordId: string, file: File): Promise<Ord
   }
   if (file.size <= 0 || file.size >= ORDER_MAX_ATTACHMENT_BYTES) throw new Error('Tệp trống hoặc vượt quá 30 MB.');
   const leaf = leafFor(file);
-  await grantOrderUpload(recordId, [{ leaf, contentType, size: file.size }]);
-  const storagePath = `mig-orders/${recordId}/${uid}/${leaf}`;
+  const grant = await grantOrderUpload(recordId, collectionName, [{ leaf, contentType, size: file.size }]);
+  const storagePath = `${grant.storagePrefix}${leaf}`;
   const fileRef = ref(storage, storagePath);
   await new Promise<void>((resolve, reject) => {
     const task = uploadBytesResumable(fileRef, file, {
       contentType,
-      customMetadata: { uploaderUid: uid, recordId }
+      customMetadata: { uploaderUid: uid, recordId, entity: grant.entity }
     });
     task.on('state_changed', () => undefined, reject, () => resolve());
   });

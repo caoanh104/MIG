@@ -145,6 +145,7 @@ function orderInput(overrides: Partial<OrderUploadGrantInput> = {}): OrderUpload
     departmentCode: 'PHONG_QA_QC',
     entity: 'MIG',
     role: 'STAFF',
+    collectionName: 'erp_order_acceptance',
     recordId: 'plan-new-1',
     recordExists: true,
     recordEntity: 'MIG',
@@ -165,13 +166,22 @@ const orderDeny = (overrides: Partial<OrderUploadGrantInput>, code: string) => {
 };
 
 orderAllow();
+orderAllow({ profileStatus: '' });
 orderAllow({ departmentCode: 'PHONG_MUA_HANG_KHO', role: 'STAFF' });
+orderAllow({ collectionName: 'erp_order_shipments', departmentCode: 'PHONG_MUA_HANG_KHO' });
+orderAllow({ collectionName: 'erp_order_shipments', departmentCode: 'PHONG_KINH_DOANH' });
+orderAllow({ collectionName: 'erp_order_lots', departmentCode: 'PHONG_QA_QC' });
 orderAllow({ departmentCode: 'PHONG_KINH_DOANH', entity: 'ALL', recordEntity: 'MVN' });
 orderAllow({ adminClaim: true, departmentCode: 'PHONG_HANH_CHINH_NHAN_SU', entity: 'MIG', recordEntity: 'MSG' });
 orderDeny({ recordExists: false }, 'not-found');
 orderDeny({ departmentCode: 'PHONG_TAI_CHINH_KE_TOAN' }, 'permission-denied');
+orderDeny({ collectionName: 'erp_order_shipments', departmentCode: 'PHONG_QA_QC' }, 'permission-denied');
+orderDeny({ collectionName: 'erp_order_shipments', departmentCode: 'KHOI_SAN_XUAT_MES' }, 'permission-denied');
+orderDeny({ collectionName: 'erp_order_lots', departmentCode: 'PHONG_KINH_DOANH' }, 'permission-denied');
+orderDeny({ collectionName: 'erp_payments' }, 'invalid-argument');
 orderDeny({ entity: 'MVN', recordEntity: 'MIG' }, 'permission-denied');
 orderDeny({ profileStatus: null }, 'permission-denied');
+orderDeny({ profileStatus: 'PENDING' }, 'permission-denied');
 orderDeny({ files: [{ leaf: 'bienban01', contentType: 'text/plain', size: 20 }] }, 'invalid-argument');
 orderDeny({ recordId: 'ab' }, 'invalid-argument');
 orderDeny({ recordId: 'bad id' }, 'invalid-argument');
@@ -179,10 +189,13 @@ orderDeny({ recordId: 'bad id' }, 'invalid-argument');
 const orderClaims = mergeOrderUploadGrant(
   { migUploadTicket: 'GY-0042', migUploadExp: 9, migStaff: true },
   'plan-new-1',
+  'MIG',
   NOW + GRANT_TTL_MS
 );
 assert.equal(orderClaims.migUploadTicket, 'GY-0042');
 assert.equal(orderClaims.migUploadOrder, 'plan-new-1');
+assert.equal(orderClaims.migUploadOrderEntity, 'MIG');
+assert.equal(orderClaims.migOrderEntity, 'MIG');
 assert.equal(orderClaims.migStaff, true);
 
 console.log('uploadGrant.test.ts: passed');

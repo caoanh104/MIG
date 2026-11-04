@@ -23,6 +23,7 @@ import {
   pnlView,
   recordSampleQa,
   reopenSample,
+  reserveLotForShipment,
   saveShipment,
   selectApprovedPriceSheet,
   updateLot
@@ -131,9 +132,10 @@ const lot = initialLot({
   lotCode: 'LO-01',
   quantityAccepted: 80,
   quantityRejected: 2,
-  ncrId: 'ncr-1000',
-  ncrEntity: 'MIG',
-  note: 'Hai cái xước',
+    ncrId: 'ncr-1000',
+    ncrEntity: 'MIG',
+    ncrContractId: 'ct-1000',
+    note: 'Hai cái xước',
   uid,
   now: NOW
 });
@@ -155,6 +157,18 @@ assert.equal(initialLot({
   quantityRejected: 0,
   ncrId: 'ncr-mvn',
   ncrEntity: 'MVN',
+  ncrContractId: 'ct-1000',
+  uid
+}).ok, false);
+assert.equal(initialLot({
+  id: 'lot-1000-d',
+  acceptance: accepted.value,
+  lotCode: 'LO-04',
+  quantityAccepted: 1,
+  quantityRejected: 0,
+  ncrId: 'ncr-other',
+  ncrEntity: 'MIG',
+  ncrContractId: 'ct-other',
   uid
 }).ok, false);
 const legacyLot = initialLot({
@@ -177,7 +191,11 @@ const zeroShip = initialShipment({
   uid
 });
 assert.equal(zeroShip.ok, false);
-const shipment = initialShipment({ id: 'ship-1000a', acceptance: accepted.value, lot: lot.value, uid, now: NOW });
+const reserved = reserveLotForShipment(lot.value, 'ship-1000a', uid, NOW);
+assert.equal(reserved.ok, true);
+if (!reserved.ok) throw new Error('reserve');
+assert.equal(updateLot(reserved.value, { quantityAccepted: 1, quantityRejected: 2, ncrId: '', note: 'Đổi' }, uid).ok, false);
+const shipment = initialShipment({ id: 'ship-1000a', acceptance: accepted.value, lot: reserved.value, uid, now: NOW });
 assert.equal(shipment.ok, true);
 if (!shipment.ok) throw new Error('ship');
 assert.equal(canAdvanceShipment('DRAFT', 'SHIPPED'), false);
@@ -211,6 +229,20 @@ assert.equal(shipped.ok, true);
 if (!shipped.ok) throw new Error('shipped');
 const delivered = saveShipment(shipped.value, { status: 'DELIVERED', deliveredDate: '2026-11-10' }, uid, NOW);
 assert.equal(delivered.ok, true);
+if (!delivered.ok) throw new Error('delivered');
+assert.equal(saveShipment(delivered.value, { status: 'DELIVERED', invoiceNumber: 'INV-KHAC' }, uid).ok, false);
+assert.equal(
+  saveShipment(delivered.value, {
+    status: 'DELIVERED',
+    attachments: [{
+      name: 'to-khai.pdf',
+      storagePath: 'mig-orders/MIG/ship-1000a/qa-user-01/tokhai001',
+      contentType: 'application/pdf',
+      size: 100
+    }]
+  }, uid, NOW).ok,
+  true
+);
 const corrected = updateLot(lot.value, { quantityAccepted: 79, quantityRejected: 3, ncrId: '', note: 'Đếm lại' }, uid, NOW);
 assert.equal(corrected.ok, true);
 
@@ -289,7 +321,7 @@ const file = addAcceptanceAttachment(
   accepted.value,
   {
     name: 'bien-ban.pdf',
-    storagePath: 'mig-orders/plan-ct-1000/qa-user-01/bienban01',
+    storagePath: 'mig-orders/MIG/plan-ct-1000/qa-user-01/bienban01',
     contentType: 'application/pdf',
     size: 1200
   },
@@ -297,7 +329,7 @@ const file = addAcceptanceAttachment(
   NOW
 );
 assert.equal(file.ok, true);
-assert.equal(addAcceptanceAttachment(accepted.value, { name: 'a.txt', storagePath: 'mig-orders/plan-ct-1000/qa-user-01/not-allowed', contentType: 'text/plain', size: 10 }, uid).ok, false);
+assert.equal(addAcceptanceAttachment(accepted.value, { name: 'a.txt', storagePath: 'mig-orders/MIG/plan-ct-1000/qa-user-01/not-allowed', contentType: 'text/plain', size: 10 }, uid).ok, false);
 
 const staff = { id: 'sales-1', role: 'STAFF' as const, departmentCode: 'PHONG_KINH_DOANH' as const, entity: 'MIG' as const, status: 'ACTIVE' as const };
 const head = { ...staff, id: 'head-1', role: 'DEPT_HEAD' as const };
@@ -326,6 +358,7 @@ assert.equal(canReadOrderPnl(head, 'MIG'), true);
 assert.equal(canReadOrderPnl(accountant, 'MIG'), true);
 assert.equal(canReadOrderPnl(board, 'MSG'), true);
 assert.equal(canReadOrderPnl(qa, 'MIG'), false);
+assert.equal(canReadOrderPnl(mvnHead, 'MVN'), false);
 assert.equal(canEditOrderPnl(head, 'MIG'), false);
 assert.equal(canEditOrderPnl(accountant, 'MIG'), true);
 assert.equal(canLockOrderPnl(accountant, 'MIG'), false);

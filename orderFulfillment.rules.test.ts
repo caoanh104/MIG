@@ -13,6 +13,7 @@ import {
   initialPnl,
   initialShipment,
   markSampleMade,
+  reserveLotForShipment,
   recordSampleQa,
   reopenSample,
   saveShipment,
@@ -91,7 +92,8 @@ async function main() {
       user('board-1', 'BAN_TONG_GIAM_DOC', 'DEPT_HEAD', 'ALL'),
       user('locked-1', 'PHONG_QA_QC', 'STAFF', 'MIG', { status: 'LOCKED' }),
       user('mvn-1', 'PHONG_KINH_DOANH', 'STAFF', 'MVN'),
-      user('mvn-head', 'KHOI_SAN_XUAT_MES', 'DEPT_HEAD', 'MVN')
+      user('mvn-head', 'KHOI_SAN_XUAT_MES', 'DEPT_HEAD', 'MVN'),
+      user('mes-head', 'KHOI_SAN_XUAT_MES', 'DEPT_HEAD', 'MIG')
     ];
     for (const item of users) await setDoc(doc(db, 'erp_users', item.id), item);
     await setDoc(doc(db, 'erp_user_by_email', 'head@mig.com.vn'), { profileId: 'usr-head', email: 'head@mig.com.vn' });
@@ -121,6 +123,37 @@ async function main() {
     await plan('plan-old-1', 'APPROVED', 'SAN_PHAM_CU', 'MIG', 'ct-old-1');
     await plan('plan-pend-1', 'PENDING', 'SAN_PHAM_MOI', 'MIG', 'ct-pend-1');
     await plan('plan-mvn-1', 'APPROVED', 'GIA_CONG_MOI', 'MVN', 'ct-mvn-1');
+    await plan('plan-opp-1', 'APPROVED', 'SAN_PHAM_MOI', 'MIG', 'ct-opp-1');
+    await setDoc(doc(db, 'erp_contracts', 'ct-new-1'), {
+      id: 'ct-new-1',
+      entity: 'MIG',
+      quoteId: 'qt-new',
+      convertedFromQuoteId: '',
+      opportunityId: '',
+      code: 'HD-NEW'
+    });
+    await setDoc(doc(db, 'erp_contracts', 'ct-other-1'), {
+      id: 'ct-other-1',
+      entity: 'MIG',
+      quoteId: 'qt-other',
+      convertedFromQuoteId: '',
+      opportunityId: 'lead-other',
+      code: 'HD-OTHER'
+    });
+    await setDoc(doc(db, 'erp_contracts', 'ct-opp-1'), {
+      id: 'ct-opp-1',
+      entity: 'MIG',
+      quoteId: '',
+      convertedFromQuoteId: '',
+      opportunityId: 'lead-opp',
+      code: 'HD-OPP'
+    });
+    await setDoc(doc(db, 'erp_quotes', 'qt-opp-1'), {
+      id: 'qt-opp-1',
+      entity: 'MIG',
+      opportunityId: 'lead-opp',
+      code: 'BG-OPP'
+    });
     await setDoc(doc(db, 'erp_ncr', 'ncr-mig-1'), {
       id: 'ncr-mig-1',
       code: 'NCR-1',
@@ -128,6 +161,26 @@ async function main() {
       description: 'Xước cạnh',
       status: 'OPEN',
       entity: 'MIG',
+      ownerName: '',
+      ownerUid: '',
+      rootCause: '',
+      correctiveAction: '',
+      requestedBy: 'QA',
+      requestedByUid: 'qa-1',
+      planId: 'plan-new-1',
+      contractId: 'ct-new-1',
+      history: [],
+      updatedAt: NOW
+    });
+    await setDoc(doc(db, 'erp_ncr', 'ncr-mig-other'), {
+      id: 'ncr-mig-other',
+      code: 'NCR-3',
+      title: 'Đơn khác',
+      description: 'Không thuộc hợp đồng này',
+      status: 'OPEN',
+      entity: 'MIG',
+      planId: 'plan-other',
+      contractId: 'ct-other-1',
       ownerName: '',
       ownerUid: '',
       rootCause: '',
@@ -151,6 +204,7 @@ async function main() {
       requestedBy: 'QA',
       requestedByUid: 'qa-1',
       history: [],
+      contractId: 'ct-mvn-1',
       updatedAt: NOW
     });
     await setDoc(doc(db, 'erp_approvals', 'apr-quote-qt-new'), {
@@ -164,6 +218,46 @@ async function main() {
       createdAt: '04/11/2026',
       sourceType: 'erp_quotes',
       sourceId: 'qt-new',
+      moduleCode: 'KD05',
+      kind: 'PRICE_SHEET',
+      amountVnd: 11000000,
+      orderType: 'SAN_PHAM_MOI',
+      routeTo: 'TRUONG_PHONG_KD',
+      sellingTotal: 10000000,
+      costTotal: 7000000,
+      updatedAt: NOW
+    });
+    await setDoc(doc(db, 'erp_approvals', 'apr-quote-qt-other'), {
+      id: 'apr-quote-qt-other',
+      title: 'Tờ trình đơn khác',
+      dept: 'Kinh doanh',
+      requester: 'Sales',
+      requesterUid: 'sales-1',
+      entity: 'MIG',
+      status: 'Đã phê duyệt',
+      createdAt: '04/11/2026',
+      sourceType: 'erp_quotes',
+      sourceId: 'qt-other',
+      moduleCode: 'KD05',
+      kind: 'PRICE_SHEET',
+      amountVnd: 11000000,
+      orderType: 'SAN_PHAM_MOI',
+      routeTo: 'TRUONG_PHONG_KD',
+      sellingTotal: 10000000,
+      costTotal: 7000000,
+      updatedAt: NOW
+    });
+    await setDoc(doc(db, 'erp_approvals', 'apr-quote-qt-opp'), {
+      id: 'apr-quote-qt-opp',
+      title: 'Tờ trình cùng cơ hội',
+      dept: 'Kinh doanh',
+      requester: 'Sales',
+      requesterUid: 'sales-1',
+      entity: 'MIG',
+      status: 'Đã phê duyệt',
+      createdAt: '04/11/2026',
+      sourceType: 'erp_quotes',
+      sourceId: 'qt-opp-1',
       moduleCode: 'KD05',
       kind: 'PRICE_SHEET',
       amountVnd: 11000000,
@@ -188,6 +282,13 @@ async function main() {
   const board = as('board-1');
   const locked = as('locked-1');
   const mvn = as('mvn-1');
+  const mesHead = as('mes-head');
+  const lockedAdmin = testEnv.authenticatedContext('locked-admin', {
+    email: 'locked-admin@mig.com.vn',
+    email_verified: true,
+    admin: true,
+    locked: true
+  }).firestore();
   const guest = testEnv.unauthenticatedContext().firestore();
 
   const openNew = must(
@@ -230,6 +331,7 @@ async function main() {
   );
   await expectDeny('MVN không mở hồ sơ MIG', setDoc(doc(mvn, 'erp_order_acceptance', 'plan-new-1'), openNew));
   await expectDeny('tài khoản khóa không mở nghiệm thu', setDoc(doc(locked, 'erp_order_acceptance', 'plan-new-1'), { ...openNew, updatedByUid: 'locked-1' }));
+  await expectDeny('admin bị khóa không mở nghiệm thu', setDoc(doc(lockedAdmin, 'erp_order_acceptance', 'plan-new-1'), { ...openNew, updatedByUid: 'locked-admin' }));
   await expectAllow('kinh doanh mở nghiệm thu sản phẩm mới', setDoc(doc(sales, 'erp_order_acceptance', 'plan-new-1'), openNew));
   await expectAllow('sản phẩm cũ bỏ qua hàng mẫu', setDoc(doc(sales, 'erp_order_acceptance', 'plan-old-1'), openOld));
   await expectDeny('chưa đạt mẫu thì không ghi lô', setDoc(doc(qa, 'erp_order_lots', 'lot-blocked'), {
@@ -242,6 +344,8 @@ async function main() {
     quantityRejected: 0,
     ncrId: '',
     note: '',
+    linkedShipmentId: '',
+    acceptedFloor: 0,
     updatedAt: NOW,
     updatedByUid: 'qa-1'
   }));
@@ -267,6 +371,7 @@ async function main() {
     quantityRejected: 0,
     ncrId: 'ncr-mvn-1',
     ncrEntity: 'MIG',
+    ncrContractId: 'ct-new-1',
     uid: 'qa-1',
     now: NOW
   }), 'bad-ncr-shape');
@@ -285,11 +390,13 @@ async function main() {
     quantityRejected: 2,
     ncrId: 'ncr-mig-1',
     ncrEntity: 'MIG',
+    ncrContractId: 'ct-new-1',
     note: 'Hai cái xước',
     uid: 'qa-1',
     now: NOW
   }), 'lot');
-  await expectAllow('QA ghi lô và gắn NCR cùng pháp nhân', setDoc(doc(qa, 'erp_order_lots', 'lot-new-1'), lot));
+  await expectDeny('NCR của hợp đồng khác', setDoc(doc(qa, 'erp_order_lots', 'lot-ncr-x'), { ...lot, id: 'lot-ncr-x', ncrId: 'ncr-mig-other' }));
+  await expectAllow('QA ghi lô và gắn NCR cùng hợp đồng', setDoc(doc(qa, 'erp_order_lots', 'lot-new-1'), lot));
 
   const oldStored = (await getDoc(doc(qa, 'erp_order_acceptance', 'plan-old-1'))).data() as OrderAcceptance;
   const oldLot = must(initialLot({
@@ -333,7 +440,13 @@ async function main() {
     updatedByUid: 'log-1'
   }));
 
-  const shipment = must(initialShipment({ id: 'ship-new-1', acceptance: stored, lot, uid: 'log-1', now: NOW }), 'ship');
+  const reserved = must(reserveLotForShipment(lot, 'ship-new-1', 'qa-1', NOW), 'reserve');
+  await expectAllow('QA giữ số lượng trước khi xuất', setDoc(doc(qa, 'erp_order_lots', 'lot-new-1'), reserved));
+  await expectDeny('không giảm số lượng sau khi đã giữ cho lô hàng', setDoc(doc(qa, 'erp_order_lots', 'lot-new-1'), {
+    ...reserved,
+    quantityAccepted: 10
+  }));
+  const shipment = must(initialShipment({ id: 'ship-new-1', acceptance: stored, lot: reserved, uid: 'log-1', now: NOW }), 'ship');
   await expectDeny('kế toán không sửa lô hàng', setDoc(doc(finance, 'erp_order_shipments', 'ship-new-1'), { ...shipment, updatedByUid: 'fin-1' }));
   await expectAllow('kho vận tạo lô hàng nháp', setDoc(doc(logistics, 'erp_order_shipments', 'ship-new-1'), shipment));
   const booked = must(saveShipment(shipment, {
@@ -353,6 +466,30 @@ async function main() {
     updatedByUid: 'log-1'
   }));
   await expectAllow('kế toán đọc lô hàng', getDoc(doc(finance, 'erp_order_shipments', 'ship-new-1')));
+  const declared = must(saveShipment(booked, {
+    status: 'DECLARED',
+    customsDeclarationNo: 'TK-1',
+    customsStatus: 'CLEARED'
+  }, 'log-1', NOW), 'declared');
+  await expectAllow('kho vận khai hải quan', setDoc(doc(logistics, 'erp_order_shipments', 'ship-new-1'), declared));
+  const shipped = must(saveShipment(declared, { status: 'SHIPPED', shipDate: '2026-11-06' }, 'log-1', NOW), 'shipped');
+  await expectAllow('kho vận ghi đã xuất', setDoc(doc(logistics, 'erp_order_shipments', 'ship-new-1'), shipped));
+  const delivered = must(saveShipment(shipped, { status: 'DELIVERED', deliveredDate: '2026-11-10' }, 'log-1', NOW), 'delivered');
+  await expectAllow('kho vận ghi đã giao', setDoc(doc(logistics, 'erp_order_shipments', 'ship-new-1'), delivered));
+  await expectDeny('đã giao không sửa hóa đơn', setDoc(doc(logistics, 'erp_order_shipments', 'ship-new-1'), {
+    ...delivered,
+    invoiceNumber: 'INV-KHAC'
+  }));
+  const filed = must(saveShipment(delivered, {
+    status: 'DELIVERED',
+    attachments: [{
+      name: 'to-khai.pdf',
+      storagePath: 'mig-orders/MIG/ship-new-1/log-1/tokhai001',
+      contentType: 'application/pdf',
+      size: 1200
+    }]
+  }, 'log-1', NOW), 'filed');
+  await expectAllow('đã giao vẫn thêm chứng từ', setDoc(doc(logistics, 'erp_order_shipments', 'ship-new-1'), filed));
 
   const pnl = must(initialPnl({
     planId: 'plan-new-1',
@@ -373,9 +510,32 @@ async function main() {
   }), 'pnl');
   await expectDeny('trưởng phòng không lập lãi lỗ', setDoc(doc(head, 'erp_order_pnl', 'plan-new-1'), { ...pnl, updatedByUid: 'head-1' }));
   await expectDeny('sai doanh thu kế hoạch', setDoc(doc(finance, 'erp_order_pnl', 'plan-new-1'), { ...pnl, plannedRevenue: 1 }));
+  await expectDeny('tờ trình của hợp đồng khác', setDoc(doc(finance, 'erp_order_pnl', 'plan-new-1'), {
+    ...pnl,
+    quoteApprovalId: 'apr-quote-qt-other'
+  }));
   await expectAllow('kế toán lập lãi lỗ theo tờ trình', setDoc(doc(finance, 'erp_order_pnl', 'plan-new-1'), pnl));
+  const opp = must(initialPnl({
+    planId: 'plan-opp-1',
+    entity: 'MIG',
+    contractId: 'ct-opp-1',
+    orderType: 'SAN_PHAM_MOI',
+    planStatus: 'APPROVED',
+    sheet: {
+      id: 'apr-quote-qt-opp',
+      kind: 'PRICE_SHEET',
+      status: 'Đã phê duyệt',
+      entity: 'MIG',
+      sellingTotal: 10000000,
+      costTotal: 7000000
+    },
+    uid: 'fin-1',
+    now: NOW
+  }), 'opp');
+  await expectAllow('tờ trình cùng cơ hội với hợp đồng', setDoc(doc(finance, 'erp_order_pnl', 'plan-opp-1'), opp));
   await expectDeny('nhân viên kinh doanh không đọc lãi lỗ', getDoc(doc(sales, 'erp_order_pnl', 'plan-new-1')));
   await expectDeny('QA không đọc lãi lỗ', getDoc(doc(qa, 'erp_order_pnl', 'plan-new-1')));
+  await expectDeny('trưởng khối sản xuất không đọc lãi lỗ', getDoc(doc(mesHead, 'erp_order_pnl', 'plan-new-1')));
   await expectAllow('trưởng phòng KD đọc lãi lỗ', getDoc(doc(head, 'erp_order_pnl', 'plan-new-1')));
   await expectAllow('Ban TGĐ đọc lãi lỗ', getDoc(doc(board, 'erp_order_pnl', 'plan-new-1')));
   const edited = must(applyPnlActuals(pnl, {
@@ -388,6 +548,11 @@ async function main() {
     paymentIds: ['pay-0001'],
     note: 'Theo sổ'
   }, 'fin-1', NOW), 'edit');
+  await expectDeny('chưa khóa thì không ghi người khóa', setDoc(doc(finance, 'erp_order_pnl', 'plan-new-1'), {
+    ...edited,
+    lockedByUid: 'fin-1',
+    lockedAt: NOW
+  }));
   await expectAllow('kế toán viên ghi chi phí thực tế', setDoc(doc(finance, 'erp_order_pnl', 'plan-new-1'), edited));
   const lockedPnl = must(lockOrderPnl(edited, 'fin-1', NOW), 'lock-shape');
   await expectDeny('kế toán viên không khóa', setDoc(doc(finance, 'erp_order_pnl', 'plan-new-1'), lockedPnl));
@@ -412,6 +577,10 @@ async function main() {
   await expectAllow(
     'list nghiệm thu cùng pháp nhân',
     getDocs(query(collection(sales, 'erp_order_acceptance'), where('entity', '==', 'MIG')))
+  );
+  await expectAllow(
+    'list nghiệm thu theo đơn',
+    getDocs(query(collection(sales, 'erp_order_acceptance'), where('entity', '==', 'MIG'), where('planId', '==', 'plan-new-1')))
   );
   await expectDeny(
     'MVN không list hồ sơ MIG',

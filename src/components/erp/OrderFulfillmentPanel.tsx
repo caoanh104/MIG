@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { auth, saveErpDocument, subscribeErpCollection } from '../../lib/firebase';
 import { uploadOrderFile } from '../../lib/orderUpload';
+import { downloadUrlFor } from '../../lib/supportStorage';
 import { useERP } from '../../context/ERPContext';
 import { Modal } from '../common/Modal';
 import type { ERPContract } from '../../types/erp';
@@ -27,6 +28,7 @@ import {
   initialPnl,
   initialShipment,
   lockOrderPnl,
+  reserveLotForShipment,
   markSampleMade,
   massProductionGate,
   pnlView,
@@ -36,11 +38,14 @@ import {
   selectApprovedPriceSheet,
   type CustomsStatus,
   type OrderAcceptance,
+  type OrderAttachment,
   type OrderLot,
   type OrderPnl,
   type OrderShipment,
   type ShipmentStatus
 } from '../../utils/orderFulfillment';
+
+const ORDER_FILE_ACCEPT = '.pdf,.png,.jpg,.jpeg,.webp,.docx,.xlsx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
 function money(value: number): string {
   return `${Math.round(value || 0).toLocaleString('vi-VN')} đ`;
@@ -112,22 +117,24 @@ function OrderFulfillmentDialog({
   const [lots, setLots] = useState<OrderLot[]>([]);
   const [shipments, setShipments] = useState<OrderShipment[]>([]);
   const [pnl, setPnl] = useState<OrderPnl | null>(null);
-  const [ncrs, setNcrs] = useState<Array<{ id: string; code?: string; title?: string; entity?: string }>>([]);
+  const [ncrs, setNcrs] = useState<Array<{ id: string; code?: string; title?: string; entity?: string; planId?: string; contractId?: string }>>([]);
   const [busy, setBusy] = useState(false);
   const entity = contract.entity;
   const user = currentUser;
   const readPnl = canReadOrderPnl(user, entity);
 
   useEffect(() => {
-    const equals = [{ field: 'entity', value: entity }];
-    const forPlan = <T extends { planId: string }>(rows: T[]) => rows.filter((row) => row.planId === planId);
+    const equals = [
+      { field: 'entity', value: entity },
+      { field: 'planId', value: planId }
+    ];
     const unsubs = [
       subscribeErpCollection<OrderAcceptance>('erp_order_acceptance', (rows) => {
-        setAcceptance(forPlan(rows)[0] || null);
-      }, 300, undefined, equals),
-      subscribeErpCollection<OrderLot>('erp_order_lots', (rows) => setLots(forPlan(rows)), 300, undefined, equals),
-      subscribeErpCollection<OrderShipment>('erp_order_shipments', (rows) => setShipments(forPlan(rows)), 300, undefined, equals),
-      subscribeErpCollection<{ id: string; code?: string; title?: string; entity?: string }>(
+        setAcceptance(rows[0] || null);
+      }, 20, undefined, equals),
+      subscribeErpCollection<OrderLot>('erp_order_lots', setLots, 80, undefined, equals),
+      subscribeErpCollection<OrderShipment>('erp_order_shipments', setShipments, 80, undefined, equals),
+      subscribeErpCollection<{ id: string; code?: string; title?: string; entity?: string; planId?: string; contractId?: string }>(
         'erp_ncr',
         setNcrs,
         100,
@@ -138,8 +145,8 @@ function OrderFulfillmentDialog({
     if (readPnl) {
       unsubs.push(
         subscribeErpCollection<OrderPnl>('erp_order_pnl', (rows) => {
-          setPnl(forPlan(rows)[0] || null);
-        }, 300, undefined, equals)
+          setPnl(rows[0] || null);
+        }, 5, undefined, equals)
       );
     } else {
       setPnl(null);
@@ -190,9 +197,10 @@ function OrderFulfillmentDialog({
           acceptance={acceptance}
           busy={busy}
           onRun={run}
+          onToast={onToast}
         />
         <LotSection acceptance={acceptance} lots={lots} ncrs={ncrs} busy={busy} onRun={run} />
-        <ShipmentSection acceptance={acceptance} lots={lots} shipments={shipments} busy={busy} onRun={run} />
+        <ShipmentSection acceptance={acceptance} lots={lots} shipments={shipments} busy={busy} onRun={run} onToast={onToast} />
         <PnlSection
           contract={contract}
           planId={planId}
@@ -214,7 +222,8 @@ function SampleSection({
   orderType,
   acceptance,
   busy,
-  onRun
+  onRun,
+  onToast
 }: {
   contract: ERPContract;
   planId: string;
@@ -222,6 +231,7 @@ function SampleSection({
   acceptance: OrderAcceptance | null;
   busy: boolean;
   onRun: (work: () => Promise<void>, ok: string) => Promise<void>;
+  onToast: (message: string, type?: 'success' | 'info' | 'error') => void;
 }) {
   const { currentUser } = useERP();
   const [note, setNote] = useState('');
@@ -253,7 +263,7 @@ function SampleSection({
   const attach = async (file: File | undefined) => {
     if (!file || !acceptance) return;
     await onRun(async () => {
-      const uploaded = await uploadOrderFile(acceptance.planId, file);
+      const uploaded = await uploadOrderFile(acceptance.planId, 'erp_order_acceptance', file);
       const next = addAcceptanceAttachment(acceptance, uploaded, uid());
       if (!next.ok) throw new Error(next.message);
       await saveErpDocument('erp_order_acceptance', next.value);
@@ -279,13 +289,7 @@ function SampleSection({
           {acceptance.sampleMadeNote && <p>Làm mẫu: {acceptance.sampleMadeNote}</p>}
           {acceptance.qaNote && <p>QA/KCS ({acceptance.qaResult || '—'}): {acceptance.qaNote}</p>}
           {acceptance.customerNote && <p>Ý khách ({acceptance.customerDecision || '—'}): {acceptance.customerNote}</p>}
-          {acceptance.attachments.length > 0 && (
-            <ul className="list-disc pl-4 text-slate-600">
-              {acceptance.attachments.map((file) => (
-                <li key={file.storagePath}>{file.name}</li>
-              ))}
-            </ul>
-          )}
+          <AttachmentList files={acceptance.attachments} onToast={onToast} />
           {(canMarkSampleMade(currentUser, entity) && (acceptance.sampleStatus === 'OPEN' || acceptance.sampleStatus === 'REDO')) && (
             <NoteForm
               label="Ghi chú làm hàng mẫu"
@@ -331,7 +335,7 @@ function SampleSection({
             Đính kèm biên bản, ảnh mẫu
             <input
               type="file"
-              accept=".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx,.xls,.xlsx,application/pdf"
+              accept={ORDER_FILE_ACCEPT}
               disabled={busy}
               className="mt-1 block w-full"
               onChange={(event) => {
@@ -356,7 +360,7 @@ function LotSection({
 }: {
   acceptance: OrderAcceptance | null;
   lots: OrderLot[];
-  ncrs: Array<{ id: string; code?: string; title?: string }>;
+  ncrs: Array<{ id: string; code?: string; title?: string; planId?: string; contractId?: string }>;
   busy: boolean;
   onRun: (work: () => Promise<void>, ok: string) => Promise<void>;
 }) {
@@ -369,6 +373,7 @@ function LotSection({
   if (!acceptance) return null;
   const gate = massProductionGate(acceptance);
   const canWrite = canRecordLot(currentUser, acceptance.entity);
+  const linkedNcrs = ncrs.filter((item) => item.planId === acceptance.planId || item.contractId === acceptance.contractId);
 
   return (
     <section className="space-y-2 rounded-xl border border-slate-200 p-3">
@@ -402,7 +407,9 @@ function LotSection({
                 quantityAccepted: Number(acceptedQty),
                 quantityRejected: Number(rejectedQty),
                 ncrId,
-                ncrEntity: ncrId ? ncr ? acceptance.entity : '' : undefined,
+                ncrEntity: ncr ? acceptance.entity : undefined,
+                ncrPlanId: ncr?.planId,
+                ncrContractId: ncr?.contractId,
                 note,
                 uid: uidOf(currentUser?.id)
               });
@@ -416,7 +423,7 @@ function LotSection({
           <input value={lotCode} onChange={(event) => setLotCode(event.target.value)} placeholder="Mã lô" className="rounded-lg border border-slate-300 p-2" />
           <select value={ncrId} onChange={(event) => setNcrId(event.target.value)} className="rounded-lg border border-slate-300 p-2">
             <option value="">Không gắn NCR</option>
-            {ncrs.map((item) => (
+            {linkedNcrs.map((item) => (
               <option key={item.id} value={item.id}>
                 {item.code || item.id} — {item.title || 'NCR'}
               </option>
@@ -439,13 +446,15 @@ function ShipmentSection({
   lots,
   shipments,
   busy,
-  onRun
+  onRun,
+  onToast
 }: {
   acceptance: OrderAcceptance | null;
   lots: OrderLot[];
   shipments: OrderShipment[];
   busy: boolean;
   onRun: (work: () => Promise<void>, ok: string) => Promise<void>;
+  onToast: (message: string, type?: 'success' | 'info' | 'error') => void;
 }) {
   const { currentUser } = useERP();
   const [lotId, setLotId] = useState('');
@@ -460,8 +469,12 @@ function ShipmentSection({
       return;
     }
     const id = `ship-${Date.now().toString(36)}`;
+    const uid = uidOf(currentUser?.id);
     void onRun(async () => {
-      const next = initialShipment({ id, acceptance, lot, uid: uidOf(currentUser?.id) });
+      const reserved = reserveLotForShipment(lot, id, uid);
+      if (!reserved.ok) throw new Error(reserved.message);
+      await saveErpDocument('erp_order_lots', reserved.value);
+      const next = initialShipment({ id, acceptance, lot: reserved.value, uid });
       if (!next.ok) throw new Error(next.message);
       await saveErpDocument('erp_order_shipments', next.value);
     }, 'Đã tạo lô hàng nháp.');
@@ -481,6 +494,7 @@ function ShipmentSection({
           canWrite={canWrite}
           busy={busy}
           onRun={onRun}
+          onToast={onToast}
         />
       ))}
       {canWrite && (
@@ -508,7 +522,8 @@ function ShipmentCard({
   setDraft,
   canWrite,
   busy,
-  onRun
+  onRun,
+  onToast
 }: {
   shipment: OrderShipment;
   draft: Partial<OrderShipment>;
@@ -516,6 +531,7 @@ function ShipmentCard({
   canWrite: boolean;
   busy: boolean;
   onRun: (work: () => Promise<void>, ok: string) => Promise<void>;
+  onToast: (message: string, type?: 'success' | 'info' | 'error') => void;
 }) {
   const { currentUser } = useERP();
   const patch = draft.id === shipment.id ? draft : {};
@@ -578,7 +594,7 @@ function ShipmentCard({
             Đính kèm chứng từ
             <input
               type="file"
-              accept=".pdf,.png,.jpg,.jpeg,.webp,.xls,.xlsx,.doc,.docx"
+              accept={ORDER_FILE_ACCEPT}
               disabled={busy}
               className="mt-1 block w-full"
               onChange={(event) => {
@@ -586,7 +602,7 @@ function ShipmentCard({
                 event.target.value = '';
                 if (!file) return;
                 void onRun(async () => {
-                  const uploaded = await uploadOrderFile(shipment.id, file);
+                  const uploaded = await uploadOrderFile(shipment.id, 'erp_order_shipments', file);
                   const next = saveShipment(shipment, {
                     ...value,
                     status: shipment.status,
@@ -600,13 +616,7 @@ function ShipmentCard({
           </label>
         </div>
       )}
-      {shipment.attachments.length > 0 && (
-        <ul className="list-disc pl-4">
-          {shipment.attachments.map((file) => (
-            <li key={file.storagePath}>{file.name}</li>
-          ))}
-        </ul>
-      )}
+      <AttachmentList files={shipment.attachments} onToast={onToast} />
     </div>
   );
 }
@@ -770,6 +780,35 @@ function PnlSection({
         </button>
       )}
     </section>
+  );
+}
+
+function AttachmentList({
+  files,
+  onToast
+}: {
+  files: OrderAttachment[];
+  onToast: (message: string, type?: 'success' | 'info' | 'error') => void;
+}) {
+  if (files.length === 0) return null;
+  return (
+    <ul className="list-disc pl-4 text-slate-600">
+      {files.map((file) => (
+        <li key={file.storagePath}>
+          <button
+            type="button"
+            className="font-bold text-indigo-700 underline"
+            onClick={() => {
+              void downloadUrlFor(file.storagePath)
+                .then((url) => window.open(url, '_blank', 'noopener'))
+                .catch(() => onToast('Không mở được tệp. Hãy đăng nhập lại hoặc xin quyền tải.', 'error'));
+            }}
+          >
+            {file.name}
+          </button>
+        </li>
+      ))}
+    </ul>
   );
 }
 

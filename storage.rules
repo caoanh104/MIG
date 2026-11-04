@@ -87,14 +87,18 @@ service firebase.storage {
       allow delete: if signedIn() && notLocked() && request.auth.token.get('admin', false) == true;
     }
 
+    function orderEntityOk(entity) {
+      return entity == 'MIG' || entity == 'MVN' || entity == 'MSG';
+    }
     function orderRecordOk(recordId) {
       return recordId.matches('^[A-Za-z0-9_-]{4,128}$');
     }
     function orderFileOk(fileId) {
       return fileId.matches('^[A-Za-z0-9_.-]{8,160}$');
     }
-    function orderGrantOk(recordId) {
+    function orderGrantOk(entity, recordId) {
       return request.auth.token.get('migUploadOrder', '') == recordId &&
+        request.auth.token.get('migUploadOrderEntity', '') == entity &&
         request.auth.token.get('migUploadOrderExp', 0) > request.time.toMillis();
     }
     function orderTypeOk() {
@@ -104,25 +108,38 @@ service firebase.storage {
         'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
       ];
     }
-    function orderReader() {
+    function orderPrivileged() {
       return request.auth.token.get('admin', false) == true ||
         request.auth.token.get('role', '') == 'SUPREME_ADMIN' ||
-        request.auth.token.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC' ||
-        request.auth.token.get('migStaff', false) == true;
+        request.auth.token.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC';
     }
 
-    // Chứng từ nghiệm thu và xuất hàng. Storage không đọc được CSDL Firestore có tên,
-    // nên create chỉ dựa claim migUploadOrder do grantOrderUpload cấp (hết hạn sau 10 phút).
-    match /mig-orders/{recordId}/{uid}/{fileId} {
-      allow read: if orderRecordOk(recordId) && signedIn() && notLocked() && emailVerified() && (
+    // Chứng từ nghiệm thu và xuất hàng, tách theo pháp nhân.
+    // Storage không đọc Firestore. Create cần claim migUploadOrder + migUploadOrderEntity còn hạn.
+    // Đọc từng tệp: người tải, admin, Ban TGĐ, hoặc claim migOrderEntity đúng pháp nhân.
+    // List không dùng claim tải tệp, để không liệt kê cả kho chứng từ.
+    match /mig-orders/{entity} {
+      allow list: if orderEntityOk(entity) && signedIn() && notLocked() && emailVerified() && orderPrivileged();
+    }
+    match /mig-orders/{entity}/{recordId} {
+      allow list: if orderEntityOk(entity) && orderRecordOk(recordId) && signedIn() && notLocked() && emailVerified() && orderPrivileged();
+    }
+    match /mig-orders/{entity}/{recordId}/{uid} {
+      allow list: if orderEntityOk(entity) && orderRecordOk(recordId) && signedIn() && notLocked() && emailVerified() && orderPrivileged();
+    }
+    match /mig-orders/{entity}/{recordId}/{uid}/{fileId} {
+      allow get: if orderEntityOk(entity) && orderRecordOk(recordId) && signedIn() && notLocked() && emailVerified() && (
         uid == request.auth.uid ||
         resource.metadata.get('uploaderUid', '') == request.auth.uid ||
-        orderReader()
+        orderPrivileged() ||
+        request.auth.token.get('migOrderEntity', '') == entity
       );
+      allow list: if orderEntityOk(entity) && signedIn() && notLocked() && emailVerified() && orderPrivileged();
       allow create: if signedIn() &&
         notLocked() &&
         emailVerified() &&
-        orderGrantOk(recordId) &&
+        orderGrantOk(entity, recordId) &&
+        orderEntityOk(entity) &&
         orderRecordOk(recordId) &&
         orderFileOk(fileId) &&
         uid == request.auth.uid &&
@@ -130,7 +147,8 @@ service firebase.storage {
         request.resource.size > 0 &&
         request.resource.size < 31457280 &&
         request.resource.metadata.get('uploaderUid', '') == request.auth.uid &&
-        request.resource.metadata.get('recordId', '') == recordId;
+        request.resource.metadata.get('recordId', '') == recordId &&
+        request.resource.metadata.get('entity', '') == entity;
       allow update: if false;
       allow delete: if signedIn() && notLocked() && request.auth.token.get('admin', false) == true;
     }

@@ -173,13 +173,11 @@ export const ORDER_CONTENT_TYPES = [
 
 const ORDER_ALLOWED = new Set<string>(ORDER_CONTENT_TYPES);
 const ORDER_ID = /^[A-Za-z0-9_-]{4,128}$/;
-const ORDER_DEPARTMENTS = new Set([
-  'PHONG_QA_QC',
-  'KHOI_SAN_XUAT_MES',
-  'PHONG_KINH_DOANH',
-  'PHONG_MUA_HANG_KHO',
-  'BAN_TONG_GIAM_DOC',
-]);
+const ORDER_COLLECTION_DEPARTMENTS: Record<string, readonly string[]> = {
+  erp_order_acceptance: ['PHONG_QA_QC', 'KHOI_SAN_XUAT_MES', 'PHONG_KINH_DOANH', 'PHONG_MUA_HANG_KHO'],
+  erp_order_lots: ['PHONG_QA_QC'],
+  erp_order_shipments: ['PHONG_MUA_HANG_KHO', 'PHONG_KINH_DOANH'],
+};
 
 export interface OrderUploadGrantInput {
   signedIn: boolean;
@@ -192,6 +190,7 @@ export interface OrderUploadGrantInput {
   departmentCode: string;
   entity: string;
   role: string;
+  collectionName: string;
   recordId: string;
   recordExists: boolean;
   recordEntity: string;
@@ -213,13 +212,13 @@ export function orderFileIntentIssue(file: UploadFileIntent): string | null {
 export function decideOrderUploadGrant(input: OrderUploadGrantInput): GrantDecision {
   if (!input.signedIn || !input.uid) return deny('unauthenticated', 'Cần đăng nhập trước khi đính kèm tệp.');
   if (!ORDER_ID.test(input.recordId || '')) return deny('invalid-argument', 'Mã hồ sơ không hợp lệ.');
+  if (!Object.prototype.hasOwnProperty.call(ORDER_COLLECTION_DEPARTMENTS, input.collectionName || '')) {
+    return deny('invalid-argument', 'Collection chứng từ không hợp lệ.');
+  }
   if (input.lockedClaim) return deny('permission-denied', 'Tài khoản đang bị khóa.');
   if (!input.emailVerified) return deny('permission-denied', 'Email chưa được xác minh.');
-  if (input.profileStatus && BLOCKED_PROFILE.has(input.profileStatus)) {
+  if (input.profileStatus !== '' && input.profileStatus !== 'ACTIVE') {
     return deny('permission-denied', 'Tài khoản đang bị khóa hoặc chưa được kích hoạt.');
-  }
-  if (!input.profileStatus && input.profileStatus !== '') {
-    return deny('permission-denied', 'Không thấy hồ sơ nhân sự.');
   }
   if (!Array.isArray(input.files) || input.files.length > MAX_FILES_PER_GRANT) {
     return deny('invalid-argument', 'Mỗi lần chỉ gửi tối đa 10 tệp.');
@@ -230,7 +229,7 @@ export function decideOrderUploadGrant(input: OrderUploadGrantInput): GrantDecis
   }
   if (!input.recordExists) return deny('not-found', 'Chưa có hồ sơ để đính kèm. Hãy lưu bước này trước.');
   const board = input.adminClaim || input.tokenRole === 'SUPREME_ADMIN' || input.role === 'SUPREME_ADMIN' || input.departmentCode === 'BAN_TONG_GIAM_DOC';
-  const deptOk = board || ORDER_DEPARTMENTS.has(input.departmentCode);
+  const deptOk = board || ORDER_COLLECTION_DEPARTMENTS[input.collectionName].includes(input.departmentCode);
   if (!deptOk) return deny('permission-denied', 'Phòng ban này không đính kèm chứng từ đơn hàng.');
   const entityOk = board || input.entity === 'ALL' || input.entity === input.recordEntity;
   if (!entityOk) return deny('permission-denied', 'Không đính kèm hồ sơ của pháp nhân khác.');
@@ -254,11 +253,14 @@ export function mergeUploadGrant(
 export function mergeOrderUploadGrant(
   existing: Record<string, unknown> | null | undefined,
   recordId: string,
+  entity: string,
   expiresAt: number
 ): Record<string, unknown> {
   return {
     ...(existing || {}),
     migUploadOrder: recordId,
+    migUploadOrderEntity: entity,
     migUploadOrderExp: expiresAt,
+    migOrderEntity: entity,
   };
 }

@@ -1978,13 +1978,15 @@ service cloud.firestore {
     // Tạo nghiệm thu: hồ sơ (2–3) + get kế hoạch đã duyệt (1). Tối đa 4.
     // Tạo lô có NCR: hồ sơ (2–3) + get nghiệm thu (1) + get NCR (1). Tối đa 5.
     // Tạo lô hàng: hồ sơ (2–3) + get nghiệm thu + get lô. Tối đa 5.
-    // Tạo lãi lỗ: hồ sơ (2–3) + get kế hoạch + get tờ trình giá. Tối đa 5.
-    // Sửa và đọc chỉ nạp một hồ sơ. Token admin không nạp hồ sơ.
+    // Tạo lãi lỗ: hồ sơ (2–3) + kế hoạch + tờ trình + hợp đồng. Không khớp quoteId thì thêm get báo giá. Tối đa 7.
+    // Sửa và đọc chỉ nạp một hồ sơ. Token admin không nạp hồ sơ. Claim locked không được coi là admin.
     function orderIsTokenAdmin() {
-      return isSignedIn() && (
-        request.auth.token.get('admin', false) == true ||
-        request.auth.token.get('role', '') == 'SUPREME_ADMIN'
-      );
+      return isSignedIn() &&
+        request.auth.token.get('locked', false) != true &&
+        (
+          request.auth.token.get('admin', false) == true ||
+          request.auth.token.get('role', '') == 'SUPREME_ADMIN'
+        );
     }
 
     function orderActor() {
@@ -2232,7 +2234,8 @@ service cloud.firestore {
     function lotShapeOk(docId) {
       return incoming().keys().hasOnly([
           'id', 'planId', 'entity', 'contractId', 'lotCode',
-          'quantityAccepted', 'quantityRejected', 'ncrId', 'note', 'updatedAt', 'updatedByUid'
+          'quantityAccepted', 'quantityRejected', 'ncrId', 'note',
+          'linkedShipmentId', 'acceptedFloor', 'updatedAt', 'updatedByUid'
         ]) &&
         incoming().id == docId &&
         incoming().planId is string &&
@@ -2252,14 +2255,24 @@ service cloud.firestore {
         incoming().ncrId.size() <= 128 &&
         incoming().note is string &&
         incoming().note.size() <= 2000 &&
+        incoming().linkedShipmentId is string &&
+        incoming().linkedShipmentId.size() <= 128 &&
+        qtyField('acceptedFloor') &&
         fulfillmentTouchOk();
     }
 
     function lotNcrOk() {
-      return incoming().ncrId == '' || (
-        incoming().ncrId.size() >= 4 &&
-        get(/databases/$(database)/documents/erp_ncr/$(incoming().ncrId)).data.get('entity', '') == incoming().entity
-      );
+      return incoming().ncrId == '' || lotNcrMatches();
+    }
+
+    function lotNcrMatches() {
+      let ncr = get(/databases/$(database)/documents/erp_ncr/$(incoming().ncrId)).data;
+      return incoming().ncrId.size() >= 4 &&
+        ncr.get('entity', '') == incoming().entity &&
+        (
+          ncr.get('planId', '') == incoming().planId ||
+          ncr.get('contractId', '') == incoming().contractId
+        );
     }
 
     function lotCreateOk(docId) {
@@ -2268,7 +2281,12 @@ service cloud.firestore {
       let qa = admin || (
         actorActive(data) && actorEntityOk(data) && (actorBoard(data) || actorDept(data) == 'PHONG_QA_QC')
       );
-      return qa && lotShapeOk(docId) && lotGateOk() && lotNcrOk();
+      return qa &&
+        lotShapeOk(docId) &&
+        incoming().linkedShipmentId == '' &&
+        incoming().acceptedFloor == 0 &&
+        lotGateOk() &&
+        lotNcrOk();
     }
 
     function lotGateOk() {
@@ -2290,7 +2308,32 @@ service cloud.firestore {
         incoming().planId == existing().planId &&
         incoming().entity == existing().entity &&
         incoming().contractId == existing().contractId &&
+        lotQuantityLockOk() &&
         (incoming().ncrId == existing().get('ncrId', '') || lotNcrOk());
+    }
+
+    // Giữ số lượng khi lô đã trỏ tới một lô hàng. Nhả giữ chỉ khi lô hàng đó chưa được tạo.
+    function lotQuantityLockOk() {
+      let linked = existing().get('linkedShipmentId', '');
+      let nextLink = incoming().linkedShipmentId;
+      let open = linked == '' && nextLink == '' && incoming().acceptedFloor == 0;
+      let locking = linked == '' &&
+        nextLink != '' &&
+        incoming().acceptedFloor == incoming().quantityAccepted &&
+        incoming().quantityAccepted == existing().quantityAccepted &&
+        incoming().quantityRejected == existing().quantityRejected;
+      let frozen = linked != '' &&
+        nextLink == linked &&
+        incoming().acceptedFloor == existing().get('acceptedFloor', 0) &&
+        incoming().quantityAccepted == existing().quantityAccepted &&
+        incoming().quantityRejected == existing().quantityRejected;
+      let release = linked != '' &&
+        nextLink == '' &&
+        incoming().acceptedFloor == 0 &&
+        incoming().quantityAccepted == existing().quantityAccepted &&
+        incoming().quantityRejected == existing().quantityRejected &&
+        !exists(/databases/$(database)/documents/erp_order_shipments/$(linked));
+      return open || locking || frozen || release;
     }
 
     function shipmentKeysOk() {
@@ -2378,6 +2421,8 @@ service cloud.firestore {
         lot.planId == incoming().planId &&
         lot.entity == incoming().entity &&
         lot.contractId == incoming().contractId &&
+        lot.linkedShipmentId == incoming().id &&
+        lot.acceptedFloor == lot.quantityAccepted &&
         lot.quantityAccepted > 0;
     }
 
@@ -2393,9 +2438,22 @@ service cloud.firestore {
         incoming().entity == existing().entity &&
         incoming().contractId == existing().contractId &&
         incoming().lotId == existing().lotId &&
-        shipmentStepOk() &&
-        shipmentFieldsOk() &&
-        fulfillmentTouchOk();
+        fulfillmentTouchOk() &&
+        (
+          (
+            existing().status != 'DELIVERED' &&
+            existing().status != 'CANCELLED' &&
+            shipmentStepOk() &&
+            shipmentFieldsOk()
+          ) ||
+          shipmentAttachmentOnly()
+        );
+    }
+
+    function shipmentAttachmentOnly() {
+      return existing().status in ['DELIVERED', 'CANCELLED'] &&
+        incoming().status == existing().status &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['attachments', 'updatedAt', 'updatedByUid']);
     }
 
     function pnlKeysOk() {
@@ -2424,16 +2482,10 @@ service cloud.firestore {
         actorActive(data) && (
           actorBoard(data) ||
           dept == 'PHONG_TAI_CHINH_KE_TOAN' ||
-          (role == 'DEPT_HEAD' && dept == 'PHONG_KINH_DOANH') ||
-          (role == 'DEPT_HEAD' && dept == 'KHOI_SAN_XUAT_MES')
+          (role == 'DEPT_HEAD' && dept == 'PHONG_KINH_DOANH')
         )
       );
-      let mesOnly = !admin && role == 'DEPT_HEAD' && dept == 'KHOI_SAN_XUAT_MES' && !actorBroad(data);
-      let entityOk = admin || actorBroad(data) || resource == null || (
-        mesOnly
-          ? resource.data.entity == 'MVN' && data.get('entity', '') == 'MVN'
-          : resource.data.entity == data.get('entity', '')
-      );
+      let entityOk = admin || actorBroad(data) || resource == null || resource.data.entity == data.get('entity', '');
       return isSignedIn() && emailIsVerified() && allowed && entityOk;
     }
 
@@ -2463,17 +2515,34 @@ service cloud.firestore {
     function pnlSourcesOk(docId) {
       let plan = get(/databases/$(database)/documents/erp_execution_plans/$(docId)).data;
       let sheet = get(/databases/$(database)/documents/erp_approvals/$(incoming().quoteApprovalId)).data;
+      let contract = get(/databases/$(database)/documents/erp_contracts/$(plan.contractId)).data;
+      let sourceId = sheet.get('sourceId', '');
+      let direct = sourceId != '' && (
+        sourceId == contract.get('quoteId', '') ||
+        sourceId == contract.get('convertedFromQuoteId', '')
+      );
       return plan.status == 'APPROVED' &&
         plan.entity == incoming().entity &&
         plan.contractId == incoming().contractId &&
         plan.orderType == incoming().orderType &&
+        contract.get('entity', 'MIG') == incoming().entity &&
         sheet.kind == 'PRICE_SHEET' &&
         sheet.status == 'Đã phê duyệt' &&
+        sheet.get('sourceType', '') == 'erp_quotes' &&
         sheet.get('entity', 'MIG') == incoming().entity &&
         sheet.get('sellingTotal', -1) == incoming().plannedRevenue &&
-        sheet.get('costTotal', -1) == incoming().plannedCost;
+        sheet.get('costTotal', -1) == incoming().plannedCost &&
+        sourceId.size() >= 4 &&
+        (direct || pnlQuoteMatches(sourceId, contract.get('opportunityId', '')));
     }
 
+    function pnlQuoteMatches(quoteId, opportunityId) {
+      let quote = get(/databases/$(database)/documents/erp_quotes/$(quoteId)).data;
+      return opportunityId != '' && quote.get('opportunityId', '') == opportunityId;
+    }
+
+    // actualRevenue và paymentIds do client ghi từ phiếu thu. Rules không cộng lại từng phiếu
+    // (không đủ lượt get). Rủi ro đã chấp nhận: số thực thu có thể lệch phiếu thu cho đến khi kế toán trưởng khóa.
     function pnlUpdateOk(docId) {
       let admin = orderIsTokenAdmin();
       let data = admin ? {} : orderActor();
@@ -2481,7 +2550,11 @@ service cloud.firestore {
         actorActive(data) && actorEntityOk(data) && actorDept(data) == 'PHONG_TAI_CHINH_KE_TOAN'
       );
       let chief = admin || (finance && data.get('financeDuty', '') == 'KE_TOAN_TRUONG');
-      let editing = existing().locked == false && incoming().locked == false && finance;
+      let editing = existing().locked == false &&
+        incoming().locked == false &&
+        incoming().lockedByUid == '' &&
+        incoming().lockedAt == '' &&
+        finance;
       let locking = existing().locked == false &&
         incoming().locked == true &&
         chief &&
