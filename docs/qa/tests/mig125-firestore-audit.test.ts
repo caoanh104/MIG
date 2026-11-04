@@ -42,6 +42,7 @@ async function main() {
     const customerA = env.authenticatedContext('qa-cust-a', { email: 'a@qa.invalid', email_verified: true }).firestore();
     const customerB = env.authenticatedContext('qa-cust-b', { email: 'b@qa.invalid', email_verified: true }).firestore();
     const unverifiedVendorEmail = env.authenticatedContext('qa-suspect', { email: 'admin@mig.com.vn', email_verified: false }).firestore();
+    const departmentHead = env.authenticatedContext('qa-head', { email: 'head@qa.invalid', email_verified: true, role: 'DEPT_HEAD', departmentCode: 'PHONG_KINH_DOANH' }).firestore();
 
     await env.withSecurityRulesDisabled(async (ctx) => {
       const db = ctx.firestore();
@@ -52,6 +53,7 @@ async function main() {
         ['qa-sales','sales@qa.invalid','PHONG_KINH_DOANH','MIG','ACTIVE'],
         ['qa-locked','locked@qa.invalid','PHONG_KINH_DOANH','MIG','LOCKED'],
         ['qa-acc','accounting@qa.invalid','PHONG_TAI_CHINH_KE_TOAN','MIG','ACTIVE'],
+        ['qa-head','head@qa.invalid','PHONG_KINH_DOANH','MIG','ACTIVE'],
       ]) await fixture('erp_users', uid, { fullName: uid, email, departmentCode, roleCode:'STAFF', role:'STAFF', entity, status });
 
       await fixture('erp_customers', 'mvn-customer', { code:'KH-MVN', name:'Customer MVN',taxId:'0100000002',entity:'MVN',viewerEmails:[] });
@@ -75,6 +77,8 @@ async function main() {
       await fixture('erp_projects','mvn-project',{code:'DA-MVN',name:'Project MVN',budget:10000,entity:'MVN'});
       await fixture('erp_signing_secrets','mig-contract',{docId:'mig-contract',docType:'contract',token:'st_demo_secret_not_real',status:'ACTIVE'});
       await fixture('erp_approvals','mig-approval',{title:'Approve expense',status:'Chờ phê duyệt',sourceId:'mig-finance'});
+      await fixture('erp_approvals','head-self-approval',{title:'Head self approval',status:'Chờ phê duyệt',requesterUid:'qa-head',requester:'Head own request',amount:100});
+      await fixture('erp_approvals','already-approved',{title:'Approved expense',status:'Đã phê duyệt',requesterUid:'qa-acc',amount:100});
       await fixture('erp_cms_posts','cms-draft',{title:'Draft',status:'Bản nháp'});
       await fixture('erp_cms_posts','cms-published',{title:'Published',status:'Đã xuất bản'});
       await fixture('erp_audit_logs','audit-mig',{actorUid:'qa-acc',createdAt:new Date().toISOString(),targetCode:'KT-MIG',summary:'Created by finance'});
@@ -125,6 +129,11 @@ async function main() {
     await probe('MIG-TC-048,MIG-TC-099','locked sales user cannot create new customer','DENY',()=>setDoc(doc(locked,'erp_customers','locked-created'),{id:'locked-created',code:'KH-LOCK',name:'Locked customer',taxId:'0100000099',entity:'MIG'}));
     await probe('MIG-TC-015,MIG-TC-098','ordinary sales staff cannot read signing secret','DENY',()=>getDoc(doc(sales,'erp_signing_secrets','mig-contract')));
     await probe('MIG-TC-042,MIG-TC-093','unverified email claimant cannot read support ticket as vendor','DENY',()=>getDoc(doc(unverifiedVendorEmail,'support_tickets','GY-9991')));
+    await probe('MIG-TC-055,MIG-TC-024','department head cannot approve their own request','DENY',()=>updateDoc(doc(departmentHead,'erp_approvals','head-self-approval'),{status:'Đã phê duyệt'}));
+    await probe('MIG-TC-056','ordinary staff cannot alter amount after approval without reopening approval','DENY',()=>updateDoc(doc(sales,'erp_approvals','already-approved'),{amount:990}));
+    await probe('MIG-TC-024,MIG-TC-055','ordinary staff cannot create already-approved payment request','DENY',()=>setDoc(doc(sales,'erp_payment_requests','qa-payrequest-1'),{id:'qa-payrequest-1',code:'DNTT-0001',requestedAmount:100,status:'APPROVED'}));
+    await probe('MIG-TC-082,MIG-TC-102','first payment with receipt code can be created','ALLOW',()=>setDoc(doc(sales,'erp_payments','qa-dup-1'),{id:'qa-dup-1',receiptCode:'PT-SAME',amount:100,status:'REQUESTED',contractId:'mig-contract'}));
+    await probe('MIG-TC-082,MIG-TC-102','second payment using same receipt code must be rejected','DENY',()=>setDoc(doc(sales,'erp_payments','qa-dup-2'),{id:'qa-dup-2',receiptCode:'PT-SAME',amount:100,status:'REQUESTED',contractId:'mig-contract'}));
 
     const summary = {
       scope:'Firebase Emulator only, fake data, not Production',
@@ -139,7 +148,7 @@ async function main() {
     writeFileSync('qa-test-results/mig125-rule-probes.json',JSON.stringify(summary,null,2)+'\n');
     console.log(`QA_SUMMARY|total=${summary.total}|passed=${summary.passed}|failed=${summary.failed}|errors=${summary.errors}`);
     if (summary.failed || summary.errors) process.exitCode = 1;
-    assert.equal(summary.total, 37, 'Test catalog changed; update QA report mapping if needed');
+    assert.equal(summary.total, 41, 'Test catalog changed; update QA report mapping if needed');
   } finally { await env.cleanup(); }
 }
 main().catch(e => { console.error('QA_FATAL:',e); process.exitCode = 1; });
