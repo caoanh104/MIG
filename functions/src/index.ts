@@ -207,17 +207,16 @@ export const grantOrderUpload = onCall({
   }
   const user = await getAuth().getUser(uid);
   const previous = user.customClaims as Record<string, unknown> | undefined;
-  const profileEntity = actor?.entity || '';
   await getAuth().setCustomUserClaims(
     uid,
     mode === 'read'
-      ? mergeOrderReadGrant(previous, profileEntity, collectionName, decision.expiresAt)
+      ? mergeOrderReadGrant(previous, record.entity, recordId, collectionName, decision.expiresAt)
       : mergeOrderUploadGrant(previous, recordId, record.entity, collectionName, decision.expiresAt)
   );
   return {
     mode,
     recordId,
-    entity: mode === 'read' ? profileEntity : record.entity,
+    entity: mode === 'read' ? record.entity : record.entity,
     collectionName,
     expiresAt: decision.expiresAt,
     storagePrefix: mode === 'upload' ? `mig-orders/${record.entity}/${recordId}/${uid}/` : '',

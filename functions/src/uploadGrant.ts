@@ -217,14 +217,22 @@ function orderBoard(input: OrderUploadGrantInput): boolean {
   return input.adminClaim ||
     input.tokenRole === 'SUPREME_ADMIN' ||
     input.role === 'SUPREME_ADMIN' ||
-    input.departmentCode === 'BAN_TONG_GIAM_DOC' ||
-    input.entity === 'ALL';
+    input.departmentCode === 'BAN_TONG_GIAM_DOC';
 }
 
-/** Đúng người được đọc collection đó trên Firestore: Ban TGĐ, kế toán cùng pháp nhân, trưởng phòng KD, phòng phụ trách, hoặc người đã ghi. */
+/** ALL chỉ khớp pháp nhân, giống actorBroad. Phòng ban và vai trò vẫn phải đúng. */
+function entityCoversRecord(input: OrderUploadGrantInput): boolean {
+  return orderBoard(input) || input.entity === 'ALL' || input.entity === input.recordEntity;
+}
+
+/**
+ * Đọc một hồ sơ: Ban TGĐ, kế toán cùng pháp nhân, trưởng phòng KD, phòng phụ trách,
+ * hoặc đúng người đã ghi hồ sơ này. Claim phát ra chỉ cho recordId này.
+ */
 export function canReadOrderFiles(input: OrderUploadGrantInput): boolean {
+  if (!entityCoversRecord(input)) return false;
   if (orderBoard(input)) return true;
-  if (!input.role || input.entity !== input.recordEntity) return false;
+  if (!input.role) return false;
   if (input.departmentCode === 'PHONG_TAI_CHINH_KE_TOAN') return true;
   if (input.role === 'DEPT_HEAD' && input.departmentCode === 'PHONG_KINH_DOANH') return true;
   const departments = ORDER_COLLECTION_DEPARTMENTS[input.collectionName] || [];
@@ -241,7 +249,8 @@ export function decideOrderUploadGrant(input: OrderUploadGrantInput): GrantDecis
   }
   if (input.lockedClaim) return deny('permission-denied', 'Tài khoản đang bị khóa.');
   if (!input.emailVerified) return deny('permission-denied', 'Email chưa được xác minh.');
-  if (input.profileStatus !== 'ACTIVE') {
+  const profileStatus = input.profileStatus ?? '';
+  if (profileStatus !== '' && profileStatus !== 'ACTIVE') {
     return deny('permission-denied', 'Tài khoản đang bị khóa hoặc chưa được kích hoạt.');
   }
   if (!input.role && !input.adminClaim && input.tokenRole !== 'SUPREME_ADMIN') {
@@ -265,8 +274,7 @@ export function decideOrderUploadGrant(input: OrderUploadGrantInput): GrantDecis
   const board = orderBoard(input);
   const deptOk = board || ORDER_COLLECTION_DEPARTMENTS[input.collectionName].includes(input.departmentCode);
   if (!deptOk) return deny('permission-denied', 'Phòng ban này không đính kèm chứng từ đơn hàng.');
-  const entityOk = board || input.entity === input.recordEntity;
-  if (!entityOk) return deny('permission-denied', 'Không đính kèm hồ sơ của pháp nhân khác.');
+  if (!entityCoversRecord(input)) return deny('permission-denied', 'Không đính kèm hồ sơ của pháp nhân khác.');
   return { ok: true, expiresAt: input.nowMs + GRANT_TTL_MS };
 }
 
@@ -310,12 +318,14 @@ export function mergeOrderUploadGrant(
 export function mergeOrderReadGrant(
   existing: Record<string, unknown> | null | undefined,
   entity: string,
+  recordId: string,
   collectionName: string,
   expiresAt: number
 ): Record<string, unknown> {
   return {
     ...withoutPermanentOrderClaim(existing),
     migOrderReadEntity: entity,
+    migOrderReadRecord: recordId,
     migOrderReadCollection: collectionName,
     migOrderReadExp: expiresAt,
   };

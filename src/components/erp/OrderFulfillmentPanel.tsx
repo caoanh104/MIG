@@ -822,10 +822,17 @@ function AttachmentList({
             type="button"
             className="font-bold text-indigo-700 underline"
             onClick={() => {
+              const popup = window.open('', '_blank', 'noopener');
               void grantOrderRead(recordId, collectionName)
                 .then(() => downloadUrlFor(file.storagePath))
-                .then((url) => window.open(url, '_blank', 'noopener'))
-                .catch((error: unknown) => onToast(error instanceof Error ? error.message : 'Không mở được tệp.', 'error'));
+                .then((url) => {
+                  if (popup) popup.location.href = url;
+                  else window.location.assign(url);
+                })
+                .catch((error: unknown) => {
+                  popup?.close();
+                  onToast(error instanceof Error ? error.message : 'Không mở được tệp.', 'error');
+                });
             }}
           >
             {file.name}

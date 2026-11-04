@@ -168,7 +168,8 @@ const orderDeny = (overrides: Partial<OrderUploadGrantInput>, code: string) => {
 };
 
 orderAllow();
-orderDeny({ profileStatus: '' }, 'permission-denied');
+orderAllow({ profileStatus: '' });
+orderAllow({ profileStatus: null });
 orderDeny({ role: '' }, 'permission-denied');
 orderDeny({ files: [] }, 'invalid-argument');
 orderAllow({ departmentCode: 'PHONG_MUA_HANG_KHO', role: 'STAFF' });
@@ -184,7 +185,6 @@ orderDeny({ collectionName: 'erp_order_shipments', departmentCode: 'KHOI_SAN_XUA
 orderDeny({ collectionName: 'erp_order_lots', departmentCode: 'PHONG_KINH_DOANH' }, 'permission-denied');
 orderDeny({ collectionName: 'erp_payments' }, 'invalid-argument');
 orderDeny({ entity: 'MVN', recordEntity: 'MIG' }, 'permission-denied');
-orderDeny({ profileStatus: null }, 'permission-denied');
 orderDeny({ profileStatus: 'PENDING' }, 'permission-denied');
 orderDeny({ files: [{ leaf: 'bienban01', contentType: 'text/plain', size: 20 }] }, 'invalid-argument');
 orderDeny({ recordId: 'ab' }, 'invalid-argument');
@@ -211,8 +211,36 @@ orderDeny({
   mode: 'read',
   files: [],
   collectionName: 'erp_order_shipments',
+  departmentCode: 'PHONG_HANH_CHINH_NHAN_SU',
+  role: 'STAFF',
+  entity: 'ALL',
+  recordEntity: 'MIG',
+}, 'permission-denied');
+orderAllow({
+  mode: 'read',
+  files: [],
+  collectionName: 'erp_order_shipments',
+  departmentCode: 'PHONG_TAI_CHINH_KE_TOAN',
+  role: 'STAFF',
+  entity: 'ALL',
+  recordEntity: 'MVN',
+  profileStatus: '',
+});
+orderDeny({
+  mode: 'read',
+  files: [],
+  collectionName: 'erp_order_shipments',
   departmentCode: 'PHONG_QA_QC',
 }, 'permission-denied');
+orderAllow({
+  mode: 'read',
+  files: [],
+  collectionName: 'erp_order_shipments',
+  departmentCode: 'BAN_TONG_GIAM_DOC',
+  role: 'DEPT_HEAD',
+  entity: 'ALL',
+  recordEntity: 'MVN',
+});
 orderAllow({
   mode: 'read',
   files: [],
@@ -233,8 +261,9 @@ assert.equal(orderClaims.migUploadOrderEntity, 'MIG');
 assert.equal(orderClaims.migUploadOrderCollection, 'erp_order_shipments');
 assert.equal(orderClaims.migOrderEntity, undefined);
 assert.equal(orderClaims.migStaff, true);
-const readClaims = mergeOrderReadGrant(orderClaims, 'MIG', 'erp_order_shipments', NOW + ORDER_READ_TTL_MS);
-assert.equal(readClaims.migOrderReadEntity, 'MIG');
+const readClaims = mergeOrderReadGrant(orderClaims, 'MVN', 'ship-mvn-1', 'erp_order_shipments', NOW + ORDER_READ_TTL_MS);
+assert.equal(readClaims.migOrderReadEntity, 'MVN');
+assert.equal(readClaims.migOrderReadRecord, 'ship-mvn-1');
 assert.equal(readClaims.migOrderReadCollection, 'erp_order_shipments');
 assert.equal(readClaims.migOrderReadExp, NOW + ORDER_READ_TTL_MS);
 assert.equal(readClaims.migOrderEntity, undefined);

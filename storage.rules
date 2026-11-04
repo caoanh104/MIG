@@ -108,12 +108,10 @@ service firebase.storage {
         'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
       ];
     }
-    function orderReadGrantOk(entity) {
+    function orderReadGrantOk(entity, recordId) {
       return request.auth.token.get('migOrderReadExp', 0) > request.time.toMillis() &&
-        (
-          request.auth.token.get('migOrderReadEntity', '') == entity ||
-          request.auth.token.get('migOrderReadEntity', '') == 'ALL'
-        ) &&
+        request.auth.token.get('migOrderReadEntity', '') == entity &&
+        request.auth.token.get('migOrderReadRecord', '') == recordId &&
         request.auth.token.get('migOrderReadCollection', '') == resource.metadata.get('collection', '');
     }
     function orderPrivileged() {
@@ -140,7 +138,7 @@ service firebase.storage {
         uid == request.auth.uid ||
         resource.metadata.get('uploaderUid', '') == request.auth.uid ||
         orderPrivileged() ||
-        orderReadGrantOk(entity)
+        orderReadGrantOk(entity, recordId)
       );
       allow list: if orderEntityOk(entity) && signedIn() && notLocked() && emailVerified() && orderPrivileged();
       allow create: if signedIn() &&

@@ -2314,7 +2314,8 @@ service cloud.firestore {
     }
 
     // Giữ số lượng khi lô đã trỏ tới một lô hàng.
-    // Nhả giữ khi lô hàng chưa tồn tại hoặc đã hủy. exists + get chỉ chạy ở nhánh nhả. Hồ sơ email: tối đa 5.
+    // Nhả giữ khi lô hàng chưa tồn tại hoặc đã hủy. exists + get chỉ chạy ở nhánh nhả.
+    // Hồ sơ email nhả giữ và đồng thời đổi NCR: 3 (hồ sơ) + exists + get lô hàng + get NCR = 6.
     function lotQuantityLockOk() {
       let linked = existing().get('linkedShipmentId', '');
       let nextLink = incoming().linkedShipmentId;
