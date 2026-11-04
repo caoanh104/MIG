@@ -70,3 +70,14 @@ Nhưng [PR #36](https://github.com/caoanh104/MIG/pull/36) vẫn **đang mở** v
 5. Bộ 125 test case ban đầu **chưa được nghiệm thu E2E**; kết quả probes trên chỉ xác minh một phần quyền và hàm nghiệp vụ. Cần UAT các phân hệ tài chính, sản xuất, hợp đồng, kho, bảo hành trên staging.
 
 **Release recommendation:** **No-Go đối với tính toàn vẹn quyền tải tệp trên main hiện tại**; PR #35 có bằng chứng đủ tốt để đề xuất code review tiếp, không tự động gộp. PR #36 cần xử lý riêng. Không thay đổi main hoặc Production trong lượt rà soát QA này.
+
+## 7. QA bổ sung trên PR #36 mới nhất — xác nhận lỗi P0 ngưỡng tùy chỉnh
+
+Sau khi báo cáo này được lập, PR #36 chuyển sang commit `8d5a7642defe0d6ea61064cdeea2ec3b8efadef5`, đã bổ sung lọc tài khoản LOCKED và kiểm ngưỡng. Tôi chạy lại bằng phép thử **tạo mới đơn 150M theo tuyến Ban TGĐ khi ngưỡng pháp nhân hạ xuống 100M**:
+- Thao tác chỉnh `erp_settings` xuống **100.000.000 VND**: PASS.
+- Client `routeForAmount` đúng khi chỉ đến Ban TGĐ ở 150M > 100M.
+- `setDoc` tạo mới tờ trình với `routeTo='BAN_TONG_GIAM_DOC'`: **PERMISSION_DENIED (FAIL)**. Tuyến trưởng phòng cũng bị từ chối ở cùng số tiền.
+- **Nguyên nhân xác nhận trong mã:** `migSalesCreateOk()` vẫn dùng mốc tĩnh `amount < 200000000` để quyết định tuyến, trong khi `lowRouteWithinSettings()` áp cấu hình chỉ với tuyến trưởng phòng.
+- Bằng chứng: [QA PR #39](https://github.com/caoanh104/MIG/pull/39), [CI run 41784452762](https://github.com/caoanh104/MIG/actions/runs/41784452762), [Issue #40 bàn giao Grok](https://github.com/caoanh104/MIG/issues/40).
+
+**Không chấp thuận merge PR #36 trước khi** Grok bổ sung test ALLOW/DENY cho threshold=100M / 200M / 300M và cả hai tuyến, cùng kiểm trần quyền get/exists ở Staging. Chưa thử Production và không sửa `main`.
