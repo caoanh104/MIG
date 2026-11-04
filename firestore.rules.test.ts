@@ -1745,7 +1745,7 @@ async function main() {
     })
   );
   await expectAllow(
-    'legacy price sheet below the threshold uses the department route',
+    'without a settings document, 199999999 uses the department route',
     setDoc(doc(staff, 'erp_approvals', 'apr-old-price-low'), {
       ...lowFeas,
       id: 'apr-old-price-low',
@@ -1782,7 +1782,7 @@ async function main() {
     })
   );
   await expectDeny(
-    'new product at threshold cannot use the department route',
+    'without a settings document, 200000000 cannot use the department route',
     setDoc(doc(staff, 'erp_approvals', 'apr-high-bad'), {
       ...lowFeas,
       id: 'apr-high-bad',
@@ -1791,7 +1791,7 @@ async function main() {
     })
   );
   await expectAllow(
-    'new product at threshold goes to the board',
+    'without a settings document, 200000000 goes to the board',
     setDoc(doc(staff, 'erp_approvals', 'apr-high'), {
       ...lowFeas,
       id: 'apr-high',
@@ -1976,13 +1976,13 @@ async function main() {
   const price150 = {
     ...lowFeas,
     kind: 'PRICE_SHEET',
-    amountVnd: 150000000,
+    amountVnd: 149000000,
     sellingTotal: 140000000,
     routeTo: 'TRUONG_PHONG_KD',
     priceLines: [{ id: '1', description: 'Linh kien', quantity: 1, costUnit: 80000000, sellUnit: 140000000 }],
   };
   await expectAllow(
-    'uid-keyed board covers a 150M price sheet',
+    'uid-keyed board covers a department-routed price sheet',
     setDoc(doc(staff, 'erp_approvals', 'apr-price-uid'), { ...price150, id: 'apr-price-uid' }).then(() =>
       updateDoc(doc(executive, 'erp_approvals', 'apr-price-uid'), {
         status: 'Đã phê duyệt',
@@ -2221,6 +2221,61 @@ async function main() {
       amountVnd: 90000000,
       orderType: 'SAN_PHAM_MOI',
       routeTo: 'TRUONG_PHONG_KD',
+    })
+  );
+  await expectDeny(
+    'exactly 100M cannot use the department route when the saved threshold is 100M',
+    setDoc(doc(staff, 'erp_approvals', 'apr-exact-100-dept'), {
+      ...lowFeas,
+      id: 'apr-exact-100-dept',
+      amountVnd: 100000000,
+      routeTo: 'TRUONG_PHONG_KD',
+    })
+  );
+  await expectAllow(
+    'exactly 100M goes to the board when the saved threshold is 100M',
+    setDoc(doc(staff, 'erp_approvals', 'apr-exact-100-board'), {
+      ...lowFeas,
+      id: 'apr-exact-100-board',
+      amountVnd: 100000000,
+      routeTo: 'BAN_TONG_GIAM_DOC',
+    })
+  );
+  await expectAllow(
+    '150M goes to the board when the saved threshold is 100M',
+    setDoc(doc(staff, 'erp_approvals', 'apr-150-board'), {
+      ...lowFeas,
+      id: 'apr-150-board',
+      kind: 'PRICE_SHEET',
+      amountVnd: 150000000,
+      sellingTotal: 140000000,
+      routeTo: 'BAN_TONG_GIAM_DOC',
+      priceLines: [{ id: '1', description: 'Linh kien', quantity: 1, costUnit: 80000000, sellUnit: 140000000 }],
+    })
+  );
+  await expectAllow(
+    'board raises the MIG threshold to 300M',
+    updateDoc(doc(executive, 'erp_settings', 'sales-approval-MIG'), { amountThresholdVnd: 300000000 })
+  );
+  await expectAllow(
+    '250M uses the department route when the saved threshold is 300M',
+    setDoc(doc(staff, 'erp_approvals', 'apr-250-dept'), {
+      ...lowFeas,
+      id: 'apr-250-dept',
+      kind: 'PRICE_SHEET',
+      amountVnd: 250000000,
+      sellingTotal: 200000000,
+      routeTo: 'TRUONG_PHONG_KD',
+      priceLines: [{ id: '1', description: 'Linh kien', quantity: 1, costUnit: 100000000, sellUnit: 200000000 }],
+    })
+  );
+  await expectDeny(
+    '250M cannot use the board route when the saved threshold is 300M',
+    setDoc(doc(staff, 'erp_approvals', 'apr-250-board'), {
+      ...lowFeas,
+      id: 'apr-250-board',
+      amountVnd: 250000000,
+      routeTo: 'BAN_TONG_GIAM_DOC',
     })
   );
 

@@ -836,15 +836,14 @@ service cloud.firestore {
       return linked && uidDataMayFile(get(/databases/$(database)/documents/erp_users/$(profileId)).data);
     }
 
-    // Tuyến trưởng phòng: không có erp_settings, hoặc ngưỡng đã lưu >= số tiền.
-    // exists + get một tài liệu. Mọi loại đơn, kể cả sản phẩm cũ, đều theo ngưỡng.
-    function lowRouteWithinSettings() {
+    // Ngưỡng amountThresholdVnd đã lưu. Chưa có tài liệu thì 200_000_000.
+    // exists, và get khi tài liệu có — một lần, dùng cho cả hai tuyến.
+    function salesCreateThreshold() {
       let entity = incoming().get('entity', 'MIG');
       let docId = entity == 'MVN' ? 'sales-approval-MVN' : entity == 'MSG' ? 'sales-approval-MSG' : 'sales-approval-MIG';
       let path = /databases/$(database)/documents/erp_settings/$(docId);
       let present = exists(path);
-      return !present ||
-        get(path).data.get('amountThresholdVnd', 200000000) >= incoming().get('amountVnd', 0);
+      return present ? get(path).data.get('amountThresholdVnd', 200000000) : 200000000;
     }
 
     function salesCreateFieldsOk(docId) {
@@ -859,11 +858,10 @@ service cloud.firestore {
         incoming().keys().size() <= 80;
     }
 
-    // Mốc 200_000_000 vẫn chọn tuyến khi chưa có tài liệu ngưỡng.
-    // Nếu đã lưu ngưỡng thấp hơn, tuyến phòng bị từ chối khi số tiền vượt ngưỡng đó.
+    // Dưới ngưỡng đã lưu: TRUONG_PHONG_KD. Từ ngưỡng trở lên: BAN_TONG_GIAM_DOC.
     function migSalesCreateOk() {
       let amount = incoming().get('amountVnd', 0);
-      let low = amount < 200000000;
+      let low = amount < salesCreateThreshold();
       let selling = incoming().get('sellingTotal', 0);
       let routeOk = low
         ? incoming().get('routeTo', '') == 'TRUONG_PHONG_KD'
@@ -872,7 +870,6 @@ service cloud.firestore {
         amount > 0 &&
         (selling == 0 || amount >= selling) &&
         routeOk &&
-        (incoming().get('routeTo', '') != 'TRUONG_PHONG_KD' || lowRouteWithinSettings()) &&
         (uidMayFileSales() || emailMayFileSales());
     }
 
