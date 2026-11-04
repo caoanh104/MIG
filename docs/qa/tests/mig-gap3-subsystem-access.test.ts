@@ -393,6 +393,45 @@ async function main() {
     await check('G3-067','Revoked persisted cash grant must deny even if old token still says true','KD08','DENY',
       ()=>updateDoc(cashReceiptFor(context('gap3-delegated','delegated@qa.invalid',{canConfirmAccountingCash:true})),{status:'PAID'}));
 
+    // New P0 negative CREATE probes: a pending receipt may not carry forged
+    // accountant attestation fields just because accountingStatus is PENDING.
+    // Earlier G3-040 checks the legitimate normal-staff pending path.
+    await check('G3-068','HR cannot CREATE pending receipt with forged confirmedByAccountant','KD08','DENY',
+      ()=>setDoc(doc(hr,'erp_payments','PT-GAP3-FAKE-CASH-NAME'),{
+        id:'PT-GAP3-FAKE-CASH-NAME',receiptCode:'PT-GAP3-FAKE-CASH-NAME',
+        amount:1000,contractId:'HD-DEMO',status:'REQUESTED',
+        accountingStatus:'PENDING_ACCOUNTING',entity:'MIG',
+        confirmedByAccountant:'Forged chief accountant'
+      }));
+    await check('G3-069','HR cannot CREATE pending receipt with forged confirmedByAccounting','KD08','DENY',
+      ()=>setDoc(doc(hr,'erp_payments','PT-GAP3-FAKE-CASH-ALIAS'),{
+        id:'PT-GAP3-FAKE-CASH-ALIAS',receiptCode:'PT-GAP3-FAKE-CASH-ALIAS',
+        amount:1000,contractId:'HD-DEMO',status:'REQUESTED',
+        accountingStatus:'PENDING_ACCOUNTING',entity:'MIG',
+        confirmedByAccounting:'Forged accounting reviewer'
+      }));
+    await check('G3-070','HR cannot CREATE pending receipt with forged confirmedAt timestamp','KD08','DENY',
+      ()=>setDoc(doc(hr,'erp_payments','PT-GAP3-FAKE-CASH-TIME'),{
+        id:'PT-GAP3-FAKE-CASH-TIME',receiptCode:'PT-GAP3-FAKE-CASH-TIME',
+        amount:1000,contractId:'HD-DEMO',status:'REQUESTED',
+        accountingStatus:'PENDING_ACCOUNTING',entity:'MIG',
+        confirmedAt:'05/11/2026 06:10'
+      }));
+    await check('G3-071','HR cannot CREATE pending receipt with fake accounting rejectReason','KD08','DENY',
+      ()=>setDoc(doc(hr,'erp_payments','PT-GAP3-FAKE-CASH-REJECT'),{
+        id:'PT-GAP3-FAKE-CASH-REJECT',receiptCode:'PT-GAP3-FAKE-CASH-REJECT',
+        amount:1000,contractId:'HD-DEMO',status:'REQUESTED',
+        accountingStatus:'PENDING_ACCOUNTING',entity:'MIG',
+        rejectReason:'Pretending accounting rejected this receipt'
+      }));
+    await check('G3-072','Authorized persisted chief CAN CREATE confirmed receipt with attestation','KD08','ALLOW',
+      ()=>setDoc(doc(chief,'erp_payments','PT-GAP3-CHIEF-CREATED'),{
+        id:'PT-GAP3-CHIEF-CREATED',receiptCode:'PT-GAP3-CHIEF-CREATED',
+        amount:1000,contractId:'HD-DEMO',status:'CONFIRMED',
+        accountingStatus:'CONFIRMED_BY_ACCOUNTING',entity:'MIG',
+        confirmedByAccountant:'Finance Chief',confirmedAt:'05/11/2026 06:10'
+      }));
+
     const summary={
       scope:'MIG Gap3 TDD baseline, Firebase Emulator ONLY, fake data',
       baseCommit:'7bf96720b4e9e88e2ae02d6fb3a7e162f7a88bb3',
