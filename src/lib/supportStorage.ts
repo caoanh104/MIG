@@ -1,5 +1,6 @@
 import { getStorage, connectStorageEmulator, ref, uploadBytesResumable, getDownloadURL, type FirebaseStorage } from 'firebase/storage';
-import { firebaseApp } from './firebase';
+import { auth, firebaseApp } from './firebase';
+import { buildSupportStoragePath } from '../support/attachmentAccess';
 import { contentTypeForUpload, isAllowedSupportFile } from '../support/captureSupport';
 
 const DEFAULT_SUPPORT_BUCKET = 'mig-enterprise-support';
@@ -63,9 +64,8 @@ export async function compressImageFile(file: File): Promise<File> {
   return new File([blob], `${base}.webp`, { type: 'image/webp' });
 }
 
-export function storagePath(ticketId: string, fileId: string, fileName: string): string {
-  const safeName = fileName.replace(/[^A-Za-z0-9._-]+/g, '_').slice(0, 80);
-  return `mig-support/${ticketId}/${fileId}-${safeName}`;
+export function storagePath(ticketId: string, uid: string, fileId: string, fileName: string): string {
+  return buildSupportStoragePath(ticketId, uid, fileId, fileName);
 }
 
 export async function uploadSupportFile(params: {
@@ -73,24 +73,29 @@ export async function uploadSupportFile(params: {
   fileId: string;
   file: File;
   uploaderUid: string;
+  alreadyPrepared?: boolean;
   onProgress?: (ratio: number) => void;
 }): Promise<{ storagePath: string; contentType: string; size: number; name: string }> {
   const storage = getSupportStorage();
   if (!storage) {
     throw new Error('Chưa cấu hình bucket lưu tệp. Phiếu vẫn gửi được, nhưng chưa đính kèm file.');
   }
-  const prepared = await compressImageFile(params.file);
+  const uid = auth.currentUser?.uid || '';
+  if (!uid || (params.uploaderUid && params.uploaderUid !== uid)) {
+    throw new Error('Phiên đăng nhập chưa sẵn sàng. Hãy đăng nhập lại rồi gửi phiếu.');
+  }
+  const prepared = params.alreadyPrepared ? params.file : await compressImageFile(params.file);
   if (prepared.size > MAX_ATTACHMENT_BYTES) {
     throw new Error('Tệp vượt quá 100 MB.');
   }
-  const path = storagePath(params.ticketId, params.fileId, prepared.name);
+  const path = storagePath(params.ticketId, uid, params.fileId, prepared.name);
   const fileRef = ref(storage, path);
   const contentType = contentTypeForUpload(prepared);
   await new Promise<void>((resolve, reject) => {
     const task = uploadBytesResumable(fileRef, prepared, {
       contentType,
       customMetadata: {
-        uploaderUid: params.uploaderUid,
+        uploaderUid: uid,
         ticketId: params.ticketId,
       },
     });

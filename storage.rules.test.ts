@@ -1,7 +1,8 @@
 /**
  * Chạy: npm run test:rules
  * Storage rules không gọi firestore.get/exists (MIG dùng CSDL Firestore có tên).
- * Quyền dựa trên đăng nhập, claim và metadata uploaderUid/ticketId.
+ * Create cần claim migUploadTicket do grantSupportUpload cấp, đúng uid, email đã xác minh
+ * hoặc support/admin, và metadata uploaderUid/ticketId.
  */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -10,8 +11,10 @@ import { initializeTestEnvironment, type RulesTestEnvironment } from '@firebase/
 const BUCKET = 'gs://mig-enterprise-support';
 const MAX_BYTES = 100 * 1024 * 1024;
 const TICKET = 'GY-0042';
-const OWN_FILE = `mig-support/${TICKET}/file12345678`;
 const UPLOADER = 'uploader-1';
+const at = (uid: string, ticketId: string, fileId: string) => `mig-support/${ticketId}/${uid}/${fileId}`;
+const OWN_FILE = at(UPLOADER, TICKET, 'file12345678');
+const LEGACY_FILE = `mig-support/${TICKET}/legacyfile1`;
 
 const ALLOWED_TYPES = [
   'image/png',
@@ -35,6 +38,9 @@ async function main() {
   const rulesSource = readFileSync('storage.rules', 'utf8');
   assert.doesNotMatch(rulesSource, /firestore\s*\.\s*get\s*\(/);
   assert.doesNotMatch(rulesSource, /firestore\s*\.\s*exists\s*\(/);
+  assert.match(rulesSource, /migUploadTicket/);
+  assert.match(rulesSource, /email_verified/);
+  assert.match(rulesSource, /uid == request\.auth\.uid/);
 
   const testEnv: RulesTestEnvironment = await initializeTestEnvironment({
     projectId: 'demo-mig-rules',
@@ -70,12 +76,15 @@ async function main() {
     }
   };
 
-  const storage = (uid: string, claims: Record<string, unknown> = {}) =>
+  const storageFor = (uid: string, ticketId: string, claims: Record<string, unknown> = {}) =>
     testEnv.authenticatedContext(uid, {
       email: `${uid}@qa.invalid`,
       email_verified: true,
+      migUploadTicket: ticketId,
+      migUploadExp: Date.now() + 15 * 60 * 1000,
       ...claims,
     }).storage(BUCKET);
+  const storage = (uid: string, claims: Record<string, unknown> = {}) => storageFor(uid, TICKET, claims);
 
   try {
     await testEnv.clearStorage();
@@ -122,69 +131,69 @@ async function main() {
     );
     await expectDeny(
       'nested path under a ticket is denied',
-      uploader.ref(`mig-support/${TICKET}/file123456/extra.png`).putString('x', 'raw', uploadMeta(UPLOADER, TICKET))
+      uploader.ref(`mig-support/${TICKET}/${UPLOADER}/file123456/extra.png`).putString('x', 'raw', uploadMeta(UPLOADER, TICKET))
     );
     await expectDeny(
       'disallowed content type is denied',
-      uploader.ref(`mig-support/${TICKET}/plain12345`).putString('no', 'raw', uploadMeta(UPLOADER, TICKET, 'text/plain'))
+      uploader.ref(`mig-support/${TICKET}/${UPLOADER}/plain12345`).putString('no', 'raw', uploadMeta(UPLOADER, TICKET, 'text/plain'))
     );
     await expectDeny(
       'image/jpg is not an allowed type',
-      uploader.ref(`mig-support/${TICKET}/jpgalias1`).putString('no', 'raw', uploadMeta(UPLOADER, TICKET, 'image/jpg'))
+      uploader.ref(`mig-support/${TICKET}/${UPLOADER}/jpgalias1`).putString('no', 'raw', uploadMeta(UPLOADER, TICKET, 'image/jpg'))
     );
     await expectDeny(
       'missing content type is denied',
-      uploader.ref(`mig-support/${TICKET}/notype1234`).putString('no', 'raw', {
+      uploader.ref(`mig-support/${TICKET}/${UPLOADER}/notype1234`).putString('no', 'raw', {
         customMetadata: { uploaderUid: UPLOADER, ticketId: TICKET },
       })
     );
     await expectDeny(
       'other staff cannot spoof uploaderUid',
-      other.ref(`mig-support/${TICKET}/spoof123456`).putString('x', 'raw', uploadMeta(UPLOADER, TICKET))
+      other.ref(`mig-support/${TICKET}/${UPLOADER}/spoof123456`).putString('x', 'raw', uploadMeta(UPLOADER, TICKET))
     );
     await expectDeny(
       'ticketId metadata must match the path segment',
-      uploader.ref(`mig-support/${TICKET}/mismatch12`).putString('x', 'raw', uploadMeta(UPLOADER, 'GY-0001'))
+      uploader.ref(`mig-support/${TICKET}/${UPLOADER}/mismatch12`).putString('x', 'raw', uploadMeta(UPLOADER, 'GY-0001'))
     );
     await expectDeny(
       'missing uploader metadata is denied',
-      uploader.ref(`mig-support/${TICKET}/nometa1234`).putString('x', 'raw', { contentType: 'image/png' })
+      uploader.ref(`mig-support/${TICKET}/${UPLOADER}/nometa1234`).putString('x', 'raw', { contentType: 'image/png' })
     );
     await expectDeny(
       'ticket id shorter than 4 digits is denied',
-      uploader.ref('mig-support/GY-123/shortid123').putString('x', 'raw', uploadMeta(UPLOADER, 'GY-123'))
+      storageFor(UPLOADER, 'GY-123').ref(at(UPLOADER, 'GY-123', 'shortid123')).putString('x', 'raw', uploadMeta(UPLOADER, 'GY-123'))
     );
     await expectDeny(
       'ticket id longer than 8 digits is denied',
-      uploader.ref('mig-support/GY-123456789/longid1234').putString('x', 'raw', uploadMeta(UPLOADER, 'GY-123456789'))
+      storageFor(UPLOADER, 'GY-123456789').ref(at(UPLOADER, 'GY-123456789', 'longid1234')).putString('x', 'raw', uploadMeta(UPLOADER, 'GY-123456789'))
     );
     await expectDeny(
       'non GY ticket id is denied',
-      uploader.ref('mig-support/XX-0001/badticket1').putString('x', 'raw', uploadMeta(UPLOADER, 'XX-0001'))
+      storageFor(UPLOADER, 'XX-0001').ref(at(UPLOADER, 'XX-0001', 'badticket1')).putString('x', 'raw', uploadMeta(UPLOADER, 'XX-0001'))
     );
     await expectDeny(
       'file id shorter than 8 characters is denied',
-      uploader.ref(`mig-support/${TICKET}/abc1234`).putString('x', 'raw', uploadMeta(UPLOADER, TICKET))
+      uploader.ref(`mig-support/${TICKET}/${UPLOADER}/abc1234`).putString('x', 'raw', uploadMeta(UPLOADER, TICKET))
     );
     await expectDeny(
       'file id longer than 160 characters is denied',
-      uploader.ref(`mig-support/${TICKET}/${'a'.repeat(161)}`).putString('x', 'raw', uploadMeta(UPLOADER, TICKET))
+      uploader.ref(`mig-support/${TICKET}/${UPLOADER}/${'a'.repeat(161)}`).putString('x', 'raw', uploadMeta(UPLOADER, TICKET))
     );
     await expectDeny(
       'file id with invalid characters is denied',
-      uploader.ref(`mig-support/${TICKET}/file 1234`).putString('x', 'raw', uploadMeta(UPLOADER, TICKET))
+      uploader.ref(`mig-support/${TICKET}/${UPLOADER}/file 1234`).putString('x', 'raw', uploadMeta(UPLOADER, TICKET))
     );
     await expectDeny(
       'empty file is denied',
-      uploader.ref(`mig-support/${TICKET}/emptyfile1`).put(new Uint8Array(0), uploadMeta(UPLOADER, TICKET))
+      uploader.ref(`mig-support/${TICKET}/${UPLOADER}/emptyfile1`).put(new Uint8Array(0), uploadMeta(UPLOADER, TICKET))
     );
     await expectDeny(
       'file of 100MB is denied',
-      uploader.ref(`mig-support/${TICKET}/toobigfile1`).put(new Uint8Array(MAX_BYTES), uploadMeta(UPLOADER, TICKET))
+      uploader.ref(`mig-support/${TICKET}/${UPLOADER}/toobigfile1`).put(new Uint8Array(MAX_BYTES), uploadMeta(UPLOADER, TICKET))
     );
     await expectDeny(
       'locked claim cannot create',
-      lockedUploader.ref(`mig-support/${TICKET}/lockedfile1`).putString('x', 'raw', uploadMeta(UPLOADER, TICKET))
+      lockedUploader.ref(`mig-support/${TICKET}/${UPLOADER}/lockedfile1`).putString('x', 'raw', uploadMeta(UPLOADER, TICKET))
     );
 
     await expectAllow(
@@ -195,30 +204,79 @@ async function main() {
       const fileId = `type${index}ok`.padEnd(8, 'x');
       await expectAllow(
         `uploader can create ${contentType}`,
-        uploader.ref(`mig-support/${TICKET}/${fileId}`).putString('a', 'raw', uploadMeta(UPLOADER, TICKET, contentType))
+        uploader.ref(`mig-support/${TICKET}/${UPLOADER}/${fileId}`).putString('a', 'raw', uploadMeta(UPLOADER, TICKET, contentType))
       );
     }
     await expectAllow(
       'ticket id of 8 digits is allowed',
-      uploader.ref('mig-support/GY-12345678/eight12345').putString('a', 'raw', uploadMeta(UPLOADER, 'GY-12345678'))
+      storageFor(UPLOADER, 'GY-12345678').ref(at(UPLOADER, 'GY-12345678', 'eight12345')).putString('a', 'raw', uploadMeta(UPLOADER, 'GY-12345678'))
     );
     await expectAllow(
       'ticket id of 4 digits is allowed',
-      uploader.ref('mig-support/GY-0001/four12345').putString('a', 'raw', uploadMeta(UPLOADER, 'GY-0001'))
+      storageFor(UPLOADER, 'GY-0001').ref(at(UPLOADER, 'GY-0001', 'four12345')).putString('a', 'raw', uploadMeta(UPLOADER, 'GY-0001'))
     );
     await expectAllow(
       'file id of 160 characters is allowed',
-      uploader.ref(`mig-support/${TICKET}/${'b'.repeat(160)}`).putString('a', 'raw', uploadMeta(UPLOADER, TICKET))
+      uploader.ref(`mig-support/${TICKET}/${UPLOADER}/${'b'.repeat(160)}`).putString('a', 'raw', uploadMeta(UPLOADER, TICKET))
     );
     await expectAllow(
-      'other staff can create with their own uploaderUid',
-      other.ref(`mig-support/${TICKET}/otherfile1`).putString('a', 'raw', uploadMeta('other-staff', TICKET))
+      'staff with a grant can create inside their own uid folder',
+      other.ref(at('other-staff', TICKET, 'otherfile1')).putString('a', 'raw', uploadMeta('other-staff', TICKET))
+    );
+    await expectDeny(
+      'staff cannot create inside another uid folder',
+      other.ref(at(UPLOADER, TICKET, 'outsiderfile1')).putString('a', 'raw', uploadMeta('other-staff', TICKET))
+    );
+    await expectDeny(
+      'verified user without an upload grant cannot create',
+      testEnv.authenticatedContext('nogrant-1', {
+        email: 'nogrant-1@qa.invalid',
+        email_verified: true,
+      }).storage(BUCKET).ref(at('nogrant-1', TICKET, 'nogrant123')).putString('a', 'raw', uploadMeta('nogrant-1', TICKET))
+    );
+    await expectDeny(
+      'expired upload grant cannot create',
+      storage(UPLOADER, { migUploadExp: Date.now() - 60_000 }).ref(at(UPLOADER, TICKET, 'expired123')).putString('a', 'raw', uploadMeta(UPLOADER, TICKET))
+    );
+    await expectDeny(
+      'grant for another ticket cannot create a fake ticket file',
+      uploader.ref(at(UPLOADER, 'GY-98765432', 'fakefile100')).putString('a', 'raw', uploadMeta(UPLOADER, 'GY-98765432'))
+    );
+    await expectDeny(
+      'unverified user cannot create even with a grant',
+      testEnv.authenticatedContext('unverified-grant', {
+        email: 'unverified-grant@qa.invalid',
+        email_verified: false,
+        migUploadTicket: TICKET,
+        migUploadExp: Date.now() + 15 * 60 * 1000,
+      }).storage(BUCKET).ref(at('unverified-grant', TICKET, 'unverified1')).putString('a', 'raw', uploadMeta('unverified-grant', TICKET))
+    );
+    await expectAllow(
+      'support claim can create without email_verified when a grant exists',
+      testEnv.authenticatedContext('support-unverified', {
+        email: 'support-unverified@qa.invalid',
+        email_verified: false,
+        support: true,
+        migUploadTicket: TICKET,
+        migUploadExp: Date.now() + 15 * 60 * 1000,
+      }).storage(BUCKET).ref(at('support-unverified', TICKET, 'supportok1')).putString('a', 'raw', uploadMeta('support-unverified', TICKET))
+    );
+    await expectDeny(
+      'legacy two-segment path cannot be created',
+      uploader.ref(LEGACY_FILE).putString('a', 'raw', uploadMeta(UPLOADER, TICKET))
     );
 
     const ownMeta = await uploader.ref(OWN_FILE).getMetadata();
     assert.equal(ownMeta.customMetadata?.uploaderUid, UPLOADER);
     assert.equal(ownMeta.customMetadata?.ticketId, TICKET);
     await expectAllow('uploader can read own file', uploader.ref(OWN_FILE).getMetadata());
+
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      await context.storage(BUCKET).ref(LEGACY_FILE).putString('legacy', 'raw', uploadMeta(UPLOADER, TICKET));
+    });
+    await expectAllow('uploader can read a legacy two-segment file', uploader.ref(LEGACY_FILE).getMetadata());
+    await expectDeny('other staff cannot read a legacy file they did not upload', other.ref(LEGACY_FILE).getMetadata());
+    await expectDeny('legacy file metadata cannot be updated', uploader.ref(LEGACY_FILE).updateMetadata({ contentType: 'image/jpeg' }));
 
     await expectDeny('other staff cannot read a file they did not upload', other.ref(OWN_FILE).getMetadata());
     await expectDeny('dept head of another department cannot read', otherDept.ref(OWN_FILE).getMetadata());

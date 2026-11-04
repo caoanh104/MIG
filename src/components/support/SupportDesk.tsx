@@ -58,14 +58,18 @@ import {
   isAllowedAttachment,
   startDisplayRecording,
   uploadSupportFile,
+  compressImageFile,
 } from '../../lib/supportStorage';
 import {
   FILE_INPUT_ACCEPT,
   MOBILE_CAPTURE_HINT,
   canOfferDisplayCapture,
+  contentTypeForUpload,
   currentCaptureEnvironment,
   mapCaptureError,
 } from '../../support/captureSupport';
+import { supportFileLeaf, unthreadedTicketAttachments, visibleMessageAttachments } from '../../support/attachmentAccess';
+import { grantSupportUpload } from '../../lib/supportUploadGrant';
 
 interface PendingFile {
   id: string;
@@ -352,6 +356,7 @@ function Composer({ onCreated, onError }: { onCreated: (ticket: SupportTicket) =
     }
     setBusy(true);
     onError('');
+    let createdCode = '';
     try {
       const ticket = await createSupportTicket({
         ...draft,
@@ -363,25 +368,50 @@ function Composer({ onCreated, onError }: { onCreated: (ticket: SupportTicket) =
         reporterRole: currentUser.role,
         reporterKind: draft.reporterKind,
       });
+      createdCode = ticket.code;
       if (files.length > 0) {
-        const attachments: SupportAttachment[] = [];
+        const uid = auth.currentUser?.uid || '';
+        if (!uid) throw new Error('Phiên đăng nhập chưa sẵn sàng. Hãy đăng nhập lại rồi gửi phiếu.');
+        const prepared = [];
         for (const item of files) {
-          const uploaded = await uploadSupportFile({
-            ticketId: ticket.id,
-            fileId: item.id,
-            file: item.file,
-            uploaderUid: currentUser.id,
-            onProgress: (ratio) => {
-              setFiles((prev) => prev.map((row) => (row.id === item.id ? { ...row, progress: ratio } : row)));
-            },
-          });
-          attachments.push({
-            id: item.id,
-            name: uploaded.name,
-            contentType: uploaded.contentType,
-            size: uploaded.size,
-            storagePath: uploaded.storagePath,
-          });
+          const file = await compressImageFile(item.file);
+          if (file.size > MAX_ATTACHMENT_BYTES) throw new Error('Tệp vượt quá 100 MB.');
+          prepared.push({ item, file, leaf: supportFileLeaf(item.id, file.name) });
+        }
+        await grantSupportUpload(
+          ticket.id,
+          prepared.map((row) => ({
+            leaf: row.leaf,
+            contentType: contentTypeForUpload(row.file),
+            size: row.file.size,
+          }))
+        );
+        const attachments: SupportAttachment[] = [];
+        try {
+          for (const row of prepared) {
+            const uploaded = await uploadSupportFile({
+              ticketId: ticket.id,
+              fileId: row.item.id,
+              file: row.file,
+              uploaderUid: uid,
+              alreadyPrepared: true,
+              onProgress: (ratio) => {
+                setFiles((prev) => prev.map((entry) => (entry.id === row.item.id ? { ...entry, progress: ratio } : entry)));
+              },
+            });
+            attachments.push({
+              id: row.item.id,
+              name: uploaded.name,
+              contentType: uploaded.contentType,
+              size: uploaded.size,
+              storagePath: uploaded.storagePath,
+            });
+          }
+        } catch (uploadError) {
+          if (attachments.length > 0) {
+            await addReporterMessage(ticket, 'Tệp đính kèm khi gửi phiếu.', attachments).catch(() => undefined);
+          }
+          throw uploadError;
         }
         await addReporterMessage(ticket, 'Tệp đính kèm khi gửi phiếu.', attachments);
       }
@@ -390,10 +420,9 @@ function Composer({ onCreated, onError }: { onCreated: (ticket: SupportTicket) =
       onCreated(ticket);
     } catch (err) {
       const raw = err instanceof Error ? err.message : '';
-      const friendly = raw.startsWith('Tệp vượt') || raw.startsWith('Chưa cấu hình') || raw.startsWith('Nhập ') || raw.startsWith('Với ') || raw.startsWith('Phiên ')
-        ? raw
-        : 'Không gửi được phiếu hoặc tệp đính kèm. Hãy thử lại.';
-      onError(friendly);
+      const prefix = createdCode ? `Đã tạo phiếu ${createdCode}. ` : '';
+      const known = raw.startsWith('Tệp vượt') || raw.startsWith('Chưa cấu hình') || raw.startsWith('Nhập ') || raw.startsWith('Với ') || raw.startsWith('Phiên ') || raw.startsWith('Chưa bật') || raw.startsWith('Email chưa') || raw.startsWith('Tài khoản') || raw.startsWith('Không thấy phiếu') || raw.startsWith('Không cấp') || raw.startsWith('Bạn không') || raw.startsWith('Chỉ nhận') || raw.startsWith('Tên tệp') || raw.startsWith('Mỗi ') || raw.startsWith('Mã phiếu') || raw.startsWith('Cần đăng nhập') || raw.startsWith('Đường dẫn');
+      onError(known ? `${prefix}${raw}` : (createdCode ? `${prefix}Phiếu đã lưu nhưng chưa đính kèm được file. Hãy thử lại.` : 'Không gửi được phiếu hoặc tệp đính kèm. Hãy thử lại.'));
     } finally {
       setBusy(false);
     }
@@ -761,6 +790,9 @@ function TicketThread({
         <h3 className="mt-1 text-sm font-black text-slate-900">{ticket.title}</h3>
         <p className="mt-1 text-[11px] text-slate-500">{TYPE_LABELS[ticket.type]} · {ticket.moduleLabel}{ticket.documentCode ? ` · ${ticket.documentCode}` : ''}</p>
         <Detail ticket={ticket} />
+        {unthreadedTicketAttachments(ticket, messages).map((file) => (
+          <AttachmentLink key={file.storagePath} file={file} />
+        ))}
         <p className="mt-2 text-[10px] text-slate-500">
           Phản hồi trước {formatWhen(ticket.slaResponseDueAt)}
           {ticket.slaFixDueAt ? ` · Xử lý trước ${formatWhen(ticket.slaFixDueAt)}` : ' · Hạn xử lý theo kế hoạch'}
@@ -772,8 +804,8 @@ function TicketThread({
           <div key={message.id} className={`rounded-xl border px-3 py-2 ${message.authorRole === 'VENDOR' ? 'border-indigo-200 bg-indigo-50' : 'border-slate-200 bg-white'}`}>
             <div className="font-bold text-slate-900">{message.authorRole === 'VENDOR' ? SUPPORT_VENDOR_NAME : message.authorName}</div>
             <div className="whitespace-pre-wrap text-slate-700">{message.body}</div>
-            {message.attachments?.map((file) => (
-              <AttachmentLink key={file.id} file={file} />
+            {visibleMessageAttachments(ticket, message.attachments).map((file) => (
+              <AttachmentLink key={file.storagePath || file.id} file={file} />
             ))}
             <div className="mt-1 text-[10px] text-slate-400">{formatWhen(message.createdAt)}</div>
           </div>

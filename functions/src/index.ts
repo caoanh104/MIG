@@ -1,0 +1,120 @@
+/**
+ * Cấp quyền tải tệp phiếu hỗ trợ.
+ * Đọc CSDL Firestore có tên (Storage rules không đọc được CSDL này), rồi ghi
+ * claim migUploadTicket + migUploadExp trong 10 phút. Không đụng claim khác.
+ *
+ * Triển khai chỉ hàm này, codebase mig:
+ *   npm --prefix functions ci && npm --prefix functions run build
+ *   firebase deploy --only functions:mig:grantSupportUpload --project leafy-summer-428518-c1
+ */
+import { initializeApp } from 'firebase-admin/app';
+import { getAuth } from 'firebase-admin/auth';
+import { getFirestore, type DocumentSnapshot } from 'firebase-admin/firestore';
+import { HttpsError, onCall } from 'firebase-functions/v2/https';
+import {
+  decideSupportUploadGrant,
+  mergeUploadGrant,
+  resolvedStaffStatus,
+  UPLOAD_GRANT_SERVICE_ACCOUNT,
+  type GrantCode,
+  type UploadFileIntent,
+} from './uploadGrant';
+
+initializeApp();
+
+const DATABASE_ID = 'ai-studio-migenterprisepla-81a490a9-3dae-4246-986a-7e31b2ea7156';
+const REGION = 'asia-southeast1';
+
+function db() {
+  return getFirestore(DATABASE_ID);
+}
+
+function staffDoc(snap: DocumentSnapshot) {
+  if (!snap.exists) return { exists: false };
+  const kind = snap.get('accountKind');
+  const status = snap.get('status');
+  return {
+    exists: true,
+    accountKind: typeof kind === 'string' ? kind : undefined,
+    status: typeof status === 'string' ? status : undefined,
+  };
+}
+
+async function resolveProfileStatus(uid: string, email: string): Promise<string | null> {
+  const uidSnap = await db().collection('erp_users').doc(uid).get();
+  const uidDoc = staffDoc(uidSnap);
+  if (uidDoc.exists && uidDoc.accountKind !== 'CUSTOMER') {
+    return resolvedStaffStatus(uidDoc, null);
+  }
+  if (!email.includes('@')) return resolvedStaffStatus(uidDoc, null);
+  const index = await db().collection('erp_user_by_email').doc(email).get();
+  const profileId = index.exists && typeof index.get('profileId') === 'string' ? String(index.get('profileId')) : '';
+  if (!profileId || profileId === uid) return resolvedStaffStatus(uidDoc, null);
+  const indexed = await db().collection('erp_users').doc(profileId).get();
+  return resolvedStaffStatus(uidDoc, staffDoc(indexed));
+}
+
+function asFiles(value: unknown): UploadFileIntent[] {
+  if (value == null) return [];
+  if (!Array.isArray(value)) {
+    throw new HttpsError('invalid-argument', 'Danh sách tệp không hợp lệ.');
+  }
+  return value.map((item) => {
+    const row = item && typeof item === 'object' ? (item as Record<string, unknown>) : {};
+    return {
+      leaf: typeof row.leaf === 'string' ? row.leaf : '',
+      contentType: typeof row.contentType === 'string' ? row.contentType : '',
+      size: typeof row.size === 'number' ? row.size : Number.NaN,
+    };
+  });
+}
+
+export const grantSupportUpload = onCall({
+  region: REGION,
+  serviceAccount: UPLOAD_GRANT_SERVICE_ACCOUNT,
+}, async (request) => {
+  if (!request.auth?.uid) {
+    throw new HttpsError('unauthenticated', 'Cần đăng nhập trước khi đính kèm tệp.');
+  }
+  const uid = request.auth.uid;
+  const token = request.auth.token as Record<string, unknown>;
+  const email = String(token.email || '').trim().toLowerCase();
+  const ticketId = String(request.data?.ticketId || '').trim();
+  const files = asFiles(request.data?.files);
+  const ticketIdOk = /^GY-[0-9]{4,8}$/.test(ticketId);
+
+  const ticketSnap = ticketIdOk ? await db().collection('support_tickets').doc(ticketId).get() : null;
+  const profileStatus = await resolveProfileStatus(uid, email);
+  const decision = decideSupportUploadGrant({
+    signedIn: true,
+    emailVerified: token.email_verified === true,
+    email,
+    uid,
+    lockedClaim: token.locked === true,
+    adminClaim: token.admin === true,
+    supportClaim: token.support === true,
+    tokenRole: typeof token.role === 'string' ? token.role : '',
+    profileStatus,
+    ticketExists: ticketSnap?.exists === true,
+    ticketId,
+    reporterUid: ticketSnap?.exists ? String(ticketSnap.get('reporterUid') || '') : '',
+    assigneeUid: ticketSnap?.exists ? String(ticketSnap.get('assigneeUid') || '') : '',
+    ticketStatus: ticketSnap?.exists ? String(ticketSnap.get('status') || '') : '',
+    files,
+    nowMs: Date.now(),
+  });
+  if (!decision.ok) {
+    throw new HttpsError(decision.code as GrantCode, decision.message);
+  }
+
+  const user = await getAuth().getUser(uid);
+  await getAuth().setCustomUserClaims(
+    uid,
+    mergeUploadGrant(user.customClaims as Record<string, unknown> | undefined, ticketId, decision.expiresAt)
+  );
+  return {
+    ticketId,
+    expiresAt: decision.expiresAt,
+    storagePrefix: `mig-support/${ticketId}/${uid}/`,
+  };
+});

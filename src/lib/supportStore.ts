@@ -7,7 +7,9 @@ import {
   runTransaction,
   updateDoc,
   where,
+  type DocumentData,
   type Unsubscribe,
+  type UpdateData,
 } from 'firebase/firestore';
 import { auth, db } from './firebase';
 import {
@@ -25,6 +27,7 @@ import {
   type TicketType,
   type Workaround,
 } from '../support/model';
+import { mergeSupportAttachments } from '../support/attachmentAccess';
 import { computeSla } from '../support/sla';
 import { APP_BUILD_TIME, APP_VERSION } from '../support/buildInfo';
 
@@ -117,6 +120,7 @@ export function buildTicketRecord(code: string, draft: TicketDraft, now = new Da
     slaFixDueAt: sla.fixDueAt,
     unreadForReporter: false,
     unreadForVendor: true,
+    attachments: [],
   };
 }
 
@@ -240,14 +244,18 @@ export async function addReporterMessage(ticket: SupportTicket, body: string, at
     attachments,
     createdAt: now,
   };
+  const ticketRef = doc(db, 'support_tickets', ticket.id);
   await runTransaction(db, async (tx) => {
+    const snap = attachments.length > 0 ? await tx.get(ticketRef) : null;
     tx.set(doc(db, 'support_tickets', ticket.id, 'messages', message.id), message);
-    tx.update(doc(db, 'support_tickets', ticket.id), {
+    const patch: UpdateData<DocumentData> = {
       unreadForVendor: true,
       lastMessageAt: now,
       lastMessageFrom: 'REPORTER',
       updatedAt: now,
-    });
+    };
+    if (snap) patch.attachments = mergeSupportAttachments(snap.data()?.attachments, attachments);
+    tx.update(ticketRef, patch);
   });
 }
 
@@ -336,9 +344,12 @@ export async function addVendorMessage(params: {
     attachments: params.attachments || [],
     createdAt: now,
   };
+  const ticketRef = doc(db, 'support_tickets', params.ticket.id);
+  const attachments = params.attachments || [];
   await runTransaction(db, async (tx) => {
+    const snap = attachments.length > 0 ? await tx.get(ticketRef) : null;
     tx.set(doc(db, 'support_tickets', params.ticket.id, 'messages', message.id), message);
-    const ticketPatch: Record<string, string | number | boolean> = {
+    const ticketPatch: UpdateData<DocumentData> = {
       unreadForReporter: true,
       unreadForVendor: false,
       lastMessageAt: now,
@@ -351,7 +362,8 @@ export async function addVendorMessage(params: {
       ticketPatch.priority = params.priority;
       ticketPatch.priorityOverridden = true;
     }
-    tx.update(doc(db, 'support_tickets', params.ticket.id), ticketPatch);
+    if (snap) ticketPatch.attachments = mergeSupportAttachments(snap.data()?.attachments, attachments);
+    tx.update(ticketRef, ticketPatch);
   });
 }
 

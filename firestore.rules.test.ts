@@ -842,6 +842,130 @@ async function main() {
     createdAt: '2026-11-03T02:05:00.000Z',
   };
   await expectAllow('reporter adds a message', setDoc(doc(staff, 'support_tickets', 'GY-0001', 'messages', 'msg-1'), message));
+
+  const attachment = (uid: string, ticketId: string, leaf = 'file12345678') => ({
+    id: leaf,
+    name: 'anh.png',
+    contentType: 'image/png',
+    size: 12,
+    storagePath: `mig-support/${ticketId}/${uid}/${leaf}`,
+  });
+  const ownFile = attachment('staff-1', 'GY-0001');
+  await expectDeny(
+    'cannot create a ticket that already lists attachment paths',
+    setDoc(doc(staff, 'support_tickets', 'GY-0004'), ticket('staff-1', 'staff@mig.com.vn', {
+      id: 'GY-0004',
+      code: 'GY-0004',
+      attachments: [attachment('staff-1', 'GY-0004')],
+    }))
+  );
+  await expectAllow(
+    'reporter links a file under their uid',
+    updateDoc(doc(staff, 'support_tickets', 'GY-0001'), {
+      attachments: [ownFile],
+      unreadForVendor: true,
+      lastMessageAt: '2026-11-03T02:10:00.000Z',
+      lastMessageFrom: 'REPORTER',
+      updatedAt: '2026-11-03T02:10:00.000Z',
+    })
+  );
+  await expectDeny(
+    'reporter cannot replace the attachment list',
+    updateDoc(doc(staff, 'support_tickets', 'GY-0001'), {
+      attachments: [attachment('staff-1', 'GY-0001', 'secondfile1')],
+      updatedAt: '2026-11-03T02:11:00.000Z',
+    })
+  );
+  await expectDeny(
+    'reporter cannot link a path under another uid',
+    updateDoc(doc(staff, 'support_tickets', 'GY-0001'), {
+      attachments: [ownFile, attachment('other-1', 'GY-0001', 'otherfile12')],
+      updatedAt: '2026-11-03T02:11:00.000Z',
+    })
+  );
+  await expectDeny(
+    'reporter cannot link a path for another ticket id',
+    updateDoc(doc(staff, 'support_tickets', 'GY-0001'), {
+      attachments: [ownFile, attachment('staff-1', 'GY-98765432', 'fakefile100')],
+      updatedAt: '2026-11-03T02:11:00.000Z',
+    })
+  );
+  await expectDeny(
+    'stranger cannot link an attachment',
+    updateDoc(doc(customerA, 'support_tickets', 'GY-0001'), {
+      attachments: [ownFile, attachment('cust-a', 'GY-0001', 'strangerfile')],
+      updatedAt: '2026-11-03T02:11:00.000Z',
+    })
+  );
+  await expectDeny(
+    'department head cannot link an attachment',
+    updateDoc(doc(deptHead, 'support_tickets', 'GY-0001'), {
+      attachments: [ownFile, attachment('head-kd', 'GY-0001', 'headfile123')],
+      updatedAt: '2026-11-03T02:11:00.000Z',
+    })
+  );
+  await expectAllow(
+    'support links a file under their own uid',
+    updateDoc(doc(supporter, 'support_tickets', 'GY-0001'), {
+      attachments: [ownFile, attachment('support-1', 'GY-0001', 'vendorfile1')],
+      updatedAt: '2026-11-03T02:12:00.000Z',
+    })
+  );
+  await expectDeny(
+    'support cannot link a path under the reporter uid',
+    updateDoc(doc(supporter, 'support_tickets', 'GY-0001'), {
+      attachments: [ownFile, attachment('support-1', 'GY-0001', 'vendorfile1'), attachment('staff-1', 'GY-0001', 'secondfile1')],
+      updatedAt: '2026-11-03T02:13:00.000Z',
+    })
+  );
+  await expectAllow(
+    'reporter message may cite their own storage path',
+    setDoc(doc(staff, 'support_tickets', 'GY-0001', 'messages', 'msg-file'), {
+      ...message,
+      id: 'msg-file',
+      attachments: [ownFile],
+    })
+  );
+  await expectDeny(
+    'reporter message cannot cite another uid path',
+    setDoc(doc(staff, 'support_tickets', 'GY-0001', 'messages', 'msg-bad'), {
+      ...message,
+      id: 'msg-bad',
+      attachments: [attachment('other-1', 'GY-0001', 'otherfile12')],
+    })
+  );
+  await expectAllow('support assigns an assignee uid', updateDoc(doc(supporter, 'support_tickets', 'GY-0001'), {
+    assigneeUid: 'assignee-1',
+    updatedAt: '2026-11-03T02:14:00.000Z',
+  }));
+  const assignee = testEnv.authenticatedContext('assignee-1', {
+    email: 'assignee@mig.com.vn',
+    email_verified: true,
+  }).firestore();
+  await expectAllow(
+    'assignee links a file under their uid',
+    updateDoc(doc(assignee, 'support_tickets', 'GY-0001'), {
+      attachments: [ownFile, attachment('support-1', 'GY-0001', 'vendorfile1'), attachment('assignee-1', 'GY-0001', 'assignfile1')],
+      updatedAt: '2026-11-03T02:15:00.000Z',
+    })
+  );
+  const unverifiedReporter = testEnv.authenticatedContext('unverified-reporter', {
+    email: 'unverified-reporter@mig.com.vn',
+    email_verified: false,
+  }).firestore();
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), 'support_tickets', 'GY-0008'), ticket('unverified-reporter', 'unverified-reporter@mig.com.vn', {
+      id: 'GY-0008',
+      code: 'GY-0008',
+    }));
+  });
+  await expectDeny(
+    'unverified reporter cannot link an attachment path',
+    updateDoc(doc(unverifiedReporter, 'support_tickets', 'GY-0008'), {
+      attachments: [attachment('unverified-reporter', 'GY-0008')],
+      updatedAt: '2026-11-03T02:16:00.000Z',
+    })
+  );
   await expectDeny(
     'stranger cannot add a message',
     setDoc(doc(customerA, 'support_tickets', 'GY-0001', 'messages', 'msg-x'), { ...message, id: 'msg-x', authorUid: 'cust-a' })
