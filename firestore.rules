@@ -832,7 +832,15 @@ service cloud.firestore {
         profileSees(actor, data)
       );
       let accounting = paymentCanConfirmWithActor(admin, actor);
-      return scoped && (accounting || (
+      // A non-accountant may request a pending receipt, but must never
+      // pre-fill attestations reserved for the accounting decision. Check
+      // field presence (not merely truthiness) so forged/empty values fail.
+      // No additional get()/exists(): we reuse the persisted actor result.
+      let attestationFieldsSafe = accounting || !data.keys().hasAny([
+        'confirmedByAccountant', 'confirmedByAccounting', 'confirmedAt',
+        'rejectReason'
+      ]);
+      return scoped && attestationFieldsSafe && (accounting || (
         (!('accountingStatus' in data) || data.accountingStatus == 'PENDING_ACCOUNTING') &&
         (!('status' in data) || data.status in ['REQUESTED', 'OVERDUE', 'PENDING'])
       ));
