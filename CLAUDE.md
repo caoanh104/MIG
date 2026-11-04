@@ -31,12 +31,16 @@ npm run test:rules          # test SLA + Firestore rules + Storage rules (cần 
 
 `npm run test:rules` dùng các cổng 8080, 9099, 9199. Nếu đã có emulator chạy sẵn thì phải tắt trước.
 
+Rules production **không** phát hành bằng Firebase CLI. `firebase deploy`, `firebase deploy --only storage` và `firebase deploy --only firestore` / `firestore:rules` đều bị cấm nếu không chủ đích: project dùng chung với ứng dụng khác. `.firebaserc` không có project mặc định — mọi lệnh CLI phải có `--project`. `firebase.json` trỏ Firestore tới CSDL có tên `ai-studio-migenterprisepla-81a490a9-3dae-4246-986a-7e31b2ea7156` và Storage tới bucket `mig-enterprise-support` (target `mig-support`) để emulator nạp đúng rules. Người vận hành vẫn phát hành bằng script riêng.
+
+`getBlob` (mở tệp hỗ trợ và chứng từ đơn) cần CORS trên bucket `mig-enterprise-support` cho `https://mig-enterprise-platform-249132769799.asia-southeast1.run.app` và `https://mig-enterprise-platform.ai.studio`. Đặt CORS lúc deploy. Nếu trình duyệt chặn, giao diện báo lỗi tiếng Việt, không có link tải vĩnh viễn.
+
 ## Chạy thử app an toàn (không đụng Firebase thật)
 
 `firebase-applet-config.json` trỏ tới **Firebase production**. Khi test giao diện, luôn dùng emulator:
 
 ```bash
-npx firebase emulators:start --only auth,firestore --project leafy-summer-428518-c1
+npx firebase emulators:start --only auth,firestore,storage --project demo-mig-rules
 VITE_USE_FIREBASE_EMULATOR=true npx vite --port=3000 --host=127.0.0.1
 ```
 

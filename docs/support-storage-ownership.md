@@ -36,9 +36,9 @@ npm --prefix functions run build
 firebase deploy --only functions:mig:grantSupportUpload --project leafy-summer-428518-c1
 ```
 
-Rules Firestore của MIG không phát hành bằng Firebase CLI từ `firebase.json`: file này không khai báo `database`, nên CLI ghi vào CSDL `(default)` của ứng dụng khác trên cùng project. Người vận hành phát hành rules lên CSDL có tên bằng script riêng.
+Rules Firestore và Storage của MIG không phát hành bằng `firebase deploy`, `firebase deploy --only firestore:rules` hay `firebase deploy --only storage`. `.firebaserc` không đặt project mặc định. `firebase.json` khai báo CSDL có tên `ai-studio-migenterprisepla-81a490a9-3dae-4246-986a-7e31b2ea7156` và bucket `mig-enterprise-support` để emulator nạp rules; không trỏ CSDL `(default)` hay bucket mặc định của app khác. Người vận hành vẫn phát hành bằng script riêng. Không đẩy `storage.rules` lên bucket mặc định, vì rules khóa mọi đường dẫn ngoài `mig-support`.
 
-Rules Storage chỉ phát hành lên bucket `mig-enterprise-support`. Không đẩy file này lên bucket mặc định đang dùng chung, vì rules khóa mọi đường dẫn ngoài `mig-support`.
+Khi phát hành Storage, đặt CORS cho bucket `mig-enterprise-support` với origin `https://mig-enterprise-platform-249132769799.asia-southeast1.run.app` và `https://mig-enterprise-platform.ai.studio`. Client mở tệp bằng `getBlob`; thiếu CORS thì giao diện báo «Không mở được tệp…», không phát link bearer.
 
 Thứ tự: hàm trước, rồi người vận hành phát hành rules Firestore lên CSDL có tên và rules Storage lên bucket `mig-enterprise-support`, sau đó publish lại bản web. Rules mới từ chối tải lên nếu chưa có claim.
 

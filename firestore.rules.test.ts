@@ -1101,6 +1101,7 @@ async function main() {
     timestamp: '03/11/2026, 10:00:00',
     status: 'SUCCESS',
     updatedAt: '2026-11-03T03:00:00.000Z',
+    entity: 'MIG',
   };
   await expectAllow(
     'portal customer writes own login log',
@@ -2446,6 +2447,212 @@ async function main() {
   await expectDeny(
     'sales create rejects more than 80 fields',
     setDoc(doc(staff, 'erp_approvals', 'apr-too-many-keys'), tooManyKeys)
+  );
+
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await setDoc(doc(db, 'erp_users', 'locked-claim-admin'), {
+      id: 'locked-claim-admin',
+      email: 'locked.claim.admin@mig.com.vn',
+      role: 'SUPREME_ADMIN',
+      departmentCode: 'BAN_TONG_GIAM_DOC',
+      entity: 'ALL',
+      status: 'LOCKED',
+    });
+    await setDoc(doc(db, 'erp_users', 'active-claim-admin'), {
+      id: 'active-claim-admin',
+      email: 'active.claim.admin@mig.com.vn',
+      role: 'SUPREME_ADMIN',
+      departmentCode: 'BAN_TONG_GIAM_DOC',
+      entity: 'ALL',
+      status: 'ACTIVE',
+    });
+    await setDoc(doc(db, 'erp_contracts', 'contract-lock-probe'), {
+      id: 'contract-lock-probe',
+      entity: 'MIG',
+      code: 'HD-LOCK',
+      customerName: 'Khach',
+      totalValue: 1,
+      updatedAt: '2026-11-04',
+    });
+  });
+  const lockedClaimAdmin = testEnv.authenticatedContext('locked-claim-admin', {
+    email: 'locked.claim.admin@mig.com.vn',
+    email_verified: true,
+    admin: true,
+    role: 'SUPREME_ADMIN',
+    departmentCode: 'BAN_TONG_GIAM_DOC',
+  }).firestore();
+  const activeClaimAdmin = testEnv.authenticatedContext('active-claim-admin', {
+    email: 'active.claim.admin@mig.com.vn',
+    email_verified: true,
+    admin: true,
+    role: 'SUPREME_ADMIN',
+    departmentCode: 'BAN_TONG_GIAM_DOC',
+  }).firestore();
+  const lockedSupport = testEnv.authenticatedContext('locked-support', {
+    email: 'locked.support@mig.com.vn',
+    email_verified: true,
+    support: true,
+    role: 'SUPPORT',
+  }).firestore();
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), 'erp_users', 'locked-support'), {
+      id: 'locked-support',
+      email: 'locked.support@mig.com.vn',
+      role: 'SUPPORT',
+      departmentCode: 'BAN_TONG_GIAM_DOC',
+      entity: 'ALL',
+      status: 'LOCKED',
+    });
+  });
+  await expectDeny(
+    'locked profile with admin claim cannot delete a contract',
+    deleteDoc(doc(lockedClaimAdmin, 'erp_contracts', 'contract-lock-probe'))
+  );
+  await expectDeny(
+    'locked profile with department claim cannot write a finance entry',
+    setDoc(doc(lockedClaimAdmin, 'erp_finance_entries', 'fin-locked-claim'), {
+      id: 'fin-locked-claim',
+      entryCode: 'PC-L',
+      amount: 10,
+      status: 'PENDING',
+      entity: 'MIG',
+    })
+  );
+  await expectAllow(
+    'active profile with admin claim can delete a contract',
+    deleteDoc(doc(activeClaimAdmin, 'erp_contracts', 'contract-lock-probe'))
+  );
+  await expectDeny(
+    'locked profile with support claim cannot update a ticket',
+    updateDoc(doc(lockedSupport, 'support_tickets', 'GY-0001'), { assigneeName: 'Khoa', updatedAt: 'now' })
+  );
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), 'erp_users', 'demoted-claim-admin'), {
+      id: 'demoted-claim-admin',
+      email: 'demoted.claim.admin@mig.com.vn',
+      role: 'STAFF',
+      departmentCode: 'PHONG_KINH_DOANH',
+      entity: 'MIG',
+      status: 'ACTIVE',
+    });
+    await setDoc(doc(ctx.firestore(), 'erp_contracts', 'contract-demote-probe'), {
+      id: 'contract-demote-probe',
+      entity: 'MIG',
+      code: 'HD-DEMOTE',
+      customerName: 'Khach',
+      totalValue: 1,
+      updatedAt: '2026-11-04',
+    });
+  });
+  const demotedClaimAdmin = testEnv.authenticatedContext('demoted-claim-admin', {
+    email: 'demoted.claim.admin@mig.com.vn',
+    email_verified: true,
+    admin: true,
+    role: 'SUPREME_ADMIN',
+    departmentCode: 'BAN_TONG_GIAM_DOC',
+  }).firestore();
+  await expectDeny(
+    'demoted profile ignores a stale admin claim',
+    deleteDoc(doc(demotedClaimAdmin, 'erp_contracts', 'contract-demote-probe'))
+  );
+  const staleSupreme = testEnv.authenticatedContext('stale-supreme', {
+    email: 'stale.supreme@mig.com.vn',
+    email_verified: true,
+    admin: true,
+    role: 'SUPREME_ADMIN',
+  }).firestore();
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await setDoc(doc(db, 'erp_users', 'stale-supreme'), {
+      id: 'stale-supreme',
+      email: 'stale.supreme@mig.com.vn',
+      role: 'STAFF',
+      departmentCode: 'PHONG_KINH_DOANH',
+      entity: 'MIG',
+      status: 'ACTIVE',
+    });
+    await setDoc(doc(db, 'erp_approvals', 'apr-stale-admin'), {
+      id: 'apr-stale-admin',
+      title: 'Don cho claim cu',
+      status: 'Chờ phê duyệt',
+      entity: 'MIG',
+      kind: 'FEASIBILITY',
+      routeTo: 'BAN_TONG_GIAM_DOC',
+      amountVnd: 250000000,
+      orderType: 'SAN_PHAM_MOI',
+      requesterUid: 'staff-1',
+      dueAt: '2026-12-01T00:00:00.000Z',
+      dept: 'Kinh doanh',
+      requester: 'Nhan vien',
+    });
+    await setDoc(doc(db, 'erp_approvals', 'apr-live-admin'), {
+      id: 'apr-live-admin',
+      title: 'Don cho admin con quyen',
+      status: 'Chờ phê duyệt',
+      entity: 'MIG',
+      kind: 'FEASIBILITY',
+      routeTo: 'BAN_TONG_GIAM_DOC',
+      amountVnd: 250000000,
+      orderType: 'SAN_PHAM_MOI',
+      requesterUid: 'staff-1',
+      dueAt: '2026-12-01T00:00:00.000Z',
+      dept: 'Kinh doanh',
+      requester: 'Nhan vien',
+    });
+  });
+  const staleBoardDept = testEnv.authenticatedContext('stale-board-dept', {
+    email: 'stale.board.dept@mig.com.vn',
+    email_verified: true,
+    role: 'STAFF',
+    departmentCode: 'BAN_TONG_GIAM_DOC',
+  }).firestore();
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), 'erp_users', 'stale-board-dept'), {
+      id: 'stale-board-dept',
+      email: 'stale.board.dept@mig.com.vn',
+      role: 'STAFF',
+      departmentCode: 'PHONG_KINH_DOANH',
+      entity: 'MIG',
+      status: 'ACTIVE',
+    });
+  });
+  await expectDeny(
+    'sales profile with a stale board department claim cannot write the approval threshold',
+    setDoc(doc(staleBoardDept, 'erp_settings', 'sales-approval-MIG'), {
+      id: 'sales-approval-MIG',
+      entity: 'MIG',
+      kind: 'SALES_APPROVAL',
+      amountThresholdVnd: 150000000,
+      slaWorkingDays: 2,
+      updatedAt: '2026-11-04T00:00:00.000Z',
+    })
+  );
+  await expectDeny(
+    'demoted staff with stale supreme token cannot write the approval threshold',
+    setDoc(doc(staleSupreme, 'erp_settings', 'sales-approval-MIG'), {
+      id: 'sales-approval-MIG',
+      entity: 'MIG',
+      kind: 'SALES_APPROVAL',
+      amountThresholdVnd: 150000000,
+      slaWorkingDays: 2,
+      updatedAt: '2026-11-04T00:00:00.000Z',
+    })
+  );
+  await expectDeny(
+    'demoted staff with stale admin token cannot decide a sales gate',
+    updateDoc(doc(staleSupreme, 'erp_approvals', 'apr-stale-admin'), {
+      status: 'Đã phê duyệt',
+      decisionComment: 'Claim cu',
+    })
+  );
+  await expectAllow(
+    'profile that is still supreme admin can decide a sales gate',
+    updateDoc(doc(activeClaimAdmin, 'erp_approvals', 'apr-live-admin'), {
+      status: 'Đã phê duyệt',
+      decisionComment: 'Con quyen',
+    })
   );
 
   await testEnv.cleanup();

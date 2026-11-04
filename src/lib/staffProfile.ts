@@ -11,6 +11,10 @@ import type { ERPDepartmentCode, ERPUserAccount, ERPUserRole } from '../types/er
 export const BLOCKED_STAFF_MESSAGE =
   'Tài khoản này đã bị tạm khóa hoặc ngừng sử dụng. Liên hệ quản trị viên MIG để được mở lại.';
 
+export function messageForDisabledAuth(code: string): string | null {
+  return code.includes('user-disabled') ? BLOCKED_STAFF_MESSAGE : null;
+}
+
 export const UNREADABLE_STAFF_MESSAGE =
   'Không đọc được hồ sơ nhân sự. Email đăng nhập phải đã xác minh thì hệ thống mới đối chiếu được hồ sơ. Nếu tài khoản đã bị khóa, liên hệ quản trị viên MIG.';
 

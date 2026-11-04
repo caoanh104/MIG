@@ -1,5 +1,6 @@
-import { getStorage, connectStorageEmulator, ref, uploadBytesResumable, getDownloadURL, type FirebaseStorage } from 'firebase/storage';
+import { getStorage, connectStorageEmulator, ref, uploadBytesResumable, getBlob, type FirebaseStorage } from 'firebase/storage';
 import { auth, firebaseApp } from './firebase';
+import { blobFailureMessage } from './blobFetchError';
 import { buildSupportStoragePath } from '../support/attachmentAccess';
 import { contentTypeForUpload, isAllowedSupportFile } from '../support/captureSupport';
 
@@ -111,10 +112,18 @@ export async function uploadSupportFile(params: {
   return { storagePath: path, contentType: prepared.type, size: prepared.size, name: prepared.name };
 }
 
-export async function downloadUrlFor(path: string): Promise<string> {
+export { BLOB_CORS_ERROR, BLOB_DENIED_ERROR, blobFailureMessage } from './blobFetchError';
+
+/** Tải qua SDK (rules còn hiệu lực). Không dùng getDownloadURL — link bearer không hết hạn. */
+export async function blobUrlFor(path: string): Promise<string> {
   const storage = getSupportStorage();
   if (!storage) throw new Error('Chưa cấu hình bucket lưu tệp.');
-  return getDownloadURL(ref(storage, path));
+  try {
+    const blob = await getBlob(ref(storage, path));
+    return URL.createObjectURL(blob);
+  } catch (error) {
+    throw new Error(blobFailureMessage(error));
+  }
 }
 
 export async function captureDisplayFrame(): Promise<File> {

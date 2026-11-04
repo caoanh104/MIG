@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { initializeTestEnvironment, type RulesTestEnvironment } from '@firebase/rules-unit-testing';
-import { collection, doc, getDoc, getDocs, query, setDoc, where } from 'firebase/firestore';
+import { collection, deleteDoc, doc, getDoc, getDocs, query, setDoc, where } from 'firebase/firestore';
 import {
   confirmSampleCustomer,
   initialAcceptance,
@@ -92,6 +92,8 @@ async function main() {
       user('chief-1', 'PHONG_TAI_CHINH_KE_TOAN', 'DEPT_HEAD', 'MIG', { financeDuty: 'KE_TOAN_TRUONG' }),
       user('board-1', 'BAN_TONG_GIAM_DOC', 'DEPT_HEAD', 'ALL'),
       user('locked-1', 'PHONG_QA_QC', 'STAFF', 'MIG', { status: 'LOCKED' }),
+      user('locked-profile-admin', 'BAN_TONG_GIAM_DOC', 'SUPREME_ADMIN', 'ALL', { status: 'LOCKED' }),
+      user('demoted-admin', 'PHONG_KINH_DOANH', 'STAFF', 'MIG'),
       user('mvn-1', 'PHONG_KINH_DOANH', 'STAFF', 'MVN'),
       user('mvn-head', 'KHOI_SAN_XUAT_MES', 'DEPT_HEAD', 'MVN'),
       user('mes-head', 'KHOI_SAN_XUAT_MES', 'DEPT_HEAD', 'MIG')
@@ -290,6 +292,19 @@ async function main() {
     admin: true,
     locked: true
   }).firestore();
+  const demotedAdmin = testEnv.authenticatedContext('demoted-admin', {
+    email: 'demoted-admin@mig.com.vn',
+    email_verified: true,
+    admin: true,
+    role: 'SUPREME_ADMIN'
+  }).firestore();
+  const lockedProfileAdmin = testEnv.authenticatedContext('locked-profile-admin', {
+    email: 'locked-profile-admin@mig.com.vn',
+    email_verified: true,
+    admin: true,
+    role: 'SUPREME_ADMIN',
+    departmentCode: 'BAN_TONG_GIAM_DOC'
+  }).firestore();
   const guest = testEnv.unauthenticatedContext().firestore();
 
   const openNew = must(
@@ -333,7 +348,19 @@ async function main() {
   await expectDeny('MVN không mở hồ sơ MIG', setDoc(doc(mvn, 'erp_order_acceptance', 'plan-new-1'), openNew));
   await expectDeny('tài khoản khóa không mở nghiệm thu', setDoc(doc(locked, 'erp_order_acceptance', 'plan-new-1'), { ...openNew, updatedByUid: 'locked-1' }));
   await expectDeny('admin bị khóa không mở nghiệm thu', setDoc(doc(lockedAdmin, 'erp_order_acceptance', 'plan-new-1'), { ...openNew, updatedByUid: 'locked-admin' }));
+  await expectDeny(
+    'hồ sơ khóa kèm claim admin không mở nghiệm thu',
+    setDoc(doc(lockedProfileAdmin, 'erp_order_acceptance', 'plan-new-1'), { ...openNew, updatedByUid: 'locked-profile-admin' })
+  );
   await expectAllow('kinh doanh mở nghiệm thu sản phẩm mới', setDoc(doc(sales, 'erp_order_acceptance', 'plan-new-1'), openNew));
+  await expectDeny(
+    'hồ sơ khóa kèm claim admin không xóa nghiệm thu',
+    deleteDoc(doc(lockedProfileAdmin, 'erp_order_acceptance', 'plan-new-1'))
+  );
+  await expectDeny(
+    'hồ sơ đã hạ quyền không xóa nghiệm thu bằng claim admin cũ',
+    deleteDoc(doc(demotedAdmin, 'erp_order_acceptance', 'plan-new-1'))
+  );
   await expectAllow('sản phẩm cũ bỏ qua hàng mẫu', setDoc(doc(sales, 'erp_order_acceptance', 'plan-old-1'), openOld));
   await expectDeny('chưa đạt mẫu thì không ghi lô', setDoc(doc(qa, 'erp_order_lots', 'lot-blocked'), {
     id: 'lot-blocked',

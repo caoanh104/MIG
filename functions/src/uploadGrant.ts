@@ -160,7 +160,7 @@ export function decideSupportUploadGrant(input: UploadGrantInput): GrantDecision
   return { ok: true, expiresAt: input.nowMs + GRANT_TTL_MS };
 }
 
-export const ORDER_READ_TTL_MS = 60 * 60 * 1000;
+export const ORDER_READ_TTL_MS = 10 * 60 * 1000;
 export const ORDER_MAX_ATTACHMENT_BYTES = 30 * 1024 * 1024;
 
 export const ORDER_CONTENT_TYPES = [
@@ -314,7 +314,7 @@ export function mergeOrderUploadGrant(
   };
 }
 
-/** Quyền đọc theo pháp nhân trên hồ sơ đang sống, hết hạn sau khoảng 60 phút. */
+/** Quyền đọc một hồ sơ, hết hạn sau 10 phút. Client xin lại mỗi lần mở. */
 export function mergeOrderReadGrant(
   existing: Record<string, unknown> | null | undefined,
   entity: string,

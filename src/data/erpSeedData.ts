@@ -715,6 +715,7 @@ export const INITIAL_CONTRACTS: ERPContract[] = [
 export const INITIAL_PAYMENTS: ERPPayment[] = [
   {
     id: 'pay-01',
+    receiptCode: 'pay-01',
     code: 'PT-2025-108',
     date: '28/10/2025',
     contractId: 'ct-02',
@@ -730,6 +731,7 @@ export const INITIAL_PAYMENTS: ERPPayment[] = [
   },
   {
     id: 'pay-02',
+    receiptCode: 'pay-02',
     code: 'PT-2024-095',
     date: '02/10/2024',
     contractId: 'ct-01',
@@ -745,6 +747,7 @@ export const INITIAL_PAYMENTS: ERPPayment[] = [
   },
   {
     id: 'pay-03',
+    receiptCode: 'pay-03',
     code: 'PT-2025-142',
     date: '25/12/2025',
     contractId: 'ct-03',
@@ -760,6 +763,7 @@ export const INITIAL_PAYMENTS: ERPPayment[] = [
   },
   {
     id: 'pay-04',
+    receiptCode: 'pay-04',
     code: 'PT-2025-156',
     date: '18/12/2025',
     contractId: 'ct-04',

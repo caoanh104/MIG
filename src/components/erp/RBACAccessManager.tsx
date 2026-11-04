@@ -64,7 +64,6 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
     isSupremeAdmin,
     upsertUserAccount,
     upsertDeptPermission,
-    deleteDocById,
     loginWithEmailQuick
   } = useERP();
 
@@ -211,7 +210,7 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
     });
     onShowToast(
       nextStatus === 'LOCKED'
-        ? `Đã tạm khóa quyền đăng nhập của ${user.fullName}`
+        ? `Đã tạm khóa ${user.fullName}. Người dùng sẽ bị đăng xuất trong ít phút.`
         : `Đã mở khóa quyền đăng nhập cho ${user.fullName}`,
       'info'
     );
@@ -1149,10 +1148,10 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
       )}
       <ConfirmDialog
         open={!!userToDelete}
-        title="Xóa tài khoản?"
+        title="Ngừng tài khoản?"
         message={
           userToDelete
-            ? `Xóa hồ sơ ${userToDelete.fullName} (${userToDelete.email}) khỏi danh sách đăng nhập? Thao tác này không hoàn tác trên hệ thống.`
+            ? `Đánh dấu ${userToDelete.fullName} (${userToDelete.email}) là đã xóa? Tài khoản đăng nhập sẽ bị tắt và người dùng sẽ bị đăng xuất trong ít phút.`
             : ''
         }
         busy={deletingUser}
@@ -1161,8 +1160,12 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
           if (!userToDelete) return;
           setDeletingUser(true);
           try {
-            await deleteDocById('erp_users', userToDelete.id);
-            onShowToast(`Đã xóa tài khoản ${userToDelete.email} khỏi danh sách đăng nhập.`, 'info');
+            await upsertUserAccount({
+              ...userToDelete,
+              status: 'DELETED',
+              updatedAt: new Date().toISOString()
+            });
+            onShowToast(`Đã ngừng tài khoản ${userToDelete.email}. Người dùng sẽ bị đăng xuất trong ít phút.`, 'info');
             setUserToDelete(null);
           } catch (err) {
             onShowToast(err instanceof Error ? err.message : 'Không xóa được tài khoản.', 'error');
