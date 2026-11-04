@@ -1,0 +1,930 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { auth, saveErpDocument, subscribeErpCollection } from '../../lib/firebase';
+import { grantOrderRead, uploadOrderFile } from '../../lib/orderUpload';
+import { downloadUrlFor } from '../../lib/supportStorage';
+import { useERP } from '../../context/ERPContext';
+import { Modal } from '../common/Modal';
+import type { ERPContract } from '../../types/erp';
+import { orderTypeLabel } from '../../utils/salesProcess';
+import {
+  SAMPLE_STATUS_LABELS,
+  SHIPMENT_STATUS_LABELS,
+  CUSTOMS_STATUS_LABELS,
+  INCOTERMS,
+  actualRevenueFromPayments,
+  addAcceptanceAttachment,
+  applyPnlActuals,
+  canConfirmCustomerApproval,
+  canEditOrderPnl,
+  canEditShipment,
+  canLockOrderPnl,
+  canMarkSampleMade,
+  canReadOrderPnl,
+  canRecordLot,
+  canRecordQa,
+  confirmSampleCustomer,
+  initialAcceptance,
+  initialLot,
+  initialPnl,
+  initialShipment,
+  lockOrderPnl,
+  releaseLotReservation,
+  reserveLotForShipment,
+  markSampleMade,
+  massProductionGate,
+  pnlView,
+  recordSampleQa,
+  reopenSample,
+  saveShipment,
+  selectApprovedPriceSheet,
+  type CustomsStatus,
+  type OrderAcceptance,
+  type OrderAttachment,
+  type OrderLot,
+  type OrderPnl,
+  type OrderShipment,
+  type ShipmentStatus
+} from '../../utils/orderFulfillment';
+
+const ORDER_FILE_ACCEPT = '.pdf,.png,.jpg,.jpeg,.webp,.docx,.xlsx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+
+function money(value: number): string {
+  return `${Math.round(value || 0).toLocaleString('vi-VN')} đ`;
+}
+
+function uidOf(fallback?: string): string {
+  return auth.currentUser?.uid || fallback || '';
+}
+
+function failMessage(error: unknown): string {
+  if (error instanceof Error && error.message && !error.message.startsWith('{')) return error.message;
+  return 'Không lưu được. Kiểm tra quyền hoặc bước ngay trước đó.';
+}
+
+export function OrderFulfillmentPanel({
+  contract,
+  onToast
+}: {
+  contract: ERPContract;
+  onToast: (message: string, type?: 'success' | 'info' | 'error') => void;
+}) {
+  const { executionPlans } = useERP();
+  const [open, setOpen] = useState(false);
+  const plan = executionPlans.find((item) => item.contractId === contract.id && item.status === 'APPROVED')
+    || executionPlans.find((item) => item.contractId === contract.id);
+  const approved = plan?.status === 'APPROVED';
+
+  return (
+    <div className="space-y-1.5">
+      <button
+        type="button"
+        disabled={!approved}
+        onClick={() => setOpen(true)}
+        className="w-full rounded-lg border border-teal-300/40 px-2 py-1.5 text-[11px] font-bold text-teal-100 disabled:cursor-not-allowed disabled:opacity-40"
+      >
+        Nghiệm thu, xuất hàng, lãi lỗ
+      </button>
+      {!approved && (
+        <p className="text-[10px] text-slate-400">Mở sau khi kế hoạch sản xuất hoặc thực hiện đã được duyệt.</p>
+      )}
+      {open && approved && plan && (
+        <OrderFulfillmentDialog
+          contract={contract}
+          planId={plan.id}
+          orderType={plan.orderType || contract.orderType}
+          onClose={() => setOpen(false)}
+          onToast={onToast}
+        />
+      )}
+    </div>
+  );
+}
+
+function OrderFulfillmentDialog({
+  contract,
+  planId,
+  orderType,
+  onClose,
+  onToast
+}: {
+  contract: ERPContract;
+  planId: string;
+  orderType?: string;
+  onClose: () => void;
+  onToast: (message: string, type?: 'success' | 'info' | 'error') => void;
+}) {
+  const { currentUser, approvals, quotes, payments } = useERP();
+  const [acceptance, setAcceptance] = useState<OrderAcceptance | null>(null);
+  const [lots, setLots] = useState<OrderLot[]>([]);
+  const [shipments, setShipments] = useState<OrderShipment[]>([]);
+  const [pnl, setPnl] = useState<OrderPnl | null>(null);
+  const [ncrs, setNcrs] = useState<Array<{ id: string; code?: string; title?: string; entity?: string; planId?: string; contractId?: string }>>([]);
+  const [busy, setBusy] = useState(false);
+  const entity = contract.entity;
+  const user = currentUser;
+  const readPnl = canReadOrderPnl(user, entity);
+
+  useEffect(() => {
+    const equals = [
+      { field: 'entity', value: entity },
+      { field: 'planId', value: planId }
+    ];
+    const unsubs = [
+      subscribeErpCollection<OrderAcceptance>('erp_order_acceptance', (rows) => {
+        setAcceptance(rows[0] || null);
+      }, 20, undefined, equals),
+      subscribeErpCollection<OrderLot>('erp_order_lots', setLots, 80, undefined, equals),
+      subscribeErpCollection<OrderShipment>('erp_order_shipments', setShipments, 80, undefined, equals),
+      subscribeErpCollection<{ id: string; code?: string; title?: string; entity?: string; planId?: string; contractId?: string }>(
+        'erp_ncr',
+        setNcrs,
+        100,
+        undefined,
+        [{ field: 'entity', value: entity }]
+      )
+    ];
+    if (readPnl) {
+      unsubs.push(
+        subscribeErpCollection<OrderPnl>('erp_order_pnl', (rows) => {
+          setPnl(rows[0] || null);
+        }, 5, undefined, equals)
+      );
+    } else {
+      setPnl(null);
+    }
+    return () => unsubs.forEach((stop) => stop());
+  }, [entity, planId, readPnl]);
+
+  const run = async (work: () => Promise<void>, ok: string) => {
+    setBusy(true);
+    try {
+      await work();
+      onToast(ok, 'success');
+    } catch (error) {
+      onToast(failMessage(error), 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const sheet = useMemo(
+    () => selectApprovedPriceSheet(approvals, contract, quotes),
+    [approvals, contract, quotes]
+  );
+  const revenue = useMemo(
+    () => actualRevenueFromPayments(payments, contract.id),
+    [payments, contract.id]
+  );
+
+  return (
+    <Modal open onClose={onClose} className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4">
+      <div className="max-h-[88vh] w-full max-w-3xl space-y-4 overflow-auto rounded-2xl bg-white p-5 text-xs text-slate-800">
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <h4 className="text-sm font-bold text-slate-900">Nghiệm thu, xuất hàng và lãi lỗ — {contract.code}</h4>
+            <p className="text-slate-500">
+              {orderTypeLabel(orderType)} · {entity}. Ba bước này mở sau khi kế hoạch đã được duyệt.
+            </p>
+          </div>
+          <button type="button" onClick={onClose} className="rounded-lg bg-slate-100 px-3 py-1.5">
+            Đóng
+          </button>
+        </div>
+
+        <SampleSection
+          contract={contract}
+          planId={planId}
+          orderType={orderType}
+          acceptance={acceptance}
+          busy={busy}
+          onRun={run}
+          onToast={onToast}
+        />
+        <LotSection acceptance={acceptance} lots={lots} shipments={shipments} ncrs={ncrs} busy={busy} onRun={run} />
+        <ShipmentSection acceptance={acceptance} lots={lots} shipments={shipments} busy={busy} onRun={run} onToast={onToast} />
+        <PnlSection
+          contract={contract}
+          planId={planId}
+          orderType={orderType}
+          sheet={sheet}
+          pnl={pnl}
+          revenue={revenue}
+          busy={busy}
+          onRun={run}
+        />
+      </div>
+    </Modal>
+  );
+}
+
+function SampleSection({
+  contract,
+  planId,
+  orderType,
+  acceptance,
+  busy,
+  onRun,
+  onToast
+}: {
+  contract: ERPContract;
+  planId: string;
+  orderType?: string;
+  acceptance: OrderAcceptance | null;
+  busy: boolean;
+  onRun: (work: () => Promise<void>, ok: string) => Promise<void>;
+  onToast: (message: string, type?: 'success' | 'info' | 'error') => void;
+}) {
+  const { currentUser } = useERP();
+  const [note, setNote] = useState('');
+  const entity = contract.entity;
+  const uid = () => uidOf(currentUser?.id);
+
+  const openGate = () =>
+    onRun(async () => {
+      const next = initialAcceptance({
+        planId,
+        entity,
+        contractId: contract.id,
+        contractCode: contract.code,
+        orderType,
+        planStatus: 'APPROVED',
+        uid: uid()
+      });
+      if (!next.ok) throw new Error(next.message);
+      await saveErpDocument('erp_order_acceptance', next.value);
+    }, acceptance?.sampleRequired === false ? 'Đã mở nghiệm thu. Đơn cũ bỏ qua hàng mẫu.' : 'Đã mở nghiệm thu hàng mẫu.');
+
+  const saveNext = (result: { ok: true; value: OrderAcceptance } | { ok: false; message: string }, ok: string) =>
+    onRun(async () => {
+      if (!result.ok) throw new Error(result.message);
+      await saveErpDocument('erp_order_acceptance', result.value);
+      setNote('');
+    }, ok);
+
+  const attach = async (file: File | undefined) => {
+    if (!file || !acceptance) return;
+    await onRun(async () => {
+      const uploaded = await uploadOrderFile(acceptance.planId, 'erp_order_acceptance', file);
+      const next = addAcceptanceAttachment(acceptance, uploaded, uid());
+      if (!next.ok) throw new Error(next.message);
+      await saveErpDocument('erp_order_acceptance', next.value);
+    }, `Đã đính kèm ${file.name}.`);
+  };
+
+  return (
+    <section className="space-y-2 rounded-xl border border-slate-200 p-3">
+      <h5 className="font-bold text-slate-900">1. Nghiệm thu hàng mẫu</h5>
+      {!acceptance && (
+        <button type="button" disabled={busy} onClick={openGate} className="rounded-lg bg-teal-700 px-3 py-1.5 font-bold text-white">
+          Mở nghiệm thu
+        </button>
+      )}
+      {acceptance && (
+        <>
+          <p>
+            Trạng thái: <strong>{SAMPLE_STATUS_LABELS[acceptance.sampleStatus] || acceptance.sampleStatus}</strong>
+            {acceptance.sampleRequired
+              ? '. Sản phẩm mới chỉ vào hàng loạt sau khi khách chấp nhận mẫu.'
+              : '. Sản phẩm cũ được bỏ qua hàng mẫu.'}
+          </p>
+          {acceptance.sampleMadeNote && <p>Làm mẫu: {acceptance.sampleMadeNote}</p>}
+          {acceptance.qaNote && <p>QA/KCS ({acceptance.qaResult || '—'}): {acceptance.qaNote}</p>}
+          {acceptance.customerNote && <p>Ý khách ({acceptance.customerDecision || '—'}): {acceptance.customerNote}</p>}
+          <AttachmentList files={acceptance.attachments} recordId={acceptance.planId} collectionName="erp_order_acceptance" onToast={onToast} />
+          {(canMarkSampleMade(currentUser, entity) && (acceptance.sampleStatus === 'OPEN' || acceptance.sampleStatus === 'REDO')) && (
+            <NoteForm
+              label="Ghi chú làm hàng mẫu"
+              note={note}
+              setNote={setNote}
+              busy={busy}
+              submit="Đã làm hàng mẫu"
+              onSubmit={() => saveNext(markSampleMade(acceptance, note, uid()), 'Đã ghi nhận hàng mẫu.')}
+            />
+          )}
+          {canRecordQa(currentUser, entity) && (acceptance.sampleStatus === 'MADE' || acceptance.sampleStatus === 'QA_PASS') && (
+            <QaForm
+              note={note}
+              setNote={setNote}
+              busy={busy}
+              onSubmit={(result) => saveNext(recordSampleQa(acceptance, result, note, uid()), 'Đã ghi kết quả QA/KCS.')}
+            />
+          )}
+          {canConfirmCustomerApproval(currentUser, entity) && acceptance.sampleStatus === 'QA_PASS' && (
+            <CustomerForm
+              note={note}
+              setNote={setNote}
+              busy={busy}
+              onSubmit={(decision) =>
+                saveNext(
+                  confirmSampleCustomer(acceptance, decision, note, uid()),
+                  decision === 'APPROVED' ? 'Khách đã chấp nhận mẫu. Có thể nghiệm thu hàng loạt.' : 'Đã ghi khách không chấp nhận.'
+                )
+              }
+            />
+          )}
+          {canRecordQa(currentUser, entity) && acceptance.sampleStatus === 'FAILED' && (
+            <NoteForm
+              label="Lý do làm lại mẫu"
+              note={note}
+              setNote={setNote}
+              busy={busy}
+              submit="Làm lại mẫu"
+              onSubmit={() => saveNext(reopenSample(acceptance, note, uid()), 'Đã chuyển về làm lại mẫu.')}
+            />
+          )}
+          <label className="block text-slate-500">
+            Đính kèm biên bản, ảnh mẫu
+            <input
+              type="file"
+              accept={ORDER_FILE_ACCEPT}
+              disabled={busy}
+              className="mt-1 block w-full"
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                event.target.value = '';
+                void attach(file);
+              }}
+            />
+          </label>
+        </>
+      )}
+    </section>
+  );
+}
+
+function LotSection({
+  acceptance,
+  lots,
+  shipments,
+  ncrs,
+  busy,
+  onRun
+}: {
+  acceptance: OrderAcceptance | null;
+  lots: OrderLot[];
+  shipments: OrderShipment[];
+  ncrs: Array<{ id: string; code?: string; title?: string; planId?: string; contractId?: string }>;
+  busy: boolean;
+  onRun: (work: () => Promise<void>, ok: string) => Promise<void>;
+}) {
+  const { currentUser } = useERP();
+  const [lotCode, setLotCode] = useState('');
+  const [acceptedQty, setAcceptedQty] = useState('0');
+  const [rejectedQty, setRejectedQty] = useState('0');
+  const [ncrId, setNcrId] = useState('');
+  const [note, setNote] = useState('');
+  if (!acceptance) return null;
+  const gate = massProductionGate(acceptance);
+  const canWrite = canRecordLot(currentUser, acceptance.entity);
+  const linkedNcrs = ncrs.filter((item) => item.planId === acceptance.planId || item.contractId === acceptance.contractId);
+
+  return (
+    <section className="space-y-2 rounded-xl border border-slate-200 p-3">
+      <h5 className="font-bold text-slate-900">2. Nghiệm thu hàng loạt</h5>
+      {!gate.ok && <p className="text-amber-800">{gate.message}</p>}
+      {lots.length === 0 && <p className="text-slate-500">Chưa có lô nào.</p>}
+      {lots.length > 0 && (
+        <ul className="space-y-1">
+          {lots.map((lot) => (
+            <li key={lot.id} className="rounded-lg bg-slate-50 px-2 py-1">
+              <strong>{lot.lotCode}</strong> — đạt {lot.quantityAccepted.toLocaleString('vi-VN')}, không đạt{' '}
+              {lot.quantityRejected.toLocaleString('vi-VN')}
+              {lot.ncrId ? ` · NCR ${lot.ncrId}` : ''}
+              {lot.note ? ` · ${lot.note}` : ''}
+              {lot.linkedShipmentId && (canRecordLot(currentUser, acceptance.entity) || canEditShipment(currentUser, acceptance.entity)) && (
+                <button
+                  type="button"
+                  className="ml-2 font-bold text-slate-600 underline"
+                  disabled={busy || shipments.some((item) => item.id === lot.linkedShipmentId && item.status !== 'CANCELLED')}
+                  onClick={() => {
+                    void onRun(async () => {
+                      const next = releaseLotReservation(lot, uidOf(currentUser?.id));
+                      if (!next.ok) throw new Error(next.message);
+                      await saveErpDocument('erp_order_lots', next.value);
+                    }, 'Đã nhả giữ lô.');
+                  }}
+                >
+                  Nhả giữ
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {canWrite && gate.ok && (
+        <form
+          className="grid gap-2 sm:grid-cols-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const id = `lot-${Date.now().toString(36)}`;
+            const ncr = ncrs.find((item) => item.id === ncrId);
+            void onRun(async () => {
+              const next = initialLot({
+                id,
+                acceptance,
+                lotCode,
+                quantityAccepted: Number(acceptedQty),
+                quantityRejected: Number(rejectedQty),
+                ncrId,
+                ncrEntity: ncr ? acceptance.entity : undefined,
+                ncrPlanId: ncr?.planId,
+                ncrContractId: ncr?.contractId,
+                note,
+                uid: uidOf(currentUser?.id)
+              });
+              if (!next.ok) throw new Error(next.message);
+              await saveErpDocument('erp_order_lots', next.value);
+              setLotCode('');
+              setNote('');
+            }, `Đã ghi lô ${lotCode}.`);
+          }}
+        >
+          <input value={lotCode} onChange={(event) => setLotCode(event.target.value)} placeholder="Mã lô" className="rounded-lg border border-slate-300 p-2" />
+          <select value={ncrId} onChange={(event) => setNcrId(event.target.value)} className="rounded-lg border border-slate-300 p-2">
+            <option value="">Không gắn NCR</option>
+            {linkedNcrs.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.code || item.id} — {item.title || 'NCR'}
+              </option>
+            ))}
+          </select>
+          <input value={acceptedQty} onChange={(event) => setAcceptedQty(event.target.value)} inputMode="numeric" placeholder="Số lượng đạt" className="rounded-lg border border-slate-300 p-2" />
+          <input value={rejectedQty} onChange={(event) => setRejectedQty(event.target.value)} inputMode="numeric" placeholder="Số lượng không đạt" className="rounded-lg border border-slate-300 p-2" />
+          <input value={note} onChange={(event) => setNote(event.target.value)} placeholder="Ghi chú" className="rounded-lg border border-slate-300 p-2 sm:col-span-2" />
+          <button type="submit" disabled={busy} className="rounded-lg bg-teal-700 px-3 py-1.5 font-bold text-white sm:col-span-2">
+            Ghi nhận lô
+          </button>
+        </form>
+      )}
+    </section>
+  );
+}
+
+function ShipmentSection({
+  acceptance,
+  lots,
+  shipments,
+  busy,
+  onRun,
+  onToast
+}: {
+  acceptance: OrderAcceptance | null;
+  lots: OrderLot[];
+  shipments: OrderShipment[];
+  busy: boolean;
+  onRun: (work: () => Promise<void>, ok: string) => Promise<void>;
+  onToast: (message: string, type?: 'success' | 'info' | 'error') => void;
+}) {
+  const { currentUser } = useERP();
+  const [lotId, setLotId] = useState('');
+  const [draft, setDraft] = useState<Partial<OrderShipment>>({});
+  if (!acceptance) return null;
+  const canWrite = canEditShipment(currentUser, acceptance.entity);
+  const acceptedLots = lots.filter((lot) => lot.quantityAccepted > 0);
+
+  const create = () => {
+    const lot = acceptedLots.find((item) => item.id === lotId);
+    if (!lot) {
+      return;
+    }
+    const id = `ship-${Date.now().toString(36)}`;
+    const uid = uidOf(currentUser?.id);
+    void onRun(async () => {
+      const reserved = reserveLotForShipment(lot, id, uid);
+      if (!reserved.ok) throw new Error(reserved.message);
+      await saveErpDocument('erp_order_lots', reserved.value);
+      const next = initialShipment({ id, acceptance, lot: reserved.value, uid });
+      if (!next.ok) throw new Error(next.message);
+      await saveErpDocument('erp_order_shipments', next.value);
+    }, 'Đã tạo lô hàng nháp.');
+  };
+
+  return (
+    <section className="space-y-2 rounded-xl border border-slate-200 p-3">
+      <h5 className="font-bold text-slate-900">3. Xuất hàng / hải quan</h5>
+      <p className="text-slate-500">Kho vận và kinh doanh ghi. Kế toán được xem. Chỉ tạo sau khi lô có số lượng đạt.</p>
+      {shipments.length === 0 && <p>Chưa có lô hàng.</p>}
+      {shipments.map((shipment) => (
+        <ShipmentCard
+          key={shipment.id}
+          shipment={shipment}
+          draft={draft}
+          setDraft={setDraft}
+          canWrite={canWrite}
+          busy={busy}
+          onRun={onRun}
+          onToast={onToast}
+        />
+      ))}
+      {canWrite && (
+        <div className="flex flex-wrap items-center gap-2">
+          <select value={lotId} onChange={(event) => setLotId(event.target.value)} className="rounded-lg border border-slate-300 p-2">
+            <option value="">Chọn lô đã đạt</option>
+            {acceptedLots.map((lot) => (
+              <option key={lot.id} value={lot.id}>
+                {lot.lotCode} — đạt {lot.quantityAccepted.toLocaleString('vi-VN')}
+              </option>
+            ))}
+          </select>
+          <button type="button" disabled={busy || !lotId} onClick={create} className="rounded-lg bg-indigo-600 px-3 py-1.5 font-bold text-white">
+            Tạo lô hàng
+          </button>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function ShipmentCard({
+  shipment,
+  draft,
+  setDraft,
+  canWrite,
+  busy,
+  onRun,
+  onToast
+}: {
+  shipment: OrderShipment;
+  draft: Partial<OrderShipment>;
+  setDraft: (value: Partial<OrderShipment>) => void;
+  canWrite: boolean;
+  busy: boolean;
+  onRun: (work: () => Promise<void>, ok: string) => Promise<void>;
+  onToast: (message: string, type?: 'success' | 'info' | 'error') => void;
+}) {
+  const { currentUser } = useERP();
+  const patch = draft.id === shipment.id ? draft : {};
+  const value = { ...shipment, ...patch };
+  const set = (partial: Partial<OrderShipment>) => setDraft({ ...value, id: shipment.id, ...partial });
+  const nextStatus: ShipmentStatus | null =
+    shipment.status === 'DRAFT' ? 'BOOKED' :
+    shipment.status === 'BOOKED' ? 'DECLARED' :
+    shipment.status === 'DECLARED' ? 'SHIPPED' :
+    shipment.status === 'SHIPPED' ? 'DELIVERED' : null;
+
+  const save = (status: ShipmentStatus) =>
+    onRun(async () => {
+      const next = saveShipment(shipment, { ...value, status }, uidOf(currentUser?.id));
+      if (!next.ok) throw new Error(next.message);
+      await saveErpDocument('erp_order_shipments', next.value);
+      setDraft({});
+    }, `Đã cập nhật ${SHIPMENT_STATUS_LABELS[status]}.`);
+
+  return (
+    <div className="space-y-2 rounded-lg bg-slate-50 p-2">
+      <div className="font-bold">
+        {shipment.id} · {SHIPMENT_STATUS_LABELS[shipment.status]} · hải quan {CUSTOMS_STATUS_LABELS[shipment.customsStatus]}
+      </div>
+      {canWrite && shipment.status !== 'DELIVERED' && shipment.status !== 'CANCELLED' && (
+        <div className="grid gap-2 sm:grid-cols-2">
+          <input value={value.packingList} onChange={(event) => set({ packingList: event.target.value })} placeholder="Packing list" className="rounded-lg border border-slate-300 p-2" />
+          <input value={value.invoiceNumber} onChange={(event) => set({ invoiceNumber: event.target.value })} placeholder="Số hóa đơn" className="rounded-lg border border-slate-300 p-2" />
+          <select value={value.incoterm} onChange={(event) => set({ incoterm: event.target.value as OrderShipment['incoterm'] })} className="rounded-lg border border-slate-300 p-2">
+            <option value="">Incoterm</option>
+            {INCOTERMS.map((item) => (
+              <option key={item} value={item}>{item}</option>
+            ))}
+          </select>
+          <input value={value.bookingNo} onChange={(event) => set({ bookingNo: event.target.value })} placeholder="Booking / BL / AWB" className="rounded-lg border border-slate-300 p-2" />
+          <input value={value.customsDeclarationNo} onChange={(event) => set({ customsDeclarationNo: event.target.value })} placeholder="Số tờ khai" className="rounded-lg border border-slate-300 p-2" />
+          <select value={value.customsStatus} onChange={(event) => set({ customsStatus: event.target.value as CustomsStatus })} className="rounded-lg border border-slate-300 p-2">
+            {(Object.keys(CUSTOMS_STATUS_LABELS) as CustomsStatus[]).map((item) => (
+              <option key={item} value={item}>{CUSTOMS_STATUS_LABELS[item]}</option>
+            ))}
+          </select>
+          <input value={value.shipDate} onChange={(event) => set({ shipDate: event.target.value })} placeholder="Ngày xuất YYYY-MM-DD" className="rounded-lg border border-slate-300 p-2" />
+          <input value={value.deliveredDate} onChange={(event) => set({ deliveredDate: event.target.value })} placeholder="Ngày giao YYYY-MM-DD" className="rounded-lg border border-slate-300 p-2" />
+          <div className="flex flex-wrap gap-2 sm:col-span-2">
+            <button type="button" disabled={busy} onClick={() => save(shipment.status)} className="rounded-lg bg-slate-200 px-3 py-1.5 font-bold">
+              Lưu nháp chứng từ
+            </button>
+            {nextStatus && (
+              <button type="button" disabled={busy} onClick={() => save(nextStatus)} className="rounded-lg bg-indigo-600 px-3 py-1.5 font-bold text-white">
+                Chuyển: {SHIPMENT_STATUS_LABELS[nextStatus]}
+              </button>
+            )}
+            {shipment.status !== 'SHIPPED' && (
+              <button type="button" disabled={busy} onClick={() => save('CANCELLED')} className="rounded-lg bg-rose-100 px-3 py-1.5 font-bold text-rose-800">
+                Hủy lô hàng
+              </button>
+            )}
+          </div>
+          <label className="block text-slate-500 sm:col-span-2">
+            Đính kèm chứng từ
+            <input
+              type="file"
+              accept={ORDER_FILE_ACCEPT}
+              disabled={busy}
+              className="mt-1 block w-full"
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                event.target.value = '';
+                if (!file) return;
+                void onRun(async () => {
+                  const uploaded = await uploadOrderFile(shipment.id, 'erp_order_shipments', file);
+                  const next = saveShipment(shipment, {
+                    ...value,
+                    status: shipment.status,
+                    attachments: [...shipment.attachments, uploaded]
+                  }, uidOf(currentUser?.id));
+                  if (!next.ok) throw new Error(next.message);
+                  await saveErpDocument('erp_order_shipments', next.value);
+                }, `Đã đính kèm ${file.name}.`);
+              }}
+            />
+          </label>
+        </div>
+      )}
+      <AttachmentList files={shipment.attachments} recordId={shipment.id} collectionName="erp_order_shipments" onToast={onToast} />
+    </div>
+  );
+}
+
+function PnlSection({
+  contract,
+  planId,
+  orderType,
+  sheet,
+  pnl,
+  revenue,
+  busy,
+  onRun
+}: {
+  contract: ERPContract;
+  planId: string;
+  orderType?: string;
+  sheet: ReturnType<typeof selectApprovedPriceSheet>;
+  pnl: OrderPnl | null;
+  revenue: { actualRevenue: number; paymentIds: string[]; invoiceNumbers: string[] };
+  busy: boolean;
+  onRun: (work: () => Promise<void>, ok: string) => Promise<void>;
+}) {
+  const { currentUser } = useERP();
+  const entity = contract.entity;
+  const [costs, setCosts] = useState({ materials: '', labour: '', overhead: '', logistics: '', customsFees: '', note: '' });
+  if (!canReadOrderPnl(currentUser, entity)) {
+    return (
+      <section className="rounded-xl border border-slate-200 p-3">
+        <h5 className="font-bold text-slate-900">4. Lãi lỗ theo đơn</h5>
+        <p className="text-slate-500">Chỉ Ban Tổng Giám đốc, trưởng phòng kinh doanh và kế toán được xem.</p>
+      </section>
+    );
+  }
+  const view = pnl ? pnlView(pnl.locked ? pnl : { ...pnl, actualRevenue: revenue.actualRevenue }) : null;
+  const shown = pnl && !pnl.locked ? { ...pnl, actualRevenue: revenue.actualRevenue } : pnl;
+
+  return (
+    <section className="space-y-2 rounded-xl border border-slate-200 p-3">
+      <h5 className="font-bold text-slate-900">4. Lãi lỗ theo đơn</h5>
+      {!sheet && <p className="text-amber-800">Chưa có tờ trình giá đã duyệt cho đơn này, nên chưa chốt được doanh thu và giá vốn kế hoạch.</p>}
+      {sheet && !pnl && canEditOrderPnl(currentUser, entity) && (
+        <button
+          type="button"
+          disabled={busy}
+          className="rounded-lg bg-emerald-700 px-3 py-1.5 font-bold text-white"
+          onClick={() =>
+            void onRun(async () => {
+              const next = initialPnl({
+                planId,
+                entity,
+                contractId: contract.id,
+                orderType,
+                planStatus: 'APPROVED',
+                sheet,
+                uid: uidOf(currentUser?.id)
+              });
+              if (!next.ok) throw new Error(next.message);
+              await saveErpDocument('erp_order_pnl', next.value);
+            }, 'Đã lập bảng lãi lỗ từ tờ trình giá.')
+          }
+        >
+          Lập bảng lãi lỗ
+        </button>
+      )}
+      {shown && view && (
+        <table className="w-full border-collapse text-left">
+          <thead>
+            <tr className="text-slate-500">
+              <th className="py-1">Chỉ tiêu</th>
+              <th>Kế hoạch</th>
+              <th>Thực tế</th>
+              <th>Chênh lệch</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Doanh thu</td>
+              <td>{money(shown.plannedRevenue)}</td>
+              <td>{money(shown.actualRevenue)}</td>
+              <td>{money(view.revenueVariance)}</td>
+            </tr>
+            <tr>
+              <td>Chi phí</td>
+              <td>{money(shown.plannedCost)}</td>
+              <td>{money(view.actualCost)}</td>
+              <td>{money(view.costVariance)}</td>
+            </tr>
+            <tr>
+              <td>Lãi gộp</td>
+              <td>{money(view.plannedMargin)} ({view.plannedMarginPercent}%)</td>
+              <td>{money(view.actualMargin)} ({view.actualMarginPercent}%)</td>
+              <td>{money(view.marginVariance)}</td>
+            </tr>
+          </tbody>
+        </table>
+      )}
+      {shown && (
+        <p className="text-slate-500">
+          Doanh thu thực tế lấy từ phiếu thu đã xác nhận{revenue.invoiceNumbers.length > 0 ? ` (${revenue.invoiceNumbers.join(', ')})` : ''}.
+          {shown.locked ? ' Bảng đã khóa.' : ' Kế toán trưởng có thể khóa khi số liệu đã chốt.'}
+        </p>
+      )}
+      {pnl && !pnl.locked && canEditOrderPnl(currentUser, entity) && (
+        <form
+          className="grid gap-2 sm:grid-cols-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void onRun(async () => {
+              const next = applyPnlActuals(pnl, {
+                actualRevenue: revenue.actualRevenue,
+                materials: Number(costs.materials || 0),
+                labour: Number(costs.labour || 0),
+                overhead: Number(costs.overhead || 0),
+                logistics: Number(costs.logistics || 0),
+                customsFees: Number(costs.customsFees || 0),
+                paymentIds: revenue.paymentIds,
+                note: costs.note
+              }, uidOf(currentUser?.id));
+              if (!next.ok) throw new Error(next.message);
+              await saveErpDocument('erp_order_pnl', next.value);
+            }, 'Đã ghi chi phí thực tế.');
+          }}
+        >
+          <Cost label="Nguyên vật liệu" value={costs.materials} onChange={(value) => setCosts({ ...costs, materials: value })} />
+          <Cost label="Nhân công" value={costs.labour} onChange={(value) => setCosts({ ...costs, labour: value })} />
+          <Cost label="Chi phí chung" value={costs.overhead} onChange={(value) => setCosts({ ...costs, overhead: value })} />
+          <Cost label="Logistics" value={costs.logistics} onChange={(value) => setCosts({ ...costs, logistics: value })} />
+          <Cost label="Phí hải quan" value={costs.customsFees} onChange={(value) => setCosts({ ...costs, customsFees: value })} />
+          <input value={costs.note} onChange={(event) => setCosts({ ...costs, note: event.target.value })} placeholder="Ghi chú kế toán" className="rounded-lg border border-slate-300 p-2" />
+          <button type="submit" disabled={busy} className="rounded-lg bg-emerald-700 px-3 py-1.5 font-bold text-white sm:col-span-2">
+            Lưu chi phí thực tế
+          </button>
+        </form>
+      )}
+      {pnl && !pnl.locked && canLockOrderPnl(currentUser, entity) && (
+        <button
+          type="button"
+          disabled={busy}
+          className="rounded-lg bg-slate-900 px-3 py-1.5 font-bold text-white"
+          onClick={() =>
+            void onRun(async () => {
+              const withRevenue = applyPnlActuals(pnl, {
+                actualRevenue: revenue.actualRevenue,
+                materials: Number(costs.materials || pnl.materials),
+                labour: Number(costs.labour || pnl.labour),
+                overhead: Number(costs.overhead || pnl.overhead),
+                logistics: Number(costs.logistics || pnl.logistics),
+                customsFees: Number(costs.customsFees || pnl.customsFees),
+                paymentIds: revenue.paymentIds,
+                note: costs.note || pnl.note
+              }, uidOf(currentUser?.id));
+              if (!withRevenue.ok) throw new Error(withRevenue.message);
+              const next = lockOrderPnl(withRevenue.value, uidOf(currentUser?.id));
+              if (!next.ok) throw new Error(next.message);
+              await saveErpDocument('erp_order_pnl', next.value);
+            }, 'Đã khóa bảng lãi lỗ.')
+          }
+        >
+          Khóa số liệu
+        </button>
+      )}
+    </section>
+  );
+}
+
+function AttachmentList({
+  files,
+  recordId,
+  collectionName,
+  onToast
+}: {
+  files: OrderAttachment[];
+  recordId: string;
+  collectionName: 'erp_order_acceptance' | 'erp_order_lots' | 'erp_order_shipments';
+  onToast: (message: string, type?: 'success' | 'info' | 'error') => void;
+}) {
+  if (files.length === 0) return null;
+  return (
+    <ul className="list-disc pl-4 text-slate-600">
+      {files.map((file) => (
+        <li key={file.storagePath}>
+          <button
+            type="button"
+            className="font-bold text-indigo-700 underline"
+            onClick={() => {
+              const popup = window.open('', '_blank');
+              if (popup) popup.opener = null;
+              void grantOrderRead(recordId, collectionName)
+                .then(() => downloadUrlFor(file.storagePath))
+                .then((url) => {
+                  if (popup) popup.location.href = url;
+                  else window.location.assign(url);
+                })
+                .catch((error: unknown) => {
+                  popup?.close();
+                  onToast(error instanceof Error ? error.message : 'Không mở được tệp.', 'error');
+                });
+            }}
+          >
+            {file.name}
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function Cost({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) {
+  return (
+    <label className="block text-slate-500">
+      {label}
+      <input value={value} onChange={(event) => onChange(event.target.value)} inputMode="numeric" className="mt-1 w-full rounded-lg border border-slate-300 p-2 text-slate-800" />
+    </label>
+  );
+}
+
+function NoteForm({
+  label,
+  note,
+  setNote,
+  busy,
+  submit,
+  onSubmit
+}: {
+  label: string;
+  note: string;
+  setNote: (value: string) => void;
+  busy: boolean;
+  submit: string;
+  onSubmit: () => void;
+}) {
+  return (
+    <form
+      className="space-y-2"
+      onSubmit={(event) => {
+        event.preventDefault();
+        onSubmit();
+      }}
+    >
+      <textarea value={note} onChange={(event) => setNote(event.target.value)} placeholder={label} className="w-full rounded-lg border border-slate-300 p-2" rows={2} />
+      <button type="submit" disabled={busy} className="rounded-lg bg-teal-700 px-3 py-1.5 font-bold text-white">
+        {submit}
+      </button>
+    </form>
+  );
+}
+
+function QaForm({
+  note,
+  setNote,
+  busy,
+  onSubmit
+}: {
+  note: string;
+  setNote: (value: string) => void;
+  busy: boolean;
+  onSubmit: (result: 'PASS' | 'FAIL' | 'REDO') => void;
+}) {
+  return (
+    <div className="space-y-2">
+      <textarea value={note} onChange={(event) => setNote(event.target.value)} placeholder="Nhận xét QA/KCS" className="w-full rounded-lg border border-slate-300 p-2" rows={2} />
+      <div className="flex flex-wrap gap-2">
+        <button type="button" disabled={busy} onClick={() => onSubmit('PASS')} className="rounded-lg bg-emerald-700 px-3 py-1.5 font-bold text-white">Đạt</button>
+        <button type="button" disabled={busy} onClick={() => onSubmit('FAIL')} className="rounded-lg bg-rose-700 px-3 py-1.5 font-bold text-white">Không đạt</button>
+        <button type="button" disabled={busy} onClick={() => onSubmit('REDO')} className="rounded-lg bg-amber-600 px-3 py-1.5 font-bold text-white">Làm lại</button>
+      </div>
+    </div>
+  );
+}
+
+function CustomerForm({
+  note,
+  setNote,
+  busy,
+  onSubmit
+}: {
+  note: string;
+  setNote: (value: string) => void;
+  busy: boolean;
+  onSubmit: (decision: 'APPROVED' | 'REJECTED') => void;
+}) {
+  return (
+    <div className="space-y-2">
+      <textarea value={note} onChange={(event) => setNote(event.target.value)} placeholder="Ý kiến khách hàng" className="w-full rounded-lg border border-slate-300 p-2" rows={2} />
+      <div className="flex flex-wrap gap-2">
+        <button type="button" disabled={busy} onClick={() => onSubmit('APPROVED')} className="rounded-lg bg-emerald-700 px-3 py-1.5 font-bold text-white">Khách chấp nhận</button>
+        <button type="button" disabled={busy} onClick={() => onSubmit('REJECTED')} className="rounded-lg bg-rose-700 px-3 py-1.5 font-bold text-white">Khách không chấp nhận</button>
+      </div>
+    </div>
+  );
+}

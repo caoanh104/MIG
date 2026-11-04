@@ -87,6 +87,79 @@ service firebase.storage {
       allow delete: if signedIn() && notLocked() && request.auth.token.get('admin', false) == true;
     }
 
+    function orderEntityOk(entity) {
+      return entity == 'MIG' || entity == 'MVN' || entity == 'MSG';
+    }
+    function orderRecordOk(recordId) {
+      return recordId.matches('^[A-Za-z0-9_-]{4,128}$');
+    }
+    function orderFileOk(fileId) {
+      return fileId.matches('^[A-Za-z0-9_.-]{8,160}$');
+    }
+    function orderGrantOk(entity, recordId) {
+      return request.auth.token.get('migUploadOrder', '') == recordId &&
+        request.auth.token.get('migUploadOrderEntity', '') == entity &&
+        request.auth.token.get('migUploadOrderExp', 0) > request.time.toMillis();
+    }
+    function orderTypeOk() {
+      return request.resource.contentType in [
+        'image/png', 'image/jpeg', 'image/webp', 'application/pdf',
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+      ];
+    }
+    function orderReadGrantOk(entity, recordId) {
+      return request.auth.token.get('migOrderReadExp', 0) > request.time.toMillis() &&
+        request.auth.token.get('migOrderReadEntity', '') == entity &&
+        request.auth.token.get('migOrderReadRecord', '') == recordId &&
+        request.auth.token.get('migOrderReadCollection', '') == resource.metadata.get('collection', '');
+    }
+    function orderPrivileged() {
+      return request.auth.token.get('admin', false) == true ||
+        request.auth.token.get('role', '') == 'SUPREME_ADMIN' ||
+        request.auth.token.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC';
+    }
+
+    // Chứng từ nghiệm thu và xuất hàng, tách theo pháp nhân.
+    // Storage không đọc Firestore. Create cần claim migUploadOrder + migUploadOrderEntity còn hạn.
+    // Đọc từng tệp: người tải, admin, Ban TGĐ, hoặc claim đọc còn hạn đúng pháp nhân và đúng loại hồ sơ.
+    // List không dùng claim đọc hay claim tải.
+    match /mig-orders/{entity} {
+      allow list: if orderEntityOk(entity) && signedIn() && notLocked() && emailVerified() && orderPrivileged();
+    }
+    match /mig-orders/{entity}/{recordId} {
+      allow list: if orderEntityOk(entity) && orderRecordOk(recordId) && signedIn() && notLocked() && emailVerified() && orderPrivileged();
+    }
+    match /mig-orders/{entity}/{recordId}/{uid} {
+      allow list: if orderEntityOk(entity) && orderRecordOk(recordId) && signedIn() && notLocked() && emailVerified() && orderPrivileged();
+    }
+    match /mig-orders/{entity}/{recordId}/{uid}/{fileId} {
+      allow get: if orderEntityOk(entity) && orderRecordOk(recordId) && signedIn() && notLocked() && emailVerified() && (
+        uid == request.auth.uid ||
+        resource.metadata.get('uploaderUid', '') == request.auth.uid ||
+        orderPrivileged() ||
+        orderReadGrantOk(entity, recordId)
+      );
+      allow list: if orderEntityOk(entity) && signedIn() && notLocked() && emailVerified() && orderPrivileged();
+      allow create: if signedIn() &&
+        notLocked() &&
+        emailVerified() &&
+        orderGrantOk(entity, recordId) &&
+        orderEntityOk(entity) &&
+        orderRecordOk(recordId) &&
+        orderFileOk(fileId) &&
+        uid == request.auth.uid &&
+        orderTypeOk() &&
+        request.resource.size > 0 &&
+        request.resource.size < 31457280 &&
+        request.resource.metadata.get('uploaderUid', '') == request.auth.uid &&
+        request.resource.metadata.get('recordId', '') == recordId &&
+        request.resource.metadata.get('entity', '') == entity &&
+        request.resource.metadata.get('collection', '') == request.auth.token.get('migUploadOrderCollection', '');
+      allow update: if false;
+      allow delete: if signedIn() && notLocked() && request.auth.token.get('admin', false) == true;
+    }
+
     match /{allPaths=**} {
       allow read, write: if false;
     }

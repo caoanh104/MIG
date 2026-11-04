@@ -1,0 +1,37 @@
+{
+  "indexes": [
+    {
+      "collectionGroup": "erp_order_acceptance",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "entity", "order": "ASCENDING" },
+        { "fieldPath": "planId", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "erp_order_lots",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "entity", "order": "ASCENDING" },
+        { "fieldPath": "planId", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "erp_order_shipments",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "entity", "order": "ASCENDING" },
+        { "fieldPath": "planId", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "erp_order_pnl",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "entity", "order": "ASCENDING" },
+        { "fieldPath": "planId", "order": "ASCENDING" }
+      ]
+    }
+  ],
+  "fieldOverrides": []
+}

@@ -12,7 +12,10 @@ import { getAuth } from 'firebase-admin/auth';
 import { getFirestore, type DocumentSnapshot } from 'firebase-admin/firestore';
 import { HttpsError, onCall } from 'firebase-functions/v2/https';
 import {
+  decideOrderUploadGrant,
   decideSupportUploadGrant,
+  mergeOrderReadGrant,
+  mergeOrderUploadGrant,
   mergeUploadGrant,
   resolvedStaffStatus,
   UPLOAD_GRANT_SERVICE_ACCOUNT,
@@ -118,3 +121,108 @@ export const grantSupportUpload = onCall({
     storagePrefix: `mig-support/${ticketId}/${uid}/`,
   };
 });
+
+async function resolveOrderActor(uid: string, email: string) {
+  const read = async (id: string) => {
+    const snap = await db().collection('erp_users').doc(id).get();
+    if (!snap.exists) return null;
+    const kind = snap.get('accountKind');
+    const status = snap.get('status');
+    return {
+      accountKind: typeof kind === 'string' ? kind : '',
+      status: typeof status === 'string' ? status : undefined,
+      departmentCode: typeof snap.get('departmentCode') === 'string' ? String(snap.get('departmentCode')) : '',
+      entity: typeof snap.get('entity') === 'string' ? String(snap.get('entity')) : '',
+      role: typeof snap.get('role') === 'string' ? String(snap.get('role')) : '',
+    };
+  };
+  const uidDoc = await read(uid);
+  if (uidDoc && uidDoc.accountKind !== 'CUSTOMER') return uidDoc;
+  if (!email.includes('@')) return uidDoc;
+  const index = await db().collection('erp_user_by_email').doc(email).get();
+  const profileId = index.exists && typeof index.get('profileId') === 'string' ? String(index.get('profileId')) : '';
+  if (!profileId || profileId === uid) return uidDoc;
+  return (await read(profileId)) || uidDoc;
+}
+
+async function readOrderRecord(
+  collectionName: string,
+  recordId: string
+): Promise<{ exists: boolean; entity: string; actorUid: string }> {
+  const snap = await db().collection(collectionName).doc(recordId).get();
+  if (!snap.exists) return { exists: false, entity: '', actorUid: '' };
+  const entity = snap.get('entity');
+  const actorUid = snap.get('updatedByUid');
+  return {
+    exists: true,
+    entity: typeof entity === 'string' ? entity : '',
+    actorUid: typeof actorUid === 'string' ? actorUid : '',
+  };
+}
+
+export const grantOrderUpload = onCall({
+  region: REGION,
+  serviceAccount: UPLOAD_GRANT_SERVICE_ACCOUNT,
+}, async (request) => {
+  if (!request.auth?.uid) {
+    throw new HttpsError('unauthenticated', 'Cần đăng nhập trước khi đính kèm tệp.');
+  }
+  const uid = request.auth.uid;
+  const token = request.auth.token as Record<string, unknown>;
+  const email = String(token.email || '').trim().toLowerCase();
+  const recordId = String(request.data?.recordId || '').trim();
+  const collectionName = String(request.data?.collectionName || '').trim();
+  const mode = request.data?.mode === 'read' ? 'read' : 'upload';
+  const files = asFiles(request.data?.files);
+  const actor = await resolveOrderActor(uid, email);
+  const knownCollection = collectionName === 'erp_order_acceptance' || collectionName === 'erp_order_lots' || collectionName === 'erp_order_shipments';
+  const record = knownCollection && ORDER_ID_OK(recordId)
+    ? await readOrderRecord(collectionName, recordId)
+    : { exists: false, entity: '', actorUid: '' };
+  const decision = decideOrderUploadGrant({
+    signedIn: true,
+    emailVerified: token.email_verified === true,
+    uid,
+    lockedClaim: token.locked === true,
+    adminClaim: token.admin === true,
+    tokenRole: typeof token.role === 'string' ? token.role : '',
+    profileStatus: actor ? resolvedStaffStatus(
+      { exists: true, accountKind: actor.accountKind, status: actor.status },
+      null
+    ) : null,
+    departmentCode: actor?.departmentCode || '',
+    entity: actor?.entity || '',
+    role: actor?.role || '',
+    collectionName,
+    recordId,
+    recordExists: record.exists,
+    recordEntity: record.entity,
+    recordActorUid: record.actorUid,
+    mode,
+    files,
+    nowMs: Date.now(),
+  });
+  if (!decision.ok) {
+    throw new HttpsError(decision.code as GrantCode, decision.message);
+  }
+  const user = await getAuth().getUser(uid);
+  const previous = user.customClaims as Record<string, unknown> | undefined;
+  await getAuth().setCustomUserClaims(
+    uid,
+    mode === 'read'
+      ? mergeOrderReadGrant(previous, record.entity, recordId, collectionName, decision.expiresAt)
+      : mergeOrderUploadGrant(previous, recordId, record.entity, collectionName, decision.expiresAt)
+  );
+  return {
+    mode,
+    recordId,
+    entity: mode === 'read' ? record.entity : record.entity,
+    collectionName,
+    expiresAt: decision.expiresAt,
+    storagePrefix: mode === 'upload' ? `mig-orders/${record.entity}/${recordId}/${uid}/` : '',
+  };
+});
+
+function ORDER_ID_OK(recordId: string): boolean {
+  return /^[A-Za-z0-9_-]{4,128}$/.test(recordId);
+}
