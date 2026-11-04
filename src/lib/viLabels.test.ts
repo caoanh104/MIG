@@ -8,6 +8,16 @@ assert.equal(viLabel('PUBLISHED'), 'Đã xuất bản');
 assert.equal(viLabel('IN_PROGRESS'), 'Đang thực hiện');
 assert.equal(viLabel('Đã xuất bản'), 'Đã xuất bản');
 assert.equal(viLabel('MIG'), 'MIG');
+assert.equal(viLabel('TRIAL'), 'Thử nghiệm');
+assert.equal(viLabel('RELEASED'), 'Ban hành');
+assert.equal(viLabel('OBSOLETE'), 'Hết hiệu lực');
+assert.equal(viLabel('NO_REVISION'), 'Chưa có phiên bản');
+assert.equal(viLabel('PENDING_EFFECTIVE'), 'Chờ hiệu lực');
+assert.equal(viLabel('CONTROLLED'), 'Tài liệu kiểm soát');
+assert.equal(viLabel('RECORD'), 'Hồ sơ/biên bản');
+assert.equal(viLabel('LIVING'), 'Danh mục dữ liệu sống');
+assert.equal(viLabel('REPORT'), 'Báo cáo theo kỳ');
+assert.equal(viLabel('DRAFT'), 'Nháp');
 
 assert.equal(normalizeViDueDate('15/11/2026'), '15/11/2026');
 assert.equal(normalizeViDueDate('5.11.2026'), '05/11/2026');

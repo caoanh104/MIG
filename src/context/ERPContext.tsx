@@ -72,6 +72,7 @@ import { resolveSignedInStaffProfile } from '../lib/staffSession';
 import { generateAutoSignatureDataUrl } from '../config/company';
 import { viewerEmailsForCustomer, viewerEmailsFromSources } from '../utils/portalAccess';
 import { buildApprovalRequest, isUnlinkedSeedApproval } from '../utils/approvals';
+import { decideDocApproval as decideDocRevisionApproval } from '../lib/docControlApi';
 import {
   auth,
   db,
@@ -2047,6 +2048,14 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const decideApproval = async (id: string, decision: 'Đã phê duyệt' | 'Từ chối', reason?: string) => {
     const target = approvals.find((a) => a.id === id);
     if (!target) return;
+    if (target.sourceType === 'erp_doc_revisions' || target.moduleCode === '21_KIEM_SOAT_TAI_LIEU') {
+      if (!canDecideApprovalItem(currentUser, target, tokenCanConfirmCash)) {
+        throw new Error('Bạn không có quyền phê duyệt hồ sơ này, hoặc không được tự duyệt hồ sơ do mình lập.');
+      }
+      if (decision === 'Từ chối' && !reason?.trim()) throw new Error('Cần nhập lý do từ chối.');
+      await decideDocRevisionApproval(id, decision === 'Từ chối' ? 'reject' : 'approve', reason);
+      return;
+    }
     if (!canDecideApprovalItem(currentUser, target, tokenCanConfirmCash)) {
       throw new Error('Bạn không có quyền phê duyệt hồ sơ này, hoặc không được tự duyệt hồ sơ do mình lập.');
     }

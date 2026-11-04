@@ -1027,8 +1027,15 @@ service cloud.firestore {
         (uidMayFileSales() || emailMayFileSales());
     }
 
+    function isDocApproval() {
+      return existing().get('sourceType', '') == 'erp_doc_revisions' ||
+        existing().get('moduleCode', '') == '21_KIEM_SOAT_TAI_LIEU';
+    }
+
     function canDecideThisApproval() {
-      return isSalesKind(existing())
+      return isDocApproval()
+        ? false
+        : isSalesKind(existing())
         ? false
         : isPaymentSlipApproval()
           ? canConfirmCash()
@@ -1846,13 +1853,15 @@ service cloud.firestore {
     match /erp_approvals/{docId} {
       allow get: if mayRead() && (resource == null ||
         isApprovalParty(resource.data) ||
-        (approvalQueueReader() && (isCrossEntityReader() || sameLegalEntity(resource.data))));
+        (approvalQueueReader() && (isCrossEntityReader() || sameLegalEntity(resource.data))) ||
+        resource.data.get('approverUids', []).hasAny([request.auth.uid]));
       allow list: if mayRead() && (
         resource.data.requesterUid == request.auth.uid ||
         (hasLinkedProfile() && resource.data.requesterUid == linkedProfileId()) ||
-        (approvalQueueReader() && (isCrossEntityReader() || resource.data.entity == staffEntityValue()))
+        (approvalQueueReader() && (isCrossEntityReader() || resource.data.entity == staffEntityValue())) ||
+        resource.data.get('approverUids', []).hasAny([request.auth.uid])
       );
-      allow create: if !isSalesKind(incoming()) && isInternalStaff() && hasValidId(docId) &&
+      allow create: if !isSalesKind(incoming()) && incoming().get('sourceType', '') != 'erp_doc_revisions' && isInternalStaff() && hasValidId(docId) &&
         isValidBoundedString('title', 300) &&
         incoming().status == 'Chờ phê duyệt';
       allow create: if isSalesKind(incoming()) &&
@@ -1895,26 +1904,73 @@ service cloud.firestore {
         (docId == 'sales-approval-MSG' && incoming().entity == 'MSG');
     }
 
+    function docControlIdOk(docId) {
+      return (docId == 'doc-control-MIG' && incoming().entity == 'MIG') ||
+        (docId == 'doc-control-MVN' && incoming().entity == 'MVN') ||
+        (docId == 'doc-control-MSG' && incoming().entity == 'MSG');
+    }
+
+    function docControlShapeOk() {
+      return incoming().kind == 'DOC_CONTROL' &&
+        incoming().trialApproverMode in ['SAME', 'DEPT_HEAD_ONLY', 'NONE'] &&
+        incoming().revScheme in ['ALPHA', 'NUMERIC'] &&
+        incoming().reviewIntervalMonths is int &&
+        incoming().reviewIntervalMonths >= 1 &&
+        incoming().reviewIntervalMonths <= 36 &&
+        incoming().controllerProfileIds is list &&
+        incoming().controllerProfileIds.size() <= 20 &&
+        incoming().authorDepartments is map &&
+        incoming().authorDepartments.size() <= 20 &&
+        incoming().approverProfileIds is map &&
+        incoming().approverProfileIds.size() <= 20 &&
+        incoming().approverDeptHeads is map &&
+        incoming().approverDeptHeads.size() <= 20 &&
+        incoming().ownerAliases is map &&
+        incoming().ownerAliases.size() <= 10 &&
+        incoming().roles is map &&
+        incoming().roles.size() <= 40 &&
+        incoming().defaultFileReaders is map &&
+        incoming().defaultFileReaders.size() <= 20 &&
+        incoming().ownerEntityNote is string &&
+        incoming().ownerEntityNote.size() <= 2000 &&
+        incoming().keys().size() <= 80;
+    }
+
+    function docControlSettingsCreateOk(docId) {
+      return docControlIdOk(docId) && docControlShapeOk();
+    }
+
+    function docControlSettingsUpdateOk(docId) {
+      return docControlIdOk(docId) &&
+        docControlShapeOk() &&
+        existing().get('kind', '') == 'DOC_CONTROL' &&
+        incoming().entity == existing().entity;
+    }
+
     match /erp_settings/{docId} {
       allow get: if mayRead() && (resource == null || staffCanReadDoc(resource.data));
       allow list: if isCrossEntityReader() || (mayRead() && resource.data.entity == staffEntityValue());
-      allow create: if isBoardWriter() && hasValidId(docId) &&
-        salesSettingsIdOk(docId) &&
-        staffCanReadDoc(incoming()) &&
-        incoming().kind == 'SALES_APPROVAL' &&
-        isValidNonNegNumber('amountThresholdVnd') &&
-        incoming().slaWorkingDays is int &&
-        incoming().slaWorkingDays >= 1 &&
-        incoming().slaWorkingDays <= 30;
-      allow update: if isBoardWriter() && hasValidId(docId) && idUnchanged() &&
-        salesSettingsIdOk(docId) &&
-        staffCanReadDoc(existing()) &&
-        entityUnchanged() &&
-        incoming().kind == 'SALES_APPROVAL' &&
-        isValidNonNegNumber('amountThresholdVnd') &&
-        incoming().slaWorkingDays is int &&
-        incoming().slaWorkingDays >= 1 &&
-        incoming().slaWorkingDays <= 30;
+      allow create: if isBoardWriter() && hasValidId(docId) && (
+        (salesSettingsIdOk(docId) &&
+          staffCanReadDoc(incoming()) &&
+          incoming().kind == 'SALES_APPROVAL' &&
+          isValidNonNegNumber('amountThresholdVnd') &&
+          incoming().slaWorkingDays is int &&
+          incoming().slaWorkingDays >= 1 &&
+          incoming().slaWorkingDays <= 30) ||
+        docControlSettingsCreateOk(docId)
+      );
+      allow update: if isBoardWriter() && hasValidId(docId) && idUnchanged() && (
+        (salesSettingsIdOk(docId) &&
+          staffCanReadDoc(existing()) &&
+          entityUnchanged() &&
+          incoming().kind == 'SALES_APPROVAL' &&
+          isValidNonNegNumber('amountThresholdVnd') &&
+          incoming().slaWorkingDays is int &&
+          incoming().slaWorkingDays >= 1 &&
+          incoming().slaWorkingDays <= 30) ||
+        docControlSettingsUpdateOk(docId)
+      );
       allow delete: if isAdmin();
     }
 
@@ -2730,6 +2786,287 @@ service cloud.firestore {
       allow create: if pnlCreateOk(docId);
       allow update: if pnlUpdateOk(docId);
       allow delete: if orderIsTokenAdmin();
+    }
+
+    // Kiểm soát tài liệu kỹ thuật. Không gọi isInternalStaff() hay hasLinkedProfile().
+    // docActor() = orderActor(): exists+get uid (2) hoặc exists uid trượt + get email + get usr (3). Tối đa 3.
+    // Claim locked hoặc hồ sơ không ACTIVE thì dừng. Token admin chỉ khi hồ sơ trống hoặc hồ sơ ACTIVE và SUPREME_ADMIN.
+    // Đếm exists/get thực chạy. Trần của khối này: 7.
+    // Sổ get/list: hồ sơ ≤3, không đọc cài đặt, không đọc sổ. Tối đa 3.
+    // Sổ update (thư ký): hồ sơ ≤3 + get cài đặt (1). Ban TGĐ không đọc cài đặt. Tối đa 4.
+    // Phiên bản get/list: hồ sơ ≤3. Tối đa 3.
+    // Phiên bản create: hồ sơ ≤3 + get cài đặt (1, bỏ qua nếu Ban TGĐ) + get sổ (1, thiếu sổ thì từ chối). Tối đa 5.
+    // Sửa nháp / thêm tệp: hồ sơ ≤3 + get cài đặt chỉ khi người gọi không phải người lập. Tối đa 4.
+    // Xóa phiên bản: hồ sơ ≤3 + get cài đặt (1) khi không phải quản trị. Tối đa 4.
+    // Ghi cài đặt doc-control: isBoardWriter ≤5, không đọc thêm. Tối đa 5.
+    // Phiếu duyệt tài liệu: hasAny trên approverUids, 0 lượt đọc mới. Trần phiếu duyệt cũ không đổi.
+    function docActor() {
+      return orderActor();
+    }
+
+    function docAdmin(data) {
+      let tokenAdmin = request.auth.token.get('admin', false) == true ||
+        request.auth.token.get('role', '') == 'SUPREME_ADMIN';
+      return tokenAdmin && (
+        data.keys().size() == 0 ||
+        (data.get('status', 'ACTIVE') == 'ACTIVE' &&
+          data.get('role', '') == 'SUPREME_ADMIN' &&
+          data.get('accountKind', '') != 'CUSTOMER')
+      );
+    }
+
+    function docStaffOk(data) {
+      return isSignedIn() &&
+        request.auth.token.get('locked', false) != true &&
+        emailIsVerified() &&
+        (docAdmin(data) || actorActive(data));
+    }
+
+    function docEntitySees(data, record) {
+      return docAdmin(data) || actorBroad(data) || data.get('entity', '') == record.entity;
+    }
+
+    function docSettings(entity) {
+      return get(/databases/$(database)/documents/erp_settings/$('doc-control-' + entity)).data;
+    }
+
+    function docRegister(docId) {
+      return get(/databases/$(database)/documents/erp_doc_register/$(docId)).data;
+    }
+
+    function docListed(data, ids) {
+      return ids.hasAny([data.get('id', ''), request.auth.uid]);
+    }
+
+    function docRegisterReadOk() {
+      let actor = docActor();
+      return docStaffOk(actor) && (resource == null || docEntitySees(actor, resource.data));
+    }
+
+    function docRegisterListOk() {
+      let actor = docActor();
+      return docStaffOk(actor) && (
+        docAdmin(actor) || actorBroad(actor) || resource.data.entity == actor.get('entity', '')
+      );
+    }
+
+    function docCodeOk(code) {
+      return code is string && code.matches('^[A-Z]{2,3}-[0-9]{2}[A-Z]?$');
+    }
+
+    function docRegisterIdOk(docId) {
+      return docId.matches('^doc-(mig|mvn|msg)-[a-z0-9-]{2,40}$') &&
+        incoming().entity in ['MIG', 'MVN', 'MSG'] &&
+        docCodeOk(incoming().code) &&
+        docId == 'doc-' + incoming().entity.lower() + '-' + incoming().code.lower();
+    }
+
+    function docRevIdOk(docId, revId) {
+      return revId.matches('^doc-(mig|mvn|msg)-[a-z0-9-]{2,40}-r-[a-z0-9.]{1,12}$') &&
+        revId.matches('^' + docId + '-r-[a-z0-9.]{1,12}$');
+    }
+
+    function docLinksOk() {
+      return incoming().links is map && incoming().links.size() <= 6 &&
+        incoming().links.keys().hasOnly(['productCodes', 'modelCodes', 'pcbRevs', 'contractIds', 'planIds', 'lotIds']) &&
+        incoming().links.get('productCodes', []).size() <= 20 &&
+        incoming().links.get('modelCodes', []).size() <= 20 &&
+        incoming().links.get('pcbRevs', []).size() <= 20 &&
+        incoming().links.get('contractIds', []).size() <= 20 &&
+        incoming().links.get('planIds', []).size() <= 20 &&
+        incoming().links.get('lotIds', []).size() <= 20;
+    }
+
+    function docRegisterCreateOk(docId) {
+      let actor = docActor();
+      let privileged = docAdmin(actor) || actorBoard(actor);
+      let allowed = privileged || docListed(actor, docSettings(incoming().entity).get('controllerProfileIds', []));
+      return docStaffOk(actor) && allowed &&
+        hasValidId(docId) &&
+        docRegisterIdOk(docId) &&
+        docEntitySees(actor, incoming()) &&
+        incoming().currentStatus == 'NO_REVISION' &&
+        incoming().currentRevisionId == '' &&
+        incoming().currentRevLabel == '' &&
+        incoming().get('nextReviewAt', '') == '' &&
+        incoming().archived == false &&
+        incoming().folderGroup is string &&
+        incoming().folderGroup.matches('^[0-9]{2}$') &&
+        incoming().lifecycleClass in ['CONTROLLED', 'RECORD', 'LIVING', 'REPORT'] &&
+        incoming().title is string && incoming().title.size() > 0 && incoming().title.size() <= 300 &&
+        incoming().docType is string && incoming().docType.size() <= 80 &&
+        incoming().purpose is string && incoming().purpose.size() <= 4000 &&
+        incoming().requiredContent is string && incoming().requiredContent.size() <= 4000 &&
+        incoming().controlNotes is string && incoming().controlNotes.size() <= 4000 &&
+        incoming().raci is map && incoming().raci.size() <= 30 &&
+        incoming().inputCodes is list && incoming().inputCodes.size() <= 30 &&
+        incoming().fileReaderDepartments is list && incoming().fileReaderDepartments.size() <= 10 &&
+        incoming().linkKeys is list && incoming().linkKeys.size() <= 40 &&
+        incoming().proposed is bool &&
+        incoming().originalOwnerKey in ['', 'PHONG', 'GIANG'] &&
+        incoming().updatedByUid == request.auth.uid &&
+        (!('revScheme' in incoming()) || incoming().revScheme in ['ALPHA', 'NUMERIC']) &&
+        (!('seedVersion' in incoming()) || (incoming().seedVersion is int && incoming().seedVersion >= 0 && incoming().seedVersion <= 1000)) &&
+        incoming().keys().size() <= 40 &&
+        !incoming().keys().hasAny(['status', 'approvalState', 'files', 'history']);
+    }
+
+    function docRegisterUpdateOk(docId) {
+      let actor = docActor();
+      let privileged = docAdmin(actor) || actorBoard(actor);
+      let allowed = privileged || docListed(actor, docSettings(existing().entity).get('controllerProfileIds', []));
+      return docStaffOk(actor) && allowed &&
+        hasValidId(docId) && idUnchanged() &&
+        docEntitySees(actor, existing()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'docType', 'purpose', 'requiredContent', 'controlNotes', 'formatHint', 'cycleHint',
+          'scope', 'raci', 'inputCodes', 'fileReaderDepartments', 'linkKeys', 'revScheme', 'updatedAt', 'updatedByUid'
+        ]) &&
+        incoming().code == existing().code &&
+        incoming().entity == existing().entity &&
+        incoming().folderCode == existing().folderCode &&
+        incoming().folderGroup == existing().folderGroup &&
+        incoming().currentStatus == existing().currentStatus &&
+        incoming().get('currentRevisionId', '') == existing().get('currentRevisionId', '') &&
+        incoming().get('currentRevLabel', '') == existing().get('currentRevLabel', '') &&
+        incoming().get('nextReviewAt', '') == existing().get('nextReviewAt', '') &&
+        incoming().get('archived', false) == existing().get('archived', false) &&
+        incoming().updatedByUid == request.auth.uid &&
+        incoming().title is string && incoming().title.size() > 0 && incoming().title.size() <= 300 &&
+        incoming().fileReaderDepartments is list && incoming().fileReaderDepartments.size() <= 10 &&
+        incoming().linkKeys is list && incoming().linkKeys.size() <= 40 &&
+        incoming().inputCodes is list && incoming().inputCodes.size() <= 30 &&
+        (!('revScheme' in incoming()) || incoming().revScheme in ['ALPHA', 'NUMERIC']);
+    }
+
+    function docRegisterDeleteOk() {
+      let actor = docActor();
+      return docStaffOk(actor) && docAdmin(actor);
+    }
+
+    function docNewFileOk(revId, file) {
+      return file.storagePath is string &&
+        file.storagePath.matches('^mig-docs/' + existing().entity + '/' + existing().docId + '/' + revId + '/' + request.auth.uid + '/.+$') &&
+        file.size is int && file.size > 0 && file.size < 104857600 &&
+        file.contentType is string && file.contentType.size() > 0 && file.contentType.size() <= 160 &&
+        file.name is string && file.name.size() > 0 && file.name.size() <= 200 &&
+        file.uploaderUid == request.auth.uid &&
+        file.uploadedAt is string && file.uploadedAt.size() <= 40 &&
+        (!('sha256Client' in file) || (file.sha256Client is string && file.sha256Client.size() <= 64));
+    }
+
+    function docFilesChangeOk(revId) {
+      let before = existing().get('files', []);
+      let after = incoming().get('files', []);
+      return !incoming().diff(existing()).affectedKeys().hasAny(['files']) || (
+        before is list && after is list && after.size() <= 20 && (
+          after.size() < before.size() ||
+          (after.size() == before.size() && after == before) ||
+          (after.size() == before.size() + 1 && docNewFileOk(revId, after[after.size() - 1]))
+        )
+      );
+    }
+
+    function docRevisionCreateOk(revId) {
+      let actor = docActor();
+      let privileged = docAdmin(actor) || actorBoard(actor);
+      let register = docRegister(incoming().docId);
+      let settings = privileged ? {} : docSettings(incoming().entity);
+      let allowed = privileged ||
+        settings.get('authorDepartments', {}).get(incoming().folderGroup, []).hasAny([actor.get('departmentCode', '')]) ||
+        docListed(actor, settings.get('controllerProfileIds', []));
+      return docStaffOk(actor) && allowed &&
+        hasValidId(revId) &&
+        incoming().docId is string &&
+        docRevIdOk(incoming().docId, revId) &&
+        register.entity == incoming().entity &&
+        register.get('archived', false) != true &&
+        incoming().code == register.code &&
+        incoming().folderGroup == register.folderGroup &&
+        incoming().entity in ['MIG', 'MVN', 'MSG'] &&
+        docEntitySees(actor, incoming()) &&
+        incoming().status == 'DRAFT' &&
+        incoming().approvalState == 'NONE' &&
+        incoming().get('targetStatus', '') == '' &&
+        incoming().get('approvalId', '') == '' &&
+        incoming().files is list && incoming().files.size() == 0 &&
+        incoming().authorUid == request.auth.uid &&
+        incoming().updatedByUid == request.auth.uid &&
+        historyOnCreate() &&
+        incoming().label is string && incoming().label.size() >= 1 && incoming().label.size() <= 12 &&
+        incoming().changeSummary is string && incoming().changeSummary.size() >= 1 && incoming().changeSummary.size() <= 2000 &&
+        incoming().get('ecnId', '') is string && incoming().get('ecnId', '').size() <= 128 &&
+        incoming().get('effectiveFrom', '') is string && incoming().get('effectiveFrom', '').size() <= 10 &&
+        incoming().get('trialScope', '') is string && incoming().get('trialScope', '').size() <= 500 &&
+        incoming().get('externalRef', '') is string && incoming().get('externalRef', '').size() <= 500 &&
+        incoming().get('submittedAt', '') == '' &&
+        incoming().get('decidedAt', '') == '' &&
+        incoming().get('releasedAt', '') == '' &&
+        incoming().get('obsoletedAt', '') == '' &&
+        incoming().get('rejectReason', '') == '' &&
+        docLinksOk() &&
+        incoming().linkKeys is list && incoming().linkKeys.size() <= 60 &&
+        incoming().authorName is string && incoming().authorName.size() <= 200 &&
+        incoming().keys().size() <= 40;
+    }
+
+    function docRevisionUpdateOk(revId) {
+      let actor = docActor();
+      let author = existing().authorUid == request.auth.uid;
+      let privileged = docAdmin(actor) || actorBoard(actor);
+      let allowed = author || privileged || docListed(actor, docSettings(existing().entity).get('controllerProfileIds', []));
+      return docStaffOk(actor) && allowed &&
+        hasValidId(revId) && idUnchanged() &&
+        existing().status == 'DRAFT' &&
+        existing().approvalState in ['NONE', 'REJECTED'] &&
+        incoming().status == existing().status &&
+        incoming().approvalState == existing().approvalState &&
+        incoming().authorUid == existing().authorUid &&
+        incoming().entity == existing().entity &&
+        incoming().docId == existing().docId &&
+        incoming().code == existing().code &&
+        incoming().folderGroup == existing().folderGroup &&
+        incoming().label == existing().label &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'changeSummary', 'ecnId', 'effectiveFrom', 'trialScope', 'links', 'linkKeys', 'files',
+          'externalRef', 'updatedAt', 'updatedByUid'
+        ]) &&
+        incoming().updatedByUid == request.auth.uid &&
+        incoming().changeSummary is string && incoming().changeSummary.size() >= 1 && incoming().changeSummary.size() <= 2000 &&
+        incoming().get('ecnId', '') is string && incoming().get('ecnId', '').size() <= 128 &&
+        incoming().get('effectiveFrom', '') is string && incoming().get('effectiveFrom', '').size() <= 10 &&
+        incoming().get('trialScope', '') is string && incoming().get('trialScope', '').size() <= 500 &&
+        incoming().get('externalRef', '') is string && incoming().get('externalRef', '').size() <= 500 &&
+        docLinksOk() &&
+        incoming().linkKeys is list && incoming().linkKeys.size() <= 60 &&
+        docFilesChangeOk(revId);
+    }
+
+    function docRevisionDeleteOk() {
+      let actor = docActor();
+      let privileged = docAdmin(actor) || actorBoard(actor);
+      let author = existing().authorUid == request.auth.uid;
+      let draftOk = existing().status == 'DRAFT' &&
+        existing().get('files', []).size() == 0 &&
+        existing().approvalState != 'PENDING';
+      let allowed = privileged || ((author || docListed(actor, docSettings(existing().entity).get('controllerProfileIds', []))) && draftOk);
+      return docStaffOk(actor) && allowed;
+    }
+
+    match /erp_doc_register/{docId} {
+      allow get: if docRegisterReadOk();
+      allow list: if docRegisterListOk();
+      allow create: if docRegisterCreateOk(docId);
+      allow update: if docRegisterUpdateOk(docId);
+      allow delete: if docRegisterDeleteOk();
+    }
+
+    match /erp_doc_revisions/{docId} {
+      allow get: if docRegisterReadOk();
+      allow list: if docRegisterListOk();
+      allow create: if docRevisionCreateOk(docId);
+      allow update: if docRevisionUpdateOk(docId);
+      allow delete: if docRevisionDeleteOk();
     }
 
     // Góp ý & Hỗ trợ. Vendor = claim support/SUPPORT, admin, hoặc hai tài khoản vận hành.

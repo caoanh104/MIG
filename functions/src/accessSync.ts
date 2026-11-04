@@ -28,6 +28,10 @@ export const GRANT_CLAIM_KEYS = [
   'migOrderReadCollection',
   'migOrderReadExp',
   'migOrderEntity',
+  'migDocUp',
+  'migDocUpExp',
+  'migDocRd',
+  'migDocRdExp',
 ] as const;
 
 export interface AccessProfile {

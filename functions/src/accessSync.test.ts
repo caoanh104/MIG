@@ -35,6 +35,10 @@ const claims = {
   migOrderReadCollection: 'erp_order_shipments',
   migOrderReadExp: 12,
   migOrderEntity: 'MIG',
+  migDocUp: 'MIG/doc-mig-kh-01/doc-mig-kh-01-r-a',
+  migDocUpExp: 13,
+  migDocRd: 'MIG/doc-mig-kh-01/doc-mig-kh-01-r-a',
+  migDocRdExp: 14,
   migStaff: true,
   passwordResetRequired: true,
   support: true,
@@ -112,6 +116,10 @@ assert.equal(demoted.admin, undefined);
 assert.equal(demoted.departmentCode, undefined);
 assert.equal(demoted.migUploadOrder, undefined);
 assert.equal(demoted.migOrderReadExp, undefined);
+assert.equal(demoted.migDocUp, undefined);
+assert.equal(demoted.migDocUpExp, undefined);
+assert.equal(demoted.migDocRd, undefined);
+assert.equal(demoted.migDocRdExp, undefined);
 assert.equal(demoted.locked, undefined);
 assert.equal(demoted.support, undefined);
 assert.equal(demoted.financeDuty, undefined);
