@@ -1558,8 +1558,32 @@ async function main() {
     'chief cannot change receiptCode after it is set',
     updateDoc(doc(chief, 'erp_payments', 'legacy-pay'), { receiptCode: 'PT-OTHER' })
   );
+  // Cash confirmation must not rely on an arbitrary/stale JWT claim when
+  // there is no current ACTIVE persisted staff profile. This old positive
+  // control was intentionally revised as part of Gap3 claim hardening.
+  await expectDeny(
+    'cash Auth claim alone without persisted ACTIVE profile cannot confirm',
+    updateDoc(doc(claimedClerk, 'erp_payments', 'claim-pay'), {
+      accountingStatus: 'CONFIRMED_BY_ACCOUNTING',
+      status: 'CONFIRMED',
+      receiptCode: 'PT-CLAIM',
+    })
+  );
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), 'erp_users', 'claim-clerk'), {
+      id: 'claim-clerk',
+      fullName: 'Delegated cash control',
+      email: 'ketoan@mig.com.vn',
+      role: 'STAFF',
+      departmentCode: 'PHONG_HANH_CHINH_NHAN_SU',
+      entity: 'MIG',
+      status: 'ACTIVE',
+      canConfirmAccountingCash: true,
+      customSubsystems: [],
+    });
+  });
   await expectAllow(
-    'claim canConfirmAccountingCash still confirms cash without financeDuty',
+    'persisted cash grant permits active delegated staff without financeDuty',
     updateDoc(doc(claimedClerk, 'erp_payments', 'claim-pay'), {
       accountingStatus: 'CONFIRMED_BY_ACCOUNTING',
       status: 'CONFIRMED',
