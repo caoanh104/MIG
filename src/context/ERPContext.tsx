@@ -67,7 +67,7 @@ import {
 import { customerCodeSlug } from '../utils/vietnamese';
 import { emulatorLoginEnabled, provisionEmulatorLogin } from '../lib/provisionLogin';
 import { buildPortalAccount, findPortalCustomerByEmail } from '../lib/portalCustomer';
-import { BLOCKED_STAFF_MESSAGE, UNREADABLE_STAFF_MESSAGE } from '../lib/staffProfile';
+import { BLOCKED_STAFF_MESSAGE, messageForDisabledAuth, UNREADABLE_STAFF_MESSAGE } from '../lib/staffProfile';
 import { resolveSignedInStaffProfile } from '../lib/staffSession';
 import { generateAutoSignatureDataUrl } from '../config/company';
 import { viewerEmailsForCustomer, viewerEmailsFromSources } from '../utils/portalAccess';
@@ -1034,9 +1034,8 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const rejectAuthFailure = (error: unknown): never => {
     const code = (error as { code?: string }).code || '';
-    if (code.includes('user-disabled')) {
-      throw new Error(BLOCKED_STAFF_MESSAGE);
-    }
+    const disabled = messageForDisabledAuth(code);
+    if (disabled) throw new Error(disabled);
     recordFailedLoginAttempt();
     throw new Error(
       'Thông tin xác thực Firebase Auth (Email / Mật khẩu) không chính xác! Tài khoản chỉ do Quản trị viên cấp phát — vui lòng dùng chức năng Quên mật khẩu nếu cần đặt lại.'
@@ -1097,8 +1096,8 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         await signInWithEmailPassword(authEmailForCustomer, pass);
       } catch (error) {
         if (!seedCustomer) {
-          const code = (error as { code?: string }).code || '';
-          if (code.includes('user-disabled')) throw new Error(BLOCKED_STAFF_MESSAGE);
+          const disabled = messageForDisabledAuth((error as { code?: string }).code || '');
+          if (disabled) throw new Error(disabled);
           recordFailedLoginAttempt();
           throw new Error('Tài khoản chưa được Quản trị viên cấp quyền hoặc mật khẩu không đúng.');
         }
@@ -1136,7 +1135,14 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     assertNotLockedOut();
 
     const nowStr = new Date().toLocaleString('vi-VN');
-    const cred = await signInWithGooglePopup();
+    let cred;
+    try {
+      cred = await signInWithGooglePopup();
+    } catch (error) {
+      const disabled = messageForDisabledAuth((error as { code?: string }).code || '');
+      if (disabled) throw new Error(disabled);
+      throw error;
+    }
     const email = (cred.user.email || '').trim().toLowerCase();
 
     if (!email) {

@@ -11,6 +11,14 @@ import { initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { getFirestore, type DocumentSnapshot } from 'firebase-admin/firestore';
 import { HttpsError, onCall } from 'firebase-functions/v2/https';
+import { onDocumentWritten } from 'firebase-functions/v2/firestore';
+import { logger } from 'firebase-functions';
+import {
+  planAccessSync,
+  readAccessProfile,
+  syncClaims,
+  type AccessSyncPlan,
+} from './accessSync';
 import {
   decideOrderUploadGrant,
   decideSupportUploadGrant,
@@ -226,3 +234,65 @@ export const grantOrderUpload = onCall({
 function ORDER_ID_OK(recordId: string): boolean {
   return /^[A-Za-z0-9_-]{4,128}$/.test(recordId);
 }
+
+function authErrorCode(error: unknown): string {
+  return (error as { code?: string }).code || '';
+}
+
+async function findAuthUser(profileId: string, email: string) {
+  const auth = getAuth();
+  try {
+    return await auth.getUser(profileId);
+  } catch (error) {
+    if (authErrorCode(error) !== 'auth/user-not-found') throw error;
+  }
+  if (!email.includes('@')) return null;
+  try {
+    return await auth.getUserByEmail(email);
+  } catch (error) {
+    if (authErrorCode(error) === 'auth/user-not-found') return null;
+    throw error;
+  }
+}
+
+async function applyAccessPlan(uid: string, existingClaims: Record<string, unknown> | undefined, plan: AccessSyncPlan) {
+  const auth = getAuth();
+  await auth.setCustomUserClaims(uid, syncClaims(existingClaims, plan));
+  if (plan.action === 'lock' && plan.disable) {
+    await auth.updateUser(uid, { disabled: true });
+  }
+  if (plan.action === 'unlock') {
+    await auth.updateUser(uid, { disabled: false });
+  }
+  await auth.revokeRefreshTokens(uid);
+}
+
+/**
+ * Khóa / hạ quyền trên erp_users có hiệu lực với Auth: gỡ claim, thu hồi refresh token,
+ * và tắt user khi status LOCKED hoặc DELETED. Mở khóa thì bật lại và xóa claim locked, không cấp admin.
+ *
+ * IAM cho mig-upload-grant@leafy-summer-428518-c1.iam.gserviceaccount.com:
+ * roles/firebaseauth.admin (Firebase Authentication Admin).
+ */
+export const syncErpUserAccess = onDocumentWritten({
+  document: 'erp_users/{userId}',
+  database: DATABASE_ID,
+  region: REGION,
+  serviceAccount: UPLOAD_GRANT_SERVICE_ACCOUNT,
+}, async (event) => {
+  const beforeSnap = event.data?.before;
+  const afterSnap = event.data?.after;
+  if (!afterSnap?.exists) return;
+  const before = beforeSnap?.exists ? readAccessProfile(beforeSnap.data() as Record<string, unknown>) : null;
+  const after = readAccessProfile(afterSnap.data() as Record<string, unknown>);
+  const plan = planAccessSync(before, after);
+  if (plan.action === 'none') return;
+  const profileId = String(event.params.userId || afterSnap.id || '');
+  const user = await findAuthUser(profileId, after.email);
+  if (!user) {
+    logger.info('syncErpUserAccess: không thấy Auth user', { profileId, email: after.email, action: plan.action });
+    return;
+  }
+  await applyAccessPlan(user.uid, user.customClaims as Record<string, unknown> | undefined, plan);
+  logger.info('syncErpUserAccess', { uid: user.uid, profileId, action: plan.action });
+});

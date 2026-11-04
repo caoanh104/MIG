@@ -198,6 +198,8 @@ const readOk = decideOrderUploadGrant(orderInput({
   role: 'STAFF',
 }));
 assert.equal(readOk.ok, true);
+assert.equal(ORDER_READ_TTL_MS, 10 * 60 * 1000);
+assert.equal(GRANT_TTL_MS, 10 * 60 * 1000);
 if (readOk.ok) assert.equal(readOk.expiresAt, NOW + ORDER_READ_TTL_MS);
 orderDeny({
   mode: 'read',

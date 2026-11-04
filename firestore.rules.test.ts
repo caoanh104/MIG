@@ -2448,6 +2448,86 @@ async function main() {
     setDoc(doc(staff, 'erp_approvals', 'apr-too-many-keys'), tooManyKeys)
   );
 
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await setDoc(doc(db, 'erp_users', 'locked-claim-admin'), {
+      id: 'locked-claim-admin',
+      email: 'locked.claim.admin@mig.com.vn',
+      role: 'SUPREME_ADMIN',
+      departmentCode: 'BAN_TONG_GIAM_DOC',
+      entity: 'ALL',
+      status: 'LOCKED',
+    });
+    await setDoc(doc(db, 'erp_users', 'active-claim-admin'), {
+      id: 'active-claim-admin',
+      email: 'active.claim.admin@mig.com.vn',
+      role: 'SUPREME_ADMIN',
+      departmentCode: 'BAN_TONG_GIAM_DOC',
+      entity: 'ALL',
+      status: 'ACTIVE',
+    });
+    await setDoc(doc(db, 'erp_contracts', 'contract-lock-probe'), {
+      id: 'contract-lock-probe',
+      entity: 'MIG',
+      code: 'HD-LOCK',
+      customerName: 'Khach',
+      totalValue: 1,
+      updatedAt: '2026-11-04',
+    });
+  });
+  const lockedClaimAdmin = testEnv.authenticatedContext('locked-claim-admin', {
+    email: 'locked.claim.admin@mig.com.vn',
+    email_verified: true,
+    admin: true,
+    role: 'SUPREME_ADMIN',
+    departmentCode: 'BAN_TONG_GIAM_DOC',
+  }).firestore();
+  const activeClaimAdmin = testEnv.authenticatedContext('active-claim-admin', {
+    email: 'active.claim.admin@mig.com.vn',
+    email_verified: true,
+    admin: true,
+    role: 'SUPREME_ADMIN',
+    departmentCode: 'BAN_TONG_GIAM_DOC',
+  }).firestore();
+  const lockedSupport = testEnv.authenticatedContext('locked-support', {
+    email: 'locked.support@mig.com.vn',
+    email_verified: true,
+    support: true,
+    role: 'SUPPORT',
+  }).firestore();
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), 'erp_users', 'locked-support'), {
+      id: 'locked-support',
+      email: 'locked.support@mig.com.vn',
+      role: 'SUPPORT',
+      departmentCode: 'BAN_TONG_GIAM_DOC',
+      entity: 'ALL',
+      status: 'LOCKED',
+    });
+  });
+  await expectDeny(
+    'locked profile with admin claim cannot delete a contract',
+    deleteDoc(doc(lockedClaimAdmin, 'erp_contracts', 'contract-lock-probe'))
+  );
+  await expectDeny(
+    'locked profile with department claim cannot write a finance entry',
+    setDoc(doc(lockedClaimAdmin, 'erp_finance_entries', 'fin-locked-claim'), {
+      id: 'fin-locked-claim',
+      entryCode: 'PC-L',
+      amount: 10,
+      status: 'PENDING',
+      entity: 'MIG',
+    })
+  );
+  await expectAllow(
+    'active profile with admin claim can delete a contract',
+    deleteDoc(doc(activeClaimAdmin, 'erp_contracts', 'contract-lock-probe'))
+  );
+  await expectDeny(
+    'locked profile with support claim cannot update a ticket',
+    updateDoc(doc(lockedSupport, 'support_tickets', 'GY-0001'), { assigneeName: 'Khoa', updatedAt: 'now' })
+  );
+
   await testEnv.cleanup();
   console.log('firestore.rules.test.ts: all assertions passed');
 }

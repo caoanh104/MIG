@@ -121,8 +121,8 @@ service firebase.storage {
     }
 
     // Chứng từ nghiệm thu và xuất hàng, tách theo pháp nhân.
-    // Storage không đọc Firestore. Create cần claim migUploadOrder + migUploadOrderEntity còn hạn.
-    // Đọc từng tệp: người tải, admin, Ban TGĐ, hoặc claim đọc còn hạn đúng pháp nhân và đúng loại hồ sơ.
+    // Storage không đọc Firestore. Create cần claim migUploadOrder còn hạn.
+    // Get chỉ bằng claim đọc còn hạn, đúng pháp nhân, đúng hồ sơ và đúng collection.
     // List không dùng claim đọc hay claim tải.
     match /mig-orders/{entity} {
       allow list: if orderEntityOk(entity) && signedIn() && notLocked() && emailVerified() && orderPrivileged();
@@ -134,12 +134,8 @@ service firebase.storage {
       allow list: if orderEntityOk(entity) && orderRecordOk(recordId) && signedIn() && notLocked() && emailVerified() && orderPrivileged();
     }
     match /mig-orders/{entity}/{recordId}/{uid}/{fileId} {
-      allow get: if orderEntityOk(entity) && orderRecordOk(recordId) && signedIn() && notLocked() && emailVerified() && (
-        uid == request.auth.uid ||
-        resource.metadata.get('uploaderUid', '') == request.auth.uid ||
-        orderPrivileged() ||
-        orderReadGrantOk(entity, recordId)
-      );
+      allow get: if orderEntityOk(entity) && orderRecordOk(recordId) && signedIn() && notLocked() && emailVerified() &&
+        orderReadGrantOk(entity, recordId);
       allow list: if orderEntityOk(entity) && signedIn() && notLocked() && emailVerified() && orderPrivileged();
       allow create: if signedIn() &&
         notLocked() &&

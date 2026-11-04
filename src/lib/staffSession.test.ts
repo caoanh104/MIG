@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { classifyStaffDocument, passwordChangeIssue, staffAccountFromProfile } from './staffProfile';
+import { classifyStaffDocument, messageForDisabledAuth, passwordChangeIssue, staffAccountFromProfile, BLOCKED_STAFF_MESSAGE } from './staffProfile';
 
 const imported = staffAccountFromProfile('uid-1', {
   email: 'Lan.Tran@mig.com.vn',
@@ -39,5 +39,7 @@ assert.equal(passwordChangeIssue('tam-1234', '1234567', '1234567'), 'Mật khẩ
 assert.equal(passwordChangeIssue('tam-1234', 'tam-1234', 'tam-1234'), 'Mật khẩu mới phải khác mật khẩu hiện tại.');
 assert.equal(passwordChangeIssue('tam-1234', 'moi-12345', 'khac'), 'Mật khẩu nhập lại chưa khớp.');
 assert.equal(passwordChangeIssue('tam-1234', 'moi-12345', 'moi-12345'), null);
+assert.equal(messageForDisabledAuth('auth/user-disabled'), BLOCKED_STAFF_MESSAGE);
+assert.equal(messageForDisabledAuth('auth/wrong-password'), null);
 
 console.log('staffSession.test.ts: ok');

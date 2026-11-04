@@ -376,7 +376,7 @@ async function main() {
       'staff can upload a pdf onto an order record',
       orderUser.ref(orderFile).putString('%PDF', 'raw', orderMeta('order-1', 'plan-new-1'))
     );
-    await expectAllow('uploader can read the order file', orderUser.ref(orderFile).getMetadata());
+    await expectDeny('uploader cannot read an order file without a read grant', orderUser.ref(orderFile).getMetadata());
     await expectDeny(
       'another staff member cannot read the order file',
       orderStorage('order-2', 'plan-new-1').ref(orderFile).getMetadata()
@@ -431,8 +431,19 @@ async function main() {
       orderStorage('order-accountant', 'other-rec', 'MVN', readClaims('MIG', 'plan-new-1', Date.now() + 60 * 60 * 1000)).ref('mig-orders/MIG/plan-new-1/order-1').listAll()
     );
     await expectAllow(
-      'admin can read the order file',
+      'uploader reads the order file with a read grant',
+      orderStorage('order-1', 'plan-new-1', 'MIG', readClaims('MIG', 'plan-new-1', Date.now() + 10 * 60 * 1000)).ref(orderFile).getMetadata()
+    );
+    await expectDeny(
+      'admin claim cannot read an order file without a read grant',
       orderStorage('order-admin', 'plan-new-1', 'MIG', { admin: true }).ref(orderFile).getMetadata()
+    );
+    await expectAllow(
+      'admin with a read grant can read the order file',
+      orderStorage('order-admin', 'plan-new-1', 'MIG', {
+        admin: true,
+        ...readClaims('MIG', 'plan-new-1', Date.now() + 10 * 60 * 1000),
+      }).ref(orderFile).getMetadata()
     );
     await expectAllow(
       'admin can list order files',

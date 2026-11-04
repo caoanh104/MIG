@@ -14,20 +14,24 @@ service cloud.firestore {
       return resource.data;
     }
 
-    // Chỉ chặn claim admin khi chính erp_users/{uid} không ACTIVE.
-    // Hồ sơ khóa gắn qua email (usr-*) được isInternalStaff / isCrossEntityReader xử lý.
-    // Không gọi hasLinkedProfile ở đây: hàm này nằm trên gần như mọi rule và dễ vượt 1000 biểu thức.
+    // erp_users/{uid} tồn tại và khác ACTIVE thì claim admin/role/departmentCode không còn hiệu lực.
+    // Thiếu status được coi là ACTIVE. Không gọi hasLinkedProfile: hàm này nằm trên nhiều rule ghi.
+    // Hồ sơ khóa chỉ gắn qua email (không có bản ghi uid) do syncErpUserAccess gỡ claim.
     function uidProfileInactive() {
       return isSignedIn() &&
         exists(/databases/$(database)/documents/erp_users/$(request.auth.uid)) &&
         get(/databases/$(database)/documents/erp_users/$(request.auth.uid)).data.get('status', 'ACTIVE') != 'ACTIVE';
     }
 
+    function claimLive() {
+      return !uidProfileInactive();
+    }
+
     function isAdmin() {
       return isSignedIn() && (
-        request.auth.token.get('admin', false) == true ||
-        request.auth.token.get('role', '') == 'SUPREME_ADMIN' ||
-        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        ((request.auth.token.get('admin', false) == true ||
+          request.auth.token.get('role', '') == 'SUPREME_ADMIN') && claimLive()) ||
+        (exists(/databases/$(database)/documents/admins/$(request.auth.uid)) && claimLive())
       );
     }
 
@@ -81,11 +85,15 @@ service cloud.firestore {
     // List không suy ra giá trị mặc định: truy vấn phải where('entity','==', pháp nhân)
     // thì rules mới chứng minh được. Bản ghi cũ thiếu trường vẫn đọc được bằng get
     // với nhân sự MIG, và bằng list không lọc của admin / Ban TGĐ / hồ sơ entity ALL.
+    function activeSees(profile, data) {
+      return profileIsActive(profile) && profileSees(profile, data);
+    }
+
     function staffCanReadDoc(data) {
       return isAdmin() ||
-        request.auth.token.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC' ||
-        (hasUidProfile() && profileSees(uidProfile(), data)) ||
-        (hasLinkedProfile() && profileSees(linkedProfile(), data));
+        (request.auth.token.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC' && claimLive()) ||
+        (hasUidProfile() && activeSees(uidProfile(), data)) ||
+        (hasLinkedProfile() && activeSees(linkedProfile(), data));
     }
 
     // Token departmentCode không mở list liên pháp nhân. Hồ sơ uid không ACTIVE cũng không.
@@ -118,35 +126,45 @@ service cloud.firestore {
       return isAdmin() || !incoming().diff(existing()).affectedKeys().hasAny(['entity']);
     }
 
+    function activeDeptHead(profile, dept) {
+      return profileIsActive(profile) &&
+        profile.get('role', '') == 'DEPT_HEAD' &&
+        profile.get('departmentCode', '') == dept;
+    }
+
     function isDeptHeadOf(dept) {
-      return request.auth.token.get('role', '') == 'DEPT_HEAD' && request.auth.token.get('departmentCode', '') == dept ||
-        (hasUidProfile() && uidProfile().get('role', '') == 'DEPT_HEAD' && uidProfile().get('departmentCode', '') == dept) ||
-        (hasLinkedProfile() && linkedProfile().get('role', '') == 'DEPT_HEAD' && linkedProfile().get('departmentCode', '') == dept);
+      return (request.auth.token.get('role', '') == 'DEPT_HEAD' &&
+          request.auth.token.get('departmentCode', '') == dept && claimLive()) ||
+        (hasUidProfile() && activeDeptHead(uidProfile(), dept)) ||
+        (hasLinkedProfile() && activeDeptHead(linkedProfile(), dept));
+    }
+
+    function activeFinance(profile) {
+      return profileIsActive(profile) && profile.get('departmentCode', '') == 'PHONG_TAI_CHINH_KE_TOAN';
     }
 
     function isFinanceDept() {
-      return request.auth.token.get('departmentCode', '') == 'PHONG_TAI_CHINH_KE_TOAN' ||
-        (hasUidProfile() && uidProfile().get('departmentCode', '') == 'PHONG_TAI_CHINH_KE_TOAN') ||
-        (hasLinkedProfile() && linkedProfile().get('departmentCode', '') == 'PHONG_TAI_CHINH_KE_TOAN');
+      return (request.auth.token.get('departmentCode', '') == 'PHONG_TAI_CHINH_KE_TOAN' && claimLive()) ||
+        (hasUidProfile() && activeFinance(uidProfile())) ||
+        (hasLinkedProfile() && activeFinance(linkedProfile()));
+    }
+
+    function cashProfile(profile) {
+      return profileIsActive(profile) && (
+        profile.get('role', '') == 'SUPREME_ADMIN' ||
+        profile.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC' ||
+        (profile.get('departmentCode', '') == 'PHONG_TAI_CHINH_KE_TOAN' &&
+          profile.get('financeDuty', '') == 'KE_TOAN_TRUONG')
+      );
     }
 
     function canConfirmCash() {
       return isAdmin() ||
-        request.auth.token.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC' ||
-        request.auth.token.get('financeDuty', '') == 'KE_TOAN_TRUONG' ||
-        request.auth.token.get('canConfirmAccountingCash', false) == true ||
-        (hasUidProfile() && (
-          uidProfile().get('role', '') == 'SUPREME_ADMIN' ||
-          uidProfile().get('departmentCode', '') == 'BAN_TONG_GIAM_DOC' ||
-          (uidProfile().get('departmentCode', '') == 'PHONG_TAI_CHINH_KE_TOAN' &&
-            uidProfile().get('financeDuty', '') == 'KE_TOAN_TRUONG')
-        )) ||
-        (hasLinkedProfile() && (
-          linkedProfile().get('role', '') == 'SUPREME_ADMIN' ||
-          linkedProfile().get('departmentCode', '') == 'BAN_TONG_GIAM_DOC' ||
-          (linkedProfile().get('departmentCode', '') == 'PHONG_TAI_CHINH_KE_TOAN' &&
-            linkedProfile().get('financeDuty', '') == 'KE_TOAN_TRUONG')
-        ));
+        (request.auth.token.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC' && claimLive()) ||
+        (request.auth.token.get('financeDuty', '') == 'KE_TOAN_TRUONG' && claimLive()) ||
+        (request.auth.token.get('canConfirmAccountingCash', false) == true && claimLive()) ||
+        (hasUidProfile() && cashProfile(uidProfile())) ||
+        (hasLinkedProfile() && cashProfile(linkedProfile()));
     }
 
     function deptIs(profile, dept) {
@@ -155,62 +173,72 @@ service cloud.firestore {
 
     function canWriteFinanceLedger() {
       return isAdmin() || isFinanceDept() ||
-        request.auth.token.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC';
+        (request.auth.token.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC' && claimLive());
+    }
+
+    function activeDept(profile, dept) {
+      return profileIsActive(profile) && deptIs(profile, dept);
     }
 
     function canReadPayroll() {
       return canWriteFinanceLedger() ||
-        request.auth.token.get('departmentCode', '') == 'PHONG_HANH_CHINH_NHAN_SU' ||
-        (hasUidProfile() && deptIs(uidProfile(), 'PHONG_HANH_CHINH_NHAN_SU')) ||
-        (hasLinkedProfile() && deptIs(linkedProfile(), 'PHONG_HANH_CHINH_NHAN_SU'));
+        (request.auth.token.get('departmentCode', '') == 'PHONG_HANH_CHINH_NHAN_SU' && claimLive()) ||
+        (hasUidProfile() && activeDept(uidProfile(), 'PHONG_HANH_CHINH_NHAN_SU')) ||
+        (hasLinkedProfile() && activeDept(linkedProfile(), 'PHONG_HANH_CHINH_NHAN_SU'));
     }
 
     function canReadAllCommissions() {
       return canWriteFinanceLedger() || isDeptHeadOf('PHONG_KINH_DOANH');
     }
 
+    function inventoryProfile(profile) {
+      return profileIsActive(profile) && (
+        deptIs(profile, 'BAN_TONG_GIAM_DOC') ||
+        deptIs(profile, 'PHONG_MUA_HANG_KHO') ||
+        deptIs(profile, 'KHOI_SAN_XUAT_MES') ||
+        profile.get('role', '') == 'SUPREME_ADMIN'
+      );
+    }
+
     function canWriteInventory() {
       return isAdmin() ||
-        request.auth.token.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC' ||
-        request.auth.token.get('departmentCode', '') == 'PHONG_MUA_HANG_KHO' ||
-        request.auth.token.get('departmentCode', '') == 'KHOI_SAN_XUAT_MES' ||
-        (hasUidProfile() && (
-          deptIs(uidProfile(), 'BAN_TONG_GIAM_DOC') ||
-          deptIs(uidProfile(), 'PHONG_MUA_HANG_KHO') ||
-          deptIs(uidProfile(), 'KHOI_SAN_XUAT_MES') ||
-          uidProfile().get('role', '') == 'SUPREME_ADMIN'
-        )) ||
-        (hasLinkedProfile() && (
-          deptIs(linkedProfile(), 'BAN_TONG_GIAM_DOC') ||
-          deptIs(linkedProfile(), 'PHONG_MUA_HANG_KHO') ||
-          deptIs(linkedProfile(), 'KHOI_SAN_XUAT_MES') ||
-          linkedProfile().get('role', '') == 'SUPREME_ADMIN'
-        ));
+        ((request.auth.token.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC' ||
+          request.auth.token.get('departmentCode', '') == 'PHONG_MUA_HANG_KHO' ||
+          request.auth.token.get('departmentCode', '') == 'KHOI_SAN_XUAT_MES') && claimLive()) ||
+        (hasUidProfile() && inventoryProfile(uidProfile())) ||
+        (hasLinkedProfile() && inventoryProfile(linkedProfile()));
     }
 
     function canWritePriceCost() {
       return canWriteFinanceLedger();
     }
 
+    function boardProfile(profile) {
+      return profileIsActive(profile) && (
+        profile.get('role', '') == 'SUPREME_ADMIN' ||
+        profile.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC'
+      );
+    }
+
     function canApproveEcn() {
       return isAdmin() || isDeptHeadOf('KHOI_RD_CONG_NGHE') ||
-        request.auth.token.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC' ||
-        (hasUidProfile() && (uidProfile().get('departmentCode', '') == 'BAN_TONG_GIAM_DOC' || uidProfile().get('role', '') == 'SUPREME_ADMIN')) ||
-        (hasLinkedProfile() && (linkedProfile().get('departmentCode', '') == 'BAN_TONG_GIAM_DOC' || linkedProfile().get('role', '') == 'SUPREME_ADMIN'));
+        (request.auth.token.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC' && claimLive()) ||
+        (hasUidProfile() && boardProfile(uidProfile())) ||
+        (hasLinkedProfile() && boardProfile(linkedProfile()));
     }
 
     function canApproveNcr() {
       return isAdmin() || isDeptHeadOf('PHONG_QA_QC') ||
-        request.auth.token.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC' ||
-        (hasUidProfile() && (uidProfile().get('departmentCode', '') == 'BAN_TONG_GIAM_DOC' || uidProfile().get('role', '') == 'SUPREME_ADMIN')) ||
-        (hasLinkedProfile() && (linkedProfile().get('departmentCode', '') == 'BAN_TONG_GIAM_DOC' || linkedProfile().get('role', '') == 'SUPREME_ADMIN'));
+        (request.auth.token.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC' && claimLive()) ||
+        (hasUidProfile() && boardProfile(uidProfile())) ||
+        (hasLinkedProfile() && boardProfile(linkedProfile()));
     }
 
     function canConfirmScan() {
       return isAdmin() || isDeptHeadOf('KHOI_SAN_XUAT_MES') || isDeptHeadOf('PHONG_QA_QC') ||
-        request.auth.token.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC' ||
-        (hasUidProfile() && (uidProfile().get('departmentCode', '') == 'BAN_TONG_GIAM_DOC' || uidProfile().get('role', '') == 'SUPREME_ADMIN')) ||
-        (hasLinkedProfile() && (linkedProfile().get('departmentCode', '') == 'BAN_TONG_GIAM_DOC' || linkedProfile().get('role', '') == 'SUPREME_ADMIN'));
+        (request.auth.token.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC' && claimLive()) ||
+        (hasUidProfile() && boardProfile(uidProfile())) ||
+        (hasLinkedProfile() && boardProfile(linkedProfile()));
     }
 
     function portalOwns(data) {
@@ -314,17 +342,17 @@ service cloud.firestore {
       return get(/databases/$(database)/documents/erp_users/$(request.auth.uid)).data;
     }
 
+    function sealProfile(profile) {
+      return profileIsActive(profile) && (
+        profile.get('role', '') == 'SUPREME_ADMIN' ||
+        profile.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC' ||
+        profile.get('canSignSeal', false) == true
+      );
+    }
+
     function profileCanSignSeal() {
-      return (hasLinkedProfile() && (
-          linkedProfile().get('role', '') == 'SUPREME_ADMIN' ||
-          linkedProfile().get('departmentCode', '') == 'BAN_TONG_GIAM_DOC' ||
-          linkedProfile().get('canSignSeal', false) == true
-        )) ||
-        (hasUidProfile() && (
-          uidProfile().get('role', '') == 'SUPREME_ADMIN' ||
-          uidProfile().get('departmentCode', '') == 'BAN_TONG_GIAM_DOC' ||
-          uidProfile().get('canSignSeal', false) == true
-        ));
+      return (hasLinkedProfile() && sealProfile(linkedProfile())) ||
+        (hasUidProfile() && sealProfile(uidProfile()));
     }
 
     function profileCanAccount() {
@@ -343,8 +371,8 @@ service cloud.firestore {
     function canUserSignSeal() {
       return isSignedIn() && (
         isAdmin() ||
-        request.auth.token.get('canSignSeal', false) == true ||
-        request.auth.token.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC' ||
+        ((request.auth.token.get('canSignSeal', false) == true ||
+          request.auth.token.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC') && claimLive()) ||
         profileCanSignSeal()
       );
     }
@@ -367,18 +395,18 @@ service cloud.firestore {
 
     function isExecutiveReader() {
       return isSupportVendor() ||
-        callerDepartment() == 'BAN_TONG_GIAM_DOC' ||
-        (hasLinkedProfile() && (
-          linkedProfile().get('departmentCode', '') == 'BAN_TONG_GIAM_DOC' ||
-          linkedProfile().get('role', '') == 'SUPREME_ADMIN'
-        ));
+        (callerDepartment() == 'BAN_TONG_GIAM_DOC' && claimLive()) ||
+        (hasLinkedProfile() && boardProfile(linkedProfile()));
     }
 
     function headDepartment() {
-      return request.auth.token.get('role', '') == 'DEPT_HEAD' && callerDepartment() is string && callerDepartment().size() > 0
+      let tokenHead = request.auth.token.get('role', '') == 'DEPT_HEAD' &&
+        callerDepartment() is string && callerDepartment().size() > 0 && claimLive();
+      let linked = tokenHead ? {} : (hasLinkedProfile() ? linkedProfile() : {});
+      return tokenHead
         ? callerDepartment()
-        : (hasLinkedProfile() && linkedProfile().get('role', '') == 'DEPT_HEAD'
-            ? linkedProfile().get('departmentCode', '')
+        : (profileIsActive(linked) && linked.get('role', '') == 'DEPT_HEAD'
+            ? linked.get('departmentCode', '')
             : '');
     }
 
@@ -407,6 +435,7 @@ service cloud.firestore {
 
     function supportTicketCreateOk(docId) {
       return isSignedIn() &&
+        claimLive() &&
         emailIsVerified() &&
         authEmail() is string &&
         incoming().id == docId &&
@@ -508,6 +537,7 @@ service cloud.firestore {
 
     function reporterSupportUpdateOk() {
       return isSignedIn() &&
+        claimLive() &&
         existing().reporterUid == request.auth.uid &&
         incoming().reporterUid == existing().reporterUid &&
         incoming().priority == existing().priority &&
@@ -539,7 +569,7 @@ service cloud.firestore {
     function isAccountingOrAdmin() {
       return isSignedIn() && (
         canConfirmCash() ||
-        request.auth.token.get('canConfirmAccountingCash', false) == true
+        (request.auth.token.get('canConfirmAccountingCash', false) == true && claimLive())
       );
     }
 
@@ -602,21 +632,19 @@ service cloud.firestore {
       return data.status == 'Đã xuất bản' || data.status == 'PUBLISHED';
     }
 
+    function publishProfile(profile) {
+      return profileIsActive(profile) && (
+        profile.get('role', '') == 'SUPREME_ADMIN' ||
+        profile.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC' ||
+        (profile.get('departmentCode', '') == 'PHONG_KINH_DOANH' && profile.get('role', '') == 'DEPT_HEAD')
+      );
+    }
+
     function canPublishCms() {
       return isAdmin() ||
-        request.auth.token.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC' ||
-        (hasUidProfile() && (
-          uidProfile().get('role', '') == 'SUPREME_ADMIN' ||
-          uidProfile().get('departmentCode', '') == 'BAN_TONG_GIAM_DOC' ||
-          (uidProfile().get('departmentCode', '') == 'PHONG_KINH_DOANH' &&
-            uidProfile().get('role', '') == 'DEPT_HEAD')
-        )) ||
-        (hasLinkedProfile() && (
-          linkedProfile().get('role', '') == 'SUPREME_ADMIN' ||
-          linkedProfile().get('departmentCode', '') == 'BAN_TONG_GIAM_DOC' ||
-          (linkedProfile().get('departmentCode', '') == 'PHONG_KINH_DOANH' &&
-            linkedProfile().get('role', '') == 'DEPT_HEAD')
-        ));
+        (request.auth.token.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC' && claimLive()) ||
+        (hasUidProfile() && publishProfile(uidProfile())) ||
+        (hasLinkedProfile() && publishProfile(linkedProfile()));
     }
 
     function canWriteCms() {
@@ -736,16 +764,10 @@ service cloud.firestore {
 
     function isBoardWriter() {
       return isAdmin() ||
-        request.auth.token.get('role', '') == 'SUPREME_ADMIN' ||
-        request.auth.token.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC' ||
-        (hasUidProfile() && (
-          uidProfile().get('role', '') == 'SUPREME_ADMIN' ||
-          uidProfile().get('departmentCode', '') == 'BAN_TONG_GIAM_DOC'
-        )) ||
-        (hasLinkedProfile() && (
-          linkedProfile().get('role', '') == 'SUPREME_ADMIN' ||
-          linkedProfile().get('departmentCode', '') == 'BAN_TONG_GIAM_DOC'
-        ));
+        ((request.auth.token.get('role', '') == 'SUPREME_ADMIN' ||
+          request.auth.token.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC') && claimLive()) ||
+        (hasUidProfile() && boardProfile(uidProfile())) ||
+        (hasLinkedProfile() && boardProfile(linkedProfile()));
     }
 
     // Chốt duyệt: nạp một hồ sơ, xét Ban TGĐ trước trưởng phòng. Không gọi isDeptHeadOf.
@@ -778,21 +800,6 @@ service cloud.firestore {
         ));
     }
 
-    function uidMayDecideSales() {
-      let path = /databases/$(database)/documents/erp_users/$(request.auth.uid);
-      return emailIsVerified() && exists(path) && profileMayDecide(get(path).data, request.auth.uid);
-    }
-
-    function emailMayDecideSales() {
-      let ready = emailIsVerified() && authEmail() is string;
-      let path = /databases/$(database)/documents/erp_user_by_email/$(normalizedAuthEmail());
-      let indexed = ready && exists(path);
-      let profileId = indexed ? get(path).data.get('profileId', '') : '';
-      let linked = indexed && profileId is string && profileId.size() > 0 && profileId.size() <= 128 &&
-        exists(/databases/$(database)/documents/erp_users/$(profileId));
-      return linked && profileMayDecide(get(/databases/$(database)/documents/erp_users/$(profileId)).data, profileId);
-    }
-
     function adminMayDecideSales() {
       let tokenAdmin = request.auth.token.get('admin', false) == true ||
         request.auth.token.get('role', '') == 'SUPREME_ADMIN';
@@ -802,8 +809,33 @@ service cloud.firestore {
         incoming().get('routeTo', '') == existing().get('routeTo', '');
     }
 
+    // Hồ sơ uid LOCKED dừng sau exists+get (2), không rơi sang email hay claim admin.
+    // Không có uid mà hồ sơ email khóa: 1 + 4 rồi dừng. Không hồ sơ nào: claim admin vẫn được.
     function salesActorMayDecide() {
-      return uidMayDecideSales() || emailMayDecideSales() || adminMayDecideSales();
+      let path = /databases/$(database)/documents/erp_users/$(request.auth.uid);
+      let uidHit = emailIsVerified() && exists(path);
+      let data = uidHit ? get(path).data : {};
+      let blocked = uidHit && data.get('status', 'ACTIVE') != 'ACTIVE';
+      return !blocked && (
+        (uidHit && profileMayDecide(data, request.auth.uid)) ||
+        emailOrAdminMayDecide()
+      );
+    }
+
+    function emailOrAdminMayDecide() {
+      let ready = emailIsVerified() && authEmail() is string;
+      let path = /databases/$(database)/documents/erp_user_by_email/$(normalizedAuthEmail());
+      let indexed = ready && exists(path);
+      let profileId = indexed ? get(path).data.get('profileId', '') : '';
+      let profilePath = /databases/$(database)/documents/erp_users/$(profileId);
+      let linked = indexed && profileId is string && profileId.size() > 0 && profileId.size() <= 128 &&
+        exists(profilePath);
+      let pdata = linked ? get(profilePath).data : {};
+      let emailBlocked = linked && pdata.get('status', 'ACTIVE') != 'ACTIVE';
+      return !emailBlocked && (
+        (linked && profileMayDecide(pdata, profileId)) ||
+        adminMayDecideSales()
+      );
     }
 
     function emailIsActiveParty() {
@@ -1050,20 +1082,20 @@ service cloud.firestore {
         isValidNonNegNumber('estimatedValue');
     }
 
+    function decideProfile(profile) {
+      return profileIsActive(profile) && (
+        profile.get('role', '') == 'SUPREME_ADMIN' ||
+        profile.get('role', '') == 'DEPT_HEAD' ||
+        profile.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC'
+      );
+    }
+
     function canDecideApproval() {
       return isAdmin() ||
-        request.auth.token.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC' ||
-        request.auth.token.get('departmentCode', '') == 'PHONG_TAI_CHINH_KE_TOAN' ||
-        (hasUidProfile() && (
-          uidProfile().get('role', '') == 'SUPREME_ADMIN' ||
-          uidProfile().get('role', '') == 'DEPT_HEAD' ||
-          uidProfile().get('departmentCode', '') == 'BAN_TONG_GIAM_DOC'
-        )) ||
-        (hasLinkedProfile() && (
-          linkedProfile().get('role', '') == 'SUPREME_ADMIN' ||
-          linkedProfile().get('role', '') == 'DEPT_HEAD' ||
-          linkedProfile().get('departmentCode', '') == 'BAN_TONG_GIAM_DOC'
-        ));
+        ((request.auth.token.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC' ||
+          request.auth.token.get('departmentCode', '') == 'PHONG_TAI_CHINH_KE_TOAN') && claimLive()) ||
+        (hasUidProfile() && decideProfile(uidProfile())) ||
+        (hasLinkedProfile() && decideProfile(linkedProfile()));
     }
 
     function isPartyBSignatureAllowedOnCreate() {
@@ -1978,15 +2010,17 @@ service cloud.firestore {
     // Tạo nghiệm thu: hồ sơ (2–3) + get kế hoạch đã duyệt (1). Tối đa 4.
     // Tạo lô có NCR: hồ sơ (2–3) + get nghiệm thu (1) + get NCR (1). Tối đa 5.
     // Tạo lô hàng: hồ sơ (2–3) + get nghiệm thu + get lô. Tối đa 5.
-    // Tạo lãi lỗ: hồ sơ (2–3) + kế hoạch + tờ trình + hợp đồng. Không khớp quoteId thì thêm get báo giá. Tối đa 7.
-    // Sửa và đọc chỉ nạp một hồ sơ. Token admin không nạp hồ sơ. Claim locked không được coi là admin.
+    // Tạo lãi lỗ, không phải token admin: hồ sơ (2–3) + kế hoạch + tờ trình + hợp đồng. Không khớp quoteId thì thêm get báo giá. Tối đa 7.
+    // Token admin thay lần nạp hồ sơ bằng claimLive: hồ sơ uid ACTIVE thì exists+get = 2, không có hồ sơ uid thì exists trượt = 1. Cộng các get nguồn, tối đa 6.
+    // Hồ sơ khóa chỉ gắn email, không có bản ghi uid, không đọc thêm ở đây. syncErpUserAccess gỡ claim.
     function orderIsTokenAdmin() {
       return isSignedIn() &&
         request.auth.token.get('locked', false) != true &&
         (
           request.auth.token.get('admin', false) == true ||
           request.auth.token.get('role', '') == 'SUPREME_ADMIN'
-        );
+        ) &&
+        claimLive();
     }
 
     function orderActor() {
@@ -2649,11 +2683,11 @@ service cloud.firestore {
     // Góp ý & Hỗ trợ. Vendor = claim support/SUPPORT, admin, hoặc hai tài khoản vận hành.
     match /support_counters/{docId} {
       allow read: if isSignedIn() && !uidProfileInactive() && docId == 'tickets';
-      allow create: if isSignedIn() && docId == 'tickets' &&
+      allow create: if isSignedIn() && claimLive() && docId == 'tickets' &&
         incoming().keys().hasOnly(['value']) &&
         incoming().value is int &&
         incoming().value == 1;
-      allow update: if isSignedIn() && docId == 'tickets' &&
+      allow update: if isSignedIn() && claimLive() && docId == 'tickets' &&
         incoming().keys().hasOnly(['value']) &&
         incoming().value is int &&
         incoming().value == existing().value + 1;
@@ -2664,7 +2698,7 @@ service cloud.firestore {
       allow get: if isSignedIn() && canReadSupportTicket();
       allow list: if isSignedIn() && canReadSupportTicket();
       allow create: if supportTicketCreateOk(docId);
-      allow update: if attachmentChangeOk(docId) && (
+      allow update: if claimLive() && attachmentChangeOk(docId) && (
         reporterSupportUpdateOk() ||
         assigneeAttachmentOnlyOk() ||
         (isSupportVendor() &&
@@ -2685,7 +2719,7 @@ service cloud.firestore {
             isExecutiveReader() ||
             (headDepartment() != '' && resource.data.departmentCode == headDepartment())
           )));
-        allow create: if isSignedIn() &&
+        allow create: if isSignedIn() && claimLive() &&
           incoming().id == messageId &&
           incoming().ticketId == docId &&
           incoming().body is string &&
@@ -2709,7 +2743,7 @@ service cloud.firestore {
 
       match /internal_notes/{noteId} {
         allow read: if !uidProfileInactive() && isSupportVendor();
-        allow create: if isSupportVendor() &&
+        allow create: if claimLive() && isSupportVendor() &&
           incoming().id == noteId &&
           incoming().ticketId == docId &&
           incoming().authorName == 'Đội ngũ triển khai MIG' &&

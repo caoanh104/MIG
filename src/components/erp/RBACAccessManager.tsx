@@ -211,7 +211,7 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
     });
     onShowToast(
       nextStatus === 'LOCKED'
-        ? `Đã tạm khóa quyền đăng nhập của ${user.fullName}`
+        ? `Đã tạm khóa ${user.fullName}. Người dùng sẽ bị đăng xuất trong ít phút.`
         : `Đã mở khóa quyền đăng nhập cho ${user.fullName}`,
       'info'
     );

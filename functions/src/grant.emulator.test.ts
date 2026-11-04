@@ -148,9 +148,10 @@ async function main() {
   assertError(badFile, 'INVALID_ARGUMENT', /ảnh/);
 
   await user('locked-1', 'locked-1@qa.invalid', {});
+  const lockedToken = await idToken('locked-1');
   await profile('locked-1', 'LOCKED');
   await ticket('GY-1003', 'locked-1');
-  const locked = await callGrant(await idToken('locked-1'), { ticketId: 'GY-1003', files: [] });
+  const locked = await callGrant(lockedToken, { ticketId: 'GY-1003', files: [] });
   assertError(locked, 'PERMISSION_DENIED', /khóa hoặc chưa được kích hoạt/);
 
   await user('unverified-1', 'unverified-1@qa.invalid', { admin: true }, false);
@@ -184,6 +185,7 @@ async function main() {
   assert.equal(noProfile.status, 200, JSON.stringify(noProfile.body));
 
   await user('indexed-locked', 'indexed.locked@qa.invalid', {});
+  const indexedLockedToken = await idToken('indexed-locked');
   await db.collection('erp_user_by_email').doc('indexed.locked@qa.invalid').set({
     profileId: 'usr-mvn-locked',
     email: 'indexed.locked@qa.invalid',
@@ -196,7 +198,7 @@ async function main() {
     role: 'STAFF',
   });
   await ticket('GY-1007', 'indexed-locked');
-  const indexedLocked = await callGrant(await idToken('indexed-locked'), { ticketId: 'GY-1007', files: [] });
+  const indexedLocked = await callGrant(indexedLockedToken, { ticketId: 'GY-1007', files: [] });
   assertError(indexedLocked, 'PERMISSION_DENIED', /khóa hoặc chưa được kích hoạt/);
 
   await user('indexed-active', 'indexed.active@qa.invalid', {});
