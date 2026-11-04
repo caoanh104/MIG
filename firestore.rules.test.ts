@@ -1914,6 +1914,175 @@ async function main() {
     )
   );
 
+  const price150 = {
+    ...lowFeas,
+    kind: 'PRICE_SHEET',
+    amountVnd: 150000000,
+    sellingTotal: 140000000,
+    routeTo: 'TRUONG_PHONG_KD',
+    priceLines: [{ id: '1', description: 'Linh kien', quantity: 1, costUnit: 80000000, sellUnit: 140000000 }],
+  };
+  await expectAllow(
+    'uid-keyed board covers a 150M price sheet',
+    setDoc(doc(staff, 'erp_approvals', 'apr-price-uid'), { ...price150, id: 'apr-price-uid' }).then(() =>
+      updateDoc(doc(executive, 'erp_approvals', 'apr-price-uid'), {
+        status: 'Đã phê duyệt',
+        decisionComment: 'Duyet thay gia',
+      })
+    )
+  );
+
+  const boardMail = testEnv.authenticatedContext('board-mail', {
+    email: 'minh.board@mig.com.vn',
+    email_verified: true,
+  }).firestore();
+  const salesMail = testEnv.authenticatedContext('sales-mail', {
+    email: 'truong.mail@mig.com.vn',
+    email_verified: true,
+  }).firestore();
+  const mesMail = testEnv.authenticatedContext('mes-mail', {
+    email: 'khsx.mail@meritronics.vn',
+    email_verified: true,
+  }).firestore();
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const setup = ctx.firestore();
+    await setDoc(doc(setup, 'erp_users', 'usr-board-mail'), {
+      id: 'usr-board-mail',
+      fullName: 'Ban TGĐ email',
+      email: 'minh.board@mig.com.vn',
+      departmentCode: 'BAN_TONG_GIAM_DOC',
+      role: 'DEPT_HEAD',
+      entity: 'ALL',
+      status: 'ACTIVE',
+    });
+    await setDoc(doc(setup, 'erp_user_by_email', 'minh.board@mig.com.vn'), {
+      profileId: 'usr-board-mail',
+      email: 'minh.board@mig.com.vn',
+    });
+    await setDoc(doc(setup, 'erp_users', 'usr-sales-mail'), {
+      id: 'usr-sales-mail',
+      fullName: 'Truong KD email',
+      email: 'truong.mail@mig.com.vn',
+      departmentCode: 'PHONG_KINH_DOANH',
+      role: 'DEPT_HEAD',
+      entity: 'MIG',
+      status: 'ACTIVE',
+    });
+    await setDoc(doc(setup, 'erp_user_by_email', 'truong.mail@mig.com.vn'), {
+      profileId: 'usr-sales-mail',
+      email: 'truong.mail@mig.com.vn',
+    });
+    await setDoc(doc(setup, 'erp_users', 'usr-mes-mail'), {
+      id: 'usr-mes-mail',
+      fullName: 'KH-SX-KD email',
+      email: 'khsx.mail@meritronics.vn',
+      departmentCode: 'KHOI_SAN_XUAT_MES',
+      role: 'DEPT_HEAD',
+      entity: 'MVN',
+      status: 'ACTIVE',
+    });
+    await setDoc(doc(setup, 'erp_user_by_email', 'khsx.mail@meritronics.vn'), {
+      profileId: 'usr-mes-mail',
+      email: 'khsx.mail@meritronics.vn',
+    });
+    await setDoc(doc(setup, 'erp_approvals', 'apr-mail-feas'), {
+      ...lowFeas,
+      id: 'apr-mail-feas',
+      amountVnd: 150000000,
+    });
+    await setDoc(doc(setup, 'erp_approvals', 'apr-mail-dept'), {
+      ...lowFeas,
+      id: 'apr-mail-dept',
+      amountVnd: 150000000,
+    });
+    await setDoc(doc(setup, 'erp_approvals', 'apr-mail-price'), { ...price150, id: 'apr-mail-price' });
+    await setDoc(doc(setup, 'erp_approvals', 'apr-mail-board'), {
+      ...lowFeas,
+      id: 'apr-mail-board',
+      amountVnd: 200000000,
+      routeTo: 'BAN_TONG_GIAM_DOC',
+    });
+    await setDoc(doc(setup, 'erp_approvals', 'apr-mail-self'), {
+      ...lowFeas,
+      id: 'apr-mail-self',
+      amountVnd: 150000000,
+      requesterUid: 'usr-board-mail',
+      createdByUid: 'board-mail',
+    });
+    await setDoc(doc(setup, 'erp_approvals', 'apr-mail-mvn'), {
+      ...lowFeas,
+      id: 'apr-mail-mvn',
+      entity: 'MVN',
+      amountVnd: 150000000,
+      orderType: 'GIA_CONG_MOI',
+    });
+    await setDoc(doc(setup, 'erp_execution_plans', 'plan-mail'), {
+      ...plan,
+      id: 'plan-mail',
+      amountVnd: 150000000,
+    });
+  });
+  await expectAllow(
+    'email-linked board covers a feasibility request',
+    updateDoc(doc(boardMail, 'erp_approvals', 'apr-mail-feas'), {
+      status: 'Đã phê duyệt',
+      decisionComment: 'Duyet thay nhan don',
+    })
+  );
+  await expectAllow(
+    'email-linked board covers a price sheet',
+    updateDoc(doc(boardMail, 'erp_approvals', 'apr-mail-price'), {
+      status: 'Đã phê duyệt',
+      decisionComment: 'Duyet thay gia',
+    })
+  );
+  await expectAllow(
+    'email-linked board covers an execution plan',
+    updateDoc(doc(boardMail, 'erp_execution_plans', 'plan-mail'), { status: 'APPROVED' })
+  );
+  await expectDeny(
+    'email-linked board cannot approve a request they filed',
+    updateDoc(doc(boardMail, 'erp_approvals', 'apr-mail-self'), {
+      status: 'Đã phê duyệt',
+      decisionComment: 'Tu duyet',
+    })
+  );
+  await expectAllow(
+    'email-linked sales head approves the department tier',
+    updateDoc(doc(salesMail, 'erp_approvals', 'apr-mail-dept'), {
+      status: 'Đã phê duyệt',
+      decisionComment: 'Truong phong duyet',
+    })
+  );
+  await expectDeny(
+    'email-linked sales head cannot approve another entity',
+    updateDoc(doc(salesMail, 'erp_approvals', 'apr-mail-mvn'), {
+      status: 'Đã phê duyệt',
+      decisionComment: 'Sai phap nhan',
+    })
+  );
+  await expectDeny(
+    'email-linked sales head cannot approve the board tier',
+    updateDoc(doc(salesMail, 'erp_approvals', 'apr-mail-board'), {
+      status: 'Đã phê duyệt',
+      decisionComment: 'Vuot tuyen',
+    })
+  );
+  await expectAllow(
+    'email-linked MVN planning head approves an MVN department gate',
+    updateDoc(doc(mesMail, 'erp_approvals', 'apr-mail-mvn'), {
+      status: 'Đã phê duyệt',
+      decisionComment: 'Nhan don MVN',
+    })
+  );
+  await expectDeny(
+    'email-linked MVN planning head cannot approve a MIG gate',
+    updateDoc(doc(mesMail, 'erp_approvals', 'apr-mail-board'), {
+      status: 'Đã phê duyệt',
+      decisionComment: 'Sai phap nhan',
+    })
+  );
+
   await testEnv.cleanup();
   console.log('firestore.rules.test.ts: all assertions passed');
 }
