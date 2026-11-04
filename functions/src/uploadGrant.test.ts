@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict';
 import {
   GRANT_TTL_MS,
+  decideOrderUploadGrant,
   decideSupportUploadGrant,
   fileIntentIssue,
   isClosedSupportTicket,
+  mergeOrderUploadGrant,
   mergeUploadGrant,
   resolvedStaffStatus,
+  type OrderUploadGrantInput,
   type UploadGrantInput,
 } from './uploadGrant';
 
@@ -129,5 +132,57 @@ assert.deepEqual(mergeUploadGrant(undefined, 'GY-0001', 5), {
   migUploadTicket: 'GY-0001',
   migUploadExp: 5,
 });
+
+function orderInput(overrides: Partial<OrderUploadGrantInput> = {}): OrderUploadGrantInput {
+  return {
+    signedIn: true,
+    emailVerified: true,
+    uid: 'qa-1',
+    lockedClaim: false,
+    adminClaim: false,
+    tokenRole: 'STAFF',
+    profileStatus: 'ACTIVE',
+    departmentCode: 'PHONG_QA_QC',
+    entity: 'MIG',
+    role: 'STAFF',
+    recordId: 'plan-new-1',
+    recordExists: true,
+    recordEntity: 'MIG',
+    files: [{ leaf: 'bienban01', contentType: 'application/pdf', size: 2048 }],
+    nowMs: NOW,
+    ...overrides,
+  };
+}
+
+const orderAllow = (overrides: Partial<OrderUploadGrantInput> = {}) => {
+  const decision = decideOrderUploadGrant(orderInput(overrides));
+  assert.equal(decision.ok, true, JSON.stringify(decision));
+};
+const orderDeny = (overrides: Partial<OrderUploadGrantInput>, code: string) => {
+  const decision = decideOrderUploadGrant(orderInput(overrides));
+  assert.equal(decision.ok, false, JSON.stringify(decision));
+  if (!decision.ok) assert.equal(decision.code, code);
+};
+
+orderAllow();
+orderAllow({ departmentCode: 'PHONG_MUA_HANG_KHO', role: 'STAFF' });
+orderAllow({ departmentCode: 'PHONG_KINH_DOANH', entity: 'ALL', recordEntity: 'MVN' });
+orderAllow({ adminClaim: true, departmentCode: 'PHONG_HANH_CHINH_NHAN_SU', entity: 'MIG', recordEntity: 'MSG' });
+orderDeny({ recordExists: false }, 'not-found');
+orderDeny({ departmentCode: 'PHONG_TAI_CHINH_KE_TOAN' }, 'permission-denied');
+orderDeny({ entity: 'MVN', recordEntity: 'MIG' }, 'permission-denied');
+orderDeny({ profileStatus: null }, 'permission-denied');
+orderDeny({ files: [{ leaf: 'bienban01', contentType: 'text/plain', size: 20 }] }, 'invalid-argument');
+orderDeny({ recordId: 'ab' }, 'invalid-argument');
+orderDeny({ recordId: 'bad id' }, 'invalid-argument');
+
+const orderClaims = mergeOrderUploadGrant(
+  { migUploadTicket: 'GY-0042', migUploadExp: 9, migStaff: true },
+  'plan-new-1',
+  NOW + GRANT_TTL_MS
+);
+assert.equal(orderClaims.migUploadTicket, 'GY-0042');
+assert.equal(orderClaims.migUploadOrder, 'plan-new-1');
+assert.equal(orderClaims.migStaff, true);
 
 console.log('uploadGrant.test.ts: passed');

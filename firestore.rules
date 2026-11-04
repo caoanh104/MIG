@@ -1971,6 +1971,567 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
+    // Nghiệm thu mẫu / hàng loạt, xuất hàng, lãi lỗ theo đơn.
+    // Mỗi nhánh đếm exists/get thực chạy. Trần của các hàm này: 7. Trần production: 10.
+    // Hồ sơ uid ACTIVE: exists + get = 2. Không có hồ sơ uid: exists uid (trượt) + get email + get usr = 3.
+    // Claim locked hoặc hồ sơ uid LOCKED dừng, không rơi sang email.
+    // Tạo nghiệm thu: hồ sơ (2–3) + get kế hoạch đã duyệt (1). Tối đa 4.
+    // Tạo lô có NCR: hồ sơ (2–3) + get nghiệm thu (1) + get NCR (1). Tối đa 5.
+    // Tạo lô hàng: hồ sơ (2–3) + get nghiệm thu + get lô. Tối đa 5.
+    // Tạo lãi lỗ: hồ sơ (2–3) + get kế hoạch + get tờ trình giá. Tối đa 5.
+    // Sửa và đọc chỉ nạp một hồ sơ. Token admin không nạp hồ sơ.
+    function orderIsTokenAdmin() {
+      return isSignedIn() && (
+        request.auth.token.get('admin', false) == true ||
+        request.auth.token.get('role', '') == 'SUPREME_ADMIN'
+      );
+    }
+
+    function orderActor() {
+      return !isSignedIn() || request.auth.token.get('locked', false) == true ? {} : orderActorLive();
+    }
+
+    function orderActorLive() {
+      let path = /databases/$(database)/documents/erp_users/$(request.auth.uid);
+      let uidHit = emailIsVerified() && exists(path);
+      return uidHit ? get(path).data : orderEmailActor();
+    }
+
+    function orderEmailActor() {
+      let ready = emailIsVerified() && authEmail() is string && request.auth.token.get('locked', false) != true;
+      return ready
+        ? get(/databases/$(database)/documents/erp_users/$(get(/databases/$(database)/documents/erp_user_by_email/$(normalizedAuthEmail())).data.profileId)).data
+        : {};
+    }
+
+    function actorActive(data) {
+      return data.get('accountKind', '') != 'CUSTOMER' &&
+        data.get('role', '') != '' &&
+        data.get('status', 'ACTIVE') == 'ACTIVE';
+    }
+
+    function actorDept(data) {
+      return data.get('departmentCode', '');
+    }
+
+    function actorBoard(data) {
+      return data.get('role', '') == 'SUPREME_ADMIN' || actorDept(data) == 'BAN_TONG_GIAM_DOC';
+    }
+
+    function actorBroad(data) {
+      return actorBoard(data) || data.get('entity', '') == 'ALL';
+    }
+
+    function actorEntityOk(data) {
+      return actorBroad(data) || data.get('entity', '') == incoming().entity;
+    }
+
+    function orderTypeValueOk(value) {
+      return value in [
+        'SAN_PHAM_CU', 'SAN_PHAM_MOI', 'NGHIEN_CUU_PHAT_TRIEN',
+        'GIA_CONG_MOI', 'GIA_CONG_CU', 'DON_PHAT_TRIEN'
+      ];
+    }
+
+    function legacyOrderType(value) {
+      return value == 'SAN_PHAM_CU' || value == 'GIA_CONG_CU';
+    }
+
+    function fulfillmentTouchOk() {
+      return incoming().updatedAt is string &&
+        incoming().updatedAt.size() > 0 &&
+        incoming().updatedAt.size() <= 40 &&
+        incoming().updatedByUid == request.auth.uid;
+    }
+
+    function fulfillmentReadOk() {
+      let admin = orderIsTokenAdmin();
+      let data = admin ? {} : orderActor();
+      let active = admin || actorActive(data);
+      return isSignedIn() && emailIsVerified() && active && (
+        admin || resource == null || actorBroad(data) || resource.data.entity == data.get('entity', '')
+      );
+    }
+
+    function acceptanceKeysOk() {
+      return incoming().keys().hasOnly([
+        'id', 'planId', 'entity', 'contractId', 'contractCode', 'orderType',
+        'sampleRequired', 'sampleStatus', 'massOpen', 'sampleMadeNote', 'qaResult', 'qaNote',
+        'customerDecision', 'customerNote', 'attachments', 'updatedAt', 'updatedByUid'
+      ]);
+    }
+
+    function acceptanceIdentityOk() {
+      return incoming().id == existing().id &&
+        incoming().planId == existing().planId &&
+        incoming().entity == existing().entity &&
+        incoming().contractId == existing().contractId &&
+        incoming().contractCode == existing().contractCode &&
+        incoming().orderType == existing().orderType &&
+        incoming().sampleRequired == existing().sampleRequired;
+    }
+
+    function massOpenMatches() {
+      return incoming().massOpen == (incoming().sampleStatus == 'PASSED' || incoming().sampleStatus == 'SKIPPED');
+    }
+
+    function acceptanceListOk() {
+      return incoming().attachments is list && incoming().attachments.size() <= 12;
+    }
+
+    function markMadeOk() {
+      return existing().sampleRequired == true &&
+        existing().sampleStatus in ['OPEN', 'REDO'] &&
+        incoming().sampleStatus == 'MADE' &&
+        incoming().qaResult == '' &&
+        incoming().qaNote == '' &&
+        incoming().customerDecision == '' &&
+        incoming().customerNote == '' &&
+        incoming().sampleMadeNote is string &&
+        incoming().sampleMadeNote.size() > 0 &&
+        incoming().sampleMadeNote.size() <= 2000 &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'sampleStatus', 'sampleMadeNote', 'qaResult', 'qaNote', 'customerDecision', 'customerNote',
+          'attachments', 'updatedAt', 'updatedByUid'
+        ]);
+    }
+
+    function recordQaOk() {
+      return existing().sampleRequired == true &&
+        existing().sampleStatus in ['MADE', 'QA_PASS'] &&
+        existing().get('customerDecision', '') == '' &&
+        incoming().customerDecision == '' &&
+        incoming().customerNote == '' &&
+        incoming().qaResult in ['PASS', 'FAIL', 'REDO'] &&
+        incoming().qaNote is string &&
+        incoming().qaNote.size() > 0 &&
+        incoming().qaNote.size() <= 2000 &&
+        (
+          (incoming().qaResult == 'PASS' && incoming().sampleStatus == 'QA_PASS') ||
+          (incoming().qaResult == 'FAIL' && incoming().sampleStatus == 'FAILED') ||
+          (incoming().qaResult == 'REDO' && incoming().sampleStatus == 'REDO')
+        ) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'sampleStatus', 'qaResult', 'qaNote', 'customerDecision', 'customerNote', 'massOpen',
+          'attachments', 'updatedAt', 'updatedByUid'
+        ]);
+    }
+
+    function confirmCustomerOk() {
+      return existing().sampleStatus == 'QA_PASS' &&
+        incoming().customerNote is string &&
+        incoming().customerNote.size() > 0 &&
+        incoming().customerNote.size() <= 2000 &&
+        (
+          (incoming().customerDecision == 'APPROVED' && incoming().sampleStatus == 'PASSED') ||
+          (incoming().customerDecision == 'REJECTED' && incoming().sampleStatus == 'FAILED')
+        ) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'sampleStatus', 'customerDecision', 'customerNote', 'massOpen', 'attachments', 'updatedAt', 'updatedByUid'
+        ]);
+    }
+
+    function reopenSampleOk() {
+      return existing().sampleStatus == 'FAILED' &&
+        incoming().sampleStatus == 'REDO' &&
+        incoming().qaResult == 'REDO' &&
+        incoming().customerDecision == '' &&
+        incoming().customerNote == '' &&
+        incoming().qaNote is string &&
+        incoming().qaNote.size() > 0 &&
+        incoming().qaNote.size() <= 2000 &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'sampleStatus', 'qaResult', 'qaNote', 'customerDecision', 'customerNote', 'massOpen',
+          'attachments', 'updatedAt', 'updatedByUid'
+        ]);
+    }
+
+    function acceptanceFilesOnlyOk() {
+      return incoming().diff(existing()).affectedKeys().hasOnly(['attachments', 'updatedAt', 'updatedByUid']);
+    }
+
+    function acceptanceCreateOk(docId) {
+      let admin = orderIsTokenAdmin();
+      let data = admin ? {} : orderActor();
+      let dept = actorDept(data);
+      let opener = actorBoard(data) ||
+        dept == 'PHONG_KINH_DOANH' ||
+        dept == 'PHONG_QA_QC' ||
+        dept == 'KHOI_SAN_XUAT_MES' ||
+        dept == 'PHONG_MUA_HANG_KHO';
+      let allowed = admin || (actorActive(data) && actorEntityOk(data) && opener);
+      let required = !legacyOrderType(incoming().orderType);
+      return allowed &&
+        acceptanceKeysOk() &&
+        incoming().id == docId &&
+        incoming().planId == docId &&
+        incoming().entity in ['MIG', 'MVN', 'MSG'] &&
+        incoming().contractId is string &&
+        incoming().contractId.size() >= 4 &&
+        incoming().contractId.size() <= 128 &&
+        incoming().contractCode is string &&
+        incoming().contractCode.size() > 0 &&
+        incoming().contractCode.size() <= 64 &&
+        orderTypeValueOk(incoming().orderType) &&
+        incoming().sampleRequired == required &&
+        incoming().sampleStatus == (required ? 'OPEN' : 'SKIPPED') &&
+        incoming().massOpen == !required &&
+        incoming().sampleMadeNote == '' &&
+        incoming().qaResult == '' &&
+        incoming().qaNote == '' &&
+        incoming().customerDecision == '' &&
+        incoming().customerNote == '' &&
+        incoming().attachments is list &&
+        incoming().attachments.size() == 0 &&
+        fulfillmentTouchOk() &&
+        acceptancePlanOk(docId);
+    }
+
+    function acceptancePlanOk(docId) {
+      let plan = get(/databases/$(database)/documents/erp_execution_plans/$(docId)).data;
+      return plan.status == 'APPROVED' &&
+        plan.entity == incoming().entity &&
+        plan.contractId == incoming().contractId &&
+        plan.orderType == incoming().orderType;
+    }
+
+    function acceptanceUpdateOk() {
+      let admin = orderIsTokenAdmin();
+      let data = admin ? {} : orderActor();
+      let active = admin || (actorActive(data) && actorEntityOk(data));
+      let dept = actorDept(data);
+      let role = data.get('role', '');
+      let board = admin || actorBoard(data);
+      let qa = board || dept == 'PHONG_QA_QC';
+      let maker = board || dept == 'KHOI_SAN_XUAT_MES' || dept == 'PHONG_QA_QC';
+      let salesHead = board ||
+        (role == 'DEPT_HEAD' && dept == 'PHONG_KINH_DOANH') ||
+        (incoming().entity == 'MVN' && role == 'DEPT_HEAD' && dept == 'KHOI_SAN_XUAT_MES');
+      let filer = maker || dept == 'PHONG_KINH_DOANH' || dept == 'PHONG_MUA_HANG_KHO';
+      return active &&
+        acceptanceKeysOk() &&
+        acceptanceIdentityOk() &&
+        massOpenMatches() &&
+        acceptanceListOk() &&
+        fulfillmentTouchOk() &&
+        (
+          (markMadeOk() && maker) ||
+          (recordQaOk() && qa) ||
+          (confirmCustomerOk() && salesHead) ||
+          (reopenSampleOk() && qa) ||
+          (acceptanceFilesOnlyOk() && filer)
+        );
+    }
+
+    function qtyField(field) {
+      return (incoming()[field] is int || incoming()[field] is float) &&
+        incoming()[field] >= 0 &&
+        incoming()[field] <= 1000000000000;
+    }
+
+    function lotShapeOk(docId) {
+      return incoming().keys().hasOnly([
+          'id', 'planId', 'entity', 'contractId', 'lotCode',
+          'quantityAccepted', 'quantityRejected', 'ncrId', 'note', 'updatedAt', 'updatedByUid'
+        ]) &&
+        incoming().id == docId &&
+        incoming().planId is string &&
+        incoming().planId.size() >= 4 &&
+        incoming().planId.size() <= 128 &&
+        incoming().entity in ['MIG', 'MVN', 'MSG'] &&
+        incoming().contractId is string &&
+        incoming().contractId.size() >= 4 &&
+        incoming().contractId.size() <= 128 &&
+        incoming().lotCode is string &&
+        incoming().lotCode.size() > 0 &&
+        incoming().lotCode.size() <= 64 &&
+        qtyField('quantityAccepted') &&
+        qtyField('quantityRejected') &&
+        incoming().quantityAccepted + incoming().quantityRejected > 0 &&
+        incoming().ncrId is string &&
+        incoming().ncrId.size() <= 128 &&
+        incoming().note is string &&
+        incoming().note.size() <= 2000 &&
+        fulfillmentTouchOk();
+    }
+
+    function lotNcrOk() {
+      return incoming().ncrId == '' || (
+        incoming().ncrId.size() >= 4 &&
+        get(/databases/$(database)/documents/erp_ncr/$(incoming().ncrId)).data.get('entity', '') == incoming().entity
+      );
+    }
+
+    function lotCreateOk(docId) {
+      let admin = orderIsTokenAdmin();
+      let data = admin ? {} : orderActor();
+      let qa = admin || (
+        actorActive(data) && actorEntityOk(data) && (actorBoard(data) || actorDept(data) == 'PHONG_QA_QC')
+      );
+      return qa && lotShapeOk(docId) && lotGateOk() && lotNcrOk();
+    }
+
+    function lotGateOk() {
+      let gate = get(/databases/$(database)/documents/erp_order_acceptance/$(incoming().planId)).data;
+      return gate.massOpen == true &&
+        gate.entity == incoming().entity &&
+        gate.contractId == incoming().contractId &&
+        gate.planId == incoming().planId;
+    }
+
+    function lotUpdateOk(docId) {
+      let admin = orderIsTokenAdmin();
+      let data = admin ? {} : orderActor();
+      let qa = admin || (
+        actorActive(data) && actorEntityOk(data) && (actorBoard(data) || actorDept(data) == 'PHONG_QA_QC')
+      );
+      return qa &&
+        lotShapeOk(docId) &&
+        incoming().planId == existing().planId &&
+        incoming().entity == existing().entity &&
+        incoming().contractId == existing().contractId &&
+        (incoming().ncrId == existing().get('ncrId', '') || lotNcrOk());
+    }
+
+    function shipmentKeysOk() {
+      return incoming().keys().hasOnly([
+        'id', 'planId', 'entity', 'contractId', 'lotId', 'packingList', 'invoiceNumber', 'incoterm',
+        'bookingNo', 'customsDeclarationNo', 'customsStatus', 'status', 'shipDate', 'deliveredDate',
+        'attachments', 'updatedAt', 'updatedByUid'
+      ]);
+    }
+
+    function dayFieldOk(field) {
+      return incoming()[field] is string && (
+        incoming()[field].size() == 0 ||
+        incoming()[field].matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+      );
+    }
+
+    function shipmentFieldsOk() {
+      let loose = incoming().status == 'DRAFT' || incoming().status == 'CANCELLED';
+      let declared = incoming().status == 'DECLARED' || incoming().status == 'SHIPPED' || incoming().status == 'DELIVERED';
+      return incoming().packingList is string && incoming().packingList.size() <= 2000 &&
+        incoming().invoiceNumber is string && incoming().invoiceNumber.size() <= 64 &&
+        incoming().bookingNo is string && incoming().bookingNo.size() <= 64 &&
+        incoming().customsDeclarationNo is string && incoming().customsDeclarationNo.size() <= 64 &&
+        incoming().incoterm is string && incoming().incoterm.size() <= 3 &&
+        incoming().customsStatus in ['NONE', 'DRAFT', 'SUBMITTED', 'CLEARED', 'HELD'] &&
+        incoming().status in ['DRAFT', 'BOOKED', 'DECLARED', 'SHIPPED', 'DELIVERED', 'CANCELLED'] &&
+        dayFieldOk('shipDate') &&
+        dayFieldOk('deliveredDate') &&
+        incoming().attachments is list &&
+        incoming().attachments.size() <= 12 &&
+        (loose || (
+          incoming().packingList.size() > 0 &&
+          incoming().invoiceNumber.size() > 0 &&
+          incoming().bookingNo.size() > 0 &&
+          incoming().incoterm in ['EXW', 'FCA', 'FAS', 'FOB', 'CFR', 'CIF', 'CPT', 'CIP', 'DAP', 'DPU', 'DDP']
+        )) &&
+        (!declared || (
+          incoming().customsDeclarationNo.size() > 0 &&
+          incoming().customsStatus in ['SUBMITTED', 'CLEARED', 'HELD']
+        )) &&
+        ((incoming().status != 'SHIPPED' && incoming().status != 'DELIVERED') || incoming().shipDate.size() == 10) &&
+        (incoming().status != 'DELIVERED' || incoming().deliveredDate.size() == 10);
+    }
+
+    function shipmentStepOk() {
+      let prev = existing().status;
+      let next = incoming().status;
+      return next == prev ||
+        (prev == 'DRAFT' && (next == 'BOOKED' || next == 'CANCELLED')) ||
+        (prev == 'BOOKED' && (next == 'DECLARED' || next == 'CANCELLED')) ||
+        (prev == 'DECLARED' && (next == 'SHIPPED' || next == 'CANCELLED')) ||
+        (prev == 'SHIPPED' && next == 'DELIVERED');
+    }
+
+    function logisticsActor(data) {
+      let dept = actorDept(data);
+      return actorBoard(data) || dept == 'PHONG_MUA_HANG_KHO' || dept == 'PHONG_KINH_DOANH';
+    }
+
+    function shipmentCreateOk(docId) {
+      let admin = orderIsTokenAdmin();
+      let data = admin ? {} : orderActor();
+      let allowed = admin || (actorActive(data) && actorEntityOk(data) && logisticsActor(data));
+      return allowed &&
+        shipmentKeysOk() &&
+        incoming().id == docId &&
+        incoming().status == 'DRAFT' &&
+        incoming().entity in ['MIG', 'MVN', 'MSG'] &&
+        incoming().planId is string &&
+        incoming().lotId is string &&
+        incoming().lotId.size() >= 4 &&
+        fulfillmentTouchOk() &&
+        shipmentFieldsOk() &&
+        shipmentGateOk();
+    }
+
+    function shipmentGateOk() {
+      let gate = get(/databases/$(database)/documents/erp_order_acceptance/$(incoming().planId)).data;
+      let lot = get(/databases/$(database)/documents/erp_order_lots/$(incoming().lotId)).data;
+      return gate.massOpen == true &&
+        gate.entity == incoming().entity &&
+        gate.contractId == incoming().contractId &&
+        gate.planId == incoming().planId &&
+        lot.planId == incoming().planId &&
+        lot.entity == incoming().entity &&
+        lot.contractId == incoming().contractId &&
+        lot.quantityAccepted > 0;
+    }
+
+    function shipmentUpdateOk(docId) {
+      let admin = orderIsTokenAdmin();
+      let data = admin ? {} : orderActor();
+      let allowed = admin || (actorActive(data) && actorEntityOk(data) && logisticsActor(data));
+      return allowed &&
+        shipmentKeysOk() &&
+        incoming().id == docId &&
+        incoming().id == existing().id &&
+        incoming().planId == existing().planId &&
+        incoming().entity == existing().entity &&
+        incoming().contractId == existing().contractId &&
+        incoming().lotId == existing().lotId &&
+        shipmentStepOk() &&
+        shipmentFieldsOk() &&
+        fulfillmentTouchOk();
+    }
+
+    function pnlKeysOk() {
+      return incoming().keys().hasOnly([
+        'id', 'planId', 'entity', 'contractId', 'orderType', 'quoteApprovalId',
+        'plannedRevenue', 'plannedCost', 'actualRevenue', 'materials', 'labour', 'overhead',
+        'logistics', 'customsFees', 'paymentIds', 'note', 'locked', 'lockedByUid', 'lockedAt',
+        'updatedAt', 'updatedByUid'
+      ]);
+    }
+
+    function pnlMoneyOk() {
+      return qtyField('plannedRevenue') && incoming().plannedRevenue > 0 &&
+        qtyField('plannedCost') && qtyField('actualRevenue') && qtyField('materials') &&
+        qtyField('labour') && qtyField('overhead') && qtyField('logistics') && qtyField('customsFees') &&
+        incoming().paymentIds is list && incoming().paymentIds.size() <= 40 &&
+        incoming().note is string && incoming().note.size() <= 2000;
+    }
+
+    function pnlReadOk() {
+      let admin = orderIsTokenAdmin();
+      let data = admin ? {} : orderActor();
+      let role = data.get('role', '');
+      let dept = actorDept(data);
+      let allowed = admin || (
+        actorActive(data) && (
+          actorBoard(data) ||
+          dept == 'PHONG_TAI_CHINH_KE_TOAN' ||
+          (role == 'DEPT_HEAD' && dept == 'PHONG_KINH_DOANH') ||
+          (role == 'DEPT_HEAD' && dept == 'KHOI_SAN_XUAT_MES')
+        )
+      );
+      let mesOnly = !admin && role == 'DEPT_HEAD' && dept == 'KHOI_SAN_XUAT_MES' && !actorBroad(data);
+      let entityOk = admin || actorBroad(data) || resource == null || (
+        mesOnly
+          ? resource.data.entity == 'MVN' && data.get('entity', '') == 'MVN'
+          : resource.data.entity == data.get('entity', '')
+      );
+      return isSignedIn() && emailIsVerified() && allowed && entityOk;
+    }
+
+    function pnlCreateOk(docId) {
+      let admin = orderIsTokenAdmin();
+      let data = admin ? {} : orderActor();
+      let finance = admin || (
+        actorActive(data) && actorEntityOk(data) && actorDept(data) == 'PHONG_TAI_CHINH_KE_TOAN'
+      );
+      return finance &&
+        pnlKeysOk() &&
+        incoming().id == docId &&
+        incoming().planId == docId &&
+        incoming().entity in ['MIG', 'MVN', 'MSG'] &&
+        orderTypeValueOk(incoming().orderType) &&
+        incoming().contractId is string &&
+        incoming().quoteApprovalId is string &&
+        incoming().quoteApprovalId.size() >= 4 &&
+        incoming().locked == false &&
+        incoming().lockedByUid == '' &&
+        incoming().lockedAt == '' &&
+        pnlMoneyOk() &&
+        fulfillmentTouchOk() &&
+        pnlSourcesOk(docId);
+    }
+
+    function pnlSourcesOk(docId) {
+      let plan = get(/databases/$(database)/documents/erp_execution_plans/$(docId)).data;
+      let sheet = get(/databases/$(database)/documents/erp_approvals/$(incoming().quoteApprovalId)).data;
+      return plan.status == 'APPROVED' &&
+        plan.entity == incoming().entity &&
+        plan.contractId == incoming().contractId &&
+        plan.orderType == incoming().orderType &&
+        sheet.kind == 'PRICE_SHEET' &&
+        sheet.status == 'Đã phê duyệt' &&
+        sheet.get('entity', 'MIG') == incoming().entity &&
+        sheet.get('sellingTotal', -1) == incoming().plannedRevenue &&
+        sheet.get('costTotal', -1) == incoming().plannedCost;
+    }
+
+    function pnlUpdateOk(docId) {
+      let admin = orderIsTokenAdmin();
+      let data = admin ? {} : orderActor();
+      let finance = admin || (
+        actorActive(data) && actorEntityOk(data) && actorDept(data) == 'PHONG_TAI_CHINH_KE_TOAN'
+      );
+      let chief = admin || (finance && data.get('financeDuty', '') == 'KE_TOAN_TRUONG');
+      let editing = existing().locked == false && incoming().locked == false && finance;
+      let locking = existing().locked == false &&
+        incoming().locked == true &&
+        chief &&
+        incoming().lockedByUid == request.auth.uid &&
+        incoming().lockedAt is string &&
+        incoming().lockedAt.size() > 0 &&
+        incoming().lockedAt.size() <= 40;
+      return pnlKeysOk() &&
+        incoming().id == docId &&
+        incoming().id == existing().id &&
+        incoming().planId == existing().planId &&
+        incoming().entity == existing().entity &&
+        incoming().contractId == existing().contractId &&
+        incoming().orderType == existing().orderType &&
+        incoming().quoteApprovalId == existing().quoteApprovalId &&
+        incoming().plannedRevenue == existing().plannedRevenue &&
+        incoming().plannedCost == existing().plannedCost &&
+        pnlMoneyOk() &&
+        fulfillmentTouchOk() &&
+        (editing || locking);
+    }
+
+    match /erp_order_acceptance/{docId} {
+      allow get, list: if fulfillmentReadOk();
+      allow create: if acceptanceCreateOk(docId);
+      allow update: if acceptanceUpdateOk();
+      allow delete: if isAdmin();
+    }
+
+    match /erp_order_lots/{docId} {
+      allow get, list: if fulfillmentReadOk();
+      allow create: if lotCreateOk(docId);
+      allow update: if lotUpdateOk(docId);
+      allow delete: if isAdmin();
+    }
+
+    match /erp_order_shipments/{docId} {
+      allow get, list: if fulfillmentReadOk();
+      allow create: if shipmentCreateOk(docId);
+      allow update: if shipmentUpdateOk(docId);
+      allow delete: if isAdmin();
+    }
+
+    match /erp_order_pnl/{docId} {
+      allow get, list: if pnlReadOk();
+      allow create: if pnlCreateOk(docId);
+      allow update: if pnlUpdateOk(docId);
+      allow delete: if isAdmin();
+    }
+
     // Góp ý & Hỗ trợ. Vendor = claim support/SUPPORT, admin, hoặc hai tài khoản vận hành.
     match /support_counters/{docId} {
       allow read: if isSignedIn() && !uidProfileInactive() && docId == 'tickets';

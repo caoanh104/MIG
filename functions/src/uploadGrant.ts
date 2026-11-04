@@ -160,6 +160,83 @@ export function decideSupportUploadGrant(input: UploadGrantInput): GrantDecision
   return { ok: true, expiresAt: input.nowMs + GRANT_TTL_MS };
 }
 
+export const ORDER_MAX_ATTACHMENT_BYTES = 30 * 1024 * 1024;
+
+export const ORDER_CONTENT_TYPES = [
+  'image/png',
+  'image/jpeg',
+  'image/webp',
+  'application/pdf',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+] as const;
+
+const ORDER_ALLOWED = new Set<string>(ORDER_CONTENT_TYPES);
+const ORDER_ID = /^[A-Za-z0-9_-]{4,128}$/;
+const ORDER_DEPARTMENTS = new Set([
+  'PHONG_QA_QC',
+  'KHOI_SAN_XUAT_MES',
+  'PHONG_KINH_DOANH',
+  'PHONG_MUA_HANG_KHO',
+  'BAN_TONG_GIAM_DOC',
+]);
+
+export interface OrderUploadGrantInput {
+  signedIn: boolean;
+  emailVerified: boolean;
+  uid: string;
+  lockedClaim: boolean;
+  adminClaim: boolean;
+  tokenRole: string;
+  profileStatus: string | null;
+  departmentCode: string;
+  entity: string;
+  role: string;
+  recordId: string;
+  recordExists: boolean;
+  recordEntity: string;
+  files: UploadFileIntent[];
+  nowMs: number;
+}
+
+export function orderFileIntentIssue(file: UploadFileIntent): string | null {
+  if (!file || typeof file.leaf !== 'string' || !LEAF.test(file.leaf)) return 'Tên tệp không hợp lệ.';
+  if (typeof file.contentType !== 'string' || !ORDER_ALLOWED.has(file.contentType)) {
+    return 'Chỉ nhận ảnh, PDF, Word hoặc Excel.';
+  }
+  if (!Number.isFinite(file.size) || file.size <= 0 || file.size >= ORDER_MAX_ATTACHMENT_BYTES) {
+    return 'Tệp vượt quá 30 MB hoặc đang trống.';
+  }
+  return null;
+}
+
+export function decideOrderUploadGrant(input: OrderUploadGrantInput): GrantDecision {
+  if (!input.signedIn || !input.uid) return deny('unauthenticated', 'Cần đăng nhập trước khi đính kèm tệp.');
+  if (!ORDER_ID.test(input.recordId || '')) return deny('invalid-argument', 'Mã hồ sơ không hợp lệ.');
+  if (input.lockedClaim) return deny('permission-denied', 'Tài khoản đang bị khóa.');
+  if (!input.emailVerified) return deny('permission-denied', 'Email chưa được xác minh.');
+  if (input.profileStatus && BLOCKED_PROFILE.has(input.profileStatus)) {
+    return deny('permission-denied', 'Tài khoản đang bị khóa hoặc chưa được kích hoạt.');
+  }
+  if (!input.profileStatus && input.profileStatus !== '') {
+    return deny('permission-denied', 'Không thấy hồ sơ nhân sự.');
+  }
+  if (!Array.isArray(input.files) || input.files.length > MAX_FILES_PER_GRANT) {
+    return deny('invalid-argument', 'Mỗi lần chỉ gửi tối đa 10 tệp.');
+  }
+  for (const file of input.files) {
+    const issue = orderFileIntentIssue(file);
+    if (issue) return deny('invalid-argument', issue);
+  }
+  if (!input.recordExists) return deny('not-found', 'Chưa có hồ sơ để đính kèm. Hãy lưu bước này trước.');
+  const board = input.adminClaim || input.tokenRole === 'SUPREME_ADMIN' || input.role === 'SUPREME_ADMIN' || input.departmentCode === 'BAN_TONG_GIAM_DOC';
+  const deptOk = board || ORDER_DEPARTMENTS.has(input.departmentCode);
+  if (!deptOk) return deny('permission-denied', 'Phòng ban này không đính kèm chứng từ đơn hàng.');
+  const entityOk = board || input.entity === 'ALL' || input.entity === input.recordEntity;
+  if (!entityOk) return deny('permission-denied', 'Không đính kèm hồ sơ của pháp nhân khác.');
+  return { ok: true, expiresAt: input.nowMs + GRANT_TTL_MS };
+}
+
 /** Giữ mọi claim hiện có. Chỉ thêm hoặc gia hạn quyền tải của một phiếu. */
 export function mergeUploadGrant(
   existing: Record<string, unknown> | null | undefined,
@@ -170,5 +247,18 @@ export function mergeUploadGrant(
     ...(existing || {}),
     migUploadTicket: ticketId,
     migUploadExp: expiresAt,
+  };
+}
+
+/** Giữ claim phiếu hỗ trợ. Chỉ thêm quyền tải chứng từ đơn hàng. */
+export function mergeOrderUploadGrant(
+  existing: Record<string, unknown> | null | undefined,
+  recordId: string,
+  expiresAt: number
+): Record<string, unknown> {
+  return {
+    ...(existing || {}),
+    migUploadOrder: recordId,
+    migUploadOrderExp: expiresAt,
   };
 }
