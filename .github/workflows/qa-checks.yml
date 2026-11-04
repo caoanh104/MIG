@@ -37,6 +37,10 @@ jobs:
         run: bun run lint
       - name: Build
         run: bun run build
+      - name: Finance and portal unit tests
+        run: |
+          bunx tsx src/utils/financeReceipt.test.ts
+          bunx tsx src/utils/portalAccess.test.ts
       - name: Unit tests and Firestore / Storage rules (local emulator only)
         run: bun run test:rules
         env:
