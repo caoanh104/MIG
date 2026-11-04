@@ -30,7 +30,7 @@ jobs:
         run: |
           python -m pip install edge-tts==7.3.1
           edge-tts --voice vi-VN-HoaiMyNeural --text "Xin chào. Đây là MIG Enterprise, nền tảng quản trị doanh nghiệp. Hệ thống kết nối kinh doanh, sản xuất và bảo hành." --write-media shotcraft-test/hoaimy-sample.mp3
-          ffprobe -v error -show_entries format=duration,size -of json shotcraft-test/hoaimy-sample.mp3
+          python -c "from pathlib import Path; p=Path('shotcraft-test/hoaimy-sample.mp3'); assert p.is_file() and p.stat().st_size>1000, 'HoaiMy audio missing'; print('HoaiMy MP3 bytes:', p.stat().st_size)"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
