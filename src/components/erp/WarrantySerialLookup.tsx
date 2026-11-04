@@ -79,9 +79,18 @@ export const WarrantySerialLookup: React.FC<WarrantySerialLookupProps> = ({ open
                 Hợp đồng: <span className="font-mono">{result.owner.contractCode || '—'}</span>
               </div>
               <div>Sản phẩm: {result.owner.productName}</div>
-              <div>Ngày bàn giao / bắt đầu bảo hành: {result.owner.handoverDate || 'Chưa có ngày bàn giao'}</div>
-              <div>Hạn bảo hành: {result.owner.warrantyExpireDate || 'Chưa cập nhật'}</div>
-              <div>{result.owner.warrantyActive ? 'Còn hạn bảo hành' : 'Hết hạn bảo hành'}</div>
+              <div>Ngày bàn giao / bắt đầu bảo hành: {result.owner.handoverDate || 'Chưa có ngày'}</div>
+              <div>
+                Hạn bảo hành: {result.owner.warrantyExpireDate || 'Chưa có ngày'}
+                {result.owner.warrantyMonthsAssumed ? ' (chưa ghi số tháng, đã tạm tính 12 tháng)' : ''}
+              </div>
+              <div>
+                {result.owner.warrantyKnown
+                  ? result.owner.warrantyActive
+                    ? 'Còn hạn bảo hành'
+                    : 'Hết hạn bảo hành'
+                  : 'Chưa có ngày'}
+              </div>
               {result.owner.installationSite && <div>Địa điểm: {result.owner.installationSite}</div>}
             </div>
           )}

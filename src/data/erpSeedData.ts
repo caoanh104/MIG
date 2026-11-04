@@ -701,7 +701,7 @@ export const INITIAL_CONTRACTS: ERPContract[] = [
         milestoneName: 'Thanh toán Đợt 1 Lô hàng xuất khẩu SoftShox V3',
         requestedAmount: 950000000,
         amountInWords: numberToVietnameseWords(950000000),
-        supportingDocs: 'Commercial Invoice, Packing List, Bill of Lading, OQC Report.',
+        supportingDocs: 'Hóa đơn thương mại, phiếu đóng gói, vận đơn, biên bản OQC.',
         bankAccountInfo: `${COMPANY_CONFIG.bankAccount} - ${COMPANY_CONFIG.bankName}`,
         status: 'PAID',
         partyBSignature: defaultPartyBSig
@@ -947,7 +947,7 @@ export const INITIAL_EMPLOYEES: ERPEmployee[] = [
     code: 'MIG-HW-005',
     fullName: 'KS. Trần Đức Minh',
     degree: 'Kỹ sư',
-    position: 'Trưởng Khối Thiết kế Phần cứng (Hardware Lead)',
+    position: 'Trưởng khối thiết kế phần cứng',
     department: 'Khối Phần cứng (Hardware R&D)',
     entity: 'MIG',
     phone: '0977.812.601',

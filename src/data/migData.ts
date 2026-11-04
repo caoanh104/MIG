@@ -90,7 +90,7 @@ export const SUBSYSTEMS: SubsystemMeta[] = [
     title: 'KH, Tiềm năng, Hoạt động & Cơ hội KD',
     leadDept: 'Phòng Kinh doanh',
     group: 'business',
-    description: 'Gộp chung Khách hàng, Khách hàng tiềm năng, Hoạt động bán hàng (báo cáo kết quả & gắp kết bước tiếp theo) và Cơ hội kinh doanh (Pipeline 6 bước) vào một mục duy nhất.',
+    description: 'Gộp chung Khách hàng, Khách hàng tiềm năng, Hoạt động bán hàng (báo cáo kết quả và gắp bước tiếp theo) và cơ hội kinh doanh (phễu 6 bước) vào một mục duy nhất.',
     iconName: 'Users'
   },
   {

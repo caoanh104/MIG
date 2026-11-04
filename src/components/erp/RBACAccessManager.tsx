@@ -2,6 +2,7 @@ import { Modal } from '../common/Modal';
 import { ConfirmDialog } from '../common/ConfirmDialog';
 import React, { useState } from 'react';
 import { useERP } from '../../context/ERPContext';
+import { viLabel } from '../../lib/viLabels';
 import {
   ERPUserAccount,
   ERPUserRole,
@@ -929,13 +930,13 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
                             ROLE_LABELS[log.role]?.badgeClass || 'bg-slate-100 text-slate-700'
                           }`}
                         >
-                          {ROLE_LABELS[log.role]?.label || log.role}
+                          {ROLE_LABELS[log.role]?.label || viLabel(log.role)}
                         </span>
                       </td>
-                      <td className="p-3 text-slate-600">{log.authMethod}</td>
+                      <td className="p-3 text-slate-600">{viLabel(log.authMethod)}</td>
                       <td className="p-3 text-right">
                         <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">
-                          Hợp lệ ({log.status})
+                          Hợp lệ ({viLabel(log.status)})
                         </span>
                       </td>
                     </tr>

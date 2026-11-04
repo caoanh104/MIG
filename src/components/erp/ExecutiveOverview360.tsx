@@ -308,7 +308,7 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
     { quarter: 'Q4/2025', kyMoi: 90.5, thucThu: 84.6, chiPhi: 64.9, luyKeLN: 29.35 },
     { quarter: 'Q1/2026', kyMoi: 86.0, thucThu: 78.4, chiPhi: 58.2, luyKeLN: 34.8 },
     {
-      quarter: 'Q2/2026 (Live)',
+      quarter: 'Quý 2/2026 (đang chạy)',
       kyMoi: Number(Math.max(94.5, totalContractValue / 1e9 + 88).toFixed(2)),
       thucThu: Number(Math.max(85.2, totalPaidValue / 1e9 + 82).toFixed(2)),
       chiPhi: 62.4,
@@ -371,7 +371,7 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
     {
       id: 'BUSINESS_LEGAL',
       label: '2. Kinh Doanh & Pháp Lý Ký Số',
-      shortDesc: 'CRM Pipeline → Báo giá → HĐ → Nghiệm thu → Thanh lý',
+      shortDesc: 'Phễu CRM → Báo giá → Hợp đồng → Nghiệm thu → Thanh lý',
       badge: `${contracts.length} HĐKT`,
       colorClass: 'text-indigo-700 bg-indigo-50 border-indigo-200 hover:bg-indigo-100',
       activeClass: 'bg-gradient-to-r from-indigo-600 to-violet-700 text-white border-transparent shadow-md shadow-indigo-600/20',
@@ -624,7 +624,7 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
             <div>
               <div className="flex items-center gap-2">
                 <span className="text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-400/30">
-                  Executive BI Telemetry • Real-time Charts
+                  Điều hành • Biểu đồ thời gian thực
                 </span>
                 <span className="text-[11px] text-slate-400 font-mono hidden sm:inline">
                   Hợp nhất 3 Pháp nhân: MIG • MVN • MSG
@@ -827,7 +827,7 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
 
             <div className="mt-3 pt-2.5 border-t border-slate-100 grid grid-cols-3 gap-2 text-[11px]">
               <div className="px-2.5 py-1.5 rounded-lg bg-indigo-50/70 border border-indigo-100 flex items-center justify-between">
-                <span className="text-slate-600 font-semibold">Pipeline CRM:</span>
+                <span className="text-slate-600 font-semibold">Phễu CRM:</span>
                 <span className="font-mono font-bold text-indigo-700">{formatBillion(totalPipelineValue)}</span>
               </div>
               <div className="px-2.5 py-1.5 rounded-lg bg-emerald-50/70 border border-emerald-100 flex items-center justify-between">
@@ -1190,7 +1190,7 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
                             {formatBillion(consolidatedNetProfit2025)}
                           </td>
                           <td className="py-2.5 px-3 text-right font-mono text-[11px] text-emerald-300">
-                            +77,7% YoY
+                            +77,7% so với cùng kỳ
                           </td>
                         </tr>
                       </tfoot>
@@ -1224,7 +1224,7 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
                   </span>
                   <h3 className="text-base font-black text-slate-900 mt-1 flex items-center gap-2">
                     <Scale className="w-4 h-4 text-indigo-600" />
-                    Phễu CRM Pipeline, Hợp Đồng Kinh Tế & Ký Số Đóng Dấu Đỏ 2 Bên
+                    Phễu CRM, hợp đồng kinh tế và ký số đóng dấu đỏ hai bên
                   </h3>
                 </div>
                 <div className="flex items-center gap-1.5">

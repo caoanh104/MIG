@@ -19,6 +19,7 @@ import { DemoDataBanner } from '../common/DemoDataBanner';
 import { ConfirmDialog } from '../common/ConfirmDialog';
 import { expandSerialRange } from '../../utils/serials';
 import { addMonthsToViDate } from '../../utils/viDate';
+import { viLabel } from '../../lib/viLabels';
 import { WarrantySerialLookup } from '../erp/WarrantySerialLookup';
 import {
   LayoutDashboard,
@@ -788,7 +789,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             : 'bg-amber-100 text-amber-800'
                         }`}
                       >
-                        {post.status}
+                        {viLabel(post.status)}
                       </span>
                     </div>
                     <div className="font-bold text-slate-900 mt-1">{post.title}</div>
@@ -1328,9 +1329,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             manufacturingOrder: acceptance.code,
                             firmwareVersion: contract.code,
                             customerName: contract.partnerName,
-                            warrantyExpireDate:
-                              addMonthsToViDate(acceptance.date || '', Number(contract.warrantyMonths)) ||
-                              'Chưa cập nhật'
+                            warrantyExpireDate: (() => {
+                              const start = (acceptance.date || '').trim();
+                              if (!start) return 'Chưa có ngày';
+                              const rawMonths = Number(contract.warrantyMonths);
+                              const assumed = !Number.isFinite(rawMonths) || rawMonths <= 0;
+                              const end = addMonthsToViDate(start, assumed ? 12 : rawMonths);
+                              if (!end) return 'Chưa có ngày';
+                              return assumed ? `${end} (đã tạm tính 12 tháng)` : end;
+                            })()
                           }))
                         )
                       )
@@ -1843,7 +1850,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                               : 'bg-amber-100 text-amber-800'
                           }`}
                         >
-                          {ap.status}
+                          {viLabel(ap.status)}
                         </span>
                       </div>
                       <div className="font-bold text-slate-900 mt-1">{ap.title}</div>
@@ -1935,7 +1942,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       <div className="font-bold text-slate-900">GitLab Nội Bộ (Hà Nội Server)</div>
                       <span className="text-slate-500">Nguồn mã nguồn phần mềm và firmware</span>
                     </div>
-                    <span className="px-2 py-0.5 bg-emerald-100 text-emerald-800 rounded font-bold">Online</span>
+                    <span className="px-2 py-0.5 bg-emerald-100 text-emerald-800 rounded font-bold">Trực tuyến</span>
                   </div>
 
                   <div className="p-2.5 bg-white rounded-lg border border-slate-200 flex justify-between items-center">
@@ -1943,7 +1950,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       <div className="font-bold text-slate-900">VN - Smart Manufacturing Execution (VN-SME)</div>
                       <span className="text-slate-500">Thu thập dữ liệu 23 Line máy SMT/FCT</span>
                     </div>
-                    <span className="px-2 py-0.5 bg-emerald-100 text-emerald-800 rounded font-bold">Connected</span>
+                    <span className="px-2 py-0.5 bg-emerald-100 text-emerald-800 rounded font-bold">Đã kết nối</span>
                   </div>
 
                   <div className="p-2.5 bg-white rounded-lg border border-slate-200 flex justify-between items-center">
@@ -1951,7 +1958,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       <div className="font-bold text-slate-900">MIG Smartcar Platform Telematics API</div>
                       <span className="text-slate-500">Giám sát xe C8i, C08 CSGT và PCCC</span>
                     </div>
-                    <span className="px-2 py-0.5 bg-emerald-100 text-emerald-800 rounded font-bold">Realtime</span>
+                    <span className="px-2 py-0.5 bg-emerald-100 text-emerald-800 rounded font-bold">Thời gian thực</span>
                   </div>
                 </div>
               </div>

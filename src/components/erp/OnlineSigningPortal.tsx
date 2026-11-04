@@ -522,7 +522,7 @@ export const OnlineSigningPortal: React.FC<OnlineSigningPortalProps> = ({
       signatureDataUrl: finalSignatureUrl,
       method: signMethod,
       hasRedSeal: selectedParty === 'PARTY_B' && includeRedSeal,
-      ipOrDevice: isInternalAuthorized ? 'MIG Internal PKI' : 'External Verified Token',
+      ipOrDevice: isInternalAuthorized ? 'Chữ ký nội bộ MIG' : 'Mã xác minh bên ngoài',
     };
 
     setIsSubmitting(true);
@@ -773,7 +773,7 @@ export const OnlineSigningPortal: React.FC<OnlineSigningPortalProps> = ({
                     CỔNG KÝ SỐ ĐIỆN TỬ & ĐÓNG DẤU PHÁP LÝ ONLINE
                   </span>
                   <span className="px-2 py-0.5 text-[10px] font-bold uppercase rounded-full bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
-                    e-Signature PKI Verified
+                    Chữ ký điện tử đã xác minh
                   </span>
                 </div>
                 <p className="text-xs text-slate-400">
