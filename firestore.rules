@@ -169,12 +169,15 @@ service cloud.firestore {
     // writes. Cross-entity restrictions apply to create AND update (not only GET).
     // Worst-case email-linked legacy: admin check (1), uid absent (1),
     // email index exists+get (2), linked profile index+profile get (2) = 6;
-    // entityUnchanged() on UPDATE costs at most one more = 7 without cache.
-    function inventoryWriteAllowed(data) {
+    // no second admin/entity lookup is needed on UPDATE; maximum 6 for legacy.
+    function inventoryWriteAllowed(data, updating) {
       let admin = isAdmin();
       let actor = admin ? {} : subsystemActor();
-      return admin || (profileIsActive(actor) &&
+      let scoped = admin || (profileIsActive(actor) &&
         profileSees(actor, data) && inventoryProfile(actor));
+      // Preserve the admin entity-transfer exception without a second isAdmin() lookup.
+      return scoped && (!updating || admin ||
+        incoming().get('entity', 'MIG') == existing().get('entity', 'MIG'));
     }
 
     function financeLedgerCreateAllowed(data) {
@@ -196,7 +199,10 @@ service cloud.firestore {
       let scoped = admin || (profileIsActive(actor) && profileSees(actor, data));
       let amountLocked = incoming().get('amount', 0) == existing().get('amount', 0);
       let statusLocked = incoming().get('status', '') == existing().get('status', '');
-      return scoped && (
+      // Re-use the admin result; calling entityUnchanged() here would
+      // repeat authorization lookups and exceed the legacy email-path budget.
+      return scoped && (admin ||
+        incoming().get('entity', 'MIG') == existing().get('entity', 'MIG')) && (
         (actor.get('departmentCode', '') == 'PHONG_TAI_CHINH_KE_TOAN' &&
           amountLocked && statusLocked) ||
         ((admin || cashProfile(actor)) &&
@@ -1883,13 +1889,12 @@ service cloud.firestore {
     match /erp_inventory/{docId} {
       allow get: if resource == null ? subsystemCanRead('09_KHO_TRUY_XUAT') : subsystemCanReadDoc(resource.data, '09_KHO_TRUY_XUAT');
       allow list: if subsystemCanReadDoc(resource.data, '09_KHO_TRUY_XUAT');
-      allow create: if inventoryWriteAllowed(incoming()) && hasValidId(docId) &&
+      allow create: if inventoryWriteAllowed(incoming(), false) && hasValidId(docId) &&
         isValidBoundedString('sku', 64) &&
         isValidBoundedString('name', 300) &&
         isValidNonNegNumber('stockQty') &&
         isValidNonNegNumber('unitPrice');
-      allow update: if inventoryWriteAllowed(existing()) && hasValidId(docId) && idUnchanged() &&
-        entityUnchanged() &&
+      allow update: if inventoryWriteAllowed(existing(), true) && hasValidId(docId) && idUnchanged() &&
         isValidBoundedString('sku', 64) &&
         isValidBoundedString('name', 300) &&
         isValidNonNegNumber('stockQty') &&
@@ -1924,7 +1929,6 @@ service cloud.firestore {
         isValidBoundedString('entryCode', 64) &&
         isValidNonNegNumber('amount');
       allow update: if financeLedgerUpdateAllowed(existing()) && hasValidId(docId) && idUnchanged() &&
-        entityUnchanged() &&
         isValidNonNegNumber('amount');
       allow delete: if isAdmin();
     }
