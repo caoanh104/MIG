@@ -862,6 +862,30 @@ async function main() {
   await expectDeny('reporter cannot delete a ticket', deleteDoc(doc(staff, 'support_tickets', 'GY-0001')));
   await expectAllow('admin deletes a ticket', deleteDoc(doc(claimAdmin, 'support_tickets', 'GY-0001')));
 
+  // MIG QA P0: users linked to MIG must not be able to read another legal entity's contracts.
+  // This is an intentionally adversarial authorization test using only emulator test data.
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const setup = ctx.firestore();
+    await updateDoc(doc(setup, 'erp_users', 'staff-1'), { entity: 'MIG' });
+    await setDoc(doc(setup, 'erp_contracts', 'contract-mvn-isolation'), {
+      id: 'contract-mvn-isolation',
+      code: 'HD-MVN-TEST',
+      entity: 'MVN',
+      customerName: 'Khach hang MVN',
+      subtotal: 100,
+      taxAmount: 10,
+      totalValue: 110,
+      paidAmount: 0,
+      remainingAmount: 110,
+      viewerEmails: [],
+      status: 'pending',
+    });
+  });
+  await expectDeny(
+    'staff in MIG cannot read contract owned by MVN',
+    getDoc(doc(staff, 'erp_contracts', 'contract-mvn-isolation'))
+  );
+
   await testEnv.cleanup();
   console.log('firestore.rules.test.ts: all assertions passed');
 }
