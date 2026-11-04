@@ -1,5 +1,7 @@
 import { Modal } from '../common/Modal';
 import { ConfirmDialog } from '../common/ConfirmDialog';
+import { manageStaffAccount } from '../../lib/staffAccounts';
+import { passwordIssue } from '../../../functions/src/policy';
 import React, { useState } from 'react';
 import { useERP } from '../../context/ERPContext';
 import { viLabel } from '../../lib/viLabels';
@@ -76,7 +78,11 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
   // Add / Edit User Modal state (No plaintext password stored or displayed)
   const [isUserModalOpen, setIsUserModalOpen] = useState(false);
   const [userToDelete, setUserToDelete] = useState<ERPUserAccount | null>(null);
+  const [deleteEmail, setDeleteEmail] = useState('');
   const [deletingUser, setDeletingUser] = useState(false);
+  const [accountBusy, setAccountBusy] = useState(false);
+  const [chosenPassword, setChosenPassword] = useState('');
+  const [revealedPassword, setRevealedPassword] = useState('');
   const [editingUser, setEditingUser] = useState<ERPUserAccount | null>(null);
   const [uEmail, setUEmail] = useState('');
   const [uUsername, setUUsername] = useState('');
@@ -114,7 +120,8 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
     setURole('STAFF');
     setUFinanceDuty('KE_TOAN_VIEN');
     setUEntity('MIG');
-    setUNotes('Hồ sơ tài khoản đã tạo. Quyền đăng nhập do đội quản trị kích hoạt.');
+    setUNotes('');
+    setChosenPassword('');
     setIsUserModalOpen(true);
   };
 
@@ -151,6 +158,13 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
       .filter(Boolean);
 
     const cleanEmail = uEmail.trim().toLowerCase();
+    if (!editingUser && chosenPassword.trim()) {
+      const issue = passwordIssue(chosenPassword.trim());
+      if (issue) {
+        onShowToast(issue, 'error');
+        return;
+      }
+    }
     const accountId = editingUser ? editingUser.id : `usr-${Date.now()}`;
 
     const userPayload: ERPUserAccount = {
@@ -176,41 +190,57 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
       updatedAt: new Date().toISOString()
     };
 
+    setAccountBusy(true);
     try {
+      if (!editingUser) {
+        const created = await manageStaffAccount({
+          action: 'create',
+          email: cleanEmail,
+          password: chosenPassword.trim(),
+          username: userPayload.username,
+          fullName: userPayload.fullName,
+          title: userPayload.title,
+          departmentCode: userPayload.departmentCode,
+          departmentName: userPayload.departmentName,
+          role: userPayload.role,
+          entity: userPayload.entity,
+          financeDuty: userPayload.financeDuty,
+          notes: userPayload.notes
+        });
+        setIsUserModalOpen(false);
+        setRevealedPassword(created.temporaryPassword || '');
+        onShowToast(created.message, 'success');
+        return;
+      }
       await upsertUserAccount(userPayload);
       setIsUserModalOpen(false);
-      onShowToast(
-        editingUser
-          ? `Đã cập nhật phân quyền cho ${userPayload.fullName} (${userPayload.email})!`
-          : `Đã tạo hồ sơ tài khoản cho ${userPayload.fullName} (${userPayload.email}). Tài khoản này chưa đăng nhập được. Đội quản trị sẽ kích hoạt quyền đăng nhập sau.`,
-        'success'
-      );
+      onShowToast(`Đã cập nhật phân quyền cho ${userPayload.fullName} (${userPayload.email})!`, 'success');
     } catch (err: unknown) {
       onShowToast(err instanceof Error ? err.message : 'Không thể lưu tài khoản!', 'error');
+    } finally {
+      setAccountBusy(false);
+    }
+  };
+
+  const changeLoginState = async (user: ERPUserAccount, action: 'disable' | 'enable' | 'resetPassword') => {
+    if (!isSupremeAdmin) {
+      onShowToast('Chỉ quản trị viên hệ thống mới được quản lý đăng nhập.', 'error');
+      return;
+    }
+    setAccountBusy(true);
+    try {
+      const result = await manageStaffAccount({ action, email: user.email });
+      if (result.temporaryPassword) setRevealedPassword(result.temporaryPassword);
+      onShowToast(result.message, 'success');
+    } catch (err) {
+      onShowToast(err instanceof Error ? err.message : 'Không thực hiện được thao tác.', 'error');
+    } finally {
+      setAccountBusy(false);
     }
   };
 
   const handleToggleLock = async (user: ERPUserAccount) => {
-    if (!isSupremeAdmin) {
-      onShowToast('Chỉ Quản trị viên Hệ thống mới có quyền khóa/mở khóa tài khoản!', 'error');
-      return;
-    }
-    if (user.role === 'SUPREME_ADMIN') {
-      onShowToast('Không thể khóa tài khoản Quản trị Hệ thống!', 'error');
-      return;
-    }
-    const nextStatus = user.status === 'LOCKED' ? 'ACTIVE' : 'LOCKED';
-    await upsertUserAccount({
-      ...user,
-      status: nextStatus,
-      updatedAt: new Date().toISOString()
-    });
-    onShowToast(
-      nextStatus === 'LOCKED'
-        ? `Đã tạm khóa quyền đăng nhập của ${user.fullName}`
-        : `Đã mở khóa quyền đăng nhập cho ${user.fullName}`,
-      'info'
-    );
+    await changeLoginState(user, user.status === 'LOCKED' ? 'enable' : 'disable');
   };
 
   const handleToggleSubsystemForDept = async (
@@ -470,7 +500,7 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
                     onClick={openAddUserModal}
                     className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-bold flex items-center gap-1.5 shadow-xs"
                   >
-                    <Plus className="w-4 h-4" /> Thêm Email Đăng Nhập
+                    <Plus className="w-4 h-4" /> Tạo tài khoản
                   </button>
                 )}
               </div>
@@ -628,9 +658,11 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
                             }`}
                           >
                             {user.status === 'ACTIVE'
-                              ? 'Được phép đăng nhập'
+                              ? 'Đang hoạt động'
                               : user.status === 'LOCKED'
-                              ? 'Đã khóa'
+                              ? 'Tạm khóa'
+                              : user.status === 'DELETED'
+                              ? 'Đã xóa'
                               : 'Chờ phê duyệt'}
                           </span>
                         </td>
@@ -662,8 +694,18 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
                                   <Edit3 className="w-3.5 h-3.5" />
                                 </button>
                                 <button
+                                  type="button"
+                                  disabled={accountBusy}
+                                  onClick={() => changeLoginState(user, 'resetPassword')}
+                                  className="px-2 py-1 rounded-lg bg-slate-100 text-slate-800 text-[11px] font-bold"
+                                >
+                                  Đặt lại mật khẩu
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={accountBusy}
                                   onClick={() => handleToggleLock(user)}
-                                  title={user.status === 'LOCKED' ? 'Mở khóa tài khoản' : 'Khóa tài khoản'}
+                                  title={user.status === 'LOCKED' ? 'Mở khóa' : 'Tạm khóa'}
                                   className={`p-1.5 rounded-lg ${
                                     user.status === 'LOCKED'
                                       ? 'bg-emerald-100 text-emerald-700 hover:bg-emerald-200'
@@ -671,20 +713,24 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
                                   }`}
                                 >
                                   {user.status === 'LOCKED' ? (
-                                    <Unlock className="w-3.5 h-3.5" />
+                                    <>
+                                      <Unlock className="w-3.5 h-3.5" /> Mở khóa
+                                    </>
                                   ) : (
-                                    <Lock className="w-3.5 h-3.5" />
+                                    <>
+                                      <Lock className="w-3.5 h-3.5" /> Tạm khóa
+                                    </>
                                   )}
                                 </button>
-                                {user.role !== 'SUPREME_ADMIN' && (
-                                  <button
-                                    onClick={() => setUserToDelete(user)}
-                                    title="Xóa tài khoản"
-                                    className="p-1.5 bg-red-50 hover:bg-red-100 text-red-600 rounded-lg"
-                                  >
-                                    <Trash2 className="w-3.5 h-3.5" />
-                                  </button>
-                                )}
+                                <button
+                                  type="button"
+                                  disabled={accountBusy || currentUser?.id === user.id}
+                                  onClick={() => setUserToDelete(user)}
+                                  title="Xóa"
+                                  className="px-2 py-1 bg-red-50 hover:bg-red-100 text-red-600 rounded-lg text-[11px] font-bold inline-flex items-center gap-1"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" /> Xóa
+                                </button>
                               </>
                             )}
                           </div>
@@ -977,9 +1023,21 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
 
             <form onSubmit={handleSaveUser} className="p-6 space-y-4 text-xs">
               {!editingUser && (
-                <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-amber-950 leading-relaxed">
-                  Bước này chỉ tạo hồ sơ nhân sự trên hệ thống. Quyền đăng nhập chưa được kích hoạt — đội quản trị sẽ cấp sau. Nhân sự chưa thể đăng nhập bằng tài khoản này.
-                </p>
+                <>
+                  <p className="rounded-xl border border-sky-200 bg-sky-50 p-3 text-sky-950 leading-relaxed">
+                    Tạo tài khoản đăng nhập MIG. Mật khẩu tạm hiện một lần để sao chép. Nhân sự phải đổi mật khẩu khi đăng nhập lần đầu. Email đã dùng ở ứng dụng khác sẽ bị từ chối, không tiếp quản.
+                  </p>
+                  <label className="block font-bold text-slate-700">
+                    Mật khẩu tạm (để trống để hệ thống sinh)
+                    <input
+                      type="password"
+                      value={chosenPassword}
+                      onChange={(event) => setChosenPassword(event.target.value)}
+                      placeholder="Ít nhất 12 ký tự, hoa, thường, số, ký tự đặc biệt"
+                      className="mt-1 w-full rounded-xl border border-slate-300 bg-slate-50 p-2.5 font-normal"
+                    />
+                  </label>
+                </>
               )}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
@@ -1117,9 +1175,10 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-bold shadow-sm"
+                  disabled={accountBusy}
+                  className="px-5 py-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white rounded-xl font-bold shadow-sm"
                 >
-                  Lưu & Đồng Bộ Firestore
+                  {accountBusy ? 'Đang lưu...' : editingUser ? 'Lưu phân quyền' : 'Tạo tài khoản'}
                 </button>
               </div>
             </form>
@@ -1128,20 +1187,21 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
       )}
       <ConfirmDialog
         open={!!userToDelete}
-        title="Xóa tài khoản?"
+        title="Xóa đăng nhập?"
         message={
           userToDelete
-            ? `Xóa hồ sơ ${userToDelete.fullName} (${userToDelete.email}) khỏi danh sách đăng nhập? Thao tác này không hoàn tác trên hệ thống.`
+            ? `Xóa đăng nhập của ${userToDelete.fullName}. Hồ sơ vẫn được giữ để kiểm toán. Nhập đúng email để xác nhận.`
             : ''
         }
+        requireText={userToDelete?.email}
         busy={deletingUser}
         onClose={() => setUserToDelete(null)}
         onConfirm={async () => {
           if (!userToDelete) return;
           setDeletingUser(true);
           try {
-            await deleteDocById('erp_users', userToDelete.id);
-            onShowToast(`Đã xóa tài khoản ${userToDelete.email} khỏi danh sách đăng nhập.`, 'info');
+            const result = await manageStaffAccount({ action: 'delete', email: userToDelete.email });
+            onShowToast(result.message, 'info');
             setUserToDelete(null);
           } catch (err) {
             onShowToast(err instanceof Error ? err.message : 'Không xóa được tài khoản.', 'error');
@@ -1150,6 +1210,32 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
           }
         }}
       />
+      <Modal
+        open={!!revealedPassword}
+        onClose={() => setRevealedPassword('')}
+        className="fixed inset-0 z-[85] flex items-center justify-center bg-slate-950/70 p-4"
+      >
+        <div className="w-full max-w-md space-y-3 rounded-2xl bg-white p-5 text-xs">
+          <h3 className="text-sm font-bold text-slate-900">Mật khẩu tạm — chỉ hiện một lần</h3>
+          <p className="font-mono text-sm font-bold text-slate-900 break-all">{revealedPassword}</p>
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => navigator.clipboard.writeText(revealedPassword).then(() => onShowToast('Đã sao chép mật khẩu.', 'info'))}
+              className="rounded-lg bg-slate-100 px-4 py-2 font-bold"
+            >
+              Sao chép
+            </button>
+            <button
+              type="button"
+              onClick={() => setRevealedPassword('')}
+              className="rounded-lg bg-indigo-600 px-4 py-2 font-bold text-white"
+            >
+              Đã lưu
+            </button>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 };

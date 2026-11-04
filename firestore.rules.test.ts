@@ -1430,6 +1430,17 @@ async function main() {
     })
   );
 
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await updateDoc(doc(ctx.firestore(), 'erp_users', 'staff-1'), { status: 'LOCKED' });
+  });
+  await expectDeny(
+    'locked staff cannot read internal customers',
+    getDoc(doc(staff, 'erp_customers', 'cus-a'))
+  );
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await updateDoc(doc(ctx.firestore(), 'erp_users', 'staff-1'), { status: 'ACTIVE' });
+  });
+
   await testEnv.cleanup();
   console.log('firestore.rules.test.ts: all assertions passed');
 }

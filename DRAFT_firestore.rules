@@ -34,8 +34,153 @@ service cloud.firestore {
       return authEmail().lower();
     }
 
+    // Hồ sơ thiếu status được coi là ACTIVE để không khóa nhân sự cũ.
+    // LOCKED và DELETED cùng nghĩa với phân hệ quản trị tài khoản.
+    function profileIsActive(data) {
+      return data.get('status', 'ACTIVE') == 'ACTIVE';
+    }
+
     function isInternalStaff() {
-      return isAdmin() || hasLinkedProfile() || hasUidProfile();
+      return isAdmin() ||
+        (hasLinkedProfile() && profileIsActive(linkedProfile())) ||
+        (hasUidProfile() && profileIsActive(uidProfile()));
+    }
+
+    function profileMatches(profile, field, value) {
+      return profile.get(field, '') == value;
+    }
+
+    function broadProfile(profile) {
+      return profile.get('role', '') == 'SUPREME_ADMIN' ||
+        profile.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC' ||
+        profile.get('entity', '') == 'ALL';
+    }
+
+    function profileSees(profile, data) {
+      return broadProfile(profile) ||
+        data.get('entity', 'MIG') == 'ALL' ||
+        profile.get('entity', 'MIG') == data.get('entity', 'MIG');
+    }
+
+    function staffCanReadDoc(data) {
+      return isAdmin() ||
+        request.auth.token.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC' ||
+        (hasUidProfile() && profileSees(uidProfile(), data)) ||
+        (hasLinkedProfile() && profileSees(linkedProfile(), data));
+    }
+
+    function isCrossEntityReader() {
+      return isAdmin() ||
+        request.auth.token.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC' ||
+        (hasUidProfile() && broadProfile(uidProfile())) ||
+        (hasLinkedProfile() && broadProfile(linkedProfile()));
+    }
+
+    function staffEntityValue() {
+      return hasUidProfile() && uidProfile().get('entity', '') in ['MIG', 'MVN', 'MSG']
+        ? uidProfile().get('entity', '')
+        : hasLinkedProfile() && linkedProfile().get('entity', '') in ['MIG', 'MVN', 'MSG']
+          ? linkedProfile().get('entity', '')
+          : 'MIG';
+    }
+
+    function entityUnchanged() {
+      return isAdmin() || !incoming().diff(existing()).affectedKeys().hasAny(['entity']);
+    }
+
+    function isDeptHeadOf(dept) {
+      return request.auth.token.get('role', '') == 'DEPT_HEAD' && request.auth.token.get('departmentCode', '') == dept ||
+        (hasUidProfile() && uidProfile().get('role', '') == 'DEPT_HEAD' && uidProfile().get('departmentCode', '') == dept) ||
+        (hasLinkedProfile() && linkedProfile().get('role', '') == 'DEPT_HEAD' && linkedProfile().get('departmentCode', '') == dept);
+    }
+
+    function isFinanceDept() {
+      return request.auth.token.get('departmentCode', '') == 'PHONG_TAI_CHINH_KE_TOAN' ||
+        (hasUidProfile() && uidProfile().get('departmentCode', '') == 'PHONG_TAI_CHINH_KE_TOAN') ||
+        (hasLinkedProfile() && linkedProfile().get('departmentCode', '') == 'PHONG_TAI_CHINH_KE_TOAN');
+    }
+
+    function canConfirmCash() {
+      return isAdmin() ||
+        request.auth.token.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC' ||
+        request.auth.token.get('financeDuty', '') == 'KE_TOAN_TRUONG' ||
+        request.auth.token.get('canConfirmAccountingCash', false) == true ||
+        (hasUidProfile() && (
+          uidProfile().get('role', '') == 'SUPREME_ADMIN' ||
+          uidProfile().get('departmentCode', '') == 'BAN_TONG_GIAM_DOC' ||
+          (uidProfile().get('departmentCode', '') == 'PHONG_TAI_CHINH_KE_TOAN' &&
+            uidProfile().get('financeDuty', '') == 'KE_TOAN_TRUONG')
+        )) ||
+        (hasLinkedProfile() && (
+          linkedProfile().get('role', '') == 'SUPREME_ADMIN' ||
+          linkedProfile().get('departmentCode', '') == 'BAN_TONG_GIAM_DOC' ||
+          (linkedProfile().get('departmentCode', '') == 'PHONG_TAI_CHINH_KE_TOAN' &&
+            linkedProfile().get('financeDuty', '') == 'KE_TOAN_TRUONG')
+        ));
+    }
+
+    function deptIs(profile, dept) {
+      return profile.get('departmentCode', '') == dept;
+    }
+
+    function canWriteFinanceLedger() {
+      return isAdmin() || isFinanceDept() ||
+        request.auth.token.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC';
+    }
+
+    function canReadPayroll() {
+      return canWriteFinanceLedger() ||
+        request.auth.token.get('departmentCode', '') == 'PHONG_HANH_CHINH_NHAN_SU' ||
+        (hasUidProfile() && deptIs(uidProfile(), 'PHONG_HANH_CHINH_NHAN_SU')) ||
+        (hasLinkedProfile() && deptIs(linkedProfile(), 'PHONG_HANH_CHINH_NHAN_SU'));
+    }
+
+    function canReadAllCommissions() {
+      return canWriteFinanceLedger() || isDeptHeadOf('PHONG_KINH_DOANH');
+    }
+
+    function canWriteInventory() {
+      return isAdmin() ||
+        request.auth.token.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC' ||
+        request.auth.token.get('departmentCode', '') == 'PHONG_MUA_HANG_KHO' ||
+        request.auth.token.get('departmentCode', '') == 'KHOI_SAN_XUAT_MES' ||
+        (hasUidProfile() && (
+          deptIs(uidProfile(), 'BAN_TONG_GIAM_DOC') ||
+          deptIs(uidProfile(), 'PHONG_MUA_HANG_KHO') ||
+          deptIs(uidProfile(), 'KHOI_SAN_XUAT_MES') ||
+          uidProfile().get('role', '') == 'SUPREME_ADMIN'
+        )) ||
+        (hasLinkedProfile() && (
+          deptIs(linkedProfile(), 'BAN_TONG_GIAM_DOC') ||
+          deptIs(linkedProfile(), 'PHONG_MUA_HANG_KHO') ||
+          deptIs(linkedProfile(), 'KHOI_SAN_XUAT_MES') ||
+          linkedProfile().get('role', '') == 'SUPREME_ADMIN'
+        ));
+    }
+
+    function canWritePriceCost() {
+      return canWriteFinanceLedger();
+    }
+
+    function canApproveEcn() {
+      return isAdmin() || isDeptHeadOf('KHOI_RD_CONG_NGHE') ||
+        request.auth.token.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC' ||
+        (hasUidProfile() && (uidProfile().get('departmentCode', '') == 'BAN_TONG_GIAM_DOC' || uidProfile().get('role', '') == 'SUPREME_ADMIN')) ||
+        (hasLinkedProfile() && (linkedProfile().get('departmentCode', '') == 'BAN_TONG_GIAM_DOC' || linkedProfile().get('role', '') == 'SUPREME_ADMIN'));
+    }
+
+    function canApproveNcr() {
+      return isAdmin() || isDeptHeadOf('PHONG_QA_QC') ||
+        request.auth.token.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC' ||
+        (hasUidProfile() && (uidProfile().get('departmentCode', '') == 'BAN_TONG_GIAM_DOC' || uidProfile().get('role', '') == 'SUPREME_ADMIN')) ||
+        (hasLinkedProfile() && (linkedProfile().get('departmentCode', '') == 'BAN_TONG_GIAM_DOC' || linkedProfile().get('role', '') == 'SUPREME_ADMIN'));
+    }
+
+    function canConfirmScan() {
+      return isAdmin() || isDeptHeadOf('KHOI_SAN_XUAT_MES') || isDeptHeadOf('PHONG_QA_QC') ||
+        request.auth.token.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC' ||
+        (hasUidProfile() && (uidProfile().get('departmentCode', '') == 'BAN_TONG_GIAM_DOC' || uidProfile().get('role', '') == 'SUPREME_ADMIN')) ||
+        (hasLinkedProfile() && (linkedProfile().get('departmentCode', '') == 'BAN_TONG_GIAM_DOC' || linkedProfile().get('role', '') == 'SUPREME_ADMIN'));
     }
 
     function portalOwns(data) {
@@ -110,12 +255,12 @@ service cloud.firestore {
     function isSupportVendor() {
       return isSignedIn() && (
         isAdmin() ||
-        (authEmail() is string && (
+        request.auth.token.get('support', false) == true ||
+        request.auth.token.get('role', '') == 'SUPPORT' ||
+        (emailIsVerified() && authEmail() is string && (
           authEmail().lower() == 'admin@mig.com.vn' ||
           authEmail().lower() == 'caoanh104@gmail.com'
-        )) ||
-        request.auth.token.get('support', false) == true ||
-        request.auth.token.get('role', '') == 'SUPPORT'
+        ))
       );
     }
 
@@ -223,11 +368,8 @@ service cloud.firestore {
 
     function isAccountingOrAdmin() {
       return isSignedIn() && (
-        isAdmin() ||
-        request.auth.token.get('departmentCode', '') == 'PHONG_TAI_CHINH_KE_TOAN' ||
-        request.auth.token.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC' ||
-        request.auth.token.get('canConfirmAccountingCash', false) == true ||
-        profileCanAccount()
+        canConfirmCash() ||
+        request.auth.token.get('canConfirmAccountingCash', false) == true
       );
     }
 
@@ -319,8 +461,142 @@ service cloud.firestore {
 
     function paymentConfirmLocked() {
       return !incoming().diff(existing()).affectedKeys()
-          .hasAny(['accountingStatus', 'status', 'confirmedByAccountant', 'confirmedByAccounting', 'confirmedAt']) ||
-        isAccountingOrAdmin();
+          .hasAny(['accountingStatus', 'status', 'confirmedByAccountant', 'confirmedByAccounting', 'confirmedAt', 'rejectReason']) ||
+        (
+          isAccountingOrAdmin() &&
+          (
+            incoming().get('accountingStatus', '') != 'REJECTED' ||
+            (incoming().rejectReason is string && incoming().rejectReason.size() > 0 && incoming().rejectReason.size() <= 2000)
+          )
+        );
+    }
+
+    function paymentIdentityLocked() {
+      return isAdmin() || (
+        incoming().get('amount', 0) == existing().get('amount', 0) &&
+        incoming().get('contractId', '') == existing().get('contractId', '') &&
+        (
+          incoming().get('receiptCode', '') == existing().get('receiptCode', '') ||
+          existing().get('receiptCode', '') == ''
+        )
+      );
+    }
+
+    function paymentCreateStatusOk() {
+      return isAccountingOrAdmin() || (
+        (!('accountingStatus' in incoming()) || incoming().accountingStatus == 'PENDING_ACCOUNTING') &&
+        (!('status' in incoming()) || incoming().status == 'REQUESTED' || incoming().status == 'OVERDUE' || incoming().status == 'PENDING')
+      );
+    }
+
+    function contractIsExecuted() {
+      return existing().get('status', '') in ['SIGNED', 'signed', 'ACTIVE', 'completed'] ||
+        (('partyBSignature' in existing()) &&
+          existing().partyBSignature is map &&
+          existing().partyBSignature.get('signed', false) == true);
+    }
+
+    function contractValueLocked() {
+      return !contractIsExecuted() || (
+        incoming().get('totalValue', 0) == existing().get('totalValue', 0) &&
+        incoming().get('subtotal', 0) == existing().get('subtotal', 0) &&
+        incoming().get('taxAmount', 0) == existing().get('taxAmount', 0) &&
+        incoming().get('customerName', '') == existing().get('customerName', '') &&
+        (
+          incoming().get('remainingAmount', 0) == existing().get('remainingAmount', 0) ||
+          isAccountingOrAdmin()
+        )
+      );
+    }
+
+    function notSelfApproval() {
+      return existing().get('requesterUid', '') != request.auth.uid &&
+        existing().get('createdByUid', '') != request.auth.uid;
+    }
+
+    function isPaymentSlipApproval() {
+      return existing().get('sourceType', '') == 'erp_finance_entries' ||
+        existing().get('moduleCode', '') == '15_TAI_CHINH';
+    }
+
+    function isEcnApproval() {
+      return existing().get('sourceType', '') == 'erp_ecn' ||
+        existing().get('moduleCode', '') == '07_SAN_PHAM_CAU_HINH';
+    }
+
+    function isNcrApproval() {
+      return existing().get('sourceType', '') == 'erp_ncr' ||
+        existing().get('moduleCode', '') == '12_CHAT_LUONG';
+    }
+
+    function isScanApproval() {
+      return existing().get('sourceType', '') == 'erp_scan_events' ||
+        existing().get('moduleCode', '') == '11_THUC_HIEN_SX';
+    }
+
+    function canDecideThisApproval() {
+      return isPaymentSlipApproval()
+        ? canConfirmCash()
+        : isEcnApproval()
+          ? canApproveEcn()
+          : isNcrApproval()
+            ? canApproveNcr()
+            : isScanApproval()
+              ? canConfirmScan()
+              : canDecideApproval();
+    }
+
+    function approvalDecisionOk() {
+      return incoming().status == existing().status ||
+        (
+          canDecideThisApproval() &&
+          notSelfApproval() &&
+          (
+            incoming().status != 'Từ chối' ||
+            (incoming().rejectReason is string &&
+              incoming().rejectReason.size() > 0 &&
+              incoming().rejectReason.size() <= 2000)
+          )
+        );
+    }
+
+    function approvalClosedLocked() {
+      return !(existing().status in ['Đã phê duyệt', 'Từ chối']) ||
+        !incoming().diff(existing()).affectedKeys()
+          .hasAny(['amount', 'title', 'requester', 'requesterUid', 'sourceId', 'sourceType', 'moduleCode']);
+    }
+
+    function rejectReasonOk() {
+      return incoming().get('status', '') != 'REJECTED' ||
+        (incoming().rejectReason is string && incoming().rejectReason.size() > 0 && incoming().rejectReason.size() <= 2000);
+    }
+
+    function historyOnCreate() {
+      return incoming().history is list &&
+        incoming().history.size() == 1 &&
+        incoming().history[0].byUid == request.auth.uid &&
+        incoming().history[0].to == incoming().status;
+    }
+
+    function historyOk() {
+      return incoming().history is list &&
+        incoming().history.size() >= 1 &&
+        incoming().history.size() <= 40 &&
+        (
+          (
+            existing().history is list &&
+            incoming().history.size() == existing().history.size() + 1 &&
+            incoming().history[incoming().history.size() - 1].byUid == request.auth.uid &&
+            incoming().history[incoming().history.size() - 1].to == incoming().status
+          ) ||
+          (
+            existing().history is list &&
+            incoming().status == existing().get('status', '') &&
+            incoming().history.size() == existing().history.size()
+          ) ||
+          (!('history' in existing()) &&
+            incoming().history[incoming().history.size() - 1].byUid == request.auth.uid)
+        );
     }
 
     // Form "Yêu cầu báo giá" gửi được khi chưa đăng nhập hoặc đã đăng nhập
@@ -416,6 +692,7 @@ service cloud.firestore {
         fieldLocked('status') &&
         fieldLocked('customSubsystems') &&
         fieldLocked('canSignSeal') &&
+        fieldLocked('financeDuty') &&
         fieldLocked('email');
     }
 
@@ -444,9 +721,20 @@ service cloud.firestore {
 
     // Collection: erp_signing_secrets (get by known doc id only; staff cannot list)
     match /erp_signing_secrets/{docId} {
-      allow get: if isInternalStaff();
+      allow get: if isInternalStaff() && resource == null;
+      allow get: if isInternalStaff() && (
+        isAdmin() ||
+        request.auth.token.get('role', '') == 'DEPT_HEAD' ||
+        request.auth.token.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC' ||
+        profileCanSignSeal() ||
+        canUserSignSeal() ||
+        (hasUidProfile() && (uidProfile().get('role', '') == 'DEPT_HEAD' || uidProfile().get('role', '') == 'SUPREME_ADMIN' || uidProfile().get('departmentCode', '') == 'BAN_TONG_GIAM_DOC')) ||
+        (hasLinkedProfile() && (linkedProfile().get('role', '') == 'DEPT_HEAD' || linkedProfile().get('role', '') == 'SUPREME_ADMIN' || linkedProfile().get('departmentCode', '') == 'BAN_TONG_GIAM_DOC')) ||
+        resource.data.createdByUid == request.auth.uid
+      );
       allow list: if isAdmin();
       allow create, update: if isInternalStaff() && hasValidId(docId) &&
+        incoming().createdByUid == request.auth.uid &&
         isValidBoundedString('token', 256) &&
         isValidBoundedString('docId', 128) &&
         isValidBoundedString('docType', 64) &&
@@ -578,12 +866,17 @@ service cloud.firestore {
 
     // Collection: erp_customers
     match /erp_customers/{docId} {
-      allow read: if isInternalStaff() || portalOwns(resource.data);
-      allow create: if isInternalStaff() && hasValidId(docId) &&
+      allow get: if (isInternalStaff() && resource == null) ||
+        (isInternalStaff() && staffCanReadDoc(resource.data)) ||
+        portalOwns(resource.data);
+      allow list: if isCrossEntityReader() || (isInternalStaff() && resource.data.entity == staffEntityValue());
+      allow list: if portalOwns(resource.data);
+      allow create: if isInternalStaff() && hasValidId(docId) && staffCanReadDoc(incoming()) &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('name', 300) &&
         isValidBoundedString('taxId', 64);
       allow update: if isInternalStaff() && hasValidId(docId) && idUnchanged() &&
+        staffCanReadDoc(existing()) && entityUnchanged() &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('name', 300) &&
         isValidBoundedString('taxId', 64);
@@ -592,8 +885,9 @@ service cloud.firestore {
 
     // Collection: erp_quotes (No public get; external signing validated via erp_signing_tokens; Party B requires canUserSignSeal)
     match /erp_quotes/{docId} {
-      allow read: if isInternalStaff();
-      allow create: if isInternalStaff() && hasValidId(docId) &&
+      allow get: if isInternalStaff() && (resource == null || staffCanReadDoc(resource.data));
+      allow list: if isCrossEntityReader() || (isInternalStaff() && resource.data.entity == staffEntityValue());
+      allow create: if isInternalStaff() && staffCanReadDoc(incoming()) && hasValidId(docId) &&
         !('signToken' in incoming()) &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('customerName', 300) &&
@@ -614,8 +908,12 @@ service cloud.firestore {
 
     // Collection: erp_contracts (No public get; paidAmount locked to Accounting/Admin; Party B requires canUserSignSeal)
     match /erp_contracts/{docId} {
-      allow read: if isInternalStaff() || portalOwns(resource.data);
-      allow create: if isInternalStaff() && hasValidId(docId) &&
+      allow get: if (isInternalStaff() && resource == null) ||
+        (isInternalStaff() && staffCanReadDoc(resource.data)) ||
+        portalOwns(resource.data);
+      allow list: if isCrossEntityReader() || (isInternalStaff() && resource.data.entity == staffEntityValue());
+      allow list: if portalOwns(resource.data);
+      allow create: if isInternalStaff() && staffCanReadDoc(incoming()) && hasValidId(docId) &&
         !('signToken' in incoming()) &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('customerName', 300) &&
@@ -635,6 +933,7 @@ service cloud.firestore {
         isValidNonNegNumber('paidAmount') &&
         isValidNonNegNumber('remainingAmount') &&
         ((isInternalStaff() &&
+          contractValueLocked() &&
           !('signToken' in incoming()) &&
           isPartyBSignatureAllowedOnUpdate() &&
           (!incoming().diff(existing()).affectedKeys().hasAny(['paidAmount']) ||
@@ -684,6 +983,8 @@ service cloud.firestore {
     match /erp_payment_requests/{docId} {
       allow read: if isInternalStaff();
       allow create: if isInternalStaff() && hasValidId(docId) &&
+        (!('status' in incoming()) ||
+          !(incoming().status in ['APPROVED', 'PAID', 'Đã phê duyệt', 'REJECTED'])) &&
         isValidBoundedString('code', 64) &&
         isValidNonNegNumber('requestedAmount');
       allow update: if isInternalStaff() && hasValidId(docId) && idUnchanged() &&
@@ -708,34 +1009,36 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
-    // Collection: erp_payments (Confirming cash requires Accounting/Admin)
+    // Collection: erp_payments (Confirming cash requires chief accountant / BGĐ / admin)
+    // Mã phiếu là id tài liệu, nên không tạo được hai phiếu cùng mã.
     match /erp_payments/{docId} {
-      allow read: if isInternalStaff();
+      allow get: if isInternalStaff() && (resource == null || staffCanReadDoc(resource.data));
+      allow list: if isCrossEntityReader() || (isInternalStaff() && resource.data.entity == staffEntityValue());
       allow create: if isInternalStaff() && hasValidId(docId) &&
+        incoming().receiptCode == docId &&
         isValidBoundedString('receiptCode', 64) &&
         isValidNonNegNumber('amount') &&
-        (!('status' in incoming()) || incoming().status != 'CONFIRMED' || isAccountingOrAdmin()) &&
-        (!('accountingStatus' in incoming()) ||
-          incoming().accountingStatus != 'CONFIRMED_BY_ACCOUNTING' ||
-          isAccountingOrAdmin());
+        paymentCreateStatusOk();
       allow update: if isInternalStaff() && hasValidId(docId) && idUnchanged() &&
         isValidBoundedString('receiptCode', 64) &&
         isValidNonNegNumber('amount') &&
-        paymentAmountUnchanged() &&
+        paymentIdentityLocked() &&
         paymentConfirmLocked();
       allow delete: if isAdmin();
     }
 
     // Collection: erp_assets (No public get; QR verification served via erp_signing_tokens)
     match /erp_assets/{docId} {
-      allow read: if isInternalStaff();
-      allow create: if isInternalStaff() && hasValidId(docId) &&
+      allow get: if isInternalStaff() && (resource == null || staffCanReadDoc(resource.data));
+      allow list: if isCrossEntityReader() || (isInternalStaff() && resource.data.entity == staffEntityValue());
+      allow create: if isInternalStaff() && hasValidId(docId) && staffCanReadDoc(incoming()) &&
         !('verifyToken' in incoming()) &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('name', 300) &&
         isValidNonNegNumber('purchasePrice') &&
         isValidNonNegNumber('currentBookValue');
       allow update: if isInternalStaff() && hasValidId(docId) && idUnchanged() &&
+        staffCanReadDoc(existing()) && entityUnchanged() &&
         !('verifyToken' in incoming()) &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('name', 300) &&
@@ -775,12 +1078,17 @@ service cloud.firestore {
 
     // Collection: erp_price_policies
     match /erp_price_policies/{docId} {
-      allow read: if isInternalStaff();
-      allow create: if isInternalStaff() && hasValidId(docId) &&
+      allow get: if isInternalStaff() && (resource == null || staffCanReadDoc(resource.data));
+      allow list: if isCrossEntityReader() || (isInternalStaff() && resource.data.entity == staffEntityValue());
+      allow create: if (canWritePriceCost() || isDeptHeadOf('PHONG_KINH_DOANH')) && hasValidId(docId) &&
+        staffCanReadDoc(incoming()) &&
+        (!('costPrice' in incoming()) || canWritePriceCost()) &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('productName', 300) &&
         isValidNonNegNumber('basePrice');
-      allow update: if isInternalStaff() && hasValidId(docId) && idUnchanged() &&
+      allow update: if (canWritePriceCost() || isDeptHeadOf('PHONG_KINH_DOANH')) && hasValidId(docId) && idUnchanged() &&
+        staffCanReadDoc(existing()) && entityUnchanged() &&
+        (canWritePriceCost() || !incoming().diff(existing()).affectedKeys().hasAny(['costPrice'])) &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('productName', 300) &&
         isValidNonNegNumber('basePrice');
@@ -800,12 +1108,22 @@ service cloud.firestore {
     }
 
     // Collection: erp_deployment_handovers
+    function bomCostOk() {
+      return !('financials' in incoming()) ||
+        !(incoming().financials is map) ||
+        !('hardwareBomCost' in incoming().financials) ||
+        ((incoming().financials.hardwareBomCost is int || incoming().financials.hardwareBomCost is float) &&
+          incoming().financials.hardwareBomCost >= 0);
+    }
+
     match /erp_deployment_handovers/{docId} {
-      allow read: if isInternalStaff();
-      allow create: if isInternalStaff() && hasValidId(docId) &&
+      allow get: if isInternalStaff() && (resource == null || staffCanReadDoc(resource.data));
+      allow list: if isCrossEntityReader() || (isInternalStaff() && resource.data.entity == staffEntityValue());
+      allow create: if isInternalStaff() && hasValidId(docId) && staffCanReadDoc(incoming()) && bomCostOk() &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('customerName', 300);
       allow update: if isInternalStaff() && hasValidId(docId) && idUnchanged() &&
+        staffCanReadDoc(existing()) && entityUnchanged() && bomCostOk() &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('customerName', 300);
       allow delete: if isAdmin();
@@ -837,13 +1155,32 @@ service cloud.firestore {
 
     // Collection: erp_commissions
     match /erp_commissions/{docId} {
-      allow read: if isInternalStaff();
-      allow create: if isInternalStaff() && hasValidId(docId) &&
+      allow get: if isAdmin() || (isInternalStaff() && resource == null);
+      allow get: if exists(/databases/$(database)/documents/erp_users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/erp_users/$(request.auth.uid)).data.entity == resource.data.entity &&
+        (
+          get(/databases/$(database)/documents/erp_users/$(request.auth.uid)).data.departmentCode == 'PHONG_KINH_DOANH' &&
+            get(/databases/$(database)/documents/erp_users/$(request.auth.uid)).data.role == 'DEPT_HEAD' ||
+          get(/databases/$(database)/documents/erp_users/$(request.auth.uid)).data.departmentCode == 'PHONG_TAI_CHINH_KE_TOAN' ||
+          get(/databases/$(database)/documents/erp_users/$(request.auth.uid)).data.departmentCode == 'BAN_TONG_GIAM_DOC'
+        );
+      allow get: if request.auth != null && request.auth.token.email is string &&
+        exists(/databases/$(database)/documents/erp_user_by_email/$(request.auth.token.email.lower())) &&
+        resource.data.beneficiaryUid == get(/databases/$(database)/documents/erp_user_by_email/$(request.auth.token.email.lower())).data.profileId;
+      allow get: if request.auth != null && resource.data.beneficiaryUid == request.auth.uid;
+      allow list: if canReadAllCommissions() && (isCrossEntityReader() || resource.data.entity == staffEntityValue());
+      allow list: if request.auth != null && resource.data.beneficiaryUid == request.auth.uid;
+      allow list: if request.auth != null && request.auth.token.email is string &&
+        exists(/databases/$(database)/documents/erp_user_by_email/$(request.auth.token.email.lower())) &&
+        resource.data.beneficiaryUid == get(/databases/$(database)/documents/erp_user_by_email/$(request.auth.token.email.lower())).data.profileId;
+      allow create: if canWriteFinanceLedger() && hasValidId(docId) && staffCanReadDoc(incoming()) &&
         isValidBoundedString('code', 64) &&
         isValidNonNegNumber('commissionAmount');
-      allow update: if isInternalStaff() && hasValidId(docId) && idUnchanged() &&
+      allow update: if canWriteFinanceLedger() && hasValidId(docId) && idUnchanged() &&
+        staffCanReadDoc(existing()) && entityUnchanged() &&
         isValidBoundedString('code', 64) &&
-        isValidNonNegNumber('commissionAmount');
+        isValidNonNegNumber('commissionAmount') &&
+        (isAdmin() || incoming().get('commissionAmount', 0) == existing().get('commissionAmount', 0));
       allow delete: if isAdmin();
     }
 
@@ -873,12 +1210,14 @@ service cloud.firestore {
 
     // Collection: erp_employees
     match /erp_employees/{docId} {
-      allow read: if isInternalStaff();
-      allow create: if isInternalStaff() && hasValidId(docId) &&
+      allow get: if canReadPayroll() && (resource == null || staffCanReadDoc(resource.data));
+      allow list: if canReadPayroll() && (isCrossEntityReader() || resource.data.entity == staffEntityValue());
+      allow create: if canReadPayroll() && hasValidId(docId) && staffCanReadDoc(incoming()) &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('fullName', 200) &&
         isValidNonNegNumber('baseSalary');
-      allow update: if isInternalStaff() && hasValidId(docId) && idUnchanged() &&
+      allow update: if canReadPayroll() && hasValidId(docId) && idUnchanged() &&
+        staffCanReadDoc(existing()) && entityUnchanged() &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('fullName', 200) &&
         isValidNonNegNumber('baseSalary');
@@ -887,12 +1226,14 @@ service cloud.firestore {
 
     // Collection: erp_projects
     match /erp_projects/{docId} {
-      allow read: if isInternalStaff();
-      allow create: if isInternalStaff() && hasValidId(docId) &&
+      allow get: if isInternalStaff() && (resource == null || staffCanReadDoc(resource.data));
+      allow list: if isCrossEntityReader() || (isInternalStaff() && resource.data.entity == staffEntityValue());
+      allow create: if isInternalStaff() && hasValidId(docId) && staffCanReadDoc(incoming()) &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('name', 300) &&
         isValidNonNegNumber('budget');
       allow update: if isInternalStaff() && hasValidId(docId) && idUnchanged() &&
+        staffCanReadDoc(existing()) && entityUnchanged() &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('name', 300) &&
         isValidNonNegNumber('budget');
@@ -901,13 +1242,15 @@ service cloud.firestore {
 
     // Collection: erp_inventory
     match /erp_inventory/{docId} {
-      allow read: if isInternalStaff();
-      allow create: if isInternalStaff() && hasValidId(docId) &&
+      allow get: if isInternalStaff() && (resource == null || staffCanReadDoc(resource.data));
+      allow list: if isCrossEntityReader() || (isInternalStaff() && resource.data.entity == staffEntityValue());
+      allow create: if canWriteInventory() && hasValidId(docId) && staffCanReadDoc(incoming()) &&
         isValidBoundedString('sku', 64) &&
         isValidBoundedString('name', 300) &&
         isValidNonNegNumber('stockQty') &&
         isValidNonNegNumber('unitPrice');
-      allow update: if isInternalStaff() && hasValidId(docId) && idUnchanged() &&
+      allow update: if canWriteInventory() && hasValidId(docId) && idUnchanged() &&
+        staffCanReadDoc(existing()) && entityUnchanged() &&
         isValidBoundedString('sku', 64) &&
         isValidBoundedString('name', 300) &&
         isValidNonNegNumber('stockQty') &&
@@ -917,7 +1260,9 @@ service cloud.firestore {
 
     // Collection: erp_warranty_tickets
     match /erp_warranty_tickets/{docId} {
-      allow get, list: if isInternalStaff() || portalOwns(resource.data);
+      allow get: if (isInternalStaff() && (resource == null || staffCanReadDoc(resource.data))) || portalOwns(resource.data);
+      allow list: if isCrossEntityReader() || (isInternalStaff() && resource.data.entity == staffEntityValue());
+      allow list: if portalOwns(resource.data);
       allow create: if isInternalStaff() && hasValidId(docId) &&
         isValidBoundedString('ticketCode', 64) &&
         isValidBoundedString('serialNumber', 100) &&
@@ -932,13 +1277,22 @@ service cloud.firestore {
 
     // Collection: erp_finance_entries
     match /erp_finance_entries/{docId} {
-      allow read: if isInternalStaff();
-      allow create: if isInternalStaff() && hasValidId(docId) &&
+      allow get: if isInternalStaff() && (resource == null || staffCanReadDoc(resource.data));
+      allow list: if isCrossEntityReader() || (isInternalStaff() && resource.data.entity == staffEntityValue());
+      allow create: if canWriteFinanceLedger() && hasValidId(docId) && staffCanReadDoc(incoming()) &&
         isValidBoundedString('entryCode', 64) &&
-        isValidNonNegNumber('amount');
-      allow update: if isInternalStaff() && hasValidId(docId) && idUnchanged() &&
-        isValidBoundedString('entryCode', 64) &&
-        isValidNonNegNumber('amount');
+        isValidNonNegNumber('amount') &&
+        (!('status' in incoming()) || incoming().status == 'PENDING' ||
+          ((incoming().status == 'APPROVED' || incoming().status == 'PAID') && canConfirmCash()) ||
+          (incoming().status == 'REJECTED' && canConfirmCash() && rejectReasonOk()));
+      allow update: if isFinanceDept() && hasValidId(docId) && idUnchanged() &&
+        isValidNonNegNumber('amount') &&
+        incoming().get('amount', 0) == existing().get('amount', 0) &&
+        incoming().get('status', '') == existing().get('status', '');
+      allow update: if canConfirmCash() && hasValidId(docId) && idUnchanged() &&
+        isValidNonNegNumber('amount') &&
+        (isAdmin() || incoming().get('amount', 0) == existing().get('amount', 0)) &&
+        rejectReasonOk();
       allow delete: if isAdmin();
     }
 
@@ -951,7 +1305,8 @@ service cloud.firestore {
       allow update: if isInternalStaff() && hasValidId(docId) && idUnchanged() &&
         isValidBoundedString('title', 300) &&
         isValidBoundedString('status', 64) &&
-        (incoming().status == existing().status || canDecideApproval());
+        approvalDecisionOk() &&
+        approvalClosedLocked();
       allow delete: if isAdmin();
     }
 
@@ -967,6 +1322,79 @@ service cloud.firestore {
         isValidBoundedString('title', 300) &&
         isValidBoundedString('status', 64) &&
         (!cmsIsPublished(incoming()) || canPublishCms());
+      allow delete: if isAdmin();
+    }
+
+    function qualityCreateOk(docId) {
+      return isInternalStaff() && hasValidId(docId) && staffCanReadDoc(incoming()) &&
+        historyOnCreate() &&
+        incoming().requestedByUid == request.auth.uid;
+    }
+
+    match /erp_ecn/{docId} {
+      allow get: if isInternalStaff() && (resource == null || staffCanReadDoc(resource.data));
+      allow list: if isCrossEntityReader() || (isInternalStaff() && resource.data.entity == staffEntityValue());
+      allow create: if qualityCreateOk(docId) && incoming().status == 'DRAFT' &&
+        isValidBoundedString('code', 64) && isValidBoundedString('title', 300) && isValidBoundedString('description', 4000);
+      allow update: if isInternalStaff() && hasValidId(docId) && idUnchanged() && historyOk() &&
+        staffCanReadDoc(existing()) && entityUnchanged() &&
+        isValidBoundedString('title', 300) && isValidBoundedString('description', 4000) &&
+        (
+          (existing().get('status', 'DRAFT') == 'DRAFT' && incoming().status == 'PENDING_APPROVAL') ||
+          (existing().get('status', 'DRAFT') == 'REJECTED' && incoming().status == 'DRAFT') ||
+          (existing().status == 'PENDING_APPROVAL' && incoming().status == 'APPROVED' && canApproveEcn()) ||
+          (existing().status == 'PENDING_APPROVAL' && incoming().status == 'REJECTED' && canApproveEcn() && rejectReasonOk()) ||
+          (incoming().status == existing().get('status', 'DRAFT') && existing().get('status', 'DRAFT') != 'APPROVED')
+        ) &&
+        (existing().get('status', '') != 'APPROVED' || (
+          incoming().title == existing().title &&
+          incoming().description == existing().description &&
+          incoming().productCode == existing().productCode &&
+          incoming().status == 'APPROVED'
+        ));
+      allow delete: if isAdmin();
+    }
+
+    match /erp_ncr/{docId} {
+      allow get: if isInternalStaff() && (resource == null || staffCanReadDoc(resource.data));
+      allow list: if isCrossEntityReader() || (isInternalStaff() && resource.data.entity == staffEntityValue());
+      allow create: if qualityCreateOk(docId) && incoming().status == 'OPEN' &&
+        isValidBoundedString('code', 64) && isValidBoundedString('title', 300);
+      allow update: if isInternalStaff() && hasValidId(docId) && idUnchanged() && historyOk() &&
+        staffCanReadDoc(existing()) && entityUnchanged() &&
+        isValidBoundedString('title', 300) &&
+        (
+          (existing().get('status', 'OPEN') == 'OPEN' && incoming().status == 'IN_PROGRESS') ||
+          (existing().status == 'REJECTED' && incoming().status == 'IN_PROGRESS') ||
+          (existing().status == 'IN_PROGRESS' && incoming().status == 'PENDING_CLOSE' &&
+            incoming().ownerName is string && incoming().ownerName.size() > 0 &&
+            incoming().rootCause is string && incoming().rootCause.size() > 0 &&
+            incoming().correctiveAction is string && incoming().correctiveAction.size() > 0) ||
+          (existing().status == 'PENDING_CLOSE' && incoming().status == 'CLOSED' && canApproveNcr()) ||
+          (existing().status == 'PENDING_CLOSE' && incoming().status == 'REJECTED' && canApproveNcr() && rejectReasonOk()) ||
+          (incoming().status == existing().get('status', 'OPEN') && existing().get('status', 'OPEN') != 'CLOSED')
+        );
+      allow delete: if isAdmin();
+    }
+
+    match /erp_scan_events/{docId} {
+      allow get: if isInternalStaff() && (resource == null || staffCanReadDoc(resource.data));
+      allow list: if isCrossEntityReader() || (isInternalStaff() && resource.data.entity == staffEntityValue());
+      allow create: if qualityCreateOk(docId) && incoming().status == 'PENDING_CONFIRM' &&
+        isValidBoundedString('code', 64) && isValidBoundedString('stepName', 200);
+      allow update: if isInternalStaff() && hasValidId(docId) && idUnchanged() && historyOk() &&
+        staffCanReadDoc(existing()) && entityUnchanged() &&
+        (
+          (existing().get('status', 'PENDING_CONFIRM') == 'PENDING_CONFIRM' &&
+            (incoming().status == 'CONFIRMED' || incoming().status == 'REJECTED') &&
+            canConfirmScan() && rejectReasonOk()) ||
+          (incoming().status == 'PENDING_CONFIRM' && existing().get('status', 'PENDING_CONFIRM') == 'PENDING_CONFIRM')
+        ) &&
+        (existing().get('status', '') == 'PENDING_CONFIRM' || (
+          incoming().stepName == existing().stepName &&
+          incoming().serialOrCode == existing().serialOrCode &&
+          incoming().decision == existing().decision
+        ));
       allow delete: if isAdmin();
     }
 
