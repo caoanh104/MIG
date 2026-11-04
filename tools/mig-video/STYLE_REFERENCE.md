@@ -1,47 +1,57 @@
-# MIG – Video style / reference audit – họp 06/11/2026
+# MIG Video Style Reference — Grok B4.04 (đã xem video gốc)
 
-**Tình trạng tham chiếu:** Chưa tìm được file gốc các video hướng dẫn MIG số 01, 02, 03, 05 và 08 trong repo hoặc Drive hiện có. Có kiểm tra vài clip do Grok tạo trong thư viện người dùng nhưng đó là **MV nhạc**, không phải bản hướng dẫn MIG; **không được mô tả là đã tái dựng đúng phong cách tutorial của Grok**.
+**Nguồn đối chiếu:** file **`MIG_B4_04_Du_an_KPI_San_xuat.mp4` do chủ dự án gửi ngày 05/11/2026**. Đã mở file tại môi trường làm việc, kiểm tra metadata và 12 ảnh mẫu trải đều theo thời lượng; đây **đúng là video hướng dẫn MIG**, không phải các video ca nhạc Grok trước đó.
 
-## Những đặc điểm có thể học từ các clip Grok (tham chiếu chuyển động, không sao chép nội dung)
+- Độ dài **208,30 giây (3 phút 28 giây)**.
+- Video nguồn **H.264 910×512, tỷ lệ gần 16:9, ~30 fps**; âm thanh AAC.
+- Nội dung thực: luồng **Phần 7 – Khởi tạo dự án, vai trò & KPI** (bước 7.1–7.4) → **Phần 8 – Sản xuất, kho & chất lượng** (bước 8.1–8.4).
+- Video có thao tác trên **giao diện MIG Platform** thật trong bản quay; không được suy ra mọi chức năng đang hoạt động trên bản Production hiện tại.
 
-- Chuyển động camera chậm, có hướng, rõ chủ thể; không giật hoặc zoom liên tục.
-- Lớp sáng/bóng và chiều sâu hình ảnh; giữ một điểm nhìn mỗi cảnh.
-- Chuyển cảnh tiết chế, có đoạn giữ khung đủ lâu sau thao tác.
-- Nhạc nền không át phần chính; với video nghiệp vụ, voice và số liệu rõ ràng quan trọng hơn thẩm mỹ điện ảnh.
-- Các clip quan sát được chủ yếu là **dọc** và nội dung MV; MIG trình chiếu nội bộ cần **ngang 16:9**, theo trực quan giao diện MIG, không dùng footage tình cảm/nhân vật.
+## 1. Những yếu tố nhận diện bắt buộc giữ
 
-## Quy chuẩn dựng MIG
-
-- **Nguồn hình:** Trang MIG thật trên môi trường demo/emulator hoặc ảnh chụp đã che mọi tài khoản, khách hàng, giá trị tiền thật. Giao diện vẽ minh họa phải có nhãn rõ.
-- **Văn phong:** Đào tạo nội bộ, rõ điều kiện/đầu vào/thao tác/kết quả/đơn vị phụ trách; không hứa tính năng chưa triển khai.
-- **Màu, chữ:** Lấy token từ giao diện MIG (nền trắng/slate, xanh indigo, cảnh báo amber/red, chữ sans rõ); không bê nguyên màu vàng hoài cổ từ MV.
-- **Chuyển động:** màn hình hero đẩy nhẹ 1–2%, focus card/callout và chuyển cảnh hợp lý; mỗi cảnh tối đa một hiệu ứng chính.
-- **Phụ đề:** tiếng Việt Unicode, đọc được trên máy chiếu 1080p; nên dùng 38–48 px ở frame 1920×1080, nền mờ vừa đủ tương phản.
-- **Thời lượng:** mỗi clip hướng dẫn 01/02/03/05/08 khoảng 45–90s, bản giới thiệu tổng hợp 3–5 phút (phụ thuộc số thao tác thật).
-- **Giọng:** ưu tiên `vi-VN-HoaiMyNeural`, tạo qua `edge-tts==7.3.1` không dùng khóa API. **Đã chạy CI thành công**: [run 41887405442](https://github.com/caoanh104/MIG/actions/runs/41887405442). Không tự coi endpoint TTS miễn phí là giấy phép thương mại cho mọi tình huống.
-- **Âm thanh:** tự sáng tác loop ambient/instrumental và hiệu ứng giao diện nhẹ, tránh nhạc có bản quyền chưa cấp phép; duck BGM khi có voice.
-- **Công cụ:** `video-shotcraft` (nguồn https://github.com/Vincentwei1021/video-shotcraft), Remotion shot card cho chuyển động và dựng; xuất MP4 H.264 + phụ đề SRT + phiên bản không nhạc để dễ chỉnh.
-- **Giấy phép:** video-shotcraft Apache-2.0; Remotion có điều kiện cấp phép riêng với doanh nghiệp từ 4 người trở lên. Không mặc định toàn bộ pipeline thương mại là miễn phí.
-
-## Kịch bản video ưu tiên trước cuộc họp
-
-| Clip | Chức năng nguồn | Diễn giải demo |
+| Thành phần | Quan sát trực tiếp | Quy chuẩn cho video mới |
 |---|---|---|
-| 01 | `01_DIEU_HANH` | Tổng quan đơn hàng, việc chờ duyệt, theo dõi tiến độ |
-| 02 | `KD01` | Khách hàng, hoạt động kinh doanh, cơ hội và người phụ trách |
-| 03 | `KD05`, `KD06`, `19_CONG_VIEC_PHE_DUYET` | Báo giá → hợp đồng → tờ trình phê duyệt |
-| 05 | `09_KHO_TRUY_XUAT`, `11_THUC_HIEN_SX`, `12_CHAT_LUONG` | Nhập kho, lô/serial, 11 công đoạn, kiểm soát lỗi |
-| 08 | `KD11`, `14_DICH_VU_BAO_HANH` | Bảo hành theo serial, xử lý hỗ trợ/SLA |
+| Nhạc mở/slide chương | Nền **xanh navy → tím** chuyển sắc, viền sáng mờ; tiêu đề trắng ở giữa và nhãn `PHẦN 7/8` nhỏ phía trên | Khung intro chapter 1,5–3s; navy/tím; tiêu đề lớn, phụ đề nghiệp vụ. |
+| Bố cục màn hình thao tác | Màn hình phần mềm chiếm **~75–80% chiều ngang** bên phải; panel tối ở trái hiển thị **NGƯỜI THAO TÁC**, avatar, tên và **PHẦN 7 — LUỒNG CÔNG VIỆC** với các bước đánh số | Giữ panel trái cố định, bước hiện tại highlight xanh; vùng demo dùng ảnh/chụp thao tác thật hoặc bản minh họa có nhãn. |
+| Nhãn vai trò/nhân sự | Badge nền trắng avatar tròn, tên và chức danh, ví dụ video hiển thị `Nguyễn Văn Hải — Trưởng phòng Kinh doanh`, đoạn khác hiển thị vai trò sản xuất | **KHÔNG sao chép tên không còn đúng.** Chỉ gắn tên đã xác minh từ bảng giao quyền #48 hoặc role chung khi chưa được xác nhận. |
+| Nhãn bước | Dải **lower-third** cao ~80px, ô màu xanh ở góc trái ghi `BƯỚC 7.3`, bên cạnh tiêu đề trắng to và mô tả nhỏ | Dải bước chạy xuyên suốt cảnh; số chương/bước đúng thứ tự 01,02,03,05,08. |
+| Phụ đề lời dẫn | Sub tiếng Việt **trắng trên nền đen mờ**, neo gần đáy cửa sổ demo; câu ngắn theo lời thuyết minh | Tự tạo SRT để đồng bộ; sub không được che nút chính, tránh hai khối chữ chồng nhau. |
+| Cách nhấn thao tác | Giao diện demo có nút, bảng, hộp thoại; con trỏ/điểm thao tác ở vùng demo, thay đổi màn hình theo trình tự | Focus nhẹ tại ô/nút hoặc highlight box, giữ 1 hành động/cảnh; không trình bày luồng giả như đã ghi Production. |
+| Chuyển chương | Chương kết thúc rồi hiện card navy/tím, tiếp tục mô phỏng tác vụ theo panel | Chuyển cảnh tiết chế, ưu tiên fade/cut sạch; không dùng hiệu ứng MV ảnh người mẫu. |
+| Tương phản | Màn hình app trắng sáng, panel + lower-third navy tối, điểm nhấn electric blue và tím | Dùng hệ màu sản phẩm, không đổi thành hoạt hình/3D. |
 
-**Không quay trực tiếp khách hàng/nhân sự có dữ liệu thật.** Người thật/role trong lời dẫn phải được xác minh theo Issue #48 trước khi sử dụng.
+## 2. Bố cục video shotcraft đề xuất (khung xuất 1920×1080)
 
-## Cổng nghiệm thu phong cách
+- **Canvas:** 16:9 (1920×1080, 30fps), footage gốc 910×512 upscaling dùng Lanczos nếu cần. Tránh zoom vào chữ gốc quá mức vì hạn chế độ phân giải.
+- **Panel trái:** từ x=0 đến ~380px, y=0..865, nền #0e1935/#192652; nhãn NGƯỜI THAO TÁC ở đầu, card avatar trắng, danh sách bước được highlight xanh.
+- **Vùng minh họa chính:** x≈390..1900, y≈0..860, bo góc nhẹ, nền trắng của app.
+- **Lower third:** y≈865..1080, nền #0c1736; box bước x≈0..180 màu #1c48af; cạnh phải tên bước chữ trắng, mô tả màu slate.
+- **Subtitles:** đặt nằm ở khu vực demo, trên dải lower-third một khoảng an toàn; mặc định 38–45px tại 1080p.
+- **Khung chapter:** không dùng screenshot, chỉ gradient navy–indigo–purple, `PHẦN NN`, tiêu đề lớn và phụ đề một dòng.
+- **Motion:** pan/scale nhẹ trên screenshot, highlight con trỏ/nút; scene 5–12s với một hành động rõ, cân theo kịch bản thật.
+- **Audio:** giọng nữ `vi-VN-HoaiMyNeural` bằng Edge TTS; nhạc instrumental nhẹ giảm âm dưới lời, click/transition nhẹ, không lấn át người đọc. Tool/API giọng không cần key nhưng bản quyền sử dụng cuối cùng phải được rà theo chính sách nguồn.
+- **Xuất:** MP4 H.264 + audio AAC + file SRT + kịch bản .md/.json + bản không nhạc tùy chọn.
 
-Khi tìm được **video hướng dẫn MIG cũ**, ưu tiên xem tối thiểu 2 video và ghi:
-1. Màu, font, opening/closing, watermark.
-2. Bố cục con trỏ/callout, tốc độ zoom, thời gian một cảnh.
-3. Nhạc, tiếng click/transition, độ lớn lời đọc, cách đọc tên menu.
-4. Nhịp phụ đề, thời lượng intro/outro, cấu trúc nội dung.
-5. Dựng lại một video cùng format để so sánh trước khi nhân bản.
+## 3. Mẫu timeline tái hiện từ video tham chiếu
 
-**Không tuyên bố “giống video Grok” cho tới khi có đúng file tham chiếu MIG.**
+1. Card intro `PHẦN 7 — Khởi tạo dự án, vai trò & KPI`.
+2. Panel người thao tác + demo **7.1 Khởi tạo dự án từ hợp đồng**.
+3. **7.2 Lãi lỗ dự án**.
+4. **7.3 Phân vai trò trong dự án**.
+5. **7.4 Giao nhiệm vụ & KPI**.
+6. Card intro `PHẦN 8 — Sản xuất, kho & chất lượng`.
+7. **8.1 Kế hoạch sản xuất MRP**.
+8. **8.2 MES 11 công đoạn & QA/QC**.
+9. **8.3 Kho & truy xuất serial**.
+10. **8.4 Giao việc sản xuất ở phân hệ 13**.
+
+Đây là **bố cục tham chiếu**, không có nghĩa video 01/02/03/05/08 phải có cùng số lượng cảnh. Script phải diễn giải hành vi phần mềm hiện có trong `main`. Mọi chức năng thuộc PR #47 chưa merge phải hiện nhãn *Đang phát triển*.
+
+## 4. Source, kiểm chứng và rủi ro
+
+- Tệp nguồn do owner cung cấp, **không** lưu trong GitHub do tệp video lớn (~118 MiB). Đã trích ảnh mẫu trực tiếp trong phiên làm việc để đối chiếu; không dùng stock footage.
+- CI [41887405442](https://github.com/caoanh104/MIG/actions/runs/41887405442): cài `video-shotcraft` và tạo mẫu MP3 giọng Hoài Mỹ thành công; **chưa dựng 5 video mới**.
+- `video-shotcraft` được dùng làm công cụ dựng; cần kiểm license của Remotion khi áp dụng thương mại, không mặc định toàn pipeline miễn phí.
+- Việc dựng bản chính thức cần 5 luồng nghiệp vụ và ảnh demo không chứa thông tin khách hàng/nhân sự nhạy cảm. Không gán chức danh từ video cũ cho nhân sự hiện tại nếu chưa được xác minh.
+
+**Kết luận:** Bây giờ đã có đúng mẫu Grok MIG. Các video mới phải theo **giao diện thao tác thật + panel nhân sự/phân bước bên trái + lower-third xanh + phụ đề tiếng Việt + card navy/tím**, thay vì phong cách MV.
