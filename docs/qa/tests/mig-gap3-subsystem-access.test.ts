@@ -176,6 +176,30 @@ async function main() {
     await check('G3-028','Unknown department code with no custom grants fails closed','09_KHO_TRUY_XUAT','DENY',
       ()=>getDoc(doc(context('gap3-hr-unknown','hr-unknown@qa.invalid'),'erp_inventory','qa-gap3-stock')));
 
+    // WRITE authorization: never substitute client-controlled Auth claims for the live
+    // erp_users profile, and do not let a finance user rewrite another legal entity.
+    // These probes were introduced separately from the 28 GET/LIST baseline cases.
+    const forgedFinance=context('gap3-hr','hr@qa.invalid',{departmentCode:'PHONG_TAI_CHINH_KE_TOAN'});
+    const forgedWarehouse=context('gap3-hr','hr@qa.invalid',{departmentCode:'PHONG_MUA_HANG_KHO'});
+    await check('G3-029','HR with forged Finance token cannot UPDATE finance description','15_TAI_CHINH','DENY',
+      ()=>updateDoc(doc(forgedFinance,'erp_finance_entries','qa-gap3-finance-mig'),{description:'Forged Finance claim'}));
+    await check('G3-030','Verified Finance staff CAN UPDATE own legal entity finance description','15_TAI_CHINH','ALLOW',
+      ()=>updateDoc(doc(finance,'erp_finance_entries','qa-gap3-finance-mig'),{description:'Corrected by Finance'}));
+    await check('G3-031','MIG Finance staff cannot UPDATE MVN finance description','15_TAI_CHINH','DENY',
+      ()=>updateDoc(doc(finance,'erp_finance_entries','qa-gap3-finance-mvn'),{description:'Illegal cross-entity edit'}));
+    await check('G3-032','HR with forged Warehouse token cannot UPDATE inventory stock','09_KHO_TRUY_XUAT','DENY',
+      ()=>updateDoc(doc(forgedWarehouse,'erp_inventory','qa-gap3-stock'),{stockQty:777}));
+    await env.withSecurityRulesDisabled(async(setup)=>{
+      await setDoc(doc(setup.firestore(),'erp_users','gap3-warehouse'),{
+        id:'gap3-warehouse',email:'warehouse@qa.invalid',fullName:'Warehouse',role:'STAFF',
+        departmentCode:'PHONG_MUA_HANG_KHO',entity:'MIG',status:'ACTIVE',customSubsystems:[]
+      });
+    });
+    await check('G3-033','Verified Warehouse staff CAN UPDATE same-entity stock','09_KHO_TRUY_XUAT','ALLOW',
+      ()=>updateDoc(doc(context('gap3-warehouse','warehouse@qa.invalid'),'erp_inventory','qa-gap3-stock'),{stockQty:11}));
+    await check('G3-034','Finance staff cannot change legal entity on existing finance entry','15_TAI_CHINH','DENY',
+      ()=>updateDoc(doc(finance,'erp_finance_entries','qa-gap3-finance-mig'),{entity:'MVN'}));
+
     const summary={
       scope:'MIG Gap3 TDD baseline, Firebase Emulator ONLY, fake data',
       baseCommit:'7bf96720b4e9e88e2ae02d6fb3a7e162f7a88bb3',
