@@ -20,15 +20,10 @@ service firebase.storage {
         ))
       );
     }
-    function ticket(ticketId) {
-      return firestore.get(/databases/ai-studio-migenterprisepla-81a490a9-3dae-4246-986a-7e31b2ea7156/documents/support_tickets/$(ticketId)).data;
-    }
-    // Cùng khoảng trống với Firestore: hồ sơ erp_users/{uid} LOCKED/DELETED/PENDING không đọc/ghi file.
-    // Không có hồ sơ uid thì không chặn ở đây (claim admin, khách cổng). Rules Firestore chặn hồ sơ khóa gắn theo email.
-    function staffProfileBlocked() {
-      return signedIn() &&
-        firestore.exists(/databases/ai-studio-migenterprisepla-81a490a9-3dae-4246-986a-7e31b2ea7156/documents/erp_users/$(request.auth.uid)) &&
-        firestore.get(/databases/ai-studio-migenterprisepla-81a490a9-3dae-4246-986a-7e31b2ea7156/documents/erp_users/$(request.auth.uid)).data.get('status', 'ACTIVE') != 'ACTIVE';
+    // Không dùng firestore.get/exists: Storage rules chỉ đọc được CSDL Firestore mặc định,
+    // còn MIG dùng CSDL có tên. Quyền dựa trên đăng nhập, claim và metadata của tệp.
+    function notLocked() {
+      return request.auth.token.get('locked', false) != true;
     }
     function allowedType() {
       return request.resource.contentType in [
@@ -38,30 +33,24 @@ service firebase.storage {
     }
     match /mig-support/{ticketId}/{fileId} {
       allow read: if signedIn() &&
-        !staffProfileBlocked() &&
+        notLocked() &&
         ticketId.matches('^GY-[0-9]{4,8}$') &&
         (
           supportVendor() ||
-          ticket(ticketId).reporterUid == request.auth.uid ||
-          request.auth.token.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC' ||
-          (request.auth.token.get('role', '') == 'DEPT_HEAD' &&
-            ticket(ticketId).departmentCode == request.auth.token.get('departmentCode', ''))
+          resource.metadata.get('uploaderUid', '') == request.auth.uid ||
+          request.auth.token.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC'
         );
       allow create: if signedIn() &&
-        !staffProfileBlocked() &&
+        notLocked() &&
         ticketId.matches('^GY-[0-9]{4,8}$') &&
         fileId.matches('^[A-Za-z0-9_.-]{8,160}$') &&
         allowedType() &&
         request.resource.size > 0 &&
         request.resource.size < 104857600 &&
-        request.resource.metadata.uploaderUid == request.auth.uid &&
-        request.resource.metadata.ticketId == ticketId &&
-        (
-          supportVendor() ||
-          ticket(ticketId).reporterUid == request.auth.uid
-        );
+        request.resource.metadata.get('uploaderUid', '') == request.auth.uid &&
+        request.resource.metadata.get('ticketId', '') == ticketId;
       allow update: if false;
-      allow delete: if signedIn() && !staffProfileBlocked() && request.auth.token.get('admin', false) == true;
+      allow delete: if signedIn() && notLocked() && request.auth.token.get('admin', false) == true;
     }
     match /{allPaths=**} {
       allow read, write: if false;
