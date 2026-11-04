@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { customerCodeSlug } from './src/utils/vietnamese';
 import { readFileSync } from 'node:fs';
 import { initializeTestEnvironment, type RulesTestEnvironment } from '@firebase/rules-unit-testing';
-import { doc, getDoc, setDoc, updateDoc, deleteDoc, collection, getDocs, query, limit, where } from 'firebase/firestore';
+import { doc, getDoc, setDoc, updateDoc, deleteDoc, collection, getDocs, query, limit, where, serverTimestamp } from 'firebase/firestore';
 
 const TOKEN = 'st_0123456789abcdef0123456789abcdef0123456789abcdef';
 
@@ -861,6 +861,251 @@ async function main() {
   );
   await expectDeny('reporter cannot delete a ticket', deleteDoc(doc(staff, 'support_tickets', 'GY-0001')));
   await expectAllow('admin deletes a ticket', deleteDoc(doc(claimAdmin, 'support_tickets', 'GY-0001')));
+
+  await expectAllow(
+    'portal user creates own support ticket',
+    setDoc(doc(customerA, 'support_tickets', 'GY-0100'), ticket('cust-a', 'a@khach.vn', {
+      id: 'GY-0100',
+      code: 'GY-0100',
+      reporterKind: 'CUSTOMER',
+    }))
+  );
+  await expectDeny(
+    'portal user cannot create an ERP customer',
+    setDoc(doc(customerA, 'erp_customers', 'cus-portal'), {
+      id: 'cus-portal',
+      code: 'KH-P',
+      name: 'Portal',
+      taxId: '1',
+    })
+  );
+
+  const websiteLead = {
+    id: 'lead-web-1',
+    code: 'OPP-WEB-1',
+    title: 'Yeu cau bao gia',
+    customerId: 'web-1',
+    customerName: 'Cong ty A',
+    companyName: 'Cong ty A',
+    contactPerson: 'An',
+    phone: '0900000000',
+    email: 'a@congty.vn',
+    taxId: '0100000000',
+    productInterest: 'MIG-4G-C8i',
+    estimatedValue: 1850000,
+    stage: 'NEW',
+    assignedTo: 'Phong Kinh Doanh',
+    notes: 'Khu vuc: Bac Bo',
+    leadSource: 'Website Công Khai MIG',
+    entity: 'MIG',
+    updatedAt: '2026-11-03T00:00:00.000Z',
+  };
+  await expectAllow('guest submits website quote lead', setDoc(doc(guest, 'erp_leads', 'lead-web-1'), websiteLead));
+  await expectDeny(
+    'guest cannot add extra lead fields',
+    setDoc(doc(guest, 'erp_leads', 'lead-web-2'), { ...websiteLead, id: 'lead-web-2', role: 'SUPREME_ADMIN' })
+  );
+  await expectDeny(
+    'guest cannot update a lead',
+    updateDoc(doc(guest, 'erp_leads', 'lead-web-1'), { stage: 'WON' })
+  );
+  const portalLead = { ...websiteLead, id: 'lead-web-portal', code: 'OPP-WEB-P' };
+  await expectAllow(
+    'signed-in portal user submits website quote lead',
+    setDoc(doc(customerA, 'erp_leads', 'lead-web-portal'), portalLead)
+  );
+  await expectDeny(
+    'signed-in portal user cannot add extra lead fields',
+    setDoc(doc(customerA, 'erp_leads', 'lead-web-portal-x'), { ...portalLead, id: 'lead-web-portal-x', role: 'SUPREME_ADMIN' })
+  );
+  await expectDeny(
+    'signed-in portal user cannot update a lead',
+    updateDoc(doc(customerA, 'erp_leads', 'lead-web-portal'), { stage: 'WON' })
+  );
+  const strangerLead = { ...websiteLead, id: 'lead-web-stranger', code: 'OPP-WEB-S' };
+  await expectAllow(
+    'signed-in stranger submits website quote lead',
+    setDoc(doc(stranger, 'erp_leads', 'lead-web-stranger'), strangerLead)
+  );
+  await expectDeny(
+    'signed-in stranger cannot add extra lead fields',
+    setDoc(doc(stranger, 'erp_leads', 'lead-web-stranger-x'), { ...strangerLead, id: 'lead-web-stranger-x', role: 'SUPREME_ADMIN' })
+  );
+
+  const portalLoginLog = {
+    id: 'log-portal-a',
+    uid: 'cust-a',
+    customerId: 'cus-a',
+    email: 'a@khach.vn',
+    fullName: 'Khach A',
+    userName: 'Khach A',
+    role: 'STAFF',
+    departmentName: 'Cong khach hang',
+    authMethod: 'Firebase Auth (Email & Password)',
+    timestamp: '03/11/2026, 10:00:00',
+    status: 'SUCCESS',
+    updatedAt: '2026-11-03T03:00:00.000Z',
+  };
+  await expectAllow(
+    'portal customer writes own login log',
+    setDoc(doc(customerA, 'erp_login_logs', 'log-portal-a'), portalLoginLog)
+  );
+  await expectDeny(
+    'portal customer cannot write another uid',
+    setDoc(doc(customerA, 'erp_login_logs', 'log-portal-uid'), { ...portalLoginLog, id: 'log-portal-uid', uid: 'cust-b' })
+  );
+  await expectDeny(
+    'portal customer cannot write another email',
+    setDoc(doc(customerA, 'erp_login_logs', 'log-portal-mail'), {
+      ...portalLoginLog,
+      id: 'log-portal-mail',
+      email: 'b@khach.vn',
+    })
+  );
+  await expectDeny(
+    'portal customer cannot log in against another customer profile',
+    setDoc(doc(customerA, 'erp_login_logs', 'log-portal-cus'), {
+      ...portalLoginLog,
+      id: 'log-portal-cus',
+      customerId: 'cus-b',
+    })
+  );
+  await expectDeny(
+    'portal customer cannot add extra login-log fields',
+    setDoc(doc(customerA, 'erp_login_logs', 'log-portal-extra'), {
+      ...portalLoginLog,
+      id: 'log-portal-extra',
+      roleCode: 'SUPREME_ADMIN',
+    })
+  );
+  await expectDeny(
+    'portal customer cannot update a login log',
+    updateDoc(doc(customerA, 'erp_login_logs', 'log-portal-a'), { status: 'BLOCKED' })
+  );
+  await expectDeny(
+    'stranger cannot write a portal login log',
+    setDoc(doc(stranger, 'erp_login_logs', 'log-stranger'), {
+      ...portalLoginLog,
+      id: 'log-stranger',
+      uid: 'stranger-1',
+      email: 'stranger@example.com',
+      customerId: 'cus-a',
+    })
+  );
+  await expectDeny(
+    'guest cannot open a warranty ticket',
+    setDoc(doc(guest, 'erp_warranty_tickets', 'wt-public'), {
+      id: 'wt-public',
+      ticketCode: 'BH-X',
+      serialNumber: 'SN-X',
+      customerName: 'Khach',
+      issueDescription: 'Loi',
+    })
+  );
+  await expectAllow(
+    'staff opens a warranty ticket',
+    setDoc(doc(staff, 'erp_warranty_tickets', 'wt-staff'), {
+      id: 'wt-staff',
+      ticketCode: 'BH-S',
+      serialNumber: 'SN-S',
+      customerName: 'Khach',
+      issueDescription: 'Loi',
+    })
+  );
+
+  await expectAllow(
+    'staff writes audit log as themselves',
+    setDoc(doc(staff, 'erp_audit_logs', 'aud-live'), {
+      id: 'aud-live',
+      actorUid: 'staff-1',
+      createdAt: serverTimestamp(),
+      targetCode: 'HD-01',
+      summary: 'Nhan vien ghi nhat ky',
+    })
+  );
+  await expectDeny(
+    'staff cannot forge audit actor',
+    setDoc(doc(staff, 'erp_audit_logs', 'aud-forge'), {
+      id: 'aud-forge',
+      actorUid: 'boss-1',
+      createdAt: serverTimestamp(),
+      targetCode: 'HD-01',
+      summary: 'Gia mao',
+    })
+  );
+  await expectDeny(
+    'audit log cannot be edited',
+    updateDoc(doc(staff, 'erp_audit_logs', 'aud-live'), { summary: 'Sua' })
+  );
+
+  await expectAllow(
+    'staff creates a payment request receipt',
+    setDoc(doc(staff, 'erp_payments', 'pay-new'), {
+      id: 'pay-new',
+      receiptCode: 'PT-NEW',
+      amount: 1000,
+      accountingStatus: 'PENDING_ACCOUNTING',
+      status: 'REQUESTED',
+    })
+  );
+  await expectDeny(
+    'staff cannot change payment amount',
+    updateDoc(doc(staff, 'erp_payments', 'pay-new'), { amount: 5 })
+  );
+  await expectDeny(
+    'staff cannot confirm cash',
+    updateDoc(doc(staff, 'erp_payments', 'pay-new'), {
+      accountingStatus: 'CONFIRMED_BY_ACCOUNTING',
+      status: 'CONFIRMED',
+    })
+  );
+  await expectDeny(
+    'accounting cannot change payment amount',
+    updateDoc(doc(accounting, 'erp_payments', 'pay-new'), { amount: 5 })
+  );
+  await expectAllow(
+    'accounting confirms cash without changing amount',
+    updateDoc(doc(accounting, 'erp_payments', 'pay-new'), {
+      accountingStatus: 'CONFIRMED_BY_ACCOUNTING',
+      status: 'CONFIRMED',
+    })
+  );
+
+  const staffCreates: Array<[string, string, Record<string, unknown>]> = [
+    ['erp_customers', 'cus-new', { id: 'cus-new', code: 'KH-9', name: 'Moi', taxId: '0109' }],
+    ['erp_quotes', 'q-new', { id: 'q-new', code: 'BG-9', customerName: 'Moi' }],
+    ['erp_contracts', 'ct-new', { id: 'ct-new', code: 'HD-9', customerName: 'Moi', paidAmount: 0, totalValue: 10 }],
+    ['erp_annexes', 'anx-new', { id: 'anx-new', code: 'PL-9', parentContractId: 'ct-1' }],
+    ['erp_acceptances', 'acc-new', { id: 'acc-new', code: 'BB-9', acceptedValue: 10 }],
+    ['erp_payment_requests', 'pr-new', { id: 'pr-new', code: 'DN-9', requestedAmount: 10 }],
+    ['erp_liquidations', 'liq-new', { id: 'liq-new', code: 'TL-9', totalContractValue: 10, totalPaidAmount: 0, remainingObligation: 10 }],
+    ['erp_assets', 'ast-new', { id: 'ast-new', code: 'TS-9', name: 'May', purchasePrice: 10, currentBookValue: 10 }],
+    ['erp_leads', 'lead-staff', { id: 'lead-staff', companyName: 'Noi bo', contactPerson: 'An', estimatedValue: 10 }],
+    ['erp_sales_activities', 'act-new', { id: 'act-new', code: 'HD-9', title: 'Goi dien' }],
+    ['erp_price_policies', 'pol-new', { id: 'pol-new', code: 'GIA-9', productName: 'C8i', basePrice: 10 }],
+    ['erp_site_surveys', 'sv-new', { id: 'sv-new', code: 'KS-9', customerName: 'Moi' }],
+    ['erp_deployment_handovers', 'hd-new', { id: 'hd-new', code: 'BG-9', customerName: 'Moi' }],
+    ['erp_customer_care', 'care-new', { id: 'care-new', code: 'CS-9', customerName: 'Moi' }],
+    ['erp_sales_targets', 'tgt-new', { id: 'tgt-new', periodLabel: '2026', targetRevenue: 10 }],
+    ['erp_commissions', 'hh-new', { id: 'hh-new', code: 'HH-9', commissionAmount: 10 }],
+    ['erp_maintenance_schedules', 'bt-new', { id: 'bt-new', code: 'BT-9', customerName: 'Moi' }],
+    ['erp_employees', 'emp-new', { id: 'emp-new', code: 'NV-9', fullName: 'An', baseSalary: 10 }],
+    ['erp_projects', 'prj-new', { id: 'prj-new', code: 'DA-9', name: 'Du an', budget: 10 }],
+    ['erp_inventory', 'inv-new', { id: 'inv-new', sku: 'SKU-9', name: 'Linh kien', stockQty: 1, unitPrice: 10 }],
+    ['erp_finance_entries', 'fin-new', { id: 'fin-new', entryCode: 'PC-9', amount: 10 }],
+    ['erp_login_logs', 'log-new', { id: 'log-new', email: 'staff@mig.com.vn', userName: 'Nhan vien' }],
+    ['erp_signing_secrets', 'sec-new', { id: 'sec-new', token: TOKEN, docId: 'q-new', docType: 'quote', status: 'ACTIVE' }],
+    ['erp_signing_tokens', 'st_staff_token_0001', { id: 'st_staff_token_0001', docId: 'q-new', docType: 'quote', status: 'ACTIVE' }],
+  ];
+  for (const [collectionName, id, data] of staffCreates) {
+    await expectDeny(`stranger cannot create ${collectionName}`, setDoc(doc(stranger, collectionName, id), data));
+    await expectDeny(`portal cannot create ${collectionName}`, setDoc(doc(customerA, collectionName, id), data));
+    await expectAllow(`staff can create ${collectionName}`, setDoc(doc(staff, collectionName, id), data));
+    await expectDeny(`stranger cannot delete ${collectionName}`, deleteDoc(doc(stranger, collectionName, id)));
+    await expectDeny(`portal cannot delete ${collectionName}`, deleteDoc(doc(customerA, collectionName, id)));
+    await expectDeny(`staff cannot delete ${collectionName}`, deleteDoc(doc(staff, collectionName, id)));
+  }
+  await expectAllow('admin can delete a customer record', deleteDoc(doc(claimAdmin, 'erp_customers', 'cus-new')));
 
   await testEnv.cleanup();
   console.log('firestore.rules.test.ts: all assertions passed');
