@@ -98,7 +98,7 @@ export function SalesThresholdBar({ entity }: { entity: LegalEntityId }) {
       <div>
         <div className="font-bold text-slate-800">Ngưỡng duyệt {target}</div>
         <p className="text-[11px] text-slate-500">
-          Dưới {money(resolved.amountThresholdVnd)} hoặc sản phẩm cũ: Trưởng phòng KD. Từ ngưỡng trở lên: Ban Tổng Giám đốc.
+          Dưới {money(resolved.amountThresholdVnd)}: Trưởng phòng KD. Từ ngưỡng trở lên: Ban Tổng Giám đốc. Mọi loại đơn.
           Hạn xử lý {resolved.slaWorkingDays} ngày làm việc.
           {saved ? '' : ' Đang dùng mức mặc định.'}
         </p>
@@ -429,6 +429,10 @@ export function FeasibilityActions({
   const submit = async () => {
     if (!orderType) {
       onToast('Chọn phân loại đơn trước khi trình duyệt nhận làm đơn.', 'error');
+      return;
+    }
+    if (!(amount > 0)) {
+      onToast('Giá trị đơn phải lớn hơn 0 trước khi trình duyệt nhận làm đơn.', 'error');
       return;
     }
     if (!currentUser) return;

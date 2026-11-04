@@ -639,29 +639,25 @@ service cloud.firestore {
         data.get('kind', '') == 'EXECUTION_PLAN';
     }
 
-    function legacySalesOrder(data) {
-      return data.get('orderType', '') == 'SAN_PHAM_CU' || data.get('orderType', '') == 'GIA_CONG_CU';
+    function thresholdAt(docId) {
+      let path = /databases/$(database)/documents/erp_settings/$(docId);
+      let present = exists(path);
+      return present ? get(path).data.get('amountThresholdVnd', 200000000) : 200000000;
     }
 
     function salesThresholdOf(data) {
       return data.get('entity', 'MIG') == 'MVN'
-        ? (exists(/databases/$(database)/documents/erp_settings/sales-approval-MVN)
-            ? get(/databases/$(database)/documents/erp_settings/sales-approval-MVN).data.get('amountThresholdVnd', 200000000)
-            : 200000000)
+        ? thresholdAt('sales-approval-MVN')
         : data.get('entity', 'MIG') == 'MSG'
-          ? (exists(/databases/$(database)/documents/erp_settings/sales-approval-MSG)
-              ? get(/databases/$(database)/documents/erp_settings/sales-approval-MSG).data.get('amountThresholdVnd', 200000000)
-              : 200000000)
-          : (exists(/databases/$(database)/documents/erp_settings/sales-approval-MIG)
-              ? get(/databases/$(database)/documents/erp_settings/sales-approval-MIG).data.get('amountThresholdVnd', 200000000)
-              : 200000000);
+          ? thresholdAt('sales-approval-MSG')
+          : thresholdAt('sales-approval-MIG');
     }
 
     function salesRouteMatchesAmount() {
       return !isSalesKind(incoming()) ||
         incoming().status != 'Chờ phê duyệt' ||
         (
-          (legacySalesOrder(incoming()) || incoming().get('amountVnd', 0) < salesThresholdOf(incoming()))
+          (incoming().get('amountVnd', 0) < salesThresholdOf(incoming()))
             ? incoming().get('routeTo', '') == 'TRUONG_PHONG_KD'
             : incoming().get('routeTo', '') == 'BAN_TONG_GIAM_DOC'
         );
@@ -681,38 +677,128 @@ service cloud.firestore {
         ));
     }
 
-    function canDecideSalesRoute(data) {
-      return (data.get('routeTo', '') == 'TRUONG_PHONG_KD' && (
-          isDeptHeadOf('PHONG_KINH_DOANH') ||
-          (data.get('entity', 'MIG') == 'MVN' && isDeptHeadOf('KHOI_SAN_XUAT_MES'))
-        )) ||
-        (
-          (data.get('routeTo', '') == 'BAN_TONG_GIAM_DOC' || data.get('routeTo', '') == 'TRUONG_PHONG_KD') &&
-          isBoardWriter()
-        );
+    // Chốt duyệt: nạp một hồ sơ, xét Ban TGĐ trước trưởng phòng. Không gọi isDeptHeadOf.
+    // Đếm exists/get thực chạy. Trần production: 10.
+    // Chốt thành công, hồ sơ uid: exists+get uid = 2. Không email, không admins, không erp_settings.
+    // Chốt thành công, chỉ usr-* qua email: exists uid (trượt) + exists/get email + exists/get usr = 5.
+    // Người trình uid ACTIVE sửa/trình lại: exists+get uid = 2, rồi exists+get một erp_settings = 4.
+    // Người trình chỉ có email, ACTIVE: 1 (uid trượt) + 4 (email/usr) + 2 (ngưỡng) = 7.
+    // Hồ sơ LOCKED: dừng sau exists+get uid (2) hoặc sau hồ sơ email (5), không đọc ngưỡng.
+    // Tạo phiếu tuyến phòng: exists+get ngưỡng (1–2) + exists+get uid (2). Email thay uid thì +4. Tối đa 7.
+    function profileMayDecide(data, actorKey) {
+      let dept = data.get('departmentCode', '');
+      let role = data.get('role', '');
+      let actorEntity = data.get('entity', '');
+      let route = existing().get('routeTo', '');
+      let itemEntity = existing().get('entity', 'MIG');
+      let board = role == 'SUPREME_ADMIN' || dept == 'BAN_TONG_GIAM_DOC';
+      let salesHead = role == 'DEPT_HEAD' && dept == 'PHONG_KINH_DOANH';
+      let mvnMes = role == 'DEPT_HEAD' && dept == 'KHOI_SAN_XUAT_MES' && itemEntity == 'MVN';
+      return data.get('status', 'ACTIVE') == 'ACTIVE' &&
+        existing().get('requesterUid', '') != request.auth.uid &&
+        existing().get('createdByUid', '') != request.auth.uid &&
+        existing().get('requesterUid', '') != actorKey &&
+        existing().get('createdByUid', '') != actorKey &&
+        incoming().get('routeTo', '') == route &&
+        (board || (
+          route == 'TRUONG_PHONG_KD' &&
+          (actorEntity == 'ALL' || actorEntity == itemEntity) &&
+          (salesHead || mvnMes)
+        ));
+    }
+
+    function uidMayDecideSales() {
+      let path = /databases/$(database)/documents/erp_users/$(request.auth.uid);
+      return emailIsVerified() && exists(path) && profileMayDecide(get(path).data, request.auth.uid);
+    }
+
+    function emailMayDecideSales() {
+      let ready = emailIsVerified() && authEmail() is string;
+      let path = /databases/$(database)/documents/erp_user_by_email/$(normalizedAuthEmail());
+      let indexed = ready && exists(path);
+      let profileId = indexed ? get(path).data.get('profileId', '') : '';
+      let linked = indexed && profileId is string && profileId.size() > 0 && profileId.size() <= 128 &&
+        exists(/databases/$(database)/documents/erp_users/$(profileId));
+      return linked && profileMayDecide(get(/databases/$(database)/documents/erp_users/$(profileId)).data, profileId);
+    }
+
+    function adminMayDecideSales() {
+      let tokenAdmin = request.auth.token.get('admin', false) == true ||
+        request.auth.token.get('role', '') == 'SUPREME_ADMIN';
+      return (tokenAdmin || exists(/databases/$(database)/documents/admins/$(request.auth.uid))) &&
+        existing().get('requesterUid', '') != request.auth.uid &&
+        existing().get('createdByUid', '') != request.auth.uid &&
+        incoming().get('routeTo', '') == existing().get('routeTo', '');
+    }
+
+    function salesActorMayDecide() {
+      return uidMayDecideSales() || emailMayDecideSales() || adminMayDecideSales();
+    }
+
+    function emailIsActiveParty() {
+      let ready = emailIsVerified() && authEmail() is string && request.auth.token.get('locked', false) != true;
+      let path = /databases/$(database)/documents/erp_user_by_email/$(normalizedAuthEmail());
+      let indexed = ready && exists(path);
+      let profileId = indexed ? get(path).data.get('profileId', '') : '';
+      let linked = indexed && profileId is string && profileId.size() > 0 && profileId.size() <= 128 &&
+        exists(/databases/$(database)/documents/erp_users/$(profileId));
+      return linked &&
+        get(/databases/$(database)/documents/erp_users/$(profileId)).data.get('status', 'ACTIVE') == 'ACTIVE' &&
+        (existing().get('requesterUid', '') == profileId || existing().get('createdByUid', '') == profileId);
+    }
+
+    // Hồ sơ uid LOCKED/DELETED không được rơi sang email. Claim locked cùng nghĩa với Storage.
+    function requesterIsActiveParty() {
+      let path = /databases/$(database)/documents/erp_users/$(request.auth.uid);
+      let uidExists = exists(path);
+      let uidActiveParty = uidExists &&
+        request.auth.token.get('locked', false) != true &&
+        get(path).data.get('status', 'ACTIVE') == 'ACTIVE' &&
+        (existing().get('requesterUid', '') == request.auth.uid ||
+          existing().get('createdByUid', '') == request.auth.uid);
+      return uidExists ? uidActiveParty : emailIsActiveParty();
+    }
+
+    function salesApprovalMutationOk() {
+      return existing().status == 'Chờ phê duyệt' &&
+        (incoming().status == 'Đã phê duyệt' || incoming().status == 'Từ chối') &&
+        (incoming().decisionComment is string && incoming().decisionComment.size() > 0 && incoming().decisionComment.size() <= 2000) &&
+        (incoming().status != 'Từ chối' ||
+          (incoming().rejectReason is string && incoming().rejectReason.size() > 0 && incoming().rejectReason.size() <= 2000)) &&
+        salesActorMayDecide();
+    }
+
+    function salesApprovalPartyOk() {
+      let partyShape = (existing().status == 'Chờ phê duyệt' && incoming().status == 'Chờ phê duyệt') ||
+        (existing().status == 'Từ chối' && incoming().status == 'Chờ phê duyệt' &&
+          incoming().get('reworkCount', 0) == existing().get('reworkCount', 0) + 1);
+      return partyShape && requesterIsActiveParty() && salesRouteMatchesAmount();
+    }
+
+    function salesPlanMutationOk() {
+      let deciding = existing().status == 'PENDING' &&
+        (incoming().status == 'APPROVED' || incoming().status == 'REJECTED') &&
+        (incoming().status != 'REJECTED' ||
+          (incoming().rejectReason is string && incoming().rejectReason.size() > 0 && incoming().rejectReason.size() <= 2000)) &&
+        salesActorMayDecide();
+      let partyShape = existing().status in ['DRAFT', 'REJECTED', 'PENDING'] &&
+        incoming().status in ['DRAFT', 'PENDING'];
+      return deciding || (
+        partyShape && requesterIsActiveParty() &&
+        (incoming().status != 'PENDING' || planRouteMatches())
+      );
     }
 
     // amountVnd > 0. Có dòng giá thì amountVnd không được thấp hơn sellingTotal khai trên phiếu.
     // Rules không cộng được từng dòng: sellingTotal vẫn có thể thấp hơn tổng dòng. Người duyệt đọc từng dòng trên tờ trình.
+    // Không đọc priceLines ở đây: duyệt một list map dễ vượt 1000 biểu thức.
+    // Nếu có sellingTotal thì amountVnd phải >= sellingTotal. Không có sellingTotal thì chỉ bắt amount > 0
+    // (rules không cộng được từng dòng — rủi ro còn lại, người duyệt thấy dòng trên phiếu).
     function salesAmountOk() {
-      return (incoming().amountVnd is int || incoming().amountVnd is float) &&
-        incoming().amountVnd > 0 &&
-        incoming().amountVnd <= 1000000000000 &&
-        (
-          !('priceLines' in incoming()) ||
-          !(incoming().priceLines is list) ||
-          incoming().priceLines.size() == 0 ||
-          (
-            (incoming().sellingTotal is int || incoming().sellingTotal is float) &&
-            incoming().sellingTotal >= 0 &&
-            incoming().amountVnd >= incoming().sellingTotal
-          )
-        );
-    }
-
-    function salesLinesOk() {
-      return (!('priceLines' in incoming()) || (incoming().priceLines is list && incoming().priceLines.size() <= 80)) &&
-        (!('milestones' in incoming()) || (incoming().milestones is list && incoming().milestones.size() <= 40));
+      let amount = incoming().get('amountVnd', 0);
+      let selling = 'sellingTotal' in incoming() ? incoming().sellingTotal : amount;
+      return (amount is int || amount is float) && amount > 0 && amount <= 1000000000000 &&
+        (selling is int || selling is float) && selling >= 0 && amount >= selling;
     }
 
     function salesIdentityLocked() {
@@ -725,41 +811,71 @@ service cloud.firestore {
       );
     }
 
-    function salesCommentOk() {
-      return incoming().decisionComment is string &&
-        incoming().decisionComment.size() > 0 &&
-        incoming().decisionComment.size() <= 2000;
-    }
-
-    function salesReworkOk() {
-      return isSalesKind(existing()) &&
-        existing().status == 'Từ chối' &&
-        incoming().status == 'Chờ phê duyệt' &&
-        isApprovalParty(existing()) &&
-        salesIdentityLocked() &&
-        salesRouteMatchesAmount() &&
-        salesAmountOk() &&
-        salesLinesOk() &&
-        incoming().get('reworkCount', 0) == existing().get('reworkCount', 0) + 1;
-    }
-
-    function salesCreateShapeOk() {
-      return !isSalesKind(incoming()) || (
-        incoming().entity in ['MIG', 'MVN', 'MSG'] &&
-        staffCanReadDoc(incoming()) &&
-        incoming().dueAt is string &&
-        incoming().dueAt.size() > 0 &&
-        incoming().dueAt.size() <= 40 &&
-        salesLinesOk() &&
-        salesRouteMatchesAmount() &&
-        salesAmountOk() &&
-        isValidBoundedString('brief', 2000)
+    function uidDataMayFile(data) {
+      let dept = data.get('departmentCode', '');
+      let role = data.get('role', '');
+      let entity = data.get('entity', '');
+      let itemEntity = incoming().get('entity', 'MIG');
+      return data.get('status', 'ACTIVE') == 'ACTIVE' && (
+        dept == 'BAN_TONG_GIAM_DOC' || role == 'SUPREME_ADMIN' || entity == 'ALL' || entity == itemEntity
       );
+    }
+
+    function uidMayFileSales() {
+      let path = /databases/$(database)/documents/erp_users/$(request.auth.uid);
+      return exists(path) && uidDataMayFile(get(path).data);
+    }
+
+    function emailMayFileSales() {
+      let ready = emailIsVerified() && authEmail() is string;
+      let path = /databases/$(database)/documents/erp_user_by_email/$(normalizedAuthEmail());
+      let indexed = ready && exists(path);
+      let profileId = indexed ? get(path).data.get('profileId', '') : '';
+      let linked = indexed && profileId is string && profileId.size() > 0 && profileId.size() <= 128 &&
+        exists(/databases/$(database)/documents/erp_users/$(profileId));
+      return linked && uidDataMayFile(get(/databases/$(database)/documents/erp_users/$(profileId)).data);
+    }
+
+    // Ngưỡng amountThresholdVnd đã lưu. Chưa có tài liệu thì 200_000_000.
+    // exists, và get khi tài liệu có — một lần, dùng cho cả hai tuyến.
+    function salesCreateThreshold() {
+      let entity = incoming().get('entity', 'MIG');
+      let docId = entity == 'MVN' ? 'sales-approval-MVN' : entity == 'MSG' ? 'sales-approval-MSG' : 'sales-approval-MIG';
+      let path = /databases/$(database)/documents/erp_settings/$(docId);
+      let present = exists(path);
+      return present ? get(path).data.get('amountThresholdVnd', 200000000) : 200000000;
+    }
+
+    function salesCreateFieldsOk(docId) {
+      let title = incoming().get('title', '');
+      let dueAt = incoming().get('dueAt', '');
+      return incoming().get('id', '') == docId &&
+        title is string && title.size() > 0 && title.size() <= 300 &&
+        dueAt is string && dueAt.size() > 0 && dueAt.size() <= 40 &&
+        (!('brief' in incoming()) || (incoming().brief is string && incoming().brief.size() <= 2000)) &&
+        (!('priceLines' in incoming()) || (incoming().priceLines is list && incoming().priceLines.size() <= 80)) &&
+        (!('milestones' in incoming()) || (incoming().milestones is list && incoming().milestones.size() <= 40)) &&
+        incoming().keys().size() <= 80;
+    }
+
+    // Dưới ngưỡng đã lưu: TRUONG_PHONG_KD. Từ ngưỡng trở lên: BAN_TONG_GIAM_DOC.
+    function migSalesCreateOk() {
+      let amount = incoming().get('amountVnd', 0);
+      let low = amount < salesCreateThreshold();
+      let selling = incoming().get('sellingTotal', 0);
+      let routeOk = low
+        ? incoming().get('routeTo', '') == 'TRUONG_PHONG_KD'
+        : incoming().get('routeTo', '') == 'BAN_TONG_GIAM_DOC';
+      return (incoming().get('entity', '') == 'MIG' || incoming().get('entity', '') == 'MVN' || incoming().get('entity', '') == 'MSG') &&
+        amount > 0 &&
+        (selling == 0 || amount >= selling) &&
+        routeOk &&
+        (uidMayFileSales() || emailMayFileSales());
     }
 
     function canDecideThisApproval() {
       return isSalesKind(existing())
-        ? canDecideSalesRoute(existing())
+        ? false
         : isPaymentSlipApproval()
           ? canConfirmCash()
           : isEcnApproval()
@@ -1581,49 +1697,39 @@ service cloud.firestore {
         (hasLinkedProfile() && resource.data.requesterUid == linkedProfileId()) ||
         (approvalQueueReader() && (isCrossEntityReader() || resource.data.entity == staffEntityValue()))
       );
-      allow create: if isInternalStaff() && hasValidId(docId) &&
+      allow create: if !isSalesKind(incoming()) && isInternalStaff() && hasValidId(docId) &&
         isValidBoundedString('title', 300) &&
+        incoming().status == 'Chờ phê duyệt';
+      allow create: if isSalesKind(incoming()) &&
         incoming().status == 'Chờ phê duyệt' &&
-        salesCreateShapeOk();
-      allow update: if isInternalStaff() && hasValidId(docId) && idUnchanged() &&
+        salesCreateFieldsOk(docId) &&
+        migSalesCreateOk();
+      allow update: if !isSalesKind(existing()) && isInternalStaff() && hasValidId(docId) && idUnchanged() &&
         isValidBoundedString('title', 300) &&
         isValidBoundedString('status', 64) &&
         isValidBoundedString('brief', 2000) &&
-        (
-          (
-            !isSalesKind(existing()) &&
-            approvalDecisionOk() &&
-            approvalClosedLocked()
-          ) ||
-          (
-            isSalesKind(existing()) &&
-            staffCanReadDoc(existing()) &&
-            salesIdentityLocked() &&
-            salesLinesOk() &&
-            salesAmountOk() &&
-            (
-              (
-                existing().status == 'Chờ phê duyệt' &&
-                (incoming().status == 'Đã phê duyệt' || incoming().status == 'Từ chối') &&
-                canDecideSalesRoute(existing()) &&
-                notSelfApproval() &&
-                salesCommentOk() &&
-                incoming().get('routeTo', '') == existing().get('routeTo', '') &&
-                (incoming().status != 'Từ chối' ||
-                  (incoming().rejectReason is string &&
-                    incoming().rejectReason.size() > 0 &&
-                    incoming().rejectReason.size() <= 2000))
-              ) ||
-              (
-                existing().status == 'Chờ phê duyệt' &&
-                incoming().status == 'Chờ phê duyệt' &&
-                isApprovalParty(existing()) &&
-                salesRouteMatchesAmount()
-              ) ||
-              salesReworkOk()
-            )
-          )
-        );
+        approvalDecisionOk() &&
+        approvalClosedLocked();
+      // Chốt duyệt: không đọc ngưỡng. Ban TGĐ được xét ngay trên hồ sơ vừa nạp.
+      allow update: if isSalesKind(existing()) &&
+        incoming().status != 'Chờ phê duyệt' &&
+        hasValidId(docId) && idUnchanged() &&
+        isValidBoundedString('title', 300) &&
+        isValidBoundedString('brief', 2000) &&
+        salesIdentityLocked() &&
+        salesAmountOk() &&
+        incoming().get('entity', '') == existing().get('entity', '') &&
+        salesApprovalMutationOk();
+      // Người trình sửa phiếu đang chờ hoặc trình lại. Mới đọc một tài liệu ngưỡng.
+      allow update: if isSalesKind(existing()) &&
+        incoming().status == 'Chờ phê duyệt' &&
+        hasValidId(docId) && idUnchanged() &&
+        isValidBoundedString('title', 300) &&
+        isValidBoundedString('brief', 2000) &&
+        salesIdentityLocked() &&
+        salesAmountOk() &&
+        incoming().get('entity', '') == existing().get('entity', '') &&
+        salesApprovalPartyOk();
       allow delete: if isAdmin();
     }
 
@@ -1663,19 +1769,10 @@ service cloud.firestore {
         (incoming().status != 'PENDING' || incoming().milestones.size() >= 1);
     }
 
-    function planNotSelf() {
-      return existing().get('requesterUid', '') != request.auth.uid &&
-        existing().get('createdByUid', '') != request.auth.uid &&
-        !(hasLinkedProfile() && (
-          existing().get('requesterUid', '') == linkedProfileId() ||
-          existing().get('createdByUid', '') == linkedProfileId()
-        ));
-    }
-
     function planRouteMatches() {
       return incoming().status != 'PENDING' ||
         (
-          (legacySalesOrder(incoming()) || incoming().get('amountVnd', 0) < salesThresholdOf(incoming()))
+          (incoming().get('amountVnd', 0) < salesThresholdOf(incoming()))
             ? incoming().get('routeTo', '') == 'TRUONG_PHONG_KD'
             : incoming().get('routeTo', '') == 'BAN_TONG_GIAM_DOC'
         );
@@ -1704,36 +1801,14 @@ service cloud.firestore {
         planAmountOk() &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('title', 300);
-      allow update: if isInternalStaff() && hasValidId(docId) && idUnchanged() &&
-        staffCanReadDoc(existing()) &&
-        entityUnchanged() &&
+      allow update: if hasValidId(docId) && idUnchanged() &&
+        incoming().get('entity', '') == existing().get('entity', '') &&
+        incoming().get('requesterUid', '') == existing().get('requesterUid', '') &&
         planMilestoneOk() &&
-        planRouteMatches() &&
         planAmountOk() &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('title', 300) &&
-        incoming().get('requesterUid', '') == existing().get('requesterUid', '') &&
-        (
-          (
-            existing().status in ['DRAFT', 'REJECTED', 'PENDING'] &&
-            incoming().status in ['DRAFT', 'PENDING'] &&
-            (
-              existing().get('requesterUid', '') == request.auth.uid ||
-              (hasLinkedProfile() && existing().get('requesterUid', '') == linkedProfileId())
-            )
-          ) ||
-          (
-            existing().status == 'PENDING' &&
-            canDecideSalesRoute(existing()) &&
-            planNotSelf() &&
-            incoming().get('routeTo', '') == existing().get('routeTo', '') &&
-            incoming().status in ['APPROVED', 'REJECTED'] &&
-            (incoming().status != 'REJECTED' ||
-              (incoming().rejectReason is string &&
-                incoming().rejectReason.size() > 0 &&
-                incoming().rejectReason.size() <= 2000))
-          )
-        );
+        salesPlanMutationOk();
       allow delete: if isAdmin();
     }
 

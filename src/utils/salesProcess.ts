@@ -67,7 +67,7 @@ export function orderTypeLabel(value: string | undefined): string {
   return ORDER_TYPE_LABELS[value as OrderType] || 'Chưa phân loại';
 }
 
-/** Sản phẩm cũ / đơn gia công cũ: dưới ngưỡng thì bỏ cổng nhận đơn, và luôn do Trưởng phòng KD duyệt. */
+/** Sản phẩm cũ / đơn gia công cũ: dưới ngưỡng thì bỏ cổng nhận đơn. Tuyến duyệt vẫn theo số tiền. */
 export function isLegacyProduct(orderType: string | undefined): boolean {
   return orderType === 'SAN_PHAM_CU' || orderType === 'GIA_CONG_CU';
 }
@@ -92,18 +92,15 @@ export function resolveSalesSettings(
   };
 }
 
-/**
- * Dưới ngưỡng, hoặc đơn sản phẩm cũ / gia công cũ: Trưởng phòng KD.
- * Từ ngưỡng trở lên với đơn mới hoặc đơn phát triển: Ban Tổng Giám đốc.
- */
+/** Dưới ngưỡng: Trưởng phòng KD. Từ ngưỡng trở lên: Ban Tổng Giám đốc. Mọi loại đơn. */
 export function routeForAmount(
   amountVnd: number,
-  orderType: string | undefined,
+  _orderType: string | undefined,
   thresholdVnd: number
 ): SalesApprovalRoute {
   const amount = Number.isFinite(amountVnd) ? amountVnd : 0;
   const threshold = Number.isFinite(thresholdVnd) ? thresholdVnd : DEFAULT_APPROVAL_THRESHOLD_VND;
-  if (isLegacyProduct(orderType) || amount < threshold) return 'TRUONG_PHONG_KD';
+  if (amount < threshold) return 'TRUONG_PHONG_KD';
   return 'BAN_TONG_GIAM_DOC';
 }
 
