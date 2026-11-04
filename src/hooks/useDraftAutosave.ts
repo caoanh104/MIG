@@ -18,13 +18,29 @@ export function pickDraft<T extends Record<string, unknown>>(value: T): T {
   return next;
 }
 
+/** Chuỗi trắng, số 0, mảng rỗng và null được coi là form đã xóa. Số khác 0 (ví dụ số tiền mặc định) vẫn là dữ liệu. */
+export function draftIsEmpty(value: unknown): boolean {
+  if (value == null) return true;
+  if (typeof value === 'string') return value.trim() === '';
+  if (typeof value === 'number') return value === 0 || Number.isNaN(value);
+  if (typeof value === 'boolean') return value === false;
+  if (Array.isArray(value)) return value.length === 0 || value.every(draftIsEmpty);
+  if (typeof value === 'object') return Object.values(value as Record<string, unknown>).every(draftIsEmpty);
+  return false;
+}
+
 export function readDraft<T>(formKey: string): T | null {
   if (typeof localStorage === 'undefined') return null;
   const raw = localStorage.getItem(draftStorageKey(formKey));
   if (!raw) return null;
   try {
     const parsed = JSON.parse(raw) as T;
-    return parsed && typeof parsed === 'object' ? parsed : null;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+    if (draftIsEmpty(parsed)) {
+      clearDraft(formKey);
+      return null;
+    }
+    return parsed;
   } catch {
     return null;
   }
@@ -60,7 +76,9 @@ export function useDraftAutosave<T extends object>(formKey: string, value: T, ac
       return;
     }
     const timer = window.setTimeout(() => {
-      writeDraft(formKey, valueRef.current as Record<string, unknown>);
+      const next = pickDraft(valueRef.current as Record<string, unknown>);
+      if (draftIsEmpty(next)) clearDraft(formKey);
+      else writeDraft(formKey, next);
     }, DRAFT_DELAY_MS);
     return () => window.clearTimeout(timer);
   }, [value, formKey, active]);
