@@ -89,6 +89,10 @@ async function main() {
         id:'PT-GAP3-001',receiptCode:'PT-GAP3-001',amount:100000,
         status:'REQUESTED',entity:'MIG',contractId:'HD-FAKE'
       });
+      await setDoc(doc(db,'erp_payments','PT-GAP3-MVN-EXISTING'),{
+        id:'PT-GAP3-MVN-EXISTING',receiptCode:'PT-GAP3-MVN-EXISTING',amount:200000,
+        status:'REQUESTED',entity:'MVN',contractId:'HD-DEMO-MVN'
+      });
     });
 
     await check('G3-001','HR without Finance module cannot GET finance ledger','15_TAI_CHINH','DENY',
@@ -229,6 +233,36 @@ async function main() {
       }));
     await check('G3-039','Email-linked Finance profile can UPDATE own entity entry within lookup budget','15_TAI_CHINH','ALLOW',
       ()=>updateDoc(doc(linkedFinance,'erp_finance_entries','qa-gap3-proper-create'),{description:'Legacy verified staff'}));
+
+    // Payment WRITE probes: entity isolation must hold even for ACTIVE staff.
+    // Positive controls preserve the existing pending-payment workflow.
+    await check('G3-040','Active HR can CREATE a same-entity pending receipt (workflow positive control)','KD08','ALLOW',
+      ()=>setDoc(doc(hr,'erp_payments','PT-GAP3-HR-MIG'),{
+        id:'PT-GAP3-HR-MIG',receiptCode:'PT-GAP3-HR-MIG',
+        amount:120000,contractId:'HD-DEMO',status:'REQUESTED',entity:'MIG'
+      }));
+    await check('G3-041','MIG HR cannot CREATE a receipt in MVN even with valid PENDING status','KD08','DENY',
+      ()=>setDoc(doc(hr,'erp_payments','PT-GAP3-HR-MVN'),{
+        id:'PT-GAP3-HR-MVN',receiptCode:'PT-GAP3-HR-MVN',
+        amount:120000,contractId:'HD-DEMO',status:'REQUESTED',entity:'MVN'
+      }));
+    await check('G3-042','MIG HR cannot UPDATE description on an existing MVN receipt','KD08','DENY',
+      ()=>updateDoc(doc(hr,'erp_payments','PT-GAP3-MVN-EXISTING'),{description:'cross entity write'}));
+    await check('G3-043','MIG HR cannot reassign a MIG receipt into MVN by changing entity','KD08','DENY',
+      ()=>updateDoc(doc(hr,'erp_payments','PT-GAP3-001'),{entity:'MVN'}));
+    await check('G3-044','Active HR can UPDATE non-accounting description of same-entity pending receipt','KD08','ALLOW',
+      ()=>updateDoc(doc(hr,'erp_payments','PT-GAP3-001'),{description:'Follow up requested'}));
+    await check('G3-045','MVN Finance can CREATE a pending MVN receipt','KD08','ALLOW',
+      ()=>setDoc(doc(mvnFinance,'erp_payments','PT-GAP3-MVN-PROPER'),{
+        id:'PT-GAP3-MVN-PROPER',receiptCode:'PT-GAP3-MVN-PROPER',
+        amount:250000,contractId:'HD-DEMO-MVN',status:'REQUESTED',entity:'MVN'
+      }));
+    await check('G3-046','MVN Finance cannot UPDATE a MIG payment receipt','KD08','DENY',
+      ()=>updateDoc(doc(mvnFinance,'erp_payments','PT-GAP3-001'),{description:'cross entity from MVN'}));
+    await check('G3-047','Admin may UPDATE cross-entity payment metadata (explicit exception)','KD08','ALLOW',
+      ()=>updateDoc(doc(admin,'erp_payments','PT-GAP3-MVN-EXISTING'),{description:'Admin reconciliation'}));
+    await check('G3-048','LOCKED staff cannot UPDATE own entity payment','KD08','DENY',
+      ()=>updateDoc(doc(locked,'erp_payments','PT-GAP3-001'),{description:'Locked staff write'}));
 
     const summary={
       scope:'MIG Gap3 TDD baseline, Firebase Emulator ONLY, fake data',
