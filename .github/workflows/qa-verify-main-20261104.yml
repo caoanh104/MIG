@@ -1,0 +1,65 @@
+name: MIG QA - independent main verification 2026-11-04
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: qa-main-20261104-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Node 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Bun 1.4.4
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.4'
+      - name: Java for Firebase Emulator
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Frozen install
+        run: bun install --frozen-lockfile
+      - name: Typecheck
+        run: bun run lint
+      - name: Build
+        run: bun run build
+      - name: Full main test suite
+        shell: bash
+        run: |
+          set -o pipefail
+          bun run test:rules 2>&1 | tee qa-main-test.log
+        env:
+          CI: 'true'
+      - name: 7 adversarial support Storage ownership probes
+        if: always()
+        shell: bash
+        run: |
+          set -o pipefail
+          bunx firebase emulators:exec --only storage --project demo-mig-rules "bunx tsx docs/qa/tests/mig-storage-ownership-retest.test.ts" 2>&1 | tee qa-main-storage.log
+        env:
+          CI: 'true'
+      - name: Upload test evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mig-recheck-main-bc322
+          path: |
+            qa-main-test.log
+            qa-main-storage.log
+            qa-test-results/*.json
+          if-no-files-found: warn
