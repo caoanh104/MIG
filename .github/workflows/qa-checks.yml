@@ -31,8 +31,10 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - name: Install locked dependencies
-        run: bun install --frozen-lockfile
+      - name: Install dependencies for diagnostic QA pass
+        # Let the independent checks execute even if bun.lock needs refreshing.
+        # A separate final step still fails CI when the lockfile is out of sync.
+        run: bun install
       - name: Typecheck
         run: bun run lint
       - name: Build
@@ -45,3 +47,8 @@ jobs:
         run: bun run test:rules
         env:
           CI: 'true'
+      - name: Verify committed lockfile remains synchronized
+        if: always()
+        run: |
+          git diff --exit-code -- bun.lock
+          echo "bun.lock agrees with the current package manifest and Bun version"
