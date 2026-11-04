@@ -155,6 +155,7 @@ export const QualityWorkflowPanel: React.FC<QualityWorkflowPanelProps> = ({
         dept: currentUser?.departmentName || 'Nghiệp vụ',
         requester: actorName(currentUser?.fullName),
         requesterUid: auth.currentUser?.uid || currentUser?.id || '',
+        entity: record.entity || entityOf(currentUser),
         sourceType: COLLECTION[kind],
         sourceId: record.id,
         moduleCode: MODULE[kind]

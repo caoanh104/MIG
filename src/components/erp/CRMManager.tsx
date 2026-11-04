@@ -757,6 +757,8 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
       title: `Trình duyệt báo giá ${newQuote.code} — ${newQuote.customerName}`,
       dept: currentUser?.departmentName || 'Phòng Kinh doanh',
       requester: currentUser?.fullName || 'Kinh doanh MIG',
+      requesterUid: currentUser?.id,
+      entity: 'MIG',
       status: 'Chờ phê duyệt',
       createdAt: new Date().toLocaleDateString('vi-VN'),
       sourceType: 'erp_quotes',

@@ -14,12 +14,27 @@ service cloud.firestore {
       return resource.data;
     }
 
+    // Chỉ chặn claim admin khi chính erp_users/{uid} không ACTIVE.
+    // Hồ sơ khóa gắn qua email (usr-*) được isInternalStaff / isCrossEntityReader xử lý.
+    // Không gọi hasLinkedProfile ở đây: hàm này nằm trên gần như mọi rule và dễ vượt 1000 biểu thức.
+    function uidProfileInactive() {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/erp_users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/erp_users/$(request.auth.uid)).data.get('status', 'ACTIVE') != 'ACTIVE';
+    }
+
     function isAdmin() {
       return isSignedIn() && (
         request.auth.token.get('admin', false) == true ||
         request.auth.token.get('role', '') == 'SUPREME_ADMIN' ||
         exists(/databases/$(database)/documents/admins/$(request.auth.uid))
       );
+    }
+
+    // Đọc nội bộ: hồ sơ uid LOCKED/DELETED/PENDING tắt cả claim admin.
+    // Chỉ dùng trên allow get/list/read để không phình biểu thức của các rule ghi.
+    function mayRead() {
+      return !uidProfileInactive() && isInternalStaff();
     }
 
     function authEmail() {
@@ -62,6 +77,10 @@ service cloud.firestore {
         profile.get('entity', 'MIG') == data.get('entity', 'MIG');
     }
 
+    // Bản ghi thiếu `entity` được coi là MIG khi get (data.get('entity','MIG')).
+    // List không suy ra giá trị mặc định: truy vấn phải where('entity','==', pháp nhân)
+    // thì rules mới chứng minh được. Bản ghi cũ thiếu trường vẫn đọc được bằng get
+    // với nhân sự MIG, và bằng list không lọc của admin / Ban TGĐ / hồ sơ entity ALL.
     function staffCanReadDoc(data) {
       return isAdmin() ||
         request.auth.token.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC' ||
@@ -69,11 +88,22 @@ service cloud.firestore {
         (hasLinkedProfile() && profileSees(linkedProfile(), data));
     }
 
+    // Token departmentCode không mở list liên pháp nhân. Hồ sơ uid không ACTIVE cũng không.
     function isCrossEntityReader() {
-      return isAdmin() ||
-        request.auth.token.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC' ||
-        (hasUidProfile() && broadProfile(uidProfile())) ||
-        (hasLinkedProfile() && broadProfile(linkedProfile()));
+      return !uidProfileInactive() && (
+        isAdmin() ||
+        (hasUidProfile() && profileIsActive(uidProfile()) && broadProfile(uidProfile())) ||
+        (hasLinkedProfile() && profileIsActive(linkedProfile()) && broadProfile(linkedProfile()))
+      );
+    }
+
+    function activeStaffReader() {
+      return (hasUidProfile() && profileIsActive(uidProfile())) ||
+        (hasLinkedProfile() && profileIsActive(linkedProfile()));
+    }
+
+    function sameLegalEntity(data) {
+      return data.get('entity', 'MIG') == staffEntityValue();
     }
 
     function staffEntityValue() {
@@ -207,6 +237,73 @@ service cloud.firestore {
       return get(/databases/$(database)/documents/erp_users/$(get(/databases/$(database)/documents/erp_user_by_email/$(normalizedAuthEmail())).data.profileId)).data;
     }
 
+    function linkedProfileId() {
+      return get(/databases/$(database)/documents/erp_user_by_email/$(normalizedAuthEmail())).data.profileId;
+    }
+
+    function securityLogProfile(profile) {
+      return profile.get('role', '') == 'SUPREME_ADMIN' ||
+        profile.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC' ||
+        profile.get('departmentCode', '') == 'PHONG_HANH_CHINH_NHAN_SU';
+    }
+
+    // Nhật ký kiểm toán và đăng nhập: admin, Ban TGĐ, nhân sự. Pháp nhân khác chỉ khi reader liên pháp nhân.
+    function securityLogReader() {
+      return isAdmin() || (
+        activeStaffReader() && (
+          (hasUidProfile() && securityLogProfile(uidProfile())) ||
+          (hasLinkedProfile() && securityLogProfile(linkedProfile()))
+        )
+      );
+    }
+
+    function approvalQueueProfile(profile) {
+      return profile.get('role', '') == 'SUPREME_ADMIN' ||
+        profile.get('role', '') == 'DEPT_HEAD' ||
+        profile.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC' ||
+        profile.get('departmentCode', '') == 'PHONG_TAI_CHINH_KE_TOAN';
+    }
+
+    function approvalQueueReader() {
+      return isAdmin() || (
+        activeStaffReader() && (
+          (hasUidProfile() && approvalQueueProfile(uidProfile())) ||
+          (hasLinkedProfile() && approvalQueueProfile(linkedProfile()))
+        )
+      );
+    }
+
+    function isApprovalParty(data) {
+      return data.get('requesterUid', '') == request.auth.uid ||
+        data.get('createdByUid', '') == request.auth.uid ||
+        (hasLinkedProfile() && (
+          data.get('requesterUid', '') == linkedProfileId() ||
+          data.get('createdByUid', '') == linkedProfileId()
+        ));
+    }
+
+    // Nhân sự một pháp nhân đọc hồ sơ cùng entity và hồ sơ entity ALL (KTT, CEO, chủ tịch, admin).
+    // Hồ sơ thiếu entity vẫn được get coi là MIG. List dùng where('entity','in',[pháp nhân,'ALL']).
+    function userVisible(data) {
+      return isCrossEntityReader() || sameLegalEntity(data) || data.get('entity', '') == 'ALL';
+    }
+
+    function staffUserEntities() {
+      return [staffEntityValue(), 'ALL'];
+    }
+
+    function ownsAuditLog(data) {
+      return data.get('actorUid', '') == request.auth.uid;
+    }
+
+    function ownsLoginLog(data) {
+      return data.get('uid', '') == request.auth.uid ||
+        (authEmail() is string && (
+          data.get('email', '') == authEmail() ||
+          data.get('email', '') == normalizedAuthEmail()
+        ));
+    }
+
     function hasUidProfile() {
       return isSignedIn() &&
         emailIsVerified() &&
@@ -290,9 +387,11 @@ service cloud.firestore {
     }
 
     function canReadSupportTicket() {
-      return isExecutiveReader() ||
+      return !uidProfileInactive() && (
+        isExecutiveReader() ||
         resource.data.reporterUid == request.auth.uid ||
-        (headDepartment() != '' && resource.data.departmentCode == headDepartment());
+        (headDepartment() != '' && resource.data.departmentCode == headDepartment())
+      );
     }
 
     function computedSupportPriority() {
@@ -726,16 +825,16 @@ service cloud.firestore {
 
     // Collection: admins (Strictly locked against client writes; managed only via Admin SDK / Console)
     match /admins/{adminUid} {
-      allow read: if isSignedIn() && (request.auth.uid == adminUid || isAdmin());
+      allow read: if isSignedIn() && (request.auth.uid == adminUid || (!uidProfileInactive() && isAdmin()));
       allow create, update, delete: if false;
     }
 
     // Collection: erp_user_by_email (email -> usr-* profile id)
     // Only an admin claim / Admin SDK may write. Clients cannot retarget the index.
     match /erp_user_by_email/{email} {
-      allow get: if isAdmin() ||
+      allow get: if (!uidProfileInactive() && isAdmin()) ||
         (isSignedIn() && emailIsVerified() && authEmail() is string && normalizedAuthEmail() == email);
-      allow list: if isAdmin();
+      allow list: if !uidProfileInactive() && isAdmin();
       allow create, update: if isAdmin() &&
         email == email.lower() &&
         incoming().profileId is string &&
@@ -749,8 +848,8 @@ service cloud.firestore {
 
     // Collection: erp_signing_secrets (get by known doc id only; staff cannot list)
     match /erp_signing_secrets/{docId} {
-      allow get: if isInternalStaff() && resource == null;
-      allow get: if isInternalStaff() && (
+      allow get: if mayRead() && resource == null;
+      allow get: if mayRead() && (
         isAdmin() ||
         request.auth.token.get('role', '') == 'DEPT_HEAD' ||
         request.auth.token.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC' ||
@@ -760,7 +859,7 @@ service cloud.firestore {
         (hasLinkedProfile() && (linkedProfile().get('role', '') == 'DEPT_HEAD' || linkedProfile().get('role', '') == 'SUPREME_ADMIN' || linkedProfile().get('departmentCode', '') == 'BAN_TONG_GIAM_DOC')) ||
         resource.data.createdByUid == request.auth.uid
       );
-      allow list: if isAdmin();
+      allow list: if !uidProfileInactive() && isAdmin();
       allow create, update: if isInternalStaff() && hasValidId(docId) &&
         incoming().createdByUid == request.auth.uid &&
         isValidBoundedString('token', 256) &&
@@ -787,8 +886,8 @@ service cloud.firestore {
 
     // Collection: erp_signing_tokens (guests may get one active token; they cannot update payload or list)
     match /erp_signing_tokens/{tokenId} {
-      allow get: if resource.data.status == 'ACTIVE' || isInternalStaff();
-      allow list: if isAdmin();
+      allow get: if resource.data.status == 'ACTIVE' || mayRead();
+      allow list: if !uidProfileInactive() && isAdmin();
       allow create: if isInternalStaff() && hasValidId(tokenId) &&
         tokenId.size() >= 16 &&
         isValidBoundedString('docId', 128) &&
@@ -799,7 +898,7 @@ service cloud.firestore {
 
     // Collection: erp_departments
     match /erp_departments/{docId} {
-      allow read: if isInternalStaff();
+      allow read: if mayRead();
       allow create: if isAdmin() && hasValidId(docId) &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('name', 200);
@@ -811,7 +910,7 @@ service cloud.firestore {
 
     // Collection: erp_roles
     match /erp_roles/{docId} {
-      allow read: if isInternalStaff();
+      allow read: if mayRead();
       allow create: if isAdmin() && hasValidId(docId) &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('name', 200);
@@ -822,9 +921,15 @@ service cloud.firestore {
     }
 
     // Collection: erp_users (Strictly forbid plaintext 'password' and lock role/department/permissions to Admin)
+    // Cùng pháp nhân hoặc entity ALL được đọc (picker). Pháp nhân khác: admin, BGĐ, hồ sơ entity ALL.
+    // Hồ sơ thiếu entity được coi là MIG khi get. List một pháp nhân: where('entity','in',[pháp nhân,'ALL']).
     match /erp_users/{docId} {
-      allow get: if isInternalStaff() || isOwnStaffProfile(docId);
-      allow list: if isInternalStaff();
+      allow get: if isOwnStaffProfile(docId) ||
+        (mayRead() && (resource == null || userVisible(resource.data)));
+      allow list: if mayRead() && (
+        isCrossEntityReader() ||
+        resource.data.entity in staffUserEntities()
+      );
       allow create: if isAdmin() && hasValidId(docId) &&
         !('password' in incoming()) &&
         isValidBoundedString('fullName', 200) &&
@@ -884,8 +989,16 @@ service cloud.firestore {
     }
 
     // Collection: erp_login_logs
+    // Đọc: admin / Ban TGĐ / nhân sự trong đúng pháp nhân, hoặc chính dòng của mình (uid hoặc email).
     match /erp_login_logs/{docId} {
-      allow read: if isInternalStaff();
+      allow get: if mayRead() && (resource == null ||
+        ownsLoginLog(resource.data) ||
+        (securityLogReader() && (isCrossEntityReader() || sameLegalEntity(resource.data))));
+      allow list: if mayRead() && (
+        resource.data.uid == request.auth.uid ||
+        (authEmail() is string && resource.data.email == normalizedAuthEmail()) ||
+        (securityLogReader() && (isCrossEntityReader() || resource.data.entity == staffEntityValue()))
+      );
       allow create: if (isInternalStaff() && hasValidId(docId) &&
         isValidBoundedString('email', 200) &&
         isValidBoundedString('userName', 200)) ||
@@ -896,10 +1009,10 @@ service cloud.firestore {
 
     // Collection: erp_customers
     match /erp_customers/{docId} {
-      allow get: if (isInternalStaff() && resource == null) ||
-        (isInternalStaff() && staffCanReadDoc(resource.data)) ||
+      allow get: if (mayRead() && resource == null) ||
+        (mayRead() && staffCanReadDoc(resource.data)) ||
         portalOwns(resource.data);
-      allow list: if isCrossEntityReader() || (isInternalStaff() && resource.data.entity == staffEntityValue());
+      allow list: if isCrossEntityReader() || (mayRead() && resource.data.entity == staffEntityValue());
       allow list: if portalOwns(resource.data);
       allow create: if isInternalStaff() && hasValidId(docId) && staffCanReadDoc(incoming()) &&
         isValidBoundedString('code', 64) &&
@@ -915,8 +1028,8 @@ service cloud.firestore {
 
     // Collection: erp_quotes (No public get; external signing validated via erp_signing_tokens; Party B requires canUserSignSeal)
     match /erp_quotes/{docId} {
-      allow get: if isInternalStaff() && (resource == null || staffCanReadDoc(resource.data));
-      allow list: if isCrossEntityReader() || (isInternalStaff() && resource.data.entity == staffEntityValue());
+      allow get: if mayRead() && (resource == null || staffCanReadDoc(resource.data));
+      allow list: if isCrossEntityReader() || (mayRead() && resource.data.entity == staffEntityValue());
       allow create: if isInternalStaff() && staffCanReadDoc(incoming()) && hasValidId(docId) &&
         !('signToken' in incoming()) &&
         isValidBoundedString('code', 64) &&
@@ -938,10 +1051,10 @@ service cloud.firestore {
 
     // Collection: erp_contracts (No public get; paidAmount locked to Accounting/Admin; Party B requires canUserSignSeal)
     match /erp_contracts/{docId} {
-      allow get: if (isInternalStaff() && resource == null) ||
-        (isInternalStaff() && staffCanReadDoc(resource.data)) ||
+      allow get: if (mayRead() && resource == null) ||
+        (mayRead() && staffCanReadDoc(resource.data)) ||
         portalOwns(resource.data);
-      allow list: if isCrossEntityReader() || (isInternalStaff() && resource.data.entity == staffEntityValue());
+      allow list: if isCrossEntityReader() || (mayRead() && resource.data.entity == staffEntityValue());
       allow list: if portalOwns(resource.data);
       allow create: if isInternalStaff() && staffCanReadDoc(incoming()) && hasValidId(docId) &&
         !('signToken' in incoming()) &&
@@ -977,7 +1090,7 @@ service cloud.firestore {
 
     // Collection: erp_annexes
     match /erp_annexes/{docId} {
-      allow read: if isInternalStaff();
+      allow read: if mayRead();
       allow create: if isInternalStaff() && hasValidId(docId) &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('parentContractId', 128);
@@ -998,7 +1111,7 @@ service cloud.firestore {
     }
 
     match /erp_acceptances/{docId} {
-      allow read: if isInternalStaff() || portalOwns(resource.data);
+      allow read: if mayRead() || portalOwns(resource.data);
       allow create: if isInternalStaff() && hasValidId(docId) &&
         isValidBoundedString('code', 64) &&
         isValidNonNegNumber('acceptedValue');
@@ -1011,7 +1124,7 @@ service cloud.firestore {
 
     // Collection: erp_payment_requests
     match /erp_payment_requests/{docId} {
-      allow read: if isInternalStaff();
+      allow read: if mayRead();
       allow create: if isInternalStaff() && hasValidId(docId) &&
         (!('status' in incoming()) ||
           !(incoming().status in ['APPROVED', 'PAID', 'Đã phê duyệt', 'REJECTED'])) &&
@@ -1025,7 +1138,7 @@ service cloud.firestore {
 
     // Collection: erp_liquidations
     match /erp_liquidations/{docId} {
-      allow read: if isInternalStaff();
+      allow read: if mayRead();
       allow create: if isInternalStaff() && hasValidId(docId) &&
         isValidBoundedString('code', 64) &&
         isValidNonNegNumber('totalContractValue') &&
@@ -1042,8 +1155,8 @@ service cloud.firestore {
     // Collection: erp_payments (Confirming cash requires chief accountant / BGĐ / admin)
     // Mã phiếu là id tài liệu, nên không tạo được hai phiếu cùng mã.
     match /erp_payments/{docId} {
-      allow get: if isInternalStaff() && (resource == null || staffCanReadDoc(resource.data));
-      allow list: if isCrossEntityReader() || (isInternalStaff() && resource.data.entity == staffEntityValue());
+      allow get: if mayRead() && (resource == null || staffCanReadDoc(resource.data));
+      allow list: if isCrossEntityReader() || (mayRead() && resource.data.entity == staffEntityValue());
       allow create: if isInternalStaff() && hasValidId(docId) &&
         incoming().receiptCode == docId &&
         isValidBoundedString('receiptCode', 64) &&
@@ -1059,8 +1172,8 @@ service cloud.firestore {
 
     // Collection: erp_assets (No public get; QR verification served via erp_signing_tokens)
     match /erp_assets/{docId} {
-      allow get: if isInternalStaff() && (resource == null || staffCanReadDoc(resource.data));
-      allow list: if isCrossEntityReader() || (isInternalStaff() && resource.data.entity == staffEntityValue());
+      allow get: if mayRead() && (resource == null || staffCanReadDoc(resource.data));
+      allow list: if isCrossEntityReader() || (mayRead() && resource.data.entity == staffEntityValue());
       allow create: if isInternalStaff() && hasValidId(docId) && staffCanReadDoc(incoming()) &&
         !('verifyToken' in incoming()) &&
         isValidBoundedString('code', 64) &&
@@ -1079,7 +1192,7 @@ service cloud.firestore {
 
     // Collection: erp_leads (public quote form for signed-out or signed-in, strict whitelist; staff otherwise)
     match /erp_leads/{docId} {
-      allow read: if isInternalStaff();
+      allow read: if mayRead();
       allow create: if isPublicWebsiteLead(docId) ||
         (isInternalStaff() && hasValidId(docId) &&
           isValidBoundedString('companyName', 300) &&
@@ -1096,7 +1209,7 @@ service cloud.firestore {
 
     // Collection: erp_sales_activities
     match /erp_sales_activities/{docId} {
-      allow read: if isInternalStaff();
+      allow read: if mayRead();
       allow create: if isInternalStaff() && hasValidId(docId) &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('title', 300);
@@ -1108,8 +1221,8 @@ service cloud.firestore {
 
     // Collection: erp_price_policies
     match /erp_price_policies/{docId} {
-      allow get: if isInternalStaff() && (resource == null || staffCanReadDoc(resource.data));
-      allow list: if isCrossEntityReader() || (isInternalStaff() && resource.data.entity == staffEntityValue());
+      allow get: if mayRead() && (resource == null || staffCanReadDoc(resource.data));
+      allow list: if isCrossEntityReader() || (mayRead() && resource.data.entity == staffEntityValue());
       allow create: if (canWritePriceCost() || isDeptHeadOf('PHONG_KINH_DOANH')) && hasValidId(docId) &&
         staffCanReadDoc(incoming()) &&
         (!('costPrice' in incoming()) || canWritePriceCost()) &&
@@ -1127,7 +1240,7 @@ service cloud.firestore {
 
     // Collection: erp_site_surveys
     match /erp_site_surveys/{docId} {
-      allow read: if isInternalStaff();
+      allow read: if mayRead();
       allow create: if isInternalStaff() && hasValidId(docId) &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('customerName', 300);
@@ -1147,8 +1260,8 @@ service cloud.firestore {
     }
 
     match /erp_deployment_handovers/{docId} {
-      allow get: if isInternalStaff() && (resource == null || staffCanReadDoc(resource.data));
-      allow list: if isCrossEntityReader() || (isInternalStaff() && resource.data.entity == staffEntityValue());
+      allow get: if mayRead() && (resource == null || staffCanReadDoc(resource.data));
+      allow list: if isCrossEntityReader() || (mayRead() && resource.data.entity == staffEntityValue());
       allow create: if isInternalStaff() && hasValidId(docId) && staffCanReadDoc(incoming()) && bomCostOk() &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('customerName', 300);
@@ -1161,7 +1274,7 @@ service cloud.firestore {
 
     // Collection: erp_customer_care
     match /erp_customer_care/{docId} {
-      allow read: if isInternalStaff();
+      allow read: if mayRead();
       allow create: if isInternalStaff() && hasValidId(docId) &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('customerName', 300);
@@ -1173,7 +1286,7 @@ service cloud.firestore {
 
     // Collection: erp_sales_targets
     match /erp_sales_targets/{docId} {
-      allow read: if isInternalStaff();
+      allow read: if mayRead();
       allow create: if isInternalStaff() && hasValidId(docId) &&
         isValidBoundedString('periodLabel', 100) &&
         isValidNonNegNumber('targetRevenue');
@@ -1185,24 +1298,21 @@ service cloud.firestore {
 
     // Collection: erp_commissions
     match /erp_commissions/{docId} {
-      allow get: if isAdmin() || (isInternalStaff() && resource == null);
-      allow get: if exists(/databases/$(database)/documents/erp_users/$(request.auth.uid)) &&
-        get(/databases/$(database)/documents/erp_users/$(request.auth.uid)).data.entity == resource.data.entity &&
+      allow get: if (!uidProfileInactive() && isAdmin()) || (hasUidProfile() && profileIsActive(uidProfile()) && resource == null);
+      allow get: if hasUidProfile() && profileIsActive(uidProfile()) &&
+        uidProfile().get('entity', '') == resource.data.entity &&
         (
-          get(/databases/$(database)/documents/erp_users/$(request.auth.uid)).data.departmentCode == 'PHONG_KINH_DOANH' &&
-            get(/databases/$(database)/documents/erp_users/$(request.auth.uid)).data.role == 'DEPT_HEAD' ||
-          get(/databases/$(database)/documents/erp_users/$(request.auth.uid)).data.departmentCode == 'PHONG_TAI_CHINH_KE_TOAN' ||
-          get(/databases/$(database)/documents/erp_users/$(request.auth.uid)).data.departmentCode == 'BAN_TONG_GIAM_DOC'
+          uidProfile().get('departmentCode', '') == 'PHONG_KINH_DOANH' && uidProfile().get('role', '') == 'DEPT_HEAD' ||
+          uidProfile().get('departmentCode', '') == 'PHONG_TAI_CHINH_KE_TOAN' ||
+          uidProfile().get('departmentCode', '') == 'BAN_TONG_GIAM_DOC'
         );
-      allow get: if request.auth != null && request.auth.token.email is string &&
-        exists(/databases/$(database)/documents/erp_user_by_email/$(request.auth.token.email.lower())) &&
-        resource.data.beneficiaryUid == get(/databases/$(database)/documents/erp_user_by_email/$(request.auth.token.email.lower())).data.profileId;
-      allow get: if request.auth != null && resource.data.beneficiaryUid == request.auth.uid;
-      allow list: if canReadAllCommissions() && (isCrossEntityReader() || resource.data.entity == staffEntityValue());
-      allow list: if request.auth != null && resource.data.beneficiaryUid == request.auth.uid;
-      allow list: if request.auth != null && request.auth.token.email is string &&
-        exists(/databases/$(database)/documents/erp_user_by_email/$(request.auth.token.email.lower())) &&
-        resource.data.beneficiaryUid == get(/databases/$(database)/documents/erp_user_by_email/$(request.auth.token.email.lower())).data.profileId;
+      allow get: if hasLinkedProfile() && profileIsActive(linkedProfile()) &&
+        resource.data.beneficiaryUid == linkedProfileId();
+      allow get: if hasUidProfile() && profileIsActive(uidProfile()) && resource.data.beneficiaryUid == request.auth.uid;
+      allow list: if !uidProfileInactive() && canReadAllCommissions() && (isCrossEntityReader() || resource.data.entity == staffEntityValue());
+      allow list: if hasUidProfile() && profileIsActive(uidProfile()) && resource.data.beneficiaryUid == request.auth.uid;
+      allow list: if hasLinkedProfile() && profileIsActive(linkedProfile()) &&
+        resource.data.beneficiaryUid == linkedProfileId();
       allow create: if canWriteFinanceLedger() && hasValidId(docId) && staffCanReadDoc(incoming()) &&
         isValidBoundedString('code', 64) &&
         isValidNonNegNumber('commissionAmount');
@@ -1216,7 +1326,7 @@ service cloud.firestore {
 
     // Collection: erp_maintenance_schedules
     match /erp_maintenance_schedules/{docId} {
-      allow read: if isInternalStaff();
+      allow read: if mayRead();
       allow create: if isInternalStaff() && hasValidId(docId) &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('customerName', 300);
@@ -1227,8 +1337,15 @@ service cloud.firestore {
     }
 
     // Collection: erp_audit_logs (append-only; actor and time come from Auth, not the form)
+    // Đọc: admin / Ban TGĐ / nhân sự trong đúng pháp nhân, hoặc chính actorUid.
     match /erp_audit_logs/{docId} {
-      allow read: if isInternalStaff();
+      allow get: if mayRead() && (resource == null ||
+        ownsAuditLog(resource.data) ||
+        (securityLogReader() && (isCrossEntityReader() || sameLegalEntity(resource.data))));
+      allow list: if mayRead() && (
+        resource.data.actorUid == request.auth.uid ||
+        (securityLogReader() && (isCrossEntityReader() || resource.data.entity == staffEntityValue()))
+      );
       allow create: if isInternalStaff() && hasValidId(docId) &&
         incoming().actorUid == request.auth.uid &&
         incoming().createdAt == request.time &&
@@ -1240,8 +1357,8 @@ service cloud.firestore {
 
     // Collection: erp_employees
     match /erp_employees/{docId} {
-      allow get: if canReadPayroll() && (resource == null || staffCanReadDoc(resource.data));
-      allow list: if canReadPayroll() && (isCrossEntityReader() || resource.data.entity == staffEntityValue());
+      allow get: if !uidProfileInactive() && canReadPayroll() && (resource == null || staffCanReadDoc(resource.data));
+      allow list: if !uidProfileInactive() && canReadPayroll() && (isCrossEntityReader() || resource.data.entity == staffEntityValue());
       allow create: if canReadPayroll() && hasValidId(docId) && staffCanReadDoc(incoming()) &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('fullName', 200) &&
@@ -1256,8 +1373,8 @@ service cloud.firestore {
 
     // Collection: erp_projects
     match /erp_projects/{docId} {
-      allow get: if isInternalStaff() && (resource == null || staffCanReadDoc(resource.data));
-      allow list: if isCrossEntityReader() || (isInternalStaff() && resource.data.entity == staffEntityValue());
+      allow get: if mayRead() && (resource == null || staffCanReadDoc(resource.data));
+      allow list: if isCrossEntityReader() || (mayRead() && resource.data.entity == staffEntityValue());
       allow create: if isInternalStaff() && hasValidId(docId) && staffCanReadDoc(incoming()) &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('name', 300) &&
@@ -1272,8 +1389,8 @@ service cloud.firestore {
 
     // Collection: erp_inventory
     match /erp_inventory/{docId} {
-      allow get: if isInternalStaff() && (resource == null || staffCanReadDoc(resource.data));
-      allow list: if isCrossEntityReader() || (isInternalStaff() && resource.data.entity == staffEntityValue());
+      allow get: if mayRead() && (resource == null || staffCanReadDoc(resource.data));
+      allow list: if isCrossEntityReader() || (mayRead() && resource.data.entity == staffEntityValue());
       allow create: if canWriteInventory() && hasValidId(docId) && staffCanReadDoc(incoming()) &&
         isValidBoundedString('sku', 64) &&
         isValidBoundedString('name', 300) &&
@@ -1290,8 +1407,8 @@ service cloud.firestore {
 
     // Collection: erp_warranty_tickets
     match /erp_warranty_tickets/{docId} {
-      allow get: if (isInternalStaff() && (resource == null || staffCanReadDoc(resource.data))) || portalOwns(resource.data);
-      allow list: if isCrossEntityReader() || (isInternalStaff() && resource.data.entity == staffEntityValue());
+      allow get: if (mayRead() && (resource == null || staffCanReadDoc(resource.data))) || portalOwns(resource.data);
+      allow list: if isCrossEntityReader() || (mayRead() && resource.data.entity == staffEntityValue());
       allow list: if portalOwns(resource.data);
       allow create: if isInternalStaff() && hasValidId(docId) &&
         isValidBoundedString('ticketCode', 64) &&
@@ -1307,8 +1424,8 @@ service cloud.firestore {
 
     // Collection: erp_finance_entries
     match /erp_finance_entries/{docId} {
-      allow get: if isInternalStaff() && (resource == null || staffCanReadDoc(resource.data));
-      allow list: if isCrossEntityReader() || (isInternalStaff() && resource.data.entity == staffEntityValue());
+      allow get: if mayRead() && (resource == null || staffCanReadDoc(resource.data));
+      allow list: if isCrossEntityReader() || (mayRead() && resource.data.entity == staffEntityValue());
       allow create: if canWriteFinanceLedger() && hasValidId(docId) && staffCanReadDoc(incoming()) &&
         isValidBoundedString('entryCode', 64) &&
         isValidNonNegNumber('amount') &&
@@ -1327,8 +1444,17 @@ service cloud.firestore {
     }
 
     // Collection: erp_approvals (staff submit; only approvers change the decision)
+    // Đọc: người trình / người tạo, hoặc hàng duyệt (trưởng phòng, tài chính, BGĐ, admin) cùng pháp nhân.
+    // Liên pháp nhân chỉ admin / BGĐ / hồ sơ entity ALL. Thiếu entity khi get = MIG.
     match /erp_approvals/{docId} {
-      allow read: if isInternalStaff();
+      allow get: if mayRead() && (resource == null ||
+        isApprovalParty(resource.data) ||
+        (approvalQueueReader() && (isCrossEntityReader() || sameLegalEntity(resource.data))));
+      allow list: if mayRead() && (
+        resource.data.requesterUid == request.auth.uid ||
+        (hasLinkedProfile() && resource.data.requesterUid == linkedProfileId()) ||
+        (approvalQueueReader() && (isCrossEntityReader() || resource.data.entity == staffEntityValue()))
+      );
       allow create: if isInternalStaff() && hasValidId(docId) &&
         isValidBoundedString('title', 300) &&
         incoming().status == 'Chờ phê duyệt';
@@ -1342,8 +1468,8 @@ service cloud.firestore {
 
     // Collection: erp_cms_posts (Kinh doanh / Ban TGĐ / admin write; public reads published only)
     match /erp_cms_posts/{docId} {
-      allow get: if cmsIsPublished(resource.data) || isInternalStaff();
-      allow list: if cmsIsPublished(resource.data) || isInternalStaff();
+      allow get: if cmsIsPublished(resource.data) || mayRead();
+      allow list: if cmsIsPublished(resource.data) || mayRead();
       allow create: if canWriteCms() && hasValidId(docId) &&
         isValidBoundedString('title', 300) &&
         isValidBoundedString('status', 64) &&
@@ -1362,8 +1488,8 @@ service cloud.firestore {
     }
 
     match /erp_ecn/{docId} {
-      allow get: if isInternalStaff() && (resource == null || staffCanReadDoc(resource.data));
-      allow list: if isCrossEntityReader() || (isInternalStaff() && resource.data.entity == staffEntityValue());
+      allow get: if mayRead() && (resource == null || staffCanReadDoc(resource.data));
+      allow list: if isCrossEntityReader() || (mayRead() && resource.data.entity == staffEntityValue());
       allow create: if qualityCreateOk(docId) && incoming().status == 'DRAFT' &&
         isValidBoundedString('code', 64) && isValidBoundedString('title', 300) && isValidBoundedString('description', 4000);
       allow update: if isInternalStaff() && hasValidId(docId) && idUnchanged() && historyOk() &&
@@ -1386,8 +1512,8 @@ service cloud.firestore {
     }
 
     match /erp_ncr/{docId} {
-      allow get: if isInternalStaff() && (resource == null || staffCanReadDoc(resource.data));
-      allow list: if isCrossEntityReader() || (isInternalStaff() && resource.data.entity == staffEntityValue());
+      allow get: if mayRead() && (resource == null || staffCanReadDoc(resource.data));
+      allow list: if isCrossEntityReader() || (mayRead() && resource.data.entity == staffEntityValue());
       allow create: if qualityCreateOk(docId) && incoming().status == 'OPEN' &&
         isValidBoundedString('code', 64) && isValidBoundedString('title', 300);
       allow update: if isInternalStaff() && hasValidId(docId) && idUnchanged() && historyOk() &&
@@ -1408,8 +1534,8 @@ service cloud.firestore {
     }
 
     match /erp_scan_events/{docId} {
-      allow get: if isInternalStaff() && (resource == null || staffCanReadDoc(resource.data));
-      allow list: if isCrossEntityReader() || (isInternalStaff() && resource.data.entity == staffEntityValue());
+      allow get: if mayRead() && (resource == null || staffCanReadDoc(resource.data));
+      allow list: if isCrossEntityReader() || (mayRead() && resource.data.entity == staffEntityValue());
       allow create: if qualityCreateOk(docId) && incoming().status == 'PENDING_CONFIRM' &&
         isValidBoundedString('code', 64) && isValidBoundedString('stepName', 200);
       allow update: if isInternalStaff() && hasValidId(docId) && idUnchanged() && historyOk() &&
@@ -1430,7 +1556,7 @@ service cloud.firestore {
 
     // Góp ý & Hỗ trợ. Vendor = claim support/SUPPORT, admin, hoặc hai tài khoản vận hành.
     match /support_counters/{docId} {
-      allow read: if isSignedIn() && docId == 'tickets';
+      allow read: if isSignedIn() && !uidProfileInactive() && docId == 'tickets';
       allow create: if isSignedIn() && docId == 'tickets' &&
         incoming().keys().hasOnly(['value']) &&
         incoming().value is int &&
@@ -1457,12 +1583,13 @@ service cloud.firestore {
       allow delete: if isAdmin();
 
       match /messages/{messageId} {
-        allow read: if isSupportVendor() ||
+        allow read: if !uidProfileInactive() && (
+          isSupportVendor() ||
           (isSignedIn() && resource.data.internal == false && (
             resource.data.reporterUid == request.auth.uid ||
             isExecutiveReader() ||
             (headDepartment() != '' && resource.data.departmentCode == headDepartment())
-          ));
+          )));
         allow create: if isSignedIn() &&
           incoming().id == messageId &&
           incoming().ticketId == docId &&
@@ -1487,7 +1614,7 @@ service cloud.firestore {
       }
 
       match /internal_notes/{noteId} {
-        allow read: if isSupportVendor();
+        allow read: if !uidProfileInactive() && isSupportVendor();
         allow create: if isSupportVendor() &&
           incoming().id == noteId &&
           incoming().ticketId == docId &&

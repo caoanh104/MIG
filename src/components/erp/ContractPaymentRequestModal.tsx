@@ -137,6 +137,8 @@ export const ContractPaymentRequestModal: React.FC<ContractPaymentRequestModalPr
           title: `Trình duyệt đề nghị thanh toán ${newPR.code} — ${contract.partnerName}`,
           dept: currentUser?.departmentName || 'Phòng Kinh doanh',
           requester: currentUser?.fullName || 'Kinh doanh MIG',
+          requesterUid: currentUser?.id,
+          entity: contract.entity,
           sourceType: 'payment_request',
           sourceId: `${contract.id}/${newPR.id}`,
           moduleCode: 'KD06'

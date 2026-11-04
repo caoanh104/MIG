@@ -252,6 +252,8 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
       title: `Trình duyệt báo giá ${newQuote.code} — ${newQuote.customerName}`,
       dept: currentUser?.departmentName || 'Phòng Kinh doanh',
       requester: currentUser?.fullName || 'Kinh doanh MIG',
+      requesterUid: currentUser?.id,
+      entity,
       status: 'Chờ phê duyệt',
       createdAt: new Date().toLocaleDateString('vi-VN'),
       sourceType: 'erp_quotes',
@@ -313,6 +315,8 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
         title: `Trình duyệt hợp đồng ${newContract.code} — ${newContract.partnerName}`,
         dept: currentUser?.departmentName || 'Phòng Kinh doanh',
         requester: currentUser?.fullName || 'Kinh doanh MIG',
+        requesterUid: currentUser?.id,
+        entity,
         sourceType: 'erp_contracts',
         sourceId: newContract.id,
         moduleCode: 'KD06'
