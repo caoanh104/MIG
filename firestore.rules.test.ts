@@ -2165,6 +2165,19 @@ async function main() {
     })
   );
 
+  // QA adversarial: dynamic threshold must permit a 150M NEW order to route to the board
+  // after the entity setting is lowered to 100M (UI routeForAmount already does).
+  await expectAllow(
+    'NEW 150M order must route to board when MIG threshold was lowered to 100M',
+    setDoc(doc(staff, 'erp_approvals', 'apr-board-after-lowered'), {
+      ...lowFeas,
+      id: 'apr-board-after-lowered',
+      amountVnd: 150000000,
+      orderType: 'SAN_PHAM_MOI',
+      routeTo: 'BAN_TONG_GIAM_DOC',
+    })
+  );
+
   await expectDeny(
     'sales create rejects a title over 300 characters',
     setDoc(doc(staff, 'erp_approvals', 'apr-long-title'), {
