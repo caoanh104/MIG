@@ -47,6 +47,16 @@ jobs:
         run: bun run test:rules
         env:
           CI: 'true'
+      - name: Extended MIG QA authorization probes (emulator)
+        if: always()
+        run: bunx firebase emulators:exec --only firestore --project demo-mig-rules "bunx tsx docs/qa/tests/mig125-firestore-audit.test.ts"
+      - name: Upload QA rule probe results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mig-qa-rule-probes
+          path: qa-test-results/mig125-rule-probes.json
+          if-no-files-found: warn
       - name: Verify committed lockfile remains synchronized
         if: always()
         run: |
