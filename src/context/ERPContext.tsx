@@ -889,15 +889,19 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return portalAccount;
     }
 
-    if (existing.status === 'LOCKED') {
-      throw new Error('Tài khoản này đã bị khóa quyền đăng nhập!');
+    if (existing.status === 'LOCKED' || existing.status === 'DELETED') {
+      throw new Error('Tài khoản này đã bị tạm khóa hoặc ngừng sử dụng.');
     }
 
     const authEmail = existing.email;
 
     try {
       await signInWithEmailPassword(authEmail, pass);
-    } catch {
+    } catch (error) {
+      const code = (error as { code?: string }).code || '';
+      if (code.includes('user-disabled')) {
+        throw new Error('Tài khoản này đang bị tạm khóa. Liên hệ quản trị viên MIG để mở khóa.');
+      }
       recordFailedLoginAttempt();
       throw new Error(
         'Thông tin xác thực Firebase Auth (Email / Mật khẩu) không chính xác! Tài khoản chỉ do Quản trị viên cấp phát — vui lòng dùng chức năng Quên mật khẩu nếu cần đặt lại.'
@@ -971,9 +975,9 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       );
     }
 
-    if (matched.status === 'LOCKED') {
+    if (matched.status === 'LOCKED' || matched.status === 'DELETED') {
       await signOutFirebase().catch(() => {});
-      throw new Error('Tài khoản này đã bị khóa quyền đăng nhập!');
+      throw new Error('Tài khoản này đã bị tạm khóa hoặc ngừng sử dụng.');
     }
 
     resetBruteForceCounter();

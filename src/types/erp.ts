@@ -924,7 +924,7 @@ export interface ERPUserAccount {
   departmentName: string;
   role: ERPUserRole;
   entity: 'ALL' | 'MIG' | 'MVN' | 'MSG';
-  status: 'ACTIVE' | 'PENDING' | 'LOCKED';
+  status: 'ACTIVE' | 'PENDING' | 'LOCKED' | 'DELETED';
   customSubsystems?: string[];
   avatarUrl?: string;
   lastLoginAt?: string;

@@ -34,8 +34,17 @@ service cloud.firestore {
       return authEmail().lower();
     }
 
+    function profileIsActive(data) {
+      return data.get('status', 'ACTIVE') == 'ACTIVE';
+    }
+
+    function staffProfileBlocked() {
+      return (hasUidProfile() && !profileIsActive(uidProfile())) ||
+        (hasLinkedProfile() && !profileIsActive(linkedProfile()));
+    }
+
     function isInternalStaff() {
-      return isAdmin() || hasLinkedProfile() || hasUidProfile();
+      return !staffProfileBlocked() && (isAdmin() || hasLinkedProfile() || hasUidProfile());
     }
 
     function portalOwns(data) {
