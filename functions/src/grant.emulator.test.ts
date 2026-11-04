@@ -82,13 +82,13 @@ async function user(uid: string, email: string, claims: Record<string, unknown>,
   if (Object.keys(claims).length) await auth.setCustomUserClaims(uid, claims);
 }
 
-async function ticket(id: string, reporterUid: string, assigneeUid = '') {
+async function ticket(id: string, reporterUid: string, assigneeUid = '', status = 'NEW') {
   await db.collection('support_tickets').doc(id).set({
     id,
     code: id,
     reporterUid,
     assigneeUid,
-    status: 'NEW',
+    status,
   });
 }
 
@@ -182,6 +182,49 @@ async function main() {
   await ticket('GY-1006', 'customer-1');
   const noProfile = await callGrant(await idToken('customer-1'), { ticketId: 'GY-1006', files: [] });
   assert.equal(noProfile.status, 200, JSON.stringify(noProfile.body));
+
+  await user('indexed-locked', 'indexed.locked@qa.invalid', {});
+  await db.collection('erp_user_by_email').doc('indexed.locked@qa.invalid').set({
+    profileId: 'usr-mvn-locked',
+    email: 'indexed.locked@qa.invalid',
+  });
+  await db.collection('erp_users').doc('usr-mvn-locked').set({
+    id: 'usr-mvn-locked',
+    email: 'indexed.locked@qa.invalid',
+    status: 'LOCKED',
+    accountKind: 'STAFF',
+    role: 'STAFF',
+  });
+  await ticket('GY-1007', 'indexed-locked');
+  const indexedLocked = await callGrant(await idToken('indexed-locked'), { ticketId: 'GY-1007', files: [] });
+  assertError(indexedLocked, 'PERMISSION_DENIED', /khóa hoặc chưa được kích hoạt/);
+
+  await user('indexed-active', 'indexed.active@qa.invalid', {});
+  await db.collection('erp_user_by_email').doc('indexed.active@qa.invalid').set({
+    profileId: 'usr-mvn-active',
+    email: 'indexed.active@qa.invalid',
+  });
+  await db.collection('erp_users').doc('usr-mvn-active').set({
+    id: 'usr-mvn-active',
+    email: 'indexed.active@qa.invalid',
+    status: 'ACTIVE',
+    accountKind: 'STAFF',
+    role: 'STAFF',
+  });
+  await ticket('GY-1008', 'indexed-active');
+  const indexedActive = await callGrant(await idToken('indexed-active'), { ticketId: 'GY-1008', files: [] });
+  assert.equal(indexedActive.status, 200, JSON.stringify(indexedActive.body));
+  assert.equal((await auth.getUser('indexed-active')).customClaims?.migUploadTicket, 'GY-1008');
+
+  await user('closed-reporter', 'closed.reporter@qa.invalid', {});
+  await profile('closed-reporter', 'ACTIVE');
+  await ticket('GY-1009', 'closed-reporter', '', 'CLOSED');
+  const closedReporter = await callGrant(await idToken('closed-reporter'), { ticketId: 'GY-1009', files: [] });
+  assertError(closedReporter, 'PERMISSION_DENIED', /đã đóng/);
+
+  const closedAdmin = await callGrant(await idToken('admin-1'), { ticketId: 'GY-1009', files: [] });
+  assert.equal(closedAdmin.status, 200, JSON.stringify(closedAdmin.body));
+  assert.equal((await auth.getUser('admin-1')).customClaims?.migUploadTicket, 'GY-1009');
 
   console.log('grant.emulator.test.ts: passed');
 }

@@ -25,6 +25,9 @@ const TICKET_ID = /^GY-[0-9]{4,8}$/;
 const BLOCKED_PROFILE = new Set(['LOCKED', 'DELETED', 'PENDING']);
 const OPERATOR_EMAILS = new Set(['admin@mig.com.vn', 'caoanh104@gmail.com']);
 
+export const UPLOAD_GRANT_SERVICE_ACCOUNT =
+  'mig-upload-grant@leafy-summer-428518-c1.iam.gserviceaccount.com';
+
 export type GrantCode =
   | 'unauthenticated'
   | 'permission-denied'
@@ -55,6 +58,7 @@ export interface UploadGrantInput {
   ticketId: string;
   reporterUid: string;
   assigneeUid: string;
+  ticketStatus: string;
   files: UploadFileIntent[];
   nowMs: number;
 }
@@ -70,6 +74,27 @@ export function fileIntentIssue(file: UploadFileIntent): string | null {
     return 'Tệp vượt quá 100 MB hoặc đang trống.';
   }
   return null;
+}
+
+export interface StaffProfileDoc {
+  exists: boolean;
+  accountKind?: string;
+  status?: string;
+}
+
+/** uid doc trước. Hồ sơ khách hoặc không có bản ghi thì theo erp_user_by_email.profileId. */
+export function resolvedStaffStatus(uidDoc: StaffProfileDoc, indexedDoc: StaffProfileDoc | null): string | null {
+  if (uidDoc.exists && uidDoc.accountKind !== 'CUSTOMER') {
+    return uidDoc.status ?? '';
+  }
+  if (!indexedDoc?.exists || indexedDoc.accountKind === 'CUSTOMER') return null;
+  return indexedDoc.status ?? '';
+}
+
+/** Phiếu đóng trong mã nguồn: CLOSED và các tên cũ cùng nghĩa. */
+export function isClosedSupportTicket(status: string): boolean {
+  const key = status.trim().toLowerCase();
+  return key === 'closed' || key === 'da-dong' || key === 'đã đóng';
 }
 
 export function isSupportOperator(input: {
@@ -115,16 +140,20 @@ export function decideSupportUploadGrant(input: UploadGrantInput): GrantDecision
   if (!input.ticketExists) {
     return deny('not-found', 'Không thấy phiếu. Hãy tạo phiếu trước khi tải tệp.');
   }
+  const operator = isSupportOperator({
+    adminClaim: input.adminClaim,
+    supportClaim: input.supportClaim,
+    tokenRole: input.tokenRole,
+    email: input.email,
+    emailVerified: input.emailVerified,
+  });
+  if (isClosedSupportTicket(input.ticketStatus || '') && !operator) {
+    return deny('permission-denied', 'Phiếu đã đóng. Chỉ đội hỗ trợ mới đính kèm thêm tệp.');
+  }
   const allowed =
     input.reporterUid === input.uid ||
     (input.assigneeUid !== '' && input.assigneeUid === input.uid) ||
-    isSupportOperator({
-      adminClaim: input.adminClaim,
-      supportClaim: input.supportClaim,
-      tokenRole: input.tokenRole,
-      email: input.email,
-      emailVerified: input.emailVerified,
-    });
+    operator;
   if (!allowed) {
     return deny('permission-denied', 'Bạn không được đính kèm tệp vào phiếu này.');
   }

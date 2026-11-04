@@ -9,11 +9,13 @@
  */
 import { initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
-import { getFirestore } from 'firebase-admin/firestore';
+import { getFirestore, type DocumentSnapshot } from 'firebase-admin/firestore';
 import { HttpsError, onCall } from 'firebase-functions/v2/https';
 import {
   decideSupportUploadGrant,
   mergeUploadGrant,
+  resolvedStaffStatus,
+  UPLOAD_GRANT_SERVICE_ACCOUNT,
   type GrantCode,
   type UploadFileIntent,
 } from './uploadGrant';
@@ -25,6 +27,31 @@ const REGION = 'asia-southeast1';
 
 function db() {
   return getFirestore(DATABASE_ID);
+}
+
+function staffDoc(snap: DocumentSnapshot) {
+  if (!snap.exists) return { exists: false };
+  const kind = snap.get('accountKind');
+  const status = snap.get('status');
+  return {
+    exists: true,
+    accountKind: typeof kind === 'string' ? kind : undefined,
+    status: typeof status === 'string' ? status : undefined,
+  };
+}
+
+async function resolveProfileStatus(uid: string, email: string): Promise<string | null> {
+  const uidSnap = await db().collection('erp_users').doc(uid).get();
+  const uidDoc = staffDoc(uidSnap);
+  if (uidDoc.exists && uidDoc.accountKind !== 'CUSTOMER') {
+    return resolvedStaffStatus(uidDoc, null);
+  }
+  if (!email.includes('@')) return resolvedStaffStatus(uidDoc, null);
+  const index = await db().collection('erp_user_by_email').doc(email).get();
+  const profileId = index.exists && typeof index.get('profileId') === 'string' ? String(index.get('profileId')) : '';
+  if (!profileId || profileId === uid) return resolvedStaffStatus(uidDoc, null);
+  const indexed = await db().collection('erp_users').doc(profileId).get();
+  return resolvedStaffStatus(uidDoc, staffDoc(indexed));
 }
 
 function asFiles(value: unknown): UploadFileIntent[] {
@@ -42,7 +69,10 @@ function asFiles(value: unknown): UploadFileIntent[] {
   });
 }
 
-export const grantSupportUpload = onCall({ region: REGION }, async (request) => {
+export const grantSupportUpload = onCall({
+  region: REGION,
+  serviceAccount: UPLOAD_GRANT_SERVICE_ACCOUNT,
+}, async (request) => {
   if (!request.auth?.uid) {
     throw new HttpsError('unauthenticated', 'Cần đăng nhập trước khi đính kèm tệp.');
   }
@@ -54,10 +84,7 @@ export const grantSupportUpload = onCall({ region: REGION }, async (request) => 
   const ticketIdOk = /^GY-[0-9]{4,8}$/.test(ticketId);
 
   const ticketSnap = ticketIdOk ? await db().collection('support_tickets').doc(ticketId).get() : null;
-  const profileSnap = await db().collection('erp_users').doc(uid).get();
-  const profileStatus = profileSnap.exists
-    ? (typeof profileSnap.get('status') === 'string' ? String(profileSnap.get('status')) : '')
-    : null;
+  const profileStatus = await resolveProfileStatus(uid, email);
   const decision = decideSupportUploadGrant({
     signedIn: true,
     emailVerified: token.email_verified === true,
@@ -72,6 +99,7 @@ export const grantSupportUpload = onCall({ region: REGION }, async (request) => 
     ticketId,
     reporterUid: ticketSnap?.exists ? String(ticketSnap.get('reporterUid') || '') : '',
     assigneeUid: ticketSnap?.exists ? String(ticketSnap.get('assigneeUid') || '') : '',
+    ticketStatus: ticketSnap?.exists ? String(ticketSnap.get('status') || '') : '',
     files,
     nowMs: Date.now(),
   });

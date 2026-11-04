@@ -3,7 +3,9 @@ import {
   GRANT_TTL_MS,
   decideSupportUploadGrant,
   fileIntentIssue,
+  isClosedSupportTicket,
   mergeUploadGrant,
+  resolvedStaffStatus,
   type UploadGrantInput,
 } from './uploadGrant';
 
@@ -23,8 +25,9 @@ function input(overrides: Partial<UploadGrantInput> = {}): UploadGrantInput {
     ticketExists: true,
     ticketId: 'GY-0042',
     reporterUid: 'staff-1',
-    assigneeUid: '',
-    files: [{ leaf: 'file12345678', contentType: 'image/png', size: 1200 }],
+  assigneeUid: '',
+  ticketStatus: 'NEW',
+  files: [{ leaf: 'file12345678', contentType: 'image/png', size: 1200 }],
     nowMs: NOW,
     ...overrides,
   };
@@ -82,6 +85,12 @@ deny({ files: [{ leaf: 'file12345678', contentType: 'text/plain', size: 10 }] },
 deny({ files: [{ leaf: 'file12345678', contentType: 'image/png', size: 0 }] }, 'invalid-argument', '100 MB');
 deny({ files: [{ leaf: 'file12345678', contentType: 'image/png', size: 100 * 1024 * 1024 }] }, 'invalid-argument', '100 MB');
 deny({ ticketExists: false }, 'not-found', 'Không thấy phiếu');
+deny({ ticketStatus: 'CLOSED' }, 'permission-denied', 'đã đóng');
+deny({ ticketStatus: 'đã đóng' }, 'permission-denied', 'đã đóng');
+deny({ ticketStatus: 'da-dong', assigneeUid: 'staff-1' }, 'permission-denied', 'đã đóng');
+allow({ ticketStatus: 'CLOSED', reporterUid: 'someone', adminClaim: true, uid: 'boss-1' });
+allow({ ticketStatus: 'CLOSED', reporterUid: 'someone', supportClaim: true, uid: 'support-1' });
+allow({ ticketStatus: 'REOPENED' });
 deny({ reporterUid: 'other', assigneeUid: '', uid: 'stranger' }, 'permission-denied', 'không được');
 deny({ reporterUid: 'other', assigneeUid: '', tokenRole: 'DEPT_HEAD', uid: 'head-1' }, 'permission-denied', 'không được');
 deny({
@@ -90,6 +99,16 @@ deny({
   emailVerified: false,
   uid: 'ops-3',
 }, 'permission-denied', 'xác minh');
+
+assert.equal(isClosedSupportTicket('CLOSED'), true);
+assert.equal(isClosedSupportTicket(' closed '), true);
+assert.equal(isClosedSupportTicket('WAITING_CONFIRM'), false);
+assert.equal(isClosedSupportTicket('REOPENED'), false);
+assert.equal(resolvedStaffStatus({ exists: true, accountKind: 'STAFF', status: 'LOCKED' }, { exists: true, status: 'ACTIVE' }), 'LOCKED');
+assert.equal(resolvedStaffStatus({ exists: false }, { exists: true, accountKind: 'STAFF', status: 'PENDING' }), 'PENDING');
+assert.equal(resolvedStaffStatus({ exists: true, accountKind: 'CUSTOMER', status: 'ACTIVE' }, { exists: true, accountKind: 'STAFF', status: 'DELETED' }), 'DELETED');
+assert.equal(resolvedStaffStatus({ exists: false }, null), null);
+assert.equal(resolvedStaffStatus({ exists: true, accountKind: 'STAFF' }, null), '');
 
 assert.equal(fileIntentIssue({ leaf: 'okfile123', contentType: 'video/quicktime', size: 5 }), null);
 assert.match(fileIntentIssue({ leaf: '../secret', contentType: 'image/png', size: 5 }) || '', /Tên tệp/);
