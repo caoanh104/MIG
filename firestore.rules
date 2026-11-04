@@ -809,11 +809,13 @@ service cloud.firestore {
     // Any eligible confirmation token may add claimLive -> uid exists (1).
     // Total <= 7. UID-backed staff use fewer. Admin branch short-circuits actor.
     function paymentCanConfirmWithActor(admin, actor) {
+      // Auth claims may remain valid after demotion/revocation; use only the
+      // currently persisted ACTIVE staff profile (UID or verified email-link).
+      // Dedicated cash grants must also be present in erp_users, not only JWT.
+      // Avoid a second profile/claimLive lookup: legacy path stays <=6.
       return admin || cashProfile(actor) ||
-        (((request.auth.token.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC') ||
-          (request.auth.token.get('financeDuty', '') == 'KE_TOAN_TRUONG') ||
-          (request.auth.token.get('canConfirmAccountingCash', false) == true)) &&
-          claimLive());
+        (actor.keys().size() > 0 && profileIsActive(actor) &&
+          actor.get('canConfirmAccountingCash', false) == true);
     }
 
     function paymentCreateAllowed(data) {
@@ -1329,6 +1331,7 @@ service cloud.firestore {
         fieldLocked('customSubsystems') &&
         fieldLocked('canSignSeal') &&
         fieldLocked('financeDuty') &&
+        fieldLocked('canConfirmAccountingCash') &&
         fieldLocked('email') &&
         fieldLocked('mustChangePassword');
     }
