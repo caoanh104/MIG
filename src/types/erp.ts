@@ -924,6 +924,7 @@ export interface ERPUserAccount {
   alternateEmails?: string[];
   fullName: string;
   title: string;
+  phone?: string;
   departmentCode: ERPDepartmentCode;
   departmentName: string;
   role: ERPUserRole;
@@ -937,6 +938,8 @@ export interface ERPUserAccount {
   loginCount?: number;
   notes?: string;
   accountKind?: 'STAFF' | 'CUSTOMER';
+  /** true: chặn ứng dụng cho đến khi nhân sự tự đổi mật khẩu và tắt cờ này. */
+  mustChangePassword?: boolean;
   updatedAt: string;
 }
 

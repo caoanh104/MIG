@@ -9,6 +9,7 @@ import { SerialTraceModal } from './components/modals/SerialTraceModal';
 import { QuoteRequestModal } from './components/modals/QuoteRequestModal';
 import { ERPProvider, useERP } from './context/ERPContext';
 import { GoogleLoginModal } from './components/erp/GoogleLoginModal';
+import { MustChangePasswordScreen } from './components/erp/MustChangePasswordScreen';
 import { SupportDesk } from './components/support/SupportDesk';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { setSupportRouteContext } from './support/routeContext';
@@ -148,6 +149,8 @@ function AppContent() {
   // 1. Public Online 2-Party Signing Portal
   if (activeSigningTarget) {
     return (
+      <>
+      <MustChangePasswordScreen />
       <Suspense fallback={<LoadingPanel />}>
       <ErrorBoundary title="Không mở được cổng ký số">
       <OnlineSigningPortal
@@ -165,12 +168,15 @@ function AppContent() {
       />
       </ErrorBoundary>
       </Suspense>
+      </>
     );
   }
 
   // 2. Public QR Asset Verification Portal
   if (activeAssetVerifyId) {
     return (
+      <>
+      <MustChangePasswordScreen />
       <Suspense fallback={<LoadingPanel />}>
       <ErrorBoundary title="Không mở được trang quét mã tài sản">
       <AssetQRVerificationPortal
@@ -181,11 +187,13 @@ function AppContent() {
       />
       </ErrorBoundary>
       </Suspense>
+      </>
     );
   }
 
   return (
     <div className="min-h-screen bg-slate-100 text-slate-900 flex flex-col font-sans selection:bg-blue-600 selection:text-white">
+      <MustChangePasswordScreen />
       {/* Toast Notification */}
       {toastMessage && (
         <div className="fixed bottom-6 right-6 z-50 max-w-md bg-slate-900 text-white p-4 rounded-xl shadow-2xl border border-slate-700 flex items-start gap-3 animate-in fade-in slide-in-from-bottom-5">
