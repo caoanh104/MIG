@@ -116,6 +116,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     isSupremeAdmin,
     canAccessSubsystem,
     canApprove,
+    canConfirmAccountingCash,
     canCreateEdit,
     canDeleteRecord,
     recordAuditLog,
@@ -1698,7 +1699,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 onClick={() => setApprovalMineOnly((value) => !value)}
                 className={`px-3 py-1 rounded-full font-mono text-xs font-bold ${approvalMineOnly ? 'bg-amber-600 text-white' : 'bg-amber-100 text-amber-800'}`}
               >
-                Chờ tôi duyệt ({erpApprovals.filter((a) => a.status === 'Chờ phê duyệt' && canDecideApprovalItem(currentUser, a)).length})
+                Chờ tôi duyệt ({erpApprovals.filter((a) => a.status === 'Chờ phê duyệt' && canDecideApprovalItem(currentUser, a, canConfirmAccountingCash)).length})
               </button>
             </div>
           </div>
@@ -1806,7 +1807,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 <p className="text-slate-500">Chưa có tờ trình nào trên Firestore. Tạo báo giá, biên bản nghiệm thu hoặc bài CMS sẽ sinh tờ trình tại đây.</p>
               )}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                {erpApprovals.filter((ap) => !approvalMineOnly || (ap.status === 'Chờ phê duyệt' && canDecideApprovalItem(currentUser, ap))).map((ap) => (
+                {erpApprovals.filter((ap) => !approvalMineOnly || (ap.status === 'Chờ phê duyệt' && canDecideApprovalItem(currentUser, ap, canConfirmAccountingCash))).map((ap) => (
                   <div
                     key={ap.id}
                     className="p-4 bg-slate-50 rounded-xl border border-slate-200 flex flex-wrap items-center justify-between gap-3"
@@ -1835,7 +1836,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         {ap.sourceId ? ` • Hồ sơ ${ap.moduleCode || ''} ${ap.sourceType || ''} ${ap.sourceId}` : ''}
                       </div>
                     </div>
-                    {ap.status === 'Chờ phê duyệt' && canDecideApprovalItem(currentUser, ap) && (
+                    {ap.status === 'Chờ phê duyệt' && canDecideApprovalItem(currentUser, ap, canConfirmAccountingCash) && (
                       <div className="flex items-center gap-2">
                         <button
                           type="button"
@@ -1860,7 +1861,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         </button>
                       </div>
                     )}
-                    {ap.status === 'Chờ phê duyệt' && !canDecideApprovalItem(currentUser, ap) && (
+                    {ap.status === 'Chờ phê duyệt' && !canDecideApprovalItem(currentUser, ap, canConfirmAccountingCash) && (
                       <span className="text-[10px] font-semibold text-slate-500">
                         {ap.requesterUid && ap.requesterUid === currentUser?.id
                           ? 'Không tự duyệt hồ sơ do mình lập.'

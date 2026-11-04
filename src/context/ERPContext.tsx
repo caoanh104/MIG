@@ -423,16 +423,21 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // Kiểm tra tài khoản đã được cấp hồ sơ trên Firestore chưa (khớp isInternalStaff() trong firestore.rules)
   const [isProfileLinked, setIsProfileLinked] = useState<boolean | null>(null);
+  const [tokenCanConfirmCash, setTokenCanConfirmCash] = useState(false);
   useEffect(() => {
     let cancelled = false;
     const fbUser = auth.currentUser;
     if (!currentUser || !fbUser || currentUser.accountKind === 'CUSTOMER') {
       setIsProfileLinked(null);
+      setTokenCanConfirmCash(false);
       return;
     }
     (async () => {
       try {
         const tokenResult = await fbUser.getIdTokenResult();
+        if (!cancelled) {
+          setTokenCanConfirmCash(tokenResult.claims.canConfirmAccountingCash === true);
+        }
         if (tokenResult.claims.admin === true || tokenResult.claims.role === 'SUPREME_ADMIN') {
           if (!cancelled) setIsProfileLinked(true);
           return;
@@ -559,7 +564,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const entityEquals = entityScope ? [{ field: 'entity', value: entityScope }] : [];
     const entityScoped = new Set([
       'erp_customers', 'erp_leads', 'erp_quotes', 'erp_contracts', 'erp_payments',
-      'erp_finance_entries', 'erp_inventory', 'erp_assets', 'erp_projects',
+      'erp_finance_entries', 'erp_commissions', 'erp_employees', 'erp_inventory', 'erp_assets', 'erp_projects',
       'erp_price_policies', 'erp_sales_activities', 'erp_site_surveys',
       'erp_deployment_handovers', 'erp_customer_care', 'erp_sales_targets',
       'erp_warranty_tickets', 'erp_maintenance_schedules'
@@ -723,7 +728,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const canDeleteRecord = Boolean(isSupremeAdmin);
 
-  const canConfirmAccountingCash = canConfirmCash(currentUser);
+  const canConfirmAccountingCash = canConfirmCash(currentUser, tokenCanConfirmCash);
 
   const canApproveDiscountOrContract = Boolean(
     isSupremeAdmin ||
@@ -1669,6 +1674,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const existingComm = commissions.find((cm) => cm.paymentId === updatedPayment.id);
       if (!existingComm && updatedPayment.paymentType !== 'REFUND' && updatedPayment.amount > 0) {
         const rate = 1.5;
+        let commBeneficiaryId: string | undefined;
         const commRecord: ERPCommissionRecord = {
           id: `com-auto-${updatedPayment.id}`,
           code: `HH-2026-${commissions.length + 101}`,
@@ -1691,15 +1697,19 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               (item) =>
                 item.contractId === targetContract?.id || item.contractCode === updatedPayment.contractCode
             );
-            return (
+            const personName =
               project?.roleAssignments?.find((role) => role.roleTitle === 'SALES_OWNER')?.personName ||
               project?.salesOwner ||
               owner?.assignedTo ||
-              currentUser?.fullName ||
-              'Chưa gán account manager'
+              '';
+            const named = userAccounts.find(
+              (account) => account.fullName && personName && (account.fullName === personName || personName.includes(account.fullName))
             );
+            commBeneficiaryId = named?.id || currentUser?.id;
+            return personName || currentUser?.fullName || 'Chưa gán account manager';
           })(),
           roleInDeal: 'Chủ trì hợp đồng',
+          beneficiaryUid: commBeneficiaryId,
           status: 'PENDING_APPROVAL',
           entity: updatedPayment.entity || 'MIG',
           updatedAt: new Date().toISOString()
@@ -1898,7 +1908,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const decideApproval = async (id: string, decision: 'Đã phê duyệt' | 'Từ chối', reason?: string) => {
     const target = approvals.find((a) => a.id === id);
     if (!target) return;
-    if (!canDecideApprovalItem(currentUser, target)) {
+    if (!canDecideApprovalItem(currentUser, target, tokenCanConfirmCash)) {
       throw new Error('Bạn không có quyền phê duyệt hồ sơ này, hoặc không được tự duyệt hồ sơ do mình lập.');
     }
     if (decision === 'Từ chối' && !reason?.trim()) {

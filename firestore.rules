@@ -475,7 +475,10 @@ service cloud.firestore {
       return isAdmin() || (
         incoming().get('amount', 0) == existing().get('amount', 0) &&
         incoming().get('contractId', '') == existing().get('contractId', '') &&
-        incoming().get('receiptCode', '') == existing().get('receiptCode', '')
+        (
+          incoming().get('receiptCode', '') == existing().get('receiptCode', '') ||
+          existing().get('receiptCode', '') == ''
+        )
       );
     }
 
@@ -484,14 +487,6 @@ service cloud.firestore {
         (!('accountingStatus' in incoming()) || incoming().accountingStatus == 'PENDING_ACCOUNTING') &&
         (!('status' in incoming()) || incoming().status == 'REQUESTED' || incoming().status == 'OVERDUE' || incoming().status == 'PENDING')
       );
-    }
-
-    function receiptCodeClaimed(docId) {
-      return incoming().receiptCode is string &&
-        incoming().receiptCode.size() > 0 &&
-        incoming().receiptCode.size() <= 64 &&
-        exists(/databases/$(database)/documents/erp_receipt_codes/$(incoming().receiptCode)) &&
-        get(/databases/$(database)/documents/erp_receipt_codes/$(incoming().receiptCode)).data.get('paymentId', '') == docId;
     }
 
     function contractIsExecuted() {
@@ -1160,14 +1155,24 @@ service cloud.firestore {
 
     // Collection: erp_commissions
     match /erp_commissions/{docId} {
-      allow get: if isInternalStaff() && resource == null;
-      allow get: if isInternalStaff() && staffCanReadDoc(resource.data) && (
-        canReadAllCommissions() ||
-        resource.data.get('beneficiaryUid', '') == request.auth.uid ||
-        resource.data.get('employeeId', '') == request.auth.uid
-      );
+      allow get: if isAdmin() || (isInternalStaff() && resource == null);
+      allow get: if exists(/databases/$(database)/documents/erp_users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/erp_users/$(request.auth.uid)).data.entity == resource.data.entity &&
+        (
+          get(/databases/$(database)/documents/erp_users/$(request.auth.uid)).data.departmentCode == 'PHONG_KINH_DOANH' &&
+            get(/databases/$(database)/documents/erp_users/$(request.auth.uid)).data.role == 'DEPT_HEAD' ||
+          get(/databases/$(database)/documents/erp_users/$(request.auth.uid)).data.departmentCode == 'PHONG_TAI_CHINH_KE_TOAN' ||
+          get(/databases/$(database)/documents/erp_users/$(request.auth.uid)).data.departmentCode == 'BAN_TONG_GIAM_DOC'
+        );
+      allow get: if request.auth != null && request.auth.token.email is string &&
+        exists(/databases/$(database)/documents/erp_user_by_email/$(request.auth.token.email.lower())) &&
+        resource.data.beneficiaryUid == get(/databases/$(database)/documents/erp_user_by_email/$(request.auth.token.email.lower())).data.profileId;
+      allow get: if request.auth != null && resource.data.beneficiaryUid == request.auth.uid;
       allow list: if canReadAllCommissions() && (isCrossEntityReader() || resource.data.entity == staffEntityValue());
-      allow list: if isInternalStaff() && resource.data.beneficiaryUid == request.auth.uid;
+      allow list: if request.auth != null && resource.data.beneficiaryUid == request.auth.uid;
+      allow list: if request.auth != null && request.auth.token.email is string &&
+        exists(/databases/$(database)/documents/erp_user_by_email/$(request.auth.token.email.lower())) &&
+        resource.data.beneficiaryUid == get(/databases/$(database)/documents/erp_user_by_email/$(request.auth.token.email.lower())).data.profileId;
       allow create: if canWriteFinanceLedger() && hasValidId(docId) && staffCanReadDoc(incoming()) &&
         isValidBoundedString('code', 64) &&
         isValidNonNegNumber('commissionAmount');

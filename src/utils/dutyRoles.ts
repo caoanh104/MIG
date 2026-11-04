@@ -29,10 +29,25 @@ export function isDeptHeadOf(user: DutyUser | null | undefined, departmentCode: 
   return user.role === 'DEPT_HEAD' && user.departmentCode === departmentCode;
 }
 
-/** Kế toán trưởng, Ban Giám đốc hoặc quản trị viên xác nhận tiền và duyệt phiếu chi. */
-export function canConfirmCash(user: DutyUser | null | undefined): boolean {
+/**
+ * Kế toán trưởng, Ban Giám đốc, quản trị viên, hoặc claim canConfirmAccountingCash
+ * (đã cấp trước khi có financeDuty) được xác nhận tiền và duyệt phiếu chi.
+ */
+export function canConfirmCash(user: DutyUser | null | undefined, tokenClaim?: boolean): boolean {
   if (!isAccountActive(user) || !user) return false;
+  if (tokenClaim === true) return true;
   return isExecutiveUser(user) || financeDutyOf(user) === 'KE_TOAN_TRUONG';
+}
+
+/** Hồ sơ tài chính chưa gắn chức danh giữ Kế toán viên. --promote mới nâng Kế toán trưởng. */
+export function nextFinanceDuty(
+  current: unknown,
+  profileId: string,
+  promoteIds: ReadonlySet<string>
+): FinanceDuty {
+  if (promoteIds.has(profileId)) return 'KE_TOAN_TRUONG';
+  if (current === 'KE_TOAN_TRUONG') return 'KE_TOAN_TRUONG';
+  return 'KE_TOAN_VIEN';
 }
 
 /** Kế toán viên trở lên được lập phiếu thu/chi ở trạng thái chờ. */
@@ -89,11 +104,12 @@ export function approvalNeedsChiefAccountant(item: Pick<ERPApprovalRequest, 'sou
 
 export function canDecideApprovalItem(
   user: DutyUser | null | undefined,
-  item: Pick<ERPApprovalRequest, 'sourceType' | 'moduleCode' | 'requesterUid' | 'status'>
+  item: Pick<ERPApprovalRequest, 'sourceType' | 'moduleCode' | 'requesterUid' | 'status'>,
+  tokenCanConfirmCash?: boolean
 ): boolean {
   if (!isAccountActive(user) || !user) return false;
   if (item.requesterUid && item.requesterUid === user.id) return false;
-  if (approvalNeedsChiefAccountant(item)) return canConfirmCash(user);
+  if (approvalNeedsChiefAccountant(item)) return canConfirmCash(user, tokenCanConfirmCash);
   if (item.sourceType === 'erp_ecn' || item.moduleCode === '07_SAN_PHAM_CAU_HINH') return canApproveEcn(user);
   if (item.sourceType === 'erp_ncr' || item.moduleCode === '12_CHAT_LUONG') return canApproveNcr(user);
   if (item.sourceType === 'erp_scan_events' || item.moduleCode === '11_THUC_HIEN_SX') return canConfirmScan(user);

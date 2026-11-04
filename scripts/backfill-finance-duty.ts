@@ -15,6 +15,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { initializeApp, applicationDefault } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
+import { nextFinanceDuty } from '../src/utils/dutyRoles';
 
 function readDatabaseId(): string {
   if (process.env.FIRESTORE_DATABASE_ID) return process.env.FIRESTORE_DATABASE_ID;
@@ -40,13 +41,20 @@ initializeApp({ credential: applicationDefault() });
 const db = getFirestore(readDatabaseId());
 const snap = await db.collection('erp_users').get();
 let changed = 0;
+const seen = new Set<string>();
 for (const item of snap.docs) {
   const data = item.data();
   if (data.departmentCode !== 'PHONG_TAI_CHINH_KE_TOAN') continue;
-  const next = promoteIds.has(item.id) ? 'KE_TOAN_TRUONG' : data.financeDuty === 'KE_TOAN_TRUONG' ? 'KE_TOAN_TRUONG' : 'KE_TOAN_VIEN';
+  if (promoteIds.has(item.id)) seen.add(item.id);
+  const next = nextFinanceDuty(data.financeDuty, item.id, promoteIds);
   if (data.financeDuty === next) continue;
   changed += 1;
   console.log(`${apply ? 'GHI' : 'XEM'} ${item.id} ${data.email || ''} ${data.financeDuty || '(trống)'} -> ${next}`);
   if (apply) await item.ref.set({ financeDuty: next, updatedAt: new Date().toISOString() }, { merge: true });
+}
+for (const id of promoteIds) {
+  if (!seen.has(id)) {
+    console.warn(`Không thấy ${id} trong phòng Tài chính. --promote chỉ gắn Kế toán trưởng cho hồ sơ phòng đó.`);
+  }
 }
 console.log(`${apply ? 'Đã ghi' : 'Sẽ ghi'} ${changed} hồ sơ. Database ${readDatabaseId()}.`);

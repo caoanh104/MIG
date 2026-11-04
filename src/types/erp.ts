@@ -646,6 +646,8 @@ export interface ERPCommissionRecord {
   commissionRate?: number;
   commissionAmount: number;
   beneficiaryName?: string;
+  /** Id hồ sơ erp_users (usr-…), không phải uid Auth. */
+  beneficiaryUid?: string;
   salesRepName?: string;
   roleInDeal: string;
   status: 'PROVISIONAL' | 'PENDING_APPROVAL' | 'APPROVED' | 'PERIOD_LOCKED' | 'CLAWBACK_REFUND' | 'PAID' | 'ELIGIBLE';

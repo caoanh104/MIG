@@ -29,7 +29,8 @@ const COLLECTIONS = [
   'erp_customers', 'erp_leads', 'erp_quotes', 'erp_contracts', 'erp_payments',
   'erp_finance_entries', 'erp_commissions', 'erp_inventory', 'erp_assets',
   'erp_projects', 'erp_employees', 'erp_price_policies', 'erp_warranty_tickets',
-  'erp_deployment_handovers'
+  'erp_deployment_handovers', 'erp_sales_activities', 'erp_site_surveys',
+  'erp_customer_care', 'erp_sales_targets', 'erp_maintenance_schedules'
 ];
 
 const apply = process.argv.includes('--apply');

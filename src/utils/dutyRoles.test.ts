@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { canConfirmCash, canDecideApprovalItem, financeDutyOf, listEntityScope } from './dutyRoles';
+import { canConfirmCash, canDecideApprovalItem, financeDutyOf, listEntityScope, nextFinanceDuty } from './dutyRoles';
 
 const clerk = {
   id: 'clerk',
@@ -27,7 +27,11 @@ const sales = {
 assert.equal(financeDutyOf(clerk), 'KE_TOAN_VIEN');
 assert.equal(financeDutyOf(chief), 'KE_TOAN_TRUONG');
 assert.equal(canConfirmCash(clerk), false);
+assert.equal(canConfirmCash(clerk, true), true);
 assert.equal(canConfirmCash(chief), true);
+assert.equal(nextFinanceDuty(undefined, 'usr-vien', new Set()), 'KE_TOAN_VIEN');
+assert.equal(nextFinanceDuty('KE_TOAN_TRUONG', 'usr-truong', new Set()), 'KE_TOAN_TRUONG');
+assert.equal(nextFinanceDuty(undefined, 'usr-truong', new Set(['usr-truong'])), 'KE_TOAN_TRUONG');
 assert.equal(canConfirmCash(bgd), true);
 assert.equal(canConfirmCash({ ...chief, status: 'LOCKED' }), false);
 assert.equal(listEntityScope(sales), 'MIG');
@@ -48,6 +52,14 @@ assert.equal(
     status: 'Chờ phê duyệt'
   }),
   false
+);
+assert.equal(
+  canDecideApprovalItem(clerk, {
+    sourceType: 'erp_finance_entries',
+    moduleCode: '15_TAI_CHINH',
+    status: 'Chờ phê duyệt'
+  }, true),
+  true
 );
 assert.equal(
   canDecideApprovalItem(chief, {

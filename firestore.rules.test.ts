@@ -1274,6 +1274,162 @@ async function main() {
     getDoc(doc(claimAdmin, 'erp_contracts', 'contract-mvn-isolation'))
   );
 
+  const salesHead = testEnv.authenticatedContext('sales-head-mig', {
+    email: 'truongkd.mig@mig.com.vn',
+    email_verified: true,
+  }).firestore();
+  const hrMig = testEnv.authenticatedContext('hr-mig', {
+    email: 'nhansu.mig@mig.com.vn',
+    email_verified: true,
+  }).firestore();
+  const salesProfile = testEnv.authenticatedContext('auth-sales-uid', {
+    email: 'sale.profile@mig.com.vn',
+    email_verified: true,
+  }).firestore();
+  const claimedClerk = testEnv.authenticatedContext('claim-clerk', {
+    email: 'ketoan@mig.com.vn',
+    email_verified: true,
+    canConfirmAccountingCash: true,
+  }).firestore();
+
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const setup = ctx.firestore();
+    await setDoc(doc(setup, 'erp_users', 'sales-head-mig'), {
+      id: 'sales-head-mig',
+      fullName: 'Truong KD MIG',
+      email: 'truongkd.mig@mig.com.vn',
+      departmentCode: 'PHONG_KINH_DOANH',
+      role: 'DEPT_HEAD',
+      roleCode: 'DEPT_HEAD',
+      entity: 'MIG',
+      status: 'ACTIVE',
+    });
+    await setDoc(doc(setup, 'erp_users', 'hr-mig'), {
+      id: 'hr-mig',
+      fullName: 'Nhan su MIG',
+      email: 'nhansu.mig@mig.com.vn',
+      departmentCode: 'PHONG_HANH_CHINH_NHAN_SU',
+      role: 'STAFF',
+      roleCode: 'STAFF',
+      entity: 'MIG',
+      status: 'ACTIVE',
+    });
+    await setDoc(doc(setup, 'erp_users', 'usr-sale'), {
+      id: 'usr-sale',
+      fullName: 'Sale MIG',
+      email: 'sale.profile@mig.com.vn',
+      departmentCode: 'PHONG_KINH_DOANH',
+      role: 'STAFF',
+      roleCode: 'STAFF',
+      entity: 'MIG',
+      status: 'ACTIVE',
+    });
+    await setDoc(doc(setup, 'erp_user_by_email', 'sale.profile@mig.com.vn'), {
+      profileId: 'usr-sale',
+      email: 'sale.profile@mig.com.vn',
+    });
+    await setDoc(doc(setup, 'erp_commissions', 'hh-mig'), {
+      id: 'hh-mig',
+      code: 'HH-MIG',
+      commissionAmount: 20,
+      entity: 'MIG',
+      beneficiaryUid: 'usr-sale',
+    });
+    await setDoc(doc(setup, 'erp_commissions', 'hh-mvn'), {
+      id: 'hh-mvn',
+      code: 'HH-MVN',
+      commissionAmount: 20,
+      entity: 'MVN',
+      beneficiaryUid: 'usr-other',
+    });
+    await setDoc(doc(setup, 'erp_employees', 'emp-mig'), {
+      id: 'emp-mig',
+      code: 'NV-MIG',
+      fullName: 'Nhan vien MIG',
+      baseSalary: 10,
+      entity: 'MIG',
+    });
+    await setDoc(doc(setup, 'erp_employees', 'emp-mvn'), {
+      id: 'emp-mvn',
+      code: 'NV-MVN',
+      fullName: 'Nhan vien MVN',
+      baseSalary: 10,
+      entity: 'MVN',
+    });
+    await setDoc(doc(setup, 'erp_payments', 'legacy-pay'), {
+      id: 'legacy-pay',
+      amount: 500,
+      contractId: 'ct-1',
+      status: 'REQUESTED',
+      accountingStatus: 'PENDING_ACCOUNTING',
+      entity: 'MIG',
+    });
+    await setDoc(doc(setup, 'erp_payments', 'claim-pay'), {
+      id: 'claim-pay',
+      amount: 80,
+      contractId: 'ct-1',
+      status: 'REQUESTED',
+      accountingStatus: 'PENDING_ACCOUNTING',
+      entity: 'MIG',
+    });
+  });
+
+  await expectDeny(
+    'sales head MIG cannot list commissions without an entity filter',
+    getDocs(query(collection(salesHead, 'erp_commissions'), limit(10)))
+  );
+  await expectAllow(
+    'sales head MIG lists commissions in their entity',
+    getDocs(query(collection(salesHead, 'erp_commissions'), where('entity', '==', 'MIG'), limit(10)))
+  );
+  await expectAllow('sales head MIG reads a MIG commission', getDoc(doc(salesHead, 'erp_commissions', 'hh-mig')));
+  await expectDeny('sales head MIG cannot read an MVN commission', getDoc(doc(salesHead, 'erp_commissions', 'hh-mvn')));
+
+  await expectDeny(
+    'HR MIG cannot list employees without an entity filter',
+    getDocs(query(collection(hrMig, 'erp_employees'), limit(10)))
+  );
+  await expectAllow(
+    'HR MIG lists employees in their entity',
+    getDocs(query(collection(hrMig, 'erp_employees'), where('entity', '==', 'MIG'), limit(10)))
+  );
+  await expectAllow('HR MIG reads a MIG employee', getDoc(doc(hrMig, 'erp_employees', 'emp-mig')));
+  await expectDeny('HR MIG cannot read an MVN employee', getDoc(doc(hrMig, 'erp_employees', 'emp-mvn')));
+
+  await expectAllow(
+    'salesperson lists commissions stored under their profile id',
+    getDocs(query(collection(salesProfile, 'erp_commissions'), where('beneficiaryUid', '==', 'usr-sale'), limit(10)))
+  );
+  await expectAllow(
+    'salesperson reads their own commission by profile id',
+    getDoc(doc(salesProfile, 'erp_commissions', 'hh-mig'))
+  );
+  await expectDeny(
+    'salesperson cannot read another person commission',
+    getDoc(doc(salesProfile, 'erp_commissions', 'hh-mvn'))
+  );
+
+  await expectAllow(
+    'chief sets receiptCode on a legacy payment while confirming',
+    updateDoc(doc(chief, 'erp_payments', 'legacy-pay'), {
+      accountingStatus: 'CONFIRMED_BY_ACCOUNTING',
+      status: 'CONFIRMED',
+      receiptCode: 'PT-LEGACY',
+    })
+  );
+  await expectDeny(
+    'chief cannot change receiptCode after it is set',
+    updateDoc(doc(chief, 'erp_payments', 'legacy-pay'), { receiptCode: 'PT-OTHER' })
+  );
+  await expectAllow(
+    'claim canConfirmAccountingCash still confirms cash without financeDuty',
+    updateDoc(doc(claimedClerk, 'erp_payments', 'claim-pay'), {
+      accountingStatus: 'CONFIRMED_BY_ACCOUNTING',
+      status: 'CONFIRMED',
+      receiptCode: 'PT-CLAIM',
+    })
+  );
+
   await testEnv.cleanup();
   console.log('firestore.rules.test.ts: all assertions passed');
 }
