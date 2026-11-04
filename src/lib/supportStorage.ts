@@ -111,12 +111,19 @@ export async function uploadSupportFile(params: {
   return { storagePath: path, contentType: prepared.type, size: prepared.size, name: prepared.name };
 }
 
+export const BLOB_FETCH_ERROR =
+  'Không mở được tệp. Nếu trình duyệt chặn, bucket mig-enterprise-support cần CORS cho trang này.';
+
 /** Tải qua SDK (rules còn hiệu lực). Không dùng getDownloadURL — link bearer không hết hạn. */
 export async function blobUrlFor(path: string): Promise<string> {
   const storage = getSupportStorage();
   if (!storage) throw new Error('Chưa cấu hình bucket lưu tệp.');
-  const blob = await getBlob(ref(storage, path));
-  return URL.createObjectURL(blob);
+  try {
+    const blob = await getBlob(ref(storage, path));
+    return URL.createObjectURL(blob);
+  } catch {
+    throw new Error(BLOB_FETCH_ERROR);
+  }
 }
 
 export async function captureDisplayFrame(): Promise<File> {

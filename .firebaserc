@@ -1,0 +1,17 @@
+{
+  "projects": {
+    "default": "leafy-summer-428518-c1"
+  },
+  "targets": {
+    "leafy-summer-428518-c1": {
+      "storage": {
+        "mig-support": ["mig-enterprise-support"]
+      }
+    },
+    "demo-mig-rules": {
+      "storage": {
+        "mig-support": ["mig-enterprise-support"]
+      }
+    }
+  }
+}

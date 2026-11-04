@@ -16,7 +16,7 @@ import { logger } from 'firebase-functions';
 import {
   alignClaims,
   emailFallbackAllowed,
-  planFromCurrent,
+  planForLiveProfile,
   readAccessProfile,
   syncClaims,
   type AccessProfile,
@@ -315,7 +315,7 @@ async function applyAccessPlan(
     changed = aligned.changed;
   }
   const shouldDisable = plan.action === 'lock' && plan.disable;
-  const shouldEnable = plan.action === 'sync' || plan.action === 'unlock';
+  const shouldEnable = plan.action === 'sync' || plan.action === 'unlock' || plan.action === 'demote';
   if (!changed && disabled === shouldDisable && !(shouldEnable && disabled)) return;
   if (changed) await auth.setCustomUserClaims(uid, next);
   if (shouldDisable && !disabled) await auth.updateUser(uid, { disabled: true });
@@ -340,9 +340,10 @@ export const syncErpUserAccess = onDocumentWritten({
   if (!profileId) return;
   const current = await db().collection('erp_users').doc(profileId).get();
   const beforeSnap = event.data?.before;
-  const beforeEmail = beforeSnap?.exists ? readAccessProfile(beforeSnap.data() as Record<string, unknown>).email : '';
+  const beforeProfile = beforeSnap?.exists ? readAccessProfile(beforeSnap.data() as Record<string, unknown>) : null;
+  const beforeEmail = beforeProfile?.email || '';
   const profile = current.exists ? readAccessProfile(current.data() as Record<string, unknown>) : null;
-  const plan = planFromCurrent(profile);
+  const plan = planForLiveProfile(beforeProfile, profile);
   const email = profile?.email || beforeEmail;
   const user = await findAuthUser(profileId, email, plan.action === 'sync' || plan.action === 'unlock');
   if (!user) {

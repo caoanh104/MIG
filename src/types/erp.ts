@@ -584,6 +584,8 @@ export interface ERPPayment {
   invoiceNumber?: string;
   invoiceDate?: string;
   entity: 'MIG' | 'MVN' | 'MSG';
+  /** Trùng id tài liệu. Rules tạo phiếu thu bắt receiptCode == docId. */
+  receiptCode?: string;
   updatedAt: string;
 }
 

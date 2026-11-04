@@ -4,6 +4,7 @@ import {
   alignClaims,
   emailFallbackAllowed,
   planAccessSync,
+  planForLiveProfile,
   planFromCurrent,
   readAccessProfile,
   syncClaims,
@@ -63,6 +64,18 @@ assert.equal(planAccessSync(null, base()).action, 'none');
 assert.deepEqual(planAccessSync(base(), null), { action: 'lock', disable: true, setLockedClaim: true });
 assert.deepEqual(planFromCurrent(null), { action: 'lock', disable: true, setLockedClaim: true });
 assert.equal(planFromCurrent(base()).action, 'sync');
+assert.equal(
+  planForLiveProfile(base({ role: 'DEPT_HEAD', departmentCode: 'PHONG_TAI_CHINH_KE_TOAN' }), base({ role: 'STAFF', departmentCode: 'PHONG_HANH_CHINH_NHAN_SU' })).action,
+  'demote'
+);
+assert.equal(
+  planForLiveProfile(base({ entity: 'ALL' }), base({ entity: 'MIG' })).action,
+  'demote'
+);
+assert.equal(
+  planForLiveProfile(base({ role: 'STAFF' }), base({ role: 'DEPT_HEAD', departmentCode: 'BAN_TONG_GIAM_DOC' })).action,
+  'sync'
+);
 
 const unlock = planAccessSync(base({ status: 'LOCKED', role: 'STAFF' }), base({ role: 'STAFF' }));
 assert.deepEqual(unlock, { action: 'unlock', stripPrivileges: false });

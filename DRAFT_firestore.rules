@@ -546,8 +546,9 @@ service cloud.firestore {
         incoming().email.lower() == authEmail().lower() &&
         incoming().keys().hasOnly([
           'id', 'uid', 'customerId', 'email', 'fullName', 'userName', 'role',
-          'departmentName', 'authMethod', 'timestamp', 'status', 'updatedAt'
+          'departmentName', 'authMethod', 'timestamp', 'status', 'updatedAt', 'entity'
         ]) &&
+        (!('entity' in incoming()) || incoming().entity in ['MIG', 'MVN', 'MSG']) &&
         incoming().fullName is string &&
         incoming().fullName.size() > 0 &&
         incoming().fullName.size() <= 200 &&

@@ -638,10 +638,11 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           }
           const normalizedSeeds = seedItems.map((it) => normalizeCollectionItemInMemory(colName, it));
           setter(normalizedSeeds);
-          // Chỉ nhân sự nội bộ mới ghi seed. Khách/cổng không vào nhánh này.
+          // Chỉ nhân sự nội bộ mới ghi seed, và chỉ khi chạy emulator.
+          // Production không bao giờ nhận dữ liệu mẫu, kể cả khi collection đang trống.
           // Nhật ký không seed lên server: rules bắt actorUid của người đang đăng nhập.
           const staffSession = currentUser.accountKind !== 'CUSTOMER';
-          if (persistSeed && staffSession && (!adminOnlyCreate || isCurrentAdmin)) {
+          if (persistSeed && staffSession && emulatorLoginEnabled() && (!adminOnlyCreate || isCurrentAdmin)) {
             saveErpDocumentsBatch(colName, normalizedSeeds).catch((err) => {
               console.warn(`Batch seed warning for ${colName}:`, err);
             });

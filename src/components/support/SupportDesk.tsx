@@ -890,25 +890,28 @@ function Detail({ ticket }: { ticket: SupportTicket }) {
 }
 
 function AttachmentLink({ file }: { file: SupportAttachment }) {
+  const [problem, setProblem] = useState('');
   return (
     <button
       type="button"
-      className="mt-1 block font-semibold text-indigo-700 underline"
+      className="mt-1 block text-left font-semibold text-indigo-700 underline"
       onClick={() => {
         const popup = window.open('', '_blank');
         if (popup) popup.opener = null;
+        setProblem('');
         void blobUrlFor(file.storagePath)
           .then((url) => {
             if (popup) popup.location.href = url;
             else window.location.assign(url);
             window.setTimeout(() => URL.revokeObjectURL(url), 120000);
           })
-          .catch(() => {
+          .catch((error: unknown) => {
             popup?.close();
+            setProblem(error instanceof Error ? error.message : 'Không mở được tệp.');
           });
       }}
     >
-      {file.name}
+      {problem || file.name}
     </button>
   );
 }

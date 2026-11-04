@@ -1101,6 +1101,7 @@ async function main() {
     timestamp: '03/11/2026, 10:00:00',
     status: 'SUCCESS',
     updatedAt: '2026-11-03T03:00:00.000Z',
+    entity: 'MIG',
   };
   await expectAllow(
     'portal customer writes own login log',
@@ -2555,6 +2556,76 @@ async function main() {
   await expectDeny(
     'demoted profile ignores a stale admin claim',
     deleteDoc(doc(demotedClaimAdmin, 'erp_contracts', 'contract-demote-probe'))
+  );
+  const staleSupreme = testEnv.authenticatedContext('stale-supreme', {
+    email: 'stale.supreme@mig.com.vn',
+    email_verified: true,
+    admin: true,
+    role: 'SUPREME_ADMIN',
+  }).firestore();
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await setDoc(doc(db, 'erp_users', 'stale-supreme'), {
+      id: 'stale-supreme',
+      email: 'stale.supreme@mig.com.vn',
+      role: 'STAFF',
+      departmentCode: 'PHONG_KINH_DOANH',
+      entity: 'MIG',
+      status: 'ACTIVE',
+    });
+    await setDoc(doc(db, 'erp_approvals', 'apr-stale-admin'), {
+      id: 'apr-stale-admin',
+      title: 'Don cho claim cu',
+      status: 'Chờ phê duyệt',
+      entity: 'MIG',
+      kind: 'FEASIBILITY',
+      routeTo: 'BAN_TONG_GIAM_DOC',
+      amountVnd: 250000000,
+      orderType: 'SAN_PHAM_MOI',
+      requesterUid: 'staff-1',
+      dueAt: '2026-12-01T00:00:00.000Z',
+      dept: 'Kinh doanh',
+      requester: 'Nhan vien',
+    });
+    await setDoc(doc(db, 'erp_approvals', 'apr-live-admin'), {
+      id: 'apr-live-admin',
+      title: 'Don cho admin con quyen',
+      status: 'Chờ phê duyệt',
+      entity: 'MIG',
+      kind: 'FEASIBILITY',
+      routeTo: 'BAN_TONG_GIAM_DOC',
+      amountVnd: 250000000,
+      orderType: 'SAN_PHAM_MOI',
+      requesterUid: 'staff-1',
+      dueAt: '2026-12-01T00:00:00.000Z',
+      dept: 'Kinh doanh',
+      requester: 'Nhan vien',
+    });
+  });
+  await expectDeny(
+    'demoted staff with stale supreme token cannot write the approval threshold',
+    setDoc(doc(staleSupreme, 'erp_settings', 'sales-approval-MIG'), {
+      id: 'sales-approval-MIG',
+      entity: 'MIG',
+      kind: 'SALES_APPROVAL',
+      amountThresholdVnd: 150000000,
+      slaWorkingDays: 2,
+      updatedAt: '2026-11-04T00:00:00.000Z',
+    })
+  );
+  await expectDeny(
+    'demoted staff with stale admin token cannot decide a sales gate',
+    updateDoc(doc(staleSupreme, 'erp_approvals', 'apr-stale-admin'), {
+      status: 'Đã phê duyệt',
+      decisionComment: 'Claim cu',
+    })
+  );
+  await expectAllow(
+    'profile that is still supreme admin can decide a sales gate',
+    updateDoc(doc(activeClaimAdmin, 'erp_approvals', 'apr-live-admin'), {
+      status: 'Đã phê duyệt',
+      decisionComment: 'Con quyen',
+    })
   );
 
   await testEnv.cleanup();

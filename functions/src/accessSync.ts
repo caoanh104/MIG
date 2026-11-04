@@ -71,13 +71,18 @@ export function isInactiveStatus(status: string): boolean {
   return status !== '' && status !== 'ACTIVE';
 }
 
-/** Quyết định theo hồ sơ đang sống (đọc lại), không theo before/after của event cũ. */
+/** Quyết định theo hồ sơ đang sống (đọc lại). Before của event chỉ để nhận diện hạ quyền. */
 export function planFromCurrent(current: AccessProfile | null): AccessSyncPlan {
+  return planForLiveProfile(null, current);
+}
+
+export function planForLiveProfile(before: AccessProfile | null, current: AccessProfile | null): AccessSyncPlan {
   if (!current) return { action: 'lock', disable: true, setLockedClaim: true };
   if (isInactiveStatus(current.status)) {
     const locked = current.status === 'LOCKED' || current.status === 'DELETED';
     return { action: 'lock', disable: locked, setLockedClaim: locked };
   }
+  if (before && accessLowered(before, current)) return { action: 'demote' };
   return { action: 'sync' };
 }
 

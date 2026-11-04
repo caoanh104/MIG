@@ -45,10 +45,9 @@ service cloud.firestore {
       );
     }
 
-    // Đọc nội bộ: hồ sơ uid LOCKED/DELETED/PENDING tắt cả claim admin.
-    // Chỉ dùng trên allow get/list/read để không phình biểu thức của các rule ghi.
+    // Đọc nội bộ dùng cùng một lần nạp hồ sơ uid với isInternalStaff.
     function mayRead() {
-      return !uidProfileInactive() && isInternalStaff();
+      return isInternalStaff();
     }
 
     function authEmail() {
@@ -69,10 +68,23 @@ service cloud.firestore {
       return data.get('status', 'ACTIVE') == 'ACTIVE';
     }
 
+    // Một exists+get uid. Hồ sơ uid LOCKED không rơi sang email.
+    // Nhân sự uid ACTIVE dừng trước email và trước admins.
     function isInternalStaff() {
-      return isAdmin() ||
-        (hasLinkedProfile() && profileIsActive(linkedProfile())) ||
-        (hasUidProfile() && profileIsActive(uidProfile()));
+      let path = /databases/$(database)/documents/erp_users/$(request.auth.uid);
+      let uidHit = isSignedIn() && exists(path);
+      let data = uidHit ? get(path).data : {};
+      let inactive = uidHit && !profileIsActive(data);
+      let uidLive = uidHit && emailIsVerified() && profileIsActive(data);
+      let tokenSupreme = isSignedIn() &&
+        (request.auth.token.get('admin', false) == true || request.auth.token.get('role', '') == 'SUPREME_ADMIN') &&
+        (!uidHit || (profileIsActive(data) && data.get('role', '') == 'SUPREME_ADMIN'));
+      return isSignedIn() && !inactive && (
+        uidLive ||
+        tokenSupreme ||
+        (!uidHit && hasLinkedProfile() && profileIsActive(linkedProfile())) ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
     }
 
     function profileMatches(profile, field, value) {
@@ -793,10 +805,9 @@ service cloud.firestore {
 
     function isBoardWriter() {
       return isAdmin() ||
-        ((request.auth.token.get('role', '') == 'SUPREME_ADMIN' ||
-          request.auth.token.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC') && claimLive()) ||
+        (request.auth.token.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC' && claimLive()) ||
         (hasUidProfile() && boardProfile(uidProfile())) ||
-        (hasLinkedProfile() && boardProfile(linkedProfile()));
+        (!hasUidProfile() && hasLinkedProfile() && boardProfile(linkedProfile()));
     }
 
     // Chốt duyệt: nạp một hồ sơ, xét Ban TGĐ trước trưởng phòng. Không gọi isDeptHeadOf.
@@ -829,17 +840,19 @@ service cloud.firestore {
         ));
     }
 
-    function adminMayDecideSales() {
+    function adminMayDecideSales(uidHit, data) {
       let tokenAdmin = request.auth.token.get('admin', false) == true ||
         request.auth.token.get('role', '') == 'SUPREME_ADMIN';
-      return (tokenAdmin || exists(/databases/$(database)/documents/admins/$(request.auth.uid))) &&
+      let profileOk = !uidHit || data.get('role', '') == 'SUPREME_ADMIN';
+      return ((tokenAdmin && profileOk) || exists(/databases/$(database)/documents/admins/$(request.auth.uid))) &&
         existing().get('requesterUid', '') != request.auth.uid &&
         existing().get('createdByUid', '') != request.auth.uid &&
         incoming().get('routeTo', '') == existing().get('routeTo', '');
     }
 
     // Hồ sơ uid LOCKED dừng sau exists+get (2), không rơi sang email hay claim admin.
-    // Không có uid mà hồ sơ email khóa: 1 + 4 rồi dừng. Không hồ sơ nào: claim admin vẫn được.
+    // Có uid mà role không còn SUPREME_ADMIN thì claim admin không chốt duyệt. Không thêm get.
+    // Không có uid mà hồ sơ email khóa: 1 + 4 rồi dừng. Không hồ sơ nào: claim admin vẫn được đến khi token hết hạn.
     function salesActorMayDecide() {
       let path = /databases/$(database)/documents/erp_users/$(request.auth.uid);
       let uidHit = emailIsVerified() && exists(path);
@@ -847,11 +860,11 @@ service cloud.firestore {
       let blocked = uidHit && data.get('status', 'ACTIVE') != 'ACTIVE';
       return !blocked && (
         (uidHit && profileMayDecide(data, request.auth.uid)) ||
-        emailOrAdminMayDecide()
+        emailOrAdminMayDecide(uidHit, data)
       );
     }
 
-    function emailOrAdminMayDecide() {
+    function emailOrAdminMayDecide(uidHit, data) {
       let ready = emailIsVerified() && authEmail() is string;
       let path = /databases/$(database)/documents/erp_user_by_email/$(normalizedAuthEmail());
       let indexed = ready && exists(path);
@@ -863,7 +876,7 @@ service cloud.firestore {
       let emailBlocked = linked && pdata.get('status', 'ACTIVE') != 'ACTIVE';
       return !emailBlocked && (
         (linked && profileMayDecide(pdata, profileId)) ||
-        adminMayDecideSales()
+        adminMayDecideSales(uidHit, data)
       );
     }
 
@@ -1343,8 +1356,9 @@ service cloud.firestore {
         incoming().email.lower() == authEmail().lower() &&
         incoming().keys().hasOnly([
           'id', 'uid', 'customerId', 'email', 'fullName', 'userName', 'role',
-          'departmentName', 'authMethod', 'timestamp', 'status', 'updatedAt'
+          'departmentName', 'authMethod', 'timestamp', 'status', 'updatedAt', 'entity'
         ]) &&
+        (!('entity' in incoming()) || incoming().entity in ['MIG', 'MVN', 'MSG']) &&
         incoming().fullName is string &&
         incoming().fullName.size() > 0 &&
         incoming().fullName.size() <= 200 &&

@@ -290,6 +290,44 @@ async function main() {
   await new Promise((resolve) => setTimeout(resolve, 1200));
   assert.equal((await auth.getUser('owned-uid')).disabled, true);
 
+  await resetUser('grant-only', 'grant.only@mig.com.vn');
+  await auth.setCustomUserClaims('grant-only', {
+    migOrderReadEntity: 'MIG',
+    migOrderReadRecord: 'plan-1',
+    migOrderReadCollection: 'erp_order_shipments',
+    migOrderReadExp: 99,
+    migUploadTicket: 'GY-0099',
+    migUploadExp: 99,
+    migStaff: true,
+    passwordResetRequired: true,
+  });
+  await writeProfile('grant-only', {
+    email: 'grant.only@mig.com.vn',
+    status: 'ACTIVE',
+    role: 'DEPT_HEAD',
+    departmentCode: 'PHONG_KINH_DOANH',
+    entity: 'ALL',
+  });
+  await new Promise((resolve) => setTimeout(resolve, 800));
+  const grantBefore = (await auth.getUser('grant-only')).tokensValidAfterTime;
+  assert.equal(claimsOf(await auth.getUser('grant-only')).migOrderReadRecord, 'plan-1');
+  await writeProfile('grant-only', {
+    email: 'grant.only@mig.com.vn',
+    status: 'ACTIVE',
+    role: 'STAFF',
+    departmentCode: 'PHONG_HANH_CHINH_NHAN_SU',
+    entity: 'MIG',
+  });
+  await waitFor('hạ quyền gỡ grant dù không có claim role', async () => {
+    const claims = claimsOf(await auth.getUser('grant-only'));
+    return claims.migOrderReadRecord == null && claims.migUploadTicket == null;
+  });
+  const grantUser = await auth.getUser('grant-only');
+  assert.equal(grantUser.disabled, false);
+  assert.equal(claimsOf(grantUser).migStaff, true);
+  assert.equal(claimsOf(grantUser).passwordResetRequired, true);
+  assert.notEqual(grantUser.tokensValidAfterTime, grantBefore);
+
   await writeProfile('usr-missing-auth', {
     email: 'nobody.auth@mig.com.vn',
     status: 'LOCKED',
