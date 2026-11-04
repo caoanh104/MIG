@@ -1712,14 +1712,73 @@ async function main() {
     })
   );
 
-  await expectAllow(
-    'old product above threshold still routes to the sales head',
+  await expectDeny(
+    'old product at or above threshold cannot use the department route',
     setDoc(doc(staff, 'erp_approvals', 'apr-old-high'), {
       ...lowFeas,
       id: 'apr-old-high',
       amountVnd: 900000000,
       orderType: 'SAN_PHAM_CU',
       routeTo: 'TRUONG_PHONG_KD',
+    })
+  );
+  await expectDeny(
+    'legacy price sheet at the threshold cannot use the department route',
+    setDoc(doc(staff, 'erp_approvals', 'apr-old-price-dept'), {
+      ...lowFeas,
+      id: 'apr-old-price-dept',
+      kind: 'PRICE_SHEET',
+      amountVnd: 200000000,
+      orderType: 'SAN_PHAM_CU',
+      routeTo: 'TRUONG_PHONG_KD',
+    })
+  );
+  await expectAllow(
+    'legacy price sheet at the threshold goes to the board',
+    setDoc(doc(staff, 'erp_approvals', 'apr-old-price-board'), {
+      ...lowFeas,
+      id: 'apr-old-price-board',
+      kind: 'PRICE_SHEET',
+      amountVnd: 200000000,
+      orderType: 'SAN_PHAM_CU',
+      routeTo: 'BAN_TONG_GIAM_DOC',
+    })
+  );
+  await expectAllow(
+    'legacy price sheet below the threshold uses the department route',
+    setDoc(doc(staff, 'erp_approvals', 'apr-old-price-low'), {
+      ...lowFeas,
+      id: 'apr-old-price-low',
+      kind: 'PRICE_SHEET',
+      amountVnd: 199999999,
+      orderType: 'GIA_CONG_CU',
+      routeTo: 'TRUONG_PHONG_KD',
+    })
+  );
+  const legacyPlan = {
+    id: 'plan-old-dept',
+    code: 'KH-CU',
+    title: 'Ke hoach don cu',
+    entity: 'MIG',
+    planKind: 'THUC_HIEN',
+    status: 'PENDING',
+    requesterUid: 'staff-1',
+    routeTo: 'TRUONG_PHONG_KD',
+    amountVnd: 200000000,
+    orderType: 'GIA_CONG_CU',
+    milestones: [{ id: '1', title: 'Giao hang', owner: 'KD', startDate: '2026-11-05', dueDate: '2026-11-20' }],
+  };
+  await expectDeny(
+    'legacy execution plan at the threshold cannot use the department route',
+    setDoc(doc(staff, 'erp_execution_plans', 'plan-old-dept'), legacyPlan)
+  );
+  await expectAllow(
+    'legacy execution plan at the threshold goes to the board',
+    setDoc(doc(staff, 'erp_execution_plans', 'plan-old-board'), {
+      ...legacyPlan,
+      id: 'plan-old-board',
+      orderType: 'SAN_PHAM_CU',
+      routeTo: 'BAN_TONG_GIAM_DOC',
     })
   );
   await expectDeny(

@@ -17,8 +17,9 @@ const threshold = DEFAULT_APPROVAL_THRESHOLD_VND;
 assert.equal(routeForAmount(threshold - 1, 'SAN_PHAM_MOI', threshold), 'TRUONG_PHONG_KD');
 assert.equal(routeForAmount(threshold, 'SAN_PHAM_MOI', threshold), 'BAN_TONG_GIAM_DOC');
 assert.equal(routeForAmount(threshold + 1, 'DON_PHAT_TRIEN', threshold), 'BAN_TONG_GIAM_DOC');
-assert.equal(routeForAmount(900_000_000, 'SAN_PHAM_CU', threshold), 'TRUONG_PHONG_KD');
-assert.equal(routeForAmount(900_000_000, 'GIA_CONG_CU', threshold), 'TRUONG_PHONG_KD');
+assert.equal(routeForAmount(900_000_000, 'SAN_PHAM_CU', threshold), 'BAN_TONG_GIAM_DOC');
+assert.equal(routeForAmount(900_000_000, 'GIA_CONG_CU', threshold), 'BAN_TONG_GIAM_DOC');
+assert.equal(routeForAmount(threshold - 1, 'SAN_PHAM_CU', threshold), 'TRUONG_PHONG_KD');
 assert.equal(isLegacyProduct('GIA_CONG_MOI'), false);
 
 assert.deepEqual(quotationGate({ feasibilityStatus: 'APPROVED', orderType: 'SAN_PHAM_MOI', estimatedValue: 9e9 }, threshold), {

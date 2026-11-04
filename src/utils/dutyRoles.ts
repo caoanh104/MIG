@@ -159,8 +159,8 @@ export function canEditSalesThreshold(user: DutyUser | null | undefined): boolea
 
 /**
  * Duyệt nhận đơn, tờ trình giá và kế hoạch.
- * Dưới ngưỡng hoặc đơn cũ: Trưởng phòng KD (MVN: trưởng Khối sản xuất / KH-SX-KD).
- * Ban TGĐ luôn duyệt thay bậc này. Từ ngưỡng trở lên với đơn mới: chỉ Ban TGĐ.
+ * Dưới ngưỡng: Trưởng phòng KD (MVN: trưởng Khối sản xuất / KH-SX-KD). Mọi loại đơn.
+ * Ban TGĐ luôn duyệt thay bậc này. Từ ngưỡng trở lên: chỉ Ban TGĐ.
  */
 export function canDecideSalesProcess(
   user: DutyUser | null | undefined,

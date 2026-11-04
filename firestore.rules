@@ -639,10 +639,6 @@ service cloud.firestore {
         data.get('kind', '') == 'EXECUTION_PLAN';
     }
 
-    function legacySalesOrder(data) {
-      return data.get('orderType', '') == 'SAN_PHAM_CU' || data.get('orderType', '') == 'GIA_CONG_CU';
-    }
-
     function thresholdAt(docId) {
       let path = /databases/$(database)/documents/erp_settings/$(docId);
       let present = exists(path);
@@ -661,7 +657,7 @@ service cloud.firestore {
       return !isSalesKind(incoming()) ||
         incoming().status != 'Chờ phê duyệt' ||
         (
-          (legacySalesOrder(incoming()) || incoming().get('amountVnd', 0) < salesThresholdOf(incoming()))
+          (incoming().get('amountVnd', 0) < salesThresholdOf(incoming()))
             ? incoming().get('routeTo', '') == 'TRUONG_PHONG_KD'
             : incoming().get('routeTo', '') == 'BAN_TONG_GIAM_DOC'
         );
@@ -840,15 +836,14 @@ service cloud.firestore {
       return linked && uidDataMayFile(get(/databases/$(database)/documents/erp_users/$(profileId)).data);
     }
 
-    // Tuyến trưởng phòng: không có erp_settings, hoặc ngưỡng đã lưu >= số tiền, hoặc đơn cũ.
-    // exists + get một tài liệu. Đơn cũ trên ngưỡng vẫn được tuyến phòng.
+    // Tuyến trưởng phòng: không có erp_settings, hoặc ngưỡng đã lưu >= số tiền.
+    // exists + get một tài liệu. Mọi loại đơn, kể cả sản phẩm cũ, đều theo ngưỡng.
     function lowRouteWithinSettings() {
       let entity = incoming().get('entity', 'MIG');
       let docId = entity == 'MVN' ? 'sales-approval-MVN' : entity == 'MSG' ? 'sales-approval-MSG' : 'sales-approval-MIG';
       let path = /databases/$(database)/documents/erp_settings/$(docId);
       let present = exists(path);
-      let legacy = incoming().get('orderType', '') == 'SAN_PHAM_CU' || incoming().get('orderType', '') == 'GIA_CONG_CU';
-      return !present || legacy ||
+      return !present ||
         get(path).data.get('amountThresholdVnd', 200000000) >= incoming().get('amountVnd', 0);
     }
 
@@ -868,8 +863,7 @@ service cloud.firestore {
     // Nếu đã lưu ngưỡng thấp hơn, tuyến phòng bị từ chối khi số tiền vượt ngưỡng đó.
     function migSalesCreateOk() {
       let amount = incoming().get('amountVnd', 0);
-      let legacy = incoming().get('orderType', '') == 'SAN_PHAM_CU' || incoming().get('orderType', '') == 'GIA_CONG_CU';
-      let low = legacy || amount < 200000000;
+      let low = amount < 200000000;
       let selling = incoming().get('sellingTotal', 0);
       let routeOk = low
         ? incoming().get('routeTo', '') == 'TRUONG_PHONG_KD'
@@ -1781,7 +1775,7 @@ service cloud.firestore {
     function planRouteMatches() {
       return incoming().status != 'PENDING' ||
         (
-          (legacySalesOrder(incoming()) || incoming().get('amountVnd', 0) < salesThresholdOf(incoming()))
+          (incoming().get('amountVnd', 0) < salesThresholdOf(incoming()))
             ? incoming().get('routeTo', '') == 'TRUONG_PHONG_KD'
             : incoming().get('routeTo', '') == 'BAN_TONG_GIAM_DOC'
         );
