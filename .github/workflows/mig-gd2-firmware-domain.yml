@@ -1,0 +1,37 @@
+name: MIG GĐ2 firmware-ECN-SOP domain QA
+
+on:
+  pull_request:
+    paths:
+      - 'src/utils/firmwareReleaseGate.ts'
+      - 'src/utils/firmwareReleaseGate.test.ts'
+      - 'docs/architecture/ADR-0001-firmware-ecn-sop-mes-gate.md'
+      - '.github/workflows/mig-gd2-firmware-domain.yml'
+      - 'bun.lock'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gd2-domain-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  domain-gate:
+    name: Pure domain, typecheck and build (no Production)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.4'
+      - name: Install frozen dependencies
+        run: bun install --frozen-lockfile
+      - name: Test firmware-ECN-SOP scan gate
+        run: bunx tsx src/utils/firmwareReleaseGate.test.ts
+      - name: TypeScript
+        run: bun run lint
+      - name: Vite build
+        run: bun run build
