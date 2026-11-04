@@ -1655,11 +1655,46 @@ async function main() {
       decisionComment: 'Khong dung tuyen',
     })
   );
-  await expectDeny(
-    'board cannot decide a department-routed gate',
-    updateDoc(doc(executive, 'erp_approvals', 'apr-feas-low'), {
+  await expectAllow(
+    'sales files a second department gate for the board to cover',
+    setDoc(doc(staff, 'erp_approvals', 'apr-cover'), { ...lowFeas, id: 'apr-cover' })
+  );
+  await expectAllow(
+    'board may cover a department-routed gate',
+    updateDoc(doc(executive, 'erp_approvals', 'apr-cover'), {
       status: 'Đã phê duyệt',
-      decisionComment: 'Vuot tuyen',
+      decisionComment: 'Duyet thay truong phong',
+    })
+  );
+  await expectAllow(
+    'board files their own department gate',
+    setDoc(doc(executive, 'erp_approvals', 'apr-bgd-self'), {
+      ...lowFeas,
+      id: 'apr-bgd-self',
+      requesterUid: 'exec-bgd',
+    })
+  );
+  await expectDeny(
+    'board cannot approve a gate they filed',
+    updateDoc(doc(executive, 'erp_approvals', 'apr-bgd-self'), {
+      status: 'Đã phê duyệt',
+      decisionComment: 'Tu duyet',
+    })
+  );
+  await expectDeny(
+    'sales gate rejects a zero amount',
+    setDoc(doc(staff, 'erp_approvals', 'apr-zero'), { ...lowFeas, id: 'apr-zero', amountVnd: 0 })
+  );
+  await expectDeny(
+    'price sheet amount cannot sit below the declared selling total',
+    setDoc(doc(staff, 'erp_approvals', 'apr-under'), {
+      ...lowFeas,
+      id: 'apr-under',
+      kind: 'PRICE_SHEET',
+      amountVnd: 1000,
+      sellingTotal: 500000000,
+      routeTo: 'TRUONG_PHONG_KD',
+      priceLines: [{ id: '1', description: 'May', quantity: 1, costUnit: 1, sellUnit: 500000000 }],
     })
   );
   await expectDeny(
@@ -1839,6 +1874,45 @@ async function main() {
   });
   await expectDeny('MIG staff cannot read an MVN production plan', getDoc(doc(staff, 'erp_execution_plans', 'plan-mvn-1')));
   await expectAllow('MVN planning head reads the production plan', getDoc(doc(mesMvn, 'erp_execution_plans', 'plan-mvn-1')));
+  await expectDeny(
+    'cannot reject a plan that is already approved',
+    updateDoc(doc(salesHead, 'erp_execution_plans', 'plan-mig-1'), {
+      status: 'REJECTED',
+      rejectReason: 'Doi y',
+    })
+  );
+  await expectAllow(
+    'sales saves a draft plan',
+    setDoc(doc(staff, 'erp_execution_plans', 'plan-draft'), {
+      ...plan,
+      id: 'plan-draft',
+      status: 'DRAFT',
+      milestones: [],
+    })
+  );
+  await expectDeny(
+    'sales head cannot approve a draft plan',
+    updateDoc(doc(salesHead, 'erp_execution_plans', 'plan-draft'), { status: 'APPROVED' })
+  );
+  await expectDeny(
+    'pending plan at the threshold cannot use the department route',
+    setDoc(doc(staff, 'erp_execution_plans', 'plan-bad-route'), {
+      ...plan,
+      id: 'plan-bad-route',
+      amountVnd: 200000000,
+      routeTo: 'TRUONG_PHONG_KD',
+    })
+  );
+  await expectDeny(
+    'pending plan rejects a zero amount',
+    setDoc(doc(staff, 'erp_execution_plans', 'plan-zero'), { ...plan, id: 'plan-zero', amountVnd: 0 })
+  );
+  await expectAllow(
+    'board covers a department-routed plan',
+    setDoc(doc(staff, 'erp_execution_plans', 'plan-cover'), { ...plan, id: 'plan-cover' }).then(() =>
+      updateDoc(doc(executive, 'erp_execution_plans', 'plan-cover'), { status: 'APPROVED' })
+    )
+  );
 
   await testEnv.cleanup();
   console.log('firestore.rules.test.ts: all assertions passed');

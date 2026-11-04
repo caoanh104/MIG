@@ -80,7 +80,7 @@ import { RBACAccessManager } from '../erp/RBACAccessManager';
 import { ExecutiveOverview360 } from '../erp/ExecutiveOverview360';
 import { QualityWorkflowPanel } from '../erp/QualityWorkflowPanel';
 import { RejectReasonDialog } from '../erp/RejectReasonDialog';
-import { canDecideApprovalItem } from '../../utils/dutyRoles';
+import { canDecideApprovalItem, isSalesCoverItem, seesSalesCoverQueue } from '../../utils/dutyRoles';
 import { isSalesProcessKind } from '../../utils/salesProcess';
 import { ApprovalSalesBody, OverdueBadge, PlanStatusStrip, SalesThresholdBar } from '../erp/SalesProcessPanel';
 
@@ -185,6 +185,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   };
 
   const pendingApprovalsCount = erpApprovals.filter((item) => item.status === 'Chờ phê duyệt').length;
+  const approvalQueue = erpApprovals.filter(
+    (ap) => !approvalMineOnly || (ap.status === 'Chờ phê duyệt' && canDecideApprovalItem(currentUser, ap, canConfirmAccountingCash))
+  );
+  const showCoverQueue = seesSalesCoverQueue(currentUser);
+  const coverApprovals = showCoverQueue ? approvalQueue.filter((ap) => isSalesCoverItem(ap)) : [];
+  const primaryApprovals = showCoverQueue ? approvalQueue.filter((ap) => !isSalesCoverItem(ap)) : approvalQueue;
   const filteredContracts = erpContracts.length > 0 ? filterByEntity(erpContracts) : filterByEntity(CONTRACTS_LIST);
   const activeProjectsCount = filteredContracts.length;
   const activeCustomerTickets = 6; // Active tickets across B2B partners (Sao Mộc, AVIC, C08, EVN)
@@ -1818,8 +1824,22 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               {erpApprovals.length === 0 && (
                 <p className="text-slate-500">Chưa có tờ trình nào trên Firestore. Tạo báo giá, biên bản nghiệm thu hoặc bài CMS sẽ sinh tờ trình tại đây.</p>
               )}
+              {[
+                { key: 'primary', items: primaryApprovals },
+                { key: 'cover', items: coverApprovals },
+              ].map((group) =>
+                group.key === 'cover' && group.items.length === 0 ? null : (
+              <div key={group.key} className="space-y-2">
+                {group.key === 'cover' && (
+                  <div>
+                    <h4 className="font-bold text-slate-900">Duyệt thay</h4>
+                    <p className="text-[11px] text-slate-500">
+                      Phiếu trình Trưởng phòng KD. Ban Tổng Giám đốc được duyệt thay khi phòng chưa có trưởng phòng.
+                    </p>
+                  </div>
+                )}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                {erpApprovals.filter((ap) => !approvalMineOnly || (ap.status === 'Chờ phê duyệt' && canDecideApprovalItem(currentUser, ap, canConfirmAccountingCash))).map((ap) => (
+                {group.items.map((ap) => (
                   <div
                     key={ap.id}
                     className="p-4 bg-slate-50 rounded-xl border border-slate-200 flex flex-wrap items-center justify-between gap-3"
@@ -1891,6 +1911,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   </div>
                 ))}
               </div>
+              </div>
+                )
+              )}
             </div>
           )}
         </div>

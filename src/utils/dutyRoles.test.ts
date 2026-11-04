@@ -93,7 +93,8 @@ const high = { ...low, kind: 'PRICE_SHEET' as const, routeTo: 'BAN_TONG_GIAM_DOC
 assert.equal(canDecideSalesProcess(salesHead, low), true);
 assert.equal(canDecideSalesProcess(salesHead, high), false);
 assert.equal(canDecideSalesProcess(bgd, high), true);
-assert.equal(canDecideSalesProcess(bgd, low), false);
+assert.equal(canDecideSalesProcess(bgd, low), true);
+assert.equal(canDecideSalesProcess({ ...bgd, id: 'sales' }, low), false);
 assert.equal(canDecideSalesProcess(chief, low), false);
 assert.equal(canDecideSalesProcess(sales, low), false);
 assert.equal(canDecideSalesProcess(salesHead, { ...low, requesterUid: 'tpkd' }), false);

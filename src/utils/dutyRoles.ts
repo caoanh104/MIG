@@ -158,8 +158,9 @@ export function canEditSalesThreshold(user: DutyUser | null | undefined): boolea
 }
 
 /**
- * Duyệt nhận đơn, tờ trình giá và kế hoạch: dưới ngưỡng (hoặc sản phẩm cũ) chỉ Trưởng phòng KD;
- * từ ngưỡng trở lên chỉ Ban TGĐ. MVN: trưởng Khối sản xuất đứng vai trò phòng KH-SX-KD.
+ * Duyệt nhận đơn, tờ trình giá và kế hoạch.
+ * Dưới ngưỡng hoặc đơn cũ: Trưởng phòng KD (MVN: trưởng Khối sản xuất / KH-SX-KD).
+ * Ban TGĐ luôn duyệt thay bậc này. Từ ngưỡng trở lên với đơn mới: chỉ Ban TGĐ.
  */
 export function canDecideSalesProcess(
   user: DutyUser | null | undefined,
@@ -169,7 +170,9 @@ export function canDecideSalesProcess(
   if (item.requesterUid && user.id && item.requesterUid === user.id) return false;
   if (user.role === 'SUPREME_ADMIN') return true;
   const itemEntity = item.entity === 'MVN' || item.entity === 'MSG' || item.entity === 'MIG' ? item.entity : 'MIG';
-  if (item.routeTo === 'BAN_TONG_GIAM_DOC') return user.departmentCode === 'BAN_TONG_GIAM_DOC';
+  if (user.departmentCode === 'BAN_TONG_GIAM_DOC' && (item.routeTo === 'BAN_TONG_GIAM_DOC' || item.routeTo === 'TRUONG_PHONG_KD')) {
+    return true;
+  }
   if (item.routeTo === 'TRUONG_PHONG_KD') {
     if (user.entity !== 'ALL' && user.entity !== itemEntity) return false;
     return (
@@ -179,6 +182,16 @@ export function canDecideSalesProcess(
     );
   }
   return false;
+}
+
+/** Ban TGĐ thấy phiếu bậc trưởng phòng trong nhóm duyệt thay. */
+export function seesSalesCoverQueue(user: DutyUser | null | undefined): boolean {
+  if (!isAccountActive(user) || !user) return false;
+  return user.role === 'SUPREME_ADMIN' || user.departmentCode === 'BAN_TONG_GIAM_DOC';
+}
+
+export function isSalesCoverItem(item: Pick<ERPApprovalRequest, 'kind' | 'routeTo'>): boolean {
+  return isSalesProcessKind(item.kind) && item.routeTo === 'TRUONG_PHONG_KD';
 }
 
 export function canDecideApprovalItem(
