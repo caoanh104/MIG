@@ -9,7 +9,7 @@ Trên `main@7bf9672`, `ERPContext.tsx` tính `deptPermissions.allowedSubsystems 
 
 CI baseline [41880334560](https://github.com/caoanh104/MIG/actions/runs/41880334560) chứng minh **9/13 PASS, 4 FAIL**: G3-001/002 đọc sổ tài chính, G3-007 kho và G3-009 thanh toán cho tài khoản HR không có quyền. Đây là kết quả RED trước sửa, không phải CI xanh.
 
-Bản vá PR #50 thay `allow get/list` của **ba** collection. Bổ sung thêm hardening `create/update` **chỉ cho** `erp_finance_entries` và `erp_inventory` sau khi Emulator chứng minh lỗi WRITE; `erp_payments` WRITE chưa thay đổi vì semantics thanh toán liên phòng cần owner chốt. Gọi trực tiếp SDK và query trả kết quả giống logic ACL: **admin**, hoặc **tài khoản ACTIVE cùng pháp nhân có quyền từ hồ sơ user hoặc cấu hình phòng ban**. Hồ sơ LOCKED và Auth token giả tên phòng ban không tự cấp quyền. `resource == null` cho phép GET tài liệu không tồn tại chỉ nếu actor có quyền phân hệ, trả về not-found thay vì permission error.
+Bản vá PR #50 thay `allow get/list` của **ba** collection. Bổ sung thêm hardening `create/update` cho `erp_finance_entries`, `erp_inventory` và **mức bảo vệ pháp nhân tối thiểu** cho `erp_payments` sau khi Emulator chứng minh lỗi WRITE. Quyền tạo phiếu chờ xử lý theo luồng hiện có vẫn giữ nguyên; quyền xác nhận tiền chưa thay semantics và cần owner duyệt. Gọi trực tiếp SDK và query trả kết quả giống logic ACL: **admin**, hoặc **tài khoản ACTIVE cùng pháp nhân có quyền từ hồ sơ user hoặc cấu hình phòng ban**. Hồ sơ LOCKED và Auth token giả tên phòng ban không tự cấp quyền. `resource == null` cho phép GET tài liệu không tồn tại chỉ nếu actor có quyền phân hệ, trả về not-found thay vì permission error.
 
 | Collection | Phân hệ yêu cầu | Các grant hợp lệ | Điều kiện bổ sung |
 | --- | --- | --- | --- |
@@ -17,7 +17,7 @@ Bản vá PR #50 thay `allow get/list` của **ba** collection. Bổ sung thêm 
 | `erp_inventory` | `09_KHO_TRUY_XUAT` | tương tự | cùng pháp nhân |
 | `erp_payments` | `KD08` | `KD08` hoặc alias `05_BAO_GIA_HOP_DONG` (đúng mở rộng ở React) | cùng pháp nhân |
 
-**Giới hạn:** Cần chủ dự án duyệt việc cấp quyền Finance cho nhân viên không thuộc Kế toán nhưng có custom grant. Một số luồng kinh doanh dùng `erp_payments` liên phòng; không siết `create/update` trong PR này để tránh đổi nghiệp vụ trái quyết định. Bộ dữ liệu sản xuất chưa được kiểm tra xem 9 bản ghi `erp_departments/dept-perm-*` có đủ hay không. **Không phát hành rules trước khi kiểm tra bản ghi, grants và luồng nghiệp vụ**.
+**Giới hạn:** Cần chủ dự án duyệt việc cấp quyền Finance cho nhân viên không thuộc Kế toán nhưng có custom grant. Với `erp_payments`, CREATE/UPDATE của non-admin chỉ trong pháp nhân MIG/MVN/MSG hợp lệ và không đổi entity sau khi tạo; **chưa giới hạn WRITE theo KD08/phòng ban**, vì một số luồng Kinh doanh dùng thanh toán liên phòng. Người sở hữu cần phê duyệt semantics trước khi merge. Bộ dữ liệu sản xuất chưa được kiểm tra xem 9 bản ghi `erp_departments/dept-perm-*` có đủ hay không. **Không phát hành rules trước khi kiểm tra bản ghi, grants và luồng nghiệp vụ**.
 
 ## 2. Nguồn quyền và tính kháng giả mạo
 
@@ -113,5 +113,40 @@ Workflow: `.github/workflows/mig-gap3-permission-qa.yml`; test: `docs/qa/tests/m
 
 `entity` bất biến được kiểm tra **trong cùng helper**, tái dùng cờ `admin`; không gọi `entityUnchanged()` lặp lại (đặc biệt với Auth claim stale), tránh vượt ngân sách ≤7. Đường admin có hồ sơ UID có thể tốn thêm exists+get, nhưng vẫn ≤7. Đây là **phân tích tĩnh nhánh**, không phải đo billing thực tế; Emulator và review quy tắc cần bổ sung trước duyệt.
 
-**Các đường WRITE khác vẫn cần audit riêng:** `erp_payments` create/update và các helper chia sẻ như `isAccountingOrAdmin()` / `canConfirmCash()` có thể tiếp tục dùng claims. Chưa mở rộng thay đổi sang những đường đó vì có rủi ro phá nghiệp vụ thanh toán đang vận hành. Mọi thay đổi quyền phải được owner duyệt trước merge/deploy.
+**Các đường WRITE khác vẫn cần audit riêng:** `erp_payments` trạng thái xác nhận và các helper chia sẻ như `isAccountingOrAdmin()` / `canConfirmCash()` có thể tiếp tục dùng claims ở các collection khác. Bản vá Payment chỉ giới hạn pháp nhân, không xóa quyền xác nhận qua claim đang có vì rủi ro gián đoạn nghiệp vụ thanh toán. Mọi thay đổi quyền phải được owner duyệt trước merge/deploy.
 
+
+
+## 9. Gap3 — Payments WRITE red/green, điều kiện an toàn (05/11)
+
+### Bằng chứng đã có
+
+- [CI RED #41909432487](https://github.com/caoanh104/MIG/actions/runs/41909432487) tại `d7f099dc`: **44/48 PASS, 4 FAIL** sau khi thêm 9 probe G3-040–048. Bốn ca thực sự cho phép nhân sự MIG tạo/sửa chứng từ MVN và đổi pháp nhân; không phải lỗi test môi trường.
+- [CI GREEN #41910009267](https://github.com/caoanh104/MIG/actions/runs/41910009267) tại `a195b321`: **48/48 PASS**, bao gồm CREATE hợp lệ cùng pháp nhân, từ chối CREATE/UPDATE chéo và giữ ngoại lệ admin. [Continuous QA #41910009295](https://github.com/caoanh104/MIG/actions/runs/41910009295) cũng **SUCCESS**.
+- Phát hiện tiếp `entity: ALL` mang nghĩa chia sẻ **READ**: [CI RED #41910527978](https://github.com/caoanh104/MIG/actions/runs/41910527978) tại `b0f6a1dc` cho **52/54 PASS, 2 FAIL** (G3-049/050). Người dùng nội bộ có thể tạo/sửa phiếu Payment của `ALL`. Đã sửa ở commit `e041211b`, kết quả **phải đợi CI head mới** trước khi tuyên bố xanh. Probe G3-051/052 xác nhận nhân sự email-linked vẫn được CREATE/UPDATE đúng pháp nhân; G3-053 kiểm email chưa verified; G3-054 kiểm ngoại lệ admin.
+  
+### Chính sách đã điều chỉnh (CHỈ NHÁNH DRAFT)
+
+| Operation | Non-admin ACTIVE + verified | Admin có quyền thực | Trạng thái/khác |
+| --- | --- | --- | --- |
+| CREATE Payment | Chỉ pháp nhân tương ứng MIG/MVN/MSG (không entity ALL); không thêm điều kiện module KD08 cho WRITE để giữ luồng hiện tại | Có thể tạo liên pháp nhân theo semantics cũ | Giữ `paymentCreateStatusOk` về mặt hành vi: chưa có quyền kế toán chỉ được PENDING/REQUESTED |
+| UPDATE Payment | Chỉ đúng pháp nhân của chứng từ hiện tại, **khóa thay đổi entity**; chặn `ALL`; khóa amount, contractId, receiptCode như trước | Giữ ngoại lệ sửa liên pháp nhân | Trường trạng thái/xác nhận chỉ KTT, BGĐ, admin hoặc claim được phép như trước |
+| GET/LIST Payment | Kiểm KD08/alias + phạm vi pháp nhân | Ngoại lệ admin | Không đổi so với phần READ Gap3 |
+
+**Lưu ý:** Quyền *đọc* module `KD08` không tự cấp quyền xác nhận tiền. Ngược lại, luồng ghi Payment đang cho phép nhiều nhân viên nội bộ tạo phiếu PENDING trong pháp nhân của mình. Việc siết WRITE theo phòng ban/Sales module, hoặc bỏ quyền xác nhận dựa vào Auth claim, là **quyết định nghiệp vụ chưa được duyệt**, không tự thay.
+
+### Số lookup `get/exists` đường Payment WRITE (phân tích tĩnh không dựa cache)
+
+Hàm `paymentCreateAllowed` / `paymentUpdateAllowed` dùng cùng một `isAdmin` và một `subsystemActor`, tránh gọi lại `isInternalStaff`, `paymentConfirmLocked` + `isAccountingOrAdmin` nối tầng.
+
+| Đường chạy | admins | erp_users UID | email index/profile | claimLive | Tổng tối đa |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| UID non-admin | 1 | 1 exists + 1 get | 0 | 0 (hoặc 1 exists + 1 get khi claim đặc quyền tồn tại) | **3–5** |
+| Email-linked | 1 | 1 exists | 1 exists + 2 get email-index + 1 get linked-profile | 0 hoặc 1 exists UID khi có claim đặc quyền | **6–7** |
+| Admin claim hợp lệ | 0 | 1 exists (+1 get nếu UID tồn tại) | 0 | 0 | **1–2** |
+
+Không tính cache/reuse của Rules Engine. Kết quả emulator chứng minh deny/allow nhưng **không đo trực tiếp số lookup**; trước khi duyệt release vẫn phải đối chiếu người dùng mẫu/staging và dữ liệu phòng ban thật. Không thay đổi release MIG, bucket Storage, Firebase default DB, IAM hoặc seed Production.
+
+### Hành động trước merge / rollback
+
+Owner xác nhận ngoại lệ liên phòng Sales/Finance/MES, quyền KTT xác nhận qua claim, 9 cấu hình department canonical, kết quả UAT và tên nhân sự được gán trong hệ thống. Nếu owner duyệt, operator áp dụng **chỉ Firestore named DB MIG** bằng Rules API operator script; lưu ruleset/release cũ, đợi khoảng bốn phút, đối chiếu release live, rollback đúng release trước đó bằng script nếu không đạt. Tuyệt đối không dùng `firebase deploy --only firestore:rules` trong project dùng chung.
