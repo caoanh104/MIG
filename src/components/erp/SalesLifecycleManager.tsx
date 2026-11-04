@@ -16,6 +16,7 @@ import { viLabel } from '../../lib/viLabels';
 import { isConfirmedReceipt } from '../../utils/financeReceipt';
 import { financeDutyOf } from '../../utils/dutyRoles';
 import { RejectReasonDialog } from './RejectReasonDialog';
+import { ContractPlanControl } from './SalesProcessPanel';
 import { warrantyStepLabel } from '../../utils/warrantyStep';
 import { compressProductImage } from '../../utils/compressProductImage';
 import { productImageIssue } from '../../utils/uploadLimits';
@@ -4577,6 +4578,8 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
                         )}
                       </div>
                     </div>
+
+                    <ContractPlanControl contract={ct} onToast={onShowToast} />
 
                     <button
                       type="button"

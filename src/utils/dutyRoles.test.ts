@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { approvalListEquals, auditLogListEquals, canConfirmCash, canDecideApprovalItem, financeDutyOf, isApprovalQueueReader, isSecurityLogReader, listEntityScope, loginLogListEquals, nextFinanceDuty } from './dutyRoles';
+import { approvalListEquals, auditLogListEquals, canConfirmCash, canDecideApprovalItem, canDecideSalesProcess, canEditSalesThreshold, financeDutyOf, isApprovalQueueReader, isSecurityLogReader, listEntityScope, loginLogListEquals, nextFinanceDuty } from './dutyRoles';
 
 const clerk = {
   id: 'clerk',
@@ -78,5 +78,31 @@ assert.equal(
   }),
   false
 );
+
+const salesHead = { ...sales, id: 'tpkd', role: 'DEPT_HEAD' as const };
+const mvnMesHead = {
+  id: 'khsx',
+  role: 'DEPT_HEAD' as const,
+  departmentCode: 'KHOI_SAN_XUAT_MES' as const,
+  entity: 'MVN' as const,
+  status: 'ACTIVE' as const
+};
+const low = { kind: 'FEASIBILITY' as const, routeTo: 'TRUONG_PHONG_KD' as const, entity: 'MIG' as const, requesterUid: 'sales', status: 'Chờ phê duyệt' as const };
+const high = { ...low, kind: 'PRICE_SHEET' as const, routeTo: 'BAN_TONG_GIAM_DOC' as const, entity: 'MVN' as const };
+
+assert.equal(canDecideSalesProcess(salesHead, low), true);
+assert.equal(canDecideSalesProcess(salesHead, high), false);
+assert.equal(canDecideSalesProcess(bgd, high), true);
+assert.equal(canDecideSalesProcess(bgd, low), true);
+assert.equal(canDecideSalesProcess({ ...bgd, id: 'sales' }, low), false);
+assert.equal(canDecideSalesProcess(chief, low), false);
+assert.equal(canDecideSalesProcess(sales, low), false);
+assert.equal(canDecideSalesProcess(salesHead, { ...low, requesterUid: 'tpkd' }), false);
+assert.equal(canDecideSalesProcess(mvnMesHead, { ...low, entity: 'MVN' }), true);
+assert.equal(canDecideSalesProcess(mvnMesHead, low), false);
+assert.equal(canDecideSalesProcess({ ...bgd, role: 'SUPREME_ADMIN' }, low), true);
+assert.equal(canEditSalesThreshold(bgd), true);
+assert.equal(canEditSalesThreshold(salesHead), false);
+assert.equal(canDecideApprovalItem(salesHead, { sourceType: 'erp_quotes', status: 'Chờ phê duyệt' }), true);
 
 console.log('dutyRoles.test.ts: all assertions passed');

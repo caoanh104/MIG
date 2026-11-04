@@ -1,4 +1,5 @@
 import type { ERPApprovalRequest, ERPUserAccount } from '../types/erp';
+import { isSalesProcessKind } from './salesProcess';
 
 export type FinanceDuty = 'KE_TOAN_VIEN' | 'KE_TOAN_TRUONG';
 
@@ -150,13 +151,57 @@ export function approvalNeedsChiefAccountant(item: Pick<ERPApprovalRequest, 'sou
   return item.sourceType === 'erp_finance_entries' || item.moduleCode === '15_TAI_CHINH';
 }
 
+/** Ban TGĐ / quản trị sửa ngưỡng duyệt theo pháp nhân. */
+export function canEditSalesThreshold(user: DutyUser | null | undefined): boolean {
+  if (!isAccountActive(user) || !user) return false;
+  return user.role === 'SUPREME_ADMIN' || user.departmentCode === 'BAN_TONG_GIAM_DOC';
+}
+
+/**
+ * Duyệt nhận đơn, tờ trình giá và kế hoạch.
+ * Dưới ngưỡng hoặc đơn cũ: Trưởng phòng KD (MVN: trưởng Khối sản xuất / KH-SX-KD).
+ * Ban TGĐ luôn duyệt thay bậc này. Từ ngưỡng trở lên với đơn mới: chỉ Ban TGĐ.
+ */
+export function canDecideSalesProcess(
+  user: DutyUser | null | undefined,
+  item: Pick<ERPApprovalRequest, 'routeTo' | 'entity' | 'requesterUid'>
+): boolean {
+  if (!isAccountActive(user) || !user) return false;
+  if (item.requesterUid && user.id && item.requesterUid === user.id) return false;
+  if (user.role === 'SUPREME_ADMIN') return true;
+  const itemEntity = item.entity === 'MVN' || item.entity === 'MSG' || item.entity === 'MIG' ? item.entity : 'MIG';
+  if (user.departmentCode === 'BAN_TONG_GIAM_DOC' && (item.routeTo === 'BAN_TONG_GIAM_DOC' || item.routeTo === 'TRUONG_PHONG_KD')) {
+    return true;
+  }
+  if (item.routeTo === 'TRUONG_PHONG_KD') {
+    if (user.entity !== 'ALL' && user.entity !== itemEntity) return false;
+    return (
+      user.role === 'DEPT_HEAD' &&
+      (user.departmentCode === 'PHONG_KINH_DOANH' ||
+        (itemEntity === 'MVN' && user.departmentCode === 'KHOI_SAN_XUAT_MES'))
+    );
+  }
+  return false;
+}
+
+/** Ban TGĐ thấy phiếu bậc trưởng phòng trong nhóm duyệt thay. */
+export function seesSalesCoverQueue(user: DutyUser | null | undefined): boolean {
+  if (!isAccountActive(user) || !user) return false;
+  return user.role === 'SUPREME_ADMIN' || user.departmentCode === 'BAN_TONG_GIAM_DOC';
+}
+
+export function isSalesCoverItem(item: Pick<ERPApprovalRequest, 'kind' | 'routeTo'>): boolean {
+  return isSalesProcessKind(item.kind) && item.routeTo === 'TRUONG_PHONG_KD';
+}
+
 export function canDecideApprovalItem(
   user: DutyUser | null | undefined,
-  item: Pick<ERPApprovalRequest, 'sourceType' | 'moduleCode' | 'requesterUid' | 'status'>,
+  item: Pick<ERPApprovalRequest, 'sourceType' | 'moduleCode' | 'requesterUid' | 'status' | 'kind' | 'routeTo' | 'entity'>,
   tokenCanConfirmCash?: boolean
 ): boolean {
   if (!isAccountActive(user) || !user) return false;
   if (item.requesterUid && item.requesterUid === user.id) return false;
+  if (isSalesProcessKind(item.kind)) return canDecideSalesProcess(user, item);
   if (approvalNeedsChiefAccountant(item)) return canConfirmCash(user, tokenCanConfirmCash);
   if (item.sourceType === 'erp_ecn' || item.moduleCode === '07_SAN_PHAM_CAU_HINH') return canApproveEcn(user);
   if (item.sourceType === 'erp_ncr' || item.moduleCode === '12_CHAT_LUONG') return canApproveNcr(user);

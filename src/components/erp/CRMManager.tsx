@@ -4,17 +4,17 @@ import { useDraftAutosave } from '../../hooks/useDraftAutosave';
 import React, { useState, useRef } from 'react';
 import { useERP } from '../../context/ERPContext';
 import { csvImportIssue } from '../../utils/uploadLimits';
-import { ERPCustomer, ERPLead, LeadStage, ERPQuote } from '../../types/erp';
+import { ERPCustomer, ERPLead, LeadStage, OrderType } from '../../types/erp';
 import { LegalEntityId } from '../../types/mig';
 import { COMPANY_CONFIG } from '../../config/company';
-import { shouldAdvanceLeadStage } from '../../utils/pipeline';
+import { FeasibilityActions, OpportunityQuoteButton, OrderTypeSelect, SalesThresholdBar } from './SalesProcessPanel';
+import { orderTypeLabel, orderTypesForEntity } from '../../utils/salesProcess';
 import {
   Plus,
   Search,
   Building2,
   Phone,
   Mail,
-  FileText,
   X,
   FileSpreadsheet,
   Upload,
@@ -175,10 +175,11 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
   initialTab = 'customers',
   onOpenCustomer360
 }) => {
-  const { customers, leads, quotes, currentUser, upsertCustomer, upsertLead, upsertQuote, upsertApproval } = useERP();
+  const { customers, leads, upsertCustomer, upsertLead } = useERP();
   const [activeTab, setActiveTab] = useState<'pipeline' | 'customers'>(initialTab);
   const [searchQuery, setSearchQuery] = useState('');
   const [stageFilter, setStageFilter] = useState<string>('ALL');
+  const [orderTypeFilter, setOrderTypeFilter] = useState<string>('ALL');
 
   React.useEffect(() => {
     setActiveTab(initialTab);
@@ -208,6 +209,7 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
   const [leadStage, setLeadStage] = useState<LeadStage>('QUOTING');
   const [leadAssignee, setLeadAssignee] = useState('Nguyễn Văn Hải (TP Kinh doanh)');
   const [leadNotes, setLeadNotes] = useState('');
+  const [leadOrderType, setLeadOrderType] = useState<OrderType | ''>('');
 
   // Customer Form State
   const [custName, setCustName] = useState('');
@@ -220,7 +222,7 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
   const [custBank, setCustBank] = useState('');
   const [custCategory, setCustCategory] = useState<ERPCustomer['category']>('Doanh nghiệp B2B Nội địa');
   const leadDraft = useDraftAutosave('crm-lead', {
-    leadTitle, leadCustomerId, leadProduct, leadValue, leadStage, leadAssignee, leadNotes
+    leadTitle, leadCustomerId, leadProduct, leadValue, leadStage, leadAssignee, leadNotes, leadOrderType
   });
   const customerDraft = useDraftAutosave('crm-customer', {
     custName, custTaxId, custAddress, custRep, custPosition, custPhone, custEmail, custBank, custCategory
@@ -229,12 +231,16 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
   const filteredLeads = leads.filter((l) => {
     const matchEntity = selectedEntity === 'ALL' || l.entity === selectedEntity;
     const matchStage = stageFilter === 'ALL' || l.stage === stageFilter;
+    const matchOrder =
+      orderTypeFilter === 'ALL' ||
+      (orderTypeFilter === 'UNSET' && !l.orderType) ||
+      l.orderType === orderTypeFilter;
     const matchSearch =
       !searchQuery ||
       l.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
       l.customerName.toLowerCase().includes(searchQuery.toLowerCase()) ||
       l.code.toLowerCase().includes(searchQuery.toLowerCase());
-    return matchEntity && matchStage && matchSearch;
+    return matchEntity && matchStage && matchOrder && matchSearch;
   });
 
   const filteredCustomers = customers.filter((c) => {
@@ -651,6 +657,7 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
       stage: leadStage,
       assignedTo: leadAssignee,
       notes: leadNotes,
+      orderType: leadOrderType || undefined,
       entity: selectedEntity === 'ALL' ? 'MIG' : selectedEntity,
       updatedAt: new Date().toISOString()
     };
@@ -685,92 +692,6 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
     setCustTaxId('');
     customerDraft.clearSavedDraft();
     onShowToast(`Đã lưu hồ sơ khách hàng ${newCustomer.name} lên Firestore!`, 'success');
-  };
-
-  const handleCreateQuoteFromLead = async (lead: ERPLead) => {
-    const cust = customers.find((c) => c.id === lead.customerId);
-    const quoteNum = quotes.length + 101;
-    const subtotal = Math.round(lead.estimatedValue / 1.1);
-    const vatAmount = lead.estimatedValue - subtotal;
-
-    const newQuote: ERPQuote = {
-      id: `qt-from-${lead.id}`,
-      code: `BG-2026-${quoteNum}/MIG`,
-      date: new Date().toLocaleDateString('vi-VN'),
-      validUntil: '30/11/2026',
-      customerId: lead.customerId,
-      customerName: lead.customerName,
-      customerTaxId: cust?.taxId || '0108889999',
-      customerAddress: cust?.address || 'TP Hà Nội',
-      customerRep: cust?.representative || lead.contactPerson,
-      customerPosition: cust?.position || 'Giám đốc',
-      customerPhone: cust?.phone || lead.phone,
-      subject: lead.title,
-      items: [
-        {
-          id: `qi-${Date.now()}`,
-          itemCode: 'MIG-IOT-SOL',
-          description: lead.productInterest,
-          category: 'Thiết bị phần cứng',
-          unit: 'Trọn gói',
-          quantity: 1,
-          unitPrice: subtotal,
-          amount: subtotal,
-          warrantyMonths: 24
-        }
-      ],
-      subtotal,
-      vatRate: 10,
-      vatAmount,
-      totalAmount: lead.estimatedValue,
-      deliveryTerms: 'Giao hàng trong vòng 30 ngày kể từ ngày Hợp đồng có hiệu lực.',
-      paymentTerms: 'Tạm ứng 30% sau khi ký HĐ; 50% khi giao hàng; 20% sau khi nghiệm thu.',
-      warrantyTerms: 'Bảo hành chính hãng 24 tháng theo số Serial điện tử.',
-      status: 'DRAFT',
-      entity: 'MIG',
-      opportunityId: lead.id,
-      updatedAt: new Date().toISOString()
-    };
-
-    await upsertQuote(newQuote);
-    if (shouldAdvanceLeadStage(lead.stage, 'QUOTING')) {
-      await upsertLead({
-        ...lead,
-        stage: 'QUOTING',
-        stageHistory: [
-          ...(lead.stageHistory || []),
-          {
-            id: `stg-${Date.now()}`,
-            fromStage: lead.stage,
-            toStage: 'QUOTING',
-            changedAt: new Date().toLocaleString('vi-VN'),
-            changedBy: currentUser?.fullName || 'Kinh doanh MIG',
-            durationDays: 0,
-            note: `Lập báo giá ${newQuote.code}`
-          }
-        ],
-        updatedAt: new Date().toISOString()
-      });
-    }
-    await upsertApproval({
-      id: `apr-quote-${newQuote.id}`,
-      title: `Trình duyệt báo giá ${newQuote.code} — ${newQuote.customerName}`,
-      dept: currentUser?.departmentName || 'Phòng Kinh doanh',
-      requester: currentUser?.fullName || 'Kinh doanh MIG',
-      requesterUid: currentUser?.id,
-      entity: 'MIG',
-      status: 'Chờ phê duyệt',
-      createdAt: new Date().toLocaleDateString('vi-VN'),
-      sourceType: 'erp_quotes',
-      sourceId: newQuote.id,
-      moduleCode: 'KD03',
-      updatedAt: new Date().toISOString()
-    });
-    onShowToast(
-      `Đã khởi tạo Báo giá nháp ${newQuote.code} từ cơ hội ${lead.code} (chờ duyệt & ký số)! Đang chuyển sang Phân hệ Báo giá & Hợp đồng...`,
-      'success'
-    );
-    onNavigateToQuotes();
   };
 
   const validCount = parsedRows.filter((r) => r.isValid).length;
@@ -937,6 +858,19 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
                 {totalPipelineValue.toLocaleString('vi-VN')} VNĐ
               </span>
               <select
+                value={orderTypeFilter}
+                onChange={(e) => setOrderTypeFilter(e.target.value)}
+                className="p-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold"
+              >
+                <option value="ALL">Mọi phân loại đơn</option>
+                <option value="UNSET">Chưa phân loại</option>
+                {orderTypesForEntity(selectedEntity).map((item) => (
+                  <option key={item} value={item}>
+                    {orderTypeLabel(item)}
+                  </option>
+                ))}
+              </select>
+              <select
                 value={stageFilter}
                 onChange={(e) => setStageFilter(e.target.value)}
                 className="ml-2 p-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold"
@@ -952,6 +886,8 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
           )}
         </div>
 
+        {activeTab === 'pipeline' && <SalesThresholdBar entity={selectedEntity} />}
+
         {/* Tab 1: Pipeline Table */}
         {activeTab === 'pipeline' && (
           <div className="overflow-x-auto border border-indigo-100 rounded-xl">
@@ -961,6 +897,7 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
                   <th className="p-3 whitespace-nowrap">Mã Cơ Hội</th>
                   <th className="p-3 min-w-[200px]">Khách Hàng / Chủ Đầu Tư</th>
                   <th className="p-3 min-w-[190px]">Giải Pháp & Sản Phẩm</th>
+                  <th className="p-3 whitespace-nowrap">Phân loại đơn</th>
                   <th className="p-3 text-right whitespace-nowrap">Giá Trị Dự Kiến</th>
                   <th className="p-3 whitespace-nowrap">Phụ Trách</th>
                   <th className="p-3 whitespace-nowrap">Giai đoạn phễu</th>
@@ -980,6 +917,16 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
                     <td className="p-3 text-slate-700 max-w-[220px]">
                       <div className="font-semibold leading-snug">{lead.productInterest}</div>
                       <div className="text-[11px] text-slate-500 line-clamp-1 mt-0.5">{lead.notes}</div>
+                    </td>
+                    <td className="p-3 whitespace-nowrap">
+                      <OrderTypeSelect
+                        entity={lead.entity}
+                        value={lead.orderType}
+                        onChange={(orderType) =>
+                          upsertLead({ ...lead, orderType, updatedAt: new Date().toISOString() })
+                        }
+                      />
+                      <FeasibilityActions lead={lead} onToast={onShowToast} />
                     </td>
                     <td className="p-3 text-right font-mono font-bold text-slate-900 tabular-nums whitespace-nowrap">
                       {lead.estimatedValue.toLocaleString('vi-VN')} đ
@@ -1003,12 +950,7 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
                       </select>
                     </td>
                     <td className="p-3 text-right whitespace-nowrap">
-                      <button
-                        onClick={() => handleCreateQuoteFromLead(lead)}
-                        className="px-3 py-1.5 bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-700 hover:to-violet-700 text-white rounded-lg font-bold text-[11px] inline-flex items-center gap-1.5 shadow-xs transition-all"
-                      >
-                        <FileText className="w-3.5 h-3.5 shrink-0" /> Lập Báo Giá
-                      </button>
+                      <OpportunityQuoteButton lead={lead} onDone={onNavigateToQuotes} onToast={onShowToast} />
                     </td>
                   </tr>
                 ))}
@@ -1498,6 +1440,15 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
                 </div>
               </div>
               <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Phân loại đơn:</label>
+                  <OrderTypeSelect
+                    entity={selectedEntity === 'ALL' ? 'MIG' : selectedEntity}
+                    value={leadOrderType}
+                    onChange={setLeadOrderType}
+                    className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg"
+                  />
+                </div>
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">Giai đoạn hiện tại:</label>
                   <select
