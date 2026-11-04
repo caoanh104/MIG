@@ -164,6 +164,46 @@ service cloud.firestore {
         profileSees(profile, data) && hasSubsystemReadGrant(profile, code));
     }
 
+    // Gap3 WRITE-only guards: resolve actor from the persisted profile exactly once.
+    // A stale Auth departmentCode/financeDuty claim must not grant Finance or Warehouse
+    // writes. Cross-entity restrictions apply to create AND update (not only GET).
+    // Worst-case email-linked legacy: admin check (1), uid absent (1),
+    // email index exists+get (2), linked profile index+profile get (2) = 6;
+    // entityUnchanged() on UPDATE costs at most one more = 7 without cache.
+    function inventoryWriteAllowed(data) {
+      let admin = isAdmin();
+      let actor = admin ? {} : subsystemActor();
+      return admin || (profileIsActive(actor) &&
+        profileSees(actor, data) && inventoryProfile(actor));
+    }
+
+    function financeLedgerCreateAllowed(data) {
+      let admin = isAdmin();
+      let actor = admin ? {} : subsystemActor();
+      let scoped = admin || (profileIsActive(actor) && profileSees(actor, data));
+      let writer = admin ||
+        actor.get('departmentCode', '') in ['PHONG_TAI_CHINH_KE_TOAN', 'BAN_TONG_GIAM_DOC'];
+      let cashier = admin || cashProfile(actor);
+      return scoped && writer &&
+        (!('status' in data) || data.status == 'PENDING' ||
+          (data.status in ['APPROVED', 'PAID'] && cashier) ||
+          (data.status == 'REJECTED' && cashier && rejectReasonOk()));
+    }
+
+    function financeLedgerUpdateAllowed(data) {
+      let admin = isAdmin();
+      let actor = admin ? {} : subsystemActor();
+      let scoped = admin || (profileIsActive(actor) && profileSees(actor, data));
+      let amountLocked = incoming().get('amount', 0) == existing().get('amount', 0);
+      let statusLocked = incoming().get('status', '') == existing().get('status', '');
+      return scoped && (
+        (actor.get('departmentCode', '') == 'PHONG_TAI_CHINH_KE_TOAN' &&
+          amountLocked && statusLocked) ||
+        ((admin || cashProfile(actor)) &&
+          (admin || amountLocked) && rejectReasonOk())
+      );
+    }
+
     function staffCanReadDoc(data) {
       return isAdmin() ||
         (request.auth.token.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC' && claimLive()) ||
@@ -1838,16 +1878,18 @@ service cloud.firestore {
     }
 
     // Collection: erp_inventory
+    // WRITE now also checks the live UID/email-linked profile, not an Auth department
+    // claim that can be stale after department transfer or access revocation.
     match /erp_inventory/{docId} {
       allow get: if resource == null ? subsystemCanRead('09_KHO_TRUY_XUAT') : subsystemCanReadDoc(resource.data, '09_KHO_TRUY_XUAT');
       allow list: if subsystemCanReadDoc(resource.data, '09_KHO_TRUY_XUAT');
-      allow create: if canWriteInventory() && hasValidId(docId) && staffCanReadDoc(incoming()) &&
+      allow create: if inventoryWriteAllowed(incoming()) && hasValidId(docId) &&
         isValidBoundedString('sku', 64) &&
         isValidBoundedString('name', 300) &&
         isValidNonNegNumber('stockQty') &&
         isValidNonNegNumber('unitPrice');
-      allow update: if canWriteInventory() && hasValidId(docId) && idUnchanged() &&
-        staffCanReadDoc(existing()) && entityUnchanged() &&
+      allow update: if inventoryWriteAllowed(existing()) && hasValidId(docId) && idUnchanged() &&
+        entityUnchanged() &&
         isValidBoundedString('sku', 64) &&
         isValidBoundedString('name', 300) &&
         isValidNonNegNumber('stockQty') &&
@@ -1873,23 +1915,17 @@ service cloud.firestore {
     }
 
     // Collection: erp_finance_entries
+    // One scoped actor read for both update roles. Previously the token-only
+    // department/financeDuty path could UPDATE and switch the entry's legal entity.
     match /erp_finance_entries/{docId} {
       allow get: if resource == null ? subsystemCanRead('15_TAI_CHINH') : subsystemCanReadDoc(resource.data, '15_TAI_CHINH');
       allow list: if subsystemCanReadDoc(resource.data, '15_TAI_CHINH');
-      allow create: if canWriteFinanceLedger() && hasValidId(docId) && staffCanReadDoc(incoming()) &&
+      allow create: if financeLedgerCreateAllowed(incoming()) && hasValidId(docId) &&
         isValidBoundedString('entryCode', 64) &&
-        isValidNonNegNumber('amount') &&
-        (!('status' in incoming()) || incoming().status == 'PENDING' ||
-          ((incoming().status == 'APPROVED' || incoming().status == 'PAID') && canConfirmCash()) ||
-          (incoming().status == 'REJECTED' && canConfirmCash() && rejectReasonOk()));
-      allow update: if isFinanceDept() && hasValidId(docId) && idUnchanged() &&
-        isValidNonNegNumber('amount') &&
-        incoming().get('amount', 0) == existing().get('amount', 0) &&
-        incoming().get('status', '') == existing().get('status', '');
-      allow update: if canConfirmCash() && hasValidId(docId) && idUnchanged() &&
-        isValidNonNegNumber('amount') &&
-        (isAdmin() || incoming().get('amount', 0) == existing().get('amount', 0)) &&
-        rejectReasonOk();
+        isValidNonNegNumber('amount');
+      allow update: if financeLedgerUpdateAllowed(existing()) && hasValidId(docId) && idUnchanged() &&
+        entityUnchanged() &&
+        isValidNonNegNumber('amount');
       allow delete: if isAdmin();
     }
 
