@@ -102,8 +102,19 @@ async function main() {
         }
         thread.push({ ...data, attachments: withUrls });
       }
+      const ticketFiles = [];
+      for (const file of ticket.attachments || []) {
+        let downloadUrl = '';
+        try {
+          downloadUrl = await signedUrl(bucketName, String(file.storagePath || ''));
+        } catch {
+          downloadUrl = '';
+        }
+        ticketFiles.push({ ...file, downloadUrl, downloadUrlTtlHours: 24 });
+      }
       rows.push({
         ...ticket,
+        attachments: ticketFiles,
         thread,
         internalNotes: notes.docs.map((note) => note.data()),
       });

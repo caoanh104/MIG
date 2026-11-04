@@ -434,7 +434,76 @@ service cloud.firestore {
         incoming().get('fixVersion', '') == '' &&
         incoming().reopenCount == 0 &&
         incoming().unreadForReporter == false &&
-        incoming().unreadForVendor == true;
+        incoming().unreadForVendor == true &&
+        (!('attachments' in incoming()) ||
+          (incoming().attachments is list && incoming().attachments.size() == 0));
+    }
+
+    function supportStoragePathOwned(path, ticketId) {
+      return path is string &&
+        path.size() <= 240 &&
+        path.split('/').size() == 4 &&
+        path.split('/')[0] == 'mig-support' &&
+        path.split('/')[1] == ticketId &&
+        path.split('/')[2] == request.auth.uid &&
+        path.split('/')[3].matches('^[A-Za-z0-9_.-]{8,160}$');
+    }
+
+    function attachmentPathOwned(item, ticketId) {
+      return item is map && supportStoragePathOwned(item.get('storagePath', ''), ticketId);
+    }
+
+    function attachmentListOwned(items, ticketId) {
+      return items is list &&
+        items.size() <= 10 &&
+        (items.size() < 1 || attachmentPathOwned(items[0], ticketId)) &&
+        (items.size() < 2 || attachmentPathOwned(items[1], ticketId)) &&
+        (items.size() < 3 || attachmentPathOwned(items[2], ticketId)) &&
+        (items.size() < 4 || attachmentPathOwned(items[3], ticketId)) &&
+        (items.size() < 5 || attachmentPathOwned(items[4], ticketId)) &&
+        (items.size() < 6 || attachmentPathOwned(items[5], ticketId)) &&
+        (items.size() < 7 || attachmentPathOwned(items[6], ticketId)) &&
+        (items.size() < 8 || attachmentPathOwned(items[7], ticketId)) &&
+        (items.size() < 9 || attachmentPathOwned(items[8], ticketId)) &&
+        (items.size() < 10 || attachmentPathOwned(items[9], ticketId));
+    }
+
+    function newAttachmentsAccepted(ticketId) {
+      let next = incoming().get('attachments', []);
+      let prev = existing().get('attachments', []);
+      return next is list &&
+        prev is list &&
+        next.size() <= 40 &&
+        next.hasAll(prev) &&
+        attachmentListOwned(next.removeAll(prev), ticketId);
+    }
+
+    function mayLinkSupportAttachment() {
+      return (existing().reporterUid == request.auth.uid && emailIsVerified()) ||
+        isSupportVendor() ||
+        (emailIsVerified() &&
+          existing().get('assigneeUid', '') == request.auth.uid &&
+          existing().get('assigneeUid', '') != '');
+    }
+
+    function attachmentChangeOk(ticketId) {
+      return !incoming().diff(existing()).affectedKeys().hasAny(['attachments']) ||
+        (mayLinkSupportAttachment() && newAttachmentsAccepted(ticketId));
+    }
+
+    function assigneeAttachmentOnlyOk() {
+      return isSignedIn() &&
+        emailIsVerified() &&
+        existing().get('assigneeUid', '') == request.auth.uid &&
+        existing().get('assigneeUid', '') != '' &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['attachments', 'updatedAt']);
+    }
+
+    function messageAttachmentsOk(ticketId) {
+      return incoming().attachments is list &&
+        incoming().attachments.size() <= 10 &&
+        (incoming().attachments.size() == 0 ||
+          ((emailIsVerified() || isSupportVendor()) && attachmentListOwned(incoming().attachments, ticketId)));
     }
 
     function reporterSupportUpdateOk() {
@@ -446,6 +515,8 @@ service cloud.firestore {
         (
           incoming().diff(existing()).affectedKeys().hasOnly(['unreadForReporter', 'updatedAt']) ||
           incoming().diff(existing()).affectedKeys().hasOnly(['unreadForVendor', 'lastMessageAt', 'lastMessageFrom', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['unreadForVendor', 'lastMessageAt', 'lastMessageFrom', 'updatedAt', 'attachments']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['attachments', 'updatedAt']) ||
           (existing().status == 'WAITING_CONFIRM' &&
             incoming().status == 'CLOSED' &&
             incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt', 'closedAt'])) ||
@@ -1843,14 +1914,17 @@ service cloud.firestore {
       allow get: if isSignedIn() && canReadSupportTicket();
       allow list: if isSignedIn() && canReadSupportTicket();
       allow create: if supportTicketCreateOk(docId);
-      allow update: if reporterSupportUpdateOk() ||
+      allow update: if attachmentChangeOk(docId) && (
+        reporterSupportUpdateOk() ||
+        assigneeAttachmentOnlyOk() ||
         (isSupportVendor() &&
           incoming().reporterUid == existing().reporterUid &&
           incoming().reporterEmail == existing().reporterEmail &&
           incoming().id == existing().id &&
           incoming().code == existing().code &&
           incoming().createdAt == existing().createdAt &&
-          incoming().type == existing().type);
+          incoming().type == existing().type)
+      );
       allow delete: if isAdmin();
 
       match /messages/{messageId} {
@@ -1866,8 +1940,7 @@ service cloud.firestore {
           incoming().ticketId == docId &&
           incoming().body is string &&
           incoming().body.size() <= 8000 &&
-          incoming().attachments is list &&
-          incoming().attachments.size() <= 10 &&
+          messageAttachmentsOk(docId) &&
           incoming().reporterUid == supportTicket(docId).reporterUid &&
           incoming().departmentCode == supportTicket(docId).departmentCode &&
           (

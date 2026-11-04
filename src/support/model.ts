@@ -85,6 +85,8 @@ export interface SupportTicket {
   slaFixDueAt: string;
   unreadForReporter: boolean;
   unreadForVendor: boolean;
+  /** Tệp được công nhận. Đường dẫn không có trong danh sách này không hiện trên phiếu. */
+  attachments?: SupportAttachment[];
 }
 
 export interface SupportMessage {

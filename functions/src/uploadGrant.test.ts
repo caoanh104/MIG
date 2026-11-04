@@ -1,0 +1,114 @@
+import assert from 'node:assert/strict';
+import {
+  GRANT_TTL_MS,
+  decideSupportUploadGrant,
+  fileIntentIssue,
+  mergeUploadGrant,
+  type UploadGrantInput,
+} from './uploadGrant';
+
+const NOW = 1_700_000_000_000;
+
+function input(overrides: Partial<UploadGrantInput> = {}): UploadGrantInput {
+  return {
+    signedIn: true,
+    emailVerified: true,
+    email: 'staff@mig.com.vn',
+    uid: 'staff-1',
+    lockedClaim: false,
+    adminClaim: false,
+    supportClaim: false,
+    tokenRole: 'STAFF',
+    profileStatus: 'ACTIVE',
+    ticketExists: true,
+    ticketId: 'GY-0042',
+    reporterUid: 'staff-1',
+    assigneeUid: '',
+    files: [{ leaf: 'file12345678', contentType: 'image/png', size: 1200 }],
+    nowMs: NOW,
+    ...overrides,
+  };
+}
+
+const allow = (overrides: Partial<UploadGrantInput> = {}) => {
+  const decision = decideSupportUploadGrant(input(overrides));
+  assert.equal(decision.ok, true, JSON.stringify(decision));
+  if (decision.ok) assert.equal(decision.expiresAt, NOW + GRANT_TTL_MS);
+};
+
+const deny = (overrides: Partial<UploadGrantInput>, code: string, messageIncludes: string) => {
+  const decision = decideSupportUploadGrant(input(overrides));
+  assert.equal(decision.ok, false);
+  if (!decision.ok) {
+    assert.equal(decision.code, code);
+    assert.match(decision.message, new RegExp(messageIncludes));
+  }
+};
+
+allow();
+allow({ profileStatus: null });
+allow({ profileStatus: '' });
+allow({ files: [] });
+allow({ assigneeUid: 'assignee-1', reporterUid: 'someone', uid: 'assignee-1' });
+allow({ reporterUid: 'someone', adminClaim: true, uid: 'boss-1' });
+allow({ reporterUid: 'someone', supportClaim: true, uid: 'support-1', emailVerified: true });
+allow({ reporterUid: 'someone', tokenRole: 'SUPPORT', uid: 'role-support' });
+allow({ reporterUid: 'someone', tokenRole: 'SUPREME_ADMIN', uid: 'supreme-1' });
+allow({
+  reporterUid: 'someone',
+  uid: 'ops-1',
+  email: 'admin@mig.com.vn',
+  emailVerified: true,
+});
+allow({
+  reporterUid: 'someone',
+  uid: 'ops-2',
+  email: 'CAOANH104@gmail.com',
+  emailVerified: true,
+});
+
+deny({ signedIn: false, uid: '' }, 'unauthenticated', 'đăng nhập');
+deny({ ticketId: 'GY-12' }, 'invalid-argument', 'Mã phiếu');
+deny({ ticketId: 'XX-0001' }, 'invalid-argument', 'Mã phiếu');
+deny({ lockedClaim: true }, 'permission-denied', 'khóa');
+deny({ emailVerified: false }, 'permission-denied', 'xác minh');
+deny({ emailVerified: false, adminClaim: true }, 'permission-denied', 'xác minh');
+deny({ profileStatus: 'LOCKED' }, 'permission-denied', 'kích hoạt');
+deny({ profileStatus: 'DELETED' }, 'permission-denied', 'kích hoạt');
+deny({ profileStatus: 'PENDING' }, 'permission-denied', 'kích hoạt');
+deny({ files: Array.from({ length: 11 }, () => ({ leaf: 'file12345678', contentType: 'image/png', size: 10 })) }, 'invalid-argument', '10 tệp');
+deny({ files: [{ leaf: 'short', contentType: 'image/png', size: 10 }] }, 'invalid-argument', 'Tên tệp');
+deny({ files: [{ leaf: 'file12345678', contentType: 'text/plain', size: 10 }] }, 'invalid-argument', 'ảnh');
+deny({ files: [{ leaf: 'file12345678', contentType: 'image/png', size: 0 }] }, 'invalid-argument', '100 MB');
+deny({ files: [{ leaf: 'file12345678', contentType: 'image/png', size: 100 * 1024 * 1024 }] }, 'invalid-argument', '100 MB');
+deny({ ticketExists: false }, 'not-found', 'Không thấy phiếu');
+deny({ reporterUid: 'other', assigneeUid: '', uid: 'stranger' }, 'permission-denied', 'không được');
+deny({ reporterUid: 'other', assigneeUid: '', tokenRole: 'DEPT_HEAD', uid: 'head-1' }, 'permission-denied', 'không được');
+deny({
+  reporterUid: 'other',
+  email: 'admin@mig.com.vn',
+  emailVerified: false,
+  uid: 'ops-3',
+}, 'permission-denied', 'xác minh');
+
+assert.equal(fileIntentIssue({ leaf: 'okfile123', contentType: 'video/quicktime', size: 5 }), null);
+assert.match(fileIntentIssue({ leaf: '../secret', contentType: 'image/png', size: 5 }) || '', /Tên tệp/);
+
+const merged = mergeUploadGrant(
+  { admin: true, role: 'SUPREME_ADMIN', migStaff: true, passwordResetRequired: true, support: false },
+  'GY-0042',
+  NOW + GRANT_TTL_MS
+);
+assert.equal(merged.admin, true);
+assert.equal(merged.role, 'SUPREME_ADMIN');
+assert.equal(merged.migStaff, true);
+assert.equal(merged.passwordResetRequired, true);
+assert.equal(merged.support, false);
+assert.equal(merged.migUploadTicket, 'GY-0042');
+assert.equal(merged.migUploadExp, NOW + GRANT_TTL_MS);
+assert.deepEqual(mergeUploadGrant(undefined, 'GY-0001', 5), {
+  migUploadTicket: 'GY-0001',
+  migUploadExp: 5,
+});
+
+console.log('uploadGrant.test.ts: passed');
