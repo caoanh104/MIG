@@ -1,0 +1,71 @@
+name: MIG Continuous QA
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mig-ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  regression:
+    name: TypeScript, build, rules and callable regression
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Install Node 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install Bun 1.4.4
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.4'
+      - name: Install Java 21 for Firebase emulators
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install reproducible frontend dependencies
+        run: bun install --frozen-lockfile
+      - name: Install Cloud Functions dependencies
+        run: npm --prefix functions ci
+      - name: Typecheck frontend
+        run: bun run lint
+      - name: Build frontend
+        run: bun run build
+      - name: Build Cloud Functions
+        run: npm --prefix functions run build
+      - name: Unit, Firestore and Storage emulator tests
+        shell: bash
+        env:
+          CI: 'true'
+        run: |
+          set -o pipefail
+          bun run test:rules 2>&1 | tee mig-rules-tests.log
+      - name: Named Firestore and callable grant integration
+        shell: bash
+        env:
+          CI: 'true'
+        run: |
+          set -o pipefail
+          bun run test:grant 2>&1 | tee mig-grant-tests.log
+      - name: Save QA evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mig-qa-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            mig-rules-tests.log
+            mig-grant-tests.log
+            qa-test-results/*.json
+          if-no-files-found: warn
