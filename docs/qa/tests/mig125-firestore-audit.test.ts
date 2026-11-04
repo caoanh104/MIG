@@ -54,7 +54,7 @@ async function main() {
         ['qa-locked','locked@qa.invalid','PHONG_KINH_DOANH','MIG','LOCKED'],
         ['qa-acc','accounting@qa.invalid','PHONG_TAI_CHINH_KE_TOAN','MIG','ACTIVE'],
         ['qa-head','head@qa.invalid','PHONG_KINH_DOANH','MIG','ACTIVE'],
-      ]) await fixture('erp_users', uid, { fullName: uid, email, departmentCode, roleCode:'STAFF', role:'STAFF', entity, status });
+      ]) await fixture('erp_users', uid, { fullName: uid, email, departmentCode, roleCode:uid==='qa-head'?'DEPT_HEAD':'STAFF', role:uid==='qa-head'?'DEPT_HEAD':'STAFF', entity, status });
 
       await fixture('erp_customers', 'mvn-customer', { code:'KH-MVN', name:'Customer MVN',taxId:'0100000002',entity:'MVN',viewerEmails:[] });
       await fixture('erp_customers', 'mig-customer', { code:'KH-MIG', name:'Customer MIG',taxId:'0100000001',entity:'MIG',viewerEmails:[] });
