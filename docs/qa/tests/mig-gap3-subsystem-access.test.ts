@@ -298,6 +298,62 @@ async function main() {
         amount:100,contractId:'HD-DEMO',status:'REQUESTED',entity:'MVN'
       }));
 
+
+    // Cash confirmation is more sensitive than ordinary payment metadata edits.
+    // Do not trust stale tokens: actor duties must match the currently persisted
+    // ACTIVE erp_users profile (UID or verified email-linked legacy profile).
+    // Added after 54 previous probes; expected RED on the unpatched claim fallback.
+    await env.withSecurityRulesDisabled(async(setup)=>{
+      const db=setup.firestore();
+      await setDoc(doc(db,'erp_users','gap3-chief'),{
+        id:'gap3-chief',email:'chief@qa.invalid',fullName:'Finance Chief',role:'STAFF',
+        departmentCode:'PHONG_TAI_CHINH_KE_TOAN',financeDuty:'KE_TOAN_TRUONG',
+        entity:'MIG',status:'ACTIVE',customSubsystems:[]
+      });
+      await setDoc(doc(db,'erp_users','gap3-board'),{
+        id:'gap3-board',email:'board@qa.invalid',fullName:'Board',role:'STAFF',
+        departmentCode:'BAN_TONG_GIAM_DOC',
+        entity:'MIG',status:'ACTIVE',customSubsystems:[]
+      });
+      await setDoc(doc(db,'erp_users','qa-gap3-legacy-hr'),{
+        id:'qa-gap3-legacy-hr',email:'legacy-hr@qa.invalid',fullName:'Legacy HR',
+        role:'STAFF',departmentCode:'PHONG_HANH_CHINH_NHAN_SU',
+        entity:'MIG',status:'ACTIVE',customSubsystems:[]
+      });
+      await setDoc(doc(db,'erp_user_by_email','legacy-hr@qa.invalid'),{
+        profileId:'qa-gap3-legacy-hr',email:'legacy-hr@qa.invalid'
+      });
+    });
+    const fakeCashDuty=context('gap3-hr','hr@qa.invalid',{financeDuty:'KE_TOAN_TRUONG'});
+    const fakeCashFlag=context('gap3-hr','hr@qa.invalid',{canConfirmAccountingCash:true});
+    const fakeBoard=context('gap3-hr','hr@qa.invalid',{departmentCode:'BAN_TONG_GIAM_DOC'});
+    const chief=context('gap3-chief','chief@qa.invalid');
+    const board=context('gap3-board','board@qa.invalid');
+    const staleLinkedCash=context('gap3-legacy-unlinked-uid','legacy-hr@qa.invalid',{financeDuty:'KE_TOAN_TRUONG'});
+    await check('G3-055','Stale financeDuty claim on ACTIVE HR must not mark receipt PAID','KD08','DENY',
+      ()=>updateDoc(doc(fakeCashDuty,'erp_payments','PT-GAP3-001'),{status:'PAID'}));
+    await check('G3-056','Stale canConfirmAccountingCash claim on ACTIVE HR must not confirm accounting','KD08','DENY',
+      ()=>updateDoc(doc(fakeCashFlag,'erp_payments','PT-GAP3-001'),{accountingStatus:'CONFIRMED'}));
+    await check('G3-057','Stale Board department claim on ACTIVE HR must not CREATE a PAID receipt','KD08','DENY',
+      ()=>setDoc(doc(fakeBoard,'erp_payments','PT-GAP3-FAKE-BOARD'),{
+        id:'PT-GAP3-FAKE-BOARD',receiptCode:'PT-GAP3-FAKE-BOARD',
+        amount:100,contractId:'HD-DEMO',status:'PAID',entity:'MIG',accountingStatus:'CONFIRMED'
+      }));
+    await check('G3-058','Regular Finance worker without financeDuty must not mark receipt PAID','KD08','DENY',
+      ()=>updateDoc(doc(finance,'erp_payments','PT-GAP3-001'),{status:'PAID'}));
+    await check('G3-059','Active chief accountant persisted in erp_users CAN confirm receipt','KD08','ALLOW',
+      ()=>updateDoc(doc(chief,'erp_payments','PT-GAP3-001'),{accountingStatus:'CONFIRMED'}));
+    await check('G3-060','Active Board member persisted in erp_users CAN mark receipt PAID','KD08','ALLOW',
+      ()=>updateDoc(doc(board,'erp_payments','PT-GAP3-001'),{status:'PAID'}));
+    await check('G3-061','Validated administrator CAN approve a cross-entity receipt','KD08','ALLOW',
+      ()=>updateDoc(doc(admin,'erp_payments','PT-GAP3-MVN-EXISTING'),{status:'PAID'}));
+    await check('G3-062','Legacy email-linked ACTIVE HR with stale financeDuty claim cannot approve receipt','KD08','DENY',
+      ()=>updateDoc(doc(staleLinkedCash,'erp_payments','PT-GAP3-001'),{accountingStatus:'REJECTED',rejectReason:'stale claim'}));
+    await check('G3-063','Unknown UID with forged cash-confirmation claim cannot mark receipt PAID','KD08','DENY',
+      ()=>updateDoc(doc(context('gap3-outsider','outside@qa.invalid',{canConfirmAccountingCash:true}),'erp_payments','PT-GAP3-001'),{status:'PAID'}));
+    await check('G3-064','LOCKED UID cannot confirm receipt even if its token carries old financeDuty','KD08','DENY',
+      ()=>updateDoc(doc(context('gap3-locked','locked@qa.invalid',{financeDuty:'KE_TOAN_TRUONG'}),'erp_payments','PT-GAP3-001'),{status:'PAID'}));
+
     const summary={
       scope:'MIG Gap3 TDD baseline, Firebase Emulator ONLY, fake data',
       baseCommit:'7bf96720b4e9e88e2ae02d6fb3a7e162f7a88bb3',
