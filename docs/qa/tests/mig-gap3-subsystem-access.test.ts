@@ -118,6 +118,64 @@ async function main() {
     await check('G3-013','MVN finance cannot GET MIG finance entry','15_TAI_CHINH','DENY',
       ()=>getDoc(doc(mvnFinance,'erp_finance_entries','qa-gap3-finance-mig')));
 
+    // Important: grants are data-driven, not Auth token claims or UI toggles.
+    const staleDepartmentToken = context('gap3-hr', 'hr@qa.invalid', {departmentCode:'PHONG_TAI_CHINH_KE_TOAN'});
+    const noProfile = context('gap3-outsider', 'outside@qa.invalid');
+    const anonymous = env.unauthenticatedContext().firestore();
+    await check('G3-014','Spoofed finance department token cannot override staff profile ACL','15_TAI_CHINH','DENY',
+      ()=>getDoc(doc(staleDepartmentToken,'erp_finance_entries','qa-gap3-finance-mig')));
+    await check('G3-015','Ordinary HR cannot grant themself Finance via direct profile UPDATE','15_TAI_CHINH','DENY',
+      ()=>updateDoc(doc(hr,'erp_users','gap3-hr'),{customSubsystems:['15_TAI_CHINH']}));
+    await check('G3-016','Authenticated outsider without any staff profile denied','15_TAI_CHINH','DENY',
+      ()=>getDoc(doc(noProfile,'erp_finance_entries','qa-gap3-finance-mig')));
+    await check('G3-017','Unauthenticated caller denied','15_TAI_CHINH','DENY',
+      ()=>getDoc(doc(anonymous,'erp_finance_entries','qa-gap3-finance-mig')));
+    await check('G3-018','HR without KD08 cannot LIST payment receipts','KD08','DENY',
+      ()=>getDocs(query(collection(hr,'erp_payments'),where('entity','==','MIG'))));
+    await check('G3-019','Warehouse custom-grant staff can LIST same-entity inventory','09_KHO_TRUY_XUAT','ALLOW',
+      ()=>getDocs(query(collection(hrWithWarehouse,'erp_inventory'),where('entity','==','MIG'))));
+    await check('G3-020','Finance staff can LIST same-entity finance ledger','15_TAI_CHINH','ALLOW',
+      ()=>getDocs(query(collection(finance,'erp_finance_entries'),where('entity','==','MIG'))));
+    await check('G3-021','Custom Finance grant alone cannot LIST MVN finance ledger','15_TAI_CHINH','DENY',
+      ()=>getDocs(query(collection(hrWithFinance,'erp_finance_entries'),where('entity','==','MVN'))));
+    // Verify revocation takes effect at the rules boundary without token refresh.
+    await env.withSecurityRulesDisabled(async(setup)=>{
+      await updateDoc(doc(setup.firestore(),'erp_users','gap3-hr-finance'),{customSubsystems:[]});
+    });
+    await check('G3-022','Revoked custom Finance grant immediately denies GET','15_TAI_CHINH','DENY',
+      ()=>getDoc(doc(hrWithFinance,'erp_finance_entries','qa-gap3-finance-mig')));
+    await env.withSecurityRulesDisabled(async(setup)=>{
+      await updateDoc(doc(setup.firestore(),'erp_departments','dept-perm-tckt'),
+        {allowedSubsystems:['01_DIEU_HANH']});
+    });
+    await check('G3-023','Revoked Finance department module immediately denies GET','15_TAI_CHINH','DENY',
+      ()=>getDoc(doc(finance,'erp_finance_entries','qa-gap3-finance-mig')));
+    await env.withSecurityRulesDisabled(async(setup)=>{
+      await updateDoc(doc(setup.firestore(),'erp_departments','dept-perm-tckt'),
+        {allowedSubsystems:['01_DIEU_HANH','15_TAI_CHINH','KD08']});
+      await setDoc(doc(setup.firestore(),'erp_users','gap3-hr-alias'),{
+        id:'gap3-hr-alias',email:'hr-alias@qa.invalid',fullName:'Alias',role:'STAFF',
+        departmentCode:'PHONG_HANH_CHINH_NHAN_SU',entity:'MIG',status:'ACTIVE',
+        customSubsystems:['05_BAO_GIA_HOP_DONG']
+      });
+    });
+    await check('G3-024','Restored Finance department grant restores GET','15_TAI_CHINH','ALLOW',
+      ()=>getDoc(doc(finance,'erp_finance_entries','qa-gap3-finance-mig')));
+    await check('G3-025','Legacy quotation/contract module alias grants KD08 read','KD08','ALLOW',
+      ()=>getDoc(doc(context('gap3-hr-alias','hr-alias@qa.invalid'),'erp_payments','PT-GAP3-001')));
+    await check('G3-026','Granted staff can GET an absent module document (not a permission error)','15_TAI_CHINH','ALLOW',
+      ()=>getDoc(doc(finance,'erp_finance_entries','qa-gap3-missing')));
+    await check('G3-027','Ordinary user cannot change the department ACL matrix directly','15_TAI_CHINH','DENY',
+      ()=>updateDoc(doc(hr,'erp_departments','dept-perm-hcns'),{allowedSubsystems:['15_TAI_CHINH']}));
+    await env.withSecurityRulesDisabled(async(setup)=>{
+      await setDoc(doc(setup.firestore(),'erp_users','gap3-hr-unknown'),{
+        id:'gap3-hr-unknown',email:'hr-unknown@qa.invalid',fullName:'Unknown',role:'STAFF',
+        departmentCode:'NOT_A_VALID_DEPARTMENT',entity:'MIG',status:'ACTIVE',customSubsystems:[]
+      });
+    });
+    await check('G3-028','Unknown department code with no custom grants fails closed','09_KHO_TRUY_XUAT','DENY',
+      ()=>getDoc(doc(context('gap3-hr-unknown','hr-unknown@qa.invalid'),'erp_inventory','qa-gap3-stock')));
+
     const summary={
       scope:'MIG Gap3 TDD baseline, Firebase Emulator ONLY, fake data',
       baseCommit:'7bf96720b4e9e88e2ae02d6fb3a7e162f7a88bb3',
