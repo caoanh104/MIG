@@ -282,9 +282,14 @@ service cloud.firestore {
         ));
     }
 
-    // Hồ sơ nhân sự cùng pháp nhân. entity ALL trên bản ghi không mở cho mọi nhân sự.
+    // Nhân sự một pháp nhân đọc hồ sơ cùng entity và hồ sơ entity ALL (KTT, CEO, chủ tịch, admin).
+    // Hồ sơ thiếu entity vẫn được get coi là MIG. List dùng where('entity','in',[pháp nhân,'ALL']).
     function userVisible(data) {
-      return isCrossEntityReader() || sameLegalEntity(data);
+      return isCrossEntityReader() || sameLegalEntity(data) || data.get('entity', '') == 'ALL';
+    }
+
+    function staffUserEntities() {
+      return [staffEntityValue(), 'ALL'];
     }
 
     function ownsAuditLog(data) {
@@ -916,12 +921,15 @@ service cloud.firestore {
     }
 
     // Collection: erp_users (Strictly forbid plaintext 'password' and lock role/department/permissions to Admin)
-    // Cùng pháp nhân được đọc (chọn người giao việc). Liên pháp nhân: admin, BGĐ, hồ sơ entity ALL.
-    // Hồ sơ thiếu entity được coi là MIG khi get. List của một pháp nhân dùng where('entity','==',...).
+    // Cùng pháp nhân hoặc entity ALL được đọc (picker). Pháp nhân khác: admin, BGĐ, hồ sơ entity ALL.
+    // Hồ sơ thiếu entity được coi là MIG khi get. List một pháp nhân: where('entity','in',[pháp nhân,'ALL']).
     match /erp_users/{docId} {
       allow get: if isOwnStaffProfile(docId) ||
         (mayRead() && (resource == null || userVisible(resource.data)));
-      allow list: if mayRead() && (isCrossEntityReader() || resource.data.entity == staffEntityValue());
+      allow list: if mayRead() && (
+        isCrossEntityReader() ||
+        resource.data.entity in staffUserEntities()
+      );
       allow create: if isAdmin() && hasValidId(docId) &&
         !('password' in incoming()) &&
         isValidBoundedString('fullName', 200) &&

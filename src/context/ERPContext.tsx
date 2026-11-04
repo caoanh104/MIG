@@ -603,9 +603,9 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       'erp_finance_entries', 'erp_commissions', 'erp_employees', 'erp_inventory', 'erp_assets', 'erp_projects',
       'erp_price_policies', 'erp_sales_activities', 'erp_site_surveys',
       'erp_deployment_handovers', 'erp_customer_care', 'erp_sales_targets',
-      'erp_warranty_tickets', 'erp_maintenance_schedules',
-      'erp_users'
+      'erp_warranty_tickets', 'erp_maintenance_schedules'
     ]);
+    const userEntityAnyOf = entityScope ? [{ field: 'entity', values: [entityScope, 'ALL'] }] : [];
 
     const syncCollection = <T extends { id: string }>(
       colName: string,
@@ -613,7 +613,8 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setter: (items: T[]) => void,
       adminOnlyCreate = false,
       persistSeed = true,
-      equalsOverride?: Array<{ field: string; value: string }>
+      equalsOverride?: Array<{ field: string; value: string }>,
+      anyOf: Array<{ field: string; values: string[] }> = []
     ) => {
       const equals = equalsOverride ?? (entityScoped.has(colName) ? entityEquals : []);
       return subscribeErpCollection<T>(
@@ -621,7 +622,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         async (items) => {
         if (items.length === 0 && !seededFlagsRef.current[colName]) {
           seededFlagsRef.current[colName] = true;
-          if ((entityScoped.has(colName) && entityScope) || (equalsOverride && equalsOverride.length > 0)) {
+          if ((entityScoped.has(colName) && entityScope) || (equalsOverride && equalsOverride.length > 0) || anyOf.length > 0) {
             setter([]);
             return;
           }
@@ -650,12 +651,13 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       },
       500,
       undefined,
-      equals
+      equals,
+      anyOf
       );
     };
 
     const unsubs = [
-      syncCollection('erp_users', INITIAL_USERS, setUserAccounts, true),
+      syncCollection('erp_users', INITIAL_USERS, setUserAccounts, true, true, undefined, userEntityAnyOf),
       syncCollection('erp_departments', INITIAL_DEPT_PERMISSIONS, setDeptPermissions, true),
       syncCollection('erp_customers', INITIAL_CUSTOMERS, setCustomers),
       syncCollection('erp_leads', INITIAL_LEADS, setLeads),

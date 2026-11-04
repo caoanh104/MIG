@@ -107,7 +107,15 @@ async function main() {
     await check('ALLOW', 'Same-entity sales reads a MIG colleague', 'ALLOW', () => getDoc(doc(sales, 'erp_users', 'usr-mig-peer')));
     await check('ALLOW', 'Same-entity sales lists MIG users', 'ALLOW', () => getDocs(query(collection(sales, 'erp_users'), where('entity', '==', 'MIG'), limit(20))));
     await check('DENY', 'Sales cannot list users without an entity filter', 'DENY', () => getDocs(query(collection(sales, 'erp_users'), limit(20))));
-    await check('DENY', 'Sales cannot read an ALL-entity profile', 'DENY', () => getDoc(doc(sales, 'erp_users', 'usr-all')));
+    await check('ALLOW', 'MIG sales can get an ALL profile', 'ALLOW', () => getDoc(doc(sales, 'erp_users', 'usr-all')));
+    await check('ALLOW', 'MIG sales lists own entity and ALL profiles', 'ALLOW', async () => {
+      const snap = await getDocs(query(collection(sales, 'erp_users'), where('entity', 'in', ['MIG', 'ALL']), limit(20)));
+      const ids = snap.docs.map((item) => item.id);
+      if (!ids.includes('usr-all') || !ids.includes('usr-mig-peer') || ids.includes('usr-mvn-hr')) {
+        throw new Error(`unexpected user ids: ${ids.join(',')}`);
+      }
+    });
+    await check('DENY', 'MIG sales cannot list MVN profiles', 'DENY', () => getDocs(query(collection(sales, 'erp_users'), where('entity', '==', 'MVN'), limit(20))));
     await check('ALLOW', 'MIG sales can get a legacy user missing entity', 'ALLOW', () => getDoc(doc(sales, 'erp_users', 'usr-legacy')));
     await check('DENY', 'MVN sales cannot get a legacy user missing entity', 'DENY', () => getDoc(doc(mvnSales, 'erp_users', 'usr-legacy')));
     await check('ALLOW', 'BGD lists every user profile', 'ALLOW', () => getDocs(query(collection(bgd, 'erp_users'), limit(30))));

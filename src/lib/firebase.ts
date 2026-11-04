@@ -598,11 +598,13 @@ export function subscribeErpCollection<T>(
   onData: (items: T[]) => void,
   maxItems = 500,
   onError?: (err: FirestoreErrorInfo) => void,
-  equals: Array<{ field: string; value: string }> = []
+  equals: Array<{ field: string; value: string }> = [],
+  anyOf: Array<{ field: string; values: string[] }> = []
 ): () => void {
   const q = query(
     collection(db, collectionName),
     ...equals.map((item) => where(item.field, '==', item.value)),
+    ...anyOf.map((item) => where(item.field, 'in', item.values)),
     limit(Math.min(maxItems, 1000))
   );
   return onSnapshot(
