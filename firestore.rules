@@ -693,7 +693,35 @@ service cloud.firestore {
         fieldLocked('customSubsystems') &&
         fieldLocked('canSignSeal') &&
         fieldLocked('financeDuty') &&
-        fieldLocked('email');
+        fieldLocked('email') &&
+        fieldLocked('mustChangePassword');
+    }
+
+    // Chỉ được tắt cờ đổi mật khẩu của chính mình, từ true xuống false, không kèm trường khác.
+    // PR quản trị tài khoản dùng claim passwordResetRequired; trường này là mustChangePassword.
+    function clearsOwnMustChangePassword(docId) {
+      return isSignedIn() &&
+        emailIsVerified() &&
+        resource != null &&
+        (docId == request.auth.uid ||
+          (existing().email is string &&
+            authEmail() is string &&
+            existing().email.lower() == normalizedAuthEmail())) &&
+        existing().get('mustChangePassword', false) == true &&
+        incoming().get('mustChangePassword', false) == false &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['mustChangePassword']);
+    }
+
+    // Hồ sơ ACTIVE đã đọc được qua isInternalStaff(). Nhánh này chỉ để đọc hồ sơ của chính mình
+    // khi LOCKED/DELETED (không còn là nhân sự nội bộ) để ứng dụng báo lý do rồi đăng xuất.
+    function isOwnStaffProfile(docId) {
+      return isSignedIn() &&
+        emailIsVerified() &&
+        (docId == request.auth.uid ||
+          (resource != null &&
+            resource.data.email is string &&
+            authEmail() is string &&
+            resource.data.email.lower() == normalizedAuthEmail()));
     }
 
     // Collection: admins (Strictly locked against client writes; managed only via Admin SDK / Console)
@@ -795,7 +823,8 @@ service cloud.firestore {
 
     // Collection: erp_users (Strictly forbid plaintext 'password' and lock role/department/permissions to Admin)
     match /erp_users/{docId} {
-      allow read: if isInternalStaff();
+      allow get: if isInternalStaff() || isOwnStaffProfile(docId);
+      allow list: if isInternalStaff();
       allow create: if isAdmin() && hasValidId(docId) &&
         !('password' in incoming()) &&
         isValidBoundedString('fullName', 200) &&
@@ -809,6 +838,7 @@ service cloud.firestore {
         isValidBoundedString('departmentCode', 64) &&
         isValidBoundedString('roleCode', 64) &&
         (isAdmin() || isSelfUserProfileUpdate(docId));
+      allow update: if clearsOwnMustChangePassword(docId);
       allow delete: if isAdmin();
     }
 

@@ -64,6 +64,8 @@ import {
 import { customerCodeSlug } from '../utils/vietnamese';
 import { emulatorLoginEnabled, provisionEmulatorLogin } from '../lib/provisionLogin';
 import { buildPortalAccount, findPortalCustomerByEmail } from '../lib/portalCustomer';
+import { BLOCKED_STAFF_MESSAGE, UNREADABLE_STAFF_MESSAGE } from '../lib/staffProfile';
+import { resolveSignedInStaffProfile } from '../lib/staffSession';
 import { generateAutoSignatureDataUrl } from '../config/company';
 import { viewerEmailsForCustomer, viewerEmailsFromSources } from '../utils/portalAccess';
 import { buildApprovalRequest, isUnlinkedSeedApproval } from '../utils/approvals';
@@ -74,6 +76,7 @@ import {
   subscribeErpCollection,
   subscribePublishedCmsPosts,
   saveErpDocument,
+  updateErpDocumentFields,
   saveAuditLog,
   saveErpDocumentsBatch,
   commitErpWrites,
@@ -155,6 +158,7 @@ interface ERPContextValue {
   loginWithEmailQuick: (email: string, passwordInput?: string) => Promise<ERPUserAccount>;
   sendPasswordReset: (email: string) => Promise<void>;
   logoutUser: () => Promise<void>;
+  notePasswordChanged: (profileId: string) => void;
 
   // CRUD & Business Actions
   upsertCustomer: (customer: ERPCustomer) => Promise<void>;
@@ -257,6 +261,9 @@ function normalizeCollectionItemInMemory<T>(colName: string, item: T): T {
     if (!copy.roleCode) {
       copy.roleCode = typeof copy.role === 'string' ? copy.role : 'STAFF';
     }
+    if (!copy.fullName && typeof copy.name === 'string') {
+      copy.fullName = copy.name;
+    }
   }
   if (colName === 'erp_quotes' || colName === 'erp_contracts') {
     if (typeof copy.signToken === 'string' && copy.signToken.length >= 16 && typeof copy.id === 'string') {
@@ -338,6 +345,9 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     failedAttempts: 0,
     lockedUntil: 0
   });
+  const passwordClearedIdsRef = React.useRef<Set<string>>(new Set());
+  const withClearedPasswordFlag = (account: ERPUserAccount): ERPUserAccount =>
+    passwordClearedIdsRef.current.has(account.id) ? { ...account, mustChangePassword: false } : account;
   const inFlightPaymentIdsRef = React.useRef<Set<string>>(new Set());
 
   const [activeSigningTarget, setActiveSigningTarget] = useState<ActiveSigningTarget | null>(null);
@@ -400,14 +410,37 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // Real-time session sync with Firebase Auth state (Never write to /admins from client)
   useEffect(() => {
+    let cancelled = false;
     const unsubAuth = onAuthStateChanged(auth, async (fbUser) => {
       if (!fbUser || !fbUser.email) {
         return;
       }
       const email = fbUser.email.trim().toLowerCase();
+      try {
+        const resolved = await resolveSignedInStaffProfile(fbUser.uid, email);
+        if (cancelled || auth.currentUser?.uid !== fbUser.uid) return;
+        if (resolved.kind === 'blocked') {
+          setCurrentUser(null);
+          await signOutFirebase().catch(() => {});
+          return;
+        }
+        if (resolved.kind === 'active') {
+          setCurrentUser(withClearedPasswordFlag(resolved.profile));
+          return;
+        }
+      } catch (error) {
+        console.warn('Không đối chiếu được hồ sơ nhân sự:', error);
+        return;
+      }
+      if (cancelled || auth.currentUser?.uid !== fbUser.uid) return;
       const matched = resolveAccountByIdentifier(email, userAccounts);
-      if (matched && matched.status === 'ACTIVE') {
-        setCurrentUser(matched);
+      if (matched && matched.accountKind !== 'CUSTOMER' && matched.status === 'ACTIVE') {
+        setCurrentUser(withClearedPasswordFlag(matched));
+        return;
+      }
+      if (matched && (matched.status === 'LOCKED' || matched.status === 'DELETED')) {
+        setCurrentUser(null);
+        await signOutFirebase().catch(() => {});
         return;
       }
       if (!matched) {
@@ -418,7 +451,10 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
       }
     });
-    return () => unsubAuth();
+    return () => {
+      cancelled = true;
+      unsubAuth();
+    };
   }, [userAccounts]);
 
   // Kiểm tra tài khoản đã được cấp hồ sơ trên Firestore chưa (khớp isInternalStaff() trong firestore.rules)
@@ -472,12 +508,12 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (currentUser) {
       const updated = resolveAccountByIdentifier(currentUser.email, userAccounts);
       if (updated) {
-        if (updated.status === 'LOCKED') {
+        if (updated.status === 'LOCKED' || updated.status === 'DELETED') {
           setCurrentUser(null);
           signOutFirebase().catch(() => {});
           return;
         }
-        setCurrentUser(updated);
+        setCurrentUser(withClearedPasswordFlag(updated));
       }
     }
   }, [userAccounts]);
@@ -896,6 +932,82 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
   };
 
+  const finishStaffLogin = async (
+    account: ERPUserAccount,
+    authMethod: string,
+    nowStr: string,
+    avatarUrl?: string
+  ): Promise<ERPUserAccount> => {
+    resetBruteForceCounter();
+    const activeAcc: ERPUserAccount = withClearedPasswordFlag(
+      normalizeCollectionItemInMemory('erp_users', {
+        ...account,
+        accountKind: 'STAFF' as const,
+        avatarUrl: avatarUrl || account.avatarUrl,
+        lastLoginAt: nowStr,
+        loginCount: (account.loginCount || 0) + 1,
+        updatedAt: new Date().toISOString()
+      })
+    );
+    setCurrentUser(activeAcc);
+    try {
+      await updateErpDocumentFields('erp_users', activeAcc.id, {
+        lastLoginAt: nowStr,
+        loginCount: activeAcc.loginCount || 1
+      });
+    } catch {
+      // Hồ sơ cũ có thể thiếu id hoặc rules từ chối metadata. Không chặn đăng nhập.
+    }
+    await addLoginLog({
+      id: `log-${Date.now()}`,
+      email: activeAcc.email,
+      fullName: activeAcc.fullName,
+      role: activeAcc.role,
+      departmentName: activeAcc.departmentName,
+      authMethod,
+      timestamp: nowStr,
+      status: 'SUCCESS'
+    });
+    return activeAcc;
+  };
+
+  const adoptSignedInStaff = async (
+    email: string,
+    fallback: ERPUserAccount | null,
+    authMethod: string,
+    nowStr: string,
+    avatarUrl?: string
+  ): Promise<{ kind: 'staff'; account: ERPUserAccount } | { kind: 'continue'; unreadable: boolean }> => {
+    const fbUser = auth.currentUser;
+    if (!fbUser) return { kind: 'continue', unreadable: false };
+    const resolved = await resolveSignedInStaffProfile(fbUser.uid, email);
+    if (resolved.kind === 'blocked') {
+      await signOutFirebase().catch(() => {});
+      throw new Error(BLOCKED_STAFF_MESSAGE);
+    }
+    if (resolved.kind === 'active') {
+      return {
+        kind: 'staff',
+        account: await finishStaffLogin(resolved.profile, authMethod, nowStr, avatarUrl)
+      };
+    }
+    if (fallback && fallback.status !== 'LOCKED' && fallback.status !== 'DELETED' && fallback.accountKind !== 'CUSTOMER') {
+      return { kind: 'staff', account: await finishStaffLogin(fallback, authMethod, nowStr, avatarUrl) };
+    }
+    return { kind: 'continue', unreadable: resolved.kind === 'unreadable' };
+  };
+
+  const rejectAuthFailure = (error: unknown): never => {
+    const code = (error as { code?: string }).code || '';
+    if (code.includes('user-disabled')) {
+      throw new Error(BLOCKED_STAFF_MESSAGE);
+    }
+    recordFailedLoginAttempt();
+    throw new Error(
+      'Thông tin xác thực Firebase Auth (Email / Mật khẩu) không chính xác! Tài khoản chỉ do Quản trị viên cấp phát — vui lòng dùng chức năng Quên mật khẩu nếu cần đặt lại.'
+    );
+  };
+
   const loginWithCredentials = async (
     usernameOrEmail: string,
     passwordInput: string
@@ -911,98 +1023,78 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
 
     const existing = resolveAccountByIdentifier(cleanInput, userAccounts);
+    const directoryHit = existing && existing.accountKind !== 'CUSTOMER' ? existing : null;
     const portalCustomer = customers.find((customer) => {
       const emails = [customer.email, ...(customer.contacts || []).map((contact) => contact.email)]
         .filter(Boolean)
         .map((value) => value.toLowerCase());
       return emails.includes(cleanInput.includes('@') ? cleanInput : '');
     });
-    if (!existing) {
-      // Khách hàng/đối tác: đăng nhập Firebase trước rồi mới tra hồ sơ trên Firestore.
-      // Khi chưa đăng nhập, danh sách `customers` trong bộ nhớ chỉ là dữ liệu mẫu (có trong
-      // bundle công khai), nên chỉ dùng làm dự phòng trên emulator, không bao giờ trên hệ thống thật.
-      const seedCustomer = emulatorLoginEnabled() ? portalCustomer : undefined;
-      // Luôn đăng nhập bằng đúng email người dùng gõ: email liên hệ (contacts) có tài khoản riêng,
-      // không mượn email chính của hồ sơ khách.
-      const authEmailForCustomer = cleanInput;
-      if (!authEmailForCustomer.includes('@')) {
-        recordFailedLoginAttempt();
-        throw new Error('Tài khoản chưa được Quản trị viên cấp quyền trong danh mục nhân sự ERP!');
+
+    if (directoryHit) {
+      if (directoryHit.status === 'LOCKED' || directoryHit.status === 'DELETED') {
+        throw new Error(BLOCKED_STAFF_MESSAGE);
       }
       try {
+        await signInWithEmailPassword(directoryHit.email, pass);
+      } catch (error) {
+        rejectAuthFailure(error);
+      }
+      const adopted = await adoptSignedInStaff(
+        directoryHit.email.trim().toLowerCase(),
+        directoryHit,
+        'Firebase Auth (Email & Password)',
+        nowStr
+      );
+      if (adopted.kind === 'staff') return adopted.account;
+    }
+
+    // Chưa có trong danh sách mẫu: đăng nhập Firebase rồi đọc erp_users/{uid}
+    // hoặc erp_user_by_email/{email}. Không thấy hồ sơ thì mới xét cổng khách.
+    const authEmailForCustomer = cleanInput;
+    if (!authEmailForCustomer.includes('@')) {
+      recordFailedLoginAttempt();
+      throw new Error('Tài khoản chưa được Quản trị viên cấp quyền trong danh mục nhân sự ERP!');
+    }
+    const seedCustomer = emulatorLoginEnabled() ? portalCustomer : undefined;
+    if (!directoryHit) {
+      try {
         await signInWithEmailPassword(authEmailForCustomer, pass);
-      } catch {
+      } catch (error) {
         if (!seedCustomer) {
+          const code = (error as { code?: string }).code || '';
+          if (code.includes('user-disabled')) throw new Error(BLOCKED_STAFF_MESSAGE);
           recordFailedLoginAttempt();
           throw new Error('Tài khoản chưa được Quản trị viên cấp quyền hoặc mật khẩu không đúng.');
         }
         await provisionEmulatorLogin({ email: authEmailForCustomer, password: pass });
         await signInWithEmailPassword(authEmailForCustomer, pass);
       }
-      const matchedCustomer = (await findPortalCustomerByEmail(authEmailForCustomer)) || seedCustomer;
-      if (!matchedCustomer) {
-        await signOutFirebase().catch(() => {});
-        recordFailedLoginAttempt();
-        throw new Error('Tài khoản chưa được Quản trị viên cấp quyền trong danh mục nhân sự ERP!');
-      }
-      resetBruteForceCounter();
-      const portalAccount = buildPortalAccount(matchedCustomer, authEmailForCustomer);
-      setCurrentUser(portalAccount);
-      await recordPortalLogin(
-        portalAccount,
-        matchedCustomer.id,
-        'Firebase Auth (Email & Password)',
-        nowStr
-      );
-      return portalAccount;
     }
+    const adopted = directoryHit
+      ? { kind: 'continue' as const, unreadable: false }
+      : await adoptSignedInStaff(authEmailForCustomer, null, 'Firebase Auth (Email & Password)', nowStr);
+    if (adopted.kind === 'staff') return adopted.account;
 
-    if (existing.status === 'LOCKED') {
-      throw new Error('Tài khoản này đã bị khóa quyền đăng nhập!');
-    }
-
-    const authEmail = existing.email;
-
-    try {
-      await signInWithEmailPassword(authEmail, pass);
-    } catch {
-      recordFailedLoginAttempt();
+    const matchedCustomer = (await findPortalCustomerByEmail(authEmailForCustomer)) || seedCustomer;
+    if (!matchedCustomer) {
+      await signOutFirebase().catch(() => {});
       throw new Error(
-        'Thông tin xác thực Firebase Auth (Email / Mật khẩu) không chính xác! Tài khoản chỉ do Quản trị viên cấp phát — vui lòng dùng chức năng Quên mật khẩu nếu cần đặt lại.'
+        adopted.unreadable
+          ? UNREADABLE_STAFF_MESSAGE
+          : 'Tài khoản chưa được Quản trị viên cấp quyền trong danh mục nhân sự ERP!'
       );
     }
-
     resetBruteForceCounter();
-
-    const activeAcc: ERPUserAccount = normalizeCollectionItemInMemory('erp_users', {
-      ...existing,
-      lastLoginAt: nowStr,
-      loginCount: (existing.loginCount || 0) + 1,
-      updatedAt: new Date().toISOString()
-    });
-
-    setCurrentUser(activeAcc);
-    try {
-      await saveErpDocument('erp_users', {
-        ...activeAcc,
-        roleCode: activeAcc.role
-      });
-    } catch {
-      // Non-blocking if profile metadata doc hasn't been seeded by Admin yet
-    }
-
-    await addLoginLog({
-      id: `log-${Date.now()}`,
-      email: activeAcc.email,
-      fullName: activeAcc.fullName,
-      role: activeAcc.role,
-      departmentName: activeAcc.departmentName,
-      authMethod: 'Firebase Auth (Email & Password)',
-      timestamp: nowStr,
-      status: 'SUCCESS'
-    });
-
-    return activeAcc;
+    const portalAccount = buildPortalAccount(matchedCustomer, authEmailForCustomer);
+    setCurrentUser(portalAccount);
+    await recordPortalLogin(
+      portalAccount,
+      matchedCustomer.id,
+      'Firebase Auth (Email & Password)',
+      nowStr
+    );
+    return portalAccount;
   };
 
   const loginWithGoogle = async (): Promise<ERPUserAccount> => {
@@ -1019,69 +1111,44 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
 
     const matched = resolveAccountByIdentifier(email, userAccounts);
-
-    if (!matched) {
-      const portalCustomer =
-        (await findPortalCustomerByEmail(email)) ||
-        (emulatorLoginEnabled()
-          ? customers.find((customer) => customer.email.trim().toLowerCase() === email)
-          : undefined);
-      if (portalCustomer) {
-        resetBruteForceCounter();
-        const portalAccount = buildPortalAccount(portalCustomer, email);
-        setCurrentUser(portalAccount);
-        await recordPortalLogin(
-          portalAccount,
-          portalCustomer.id,
-          'Firebase Auth (Google OAuth 2.0)',
-          nowStr
-        );
-        return portalAccount;
-      }
+    const fallback = matched && matched.accountKind !== 'CUSTOMER' ? matched : null;
+    if (fallback && (fallback.status === 'LOCKED' || fallback.status === 'DELETED')) {
       await signOutFirebase().catch(() => {});
-      recordFailedLoginAttempt();
-      throw new Error(
-        `Tài khoản Google (${email}) chưa được cấp quyền trong danh sách nhân sự MIG. Vui lòng liên hệ Quản trị viên để cấp quyền Email!`
+      throw new Error(BLOCKED_STAFF_MESSAGE);
+    }
+
+    const adopted = await adoptSignedInStaff(
+      email,
+      fallback,
+      'Firebase Auth (Google OAuth 2.0)',
+      nowStr,
+      cred.user.photoURL || undefined
+    );
+    if (adopted.kind === 'staff') return adopted.account;
+
+    const portalCustomer =
+      (await findPortalCustomerByEmail(email)) ||
+      (emulatorLoginEnabled()
+        ? customers.find((customer) => customer.email.trim().toLowerCase() === email)
+        : undefined);
+    if (portalCustomer) {
+      resetBruteForceCounter();
+      const portalAccount = buildPortalAccount(portalCustomer, email);
+      setCurrentUser(portalAccount);
+      await recordPortalLogin(
+        portalAccount,
+        portalCustomer.id,
+        'Firebase Auth (Google OAuth 2.0)',
+        nowStr
       );
+      return portalAccount;
     }
-
-    if (matched.status === 'LOCKED') {
-      await signOutFirebase().catch(() => {});
-      throw new Error('Tài khoản này đã bị khóa quyền đăng nhập!');
-    }
-
-    resetBruteForceCounter();
-
-    const activeAcc: ERPUserAccount = normalizeCollectionItemInMemory('erp_users', {
-      ...matched,
-      avatarUrl: cred.user.photoURL || matched.avatarUrl,
-      lastLoginAt: nowStr,
-      loginCount: (matched.loginCount || 0) + 1,
-      updatedAt: new Date().toISOString()
-    });
-
-    setCurrentUser(activeAcc);
-    try {
-      await saveErpDocument('erp_users', {
-        ...activeAcc,
-        roleCode: activeAcc.role
-      });
-    } catch {
-      // Non-blocking if profile metadata doc hasn't been seeded by Admin yet
-    }
-
-    await addLoginLog({
-      id: `log-${Date.now()}`,
-      email: activeAcc.email,
-      fullName: activeAcc.fullName,
-      role: activeAcc.role,
-      departmentName: activeAcc.departmentName,
-      authMethod: 'Firebase Auth (Google OAuth 2.0)',
-      timestamp: nowStr,
-      status: 'SUCCESS'
-    });
-
-    return activeAcc;
+    await signOutFirebase().catch(() => {});
+    throw new Error(
+      adopted.unreadable
+        ? UNREADABLE_STAFF_MESSAGE
+        : `Tài khoản Google (${email}) chưa được cấp quyền trong danh sách nhân sự MIG. Vui lòng liên hệ Quản trị viên để cấp quyền Email!`
+    );
   };
 
   const sendPasswordReset = async (email: string): Promise<void> => {
@@ -1131,6 +1198,14 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       // Ignore signOut errors
     }
     setCurrentUser(null);
+  };
+
+  const notePasswordChanged = (profileId: string) => {
+    passwordClearedIdsRef.current.add(profileId);
+    setCurrentUser((prev) => (prev && prev.id === profileId ? { ...prev, mustChangePassword: false } : prev));
+    setUserAccounts((prev) =>
+      prev.map((user) => (user.id === profileId ? { ...user, mustChangePassword: false } : user))
+    );
   };
 
   const upsertCustomer = async (customer: ERPCustomer) => {
@@ -2415,6 +2490,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         loginWithEmailQuick,
         sendPasswordReset,
         logoutUser,
+        notePasswordChanged,
         upsertCustomer,
         upsertLead,
         upsertQuote,

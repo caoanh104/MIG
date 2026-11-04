@@ -1430,6 +1430,163 @@ async function main() {
     })
   );
 
+  const imported = testEnv.authenticatedContext('imported-1', {
+    email: 'new.staff@mig.com.vn',
+    email_verified: true,
+  }).firestore();
+  const legacyStaff = testEnv.authenticatedContext('legacy-uid', {
+    email: 'legacy.staff@mig.com.vn',
+    email_verified: true,
+  }).firestore();
+  const lockedStaff = testEnv.authenticatedContext('locked-1', {
+    email: 'locked.staff@mig.com.vn',
+    email_verified: true,
+  }).firestore();
+  const unverifiedStaff = testEnv.authenticatedContext('imported-unverified', {
+    email: 'new.staff@mig.com.vn',
+    email_verified: false,
+  }).firestore();
+
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await setDoc(doc(db, 'erp_users', 'imported-1'), {
+      id: 'imported-1',
+      email: 'new.staff@mig.com.vn',
+      name: 'Nhân sự mới',
+      role: 'STAFF',
+      departmentCode: 'PHONG_KINH_DOANH',
+      entity: 'MIG',
+      status: 'ACTIVE',
+    });
+    await setDoc(doc(db, 'erp_user_by_email', 'new.staff@mig.com.vn'), {
+      profileId: 'imported-1',
+      email: 'new.staff@mig.com.vn',
+    });
+    await setDoc(doc(db, 'erp_users', 'usr-dept-legacy'), {
+      email: 'legacy.staff@mig.com.vn',
+      name: 'Hồ sơ cũ',
+      role: 'DEPT_HEAD',
+      departmentCode: 'PHONG_KINH_DOANH',
+      entity: 'MVN',
+      status: 'ACTIVE',
+      mustChangePassword: true,
+    });
+    await setDoc(doc(db, 'erp_user_by_email', 'legacy.staff@mig.com.vn'), {
+      profileId: 'usr-dept-legacy',
+      email: 'legacy.staff@mig.com.vn',
+    });
+    await setDoc(doc(db, 'erp_users', 'locked-1'), {
+      id: 'locked-1',
+      email: 'locked.staff@mig.com.vn',
+      role: 'STAFF',
+      status: 'LOCKED',
+      mustChangePassword: true,
+    });
+    await setDoc(doc(db, 'erp_user_by_email', 'locked.staff@mig.com.vn'), {
+      profileId: 'locked-1',
+      email: 'locked.staff@mig.com.vn',
+    });
+    await setDoc(doc(db, 'erp_users', 'deleted-1'), {
+      id: 'deleted-1',
+      email: 'deleted.staff@mig.com.vn',
+      role: 'STAFF',
+      status: 'DELETED',
+    });
+  });
+
+  const ownProfile = await getDoc(doc(imported, 'erp_users', 'imported-1'));
+  assert.equal(ownProfile.exists(), true);
+  assert.equal(ownProfile.data()?.name, 'Nhân sự mới');
+  const ownIndex = await getDoc(doc(imported, 'erp_user_by_email', 'new.staff@mig.com.vn'));
+  assert.equal(ownIndex.data()?.profileId, 'imported-1');
+  await expectAllow('uid staff reads own profile', getDoc(doc(imported, 'erp_users', 'imported-1')));
+  await expectAllow('uid staff reads own email index', getDoc(doc(imported, 'erp_user_by_email', 'new.staff@mig.com.vn')));
+
+  const legacyProfile = await getDoc(doc(legacyStaff, 'erp_users', 'usr-dept-legacy'));
+  assert.equal(legacyProfile.exists(), true);
+  await expectAllow(
+    'legacy staff reads email index',
+    getDoc(doc(legacyStaff, 'erp_user_by_email', 'legacy.staff@mig.com.vn'))
+  );
+  await expectAllow('chief still reads linked usr-* profile', getDoc(doc(chief, 'erp_users', 'usr-chief')));
+  await expectAllow(
+    'chief still reads own email index',
+    getDoc(doc(chief, 'erp_user_by_email', 'chief@mig.com.vn'))
+  );
+
+  await expectAllow('locked staff reads own profile to see status', getDoc(doc(lockedStaff, 'erp_users', 'locked-1')));
+  await expectDeny('locked staff cannot list users', getDocs(query(collection(lockedStaff, 'erp_users'), limit(10))));
+  await expectDeny('locked staff cannot read another profile', getDoc(doc(lockedStaff, 'erp_users', 'staff-1')));
+  await expectAllow(
+    'locked staff reads own email index',
+    getDoc(doc(lockedStaff, 'erp_user_by_email', 'locked.staff@mig.com.vn'))
+  );
+  const deletedStaff = testEnv.authenticatedContext('deleted-1', {
+    email: 'deleted.staff@mig.com.vn',
+    email_verified: true,
+  }).firestore();
+  await expectAllow('deleted staff reads own profile', getDoc(doc(deletedStaff, 'erp_users', 'deleted-1')));
+  await expectDeny('deleted staff cannot read another profile', getDoc(doc(deletedStaff, 'erp_users', 'imported-1')));
+
+  await expectDeny(
+    'unverified staff cannot read own uid profile',
+    getDoc(doc(unverifiedStaff, 'erp_users', 'imported-1'))
+  );
+  await expectDeny(
+    'unverified staff cannot read own email index',
+    getDoc(doc(unverifiedStaff, 'erp_user_by_email', 'new.staff@mig.com.vn'))
+  );
+  await expectDeny('stranger cannot read imported profile', getDoc(doc(stranger, 'erp_users', 'imported-1')));
+  await expectDeny(
+    'stranger cannot read staff email index',
+    getDoc(doc(stranger, 'erp_user_by_email', 'new.staff@mig.com.vn'))
+  );
+
+  await expectDeny(
+    'staff cannot set mustChangePassword',
+    updateDoc(doc(staff, 'erp_users', 'staff-1'), { mustChangePassword: true })
+  );
+  await expectAllow(
+    'claim admin sets mustChangePassword',
+    updateDoc(doc(claimAdmin, 'erp_users', 'staff-1'), { mustChangePassword: true })
+  );
+  await expectAllow(
+    'staff still renames self while the flag is set',
+    updateDoc(doc(staff, 'erp_users', 'staff-1'), { fullName: 'Van giu ten' })
+  );
+  await expectDeny(
+    'staff cannot clear the flag together with another field',
+    updateDoc(doc(staff, 'erp_users', 'staff-1'), { mustChangePassword: false, fullName: 'Doi ten' })
+  );
+  await expectAllow(
+    'staff clears only mustChangePassword',
+    updateDoc(doc(staff, 'erp_users', 'staff-1'), { mustChangePassword: false })
+  );
+  const cleared = await getDoc(doc(staff, 'erp_users', 'staff-1'));
+  assert.equal(cleared.data()?.mustChangePassword, false);
+  assert.equal(cleared.data()?.fullName, 'Van giu ten');
+  await expectDeny(
+    'staff cannot set mustChangePassword back to true',
+    updateDoc(doc(staff, 'erp_users', 'staff-1'), { mustChangePassword: true })
+  );
+
+  await expectDeny(
+    'other staff cannot clear a legacy profile flag',
+    updateDoc(doc(staff, 'erp_users', 'usr-dept-legacy'), { mustChangePassword: false })
+  );
+  await expectAllow(
+    'legacy profile clears only mustChangePassword',
+    updateDoc(doc(legacyStaff, 'erp_users', 'usr-dept-legacy'), { mustChangePassword: false })
+  );
+  await expectAllow(
+    'locked staff clears only own mustChangePassword',
+    updateDoc(doc(lockedStaff, 'erp_users', 'locked-1'), { mustChangePassword: false })
+  );
+  await expectDeny(
+    'unverified staff cannot clear mustChangePassword',
+    updateDoc(doc(unverifiedStaff, 'erp_users', 'imported-1'), { mustChangePassword: false })
+  );
+
   await testEnv.cleanup();
   console.log('firestore.rules.test.ts: all assertions passed');
 }
