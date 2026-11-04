@@ -1,0 +1,74 @@
+name: MIG QA checks
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mig-qa-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quality:
+    name: Typecheck, build and rules emulator
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+      - name: Set up Java for Firebase emulators
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install dependencies for diagnostic QA pass
+        # Let the independent checks execute even if bun.lock needs refreshing.
+        # A separate final step still fails CI when the lockfile is out of sync.
+        run: bun install
+      - name: Typecheck
+        run: bun run lint
+      - name: Build
+        run: bun run build
+      - name: Finance and portal unit tests
+        run: |
+          bunx tsx src/utils/financeReceipt.test.ts
+          bunx tsx src/utils/portalAccess.test.ts
+      - name: MIG domain utility probes (BOM, serial, finance, warranty)
+        run: bunx tsx docs/qa/tests/mig125-domain-utils.test.ts
+      - name: Upload MIG domain probe results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mig-qa-domain-probes
+          path: qa-test-results/mig125-domain-probes.json
+          if-no-files-found: warn
+      - name: Unit tests and Firestore / Storage rules (local emulator only)
+        if: always()
+        run: bun run test:rules
+        env:
+          CI: 'true'
+      - name: Extended MIG QA authorization probes (emulator)
+        if: always()
+        run: bunx firebase emulators:exec --only firestore --project demo-mig-rules "bunx tsx docs/qa/tests/mig125-firestore-audit.test.ts"
+      - name: Upload QA rule probe results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mig-qa-rule-probes
+          path: qa-test-results/mig125-rule-probes.json
+          if-no-files-found: warn
+      - name: Verify committed lockfile remains synchronized
+        if: always()
+        run: |
+          git diff --exit-code -- bun.lock
+          echo "bun.lock agrees with the current package manifest and Bun version"

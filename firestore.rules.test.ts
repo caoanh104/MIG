@@ -1107,6 +1107,29 @@ async function main() {
   }
   await expectAllow('admin can delete a customer record', deleteDoc(doc(claimAdmin, 'erp_customers', 'cus-new')));
 
+  // QA MIG - authorization negative test across legal entities (emulator-only fixture).
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const setup = ctx.firestore();
+    await updateDoc(doc(setup, 'erp_users', 'staff-1'), { entity: 'MIG' });
+    await setDoc(doc(setup, 'erp_contracts', 'contract-mvn-isolation'), {
+      id: 'contract-mvn-isolation',
+      code: 'HD-MVN-TEST',
+      entity: 'MVN',
+      customerName: 'Khach hang MVN',
+      subtotal: 100,
+      taxAmount: 10,
+      totalValue: 110,
+      paidAmount: 0,
+      remainingAmount: 110,
+      viewerEmails: [],
+      status: 'pending',
+    });
+  });
+  await expectDeny(
+    'staff in MIG cannot read contract owned by MVN',
+    getDoc(doc(staff, 'erp_contracts', 'contract-mvn-isolation'))
+  );
+
   await testEnv.cleanup();
   console.log('firestore.rules.test.ts: all assertions passed');
 }
