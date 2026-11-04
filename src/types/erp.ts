@@ -967,8 +967,10 @@ export interface ERPLoginLog {
   authMethod: string;
   timestamp: string;
   status: 'SUCCESS' | 'PENDING_APPROVAL' | 'BLOCKED';
-  /** Có khi khách cổng tự ghi nhật ký: phải trùng auth.uid. */
+  /** Có khi khách cổng tự ghi nhật ký: phải trùng auth.uid. Nhân sự cũng ghi uid để đọc lại dòng của mình. */
   uid?: string;
+  /** Pháp nhân. Thiếu trường: get coi là MIG; list theo entity không trả bản ghi này. */
+  entity?: 'MIG' | 'MVN' | 'MSG';
   /** Hồ sơ erp_customers mà email khách được xem. */
   customerId?: string;
 }
@@ -979,6 +981,8 @@ export interface ERPApprovalRequest {
   dept: string;
   requester: string;
   requesterUid?: string;
+  /** Pháp nhân. Thiếu trường: get coi là MIG; list theo entity không trả bản ghi này. */
+  entity?: 'MIG' | 'MVN' | 'MSG';
   status: 'Chờ phê duyệt' | 'Đã phê duyệt' | 'Từ chối';
   rejectReason?: string;
   approvedBy?: string;

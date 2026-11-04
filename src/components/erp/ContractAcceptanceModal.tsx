@@ -129,6 +129,8 @@ export const ContractAcceptanceModal: React.FC<ContractAcceptanceModalProps> = (
           title: `Trình ký ${newAcc.code} — ${contract.partnerName}`,
           dept: currentUser?.departmentName || 'Phòng Kinh doanh',
           requester: currentUser?.fullName || 'Kinh doanh MIG',
+          requesterUid: currentUser?.id,
+          entity: contract.entity,
           sourceType: 'acceptance',
           sourceId: `${contract.id}/${newAcc.id}`,
           moduleCode: 'KD06'

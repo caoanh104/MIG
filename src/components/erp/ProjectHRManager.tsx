@@ -111,6 +111,8 @@ export const ProjectHRManager: React.FC<ProjectHRManagerProps> = ({
           title: `Trình duyệt hồ sơ nhân sự ${newEmp.fullName}`,
           dept: currentUser?.departmentName || 'Hành chính nhân sự',
           requester: currentUser?.fullName || 'Nhân sự',
+          requesterUid: currentUser?.id,
+          entity,
           sourceType: 'erp_employees',
           sourceId: newEmp.id,
           moduleCode: '16_NHAN_SU'

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { canConfirmCash, canDecideApprovalItem, financeDutyOf, listEntityScope, nextFinanceDuty } from './dutyRoles';
+import { approvalListEquals, auditLogListEquals, canConfirmCash, canDecideApprovalItem, financeDutyOf, isApprovalQueueReader, isSecurityLogReader, listEntityScope, loginLogListEquals, nextFinanceDuty } from './dutyRoles';
 
 const clerk = {
   id: 'clerk',
@@ -36,6 +36,15 @@ assert.equal(canConfirmCash(bgd), true);
 assert.equal(canConfirmCash({ ...chief, status: 'LOCKED' }), false);
 assert.equal(listEntityScope(sales), 'MIG');
 assert.equal(listEntityScope(bgd), null);
+assert.equal(isSecurityLogReader(sales), false);
+assert.equal(isSecurityLogReader({ ...sales, departmentCode: 'PHONG_HANH_CHINH_NHAN_SU' }), true);
+assert.equal(isSecurityLogReader({ ...bgd, status: 'LOCKED' }), false);
+assert.equal(isApprovalQueueReader(sales), false);
+assert.equal(isApprovalQueueReader({ ...sales, role: 'DEPT_HEAD' }), true);
+assert.deepEqual(auditLogListEquals(sales, 'uid-sales'), [{ field: 'actorUid', value: 'uid-sales' }]);
+assert.deepEqual(loginLogListEquals(bgd, 'uid-bgd'), []);
+assert.deepEqual(approvalListEquals(sales), [{ field: 'requesterUid', value: 'sales' }]);
+assert.deepEqual(approvalListEquals({ ...clerk, entity: 'MVN' }), [{ field: 'entity', value: 'MVN' }]);
 assert.equal(
   canDecideApprovalItem(chief, {
     sourceType: 'erp_finance_entries',

@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { doc, getDoc, setDoc, updateDoc, writeBatch } from 'firebase/firestore';
-import { canConfirmCash, canDecideApprovalItem, canReadAllCommissions, canReadPayroll, listEntityScope } from '../utils/dutyRoles';
+import { canConfirmCash, canDecideApprovalItem, canReadAllCommissions, canReadPayroll, listEntityScope, approvalListEquals, auditLogListEquals, loginLogListEquals } from '../utils/dutyRoles';
 import { bomLineIssues } from '../utils/projectBom';
 import { appendHistory } from '../utils/qualityLifecycle';
 import {
@@ -603,7 +603,8 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       'erp_finance_entries', 'erp_commissions', 'erp_employees', 'erp_inventory', 'erp_assets', 'erp_projects',
       'erp_price_policies', 'erp_sales_activities', 'erp_site_surveys',
       'erp_deployment_handovers', 'erp_customer_care', 'erp_sales_targets',
-      'erp_warranty_tickets', 'erp_maintenance_schedules'
+      'erp_warranty_tickets', 'erp_maintenance_schedules',
+      'erp_users'
     ]);
 
     const syncCollection = <T extends { id: string }>(
@@ -611,14 +612,16 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       seedItems: T[],
       setter: (items: T[]) => void,
       adminOnlyCreate = false,
-      persistSeed = true
+      persistSeed = true,
+      equalsOverride?: Array<{ field: string; value: string }>
     ) => {
+      const equals = equalsOverride ?? (entityScoped.has(colName) ? entityEquals : []);
       return subscribeErpCollection<T>(
         colName,
         async (items) => {
         if (items.length === 0 && !seededFlagsRef.current[colName]) {
           seededFlagsRef.current[colName] = true;
-          if (entityScoped.has(colName) && entityScope) {
+          if ((entityScoped.has(colName) && entityScope) || (equalsOverride && equalsOverride.length > 0)) {
             setter([]);
             return;
           }
@@ -647,7 +650,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       },
       500,
       undefined,
-      entityScoped.has(colName) ? entityEquals : []
+      equals
       );
     };
 
@@ -662,10 +665,10 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       syncCollection('erp_finance_entries', INITIAL_EXPENSES, setExpenses),
       syncCollection('erp_projects', INITIAL_TASKS, setTasks),
       syncCollection('erp_assets', INITIAL_ASSETS, setAssets),
-      syncCollection('erp_login_logs', INITIAL_LOGIN_LOGS, setLoginLogs),
+      syncCollection('erp_login_logs', INITIAL_LOGIN_LOGS, setLoginLogs, false, true, loginLogListEquals(currentUser, auth.currentUser?.uid)),
       syncCollection('erp_approvals', [], (items) => {
         setApprovals(items.filter((item) => !isUnlinkedSeedApproval(item)));
-      }),
+      }, false, true, approvalListEquals(currentUser)),
       syncCollection('erp_cms_posts', INITIAL_CMS_POSTS, setCmsPosts),
       syncCollection('erp_warranty_tickets', INITIAL_WARRANTY_TICKETS, setWarrantyTickets),
       syncCollection('erp_sales_activities', INITIAL_SALES_ACTIVITIES, setSalesActivities),
@@ -675,7 +678,14 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       syncCollection('erp_customer_care', INITIAL_CUSTOMER_CARE, setCustomerCareRecords),
       syncCollection('erp_sales_targets', INITIAL_SALES_TARGETS, setSalesTargets),
       syncCollection('erp_maintenance_schedules', INITIAL_MAINTENANCE_SCHEDULES, setMaintenanceSchedules),
-      syncCollection('erp_audit_logs', INITIAL_AUDIT_LOGS, setAuditLogs, false, false)
+      syncCollection(
+        'erp_audit_logs',
+        INITIAL_AUDIT_LOGS,
+        setAuditLogs,
+        false,
+        false,
+        auditLogListEquals(currentUser, auth.currentUser?.uid)
+      )
     ];
 
     if (canReadPayroll(currentUser)) {
@@ -828,11 +838,22 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const addLoginLog = async (log: ERPLoginLog) => {
-    setLoginLogs((prev) => [log, ...prev.filter((l) => l.id !== log.id)]);
+    const entity =
+      log.entity === 'MVN' || log.entity === 'MSG' || log.entity === 'MIG'
+        ? log.entity
+        : currentUser?.entity === 'MVN' || currentUser?.entity === 'MSG' || currentUser?.entity === 'MIG'
+          ? currentUser.entity
+          : 'MIG';
+    const stored: ERPLoginLog = {
+      ...log,
+      uid: log.uid || auth.currentUser?.uid,
+      entity
+    };
+    setLoginLogs((prev) => [stored, ...prev.filter((l) => l.id !== stored.id)]);
     try {
       await saveErpDocument('erp_login_logs', {
-        ...log,
-        userName: log.fullName
+        ...stored,
+        userName: stored.fullName
       });
     } catch (err) {
       console.warn('Could not persist login log:', err);
@@ -1496,6 +1517,8 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         title: `Trình duyệt hợp đồng ${newContract.code} — ${newContract.partnerName}`,
         dept: currentUser?.departmentName || 'Phòng Kinh doanh',
         requester: currentUser?.fullName || 'Kinh doanh MIG',
+        requesterUid: currentUser?.id,
+        entity: newContract.entity,
         sourceType: 'erp_contracts',
         sourceId: newContract.id,
         moduleCode: 'KD06'

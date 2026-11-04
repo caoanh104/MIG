@@ -202,6 +202,8 @@ export const AssetManager: React.FC<AssetManagerProps> = ({
         title: `Trình duyệt bàn giao ${updatedAsset.assetCode} cho ${toPerson}`,
         dept: currentUser?.departmentName || 'Quản lý tài sản',
         requester: currentUser?.fullName || 'Quản trị thiết bị',
+        requesterUid: currentUser?.id,
+        entity: updatedAsset.entity,
         sourceType: 'asset_handover',
         sourceId: `${updatedAsset.id}/${newRecord.id}`,
         moduleCode: '17_TAI_SAN'

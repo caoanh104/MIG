@@ -90,12 +90,60 @@ export function canReadAllCommissions(user: DutyUser | null | undefined): boolea
   );
 }
 
+export type EntityListFilter = { field: string; value: string };
+
 /** null = được xem mọi pháp nhân (admin, BGĐ, hồ sơ entity ALL). */
 export function listEntityScope(user: DutyUser | null | undefined): 'MIG' | 'MVN' | 'MSG' | null {
   if (!user) return 'MIG';
   if (isExecutiveUser(user) || user.entity === 'ALL') return null;
   if (user.entity === 'MVN' || user.entity === 'MSG' || user.entity === 'MIG') return user.entity;
   return 'MIG';
+}
+
+function entityListFilter(user: DutyUser | null | undefined): EntityListFilter[] {
+  const scope = listEntityScope(user);
+  return scope ? [{ field: 'entity', value: scope }] : [];
+}
+
+/** Nhật ký đăng nhập và kiểm toán: admin, Ban TGĐ, phòng nhân sự. */
+export function isSecurityLogReader(user: DutyUser | null | undefined): boolean {
+  if (!isAccountActive(user) || !user) return false;
+  return (
+    user.role === 'SUPREME_ADMIN' ||
+    user.departmentCode === 'BAN_TONG_GIAM_DOC' ||
+    user.departmentCode === 'PHONG_HANH_CHINH_NHAN_SU'
+  );
+}
+
+/** Hàng tờ trình: trưởng phòng, tài chính, Ban TGĐ, quản trị. */
+export function isApprovalQueueReader(user: DutyUser | null | undefined): boolean {
+  if (!isAccountActive(user) || !user) return false;
+  return (
+    isExecutiveUser(user) ||
+    user.role === 'DEPT_HEAD' ||
+    user.departmentCode === 'PHONG_TAI_CHINH_KE_TOAN'
+  );
+}
+
+export function auditLogListEquals(
+  user: DutyUser | null | undefined,
+  authUid: string | undefined
+): EntityListFilter[] {
+  if (isSecurityLogReader(user)) return entityListFilter(user);
+  return [{ field: 'actorUid', value: authUid || '__none__' }];
+}
+
+export function loginLogListEquals(
+  user: DutyUser | null | undefined,
+  authUid: string | undefined
+): EntityListFilter[] {
+  if (isSecurityLogReader(user)) return entityListFilter(user);
+  return [{ field: 'uid', value: authUid || '__none__' }];
+}
+
+export function approvalListEquals(user: DutyUser | null | undefined): EntityListFilter[] {
+  if (isApprovalQueueReader(user)) return entityListFilter(user);
+  return [{ field: 'requesterUid', value: user?.id || '__none__' }];
 }
 
 export function approvalNeedsChiefAccountant(item: Pick<ERPApprovalRequest, 'sourceType' | 'moduleCode'>): boolean {

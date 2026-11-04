@@ -15,12 +15,19 @@ export function isUnlinkedSeedApproval(item: {
   );
 }
 
+/** ALL hoặc giá trị lạ ghi thành MIG để list where('entity') vẫn thấy tờ trình mới. */
+export function approvalEntity(value: string | undefined): 'MIG' | 'MVN' | 'MSG' {
+  if (value === 'MVN' || value === 'MSG' || value === 'MIG') return value;
+  return 'MIG';
+}
+
 export function buildApprovalRequest(params: {
   id: string;
   title: string;
   dept: string;
   requester: string;
   requesterUid?: string;
+  entity?: string;
   sourceType: string;
   sourceId: string;
   moduleCode: string;
@@ -31,6 +38,7 @@ export function buildApprovalRequest(params: {
     dept: params.dept,
     requester: params.requester,
     requesterUid: params.requesterUid,
+    entity: approvalEntity(params.entity),
     status: 'Chờ phê duyệt',
     createdAt: new Date().toLocaleDateString('vi-VN'),
     sourceType: params.sourceType,

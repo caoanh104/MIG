@@ -156,6 +156,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
           dept: currentUser?.departmentName || 'Tài chính',
           requester: currentUser?.fullName || 'Kế toán',
           requesterUid: currentUser?.id,
+          entity,
           sourceType: 'erp_finance_entries',
           sourceId: newExpense.id,
           moduleCode: '15_TAI_CHINH'
