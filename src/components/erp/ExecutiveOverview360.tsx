@@ -12,6 +12,7 @@ import {
   CORE_PLATFORMS
 } from '../../data/migData';
 import { useERP } from '../../context/ERPContext';
+import { isBookedExpense, isConfirmedReceipt } from '../../utils/financeReceipt';
 import { COMPANY_CONFIG } from '../../config/company';
 import { DemoDataBanner } from '../common/DemoDataBanner';
 import { getSubsystemTheme } from '../../config/subsystemColors';
@@ -161,8 +162,8 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
         0
       )
     : 0;
-  const totalExpenseValue = expenses.reduce((sum, e) => sum + (e.amount || 0), 0);
-  const totalReceiptsCount = seeCommercial ? scopedPayments.length : 0;
+  const totalExpenseValue = expenses.filter(isBookedExpense).reduce((sum, e) => sum + (e.amount || 0), 0);
+  const totalReceiptsCount = seeCommercial ? scopedPayments.filter(isConfirmedReceipt).length : 0;
 
   // Closed-loop legal document counts across the caller's scope
   const totalAnnexes = scopedContracts.reduce((s, c) => s + (c.annexes?.length || 0), 0);

@@ -133,6 +133,7 @@ export const INITIAL_USERS: ERPUserAccount[] = [
     departmentCode: 'PHONG_TAI_CHINH_KE_TOAN',
     departmentName: 'Phòng Tài Chính - Kế Toán',
     role: 'DEPT_HEAD',
+    financeDuty: 'KE_TOAN_TRUONG',
     entity: 'ALL',
     status: 'ACTIVE',
     lastLoginAt: '29/10/2026 08:45',

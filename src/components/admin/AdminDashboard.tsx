@@ -78,6 +78,9 @@ import { ProjectHRManager } from '../erp/ProjectHRManager';
 import { AssetManager } from '../erp/AssetManager';
 import { RBACAccessManager } from '../erp/RBACAccessManager';
 import { ExecutiveOverview360 } from '../erp/ExecutiveOverview360';
+import { QualityWorkflowPanel } from '../erp/QualityWorkflowPanel';
+import { RejectReasonDialog } from '../erp/RejectReasonDialog';
+import { canDecideApprovalItem } from '../../utils/dutyRoles';
 
 interface AdminDashboardProps {
   activeSubsystem: SubsystemCode;
@@ -113,6 +116,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     isSupremeAdmin,
     canAccessSubsystem,
     canApprove,
+    canConfirmAccountingCash,
     canCreateEdit,
     canDeleteRecord,
     recordAuditLog,
@@ -167,6 +171,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [warrantyLookupOpen, setWarrantyLookupOpen] = useState(false);
   const [cmsToDelete, setCmsToDelete] = useState<string | null>(null);
   const [deletingCms, setDeletingCms] = useState(false);
+  const [approvalMineOnly, setApprovalMineOnly] = useState(false);
+  const [rejectApprovalId, setRejectApprovalId] = useState<string | null>(null);
+  const [scanStepRequest, setScanStepRequest] = useState<string | null>(null);
 
   // Helper to filter items by entity if needed
   const filterByEntity = <T extends { entity?: string }>(items: T[]): T[] => {
@@ -1121,23 +1128,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 Hồ sơ sản phẩm bắt buộc liên kết: BOM nhiều cấp, bản vẽ PCB, phiên bản Firmware tham chiếu GitLab commit nội bộ.
               </p>
             </div>
-            <button
-              onClick={async () => {
-                const code = `ECN-${Date.now()}`;
-                await recordAuditLog({
-                  moduleCode: '07_SAN_PHAM_CAU_HINH',
-                  action: 'TAO_ECN',
-                  targetCode: code,
-                  summary: `Đề xuất thay đổi kỹ thuật ${code}`
-                });
-                downloadCsv(`${code}.csv`, [['Mã', 'Nội dung'], [code, 'Đề xuất thay đổi kỹ thuật']]);
-                handleToast(`Đã lưu ${code} và tải CSV.`, 'success');
-              }}
-              className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5"
-            >
-              <Plus className="w-4 h-4" /> Tạo Đề Xuất ECN Mới
-            </button>
           </div>
+          <QualityWorkflowPanel kind="ecn" onShowToast={handleToast} />
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             {PRODUCTS_LIST.map((prod) => (
@@ -1439,6 +1431,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           </div>
 
           <div className="space-y-3">
+            <QualityWorkflowPanel
+              kind="scan"
+              onShowToast={handleToast}
+              requestStep={scanStepRequest}
+              onRequestHandled={() => setScanStepRequest(null)}
+            />
             {PRODUCTION_11_STEPS.map((step) => (
               <div
                 key={step.step}
@@ -1459,17 +1457,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     <CheckCircle2 className="w-3.5 h-3.5" /> Chuẩn SOP
                   </span>
                   <button
-                    onClick={async () => {
-                      const code = `MES-${Date.now()}`;
-                      await recordAuditLog({
-                        moduleCode: '11_THUC_HIEN_SX',
-                        action: 'QUET_MA_MES',
-                        targetCode: code,
-                        summary: `Quét mã công đoạn ${step.name}`
-                      });
-                      downloadCsv(`${code}.csv`, [['Công đoạn', 'Thời điểm'], [step.name, new Date().toISOString()]]);
-                      handleToast(`Đã ghi nhận quét mã ${step.name}.`, 'success');
-                    }}
+                    onClick={() => setScanStepRequest(step.name)}
                     className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-lg"
                   >
                     Quét Mã
@@ -1491,23 +1479,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 Kiểm tra IQC, IPQC và OQC. Quy trình xử lý lỗi: Ghi lỗi → Cách ly → Duyệt sửa/trả/bỏ → Kiểm lại → Giải phóng chất lượng.
               </p>
             </div>
-            <button
-              onClick={async () => {
-                const code = `NCR-${Date.now()}`;
-                await recordAuditLog({
-                  moduleCode: '12_CHAT_LUONG',
-                  action: 'TAO_NCR',
-                  targetCode: code,
-                  summary: `Biên bản không phù hợp ${code}`
-                });
-                downloadCsv(`${code}.csv`, [['Mã NCR', 'Mô tả'], [code, 'Sản phẩm không phù hợp']]);
-                handleToast(`Đã lưu biên bản ${code} và tải CSV.`, 'success');
-              }}
-              className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5"
-            >
-              <AlertTriangle className="w-4 h-4" /> Lập Biên Bản NCR
-            </button>
           </div>
+          <QualityWorkflowPanel kind="ncr" onShowToast={handleToast} />
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
             <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 space-y-2 text-xs">
@@ -1721,9 +1694,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               >
                 <PenTool className="w-3.5 h-3.5" /> Cổng Ký Số 2 Bên (6 Văn Bản)
               </button>
-              <span className="px-3 py-1 bg-amber-100 text-amber-800 rounded-full font-mono text-xs font-bold">
-                {erpApprovals.filter((a) => a.status === 'Chờ phê duyệt').length} Hồ sơ chờ duyệt
-              </span>
+              <button
+                type="button"
+                onClick={() => setApprovalMineOnly((value) => !value)}
+                className={`px-3 py-1 rounded-full font-mono text-xs font-bold ${approvalMineOnly ? 'bg-amber-600 text-white' : 'bg-amber-100 text-amber-800'}`}
+              >
+                Chờ tôi duyệt ({erpApprovals.filter((a) => a.status === 'Chờ phê duyệt' && canDecideApprovalItem(currentUser, a, canConfirmAccountingCash)).length})
+              </button>
             </div>
           </div>
 
@@ -1830,7 +1807,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 <p className="text-slate-500">Chưa có tờ trình nào trên Firestore. Tạo báo giá, biên bản nghiệm thu hoặc bài CMS sẽ sinh tờ trình tại đây.</p>
               )}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                {erpApprovals.map((ap) => (
+                {erpApprovals.filter((ap) => !approvalMineOnly || (ap.status === 'Chờ phê duyệt' && canDecideApprovalItem(currentUser, ap, canConfirmAccountingCash))).map((ap) => (
                   <div
                     key={ap.id}
                     className="p-4 bg-slate-50 rounded-xl border border-slate-200 flex flex-wrap items-center justify-between gap-3"
@@ -1859,14 +1836,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         {ap.sourceId ? ` • Hồ sơ ${ap.moduleCode || ''} ${ap.sourceType || ''} ${ap.sourceId}` : ''}
                       </div>
                     </div>
-                    {ap.status === 'Chờ phê duyệt' && canApprove && (
+                    {ap.status === 'Chờ phê duyệt' && canDecideApprovalItem(currentUser, ap, canConfirmAccountingCash) && (
                       <div className="flex items-center gap-2">
                         <button
                           type="button"
-                          onClick={async () => {
-                            await decideApproval(ap.id, 'Từ chối');
-                            handleToast(`Đã từ chối tờ trình ${ap.id}!`, 'error');
-                          }}
+                          onClick={() => setRejectApprovalId(ap.id)}
                           className="px-3 py-1.5 bg-slate-200 hover:bg-red-100 text-slate-700 hover:text-red-700 rounded-lg font-semibold"
                         >
                           Từ chối
@@ -1874,14 +1848,27 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         <button
                           type="button"
                           onClick={async () => {
-                            await decideApproval(ap.id, 'Đã phê duyệt');
-                            handleToast(`Đã phê duyệt tờ trình ${ap.id} trên Firestore!`, 'success');
+                            try {
+                              await decideApproval(ap.id, 'Đã phê duyệt');
+                              handleToast(`Đã phê duyệt tờ trình ${ap.id} trên Firestore!`, 'success');
+                            } catch (err) {
+                              handleToast(err instanceof Error ? err.message : 'Không phê duyệt được.', 'error');
+                            }
                           }}
                           className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-bold"
                         >
                           Phê duyệt
                         </button>
                       </div>
+                    )}
+                    {ap.status === 'Chờ phê duyệt' && !canDecideApprovalItem(currentUser, ap, canConfirmAccountingCash) && (
+                      <span className="text-[10px] font-semibold text-slate-500">
+                        {ap.requesterUid && ap.requesterUid === currentUser?.id
+                          ? 'Không tự duyệt hồ sơ do mình lập.'
+                          : ap.sourceType === 'erp_finance_entries' || ap.moduleCode === '15_TAI_CHINH'
+                            ? 'Phiếu chi cần Kế toán trưởng hoặc Ban Giám đốc.'
+                            : 'Chờ đúng vai trò duyệt.'}
+                      </span>
                     )}
                   </div>
                 ))}
@@ -1968,6 +1955,22 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       )}
       </>
       )}
+      <RejectReasonDialog
+        open={!!rejectApprovalId}
+        title="Từ chối tờ trình"
+        message="Lý do được lưu cùng tờ trình."
+        onClose={() => setRejectApprovalId(null)}
+        onConfirm={async (reason) => {
+          if (!rejectApprovalId) return;
+          try {
+            await decideApproval(rejectApprovalId, 'Từ chối', reason);
+            handleToast(`Đã từ chối tờ trình ${rejectApprovalId}.`, 'info');
+            setRejectApprovalId(null);
+          } catch (err) {
+            handleToast(err instanceof Error ? err.message : 'Không từ chối được.', 'error');
+          }
+        }}
+      />
       <ConfirmDialog
         open={!!cmsToDelete}
         title="Xóa bài viết?"

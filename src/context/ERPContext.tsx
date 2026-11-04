@@ -1,5 +1,8 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { doc, getDoc, setDoc, updateDoc, writeBatch } from 'firebase/firestore';
+import { canConfirmCash, canDecideApprovalItem, canReadAllCommissions, canReadPayroll, listEntityScope } from '../utils/dutyRoles';
+import { bomLineIssues } from '../utils/projectBom';
+import { appendHistory } from '../utils/qualityLifecycle';
 import {
   ERPCustomer,
   ERPLead,
@@ -177,7 +180,8 @@ interface ERPContextValue {
   upsertDeptPermission: (perm: ERPDepartmentPermission) => Promise<void>;
   addLoginLog: (log: ERPLoginLog) => Promise<void>;
   upsertApproval: (item: ERPApprovalRequest) => Promise<void>;
-  decideApproval: (id: string, decision: 'Đã phê duyệt' | 'Từ chối') => Promise<void>;
+  decideApproval: (id: string, decision: 'Đã phê duyệt' | 'Từ chối', reason?: string) => Promise<void>;
+  rejectPaymentByAccounting: (paymentOrId: string | ERPPayment, reason: string) => Promise<void>;
   upsertCmsPost: (post: ERPCmsPost) => Promise<void>;
   deleteCmsPost: (id: string) => Promise<void>;
   deleteDocById: (collectionName: string, id: string) => Promise<void>;
@@ -419,16 +423,21 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // Kiểm tra tài khoản đã được cấp hồ sơ trên Firestore chưa (khớp isInternalStaff() trong firestore.rules)
   const [isProfileLinked, setIsProfileLinked] = useState<boolean | null>(null);
+  const [tokenCanConfirmCash, setTokenCanConfirmCash] = useState(false);
   useEffect(() => {
     let cancelled = false;
     const fbUser = auth.currentUser;
     if (!currentUser || !fbUser || currentUser.accountKind === 'CUSTOMER') {
       setIsProfileLinked(null);
+      setTokenCanConfirmCash(false);
       return;
     }
     (async () => {
       try {
         const tokenResult = await fbUser.getIdTokenResult();
+        if (!cancelled) {
+          setTokenCanConfirmCash(tokenResult.claims.canConfirmAccountingCash === true);
+        }
         if (tokenResult.claims.admin === true || tokenResult.claims.role === 'SUPREME_ADMIN') {
           if (!cancelled) setIsProfileLinked(true);
           return;
@@ -551,6 +560,16 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     };
 
+    const entityScope = listEntityScope(currentUser);
+    const entityEquals = entityScope ? [{ field: 'entity', value: entityScope }] : [];
+    const entityScoped = new Set([
+      'erp_customers', 'erp_leads', 'erp_quotes', 'erp_contracts', 'erp_payments',
+      'erp_finance_entries', 'erp_commissions', 'erp_employees', 'erp_inventory', 'erp_assets', 'erp_projects',
+      'erp_price_policies', 'erp_sales_activities', 'erp_site_surveys',
+      'erp_deployment_handovers', 'erp_customer_care', 'erp_sales_targets',
+      'erp_warranty_tickets', 'erp_maintenance_schedules'
+    ]);
+
     const syncCollection = <T extends { id: string }>(
       colName: string,
       seedItems: T[],
@@ -558,9 +577,15 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       adminOnlyCreate = false,
       persistSeed = true
     ) => {
-      return subscribeErpCollection<T>(colName, async (items) => {
+      return subscribeErpCollection<T>(
+        colName,
+        async (items) => {
         if (items.length === 0 && !seededFlagsRef.current[colName]) {
           seededFlagsRef.current[colName] = true;
+          if (entityScoped.has(colName) && entityScope) {
+            setter([]);
+            return;
+          }
           const normalizedSeeds = seedItems.map((it) => normalizeCollectionItemInMemory(colName, it));
           setter(normalizedSeeds);
           // Chỉ nhân sự nội bộ mới ghi seed. Khách/cổng không vào nhánh này.
@@ -583,7 +608,11 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             hydrateSigningSecrets(normalized.map((it) => it.id)).catch(() => {});
           }
         }
-      });
+      },
+      500,
+      undefined,
+      entityScoped.has(colName) ? entityEquals : []
+      );
     };
 
     const unsubs = [
@@ -596,7 +625,6 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       syncCollection('erp_payments', INITIAL_PAYMENTS, setPayments),
       syncCollection('erp_finance_entries', INITIAL_EXPENSES, setExpenses),
       syncCollection('erp_projects', INITIAL_TASKS, setTasks),
-      syncCollection('erp_employees', INITIAL_EMPLOYEES, setEmployees),
       syncCollection('erp_assets', INITIAL_ASSETS, setAssets),
       syncCollection('erp_login_logs', INITIAL_LOGIN_LOGS, setLoginLogs),
       syncCollection('erp_approvals', [], (items) => {
@@ -610,15 +638,31 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       syncCollection('erp_deployment_handovers', INITIAL_DEPLOYMENT_HANDOVERS, setDeploymentHandovers),
       syncCollection('erp_customer_care', INITIAL_CUSTOMER_CARE, setCustomerCareRecords),
       syncCollection('erp_sales_targets', INITIAL_SALES_TARGETS, setSalesTargets),
-      syncCollection('erp_commissions', INITIAL_COMMISSIONS, setCommissions),
       syncCollection('erp_maintenance_schedules', INITIAL_MAINTENANCE_SCHEDULES, setMaintenanceSchedules),
       syncCollection('erp_audit_logs', INITIAL_AUDIT_LOGS, setAuditLogs, false, false)
     ];
 
+    if (canReadPayroll(currentUser)) {
+      unsubs.push(syncCollection('erp_employees', INITIAL_EMPLOYEES, setEmployees));
+    } else {
+      setEmployees([]);
+    }
+    if (canReadAllCommissions(currentUser)) {
+      unsubs.push(syncCollection('erp_commissions', INITIAL_COMMISSIONS, setCommissions));
+    } else if (currentUser?.id) {
+      unsubs.push(
+        subscribeErpCollection('erp_commissions', (items) => setCommissions(items as typeof INITIAL_COMMISSIONS), 200, undefined, [
+          { field: 'beneficiaryUid', value: currentUser.id }
+        ])
+      );
+    } else {
+      setCommissions([]);
+    }
+
     return () => {
       unsubs.forEach((u) => u());
     };
-  }, [currentUser?.id, currentUser?.status]);
+  }, [currentUser?.id, currentUser?.status, currentUser?.entity, currentUser?.departmentCode, currentUser?.role]);
 
   // Compute RBAC permissions for currentUser
   const isSupremeAdmin = Boolean(currentUser && currentUser.role === 'SUPREME_ADMIN');
@@ -684,11 +728,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const canDeleteRecord = Boolean(isSupremeAdmin);
 
-  const canConfirmAccountingCash = Boolean(
-    isSupremeAdmin ||
-      currentUser?.departmentCode === 'PHONG_TAI_CHINH_KE_TOAN' ||
-      currentUser?.departmentCode === 'BAN_TONG_GIAM_DOC'
-  );
+  const canConfirmAccountingCash = canConfirmCash(currentUser, tokenCanConfirmCash);
 
   const canApproveDiscountOrContract = Boolean(
     isSupremeAdmin ||
@@ -1425,7 +1465,10 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       };
 
       const batch = writeBatch(db);
-      const payDocId = sanitizeDocId(normalizedPayment.id);
+      const receiptCode = sanitizeDocId(normalizedPayment.code).slice(0, 64);
+      normalizedPayment.code = receiptCode;
+      normalizedPayment.id = receiptCode;
+      const payDocId = receiptCode;
       batch.set(
         doc(db, 'erp_payments', payDocId),
         sanitizeErpPayload({
@@ -1631,6 +1674,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const existingComm = commissions.find((cm) => cm.paymentId === updatedPayment.id);
       if (!existingComm && updatedPayment.paymentType !== 'REFUND' && updatedPayment.amount > 0) {
         const rate = 1.5;
+        let commBeneficiaryId: string | undefined;
         const commRecord: ERPCommissionRecord = {
           id: `com-auto-${updatedPayment.id}`,
           code: `HH-2026-${commissions.length + 101}`,
@@ -1653,15 +1697,19 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               (item) =>
                 item.contractId === targetContract?.id || item.contractCode === updatedPayment.contractCode
             );
-            return (
+            const personName =
               project?.roleAssignments?.find((role) => role.roleTitle === 'SALES_OWNER')?.personName ||
               project?.salesOwner ||
               owner?.assignedTo ||
-              currentUser?.fullName ||
-              'Chưa gán account manager'
+              '';
+            const named = userAccounts.find(
+              (account) => account.fullName && personName && (account.fullName === personName || personName.includes(account.fullName))
             );
+            commBeneficiaryId = named?.id || currentUser?.id;
+            return personName || currentUser?.fullName || 'Chưa gán account manager';
           })(),
           roleInDeal: 'Chủ trì hợp đồng',
+          beneficiaryUid: commBeneficiaryId,
           status: 'PENDING_APPROVAL',
           entity: updatedPayment.entity || 'MIG',
           updatedAt: new Date().toISOString()
@@ -1688,7 +1736,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     invoice: { invoiceNumber?: string; invoiceDate?: string }
   ): Promise<void> => {
     if (!canConfirmAccountingCash) {
-      throw new Error('Chỉ Kế toán hoặc Ban Tổng Giám đốc được nhập số hóa đơn điện tử.');
+      throw new Error('Chỉ Kế toán trưởng hoặc Ban Giám đốc được nhập số hóa đơn điện tử.');
     }
     const paymentId = typeof paymentOrId === 'string' ? paymentOrId : paymentOrId.id;
     const targetPayment =
@@ -1758,10 +1806,44 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setContracts((prev) => prev.map((c) => (c.id === nextContract.id ? nextContract : c)));
   };
 
+  const rejectPaymentByAccounting = async (paymentOrId: string | ERPPayment, reason: string) => {
+    const text = reason.trim();
+    if (!canConfirmAccountingCash) {
+      throw new Error('Chỉ Kế toán trưởng hoặc Ban Giám đốc được từ chối phiếu thu.');
+    }
+    if (!text) throw new Error('Cần nhập lý do từ chối.');
+    const paymentId = typeof paymentOrId === 'string' ? paymentOrId : paymentOrId.id;
+    const targetPayment =
+      payments.find((item) => item.id === paymentId) ||
+      (typeof paymentOrId === 'object' ? paymentOrId : undefined);
+    if (!targetPayment) throw new Error('Không tìm thấy phiếu thu.');
+    if (targetPayment.accountingStatus === 'CONFIRMED_BY_ACCOUNTING' || targetPayment.status === 'CONFIRMED') {
+      throw new Error('Phiếu đã xác nhận tiền về, không từ chối được.');
+    }
+    const updatedPayment: ERPPayment = {
+      ...targetPayment,
+      accountingStatus: 'REJECTED',
+      status: 'REJECTED',
+      rejectReason: text,
+      confirmedByAccountant: currentUser?.fullName,
+      confirmedAt: new Date().toLocaleString('vi-VN'),
+      updatedAt: new Date().toISOString()
+    };
+    const payDocId = sanitizeDocId(updatedPayment.id);
+    await setDoc(
+      doc(db, 'erp_payments', payDocId),
+      sanitizeErpPayload({ ...updatedPayment, id: payDocId, receiptCode: updatedPayment.code }),
+      { merge: true }
+    );
+    setPayments((prev) => prev.map((item) => (item.id === paymentId ? updatedPayment : item)));
+  };
+
   const addExpense = async (expense: ERPExpense) => {
-    const payload = { ...expense, entryCode: expense.code };
+    const status = canConfirmAccountingCash ? expense.status : 'PENDING';
+    const next = { ...expense, status, approvedBy: status === 'APPROVED' ? expense.approvedBy : '' };
+    const payload = { ...next, entryCode: next.code };
     await saveErpDocument('erp_finance_entries', payload);
-    setExpenses((prev) => [expense, ...prev.filter((e) => e.id !== expense.id)]);
+    setExpenses((prev) => [next, ...prev.filter((e) => e.id !== next.id)]);
   };
 
   const upsertTask = async (task: ERPTask) => {
@@ -1823,15 +1905,50 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
   };
 
-  const decideApproval = async (id: string, decision: 'Đã phê duyệt' | 'Từ chối') => {
-    if (!canApprove) {
-      throw new Error('Bạn không có quyền phê duyệt tờ trình này!');
-    }
+  const decideApproval = async (id: string, decision: 'Đã phê duyệt' | 'Từ chối', reason?: string) => {
     const target = approvals.find((a) => a.id === id);
     if (!target) return;
+    if (!canDecideApprovalItem(currentUser, target, tokenCanConfirmCash)) {
+      throw new Error('Bạn không có quyền phê duyệt hồ sơ này, hoặc không được tự duyệt hồ sơ do mình lập.');
+    }
+    if (decision === 'Từ chối' && !reason?.trim()) {
+      throw new Error('Cần nhập lý do từ chối.');
+    }
+    if (
+      (target.sourceType === 'erp_ecn' || target.sourceType === 'erp_ncr' || target.sourceType === 'erp_scan_events') &&
+      target.sourceId
+    ) {
+      const sourceSnap = await getDoc(doc(db, target.sourceType, sanitizeDocId(target.sourceId)));
+      if (sourceSnap.exists()) {
+        const data = sourceSnap.data() as { status?: string; history?: [] };
+        const to =
+          decision === 'Từ chối'
+            ? 'REJECTED'
+            : target.sourceType === 'erp_ecn'
+              ? 'APPROVED'
+              : target.sourceType === 'erp_ncr'
+                ? 'CLOSED'
+                : 'CONFIRMED';
+        await saveErpDocument(target.sourceType, {
+          ...data,
+          id: sanitizeDocId(target.sourceId),
+          status: to,
+          rejectReason: reason?.trim() || '',
+          history: appendHistory(data.history, {
+            by: currentUser?.fullName || 'Người duyệt',
+            byUid: auth.currentUser?.uid || '',
+            from: data.status || '',
+            to,
+            comment: reason?.trim() || decision
+          }),
+          updatedAt: new Date().toISOString()
+        });
+      }
+    }
     const updated: ERPApprovalRequest = {
       ...target,
       status: decision,
+      rejectReason: reason?.trim() || target.rejectReason,
       approvedBy: currentUser?.fullName || 'Ban Giám Đốc MIG',
       approvedAt: new Date().toLocaleString('vi-VN'),
       updatedAt: new Date().toISOString()
@@ -1927,6 +2044,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           ...expense,
           status: approved ? 'APPROVED' as const : 'REJECTED' as const,
           approvedBy: approved ? currentUser?.fullName || expense.approvedBy : expense.approvedBy,
+          rejectReason: approved ? expense.rejectReason : reason?.trim() || 'Từ chối phiếu chi',
           updatedAt: new Date().toISOString()
         };
         await saveErpDocument('erp_finance_entries', { ...next, entryCode: next.code });
@@ -2010,6 +2128,13 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const upsertDeploymentHandover = async (item: ERPDeploymentHandover) => {
+    if (item.bomLines?.length) {
+      const issue = bomLineIssues(item.bomLines);
+      if (issue) throw new Error(issue);
+    }
+    if ((item.financials?.hardwareBomCost || 0) < 0) {
+      throw new Error('Giá thành BOM không được âm.');
+    }
     setDeploymentHandovers((prev) => {
       const exists = prev.some((x) => x.id === item.id);
       return exists ? prev.map((x) => (x.id === item.id ? item : x)) : [item, ...prev];
@@ -2298,6 +2423,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         addPayment,
         upsertPayment: addPayment,
         confirmPaymentByAccounting,
+        rejectPaymentByAccounting,
         savePaymentInvoice,
         addExpense,
         upsertTask,
