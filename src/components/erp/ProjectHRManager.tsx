@@ -7,6 +7,7 @@ import { ERPTask, ERPEmployee } from '../../types/erp';
 import { LegalEntityId } from '../../types/mig';
 import { PERSONNEL_STRUCTURE } from '../../data/migData';
 import { buildApprovalRequest } from '../../utils/approvals';
+import { PlanStatusStrip } from './SalesProcessPanel';
 import {
   UserCheck,
   Plus,
@@ -140,6 +141,9 @@ export const ProjectHRManager: React.FC<ProjectHRManagerProps> = ({
             <p className="text-xs text-slate-500 mt-0.5">
               Theo dõi tiến độ thực hiện giữa 6 Khối R&D, Nhà máy SMT và Đội triển khai dự án hiện trường.
             </p>
+            <div className="mt-3">
+              <PlanStatusStrip entity={selectedEntity} heading="Trạng thái kế hoạch khi mở việc" />
+            </div>
           </div>
           <button
             onClick={() => setIsTaskModalOpen(true)}

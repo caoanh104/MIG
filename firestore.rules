@@ -633,16 +633,121 @@ service cloud.firestore {
         existing().get('moduleCode', '') == '11_THUC_HIEN_SX';
     }
 
+    function isSalesKind(data) {
+      return data.get('kind', '') == 'FEASIBILITY' ||
+        data.get('kind', '') == 'PRICE_SHEET' ||
+        data.get('kind', '') == 'EXECUTION_PLAN';
+    }
+
+    function legacySalesOrder(data) {
+      return data.get('orderType', '') == 'SAN_PHAM_CU' || data.get('orderType', '') == 'GIA_CONG_CU';
+    }
+
+    function salesThresholdOf(data) {
+      return data.get('entity', 'MIG') == 'MVN'
+        ? (exists(/databases/$(database)/documents/erp_settings/sales-approval-MVN)
+            ? get(/databases/$(database)/documents/erp_settings/sales-approval-MVN).data.get('amountThresholdVnd', 200000000)
+            : 200000000)
+        : data.get('entity', 'MIG') == 'MSG'
+          ? (exists(/databases/$(database)/documents/erp_settings/sales-approval-MSG)
+              ? get(/databases/$(database)/documents/erp_settings/sales-approval-MSG).data.get('amountThresholdVnd', 200000000)
+              : 200000000)
+          : (exists(/databases/$(database)/documents/erp_settings/sales-approval-MIG)
+              ? get(/databases/$(database)/documents/erp_settings/sales-approval-MIG).data.get('amountThresholdVnd', 200000000)
+              : 200000000);
+    }
+
+    function salesRouteMatchesAmount() {
+      return !isSalesKind(incoming()) ||
+        incoming().status != 'Chờ phê duyệt' ||
+        (
+          (legacySalesOrder(incoming()) || incoming().get('amountVnd', 0) < salesThresholdOf(incoming()))
+            ? incoming().get('routeTo', '') == 'TRUONG_PHONG_KD'
+            : incoming().get('routeTo', '') == 'BAN_TONG_GIAM_DOC'
+        );
+    }
+
+    function isBoardWriter() {
+      return isAdmin() ||
+        request.auth.token.get('role', '') == 'SUPREME_ADMIN' ||
+        request.auth.token.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC' ||
+        (hasUidProfile() && (
+          uidProfile().get('role', '') == 'SUPREME_ADMIN' ||
+          uidProfile().get('departmentCode', '') == 'BAN_TONG_GIAM_DOC'
+        )) ||
+        (hasLinkedProfile() && (
+          linkedProfile().get('role', '') == 'SUPREME_ADMIN' ||
+          linkedProfile().get('departmentCode', '') == 'BAN_TONG_GIAM_DOC'
+        ));
+    }
+
+    function canDecideSalesRoute(data) {
+      return isAdmin() ||
+        (data.get('routeTo', '') == 'BAN_TONG_GIAM_DOC' && isBoardWriter()) ||
+        (data.get('routeTo', '') == 'TRUONG_PHONG_KD' && (
+          isDeptHeadOf('PHONG_KINH_DOANH') ||
+          (data.get('entity', 'MIG') == 'MVN' && isDeptHeadOf('KHOI_SAN_XUAT_MES'))
+        ));
+    }
+
+    function salesLinesOk() {
+      return (!('priceLines' in incoming()) || (incoming().priceLines is list && incoming().priceLines.size() <= 80)) &&
+        (!('milestones' in incoming()) || (incoming().milestones is list && incoming().milestones.size() <= 40));
+    }
+
+    function salesIdentityLocked() {
+      return !isSalesKind(existing()) || (
+        incoming().get('kind', '') == existing().get('kind', '') &&
+        incoming().get('entity', '') == existing().get('entity', '') &&
+        incoming().get('requesterUid', '') == existing().get('requesterUid', '') &&
+        incoming().get('sourceType', '') == existing().get('sourceType', '') &&
+        incoming().get('sourceId', '') == existing().get('sourceId', '')
+      );
+    }
+
+    function salesCommentOk() {
+      return incoming().decisionComment is string &&
+        incoming().decisionComment.size() > 0 &&
+        incoming().decisionComment.size() <= 2000;
+    }
+
+    function salesReworkOk() {
+      return isSalesKind(existing()) &&
+        existing().status == 'Từ chối' &&
+        incoming().status == 'Chờ phê duyệt' &&
+        isApprovalParty(existing()) &&
+        salesIdentityLocked() &&
+        salesRouteMatchesAmount() &&
+        salesLinesOk() &&
+        incoming().get('reworkCount', 0) == existing().get('reworkCount', 0) + 1;
+    }
+
+    function salesCreateShapeOk() {
+      return !isSalesKind(incoming()) || (
+        incoming().entity in ['MIG', 'MVN', 'MSG'] &&
+        staffCanReadDoc(incoming()) &&
+        incoming().dueAt is string &&
+        incoming().dueAt.size() > 0 &&
+        incoming().dueAt.size() <= 40 &&
+        salesLinesOk() &&
+        salesRouteMatchesAmount() &&
+        isValidNonNegNumber('amountVnd') &&
+        isValidBoundedString('brief', 2000)
+      );
+    }
+
     function canDecideThisApproval() {
-      return isPaymentSlipApproval()
-        ? canConfirmCash()
-        : isEcnApproval()
-          ? canApproveEcn()
-          : isNcrApproval()
-            ? canApproveNcr()
-            : isScanApproval()
-              ? canConfirmScan()
-              : canDecideApproval();
+      return isSalesKind(existing())
+        ? canDecideSalesRoute(existing())
+        : isPaymentSlipApproval()
+          ? canConfirmCash()
+          : isEcnApproval()
+            ? canApproveEcn()
+            : isNcrApproval()
+              ? canApproveNcr()
+              : isScanApproval()
+                ? canConfirmScan()
+                : canDecideApproval();
     }
 
     function approvalDecisionOk() {
@@ -1457,12 +1562,132 @@ service cloud.firestore {
       );
       allow create: if isInternalStaff() && hasValidId(docId) &&
         isValidBoundedString('title', 300) &&
-        incoming().status == 'Chờ phê duyệt';
+        incoming().status == 'Chờ phê duyệt' &&
+        salesCreateShapeOk();
       allow update: if isInternalStaff() && hasValidId(docId) && idUnchanged() &&
         isValidBoundedString('title', 300) &&
         isValidBoundedString('status', 64) &&
-        approvalDecisionOk() &&
-        approvalClosedLocked();
+        isValidBoundedString('brief', 2000) &&
+        (
+          (
+            !isSalesKind(existing()) &&
+            approvalDecisionOk() &&
+            approvalClosedLocked()
+          ) ||
+          (
+            isSalesKind(existing()) &&
+            staffCanReadDoc(existing()) &&
+            salesIdentityLocked() &&
+            salesLinesOk() &&
+            (
+              (
+                existing().status == 'Chờ phê duyệt' &&
+                (incoming().status == 'Đã phê duyệt' || incoming().status == 'Từ chối') &&
+                canDecideSalesRoute(existing()) &&
+                notSelfApproval() &&
+                salesCommentOk() &&
+                incoming().get('routeTo', '') == existing().get('routeTo', '') &&
+                (incoming().status != 'Từ chối' ||
+                  (incoming().rejectReason is string &&
+                    incoming().rejectReason.size() > 0 &&
+                    incoming().rejectReason.size() <= 2000))
+              ) ||
+              (
+                existing().status == 'Chờ phê duyệt' &&
+                incoming().status == 'Chờ phê duyệt' &&
+                isApprovalParty(existing()) &&
+                salesRouteMatchesAmount()
+              ) ||
+              salesReworkOk()
+            )
+          )
+        );
+      allow delete: if isAdmin();
+    }
+
+    // Ngưỡng duyệt theo pháp nhân. Chỉ Ban TGĐ và quản trị được ghi.
+    function salesSettingsIdOk(docId) {
+      return (docId == 'sales-approval-MIG' && incoming().entity == 'MIG') ||
+        (docId == 'sales-approval-MVN' && incoming().entity == 'MVN') ||
+        (docId == 'sales-approval-MSG' && incoming().entity == 'MSG');
+    }
+
+    match /erp_settings/{docId} {
+      allow get: if mayRead() && (resource == null || staffCanReadDoc(resource.data));
+      allow list: if isCrossEntityReader() || (mayRead() && resource.data.entity == staffEntityValue());
+      allow create: if isBoardWriter() && hasValidId(docId) &&
+        salesSettingsIdOk(docId) &&
+        staffCanReadDoc(incoming()) &&
+        incoming().kind == 'SALES_APPROVAL' &&
+        isValidNonNegNumber('amountThresholdVnd') &&
+        incoming().slaWorkingDays is int &&
+        incoming().slaWorkingDays >= 1 &&
+        incoming().slaWorkingDays <= 30;
+      allow update: if isBoardWriter() && hasValidId(docId) && idUnchanged() &&
+        salesSettingsIdOk(docId) &&
+        staffCanReadDoc(existing()) &&
+        entityUnchanged() &&
+        incoming().kind == 'SALES_APPROVAL' &&
+        isValidNonNegNumber('amountThresholdVnd') &&
+        incoming().slaWorkingDays is int &&
+        incoming().slaWorkingDays >= 1 &&
+        incoming().slaWorkingDays <= 30;
+      allow delete: if isAdmin();
+    }
+
+    function planMilestoneOk() {
+      return incoming().milestones is list &&
+        incoming().milestones.size() <= 40 &&
+        (incoming().status != 'PENDING' || incoming().milestones.size() >= 1);
+    }
+
+    function planNotSelf() {
+      return existing().get('requesterUid', '') != request.auth.uid &&
+        existing().get('createdByUid', '') != request.auth.uid &&
+        !(hasLinkedProfile() && (
+          existing().get('requesterUid', '') == linkedProfileId() ||
+          existing().get('createdByUid', '') == linkedProfileId()
+        ));
+    }
+
+    // Kế hoạch thực hiện (MIG) / kế hoạch sản xuất (MVN). Nhân sự trình; đúng tuyến mới chốt.
+    match /erp_execution_plans/{docId} {
+      allow get: if mayRead() && (resource == null || staffCanReadDoc(resource.data));
+      allow list: if isCrossEntityReader() || (mayRead() && resource.data.entity == staffEntityValue());
+      allow create: if isInternalStaff() && hasValidId(docId) &&
+        staffCanReadDoc(incoming()) &&
+        incoming().entity in ['MIG', 'MVN', 'MSG'] &&
+        incoming().status in ['DRAFT', 'PENDING'] &&
+        incoming().requesterUid == request.auth.uid &&
+        planMilestoneOk() &&
+        isValidBoundedString('code', 64) &&
+        isValidBoundedString('title', 300);
+      allow update: if isInternalStaff() && hasValidId(docId) && idUnchanged() &&
+        staffCanReadDoc(existing()) &&
+        entityUnchanged() &&
+        planMilestoneOk() &&
+        isValidBoundedString('code', 64) &&
+        isValidBoundedString('title', 300) &&
+        incoming().get('requesterUid', '') == existing().get('requesterUid', '') &&
+        (
+          (
+            existing().status in ['DRAFT', 'REJECTED', 'PENDING'] &&
+            incoming().status in ['DRAFT', 'PENDING'] &&
+            (
+              existing().get('requesterUid', '') == request.auth.uid ||
+              (hasLinkedProfile() && existing().get('requesterUid', '') == linkedProfileId())
+            )
+          ) ||
+          (
+            canDecideSalesRoute(existing()) &&
+            planNotSelf() &&
+            incoming().status in ['APPROVED', 'REJECTED'] &&
+            (incoming().status != 'REJECTED' ||
+              (incoming().rejectReason is string &&
+                incoming().rejectReason.size() > 0 &&
+                incoming().rejectReason.size() <= 2000))
+          )
+        );
       allow delete: if isAdmin();
     }
 

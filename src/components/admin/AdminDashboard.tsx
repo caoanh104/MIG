@@ -81,6 +81,8 @@ import { ExecutiveOverview360 } from '../erp/ExecutiveOverview360';
 import { QualityWorkflowPanel } from '../erp/QualityWorkflowPanel';
 import { RejectReasonDialog } from '../erp/RejectReasonDialog';
 import { canDecideApprovalItem } from '../../utils/dutyRoles';
+import { isSalesProcessKind } from '../../utils/salesProcess';
+import { ApprovalSalesBody, OverdueBadge, PlanStatusStrip, SalesThresholdBar } from '../erp/SalesProcessPanel';
 
 interface AdminDashboardProps {
   activeSubsystem: SubsystemCode;
@@ -173,6 +175,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [deletingCms, setDeletingCms] = useState(false);
   const [approvalMineOnly, setApprovalMineOnly] = useState(false);
   const [rejectApprovalId, setRejectApprovalId] = useState<string | null>(null);
+  const [approveCommentId, setApproveCommentId] = useState<string | null>(null);
   const [scanStepRequest, setScanStepRequest] = useState<string | null>(null);
 
   // Helper to filter items by entity if needed
@@ -1428,6 +1431,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               <p className="text-xs text-slate-500">
                 Ghi nhận từng công đoạn, quét mã barcode/QR, nạp firmware bảo mật, kết quả FCT và kiểm tra xuất xưởng OQC.
               </p>
+              <div className="mt-3">
+                <PlanStatusStrip entity={selectedEntity} heading="Kế hoạch sản xuất / thực hiện trước khi vào chuyền" />
+              </div>
             </div>
             <span className="px-3 py-1 bg-emerald-100 text-emerald-800 rounded-full font-mono text-xs font-bold">
               Tỷ lệ đạt lần đầu (FPY): 99,61%
@@ -1801,6 +1807,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             ))}
           </div>
 
+          <SalesThresholdBar entity={selectedEntity} />
+
           {/* Real-time Firestore Approval Queue (erp_approvals) */}
           {true && (
             <div className="pt-4 border-t border-slate-200 space-y-3 text-xs">
@@ -1833,8 +1841,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         >
                           {viLabel(ap.status)}
                         </span>
+                        <OverdueBadge item={ap} />
                       </div>
                       <div className="font-bold text-slate-900 mt-1">{ap.title}</div>
+                      <ApprovalSalesBody item={ap} />
                       <div className="text-[11px] text-slate-500 mt-0.5">
                         Người trình: <strong>{ap.requester}</strong> • Ngày: {ap.createdAt}
                         {ap.sourceId ? ` • Hồ sơ ${ap.moduleCode || ''} ${ap.sourceType || ''} ${ap.sourceId}` : ''}
@@ -1852,6 +1862,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         <button
                           type="button"
                           onClick={async () => {
+                            if (isSalesProcessKind(ap.kind)) {
+                              setApproveCommentId(ap.id);
+                              return;
+                            }
                             try {
                               await decideApproval(ap.id, 'Đã phê duyệt');
                               handleToast(`Đã phê duyệt tờ trình ${ap.id} trên Firestore!`, 'success');
@@ -1959,6 +1973,24 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       )}
       </>
       )}
+      <RejectReasonDialog
+        open={!!approveCommentId}
+        title="Phê duyệt tờ trình"
+        message="Ý kiến được lưu cùng tờ trình giá, nhận đơn hoặc kế hoạch."
+        fieldLabel="Ý kiến phê duyệt"
+        confirmLabel="Phê duyệt"
+        onClose={() => setApproveCommentId(null)}
+        onConfirm={async (reason) => {
+          if (!approveCommentId) return;
+          try {
+            await decideApproval(approveCommentId, 'Đã phê duyệt', reason);
+            handleToast(`Đã phê duyệt tờ trình ${approveCommentId}.`, 'success');
+            setApproveCommentId(null);
+          } catch (err) {
+            handleToast(err instanceof Error ? err.message : 'Không phê duyệt được.', 'error');
+          }
+        }}
+      />
       <RejectReasonDialog
         open={!!rejectApprovalId}
         title="Từ chối tờ trình"

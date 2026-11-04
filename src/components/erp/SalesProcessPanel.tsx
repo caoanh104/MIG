@@ -1,0 +1,900 @@
+import React, { useMemo, useState } from 'react';
+import { auth } from '../../lib/firebase';
+import { useERP } from '../../context/ERPContext';
+import { Modal } from '../common/Modal';
+import type { ERPApprovalRequest, ERPContract, ERPLead, OrderType, PlanMilestone, PriceCostLine } from '../../types/erp';
+import type { LegalEntityId } from '../../types/mig';
+import { canDecideSalesProcess, canEditSalesThreshold } from '../../utils/dutyRoles';
+import { shouldAdvanceLeadStage } from '../../utils/pipeline';
+import {
+  FEASIBILITY_LABELS,
+  ORDER_TYPE_LABELS,
+  PLAN_STATUS_LABELS,
+  ROUTE_LABELS,
+  buildExecutionPlan,
+  buildSalesApproval,
+  contractReadyForPlan,
+  formatDueVi,
+  isApprovalOverdue,
+  isSalesProcessKind,
+  orderTypeLabel,
+  orderTypesForEntity,
+  planTitleForEntity,
+  priceSheetTotals,
+  quotationGate,
+  resubmitSalesApproval,
+  resolveSalesSettings,
+  routeForAmount,
+  salesSettingsDocId
+} from '../../utils/salesProcess';
+
+function legalEntityOf(value: string | undefined): 'MIG' | 'MVN' | 'MSG' {
+  if (value === 'MVN' || value === 'MSG') return value;
+  return 'MIG';
+}
+
+function money(value: number): string {
+  return `${Math.round(value || 0).toLocaleString('vi-VN')} đ`;
+}
+
+export function OrderTypeSelect({
+  entity,
+  value,
+  onChange,
+  className
+}: {
+  entity: string | undefined;
+  value: string | undefined;
+  onChange: (next: OrderType) => void;
+  className?: string;
+}) {
+  const options = orderTypesForEntity(entity);
+  return (
+    <select
+      value={options.includes(value as OrderType) ? value : ''}
+      onChange={(event) => onChange(event.target.value as OrderType)}
+      className={className || 'px-2 py-1 rounded-lg border border-slate-300 bg-white text-[11px] font-semibold'}
+    >
+      <option value="">Chưa phân loại</option>
+      {options.map((item) => (
+        <option key={item} value={item}>
+          {ORDER_TYPE_LABELS[item]}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+export function OrderTypeBadge({ value }: { value: string | undefined }) {
+  return (
+    <span className="inline-block mt-1 px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[10px] font-bold">
+      {orderTypeLabel(value)}
+    </span>
+  );
+}
+
+export function OverdueBadge({ item }: { item: { status?: string; dueAt?: string } }) {
+  if (!isApprovalOverdue(item)) return null;
+  return (
+    <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-600 text-white">Quá hạn</span>
+  );
+}
+
+export function SalesThresholdBar({ entity }: { entity: LegalEntityId }) {
+  const { salesSettings, currentUser, upsertSalesSettings } = useERP();
+  const target = legalEntityOf(entity === 'ALL' ? currentUser?.entity : entity);
+  const resolved = resolveSalesSettings(salesSettings, target);
+  const [amount, setAmount] = useState(String(resolved.amountThresholdVnd));
+  const [sla, setSla] = useState(String(resolved.slaWorkingDays));
+  React.useEffect(() => {
+    setAmount(String(resolved.amountThresholdVnd));
+    setSla(String(resolved.slaWorkingDays));
+  }, [resolved.amountThresholdVnd, resolved.slaWorkingDays]);
+  const editable = canEditSalesThreshold(currentUser);
+  const saved = salesSettings.find((item) => item.entity === target);
+
+  return (
+    <div className="flex flex-wrap items-end gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs">
+      <div>
+        <div className="font-bold text-slate-800">Ngưỡng duyệt {target}</div>
+        <p className="text-[11px] text-slate-500">
+          Dưới {money(resolved.amountThresholdVnd)} hoặc sản phẩm cũ: Trưởng phòng KD. Từ ngưỡng trở lên: Ban Tổng Giám đốc.
+          Hạn xử lý {resolved.slaWorkingDays} ngày làm việc.
+          {saved ? '' : ' Đang dùng mức mặc định.'}
+        </p>
+      </div>
+      {editable && (
+        <form
+          className="flex flex-wrap items-end gap-2"
+          onSubmit={async (event) => {
+            event.preventDefault();
+            const amountThresholdVnd = Math.max(0, Math.round(Number(amount) || 0));
+            const slaWorkingDays = Math.min(30, Math.max(1, Math.round(Number(sla) || 2)));
+            await upsertSalesSettings({
+              id: salesSettingsDocId(target),
+              entity: target,
+              kind: 'SALES_APPROVAL',
+              amountThresholdVnd,
+              slaWorkingDays,
+              updatedBy: currentUser?.fullName,
+              updatedAt: new Date().toISOString()
+            });
+          }}
+        >
+          <label className="block text-[11px] font-semibold text-slate-600">
+            Ngưỡng (đ)
+            <input
+              type="number"
+              min={0}
+              value={amount}
+              onChange={(event) => setAmount(event.target.value)}
+              className="mt-1 block w-36 rounded-lg border border-slate-300 p-1.5 font-mono"
+            />
+          </label>
+          <label className="block text-[11px] font-semibold text-slate-600">
+            SLA (ngày làm việc)
+            <input
+              type="number"
+              min={1}
+              max={30}
+              value={sla}
+              onChange={(event) => setSla(event.target.value)}
+              className="mt-1 block w-24 rounded-lg border border-slate-300 p-1.5 font-mono"
+            />
+          </label>
+          <button type="submit" className="rounded-lg bg-slate-900 px-3 py-1.5 font-bold text-white">
+            Lưu ngưỡng
+          </button>
+        </form>
+      )}
+    </div>
+  );
+}
+
+function PriceLinesEditor({
+  lines,
+  onChange
+}: {
+  lines: PriceCostLine[];
+  onChange: (next: PriceCostLine[]) => void;
+}) {
+  const totals = priceSheetTotals(lines);
+  return (
+    <div className="space-y-2">
+      {lines.map((line) => (
+        <div key={line.id} className="grid grid-cols-12 gap-2">
+          <input
+            className="col-span-4 rounded-lg border border-slate-300 bg-slate-50 p-2"
+            value={line.description}
+            placeholder="Hạng mục"
+            onChange={(event) =>
+              onChange(lines.map((item) => (item.id === line.id ? { ...item, description: event.target.value } : item)))
+            }
+          />
+          <input
+            type="number"
+            className="col-span-2 rounded-lg border border-slate-300 bg-slate-50 p-2 font-mono"
+            value={line.quantity}
+            onChange={(event) =>
+              onChange(lines.map((item) => (item.id === line.id ? { ...item, quantity: Number(event.target.value) } : item)))
+            }
+          />
+          <input
+            type="number"
+            className="col-span-3 rounded-lg border border-slate-300 bg-slate-50 p-2 font-mono"
+            value={line.costUnit}
+            placeholder="Giá vốn"
+            onChange={(event) =>
+              onChange(lines.map((item) => (item.id === line.id ? { ...item, costUnit: Number(event.target.value) } : item)))
+            }
+          />
+          <input
+            type="number"
+            className="col-span-3 rounded-lg border border-slate-300 bg-slate-50 p-2 font-mono"
+            value={line.sellUnit}
+            placeholder="Giá bán"
+            onChange={(event) =>
+              onChange(lines.map((item) => (item.id === line.id ? { ...item, sellUnit: Number(event.target.value) } : item)))
+            }
+          />
+        </div>
+      ))}
+      <div className="text-[11px] text-slate-600">
+        Giá vốn {money(totals.costTotal)} • Giá bán {money(totals.sellingTotal)} • Biên {totals.marginPercent}%
+      </div>
+    </div>
+  );
+}
+
+export function ApprovalSalesBody({ item }: { item: ERPApprovalRequest }) {
+  const { currentUser, upsertApproval, upsertQuote, upsertExecutionPlan, quotes, executionPlans, salesSettings } = useERP();
+  const [open, setOpen] = useState(false);
+  const [brief, setBrief] = useState(item.brief || '');
+  const [amount, setAmount] = useState(item.amountVnd || 0);
+  const [lines, setLines] = useState<PriceCostLine[]>(item.priceLines || []);
+  const [milestones, setMilestones] = useState<PlanMilestone[]>(item.milestones || []);
+  const [formError, setFormError] = useState('');
+  const mine = Boolean(item.requesterUid && item.requesterUid === currentUser?.id);
+  const settings = resolveSalesSettings(salesSettings, item.entity);
+
+  if (!isSalesProcessKind(item.kind)) return null;
+  const totals = item.priceLines ? priceSheetTotals(item.priceLines) : null;
+
+  return (
+    <div className="mt-2 space-y-1 text-[11px] text-slate-600">
+      <div className="flex flex-wrap items-center gap-1.5">
+        <span className="rounded bg-indigo-50 px-1.5 py-0.5 font-bold text-indigo-800">
+          {item.kind === 'FEASIBILITY'
+            ? 'Duyệt nhận làm đơn'
+            : item.kind === 'PRICE_SHEET'
+              ? 'Tờ trình giá'
+              : planTitleForEntity(item.entity)}
+        </span>
+        {item.routeTo && (
+          <span className="rounded bg-slate-100 px-1.5 py-0.5 font-semibold">{ROUTE_LABELS[item.routeTo]}</span>
+        )}
+        <OverdueBadge item={item} />
+        {item.dueAt && <span>Hạn: {formatDueVi(item.dueAt)}</span>}
+        {item.orderType && <span>• {orderTypeLabel(item.orderType)}</span>}
+      </div>
+      {item.brief && <p className="text-slate-700">{item.brief}</p>}
+      {totals && (
+        <p className="font-semibold text-slate-800">
+          Giá vốn {money(totals.costTotal)} • Biên {totals.marginPercent}% • Giá bán {money(totals.sellingTotal)}
+        </p>
+      )}
+      {item.priceLines && item.priceLines.length > 0 && (
+        <ul className="space-y-0.5">
+          {item.priceLines.map((line) => (
+            <li key={line.id}>
+              {line.description}: SL {line.quantity} • vốn {money(line.costUnit)} • bán {money(line.sellUnit)}
+            </li>
+          ))}
+        </ul>
+      )}
+      {item.milestones && item.milestones.length > 0 && (
+        <ul className="space-y-0.5">
+          {item.milestones.map((step) => (
+            <li key={step.id}>
+              {step.title} — {step.owner} ({step.startDate} → {step.dueDate})
+            </li>
+          ))}
+        </ul>
+      )}
+      {item.decisionComment && <p>Ý kiến: {item.decisionComment}</p>}
+      {item.status === 'Từ chối' && mine && (
+        <div>
+          <button type="button" className="font-bold text-indigo-700" onClick={() => setOpen((value) => !value)}>
+            Sửa và trình lại
+          </button>
+          {open && (
+            <form
+              className="mt-2 space-y-2 rounded-lg border border-slate-200 bg-white p-2"
+              onSubmit={async (event) => {
+                event.preventDefault();
+                if (item.kind === 'EXECUTION_PLAN' && !milestones.some((step) => step.title.trim() && step.owner.trim() && step.dueDate)) {
+                  setFormError('Cần ít nhất một mốc có tên, người phụ trách và ngày xong.');
+                  return;
+                }
+                setFormError('');
+                const next = resubmitSalesApproval(
+                  item,
+                  {
+                    amountVnd: amount,
+                    orderType: item.orderType,
+                    brief,
+                    priceLines: item.kind === 'PRICE_SHEET' ? lines : item.priceLines,
+                    milestones: item.kind === 'EXECUTION_PLAN' ? milestones : item.milestones,
+                    title: item.title
+                  },
+                  settings
+                );
+                await upsertApproval(next);
+                if (item.kind === 'PRICE_SHEET' && item.sourceId) {
+                  const quote = quotes.find((row) => row.id === item.sourceId);
+                  if (quote) {
+                    await upsertQuote({
+                      ...quote,
+                      status: 'PENDING_APPROVAL',
+                      costLines: lines,
+                      costTotal: next.costTotal,
+                      marginPercent: next.marginPercent,
+                      updatedAt: new Date().toISOString()
+                    });
+                  }
+                }
+                if (item.kind === 'EXECUTION_PLAN' && item.sourceId) {
+                  const plan = executionPlans.find((row) => row.id === item.sourceId);
+                  if (plan) {
+                    await upsertExecutionPlan({
+                      ...plan,
+                      status: 'PENDING',
+                      milestones,
+                      routeTo: next.routeTo,
+                      amountVnd: next.amountVnd,
+                      updatedAt: new Date().toISOString()
+                    });
+                  }
+                }
+                setOpen(false);
+              }}
+            >
+              <textarea
+                value={brief}
+                onChange={(event) => setBrief(event.target.value)}
+                rows={2}
+                className="w-full rounded-lg border border-slate-300 p-2"
+                placeholder="Nội dung đã chỉnh"
+              />
+              <input
+                type="number"
+                value={amount}
+                onChange={(event) => setAmount(Number(event.target.value))}
+                className="w-40 rounded-lg border border-slate-300 p-2 font-mono"
+              />
+              {item.kind === 'PRICE_SHEET' && <PriceLinesEditor lines={lines} onChange={setLines} />}
+              {item.kind === 'EXECUTION_PLAN' && (
+                <MilestoneEditor milestones={milestones} onChange={setMilestones} />
+              )}
+              {formError && <p className="text-rose-700">{formError}</p>}
+              <button type="submit" className="rounded-lg bg-indigo-600 px-3 py-1.5 font-bold text-white">
+                Trình lại
+              </button>
+            </form>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function MilestoneEditor({
+  milestones,
+  onChange
+}: {
+  milestones: PlanMilestone[];
+  onChange: (next: PlanMilestone[]) => void;
+}) {
+  return (
+    <div className="space-y-2">
+      {milestones.map((step) => (
+        <div key={step.id} className="grid grid-cols-2 gap-2">
+          <input
+            className="rounded-lg border border-slate-300 p-2"
+            value={step.title}
+            placeholder="Hạng mục"
+            onChange={(event) =>
+              onChange(milestones.map((item) => (item.id === step.id ? { ...item, title: event.target.value } : item)))
+            }
+          />
+          <input
+            className="rounded-lg border border-slate-300 p-2"
+            value={step.owner}
+            placeholder="Phụ trách"
+            onChange={(event) =>
+              onChange(milestones.map((item) => (item.id === step.id ? { ...item, owner: event.target.value } : item)))
+            }
+          />
+          <input
+            type="date"
+            className="rounded-lg border border-slate-300 p-2"
+            value={step.startDate}
+            onChange={(event) =>
+              onChange(milestones.map((item) => (item.id === step.id ? { ...item, startDate: event.target.value } : item)))
+            }
+          />
+          <input
+            type="date"
+            className="rounded-lg border border-slate-300 p-2"
+            value={step.dueDate}
+            onChange={(event) =>
+              onChange(milestones.map((item) => (item.id === step.id ? { ...item, dueDate: event.target.value } : item)))
+            }
+          />
+        </div>
+      ))}
+      <button
+        type="button"
+        className="font-bold text-indigo-700"
+        onClick={() =>
+          onChange([
+            ...milestones,
+            { id: `ms-${Date.now()}`, title: '', owner: '', startDate: '', dueDate: '' }
+          ])
+        }
+      >
+        + Thêm mốc
+      </button>
+    </div>
+  );
+}
+
+export function FeasibilityActions({
+  lead,
+  onToast
+}: {
+  lead: ERPLead;
+  onToast: (message: string, type?: 'success' | 'info' | 'error') => void;
+}) {
+  const { currentUser, approvals, salesSettings, upsertApproval, upsertLead, decideApproval } = useERP();
+  const [open, setOpen] = useState(false);
+  const [brief, setBrief] = useState('');
+  const [amount, setAmount] = useState(lead.estimatedValue || 0);
+  const [orderType, setOrderType] = useState<OrderType | ''>(lead.orderType || '');
+  const settings = resolveSalesSettings(salesSettings, lead.entity);
+  const approval = approvals.find((item) => item.id === (lead.feasibilityApprovalId || `apr-feas-${lead.id}`));
+  const route = routeForAmount(amount || 0, orderType || undefined, settings.amountThresholdVnd);
+  const canDecide = approval ? canDecideSalesProcess(currentUser, approval) && approval.status === 'Chờ phê duyệt' : false;
+
+  const submit = async () => {
+    if (!orderType) {
+      onToast('Chọn phân loại đơn trước khi trình duyệt nhận làm đơn.', 'error');
+      return;
+    }
+    if (!currentUser) return;
+    const nextLead: ERPLead = {
+      ...lead,
+      orderType,
+      estimatedValue: amount,
+      feasibilityStatus: 'PENDING',
+      feasibilityApprovalId: `apr-feas-${lead.id}`,
+      updatedAt: new Date().toISOString()
+    };
+    const base = {
+      id: `apr-feas-${lead.id}`,
+      title: `Duyệt nhận làm đơn ${lead.code} — ${lead.customerName}`,
+      dept: currentUser.departmentName || 'Phòng Kinh doanh',
+      requester: currentUser.fullName,
+      requesterUid: currentUser.id,
+      createdByUid: auth.currentUser?.uid || currentUser.id,
+      entity: legalEntityOf(lead.entity),
+      sourceType: 'erp_leads',
+      sourceId: lead.id,
+      moduleCode: 'KD03',
+      kind: 'FEASIBILITY' as const,
+      amountVnd: amount,
+      orderType,
+      thresholdVnd: settings.amountThresholdVnd,
+      slaWorkingDays: settings.slaWorkingDays,
+      brief
+    };
+    const request =
+      approval && approval.status === 'Từ chối'
+        ? resubmitSalesApproval(approval, { amountVnd: amount, orderType, brief, title: base.title }, settings)
+        : buildSalesApproval(base);
+    await upsertLead(nextLead);
+    await upsertApproval(request);
+    setOpen(false);
+    onToast(`Đã trình duyệt nhận làm đơn ${lead.code}. Tuyến: ${ROUTE_LABELS[request.routeTo || route]}.`, 'success');
+  };
+
+  return (
+    <div className="mt-1 space-y-1">
+      <div className="text-[10px] font-bold text-slate-500">
+        {FEASIBILITY_LABELS[lead.feasibilityStatus || 'NONE']}
+      </div>
+      {lead.feasibilityStatus !== 'APPROVED' && (lead.feasibilityStatus !== 'PENDING' || !approval) && (
+        <button type="button" onClick={() => setOpen(true)} className="text-[11px] font-bold text-indigo-700">
+          Duyệt nhận làm đơn
+        </button>
+      )}
+      {canDecide && approval && (
+        <DecisionButtons
+          onApprove={async (comment) => {
+            await decideApproval(approval.id, 'Đã phê duyệt', comment);
+            onToast('Đã duyệt nhận làm đơn.', 'success');
+          }}
+          onReject={async (comment) => {
+            await decideApproval(approval.id, 'Từ chối', comment);
+            onToast('Đã trả lại để sửa.', 'info');
+          }}
+        />
+      )}
+      {open && (
+        <Modal open onClose={() => setOpen(false)} className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4">
+          <form
+            className="w-full max-w-lg space-y-3 overflow-hidden rounded-2xl bg-white p-5 text-xs"
+            onSubmit={(event) => {
+              event.preventDefault();
+              submit().catch((error) => onToast(error instanceof Error ? error.message : 'Không trình được.', 'error'));
+            }}
+          >
+            <h4 className="text-sm font-bold text-slate-900">Duyệt nhận làm đơn {lead.code}</h4>
+            <OrderTypeSelect entity={lead.entity} value={orderType} onChange={setOrderType} className="w-full rounded-lg border border-slate-300 p-2" />
+            <input
+              type="number"
+              value={amount}
+              onChange={(event) => setAmount(Number(event.target.value))}
+              className="w-full rounded-lg border border-slate-300 p-2 font-mono"
+            />
+            <textarea
+              required
+              rows={3}
+              value={brief}
+              onChange={(event) => setBrief(event.target.value)}
+              placeholder="Nhu cầu, spec, số lượng, giá mong muốn, tính khả thi"
+              className="w-full rounded-lg border border-slate-300 p-2"
+            />
+            <p className="text-slate-500">Trình tới {ROUTE_LABELS[route]}. Hạn {settings.slaWorkingDays} ngày làm việc.</p>
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setOpen(false)} className="rounded-lg bg-slate-100 px-3 py-1.5 font-semibold">
+                Đóng
+              </button>
+              <button type="submit" className="rounded-lg bg-indigo-600 px-3 py-1.5 font-bold text-white">
+                Trình duyệt
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
+    </div>
+  );
+}
+
+function DecisionButtons({
+  onApprove,
+  onReject
+}: {
+  onApprove: (comment: string) => Promise<void>;
+  onReject: (comment: string) => Promise<void>;
+}) {
+  const [comment, setComment] = useState('');
+  return (
+    <div className="space-y-1">
+      <input
+        value={comment}
+        onChange={(event) => setComment(event.target.value)}
+        placeholder="Ý kiến duyệt"
+        className="w-full rounded border border-slate-300 p-1"
+      />
+      <div className="flex gap-1">
+        <button
+          type="button"
+          className="rounded bg-emerald-600 px-2 py-1 font-bold text-white"
+          onClick={() => comment.trim() && onApprove(comment.trim())}
+        >
+          Duyệt
+        </button>
+        <button
+          type="button"
+          className="rounded bg-rose-600 px-2 py-1 font-bold text-white"
+          onClick={() => comment.trim() && onReject(comment.trim())}
+        >
+          Trả lại
+        </button>
+      </div>
+    </div>
+  );
+}
+
+export function OpportunityQuoteButton({
+  lead,
+  onDone,
+  onToast
+}: {
+  lead: ERPLead;
+  onDone: () => void;
+  onToast: (message: string, type?: 'success' | 'info' | 'error') => void;
+}) {
+  const { customers, quotes, currentUser, salesSettings, upsertQuote, upsertLead, upsertApproval } = useERP();
+  const [open, setOpen] = useState(false);
+  const [lines, setLines] = useState<PriceCostLine[]>([]);
+  const settings = resolveSalesSettings(salesSettings, lead.entity);
+  const gate = quotationGate(lead, settings.amountThresholdVnd);
+
+  const start = () => {
+    if (!gate.ok) {
+      onToast(`${gate.message} (${lead.code})`, 'error');
+      return;
+    }
+    const subtotal = Math.round((lead.estimatedValue || 0) / 1.1);
+    setLines([
+      {
+        id: `pl-${lead.id}`,
+        description: lead.productInterest || lead.title,
+        quantity: 1,
+        costUnit: 0,
+        sellUnit: subtotal
+      }
+    ]);
+    setOpen(true);
+  };
+
+  return (
+    <>
+      <button
+        type="button"
+        onClick={start}
+        className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg font-bold text-[11px]"
+      >
+        Lập báo giá
+      </button>
+      {open && (
+        <Modal open onClose={() => setOpen(false)} className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4">
+          <form
+            className="w-full max-w-xl space-y-3 overflow-hidden rounded-2xl bg-white p-5 text-xs"
+            onSubmit={async (event) => {
+              event.preventDefault();
+              try {
+                if (!currentUser) return;
+                const entity = legalEntityOf(lead.entity);
+                const totals = priceSheetTotals(lines);
+                const cust = customers.find((item) => item.id === lead.customerId);
+                const subtotal = totals.sellingTotal;
+                const vatAmount = Math.round(subtotal * 0.1);
+                const quoteId = `qt-from-${lead.id}`;
+                const quote = {
+                  id: quoteId,
+                  code: `BG-2026-${quotes.length + 101}/${entity}`,
+                  date: new Date().toLocaleDateString('vi-VN'),
+                  validUntil: '30/11/2026',
+                  customerId: lead.customerId,
+                  customerName: lead.customerName,
+                  customerTaxId: cust?.taxId || '',
+                  customerAddress: cust?.address || '',
+                  customerRep: cust?.representative || lead.contactPerson,
+                  customerPosition: cust?.position || 'Giám đốc',
+                  customerPhone: cust?.phone || lead.phone,
+                  subject: lead.title,
+                  items: lines.map((line) => ({
+                    id: line.id,
+                    itemCode: 'HANG-MUC',
+                    description: line.description,
+                    category: 'Thiết bị phần cứng' as const,
+                    unit: 'Bộ',
+                    quantity: line.quantity,
+                    unitPrice: line.sellUnit,
+                    amount: line.quantity * line.sellUnit,
+                    warrantyMonths: 24
+                  })),
+                  subtotal,
+                  vatRate: 10,
+                  vatAmount,
+                  totalAmount: subtotal + vatAmount,
+                  deliveryTerms: 'Theo thỏa thuận trên hợp đồng.',
+                  paymentTerms: 'Theo thỏa thuận trên hợp đồng.',
+                  warrantyTerms: 'Theo chính sách bảo hành sản phẩm.',
+                  status: 'PENDING_APPROVAL' as const,
+                  entity,
+                  opportunityId: lead.id,
+                  orderType: lead.orderType,
+                  costLines: lines,
+                  costTotal: totals.costTotal,
+                  marginPercent: totals.marginPercent,
+                  updatedAt: new Date().toISOString()
+                };
+                await upsertQuote(quote);
+                await upsertApproval(
+                  buildSalesApproval({
+                    id: `apr-quote-${quote.id}`,
+                    title: `Tờ trình giá ${quote.code} — ${quote.customerName}`,
+                    dept: currentUser.departmentName || 'Phòng Kinh doanh',
+                    requester: currentUser.fullName,
+                    requesterUid: currentUser.id,
+                    createdByUid: auth.currentUser?.uid || currentUser.id,
+                    entity,
+                    sourceType: 'erp_quotes',
+                    sourceId: quote.id,
+                    moduleCode: 'KD05',
+                    kind: 'PRICE_SHEET',
+                    amountVnd: quote.totalAmount,
+                    orderType: lead.orderType,
+                    thresholdVnd: settings.amountThresholdVnd,
+                    slaWorkingDays: settings.slaWorkingDays,
+                    priceLines: lines,
+                    brief: gate.bypass ? 'Bỏ qua cổng nhận đơn vì sản phẩm cũ dưới ngưỡng.' : undefined
+                  })
+                );
+                if (shouldAdvanceLeadStage(lead.stage, 'QUOTING')) {
+                  await upsertLead({ ...lead, stage: 'QUOTING', updatedAt: new Date().toISOString() });
+                }
+                setOpen(false);
+                onToast(
+                  gate.bypass
+                    ? `Đã lập tờ trình giá ${quote.code}. Đơn cũ dưới ngưỡng, không cần duyệt nhận làm đơn.`
+                    : `Đã lập tờ trình giá ${quote.code}.`,
+                  'success'
+                );
+                onDone();
+              } catch (error) {
+                onToast(error instanceof Error ? error.message : 'Không lập được báo giá.', 'error');
+              }
+            }}
+          >
+            <h4 className="text-sm font-bold">Tờ trình giá — {lead.code}</h4>
+            <p className="text-slate-500">Một tờ trình gồm giá vốn, biên lợi nhuận và giá bán.</p>
+            <div className="grid grid-cols-12 gap-2 text-[10px] font-bold uppercase text-slate-400">
+              <span className="col-span-4">Hạng mục</span>
+              <span className="col-span-2">SL</span>
+              <span className="col-span-3">Giá vốn</span>
+              <span className="col-span-3">Giá bán</span>
+            </div>
+            <PriceLinesEditor lines={lines} onChange={setLines} />
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setOpen(false)} className="rounded-lg bg-slate-100 px-3 py-1.5">
+                Đóng
+              </button>
+              <button type="submit" className="rounded-lg bg-indigo-600 px-3 py-1.5 font-bold text-white">
+                Trình duyệt giá
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
+    </>
+  );
+}
+
+export function ContractPlanControl({
+  contract,
+  onToast
+}: {
+  contract: ERPContract;
+  onToast: (message: string, type?: 'success' | 'info' | 'error') => void;
+}) {
+  const { currentUser, executionPlans, approvals, salesSettings, leads, upsertExecutionPlan, upsertApproval } = useERP();
+  const [open, setOpen] = useState(false);
+  const plan = executionPlans.find((item) => item.contractId === contract.id);
+  const [title, setTitle] = useState(plan?.title || planTitleForEntity(contract.entity));
+  const [milestones, setMilestones] = useState<PlanMilestone[]>(
+    plan?.milestones?.length
+      ? plan.milestones
+      : [{ id: 'ms-1', title: '', owner: currentUser?.fullName || '', startDate: '', dueDate: '' }]
+  );
+  const ready = contractReadyForPlan(contract);
+  const lead = leads.find((item) => item.id === contract.opportunityId);
+  const settings = resolveSalesSettings(salesSettings, contract.entity);
+  const label = PLAN_STATUS_LABELS[plan?.status || ''] || 'Chưa có kế hoạch';
+
+  const preview = useMemo(
+    () => routeForAmount(contract.value || 0, contract.orderType || lead?.orderType, settings.amountThresholdVnd),
+    [contract.value, contract.orderType, lead?.orderType, settings.amountThresholdVnd]
+  );
+
+  return (
+    <div className="space-y-1.5">
+      <div className="text-[11px] font-bold text-amber-200">
+        {planTitleForEntity(contract.entity)}: {label}
+      </div>
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className="w-full rounded-lg border border-amber-300/40 px-2 py-1.5 text-[11px] font-bold text-amber-100"
+      >
+        {plan ? 'Xem / trình lại kế hoạch' : 'Lập kế hoạch'}
+      </button>
+      {open && (
+        <Modal open onClose={() => setOpen(false)} className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4">
+          <form
+            className="max-h-[85vh] w-full max-w-lg space-y-3 overflow-auto rounded-2xl bg-white p-5 text-xs text-slate-800"
+            onSubmit={async (event) => {
+              event.preventDefault();
+              try {
+                if (!ready) {
+                  onToast('Lập kế hoạch sau khi đã chốt PO hoặc hợp đồng.', 'error');
+                  return;
+                }
+                const uid = auth.currentUser?.uid;
+                if (!currentUser || !uid) {
+                  onToast('Cần đăng nhập lại trước khi trình kế hoạch.', 'error');
+                  return;
+                }
+                const filled = milestones.filter((step) => step.title.trim() && step.owner.trim() && step.dueDate);
+                if (filled.length === 0) {
+                  onToast('Cần ít nhất một mốc có tên, người phụ trách và ngày xong.', 'error');
+                  return;
+                }
+                const entity = legalEntityOf(contract.entity);
+                const planId = plan?.id || `plan-${contract.id}`;
+                const nextPlan = buildExecutionPlan({
+                  id: planId,
+                  code: (plan?.code || `KH-${contract.code}`).slice(0, 64),
+                  entity,
+                  title: title.trim() || planTitleForEntity(entity),
+                  contractId: contract.id,
+                  contractCode: contract.code,
+                  opportunityId: contract.opportunityId,
+                  milestones: filled,
+                  status: 'PENDING',
+                  amountVnd: contract.value || 0,
+                  orderType: contract.orderType || lead?.orderType,
+                  thresholdVnd: settings.amountThresholdVnd,
+                  requesterUid: plan?.requesterUid || uid,
+                  createdByUid: plan?.createdByUid || uid,
+                  approvalId: `apr-plan-${planId}`
+                });
+                const approvalBase = {
+                  id: `apr-plan-${planId}`,
+                  title: `${planTitleForEntity(entity)} ${contract.code}`,
+                  dept: currentUser.departmentName || 'Phòng Kinh doanh',
+                  requester: currentUser.fullName,
+                  requesterUid: currentUser.id,
+                  createdByUid: uid,
+                  entity,
+                  sourceType: 'erp_execution_plans',
+                  sourceId: planId,
+                  moduleCode: 'KD07',
+                  kind: 'EXECUTION_PLAN' as const,
+                  amountVnd: contract.value || 0,
+                  orderType: nextPlan.orderType,
+                  thresholdVnd: settings.amountThresholdVnd,
+                  slaWorkingDays: settings.slaWorkingDays,
+                  milestones: filled,
+                  brief: title
+                };
+                const previous = approvals.find((item) => item.id === approvalBase.id);
+                const request =
+                  previous?.status === 'Từ chối'
+                    ? resubmitSalesApproval(
+                        previous,
+                        {
+                          amountVnd: contract.value || 0,
+                          orderType: nextPlan.orderType,
+                          milestones: filled,
+                          brief: title,
+                          title: approvalBase.title
+                        },
+                        settings
+                      )
+                    : buildSalesApproval(approvalBase);
+                if (previous?.status === 'Đã phê duyệt') {
+                  onToast('Kế hoạch đã được duyệt.', 'info');
+                  return;
+                }
+                await upsertExecutionPlan(nextPlan);
+                await upsertApproval(request);
+                setOpen(false);
+                onToast(`Đã trình ${planTitleForEntity(entity)} tới ${ROUTE_LABELS[preview]}.`, 'success');
+              } catch (error) {
+                onToast(error instanceof Error ? error.message : 'Không trình được kế hoạch.', 'error');
+              }
+            }}
+          >
+            <h4 className="text-sm font-bold text-slate-900">{planTitleForEntity(contract.entity)}</h4>
+            {!ready && <p className="text-rose-700">Hợp đồng chưa chốt. Có thể soạn nháp nhưng chưa trình duyệt.</p>}
+            <input value={title} onChange={(event) => setTitle(event.target.value)} className="w-full rounded-lg border border-slate-300 p-2" />
+            <MilestoneEditor milestones={milestones} onChange={setMilestones} />
+            <p className="text-slate-500">Tuyến dự kiến: {ROUTE_LABELS[preview]}.</p>
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setOpen(false)} className="rounded-lg bg-slate-100 px-3 py-1.5">
+                Đóng
+              </button>
+              <button type="submit" className="rounded-lg bg-indigo-600 px-3 py-1.5 font-bold text-white">
+                Trình duyệt
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
+    </div>
+  );
+}
+
+export function PlanStatusStrip({
+  entity,
+  heading
+}: {
+  entity: LegalEntityId;
+  heading: string;
+}) {
+  const { executionPlans } = useERP();
+  const rows = executionPlans.filter((item) => entity === 'ALL' || item.entity === entity);
+  return (
+    <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs">
+      <div className="font-bold text-slate-800">{heading}</div>
+      {rows.length === 0 && <p className="mt-1 text-slate-500">Chưa có kế hoạch nào được trình.</p>}
+      <ul className="mt-2 space-y-1">
+        {rows.slice(0, 8).map((item) => (
+          <li key={item.id} className="flex flex-wrap items-center justify-between gap-2">
+            <span>
+              {item.contractCode || item.code} — {item.title}
+            </span>
+            <span className="rounded-full bg-white px-2 py-0.5 font-bold text-slate-700">
+              {PLAN_STATUS_LABELS[item.status] || item.status}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}

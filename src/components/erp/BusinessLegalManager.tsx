@@ -5,6 +5,9 @@ import React, { useState } from 'react';
 import { useERP } from '../../context/ERPContext';
 import { ERPQuote, ERPContract, QuoteLineItem, ERPLead } from '../../types/erp';
 import { shouldAdvanceLeadStage } from '../../utils/pipeline';
+import { auth } from '../../lib/firebase';
+import { buildSalesApproval, priceSheetTotals, quotationGate, resolveSalesSettings } from '../../utils/salesProcess';
+import { OrderTypeBadge } from './SalesProcessPanel';
 import { buildApprovalRequest } from '../../utils/approvals';
 import { LegalEntityId } from '../../types/mig';
 import {
@@ -64,7 +67,8 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
     upsertApproval,
     convertQuoteToContract,
     openOnlineSigning,
-    getPublicSigningUrl
+    getPublicSigningUrl,
+    salesSettings
   } = useERP();
 
   const [activeTab, setActiveTab] = useState<'contracts' | 'quotes' | 'signing_portal'>(initialTab);
@@ -86,14 +90,15 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
     'Cung cấp Thiết bị Giám sát Hành trình MIG-4G-C8i & Tích hợp Nền tảng MIG Smartcar'
   );
   const [quoteLines, setQuoteLines] = useState<
-    Array<{ id: string; itemCode: string; description: string; quantity: number; unitPrice: number }>
+    Array<{ id: string; itemCode: string; description: string; quantity: number; unitPrice: number; costUnit: number }>
   >([
     {
       id: 'ln-1',
       itemCode: '',
       description: '',
       quantity: 1,
-      unitPrice: 0
+      unitPrice: 0,
+      costUnit: 0
     }
   ]);
 
@@ -216,6 +221,26 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
     const totalAmount = subtotal + vatAmount;
     const entity =
       selectedEntity === 'MVN' || selectedEntity === 'MSG' ? selectedEntity : 'MIG';
+    const linkedLead =
+      leads.find((item) => item.customerId === cust.id && item.stage !== 'LOST' && item.stage !== 'WON' && item.stage !== 'ON_HOLD');
+    const settings = resolveSalesSettings(salesSettings, entity);
+    if (linkedLead) {
+      const gate = quotationGate(linkedLead, settings.amountThresholdVnd);
+      if (!gate.ok) {
+        onShowToast(`${gate.message} (${linkedLead.code})`, 'error');
+        return;
+      }
+    }
+    const costLines = quoteLines
+      .filter((line) => line.itemCode.trim() || line.description.trim())
+      .map((line) => ({
+        id: line.id,
+        description: line.description.trim() || line.itemCode.trim() || 'Hạng mục',
+        quantity: Number(line.quantity) || 0,
+        costUnit: Number(line.costUnit) || 0,
+        sellUnit: Number(line.unitPrice) || 0
+      }));
+    const sheet = priceSheetTotals(costLines);
 
     const newQuote: ERPQuote = {
       id: `qt-${Date.now()}`,
@@ -239,31 +264,44 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
       paymentTerms:
         'Tạm ứng 30% khi ký HĐ; 50% khi bàn giao thiết bị; 20% khi nghiệm thu hoàn tất.',
       warrantyTerms: 'Bảo hành chính hãng 24 tháng theo mã Serial điện tử. SLA <= 2 giờ.',
-      status: 'DRAFT',
+      status: 'PENDING_APPROVAL',
       entity,
+      orderType: linkedLead?.orderType,
+      costLines,
+      costTotal: sheet.costTotal,
+      marginPercent: sheet.marginPercent,
       updatedAt: new Date().toISOString()
     };
 
     const linked = await advanceLeadForQuote(cust.id);
-    if (linked) newQuote.opportunityId = linked.id;
+    if (linked) {
+      newQuote.opportunityId = linked.id;
+      newQuote.orderType = linked.orderType || newQuote.orderType;
+    }
     await upsertQuote(newQuote);
-    await upsertApproval({
-      id: `apr-quote-${newQuote.id}`,
-      title: `Trình duyệt báo giá ${newQuote.code} — ${newQuote.customerName}`,
-      dept: currentUser?.departmentName || 'Phòng Kinh doanh',
-      requester: currentUser?.fullName || 'Kinh doanh MIG',
-      requesterUid: currentUser?.id,
-      entity,
-      status: 'Chờ phê duyệt',
-      createdAt: new Date().toLocaleDateString('vi-VN'),
-      sourceType: 'erp_quotes',
-      sourceId: newQuote.id,
-      moduleCode: 'KD05',
-      updatedAt: new Date().toISOString()
-    });
+    await upsertApproval(
+      buildSalesApproval({
+        id: `apr-quote-${newQuote.id}`,
+        title: `Tờ trình giá ${newQuote.code} — ${newQuote.customerName}`,
+        dept: currentUser?.departmentName || 'Phòng Kinh doanh',
+        requester: currentUser?.fullName || 'Kinh doanh MIG',
+        requesterUid: currentUser?.id,
+        createdByUid: auth.currentUser?.uid || currentUser?.id,
+        entity,
+        sourceType: 'erp_quotes',
+        sourceId: newQuote.id,
+        moduleCode: 'KD05',
+        kind: 'PRICE_SHEET',
+        amountVnd: totalAmount,
+        orderType: newQuote.orderType,
+        thresholdVnd: settings.amountThresholdVnd,
+        slaWorkingDays: settings.slaWorkingDays,
+        priceLines: costLines
+      })
+    );
     setIsNewQuoteOpen(false);
     quoteDraft.clearSavedDraft();
-    onShowToast(`Đã lập Báo giá ${newQuote.code} (Trạng thái Nháp - chờ duyệt & ký số)!`, 'success');
+    onShowToast(`Đã trình tờ trình giá ${newQuote.code} (giá vốn, biên và giá bán trên một phiếu).`, 'success');
   };
 
   const handleCreateContract = async (e: React.FormEvent) => {
@@ -642,6 +680,7 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
                       <td className="p-3 max-w-md">
                         <div className="font-bold text-slate-900">{qt.customerName}</div>
                         <div className="text-[11px] text-slate-600 mt-0.5">{qt.subject}</div>
+                        <OrderTypeBadge value={qt.orderType} />
                       </td>
                       <td className="p-3 text-right font-mono font-bold text-slate-900 tabular-nums whitespace-nowrap">
                         {qt.totalAmount.toLocaleString('vi-VN')} đ
@@ -1047,13 +1086,13 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
               </div>
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
-                  <label className="block font-semibold text-slate-700">Hạng mục</label>
+                  <label className="block font-semibold text-slate-700">Hạng mục (mã, mô tả, số lượng, giá vốn, giá bán)</label>
                   <button
                     type="button"
                     onClick={() =>
                       setQuoteLines((lines) => [
                         ...lines,
-                        { id: `ln-${Date.now()}`, itemCode: '', description: '', quantity: 1, unitPrice: 0 }
+                        { id: `ln-${Date.now()}`, itemCode: '', description: '', quantity: 1, unitPrice: 0, costUnit: 0 }
                       ])
                     }
                     className="text-blue-700 font-bold"
@@ -1074,7 +1113,7 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
                       }
                     />
                     <input
-                      className="col-span-4 p-2 bg-slate-50 border border-slate-300 rounded-lg"
+                      className="col-span-3 p-2 bg-slate-50 border border-slate-300 rounded-lg"
                       placeholder="Mô tả"
                       value={line.description}
                       onChange={(event) =>
@@ -1087,7 +1126,7 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
                     />
                     <input
                       type="number"
-                      className="col-span-2 p-2 bg-slate-50 border border-slate-300 rounded-lg font-mono"
+                      className="col-span-1 p-2 bg-slate-50 border border-slate-300 rounded-lg font-mono"
                       value={line.quantity}
                       onChange={(event) =>
                         setQuoteLines((lines) =>
@@ -1100,6 +1139,20 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
                     <input
                       type="number"
                       className="col-span-2 p-2 bg-slate-50 border border-slate-300 rounded-lg font-mono"
+                      title="Giá vốn / giá mua đầu vào"
+                      value={line.costUnit || 0}
+                      onChange={(event) =>
+                        setQuoteLines((lines) =>
+                          lines.map((item) =>
+                            item.id === line.id ? { ...item, costUnit: Number(event.target.value) } : item
+                          )
+                        )
+                      }
+                    />
+                    <input
+                      type="number"
+                      className="col-span-2 p-2 bg-slate-50 border border-slate-300 rounded-lg font-mono"
+                      title="Giá bán"
                       value={line.unitPrice}
                       onChange={(event) =>
                         setQuoteLines((lines) =>

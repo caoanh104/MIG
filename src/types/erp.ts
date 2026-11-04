@@ -128,6 +128,12 @@ export interface ERPLead {
   winLossReason?: string;
   stageHistory?: OpportunityStageLog[];
   convertedCustomerId?: string;
+  /** Phân loại đơn theo lưu đồ KD. Thiếu trường: cơ hội cũ, chưa phân loại. */
+  orderType?: OrderType;
+  /** Cổng duyệt nhận làm đơn. Thiếu trường: chưa trình. */
+  feasibilityStatus?: FeasibilityStatus;
+  feasibilityApprovalId?: string;
+  feasibilityComment?: string;
   updatedAt: string;
 }
 
@@ -310,6 +316,11 @@ export interface ERPQuote {
     | 'CONVERTED';
   convertedContractId?: string;
   opportunityId?: string;
+  orderType?: OrderType;
+  /** Giá vốn / giá mua đầu vào trên tờ trình giá gộp. */
+  costLines?: PriceCostLine[];
+  costTotal?: number;
+  marginPercent?: number;
   surveyId?: string;
   version?: number;
   versionHistory?: {
@@ -407,6 +418,7 @@ export interface ERPContract {
   quoteId?: string;
   convertedFromQuoteId?: string;
   opportunityId?: string;
+  orderType?: OrderType;
   customerId?: string;
   customerEmail?: string;
   viewerEmails?: string[];
@@ -975,12 +987,77 @@ export interface ERPLoginLog {
   customerId?: string;
 }
 
+export type OrderType =
+  | 'SAN_PHAM_CU'
+  | 'SAN_PHAM_MOI'
+  | 'NGHIEN_CUU_PHAT_TRIEN'
+  | 'GIA_CONG_MOI'
+  | 'GIA_CONG_CU'
+  | 'DON_PHAT_TRIEN';
+
+export type FeasibilityStatus = 'NONE' | 'PENDING' | 'APPROVED' | 'REJECTED';
+
+export type SalesApprovalKind = 'FEASIBILITY' | 'PRICE_SHEET' | 'EXECUTION_PLAN';
+
+export type SalesApprovalRoute = 'TRUONG_PHONG_KD' | 'BAN_TONG_GIAM_DOC';
+
+export type ExecutionPlanStatus = 'DRAFT' | 'PENDING' | 'APPROVED' | 'REJECTED';
+
+export interface PriceCostLine {
+  id: string;
+  description: string;
+  quantity: number;
+  costUnit: number;
+  sellUnit: number;
+}
+
+export interface PlanMilestone {
+  id: string;
+  title: string;
+  owner: string;
+  startDate: string;
+  dueDate: string;
+}
+
+export interface SalesApprovalSettings {
+  id: string;
+  entity: 'MIG' | 'MVN' | 'MSG';
+  kind: 'SALES_APPROVAL';
+  amountThresholdVnd: number;
+  slaWorkingDays: number;
+  updatedAt: string;
+  updatedBy?: string;
+}
+
+export interface ExecutionPlan {
+  id: string;
+  code: string;
+  entity: 'MIG' | 'MVN' | 'MSG';
+  title: string;
+  planKind: 'THUC_HIEN' | 'SAN_XUAT';
+  opportunityId?: string;
+  contractId?: string;
+  contractCode?: string;
+  projectCode?: string;
+  milestones: PlanMilestone[];
+  status: ExecutionPlanStatus;
+  approvalId?: string;
+  routeTo?: SalesApprovalRoute;
+  amountVnd?: number;
+  orderType?: OrderType;
+  requesterUid?: string;
+  createdByUid?: string;
+  rejectReason?: string;
+  updatedAt: string;
+}
+
 export interface ERPApprovalRequest {
   id: string;
   title: string;
   dept: string;
   requester: string;
   requesterUid?: string;
+  createdByUid?: string;
   /** Pháp nhân. Thiếu trường: get coi là MIG; list theo entity không trả bản ghi này. */
   entity?: 'MIG' | 'MVN' | 'MSG';
   status: 'Chờ phê duyệt' | 'Đã phê duyệt' | 'Từ chối';
@@ -991,6 +1068,19 @@ export interface ERPApprovalRequest {
   sourceType?: string;
   sourceId?: string;
   moduleCode?: string;
+  kind?: SalesApprovalKind;
+  amountVnd?: number;
+  orderType?: OrderType;
+  routeTo?: SalesApprovalRoute;
+  dueAt?: string;
+  decisionComment?: string;
+  reworkCount?: number;
+  brief?: string;
+  priceLines?: PriceCostLine[];
+  marginPercent?: number;
+  costTotal?: number;
+  sellingTotal?: number;
+  milestones?: PlanMilestone[];
   updatedAt: string;
 }
 

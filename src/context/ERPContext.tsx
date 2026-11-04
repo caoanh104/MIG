@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { doc, getDoc, setDoc, updateDoc, writeBatch } from 'firebase/firestore';
-import { canConfirmCash, canDecideApprovalItem, canReadAllCommissions, canReadPayroll, listEntityScope, approvalListEquals, auditLogListEquals, loginLogListEquals } from '../utils/dutyRoles';
+import { canConfirmCash, canDecideApprovalItem, canEditSalesThreshold, canReadAllCommissions, canReadPayroll, listEntityScope, approvalListEquals, auditLogListEquals, loginLogListEquals } from '../utils/dutyRoles';
+import { isSalesProcessKind } from '../utils/salesProcess';
 import { bomLineIssues } from '../utils/projectBom';
 import { appendHistory } from '../utils/qualityLifecycle';
 import {
@@ -28,7 +29,9 @@ import {
   ERPMaintenanceSchedule,
   ERPAuditLog,
   ERPApprovalRequest,
-  ERPCmsPost
+  ERPCmsPost,
+  SalesApprovalSettings,
+  ExecutionPlan
 } from '../types/erp';
 import {
   INITIAL_CUSTOMERS,
@@ -115,6 +118,8 @@ interface ERPContextValue {
   deptPermissions: ERPDepartmentPermission[];
   loginLogs: ERPLoginLog[];
   approvals: ERPApprovalRequest[];
+  salesSettings: SalesApprovalSettings[];
+  executionPlans: ExecutionPlan[];
   cmsPosts: ERPCmsPost[];
 
   // Extended KD01 - KD11 Collections
@@ -184,6 +189,8 @@ interface ERPContextValue {
   upsertDeptPermission: (perm: ERPDepartmentPermission) => Promise<void>;
   addLoginLog: (log: ERPLoginLog) => Promise<void>;
   upsertApproval: (item: ERPApprovalRequest) => Promise<void>;
+  upsertSalesSettings: (item: SalesApprovalSettings) => Promise<void>;
+  upsertExecutionPlan: (item: ExecutionPlan) => Promise<void>;
   decideApproval: (id: string, decision: 'Đã phê duyệt' | 'Từ chối', reason?: string) => Promise<void>;
   rejectPaymentByAccounting: (paymentOrId: string | ERPPayment, reason: string) => Promise<void>;
   upsertCmsPost: (post: ERPCmsPost) => Promise<void>;
@@ -323,6 +330,8 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [deptPermissions, setDeptPermissions] = useState<ERPDepartmentPermission[]>(INITIAL_DEPT_PERMISSIONS);
   const [loginLogs, setLoginLogs] = useState<ERPLoginLog[]>(INITIAL_LOGIN_LOGS);
   const [approvals, setApprovals] = useState<ERPApprovalRequest[]>([]);
+  const [salesSettings, setSalesSettings] = useState<SalesApprovalSettings[]>([]);
+  const [executionPlans, setExecutionPlans] = useState<ExecutionPlan[]>([]);
   const [cmsPosts, setCmsPosts] = useState<ERPCmsPost[]>(INITIAL_CMS_POSTS);
 
   // Extended KD01 - KD11 State
@@ -603,7 +612,8 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       'erp_finance_entries', 'erp_commissions', 'erp_employees', 'erp_inventory', 'erp_assets', 'erp_projects',
       'erp_price_policies', 'erp_sales_activities', 'erp_site_surveys',
       'erp_deployment_handovers', 'erp_customer_care', 'erp_sales_targets',
-      'erp_warranty_tickets', 'erp_maintenance_schedules'
+      'erp_warranty_tickets', 'erp_maintenance_schedules',
+      'erp_settings', 'erp_execution_plans'
     ]);
     const userEntityAnyOf = entityScope ? [{ field: 'entity', values: [entityScope, 'ALL'] }] : [];
 
@@ -671,6 +681,8 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       syncCollection('erp_approvals', [], (items) => {
         setApprovals(items.filter((item) => !isUnlinkedSeedApproval(item)));
       }, false, true, approvalListEquals(currentUser)),
+      syncCollection('erp_settings', [], setSalesSettings, false, false),
+      syncCollection('erp_execution_plans', [], setExecutionPlans, false, false),
       syncCollection('erp_cms_posts', INITIAL_CMS_POSTS, setCmsPosts),
       syncCollection('erp_warranty_tickets', INITIAL_WARRANTY_TICKETS, setWarrantyTickets),
       syncCollection('erp_sales_activities', INITIAL_SALES_ACTIVITIES, setSalesActivities),
@@ -1403,6 +1415,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       signDate: today,
       quoteId: quote.id,
       opportunityId: quote.opportunityId,
+      orderType: quote.orderType,
       customerId: quote.customerId,
       customerEmail: portalEmails[0],
       viewerEmails: portalEmails,
@@ -2005,6 +2018,25 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
   };
 
+  const upsertSalesSettings = async (item: SalesApprovalSettings) => {
+    if (!canEditSalesThreshold(currentUser)) {
+      throw new Error('Chỉ Ban Tổng Giám đốc hoặc quản trị mới được sửa ngưỡng duyệt.');
+    }
+    await saveErpDocument('erp_settings', item);
+    setSalesSettings((prev) => {
+      const exists = prev.some((row) => row.id === item.id);
+      return exists ? prev.map((row) => (row.id === item.id ? item : row)) : [item, ...prev];
+    });
+  };
+
+  const upsertExecutionPlan = async (item: ExecutionPlan) => {
+    await saveErpDocument('erp_execution_plans', item);
+    setExecutionPlans((prev) => {
+      const exists = prev.some((row) => row.id === item.id);
+      return exists ? prev.map((row) => (row.id === item.id ? item : row)) : [item, ...prev];
+    });
+  };
+
   const decideApproval = async (id: string, decision: 'Đã phê duyệt' | 'Từ chối', reason?: string) => {
     const target = approvals.find((a) => a.id === id);
     if (!target) return;
@@ -2013,6 +2045,9 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     if (decision === 'Từ chối' && !reason?.trim()) {
       throw new Error('Cần nhập lý do từ chối.');
+    }
+    if (isSalesProcessKind(target.kind) && !reason?.trim()) {
+      throw new Error('Cần nhập ý kiến khi duyệt hoặc trả lại.');
     }
     if (
       (target.sourceType === 'erp_ecn' || target.sourceType === 'erp_ncr' || target.sourceType === 'erp_scan_events') &&
@@ -2045,10 +2080,12 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         });
       }
     }
+    const comment = reason?.trim() || '';
     const updated: ERPApprovalRequest = {
       ...target,
       status: decision,
-      rejectReason: reason?.trim() || target.rejectReason,
+      rejectReason: decision === 'Từ chối' ? comment || target.rejectReason : target.rejectReason,
+      decisionComment: comment || target.decisionComment,
       approvedBy: currentUser?.fullName || 'Ban Giám Đốc MIG',
       approvedAt: new Date().toLocaleString('vi-VN'),
       updatedAt: new Date().toISOString()
@@ -2062,6 +2099,33 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         await upsertQuote({
           ...quote,
           status: approved ? 'APPROVED' : 'REJECTED',
+          marginPercent: target.marginPercent ?? quote.marginPercent,
+          costTotal: target.costTotal ?? quote.costTotal,
+          costLines: target.priceLines || quote.costLines,
+          updatedAt: new Date().toISOString()
+        });
+      }
+    }
+    if (target.kind === 'FEASIBILITY' && sourceId) {
+      const lead = leads.find((item) => item.id === sourceId);
+      if (lead) {
+        await upsertLead({
+          ...lead,
+          feasibilityStatus: approved ? 'APPROVED' : 'REJECTED',
+          feasibilityApprovalId: target.id,
+          feasibilityComment: comment || lead.feasibilityComment,
+          updatedAt: new Date().toISOString()
+        });
+      }
+    }
+    if (target.kind === 'EXECUTION_PLAN' && sourceId) {
+      const plan = executionPlans.find((item) => item.id === sourceId);
+      if (plan) {
+        await upsertExecutionPlan({
+          ...plan,
+          status: approved ? 'APPROVED' : 'REJECTED',
+          rejectReason: approved ? plan.rejectReason : comment,
+          approvalId: target.id,
           updatedAt: new Date().toISOString()
         });
       }
@@ -2481,6 +2545,8 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         deptPermissions,
         loginLogs,
         approvals,
+        salesSettings,
+        executionPlans,
         cmsPosts,
         salesActivities,
         pricePolicies,
@@ -2534,6 +2600,8 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         upsertDeptPermission,
         addLoginLog,
         upsertApproval,
+        upsertSalesSettings,
+        upsertExecutionPlan,
         decideApproval,
         upsertCmsPost,
         deleteCmsPost,

@@ -6,6 +6,8 @@ interface RejectReasonDialogProps {
   title: string;
   message: string;
   busy?: boolean;
+  fieldLabel?: string;
+  confirmLabel?: string;
   onClose: () => void;
   onConfirm: (reason: string) => void;
 }
@@ -15,6 +17,8 @@ export const RejectReasonDialog: React.FC<RejectReasonDialogProps> = ({
   title,
   message,
   busy = false,
+  fieldLabel = 'Lý do từ chối',
+  confirmLabel = 'Từ chối',
   onClose,
   onConfirm
 }) => {
@@ -38,7 +42,7 @@ export const RejectReasonDialog: React.FC<RejectReasonDialogProps> = ({
         <h3 className="text-sm font-bold text-slate-900">{title}</h3>
         <p className="mt-2 text-xs leading-relaxed text-slate-600">{message}</p>
         <label className="mt-3 block text-[11px] font-bold text-slate-700">
-          Lý do từ chối
+          {fieldLabel}
           <textarea
             required
             value={reason}
@@ -63,7 +67,7 @@ export const RejectReasonDialog: React.FC<RejectReasonDialogProps> = ({
             disabled={busy || !reason.trim()}
             className="rounded-lg bg-rose-600 px-4 py-2 text-xs font-bold text-white hover:bg-rose-700 disabled:opacity-60"
           >
-            {busy ? 'Đang lưu...' : 'Từ chối'}
+            {busy ? 'Đang lưu...' : confirmLabel}
           </button>
         </div>
       </form>
