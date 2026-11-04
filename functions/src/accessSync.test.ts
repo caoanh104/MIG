@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import {
   accessLowered,
+  alignClaims,
+  emailFallbackAllowed,
   planAccessSync,
+  planFromCurrent,
   readAccessProfile,
   syncClaims,
   type AccessProfile,
@@ -37,7 +40,7 @@ const claims = {
 };
 
 function stripped(extra: Record<string, unknown> = {}) {
-  return { migStaff: true, passwordResetRequired: true, support: true, ...extra };
+  return { migStaff: true, passwordResetRequired: true, ...extra };
 }
 
 const lock = planAccessSync(base(), base({ status: 'LOCKED' }));
@@ -57,7 +60,9 @@ assert.equal(syncClaims(claims, pending).passwordResetRequired, true);
 const createdLocked = planAccessSync(null, base({ status: 'LOCKED' }));
 assert.equal(createdLocked.action, 'lock');
 assert.equal(planAccessSync(null, base()).action, 'none');
-assert.equal(planAccessSync(base(), null).action, 'none');
+assert.deepEqual(planAccessSync(base(), null), { action: 'lock', disable: true, setLockedClaim: true });
+assert.deepEqual(planFromCurrent(null), { action: 'lock', disable: true, setLockedClaim: true });
+assert.equal(planFromCurrent(base()).action, 'sync');
 
 const unlock = planAccessSync(base({ status: 'LOCKED', role: 'STAFF' }), base({ role: 'STAFF' }));
 assert.deepEqual(unlock, { action: 'unlock', stripPrivileges: false });
@@ -95,7 +100,9 @@ assert.equal(demoted.departmentCode, undefined);
 assert.equal(demoted.migUploadOrder, undefined);
 assert.equal(demoted.migOrderReadExp, undefined);
 assert.equal(demoted.locked, undefined);
-assert.equal(demoted.support, true);
+assert.equal(demoted.support, undefined);
+assert.equal(demoted.financeDuty, undefined);
+assert.equal(demoted.canSignSeal, undefined);
 
 const again = syncClaims(demoted, demote);
 assert.deepEqual(again, demoted);
@@ -103,5 +110,64 @@ assert.deepEqual(again, demoted);
 assert.equal(readAccessProfile({ status: 'LOCKED', email: ' A@MIG.com.vn ' }).email, 'a@mig.com.vn');
 assert.equal(readAccessProfile({}).status, '');
 assert.equal(planAccessSync(base({ status: '' }), base({ status: 'ACTIVE' })).action, 'none');
+
+const upward = alignClaims(
+  {
+    admin: true,
+    role: 'DEPT_HEAD',
+    departmentCode: 'PHONG_KINH_DOANH',
+    support: true,
+    financeDuty: 'KE_TOAN_TRUONG',
+    canSignSeal: true,
+    migUploadTicket: 'GY-1',
+    migStaff: true,
+  },
+  base({ role: 'DEPT_HEAD', departmentCode: 'BAN_TONG_GIAM_DOC', financeDuty: '' })
+);
+assert.equal(upward.changed, true);
+assert.equal(upward.claims.role, 'DEPT_HEAD');
+assert.equal(upward.claims.departmentCode, undefined);
+assert.equal(upward.claims.admin, undefined);
+assert.equal(upward.claims.support, undefined);
+assert.equal(upward.claims.financeDuty, undefined);
+assert.equal(upward.claims.canSignSeal, undefined);
+assert.equal(upward.claims.migUploadTicket, undefined);
+assert.equal(upward.claims.migStaff, true);
+
+const same = alignClaims(
+  { role: 'DEPT_HEAD', departmentCode: 'PHONG_QA_QC', migStaff: true },
+  base()
+);
+assert.equal(same.changed, false);
+assert.equal(same.claims.role, 'DEPT_HEAD');
+
+assert.equal(emailFallbackAllowed({
+  profileId: 'usr-1',
+  indexProfileId: 'usr-1',
+  authUidHasProfile: false,
+  authUidStatus: '',
+  unlocking: false,
+}), true);
+assert.equal(emailFallbackAllowed({
+  profileId: 'usr-stale',
+  indexProfileId: 'usr-real',
+  authUidHasProfile: false,
+  authUidStatus: '',
+  unlocking: false,
+}), false);
+assert.equal(emailFallbackAllowed({
+  profileId: 'usr-1',
+  indexProfileId: 'usr-1',
+  authUidHasProfile: true,
+  authUidStatus: 'LOCKED',
+  unlocking: true,
+}), false);
+assert.equal(emailFallbackAllowed({
+  profileId: 'usr-1',
+  indexProfileId: 'usr-1',
+  authUidHasProfile: true,
+  authUidStatus: 'ACTIVE',
+  unlocking: false,
+}), false);
 
 console.log('accessSync.test.ts: passed');

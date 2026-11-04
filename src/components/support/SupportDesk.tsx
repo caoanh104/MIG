@@ -53,7 +53,7 @@ import {
   MAX_ATTACHMENTS,
   MAX_ATTACHMENT_BYTES,
   captureDisplayFrame,
-  downloadUrlFor,
+  blobUrlFor,
   getSupportStorage,
   isAllowedAttachment,
   startDisplayRecording,
@@ -890,15 +890,26 @@ function Detail({ ticket }: { ticket: SupportTicket }) {
 }
 
 function AttachmentLink({ file }: { file: SupportAttachment }) {
-  const [url, setUrl] = useState('');
-  useEffect(() => {
-    downloadUrlFor(file.storagePath).then(setUrl).catch(() => setUrl(''));
-  }, [file.storagePath]);
-  if (!url) return <div className="text-[11px] text-slate-500">{file.name}</div>;
   return (
-    <a href={url} target="_blank" rel="noreferrer" className="mt-1 block font-semibold text-indigo-700 underline">
+    <button
+      type="button"
+      className="mt-1 block font-semibold text-indigo-700 underline"
+      onClick={() => {
+        const popup = window.open('', '_blank');
+        if (popup) popup.opener = null;
+        void blobUrlFor(file.storagePath)
+          .then((url) => {
+            if (popup) popup.location.href = url;
+            else window.location.assign(url);
+            window.setTimeout(() => URL.revokeObjectURL(url), 120000);
+          })
+          .catch(() => {
+            popup?.close();
+          });
+      }}
+    >
       {file.name}
-    </a>
+    </button>
   );
 }
 

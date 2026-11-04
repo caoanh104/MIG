@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { auth, saveErpDocument, subscribeErpCollection } from '../../lib/firebase';
 import { grantOrderRead, uploadOrderFile } from '../../lib/orderUpload';
-import { downloadUrlFor } from '../../lib/supportStorage';
+import { blobUrlFor } from '../../lib/supportStorage';
 import { useERP } from '../../context/ERPContext';
 import { Modal } from '../common/Modal';
 import type { ERPContract } from '../../types/erp';
@@ -825,10 +825,11 @@ function AttachmentList({
               const popup = window.open('', '_blank');
               if (popup) popup.opener = null;
               void grantOrderRead(recordId, collectionName)
-                .then(() => downloadUrlFor(file.storagePath))
+                .then(() => blobUrlFor(file.storagePath))
                 .then((url) => {
                   if (popup) popup.location.href = url;
                   else window.location.assign(url);
+                  window.setTimeout(() => URL.revokeObjectURL(url), 120000);
                 })
                 .catch((error: unknown) => {
                   popup?.close();

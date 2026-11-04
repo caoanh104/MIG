@@ -92,12 +92,12 @@ async function ticket(id: string, reporterUid: string, assigneeUid = '', status 
   });
 }
 
-async function profile(uid: string, status: string) {
+async function profile(uid: string, status: string, role = 'STAFF') {
   await db.collection('erp_users').doc(uid).set({
     id: uid,
     email: `${uid}@qa.invalid`,
     status,
-    role: 'STAFF',
+    role,
     accountKind: 'STAFF',
   });
 }
@@ -155,7 +155,7 @@ async function main() {
   assertError(locked, 'PERMISSION_DENIED', /khóa hoặc chưa được kích hoạt/);
 
   await user('unverified-1', 'unverified-1@qa.invalid', { admin: true }, false);
-  await profile('unverified-1', 'ACTIVE');
+  await profile('unverified-1', 'ACTIVE', 'SUPREME_ADMIN');
   await ticket('GY-1004', 'unverified-1');
   const unverified = await callGrant(await idToken('unverified-1'), { ticketId: 'GY-1004', files: [] });
   assertError(unverified, 'PERMISSION_DENIED', /xác minh/);
@@ -170,7 +170,7 @@ async function main() {
   assert.equal((await auth.getUser('assignee-1')).customClaims?.migUploadTicket, 'GY-1005');
 
   await user('admin-1', 'admin-1@qa.invalid', { admin: true, role: 'SUPREME_ADMIN', migStaff: true });
-  await profile('admin-1', 'ACTIVE');
+  await profile('admin-1', 'ACTIVE', 'SUPREME_ADMIN');
   const adminCall = await callGrant(await idToken('admin-1'), { ticketId: 'GY-1001', files: [] });
   assert.equal(adminCall.status, 200, JSON.stringify(adminCall.body));
   const adminClaims = (await auth.getUser('admin-1')).customClaims || {};

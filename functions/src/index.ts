@@ -14,9 +14,12 @@ import { HttpsError, onCall } from 'firebase-functions/v2/https';
 import { onDocumentWritten } from 'firebase-functions/v2/firestore';
 import { logger } from 'firebase-functions';
 import {
-  planAccessSync,
+  alignClaims,
+  emailFallbackAllowed,
+  planFromCurrent,
   readAccessProfile,
   syncClaims,
+  type AccessProfile,
   type AccessSyncPlan,
 } from './accessSync';
 import {
@@ -119,6 +122,10 @@ export const grantSupportUpload = onCall({
   }
 
   const user = await getAuth().getUser(uid);
+  const freshStatus = await resolveProfileStatus(uid, email);
+  if (user.disabled || (profileStatus && !freshStatus) || (freshStatus && freshStatus !== 'ACTIVE')) {
+    throw new HttpsError('permission-denied', 'Tài khoản đang bị khóa hoặc chưa được kích hoạt.');
+  }
   await getAuth().setCustomUserClaims(
     uid,
     mergeUploadGrant(user.customClaims as Record<string, unknown> | undefined, ticketId, decision.expiresAt)
@@ -214,6 +221,16 @@ export const grantOrderUpload = onCall({
     throw new HttpsError(decision.code as GrantCode, decision.message);
   }
   const user = await getAuth().getUser(uid);
+  const freshActor = await resolveOrderActor(uid, email);
+  const freshStatus = freshActor
+    ? resolvedStaffStatus(
+      { exists: true, accountKind: freshActor.accountKind, status: freshActor.status },
+      null
+    )
+    : null;
+  if (user.disabled || (actor && !freshActor) || (freshStatus && freshStatus !== 'ACTIVE')) {
+    throw new HttpsError('permission-denied', 'Tài khoản đang bị khóa hoặc chưa được kích hoạt.');
+  }
   const previous = user.customClaims as Record<string, unknown> | undefined;
   await getAuth().setCustomUserClaims(
     uid,
@@ -239,7 +256,7 @@ function authErrorCode(error: unknown): string {
   return (error as { code?: string }).code || '';
 }
 
-async function findAuthUser(profileId: string, email: string) {
+async function findAuthUser(profileId: string, email: string, unlocking: boolean) {
   const auth = getAuth();
   try {
     return await auth.getUser(profileId);
@@ -247,23 +264,62 @@ async function findAuthUser(profileId: string, email: string) {
     if (authErrorCode(error) !== 'auth/user-not-found') throw error;
   }
   if (!email.includes('@')) return null;
+  const index = await db().collection('erp_user_by_email').doc(email).get();
+  const indexProfileId = index.exists && typeof index.get('profileId') === 'string' ? String(index.get('profileId')) : '';
+  let user;
   try {
-    return await auth.getUserByEmail(email);
+    user = await auth.getUserByEmail(email);
   } catch (error) {
     if (authErrorCode(error) === 'auth/user-not-found') return null;
     throw error;
   }
+  const uidDoc = await db().collection('erp_users').doc(user.uid).get();
+  const authUidStatus = uidDoc.exists && typeof uidDoc.get('status') === 'string' ? String(uidDoc.get('status')) : '';
+  if (!emailFallbackAllowed({
+    profileId,
+    indexProfileId,
+    authUidHasProfile: uidDoc.exists,
+    authUidStatus,
+    unlocking,
+  })) {
+    return null;
+  }
+  return user;
 }
 
-async function applyAccessPlan(uid: string, existingClaims: Record<string, unknown> | undefined, plan: AccessSyncPlan) {
+function claimsMatch(left: Record<string, unknown>, right: Record<string, unknown>): boolean {
+  const keys = new Set([...Object.keys(left), ...Object.keys(right)]);
+  for (const key of keys) {
+    if (left[key] !== right[key]) return false;
+  }
+  return true;
+}
+
+async function applyAccessPlan(
+  uid: string,
+  existingClaims: Record<string, unknown> | undefined,
+  disabled: boolean,
+  plan: AccessSyncPlan,
+  profile: AccessProfile | null
+) {
   const auth = getAuth();
-  await auth.setCustomUserClaims(uid, syncClaims(existingClaims, plan));
-  if (plan.action === 'lock' && plan.disable) {
-    await auth.updateUser(uid, { disabled: true });
+  const existing = existingClaims || {};
+  let next = existing;
+  let changed = false;
+  if (plan.action === 'lock' || plan.action === 'demote' || plan.action === 'unlock') {
+    next = syncClaims(existing, plan);
+    changed = !claimsMatch(existing, next);
+  } else if (plan.action === 'sync' && profile) {
+    const aligned = alignClaims(existing, profile);
+    next = aligned.claims;
+    changed = aligned.changed;
   }
-  if (plan.action === 'unlock') {
-    await auth.updateUser(uid, { disabled: false });
-  }
+  const shouldDisable = plan.action === 'lock' && plan.disable;
+  const shouldEnable = plan.action === 'sync' || plan.action === 'unlock';
+  if (!changed && disabled === shouldDisable && !(shouldEnable && disabled)) return;
+  if (changed) await auth.setCustomUserClaims(uid, next);
+  if (shouldDisable && !disabled) await auth.updateUser(uid, { disabled: true });
+  if (shouldEnable && disabled) await auth.updateUser(uid, { disabled: false });
   await auth.revokeRefreshTokens(uid);
 }
 
@@ -280,19 +336,25 @@ export const syncErpUserAccess = onDocumentWritten({
   region: REGION,
   serviceAccount: UPLOAD_GRANT_SERVICE_ACCOUNT,
 }, async (event) => {
+  const profileId = String(event.params.userId || '');
+  if (!profileId) return;
+  const current = await db().collection('erp_users').doc(profileId).get();
   const beforeSnap = event.data?.before;
-  const afterSnap = event.data?.after;
-  if (!afterSnap?.exists) return;
-  const before = beforeSnap?.exists ? readAccessProfile(beforeSnap.data() as Record<string, unknown>) : null;
-  const after = readAccessProfile(afterSnap.data() as Record<string, unknown>);
-  const plan = planAccessSync(before, after);
-  if (plan.action === 'none') return;
-  const profileId = String(event.params.userId || afterSnap.id || '');
-  const user = await findAuthUser(profileId, after.email);
+  const beforeEmail = beforeSnap?.exists ? readAccessProfile(beforeSnap.data() as Record<string, unknown>).email : '';
+  const profile = current.exists ? readAccessProfile(current.data() as Record<string, unknown>) : null;
+  const plan = planFromCurrent(profile);
+  const email = profile?.email || beforeEmail;
+  const user = await findAuthUser(profileId, email, plan.action === 'sync' || plan.action === 'unlock');
   if (!user) {
-    logger.info('syncErpUserAccess: không thấy Auth user', { profileId, email: after.email, action: plan.action });
+    logger.info('syncErpUserAccess: không thấy Auth user', { profileId, email, action: plan.action });
     return;
   }
-  await applyAccessPlan(user.uid, user.customClaims as Record<string, unknown> | undefined, plan);
+  await applyAccessPlan(
+    user.uid,
+    user.customClaims as Record<string, unknown> | undefined,
+    user.disabled,
+    plan,
+    profile
+  );
   logger.info('syncErpUserAccess', { uid: user.uid, profileId, action: plan.action });
 });

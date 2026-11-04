@@ -27,10 +27,20 @@ service cloud.firestore {
       return !uidProfileInactive();
     }
 
+    // Có erp_users/{uid} thì claim admin chỉ khi hồ sơ ACTIVE và role SUPREME_ADMIN.
+    // Cùng một exists+get với claimLive, không thêm lượt. Không có bản ghi uid thì claim còn hiệu lực
+    // đến khi ID token hết hạn (tối đa khoảng 1 giờ) sau khi syncErpUserAccess gỡ claim.
+    function adminClaimMatchesProfile() {
+      let path = /databases/$(database)/documents/erp_users/$(request.auth.uid);
+      let hit = exists(path);
+      let data = hit ? get(path).data : {};
+      return !hit || (data.get('status', 'ACTIVE') == 'ACTIVE' && data.get('role', '') == 'SUPREME_ADMIN');
+    }
+
     function isAdmin() {
       return isSignedIn() && (
         ((request.auth.token.get('admin', false) == true ||
-          request.auth.token.get('role', '') == 'SUPREME_ADMIN') && claimLive()) ||
+          request.auth.token.get('role', '') == 'SUPREME_ADMIN') && adminClaimMatchesProfile()) ||
         (exists(/databases/$(database)/documents/admins/$(request.auth.uid)) && claimLive())
       );
     }
@@ -380,12 +390,12 @@ service cloud.firestore {
     function isSupportVendor() {
       return isSignedIn() && (
         isAdmin() ||
-        request.auth.token.get('support', false) == true ||
-        request.auth.token.get('role', '') == 'SUPPORT' ||
-        (emailIsVerified() && authEmail() is string && (
-          authEmail().lower() == 'admin@mig.com.vn' ||
-          authEmail().lower() == 'caoanh104@gmail.com'
-        ))
+        ((request.auth.token.get('support', false) == true ||
+          request.auth.token.get('role', '') == 'SUPPORT' ||
+          (emailIsVerified() && authEmail() is string && (
+            authEmail().lower() == 'admin@mig.com.vn' ||
+            authEmail().lower() == 'caoanh104@gmail.com'
+          ))) && claimLive())
       );
     }
 
@@ -528,11 +538,30 @@ service cloud.firestore {
         incoming().diff(existing()).affectedKeys().hasOnly(['attachments', 'updatedAt']);
     }
 
-    function messageAttachmentsOk(ticketId) {
-      return incoming().attachments is list &&
+    function supportMessageCreateOk(docId, messageId) {
+      let ticket = supportTicket(docId);
+      let vendor = isSupportVendor();
+      return isSignedIn() && claimLive() &&
+        incoming().id == messageId &&
+        incoming().ticketId == docId &&
+        incoming().body is string &&
+        incoming().body.size() <= 8000 &&
+        incoming().attachments is list &&
         incoming().attachments.size() <= 10 &&
         (incoming().attachments.size() == 0 ||
-          ((emailIsVerified() || isSupportVendor()) && attachmentListOwned(incoming().attachments, ticketId)));
+          ((emailIsVerified() || vendor) && attachmentListOwned(incoming().attachments, docId))) &&
+        incoming().reporterUid == ticket.reporterUid &&
+        incoming().departmentCode == ticket.departmentCode &&
+        (
+          (ticket.reporterUid == request.auth.uid &&
+            incoming().internal == false &&
+            incoming().authorRole == 'REPORTER' &&
+            incoming().authorUid == request.auth.uid) ||
+          (vendor &&
+            incoming().authorRole == 'VENDOR' &&
+            incoming().authorName == 'Đội ngũ triển khai MIG' &&
+            incoming().internal == false)
+        );
     }
 
     function reporterSupportUpdateOk() {
@@ -2011,8 +2040,8 @@ service cloud.firestore {
     // Tạo lô có NCR: hồ sơ (2–3) + get nghiệm thu (1) + get NCR (1). Tối đa 5.
     // Tạo lô hàng: hồ sơ (2–3) + get nghiệm thu + get lô. Tối đa 5.
     // Tạo lãi lỗ, không phải token admin: hồ sơ (2–3) + kế hoạch + tờ trình + hợp đồng. Không khớp quoteId thì thêm get báo giá. Tối đa 7.
-    // Token admin thay lần nạp hồ sơ bằng claimLive: hồ sơ uid ACTIVE thì exists+get = 2, không có hồ sơ uid thì exists trượt = 1. Cộng các get nguồn, tối đa 6.
-    // Hồ sơ khóa chỉ gắn email, không có bản ghi uid, không đọc thêm ở đây. syncErpUserAccess gỡ claim.
+    // Token admin có hồ sơ uid: adminClaimMatchesProfile exists+get = 2, và role phải là SUPREME_ADMIN. Cộng các get nguồn, tối đa 6.
+    // Không có hồ sơ uid: exists trượt = 1, claim admin còn hiệu lực đến khi token hết hạn (≤ 1 giờ). syncErpUserAccess gỡ claim.
     function orderIsTokenAdmin() {
       return isSignedIn() &&
         request.auth.token.get('locked', false) != true &&
@@ -2020,7 +2049,7 @@ service cloud.firestore {
           request.auth.token.get('admin', false) == true ||
           request.auth.token.get('role', '') == 'SUPREME_ADMIN'
         ) &&
-        claimLive();
+        adminClaimMatchesProfile();
     }
 
     function orderActor() {
@@ -2719,31 +2748,14 @@ service cloud.firestore {
             isExecutiveReader() ||
             (headDepartment() != '' && resource.data.departmentCode == headDepartment())
           )));
-        allow create: if isSignedIn() && claimLive() &&
-          incoming().id == messageId &&
-          incoming().ticketId == docId &&
-          incoming().body is string &&
-          incoming().body.size() <= 8000 &&
-          messageAttachmentsOk(docId) &&
-          incoming().reporterUid == supportTicket(docId).reporterUid &&
-          incoming().departmentCode == supportTicket(docId).departmentCode &&
-          (
-            (supportTicket(docId).reporterUid == request.auth.uid &&
-              incoming().internal == false &&
-              incoming().authorRole == 'REPORTER' &&
-              incoming().authorUid == request.auth.uid) ||
-            (isSupportVendor() &&
-              incoming().authorRole == 'VENDOR' &&
-              incoming().authorName == 'Đội ngũ triển khai MIG' &&
-              incoming().internal == false)
-          );
+        allow create: if supportMessageCreateOk(docId, messageId);
         allow update: if false;
         allow delete: if isAdmin();
       }
 
       match /internal_notes/{noteId} {
         allow read: if !uidProfileInactive() && isSupportVendor();
-        allow create: if claimLive() && isSupportVendor() &&
+        allow create: if isSupportVendor() &&
           incoming().id == noteId &&
           incoming().ticketId == docId &&
           incoming().authorName == 'Đội ngũ triển khai MIG' &&

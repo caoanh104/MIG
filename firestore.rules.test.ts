@@ -2527,6 +2527,35 @@ async function main() {
     'locked profile with support claim cannot update a ticket',
     updateDoc(doc(lockedSupport, 'support_tickets', 'GY-0001'), { assigneeName: 'Khoa', updatedAt: 'now' })
   );
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), 'erp_users', 'demoted-claim-admin'), {
+      id: 'demoted-claim-admin',
+      email: 'demoted.claim.admin@mig.com.vn',
+      role: 'STAFF',
+      departmentCode: 'PHONG_KINH_DOANH',
+      entity: 'MIG',
+      status: 'ACTIVE',
+    });
+    await setDoc(doc(ctx.firestore(), 'erp_contracts', 'contract-demote-probe'), {
+      id: 'contract-demote-probe',
+      entity: 'MIG',
+      code: 'HD-DEMOTE',
+      customerName: 'Khach',
+      totalValue: 1,
+      updatedAt: '2026-11-04',
+    });
+  });
+  const demotedClaimAdmin = testEnv.authenticatedContext('demoted-claim-admin', {
+    email: 'demoted.claim.admin@mig.com.vn',
+    email_verified: true,
+    admin: true,
+    role: 'SUPREME_ADMIN',
+    departmentCode: 'BAN_TONG_GIAM_DOC',
+  }).firestore();
+  await expectDeny(
+    'demoted profile ignores a stale admin claim',
+    deleteDoc(doc(demotedClaimAdmin, 'erp_contracts', 'contract-demote-probe'))
+  );
 
   await testEnv.cleanup();
   console.log('firestore.rules.test.ts: all assertions passed');

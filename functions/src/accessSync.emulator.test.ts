@@ -101,7 +101,7 @@ async function main() {
   assert.equal(lockedClaims.migOrderReadRecord, undefined);
   assert.equal(lockedClaims.migStaff, true);
   assert.equal(lockedClaims.passwordResetRequired, true);
-  assert.equal(lockedClaims.support, true);
+  assert.equal(lockedClaims.support, undefined);
   assert.notEqual(locked.tokensValidAfterTime, beforeRevoke);
 
   await writeProfile('lock-uid', {
@@ -118,6 +118,10 @@ async function main() {
   });
 
   await resetUser('mail-lock', 'mail.lock@mig.com.vn');
+  await db.collection('erp_user_by_email').doc('mail.lock@mig.com.vn').set({
+    profileId: 'usr-mail-lock',
+    email: 'mail.lock@mig.com.vn',
+  });
   await writeProfile('usr-mail-lock', {
     email: 'mail.lock@mig.com.vn',
     status: 'ACTIVE',
@@ -233,11 +237,58 @@ async function main() {
     departmentCode: 'BAN_TONG_GIAM_DOC',
     entity: 'ALL',
   });
-  await new Promise((resolve) => setTimeout(resolve, 1500));
+  await waitFor('thăng Ban TGĐ gỡ claim lệch', async () => claimsOf(await auth.getUser('promote-uid')).role == null);
   const promoted = claimsOf(await auth.getUser('promote-uid'));
-  assert.equal(promoted.admin, true);
-  assert.equal(promoted.role, 'SUPREME_ADMIN');
+  assert.equal(promoted.admin, undefined);
+  assert.equal(promoted.departmentCode, 'BAN_TONG_GIAM_DOC');
+  assert.equal(promoted.support, undefined);
+  assert.equal(promoted.passwordResetRequired, true);
   assert.equal((await auth.getUser('promote-uid')).disabled, false);
+
+  await resetUser('gone-uid', 'gone.uid@mig.com.vn');
+  await writeProfile('gone-uid', {
+    email: 'gone.uid@mig.com.vn',
+    status: 'ACTIVE',
+    role: 'SUPREME_ADMIN',
+    departmentCode: 'BAN_TONG_GIAM_DOC',
+    entity: 'ALL',
+  });
+  await new Promise((resolve) => setTimeout(resolve, 700));
+  await db.collection('erp_users').doc('gone-uid').delete();
+  await waitFor('xóa hồ sơ thì tắt Auth', async () => {
+    const user = await auth.getUser('gone-uid');
+    return user.disabled === true && claimsOf(user).locked === true && claimsOf(user).admin == null;
+  });
+
+  await resetUser('owned-uid', 'owned@mig.com.vn');
+  await writeProfile('owned-uid', {
+    email: 'owned@mig.com.vn',
+    status: 'LOCKED',
+    role: 'STAFF',
+    departmentCode: 'PHONG_KINH_DOANH',
+    entity: 'MIG',
+  });
+  await waitFor('khóa user thật', async () => (await auth.getUser('owned-uid')).disabled === true);
+  await db.collection('erp_user_by_email').doc('owned@mig.com.vn').set({
+    profileId: 'usr-dup',
+    email: 'owned@mig.com.vn',
+  });
+  await writeProfile('usr-dup', {
+    email: 'owned@mig.com.vn',
+    status: 'ACTIVE',
+    role: 'STAFF',
+    departmentCode: 'PHONG_KINH_DOANH',
+    entity: 'MIG',
+  });
+  await writeProfile('usr-stale', {
+    email: 'owned@mig.com.vn',
+    status: 'LOCKED',
+    role: 'STAFF',
+    departmentCode: 'PHONG_KINH_DOANH',
+    entity: 'MIG',
+  });
+  await new Promise((resolve) => setTimeout(resolve, 1200));
+  assert.equal((await auth.getUser('owned-uid')).disabled, true);
 
   await writeProfile('usr-missing-auth', {
     email: 'nobody.auth@mig.com.vn',
