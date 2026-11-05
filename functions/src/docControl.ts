@@ -60,9 +60,7 @@ export function addMonthsIso(isoDate: string, months: number): string {
 }
 
 export function isBoardActor(actor: ActorInput): boolean {
-  return actor.adminClaim ||
-    actor.tokenRole === 'SUPREME_ADMIN' ||
-    actor.role === 'SUPREME_ADMIN' ||
+  return actor.role === 'SUPREME_ADMIN' ||
     actor.departmentCode === 'BAN_TONG_GIAM_DOC';
 }
 
@@ -75,7 +73,7 @@ export function actorGate(actor: ActorInput): DocFail | null {
   if (status !== '' && status !== 'ACTIVE') {
     return deny('permission-denied', 'Tài khoản đang bị khóa hoặc chưa được kích hoạt.');
   }
-  if (!actor.role && !actor.adminClaim && actor.tokenRole !== 'SUPREME_ADMIN') {
+  if (!actor.profileId || !actor.role) {
     return deny('permission-denied', 'Hồ sơ chưa có vai trò.');
   }
   return null;
@@ -227,6 +225,8 @@ export function decideSubmit(input: SubmitInput): { ok: true; directTrial: boole
 }
 
 export interface ApprovalInput extends ActorInput {
+  recordEntity: string;
+  revisionStatus: DocRevStatus;
   approvalExists: boolean;
   approvalStatus: string;
   approverUids: string[];
@@ -245,6 +245,11 @@ export function decideApproval(input: ApprovalInput): { ok: true } | DocFail {
   const gate = actorGate(input);
   if (gate) return gate;
   if (!input.approvalExists || !input.revisionExists) return deny('not-found', 'Không thấy phiếu duyệt.');
+  if (!entityCovers(input, input.recordEntity)) return deny('permission-denied', 'Không duyệt tài liệu của pháp nhân khác.');
+  if ((input.targetStatus === 'TRIAL' && input.revisionStatus !== 'DRAFT') ||
+      (input.targetStatus === 'RELEASED' && !['DRAFT', 'TRIAL'].includes(input.revisionStatus))) {
+    return deny('failed-precondition', 'Phiên bản không còn ở trạng thái được phép duyệt.');
+  }
   if (input.approvalStatus !== 'Chờ phê duyệt' || input.approvalState !== 'PENDING') {
     return deny('failed-precondition', 'Phiếu này không còn chờ duyệt.');
   }

@@ -15,6 +15,8 @@ import {
   decideObsolete,
   decideSubmit,
   hoChiMinhToday,
+  isBoardActor,
+  isGroupApprover,
   planActivation,
   type ActivationRevision,
   type ActorInput,
@@ -85,7 +87,7 @@ function actorFromDoc(uid: string, email: string, token: Record<string, unknown>
   return {
     signedIn: true,
     emailVerified: token.email_verified === true,
-    lockedClaim: token.locked === true,
+    lockedClaim: token.locked === true || token.passwordResetRequired === true || data.authPasswordResetRequired === true,
     uid,
     profileId: snap?.exists ? snap.id : '',
     profileStatus: snap?.exists ? text(data.status) || '' : null,
@@ -100,13 +102,13 @@ function actorFromDoc(uid: string, email: string, token: Record<string, unknown>
   };
 }
 
-async function resolveActor(uid: string, email: string, token: Record<string, unknown>): Promise<StaffActor> {
-  const read = async (id: string) => db().collection('erp_users').doc(id).get();
+async function resolveActor(uid: string, email: string, token: Record<string, unknown>, tx?: Transaction): Promise<StaffActor> {
+  const read = async (id: string) => { const ref = db().collection('erp_users').doc(id); return tx ? tx.get(ref) : ref.get(); };
   const uidSnap = await read(uid);
-  const uidKind = uidSnap.exists ? text(uidSnap.get('accountKind')) : '';
-  if (uidSnap.exists && uidKind !== 'CUSTOMER') return actorFromDoc(uid, email, token, uidSnap);
+  if (uidSnap.exists) return actorFromDoc(uid, email, token, uidSnap);
   if (!email.includes('@')) return actorFromDoc(uid, email, token, uidSnap.exists ? uidSnap : null);
-  const index = await db().collection('erp_user_by_email').doc(email).get();
+  const indexRef = db().collection('erp_user_by_email').doc(email);
+  const index = tx ? await tx.get(indexRef) : await indexRef.get();
   const profileId = index.exists ? text(index.get('profileId')) : '';
   if (!profileId || profileId === uid) return actorFromDoc(uid, email, token, uidSnap.exists ? uidSnap : null);
   const linked = await read(profileId);
@@ -114,6 +116,7 @@ async function resolveActor(uid: string, email: string, token: Record<string, un
 }
 
 function assertFresh(before: StaffActor, after: StaffActor, disabled: boolean) {
+  if (!after.profileId || !after.role) throw new HttpsError('permission-denied', 'Cần hồ sơ MIG đang hoạt động.');
   if (disabled || after.lockedClaim) throw new HttpsError('permission-denied', 'Tài khoản đang bị khóa.');
   if (after.accountKind === 'CUSTOMER') throw new HttpsError('permission-denied', 'Tài khoản khách không dùng phân hệ này.');
   const status = after.profileStatus ?? '';
@@ -246,7 +249,7 @@ export const grantDocFile = onCall({
   const token = request.auth.token as Record<string, unknown>;
   const email = String(token.email || '').trim().toLowerCase();
   const revisionId = text(request.data?.revisionId);
-  const mode = request.data?.mode === 'read' ? 'read' : 'upload';
+  const mode: 'read' | 'upload' = request.data?.mode === 'read' ? 'read' : 'upload';
   const files = asFiles(request.data?.files);
   const actor = await resolveActor(uid, email, token);
   const revSnap = /^doc-(mig|mvn|msg)-/.test(revisionId)
@@ -258,7 +261,7 @@ export const grantDocFile = onCall({
   const settingsSnap = entity ? await db().collection('erp_settings').doc(`doc-control-${entity}`).get() : null;
   const settings = readSettings(settingsSnap);
   const group = revSnap?.exists ? text(revSnap.get('folderGroup')) : '';
-  const decision = decideDocFileGrant({
+  const decisionInput = {
     signedIn: true,
     emailVerified: actor.emailVerified,
     uid,
@@ -290,15 +293,18 @@ export const grantDocFile = onCall({
     settingsExists: settings.exists,
     files,
     nowMs: Date.now(),
-  });
+  };
+  let decision = decideDocFileGrant(decisionInput);
   if (!decision.ok) throw new HttpsError(decision.code, decision.message);
   const user = await getAuth().getUser(uid);
   const fresh = await resolveActor(uid, email, token);
-  assertFresh(actor, fresh, user.disabled);
+  assertFresh(actor, fresh, user.disabled || user.customClaims?.passwordResetRequired === true);
   const freshRev = await db().collection('erp_doc_revisions').doc(revisionId).get();
   if (!freshRev.exists || text(freshRev.get('status')) !== text(revSnap?.get('status')) || text(freshRev.get('approvalState')) !== text(revSnap?.get('approvalState'))) {
     throw new HttpsError('failed-precondition', 'Phiên bản vừa đổi trạng thái. Hãy thử lại.');
   }
+  decision = decideDocFileGrant({ ...decisionInput, ...fresh, nowMs: Date.now() });
+  if (!decision.ok) throw new HttpsError(decision.code, decision.message);
   const scope = docGrantScope(entity, docId, revisionId);
   const previous = (user.customClaims || {}) as Record<string, unknown>;
   const nextClaims = mode === 'read'
@@ -348,11 +354,13 @@ export const submitDocRevision = onCall({
   const actor = await resolveActor(uid, email, token);
   const freshUser = await getAuth().getUser(uid);
   const fresh = await resolveActor(uid, email, token);
-  assertFresh(actor, fresh, freshUser.disabled);
+  assertFresh(actor, fresh, freshUser.disabled || freshUser.customClaims?.passwordResetRequired === true);
   const today = hoChiMinhToday();
   const effectiveFromInput = text(request.data?.effectiveFrom);
 
   const result = await db().runTransaction(async (tx) => {
+    const fresh = await resolveActor(uid, email, token, tx);
+    assertFresh(actor, fresh, freshUser.disabled || freshUser.customClaims?.passwordResetRequired === true);
     const revRef = db().collection('erp_doc_revisions').doc(revisionId);
     const revSnap = await tx.get(revRef);
     if (!revSnap.exists) fail({ ok: false, code: 'not-found', message: 'Không thấy phiên bản.' });
@@ -530,10 +538,12 @@ export const decideDocApproval = onCall({
   const actor = await resolveActor(uid, email, token);
   const freshUser = await getAuth().getUser(uid);
   const fresh = await resolveActor(uid, email, token);
-  assertFresh(actor, fresh, freshUser.disabled);
+  assertFresh(actor, fresh, freshUser.disabled || freshUser.customClaims?.passwordResetRequired === true);
   const today = hoChiMinhToday();
 
   return db().runTransaction(async (tx) => {
+    const fresh = await resolveActor(uid, email, token, tx);
+    assertFresh(actor, fresh, freshUser.disabled || freshUser.customClaims?.passwordResetRequired === true);
     const approvalRef = db().collection('erp_approvals').doc(approvalId);
     const approvalSnap = await tx.get(approvalRef);
     const revisionId = approvalSnap.exists ? text(approvalSnap.get('sourceId')) : '';
@@ -546,7 +556,25 @@ export const decideDocApproval = onCall({
     const siblingsSnap = entity && docId
       ? await tx.get(db().collection('erp_doc_revisions').where('entity', '==', entity).where('docId', '==', docId))
       : null;
+    // Bind every decision to the server-issued ticket stored on this exact revision.
+    const expectedId = revSnap?.exists ? text(revSnap.get('approvalId')) : '';
+    if (!approvalSnap.exists || !revSnap?.exists ||
+        approvalId !== expectedId ||
+        approvalSnap.get('id') !== approvalId ||
+        approvalSnap.get('sourceType') !== 'erp_doc_revisions' ||
+        approvalSnap.get('kind') !== 'DOC_REVISION' ||
+        approvalSnap.get('moduleCode') !== MODULE ||
+        approvalSnap.get('entity') !== entity ||
+        approvalSnap.get('targetStatus') !== revSnap.get('targetStatus') ||
+        approvalSnap.get('folderGroup') !== revSnap.get('folderGroup') ||
+        !regSnap?.exists || regSnap.get('entity') !== entity || regSnap.get('archived') === true) {
+      throw new HttpsError('failed-precondition', 'Phiếu duyệt không khớp phiên bản do máy chủ phát hành.');
+    }
+    const approvalSettings = readSettings(settingsSnap);
+    const group = text(revSnap.get('folderGroup'));
     const decision = decideApproval({
+      recordEntity: entity,
+      revisionStatus: text(revSnap.get('status')) as 'DRAFT' | 'TRIAL' | 'RELEASED' | 'OBSOLETE',
       ...fresh,
       approvalExists: approvalSnap.exists,
       approvalStatus: approvalSnap.exists ? text(approvalSnap.get('status')) : '',
@@ -561,6 +589,10 @@ export const decideDocApproval = onCall({
       reason,
     });
     if (!decision.ok || !revSnap?.exists) fail(decision.ok ? { ok: false, code: 'not-found', message: 'Không thấy phiên bản.' } : decision);
+    if (!isBoardActor(fresh) && (!approvalSettings.exists ||
+        !isGroupApprover(fresh, approvalSettings.approverProfileIds[group] || [], approvalSettings.approverDeptHeads[group] || []))) {
+      throw new HttpsError('permission-denied', 'Quyền duyệt đã bị thu hồi hoặc không được cấu hình.');
+    }
     const now = new Date().toISOString();
     const code = text(revSnap.get('code'));
     const target = text(revSnap.get('targetStatus'));
@@ -659,9 +691,11 @@ export const obsoleteDocRevision = onCall({
   const actor = await resolveActor(uid, email, token);
   const freshUser = await getAuth().getUser(uid);
   const fresh = await resolveActor(uid, email, token);
-  assertFresh(actor, fresh, freshUser.disabled);
+  assertFresh(actor, fresh, freshUser.disabled || freshUser.customClaims?.passwordResetRequired === true);
 
   return db().runTransaction(async (tx) => {
+    const fresh = await resolveActor(uid, email, token, tx);
+    assertFresh(actor, fresh, freshUser.disabled || freshUser.customClaims?.passwordResetRequired === true);
     const revRef = db().collection('erp_doc_revisions').doc(revisionId);
     const revSnap = await tx.get(revRef);
     const entity = revSnap.exists ? text(revSnap.get('entity')) : '';
@@ -684,8 +718,20 @@ export const obsoleteDocRevision = onCall({
     const siblingsSnap = await tx.get(db().collection('erp_doc_revisions').where('entity', '==', entity).where('docId', '==', docId));
     const regRef = db().collection('erp_doc_register').doc(docId);
     const regSnap = await tx.get(regRef);
+    const pendingApprovalId = text(revSnap.get('approvalId'));
+    const pendingApprovalRef = pendingApprovalId ? db().collection('erp_approvals').doc(pendingApprovalId) : null;
+    const pendingApproval = pendingApprovalRef ? await tx.get(pendingApprovalRef) : null;
+    if (pendingApproval?.exists && pendingApproval.get('sourceId') === revisionId &&
+        pendingApproval.get('kind') === 'DOC_REVISION' && pendingApproval.get('status') === 'Chờ phê duyệt') {
+      tx.update(pendingApprovalRef!, {
+        status: 'Từ chối', rejectReason: 'Phiên bản đã bị thu hồi.',
+        decisionComment: 'Hủy phiếu do phiên bản đã bị thu hồi.', cancelledAt: now, cancelledByUid: uid, updatedAt: now,
+      });
+    }
     tx.update(revRef, {
       status: 'OBSOLETE',
+      approvalState: 'REJECTED',
+      targetStatus: '',
       obsoletedAt: now,
       obsoleteReason: reason,
       updatedAt: now,
