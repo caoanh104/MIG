@@ -148,6 +148,23 @@ service cloud.firestore {
         profile.get('accountKind', 'STAFF') != 'CUSTOMER';
     }
 
+    // Finance/Kho/Payments MUST NOT inherit a project-wide Firebase Auth admin
+    // token or a stale /admins/{uid} entry from another application. Admin
+    // requires a current canonical MIG UID profile (not email-only binding).
+    // No global isAdmin() changes: unrelated collections retain old policies.
+    function subsystemCanonicalAdmin() {
+      let tokenAdmin = isSignedIn() && emailIsVerified() &&
+        (request.auth.token.get('admin', false) == true ||
+          request.auth.token.get('role', '') == 'SUPREME_ADMIN');
+      let path = /databases/$(database)/documents/erp_users/$(request.auth.uid);
+      let uidHit = tokenAdmin && exists(path);
+      let profile = uidHit ? get(path).data : {};
+      return uidHit && subsystemActiveStaff(profile) &&
+        profile.get('role', '') == 'SUPREME_ADMIN' &&
+        profile.get('email', '') is string &&
+        profile.get('email', '').lower() == normalizedAuthEmail();
+    }
+
     function hasSubsystemReadGrant(profile, code) {
       let accepted = code == 'KD08'
         ? ['KD08', '05_BAO_GIA_HOP_DONG'] : [code];
@@ -161,14 +178,14 @@ service cloud.firestore {
     }
 
     function subsystemCanRead(code) {
-      let admin = isAdmin();
+      let admin = subsystemCanonicalAdmin();
       let profile = admin ? {} : subsystemActor();
       return admin || (subsystemActiveStaff(profile) &&
         hasSubsystemReadGrant(profile, code));
     }
 
     function subsystemCanReadDoc(data, code) {
-      let admin = isAdmin();
+      let admin = subsystemCanonicalAdmin();
       let profile = admin ? {} : subsystemActor();
       return admin || (subsystemActiveStaff(profile) &&
         profileSees(profile, data) && hasSubsystemReadGrant(profile, code));
@@ -181,7 +198,7 @@ service cloud.firestore {
     // email index exists+get (2), linked profile index+profile get (2) = 6;
     // no second admin/entity lookup is needed on UPDATE; maximum 6 for legacy.
     function inventoryWriteAllowed(data, updating) {
-      let admin = isAdmin();
+      let admin = subsystemCanonicalAdmin();
       let actor = admin ? {} : subsystemActor();
       let scoped = admin || (subsystemActiveStaff(actor) &&
         profileSees(actor, data) && inventoryProfile(actor));
@@ -191,7 +208,7 @@ service cloud.firestore {
     }
 
     function financeLedgerCreateAllowed(data) {
-      let admin = isAdmin();
+      let admin = subsystemCanonicalAdmin();
       let actor = admin ? {} : subsystemActor();
       let scoped = admin || (subsystemActiveStaff(actor) && profileSees(actor, data));
       let writer = admin ||
@@ -204,7 +221,7 @@ service cloud.firestore {
     }
 
     function financeLedgerUpdateAllowed(data) {
-      let admin = isAdmin();
+      let admin = subsystemCanonicalAdmin();
       let actor = admin ? {} : subsystemActor();
       let scoped = admin || (subsystemActiveStaff(actor) && profileSees(actor, data));
       let amountLocked = incoming().get('amount', 0) == existing().get('amount', 0);
@@ -829,7 +846,7 @@ service cloud.firestore {
     }
 
     function paymentCreateAllowed(data) {
-      let admin = isAdmin();
+      let admin = subsystemCanonicalAdmin();
       let actor = admin ? {} : subsystemActor();
       // actor={} for unknown or unverified UIDs; profileIsActive({}) alone
       // would be a false-positive because absent status defaults to ACTIVE.
@@ -863,7 +880,7 @@ service cloud.firestore {
     }
 
     function paymentUpdateAllowed(data) {
-      let admin = isAdmin();
+      let admin = subsystemCanonicalAdmin();
       let actor = admin ? {} : subsystemActor();
       let scoped = admin || (
         emailIsVerified() && subsystemActiveStaff(actor) &&
@@ -1733,7 +1750,7 @@ service cloud.firestore {
       allow update: if paymentUpdateAllowed(existing()) && hasValidId(docId) && idUnchanged() &&
         isValidBoundedString('receiptCode', 64) &&
         isValidNonNegNumber('amount');
-      allow delete: if isAdmin();
+      allow delete: if subsystemCanonicalAdmin();
     }
 
     // Collection: erp_assets (No public get; QR verification served via erp_signing_tokens)
@@ -1969,7 +1986,7 @@ service cloud.firestore {
         isValidBoundedString('name', 300) &&
         isValidNonNegNumber('stockQty') &&
         isValidNonNegNumber('unitPrice');
-      allow delete: if isAdmin();
+      allow delete: if subsystemCanonicalAdmin();
     }
 
     // Collection: erp_warranty_tickets
@@ -2000,7 +2017,7 @@ service cloud.firestore {
         isValidNonNegNumber('amount');
       allow update: if financeLedgerUpdateAllowed(existing()) && hasValidId(docId) && idUnchanged() &&
         isValidNonNegNumber('amount');
-      allow delete: if isAdmin();
+      allow delete: if subsystemCanonicalAdmin();
     }
 
     // Collection: erp_approvals (staff submit; only approvers change the decision)
