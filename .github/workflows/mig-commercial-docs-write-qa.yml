@@ -1,0 +1,88 @@
+name: MIG P0 commercial annex acceptance liquidation WRITE shared Auth QA
+on:
+  pull_request:
+    paths:
+      - 'firestore.rules'
+      - 'docs/qa/tests/mig-commercial-docs-write-qa.test.ts'
+      - 'docs/qa/commercial-docs-write-qa.md'
+      - '.github/workflows/mig-commercial-docs-write-qa.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  commercial-docs-write:
+    name: Direct SDK CREATE UPDATE DELETE matrix on demo Firestore Emulator
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.4'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Frozen dependencies
+        run: bun install --frozen-lockfile
+      - name: RED/green SDK probes; synthetic Emulator only
+        shell: bash
+        env:
+          CI: 'true'
+        run: |
+          set -o pipefail
+          bunx firebase emulators:exec --only firestore --project demo-mig-rules "bunx tsx docs/qa/tests/mig-commercial-docs-write-qa.test.ts" 2>&1 | tee qa-commercial-docs-write.log
+      - name: Preserve logs and JSON
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mig-commercial-docs-write
+          path: |
+            qa-commercial-docs-write.log
+            qa-test-results/mig-commercial-docs-write-qa.json
+          if-no-files-found: warn
+  full-regression:
+    needs: commercial-docs-write
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.4'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Frozen dependencies
+        run: |
+          bun install --frozen-lockfile
+          npm --prefix functions ci
+      - name: Build frontend and functions
+        run: |
+          bun run lint
+          bun run build
+          npm --prefix functions run build
+      - name: Firestore/Storage/Auth regression
+        shell: bash
+        env:
+          CI: 'true'
+        run: |
+          set -o pipefail
+          bun run test:rules 2>&1 | tee qa-commercial-docs-write-rules.log
+          bun run test:grant 2>&1 | tee qa-commercial-docs-write-grant.log
+      - name: Preserve regression logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mig-commercial-docs-write-full
+          path: |
+            qa-commercial-docs-write-rules.log
+            qa-commercial-docs-write-grant.log
+          if-no-files-found: warn
