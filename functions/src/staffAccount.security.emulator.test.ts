@@ -51,6 +51,30 @@ async function main(){
  await check('Positive new credential works','ALLOW',()=>signIn(staff,next));
  const final=await auth.getUser(staff);
  await check('Positive rotation flag clears after credential mutation','ALLOW',async()=>final.customClaims?.passwordResetRequired===false);
+
+ const createdEmail='auth-created@qa.invalid';
+ try{await auth.deleteUser((await auth.getUserByEmail(createdEmail)).uid);}catch{}
+ let created=await call('manageStaffAccount',await token(admin),{action:'create',email:createdEmail,fullName:'Nhân sự Emulator',role:'STAFF',departmentCode:'PHONG_KINH_DOANH',entity:'MVN'});
+ await check('Positive create binds UID and protected reset profile','ALLOW',async()=>{
+  const uid=String(created.result?.uid??'');if(!uid)return false;
+  const user=await auth.getUser(uid),profile=await db.collection('erp_users').doc(uid).get();
+  return user.customClaims?.app==='mig'&&profile.get('id')===uid&&profile.get('authPasswordResetRequired')===true;
+ });
+ await check('Positive admin disables bound MIG account','ALLOW',async()=>{
+  const r=await call('manageStaffAccount',await token(admin),{action:'disable',email:createdEmail});
+  return !!r.result&&(await auth.getUserByEmail(createdEmail)).disabled;
+ });
+ await check('Positive admin enables bound MIG account','ALLOW',async()=>{
+  const r=await call('manageStaffAccount',await token(admin),{action:'enable',email:createdEmail});
+  return !!r.result&&!(await auth.getUserByEmail(createdEmail)).disabled;
+ });
+ await check('Foreign account deletion is refused','DENY',async()=>!!(await call('manageStaffAccount',await token(admin),{action:'delete',email:foreign+'@qa.invalid'})).result);
+ await check('Positive MIG deletion retains audit profile','ALLOW',async()=>{
+  const uid=String(created.result?.uid??'');
+  const r=await call('manageStaffAccount',await token(admin),{action:'delete',email:createdEmail});
+  let removed=false;try{await auth.getUser(uid);}catch(e){removed=(e as {code?:string}).code==='auth/user-not-found';}
+  return !!r.result&&removed&&(await db.collection('erp_users').doc(uid).get()).get('status')==='DELETED';
+ });
  const failed=results.filter(r=>r.expected!==r.actual).length;
  console.log('AUTH_SECURITY_SUMMARY|'+JSON.stringify({total:results.length,passed:results.length-failed,failed}));if(failed)process.exitCode=1;
 }

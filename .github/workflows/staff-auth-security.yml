@@ -33,3 +33,74 @@ jobs:
       - name: Full regression
         if: always()
         run: bun run test:rules && bun run test:grant
+
+  compatibility:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Combine pinned document security patch in disposable runner
+        env:
+          DOC_HEAD: '1f75a3676e362e9c4c07c98cdf98d6fc9baeba73'
+        run: |
+          git config user.name "MIG CI"
+          git config user.email "mig-ci@users.noreply.github.com"
+          git fetch --no-tags origin "$DOC_HEAD"
+          if ! git merge --no-commit --no-ff "$DOC_HEAD"; then
+            for conflict in $(git diff --name-only --diff-filter=U); do
+              case "$conflict" in
+                functions/src/index.ts)
+                  git checkout --ours functions/src/index.ts
+                  echo "export { activateDueDocRevisions, decideDocApproval, grantDocFile, obsoleteDocRevision, submitDocRevision } from './docControlCallables';" >> functions/src/index.ts
+                  git add functions/src/index.ts
+                  ;;
+                package.json)
+                  git checkout --ours package.json
+                  python3 - <<'PY'
+          import json, subprocess
+          p = json.load(open('package.json'))
+          d = json.loads(subprocess.check_output(['git', 'show', 'FETCH_HEAD:package.json']))
+          assert {k:v for k,v in p.items() if k != 'scripts'} == {k:v for k,v in d.items() if k != 'scripts'}, 'Unexpected package dependency conflict'
+          r = p['scripts']['test:rules']
+          if 'functions/src/docControl.test.ts' not in r:
+              r = r.replace(' && firebase emulators:exec', ' && tsx functions/src/docControl.test.ts && tsx functions/src/docFileGrant.test.ts && tsx src/utils/docControl.test.ts && firebase emulators:exec', 1)
+          if 'tsx docControl.rules.test.ts' not in r:
+              r = r.replace('tsx orderFulfillment.rules.test.ts', 'tsx orderFulfillment.rules.test.ts && tsx docControl.rules.test.ts', 1)
+          p['scripts']['test:rules'] = r
+          g = p['scripts']['test:grant']
+          if 'functions/src/docControl.emulator.test.ts' not in g:
+              g = g.replace('tsx functions/src/accessSync.emulator.test.ts', 'tsx functions/src/accessSync.emulator.test.ts && tsx functions/src/docControl.emulator.test.ts', 1)
+          p['scripts']['test:grant'] = g
+          assert 'src/utils/pendingApprovals.test.ts' in r
+          open('package.json', 'w').write(json.dumps(p, ensure_ascii=False, indent=2) + '\n')
+          PY
+                  git add package.json
+                  ;;
+                *) echo "Unexpected conflict: $conflict"; exit 1 ;;
+              esac
+            done
+          fi
+          test -z "$(git diff --name-only --diff-filter=U)"
+          git diff --check
+          echo "Pinned document head: $DOC_HEAD"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.4'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: bun install --frozen-lockfile
+      - run: npm --prefix functions ci
+      - run: bun run lint && bun run build && npm --prefix functions run build
+      - name: Combined Rules security probes
+        run: bunx firebase emulators:exec --only firestore --project demo-mig-rules 'bunx tsx docs/qa/tests/staff-auth-security.rules.test.ts && bunx tsx docs/qa/tests/doc-control-security.rules.test.ts'
+      - name: Combined callable security probes
+        run: bunx firebase emulators:exec --only auth,firestore,functions --project demo-mig-rules 'bunx tsx functions/src/staffAccount.security.emulator.test.ts && bunx tsx functions/src/docControl.security.emulator.test.ts'
+      - name: Combined regression
+        run: bun run test:rules && bun run test:grant
