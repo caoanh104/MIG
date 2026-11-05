@@ -1796,10 +1796,29 @@ service cloud.firestore {
       allow delete: if subsystemCanonicalAdmin();
     }
 
+    // Acceptance-only proof: do not count on Rules caching to stay <=7.
+    // 2 exists + 2 get = 4 in the fully validated anonymous-signature path.
+    // Other signing collections retain their own independent guard.
+    function commercialAcceptancePartyAProof(docId) {
+      let secretPath = /databases/$(database)/documents/erp_signing_secrets/$(docId);
+      let proofPath = /databases/$(database)/documents/erp_party_a_proofs/$(docId);
+      let secretHit = exists(secretPath);
+      let proofHit = exists(proofPath);
+      let secret = secretHit ? get(secretPath).data : {};
+      let proof = proofHit ? get(proofPath).data : {};
+      return secretHit && proofHit &&
+        secret.get('status', '') == 'ACTIVE' &&
+        secret.get('token', '') is string &&
+        secret.get('token', '').size() >= 16 &&
+        proof.get('token', '') == secret.get('token', '') &&
+        proof.get('docId', '') == docId &&
+        proof.get('partyASignature', '') == incoming().partyASignature;
+    }
+
     // Collection: erp_acceptances
     function isValidAcceptancePartyAUpdate(docId) {
       return request.auth == null &&
-        hasMatchingPartyAProof(docId) &&
+        commercialAcceptancePartyAProof(docId) &&
         !('signToken' in incoming()) &&
         incoming().code == existing().code &&
         incoming().acceptedValue == existing().acceptedValue &&
