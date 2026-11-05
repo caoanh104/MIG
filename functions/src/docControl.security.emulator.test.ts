@@ -190,6 +190,16 @@ async function main(){
  await db.collection('erp_users').doc(author).update({authPasswordResetRequired:true});
  await probe('Pending reset author must not receive file grant','DENY',()=>callFn('grantDocFile',tokens[author],{revisionId:x.id,mode:'read'}));
  await db.collection('erp_users').doc(author).update({authPasswordResetRequired:false});
+ // Independent changed-email identity regression, additional to B1/B2/B3.
+ // The Auth UID is unchanged but verified email no longer matches the persisted profile.
+ x=await pending();
+ await auth.updateUser(approver,{email:'sec-approver-rebound@qa.invalid'});
+ const changedEmailToken=await idToken(approver);
+ const claims=await auth.verifyIdToken(changedEmailToken);
+ assert.equal(claims.email,'sec-approver-rebound@qa.invalid','Changed Auth email must be observed in real emulator ID token');
+ await probe('FA callable: re-bound Auth UID email cannot approve stale erp_users profile', 'DENY',
+   ()=>callFn('decideDocApproval',changedEmailToken,{approvalId:x.approvalId,decision:'approve'}));
+ await auth.updateUser(approver,{email:approver+'@qa.invalid'});
  const total=outcomes.length,failed=outcomes.filter(x=>x.actual!==x.expected).length;
  console.log('DOC_SECURITY_SUMMARY|'+JSON.stringify({total,passed:total-failed,failed}));
  if(failed)process.exitCode=1;
