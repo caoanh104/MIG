@@ -212,4 +212,14 @@ test('invalid calendar date fails closed', () => result(false, 'INVALID_TIME', {
   at: '2026-02-30T07:00:00Z'
 }));
 
+test('maker-checker fails closed when original preparer UID is absent', () => result(false, 'MAKER_CHECKER_CONFLICT', {
+  action: 'APPROVE',
+  resourceCreatedByUid: undefined,
+  roleAllowedActions: ['APPROVE'],
+  validatedSensitiveActions: ['APPROVE']
+}));
+test('malformed explicit DENY expiry must not fall back to inherited allow', () => result(false, 'MALFORMED_OVERRIDE', {
+  personalOverrides: [{ ...denyCrm, expiresAt: 'not-a-date' }]
+}));
+
 console.log('personalPermissionPolicy.test.ts: ' + total + '/' + total + ' PASS (pure domain only; NOT Firestore security/UAT)');
