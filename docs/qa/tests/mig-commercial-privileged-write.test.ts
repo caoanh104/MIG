@@ -4,7 +4,7 @@ import { initializeTestEnvironment } from '@firebase/rules-unit-testing';
 import { doc, setDoc, updateDoc } from 'firebase/firestore';
 
 type Collection = 'erp_quotes' | 'erp_contracts';
-type Action = 'sealCreate' | 'sealUpdate' | 'paidCreate' | 'paidUpdate' | 'partyAGood' | 'partyABad' | 'sealTransfer';
+type Action = 'sealCreate' | 'sealUpdate' | 'paidCreate' | 'paidUpdate' | 'partyAGood' | 'partyABad' | 'sealTransfer' | 'remainingExecuted' | 'paidAndSeal';
 type Outcome = 'ALLOW' | 'DENY' | 'ERROR';
 type Row = { id: string; collection: Collection; action: Action; actor: string; expected: 'ALLOW' | 'DENY'; actual?: Outcome; error?: string };
 const rows: Row[] = [];
@@ -74,6 +74,16 @@ async function main() {
         ['foreign', 'DENY'], ['lockedSigner', 'DENY']
       ] as Array<[string, 'ALLOW' | 'DENY']>) add('erp_contracts', a, actor, expected);
 
+    for (const [actor, expected] of [
+      ['salesStale', 'DENY'], ['finance', 'ALLOW'],
+      ['delegate', 'ALLOW'], ['legacyStale', 'DENY'],
+      ['legacyFinance', 'ALLOW'], ['admin', 'ALLOW']
+    ] as Array<[string, 'ALLOW' | 'DENY']>) add('erp_contracts', 'remainingExecuted', actor, expected);
+    for (const [actor, expected] of [
+      ['salesStale', 'DENY'], ['signer', 'DENY'],
+      ['finance', 'DENY'], ['admin', 'ALLOW']
+    ] as Array<[string, 'ALLOW' | 'DENY']>) add('erp_contracts', 'paidAndSeal', actor, expected);
+
     await env.withSecurityRulesDisabled(async ctx => {
       const db = ctx.firestore();
       const fixtures: Array<[string, string, Record<string, unknown>]> = [
@@ -98,7 +108,10 @@ async function main() {
         await setDoc(doc(db, 'erp_user_by_email', email), { email, profileId });
       for (const row of rows) {
         if (!['sealCreate', 'paidCreate'].includes(row.action))
-          await setDoc(doc(db, row.collection, row.id), base(row.collection, row.id));
+          await setDoc(doc(db, row.collection, row.id),
+            row.action === 'remainingExecuted'
+              ? { ...base(row.collection, row.id), status: 'SIGNED', partyBSignature: seal }
+              : base(row.collection, row.id));
         if (row.action === 'partyAGood' || row.action === 'partyABad') {
           const valid = row.action === 'partyAGood';
           await setDoc(doc(db, 'erp_signing_secrets', row.id),
@@ -123,6 +136,10 @@ async function main() {
           await setDoc(reference, { ...base('erp_contracts', row.id), paidAmount: 150 });
         else if (row.action === 'paidUpdate')
           await updateDoc(reference, { paidAmount: 150 });
+        else if (row.action === 'remainingExecuted')
+          await updateDoc(reference, { remainingAmount: 950 });
+        else if (row.action === 'paidAndSeal')
+          await updateDoc(reference, { paidAmount: 150, partyBSignature: seal });
         else
           await updateDoc(reference, { partyASignature: partyA, status: 'SIGNED', updatedAt: 'synthetic' });
       } catch (e) {
