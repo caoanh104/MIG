@@ -1710,14 +1710,14 @@ service cloud.firestore {
     match /erp_quotes/{docId} {
       allow get: if commercialVerifiedStaffSees(resource == null ? {} : resource.data);
       allow list: if commercialVerifiedStaffLists(resource.data);
-      allow create: if commercialQuoteContractWrite(incoming(), false, false) && hasValidId(docId) &&
+      allow create: if resource == null && commercialQuoteContractWrite(incoming(), false, false) && hasValidId(docId) &&
         !('signToken' in incoming()) &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('customerName', 300) &&
         isValidNonNegNumber('subtotal') &&
         isValidNonNegNumber('taxAmount') &&
         isValidNonNegNumber('totalAmount');
-      allow update: if hasValidId(docId) && idUnchanged() &&
+      allow update: if resource != null && hasValidId(docId) && idUnchanged() &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('customerName', 300) &&
         isValidNonNegNumber('subtotal') &&
@@ -1734,7 +1734,7 @@ service cloud.firestore {
         (resource != null && portalOwns(resource.data));
       allow list: if commercialVerifiedStaffLists(resource.data);
       allow list: if portalOwns(resource.data);
-      allow create: if commercialQuoteContractWrite(incoming(), false, true) && hasValidId(docId) &&
+      allow create: if resource == null && commercialQuoteContractWrite(incoming(), false, true) && hasValidId(docId) &&
         !('signToken' in incoming()) &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('customerName', 300) &&
@@ -1743,7 +1743,7 @@ service cloud.firestore {
         isValidNonNegNumber('totalValue') &&
         isValidNonNegNumber('paidAmount') &&
         isValidNonNegNumber('remainingAmount');
-      allow update: if hasValidId(docId) && idUnchanged() &&
+      allow update: if resource != null && hasValidId(docId) && idUnchanged() &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('customerName', 300) &&
         isValidNonNegNumber('subtotal') &&
