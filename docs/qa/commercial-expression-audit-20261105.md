@@ -57,3 +57,22 @@ The original **70/70** SDK decisions continue to pass, but the strict evaluator 
 
 **Next action / acceptance:** optimize the negative-authorization predicate(s) without authorizing stale token holders. Establish **0 evaluator errors and 0 expression ceiling** on both isolated negative cases AND all 70 cases at one Rules SHA; preserve every positive result, run the frozen full regression at the same final HEAD, and manually account for uncached `get()/exists() <=7`. A green SDK summary by itself does not unblock release. This diagnostic delta makes **0 additional Rules lookups**; rollback is to drop the new optional test filter and isolated CI job. No main/Production/IAM/rules release touched.
 
+
+
+## 06/11 ~01:4x ICT — three separate minimal optimizations rejected by strict Emulator evidence
+
+**Outcome: still blocked; NO Rules fix retained.** Independently downloaded [run #42084026433 diagnostic artifact](https://github.com/caoanh104/MIG/actions/runs/42084026433/artifacts/13441947729) and inspected its raw Emulator stderr, JSON RuleCoverage and `firestore-debug.log`. RuleCoverage reports ambiguous `undefined` values for both unevaluated/failed expressions: these aggregated counts alone cannot prove an authorization predicate's root cause. The isolated request logs remain the trustworthy reproduction.
+
+New, strictly scoped Rule changes on **our own Draft #78** (not on other agents' branches), each tested with the existing 70 direct-SDK probes, RuleCoverage and strict stderr gate:
+
+| Experimental commit | Hypothesis | GitHub Actions evidence | Decision |
+|---|---|---|---|
+| [`9f6f86d`](https://github.com/caoanh104/MIG/commit/9f6f86da8d8175e83bb1b72f259f6adea7b23dcb) | Evaluate `signatureOk/paymentOk` before costly entity/contract checks in `commercialQuoteContractWrite` | [#42086313362](https://github.com/caoanh104/MIG/actions/runs/42086313362): 70/70 SDK but **41 evaluator-error lines, 20 expression-limit lines**, strict FAIL | Rejected |
+| [`b5db50b`](https://github.com/caoanh104/MIG/commit/b5db50bf344f0b1c4de9e2260ec37b40a56dd4c3) | Drop logically redundant old-seal equality fallback after `diff().affectedKeys()` detects changed `partyBSignature` | [#42086626985](https://github.com/caoanh104/MIG/actions/runs/42086626985): 70/70 SDK but **41 evaluator-error lines, 20 expression-limit lines**, strict FAIL | Rejected |
+| [`a79f1bb`](https://github.com/caoanh104/MIG/commit/a79f1bbe8ee1d39c36da0b60e535d1f2ef5f7e19) | Evaluate quote/contract UPDATE authorization before pure schema validators | [#42087064334](https://github.com/caoanh104/MIG/actions/runs/42087064334): 70/70 SDK but **41 evaluator-error lines, 20 expression-limit lines**, strict FAIL | Rejected |
+
+All three experiments yielded the **same** aggregate strict error counts as the untouched baseline. These are **log-line counts**, not independent failing request counts. None is demonstrated to fix `cpw-001` or `cpw-030`. Do not report tests GREEN just because SDK decisions still match expectations. Full regression remains **SKIPPED** by the failed strict gate. The entire `firestore.rules` file was explicitly restored in [commit `2090dff`](https://github.com/caoanh104/MIG/commit/2090dff2eb020caf9610f9d0ee9a44517de622cd), with blob SHA exactly **`98642c0ec7bdf59315ad7a634cf6d48ceb7af8f4`** matching the #77 base.
+
+**Next root-cause scope, not a claim of progress yet:** test the `resource == null` vs `resource != null` distinction on synthetic CREATE/UPDATE to see whether the same failed WRITE evaluates both rule actions; separately isolate `subsystemActor`, `sealProfile`, `commercialQuoteContractWrite` and `contractValueLocked` with targeted single-case Rules probes and direct evaluator stderr, retaining the 70-case fail-closed gate. When a minimal patch demonstrably removes both independent errors, rerun all 70 cases, all strict logs and full regression on the **same final commit** before owner review.
+
+**Release gate unchanged:** unresolved P0 Rules evaluation errors including a 1,000-expression ceiling; full stacked compatibility and staging/owner approval outstanding. No production or shared Firebase services accessed. Rollback for the experiments is complete on the Draft branch itself; no production rollback exists or is warranted.
