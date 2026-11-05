@@ -1415,12 +1415,14 @@ service cloud.firestore {
     }
 
     // Collection: erp_user_by_email (email -> usr-* profile id)
-    // Only an admin claim / Admin SDK may write. Clients cannot retarget the index.
+    // Firebase Auth is shared across applications. Privileged client WRITE
+    // requires a currently verified, canonical MIG admin UID profile.
+    // Admin SDK remains server-side and bypasses these client rules.
     match /erp_user_by_email/{email} {
       allow get: if (!uidProfileInactive() && isAdmin()) ||
         (isSignedIn() && emailIsVerified() && authEmail() is string && normalizedAuthEmail() == email);
       allow list: if !uidProfileInactive() && isAdmin();
-      allow create, update: if isAdmin() &&
+      allow create, update: if subsystemCanonicalAdmin() &&
         email == email.lower() &&
         incoming().profileId is string &&
         incoming().profileId.size() >= 1 &&
@@ -1428,7 +1430,7 @@ service cloud.firestore {
         exists(/databases/$(database)/documents/erp_users/$(incoming().profileId)) &&
         get(/databases/$(database)/documents/erp_users/$(incoming().profileId)).data.email is string &&
         get(/databases/$(database)/documents/erp_users/$(incoming().profileId)).data.email.lower() == email;
-      allow delete: if isAdmin();
+      allow delete: if subsystemCanonicalAdmin();
     }
 
     // Collection: erp_signing_secrets (get by known doc id only; staff cannot list)
@@ -1511,6 +1513,9 @@ service cloud.firestore {
     }
 
     // Collection: erp_users (Strictly forbid plaintext 'password' and lock role/department/permissions to Admin)
+    // Shared Auth claims and legacy /admins membership alone cannot create a
+    // canonical MIG SUPREME_ADMIN profile: that would bypass all Gap3 guards.
+    // Preserve own non-privileged profile edits and password-reset acknowledgement.
     // Cùng pháp nhân hoặc entity ALL được đọc (picker). Pháp nhân khác: admin, BGĐ, hồ sơ entity ALL.
     // Hồ sơ thiếu entity được coi là MIG khi get. List một pháp nhân: where('entity','in',[pháp nhân,'ALL']).
     match /erp_users/{docId} {
@@ -1520,7 +1525,7 @@ service cloud.firestore {
         isCrossEntityReader() ||
         resource.data.entity in staffUserEntities()
       );
-      allow create: if isAdmin() && hasValidId(docId) &&
+      allow create: if subsystemCanonicalAdmin() && hasValidId(docId) &&
         !('password' in incoming()) &&
         isValidBoundedString('fullName', 200) &&
         isValidBoundedString('email', 200) &&
@@ -1532,9 +1537,9 @@ service cloud.firestore {
         isValidBoundedString('email', 200) &&
         isValidBoundedString('departmentCode', 64) &&
         isValidBoundedString('roleCode', 64) &&
-        (isAdmin() || isSelfUserProfileUpdate(docId));
+        (subsystemCanonicalAdmin() || isSelfUserProfileUpdate(docId));
       allow update: if clearsOwnMustChangePassword(docId);
-      allow delete: if isAdmin();
+      allow delete: if subsystemCanonicalAdmin();
     }
 
     // Khách cổng chỉ được ghi nhật ký đăng nhập của chính mình.
