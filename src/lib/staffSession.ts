@@ -1,13 +1,13 @@
 /**
  * Hồ sơ nhân sự sau khi Firebase Auth đã đăng nhập.
  *
- * PR #15 (quản trị tài khoản) dùng custom claim `passwordResetRequired` và
- * Cloud Function `clearPasswordReset`. Không có trường Firestore cùng nghĩa.
- * Trường ở đây là `mustChangePassword` để hai nhánh gộp được mà không ghi đè nhau.
+ * Forced rotation is completed server-side; the callable changes the credential
+ * before clearing protected profile/claim flags. Normal self-service remains Firebase Auth.
  */
-import { EmailAuthProvider, reauthenticateWithCredential, updatePassword } from 'firebase/auth';
+import { EmailAuthProvider, reauthenticateWithCredential, updatePassword, signInWithEmailAndPassword } from 'firebase/auth';
 import { doc, getDoc } from 'firebase/firestore';
-import { auth, db, updateErpDocumentFields } from './firebase';
+import { auth, db } from './firebase';
+import { clearPasswordResetFlag } from './staffAccounts';
 import {
   classifyStaffDocument,
   type StaffProfileResolution
@@ -109,6 +109,13 @@ export async function changeStaffPassword(
   } catch (error) {
     throw mapAuthError(error);
   }
+  const token = await user.getIdTokenResult();
+  const profile = await getDoc(doc(db, 'erp_users', profileId));
+  if (token.claims.passwordResetRequired === true || profile.get('authPasswordResetRequired') === true || profile.get('mustChangePassword') === true) {
+    await clearPasswordResetFlag(nextPassword);
+    await signInWithEmailAndPassword(auth, user.email!, nextPassword);
+    return;
+  }
   try {
     await updatePassword(user, nextPassword);
   } catch (error) {
@@ -122,5 +129,5 @@ export async function changeStaffPassword(
       throw mapAuthError(retryError);
     }
   }
-  await updateErpDocumentFields('erp_users', profileId, { mustChangePassword: false });
+  // Normal self-service change has no server reset flag to clear.
 }

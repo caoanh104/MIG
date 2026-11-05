@@ -123,7 +123,7 @@ export const grantSupportUpload = onCall({
 
   const user = await getAuth().getUser(uid);
   const freshStatus = await resolveProfileStatus(uid, email);
-  if (user.disabled || (profileStatus && !freshStatus) || (freshStatus && freshStatus !== 'ACTIVE')) {
+  if (user.customClaims?.passwordResetRequired === true || user.disabled || (profileStatus && !freshStatus) || (freshStatus && freshStatus !== 'ACTIVE')) {
     throw new HttpsError('permission-denied', 'Tài khoản đang bị khóa hoặc chưa được kích hoạt.');
   }
   await getAuth().setCustomUserClaims(
@@ -228,7 +228,7 @@ export const grantOrderUpload = onCall({
       null
     )
     : null;
-  if (user.disabled || (actor && !freshActor) || (freshStatus && freshStatus !== 'ACTIVE')) {
+  if (user.customClaims?.passwordResetRequired === true || user.disabled || (actor && !freshActor) || (freshStatus && freshStatus !== 'ACTIVE')) {
     throw new HttpsError('permission-denied', 'Tài khoản đang bị khóa hoặc chưa được kích hoạt.');
   }
   const previous = user.customClaims as Record<string, unknown> | undefined;

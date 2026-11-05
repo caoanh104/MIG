@@ -8,6 +8,7 @@ export interface CallerIdentity {
   migClaim: boolean;
   profileRole?: string;
   profileStatus?: string;
+  passwordResetRequired?: boolean;
 }
 
 export interface ExistingAuth {
@@ -24,23 +25,19 @@ const STAFF_ROLES = new Set(['SUPREME_ADMIN', 'DEPT_HEAD', 'STAFF']);
 
 export function isMigClaim(claims: Record<string, unknown> | undefined): boolean {
   if (!claims) return false;
-  return claims.migStaff === true || claims.app === 'mig';
+  return claims.migStaff === true && claims.app === 'mig';
 }
 
 export function callerIsMigAdmin(caller: CallerIdentity): boolean {
-  if (caller.profileStatus && caller.profileStatus !== 'ACTIVE') return false;
-  const isAdmin =
-    caller.adminClaim ||
-    caller.tokenRole === 'SUPREME_ADMIN' ||
-    caller.profileRole === 'SUPREME_ADMIN';
-  const belongsToMig = caller.migClaim || (!!caller.profileRole && STAFF_ROLES.has(caller.profileRole));
-  return isAdmin && belongsToMig && ADMIN_ROLES.has(caller.profileRole || caller.tokenRole || (caller.adminClaim ? 'SUPREME_ADMIN' : ''));
+  return caller.migClaim && caller.profileStatus === 'ACTIVE' &&
+    caller.passwordResetRequired !== true &&
+    caller.profileRole === 'SUPREME_ADMIN' && caller.tokenRole === 'SUPREME_ADMIN';
 }
 
 export function classifyAccount(existing: ExistingAuth): AccountClass {
   if (!existing.authExists) return 'absent';
   if (!existing.emailVerified) return 'foreign';
-  if (existing.migClaim || existing.hasStaffProfile) return 'mig';
+  if (existing.migClaim && existing.hasStaffProfile) return 'mig';
   return 'foreign';
 }
 
@@ -57,6 +54,7 @@ export function mutationGuard(input: {
   targetIsActiveAdmin: boolean;
   otherActiveAdminCount: number;
 }): string | null {
+  if (input.action === 'enable' && input.actorUid === input.targetUid) return 'Không thể tự mở khóa tài khoản.';
   if (input.action !== 'disable' && input.action !== 'delete') return null;
   if (input.actorUid && input.targetUid && input.actorUid === input.targetUid) {
     return input.action === 'delete'

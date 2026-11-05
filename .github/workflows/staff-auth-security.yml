@@ -24,6 +24,8 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: npm --prefix functions ci
       - run: bun run lint && bun run build && npm --prefix functions run build
+      - name: Forced-password direct Rules probes
+        run: bunx firebase emulators:exec --only firestore --project demo-mig-rules 'bunx tsx docs/qa/tests/staff-auth-security.rules.test.ts'
       - name: Shared Auth and password rotation probes
         run: bunx firebase emulators:exec --only auth,firestore,functions --project demo-mig-rules 'bunx tsx functions/src/staffAccount.security.emulator.test.ts'
       - name: Full regression
