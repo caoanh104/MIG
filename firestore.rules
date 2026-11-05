@@ -138,6 +138,16 @@ service cloud.firestore {
         : (emailHit ? linkedProfile() : {});
     }
 
+    // Gap3: accountKind is a hard internal/portal trust boundary. A CUSTOMER
+    // may retain old department/customSubsystems/financeDuty metadata, but
+    // those fields must never reclassify it as an internal employee.
+    // Pure profile checks only: zero additional get()/exists() lookups.
+    function subsystemActiveStaff(profile) {
+      return profile.keys().size() > 0 &&
+        profileIsActive(profile) &&
+        profile.get('accountKind', 'STAFF') != 'CUSTOMER';
+    }
+
     function hasSubsystemReadGrant(profile, code) {
       let accepted = code == 'KD08'
         ? ['KD08', '05_BAO_GIA_HOP_DONG'] : [code];
@@ -153,14 +163,14 @@ service cloud.firestore {
     function subsystemCanRead(code) {
       let admin = isAdmin();
       let profile = admin ? {} : subsystemActor();
-      return admin || (profileIsActive(profile) &&
+      return admin || (subsystemActiveStaff(profile) &&
         hasSubsystemReadGrant(profile, code));
     }
 
     function subsystemCanReadDoc(data, code) {
       let admin = isAdmin();
       let profile = admin ? {} : subsystemActor();
-      return admin || (profileIsActive(profile) &&
+      return admin || (subsystemActiveStaff(profile) &&
         profileSees(profile, data) && hasSubsystemReadGrant(profile, code));
     }
 
@@ -173,7 +183,7 @@ service cloud.firestore {
     function inventoryWriteAllowed(data, updating) {
       let admin = isAdmin();
       let actor = admin ? {} : subsystemActor();
-      let scoped = admin || (profileIsActive(actor) &&
+      let scoped = admin || (subsystemActiveStaff(actor) &&
         profileSees(actor, data) && inventoryProfile(actor));
       // Preserve the admin entity-transfer exception without a second isAdmin() lookup.
       return scoped && (!updating || admin ||
@@ -183,7 +193,7 @@ service cloud.firestore {
     function financeLedgerCreateAllowed(data) {
       let admin = isAdmin();
       let actor = admin ? {} : subsystemActor();
-      let scoped = admin || (profileIsActive(actor) && profileSees(actor, data));
+      let scoped = admin || (subsystemActiveStaff(actor) && profileSees(actor, data));
       let writer = admin ||
         actor.get('departmentCode', '') in ['PHONG_TAI_CHINH_KE_TOAN', 'BAN_TONG_GIAM_DOC'];
       let cashier = admin || cashProfile(actor);
@@ -196,7 +206,7 @@ service cloud.firestore {
     function financeLedgerUpdateAllowed(data) {
       let admin = isAdmin();
       let actor = admin ? {} : subsystemActor();
-      let scoped = admin || (profileIsActive(actor) && profileSees(actor, data));
+      let scoped = admin || (subsystemActiveStaff(actor) && profileSees(actor, data));
       let amountLocked = incoming().get('amount', 0) == existing().get('amount', 0);
       let statusLocked = incoming().get('status', '') == existing().get('status', '');
       // Re-use the admin result; calling entityUnchanged() here would
@@ -824,8 +834,7 @@ service cloud.firestore {
       // actor={} for unknown or unverified UIDs; profileIsActive({}) alone
       // would be a false-positive because absent status defaults to ACTIVE.
       let scoped = admin || (
-        emailIsVerified() && actor.keys().size() > 0 &&
-        profileIsActive(actor) &&
+        emailIsVerified() && subsystemActiveStaff(actor) &&
         // Shared entity ALL is a read visibility marker, never a non-admin
         // writable payment ledger. Only MIG/MVN/MSG are payment owners.
         data.get('entity', 'MIG') in ['MIG', 'MVN', 'MSG'] &&
@@ -857,8 +866,7 @@ service cloud.firestore {
       let admin = isAdmin();
       let actor = admin ? {} : subsystemActor();
       let scoped = admin || (
-        emailIsVerified() && actor.keys().size() > 0 &&
-        profileIsActive(actor) &&
+        emailIsVerified() && subsystemActiveStaff(actor) &&
         // Shared entity ALL is a read visibility marker, never a non-admin
         // writable payment ledger. Only MIG/MVN/MSG are payment owners.
         data.get('entity', 'MIG') in ['MIG', 'MVN', 'MSG'] &&
