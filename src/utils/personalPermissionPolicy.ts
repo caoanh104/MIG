@@ -142,17 +142,22 @@ export function resolvePersonalPermission(input: PersonalPermissionCheck): Perso
     return DENY('SENSITIVE_BUSINESS_CONTROL', 'HARD_DENY');
   }
   if (MAKER_CHECKER.includes(action) &&
-      actor.uid === input.resourceCreatedByUid) {
+      (!input.resourceCreatedByUid || actor.uid === input.resourceCreatedByUid)) {
+    // Missing initiator provenance must never mean "safe to self-approve".
     return DENY('MAKER_CHECKER_CONFLICT', 'HARD_DENY');
   }
 
-  const applicable = input.personalOverrides.filter(rule =>
+  const matching = input.personalOverrides.filter(rule =>
     rule.targetUid === actor.uid &&
     rule.moduleCode === moduleCode &&
     rule.action === action &&
-    rule.state !== 'INHERIT' &&
-    activeAt(rule, at)
+    rule.state !== 'INHERIT'
   );
+  // Do not silently ignore a malformed deny/expiry and fall back to a grant.
+  if (matching.some(rule => rule.expiresAt !== undefined && utc(rule.expiresAt) === null)) {
+    return DENY('MALFORMED_OVERRIDE', 'HARD_DENY');
+  }
+  const applicable = matching.filter(rule => activeAt(rule, at));
 
   // An explicit DENY takes precedence over inherited and personal ALLOW.
   if (applicable.some(rule => rule.state === 'DENY')) {
