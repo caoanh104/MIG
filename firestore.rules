@@ -1703,7 +1703,7 @@ service cloud.firestore {
     match /erp_quotes/{docId} {
       allow get: if commercialVerifiedStaffSees(resource == null ? {} : resource.data);
       allow list: if commercialVerifiedStaffLists(resource.data);
-      allow create: if isInternalStaff() && staffCanReadDoc(incoming()) && hasValidId(docId) &&
+      allow create: if commercialDocumentWrite(incoming(), false) && hasValidId(docId) &&
         !('signToken' in incoming()) &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('customerName', 300) &&
@@ -1717,7 +1717,7 @@ service cloud.firestore {
         isValidNonNegNumber('subtotal') &&
         isValidNonNegNumber('taxAmount') &&
         isValidNonNegNumber('totalAmount') &&
-        ((isInternalStaff() && !('signToken' in incoming()) && isPartyBSignatureAllowedOnUpdate()) ||
+        ((commercialDocumentWrite(existing(), true) && !('signToken' in incoming()) && isPartyBSignatureAllowedOnUpdate()) ||
          (isValidExternalPartyASignUpdate(docId) && incoming().totalAmount == existing().totalAmount));
       allow delete: if subsystemCanonicalAdmin();
     }
@@ -1728,7 +1728,7 @@ service cloud.firestore {
         (resource != null && portalOwns(resource.data));
       allow list: if commercialVerifiedStaffLists(resource.data);
       allow list: if portalOwns(resource.data);
-      allow create: if isInternalStaff() && staffCanReadDoc(incoming()) && hasValidId(docId) &&
+      allow create: if commercialDocumentWrite(incoming(), false) && hasValidId(docId) &&
         !('signToken' in incoming()) &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('customerName', 300) &&
@@ -1747,7 +1747,7 @@ service cloud.firestore {
         isValidNonNegNumber('totalValue') &&
         isValidNonNegNumber('paidAmount') &&
         isValidNonNegNumber('remainingAmount') &&
-        ((isInternalStaff() &&
+        ((commercialDocumentWrite(existing(), true) &&
           contractValueLocked() &&
           !('signToken' in incoming()) &&
           isPartyBSignatureAllowedOnUpdate() &&
