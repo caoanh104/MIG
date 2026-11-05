@@ -5,6 +5,7 @@ on:
     paths:
       - 'firestore.rules'
       - 'docs/qa/tests/mig-commercial-read-shared-auth.test.ts'
+      - 'docs/qa/tests/mig125-firestore-audit.test.ts'
       - 'docs/qa/commercial-read-shared-auth.md'
       - '.github/workflows/mig-commercial-read-shared-auth.yml'
   workflow_dispatch:
