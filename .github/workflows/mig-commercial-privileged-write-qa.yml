@@ -35,6 +35,19 @@ jobs:
         run: |
           set -o pipefail
           bunx firebase emulators:exec --only firestore --project demo-mig-rules "bunx tsx docs/qa/tests/mig-commercial-privileged-write.test.ts" 2>&1 | tee qa-cpw.log
+      - name: Reject Firestore Rules evaluator errors (not just SDK denial)
+        if: always()
+        shell: bash
+        run: |
+          # Permission-denied is not a reliable oracle when the Rules evaluator
+          # throws; treat evaluator errors and expression ceiling as failures.
+          test -f qa-cpw.log || { echo "::error::Missing Firestore Emulator log"; exit 1; }
+          if grep -nE 'evaluation error at|maximum of 1000 expressions' qa-cpw.log > qa-cpw-evaluator-errors.txt; then
+            echo "::error::Firestore Rules evaluation error(s): denied SDK calls are NOT clean rule decisions."
+            head -40 qa-cpw-evaluator-errors.txt
+            exit 1
+          fi
+          echo 'MIG_CPW_EVAL_AUDIT|errors=0|expressionLimit=0'
       - name: Preserve evidence (including expected RED)
         if: always()
         uses: actions/upload-artifact@v4
@@ -42,6 +55,7 @@ jobs:
           name: mig-commercial-privileged-write
           path: |
             qa-cpw.log
+            qa-cpw-evaluator-errors.txt
             qa-test-results/mig-commercial-privileged-write.json
           if-no-files-found: warn
   regression:
