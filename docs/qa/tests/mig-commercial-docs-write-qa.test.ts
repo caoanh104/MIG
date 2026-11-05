@@ -95,6 +95,8 @@ async function main() {
         await setDoc(doc(db, row.coll, row.id), docData(row.coll, row.id, row.entity));
       await setDoc(doc(db, 'erp_acceptances', 'cdw-party-a-proof'),
         docData('erp_acceptances', 'cdw-party-a-proof'));
+      await setDoc(doc(db, 'erp_acceptances', 'cdw-missing-proof'),
+        docData('erp_acceptances', 'cdw-missing-proof'));
       await setDoc(doc(db, 'erp_signing_secrets', 'cdw-party-a-proof'),
         { status: 'ACTIVE', token: 'synthetic-emulator-only-token-123456' });
       await setDoc(doc(db, 'erp_party_a_proofs', 'cdw-party-a-proof'),
@@ -138,6 +140,17 @@ async function main() {
     rows.push(forged);
     await run(forged, () => updateDoc(doc(actors.customerPortal, forged.coll, forged.id),
       { status: 'APPROVED' }));
+    const missingProof: Row = { coll: 'erp_acceptances', op: 'UPDATE', actor: 'public',
+      id: 'cdw-missing-proof', expected: 'DENY' };
+    rows.push(missingProof);
+    await run(missingProof, () => updateDoc(doc(actors.public, missingProof.coll, missingProof.id),
+      { partyASignature: 'SYNTHETIC_SIGNED_PARTY_A', status: 'SIGNED',
+        updatedAt: '2026-11-05T20:00:00+07:00' }));
+    const modifiedAmount: Row = { coll: 'erp_acceptances', op: 'UPDATE', actor: 'public',
+      id: 'cdw-party-a-proof', expected: 'DENY' };
+    rows.push(modifiedAmount);
+    await run(modifiedAmount, () => updateDoc(doc(actors.public, modifiedAmount.coll, modifiedAmount.id),
+      { acceptedValue: 999 }));
     const failed = rows.filter(r => r.actual !== r.expected && r.actual !== 'ERROR').length;
     const errors = rows.filter(r => r.actual === 'ERROR').length;
     const summary = { scope: '3 collections CREATE/UPDATE/DELETE direct SDK synthetic demo-mig-rules',
