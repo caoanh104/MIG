@@ -1710,20 +1710,20 @@ service cloud.firestore {
     match /erp_quotes/{docId} {
       allow get: if commercialVerifiedStaffSees(resource == null ? {} : resource.data);
       allow list: if commercialVerifiedStaffLists(resource.data);
-      allow create: if isSignedIn() && commercialQuoteContractWrite(incoming(), false, false) && hasValidId(docId) &&
+      allow create: if commercialQuoteContractWrite(incoming(), false, false) && hasValidId(docId) &&
         !('signToken' in incoming()) &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('customerName', 300) &&
         isValidNonNegNumber('subtotal') &&
         isValidNonNegNumber('taxAmount') &&
         isValidNonNegNumber('totalAmount');
-      allow update: if resource != null && hasValidId(docId) && idUnchanged() &&
+      allow update: if hasValidId(docId) && idUnchanged() &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('customerName', 300) &&
         isValidNonNegNumber('subtotal') &&
         isValidNonNegNumber('taxAmount') &&
         isValidNonNegNumber('totalAmount') &&
-        ((isSignedIn() && commercialQuoteContractWrite(existing(), true, false) && !('signToken' in incoming())) ||
+        ((commercialQuoteContractWrite(existing(), true, false) && !('signToken' in incoming())) ||
          (isValidExternalPartyASignUpdate(docId) && incoming().totalAmount == existing().totalAmount));
       allow delete: if subsystemCanonicalAdmin();
     }
@@ -1734,7 +1734,7 @@ service cloud.firestore {
         (resource != null && portalOwns(resource.data));
       allow list: if commercialVerifiedStaffLists(resource.data);
       allow list: if portalOwns(resource.data);
-      allow create: if isSignedIn() && commercialQuoteContractWrite(incoming(), false, true) && hasValidId(docId) &&
+      allow create: if commercialQuoteContractWrite(incoming(), false, true) && hasValidId(docId) &&
         !('signToken' in incoming()) &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('customerName', 300) &&
@@ -1743,7 +1743,7 @@ service cloud.firestore {
         isValidNonNegNumber('totalValue') &&
         isValidNonNegNumber('paidAmount') &&
         isValidNonNegNumber('remainingAmount');
-      allow update: if resource != null && hasValidId(docId) && idUnchanged() &&
+      allow update: if hasValidId(docId) && idUnchanged() &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('customerName', 300) &&
         isValidNonNegNumber('subtotal') &&
@@ -1751,7 +1751,7 @@ service cloud.firestore {
         isValidNonNegNumber('totalValue') &&
         isValidNonNegNumber('paidAmount') &&
         isValidNonNegNumber('remainingAmount') &&
-        ((isSignedIn() && commercialQuoteContractWrite(existing(), true, true) &&
+        ((commercialQuoteContractWrite(existing(), true, true) &&
           !('signToken' in incoming())) ||
          (isValidExternalPartyASignUpdate(docId) &&
           incoming().totalValue == existing().totalValue &&
@@ -1785,19 +1785,12 @@ service cloud.firestore {
     // privileges, NOT the shared-project Auth canSignSeal/cash JWT. Resolve
     // the actor just ONCE so legacy email-link remains within <=7 uncached
     // lookups even for entity transfer + signed/paid updates.
-    // Evaluate canonical MIG identity first; deny before the expensive
-    // privileged signatures/payment predicates. Otherwise the evaluator
-    // can exceed 1000 expressions while rejecting a stale/foreign actor.
     function commercialQuoteContractWrite(data, updating, isContract) {
       let actor = subsystemActor();
-      return isSignedIn() && emailIsVerified() && authEmail() is string &&
+      let verified = isSignedIn() && emailIsVerified() && authEmail() is string &&
         subsystemActiveStaff(actor) &&
         actor.get('email', '') is string &&
-        actor.get('email', '').lower() == normalizedAuthEmail() &&
-        commercialQuoteContractLiveWrite(actor, data, updating, isContract);
-    }
-
-    function commercialQuoteContractLiveWrite(actor, data, updating, isContract) {
+        actor.get('email', '').lower() == normalizedAuthEmail();
       let targetEntity = data.get('entity', 'MIG');
       let scoped = actor.get('entity', 'MIG') == targetEntity ||
         actor.get('role', '') == 'SUPREME_ADMIN' ||
@@ -1808,6 +1801,8 @@ service cloud.firestore {
       let signer = sealProfile(actor);
       let accounting = cashProfile(actor) ||
         actor.get('canConfirmAccountingCash', false) == true;
+      // Both new signatures and updates to Party B's seal require a LIVE
+      // persisted grant, not an obsolete JWT. Unchanged seal stays unchanged.
       let signatureOk = updating
         ? (!incoming().diff(existing()).affectedKeys().hasAny(['partyBSignature']) ||
           signer ||
@@ -1824,11 +1819,9 @@ service cloud.firestore {
           ? (!incoming().diff(existing()).affectedKeys().hasAny(['paidAmount']) ||
             incoming().paidAmount == existing().paidAmount || accounting)
           : (!('paidAmount' in incoming()) || incoming().paidAmount == 0 || accounting));
-      // Evaluate the costly executed-contract value check ONLY if all
-      // preceding eligibility/signature/payment predicates allowed the write.
-      return targetEntity in ['MIG', 'MVN', 'MSG'] &&
-        scoped && entityLocked && signatureOk && paymentOk &&
-        (!isContract || !updating || contractValueLocked(accounting));
+      let valueLocked = !isContract || !updating || contractValueLocked(accounting);
+      return verified && targetEntity in ['MIG', 'MVN', 'MSG'] &&
+        scoped && entityLocked && signatureOk && paymentOk && valueLocked;
     }
 
     // Collection: erp_annexes
