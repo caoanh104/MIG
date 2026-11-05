@@ -2832,6 +2832,8 @@ service cloud.firestore {
 
     function docStaffOk(data) {
       return isSignedIn() &&
+        request.auth.token.get('passwordResetRequired', false) != true &&
+        data.get('authPasswordResetRequired', false) != true &&
         request.auth.token.get('locked', false) != true &&
         emailIsVerified() &&
         (docAdmin(data) || actorActive(data));
@@ -2882,14 +2884,15 @@ service cloud.firestore {
     }
 
     function docLinksOk() {
-      return incoming().links is map && incoming().links.size() <= 6 &&
-        incoming().links.keys().hasOnly(['productCodes', 'modelCodes', 'pcbRevs', 'contractIds', 'planIds', 'lotIds']) &&
-        incoming().links.get('productCodes', []).size() <= 20 &&
-        incoming().links.get('modelCodes', []).size() <= 20 &&
-        incoming().links.get('pcbRevs', []).size() <= 20 &&
-        incoming().links.get('contractIds', []).size() <= 20 &&
-        incoming().links.get('planIds', []).size() <= 20 &&
-        incoming().links.get('lotIds', []).size() <= 20;
+      let data = incoming();
+      return data.links is map && data.links.size() <= 6 &&
+        data.links.keys().hasOnly(['productCodes', 'modelCodes', 'pcbRevs', 'contractIds', 'planIds', 'lotIds']) &&
+        data.links.get('productCodes', []).size() <= 20 &&
+        data.links.get('modelCodes', []).size() <= 20 &&
+        data.links.get('pcbRevs', []).size() <= 20 &&
+        data.links.get('contractIds', []).size() <= 20 &&
+        data.links.get('planIds', []).size() <= 20 &&
+        data.links.get('lotIds', []).size() <= 20;
     }
 
     function docRegisterCreateOk(docId) {
@@ -2983,46 +2986,47 @@ service cloud.firestore {
     }
 
     function docRevisionCreateOk(revId) {
+      let data = incoming();
       let actor = docActor();
       let privileged = docAdmin(actor) || actorBoard(actor);
-      let register = docRegister(incoming().docId);
-      let settings = privileged ? {} : docSettings(incoming().entity);
+      let register = docRegister(data.docId);
+      let settings = privileged ? {} : docSettings(data.entity);
       let allowed = privileged ||
-        settings.get('authorDepartments', {}).get(incoming().folderGroup, []).hasAny([actor.get('departmentCode', '')]) ||
+        settings.get('authorDepartments', {}).get(data.folderGroup, []).hasAny([actor.get('departmentCode', '')]) ||
         docListed(actor, settings.get('controllerProfileIds', []));
       return docStaffOk(actor) && allowed &&
         hasValidId(revId) &&
-        incoming().docId is string &&
-        docRevIdOk(incoming().docId, revId) &&
-        register.entity == incoming().entity &&
+        data.docId is string &&
+        docRevIdOk(data.docId, revId) &&
+        register.entity == data.entity &&
         register.get('archived', false) != true &&
-        incoming().code == register.code &&
-        incoming().folderGroup == register.folderGroup &&
-        incoming().entity in ['MIG', 'MVN', 'MSG'] &&
-        docEntitySees(actor, incoming()) &&
-        incoming().status == 'DRAFT' &&
-        incoming().approvalState == 'NONE' &&
-        incoming().get('targetStatus', '') == '' &&
-        incoming().get('approvalId', '') == '' &&
-        incoming().files is list && incoming().files.size() == 0 &&
-        incoming().authorUid == request.auth.uid &&
-        incoming().updatedByUid == request.auth.uid &&
+        data.code == register.code &&
+        data.folderGroup == register.folderGroup &&
+        data.entity in ['MIG', 'MVN', 'MSG'] &&
+        docEntitySees(actor, data) &&
+        data.status == 'DRAFT' &&
+        data.approvalState == 'NONE' &&
+        data.get('targetStatus', '') == '' &&
+        data.get('approvalId', '') == '' &&
+        data.files is list && data.files.size() == 0 &&
+        data.authorUid == request.auth.uid &&
+        data.updatedByUid == request.auth.uid &&
         historyOnCreate() &&
-        incoming().label is string && incoming().label.size() >= 1 && incoming().label.size() <= 12 &&
-        incoming().changeSummary is string && incoming().changeSummary.size() >= 1 && incoming().changeSummary.size() <= 2000 &&
-        incoming().get('ecnId', '') is string && incoming().get('ecnId', '').size() <= 128 &&
-        incoming().get('effectiveFrom', '') is string && incoming().get('effectiveFrom', '').size() <= 10 &&
-        incoming().get('trialScope', '') is string && incoming().get('trialScope', '').size() <= 500 &&
-        incoming().get('externalRef', '') is string && incoming().get('externalRef', '').size() <= 500 &&
-        incoming().get('submittedAt', '') == '' &&
-        incoming().get('decidedAt', '') == '' &&
-        incoming().get('releasedAt', '') == '' &&
-        incoming().get('obsoletedAt', '') == '' &&
-        incoming().get('rejectReason', '') == '' &&
+        data.label is string && data.label.size() >= 1 && data.label.size() <= 12 &&
+        data.changeSummary is string && data.changeSummary.size() >= 1 && data.changeSummary.size() <= 2000 &&
+        data.get('ecnId', '') is string && data.get('ecnId', '').size() <= 128 &&
+        data.get('effectiveFrom', '') is string && data.get('effectiveFrom', '').size() <= 10 &&
+        data.get('trialScope', '') is string && data.get('trialScope', '').size() <= 500 &&
+        data.get('externalRef', '') is string && data.get('externalRef', '').size() <= 500 &&
+        data.get('submittedAt', '') == '' &&
+        data.get('decidedAt', '') == '' &&
+        data.get('releasedAt', '') == '' &&
+        data.get('obsoletedAt', '') == '' &&
+        data.get('rejectReason', '') == '' &&
         docLinksOk() &&
-        incoming().linkKeys is list && incoming().linkKeys.size() <= 60 &&
-        incoming().authorName is string && incoming().authorName.size() <= 200 &&
-        incoming().keys().size() <= 40;
+        data.linkKeys is list && data.linkKeys.size() <= 60 &&
+        data.authorName is string && data.authorName.size() <= 200 &&
+        data.keys().size() <= 40;
     }
 
     function docRevisionUpdateOk(revId) {
