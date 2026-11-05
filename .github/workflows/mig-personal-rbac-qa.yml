@@ -1,0 +1,37 @@
+name: MIG Personal RBAC Override Contract QA
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'src/utils/personalPermissionOverrides.ts'
+      - 'src/utils/personalPermissionOverrides.test.ts'
+      - 'docs/adr/0007-personal-rbac-overrides.md'
+      - '.github/workflows/mig-personal-rbac-qa.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  rbac-contract:
+    name: Pure role/individual permission contract + TypeScript
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Set up Bun 1.4.4
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.4'
+      - name: Frozen dependencies
+        run: bun install --frozen-lockfile
+      - name: Typecheck
+        run: bun run lint
+      - name: Verify pure permission override negative/positive tests
+        run: bunx tsx src/utils/personalPermissionOverrides.test.ts
