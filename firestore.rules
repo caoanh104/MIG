@@ -1710,14 +1710,14 @@ service cloud.firestore {
     match /erp_quotes/{docId} {
       allow get: if commercialVerifiedStaffSees(resource == null ? {} : resource.data);
       allow list: if commercialVerifiedStaffLists(resource.data);
-      allow create: if commercialQuoteContractWrite(incoming(), false, false) && hasValidId(docId) &&
+      allow create: if request.auth != null && commercialQuoteContractWrite(incoming(), false, false) && hasValidId(docId) &&
         !('signToken' in incoming()) &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('customerName', 300) &&
         isValidNonNegNumber('subtotal') &&
         isValidNonNegNumber('taxAmount') &&
         isValidNonNegNumber('totalAmount');
-      allow update: if hasValidId(docId) && idUnchanged() &&
+      allow update: if resource != null && hasValidId(docId) && idUnchanged() &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('customerName', 300) &&
         isValidNonNegNumber('subtotal') &&
@@ -1734,7 +1734,7 @@ service cloud.firestore {
         (resource != null && portalOwns(resource.data));
       allow list: if commercialVerifiedStaffLists(resource.data);
       allow list: if portalOwns(resource.data);
-      allow create: if commercialQuoteContractWrite(incoming(), false, true) && hasValidId(docId) &&
+      allow create: if request.auth != null && commercialQuoteContractWrite(incoming(), false, true) && hasValidId(docId) &&
         !('signToken' in incoming()) &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('customerName', 300) &&
@@ -1743,7 +1743,7 @@ service cloud.firestore {
         isValidNonNegNumber('totalValue') &&
         isValidNonNegNumber('paidAmount') &&
         isValidNonNegNumber('remainingAmount');
-      allow update: if hasValidId(docId) && idUnchanged() &&
+      allow update: if resource != null && hasValidId(docId) && idUnchanged() &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('customerName', 300) &&
         isValidNonNegNumber('subtotal') &&
@@ -1786,11 +1786,21 @@ service cloud.firestore {
     // the actor just ONCE so legacy email-link remains within <=7 uncached
     // lookups even for entity transfer + signed/paid updates.
     function commercialQuoteContractWrite(data, updating, isContract) {
+      // Evaluate cheap authentication first. Firestore may evaluate multiple
+      // write-rule candidates; do not dereference request.auth for guests.
+      return isSignedIn() && emailIsVerified() && authEmail() is string &&
+        commercialQuoteContractVerifiedStaff(data, updating, isContract);
+    }
+
+    function commercialQuoteContractVerifiedStaff(data, updating, isContract) {
       let actor = subsystemActor();
-      let verified = isSignedIn() && emailIsVerified() && authEmail() is string &&
-        subsystemActiveStaff(actor) &&
+      return subsystemActiveStaff(actor) &&
         actor.get('email', '') is string &&
-        actor.get('email', '').lower() == normalizedAuthEmail();
+        actor.get('email', '').lower() == normalizedAuthEmail() &&
+        commercialQuoteContractAuthorized(data, updating, isContract, actor);
+    }
+
+    function commercialQuoteContractAuthorized(data, updating, isContract, actor) {
       let targetEntity = data.get('entity', 'MIG');
       let scoped = actor.get('entity', 'MIG') == targetEntity ||
         actor.get('role', '') == 'SUPREME_ADMIN' ||
@@ -1820,7 +1830,7 @@ service cloud.firestore {
             incoming().paidAmount == existing().paidAmount || accounting)
           : (!('paidAmount' in incoming()) || incoming().paidAmount == 0 || accounting));
       let valueLocked = !isContract || !updating || contractValueLocked(accounting);
-      return verified && targetEntity in ['MIG', 'MVN', 'MSG'] &&
+      return targetEntity in ['MIG', 'MVN', 'MSG'] &&
         scoped && entityLocked && signatureOk && paymentOk && valueLocked;
     }
 
