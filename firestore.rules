@@ -2819,15 +2819,22 @@ service cloud.firestore {
       return orderActor();
     }
 
+    // Technical documents are MIG data even though Firebase Auth is shared.
+    // Match a persisted staff profile's *current* email to the verified Auth email.
+    // Never trust a foreign admin token with no MIG profile. Local comparisons only.
+    function docEmailMatches(data) {
+      return authEmail() is string &&
+        data.get('email', '') is string &&
+        data.get('email', '').lower() == normalizedAuthEmail();
+    }
+
     function docAdmin(data) {
       let tokenAdmin = request.auth.token.get('admin', false) == true ||
         request.auth.token.get('role', '') == 'SUPREME_ADMIN';
-      return tokenAdmin && (
-        data.keys().size() == 0 ||
-        (data.get('status', 'ACTIVE') == 'ACTIVE' &&
-          data.get('role', '') == 'SUPREME_ADMIN' &&
-          data.get('accountKind', '') != 'CUSTOMER')
-      );
+      return tokenAdmin && actorActive(data) &&
+        data.get('id', '') == request.auth.uid &&
+        data.get('role', '') == 'SUPREME_ADMIN' &&
+        docEmailMatches(data);
     }
 
     function docStaffOk(data) {
@@ -2836,7 +2843,8 @@ service cloud.firestore {
         data.get('authPasswordResetRequired', false) != true &&
         request.auth.token.get('locked', false) != true &&
         emailIsVerified() &&
-        (docAdmin(data) || actorActive(data));
+        docEmailMatches(data) &&
+        actorActive(data);
     }
 
     function docEntitySees(data, record) {
