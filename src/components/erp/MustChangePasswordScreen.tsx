@@ -17,7 +17,7 @@ export const MustChangePasswordScreen: React.FC = () => {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
-  useEffect(() => onAuthStateChanged(auth, (user) => {
+  useEffect(() => onIdTokenChanged(auth, async (user) => {
     setFirebaseEmail(user?.email?.trim().toLowerCase() || null);
     setResetClaim(user ? (await user.getIdTokenResult()).claims.passwordResetRequired === true : false);
     setAuthReady(true);

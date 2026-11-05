@@ -93,7 +93,6 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
   const [uFinanceDuty, setUFinanceDuty] = useState<FinanceDuty>('KE_TOAN_VIEN');
   const [uEntity, setUEntity] = useState<'ALL' | 'MIG' | 'MVN' | 'MSG'>('MIG');
   const [uNotes, setUNotes] = useState('');
-  const [uMustChangePassword, setUMustChangePassword] = useState(false);
 
   const executiveDirectors = userAccounts
     .filter(
@@ -122,7 +121,6 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
     setUEntity('MIG');
     setUNotes('');
     setChosenPassword('');
-    setUMustChangePassword(false);
     setIsUserModalOpen(true);
   };
 
@@ -142,7 +140,6 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
     setUFinanceDuty(financeDutyOf(user) || 'KE_TOAN_VIEN');
     setUEntity(user.entity);
     setUNotes(user.notes || '');
-    setUMustChangePassword(user.mustChangePassword === true);
     setIsUserModalOpen(true);
   };
 
@@ -189,7 +186,6 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
       lastLoginAt: editingUser?.lastLoginAt || 'Chưa đăng nhập',
       loginCount: editingUser?.loginCount || 0,
       notes: uNotes.trim(),
-      ...(isSupremeAdmin ? { mustChangePassword: uMustChangePassword } : {}),
       updatedAt: new Date().toISOString()
     };
 
@@ -1156,22 +1152,7 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
 
               <FinanceDutyField departmentCode={uDeptCode} value={uFinanceDuty} onChange={setUFinanceDuty} />
 
-              {isSupremeAdmin && (
-                <label className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-amber-950">
-                  <input
-                    type="checkbox"
-                    checked={uMustChangePassword}
-                    onChange={(event) => setUMustChangePassword(event.target.checked)}
-                    className="mt-0.5"
-                  />
-                  <span>
-                    <span className="font-bold">Bắt đổi mật khẩu lần đầu</span>
-                    <span className="block font-normal">
-                      Bật mustChangePassword. Nhân sự phải đặt mật khẩu mới trước khi dùng hệ thống.
-                    </span>
-                  </span>
-                </label>
-              )}
+              {isSupremeAdmin && <p className="text-sm text-slate-600">Dùng “Đặt lại mật khẩu” để cấp mật khẩu tạm và yêu cầu nhân sự đổi trước khi tiếp tục.</p>}
 
               <div>
                 <label className="block font-bold text-slate-700 mb-1">

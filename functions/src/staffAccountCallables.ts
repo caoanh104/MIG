@@ -1,7 +1,8 @@
 /**
  * Quản lý tài khoản đăng nhập nhân sự MIG.
  * Auth của project dùng chung với ứng dụng khác: không listUsers, không sửa user không thuộc MIG.
- * Triển khai: firebase deploy --only functions:manageStaffAccount,functions:clearPasswordReset
+ * Triển khai chỉ sau phê duyệt chủ dự án: functions:mig:manageStaffAccount,functions:mig:clearPasswordReset.
+ * Cần tài khoản dịch vụ MIG riêng được chủ dự án phê duyệt trước; không tạo IAM trong PR này.
  */
 import { getAuth, type UserRecord } from 'firebase-admin/auth';
 import { FieldValue, getFirestore } from 'firebase-admin/firestore';
