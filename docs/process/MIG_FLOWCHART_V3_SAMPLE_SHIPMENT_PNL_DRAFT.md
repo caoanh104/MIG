@@ -3,7 +3,7 @@
 **Ngày:** 05/11/2026. **Trạng thái:** DỰ THẢO, chưa chứng minh toàn bộ quy trình đã chạy trên Production.  
 **Nguồn:** `src/utils/orderFulfillment.ts` trên `main@7bf96720`; Issues #48 và #49. Đây là tài liệu, không sửa mã nghiệp vụ.
 
-> **Cần chủ dự án xác nhận:** Tại MVN, **ai ghi nhận ý kiến của khách hàng về hàng mẫu?** Phải tách *người nhập ý kiến* và *người xác nhận chấp thuận*. Hàm hiện tại `canConfirmCustomerApproval` cho phép Ban TGĐ, Trưởng phòng KD, riêng MVN thêm Trưởng khối Sản xuất MES; đó là quyền xác nhận theo mã, **không tự trả lời ai nhập ý kiến**. Mục này để `OWNER TBD`; không gán mặc định cho Trưởng phòng KH-SX-KD.
+> **Quyết định chủ dự án ngày 05/11/2026:** Tại MVN, **Trưởng phòng KH-SX-KD chịu trách nhiệm ghi nhận ý kiến khách hàng về hàng mẫu**. Trách nhiệm *nhập/ghi nhận ý kiến* tách biệt với quyền *xác nhận chấp thuận*. Hàm hiện tại `canConfirmCustomerApproval` cho phép Ban TGĐ, Trưởng phòng KD, riêng MVN thêm Trưởng khối Sản xuất MES xác nhận; quyết định này không tự thay các quyền đó. Cần đối chiếu mapping vai trò và kiểm thử server/UI trước khi tuyên bố thao tác ghi nhận đã được triển khai.
 
 ## 1. Luồng nghiệp vụ liên phòng ban
 
@@ -15,7 +15,7 @@ flowchart TD
   D --> E{QA đạt?}
   E -->|Không| F[Làm lại hoặc NCR]
   F --> C
-  E -->|Có| G[Ghi ý kiến khách hàng tại MVN: OWNER TBD]
+  E -->|Có| G["Trưởng phòng KH-SX-KD MVN ghi nhận ý kiến khách hàng"]
   G --> H{Khách chấp nhận?}
   H -->|Không| F
   H -->|Có| I[Mở sản xuất hàng loạt]
@@ -41,7 +41,7 @@ flowchart TD
 |---|---|---|
 | Mở nghiệm thu | `initialAcceptance` chỉ nhận `planStatus=APPROVED`, đúng hợp đồng/pháp nhân | Phải xác minh quyền server và kế hoạch đã duyệt thật |
 | Mẫu | `markSampleMade` chỉ từ `OPEN`/`REDO`; QA xử lý ở `recordSampleQa` | Không được tự bỏ qua bước QA |
-| Khách duyệt | `confirmSampleCustomer` và `massProductionGate`; hàng mới cần `PASSED` trước khi vào loạt | Ý kiến khách MVN: owner TBD; kiểm dấu vết người nhập/người duyệt |
+| Khách duyệt | `confirmSampleCustomer` và `massProductionGate`; hàng mới cần `PASSED` trước khi vào loạt | MVN: Trưởng phòng KH-SX-KD ghi nhận ý kiến; kiểm dấu vết và tách quyền người nhập/người xác nhận |
 | Hàng cũ | `needsSampleStage` cho phép loại sản phẩm/gia công cũ không cần mẫu | Không thể đổi loại đơn tùy ý để né mẫu |
 | Lô | `initialLot` xác minh tổng số lượng >0, NCR cùng pháp nhân và đơn; `massProductionGate` phải mở | Chặn lô không đạt/cùng lúc 2 lệnh |
 | Xuất hàng | `reserveLotForShipment` giữ lô; `initialShipment` yêu cầu số lượng đạt và đúng reservation | Không xuất khi chưa đủ hàng, khác pháp nhân |
@@ -76,6 +76,7 @@ Theo `pnlView`, `actualMargin = actualRevenue - actualCost`. Các số chi phí 
 | Sản xuất | Làm mẫu | `canMarkSampleMade` |
 | QA | Kết quả mẫu và nghiệm thu lô | `canRecordQa`, `canRecordLot` |
 | Phòng Kinh doanh | Xác nhận khách chấp thuận / phối hợp xuất | `canConfirmCustomerApproval`, `canEditShipment` |
+| Trưởng phòng KH-SX-KD tại MVN | Ghi nhận ý kiến khách hàng về hàng mẫu | Quyết định owner 05/11/2026; mapping UI/server cần kiểm chứng, không tự cấp thêm quyền xác nhận |
 | Trưởng khối Sản xuất MES tại MVN | Quyền xác nhận khách chấp thuận **theo mã** | `canConfirmCustomerApproval` (không phải người nhập ý kiến mặc định) |
 | Phòng Mua hàng/Kho | Phối hợp phiếu xuất, chứng từ | `canEditShipment` |
 | Tài chính/Kế toán | Nhập nguồn giá/chi phí và P&L | `canEditOrderPnl` |
@@ -86,7 +87,7 @@ Theo `pnlView`, `actualMargin = actualRevenue - actualCost`. Các số chi phí 
 ## 5. UAT và hướng dẫn ngắn
 
 1. **Điều hành:** tra cứu kế hoạch đã phê duyệt và nguồn chứng từ, chọn đúng pháp nhân.
-2. **Kinh doanh:** liên hệ khách, lưu chứng từ ý kiến; **chờ owner xác nhận người nhập ý kiến tại MVN** trước khi huấn luyện chính thức.
+2. **MVN — Trưởng phòng KH-SX-KD:** ghi nhận ý kiến khách hàng về hàng mẫu, lưu nội dung và chứng từ nguồn để truy vết; đối chiếu đúng mẫu/phiên bản/pháp nhân. Việc xác nhận khách chấp thuận do vai trò có quyền xác nhận hiện hành thực hiện, không mặc nhiên đồng nhất với người nhập. UAT cần kiểm tra người đúng vai trò ghi được, người không có quyền bị từ chối và có dấu vết người nhập.
 3. **Sản xuất:** cập nhật làm mẫu, không tự nhập QA PASS; GĐ2 firmware/SOP và GĐ3 jig vẫn là tính năng đề xuất, chưa phải thao tác đã phát hành.
 4. **QA:** ghi mẫu đạt/không đạt, NCR khi lỗi; không thay quyết định khách.
 5. **Kho/Xuất nhập khẩu:** đối chiếu lô đạt, reservation, packing/invoice, booking, tờ khai và mốc giao hàng.
@@ -96,4 +97,4 @@ Theo `pnlView`, `actualMargin = actualRevenue - actualCost`. Các số chi phí 
 
 ## 6. Xuất bản và rollback tài liệu
 
-PR này **chỉ thêm Markdown với hai flowchart Mermaid**; không đổi Firebase Rules, functions, IAM, API, production, UI hoặc dữ liệu thật. Khi owner trả lời câu hỏi vai trò MVN hoặc luật hải quan nội bộ thay đổi, cập nhật bằng PR tài liệu khác và giữ lịch sử. Mọi merge/publish phải do owner duyệt. Không chạy lệnh deploy ở PR này.
+PR này **chỉ thêm Markdown với hai flowchart Mermaid**; không đổi Firebase Rules, functions, IAM, API, production, UI hoặc dữ liệu thật. Quyết định vai trò ghi nhận tại MVN đã được owner xác nhận ngày 05/11/2026 và cập nhật trong PR này. Khi owner đổi phân công hoặc quy trình nội bộ thay đổi, cập nhật tài liệu và giữ lịch sử. Mọi merge/publish phải do owner duyệt. Không chạy lệnh deploy ở PR này.
