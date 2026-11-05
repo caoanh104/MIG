@@ -177,7 +177,7 @@ orderAllow({ collectionName: 'erp_order_shipments', departmentCode: 'PHONG_MUA_H
 orderAllow({ collectionName: 'erp_order_shipments', departmentCode: 'PHONG_KINH_DOANH' });
 orderAllow({ collectionName: 'erp_order_lots', departmentCode: 'PHONG_QA_QC' });
 orderAllow({ departmentCode: 'PHONG_KINH_DOANH', entity: 'ALL', recordEntity: 'MVN' });
-orderAllow({ adminClaim: true, departmentCode: 'PHONG_HANH_CHINH_NHAN_SU', entity: 'MIG', recordEntity: 'MSG' });
+orderAllow({ adminClaim: true, role: 'SUPREME_ADMIN', departmentCode: 'PHONG_HANH_CHINH_NHAN_SU', entity: 'MIG', recordEntity: 'MSG' });
 
 // P0: a Firebase Auth project-wide admin token is NOT a MIG employee profile.
 orderDeny({
