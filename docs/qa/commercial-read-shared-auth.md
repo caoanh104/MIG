@@ -17,10 +17,10 @@ The old PR #70 focuses on **DELETE** for four collections; this PR covers only *
 
 ## Narrow patch and compatibility
 
-In `firestore.rules` add `commercialVerifiedStaffSees(data)` using the existing `subsystemActor()`, `subsystemActiveStaff()`, `profileSees()` to bind GET/LIST to a persisted, ACTIVE, non-CUSTOMER staff profile whose email matches a **verified** Auth email, and apply existing legal-entity scope. No project-wide `isAdmin()` fallback.
+In `firestore.rules` add `commercialVerifiedStaffSees(data)` for GET and `commercialVerifiedStaffLists(data)` for LIST using the existing `subsystemActor()`, `subsystemActiveStaff()`, `profileSees()` to bind GET/LIST to a persisted, ACTIVE, non-CUSTOMER staff profile whose email matches a **verified** Auth email, and apply existing legal-entity scope. No project-wide `isAdmin()` fallback.
 
-- Quotes GET and LIST: use the verified profile check.
-- Contracts GET/LIST: same verified profile check. Preserve separate `portalOwns(resource.data)` for customer/party access. No public quote GET is added.
+- Quotes GET and LIST: require a verified profile; GET accepts the existing record entity semantics, LIST requires a query scoped to the employee's legal entity unless the persisted role is broadly authorized.
+- Contracts GET/LIST: same verified profile check with stricter list-query semantics. Preserve separate `portalOwns(resource.data)` for customer/party access. No public quote GET is added.
 - GET missing resource: evaluate an empty data map; no authorization bypass.
 - Existing quote/contract CREATE/UPDATE/DELETE rules are **untouched**. No changes to Finance/Kho/Payments, Auth, IAM, Storage or Functions.
 - Existing permitted staff may continue to use entity-scoped queries and legacy indexed staff, without requiring a newly assigned module grant. Adding a role/module grant policy is intentionally **out of scope**.
@@ -39,12 +39,13 @@ Count **each** syntactic GET/EXISTS on the evaluated path, **never count on Fire
 | Verified portal customer contract GET, no MIG profile | 1 | 0 | 1 | 0 | **2** |
 | Incorrect email, unverified, inactive canonical UID | ≤1 | ≤1 | 0 | 0 | **≤2** |
 
-`commercialVerifiedStaffSees`, `profileSees`, `subsystemActiveStaff` do no extra Firestore lookups. The `portalOwns` branch is a pure field check. In this PR the **maximum ≤5**, within the handoff budget **≤7**. This is source-level call-path upper-bound and not proof for future integrations that add new helpers.
+`commercialVerifiedStaffSees`, `profileSees`, `subsystemActiveStaff` do no extra Firestore lookups. The `portalOwns` branch is a pure field check. The dedicated list helper uses the same persisted profile lookup once, and ordinary staff must constrain queries with `where('entity','==', <employee entity>)`. An unfiltered LIST is only for broad persisted roles. In this PR the **maximum ≤5**, within the handoff budget **≤7**. This is source-level call-path upper-bound and not proof for future integrations that add new helpers.
 
 ## Tests and evidence
 
-- `docs/qa/tests/mig-commercial-read-shared-auth.test.ts`: **55** direct SDK probes (GET/LIST) against real Firestore Emulator Rules; separate `ALLOW`, `DENY`, `ERROR`, and synthetic fixtures independent of project Production.
+- `docs/qa/tests/mig-commercial-read-shared-auth.test.ts`: **59** direct SDK probes (GET/LIST) against real Firestore Emulator Rules; separate `ALLOW`, `DENY`, `ERROR`, and synthetic fixtures independent of project Production.
 - `.github/workflows/mig-commercial-read-shared-auth.yml`: dedicated RED/GREEN, preserved JSON/log artifacts, then frozen TypeScript/frontend/Functions/build/unit/Firestore/Storage/Auth/named Firestore/callable grant regression.
+- **First patched candidate CI [#42010276292](https://github.com/caoanh104/MIG/actions/runs/42010276292): dedicated 55/55 PASS, but full `test:rules` FAIL** at `firestore.rules.test.ts:632`: an ordinary staff account could LIST every legal entity. This is a genuine **regression and must not be dismissed**. Separate follow-up tests were added for ordinary and legacy staff unfiltered LIST (4 more), and the LIST guard was narrowed from the GET predicate to require `data.entity == profile.entity` for non-broad roles. All tests must rerun at the final HEAD. This finding did not affect the earlier 28 wrong-ALLOW RED evidence.
 - **GREEN at final HEAD and full regression:** pending CI results — never infer from earlier commits or from other PRs.
 - This is not staging/UAT and is not a production authorization audit.
 
