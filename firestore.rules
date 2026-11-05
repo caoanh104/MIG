@@ -1691,7 +1691,7 @@ service cloud.firestore {
         isValidNonNegNumber('totalAmount') &&
         ((isInternalStaff() && !('signToken' in incoming()) && isPartyBSignatureAllowedOnUpdate()) ||
          (isValidExternalPartyASignUpdate(docId) && incoming().totalAmount == existing().totalAmount));
-      allow delete: if isAdmin();
+      allow delete: if subsystemCanonicalAdmin();
     }
 
     // Collection: erp_contracts (No public get; paidAmount locked to Accounting/Admin; Party B requires canUserSignSeal)
@@ -1730,7 +1730,7 @@ service cloud.firestore {
          (isValidExternalPartyASignUpdate(docId) &&
           incoming().totalValue == existing().totalValue &&
           incoming().paidAmount == existing().paidAmount));
-      allow delete: if isAdmin();
+      allow delete: if subsystemCanonicalAdmin();
     }
 
     // Collection: erp_annexes
@@ -1778,7 +1778,7 @@ service cloud.firestore {
       allow update: if isInternalStaff() && hasValidId(docId) && idUnchanged() &&
         isValidBoundedString('code', 64) &&
         isValidNonNegNumber('requestedAmount');
-      allow delete: if isAdmin();
+      allow delete: if subsystemCanonicalAdmin();
     }
 
     // Collection: erp_liquidations
@@ -2126,7 +2126,7 @@ service cloud.firestore {
         salesAmountOk() &&
         incoming().get('entity', '') == existing().get('entity', '') &&
         salesApprovalPartyOk();
-      allow delete: if isAdmin();
+      allow delete: if subsystemCanonicalAdmin();
     }
 
     // Ngưỡng duyệt theo pháp nhân. Chỉ Ban TGĐ và quản trị được ghi.
