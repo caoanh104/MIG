@@ -84,6 +84,14 @@ async function main() {
       ['finance', 'DENY'], ['admin', 'ALLOW']
     ] as Array<[string, 'ALLOW' | 'DENY']>) add('erp_contracts', 'paidAndSeal', actor, expected);
 
+    // Isolated diagnostic: run exactly one existing synthetic case in a fresh
+    // demo emulator (case IDs remain deterministic; default executes all 70).
+    const isolate = process.env.MIG_CPW_ONLY_CASE;
+    if (isolate && !/^cpw-[0-9]{3}$/.test(isolate)) throw new Error('Invalid synthetic case ID');
+    const selectedRows = isolate ? rows.filter(r => r.id === isolate) : rows;
+    if (isolate && selectedRows.length !== 1) throw new Error('Unknown synthetic case ID');
+    if (isolate) console.log('MIG_CPW_ISOLATED|case=' + isolate);
+
     await env.withSecurityRulesDisabled(async ctx => {
       const db = ctx.firestore();
       const fixtures: Array<[string, string, Record<string, unknown>]> = [
@@ -106,7 +114,7 @@ async function main() {
         ['legacy-finance@mig.invalid', 'usr-cpw-legacy-finance']
       ])
         await setDoc(doc(db, 'erp_user_by_email', email), { email, profileId });
-      for (const row of rows) {
+      for (const row of selectedRows) {
         if (!['sealCreate', 'paidCreate'].includes(row.action))
           await setDoc(doc(db, row.collection, row.id),
             row.action === 'remainingExecuted'
@@ -121,7 +129,7 @@ async function main() {
         }
       }
     });
-    for (const row of rows) {
+    for (const row of selectedRows) {
       const db = actors[row.actor as keyof typeof actors];
       const reference = doc(db, row.collection, row.id);
       let actual: Outcome = 'ALLOW', error = '';
@@ -155,12 +163,12 @@ async function main() {
         '|actor=' + row.actor + '|expected=' + row.expected + '|actual=' + actual +
         (error ? '|detail=' + error : ''));
     }
-    const failed = rows.filter(r => r.actual !== r.expected && r.actual !== 'ERROR').length;
-    const errors = rows.filter(r => r.actual === 'ERROR').length;
+    const failed = selectedRows.filter(r => r.actual !== r.expected && r.actual !== 'ERROR').length;
+    const errors = selectedRows.filter(r => r.actual === 'ERROR').length;
     const summary = { scope: 'quote/contract privileged finance + seal + external Party A synthetic Emulator',
-      total: rows.length, passed: rows.length - failed - errors, failed, errors,
-      wrongAllow: rows.filter(r => r.expected === 'DENY' && r.actual === 'ALLOW').length,
-      wrongDeny: rows.filter(r => r.expected === 'ALLOW' && r.actual === 'DENY').length, rows };
+      total: selectedRows.length, passed: selectedRows.length - failed - errors, failed, errors,
+      wrongAllow: selectedRows.filter(r => r.expected === 'DENY' && r.actual === 'ALLOW').length,
+      wrongDeny: selectedRows.filter(r => r.expected === 'ALLOW' && r.actual === 'DENY').length, rows: selectedRows };
     mkdirSync('qa-test-results', { recursive: true });
     writeFileSync('qa-test-results/mig-commercial-privileged-write.json', JSON.stringify(summary, null, 2) + '\n');
     console.log('MIG_CPW_SUMMARY|total=' + summary.total + '|passed=' + summary.passed +
