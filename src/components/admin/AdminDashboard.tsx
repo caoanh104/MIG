@@ -78,6 +78,7 @@ import { ProjectHRManager } from '../erp/ProjectHRManager';
 import { AssetManager } from '../erp/AssetManager';
 import { RBACAccessManager } from '../erp/RBACAccessManager';
 import { ExecutiveOverview360 } from '../erp/ExecutiveOverview360';
+import { selectPendingApprovals } from '../../utils/pendingApprovals';
 import { QualityWorkflowPanel } from '../erp/QualityWorkflowPanel';
 import { RejectReasonDialog } from '../erp/RejectReasonDialog';
 import { canDecideApprovalItem, isSalesCoverItem, seesSalesCoverQueue } from '../../utils/dutyRoles';
@@ -184,7 +185,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     return items.filter(i => !i.entity || i.entity === selectedEntity);
   };
 
-  const pendingApprovalsCount = erpApprovals.filter((item) => item.status === 'Chờ phê duyệt').length;
+  const pendingApprovalsCount = selectPendingApprovals(erpApprovals).length;
   const approvalQueue = erpApprovals.filter(
     (ap) => !approvalMineOnly || (ap.status === 'Chờ phê duyệt' && canDecideApprovalItem(currentUser, ap, canConfirmAccountingCash))
   );
@@ -597,9 +598,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         <ExecutiveOverview360
           selectedEntity={selectedEntity}
           onSelectSubsystem={onSelectSubsystem}
-          approvals={approvals}
-          onApprove={onApprove}
-          onReject={onReject}
           onOpenSerialTrace={onOpenSerialTrace}
           onOpenGoogleLogin={onOpenGoogleLogin}
           onShowToast={onShowToast}
