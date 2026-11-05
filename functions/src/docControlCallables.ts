@@ -87,7 +87,7 @@ function actorFromDoc(uid: string, email: string, token: Record<string, unknown>
   return {
     signedIn: true,
     emailVerified: token.email_verified === true,
-    lockedClaim: token.locked === true,
+    lockedClaim: token.locked === true || token.passwordResetRequired === true || data.authPasswordResetRequired === true,
     uid,
     profileId: snap?.exists ? snap.id : '',
     profileStatus: snap?.exists ? text(data.status) || '' : null,
@@ -298,7 +298,7 @@ export const grantDocFile = onCall({
   if (!decision.ok) throw new HttpsError(decision.code, decision.message);
   const user = await getAuth().getUser(uid);
   const fresh = await resolveActor(uid, email, token);
-  assertFresh(actor, fresh, user.disabled);
+  assertFresh(actor, fresh, user.disabled || user.customClaims?.passwordResetRequired === true);
   const freshRev = await db().collection('erp_doc_revisions').doc(revisionId).get();
   if (!freshRev.exists || text(freshRev.get('status')) !== text(revSnap?.get('status')) || text(freshRev.get('approvalState')) !== text(revSnap?.get('approvalState'))) {
     throw new HttpsError('failed-precondition', 'Phiên bản vừa đổi trạng thái. Hãy thử lại.');
@@ -354,13 +354,13 @@ export const submitDocRevision = onCall({
   const actor = await resolveActor(uid, email, token);
   const freshUser = await getAuth().getUser(uid);
   const fresh = await resolveActor(uid, email, token);
-  assertFresh(actor, fresh, freshUser.disabled);
+  assertFresh(actor, fresh, freshUser.disabled || freshUser.customClaims?.passwordResetRequired === true);
   const today = hoChiMinhToday();
   const effectiveFromInput = text(request.data?.effectiveFrom);
 
   const result = await db().runTransaction(async (tx) => {
     const fresh = await resolveActor(uid, email, token, tx);
-    assertFresh(actor, fresh, freshUser.disabled);
+    assertFresh(actor, fresh, freshUser.disabled || freshUser.customClaims?.passwordResetRequired === true);
     const revRef = db().collection('erp_doc_revisions').doc(revisionId);
     const revSnap = await tx.get(revRef);
     if (!revSnap.exists) fail({ ok: false, code: 'not-found', message: 'Không thấy phiên bản.' });
@@ -538,12 +538,12 @@ export const decideDocApproval = onCall({
   const actor = await resolveActor(uid, email, token);
   const freshUser = await getAuth().getUser(uid);
   const fresh = await resolveActor(uid, email, token);
-  assertFresh(actor, fresh, freshUser.disabled);
+  assertFresh(actor, fresh, freshUser.disabled || freshUser.customClaims?.passwordResetRequired === true);
   const today = hoChiMinhToday();
 
   return db().runTransaction(async (tx) => {
     const fresh = await resolveActor(uid, email, token, tx);
-    assertFresh(actor, fresh, freshUser.disabled);
+    assertFresh(actor, fresh, freshUser.disabled || freshUser.customClaims?.passwordResetRequired === true);
     const approvalRef = db().collection('erp_approvals').doc(approvalId);
     const approvalSnap = await tx.get(approvalRef);
     const revisionId = approvalSnap.exists ? text(approvalSnap.get('sourceId')) : '';
@@ -691,11 +691,11 @@ export const obsoleteDocRevision = onCall({
   const actor = await resolveActor(uid, email, token);
   const freshUser = await getAuth().getUser(uid);
   const fresh = await resolveActor(uid, email, token);
-  assertFresh(actor, fresh, freshUser.disabled);
+  assertFresh(actor, fresh, freshUser.disabled || freshUser.customClaims?.passwordResetRequired === true);
 
   return db().runTransaction(async (tx) => {
     const fresh = await resolveActor(uid, email, token, tx);
-    assertFresh(actor, fresh, freshUser.disabled);
+    assertFresh(actor, fresh, freshUser.disabled || freshUser.customClaims?.passwordResetRequired === true);
     const revRef = db().collection('erp_doc_revisions').doc(revisionId);
     const revSnap = await tx.get(revRef);
     const entity = revSnap.exists ? text(revSnap.get('entity')) : '';

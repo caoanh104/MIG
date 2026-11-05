@@ -179,6 +179,17 @@ async function main(){
   const trial=await pending('TRIAL');
   return callFn('obsoleteDocRevision',staleToken,{revisionId:trial.id,reason:'Unauthorized recall'});
  });
+
+ x=await pending();
+ await db.collection('erp_users').doc(approver).update({authPasswordResetRequired:true});
+ await probe('Pending reset profile must not approve with old token','DENY',()=>callFn('decideDocApproval',tokens[approver],{approvalId:x.approvalId,decision:'approve'}));
+ await db.collection('erp_users').doc(approver).update({authPasswordResetRequired:false});
+ await auth.setCustomUserClaims(approver,{passwordResetRequired:true});
+ await probe('Live Auth reset claim must block old approval token','DENY',()=>callFn('decideDocApproval',tokens[approver],{approvalId:x.approvalId,decision:'approve'}));
+ await auth.setCustomUserClaims(approver,{});
+ await db.collection('erp_users').doc(author).update({authPasswordResetRequired:true});
+ await probe('Pending reset author must not receive file grant','DENY',()=>callFn('grantDocFile',tokens[author],{revisionId:x.id,mode:'read'}));
+ await db.collection('erp_users').doc(author).update({authPasswordResetRequired:false});
  const total=outcomes.length,failed=outcomes.filter(x=>x.actual!==x.expected).length;
  console.log('DOC_SECURITY_SUMMARY|'+JSON.stringify({total,passed:total-failed,failed}));
  if(failed)process.exitCode=1;
