@@ -77,6 +77,10 @@ async function main() {
           approvalState: 'NONE', files: [], authorUid: 'canonical-staff',
         });
       }
+      await setDoc(doc(db, 'erp_doc_register', 'doc-mvn-delete-qa'), {
+        id: 'doc-mvn-delete-qa', entity: 'MVN', code: 'QA-02', title: 'Isolated delete fixture',
+        currentStatus: 'NO_REVISION', archived: false
+      });
       for (const id of ['doc-mig-delete-a', 'doc-mig-delete-b']) {
         await setDoc(doc(db, 'erp_doc_register', id), { id, entity: 'MIG', code: 'QA-02', title: id, currentStatus: 'NO_REVISION', archived: false });
         await setDoc(doc(db, 'erp_doc_revisions', id + '-r-a'), {
@@ -153,7 +157,7 @@ async function main() {
     await probe('FA-12 valid UID but mismatched email GET', 'DENY',
       () => getDoc(doc(mismatched, 'erp_doc_register', reg('MIG'))));
     await probe('FA-13 valid UID but mismatched email DELETE register', 'DENY',
-      () => deleteDoc(doc(mismatched, 'erp_doc_register', reg('MVN'))));
+      () => deleteDoc(doc(mismatched, 'erp_doc_register', 'doc-mvn-delete-qa')));
     await probe('FA-14 locked admin GET', 'DENY',
       () => getDoc(doc(locked, 'erp_doc_register', reg('MIG'))));
     await probe('FA-15 customer metadata admin GET', 'DENY',
