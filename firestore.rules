@@ -1762,7 +1762,9 @@ service cloud.firestore {
 
     // Collection: erp_annexes
     match /erp_annexes/{docId} {
-      allow read: if mayRead();
+      // Project-wide Auth admin flags are not MIG employee authorization.
+      allow get: if commercialVerifiedStaffSees(resource == null ? {} : resource.data);
+      allow list: if commercialVerifiedStaffLists(resource.data);
       allow create: if isInternalStaff() && hasValidId(docId) &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('parentContractId', 128);
@@ -1783,7 +1785,12 @@ service cloud.firestore {
     }
 
     match /erp_acceptances/{docId} {
-      allow read: if mayRead() || portalOwns(resource.data);
+      // Preserve the original verified customer-portal proof by viewerEmails.
+      // Staff still need a live, email-matched MIG profile and entity scope.
+      allow get: if commercialVerifiedStaffSees(resource == null ? {} : resource.data) ||
+        (resource != null && portalOwns(resource.data));
+      allow list: if commercialVerifiedStaffLists(resource.data);
+      allow list: if portalOwns(resource.data);
       allow create: if isInternalStaff() && hasValidId(docId) &&
         isValidBoundedString('code', 64) &&
         isValidNonNegNumber('acceptedValue');
@@ -1841,7 +1848,8 @@ service cloud.firestore {
 
     // Collection: erp_liquidations
     match /erp_liquidations/{docId} {
-      allow read: if mayRead();
+      allow get: if commercialVerifiedStaffSees(resource == null ? {} : resource.data);
+      allow list: if commercialVerifiedStaffLists(resource.data);
       allow create: if isInternalStaff() && hasValidId(docId) &&
         isValidBoundedString('code', 64) &&
         isValidNonNegNumber('totalContractValue') &&
