@@ -150,6 +150,8 @@ async function main() {
       ['unverified UID admin unscoped', 'unverified', 'DENY', false],
       ['LOCKED UID admin unscoped', 'locked', 'DENY', false],
       ['canonical UID admin all entities', 'canonicalAdmin', 'ALLOW', false],
+      ['ordinary MIG employee cannot list every entity', 'staffMig', 'DENY', false],
+      ['legacy MIG staff cannot list every entity', 'legacyMig', 'DENY', false],
       ['staff MIG entity-scoped query', 'staffMig', 'ALLOW', true],
       ['staff MVN forbidden MIG entity query', 'staffMvn', 'DENY', true],
       ['stale admin MVN cannot list MIG', 'demotedMvn', 'DENY', true],
