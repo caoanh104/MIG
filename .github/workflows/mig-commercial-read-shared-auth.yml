@@ -1,0 +1,104 @@
+name: MIG P0 commercial READ shared Auth QA
+
+on:
+  pull_request:
+    paths:
+      - 'firestore.rules'
+      - 'docs/qa/tests/mig-commercial-read-shared-auth.test.ts'
+      - 'docs/qa/tests/mig125-firestore-audit.test.ts'
+      - 'docs/qa/commercial-read-shared-auth.md'
+      - '.github/workflows/mig-commercial-read-shared-auth.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mig-commercial-read-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  commercial-read:
+    name: Direct Firestore Emulator commercial GET and LIST access matrix
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.4'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Frozen dependencies
+        run: bun install --frozen-lockfile
+      - name: Direct SDK READ probes — no real Firebase project
+        shell: bash
+        env:
+          CI: 'true'
+        run: |
+          set -o pipefail
+          bunx firebase emulators:exec --only firestore --project demo-mig-rules "bunx tsx docs/qa/tests/mig-commercial-read-shared-auth.test.ts" 2>&1 | tee qa-commercial-read.log
+      - name: Preserve JSON and execution log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mig-commercial-read-qa
+          path: |
+            qa-commercial-read.log
+            qa-test-results/mig-commercial-read-shared-auth.json
+          if-no-files-found: warn
+
+  full-regression:
+    needs: commercial-read
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.4'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Frozen frontend dependencies
+        run: bun install --frozen-lockfile
+      - name: Frozen Functions dependencies
+        run: npm --prefix functions ci
+      - name: Frontend TypeScript
+        run: bun run lint
+      - name: Build frontend
+        run: bun run build
+      - name: Build Cloud Functions
+        run: npm --prefix functions run build
+      - name: Unit, Firestore and Storage Emulator regression
+        shell: bash
+        env:
+          CI: 'true'
+        run: |
+          set -o pipefail
+          bun run test:rules 2>&1 | tee qa-commercial-read-rules.log
+      - name: Auth, named Firestore and callable grant regression
+        shell: bash
+        env:
+          CI: 'true'
+        run: |
+          set -o pipefail
+          bun run test:grant 2>&1 | tee qa-commercial-read-grants.log
+      - name: Preserve full regression evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mig-commercial-read-full-qa
+          path: |
+            qa-commercial-read-rules.log
+            qa-commercial-read-grants.log
+          if-no-files-found: warn
