@@ -8,6 +8,7 @@
  *   'bunx tsx docs/qa/tests/doc-control-foreign-admin.rules.test.ts'
  */
 import { readFileSync } from 'node:fs';
+import assert from 'node:assert/strict';
 import { initializeTestEnvironment } from '@firebase/rules-unit-testing';
 import {
   collection, deleteDoc, doc, getDoc, getDocs, query, setDoc, updateDoc, where
@@ -19,7 +20,10 @@ const outcome = { total: 0, passed: 0, failed: 0, wrongAllow: 0, wrongDeny: 0, e
 async function probe(label: string, expected: Expectation, operation: () => Promise<unknown>) {
   let actual: 'ALLOW' | 'DENY' | 'ERROR' = 'ALLOW';
   try {
-    await operation();
+    const value = await operation();
+    if (value && typeof value === 'object' && 'exists' in value && typeof value.exists === 'function') {
+      console.log('DOC_FOREIGN_READ_EXISTENCE|' + label + '|' + (value.exists() ? 'EXISTS' : 'MISSING'));
+    }
   } catch (err) {
     actual = (err as { code?: string }).code === 'permission-denied' ? 'DENY' : 'ERROR';
     if (actual === 'ERROR') console.log('DOC_FOREIGN_EXCEPTION|' + label + '|' + String(err).slice(0, 160));
@@ -79,6 +83,16 @@ async function main() {
           id: id + '-r-a', docId: id, entity: 'MIG', status: 'DRAFT', approvalState: 'NONE',
           files: [], authorUid: 'canonical-staff'
         });
+      }
+    });
+
+    // Sanity-check all seeded record paths before testing cross-entity decisions.
+    await env.withSecurityRulesDisabled(async ctx => {
+      const seed = ctx.firestore();
+      for (const entity of ['MIG', 'MVN', 'MSG']) {
+        const code = 'doc-' + entity.toLowerCase() + '-qa-01';
+        assert.equal((await getDoc(doc(seed, 'erp_doc_register', code))).exists(), true, 'missing seeded register ' + entity);
+        assert.equal((await getDoc(doc(seed, 'erp_doc_revisions', code + '-r-a'))).exists(), true, 'missing seeded revision ' + entity);
       }
     });
 
