@@ -110,3 +110,56 @@ jobs:
             qa-cpw-rules.log
             qa-cpw-grant.log
           if-no-files-found: warn
+
+  isolate-denied-allow:
+    name: Isolate individual DENY vs ALLOW Rules evaluations (demo only)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.4'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Frozen dependencies
+        run: bun install --frozen-lockfile
+      - name: Independent single-request Emulator runs
+        env:
+          CI: 'true'
+        shell: bash
+        run: |
+          set -o pipefail
+          errors=0
+          # Two DENY and two ALLOW controls, each under a fresh demo emulator.
+          # No Production environment, IAM, seed, project or rules release.
+          for case_id in cpw-001 cpw-003 cpw-030 cpw-032; do
+            echo "MIG_CPW_ISOLATE_START|case=$case_id"
+            if ! MIG_CPW_ONLY_CASE="$case_id" bunx firebase emulators:exec --only firestore --project demo-mig-rules "bunx tsx docs/qa/tests/mig-commercial-privileged-write.test.ts" 2>&1 | tee "qa-cpw-isolate-$case_id.log"; then
+              echo "::error::Isolated SDK case $case_id did not pass"
+              errors=$((errors + 1))
+            fi
+            if grep -nE 'evaluation error at|maximum of 1000 expressions' "qa-cpw-isolate-$case_id.log" > "qa-cpw-isolate-$case_id-errors.txt"; then
+              echo "::error::Isolated $case_id has Firestore Rules evaluator error"
+              head -15 "qa-cpw-isolate-$case_id-errors.txt"
+              errors=$((errors + 1))
+            else
+              echo "MIG_CPW_ISOLATE_EVAL|case=$case_id|errors=0"
+            fi
+          done
+          echo "MIG_CPW_ISOLATE_TOTAL|problemSignals=$errors"
+          test "$errors" -eq 0
+      - name: Preserve independent isolated request evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mig-cpw-isolated-denial-probes
+          path: |
+            qa-cpw-isolate-*.log
+            qa-cpw-isolate-*-errors.txt
+          if-no-files-found: warn
