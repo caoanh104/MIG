@@ -90,7 +90,7 @@ async function run() {
         id: 'qa-escalation-department', code: 'PHONG_QA_QC', name: 'Synthetic department', allowedSubsystems: []
       });
       // The index can be written only if its referenced profile exists and email matches.
-      for (const key of ['existing', 'delete', 'admin-edit', 'admin-delete', 'admin-create', 'foreign-create']) {
+      for (const key of ['existing', 'delete', 'admin-edit', 'admin-delete', 'admin-create', 'foreign-create', 'legacy-create']) {
         const id = 'qa-dir-' + key;
         await setDoc(pd(db, id), profile(id, key + '@mig.invalid'));
       }
@@ -150,13 +150,13 @@ async function run() {
     // P0 email->legacy user profile index: forged delete or retargeting can
     // corrupt legacy profile lookup even while erp_users CRUD is fixed.
     await probe('Foreign app admin cannot CREATE validated user email index', 'DENY',
-      () => setDoc(ed(other, 'admin-edit@mig.invalid'), { profileId: 'qa-dir-admin-edit' }));
+      () => setDoc(ed(other, 'foreign-create@mig.invalid'), { profileId: 'qa-dir-foreign-create' }));
     await probe('Foreign app admin cannot UPDATE user email index', 'DENY',
       () => updateDoc(ed(other, 'existing@mig.invalid'), { profileId: 'qa-dir-existing' }));
     await probe('Foreign app admin cannot DELETE user email index', 'DENY',
       () => deleteDoc(ed(other, 'delete@mig.invalid')));
     await probe('Foreign legacy admins UID cannot CREATE user email index', 'DENY',
-      () => setDoc(ed(legacy, 'foreign-create@mig.invalid'), { profileId: 'qa-dir-foreign-create' }));
+      () => setDoc(ed(legacy, 'legacy-create@mig.invalid'), { profileId: 'qa-dir-legacy-create' }));
     await probe('Foreign legacy admins UID cannot UPDATE user email index', 'DENY',
       () => updateDoc(ed(legacy, 'existing@mig.invalid'), { profileId: 'qa-dir-existing' }));
     await probe('Foreign legacy admins UID cannot DELETE user email index', 'DENY',
