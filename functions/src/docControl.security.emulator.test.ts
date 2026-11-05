@@ -193,10 +193,11 @@ async function main(){
  // Independent changed-email identity regression, additional to B1/B2/B3.
  // The Auth UID is unchanged but verified email no longer matches the persisted profile.
  x=await pending();
- await auth.updateUser(approver,{email:'sec-approver-rebound@qa.invalid'});
+ await auth.updateUser(approver,{email:'sec-approver-rebound@qa.invalid',emailVerified:true});
  const changedEmailToken=await idToken(approver);
  const claims=await auth.verifyIdToken(changedEmailToken);
  assert.equal(claims.email,'sec-approver-rebound@qa.invalid','Changed Auth email must be observed in real emulator ID token');
+ assert.equal(claims.email_verified,true,'Changed-email fixture must stay verified to rule out a trivial deny');
  await probe('FA callable: re-bound Auth UID email cannot approve stale erp_users profile', 'DENY',
    ()=>callFn('decideDocApproval',changedEmailToken,{approvalId:x.approvalId,decision:'approve'}));
  await auth.updateUser(approver,{email:approver+'@qa.invalid'});
