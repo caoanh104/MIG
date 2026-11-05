@@ -1820,8 +1820,12 @@ service cloud.firestore {
             incoming().paidAmount == existing().paidAmount || accounting)
           : (!('paidAmount' in incoming()) || incoming().paidAmount == 0 || accounting));
       let valueLocked = !isContract || !updating || contractValueLocked(accounting);
-      return verified && targetEntity in ['MIG', 'MVN', 'MSG'] &&
-        scoped && entityLocked && signatureOk && paymentOk && valueLocked;
+      // Fail fast on unauthorized signature/payment mutations before the
+      // comparatively expensive actor/entity/executed-contract predicates.
+      // Same predicates and actor binding; no new Firestore lookups.
+      return signatureOk && paymentOk && verified &&
+        targetEntity in ['MIG', 'MVN', 'MSG'] &&
+        scoped && entityLocked && valueLocked;
     }
 
     // Collection: erp_annexes
