@@ -213,10 +213,10 @@ export function orderFileIntentIssue(file: UploadFileIntent): string | null {
   return null;
 }
 
+// Firebase Auth belongs to multiple applications. Only CURRENT MIG employee
+// profile fields may authorize Board access to a MIG order attachment.
 function orderBoard(input: OrderUploadGrantInput): boolean {
-  return input.adminClaim ||
-    input.tokenRole === 'SUPREME_ADMIN' ||
-    input.role === 'SUPREME_ADMIN' ||
+  return input.role === 'SUPREME_ADMIN' ||
     input.departmentCode === 'BAN_TONG_GIAM_DOC';
 }
 
@@ -253,8 +253,10 @@ export function decideOrderUploadGrant(input: OrderUploadGrantInput): GrantDecis
   if (profileStatus !== '' && profileStatus !== 'ACTIVE') {
     return deny('permission-denied', 'Tài khoản đang bị khóa hoặc chưa được kích hoạt.');
   }
-  if (!input.role && !input.adminClaim && input.tokenRole !== 'SUPREME_ADMIN') {
-    return deny('permission-denied', 'Hồ sơ chưa có vai trò.');
+  // A shared-project admin token is never a substitute for a MIG profile.
+  // The callable verifies the profile-to-Auth email binding before this step.
+  if (!input.role) {
+    return deny('permission-denied', 'Hồ sơ MIG chưa có vai trò.');
   }
   if (!input.recordExists) return deny('not-found', 'Chưa có hồ sơ để đính kèm. Hãy lưu bước này trước.');
   if (mode === 'read') {
