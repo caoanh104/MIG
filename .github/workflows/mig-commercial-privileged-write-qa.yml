@@ -7,6 +7,7 @@ on:
       - 'docs/qa/commercial-privileged-write-qa.md'
       - '.github/workflows/mig-commercial-privileged-write-qa.yml'
       - 'scripts/qa/cpw-rule-coverage.mjs'
+      - 'scripts/qa/cpw-predicate-bisect.mjs'
       - 'docs/qa/commercial-expression-audit-20261105.md'
   workflow_dispatch:
 permissions:
@@ -162,4 +163,73 @@ jobs:
           path: |
             qa-cpw-isolate-*.log
             qa-cpw-isolate-*-errors.txt
+          if-no-files-found: warn
+
+  # DIAGNOSTIC ONLY: these temporary rules are deliberately incomplete.
+  # A matrix job passing means the probe ran and emitted evidence, NOT that
+  # the original Rules policy is fixed, safe or deployable.
+  predicate-bisect:
+    name: Predicate bisect ${{ matrix.variant }} / ${{ matrix.case_id }} (NON-RELEASEABLE)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        variant: [deny, identity, scope, signature, payment, complete]
+        case_id: [cpw-001, cpw-030]
+    env:
+      CI: 'true'
+      GCLOUD_PROJECT: demo-mig-rules
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.4'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Frozen synthetic dependencies
+        run: bun install --frozen-lockfile
+      - name: Generate INCOMPLETE non-releaseable rule copy in isolated runner only
+        shell: bash
+        run: |
+          cp firestore.rules qa-cpw-baseline.rules
+          node scripts/qa/cpw-predicate-bisect.mjs "${{ matrix.variant }}" qa-cpw-baseline.rules firestore.rules
+          echo '::warning::Synthetic probe ONLY; this checkout firestore.rules is deliberately incomplete and MUST NEVER be committed or deployed.'
+          git diff --quiet -- qa-cpw-baseline.rules || true
+      - name: Isolated Firestore Emulator probe (result is diagnostic, not policy approval)
+        shell: bash
+        run: |
+          set -o pipefail
+          set +e
+          MIG_CPW_ONLY_CASE="${{ matrix.case_id }}" bunx firebase emulators:exec --only firestore --project demo-mig-rules "bunx tsx docs/qa/tests/mig-commercial-privileged-write.test.ts" 2>&1 | tee qa-cpw-bisect.log
+          sdk_rc=${PIPESTATUS[0]}
+          set -e
+          if ! grep -F "MIG_CPW|""${{ matrix.case_id }}" qa-cpw-bisect.log >/dev/null; then
+            # Each row starts MIG_CPW|PASS or MIG_CPW|FAIL; do not interpret
+            # a mismatch as a release failure for deliberately incomplete rules.
+            grep -F "case=${{ matrix.case_id }}" qa-cpw-bisect.log >/dev/null || {
+              echo '::error::SDK case did not execute'; exit 1;
+            }
+          fi
+          grep -nE 'evaluation error at|maximum of 1000 expressions' qa-cpw-bisect.log > qa-cpw-bisect-eval.txt || true
+          errors=$(wc -l < qa-cpw-bisect-eval.txt)
+          ceiling=$(grep -c 'maximum of 1000 expressions' qa-cpw-bisect-eval.txt || true)
+          printf 'MIG_CPW_BISECT_RESULT|variant=%s|case=%s|sdkExit=%s|evaluatorLines=%s|ceilingLines=%s|NOT_RELEASEABLE=1\n' \
+            "${{ matrix.variant }}" "${{ matrix.case_id }}" "$sdk_rc" "$errors" "$ceiling"
+          # Success here certifies diagnostics were captured, NOT rule correctness.
+      - name: Save evidence for isolated predicate hypothesis
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cpw-predicate-${{ matrix.variant }}-${{ matrix.case_id }}
+          path: |
+            qa-cpw-bisect.log
+            qa-cpw-bisect-eval.txt
+            firestore-debug.log
           if-no-files-found: warn
