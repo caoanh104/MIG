@@ -39,3 +39,21 @@ This is diagnostic-only; no Production changes to roll back. Close the Draft PR 
 **Lưu ý:** liên hệ ca theo thứ tự ghi log chỉ là gợi ý chẩn đoán (SDK/Emulator có thể buffer bất đồng bộ), không phải bằng chứng tuyệt đối. Dùng raw log và RuleCoverage expression trace làm nguồn chính. Nếu API coverage không trả dữ liệu, CI nêu `MIG_CPW_COVERAGE_UNAVAILABLE`; không được suy ra Rules đã đạt. Strict gate trước đây vẫn FAIL nếu có bất kỳ Rules evaluator error nào, bất kể SDK trả DENY như kỳ vọng. Không đổi `firestore.rules`, thiết kế quyền, seed/fixture hay ngân sách lookup (delta = **0**).
 
 **Bước tiếp theo khi CI có artifact:** (1) kiểm báo cáo coverage ở expression path có lỗi cho từng lớp actors; (2) phân biệt dereference/null/missing document và trần 1.000 biểu thức; (3) chỉ thử sửa cực nhỏ sau khi cô lập predicate; (4) chạy lại đúng 70 ca và full regression khi strict gate thật sự GREEN. Chưa xem đây là bản vá bảo mật và chưa có điều kiện phát hành. Rollback phần chẩn đoán là revert workflow + script trên branch riêng sau review; tuyệt đối không tác động MIG Production rules.
+
+## 06/11 ~01:15 ICT — isolated denied/allowed probes: evaluator failure reproduced deterministically
+
+Root-cause investigation **NOT a Rules fix**. After inspecting the full 70-case CI artifact from [run #42074262633](https://github.com/caoanh104/MIG/actions/runs/42074262633), tried auth/resource preflight split on isolated #78 branch only. At [RED CI #42083229598](https://github.com/caoanh104/MIG/actions/runs/42083229598), the attempt still yielded **41 evaluator error lines / 23 expression-limit lines**, despite 70/70 expected SDK results; it was **reverted** (commit `64379cd292fdc4db2190cb9b909055ebbcc65cec`) to identical #77 Rules blob `98642c0e...`. Do not describe that experiment as a repair.
+
+Added optional **`MIG_CPW_ONLY_CASE=cpw-NNN`** to `docs/qa/tests/mig-commercial-privileged-write.test.ts` (default still all 70 unchanged) and an independent `isolate-denied-allow` GitHub Actions job that starts a **fresh `demo-mig-rules` Firestore Emulator for each request**. This avoids heuristic association between stderr lines and buffered SDK output. Evidence: [RED CI #42084026433](https://github.com/caoanh104/MIG/actions/runs/42084026433), [individual logs artifact](https://github.com/caoanh104/MIG/actions/runs/42084026433/artifacts/13441822994).
+
+| Synthetic individual case | Expected / SDK outcome | Evaluator stderr in isolated fresh Emulator | Interpretation |
+|---|---|---|---|
+| `cpw-001` stale Sales, quote CREATE with Party B seal | DENY / DENY | **YES**: Rules evaluation error at quote CREATE and UPDATE guards | SDK denial **not** a clean authorization decision |
+| `cpw-003` persisted authorized signer, quote CREATE | ALLOW / ALLOW | **0** | Positive control clean |
+| `cpw-030` stale Sales, contract UPDATE with Party B seal | DENY / DENY | **YES**: maximum 1,000 expressions at contract UPDATE | Deterministic expression-budget blocker |
+| `cpw-032` persisted authorized signer, contract UPDATE | ALLOW / ALLOW | **0** | Positive control clean |
+
+The original **70/70** SDK decisions continue to pass, but the strict evaluator gate reports **41 error lines, including 20 expression-ceiling lines** at exactly this tested Rules blob; subsequent regression was skipped. Individual probes establish two concrete failing requests (not simply a count of log lines). An evaluator failure resulting in `permission-denied` cannot certify an intended deny. The isolated QA job is deliberately RED: `problemSignals=2`. These results concern **synthetic Emulator data only**.
+
+**Next action / acceptance:** optimize the negative-authorization predicate(s) without authorizing stale token holders. Establish **0 evaluator errors and 0 expression ceiling** on both isolated negative cases AND all 70 cases at one Rules SHA; preserve every positive result, run the frozen full regression at the same final HEAD, and manually account for uncached `get()/exists() <=7`. A green SDK summary by itself does not unblock release. This diagnostic delta makes **0 additional Rules lookups**; rollback is to drop the new optional test filter and isolated CI job. No main/Production/IAM/rules release touched.
+
