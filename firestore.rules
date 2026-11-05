@@ -1481,28 +1481,33 @@ service cloud.firestore {
       allow update, delete: if isAdmin();
     }
 
+    // Control-plane privilege: Firebase Auth is shared by multiple applications.
+    // Only an ACTIVE canonical MIG UID SUPREME_ADMIN with matching verified
+    // email can change department and role security policy. A shared token-only
+    // admin or legacy /admins index is not sufficient. Read guards unchanged.
+    // Max WRITE lookups: exists+get canonical erp_users/{uid} = 2.
     // Collection: erp_departments
     match /erp_departments/{docId} {
       allow read: if mayRead();
-      allow create: if isAdmin() && hasValidId(docId) &&
+      allow create: if subsystemCanonicalAdmin() && hasValidId(docId) &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('name', 200);
-      allow update: if isAdmin() && hasValidId(docId) && idUnchanged() &&
+      allow update: if subsystemCanonicalAdmin() && hasValidId(docId) && idUnchanged() &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('name', 200);
-      allow delete: if isAdmin();
+      allow delete: if subsystemCanonicalAdmin();
     }
 
     // Collection: erp_roles
     match /erp_roles/{docId} {
       allow read: if mayRead();
-      allow create: if isAdmin() && hasValidId(docId) &&
+      allow create: if subsystemCanonicalAdmin() && hasValidId(docId) &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('name', 200);
-      allow update: if isAdmin() && hasValidId(docId) && idUnchanged() &&
+      allow update: if subsystemCanonicalAdmin() && hasValidId(docId) && idUnchanged() &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('name', 200);
-      allow delete: if isAdmin();
+      allow delete: if subsystemCanonicalAdmin();
     }
 
     // Collection: erp_users (Strictly forbid plaintext 'password' and lock role/department/permissions to Admin)
