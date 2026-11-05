@@ -1646,8 +1646,10 @@ service cloud.firestore {
         isValidBoundedString('email', 200) &&
         isValidBoundedString('userName', 200)) ||
         isOwnPortalLoginLog(docId);
-      allow update: if isAdmin() && hasValidId(docId) && idUnchanged();
-      allow delete: if isAdmin();
+      // Security-history mutation requires a *current MIG UID-bound* admin,
+      // never a shared Auth token or an unrelated legacy admins/{uid} record.
+      allow update: if subsystemCanonicalAdmin() && hasValidId(docId) && idUnchanged();
+      allow delete: if subsystemCanonicalAdmin();
     }
 
     // Collection: erp_customers
@@ -1992,7 +1994,9 @@ service cloud.firestore {
         isValidBoundedString('targetCode', 128) &&
         isValidBoundedString('summary', 2000);
       allow update: if false;
-      allow delete: if isAdmin();
+      // Retain the existing designated MIG-admin removal pathway, but reject
+      // any project-wide/shared Firebase Auth "admin" without a live MIG UID.
+      allow delete: if subsystemCanonicalAdmin();
     }
 
     // Collection: erp_employees
