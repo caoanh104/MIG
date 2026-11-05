@@ -1433,32 +1433,50 @@ service cloud.firestore {
       allow delete: if subsystemCanonicalAdmin();
     }
 
+    // Security boundary for signing records: Firebase Auth is SHARED with
+    // other applications. A project-global admin claim or legacy admins/{uid}
+    // entry alone must never read secrets, list proofs or revoke signing tokens.
+    // Preserve verified legacy email-indexed MIG staff if profile email matches.
+    function signingActiveStaff() {
+      let actor = subsystemActor();
+      return subsystemActiveStaff(actor) &&
+        actor.get('email', '') is string &&
+        authEmail() is string &&
+        actor.get('email', '').lower() == normalizedAuthEmail();
+    }
+
+    function signingCanGetSecret() {
+      let admin = subsystemCanonicalAdmin();
+      let actor = admin ? {} : subsystemActor();
+      return admin || (
+        subsystemActiveStaff(actor) &&
+        actor.get('email', '') is string &&
+        authEmail() is string &&
+        actor.get('email', '').lower() == normalizedAuthEmail() &&
+        (resource == null ||
+          actor.get('role', '') in ['DEPT_HEAD', 'SUPREME_ADMIN'] ||
+          actor.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC' ||
+          actor.get('canSignSeal', false) == true ||
+          resource.data.get('createdByUid', '') == request.auth.uid)
+      );
+    }
+
     // Collection: erp_signing_secrets (get by known doc id only; staff cannot list)
     match /erp_signing_secrets/{docId} {
-      allow get: if mayRead() && resource == null;
-      allow get: if mayRead() && (
-        isAdmin() ||
-        request.auth.token.get('role', '') == 'DEPT_HEAD' ||
-        request.auth.token.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC' ||
-        profileCanSignSeal() ||
-        canUserSignSeal() ||
-        (hasUidProfile() && (uidProfile().get('role', '') == 'DEPT_HEAD' || uidProfile().get('role', '') == 'SUPREME_ADMIN' || uidProfile().get('departmentCode', '') == 'BAN_TONG_GIAM_DOC')) ||
-        (hasLinkedProfile() && (linkedProfile().get('role', '') == 'DEPT_HEAD' || linkedProfile().get('role', '') == 'SUPREME_ADMIN' || linkedProfile().get('departmentCode', '') == 'BAN_TONG_GIAM_DOC')) ||
-        resource.data.createdByUid == request.auth.uid
-      );
-      allow list: if !uidProfileInactive() && isAdmin();
-      allow create, update: if isInternalStaff() && hasValidId(docId) &&
+      allow get: if signingCanGetSecret();
+      allow list: if subsystemCanonicalAdmin();
+      allow create, update: if signingActiveStaff() && hasValidId(docId) &&
         incoming().createdByUid == request.auth.uid &&
         isValidBoundedString('token', 256) &&
         isValidBoundedString('docId', 128) &&
         isValidBoundedString('docType', 64) &&
         isValidBoundedString('status', 32);
-      allow delete: if isAdmin();
+      allow delete: if subsystemCanonicalAdmin();
     }
 
     // Proof that the guest knows the signing token. Clients cannot read it.
     match /erp_party_a_proofs/{docId} {
-      allow get, list: if isAdmin();
+      allow get, list: if subsystemCanonicalAdmin();
       allow create, update: if request.auth == null &&
         incoming().token is string &&
         incoming().token.size() >= 16 &&
@@ -1468,19 +1486,19 @@ service cloud.firestore {
         exists(/databases/$(database)/documents/erp_signing_secrets/$(docId)) &&
         get(/databases/$(database)/documents/erp_signing_secrets/$(docId)).data.token == incoming().token &&
         get(/databases/$(database)/documents/erp_signing_secrets/$(docId)).data.status == 'ACTIVE';
-      allow delete: if isAdmin();
+      allow delete: if subsystemCanonicalAdmin();
     }
 
     // Collection: erp_signing_tokens (guests may get one active token; they cannot update payload or list)
     match /erp_signing_tokens/{tokenId} {
-      allow get: if resource.data.status == 'ACTIVE' || mayRead();
-      allow list: if !uidProfileInactive() && isAdmin();
-      allow create: if isInternalStaff() && hasValidId(tokenId) &&
+      allow get: if resource.data.status == 'ACTIVE' || signingActiveStaff();
+      allow list: if subsystemCanonicalAdmin();
+      allow create: if signingActiveStaff() && hasValidId(tokenId) &&
         tokenId.size() >= 16 &&
         isValidBoundedString('docId', 128) &&
         isValidBoundedString('docType', 64) &&
         isValidBoundedString('status', 32);
-      allow update, delete: if isAdmin();
+      allow update, delete: if subsystemCanonicalAdmin();
     }
 
     // Control-plane privilege: Firebase Auth is shared by multiple applications.
