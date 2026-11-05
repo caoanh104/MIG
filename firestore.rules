@@ -1821,8 +1821,13 @@ service cloud.firestore {
 
     // Collection: erp_payment_requests
     match /erp_payment_requests/{docId} {
-      // READ is a separate workstream; this PR ONLY replaces the write guards.
-      allow read: if mayRead();
+      // Auth is shared across projects. Deny foreign app admin/legacy admins,
+      // inactive/CUSTOMER/mismatched profiles and cross-entity disclosure.
+      // GET and LIST need different constraints: queries must prove entity scope.
+      // Reuse the verified persisted staff helpers for quotes/contracts.
+      // Uncached lookup worst case: legacy email index+profile <= 5 (<= 7).
+      allow get: if commercialVerifiedStaffSees(resource == null ? {} : resource.data);
+      allow list: if commercialVerifiedStaffLists(resource.data);
       allow create: if isSignedIn() && paymentRequestStaffWrite(incoming(), false) && hasValidId(docId) &&
         (!('status' in incoming()) ||
           !(incoming().status in ['APPROVED', 'PAID', 'Đã phê duyệt', 'REJECTED'])) &&
