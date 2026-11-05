@@ -104,6 +104,15 @@ async function main() {
       id:'dept-perm-tckt',code:'PHONG_TAI_CHINH_KE_TOAN',name:'Ke toan',
       allowedSubsystems:['01_DIEU_HANH','15_TAI_CHINH','KD08']
     });
+    // Verified canonical MIG administrator: a shared-project Auth admin claim
+    // without an erp_users/{uid} record must NOT be the positive control.
+    await setDoc(doc(db, 'erp_users', 'boss-1'), {
+      id: 'boss-1', fullName: 'MIG administrator',
+      email: 'owner@mig.com.vn', role: 'SUPREME_ADMIN',
+      roleCode: 'SUPREME_ADMIN', accountKind: 'STAFF',
+      departmentCode: 'BAN_TONG_GIAM_DOC',
+      entity: 'ALL', status: 'ACTIVE', customSubsystems: [],
+    });
     await setDoc(doc(db, 'erp_users', 'staff-1'), {
       id: 'staff-1',
       fullName: 'Nhan vien',

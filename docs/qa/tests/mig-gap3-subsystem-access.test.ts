@@ -66,6 +66,14 @@ async function main() {
       await staff('gap3-finance','finance@qa.invalid','PHONG_TAI_CHINH_KE_TOAN','MIG',[]);
       await staff('gap3-mvn-finance','mvn-finance@qa.invalid','PHONG_TAI_CHINH_KE_TOAN','MVN',[]);
       await staff('gap3-locked','locked@qa.invalid','PHONG_HANH_CHINH_NHAN_SU','MIG',['15_TAI_CHINH'],'LOCKED');
+      // Canonical MIG admin positive fixture: project-wide Auth admin without
+      // a live MIG UID profile must NOT be the success control for Gap3.
+      await setDoc(doc(db,'erp_users','gap3-admin'),{
+        id:'gap3-admin',email:'admin@qa.invalid',fullName:'MIG administrator',
+        role:'SUPREME_ADMIN',roleCode:'SUPREME_ADMIN',
+        accountKind:'STAFF',departmentCode:'BAN_TONG_GIAM_DOC',
+        entity:'ALL',status:'ACTIVE',customSubsystems:[]
+      });
       const dept = async (id:string,deptCode:string,allowedSubsystems:string[])=>
         setDoc(doc(db,'erp_departments',id),{
           id,code:deptCode,deptCode,deptName:deptCode,name:deptCode,allowedSubsystems,
