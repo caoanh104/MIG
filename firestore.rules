@@ -1027,9 +1027,24 @@ service cloud.firestore {
         (uidMayFileSales() || emailMayFileSales());
     }
 
+    function isDocApprovalData(data) {
+      return data.get('sourceType', '') == 'erp_doc_revisions' ||
+        data.get('moduleCode', '') == '21_KIEM_SOAT_TAI_LIEU' ||
+        data.get('kind', '') == 'DOC_REVISION';
+    }
+
+    // Server-owned approval namespace and routing fields: 0 additional lookups.
+    function docApprovalCreateOk(docId) {
+      return !docId.matches('^apr-doc-.*') && !isDocApprovalData(incoming());
+    }
+
+    function docApprovalUpdateOk(docId) {
+      return !docId.matches('^apr-doc-.*') &&
+        !isDocApprovalData(existing()) && !isDocApprovalData(incoming());
+    }
+
     function isDocApproval() {
-      return existing().get('sourceType', '') == 'erp_doc_revisions' ||
-        existing().get('moduleCode', '') == '21_KIEM_SOAT_TAI_LIEU';
+      return isDocApprovalData(existing());
     }
 
     function canDecideThisApproval() {
@@ -1861,21 +1876,21 @@ service cloud.firestore {
         (approvalQueueReader() && (isCrossEntityReader() || resource.data.entity == staffEntityValue())) ||
         resource.data.get('approverUids', []).hasAny([request.auth.uid])
       );
-      allow create: if !isSalesKind(incoming()) && incoming().get('sourceType', '') != 'erp_doc_revisions' && isInternalStaff() && hasValidId(docId) &&
+      allow create: if docApprovalCreateOk(docId) && !isSalesKind(incoming()) && isInternalStaff() && hasValidId(docId) &&
         isValidBoundedString('title', 300) &&
         incoming().status == 'Chờ phê duyệt';
-      allow create: if isSalesKind(incoming()) &&
+      allow create: if docApprovalCreateOk(docId) && isSalesKind(incoming()) &&
         incoming().status == 'Chờ phê duyệt' &&
         salesCreateFieldsOk(docId) &&
         migSalesCreateOk();
-      allow update: if !isSalesKind(existing()) && isInternalStaff() && hasValidId(docId) && idUnchanged() &&
+      allow update: if docApprovalUpdateOk(docId) && !isSalesKind(existing()) && isInternalStaff() && hasValidId(docId) && idUnchanged() &&
         isValidBoundedString('title', 300) &&
         isValidBoundedString('status', 64) &&
         isValidBoundedString('brief', 2000) &&
         approvalDecisionOk() &&
         approvalClosedLocked();
       // Chốt duyệt: không đọc ngưỡng. Ban TGĐ được xét ngay trên hồ sơ vừa nạp.
-      allow update: if isSalesKind(existing()) &&
+      allow update: if docApprovalUpdateOk(docId) && isSalesKind(existing()) &&
         incoming().status != 'Chờ phê duyệt' &&
         hasValidId(docId) && idUnchanged() &&
         isValidBoundedString('title', 300) &&
@@ -1885,7 +1900,7 @@ service cloud.firestore {
         incoming().get('entity', '') == existing().get('entity', '') &&
         salesApprovalMutationOk();
       // Người trình sửa phiếu đang chờ hoặc trình lại. Mới đọc một tài liệu ngưỡng.
-      allow update: if isSalesKind(existing()) &&
+      allow update: if docApprovalUpdateOk(docId) && isSalesKind(existing()) &&
         incoming().status == 'Chờ phê duyệt' &&
         hasValidId(docId) && idUnchanged() &&
         isValidBoundedString('title', 300) &&
@@ -1894,7 +1909,7 @@ service cloud.firestore {
         salesAmountOk() &&
         incoming().get('entity', '') == existing().get('entity', '') &&
         salesApprovalPartyOk();
-      allow delete: if isAdmin();
+      allow delete: if !docId.matches('^apr-doc-.*') && !isDocApprovalData(existing()) && isAdmin();
     }
 
     // Ngưỡng duyệt theo pháp nhân. Chỉ Ban TGĐ và quản trị được ghi.

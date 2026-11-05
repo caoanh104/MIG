@@ -54,9 +54,7 @@ export interface DocFileGrantInput {
 }
 
 function board(input: DocFileGrantInput): boolean {
-  return input.adminClaim ||
-    input.tokenRole === 'SUPREME_ADMIN' ||
-    input.role === 'SUPREME_ADMIN' ||
+  return input.role === 'SUPREME_ADMIN' ||
     input.departmentCode === 'BAN_TONG_GIAM_DOC';
 }
 
@@ -92,7 +90,7 @@ export function decideDocFileGrant(input: DocFileGrantInput): GrantDecision {
   if (profileStatus !== '' && profileStatus !== 'ACTIVE') {
     return deny('permission-denied', 'Tài khoản đang bị khóa hoặc chưa được kích hoạt.');
   }
-  if (!input.role && !input.adminClaim && input.tokenRole !== 'SUPREME_ADMIN') {
+  if (!input.profileId || !input.role) {
     return deny('permission-denied', 'Hồ sơ chưa có vai trò.');
   }
   if (!input.revisionExists || !input.registerExists) return deny('not-found', 'Không thấy phiên bản tài liệu.');

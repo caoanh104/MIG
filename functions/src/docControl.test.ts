@@ -126,6 +126,8 @@ if (!decideSubmit({ ...submit, fileCount: 0 }).ok) {
 }
 
 const approval = {
+  recordEntity: 'MIG',
+  revisionStatus: 'DRAFT' as const,
   ...actor({ uid: 'approver-1', profileId: 'approver-1', role: 'DEPT_HEAD' }),
   approvalExists: true,
   approvalStatus: 'Chờ phê duyệt',
@@ -220,3 +222,7 @@ assert.deepEqual(again.ok && again.obsoleteIds, []);
 assert.equal(planActivation([], TODAY).ok && planActivation([], TODAY).ok, true);
 
 console.log('docControl.test.ts: passed');
+
+assert.equal(decideApproval({ ...approval, revisionStatus: 'OBSOLETE' }).ok, false);
+assert.equal(decideApproval({ ...approval, recordEntity: 'MVN' }).ok, false);
+assert.equal(decideApproval({ ...approval, approverUids: [], adminClaim: true, tokenRole: 'SUPREME_ADMIN' }).ok, false);
