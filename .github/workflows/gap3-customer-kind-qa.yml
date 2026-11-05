@@ -36,6 +36,22 @@ jobs:
           bunx firebase emulators:exec --only firestore --project demo-mig-rules "bunx tsx docs/qa/tests/gap3-customer-kind.rules.test.ts" 2>&1 | tee gap3-customer-kind.log
         env:
           CI: 'true'
+      - name: Original Gap3 80-probe compatibility regression
+        if: always()
+        shell: bash
+        run: |
+          set -o pipefail
+          bunx firebase emulators:exec --only firestore --project demo-mig-rules "bunx tsx docs/qa/tests/mig-gap3-subsystem-access.test.ts" 2>&1 | tee gap3-original-regression.log
+        env:
+          CI: 'true'
+      - name: Existing Firestore and Storage rules regression
+        if: always()
+        shell: bash
+        run: |
+          set -o pipefail
+          bun run test:rules 2>&1 | tee gap3-rule-regression.log
+        env:
+          CI: 'true'
       - name: Upload safe test evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -43,5 +59,7 @@ jobs:
           name: gap3-customer-accountkind-emulator
           path: |
             gap3-customer-kind.log
-            qa-test-results/gap3-customer-kind.json
+            gap3-original-regression.log
+            gap3-rule-regression.log
+            qa-test-results/*.json
           if-no-files-found: warn
