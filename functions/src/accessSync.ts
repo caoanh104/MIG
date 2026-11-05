@@ -28,6 +28,11 @@ export const GRANT_CLAIM_KEYS = [
   'migOrderReadCollection',
   'migOrderReadExp',
   'migOrderEntity',
+  // GĐ1 document files (10-minute Auth grants) must be revoked on lock/demote.
+  'migDocUp',
+  'migDocUpExp',
+  'migDocRd',
+  'migDocRdExp',
 ] as const;
 
 export interface AccessProfile {
