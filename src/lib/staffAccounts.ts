@@ -37,7 +37,7 @@ export async function manageStaffAccount(data: Record<string, unknown>): Promise
   }
 }
 
-export async function clearPasswordResetFlag(newPassword: string): Promise<void> {
+export async function clearPasswordResetFlag(currentPassword: string, newPassword: string): Promise<void> {
   const call = httpsCallable(functions, 'clearPasswordReset');
-  await call({ newPassword });
+  await call({ currentPassword, newPassword });
 }

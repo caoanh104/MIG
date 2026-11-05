@@ -22,7 +22,7 @@ admins do not independently pass a last-admin check. No client access to lease/h
 Create/reset records a salted scrypt digest of the synthetic/temporary credential
 in erp_auth_security (default-deny client collection), protects persisted reset flag,
 sets Auth claim, and revokes sessions. clearPasswordReset now REQUIRES newPassword,
-validates strength and difference from temporary password, actually updates Auth
+requires and verifies the current temporary credential against its private digest (an old ID token alone is insufficient), validates strength and difference from temporary password, actually updates Auth
 password, revokes old refresh tokens, then clears claim/profile flags and erases
 digest. Empty requests cannot bypass it. No password/digest/token in audit or logs.
 Client reauthenticates current credential and signs in again with new credential;

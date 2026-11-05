@@ -42,9 +42,11 @@ async function main(){
  await check('Positive authorized MIG admin resets bound MIG target','ALLOW',async()=>!!reset.result);
  const temp=String(reset.result?.temporaryPassword??'');
  const pending=await token(staff);
- await check('D cannot retain temporary password as new password','DENY',async()=>!!(await call('clearPasswordReset',pending,{newPassword:temp})).result);
+ await check('D cannot retain temporary password as new password','DENY',async()=>!!(await call('clearPasswordReset',pending,{currentPassword:temp,newPassword:temp})).result);
  const next='SyntheticOnly!Changed92';
- await check('Positive server performs real password rotation','ALLOW',async()=>!!(await call('clearPasswordReset',pending,{newPassword:next})).result);
+ await check('D old token without temporary credential cannot rotate','DENY',async()=>!!(await call('clearPasswordReset',u,{newPassword:next})).result);
+ await check('D wrong temporary credential cannot rotate','DENY',async()=>!!(await call('clearPasswordReset',pending,{currentPassword:initialPassword,newPassword:next})).result);
+ await check('Positive server performs real password rotation','ALLOW',async()=>!!(await call('clearPasswordReset',pending,{currentPassword:temp,newPassword:next})).result);
  await check('D old temporary credential stops working','DENY',()=>signIn(staff,temp));
  await check('Positive new credential works','ALLOW',()=>signIn(staff,next));
  const final=await auth.getUser(staff);

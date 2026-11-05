@@ -112,7 +112,7 @@ export async function changeStaffPassword(
   const token = await user.getIdTokenResult();
   const profile = await getDoc(doc(db, 'erp_users', profileId));
   if (token.claims.passwordResetRequired === true || profile.get('authPasswordResetRequired') === true || profile.get('mustChangePassword') === true) {
-    await clearPasswordResetFlag(nextPassword);
+    await clearPasswordResetFlag(currentPassword, nextPassword);
     await signInWithEmailAndPassword(auth, user.email!, nextPassword);
     return;
   }

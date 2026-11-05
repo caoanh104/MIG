@@ -324,6 +324,10 @@ export const clearPasswordReset = onCall({ region: REGION, serviceAccount: STAFF
       throw new HttpsError('failed-precondition', 'Không có yêu cầu đổi mật khẩu do máy chủ cấp.');
     }
     const old = Buffer.from(String(meta.get('digest')), 'hex');
+    const currentPassword = typeof request.data?.currentPassword === 'string' ? request.data.currentPassword : '';
+    if (!currentPassword || currentPassword.length > 128) throw new HttpsError('permission-denied', 'Cần mật khẩu tạm hiện tại.');
+    const proof = scryptSync(currentPassword, String(meta.get('salt')), 32);
+    if (old.length !== proof.length || !timingSafeEqual(old, proof)) throw new HttpsError('permission-denied', 'Mật khẩu tạm hiện tại không đúng.');
     const candidate = scryptSync(password, String(meta.get('salt')), 32);
     if (old.length !== candidate.length || timingSafeEqual(old, candidate)) {
       throw new HttpsError('invalid-argument', 'Mật khẩu mới phải khác mật khẩu tạm.');
