@@ -31,3 +31,11 @@ The workflow `.github/workflows/mig-commercial-privileged-write-qa.yml` now scan
 ## Safe rollback
 
 This is diagnostic-only; no Production changes to roll back. Close the Draft PR or revert the CI step after an explicitly approved replacement diagnostic. If a future **separately approved** MIG named Firestore Rules release causes regression, the operator alone must restore the recorded previous **MIG named DB** release using its scoped Rules API rollback script; never run unscoped Firebase CLI deploy, and verify live release ID/propagation before smoke test. No rule deployment performed here.
+
+## 06/11: ruleCoverage và đối chiếu theo ca (diagnostic-only)
+
+Đã bổ sung `scripts/qa/cpw-rule-coverage.mjs` cho workflow của Draft #78. Runner chỉ chạy trong `firebase emulators:exec --only firestore --project demo-mig-rules`; script từ chối `GCLOUD_PROJECT` không phải demo và `FIRESTORE_EMULATOR_HOST` khác loopback:8080. Nó gọi 70 ca SDK hiện hữu và, **trước khi Emulator dừng**, tải hai báo cáo `ruleCoverage` (JSON/HTML) qua endpoint localhost chính thức của Emulator. Sau đó CI đối chiếu dòng `evaluation error` / `maximum of 1000 expressions` với **ca SDK tiếp theo gần nhất**, ghi `qa-cpw-evaluator-summary.json`, và lưu `firestore-debug.log` nếu tồn tại.
+
+**Lưu ý:** liên hệ ca theo thứ tự ghi log chỉ là gợi ý chẩn đoán (SDK/Emulator có thể buffer bất đồng bộ), không phải bằng chứng tuyệt đối. Dùng raw log và RuleCoverage expression trace làm nguồn chính. Nếu API coverage không trả dữ liệu, CI nêu `MIG_CPW_COVERAGE_UNAVAILABLE`; không được suy ra Rules đã đạt. Strict gate trước đây vẫn FAIL nếu có bất kỳ Rules evaluator error nào, bất kể SDK trả DENY như kỳ vọng. Không đổi `firestore.rules`, thiết kế quyền, seed/fixture hay ngân sách lookup (delta = **0**).
+
+**Bước tiếp theo khi CI có artifact:** (1) kiểm báo cáo coverage ở expression path có lỗi cho từng lớp actors; (2) phân biệt dereference/null/missing document và trần 1.000 biểu thức; (3) chỉ thử sửa cực nhỏ sau khi cô lập predicate; (4) chạy lại đúng 70 ca và full regression khi strict gate thật sự GREEN. Chưa xem đây là bản vá bảo mật và chưa có điều kiện phát hành. Rollback phần chẩn đoán là revert workflow + script trên branch riêng sau review; tuyệt đối không tác động MIG Production rules.
