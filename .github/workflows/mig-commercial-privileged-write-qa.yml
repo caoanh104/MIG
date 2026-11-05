@@ -6,6 +6,8 @@ on:
       - 'docs/qa/tests/mig-commercial-privileged-write.test.ts'
       - 'docs/qa/commercial-privileged-write-qa.md'
       - '.github/workflows/mig-commercial-privileged-write-qa.yml'
+      - 'scripts/qa/cpw-rule-coverage.mjs'
+      - 'docs/qa/commercial-expression-audit-20261105.md'
   workflow_dispatch:
 permissions:
   contents: read
@@ -34,7 +36,11 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          bunx firebase emulators:exec --only firestore --project demo-mig-rules "bunx tsx docs/qa/tests/mig-commercial-privileged-write.test.ts" 2>&1 | tee qa-cpw.log
+          bunx firebase emulators:exec --only firestore --project demo-mig-rules "node scripts/qa/cpw-rule-coverage.mjs" 2>&1 | tee qa-cpw.log
+      - name: Correlate evaluator diagnostics with synthetic SDK cases
+        if: always()
+        run: |
+          if test -f qa-cpw.log; then node scripts/qa/cpw-rule-coverage.mjs --summarize-log qa-cpw.log; fi
       - name: Reject Firestore Rules evaluator errors (not just SDK denial)
         if: always()
         shell: bash
@@ -56,6 +62,10 @@ jobs:
           path: |
             qa-cpw.log
             qa-cpw-evaluator-errors.txt
+            qa-cpw-evaluator-summary.json
+            qa-cpw-rule-coverage.json
+            qa-cpw-rule-coverage.html
+            firestore-debug.log
             qa-test-results/mig-commercial-privileged-write.json
           if-no-files-found: warn
   regression:
