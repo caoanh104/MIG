@@ -1671,10 +1671,25 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
+    // Quote/contract READ only: Firebase Auth is shared by multiple apps.
+    // Use the current staff profile; a foreign admin token or a stale /admins
+    // record must not grant access to other companies' commercial documents.
+    // Preserves pre-existing entity visibility and verified legacy email-index.
+    // Legacy worst case (uncached): UID exists 1 + email index exists/get 2
+    // + linked profile index GET + profile GET 2 = 5 get()/exists() <= 7.
+    function commercialVerifiedStaffSees(data) {
+      let profile = subsystemActor();
+      return isSignedIn() && emailIsVerified() && authEmail() is string &&
+        subsystemActiveStaff(profile) &&
+        profile.get('email', '') is string &&
+        profile.get('email', '').lower() == normalizedAuthEmail() &&
+        profileSees(profile, data);
+    }
+
     // Collection: erp_quotes (No public get; external signing validated via erp_signing_tokens; Party B requires canUserSignSeal)
     match /erp_quotes/{docId} {
-      allow get: if mayRead() && (resource == null || staffCanReadDoc(resource.data));
-      allow list: if isCrossEntityReader() || (mayRead() && resource.data.entity == staffEntityValue());
+      allow get: if commercialVerifiedStaffSees(resource == null ? {} : resource.data);
+      allow list: if commercialVerifiedStaffSees(resource.data);
       allow create: if isInternalStaff() && staffCanReadDoc(incoming()) && hasValidId(docId) &&
         !('signToken' in incoming()) &&
         isValidBoundedString('code', 64) &&
@@ -1696,10 +1711,9 @@ service cloud.firestore {
 
     // Collection: erp_contracts (No public get; paidAmount locked to Accounting/Admin; Party B requires canUserSignSeal)
     match /erp_contracts/{docId} {
-      allow get: if (mayRead() && resource == null) ||
-        (mayRead() && staffCanReadDoc(resource.data)) ||
-        portalOwns(resource.data);
-      allow list: if isCrossEntityReader() || (mayRead() && resource.data.entity == staffEntityValue());
+      allow get: if commercialVerifiedStaffSees(resource == null ? {} : resource.data) ||
+        (resource != null && portalOwns(resource.data));
+      allow list: if commercialVerifiedStaffSees(resource.data);
       allow list: if portalOwns(resource.data);
       allow create: if isInternalStaff() && staffCanReadDoc(incoming()) && hasValidId(docId) &&
         !('signToken' in incoming()) &&
