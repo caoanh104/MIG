@@ -1686,10 +1686,23 @@ service cloud.firestore {
         profileSees(profile, data);
     }
 
+    // Firestore LIST is a query, not a filter. Preserve the original rule
+    // that ordinary staff MUST query their exact legal entity, even when
+    // GET can accept legacy records without an explicit entity field.
+    // An unfiltered list is permitted only for a persisted broad MIG role.
+    function commercialVerifiedStaffLists(data) {
+      let profile = subsystemActor();
+      return isSignedIn() && emailIsVerified() && authEmail() is string &&
+        subsystemActiveStaff(profile) &&
+        profile.get('email', '') is string &&
+        profile.get('email', '').lower() == normalizedAuthEmail() &&
+        (broadProfile(profile) || data.entity == profile.get('entity', 'MIG'));
+    }
+
     // Collection: erp_quotes (No public get; external signing validated via erp_signing_tokens; Party B requires canUserSignSeal)
     match /erp_quotes/{docId} {
       allow get: if commercialVerifiedStaffSees(resource == null ? {} : resource.data);
-      allow list: if commercialVerifiedStaffSees(resource.data);
+      allow list: if commercialVerifiedStaffLists(resource.data);
       allow create: if isInternalStaff() && staffCanReadDoc(incoming()) && hasValidId(docId) &&
         !('signToken' in incoming()) &&
         isValidBoundedString('code', 64) &&
@@ -1713,7 +1726,7 @@ service cloud.firestore {
     match /erp_contracts/{docId} {
       allow get: if commercialVerifiedStaffSees(resource == null ? {} : resource.data) ||
         (resource != null && portalOwns(resource.data));
-      allow list: if commercialVerifiedStaffSees(resource.data);
+      allow list: if commercialVerifiedStaffLists(resource.data);
       allow list: if portalOwns(resource.data);
       allow create: if isInternalStaff() && staffCanReadDoc(incoming()) && hasValidId(docId) &&
         !('signToken' in incoming()) &&
