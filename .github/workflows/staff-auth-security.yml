@@ -43,7 +43,7 @@ jobs:
           fetch-depth: 0
       - name: Combine pinned document security patch in disposable runner
         env:
-          DOC_HEAD: '1f75a3676e362e9c4c07c98cdf98d6fc9baeba73'
+          DOC_HEAD: '061017d8ddeaefb14608a7b4f81d7bef10b6945f'
         run: |
           git config user.name "MIG CI"
           git config user.email "mig-ci@users.noreply.github.com"
