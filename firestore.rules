@@ -1803,12 +1803,12 @@ service cloud.firestore {
         actor.get('canConfirmAccountingCash', false) == true;
       // Both new signatures and updates to Party B's seal require a LIVE
       // persisted grant, not an obsolete JWT. Unchanged seal stays unchanged.
+      // Firestore diff().affectedKeys() is empty when the value is unchanged.
+      // Once partyBSignature is affected, the old-value equality fallback is
+      // unreachable and makes rejected writes traverse expensive Rules paths.
       let signatureOk = updating
         ? (!incoming().diff(existing()).affectedKeys().hasAny(['partyBSignature']) ||
-          signer ||
-          (('partyBSignature' in existing()) &&
-            ('partyBSignature' in incoming()) &&
-            incoming().partyBSignature == existing().partyBSignature))
+          signer)
         : (!('partyBSignature' in incoming()) ||
           incoming().partyBSignature == null ||
           !(incoming().partyBSignature is map) ||
