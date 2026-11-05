@@ -1717,14 +1717,17 @@ service cloud.firestore {
         isValidNonNegNumber('subtotal') &&
         isValidNonNegNumber('taxAmount') &&
         isValidNonNegNumber('totalAmount');
-      allow update: if hasValidId(docId) && idUnchanged() &&
+      // Test hypothesis: run authorization before pure field validators so
+      // revoked-signature DENY short-circuits without exhausting expressions.
+      allow update: if
+        ((commercialQuoteContractWrite(existing(), true, false) && !('signToken' in incoming())) ||
+         (isValidExternalPartyASignUpdate(docId) && incoming().totalAmount == existing().totalAmount)) &&
+        hasValidId(docId) && idUnchanged() &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('customerName', 300) &&
         isValidNonNegNumber('subtotal') &&
         isValidNonNegNumber('taxAmount') &&
-        isValidNonNegNumber('totalAmount') &&
-        ((commercialQuoteContractWrite(existing(), true, false) && !('signToken' in incoming())) ||
-         (isValidExternalPartyASignUpdate(docId) && incoming().totalAmount == existing().totalAmount));
+        isValidNonNegNumber('totalAmount');
       allow delete: if subsystemCanonicalAdmin();
     }
 
@@ -1743,19 +1746,21 @@ service cloud.firestore {
         isValidNonNegNumber('totalValue') &&
         isValidNonNegNumber('paidAmount') &&
         isValidNonNegNumber('remainingAmount');
-      allow update: if hasValidId(docId) && idUnchanged() &&
+      // Experiment: short-circuit invalid privileges before validation.
+      allow update: if
+        ((commercialQuoteContractWrite(existing(), true, true) &&
+          !('signToken' in incoming())) ||
+         (isValidExternalPartyASignUpdate(docId) &&
+          incoming().totalValue == existing().totalValue &&
+          incoming().paidAmount == existing().paidAmount)) &&
+        hasValidId(docId) && idUnchanged() &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('customerName', 300) &&
         isValidNonNegNumber('subtotal') &&
         isValidNonNegNumber('taxAmount') &&
         isValidNonNegNumber('totalValue') &&
         isValidNonNegNumber('paidAmount') &&
-        isValidNonNegNumber('remainingAmount') &&
-        ((commercialQuoteContractWrite(existing(), true, true) &&
-          !('signToken' in incoming())) ||
-         (isValidExternalPartyASignUpdate(docId) &&
-          incoming().totalValue == existing().totalValue &&
-          incoming().paidAmount == existing().paidAmount));
+        isValidNonNegNumber('remainingAmount');
       allow delete: if subsystemCanonicalAdmin();
     }
 
@@ -1803,12 +1808,12 @@ service cloud.firestore {
         actor.get('canConfirmAccountingCash', false) == true;
       // Both new signatures and updates to Party B's seal require a LIVE
       // persisted grant, not an obsolete JWT. Unchanged seal stays unchanged.
-      // Firestore diff().affectedKeys() is empty when the value is unchanged.
-      // Once partyBSignature is affected, the old-value equality fallback is
-      // unreachable and makes rejected writes traverse expensive Rules paths.
       let signatureOk = updating
         ? (!incoming().diff(existing()).affectedKeys().hasAny(['partyBSignature']) ||
-          signer)
+          signer ||
+          (('partyBSignature' in existing()) &&
+            ('partyBSignature' in incoming()) &&
+            incoming().partyBSignature == existing().partyBSignature))
         : (!('partyBSignature' in incoming()) ||
           incoming().partyBSignature == null ||
           !(incoming().partyBSignature is map) ||
@@ -1820,12 +1825,8 @@ service cloud.firestore {
             incoming().paidAmount == existing().paidAmount || accounting)
           : (!('paidAmount' in incoming()) || incoming().paidAmount == 0 || accounting));
       let valueLocked = !isContract || !updating || contractValueLocked(accounting);
-      // Fail fast on unauthorized signature/payment mutations before the
-      // comparatively expensive actor/entity/executed-contract predicates.
-      // Same predicates and actor binding; no new Firestore lookups.
-      return signatureOk && paymentOk && verified &&
-        targetEntity in ['MIG', 'MVN', 'MSG'] &&
-        scoped && entityLocked && valueLocked;
+      return verified && targetEntity in ['MIG', 'MVN', 'MSG'] &&
+        scoped && entityLocked && signatureOk && paymentOk && valueLocked;
     }
 
     // Collection: erp_annexes
