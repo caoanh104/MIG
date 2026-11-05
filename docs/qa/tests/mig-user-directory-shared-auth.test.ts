@@ -86,8 +86,11 @@ async function run() {
       await setDoc(pd(db, 'qa-mig-user-unverified'), profile('qa-mig-user-unverified', 'unverified@mig.invalid', 'SUPREME_ADMIN'));
       await setDoc(pd(db, 'qa-mig-user-staff'), profile('qa-mig-user-staff', 'staff@mig.invalid'));
       await setDoc(doc(db, 'admins', 'qa-foreign-user-legacy'), { email: 'legacy@other.invalid' });
+      await setDoc(doc(db, 'erp_departments', 'qa-escalation-department'), {
+        id: 'qa-escalation-department', code: 'PHONG_QA_QC', name: 'Synthetic department', allowedSubsystems: []
+      });
       // The index can be written only if its referenced profile exists and email matches.
-      for (const key of ['existing', 'delete', 'admin-edit', 'admin-delete']) {
+      for (const key of ['existing', 'delete', 'admin-edit', 'admin-delete', 'admin-create', 'foreign-create']) {
         const id = 'qa-dir-' + key;
         await setDoc(pd(db, id), profile(id, key + '@mig.invalid'));
       }
@@ -106,6 +109,10 @@ async function run() {
     await probe('Foreign app admin cannot CREATE its own SUPREME_ADMIN erp_users UID', 'DENY',
       () => setDoc(pd(other, 'qa-foreign-user-admin'),
         profile('qa-foreign-user-admin', 'external@other.invalid', 'SUPREME_ADMIN')));
+    await probe('After attempted self-enrollment foreign admin cannot WRITE PR64 department ACL', 'DENY',
+      () => updateDoc(doc(other, 'erp_departments', 'qa-escalation-department'), {
+        allowedSubsystems: ['15_TAI_CHINH']
+      }));
     await probe('Foreign app admin cannot UPDATE another employee role', 'DENY',
       () => updateDoc(pd(other, 'qa-profile-foreign-edit'), { role: 'SUPREME_ADMIN', roleCode: 'SUPREME_ADMIN' }));
     await probe('Foreign app admin cannot DELETE employee profile', 'DENY',
@@ -149,7 +156,7 @@ async function run() {
     await probe('Foreign app admin cannot DELETE user email index', 'DENY',
       () => deleteDoc(ed(other, 'delete@mig.invalid')));
     await probe('Foreign legacy admins UID cannot CREATE user email index', 'DENY',
-      () => setDoc(ed(legacy, 'foreign-create@mig.invalid'), { profileId: 'qa-dir-existing' }));
+      () => setDoc(ed(legacy, 'foreign-create@mig.invalid'), { profileId: 'qa-dir-foreign-create' }));
     await probe('Foreign legacy admins UID cannot UPDATE user email index', 'DENY',
       () => updateDoc(ed(legacy, 'existing@mig.invalid'), { profileId: 'qa-dir-existing' }));
     await probe('Foreign legacy admins UID cannot DELETE user email index', 'DENY',
