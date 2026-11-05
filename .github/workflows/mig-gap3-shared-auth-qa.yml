@@ -15,7 +15,7 @@ permissions:
 jobs:
   shared-auth:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -29,6 +29,27 @@ jobs:
           distribution: temurin
           java-version: '21'
       - run: bun install --frozen-lockfile
+      - name: Install Cloud Functions dependencies (frozen)
+        run: npm --prefix functions ci
+      - name: Typecheck, frontend and Cloud Functions build
+        run: |
+          bun run lint
+          bun run build
+          npm --prefix functions run build
+      - name: Full unit, Firestore and Storage regression
+        shell: bash
+        run: |
+          set -o pipefail
+          bun run test:rules 2>&1 | tee qa-full-rules.log
+        env:
+          CI: 'true'
+      - name: Named Firestore/Auth/Functions grants regression
+        shell: bash
+        run: |
+          set -o pipefail
+          bun run test:grant 2>&1 | tee qa-full-grants.log
+        env:
+          CI: 'true'
       - name: Shared-Auth adversarial Firestore Emulator probes
         shell: bash
         run: |
@@ -52,5 +73,7 @@ jobs:
           path: |
             qa-shared-auth.log
             qa-gap3-compat.log
+            qa-full-rules.log
+            qa-full-grants.log
             qa-test-results/*.json
           if-no-files-found: warn
