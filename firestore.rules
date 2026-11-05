@@ -1717,17 +1717,14 @@ service cloud.firestore {
         isValidNonNegNumber('subtotal') &&
         isValidNonNegNumber('taxAmount') &&
         isValidNonNegNumber('totalAmount');
-      // Test hypothesis: run authorization before pure field validators so
-      // revoked-signature DENY short-circuits without exhausting expressions.
-      allow update: if
-        ((commercialQuoteContractWrite(existing(), true, false) && !('signToken' in incoming())) ||
-         (isValidExternalPartyASignUpdate(docId) && incoming().totalAmount == existing().totalAmount)) &&
-        hasValidId(docId) && idUnchanged() &&
+      allow update: if hasValidId(docId) && idUnchanged() &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('customerName', 300) &&
         isValidNonNegNumber('subtotal') &&
         isValidNonNegNumber('taxAmount') &&
-        isValidNonNegNumber('totalAmount');
+        isValidNonNegNumber('totalAmount') &&
+        ((commercialQuoteContractWrite(existing(), true, false) && !('signToken' in incoming())) ||
+         (isValidExternalPartyASignUpdate(docId) && incoming().totalAmount == existing().totalAmount));
       allow delete: if subsystemCanonicalAdmin();
     }
 
@@ -1746,21 +1743,19 @@ service cloud.firestore {
         isValidNonNegNumber('totalValue') &&
         isValidNonNegNumber('paidAmount') &&
         isValidNonNegNumber('remainingAmount');
-      // Experiment: short-circuit invalid privileges before validation.
-      allow update: if
-        ((commercialQuoteContractWrite(existing(), true, true) &&
-          !('signToken' in incoming())) ||
-         (isValidExternalPartyASignUpdate(docId) &&
-          incoming().totalValue == existing().totalValue &&
-          incoming().paidAmount == existing().paidAmount)) &&
-        hasValidId(docId) && idUnchanged() &&
+      allow update: if hasValidId(docId) && idUnchanged() &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('customerName', 300) &&
         isValidNonNegNumber('subtotal') &&
         isValidNonNegNumber('taxAmount') &&
         isValidNonNegNumber('totalValue') &&
         isValidNonNegNumber('paidAmount') &&
-        isValidNonNegNumber('remainingAmount');
+        isValidNonNegNumber('remainingAmount') &&
+        ((commercialQuoteContractWrite(existing(), true, true) &&
+          !('signToken' in incoming())) ||
+         (isValidExternalPartyASignUpdate(docId) &&
+          incoming().totalValue == existing().totalValue &&
+          incoming().paidAmount == existing().paidAmount));
       allow delete: if subsystemCanonicalAdmin();
     }
 
