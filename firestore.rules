@@ -1419,9 +1419,11 @@ service cloud.firestore {
     // requires a currently verified, canonical MIG admin UID profile.
     // Admin SDK remains server-side and bypasses these client rules.
     match /erp_user_by_email/{email} {
-      allow get: if (!uidProfileInactive() && isAdmin()) ||
+      // A shared-project admin token or legacy /admins/{uid} cannot enumerate
+      // MIG email→staff profile links. Own verified email lookup remains allowed.
+      allow get: if subsystemCanonicalAdmin() ||
         (isSignedIn() && emailIsVerified() && authEmail() is string && normalizedAuthEmail() == email);
-      allow list: if !uidProfileInactive() && isAdmin();
+      allow list: if subsystemCanonicalAdmin();
       allow create, update: if subsystemCanonicalAdmin() &&
         email == email.lower() &&
         incoming().profileId is string &&
@@ -1530,19 +1532,46 @@ service cloud.firestore {
       allow delete: if subsystemCanonicalAdmin();
     }
 
-    // Collection: erp_users (Strictly forbid plaintext 'password' and lock role/department/permissions to Admin)
-    // Shared Auth claims and legacy /admins membership alone cannot create a
-    // canonical MIG SUPREME_ADMIN profile: that would bypass all Gap3 guards.
-    // Preserve own non-privileged profile edits and password-reset acknowledgement.
-    // Cùng pháp nhân hoặc entity ALL được đọc (picker). Pháp nhân khác: admin, BGĐ, hồ sơ entity ALL.
-    // Hồ sơ thiếu entity được coi là MIG khi get. List một pháp nhân: where('entity','in',[pháp nhân,'ALL']).
-    match /erp_users/{docId} {
-      allow get: if isOwnStaffProfile(docId) ||
-        (mayRead() && (resource == null || userVisible(resource.data)));
-      allow list: if mayRead() && (
-        isCrossEntityReader() ||
-        resource.data.entity in staffUserEntities()
+    // Strict MIG personnel directory READ only: no global isAdmin()/mayRead()
+    // short-circuit on token-only admin from a different shared Firebase app.
+    // Use one persisted UID/legacy-email-linked actor; UID always wins over
+    // legacy linkage (LOCKED UID never falls back to a different live profile).
+    function directoryIdentity(profile) {
+      return emailIsVerified() && authEmail() is string &&
+        subsystemActiveStaff(profile) &&
+        profile.get('email', '') is string &&
+        profile.get('email', '').lower() == normalizedAuthEmail();
+    }
+
+    function directoryCanGet() {
+      let actor = subsystemActor();
+      return directoryIdentity(actor) && (
+        resource == null ||
+        broadProfile(actor) ||
+        resource.data.get('entity', 'MIG') == 'ALL' ||
+        actor.get('entity', 'MIG') == resource.data.get('entity', 'MIG')
       );
+    }
+
+    // For LIST, Firestore rules must be able to prove a legal-entity filter.
+    // Explicit entity ALL / board/admin persisted profiles can enumerate.
+    function directoryCanList() {
+      let actor = subsystemActor();
+      return directoryIdentity(actor) && (
+        broadProfile(actor) ||
+        resource.data.entity in [actor.get('entity', 'MIG'), 'ALL']
+      );
+    }
+
+    // Collection: erp_users (Strictly forbid plaintext 'password' and lock role/department/permissions to Admin)
+    // Preserve own verified profile GET, including LOCKED accounts reading
+    // their own status, and separate controlled self-update semantics.
+    // GET for non-own staff: canonical live staff entity scope; legacy email-linked
+    // verified staff supported. LIST filter where entity in [own entity, ALL].
+    // Uncached lookup ceiling: UID 2; legacy linked 5; own exact GET 0.
+    match /erp_users/{docId} {
+      allow get: if isOwnStaffProfile(docId) || directoryCanGet();
+      allow list: if directoryCanList();
       allow create: if subsystemCanonicalAdmin() && hasValidId(docId) &&
         !('password' in incoming()) &&
         isValidBoundedString('fullName', 200) &&
