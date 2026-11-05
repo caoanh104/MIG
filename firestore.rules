@@ -773,15 +773,22 @@ service cloud.firestore {
       return get(/databases/$(database)/documents/erp_party_a_proofs/$(docId)).data;
     }
 
+    // Guest quote/contract signing: four syntactic lookups, WITHOUT relying
+    // on Rules caching (secret exists+get and proof exists+get).
     function hasMatchingPartyAProof(docId) {
-      return exists(/databases/$(database)/documents/erp_signing_secrets/$(docId)) &&
-        secretFor(docId).status == 'ACTIVE' &&
-        secretFor(docId).token is string &&
-        secretFor(docId).token.size() >= 16 &&
-        exists(/databases/$(database)/documents/erp_party_a_proofs/$(docId)) &&
-        proofFor(docId).token == secretFor(docId).token &&
-        proofFor(docId).docId == docId &&
-        proofFor(docId).partyASignature == incoming().partyASignature;
+      let secretPath = /databases/$(database)/documents/erp_signing_secrets/$(docId);
+      let proofPath = /databases/$(database)/documents/erp_party_a_proofs/$(docId);
+      let secretHit = exists(secretPath);
+      let proofHit = secretHit && exists(proofPath);
+      let secret = secretHit ? get(secretPath).data : {};
+      let proof = proofHit ? get(proofPath).data : {};
+      return secretHit && proofHit &&
+        secret.get('status', '') == 'ACTIVE' &&
+        secret.get('token', '') is string &&
+        secret.get('token', '').size() >= 16 &&
+        proof.get('token', '') == secret.get('token', '') &&
+        proof.get('docId', '') == docId &&
+        proof.get('partyASignature', '') == incoming().partyASignature;
     }
 
     function isValidExternalPartyASignUpdate(docId) {
@@ -923,7 +930,7 @@ service cloud.firestore {
           existing().partyBSignature.get('signed', false) == true);
     }
 
-    function contractValueLocked() {
+    function contractValueLocked(accounting) {
       return !contractIsExecuted() || (
         incoming().get('totalValue', 0) == existing().get('totalValue', 0) &&
         incoming().get('subtotal', 0) == existing().get('subtotal', 0) &&
@@ -931,7 +938,7 @@ service cloud.firestore {
         incoming().get('customerName', '') == existing().get('customerName', '') &&
         (
           incoming().get('remainingAmount', 0) == existing().get('remainingAmount', 0) ||
-          isAccountingOrAdmin()
+          accounting
         )
       );
     }
@@ -1703,21 +1710,20 @@ service cloud.firestore {
     match /erp_quotes/{docId} {
       allow get: if commercialVerifiedStaffSees(resource == null ? {} : resource.data);
       allow list: if commercialVerifiedStaffLists(resource.data);
-      allow create: if commercialDocumentWrite(incoming(), false) && hasValidId(docId) &&
+      allow create: if commercialQuoteContractWrite(incoming(), false, false) && hasValidId(docId) &&
         !('signToken' in incoming()) &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('customerName', 300) &&
         isValidNonNegNumber('subtotal') &&
         isValidNonNegNumber('taxAmount') &&
-        isValidNonNegNumber('totalAmount') &&
-        isPartyBSignatureAllowedOnCreate();
+        isValidNonNegNumber('totalAmount');
       allow update: if hasValidId(docId) && idUnchanged() &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('customerName', 300) &&
         isValidNonNegNumber('subtotal') &&
         isValidNonNegNumber('taxAmount') &&
         isValidNonNegNumber('totalAmount') &&
-        ((commercialDocumentWrite(existing(), true) && !('signToken' in incoming()) && isPartyBSignatureAllowedOnUpdate()) ||
+        ((commercialQuoteContractWrite(existing(), true, false) && !('signToken' in incoming())) ||
          (isValidExternalPartyASignUpdate(docId) && incoming().totalAmount == existing().totalAmount));
       allow delete: if subsystemCanonicalAdmin();
     }
@@ -1728,7 +1734,7 @@ service cloud.firestore {
         (resource != null && portalOwns(resource.data));
       allow list: if commercialVerifiedStaffLists(resource.data);
       allow list: if portalOwns(resource.data);
-      allow create: if commercialDocumentWrite(incoming(), false) && hasValidId(docId) &&
+      allow create: if commercialQuoteContractWrite(incoming(), false, true) && hasValidId(docId) &&
         !('signToken' in incoming()) &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('customerName', 300) &&
@@ -1736,9 +1742,7 @@ service cloud.firestore {
         isValidNonNegNumber('taxAmount') &&
         isValidNonNegNumber('totalValue') &&
         isValidNonNegNumber('paidAmount') &&
-        isValidNonNegNumber('remainingAmount') &&
-        isPartyBSignatureAllowedOnCreate() &&
-        (!('paidAmount' in incoming()) || incoming().paidAmount == 0 || isAccountingOrAdmin());
+        isValidNonNegNumber('remainingAmount');
       allow update: if hasValidId(docId) && idUnchanged() &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('customerName', 300) &&
@@ -1747,13 +1751,8 @@ service cloud.firestore {
         isValidNonNegNumber('totalValue') &&
         isValidNonNegNumber('paidAmount') &&
         isValidNonNegNumber('remainingAmount') &&
-        ((commercialDocumentWrite(existing(), true) &&
-          contractValueLocked() &&
-          !('signToken' in incoming()) &&
-          isPartyBSignatureAllowedOnUpdate() &&
-          (!incoming().diff(existing()).affectedKeys().hasAny(['paidAmount']) ||
-            incoming().paidAmount == existing().paidAmount ||
-            isAccountingOrAdmin())) ||
+        ((commercialQuoteContractWrite(existing(), true, true) &&
+          !('signToken' in incoming())) ||
          (isValidExternalPartyASignUpdate(docId) &&
           incoming().totalValue == existing().totalValue &&
           incoming().paidAmount == existing().paidAmount));
@@ -1780,6 +1779,49 @@ service cloud.firestore {
         subsystemCanonicalAdmin();
       return verified && targetEntity in ['MIG', 'MVN', 'MSG'] &&
         scoped && entityLocked;
+    }
+
+    // Privileged quote/contract writes must use persisted MIG employee
+    // privileges, NOT the shared-project Auth canSignSeal/cash JWT. Resolve
+    // the actor just ONCE so legacy email-link remains within <=7 uncached
+    // lookups even for entity transfer + signed/paid updates.
+    function commercialQuoteContractWrite(data, updating, isContract) {
+      let actor = subsystemActor();
+      let verified = isSignedIn() && emailIsVerified() && authEmail() is string &&
+        subsystemActiveStaff(actor) &&
+        actor.get('email', '') is string &&
+        actor.get('email', '').lower() == normalizedAuthEmail();
+      let targetEntity = data.get('entity', 'MIG');
+      let scoped = actor.get('entity', 'MIG') == targetEntity ||
+        actor.get('role', '') == 'SUPREME_ADMIN' ||
+        actor.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC';
+      let entityLocked = !updating ||
+        incoming().get('entity', 'MIG') == existing().get('entity', 'MIG') ||
+        subsystemCanonicalAdmin();
+      let signer = sealProfile(actor);
+      let accounting = cashProfile(actor) ||
+        actor.get('canConfirmAccountingCash', false) == true;
+      // Both new signatures and updates to Party B's seal require a LIVE
+      // persisted grant, not an obsolete JWT. Unchanged seal stays unchanged.
+      let signatureOk = updating
+        ? (!incoming().diff(existing()).affectedKeys().hasAny(['partyBSignature']) ||
+          signer ||
+          (('partyBSignature' in existing()) &&
+            ('partyBSignature' in incoming()) &&
+            incoming().partyBSignature == existing().partyBSignature))
+        : (!('partyBSignature' in incoming()) ||
+          incoming().partyBSignature == null ||
+          !(incoming().partyBSignature is map) ||
+          incoming().partyBSignature.get('signed', false) != true ||
+          signer);
+      let paymentOk = !isContract ||
+        (updating
+          ? (!incoming().diff(existing()).affectedKeys().hasAny(['paidAmount']) ||
+            incoming().paidAmount == existing().paidAmount || accounting)
+          : (!('paidAmount' in incoming()) || incoming().paidAmount == 0 || accounting));
+      let valueLocked = !isContract || !updating || contractValueLocked(accounting);
+      return verified && targetEntity in ['MIG', 'MVN', 'MSG'] &&
+        scoped && entityLocked && signatureOk && paymentOk && valueLocked;
     }
 
     // Collection: erp_annexes
