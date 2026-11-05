@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { SubsystemCode, LegalEntityId, ApprovalRequest } from '../../types/mig';
+import { SubsystemCode, LegalEntityId } from '../../types/mig';
 import {
   LEGAL_ENTITIES,
   SUBSYSTEMS,
@@ -12,6 +12,7 @@ import {
   CORE_PLATFORMS
 } from '../../data/migData';
 import { useERP } from '../../context/ERPContext';
+import { selectPendingApprovals } from '../../utils/pendingApprovals';
 import { isBookedExpense, isConfirmedReceipt } from '../../utils/financeReceipt';
 import { COMPANY_CONFIG } from '../../config/company';
 import { DemoDataBanner } from '../common/DemoDataBanner';
@@ -72,9 +73,6 @@ import {
 interface ExecutiveOverview360Props {
   selectedEntity: LegalEntityId;
   onSelectSubsystem: (code: SubsystemCode) => void;
-  approvals: ApprovalRequest[];
-  onApprove: (id: string) => void;
-  onReject: (id: string) => void;
   onOpenSerialTrace: (serial?: string) => void;
   onOpenGoogleLogin?: () => void;
   onShowToast?: (msg: string, type?: 'success' | 'info' | 'error') => void;
@@ -92,9 +90,6 @@ type ExecutiveAngle =
 export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
   selectedEntity,
   onSelectSubsystem,
-  approvals,
-  onApprove,
-  onReject,
   onOpenSerialTrace,
   onOpenGoogleLogin,
   onShowToast
@@ -109,6 +104,7 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
     tasks,
     employees,
     assets,
+    approvals,
     userAccounts,
     deptPermissions,
     loginLogs,
@@ -186,7 +182,7 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
   const consolidatedAssets2025 =
     finMIG2025.totalAssets + finMVN2025.totalAssets + finMSG2025.totalAssets;
 
-  const pendingApprovals = approvals.filter(a => a.status === 'PENDING');
+  const pendingApprovals = selectPendingApprovals(approvals);
   const supremeAdmins = userAccounts.filter(
     u =>
       u.email.toLowerCase() !== 'caoanh104@gmail.com' &&
@@ -1709,11 +1705,16 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
                       <Clock className="w-3.5 h-3.5 text-amber-600" />
                       Tờ Trình & Hồ Sơ Chờ Ban Điều Hành Phê Duyệt ({pendingApprovals.length})
                     </span>
-                    <span className="text-[11px] text-slate-500">Phê duyệt trực tiếp 1 chạm</span>
+                    <span className="text-[11px] text-slate-500">Xử lý tại phân hệ 19</span>
                   </div>
 
                   <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
-                    {approvals.slice(0, 4).map(apr => (
+                    {pendingApprovals.length === 0 && (
+                      <p className="p-3 rounded-xl bg-slate-50 border border-slate-200/80 text-xs text-slate-500">
+                        Không có tờ trình nào đang chờ duyệt.
+                      </p>
+                    )}
+                    {pendingApprovals.slice(0, 4).map(apr => (
                       <div
                         key={apr.id}
                         className="p-3 rounded-xl bg-slate-50 border border-slate-200/80 flex flex-wrap items-center justify-between gap-2 text-xs"
@@ -1721,48 +1722,28 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
                         <div className="space-y-0.5 max-w-md">
                           <div className="flex items-center gap-1.5">
                             <span className="font-mono font-bold text-rose-700">{apr.id}</span>
-                            <span className="px-1.5 py-0.5 rounded bg-slate-200 text-slate-700 text-[10px] font-bold">
-                              {apr.entity}
-                            </span>
-                            <span
-                              className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
-                                apr.status === 'APPROVED'
-                                  ? 'bg-emerald-100 text-emerald-800'
-                                  : apr.status === 'REJECTED'
-                                  ? 'bg-red-100 text-red-800'
-                                  : 'bg-amber-100 text-amber-800'
-                              }`}
-                            >
-                              {apr.status === 'APPROVED'
-                                ? 'ĐÃ DUYỆT'
-                                : apr.status === 'REJECTED'
-                                ? 'TỪ CHỐI'
-                                : 'CHỜ DUYỆT'}
+                            {apr.entity && (
+                              <span className="px-1.5 py-0.5 rounded bg-slate-200 text-slate-700 text-[10px] font-bold">
+                                {apr.entity}
+                              </span>
+                            )}
+                            <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-800">
+                              CHỜ DUYỆT
                             </span>
                           </div>
                           <div className="font-bold text-slate-900 line-clamp-1">{apr.title}</div>
                           <div className="text-[11px] text-slate-500">
-                            Người trình: {apr.submittedBy}
-                            {apr.amount ? ` • Giá trị: ${formatCurrency(apr.amount)}` : ''}
+                            Người trình: {apr.requester}
+                            {apr.amountVnd ? ` • Giá trị: ${formatCurrency(apr.amountVnd)}` : ''}
                           </div>
                         </div>
 
-                        {apr.status === 'PENDING' && (
-                          <div className="flex items-center gap-1.5">
-                            <button
-                              onClick={() => onApprove(apr.id)}
-                              className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px]"
-                            >
-                              Phê duyệt
-                            </button>
-                            <button
-                              onClick={() => onReject(apr.id)}
-                              className="px-2.5 py-1.5 rounded-lg bg-white border border-rose-200 text-rose-700 hover:bg-rose-50 font-bold text-[11px]"
-                            >
-                              Từ chối
-                            </button>
-                          </div>
-                        )}
+                        <button
+                          onClick={() => onSelectSubsystem('19_CONG_VIEC_PHE_DUYET')}
+                          className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px]"
+                        >
+                          Xử lý
+                        </button>
                       </div>
                     ))}
                   </div>
