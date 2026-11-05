@@ -1760,18 +1760,40 @@ service cloud.firestore {
       allow delete: if subsystemCanonicalAdmin();
     }
 
+    // P0 shared Firebase Auth isolation for commercial documents WRITE.
+    // Reuse the persisted MIG staff binding; project-wide Auth admin/registry
+    // grants never suffice. Uncached lookups: canonical <=2, legacy <=5;
+    // transfer branch adds <=2 (conservative max 7).
+    function commercialDocumentWrite(data, updating) {
+      let actor = subsystemActor();
+      let verified = isSignedIn() && emailIsVerified() && authEmail() is string &&
+        subsystemActiveStaff(actor) &&
+        actor.get('email', '') is string &&
+        actor.get('email', '').lower() == normalizedAuthEmail();
+      let targetEntity = data.get('entity', 'MIG');
+      let scoped = actor.get('entity', 'MIG') == targetEntity ||
+        actor.get('role', '') == 'SUPREME_ADMIN' ||
+        actor.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC';
+      // Only canonical MIG UID admin can move a record across legal entities.
+      let entityLocked = !updating ||
+        incoming().get('entity', 'MIG') == existing().get('entity', 'MIG') ||
+        subsystemCanonicalAdmin();
+      return verified && targetEntity in ['MIG', 'MVN', 'MSG'] &&
+        scoped && entityLocked;
+    }
+
     // Collection: erp_annexes
     match /erp_annexes/{docId} {
       // Project-wide Auth admin flags are not MIG employee authorization.
       allow get: if commercialVerifiedStaffSees(resource == null ? {} : resource.data);
       allow list: if commercialVerifiedStaffLists(resource.data);
-      allow create: if isInternalStaff() && hasValidId(docId) &&
+      allow create: if isSignedIn() && commercialDocumentWrite(incoming(), false) && hasValidId(docId) &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('parentContractId', 128);
-      allow update: if isInternalStaff() && hasValidId(docId) && idUnchanged() &&
+      allow update: if isSignedIn() && commercialDocumentWrite(existing(), true) && hasValidId(docId) && idUnchanged() &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('parentContractId', 128);
-      allow delete: if isAdmin();
+      allow delete: if subsystemCanonicalAdmin();
     }
 
     // Collection: erp_acceptances
@@ -1791,14 +1813,14 @@ service cloud.firestore {
         (resource != null && portalOwns(resource.data));
       allow list: if commercialVerifiedStaffLists(resource.data);
       allow list: if portalOwns(resource.data);
-      allow create: if isInternalStaff() && hasValidId(docId) &&
+      allow create: if isSignedIn() && commercialDocumentWrite(incoming(), false) && hasValidId(docId) &&
         isValidBoundedString('code', 64) &&
         isValidNonNegNumber('acceptedValue');
       allow update: if hasValidId(docId) && idUnchanged() &&
         isValidBoundedString('code', 64) &&
         isValidNonNegNumber('acceptedValue') &&
-        (isInternalStaff() || isValidAcceptancePartyAUpdate(docId));
-      allow delete: if isAdmin();
+        ((isSignedIn() && commercialDocumentWrite(existing(), true)) || isValidAcceptancePartyAUpdate(docId));
+      allow delete: if subsystemCanonicalAdmin();
     }
 
     // Payment requests CREATE/UPDATE: Auth is shared by multiple applications.
@@ -1850,17 +1872,17 @@ service cloud.firestore {
     match /erp_liquidations/{docId} {
       allow get: if commercialVerifiedStaffSees(resource == null ? {} : resource.data);
       allow list: if commercialVerifiedStaffLists(resource.data);
-      allow create: if isInternalStaff() && hasValidId(docId) &&
+      allow create: if isSignedIn() && commercialDocumentWrite(incoming(), false) && hasValidId(docId) &&
         isValidBoundedString('code', 64) &&
         isValidNonNegNumber('totalContractValue') &&
         isValidNonNegNumber('totalPaidAmount') &&
         isValidNonNegNumber('remainingObligation');
-      allow update: if isInternalStaff() && hasValidId(docId) && idUnchanged() &&
+      allow update: if isSignedIn() && commercialDocumentWrite(existing(), true) && hasValidId(docId) && idUnchanged() &&
         isValidBoundedString('code', 64) &&
         isValidNonNegNumber('totalContractValue') &&
         isValidNonNegNumber('totalPaidAmount') &&
         isValidNonNegNumber('remainingObligation');
-      allow delete: if isAdmin();
+      allow delete: if subsystemCanonicalAdmin();
     }
 
     // Collection: erp_payments (Confirming cash requires chief accountant / BGĐ / admin)
