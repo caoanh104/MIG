@@ -359,3 +359,5 @@ export const syncErpUserAccess = onDocumentWritten({
   );
   logger.info('syncErpUserAccess', { uid: user.uid, profileId, action: plan.action });
 });
+
+export { manageStaffAccount, clearPasswordReset } from './staffAccountCallables';
