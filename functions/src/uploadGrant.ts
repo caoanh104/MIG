@@ -106,13 +106,15 @@ export function isSupportOperator(input: Pick<UploadGrantInput, 'migOperatorAppr
 
 /** Current MIG role bound to the verified Auth email, never merely a shared JWT claim. */
 export function migSupportOperatorApproved(
-  profile: { email?: string; accountKind?: string; status?: string; role?: string; departmentCode?: string } | null | undefined,
+  profile: { email?: string; accountKind?: string; uidAccountKind?: string; status?: string; role?: string; departmentCode?: string } | null | undefined,
   authEmail: string,
 ): boolean {
   if (!profile || typeof profile.email !== 'string' || typeof authEmail !== 'string') return false;
   const verified = authEmail.trim().toLowerCase();
   const persisted = profile.email.trim().toLowerCase();
   if (!verified.includes('@') || persisted === '' || persisted !== verified) return false;
+  // Explicit CUSTOMER UID records win over a separate email-index staff record.
+  if (profile.uidAccountKind === 'CUSTOMER') return false;
   const kind = profile.accountKind || '';
   if (kind !== '' && kind !== 'STAFF') return false;
   const status = profile.status || '';
