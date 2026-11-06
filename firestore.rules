@@ -146,14 +146,14 @@ service cloud.firestore {
         : (emailHit ? linkedProfile() : {});
     }
 
-    // Gap3: accountKind is a hard internal/portal trust boundary. A CUSTOMER
-    // may retain old department/customSubsystems/financeDuty metadata, but
-    // those fields must never reclassify it as an internal employee.
+    // Gap3: only STAFF (or legacy profile without accountKind) is internal.
+    // Reject CUSTOMER/PARTNER/SUPPLIER/unknown kinds even if stale department,
+    // customSubsystems or financeDuty fields still look employee-like.
     // Pure profile checks only: zero additional get()/exists() lookups.
     function subsystemActiveStaff(profile) {
       return profile.keys().size() > 0 &&
         profileIsActive(profile) &&
-        profile.get('accountKind', 'STAFF') != 'CUSTOMER';
+        profile.get('accountKind', '') in ['', 'STAFF'];
     }
 
     // Finance/Kho/Payments MUST NOT inherit a project-wide Firebase Auth admin
