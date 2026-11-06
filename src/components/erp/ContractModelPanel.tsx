@@ -2,9 +2,17 @@ import { useState } from 'react';
 import { Modal } from '../common/Modal';
 import { useERP } from '../../context/ERPContext';
 import { updateErpDocumentFields } from '../../lib/firebase';
-import type { ContractCallOff, ContractCollaboration, ERPContract } from '../../types/erp';
+import type {
+  ContractCallOff,
+  ContractCollaboration,
+  ContractResearchMilestone,
+  ERPContract
+} from '../../types/erp';
 import {
+  acceptMilestone,
   buildCallOff,
+  buildMilestone,
+  milestoneSummary,
   buildCollabItem,
   buildSharing,
   COLLAB_OWNER_LABELS,
@@ -252,6 +260,17 @@ function ContractModelDialog({
             onToast={onToast}
           />
         )}
+
+        {savedProfile?.milestones && (
+          <MilestoneSection
+            contract={contract}
+            canEdit={canEdit}
+            canAccept={canFreezeDesign(currentUser, contract.entity)}
+            busy={busy}
+            onSave={(researchMilestones, ok) => write({ researchMilestones }, ok)}
+            onToast={onToast}
+          />
+        )}
       </div>
     </Modal>
   );
@@ -456,6 +475,113 @@ function CollaborationSection({
         )}
       </div>
       <p className="text-slate-500">Chỉ để ghi nhận. Cách chia chưa tự tính vào lãi lỗ theo đơn và chưa tự nhập kho.</p>
+    </section>
+  );
+}
+
+function MilestoneSection({
+  contract,
+  canEdit,
+  canAccept,
+  busy,
+  onSave,
+  onToast
+}: {
+  contract: ERPContract;
+  canEdit: boolean;
+  canAccept: boolean;
+  busy: boolean;
+  onSave: (items: ContractResearchMilestone[], ok: string) => Promise<boolean>;
+  onToast: Toast;
+}) {
+  const { currentUser } = useERP();
+  const [items, setItems] = useState<ContractResearchMilestone[]>(contract.researchMilestones || []);
+  const [title, setTitle] = useState('');
+  const [deliverable, setDeliverable] = useState('');
+  const [budget, setBudget] = useState('');
+  const [dueDate, setDueDate] = useState('');
+  const uid = currentUser?.id || '';
+  const summary = milestoneSummary(items);
+
+  const commit = async (next: ContractResearchMilestone[], ok: string) => {
+    const saved = await onSave(next, ok);
+    if (saved) setItems(next);
+    return saved;
+  };
+
+  const add = async () => {
+    const result = buildMilestone({
+      id: `ms-${contract.id}-${Date.now()}`,
+      title,
+      deliverable,
+      budgetVnd: Number(budget),
+      dueDate,
+      uid,
+      now: new Date().toISOString()
+    });
+    if (!result.ok) {
+      onToast(result.message, 'error');
+      return;
+    }
+    if (await commit([...items, result.value], 'Đã thêm mốc.')) {
+      setTitle('');
+      setDeliverable('');
+      setBudget('');
+      setDueDate('');
+    }
+  };
+
+  const accept = (id: string) => {
+    const result = acceptMilestone(items, id, uid, new Date().toISOString());
+    if (!result.ok) {
+      onToast(result.message, 'error');
+      return;
+    }
+    void commit(result.value, 'Đã nghiệm thu mốc.');
+  };
+
+  return (
+    <section className="space-y-2 rounded-xl border border-slate-200 p-3">
+      <h5 className="font-bold text-slate-900">Mốc đề tài</h5>
+      {items.length === 0 ? (
+        <p className="text-slate-500">Chưa có mốc nào.</p>
+      ) : (
+        <ul className="space-y-1">
+          {items.map((item) => (
+            <li key={item.id} className="flex items-center justify-between gap-2 rounded-lg bg-slate-50 px-2 py-1">
+              <span>
+                <strong>{item.title}</strong> — {item.deliverable} · {vnd(item.budgetVnd)} · hạn {item.dueDate}
+                {item.status === 'DA_NGHIEM_THU' ? ' · đã nghiệm thu' : ' · đang làm'}
+              </span>
+              {canAccept && item.status !== 'DA_NGHIEM_THU' && (
+                <button type="button" disabled={busy} onClick={() => accept(item.id)} className="shrink-0 font-bold underline disabled:opacity-50">
+                  Nghiệm thu
+                </button>
+              )}
+            </li>
+          ))}
+          <li className="px-2 pt-1 font-bold">
+            Đã nghiệm thu {summary.accepted}/{summary.total} mốc · {vnd(summary.acceptedBudgetVnd)} / {vnd(summary.budgetVnd)}
+          </li>
+        </ul>
+      )}
+      {summary.budgetVnd > (contract.value || 0) && (
+        <p className="text-amber-800">Tổng kinh phí các mốc đang lớn hơn giá trị hợp đồng.</p>
+      )}
+      {canEdit && (
+        <div className="grid gap-2 sm:grid-cols-2">
+          <input aria-label="Tên mốc" placeholder="Tên mốc" value={title} onChange={(event) => setTitle(event.target.value)} className={inputClass} />
+          <input aria-label="Sản phẩm bàn giao" placeholder="Sản phẩm bàn giao" value={deliverable} onChange={(event) => setDeliverable(event.target.value)} className={inputClass} />
+          <input aria-label="Kinh phí (đồng)" placeholder="Kinh phí (đồng)" type="number" min={0} value={budget} onChange={(event) => setBudget(event.target.value)} className={inputClass} />
+          <input aria-label="Hạn hoàn thành" type="date" value={dueDate} onChange={(event) => setDueDate(event.target.value)} className={inputClass} />
+          <button type="button" disabled={busy} onClick={() => void add()} className="rounded-lg bg-slate-900 px-3 py-1.5 font-bold text-white disabled:opacity-50">
+            Thêm mốc
+          </button>
+        </div>
+      )}
+      <p className="text-slate-500">
+        {canAccept ? 'Chỉ để theo dõi, chưa tự tính vào lãi lỗ.' : 'Chỉ Ban Tổng Giám đốc hoặc Trưởng khối R&D được nghiệm thu. Chưa tự tính vào lãi lỗ.'}
+      </p>
     </section>
   );
 }

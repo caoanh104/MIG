@@ -4,6 +4,7 @@ import type {
   ContractCollaboration,
   ContractDesignPhase,
   ContractModel,
+  ContractResearchMilestone,
   ERPContract,
   ERPUserAccount
 } from '../types/erp';
@@ -47,6 +48,7 @@ export interface ContractModelProfile {
   endsAfterSample: boolean;
   designGate: boolean;
   collaboration: boolean;
+  milestones: boolean;
   /** Dạng chưa có luồng riêng: hiện chỉ phân loại để báo cáo. */
   labelOnly: boolean;
 }
@@ -58,6 +60,7 @@ export const CONTRACT_MODEL_PROFILES: Record<ContractModel, ContractModelProfile
     endsAfterSample: false,
     designGate: false,
     collaboration: false,
+    milestones: false,
     labelOnly: false
   },
   PROTO_HANG_MAU: {
@@ -66,6 +69,7 @@ export const CONTRACT_MODEL_PROFILES: Record<ContractModel, ContractModelProfile
     endsAfterSample: true,
     designGate: false,
     collaboration: false,
+    milestones: false,
     labelOnly: false
   },
   THIET_KE_THEO_DAC_TA: {
@@ -74,6 +78,7 @@ export const CONTRACT_MODEL_PROFILES: Record<ContractModel, ContractModelProfile
     endsAfterSample: false,
     designGate: true,
     collaboration: false,
+    milestones: false,
     labelOnly: false
   },
   SAN_PHAM_TU_PHAT_TRIEN: {
@@ -82,6 +87,7 @@ export const CONTRACT_MODEL_PROFILES: Record<ContractModel, ContractModelProfile
     endsAfterSample: false,
     designGate: false,
     collaboration: false,
+    milestones: false,
     labelOnly: true
   },
   HOP_TAC_SAN_PHAM: {
@@ -90,15 +96,17 @@ export const CONTRACT_MODEL_PROFILES: Record<ContractModel, ContractModelProfile
     endsAfterSample: false,
     designGate: false,
     collaboration: true,
+    milestones: false,
     labelOnly: false
   },
   GIAI_PHAP_DE_TAI: {
-    hint: 'Chưa có luồng riêng, hiện chỉ dùng để phân loại.',
+    hint: 'Cùng khách hàng nghiên cứu ứng dụng. Theo dõi kinh phí, sản phẩm bàn giao và nghiệm thu từng mốc, không sản xuất loạt.',
     callOffs: false,
-    endsAfterSample: false,
+    endsAfterSample: true,
     designGate: false,
     collaboration: false,
-    labelOnly: true
+    milestones: true,
+    labelOnly: false
   }
 };
 
@@ -179,7 +187,11 @@ export function contractMassProductionGate(
   if (!isContractModel(contract.contractModel)) return { ok: true, value: true };
   const profile = CONTRACT_MODEL_PROFILES[contract.contractModel];
   if (profile.endsAfterSample) {
-    return fail('Hợp đồng proto, hàng mẫu kết thúc khi khách nhận mẫu, không sản xuất loạt.');
+    return fail(
+      contract.contractModel === 'GIAI_PHAP_DE_TAI'
+        ? 'Hợp đồng giải pháp, đề tài không sản xuất loạt. Muốn sản xuất thì lập hợp đồng riêng.'
+        : 'Hợp đồng proto, hàng mẫu kết thúc khi khách nhận mẫu, không sản xuất loạt.'
+    );
   }
   if (profile.designGate && currentDesignPhase(contract) !== 'SAN_XUAT') {
     return fail('Hợp đồng thiết kế theo đặc tả phải chốt thiết kế rồi mới sản xuất loạt.');
@@ -303,4 +315,67 @@ export function collaborationMassGate(
   const pending = pendingPartnerItems(contract.collaboration?.items);
   if (pending > 0) return fail(`Còn ${pending} phần đối tác cấp chưa nhận, chưa sản xuất loạt được.`);
   return { ok: true, value: true };
+}
+
+export function buildMilestone(input: {
+  id: string;
+  title: string;
+  deliverable: string;
+  budgetVnd: number;
+  dueDate: string;
+  uid: string;
+  now: string;
+}): Gate<ContractResearchMilestone> {
+  const title = input.title.trim();
+  const deliverable = input.deliverable.trim();
+  if (!title || title.length > 200) return fail('Nhập tên mốc, tối đa 200 ký tự.');
+  if (!deliverable || deliverable.length > 500) return fail('Nhập sản phẩm bàn giao, tối đa 500 ký tự.');
+  if (!Number.isFinite(input.budgetVnd) || input.budgetVnd < 0) return fail('Kinh phí không hợp lệ.');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(input.dueDate)) return fail('Chọn hạn hoàn thành.');
+  return {
+    ok: true,
+    value: {
+      id: input.id,
+      title,
+      deliverable,
+      budgetVnd: Math.round(input.budgetVnd),
+      dueDate: input.dueDate,
+      status: 'DANG_LAM',
+      createdAt: input.now,
+      createdByUid: input.uid
+    }
+  };
+}
+
+export function acceptMilestone(
+  items: ContractResearchMilestone[],
+  id: string,
+  uid: string,
+  now: string
+): Gate<ContractResearchMilestone[]> {
+  const target = items.find((item) => item.id === id);
+  if (!target) return fail('Không tìm thấy mốc.');
+  if (target.status === 'DA_NGHIEM_THU') return fail('Mốc này đã được nghiệm thu.');
+  return {
+    ok: true,
+    value: items.map((item) =>
+      item.id === id ? { ...item, status: 'DA_NGHIEM_THU' as const, acceptedAt: now, acceptedByUid: uid } : item
+    )
+  };
+}
+
+export function milestoneSummary(items: ContractResearchMilestone[] | undefined): {
+  total: number;
+  accepted: number;
+  budgetVnd: number;
+  acceptedBudgetVnd: number;
+} {
+  const list = items || [];
+  const done = list.filter((item) => item.status === 'DA_NGHIEM_THU');
+  return {
+    total: list.length,
+    accepted: done.length,
+    budgetVnd: list.reduce((sum, item) => sum + item.budgetVnd, 0),
+    acceptedBudgetVnd: done.reduce((sum, item) => sum + item.budgetVnd, 0)
+  };
 }

@@ -423,6 +423,7 @@ export interface ERPContract {
   designFrozenByUid?: string;
   callOffs?: ContractCallOff[];
   collaboration?: ContractCollaboration;
+  researchMilestones?: ContractResearchMilestone[];
   signDate: string;
   quoteId?: string;
   convertedFromQuoteId?: string;
@@ -1046,6 +1047,20 @@ export interface ContractCollaboration {
   /** Phần lợi nhuận của công ty, tính theo %. Chỉ dùng với CHIA_LOI_NHUAN. */
   companySharePercent: number;
   items: ContractCollabItem[];
+}
+
+/** Mốc của hợp đồng giải pháp, đề tài khoa học. */
+export interface ContractResearchMilestone {
+  id: string;
+  title: string;
+  deliverable: string;
+  budgetVnd: number;
+  dueDate: string;
+  status: 'DANG_LAM' | 'DA_NGHIEM_THU';
+  createdAt: string;
+  createdByUid: string;
+  acceptedAt?: string;
+  acceptedByUid?: string;
 }
 
 export type FeasibilityStatus = 'NONE' | 'PENDING' | 'APPROVED' | 'REJECTED';
