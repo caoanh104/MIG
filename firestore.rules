@@ -111,6 +111,140 @@ service cloud.firestore {
       return profileIsActive(profile) && profileSees(profile, data);
     }
 
+    // Gap 3: read-only module ACL. Use a canonical department document instead of
+    // trusting the client's hidden/visible module state or a stale Auth department claim.
+    // Department permissions are admin-writable in erp_departments; customSubsystems
+    // can only be changed by admin in erp_users. Missing department config fails closed.
+    function subsystemDepartmentId(code) {
+      return code == 'BAN_TONG_GIAM_DOC' ? 'dept-perm-btgd' :
+        code == 'PHONG_KINH_DOANH' ? 'dept-perm-kd' :
+        code == 'KHOI_RD_CONG_NGHE' ? 'dept-perm-rd' :
+        code == 'PHONG_TAI_CHINH_KE_TOAN' ? 'dept-perm-tckt' :
+        code == 'KHOI_SAN_XUAT_MES' ? 'dept-perm-sx' :
+        code == 'PHONG_MUA_HANG_KHO' ? 'dept-perm-mh' :
+        code == 'PHONG_QA_QC' ? 'dept-perm-qaqc' :
+        code == 'PHONG_HANH_CHINH_NHAN_SU' ? 'dept-perm-hcns' :
+        code == 'PHONG_CSKH_BAO_HANH' ? 'dept-perm-cskh' : '';
+    }
+
+    function subsystemActor() {
+      let path = /databases/$(database)/documents/erp_users/$(request.auth.uid);
+      let uidHit = isSignedIn() && exists(path);
+      // The UID profile must belong to the currently verified Firebase Auth
+      // email. An old/reassigned UID document is not an access grant. Never
+      // fall back to an email index while an unmatched UID document exists.
+      let uidProfile = uidHit && emailIsVerified() ? get(path).data : {};
+      let uidEmailBound = uidHit && emailIsVerified() &&
+        authEmail() is string &&
+        uidProfile.get('email', '') is string &&
+        uidProfile.get('email', '').lower() == normalizedAuthEmail();
+      // Existing verified email-linked legacy staff remain supported.
+      // No additional get/exists calls compared with the previous resolver.
+      let emailHit = !uidHit && isSignedIn() && emailIsVerified() && hasEmailIndex();
+      return uidHit
+        ? (uidEmailBound ? uidProfile : {})
+        : (emailHit ? linkedProfile() : {});
+    }
+
+    // Gap3: only STAFF (or legacy profile without accountKind) is internal.
+    // Reject CUSTOMER/PARTNER/SUPPLIER/unknown kinds even if stale department,
+    // customSubsystems or financeDuty fields still look employee-like.
+    // Pure profile checks only: zero additional get()/exists() lookups.
+    function subsystemActiveStaff(profile) {
+      return profile.keys().size() > 0 &&
+        profileIsActive(profile) &&
+        profile.get('accountKind', '') in ['', 'STAFF'];
+    }
+
+    // Finance/Kho/Payments MUST NOT inherit a project-wide Firebase Auth admin
+    // token or a stale /admins/{uid} entry from another application. Admin
+    // requires a current canonical MIG UID profile (not email-only binding).
+    // No global isAdmin() changes: unrelated collections retain old policies.
+    function subsystemCanonicalAdmin() {
+      let tokenAdmin = isSignedIn() && emailIsVerified() &&
+        (request.auth.token.get('admin', false) == true ||
+          request.auth.token.get('role', '') == 'SUPREME_ADMIN');
+      let path = /databases/$(database)/documents/erp_users/$(request.auth.uid);
+      let uidHit = tokenAdmin && exists(path);
+      let profile = uidHit ? get(path).data : {};
+      return uidHit && subsystemActiveStaff(profile) &&
+        profile.get('role', '') == 'SUPREME_ADMIN' &&
+        profile.get('email', '') is string &&
+        profile.get('email', '').lower() == normalizedAuthEmail();
+    }
+
+    function hasSubsystemReadGrant(profile, code) {
+      let accepted = code == 'KD08'
+        ? ['KD08', '05_BAO_GIA_HOP_DONG'] : [code];
+      let custom = profile.get('customSubsystems', []);
+      let deptId = subsystemDepartmentId(profile.get('departmentCode', ''));
+      // Short circuit the department lookup for direct custom grants.
+      let personal = custom is list && custom.hasAny(accepted);
+      return personal || (deptId != '' &&
+        get(/databases/$(database)/documents/erp_departments/$(deptId))
+          .data.get('allowedSubsystems', []).hasAny(accepted));
+    }
+
+    function subsystemCanRead(code) {
+      let admin = subsystemCanonicalAdmin();
+      let profile = admin ? {} : subsystemActor();
+      return admin || (subsystemActiveStaff(profile) &&
+        hasSubsystemReadGrant(profile, code));
+    }
+
+    function subsystemCanReadDoc(data, code) {
+      let admin = subsystemCanonicalAdmin();
+      let profile = admin ? {} : subsystemActor();
+      return admin || (subsystemActiveStaff(profile) &&
+        profileSees(profile, data) && hasSubsystemReadGrant(profile, code));
+    }
+
+    // Gap3 WRITE-only guards: resolve actor from the persisted profile exactly once.
+    // A stale Auth departmentCode/financeDuty claim must not grant Finance or Warehouse
+    // writes. Cross-entity restrictions apply to create AND update (not only GET).
+    // Worst-case email-linked legacy: admin check (1), uid absent (1),
+    // email index exists+get (2), linked profile index+profile get (2) = 6;
+    // no second admin/entity lookup is needed on UPDATE; maximum 6 for legacy.
+    function inventoryWriteAllowed(data, updating) {
+      let admin = subsystemCanonicalAdmin();
+      let actor = admin ? {} : subsystemActor();
+      let scoped = admin || (subsystemActiveStaff(actor) &&
+        profileSees(actor, data) && inventoryProfile(actor));
+      // Preserve the admin entity-transfer exception without a second isAdmin() lookup.
+      return scoped && (!updating || admin ||
+        incoming().get('entity', 'MIG') == existing().get('entity', 'MIG'));
+    }
+
+    function financeLedgerCreateAllowed(data) {
+      let admin = subsystemCanonicalAdmin();
+      let actor = admin ? {} : subsystemActor();
+      let scoped = admin || (subsystemActiveStaff(actor) && profileSees(actor, data));
+      let writer = admin ||
+        actor.get('departmentCode', '') in ['PHONG_TAI_CHINH_KE_TOAN', 'BAN_TONG_GIAM_DOC'];
+      let cashier = admin || cashProfile(actor);
+      return scoped && writer &&
+        (!('status' in data) || data.status == 'PENDING' ||
+          (data.status in ['APPROVED', 'PAID'] && cashier) ||
+          (data.status == 'REJECTED' && cashier && rejectReasonOk()));
+    }
+
+    function financeLedgerUpdateAllowed(data) {
+      let admin = subsystemCanonicalAdmin();
+      let actor = admin ? {} : subsystemActor();
+      let scoped = admin || (subsystemActiveStaff(actor) && profileSees(actor, data));
+      let amountLocked = incoming().get('amount', 0) == existing().get('amount', 0);
+      let statusLocked = incoming().get('status', '') == existing().get('status', '');
+      // Re-use the admin result; calling entityUnchanged() here would
+      // repeat authorization lookups and exceed the legacy email-path budget.
+      return scoped && (admin ||
+        incoming().get('entity', 'MIG') == existing().get('entity', 'MIG')) && (
+        (actor.get('departmentCode', '') == 'PHONG_TAI_CHINH_KE_TOAN' &&
+          amountLocked && statusLocked) ||
+        ((admin || cashProfile(actor)) &&
+          (admin || amountLocked) && rejectReasonOk())
+      );
+    }
+
     function staffCanReadDoc(data) {
       return isAdmin() ||
         (request.auth.token.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC' && claimLive()) ||
@@ -698,34 +832,96 @@ service cloud.firestore {
         incoming().amount == existing().amount;
     }
 
-    function paymentConfirmLocked() {
-      return !incoming().diff(existing()).affectedKeys()
-          .hasAny(['accountingStatus', 'status', 'confirmedByAccountant', 'confirmedByAccounting', 'confirmedAt', 'rejectReason']) ||
-        (
-          isAccountingOrAdmin() &&
-          (
-            incoming().get('accountingStatus', '') != 'REJECTED' ||
-            (incoming().rejectReason is string && incoming().rejectReason.size() > 0 && incoming().rejectReason.size() <= 2000)
-          )
-        );
+    // Gap3: payment WRITE legal-entity guard, reusing one live actor lookup.
+    // Keep the existing Sales/HR pending receipt workflow and the explicit
+    // accounting/BGĐ/administrator confirmation paths; do NOT silently require
+    // KD08 for writes (the current sales workflow has not been approved for change).
+    // Read rights remain gated separately by subsystemCanReadDoc('KD08').
+    //
+    // Lookup upper bound for non-admin email-linked staff (no cache assumed):
+    // isAdmin -> admins exists (1), subsystemActor -> uid exists (1),
+    // email index exists+get (2), linkedProfile -> index get + user get (2).
+    // Any eligible confirmation token may add claimLive -> uid exists (1).
+    // Total <= 7. UID-backed staff use fewer. Admin branch short-circuits actor.
+    function paymentCanConfirmWithActor(admin, actor) {
+      // Auth claims may remain valid after demotion/revocation; use only the
+      // currently persisted ACTIVE staff profile (UID or verified email-link).
+      // Dedicated cash grants must also be present in erp_users, not only JWT.
+      // Avoid a second profile/claimLive lookup: legacy path stays <=6.
+      return admin || cashProfile(actor) ||
+        (actor.keys().size() > 0 && profileIsActive(actor) &&
+          actor.get('canConfirmAccountingCash', false) == true);
     }
 
-    function paymentIdentityLocked() {
-      return isAdmin() || (
+    function paymentCreateAllowed(data) {
+      let admin = subsystemCanonicalAdmin();
+      let actor = admin ? {} : subsystemActor();
+      // actor={} for unknown or unverified UIDs; profileIsActive({}) alone
+      // would be a false-positive because absent status defaults to ACTIVE.
+      let scoped = admin || (
+        emailIsVerified() && subsystemActiveStaff(actor) &&
+        // Shared entity ALL is a read visibility marker, never a non-admin
+        // writable payment ledger. Only MIG/MVN/MSG are payment owners.
+        data.get('entity', 'MIG') in ['MIG', 'MVN', 'MSG'] &&
+        profileSees(actor, data)
+      );
+      let accounting = paymentCanConfirmWithActor(admin, actor);
+      // A non-accountant may request a pending receipt, but must never
+      // pre-fill attestations reserved for the accounting decision. Check
+      // field presence (not merely truthiness) so forged/empty values fail.
+      // No additional get()/exists(): we reuse the persisted actor result.
+      let attestationFieldsSafe = accounting || !data.keys().hasAny([
+        'confirmedByAccountant', 'confirmedByAccounting', 'confirmedAt',
+        'rejectReason'
+      ]);
+      // Invoice numbers/dates are entered by authorized accounting staff only.
+      // Ordinary pending-payment creators may send empty UI placeholders.
+      // Payload-only checks: no additional Firestore document lookups.
+      let invoiceFieldsSafe = accounting || (
+        (!('invoiceNumber' in data) || data.invoiceNumber == '') &&
+        (!('invoiceDate' in data) || data.invoiceDate == '')
+      );
+      return scoped && attestationFieldsSafe && invoiceFieldsSafe && (accounting || (
+        (!('accountingStatus' in data) || data.accountingStatus == 'PENDING_ACCOUNTING') &&
+        (!('status' in data) || data.status in ['REQUESTED', 'OVERDUE', 'PENDING'])
+      ));
+    }
+
+    function paymentUpdateAllowed(data) {
+      let admin = subsystemCanonicalAdmin();
+      let actor = admin ? {} : subsystemActor();
+      let scoped = admin || (
+        emailIsVerified() && subsystemActiveStaff(actor) &&
+        // Shared entity ALL is a read visibility marker, never a non-admin
+        // writable payment ledger. Only MIG/MVN/MSG are payment owners.
+        data.get('entity', 'MIG') in ['MIG', 'MVN', 'MSG'] &&
+        profileSees(actor, data)
+      );
+      let entityFrozen = admin ||
+        incoming().get('entity', 'MIG') == existing().get('entity', 'MIG');
+      let identityFrozen = admin || (
         incoming().get('amount', 0) == existing().get('amount', 0) &&
         incoming().get('contractId', '') == existing().get('contractId', '') &&
-        (
-          incoming().get('receiptCode', '') == existing().get('receiptCode', '') ||
-          existing().get('receiptCode', '') == ''
-        )
+        (incoming().get('receiptCode', '') == existing().get('receiptCode', '') ||
+          existing().get('receiptCode', '') == '')
       );
-    }
-
-    function paymentCreateStatusOk() {
-      return isAccountingOrAdmin() || (
-        (!('accountingStatus' in incoming()) || incoming().accountingStatus == 'PENDING_ACCOUNTING') &&
-        (!('status' in incoming()) || incoming().status == 'REQUESTED' || incoming().status == 'OVERDUE' || incoming().status == 'PENDING')
-      );
+      let accounting = paymentCanConfirmWithActor(admin, actor);
+      let confirmationSafe =
+        !incoming().diff(existing()).affectedKeys().hasAny([
+          'accountingStatus', 'status', 'confirmedByAccountant',
+          'confirmedByAccounting', 'confirmedAt', 'rejectReason'
+        ]) || (accounting && (
+          incoming().get('accountingStatus', '') != 'REJECTED' ||
+          (incoming().get('rejectReason', '') is string &&
+            incoming().get('rejectReason', '').size() > 0 &&
+            incoming().get('rejectReason', '').size() <= 2000)
+        ));
+      // Protect the invoice-only UI workflow at the server boundary, including
+      // clearing an already-issued invoice. Unrelated pending-payment edits
+      // remain allowed; no get()/exists() calls are added.
+      let invoiceSafe = accounting ||
+        !incoming().diff(existing()).affectedKeys().hasAny(['invoiceNumber', 'invoiceDate']);
+      return scoped && entityFrozen && identityFrozen && confirmationSafe && invoiceSafe;
     }
 
     function contractIsExecuted() {
@@ -1188,6 +1384,7 @@ service cloud.firestore {
         fieldLocked('customSubsystems') &&
         fieldLocked('canSignSeal') &&
         fieldLocked('financeDuty') &&
+        fieldLocked('canConfirmAccountingCash') &&
         fieldLocked('email') &&
         fieldLocked('mustChangePassword');
     }
@@ -1552,19 +1749,16 @@ service cloud.firestore {
     // Collection: erp_payments (Confirming cash requires chief accountant / BGĐ / admin)
     // Mã phiếu là id tài liệu, nên không tạo được hai phiếu cùng mã.
     match /erp_payments/{docId} {
-      allow get: if mayRead() && (resource == null || staffCanReadDoc(resource.data));
-      allow list: if isCrossEntityReader() || (mayRead() && resource.data.entity == staffEntityValue());
-      allow create: if isInternalStaff() && hasValidId(docId) &&
+      allow get: if resource == null ? subsystemCanRead('KD08') : subsystemCanReadDoc(resource.data, 'KD08');
+      allow list: if subsystemCanReadDoc(resource.data, 'KD08');
+      allow create: if paymentCreateAllowed(incoming()) && hasValidId(docId) &&
         incoming().receiptCode == docId &&
         isValidBoundedString('receiptCode', 64) &&
-        isValidNonNegNumber('amount') &&
-        paymentCreateStatusOk();
-      allow update: if isInternalStaff() && hasValidId(docId) && idUnchanged() &&
+        isValidNonNegNumber('amount');
+      allow update: if paymentUpdateAllowed(existing()) && hasValidId(docId) && idUnchanged() &&
         isValidBoundedString('receiptCode', 64) &&
-        isValidNonNegNumber('amount') &&
-        paymentIdentityLocked() &&
-        paymentConfirmLocked();
-      allow delete: if isAdmin();
+        isValidNonNegNumber('amount');
+      allow delete: if subsystemCanonicalAdmin();
     }
 
     // Collection: erp_assets (No public get; QR verification served via erp_signing_tokens)
@@ -1785,21 +1979,22 @@ service cloud.firestore {
     }
 
     // Collection: erp_inventory
+    // WRITE now also checks the live UID/email-linked profile, not an Auth department
+    // claim that can be stale after department transfer or access revocation.
     match /erp_inventory/{docId} {
-      allow get: if mayRead() && (resource == null || staffCanReadDoc(resource.data));
-      allow list: if isCrossEntityReader() || (mayRead() && resource.data.entity == staffEntityValue());
-      allow create: if canWriteInventory() && hasValidId(docId) && staffCanReadDoc(incoming()) &&
+      allow get: if resource == null ? subsystemCanRead('09_KHO_TRUY_XUAT') : subsystemCanReadDoc(resource.data, '09_KHO_TRUY_XUAT');
+      allow list: if subsystemCanReadDoc(resource.data, '09_KHO_TRUY_XUAT');
+      allow create: if inventoryWriteAllowed(incoming(), false) && hasValidId(docId) &&
         isValidBoundedString('sku', 64) &&
         isValidBoundedString('name', 300) &&
         isValidNonNegNumber('stockQty') &&
         isValidNonNegNumber('unitPrice');
-      allow update: if canWriteInventory() && hasValidId(docId) && idUnchanged() &&
-        staffCanReadDoc(existing()) && entityUnchanged() &&
+      allow update: if inventoryWriteAllowed(existing(), true) && hasValidId(docId) && idUnchanged() &&
         isValidBoundedString('sku', 64) &&
         isValidBoundedString('name', 300) &&
         isValidNonNegNumber('stockQty') &&
         isValidNonNegNumber('unitPrice');
-      allow delete: if isAdmin();
+      allow delete: if subsystemCanonicalAdmin();
     }
 
     // Collection: erp_warranty_tickets
@@ -1820,24 +2015,17 @@ service cloud.firestore {
     }
 
     // Collection: erp_finance_entries
+    // One scoped actor read for both update roles. Previously the token-only
+    // department/financeDuty path could UPDATE and switch the entry's legal entity.
     match /erp_finance_entries/{docId} {
-      allow get: if mayRead() && (resource == null || staffCanReadDoc(resource.data));
-      allow list: if isCrossEntityReader() || (mayRead() && resource.data.entity == staffEntityValue());
-      allow create: if canWriteFinanceLedger() && hasValidId(docId) && staffCanReadDoc(incoming()) &&
+      allow get: if resource == null ? subsystemCanRead('15_TAI_CHINH') : subsystemCanReadDoc(resource.data, '15_TAI_CHINH');
+      allow list: if subsystemCanReadDoc(resource.data, '15_TAI_CHINH');
+      allow create: if financeLedgerCreateAllowed(incoming()) && hasValidId(docId) &&
         isValidBoundedString('entryCode', 64) &&
-        isValidNonNegNumber('amount') &&
-        (!('status' in incoming()) || incoming().status == 'PENDING' ||
-          ((incoming().status == 'APPROVED' || incoming().status == 'PAID') && canConfirmCash()) ||
-          (incoming().status == 'REJECTED' && canConfirmCash() && rejectReasonOk()));
-      allow update: if isFinanceDept() && hasValidId(docId) && idUnchanged() &&
-        isValidNonNegNumber('amount') &&
-        incoming().get('amount', 0) == existing().get('amount', 0) &&
-        incoming().get('status', '') == existing().get('status', '');
-      allow update: if canConfirmCash() && hasValidId(docId) && idUnchanged() &&
-        isValidNonNegNumber('amount') &&
-        (isAdmin() || incoming().get('amount', 0) == existing().get('amount', 0)) &&
-        rejectReasonOk();
-      allow delete: if isAdmin();
+        isValidNonNegNumber('amount');
+      allow update: if financeLedgerUpdateAllowed(existing()) && hasValidId(docId) && idUnchanged() &&
+        isValidNonNegNumber('amount');
+      allow delete: if subsystemCanonicalAdmin();
     }
 
     // Collection: erp_approvals (staff submit; only approvers change the decision)
