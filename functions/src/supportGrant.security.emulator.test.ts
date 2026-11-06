@@ -77,6 +77,8 @@ async function person(
   }
   await auth.createUser({ uid, email, emailVerified: true });
   if (Object.keys(claims).length) await auth.setCustomUserClaims(uid, claims);
+  // Chờ trigger syncErpUserAccess của hồ sơ chạy xong, để nó không ghi đè trạng thái Auth test sắp đổi.
+  if (profile) await new Promise((r) => setTimeout(r, 1500));
   return tokenFor(uid);
 }
 async function deny(uid: string, t: string) {
