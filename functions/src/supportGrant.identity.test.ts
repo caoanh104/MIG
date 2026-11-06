@@ -25,6 +25,8 @@ test('shared Auth user with staff-style role but CUSTOMER profile', false,
   { ...staff, accountKind: 'CUSTOMER' }, 'operator@qa.invalid');
 test('other nonstaff account kind may not impersonate MIG staff', false,
   { ...staff, accountKind: 'PARTNER' }, 'operator@qa.invalid');
+test('customer UID with staff email-index alias cannot elevate', false,
+  { ...staff, uidAccountKind: 'CUSTOMER' }, 'operator@qa.invalid');
 test('missing persisted email is not a verified binding', false,
   { ...staff, email: '' }, 'operator@qa.invalid');
 test('no persisted MIG profile', false, null, 'operator@qa.invalid');
@@ -43,4 +45,4 @@ test('legacy email-linked account, no accountKind/status', true,
 test('case-insensitive canonical Auth/profile email match', true,
   { ...staff, email: '  OPERATOR@QA.INVALID  ' }, 'operator@qa.invalid');
 
-console.log('supportGrant.identity.test.ts: 12 independent positive/negative identity guards passed');
+console.log('supportGrant.identity.test.ts: 13 independent positive/negative identity guards passed');
