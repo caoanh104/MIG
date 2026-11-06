@@ -130,6 +130,20 @@ async function main() {
     { role: 'STAFF', dept: 'PHONG_CSKH_BAO_HANH' });
   await allow('supp-cskh', support);
 
+  // Legacy staff may be keyed by a separate profileId, but ONLY if the
+  // server-controlled email index points to an ACTIVE profile whose email
+  // exactly matches the verified Auth user's current email.
+  const legacy = await person('supp-legacy-uid', 'supp-legacy@qa.invalid', {});
+  await db.collection('erp_users').doc('supp-legacy-profile').set({
+    id: 'supp-legacy-profile', email: 'supp-legacy@qa.invalid',
+    status: 'ACTIVE', role: 'SUPPORT', accountKind: 'STAFF',
+    departmentCode: 'PHONG_CSKH_BAO_HANH', entity: 'MIG',
+  });
+  await db.collection('erp_user_by_email').doc('supp-legacy@qa.invalid').set({
+    profileId: 'supp-legacy-profile',
+  });
+  await allow('supp-legacy-uid', legacy);
+
   // Closed tickets cannot be changed by normal reporters or assignees.
   const customer = await person('supp-customer', 'supp-customer@qa.invalid', {});
   await deny('supp-customer', customer);
