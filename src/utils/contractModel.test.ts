@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import {
+  acceptMilestone,
   buildCallOff,
+  buildMilestone,
+  milestoneSummary,
   buildCollabItem,
   buildSharing,
   markCollabReceived,
@@ -107,5 +110,30 @@ if (plastic.ok && board.ok) {
   }
 }
 assert.equal(contractMassProductionGate({ contractModel: 'HOP_TAC_SAN_PHAM' }).ok, true);
+
+// Giải pháp, đề tài khoa học.
+assert.equal(contractMassProductionGate({ contractModel: 'GIAI_PHAP_DE_TAI' }).ok, false);
+const ms = { id: 'm1', title: 'Mốc 1', deliverable: 'Báo cáo', budgetVnd: 1000.4, dueDate: '2026-12-31', uid: 'u', now: 't' };
+assert.equal(buildMilestone({ ...ms, title: ' ' }).ok, false);
+assert.equal(buildMilestone({ ...ms, deliverable: '' }).ok, false);
+assert.equal(buildMilestone({ ...ms, budgetVnd: -1 }).ok, false);
+assert.equal(buildMilestone({ ...ms, dueDate: '' }).ok, false);
+const m1 = buildMilestone(ms);
+const m2 = buildMilestone({ ...ms, id: 'm2', budgetVnd: 500 });
+assert.ok(m1.ok && m2.ok);
+if (m1.ok && m2.ok) {
+  assert.equal(m1.value.budgetVnd, 1000);
+  const list = [m1.value, m2.value];
+  assert.deepEqual(milestoneSummary(list), { total: 2, accepted: 0, budgetVnd: 1500, acceptedBudgetVnd: 0 });
+  assert.equal(acceptMilestone(list, 'z', 'b', 'n').ok, false);
+  const done = acceptMilestone(list, 'm1', 'b', 'n');
+  assert.ok(done.ok);
+  if (done.ok) {
+    assert.equal(done.value[0].acceptedByUid, 'b');
+    assert.deepEqual(milestoneSummary(done.value), { total: 2, accepted: 1, budgetVnd: 1500, acceptedBudgetVnd: 1000 });
+    assert.equal(acceptMilestone(done.value, 'm1', 'b', 'n').ok, false);
+  }
+}
+assert.deepEqual(milestoneSummary(undefined), { total: 0, accepted: 0, budgetVnd: 0, acceptedBudgetVnd: 0 });
 
 console.log('contractModel.test.ts: all assertions passed');
