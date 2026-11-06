@@ -130,11 +130,19 @@ service cloud.firestore {
     function subsystemActor() {
       let path = /databases/$(database)/documents/erp_users/$(request.auth.uid);
       let uidHit = isSignedIn() && exists(path);
-      // Email-linked legacy accounts have no UID profile. One email-index lookup
-      // and one profile GET after validating that the email index exists.
+      // The UID profile must belong to the currently verified Firebase Auth
+      // email. An old/reassigned UID document is not an access grant. Never
+      // fall back to an email index while an unmatched UID document exists.
+      let uidProfile = uidHit && emailIsVerified() ? get(path).data : {};
+      let uidEmailBound = uidHit && emailIsVerified() &&
+        authEmail() is string &&
+        uidProfile.get('email', '') is string &&
+        uidProfile.get('email', '').lower() == normalizedAuthEmail();
+      // Existing verified email-linked legacy staff remain supported.
+      // No additional get/exists calls compared with the previous resolver.
       let emailHit = !uidHit && isSignedIn() && emailIsVerified() && hasEmailIndex();
       return uidHit
-        ? (emailIsVerified() ? get(path).data : {})
+        ? (uidEmailBound ? uidProfile : {})
         : (emailHit ? linkedProfile() : {});
     }
 
