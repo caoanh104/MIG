@@ -5,6 +5,7 @@ on:
       - 'functions/src/index.ts'
       - 'functions/src/accessSync.ts'
       - 'functions/src/authSyncNoImplicitEnable.emulator.test.ts'
+      - 'functions/src/authSyncEnablePlan.test.ts'
       - '.github/workflows/mig-auth-sync-enable-guard.yml'
   workflow_dispatch:
 permissions:
@@ -31,6 +32,8 @@ jobs:
         run: |
           bun run lint
           npm --prefix functions run build
+      - name: Pure enable-state transition unit tests
+        run: bunx tsx functions/src/authSyncEnablePlan.test.ts
       - name: Manual Auth-disable regression (isolated synthetic Firebase Emulator)
         shell: bash
         env:
