@@ -47,6 +47,7 @@ jobs:
         run: |
           set -o pipefail
           bunx firebase emulators:exec --only firestore --project demo-mig-rules "bunx tsx docs/qa/tests/gap3-uid-email-binding.rules.test.ts" 2>&1 | tee gap3-uid-email.log
+          if test -f firestore-debug.log; then cp firestore-debug.log qa-uid-firestore-debug.log; fi
         env:
           CI: 'true'
           GCLOUD_PROJECT: demo-mig-rules
@@ -56,6 +57,7 @@ jobs:
         run: |
           set -o pipefail
           bunx firebase emulators:exec --only firestore --project demo-mig-rules "bunx tsx docs/qa/tests/mig-gap3-subsystem-access.test.ts && bunx tsx docs/qa/tests/gap3-customer-kind.rules.test.ts && bunx tsx docs/qa/tests/mig-gap3-shared-auth-admin.test.ts" 2>&1 | tee gap3-compat.log
+          if test -f firestore-debug.log; then cp firestore-debug.log qa-compat-firestore-debug.log; fi
         env:
           CI: 'true'
           GCLOUD_PROJECT: demo-mig-rules
@@ -63,7 +65,7 @@ jobs:
         if: always()
         shell: bash
         run: |
-          if grep -Ei 'evaluation error|expression evaluation|maximum.*1000|1000 expressions' gap3-uid-email.log gap3-compat.log 2>/dev/null; then
+          if grep -Ei 'evaluation error|expression evaluation|maximum.*1000|1000 expressions' gap3-uid-email.log gap3-compat.log qa-uid-firestore-debug.log qa-compat-firestore-debug.log 2>/dev/null; then
             echo 'Firestore evaluation error: deny was not necessarily policy-deny'
             exit 1
           fi
@@ -75,5 +77,7 @@ jobs:
           path: |
             gap3-uid-email.log
             gap3-compat.log
+            qa-uid-firestore-debug.log
+            qa-compat-firestore-debug.log
             qa-test-results/gap3-uid-email-binding.json
           if-no-files-found: warn
