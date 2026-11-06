@@ -144,6 +144,20 @@ async function main() {
   });
   await allow('supp-legacy-uid', legacy);
 
+  // Conflicting UID=customer record must take precedence over a secondary
+  // email-index STAFF record; otherwise CUSTOMER can be promoted indirectly.
+  const customerAliasEmail = 'supp-linked-customer@qa.invalid';
+  const customerAlias = await person('supp-linked-customer', customerAliasEmail, {},
+    { role: 'SUPPORT', dept: 'PHONG_CSKH_BAO_HANH', kind: 'CUSTOMER' });
+  await db.collection('erp_users').doc('supp-linked-staff').set({
+    id: 'supp-linked-staff', email: customerAliasEmail, accountKind: 'STAFF',
+    status: 'ACTIVE', role: 'SUPPORT', departmentCode: 'PHONG_CSKH_BAO_HANH', entity: 'MIG',
+  });
+  await db.collection('erp_user_by_email').doc(customerAliasEmail).set({
+    profileId: 'supp-linked-staff',
+  });
+  await deny('supp-linked-customer', customerAlias);
+
   // Closed tickets cannot be changed by normal reporters or assignees.
   const customer = await person('supp-customer', 'supp-customer@qa.invalid', {});
   await deny('supp-customer', customer);
