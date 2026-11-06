@@ -144,8 +144,12 @@ async function main() {
   await auth.updateUser('supp-deverified', { emailVerified: false });
   await deny('supp-deverified', deverified);
 
+  // Obtain a valid OLD ID token first, then lock the persisted profile;
+  // accessSync may asynchronously disable Auth, but Rules/Function must deny
+  // even while the old token remains syntactically valid.
   const locked = await person('supp-locked', 'supp-locked@qa.invalid', {},
-    { role: 'SUPPORT', dept: 'PHONG_CSKH_BAO_HANH', status: 'LOCKED' });
+    { role: 'SUPPORT', dept: 'PHONG_CSKH_BAO_HANH', status: 'ACTIVE' });
+  await db.collection('erp_users').doc('supp-locked').update({ status: 'LOCKED' });
   await deny('supp-locked', locked);
 
   console.log('supportGrant.security.emulator.test.ts: all Auth/named-Firestore/Functions support-boundary checks passed');
