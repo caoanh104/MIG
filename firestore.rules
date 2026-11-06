@@ -2095,31 +2095,75 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
-    // Collection: erp_commissions
+    // Commission ACL resolves a single live identity; token-only dept/head claims grant nothing.
+    // Normal UID 3 lookups; email-linked 6; stale admin + admins row + LOCKED UID 7.
+    function commissionLiveActor() {
+      return isSignedIn() && emailIsVerified() && authEmail() is string &&
+        request.auth.token.get('locked', false) != true ? commissionUidActor() : {};
+    }
+
+    function commissionUidActor() {
+      let path = /databases/$(database)/documents/erp_users/$(request.auth.uid);
+      return exists(path)
+        ? {'profile': get(path).data, 'profileId': request.auth.uid}
+        : commissionEmailActor();
+    }
+
+    function commissionEmailActor() {
+      let indexPath = /databases/$(database)/documents/erp_user_by_email/$(normalizedAuthEmail());
+      let index = exists(indexPath) ? get(indexPath).data : {};
+      let profileId = index.get('profileId', '');
+      let hit = profileId is string && profileId.size() > 0 &&
+        exists(/databases/$(database)/documents/erp_users/$(profileId));
+      return hit ? {
+        'profile': get(/databases/$(database)/documents/erp_users/$(profileId)).data,
+        'profileId': profileId
+      } : {};
+    }
+
+    function commissionManager(profile) {
+      return actorDept(profile) in ['PHONG_TAI_CHINH_KE_TOAN', 'BAN_TONG_GIAM_DOC'] ||
+        (actorDept(profile) == 'PHONG_KINH_DOANH' && profile.get('role', '') == 'DEPT_HEAD');
+    }
+
+    function commissionReadAllowed(listing) {
+      let admin = isAdmin();
+      let identity = admin ? {} : commissionLiveActor();
+      let profile = identity.get('profile', {});
+      let profileId = identity.get('profileId', '');
+      let data = resource == null ? {} : resource.data;
+      return admin || (actorActive(profile) && (
+        (!listing && resource == null) ||
+        (listing ? data.beneficiaryUid == profileId : data.get('beneficiaryUid', '') == profileId) ||
+        (commissionManager(profile) && (listing
+          ? (broadProfile(profile) || data.entity == profile.get('entity', 'MIG'))
+          : profileSees(profile, data)))
+      ));
+    }
+
+    function commissionWriteAllowed(updating) {
+      let admin = isAdmin();
+      let identity = admin ? {} : commissionLiveActor();
+      let profile = identity.get('profile', {});
+      let data = updating ? existing() : incoming();
+      return admin || (actorActive(profile) &&
+        actorDept(profile) in ['PHONG_TAI_CHINH_KE_TOAN', 'BAN_TONG_GIAM_DOC'] &&
+        profileSees(profile, data) && (!updating || (
+          !incoming().diff(existing()).affectedKeys().hasAny(['entity']) &&
+          incoming().get('commissionAmount', 0) == existing().get('commissionAmount', 0)
+        )));
+    }
+
+    // Collection: erp_commissions (beneficiaries retain self-read; managers use live roles)
     match /erp_commissions/{docId} {
-      allow get: if (!uidProfileInactive() && isAdmin()) || (hasUidProfile() && profileIsActive(uidProfile()) && resource == null);
-      allow get: if hasUidProfile() && profileIsActive(uidProfile()) &&
-        uidProfile().get('entity', '') == resource.data.entity &&
-        (
-          uidProfile().get('departmentCode', '') == 'PHONG_KINH_DOANH' && uidProfile().get('role', '') == 'DEPT_HEAD' ||
-          uidProfile().get('departmentCode', '') == 'PHONG_TAI_CHINH_KE_TOAN' ||
-          uidProfile().get('departmentCode', '') == 'BAN_TONG_GIAM_DOC'
-        );
-      allow get: if hasLinkedProfile() && profileIsActive(linkedProfile()) &&
-        resource.data.beneficiaryUid == linkedProfileId();
-      allow get: if hasUidProfile() && profileIsActive(uidProfile()) && resource.data.beneficiaryUid == request.auth.uid;
-      allow list: if !uidProfileInactive() && canReadAllCommissions() && (isCrossEntityReader() || resource.data.entity == staffEntityValue());
-      allow list: if hasUidProfile() && profileIsActive(uidProfile()) && resource.data.beneficiaryUid == request.auth.uid;
-      allow list: if hasLinkedProfile() && profileIsActive(linkedProfile()) &&
-        resource.data.beneficiaryUid == linkedProfileId();
-      allow create: if canWriteFinanceLedger() && hasValidId(docId) && staffCanReadDoc(incoming()) &&
+      allow get: if commissionReadAllowed(false);
+      allow list: if commissionReadAllowed(true);
+      allow create: if commissionWriteAllowed(false) && hasValidId(docId) &&
         isValidBoundedString('code', 64) &&
         isValidNonNegNumber('commissionAmount');
-      allow update: if canWriteFinanceLedger() && hasValidId(docId) && idUnchanged() &&
-        staffCanReadDoc(existing()) && entityUnchanged() &&
+      allow update: if commissionWriteAllowed(true) && hasValidId(docId) && idUnchanged() &&
         isValidBoundedString('code', 64) &&
-        isValidNonNegNumber('commissionAmount') &&
-        (isAdmin() || incoming().get('commissionAmount', 0) == existing().get('commissionAmount', 0));
+        isValidNonNegNumber('commissionAmount');
       allow delete: if isAdmin();
     }
 
