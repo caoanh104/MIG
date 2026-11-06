@@ -2156,16 +2156,61 @@ service cloud.firestore {
       allow delete: if subsystemCanonicalAdmin();
     }
 
+    // Salary access resolves the live actor once; token-only department claims grant nothing.
+    // UID actor: exists+get (2). Email actor: UID miss + index exists/get +
+    // linked-profile exists/get (5). Together with the normal admin miss: 6.
+    function employeeLiveActor() {
+      return isSignedIn() && emailIsVerified() && authEmail() is string &&
+        request.auth.token.get('locked', false) != true ? employeeUidActor() : {};
+    }
+
+    function employeeUidActor() {
+      let path = /databases/$(database)/documents/erp_users/$(request.auth.uid);
+      return exists(path) ? get(path).data : employeeEmailActor();
+    }
+
+    function employeeEmailActor() {
+      let indexPath = /databases/$(database)/documents/erp_user_by_email/$(normalizedAuthEmail());
+      let index = exists(indexPath) ? get(indexPath).data : {};
+      let profileId = index.get('profileId', '');
+      let hit = profileId is string && profileId.size() > 0 &&
+        exists(/databases/$(database)/documents/erp_users/$(profileId));
+      return hit ? get(/databases/$(database)/documents/erp_users/$(profileId)).data : {};
+    }
+
+    function employeeProfileAllowed(actor) {
+      return actorActive(actor) && actorDept(actor) in [
+        'PHONG_HANH_CHINH_NHAN_SU', 'PHONG_TAI_CHINH_KE_TOAN', 'BAN_TONG_GIAM_DOC'
+      ];
+    }
+
+    // LIST must use the explicit entity field: get(..., 'MIG') cannot prove query scope.
+    function employeeListAllowed() {
+      let admin = isAdmin();
+      let actor = admin ? {} : employeeLiveActor();
+      return admin || (employeeProfileAllowed(actor) &&
+        (broadProfile(actor) || resource.data.entity == actor.get('entity', 'MIG')));
+    }
+
+    // Worst denied path: stale admin claim + LOCKED UID + admins row = 5+2=7.
+    function employeeAccessAllowed(data, checkEntity, updating) {
+      let admin = isAdmin();
+      let actor = admin ? {} : employeeLiveActor();
+      let authorized = employeeProfileAllowed(actor);
+      return admin || (authorized &&
+        (!checkEntity || profileSees(actor, data)) &&
+        (!updating || incoming().get('entity', 'MIG') == existing().get('entity', 'MIG')));
+    }
+
     // Collection: erp_employees
     match /erp_employees/{docId} {
-      allow get: if !uidProfileInactive() && canReadPayroll() && (resource == null || staffCanReadDoc(resource.data));
-      allow list: if !uidProfileInactive() && canReadPayroll() && (isCrossEntityReader() || resource.data.entity == staffEntityValue());
-      allow create: if canReadPayroll() && hasValidId(docId) && staffCanReadDoc(incoming()) &&
+      allow get: if employeeAccessAllowed(resource == null ? {} : resource.data, resource != null, false);
+      allow list: if employeeListAllowed();
+      allow create: if employeeAccessAllowed(incoming(), true, false) && hasValidId(docId) &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('fullName', 200) &&
         isValidNonNegNumber('baseSalary');
-      allow update: if canReadPayroll() && hasValidId(docId) && idUnchanged() &&
-        staffCanReadDoc(existing()) && entityUnchanged() &&
+      allow update: if employeeAccessAllowed(existing(), true, true) && hasValidId(docId) && idUnchanged() &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('fullName', 200) &&
         isValidNonNegNumber('baseSalary');
