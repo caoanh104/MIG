@@ -23,7 +23,6 @@ const ALLOWED = new Set<string>(ALLOWED_CONTENT_TYPES);
 const LEAF = /^[A-Za-z0-9_.-]{8,160}$/;
 const TICKET_ID = /^GY-[0-9]{4,8}$/;
 const BLOCKED_PROFILE = new Set(['LOCKED', 'DELETED', 'PENDING']);
-const OPERATOR_EMAILS = new Set(['admin@mig.com.vn', 'caoanh104@gmail.com']);
 
 export const UPLOAD_GRANT_SERVICE_ACCOUNT =
   'mig-upload-grant@leafy-summer-428518-c1.iam.gserviceaccount.com';
@@ -54,6 +53,8 @@ export interface UploadGrantInput {
   supportClaim: boolean;
   tokenRole: string;
   profileStatus: string | null;
+  /** Trusted decision from CURRENT MIG employee record, never shared JWT flags. */
+  migOperatorApproved?: boolean;
   ticketExists: boolean;
   ticketId: string;
   reporterUid: string;
@@ -97,17 +98,29 @@ export function isClosedSupportTicket(status: string): boolean {
   return key === 'closed' || key === 'da-dong' || key === 'đã đóng';
 }
 
-export function isSupportOperator(input: {
-  adminClaim: boolean;
-  supportClaim: boolean;
-  tokenRole: string;
-  email: string;
-  emailVerified: boolean;
-}): boolean {
-  if (input.adminClaim || input.supportClaim) return true;
-  if (input.tokenRole === 'SUPREME_ADMIN' || input.tokenRole === 'SUPPORT') return true;
-  const email = input.email.trim().toLowerCase();
-  return input.emailVerified && OPERATOR_EMAILS.has(email);
+/** No foreign-app JWT operator flag or hard-coded email can grant MIG access. */
+export function isSupportOperator(input: Pick<UploadGrantInput, 'migOperatorApproved'>): boolean {
+  return input.migOperatorApproved === true;
+}
+
+
+/** Current MIG role bound to the verified Auth email, never merely a shared JWT claim. */
+export function migSupportOperatorApproved(
+  profile: { email?: string; accountKind?: string; uidAccountKind?: string; status?: string; role?: string; departmentCode?: string } | null | undefined,
+  authEmail: string,
+): boolean {
+  if (!profile || typeof profile.email !== 'string' || typeof authEmail !== 'string') return false;
+  const verified = authEmail.trim().toLowerCase();
+  const persisted = profile.email.trim().toLowerCase();
+  if (!verified.includes('@') || persisted === '' || persisted !== verified) return false;
+  // Explicit CUSTOMER UID records win over a separate email-index staff record.
+  if (profile.uidAccountKind === 'CUSTOMER') return false;
+  const kind = profile.accountKind || '';
+  if (kind !== '' && kind !== 'STAFF') return false;
+  const status = profile.status || '';
+  if (status !== '' && status !== 'ACTIVE') return false;
+  return profile.role === 'SUPREME_ADMIN' || profile.role === 'SUPPORT' ||
+    profile.departmentCode === 'PHONG_CSKH_BAO_HANH';
 }
 
 function deny(code: GrantCode, message: string): GrantDecision {
@@ -140,13 +153,7 @@ export function decideSupportUploadGrant(input: UploadGrantInput): GrantDecision
   if (!input.ticketExists) {
     return deny('not-found', 'Không thấy phiếu. Hãy tạo phiếu trước khi tải tệp.');
   }
-  const operator = isSupportOperator({
-    adminClaim: input.adminClaim,
-    supportClaim: input.supportClaim,
-    tokenRole: input.tokenRole,
-    email: input.email,
-    emailVerified: input.emailVerified,
-  });
+  const operator = isSupportOperator(input);
   if (isClosedSupportTicket(input.ticketStatus || '') && !operator) {
     return deny('permission-denied', 'Phiếu đã đóng. Chỉ đội hỗ trợ mới đính kèm thêm tệp.');
   }

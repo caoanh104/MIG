@@ -25,6 +25,7 @@ import {
 import {
   decideOrderUploadGrant,
   decideSupportUploadGrant,
+  migSupportOperatorApproved,
   mergeOrderReadGrant,
   mergeOrderUploadGrant,
   mergeUploadGrant,
@@ -96,43 +97,70 @@ export const grantSupportUpload = onCall({
   const ticketId = String(request.data?.ticketId || '').trim();
   const files = asFiles(request.data?.files);
   const ticketIdOk = /^GY-[0-9]{4,8}$/.test(ticketId);
+  const ticketRef = ticketIdOk ? db().collection('support_tickets').doc(ticketId) : null;
 
-  const ticketSnap = ticketIdOk ? await db().collection('support_tickets').doc(ticketId).get() : null;
+  // Reporter/assignee access is UID-bound and may include customers. The
+  // PRIVILEGED operator path, however, requires a current verified MIG staff
+  // profile; a token minted by another app in the shared Auth project is not
+  // a substitute, nor are hard-coded operator email addresses.
+  const operatorProfile = await resolveOrderActor(uid, email);
+  const ticketSnap = ticketRef ? await ticketRef.get() : null;
   const profileStatus = await resolveProfileStatus(uid, email);
-  const decision = decideSupportUploadGrant({
+  const fields = (snap: typeof ticketSnap) => ({
+    ticketExists: snap?.exists === true,
+    reporterUid: snap?.exists ? String(snap.get('reporterUid') || '') : '',
+    assigneeUid: snap?.exists ? String(snap.get('assigneeUid') || '') : '',
+    ticketStatus: snap?.exists ? String(snap.get('status') || '') : '',
+  });
+  const input = {
     signedIn: true,
     emailVerified: token.email_verified === true,
     email,
     uid,
     lockedClaim: token.locked === true,
+    // Compatibility fields are intentionally NOT used for operator authority.
     adminClaim: token.admin === true,
     supportClaim: token.support === true,
     tokenRole: typeof token.role === 'string' ? token.role : '',
     profileStatus,
-    ticketExists: ticketSnap?.exists === true,
+    migOperatorApproved: migSupportOperatorApproved(operatorProfile, email),
     ticketId,
-    reporterUid: ticketSnap?.exists ? String(ticketSnap.get('reporterUid') || '') : '',
-    assigneeUid: ticketSnap?.exists ? String(ticketSnap.get('assigneeUid') || '') : '',
-    ticketStatus: ticketSnap?.exists ? String(ticketSnap.get('status') || '') : '',
+    ...fields(ticketSnap),
     files,
     nowMs: Date.now(),
-  });
-  if (!decision.ok) {
-    throw new HttpsError(decision.code as GrantCode, decision.message);
-  }
+  };
+  const first = decideSupportUploadGrant(input);
+  if (!first.ok) throw new HttpsError(first.code as GrantCode, first.message);
 
+  // Verify live Auth state and re-read MIG operator/assignment before the
+  // claim write. This bounds stale-token/record risk but is not an atomic
+  // multi-writer CAS; see the shared-Auth concurrency release blocker.
   const user = await getAuth().getUser(uid);
-  const freshStatus = await resolveProfileStatus(uid, email);
-  if (user.customClaims?.passwordResetRequired === true || user.disabled || (profileStatus && !freshStatus) || (freshStatus && freshStatus !== 'ACTIVE')) {
-    throw new HttpsError('permission-denied', 'Tài khoản đang bị khóa hoặc chưa được kích hoạt.');
+  if (user.disabled || user.emailVerified !== true ||
+      (user.email || '').trim().toLowerCase() !== email ||
+      user.customClaims?.locked === true ||
+      user.customClaims?.passwordResetRequired === true) {
+    throw new HttpsError('permission-denied', 'Tài khoản Auth không còn hợp lệ.');
   }
+  const freshProfile = await resolveOrderActor(uid, email);
+  const freshStatus = await resolveProfileStatus(uid, email);
+  const freshTicket = ticketRef ? await ticketRef.get() : null;
+  const fresh = decideSupportUploadGrant({
+    ...input,
+    ...fields(freshTicket),
+    profileStatus: freshStatus,
+    migOperatorApproved: migSupportOperatorApproved(freshProfile, email),
+    nowMs: Date.now(),
+  });
+  if (!fresh.ok) throw new HttpsError(fresh.code as GrantCode, fresh.message);
+
   await getAuth().setCustomUserClaims(
     uid,
-    mergeUploadGrant(user.customClaims as Record<string, unknown> | undefined, ticketId, decision.expiresAt)
+    mergeUploadGrant(user.customClaims as Record<string, unknown> | undefined, ticketId, fresh.expiresAt)
   );
   return {
     ticketId,
-    expiresAt: decision.expiresAt,
+    expiresAt: fresh.expiresAt,
     storagePrefix: `mig-support/${ticketId}/${uid}/`,
   };
 });

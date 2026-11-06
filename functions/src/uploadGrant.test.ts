@@ -27,6 +27,7 @@ function input(overrides: Partial<UploadGrantInput> = {}): UploadGrantInput {
     supportClaim: false,
     tokenRole: 'STAFF',
     profileStatus: 'ACTIVE',
+    migOperatorApproved: false,
     ticketExists: true,
     ticketId: 'GY-0042',
     reporterUid: 'staff-1',
@@ -58,20 +59,22 @@ allow({ profileStatus: null });
 allow({ profileStatus: '' });
 allow({ files: [] });
 allow({ assigneeUid: 'assignee-1', reporterUid: 'someone', uid: 'assignee-1' });
-allow({ reporterUid: 'someone', adminClaim: true, uid: 'boss-1' });
-allow({ reporterUid: 'someone', supportClaim: true, uid: 'support-1', emailVerified: true });
-allow({ reporterUid: 'someone', tokenRole: 'SUPPORT', uid: 'role-support' });
-allow({ reporterUid: 'someone', tokenRole: 'SUPREME_ADMIN', uid: 'supreme-1' });
+allow({ reporterUid: 'someone', adminClaim: true, migOperatorApproved: true, uid: 'boss-1' });
+allow({ reporterUid: 'someone', supportClaim: true, migOperatorApproved: true, uid: 'support-1', emailVerified: true });
+allow({ reporterUid: 'someone', tokenRole: 'SUPPORT', migOperatorApproved: true, uid: 'role-support' });
+allow({ reporterUid: 'someone', tokenRole: 'SUPREME_ADMIN', migOperatorApproved: true, uid: 'supreme-1' });
 allow({
   reporterUid: 'someone',
   uid: 'ops-1',
   email: 'admin@mig.com.vn',
+  migOperatorApproved: true,
   emailVerified: true,
 });
 allow({
   reporterUid: 'someone',
   uid: 'ops-2',
   email: 'CAOANH104@gmail.com',
+  migOperatorApproved: true,
   emailVerified: true,
 });
 
@@ -93,8 +96,8 @@ deny({ ticketExists: false }, 'not-found', 'Không thấy phiếu');
 deny({ ticketStatus: 'CLOSED' }, 'permission-denied', 'đã đóng');
 deny({ ticketStatus: 'đã đóng' }, 'permission-denied', 'đã đóng');
 deny({ ticketStatus: 'da-dong', assigneeUid: 'staff-1' }, 'permission-denied', 'đã đóng');
-allow({ ticketStatus: 'CLOSED', reporterUid: 'someone', adminClaim: true, uid: 'boss-1' });
-allow({ ticketStatus: 'CLOSED', reporterUid: 'someone', supportClaim: true, uid: 'support-1' });
+allow({ ticketStatus: 'CLOSED', reporterUid: 'someone', adminClaim: true, migOperatorApproved: true, uid: 'boss-1' });
+allow({ ticketStatus: 'CLOSED', reporterUid: 'someone', supportClaim: true, migOperatorApproved: true, uid: 'support-1' });
 allow({ ticketStatus: 'REOPENED' });
 deny({ reporterUid: 'other', assigneeUid: '', uid: 'stranger' }, 'permission-denied', 'không được');
 deny({ reporterUid: 'other', assigneeUid: '', tokenRole: 'DEPT_HEAD', uid: 'head-1' }, 'permission-denied', 'không được');
