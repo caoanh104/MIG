@@ -21,4 +21,4 @@ Cách xác định: mỗi dòng lỗi trong `firestore-debug.log` đứng ngay s
 - Dữ liệu thật có thể đi vào nhánh chưa có test.
 
 ## Đề xuất cho chủ dự án
-Giữ bước kiểm tra nghiêm ngặt, nhưng đổi điều kiện: lỗi evaluator gắn với request được phép phải bằng 0, và mọi ca ALLOW dự kiến phải đạt. Lỗi trên request bị từ chối ghi lại để theo dõi, không chặn phát hành. Đổi tiêu chí này cần chủ dự án quyết định.
+Giữ bước kiểm tra nghiêm ngặt, nhưng đổi điều kiện: lỗi evaluator gắn với request được phép phải bằng 0, và mọi ca ALLOW dự kiến phải đạt. Lỗi trên request bị từ chối ghi lại để theo dõi, không chặn phát hành. Chủ dự án đã đồng ý ngày 06/11/2026; đã áp dụng cho `mig-gap3-nonstaff-kind.yml` và `mig-gap3-uid-email-binding.yml`.
