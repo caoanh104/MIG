@@ -3,6 +3,10 @@
 Comment được giữ nguyên ở chỗ khác; comment bên trong thân hàm bị nhúng sẽ mất."""
 import re, sys
 
+import os
+# Nhúng hàm được gọi tối đa bao nhiêu chỗ (mặc định 1). Số hàm càng ít, Rules API biên dịch càng nhanh.
+MAX_SITES = int(os.environ.get('SLIM_MAX_SITES', '1'))
+
 FN = re.compile(r'function\s+(\w+)\s*\(([^)]*)\)\s*\{')
 
 def find_functions(src):
@@ -66,7 +70,8 @@ def substitute(expr, params, args):
         return '(' + mp[m.group(2)] + ')'
     return pat.sub(rep, expr)
 
-SIMPLE = re.compile(r"^(?:'[^']*'|-?\d+(?:\.\d+)?|true|false|null|[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)$")
+# Chỉ tên đơn hoặc hằng: một đường dẫn như resource.data vẫn bị đánh giá lại ở mỗi chỗ dùng.
+SIMPLE = re.compile(r"^(?:'[^']*'|-?\d+(?:\.\d+)?|true|false|null|[A-Za-z_]\w*)$")
 
 def args_safe(expr, params, args):
     body = re.sub(r"'(?:[^'\\]|\\.)*'", "''", expr)
@@ -74,6 +79,7 @@ def args_safe(expr, params, args):
         uses = len(re.findall(r'(?<![\w.$])' + re.escape(p) + r'(?!\w)', body))
         if uses > 1 and not SIMPLE.match(a.strip()):
             return False
+        # Đối số có lời gọi hàm/get() mà bị bỏ hẳn (uses == 0) thì cũng không sao; uses == 1 thì giữ nguyên số lần đánh giá.
     return True
 
 def simple_return(body):
@@ -82,6 +88,23 @@ def simple_return(body):
     expr = b[len('return '):-1].strip()
     if ';' in expr: return None
     return expr
+
+ALLOW = re.compile(r'\ballow\s+[\w,\s]+:\s*if\b')
+
+def sites_in_distinct_allows(src, funcs, sites):
+    spans = []
+    for m in ALLOW.finditer(src):
+        if is_comment(src, m.start()): continue
+        end = src.index(';', m.end())
+        spans.append((m.start(), end))
+    seen = set()
+    for st in sites:
+        pos = st.start()
+        if any(f['start'] <= pos < f['end'] for f in funcs.values()): return False
+        hit = [i for i, (a, b) in enumerate(spans) if a <= pos < b]
+        if len(hit) != 1 or hit[0] in seen: return False
+        seen.add(hit[0])
+    return True
 
 def remove_def(src, f):
     # also drop directly preceding comment lines and one blank line
@@ -109,20 +132,27 @@ def slim(src, log):
             sites = call_sites(src, name)
             if not sites:
                 src = remove_def(src, f); log.append(('xoa', name)); changed = True; break
-            if len(sites) == 1:
+            if len(sites) <= MAX_SITES:
                 expr = simple_return(f['body'])
                 if expr is None: continue
-                s = sites[0]
-                if f['start'] <= s.start() < f['end']: continue  # recursive
-                args, close = parse_args(src, s.end() - 1)
-                if len(args) != len(f['params']): continue
-                # Không nhân bản biểu thức: tham số dùng >1 lần thì đối số phải là tên/hằng đơn giản,
-                # nếu không số biểu thức phải đánh giá khi chạy sẽ tăng (giới hạn 1000/yêu cầu).
-                if not args_safe(expr, f['params'], args): continue
-                new = '(' + substitute(expr, f['params'], args) + ')'
-                src = src[:s.start()] + new + src[close:]
+                if any(f['start'] <= s.start() < f['end'] for s in sites): continue  # đệ quy
+                # Rules nhớ kết quả mỗi lời gọi hàm trong một yêu cầu. Nhúng hàm được gọi nhiều chỗ
+                # chỉ an toàn khi các chỗ gọi nằm ở các câu allow khác nhau (không cùng chạy một lượt),
+                # không nằm trong thân hàm khác và mỗi câu allow chỉ chứa một lời gọi.
+                if len(sites) > 1 and not sites_in_distinct_allows(src, funcs, sites): continue
+                plan = []
+                for s in sites:
+                    args, close = parse_args(src, s.end() - 1)
+                    if len(args) != len(f['params']): break
+                    # Không nhân bản biểu thức: tham số dùng >1 lần thì đối số phải là tên/hằng đơn giản,
+                    # nếu không số biểu thức phải đánh giá khi chạy sẽ tăng (giới hạn 1000/yêu cầu).
+                    if not args_safe(expr, f['params'], args): break
+                    plan.append((s.start(), close, '(' + substitute(expr, f['params'], args) + ')'))
+                if len(plan) != len(sites): continue
+                for start, close, new in sorted(plan, reverse=True):
+                    src = src[:start] + new + src[close:]
                 src = remove_def(src, find_functions(src)[name])
-                log.append(('nhung', name)); changed = True; break
+                log.append(('nhung', name, len(sites))); changed = True; break
     return src
 
 if __name__ == '__main__':
