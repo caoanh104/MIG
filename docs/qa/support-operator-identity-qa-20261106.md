@@ -19,18 +19,18 @@ No claim of Production exploitation, no claim of Emulator RED/GREEN.
 
 ## Changes on this dependent Draft PR (base: #81, not main)
 
-- Include `email` in the existing `resolveOrderActor` profile value.
+- Include `email` in the existing `resolveOrderActor` profile value; carry the\n  direct UID record's `accountKind` into a legacy email-index resolution so an\n  explicit CUSTOMER UID cannot be elevated by a secondary STAFF index.
 - Extract `migSupportOperatorApproved(profile, authEmail)` as an auditable,
   deterministic server policy: verified Auth address (already revalidated by
   the callable) must equal the **persisted** profile address; accountKind must
   be `STAFF` or blank legacy, status `ACTIVE` or blank legacy, and support
   authority must come from MIG role or CSKH department. Reject CUSTOMER,
-  nonstaff kinds, missing/mismatched email, LOCKED/DELETED.
+  nonstaff kinds, a CUSTOMER UID with a conflicting staff email index,\n  missing/mismatched email, LOCKED/DELETED.
 - Run the same policy before and after the live Firebase Auth/profile/ticket
   revalidation; keep normal reporter/assignee access on OPEN tickets.
-- Add 12 independent positive/negative pure-policy cases and wire them into
+- Add 13 independent positive/negative pure-policy cases and wire them into
   `test:rules`. The original #81 Emulator mismatch case stays; add CUSTOMER
-  negative and verified email-index legacy positive.
+  negative, CUSTOMER-UID-plus-staff-index negative, and verified email-index\n  legacy positive.
 - This PR changes no Firestore/Storage Rules, IAM, production config, or
   production data. **Delta to Rules `get()/exists()`: 0.** Existing combined
   rules lookup budget must remain ≤7 under #48.
