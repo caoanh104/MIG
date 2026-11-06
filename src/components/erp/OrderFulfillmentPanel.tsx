@@ -6,6 +6,7 @@ import { useERP } from '../../context/ERPContext';
 import { Modal } from '../common/Modal';
 import type { ERPContract } from '../../types/erp';
 import { orderTypeLabel } from '../../utils/salesProcess';
+import { contractMassProductionGate } from '../../utils/contractModel';
 import {
   SAMPLE_STATUS_LABELS,
   SHIPMENT_STATUS_LABELS,
@@ -200,7 +201,7 @@ function OrderFulfillmentDialog({
           onRun={run}
           onToast={onToast}
         />
-        <LotSection acceptance={acceptance} lots={lots} shipments={shipments} ncrs={ncrs} busy={busy} onRun={run} />
+        <LotSection contract={contract} acceptance={acceptance} lots={lots} shipments={shipments} ncrs={ncrs} busy={busy} onRun={run} />
         <ShipmentSection acceptance={acceptance} lots={lots} shipments={shipments} busy={busy} onRun={run} onToast={onToast} />
         <PnlSection
           contract={contract}
@@ -353,6 +354,7 @@ function SampleSection({
 }
 
 function LotSection({
+  contract,
   acceptance,
   lots,
   shipments,
@@ -360,6 +362,7 @@ function LotSection({
   busy,
   onRun
 }: {
+  contract: ERPContract;
   acceptance: OrderAcceptance | null;
   lots: OrderLot[];
   shipments: OrderShipment[];
@@ -374,7 +377,9 @@ function LotSection({
   const [ncrId, setNcrId] = useState('');
   const [note, setNote] = useState('');
   if (!acceptance) return null;
-  const gate = massProductionGate(acceptance);
+  const sampleGate = massProductionGate(acceptance);
+  const modelGate = contractMassProductionGate(contract);
+  const gate = sampleGate.ok ? modelGate : sampleGate;
   const canWrite = canRecordLot(currentUser, acceptance.entity);
   const linkedNcrs = ncrs.filter((item) => item.planId === acceptance.planId || item.contractId === acceptance.contractId);
 

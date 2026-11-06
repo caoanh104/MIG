@@ -414,6 +414,14 @@ export interface ContractLiquidation {
 export interface ERPContract {
   id: string;
   code: string;
+  contractModel?: ContractModel;
+  /** Đơn vị thực hiện, có thể khác `entity` là đơn vị ký. Không mở thêm quyền đọc. */
+  executingEntities?: Array<'MIG' | 'MVN' | 'MSG'>;
+  developmentFeeVnd?: number;
+  designPhase?: ContractDesignPhase;
+  designFrozenAt?: string;
+  designFrozenByUid?: string;
+  callOffs?: ContractCallOff[];
   signDate: string;
   quoteId?: string;
   convertedFromQuoteId?: string;
@@ -996,6 +1004,29 @@ export type OrderType =
   | 'GIA_CONG_MOI'
   | 'GIA_CONG_CU'
   | 'DON_PHAT_TRIEN';
+
+/** Loại hình hợp đồng theo mô hình kinh doanh. Khác `OrderType` (đơn cũ, mới, gia công). */
+export type ContractModel =
+  | 'SAN_XUAT_ON_DINH'
+  | 'PROTO_HANG_MAU'
+  | 'THIET_KE_THEO_DAC_TA'
+  | 'SAN_PHAM_TU_PHAT_TRIEN'
+  | 'HOP_TAC_SAN_PHAM'
+  | 'GIAI_PHAP_DE_TAI';
+
+export type ContractDesignPhase = 'PHAT_TRIEN' | 'CHOT_THIET_KE' | 'SAN_XUAT';
+
+/** Một đợt đặt hàng trong hợp đồng khung. */
+export interface ContractCallOff {
+  id: string;
+  poCode: string;
+  description: string;
+  quantity: number;
+  unitPriceVnd: number;
+  deliveryDate: string;
+  createdAt: string;
+  createdByUid: string;
+}
 
 export type FeasibilityStatus = 'NONE' | 'PENDING' | 'APPROVED' | 'REJECTED';
 
