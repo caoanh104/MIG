@@ -1,0 +1,59 @@
+name: MIG P0 Auth sync must not implicitly re-enable disabled users
+on:
+  pull_request:
+    paths:
+      - 'functions/src/index.ts'
+      - 'functions/src/accessSync.ts'
+      - 'functions/src/authSyncNoImplicitEnable.emulator.test.ts'
+      - 'functions/src/authSyncEnablePlan.test.ts'
+      - '.github/workflows/mig-auth-sync-enable-guard.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  auth-enable-guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.4'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: bun install --frozen-lockfile
+      - run: npm --prefix functions ci
+      - name: TypeScript and Functions build
+        run: |
+          bun run lint
+          npm --prefix functions run build
+      - name: Pure enable-state transition unit tests
+        run: bunx tsx functions/src/authSyncEnablePlan.test.ts
+      - name: Manual Auth-disable regression (isolated synthetic Firebase Emulator)
+        shell: bash
+        env:
+          CI: 'true'
+          GCLOUD_PROJECT: demo-mig-rules
+        run: |
+          set -o pipefail
+          bunx firebase emulators:exec --only auth,firestore,functions --project demo-mig-rules "bunx tsx functions/src/authSyncNoImplicitEnable.emulator.test.ts" 2>&1 | tee auth-sync-enable.log
+      - name: Existing Auth/Functions grant regression
+        if: success()
+        env:
+          CI: 'true'
+        run: bun run test:grant
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: auth-sync-no-implicit-enable
+          path: |
+            auth-sync-enable.log
+            firestore-debug.log
+            firebase-debug.log
+            ui-debug.log
+          if-no-files-found: warn

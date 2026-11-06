@@ -15,6 +15,7 @@ import { onDocumentWritten } from 'firebase-functions/v2/firestore';
 import { logger } from 'firebase-functions';
 import {
   alignClaims,
+  desiredAuthDisabled,
   emailFallbackAllowed,
   planForLiveProfile,
   readAccessProfile,
@@ -367,12 +368,11 @@ async function applyAccessPlan(
     next = aligned.claims;
     changed = aligned.changed;
   }
-  const shouldDisable = plan.action === 'lock' && plan.disable;
-  const shouldEnable = plan.action === 'sync' || plan.action === 'unlock' || plan.action === 'demote';
-  if (!changed && disabled === shouldDisable && !(shouldEnable && disabled)) return;
+  const targetDisabled = desiredAuthDisabled(plan, disabled);
+  if (!changed && disabled === targetDisabled) return;
   if (changed) await auth.setCustomUserClaims(uid, next);
-  if (shouldDisable && !disabled) await auth.updateUser(uid, { disabled: true });
-  if (shouldEnable && disabled) await auth.updateUser(uid, { disabled: false });
+  // Avoid re-enabling Auth for unrelated profile writes or demotions.
+  if (disabled !== targetDisabled) await auth.updateUser(uid, { disabled: targetDisabled });
   await auth.revokeRefreshTokens(uid);
 }
 
