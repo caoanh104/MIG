@@ -414,6 +414,16 @@ export interface ContractLiquidation {
 export interface ERPContract {
   id: string;
   code: string;
+  contractModel?: ContractModel;
+  /** Đơn vị thực hiện, có thể khác `entity` là đơn vị ký. Không mở thêm quyền đọc. */
+  executingEntities?: Array<'MIG' | 'MVN' | 'MSG'>;
+  developmentFeeVnd?: number;
+  designPhase?: ContractDesignPhase;
+  designFrozenAt?: string;
+  designFrozenByUid?: string;
+  callOffs?: ContractCallOff[];
+  collaboration?: ContractCollaboration;
+  researchMilestones?: ContractResearchMilestone[];
   signDate: string;
   quoteId?: string;
   convertedFromQuoteId?: string;
@@ -996,6 +1006,62 @@ export type OrderType =
   | 'GIA_CONG_MOI'
   | 'GIA_CONG_CU'
   | 'DON_PHAT_TRIEN';
+
+/** Loại hình hợp đồng theo mô hình kinh doanh. Khác `OrderType` (đơn cũ, mới, gia công). */
+export type ContractModel =
+  | 'SAN_XUAT_ON_DINH'
+  | 'PROTO_HANG_MAU'
+  | 'THIET_KE_THEO_DAC_TA'
+  | 'SAN_PHAM_TU_PHAT_TRIEN'
+  | 'HOP_TAC_SAN_PHAM'
+  | 'GIAI_PHAP_DE_TAI';
+
+export type ContractDesignPhase = 'PHAT_TRIEN' | 'CHOT_THIET_KE' | 'SAN_XUAT';
+
+/** Một đợt đặt hàng trong hợp đồng khung. */
+export interface ContractCallOff {
+  id: string;
+  poCode: string;
+  description: string;
+  quantity: number;
+  unitPriceVnd: number;
+  deliveryDate: string;
+  createdAt: string;
+  createdByUid: string;
+}
+
+/** Hợp đồng hợp tác làm sản phẩm: bên nào làm phần nào và tiền chia ra sao. */
+export interface ContractCollabItem {
+  id: string;
+  owner: 'CONG_TY' | 'DOI_TAC';
+  scope: string;
+  status: 'CHO_GIAO' | 'DA_NHAN';
+  createdAt: string;
+  createdByUid: string;
+  receivedAt?: string;
+  receivedByUid?: string;
+}
+
+export interface ContractCollaboration {
+  sharingMethod: 'MOI_BEN_BAN_PHAN_MINH' | 'CHIA_LOI_NHUAN';
+  /** Phần lợi nhuận của công ty, tính theo %. Chỉ dùng với CHIA_LOI_NHUAN. */
+  companySharePercent: number;
+  items: ContractCollabItem[];
+}
+
+/** Mốc của hợp đồng giải pháp, đề tài khoa học. */
+export interface ContractResearchMilestone {
+  id: string;
+  title: string;
+  deliverable: string;
+  budgetVnd: number;
+  dueDate: string;
+  status: 'DANG_LAM' | 'DA_NGHIEM_THU';
+  createdAt: string;
+  createdByUid: string;
+  acceptedAt?: string;
+  acceptedByUid?: string;
+}
 
 export type FeasibilityStatus = 'NONE' | 'PENDING' | 'APPROVED' | 'REJECTED';
 
