@@ -1,5 +1,7 @@
 import type {
   ContractCallOff,
+  ContractCollabItem,
+  ContractCollaboration,
   ContractDesignPhase,
   ContractModel,
   ERPContract,
@@ -44,6 +46,7 @@ export interface ContractModelProfile {
   callOffs: boolean;
   endsAfterSample: boolean;
   designGate: boolean;
+  collaboration: boolean;
   /** Dạng chưa có luồng riêng: hiện chỉ phân loại để báo cáo. */
   labelOnly: boolean;
 }
@@ -54,6 +57,7 @@ export const CONTRACT_MODEL_PROFILES: Record<ContractModel, ContractModelProfile
     callOffs: true,
     endsAfterSample: false,
     designGate: false,
+    collaboration: false,
     labelOnly: false
   },
   PROTO_HANG_MAU: {
@@ -61,6 +65,7 @@ export const CONTRACT_MODEL_PROFILES: Record<ContractModel, ContractModelProfile
     callOffs: false,
     endsAfterSample: true,
     designGate: false,
+    collaboration: false,
     labelOnly: false
   },
   THIET_KE_THEO_DAC_TA: {
@@ -68,6 +73,7 @@ export const CONTRACT_MODEL_PROFILES: Record<ContractModel, ContractModelProfile
     callOffs: false,
     endsAfterSample: false,
     designGate: true,
+    collaboration: false,
     labelOnly: false
   },
   SAN_PHAM_TU_PHAT_TRIEN: {
@@ -75,20 +81,23 @@ export const CONTRACT_MODEL_PROFILES: Record<ContractModel, ContractModelProfile
     callOffs: false,
     endsAfterSample: false,
     designGate: false,
+    collaboration: false,
     labelOnly: true
   },
   HOP_TAC_SAN_PHAM: {
-    hint: 'Chưa có luồng riêng, hiện chỉ dùng để phân loại.',
+    hint: 'Mỗi bên làm một phần sản phẩm. Ghi phần việc từng bên, hàng đối tác giao và cách chia tiền.',
     callOffs: false,
     endsAfterSample: false,
     designGate: false,
-    labelOnly: true
+    collaboration: true,
+    labelOnly: false
   },
   GIAI_PHAP_DE_TAI: {
     hint: 'Chưa có luồng riêng, hiện chỉ dùng để phân loại.',
     callOffs: false,
     endsAfterSample: false,
     designGate: false,
+    collaboration: false,
     labelOnly: true
   }
 };
@@ -165,7 +174,7 @@ export function nextDesignPhase(phase: ContractDesignPhase): ContractDesignPhase
 
 /** Cổng theo loại hình, áp dụng thêm vào cổng nghiệm thu hàng mẫu sẵn có. Chỉ kiểm ở giao diện. */
 export function contractMassProductionGate(
-  contract: Pick<ERPContract, 'contractModel' | 'designPhase'>
+  contract: Pick<ERPContract, 'contractModel' | 'designPhase' | 'collaboration'>
 ): Gate<true> {
   if (!isContractModel(contract.contractModel)) return { ok: true, value: true };
   const profile = CONTRACT_MODEL_PROFILES[contract.contractModel];
@@ -175,7 +184,7 @@ export function contractMassProductionGate(
   if (profile.designGate && currentDesignPhase(contract) !== 'SAN_XUAT') {
     return fail('Hợp đồng thiết kế theo đặc tả phải chốt thiết kế rồi mới sản xuất loạt.');
   }
-  return { ok: true, value: true };
+  return collaborationMassGate(contract);
 }
 
 export function buildCallOff(input: {
@@ -216,4 +225,82 @@ export function callOffAmount(item: Pick<ContractCallOff, 'quantity' | 'unitPric
 
 export function callOffTotal(items: Array<Pick<ContractCallOff, 'quantity' | 'unitPriceVnd'>> | undefined): number {
   return (items || []).reduce((sum, item) => sum + callOffAmount(item), 0);
+}
+
+export const COLLAB_OWNER_LABELS: Record<ContractCollabItem['owner'], string> = {
+  CONG_TY: 'Công ty làm',
+  DOI_TAC: 'Đối tác cấp'
+};
+
+export const SHARING_METHOD_LABELS: Record<ContractCollaboration['sharingMethod'], string> = {
+  MOI_BEN_BAN_PHAN_MINH: 'Mỗi bên bán phần của mình',
+  CHIA_LOI_NHUAN: 'Cùng chia lợi nhuận'
+};
+
+export function emptyCollaboration(): ContractCollaboration {
+  return { sharingMethod: 'MOI_BEN_BAN_PHAN_MINH', companySharePercent: 0, items: [] };
+}
+
+export function buildSharing(input: {
+  sharingMethod: string;
+  companySharePercent: number;
+}): Gate<Pick<ContractCollaboration, 'sharingMethod' | 'companySharePercent'>> {
+  if (input.sharingMethod === 'MOI_BEN_BAN_PHAN_MINH') {
+    return { ok: true, value: { sharingMethod: input.sharingMethod, companySharePercent: 0 } };
+  }
+  if (input.sharingMethod !== 'CHIA_LOI_NHUAN') return fail('Chọn cách chia tiền.');
+  const share = input.companySharePercent;
+  if (!Number.isFinite(share) || share <= 0 || share >= 100) {
+    return fail('Phần của công ty phải lớn hơn 0% và nhỏ hơn 100%.');
+  }
+  return { ok: true, value: { sharingMethod: input.sharingMethod, companySharePercent: share } };
+}
+
+export function buildCollabItem(input: {
+  id: string;
+  owner: string;
+  scope: string;
+  uid: string;
+  now: string;
+}): Gate<ContractCollabItem> {
+  if (input.owner !== 'CONG_TY' && input.owner !== 'DOI_TAC') return fail('Chọn bên phụ trách.');
+  const scope = input.scope.trim();
+  if (!scope || scope.length > 300) return fail('Nhập phần việc, tối đa 300 ký tự.');
+  return {
+    ok: true,
+    value: { id: input.id, owner: input.owner, scope, status: 'CHO_GIAO', createdAt: input.now, createdByUid: input.uid }
+  };
+}
+
+/** Chỉ phần đối tác cấp mới cần xác nhận đã nhận hàng. */
+export function markCollabReceived(
+  items: ContractCollabItem[],
+  id: string,
+  uid: string,
+  now: string
+): Gate<ContractCollabItem[]> {
+  const target = items.find((item) => item.id === id);
+  if (!target) return fail('Không tìm thấy phần việc.');
+  if (target.owner !== 'DOI_TAC') return fail('Chỉ xác nhận nhận hàng với phần đối tác cấp.');
+  if (target.status === 'DA_NHAN') return fail('Phần này đã được xác nhận.');
+  return {
+    ok: true,
+    value: items.map((item) =>
+      item.id === id ? { ...item, status: 'DA_NHAN' as const, receivedAt: now, receivedByUid: uid } : item
+    )
+  };
+}
+
+export function pendingPartnerItems(items: ContractCollabItem[] | undefined): number {
+  return (items || []).filter((item) => item.owner === 'DOI_TAC' && item.status !== 'DA_NHAN').length;
+}
+
+/** Hàng đối tác chưa về đủ thì chưa sản xuất loạt. Hợp đồng chưa khai phần việc nào thì không chặn. */
+export function collaborationMassGate(
+  contract: Pick<ERPContract, 'contractModel' | 'collaboration'>
+): Gate<true> {
+  if (contract.contractModel !== 'HOP_TAC_SAN_PHAM') return { ok: true, value: true };
+  const pending = pendingPartnerItems(contract.collaboration?.items);
+  if (pending > 0) return fail(`Còn ${pending} phần đối tác cấp chưa nhận, chưa sản xuất loạt được.`);
+  return { ok: true, value: true };
 }

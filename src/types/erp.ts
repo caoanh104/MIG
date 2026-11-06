@@ -422,6 +422,7 @@ export interface ERPContract {
   designFrozenAt?: string;
   designFrozenByUid?: string;
   callOffs?: ContractCallOff[];
+  collaboration?: ContractCollaboration;
   signDate: string;
   quoteId?: string;
   convertedFromQuoteId?: string;
@@ -1026,6 +1027,25 @@ export interface ContractCallOff {
   deliveryDate: string;
   createdAt: string;
   createdByUid: string;
+}
+
+/** Hợp đồng hợp tác làm sản phẩm: bên nào làm phần nào và tiền chia ra sao. */
+export interface ContractCollabItem {
+  id: string;
+  owner: 'CONG_TY' | 'DOI_TAC';
+  scope: string;
+  status: 'CHO_GIAO' | 'DA_NHAN';
+  createdAt: string;
+  createdByUid: string;
+  receivedAt?: string;
+  receivedByUid?: string;
+}
+
+export interface ContractCollaboration {
+  sharingMethod: 'MOI_BEN_BAN_PHAN_MINH' | 'CHIA_LOI_NHUAN';
+  /** Phần lợi nhuận của công ty, tính theo %. Chỉ dùng với CHIA_LOI_NHUAN. */
+  companySharePercent: number;
+  items: ContractCollabItem[];
 }
 
 export type FeasibilityStatus = 'NONE' | 'PENDING' | 'APPROVED' | 'REJECTED';

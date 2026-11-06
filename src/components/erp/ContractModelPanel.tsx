@@ -2,9 +2,16 @@ import { useState } from 'react';
 import { Modal } from '../common/Modal';
 import { useERP } from '../../context/ERPContext';
 import { updateErpDocumentFields } from '../../lib/firebase';
-import type { ContractCallOff, ERPContract } from '../../types/erp';
+import type { ContractCallOff, ContractCollaboration, ERPContract } from '../../types/erp';
 import {
   buildCallOff,
+  buildCollabItem,
+  buildSharing,
+  COLLAB_OWNER_LABELS,
+  emptyCollaboration,
+  markCollabReceived,
+  pendingPartnerItems,
+  SHARING_METHOD_LABELS,
   buildContractSetup,
   callOffAmount,
   callOffTotal,
@@ -235,6 +242,16 @@ function ContractModelDialog({
             onToast={onToast}
           />
         )}
+
+        {savedProfile?.collaboration && (
+          <CollaborationSection
+            contract={contract}
+            canEdit={canEdit}
+            busy={busy}
+            onSave={(collaboration, ok) => write({ collaboration }, ok)}
+            onToast={onToast}
+          />
+        )}
       </div>
     </Modal>
   );
@@ -317,6 +334,128 @@ function CallOffSection({
           </button>
         </div>
       )}
+    </section>
+  );
+}
+
+function CollaborationSection({
+  contract,
+  canEdit,
+  busy,
+  onSave,
+  onToast
+}: {
+  contract: ERPContract;
+  canEdit: boolean;
+  busy: boolean;
+  onSave: (value: ContractCollaboration, ok: string) => Promise<boolean>;
+  onToast: Toast;
+}) {
+  const { currentUser } = useERP();
+  const [value, setValue] = useState<ContractCollaboration>(contract.collaboration || emptyCollaboration());
+  const [method, setMethod] = useState<string>(value.sharingMethod);
+  const [share, setShare] = useState(String(value.companySharePercent || ''));
+  const [owner, setOwner] = useState('DOI_TAC');
+  const [scope, setScope] = useState('');
+  const uid = currentUser?.id || '';
+  const pending = pendingPartnerItems(value.items);
+
+  const commit = async (next: ContractCollaboration, ok: string) => {
+    const saved = await onSave(next, ok);
+    if (saved) setValue(next);
+    return saved;
+  };
+
+  const saveSharing = () => {
+    const result = buildSharing({ sharingMethod: method, companySharePercent: Number(share) });
+    if (!result.ok) {
+      onToast(result.message, 'error');
+      return;
+    }
+    void commit({ ...value, ...result.value }, 'Đã lưu cách chia tiền.');
+  };
+
+  const addItem = async () => {
+    const result = buildCollabItem({
+      id: `collab-${contract.id}-${Date.now()}`,
+      owner,
+      scope,
+      uid,
+      now: new Date().toISOString()
+    });
+    if (!result.ok) {
+      onToast(result.message, 'error');
+      return;
+    }
+    if (await commit({ ...value, items: [...value.items, result.value] }, 'Đã thêm phần việc.')) setScope('');
+  };
+
+  const receive = (id: string) => {
+    const result = markCollabReceived(value.items, id, uid, new Date().toISOString());
+    if (!result.ok) {
+      onToast(result.message, 'error');
+      return;
+    }
+    void commit({ ...value, items: result.value }, 'Đã xác nhận nhận hàng từ đối tác.');
+  };
+
+  return (
+    <section className="space-y-2 rounded-xl border border-slate-200 p-3">
+      <h5 className="font-bold text-slate-900">Hợp tác làm sản phẩm</h5>
+      {value.items.length === 0 ? (
+        <p className="text-slate-500">Chưa có phần việc nào.</p>
+      ) : (
+        <ul className="space-y-1">
+          {value.items.map((item) => (
+            <li key={item.id} className="flex items-center justify-between gap-2 rounded-lg bg-slate-50 px-2 py-1">
+              <span>
+                <strong>{COLLAB_OWNER_LABELS[item.owner]}:</strong> {item.scope}
+                {item.owner === 'DOI_TAC' && (item.status === 'DA_NHAN' ? ' · đã nhận' : ' · chờ giao')}
+              </span>
+              {canEdit && item.owner === 'DOI_TAC' && item.status !== 'DA_NHAN' && (
+                <button type="button" disabled={busy} onClick={() => receive(item.id)} className="shrink-0 font-bold underline disabled:opacity-50">
+                  Đã nhận hàng
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {pending > 0 && <p className="text-amber-800">Còn {pending} phần đối tác cấp chưa nhận, chưa sản xuất loạt được.</p>}
+
+      {canEdit && (
+        <div className="grid gap-2 sm:grid-cols-[150px_1fr_auto]">
+          <select aria-label="Bên phụ trách" value={owner} onChange={(event) => setOwner(event.target.value)} className={inputClass}>
+            <option value="DOI_TAC">{COLLAB_OWNER_LABELS.DOI_TAC}</option>
+            <option value="CONG_TY">{COLLAB_OWNER_LABELS.CONG_TY}</option>
+          </select>
+          <input aria-label="Phần việc" placeholder="Ví dụ: vỏ nhựa, mạch điện tử" value={scope} onChange={(event) => setScope(event.target.value)} className={inputClass} />
+          <button type="button" disabled={busy} onClick={() => void addItem()} className="rounded-lg bg-slate-900 px-3 py-1.5 font-bold text-white disabled:opacity-50">
+            Thêm phần việc
+          </button>
+        </div>
+      )}
+
+      <div className="grid gap-2 border-t border-slate-200 pt-2 sm:grid-cols-[1fr_130px_auto]">
+        <select aria-label="Cách chia tiền" disabled={!canEdit} value={method} onChange={(event) => setMethod(event.target.value)} className={inputClass}>
+          {Object.entries(SHARING_METHOD_LABELS).map(([key, label]) => (
+            <option key={key} value={key}>
+              {label}
+            </option>
+          ))}
+        </select>
+        {method === 'CHIA_LOI_NHUAN' ? (
+          <input aria-label="Phần của công ty (%)" placeholder="Phần công ty (%)" type="number" min={1} max={99} disabled={!canEdit} value={share} onChange={(event) => setShare(event.target.value)} className={inputClass} />
+        ) : (
+          <span />
+        )}
+        {canEdit && (
+          <button type="button" disabled={busy} onClick={saveSharing} className="rounded-lg bg-slate-900 px-3 py-1.5 font-bold text-white disabled:opacity-50">
+            Lưu cách chia
+          </button>
+        )}
+      </div>
+      <p className="text-slate-500">Chỉ để ghi nhận. Cách chia chưa tự tính vào lãi lỗ theo đơn và chưa tự nhập kho.</p>
     </section>
   );
 }

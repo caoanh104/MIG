@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import {
   buildCallOff,
+  buildCollabItem,
+  buildSharing,
+  markCollabReceived,
+  pendingPartnerItems,
   buildContractSetup,
   callOffTotal,
   canEditContractSetup,
@@ -71,5 +75,37 @@ assert.equal(buildCallOff({ ...base, unitPriceVnd: -1 }).ok, false);
 assert.equal(buildCallOff({ ...base, deliveryDate: '' }).ok, false);
 assert.equal(callOffTotal([{ quantity: 10, unitPriceVnd: 2000 }, { quantity: 1, unitPriceVnd: 500 }]), 20500);
 assert.equal(callOffTotal(undefined), 0);
+
+// Hợp tác làm sản phẩm.
+assert.equal(buildSharing({ sharingMethod: 'X', companySharePercent: 0 }).ok, false);
+const own = buildSharing({ sharingMethod: 'MOI_BEN_BAN_PHAN_MINH', companySharePercent: 40 });
+assert.ok(own.ok && own.value.companySharePercent === 0);
+assert.equal(buildSharing({ sharingMethod: 'CHIA_LOI_NHUAN', companySharePercent: 0 }).ok, false);
+assert.equal(buildSharing({ sharingMethod: 'CHIA_LOI_NHUAN', companySharePercent: 100 }).ok, false);
+assert.equal(buildSharing({ sharingMethod: 'CHIA_LOI_NHUAN', companySharePercent: 60 }).ok, true);
+assert.equal(buildCollabItem({ id: 'a', owner: 'X', scope: 'Vỏ nhựa', uid: 'u', now: 't' }).ok, false);
+assert.equal(buildCollabItem({ id: 'a', owner: 'DOI_TAC', scope: ' ', uid: 'u', now: 't' }).ok, false);
+const plastic = buildCollabItem({ id: 'a', owner: 'DOI_TAC', scope: 'Vỏ nhựa', uid: 'u', now: 't' });
+const board = buildCollabItem({ id: 'b', owner: 'CONG_TY', scope: 'Mạch điện tử', uid: 'u', now: 't' });
+assert.ok(plastic.ok && board.ok);
+if (plastic.ok && board.ok) {
+  const items = [plastic.value, board.value];
+  const collaboration = { sharingMethod: 'MOI_BEN_BAN_PHAN_MINH' as const, companySharePercent: 0, items };
+  assert.equal(pendingPartnerItems(items), 1);
+  assert.equal(contractMassProductionGate({ contractModel: 'HOP_TAC_SAN_PHAM', collaboration }).ok, false);
+  assert.equal(markCollabReceived(items, 'b', 'u2', 'n').ok, false);
+  assert.equal(markCollabReceived(items, 'z', 'u2', 'n').ok, false);
+  const received = markCollabReceived(items, 'a', 'u2', 'n');
+  assert.ok(received.ok);
+  if (received.ok) {
+    assert.equal(received.value[0].receivedByUid, 'u2');
+    assert.equal(markCollabReceived(received.value, 'a', 'u2', 'n').ok, false);
+    assert.equal(
+      contractMassProductionGate({ contractModel: 'HOP_TAC_SAN_PHAM', collaboration: { ...collaboration, items: received.value } }).ok,
+      true
+    );
+  }
+}
+assert.equal(contractMassProductionGate({ contractModel: 'HOP_TAC_SAN_PHAM' }).ok, true);
 
 console.log('contractModel.test.ts: all assertions passed');
