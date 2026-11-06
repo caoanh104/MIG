@@ -116,6 +116,12 @@ async function main() {
     { email: 'different@qa.invalid', role: 'SUPREME_ADMIN', dept: 'BAN_TONG_GIAM_DOC' });
   await deny('supp-mismatch', mismatch);
 
+  // Independent QA: Auth email must match the operator's own current MIG profile.
+  // The existing supp-mismatch negative control above must remain DENY.
+  const customerRole = await person('supp-customer-operator', 'supp-customer-operator@qa.invalid', {},
+    { role: 'SUPPORT', dept: 'PHONG_CSKH_BAO_HANH', kind: 'CUSTOMER' });
+  await deny('supp-customer-operator', customerRole);
+
   const board = await person('supp-board', 'supp-board@qa.invalid', {},
     { role: 'SUPREME_ADMIN', dept: 'BAN_TONG_GIAM_DOC' });
   await allow('supp-board', board);
