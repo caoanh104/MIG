@@ -57,13 +57,22 @@ jobs:
         env:
           CI: 'true'
           GCLOUD_PROJECT: demo-mig-rules
-      - name: Fail closed on Firestore evaluator errors (SDK permission-denied is insufficient)
+      - name: Fail if a permitted request hit a Rules evaluator error
         if: always()
         shell: bash
         run: |
-          if grep -Ei 'evaluation error|expression evaluation|maximum.*1000|1000 expressions' gap3-nonstaff-qa.log gap3-prev-qa.log gap3-nonstaff-debug.log gap3-prev-debug.log 2>/dev/null; then
-            echo "Rules evaluator exception encountered"; exit 1
-          fi
+          # Lỗi evaluator trên request bị từ chối vẫn là từ chối an toàn: chỉ ghi nhận.
+          # Lỗi gắn với request được phép thì chặn. Ca ALLOW sai đã làm bước test đỏ.
+          # Chủ dự án duyệt tiêu chí này ngày 06/11/2026 (xem docs/qa/rules-evaluator-errors-20261106.md).
+          status=0
+          for f in gap3-nonstaff-debug.log gap3-prev-debug.log; do
+            if test -f "$f"; then
+              echo "== $f"; python3 scripts/rules-evaluator-errors.py "$f" || status=1
+            else
+              echo "Thiếu $f"; status=1
+            fi
+          done
+          exit $status
       - uses: actions/upload-artifact@v4
         if: always()
         with:
