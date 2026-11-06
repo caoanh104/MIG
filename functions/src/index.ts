@@ -25,6 +25,7 @@ import {
 import {
   decideOrderUploadGrant,
   decideSupportUploadGrant,
+  migSupportOperatorApproved,
   mergeOrderReadGrant,
   mergeOrderUploadGrant,
   mergeUploadGrant,
@@ -103,12 +104,6 @@ export const grantSupportUpload = onCall({
   // profile; a token minted by another app in the shared Auth project is not
   // a substitute, nor are hard-coded operator email addresses.
   const operatorProfile = await resolveOrderActor(uid, email);
-  const currentMigOperator = (profile: typeof operatorProfile): boolean =>
-    Boolean(profile && (profile.status === '' || profile.status === 'ACTIVE') &&
-      (profile.role === 'SUPREME_ADMIN' ||
-        profile.role === 'SUPPORT' ||
-        profile.departmentCode === 'PHONG_CSKH_BAO_HANH'));
-
   const ticketSnap = ticketRef ? await ticketRef.get() : null;
   const profileStatus = await resolveProfileStatus(uid, email);
   const fields = (snap: typeof ticketSnap) => ({
@@ -128,7 +123,7 @@ export const grantSupportUpload = onCall({
     supportClaim: token.support === true,
     tokenRole: typeof token.role === 'string' ? token.role : '',
     profileStatus,
-    migOperatorApproved: currentMigOperator(operatorProfile),
+    migOperatorApproved: migSupportOperatorApproved(operatorProfile, email),
     ticketId,
     ...fields(ticketSnap),
     files,
@@ -153,7 +148,7 @@ export const grantSupportUpload = onCall({
     ...input,
     ...fields(freshTicket),
     profileStatus: freshStatus,
-    migOperatorApproved: currentMigOperator(freshProfile),
+    migOperatorApproved: migSupportOperatorApproved(freshProfile, email),
     nowMs: Date.now(),
   });
   if (!fresh.ok) throw new HttpsError(fresh.code as GrantCode, fresh.message);
@@ -175,7 +170,10 @@ async function resolveOrderActor(uid: string, email: string) {
     if (!snap.exists) return null;
     const kind = snap.get('accountKind');
     const status = snap.get('status');
+    const persistedEmail = snap.get('email');
     return {
+      // Required for support operator identity binding; previously absent.
+      email: typeof persistedEmail === 'string' ? persistedEmail : '',
       accountKind: typeof kind === 'string' ? kind : '',
       status: typeof status === 'string' ? status : undefined,
       departmentCode: typeof snap.get('departmentCode') === 'string' ? String(snap.get('departmentCode')) : '',
@@ -189,7 +187,10 @@ async function resolveOrderActor(uid: string, email: string) {
   const index = await db().collection('erp_user_by_email').doc(email).get();
   const profileId = index.exists && typeof index.get('profileId') === 'string' ? String(index.get('profileId')) : '';
   if (!profileId || profileId === uid) return uidDoc;
-  return (await read(profileId)) || uidDoc;
+  const indexed = await read(profileId);
+  // Carry a conflicting UID profile's account kind without changing existing
+  // order grant decisions. Support operators must reject CUSTOMER UID aliases.
+  return indexed ? { ...indexed, uidAccountKind: uidDoc?.accountKind || '' } : uidDoc;
 }
 
 async function readOrderRecord(
