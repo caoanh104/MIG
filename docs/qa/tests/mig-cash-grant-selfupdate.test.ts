@@ -34,6 +34,10 @@ async function main() {
         departmentCode:'PHONG_HANH_CHINH_NHAN_SU',role:'STAFF',
         entity:'MIG',status:'ACTIVE',customSubsystems:[]
       });
+      await setDoc(doc(db,'erp_users','cash-admin'),{
+        id:'cash-admin',email:'cash-admin@qa.invalid',fullName:'Cash Admin',
+        departmentCode:'BAN_TONG_GIAM_DOC',role:'SUPREME_ADMIN',accountKind:'STAFF',status:'ACTIVE',entity:'MIG',
+      });
       await setDoc(doc(db,'erp_users','cash-other'),{
         id:'cash-other',email:'cash-other@qa.invalid',fullName:'Other',
         departmentCode:'PHONG_HANH_CHINH_NHAN_SU',role:'STAFF',
