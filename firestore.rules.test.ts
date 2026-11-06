@@ -1728,12 +1728,13 @@ async function main() {
     'staff cannot clear the flag together with another field',
     updateDoc(doc(staff, 'erp_users', 'staff-1'), { mustChangePassword: false, fullName: 'Doi ten' })
   );
-  await expectAllow(
-    'staff clears only mustChangePassword',
+  await expectDeny(
+    'staff cannot clear server-owned mustChangePassword',
     updateDoc(doc(staff, 'erp_users', 'staff-1'), { mustChangePassword: false })
   );
   const cleared = await getDoc(doc(staff, 'erp_users', 'staff-1'));
-  assert.equal(cleared.data()?.mustChangePassword, false);
+  assert.equal(cleared.data()?.mustChangePassword, true);
+  await testEnv.withSecurityRulesDisabled(ctx => updateDoc(doc(ctx.firestore(), 'erp_users', 'staff-1'), { mustChangePassword: false }));
   assert.equal(cleared.data()?.fullName, 'Van giu ten');
   await expectDeny(
     'staff cannot set mustChangePassword back to true',
@@ -1744,12 +1745,12 @@ async function main() {
     'other staff cannot clear a legacy profile flag',
     updateDoc(doc(staff, 'erp_users', 'usr-dept-legacy'), { mustChangePassword: false })
   );
-  await expectAllow(
-    'legacy profile clears only mustChangePassword',
+  await expectDeny(
+    'legacy profile cannot clear server-owned mustChangePassword',
     updateDoc(doc(legacyStaff, 'erp_users', 'usr-dept-legacy'), { mustChangePassword: false })
   );
-  await expectAllow(
-    'locked staff clears only own mustChangePassword',
+  await expectDeny(
+    'locked staff cannot clear server-owned mustChangePassword',
     updateDoc(doc(lockedStaff, 'erp_users', 'locked-1'), { mustChangePassword: false })
   );
   await expectDeny(

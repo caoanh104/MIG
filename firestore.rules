@@ -3,7 +3,7 @@ service cloud.firestore {
   match /databases/{database}/documents {
 
     function isSignedIn() {
-      return request.auth != null;
+      return request.auth != null && request.auth.token.get('passwordResetRequired', false) != true;
     }
 
     function incoming() {
@@ -20,11 +20,11 @@ service cloud.firestore {
     function uidProfileInactive() {
       return isSignedIn() &&
         exists(/databases/$(database)/documents/erp_users/$(request.auth.uid)) &&
-        get(/databases/$(database)/documents/erp_users/$(request.auth.uid)).data.get('status', 'ACTIVE') != 'ACTIVE';
+        !profileIsActive(get(/databases/$(database)/documents/erp_users/$(request.auth.uid)).data);
     }
 
     function claimLive() {
-      return !uidProfileInactive();
+      return isSignedIn() && !uidProfileInactive();
     }
 
     // Có erp_users/{uid} thì claim admin chỉ khi hồ sơ ACTIVE và role SUPREME_ADMIN.
@@ -34,7 +34,7 @@ service cloud.firestore {
       let path = /databases/$(database)/documents/erp_users/$(request.auth.uid);
       let hit = exists(path);
       let data = hit ? get(path).data : {};
-      return !hit || (data.get('status', 'ACTIVE') == 'ACTIVE' && data.get('role', '') == 'SUPREME_ADMIN');
+      return !hit || (profileIsActive(data) && data.get('role', '') == 'SUPREME_ADMIN');
     }
 
     function isAdmin() {
@@ -65,7 +65,7 @@ service cloud.firestore {
     // Hồ sơ thiếu status được coi là ACTIVE để không khóa nhân sự cũ.
     // LOCKED và DELETED cùng nghĩa với phân hệ quản trị tài khoản.
     function profileIsActive(data) {
-      return data.get('status', 'ACTIVE') == 'ACTIVE';
+      return data.get('status', 'ACTIVE') == 'ACTIVE' && data.get('authPasswordResetRequired', false) != true;
     }
 
     // Một exists+get uid. Hồ sơ uid LOCKED không rơi sang email.
@@ -512,16 +512,11 @@ service cloud.firestore {
     }
 
     function profileCanAccount() {
-      return (hasLinkedProfile() && (
-          linkedProfile().get('role', '') == 'SUPREME_ADMIN' ||
-          linkedProfile().get('departmentCode', '') == 'PHONG_TAI_CHINH_KE_TOAN' ||
-          linkedProfile().get('departmentCode', '') == 'BAN_TONG_GIAM_DOC'
-        )) ||
-        (hasUidProfile() && (
-          uidProfile().get('role', '') == 'SUPREME_ADMIN' ||
-          uidProfile().get('departmentCode', '') == 'PHONG_TAI_CHINH_KE_TOAN' ||
-          uidProfile().get('departmentCode', '') == 'BAN_TONG_GIAM_DOC'
-        ));
+      let actor = orderActor();
+      return actorActive(actor) && (
+        actor.get('role', '') == 'SUPREME_ADMIN' ||
+        actor.get('departmentCode', '') in ['PHONG_TAI_CHINH_KE_TOAN', 'BAN_TONG_GIAM_DOC']
+      );
     }
 
     function canUserSignSeal() {
@@ -1395,6 +1390,7 @@ service cloud.firestore {
         // Only an authorized administrator may grant/revoke cash confirmation.
         fieldLocked('canConfirmAccountingCash') &&
         fieldLocked('email') &&
+        fieldLocked('authPasswordResetRequired') &&
         fieldLocked('mustChangePassword');
     }
 
@@ -1416,7 +1412,7 @@ service cloud.firestore {
     // Hồ sơ ACTIVE đã đọc được qua isInternalStaff(). Nhánh này chỉ để đọc hồ sơ của chính mình
     // khi LOCKED/DELETED (không còn là nhân sự nội bộ) để ứng dụng báo lý do rồi đăng xuất.
     function isOwnStaffProfile(docId) {
-      return isSignedIn() &&
+      return request.auth != null &&
         emailIsVerified() &&
         (docId == request.auth.uid ||
           (resource != null &&
@@ -1602,7 +1598,7 @@ service cloud.firestore {
         isValidBoundedString('departmentCode', 64) &&
         isValidBoundedString('roleCode', 64) &&
         (subsystemCanonicalAdmin() || isSelfUserProfileUpdate(docId));
-      allow update: if clearsOwnMustChangePassword(docId);
+      // Forced-password state is cleared only by the authenticated server rotation flow.
       allow delete: if subsystemCanonicalAdmin();
     }
 
@@ -2584,7 +2580,7 @@ service cloud.firestore {
     function actorActive(data) {
       return data.get('accountKind', '') != 'CUSTOMER' &&
         data.get('role', '') != '' &&
-        data.get('status', 'ACTIVE') == 'ACTIVE';
+        data.get('status', 'ACTIVE') == 'ACTIVE' && data.get('authPasswordResetRequired', false) != true;
     }
 
     function actorDept(data) {

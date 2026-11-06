@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { onAuthStateChanged } from 'firebase/auth';
+import { onIdTokenChanged } from 'firebase/auth';
 import { auth } from '../../lib/firebase';
 import { passwordChangeIssue } from '../../lib/staffProfile';
 import { changeStaffPassword } from '../../lib/staffSession';
@@ -10,19 +10,21 @@ export const MustChangePasswordScreen: React.FC = () => {
   const { currentUser, logoutUser, notePasswordChanged } = useERP();
   const [firebaseEmail, setFirebaseEmail] = useState<string | null>(null);
   const [authReady, setAuthReady] = useState(false);
+  const [resetClaim, setResetClaim] = useState(false);
   const [currentPassword, setCurrentPassword] = useState('');
   const [nextPassword, setNextPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
-  useEffect(() => onAuthStateChanged(auth, (user) => {
+  useEffect(() => onIdTokenChanged(auth, async (user) => {
     setFirebaseEmail(user?.email?.trim().toLowerCase() || null);
+    setResetClaim(user ? (await user.getIdTokenResult()).claims.passwordResetRequired === true : false);
     setAuthReady(true);
   }), []);
 
   const email = currentUser?.email.trim().toLowerCase() || '';
-  const flagged = currentUser?.mustChangePassword === true && currentUser.accountKind !== 'CUSTOMER';
+  const flagged = (currentUser?.mustChangePassword === true || resetClaim) && currentUser?.accountKind !== 'CUSTOMER';
   if (!currentUser || !flagged) return null;
   if (!authReady) {
     return <div className="fixed inset-0 z-[80] bg-slate-950/85" />;
@@ -53,7 +55,7 @@ export const MustChangePasswordScreen: React.FC = () => {
       <form onSubmit={submit} className="w-full max-w-md space-y-3 rounded-2xl bg-white p-6 text-sm shadow-2xl">
         <h1 className="text-lg font-bold text-slate-900">Đổi mật khẩu lần đầu</h1>
         <p className="text-slate-600 leading-relaxed">
-          Mật khẩu tạm chỉ dùng cho lần đăng nhập này. Hãy đặt mật khẩu mới trước khi tiếp tục. Mật khẩu mới tối thiểu 8 ký tự và phải khác mật khẩu hiện tại.
+          Mật khẩu tạm chỉ dùng cho lần đăng nhập này. Hãy đặt mật khẩu mới trước khi tiếp tục. Mật khẩu mới phải khác mật khẩu tạm; khi quản trị cấp lại, cần ít nhất 12 ký tự, có chữ hoa, chữ thường, số và ký tự đặc biệt.
         </p>
         <label className="block font-semibold text-slate-700">
           Mật khẩu hiện tại

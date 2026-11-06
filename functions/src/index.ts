@@ -123,7 +123,7 @@ export const grantSupportUpload = onCall({
 
   const user = await getAuth().getUser(uid);
   const freshStatus = await resolveProfileStatus(uid, email);
-  if (user.disabled || (profileStatus && !freshStatus) || (freshStatus && freshStatus !== 'ACTIVE')) {
+  if (user.customClaims?.passwordResetRequired === true || user.disabled || (profileStatus && !freshStatus) || (freshStatus && freshStatus !== 'ACTIVE')) {
     throw new HttpsError('permission-denied', 'Tài khoản đang bị khóa hoặc chưa được kích hoạt.');
   }
   await getAuth().setCustomUserClaims(
@@ -240,7 +240,8 @@ export const grantOrderUpload = onCall({
   const user = await getAuth().getUser(uid);
   if (user.disabled || user.emailVerified !== true ||
       (user.email || '').trim().toLowerCase() !== email ||
-      user.customClaims?.locked === true) {
+      user.customClaims?.locked === true ||
+      user.customClaims?.passwordResetRequired === true) {
     throw new HttpsError('permission-denied', 'Tài khoản Auth không còn hợp lệ cho MIG.');
   }
   const freshActor = await resolveOrderActor(uid, email);
@@ -383,3 +384,5 @@ export const syncErpUserAccess = onDocumentWritten({
   );
   logger.info('syncErpUserAccess', { uid: user.uid, profileId, action: plan.action });
 });
+
+export { manageStaffAccount, clearPasswordReset } from './staffAccountCallables';
