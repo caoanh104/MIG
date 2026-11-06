@@ -60,6 +60,10 @@ async function main() {
     await env.withSecurityRulesDisabled(async (ctx) => {
       const db = ctx.firestore();
       const seed = async (table: string, id: string, values: Record<string, unknown>) => setDoc(doc(db, table, id), { id, ...values });
+      // Cross-entity positive admin is a *canonical verified MIG UID profile*,
+      // not a foreign shared-Firebase Auth token with no MIG employee profile.
+      // The independent P0 negative probes deny foreign/legacy admins.
+      await seed('erp_users', 'edge-admin', { fullName: 'QA MIG Admin', email: 'admin@qa.invalid', role: 'SUPREME_ADMIN', roleCode: 'SUPREME_ADMIN', status: 'ACTIVE', accountKind: 'STAFF', departmentCode: 'BAN_TONG_GIAM_DOC', entity: 'ALL' });
       await seed('erp_users', 'edge-sales', { fullName: 'QA Sales', email: 'sales@qa.invalid', role: 'STAFF', roleCode: 'STAFF', status: 'ACTIVE', departmentCode: 'PHONG_KINH_DOANH', entity: 'MIG' });
       await seed('erp_users', 'edge-locked-exec', { fullName: 'QA Locked Executive', email: 'locked-exec@qa.invalid', role: 'DEPT_HEAD', roleCode: 'DEPT_HEAD', status: 'LOCKED', departmentCode: 'BAN_TONG_GIAM_DOC', entity: 'ALL' });
       await seed('erp_users', 'edge-locked-sales', { fullName: 'QA Locked Sales', email: 'locked-sales@qa.invalid', role: 'STAFF', roleCode: 'STAFF', status: 'LOCKED', departmentCode: 'PHONG_KINH_DOANH', entity: 'MIG' });
