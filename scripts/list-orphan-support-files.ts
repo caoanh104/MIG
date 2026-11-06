@@ -64,11 +64,41 @@ async function main() {
   }
   const [files] = await getStorage().bucket(bucketName).getFiles({ prefix: 'mig-support/' });
   const orphans = orphanSupportPaths(files.map((file) => file.name), referenced);
-  const report = { bucket: bucketName, referenced: referenced.size, orphans: orphans.length, paths: orphans };
+  const docReferenced = new Set<string>();
+  let docLast: FirebaseFirestore.QueryDocumentSnapshot | undefined;
+  for (;;) {
+    let docQuery = db.collection('erp_doc_revisions').orderBy('__name__').limit(200);
+    if (docLast) docQuery = docQuery.startAfter(docLast);
+    const docSnap = await docQuery.get();
+    if (docSnap.empty) break;
+    for (const revision of docSnap.docs) {
+      const fileList = revision.get('files');
+      if (!Array.isArray(fileList)) continue;
+      for (const item of fileList) {
+        const path = item && typeof item === 'object' ? String((item as { storagePath?: string }).storagePath || '') : '';
+        if (path.startsWith('mig-docs/')) docReferenced.add(path);
+      }
+    }
+    docLast = docSnap.docs[docSnap.docs.length - 1];
+    if (docSnap.size < 200) break;
+  }
+  const [docFiles] = await getStorage().bucket(bucketName).getFiles({ prefix: 'mig-docs/' });
+  const docOrphans = docFiles.map((file) => file.name).filter((name) => name.startsWith('mig-docs/') && !name.endsWith('/') && !docReferenced.has(name));
+  const report = {
+    bucket: bucketName,
+    referenced: referenced.size,
+    orphans: orphans.length,
+    paths: orphans,
+    docReferenced: docReferenced.size,
+    docOrphans: docOrphans.length,
+    docPaths: docOrphans,
+  };
   if (process.argv.includes('--json')) process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
   else {
     process.stdout.write(`Bucket ${bucketName}: ${orphans.length} tệp không được phiếu tham chiếu.\n`);
     for (const path of orphans) process.stdout.write(`${path}\n`);
+    process.stdout.write(`Tệp mig-docs không ghi trên phiên bản: ${docOrphans.length}.\n`);
+    for (const path of docOrphans) process.stdout.write(`${path}\n`);
     process.stdout.write('Script chỉ liệt kê. Không xóa tệp.\n');
   }
 }

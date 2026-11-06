@@ -104,7 +104,7 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
       title: 'Nhóm Kinh Doanh',
       codes: SALES_CODES
     },
-    { key: 'rd_product', title: 'Nhóm Phát Triển Sản Phẩm', codes: ['06_RD_NPI', '07_SAN_PHAM_CAU_HINH'] },
+    { key: 'rd_product', title: 'Nhóm Phát Triển Sản Phẩm', codes: ['06_RD_NPI', '07_SAN_PHAM_CAU_HINH', '21_KIEM_SOAT_TAI_LIEU'] },
     { key: 'supply_chain', title: 'Nhóm Chuỗi Cung Ứng', codes: ['08_MUA_HANG_GIA_CONG', '09_KHO_TRUY_XUAT', '10_KE_HOACH_SX'] },
     { key: 'manufacturing', title: 'Nhóm Sản Xuất & Chất Lượng', codes: ['11_THUC_HIEN_SX', '12_CHAT_LUONG'] },
     { key: 'deployment', title: 'Nhóm Triển Khai & Dịch Vụ', codes: ['13_TRIEN_KHAI_DA', '14_DICH_VU_BAO_HANH'] },

@@ -255,7 +255,8 @@ export const INITIAL_DEPT_PERMISSIONS: ERPDepartmentPermission[] = [
       '13_TRIEN_KHAI_DA',
       '14_DICH_VU_BAO_HANH',
       '18_HO_SO_NANG_LUC',
-      '19_CONG_VIEC_PHE_DUYET'
+      '19_CONG_VIEC_PHE_DUYET',
+      '21_KIEM_SOAT_TAI_LIEU'
     ],
     canView: true,
     canCreateEdit: true,
@@ -282,7 +283,8 @@ export const INITIAL_DEPT_PERMISSIONS: ERPDepartmentPermission[] = [
       '13_TRIEN_KHAI_DA',
       '17_TAI_SAN',
       '18_HO_SO_NANG_LUC',
-      '19_CONG_VIEC_PHE_DUYET'
+      '19_CONG_VIEC_PHE_DUYET',
+      '21_KIEM_SOAT_TAI_LIEU'
     ],
     canView: true,
     canCreateEdit: true,
@@ -309,7 +311,8 @@ export const INITIAL_DEPT_PERMISSIONS: ERPDepartmentPermission[] = [
       '08_MUA_HANG_GIA_CONG',
       '15_TAI_CHINH',
       '17_TAI_SAN',
-      '19_CONG_VIEC_PHE_DUYET'
+      '19_CONG_VIEC_PHE_DUYET',
+      '21_KIEM_SOAT_TAI_LIEU'
     ],
     canView: true,
     canCreateEdit: true,
@@ -332,7 +335,8 @@ export const INITIAL_DEPT_PERMISSIONS: ERPDepartmentPermission[] = [
       '11_THUC_HIEN_SX',
       '12_CHAT_LUONG',
       '17_TAI_SAN',
-      '19_CONG_VIEC_PHE_DUYET'
+      '19_CONG_VIEC_PHE_DUYET',
+      '21_KIEM_SOAT_TAI_LIEU'
     ],
     canView: true,
     canCreateEdit: true,
@@ -352,7 +356,8 @@ export const INITIAL_DEPT_PERMISSIONS: ERPDepartmentPermission[] = [
       '08_MUA_HANG_GIA_CONG',
       '09_KHO_TRUY_XUAT',
       '10_KE_HOACH_SX',
-      '19_CONG_VIEC_PHE_DUYET'
+      '19_CONG_VIEC_PHE_DUYET',
+      '21_KIEM_SOAT_TAI_LIEU'
     ],
     canView: true,
     canCreateEdit: true,
@@ -374,7 +379,8 @@ export const INITIAL_DEPT_PERMISSIONS: ERPDepartmentPermission[] = [
       '11_THUC_HIEN_SX',
       '12_CHAT_LUONG',
       '18_HO_SO_NANG_LUC',
-      '19_CONG_VIEC_PHE_DUYET'
+      '19_CONG_VIEC_PHE_DUYET',
+      '21_KIEM_SOAT_TAI_LIEU'
     ],
     canView: true,
     canCreateEdit: true,
@@ -395,7 +401,8 @@ export const INITIAL_DEPT_PERMISSIONS: ERPDepartmentPermission[] = [
       '16_NHAN_SU',
       '17_TAI_SAN',
       '18_HO_SO_NANG_LUC',
-      '19_CONG_VIEC_PHE_DUYET'
+      '19_CONG_VIEC_PHE_DUYET',
+      '21_KIEM_SOAT_TAI_LIEU'
     ],
     canView: true,
     canCreateEdit: true,
@@ -415,7 +422,8 @@ export const INITIAL_DEPT_PERMISSIONS: ERPDepartmentPermission[] = [
       '09_KHO_TRUY_XUAT',
       '13_TRIEN_KHAI_DA',
       '14_DICH_VU_BAO_HANH',
-      '19_CONG_VIEC_PHE_DUYET'
+      '19_CONG_VIEC_PHE_DUYET',
+      '21_KIEM_SOAT_TAI_LIEU'
     ],
     canView: true,
     canCreateEdit: true,

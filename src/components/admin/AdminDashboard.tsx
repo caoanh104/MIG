@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { Suspense, lazy, useState } from 'react';
 import { SubsystemCode, SalesModuleCode, LegalEntityId, ApprovalRequest } from '../../types/mig';
 import {
   LEGAL_ENTITIES,
@@ -80,6 +80,7 @@ import { RBACAccessManager } from '../erp/RBACAccessManager';
 import { ExecutiveOverview360 } from '../erp/ExecutiveOverview360';
 import { selectPendingApprovals } from '../../utils/pendingApprovals';
 import { QualityWorkflowPanel } from '../erp/QualityWorkflowPanel';
+const DocRegisterPage = lazy(() => import('../erp/docControl/DocRegisterPage').then((mod) => ({ default: mod.DocRegisterPage })));
 import { RejectReasonDialog } from '../erp/RejectReasonDialog';
 import { canDecideApprovalItem, isSalesCoverItem, seesSalesCoverQueue } from '../../utils/dutyRoles';
 import { isSalesProcessKind } from '../../utils/salesProcess';
@@ -286,6 +287,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           { title: 'Phê duyệt', items: erpApprovals },
           { title: 'Công việc', items: erpTasks }
         ];
+      case '21_KIEM_SOAT_TAI_LIEU':
+        return [];
       case '20_QUAN_TRI_HE_THONG':
         return isSupremeAdmin
           ? [
@@ -1127,6 +1130,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             </div>
           </div>
         </div>
+      )}
+
+      {activeSubsystem === '21_KIEM_SOAT_TAI_LIEU' && (
+        <Suspense fallback={<div className="p-6 text-sm text-slate-500">Đang mở sổ tài liệu…</div>}>
+          <DocRegisterPage selectedEntity={selectedEntity} onShowToast={handleToast} />
+        </Suspense>
       )}
 
       {/* 07: SAN PHAM & CAU HINH (BOM, PCB, FIRMWARE GITLAB) */}

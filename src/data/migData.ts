@@ -184,6 +184,15 @@ export const SUBSYSTEMS: SubsystemMeta[] = [
     description: 'Mã sản phẩm, BOM nhiều cấp, bản vẽ PCB, phiên bản firmware gắn GitLab commit nội bộ, thay đổi kỹ thuật ECN.',
     iconName: 'Layers'
   },
+  {
+    code: '21_KIEM_SOAT_TAI_LIEU',
+    number: '21',
+    title: 'Kiểm soát tài liệu kỹ thuật',
+    leadDept: 'Thư ký tài liệu',
+    group: 'rd_product',
+    description: 'Sổ đăng ký tài liệu, phiên bản Nháp / Thử nghiệm / Ban hành / Hết hiệu lực, duyệt qua phân hệ 19 và tệp kỹ thuật theo pháp nhân.',
+    iconName: 'FileText'
+  },
   // Nhóm Chuỗi cung ứng
   {
     code: '08_MUA_HANG_GIA_CONG',

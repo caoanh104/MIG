@@ -386,3 +386,10 @@ export const syncErpUserAccess = onDocumentWritten({
 });
 
 export { manageStaffAccount, clearPasswordReset } from './staffAccountCallables';
+export {
+  activateDueDocRevisions,
+  decideDocApproval,
+  grantDocFile,
+  obsoleteDocRevision,
+  submitDocRevision,
+} from './docControlCallables';
