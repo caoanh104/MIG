@@ -141,23 +141,34 @@ async function resolveOrderActor(uid: string, email: string) {
   const read = async (id: string) => {
     const snap = await db().collection('erp_users').doc(id).get();
     if (!snap.exists) return null;
-    const kind = snap.get('accountKind');
-    const status = snap.get('status');
+    const field = (name: string) => typeof snap.get(name) === 'string' ? String(snap.get(name)) : '';
     return {
-      accountKind: typeof kind === 'string' ? kind : '',
-      status: typeof status === 'string' ? status : undefined,
-      departmentCode: typeof snap.get('departmentCode') === 'string' ? String(snap.get('departmentCode')) : '',
-      entity: typeof snap.get('entity') === 'string' ? String(snap.get('entity')) : '',
-      role: typeof snap.get('role') === 'string' ? String(snap.get('role')) : '',
+      profileId: id,
+      email: field('email').trim().toLowerCase(),
+      accountKind: field('accountKind'),
+      status: field('status'),
+      departmentCode: field('departmentCode'),
+      entity: field('entity'),
+      role: field('role'),
     };
   };
+  const verifiedEmail = email.trim().toLowerCase();
+  const eligible = (profile: Awaited<ReturnType<typeof read>>) =>
+    !!profile && profile.accountKind !== 'CUSTOMER' &&
+    verifiedEmail.includes('@') && profile.email === verifiedEmail;
+
+  // A canonical UID document has precedence. A CUSTOMER, disabled or
+  // email-mismatched UID document must never fall through to another profile.
   const uidDoc = await read(uid);
-  if (uidDoc && uidDoc.accountKind !== 'CUSTOMER') return uidDoc;
-  if (!email.includes('@')) return uidDoc;
-  const index = await db().collection('erp_user_by_email').doc(email).get();
-  const profileId = index.exists && typeof index.get('profileId') === 'string' ? String(index.get('profileId')) : '';
-  if (!profileId || profileId === uid) return uidDoc;
-  return (await read(profileId)) || uidDoc;
+  if (uidDoc) return eligible(uidDoc) ? uidDoc : null;
+  if (!verifiedEmail.includes('@')) return null;
+
+  const index = await db().collection('erp_user_by_email').doc(verifiedEmail).get();
+  const profileId = index.exists && typeof index.get('profileId') === 'string'
+    ? String(index.get('profileId')) : '';
+  if (!profileId || profileId === uid) return null;
+  const linked = await read(profileId);
+  return eligible(linked) ? linked : null;
 }
 
 async function readOrderRecord(
@@ -190,61 +201,74 @@ export const grantOrderUpload = onCall({
   const mode = request.data?.mode === 'read' ? 'read' : 'upload';
   const files = asFiles(request.data?.files);
   const actor = await resolveOrderActor(uid, email);
-  const knownCollection = collectionName === 'erp_order_acceptance' || collectionName === 'erp_order_lots' || collectionName === 'erp_order_shipments';
+  const knownCollection = collectionName === 'erp_order_acceptance' ||
+    collectionName === 'erp_order_lots' || collectionName === 'erp_order_shipments';
   const record = knownCollection && ORDER_ID_OK(recordId)
     ? await readOrderRecord(collectionName, recordId)
     : { exists: false, entity: '', actorUid: '' };
-  const decision = decideOrderUploadGrant({
+
+  // The token is not an authorization source for Board rights: the decision
+  // only accepts persisted MIG role/department and a live employee profile.
+  const decide = (profile: typeof actor, order: typeof record) => decideOrderUploadGrant({
     signedIn: true,
     emailVerified: token.email_verified === true,
     uid,
     lockedClaim: token.locked === true,
     adminClaim: token.admin === true,
     tokenRole: typeof token.role === 'string' ? token.role : '',
-    profileStatus: actor ? resolvedStaffStatus(
-      { exists: true, accountKind: actor.accountKind, status: actor.status },
+    profileStatus: profile ? resolvedStaffStatus(
+      { exists: true, accountKind: profile.accountKind, status: profile.status },
       null
     ) : null,
-    departmentCode: actor?.departmentCode || '',
-    entity: actor?.entity || '',
-    role: actor?.role || '',
+    departmentCode: profile?.departmentCode || '',
+    entity: profile?.entity || '',
+    role: profile?.role || '',
     collectionName,
     recordId,
-    recordExists: record.exists,
-    recordEntity: record.entity,
-    recordActorUid: record.actorUid,
+    recordExists: order.exists,
+    recordEntity: order.entity,
+    recordActorUid: order.actorUid,
     mode,
     files,
     nowMs: Date.now(),
   });
-  if (!decision.ok) {
-    throw new HttpsError(decision.code as GrantCode, decision.message);
-  }
+  const first = decide(actor, record);
+  if (!first.ok) throw new HttpsError(first.code as GrantCode, first.message);
+
+  // Auth is shared. Revalidate live Auth email/verification, MIG profile
+  // identity and record scope before modifying the custom claims.
   const user = await getAuth().getUser(uid);
-  const freshActor = await resolveOrderActor(uid, email);
-  const freshStatus = freshActor
-    ? resolvedStaffStatus(
-      { exists: true, accountKind: freshActor.accountKind, status: freshActor.status },
-      null
-    )
-    : null;
-  if (user.disabled || (actor && !freshActor) || (freshStatus && freshStatus !== 'ACTIVE')) {
-    throw new HttpsError('permission-denied', 'Tài khoản đang bị khóa hoặc chưa được kích hoạt.');
+  if (user.disabled || user.emailVerified !== true ||
+      (user.email || '').trim().toLowerCase() !== email ||
+      user.customClaims?.locked === true) {
+    throw new HttpsError('permission-denied', 'Tài khoản Auth không còn hợp lệ cho MIG.');
   }
+  const freshActor = await resolveOrderActor(uid, email);
+  if (!freshActor || !actor || freshActor.profileId !== actor.profileId) {
+    throw new HttpsError('permission-denied', 'Không tìm thấy hồ sơ MIG phù hợp với email xác thực.');
+  }
+  const freshRecord = knownCollection && ORDER_ID_OK(recordId)
+    ? await readOrderRecord(collectionName, recordId)
+    : { exists: false, entity: '', actorUid: '' };
+  const fresh = decide(freshActor, freshRecord);
+  if (!fresh.ok) throw new HttpsError(fresh.code as GrantCode, fresh.message);
+
+  // Outstanding design limitation: setCustomUserClaims is a read/replace
+  // operation and may race with another claim writer. See Issue #49.
   const previous = user.customClaims as Record<string, unknown> | undefined;
   await getAuth().setCustomUserClaims(
     uid,
     mode === 'read'
-      ? mergeOrderReadGrant(previous, record.entity, recordId, collectionName, decision.expiresAt)
-      : mergeOrderUploadGrant(previous, recordId, record.entity, collectionName, decision.expiresAt)
+      ? mergeOrderReadGrant(previous, freshRecord.entity, recordId, collectionName, fresh.expiresAt)
+      : mergeOrderUploadGrant(previous, recordId, freshRecord.entity, collectionName, fresh.expiresAt)
   );
   return {
     mode,
     recordId,
-    entity: mode === 'read' ? record.entity : record.entity,
+    entity: freshRecord.entity,
     collectionName,
-    expiresAt: decision.expiresAt,
-    storagePrefix: mode === 'upload' ? `mig-orders/${record.entity}/${recordId}/${uid}/` : '',
+    expiresAt: fresh.expiresAt,
+    storagePrefix: mode === 'upload' ? `mig-orders/${freshRecord.entity}/${recordId}/${uid}/` : '',
   };
 });
 

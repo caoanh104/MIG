@@ -177,7 +177,42 @@ orderAllow({ collectionName: 'erp_order_shipments', departmentCode: 'PHONG_MUA_H
 orderAllow({ collectionName: 'erp_order_shipments', departmentCode: 'PHONG_KINH_DOANH' });
 orderAllow({ collectionName: 'erp_order_lots', departmentCode: 'PHONG_QA_QC' });
 orderAllow({ departmentCode: 'PHONG_KINH_DOANH', entity: 'ALL', recordEntity: 'MVN' });
-orderAllow({ adminClaim: true, departmentCode: 'PHONG_HANH_CHINH_NHAN_SU', entity: 'MIG', recordEntity: 'MSG' });
+orderAllow({ adminClaim: true, role: 'SUPREME_ADMIN', departmentCode: 'PHONG_HANH_CHINH_NHAN_SU', entity: 'MIG', recordEntity: 'MSG' });
+
+// P0: a Firebase Auth project-wide admin token is NOT a MIG employee profile.
+orderDeny({
+  adminClaim: true, tokenRole: 'SUPREME_ADMIN',
+  role: '', departmentCode: '', entity: '', profileStatus: null,
+  mode: 'read', files: [], collectionName: 'erp_order_shipments', recordEntity: 'MSG',
+}, 'permission-denied');
+orderDeny({
+  adminClaim: true, tokenRole: 'SUPREME_ADMIN',
+  role: '', departmentCode: '', entity: '', profileStatus: null,
+  mode: 'upload', collectionName: 'erp_order_shipments', recordEntity: 'MSG',
+}, 'permission-denied');
+// Even for a persisted ordinary MIG employee, a stale foreign admin claim
+// must not upgrade their department or cross-entity rights.
+orderDeny({
+  adminClaim: true, tokenRole: 'STAFF',
+  role: 'STAFF', departmentCode: 'PHONG_HANH_CHINH_NHAN_SU',
+  entity: 'MIG', recordEntity: 'MSG',
+  mode: 'read', files: [], collectionName: 'erp_order_shipments',
+}, 'permission-denied');
+orderDeny({
+  adminClaim: false, tokenRole: 'SUPREME_ADMIN',
+  role: 'STAFF', departmentCode: 'PHONG_HANH_CHINH_NHAN_SU',
+  entity: 'MIG', recordEntity: 'MSG',
+  mode: 'upload', collectionName: 'erp_order_shipments',
+}, 'permission-denied');
+// Positive: authorization comes from a currently persisted Board MIG profile,
+// even if the shared Auth token has NO old admin/role claim.
+orderAllow({
+  adminClaim: false, tokenRole: 'STAFF',
+  role: 'SUPREME_ADMIN', departmentCode: 'BAN_TONG_GIAM_DOC',
+  entity: 'MIG', recordEntity: 'MSG',
+  mode: 'read', files: [], collectionName: 'erp_order_shipments',
+});
+
 orderDeny({ recordExists: false }, 'not-found');
 orderDeny({ departmentCode: 'PHONG_TAI_CHINH_KE_TOAN' }, 'permission-denied');
 orderDeny({ collectionName: 'erp_order_shipments', departmentCode: 'PHONG_QA_QC' }, 'permission-denied');
