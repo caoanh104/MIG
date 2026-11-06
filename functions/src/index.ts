@@ -187,7 +187,10 @@ async function resolveOrderActor(uid: string, email: string) {
   const index = await db().collection('erp_user_by_email').doc(email).get();
   const profileId = index.exists && typeof index.get('profileId') === 'string' ? String(index.get('profileId')) : '';
   if (!profileId || profileId === uid) return uidDoc;
-  return (await read(profileId)) || uidDoc;
+  const indexed = await read(profileId);
+  // Carry a conflicting UID profile's account kind without changing existing
+  // order grant decisions. Support operators must reject CUSTOMER UID aliases.
+  return indexed ? { ...indexed, uidAccountKind: uidDoc?.accountKind || '' } : uidDoc;
 }
 
 async function readOrderRecord(
