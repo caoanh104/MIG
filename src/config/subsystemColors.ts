@@ -323,6 +323,20 @@ export const SUBSYSTEM_THEMES: Record<SubsystemCode, SubsystemColorTheme> = {
     primaryBtn: 'bg-red-600 hover:bg-red-700 text-white',
     softBadge: 'bg-red-100 text-red-800 border-red-200'
   },
+  '21_KIEM_SOAT_TAI_LIEU': {
+    name: 'Teal Document Control',
+    activeBg: 'bg-gradient-to-r from-teal-700 to-cyan-800 text-white',
+    activeBorder: 'border-teal-700',
+    activeShadow: 'shadow-teal-700/25',
+    iconBoxBg: 'bg-teal-100 group-hover:bg-teal-200',
+    iconText: 'text-teal-800',
+    numBadge: 'text-teal-800 bg-teal-50 border-teal-200',
+    headerBarGradient: 'from-teal-700 via-cyan-700 to-slate-800',
+    headerTintBg: 'bg-gradient-to-br from-white via-white to-teal-50/70',
+    headerBorder: 'border-teal-200/80',
+    primaryBtn: 'bg-teal-700 hover:bg-teal-800 text-white',
+    softBadge: 'bg-teal-100 text-teal-900 border-teal-200'
+  },
   '20_QUAN_TRI_HE_THONG': {
     name: 'Dark Slate Security',
     activeBg: 'bg-gradient-to-r from-slate-800 to-zinc-900 text-white',

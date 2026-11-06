@@ -156,6 +156,62 @@ service firebase.storage {
       allow delete: if signedIn() && notLocked() && request.auth.token.get('admin', false) == true;
     }
 
+    // Tệp tài liệu kỹ thuật. Storage không đọc Firestore (0 lượt get/exists).
+    // Create cần claim migDocUp còn hạn, đúng pháp nhân / tài liệu / phiên bản / uid.
+    // Get chỉ bằng claim migDocRd còn hạn. List chỉ tài khoản đặc quyền.
+    function docEntityOk(entity) {
+      return entity == 'MIG' || entity == 'MVN' || entity == 'MSG';
+    }
+    function docIdOk(docId) {
+      return docId.matches('^doc-(mig|mvn|msg)-[a-z0-9-]{2,40}$');
+    }
+    function docRevOk(docId, revId) {
+      return revId.matches('^doc-(mig|mvn|msg)-[a-z0-9-]{2,40}-r-[a-z0-9.]{1,12}$') &&
+        revId.matches('^' + docId + '-r-.*');
+    }
+    function docFileOk(fileId) {
+      return fileId.matches('^[A-Za-z0-9_-]{8,120}[.](pdf|png|jpg|jpeg|webp|xlsx|docx|zip|csv|step|stp|igs|iges|bin|hex)$');
+    }
+    function docTypeSizeOk(fileId) {
+      let contentType = request.resource.contentType;
+      let bytes = request.resource.size;
+      return bytes > 0 && (
+        (fileId.matches('.*[.]pdf$') && contentType == 'application/pdf' && bytes < 52428800) ||
+        (fileId.matches('.*[.]png$') && contentType == 'image/png' && bytes < 20971520) ||
+        (fileId.matches('.*[.](jpg|jpeg)$') && contentType == 'image/jpeg' && bytes < 20971520) ||
+        (fileId.matches('.*[.]webp$') && contentType == 'image/webp' && bytes < 20971520) ||
+        (fileId.matches('.*[.]xlsx$') && contentType == 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' && bytes < 31457280) ||
+        (fileId.matches('.*[.]docx$') && contentType == 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' && bytes < 31457280) ||
+        (fileId.matches('.*[.]zip$') && contentType == 'application/zip' && bytes < 104857600) ||
+        (fileId.matches('.*[.]csv$') && contentType == 'text/csv' && bytes < 10485760) ||
+        (fileId.matches('.*[.](step|stp)$') && contentType == 'model/step' && bytes < 104857600) ||
+        (fileId.matches('.*[.](igs|iges)$') && contentType == 'model/iges' && bytes < 104857600) ||
+        (fileId.matches('.*[.](bin|hex)$') && contentType == 'application/octet-stream' && bytes < 33554432)
+      );
+    }
+    function docUpGrantOk(entity, docId, revId) {
+      return request.auth.token.get('migDocUp', '') == entity + '/' + docId + '/' + revId &&
+        request.auth.token.get('migDocUpExp', 0) > request.time.toMillis();
+    }
+    function docRdGrantOk(entity, docId, revId) {
+      return request.auth.token.get('migDocRd', '') == entity + '/' + docId + '/' + revId &&
+        request.auth.token.get('migDocRdExp', 0) > request.time.toMillis();
+    }
+    match /mig-docs/{entity}/{docId}/{revId}/{uid}/{fileId} {
+      allow get: if docEntityOk(entity) && docIdOk(docId) && docRevOk(docId, revId) &&
+        signedIn() && notLocked() && emailVerified() && docRdGrantOk(entity, docId, revId);
+      allow create: if signedIn() && notLocked() && emailVerified() &&
+        docEntityOk(entity) && docIdOk(docId) && docRevOk(docId, revId) && docFileOk(fileId) &&
+        uid == request.auth.uid && docUpGrantOk(entity, docId, revId) && docTypeSizeOk(fileId) &&
+        request.resource.metadata.get('uploaderUid', '') == request.auth.uid &&
+        request.resource.metadata.get('entity', '') == entity &&
+        request.resource.metadata.get('docId', '') == docId &&
+        request.resource.metadata.get('revisionId', '') == revId;
+      allow list: if signedIn() && notLocked() && emailVerified() && orderPrivileged();
+      allow update: if false;
+      allow delete: if signedIn() && notLocked() && request.auth.token.get('admin', false) == true;
+    }
+
     match /{allPaths=**} {
       allow read, write: if false;
     }

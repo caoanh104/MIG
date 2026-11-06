@@ -35,6 +35,11 @@ const claims = {
   migOrderReadCollection: 'erp_order_shipments',
   migOrderReadExp: 12,
   migOrderEntity: 'MIG',
+  // Phase-1 document file grants must be revoked alongside support/order grants.
+  migDocUp: 'MIG/doc-mig-kh-04/doc-mig-kh-04-r-a',
+  migDocUpExp: 1710000000000,
+  migDocRd: 'MIG/doc-mig-kh-04/doc-mig-kh-04-r-a',
+  migDocRdExp: 1710000000000,
   migStaff: true,
   passwordResetRequired: true,
   support: true,
@@ -112,6 +117,9 @@ assert.equal(demoted.admin, undefined);
 assert.equal(demoted.departmentCode, undefined);
 assert.equal(demoted.migUploadOrder, undefined);
 assert.equal(demoted.migOrderReadExp, undefined);
+for (const key of ['migDocUp', 'migDocUpExp', 'migDocRd', 'migDocRdExp']) {
+  assert.equal(demoted[key as keyof typeof demoted], undefined, 'demote must revoke ' + key);
+}
 assert.equal(demoted.locked, undefined);
 assert.equal(demoted.support, undefined);
 assert.equal(demoted.financeDuty, undefined);
@@ -145,6 +153,13 @@ assert.equal(upward.claims.support, undefined);
 assert.equal(upward.claims.financeDuty, undefined);
 assert.equal(upward.claims.canSignSeal, undefined);
 assert.equal(upward.claims.migUploadTicket, undefined);
+for (const key of ['migDocUp', 'migDocUpExp', 'migDocRd', 'migDocRdExp']) {
+  assert.equal(
+    alignClaims({ ...claims, role: 'SUPREME_ADMIN' }, base({ role: 'DEPT_HEAD' })).claims[key],
+    undefined,
+    'profile/claim mismatch must revoke ' + key
+  );
+}
 assert.equal(upward.claims.migStaff, true);
 
 const same = alignClaims(
@@ -153,6 +168,12 @@ const same = alignClaims(
 );
 assert.equal(same.changed, false);
 assert.equal(same.claims.role, 'DEPT_HEAD');
+const unchangedDocClaim = alignClaims({
+  role: 'DEPT_HEAD', departmentCode: 'PHONG_QA_QC', migStaff: true,
+  migDocRd: 'MIG/doc-mig-kh-04/doc-mig-kh-04-r-a', migDocRdExp: 1710000000000,
+}, base());
+assert.equal(unchangedDocClaim.changed, false, 'unchanged staff privileges must not trigger grant revocation');
+assert.equal(unchangedDocClaim.claims.migDocRd, 'MIG/doc-mig-kh-04/doc-mig-kh-04-r-a');
 
 assert.equal(emailFallbackAllowed({
   profileId: 'usr-1',

@@ -58,6 +58,15 @@ async function main() {
         ['qa-head','head@qa.invalid','PHONG_KINH_DOANH','MIG','ACTIVE'],
       ]) await fixture('erp_users', uid, { fullName: uid, email, departmentCode, roleCode:uid==='qa-head'?'DEPT_HEAD':'STAFF', role:uid==='qa-head'?'DEPT_HEAD':'STAFF', entity, status, financeDuty: uid==='qa-acc' ? 'KE_TOAN_TRUONG' : '' });
 
+      // MIG's Auth project is shared: an admin claim without a persisted MIG
+      // employee profile is NOT authorized for cross-entity commercial reads.
+      // Keep this positive fixture canonical rather than weakening Rules.
+      await fixture('erp_users', 'qa-admin', {
+        fullName: 'Synthetic MIG administrator', email: 'admin@qa.invalid',
+        role: 'SUPREME_ADMIN', roleCode: 'SUPREME_ADMIN', accountKind: 'STAFF',
+        status: 'ACTIVE', entity: 'MIG', departmentCode: 'BAN_TONG_GIAM_DOC'
+      });
+
       await fixture('erp_customers', 'mvn-customer', { code:'KH-MVN', name:'Customer MVN',taxId:'0100000002',entity:'MVN',viewerEmails:[] });
       await fixture('erp_customers', 'mig-customer', { code:'KH-MIG', name:'Customer MIG',taxId:'0100000001',entity:'MIG',viewerEmails:[] });
       const contract = { customerName:'Demo contract', subtotal:100, taxAmount:10,totalValue:110,paidAmount:0,remainingAmount:110,viewerEmails:[],status:'SIGNED' };

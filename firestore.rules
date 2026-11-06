@@ -3,7 +3,7 @@ service cloud.firestore {
   match /databases/{database}/documents {
 
     function isSignedIn() {
-      return request.auth != null;
+      return request.auth != null && request.auth.token.get('passwordResetRequired', false) != true;
     }
 
     function incoming() {
@@ -20,11 +20,11 @@ service cloud.firestore {
     function uidProfileInactive() {
       return isSignedIn() &&
         exists(/databases/$(database)/documents/erp_users/$(request.auth.uid)) &&
-        get(/databases/$(database)/documents/erp_users/$(request.auth.uid)).data.get('status', 'ACTIVE') != 'ACTIVE';
+        !profileIsActive(get(/databases/$(database)/documents/erp_users/$(request.auth.uid)).data);
     }
 
     function claimLive() {
-      return !uidProfileInactive();
+      return isSignedIn() && !uidProfileInactive();
     }
 
     // Có erp_users/{uid} thì claim admin chỉ khi hồ sơ ACTIVE và role SUPREME_ADMIN.
@@ -34,7 +34,7 @@ service cloud.firestore {
       let path = /databases/$(database)/documents/erp_users/$(request.auth.uid);
       let hit = exists(path);
       let data = hit ? get(path).data : {};
-      return !hit || (data.get('status', 'ACTIVE') == 'ACTIVE' && data.get('role', '') == 'SUPREME_ADMIN');
+      return !hit || (profileIsActive(data) && data.get('role', '') == 'SUPREME_ADMIN');
     }
 
     function isAdmin() {
@@ -65,7 +65,7 @@ service cloud.firestore {
     // Hồ sơ thiếu status được coi là ACTIVE để không khóa nhân sự cũ.
     // LOCKED và DELETED cùng nghĩa với phân hệ quản trị tài khoản.
     function profileIsActive(data) {
-      return data.get('status', 'ACTIVE') == 'ACTIVE';
+      return data.get('status', 'ACTIVE') == 'ACTIVE' && data.get('authPasswordResetRequired', false) != true;
     }
 
     // Một exists+get uid. Hồ sơ uid LOCKED không rơi sang email.
@@ -109,6 +109,140 @@ service cloud.firestore {
     // với nhân sự MIG, và bằng list không lọc của admin / Ban TGĐ / hồ sơ entity ALL.
     function activeSees(profile, data) {
       return profileIsActive(profile) && profileSees(profile, data);
+    }
+
+    // Gap 3: read-only module ACL. Use a canonical department document instead of
+    // trusting the client's hidden/visible module state or a stale Auth department claim.
+    // Department permissions are admin-writable in erp_departments; customSubsystems
+    // can only be changed by admin in erp_users. Missing department config fails closed.
+    function subsystemDepartmentId(code) {
+      return code == 'BAN_TONG_GIAM_DOC' ? 'dept-perm-btgd' :
+        code == 'PHONG_KINH_DOANH' ? 'dept-perm-kd' :
+        code == 'KHOI_RD_CONG_NGHE' ? 'dept-perm-rd' :
+        code == 'PHONG_TAI_CHINH_KE_TOAN' ? 'dept-perm-tckt' :
+        code == 'KHOI_SAN_XUAT_MES' ? 'dept-perm-sx' :
+        code == 'PHONG_MUA_HANG_KHO' ? 'dept-perm-mh' :
+        code == 'PHONG_QA_QC' ? 'dept-perm-qaqc' :
+        code == 'PHONG_HANH_CHINH_NHAN_SU' ? 'dept-perm-hcns' :
+        code == 'PHONG_CSKH_BAO_HANH' ? 'dept-perm-cskh' : '';
+    }
+
+    function subsystemActor() {
+      let path = /databases/$(database)/documents/erp_users/$(request.auth.uid);
+      let uidHit = isSignedIn() && exists(path);
+      // The UID profile must belong to the currently verified Firebase Auth
+      // email. An old/reassigned UID document is not an access grant. Never
+      // fall back to an email index while an unmatched UID document exists.
+      let uidProfile = uidHit && emailIsVerified() ? get(path).data : {};
+      let uidEmailBound = uidHit && emailIsVerified() &&
+        authEmail() is string &&
+        uidProfile.get('email', '') is string &&
+        uidProfile.get('email', '').lower() == normalizedAuthEmail();
+      // Existing verified email-linked legacy staff remain supported.
+      // No additional get/exists calls compared with the previous resolver.
+      let emailHit = !uidHit && isSignedIn() && emailIsVerified() && hasEmailIndex();
+      return uidHit
+        ? (uidEmailBound ? uidProfile : {})
+        : (emailHit ? linkedProfile() : {});
+    }
+
+    // Gap3: only STAFF (or legacy profile without accountKind) is internal.
+    // Reject CUSTOMER/PARTNER/SUPPLIER/unknown kinds even if stale department,
+    // customSubsystems or financeDuty fields still look employee-like.
+    // Pure profile checks only: zero additional get()/exists() lookups.
+    function subsystemActiveStaff(profile) {
+      return profile.keys().size() > 0 &&
+        profileIsActive(profile) &&
+        profile.get('accountKind', '') in ['', 'STAFF'];
+    }
+
+    // Finance/Kho/Payments MUST NOT inherit a project-wide Firebase Auth admin
+    // token or a stale /admins/{uid} entry from another application. Admin
+    // requires a current canonical MIG UID profile (not email-only binding).
+    // No global isAdmin() changes: unrelated collections retain old policies.
+    function subsystemCanonicalAdmin() {
+      let tokenAdmin = isSignedIn() && emailIsVerified() &&
+        (request.auth.token.get('admin', false) == true ||
+          request.auth.token.get('role', '') == 'SUPREME_ADMIN');
+      let path = /databases/$(database)/documents/erp_users/$(request.auth.uid);
+      let uidHit = tokenAdmin && exists(path);
+      let profile = uidHit ? get(path).data : {};
+      return uidHit && subsystemActiveStaff(profile) &&
+        profile.get('role', '') == 'SUPREME_ADMIN' &&
+        profile.get('email', '') is string &&
+        profile.get('email', '').lower() == normalizedAuthEmail();
+    }
+
+    function hasSubsystemReadGrant(profile, code) {
+      let accepted = code == 'KD08'
+        ? ['KD08', '05_BAO_GIA_HOP_DONG'] : [code];
+      let custom = profile.get('customSubsystems', []);
+      let deptId = subsystemDepartmentId(profile.get('departmentCode', ''));
+      // Short circuit the department lookup for direct custom grants.
+      let personal = custom is list && custom.hasAny(accepted);
+      return personal || (deptId != '' &&
+        get(/databases/$(database)/documents/erp_departments/$(deptId))
+          .data.get('allowedSubsystems', []).hasAny(accepted));
+    }
+
+    function subsystemCanRead(code) {
+      let admin = subsystemCanonicalAdmin();
+      let profile = admin ? {} : subsystemActor();
+      return admin || (subsystemActiveStaff(profile) &&
+        hasSubsystemReadGrant(profile, code));
+    }
+
+    function subsystemCanReadDoc(data, code) {
+      let admin = subsystemCanonicalAdmin();
+      let profile = admin ? {} : subsystemActor();
+      return admin || (subsystemActiveStaff(profile) &&
+        profileSees(profile, data) && hasSubsystemReadGrant(profile, code));
+    }
+
+    // Gap3 WRITE-only guards: resolve actor from the persisted profile exactly once.
+    // A stale Auth departmentCode/financeDuty claim must not grant Finance or Warehouse
+    // writes. Cross-entity restrictions apply to create AND update (not only GET).
+    // Worst-case email-linked legacy: admin check (1), uid absent (1),
+    // email index exists+get (2), linked profile index+profile get (2) = 6;
+    // no second admin/entity lookup is needed on UPDATE; maximum 6 for legacy.
+    function inventoryWriteAllowed(data, updating) {
+      let admin = subsystemCanonicalAdmin();
+      let actor = admin ? {} : subsystemActor();
+      let scoped = admin || (subsystemActiveStaff(actor) &&
+        profileSees(actor, data) && inventoryProfile(actor));
+      // Preserve the admin entity-transfer exception without a second isAdmin() lookup.
+      return scoped && (!updating || admin ||
+        incoming().get('entity', 'MIG') == existing().get('entity', 'MIG'));
+    }
+
+    function financeLedgerCreateAllowed(data) {
+      let admin = subsystemCanonicalAdmin();
+      let actor = admin ? {} : subsystemActor();
+      let scoped = admin || (subsystemActiveStaff(actor) && profileSees(actor, data));
+      let writer = admin ||
+        actor.get('departmentCode', '') in ['PHONG_TAI_CHINH_KE_TOAN', 'BAN_TONG_GIAM_DOC'];
+      let cashier = admin || cashProfile(actor);
+      return scoped && writer &&
+        (!('status' in data) || data.status == 'PENDING' ||
+          (data.status in ['APPROVED', 'PAID'] && cashier) ||
+          (data.status == 'REJECTED' && cashier && rejectReasonOk()));
+    }
+
+    function financeLedgerUpdateAllowed(data) {
+      let admin = subsystemCanonicalAdmin();
+      let actor = admin ? {} : subsystemActor();
+      let scoped = admin || (subsystemActiveStaff(actor) && profileSees(actor, data));
+      let amountLocked = incoming().get('amount', 0) == existing().get('amount', 0);
+      let statusLocked = incoming().get('status', '') == existing().get('status', '');
+      // Re-use the admin result; calling entityUnchanged() here would
+      // repeat authorization lookups and exceed the legacy email-path budget.
+      return scoped && (admin ||
+        incoming().get('entity', 'MIG') == existing().get('entity', 'MIG')) && (
+        (actor.get('departmentCode', '') == 'PHONG_TAI_CHINH_KE_TOAN' &&
+          amountLocked && statusLocked) ||
+        ((admin || cashProfile(actor)) &&
+          (admin || amountLocked) && rejectReasonOk())
+      );
     }
 
     function staffCanReadDoc(data) {
@@ -378,16 +512,11 @@ service cloud.firestore {
     }
 
     function profileCanAccount() {
-      return (hasLinkedProfile() && (
-          linkedProfile().get('role', '') == 'SUPREME_ADMIN' ||
-          linkedProfile().get('departmentCode', '') == 'PHONG_TAI_CHINH_KE_TOAN' ||
-          linkedProfile().get('departmentCode', '') == 'BAN_TONG_GIAM_DOC'
-        )) ||
-        (hasUidProfile() && (
-          uidProfile().get('role', '') == 'SUPREME_ADMIN' ||
-          uidProfile().get('departmentCode', '') == 'PHONG_TAI_CHINH_KE_TOAN' ||
-          uidProfile().get('departmentCode', '') == 'BAN_TONG_GIAM_DOC'
-        ));
+      let actor = orderActor();
+      return actorActive(actor) && (
+        actor.get('role', '') == 'SUPREME_ADMIN' ||
+        actor.get('departmentCode', '') in ['PHONG_TAI_CHINH_KE_TOAN', 'BAN_TONG_GIAM_DOC']
+      );
     }
 
     function canUserSignSeal() {
@@ -647,15 +776,22 @@ service cloud.firestore {
       return get(/databases/$(database)/documents/erp_party_a_proofs/$(docId)).data;
     }
 
+    // Guest quote/contract signing: four syntactic lookups, WITHOUT relying
+    // on Rules caching (secret exists+get and proof exists+get).
     function hasMatchingPartyAProof(docId) {
-      return exists(/databases/$(database)/documents/erp_signing_secrets/$(docId)) &&
-        secretFor(docId).status == 'ACTIVE' &&
-        secretFor(docId).token is string &&
-        secretFor(docId).token.size() >= 16 &&
-        exists(/databases/$(database)/documents/erp_party_a_proofs/$(docId)) &&
-        proofFor(docId).token == secretFor(docId).token &&
-        proofFor(docId).docId == docId &&
-        proofFor(docId).partyASignature == incoming().partyASignature;
+      let secretPath = /databases/$(database)/documents/erp_signing_secrets/$(docId);
+      let proofPath = /databases/$(database)/documents/erp_party_a_proofs/$(docId);
+      let secretHit = exists(secretPath);
+      let proofHit = secretHit && exists(proofPath);
+      let secret = secretHit ? get(secretPath).data : {};
+      let proof = proofHit ? get(proofPath).data : {};
+      return secretHit && proofHit &&
+        secret.get('status', '') == 'ACTIVE' &&
+        secret.get('token', '') is string &&
+        secret.get('token', '').size() >= 16 &&
+        proof.get('token', '') == secret.get('token', '') &&
+        proof.get('docId', '') == docId &&
+        proof.get('partyASignature', '') == incoming().partyASignature;
     }
 
     function isValidExternalPartyASignUpdate(docId) {
@@ -698,34 +834,96 @@ service cloud.firestore {
         incoming().amount == existing().amount;
     }
 
-    function paymentConfirmLocked() {
-      return !incoming().diff(existing()).affectedKeys()
-          .hasAny(['accountingStatus', 'status', 'confirmedByAccountant', 'confirmedByAccounting', 'confirmedAt', 'rejectReason']) ||
-        (
-          isAccountingOrAdmin() &&
-          (
-            incoming().get('accountingStatus', '') != 'REJECTED' ||
-            (incoming().rejectReason is string && incoming().rejectReason.size() > 0 && incoming().rejectReason.size() <= 2000)
-          )
-        );
+    // Gap3: payment WRITE legal-entity guard, reusing one live actor lookup.
+    // Keep the existing Sales/HR pending receipt workflow and the explicit
+    // accounting/BGĐ/administrator confirmation paths; do NOT silently require
+    // KD08 for writes (the current sales workflow has not been approved for change).
+    // Read rights remain gated separately by subsystemCanReadDoc('KD08').
+    //
+    // Lookup upper bound for non-admin email-linked staff (no cache assumed):
+    // isAdmin -> admins exists (1), subsystemActor -> uid exists (1),
+    // email index exists+get (2), linkedProfile -> index get + user get (2).
+    // Any eligible confirmation token may add claimLive -> uid exists (1).
+    // Total <= 7. UID-backed staff use fewer. Admin branch short-circuits actor.
+    function paymentCanConfirmWithActor(admin, actor) {
+      // Auth claims may remain valid after demotion/revocation; use only the
+      // currently persisted ACTIVE staff profile (UID or verified email-link).
+      // Dedicated cash grants must also be present in erp_users, not only JWT.
+      // Avoid a second profile/claimLive lookup: legacy path stays <=6.
+      return admin || cashProfile(actor) ||
+        (actor.keys().size() > 0 && profileIsActive(actor) &&
+          actor.get('canConfirmAccountingCash', false) == true);
     }
 
-    function paymentIdentityLocked() {
-      return isAdmin() || (
+    function paymentCreateAllowed(data) {
+      let admin = subsystemCanonicalAdmin();
+      let actor = admin ? {} : subsystemActor();
+      // actor={} for unknown or unverified UIDs; profileIsActive({}) alone
+      // would be a false-positive because absent status defaults to ACTIVE.
+      let scoped = admin || (
+        emailIsVerified() && subsystemActiveStaff(actor) &&
+        // Shared entity ALL is a read visibility marker, never a non-admin
+        // writable payment ledger. Only MIG/MVN/MSG are payment owners.
+        data.get('entity', 'MIG') in ['MIG', 'MVN', 'MSG'] &&
+        profileSees(actor, data)
+      );
+      let accounting = paymentCanConfirmWithActor(admin, actor);
+      // A non-accountant may request a pending receipt, but must never
+      // pre-fill attestations reserved for the accounting decision. Check
+      // field presence (not merely truthiness) so forged/empty values fail.
+      // No additional get()/exists(): we reuse the persisted actor result.
+      let attestationFieldsSafe = accounting || !data.keys().hasAny([
+        'confirmedByAccountant', 'confirmedByAccounting', 'confirmedAt',
+        'rejectReason'
+      ]);
+      // Invoice numbers/dates are entered by authorized accounting staff only.
+      // Ordinary pending-payment creators may send empty UI placeholders.
+      // Payload-only checks: no additional Firestore document lookups.
+      let invoiceFieldsSafe = accounting || (
+        (!('invoiceNumber' in data) || data.invoiceNumber == '') &&
+        (!('invoiceDate' in data) || data.invoiceDate == '')
+      );
+      return scoped && attestationFieldsSafe && invoiceFieldsSafe && (accounting || (
+        (!('accountingStatus' in data) || data.accountingStatus == 'PENDING_ACCOUNTING') &&
+        (!('status' in data) || data.status in ['REQUESTED', 'OVERDUE', 'PENDING'])
+      ));
+    }
+
+    function paymentUpdateAllowed(data) {
+      let admin = subsystemCanonicalAdmin();
+      let actor = admin ? {} : subsystemActor();
+      let scoped = admin || (
+        emailIsVerified() && subsystemActiveStaff(actor) &&
+        // Shared entity ALL is a read visibility marker, never a non-admin
+        // writable payment ledger. Only MIG/MVN/MSG are payment owners.
+        data.get('entity', 'MIG') in ['MIG', 'MVN', 'MSG'] &&
+        profileSees(actor, data)
+      );
+      let entityFrozen = admin ||
+        incoming().get('entity', 'MIG') == existing().get('entity', 'MIG');
+      let identityFrozen = admin || (
         incoming().get('amount', 0) == existing().get('amount', 0) &&
         incoming().get('contractId', '') == existing().get('contractId', '') &&
-        (
-          incoming().get('receiptCode', '') == existing().get('receiptCode', '') ||
-          existing().get('receiptCode', '') == ''
-        )
+        (incoming().get('receiptCode', '') == existing().get('receiptCode', '') ||
+          existing().get('receiptCode', '') == '')
       );
-    }
-
-    function paymentCreateStatusOk() {
-      return isAccountingOrAdmin() || (
-        (!('accountingStatus' in incoming()) || incoming().accountingStatus == 'PENDING_ACCOUNTING') &&
-        (!('status' in incoming()) || incoming().status == 'REQUESTED' || incoming().status == 'OVERDUE' || incoming().status == 'PENDING')
-      );
+      let accounting = paymentCanConfirmWithActor(admin, actor);
+      let confirmationSafe =
+        !incoming().diff(existing()).affectedKeys().hasAny([
+          'accountingStatus', 'status', 'confirmedByAccountant',
+          'confirmedByAccounting', 'confirmedAt', 'rejectReason'
+        ]) || (accounting && (
+          incoming().get('accountingStatus', '') != 'REJECTED' ||
+          (incoming().get('rejectReason', '') is string &&
+            incoming().get('rejectReason', '').size() > 0 &&
+            incoming().get('rejectReason', '').size() <= 2000)
+        ));
+      // Protect the invoice-only UI workflow at the server boundary, including
+      // clearing an already-issued invoice. Unrelated pending-payment edits
+      // remain allowed; no get()/exists() calls are added.
+      let invoiceSafe = accounting ||
+        !incoming().diff(existing()).affectedKeys().hasAny(['invoiceNumber', 'invoiceDate']);
+      return scoped && entityFrozen && identityFrozen && confirmationSafe && invoiceSafe;
     }
 
     function contractIsExecuted() {
@@ -735,7 +933,7 @@ service cloud.firestore {
           existing().partyBSignature.get('signed', false) == true);
     }
 
-    function contractValueLocked() {
+    function contractValueLocked(accounting) {
       return !contractIsExecuted() || (
         incoming().get('totalValue', 0) == existing().get('totalValue', 0) &&
         incoming().get('subtotal', 0) == existing().get('subtotal', 0) &&
@@ -743,7 +941,7 @@ service cloud.firestore {
         incoming().get('customerName', '') == existing().get('customerName', '') &&
         (
           incoming().get('remainingAmount', 0) == existing().get('remainingAmount', 0) ||
-          isAccountingOrAdmin()
+          accounting
         )
       );
     }
@@ -1027,8 +1225,30 @@ service cloud.firestore {
         (uidMayFileSales() || emailMayFileSales());
     }
 
+    function isDocApprovalData(data) {
+      return data.get('sourceType', '') == 'erp_doc_revisions' ||
+        data.get('moduleCode', '') == '21_KIEM_SOAT_TAI_LIEU' ||
+        data.get('kind', '') == 'DOC_REVISION';
+    }
+
+    // Server-owned approval namespace and routing fields: 0 additional lookups.
+    function docApprovalCreateOk(docId) {
+      return !docId.matches('^apr-doc-.*') && !isDocApprovalData(incoming());
+    }
+
+    function docApprovalUpdateOk(docId) {
+      return !docId.matches('^apr-doc-.*') &&
+        !isDocApprovalData(existing()) && !isDocApprovalData(incoming());
+    }
+
+    function isDocApproval() {
+      return isDocApprovalData(existing());
+    }
+
     function canDecideThisApproval() {
-      return isSalesKind(existing())
+      return isDocApproval()
+        ? false
+        : isSalesKind(existing())
         ? false
         : isPaymentSlipApproval()
           ? canConfirmCash()
@@ -1188,7 +1408,11 @@ service cloud.firestore {
         fieldLocked('customSubsystems') &&
         fieldLocked('canSignSeal') &&
         fieldLocked('financeDuty') &&
+        // This field is mirrored into privileged Auth claims by syncErpUserAccess.
+        // Only an authorized administrator may grant/revoke cash confirmation.
+        fieldLocked('canConfirmAccountingCash') &&
         fieldLocked('email') &&
+        fieldLocked('authPasswordResetRequired') &&
         fieldLocked('mustChangePassword');
     }
 
@@ -1210,7 +1434,7 @@ service cloud.firestore {
     // Hồ sơ ACTIVE đã đọc được qua isInternalStaff(). Nhánh này chỉ để đọc hồ sơ của chính mình
     // khi LOCKED/DELETED (không còn là nhân sự nội bộ) để ứng dụng báo lý do rồi đăng xuất.
     function isOwnStaffProfile(docId) {
-      return isSignedIn() &&
+      return request.auth != null &&
         emailIsVerified() &&
         (docId == request.auth.uid ||
           (resource != null &&
@@ -1226,12 +1450,16 @@ service cloud.firestore {
     }
 
     // Collection: erp_user_by_email (email -> usr-* profile id)
-    // Only an admin claim / Admin SDK may write. Clients cannot retarget the index.
+    // Firebase Auth is shared across applications. Privileged client WRITE
+    // requires a currently verified, canonical MIG admin UID profile.
+    // Admin SDK remains server-side and bypasses these client rules.
     match /erp_user_by_email/{email} {
-      allow get: if (!uidProfileInactive() && isAdmin()) ||
+      // A shared-project admin token or legacy /admins/{uid} cannot enumerate
+      // MIG email→staff profile links. Own verified email lookup remains allowed.
+      allow get: if subsystemCanonicalAdmin() ||
         (isSignedIn() && emailIsVerified() && authEmail() is string && normalizedAuthEmail() == email);
-      allow list: if !uidProfileInactive() && isAdmin();
-      allow create, update: if isAdmin() &&
+      allow list: if subsystemCanonicalAdmin();
+      allow create, update: if subsystemCanonicalAdmin() &&
         email == email.lower() &&
         incoming().profileId is string &&
         incoming().profileId.size() >= 1 &&
@@ -1239,35 +1467,53 @@ service cloud.firestore {
         exists(/databases/$(database)/documents/erp_users/$(incoming().profileId)) &&
         get(/databases/$(database)/documents/erp_users/$(incoming().profileId)).data.email is string &&
         get(/databases/$(database)/documents/erp_users/$(incoming().profileId)).data.email.lower() == email;
-      allow delete: if isAdmin();
+      allow delete: if subsystemCanonicalAdmin();
+    }
+
+    // Security boundary for signing records: Firebase Auth is SHARED with
+    // other applications. A project-global admin claim or legacy admins/{uid}
+    // entry alone must never read secrets, list proofs or revoke signing tokens.
+    // Preserve verified legacy email-indexed MIG staff if profile email matches.
+    function signingActiveStaff() {
+      let actor = subsystemActor();
+      return subsystemActiveStaff(actor) &&
+        actor.get('email', '') is string &&
+        authEmail() is string &&
+        actor.get('email', '').lower() == normalizedAuthEmail();
+    }
+
+    function signingCanGetSecret() {
+      let admin = subsystemCanonicalAdmin();
+      let actor = admin ? {} : subsystemActor();
+      return admin || (
+        subsystemActiveStaff(actor) &&
+        actor.get('email', '') is string &&
+        authEmail() is string &&
+        actor.get('email', '').lower() == normalizedAuthEmail() &&
+        (resource == null ||
+          actor.get('role', '') in ['DEPT_HEAD', 'SUPREME_ADMIN'] ||
+          actor.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC' ||
+          actor.get('canSignSeal', false) == true ||
+          resource.data.get('createdByUid', '') == request.auth.uid)
+      );
     }
 
     // Collection: erp_signing_secrets (get by known doc id only; staff cannot list)
     match /erp_signing_secrets/{docId} {
-      allow get: if mayRead() && resource == null;
-      allow get: if mayRead() && (
-        isAdmin() ||
-        request.auth.token.get('role', '') == 'DEPT_HEAD' ||
-        request.auth.token.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC' ||
-        profileCanSignSeal() ||
-        canUserSignSeal() ||
-        (hasUidProfile() && (uidProfile().get('role', '') == 'DEPT_HEAD' || uidProfile().get('role', '') == 'SUPREME_ADMIN' || uidProfile().get('departmentCode', '') == 'BAN_TONG_GIAM_DOC')) ||
-        (hasLinkedProfile() && (linkedProfile().get('role', '') == 'DEPT_HEAD' || linkedProfile().get('role', '') == 'SUPREME_ADMIN' || linkedProfile().get('departmentCode', '') == 'BAN_TONG_GIAM_DOC')) ||
-        resource.data.createdByUid == request.auth.uid
-      );
-      allow list: if !uidProfileInactive() && isAdmin();
-      allow create, update: if isInternalStaff() && hasValidId(docId) &&
+      allow get: if signingCanGetSecret();
+      allow list: if subsystemCanonicalAdmin();
+      allow create, update: if signingActiveStaff() && hasValidId(docId) &&
         incoming().createdByUid == request.auth.uid &&
         isValidBoundedString('token', 256) &&
         isValidBoundedString('docId', 128) &&
         isValidBoundedString('docType', 64) &&
         isValidBoundedString('status', 32);
-      allow delete: if isAdmin();
+      allow delete: if subsystemCanonicalAdmin();
     }
 
     // Proof that the guest knows the signing token. Clients cannot read it.
     match /erp_party_a_proofs/{docId} {
-      allow get, list: if isAdmin();
+      allow get, list: if subsystemCanonicalAdmin();
       allow create, update: if request.auth == null &&
         incoming().token is string &&
         incoming().token.size() >= 16 &&
@@ -1277,56 +1523,91 @@ service cloud.firestore {
         exists(/databases/$(database)/documents/erp_signing_secrets/$(docId)) &&
         get(/databases/$(database)/documents/erp_signing_secrets/$(docId)).data.token == incoming().token &&
         get(/databases/$(database)/documents/erp_signing_secrets/$(docId)).data.status == 'ACTIVE';
-      allow delete: if isAdmin();
+      allow delete: if subsystemCanonicalAdmin();
     }
 
     // Collection: erp_signing_tokens (guests may get one active token; they cannot update payload or list)
     match /erp_signing_tokens/{tokenId} {
-      allow get: if resource.data.status == 'ACTIVE' || mayRead();
-      allow list: if !uidProfileInactive() && isAdmin();
-      allow create: if isInternalStaff() && hasValidId(tokenId) &&
+      allow get: if resource.data.status == 'ACTIVE' || signingActiveStaff();
+      allow list: if subsystemCanonicalAdmin();
+      allow create: if signingActiveStaff() && hasValidId(tokenId) &&
         tokenId.size() >= 16 &&
         isValidBoundedString('docId', 128) &&
         isValidBoundedString('docType', 64) &&
         isValidBoundedString('status', 32);
-      allow update, delete: if isAdmin();
+      allow update, delete: if subsystemCanonicalAdmin();
     }
 
+    // Control-plane privilege: Firebase Auth is shared by multiple applications.
+    // Only an ACTIVE canonical MIG UID SUPREME_ADMIN with matching verified
+    // email can change department and role security policy. A shared token-only
+    // admin or legacy /admins index is not sufficient. Read guards unchanged.
+    // Max WRITE lookups: exists+get canonical erp_users/{uid} = 2.
     // Collection: erp_departments
     match /erp_departments/{docId} {
       allow read: if mayRead();
-      allow create: if isAdmin() && hasValidId(docId) &&
+      allow create: if subsystemCanonicalAdmin() && hasValidId(docId) &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('name', 200);
-      allow update: if isAdmin() && hasValidId(docId) && idUnchanged() &&
+      allow update: if subsystemCanonicalAdmin() && hasValidId(docId) && idUnchanged() &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('name', 200);
-      allow delete: if isAdmin();
+      allow delete: if subsystemCanonicalAdmin();
     }
 
     // Collection: erp_roles
     match /erp_roles/{docId} {
       allow read: if mayRead();
-      allow create: if isAdmin() && hasValidId(docId) &&
+      allow create: if subsystemCanonicalAdmin() && hasValidId(docId) &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('name', 200);
-      allow update: if isAdmin() && hasValidId(docId) && idUnchanged() &&
+      allow update: if subsystemCanonicalAdmin() && hasValidId(docId) && idUnchanged() &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('name', 200);
-      allow delete: if isAdmin();
+      allow delete: if subsystemCanonicalAdmin();
+    }
+
+    // Strict MIG personnel directory READ only: no global isAdmin()/mayRead()
+    // short-circuit on token-only admin from a different shared Firebase app.
+    // Use one persisted UID/legacy-email-linked actor; UID always wins over
+    // legacy linkage (LOCKED UID never falls back to a different live profile).
+    function directoryIdentity(profile) {
+      return emailIsVerified() && authEmail() is string &&
+        subsystemActiveStaff(profile) &&
+        profile.get('email', '') is string &&
+        profile.get('email', '').lower() == normalizedAuthEmail();
+    }
+
+    function directoryCanGet() {
+      let actor = subsystemActor();
+      return directoryIdentity(actor) && (
+        resource == null ||
+        broadProfile(actor) ||
+        resource.data.get('entity', 'MIG') == 'ALL' ||
+        actor.get('entity', 'MIG') == resource.data.get('entity', 'MIG')
+      );
+    }
+
+    // For LIST, Firestore rules must be able to prove a legal-entity filter.
+    // Explicit entity ALL / board/admin persisted profiles can enumerate.
+    function directoryCanList() {
+      let actor = subsystemActor();
+      return directoryIdentity(actor) && (
+        broadProfile(actor) ||
+        resource.data.entity in [actor.get('entity', 'MIG'), 'ALL']
+      );
     }
 
     // Collection: erp_users (Strictly forbid plaintext 'password' and lock role/department/permissions to Admin)
-    // Cùng pháp nhân hoặc entity ALL được đọc (picker). Pháp nhân khác: admin, BGĐ, hồ sơ entity ALL.
-    // Hồ sơ thiếu entity được coi là MIG khi get. List một pháp nhân: where('entity','in',[pháp nhân,'ALL']).
+    // Preserve own verified profile GET, including LOCKED accounts reading
+    // their own status, and separate controlled self-update semantics.
+    // GET for non-own staff: canonical live staff entity scope; legacy email-linked
+    // verified staff supported. LIST filter where entity in [own entity, ALL].
+    // Uncached lookup ceiling: UID 2; legacy linked 5; own exact GET 0.
     match /erp_users/{docId} {
-      allow get: if isOwnStaffProfile(docId) ||
-        (mayRead() && (resource == null || userVisible(resource.data)));
-      allow list: if mayRead() && (
-        isCrossEntityReader() ||
-        resource.data.entity in staffUserEntities()
-      );
-      allow create: if isAdmin() && hasValidId(docId) &&
+      allow get: if isOwnStaffProfile(docId) || directoryCanGet();
+      allow list: if directoryCanList();
+      allow create: if subsystemCanonicalAdmin() && hasValidId(docId) &&
         !('password' in incoming()) &&
         isValidBoundedString('fullName', 200) &&
         isValidBoundedString('email', 200) &&
@@ -1338,9 +1619,9 @@ service cloud.firestore {
         isValidBoundedString('email', 200) &&
         isValidBoundedString('departmentCode', 64) &&
         isValidBoundedString('roleCode', 64) &&
-        (isAdmin() || isSelfUserProfileUpdate(docId));
-      allow update: if clearsOwnMustChangePassword(docId);
-      allow delete: if isAdmin();
+        (subsystemCanonicalAdmin() || isSelfUserProfileUpdate(docId));
+      // Forced-password state is cleared only by the authenticated server rotation flow.
+      allow delete: if subsystemCanonicalAdmin();
     }
 
     // Khách cổng chỉ được ghi nhật ký đăng nhập của chính mình.
@@ -1400,8 +1681,10 @@ service cloud.firestore {
         isValidBoundedString('email', 200) &&
         isValidBoundedString('userName', 200)) ||
         isOwnPortalLoginLog(docId);
-      allow update: if isAdmin() && hasValidId(docId) && idUnchanged();
-      allow delete: if isAdmin();
+      // Security-history mutation requires a *current MIG UID-bound* admin,
+      // never a shared Auth token or an unrelated legacy admins/{uid} record.
+      allow update: if subsystemCanonicalAdmin() && hasValidId(docId) && idUnchanged();
+      allow delete: if subsystemCanonicalAdmin();
     }
 
     // Collection: erp_customers
@@ -1423,37 +1706,63 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
+    // Quote/contract READ only: Firebase Auth is shared by multiple apps.
+    // Use the current staff profile; a foreign admin token or a stale /admins
+    // record must not grant access to other companies' commercial documents.
+    // Preserves pre-existing entity visibility and verified legacy email-index.
+    // Legacy worst case (uncached): UID exists 1 + email index exists/get 2
+    // + linked profile index GET + profile GET 2 = 5 get()/exists() <= 7.
+    function commercialVerifiedStaffSees(data) {
+      let profile = subsystemActor();
+      return isSignedIn() && emailIsVerified() && authEmail() is string &&
+        subsystemActiveStaff(profile) &&
+        profile.get('email', '') is string &&
+        profile.get('email', '').lower() == normalizedAuthEmail() &&
+        profileSees(profile, data);
+    }
+
+    // Firestore LIST is a query, not a filter. Preserve the original rule
+    // that ordinary staff MUST query their exact legal entity, even when
+    // GET can accept legacy records without an explicit entity field.
+    // An unfiltered list is permitted only for a persisted broad MIG role.
+    function commercialVerifiedStaffLists(data) {
+      let profile = subsystemActor();
+      return isSignedIn() && emailIsVerified() && authEmail() is string &&
+        subsystemActiveStaff(profile) &&
+        profile.get('email', '') is string &&
+        profile.get('email', '').lower() == normalizedAuthEmail() &&
+        (broadProfile(profile) || data.entity == profile.get('entity', 'MIG'));
+    }
+
     // Collection: erp_quotes (No public get; external signing validated via erp_signing_tokens; Party B requires canUserSignSeal)
     match /erp_quotes/{docId} {
-      allow get: if mayRead() && (resource == null || staffCanReadDoc(resource.data));
-      allow list: if isCrossEntityReader() || (mayRead() && resource.data.entity == staffEntityValue());
-      allow create: if isInternalStaff() && staffCanReadDoc(incoming()) && hasValidId(docId) &&
+      allow get: if commercialVerifiedStaffSees(resource == null ? {} : resource.data);
+      allow list: if commercialVerifiedStaffLists(resource.data);
+      allow create: if commercialQuoteContractWrite(incoming(), false, false) && hasValidId(docId) &&
         !('signToken' in incoming()) &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('customerName', 300) &&
         isValidNonNegNumber('subtotal') &&
         isValidNonNegNumber('taxAmount') &&
-        isValidNonNegNumber('totalAmount') &&
-        isPartyBSignatureAllowedOnCreate();
+        isValidNonNegNumber('totalAmount');
       allow update: if hasValidId(docId) && idUnchanged() &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('customerName', 300) &&
         isValidNonNegNumber('subtotal') &&
         isValidNonNegNumber('taxAmount') &&
         isValidNonNegNumber('totalAmount') &&
-        ((isInternalStaff() && !('signToken' in incoming()) && isPartyBSignatureAllowedOnUpdate()) ||
+        ((commercialQuoteContractWrite(existing(), true, false) && !('signToken' in incoming())) ||
          (isValidExternalPartyASignUpdate(docId) && incoming().totalAmount == existing().totalAmount));
-      allow delete: if isAdmin();
+      allow delete: if subsystemCanonicalAdmin();
     }
 
     // Collection: erp_contracts (No public get; paidAmount locked to Accounting/Admin; Party B requires canUserSignSeal)
     match /erp_contracts/{docId} {
-      allow get: if (mayRead() && resource == null) ||
-        (mayRead() && staffCanReadDoc(resource.data)) ||
-        portalOwns(resource.data);
-      allow list: if isCrossEntityReader() || (mayRead() && resource.data.entity == staffEntityValue());
+      allow get: if commercialVerifiedStaffSees(resource == null ? {} : resource.data) ||
+        (resource != null && portalOwns(resource.data));
+      allow list: if commercialVerifiedStaffLists(resource.data);
       allow list: if portalOwns(resource.data);
-      allow create: if isInternalStaff() && staffCanReadDoc(incoming()) && hasValidId(docId) &&
+      allow create: if commercialQuoteContractWrite(incoming(), false, true) && hasValidId(docId) &&
         !('signToken' in incoming()) &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('customerName', 300) &&
@@ -1461,9 +1770,7 @@ service cloud.firestore {
         isValidNonNegNumber('taxAmount') &&
         isValidNonNegNumber('totalValue') &&
         isValidNonNegNumber('paidAmount') &&
-        isValidNonNegNumber('remainingAmount') &&
-        isPartyBSignatureAllowedOnCreate() &&
-        (!('paidAmount' in incoming()) || incoming().paidAmount == 0 || isAccountingOrAdmin());
+        isValidNonNegNumber('remainingAmount');
       allow update: if hasValidId(docId) && idUnchanged() &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('customerName', 300) &&
@@ -1472,35 +1779,116 @@ service cloud.firestore {
         isValidNonNegNumber('totalValue') &&
         isValidNonNegNumber('paidAmount') &&
         isValidNonNegNumber('remainingAmount') &&
-        ((isInternalStaff() &&
-          contractValueLocked() &&
-          !('signToken' in incoming()) &&
-          isPartyBSignatureAllowedOnUpdate() &&
-          (!incoming().diff(existing()).affectedKeys().hasAny(['paidAmount']) ||
-            incoming().paidAmount == existing().paidAmount ||
-            isAccountingOrAdmin())) ||
+        ((commercialQuoteContractWrite(existing(), true, true) &&
+          !('signToken' in incoming())) ||
          (isValidExternalPartyASignUpdate(docId) &&
           incoming().totalValue == existing().totalValue &&
           incoming().paidAmount == existing().paidAmount));
-      allow delete: if isAdmin();
+      allow delete: if subsystemCanonicalAdmin();
+    }
+
+    // P0 shared Firebase Auth isolation for commercial documents WRITE.
+    // Reuse the persisted MIG staff binding; project-wide Auth admin/registry
+    // grants never suffice. Uncached lookups: canonical <=2, legacy <=5;
+    // transfer branch adds <=2 (conservative max 7).
+    function commercialDocumentWrite(data, updating) {
+      let actor = subsystemActor();
+      let verified = isSignedIn() && emailIsVerified() && authEmail() is string &&
+        subsystemActiveStaff(actor) &&
+        actor.get('email', '') is string &&
+        actor.get('email', '').lower() == normalizedAuthEmail();
+      let targetEntity = data.get('entity', 'MIG');
+      let scoped = actor.get('entity', 'MIG') == targetEntity ||
+        actor.get('role', '') == 'SUPREME_ADMIN' ||
+        actor.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC';
+      // Only canonical MIG UID admin can move a record across legal entities.
+      let entityLocked = !updating ||
+        incoming().get('entity', 'MIG') == existing().get('entity', 'MIG') ||
+        subsystemCanonicalAdmin();
+      return verified && targetEntity in ['MIG', 'MVN', 'MSG'] &&
+        scoped && entityLocked;
+    }
+
+    // Privileged quote/contract writes must use persisted MIG employee
+    // privileges, NOT the shared-project Auth canSignSeal/cash JWT. Resolve
+    // the actor just ONCE so legacy email-link remains within <=7 uncached
+    // lookups even for entity transfer + signed/paid updates.
+    function commercialQuoteContractWrite(data, updating, isContract) {
+      let actor = subsystemActor();
+      let verified = isSignedIn() && emailIsVerified() && authEmail() is string &&
+        subsystemActiveStaff(actor) &&
+        actor.get('email', '') is string &&
+        actor.get('email', '').lower() == normalizedAuthEmail();
+      let targetEntity = data.get('entity', 'MIG');
+      let scoped = actor.get('entity', 'MIG') == targetEntity ||
+        actor.get('role', '') == 'SUPREME_ADMIN' ||
+        actor.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC';
+      let entityLocked = !updating ||
+        incoming().get('entity', 'MIG') == existing().get('entity', 'MIG') ||
+        subsystemCanonicalAdmin();
+      let signer = sealProfile(actor);
+      let accounting = cashProfile(actor) ||
+        actor.get('canConfirmAccountingCash', false) == true;
+      // Both new signatures and updates to Party B's seal require a LIVE
+      // persisted grant, not an obsolete JWT. Unchanged seal stays unchanged.
+      let signatureOk = updating
+        ? (!incoming().diff(existing()).affectedKeys().hasAny(['partyBSignature']) ||
+          signer ||
+          (('partyBSignature' in existing()) &&
+            ('partyBSignature' in incoming()) &&
+            incoming().partyBSignature == existing().partyBSignature))
+        : (!('partyBSignature' in incoming()) ||
+          incoming().partyBSignature == null ||
+          !(incoming().partyBSignature is map) ||
+          incoming().partyBSignature.get('signed', false) != true ||
+          signer);
+      let paymentOk = !isContract ||
+        (updating
+          ? (!incoming().diff(existing()).affectedKeys().hasAny(['paidAmount']) ||
+            incoming().paidAmount == existing().paidAmount || accounting)
+          : (!('paidAmount' in incoming()) || incoming().paidAmount == 0 || accounting));
+      let valueLocked = !isContract || !updating || contractValueLocked(accounting);
+      return verified && targetEntity in ['MIG', 'MVN', 'MSG'] &&
+        scoped && entityLocked && signatureOk && paymentOk && valueLocked;
     }
 
     // Collection: erp_annexes
     match /erp_annexes/{docId} {
-      allow read: if mayRead();
-      allow create: if isInternalStaff() && hasValidId(docId) &&
+      // Project-wide Auth admin flags are not MIG employee authorization.
+      allow get: if commercialVerifiedStaffSees(resource == null ? {} : resource.data);
+      allow list: if commercialVerifiedStaffLists(resource.data);
+      allow create: if isSignedIn() && commercialDocumentWrite(incoming(), false) && hasValidId(docId) &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('parentContractId', 128);
-      allow update: if isInternalStaff() && hasValidId(docId) && idUnchanged() &&
+      allow update: if isSignedIn() && commercialDocumentWrite(existing(), true) && hasValidId(docId) && idUnchanged() &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('parentContractId', 128);
-      allow delete: if isAdmin();
+      allow delete: if subsystemCanonicalAdmin();
+    }
+
+    // Acceptance-only proof: do not count on Rules caching to stay <=7.
+    // 2 exists + 2 get = 4 in the fully validated anonymous-signature path.
+    // Other signing collections retain their own independent guard.
+    function commercialAcceptancePartyAProof(docId) {
+      let secretPath = /databases/$(database)/documents/erp_signing_secrets/$(docId);
+      let proofPath = /databases/$(database)/documents/erp_party_a_proofs/$(docId);
+      let secretHit = exists(secretPath);
+      let proofHit = exists(proofPath);
+      let secret = secretHit ? get(secretPath).data : {};
+      let proof = proofHit ? get(proofPath).data : {};
+      return secretHit && proofHit &&
+        secret.get('status', '') == 'ACTIVE' &&
+        secret.get('token', '') is string &&
+        secret.get('token', '').size() >= 16 &&
+        proof.get('token', '') == secret.get('token', '') &&
+        proof.get('docId', '') == docId &&
+        proof.get('partyASignature', '') == incoming().partyASignature;
     }
 
     // Collection: erp_acceptances
     function isValidAcceptancePartyAUpdate(docId) {
       return request.auth == null &&
-        hasMatchingPartyAProof(docId) &&
+        commercialAcceptancePartyAProof(docId) &&
         !('signToken' in incoming()) &&
         incoming().code == existing().code &&
         incoming().acceptedValue == existing().acceptedValue &&
@@ -1508,63 +1896,97 @@ service cloud.firestore {
     }
 
     match /erp_acceptances/{docId} {
-      allow read: if mayRead() || portalOwns(resource.data);
-      allow create: if isInternalStaff() && hasValidId(docId) &&
+      // Preserve the original verified customer-portal proof by viewerEmails.
+      // Staff still need a live, email-matched MIG profile and entity scope.
+      allow get: if commercialVerifiedStaffSees(resource == null ? {} : resource.data) ||
+        (resource != null && portalOwns(resource.data));
+      allow list: if commercialVerifiedStaffLists(resource.data);
+      allow list: if portalOwns(resource.data);
+      allow create: if isSignedIn() && commercialDocumentWrite(incoming(), false) && hasValidId(docId) &&
         isValidBoundedString('code', 64) &&
         isValidNonNegNumber('acceptedValue');
       allow update: if hasValidId(docId) && idUnchanged() &&
         isValidBoundedString('code', 64) &&
         isValidNonNegNumber('acceptedValue') &&
-        (isInternalStaff() || isValidAcceptancePartyAUpdate(docId));
-      allow delete: if isAdmin();
+        ((isSignedIn() && commercialDocumentWrite(existing(), true)) || isValidAcceptancePartyAUpdate(docId));
+      allow delete: if subsystemCanonicalAdmin();
+    }
+
+    // Payment requests CREATE/UPDATE: Auth is shared by multiple applications.
+    // A token-only admin, legacy project-wide admins/{uid}, mismatched email,
+    // CUSTOMER metadata or stale foreign role must not write MIG requests.
+    // Reuse ONE persisted, active staff actor. Legacy email-linked employees
+    // remain eligible only with exact verified email match.
+    function paymentRequestStaffWrite(data, updating) {
+      let actor = subsystemActor();
+      let verified = isSignedIn() && emailIsVerified() && authEmail() is string &&
+        subsystemActiveStaff(actor) &&
+        actor.get('email', '') is string &&
+        actor.get('email', '').lower() == normalizedAuthEmail();
+      let targetEntity = data.get('entity', 'MIG');
+      let scoped = actor.get('entity', 'MIG') == targetEntity ||
+        actor.get('role', '') == 'SUPREME_ADMIN' ||
+        actor.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC';
+      // Normal staff cannot transfer a record between legal entities.
+      // Retain the original exceptional transfer ability ONLY for current,
+      // canonical MIG UID admin, not a shared Auth token or email-only link.
+      let entityLocked = !updating ||
+        incoming().get('entity', 'MIG') == existing().get('entity', 'MIG') ||
+        subsystemCanonicalAdmin();
+      return verified && targetEntity in ['MIG', 'MVN', 'MSG'] &&
+        scoped && entityLocked;
     }
 
     // Collection: erp_payment_requests
     match /erp_payment_requests/{docId} {
-      allow read: if mayRead();
-      allow create: if isInternalStaff() && hasValidId(docId) &&
+      // Auth is shared across projects. Deny foreign app admin/legacy admins,
+      // inactive/CUSTOMER/mismatched profiles and cross-entity disclosure.
+      // GET and LIST need different constraints: queries must prove entity scope.
+      // Reuse the verified persisted staff helpers for quotes/contracts.
+      // Uncached lookup worst case: legacy email index+profile <= 5 (<= 7).
+      allow get: if commercialVerifiedStaffSees(resource == null ? {} : resource.data);
+      allow list: if commercialVerifiedStaffLists(resource.data);
+      allow create: if isSignedIn() && paymentRequestStaffWrite(incoming(), false) && hasValidId(docId) &&
         (!('status' in incoming()) ||
           !(incoming().status in ['APPROVED', 'PAID', 'Đã phê duyệt', 'REJECTED'])) &&
         isValidBoundedString('code', 64) &&
         isValidNonNegNumber('requestedAmount');
-      allow update: if isInternalStaff() && hasValidId(docId) && idUnchanged() &&
+      allow update: if isSignedIn() && paymentRequestStaffWrite(existing(), true) && hasValidId(docId) && idUnchanged() &&
         isValidBoundedString('code', 64) &&
         isValidNonNegNumber('requestedAmount');
-      allow delete: if isAdmin();
+      allow delete: if subsystemCanonicalAdmin();
     }
 
     // Collection: erp_liquidations
     match /erp_liquidations/{docId} {
-      allow read: if mayRead();
-      allow create: if isInternalStaff() && hasValidId(docId) &&
+      allow get: if commercialVerifiedStaffSees(resource == null ? {} : resource.data);
+      allow list: if commercialVerifiedStaffLists(resource.data);
+      allow create: if isSignedIn() && commercialDocumentWrite(incoming(), false) && hasValidId(docId) &&
         isValidBoundedString('code', 64) &&
         isValidNonNegNumber('totalContractValue') &&
         isValidNonNegNumber('totalPaidAmount') &&
         isValidNonNegNumber('remainingObligation');
-      allow update: if isInternalStaff() && hasValidId(docId) && idUnchanged() &&
+      allow update: if isSignedIn() && commercialDocumentWrite(existing(), true) && hasValidId(docId) && idUnchanged() &&
         isValidBoundedString('code', 64) &&
         isValidNonNegNumber('totalContractValue') &&
         isValidNonNegNumber('totalPaidAmount') &&
         isValidNonNegNumber('remainingObligation');
-      allow delete: if isAdmin();
+      allow delete: if subsystemCanonicalAdmin();
     }
 
     // Collection: erp_payments (Confirming cash requires chief accountant / BGĐ / admin)
     // Mã phiếu là id tài liệu, nên không tạo được hai phiếu cùng mã.
     match /erp_payments/{docId} {
-      allow get: if mayRead() && (resource == null || staffCanReadDoc(resource.data));
-      allow list: if isCrossEntityReader() || (mayRead() && resource.data.entity == staffEntityValue());
-      allow create: if isInternalStaff() && hasValidId(docId) &&
+      allow get: if resource == null ? subsystemCanRead('KD08') : subsystemCanReadDoc(resource.data, 'KD08');
+      allow list: if subsystemCanReadDoc(resource.data, 'KD08');
+      allow create: if paymentCreateAllowed(incoming()) && hasValidId(docId) &&
         incoming().receiptCode == docId &&
         isValidBoundedString('receiptCode', 64) &&
-        isValidNonNegNumber('amount') &&
-        paymentCreateStatusOk();
-      allow update: if isInternalStaff() && hasValidId(docId) && idUnchanged() &&
+        isValidNonNegNumber('amount');
+      allow update: if paymentUpdateAllowed(existing()) && hasValidId(docId) && idUnchanged() &&
         isValidBoundedString('receiptCode', 64) &&
-        isValidNonNegNumber('amount') &&
-        paymentIdentityLocked() &&
-        paymentConfirmLocked();
-      allow delete: if isAdmin();
+        isValidNonNegNumber('amount');
+      allow delete: if subsystemCanonicalAdmin();
     }
 
     // Collection: erp_assets (No public get; QR verification served via erp_signing_tokens)
@@ -1693,31 +2115,75 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
-    // Collection: erp_commissions
+    // Commission ACL resolves a single live identity; token-only dept/head claims grant nothing.
+    // Normal UID 3 lookups; email-linked 6; stale admin + admins row + LOCKED UID 7.
+    function commissionLiveActor() {
+      return isSignedIn() && emailIsVerified() && authEmail() is string &&
+        request.auth.token.get('locked', false) != true ? commissionUidActor() : {};
+    }
+
+    function commissionUidActor() {
+      let path = /databases/$(database)/documents/erp_users/$(request.auth.uid);
+      return exists(path)
+        ? {'profile': get(path).data, 'profileId': request.auth.uid}
+        : commissionEmailActor();
+    }
+
+    function commissionEmailActor() {
+      let indexPath = /databases/$(database)/documents/erp_user_by_email/$(normalizedAuthEmail());
+      let index = exists(indexPath) ? get(indexPath).data : {};
+      let profileId = index.get('profileId', '');
+      let hit = profileId is string && profileId.size() > 0 &&
+        exists(/databases/$(database)/documents/erp_users/$(profileId));
+      return hit ? {
+        'profile': get(/databases/$(database)/documents/erp_users/$(profileId)).data,
+        'profileId': profileId
+      } : {};
+    }
+
+    function commissionManager(profile) {
+      return actorDept(profile) in ['PHONG_TAI_CHINH_KE_TOAN', 'BAN_TONG_GIAM_DOC'] ||
+        (actorDept(profile) == 'PHONG_KINH_DOANH' && profile.get('role', '') == 'DEPT_HEAD');
+    }
+
+    function commissionReadAllowed(listing) {
+      let admin = isAdmin();
+      let identity = admin ? {} : commissionLiveActor();
+      let profile = identity.get('profile', {});
+      let profileId = identity.get('profileId', '');
+      let data = resource == null ? {} : resource.data;
+      return admin || (actorActive(profile) && (
+        (!listing && resource == null) ||
+        (listing ? data.beneficiaryUid == profileId : data.get('beneficiaryUid', '') == profileId) ||
+        (commissionManager(profile) && (listing
+          ? (broadProfile(profile) || data.entity == profile.get('entity', 'MIG'))
+          : profileSees(profile, data)))
+      ));
+    }
+
+    function commissionWriteAllowed(updating) {
+      let admin = isAdmin();
+      let identity = admin ? {} : commissionLiveActor();
+      let profile = identity.get('profile', {});
+      let data = updating ? existing() : incoming();
+      return admin || (actorActive(profile) &&
+        actorDept(profile) in ['PHONG_TAI_CHINH_KE_TOAN', 'BAN_TONG_GIAM_DOC'] &&
+        profileSees(profile, data) && (!updating || (
+          !incoming().diff(existing()).affectedKeys().hasAny(['entity']) &&
+          incoming().get('commissionAmount', 0) == existing().get('commissionAmount', 0)
+        )));
+    }
+
+    // Collection: erp_commissions (beneficiaries retain self-read; managers use live roles)
     match /erp_commissions/{docId} {
-      allow get: if (!uidProfileInactive() && isAdmin()) || (hasUidProfile() && profileIsActive(uidProfile()) && resource == null);
-      allow get: if hasUidProfile() && profileIsActive(uidProfile()) &&
-        uidProfile().get('entity', '') == resource.data.entity &&
-        (
-          uidProfile().get('departmentCode', '') == 'PHONG_KINH_DOANH' && uidProfile().get('role', '') == 'DEPT_HEAD' ||
-          uidProfile().get('departmentCode', '') == 'PHONG_TAI_CHINH_KE_TOAN' ||
-          uidProfile().get('departmentCode', '') == 'BAN_TONG_GIAM_DOC'
-        );
-      allow get: if hasLinkedProfile() && profileIsActive(linkedProfile()) &&
-        resource.data.beneficiaryUid == linkedProfileId();
-      allow get: if hasUidProfile() && profileIsActive(uidProfile()) && resource.data.beneficiaryUid == request.auth.uid;
-      allow list: if !uidProfileInactive() && canReadAllCommissions() && (isCrossEntityReader() || resource.data.entity == staffEntityValue());
-      allow list: if hasUidProfile() && profileIsActive(uidProfile()) && resource.data.beneficiaryUid == request.auth.uid;
-      allow list: if hasLinkedProfile() && profileIsActive(linkedProfile()) &&
-        resource.data.beneficiaryUid == linkedProfileId();
-      allow create: if canWriteFinanceLedger() && hasValidId(docId) && staffCanReadDoc(incoming()) &&
+      allow get: if commissionReadAllowed(false);
+      allow list: if commissionReadAllowed(true);
+      allow create: if commissionWriteAllowed(false) && hasValidId(docId) &&
         isValidBoundedString('code', 64) &&
         isValidNonNegNumber('commissionAmount');
-      allow update: if canWriteFinanceLedger() && hasValidId(docId) && idUnchanged() &&
-        staffCanReadDoc(existing()) && entityUnchanged() &&
+      allow update: if commissionWriteAllowed(true) && hasValidId(docId) && idUnchanged() &&
         isValidBoundedString('code', 64) &&
-        isValidNonNegNumber('commissionAmount') &&
-        (isAdmin() || incoming().get('commissionAmount', 0) == existing().get('commissionAmount', 0));
+        isValidNonNegNumber('commissionAmount');
       allow delete: if isAdmin();
     }
 
@@ -1749,19 +2215,66 @@ service cloud.firestore {
         isValidBoundedString('targetCode', 128) &&
         isValidBoundedString('summary', 2000);
       allow update: if false;
-      allow delete: if isAdmin();
+      // Retain the existing designated MIG-admin removal pathway, but reject
+      // any project-wide/shared Firebase Auth "admin" without a live MIG UID.
+      allow delete: if subsystemCanonicalAdmin();
+    }
+
+    // Salary access resolves the live actor once; token-only department claims grant nothing.
+    // UID actor: exists+get (2). Email actor: UID miss + index exists/get +
+    // linked-profile exists/get (5). Together with the normal admin miss: 6.
+    function employeeLiveActor() {
+      return isSignedIn() && emailIsVerified() && authEmail() is string &&
+        request.auth.token.get('locked', false) != true ? employeeUidActor() : {};
+    }
+
+    function employeeUidActor() {
+      let path = /databases/$(database)/documents/erp_users/$(request.auth.uid);
+      return exists(path) ? get(path).data : employeeEmailActor();
+    }
+
+    function employeeEmailActor() {
+      let indexPath = /databases/$(database)/documents/erp_user_by_email/$(normalizedAuthEmail());
+      let index = exists(indexPath) ? get(indexPath).data : {};
+      let profileId = index.get('profileId', '');
+      let hit = profileId is string && profileId.size() > 0 &&
+        exists(/databases/$(database)/documents/erp_users/$(profileId));
+      return hit ? get(/databases/$(database)/documents/erp_users/$(profileId)).data : {};
+    }
+
+    function employeeProfileAllowed(actor) {
+      return actorActive(actor) && actorDept(actor) in [
+        'PHONG_HANH_CHINH_NHAN_SU', 'PHONG_TAI_CHINH_KE_TOAN', 'BAN_TONG_GIAM_DOC'
+      ];
+    }
+
+    // LIST must use the explicit entity field: get(..., 'MIG') cannot prove query scope.
+    function employeeListAllowed() {
+      let admin = isAdmin();
+      let actor = admin ? {} : employeeLiveActor();
+      return admin || (employeeProfileAllowed(actor) &&
+        (broadProfile(actor) || resource.data.entity == actor.get('entity', 'MIG')));
+    }
+
+    // Worst denied path: stale admin claim + LOCKED UID + admins row = 5+2=7.
+    function employeeAccessAllowed(data, checkEntity, updating) {
+      let admin = isAdmin();
+      let actor = admin ? {} : employeeLiveActor();
+      let authorized = employeeProfileAllowed(actor);
+      return admin || (authorized &&
+        (!checkEntity || profileSees(actor, data)) &&
+        (!updating || incoming().get('entity', 'MIG') == existing().get('entity', 'MIG')));
     }
 
     // Collection: erp_employees
     match /erp_employees/{docId} {
-      allow get: if !uidProfileInactive() && canReadPayroll() && (resource == null || staffCanReadDoc(resource.data));
-      allow list: if !uidProfileInactive() && canReadPayroll() && (isCrossEntityReader() || resource.data.entity == staffEntityValue());
-      allow create: if canReadPayroll() && hasValidId(docId) && staffCanReadDoc(incoming()) &&
+      allow get: if employeeAccessAllowed(resource == null ? {} : resource.data, resource != null, false);
+      allow list: if employeeListAllowed();
+      allow create: if employeeAccessAllowed(incoming(), true, false) && hasValidId(docId) &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('fullName', 200) &&
         isValidNonNegNumber('baseSalary');
-      allow update: if canReadPayroll() && hasValidId(docId) && idUnchanged() &&
-        staffCanReadDoc(existing()) && entityUnchanged() &&
+      allow update: if employeeAccessAllowed(existing(), true, true) && hasValidId(docId) && idUnchanged() &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('fullName', 200) &&
         isValidNonNegNumber('baseSalary');
@@ -1785,21 +2298,22 @@ service cloud.firestore {
     }
 
     // Collection: erp_inventory
+    // WRITE now also checks the live UID/email-linked profile, not an Auth department
+    // claim that can be stale after department transfer or access revocation.
     match /erp_inventory/{docId} {
-      allow get: if mayRead() && (resource == null || staffCanReadDoc(resource.data));
-      allow list: if isCrossEntityReader() || (mayRead() && resource.data.entity == staffEntityValue());
-      allow create: if canWriteInventory() && hasValidId(docId) && staffCanReadDoc(incoming()) &&
+      allow get: if resource == null ? subsystemCanRead('09_KHO_TRUY_XUAT') : subsystemCanReadDoc(resource.data, '09_KHO_TRUY_XUAT');
+      allow list: if subsystemCanReadDoc(resource.data, '09_KHO_TRUY_XUAT');
+      allow create: if inventoryWriteAllowed(incoming(), false) && hasValidId(docId) &&
         isValidBoundedString('sku', 64) &&
         isValidBoundedString('name', 300) &&
         isValidNonNegNumber('stockQty') &&
         isValidNonNegNumber('unitPrice');
-      allow update: if canWriteInventory() && hasValidId(docId) && idUnchanged() &&
-        staffCanReadDoc(existing()) && entityUnchanged() &&
+      allow update: if inventoryWriteAllowed(existing(), true) && hasValidId(docId) && idUnchanged() &&
         isValidBoundedString('sku', 64) &&
         isValidBoundedString('name', 300) &&
         isValidNonNegNumber('stockQty') &&
         isValidNonNegNumber('unitPrice');
-      allow delete: if isAdmin();
+      allow delete: if subsystemCanonicalAdmin();
     }
 
     // Collection: erp_warranty_tickets
@@ -1820,24 +2334,17 @@ service cloud.firestore {
     }
 
     // Collection: erp_finance_entries
+    // One scoped actor read for both update roles. Previously the token-only
+    // department/financeDuty path could UPDATE and switch the entry's legal entity.
     match /erp_finance_entries/{docId} {
-      allow get: if mayRead() && (resource == null || staffCanReadDoc(resource.data));
-      allow list: if isCrossEntityReader() || (mayRead() && resource.data.entity == staffEntityValue());
-      allow create: if canWriteFinanceLedger() && hasValidId(docId) && staffCanReadDoc(incoming()) &&
+      allow get: if resource == null ? subsystemCanRead('15_TAI_CHINH') : subsystemCanReadDoc(resource.data, '15_TAI_CHINH');
+      allow list: if subsystemCanReadDoc(resource.data, '15_TAI_CHINH');
+      allow create: if financeLedgerCreateAllowed(incoming()) && hasValidId(docId) &&
         isValidBoundedString('entryCode', 64) &&
-        isValidNonNegNumber('amount') &&
-        (!('status' in incoming()) || incoming().status == 'PENDING' ||
-          ((incoming().status == 'APPROVED' || incoming().status == 'PAID') && canConfirmCash()) ||
-          (incoming().status == 'REJECTED' && canConfirmCash() && rejectReasonOk()));
-      allow update: if isFinanceDept() && hasValidId(docId) && idUnchanged() &&
-        isValidNonNegNumber('amount') &&
-        incoming().get('amount', 0) == existing().get('amount', 0) &&
-        incoming().get('status', '') == existing().get('status', '');
-      allow update: if canConfirmCash() && hasValidId(docId) && idUnchanged() &&
-        isValidNonNegNumber('amount') &&
-        (isAdmin() || incoming().get('amount', 0) == existing().get('amount', 0)) &&
-        rejectReasonOk();
-      allow delete: if isAdmin();
+        isValidNonNegNumber('amount');
+      allow update: if financeLedgerUpdateAllowed(existing()) && hasValidId(docId) && idUnchanged() &&
+        isValidNonNegNumber('amount');
+      allow delete: if subsystemCanonicalAdmin();
     }
 
     // Collection: erp_approvals (staff submit; only approvers change the decision)
@@ -1846,27 +2353,29 @@ service cloud.firestore {
     match /erp_approvals/{docId} {
       allow get: if mayRead() && (resource == null ||
         isApprovalParty(resource.data) ||
-        (approvalQueueReader() && (isCrossEntityReader() || sameLegalEntity(resource.data))));
+        (approvalQueueReader() && (isCrossEntityReader() || sameLegalEntity(resource.data))) ||
+        resource.data.get('approverUids', []).hasAny([request.auth.uid]));
       allow list: if mayRead() && (
         resource.data.requesterUid == request.auth.uid ||
         (hasLinkedProfile() && resource.data.requesterUid == linkedProfileId()) ||
-        (approvalQueueReader() && (isCrossEntityReader() || resource.data.entity == staffEntityValue()))
+        (approvalQueueReader() && (isCrossEntityReader() || resource.data.entity == staffEntityValue())) ||
+        resource.data.get('approverUids', []).hasAny([request.auth.uid])
       );
-      allow create: if !isSalesKind(incoming()) && isInternalStaff() && hasValidId(docId) &&
+      allow create: if docApprovalCreateOk(docId) && !isSalesKind(incoming()) && isInternalStaff() && hasValidId(docId) &&
         isValidBoundedString('title', 300) &&
         incoming().status == 'Chờ phê duyệt';
-      allow create: if isSalesKind(incoming()) &&
+      allow create: if docApprovalCreateOk(docId) && isSalesKind(incoming()) &&
         incoming().status == 'Chờ phê duyệt' &&
         salesCreateFieldsOk(docId) &&
         migSalesCreateOk();
-      allow update: if !isSalesKind(existing()) && isInternalStaff() && hasValidId(docId) && idUnchanged() &&
+      allow update: if docApprovalUpdateOk(docId) && !isSalesKind(existing()) && isInternalStaff() && hasValidId(docId) && idUnchanged() &&
         isValidBoundedString('title', 300) &&
         isValidBoundedString('status', 64) &&
         isValidBoundedString('brief', 2000) &&
         approvalDecisionOk() &&
         approvalClosedLocked();
       // Chốt duyệt: không đọc ngưỡng. Ban TGĐ được xét ngay trên hồ sơ vừa nạp.
-      allow update: if isSalesKind(existing()) &&
+      allow update: if docApprovalUpdateOk(docId) && isSalesKind(existing()) &&
         incoming().status != 'Chờ phê duyệt' &&
         hasValidId(docId) && idUnchanged() &&
         isValidBoundedString('title', 300) &&
@@ -1876,7 +2385,7 @@ service cloud.firestore {
         incoming().get('entity', '') == existing().get('entity', '') &&
         salesApprovalMutationOk();
       // Người trình sửa phiếu đang chờ hoặc trình lại. Mới đọc một tài liệu ngưỡng.
-      allow update: if isSalesKind(existing()) &&
+      allow update: if docApprovalUpdateOk(docId) && isSalesKind(existing()) &&
         incoming().status == 'Chờ phê duyệt' &&
         hasValidId(docId) && idUnchanged() &&
         isValidBoundedString('title', 300) &&
@@ -1885,7 +2394,7 @@ service cloud.firestore {
         salesAmountOk() &&
         incoming().get('entity', '') == existing().get('entity', '') &&
         salesApprovalPartyOk();
-      allow delete: if isAdmin();
+      allow delete: if !docId.matches('^apr-doc-.*') && !isDocApprovalData(existing()) && subsystemCanonicalAdmin();
     }
 
     // Ngưỡng duyệt theo pháp nhân. Chỉ Ban TGĐ và quản trị được ghi.
@@ -1895,26 +2404,73 @@ service cloud.firestore {
         (docId == 'sales-approval-MSG' && incoming().entity == 'MSG');
     }
 
+    function docControlIdOk(docId) {
+      return (docId == 'doc-control-MIG' && incoming().entity == 'MIG') ||
+        (docId == 'doc-control-MVN' && incoming().entity == 'MVN') ||
+        (docId == 'doc-control-MSG' && incoming().entity == 'MSG');
+    }
+
+    function docControlShapeOk() {
+      return incoming().kind == 'DOC_CONTROL' &&
+        incoming().trialApproverMode in ['SAME', 'DEPT_HEAD_ONLY', 'NONE'] &&
+        incoming().revScheme in ['ALPHA', 'NUMERIC'] &&
+        incoming().reviewIntervalMonths is int &&
+        incoming().reviewIntervalMonths >= 1 &&
+        incoming().reviewIntervalMonths <= 36 &&
+        incoming().controllerProfileIds is list &&
+        incoming().controllerProfileIds.size() <= 20 &&
+        incoming().authorDepartments is map &&
+        incoming().authorDepartments.size() <= 20 &&
+        incoming().approverProfileIds is map &&
+        incoming().approverProfileIds.size() <= 20 &&
+        incoming().approverDeptHeads is map &&
+        incoming().approverDeptHeads.size() <= 20 &&
+        incoming().ownerAliases is map &&
+        incoming().ownerAliases.size() <= 10 &&
+        incoming().roles is map &&
+        incoming().roles.size() <= 40 &&
+        incoming().defaultFileReaders is map &&
+        incoming().defaultFileReaders.size() <= 20 &&
+        incoming().ownerEntityNote is string &&
+        incoming().ownerEntityNote.size() <= 2000 &&
+        incoming().keys().size() <= 80;
+    }
+
+    function docControlSettingsCreateOk(docId) {
+      return docControlIdOk(docId) && docControlShapeOk();
+    }
+
+    function docControlSettingsUpdateOk(docId) {
+      return docControlIdOk(docId) &&
+        docControlShapeOk() &&
+        existing().get('kind', '') == 'DOC_CONTROL' &&
+        incoming().entity == existing().entity;
+    }
+
     match /erp_settings/{docId} {
       allow get: if mayRead() && (resource == null || staffCanReadDoc(resource.data));
       allow list: if isCrossEntityReader() || (mayRead() && resource.data.entity == staffEntityValue());
-      allow create: if isBoardWriter() && hasValidId(docId) &&
-        salesSettingsIdOk(docId) &&
-        staffCanReadDoc(incoming()) &&
-        incoming().kind == 'SALES_APPROVAL' &&
-        isValidNonNegNumber('amountThresholdVnd') &&
-        incoming().slaWorkingDays is int &&
-        incoming().slaWorkingDays >= 1 &&
-        incoming().slaWorkingDays <= 30;
-      allow update: if isBoardWriter() && hasValidId(docId) && idUnchanged() &&
-        salesSettingsIdOk(docId) &&
-        staffCanReadDoc(existing()) &&
-        entityUnchanged() &&
-        incoming().kind == 'SALES_APPROVAL' &&
-        isValidNonNegNumber('amountThresholdVnd') &&
-        incoming().slaWorkingDays is int &&
-        incoming().slaWorkingDays >= 1 &&
-        incoming().slaWorkingDays <= 30;
+      allow create: if isBoardWriter() && hasValidId(docId) && (
+        (salesSettingsIdOk(docId) &&
+          staffCanReadDoc(incoming()) &&
+          incoming().kind == 'SALES_APPROVAL' &&
+          isValidNonNegNumber('amountThresholdVnd') &&
+          incoming().slaWorkingDays is int &&
+          incoming().slaWorkingDays >= 1 &&
+          incoming().slaWorkingDays <= 30) ||
+        docControlSettingsCreateOk(docId)
+      );
+      allow update: if isBoardWriter() && hasValidId(docId) && idUnchanged() && (
+        (salesSettingsIdOk(docId) &&
+          staffCanReadDoc(existing()) &&
+          entityUnchanged() &&
+          incoming().kind == 'SALES_APPROVAL' &&
+          isValidNonNegNumber('amountThresholdVnd') &&
+          incoming().slaWorkingDays is int &&
+          incoming().slaWorkingDays >= 1 &&
+          incoming().slaWorkingDays <= 30) ||
+        docControlSettingsUpdateOk(docId)
+      );
       allow delete: if isAdmin();
     }
 
@@ -2095,7 +2651,7 @@ service cloud.firestore {
     function actorActive(data) {
       return data.get('accountKind', '') != 'CUSTOMER' &&
         data.get('role', '') != '' &&
-        data.get('status', 'ACTIVE') == 'ACTIVE';
+        data.get('status', 'ACTIVE') == 'ACTIVE' && data.get('authPasswordResetRequired', false) != true;
     }
 
     function actorDept(data) {
@@ -2730,6 +3286,299 @@ service cloud.firestore {
       allow create: if pnlCreateOk(docId);
       allow update: if pnlUpdateOk(docId);
       allow delete: if orderIsTokenAdmin();
+    }
+
+    // Kiểm soát tài liệu kỹ thuật. Không gọi isInternalStaff() hay hasLinkedProfile().
+    // docActor() = orderActor(): exists+get uid (2) hoặc exists uid trượt + get email + get usr (3). Tối đa 3.
+    // Claim locked hoặc hồ sơ không ACTIVE thì dừng. Token admin chỉ khi hồ sơ trống hoặc hồ sơ ACTIVE và SUPREME_ADMIN.
+    // Đếm exists/get thực chạy. Trần của khối này: 7.
+    // Sổ get/list: hồ sơ ≤3, không đọc cài đặt, không đọc sổ. Tối đa 3.
+    // Sổ update (thư ký): hồ sơ ≤3 + get cài đặt (1). Ban TGĐ không đọc cài đặt. Tối đa 4.
+    // Phiên bản get/list: hồ sơ ≤3. Tối đa 3.
+    // Phiên bản create: hồ sơ ≤3 + get cài đặt (1, bỏ qua nếu Ban TGĐ) + get sổ (1, thiếu sổ thì từ chối). Tối đa 5.
+    // Sửa nháp / thêm tệp: hồ sơ ≤3 + get cài đặt chỉ khi người gọi không phải người lập. Tối đa 4.
+    // Xóa phiên bản: hồ sơ ≤3 + get cài đặt (1) khi không phải quản trị. Tối đa 4.
+    // Ghi cài đặt doc-control: isBoardWriter ≤5, không đọc thêm. Tối đa 5.
+    // Phiếu duyệt tài liệu: hasAny trên approverUids, 0 lượt đọc mới. Trần phiếu duyệt cũ không đổi.
+    function docActor() {
+      return orderActor();
+    }
+
+    // Technical documents are MIG data even though Firebase Auth is shared.
+    // Match a persisted staff profile's *current* email to the verified Auth email.
+    // Never trust a foreign admin token with no MIG profile. Local comparisons only.
+    function docEmailMatches(data) {
+      return authEmail() is string &&
+        data.get('email', '') is string &&
+        data.get('email', '').lower() == normalizedAuthEmail();
+    }
+
+    function docAdmin(data) {
+      let tokenAdmin = request.auth.token.get('admin', false) == true ||
+        request.auth.token.get('role', '') == 'SUPREME_ADMIN';
+      return tokenAdmin && actorActive(data) &&
+        data.get('id', '') == request.auth.uid &&
+        data.get('role', '') == 'SUPREME_ADMIN' &&
+        docEmailMatches(data);
+    }
+
+    function docStaffOk(data) {
+      return isSignedIn() &&
+        request.auth.token.get('passwordResetRequired', false) != true &&
+        data.get('authPasswordResetRequired', false) != true &&
+        request.auth.token.get('locked', false) != true &&
+        emailIsVerified() &&
+        docEmailMatches(data) &&
+        actorActive(data);
+    }
+
+    function docEntitySees(data, record) {
+      return docAdmin(data) || actorBroad(data) || data.get('entity', '') == record.entity;
+    }
+
+    function docSettings(entity) {
+      return get(/databases/$(database)/documents/erp_settings/$('doc-control-' + entity)).data;
+    }
+
+    function docRegister(docId) {
+      return get(/databases/$(database)/documents/erp_doc_register/$(docId)).data;
+    }
+
+    function docListed(data, ids) {
+      return ids.hasAny([data.get('id', ''), request.auth.uid]);
+    }
+
+    function docRegisterReadOk() {
+      let actor = docActor();
+      return docStaffOk(actor) && (resource == null || docEntitySees(actor, resource.data));
+    }
+
+    function docRegisterListOk() {
+      let actor = docActor();
+      return docStaffOk(actor) && (
+        docAdmin(actor) || actorBroad(actor) || resource.data.entity == actor.get('entity', '')
+      );
+    }
+
+    function docCodeOk(code) {
+      return code is string && code.matches('^[A-Z]{2,3}-[0-9]{2}[A-Z]?$');
+    }
+
+    function docRegisterIdOk(docId) {
+      return docId.matches('^doc-(mig|mvn|msg)-[a-z0-9-]{2,40}$') &&
+        incoming().entity in ['MIG', 'MVN', 'MSG'] &&
+        docCodeOk(incoming().code) &&
+        docId == 'doc-' + incoming().entity.lower() + '-' + incoming().code.lower();
+    }
+
+    function docRevIdOk(docId, revId) {
+      return revId.matches('^doc-(mig|mvn|msg)-[a-z0-9-]{2,40}-r-[a-z0-9.]{1,12}$') &&
+        revId.matches('^' + docId + '-r-[a-z0-9.]{1,12}$');
+    }
+
+    function docLinksOk() {
+      let data = incoming();
+      return data.links is map && data.links.size() <= 6 &&
+        data.links.keys().hasOnly(['productCodes', 'modelCodes', 'pcbRevs', 'contractIds', 'planIds', 'lotIds']) &&
+        data.links.get('productCodes', []).size() <= 20 &&
+        data.links.get('modelCodes', []).size() <= 20 &&
+        data.links.get('pcbRevs', []).size() <= 20 &&
+        data.links.get('contractIds', []).size() <= 20 &&
+        data.links.get('planIds', []).size() <= 20 &&
+        data.links.get('lotIds', []).size() <= 20;
+    }
+
+    function docRegisterCreateOk(docId) {
+      let actor = docActor();
+      let privileged = docAdmin(actor) || actorBoard(actor);
+      let allowed = privileged || docListed(actor, docSettings(incoming().entity).get('controllerProfileIds', []));
+      return docStaffOk(actor) && allowed &&
+        hasValidId(docId) &&
+        docRegisterIdOk(docId) &&
+        docEntitySees(actor, incoming()) &&
+        incoming().currentStatus == 'NO_REVISION' &&
+        incoming().currentRevisionId == '' &&
+        incoming().currentRevLabel == '' &&
+        incoming().get('nextReviewAt', '') == '' &&
+        incoming().archived == false &&
+        incoming().folderGroup is string &&
+        incoming().folderGroup.matches('^[0-9]{2}$') &&
+        incoming().lifecycleClass in ['CONTROLLED', 'RECORD', 'LIVING', 'REPORT'] &&
+        incoming().title is string && incoming().title.size() > 0 && incoming().title.size() <= 300 &&
+        incoming().docType is string && incoming().docType.size() <= 80 &&
+        incoming().purpose is string && incoming().purpose.size() <= 4000 &&
+        incoming().requiredContent is string && incoming().requiredContent.size() <= 4000 &&
+        incoming().controlNotes is string && incoming().controlNotes.size() <= 4000 &&
+        incoming().raci is map && incoming().raci.size() <= 30 &&
+        incoming().inputCodes is list && incoming().inputCodes.size() <= 30 &&
+        incoming().fileReaderDepartments is list && incoming().fileReaderDepartments.size() <= 10 &&
+        incoming().linkKeys is list && incoming().linkKeys.size() <= 40 &&
+        incoming().proposed is bool &&
+        incoming().originalOwnerKey in ['', 'PHONG', 'GIANG'] &&
+        incoming().updatedByUid == request.auth.uid &&
+        (!('revScheme' in incoming()) || incoming().revScheme in ['ALPHA', 'NUMERIC']) &&
+        (!('seedVersion' in incoming()) || (incoming().seedVersion is int && incoming().seedVersion >= 0 && incoming().seedVersion <= 1000)) &&
+        incoming().keys().size() <= 40 &&
+        !incoming().keys().hasAny(['status', 'approvalState', 'files', 'history']);
+    }
+
+    function docRegisterUpdateOk(docId) {
+      let actor = docActor();
+      let privileged = docAdmin(actor) || actorBoard(actor);
+      let allowed = privileged || docListed(actor, docSettings(existing().entity).get('controllerProfileIds', []));
+      return docStaffOk(actor) && allowed &&
+        hasValidId(docId) && idUnchanged() &&
+        docEntitySees(actor, existing()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'docType', 'purpose', 'requiredContent', 'controlNotes', 'formatHint', 'cycleHint',
+          'scope', 'raci', 'inputCodes', 'fileReaderDepartments', 'linkKeys', 'revScheme', 'updatedAt', 'updatedByUid'
+        ]) &&
+        incoming().code == existing().code &&
+        incoming().entity == existing().entity &&
+        incoming().folderCode == existing().folderCode &&
+        incoming().folderGroup == existing().folderGroup &&
+        incoming().currentStatus == existing().currentStatus &&
+        incoming().get('currentRevisionId', '') == existing().get('currentRevisionId', '') &&
+        incoming().get('currentRevLabel', '') == existing().get('currentRevLabel', '') &&
+        incoming().get('nextReviewAt', '') == existing().get('nextReviewAt', '') &&
+        incoming().get('archived', false) == existing().get('archived', false) &&
+        incoming().updatedByUid == request.auth.uid &&
+        incoming().title is string && incoming().title.size() > 0 && incoming().title.size() <= 300 &&
+        incoming().fileReaderDepartments is list && incoming().fileReaderDepartments.size() <= 10 &&
+        incoming().linkKeys is list && incoming().linkKeys.size() <= 40 &&
+        incoming().inputCodes is list && incoming().inputCodes.size() <= 30 &&
+        (!('revScheme' in incoming()) || incoming().revScheme in ['ALPHA', 'NUMERIC']);
+    }
+
+    function docRegisterDeleteOk() {
+      let actor = docActor();
+      return docStaffOk(actor) && docAdmin(actor);
+    }
+
+    function docNewFileOk(revId, file) {
+      return file.storagePath is string &&
+        file.storagePath.matches('^mig-docs/' + existing().entity + '/' + existing().docId + '/' + revId + '/' + request.auth.uid + '/.+$') &&
+        file.size is int && file.size > 0 && file.size < 104857600 &&
+        file.contentType is string && file.contentType.size() > 0 && file.contentType.size() <= 160 &&
+        file.name is string && file.name.size() > 0 && file.name.size() <= 200 &&
+        file.uploaderUid == request.auth.uid &&
+        file.uploadedAt is string && file.uploadedAt.size() <= 40 &&
+        (!('sha256Client' in file) || (file.sha256Client is string && file.sha256Client.size() <= 64));
+    }
+
+    function docFilesChangeOk(revId) {
+      let before = existing().get('files', []);
+      let after = incoming().get('files', []);
+      return !incoming().diff(existing()).affectedKeys().hasAny(['files']) || (
+        before is list && after is list && after.size() <= 20 && (
+          after.size() < before.size() ||
+          (after.size() == before.size() && after == before) ||
+          (after.size() == before.size() + 1 && docNewFileOk(revId, after[after.size() - 1]))
+        )
+      );
+    }
+
+    function docRevisionCreateOk(revId) {
+      let data = incoming();
+      let actor = docActor();
+      let privileged = docAdmin(actor) || actorBoard(actor);
+      let register = docRegister(data.docId);
+      let settings = privileged ? {} : docSettings(data.entity);
+      let allowed = privileged ||
+        settings.get('authorDepartments', {}).get(data.folderGroup, []).hasAny([actor.get('departmentCode', '')]) ||
+        docListed(actor, settings.get('controllerProfileIds', []));
+      return docStaffOk(actor) && allowed &&
+        hasValidId(revId) &&
+        data.docId is string &&
+        docRevIdOk(data.docId, revId) &&
+        register.entity == data.entity &&
+        register.get('archived', false) != true &&
+        data.code == register.code &&
+        data.folderGroup == register.folderGroup &&
+        data.entity in ['MIG', 'MVN', 'MSG'] &&
+        docEntitySees(actor, data) &&
+        data.status == 'DRAFT' &&
+        data.approvalState == 'NONE' &&
+        data.get('targetStatus', '') == '' &&
+        data.get('approvalId', '') == '' &&
+        data.files is list && data.files.size() == 0 &&
+        data.authorUid == request.auth.uid &&
+        data.updatedByUid == request.auth.uid &&
+        historyOnCreate() &&
+        data.label is string && data.label.size() >= 1 && data.label.size() <= 12 &&
+        data.changeSummary is string && data.changeSummary.size() >= 1 && data.changeSummary.size() <= 2000 &&
+        data.get('ecnId', '') is string && data.get('ecnId', '').size() <= 128 &&
+        data.get('effectiveFrom', '') is string && data.get('effectiveFrom', '').size() <= 10 &&
+        data.get('trialScope', '') is string && data.get('trialScope', '').size() <= 500 &&
+        data.get('externalRef', '') is string && data.get('externalRef', '').size() <= 500 &&
+        data.get('submittedAt', '') == '' &&
+        data.get('decidedAt', '') == '' &&
+        data.get('releasedAt', '') == '' &&
+        data.get('obsoletedAt', '') == '' &&
+        data.get('rejectReason', '') == '' &&
+        docLinksOk() &&
+        data.linkKeys is list && data.linkKeys.size() <= 60 &&
+        data.authorName is string && data.authorName.size() <= 200 &&
+        data.keys().size() <= 40;
+    }
+
+    function docRevisionUpdateOk(revId) {
+      let actor = docActor();
+      let author = existing().authorUid == request.auth.uid;
+      let privileged = docAdmin(actor) || actorBoard(actor);
+      let allowed = author || privileged || docListed(actor, docSettings(existing().entity).get('controllerProfileIds', []));
+      return docStaffOk(actor) && allowed &&
+        hasValidId(revId) && idUnchanged() &&
+        existing().status == 'DRAFT' &&
+        existing().approvalState in ['NONE', 'REJECTED'] &&
+        incoming().status == existing().status &&
+        incoming().approvalState == existing().approvalState &&
+        incoming().authorUid == existing().authorUid &&
+        incoming().entity == existing().entity &&
+        incoming().docId == existing().docId &&
+        incoming().code == existing().code &&
+        incoming().folderGroup == existing().folderGroup &&
+        incoming().label == existing().label &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'changeSummary', 'ecnId', 'effectiveFrom', 'trialScope', 'links', 'linkKeys', 'files',
+          'externalRef', 'updatedAt', 'updatedByUid'
+        ]) &&
+        incoming().updatedByUid == request.auth.uid &&
+        incoming().changeSummary is string && incoming().changeSummary.size() >= 1 && incoming().changeSummary.size() <= 2000 &&
+        incoming().get('ecnId', '') is string && incoming().get('ecnId', '').size() <= 128 &&
+        incoming().get('effectiveFrom', '') is string && incoming().get('effectiveFrom', '').size() <= 10 &&
+        incoming().get('trialScope', '') is string && incoming().get('trialScope', '').size() <= 500 &&
+        incoming().get('externalRef', '') is string && incoming().get('externalRef', '').size() <= 500 &&
+        docLinksOk() &&
+        incoming().linkKeys is list && incoming().linkKeys.size() <= 60 &&
+        docFilesChangeOk(revId);
+    }
+
+    function docRevisionDeleteOk() {
+      let actor = docActor();
+      let privileged = docAdmin(actor) || actorBoard(actor);
+      let author = existing().authorUid == request.auth.uid;
+      let draftOk = existing().status == 'DRAFT' &&
+        existing().get('files', []).size() == 0 &&
+        existing().approvalState != 'PENDING';
+      let allowed = privileged || ((author || docListed(actor, docSettings(existing().entity).get('controllerProfileIds', []))) && draftOk);
+      return docStaffOk(actor) && allowed;
+    }
+
+    match /erp_doc_register/{docId} {
+      allow get: if docRegisterReadOk();
+      allow list: if docRegisterListOk();
+      allow create: if docRegisterCreateOk(docId);
+      allow update: if docRegisterUpdateOk(docId);
+      allow delete: if docRegisterDeleteOk();
+    }
+
+    match /erp_doc_revisions/{docId} {
+      allow get: if docRegisterReadOk();
+      allow list: if docRegisterListOk();
+      allow create: if docRevisionCreateOk(docId);
+      allow update: if docRevisionUpdateOk(docId);
+      allow delete: if docRevisionDeleteOk();
     }
 
     // Góp ý & Hỗ trợ. Vendor = claim support/SUPPORT, admin, hoặc hai tài khoản vận hành.

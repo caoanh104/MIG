@@ -1,0 +1,60 @@
+name: MIG Gap3 permission baseline (expected red until fixed)
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  gap3:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.4'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install reproducibly
+        run: |
+          bun install --frozen-lockfile
+          npm --prefix functions ci
+      - name: Check code and build
+        run: |
+          bun run lint
+          bun run build
+          npm --prefix functions run build
+      - name: Run existing tests (control group)
+        shell: bash
+        run: |
+          set -o pipefail
+          bun run test:rules 2>&1 | tee qa-existing-tests.log
+        env:
+          CI: 'true'
+      - name: Test server-side permissions by subsystem (negative/positive)
+        if: always()
+        shell: bash
+        run: |
+          set -o pipefail
+          bunx firebase emulators:exec --only firestore --project demo-mig-rules "bunx tsx docs/qa/tests/mig-gap3-subsystem-access.test.ts" 2>&1 | tee qa-gap3-tests.log
+        env:
+          CI: 'true'
+      - name: Upload reproducible evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mig-gap3-baseline-qa
+          path: |
+            qa-existing-tests.log
+            qa-gap3-tests.log
+            qa-test-results/*.json
+          if-no-files-found: warn

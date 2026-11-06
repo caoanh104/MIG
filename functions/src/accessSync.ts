@@ -28,6 +28,11 @@ export const GRANT_CLAIM_KEYS = [
   'migOrderReadCollection',
   'migOrderReadExp',
   'migOrderEntity',
+  // GĐ1 document files (10-minute Auth grants) must be revoked on lock/demote.
+  'migDocUp',
+  'migDocUpExp',
+  'migDocRd',
+  'migDocRdExp',
 ] as const;
 
 export interface AccessProfile {
@@ -82,6 +87,13 @@ export function planForLiveProfile(before: AccessProfile | null, current: Access
     const locked = current.status === 'LOCKED' || current.status === 'DELETED';
     return { action: 'lock', disable: locked, setLockedClaim: locked };
   }
+  // The ONLY authorization to re-enable a disabled Auth account is an
+  // explicit state transition of this MIG profile from inactive to active.
+  // An unrelated ACTIVE profile edit, promotion or demotion must not turn on
+  // a previously disabled user in a Firebase Auth project shared by apps.
+  if (before && isInactiveStatus(before.status)) {
+    return { action: 'unlock', stripPrivileges: accessLowered(before, current) };
+  }
   if (before && accessLowered(before, current)) return { action: 'demote' };
   return { action: 'sync' };
 }
@@ -112,6 +124,18 @@ export function accessLowered(before: AccessProfile, after: AccessProfile): bool
   }
   if (before.entity !== after.entity && entityRank(after.entity) <= entityRank(before.entity)) return true;
   return false;
+}
+
+/**
+ * Auth disabled is a separate live security control. Never overwrite it for
+ * ordinary profile sync/demotion, including after a manual security freeze.
+ * LOCKED/DELETED must disable; only an explicit inactive->active transition
+ * can re-enable. All other states preserve the current Auth disabled flag.
+ */
+export function desiredAuthDisabled(plan: AccessSyncPlan, currentlyDisabled: boolean): boolean {
+  if (plan.action === 'lock' && plan.disable) return true;
+  if (plan.action === 'unlock') return false;
+  return currentlyDisabled;
 }
 
 export function planAccessSync(before: AccessProfile | null, after: AccessProfile | null): AccessSyncPlan {

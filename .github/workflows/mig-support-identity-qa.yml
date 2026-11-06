@@ -1,0 +1,46 @@
+name: MIG Support Operator Identity QA (isolated draft)
+
+on:
+  push:
+    branches:
+      - chatgpt/support-operator-identity-qa-20261106
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  support-boundary:
+    name: Synthetic + Firebase Emulator regression (demo only)
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.4'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Frozen dependencies and Functions
+        run: |
+          bun install --frozen-lockfile
+          npm --prefix functions ci
+      - name: Frontend TypeScript + build and Functions compile
+        run: |
+          bun run lint
+          bun run build
+          npm --prefix functions run build
+      - name: Independent support-operator identity tests
+        run: bunx tsx functions/src/supportGrant.identity.test.ts
+      - name: Firestore/Storage + Auth/Functions Emulator regression
+        env:
+          CI: 'true'
+          GCLOUD_PROJECT: demo-mig-rules
+        run: |
+          bun run test:rules
+          bun run test:grant

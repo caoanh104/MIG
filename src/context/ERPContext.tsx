@@ -72,6 +72,7 @@ import { resolveSignedInStaffProfile } from '../lib/staffSession';
 import { generateAutoSignatureDataUrl } from '../config/company';
 import { viewerEmailsForCustomer, viewerEmailsFromSources } from '../utils/portalAccess';
 import { buildApprovalRequest, isUnlinkedSeedApproval } from '../utils/approvals';
+import { decideDocApproval as decideDocRevisionApproval } from '../lib/docControlApi';
 import {
   auth,
   db,
@@ -570,6 +571,14 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     );
   }, [signingSecrets]);
 
+  // Dynamic module signature: subscribe again only when a department's *effective*
+  // grant list changes; using the entire deptPermissions array would loop on snapshots.
+  // This also picks up per-user custom grants without restarting unrelated listeners.
+  const activeDeptModuleSignature = JSON.stringify(
+    deptPermissions.find((p) => p.deptCode === currentUser?.departmentCode)?.allowedSubsystems ?? []
+  );
+  const activeCustomModuleSignature = JSON.stringify(currentUser?.customSubsystems ?? []);
+
   // Authenticated ERP Subscriptions: ONLY subscribe to internal collections when currentUser is authenticated
   useEffect(() => {
     if (!currentUser || currentUser.status === 'LOCKED') {
@@ -583,6 +592,10 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
 
     const isCurrentAdmin = currentUser.role === 'SUPREME_ADMIN';
+    const currentDeptModules = deptPermissions.find((p) => p.deptCode === currentUser.departmentCode)?.allowedSubsystems ?? [];
+    const rawModules = new Set([...(currentUser.customSubsystems ?? []), ...currentDeptModules]);
+    const permitted = (code: string) => isCurrentAdmin || rawModules.has(code) ||
+      (code === 'KD08' && rawModules.has('05_BAO_GIA_HOP_DONG'));
 
     const hydrateSigningSecrets = async (ids: string[]) => {
       const unique = Array.from(new Set(ids.map((id) => sanitizeDocId(id)).filter(Boolean))).slice(0, 200);
@@ -674,8 +687,8 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       syncCollection('erp_leads', INITIAL_LEADS, setLeads),
       syncCollection('erp_quotes', INITIAL_QUOTES, setQuotes),
       syncCollection('erp_contracts', INITIAL_CONTRACTS, setContracts),
-      syncCollection('erp_payments', INITIAL_PAYMENTS, setPayments),
-      syncCollection('erp_finance_entries', INITIAL_EXPENSES, setExpenses),
+      ...(permitted('KD08') ? [syncCollection('erp_payments', INITIAL_PAYMENTS, setPayments)] : []),
+      ...(permitted('15_TAI_CHINH') ? [syncCollection('erp_finance_entries', INITIAL_EXPENSES, setExpenses)] : []),
       syncCollection('erp_projects', INITIAL_TASKS, setTasks),
       syncCollection('erp_assets', INITIAL_ASSETS, setAssets),
       syncCollection('erp_login_logs', INITIAL_LOGIN_LOGS, setLoginLogs, false, true, loginLogListEquals(currentUser, auth.currentUser?.uid)),
@@ -703,6 +716,10 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       )
     ];
 
+    // Remove sensitive remnants if this session loses a module grant.
+    if (!permitted('KD08')) setPayments([]);
+    if (!permitted('15_TAI_CHINH')) setExpenses([]);
+
     if (canReadPayroll(currentUser)) {
       unsubs.push(syncCollection('erp_employees', INITIAL_EMPLOYEES, setEmployees));
     } else {
@@ -723,7 +740,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return () => {
       unsubs.forEach((u) => u());
     };
-  }, [currentUser?.id, currentUser?.status, currentUser?.entity, currentUser?.departmentCode, currentUser?.role]);
+  }, [currentUser?.id, currentUser?.status, currentUser?.entity, currentUser?.departmentCode, currentUser?.role, activeDeptModuleSignature, activeCustomModuleSignature]);
 
   // Compute RBAC permissions for currentUser
   const isSupremeAdmin = Boolean(currentUser && currentUser.role === 'SUPREME_ADMIN');
@@ -2047,6 +2064,14 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const decideApproval = async (id: string, decision: 'Đã phê duyệt' | 'Từ chối', reason?: string) => {
     const target = approvals.find((a) => a.id === id);
     if (!target) return;
+    if (target.sourceType === 'erp_doc_revisions' || target.moduleCode === '21_KIEM_SOAT_TAI_LIEU') {
+      if (!canDecideApprovalItem(currentUser, target, tokenCanConfirmCash)) {
+        throw new Error('Bạn không có quyền phê duyệt hồ sơ này, hoặc không được tự duyệt hồ sơ do mình lập.');
+      }
+      if (decision === 'Từ chối' && !reason?.trim()) throw new Error('Cần nhập lý do từ chối.');
+      await decideDocRevisionApproval(id, decision === 'Từ chối' ? 'reject' : 'approve', reason);
+      return;
+    }
     if (!canDecideApprovalItem(currentUser, target, tokenCanConfirmCash)) {
       throw new Error('Bạn không có quyền phê duyệt hồ sơ này, hoặc không được tự duyệt hồ sơ do mình lập.');
     }

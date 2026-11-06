@@ -95,6 +95,24 @@ async function main() {
 
   await testEnv.withSecurityRulesDisabled(async (ctx) => {
     const db = ctx.firestore();
+    // Canonical ACL fixtures (admin-managed real documents; never rely on menu hiding).
+    await setDoc(doc(db, 'erp_departments', 'dept-perm-kd'), {
+      id:'dept-perm-kd',code:'PHONG_KINH_DOANH',name:'Kinh doanh',
+      allowedSubsystems:['01_DIEU_HANH','KD08','05_BAO_GIA_HOP_DONG']
+    });
+    await setDoc(doc(db, 'erp_departments', 'dept-perm-tckt'), {
+      id:'dept-perm-tckt',code:'PHONG_TAI_CHINH_KE_TOAN',name:'Ke toan',
+      allowedSubsystems:['01_DIEU_HANH','15_TAI_CHINH','KD08']
+    });
+    // Verified canonical MIG administrator: a shared-project Auth admin claim
+    // without an erp_users/{uid} record must NOT be the positive control.
+    await setDoc(doc(db, 'erp_users', 'boss-1'), {
+      id: 'boss-1', fullName: 'MIG administrator',
+      email: 'owner@mig.com.vn', role: 'SUPREME_ADMIN',
+      roleCode: 'SUPREME_ADMIN', accountKind: 'STAFF',
+      departmentCode: 'BAN_TONG_GIAM_DOC',
+      entity: 'ALL', status: 'ACTIVE', customSubsystems: [],
+    });
     await setDoc(doc(db, 'erp_users', 'staff-1'), {
       id: 'staff-1',
       fullName: 'Nhan vien',
@@ -683,6 +701,9 @@ async function main() {
     if (name === 'erp_employees') {
       await expectDeny('sales cannot read payroll directory', getDoc(doc(staff, name, 'probe-1')));
       await expectAllow('finance clerk can read payroll directory', getDoc(doc(accounting, name, 'probe-1')));
+    } else if (name === 'erp_finance_entries' || name === 'erp_inventory') {
+      // A valid internal login is not, by itself, a grant to money or stock.
+      await expectDeny(`sales without module cannot read ${name}`, getDoc(doc(staff, name, 'probe-1')));
     } else {
       await expectAllow(
         `linked staff can read ${name}`,
@@ -1546,8 +1567,32 @@ async function main() {
     'chief cannot change receiptCode after it is set',
     updateDoc(doc(chief, 'erp_payments', 'legacy-pay'), { receiptCode: 'PT-OTHER' })
   );
+  // Cash confirmation must not rely on an arbitrary/stale JWT claim when
+  // there is no current ACTIVE persisted staff profile. This old positive
+  // control was intentionally revised as part of Gap3 claim hardening.
+  await expectDeny(
+    'cash Auth claim alone without persisted ACTIVE profile cannot confirm',
+    updateDoc(doc(claimedClerk, 'erp_payments', 'claim-pay'), {
+      accountingStatus: 'CONFIRMED_BY_ACCOUNTING',
+      status: 'CONFIRMED',
+      receiptCode: 'PT-CLAIM',
+    })
+  );
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), 'erp_users', 'claim-clerk'), {
+      id: 'claim-clerk',
+      fullName: 'Delegated cash control',
+      email: 'ketoan@mig.com.vn',
+      role: 'STAFF',
+      departmentCode: 'PHONG_HANH_CHINH_NHAN_SU',
+      entity: 'MIG',
+      status: 'ACTIVE',
+      canConfirmAccountingCash: true,
+      customSubsystems: [],
+    });
+  });
   await expectAllow(
-    'claim canConfirmAccountingCash still confirms cash without financeDuty',
+    'persisted cash grant permits active delegated staff without financeDuty',
     updateDoc(doc(claimedClerk, 'erp_payments', 'claim-pay'), {
       accountingStatus: 'CONFIRMED_BY_ACCOUNTING',
       status: 'CONFIRMED',
@@ -1683,12 +1728,13 @@ async function main() {
     'staff cannot clear the flag together with another field',
     updateDoc(doc(staff, 'erp_users', 'staff-1'), { mustChangePassword: false, fullName: 'Doi ten' })
   );
-  await expectAllow(
-    'staff clears only mustChangePassword',
+  await expectDeny(
+    'staff cannot clear server-owned mustChangePassword',
     updateDoc(doc(staff, 'erp_users', 'staff-1'), { mustChangePassword: false })
   );
   const cleared = await getDoc(doc(staff, 'erp_users', 'staff-1'));
-  assert.equal(cleared.data()?.mustChangePassword, false);
+  assert.equal(cleared.data()?.mustChangePassword, true);
+  await testEnv.withSecurityRulesDisabled(ctx => updateDoc(doc(ctx.firestore(), 'erp_users', 'staff-1'), { mustChangePassword: false }));
   assert.equal(cleared.data()?.fullName, 'Van giu ten');
   await expectDeny(
     'staff cannot set mustChangePassword back to true',
@@ -1699,12 +1745,12 @@ async function main() {
     'other staff cannot clear a legacy profile flag',
     updateDoc(doc(staff, 'erp_users', 'usr-dept-legacy'), { mustChangePassword: false })
   );
-  await expectAllow(
-    'legacy profile clears only mustChangePassword',
+  await expectDeny(
+    'legacy profile cannot clear server-owned mustChangePassword',
     updateDoc(doc(legacyStaff, 'erp_users', 'usr-dept-legacy'), { mustChangePassword: false })
   );
-  await expectAllow(
-    'locked staff clears only own mustChangePassword',
+  await expectDeny(
+    'locked staff cannot clear server-owned mustChangePassword',
     updateDoc(doc(lockedStaff, 'erp_users', 'locked-1'), { mustChangePassword: false })
   );
   await expectDeny(

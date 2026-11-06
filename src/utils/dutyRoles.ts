@@ -196,11 +196,16 @@ export function isSalesCoverItem(item: Pick<ERPApprovalRequest, 'kind' | 'routeT
 
 export function canDecideApprovalItem(
   user: DutyUser | null | undefined,
-  item: Pick<ERPApprovalRequest, 'sourceType' | 'moduleCode' | 'requesterUid' | 'status' | 'kind' | 'routeTo' | 'entity'>,
+  item: Pick<ERPApprovalRequest, 'sourceType' | 'moduleCode' | 'requesterUid' | 'createdByUid' | 'status' | 'kind' | 'routeTo' | 'entity' | 'approverUids'>,
   tokenCanConfirmCash?: boolean
 ): boolean {
   if (!isAccountActive(user) || !user) return false;
   if (item.requesterUid && item.requesterUid === user.id) return false;
+  if (item.sourceType === 'erp_doc_revisions' || item.moduleCode === '21_KIEM_SOAT_TAI_LIEU') {
+    if (item.createdByUid && item.createdByUid === user.id) return false;
+    const board = user.role === 'SUPREME_ADMIN' || user.departmentCode === 'BAN_TONG_GIAM_DOC';
+    return board || Boolean(user.id && (item.approverUids || []).includes(user.id));
+  }
   if (isSalesProcessKind(item.kind)) return canDecideSalesProcess(user, item);
   if (approvalNeedsChiefAccountant(item)) return canConfirmCash(user, tokenCanConfirmCash);
   if (item.sourceType === 'erp_ecn' || item.moduleCode === '07_SAN_PHAM_CAU_HINH') return canApproveEcn(user);

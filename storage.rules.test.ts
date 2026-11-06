@@ -454,6 +454,79 @@ async function main() {
     await expectDeny('anonymous cannot list the bucket', guest.ref('').listAll());
     await expectDeny('staff cannot read an unrelated object path', other.ref('profiles/avatar.png').getMetadata());
 
+    const DOC = 'doc-mig-kh-04';
+    const REV = 'doc-mig-kh-04-r-a';
+    const docPath = (fileId: string) => `mig-docs/MIG/${DOC}/${REV}/doc-user/${fileId}`;
+    const future = Date.now() + 10 * 60 * 1000;
+    const docUser = testEnv.authenticatedContext('doc-user', {
+      email: 'doc-user@mig.com.vn',
+      email_verified: true,
+      migDocUp: `MIG/${DOC}/${REV}`,
+      migDocUpExp: future,
+      migDocRd: `MIG/${DOC}/${REV}`,
+      migDocRdExp: future,
+    }).storage(BUCKET);
+    const docTypes: Array<[string, string, number]> = [
+      ['pdf', 'application/pdf', 50 * 1024 * 1024],
+      ['png', 'image/png', 20 * 1024 * 1024],
+      ['jpg', 'image/jpeg', 20 * 1024 * 1024],
+      ['jpeg', 'image/jpeg', 20 * 1024 * 1024],
+      ['webp', 'image/webp', 20 * 1024 * 1024],
+      ['xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 30 * 1024 * 1024],
+      ['docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 30 * 1024 * 1024],
+      ['zip', 'application/zip', 100 * 1024 * 1024],
+      ['csv', 'text/csv', 10 * 1024 * 1024],
+      ['step', 'model/step', 100 * 1024 * 1024],
+      ['stp', 'model/step', 100 * 1024 * 1024],
+      ['igs', 'model/iges', 100 * 1024 * 1024],
+      ['iges', 'model/iges', 100 * 1024 * 1024],
+      ['bin', 'application/octet-stream', 32 * 1024 * 1024],
+      ['hex', 'application/octet-stream', 32 * 1024 * 1024],
+    ];
+    for (const [ext, contentType, max] of docTypes) {
+      const meta = {
+        contentType,
+        customMetadata: { uploaderUid: 'doc-user', entity: 'MIG', docId: DOC, revisionId: REV },
+      };
+      await expectAllow(`doc ${ext} within limit`, docUser.ref(docPath(`docfile01.${ext}`)).put(new Uint8Array([1]), meta));
+      await expectDeny(`doc ${ext} oversize`, docUser.ref(docPath(`toobig01.${ext}`)).put(new Uint8Array(max), meta));
+    }
+    const pdfMeta = {
+      contentType: 'application/pdf',
+      customMetadata: { uploaderUid: 'doc-user', entity: 'MIG', docId: DOC, revisionId: REV },
+    };
+    await expectDeny('expired doc upload claim', testEnv.authenticatedContext('doc-expired', {
+      email: 'doc-expired@mig.com.vn', email_verified: true,
+      migDocUp: `MIG/${DOC}/${REV}`, migDocUpExp: Date.now() - 1000,
+    }).storage(BUCKET).ref(docPath('expired01.pdf')).put(new Uint8Array([1]), pdfMeta));
+    await expectDeny('claim for another revision', testEnv.authenticatedContext('doc-other-rev', {
+      email: 'doc-other-rev@mig.com.vn', email_verified: true,
+      migDocUp: `MIG/${DOC}/doc-mig-kh-04-r-b`, migDocUpExp: future,
+    }).storage(BUCKET).ref(docPath('otherrev1.pdf')).put(new Uint8Array([1]), pdfMeta));
+    await expectDeny('claim for another entity', testEnv.authenticatedContext('doc-other-entity', {
+      email: 'doc-other-entity@mig.com.vn', email_verified: true,
+      migDocUp: `MVN/${DOC}/${REV}`, migDocUpExp: future,
+    }).storage(BUCKET).ref(docPath('otherent1.pdf')).put(new Uint8Array([1]), pdfMeta));
+    await expectDeny('doc uid mismatch', testEnv.authenticatedContext('doc-other-uid', {
+      email: 'doc-other-uid@mig.com.vn', email_verified: true,
+      migDocUp: `MIG/${DOC}/${REV}`, migDocUpExp: future,
+    }).storage(BUCKET).ref(docPath('uidmismatch.pdf')).put(new Uint8Array([1]), pdfMeta));
+    await expectDeny('doc extension type mismatch', docUser.ref(docPath('mismatch1.zip')).put(new Uint8Array([1]), pdfMeta));
+    await expectDeny('doc metadata entity mismatch', docUser.ref(docPath('metaent01.pdf')).put(new Uint8Array([1]), {
+      contentType: 'application/pdf',
+      customMetadata: { uploaderUid: 'doc-user', entity: 'MVN', docId: DOC, revisionId: REV },
+    }));
+    await expectAllow('doc read grant can get', docUser.ref(docPath('docfile01.pdf')).getMetadata());
+    await expectDeny('doc get without read claim', testEnv.authenticatedContext('doc-noread', {
+      email: 'doc-noread@mig.com.vn', email_verified: true,
+      migDocUp: `MIG/${DOC}/${REV}`, migDocUpExp: future,
+    }).storage(BUCKET).ref(docPath('docfile01.pdf')).getMetadata());
+    await expectDeny('staff cannot list doc files', docUser.ref(`mig-docs/MIG/${DOC}/${REV}/doc-user`).listAll());
+    await expectAllow('admin can list doc files', testEnv.authenticatedContext('doc-admin', {
+      email: 'doc-admin@mig.com.vn', email_verified: true, admin: true,
+    }).storage(BUCKET).ref(`mig-docs/MIG/${DOC}/${REV}/doc-user`).listAll());
+    await expectDeny('doc update denied', docUser.ref(docPath('docfile01.pdf')).updateMetadata({ contentType: 'application/pdf' }));
+
     console.log('storage.rules.test.ts: passed');
   } finally {
     await testEnv.cleanup();

@@ -1136,6 +1136,8 @@ export interface ERPApprovalRequest {
   sourceType?: string;
   sourceId?: string;
   moduleCode?: string;
+  /** Người được duyệt phiên bản tài liệu. Chỉ phiếu kiểm soát tài liệu. */
+  approverUids?: string[];
   kind?: SalesApprovalKind;
   amountVnd?: number;
   orderType?: OrderType;
