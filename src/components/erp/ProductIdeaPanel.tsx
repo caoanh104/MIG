@@ -12,6 +12,7 @@ import {
   PRODUCT_IDEA_KIND,
   applyIdeaMove,
   checkIdeaMove,
+  ideaDecision,
   ideaIntakeIssue,
   ideaStageLabel,
   ideaStageOf,
@@ -298,6 +299,7 @@ const ProductIdeaPanel: React.FC<ProductIdeaPanelProps> = ({ onShowToast }) => {
           const stage = ideaStageOf(idea);
           const next = nextIdeaStage(stage);
           const missing = missingIdeaFields(idea);
+          const decision = ideaDecision(idea);
           return (
             <article key={idea.id} className="rounded-xl border border-slate-200 p-3 text-xs">
               <div className="flex flex-wrap items-start justify-between gap-2">
@@ -311,12 +313,21 @@ const ProductIdeaPanel: React.FC<ProductIdeaPanelProps> = ({ onShowToast }) => {
                     {idea.receivedAt ? ` · ${new Date(idea.receivedAt).toLocaleDateString('vi-VN')}` : ''}
                   </p>
                   {missing.length > 0 && <p className="text-[11px] font-semibold text-amber-700">Còn thiếu: {missing.join(', ')}</p>}
-                  {idea.screeningNote && !isIdeaOpen(stage) && <p className="text-[11px] text-slate-600">Kết luận sàng lọc: {idea.screeningNote}</p>}
-                  {(idea.status === 'APPROVED' || idea.status === 'REJECTED') && idea.approvedBy && (
+                  {idea.status !== 'DRAFT' && (idea.reason || idea.screeningNote) && (
+                    <p className="text-[11px] text-slate-600">
+                      {idea.reason ? `Lý do xem xét: ${idea.reason}` : ''}
+                      {idea.reason && idea.screeningNote ? ' · ' : ''}
+                      {idea.screeningNote ? `Kết luận sàng lọc: ${idea.screeningNote}` : ''}
+                    </p>
+                  )}
+                  {idea.status === 'DRAFT' && idea.stopped && idea.screeningNote && (
+                    <p className="text-[11px] text-slate-600">Kết luận sàng lọc: {idea.screeningNote}</p>
+                  )}
+                  {decision && (
                     <p className="text-[11px] font-semibold text-indigo-800">
-                      Quyết định: {idea.approvedBy}
-                      {idea.approvedAt ? ` · ${idea.approvedAt}` : ''}
-                      {idea.status === 'REJECTED' && idea.rejectReason ? ` — ${idea.rejectReason}` : ''}
+                      Quyết định: {decision.by}
+                      {decision.at ? ` · ${decision.at}` : ''}
+                      {decision.note ? ` — ${decision.note}` : ''}
                     </p>
                   )}
                   {idea.stopReason && <p className="text-[11px] font-semibold text-rose-700">Lý do dừng: {idea.stopReason}</p>}
