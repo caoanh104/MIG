@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Lightbulb, Plus } from 'lucide-react';
 import { useERP } from '../../context/ERPContext';
 import { auth, saveErpDocument, subscribeErpCollection } from '../../lib/firebase';
+import { buildApprovalRequest } from '../../utils/approvals';
 import { downloadCsv } from '../../utils/csv';
 import { isExecutiveUser, listEntityScope } from '../../utils/dutyRoles';
 import { findOrgUnitById, orgUnitOfAccount } from '../../utils/orgStructure';
@@ -9,6 +10,7 @@ import { RejectReasonDialog } from './RejectReasonDialog';
 import {
   IDEA_STAGES,
   PRODUCT_IDEA_KIND,
+  applyIdeaMove,
   checkIdeaMove,
   ideaIntakeIssue,
   ideaStageLabel,
@@ -25,7 +27,7 @@ interface ProductIdeaPanelProps {
   onShowToast: (msg: string, type?: 'success' | 'info' | 'error') => void;
 }
 
-const EMPTY = { name: '', customerProblem: '', buyerGroup: '', targetMarket: '', source: '', reason: '' };
+const EMPTY = { title: '', description: '', buyerGroup: '', targetMarket: '', source: '', reason: '' };
 const INPUT = 'rounded-lg border border-slate-300 bg-white p-2 text-xs';
 
 function entityOf(user: { entity?: string } | null): 'MIG' | 'MVN' | 'MSG' {
@@ -33,8 +35,30 @@ function entityOf(user: { entity?: string } | null): 'MIG' | 'MVN' | 'MSG' {
   return 'MIG';
 }
 
+const STATUS_TEXT: Record<string, string> = {
+  DRAFT: 'Bản nháp',
+  PENDING_APPROVAL: 'Chờ quyết định chủ trương',
+  APPROVED: 'Được duyệt (Go)',
+  REJECTED: 'Trả lại'
+};
+
+/** Gộp lịch sử đổi trạng thái và nhật ký bước làm việc theo thời gian. */
+function timeline(idea: ProductIdea): Array<{ at: string; by: string; text: string }> {
+  const status = (idea.history || []).map((e) => ({
+    at: e.at,
+    by: e.by,
+    text: `${e.from ? `${STATUS_TEXT[e.from] || e.from} → ` : ''}${STATUS_TEXT[e.to] || e.to}${e.comment ? ` — ${e.comment}` : ''}`
+  }));
+  const work = (idea.stageLog || []).map((e) => ({
+    at: e.at,
+    by: e.by,
+    text: `${ideaStageLabel(e.from)} → ${ideaStageLabel(e.to)}${e.comment ? ` — ${e.comment}` : ''}`
+  }));
+  return [...status, ...work].sort((a, b) => a.at.localeCompare(b.at));
+}
+
 const ProductIdeaPanel: React.FC<ProductIdeaPanelProps> = ({ onShowToast }) => {
-  const { currentUser, recordAuditLog } = useERP();
+  const { currentUser, approvals, upsertApproval, recordAuditLog } = useERP();
   const [ideas, setIdeas] = useState<ProductIdea[]>([]);
   const [form, setForm] = useState(EMPTY);
   const [filter, setFilter] = useState<IdeaStage | 'ALL' | 'OPEN'>('OPEN');
@@ -48,7 +72,7 @@ const ProductIdeaPanel: React.FC<ProductIdeaPanelProps> = ({ onShowToast }) => {
       ...(scope ? [{ field: 'entity', value: scope }] : []),
       { field: 'recordKind', value: PRODUCT_IDEA_KIND }
     ];
-    return subscribeErpCollection<ProductIdea>('erp_projects', setIdeas, 500, undefined, constraints);
+    return subscribeErpCollection<ProductIdea>('erp_ecn', setIdeas, 500, undefined, constraints);
   }, [currentUser]);
 
   const sorted = useMemo(
@@ -68,7 +92,7 @@ const ProductIdeaPanel: React.FC<ProductIdeaPanelProps> = ({ onShowToast }) => {
   const save = async (idea: ProductIdea, summary: string) => {
     setBusy(true);
     try {
-      await saveErpDocument('erp_projects', idea);
+      await saveErpDocument('erp_ecn', idea);
       await recordAuditLog({
         moduleCode: 'KD04',
         action: 'CAP_NHAT_Y_TUONG_SAN_PHAM',
@@ -97,46 +121,87 @@ const ProductIdeaPanel: React.FC<ProductIdeaPanelProps> = ({ onShowToast }) => {
     const idea: ProductIdea = {
       id: `idea-${stamp}`,
       code: `YT-${now.getFullYear()}-${String(stamp).slice(-6)}`,
-      name: form.name.trim(),
-      budget: 0,
       recordKind: PRODUCT_IDEA_KIND,
+      title: form.title.trim(),
+      productCode: '',
+      description: form.description.trim(),
+      status: 'DRAFT',
       entity: entityOf(currentUser),
-      customerProblem: form.customerProblem.trim(),
       buyerGroup: form.buyerGroup.trim(),
       targetMarket: form.targetMarket.trim(),
       source: form.source.trim(),
       reason: form.reason.trim(),
-      receivedBy: actor,
-      receivedByUid: uid(),
+      requestedBy: actor,
+      requestedByUid: uid(),
       receivedAt: now.toISOString(),
       ...(currentUser && orgUnitOfAccount(currentUser) ? { ownerUnitId: orgUnitOfAccount(currentUser)?.id } : {}),
       stage: 'GHI_NHAN',
       screeningNote: '',
-      nextStep: 'Sàng lọc mức độ phù hợp với MIG',
-      history: [{ at: now.toISOString(), by: actor, byUid: uid(), from: '', to: 'GHI_NHAN', comment: 'Ghi nhận ý tưởng' }],
+      history: [{ at: now.toISOString(), by: actor, byUid: uid(), from: '', to: 'DRAFT', comment: 'Ghi nhận ý tưởng' }],
+      stageLog: [],
       updatedAt: now.toISOString()
     };
     if (await save(idea, `Đã ghi nhận ý tưởng ${idea.code}.`)) setForm(EMPTY);
   };
 
-  const move = async (idea: ProductIdea, to: IdeaStage, comment = '') => {
-    const check = checkIdeaMove(idea, to, { canDecide, comment });
+  /** Các ô đang gõ trên dòng ý tưởng, để "Chuyển bước" dùng đúng dữ liệu vừa nhập chứ không phải bản đã lưu. */
+  const withEdits = (idea: ProductIdea, formEl: HTMLFormElement | null): ProductIdea => {
+    if (!formEl) return idea;
+    const data = new FormData(formEl);
+    const text = (key: string, max: number) => String(data.get(key) ?? '').trim().slice(0, max);
+    return {
+      ...idea,
+      buyerGroup: text('buyerGroup', 1000),
+      targetMarket: text('targetMarket', 1000),
+      reason: text('reason', 1000),
+      screeningNote: text('screeningNote', 2000)
+    };
+  };
+
+  const move = async (base: ProductIdea, to: IdeaStage, comment = '') => {
+    const check = checkIdeaMove(base, to, { canDecide, comment });
     if (check.ok === false) {
       onShowToast(check.reason, 'error');
       return;
     }
-    const from = ideaStageOf(idea);
-    const at = new Date().toISOString();
-    const decided = to === 'GO' || to === 'BO_SUNG' || (to === 'DUNG' && from === 'CHO_QUYET_DINH');
-    const next: ProductIdea = {
-      ...idea,
-      stage: to,
-      nextStep: isIdeaOpen(to) ? ideaStageLabel(nextIdeaStage(to) || to) : '',
-      ...(decided ? { decisionBy: actor, decisionAt: at, decisionNote: comment.trim() } : {}),
-      history: [...(idea.history || []), { at, by: actor, byUid: uid(), from, to, comment: comment.trim() }].slice(-40),
-      updatedAt: at
-    };
-    await save(next, `${idea.code}: ${ideaStageLabel(from)} → ${ideaStageLabel(to)}.`);
+    const from = ideaStageOf(base);
+    const next = applyIdeaMove(base, to, { by: actor, byUid: uid(), comment });
+    const saved = await save(next, `${base.code}: ${ideaStageLabel(from)} → ${ideaStageLabel(ideaStageOf(next))}.`);
+    if (!saved) return;
+    if (next.status === 'PENDING_APPROVAL') {
+      // Đưa vào hộp phê duyệt (phân hệ 19) để Ban Tổng Giám đốc thấy việc chờ quyết định.
+      await upsertApproval(
+        buildApprovalRequest({
+          // Mỗi lần trình là một mục mới: mục của lần trước đã đóng và bị rules khóa.
+          id: `apr-ecn-${base.id}-${next.history.length}`,
+          title: `Quyết định chủ trương ý tưởng sản phẩm ${base.code}: ${base.title}`.slice(0, 300),
+          dept: currentUser?.departmentName || 'Kinh doanh',
+          requester: actor,
+          requesterUid: uid(),
+          entity: base.entity,
+          sourceType: 'erp_ecn',
+          sourceId: base.id,
+          moduleCode: 'KD04'
+        })
+      ).catch(() => undefined);
+    } else if (base.status === 'PENDING_APPROVAL') {
+      // Vừa quyết định: đóng mục tương ứng trong hộp phê duyệt. Rules từ chối nếu người quyết định
+      // cũng là người trình; khi đó hồ sơ vẫn đã có quyết định, chỉ mục hộp thư còn treo.
+      const pending = approvals.find(
+        (a) => a.sourceType === 'erp_ecn' && a.sourceId === base.id && a.status === 'Chờ phê duyệt'
+      );
+      if (pending) {
+        await upsertApproval({
+          ...pending,
+          status: next.status === 'APPROVED' ? 'Đã phê duyệt' : 'Từ chối',
+          rejectReason: next.status === 'REJECTED' ? comment : pending.rejectReason,
+          decisionComment: comment,
+          approvedBy: actor,
+          approvedAt: new Date().toLocaleString('vi-VN'),
+          updatedAt: new Date().toISOString()
+        }).catch(() => undefined);
+      }
+    }
   };
 
   const exportCsv = () =>
@@ -144,17 +209,17 @@ const ProductIdeaPanel: React.FC<ProductIdeaPanelProps> = ({ onShowToast }) => {
       ['Mã', 'Tên/nhóm sản phẩm', 'Vấn đề khách hàng', 'Nhóm người mua', 'Thị trường', 'Nguồn đề xuất', 'Lý do xem xét', 'Ngày nhận', 'Người tiếp nhận', 'Đơn vị', 'Trạng thái', 'Bước tiếp theo', 'Kết luận sàng lọc'],
       ...sorted.map((i) => [
         i.code,
-        i.name,
-        i.customerProblem,
+        i.title,
+        i.description,
         i.buyerGroup,
         i.targetMarket,
         i.source,
         i.reason,
         i.receivedAt ? new Date(i.receivedAt).toLocaleDateString('vi-VN') : '',
-        i.receivedBy,
+        i.requestedBy,
         findOrgUnitById(i.ownerUnitId || '')?.name || '',
         ideaStageLabel(ideaStageOf(i)),
-        i.nextStep || '',
+        ideaStageLabel(nextIdeaStage(ideaStageOf(i)) || '') || '',
         i.screeningNote || ''
       ])
     ]);
@@ -165,7 +230,7 @@ const ProductIdeaPanel: React.FC<ProductIdeaPanelProps> = ({ onShowToast }) => {
       value={form[key]}
       onChange={(e) => setForm((prev) => ({ ...prev, [key]: e.target.value }))}
       placeholder={placeholder}
-      maxLength={key === 'name' ? 300 : 1000}
+      maxLength={key === 'title' ? 300 : 1000}
       className={INPUT}
     />
   );
@@ -202,8 +267,8 @@ const ProductIdeaPanel: React.FC<ProductIdeaPanelProps> = ({ onShowToast }) => {
       </div>
 
       <form onSubmit={create} className="grid grid-cols-1 gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 md:grid-cols-3">
-        {field('name', 'Tên / nhóm sản phẩm *', true)}
-        {field('customerProblem', 'Vấn đề khách hàng cần giải quyết *', true)}
+        {field('title', 'Tên / nhóm sản phẩm *', true)}
+        {field('description', 'Vấn đề khách hàng cần giải quyết *', true)}
         {field('source', 'Nguồn đề xuất (ai, từ đâu) *', true)}
         {field('buyerGroup', 'Nhóm người mua')}
         {field('targetMarket', 'Thị trường dự kiến')}
@@ -238,86 +303,89 @@ const ProductIdeaPanel: React.FC<ProductIdeaPanelProps> = ({ onShowToast }) => {
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div>
                   <span className="font-mono font-bold text-blue-700">{idea.code}</span>
-                  <span className="ml-2 font-bold text-slate-900">{idea.name}</span>
-                  <p className="text-slate-600">{idea.customerProblem}</p>
+                  <span className="ml-2 font-bold text-slate-900">{idea.title}</span>
+                  <p className="text-slate-600">{idea.description}</p>
                   <p className="mt-1 text-[11px] text-slate-500">
-                    Nguồn: {idea.source || '—'} · Người mua: {idea.buyerGroup || '—'} · Thị trường: {idea.targetMarket || '—'} · Tiếp nhận: {idea.receivedBy}
+                    Nguồn: {idea.source || '—'} · Người mua: {idea.buyerGroup || '—'} · Thị trường: {idea.targetMarket || '—'} · Tiếp nhận: {idea.requestedBy}
                     {findOrgUnitById(idea.ownerUnitId || '') ? ` (${findOrgUnitById(idea.ownerUnitId || '')?.name})` : ''}
                     {idea.receivedAt ? ` · ${new Date(idea.receivedAt).toLocaleDateString('vi-VN')}` : ''}
                   </p>
                   {missing.length > 0 && <p className="text-[11px] font-semibold text-amber-700">Còn thiếu: {missing.join(', ')}</p>}
-                  {idea.decisionBy && (
+                  {idea.screeningNote && !isIdeaOpen(stage) && <p className="text-[11px] text-slate-600">Kết luận sàng lọc: {idea.screeningNote}</p>}
+                  {(idea.status === 'APPROVED' || idea.status === 'REJECTED') && idea.approvedBy && (
                     <p className="text-[11px] font-semibold text-indigo-800">
-                      Quyết định: {idea.decisionBy}
-                      {idea.decisionNote ? ` — ${idea.decisionNote}` : ''}
+                      Quyết định: {idea.approvedBy}
+                      {idea.approvedAt ? ` · ${idea.approvedAt}` : ''}
+                      {idea.status === 'REJECTED' && idea.rejectReason ? ` — ${idea.rejectReason}` : ''}
                     </p>
                   )}
+                  {idea.stopReason && <p className="text-[11px] font-semibold text-rose-700">Lý do dừng: {idea.stopReason}</p>}
                 </div>
                 <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-700">{ideaStageLabel(stage)}</span>
               </div>
 
               {isIdeaOpen(stage) && (
                 <form
-                  className="mt-2 grid grid-cols-1 gap-2 md:grid-cols-6"
+                  className="mt-2 space-y-2"
                   onSubmit={(event) => {
                     event.preventDefault();
-                    const data = new FormData(event.currentTarget);
-                    const text = (key: string) => String(data.get(key) || '').trim();
-                    void save(
-                      {
-                        ...idea,
-                        buyerGroup: text('buyerGroup'),
-                        targetMarket: text('targetMarket'),
-                        reason: text('reason'),
-                        screeningNote: text('screeningNote'),
-                        updatedAt: new Date().toISOString()
-                      },
-                      `Đã cập nhật ${idea.code}.`
-                    );
+                    const edited = withEdits(idea, event.currentTarget);
+                    const submitter = (event.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null;
+                    if (submitter?.value === 'next' && next) void move(edited, next);
+                    else void save({ ...edited, updatedAt: new Date().toISOString() }, `Đã cập nhật ${idea.code}.`);
                   }}
                 >
-                  <input name="buyerGroup" defaultValue={idea.buyerGroup} placeholder="Nhóm người mua" maxLength={1000} className="rounded-lg border border-slate-300 p-1.5" />
-                  <input name="targetMarket" defaultValue={idea.targetMarket} placeholder="Thị trường dự kiến" maxLength={1000} className="rounded-lg border border-slate-300 p-1.5" />
-                  <input name="reason" defaultValue={idea.reason} placeholder="Lý do xem xét" maxLength={1000} className="rounded-lg border border-slate-300 p-1.5" />
-                  <input name="screeningNote" defaultValue={idea.screeningNote} placeholder="Kết luận sàng lọc: điều kiện cần đạt, dữ liệu còn thiếu" maxLength={2000} className="rounded-lg border border-slate-300 p-1.5 md:col-span-2" />
-                  <button disabled={busy} className="rounded-lg bg-slate-800 px-2 py-1 font-bold text-white disabled:opacity-60">Lưu</button>
+                  {idea.status === 'DRAFT' && (
+                    <div className="grid grid-cols-1 gap-2 md:grid-cols-5">
+                      <input name="buyerGroup" defaultValue={idea.buyerGroup} placeholder="Nhóm người mua" maxLength={1000} className="rounded-lg border border-slate-300 p-1.5" />
+                      <input name="targetMarket" defaultValue={idea.targetMarket} placeholder="Thị trường dự kiến" maxLength={1000} className="rounded-lg border border-slate-300 p-1.5" />
+                      <input name="reason" defaultValue={idea.reason} placeholder="Lý do xem xét" maxLength={1000} className="rounded-lg border border-slate-300 p-1.5" />
+                      <input name="screeningNote" defaultValue={idea.screeningNote} placeholder="Kết luận sàng lọc: điều kiện cần đạt, dữ liệu còn thiếu" maxLength={2000} className="rounded-lg border border-slate-300 p-1.5 md:col-span-2" />
+                    </div>
+                  )}
+                  <div className="flex flex-wrap gap-2">
+                    {idea.status === 'DRAFT' && (
+                      <button name="action" value="save" disabled={busy} className="rounded-lg bg-slate-800 px-2.5 py-1 font-bold text-white disabled:opacity-60">
+                        Lưu
+                      </button>
+                    )}
+                    {next && idea.status === 'DRAFT' && (
+                      <button name="action" value="next" disabled={busy} className="rounded-lg bg-blue-600 px-2.5 py-1 font-bold text-white disabled:opacity-60">
+                        Chuyển: {ideaStageLabel(next)}
+                      </button>
+                    )}
+                    {next && stage === 'BO_SUNG' && (
+                      <button type="button" disabled={busy} onClick={() => move(idea, next)} className="rounded-lg bg-blue-600 px-2.5 py-1 font-bold text-white disabled:opacity-60">
+                        Mở lại để bổ sung
+                      </button>
+                    )}
+                    {stage === 'CHO_QUYET_DINH' && canDecide && (
+                      <>
+                        <button type="button" disabled={busy} onClick={() => move(idea, 'GO')} className="rounded-lg bg-emerald-600 px-2.5 py-1 font-bold text-white disabled:opacity-60">
+                          Duyệt (Go)
+                        </button>
+                        <button type="button" disabled={busy} onClick={() => setAsk({ id: idea.id, to: 'BO_SUNG' })} className="rounded-lg bg-amber-600 px-2.5 py-1 font-bold text-white disabled:opacity-60">
+                          Yêu cầu bổ sung
+                        </button>
+                      </>
+                    )}
+                    {stage === 'CHO_QUYET_DINH' && !canDecide && (
+                      <span className="rounded bg-slate-100 px-2 py-1 text-[10px] font-semibold text-slate-500">Chờ Ban Tổng Giám đốc quyết định</span>
+                    )}
+                    {(stage !== 'CHO_QUYET_DINH' || canDecide) && (
+                      <button type="button" disabled={busy} onClick={() => setAsk({ id: idea.id, to: 'DUNG' })} className="rounded-lg bg-slate-200 px-2.5 py-1 font-semibold text-slate-700 disabled:opacity-60">
+                        Dừng
+                      </button>
+                    )}
+                  </div>
                 </form>
               )}
 
-              {isIdeaOpen(stage) && (
-                <div className="mt-2 flex flex-wrap gap-2">
-                  {next && (
-                    <button type="button" disabled={busy} onClick={() => move(idea, next)} className="rounded-lg bg-blue-600 px-2.5 py-1 font-bold text-white disabled:opacity-60">
-                      Chuyển: {ideaStageLabel(next)}
-                    </button>
-                  )}
-                  {stage === 'CHO_QUYET_DINH' && canDecide && (
-                    <>
-                      <button type="button" disabled={busy} onClick={() => move(idea, 'GO')} className="rounded-lg bg-emerald-600 px-2.5 py-1 font-bold text-white disabled:opacity-60">
-                        Duyệt (Go)
-                      </button>
-                      <button type="button" disabled={busy} onClick={() => setAsk({ id: idea.id, to: 'BO_SUNG' })} className="rounded-lg bg-amber-600 px-2.5 py-1 font-bold text-white disabled:opacity-60">
-                        Yêu cầu bổ sung
-                      </button>
-                    </>
-                  )}
-                  {stage === 'CHO_QUYET_DINH' && !canDecide && (
-                    <span className="rounded bg-slate-100 px-2 py-1 text-[10px] font-semibold text-slate-500">Chờ Ban Tổng Giám đốc quyết định</span>
-                  )}
-                  {(stage !== 'CHO_QUYET_DINH' || canDecide) && (
-                    <button type="button" disabled={busy} onClick={() => setAsk({ id: idea.id, to: 'DUNG' })} className="rounded-lg bg-slate-200 px-2.5 py-1 font-semibold text-slate-700 disabled:opacity-60">
-                      Dừng
-                    </button>
-                  )}
-                </div>
-              )}
-
-              {(idea.history || []).length > 0 && (
+              {timeline(idea).length > 0 && (
                 <ol className="mt-2 space-y-1 border-t border-slate-100 pt-2 text-[10px] text-slate-500">
-                  {(idea.history || []).map((event, index) => (
+                  {timeline(idea).map((event, index) => (
                     <li key={`${event.at}-${index}`}>
-                      {new Date(event.at).toLocaleString('vi-VN')} · {event.by}: {event.from ? ideaStageLabel(event.from) : 'Mới'} → {ideaStageLabel(event.to)}
-                      {event.comment ? ` — ${event.comment}` : ''}
+                      {new Date(event.at).toLocaleString('vi-VN')} · {event.by}: {event.text}
                     </li>
                   ))}
                 </ol>
