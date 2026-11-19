@@ -1,3 +1,4 @@
+import { isGateReviewRecord } from '../../../utils/gateReviews';
 import React, { useEffect, useMemo, useState } from 'react';
 import { DraftRestoreNotice } from '../../common/DraftRestoreNotice';
 import { useDraftAutosave } from '../../../hooks/useDraftAutosave';
@@ -72,7 +73,7 @@ export function DocRevisionForm({
   const draft = useDraftAutosave<DraftShape>(`doc-rev-${revId}`, draftValue, !editing);
 
   useEffect(() => {
-    const stopEcn = subscribeErpCollection<{ id: string; code: string; title: string }>('erp_ecn', setEcns, 100, undefined, [{ field: 'entity', value: register.entity }]);
+    const stopEcn = subscribeErpCollection<{ id: string; code: string; title: string }>('erp_ecn', (items) => setEcns(items.filter((item) => !isGateReviewRecord(item))), 100, undefined, [{ field: 'entity', value: register.entity }]);
     const stopContracts = subscribeErpCollection<{ id: string; code?: string }>('erp_contracts', setContracts, 100, undefined, [{ field: 'entity', value: register.entity }]);
     const stopPlans = subscribeErpCollection<{ id: string; code?: string; title?: string }>('erp_execution_plans', setPlans, 100, undefined, [{ field: 'entity', value: register.entity }]);
     const stopLots = subscribeErpCollection<{ id: string; lotCode?: string }>('erp_order_lots', setLots, 100, undefined, [{ field: 'entity', value: register.entity }]);
