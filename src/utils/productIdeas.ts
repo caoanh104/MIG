@@ -246,3 +246,19 @@ export function ideaStats(ideas: Array<Partial<ProductIdea>>, now = new Date()):
   }
   return stats;
 }
+
+/**
+ * Quyết định gần nhất trên hồ sơ. Quyết định từ hộp phê duyệt (phân hệ 19) chỉ ghi status, lý do và
+ * một dòng history, không ghi approvedBy/approvedAt, nên lấy người quyết định từ dòng history cuối.
+ */
+export function ideaDecision(
+  idea: Pick<ProductIdea, 'status'> & Partial<Pick<ProductIdea, 'approvedBy' | 'approvedAt' | 'rejectReason' | 'history'>>
+): { by: string; at: string; note: string } | null {
+  if (idea.status !== 'APPROVED' && idea.status !== 'REJECTED') return null;
+  const last = [...(idea.history || [])].reverse().find((e) => e.to === idea.status);
+  const by = last?.by || idea.approvedBy || '';
+  if (!by) return null;
+  const at = last?.at ? new Date(last.at).toLocaleString('vi-VN') : idea.approvedAt || '';
+  const note = idea.status === 'REJECTED' ? idea.rejectReason || last?.comment || '' : '';
+  return { by, at, note };
+}

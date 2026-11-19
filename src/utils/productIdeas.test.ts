@@ -3,6 +3,7 @@ import { isPlainEcn } from './ecnKinds';
 import {
   applyIdeaMove,
   checkIdeaMove,
+  ideaDecision,
   ideaIntakeIssue,
   ideaStageLabel,
   ideaStageOf,
@@ -126,6 +127,21 @@ assert.equal(ideaStageOf(early), 'DUNG');
 // Đang "cần bổ sung" mà quyết định dừng: không đổi status nên không thêm history.
 const dropped = applyIdeaMove(back, 'DUNG', { ...who, comment: 'Không theo nữa' });
 assert.deepEqual([dropped.status, dropped.outcome, dropped.history.length], ['REJECTED', 'DUNG', back.history.length]);
+
+// Dòng quyết định: lấy từ history nên quyết định từ hộp phê duyệt (không ghi approvedBy) vẫn hiện đủ.
+assert.equal(ideaDecision(submitted), null);
+assert.equal(ideaDecision(go)?.by, 'TGĐ');
+assert.deepEqual([ideaDecision(back)?.by, ideaDecision(back)?.note], ['TGĐ', 'Bổ sung giá thành']);
+const viaInbox = {
+  ...submitted,
+  status: 'REJECTED' as const,
+  rejectReason: 'Thiếu số liệu thị trường',
+  history: [...submitted.history, { at: '2026-11-19T03:00:00.000Z', by: 'PTGĐ 2', byUid: 'u-p2', from: 'PENDING_APPROVAL', to: 'REJECTED', comment: 'Thiếu số liệu thị trường' }]
+};
+assert.deepEqual([ideaDecision(viaInbox)?.by, ideaDecision(viaInbox)?.note], ['PTGĐ 2', 'Thiếu số liệu thị trường']);
+assert.equal(ideaStageOf(viaInbox), 'BO_SUNG');
+// Mở lại sau khi bị trả: không còn dòng quyết định treo.
+assert.equal(ideaDecision(reopened), null);
 
 const now = new Date('2026-11-19T00:00:00Z');
 const stats = ideaStats(
