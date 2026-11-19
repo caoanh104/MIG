@@ -208,6 +208,9 @@ export function canDecideApprovalItem(
   }
   if (isSalesProcessKind(item.kind)) return canDecideSalesProcess(user, item);
   if (approvalNeedsChiefAccountant(item)) return canConfirmCash(user, tokenCanConfirmCash);
+  // Biên bản chuyển giai đoạn (06) phải quyết định tại màn hình của nó: ở đó mới có Go có điều kiện,
+  // "trình Ban TGĐ" và ghi điều kiện. Hộp phê duyệt chỉ để nhìn thấy việc đang chờ.
+  if (item.sourceType === 'erp_ecn' && item.moduleCode === '06_RD_NPI') return false;
   // Ý tưởng sản phẩm (KD04) đi nhờ luồng erp_ecn nhưng chủ trương do Ban Tổng Giám đốc quyết định.
   if (item.sourceType === 'erp_ecn' && item.moduleCode === 'KD04') return isExecutiveUser(user);
   if (item.sourceType === 'erp_ecn' || item.moduleCode === '07_SAN_PHAM_CAU_HINH') return canApproveEcn(user);

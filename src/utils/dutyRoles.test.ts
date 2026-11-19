@@ -108,7 +108,9 @@ assert.equal(canDecideApprovalItem(salesHead, { sourceType: 'erp_quotes', status
 // ECN thường: Trưởng Ban Công nghệ duyệt được. Ý tưởng sản phẩm (KD04, đi nhờ erp_ecn): chỉ Ban TGĐ.
 const rdHead = { ...sales, id: 'rd-head', role: 'DEPT_HEAD' as const, departmentCode: 'KHOI_RD_CONG_NGHE' as const };
 assert.equal(canDecideApprovalItem(rdHead, { sourceType: 'erp_ecn', moduleCode: '07_SAN_PHAM_CAU_HINH', status: 'Chờ phê duyệt' }), true);
-assert.equal(canDecideApprovalItem(rdHead, { sourceType: 'erp_ecn', moduleCode: '06_RD_NPI', status: 'Chờ phê duyệt' }), true);
+// Biên bản chuyển giai đoạn không quyết định từ hộp phê duyệt, kể cả Ban TGĐ.
+assert.equal(canDecideApprovalItem(rdHead, { sourceType: 'erp_ecn', moduleCode: '06_RD_NPI', status: 'Chờ phê duyệt' }), false);
+assert.equal(canDecideApprovalItem(bgd, { sourceType: 'erp_ecn', moduleCode: '06_RD_NPI', status: 'Chờ phê duyệt' }), false);
 assert.equal(canDecideApprovalItem(rdHead, { sourceType: 'erp_ecn', moduleCode: 'KD04', status: 'Chờ phê duyệt' }), false);
 assert.equal(canDecideApprovalItem(bgd, { sourceType: 'erp_ecn', moduleCode: 'KD04', status: 'Chờ phê duyệt' }), true);
 assert.equal(canDecideApprovalItem(bgd, { sourceType: 'erp_ecn', moduleCode: 'KD04', status: 'Chờ phê duyệt', requesterUid: 'bgd' }), false);

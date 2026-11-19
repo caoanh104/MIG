@@ -149,7 +149,8 @@ const GateReviewPanel: React.FC<GateReviewPanelProps> = ({ onShowToast }) => {
       ...extra,
       status: to,
       history: appendHistory(row.history, { by: actor, byUid: uid(), from, to, comment }),
-      rejectReason: to === 'REJECTED' ? comment : row.rejectReason,
+      // Lý do No-go của lần trước nằm trong lịch sử; không để dính vào biên bản đã mở lại hoặc đã Go.
+      rejectReason: to === 'REJECTED' ? comment : '',
       approvedBy: decided ? actor : row.approvedBy,
       approvedAt: decided ? new Date().toLocaleString('vi-VN') : row.approvedAt,
       updatedAt: new Date().toISOString()
@@ -178,7 +179,7 @@ const GateReviewPanel: React.FC<GateReviewPanelProps> = ({ onShowToast }) => {
         buildApprovalRequest({
           // Mỗi lần trình là một mục mới: mục của lần trước đã đóng và bị rules khóa.
           id: `apr-ecn-${row.id}-${next.history.length}`,
-          title: `${row.title} (đề xuất: ${gateProposalLabel(row.proposal)})`.slice(0, 300),
+          title: `${row.title} – quyết định tại phân hệ 06 (đề xuất: ${gateProposalLabel(row.proposal)})`.slice(0, 300),
           dept: currentUser?.departmentName || 'Ban Công nghệ',
           requester: actor,
           requesterUid: uid(),
@@ -294,12 +295,54 @@ const GateReviewPanel: React.FC<GateReviewPanelProps> = ({ onShowToast }) => {
                 </div>
                 <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${OUTCOME_STYLE[status]}`}>{gateOutcomeLabel(row)}</span>
               </div>
+              {status === 'DRAFT' && (
+                <form
+                  className="mt-2 grid grid-cols-1 gap-2 md:grid-cols-6"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    const data = new FormData(event.currentTarget);
+                    const value = (key: string, max: number) => String(data.get(key) ?? '').trim().slice(0, max);
+                    const edited: GateReview = {
+                      ...row,
+                      description: value('description', 2000),
+                      conditions: value('conditions', 2000),
+                      proposal: value('proposal', 32) as GateProposal,
+                      needsBoard: data.get('needsBoard') === 'on',
+                      updatedAt: new Date().toISOString()
+                    };
+                    const issue = gateDraftIssue(edited);
+                    if (issue) {
+                      onShowToast(issue, 'error');
+                      return;
+                    }
+                    const submitter = (event.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null;
+                    if (submitter?.value === 'submit') void move(edited, 'PENDING_APPROVAL', 'Trình quyết định');
+                    else void save(edited, `Đã cập nhật ${row.code}.`);
+                  }}
+                >
+                  <input name="description" defaultValue={row.description} placeholder="Hồ sơ, bằng chứng sẵn sàng đã review" maxLength={2000} className="rounded-lg border border-slate-300 p-1.5 md:col-span-2" />
+                  <input name="conditions" defaultValue={row.conditions} placeholder="Điều kiện còn mở: việc gì – ai – hạn" maxLength={2000} className="rounded-lg border border-slate-300 p-1.5 md:col-span-2" />
+                  <select name="proposal" defaultValue={row.proposal} aria-label="Đề xuất của biên bản" className="rounded-lg border border-slate-300 p-1.5 font-semibold">
+                    {GATE_PROPOSALS.map((p) => (
+                      <option key={p.code} value={p.code}>
+                        {p.label}
+                      </option>
+                    ))}
+                  </select>
+                  <label className="flex items-center gap-1 text-[11px] font-semibold text-slate-700">
+                    <input type="checkbox" name="needsBoard" defaultChecked={row.needsBoard} /> Trình Ban TGĐ
+                  </label>
+                  <div className="flex flex-wrap gap-2 md:col-span-6">
+                    <button name="action" value="save" disabled={busy} className="rounded-lg bg-slate-800 px-2.5 py-1 font-bold text-white disabled:opacity-60">
+                      Lưu
+                    </button>
+                    <button name="action" value="submit" disabled={busy} className="rounded-lg bg-blue-600 px-2.5 py-1 font-bold text-white disabled:opacity-60">
+                      Trình quyết định
+                    </button>
+                  </div>
+                </form>
+              )}
               <div className="mt-2 flex flex-wrap gap-2">
-                {status === 'DRAFT' && (
-                  <button type="button" disabled={busy} onClick={() => move(row, 'PENDING_APPROVAL', 'Trình quyết định')} className="rounded-lg bg-blue-600 px-2.5 py-1 font-bold text-white disabled:opacity-60">
-                    Trình quyết định
-                  </button>
-                )}
                 {status === 'REJECTED' && (
                   <button type="button" disabled={busy} onClick={() => move(row, 'DRAFT', 'Mở lại để bổ sung')} className="rounded-lg bg-blue-600 px-2.5 py-1 font-bold text-white disabled:opacity-60">
                     Mở lại để bổ sung
