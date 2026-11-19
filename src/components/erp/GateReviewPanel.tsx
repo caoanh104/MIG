@@ -151,8 +151,9 @@ const GateReviewPanel: React.FC<GateReviewPanelProps> = ({ onShowToast }) => {
       history: appendHistory(row.history, { by: actor, byUid: uid(), from, to, comment }),
       // Lý do No-go của lần trước nằm trong lịch sử; không để dính vào biên bản đã mở lại hoặc đã Go.
       rejectReason: to === 'REJECTED' ? comment : '',
-      approvedBy: decided ? actor : row.approvedBy,
-      approvedAt: decided ? new Date().toLocaleString('vi-VN') : row.approvedAt,
+      // Chỉ biên bản đang có quyết định mới mang người và thời điểm quyết định; mở lại hay trình lại thì xóa.
+      approvedBy: decided ? actor : '',
+      approvedAt: decided ? new Date().toLocaleString('vi-VN') : '',
       updatedAt: new Date().toISOString()
     };
     const saved = await save(next, `${row.code}: ${gateOutcomeLabel(row)} → ${gateOutcomeLabel(next)}.`);
