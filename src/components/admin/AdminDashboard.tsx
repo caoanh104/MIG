@@ -82,6 +82,7 @@ import { selectPendingApprovals } from '../../utils/pendingApprovals';
 import { MIG_BLOCKS, approvalInLedBlock, ledBlockOfAccount } from '../../utils/orgStructure';
 import { QualityWorkflowPanel } from '../erp/QualityWorkflowPanel';
 const ProductIdeaPanel = lazy(() => import('../erp/ProductIdeaPanel'));
+const GateReviewPanel = lazy(() => import('../erp/GateReviewPanel'));
 const DocRegisterPage = lazy(() => import('../erp/docControl/DocRegisterPage').then((mod) => ({ default: mod.DocRegisterPage })));
 import { RejectReasonDialog } from '../erp/RejectReasonDialog';
 import { canDecideApprovalItem, isSalesCoverItem, seesSalesCoverQueue } from '../../utils/dutyRoles';
@@ -1008,6 +1009,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       {(activeSubsystem === 'KD04' || activeSubsystem === '06_RD_NPI') && (
         <Suspense fallback={null}>
           <ProductIdeaPanel onShowToast={handleToast} />
+        </Suspense>
+      )}
+
+      {/* Biên bản duyệt chuyển giai đoạn (go/no-go) của Ban Công nghệ */}
+      {activeSubsystem === '06_RD_NPI' && (
+        <Suspense fallback={null}>
+          <GateReviewPanel onShowToast={handleToast} />
         </Suspense>
       )}
 
