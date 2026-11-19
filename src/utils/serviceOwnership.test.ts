@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {
   defaultWarrantyOwner,
+  makePatchSaver,
   ticketInvolvesAccount,
   warrantyCoopUnitsOf,
   warrantyOwnerOf,
@@ -36,5 +37,28 @@ assert.equal(ticketInvolvesAccount(cn1Ticket, acct('KHOI_RD_CONG_NGHE', 'Ban Cô
 assert.equal(ticketInvolvesAccount(cn1Ticket, acct('KHOI_RD_CONG_NGHE', 'Trung tâm R&D sản phẩm')), false);
 assert.equal(ticketInvolvesAccount(cn1Ticket, acct('PHONG_TAI_CHINH_KE_TOAN', '')), false);
 assert.equal(ticketInvolvesAccount(cn1Ticket, null), false);
+
+// Đổi "bước" rồi đổi "phòng phụ trách" khi lần lưu đầu chưa xong: lần lưu sau phải mang cả hai.
+{
+  const saver = makePatchSaver<{ id: string; step?: string; ownerUnitId?: string }>();
+  const saved: Array<{ id: string; step?: string; ownerUnitId?: string }> = [];
+  let release: () => void = () => {};
+  const slow = (next: { id: string }) =>
+    new Promise<void>((resolve) => {
+      saved.push(next);
+      release = resolve;
+    });
+  const row = { id: 't1', step: 'RECEIVED', ownerUnitId: 'mig-kinh-doanh' };
+  const first = saver(row, { step: 'REPAIRING' }, slow);
+  const releaseFirst = release;
+  const second = saver(row, { ownerUnitId: 'mig-chi-nhanh-1' }, async (next) => void saved.push(next));
+  releaseFirst();
+  await Promise.all([first, second]);
+  assert.equal(saved[1].step, 'REPAIRING');
+  assert.equal(saved[1].ownerUnitId, 'mig-chi-nhanh-1');
+  // Sau khi lưu xong không giữ lại phần sửa cũ.
+  await saver(row, { ownerUnitId: 'mig-kinh-doanh' }, async (next) => void saved.push(next));
+  assert.equal(saved[2].step, 'RECEIVED');
+}
 
 console.log('serviceOwnership: OK');

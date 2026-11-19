@@ -56,3 +56,21 @@ export const ticketInvolvesAccount = (ticket: TicketLike, account: AccountLike |
     warrantyOwnerOf(ticket)?.id === unit.id || warrantyCoopUnitsOf(ticket).some((u) => u.id === unit.id)
   );
 };
+
+/**
+ * Gộp các lần sửa liên tiếp trên cùng một bản ghi khi lần lưu trước chưa xong.
+ * Mỗi ô chọn chỉ gửi phần nó đổi; lần lưu sau mang theo phần đang lưu dở của lần trước,
+ * nên đổi "bước" rồi đổi "phòng phụ trách" ngay sau đó không ghi đè lẫn nhau.
+ */
+export function makePatchSaver<T extends { id: string }>() {
+  const pending: Record<string, Partial<T>> = {};
+  return async (item: T, patch: Partial<T>, save: (next: T) => Promise<void>): Promise<void> => {
+    const merged = { ...pending[item.id], ...patch };
+    pending[item.id] = merged;
+    try {
+      await save({ ...item, ...merged, updatedAt: new Date().toISOString() } as T);
+    } finally {
+      if (pending[item.id] === merged) delete pending[item.id];
+    }
+  };
+}
