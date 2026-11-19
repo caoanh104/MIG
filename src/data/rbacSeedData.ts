@@ -15,47 +15,47 @@ export const DEPARTMENT_DIRECTORY: Record<
   { name: string; lead: string; badgeColor: string }
 > = {
   BAN_TONG_GIAM_DOC: {
-    name: 'Ban Tổng Giám Đốc & Hội Đồng Cố Vấn',
+    name: 'Ban Tổng Giám đốc',
     lead: 'TS. Hà Trần Minh (Chủ tịch HĐ Cố vấn) • ThS. Sử Từ Tân (Tổng Giám đốc)',
     badgeColor: 'bg-red-100 text-red-800 border-red-200'
   },
   PHONG_KINH_DOANH: {
-    name: 'Phòng Kinh Doanh & Dự Án B2B',
+    name: 'Kinh doanh • Chi nhánh 1',
     lead: 'Nguyễn Văn Hải (Trưởng phòng KD)',
     badgeColor: 'bg-indigo-100 text-indigo-800 border-indigo-200'
   },
   KHOI_RD_CONG_NGHE: {
-    name: 'Khối Nghiên Cứu & Phát Triển (R&D - 6 Bộ phận)',
+    name: 'Ban Công nghệ • Trung tâm R&D sản phẩm',
     lead: 'KS. Trần Đức Minh (Trưởng khối R&D)',
     badgeColor: 'bg-violet-100 text-violet-800 border-violet-200'
   },
   PHONG_TAI_CHINH_KE_TOAN: {
-    name: 'Phòng Tài Chính - Kế Toán',
+    name: 'Tài chính – Kế toán',
     lead: 'ThS. Nguyễn Quang Huy (Kế toán trưởng)',
     badgeColor: 'bg-emerald-100 text-emerald-800 border-emerald-200'
   },
   KHOI_SAN_XUAT_MES: {
-    name: 'Khối Sản Xuất Điện Tử & Nhà Máy SMT',
+    name: 'Quản lý sản xuất',
     lead: 'KS. Lê Quang Hùng (Giám đốc Sản xuất)',
     badgeColor: 'bg-orange-100 text-orange-800 border-orange-200'
   },
   PHONG_MUA_HANG_KHO: {
-    name: 'Phòng Mua Hàng, Gia Công & Kho Vận',
+    name: 'Mua hàng',
     lead: 'Phạm Thị Lan (Trưởng phòng Cung ứng)',
     badgeColor: 'bg-amber-100 text-amber-800 border-amber-200'
   },
   PHONG_QA_QC: {
-    name: 'Phòng Quản Lý Chất Lượng (QA / QC)',
+    name: 'Ban Công nghệ – Kiểm tra chất lượng',
     lead: 'KS. Hoàng Minh Tuấn (Trưởng phòng QA/QC)',
     badgeColor: 'bg-teal-100 text-teal-800 border-teal-200'
   },
   PHONG_HANH_CHINH_NHAN_SU: {
-    name: 'Phòng Hành Chính - Nhân Sự & Quản Lý Tài Sản',
+    name: 'Văn phòng – Nhân sự',
     lead: 'Vũ Thị Hương (Trưởng phòng HC-NS)',
     badgeColor: 'bg-fuchsia-100 text-fuchsia-800 border-fuchsia-200'
   },
   PHONG_CSKH_BAO_HANH: {
-    name: 'Phòng Triển Khai Hiện Trường & Bảo Hành SLA',
+    name: 'Bảo hành & CSKH (cơ cấu cũ)',
     lead: 'KS. Lê Đức Thắng (Trưởng bộ phận Triển khai)',
     badgeColor: 'bg-purple-100 text-purple-800 border-purple-200'
   }

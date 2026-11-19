@@ -6,6 +6,7 @@
  * không dùng trường Firestore. Cờ ở đây là `mustChangePassword`.
  */
 import { DEPARTMENT_DIRECTORY } from '../data/rbacSeedData';
+import { orgUnitLabel } from '../utils/orgStructure';
 import type { ERPDepartmentCode, ERPUserAccount, ERPUserRole } from '../types/erp';
 
 export const BLOCKED_STAFF_MESSAGE =
@@ -63,8 +64,14 @@ export function staffAccountFromProfile(id: string, data: Record<string, unknown
     (typeof data.name === 'string' && data.name.trim()) ||
     email;
   const knownDept = DEPARTMENT_DIRECTORY[departmentCode];
+  // Tên phòng hiển thị theo cơ cấu hiện hành của pháp nhân: tên cũ đã lưu được quy về
+  // đơn vị tương ứng (ví dụ "Phòng Kinh Doanh & Dự Án B2B" -> "Kinh doanh").
   const departmentName =
-    (typeof data.departmentName === 'string' && data.departmentName.trim()) ||
+    orgUnitLabel({
+      entity,
+      departmentCode,
+      departmentName: typeof data.departmentName === 'string' ? data.departmentName.trim() : ''
+    }) ||
     knownDept?.name ||
     departmentCode;
   const financeDuty =
