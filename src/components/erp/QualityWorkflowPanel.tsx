@@ -30,6 +30,7 @@ import { RejectReasonDialog } from './RejectReasonDialog';
 import {
   QC_STAGES,
   defaultQcOwner,
+  isQcStage,
   qcOwnerOf,
   qcOwnerUnits,
   qcRecordOfAccountUnit,
@@ -105,7 +106,10 @@ export const QualityWorkflowPanel: React.FC<QualityWorkflowPanelProps> = ({
     serial,
     stepName,
     decision,
-    note
+    note,
+    // Giá trị mặc định (IQC) lưu rỗng để form chưa nhập gì không bị coi là có bản nháp.
+    ncrStage: ncrStage === 'IQC' ? '' : ncrStage,
+    ncrOwnerUnitId
   });
 
   useEffect(() => {
@@ -387,6 +391,8 @@ export const QualityWorkflowPanel: React.FC<QualityWorkflowPanelProps> = ({
             setDecision(saved.decision);
           }
           if (typeof saved.note === 'string') setNote(saved.note);
+          if (isQcStage(saved.ncrStage)) setNcrStage(saved.ncrStage);
+          if (typeof saved.ncrOwnerUnitId === 'string') setNcrOwnerUnitId(saved.ncrOwnerUnitId);
           draft.dismissDraft();
         }}
       />
