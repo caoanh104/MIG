@@ -1,4 +1,5 @@
 import { Modal } from '../common/Modal';
+import { defaultWarrantyOwner, warrantyCoopUnitsOf, warrantyOwnerOf, warrantyOwnerUnits } from '../../utils/serviceOwnership';
 import { ConfirmDialog } from '../common/ConfirmDialog';
 import { DraftRestoreNotice } from '../common/DraftRestoreNotice';
 import { useDraftAutosave } from '../../hooks/useDraftAutosave';
@@ -1935,6 +1936,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
       assignedEngineer: 'KS. Trần Quốc Bảo (TT Bảo hành & Dịch vụ KT)',
       receivedDate: new Date().toLocaleDateString('vi-VN'),
       entity: owner?.entity || 'MIG',
+      ownerUnitId: defaultWarrantyOwner(owner?.entity || 'MIG', currentUser)?.id,
       updatedAt: new Date().toISOString()
     };
     try {
@@ -6382,6 +6384,32 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
                             </option>
                           ))}
                         </select>
+                        <div className="mt-1.5 text-[10px] text-slate-600">
+                          <span className="block">Phòng phụ trách:</span>
+                          <select
+                            value={warrantyOwnerOf(tk)?.id || ''}
+                            onChange={async (e) => {
+                              const unit = warrantyOwnerUnits(tk.entity).find((u) => u.id === e.target.value);
+                              if (!unit) return;
+                              await upsertWarrantyTicket({
+                                ...tk,
+                                ownerUnitId: unit.id,
+                                updatedAt: new Date().toISOString()
+                              });
+                              onShowToast(`Phiếu ${tk.code} giao ${unit.name} phụ trách.`, 'info');
+                            }}
+                            className="p-1 bg-white border border-slate-300 rounded font-bold text-[10px] text-slate-800"
+                          >
+                            {warrantyOwnerUnits(tk.entity).map((u) => (
+                              <option key={u.id} value={u.id}>
+                                {u.name}
+                              </option>
+                            ))}
+                          </select>
+                          <span className="block mt-0.5">
+                            Phối hợp: {warrantyCoopUnitsOf(tk).map((u) => u.name).join(', ') || 'chưa gán'}
+                          </span>
+                        </div>
                       </td>
                     </tr>
                   );
