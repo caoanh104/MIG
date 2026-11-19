@@ -261,6 +261,9 @@ export const QualityWorkflowPanel: React.FC<QualityWorkflowPanelProps> = ({
     draft.clearSavedDraft();
     setTitle('');
     setDescription('');
+    // Đưa khâu và phòng phụ trách về mặc định, nếu không autosave sẽ lưu lại một bản nháp thừa.
+    setNcrStage('IQC');
+    setNcrOwnerUnitId('');
   };
 
   const createScan = async (event: React.FormEvent) => {
