@@ -158,7 +158,9 @@ const GateReviewPanel: React.FC<GateReviewPanelProps> = ({ onShowToast }) => {
     if (saved && decided) {
       // Đóng luôn mục tương ứng trong hộp phê duyệt (phân hệ 19). Rules có thể từ chối khi người
       // quyết định cũng là người lập; khi đó biên bản vẫn đã có quyết định, chỉ mục hộp thư còn treo.
-      const pending = approvals.find((a) => a.id === `apr-ecn-${row.id}` && a.status === 'Chờ phê duyệt');
+      const pending = approvals.find(
+        (a) => a.sourceType === 'erp_ecn' && a.sourceId === row.id && a.status === 'Chờ phê duyệt'
+      );
       if (pending) {
         await upsertApproval({
           ...pending,
@@ -174,7 +176,8 @@ const GateReviewPanel: React.FC<GateReviewPanelProps> = ({ onShowToast }) => {
     if (saved && to === 'PENDING_APPROVAL') {
       await upsertApproval(
         buildApprovalRequest({
-          id: `apr-ecn-${row.id}`,
+          // Mỗi lần trình là một mục mới: mục của lần trước đã đóng và bị rules khóa.
+          id: `apr-ecn-${row.id}-${next.history.length}`,
           title: `${row.title} (đề xuất: ${gateProposalLabel(row.proposal)})`.slice(0, 300),
           dept: currentUser?.departmentName || 'Ban Công nghệ',
           requester: actor,

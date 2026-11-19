@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { isPlainEcn } from './ecnKinds';
 import {
   canDecideGate,
   gateDraftIssue,
@@ -12,6 +13,8 @@ import {
 assert.equal(isGateReviewRecord({ recordKind: 'GATE_REVIEW' }), true);
 assert.equal(isGateReviewRecord({ id: 'ecn-1', title: 'Đổi tụ' }), false);
 assert.equal(isGateReviewRecord(undefined), false);
+// Biên bản không lẫn vào danh sách ECN thường.
+assert.equal(isPlainEcn({ recordKind: 'GATE_REVIEW' }), false);
 
 assert.equal(gateMilestoneLabel('TRIAL'), 'Sản xuất thử (trial)');
 assert.equal(gateProposalLabel('NO_GO'), 'No-go – chưa đủ điều kiện');

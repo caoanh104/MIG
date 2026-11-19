@@ -27,7 +27,7 @@ import {
   type StatusEvent
 } from '../../utils/qualityLifecycle';
 import { RejectReasonDialog } from './RejectReasonDialog';
-import { isGateReviewRecord } from '../../utils/gateReviews';
+import { isPlainEcn } from '../../utils/ecnKinds';
 
 type Kind = 'ecn' | 'ncr' | 'scan';
 
@@ -98,8 +98,8 @@ export const QualityWorkflowPanel: React.FC<QualityWorkflowPanelProps> = ({
     const constraints = scope ? [{ field: 'entity', value: scope }] : [];
     return subscribeErpCollection<EcnRecord | NcrRecord | ScanRecord>(
       COLLECTION[kind],
-      // erp_ecn còn chứa biên bản chuyển giai đoạn (recordKind), có màn hình riêng.
-      (items) => setRows(items.filter((item) => !isGateReviewRecord(item))),
+      // erp_ecn còn chứa loại hồ sơ khác (recordKind) có màn hình riêng.
+      (items) => setRows(kind === 'ecn' ? items.filter(isPlainEcn) : items),
       200,
       undefined,
       constraints
