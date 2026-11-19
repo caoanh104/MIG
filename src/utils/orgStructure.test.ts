@@ -8,6 +8,9 @@ import {
   orgUnitLabel,
   orgUnitOfAccount,
   orgUnitsFor,
+  approvalInLedBlock,
+  blockOfDeptName,
+  ledBlockOfAccount,
   permissionGroupLabel,
   unitsOfBlock
 } from './orgStructure';
@@ -22,7 +25,14 @@ assert.deepEqual(names('PTGD_3'), [
   'Quản lý sản xuất',
   'Trung tâm R&D sản phẩm'
 ]);
-assert.deepEqual(names('TGD'), ['Ban Tổng Giám đốc', 'Đầu tư']);
+assert.deepEqual(names('TGD'), [
+  'Ban Tổng Giám đốc',
+  'Tổng Giám đốc',
+  'Phó Tổng Giám đốc 1 (Hành chính – Tài chính)',
+  'Phó Tổng Giám đốc 2 (Kinh doanh)',
+  'Phó Tổng Giám đốc 3 (Kỹ thuật)',
+  'Đầu tư'
+]);
 assert.equal(MIG_BLOCKS.length, 4);
 
 // Id đơn vị không trùng nhau.
@@ -75,6 +85,37 @@ for (const entity of ['MIG', 'MVN', 'MSG']) {
   }
 }
 assert.equal(permissionGroupLabel('PHONG_KINH_DOANH'), 'Kinh doanh • Chi nhánh 1');
+
+// Chức danh lãnh đạo: Phó TGĐ chỉ gom tờ trình của khối mình, TGĐ gom toàn MIG.
+const acct = (id: string, departmentCode: string, departmentName: string, entity = 'MIG') =>
+  ({ id, departmentCode, departmentName, entity }) as never;
+const pt1 = acct('u-huy', 'BAN_TONG_GIAM_DOC', 'Phó Tổng Giám đốc 1 (Hành chính – Tài chính)');
+const pt2 = acct('u-ha', 'BAN_TONG_GIAM_DOC', 'Phó Tổng Giám đốc 2 (Kinh doanh)');
+const tgd = acct('u-tgd', 'BAN_TONG_GIAM_DOC', 'Tổng Giám đốc');
+const board = acct('u-board', 'BAN_TONG_GIAM_DOC', 'Ban Tổng Giám Đốc & Hội Đồng Cố Vấn', 'ALL');
+const buyer = acct('u-buy', 'PHONG_MUA_HANG_KHO', 'Mua hàng');
+const branch1 = acct('u-cn1', 'PHONG_KINH_DOANH', 'Chi nhánh 1');
+const everyone = [pt1, pt2, tgd, board, buyer, branch1];
+assert.equal(ledBlockOfAccount(pt1), 'PTGD_1');
+assert.equal(ledBlockOfAccount(board), undefined);
+assert.equal(ledBlockOfAccount(buyer), undefined);
+assert.equal(ledBlockOfAccount(null), undefined);
+assert.equal(blockOfDeptName('Phòng Kinh Doanh & Dự Án B2B'), 'PTGD_2');
+assert.equal(blockOfDeptName('Tài chính'), 'PTGD_1');
+assert.equal(blockOfDeptName('Không có phòng này'), undefined);
+// Theo người lập tờ trình.
+assert.equal(approvalInLedBlock(pt1, { requesterUid: 'u-buy' }, everyone), true);
+assert.equal(approvalInLedBlock(pt2, { requesterUid: 'u-buy' }, everyone), false);
+assert.equal(approvalInLedBlock(pt2, { createdByUid: 'u-cn1', dept: 'Mua hàng' }, everyone), true);
+// Không tìm thấy người lập thì theo tên phòng ghi trên tờ trình (kể cả tên cũ).
+assert.equal(approvalInLedBlock(pt1, { dept: 'Phòng Tài Chính - Kế Toán' }, everyone), true);
+assert.equal(approvalInLedBlock(pt1, { dept: 'Khối Sản Xuất Điện Tử & Nhà Máy SMT' }, everyone), false);
+// Tờ trình của MVN không thuộc khối nào của MIG; TGĐ gom mọi tờ trình MIG.
+assert.equal(approvalInLedBlock(pt1, { entity: 'MVN', dept: 'Mua hàng' }, everyone), false);
+assert.equal(approvalInLedBlock(tgd, { dept: 'Bất kỳ' }, everyone), true);
+assert.equal(approvalInLedBlock(tgd, { entity: 'MSG', dept: 'Kinh doanh' }, everyone), false);
+// Người không giữ chức lãnh đạo thì không có khối phụ trách.
+assert.equal(approvalInLedBlock(buyer, { requesterUid: 'u-buy' }, everyone), false);
 assert.equal(findOrgUnitById('mvn-cn-dong-nai')?.entity, 'MVN');
 
 console.log('orgStructure: OK');

@@ -29,6 +29,10 @@ export interface OrgUnit {
   /** Khối lãnh đạo phụ trách (chỉ MIG giai đoạn 1 có). */
   block?: OrgBlockId;
   duties: string;
+  /** Chức danh lãnh đạo: người thuộc đơn vị này phụ trách khối nào. */
+  leaderOf?: OrgBlockId;
+  /** Tên cũ của đơn vị (để nhận ra tờ trình, hồ sơ lập trước khi đổi cơ cấu). */
+  aliases?: string[];
   /** Đơn vị của cơ cấu cũ, chỉ giữ để hiển thị tài khoản chưa chuyển phòng. */
   legacy?: boolean;
   note?: string;
@@ -69,7 +73,44 @@ const MIG_UNITS: OrgUnit[] = [
     name: 'Ban Tổng Giám đốc',
     permissionDept: 'BAN_TONG_GIAM_DOC',
     block: 'TGD',
-    duties: 'Tổng Giám đốc và 3 Phó Tổng Giám đốc.'
+    duties: 'Thành viên Ban Tổng Giám đốc chưa gán chức danh cụ thể.',
+    aliases: ['Ban Tổng Giám Đốc & Hội Đồng Cố Vấn']
+  },
+  {
+    id: 'mig-tgd',
+    entity: 'MIG',
+    name: 'Tổng Giám đốc',
+    permissionDept: 'BAN_TONG_GIAM_DOC',
+    block: 'TGD',
+    leaderOf: 'TGD',
+    duties: 'Điều hành chung, chỉ đạo 3 Phó Tổng Giám đốc, phụ trách trực tiếp Đầu tư.'
+  },
+  {
+    id: 'mig-ptgd-1',
+    entity: 'MIG',
+    name: 'Phó Tổng Giám đốc 1 (Hành chính – Tài chính)',
+    permissionDept: 'BAN_TONG_GIAM_DOC',
+    block: 'TGD',
+    leaderOf: 'PTGD_1',
+    duties: 'Phụ trách Văn phòng – Nhân sự, Tài chính – Kế toán, Mua hàng.'
+  },
+  {
+    id: 'mig-ptgd-2',
+    entity: 'MIG',
+    name: 'Phó Tổng Giám đốc 2 (Kinh doanh)',
+    permissionDept: 'BAN_TONG_GIAM_DOC',
+    block: 'TGD',
+    leaderOf: 'PTGD_2',
+    duties: 'Phụ trách Kinh doanh, Chi nhánh 1.'
+  },
+  {
+    id: 'mig-ptgd-3',
+    entity: 'MIG',
+    name: 'Phó Tổng Giám đốc 3 (Kỹ thuật)',
+    permissionDept: 'BAN_TONG_GIAM_DOC',
+    block: 'TGD',
+    leaderOf: 'PTGD_3',
+    duties: 'Phụ trách Ban Công nghệ, Quản lý sản xuất, Trung tâm R&D sản phẩm.'
   },
   {
     id: 'mig-dau-tu',
@@ -82,6 +123,7 @@ const MIG_UNITS: OrgUnit[] = [
   },
   {
     id: 'mig-van-phong-nhan-su',
+    aliases: ['Phòng Hành Chính - Nhân Sự & Quản Lý Tài Sản', 'Hành chính nhân sự'],
     entity: 'MIG',
     name: 'Văn phòng – Nhân sự',
     permissionDept: 'PHONG_HANH_CHINH_NHAN_SU',
@@ -90,6 +132,7 @@ const MIG_UNITS: OrgUnit[] = [
   },
   {
     id: 'mig-tai-chinh-ke-toan',
+    aliases: ['Phòng Tài Chính - Kế Toán', 'Tài chính'],
     entity: 'MIG',
     name: 'Tài chính – Kế toán',
     permissionDept: 'PHONG_TAI_CHINH_KE_TOAN',
@@ -98,6 +141,7 @@ const MIG_UNITS: OrgUnit[] = [
   },
   {
     id: 'mig-mua-hang',
+    aliases: ['Phòng Mua Hàng, Gia Công & Kho Vận'],
     entity: 'MIG',
     name: 'Mua hàng',
     permissionDept: 'PHONG_MUA_HANG_KHO',
@@ -106,6 +150,7 @@ const MIG_UNITS: OrgUnit[] = [
   },
   {
     id: 'mig-kinh-doanh',
+    aliases: ['Phòng Kinh Doanh & Dự Án B2B', 'Phòng Kinh doanh'],
     entity: 'MIG',
     name: 'Kinh doanh',
     permissionDept: 'PHONG_KINH_DOANH',
@@ -123,6 +168,7 @@ const MIG_UNITS: OrgUnit[] = [
   },
   {
     id: 'mig-ban-cong-nghe',
+    aliases: ['Khối Nghiên Cứu & Phát Triển (R&D - 6 Bộ phận)'],
     entity: 'MIG',
     name: 'Ban Công nghệ',
     permissionDept: 'KHOI_RD_CONG_NGHE',
@@ -131,6 +177,7 @@ const MIG_UNITS: OrgUnit[] = [
   },
   {
     id: 'mig-ban-cong-nghe-chat-luong',
+    aliases: ['Phòng Quản Lý Chất Lượng (QA / QC)'],
     entity: 'MIG',
     name: 'Ban Công nghệ – Kiểm tra chất lượng',
     permissionDept: 'PHONG_QA_QC',
@@ -139,6 +186,7 @@ const MIG_UNITS: OrgUnit[] = [
   },
   {
     id: 'mig-quan-ly-san-xuat',
+    aliases: ['Khối Sản Xuất Điện Tử & Nhà Máy SMT'],
     entity: 'MIG',
     name: 'Quản lý sản xuất',
     permissionDept: 'KHOI_SAN_XUAT_MES',
@@ -156,6 +204,7 @@ const MIG_UNITS: OrgUnit[] = [
   },
   {
     id: 'mig-cskh-cu',
+    aliases: ['Phòng Triển Khai Hiện Trường & Bảo Hành SLA'],
     entity: 'MIG',
     name: 'Bảo hành & CSKH (cơ cấu cũ)',
     permissionDept: 'PHONG_CSKH_BAO_HANH',
@@ -311,4 +360,51 @@ export const blockOfAccount = (account: {
   if (orgEntityOf(account.entity) !== 'MIG') return undefined;
   const unit = orgUnitOfAccount(account);
   return MIG_BLOCKS.find((b) => b.id === unit?.block);
+};
+
+/** Khối mà tài khoản này giữ chức lãnh đạo (TGĐ hoặc Phó TGĐ), nếu có. */
+export const ledBlockOfAccount = (
+  account: { entity?: string; departmentCode: ERPDepartmentCode; departmentName?: string } | null | undefined
+): OrgBlockId | undefined => {
+  if (!account || orgEntityOf(account.entity) !== 'MIG') return undefined;
+  return orgUnitOfAccount(account)?.leaderOf;
+};
+
+/** Khối của một tên phòng MIG (tên mới hoặc tên cũ). */
+export const blockOfDeptName = (name: string | undefined): OrgBlockId | undefined => {
+  const wanted = norm(name);
+  if (!wanted) return undefined;
+  return MIG_UNITS.find(
+    (u) => !u.leaderOf && (norm(u.name) === wanted || (u.aliases || []).some((a) => norm(a) === wanted))
+  )?.block;
+};
+
+type AccountLike = {
+  id: string;
+  entity?: string;
+  departmentCode: ERPDepartmentCode;
+  departmentName?: string;
+};
+
+/**
+ * Tờ trình có thuộc khối do `leader` phụ trách không. Chỉ để lọc danh sách cho gọn,
+ * không phải kiểm soát quyền: quyền duyệt vẫn do firestore.rules quyết định.
+ * Tổng Giám đốc phụ trách chung nên mọi tờ trình MIG đều thuộc phạm vi.
+ */
+export const approvalInLedBlock = (
+  leader: AccountLike | null | undefined,
+  approval: { entity?: string; dept?: string; requesterUid?: string; createdByUid?: string },
+  accounts: AccountLike[]
+): boolean => {
+  const led = ledBlockOfAccount(leader);
+  if (!led) return false;
+  if (orgEntityOf(approval.entity) !== 'MIG') return false;
+  if (led === 'TGD') return true;
+  const requester = accounts.find(
+    (a) => a.id === approval.requesterUid || a.id === approval.createdByUid
+  );
+  const block =
+    (requester && orgEntityOf(requester.entity) === 'MIG' ? orgUnitOfAccount(requester)?.block : undefined) ||
+    blockOfDeptName(approval.dept);
+  return block === led;
 };
