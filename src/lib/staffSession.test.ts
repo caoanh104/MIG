@@ -22,7 +22,7 @@ assert.equal(imported?.role, 'DEPT_HEAD');
 assert.equal(imported?.entity, 'MVN');
 assert.equal(imported?.mustChangePassword, true);
 assert.equal(imported?.phone, '0900000000');
-assert.equal(imported?.departmentName.includes('Kinh Doanh'), true);
+assert.equal(imported?.departmentName, 'P. KH-SX-KD');
 
 assert.equal(staffAccountFromProfile('x', { name: 'Thiếu email' }), null);
 assert.deepEqual(classifyStaffDocument('uid-locked', { email: 'a@mig.com.vn', status: 'LOCKED' }), {

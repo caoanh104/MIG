@@ -12,6 +12,14 @@ import {
   ERPDepartmentPermission
 } from '../../types/erp';
 import { DEPARTMENT_DIRECTORY, ALL_SUBSYSTEM_CODES } from '../../data/rbacSeedData';
+import {
+  assignableOrgUnits,
+  defaultOrgUnit,
+  findOrgUnitById,
+  orgUnitOfAccount,
+  permissionGroupLabel
+} from '../../utils/orgStructure';
+import { OrgStructurePanel } from './OrgStructurePanel';
 import { FinanceDutyField } from './FinanceDutyField';
 import { financeDutyOf, type FinanceDuty } from '../../utils/dutyRoles';
 import { SUBSYSTEMS } from '../../data/migData';
@@ -69,7 +77,7 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
     loginWithEmailQuick
   } = useERP();
 
-  const [activeTab, setActiveTab] = useState<'users' | 'departments' | 'logs'>('users');
+  const [activeTab, setActiveTab] = useState<'users' | 'departments' | 'org' | 'logs'>('users');
   const [searchQuery, setSearchQuery] = useState('');
   const [deptFilter, setDeptFilter] = useState<string>('ALL');
   const [selectedDeptCode, setSelectedDeptCode] = useState<ERPDepartmentCode>('PHONG_KINH_DOANH');
@@ -89,6 +97,7 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
   const [uFullName, setUFullName] = useState('');
   const [uTitle, setUTitle] = useState('Chuyên viên Kinh doanh B2B');
   const [uDeptCode, setUDeptCode] = useState<ERPDepartmentCode>('PHONG_KINH_DOANH');
+  const [uOrgUnitId, setUOrgUnitId] = useState('mig-kinh-doanh');
   const [uRole, setURole] = useState<ERPUserRole>('STAFF');
   const [uFinanceDuty, setUFinanceDuty] = useState<FinanceDuty>('KE_TOAN_VIEN');
   const [uEntity, setUEntity] = useState<'ALL' | 'MIG' | 'MVN' | 'MSG'>('MIG');
@@ -116,6 +125,7 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
     setUFullName('');
     setUTitle('Chuyên viên / Kỹ sư MIG');
     setUDeptCode('PHONG_KINH_DOANH');
+    setUOrgUnitId('mig-kinh-doanh');
     setURole('STAFF');
     setUFinanceDuty('KE_TOAN_VIEN');
     setUEntity('MIG');
@@ -136,12 +146,24 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
     setUFullName(user.fullName);
     setUTitle(user.title);
     setUDeptCode(user.departmentCode);
+    setUOrgUnitId(orgUnitOfAccount(user)?.id || '');
     setURole(user.role);
     setUFinanceDuty(financeDutyOf(user) || 'KE_TOAN_VIEN');
     setUEntity(user.entity);
     setUNotes(user.notes || '');
     setIsUserModalOpen(true);
   };
+
+  // Đơn vị trong form: theo pháp nhân đang chọn; đổi pháp nhân thì lấy đơn vị cùng nhóm quyền.
+  const modalOrgUnits = (() => {
+    const list = assignableOrgUnits(uEntity);
+    const current = findOrgUnitById(uOrgUnitId);
+    return current && current.legacy && !list.includes(current) ? [...list, current] : list;
+  })();
+  const modalOrgUnit =
+    modalOrgUnits.find((u) => u.id === uOrgUnitId) ||
+    modalOrgUnits.find((u) => u.permissionDept === uDeptCode) ||
+    defaultOrgUnit(uEntity, uDeptCode);
 
   const handleSaveUser = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -151,6 +173,7 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
     }
 
     const deptInfo = DEPARTMENT_DIRECTORY[uDeptCode];
+    const orgUnit = modalOrgUnit;
     const altList = uAltEmail
       .split(',')
       .map((s) => s.trim())
@@ -173,10 +196,11 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
       alternateEmails: altList,
       fullName: uFullName.trim(),
       title: uTitle.trim(),
-      departmentCode: uDeptCode,
-      departmentName: deptInfo?.name || 'Phòng Kinh Doanh & Dự Án B2B',
+      departmentCode: orgUnit?.permissionDept || uDeptCode,
+      departmentName: orgUnit?.name || deptInfo?.name || 'Kinh doanh',
       role: uRole,
-      financeDuty: uDeptCode === 'PHONG_TAI_CHINH_KE_TOAN' ? uFinanceDuty : undefined,
+      financeDuty:
+        (orgUnit?.permissionDept || uDeptCode) === 'PHONG_TAI_CHINH_KE_TOAN' ? uFinanceDuty : undefined,
       entity: uRole === 'SUPREME_ADMIN' ? 'ALL' : uEntity,
       status: editingUser ? editingUser.status : 'ACTIVE',
       customSubsystems:
@@ -264,7 +288,7 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
       allowedSubsystems: updatedList,
       updatedAt: new Date().toISOString()
     });
-    onShowToast(`Đã cập nhật quyền truy cập phân hệ cho ${perm.deptName}!`, 'success');
+    onShowToast(`Đã cập nhật quyền truy cập phân hệ cho ${permissionGroupLabel(perm.deptCode)}!`, 'success');
   };
 
   const handleToggleDeptActionFlag = async (
@@ -280,7 +304,7 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
       [field]: !perm[field],
       updatedAt: new Date().toISOString()
     });
-    onShowToast(`Đã lưu cấu hình quyền thao tác của ${perm.deptName}!`, 'success');
+    onShowToast(`Đã lưu cấu hình quyền thao tác của ${permissionGroupLabel(perm.deptCode)}!`, 'success');
   };
 
   const filteredUsers = userAccounts.filter((u) => {
@@ -291,7 +315,8 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
       u.email.toLowerCase().includes(q) ||
       u.fullName.toLowerCase().includes(q) ||
       u.title.toLowerCase().includes(q) ||
-      u.departmentName.toLowerCase().includes(q) ||
+      (u.departmentName || '').toLowerCase().includes(q) ||
+      (orgUnitOfAccount(u)?.name || '').toLowerCase().includes(q) ||
       u.alternateEmails?.some((a) => a.toLowerCase().includes(q))
     );
   });
@@ -445,6 +470,18 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
             </button>
 
             <button
+              onClick={() => setActiveTab('org')}
+              className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-all ${
+                activeTab === 'org'
+                  ? 'bg-slate-900 text-white shadow-xs'
+                  : 'bg-white text-slate-700 hover:bg-slate-100 border border-slate-200'
+              }`}
+            >
+              <Building2 className="w-4 h-4 text-emerald-500" />
+              <span>Sơ Đồ Tổ Chức</span>
+            </button>
+
+            <button
               onClick={() => setActiveTab('logs')}
               className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-all ${
                 activeTab === 'logs'
@@ -489,7 +526,7 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
                   <option value="ALL">Tất cả Phòng ban ({userAccounts.length})</option>
                   {(Object.keys(DEPARTMENT_DIRECTORY) as ERPDepartmentCode[]).map((code) => (
                     <option key={code} value={code}>
-                      {DEPARTMENT_DIRECTORY[code].name}
+                      {permissionGroupLabel(code)}
                     </option>
                   ))}
                 </select>
@@ -523,6 +560,11 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
                 <tbody className="divide-y divide-slate-200">
                   {filteredUsers.map((user) => {
                     const deptInfo = DEPARTMENT_DIRECTORY[user.departmentCode];
+                    const rowUnit = orgUnitOfAccount(user);
+                    const rowUnits = (() => {
+                      const list = assignableOrgUnits(user.entity);
+                      return rowUnit && !list.includes(rowUnit) ? [...list, rowUnit] : list;
+                    })();
                     const roleInfo = ROLE_LABELS[user.role] || ROLE_LABELS.STAFF;
                     const isActiveSession = currentUser?.id === user.id;
                     const displayUsername = user.username || user.email.split('@')[0];
@@ -575,32 +617,28 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
 
                         <td className="p-3">
                           <select
-                            value={user.departmentCode}
+                            value={rowUnit?.id || ''}
                             disabled={!isSupremeAdmin}
                             onChange={async (e) => {
-                              const newCode = e.target.value as ERPDepartmentCode;
+                              const unit = findOrgUnitById(e.target.value);
+                              if (!unit || !unit.permissionDept) return;
                               await upsertUserAccount({
                                 ...user,
-                                departmentCode: newCode,
-                                departmentName: DEPARTMENT_DIRECTORY[newCode].name,
+                                departmentCode: unit.permissionDept,
+                                departmentName: unit.name,
                                 updatedAt: new Date().toISOString()
                               });
-                              onShowToast(
-                                `Đã chuyển ${user.fullName} sang ${DEPARTMENT_DIRECTORY[newCode].name}`,
-                                'success'
-                              );
+                              onShowToast(`Đã chuyển ${user.fullName} sang ${unit.name}`, 'success');
                             }}
                             className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border ${
                               deptInfo?.badgeColor || 'bg-slate-100 text-slate-800 border-slate-200'
                             }`}
                           >
-                            {(Object.keys(DEPARTMENT_DIRECTORY) as ERPDepartmentCode[]).map(
-                              (code) => (
-                                <option key={code} value={code}>
-                                  {DEPARTMENT_DIRECTORY[code].name}
-                                </option>
-                              )
-                            )}
+                            {rowUnits.map((unit) => (
+                              <option key={unit.id} value={unit.id}>
+                                {unit.name}
+                              </option>
+                            ))}
                           </select>
                         </td>
 
@@ -766,7 +804,7 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
                         }`}
                       >
                         <div className="space-y-0.5 truncate">
-                          <div className="font-bold text-xs truncate">{dept.deptName}</div>
+                          <div className="font-bold text-xs truncate">{permissionGroupLabel(dept.deptCode)}</div>
                           <div
                             className={`text-[11px] truncate ${
                               isSelected ? 'text-indigo-100' : 'text-slate-500'
@@ -798,7 +836,7 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
                       MÃ PHÒNG BAN: {activeDeptPerm.deptCode}
                     </span>
                     <h4 className="text-base font-black text-slate-900 mt-1">
-                      {activeDeptPerm.deptName}
+                      {permissionGroupLabel(activeDeptPerm.deptCode)}
                     </h4>
                     <p className="text-xs text-slate-600 mt-0.5">
                       {activeDeptPerm.description.replace(
@@ -870,7 +908,7 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
                               updatedAt: new Date().toISOString()
                             });
                             onShowToast(
-                              `Đã cấp toàn bộ ${ALL_SUBSYSTEM_CODES.length} phân hệ cho ${activeDeptPerm.deptName}`,
+                              `Đã cấp toàn bộ ${ALL_SUBSYSTEM_CODES.length} phân hệ cho ${permissionGroupLabel(activeDeptPerm.deptCode)}`,
                               'success'
                             );
                           }}
@@ -938,6 +976,8 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
         )}
 
         {/* TAB 3: NHẬT KÝ ĐĂNG NHẬP LÀM VIỆC */}
+        {activeTab === 'org' && <OrgStructurePanel accounts={userAccounts} />}
+
         {activeTab === 'logs' && (
           <div className="p-6 space-y-4">
             <div className="flex items-center justify-between">
@@ -1120,13 +1160,18 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
                     Phòng Ban Trực Thuộc *
                   </label>
                   <select
-                    value={uDeptCode}
-                    onChange={(e) => setUDeptCode(e.target.value as ERPDepartmentCode)}
+                    value={modalOrgUnit?.id || ''}
+                    onChange={(e) => {
+                      const unit = findOrgUnitById(e.target.value);
+                      if (!unit || !unit.permissionDept) return;
+                      setUOrgUnitId(unit.id);
+                      setUDeptCode(unit.permissionDept);
+                    }}
                     className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl font-semibold"
                   >
-                    {(Object.keys(DEPARTMENT_DIRECTORY) as ERPDepartmentCode[]).map((code) => (
-                      <option key={code} value={code}>
-                        {DEPARTMENT_DIRECTORY[code].name}
+                    {modalOrgUnits.map((unit) => (
+                      <option key={unit.id} value={unit.id}>
+                        {unit.name}
                       </option>
                     ))}
                   </select>

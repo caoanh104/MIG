@@ -79,6 +79,7 @@ import { AssetManager } from '../erp/AssetManager';
 import { RBACAccessManager } from '../erp/RBACAccessManager';
 import { ExecutiveOverview360 } from '../erp/ExecutiveOverview360';
 import { selectPendingApprovals } from '../../utils/pendingApprovals';
+import { MIG_BLOCKS, approvalInLedBlock, ledBlockOfAccount } from '../../utils/orgStructure';
 import { QualityWorkflowPanel } from '../erp/QualityWorkflowPanel';
 const DocRegisterPage = lazy(() => import('../erp/docControl/DocRegisterPage').then((mod) => ({ default: mod.DocRegisterPage })));
 import { RejectReasonDialog } from '../erp/RejectReasonDialog';
@@ -176,6 +177,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [cmsToDelete, setCmsToDelete] = useState<string | null>(null);
   const [deletingCms, setDeletingCms] = useState(false);
   const [approvalMineOnly, setApprovalMineOnly] = useState(false);
+  const [approvalMyBlockOnly, setApprovalMyBlockOnly] = useState(false);
   const [rejectApprovalId, setRejectApprovalId] = useState<string | null>(null);
   const [approveCommentId, setApproveCommentId] = useState<string | null>(null);
   const [scanStepRequest, setScanStepRequest] = useState<string | null>(null);
@@ -187,9 +189,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   };
 
   const pendingApprovalsCount = selectPendingApprovals(erpApprovals).length;
-  const approvalQueue = erpApprovals.filter(
-    (ap) => !approvalMineOnly || (ap.status === 'Chờ phê duyệt' && canDecideApprovalItem(currentUser, ap, canConfirmAccountingCash))
-  );
+  // Khối do người đang đăng nhập phụ trách (TGĐ / Phó TGĐ). Chỉ để lọc danh sách, không đổi quyền duyệt.
+  const myLedBlock = MIG_BLOCKS.find((b) => b.id === ledBlockOfAccount(currentUser));
+  const inMyBlock = (ap: (typeof erpApprovals)[number]) =>
+    approvalInLedBlock(currentUser, ap, erpUserAccounts);
+  const approvalQueue = erpApprovals
+    .filter(
+      (ap) => !approvalMineOnly || (ap.status === 'Chờ phê duyệt' && canDecideApprovalItem(currentUser, ap, canConfirmAccountingCash))
+    )
+    .filter((ap) => !approvalMyBlockOnly || !myLedBlock || inMyBlock(ap));
   const showCoverQueue = seesSalesCoverQueue(currentUser);
   const coverApprovals = showCoverQueue ? approvalQueue.filter((ap) => isSalesCoverItem(ap)) : [];
   const primaryApprovals = showCoverQueue ? approvalQueue.filter((ap) => !isSalesCoverItem(ap)) : approvalQueue;
@@ -1717,6 +1725,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               >
                 <PenTool className="w-3.5 h-3.5" /> Cổng Ký Số 2 Bên (6 Văn Bản)
               </button>
+              {myLedBlock && (
+                <button
+                  type="button"
+                  title={myLedBlock.scope}
+                  onClick={() => setApprovalMyBlockOnly((value) => !value)}
+                  className={`px-3 py-1 rounded-full font-mono text-xs font-bold ${approvalMyBlockOnly ? 'bg-emerald-700 text-white' : 'bg-emerald-100 text-emerald-800'}`}
+                >
+                  Khối tôi phụ trách ({erpApprovals.filter((a) => a.status === 'Chờ phê duyệt' && inMyBlock(a)).length})
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setApprovalMineOnly((value) => !value)}
