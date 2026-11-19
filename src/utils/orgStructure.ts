@@ -15,7 +15,7 @@ export type OrgBlockId = 'TGD' | 'PTGD_1' | 'PTGD_2' | 'PTGD_3';
 export interface OrgBlock {
   id: OrgBlockId;
   title: string;
-  /** Người giữ chức (theo xác nhận của chủ dự án 19/11/2026). Trống: chưa xác nhận. */
+  /** Người giữ chức (theo xác nhận của chủ dự án 19/11/2026). */
   lead: string;
   scope: string;
 }
@@ -43,7 +43,7 @@ export const MIG_BLOCKS: OrgBlock[] = [
   {
     id: 'TGD',
     title: 'Tổng Giám đốc',
-    lead: '',
+    lead: 'ThS. Sử Từ Tân',
     scope: 'Chính sách, chiến lược, danh mục sản phẩm; điều hành chung, chỉ đạo 3 Phó Tổng Giám đốc; phụ trách trực tiếp Đầu tư.'
   },
   {
@@ -61,7 +61,7 @@ export const MIG_BLOCKS: OrgBlock[] = [
   {
     id: 'PTGD_3',
     title: 'Phó Tổng Giám đốc 3 (Kỹ thuật)',
-    lead: 'Anh Minh',
+    lead: 'TS. Hà Trần Minh',
     scope: 'Phụ trách Ban Công nghệ, Quản lý sản xuất, Trung tâm R&D sản phẩm.'
   }
 ];

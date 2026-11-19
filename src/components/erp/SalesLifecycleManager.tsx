@@ -1,4 +1,11 @@
 import { Modal } from '../common/Modal';
+import {
+  defaultWarrantyOwner,
+  makePatchSaver,
+  warrantyCoopUnitsOf,
+  warrantyOwnerOf,
+  warrantyOwnerUnits
+} from '../../utils/serviceOwnership';
 import { ConfirmDialog } from '../common/ConfirmDialog';
 import { DraftRestoreNotice } from '../common/DraftRestoreNotice';
 import { useDraftAutosave } from '../../hooks/useDraftAutosave';
@@ -324,6 +331,8 @@ const QUICK_SW_FEATURE_SUGGESTIONS = [
   'Phân tích biểu đồ tiêu hao nhiên liệu CANbus'
 ];
 
+const warrantyPatchSaver = makePatchSaver<ERPWarrantyTicket>();
+
 export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
   activeModule,
   onSelectModule,
@@ -374,6 +383,8 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
     upsertMaintenanceSchedule,
     recordAuditLog
   } = useERP();
+  const saveWarrantyPatch = (tk: ERPWarrantyTicket, patch: Partial<ERPWarrantyTicket>) =>
+    warrantyPatchSaver(tk, patch, upsertWarrantyTicket);
 
   // Customer 360 Modal, Audit Log Modal & Module Dropdown
   const [customer360Id, setCustomer360Id] = useState<string | null>(null);
@@ -1935,6 +1946,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
       assignedEngineer: 'KS. Trần Quốc Bảo (TT Bảo hành & Dịch vụ KT)',
       receivedDate: new Date().toLocaleDateString('vi-VN'),
       entity: owner?.entity || 'MIG',
+      ownerUnitId: defaultWarrantyOwner(owner?.entity || 'MIG', currentUser)?.id,
       updatedAt: new Date().toISOString()
     };
     try {
@@ -6360,14 +6372,12 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
                           value={currentStep}
                           onChange={async (e) => {
                             const nextStep = e.target.value as WarrantyTicketStep;
-                            await upsertWarrantyTicket({
-                              ...tk,
+                            await saveWarrantyPatch(tk, {
                               step: nextStep,
                               completedDate:
                                 nextStep === 'COMPLETED' || nextStep === 'CLOSED'
                                   ? new Date().toLocaleDateString('vi-VN')
-                                  : tk.completedDate,
-                              updatedAt: new Date().toISOString()
+                                  : tk.completedDate
                             });
                             onShowToast(
                               `Đã chuyển phiếu bảo hành ${tk.code} sang bước ${warrantyStepLabel(nextStep)}!`,
@@ -6382,6 +6392,28 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
                             </option>
                           ))}
                         </select>
+                        <div className="mt-1.5 text-[10px] text-slate-600">
+                          <span className="block">Phòng phụ trách:</span>
+                          <select
+                            value={warrantyOwnerOf(tk)?.id || ''}
+                            onChange={async (e) => {
+                              const unit = warrantyOwnerUnits(tk.entity).find((u) => u.id === e.target.value);
+                              if (!unit) return;
+                              await saveWarrantyPatch(tk, { ownerUnitId: unit.id });
+                              onShowToast(`Phiếu ${tk.code} giao ${unit.name} phụ trách.`, 'info');
+                            }}
+                            className="p-1 bg-white border border-slate-300 rounded font-bold text-[10px] text-slate-800"
+                          >
+                            {warrantyOwnerUnits(tk.entity).map((u) => (
+                              <option key={u.id} value={u.id}>
+                                {u.name}
+                              </option>
+                            ))}
+                          </select>
+                          <span className="block mt-0.5">
+                            Phối hợp: {warrantyCoopUnitsOf(tk).map((u) => u.name).join(', ') || 'chưa gán'}
+                          </span>
+                        </div>
                       </td>
                     </tr>
                   );

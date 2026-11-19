@@ -745,6 +745,10 @@ export interface ERPWarrantyTicket {
   sparePartsUsed?: string;
   serviceFeeAmount?: number;
   repairFee?: number;
+  /** Đơn vị phụ trách phiếu (id trong orgStructure): Kinh doanh hoặc Chi nhánh 1 theo sản phẩm. */
+  ownerUnitId?: string;
+  /** Đơn vị phối hợp, mặc định Ban Công nghệ. */
+  coopUnitIds?: string[];
   feeQuoteApproved?: boolean;
   slaResponseHoursLimit?: number;
   slaResolveHoursLimit?: number;
