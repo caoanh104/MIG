@@ -27,6 +27,16 @@ import {
   type StatusEvent
 } from '../../utils/qualityLifecycle';
 import { RejectReasonDialog } from './RejectReasonDialog';
+import {
+  QC_STAGES,
+  defaultQcOwner,
+  isQcStage,
+  qcOwnerOf,
+  qcOwnerUnits,
+  qcRecordOfAccountUnit,
+  qcStageLabel,
+  type QcStage
+} from '../../utils/qualityOwnership';
 import { isPlainEcn } from '../../utils/ecnKinds';
 
 type Kind = 'ecn' | 'ncr' | 'scan';
@@ -80,6 +90,13 @@ export const QualityWorkflowPanel: React.FC<QualityWorkflowPanelProps> = ({
   const [stepName, setStepName] = useState(requestStep || '');
   const [decision, setDecision] = useState<ScanDecision>('QC_PASS');
   const [note, setNote] = useState('');
+  const [ncrStage, setNcrStage] = useState<QcStage>('IQC');
+  const [ncrOwnerUnitId, setNcrOwnerUnitId] = useState('');
+  const [unitOnly, setUnitOnly] = useState(false);
+  const ncrOwnerOptions = qcOwnerUnits(entityOf(currentUser), ncrStage);
+  const ncrOwner =
+    ncrOwnerOptions.find((u) => u.id === ncrOwnerUnitId) ||
+    defaultQcOwner(entityOf(currentUser), ncrStage, currentUser);
   const draft = useDraftAutosave(`quality-${kind}`, {
     title,
     productCode,
@@ -90,7 +107,10 @@ export const QualityWorkflowPanel: React.FC<QualityWorkflowPanelProps> = ({
     serial,
     stepName,
     decision,
-    note
+    note,
+    // Giá trị mặc định (IQC) lưu rỗng để form chưa nhập gì không bị coi là có bản nháp.
+    ncrStage: ncrStage === 'IQC' ? '' : ncrStage,
+    ncrOwnerUnitId
   });
 
   useEffect(() => {
@@ -129,7 +149,13 @@ export const QualityWorkflowPanel: React.FC<QualityWorkflowPanelProps> = ({
       }),
     [rows, approver]
   );
-  const visible = mineOnly ? pendingMine : rows;
+  const unitRows = useMemo(
+    () => (kind === 'ncr' ? rows.filter((row) => qcRecordOfAccountUnit(row as NcrRecord, currentUser)) : []),
+    [rows, kind, currentUser]
+  );
+  const visible = (mineOnly ? pendingMine : rows).filter(
+    (row) => !unitOnly || kind !== 'ncr' || qcRecordOfAccountUnit(row as NcrRecord, currentUser)
+  );
 
   const save = async (record: EcnRecord | NcrRecord | ScanRecord, summary: string) => {
     setBusy(true);
@@ -210,6 +236,8 @@ export const QualityWorkflowPanel: React.FC<QualityWorkflowPanelProps> = ({
       description: description.trim(),
       status: 'OPEN',
       entity: entityOf(currentUser),
+      stage: ncrStage,
+      ...(ncrOwner ? { ownerUnitId: ncrOwner.id } : {}),
       ownerName: '',
       ownerUid: '',
       rootCause: '',
@@ -227,12 +255,15 @@ export const QualityWorkflowPanel: React.FC<QualityWorkflowPanelProps> = ({
     };
     await save(record, `Đã mở biên bản ${code}.`);
     downloadCsv(`${code}.csv`, [
-      ['Mã NCR', 'Mô tả', 'Trạng thái'],
-      [code, record.description, 'Mở']
+      ['Mã NCR', 'Khâu kiểm tra', 'Phòng phụ trách', 'Mô tả', 'Trạng thái'],
+      [code, qcStageLabel(ncrStage), ncrOwner?.name || '', record.description, 'Mở']
     ]);
     draft.clearSavedDraft();
     setTitle('');
     setDescription('');
+    // Đưa khâu và phòng phụ trách về mặc định, nếu không autosave sẽ lưu lại một bản nháp thừa.
+    setNcrStage('IQC');
+    setNcrOwnerUnitId('');
   };
 
   const createScan = async (event: React.FormEvent) => {
@@ -333,6 +364,17 @@ export const QualityWorkflowPanel: React.FC<QualityWorkflowPanelProps> = ({
         >
           Chờ tôi duyệt ({pendingMine.length})
         </button>
+        {kind === 'ncr' && (
+          <button
+            type="button"
+            onClick={() => setUnitOnly((value) => !value)}
+            className={`rounded-full px-3 py-1 text-[11px] font-bold ${
+              unitOnly ? 'bg-indigo-600 text-white' : 'bg-indigo-100 text-indigo-900'
+            }`}
+          >
+            Phòng tôi phụ trách ({unitRows.length})
+          </button>
+        )}
       </div>
       {!approver && <p className="text-[11px] font-semibold text-slate-500">Bạn chưa có quyền duyệt bước này. Hồ sơ vẫn hiện để theo dõi.</p>}
 
@@ -354,6 +396,8 @@ export const QualityWorkflowPanel: React.FC<QualityWorkflowPanelProps> = ({
             setDecision(saved.decision);
           }
           if (typeof saved.note === 'string') setNote(saved.note);
+          if (isQcStage(saved.ncrStage)) setNcrStage(saved.ncrStage);
+          if (typeof saved.ncrOwnerUnitId === 'string') setNcrOwnerUnitId(saved.ncrOwnerUnitId);
           draft.dismissDraft();
         }}
       />
@@ -369,7 +413,34 @@ export const QualityWorkflowPanel: React.FC<QualityWorkflowPanelProps> = ({
         </form>
       )}
       {kind === 'ncr' && (
-        <form onSubmit={createNcr} className="grid grid-cols-1 gap-2 md:grid-cols-3">
+        <form onSubmit={createNcr} className="grid grid-cols-1 gap-2 md:grid-cols-5">
+          <select
+            value={ncrStage}
+            onChange={(e) => {
+              setNcrStage(e.target.value as QcStage);
+              setNcrOwnerUnitId('');
+            }}
+            aria-label="Khâu kiểm tra"
+            className="rounded-lg border border-slate-300 bg-white p-2 text-xs font-semibold"
+          >
+            {QC_STAGES.map((s) => (
+              <option key={s.stage} value={s.stage}>
+                {s.label}
+              </option>
+            ))}
+          </select>
+          <select
+            value={ncrOwner?.id || ''}
+            onChange={(e) => setNcrOwnerUnitId(e.target.value)}
+            aria-label="Phòng phụ trách"
+            className="rounded-lg border border-slate-300 bg-white p-2 text-xs font-semibold"
+          >
+            {ncrOwnerOptions.map((u) => (
+              <option key={u.id} value={u.id}>
+                Phụ trách: {u.name}
+              </option>
+            ))}
+          </select>
           <input required value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Tên biên bản" className="rounded-lg border border-slate-300 bg-white p-2 text-xs" />
           <input required value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Mô tả hàng không phù hợp" className="rounded-lg border border-slate-300 bg-white p-2 text-xs" />
           <button disabled={busy} className="rounded-lg bg-red-600 px-3 py-2 text-xs font-bold text-white hover:bg-red-700 disabled:opacity-60">
@@ -406,6 +477,11 @@ export const QualityWorkflowPanel: React.FC<QualityWorkflowPanelProps> = ({
                   <div className="font-mono font-bold text-blue-700">{row.code}</div>
                   <div className="font-bold text-slate-900">{(row as { title?: string }).title || (row as ScanRecord).stepName}</div>
                   <p className="text-slate-600">{(row as { description?: string }).description || (row as ScanRecord).serialOrCode}</p>
+                  {kind === 'ncr' && qcOwnerOf(row as NcrRecord) && (
+                    <p className="mt-1 text-[11px] font-semibold text-indigo-800">
+                      {qcStageLabel((row as NcrRecord).stage)} · Phòng phụ trách: {qcOwnerOf(row as NcrRecord)?.name}
+                    </p>
+                  )}
                 </div>
                 <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-700">{viLabel(status)}</span>
               </div>

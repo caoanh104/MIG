@@ -44,6 +44,10 @@ export interface NcrRecord {
   requestedByUid: string;
   history: StatusEvent[];
   rejectReason?: string;
+  /** Khâu kiểm tra phát hiện lỗi (IQC/IPQC/OQC). Biên bản cũ không có. */
+  stage?: 'IQC' | 'IPQC' | 'OQC';
+  /** Mã đơn vị phụ trách xử lý, xem utils/qualityOwnership. */
+  ownerUnitId?: string;
   updatedAt: string;
 }
 
