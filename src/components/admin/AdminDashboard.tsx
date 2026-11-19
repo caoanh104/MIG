@@ -81,6 +81,7 @@ import { ExecutiveOverview360 } from '../erp/ExecutiveOverview360';
 import { selectPendingApprovals } from '../../utils/pendingApprovals';
 import { MIG_BLOCKS, approvalInLedBlock, ledBlockOfAccount } from '../../utils/orgStructure';
 import { QualityWorkflowPanel } from '../erp/QualityWorkflowPanel';
+const ProductIdeaPanel = lazy(() => import('../erp/ProductIdeaPanel'));
 const DocRegisterPage = lazy(() => import('../erp/docControl/DocRegisterPage').then((mod) => ({ default: mod.DocRegisterPage })));
 import { RejectReasonDialog } from '../erp/RejectReasonDialog';
 import { canDecideApprovalItem, isSalesCoverItem, seesSalesCoverQueue } from '../../utils/dutyRoles';
@@ -1001,6 +1002,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           onOpenSerialTrace={onOpenSerialTrace}
           onShowToast={handleToast}
         />
+      )}
+
+      {/* Danh mục ý tưởng sản phẩm: Kinh doanh ghi nhận (KD04), khối kỹ thuật phối hợp (06) */}
+      {(activeSubsystem === 'KD04' || activeSubsystem === '06_RD_NPI') && (
+        <Suspense fallback={null}>
+          <ProductIdeaPanel onShowToast={handleToast} />
+        </Suspense>
       )}
 
       {/* 06: R&D VA NPI (QUY TRINH 8 GIAI DOAN) */}

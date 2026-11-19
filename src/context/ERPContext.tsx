@@ -1,3 +1,4 @@
+import { tasksWithoutIdeas } from '../utils/productIdeas';
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { doc, getDoc, setDoc, updateDoc, writeBatch } from 'firebase/firestore';
 import { canConfirmCash, canDecideApprovalItem, canEditSalesThreshold, canReadAllCommissions, canReadPayroll, listEntityScope, approvalListEquals, auditLogListEquals, loginLogListEquals } from '../utils/dutyRoles';
@@ -689,7 +690,8 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       syncCollection('erp_contracts', INITIAL_CONTRACTS, setContracts),
       ...(permitted('KD08') ? [syncCollection('erp_payments', INITIAL_PAYMENTS, setPayments)] : []),
       ...(permitted('15_TAI_CHINH') ? [syncCollection('erp_finance_entries', INITIAL_EXPENSES, setExpenses)] : []),
-      syncCollection('erp_projects', INITIAL_TASKS, setTasks),
+      // erp_projects còn chứa ý tưởng sản phẩm (recordKind), không phải công việc.
+      syncCollection('erp_projects', INITIAL_TASKS, (items) => setTasks(tasksWithoutIdeas(items, entityScope ? [] : INITIAL_TASKS))),
       syncCollection('erp_assets', INITIAL_ASSETS, setAssets),
       syncCollection('erp_login_logs', INITIAL_LOGIN_LOGS, setLoginLogs, false, true, loginLogListEquals(currentUser, auth.currentUser?.uid)),
       syncCollection('erp_approvals', [], (items) => {
