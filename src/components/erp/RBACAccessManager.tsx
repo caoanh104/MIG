@@ -288,7 +288,7 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
       allowedSubsystems: updatedList,
       updatedAt: new Date().toISOString()
     });
-    onShowToast(`Đã cập nhật quyền truy cập phân hệ cho ${perm.deptName}!`, 'success');
+    onShowToast(`Đã cập nhật quyền truy cập phân hệ cho ${permissionGroupLabel(perm.deptCode)}!`, 'success');
   };
 
   const handleToggleDeptActionFlag = async (
@@ -304,7 +304,7 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
       [field]: !perm[field],
       updatedAt: new Date().toISOString()
     });
-    onShowToast(`Đã lưu cấu hình quyền thao tác của ${perm.deptName}!`, 'success');
+    onShowToast(`Đã lưu cấu hình quyền thao tác của ${permissionGroupLabel(perm.deptCode)}!`, 'success');
   };
 
   const filteredUsers = userAccounts.filter((u) => {
@@ -315,7 +315,8 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
       u.email.toLowerCase().includes(q) ||
       u.fullName.toLowerCase().includes(q) ||
       u.title.toLowerCase().includes(q) ||
-      u.departmentName.toLowerCase().includes(q) ||
+      (u.departmentName || '').toLowerCase().includes(q) ||
+      (orgUnitOfAccount(u)?.name || '').toLowerCase().includes(q) ||
       u.alternateEmails?.some((a) => a.toLowerCase().includes(q))
     );
   });
@@ -835,7 +836,7 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
                       MÃ PHÒNG BAN: {activeDeptPerm.deptCode}
                     </span>
                     <h4 className="text-base font-black text-slate-900 mt-1">
-                      {activeDeptPerm.deptName}
+                      {permissionGroupLabel(activeDeptPerm.deptCode)}
                     </h4>
                     <p className="text-xs text-slate-600 mt-0.5">
                       {activeDeptPerm.description.replace(
@@ -907,7 +908,7 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
                               updatedAt: new Date().toISOString()
                             });
                             onShowToast(
-                              `Đã cấp toàn bộ ${ALL_SUBSYSTEM_CODES.length} phân hệ cho ${activeDeptPerm.deptName}`,
+                              `Đã cấp toàn bộ ${ALL_SUBSYSTEM_CODES.length} phân hệ cho ${permissionGroupLabel(activeDeptPerm.deptCode)}`,
                               'success'
                             );
                           }}
