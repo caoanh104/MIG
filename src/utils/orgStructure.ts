@@ -55,7 +55,7 @@ export const MIG_BLOCKS: OrgBlock[] = [
   {
     id: 'PTGD_2',
     title: 'Phó Tổng Giám đốc 2 (Kinh doanh)',
-    lead: 'Anh Hà',
+    lead: 'Lê Ngọc Hà',
     scope: 'Phụ trách Kinh doanh, Chi nhánh 1.'
   },
   {
