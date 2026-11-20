@@ -49,7 +49,7 @@ export const MIG_BLOCKS: OrgBlock[] = [
   {
     id: 'PTGD_1',
     title: 'Phó Tổng Giám đốc 1 (Hành chính – Tài chính)',
-    lead: 'Anh Huy',
+    lead: 'Nguyễn Quang Huy',
     scope: 'Phụ trách Văn phòng – Nhân sự, Tài chính – Kế toán, Mua hàng.'
   },
   {
