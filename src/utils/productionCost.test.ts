@@ -5,7 +5,8 @@ import {
   leadsAwaitingCost,
   productionCostDocId,
   productionCostGate,
-  productionCostIssue
+  productionCostIssue,
+  quoteCostIssue
 } from './productionCost';
 
 const user = (role: string, departmentCode: string, entity = 'MIG', status = 'ACTIVE') =>
@@ -42,5 +43,9 @@ const waiting = leadsAwaitingCost(
   records
 );
 assert.deepEqual(waiting.map((lead) => lead.id), ['l2']);
+
+assert.equal(quoteCostIssue(1000, 5000), '');
+assert.match(quoteCostIssue(0, 351000000), /351\.000\.000 đ/);
+assert.match(quoteCostIssue(Number.NaN, 5000), /Chưa nhập giá vốn/);
 
 console.log('productionCost.test.ts: ok');

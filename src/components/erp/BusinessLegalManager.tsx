@@ -9,7 +9,7 @@ import { auth } from '../../lib/firebase';
 import { buildSalesApproval, priceSheetTotals, quotationGate, resolveSalesSettings } from '../../utils/salesProcess';
 import { OrderTypeBadge } from './SalesProcessPanel';
 import { useProductionCosts } from '../../hooks/useProductionCosts';
-import { productionCostGate } from '../../utils/productionCost';
+import { productionCostGate, quoteCostIssue } from '../../utils/productionCost';
 import { buildApprovalRequest } from '../../utils/approvals';
 import { LegalEntityId } from '../../types/mig';
 import {
@@ -236,6 +236,13 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
       const costGate = productionCostGate(linkedLead, productionCosts);
       if (!costGate.ok) {
         onShowToast(`${costGate.message} (${linkedLead.code})`, 'error');
+        return;
+      }
+      // Form này nhập giá vốn theo từng dòng: không cho bỏ trống khi đã có giá thành của Quản lý sản xuất.
+      const enteredCost = quoteLines.reduce((sum, line) => sum + (Number(line.quantity) || 0) * (Number(line.costUnit) || 0), 0);
+      const costIssue = quoteCostIssue(enteredCost, costGate.costVnd);
+      if (costIssue) {
+        onShowToast(`${costIssue} (${linkedLead.code})`, 'error');
         return;
       }
     }

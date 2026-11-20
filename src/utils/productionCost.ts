@@ -73,3 +73,9 @@ export function productionCostGate(lead: LeadLike, records: Array<{ leadId?: str
     message: 'Quản lý sản xuất chưa nhập giá thành sản xuất cho cơ hội này (phân hệ 10). Có giá thành rồi mới lập báo giá.'
   };
 }
+
+/** Báo giá nhập giá vốn theo dòng: tổng giá vốn không được bỏ trống khi đã có giá thành sản xuất. */
+export function quoteCostIssue(enteredCostVnd: number, productionCostVnd: number): string {
+  if (Number.isFinite(enteredCostVnd) && enteredCostVnd > 0) return '';
+  return `Chưa nhập giá vốn. Quản lý sản xuất đã gửi giá thành ${Math.round(productionCostVnd).toLocaleString('vi-VN')} đ, nhập giá vốn các dòng theo số này.`;
+}
