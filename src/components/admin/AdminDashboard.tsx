@@ -83,6 +83,7 @@ import { MIG_BLOCKS, approvalInLedBlock, ledBlockOfAccount } from '../../utils/o
 import { QualityWorkflowPanel } from '../erp/QualityWorkflowPanel';
 const ProductIdeaPanel = lazy(() => import('../erp/ProductIdeaPanel'));
 const GateReviewPanel = lazy(() => import('../erp/GateReviewPanel'));
+const ProductionCostPanel = lazy(() => import('../erp/ProductionCostPanel'));
 const DocRegisterPage = lazy(() => import('../erp/docControl/DocRegisterPage').then((mod) => ({ default: mod.DocRegisterPage })));
 import { RejectReasonDialog } from '../erp/RejectReasonDialog';
 import { canDecideApprovalItem, isSalesCoverItem, seesSalesCoverQueue } from '../../utils/dutyRoles';
@@ -1401,6 +1402,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             </div>
           </div>
         </div>
+      )}
+
+      {/* Giá thành sản xuất: Quản lý sản xuất nhập trước khi Kinh doanh báo giá */}
+      {activeSubsystem === '10_KE_HOACH_SX' && (
+        <Suspense fallback={null}>
+          <ProductionCostPanel onShowToast={handleToast} />
+        </Suspense>
       )}
 
       {/* 10: KE HOACH SAN XUAT (MRP & 23 LINES) */}

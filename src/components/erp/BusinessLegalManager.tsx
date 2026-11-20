@@ -8,6 +8,8 @@ import { shouldAdvanceLeadStage } from '../../utils/pipeline';
 import { auth } from '../../lib/firebase';
 import { buildSalesApproval, priceSheetTotals, quotationGate, resolveSalesSettings } from '../../utils/salesProcess';
 import { OrderTypeBadge } from './SalesProcessPanel';
+import { useProductionCosts } from '../../hooks/useProductionCosts';
+import { productionCostGate } from '../../utils/productionCost';
 import { buildApprovalRequest } from '../../utils/approvals';
 import { LegalEntityId } from '../../types/mig';
 import {
@@ -70,6 +72,7 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
     getPublicSigningUrl,
     salesSettings
   } = useERP();
+  const productionCosts = useProductionCosts(currentUser);
 
   const [activeTab, setActiveTab] = useState<'contracts' | 'quotes' | 'signing_portal'>(initialTab);
 
@@ -228,6 +231,11 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
       const gate = quotationGate(linkedLead, settings.amountThresholdVnd);
       if (!gate.ok) {
         onShowToast(`${gate.message} (${linkedLead.code})`, 'error');
+        return;
+      }
+      const costGate = productionCostGate(linkedLead, productionCosts);
+      if (!costGate.ok) {
+        onShowToast(`${costGate.message} (${linkedLead.code})`, 'error');
         return;
       }
     }
