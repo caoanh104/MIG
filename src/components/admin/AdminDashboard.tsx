@@ -84,6 +84,7 @@ import { QualityWorkflowPanel } from '../erp/QualityWorkflowPanel';
 const ProductIdeaPanel = lazy(() => import('../erp/ProductIdeaPanel'));
 const GateReviewPanel = lazy(() => import('../erp/GateReviewPanel'));
 const ProductionCostPanel = lazy(() => import('../erp/ProductionCostPanel'));
+const PartnerGoodsPanel = lazy(() => import('../erp/PartnerGoodsPanel'));
 const DocRegisterPage = lazy(() => import('../erp/docControl/DocRegisterPage').then((mod) => ({ default: mod.DocRegisterPage })));
 import { RejectReasonDialog } from '../erp/RejectReasonDialog';
 import { canDecideApprovalItem, isSalesCoverItem, seesSalesCoverQueue } from '../../utils/dutyRoles';
@@ -1222,6 +1223,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       )}
 
       {/* 08: MUA HANG VA GIA CONG */}
+      {/* Hàng đối tác cấp cho hợp đồng hợp tác làm sản phẩm: Mua hàng xác nhận đã nhận */}
+      {activeSubsystem === '08_MUA_HANG_GIA_CONG' && (
+        <Suspense fallback={null}>
+          <PartnerGoodsPanel onShowToast={handleToast} />
+        </Suspense>
+      )}
+
       {activeSubsystem === '08_MUA_HANG_GIA_CONG' && (
         <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-6">
           <DemoDataBanner />

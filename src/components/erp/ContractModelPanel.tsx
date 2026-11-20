@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Modal } from '../common/Modal';
 import { useERP } from '../../context/ERPContext';
-import { updateErpDocumentFields } from '../../lib/firebase';
+import { fetchErpDocumentById, updateErpDocumentFields } from '../../lib/firebase';
 import type {
   ContractCallOff,
   ContractCollaboration,
@@ -37,6 +37,13 @@ import {
   nextDesignPhase,
   suggestContractModel
 } from '../../utils/contractModel';
+import {
+  canReceivePartnerGoods,
+  contractOwnerOf,
+  contractOwnerUnits,
+  isContractOwnerOption,
+  keepReceivedItems
+} from '../../utils/contractOwnership';
 
 type Toast = (message: string, type?: 'success' | 'info' | 'error') => void;
 
@@ -51,6 +58,7 @@ export function ContractModelPanel({ contract, onToast }: { contract: ERPContrac
       <div className="text-[11px] text-slate-300">
         <span className="font-bold text-sky-200">{contractModelLabel(contract.contractModel)}</span>
         {' · '}Ký: {contract.entity} · Thực hiện: {executingEntitiesOf(contract).join(', ')}
+        {contractOwnerOf(contract) ? ` · Phụ trách: ${contractOwnerOf(contract)?.name}` : ''}
       </div>
       <button
         type="button"
@@ -82,6 +90,8 @@ function ContractModelDialog({
   const [phase, setPhase] = useState(currentDesignPhase(contract));
   const [callOffs, setCallOffs] = useState<ContractCallOff[]>(contract.callOffs || []);
   const [busy, setBusy] = useState(false);
+  const ownerOptions = contractOwnerUnits(contract.entity);
+  const [ownerUnitId, setOwnerUnitId] = useState(contractOwnerOf(contract)?.id || '');
   const canEdit = canEditContractSetup(currentUser, contract.entity);
   const profile = isContractModel(model) ? CONTRACT_MODEL_PROFILES[model] : null;
   const savedProfile = isContractModel(contract.contractModel)
@@ -114,6 +124,29 @@ function ContractModelDialog({
       return;
     }
     void write(result.value, 'Đã lưu loại hình hợp đồng.');
+  };
+
+  // Mua hàng có thể vừa xác nhận nhận hàng ở phân hệ 08: đọc bản mới nhất, giữ phần đã nhận rồi mới ghi.
+  // Khóa ngay từ lúc đọc để hai lần lưu không chạy chồng lên nhau; trả về bản đã ghi để màn hình hiện đúng.
+  const savingCollab = useRef(false);
+  const saveCollaboration = async (collaboration: ContractCollaboration, ok: string): Promise<ContractCollaboration | null> => {
+    if (savingCollab.current) return null;
+    savingCollab.current = true;
+    setBusy(true);
+    try {
+      const latest = await fetchErpDocumentById<ERPContract>('erp_contracts', contract.id).catch(() => null);
+      const merged = keepReceivedItems(collaboration, latest?.collaboration);
+      return (await write({ collaboration: merged }, ok)) ? merged : null;
+    } finally {
+      savingCollab.current = false;
+      setBusy(false);
+    }
+  };
+
+  const changeOwner = async (unitId: string) => {
+    if (!isContractOwnerOption(contract.entity, unitId)) return;
+    const name = ownerOptions.find((unit) => unit.id === unitId)?.name || '';
+    if (await write({ ownerUnitId: unitId }, `Đã giao hợp đồng cho ${name}.`)) setOwnerUnitId(unitId);
   };
 
   const advance = async () => {
@@ -185,6 +218,28 @@ function ContractModelDialog({
             </p>
           </fieldset>
 
+          {ownerOptions.length > 0 && (
+            <label className="block space-y-1 font-bold">
+              <span>Phòng phụ trách</span>
+              <select
+                aria-label="Phòng phụ trách hợp đồng"
+                value={ownerUnitId}
+                disabled={!canEdit || busy}
+                onChange={(event) => void changeOwner(event.target.value)}
+                className={`${inputClass} font-normal`}
+              >
+                {ownerOptions.map((unit) => (
+                  <option key={unit.id} value={unit.id}>
+                    {unit.name}
+                  </option>
+                ))}
+              </select>
+              <span className="block font-normal text-slate-500">
+                Lưu ngay khi chọn. Chỉ để phân việc giữa các phòng kinh doanh, không đổi quyền xem hợp đồng.
+              </span>
+            </label>
+          )}
+
           {profile?.designGate && (
             <label className="block space-y-1 font-bold">
               <span>Phí phát triển (đồng)</span>
@@ -230,7 +285,7 @@ function ContractModelDialog({
                   {next === 'SAN_XUAT' ? 'Chốt thiết kế, cho phép sản xuất' : 'Chuyển sang chờ chốt thiết kế'}
                 </button>
               ) : (
-                <p className="text-slate-500">Chỉ Ban Tổng Giám đốc hoặc Trưởng khối R&D được chốt thiết kế.</p>
+                <p className="text-slate-500">Chỉ Ban Tổng Giám đốc, Trưởng Ban Công nghệ hoặc Trưởng Trung tâm R&D sản phẩm được chốt thiết kế.</p>
               ))}
           </section>
         )}
@@ -255,8 +310,9 @@ function ContractModelDialog({
           <CollaborationSection
             contract={contract}
             canEdit={canEdit}
+            canReceive={canReceivePartnerGoods(currentUser, contract.entity)}
             busy={busy}
-            onSave={(collaboration, ok) => write({ collaboration }, ok)}
+            onSave={saveCollaboration}
             onToast={onToast}
           />
         )}
@@ -360,14 +416,16 @@ function CallOffSection({
 function CollaborationSection({
   contract,
   canEdit,
+  canReceive,
   busy,
   onSave,
   onToast
 }: {
   contract: ERPContract;
   canEdit: boolean;
+  canReceive: boolean;
   busy: boolean;
-  onSave: (value: ContractCollaboration, ok: string) => Promise<boolean>;
+  onSave: (value: ContractCollaboration, ok: string) => Promise<ContractCollaboration | null>;
   onToast: Toast;
 }) {
   const { currentUser } = useERP();
@@ -381,8 +439,8 @@ function CollaborationSection({
 
   const commit = async (next: ContractCollaboration, ok: string) => {
     const saved = await onSave(next, ok);
-    if (saved) setValue(next);
-    return saved;
+    if (saved) setValue(saved);
+    return Boolean(saved);
   };
 
   const saveSharing = () => {
@@ -431,7 +489,7 @@ function CollaborationSection({
                 <strong>{COLLAB_OWNER_LABELS[item.owner]}:</strong> {item.scope}
                 {item.owner === 'DOI_TAC' && (item.status === 'DA_NHAN' ? ' · đã nhận' : ' · chờ giao')}
               </span>
-              {canEdit && item.owner === 'DOI_TAC' && item.status !== 'DA_NHAN' && (
+              {canReceive && item.owner === 'DOI_TAC' && item.status !== 'DA_NHAN' && (
                 <button type="button" disabled={busy} onClick={() => receive(item.id)} className="shrink-0 font-bold underline disabled:opacity-50">
                   Đã nhận hàng
                 </button>
@@ -440,7 +498,12 @@ function CollaborationSection({
           ))}
         </ul>
       )}
-      {pending > 0 && <p className="text-amber-800">Còn {pending} phần đối tác cấp chưa nhận, chưa sản xuất loạt được.</p>}
+      {pending > 0 && (
+        <p className="text-amber-800">
+          Còn {pending} phần đối tác cấp chưa nhận, chưa sản xuất loạt được.
+          {!canReceive && ' Phòng Mua hàng xác nhận khi hàng về (phân hệ 08).'}
+        </p>
+      )}
 
       {canEdit && (
         <div className="grid gap-2 sm:grid-cols-[150px_1fr_auto]">
@@ -580,7 +643,7 @@ function MilestoneSection({
         </div>
       )}
       <p className="text-slate-500">
-        {canAccept ? 'Chỉ để theo dõi, chưa tự tính vào lãi lỗ.' : 'Chỉ Ban Tổng Giám đốc hoặc Trưởng khối R&D được nghiệm thu. Chưa tự tính vào lãi lỗ.'}
+        {canAccept ? 'Chỉ để theo dõi, chưa tự tính vào lãi lỗ.' : 'Chỉ Ban Tổng Giám đốc, Trưởng Ban Công nghệ hoặc Trưởng Trung tâm R&D sản phẩm được nghiệm thu. Chưa tự tính vào lãi lỗ.'}
       </p>
     </section>
   );

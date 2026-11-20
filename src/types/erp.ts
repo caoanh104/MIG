@@ -421,6 +421,8 @@ export interface ERPContract {
   designPhase?: ContractDesignPhase;
   designFrozenAt?: string;
   designFrozenByUid?: string;
+  /** Phòng phụ trách hợp đồng theo cơ cấu mới (id trong orgStructure), ví dụ Kinh doanh hoặc Chi nhánh 1. */
+  ownerUnitId?: string;
   callOffs?: ContractCallOff[];
   collaboration?: ContractCollaboration;
   researchMilestones?: ContractResearchMilestone[];
