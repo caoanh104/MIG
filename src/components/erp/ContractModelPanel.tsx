@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Modal } from '../common/Modal';
 import { useERP } from '../../context/ERPContext';
 import { fetchErpDocumentById, updateErpDocumentFields } from '../../lib/firebase';
@@ -124,6 +124,23 @@ function ContractModelDialog({
       return;
     }
     void write(result.value, 'Đã lưu loại hình hợp đồng.');
+  };
+
+  // Mua hàng có thể vừa xác nhận nhận hàng ở phân hệ 08: đọc bản mới nhất, giữ phần đã nhận rồi mới ghi.
+  // Khóa ngay từ lúc đọc để hai lần lưu không chạy chồng lên nhau; trả về bản đã ghi để màn hình hiện đúng.
+  const savingCollab = useRef(false);
+  const saveCollaboration = async (collaboration: ContractCollaboration, ok: string): Promise<ContractCollaboration | null> => {
+    if (savingCollab.current) return null;
+    savingCollab.current = true;
+    setBusy(true);
+    try {
+      const latest = await fetchErpDocumentById<ERPContract>('erp_contracts', contract.id).catch(() => null);
+      const merged = keepReceivedItems(collaboration, latest?.collaboration);
+      return (await write({ collaboration: merged }, ok)) ? merged : null;
+    } finally {
+      savingCollab.current = false;
+      setBusy(false);
+    }
   };
 
   const changeOwner = async (unitId: string) => {
@@ -295,11 +312,7 @@ function ContractModelDialog({
             canEdit={canEdit}
             canReceive={canReceivePartnerGoods(currentUser, contract.entity)}
             busy={busy}
-            onSave={async (collaboration, ok) => {
-              // Mua hàng có thể vừa xác nhận nhận hàng ở phân hệ 08: giữ phần đã nhận theo bản mới nhất.
-              const latest = await fetchErpDocumentById<ERPContract>('erp_contracts', contract.id).catch(() => null);
-              return write({ collaboration: keepReceivedItems(collaboration, latest?.collaboration) }, ok);
-            }}
+            onSave={saveCollaboration}
             onToast={onToast}
           />
         )}
@@ -412,7 +425,7 @@ function CollaborationSection({
   canEdit: boolean;
   canReceive: boolean;
   busy: boolean;
-  onSave: (value: ContractCollaboration, ok: string) => Promise<boolean>;
+  onSave: (value: ContractCollaboration, ok: string) => Promise<ContractCollaboration | null>;
   onToast: Toast;
 }) {
   const { currentUser } = useERP();
@@ -426,8 +439,8 @@ function CollaborationSection({
 
   const commit = async (next: ContractCollaboration, ok: string) => {
     const saved = await onSave(next, ok);
-    if (saved) setValue(next);
-    return saved;
+    if (saved) setValue(saved);
+    return Boolean(saved);
   };
 
   const saveSharing = () => {
