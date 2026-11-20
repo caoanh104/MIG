@@ -5,6 +5,7 @@ import {
   contractOwnerOf,
   contractOwnerUnits,
   isContractOwnerOption,
+  keepReceivedItems,
   partnerGoodsQueue
 } from './contractOwnership';
 
@@ -45,5 +46,13 @@ const queue = partnerGoodsQueue([
   { id: 'd', contractModel: 'HOP_TAC_SAN_PHAM' }
 ] as never[]);
 assert.deepEqual(queue.map((c) => (c as { id: string }).id), ['a']);
+
+// Kinh doanh lưu từ bản cũ: phần Mua hàng đã nhận không bị trả về chờ giao, phần mới thêm vẫn còn.
+const base = { sharingMethod: 'MOI_BEN_BAN_PHAN_MINH' as const, companySharePercent: 0 };
+const stale = { ...base, items: [item('DOI_TAC', 'CHO_GIAO'), { ...(item('CONG_TY', 'CHO_GIAO') as object), id: 'moi' } as never] };
+const fresh = { ...base, items: [{ ...(item('DOI_TAC', 'CHO_GIAO') as object), status: 'DA_NHAN', receivedByUid: 'mh' } as never] };
+const kept = keepReceivedItems(stale, fresh);
+assert.deepEqual(kept.items.map((entry) => [entry.id, entry.status]), [['DOI_TAC-CHO_GIAO', 'DA_NHAN'], ['moi', 'CHO_GIAO']]);
+assert.equal(keepReceivedItems(stale, undefined), stale);
 
 console.log('contractOwnership.test.ts: ok');

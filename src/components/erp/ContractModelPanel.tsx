@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Modal } from '../common/Modal';
 import { useERP } from '../../context/ERPContext';
-import { updateErpDocumentFields } from '../../lib/firebase';
+import { fetchErpDocumentById, updateErpDocumentFields } from '../../lib/firebase';
 import type {
   ContractCallOff,
   ContractCollaboration,
@@ -41,7 +41,8 @@ import {
   canReceivePartnerGoods,
   contractOwnerOf,
   contractOwnerUnits,
-  isContractOwnerOption
+  isContractOwnerOption,
+  keepReceivedItems
 } from '../../utils/contractOwnership';
 
 type Toast = (message: string, type?: 'success' | 'info' | 'error') => void;
@@ -294,7 +295,11 @@ function ContractModelDialog({
             canEdit={canEdit}
             canReceive={canReceivePartnerGoods(currentUser, contract.entity)}
             busy={busy}
-            onSave={(collaboration, ok) => write({ collaboration }, ok)}
+            onSave={async (collaboration, ok) => {
+              // Mua hàng có thể vừa xác nhận nhận hàng ở phân hệ 08: giữ phần đã nhận theo bản mới nhất.
+              const latest = await fetchErpDocumentById<ERPContract>('erp_contracts', contract.id).catch(() => null);
+              return write({ collaboration: keepReceivedItems(collaboration, latest?.collaboration) }, ok);
+            }}
             onToast={onToast}
           />
         )}

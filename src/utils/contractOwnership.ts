@@ -5,7 +5,7 @@
  * Hàng đối tác cấp (hợp đồng hợp tác làm sản phẩm) do Mua hàng xác nhận đã nhận, vì kiểm tra
  * đầu vào thuộc Mua hàng. Cả hai chỉ để phân việc và kiểm ở giao diện; quyền ghi vẫn theo firestore.rules.
  */
-import type { ERPContract } from '../types/erp';
+import type { ContractCollaboration, ERPContract } from '../types/erp';
 import { isAccountActive, isExecutiveUser } from './dutyRoles';
 import { orgUnitOfAccount, type OrgUnit } from './orgStructure';
 import { pendingPartnerItems } from './contractModel';
@@ -50,4 +50,17 @@ export function partnerGoodsQueue<T extends Pick<ERPContract, 'contractModel' | 
     (contract) =>
       contract.contractModel === 'HOP_TAC_SAN_PHAM' && pendingPartnerItems(contract.collaboration?.items) > 0
   );
+}
+
+/**
+ * Kinh doanh và Mua hàng cùng ghi vào phần hợp tác. Khi Kinh doanh lưu, phần Mua hàng đã xác nhận
+ * nhận hàng trong bản mới nhất được giữ nguyên, không bị bản đang mở ghi đè về "chờ giao".
+ */
+export function keepReceivedItems(
+  next: ContractCollaboration,
+  latest: ContractCollaboration | undefined | null
+): ContractCollaboration {
+  const received = new Map((latest?.items || []).filter((item) => item.status === 'DA_NHAN').map((item) => [item.id, item]));
+  if (received.size === 0) return next;
+  return { ...next, items: next.items.map((item) => received.get(item.id) || item) };
 }

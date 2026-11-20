@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { PackageCheck } from 'lucide-react';
 import { useERP } from '../../context/ERPContext';
-import { updateErpDocumentFields } from '../../lib/firebase';
+import { fetchErpDocumentById, updateErpDocumentFields } from '../../lib/firebase';
 import type { ERPContract } from '../../types/erp';
 import { emptyCollaboration, markCollabReceived } from '../../utils/contractModel';
 import { canReceivePartnerGoods, contractOwnerOf, partnerGoodsQueue } from '../../utils/contractOwnership';
@@ -16,31 +16,45 @@ interface PartnerGoodsPanelProps {
  */
 const PartnerGoodsPanel: React.FC<PartnerGoodsPanelProps> = ({ onShowToast }) => {
   const { contracts, currentUser } = useERP();
-  const [busyId, setBusyId] = useState('');
-  // Bản vừa lưu, dùng cho tới khi danh sách hợp đồng đồng bộ lại.
-  const [saved, setSaved] = useState<Record<string, ERPContract['collaboration']>>({});
+  const [busy, setBusy] = useState(false);
+  // Phần vừa xác nhận, để hiện ngay trong lúc danh sách hợp đồng chưa đồng bộ lại.
+  // Chỉ nhớ id phần đã nhận, không giữ cả bản hợp tác, nên không che phần Kinh doanh thêm sau đó.
+  const [received, setReceived] = useState<Set<string>>(new Set());
   const rows = partnerGoodsQueue(
-    contracts.map((contract) => (saved[contract.id] ? { ...contract, collaboration: saved[contract.id] } : contract))
+    contracts.map((contract) =>
+      contract.collaboration
+        ? {
+            ...contract,
+            collaboration: {
+              ...contract.collaboration,
+              items: contract.collaboration.items.map((item) =>
+                received.has(item.id) ? { ...item, status: 'DA_NHAN' as const } : item
+              )
+            }
+          }
+        : contract
+    )
   );
 
   const receive = async (contract: ERPContract, itemId: string) => {
-    if (!currentUser) return;
-    const current = contract.collaboration || emptyCollaboration();
-    const result = markCollabReceived(current.items, itemId, currentUser.id, new Date().toISOString());
-    if (!result.ok) {
-      onShowToast(result.message, 'error');
-      return;
-    }
-    const collaboration = { ...current, items: result.value };
-    setBusyId(itemId);
+    if (!currentUser || busy) return;
+    setBusy(true);
     try {
-      await updateErpDocumentFields('erp_contracts', contract.id, { collaboration });
-      setSaved((prev) => ({ ...prev, [contract.id]: collaboration }));
+      // Đọc bản mới nhất rồi mới ghi, để không ghi đè phần vừa được xác nhận hoặc vừa được thêm.
+      const latest = await fetchErpDocumentById<ERPContract>('erp_contracts', contract.id);
+      const current = latest?.collaboration || contract.collaboration || emptyCollaboration();
+      const result = markCollabReceived(current.items, itemId, currentUser.id, new Date().toISOString());
+      if (!result.ok) {
+        onShowToast(result.message, 'error');
+        return;
+      }
+      await updateErpDocumentFields('erp_contracts', contract.id, { collaboration: { ...current, items: result.value } });
+      setReceived((prev) => new Set(prev).add(itemId));
       onShowToast(`Đã xác nhận nhận hàng đối tác cho hợp đồng ${contract.code}.`, 'success');
     } catch {
       onShowToast('Không lưu được. Kiểm tra quyền của tài khoản.', 'error');
     } finally {
-      setBusyId('');
+      setBusy(false);
     }
   };
 
@@ -77,7 +91,7 @@ const PartnerGoodsPanel: React.FC<PartnerGoodsPanelProps> = ({ onShowToast }) =>
                       {allowed && (
                         <button
                           type="button"
-                          disabled={busyId === item.id}
+                          disabled={busy}
                           onClick={() => void receive(contract, item.id)}
                           className="shrink-0 rounded-lg bg-emerald-600 px-3 py-1 font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
                         >
