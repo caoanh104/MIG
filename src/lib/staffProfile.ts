@@ -76,6 +76,11 @@ export function staffAccountFromProfile(id: string, data: Record<string, unknown
     departmentCode;
   const financeDuty =
     data.financeDuty === 'KE_TOAN_TRUONG' || data.financeDuty === 'KE_TOAN_VIEN' ? data.financeDuty : undefined;
+  // Quyền phân hệ cấp riêng cho người dùng. Thiếu trường này thì hồ sơ vừa đăng nhập khác với
+  // hồ sơ trong danh sách erp_users, làm quyền bật tắt liên tục và form đang nhập bị xóa.
+  const customSubsystems = Array.isArray(data.customSubsystems)
+    ? data.customSubsystems.filter((code): code is string => typeof code === 'string' && code.trim() !== '')
+    : undefined;
 
   return {
     id,
@@ -88,6 +93,7 @@ export function staffAccountFromProfile(id: string, data: Record<string, unknown
     departmentName,
     role,
     financeDuty,
+    ...(customSubsystems ? { customSubsystems } : {}),
     entity,
     status,
     mustChangePassword: data.mustChangePassword === true,

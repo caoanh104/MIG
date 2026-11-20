@@ -36,6 +36,14 @@ const missingStatus = classifyStaffDocument('old', { email: 'old@mig.com.vn', na
 assert.equal(missingStatus.kind, 'active');
 if (missingStatus.kind === 'active') assert.equal(missingStatus.profile.status, 'ACTIVE');
 
+// Quyền phân hệ cấp riêng phải đi theo hồ sơ đăng nhập, nếu không quyền bật tắt liên tục.
+const granted = staffAccountFromProfile('uid-grant', {
+  email: 'mua@mig.com.vn',
+  customSubsystems: ['12_CHAT_LUONG', '', 7, '08_MUA_HANG_NCC']
+});
+assert.deepEqual(granted?.customSubsystems, ['12_CHAT_LUONG', '08_MUA_HANG_NCC']);
+assert.equal('customSubsystems' in (staffAccountFromProfile('uid-none', { email: 'b@mig.com.vn' }) || {}), false);
+
 assert.equal(passwordChangeIssue('tam-1234', '1234567', '1234567'), 'Mật khẩu mới phải có ít nhất 8 ký tự.');
 assert.equal(passwordChangeIssue('tam-1234', 'tam-1234', 'tam-1234'), 'Mật khẩu mới phải khác mật khẩu hiện tại.');
 assert.equal(passwordChangeIssue('tam-1234', 'moi-12345', 'khac'), 'Mật khẩu nhập lại chưa khớp.');
