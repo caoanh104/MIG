@@ -27,6 +27,8 @@ import {
   routeForAmount,
   salesSettingsDocId
 } from '../../utils/salesProcess';
+import { useProductionCosts } from '../../hooks/useProductionCosts';
+import { productionCostGate } from '../../utils/productionCost';
 
 function legalEntityOf(value: string | undefined): 'MIG' | 'MVN' | 'MSG' {
   if (value === 'MVN' || value === 'MSG') return value;
@@ -585,10 +587,15 @@ export function OpportunityQuoteButton({
   const [lines, setLines] = useState<PriceCostLine[]>([]);
   const settings = resolveSalesSettings(salesSettings, lead.entity);
   const gate = quotationGate(lead, settings.amountThresholdVnd);
+  const costGate = productionCostGate(lead, useProductionCosts(currentUser));
 
   const start = () => {
     if (!gate.ok) {
       onToast(`${gate.message} (${lead.code})`, 'error');
+      return;
+    }
+    if (!costGate.ok) {
+      onToast(`${costGate.message} (${lead.code})`, 'error');
       return;
     }
     const subtotal = Math.round((lead.estimatedValue || 0) / 1.1);
@@ -597,7 +604,7 @@ export function OpportunityQuoteButton({
         id: `pl-${lead.id}`,
         description: lead.productInterest || lead.title,
         quantity: 1,
-        costUnit: 0,
+        costUnit: costGate.costVnd,
         sellUnit: subtotal
       }
     ]);

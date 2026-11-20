@@ -8,6 +8,8 @@ import { shouldAdvanceLeadStage } from '../../utils/pipeline';
 import { auth } from '../../lib/firebase';
 import { buildSalesApproval, priceSheetTotals, quotationGate, resolveSalesSettings } from '../../utils/salesProcess';
 import { OrderTypeBadge } from './SalesProcessPanel';
+import { useProductionCosts } from '../../hooks/useProductionCosts';
+import { productionCostGate, quoteCostIssue } from '../../utils/productionCost';
 import { buildApprovalRequest } from '../../utils/approvals';
 import { LegalEntityId } from '../../types/mig';
 import {
@@ -70,6 +72,7 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
     getPublicSigningUrl,
     salesSettings
   } = useERP();
+  const productionCosts = useProductionCosts(currentUser);
 
   const [activeTab, setActiveTab] = useState<'contracts' | 'quotes' | 'signing_portal'>(initialTab);
 
@@ -224,12 +227,19 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
     const linkedLead =
       leads.find((item) => item.customerId === cust.id && item.stage !== 'LOST' && item.stage !== 'WON' && item.stage !== 'ON_HOLD');
     const settings = resolveSalesSettings(salesSettings, entity);
+    let productionCostVnd = 0;
     if (linkedLead) {
       const gate = quotationGate(linkedLead, settings.amountThresholdVnd);
       if (!gate.ok) {
         onShowToast(`${gate.message} (${linkedLead.code})`, 'error');
         return;
       }
+      const costGate = productionCostGate(linkedLead, productionCosts);
+      if (!costGate.ok) {
+        onShowToast(`${costGate.message} (${linkedLead.code})`, 'error');
+        return;
+      }
+      productionCostVnd = costGate.costVnd;
     }
     const costLines = quoteLines
       .filter((line) => line.itemCode.trim() || line.description.trim())
@@ -241,6 +251,15 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
         sellUnit: Number(line.unitPrice) || 0
       }));
     const sheet = priceSheetTotals(costLines);
+    // Form này nhập giá vốn theo từng dòng: đã có giá thành của Quản lý sản xuất thì giá vốn của các dòng
+    // được lưu (không tính dòng trống bị bỏ) phải lớn hơn 0.
+    if (linkedLead && productionCostVnd > 0) {
+      const costIssue = quoteCostIssue(sheet.costTotal, productionCostVnd);
+      if (costIssue) {
+        onShowToast(`${costIssue} (${linkedLead.code})`, 'error');
+        return;
+      }
+    }
 
     const newQuote: ERPQuote = {
       id: `qt-${Date.now()}`,
