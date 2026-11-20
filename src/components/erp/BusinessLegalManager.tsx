@@ -227,6 +227,7 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
     const linkedLead =
       leads.find((item) => item.customerId === cust.id && item.stage !== 'LOST' && item.stage !== 'WON' && item.stage !== 'ON_HOLD');
     const settings = resolveSalesSettings(salesSettings, entity);
+    let productionCostVnd = 0;
     if (linkedLead) {
       const gate = quotationGate(linkedLead, settings.amountThresholdVnd);
       if (!gate.ok) {
@@ -238,13 +239,7 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
         onShowToast(`${costGate.message} (${linkedLead.code})`, 'error');
         return;
       }
-      // Form này nhập giá vốn theo từng dòng: không cho bỏ trống khi đã có giá thành của Quản lý sản xuất.
-      const enteredCost = quoteLines.reduce((sum, line) => sum + (Number(line.quantity) || 0) * (Number(line.costUnit) || 0), 0);
-      const costIssue = quoteCostIssue(enteredCost, costGate.costVnd);
-      if (costIssue) {
-        onShowToast(`${costIssue} (${linkedLead.code})`, 'error');
-        return;
-      }
+      productionCostVnd = costGate.costVnd;
     }
     const costLines = quoteLines
       .filter((line) => line.itemCode.trim() || line.description.trim())
@@ -256,6 +251,15 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
         sellUnit: Number(line.unitPrice) || 0
       }));
     const sheet = priceSheetTotals(costLines);
+    // Form này nhập giá vốn theo từng dòng: đã có giá thành của Quản lý sản xuất thì giá vốn của các dòng
+    // được lưu (không tính dòng trống bị bỏ) phải lớn hơn 0.
+    if (linkedLead && productionCostVnd > 0) {
+      const costIssue = quoteCostIssue(sheet.costTotal, productionCostVnd);
+      if (costIssue) {
+        onShowToast(`${costIssue} (${linkedLead.code})`, 'error');
+        return;
+      }
+    }
 
     const newQuote: ERPQuote = {
       id: `qt-${Date.now()}`,
