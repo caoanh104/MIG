@@ -84,8 +84,10 @@ async function linkOne(email: string): Promise<'OK' | 'PLAN' | 'DONE' | 'SKIPPED
     return 'FAILED';
   }
   // Project Auth dùng chung với ứng dụng khác: chỉ gắn khi có dấu hiệu tài khoản này đã là của MIG.
+  // Chỉ hai dấu hiệu sở hữu đã được MIG xác lập: chỉ mục email do người vận hành ghi trỏ về hồ sơ này,
+  // hoặc claim migStaff + app 'mig'. Claim role/admin/departmentCode có thể của ứng dụng khác.
   const indexPointsHere = indexSnap.exists && [source.id, user.uid].includes(String(indexSnap.get('profileId') || ''));
-  const hasMigClaim = ['migStaff', 'admin', 'role', 'departmentCode'].some((key) => key in claims);
+  const hasMigClaim = claims.migStaff === true && claims.app === 'mig';
   if (!indexPointsHere && !hasMigClaim) {
     console.log(`${email}: đăng nhập này chưa có dấu hiệu thuộc MIG (có thể của ứng dụng khác), bỏ qua.`);
     return 'SKIPPED';

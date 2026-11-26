@@ -5,7 +5,9 @@ import { db } from '../../lib/firebase';
 import { manageStaffAccountRaw } from '../../lib/staffAccounts';
 import type { ERPUserAccount } from '../../types/erp';
 import {
+  cryptoRandomInt,
   handoverCandidates,
+  handoverTempPassword,
   handoverCsv,
   handoverErrorNote,
   isMissingLogin,
@@ -74,8 +76,10 @@ export const StaffHandoverModal: React.FC<StaffHandoverModalProps> = ({
   };
 
   const issueOne = async (account: ERPUserAccount): Promise<HandoverRow> => {
+    // Tự sinh mật khẩu không bắt đầu bằng ký tự công thức để Excel hiển thị đúng.
+    const password = handoverTempPassword(cryptoRandomInt);
     try {
-      const result = await manageStaffAccountRaw({ action: 'resetPassword', email: account.email });
+      const result = await manageStaffAccountRaw({ action: 'resetPassword', email: account.email, password });
       return { account, status: 'RESET', temporaryPassword: result.temporaryPassword };
     } catch (error) {
       if (!isMissingLogin(error)) return { account, status: 'FAILED', note: handoverErrorNote(error) };
@@ -85,6 +89,7 @@ export const StaffHandoverModal: React.FC<StaffHandoverModalProps> = ({
       const created = await manageStaffAccountRaw({
         action: 'create',
         email: account.email,
+        password,
         username: account.username || account.email.split('@')[0],
         fullName: account.fullName,
         title: account.title,

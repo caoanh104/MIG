@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { handoverCandidates, handoverCsv, isMissingLogin } from './staffHandover';
+import { cryptoRandomInt, csvCell, handoverCandidates, handoverCsv, handoverTempPassword, isMissingLogin } from './staffHandover';
+import { passwordIssue } from '../../functions/src/policy';
 import type { ERPUserAccount } from '../types/erp';
 
 const base = (over: Partial<ERPUserAccount>): ERPUserAccount => ({
@@ -29,6 +30,18 @@ const csv = handoverCsv(
 );
 assert.ok(csv.startsWith('﻿'));
 assert.ok(csv.includes('"Lê, Hà"'));
+// Tên do nhân sự tự sửa không thành công thức khi mở file.
+assert.equal(csvCell('=HYPERLINK("x")'), '"\'=HYPERLINK(""x"")"');
+assert.equal(csvCell('@SUM(A1)'), '"\'@SUM(A1)"');
+// Mật khẩu tạm luôn hợp lệ và không bắt đầu bằng ký tự công thức.
+for (let i = 0; i < 2000; i += 1) {
+  const pw = handoverTempPassword(cryptoRandomInt);
+  assert.equal(passwordIssue(pw), null, pw);
+  assert.ok(!/^[=+\-@]/.test(pw), pw);
+}
+// Kể cả khi bộ sinh gốc ra ký tự công thức ở đầu.
+const forced = handoverTempPassword((max) => (max > 20 ? 0 : max - 1));
+assert.ok(!/^[=+\-@]/.test(forced), forced);
 assert.ok(csv.includes('"Ab1!x""y"'));
 assert.ok(csv.includes('Đã cấp mật khẩu tạm'));
 console.log('staffHandover: OK');
