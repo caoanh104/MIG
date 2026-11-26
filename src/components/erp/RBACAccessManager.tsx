@@ -1160,7 +1160,9 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
                 locked={uRole === 'SUPREME_ADMIN'}
                 onChange={(next) => {
                   setUEntity(next);
-                  setUOrgUnitId(defaultOrgUnit(next, uDeptCode)?.id || '');
+                  // MIG và "mọi công ty" dùng chung cơ cấu MIG: giữ đơn vị đang chọn nếu vẫn hợp lệ.
+                  const keep = assignableOrgUnits(next).some((u) => u.id === modalOrgUnit?.id);
+                  setUOrgUnitId(keep ? modalOrgUnit?.id || '' : defaultOrgUnit(next, uDeptCode)?.id || '');
                 }}
               />
 
