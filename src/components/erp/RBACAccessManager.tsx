@@ -21,6 +21,7 @@ import {
 } from '../../utils/orgStructure';
 import { OrgStructurePanel } from './OrgStructurePanel';
 import { FinanceDutyField } from './FinanceDutyField';
+import { AccountEntityField } from './AccountEntityField';
 import { financeDutyOf, type FinanceDuty } from '../../utils/dutyRoles';
 import { SUBSYSTEMS } from '../../data/migData';
 import { getSubsystemTheme } from '../../config/subsystemColors';
@@ -1153,6 +1154,15 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
                   />
                 </div>
               </div>
+
+              <AccountEntityField
+                value={uEntity}
+                locked={uRole === 'SUPREME_ADMIN'}
+                onChange={(next) => {
+                  setUEntity(next);
+                  setUOrgUnitId(defaultOrgUnit(next, uDeptCode)?.id || '');
+                }}
+              />
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
