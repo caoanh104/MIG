@@ -23,7 +23,7 @@ assert.deepEqual(names('PTGD_3'), [
   'Ban Công nghệ',
   'Ban Công nghệ – Kiểm tra chất lượng',
   'Quản lý sản xuất',
-  'Trung tâm R&D sản phẩm'
+  'Trung tâm nghiên cứu phát triển sản phẩm'
 ]);
 assert.deepEqual(names('TGD'), [
   'Ban Tổng Giám đốc',
@@ -57,6 +57,10 @@ assert.equal(orgUnitOfAccount(branch)?.id, 'mig-chi-nhanh-1');
 const rd = { entity: 'MIG', departmentCode: 'KHOI_RD_CONG_NGHE', departmentName: 'Trung tâm R&D sản phẩm' } as const;
 assert.equal(orgUnitOfAccount(rd)?.id, 'mig-trung-tam-rd');
 assert.equal(blockOfAccount(rd)?.id, 'PTGD_3');
+// Tên chính thức mới và tên cũ trong danh sách nhân sự đều khớp cùng đơn vị.
+for (const departmentName of ['Trung tâm nghiên cứu phát triển sản phẩm', 'Phòng PTSP']) {
+  assert.equal(orgUnitOfAccount({ ...rd, departmentName })?.id, 'mig-trung-tam-rd');
+}
 // Gạch nối thường hay gạch dài đều khớp.
 assert.equal(
   orgUnitOfAccount({ entity: 'MIG', departmentCode: 'PHONG_HANH_CHINH_NHAN_SU', departmentName: 'Văn phòng - Nhân sự' })?.id,

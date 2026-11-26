@@ -25,7 +25,7 @@ export const DEPARTMENT_DIRECTORY: Record<
     badgeColor: 'bg-indigo-100 text-indigo-800 border-indigo-200'
   },
   KHOI_RD_CONG_NGHE: {
-    name: 'Ban Công nghệ • Trung tâm R&D sản phẩm',
+    name: 'Ban Công nghệ • Trung tâm nghiên cứu phát triển sản phẩm',
     lead: 'KS. Trần Đức Minh (Trưởng khối R&D)',
     badgeColor: 'bg-violet-100 text-violet-800 border-violet-200'
   },
