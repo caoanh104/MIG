@@ -22,6 +22,7 @@ import {
 import { OrgStructurePanel } from './OrgStructurePanel';
 import { FinanceDutyField } from './FinanceDutyField';
 import { AccountEntityField } from './AccountEntityField';
+import { StaffHandoverModal } from './StaffHandoverModal';
 import { financeDutyOf, type FinanceDuty } from '../../utils/dutyRoles';
 import { SUBSYSTEMS } from '../../data/migData';
 import { getSubsystemTheme } from '../../config/subsystemColors';
@@ -91,6 +92,7 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
   const [accountBusy, setAccountBusy] = useState(false);
   const [chosenPassword, setChosenPassword] = useState('');
   const [revealedPassword, setRevealedPassword] = useState('');
+  const [showHandover, setShowHandover] = useState(false);
   const [editingUser, setEditingUser] = useState<ERPUserAccount | null>(null);
   const [uEmail, setUEmail] = useState('');
   const [uUsername, setUUsername] = useState('');
@@ -351,6 +353,14 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
               >
                 <Plus className="w-4 h-4" />
                 <span>Cấp Quyền Tài Khoản Mới</span>
+              </button>
+            )}
+            {isSupremeAdmin && (
+              <button
+                onClick={() => setShowHandover(true)}
+                className="px-4 py-2.5 bg-white/10 hover:bg-white/20 text-white border border-white/30 rounded-xl text-xs font-extrabold transition-all"
+              >
+                Bàn giao tài khoản (mật khẩu tạm hàng loạt)
               </button>
             )}
           </div>
@@ -1267,6 +1277,13 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
             setDeletingUser(false);
           }
         }}
+      />
+      <StaffHandoverModal
+        open={showHandover}
+        onClose={() => setShowHandover(false)}
+        accounts={userAccounts}
+        currentUserId={currentUser?.id}
+        onShowToast={onShowToast}
       />
       <Modal
         open={!!revealedPassword}

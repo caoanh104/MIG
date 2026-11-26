@@ -27,6 +27,13 @@ function explain(error: unknown): Error {
   return new Error(raw.replace(/^Firebase:\s*/i, ''));
 }
 
+/** Gọi thẳng dịch vụ tài khoản, giữ nguyên mã lỗi gốc để nơi gọi tự phân loại. */
+export async function manageStaffAccountRaw(data: Record<string, unknown>): Promise<StaffAccountResult> {
+  const call = httpsCallable<Record<string, unknown>, StaffAccountResult>(functions, 'manageStaffAccount');
+  const result = await call(data);
+  return result.data;
+}
+
 export async function manageStaffAccount(data: Record<string, unknown>): Promise<StaffAccountResult> {
   const call = httpsCallable<Record<string, unknown>, StaffAccountResult>(functions, 'manageStaffAccount');
   try {
