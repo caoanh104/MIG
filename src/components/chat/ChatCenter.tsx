@@ -1,5 +1,5 @@
 // Trung tâm tin nhắn cho nhân sự nội bộ. Export default để lazy-load (React.lazy).
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { MessagesSquare } from 'lucide-react';
 import { useERP } from '../../context/ERPContext';
 import { aiRoomId, type ChatRecordRef, type ChatRoom } from '../../chat/types';
@@ -45,13 +45,7 @@ export default function ChatCenter({
   const [search, setSearch] = useState('');
   const [dialog, setDialog] = useState<'dm' | 'group' | null>(null);
 
-  // Màn hình rộng: tự mở phòng đầu tiên cho đỡ trống.
-  useEffect(() => {
-    if (activeRoomId || !state.rooms.length) return;
-    if (typeof window !== 'undefined' && window.matchMedia?.('(min-width: 768px)').matches) {
-      setActiveRoomId(state.rooms[0].id);
-    }
-  }, [activeRoomId, state.rooms]);
+  // Không tự mở phòng đầu tiên: mở là đánh dấu đã đọc, dễ làm người dùng bỏ sót tin mới.
 
   if (!currentUser || !isChatStaff(currentUser)) {
     return (
