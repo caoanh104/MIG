@@ -174,7 +174,8 @@ export function MessagePane(props: Props) {
     } else if (stickToBottom.current) {
       el.scrollTop = el.scrollHeight;
     }
-  }, [messages.length, loading]);
+    // Theo cả `messages` và `reads`: tin vừa gửi có giờ máy chủ / dòng "Đã xem" sau, làm khung cao thêm.
+  }, [messages, loading, reads]);
 
   const loadOlder = useCallback(async () => {
     if (!cursor || loadingOlder) return;
