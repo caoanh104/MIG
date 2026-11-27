@@ -40,7 +40,8 @@ export interface ChatAttachSlotProps {
     text?: string;
   }) => Promise<void>;
   /** Hiện thông báo lỗi/tiến độ bằng dòng chữ dưới hộp soạn tin. */
-  notify: (message: string) => void;
+  /** info = true: thông báo tiến trình (màu xám), không phải lỗi. */
+  notify: (message: string, info?: boolean) => void;
 }
 
 /** GÓI E thay thân hàm này. */
@@ -68,7 +69,7 @@ export function ChatAttachSlot({ room, canPost, newMessageId, sendFiles, notify 
       const messageId = newMessageId();
       const attachments = [];
       for (let i = 0; i < files.length; i += 1) {
-        notify(`Đang tải tệp ${i + 1}/${files.length}: ${files[i].name}`);
+        notify(`Đang tải tệp ${i + 1}/${files.length}: ${files[i].name}`, true);
         attachments.push(await uploadChatFile(room.id, messageId, files[i]));
       }
       await sendFiles({ messageId, attachments });

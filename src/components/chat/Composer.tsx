@@ -29,6 +29,8 @@ export function Composer({ room, myUid, myName, people, peopleByUid, replyTo, on
   const [caret, setCaret] = useState(0);
   const [sending, setSending] = useState(false);
   const [note, setNote] = useState<string | null>(null);
+  // Ghi chú thông tin (Trợ lý đang tìm, số liệu gửi riêng) hiện màu xám; còn lại là lỗi, màu đỏ.
+  const [noteInfo, setNoteInfo] = useState(false);
   const [picking, setPicking] = useState(false);
   const [highlight, setHighlight] = useState(0);
   const ref = useRef<HTMLTextAreaElement>(null);
@@ -87,6 +89,7 @@ export function Composer({ room, myUid, myName, people, peopleByUid, replyTo, on
         sent = true;
         // Tin bắt đầu bằng @TroLyMIG: gửi như tin thường, rồi hỏi trợ lý trong cùng phòng.
         if (isAssistantMention(body)) {
+          setNoteInfo(true);
           setNote('Trợ lý MIG đang tìm số liệu...');
           const result = await askMigAssistant(room.id, body);
           setNote(result.private ? 'Số liệu này chỉ bạn được xem: Trợ lý MIG đã gửi riêng trong mục Trợ lý MIG.' : null);
@@ -95,6 +98,7 @@ export function Composer({ room, myUid, myName, people, peopleByUid, replyTo, on
     } catch (err) {
       // Tin chưa lên máy chủ: trả lại chữ vào hộp soạn (nếu người dùng chưa gõ gì mới) để khỏi mất.
       if (!sent) setText((current) => (current.trim() ? current : body));
+      setNoteInfo(false);
       setNote(err instanceof Error ? err.message : 'Chưa gửi được tin. Vui lòng thử lại.');
     } finally {
       setSending(false);
@@ -114,6 +118,7 @@ export function Composer({ room, myUid, myName, people, peopleByUid, replyTo, on
       );
       onCancelReply();
     } catch (err) {
+      setNoteInfo(false);
       setNote(err instanceof Error ? err.message : 'Chưa gửi được hồ sơ.');
     } finally {
       setSending(false);
@@ -158,7 +163,10 @@ export function Composer({ room, myUid, myName, people, peopleByUid, replyTo, on
       );
       onCancelReply();
     },
-    notify: setNote,
+    notify: (message: string, info = false) => {
+      setNoteInfo(info);
+      setNote(message || null);
+    },
   };
 
   const overLimit = Array.from(text).length > LIMITS.text;
@@ -246,7 +254,10 @@ export function Composer({ room, myUid, myName, people, peopleByUid, replyTo, on
         </button>
       </div>
       {(note || overLimit) && (
-        <div className="mt-1.5 text-sm text-red-700" role="alert">
+        <div
+          className={`mt-1.5 text-sm ${!overLimit && noteInfo ? 'text-slate-600' : 'text-red-700'}`}
+          role={!overLimit && noteInfo ? 'status' : 'alert'}
+        >
           {overLimit ? `Tin nhắn dài quá ${LIMITS.text} ký tự.` : note}
         </div>
       )}
