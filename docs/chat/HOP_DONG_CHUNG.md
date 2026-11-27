@@ -64,6 +64,10 @@ Tin nhắn **không sửa được** ngoài: người gửi đặt `recalledAt`/
 
 Do Cloud Function ghi: `{ startedBy, startedAt, endedAt?, participantUids[], livekitRoom, kind: 'AUDIO' | 'VIDEO' }`. Thành viên đọc.
 
+Gói E ghi thêm: `status: 'ONGOING' | 'ENDED' | 'MISSED'`, `startedByName`, `answeredAt?` (người thứ hai vào), `activeUids[]` (đang trong cuộc gọi), `roomType`, `messageId` (tin `CALL`), `durationSec?`. Client lắng nghe cuộc gọi đến bằng `where('status', '==', 'ONGOING')` trên từng phòng của mình, nên rules đọc `calls` chỉ cần kiểm tra thành viên phòng.
+
+`chat_call_locks/{roomId}` `{ callId, roomId, updatedAt }`: khóa "phòng đang có cuộc gọi nào", chỉ Cloud Function đọc/ghi; client không cần rule (mặc định chặn).
+
 ### `chat_ai_logs/{logId}`
 
 Do Cloud Function ghi: `{ uid, roomId, question, toolsCalled[], scope: 'ROOM' | 'PRIVATE', createdAt }`. Chỉ admin đọc.
@@ -98,7 +102,8 @@ Trợ lý không tạo ảnh bằng AI. "Hình ảnh" là biểu đồ vẽ từ
 | `syncDeptChatRooms` | C | Trigger `erp_users/{id}` → giữ `memberUids` phòng `dept_*` đúng theo `departmentCode` và trạng thái ACTIVE; tạo phòng `company` nếu chưa có |
 | `grantChatFile` | C | Callable: kiểm tra thành viên phòng, trả URL ký sẵn để tải lên / tải xuống tệp `chat/...` (Storage rules không đọc được CSDL có tên) |
 | `askMigAssistant` | D | Callable `{ roomId, question }`. Secret `GEMINI_API_KEY` |
-| `getCallToken` | E | Callable `{ roomId, kind }` → `{ url, token }`. Secret `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`, `LIVEKIT_URL` |
+| `getCallToken` | E | Callable `{ roomId, kind }` → `{ url, token, callId, kind, created }`. Secret `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`, `LIVEKIT_URL` |
+| `endCall` | E | Callable `{ roomId, callId, decline? }`: rời cuộc gọi; người cuối rời thì ghi `endedAt`, `durationSec`, tin CALL sang ENDED/MISSED. Cùng 3 secret |
 
 Secret đặt bằng `firebase functions:secrets:set ... --project leafy-summer-428518-c1` do **chủ repo hoặc người vận hành** làm. Agent không bao giờ đọc, in hay ghi giá trị secret, và không chạy `firebase deploy`.
 
