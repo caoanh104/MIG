@@ -57,9 +57,17 @@ export function Composer({ room, myUid, myName, people, peopleByUid, replyTo, on
 
   const send = async () => {
     const body = text.trim();
-    if (!body || sending) return;
+    // Phòng Trợ lý: mỗi lần một câu hỏi. Phòng thường: gửi tiếp được trong lúc tin trước đang gửi.
+    if (!body || (isAiRoom && sending)) return;
+    const reply = replyTo;
+    const mentions = isAiRoom ? [] : extractMentions(body, candidates, myUid);
+    // Xoá hộp soạn ngay khi bấm gửi, để chữ gõ tiếp trong lúc chờ máy chủ không bị xoá mất.
+    setText('');
+    setCaret(0);
+    onCancelReply();
     setSending(true);
     setNote(null);
+    let sent = false;
     try {
       if (isAiRoom) {
         await askMigAssistant(room.id, body);
@@ -71,24 +79,22 @@ export function Composer({ room, myUid, myName, people, peopleByUid, replyTo, on
             senderUid: myUid,
             senderName: myName,
             text: body,
-            mentions: extractMentions(body, candidates, myUid),
-            replyTo: replyTo?.id,
+            mentions,
+            replyTo: reply?.id,
           },
           { muted }
         );
+        sent = true;
         // Tin bắt đầu bằng @TroLyMIG: gửi như tin thường, rồi hỏi trợ lý trong cùng phòng.
         if (isAssistantMention(body)) {
-          setText('');
-          setCaret(0);
           setNote('Trợ lý MIG đang tìm số liệu...');
           const result = await askMigAssistant(room.id, body);
           setNote(result.private ? 'Số liệu này chỉ bạn được xem: Trợ lý MIG đã gửi riêng trong mục Trợ lý MIG.' : null);
         }
       }
-      setText('');
-      setCaret(0);
-      onCancelReply();
     } catch (err) {
+      // Tin chưa lên máy chủ: trả lại chữ vào hộp soạn (nếu người dùng chưa gõ gì mới) để khỏi mất.
+      if (!sent) setText((current) => (current.trim() ? current : body));
       setNote(err instanceof Error ? err.message : 'Chưa gửi được tin. Vui lòng thử lại.');
     } finally {
       setSending(false);
@@ -232,7 +238,7 @@ export function Composer({ room, myUid, myName, people, peopleByUid, replyTo, on
         <button
           type="button"
           onClick={() => void send()}
-          disabled={sending || !text.trim() || overLimit}
+          disabled={(isAiRoom && sending) || !text.trim() || overLimit}
           className="h-11 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:bg-slate-300 text-white font-bold flex items-center gap-1.5 shrink-0"
         >
           <Send className="w-4 h-4" aria-hidden />
