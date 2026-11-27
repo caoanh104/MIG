@@ -212,6 +212,12 @@ service firebase.storage {
       allow delete: if signedIn() && notLocked() && request.auth.token.get('admin', false) == true;
     }
 
+    // Tệp nhắn tin: client không đọc/ghi trực tiếp. Hàm grantChatFile kiểm tra thành viên
+    // phòng trong CSDL có tên rồi trả URL ký sẵn v4 10 phút (URL ký không đi qua rules).
+    match /chat/{allPaths=**} {
+      allow read, write: if false;
+    }
+
     match /{allPaths=**} {
       allow read, write: if false;
     }
