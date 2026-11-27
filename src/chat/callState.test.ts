@@ -75,7 +75,11 @@ assert.equal(disconnectMessage(1, reasons), null);
 assert.equal(disconnectMessage(undefined, reasons), null);
 assert.match(disconnectMessage(2, reasons) || '', /thiết bị hoặc tab khác/);
 assert.match(disconnectMessage(5, reasons) || '', /đã kết thúc/);
-assert.match(disconnectMessage(9, reasons) || '', /Kiểm tra mạng/);
+assert.match(disconnectMessage(9, reasons) || '', /Mất kết nối/);
+// Chưa vào được cuộc gọi (máy chủ LiveKit sai/không tới được): báo "không kết nối được".
+assert.match(disconnectMessage(9, reasons, true) || '', /Không kết nối được máy chủ gọi điện/);
+assert.match(disconnectMessage(7, reasons, true) || '', /Không kết nối được máy chủ gọi điện/);
+assert.match(disconnectMessage(2, reasons, true) || '', /thiết bị hoặc tab khác/);
 
 assert.equal(gridColumns(1), 1);
 assert.equal(gridColumns(2), 2);

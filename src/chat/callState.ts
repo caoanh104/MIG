@@ -113,14 +113,20 @@ export function callErrorMessage(code: string, serverMessage: string): string {
   }
 }
 
-/** Lý do mất kết nối LiveKit (DisconnectReason dạng số) → thông báo. null = tự rời, không báo. */
-export function disconnectMessage(reason: number | undefined, names: Record<string, number>): string | null {
+export const CALL_CONNECT_FAILED = 'Không kết nối được máy chủ gọi điện. Kiểm tra mạng (Wi-Fi/4G) rồi thử lại.';
+
+/**
+ * Lý do mất kết nối LiveKit (DisconnectReason dạng số) → thông báo. null = tự rời, không báo.
+ * `connecting`: chưa từng vào được cuộc gọi, lỗi mạng thì báo "không kết nối được" thay vì "mất kết nối".
+ */
+export function disconnectMessage(reason: number | undefined, names: Record<string, number>, connecting = false): string | null {
   if (reason === undefined || reason === names.CLIENT_INITIATED) return null;
   if (reason === names.DUPLICATE_IDENTITY) return 'Bạn đã vào cuộc gọi này ở thiết bị hoặc tab khác.';
   if (reason === names.PARTICIPANT_REMOVED || reason === names.ROOM_DELETED || reason === names.ROOM_CLOSED) {
     return 'Cuộc gọi đã kết thúc.';
   }
   if (reason === names.JOIN_FAILURE || reason === names.SIGNAL_CLOSE || reason === names.STATE_MISMATCH) {
+    if (connecting) return CALL_CONNECT_FAILED;
     return 'Mất kết nối cuộc gọi. Kiểm tra mạng (Wi-Fi/4G) rồi bấm Gọi lại.';
   }
   return 'Cuộc gọi bị ngắt. Kiểm tra mạng rồi bấm Gọi lại.';

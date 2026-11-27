@@ -4,6 +4,7 @@ import { useSyncExternalStore } from 'react';
 import type { Participant, Room, Track } from 'livekit-client';
 import { endCall, getCallToken, watchCall } from '../../../chat/calls';
 import {
+  CALL_CONNECT_FAILED,
   CALL_RING_TIMEOUT_MS,
   disconnectMessage,
   mediaErrorMessage,
@@ -324,14 +325,14 @@ export async function startCall(input: StartCallInput): Promise<void> {
   });
   r.on(E.Disconnected, (reason?: number) => {
     if (room !== r) return;
-    const message = disconnectMessage(reason, disconnectReasons);
+    const message = disconnectMessage(reason, disconnectReasons, state.phase === 'connecting');
     if (message) stopWithMessage(message, true);
   });
 
   try {
     await r.connect(grant.url, grant.token);
   } catch {
-    if (room === r) stopWithMessage('Không kết nối được máy chủ gọi điện. Kiểm tra mạng (Wi-Fi/4G) rồi thử lại.', true);
+    if (room === r) stopWithMessage(CALL_CONNECT_FAILED, true);
     return;
   }
   if (room !== r) return;
