@@ -1,6 +1,7 @@
 import React from 'react';
 import { ViewMode, LegalEntityId } from '../../types/mig';
 import { useERP } from '../../context/ERPContext';
+import { ChatLauncher } from '../chat/ChatLauncher';
 import {
   Building2,
   Users,
@@ -147,6 +148,7 @@ export const Header: React.FC<HeaderProps> = ({
           </button>
           )}
 
+          {currentUser && currentView === 'internal_admin' && <ChatLauncher />}
           {currentUser && (
             <button
               onClick={async () => {
