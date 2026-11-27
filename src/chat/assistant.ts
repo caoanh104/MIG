@@ -1,5 +1,6 @@
 // Trợ lý MIG ở client: nhận diện @TroLyMIG và gọi callable askMigAssistant.
 // Firebase được nạp động để file này import được trong test thuần (tsx).
+import { callableErrorMessage } from './callableError';
 
 export const ASSISTANT_MENTION = '@TroLyMIG';
 export const MAX_ASSISTANT_QUESTION = 1000;
@@ -54,7 +55,7 @@ export async function askAssistant(roomId: string, question: string): Promise<As
     return response.data;
   } catch (error) {
     const code = String((error as { code?: string }).code || '');
-    const message = error instanceof Error ? error.message : '';
+    const message = callableErrorMessage(error);
     // Lỗi HttpsError của máy chủ đã viết bằng tiếng Việt.
     if (message && code !== 'functions/internal') throw new Error(message);
     throw new Error(FALLBACK[code] || 'Không gọi được Trợ lý MIG. Thử lại sau.');

@@ -2,6 +2,7 @@
 import { collection, doc, onSnapshot, query, Timestamp, where, type DocumentSnapshot } from 'firebase/firestore';
 import { db, firebaseApp } from '../lib/firebase';
 import { callErrorMessage, type CallKind, type ChatCallDoc } from './callState';
+import { callableErrorMessage } from './callableError';
 import { CHAT_CALLS, CHAT_ROOMS, type ChatRoom, type ChatRoomType } from './types';
 
 let emulatorConnected = false;
@@ -18,8 +19,7 @@ async function callFn<T>(name: string, data: Record<string, unknown>): Promise<T
     return response.data;
   } catch (error) {
     const code = String((error as { code?: string }).code || '');
-    const message = error instanceof Error ? error.message : '';
-    throw new Error(callErrorMessage(code, message));
+    throw new Error(callErrorMessage(code, callableErrorMessage(error)));
   }
 }
 

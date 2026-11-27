@@ -2,6 +2,7 @@
 // Storage rules chặn mọi đọc/ghi trực tiếp vào chat/**. Nguồn: docs/chat/HOP_DONG_CHUNG.md
 import { firebaseApp } from '../lib/firebase';
 import type { ChatAttachment } from './types';
+import { callableErrorMessage } from './callableError';
 
 export const CHAT_MAX_FILE_BYTES = 25 * 1024 * 1024;
 
@@ -35,7 +36,7 @@ async function callGrant<T>(payload: GrantRequest): Promise<T> {
     return (await call(payload)).data;
   } catch (error) {
     const code = String((error as { code?: string }).code || '');
-    const message = error instanceof Error ? error.message : '';
+    const message = callableErrorMessage(error);
     // Thông báo từ máy chủ đã là tiếng Việt; chỉ thay các lỗi chung.
     if (code.endsWith('unavailable') || code.endsWith('internal')) {
       throw new Error('Chưa kết nối được dịch vụ tệp nhắn tin. Thử lại sau.');
