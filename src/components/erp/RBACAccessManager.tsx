@@ -81,6 +81,9 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
 
   const [activeTab, setActiveTab] = useState<'users' | 'departments' | 'org' | 'logs'>('users');
   const [searchQuery, setSearchQuery] = useState('');
+  // Thay đổi phòng ban / cấp quyền trên bảng chỉ lưu khi bấm "Lưu", tránh đổi nhầm do lỡ tay chọn.
+  const [pendingRow, setPendingRow] = useState<Record<string, { unitId?: string; role?: ERPUserRole }>>({});
+  const [savingRowId, setSavingRowId] = useState<string | null>(null);
   const [deptFilter, setDeptFilter] = useState<string>('ALL');
   const [selectedDeptCode, setSelectedDeptCode] = useState<ERPDepartmentCode>('PHONG_KINH_DOANH');
 
@@ -308,6 +311,54 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
       updatedAt: new Date().toISOString()
     });
     onShowToast(`Đã lưu cấu hình quyền thao tác của ${permissionGroupLabel(perm.deptCode)}!`, 'success');
+  };
+
+  const clearRow = (userId: string) =>
+    setPendingRow((prev) => {
+      const next = { ...prev };
+      delete next[userId];
+      return next;
+    });
+
+  const rowChanged = (user: ERPUserAccount, currentUnitId?: string) => {
+    const p = pendingRow[user.id];
+    if (!p) return false;
+    return (p.unitId !== undefined && p.unitId !== (currentUnitId || '')) ||
+      (p.role !== undefined && p.role !== user.role);
+  };
+
+  // Lưu phòng ban và cấp quyền đã chọn trên một dòng. Báo lỗi rõ nếu không lưu được.
+  const saveRow = async (user: ERPUserAccount, currentUnitId?: string) => {
+    const p = pendingRow[user.id];
+    if (!p) return;
+    const unitChanged = p.unitId !== undefined && p.unitId !== (currentUnitId || '');
+    const unit = unitChanged ? findOrgUnitById(p.unitId as string) : null;
+    if (unitChanged && (!unit || !unit.permissionDept)) {
+      onShowToast('Phòng ban đã chọn chưa gắn nhóm quyền, chưa lưu được.', 'error');
+      return;
+    }
+    const role = p.role ?? user.role;
+    setSavingRowId(user.id);
+    try {
+      await upsertUserAccount({
+        ...user,
+        ...(unit ? { departmentCode: unit.permissionDept as ERPUserAccount['departmentCode'], departmentName: unit.name } : {}),
+        role,
+        entity: role === 'SUPREME_ADMIN' ? 'ALL' : user.entity,
+        updatedAt: new Date().toISOString()
+      });
+      const parts = [
+        unit ? `phòng ban: ${unit.name}` : '',
+        role !== user.role ? `cấp quyền: ${ROLE_LABELS[role].label}` : ''
+      ].filter(Boolean);
+      onShowToast(`Đã lưu ${user.fullName} (${parts.join(', ')})`, 'success');
+      clearRow(user.id);
+    } catch (error) {
+      console.error('Lưu phân quyền thất bại', error);
+      onShowToast(`Chưa lưu được thay đổi của ${user.fullName}. Kiểm tra mạng rồi thử lại.`, 'error');
+    } finally {
+      setSavingRowId(null);
+    }
   };
 
   const filteredUsers = userAccounts.filter((u) => {
@@ -558,14 +609,13 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
                 <thead className="bg-slate-100 text-slate-700 font-bold uppercase text-[11px] border-b border-slate-200">
                   <tr>
                     <th className="p-3">Email Được Cấp Quyền</th>
-                    <th className="p-3">Phương Thức Bảo Mật</th>
                     <th className="p-3">Họ Tên & Chức Danh</th>
                     <th className="p-3">Phòng Ban Được Phân Công</th>
                     <th className="p-3">Cấp Quyền Hệ Thống</th>
                     <th className="p-3">Pháp Nhân</th>
                     <th className="p-3">Đăng Nhập Gần Nhất</th>
                     <th className="p-3">Trạng Thái</th>
-                    <th className="p-3 text-right">Thao Tác Quản Trị</th>
+                    <th className="p-3 text-right sticky right-0 bg-slate-100 shadow-[-6px_0_8px_-6px_rgba(15,23,42,0.18)]">Thao Tác Quản Trị</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200">
@@ -594,6 +644,9 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
                               {user.email}
                             </span>
                           </div>
+                          <div className="text-[10px] text-slate-500 font-mono pl-5 mt-0.5" title="Đăng nhập qua Firebase Auth, không lưu mật khẩu thô">
+                            ID: <span className="font-bold text-slate-800">{displayUsername}</span>
+                          </div>
                           {user.alternateEmails && user.alternateEmails.length > 0 && (
                             <div className="text-[10px] text-slate-400 font-mono pl-5 mt-0.5">
                               Alias: {user.alternateEmails.join(', ')}
@@ -601,20 +654,6 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
                           )}
                         </td>
 
-                        <td className="p-3">
-                          <div className="space-y-1 font-mono text-[11px]">
-                            <div>
-                              <span className="text-slate-400">ID: </span>
-                              <span className="font-bold text-slate-900 bg-slate-100 px-1.5 py-0.5 rounded border border-slate-200">
-                                {displayUsername}
-                              </span>
-                            </div>
-                            <div className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-800 font-sans text-[10px] font-bold">
-                              <ShieldCheck className="w-3 h-3 text-emerald-600" />
-                              Firebase Auth (Không lưu MK thô)
-                            </div>
-                          </div>
-                        </td>
 
                         <td className="p-3">
                           <div className="font-bold text-slate-900 flex items-center gap-1.5">
@@ -628,20 +667,13 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
 
                         <td className="p-3">
                           <select
-                            value={rowUnit?.id || ''}
-                            disabled={!isSupremeAdmin}
-                            onChange={async (e) => {
-                              const unit = findOrgUnitById(e.target.value);
-                              if (!unit || !unit.permissionDept) return;
-                              await upsertUserAccount({
-                                ...user,
-                                departmentCode: unit.permissionDept,
-                                departmentName: unit.name,
-                                updatedAt: new Date().toISOString()
-                              });
-                              onShowToast(`Đã chuyển ${user.fullName} sang ${unit.name}`, 'success');
+                            value={pendingRow[user.id]?.unitId ?? (rowUnit?.id || '')}
+                            disabled={!isSupremeAdmin || savingRowId === user.id}
+                            onChange={(e) => {
+                              const unitId = e.target.value;
+                              setPendingRow((prev) => ({ ...prev, [user.id]: { ...prev[user.id], unitId } }));
                             }}
-                            className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border ${
+                            className={`max-w-[180px] px-2.5 py-1 rounded-lg text-[11px] font-bold border ${
                               deptInfo?.badgeColor || 'bg-slate-100 text-slate-800 border-slate-200'
                             }`}
                           >
@@ -655,20 +687,11 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
 
                         <td className="p-3 whitespace-nowrap">
                           <select
-                            value={user.role}
-                            disabled={!isSupremeAdmin}
-                            onChange={async (e) => {
-                              const newRole = e.target.value as ERPUserRole;
-                              await upsertUserAccount({
-                                ...user,
-                                role: newRole,
-                                entity: newRole === 'SUPREME_ADMIN' ? 'ALL' : user.entity,
-                                updatedAt: new Date().toISOString()
-                              });
-                              onShowToast(
-                                `Đã cập nhật cấp quyền của ${user.fullName} thành ${ROLE_LABELS[newRole].label}`,
-                                'success'
-                              );
+                            value={pendingRow[user.id]?.role ?? user.role}
+                            disabled={!isSupremeAdmin || savingRowId === user.id}
+                            onChange={(e) => {
+                              const role = e.target.value as ERPUserRole;
+                              setPendingRow((prev) => ({ ...prev, [user.id]: { ...prev[user.id], role } }));
                             }}
                             className={`px-2.5 py-1 rounded-lg text-[10px] font-extrabold ${roleInfo.badgeClass}`}
                           >
@@ -682,6 +705,26 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
                               CHUYÊN VIÊN / NHÂN SỰ
                             </option>
                           </select>
+                          {rowChanged(user, rowUnit?.id) && (
+                            <div className="mt-1.5 flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                disabled={savingRowId === user.id}
+                                onClick={() => saveRow(user, rowUnit?.id)}
+                                className="px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-bold disabled:opacity-60"
+                              >
+                                {savingRowId === user.id ? 'Đang lưu...' : 'Lưu'}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={savingRowId === user.id}
+                                onClick={() => clearRow(user.id)}
+                                className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-bold"
+                              >
+                                Hủy
+                              </button>
+                            </div>
+                          )}
                         </td>
 
                         <td className="p-3 font-mono font-bold text-slate-700 whitespace-nowrap">
@@ -715,8 +758,8 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
                           </span>
                         </td>
 
-                        <td className="p-3 text-right whitespace-nowrap">
-                          <div className="inline-flex items-center gap-1.5">
+                        <td className={`p-3 text-right sticky right-0 shadow-[-6px_0_8px_-6px_rgba(15,23,42,0.18)] ${isActiveSession ? 'bg-blue-50' : 'bg-white'}`}>
+                          <div className="flex flex-wrap items-center justify-end gap-1.5 min-w-[150px] max-w-[230px] ml-auto">
                             {isSupremeAdmin && !isActiveSession && user.status === 'ACTIVE' && (
                               <button
                                 onClick={async () => {
