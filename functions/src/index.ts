@@ -421,3 +421,4 @@ export {
   obsoleteDocRevision,
   submitDocRevision,
 } from './docControlCallables';
+export { askMigAssistant } from './assistant/callable';

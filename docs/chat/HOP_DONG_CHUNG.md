@@ -68,6 +68,12 @@ Do Cloud Function ghi: `{ startedBy, startedAt, endedAt?, participantUids[], liv
 
 Do Cloud Function ghi: `{ uid, roomId, question, toolsCalled[], scope: 'ROOM' | 'PRIVATE', createdAt }`. Chỉ admin đọc.
 
+Gói D ghi thêm `viewer` (vai trò, phòng, pháp nhân, có quyền phiếu thu / giá vốn hay không), `model`, `tokens` (số token vào/ra). Không có số liệu.
+
+### `chat_ai_rate/{uid}`
+
+Do Cloud Function `askMigAssistant` ghi: `{ windowStart: number (ms), count, updatedAt }`, giới hạn 20 câu / giờ / người. Client không đọc, không ghi (rules mặc định từ chối).
+
 ### `AiBlock`
 
 ```ts
