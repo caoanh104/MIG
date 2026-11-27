@@ -97,7 +97,7 @@ async function main() {
   if (!(await companyRef.get()).exists) {
     writes += 1;
     console.log(`${apply ? 'Tạo' : 'Sẽ tạo'} ${CHAT_ROOMS}/${COMPANY_ROOM_ID} (Toàn công ty)`);
-    if (apply) await companyRef.create({ ...newCompanyRoom(), createdAt: FieldValue.serverTimestamp() });
+    if (apply) await companyRef.create({ ...newCompanyRoom(), createdAt: FieldValue.serverTimestamp(), lastMessageAt: FieldValue.serverTimestamp() });
   }
 
   // Phòng dept_* hiện có mà không còn ai: chỉ gỡ khi --prune.
@@ -119,6 +119,7 @@ async function main() {
         await ref.create({
           ...newDeptRoom(want.departmentCode, want.memberUids, want.departmentName),
           createdAt: FieldValue.serverTimestamp(),
+          lastMessageAt: FieldValue.serverTimestamp(),
         });
       }
       continue;

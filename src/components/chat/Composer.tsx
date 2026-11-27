@@ -7,7 +7,7 @@ import type { ChatPerson } from '../../chat/roomList';
 import { activeMentionQuery, extractMentions, insertMention, suggestMentions } from '../../chat/mentions';
 import { messagePreview } from '../../chat/messageRules';
 import { newMessageId, sendMessage } from '../../chat/chatStore';
-import { askMigAssistant } from '../../chat/assistantClient';
+import { askMigAssistant, isAssistantMention } from '../../chat/assistantClient';
 import { RecordPicker } from './RecordPicker';
 import type { ChatAttachSlotProps } from './slots';
 
@@ -76,6 +76,14 @@ export function Composer({ room, myUid, myName, people, peopleByUid, replyTo, on
           },
           { muted }
         );
+        // Tin bắt đầu bằng @TroLyMIG: gửi như tin thường, rồi hỏi trợ lý trong cùng phòng.
+        if (isAssistantMention(body)) {
+          setText('');
+          setCaret(0);
+          setNote('Trợ lý MIG đang tìm số liệu...');
+          const result = await askMigAssistant(room.id, body);
+          setNote(result.private ? 'Số liệu này chỉ bạn được xem: Trợ lý MIG đã gửi riêng trong mục Trợ lý MIG.' : null);
+        }
       }
       setText('');
       setCaret(0);

@@ -158,6 +158,7 @@ async function ensurePrivateRoom(caller: ViewerScope): Promise<string> {
       entity: caller.entity ?? 'MIG',
       createdBy: caller.uid,
       createdAt: FieldValue.serverTimestamp(),
+      lastMessageAt: FieldValue.serverTimestamp(),
     });
   });
   return roomId;
@@ -212,6 +213,8 @@ export const askMigAssistant = onCall({
   }
 
   // 2. Thành viên phòng.
+  // Phòng riêng ai_<uid> của chính người hỏi: tạo khi hỏi lần đầu.
+  if (roomId === 'ai_' + uid) await ensurePrivateRoom(callerScope);
   const roomSnap = await db().collection('chat_rooms').doc(roomId).get();
   if (!roomSnap.exists) throw new HttpsError('not-found', 'Không tìm thấy phòng.');
   const type = String(roomSnap.get('type') || '') as RoomType;
@@ -229,6 +232,18 @@ export const askMigAssistant = onCall({
   if (!rate.ok) {
     const minutes = Math.max(1, Math.ceil(rate.retryAfterMs / 60000));
     throw new HttpsError('resource-exhausted', `Bạn đã hỏi quá 20 câu trong 1 giờ. Thử lại sau khoảng ${minutes} phút.`);
+  }
+
+  // Trong phòng riêng AI, client không được ghi tin: máy chủ ghi lại câu hỏi để người hỏi thấy cuộc trò chuyện.
+  if (type === 'AI') {
+    const room = db().collection('chat_rooms').doc(roomId);
+    await room.collection('messages').add({
+      senderUid: uid,
+      senderName: String(token.name || token.email || 'Tôi').slice(0, 120),
+      kind: 'TEXT',
+      text: question,
+      createdAt: FieldValue.serverTimestamp(),
+    });
   }
 
   // 4. Quyền chung của phòng = giao quyền mọi thành viên.

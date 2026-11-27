@@ -2,7 +2,7 @@
 import React, { useEffect, useState } from 'react';
 import { MessagesSquare } from 'lucide-react';
 import { useERP } from '../../context/ERPContext';
-import type { ChatRecordRef } from '../../chat/types';
+import { aiRoomId, type ChatRecordRef, type ChatRoom } from '../../chat/types';
 import { isChatStaff } from '../../chat/messageRules';
 import { createGroupRoom, openDirectRoom } from '../../chat/chatStore';
 import { useAuthUid, useChatPeople, useChatRooms, type RoomsState } from './useChat';
@@ -64,14 +64,21 @@ export default function ChatCenter({
     return <div className="h-full flex items-center justify-center p-8 text-sm text-slate-600 bg-white">Đang kiểm tra đăng nhập…</div>;
   }
 
-  const activeRoom = state.rooms.find((r) => r.id === activeRoomId) || null;
+  // Phòng Trợ lý MIG riêng (ai_<uid>) do máy chủ tạo khi hỏi lần đầu. Chưa có thì hiện sẵn một phòng tạm
+  // để người dùng hỏi được ngay; câu hỏi đầu tiên sẽ tạo phòng thật cùng id.
+  const aiId = aiRoomId(uid);
+  const aiVirtual = !state.rooms.some((r) => r.id === aiId);
+  const rooms: ChatRoom[] = aiVirtual
+    ? [...state.rooms, { id: aiId, type: 'AI', name: 'Trợ lý MIG', memberUids: [uid], createdBy: uid } as unknown as ChatRoom]
+    : state.rooms;
+  const activeRoom = rooms.find((r) => r.id === activeRoomId) || null;
   const myName = currentUser.fullName || currentUser.email || 'Nhân sự';
 
   return (
     <div className="h-full w-full flex bg-white overflow-hidden">
       <div className={`${activeRoomId ? 'hidden md:flex' : 'flex'} flex-col w-full md:w-80 lg:w-96 md:border-r border-slate-200 min-h-0`}>
         <RoomListPanel
-          rooms={state.rooms}
+          rooms={rooms}
           reads={state.reads}
           counts={state.counts}
           myUid={uid}
@@ -91,7 +98,7 @@ export default function ChatCenter({
       <div className={`${activeRoomId ? 'flex' : 'hidden md:flex'} flex-1 flex-col min-w-0 min-h-0`}>
         {activeRoom ? (
           <MessagePane
-            key={activeRoom.id}
+            key={activeRoom.id + (activeRoom.id === aiId && aiVirtual ? ':tam' : '')}
             room={activeRoom}
             myUid={uid}
             myName={myName}

@@ -11,6 +11,8 @@ import { Modal } from '../common/Modal';
 import { ErrorBoundary } from '../ErrorBoundary';
 
 const ChatCenter = lazy(() => import('./ChatCenter'));
+// Báo cuộc gọi đến cả khi chưa mở khung tin nhắn.
+const IncomingCallBanner = lazy(() => import('./call/IncomingCallBanner'));
 
 function LauncherInner() {
   const uid = useAuthUid();
@@ -35,6 +37,14 @@ function LauncherInner() {
           </span>
         )}
       </button>
+      {uid && createPortal(
+        <ErrorBoundary title="Không hiện được cuộc gọi đến">
+          <Suspense fallback={null}>
+            <IncomingCallBanner uid={uid} />
+          </Suspense>
+        </ErrorBoundary>,
+        document.body
+      )}
       {/* Portal ra body: thanh trên có backdrop-blur nên `fixed` bên trong bị giới hạn trong thanh. */}
       {open && createPortal(
         <Modal open onClose={() => setOpen(false)} className="fixed inset-0 z-[60] bg-slate-950/50 flex items-stretch justify-center md:p-6">

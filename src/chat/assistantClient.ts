@@ -1,11 +1,9 @@
-// CHỖ GẮN CHO GÓI D (Trợ lý MIG). Gói D thay thân hàm bằng lời gọi callable `askMigAssistant`.
-// Phòng `AI` chỉ Cloud Function ghi tin, nên hộp soạn tin trong phòng này gọi hàm này thay vì ghi Firestore.
+// Cầu nối giữa giao diện (Gói B) và Trợ lý MIG (Gói D).
+import { askAssistant, type AssistantResult } from './assistant';
 
-export const ASSISTANT_DISABLED_MESSAGE = 'Trợ lý MIG chưa được bật.';
+export { isAssistantMention } from './assistant';
 
 /** Gửi câu hỏi cho trợ lý. Câu trả lời do Cloud Function ghi vào `chat_rooms/{roomId}/messages`. */
-export async function askMigAssistant(roomId: string, question: string): Promise<void> {
-  void roomId;
-  void question;
-  throw new Error(ASSISTANT_DISABLED_MESSAGE);
+export async function askMigAssistant(roomId: string, question: string): Promise<AssistantResult> {
+  return askAssistant(roomId, question);
 }

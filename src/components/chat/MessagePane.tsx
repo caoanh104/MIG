@@ -108,6 +108,8 @@ export function MessagePane(props: Props) {
       },
       (err) => {
         setLoading(false);
+        // Phòng Trợ lý MIG chưa được tạo (chưa hỏi lần nào): coi như chưa có tin.
+        if (room.type === 'AI') return;
         setError('Không tải được tin nhắn của cuộc trò chuyện này.');
         console.warn('Nhắn tin: tin nhắn', err);
       }

@@ -82,7 +82,7 @@ async function ensureCompanyRoom(): Promise<void> {
   if ((await ref.get()).exists) return;
   try {
     // create() thất bại nếu phòng vừa được tạo song song: không ghi đè.
-    await ref.create({ ...newCompanyRoom(), createdAt: FieldValue.serverTimestamp() });
+    await ref.create({ ...newCompanyRoom(), createdAt: FieldValue.serverTimestamp(), lastMessageAt: FieldValue.serverTimestamp() });
     logger.info('syncDeptChatRooms: đã tạo phòng company');
   } catch (error) {
     const code = (error as { code?: unknown }).code;
@@ -98,6 +98,7 @@ async function ensureDeptMember(roomId: string, departmentCode: string, uid: str
       tx.create(ref, {
         ...newDeptRoom(departmentCode, [uid], profile.departmentName),
         createdAt: FieldValue.serverTimestamp(),
+        lastMessageAt: FieldValue.serverTimestamp(),
       });
       return;
     }
