@@ -83,11 +83,38 @@ export function watchCompanyRoom(onData: (room: ChatRoom | null) => void, onErro
 
 /** Trạng thái đọc của chính mình trong một phòng. */
 export function watchMyRead(roomId: string, uid: string, onData: (read: ChatRead | null) => void) {
-  return onSnapshot(
-    readDoc(roomId, uid),
-    (snap) => onData(snap.exists() ? (snap.data({ serverTimestamps: 'estimate' }) as ChatRead) : null),
-    warn('trạng thái đã đọc')
-  );
+  // Phòng vừa tạo hiện trong danh sách trước khi máy chủ ghi xong (ghi tạm ở máy), nên lần nghe đầu có thể
+  // bị rules từ chối. Listener lỗi là dừng hẳn, nên thử lại vài lần thay vì mất trạng thái đọc của phòng đó.
+  let off: () => void = () => undefined;
+  let stopped = false;
+  let tries = 0;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const start = () => {
+    off = onSnapshot(
+      readDoc(roomId, uid),
+      (snap) => {
+        tries = 0;
+        onData(snap.exists() ? (snap.data({ serverTimestamps: 'estimate' }) as ChatRead) : null);
+      },
+      (err) => {
+        if (stopped) return;
+        if (tries >= 3) {
+          warn('trạng thái đã đọc')(err);
+          return;
+        }
+        tries += 1;
+        timer = setTimeout(() => {
+          if (!stopped) start();
+        }, 1000 * tries);
+      }
+    );
+  };
+  start();
+  return () => {
+    stopped = true;
+    if (timer) clearTimeout(timer);
+    off();
+  };
 }
 
 /** Trạng thái đọc của mọi thành viên (để hiện "đã xem"). Chỉ dùng cho DM/GROUP, phòng lớn thì bỏ qua. */
