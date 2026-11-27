@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { countUnreadMessages, roomHasUnread, seenBy, totalUnread, unreadLabel } from './unread';
+import { countUnreadMessages, roomHasUnread, roomUnreadCount, seenBy, totalUnread, unreadLabel } from './unread';
 
 const ts = (ms: number) => ({ toMillis: () => ms }) as never;
 
@@ -36,6 +36,13 @@ const reads = {
 };
 // a: đếm 4; b: tắt thông báo; c: chưa từng đọc, chưa đếm xong -> 1; d: đã đọc
 assert.equal(totalUnread(rooms as never[], reads as never, { a: 4 }), 5);
+// Phòng mới tạo (lastMessageAt = giờ tạo) mà đếm được 0 tin: không tính, không hiện huy hiệu.
+assert.equal(totalUnread([{ id: 'e', lastMessageAt: ts(300) }] as never[], { e: null } as never, { e: 0 }), 0);
+assert.equal(roomUnreadCount({ lastMessageAt: ts(300) }, null, 0), 0);
+assert.equal(roomUnreadCount({ lastMessageAt: ts(300) }, null, undefined), 1);
+assert.equal(roomUnreadCount({ lastMessageAt: ts(300) }, null, 3), 3);
+assert.equal(roomUnreadCount({ lastMessageAt: ts(300) }, undefined, 3), 0);
+assert.equal(roomUnreadCount({ lastMessageAt: ts(300) }, { lastReadAt: ts(300) }, 3), 0);
 // Phòng chưa tải xong trạng thái đọc thì chưa tính.
 assert.equal(totalUnread([{ id: 'x', lastMessageAt: ts(9) }] as never[], {}, {}), 0);
 

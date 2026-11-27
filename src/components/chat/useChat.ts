@@ -100,7 +100,7 @@ export function useChatRooms(uid: string | null): RoomsState {
       if (countKeyRef.current[room.id] === key) continue;
       countKeyRef.current[room.id] = key;
       countMessagesAfter(room.id, read?.lastReadAt ?? null)
-        .then((n) => setCounts((prev) => ({ ...prev, [room.id]: Math.max(1, n) })))
+        .then((n) => setCounts((prev) => ({ ...prev, [room.id]: n })))
         .catch(() => setCounts((prev) => ({ ...prev, [room.id]: 1 })));
     }
   }, [rooms, reads]);

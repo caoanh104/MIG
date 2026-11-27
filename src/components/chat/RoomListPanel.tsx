@@ -4,7 +4,7 @@ import { BellOff, Bot, Building2, MessageCirclePlus, Search, User, Users, UsersR
 import type { ChatRead, ChatRoom } from '../../chat/types';
 import type { ChatPerson } from '../../chat/roomList';
 import { filterRooms, groupRooms, roomActivityMs, roomDisplayName } from '../../chat/roomList';
-import { roomHasUnread, unreadLabel } from '../../chat/unread';
+import { roomUnreadCount, unreadLabel } from '../../chat/unread';
 import { shortWhen } from '../../chat/dayGroups';
 
 const TYPE_ICON: Record<ChatRoom['type'], React.ComponentType<{ className?: string }>> = {
@@ -91,8 +91,9 @@ export function RoomListPanel(props: Props) {
               {section.rooms.map((room) => {
                 const Icon = TYPE_ICON[room.type];
                 const read = reads[room.id];
-                const unread = read !== undefined && roomHasUnread(room, read);
-                const count = unread ? unreadLabel(counts[room.id] || 1) : '';
+                const unreadCount = roomUnreadCount(room, read, counts[room.id]);
+                const unread = unreadCount > 0;
+                const count = unreadLabel(unreadCount);
                 const active = room.id === activeRoomId;
                 const name = roomDisplayName(room, myUid, people);
                 return (

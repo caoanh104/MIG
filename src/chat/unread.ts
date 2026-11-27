@@ -35,9 +35,22 @@ export function unreadLabel(count: number): string {
 }
 
 /**
+ * Số tin chưa đọc của một phòng để hiện huy hiệu. Đã đếm xong thì dùng số đếm (có thể 0:
+ * phòng mới tạo, `lastMessageAt` là giờ tạo nhưng chưa có tin nào). Chưa đếm xong thì tạm tính 1.
+ */
+export function roomUnreadCount(
+  room: Pick<ChatRoom, 'lastMessageAt'>,
+  read: ReadLike,
+  count: number | undefined
+): number {
+  if (read === undefined || !roomHasUnread(room, read)) return 0;
+  return count === undefined ? 1 : Math.max(0, count);
+}
+
+/**
  * Tổng cho nút "Tin nhắn": cộng số đếm từng phòng, bỏ phòng tắt thông báo.
  * `reads[id] === null`: chưa từng đọc. `undefined`: đang tải, bỏ qua.
- * Phòng chưa có số đếm (đang tải) nhưng có tin mới thì tính 1.
+ * Phòng chưa có số đếm (đang tải) nhưng có tin mới thì tính 1; đếm xong được 0 thì không tính.
  */
 export function totalUnread(
   rooms: Pick<ChatRoom, 'id' | 'lastMessageAt'>[],
@@ -49,8 +62,7 @@ export function totalUnread(
     const read = reads[room.id];
     if (read === undefined) continue; // chưa tải xong trạng thái đọc: chưa tính, tránh số nhảy
     if (read?.muted) continue;
-    if (!roomHasUnread(room, read)) continue;
-    total += Math.max(1, counts[room.id] ?? 1);
+    total += roomUnreadCount(room, read, counts[room.id]);
   }
   return total;
 }
