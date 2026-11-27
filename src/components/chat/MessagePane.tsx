@@ -25,6 +25,11 @@ import type { ChatAttachSlotProps, ChatCallSlotProps } from './slots';
 
 interface Props {
   room: ChatRoom;
+  /**
+   * Phòng Trợ lý MIG tạm (máy chủ chưa tạo phòng thật). Khi phòng thật xuất hiện thì lắng nghe lại tin,
+   * không dựng lại cả khung, để hộp soạn tin giữ được thông báo lỗi của câu hỏi đầu tiên.
+   */
+  virtual?: boolean;
   myUid: string;
   myName: string;
   profile: PosterProfile | null;
@@ -114,7 +119,7 @@ export function MessagePane(props: Props) {
         console.warn('Nhắn tin: tin nhắn', err);
       }
     );
-  }, [room.id]);
+  }, [room.id, props.virtual]);
 
   // "Đã xem": chỉ phòng nhỏ.
   const smallRoom = room.type === 'DM' || room.type === 'GROUP';

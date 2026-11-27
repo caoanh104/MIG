@@ -98,8 +98,9 @@ export default function ChatCenter({
       <div className={`${activeRoomId ? 'flex' : 'hidden md:flex'} flex-1 flex-col min-w-0 min-h-0`}>
         {activeRoom ? (
           <MessagePane
-            key={activeRoom.id + (activeRoom.id === aiId && aiVirtual ? ':tam' : '')}
+            key={activeRoom.id}
             room={activeRoom}
+            virtual={activeRoom.id === aiId && aiVirtual}
             myUid={uid}
             myName={myName}
             profile={currentUser}
