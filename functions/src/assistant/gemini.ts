@@ -3,12 +3,14 @@
  * Mô hình chỉ được gọi các công cụ đọc trong tools.ts. Bảng / biểu đồ / thẻ hồ sơ
  * do công cụ dựng từ số liệu thật; mô hình chỉ viết đoạn trả lời ngắn.
  */
-import type { Content, GenerateContentParameters, GenerateContentResponse } from '@google/genai';
+import { ThinkingLevel, type Content, type GenerateContentParameters, type GenerateContentResponse } from '@google/genai';
 import { findTool, TOOLS, type AiBlock, type ToolContext } from './tools';
 import type { Audience } from './scope';
 
 /** Đổi model ở đây. gemini-2.5-flash: bản Flash ổn định (GA) của Gemini API. */
-export const ASSISTANT_MODEL = 'gemini-2.5-flash';
+// gemini-2.5-flash đã ngừng (trả 404 NOT_FOUND từ 10/2026). Gemini 3.x không nhận temperature/top_p
+// và dùng thinkingLevel thay thinkingBudget.
+export const ASSISTANT_MODEL = 'gemini-3.5-flash';
 export const MAX_ROUNDS = 4;
 const MAX_CALLS_PER_ROUND = 4;
 const MAX_BLOCKS = 14;
@@ -73,9 +75,8 @@ export async function runAssistant(input: {
       contents,
       config: {
         systemInstruction: systemPrompt(ctx.today, input.viewer),
-        temperature: 0.2,
-        maxOutputTokens: 1024,
-        thinkingConfig: { thinkingBudget: 0 },
+        maxOutputTokens: 2048,
+        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
         // Vòng cuối không đưa công cụ để buộc mô hình trả lời bằng chữ.
         ...(lastRound ? {} : {
           tools: [{
