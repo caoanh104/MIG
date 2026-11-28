@@ -26,6 +26,7 @@ import {
 } from './scope';
 import { type AiBlock, type DataSource } from './tools';
 import { ASSISTANT_MODEL, runAssistant } from './gemini';
+import { errorStatus, resilientGenerate } from './resilientGenerate';
 import { cleanQuestion, previewOf, rateDecision, ROOM_ID, vietnamToday, type RateState } from './guard';
 import { assistantRoomDecision } from './roomAccess';
 
@@ -257,13 +258,17 @@ export const askMigAssistant = onCall({
   let answer;
   try {
     answer = await runAssistant({
-      generate: (params) => ai.models.generateContent(params),
+      generate: resilientGenerate((params) => ai.models.generateContent(params), {
+        onRetry: (info) => logger.warn('askMigAssistant: Gemini thử lại', info),
+      }),
       ctx: { caller: callerScope, room, roomMemberUids: type === 'COMPANY' ? [] : memberUids, data: firestoreSource(), today: vietnamToday(nowMs) },
       question,
       viewer: viewerLabel(callerScope),
     });
   } catch (error) {
-    logger.error('askMigAssistant: Gemini lỗi', { uid, roomId, code: (error as { status?: number }).status });
+    logger.error('askMigAssistant: Gemini lỗi', {
+      uid, roomId, code: errorStatus(error), detail: String((error as Error)?.message || '').slice(0, 300),
+    });
     throw new HttpsError('unavailable', 'Trợ lý MIG đang bận. Thử lại sau ít phút.');
   }
 
