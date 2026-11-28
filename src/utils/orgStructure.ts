@@ -49,7 +49,7 @@ export const MIG_BLOCKS: OrgBlock[] = [
   {
     id: 'PTGD_1',
     title: 'Phó Tổng Giám đốc 1 (Hành chính – Tài chính)',
-    lead: 'Anh Huy',
+    lead: 'Nguyễn Quang Huy',
     scope: 'Phụ trách Văn phòng – Nhân sự, Tài chính – Kế toán, Mua hàng.'
   },
   {
@@ -196,7 +196,8 @@ const MIG_UNITS: OrgUnit[] = [
   {
     id: 'mig-trung-tam-rd',
     entity: 'MIG',
-    name: 'Trung tâm R&D sản phẩm',
+    name: 'Trung tâm nghiên cứu phát triển sản phẩm',
+    aliases: ['Trung tâm R&D sản phẩm', 'Phòng PTSP'],
     permissionDept: 'KHOI_RD_CONG_NGHE',
     block: 'PTGD_3',
     duties: 'Nghiên cứu xu hướng, ý tưởng và mẫu thử sản phẩm mới, chuyển giao sang sản xuất.',
@@ -328,8 +329,12 @@ export const orgUnitOfAccount = (account: {
 }): OrgUnit | undefined => {
   const units = orgUnitsFor(account.entity);
   const wanted = norm(account.departmentName);
+  const sameGroup = units.filter((u) => u.permissionDept === account.departmentCode);
+  // Tên chính trước, rồi tới tên gọi khác (tên cũ trước khi đổi), để đổi tên đơn vị không làm
+  // tài khoản đang ghi tên cũ rơi về đơn vị mặc định của nhóm quyền.
   return (
-    units.find((u) => u.permissionDept === account.departmentCode && norm(u.name) === wanted) ||
+    sameGroup.find((u) => norm(u.name) === wanted) ||
+    (wanted ? sameGroup.find((u) => (u.aliases || []).some((a) => norm(a) === wanted)) : undefined) ||
     defaultOrgUnit(account.entity, account.departmentCode)
   );
 };
