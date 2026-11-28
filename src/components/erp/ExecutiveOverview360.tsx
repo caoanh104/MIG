@@ -428,7 +428,7 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
           >
             <div className="flex items-center justify-between text-[11px] font-bold text-emerald-400 uppercase tracking-wider mb-1">
               <span>1. Tài Chính Hợp Nhất</span>
-              <DollarSign className="w-4 h-4 group-hover:scale-110 transition-transform" />
+              <DollarSign className="w-4 h-4" />
             </div>
             <div className="flex items-end justify-between gap-2">
               <div className="text-xl font-black font-mono text-white">
@@ -452,7 +452,7 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
           >
             <div className="flex items-center justify-between text-[11px] font-bold text-indigo-400 uppercase tracking-wider mb-1">
               <span>2. Kinh Doanh & HĐKT</span>
-              <Briefcase className="w-4 h-4 group-hover:scale-110 transition-transform" />
+              <Briefcase className="w-4 h-4" />
             </div>
             <div className="flex items-end justify-between gap-2">
               <div className="text-xl font-black font-mono text-white">
@@ -476,7 +476,7 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
           >
             <div className="flex items-center justify-between text-[11px] font-bold text-cyan-400 uppercase tracking-wider mb-1">
               <span>3. R&D & Sản Xuất MES</span>
-              <Cpu className="w-4 h-4 group-hover:scale-110 transition-transform" />
+              <Cpu className="w-4 h-4" />
             </div>
             <div className="flex items-end justify-between gap-2">
               <div className="text-xl font-black font-mono text-white">
@@ -500,7 +500,7 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
           >
             <div className="flex items-center justify-between text-[11px] font-bold text-purple-400 uppercase tracking-wider mb-1">
               <span>4. Kho & Tài Sản QR</span>
-              <QrCode className="w-4 h-4 group-hover:scale-110 transition-transform" />
+              <QrCode className="w-4 h-4" />
             </div>
             <div className="flex items-end justify-between gap-2">
               <div className="text-xl font-black font-mono text-white">
@@ -524,7 +524,7 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
           >
             <div className="flex items-center justify-between text-[11px] font-bold text-rose-400 uppercase tracking-wider mb-1">
               <span>5. Nhân Sự & Phê Duyệt</span>
-              <Users className="w-4 h-4 group-hover:scale-110 transition-transform" />
+              <Users className="w-4 h-4" />
             </div>
             <div className="flex items-end justify-between gap-2">
               <div className="text-xl font-black font-mono text-white">
@@ -548,7 +548,7 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
           >
             <div className="flex items-center justify-between text-[11px] font-bold text-amber-400 uppercase tracking-wider mb-1">
               <span>6. An Ninh & Phân Quyền</span>
-              <Crown className="w-4 h-4 group-hover:scale-110 transition-transform" />
+              <Crown className="w-4 h-4" />
             </div>
             <div className="flex items-end justify-between gap-2">
               <div className="text-xl font-black font-mono text-white">
@@ -590,7 +590,7 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
               <button
                 key={angle.id}
                 onClick={() => setActiveAngle(angle.id)}
-                className={`px-3.5 py-2 rounded-xl border text-xs font-bold transition-all flex items-center gap-2 ${
+                className={`px-3.5 py-2 rounded-xl border text-xs font-bold transition-colors flex items-center gap-2 ${
                   isActive ? angle.activeClass : angle.colorClass
                 }`}
               >
@@ -638,7 +638,7 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
               <button
                 key={ent}
                 onClick={() => setChartEntityFilter(ent)}
-                className={`px-2.5 py-1 rounded-lg font-bold transition-all ${
+                className={`px-2.5 py-1 rounded-lg font-bold transition-colors ${
                   chartEntityFilter === ent
                     ? 'bg-blue-600 text-white shadow-2xs'
                     : 'text-slate-300 hover:text-white hover:bg-slate-700/60'
@@ -683,7 +683,7 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
                   <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
                   <XAxis dataKey="year" tick={{ fontSize: 11, fontWeight: 700, fill: '#334155' }} />
                   <YAxis tick={{ fontSize: 11, fill: '#64748b' }} unit=" Tỷ" />
-                  <Tooltip
+                  <Tooltip isAnimationActive={false}
                     contentStyle={{
                       backgroundColor: '#0f172a',
                       borderColor: '#334155',
@@ -695,15 +695,15 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
                   />
                   <Legend wrapperStyle={{ fontSize: '11px', paddingTop: '6px' }} />
                   {(chartEntityFilter === 'ALL' || chartEntityFilter === 'MVN') && (
-                    <Bar dataKey="MVN" name="Meritronics VN (MVN)" stackId="rev" fill="#3b82f6" radius={[0, 0, 0, 0]} barSize={32} />
+                    <Bar isAnimationActive={false} dataKey="MVN" name="Meritronics VN (MVN)" stackId="rev" fill="#3b82f6" radius={[0, 0, 0, 0]} barSize={32} />
                   )}
                   {(chartEntityFilter === 'ALL' || chartEntityFilter === 'MSG') && (
-                    <Bar dataKey="MSG" name="Meritronics SG (MSG)" stackId="rev" fill="#14b8a6" radius={[0, 0, 0, 0]} barSize={32} />
+                    <Bar isAnimationActive={false} dataKey="MSG" name="Meritronics SG (MSG)" stackId="rev" fill="#14b8a6" radius={[0, 0, 0, 0]} barSize={32} />
                   )}
                   {(chartEntityFilter === 'ALL' || chartEntityFilter === 'MIG') && (
-                    <Bar dataKey="MIG" name="MIG Solutions (Mẹ)" stackId="rev" fill="#6366f1" radius={[6, 6, 0, 0]} barSize={32} />
+                    <Bar isAnimationActive={false} dataKey="MIG" name="MIG Solutions (Mẹ)" stackId="rev" fill="#6366f1" radius={[6, 6, 0, 0]} barSize={32} />
                   )}
-                  <Area
+                  <Area isAnimationActive={false}
                     type="monotone"
                     dataKey="grossProfit"
                     name="Lợi nhuận gộp Hợp nhất"
@@ -711,7 +711,7 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
                     stroke="#10b981"
                     strokeWidth={2.5}
                   />
-                  <Line
+                  <Line isAnimationActive={false}
                     type="monotone"
                     dataKey="netProfit"
                     name="LN Sau thuế (Ròng)"
@@ -780,7 +780,7 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
                   <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
                   <XAxis dataKey="quarter" tick={{ fontSize: 11, fontWeight: 700, fill: '#334155' }} />
                   <YAxis tick={{ fontSize: 11, fill: '#64748b' }} unit=" Tỷ" />
-                  <Tooltip
+                  <Tooltip isAnimationActive={false}
                     contentStyle={{
                       backgroundColor: '#0f172a',
                       borderColor: '#334155',
@@ -791,7 +791,7 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
                     formatter={(value: unknown) => [`${Number(value ?? 0).toLocaleString('vi-VN')} Tỷ VNĐ`, '']}
                   />
                   <Legend wrapperStyle={{ fontSize: '11px', paddingTop: '6px' }} />
-                  <Area
+                  <Area isAnimationActive={false}
                     type="monotone"
                     dataKey="kyMoi"
                     name="Giá trị HĐ Ký mới"
@@ -800,7 +800,7 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
                     fillOpacity={1}
                     fill="url(#colorKyMoi)"
                   />
-                  <Area
+                  <Area isAnimationActive={false}
                     type="monotone"
                     dataKey="thucThu"
                     name="Dòng tiền Thực thu"
@@ -809,7 +809,7 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
                     fillOpacity={1}
                     fill="url(#colorThucThu)"
                   />
-                  <Area
+                  <Area isAnimationActive={false}
                     type="monotone"
                     dataKey="chiPhi"
                     name="Chi phí Vận hành & Giá vốn"
@@ -875,7 +875,7 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
                     tick={{ fontSize: 10, fill: '#10b981' }}
                     unit="%"
                   />
-                  <Tooltip
+                  <Tooltip isAnimationActive={false}
                     contentStyle={{
                       backgroundColor: '#0f172a',
                       borderColor: '#334155',
@@ -885,7 +885,7 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
                     }}
                   />
                   <Legend wrapperStyle={{ fontSize: '11px', paddingTop: '4px' }} />
-                  <Bar
+                  <Bar isAnimationActive={false}
                     yAxisId="left"
                     dataKey="sanLuong"
                     name="Sản lượng qua trạm (Nghìn SP)"
@@ -893,7 +893,7 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
                     radius={[5, 5, 0, 0]}
                     barSize={24}
                   />
-                  <Line
+                  <Line isAnimationActive={false}
                     yAxisId="right"
                     type="monotone"
                     dataKey="fpy"
@@ -935,7 +935,7 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
               <div className="sm:col-span-5 h-48 w-full relative">
                 <ResponsiveContainer width="100%" height="100%">
                   <PieChart>
-                    <Pie
+                    <Pie isAnimationActive={false}
                       data={rdEquipmentChartData}
                       dataKey="valueBillion"
                       nameKey="name"
@@ -949,7 +949,7 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
                         <Cell key={`cell-${index}`} fill={entry.color} />
                       ))}
                     </Pie>
-                    <Tooltip
+                    <Tooltip isAnimationActive={false}
                       contentStyle={{
                         backgroundColor: '#0f172a',
                         borderColor: '#334155',
@@ -1455,7 +1455,7 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
                       <div
                         key={phase.code}
                         onClick={() => onSelectSubsystem('06_RD_NPI')}
-                        className={`p-2 rounded-xl border text-center cursor-pointer transition-all ${
+                        className={`p-2 rounded-xl border text-center cursor-pointer transition-colors ${
                           phase.status === 'COMPLETED'
                             ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
                             : phase.status === 'IN_PROGRESS'
@@ -1796,7 +1796,7 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
                     return (
                       <div
                         key={adm.id}
-                        className={`p-3 rounded-xl border text-xs transition-all ${
+                        className={`p-3 rounded-xl border text-xs transition-colors ${
                           isMe
                             ? 'bg-amber-50 border-amber-400 ring-2 ring-amber-400/30'
                             : 'bg-slate-50 border-slate-200'
@@ -1907,7 +1907,7 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
               <button
                 key={sub.code}
                 onClick={() => onSelectSubsystem(sub.code)}
-                className={`p-3.5 rounded-2xl border text-left transition-all hover:shadow-md group flex flex-col justify-between ${theme.headerTintBg} ${theme.headerBorder}`}
+                className={`p-3.5 rounded-2xl border text-left transition-colors hover:shadow-md group flex flex-col justify-between ${theme.headerTintBg} ${theme.headerBorder}`}
               >
                 <div>
                   <div className="flex items-center justify-between gap-2 mb-2">
@@ -1916,7 +1916,7 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
                     >
                       PHÂN HỆ {sub.number}
                     </span>
-                    <ArrowUpRight className="w-4 h-4 text-slate-400 group-hover:text-slate-900 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
+                    <ArrowUpRight className="w-4 h-4 text-slate-400 group-hover:text-slate-900" />
                   </div>
                   <div className="font-black text-slate-900 text-xs sm:text-sm leading-snug">
                     {sub.title}

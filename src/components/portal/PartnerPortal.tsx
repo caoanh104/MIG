@@ -158,7 +158,7 @@ export const PartnerPortal: React.FC<PartnerPortalProps> = ({
       <div className="flex items-center gap-2 border-b border-slate-200 overflow-x-auto">
         <button
           onClick={() => setActiveTab('contracts')}
-          className={`px-4 py-2.5 text-xs font-bold border-b-2 transition-all flex items-center gap-2 whitespace-nowrap ${
+          className={`px-4 py-2.5 text-xs font-bold border-b-2 transition-colors flex items-center gap-2 whitespace-nowrap ${
             activeTab === 'contracts'
               ? 'border-blue-600 text-blue-600 bg-white'
               : 'border-transparent text-slate-500 hover:text-slate-900'
@@ -170,7 +170,7 @@ export const PartnerPortal: React.FC<PartnerPortalProps> = ({
 
         <button
           onClick={() => setActiveTab('devices')}
-          className={`px-4 py-2.5 text-xs font-bold border-b-2 transition-all flex items-center gap-2 whitespace-nowrap ${
+          className={`px-4 py-2.5 text-xs font-bold border-b-2 transition-colors flex items-center gap-2 whitespace-nowrap ${
             activeTab === 'devices'
               ? 'border-blue-600 text-blue-600 bg-white'
               : 'border-transparent text-slate-500 hover:text-slate-900'
@@ -182,7 +182,7 @@ export const PartnerPortal: React.FC<PartnerPortalProps> = ({
 
         <button
           onClick={() => setActiveTab('tickets')}
-          className={`px-4 py-2.5 text-xs font-bold border-b-2 transition-all flex items-center gap-2 whitespace-nowrap ${
+          className={`px-4 py-2.5 text-xs font-bold border-b-2 transition-colors flex items-center gap-2 whitespace-nowrap ${
             activeTab === 'tickets'
               ? 'border-blue-600 text-blue-600 bg-white'
               : 'border-transparent text-slate-500 hover:text-slate-900'
@@ -194,7 +194,7 @@ export const PartnerPortal: React.FC<PartnerPortalProps> = ({
 
         <button
           onClick={() => setActiveTab('shared_docs')}
-          className={`px-4 py-2.5 text-xs font-bold border-b-2 transition-all flex items-center gap-2 whitespace-nowrap ${
+          className={`px-4 py-2.5 text-xs font-bold border-b-2 transition-colors flex items-center gap-2 whitespace-nowrap ${
             activeTab === 'shared_docs'
               ? 'border-blue-600 text-blue-600 bg-white'
               : 'border-transparent text-slate-500 hover:text-slate-900'

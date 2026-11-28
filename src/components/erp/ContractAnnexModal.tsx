@@ -150,7 +150,7 @@ export const ContractAnnexModal: React.FC<ContractAnnexModalProps> = ({
                       setSelectedAnnex(anx);
                       setIsCreating(false);
                     }}
-                    className={`p-3.5 rounded-xl border cursor-pointer transition-all text-xs ${
+                    className={`p-3.5 rounded-xl border cursor-pointer transition-colors text-xs ${
                       !isCreating && selectedAnnex?.id === anx.id
                         ? 'bg-blue-50/90 border-blue-500 shadow-xs'
                         : 'bg-slate-50 border-slate-200 hover:bg-white'

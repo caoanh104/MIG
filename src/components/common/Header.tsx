@@ -33,23 +33,17 @@ export const Header: React.FC<HeaderProps> = ({
   const { currentUser, logoutUser, canSelectAllEntities } = useERP();
 
   return (
-    <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-xl text-slate-900 border-b border-blue-100 shadow-[0_8px_30px_rgb(37,99,235,0.08)] relative overflow-hidden">
-      {/* Dynamic Flash Light Beam Sweep across Header */}
-      <div className="pointer-events-none absolute inset-0 overflow-hidden">
-        <div className="w-1/3 h-full bg-gradient-to-r from-transparent via-sky-200/45 to-transparent animate-flash-beam" />
-      </div>
-
+    <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-xl text-slate-900 border-b border-blue-100 shadow-[0_8px_30px_rgb(37,99,235,0.08)] relative">
       {/* Top Luminous Accent Line */}
-      <div className="h-1 w-full bg-gradient-to-r from-blue-600 via-cyan-400 to-indigo-600 animate-text-shimmer" />
+      <div className="h-1 w-full bg-gradient-to-r from-blue-600 via-cyan-400 to-indigo-600" />
 
       <div className="max-w-[1600px] mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-4 relative z-10">
         {/* Brand Identity: Ở ngoài chỉ hiển thị thương hiệu Website MIG, khi đăng nhập mới hiển thị MIG PLATFORM */}
         <div
           onClick={() => onViewChange(currentUser ? 'internal_admin' : 'public_website')}
-          className="flex items-center space-x-3.5 cursor-pointer group"
+          className="flex items-center space-x-3.5 cursor-pointer"
         >
-          <div className="relative w-11 h-11 rounded-xl bg-gradient-to-br from-blue-600 via-sky-500 to-indigo-700 flex items-center justify-center shadow-lg shadow-blue-500/30 group-hover:scale-105 transition-transform overflow-hidden">
-            <div className="absolute inset-0 bg-gradient-to-r from-transparent via-white/40 to-transparent animate-flash-beam-fast" />
+          <div className="relative w-11 h-11 rounded-xl bg-gradient-to-br from-blue-600 via-sky-500 to-indigo-700 flex items-center justify-center shadow-lg shadow-blue-500/30 overflow-hidden">
             <span className="font-black text-lg tracking-tighter text-white relative z-10">MIG</span>
           </div>
           {currentUser ? (
@@ -69,7 +63,7 @@ export const Header: React.FC<HeaderProps> = ({
           ) : (
             <div>
               <div className="flex items-center space-x-2">
-                <span className="font-black text-base sm:text-lg tracking-tight bg-gradient-to-r from-blue-900 via-blue-600 to-cyan-600 bg-clip-text text-transparent animate-text-shimmer">
+                <span className="font-black text-base sm:text-lg tracking-tight bg-gradient-to-r from-blue-900 via-blue-600 to-cyan-600 bg-clip-text text-transparent">
                   CÔNG TY CỔ PHẦN GIẢI PHÁP MIG
                 </span>
               </div>
@@ -87,7 +81,7 @@ export const Header: React.FC<HeaderProps> = ({
             {currentUser && (
               <button
                 onClick={() => onViewChange('internal_admin')}
-                className={`flex items-center space-x-2 px-4 py-2 rounded-lg text-xs font-bold transition-all whitespace-nowrap cursor-pointer ${
+                className={`flex items-center space-x-2 px-4 py-2 rounded-lg text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
                   currentView === 'internal_admin'
                     ? 'bg-gradient-to-r from-indigo-600 to-blue-600 text-white shadow-md shadow-indigo-500/25'
                     : 'text-slate-700 hover:text-blue-700 hover:bg-white'
@@ -113,7 +107,7 @@ export const Header: React.FC<HeaderProps> = ({
 
             <button
               onClick={() => onViewChange('customer_portal')}
-              className={`flex items-center space-x-2 px-4 py-2 rounded-lg text-xs font-bold transition-all whitespace-nowrap cursor-pointer ${
+              className={`flex items-center space-x-2 px-4 py-2 rounded-lg text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
                 currentView === 'customer_portal'
                   ? 'bg-gradient-to-r from-blue-600 to-cyan-600 text-white shadow-md shadow-blue-500/25'
                   : 'text-slate-700 hover:text-blue-700 hover:bg-white'
@@ -125,7 +119,7 @@ export const Header: React.FC<HeaderProps> = ({
 
             <button
               onClick={() => onViewChange('partner_portal')}
-              className={`flex items-center space-x-2 px-4 py-2 rounded-lg text-xs font-bold transition-all whitespace-nowrap cursor-pointer ${
+              className={`flex items-center space-x-2 px-4 py-2 rounded-lg text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
                 currentView === 'partner_portal'
                   ? 'bg-gradient-to-r from-emerald-600 to-teal-600 text-white shadow-md shadow-emerald-500/25'
                   : 'text-slate-700 hover:text-emerald-700 hover:bg-white'
@@ -139,11 +133,10 @@ export const Header: React.FC<HeaderProps> = ({
           {!currentUser && (
           <button
             onClick={onOpenGoogleLogin}
-            className="relative overflow-hidden px-4 py-2.5 rounded-xl bg-gradient-to-r from-blue-600 via-indigo-600 to-cyan-600 hover:from-blue-500 hover:to-indigo-500 text-white text-xs font-extrabold flex items-center gap-1.5 shadow-md shadow-blue-500/25 transition-all cursor-pointer"
+            className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-blue-600 via-indigo-600 to-cyan-600 hover:from-blue-500 hover:to-indigo-500 text-white text-xs font-extrabold flex items-center gap-1.5 shadow-md shadow-blue-500/25 transition-colors cursor-pointer"
           >
-            <span className="pointer-events-none absolute inset-0 w-1/2 bg-gradient-to-r from-transparent via-white/35 to-transparent animate-flash-beam-fast" />
-            <Lock className="w-3.5 h-3.5 text-amber-300 relative z-10" />
-            <span className="relative z-10">Đăng nhập</span>
+            <Lock className="w-3.5 h-3.5 text-amber-300" />
+            <span>Đăng nhập</span>
           </button>
           )}
 
@@ -153,7 +146,7 @@ export const Header: React.FC<HeaderProps> = ({
                 await logoutUser();
                 onViewChange('public_website');
               }}
-              className="px-3 py-2.5 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer"
+              className="px-3 py-2.5 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
               title="Đăng xuất và quay về Website bên ngoài"
             >
               <LogOut className="w-3.5 h-3.5" />

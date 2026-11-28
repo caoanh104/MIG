@@ -213,7 +213,7 @@ export const ContractAcceptanceModal: React.FC<ContractAcceptanceModalProps> = (
                       setSelectedDoc(acc);
                       setIsCreating(false);
                     }}
-                    className={`p-3.5 rounded-xl border cursor-pointer transition-all text-xs ${
+                    className={`p-3.5 rounded-xl border cursor-pointer transition-colors text-xs ${
                       !isCreating && selectedDoc?.id === acc.id
                         ? 'bg-emerald-50/90 border-emerald-500 shadow-xs'
                         : 'bg-slate-50 border-slate-200 hover:bg-white'

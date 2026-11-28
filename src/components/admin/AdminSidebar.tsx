@@ -197,7 +197,7 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
                 <button
                   key={s.code}
                   onClick={() => handleSelect(s.code)}
-                  className={`group w-full flex items-center justify-between p-2 rounded-xl text-left transition-all ${
+                  className={`group w-full flex items-center justify-between p-2 rounded-xl text-left transition-colors ${
                     isActive
                       ? `${theme.activeBg} font-bold shadow-md ${theme.activeShadow}`
                       : hasAccess
@@ -258,7 +258,7 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
                   <button
                     type="button"
                     onClick={() => setIsBusinessExpanded(prev => !prev)}
-                    className={`w-full flex items-center justify-between px-2.5 py-2 rounded-xl text-left transition-all border ${
+                    className={`w-full flex items-center justify-between px-2.5 py-2 rounded-xl text-left transition-colors border ${
                       isSalesActive
                         ? 'bg-indigo-600 text-white border-indigo-500 font-bold shadow-sm'
                         : isBusinessExpanded
@@ -301,7 +301,7 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
                         {groupSubsystems.length}
                       </span>
                       <ChevronDown
-                        className={`w-4 h-4 transition-transform duration-200 ${
+                        className={`w-4 h-4 ${
                           isBusinessExpanded ? 'rotate-180' : ''
                         } ${isSalesActive ? 'text-white' : 'text-slate-500'}`}
                       />
@@ -319,7 +319,7 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
                           <button
                             key={s.code}
                             onClick={() => handleSelect(s.code)}
-                            className={`group w-full flex items-center justify-between px-2 py-1.5 rounded-lg text-left transition-all ${
+                            className={`group w-full flex items-center justify-between px-2 py-1.5 rounded-lg text-left transition-colors ${
                               isActive
                                 ? `${theme.activeBg} font-bold shadow-xs`
                                 : hasAccess
@@ -366,7 +366,7 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
                     <button
                       key={s.code}
                       onClick={() => handleSelect(s.code)}
-                      className={`group w-full flex items-center justify-between px-2 py-1.5 rounded-xl text-left transition-all ${
+                      className={`group w-full flex items-center justify-between px-2 py-1.5 rounded-xl text-left transition-colors ${
                         isActive
                           ? `${theme.activeBg} font-bold shadow-md ${theme.activeShadow}`
                           : hasAccess
@@ -376,7 +376,7 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
                     >
                       <div className="flex items-center gap-2 truncate">
                         <span
-                          className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 transition-transform group-hover:scale-105 ${
+                          className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
                             isActive
                               ? 'bg-white/20 text-white shadow-xs'
                               : `${theme.iconBoxBg} ${theme.iconText}`
@@ -431,7 +431,7 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
         <div className="flex justify-between items-center">
           <span>Xác thực Google:</span>
           <span className="font-semibold text-emerald-600 flex items-center gap-1">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
             Đã xác minh
           </span>
         </div>

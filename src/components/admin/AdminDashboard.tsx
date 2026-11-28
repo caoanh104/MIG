@@ -346,7 +346,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         {/* Metric 1: Pending Approvals */}
         <button
           onClick={() => onSelectSubsystem('19_CONG_VIEC_PHE_DUYET')}
-          className={`p-4 rounded-2xl border text-left transition-all hover:shadow-md group relative overflow-hidden ${
+          className={`p-4 rounded-2xl border text-left transition-colors hover:shadow-md group relative overflow-hidden ${
             activeSubsystem === '19_CONG_VIEC_PHE_DUYET'
               ? 'bg-amber-500/10 border-amber-500/40 ring-2 ring-amber-500/20'
               : 'bg-white border-slate-200 hover:border-amber-300'
@@ -356,7 +356,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider leading-tight">
               Hồ Sơ Chờ Duyệt (Pending)
             </span>
-            <div className="w-8 h-8 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center group-hover:scale-110 transition-transform shrink-0">
+            <div className="w-8 h-8 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
               <Clock className="w-4 h-4" />
             </div>
           </div>
@@ -379,7 +379,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           </div>
           <div className="mt-2 pt-2 border-t border-slate-100 flex items-center justify-between gap-2 text-[11px] text-slate-500">
             <span className="truncate">Phân hệ 19: Phê duyệt</span>
-            <span className="text-amber-700 font-bold group-hover:translate-x-0.5 transition-transform flex items-center whitespace-nowrap shrink-0">
+            <span className="text-amber-700 font-bold flex items-center whitespace-nowrap shrink-0">
               Xử lý <ChevronRight className="w-3 h-3 ml-0.5" />
             </span>
           </div>
@@ -388,7 +388,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         {/* Metric 2: Active Projects */}
         <button
           onClick={() => onSelectSubsystem('KD06')}
-          className={`p-4 rounded-2xl border text-left transition-all hover:shadow-md group relative overflow-hidden ${
+          className={`p-4 rounded-2xl border text-left transition-colors hover:shadow-md group relative overflow-hidden ${
             activeSubsystem === 'KD06' || activeSubsystem === '05_BAO_GIA_HOP_DONG' || activeSubsystem === '13_TRIEN_KHAI_DA'
               ? 'bg-blue-500/10 border-blue-500/40 ring-2 ring-blue-500/20'
               : 'bg-white border-slate-200 hover:border-blue-300'
@@ -398,7 +398,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider leading-tight">
               Dự Án & Hợp Đồng (Active)
             </span>
-            <div className="w-8 h-8 rounded-xl bg-blue-100 text-blue-700 flex items-center justify-center group-hover:scale-110 transition-transform shrink-0">
+            <div className="w-8 h-8 rounded-xl bg-blue-100 text-blue-700 flex items-center justify-center shrink-0">
               <FileText className="w-4 h-4" />
             </div>
           </div>
@@ -421,7 +421,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           </div>
           <div className="mt-2 pt-2 border-t border-slate-100 flex items-center justify-between gap-2 text-[11px] text-slate-500">
             <span className="truncate">Phân hệ KD06 & 13: Hợp đồng</span>
-            <span className="text-blue-700 font-bold group-hover:translate-x-0.5 transition-transform flex items-center whitespace-nowrap shrink-0">
+            <span className="text-blue-700 font-bold flex items-center whitespace-nowrap shrink-0">
               Xem tiến độ <ChevronRight className="w-3 h-3 ml-0.5" />
             </span>
           </div>
@@ -430,7 +430,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         {/* Metric 3: Customer Tickets */}
         <button
           onClick={() => onSelectSubsystem('KD11')}
-          className={`p-4 rounded-2xl border text-left transition-all hover:shadow-md group relative overflow-hidden ${
+          className={`p-4 rounded-2xl border text-left transition-colors hover:shadow-md group relative overflow-hidden ${
             activeSubsystem === 'KD11' || activeSubsystem === '14_DICH_VU_BAO_HANH'
               ? 'bg-purple-500/10 border-purple-500/40 ring-2 ring-purple-500/20'
               : 'bg-white border-slate-200 hover:border-purple-300'
@@ -440,7 +440,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider leading-tight">
               Yêu Cầu CSKH / SLA (Tickets)
             </span>
-            <div className="w-8 h-8 rounded-xl bg-purple-100 text-purple-700 flex items-center justify-center group-hover:scale-110 transition-transform shrink-0">
+            <div className="w-8 h-8 rounded-xl bg-purple-100 text-purple-700 flex items-center justify-center shrink-0">
               <Headphones className="w-4 h-4" />
             </div>
           </div>
@@ -463,7 +463,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           </div>
           <div className="mt-2 pt-2 border-t border-slate-100 flex items-center justify-between gap-2 text-[11px] text-slate-500">
             <span className="truncate">Phân hệ 14: Dịch vụ & Bảo hành</span>
-            <span className="text-purple-700 font-bold group-hover:translate-x-0.5 transition-transform flex items-center whitespace-nowrap shrink-0">
+            <span className="text-purple-700 font-bold flex items-center whitespace-nowrap shrink-0">
               Hỗ trợ <ChevronRight className="w-3 h-3 ml-0.5" />
             </span>
           </div>
@@ -472,7 +472,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         {/* Metric 4: Manufacturing & Quality */}
         <button
           onClick={() => onSelectSubsystem('11_THUC_HIEN_SX')}
-          className={`p-4 rounded-2xl border text-left transition-all hover:shadow-md group relative overflow-hidden ${
+          className={`p-4 rounded-2xl border text-left transition-colors hover:shadow-md group relative overflow-hidden ${
             activeSubsystem === '11_THUC_HIEN_SX' || activeSubsystem === '12_CHAT_LUONG'
               ? 'bg-emerald-500/10 border-emerald-500/40 ring-2 ring-emerald-500/20'
               : 'bg-white border-slate-200 hover:border-emerald-300'
@@ -482,7 +482,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider leading-tight">
               Chất Lượng Xuất Xưởng (FPY)
             </span>
-            <div className="w-8 h-8 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center group-hover:scale-110 transition-transform shrink-0">
+            <div className="w-8 h-8 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
               <ShieldCheck className="w-4 h-4" />
             </div>
           </div>
@@ -505,7 +505,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           </div>
           <div className="mt-2 pt-2 border-t border-slate-100 flex items-center justify-between gap-2 text-[11px] text-slate-500">
             <span className="truncate">Phân hệ 11 & 12: MES & QC</span>
-            <span className="text-emerald-700 font-bold group-hover:translate-x-0.5 transition-transform flex items-center whitespace-nowrap shrink-0">
+            <span className="text-emerald-700 font-bold flex items-center whitespace-nowrap shrink-0">
               Chi tiết <ChevronRight className="w-3 h-3 ml-0.5" />
             </span>
           </div>
@@ -543,7 +543,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             {activeSubsystem === '09_KHO_TRUY_XUAT' && (
               <button
                 onClick={() => onOpenSerialTrace()}
-                className={`px-3.5 py-2 rounded-xl font-bold flex items-center gap-1.5 transition-all shadow-xs ${currentTheme.primaryBtn}`}
+                className={`px-3.5 py-2 rounded-xl font-bold flex items-center gap-1.5 transition-colors shadow-xs ${currentTheme.primaryBtn}`}
               >
                 <QrCode className="w-4 h-4" />
                 <span>Truy Xuất Serial</span>
@@ -1044,9 +1044,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 <button
                   key={p.phaseIndex}
                   onClick={() => setActiveNPIPhase(p.phaseIndex)}
-                  className={`p-3 rounded-xl border text-left transition-all ${
+                  className={`p-3 rounded-xl border text-left transition-colors ${
                     isSelected
-                      ? 'bg-blue-600 text-white border-blue-600 shadow-md scale-102'
+                      ? 'bg-blue-600 text-white border-blue-600 shadow-md'
                       : p.status === 'COMPLETED'
                       ? 'bg-emerald-50 text-emerald-900 border-emerald-200 hover:bg-emerald-100'
                       : p.status === 'IN_PROGRESS'
@@ -1753,7 +1753,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     openOnlineSigning('contract', firstContract.id);
                   }
                 }}
-                className="px-3.5 py-1.5 rounded-xl font-bold bg-red-600 hover:bg-red-700 text-white text-xs shadow-xs transition-all flex items-center gap-1.5"
+                className="px-3.5 py-1.5 rounded-xl font-bold bg-red-600 hover:bg-red-700 text-white text-xs shadow-xs transition-colors flex items-center gap-1.5"
               >
                 <PenTool className="w-3.5 h-3.5" /> Cổng Ký Số 2 Bên (6 Văn Bản)
               </button>

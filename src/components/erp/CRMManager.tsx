@@ -759,7 +759,7 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
                 setActiveTab('customers');
                 setIsExcelModalOpen(true);
               }}
-              className="px-3.5 py-2 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 shadow-xs transition-all"
+              className="px-3.5 py-2 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 shadow-xs transition-colors"
             >
               <FileSpreadsheet className="w-3.5 h-3.5" /> Up Hàng Loạt Bằng Excel
             </button>
@@ -1355,7 +1355,7 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
                   type="button"
                   disabled={isImporting || validCount === 0}
                   onClick={handleConfirmBulkImport}
-                  className="px-5 py-2.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold inline-flex items-center gap-2 shadow-sm transition-all"
+                  className="px-5 py-2.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold inline-flex items-center gap-2 shadow-sm transition-colors"
                 >
                   <CheckCircle2 className="w-4 h-4" />
                   {isImporting
