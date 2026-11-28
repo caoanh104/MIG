@@ -120,7 +120,8 @@ export interface PosterProfile {
 /** Nhân sự nội bộ dùng được nhắn tin (không phải tài khoản khách, hồ sơ còn hoạt động). */
 export function isChatStaff(user: PosterProfile | null | undefined): boolean {
   if (!user) return false;
-  if (user.accountKind === 'CUSTOMER') return false;
+  // Khớp firestore.rules (chatUser): chỉ hồ sơ nhân sự ('' hoặc STAFF); đối tác, nhà cung cấp, khách hàng không dùng chat.
+  if (user.accountKind && user.accountKind !== 'STAFF') return false;
   return !user.status || user.status === 'ACTIVE';
 }
 
