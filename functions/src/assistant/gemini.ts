@@ -10,7 +10,8 @@ import type { Audience } from './scope';
 /** Đổi model ở đây. gemini-2.5-flash: bản Flash ổn định (GA) của Gemini API. */
 // gemini-2.5-flash đã ngừng (trả 404 NOT_FOUND từ 10/2026). Gemini 3.x không nhận temperature/top_p
 // và dùng thinkingLevel thay thinkingBudget.
-export const ASSISTANT_MODEL = 'gemini-3.5-flash';
+// gemini-3.5-flash bị đánh dấu ngừng (Google tự chuyển sang 3.6) và hay trả 503; dự phòng xem resilientGenerate.ts.
+export const ASSISTANT_MODEL = 'gemini-3.6-flash';
 export const MAX_ROUNDS = 4;
 const MAX_CALLS_PER_ROUND = 4;
 const MAX_BLOCKS = 14;
