@@ -414,6 +414,22 @@ export const syncErpUserAccess = onDocumentWritten({
 });
 
 export { manageStaffAccount, clearPasswordReset } from './staffAccountCallables';
+/**
+ * Nhắn tin (Gói C): chạy bằng mig-chat@leafy-summer-428518-c1.iam.gserviceaccount.com.
+ * syncDeptChatRooms: trigger erp_users → memberUids phòng dept_*, tạo phòng company.
+ * grantChatFile: URL ký sẵn v4 10 phút cho chat/{roomId}/{messageId}/{tên} trên mig-enterprise-support.
+ *
+ * IAM (chủ project cấp một lần):
+ *   roles/datastore.user, roles/firebaseauth.viewer, roles/eventarc.eventReceiver (project);
+ *   roles/storage.objectAdmin trên bucket mig-enterprise-support;
+ *   roles/iam.serviceAccountTokenCreator của chính mig-chat trên mig-chat (ký URL qua signBlob).
+ *
+ * Triển khai từng hàm, codebase mig:
+ *   npm --prefix functions ci && npm --prefix functions run build
+ *   firebase deploy --only functions:mig:syncDeptChatRooms --project leafy-summer-428518-c1
+ *   firebase deploy --only functions:mig:grantChatFile --project leafy-summer-428518-c1
+ */
+export { syncDeptChatRooms, grantChatFile } from './chatCallables';
 export {
   activateDueDocRevisions,
   decideDocApproval,
@@ -421,3 +437,8 @@ export {
   obsoleteDocRevision,
   submitDocRevision,
 } from './docControlCallables';
+export { askMigAssistant } from './assistant/callable';
+// Gọi thoại / gọi video qua LiveKit Cloud (nhắn tin, Gói E). Cần 3 secret LIVEKIT_*.
+// Triển khai chỉ hai hàm này:
+//   firebase deploy --only functions:mig:getCallToken,functions:mig:endCall --project leafy-summer-428518-c1
+export { getCallToken, endCall } from './chatCallCallables';

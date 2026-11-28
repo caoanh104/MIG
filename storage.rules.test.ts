@@ -527,6 +527,24 @@ async function main() {
     }).storage(BUCKET).ref(`mig-docs/MIG/${DOC}/${REV}/doc-user`).listAll());
     await expectDeny('doc update denied', docUser.ref(docPath('docfile01.pdf')).updateMetadata({ contentType: 'application/pdf' }));
 
+    // Tệp nhắn tin chỉ đi qua URL ký của grantChatFile, kể cả admin cũng không đọc/ghi trực tiếp.
+    const chatPath = 'chat/dept_PHONG_KINH_DOANH/AbCdEf123456/a1b2c3d4e5-x.pdf';
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await ctx.storage(BUCKET).ref(chatPath).put(new Uint8Array([1]), { contentType: 'application/pdf' });
+    });
+    const chatAdmin = testEnv.authenticatedContext('chat-admin', {
+      email: 'chat-admin@mig.com.vn', email_verified: true, admin: true, role: 'SUPREME_ADMIN',
+    }).storage(BUCKET);
+    const chatStaff = testEnv.authenticatedContext('chat-staff', {
+      email: 'chat-staff@mig.com.vn', email_verified: true,
+    }).storage(BUCKET);
+    await expectDeny('chat staff get', chatStaff.ref(chatPath).getMetadata());
+    await expectDeny('chat admin get', chatAdmin.ref(chatPath).getMetadata());
+    await expectDeny('chat staff create', chatStaff.ref('chat/dept_PHONG_KINH_DOANH/AbCdEf123456/new.pdf')
+      .put(new Uint8Array([1]), { contentType: 'application/pdf' }));
+    await expectDeny('chat admin delete', chatAdmin.ref(chatPath).delete());
+    await expectDeny('chat admin list', chatAdmin.ref('chat/dept_PHONG_KINH_DOANH').listAll());
+
     console.log('storage.rules.test.ts: passed');
   } finally {
     await testEnv.cleanup();

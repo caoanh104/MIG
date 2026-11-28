@@ -3638,5 +3638,288 @@ service cloud.firestore {
         allow delete: if isAdmin();
       }
     }
+
+    // =====================================================================
+    // NHẮN TIN NỘI BỘ. Hợp đồng: docs/chat/HOP_DONG_CHUNG.md (mục "Quyền đọc/ghi").
+    // - Chỉ nhân sự nội bộ: isInternalStaff() và hồ sơ không phải CUSTOMER/PARTNER/SUPPLIER.
+    // - Quản trị KHÔNG đọc phòng mình không là thành viên; chỉ đọc chat_ai_logs.
+    // - Phòng DEPT/COMPANY/AI, tin AI/CALL/SYSTEM, calls, chat_ai_logs: chỉ Admin SDK ghi.
+    // - Lượt get/exists: hồ sơ uid (dùng chung với isInternalStaff) + phòng cha + tối đa
+    //   chỉ mục email/hồ sơ gắn email/admins của isInternalStaff. Dưới trần 10.
+    // =====================================================================
+
+    // Hồ sơ người gọi: erp_users/{uid}; không có bản ghi uid thì hồ sơ gắn qua email.
+    function chatActor() {
+      let path = /databases/$(database)/documents/erp_users/$(request.auth.uid);
+      let uidHit = isSignedIn() && exists(path);
+      return uidHit ? get(path).data : (hasLinkedProfile() ? linkedProfile() : {});
+    }
+
+    // isInternalStaff không xét accountKind, nên chặn thêm tài khoản khách/đối tác ở đây.
+    function chatUser(actor) {
+      return isInternalStaff() && actor.get('accountKind', '') in ['', 'STAFF'];
+    }
+
+    // Kênh toàn công ty: hồ sơ SUPREME_ADMIN, Ban TGĐ, Hành chính nhân sự.
+    // Không nhận claim admin không có hồ sơ (Auth dùng chung với ứng dụng khác).
+    function chatCompanyPoster(actor) {
+      return actor.get('role', '') == 'SUPREME_ADMIN' ||
+        actor.get('departmentCode', '') in ['BAN_TONG_GIAM_DOC', 'PHONG_HANH_CHINH_NHAN_SU'];
+    }
+
+    function chatRoom(roomId) {
+      return get(/databases/$(database)/documents/chat_rooms/$(roomId)).data;
+    }
+
+    function chatIsMember(room) {
+      return room.get('memberUids', []) is list && request.auth.uid in room.get('memberUids', []);
+    }
+
+    function chatCanRead(room) {
+      return room.get('type', '') == 'COMPANY' || chatIsMember(room);
+    }
+
+    // Phòng AI chỉ Cloud Function ghi tin.
+    function chatCanPost(room, actor) {
+      return room.get('type', '') == 'COMPANY'
+        ? chatCompanyPoster(actor)
+        : (room.get('type', '') in ['DM', 'GROUP', 'DEPT'] && chatIsMember(room));
+    }
+
+    function chatOptString(d, field, maxLen) {
+      return !(field in d) || (d[field] is string && d[field].size() <= maxLen);
+    }
+
+    function chatOptList(d, field, maxLen) {
+      return !(field in d) || (d[field] is list && d[field].size() <= maxLen);
+    }
+
+    // lastMessageAt chỉ được đặt bằng giờ máy chủ khi nó thay đổi.
+    function chatLastAtOk(d, changed) {
+      return !changed.hasAny(['lastMessageAt']) || d.lastMessageAt == request.time;
+    }
+
+    function chatRoomCommonOk(d) {
+      return d.createdBy == request.auth.uid &&
+        d.createdAt == request.time &&
+        chatOptString(d, 'name', 120) &&
+        chatOptString(d, 'entity', 32) &&
+        chatOptString(d, 'lastMessagePreview', 140) &&
+        chatOptList(d, 'pinnedMessageIds', 20) &&
+        chatLastAtOk(d, d.keys());
+    }
+
+    // DM: đúng hai uid khác nhau có mình, dmKey = hai uid sắp xếp nối "_", roomId = "dm_" + dmKey.
+    function chatDmCreateOk(roomId, d) {
+      let m = d.get('memberUids', []);
+      return d.keys().hasOnly(['type', 'name', 'memberUids', 'adminUids', 'dmKey', 'entity', 'createdBy',
+          'createdAt', 'lastMessageAt', 'lastMessagePreview', 'pinnedMessageIds']) &&
+        d.type == 'DM' &&
+        m is list && m.size() == 2 &&
+        m[0] is string && m[1] is string && m[0] != m[1] &&
+        request.auth.uid in m &&
+        d.dmKey == (m[0] < m[1] ? m[0] + '_' + m[1] : m[1] + '_' + m[0]) &&
+        roomId == 'dm_' + d.dmKey &&
+        d.get('name', '') == '' &&
+        d.get('adminUids', []) is list && d.get('adminUids', []).size() == 0;
+    }
+
+    // GROUP: adminUids là tập con của memberUids. Dùng cho cả tạo và sửa.
+    function chatGroupShapeOk(d) {
+      let m = d.get('memberUids', []);
+      let a = d.get('adminUids', []);
+      return d.name is string && d.name.size() > 0 && d.name.size() <= 120 &&
+        m is list && m.size() > 0 && m.size() <= 300 &&
+        a is list && a.size() > 0 && m.hasAll(a);
+    }
+
+    // Người tạo nằm trong memberUids và adminUids. Không chiếm id của DM/DEPT/AI/COMPANY.
+    function chatGroupCreateOk(roomId, d) {
+      return d.keys().hasOnly(['type', 'name', 'memberUids', 'adminUids', 'entity', 'createdBy',
+          'createdAt', 'lastMessageAt', 'lastMessagePreview', 'pinnedMessageIds']) &&
+        d.type == 'GROUP' &&
+        chatGroupShapeOk(d) &&
+        request.auth.uid in d.memberUids &&
+        request.auth.uid in d.adminUids &&
+        !roomId.matches('^(dm|dept|ai)_.*') && roomId != 'company';
+    }
+
+    // Thành viên (COMPANY: người được đăng) chỉ đổi ghim và tin cuối.
+    function chatRoomMemberUpdateOk(actor) {
+      let d = incoming();
+      let changed = d.diff(existing()).affectedKeys();
+      return changed.hasOnly(['pinnedMessageIds', 'lastMessageAt', 'lastMessagePreview']) &&
+        chatOptList(d, 'pinnedMessageIds', 20) &&
+        chatOptString(d, 'lastMessagePreview', 140) &&
+        chatLastAtOk(d, changed) &&
+        chatCanPost(existing(), actor);
+    }
+
+    // Quản trị nhóm GROUP đổi tên, thành viên, quản trị (cùng các trường của thành viên).
+    function chatGroupAdminUpdateOk() {
+      let d = incoming();
+      let changed = d.diff(existing()).affectedKeys();
+      return existing().type == 'GROUP' &&
+        request.auth.uid in existing().get('adminUids', []) &&
+        request.auth.uid in existing().get('memberUids', []) &&
+        changed.hasOnly(['name', 'memberUids', 'adminUids', 'pinnedMessageIds', 'lastMessageAt', 'lastMessagePreview']) &&
+        chatGroupShapeOk(d) &&
+        chatOptList(d, 'pinnedMessageIds', 20) &&
+        chatOptString(d, 'lastMessagePreview', 140) &&
+        chatLastAtOk(d, changed);
+    }
+
+    // path = chat/{roomId}/{messageId}/{tên}
+    function chatPathOk(path, roomId, messageId) {
+      return path is string &&
+        path.size() <= 512 &&
+        path.split('/').size() == 4 &&
+        path.split('/')[0] == 'chat' &&
+        path.split('/')[1] == roomId &&
+        path.split('/')[2] == messageId &&
+        path.split('/')[3].size() > 0;
+    }
+
+    function chatAttachmentOk(list, i, roomId, messageId) {
+      return list.size() <= i || (
+        list[i] is map &&
+        list[i].keys().hasAll(['path', 'name', 'size', 'contentType']) &&
+        list[i].keys().hasOnly(['path', 'name', 'size', 'contentType']) &&
+        chatPathOk(list[i].path, roomId, messageId) &&
+        list[i].name is string && list[i].name.size() > 0 && list[i].name.size() <= 255 &&
+        list[i].size is int && list[i].size >= 0 &&
+        list[i].contentType is string && list[i].contentType.size() <= 200
+      );
+    }
+
+    // Rules không có vòng lặp: kiểm tra lần lượt tối đa LIMITS.attachments = 10 phần tử.
+    function chatAttachmentsOk(list, roomId, messageId) {
+      return list is list && list.size() <= 10 &&
+        chatAttachmentOk(list, 0, roomId, messageId) &&
+        chatAttachmentOk(list, 1, roomId, messageId) &&
+        chatAttachmentOk(list, 2, roomId, messageId) &&
+        chatAttachmentOk(list, 3, roomId, messageId) &&
+        chatAttachmentOk(list, 4, roomId, messageId) &&
+        chatAttachmentOk(list, 5, roomId, messageId) &&
+        chatAttachmentOk(list, 6, roomId, messageId) &&
+        chatAttachmentOk(list, 7, roomId, messageId) &&
+        chatAttachmentOk(list, 8, roomId, messageId) &&
+        chatAttachmentOk(list, 9, roomId, messageId);
+    }
+
+    // Thẻ hồ sơ: rules chỉ kiểm tra hình dạng, client tự kiểm tra quyền khi mở.
+    function chatRecordOk(r) {
+      return r is map &&
+        r.keys().hasAll(['collection', 'id', 'label']) &&
+        r.keys().hasOnly(['collection', 'id', 'label']) &&
+        r.collection is string && r.collection.size() > 0 && r.collection.size() <= 64 &&
+        r.id is string && r.id.size() > 0 && r.id.size() <= 200 &&
+        r.label is string && r.label.size() <= 200;
+    }
+
+    // Client chỉ tạo TEXT, FILE, RECORD; senderUid là chính mình; createdAt là giờ máy chủ.
+    function chatMessageCreateOk(roomId, messageId, d) {
+      return d.keys().hasOnly(['senderUid', 'senderName', 'kind', 'text', 'createdAt',
+          'attachments', 'record', 'mentions', 'replyTo']) &&
+        d.senderUid == request.auth.uid &&
+        d.senderName is string && d.senderName.size() <= 120 &&
+        d.kind in ['TEXT', 'FILE', 'RECORD'] &&
+        d.createdAt == request.time &&
+        chatOptString(d, 'text', 4000) &&
+        chatOptString(d, 'replyTo', 200) &&
+        chatOptList(d, 'mentions', 50) &&
+        chatAttachmentsOk(d.get('attachments', []), roomId, messageId) &&
+        (!('record' in d) || chatRecordOk(d.record));
+    }
+
+    function chatInRecallWindow() {
+      return request.time < existing().createdAt + duration.value(15, 'm');
+    }
+
+    // Thu hồi trong 15 phút: đặt recalledAt, xoá text và attachments.
+    function chatRecallOk() {
+      let d = incoming();
+      return !('recalledAt' in existing()) &&
+        d.diff(existing()).affectedKeys().hasOnly(['recalledAt', 'text', 'attachments']) &&
+        d.recalledAt == request.time &&
+        (!('text' in d) || d.text == '') &&
+        (!('attachments' in d) || (d.attachments is list && d.attachments.size() == 0)) &&
+        chatInRecallWindow();
+    }
+
+    // Sửa nội dung trong 15 phút, tin chưa thu hồi.
+    function chatEditOk() {
+      let d = incoming();
+      return !('recalledAt' in existing()) &&
+        d.diff(existing()).affectedKeys().hasOnly(['text', 'editedAt']) &&
+        d.editedAt == request.time &&
+        d.text is string && d.text.size() <= 4000 &&
+        chatInRecallWindow();
+    }
+
+    // "Giao việc": đặt taskId một lần.
+    function chatTaskOk() {
+      let d = incoming();
+      return !('taskId' in existing()) &&
+        d.diff(existing()).affectedKeys().hasOnly(['taskId']) &&
+        d.taskId is string && d.taskId.size() > 0 && d.taskId.size() <= 128;
+    }
+
+    function chatReadDocOk() {
+      let d = incoming();
+      let changed = resource == null ? d.keys() : d.diff(existing()).affectedKeys();
+      return d.keys().hasOnly(['lastReadAt', 'muted']) &&
+        'lastReadAt' in d &&
+        d.lastReadAt is timestamp &&
+        (!changed.hasAny(['lastReadAt']) || d.lastReadAt == request.time) &&
+        (!('muted' in d) || d.muted is bool);
+    }
+
+    match /chat_rooms/{roomId} {
+      // Phòng chưa có: chỉ cho mở id của chính mình (DM có uid mình, ai_{uid}, company)
+      // để client kiểm tra trước khi tạo, không lộ phòng của người khác.
+      allow get: if chatUser(chatActor()) && (
+        resource == null
+          ? (roomId == 'company' || roomId == 'ai_' + request.auth.uid ||
+              (roomId.matches('^dm_.*') && request.auth.uid in roomId.split('_')))
+          : chatCanRead(resource.data));
+      // Truy vấn phải có where('memberUids', 'array-contains', uid). COMPANY đọc bằng get.
+      allow list: if chatUser(chatActor()) && request.auth.uid in resource.data.memberUids;
+      allow create: if chatUser(chatActor()) && chatRoomCommonOk(incoming()) &&
+        (chatDmCreateOk(roomId, incoming()) || chatGroupCreateOk(roomId, incoming()));
+      allow update: if chatUser(chatActor()) &&
+        (chatRoomMemberUpdateOk(chatActor()) || chatGroupAdminUpdateOk());
+      allow delete: if false;
+
+      match /messages/{messageId} {
+        allow read: if chatUser(chatActor()) && chatCanRead(chatRoom(roomId));
+        allow create: if chatUser(chatActor()) && chatCanPost(chatRoom(roomId), chatActor()) &&
+          chatMessageCreateOk(roomId, messageId, incoming());
+        allow update: if chatUser(chatActor()) && chatCanPost(chatRoom(roomId), chatActor()) &&
+          existing().senderUid == request.auth.uid &&
+          (chatRecallOk() || chatEditOk() || chatTaskOk());
+        allow delete: if false;
+      }
+
+      // Chỉ chính uid đó ghi; thành viên đọc được để hiện "đã xem".
+      match /reads/{readerUid} {
+        allow read: if chatUser(chatActor()) && chatCanRead(chatRoom(roomId));
+        allow create, update: if readerUid == request.auth.uid && chatUser(chatActor()) &&
+          chatCanRead(chatRoom(roomId)) && chatReadDocOk();
+        allow delete: if false;
+      }
+
+      // Cuộc gọi do Cloud Function ghi.
+      match /calls/{callId} {
+        allow read: if chatUser(chatActor()) && chatCanRead(chatRoom(roomId));
+        allow write: if false;
+      }
+    }
+
+    // Nhật ký trợ lý: Cloud Function ghi, chỉ admin MIG có hồ sơ thật đọc.
+    match /chat_ai_logs/{logId} {
+      allow read: if subsystemCanonicalAdmin();
+      allow write: if false;
+    }
   }
 }
