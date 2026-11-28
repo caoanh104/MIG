@@ -86,7 +86,9 @@ export function decideCallActor(actor: CallActor): { ok: true } | CallFail {
   if (!actor.profileFound || !actor.emailBound) {
     return fail('permission-denied', 'Không tìm thấy hồ sơ nhân sự MIG khớp với email đăng nhập.');
   }
-  if (actor.accountKind === 'CUSTOMER') {
+  // Như firestore.rules (chatUser) và cấp quyền tệp: chỉ hồ sơ nhân sự ('' hoặc STAFF) dùng được chat,
+  // nên đối tác, nhà cung cấp, khách hàng không được nhận vé gọi dù có tên trong phòng.
+  if (actor.accountKind !== '' && actor.accountKind !== 'STAFF') {
     return fail('permission-denied', 'Gọi điện chỉ dành cho nhân sự nội bộ.');
   }
   const status = actor.profileStatus || 'ACTIVE';

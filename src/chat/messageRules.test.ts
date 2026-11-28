@@ -76,6 +76,11 @@ assert.equal(canPostInCompany({ role: 'STAFF', departmentCode: 'PHONG_KINH_DOANH
 assert.equal(canPostInCompany({ role: 'SUPREME_ADMIN', accountKind: 'CUSTOMER' }), false);
 assert.equal(isChatStaff({ status: 'LOCKED' }), false);
 assert.equal(isChatStaff(null), false);
+// Chỉ hồ sơ nhân sự dùng chat, như firestore.rules: đối tác, nhà cung cấp không có trong danh sách chọn người.
+assert.equal(isChatStaff({ accountKind: 'PARTNER' }), false);
+assert.equal(isChatStaff({ accountKind: 'SUPPLIER' }), false);
+assert.equal(isChatStaff({ accountKind: 'STAFF' }), true);
+assert.equal(isChatStaff({}), true);
 assert.equal(composerState({ type: 'COMPANY' }, { departmentCode: 'PHONG_QA_QC' }).canPost, false);
 assert.ok(composerState({ type: 'COMPANY' }, { departmentCode: 'PHONG_QA_QC' }).reason);
 assert.equal(composerState({ type: 'GROUP' }, { departmentCode: 'PHONG_QA_QC' }).canPost, true);

@@ -27,6 +27,7 @@ import {
 import { type AiBlock, type DataSource } from './tools';
 import { ASSISTANT_MODEL, runAssistant } from './gemini';
 import { cleanQuestion, previewOf, rateDecision, ROOM_ID, vietnamToday, type RateState } from './guard';
+import { assistantRoomDecision } from './roomAccess';
 
 const DATABASE_ID = 'ai-studio-migenterprisepla-81a490a9-3dae-4246-986a-7e31b2ea7156';
 const REGION = 'asia-southeast1';
@@ -222,10 +223,10 @@ export const askMigAssistant = onCall({
   const memberUids: string[] = Array.isArray(roomSnap.get('memberUids'))
     ? (roomSnap.get('memberUids') as unknown[]).filter((x): x is string => typeof x === 'string')
     : [];
-  const isMember = type === 'COMPANY' ? true
-    : type === 'AI' ? roomId === 'ai_' + uid && memberUids.includes(uid)
-      : memberUids.includes(uid);
-  if (!isMember) throw new HttpsError('permission-denied', 'Bạn không phải thành viên phòng này.');
+  const access = assistantRoomDecision({
+    uid, roomId, type, memberUids, role: callerScope.role, departmentCode: callerScope.departmentCode,
+  });
+  if (!access.ok) throw new HttpsError('permission-denied', access.message);
 
   // 3. Giới hạn tần suất.
   const rate = await consumeRate(uid);

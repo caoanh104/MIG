@@ -59,12 +59,15 @@ assert.equal(livekitRoomName('dm_a_b'), 'mig_dm_a_b');
 // Quyền người gọi
 assert.equal(decideCallActor(actor()).ok, true);
 assert.equal(decideCallActor(actor({ profileStatus: '' })).ok, true, 'thiếu status coi là ACTIVE');
+assert.equal(decideCallActor(actor({ accountKind: '' })).ok, true, 'hồ sơ cũ thiếu accountKind là nhân sự');
 for (const bad of [
   { signedIn: false },
   { emailVerified: false },
   { emailBound: false },
   { profileFound: false },
   { accountKind: 'CUSTOMER' },
+  { accountKind: 'PARTNER' },
+  { accountKind: 'SUPPLIER' },
   { profileStatus: 'LOCKED' },
   { profileStatus: 'DELETED' },
   { lockedClaim: true },
