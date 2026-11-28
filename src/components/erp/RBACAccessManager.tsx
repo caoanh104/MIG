@@ -400,7 +400,7 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
             {isSupremeAdmin && (
               <button
                 onClick={openAddUserModal}
-                className="px-4 py-2.5 bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-600 hover:to-orange-700 text-white rounded-xl text-xs font-extrabold flex items-center gap-1.5 shadow-md transition-all"
+                className="px-4 py-2.5 bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-600 hover:to-orange-700 text-white rounded-xl text-xs font-extrabold flex items-center gap-1.5 shadow-md transition-colors"
               >
                 <Plus className="w-4 h-4" />
                 <span>Cấp Quyền Tài Khoản Mới</span>
@@ -409,7 +409,7 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
             {isSupremeAdmin && (
               <button
                 onClick={() => setShowHandover(true)}
-                className="px-4 py-2.5 bg-white/10 hover:bg-white/20 text-white border border-white/30 rounded-xl text-xs font-extrabold transition-all"
+                className="px-4 py-2.5 bg-white/10 hover:bg-white/20 text-white border border-white/30 rounded-xl text-xs font-extrabold transition-colors"
               >
                 Bàn giao tài khoản (mật khẩu tạm hàng loạt)
               </button>
@@ -424,7 +424,7 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
             return (
               <div
                 key={director.id}
-                className={`p-4 rounded-xl border transition-all flex flex-col justify-between space-y-3 ${
+                className={`p-4 rounded-xl border transition-colors flex flex-col justify-between space-y-3 ${
                   isCurrent
                     ? 'bg-gradient-to-br from-amber-500/20 via-slate-900 to-slate-900 border-amber-400 ring-2 ring-amber-400/30'
                     : 'bg-slate-800/70 border-slate-700/80 hover:border-slate-600'
@@ -437,7 +437,7 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
                     </span>
                     {isCurrent && (
                       <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-400/40 flex items-center gap-1">
-                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
                         Đang đăng nhập
                       </span>
                     )}
@@ -509,7 +509,7 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
           <div className="flex flex-wrap items-center gap-2">
             <button
               onClick={() => setActiveTab('users')}
-              className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-all ${
+              className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-colors ${
                 activeTab === 'users'
                   ? 'bg-slate-900 text-white shadow-xs'
                   : 'bg-white text-slate-700 hover:bg-slate-100 border border-slate-200'
@@ -521,7 +521,7 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
 
             <button
               onClick={() => setActiveTab('departments')}
-              className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-all ${
+              className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-colors ${
                 activeTab === 'departments'
                   ? 'bg-slate-900 text-white shadow-xs'
                   : 'bg-white text-slate-700 hover:bg-slate-100 border border-slate-200'
@@ -533,7 +533,7 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
 
             <button
               onClick={() => setActiveTab('org')}
-              className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-all ${
+              className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-colors ${
                 activeTab === 'org'
                   ? 'bg-slate-900 text-white shadow-xs'
                   : 'bg-white text-slate-700 hover:bg-slate-100 border border-slate-200'
@@ -545,7 +545,7 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
 
             <button
               onClick={() => setActiveTab('logs')}
-              className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-all ${
+              className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-colors ${
                 activeTab === 'logs'
                   ? 'bg-slate-900 text-white shadow-xs'
                   : 'bg-white text-slate-700 hover:bg-slate-100 border border-slate-200'
@@ -851,7 +851,7 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
                       <button
                         key={dept.id}
                         onClick={() => setSelectedDeptCode(dept.deptCode)}
-                        className={`w-full p-3.5 rounded-xl border text-left transition-all flex items-center justify-between gap-2 ${
+                        className={`w-full p-3.5 rounded-xl border text-left transition-colors flex items-center justify-between gap-2 ${
                           isSelected
                             ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
                             : 'bg-slate-50 hover:bg-slate-100 text-slate-800 border-slate-200'
@@ -982,7 +982,7 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
                         <div
                           key={sub.code}
                           onClick={() => handleToggleSubsystemForDept(activeDeptPerm, sub.code)}
-                          className={`p-3 rounded-xl border cursor-pointer transition-all flex items-center justify-between gap-2 ${
+                          className={`p-3 rounded-xl border cursor-pointer transition-colors flex items-center justify-between gap-2 ${
                             isAllowed
                               ? 'bg-white border-indigo-300 shadow-2xs'
                               : 'bg-slate-100/70 border-slate-200 opacity-60 hover:opacity-90'

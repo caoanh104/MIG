@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import {
   ShieldCheck,
   Cpu,
@@ -65,14 +65,6 @@ const FLASH_HIGHLIGHT_LINES = [
 export const PublicWebsite: React.FC<PublicWebsiteProps> = ({ onOpenQuoteModal }) => {
   const [activeCategory, setActiveCategory] = useState<string>('ALL');
   const [activeHighlightIndex, setActiveHighlightIndex] = useState<number>(0);
-  const [spotlightPos, setSpotlightPos] = useState<{ x: number; y: number }>({ x: 50, y: 35 });
-
-  useEffect(() => {
-    const timer = setInterval(() => {
-      setActiveHighlightIndex((prev) => (prev + 1) % FLASH_HIGHLIGHT_LINES.length);
-    }, 3600);
-    return () => clearInterval(timer);
-  }, []);
 
   const categories = [
     { id: 'ALL', label: 'Tất cả sản phẩm' },
@@ -92,14 +84,10 @@ export const PublicWebsite: React.FC<PublicWebsiteProps> = ({ onOpenQuoteModal }
 
   return (
     <div className="bg-slate-50 text-slate-900 selection:bg-blue-600 selection:text-white">
-      {/* 1. TOP RUNNING MARQUEE TICKER (Dòng chữ chạy nổi bật trên nền sáng hiện đại) */}
-      <div className="relative overflow-hidden bg-gradient-to-r from-blue-700 via-indigo-700 to-cyan-700 text-white py-2.5 border-b border-blue-400/30 shadow-md">
-        {/* Flash Beam across ticker */}
-        <div className="pointer-events-none absolute inset-0 overflow-hidden">
-          <div className="w-1/4 h-full bg-gradient-to-r from-transparent via-white/30 to-transparent animate-flash-beam-fast" />
-        </div>
-        <div className="animate-marquee flex items-center gap-10 text-xs font-extrabold tracking-wide uppercase">
-          {[...RUNNING_TICKER_ITEMS, ...RUNNING_TICKER_ITEMS].map((item, idx) => (
+      {/* 1. Thanh thông tin tĩnh */}
+      <div className="relative overflow-x-auto bg-gradient-to-r from-blue-700 via-indigo-700 to-cyan-700 text-white py-2.5 border-b border-blue-400/30 shadow-md">
+        <div className="flex items-center gap-10 text-xs font-extrabold tracking-wide uppercase w-max px-4">
+          {RUNNING_TICKER_ITEMS.map((item, idx) => (
             <div key={idx} className="flex items-center gap-3 whitespace-nowrap">
               <span className="inline-flex items-center justify-center w-5 h-5 rounded-md bg-amber-400 text-slate-950 font-black shadow-xs">
                 <Zap className="w-3 h-3" />
@@ -112,30 +100,12 @@ export const PublicWebsite: React.FC<PublicWebsiteProps> = ({ onOpenQuoteModal }
         </div>
       </div>
 
-      {/* 2. BRIGHT FLASH-ILLUMINATED HERO SECTION */}
+      {/* 2. HERO */}
       <section
-        onMouseMove={(e) => {
-          const rect = e.currentTarget.getBoundingClientRect();
-          const x = Math.round(((e.clientX - rect.left) / rect.width) * 100);
-          const y = Math.round(((e.clientY - rect.top) / rect.height) * 100);
-          setSpotlightPos({ x, y });
-        }}
         className="relative overflow-hidden bg-gradient-to-br from-white via-sky-50/90 to-indigo-50/80 pt-14 pb-20 border-b border-blue-100"
       >
-        {/* Interactive Flash Spotlight Following Mouse + Ambient Light Orbs */}
-        <div
-          className="pointer-events-none absolute inset-0 transition-opacity duration-300"
-          style={{
-            background: `radial-gradient(750px circle at ${spotlightPos.x}% ${spotlightPos.y}%, rgba(56, 189, 248, 0.22), rgba(59, 130, 246, 0.08) 45%, transparent 80%)`
-          }}
-        />
-        <div className="pointer-events-none absolute -top-24 -left-24 w-96 h-96 rounded-full bg-cyan-300/30 blur-3xl animate-spotlight-pulse" />
-        <div className="pointer-events-none absolute top-10 right-0 w-[30rem] h-[30rem] rounded-full bg-blue-400/20 blur-3xl animate-spotlight-pulse" />
-
-        {/* Sweeping Flash Light Beam Across Entire Hero */}
-        <div className="pointer-events-none absolute inset-0 overflow-hidden">
-          <div className="w-1/3 h-full bg-gradient-to-r from-transparent via-white/80 to-transparent animate-flash-beam" />
-        </div>
+        <div className="pointer-events-none absolute -top-24 -left-24 w-96 h-96 rounded-full bg-cyan-300/30 blur-3xl" />
+        <div className="pointer-events-none absolute top-10 right-0 w-[30rem] h-[30rem] rounded-full bg-blue-400/20 blur-3xl" />
 
         {/* Subtle Architectural Grid */}
         <div className="absolute inset-0 opacity-35 bg-[radial-gradient(#3b82f6_1px,transparent_1px)] [background-size:28px_28px] pointer-events-none" />
@@ -146,7 +116,6 @@ export const PublicWebsite: React.FC<PublicWebsiteProps> = ({ onOpenQuoteModal }
             <div className="lg:col-span-7 space-y-6">
               {/* Luminous Kicker */}
               <div className="inline-flex items-center gap-2.5 px-4 py-2 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 text-white text-xs font-extrabold shadow-lg shadow-blue-500/25 relative overflow-hidden">
-                <span className="pointer-events-none absolute inset-0 w-1/2 bg-gradient-to-r from-transparent via-white/40 to-transparent animate-flash-beam-fast" />
                 <ShieldCheck className="w-4 h-4 text-amber-300 shrink-0 relative z-10" />
                 <span className="uppercase tracking-wider relative z-10">
                   Doanh nghiệp Khoa học & Công nghệ Make in Vietnam
@@ -159,8 +128,7 @@ export const PublicWebsite: React.FC<PublicWebsiteProps> = ({ onOpenQuoteModal }
                   Làm chủ trọn vẹn chuỗi giá trị
                 </h1>
                 <div className="inline-block relative overflow-hidden rounded-2xl bg-gradient-to-r from-slate-950 via-blue-950 to-indigo-950 px-5 py-3.5 shadow-xl shadow-blue-900/15 border border-blue-400/30">
-                  <div className="pointer-events-none absolute inset-0 w-1/2 bg-gradient-to-r from-transparent via-cyan-300/25 to-transparent animate-flash-beam-fast" />
-                  <span className="text-2xl sm:text-3xl lg:text-4xl font-black bg-gradient-to-r from-cyan-300 via-white to-amber-300 bg-clip-text text-transparent animate-text-shimmer relative z-10">
+                  <span className="text-2xl sm:text-3xl lg:text-4xl font-black bg-gradient-to-r from-cyan-300 via-white to-amber-300 bg-clip-text text-transparent relative z-10">
                     Nghiên Cứu • Thiết Kế • Sản Xuất Điện Tử
                   </span>
                 </div>
@@ -168,7 +136,6 @@ export const PublicWebsite: React.FC<PublicWebsiteProps> = ({ onOpenQuoteModal }
 
               {/* Dynamic Running / Cycling Highlight Banner (Chữ chạy xuất hiện nhấn mạnh từng trọng tâm) */}
               <div className="relative overflow-hidden rounded-2xl bg-white/95 backdrop-blur-md border-2 border-blue-200/90 p-4 shadow-xl shadow-blue-500/10">
-                <div className="pointer-events-none absolute inset-0 w-1/3 bg-gradient-to-r from-transparent via-sky-200/50 to-transparent animate-flash-beam-fast" />
                 <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
                   <span
                     className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-gradient-to-r ${currentHighlight.accent} text-white text-[11px] font-black uppercase tracking-wider shadow-xs`}
@@ -183,7 +150,7 @@ export const PublicWebsite: React.FC<PublicWebsiteProps> = ({ onOpenQuoteModal }
                         type="button"
                         onClick={() => setActiveHighlightIndex(idx)}
                         aria-label={`Chọn điểm nhấn ${idx + 1}`}
-                        className={`h-2 rounded-full transition-all cursor-pointer ${
+                        className={`h-2 rounded-full transition-colors cursor-pointer ${
                           activeHighlightIndex === idx
                             ? 'w-7 bg-blue-600'
                             : 'w-2 bg-slate-300 hover:bg-blue-400'
@@ -192,10 +159,7 @@ export const PublicWebsite: React.FC<PublicWebsiteProps> = ({ onOpenQuoteModal }
                     ))}
                   </div>
                 </div>
-                <p
-                  key={activeHighlightIndex}
-                  className="text-sm sm:text-base font-extrabold text-slate-900 leading-snug animate-in fade-in slide-in-from-bottom-2 duration-500"
-                >
+                <p className="text-sm sm:text-base font-extrabold text-slate-900 leading-snug">
                   {currentHighlight.text}
                 </p>
               </div>
@@ -230,7 +194,7 @@ export const PublicWebsite: React.FC<PublicWebsiteProps> = ({ onOpenQuoteModal }
                   <button
                     type="button"
                     onClick={() => onOpenQuoteModal()}
-                    className="px-6 py-3.5 rounded-2xl bg-gradient-to-r from-blue-600 via-indigo-600 to-cyan-600 hover:from-blue-500 hover:to-indigo-500 text-white font-black text-xs sm:text-sm shadow-lg shadow-blue-500/25 flex items-center gap-2 transition-all cursor-pointer"
+                    className="px-6 py-3.5 rounded-2xl bg-gradient-to-r from-blue-600 via-indigo-600 to-cyan-600 hover:from-blue-500 hover:to-indigo-500 text-white font-black text-xs sm:text-sm shadow-lg shadow-blue-500/25 flex items-center gap-2 transition-colors cursor-pointer"
                   >
                     <Sparkles className="w-4 h-4 text-amber-300" />
                     <span>Đăng Ký Tư Vấn Kỹ Thuật & Đặt Hàng R&D / SMT</span>
@@ -241,15 +205,10 @@ export const PublicWebsite: React.FC<PublicWebsiteProps> = ({ onOpenQuoteModal }
 
             {/* Right Column: Luminous Flash-Illuminated Capacity Showcase */}
             <div className="lg:col-span-5">
-              <div className="relative overflow-hidden bg-white/95 backdrop-blur-xl rounded-3xl border-2 border-blue-200/80 p-6 shadow-[0_20px_60px_rgba(37,99,235,0.14)] space-y-5">
-                {/* Flash Beam across card */}
-                <div className="pointer-events-none absolute inset-0 overflow-hidden">
-                  <div className="w-1/2 h-full bg-gradient-to-r from-transparent via-sky-100/70 to-transparent animate-flash-beam" />
-                </div>
-
+              <div className="relative bg-white/95 backdrop-blur-xl rounded-3xl border-2 border-blue-200/80 p-6 shadow-[0_20px_60px_rgba(37,99,235,0.14)] space-y-5">
                 <div className="flex items-center justify-between pb-3.5 border-b border-slate-200 relative z-10">
                   <div className="flex items-center gap-2.5">
-                    <span className="w-3 h-3 rounded-full bg-emerald-500 animate-ping" />
+                    <span className="w-3 h-3 rounded-full bg-emerald-500" />
                     <span className="font-black text-sm text-slate-900 uppercase tracking-wide">
                       Hệ Sinh Thái Năng Lực MIG
                     </span>
@@ -261,7 +220,6 @@ export const PublicWebsite: React.FC<PublicWebsiteProps> = ({ onOpenQuoteModal }
 
                 <div className="grid grid-cols-2 gap-3.5 text-xs relative z-10">
                   <div className="p-4 bg-gradient-to-br from-blue-600 to-indigo-700 text-white rounded-2xl shadow-md shadow-blue-600/20 relative overflow-hidden">
-                    <div className="pointer-events-none absolute inset-0 w-1/2 bg-gradient-to-r from-transparent via-white/25 to-transparent animate-flash-beam-fast" />
                     <span className="text-blue-100 block text-[11px] font-semibold">Quy mô nhân sự</span>
                     <span className="text-2xl font-black text-white mt-0.5 block">109</span>
                     <span className="text-[11px] text-amber-300 font-bold block mt-1">
@@ -270,7 +228,6 @@ export const PublicWebsite: React.FC<PublicWebsiteProps> = ({ onOpenQuoteModal }
                   </div>
 
                   <div className="p-4 bg-gradient-to-br from-emerald-600 to-teal-700 text-white rounded-2xl shadow-md shadow-emerald-600/20 relative overflow-hidden">
-                    <div className="pointer-events-none absolute inset-0 w-1/2 bg-gradient-to-r from-transparent via-white/25 to-transparent animate-flash-beam-fast" />
                     <span className="text-emerald-100 block text-[11px] font-semibold">Năng lực dây chuyền</span>
                     <span className="text-2xl font-black text-white mt-0.5 block">23 Lines</span>
                     <span className="text-[11px] text-amber-200 font-bold block mt-1">
@@ -331,9 +288,8 @@ export const PublicWebsite: React.FC<PublicWebsiteProps> = ({ onOpenQuoteModal }
             {CORE_PLATFORMS.map((platform, idx) => (
               <div
                 key={idx}
-                className="relative overflow-hidden bg-gradient-to-b from-white to-sky-50/60 hover:to-blue-50/80 rounded-2xl p-6 border-2 border-slate-200 hover:border-blue-400 transition-all shadow-sm hover:shadow-xl flex flex-col justify-between group"
+                className="relative overflow-hidden bg-gradient-to-b from-white to-sky-50/60 hover:to-blue-50/80 rounded-2xl p-6 border-2 border-slate-200 hover:border-blue-400 transition-colors shadow-sm hover:shadow-xl flex flex-col justify-between group"
               >
-                <div className="pointer-events-none absolute inset-0 w-1/2 bg-gradient-to-r from-transparent via-white/70 to-transparent opacity-0 group-hover:opacity-100 animate-flash-beam-fast" />
                 <div className="space-y-3 relative z-10">
                   <div className="flex items-center justify-between">
                     <span className="px-3 py-1 rounded-lg text-xs font-extrabold bg-blue-600 text-white font-mono shadow-xs">
@@ -386,7 +342,7 @@ export const PublicWebsite: React.FC<PublicWebsiteProps> = ({ onOpenQuoteModal }
               <button
                 key={cat.id}
                 onClick={() => setActiveCategory(cat.id)}
-                className={`px-4 py-2.5 rounded-xl text-xs font-extrabold transition-all cursor-pointer ${
+                className={`px-4 py-2.5 rounded-xl text-xs font-extrabold transition-colors cursor-pointer ${
                   activeCategory === cat.id
                     ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/25'
                     : 'bg-white hover:bg-blue-50 text-slate-700 border border-slate-200'
@@ -402,9 +358,8 @@ export const PublicWebsite: React.FC<PublicWebsiteProps> = ({ onOpenQuoteModal }
             {filteredProducts.map((product) => (
               <div
                 key={product.id}
-                className="relative overflow-hidden bg-white rounded-2xl border-2 border-slate-200/90 hover:border-blue-400 shadow-sm hover:shadow-xl transition-all flex flex-col justify-between group"
+                className="relative overflow-hidden bg-white rounded-2xl border-2 border-slate-200/90 hover:border-blue-400 shadow-sm hover:shadow-xl transition-colors flex flex-col justify-between group"
               >
-                <div className="pointer-events-none absolute inset-0 w-1/2 bg-gradient-to-r from-transparent via-sky-100/60 to-transparent opacity-0 group-hover:opacity-100 animate-flash-beam-fast" />
                 <div className="p-6 space-y-3.5 relative z-10">
                   <div className="flex items-center justify-between">
                     <span className="px-3 py-1 rounded-lg bg-slate-900 text-amber-300 font-mono font-extrabold text-xs shadow-xs">
@@ -532,9 +487,6 @@ export const PublicWebsite: React.FC<PublicWebsiteProps> = ({ onOpenQuoteModal }
 
             {/* 11 Steps Card with Luminous Flash Sweep */}
             <div className="lg:col-span-6 relative overflow-hidden bg-gradient-to-br from-slate-950 via-blue-950 to-indigo-950 text-white p-6 rounded-3xl border border-blue-400/30 shadow-2xl space-y-4">
-              <div className="pointer-events-none absolute inset-0 overflow-hidden">
-                <div className="w-1/3 h-full bg-gradient-to-r from-transparent via-cyan-300/15 to-transparent animate-flash-beam" />
-              </div>
 
               <div className="flex items-center justify-between pb-3 border-b border-blue-800/60 relative z-10">
                 <div>
@@ -590,7 +542,7 @@ export const PublicWebsite: React.FC<PublicWebsiteProps> = ({ onOpenQuoteModal }
             {CONTRACTS_LIST.slice(0, 4).map((contract) => (
               <div
                 key={contract.id}
-                className="bg-white p-5 rounded-2xl border-2 border-slate-200/90 hover:border-blue-400 shadow-sm hover:shadow-lg transition-all space-y-3 flex flex-col justify-between"
+                className="bg-white p-5 rounded-2xl border-2 border-slate-200/90 hover:border-blue-400 shadow-sm hover:shadow-lg transition-colors space-y-3 flex flex-col justify-between"
               >
                 <div className="space-y-2.5">
                   <div className="flex items-center justify-between text-xs">
@@ -620,16 +572,12 @@ export const PublicWebsite: React.FC<PublicWebsiteProps> = ({ onOpenQuoteModal }
             ))}
           </div>
 
-          {/* Running Partner Marquee Stream */}
-          <div className="mt-12 p-6 bg-gradient-to-r from-blue-950 via-slate-900 to-indigo-950 rounded-3xl border border-blue-400/30 shadow-xl overflow-hidden relative">
-            <div className="pointer-events-none absolute inset-0 overflow-hidden">
-              <div className="w-1/3 h-full bg-gradient-to-r from-transparent via-white/15 to-transparent animate-flash-beam" />
-            </div>
+          <div className="mt-12 p-6 bg-gradient-to-r from-blue-950 via-slate-900 to-indigo-950 rounded-3xl border border-blue-400/30 shadow-xl relative">
             <div className="text-xs font-extrabold uppercase text-cyan-300 tracking-wider mb-4 text-center">
               Mạng lưới đối tác & Khách hàng trọng điểm trong nước và quốc tế
             </div>
-            <div className="overflow-hidden">
-              <div className="animate-marquee-reverse flex items-center gap-4">
+            <div className="overflow-x-auto">
+              <div className="flex items-center gap-4 w-max">
                 {[
                   'Cục CSGT (Bộ Công an)',
                   'Lực lượng PCCC & CNCH',
@@ -640,15 +588,10 @@ export const PublicWebsite: React.FC<PublicWebsiteProps> = ({ onOpenQuoteModal }
                   'Công ty Cổ phần Năng Lượng AVIC',
                   'Công ty Cổ phần Công nghệ Sao Mộc',
                   'Sunhouse Tech',
-                  'EGT Việt Nam',
-                  'Cục CSGT (Bộ Công an)',
-                  'Lực lượng PCCC & CNCH',
-                  'Tập đoàn VNPT',
-                  'SAFETRUST INC (Hoa Kỳ)',
-                  'SAVIOR BRAIN INC (Hoa Kỳ)'
-                ].map((partner, idx) => (
+                  'EGT Việt Nam'
+                ].map((partner) => (
                   <span
-                    key={idx}
+                    key={partner}
                     className="px-4 py-2 bg-white/10 backdrop-blur-xs border border-white/20 text-white rounded-xl text-xs font-extrabold whitespace-nowrap shadow-xs"
                   >
                     {partner}
@@ -677,7 +620,6 @@ export const PublicWebsite: React.FC<PublicWebsiteProps> = ({ onOpenQuoteModal }
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
             <div className="relative overflow-hidden bg-gradient-to-b from-blue-50/70 to-white p-6 rounded-2xl border-2 border-blue-200/80 shadow-md space-y-3 group">
-              <div className="pointer-events-none absolute inset-0 w-1/2 bg-gradient-to-r from-transparent via-white/80 to-transparent animate-flash-beam" />
               <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-blue-600 to-indigo-700 text-white flex items-center justify-center font-black text-base shadow-md">
                 HTM
               </div>
@@ -693,7 +635,6 @@ export const PublicWebsite: React.FC<PublicWebsiteProps> = ({ onOpenQuoteModal }
             </div>
 
             <div className="relative overflow-hidden bg-gradient-to-b from-indigo-50/70 to-white p-6 rounded-2xl border-2 border-indigo-200/80 shadow-md space-y-3 group">
-              <div className="pointer-events-none absolute inset-0 w-1/2 bg-gradient-to-r from-transparent via-white/80 to-transparent animate-flash-beam" />
               <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-indigo-600 to-blue-700 text-white flex items-center justify-center font-black text-base shadow-md">
                 STT
               </div>
@@ -709,7 +650,6 @@ export const PublicWebsite: React.FC<PublicWebsiteProps> = ({ onOpenQuoteModal }
             </div>
 
             <div className="relative overflow-hidden bg-gradient-to-b from-emerald-50/70 to-white p-6 rounded-2xl border-2 border-emerald-200/80 shadow-md space-y-3 group">
-              <div className="pointer-events-none absolute inset-0 w-1/2 bg-gradient-to-r from-transparent via-white/80 to-transparent animate-flash-beam" />
               <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-emerald-600 to-teal-700 text-white flex items-center justify-center font-black text-base shadow-md">
                 NQH
               </div>
@@ -729,9 +669,6 @@ export const PublicWebsite: React.FC<PublicWebsiteProps> = ({ onOpenQuoteModal }
 
       {/* 8. RECRUITMENT & CAREERS BANNER */}
       <section className="relative overflow-hidden py-14 bg-gradient-to-r from-blue-700 via-indigo-700 to-cyan-700 text-white">
-        <div className="pointer-events-none absolute inset-0 overflow-hidden">
-          <div className="w-1/3 h-full bg-gradient-to-r from-transparent via-white/25 to-transparent animate-flash-beam" />
-        </div>
         <div className="max-w-7xl mx-auto px-4 flex flex-wrap items-center justify-between gap-6 relative z-10">
           <div className="space-y-2 max-w-3xl">
             <span className="inline-block px-3 py-1 bg-amber-400 text-slate-950 rounded-lg text-xs font-black uppercase">
