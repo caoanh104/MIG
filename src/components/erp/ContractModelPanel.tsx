@@ -285,7 +285,7 @@ function ContractModelDialog({
                   {next === 'SAN_XUAT' ? 'Chốt thiết kế, cho phép sản xuất' : 'Chuyển sang chờ chốt thiết kế'}
                 </button>
               ) : (
-                <p className="text-slate-500">Chỉ Ban Tổng Giám đốc, Trưởng Ban Công nghệ hoặc Trưởng Trung tâm R&D sản phẩm được chốt thiết kế.</p>
+                <p className="text-slate-500">Chỉ Ban Tổng Giám đốc, Trưởng Ban Công nghệ hoặc Trưởng Trung tâm nghiên cứu phát triển sản phẩm được chốt thiết kế.</p>
               ))}
           </section>
         )}
@@ -643,7 +643,7 @@ function MilestoneSection({
         </div>
       )}
       <p className="text-slate-500">
-        {canAccept ? 'Chỉ để theo dõi, chưa tự tính vào lãi lỗ.' : 'Chỉ Ban Tổng Giám đốc, Trưởng Ban Công nghệ hoặc Trưởng Trung tâm R&D sản phẩm được nghiệm thu. Chưa tự tính vào lãi lỗ.'}
+        {canAccept ? 'Chỉ để theo dõi, chưa tự tính vào lãi lỗ.' : 'Chỉ Ban Tổng Giám đốc, Trưởng Ban Công nghệ hoặc Trưởng Trung tâm nghiên cứu phát triển sản phẩm được nghiệm thu. Chưa tự tính vào lãi lỗ.'}
       </p>
     </section>
   );
