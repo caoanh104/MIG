@@ -327,7 +327,7 @@ export const GoogleLoginModal: React.FC<GoogleLoginModalProps> = ({
                     autoFocus
                     value={usernameOrEmail}
                     onChange={(e) => setUsernameOrEmail(e.target.value)}
-                    placeholder="Ví dụ: hatranminh@mig.com.vn"
+                    placeholder="Ví dụ: tencuaban@mig.com.vn"
                     className="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs font-medium focus:outline-none focus:ring-2 focus:ring-blue-600 focus:bg-white"
                   />
                 </div>
