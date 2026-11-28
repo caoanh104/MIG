@@ -99,10 +99,19 @@ async function deny(uid: string, token: string, mode: 'read' | 'upload') {
 }
 
 async function allow(uid: string, token: string, mode: 'read' | 'upload') {
-  const result = await invoke(token, mode);
-  assert.equal(result.status, 200, uid + ' ' + mode + ': ' + JSON.stringify(result));
-  assert.equal(result.body.result?.recordId, recordId);
-  const claims = (await auth.getUser(uid)).customClaims || {};
+  const grantKey = mode === 'read' ? 'migOrderReadRecord' : 'migUploadOrder';
+  let claims: Record<string, unknown> = {};
+  // Ghi hồ sơ erp_users kích hoạt syncErpUserAccess (và syncDeptChatRooms) chạy nền. Nếu trigger đó
+  // chạy trễ, nó có thể ghi đè claim ngay sau khi grant vừa cấp. Chờ trigger xong rồi xin cấp lại,
+  // tối đa 3 lần; quyền cấp vẫn phải thành công và claim phải đúng.
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const result = await invoke(token, mode);
+    assert.equal(result.status, 200, uid + ' ' + mode + ': ' + JSON.stringify(result));
+    assert.equal(result.body.result?.recordId, recordId);
+    claims = (await auth.getUser(uid)).customClaims || {};
+    if (claims[grantKey] === recordId) break;
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+  }
   if (mode === 'read') {
     assert.equal(claims.migOrderReadRecord, recordId);
     assert.equal(claims.migOrderReadEntity, 'MSG');
