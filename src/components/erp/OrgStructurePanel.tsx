@@ -8,6 +8,13 @@ import {
   type OrgEntity,
   type OrgUnit
 } from '../../utils/orgStructure';
+import {
+  PRODUCT_GROUPS,
+  PROGRESS_REPORTS,
+  PROGRESS_REPORT_RULE,
+  leadersOfUnit,
+  teamsOfUnit
+} from '../../utils/orgTeams';
 
 const ENTITY_LABEL: Record<OrgEntity, string> = {
   MIG: 'MIG (cơ cấu giai đoạn 1)',
@@ -41,7 +48,26 @@ export const OrgStructurePanel: React.FC<{ accounts: ERPUserAccount[] }> = ({ ac
         {heads.length > 0 && (
           <p className="text-[11px] text-slate-700">Trưởng đơn vị: {heads.join(', ')}</p>
         )}
+        {leadersOfUnit(unit.id).map((l) => (
+          <p key={l.title + l.person} className="text-[11px] text-slate-700">
+            {l.title}: {l.person}
+            {l.note ? ` (${l.note})` : ''}
+          </p>
+        ))}
         {unit.note && <p className="text-[11px] text-amber-700">{unit.note}</p>}
+        {teamsOfUnit(unit.id).length > 0 && (
+          <ul className="pt-1 space-y-1 border-t border-slate-100">
+            {teamsOfUnit(unit.id).map((t) => (
+              <li key={t.id} className="text-[11px] text-slate-700">
+                <span className="font-bold text-slate-900">{t.name}</span>
+                {t.productGroup ? ` • Nhóm ${t.productGroup}` : ''}
+                {t.scopeNote ? ` • ${t.scopeNote}` : ''}
+                <span className="block text-slate-600">Phụ trách: {t.lead}</span>
+                <span className="block text-slate-600">{t.duties}</span>
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
     );
   };
@@ -69,6 +95,9 @@ export const OrgStructurePanel: React.FC<{ accounts: ERPUserAccount[] }> = ({ ac
 
       {entity === 'MIG' ? (
         <div className="space-y-4">
+          <div className="px-4 py-2 rounded-2xl bg-emerald-900 text-white text-xs font-extrabold text-center">
+            Hội đồng quản trị
+          </div>
           {MIG_BLOCKS.map((block) => (
             <div key={block.id} className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
               <div>
@@ -81,6 +110,7 @@ export const OrgStructurePanel: React.FC<{ accounts: ERPUserAccount[] }> = ({ ac
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2">
                 {unitsOfBlock(block.id).map(unitCard)}
               </div>
+              {block.id === 'PTGD_2' && <SalesBlockDetails />}
             </div>
           ))}
           <p className="text-[11px] text-slate-500">
@@ -108,3 +138,48 @@ export const OrgStructurePanel: React.FC<{ accounts: ERPUserAccount[] }> = ({ ac
     </div>
   );
 };
+
+/** 7 nhóm sản phẩm và chế độ báo cáo tiến độ MVN – MIG của Khối Kinh doanh (bản V10.03). */
+const SalesBlockDetails: React.FC = () => (
+  <div className="grid grid-cols-1 lg:grid-cols-2 gap-2">
+    <div className="p-3 rounded-xl border border-slate-200 bg-white">
+      <div className="font-bold text-xs text-slate-900 mb-1">Phân công 7 nhóm sản phẩm</div>
+      <table className="w-full text-[11px] text-slate-700">
+        <thead>
+          <tr className="text-left text-slate-500">
+            <th className="pr-2 font-semibold">Nhóm</th>
+            <th className="pr-2 font-semibold">Sản phẩm</th>
+            <th className="font-semibold">Phụ trách</th>
+          </tr>
+        </thead>
+        <tbody>
+          {PRODUCT_GROUPS.map((g) => (
+            <tr key={g.no + g.teamId} className="align-top border-t border-slate-100">
+              <td className="pr-2 py-0.5">{g.no}</td>
+              <td className="pr-2 py-0.5">
+                {g.name}
+                {g.note ? <span className="block text-slate-500">{g.note}</span> : null}
+              </td>
+              <td className="py-0.5">{g.owner}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+    <div className="p-3 rounded-xl border border-slate-200 bg-white">
+      <div className="font-bold text-xs text-slate-900 mb-1">Chế độ báo cáo tiến độ dự án MVN – MIG</div>
+      <ul className="space-y-1.5">
+        {PROGRESS_REPORTS.map((r) => (
+          <li key={r.name} className="text-[11px] text-slate-700">
+            <span className="font-bold text-slate-900">{r.name}</span>: {r.scope}
+            <span className="block text-slate-600">Đầu mối: {r.owner}</span>
+            <span className="block text-slate-600">
+              {r.cutoff} • Giao ban: {r.meeting}
+            </span>
+          </li>
+        ))}
+      </ul>
+      <p className="mt-2 text-[11px] text-slate-500">{PROGRESS_REPORT_RULE}</p>
+    </div>
+  </div>
+);

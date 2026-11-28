@@ -23,15 +23,15 @@ assert.deepEqual(names('PTGD_3'), [
   'Ban Công nghệ',
   'Ban Công nghệ – Kiểm tra chất lượng',
   'Quản lý sản xuất',
-  'Trung tâm nghiên cứu phát triển sản phẩm'
+  'Trung tâm nghiên cứu phát triển sản phẩm',
+  'Đầu tư'
 ]);
 assert.deepEqual(names('TGD'), [
   'Ban Tổng Giám đốc',
   'Tổng Giám đốc',
   'Phó Tổng Giám đốc 1 (Hành chính – Tài chính)',
   'Phó Tổng Giám đốc 2 (Kinh doanh)',
-  'Phó Tổng Giám đốc 3 (Kỹ thuật)',
-  'Đầu tư'
+  'Phó Tổng Giám đốc 3 (Kỹ thuật)'
 ]);
 assert.equal(MIG_BLOCKS.length, 4);
 
@@ -121,5 +121,12 @@ assert.equal(approvalInLedBlock(tgd, { entity: 'MSG', dept: 'Kinh doanh' }, ever
 // Người không giữ chức lãnh đạo thì không có khối phụ trách.
 assert.equal(approvalInLedBlock(buyer, { requesterUid: 'u-buy' }, everyone), false);
 assert.equal(findOrgUnitById('mvn-cn-dong-nai')?.entity, 'MVN');
+
+// Bản V10.03: Đầu tư thuộc Phó TGĐ 3; tên đơn vị trong bảng chức năng nhiệm vụ khớp đúng đơn vị.
+assert.equal(blockOfDeptName('P. Đầu tư'), 'PTGD_3');
+assert.equal(blockOfDeptName('P. Văn phòng'), 'PTGD_1');
+assert.equal(blockOfDeptName('P. QL Sản xuất'), 'PTGD_3');
+assert.equal(blockOfDeptName('Trung tâm Nghiên cứu PTSP'), 'PTGD_3');
+assert.ok(!MIG_BLOCKS.find((b) => b.id === 'TGD')?.scope.includes('Đầu tư'));
 
 console.log('orgStructure: OK');

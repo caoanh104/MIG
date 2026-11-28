@@ -6,6 +6,9 @@
  * thêm mã mới: tên đơn vị được lưu vào `departmentName` của tài khoản, còn
  * `departmentCode` vẫn là nhóm quyền. Đơn vị chưa có nhóm quyền phù hợp
  * (Đầu tư) chưa gán được tài khoản.
+ *
+ * Nội dung khối, chức năng các đơn vị theo bảng "Chức năng - Nhiệm vụ phòng ban MVN - MIG"
+ * bản V10.03 (11/2026). Các tổ của Phòng Kinh doanh và Chi nhánh 1 ở utils/orgTeams.ts.
  */
 import type { ERPDepartmentCode } from '../types/erp';
 
@@ -44,25 +47,25 @@ export const MIG_BLOCKS: OrgBlock[] = [
     id: 'TGD',
     title: 'Tổng Giám đốc',
     lead: 'ThS. Sử Từ Tân',
-    scope: 'Chính sách, chiến lược, danh mục sản phẩm; điều hành chung, chỉ đạo 3 Phó Tổng Giám đốc; phụ trách trực tiếp Đầu tư.'
+    scope: 'Phát triển chính sách, chiến lược và danh mục sản phẩm; điều hành chung và phụ trách 3 Phó Tổng Giám đốc.'
   },
   {
     id: 'PTGD_1',
     title: 'Phó Tổng Giám đốc 1 (Hành chính – Tài chính)',
     lead: 'Nguyễn Quang Huy',
-    scope: 'Phụ trách Văn phòng – Nhân sự, Tài chính – Kế toán, Mua hàng.'
+    scope: 'Phụ trách Hành chính – Tài chính – Mua hàng: Văn phòng, Tài chính – Kế toán, Mua hàng.'
   },
   {
     id: 'PTGD_2',
     title: 'Phó Tổng Giám đốc 2 (Kinh doanh)',
     lead: 'Lê Ngọc Hà',
-    scope: 'Phụ trách Kinh doanh, Chi nhánh 1.'
+    scope: 'Phụ trách phát triển thị trường, khách hàng và hoạt động kinh doanh (Khối Kinh doanh): Phòng Kinh doanh (kiêm Trưởng phòng) và Chi nhánh 1.'
   },
   {
     id: 'PTGD_3',
     title: 'Phó Tổng Giám đốc 3 (Kỹ thuật)',
     lead: 'TS. Hà Trần Minh',
-    scope: 'Phụ trách Ban Công nghệ, Quản lý sản xuất, Trung tâm R&D sản phẩm.'
+    scope: 'Phụ trách kỹ thuật, quản lý sản xuất, phát triển sản phẩm và đầu tư: Ban Công nghệ, Quản lý sản xuất, Đầu tư, Trung tâm nghiên cứu phát triển sản phẩm.'
   }
 ];
 
@@ -83,7 +86,7 @@ const MIG_UNITS: OrgUnit[] = [
     permissionDept: 'BAN_TONG_GIAM_DOC',
     block: 'TGD',
     leaderOf: 'TGD',
-    duties: 'Điều hành chung, chỉ đạo 3 Phó Tổng Giám đốc, phụ trách trực tiếp Đầu tư.'
+    duties: 'Chính sách, chiến lược, danh mục sản phẩm; điều hành chung và phụ trách 3 Phó Tổng Giám đốc.'
   },
   {
     id: 'mig-ptgd-1',
@@ -101,7 +104,7 @@ const MIG_UNITS: OrgUnit[] = [
     permissionDept: 'BAN_TONG_GIAM_DOC',
     block: 'TGD',
     leaderOf: 'PTGD_2',
-    duties: 'Phụ trách Kinh doanh, Chi nhánh 1.'
+    duties: 'Phụ trách Khối Kinh doanh: Phòng Kinh doanh (kiêm Trưởng phòng) và Chi nhánh 1.'
   },
   {
     id: 'mig-ptgd-3',
@@ -110,52 +113,44 @@ const MIG_UNITS: OrgUnit[] = [
     permissionDept: 'BAN_TONG_GIAM_DOC',
     block: 'TGD',
     leaderOf: 'PTGD_3',
-    duties: 'Phụ trách Ban Công nghệ, Quản lý sản xuất, Trung tâm R&D sản phẩm.'
-  },
-  {
-    id: 'mig-dau-tu',
-    entity: 'MIG',
-    name: 'Đầu tư',
-    permissionDept: null,
-    block: 'TGD',
-    duties: 'Kế hoạch và danh mục đầu tư, góp vốn, M&A, theo dõi hiệu quả đầu tư.',
-    note: 'Phần mềm chưa có phân hệ Đầu tư nên chưa gán tài khoản vào đơn vị này.'
+    duties: 'Phụ trách Ban Công nghệ, Quản lý sản xuất, Đầu tư, Trung tâm nghiên cứu phát triển sản phẩm.'
   },
   {
     id: 'mig-van-phong-nhan-su',
-    aliases: ['Phòng Hành Chính - Nhân Sự & Quản Lý Tài Sản', 'Hành chính nhân sự'],
+    aliases: ['Phòng Hành Chính - Nhân Sự & Quản Lý Tài Sản', 'Hành chính nhân sự', 'P. Văn phòng', 'Phòng Văn phòng'],
     entity: 'MIG',
     name: 'Văn phòng – Nhân sự',
     permissionDept: 'PHONG_HANH_CHINH_NHAN_SU',
     block: 'PTGD_1',
-    duties: 'Hành chính, cơ sở vật chất, tổ chức – nhân sự, tiền lương chế độ, pháp chế, đào tạo và đánh giá.'
+    duties: 'Tham mưu quản trị hành chính, tổ chức bộ máy, nhân sự, pháp chế: văn thư, con dấu, cơ sở vật chất; tuyển dụng, hồ sơ nhân sự; tiền lương, chấm công, bảo hiểm, quan hệ lao động; pháp chế và kiểm soát nội bộ; đào tạo, KPI, văn hóa doanh nghiệp.'
   },
   {
     id: 'mig-tai-chinh-ke-toan',
-    aliases: ['Phòng Tài Chính - Kế Toán', 'Tài chính'],
+    aliases: ['Phòng Tài Chính - Kế Toán', 'Tài chính', 'P. Tài chính - Kế toán'],
     entity: 'MIG',
     name: 'Tài chính – Kế toán',
     permissionDept: 'PHONG_TAI_CHINH_KE_TOAN',
     block: 'PTGD_1',
-    duties: 'Tài chính, ngân sách, kế toán, giá thành, công nợ, tiền và ngân hàng, tài sản, cổ đông.'
+    duties: 'Kế hoạch tài chính, ngân sách, dòng tiền; hạch toán và báo cáo, thuế; giá thành sản xuất (PCB, PCBA, SMT); công nợ phải thu, phải trả; tiền, ngân hàng, thanh toán; tài sản, tồn kho kế toán; thẩm định tài chính hợp đồng; cổ phần, cổ đông, vốn điều lệ; kiểm toán.'
   },
   {
     id: 'mig-mua-hang',
-    aliases: ['Phòng Mua Hàng, Gia Công & Kho Vận'],
+    aliases: ['Phòng Mua Hàng, Gia Công & Kho Vận', 'P. Mua hàng', 'Phòng Mua hàng'],
     entity: 'MIG',
     name: 'Mua hàng',
     permissionDept: 'PHONG_MUA_HANG_KHO',
     block: 'PTGD_1',
-    duties: 'Nhà cung cấp, kế hoạch và thu mua vật tư, xuất nhập khẩu, hải quan, vận chuyển.'
+    duties: 'Chuỗi cung ứng: quản lý nhà cung cấp, hợp đồng và PO; kế hoạch và thu mua linh kiện điện tử, vật tư SMT, máy móc thiết bị; xuất nhập khẩu, hải quan, vận chuyển và logistics; phối hợp kiểm soát chất lượng đầu vào, tồn kho, công nợ.',
+    note: 'Xuất nhập khẩu và vận chuyển: Mua hàng và Tổ Xuất nhập khẩu và vận chuyển (Phòng Kinh doanh) đều làm.'
   },
   {
     id: 'mig-kinh-doanh',
-    aliases: ['Phòng Kinh Doanh & Dự Án B2B', 'Phòng Kinh doanh'],
+    aliases: ['Phòng Kinh Doanh & Dự Án B2B', 'Phòng Kinh doanh', 'P. Kinh doanh'],
     entity: 'MIG',
     name: 'Kinh doanh',
     permissionDept: 'PHONG_KINH_DOANH',
     block: 'PTGD_2',
-    duties: 'Thị trường, khách hàng, báo giá, hợp đồng, kênh phân phối; bảo hành và CSKH theo sản phẩm.'
+    duties: 'Phát triển kinh doanh, phát triển khách hàng, tham mưu; truyền thông – marketing chung cho Công ty; xuất nhập khẩu và vận chuyển cho toàn Công ty. Báo giá, hợp đồng, kênh phân phối; bảo hành và CSKH theo sản phẩm. Gồm 8 tổ.'
   },
   {
     id: 'mig-chi-nhanh-1',
@@ -163,7 +158,7 @@ const MIG_UNITS: OrgUnit[] = [
     name: 'Chi nhánh 1',
     permissionDept: 'PHONG_KINH_DOANH',
     block: 'PTGD_2',
-    duties: 'Kinh doanh thị trường trong nước, sản phẩm có vận hành dịch vụ và lắp đặt; bảo hành và CSKH theo sản phẩm.',
+    duties: 'Phân phối sản phẩm, dịch vụ ra thị trường trong nước, trọng tâm sản phẩm có vận hành dịch vụ và lắp đặt; kế hoạch bán hàng, kênh phân phối, đại lý; chăm sóc khách hàng; bảo hành và CSKH theo sản phẩm. Gồm 2 tổ.',
     note: 'Đợt 1 dùng chung nhóm quyền Kinh doanh; chưa tách dữ liệu riêng của chi nhánh.'
   },
   {
@@ -173,7 +168,7 @@ const MIG_UNITS: OrgUnit[] = [
     name: 'Ban Công nghệ',
     permissionDept: 'KHOI_RD_CONG_NGHE',
     block: 'PTGD_3',
-    duties: 'Khoa học công nghệ, hồ sơ kỹ thuật, BOM, tài liệu sản xuất, hệ thống test, duyệt chuyển giai đoạn.'
+    duties: 'Khoa học, công nghệ, đổi mới sáng tạo, chuyển đổi số; chiến lược công nghệ, hệ thống test, hợp tác công nghệ, sở hữu trí tuệ; đánh giá khả thi kỹ thuật đơn hàng; thông tin kỹ thuật, BOM, tài liệu sản xuất, kế hoạch phát triển sản phẩm và tiêu chuẩn chất lượng; duyệt chuyển giai đoạn.'
   },
   {
     id: 'mig-ban-cong-nghe-chat-luong',
@@ -186,22 +181,32 @@ const MIG_UNITS: OrgUnit[] = [
   },
   {
     id: 'mig-quan-ly-san-xuat',
-    aliases: ['Khối Sản Xuất Điện Tử & Nhà Máy SMT'],
+    aliases: ['Khối Sản Xuất Điện Tử & Nhà Máy SMT', 'P. QL Sản xuất', 'Phòng Quản lý sản xuất'],
     entity: 'MIG',
     name: 'Quản lý sản xuất',
     permissionDept: 'KHOI_SAN_XUAT_MES',
     block: 'PTGD_3',
-    duties: 'Báo giá sản xuất, kế hoạch và điều hành sản xuất, xử lý phát sinh, kiểm soát tồn kho sản xuất.'
+    duties: 'Quản lý sản xuất hàng loạt; quy hoạch nhà máy cho từng loại sản phẩm; báo giá sản xuất gửi Kinh doanh; kế hoạch và điều hành sản xuất (tiến độ, nhân lực, thiết bị); xử lý phát sinh; kiểm soát tồn kho NVL, bán thành phẩm, thành phẩm; đồng bộ kế hoạch xuất của các nhà máy.'
   },
   {
     id: 'mig-trung-tam-rd',
     entity: 'MIG',
     name: 'Trung tâm nghiên cứu phát triển sản phẩm',
-    aliases: ['Trung tâm R&D sản phẩm', 'Phòng PTSP'],
+    aliases: ['Trung tâm R&D sản phẩm', 'Phòng PTSP', 'Trung tâm Nghiên cứu PTSP'],
     permissionDept: 'KHOI_RD_CONG_NGHE',
     block: 'PTGD_3',
-    duties: 'Nghiên cứu xu hướng, ý tưởng và mẫu thử sản phẩm mới, chuyển giao sang sản xuất.',
+    duties: 'Định hướng nghiên cứu, phát triển sản phẩm, dịch vụ mới và cải tiến sản phẩm hiện có; kế hoạch đề tài; thiết kế, chế tạo và thử nghiệm mẫu; quản lý thay đổi thiết kế; bàn giao Ban Công nghệ chuẩn hóa hồ sơ sản xuất; bảo mật và sở hữu trí tuệ kết quả nghiên cứu.',
     note: 'Đợt 1 dùng chung nhóm quyền với Ban Công nghệ.'
+  },
+  {
+    id: 'mig-dau-tu',
+    entity: 'MIG',
+    name: 'Đầu tư',
+    aliases: ['P. Đầu tư', 'Phòng Đầu tư'],
+    permissionDept: null,
+    block: 'PTGD_3',
+    duties: 'Chiến lược, kế hoạch và danh mục đầu tư; lập, thẩm định, triển khai dự án đầu tư (nhà máy, mở rộng sản xuất, công nghệ); góp vốn, liên doanh, M&A, đầu tư tài chính; theo dõi hiệu quả, thoái vốn.',
+    note: 'Phần mềm chưa có phân hệ Đầu tư nên chưa gán tài khoản vào đơn vị này.'
   },
   {
     id: 'mig-cskh-cu',
