@@ -218,7 +218,7 @@ export const GoogleLoginModal: React.FC<GoogleLoginModalProps> = ({
                 setLoginMode('google_sso');
                 setErrorMsg(null);
               }}
-              className={`py-2 px-3 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${
+              className={`py-2 px-3 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-colors ${
                 loginMode === 'google_sso'
                   ? 'bg-slate-900 text-white shadow-xs'
                   : 'text-slate-600 hover:text-slate-900'
@@ -233,7 +233,7 @@ export const GoogleLoginModal: React.FC<GoogleLoginModalProps> = ({
                 setLoginMode('email_auth');
                 setErrorMsg(null);
               }}
-              className={`py-2 px-3 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${
+              className={`py-2 px-3 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-colors ${
                 loginMode === 'email_auth'
                   ? 'bg-slate-900 text-white shadow-xs'
                   : 'text-slate-600 hover:text-slate-900'
@@ -303,7 +303,7 @@ export const GoogleLoginModal: React.FC<GoogleLoginModalProps> = ({
                 type="button"
                 onClick={handleGoogleSsoLogin}
                 disabled={loading}
-                className="w-full py-3.5 px-4 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-extrabold flex items-center justify-center gap-2 shadow-md transition-all disabled:opacity-60 cursor-pointer"
+                className="w-full py-3.5 px-4 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-extrabold flex items-center justify-center gap-2 shadow-md transition-colors disabled:opacity-60 cursor-pointer"
               >
                 <Mail className="w-4 h-4 text-red-400" />
                 <span>
@@ -373,7 +373,7 @@ export const GoogleLoginModal: React.FC<GoogleLoginModalProps> = ({
               <button
                 type="submit"
                 disabled={loading}
-                className="w-full py-3 px-4 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white rounded-xl text-xs font-extrabold flex items-center justify-center gap-2 shadow-md transition-all disabled:opacity-60 cursor-pointer"
+                className="w-full py-3 px-4 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white rounded-xl text-xs font-extrabold flex items-center justify-center gap-2 shadow-md transition-colors disabled:opacity-60 cursor-pointer"
               >
                 <ShieldCheck className="w-4 h-4" />
                 <span>{loading ? 'Đang xác thực Firebase...' : 'Đăng Nhập Quản Trị'}</span>

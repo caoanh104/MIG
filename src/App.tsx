@@ -196,7 +196,7 @@ function AppContent() {
       <MustChangePasswordScreen />
       {/* Toast Notification */}
       {toastMessage && (
-        <div className="fixed bottom-6 right-6 z-50 max-w-md bg-slate-900 text-white p-4 rounded-xl shadow-2xl border border-slate-700 flex items-start gap-3 animate-in fade-in slide-in-from-bottom-5">
+        <div className="fixed bottom-6 right-6 z-50 max-w-md bg-slate-900 text-white p-4 rounded-xl shadow-2xl border border-slate-700 flex items-start gap-3">
           {toastMessage.type === 'success' && <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />}
           {toastMessage.type === 'error' && <AlertCircle className="w-5 h-5 text-red-400 shrink-0 mt-0.5" />}
           {toastMessage.type === 'info' && <Info className="w-5 h-5 text-blue-400 shrink-0 mt-0.5" />}
@@ -221,7 +221,7 @@ function AppContent() {
             return;
           }
           setActiveView(view);
-          window.scrollTo({ top: 0, behavior: 'smooth' });
+          window.scrollTo({ top: 0, behavior: 'auto' });
         }}
         selectedEntity={selectedEntity}
         onEntityChange={setSelectedEntity}
@@ -238,7 +238,7 @@ function AppContent() {
           }
           setActiveView('internal_admin');
           setActiveSubsystem('20_QUAN_TRI_HE_THONG');
-          window.scrollTo({ top: 0, behavior: 'smooth' });
+          window.scrollTo({ top: 0, behavior: 'auto' });
         }}
       />
 
@@ -288,12 +288,12 @@ function AppContent() {
               <button
                 type="button"
                 onClick={() => setIsMobileSubsystemOpen((prev) => !prev)}
-                className="ml-auto shrink-0 px-3.5 py-2 rounded-xl bg-gradient-to-r from-indigo-600 via-blue-600 to-cyan-600 text-white text-xs font-extrabold flex items-center gap-1.5 shadow-md shadow-blue-500/25 active:scale-95 transition-all cursor-pointer"
+                className="ml-auto shrink-0 px-3.5 py-2 rounded-xl bg-gradient-to-r from-indigo-600 via-blue-600 to-cyan-600 text-white text-xs font-extrabold flex items-center gap-1.5 shadow-md shadow-blue-500/25 transition-colors cursor-pointer"
               >
                 <LayoutGrid className="w-3.5 h-3.5 text-amber-300" />
                 <span>Phân hệ Điều hành</span>
                 <ChevronDown
-                  className={`w-3.5 h-3.5 transition-transform duration-200 ${
+                  className={`w-3.5 h-3.5 ${
                     isMobileSubsystemOpen ? 'rotate-180' : ''
                   }`}
                 />
@@ -305,10 +305,10 @@ function AppContent() {
               <button
                 type="button"
                 onClick={() => setIsMobileSubsystemOpen(true)}
-                className="md:hidden fixed right-0 top-1/2 -translate-y-1/2 z-40 bg-gradient-to-b from-blue-600 to-indigo-700 text-white pl-2.5 pr-1.5 py-3.5 rounded-l-2xl shadow-[0_8px_30px_rgba(37,99,235,0.45)] border-y border-l border-cyan-300/50 flex flex-col items-center gap-1.5 active:scale-95 transition-all cursor-pointer"
+                className="md:hidden fixed right-0 top-1/2 -translate-y-1/2 z-40 bg-gradient-to-b from-blue-600 to-indigo-700 text-white pl-2.5 pr-1.5 py-3.5 rounded-l-2xl shadow-[0_8px_30px_rgba(37,99,235,0.45)] border-y border-l border-cyan-300/50 flex flex-col items-center gap-1.5 transition-colors cursor-pointer"
                 title="Mở danh sách Phân hệ Điều hành bên phải"
               >
-                <ChevronLeft className="w-4 h-4 text-amber-300 animate-pulse" />
+                <ChevronLeft className="w-4 h-4 text-amber-300" />
                 <span className="text-[10px] font-black uppercase tracking-tighter [writing-mode:vertical-rl] rotate-180">
                   PHÂN HỆ ({currentSubsystemMeta.number})
                 </span>
@@ -321,16 +321,16 @@ function AppContent() {
                 {/* Lớp nền mờ bấm để đóng */}
                 <div
                   onClick={() => setIsMobileSubsystemOpen(false)}
-                  className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs transition-opacity"
+                  className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs"
                 />
                 {/* Khung Phân Hệ Nằm Bên Phải Sổ Ra */}
-                <div className="relative z-10 w-[86vw] max-w-[340px] h-full bg-white shadow-2xl border-l-2 border-blue-500 flex flex-col animate-in slide-in-from-right duration-200">
+                <div className="relative z-10 w-[86vw] max-w-[340px] h-full bg-white shadow-2xl border-l-2 border-blue-500 flex flex-col">
                   <AdminSidebar
                     activeSubsystem={activeSubsystem}
                     onSelectSubsystem={(code) => {
                       setActiveSubsystem(code);
                       setIsMobileSubsystemOpen(false);
-                      window.scrollTo({ top: 0, behavior: 'smooth' });
+                      window.scrollTo({ top: 0, behavior: 'auto' });
                     }}
                     pendingApprovalsCount={pendingApprovalsCount}
                     isMobileDrawer
@@ -346,7 +346,7 @@ function AppContent() {
                 activeSubsystem={activeSubsystem}
                 onSelectSubsystem={(code) => {
                   setActiveSubsystem(code);
-                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                  window.scrollTo({ top: 0, behavior: 'auto' });
                 }}
                 pendingApprovalsCount={pendingApprovalsCount}
               />
@@ -359,7 +359,7 @@ function AppContent() {
                 activeSubsystem={activeSubsystem}
                 onSelectSubsystem={(code) => {
                   setActiveSubsystem(code);
-                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                  window.scrollTo({ top: 0, behavior: 'auto' });
                 }}
                 selectedEntity={selectedEntity}
                 approvals={approvals}

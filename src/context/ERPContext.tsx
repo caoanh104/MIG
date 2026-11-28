@@ -1,3 +1,4 @@
+import { onIdTokenChanged } from 'firebase/auth';
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { doc, getDoc, setDoc, updateDoc, writeBatch } from 'firebase/firestore';
 import { canConfirmCash, canDecideApprovalItem, canEditSalesThreshold, canReadAllCommissions, canReadPayroll, listEntityScope, approvalListEquals, auditLogListEquals, loginLogListEquals } from '../utils/dutyRoles';
@@ -470,6 +471,21 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // Kiểm tra tài khoản đã được cấp hồ sơ trên Firestore chưa (khớp isInternalStaff() trong firestore.rules)
   const [isProfileLinked, setIsProfileLinked] = useState<boolean | null>(null);
   const [tokenCanConfirmCash, setTokenCanConfirmCash] = useState(false);
+  // Lần đăng nhập đầu, token còn claim passwordResetRequired nên rules từ chối mọi dữ liệu nội bộ.
+  // Sau khi đổi mật khẩu, token mới không còn claim này: phải kiểm tra lại hồ sơ và nạp lại dữ liệu,
+  // nếu không người dùng vẫn thấy cảnh báo "chưa được cấp hồ sơ" cho tới khi tải lại trang.
+  const [tokenResetRequired, setTokenResetRequired] = useState<boolean | null>(null);
+  useEffect(() => onIdTokenChanged(auth, async (fbUser) => {
+    if (!fbUser) {
+      setTokenResetRequired(null);
+      return;
+    }
+    try {
+      setTokenResetRequired((await fbUser.getIdTokenResult()).claims.passwordResetRequired === true);
+    } catch {
+      setTokenResetRequired(null);
+    }
+  }), []);
   useEffect(() => {
     let cancelled = false;
     const fbUser = auth.currentUser;
@@ -511,7 +527,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return () => {
       cancelled = true;
     };
-  }, [currentUser?.id]);
+  }, [currentUser?.id, tokenResetRequired]);
 
   // Revoke session immediately if account is locked remotely
   useEffect(() => {
@@ -740,7 +756,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return () => {
       unsubs.forEach((u) => u());
     };
-  }, [currentUser?.id, currentUser?.status, currentUser?.entity, currentUser?.departmentCode, currentUser?.role, activeDeptModuleSignature, activeCustomModuleSignature]);
+  }, [currentUser?.id, currentUser?.status, currentUser?.entity, currentUser?.departmentCode, currentUser?.role, activeDeptModuleSignature, activeCustomModuleSignature, tokenResetRequired]);
 
   // Compute RBAC permissions for currentUser
   const isSupremeAdmin = Boolean(currentUser && currentUser.role === 'SUPREME_ADMIN');

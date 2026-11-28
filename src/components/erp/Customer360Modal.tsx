@@ -228,7 +228,7 @@ export const Customer360Modal: React.FC<Customer360ModalProps> = ({
             <button
               key={t.key}
               onClick={() => setActiveTab(t.key)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-all ${
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
                 activeTab === t.key
                   ? 'bg-indigo-600 text-white shadow-xs'
                   : 'bg-white text-slate-700 hover:bg-indigo-50 border border-slate-200/80'

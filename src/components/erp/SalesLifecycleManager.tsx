@@ -1984,7 +1984,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
               <button
                 type="button"
                 onClick={() => setIsKdDropdownOpen((prev) => !prev)}
-                className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white border border-indigo-400/60 font-bold text-xs flex items-center gap-2.5 shadow-sm transition-all min-w-[270px] justify-between"
+                className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white border border-indigo-400/60 font-bold text-xs flex items-center gap-2.5 shadow-sm transition-colors min-w-[270px] justify-between"
               >
                 <div className="flex items-center gap-2 truncate">
                   <span className="p-1 rounded-md bg-white/15 shrink-0">{activeTabObj.icon}</span>
@@ -1993,7 +1993,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
                   </span>
                 </div>
                 <ChevronDown
-                  className={`w-4 h-4 shrink-0 transition-transform duration-200 ${
+                  className={`w-4 h-4 shrink-0 ${
                     isKdDropdownOpen ? 'rotate-180' : ''
                   }`}
                 />
@@ -2020,7 +2020,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
                             onSelectModule(tab.code);
                             setIsKdDropdownOpen(false);
                           }}
-                          className={`w-full px-3 py-2 rounded-xl text-left text-xs transition-all flex items-center justify-between gap-2 ${
+                          className={`w-full px-3 py-2 rounded-xl text-left text-xs transition-colors flex items-center justify-between gap-2 ${
                             isActive
                               ? 'bg-indigo-600 text-white font-bold shadow-xs'
                               : 'text-slate-200 hover:bg-slate-800 font-medium'
@@ -2087,7 +2087,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
           <div className="flex flex-wrap items-center gap-2 text-xs">
             <button
               onClick={() => setCustomer360Id(entCustomers[0]?.id || customers[0]?.id || null)}
-              className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold flex items-center gap-1.5 shadow-xs transition-all whitespace-nowrap shrink-0"
+              className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold flex items-center gap-1.5 shadow-xs transition-colors whitespace-nowrap shrink-0"
             >
               <Eye className="w-3.5 h-3.5" /> Hồ Sơ Khách Hàng 360°
             </button>

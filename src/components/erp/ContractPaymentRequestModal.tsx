@@ -240,7 +240,7 @@ export const ContractPaymentRequestModal: React.FC<ContractPaymentRequestModalPr
                       setSelectedPR(pr);
                       setIsCreating(false);
                     }}
-                    className={`p-3.5 rounded-xl border cursor-pointer transition-all text-xs ${
+                    className={`p-3.5 rounded-xl border cursor-pointer transition-colors text-xs ${
                       !isCreating && selectedPR?.id === pr.id
                         ? 'bg-amber-50/90 border-amber-500 shadow-xs'
                         : 'bg-slate-50 border-slate-200 hover:bg-white'
