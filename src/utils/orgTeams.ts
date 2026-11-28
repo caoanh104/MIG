@@ -124,8 +124,8 @@ export const ORG_TEAMS: OrgTeam[] = [
     unitId: 'mig-kinh-doanh',
     name: 'Tổ Xuất nhập khẩu và vận chuyển',
     scopeNote: 'Chung cho toàn Công ty',
-    lead: 'Bà Trang (tổ trưởng); Lê Ngọc Hà phụ trách quản lý',
-    duties: 'Nghiệp vụ xuất nhập khẩu, hải quan và vận chuyển, giao nhận. Nhận 2 nhân sự chuyên trách từ Phòng Mua hàng (1 XNK, 1 vận chuyển).'
+    lead: 'Lục Thị Trang (tổ trưởng); Lê Ngọc Hà phụ trách quản lý',
+    duties: 'Nghiệp vụ xuất nhập khẩu, hải quan và vận chuyển, giao nhận, làm cùng Phòng Mua hàng. Nhận 2 nhân sự chuyên trách từ Phòng Mua hàng (1 XNK, 1 vận chuyển).'
   },
   {
     id: 'cn1-gps-smart',

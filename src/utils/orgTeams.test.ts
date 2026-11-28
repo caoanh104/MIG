@@ -25,4 +25,8 @@ assert.deepEqual(leadersOfUnit('mig-chi-nhanh-1').map((l) => l.title), ['Giám �
 assert.deepEqual(leadersOfUnit('mig-mua-hang'), []);
 assert.equal(PROGRESS_REPORTS.length, 4);
 
+// Tổ XNK do Lục Thị Trang làm tổ trưởng; Mua hàng vẫn giữ xuất nhập khẩu (hai bên cùng làm).
+assert.match(ORG_TEAMS.find((t) => t.id === 'pkd-xnk-van-chuyen')!.lead, /^Lục Thị Trang/);
+assert.match(findOrgUnitById('mig-mua-hang')!.duties, /xuất nhập khẩu/);
+
 console.log('orgTeams: OK');

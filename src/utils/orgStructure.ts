@@ -140,8 +140,8 @@ const MIG_UNITS: OrgUnit[] = [
     name: 'Mua hàng',
     permissionDept: 'PHONG_MUA_HANG_KHO',
     block: 'PTGD_1',
-    duties: 'Chuỗi cung ứng: quản lý nhà cung cấp, hợp đồng và PO; kế hoạch và thu mua linh kiện điện tử, vật tư SMT, máy móc thiết bị; phối hợp kiểm soát chất lượng đầu vào, tồn kho, công nợ.',
-    note: 'Từ V10.02, xuất nhập khẩu và vận chuyển chuyển sang Tổ Xuất nhập khẩu và vận chuyển thuộc Phòng Kinh doanh.'
+    duties: 'Chuỗi cung ứng: quản lý nhà cung cấp, hợp đồng và PO; kế hoạch và thu mua linh kiện điện tử, vật tư SMT, máy móc thiết bị; xuất nhập khẩu, hải quan, vận chuyển và logistics; phối hợp kiểm soát chất lượng đầu vào, tồn kho, công nợ.',
+    note: 'Xuất nhập khẩu và vận chuyển: Mua hàng và Tổ Xuất nhập khẩu và vận chuyển (Phòng Kinh doanh) đều làm.'
   },
   {
     id: 'mig-kinh-doanh',
