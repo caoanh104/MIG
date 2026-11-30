@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { initializeTestEnvironment, type RulesTestEnvironment } from '@firebase/rules-unit-testing';
+import { approveLotQuality, approveSampleQuality } from './src/utils/boardQuality';
 import { collection, deleteDoc, doc, getDoc, getDocs, query, setDoc, where } from 'firebase/firestore';
 import {
   confirmSampleCustomer,
@@ -382,9 +383,20 @@ async function main() {
   await expectDeny('kinh doanh không được ghi KCS', setDoc(doc(sales, 'erp_order_acceptance', 'plan-new-1'), must(recordSampleQa(made, 'PASS', 'Đạt', 'sales-1', NOW), 'qa-sales')));
   await expectAllow('sản xuất ghi đã làm mẫu', setDoc(doc(prod, 'erp_order_acceptance', 'plan-new-1'), made));
   const passedQa = must(recordSampleQa(made, 'PASS', 'KCS đạt', 'qa-1', NOW), 'qa');
-  await expectDeny('nhân viên kinh doanh không chốt ý khách', setDoc(doc(sales, 'erp_order_acceptance', 'plan-new-1'), must(confirmSampleCustomer(passedQa, 'APPROVED', 'Đồng ý', 'sales-1', NOW), 'cust-sales')));
+  await expectDeny('nhân viên kinh doanh không chốt ý khách', setDoc(doc(sales, 'erp_order_acceptance', 'plan-new-1'), must(confirmSampleCustomer({ ...passedQa, boardQuality: { by: 'Ban TGĐ', byUid: 'board-1', at: NOW, note: '' } }, 'APPROVED', 'Đồng ý', 'sales-1', NOW), 'cust-sales')));
   await expectAllow('QA/KCS ghi đạt', setDoc(doc(qa, 'erp_order_acceptance', 'plan-new-1'), passedQa));
-  const approved = must(confirmSampleCustomer(passedQa, 'APPROVED', 'Khách đồng ý sản xuất', 'auth-head', NOW), 'cust');
+  // Lưu đồ V10.03 bước VI: Ban TGĐ duyệt chất lượng mẫu trước khi khách xác nhận.
+  assert.equal(confirmSampleCustomer(passedQa, 'APPROVED', 'Đồng ý', 'auth-head', NOW).ok, false);
+  await expectDeny('khách chưa xác nhận được khi Ban TGĐ chưa duyệt chất lượng mẫu', setDoc(doc(emailHead, 'erp_order_acceptance', 'plan-new-1'), {
+    ...passedQa, sampleStatus: 'PASSED', customerDecision: 'APPROVED', customerNote: 'Đồng ý', massOpen: true, updatedByUid: 'auth-head'
+  }));
+  await expectDeny('QA không tự duyệt chất lượng mẫu thay Ban TGĐ', setDoc(doc(qa, 'erp_order_acceptance', 'plan-new-1'),
+    must(approveSampleQuality(passedQa, 'QA', 'qa-1', 'Đạt', NOW), 'bq-qa')));
+  await expectDeny('Ban TGĐ không ký thay tên người khác', setDoc(doc(board, 'erp_order_acceptance', 'plan-new-1'),
+    { ...must(approveSampleQuality(passedQa, 'Ban TGĐ', 'board-1', 'Đạt', NOW), 'bq-x'), boardQuality: { by: 'X', byUid: 'qa-1', at: NOW, note: '' } }));
+  const boardSample = must(approveSampleQuality(passedQa, 'Ban TGĐ', 'board-1', 'Chất lượng mẫu đạt', NOW), 'bq');
+  await expectAllow('Ban TGĐ duyệt chất lượng mẫu', setDoc(doc(board, 'erp_order_acceptance', 'plan-new-1'), boardSample));
+  const approved = must(confirmSampleCustomer(boardSample, 'APPROVED', 'Khách đồng ý sản xuất', 'auth-head', NOW), 'cust');
   await expectAllow('trưởng phòng qua email xác nhận khách', setDoc(doc(emailHead, 'erp_order_acceptance', 'plan-new-1'), approved));
 
   const stored = (await getDoc(doc(qa, 'erp_order_acceptance', 'plan-new-1'))).data() as OrderAcceptance;
@@ -406,7 +418,15 @@ async function main() {
     note: 'sửa kho',
     updatedByUid: 'log-1'
   }));
-  const reservedLog = must(reserveLotForShipment(lotLog, 'ship-log-1', 'log-1', NOW), 'reserve-log');
+  // Lưu đồ V10.03 bước VII: Ban TGĐ duyệt chất lượng lô trước khi giữ lô và tạo lô hàng.
+  await expectDeny('kho vận chưa giữ được lô khi Ban TGĐ chưa duyệt chất lượng lô', setDoc(doc(logistics, 'erp_order_lots', 'lot-log-1'), {
+    ...lotLog, linkedShipmentId: 'ship-log-1', acceptedFloor: lotLog.quantityAccepted, updatedByUid: 'log-1'
+  }));
+  await expectDeny('QA không tự duyệt chất lượng lô thay Ban TGĐ', setDoc(doc(qa, 'erp_order_lots', 'lot-log-1'),
+    must(approveLotQuality(lotLog, 'QA', 'qa-1', '', NOW), 'lq-qa')));
+  const lotLogOk = must(approveLotQuality(lotLog, 'Ban TGĐ', 'board-1', '', NOW), 'lq-log');
+  await expectAllow('Ban TGĐ duyệt chất lượng lô', setDoc(doc(board, 'erp_order_lots', 'lot-log-1'), lotLogOk));
+  const reservedLog = must(reserveLotForShipment(lotLogOk, 'ship-log-1', 'log-1', NOW), 'reserve-log');
   await expectAllow('kho vận giữ lô rồi mới tạo lô hàng', setDoc(doc(logistics, 'erp_order_lots', 'lot-log-1'), reservedLog));
   const shipLog = must(initialShipment({
     id: 'ship-log-1',
@@ -437,7 +457,9 @@ async function main() {
     now: NOW
   }), 'lot-kd');
   await expectAllow('QA tạo lô cho kinh doanh', setDoc(doc(qa, 'erp_order_lots', 'lot-kd-1'), lotKd));
-  const reservedKd = must(reserveLotForShipment(lotKd, 'ship-kd-1', 'sales-1', NOW), 'reserve-kd');
+  const lotKdOk = must(approveLotQuality(lotKd, 'Ban TGĐ', 'board-1', '', NOW), 'lq-kd');
+  await expectAllow('Ban TGĐ duyệt chất lượng lô của kinh doanh', setDoc(doc(board, 'erp_order_lots', 'lot-kd-1'), lotKdOk));
+  const reservedKd = must(reserveLotForShipment(lotKdOk, 'ship-kd-1', 'sales-1', NOW), 'reserve-kd');
   await expectAllow('kinh doanh giữ lô', setDoc(doc(sales, 'erp_order_lots', 'lot-kd-1'), reservedKd));
   const shipKd = must(initialShipment({
     id: 'ship-kd-1',
@@ -525,7 +547,10 @@ async function main() {
     updatedByUid: 'log-1'
   }));
 
-  const reserved = must(reserveLotForShipment(lot, 'ship-new-1', 'qa-1', NOW), 'reserve');
+  const lotOk = must(approveLotQuality(lot, 'Ban TGĐ', 'board-1', 'Lô đạt', NOW), 'lq-new');
+  await expectAllow('Ban TGĐ duyệt chất lượng lô có NCR', setDoc(doc(board, 'erp_order_lots', 'lot-new-1'), lotOk));
+  await expectDeny('QA đổi số lượng mà giữ dấu duyệt cũ', setDoc(doc(qa, 'erp_order_lots', 'lot-new-1'), { ...lotOk, quantityAccepted: 79, updatedByUid: 'qa-1' }));
+  const reserved = must(reserveLotForShipment(lotOk, 'ship-new-1', 'qa-1', NOW), 'reserve');
   await expectAllow('QA giữ số lượng trước khi xuất', setDoc(doc(qa, 'erp_order_lots', 'lot-new-1'), reserved));
   await expectDeny('không giảm số lượng sau khi đã giữ cho lô hàng', setDoc(doc(qa, 'erp_order_lots', 'lot-new-1'), {
     ...reserved,

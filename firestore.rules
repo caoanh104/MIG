@@ -2815,8 +2815,32 @@ service cloud.firestore {
       return incoming().keys().hasOnly([
         'id', 'planId', 'entity', 'contractId', 'contractCode', 'orderType',
         'sampleRequired', 'sampleStatus', 'massOpen', 'sampleMadeNote', 'qaResult', 'qaNote',
-        'customerDecision', 'customerNote', 'attachments', 'updatedAt', 'updatedByUid'
+        'customerDecision', 'customerNote', 'attachments', 'boardQuality', 'updatedAt', 'updatedByUid'
       ]);
+    }
+
+    // Lưu đồ V10.03 bước VI/VII: dấu duyệt chất lượng của Ban TGĐ { by, byUid, at, note }.
+    function boardStampOk(bq) {
+      return bq is map &&
+        bq.keys().hasOnly(['by', 'byUid', 'at', 'note']) &&
+        bq.get('byUid', '') == request.auth.uid &&
+        bq.get('by', '') is string && bq.get('by', '').size() <= 120 &&
+        bq.get('at', '') is string && bq.get('at', '').size() > 0 && bq.get('at', '').size() <= 40 &&
+        bq.get('note', '') is string && bq.get('note', '').size() <= 2000;
+    }
+
+    function noBoardQuality() {
+      return incoming().get('boardQuality', null) == null;
+    }
+
+    // Bước VI: Ban TGĐ duyệt chất lượng mẫu khi QA/KCS đã ghi đạt và khách chưa xác nhận.
+    function sampleBoardQualityOk() {
+      return existing().sampleStatus == 'QA_PASS' &&
+        incoming().sampleStatus == 'QA_PASS' &&
+        existing().get('boardQuality', null) == null &&
+        existing().get('customerDecision', '') == '' &&
+        boardStampOk(incoming().get('boardQuality', null)) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['boardQuality', 'updatedAt', 'updatedByUid']);
     }
 
     function acceptanceIdentityOk() {
@@ -2848,9 +2872,10 @@ service cloud.firestore {
         incoming().sampleMadeNote is string &&
         incoming().sampleMadeNote.size() > 0 &&
         incoming().sampleMadeNote.size() <= 2000 &&
+        noBoardQuality() &&
         incoming().diff(existing()).affectedKeys().hasOnly([
           'sampleStatus', 'sampleMadeNote', 'qaResult', 'qaNote', 'customerDecision', 'customerNote',
-          'attachments', 'updatedAt', 'updatedByUid'
+          'attachments', 'boardQuality', 'updatedAt', 'updatedByUid'
         ]);
     }
 
@@ -2869,14 +2894,16 @@ service cloud.firestore {
           (incoming().qaResult == 'FAIL' && incoming().sampleStatus == 'FAILED') ||
           (incoming().qaResult == 'REDO' && incoming().sampleStatus == 'REDO')
         ) &&
+        noBoardQuality() &&
         incoming().diff(existing()).affectedKeys().hasOnly([
           'sampleStatus', 'qaResult', 'qaNote', 'customerDecision', 'customerNote', 'massOpen',
-          'attachments', 'updatedAt', 'updatedByUid'
+          'attachments', 'boardQuality', 'updatedAt', 'updatedByUid'
         ]);
     }
 
     function confirmCustomerOk() {
       return existing().sampleStatus == 'QA_PASS' &&
+        existing().get('boardQuality', null) != null &&
         incoming().customerNote is string &&
         incoming().customerNote.size() > 0 &&
         incoming().customerNote.size() <= 2000 &&
@@ -2898,9 +2925,10 @@ service cloud.firestore {
         incoming().qaNote is string &&
         incoming().qaNote.size() > 0 &&
         incoming().qaNote.size() <= 2000 &&
+        noBoardQuality() &&
         incoming().diff(existing()).affectedKeys().hasOnly([
           'sampleStatus', 'qaResult', 'qaNote', 'customerDecision', 'customerNote', 'massOpen',
-          'attachments', 'updatedAt', 'updatedByUid'
+          'attachments', 'boardQuality', 'updatedAt', 'updatedByUid'
         ]);
     }
 
@@ -2941,6 +2969,7 @@ service cloud.firestore {
         incoming().customerNote == '' &&
         incoming().attachments is list &&
         incoming().attachments.size() == 0 &&
+        noBoardQuality() &&
         fulfillmentTouchOk() &&
         acceptancePlanOk(docId);
     }
@@ -2976,6 +3005,7 @@ service cloud.firestore {
           (markMadeOk() && maker) ||
           (recordQaOk() && qa) ||
           (confirmCustomerOk() && salesHead) ||
+          (sampleBoardQualityOk() && board) ||
           (reopenSampleOk() && qa) ||
           (acceptanceFilesOnlyOk() && filer)
         );
@@ -2991,7 +3021,7 @@ service cloud.firestore {
       return incoming().keys().hasOnly([
           'id', 'planId', 'entity', 'contractId', 'lotCode',
           'quantityAccepted', 'quantityRejected', 'ncrId', 'note',
-          'linkedShipmentId', 'acceptedFloor', 'updatedAt', 'updatedByUid'
+          'linkedShipmentId', 'acceptedFloor', 'boardQuality', 'updatedAt', 'updatedByUid'
         ]) &&
         incoming().id == docId &&
         incoming().planId is string &&
@@ -3041,6 +3071,7 @@ service cloud.firestore {
         lotShapeOk(docId) &&
         incoming().linkedShipmentId == '' &&
         incoming().acceptedFloor == 0 &&
+        noBoardQuality() &&
         lotGateOk() &&
         lotNcrOk();
     }
@@ -3059,14 +3090,36 @@ service cloud.firestore {
       let active = admin || (actorActive(data) && actorEntityOk(data));
       let qa = active && (admin || actorBoard(data) || actorDept(data) == 'PHONG_QA_QC');
       let shipper = active && (admin || logisticsActor(data));
+      let board = active && (admin || actorBoard(data));
       return lotShapeOk(docId) &&
         incoming().planId == existing().planId &&
         incoming().entity == existing().entity &&
         incoming().contractId == existing().contractId &&
         (
-          (qa && lotQuantityLockOk() && (incoming().ncrId == existing().get('ncrId', '') || lotNcrOk())) ||
+          // Nhánh Ban TGĐ duyệt chất lượng lô đứng đầu, điều kiện rẻ trước (ngân sách 1000 biểu thức).
+          (existing().get('boardQuality', null) == null && incoming().get('boardQuality', null) != null &&
+            board && lotBoardQualityOk()) ||
+          (qa && lotQuantityLockOk() && lotBoardQualityKeptOk() && (incoming().ncrId == existing().get('ncrId', '') || lotNcrOk())) ||
           (shipper && lotLinkOnlyOk())
         );
+    }
+
+    // Bước VII: Ban TGĐ duyệt chất lượng lô có số lượng đạt, chưa giữ cho lô hàng.
+    function lotBoardQualityOk() {
+      return existing().get('boardQuality', null) == null &&
+        existing().quantityAccepted > 0 &&
+        existing().get('linkedShipmentId', '') == '' &&
+        boardStampOk(incoming().get('boardQuality', null)) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['boardQuality', 'updatedAt', 'updatedByUid']);
+    }
+
+    // QA sửa lô: giữ dấu duyệt khi số lượng không đổi, đổi số lượng thì xóa dấu (duyệt lại).
+    function lotBoardQualityKeptOk() {
+      let same = incoming().quantityAccepted == existing().quantityAccepted &&
+        incoming().quantityRejected == existing().quantityRejected;
+      return same
+        ? incoming().get('boardQuality', null) == existing().get('boardQuality', null)
+        : noBoardQuality();
     }
 
     // Giữ số lượng khi lô đã trỏ tới một lô hàng.
@@ -3078,6 +3131,7 @@ service cloud.firestore {
       let open = linked == '' && nextLink == '' && incoming().acceptedFloor == 0;
       let locking = linked == '' &&
         nextLink != '' &&
+        existing().get('boardQuality', null) != null &&
         incoming().acceptedFloor == incoming().quantityAccepted &&
         incoming().quantityAccepted == existing().quantityAccepted &&
         incoming().quantityRejected == existing().quantityRejected;
@@ -3107,6 +3161,7 @@ service cloud.firestore {
         incoming().note == existing().get('note', '') &&
         incoming().diff(existing()).affectedKeys().hasOnly(['linkedShipmentId', 'acceptedFloor', 'updatedAt', 'updatedByUid']);
       let reserve = linked == '' &&
+        existing().get('boardQuality', null) != null &&
         nextLink.size() >= 4 &&
         nextLink.size() <= 128 &&
         incoming().acceptedFloor == incoming().quantityAccepted &&
@@ -3220,7 +3275,8 @@ service cloud.firestore {
         lot.contractId == incoming().contractId &&
         lot.linkedShipmentId == incoming().id &&
         lot.acceptedFloor == lot.quantityAccepted &&
-        lot.quantityAccepted > 0;
+        lot.quantityAccepted > 0 &&
+        lot.get('boardQuality', null) != null;
     }
 
     function shipmentUpdateOk(docId) {

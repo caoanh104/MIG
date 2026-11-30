@@ -7,6 +7,7 @@ import { Modal } from '../common/Modal';
 import type { ERPContract } from '../../types/erp';
 import { orderTypeLabel } from '../../utils/salesProcess';
 import { contractMassProductionGate } from '../../utils/contractModel';
+import { approveLotQuality, approveSampleQuality, canApproveBoardQuality } from '../../utils/boardQuality';
 import {
   SAMPLE_STATUS_LABELS,
   SHIPMENT_STATUS_LABELS,
@@ -290,6 +291,15 @@ function SampleSection({
           </p>
           {acceptance.sampleMadeNote && <p>Làm mẫu: {acceptance.sampleMadeNote}</p>}
           {acceptance.qaNote && <p>QA/KCS ({acceptance.qaResult || '—'}): {acceptance.qaNote}</p>}
+          {acceptance.boardQuality && (
+            <p className="font-semibold text-emerald-800">
+              Ban TGĐ đã duyệt chất lượng mẫu: {acceptance.boardQuality.by}
+              {acceptance.boardQuality.note ? ` · ${acceptance.boardQuality.note}` : ''}
+            </p>
+          )}
+          {acceptance.sampleStatus === 'QA_PASS' && !acceptance.boardQuality && (
+            <p className="text-amber-800">Chờ Ban Tổng Giám đốc duyệt chất lượng mẫu rồi mới gửi khách xác nhận.</p>
+          )}
           {acceptance.customerNote && <p>Ý khách ({acceptance.customerDecision || '—'}): {acceptance.customerNote}</p>}
           <AttachmentList files={acceptance.attachments} recordId={acceptance.planId} collectionName="erp_order_acceptance" onToast={onToast} />
           {(canMarkSampleMade(currentUser, entity) && (acceptance.sampleStatus === 'OPEN' || acceptance.sampleStatus === 'REDO')) && (
@@ -310,7 +320,22 @@ function SampleSection({
               onSubmit={(result) => saveNext(recordSampleQa(acceptance, result, note, uid()), 'Đã ghi kết quả QA/KCS.')}
             />
           )}
-          {canConfirmCustomerApproval(currentUser, entity) && acceptance.sampleStatus === 'QA_PASS' && (
+          {canApproveBoardQuality(currentUser, entity) && acceptance.sampleStatus === 'QA_PASS' && !acceptance.boardQuality && (
+            <NoteForm
+              label="Ý kiến Ban TGĐ về chất lượng mẫu"
+              note={note}
+              setNote={setNote}
+              busy={busy}
+              submit="Duyệt chất lượng mẫu"
+              onSubmit={() =>
+                saveNext(
+                  approveSampleQuality(acceptance, currentUser?.fullName || 'Ban Tổng Giám đốc', uid(), note),
+                  'Ban TGĐ đã duyệt chất lượng mẫu. Kinh doanh gửi khách xác nhận.'
+                )
+              }
+            />
+          )}
+          {canConfirmCustomerApproval(currentUser, entity) && acceptance.sampleStatus === 'QA_PASS' && acceptance.boardQuality && (
             <CustomerForm
               note={note}
               setNote={setNote}
@@ -396,6 +421,28 @@ function LotSection({
               {lot.quantityRejected.toLocaleString('vi-VN')}
               {lot.ncrId ? ` · NCR ${lot.ncrId}` : ''}
               {lot.note ? ` · ${lot.note}` : ''}
+              {lot.quantityAccepted > 0 &&
+                (lot.boardQuality ? (
+                  <span className="font-semibold text-emerald-800"> · Ban TGĐ đã duyệt chất lượng ({lot.boardQuality.by})</span>
+                ) : (
+                  <span className="text-amber-800"> · chờ Ban TGĐ duyệt chất lượng lô</span>
+                ))}
+              {lot.quantityAccepted > 0 && !lot.boardQuality && !lot.linkedShipmentId && canApproveBoardQuality(currentUser, acceptance.entity) && (
+                <button
+                  type="button"
+                  className="ml-2 rounded bg-emerald-600 px-2 py-0.5 font-bold text-white"
+                  disabled={busy}
+                  onClick={() => {
+                    void onRun(async () => {
+                      const next = approveLotQuality(lot, currentUser?.fullName || 'Ban Tổng Giám đốc', uidOf(currentUser?.id), '');
+                      if (!next.ok) throw new Error(next.message);
+                      await saveErpDocument('erp_order_lots', next.value);
+                    }, `Ban TGĐ đã duyệt chất lượng lô ${lot.lotCode}.`);
+                  }}
+                >
+                  Duyệt chất lượng lô
+                </button>
+              )}
               {lot.linkedShipmentId && (canRecordLot(currentUser, acceptance.entity) || canEditShipment(currentUser, acceptance.entity)) && (
                 <button
                   type="button"
@@ -485,7 +532,8 @@ function ShipmentSection({
   const [draft, setDraft] = useState<Partial<OrderShipment>>({});
   if (!acceptance) return null;
   const canWrite = canEditShipment(currentUser, acceptance.entity);
-  const acceptedLots = lots.filter((lot) => lot.quantityAccepted > 0);
+  // Lưu đồ V10.03 bước VII: chỉ lô đã được Ban TGĐ duyệt chất lượng mới tạo lô hàng.
+  const acceptedLots = lots.filter((lot) => lot.quantityAccepted > 0 && Boolean(lot.boardQuality));
 
   const create = () => {
     const lot = acceptedLots.find((item) => item.id === lotId);
@@ -507,7 +555,9 @@ function ShipmentSection({
   return (
     <section className="space-y-2 rounded-xl border border-slate-200 p-3">
       <h5 className="font-bold text-slate-900">3. Xuất hàng / hải quan</h5>
-      <p className="text-slate-500">Kho vận và kinh doanh ghi. Kế toán được xem. Chỉ tạo sau khi lô có số lượng đạt.</p>
+      <p className="text-slate-500">
+        Kho vận và kinh doanh ghi. Kế toán được xem. Chỉ tạo sau khi lô có số lượng đạt và Ban TGĐ đã duyệt chất lượng lô.
+      </p>
       {shipments.length === 0 && <p>Chưa có lô hàng.</p>}
       {shipments.map((shipment) => (
         <ShipmentCard
