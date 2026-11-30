@@ -2943,6 +2943,65 @@ async function main() {
     })
   );
 
+  // --- erp_shipments: theo dõi lô hàng xuất nhập khẩu ---
+  const shipUser = (uid: string, email: string) => testEnv.authenticatedContext(uid, { email, email_verified: true }).firestore();
+  const xnkMvn = shipUser('xnk-mvn', 'xnk.mvn@mig.com.vn');
+  const xnkMig = shipUser('xnk-mig', 'xnk.mig@mig.com.vn');
+  const ketoanMvn = shipUser('kt-mvn', 'kt.mvn@mig.com.vn');
+  const salesMvn = shipUser('kd-mvn', 'kd.mvn@mig.com.vn');
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await setDoc(doc(db, 'erp_departments', 'dept-perm-mh'), {
+      id: 'dept-perm-mh', code: 'PHONG_MUA_HANG_KHO', name: 'Mua hang', allowedSubsystems: ['08_MUA_HANG_GIA_CONG', '09_KHO_TRUY_XUAT'],
+    });
+    const person = (id: string, email: string, departmentCode: string, entity: string) =>
+      setDoc(doc(db, 'erp_users', id), { id, email, fullName: id, role: 'STAFF', roleCode: 'STAFF', accountKind: 'STAFF', departmentCode, entity, status: 'ACTIVE' });
+    await person('xnk-mvn', 'xnk.mvn@mig.com.vn', 'PHONG_MUA_HANG_KHO', 'MVN');
+    await person('xnk-mig', 'xnk.mig@mig.com.vn', 'PHONG_MUA_HANG_KHO', 'MIG');
+    await person('kt-mvn', 'kt.mvn@mig.com.vn', 'PHONG_TAI_CHINH_KE_TOAN', 'MVN');
+    await person('kd-mvn', 'kd.mvn@mig.com.vn', 'PHONG_KINH_DOANH', 'MVN');
+  });
+  const shipment = (over: Record<string, unknown> = {}) => ({
+    id: 'shp-nk-2026-abc123', kind: 'SHIPMENT', code: 'NK-2026-ABC123', direction: 'NHAP', entity: 'MVN',
+    title: 'IC STM32 (gia dinh)', partner: 'NCC gia dinh', poRefs: 'PO-01', carrier: 'DHL', mode: 'EXPRESS',
+    billNo: '', etd: '', eta: '2026-12-05', stage: 'CHO_SHIP', currentLocation: '', declarationNo: '',
+    taxVnd: 0, freightVnd: 0, otherCostVnd: 0, warehouse: '', owner: 'xnk-mvn',
+    docs: {}, issues: [], log: [{ at: '2026-11-30T00:00:00Z', stage: 'CHO_SHIP', by: 'xnk-mvn' }],
+    createdBy: 'xnk-mvn', createdByUid: 'xnk-mvn', createdAt: '2026-11-30T00:00:00Z', updatedAt: '2026-11-30T00:00:00Z',
+    ...over,
+  });
+  const shipRef = (db: ReturnType<typeof shipUser>) => doc(db, 'erp_shipments', 'shp-nk-2026-abc123');
+  await expectDeny('sales staff cannot create a shipment', setDoc(shipRef(salesMvn), shipment({ createdByUid: 'kd-mvn' })));
+  await expectDeny('accounting cannot create a shipment', setDoc(shipRef(ketoanMvn), shipment({ createdByUid: 'kt-mvn' })));
+  await expectDeny('MIG purchasing cannot create an MVN shipment', setDoc(shipRef(xnkMig), shipment({ createdByUid: 'xnk-mig' })));
+  await expectDeny('creator uid must be the caller', setDoc(shipRef(xnkMvn), shipment({ createdByUid: 'someone-else' })));
+  await expectDeny('unknown stage is rejected', setDoc(shipRef(xnkMvn), shipment({ stage: 'BAY_RA_NGOAI' })));
+  await expectDeny('empty title is rejected', setDoc(shipRef(xnkMvn), shipment({ title: '' })));
+  await expectDeny('negative tax is rejected', setDoc(shipRef(xnkMvn), shipment({ taxVnd: -5 })));
+  await expectAllow('MVN purchasing creates an MVN shipment', setDoc(shipRef(xnkMvn), shipment()));
+  await expectAllow('MVN purchasing moves it to shipped with a bill', updateDoc(shipRef(xnkMvn), {
+    stage: 'DA_SHIP', billNo: '1234567890', currentLocation: 'Memphis, US', updatedAt: '2026-12-01T00:00:00Z',
+  }));
+  await expectDeny('entity cannot be moved by staff', updateDoc(shipRef(xnkMvn), { entity: 'MIG' }));
+  await expectDeny('code cannot change', updateDoc(shipRef(xnkMvn), { code: 'NK-2026-ZZZZZZ' }));
+  await expectDeny('direction cannot change', updateDoc(shipRef(xnkMvn), { direction: 'XUAT' }));
+  await expectDeny('MIG purchasing cannot update an MVN shipment', updateDoc(shipRef(xnkMig), { currentLocation: 'Ha Noi' }));
+  await expectDeny('accounting cannot update a shipment', updateDoc(shipRef(ketoanMvn), { taxVnd: 1 }));
+  await expectAllow('MVN accounting reads the MVN shipment', getDoc(shipRef(ketoanMvn)));
+  await expectAllow('MVN accounting lists MVN shipments', getDocs(query(collection(ketoanMvn, 'erp_shipments'),
+    where('entity', '==', 'MVN'), where('kind', '==', 'SHIPMENT'))));
+  await expectAllow('MVN purchasing lists MVN shipments', getDocs(query(collection(xnkMvn, 'erp_shipments'),
+    where('entity', '==', 'MVN'), where('kind', '==', 'SHIPMENT'))));
+  await expectDeny('sales staff cannot read shipments', getDoc(shipRef(salesMvn)));
+  await expectDeny('MIG purchasing cannot read MVN shipments', getDoc(shipRef(xnkMig)));
+  await expectDeny('unfiltered list by entity staff is rejected', getDocs(query(collection(xnkMig, 'erp_shipments'), where('kind', '==', 'SHIPMENT'))));
+  await expectDeny('MIG purchasing cannot list with an MVN filter', getDocs(query(collection(xnkMig, 'erp_shipments'), where('entity', '==', 'MVN'))));
+  await expectAllow('MIG purchasing lists its own entity', getDocs(query(collection(xnkMig, 'erp_shipments'), where('entity', '==', 'MIG'))));
+  await expectAllow('canonical admin lists all shipments', getDocs(query(collection(claimAdmin, 'erp_shipments'), where('kind', '==', 'SHIPMENT'))));
+  await expectDeny('guest cannot read shipments', getDoc(shipRef(guest)));
+  await expectDeny('staff cannot delete a shipment', deleteDoc(shipRef(xnkMvn)));
+  await expectAllow('canonical admin can delete a shipment', deleteDoc(shipRef(claimAdmin)));
+
   await testEnv.cleanup();
   console.log('firestore.rules.test.ts: all assertions passed');
 }
