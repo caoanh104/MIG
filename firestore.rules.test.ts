@@ -3117,6 +3117,8 @@ async function main() {
   await expectDeny('không tự khai sang phòng khác', setDoc(wpRef(wpEng2, 'wp-wp-eng2-2026-W49'), week('wp-eng2', { departmentCode: 'PHONG_KINH_DOANH' })));
   await expectDeny('không tự khai sang pháp nhân khác', setDoc(wpRef(wpEng2, 'wp-wp-eng2-2026-W49'), week('wp-eng2', { entity: 'MIG' })));
   await expectDeny('không tạo sẵn nhận xét của quản lý', setDoc(wpRef(wpEng2, 'wp-wp-eng2-2026-W49'), week('wp-eng2', { review: { note: 'Tốt', by: 'x', byUid: 'wp-head', at: '2026-12-01' } })));
+  await expectDeny('không cài sẵn nhận xét với mã người viết trống', setDoc(wpRef(wpEng2, 'wp-wp-eng2-2026-W49'), week('wp-eng2', { review: { note: 'Đã duyệt', by: 'Trưởng phòng', byUid: '', at: '2026-12-01T00:00:00Z' } })));
+  await expectDeny('nhận xét lúc tạo không có thêm trường', setDoc(wpRef(wpEng2, 'wp-wp-eng2-2026-W49'), week('wp-eng2', { review: { note: '', by: '', byUid: '', at: '', ok: true } })));
   await expectAllow('kỹ sư 2 tạo kế hoạch', setDoc(wpRef(wpEng2, 'wp-wp-eng2-2026-W49'), week('wp-eng2')));
 
   await expectAllow('chủ đọc kế hoạch của mình', getDoc(wpRef(wpEng, 'wp-wp-eng-2026-W49')));

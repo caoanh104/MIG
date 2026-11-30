@@ -2556,8 +2556,9 @@ service cloud.firestore {
     // Collection: erp_work_plans (kế hoạch tuần wp-{uid}-{tuần}, sổ nút thắt wb-{uid}).
     match /erp_work_plans/{docId} {
       allow read: if resource != null && (wpOwnerRead(resource.data) || wpTeamReader(resource.data));
+      // Nhận xét quản lý lúc tạo phải trống hoàn toàn: chủ không tự cài sẵn "đã nhận xét".
       allow create: if wpOwnerWrite(docId) &&
-        (incoming().kind != 'WEEK' || incoming().review.get('byUid', '') == '');
+        (incoming().kind != 'WEEK' || incoming().review == { 'note': '', 'by': '', 'byUid': '', 'at': '' });
       // Kiểm tra rẻ trước để không chạm giới hạn 1000 biểu thức khi phải thử cả nhánh quản lý.
       allow update: if (existing().ownerUid == request.auth.uid &&
           incoming().get('review', {}) == existing().get('review', {}) &&
