@@ -1842,6 +1842,7 @@ async function main() {
     amountVnd: 1000000,
     orderType: 'SAN_PHAM_MOI',
     requesterUid: 'staff-1',
+    createdByUid: 'staff-1',
     dueAt: '2026-12-01T00:00:00.000Z',
     dept: 'Kinh doanh',
     requester: 'Nhan vien',
@@ -1945,7 +1946,7 @@ async function main() {
     'price sheet amount cannot sit below the declared selling total',
     setDoc(doc(staff, 'erp_approvals', 'apr-under'), {
       ...lowFeas,
-      id: 'apr-under',
+      id: 'apr-under', createdByUid: 'staff-1',
       kind: 'PRICE_SHEET',
       amountVnd: 1000,
       sellingTotal: 500000000,
@@ -1982,7 +1983,7 @@ async function main() {
     'legacy price sheet at the threshold cannot use the department route',
     setDoc(doc(staff, 'erp_approvals', 'apr-old-price-dept'), {
       ...lowFeas,
-      id: 'apr-old-price-dept',
+      id: 'apr-old-price-dept', createdByUid: 'staff-1',
       kind: 'PRICE_SHEET',
       amountVnd: 200000000,
       orderType: 'SAN_PHAM_CU',
@@ -1993,7 +1994,7 @@ async function main() {
     'legacy price sheet at the threshold goes to the board',
     setDoc(doc(staff, 'erp_approvals', 'apr-old-price-board'), {
       ...lowFeas,
-      id: 'apr-old-price-board',
+      id: 'apr-old-price-board', createdByUid: 'staff-1',
       kind: 'PRICE_SHEET',
       amountVnd: 200000000,
       orderType: 'SAN_PHAM_CU',
@@ -2004,7 +2005,7 @@ async function main() {
     'without a settings document, 199999999 uses the department route',
     setDoc(doc(staff, 'erp_approvals', 'apr-old-price-low'), {
       ...lowFeas,
-      id: 'apr-old-price-low',
+      id: 'apr-old-price-low', createdByUid: 'staff-1',
       kind: 'PRICE_SHEET',
       amountVnd: 199999999,
       orderType: 'GIA_CONG_CU',
@@ -2050,7 +2051,7 @@ async function main() {
     'without a settings document, 200000000 goes to the board',
     setDoc(doc(staff, 'erp_approvals', 'apr-high'), {
       ...lowFeas,
-      id: 'apr-high',
+      id: 'apr-high', createdByUid: 'staff-1',
       kind: 'PRICE_SHEET',
       amountVnd: 200000000,
       routeTo: 'BAN_TONG_GIAM_DOC',
@@ -2084,6 +2085,13 @@ async function main() {
       amountVnd: 200000000,
       routeTo: 'BAN_TONG_GIAM_DOC',
       financeConfirm: { by: 'Gia', byUid: 'staff-1', at: '2026-11-30T01:00:00.000Z', note: '' },
+    })
+  );
+  await expectDeny(
+    'a price sheet must record the signed-in user as its maker',
+    setDoc(doc(chief, 'erp_approvals', 'apr-price-nomaker'), {
+      ...lowFeas, id: 'apr-price-nomaker', kind: 'PRICE_SHEET', amountVnd: 200000000, routeTo: 'BAN_TONG_GIAM_DOC',
+      requesterUid: 'staff-1', createdByUid: 'staff-1',
     })
   );
   await expectDeny(
@@ -2378,7 +2386,7 @@ async function main() {
   };
   await expectAllow(
     'uid-keyed board covers a department-routed price sheet',
-    setDoc(doc(staff, 'erp_approvals', 'apr-price-uid'), { ...price150, id: 'apr-price-uid' })
+    setDoc(doc(staff, 'erp_approvals', 'apr-price-uid'), { ...price150, id: 'apr-price-uid', createdByUid: 'staff-1' })
       .then(() =>
         updateDoc(doc(chief, 'erp_approvals', 'apr-price-uid'), {
           financeConfirm: { by: 'Ke toan truong', byUid: 'chief-1', at: '2026-11-30T01:00:00.000Z', note: '' },
