@@ -305,6 +305,15 @@ export const SUBSYSTEMS: SubsystemMeta[] = [
     description: 'Chứng nhận ISO 9001, ISO 14001, QCVN 31/BGTVT, QCVN 12/BTTTT, 3 bản quyền phần mềm, xuất hồ sơ thầu theo đối tác.',
     iconName: 'Award'
   },
+  {
+    code: '22_VAN_THU',
+    number: '22',
+    title: 'Văn thư & Lưu trữ',
+    leadDept: 'Hành chính tổng hợp',
+    group: 'finance_hr',
+    description: 'Thư viện tài liệu chung: biểu mẫu, quy chế, hồ sơ pháp lý, tài liệu họp theo pháp nhân và phòng ban; giữ lịch sử phiên bản.',
+    iconName: 'FileText'
+  },
   // Nhóm Vận hành & Hệ thống
   {
     code: '19_CONG_VIEC_PHE_DUYET',

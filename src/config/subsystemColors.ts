@@ -337,6 +337,20 @@ export const SUBSYSTEM_THEMES: Record<SubsystemCode, SubsystemColorTheme> = {
     primaryBtn: 'bg-teal-700 hover:bg-teal-800 text-white',
     softBadge: 'bg-teal-100 text-teal-900 border-teal-200'
   },
+  '22_VAN_THU': {
+    name: 'Amber Records',
+    activeBg: 'bg-gradient-to-r from-amber-600 to-orange-700 text-white',
+    activeBorder: 'border-amber-600',
+    activeShadow: 'shadow-amber-600/25',
+    iconBoxBg: 'bg-amber-100 group-hover:bg-amber-200',
+    iconText: 'text-amber-800',
+    numBadge: 'text-amber-800 bg-amber-50 border-amber-200',
+    headerBarGradient: 'from-amber-600 via-orange-600 to-stone-700',
+    headerTintBg: 'bg-gradient-to-br from-white via-white to-amber-50/70',
+    headerBorder: 'border-amber-200/80',
+    primaryBtn: 'bg-amber-600 hover:bg-amber-700 text-white',
+    softBadge: 'bg-amber-100 text-amber-900 border-amber-200'
+  },
   '20_QUAN_TRI_HE_THONG': {
     name: 'Dark Slate Security',
     activeBg: 'bg-gradient-to-r from-slate-800 to-zinc-900 text-white',

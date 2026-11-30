@@ -774,7 +774,8 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     const deptSubs = currentUserDeptPerm?.allowedSubsystems || ['01_DIEU_HANH'];
     const customSubs = currentUser.customSubsystems || [];
-    const baseSet = new Set<string>([...deptSubs, ...customSubs]);
+    // 22_VAN_THU: thư viện tài liệu chung, mọi nhân sự đều vào; quyền từng tệp do firestore.rules quyết định.
+    const baseSet = new Set<string>([...deptSubs, ...customSubs, ...(currentUser.accountKind === 'CUSTOMER' ? [] : ['22_VAN_THU'])]);
 
     if (baseSet.has('04_CRM')) {
       ['KD01', 'KD02', 'KD03'].forEach((c) => baseSet.add(c));

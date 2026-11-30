@@ -86,6 +86,7 @@ const GateReviewPanel = lazy(() => import('../erp/GateReviewPanel'));
 const ProductionCostPanel = lazy(() => import('../erp/ProductionCostPanel'));
 const PartnerGoodsPanel = lazy(() => import('../erp/PartnerGoodsPanel'));
 const ShipmentTrackerPanel = lazy(() => import('../erp/ShipmentTrackerPanel'));
+const LibraryPanel = lazy(() => import('../erp/vanthu/LibraryPanel'));
 const DocRegisterPage = lazy(() => import('../erp/docControl/DocRegisterPage').then((mod) => ({ default: mod.DocRegisterPage })));
 import { RejectReasonDialog } from '../erp/RejectReasonDialog';
 import { canDecideApprovalItem, isSalesCoverItem, seesSalesCoverQueue } from '../../utils/dutyRoles';
@@ -306,6 +307,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           { title: 'Công việc', items: erpTasks }
         ];
       case '21_KIEM_SOAT_TAI_LIEU':
+      case '22_VAN_THU':
         return [];
       case '20_QUAN_TRI_HE_THONG':
         return isSupremeAdmin
@@ -1169,6 +1171,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             </div>
           </div>
         </div>
+      )}
+
+      {activeSubsystem === '22_VAN_THU' && (
+        <Suspense fallback={<div className="p-6 text-sm text-slate-500">Đang mở thư viện tài liệu…</div>}>
+          <LibraryPanel onShowToast={handleToast} />
+        </Suspense>
       )}
 
       {activeSubsystem === '21_KIEM_SOAT_TAI_LIEU' && (

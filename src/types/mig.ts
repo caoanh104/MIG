@@ -65,7 +65,8 @@ export type SubsystemCode =
   | '18_HO_SO_NANG_LUC'
   | '19_CONG_VIEC_PHE_DUYET'
   | '20_QUAN_TRI_HE_THONG'
-  | '21_KIEM_SOAT_TAI_LIEU';
+  | '21_KIEM_SOAT_TAI_LIEU'
+  | '22_VAN_THU';
 
 export interface SubsystemMeta {
   code: SubsystemCode;
