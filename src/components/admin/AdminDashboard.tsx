@@ -85,6 +85,7 @@ const ProductIdeaPanel = lazy(() => import('../erp/ProductIdeaPanel'));
 const GateReviewPanel = lazy(() => import('../erp/GateReviewPanel'));
 const ProductionCostPanel = lazy(() => import('../erp/ProductionCostPanel'));
 const PartnerGoodsPanel = lazy(() => import('../erp/PartnerGoodsPanel'));
+const ShipmentTrackerPanel = lazy(() => import('../erp/ShipmentTrackerPanel'));
 const DocRegisterPage = lazy(() => import('../erp/docControl/DocRegisterPage').then((mod) => ({ default: mod.DocRegisterPage })));
 import { RejectReasonDialog } from '../erp/RejectReasonDialog';
 import { canDecideApprovalItem, isSalesCoverItem, seesSalesCoverQueue } from '../../utils/dutyRoles';
@@ -1238,6 +1239,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       {/* Hàng đối tác cấp cho hợp đồng hợp tác làm sản phẩm: Mua hàng xác nhận đã nhận */}
       {activeSubsystem === '08_MUA_HANG_GIA_CONG' && (
         <Suspense fallback={null}>
+          <ShipmentTrackerPanel onShowToast={handleToast} />
           <PartnerGoodsPanel onShowToast={handleToast} />
         </Suspense>
       )}

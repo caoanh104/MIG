@@ -347,6 +347,40 @@ service cloud.firestore {
       return canWriteFinanceLedger() || isDeptHeadOf('PHONG_KINH_DOANH');
     }
 
+    // XNK: Mua hàng (08) và Tài chính (15) cùng xem lô hàng; một lần tra hồ sơ phòng ban.
+    // listing: so pháp nhân bằng data.entity (không giá trị mặc định) để truy vấn thiếu
+    // where('entity') bị từ chối; get vẫn dùng profileSees như các collection khác.
+    function xnkShipmentCanReadDoc(data, listing) {
+      let admin = subsystemCanonicalAdmin();
+      let profile = admin ? {} : subsystemActor();
+      let accepted = ['08_MUA_HANG_GIA_CONG', '15_TAI_CHINH'];
+      let custom = profile.get('customSubsystems', []);
+      let deptId = admin ? '' : subsystemDepartmentId(profile.get('departmentCode', ''));
+      let sees = broadProfile(profile) ||
+        (listing ? profile.get('entity', 'MIG') == data.entity : profileSees(profile, data));
+      return admin || (subsystemActiveStaff(profile) && sees &&
+        ((custom is list && custom.hasAny(accepted)) || (deptId != '' &&
+          get(/databases/$(database)/documents/erp_departments/$(deptId))
+            .data.get('allowedSubsystems', []).hasAny(accepted))));
+    }
+
+    function xnkShipmentFieldsOk() {
+      let d = incoming();
+      return d.get('kind', '') == 'SHIPMENT' &&
+        d.get('direction', '') in ['NHAP', 'XUAT'] &&
+        d.get('entity', '') in ['MIG', 'MVN', 'MSG'] &&
+        d.get('stage', '') in ['CHO_SHIP', 'DA_SHIP', 'DANG_VAN_CHUYEN', 'DA_VE_VN', 'DA_MO_TK',
+          'DA_THONG_QUAN', 'DA_GIAO_KHO', 'HOAN_TAT', 'CHUAN_BI', 'DA_BOOKING', 'DA_GIAO_HANG'] &&
+        d.get('code', '') is string && d.get('code', '').size() <= 32 &&
+        d.get('title', '') is string && d.get('title', '').size() >= 1 && d.get('title', '').size() <= 300 &&
+        isValidBoundedString('partner', 300) && isValidBoundedString('poRefs', 300) &&
+        isValidBoundedString('billNo', 100) && isValidBoundedString('currentLocation', 300) &&
+        isValidBoundedString('declarationNo', 100) && isValidBoundedString('warehouse', 200) &&
+        isValidNonNegNumber('taxVnd') && isValidNonNegNumber('freightVnd') && isValidNonNegNumber('otherCostVnd') &&
+        d.get('log', []) is list && d.get('log', []).size() <= 200 &&
+        d.get('issues', []) is list && d.get('issues', []).size() <= 50;
+    }
+
     function inventoryProfile(profile) {
       return profileIsActive(profile) && (
         deptIs(profile, 'BAN_TONG_GIAM_DOC') ||
@@ -2380,6 +2414,20 @@ service cloud.firestore {
         isValidBoundedString('name', 300) &&
         isValidNonNegNumber('stockQty') &&
         isValidNonNegNumber('unitPrice');
+      allow delete: if subsystemCanonicalAdmin();
+    }
+
+    // Collection: erp_shipments (theo dõi lô hàng xuất nhập khẩu)
+    match /erp_shipments/{docId} {
+      allow get: if resource == null ? subsystemCanRead('08_MUA_HANG_GIA_CONG') : xnkShipmentCanReadDoc(resource.data, false);
+      allow list: if xnkShipmentCanReadDoc(resource.data, true);
+      allow create: if inventoryWriteAllowed(incoming(), false) && hasValidId(docId) &&
+        xnkShipmentFieldsOk() && incoming().get('createdByUid', '') == request.auth.uid;
+      allow update: if inventoryWriteAllowed(existing(), true) && hasValidId(docId) && idUnchanged() &&
+        xnkShipmentFieldsOk() &&
+        incoming().get('code', '') == existing().get('code', '') &&
+        incoming().get('direction', '') == existing().get('direction', '') &&
+        incoming().get('createdByUid', '') == existing().get('createdByUid', '');
       allow delete: if subsystemCanonicalAdmin();
     }
 
