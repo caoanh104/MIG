@@ -442,3 +442,6 @@ export { askMigAssistant } from './assistant/callable';
 // Triển khai chỉ hai hàm này:
 //   firebase deploy --only functions:mig:getCallToken,functions:mig:endCall --project leafy-summer-428518-c1
 export { getCallToken, endCall } from './chatCallCallables';
+// Văn thư & Lưu trữ, đợt 1: thư viện tài liệu chung. Dùng tài khoản dịch vụ mig-chat (không cần cấp IAM mới).
+//   firebase deploy --only functions:mig:grantLibraryFile --project leafy-summer-428518-c1
+export { grantLibraryFile } from './libraryCallables';

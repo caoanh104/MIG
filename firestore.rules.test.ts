@@ -3002,6 +3002,77 @@ async function main() {
   await expectDeny('staff cannot delete a shipment', deleteDoc(shipRef(xnkMvn)));
   await expectAllow('canonical admin can delete a shipment', deleteDoc(shipRef(claimAdmin)));
 
+  // --- erp_library_files: thư viện tài liệu chung (Văn thư & Lưu trữ) ---
+  const libUser = (uid: string) => testEnv.authenticatedContext(uid, { email: `${uid}@mig.com.vn`, email_verified: true }).firestore();
+  const vtMig = libUser('lib-vt');
+  const kdMig = libUser('lib-kd');
+  const kdHead = libUser('lib-kdhead');
+  const ktMig = libUser('lib-kt');
+  const mvnKd = libUser('lib-mvn');
+  const ceoLib = libUser('lib-ceo');
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    const person = (id: string, departmentCode: string, entity: string, role = 'STAFF') =>
+      setDoc(doc(db, 'erp_users', id), { id, email: `${id}@mig.com.vn`, fullName: id, role, roleCode: role, accountKind: 'STAFF', departmentCode, entity, status: 'ACTIVE' });
+    await person('lib-vt', 'PHONG_HANH_CHINH_NHAN_SU', 'MIG');
+    await person('lib-kd', 'PHONG_KINH_DOANH', 'MIG');
+    await person('lib-kdhead', 'PHONG_KINH_DOANH', 'MIG', 'DEPT_HEAD');
+    await person('lib-kt', 'PHONG_TAI_CHINH_KE_TOAN', 'MIG');
+    await person('lib-mvn', 'PHONG_KINH_DOANH', 'MVN');
+    await person('lib-ceo', 'BAN_TONG_GIAM_DOC', 'ALL', 'DEPT_HEAD');
+  });
+  const libFile = (id: string, over: Record<string, unknown> = {}) => ({
+    id, kind: 'LIBRARY_FILE', entity: 'MIG', ownerDept: 'PHONG_HANH_CHINH_NHAN_SU', folder: 'Hành chính tổng hợp / Biểu mẫu',
+    title: 'Mẫu công văn (giả định)', note: '', viewLevel: 'NOI_BO', deptCodes: [], viewerUids: [], viewerNames: [],
+    versions: [{ rev: 1, path: `library/MIG/${id}/v1-mau.docx`, name: 'mau.docx', size: 10, contentType: 'application/msword', note: '', by: 'lib-vt', byUid: 'lib-vt', at: '2026-11-30T00:00:00Z' }],
+    currentRev: 1, status: 'ACTIVE', createdBy: 'lib-vt', createdByUid: 'lib-vt', createdAt: '2026-11-30T00:00:00Z',
+    updatedBy: 'lib-vt', updatedAt: '2026-11-30T00:00:00Z', ...over,
+  });
+  const libRef = (db: ReturnType<typeof libUser>, id: string) => doc(db, 'erp_library_files', id);
+  await expectAllow('văn thư tải lên tài liệu nội bộ', setDoc(libRef(vtMig, 'lib-noibo0001'), libFile('lib-noibo0001')));
+  await expectAllow('văn thư tải lên tài liệu theo phòng', setDoc(libRef(vtMig, 'lib-phong0001'), libFile('lib-phong0001', { viewLevel: 'PHONG_BAN', ownerDept: 'PHONG_KINH_DOANH', deptCodes: ['PHONG_TAI_CHINH_KE_TOAN'] })));
+  await expectAllow('văn thư tải lên tài liệu mật chỉ định kế toán', setDoc(libRef(vtMig, 'lib-mat00001'), libFile('lib-mat00001', { viewLevel: 'MAT', viewerUids: ['lib-kt'] })));
+  await expectDeny('nhân viên kinh doanh không tải lên', setDoc(libRef(kdMig, 'lib-kd000001'), libFile('lib-kd000001', { ownerDept: 'PHONG_KINH_DOANH', createdByUid: 'lib-kd' })));
+  await expectAllow('trưởng phòng kinh doanh tải lên mục phòng mình', setDoc(libRef(kdHead, 'lib-kdh00001'), libFile('lib-kdh00001', { ownerDept: 'PHONG_KINH_DOANH', createdByUid: 'lib-kdhead' })));
+  await expectDeny('trưởng phòng không tải lên mục phòng khác', setDoc(libRef(kdHead, 'lib-kdh00002'), libFile('lib-kdh00002', { createdByUid: 'lib-kdhead' })));
+  await expectDeny('văn thư MIG không tải lên cho MVN', setDoc(libRef(vtMig, 'lib-mvn00001'), libFile('lib-mvn00001', { entity: 'MVN' })));
+  await expectDeny('người tạo phải là chính mình', setDoc(libRef(vtMig, 'lib-fake0001'), libFile('lib-fake0001', { createdByUid: 'lib-kd' })));
+  await expectDeny('mức xem lạ bị chặn', setDoc(libRef(vtMig, 'lib-bad00001'), libFile('lib-bad00001', { viewLevel: 'CONG_KHAI' })));
+  await expectDeny('tài liệu mới phải bắt đầu bản 1', setDoc(libRef(vtMig, 'lib-bad00002'), libFile('lib-bad00002', { currentRev: 2 })));
+
+  await expectAllow('nhân viên cùng pháp nhân đọc tài liệu nội bộ', getDoc(libRef(kdMig, 'lib-noibo0001')));
+  await expectDeny('nhân sự MVN không đọc tài liệu MIG', getDoc(libRef(mvnKd, 'lib-noibo0001')));
+  await expectAllow('phòng quản lý đọc tài liệu phòng ban', getDoc(libRef(kdMig, 'lib-phong0001')));
+  await expectAllow('phòng được chọn đọc tài liệu phòng ban', getDoc(libRef(ktMig, 'lib-phong0001')));
+  await expectDeny('nhân viên kinh doanh không đọc tài liệu mật', getDoc(libRef(kdMig, 'lib-mat00001')));
+  await expectAllow('kế toán được chỉ định đọc tài liệu mật', getDoc(libRef(ktMig, 'lib-mat00001')));
+  await expectAllow('Ban TGĐ đọc tài liệu mật', getDoc(libRef(ceoLib, 'lib-mat00001')));
+  await expectDeny('khách chưa đăng nhập không đọc', getDoc(libRef(guest, 'lib-noibo0001')));
+
+  const libList = (db: ReturnType<typeof libUser>, ...cs: ReturnType<typeof where>[]) => getDocs(query(collection(db, 'erp_library_files'), ...cs));
+  await expectAllow('list nội bộ theo pháp nhân', libList(kdMig, where('entity', '==', 'MIG'), where('viewLevel', '==', 'NOI_BO')));
+  await expectDeny('list nội bộ thiếu lọc pháp nhân bị chặn', libList(kdMig, where('viewLevel', '==', 'NOI_BO')));
+  await expectDeny('MVN list nội bộ của MIG bị chặn', libList(mvnKd, where('entity', '==', 'MIG'), where('viewLevel', '==', 'NOI_BO')));
+  await expectAllow('list phòng ban theo phòng được chọn', libList(ktMig, where('entity', '==', 'MIG'), where('viewLevel', '==', 'PHONG_BAN'), where('deptCodes', 'array-contains', 'PHONG_TAI_CHINH_KE_TOAN')));
+  await expectAllow('list phòng ban theo phòng quản lý', libList(kdMig, where('entity', '==', 'MIG'), where('viewLevel', '==', 'PHONG_BAN'), where('ownerDept', '==', 'PHONG_KINH_DOANH')));
+  await expectDeny('list phòng ban không lọc phòng bị chặn', libList(kdMig, where('entity', '==', 'MIG'), where('viewLevel', '==', 'PHONG_BAN')));
+  await expectAllow('văn thư list mọi tài liệu phòng ban', libList(vtMig, where('entity', '==', 'MIG'), where('viewLevel', '==', 'PHONG_BAN')));
+  await expectAllow('list tài liệu được chỉ định', libList(ktMig, where('kind', '==', 'LIBRARY_FILE'), where('viewerUids', 'array-contains', 'lib-kt')));
+  await expectAllow('list tài liệu mình tạo', libList(kdHead, where('createdByUid', '==', 'lib-kdhead')));
+  await expectDeny('list tài liệu mật không lọc bị chặn', libList(kdMig, where('entity', '==', 'MIG'), where('viewLevel', '==', 'MAT')));
+  await expectAllow('Ban TGĐ list toàn bộ', libList(ceoLib, where('kind', '==', 'LIBRARY_FILE')));
+
+  const libV2 = { versions: [...libFile('lib-noibo0001').versions, { rev: 2, path: 'library/MIG/lib-noibo0001/v2-mau.docx', name: 'mau.docx', size: 12, contentType: 'application/msword', note: 'sửa', by: 'lib-vt', byUid: 'lib-vt', at: '2026-12-01T00:00:00Z' }], currentRev: 2 };
+  await expectAllow('văn thư thay bản mới', updateDoc(libRef(vtMig, 'lib-noibo0001'), libV2));
+  await expectDeny('không xóa được bản cũ', updateDoc(libRef(vtMig, 'lib-noibo0001'), { versions: libFile('lib-noibo0001').versions, currentRev: 2 }));
+  await expectDeny('không lùi số phiên bản', updateDoc(libRef(vtMig, 'lib-noibo0001'), { currentRev: 1 }));
+  await expectDeny('không đổi pháp nhân', updateDoc(libRef(vtMig, 'lib-noibo0001'), { entity: 'MVN' }));
+  await expectDeny('nhân viên không sửa tài liệu', updateDoc(libRef(kdMig, 'lib-noibo0001'), { title: 'Sửa' }));
+  await expectDeny('trưởng phòng không chuyển tài liệu sang phòng mình', updateDoc(libRef(kdHead, 'lib-noibo0001'), { ownerDept: 'PHONG_KINH_DOANH' }));
+  await expectAllow('văn thư chuyển vào lưu trữ', updateDoc(libRef(vtMig, 'lib-noibo0001'), { status: 'ARCHIVED' }));
+  await expectDeny('văn thư không xóa hẳn', deleteDoc(libRef(vtMig, 'lib-noibo0001')));
+  await expectAllow('quản trị xóa được', deleteDoc(libRef(claimAdmin, 'lib-noibo0001')));
+
   await testEnv.cleanup();
   console.log('firestore.rules.test.ts: all assertions passed');
 }

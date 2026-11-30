@@ -381,6 +381,59 @@ service cloud.firestore {
         d.get('issues', []) is list && d.get('issues', []).size() <= 50;
     }
 
+    // Văn thư & Lưu trữ, đợt 1: thư viện tài liệu chung. Khớp functions/src/libraryFiles.ts.
+    // listing: so pháp nhân bằng data.entity (không giá trị mặc định) để truy vấn thiếu where('entity') bị từ chối.
+    function libReadOk(data, listing) {
+      let admin = subsystemCanonicalAdmin();
+      let p = admin ? {} : subsystemActor();
+      let dept = p.get('departmentCode', '');
+      let ent = p.get('entity', 'MIG');
+      let entOk = ent == 'ALL' || (listing ? ent == data.entity : ent == data.get('entity', 'MIG'));
+      return admin || (subsystemActiveStaff(p) && (
+        dept == 'BAN_TONG_GIAM_DOC' ||
+        request.auth.uid in data.viewerUids ||
+        data.createdByUid == request.auth.uid ||
+        (entOk && (data.viewLevel == 'NOI_BO' ||
+          (data.viewLevel == 'PHONG_BAN' && (dept == 'PHONG_HANH_CHINH_NHAN_SU' ||
+            dept == data.ownerDept || dept in data.deptCodes))))));
+    }
+
+    // Người ghi p (hồ sơ đã tra) có được ghi tài liệu data không. Không tra thêm.
+    function libWriter(p, data) {
+      let dept = p.get('departmentCode', '');
+      return subsystemActiveStaff(p) && profileSees(p, data) &&
+        (dept in ['BAN_TONG_GIAM_DOC', 'PHONG_HANH_CHINH_NHAN_SU'] ||
+          (p.get('role', '') == 'DEPT_HEAD' && dept != '' && dept == data.get('ownerDept', '')));
+    }
+
+    function libCreateOk() {
+      let admin = subsystemCanonicalAdmin();
+      return admin || libWriter(subsystemActor(), incoming());
+    }
+
+    // Tra người ghi một lần, kiểm tra cả bản cũ và bản mới.
+    function libUpdateOk() {
+      let admin = subsystemCanonicalAdmin();
+      let p = admin ? {} : subsystemActor();
+      return admin || (libWriter(p, existing()) && libWriter(p, incoming()));
+    }
+
+    function libFieldsOk() {
+      let d = incoming();
+      return d.get('kind', '') == 'LIBRARY_FILE' &&
+        d.get('entity', '') in ['MIG', 'MVN', 'MSG'] &&
+        d.get('viewLevel', '') in ['NOI_BO', 'PHONG_BAN', 'MAT'] &&
+        d.get('status', '') in ['ACTIVE', 'ARCHIVED'] &&
+        d.get('title', '') is string && d.get('title', '').size() >= 1 && d.get('title', '').size() <= 300 &&
+        d.get('folder', '') is string && d.get('folder', '').size() >= 1 && d.get('folder', '').size() <= 200 &&
+        d.get('ownerDept', '') is string && d.get('ownerDept', '').size() >= 2 && d.get('ownerDept', '').size() <= 64 &&
+        isValidBoundedString('note', 2000) &&
+        d.get('deptCodes', null) is list && d.get('deptCodes', []).size() <= 20 &&
+        d.get('viewerUids', null) is list && d.get('viewerUids', []).size() <= 50 &&
+        d.get('versions', null) is list && d.get('versions', []).size() >= 1 && d.get('versions', []).size() <= 50 &&
+        d.get('currentRev', 0) is int && d.get('currentRev', 0) >= 1;
+    }
+
     function inventoryProfile(profile) {
       return profileIsActive(profile) && (
         deptIs(profile, 'BAN_TONG_GIAM_DOC') ||
@@ -2428,6 +2481,24 @@ service cloud.firestore {
         incoming().get('code', '') == existing().get('code', '') &&
         incoming().get('direction', '') == existing().get('direction', '') &&
         incoming().get('createdByUid', '') == existing().get('createdByUid', '');
+      allow delete: if subsystemCanonicalAdmin();
+    }
+
+    // Collection: erp_library_files (Văn thư & Lưu trữ: thư viện tài liệu chung). Tệp qua hàm grantLibraryFile.
+    match /erp_library_files/{docId} {
+      allow get: if resource != null && libReadOk(resource.data, false);
+      allow list: if libReadOk(resource.data, true);
+      allow create: if libCreateOk() && hasValidId(docId) && libFieldsOk() &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().currentRev == 1 && incoming().versions.size() == 1 &&
+        incoming().status == 'ACTIVE';
+      allow update: if libUpdateOk() && hasValidId(docId) && idUnchanged() &&
+        libFieldsOk() &&
+        incoming().entity == existing().entity &&
+        incoming().createdByUid == existing().createdByUid &&
+        incoming().get('createdAt', '') == existing().get('createdAt', '') &&
+        incoming().versions.size() >= existing().versions.size() &&
+        incoming().currentRev >= existing().currentRev;
       allow delete: if subsystemCanonicalAdmin();
     }
 
