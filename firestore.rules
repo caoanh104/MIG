@@ -2426,9 +2426,12 @@ service cloud.firestore {
         migSalesCreateOk();
       // Kế toán xác nhận giá bán trên tờ trình giá đang chờ (chỉ thêm financeConfirm). Đặt trước các nhánh
       // khác: nhánh người trình / quyết định tiêu hết ngân sách 1000 biểu thức với người không phải bên trình.
-      allow update: if docApprovalUpdateOk(docId) && isSalesKind(existing()) &&
-        hasValidId(docId) && idUnchanged() &&
-        priceConfirmUpdateOk();
+      // Điều kiện rẻ đứng trước để phiếu khác thoát ngay (ngân sách 1000 biểu thức mỗi lần ghi).
+      allow update: if existing().get('kind', '') == 'PRICE_SHEET' &&
+        incoming().status == 'Chờ phê duyệt' &&
+        incoming().get('financeConfirm', null) != null &&
+        priceConfirmUpdateOk() &&
+        docApprovalUpdateOk(docId) && hasValidId(docId) && idUnchanged();
       allow update: if docApprovalUpdateOk(docId) && !isSalesKind(existing()) && isInternalStaff() && hasValidId(docId) && idUnchanged() &&
         isValidBoundedString('title', 300) &&
         isValidBoundedString('status', 64) &&

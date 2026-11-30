@@ -2322,12 +2322,18 @@ async function main() {
   };
   await expectAllow(
     'uid-keyed board covers a department-routed price sheet',
-    setDoc(doc(staff, 'erp_approvals', 'apr-price-uid'), { ...price150, id: 'apr-price-uid' }).then(() =>
-      updateDoc(doc(executive, 'erp_approvals', 'apr-price-uid'), {
-        status: 'Đã phê duyệt',
-        decisionComment: 'Duyet thay gia',
-      })
-    )
+    setDoc(doc(staff, 'erp_approvals', 'apr-price-uid'), { ...price150, id: 'apr-price-uid' })
+      .then(() =>
+        updateDoc(doc(chief, 'erp_approvals', 'apr-price-uid'), {
+          financeConfirm: { by: 'Ke toan truong', byUid: 'chief-1', at: '2026-11-30T01:00:00.000Z', note: '' },
+        })
+      )
+      .then(() =>
+        updateDoc(doc(executive, 'erp_approvals', 'apr-price-uid'), {
+          status: 'Đã phê duyệt',
+          decisionComment: 'Duyet thay gia',
+        })
+      )
   );
 
   const boardMail = testEnv.authenticatedContext('board-mail', {
@@ -2393,7 +2399,11 @@ async function main() {
       id: 'apr-mail-dept',
       amountVnd: 150000000,
     });
-    await setDoc(doc(setup, 'erp_approvals', 'apr-mail-price'), { ...price150, id: 'apr-mail-price' });
+    await setDoc(doc(setup, 'erp_approvals', 'apr-mail-price'), {
+      ...price150,
+      id: 'apr-mail-price',
+      financeConfirm: { by: 'Ke toan truong', byUid: 'chief-1', at: '2026-11-30T01:00:00.000Z', note: '' },
+    });
     await setDoc(doc(setup, 'erp_approvals', 'apr-mail-board'), {
       ...lowFeas,
       id: 'apr-mail-board',
