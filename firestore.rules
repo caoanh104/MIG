@@ -2424,6 +2424,11 @@ service cloud.firestore {
         (incoming().kind != 'FEASIBILITY' || techAssessmentReady()) &&
         salesCreateFieldsOk(docId) &&
         migSalesCreateOk();
+      // Kế toán xác nhận giá bán trên tờ trình giá đang chờ (chỉ thêm financeConfirm). Đặt trước các nhánh
+      // khác: nhánh người trình / quyết định tiêu hết ngân sách 1000 biểu thức với người không phải bên trình.
+      allow update: if docApprovalUpdateOk(docId) && isSalesKind(existing()) &&
+        hasValidId(docId) && idUnchanged() &&
+        priceConfirmUpdateOk();
       allow update: if docApprovalUpdateOk(docId) && !isSalesKind(existing()) && isInternalStaff() && hasValidId(docId) && idUnchanged() &&
         isValidBoundedString('title', 300) &&
         isValidBoundedString('status', 64) &&
@@ -2452,10 +2457,6 @@ service cloud.firestore {
         incoming().get('entity', '') == existing().get('entity', '') &&
         incoming().get('financeConfirm', null) == null &&
         salesApprovalPartyOk();
-      // Kế toán xác nhận giá bán trên tờ trình giá đang chờ (chỉ thêm financeConfirm).
-      allow update: if docApprovalUpdateOk(docId) && isSalesKind(existing()) &&
-        hasValidId(docId) && idUnchanged() &&
-        priceConfirmUpdateOk();
       allow delete: if !docId.matches('^apr-doc-.*') && !isDocApprovalData(existing()) && subsystemCanonicalAdmin();
     }
 
