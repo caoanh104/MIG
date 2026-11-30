@@ -2438,12 +2438,15 @@ service cloud.firestore {
         incoming().get('financeConfirm', null) != null &&
         priceConfirmUpdateOk() &&
         docApprovalUpdateOk(docId) && hasValidId(docId) && idUnchanged();
-      // Không đổi nguồn của phiếu (sourceType/moduleCode/sourceId) để né người duyệt đúng vai trò
-      // (ví dụ phiếu hợp đồng chỉ Ban TGĐ duyệt).
+      // Không đổi nguồn và loại của phiếu (sourceType/moduleCode/sourceId/kind), không gắn financeConfirm,
+      // để né người duyệt đúng vai trò (phiếu hợp đồng chỉ Ban TGĐ duyệt) hay biến phiếu thường thành
+      // phiếu bán hàng đã qua bước I/II.
       allow update: if docApprovalUpdateOk(docId) && !isSalesKind(existing()) &&
         incoming().get('sourceType', '') == existing().get('sourceType', '') &&
         incoming().get('moduleCode', '') == existing().get('moduleCode', '') &&
         incoming().get('sourceId', '') == existing().get('sourceId', '') &&
+        incoming().get('kind', '') == existing().get('kind', '') &&
+        incoming().get('financeConfirm', null) == existing().get('financeConfirm', null) &&
         isInternalStaff() && hasValidId(docId) && idUnchanged() &&
         isValidBoundedString('title', 300) &&
         isValidBoundedString('status', 64) &&

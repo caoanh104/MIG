@@ -2168,6 +2168,17 @@ async function main() {
     updateDoc(doc(chief, 'erp_approvals', 'apr-contract-ct-flow'), { sourceType: 'erp_tasks', moduleCode: '19_CONG_VIEC_PHE_DUYET' })
   );
   await expectDeny(
+    'a plain approval cannot be turned into a sales price sheet with a forged finance confirmation',
+    updateDoc(doc(chief, 'erp_approvals', 'apr-contract-ct-flow'), {
+      kind: 'PRICE_SHEET',
+      financeConfirm: { by: 'Ke toan truong', byUid: 'chief-1', at: '2026-11-30T01:00:00.000Z', note: '' },
+    })
+  );
+  await expectDeny(
+    'a plain approval cannot change its kind',
+    updateDoc(doc(staff, 'erp_approvals', 'apr-contract-ct-flow'), { kind: 'FEASIBILITY' })
+  );
+  await expectDeny(
     'finance cannot mark a contract approved directly',
     updateDoc(doc(chief, 'erp_contracts', 'ct-1'), { approvalStatus: 'APPROVED' })
   );
