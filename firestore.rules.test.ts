@@ -3062,6 +3062,17 @@ async function main() {
   await expectDeny('list tài liệu mật không lọc bị chặn', libList(kdMig, where('entity', '==', 'MIG'), where('viewLevel', '==', 'MAT')));
   await expectAllow('Ban TGĐ list toàn bộ', libList(ceoLib, where('kind', '==', 'LIBRARY_FILE')));
 
+  // Tài khoản quản trị đăng nhập qua chỉ mục email (hồ sơ dùng email bí danh, không có erp_users/{uid}).
+  const linkedAdmin = testEnv.authenticatedContext('lib-linked-uid', { email: 'chu.app@gmail.com', email_verified: true }).firestore();
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await setDoc(doc(db, 'erp_users', 'lib-admin-profile'), { id: 'lib-admin-profile', email: 'quantri@mig.com.vn', fullName: 'Quan tri', role: 'SUPREME_ADMIN', roleCode: 'SUPREME_ADMIN', accountKind: 'STAFF', departmentCode: '', entity: 'ALL', status: 'ACTIVE' });
+    await setDoc(doc(db, 'erp_user_by_email', 'chu.app@gmail.com'), { profileId: 'lib-admin-profile', email: 'chu.app@gmail.com' });
+  });
+  await expectAllow('quản trị liên kết email list toàn bộ thư viện', libList(linkedAdmin, where('kind', '==', 'LIBRARY_FILE')));
+  await expectAllow('quản trị liên kết email đọc tài liệu mật', getDoc(libRef(linkedAdmin, 'lib-mat00001')));
+  await expectAllow('quản trị liên kết email tải lên', setDoc(libRef(linkedAdmin, 'lib-admin0001'), libFile('lib-admin0001', { entity: 'MSG', createdByUid: 'lib-linked-uid' })));
+
   const libV2 = { versions: [...libFile('lib-noibo0001').versions, { rev: 2, path: 'library/MIG/lib-noibo0001/v2-mau.docx', name: 'mau.docx', size: 12, contentType: 'application/msword', note: 'sửa', by: 'lib-vt', byUid: 'lib-vt', at: '2026-12-01T00:00:00Z' }], currentRev: 2 };
   await expectAllow('văn thư thay bản mới', updateDoc(libRef(vtMig, 'lib-noibo0001'), libV2));
   await expectDeny('không xóa được bản cũ', updateDoc(libRef(vtMig, 'lib-noibo0001'), { versions: libFile('lib-noibo0001').versions, currentRev: 2 }));

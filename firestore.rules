@@ -390,7 +390,7 @@ service cloud.firestore {
       let ent = p.get('entity', 'MIG');
       let entOk = ent == 'ALL' || (listing ? ent == data.entity : ent == data.get('entity', 'MIG'));
       return admin || (subsystemActiveStaff(p) && (
-        dept == 'BAN_TONG_GIAM_DOC' ||
+        dept == 'BAN_TONG_GIAM_DOC' || p.get('role', '') == 'SUPREME_ADMIN' ||
         request.auth.uid in data.viewerUids ||
         data.createdByUid == request.auth.uid ||
         (entOk && (data.viewLevel == 'NOI_BO' ||
@@ -402,7 +402,7 @@ service cloud.firestore {
     function libWriter(p, data) {
       let dept = p.get('departmentCode', '');
       return subsystemActiveStaff(p) && profileSees(p, data) &&
-        (dept in ['BAN_TONG_GIAM_DOC', 'PHONG_HANH_CHINH_NHAN_SU'] ||
+        (dept in ['BAN_TONG_GIAM_DOC', 'PHONG_HANH_CHINH_NHAN_SU'] || p.get('role', '') == 'SUPREME_ADMIN' ||
           (p.get('role', '') == 'DEPT_HEAD' && dept != '' && dept == data.get('ownerDept', '')));
     }
 
