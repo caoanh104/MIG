@@ -1762,8 +1762,44 @@ async function main() {
     email: 'khsx@meritronics.vn',
     email_verified: true,
   }).firestore();
+  const rdTech = testEnv.authenticatedContext('rd-tech-1', {
+    email: 'congnghe@mig.com.vn',
+    email_verified: true,
+  }).firestore();
   await testEnv.withSecurityRulesDisabled(async (ctx) => {
     const setup = ctx.firestore();
+    await setDoc(doc(setup, 'erp_users', 'rd-tech-1'), {
+      id: 'rd-tech-1',
+      fullName: 'Ky su Ban Cong nghe',
+      email: 'congnghe@mig.com.vn',
+      departmentCode: 'KHOI_RD_CONG_NGHE',
+      role: 'STAFF',
+      entity: 'MIG',
+      status: 'ACTIVE',
+    });
+    // Lưu đồ V10.03 bước I: đánh giá khả thi của Ban Công nghệ cho các cơ hội dùng trong test bên dưới.
+    await setDoc(doc(setup, 'erp_ecn', 'ptech-lead-mvn-other'), {
+      id: 'ptech-lead-mvn-other',
+      recordKind: 'PRODUCTION_COST',
+      costSource: 'CONG_NGHE',
+      feasible: true,
+      costVnd: 1000,
+      leadId: 'lead-mvn-other',
+      entity: 'MVN',
+      status: 'DRAFT',
+    });
+    for (const [leadId, feasible] of [['lead-flow', true], ['lead-infeasible', false]] as const) {
+      await setDoc(doc(setup, 'erp_ecn', `ptech-${leadId}`), {
+        id: `ptech-${leadId}`,
+        recordKind: 'PRODUCTION_COST',
+        costSource: 'CONG_NGHE',
+        feasible,
+        costVnd: 1000,
+        leadId,
+        entity: 'MIG',
+        status: 'DRAFT',
+      });
+    }
     await setDoc(doc(setup, 'erp_users', 'exec-bgd'), {
       id: 'exec-bgd',
       fullName: 'Ban TGĐ',
@@ -1806,10 +1842,60 @@ async function main() {
     amountVnd: 1000000,
     orderType: 'SAN_PHAM_MOI',
     requesterUid: 'staff-1',
+    createdByUid: 'staff-1',
     dueAt: '2026-12-01T00:00:00.000Z',
     dept: 'Kinh doanh',
     requester: 'Nhan vien',
+    sourceType: 'erp_leads',
+    sourceId: 'lead-flow',
   };
+  await expectDeny(
+    'feasibility cannot be filed before Ban Cong nghe assesses the lead',
+    setDoc(doc(staff, 'erp_approvals', 'apr-feas-noassess'), { ...lowFeas, id: 'apr-feas-noassess', sourceId: 'lead-none' })
+  );
+  await expectDeny(
+    'a MIG feasibility cannot borrow an assessment recorded under another legal entity',
+    setDoc(doc(staff, 'erp_approvals', 'apr-feas-other-entity'), { ...lowFeas, id: 'apr-feas-other-entity', sourceId: 'lead-mvn-other' })
+  );
+  await expectDeny(
+    'feasibility cannot be filed when Ban Cong nghe found the lead infeasible',
+    setDoc(doc(staff, 'erp_approvals', 'apr-feas-infeasible'), { ...lowFeas, id: 'apr-feas-infeasible', sourceId: 'lead-infeasible' })
+  );
+  const techCost = {
+    recordKind: 'PRODUCTION_COST',
+    costSource: 'CONG_NGHE',
+    feasible: true,
+    costVnd: 5000,
+    leadId: 'lead-new',
+    entity: 'MIG',
+    status: 'DRAFT',
+    code: 'KT-1',
+    title: 'Danh gia kha thi',
+    description: 'Mo ta',
+    history: [{ at: '2026-11-30', by: 'x', byUid: 'staff-1', from: '', to: 'DRAFT', comment: 'x' }],
+    requestedByUid: 'staff-1',
+  };
+  await expectDeny(
+    'sales cannot forge a Ban Cong nghe assessment',
+    setDoc(doc(staff, 'erp_ecn', 'ptech-lead-new'), { ...techCost, id: 'ptech-lead-new' })
+  );
+  await expectDeny(
+    'sales cannot tag another cost record as a Ban Cong nghe assessment',
+    setDoc(doc(staff, 'erp_ecn', 'pcost-lead-new'), { ...techCost, id: 'pcost-lead-new' })
+  );
+  await expectDeny(
+    'sales cannot overwrite an existing assessment',
+    updateDoc(doc(staff, 'erp_ecn', 'ptech-lead-infeasible'), { feasible: true })
+  );
+  await expectAllow(
+    'Ban Cong nghe records a feasibility assessment',
+    setDoc(doc(rdTech, 'erp_ecn', 'ptech-lead-new'), {
+      ...techCost,
+      id: 'ptech-lead-new',
+      history: [{ at: '2026-11-30', by: 'x', byUid: 'rd-tech-1', from: '', to: 'DRAFT', comment: 'x' }],
+      requestedByUid: 'rd-tech-1',
+    })
+  );
   await expectDeny(
     'sales cannot file a low-value order on the board route',
     setDoc(doc(staff, 'erp_approvals', 'apr-feas-bad-route'), {
@@ -1860,7 +1946,7 @@ async function main() {
     'price sheet amount cannot sit below the declared selling total',
     setDoc(doc(staff, 'erp_approvals', 'apr-under'), {
       ...lowFeas,
-      id: 'apr-under',
+      id: 'apr-under', createdByUid: 'staff-1',
       kind: 'PRICE_SHEET',
       amountVnd: 1000,
       sellingTotal: 500000000,
@@ -1897,7 +1983,7 @@ async function main() {
     'legacy price sheet at the threshold cannot use the department route',
     setDoc(doc(staff, 'erp_approvals', 'apr-old-price-dept'), {
       ...lowFeas,
-      id: 'apr-old-price-dept',
+      id: 'apr-old-price-dept', createdByUid: 'staff-1',
       kind: 'PRICE_SHEET',
       amountVnd: 200000000,
       orderType: 'SAN_PHAM_CU',
@@ -1908,7 +1994,7 @@ async function main() {
     'legacy price sheet at the threshold goes to the board',
     setDoc(doc(staff, 'erp_approvals', 'apr-old-price-board'), {
       ...lowFeas,
-      id: 'apr-old-price-board',
+      id: 'apr-old-price-board', createdByUid: 'staff-1',
       kind: 'PRICE_SHEET',
       amountVnd: 200000000,
       orderType: 'SAN_PHAM_CU',
@@ -1919,7 +2005,7 @@ async function main() {
     'without a settings document, 199999999 uses the department route',
     setDoc(doc(staff, 'erp_approvals', 'apr-old-price-low'), {
       ...lowFeas,
-      id: 'apr-old-price-low',
+      id: 'apr-old-price-low', createdByUid: 'staff-1',
       kind: 'PRICE_SHEET',
       amountVnd: 199999999,
       orderType: 'GIA_CONG_CU',
@@ -1965,7 +2051,7 @@ async function main() {
     'without a settings document, 200000000 goes to the board',
     setDoc(doc(staff, 'erp_approvals', 'apr-high'), {
       ...lowFeas,
-      id: 'apr-high',
+      id: 'apr-high', createdByUid: 'staff-1',
       kind: 'PRICE_SHEET',
       amountVnd: 200000000,
       routeTo: 'BAN_TONG_GIAM_DOC',
@@ -1982,12 +2068,158 @@ async function main() {
       decisionComment: 'Vuot tham quyen',
     })
   );
+  // Lưu đồ V10.03 bước II: Kế toán xác nhận giá bán trước, Ban TGĐ mới duyệt.
+  await expectDeny(
+    'board cannot approve a price sheet before finance confirms the selling price',
+    updateDoc(doc(executive, 'erp_approvals', 'apr-high'), {
+      status: 'Đã phê duyệt',
+      decisionComment: 'Dong y gia',
+    })
+  );
+  await expectDeny(
+    'sales cannot file a price sheet that already carries a finance confirmation',
+    setDoc(doc(staff, 'erp_approvals', 'apr-preconfirmed'), {
+      ...lowFeas,
+      id: 'apr-preconfirmed',
+      kind: 'PRICE_SHEET',
+      amountVnd: 200000000,
+      routeTo: 'BAN_TONG_GIAM_DOC',
+      financeConfirm: { by: 'Gia', byUid: 'staff-1', at: '2026-11-30T01:00:00.000Z', note: '' },
+    })
+  );
+  await expectDeny(
+    'a price sheet must record the signed-in user as its maker',
+    setDoc(doc(chief, 'erp_approvals', 'apr-price-nomaker'), {
+      ...lowFeas, id: 'apr-price-nomaker', kind: 'PRICE_SHEET', amountVnd: 200000000, routeTo: 'BAN_TONG_GIAM_DOC',
+      requesterUid: 'staff-1', createdByUid: 'staff-1',
+    })
+  );
+  await expectDeny(
+    'the requester cannot confirm the selling price',
+    updateDoc(doc(staff, 'erp_approvals', 'apr-high'), {
+      financeConfirm: { by: 'Nhan vien', byUid: 'staff-1', at: '2026-11-30T01:00:00.000Z', note: '' },
+    })
+  );
+  await expectDeny(
+    'the sales head cannot confirm the selling price',
+    updateDoc(doc(salesHead, 'erp_approvals', 'apr-high'), {
+      financeConfirm: { by: 'TP KD', byUid: 'sales-head-mig', at: '2026-11-30T01:00:00.000Z', note: '' },
+    })
+  );
+  await expectDeny(
+    'finance cannot confirm in someone else\'s name',
+    updateDoc(doc(chief, 'erp_approvals', 'apr-high'), {
+      financeConfirm: { by: 'Ke toan truong', byUid: 'exec-bgd', at: '2026-11-30T01:00:00.000Z', note: '' },
+    })
+  );
+  await expectDeny(
+    'finance confirmation cannot change the price sheet',
+    updateDoc(doc(chief, 'erp_approvals', 'apr-high'), {
+      financeConfirm: { by: 'Ke toan truong', byUid: 'chief-1', at: '2026-11-30T01:00:00.000Z', note: 'Bien loi nhuan dat' },
+      amountVnd: 300000000,
+    })
+  );
+  await expectDeny(
+    'finance cannot approve the price sheet itself',
+    updateDoc(doc(chief, 'erp_approvals', 'apr-high'), {
+      status: 'Đã phê duyệt',
+      decisionComment: 'Ke toan duyet',
+    })
+  );
+  await expectAllow(
+    'finance confirms the selling price on a pending price sheet',
+    updateDoc(doc(chief, 'erp_approvals', 'apr-high'), {
+      financeConfirm: { by: 'Ke toan truong', byUid: 'chief-1', at: '2026-11-30T01:00:00.000Z', note: 'Bien loi nhuan dat' },
+      updatedAt: '2026-11-30T01:00:00.000Z',
+    })
+  );
+  await expectDeny(
+    'finance cannot confirm twice',
+    updateDoc(doc(chief, 'erp_approvals', 'apr-high'), {
+      financeConfirm: { ...{ by: 'Ke toan truong', byUid: 'chief-1', at: '2026-11-30T01:00:00.000Z', note: 'Bien loi nhuan dat' }, note: 'Lan hai' },
+    })
+  );
+  await expectDeny(
+    'the board cannot change the confirmed amounts while approving',
+    updateDoc(doc(executive, 'erp_approvals', 'apr-high'), {
+      status: 'Đã phê duyệt',
+      decisionComment: 'Dong y gia',
+      amountVnd: 900000000,
+      sellingTotal: 900000000,
+    })
+  );
+  await expectDeny(
+    'the board cannot rewrite the finance confirmation while deciding',
+    updateDoc(doc(executive, 'erp_approvals', 'apr-high'), {
+      status: 'Đã phê duyệt',
+      decisionComment: 'Dong y gia',
+      financeConfirm: null,
+    })
+  );
   await expectAllow(
     'board approves the combined price sheet',
     updateDoc(doc(executive, 'erp_approvals', 'apr-high'), {
       status: 'Đã phê duyệt',
       decisionComment: 'Dong y gia',
     })
+  );
+
+  // Lưu đồ V10.03 bước IV: hợp đồng do Ban TGĐ duyệt; Kế toán không duyệt thay.
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), 'erp_approvals', 'apr-contract-ct-flow'), {
+      id: 'apr-contract-ct-flow',
+      title: 'Trinh duyet hop dong',
+      dept: 'Kinh doanh',
+      requester: 'Nhan vien',
+      requesterUid: 'staff-1',
+      entity: 'MIG',
+      status: 'Chờ phê duyệt',
+      createdAt: '30/11/2026',
+      sourceType: 'erp_contracts',
+      sourceId: 'ct-flow',
+      moduleCode: 'KD06',
+    });
+  });
+  await expectDeny(
+    'finance cannot reroute a contract approval to a type finance may decide',
+    updateDoc(doc(chief, 'erp_approvals', 'apr-contract-ct-flow'), { sourceType: 'erp_tasks', moduleCode: '19_CONG_VIEC_PHE_DUYET' })
+  );
+  await expectDeny(
+    'a plain approval cannot be turned into a sales price sheet with a forged finance confirmation',
+    updateDoc(doc(chief, 'erp_approvals', 'apr-contract-ct-flow'), {
+      kind: 'PRICE_SHEET',
+      financeConfirm: { by: 'Ke toan truong', byUid: 'chief-1', at: '2026-11-30T01:00:00.000Z', note: '' },
+    })
+  );
+  await expectDeny(
+    'a plain approval cannot change its kind',
+    updateDoc(doc(staff, 'erp_approvals', 'apr-contract-ct-flow'), { kind: 'FEASIBILITY' })
+  );
+  await expectDeny(
+    'finance cannot create a contract that is already approved',
+    setDoc(doc(chief, 'erp_contracts', 'ct-born-approved'), {
+      id: 'ct-born-approved', code: 'HD-X', customerName: 'Khach', entity: 'MIG', status: 'pending',
+      approvalStatus: 'APPROVED', subtotal: 0, taxAmount: 0, totalValue: 0, paidAmount: 0, remainingAmount: 0,
+    })
+  );
+  await expectAllow(
+    'the same contract may be created while pending',
+    setDoc(doc(chief, 'erp_contracts', 'ct-born-approved'), {
+      id: 'ct-born-approved', code: 'HD-X', customerName: 'Khach', entity: 'MIG', status: 'pending',
+      approvalStatus: 'PENDING', subtotal: 0, taxAmount: 0, totalValue: 0, paidAmount: 0, remainingAmount: 0,
+    })
+  );
+  await expectDeny(
+    'finance cannot mark a contract approved directly',
+    updateDoc(doc(chief, 'erp_contracts', 'ct-1'), { approvalStatus: 'APPROVED' })
+  );
+  await expectDeny(
+    'finance cannot approve a contract approval',
+    updateDoc(doc(chief, 'erp_approvals', 'apr-contract-ct-flow'), { status: 'Đã phê duyệt' })
+  );
+  await expectAllow(
+    'the board approves a contract approval',
+    updateDoc(doc(executive, 'erp_approvals', 'apr-contract-ct-flow'), { status: 'Đã phê duyệt' })
   );
 
   await expectAllow(
@@ -2154,12 +2386,18 @@ async function main() {
   };
   await expectAllow(
     'uid-keyed board covers a department-routed price sheet',
-    setDoc(doc(staff, 'erp_approvals', 'apr-price-uid'), { ...price150, id: 'apr-price-uid' }).then(() =>
-      updateDoc(doc(executive, 'erp_approvals', 'apr-price-uid'), {
-        status: 'Đã phê duyệt',
-        decisionComment: 'Duyet thay gia',
-      })
-    )
+    setDoc(doc(staff, 'erp_approvals', 'apr-price-uid'), { ...price150, id: 'apr-price-uid', createdByUid: 'staff-1' })
+      .then(() =>
+        updateDoc(doc(chief, 'erp_approvals', 'apr-price-uid'), {
+          financeConfirm: { by: 'Ke toan truong', byUid: 'chief-1', at: '2026-11-30T01:00:00.000Z', note: '' },
+        })
+      )
+      .then(() =>
+        updateDoc(doc(executive, 'erp_approvals', 'apr-price-uid'), {
+          status: 'Đã phê duyệt',
+          decisionComment: 'Duyet thay gia',
+        })
+      )
   );
 
   const boardMail = testEnv.authenticatedContext('board-mail', {
@@ -2225,7 +2463,11 @@ async function main() {
       id: 'apr-mail-dept',
       amountVnd: 150000000,
     });
-    await setDoc(doc(setup, 'erp_approvals', 'apr-mail-price'), { ...price150, id: 'apr-mail-price' });
+    await setDoc(doc(setup, 'erp_approvals', 'apr-mail-price'), {
+      ...price150,
+      id: 'apr-mail-price',
+      financeConfirm: { by: 'Ke toan truong', byUid: 'chief-1', at: '2026-11-30T01:00:00.000Z', note: '' },
+    });
     await setDoc(doc(setup, 'erp_approvals', 'apr-mail-board'), {
       ...lowFeas,
       id: 'apr-mail-board',

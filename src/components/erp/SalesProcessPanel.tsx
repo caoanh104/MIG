@@ -29,6 +29,7 @@ import {
 } from '../../utils/salesProcess';
 import { useProductionCosts } from '../../hooks/useProductionCosts';
 import { productionCostGate } from '../../utils/productionCost';
+import { buildPriceConfirm, canConfirmPrice, priceConfirmIssue } from '../../utils/priceConfirm';
 
 function legalEntityOf(value: string | undefined): 'MIG' | 'MVN' | 'MSG' {
   if (value === 'MVN' || value === 'MSG') return value;
@@ -210,6 +211,73 @@ function PriceLinesEditor({
   );
 }
 
+/** Lưu đồ V10.03 bước II: Kế toán xác nhận giá bán trước khi Ban TGĐ duyệt tờ trình giá. */
+function PriceConfirmBlock({ item }: { item: ERPApprovalRequest }) {
+  const { currentUser, upsertApproval } = useERP();
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  if (item.financeConfirm) {
+    return (
+      <p className="rounded bg-emerald-50 px-2 py-1 font-semibold text-emerald-800">
+        Kế toán đã xác nhận giá bán: {item.financeConfirm.by} · {formatDueVi(item.financeConfirm.at)}
+        {item.financeConfirm.note ? ` · ${item.financeConfirm.note}` : ''}
+      </p>
+    );
+  }
+  if (item.status !== 'Chờ phê duyệt') return null;
+  const allowed = canConfirmPrice(currentUser, item, auth.currentUser?.uid);
+  return (
+    <div className="space-y-1 rounded bg-amber-50 px-2 py-1">
+      <p className="font-semibold text-amber-800">
+        Chờ Phòng Tài chính - Kế toán xác nhận giá bán (giá thành, biên lợi nhuận, điều khoản thanh toán). Có xác nhận rồi
+        Ban TGĐ mới duyệt được.
+      </p>
+      {allowed && (
+        <form
+          className="flex flex-wrap items-center gap-2"
+          onSubmit={async (event) => {
+            event.preventDefault();
+            const issue = priceConfirmIssue(note);
+            if (issue) {
+              setError(issue);
+              return;
+            }
+            const uid = auth.currentUser?.uid;
+            if (!uid || !currentUser) return;
+            setBusy(true);
+            setError('');
+            try {
+              await upsertApproval({
+                ...item,
+                financeConfirm: buildPriceConfirm(currentUser.fullName || 'Kế toán', uid, note),
+                updatedAt: new Date().toISOString()
+              });
+              setNote('');
+            } catch (err) {
+              setError(err instanceof Error ? err.message : 'Không lưu được xác nhận.');
+            } finally {
+              setBusy(false);
+            }
+          }}
+        >
+          <input
+            aria-label="Ý kiến của Kế toán về giá bán"
+            value={note}
+            onChange={(event) => setNote(event.target.value)}
+            placeholder="Ý kiến (biên lợi nhuận, điều khoản thanh toán...)"
+            className="min-w-[220px] flex-1 rounded-lg border border-slate-300 bg-white p-1.5"
+          />
+          <button disabled={busy} className="rounded-lg bg-emerald-600 px-3 py-1.5 font-bold text-white disabled:opacity-60">
+            Xác nhận giá bán
+          </button>
+          {error && <span className="text-rose-700">{error}</span>}
+        </form>
+      )}
+    </div>
+  );
+}
+
 export function ApprovalSalesBody({ item }: { item: ERPApprovalRequest }) {
   const { currentUser, upsertApproval, upsertQuote, upsertExecutionPlan, quotes, executionPlans, salesSettings } = useERP();
   const [open, setOpen] = useState(false);
@@ -265,6 +333,7 @@ export function ApprovalSalesBody({ item }: { item: ERPApprovalRequest }) {
           ))}
         </ul>
       )}
+      {item.kind === 'PRICE_SHEET' && <PriceConfirmBlock item={item} />}
       {item.decisionComment && <p>Ý kiến: {item.decisionComment}</p>}
       {item.status === 'Từ chối' && mine && (
         <div>

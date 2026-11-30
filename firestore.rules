@@ -1127,6 +1127,65 @@ service cloud.firestore {
       return partyShape && requesterIsActiveParty() && salesRouteMatchesAmount();
     }
 
+    // Lưu đồ đơn hàng V10.03 bước I: trình duyệt nhận làm đơn phải có đánh giá khả thi của Ban Công nghệ
+    // (erp_ecn/ptech-<cơ hội>, khả thi, chi phí > 0). Một get, chỉ khi tạo phiếu FEASIBILITY.
+    function techAssessmentReady() {
+      let data = get(/databases/$(database)/documents/erp_ecn/$('ptech-' + incoming().get('sourceId', '').replace('[^A-Za-z0-9_-]', '-'))).data;
+      return data.get('costSource', '') == 'CONG_NGHE' &&
+        data.get('entity', '') == incoming().get('entity', 'MIG') &&
+        data.get('leadId', '') == incoming().get('sourceId', '') &&
+        data.get('feasible', true) != false &&
+        data.get('costVnd', 0) > 0;
+    }
+
+    // Lưu đồ đơn hàng V10.03 bước II: Phòng Tài chính - Kế toán xác nhận giá bán trên tờ trình giá
+    // đang chờ, rồi Ban TGĐ mới duyệt. Hồ sơ uid trước, hồ sơ email khi không có uid (như isBoardWriter).
+    function financeProfileOk(data) {
+      let itemEntity = existing().get('entity', 'MIG');
+      return data.get('status', 'ACTIVE') == 'ACTIVE' &&
+        data.get('departmentCode', '') == 'PHONG_TAI_CHINH_KE_TOAN' &&
+        (data.get('entity', '') == 'ALL' || data.get('entity', '') == itemEntity) &&
+        existing().get('requesterUid', '') != data.get('id', '') &&
+        existing().get('createdByUid', '') != data.get('id', '');
+    }
+
+    function financeConfirmerOk() {
+      return existing().get('requesterUid', '') != request.auth.uid &&
+        existing().get('createdByUid', '') != request.auth.uid &&
+        (
+          (hasUidProfile() && financeProfileOk(uidProfile())) ||
+          (!hasUidProfile() && hasLinkedProfile() && financeProfileOk(linkedProfile()))
+        );
+    }
+
+    function priceConfirmUpdateOk() {
+      let fc = incoming().get('financeConfirm', null);
+      return existing().get('kind', '') == 'PRICE_SHEET' &&
+        existing().status == 'Chờ phê duyệt' &&
+        existing().get('financeConfirm', null) == null &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['financeConfirm', 'updatedAt']) &&
+        fc is map &&
+        fc.keys().hasOnly(['by', 'byUid', 'at', 'note']) &&
+        fc.get('byUid', '') == request.auth.uid &&
+        fc.get('by', '') is string && fc.get('by', '').size() <= 120 &&
+        fc.get('at', '') is string && fc.get('at', '').size() <= 40 &&
+        fc.get('note', '') is string && fc.get('note', '').size() <= 2000 &&
+        financeConfirmerOk();
+    }
+
+    // Người duyệt không sửa xác nhận của Kế toán; tờ trình giá chưa có xác nhận thì không duyệt được (từ chối vẫn được).
+    function priceDecisionOk() {
+      // Người duyệt không đổi số tiền, giá vốn, giá bán, dòng giá: duyệt đúng tờ trình Kế toán đã xác nhận.
+      return incoming().get('amountVnd', 0) == existing().get('amountVnd', 0) &&
+        incoming().get('sellingTotal', 0) == existing().get('sellingTotal', 0) &&
+        incoming().get('costTotal', 0) == existing().get('costTotal', 0) &&
+        incoming().get('priceLines', []) == existing().get('priceLines', []) &&
+        incoming().get('financeConfirm', null) == existing().get('financeConfirm', null) &&
+        (existing().get('kind', '') != 'PRICE_SHEET' ||
+          incoming().status != 'Đã phê duyệt' ||
+          existing().get('financeConfirm', null) != null);
+    }
+
     function salesPlanMutationOk() {
       let deciding = existing().status == 'PENDING' &&
         (incoming().status == 'APPROVED' || incoming().status == 'REJECTED') &&
@@ -1258,7 +1317,9 @@ service cloud.firestore {
               ? canApproveNcr()
               : isScanApproval()
                 ? canConfirmScan()
-                : canDecideApproval();
+                : existing().get('sourceType', '') == 'erp_contracts'
+                  ? isBoardWriter()
+                  : canDecideApproval();
     }
 
     function approvalDecisionOk() {
@@ -1762,7 +1823,9 @@ service cloud.firestore {
         (resource != null && portalOwns(resource.data));
       allow list: if commercialVerifiedStaffLists(resource.data);
       allow list: if portalOwns(resource.data);
-      allow create: if commercialQuoteContractWrite(incoming(), false, true) && hasValidId(docId) &&
+      // Bước IV: tạo hợp đồng ở trạng thái APPROVED cũng chỉ Ban TGĐ / quản trị.
+      allow create: if (incoming().get('approvalStatus', '') != 'APPROVED' || isBoardWriter()) &&
+        commercialQuoteContractWrite(incoming(), false, true) && hasValidId(docId) &&
         !('signToken' in incoming()) &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('customerName', 300) &&
@@ -1771,7 +1834,11 @@ service cloud.firestore {
         isValidNonNegNumber('totalValue') &&
         isValidNonNegNumber('paidAmount') &&
         isValidNonNegNumber('remainingAmount');
+      // Lưu đồ V10.03 bước IV: chỉ Ban TGĐ / quản trị chuyển hợp đồng sang approvalStatus APPROVED.
       allow update: if hasValidId(docId) && idUnchanged() &&
+        (incoming().get('approvalStatus', '') != 'APPROVED' ||
+          existing().get('approvalStatus', '') == 'APPROVED' ||
+          isBoardWriter()) &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('customerName', 300) &&
         isValidNonNegNumber('subtotal') &&
@@ -2366,9 +2433,30 @@ service cloud.firestore {
         incoming().status == 'Chờ phê duyệt';
       allow create: if docApprovalCreateOk(docId) && isSalesKind(incoming()) &&
         incoming().status == 'Chờ phê duyệt' &&
+        incoming().get('financeConfirm', null) == null &&
+        // Bước II tách người lập / người xác nhận: tờ trình giá ghi đúng người lập là người đang đăng nhập.
+        (incoming().kind != 'PRICE_SHEET' || incoming().get('createdByUid', '') == request.auth.uid) &&
+        (incoming().kind != 'FEASIBILITY' || techAssessmentReady()) &&
         salesCreateFieldsOk(docId) &&
         migSalesCreateOk();
-      allow update: if docApprovalUpdateOk(docId) && !isSalesKind(existing()) && isInternalStaff() && hasValidId(docId) && idUnchanged() &&
+      // Kế toán xác nhận giá bán trên tờ trình giá đang chờ (chỉ thêm financeConfirm). Đặt trước các nhánh
+      // khác: nhánh người trình / quyết định tiêu hết ngân sách 1000 biểu thức với người không phải bên trình.
+      // Điều kiện rẻ đứng trước để phiếu khác thoát ngay (ngân sách 1000 biểu thức mỗi lần ghi).
+      allow update: if existing().get('kind', '') == 'PRICE_SHEET' &&
+        incoming().status == 'Chờ phê duyệt' &&
+        incoming().get('financeConfirm', null) != null &&
+        priceConfirmUpdateOk() &&
+        docApprovalUpdateOk(docId) && hasValidId(docId) && idUnchanged();
+      // Không đổi nguồn và loại của phiếu (sourceType/moduleCode/sourceId/kind), không gắn financeConfirm,
+      // để né người duyệt đúng vai trò (phiếu hợp đồng chỉ Ban TGĐ duyệt) hay biến phiếu thường thành
+      // phiếu bán hàng đã qua bước I/II.
+      allow update: if docApprovalUpdateOk(docId) && !isSalesKind(existing()) &&
+        incoming().get('sourceType', '') == existing().get('sourceType', '') &&
+        incoming().get('moduleCode', '') == existing().get('moduleCode', '') &&
+        incoming().get('sourceId', '') == existing().get('sourceId', '') &&
+        incoming().get('kind', '') == existing().get('kind', '') &&
+        incoming().get('financeConfirm', null) == existing().get('financeConfirm', null) &&
+        isInternalStaff() && hasValidId(docId) && idUnchanged() &&
         isValidBoundedString('title', 300) &&
         isValidBoundedString('status', 64) &&
         isValidBoundedString('brief', 2000) &&
@@ -2383,6 +2471,7 @@ service cloud.firestore {
         salesIdentityLocked() &&
         salesAmountOk() &&
         incoming().get('entity', '') == existing().get('entity', '') &&
+        priceDecisionOk() &&
         salesApprovalMutationOk();
       // Người trình sửa phiếu đang chờ hoặc trình lại. Mới đọc một tài liệu ngưỡng.
       allow update: if docApprovalUpdateOk(docId) && isSalesKind(existing()) &&
@@ -2393,6 +2482,8 @@ service cloud.firestore {
         salesIdentityLocked() &&
         salesAmountOk() &&
         incoming().get('entity', '') == existing().get('entity', '') &&
+        incoming().get('financeConfirm', null) == null &&
+        incoming().get('createdByUid', '') == existing().get('createdByUid', '') &&
         salesApprovalPartyOk();
       allow delete: if !docId.matches('^apr-doc-.*') && !isDocApprovalData(existing()) && subsystemCanonicalAdmin();
     }
@@ -2544,14 +2635,37 @@ service cloud.firestore {
         incoming().requestedByUid == request.auth.uid;
     }
 
+    // Bản đánh giá khả thi của Ban Công nghệ (ptech-*, costSource CONG_NGHE): chỉ Ban Công nghệ /
+    // Trung tâm nghiên cứu PTSP đúng pháp nhân hoặc Ban TGĐ ghi. Bản khác không được mang costSource này.
+    function techProfileOk(data) {
+      return data.get('status', 'ACTIVE') == 'ACTIVE' &&
+        data.get('departmentCode', '') == 'KHOI_RD_CONG_NGHE' &&
+        (data.get('entity', '') == 'ALL' || data.get('entity', '') == incoming().get('entity', 'MIG'));
+    }
+
+    function techCostWriteOk(docId) {
+      let tech = docId.matches('^ptech-.*') || incoming().get('costSource', '') == 'CONG_NGHE';
+      return !tech || (
+        docId.matches('^ptech-.*') &&
+        incoming().get('costSource', '') == 'CONG_NGHE' &&
+        (
+          isBoardWriter() ||
+          (hasUidProfile() && techProfileOk(uidProfile())) ||
+          (!hasUidProfile() && hasLinkedProfile() && techProfileOk(linkedProfile()))
+        )
+      );
+    }
+
     match /erp_ecn/{docId} {
       allow get: if mayRead() && (resource == null || staffCanReadDoc(resource.data));
       allow list: if isCrossEntityReader() || (mayRead() && resource.data.entity == staffEntityValue());
       allow create: if qualityCreateOk(docId) && incoming().status == 'DRAFT' &&
-        isValidBoundedString('code', 64) && isValidBoundedString('title', 300) && isValidBoundedString('description', 4000);
+        isValidBoundedString('code', 64) && isValidBoundedString('title', 300) && isValidBoundedString('description', 4000) &&
+        techCostWriteOk(docId);
       allow update: if isInternalStaff() && hasValidId(docId) && idUnchanged() && historyOk() &&
         staffCanReadDoc(existing()) && entityUnchanged() &&
         isValidBoundedString('title', 300) && isValidBoundedString('description', 4000) &&
+        techCostWriteOk(docId) &&
         (
           (existing().get('status', 'DRAFT') == 'DRAFT' && incoming().status == 'PENDING_APPROVAL') ||
           (existing().get('status', 'DRAFT') == 'REJECTED' && incoming().status == 'DRAFT') ||

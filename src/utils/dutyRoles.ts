@@ -207,6 +207,8 @@ export function canDecideApprovalItem(
     return board || Boolean(user.id && (item.approverUids || []).includes(user.id));
   }
   if (isSalesProcessKind(item.kind)) return canDecideSalesProcess(user, item);
+  // Lưu đồ đơn hàng V10.03 bước IV: hợp đồng do Ban TGĐ duyệt.
+  if (item.sourceType === 'erp_contracts') return isExecutiveUser(user);
   if (approvalNeedsChiefAccountant(item)) return canConfirmCash(user, tokenCanConfirmCash);
   // Biên bản chuyển giai đoạn (06) phải quyết định tại màn hình của nó: ở đó mới có Go có điều kiện,
   // "trình Ban TGĐ" và ghi điều kiện. Hộp phê duyệt chỉ để nhìn thấy việc đang chờ.
