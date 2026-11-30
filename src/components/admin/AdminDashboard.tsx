@@ -1014,6 +1014,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         </Suspense>
       )}
 
+      {/* Bước I lưu đồ đơn hàng: Ban Công nghệ đánh giá khả thi và chi phí đầu vào trước khi trình duyệt dự án */}
+      {activeSubsystem === '06_RD_NPI' && (
+        <Suspense fallback={null}>
+          <ProductionCostPanel source="CONG_NGHE" onShowToast={handleToast} />
+        </Suspense>
+      )}
+
       {/* Biên bản duyệt chuyển giai đoạn (go/no-go) của Ban Công nghệ */}
       {activeSubsystem === '06_RD_NPI' && (
         <Suspense fallback={null}>
@@ -1412,10 +1419,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         </div>
       )}
 
-      {/* Giá thành sản xuất: Quản lý sản xuất nhập trước khi Kinh doanh báo giá */}
+      {/* Báo giá sản xuất: Quản lý sản xuất gửi Kinh doanh (không bắt buộc) */}
       {activeSubsystem === '10_KE_HOACH_SX' && (
         <Suspense fallback={null}>
-          <ProductionCostPanel onShowToast={handleToast} />
+          <ProductionCostPanel source="SAN_XUAT" onShowToast={handleToast} />
         </Suspense>
       )}
 

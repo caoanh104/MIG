@@ -251,7 +251,7 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
         sellUnit: Number(line.unitPrice) || 0
       }));
     const sheet = priceSheetTotals(costLines);
-    // Form này nhập giá vốn theo từng dòng: đã có giá thành của Quản lý sản xuất thì giá vốn của các dòng
+    // Form này nhập giá vốn theo từng dòng: đã có chi phí đầu vào của Ban Công nghệ thì giá vốn của các dòng
     // được lưu (không tính dòng trống bị bỏ) phải lớn hơn 0.
     if (linkedLead && productionCostVnd > 0) {
       const costIssue = quoteCostIssue(sheet.costTotal, productionCostVnd);

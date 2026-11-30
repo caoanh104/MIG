@@ -100,7 +100,9 @@ export function SalesThresholdBar({ entity }: { entity: LegalEntityId }) {
       <div>
         <div className="font-bold text-slate-800">Ngưỡng duyệt {target}</div>
         <p className="text-[11px] text-slate-500">
-          Dưới {money(resolved.amountThresholdVnd)}: Trưởng phòng KD. Từ ngưỡng trở lên: Ban Tổng Giám đốc. Mọi loại đơn.
+          {resolved.amountThresholdVnd <= 0
+            ? 'Ngưỡng 0 đ: mọi phiếu duyệt dự án, giá bán và kế hoạch đều lên Ban Tổng Giám đốc (theo lưu đồ đơn hàng).'
+            : `Dưới ${money(resolved.amountThresholdVnd)}: Trưởng phòng KD. Từ ngưỡng trở lên: Ban Tổng Giám đốc. Mọi loại đơn.`}
           Hạn xử lý {resolved.slaWorkingDays} ngày làm việc.
           {saved ? '' : ' Đang dùng mức mặc định.'}
         </p>
@@ -427,8 +429,14 @@ export function FeasibilityActions({
   const approval = approvals.find((item) => item.id === (lead.feasibilityApprovalId || `apr-feas-${lead.id}`));
   const route = routeForAmount(amount || 0, orderType || undefined, settings.amountThresholdVnd);
   const canDecide = approval ? canDecideSalesProcess(currentUser, approval) && approval.status === 'Chờ phê duyệt' : false;
+  // Lưu đồ bước I: Ban Công nghệ đánh giá khả thi và chi phí đầu vào trước khi trình Ban TGĐ duyệt dự án.
+  const techGate = productionCostGate(lead, useProductionCosts(currentUser));
 
   const submit = async () => {
+    if (!techGate.ok) {
+      onToast(`${techGate.message} (${lead.code})`, 'error');
+      return;
+    }
     if (!orderType) {
       onToast('Chọn phân loại đơn trước khi trình duyệt nhận làm đơn.', 'error');
       return;
@@ -478,9 +486,20 @@ export function FeasibilityActions({
     <div className="mt-1 space-y-1">
       <div className="text-[10px] font-bold text-slate-500">
         {FEASIBILITY_LABELS[lead.feasibilityStatus || 'NONE']}
+        {!techGate.ok && (lead.feasibilityStatus || 'NONE') === 'NONE' && ' · chờ Ban Công nghệ đánh giá'}
       </div>
       {lead.feasibilityStatus !== 'APPROVED' && (lead.feasibilityStatus !== 'PENDING' || !approval) && (
-        <button type="button" onClick={() => setOpen(true)} className="text-[11px] font-bold text-indigo-700">
+        <button
+          type="button"
+          onClick={() => {
+            if (!techGate.ok) {
+              onToast(`${techGate.message} (${lead.code})`, 'error');
+              return;
+            }
+            setOpen(true);
+          }}
+          className="text-[11px] font-bold text-indigo-700"
+        >
           Duyệt nhận làm đơn
         </button>
       )}
