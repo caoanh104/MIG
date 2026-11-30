@@ -3,7 +3,11 @@
  * Mô hình chỉ được gọi các công cụ đọc trong tools.ts. Bảng / biểu đồ / thẻ hồ sơ
  * do công cụ dựng từ số liệu thật; mô hình chỉ viết đoạn trả lời ngắn.
  */
-import { ThinkingLevel, type Content, type GenerateContentParameters, type GenerateContentResponse } from '@google/genai';
+import type { Content, GenerateContentParameters, GenerateContentResponse, ThinkingLevel } from '@google/genai';
+
+// Chỉ import kiểu: test ở thư mục gốc (không cài functions/node_modules) nạp được file này.
+// Giá trị bằng ThinkingLevel.LOW của @google/genai.
+const THINKING_LOW = 'LOW' as ThinkingLevel;
 import { findTool, TOOLS, type AiBlock, type ToolContext } from './tools';
 import type { Audience } from './scope';
 
@@ -77,7 +81,7 @@ export async function runAssistant(input: {
       config: {
         systemInstruction: systemPrompt(ctx.today, input.viewer),
         maxOutputTokens: 2048,
-        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+        thinkingConfig: { thinkingLevel: THINKING_LOW },
         // Vòng cuối không đưa công cụ để buộc mô hình trả lời bằng chữ.
         ...(lastRound ? {} : {
           tools: [{
