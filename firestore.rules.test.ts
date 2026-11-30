@@ -3084,6 +3084,91 @@ async function main() {
   await expectDeny('văn thư không xóa hẳn', deleteDoc(libRef(vtMig, 'lib-noibo0001')));
   await expectAllow('quản trị xóa được', deleteDoc(libRef(claimAdmin, 'lib-noibo0001')));
 
+  // --- erp_work_plans: kế hoạch công việc cá nhân (HD-HC-KHCV-01) ---
+  const wpEng = libUser('wp-eng');
+  const wpEng2 = libUser('wp-eng2');
+  const wpHead = libUser('wp-head');
+  const wpOtherHead = libUser('wp-head-kd');
+  const wpMigHead = libUser('wp-head-mig');
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    const person = (id: string, departmentCode: string, entity: string, role = 'STAFF') =>
+      setDoc(doc(db, 'erp_users', id), { id, email: `${id}@mig.com.vn`, fullName: id, role, roleCode: role, accountKind: 'STAFF', departmentCode, entity, status: 'ACTIVE' });
+    await person('wp-eng', 'KHOI_RD_CONG_NGHE', 'MVN');
+    await person('wp-eng2', 'KHOI_RD_CONG_NGHE', 'MVN');
+    await person('wp-head', 'KHOI_RD_CONG_NGHE', 'MVN', 'DEPT_HEAD');
+    await person('wp-head-kd', 'PHONG_KINH_DOANH', 'MVN', 'DEPT_HEAD');
+    await person('wp-head-mig', 'KHOI_RD_CONG_NGHE', 'MIG', 'DEPT_HEAD');
+  });
+  const wpRef = (db: ReturnType<typeof libUser>, id: string) => doc(db, 'erp_work_plans', id);
+  const week = (uid: string, over: Record<string, unknown> = {}) => ({
+    id: `wp-${uid}-2026-W49`, kind: 'WEEK', ownerUid: uid, ownerName: uid, departmentCode: 'KHOI_RD_CONG_NGHE', entity: 'MVN',
+    weekId: '2026-W49', weekStart: '2026-11-30', dayHours: [8, 8, 8, 8, 8, 0], tasks: [], days: {},
+    report: { deliverables: '', completion: '', risks: '', tradeoffs: '', nextWeek: '', support: '', submittedAt: '' },
+    review: { note: '', by: '', byUid: '', at: '' }, createdAt: '2026-11-30T00:00:00Z', updatedAt: '2026-11-30T00:00:00Z', ...over,
+  });
+  const book = (uid: string, over: Record<string, unknown> = {}) => ({
+    id: `wb-${uid}`, kind: 'BOTTLENECKS', ownerUid: uid, ownerName: uid, departmentCode: 'KHOI_RD_CONG_NGHE', entity: 'MVN', rows: [], updatedAt: '2026-11-30T00:00:00Z', ...over,
+  });
+  await expectAllow('kỹ sư tạo kế hoạch tuần của mình', setDoc(wpRef(wpEng, 'wp-wp-eng-2026-W49'), week('wp-eng')));
+  await expectAllow('kỹ sư tạo sổ nút thắt của mình', setDoc(wpRef(wpEng, 'wb-wp-eng'), book('wp-eng')));
+  await expectDeny('không tạo kế hoạch cho người khác', setDoc(wpRef(wpEng, 'wp-wp-eng2-2026-W49'), week('wp-eng2')));
+  await expectDeny('mã kế hoạch phải khớp tuần', setDoc(wpRef(wpEng, 'wp-wp-eng-2026-W50'), week('wp-eng', { id: 'wp-wp-eng-2026-W50' })));
+  await expectDeny('không tự khai sang phòng khác', setDoc(wpRef(wpEng2, 'wp-wp-eng2-2026-W49'), week('wp-eng2', { departmentCode: 'PHONG_KINH_DOANH' })));
+  await expectDeny('không tự khai sang pháp nhân khác', setDoc(wpRef(wpEng2, 'wp-wp-eng2-2026-W49'), week('wp-eng2', { entity: 'MIG' })));
+  await expectDeny('không tạo sẵn nhận xét của quản lý', setDoc(wpRef(wpEng2, 'wp-wp-eng2-2026-W49'), week('wp-eng2', { review: { note: 'Tốt', by: 'x', byUid: 'wp-head', at: '2026-12-01' } })));
+  await expectDeny('không cài sẵn nhận xét với mã người viết trống', setDoc(wpRef(wpEng2, 'wp-wp-eng2-2026-W49'), week('wp-eng2', { review: { note: 'Đã duyệt', by: 'Trưởng phòng', byUid: '', at: '2026-12-01T00:00:00Z' } })));
+  await expectDeny('nhận xét lúc tạo không có thêm trường', setDoc(wpRef(wpEng2, 'wp-wp-eng2-2026-W49'), week('wp-eng2', { review: { note: '', by: '', byUid: '', at: '', ok: true } })));
+  await expectAllow('kỹ sư 2 tạo kế hoạch', setDoc(wpRef(wpEng2, 'wp-wp-eng2-2026-W49'), week('wp-eng2')));
+
+  await expectAllow('chủ đọc kế hoạch của mình', getDoc(wpRef(wpEng, 'wp-wp-eng-2026-W49')));
+  await expectDeny('đồng nghiệp không đọc kế hoạch người khác', getDoc(wpRef(wpEng2, 'wp-wp-eng-2026-W49')));
+  await expectAllow('trưởng phòng đọc kế hoạch người trong phòng', getDoc(wpRef(wpHead, 'wp-wp-eng-2026-W49')));
+  await expectDeny('trưởng phòng khác không đọc', getDoc(wpRef(wpOtherHead, 'wp-wp-eng-2026-W49')));
+  await expectDeny('trưởng phòng cùng tên phòng ở pháp nhân khác không đọc', getDoc(wpRef(wpMigHead, 'wb-wp-eng')));
+  await expectAllow('Ban TGĐ đọc kế hoạch', getDoc(wpRef(ceoLib, 'wp-wp-eng-2026-W49')));
+  await expectDeny('khách chưa đăng nhập không đọc kế hoạch', getDoc(wpRef(guest, 'wp-wp-eng-2026-W49')));
+
+  const wpList = (db: ReturnType<typeof libUser>, ...cs: ReturnType<typeof where>[]) => getDocs(query(collection(db, 'erp_work_plans'), ...cs));
+  await expectAllow('chủ list kế hoạch của mình', wpList(wpEng, where('ownerUid', '==', 'wp-eng'), where('weekId', '==', '2026-W49')));
+  await expectDeny('list kế hoạch của người khác bị chặn', wpList(wpEng2, where('ownerUid', '==', 'wp-eng')));
+  await expectAllow('trưởng phòng list kế hoạch phòng mình', wpList(wpHead, where('kind', '==', 'WEEK'), where('weekId', '==', '2026-W49'), where('departmentCode', '==', 'KHOI_RD_CONG_NGHE'), where('entity', '==', 'MVN')));
+  await expectDeny('trưởng phòng list thiếu lọc pháp nhân bị chặn', wpList(wpHead, where('kind', '==', 'WEEK'), where('departmentCode', '==', 'KHOI_RD_CONG_NGHE')));
+  await expectDeny('trưởng phòng list phòng khác bị chặn', wpList(wpOtherHead, where('kind', '==', 'WEEK'), where('departmentCode', '==', 'KHOI_RD_CONG_NGHE'), where('entity', '==', 'MVN')));
+  await expectAllow('Ban TGĐ list cả công ty', wpList(ceoLib, where('kind', '==', 'WEEK'), where('weekId', '==', '2026-W49')));
+  await expectDeny('nhân viên list cả công ty bị chặn', wpList(wpEng, where('kind', '==', 'WEEK'), where('weekId', '==', '2026-W49')));
+
+  await expectAllow('chủ cập nhật việc trong tuần', updateDoc(wpRef(wpEng, 'wp-wp-eng-2026-W49'), { tasks: [{ id: 't-1', title: 'Datasheet' }], updatedAt: '2026-11-30T01:00:00Z' }));
+  await expectDeny('chủ không tự ghi nhận xét quản lý', updateDoc(wpRef(wpEng, 'wp-wp-eng-2026-W49'), { review: { note: 'Tốt', by: 'x', byUid: 'wp-eng', at: '2026-12-01' } }));
+  await expectDeny('chủ không đổi người sở hữu', updateDoc(wpRef(wpEng, 'wp-wp-eng-2026-W49'), { ownerUid: 'wp-eng2' }));
+  await expectDeny('đồng nghiệp không sửa kế hoạch', updateDoc(wpRef(wpEng2, 'wp-wp-eng-2026-W49'), { tasks: [] }));
+  await expectAllow('trưởng phòng ghi nhận xét', updateDoc(wpRef(wpHead, 'wp-wp-eng-2026-W49'), { review: { note: 'Đã xem, ưu tiên datasheet', by: 'wp-head', byUid: 'wp-head', at: '2026-12-05T10:00:00Z' } }));
+  await expectDeny('trưởng phòng không sửa nội dung kế hoạch', updateDoc(wpRef(wpHead, 'wp-wp-eng-2026-W49'), { tasks: [] }));
+  await expectDeny('nhận xét phải ghi đúng người viết', updateDoc(wpRef(wpHead, 'wp-wp-eng-2026-W49'), { review: { note: 'x', by: 'wp-head', byUid: 'wp-ceo', at: '2026-12-05' } }));
+  await expectDeny('trưởng phòng khác không ghi nhận xét', updateDoc(wpRef(wpOtherHead, 'wp-wp-eng-2026-W49'), { review: { note: 'x', by: 'k', byUid: 'wp-head-kd', at: '2026-12-05' } }));
+  await expectDeny('không ghi nhận xét vào sổ nút thắt', updateDoc(wpRef(wpHead, 'wb-wp-eng'), { review: { note: 'x', by: 'h', byUid: 'wp-head', at: '2026-12-05' } }));
+  await expectAllow('chủ vẫn sửa kế hoạch sau khi có nhận xét', updateDoc(wpRef(wpEng, 'wp-wp-eng-2026-W49'), { updatedAt: '2026-12-05T11:00:00Z' }));
+  await expectDeny('chủ không xóa kế hoạch', deleteDoc(wpRef(wpEng, 'wp-wp-eng-2026-W49')));
+
+  // Nhân sự đăng nhập qua chỉ mục email (không có erp_users/{uid}).
+  const wpLinked = testEnv.authenticatedContext('wp-linked-uid', { email: 'ky.su.mvn@gmail.com', email_verified: true }).firestore();
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await setDoc(doc(db, 'erp_users', 'wp-linked-profile'), { id: 'wp-linked-profile', email: 'ky.su.mvn@gmail.com', fullName: 'Ky su lien ket', role: 'STAFF', roleCode: 'STAFF', accountKind: 'STAFF', departmentCode: 'KHOI_RD_CONG_NGHE', entity: 'MVN', status: 'ACTIVE' });
+    await setDoc(doc(db, 'erp_user_by_email', 'ky.su.mvn@gmail.com'), { profileId: 'wp-linked-profile', email: 'ky.su.mvn@gmail.com' });
+  });
+  await expectAllow('nhân sự liên kết email tạo kế hoạch', setDoc(wpRef(wpLinked, 'wp-wp-linked-uid-2026-W49'), week('wp-linked-uid')));
+  await expectAllow('nhân sự liên kết email sửa kế hoạch', updateDoc(wpRef(wpLinked, 'wp-wp-linked-uid-2026-W49'), { tasks: [{ id: 't-1', title: 'Mẫu in 3D' }] }));
+  await expectAllow('nhân sự liên kết email list kế hoạch của mình', wpList(wpLinked, where('ownerUid', '==', 'wp-linked-uid'), where('weekId', '==', '2026-W49')));
+  await expectAllow('trưởng phòng nhận xét kế hoạch nhân sự liên kết', updateDoc(wpRef(wpHead, 'wp-wp-linked-uid-2026-W49'), { review: { note: 'Ok', by: 'wp-head', byUid: 'wp-head', at: '2026-12-05T10:00:00Z' } }));
+  await expectAllow('quản trị liên kết email list kế hoạch cả công ty', wpList(linkedAdmin, where('kind', '==', 'WEEK'), where('weekId', '==', '2026-W49')));
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await updateDoc(doc(ctx.firestore(), 'erp_users', 'wp-eng'), { status: 'LOCKED' });
+  });
+  await expectDeny('tài khoản bị khóa không đọc kế hoạch', getDoc(wpRef(wpEng, 'wp-wp-eng-2026-W49')));
+  await expectDeny('tài khoản bị khóa không sửa kế hoạch', updateDoc(wpRef(wpEng, 'wp-wp-eng-2026-W49'), { updatedAt: '2026-12-06T00:00:00Z' }));
+  await expectAllow('quản trị xóa kế hoạch', deleteDoc(wpRef(claimAdmin, 'wp-wp-eng-2026-W49')));
+
   await testEnv.cleanup();
   console.log('firestore.rules.test.ts: all assertions passed');
 }

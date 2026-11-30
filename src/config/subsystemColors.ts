@@ -351,6 +351,20 @@ export const SUBSYSTEM_THEMES: Record<SubsystemCode, SubsystemColorTheme> = {
     primaryBtn: 'bg-amber-600 hover:bg-amber-700 text-white',
     softBadge: 'bg-amber-100 text-amber-900 border-amber-200'
   },
+  '23_KE_HOACH_CV': {
+    name: 'Indigo Planner',
+    activeBg: 'bg-gradient-to-r from-indigo-600 to-blue-700 text-white',
+    activeBorder: 'border-indigo-600',
+    activeShadow: 'shadow-indigo-600/25',
+    iconBoxBg: 'bg-indigo-100 group-hover:bg-indigo-200',
+    iconText: 'text-indigo-800',
+    numBadge: 'text-indigo-800 bg-indigo-50 border-indigo-200',
+    headerBarGradient: 'from-indigo-600 via-blue-600 to-slate-700',
+    headerTintBg: 'bg-gradient-to-br from-white via-white to-indigo-50/70',
+    headerBorder: 'border-indigo-200/80',
+    primaryBtn: 'bg-indigo-600 hover:bg-indigo-700 text-white',
+    softBadge: 'bg-indigo-100 text-indigo-900 border-indigo-200'
+  },
   '20_QUAN_TRI_HE_THONG': {
     name: 'Dark Slate Security',
     activeBg: 'bg-gradient-to-r from-slate-800 to-zinc-900 text-white',
