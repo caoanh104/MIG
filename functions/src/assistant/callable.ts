@@ -3,8 +3,10 @@
  * thật của phần mềm, đúng quyền người hỏi và đúng quyền chung của phòng.
  * Xem docs/chat/HOP_DONG_CHUNG.md.
  *
+ * Mô hình: OpenAI GPT (openai.ts). Bản Gemini (gemini.ts) giữ lại phần lời nhắc dùng chung.
+ *
  * Chủ repo / người vận hành (agent không chạy):
- *   firebase functions:secrets:set GEMINI_API_KEY --project leafy-summer-428518-c1
+ *   firebase functions:secrets:set OPENAI_API_KEY --project leafy-summer-428518-c1
  *   npm --prefix functions ci && npm --prefix functions run build
  *   firebase deploy --only functions:mig:askMigAssistant --project leafy-summer-428518-c1
  */
@@ -13,7 +15,6 @@ import { FieldValue, getFirestore, type DocumentData } from 'firebase-admin/fire
 import { HttpsError, onCall } from 'firebase-functions/v2/https';
 import { defineSecret } from 'firebase-functions/params';
 import { logger } from 'firebase-functions';
-import { GoogleGenAI } from '@google/genai';
 import {
   buildViewerScope,
   isInternalStaff,
@@ -25,14 +26,13 @@ import {
   type ViewerScope,
 } from './scope';
 import { type AiBlock, type DataSource } from './tools';
-import { ASSISTANT_MODEL, runAssistant } from './gemini';
-import { errorStatus, resilientGenerate } from './resilientGenerate';
+import { OpenAIError, openAIFetch, resilientOpenAI, runAssistantOpenAI } from './openai';
 import { cleanQuestion, previewOf, rateDecision, ROOM_ID, vietnamToday, type RateState } from './guard';
 import { assistantRoomDecision } from './roomAccess';
 
 const DATABASE_ID = 'ai-studio-migenterprisepla-81a490a9-3dae-4246-986a-7e31b2ea7156';
 const REGION = 'asia-southeast1';
-const GEMINI_API_KEY = defineSecret('GEMINI_API_KEY');
+const OPENAI_API_KEY = defineSecret('OPENAI_API_KEY');
 
 const ASSISTANT_UID = 'mig-assistant';
 const ASSISTANT_NAME = 'Trợ lý MIG';
@@ -193,8 +193,8 @@ function viewerLabel(s: ViewerScope): string {
 
 export const askMigAssistant = onCall({
   region: REGION,
-  secrets: [GEMINI_API_KEY],
-  timeoutSeconds: 120,
+  secrets: [OPENAI_API_KEY],
+  timeoutSeconds: 180,
   memory: '512MiB',
 }, async (request) => {
   if (!request.auth?.uid) throw new HttpsError('unauthenticated', 'Cần đăng nhập.');
@@ -254,20 +254,20 @@ export const askMigAssistant = onCall({
   const room = roomScopes(type, callerScope, others.map((m) => resolved.get(m) || null));
 
   const nowMs = Date.now();
-  const ai = new GoogleGenAI({ apiKey: GEMINI_API_KEY.value() });
+  const post = resilientOpenAI(openAIFetch(OPENAI_API_KEY.value().trim()), {
+    onRetry: (info) => logger.warn('askMigAssistant: OpenAI thử lại', info),
+  });
   let answer;
   try {
-    answer = await runAssistant({
-      generate: resilientGenerate((params) => ai.models.generateContent(params), {
-        onRetry: (info) => logger.warn('askMigAssistant: Gemini thử lại', info),
-      }),
+    answer = await runAssistantOpenAI({
+      post,
       ctx: { caller: callerScope, room, roomMemberUids: type === 'COMPANY' ? [] : memberUids, data: firestoreSource(), today: vietnamToday(nowMs) },
       question,
       viewer: viewerLabel(callerScope),
     });
   } catch (error) {
-    logger.error('askMigAssistant: Gemini lỗi', {
-      uid, roomId, code: errorStatus(error), detail: String((error as Error)?.message || '').slice(0, 300),
+    logger.error('askMigAssistant: OpenAI lỗi', {
+      uid, roomId, code: error instanceof OpenAIError ? error.status : (error as Error)?.name, detail: String((error as Error)?.message || '').slice(0, 300),
     });
     throw new HttpsError('unavailable', 'Trợ lý MIG đang bận. Thử lại sau ít phút.');
   }
@@ -295,7 +295,7 @@ export const askMigAssistant = onCall({
     toolsCalled: answer.toolsCalled,
     scope: privateNeeded ? 'PRIVATE' : 'ROOM',
     viewer: scopeSummary(callerScope),
-    model: ASSISTANT_MODEL,
+    model: post.chosenModel() || 'openai',
     tokens: answer.usage,
     createdAt: FieldValue.serverTimestamp(),
   });
