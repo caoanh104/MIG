@@ -109,7 +109,7 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
     { key: 'manufacturing', title: 'Nhóm Sản Xuất & Chất Lượng', codes: ['11_THUC_HIEN_SX', '12_CHAT_LUONG'] },
     { key: 'deployment', title: 'Nhóm Triển Khai & Dịch Vụ', codes: ['13_TRIEN_KHAI_DA', '14_DICH_VU_BAO_HANH'] },
     { key: 'finance_hr', title: 'Nhóm Tài Chính & Tổ Chức', codes: ['03_TO_CHUC', '15_TAI_CHINH', '16_NHAN_SU', '17_TAI_SAN', '18_HO_SO_NANG_LUC', '22_VAN_THU'] },
-    { key: 'operations', title: 'Nhóm Vận Hành & Hệ Thống', codes: ['19_CONG_VIEC_PHE_DUYET', '20_QUAN_TRI_HE_THONG', '02_CMS'] }
+    { key: 'operations', title: 'Nhóm Vận Hành & Hệ Thống', codes: ['23_KE_HOACH_CV', '19_CONG_VIEC_PHE_DUYET', '20_QUAN_TRI_HE_THONG', '02_CMS'] }
   ];
 
   const filteredSubsystems = SUBSYSTEMS.filter(s =>
