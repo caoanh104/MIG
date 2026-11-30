@@ -104,6 +104,14 @@ async function main() {
   assert.equal((await staffCount(ctx(ceo, [hr]), {})).audience, 'PRIVATE');
   assert.equal((await staffCount(ctx(hr, [hr]), {})).audience, 'ROOM');
 
+  // Hồ sơ HR có email khác email đăng nhập (UID dùng chung app khác): không xem được.
+  const unbound = buildViewerScope({
+    uid: 'hr2', authEmail: 'khac@gmail.com', emailVerified: true, claims: {}, profileId: 'hr2', linked: false,
+    profile: { email: 'hr2@mig.com.vn', status: 'ACTIVE', accountKind: 'STAFF', entity: 'MIG', role: 'DEPT_HEAD', departmentCode: 'PHONG_HANH_CHINH_NHAN_SU' }, deptAllowed: [],
+  });
+  assert.equal(staffLevel(unbound), 'NONE');
+  assert.equal((await staffCount(ctx(unbound), {})).result.loi, 'KHONG_CO_QUYEN');
+
   const none = await staffCount(ctx(staff('k', { role: 'STAFF', departmentCode: '' })), {});
   assert.equal(none.result.loi, 'KHONG_CO_QUYEN');
 

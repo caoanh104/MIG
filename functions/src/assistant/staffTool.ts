@@ -5,9 +5,10 @@
  *   ở các pháp nhân mình được xem, kèm tên.
  * - Trưởng phòng: phòng của mình, kèm tên.
  * - Nhân viên: chỉ số người của phòng mình, không kèm tên.
+ * Người hỏi phải là nhân sự có email đăng nhập trùng email hồ sơ (isCanonicalStaff), như rules erp_users.
  * Chỉ đếm hồ sơ nội bộ đang hoạt động (status ACTIVE, không phải tài khoản khách/đối tác).
  */
-import { audienceFor, isBroad, isInternalStaff, profileSees, ROLE_HEAD, type Doc, type ViewerScope } from './scope';
+import { audienceFor, isBroad, isCanonicalStaff, profileSees, ROLE_HEAD, type Doc, type ViewerScope } from './scope';
 import type { AiBlock, ToolContext, ToolOutput } from './tools';
 
 export const DEPT_HR = 'PHONG_HANH_CHINH_NHAN_SU';
@@ -25,7 +26,8 @@ function normalize(text: string): string {
 }
 
 export function staffLevel(s: ViewerScope): Level {
-  if (!isInternalStaff(s)) return 'NONE';
+  // Như rules thư mục nhân sự (directoryIdentity): email Auth phải trùng email hồ sơ.
+  if (!isCanonicalStaff(s)) return 'NONE';
   if (isBroad(s) || s.departmentCode === DEPT_HR) return 'ALL';
   if (!s.departmentCode) return 'NONE';
   return s.role === ROLE_HEAD ? 'DEPT_NAMES' : 'DEPT_COUNT';
