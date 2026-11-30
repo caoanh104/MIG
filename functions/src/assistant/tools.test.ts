@@ -101,7 +101,7 @@ function ctx(caller: ViewerScope, others: ViewerScope[] = [], type: 'AI' | 'GROU
 
 async function main() {
   // --- Không có công cụ ghi ---
-  assert.deepEqual(TOOL_NAMES, ['doanh_thu_thuc_thu', 'cong_no_qua_han', 'ho_so_cho_duyet', 'trang_thai_khach_hang', 'phieu_bao_hanh', 'tim_ho_so', 'bien_loi_nhuan_don_hang']);
+  assert.deepEqual(TOOL_NAMES, ['doanh_thu_thuc_thu', 'cong_no_qua_han', 'ho_so_cho_duyet', 'trang_thai_khach_hang', 'phieu_bao_hanh', 'tim_ho_so', 'bien_loi_nhuan_don_hang', 'nhan_su']);
 
   // --- Thực thu ---
   assert.equal(isConfirmedReceipt({ accountingStatus: 'PENDING_ACCOUNTING' }), false);

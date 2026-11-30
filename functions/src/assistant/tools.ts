@@ -24,6 +24,7 @@ import {
   type Doc,
   type ViewerScope,
 } from './scope';
+import { staffCount } from './staffTool';
 
 /** Bản sao kiểu AiBlock trong src/chat/types.ts (functions không import được src). */
 export type AiBlock =
@@ -84,9 +85,18 @@ function matches(keyword: string, ...fields: unknown[]): boolean {
   return fields.some((f) => typeof f === 'string' && normalizeText(f).includes(k));
 }
 
+/** Ngày trong dữ liệu có hai dạng: 2026-11-30 (ISO) và 30/11/2026 (nhập tay, dữ liệu mẫu). Đưa về ISO. */
+export function isoDate(date: unknown): string {
+  const s = str(date).trim();
+  if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
+  const m = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})/.exec(s);
+  if (m) return `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+  if (/^\d{4}-\d{2}$/.test(s)) return s + '-01';
+  return '';
+}
+
 function monthOf(date: unknown): string {
-  const s = str(date);
-  return /^\d{4}-\d{2}/.test(s) ? s.slice(0, 7) : '';
+  return isoDate(date).slice(0, 7);
 }
 
 function addMonths(month: string, delta: number): string {
@@ -96,8 +106,8 @@ function addMonths(month: string, delta: number): string {
 }
 
 function daysBetween(from: string, to: string): number {
-  const a = Date.parse(from.slice(0, 10) + 'T00:00:00Z');
-  const b = Date.parse(to.slice(0, 10) + 'T00:00:00Z');
+  const a = Date.parse(isoDate(from) + 'T00:00:00Z');
+  const b = Date.parse(isoDate(to) + 'T00:00:00Z');
   if (Number.isNaN(a) || Number.isNaN(b)) return 0;
   return Math.round((b - a) / 86400000);
 }
@@ -133,6 +143,16 @@ function denied(message: string): ToolOutput {
 }
 
 // ---------- 1. Doanh thu thực thu ----------
+
+/** Khoảng đang hỏi không có phiếu: báo tháng gần nhất có phiếu (trong phần người hỏi được xem) để trả lời có ích. */
+function latestReceiptMonth(all: Doc[], ctx: ToolContext, keyword: string): string | null {
+  let best = '';
+  for (const p of all) {
+    const m = monthOf(p.date);
+    if (m && m > best && isConfirmedReceipt(p) && matches(keyword, p.partnerName, p.contractCode) && canReadPayment(ctx.caller, p)) best = m;
+  }
+  return best || null;
+}
 
 export async function revenueByMonth(ctx: ToolContext, args: Record<string, unknown>): Promise<ToolOutput> {
   if (!mayReadPayments(ctx.caller)) {
@@ -190,7 +210,8 @@ export async function revenueByMonth(ctx: ToolContext, args: Record<string, unkn
     so_phieu: used.length,
     tong_thuc_thu_vnd: total,
     theo_nhom: rows.map(([k, v]) => ({ nhom: k, vnd: v })),
-    ghi_chu: 'Chỉ tính phiếu thu đã được kế toán xác nhận; phiếu hoàn tiền trừ ra.',
+    ...(used.length ? {} : { thang_co_phieu_gan_nhat: latestReceiptMonth(all, ctx, keyword) }),
+    ghi_chu: 'Chỉ tính phiếu thu đã được kế toán xác nhận; phiếu hoàn tiền trừ ra. Ngày phiếu theo trường date.',
   }, blocks, audience);
 }
 
@@ -202,10 +223,10 @@ function overdueLines(contract: Doc, today: string): OverdueLine[] {
   const list = Array.isArray(contract.paymentRequests) ? contract.paymentRequests as Record<string, unknown>[] : [];
   return list
     .filter((r) => r && (r.status === 'PENDING' || r.status === 'APPROVED') &&
-      str(r.dueDate) !== '' && str(r.dueDate).slice(0, 10) < today)
+      isoDate(r.dueDate) !== '' && isoDate(r.dueDate) < today)
     .map((r) => ({
       code: str(r.code),
-      dueDate: str(r.dueDate).slice(0, 10),
+      dueDate: isoDate(r.dueDate),
       amount: num(r.requestedAmount),
       days: daysBetween(str(r.dueDate), today),
     }));
@@ -411,7 +432,7 @@ export async function warrantyTickets(ctx: ToolContext, args: Record<string, unk
       columns: ['Phiếu', 'Khách hàng', 'Serial', 'Sản phẩm', 'Bước', 'Ưu tiên', 'Kỹ sư', 'Hết hạn BH'],
       rows: used.slice(0, MAX_ROWS).map((t) => [
         str(t.code) || str(t.ticketCode), str(t.customerName), str(t.serialNumber), str(t.productName),
-        str(t.step) || str(t.status), str(t.priority), str(t.assignedEngineer), str(t.warrantyExpireDate).slice(0, 10),
+        str(t.step) || str(t.status), str(t.priority), str(t.assignedEngineer), isoDate(t.warrantyExpireDate) || str(t.warrantyExpireDate),
       ]),
     });
     let images = 0;
@@ -607,6 +628,12 @@ export const TOOLS: ToolSpec[] = [
     description: 'Giá vốn và biên lợi nhuận kế hoạch / thực tế của đơn hàng (lãi lỗ theo hợp đồng). Chỉ người có quyền xem giá vốn.',
     parametersJsonSchema: obj({ tu_khoa: { type: 'string', description: 'Mã hoặc tên khách của hợp đồng (tuỳ chọn).' } }),
     run: orderMargin,
+  },
+  {
+    name: 'nhan_su',
+    description: 'Số nhân sự đang làm việc theo phòng ban (kèm tên nếu người hỏi được xem). Dùng cho câu hỏi có bao nhiêu nhân viên, phòng nào bao nhiêu người.',
+    parametersJsonSchema: obj({ phong: { type: 'string', description: 'Lọc theo tên hoặc mã phòng ban (tuỳ chọn).' } }),
+    run: (ctx, args) => staffCount(ctx, args),
   },
 ];
 
