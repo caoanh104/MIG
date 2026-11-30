@@ -92,4 +92,9 @@ assert.equal(again.reworkCount, 1);
 assert.equal(again.routeTo, 'BAN_TONG_GIAM_DOC');
 assert.equal(again.brief, 'Bổ sung spec');
 
+// Lưu đồ đơn hàng V10.03: Ban TGĐ duyệt mọi phiếu khi ngưỡng đặt về 0; sản phẩm cũ không còn bỏ qua cổng nhận đơn.
+assert.equal(routeForAmount(1, 'SAN_PHAM_CU', 0), 'BAN_TONG_GIAM_DOC');
+assert.equal(routeForAmount(0, 'SAN_PHAM_MOI', 0), 'BAN_TONG_GIAM_DOC');
+assert.equal(quotationGate({ orderType: 'SAN_PHAM_CU', estimatedValue: 1_000_000 }, 0).ok, false);
+
 console.log('salesProcess.test.ts: all assertions passed');
