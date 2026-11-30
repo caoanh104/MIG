@@ -1778,6 +1778,16 @@ async function main() {
       status: 'ACTIVE',
     });
     // Lưu đồ V10.03 bước I: đánh giá khả thi của Ban Công nghệ cho các cơ hội dùng trong test bên dưới.
+    await setDoc(doc(setup, 'erp_ecn', 'ptech-lead-mvn-other'), {
+      id: 'ptech-lead-mvn-other',
+      recordKind: 'PRODUCTION_COST',
+      costSource: 'CONG_NGHE',
+      feasible: true,
+      costVnd: 1000,
+      leadId: 'lead-mvn-other',
+      entity: 'MVN',
+      status: 'DRAFT',
+    });
     for (const [leadId, feasible] of [['lead-flow', true], ['lead-infeasible', false]] as const) {
       await setDoc(doc(setup, 'erp_ecn', `ptech-${leadId}`), {
         id: `ptech-${leadId}`,
@@ -1841,6 +1851,10 @@ async function main() {
   await expectDeny(
     'feasibility cannot be filed before Ban Cong nghe assesses the lead',
     setDoc(doc(staff, 'erp_approvals', 'apr-feas-noassess'), { ...lowFeas, id: 'apr-feas-noassess', sourceId: 'lead-none' })
+  );
+  await expectDeny(
+    'a MIG feasibility cannot borrow an assessment recorded under another legal entity',
+    setDoc(doc(staff, 'erp_approvals', 'apr-feas-other-entity'), { ...lowFeas, id: 'apr-feas-other-entity', sourceId: 'lead-mvn-other' })
   );
   await expectDeny(
     'feasibility cannot be filed when Ban Cong nghe found the lead infeasible',
@@ -2149,6 +2163,14 @@ async function main() {
       moduleCode: 'KD06',
     });
   });
+  await expectDeny(
+    'finance cannot reroute a contract approval to a type finance may decide',
+    updateDoc(doc(chief, 'erp_approvals', 'apr-contract-ct-flow'), { sourceType: 'erp_tasks', moduleCode: '19_CONG_VIEC_PHE_DUYET' })
+  );
+  await expectDeny(
+    'finance cannot mark a contract approved directly',
+    updateDoc(doc(chief, 'erp_contracts', 'ct-1'), { approvalStatus: 'APPROVED' })
+  );
   await expectDeny(
     'finance cannot approve a contract approval',
     updateDoc(doc(chief, 'erp_approvals', 'apr-contract-ct-flow'), { status: 'Đã phê duyệt' })

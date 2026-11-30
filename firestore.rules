@@ -1132,6 +1132,8 @@ service cloud.firestore {
     function techAssessmentReady() {
       let data = get(/databases/$(database)/documents/erp_ecn/$('ptech-' + incoming().get('sourceId', '').replace('[^A-Za-z0-9_-]', '-'))).data;
       return data.get('costSource', '') == 'CONG_NGHE' &&
+        data.get('entity', '') == incoming().get('entity', 'MIG') &&
+        data.get('leadId', '') == incoming().get('sourceId', '') &&
         data.get('feasible', true) != false &&
         data.get('costVnd', 0) > 0;
     }
@@ -1825,7 +1827,11 @@ service cloud.firestore {
         isValidNonNegNumber('totalValue') &&
         isValidNonNegNumber('paidAmount') &&
         isValidNonNegNumber('remainingAmount');
+      // Lưu đồ V10.03 bước IV: chỉ Ban TGĐ / quản trị chuyển hợp đồng sang approvalStatus APPROVED.
       allow update: if hasValidId(docId) && idUnchanged() &&
+        (incoming().get('approvalStatus', '') != 'APPROVED' ||
+          existing().get('approvalStatus', '') == 'APPROVED' ||
+          isBoardWriter()) &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('customerName', 300) &&
         isValidNonNegNumber('subtotal') &&
@@ -2432,7 +2438,13 @@ service cloud.firestore {
         incoming().get('financeConfirm', null) != null &&
         priceConfirmUpdateOk() &&
         docApprovalUpdateOk(docId) && hasValidId(docId) && idUnchanged();
-      allow update: if docApprovalUpdateOk(docId) && !isSalesKind(existing()) && isInternalStaff() && hasValidId(docId) && idUnchanged() &&
+      // Không đổi nguồn của phiếu (sourceType/moduleCode/sourceId) để né người duyệt đúng vai trò
+      // (ví dụ phiếu hợp đồng chỉ Ban TGĐ duyệt).
+      allow update: if docApprovalUpdateOk(docId) && !isSalesKind(existing()) &&
+        incoming().get('sourceType', '') == existing().get('sourceType', '') &&
+        incoming().get('moduleCode', '') == existing().get('moduleCode', '') &&
+        incoming().get('sourceId', '') == existing().get('sourceId', '') &&
+        isInternalStaff() && hasValidId(docId) && idUnchanged() &&
         isValidBoundedString('title', 300) &&
         isValidBoundedString('status', 64) &&
         isValidBoundedString('brief', 2000) &&
