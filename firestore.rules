@@ -1175,7 +1175,12 @@ service cloud.firestore {
 
     // Người duyệt không sửa xác nhận của Kế toán; tờ trình giá chưa có xác nhận thì không duyệt được (từ chối vẫn được).
     function priceDecisionOk() {
-      return incoming().get('financeConfirm', null) == existing().get('financeConfirm', null) &&
+      // Người duyệt không đổi số tiền, giá vốn, giá bán, dòng giá: duyệt đúng tờ trình Kế toán đã xác nhận.
+      return incoming().get('amountVnd', 0) == existing().get('amountVnd', 0) &&
+        incoming().get('sellingTotal', 0) == existing().get('sellingTotal', 0) &&
+        incoming().get('costTotal', 0) == existing().get('costTotal', 0) &&
+        incoming().get('priceLines', []) == existing().get('priceLines', []) &&
+        incoming().get('financeConfirm', null) == existing().get('financeConfirm', null) &&
         (existing().get('kind', '') != 'PRICE_SHEET' ||
           incoming().status != 'Đã phê duyệt' ||
           existing().get('financeConfirm', null) != null);
@@ -1818,7 +1823,9 @@ service cloud.firestore {
         (resource != null && portalOwns(resource.data));
       allow list: if commercialVerifiedStaffLists(resource.data);
       allow list: if portalOwns(resource.data);
-      allow create: if commercialQuoteContractWrite(incoming(), false, true) && hasValidId(docId) &&
+      // Bước IV: tạo hợp đồng ở trạng thái APPROVED cũng chỉ Ban TGĐ / quản trị.
+      allow create: if (incoming().get('approvalStatus', '') != 'APPROVED' || isBoardWriter()) &&
+        commercialQuoteContractWrite(incoming(), false, true) && hasValidId(docId) &&
         !('signToken' in incoming()) &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('customerName', 300) &&
