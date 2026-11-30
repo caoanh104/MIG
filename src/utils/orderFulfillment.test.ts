@@ -29,6 +29,7 @@ import {
   updateLot
 } from './orderFulfillment';
 import { routeForAmount, DEFAULT_APPROVAL_THRESHOLD_VND } from './salesProcess';
+import { approveLotQuality, approveSampleQuality, canApproveBoardQuality } from './boardQuality';
 
 const NOW = '2026-11-04T02:00:00.000Z';
 const uid = 'qa-user-01';
@@ -107,11 +108,21 @@ const qaPass = recordSampleQa(madeAgain.value, 'PASS', 'KCS đạt', uid, NOW);
 assert.equal(qaPass.ok, true);
 if (!qaPass.ok) throw new Error('pass');
 assert.equal(confirmSampleCustomer(qaPass.value, 'APPROVED', '', uid).ok, false);
-const rejected = confirmSampleCustomer(qaPass.value, 'REJECTED', 'Khách chưa ưng màu', uid, NOW);
+// Lưu đồ V10.03 bước VI: chưa có Ban TGĐ duyệt chất lượng mẫu thì chưa gửi khách xác nhận.
+assert.equal(confirmSampleCustomer(qaPass.value, 'APPROVED', 'Khách đồng ý', uid, NOW).ok, false);
+assert.equal(approveSampleQuality(madeAgain.value, 'BTGĐ', uid, '').ok, false);
+const boardOk = approveSampleQuality(qaPass.value, 'Ban TGĐ', uid, 'Mẫu đạt', NOW);
+assert.equal(boardOk.ok, true);
+if (!boardOk.ok) throw new Error('board');
+assert.equal(approveSampleQuality(boardOk.value, 'Ban TGĐ', uid, '').ok, false);
+// Ghi lại KCS thì phải duyệt lại.
+const reQa = recordSampleQa(boardOk.value, 'PASS', 'KCS lại', uid, NOW);
+assert.ok(reQa.ok && reQa.value.boardQuality === null);
+const rejected = confirmSampleCustomer(boardOk.value, 'REJECTED', 'Khách chưa ưng màu', uid, NOW);
 assert.equal(rejected.ok, true);
 if (!rejected.ok) throw new Error('reject');
 assert.equal(rejected.value.massOpen, false);
-const accepted = confirmSampleCustomer(qaPass.value, 'APPROVED', 'Khách đồng ý sản xuất', uid, NOW);
+const accepted = confirmSampleCustomer(boardOk.value, 'APPROVED', 'Khách đồng ý sản xuất', uid, NOW);
 assert.equal(accepted.ok, true);
 if (!accepted.ok) throw new Error('accepted');
 assert.equal(accepted.value.sampleStatus, 'PASSED');
@@ -191,7 +202,19 @@ const zeroShip = initialShipment({
   uid
 });
 assert.equal(zeroShip.ok, false);
-const reserved = reserveLotForShipment(lot.value, 'ship-1000a', uid, NOW);
+// Lưu đồ V10.03 bước VII: chưa có Ban TGĐ duyệt chất lượng lô thì chưa giữ lô.
+assert.equal(reserveLotForShipment(lot.value, 'ship-1000a', uid, NOW).ok, false);
+const lotOk = approveLotQuality(lot.value, 'Ban TGĐ', uid, '', NOW);
+assert.equal(lotOk.ok, true);
+if (!lotOk.ok) throw new Error('lot board');
+const reQty = updateLot(lotOk.value, { quantityAccepted: lotOk.value.quantityAccepted - 1, quantityRejected: lotOk.value.quantityRejected + 1 }, uid);
+assert.ok(reQty.ok && reQty.value.boardQuality === null);
+const keepQty = updateLot(lotOk.value, { quantityAccepted: lotOk.value.quantityAccepted, quantityRejected: lotOk.value.quantityRejected, note: 'Ghi chú' }, uid);
+assert.ok(keepQty.ok && keepQty.value.boardQuality);
+assert.equal(canApproveBoardQuality({ role: 'DEPT_HEAD', departmentCode: 'BAN_TONG_GIAM_DOC', entity: 'ALL', status: 'ACTIVE' } as never, 'MIG'), true);
+assert.equal(canApproveBoardQuality({ role: 'DEPT_HEAD', departmentCode: 'BAN_TONG_GIAM_DOC', entity: 'MVN', status: 'ACTIVE' } as never, 'MIG'), false);
+assert.equal(canApproveBoardQuality({ role: 'DEPT_HEAD', departmentCode: 'PHONG_QA_QC', entity: 'MIG', status: 'ACTIVE' } as never, 'MIG'), false);
+const reserved = reserveLotForShipment(lotOk.value, 'ship-1000a', uid, NOW);
 assert.equal(reserved.ok, true);
 if (!reserved.ok) throw new Error('reserve');
 assert.equal(updateLot(reserved.value, { quantityAccepted: 1, quantityRejected: 2, ncrId: '', note: 'Đổi' }, uid).ok, false);

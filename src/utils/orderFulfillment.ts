@@ -62,8 +62,17 @@ export interface OrderAcceptance {
   customerDecision: CustomerDecision;
   customerNote: string;
   attachments: OrderAttachment[];
+  /** Lưu đồ V10.03 bước VI: Ban TGĐ duyệt chất lượng mẫu sau QA/KCS đạt, trước khi khách xác nhận. */
+  boardQuality?: BoardQualityStamp | null;
   updatedAt: string;
   updatedByUid: string;
+}
+
+export interface BoardQualityStamp {
+  by: string;
+  byUid: string;
+  at: string;
+  note: string;
 }
 
 export interface OrderLot {
@@ -79,6 +88,8 @@ export interface OrderLot {
   /** Rỗng cho đến khi tạo lô hàng. Sau đó số lượng không đổi. */
   linkedShipmentId: string;
   acceptedFloor: number;
+  /** Lưu đồ V10.03 bước VII: Ban TGĐ duyệt chất lượng lô trước khi giữ lô và tạo lô hàng. */
+  boardQuality?: BoardQualityStamp | null;
   updatedAt: string;
   updatedByUid: string;
 }
@@ -274,6 +285,7 @@ export function initialAcceptance(input: {
       customerDecision: '',
       customerNote: '',
       attachments: [],
+      boardQuality: null,
       updatedAt: nowIso(input.now),
       updatedByUid: input.uid
     }
@@ -300,7 +312,8 @@ export function markSampleMade(current: OrderAcceptance, note: string, uid: stri
         qaResult: '',
         qaNote: '',
         customerDecision: '',
-        customerNote: ''
+        customerNote: '',
+        boardQuality: null
       },
       uid,
       now
@@ -332,7 +345,9 @@ export function recordSampleQa(
         qaNote: note.trim(),
         customerDecision: '',
         customerNote: '',
-        massOpen: false
+        massOpen: false,
+        // Ghi lại kết quả KCS thì Ban TGĐ duyệt chất lượng mẫu lại.
+        boardQuality: null
       },
       uid,
       now
@@ -348,6 +363,7 @@ export function confirmSampleCustomer(
   now?: string
 ): Gate<OrderAcceptance> {
   if (current.sampleStatus !== 'QA_PASS') return fail('Chỉ xác nhận ý khách sau khi QA/KCS đạt.');
+  if (!current.boardQuality) return fail('Chờ Ban Tổng Giám đốc duyệt chất lượng mẫu rồi mới gửi khách xác nhận.');
   if (!noteOk(note)) return fail('Cần ghi chú ý kiến khách hàng.');
   const passed = decision === 'APPROVED';
   return {
@@ -379,7 +395,8 @@ export function reopenSample(current: OrderAcceptance, note: string, uid: string
         qaNote: note.trim(),
         customerDecision: '',
         customerNote: '',
-        massOpen: false
+        massOpen: false,
+        boardQuality: null
       },
       uid,
       now
@@ -473,6 +490,7 @@ export function initialLot(input: {
       note,
       linkedShipmentId: '',
       acceptedFloor: 0,
+      boardQuality: null,
       updatedAt: nowIso(input.now),
       updatedByUid: input.uid
     }
@@ -492,6 +510,7 @@ export function reserveLotForShipment(lot: OrderLot, shipmentId: string, uid: st
   if (!validId(shipmentId) || !validId(uid)) return fail('Mã lô hàng không hợp lệ.');
   if (lot.linkedShipmentId && lot.linkedShipmentId !== shipmentId) return fail('Lô đã được giữ cho một lô hàng khác.');
   if (lot.quantityAccepted <= 0) return fail('Chỉ giữ lô khi đã có số lượng đạt.');
+  if (!lot.boardQuality) return fail('Chờ Ban Tổng Giám đốc duyệt chất lượng lô rồi mới tạo lô hàng.');
   return {
     ok: true,
     value: stamp({ ...lot, linkedShipmentId: shipmentId, acceptedFloor: lot.quantityAccepted }, uid, now)
@@ -532,7 +551,21 @@ export function updateLot(
   if (note.length > 2000) return fail('Ghi chú lô quá dài.');
   return {
     ok: true,
-    value: stamp({ ...current, lotCode, quantityAccepted: accepted, quantityRejected: rejected, ncrId, note }, uid, now)
+    value: stamp(
+      {
+        ...current,
+        lotCode,
+        quantityAccepted: accepted,
+        quantityRejected: rejected,
+        ncrId,
+        note,
+        // Đổi số lượng thì Ban TGĐ duyệt chất lượng lô lại.
+        boardQuality:
+          accepted === current.quantityAccepted && rejected === current.quantityRejected ? current.boardQuality ?? null : null
+      },
+      uid,
+      now
+    )
   };
 }
 
@@ -562,6 +595,7 @@ export function initialShipment(input: {
     return fail('Lô không thuộc đơn này.');
   }
   if (input.lot.quantityAccepted <= 0) return fail('Chỉ xuất hàng sau khi lô có số lượng đạt.');
+  if (!input.lot.boardQuality) return fail('Chờ Ban Tổng Giám đốc duyệt chất lượng lô rồi mới tạo lô hàng.');
   if (input.lot.linkedShipmentId !== input.id || input.lot.acceptedFloor !== input.lot.quantityAccepted) {
     return fail('Cần giữ số lượng đạt của lô trước khi tạo lô hàng.');
   }
