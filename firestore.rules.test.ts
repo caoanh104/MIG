@@ -2132,6 +2132,15 @@ async function main() {
     })
   );
   await expectDeny(
+    'the board cannot change the confirmed amounts while approving',
+    updateDoc(doc(executive, 'erp_approvals', 'apr-high'), {
+      status: 'Đã phê duyệt',
+      decisionComment: 'Dong y gia',
+      amountVnd: 900000000,
+      sellingTotal: 900000000,
+    })
+  );
+  await expectDeny(
     'the board cannot rewrite the finance confirmation while deciding',
     updateDoc(doc(executive, 'erp_approvals', 'apr-high'), {
       status: 'Đã phê duyệt',
@@ -2177,6 +2186,20 @@ async function main() {
   await expectDeny(
     'a plain approval cannot change its kind',
     updateDoc(doc(staff, 'erp_approvals', 'apr-contract-ct-flow'), { kind: 'FEASIBILITY' })
+  );
+  await expectDeny(
+    'finance cannot create a contract that is already approved',
+    setDoc(doc(chief, 'erp_contracts', 'ct-born-approved'), {
+      id: 'ct-born-approved', code: 'HD-X', customerName: 'Khach', entity: 'MIG', status: 'pending',
+      approvalStatus: 'APPROVED', subtotal: 0, taxAmount: 0, totalValue: 0, paidAmount: 0, remainingAmount: 0,
+    })
+  );
+  await expectAllow(
+    'the same contract may be created while pending',
+    setDoc(doc(chief, 'erp_contracts', 'ct-born-approved'), {
+      id: 'ct-born-approved', code: 'HD-X', customerName: 'Khach', entity: 'MIG', status: 'pending',
+      approvalStatus: 'PENDING', subtotal: 0, taxAmount: 0, totalValue: 0, paidAmount: 0, remainingAmount: 0,
+    })
   );
   await expectDeny(
     'finance cannot mark a contract approved directly',
