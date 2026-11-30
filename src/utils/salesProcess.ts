@@ -255,6 +255,8 @@ export function buildSalesApproval(params: {
     costTotal: totals?.costTotal,
     sellingTotal: totals?.sellingTotal,
     milestones: params.milestones,
+    // Tờ trình mới chưa có xác nhận của Kế toán (ghi đè xác nhận cũ nếu trùng mã phiếu).
+    financeConfirm: null,
     updatedAt: new Date().toISOString()
   };
 }
@@ -271,6 +273,8 @@ export function resubmitSalesApproval(
   return {
     ...existing,
     ...patch,
+    // Trình lại: Kế toán phải xác nhận giá bán lại. Ghi null vì lưu kiểu merge (firestore.rules buộc null).
+    financeConfirm: null,
     orderType,
     priceLines,
     milestones: patch.milestones || existing.milestones,

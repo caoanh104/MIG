@@ -1157,7 +1157,16 @@ export interface ERPApprovalRequest {
   costTotal?: number;
   sellingTotal?: number;
   milestones?: PlanMilestone[];
+  /** Tờ trình giá: Phòng Tài chính - Kế toán xác nhận giá bán trước khi Ban TGĐ duyệt (lưu đồ V10.03). */
+  financeConfirm?: PriceFinanceConfirm | null;
   updatedAt: string;
+}
+
+export interface PriceFinanceConfirm {
+  by: string;
+  byUid: string;
+  at: string;
+  note: string;
 }
 
 export interface ERPCmsPost {
