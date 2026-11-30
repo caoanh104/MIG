@@ -47,8 +47,8 @@ async function libraryActor(uid: string, email: string): Promise<LibraryActor | 
   if (!profileId || profileId === uid) return null;
   const linked = await db().collection('erp_users').doc(profileId).get();
   if (!linked.exists) return null;
-  const data = linked.data() as Record<string, unknown>;
-  return text(data.email).toLowerCase() === email ? toActor(data) : null;
+  // Như firestore.rules (linkedProfile): chỉ mục email do quản trị gán, hồ sơ có thể dùng email bí danh.
+  return toActor(linked.data() as Record<string, unknown>);
 }
 
 export const grantLibraryFile = onCall({
