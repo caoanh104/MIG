@@ -40,6 +40,13 @@ const claims = {
   migDocUpExp: 1710000000000,
   migDocRd: 'MIG/doc-mig-kh-04/doc-mig-kh-04-r-a',
   migDocRdExp: 1710000000000,
+  migPcostUp: 'pcost-lead-01',
+  migPcostUpEnt: 'MIG',
+  migPcostUpExp: 13,
+  migPcostRd: 'pcost-lead-01',
+  migPcostRdEnt: 'MIG',
+  migPcostRdExp: 14,
+  migPcostRdScope: 'record',
   migStaff: true,
   passwordResetRequired: true,
   support: true,
@@ -117,7 +124,7 @@ assert.equal(demoted.admin, undefined);
 assert.equal(demoted.departmentCode, undefined);
 assert.equal(demoted.migUploadOrder, undefined);
 assert.equal(demoted.migOrderReadExp, undefined);
-for (const key of ['migDocUp', 'migDocUpExp', 'migDocRd', 'migDocRdExp']) {
+for (const key of ['migDocUp', 'migDocUpExp', 'migDocRd', 'migDocRdExp', 'migPcostUp', 'migPcostUpExp', 'migPcostRd', 'migPcostRdExp', 'migPcostRdScope']) {
   assert.equal(demoted[key as keyof typeof demoted], undefined, 'demote must revoke ' + key);
 }
 assert.equal(demoted.locked, undefined);

@@ -527,6 +527,118 @@ async function main() {
     }).storage(BUCKET).ref(`mig-docs/MIG/${DOC}/${REV}/doc-user`).listAll());
     await expectDeny('doc update denied', docUser.ref(docPath('docfile01.pdf')).updateMetadata({ contentType: 'application/pdf' }));
 
+    const pcostAt = (entity: string, uid: string, recordId: string, fileId: string) =>
+      `mig-pcost/${entity}/${recordId}/${uid}/${fileId}`;
+    const pcostType = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+    const pcostMeta = (uid: string, recordId: string, entity = 'MIG', contentType = pcostType) => ({
+      contentType,
+      customMetadata: { uploaderUid: uid, recordId, entity },
+    });
+    const pcostUser = (uid: string, recordId: string, entity = 'MIG', claims: Record<string, unknown> = {}) =>
+      testEnv.authenticatedContext(uid, {
+        email: `${uid}@qa.invalid`,
+        email_verified: true,
+        migPcostUp: recordId,
+        migPcostUpEnt: entity,
+        migPcostUpExp: Date.now() + 10 * 60 * 1000,
+        ...claims,
+      }).storage(BUCKET);
+    const pcostRead = (entity: string, recordId: string, exp: number, scope: 'record' | 'own' = 'record') => ({
+      migPcostRd: recordId,
+      migPcostRdEnt: entity,
+      migPcostRdExp: exp,
+      migPcostRdScope: scope,
+    });
+    const pcostFile = pcostAt('MIG', 'pcost-user', 'pcost-lead-01', 'bangtinh.xlsx');
+    await expectDeny(
+      'production cost upload without grant is denied',
+      testEnv.authenticatedContext('pcost-nogrant', { email: 'pcost-nogrant@qa.invalid', email_verified: true })
+        .storage(BUCKET)
+        .ref(pcostAt('MIG', 'pcost-nogrant', 'pcost-lead-01', 'bangtinh.xlsx'))
+        .put(new Uint8Array([1]), pcostMeta('pcost-nogrant', 'pcost-lead-01'))
+    );
+    await expectDeny(
+      'production cost upload with the wrong entity claim is denied',
+      pcostUser('pcost-mvn', 'pcost-lead-01', 'MVN')
+        .ref(pcostAt('MIG', 'pcost-mvn', 'pcost-lead-01', 'bangtinh.xlsx'))
+        .put(new Uint8Array([1]), pcostMeta('pcost-mvn', 'pcost-lead-01', 'MIG'))
+    );
+    await expectDeny(
+      'production cost upload into another uid folder is denied',
+      pcostUser('pcost-user', 'pcost-lead-01').ref(pcostAt('MIG', 'other-user', 'pcost-lead-01', 'bangtinh.xlsx'))
+        .put(new Uint8Array([1]), pcostMeta('pcost-user', 'pcost-lead-01'))
+    );
+    await expectDeny(
+      'pdf is not a production cost spreadsheet',
+      pcostUser('pcost-user', 'pcost-lead-01').ref(pcostAt('MIG', 'pcost-user', 'pcost-lead-01', 'notes1234.xlsx'))
+        .put(new Uint8Array([1]), pcostMeta('pcost-user', 'pcost-lead-01', 'MIG', 'application/pdf'))
+    );
+    await expectDeny(
+      'production cost file of 10MB is denied',
+      pcostUser('pcost-user', 'pcost-lead-01').ref(pcostAt('MIG', 'pcost-user', 'pcost-lead-01', 'toobig001.xlsx'))
+        .put(new Uint8Array(10485760), pcostMeta('pcost-user', 'pcost-lead-01'))
+    );
+    await expectDeny(
+      'production cost id must start with pcost-',
+      pcostUser('pcost-user', 'ptech-lead-01').ref(pcostAt('MIG', 'pcost-user', 'ptech-lead-01', 'bangtinh.xlsx'))
+        .put(new Uint8Array([1]), pcostMeta('pcost-user', 'ptech-lead-01'))
+    );
+    await expectAllow(
+      'staff can upload one xlsx onto a production cost record',
+      pcostUser('pcost-user', 'pcost-lead-01').ref(pcostFile).put(new Uint8Array([1]), pcostMeta('pcost-user', 'pcost-lead-01'))
+    );
+    await expectDeny(
+      'uploader cannot read a production cost file without a read grant',
+      pcostUser('pcost-user', 'pcost-lead-01').ref(pcostFile).getMetadata()
+    );
+    await expectDeny(
+      'admin claim cannot read a production cost file without a read grant',
+      pcostUser('pcost-admin', 'pcost-lead-01', 'MIG', { admin: true }).ref(pcostFile).getMetadata()
+    );
+    await expectAllow(
+      'record-scope read grant can open the production cost spreadsheet',
+      pcostUser('pcost-sales', 'other', 'MVN', pcostRead('MIG', 'pcost-lead-01', Date.now() + 10 * 60 * 1000)).ref(pcostFile).getMetadata()
+    );
+    await expectDeny(
+      'a read grant without scope cannot open the file',
+      pcostUser('pcost-noscope', 'other', 'MIG', {
+        migPcostRd: 'pcost-lead-01',
+        migPcostRdEnt: 'MIG',
+        migPcostRdExp: Date.now() + 10 * 60 * 1000,
+      }).ref(pcostFile).getMetadata()
+    );
+    await expectDeny(
+      'own-scope cannot open a file uploaded by someone else',
+      pcostUser('pcost-spoof', 'other', 'MIG', pcostRead('MIG', 'pcost-lead-01', Date.now() + 10 * 60 * 1000, 'own')).ref(pcostFile).getMetadata()
+    );
+    await expectAllow(
+      'own-scope can open the file in the caller folder',
+      pcostUser('pcost-user', 'other', 'MIG', pcostRead('MIG', 'pcost-lead-01', Date.now() + 10 * 60 * 1000, 'own')).ref(pcostFile).getMetadata()
+    );
+    await expectDeny(
+      'a read grant for another record cannot open this spreadsheet',
+      pcostUser('pcost-sales', 'other', 'MVN', pcostRead('MIG', 'pcost-other', Date.now() + 10 * 60 * 1000)).ref(pcostFile).getMetadata()
+    );
+    await expectDeny(
+      'an expired production cost read grant is denied',
+      pcostUser('pcost-old', 'pcost-lead-01', 'MIG', pcostRead('MIG', 'pcost-lead-01', Date.now() - 1000)).ref(pcostFile).getMetadata()
+    );
+    await expectDeny(
+      'a production cost read grant cannot list files',
+      pcostUser('pcost-sales', 'other', 'MVN', pcostRead('MIG', 'pcost-lead-01', Date.now() + 10 * 60 * 1000))
+        .ref('mig-pcost/MIG/pcost-lead-01/pcost-user')
+        .listAll()
+    );
+    await expectAllow(
+      'admin can list production cost files',
+      pcostUser('pcost-admin', 'pcost-lead-01', 'MIG', { admin: true }).ref('mig-pcost/MIG/pcost-lead-01/pcost-user').listAll()
+    );
+    await expectDeny(
+      'uploader cannot update production cost metadata',
+      pcostUser('pcost-user', 'pcost-lead-01').ref(pcostFile).updateMetadata({ contentType: pcostType })
+    );
+    await expectDeny('uploader cannot delete a production cost file', pcostUser('pcost-user', 'pcost-lead-01').ref(pcostFile).delete());
+
     // Tệp nhắn tin chỉ đi qua URL ký của grantChatFile, kể cả admin cũng không đọc/ghi trực tiếp.
     const chatPath = 'chat/dept_PHONG_KINH_DOANH/AbCdEf123456/a1b2c3d4e5-x.pdf';
     await testEnv.withSecurityRulesDisabled(async (ctx) => {

@@ -10,6 +10,7 @@
  */
 import type { EcnRecord } from './qualityLifecycle';
 import { isAccountActive, isExecutiveUser } from './dutyRoles';
+import type { ProductionCostAttachment } from './productionCostFile';
 
 export const PRODUCTION_COST_KIND = 'PRODUCTION_COST';
 
@@ -31,6 +32,8 @@ export interface ProductionCost extends EcnRecord {
   costSource?: CostSource;
   /** Chỉ bản của Ban Công nghệ: false = đánh giá không khả thi. */
   feasible?: boolean;
+  /** Một tệp Excel của báo giá sản xuất. Bản cũ và bản Công nghệ không có. */
+  attachments?: ProductionCostAttachment[];
 }
 
 type Actor = Parameters<typeof isExecutiveUser>[0];
