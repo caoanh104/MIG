@@ -33,6 +33,11 @@ export const GRANT_CLAIM_KEYS = [
   'migDocUpExp',
   'migDocRd',
   'migDocRdExp',
+  // Ảnh/PDF biên bản NCR, hết hạn 10 phút. Gỡ khi khóa hoặc hạ quyền.
+  'migNcrUp',
+  'migNcrUpExp',
+  'migNcrRd',
+  'migNcrRdExp',
   'migPcostUp',
   'migPcostUpEnt',
   'migPcostUpExp',
