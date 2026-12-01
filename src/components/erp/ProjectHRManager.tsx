@@ -7,6 +7,7 @@ import { ERPTask, ERPEmployee } from '../../types/erp';
 import { LegalEntityId } from '../../types/mig';
 import { PERSONNEL_STRUCTURE } from '../../data/migData';
 import { buildApprovalRequest } from '../../utils/approvals';
+import { employeeStatusClass, employeeStatusLabel } from '../../utils/hrEmployeeProfile';
 import { PlanStatusStrip } from './SalesProcessPanel';
 import {
   UserCheck,
@@ -35,6 +36,7 @@ export const ProjectHRManager: React.FC<ProjectHRManagerProps> = ({
   const [isEmpModalOpen, setIsEmpModalOpen] = useState(false);
   const [savingTask, setSavingTask] = useState(false);
   const [savingEmployee, setSavingEmployee] = useState(false);
+  const [empStatusFilter, setEmpStatusFilter] = useState<'ALL' | 'PENDING_APPROVAL'>('ALL');
 
   // Task Form
   const [tTitle, setTTitle] = useState('');
@@ -323,6 +325,12 @@ export const ProjectHRManager: React.FC<ProjectHRManagerProps> = ({
   }
 
   // HR Mode
+  const pendingEmployeeCount = employees.filter((emp) => emp.status === 'PENDING_APPROVAL').length;
+  const visibleEmployees =
+    empStatusFilter === 'PENDING_APPROVAL'
+      ? employees.filter((emp) => emp.status === 'PENDING_APPROVAL')
+      : employees;
+
   return (
     <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-slate-200">
@@ -391,6 +399,23 @@ export const ProjectHRManager: React.FC<ProjectHRManagerProps> = ({
       </div>
 
       {/* Employee Directory Table */}
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setEmpStatusFilter('ALL')}
+            className={`px-3 py-1 rounded-full text-[11px] font-bold ${empStatusFilter === 'ALL' ? 'bg-slate-800 text-white' : 'bg-slate-100 text-slate-700'}`}
+          >
+            Tất cả ({employees.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setEmpStatusFilter('PENDING_APPROVAL')}
+            className={`px-3 py-1 rounded-full text-[11px] font-bold ${empStatusFilter === 'PENDING_APPROVAL' ? 'bg-amber-600 text-white' : 'bg-amber-100 text-amber-800'}`}
+          >
+            Chờ duyệt ({pendingEmployeeCount})
+          </button>
+        </div>
       <div className="overflow-x-auto border border-slate-200 rounded-xl">
         <table className="w-full text-xs text-left">
           <thead className="bg-slate-100 text-slate-700 font-bold uppercase text-[11px]">
@@ -401,10 +426,18 @@ export const ProjectHRManager: React.FC<ProjectHRManagerProps> = ({
               <th className="p-3">Pháp Nhân</th>
               <th className="p-3">Liên Hệ</th>
               <th className="p-3">Chuyên Môn Nổi Bật</th>
+              <th className="p-3">Trạng Thái</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-200">
-            {employees.map((emp) => (
+            {visibleEmployees.length === 0 && (
+              <tr>
+                <td colSpan={7} className="p-4 text-center text-slate-500">
+                  {empStatusFilter === 'PENDING_APPROVAL' ? 'Không có hồ sơ chờ duyệt.' : 'Chưa có hồ sơ nhân sự.'}
+                </td>
+              </tr>
+            )}
+            {visibleEmployees.map((emp) => (
               <tr key={emp.id} className="hover:bg-slate-50">
                 <td className="p-3 font-mono font-bold text-blue-700 whitespace-nowrap">
                   {emp.code}
@@ -425,10 +458,16 @@ export const ProjectHRManager: React.FC<ProjectHRManagerProps> = ({
                 <td className="p-3 text-[11px] text-slate-600">
                   {(emp.skills || []).join(' · ')}
                 </td>
+                <td className="p-3 whitespace-nowrap">
+                  <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${employeeStatusClass(emp.status)}`}>
+                    {employeeStatusLabel(emp.status)}
+                  </span>
+                </td>
               </tr>
             ))}
           </tbody>
         </table>
+      </div>
       </div>
 
       {isEmpModalOpen && (
