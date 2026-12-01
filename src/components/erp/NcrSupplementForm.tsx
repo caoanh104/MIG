@@ -17,6 +17,7 @@ import {
   ncrDisplayedHeads,
   ncrDueLabel,
   ncrDueState,
+  ncrTracksDeadline,
   ncrFileKind,
   supplementFromDraft,
   supplementIssue,
@@ -59,7 +60,7 @@ export function NcrSummary({
   today: string;
 }) {
   const deadline = ncrDeadline(row);
-  const state = ncrDueState(deadline.due, today);
+  const state = ncrTracksDeadline(row.status) ? ncrDueState(deadline.due, today) : 'NONE';
   const heads = ncrDisplayedHeads(row, accounts, row.entity);
   const files = row.defectFiles || [];
   const counts = countNcrFiles(files);
@@ -363,7 +364,13 @@ export function fieldsForDraft(
   entity: string,
   accounts: ERPUserAccount[],
   policies: ERPPricePolicy[],
-  legacy?: { productCode?: string; productName?: string; buyerUid?: string; buyerName?: string },
+  legacy?: {
+    productCode?: string;
+    productName?: string;
+    buyerUid?: string;
+    buyerName?: string;
+    purchasingHeads?: Array<{ uid: string; name: string }>;
+  },
   issuedFallback = todayIso()
 ): { ok: true; fields: NcrSupplementFields } | { ok: false; message: string } {
   const catalog = catalogProducts(entity, policies);
@@ -375,7 +382,7 @@ export function fieldsForDraft(
   const legacyCode = legacy?.productCode || '';
   const issue = supplementIssue(draft, issuedFallback, catalog, buyerList, legacyCode);
   if (issue) return { ok: false, message: issue };
-  const heads = ncrDisplayedHeads(null, accounts, entity);
+  const heads = ncrDisplayedHeads({ purchasingHeads: legacy?.purchasingHeads }, accounts, entity);
   const keepName = draft.productCode.trim() && draft.productCode.trim() === legacyCode ? legacy?.productName || '' : '';
   return { ok: true, fields: supplementFromDraft(draft, catalog, buyerList, heads, keepName, issuedFallback) };
 }
@@ -426,9 +433,10 @@ export function NcrEditForm({
           {
             productCode: row.productCode,
             productName: row.productName,
-            buyerUid: row.buyerUid,
-            buyerName: row.buyerName
-          },
+          buyerUid: row.buyerUid,
+          buyerName: row.buyerName,
+          purchasingHeads: row.purchasingHeads
+        },
           ncrAnchorDate(row)
         );
         if (!built.ok) {

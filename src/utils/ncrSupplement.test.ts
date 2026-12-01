@@ -12,7 +12,9 @@ import {
   ncrDeadline,
   ncrDueState,
   ncrImageReminder,
+  ncrDisplayedHeads,
   ncrNoticeLine,
+  ncrTracksDeadline,
   purchasingHeadsOf,
   supplementFromDraft,
   supplementIssue
@@ -102,5 +104,19 @@ const notice = ncrNoticeLine(
 );
 assert.ok(notice && notice.includes('Sắp đến hạn') && notice.includes('Nguyễn Mua') && notice.includes('Phạm Thị Lan'));
 assert.equal(ncrNoticeLine({ code: 'NCR-2', issuedOn: '2026-12-01' }, accounts, '2026-12-02'), null);
+assert.equal(ncrTracksDeadline('CLOSED'), false);
+assert.equal(ncrTracksDeadline('OPEN'), true);
+assert.equal(
+  ncrNoticeLine(
+    { code: 'NCR-DONG', status: 'CLOSED', entity: 'MIG', buyerName: 'Nguyễn Mua', issuedOn: '2026-12-01', processDueOn: '2026-12-02' },
+    accounts,
+    '2026-12-04'
+  ),
+  null
+);
+assert.deepEqual(
+  ncrDisplayedHeads({ purchasingHeads: [{ uid: 'old-head', name: 'Lan đã lưu' }] }, [], 'MIG'),
+  [{ uid: 'old-head', name: 'Lan đã lưu' }]
+);
 
 console.log('ncrSupplement.test.ts: passed');

@@ -57,6 +57,7 @@ import {
   ncrFileKind,
   ncrImageReminder,
   ncrNoticeLine,
+  ncrTracksDeadline,
   todayIso,
   type NcrDefectFile,
   type NcrDraft
@@ -196,7 +197,9 @@ export const QualityWorkflowPanel: React.FC<QualityWorkflowPanelProps> = ({
   const visible = (mineOnly ? pendingMine : rows).filter((row) => {
     if (unitOnly && kind === 'ncr' && !qcRecordOfAccountUnit(row as NcrRecord, currentUser)) return false;
     if (kind === 'ncr' && dueFilter !== 'ALL') {
-      return ncrDueState(ncrDeadline(row as NcrRecord).due, today) === dueFilter;
+      const ncr = row as NcrRecord;
+      if (!ncrTracksDeadline(ncr.status)) return false;
+      return ncrDueState(ncrDeadline(ncr).due, today) === dueFilter;
     }
     return true;
   });

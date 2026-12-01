@@ -428,9 +428,15 @@ export function ncrImageReminder(productCode: string, imageCount: number): strin
   return 'Nên đính ít nhất 1 ảnh hàng lỗi cho mã sản phẩm. Biên bản vẫn được lưu.';
 }
 
+/** Biên bản đã đóng không còn việc phải báo sắp hạn hay quá hạn. */
+export function ncrTracksDeadline(status: string | undefined): boolean {
+  return status !== 'CLOSED';
+}
+
 export function ncrNoticeLine(
   record: {
     code?: string;
+    status?: string;
     buyerName?: string;
     purchasingHeads?: NcrNamedPerson[];
     issuedOn?: string;
@@ -443,6 +449,7 @@ export function ncrNoticeLine(
   accounts: AccountLike[],
   today: string
 ): string | null {
+  if (!ncrTracksDeadline(record.status)) return null;
   const deadline = ncrDeadline(record);
   const state = ncrDueState(deadline.due, today);
   if (state !== 'DUE_SOON' && state !== 'OVERDUE') return null;
