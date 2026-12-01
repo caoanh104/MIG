@@ -1,7 +1,8 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { Calculator } from 'lucide-react';
 import { useERP } from '../../context/ERPContext';
 import { auth, saveErpDocument } from '../../lib/firebase';
+import { openProductionCostExcel, uploadProductionCostFile } from '../../lib/productionCostFile';
 import { useProductionCosts } from '../../hooks/useProductionCosts';
 import type { ERPLead } from '../../types/erp';
 import { orderTypeLabel } from '../../utils/salesProcess';
@@ -18,6 +19,11 @@ import {
   type CostSource,
   type ProductionCost
 } from '../../utils/productionCost';
+import {
+  productionCostExcel,
+  productionCostFileIssue,
+  type ProductionCostAttachment
+} from '../../utils/productionCostFile';
 
 interface ProductionCostPanelProps {
   onShowToast: (message: string, type?: 'success' | 'info' | 'error') => void;
@@ -87,7 +93,9 @@ const ProductionCostPanel: React.FC<ProductionCostPanelProps> = ({ onShowToast, 
   const [days, setDays] = useState('');
   const [note, setNote] = useState('');
   const [feasible, setFeasible] = useState(true);
+  const [excel, setExcel] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
+  const excelRef = useRef<HTMLInputElement>(null);
 
   const all = useMemo(() => {
     const byLead = new Map(records.map((item) => [item.leadId, item]));
@@ -96,9 +104,15 @@ const ProductionCostPanel: React.FC<ProductionCostPanelProps> = ({ onShowToast, 
   }, [records, saved]);
   const waiting = leadsAwaitingCost(leads, all, source);
   const selected: ERPLead | undefined = leads.find((lead) => lead.id === leadId);
+  const keptExcel = !tech && selected ? productionCostExcel(productionCostFor(selected.id, all, source)) : null;
   const mayEnter = tech ? canEnterTechCost : canEnterProductionCost;
   const allowed = (lead: ERPLead | undefined) => mayEnter(currentUser, lead?.entity);
   const mayEnterAny = mayEnter(currentUser, currentUser?.entity === 'ALL' ? 'MIG' : currentUser?.entity);
+
+  const clearExcel = () => {
+    setExcel(null);
+    if (excelRef.current) excelRef.current.value = '';
+  };
 
   const pick = (lead: ERPLead) => {
     const existing = productionCostFor(lead.id, all, source);
@@ -107,6 +121,32 @@ const ProductionCostPanel: React.FC<ProductionCostPanelProps> = ({ onShowToast, 
     setDays(existing ? String(existing.leadTimeDays) : '');
     setNote(existing?.costNote || '');
     setFeasible(existing?.feasible !== false);
+    clearExcel();
+  };
+
+  const chooseExcel = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const next = event.target.files?.[0] || null;
+    if (!next) {
+      setExcel(null);
+      return;
+    }
+    const issue = productionCostFileIssue(next);
+    if (issue) {
+      event.target.value = '';
+      setExcel(null);
+      onShowToast(issue, 'error');
+      return;
+    }
+    setExcel(next);
+  };
+
+  const openExcel = (recordId: string, file: ProductionCostAttachment, download: boolean) => {
+    const popup = download ? null : window.open('', '_blank');
+    if (popup) popup.opener = null;
+    void openProductionCostExcel(recordId, file, download, popup).catch((error: unknown) => {
+      popup?.close();
+      onShowToast(error instanceof Error ? error.message : 'Không mở được tệp.', 'error');
+    });
   };
 
   const submit = async (event: React.FormEvent) => {
@@ -124,6 +164,13 @@ const ProductionCostPanel: React.FC<ProductionCostPanelProps> = ({ onShowToast, 
     if (issue) {
       onShowToast(issue, 'error');
       return;
+    }
+    if (!tech && excel) {
+      const fileIssue = productionCostFileIssue(excel);
+      if (fileIssue) {
+        onShowToast(fileIssue, 'error');
+        return;
+      }
     }
     const now = new Date().toISOString();
     const actor = currentUser.fullName || 'Nhân sự MIG';
@@ -152,16 +199,32 @@ const ProductionCostPanel: React.FC<ProductionCostPanelProps> = ({ onShowToast, 
       sentAt: now,
       updatedAt: now
     };
+    const kept = !tech ? productionCostExcel(existing) : null;
+    if (kept) record.attachments = [kept];
     setBusy(true);
     try {
       await saveErpDocument('erp_ecn', record);
-      setSaved((prev) => ({ ...prev, [record.leadId]: record }));
+      let stored = record;
+      if (!tech && excel) {
+        try {
+          const uploaded = await uploadProductionCostFile(record.id, excel);
+          stored = { ...record, attachments: [uploaded] };
+          await saveErpDocument('erp_ecn', stored);
+        } catch (error) {
+          setSaved((prev) => ({ ...prev, [record.leadId]: record }));
+          const detail = error instanceof Error ? error.message : 'Không tải được tệp.';
+          onShowToast(`Đã lưu giá thành của ${selected.code}, nhưng chưa đính kèm được tệp Excel. ${detail}`, 'error');
+          return;
+        }
+      }
+      setSaved((prev) => ({ ...prev, [stored.leadId]: stored }));
       onShowToast(`${t.saved} của ${selected.code} cho Kinh doanh.`, 'success');
       setLeadId('');
       setCost('');
       setDays('');
       setNote('');
       setFeasible(true);
+      clearExcel();
     } catch (error) {
       onShowToast(error instanceof Error ? error.message : 'Không lưu được.', 'error');
     } finally {
@@ -223,6 +286,24 @@ const ProductionCostPanel: React.FC<ProductionCostPanelProps> = ({ onShowToast, 
           <button disabled={busy} className="rounded-lg bg-slate-900 px-3 py-2 text-xs font-bold text-white disabled:opacity-60">
             Gửi Kinh doanh
           </button>
+          {!tech && (
+            <label className="text-xs text-slate-700 md:col-span-4">
+              Tệp Excel tính giá (không bắt buộc, một file .xlsx, tối đa 10 MB). Khi sửa, để trống thì giữ tệp đã gửi.
+              <input
+                ref={excelRef}
+                aria-label="Tệp Excel tính giá"
+                type="file"
+                accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                onChange={chooseExcel}
+                className="mt-1 block w-full text-xs"
+              />
+              {excel ? (
+                <span className="mt-1 block text-slate-600">Sẽ gửi: {excel.name}</span>
+              ) : keptExcel ? (
+                <span className="mt-1 block text-slate-600">Giữ tệp hiện có: {keptExcel.name}</span>
+              ) : null}
+            </label>
+          )}
         </form>
       )}
 
@@ -234,6 +315,7 @@ const ProductionCostPanel: React.FC<ProductionCostPanelProps> = ({ onShowToast, 
           <ul className="space-y-1 text-xs">
             {all.map((item) => {
               const lead = leads.find((entry) => entry.id === item.leadId);
+              const excelFile = tech ? null : productionCostExcel(item);
               return (
                 <li key={item.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-50 px-3 py-2">
                   <span>
@@ -242,6 +324,18 @@ const ProductionCostPanel: React.FC<ProductionCostPanelProps> = ({ onShowToast, 
                     {' · '}{tech ? 'chi phí đầu vào' : 'giá thành'} <strong>{vnd(item.costVnd)}</strong> · {item.leadTimeDays} ngày
                     {item.costNote ? ` · ${item.costNote}` : ''}
                     <span className="ml-2 text-slate-500">{item.requestedBy}</span>
+                    {excelFile && (
+                      <span className="ml-2">
+                        · {excelFile.name}{' '}
+                        <button type="button" className="font-bold text-indigo-700 underline" onClick={() => openExcel(item.id, excelFile, false)}>
+                          Mở
+                        </button>
+                        {' · '}
+                        <button type="button" className="font-bold text-indigo-700 underline" onClick={() => openExcel(item.id, excelFile, true)}>
+                          Tải
+                        </button>
+                      </span>
+                    )}
                   </span>
                   {lead && allowed(lead) && (
                     <button type="button" onClick={() => pick(lead)} className="font-bold underline">

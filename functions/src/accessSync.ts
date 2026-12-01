@@ -38,6 +38,13 @@ export const GRANT_CLAIM_KEYS = [
   'migNcrUpExp',
   'migNcrRd',
   'migNcrRdExp',
+  'migPcostUp',
+  'migPcostUpEnt',
+  'migPcostUpExp',
+  'migPcostRd',
+  'migPcostRdEnt',
+  'migPcostRdExp',
+  'migPcostRdScope',
 ] as const;
 
 export interface AccessProfile {
