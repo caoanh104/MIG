@@ -20,6 +20,11 @@ import { expandSerialRange } from '../../utils/serials';
 import { findSerialOwner } from '../../utils/serialOwner';
 import { normalizeViDueDate, paymentRequestIssues } from '../../utils/paymentRequestForm';
 import { viLabel } from '../../lib/viLabels';
+import {
+  ACTIVITY_CUSTOMER_REQUIRED_TOAST,
+  emptyEntityCustomerNote,
+  pickActivityCustomer
+} from '../../utils/activityCustomer';
 import { isConfirmedReceipt } from '../../utils/financeReceipt';
 import { financeDutyOf } from '../../utils/dutyRoles';
 import { RejectReasonDialog } from './RejectReasonDialog';
@@ -436,14 +441,14 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
   // --- KD01 State: Duplicate check & assignment transfer ---
   const [dupTaxCheck, setDupTaxCheck] = useState('');
   const [dupPhoneCheck, setDupPhoneCheck] = useState('');
-  const [transferCustId, setTransferCustId] = useState(customers[0]?.id || '');
+  const [transferCustId, setTransferCustId] = useState('');
   const [transferToAssignee, setTransferToAssignee] = useState('Lê Thị Mai Hương (Giám đốc KD Dự án)');
   const [transferReason, setTransferReason] = useState('Phân bổ lại danh mục khách hàng chiến lược Quý 4/2026');
 
   // --- KD02 State: New Sales Activity & Outcome Reporting ---
   const [actType, setActType] = useState<SalesActivityType>('MEETING');
   const [actTitle, setActTitle] = useState('');
-  const [actCustId, setActCustId] = useState(customers[0]?.id || '');
+  const [actCustId, setActCustId] = useState('');
   const [actOpportunityId, setActOpportunityId] = useState('');
   const [actContactPerson, setActContactPerson] = useState('');
   const [actDate, setActDate] = useState('28/10/2026 09:30');
@@ -524,7 +529,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
 
   // --- KD05 State: New Site Survey ---
   const [srvTitle, setSrvTitle] = useState('');
-  const [srvCustId, setSrvCustId] = useState(customers[0]?.id || '');
+  const [srvCustId, setSrvCustId] = useState('');
   const [srvAddress, setSrvAddress] = useState('');
   const [srvSolution, setSrvSolution] = useState('');
   const [srvBom, setSrvBom] = useState('MIG-4G-C8i + Ăng-ten GPS/4G + SIM M2M');
@@ -596,7 +601,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
   >({});
 
   // --- KD09 State: New Customer Care ---
-  const [careCustId, setCareCustId] = useState(customers[0]?.id || '');
+  const [careCustId, setCareCustId] = useState('');
   const [careTitle, setCareTitle] = useState('');
   const [careType, setCareType] = useState<ERPCustomerCareRecord['type']>('RENEWAL');
   const [careCsat, setCareCsat] = useState<number>(5);
@@ -625,6 +630,18 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
     wtPriority
   });
 
+  const entCustomerKey = entCustomers.map((customer) => customer.id).join('\u0001');
+  React.useEffect(() => {
+    const allowed = new Set(entCustomerKey ? entCustomerKey.split('\u0001') : []);
+    if (actCustId && !allowed.has(actCustId)) {
+      setActCustId('');
+      setActOpportunityId('');
+    }
+    if (srvCustId && !allowed.has(srvCustId)) setSrvCustId('');
+    if (careCustId && !allowed.has(careCustId)) setCareCustId('');
+    if (transferCustId && !allowed.has(transferCustId)) setTransferCustId('');
+  }, [entCustomerKey, actCustId, srvCustId, careCustId, transferCustId]);
+
   const selectedCustomer360 = customer360Id
     ? customers.find((c) => c.id === customer360Id) || null
     : null;
@@ -642,8 +659,11 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
   // Handlers
   const handleTransferCustomer = async (e: React.FormEvent) => {
     e.preventDefault();
-    const cust = customers.find((c) => c.id === transferCustId);
-    if (!cust) return;
+    const cust = pickActivityCustomer(entCustomers, transferCustId);
+    if (!cust) {
+      onShowToast(ACTIVITY_CUSTOMER_REQUIRED_TOAST, 'error');
+      return;
+    }
     const prevAssignee = cust.assignedTo || 'Nguyễn Văn Hải (TP Kinh doanh)';
     const updated: ERPCustomer = {
       ...cust,
@@ -674,9 +694,12 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
 
   const handleCreateActivity = async (e: React.FormEvent) => {
     e.preventDefault();
+    const cust = pickActivityCustomer(entCustomers, actCustId);
+    if (!cust) {
+      onShowToast(ACTIVITY_CUSTOMER_REQUIRED_TOAST, 'error');
+      return;
+    }
     if (!actTitle.trim()) return;
-    const cust = customers.find((c) => c.id === actCustId) || customers[0];
-    if (!cust) return;
     const linkedLead = leads.find((l) => l.id === actOpportunityId);
     const hasInitialOutcome = Boolean(actInitialOutcome.trim());
     const newAct: ERPSalesActivity = {
@@ -755,7 +778,11 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
     e.preventDefault();
     const act = salesActivities.find((a) => a.id === reportingActId);
     if (!act) return;
-    const cust = customers.find((c) => c.id === act.customerId) || customers[0];
+    const cust = customers.find((c) => c.id === act.customerId);
+    if (!cust) {
+      onShowToast('Không tìm thấy khách hàng của hoạt động này. Không lưu được báo cáo.', 'error');
+      return;
+    }
     const actorName = currentUser?.fullName || 'Nguyễn Văn Hải (TP Kinh doanh)';
 
     let generatedNextStepModule: ERPSalesActivity['nextStepModule'] = act.nextStepModule;
@@ -1314,8 +1341,12 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
 
   const handleCreateSurvey = async (e: React.FormEvent) => {
     e.preventDefault();
+    const cust = pickActivityCustomer(entCustomers, srvCustId);
+    if (!cust) {
+      onShowToast(ACTIVITY_CUSTOMER_REQUIRED_TOAST, 'error');
+      return;
+    }
     if (!srvTitle.trim()) return;
-    const cust = customers.find((c) => c.id === srvCustId) || customers[0];
     const newSrv: ERPSiteSurvey = {
       id: `srv-${Date.now()}`,
       code: `KS-2026-${surveys.length + 101}`,
@@ -1837,12 +1868,12 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
 
   const handleCreateCareRecord = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!careTitle.trim()) return;
-    const cust = customers.find((c) => c.id === careCustId);
+    const cust = pickActivityCustomer(entCustomers, careCustId);
     if (!cust) {
-      onShowToast('Chọn khách hàng trước khi tạo phiếu chăm sóc.', 'error');
+      onShowToast(ACTIVITY_CUSTOMER_REQUIRED_TOAST, 'error');
       return;
     }
+    if (!careTitle.trim()) return;
     const newCare: ERPCustomerCareRecord = {
       id: `care-${Date.now()}`,
       code: `CSKH-2026-${customerCareRecords.length + 101}`,
@@ -1872,7 +1903,11 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
   };
 
   const handleSpawnRenewalOpportunity = async (care: ERPCustomerCareRecord) => {
-    const cust = customers.find((c) => c.id === care.customerId) || customers[0];
+    const cust = customers.find((c) => c.id === care.customerId);
+    if (!cust) {
+      onShowToast('Không tìm thấy khách hàng của phiếu chăm sóc này. Không tạo được cơ hội.', 'error');
+      return;
+    }
     const newLead: ERPLead = {
       id: `lead-renew-${Date.now()}`,
       code: `OPP-RENEW-${leads.length + 101}`,
@@ -2290,6 +2325,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
                   onChange={(e) => setTransferCustId(e.target.value)}
                   className="p-2 bg-slate-50 border border-slate-300 rounded-xl font-semibold"
                 >
+                  <option value="">-- Chọn khách hàng / đơn vị --</option>
                   {entCustomers.map((c) => (
                     <option key={c.id} value={c.id}>
                       {c.code} - {c.name}
@@ -2554,12 +2590,25 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
                       }}
                       className="w-full p-2.5 bg-white border border-slate-300 rounded-xl font-semibold text-slate-900"
                     >
+                      <option value="">-- Chọn khách hàng / đơn vị --</option>
                       {entCustomers.map((c) => (
                         <option key={c.id} value={c.id}>
                           {c.code} — {c.name}
                         </option>
                       ))}
                     </select>
+                    {entCustomers.length === 0 && (
+                      <div className="mt-1.5 rounded-lg border border-amber-200 bg-amber-50 px-2 py-1.5 text-[11px] leading-snug text-amber-900">
+                        <p>{emptyEntityCustomerNote(selectedEntity)}</p>
+                        <button
+                          type="button"
+                          onClick={() => setKd01SubView('CUSTOMERS')}
+                          className="mt-1 font-bold text-amber-950 underline underline-offset-2"
+                        >
+                          Thêm khách hàng
+                        </button>
+                      </div>
+                    )}
                   </div>
 
                   <div className="lg:col-span-3">
@@ -4452,6 +4501,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
                 onChange={(e) => setSrvCustId(e.target.value)}
                 className="p-2 bg-white border border-slate-300 rounded-lg font-semibold"
               >
+                <option value="">-- Chọn khách hàng / đơn vị --</option>
                 {entCustomers.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.name}
@@ -5985,6 +6035,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
               onChange={(e) => setCareCustId(e.target.value)}
               className="p-2 bg-white border border-slate-300 rounded-lg font-semibold"
             >
+              <option value="">-- Chọn khách hàng / đơn vị --</option>
               {entCustomers.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.name}
