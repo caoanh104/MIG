@@ -69,7 +69,7 @@ import {
   mapCaptureError,
 } from '../../support/captureSupport';
 import { supportFileLeaf, unthreadedTicketAttachments, visibleMessageAttachments } from '../../support/attachmentAccess';
-import { replyDraftBody, replySendError } from '../../support/replyDraft';
+import { newReplyUploadId, replyDraftBody, replySendError } from '../../support/replyDraft';
 import { grantSupportUpload } from '../../lib/supportUploadGrant';
 
 interface PendingFile {
@@ -814,6 +814,7 @@ function TicketThread({
     const stillHere = () => viewTicketId.current === sentFor;
     setBusy(true);
     setError('');
+    if (attaching) setFiles((prev) => prev.map((entry) => ({ ...entry, progress: 0 })));
     try {
       let attachments: SupportAttachment[] = [];
       if (attaching) {
@@ -823,7 +824,8 @@ function TicketThread({
         for (const item of files) {
           const file = await compressImageFile(item.file);
           if (file.size > MAX_ATTACHMENT_BYTES) throw new Error('Tệp vượt quá 100 MB.');
-          prepared.push({ item, file, leaf: supportFileLeaf(item.id, file.name) });
+          const uploadId = newReplyUploadId();
+          prepared.push({ item, file, uploadId, leaf: supportFileLeaf(uploadId, file.name) });
         }
         await grantSupportUpload(
           ticket.id,
@@ -833,41 +835,25 @@ function TicketThread({
             size: row.file.size,
           }))
         );
-        try {
-          for (const row of prepared) {
-            const uploaded = await uploadSupportFile({
-              ticketId: ticket.id,
-              fileId: row.item.id,
-              file: row.file,
-              uploaderUid: uid,
-              alreadyPrepared: true,
-              onProgress: (ratio) => {
-                if (!stillHere()) return;
-                setFiles((prev) => prev.map((entry) => (entry.id === row.item.id ? { ...entry, progress: ratio } : entry)));
-              },
-            });
-            attachments.push({
-              id: row.item.id,
-              name: uploaded.name,
-              contentType: uploaded.contentType,
-              size: uploaded.size,
-              storagePath: uploaded.storagePath,
-            });
-          }
-        } catch (uploadError) {
-          if (attachments.length > 0) {
-            if (operator) {
-              await addVendorMessage({
-                ticket,
-                body: messageBody,
-                authorUid: currentUser.id,
-                attachments,
-              }).catch(() => undefined);
-            } else {
-              await addReporterMessage(ticket, messageBody, attachments).catch(() => undefined);
-            }
-          }
-          throw uploadError;
+        for (const row of prepared) {
+          const uploaded = await uploadSupportFile({
+            ticketId: ticket.id,
+            fileId: row.uploadId,
+            file: row.file,
+            uploaderUid: uid,
+            alreadyPrepared: true,
+            onProgress: (ratio) => {
+              if (!stillHere()) return;
+              setFiles((prev) => prev.map((entry) => (entry.id === row.item.id ? { ...entry, progress: ratio } : entry)));
+            },
+          });
+          attachments.push({
+            id: row.uploadId,
+            name: uploaded.name,
+            contentType: uploaded.contentType,
+            size: uploaded.size,
+            storagePath: uploaded.storagePath,
+          });
         }
       }
       if (operator) {

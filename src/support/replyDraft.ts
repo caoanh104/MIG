@@ -2,6 +2,14 @@
 
 export const FILE_ONLY_REPLY_BODY = 'Tệp đính kèm.';
 
+export const REPLY_GRANT_MISSING =
+  'Chưa bật dịch vụ cấp quyền tải tệp. Tin nhắn chưa được gửi. Hãy báo đội ngũ triển khai MIG.';
+
+/** Mỗi lần tải dùng mã mới. Storage không cho ghi đè cùng đường dẫn. */
+export function newReplyUploadId(randomUUID: () => string = () => crypto.randomUUID()): string {
+  return randomUUID().replace(/-/g, '');
+}
+
 /**
  * null khi chưa đủ để gửi.
  * Ghi chú nội bộ chỉ gửi chữ, không tính tệp.
@@ -18,7 +26,6 @@ const KNOWN_REPLY_ERROR_PREFIXES = [
   'Tệp vượt',
   'Chưa cấu hình',
   'Phiên ',
-  'Chưa bật',
   'Email chưa',
   'Tài khoản',
   'Không thấy phiếu',
@@ -39,6 +46,7 @@ const CLOSED_TICKET_UPLOAD_ERROR = 'Phiếu đã đóng. Chỉ đội hỗ trợ
 export function replySendError(error: unknown): string {
   const raw = error instanceof Error ? error.message.trim() : '';
   if (raw.includes('Phiếu đã đóng')) return CLOSED_TICKET_UPLOAD_ERROR;
+  if (raw.includes('Phiếu vẫn được lưu') || raw.startsWith('Chưa bật dịch vụ cấp quyền')) return REPLY_GRANT_MISSING;
   if (raw && KNOWN_REPLY_ERROR_PREFIXES.some((prefix) => raw.startsWith(prefix))) return raw;
   return 'Không gửi được tin nhắn hoặc tệp đính kèm. Hãy thử lại.';
 }
