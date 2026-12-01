@@ -201,7 +201,11 @@ export const QualityWorkflowPanel: React.FC<QualityWorkflowPanelProps> = ({
     return true;
   });
 
-  const save = async (record: EcnRecord | NcrRecord | ScanRecord, summary: string): Promise<boolean> => {
+  const save = async (
+    record: EcnRecord | NcrRecord | ScanRecord,
+    summary: string,
+    keepLocked = false
+  ): Promise<boolean> => {
     setBusy(true);
     try {
       await saveErpDocument(COLLECTION[kind], record);
@@ -217,7 +221,7 @@ export const QualityWorkflowPanel: React.FC<QualityWorkflowPanelProps> = ({
       onShowToast(error instanceof Error ? error.message : 'Không lưu được hồ sơ.', 'error');
       return false;
     } finally {
-      setBusy(false);
+      if (!keepLocked) setBusy(false);
     }
   };
 
@@ -312,49 +316,58 @@ export const QualityWorkflowPanel: React.FC<QualityWorkflowPanelProps> = ({
       createdAt: record.updatedAt,
       defectFiles: []
     };
-    const opened = await save(
-      withFields,
-      reminder ? `Đã mở biên bản ${code}. ${reminder}` : `Đã mở biên bản ${code}.`
-    );
-    if (!opened) return;
-    downloadCsv(`${code}.csv`, [
-      ['Mã NCR', 'Khâu kiểm tra', 'Phòng phụ trách', 'Mã sản phẩm', 'Nhà cung cấp', 'Ngày lập', 'Hạn xử lý', 'Người mua', 'Trưởng phòng Mua hàng', 'Mô tả', 'Trạng thái'],
-      [
-        code,
-        qcStageLabel(ncrStage),
-        ncrOwner?.name || '',
-        withFields.productCode || '',
-        withFields.supplierName || '',
-        withFields.issuedOn || '',
-        withFields.processDueOn || '',
-        withFields.buyerName || '',
-        (withFields.purchasingHeads || []).map((head) => head.name).join('; '),
-        withFields.description,
-        'Mở'
-      ]
-    ]);
-    if (ncrPending.length > 0) {
-      try {
-        const uploaded = await uploadNcrFiles(withFields.id, ncrPending);
-        await save(
-          { ...withFields, defectFiles: uploaded, updatedAt: new Date().toISOString() },
-          `Đã đính tệp vào ${code}.`
-        );
-      } catch (error) {
-        onShowToast(
-          `Đã lưu biên bản ${code}. ${error instanceof Error ? error.message : 'Chưa đính được tệp.'}`,
-          'error'
-        );
+    const pending = ncrPending;
+    // Giữ khóa đến khi tệp ghi xong, để nút chuyển trạng thái không ghi đè biên bản vừa lưu.
+    setBusy(true);
+    try {
+      const opened = await save(
+        withFields,
+        reminder ? `Đã mở biên bản ${code}. ${reminder}` : `Đã mở biên bản ${code}.`,
+        true
+      );
+      if (!opened) return;
+      downloadCsv(`${code}.csv`, [
+        ['Mã NCR', 'Khâu kiểm tra', 'Phòng phụ trách', 'Mã sản phẩm', 'Nhà cung cấp', 'Ngày lập', 'Hạn xử lý', 'Người mua', 'Trưởng phòng Mua hàng', 'Mô tả', 'Trạng thái'],
+        [
+          code,
+          qcStageLabel(ncrStage),
+          ncrOwner?.name || '',
+          withFields.productCode || '',
+          withFields.supplierName || '',
+          withFields.issuedOn || '',
+          withFields.processDueOn || '',
+          withFields.buyerName || '',
+          (withFields.purchasingHeads || []).map((head) => head.name).join('; '),
+          withFields.description,
+          'Mở'
+        ]
+      ]);
+      if (pending.length > 0) {
+        try {
+          const uploaded = await uploadNcrFiles(withFields.id, pending);
+          await save(
+            { ...withFields, defectFiles: uploaded, updatedAt: new Date().toISOString() },
+            `Đã đính tệp vào ${code}.`,
+            true
+          );
+        } catch (error) {
+          onShowToast(
+            `Đã lưu biên bản ${code}. ${error instanceof Error ? error.message : 'Chưa đính được tệp.'}`,
+            'error'
+          );
+        }
       }
+      draft.clearSavedDraft();
+      setTitle('');
+      setDescription('');
+      setNcrDraft(emptyNcrDraft());
+      setNcrPending([]);
+      // Đưa khâu và phòng phụ trách về mặc định, nếu không autosave sẽ lưu lại một bản nháp thừa.
+      setNcrStage('IQC');
+      setNcrOwnerUnitId('');
+    } finally {
+      setBusy(false);
     }
-    draft.clearSavedDraft();
-    setTitle('');
-    setDescription('');
-    setNcrDraft(emptyNcrDraft());
-    setNcrPending([]);
-    // Đưa khâu và phòng phụ trách về mặc định, nếu không autosave sẽ lưu lại một bản nháp thừa.
-    setNcrStage('IQC');
-    setNcrOwnerUnitId('');
   };
 
   const createScan = async (event: React.FormEvent) => {
@@ -447,22 +460,29 @@ export const QualityWorkflowPanel: React.FC<QualityWorkflowPanelProps> = ({
     const keptImages = countNcrFiles(next.defectFiles || []).images;
     const pendingImages = files.filter((file) => ncrFileKind(ncrContentType(file)) === 'image').length;
     const reminder = ncrImageReminder(next.productCode || '', keptImages + pendingImages);
-    const saved = await save(
-      next,
-      reminder ? `Đã cập nhật xử lý ${row.code}. ${reminder}` : `Đã cập nhật xử lý ${row.code}.`
-    );
-    if (!saved || files.length === 0) return;
+    setBusy(true);
     try {
-      const uploaded = await uploadNcrFiles(row.id, files, next.defectFiles || []);
-      await save(
-        { ...next, defectFiles: [...(next.defectFiles || []), ...uploaded], updatedAt: new Date().toISOString() },
-        `Đã đính tệp vào ${row.code}.`
+      const saved = await save(
+        next,
+        reminder ? `Đã cập nhật xử lý ${row.code}. ${reminder}` : `Đã cập nhật xử lý ${row.code}.`,
+        true
       );
-    } catch (error) {
-      onShowToast(
-        `Đã lưu biên bản ${row.code}. ${error instanceof Error ? error.message : 'Chưa đính được tệp.'}`,
-        'error'
-      );
+      if (!saved || files.length === 0) return;
+      try {
+        const uploaded = await uploadNcrFiles(row.id, files, next.defectFiles || []);
+        await save(
+          { ...next, defectFiles: [...(next.defectFiles || []), ...uploaded], updatedAt: new Date().toISOString() },
+          `Đã đính tệp vào ${row.code}.`,
+          true
+        );
+      } catch (error) {
+        onShowToast(
+          `Đã lưu biên bản ${row.code}. ${error instanceof Error ? error.message : 'Chưa đính được tệp.'}`,
+          'error'
+        );
+      }
+    } finally {
+      setBusy(false);
     }
   };
 

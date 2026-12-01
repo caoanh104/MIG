@@ -324,6 +324,9 @@ export function supplementIssue(
     return 'Mã sản phẩm phải chọn từ danh mục của pháp nhân này.';
   }
   if (draft.supplierName.trim().length > 200) return 'Tên nhà cung cấp quá dài.';
+  if (draft.buyerUid && !buyers.some((buyer) => buyer.uid === draft.buyerUid)) {
+    return 'Người mua không thuộc pháp nhân của biên bản.';
+  }
   const issued = draft.issuedOn || issuedFallback;
   const hasDays = draft.processDays.trim() !== '';
   const hasDue = draft.processDueOn.trim() !== '';
@@ -337,9 +340,6 @@ export function supplementIssue(
   if (!isIsoDate(draft.processDueOn)) return 'Ngày hạn xử lý không hợp lệ.';
   if (daysBetween(issued, draft.processDueOn) !== days) {
     return 'Hạn xử lý phải tính từ ngày lập biên bản.';
-  }
-  if (draft.buyerUid && !buyers.some((buyer) => buyer.uid === draft.buyerUid)) {
-    return 'Người mua không thuộc pháp nhân của biên bản.';
   }
   return null;
 }

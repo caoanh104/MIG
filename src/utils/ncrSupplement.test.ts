@@ -62,6 +62,14 @@ assert.equal(noDeadline.processDays, null);
 assert.equal(noDeadline.processDueOn, '');
 assert.equal(supplementIssue(emptyNcrDraft(), '2026-12-01', mig, []), null);
 assert.equal(supplementIssue(emptyNcrDraft(), '', mig, []), null);
+assert.equal(
+  supplementIssue({ ...emptyNcrDraft(), buyerUid: 'khong-co' }, '', mig, []),
+  'Người mua không thuộc pháp nhân của biên bản.'
+);
+assert.equal(
+  supplementIssue({ ...emptyNcrDraft(), buyerUid: 'buyer' }, '', mig, buyerOptions(accounts, 'MIG')),
+  null
+);
 assert.equal(supplementIssue({ ...emptyNcrDraft(), productCode: 'KHONG-CO' }, '2026-12-01', mig, []), 'Mã sản phẩm phải chọn từ danh mục của pháp nhân này.');
 assert.equal(supplementIssue({ ...emptyNcrDraft(), productCode: 'MA-CU' }, '2026-12-01', mig, [], 'MA-CU'), null);
 
