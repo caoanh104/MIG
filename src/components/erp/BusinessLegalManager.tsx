@@ -1059,14 +1059,14 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
       {/* Modal: Create New Quote */}
       {isNewQuoteOpen && (
         <Modal open onClose={() => setIsNewQuoteOpen(false)} className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-lg overflow-hidden">
-            <div className="bg-slate-900 text-white px-5 py-3.5 flex items-center justify-between">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-3xl max-h-[92vh] overflow-hidden flex flex-col">
+            <div className="bg-slate-900 text-white px-5 py-3.5 flex items-center justify-between shrink-0">
               <h4 className="text-sm font-bold">Lập Báo Giá Kỹ Thuật & Thương Mại Mới</h4>
               <button onClick={() => setIsNewQuoteOpen(false)} className="text-slate-400 hover:text-white">
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <form onSubmit={handleCreateQuote} className="p-5 space-y-3.5 text-xs">
+            <form onSubmit={handleCreateQuote} className="p-5 space-y-3.5 text-xs overflow-y-auto">
               <DraftRestoreNotice
                 visible={!!quoteDraft.savedDraft}
                 onDismiss={quoteDraft.dismissDraft}
@@ -1119,11 +1119,20 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
                     + Thêm dòng
                   </button>
                 </div>
-                {quoteLines.map((line, index) => (
+                <div className="grid grid-cols-12 gap-2 text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+                  <span className="col-span-2">Mã</span>
+                  <span className="col-span-3">Mô tả</span>
+                  <span className="col-span-2">Số lượng</span>
+                  <span className="col-span-2">Giá vốn</span>
+                  <span className="col-span-2">Giá bán</span>
+                  <span className="col-span-1 sr-only">Xóa</span>
+                </div>
+                {quoteLines.map((line) => (
                   <div key={line.id} className="grid grid-cols-12 gap-2">
                     <input
-                      className="col-span-3 p-2 bg-slate-50 border border-slate-300 rounded-lg font-mono"
+                      className="col-span-2 min-w-0 p-2 bg-slate-50 border border-slate-300 rounded-lg font-mono"
                       placeholder="Mã"
+                      aria-label="Mã"
                       value={line.itemCode}
                       onChange={(event) =>
                         setQuoteLines((lines) =>
@@ -1132,8 +1141,9 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
                       }
                     />
                     <input
-                      className="col-span-3 p-2 bg-slate-50 border border-slate-300 rounded-lg"
+                      className="col-span-3 min-w-0 p-2 bg-slate-50 border border-slate-300 rounded-lg"
                       placeholder="Mô tả"
+                      aria-label="Mô tả"
                       value={line.description}
                       onChange={(event) =>
                         setQuoteLines((lines) =>
@@ -1145,7 +1155,12 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
                     />
                     <input
                       type="number"
-                      className="col-span-1 p-2 bg-slate-50 border border-slate-300 rounded-lg font-mono"
+                      min={1}
+                      inputMode="numeric"
+                      placeholder="SL"
+                      aria-label="Số lượng"
+                      title="Số lượng"
+                      className="col-span-2 min-w-0 p-2 bg-slate-50 border border-slate-300 rounded-lg font-mono [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
                       value={line.quantity}
                       onChange={(event) =>
                         setQuoteLines((lines) =>
@@ -1157,7 +1172,9 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
                     />
                     <input
                       type="number"
-                      className="col-span-2 p-2 bg-slate-50 border border-slate-300 rounded-lg font-mono"
+                      placeholder="Giá vốn"
+                      aria-label="Giá vốn"
+                      className="col-span-2 min-w-0 p-2 bg-slate-50 border border-slate-300 rounded-lg font-mono [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
                       title="Giá vốn / giá mua đầu vào"
                       value={line.costUnit || 0}
                       onChange={(event) =>
@@ -1170,7 +1187,9 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
                     />
                     <input
                       type="number"
-                      className="col-span-2 p-2 bg-slate-50 border border-slate-300 rounded-lg font-mono"
+                      placeholder="Giá bán"
+                      aria-label="Giá bán"
+                      className="col-span-2 min-w-0 p-2 bg-slate-50 border border-slate-300 rounded-lg font-mono [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
                       title="Giá bán"
                       value={line.unitPrice}
                       onChange={(event) =>
@@ -1183,12 +1202,14 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
                     />
                     <button
                       type="button"
-                      className="col-span-1 text-rose-600"
+                      aria-label="Xóa dòng"
+                      title="Xóa dòng"
+                      className="col-span-1 min-w-0 inline-flex items-center justify-center rounded-lg text-rose-600 font-semibold hover:bg-rose-50 whitespace-nowrap"
                       onClick={() =>
                         setQuoteLines((lines) => (lines.length === 1 ? lines : lines.filter((item) => item.id !== line.id)))
                       }
                     >
-                      {index + 1}
+                      Xóa
                     </button>
                   </div>
                 ))}
