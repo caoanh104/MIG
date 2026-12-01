@@ -1,6 +1,7 @@
 import React from 'react';
 import { ViewMode, LegalEntityId } from '../../types/mig';
 import { useERP } from '../../context/ERPContext';
+import { pinnedOperatingEntity } from '../../utils/dutyRoles';
 import { ChatLauncher } from '../chat/ChatLauncher';
 import {
   Building2,
@@ -9,6 +10,12 @@ import {
   Lock,
   LogOut
 } from 'lucide-react';
+
+const ENTITY_OPTION_LABEL = {
+  MIG: 'MIG JSC',
+  MVN: 'Meritronics Việt Nam',
+  MSG: 'Meritronics Sài Gòn'
+} as const;
 
 interface HeaderProps {
   currentView: ViewMode;
@@ -32,6 +39,7 @@ export const Header: React.FC<HeaderProps> = ({
   onOpenGoogleLogin
 }) => {
   const { currentUser, logoutUser, canSelectAllEntities } = useERP();
+  const pinnedEntity = pinnedOperatingEntity(currentUser);
 
   return (
     <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-xl text-slate-900 border-b border-blue-100 shadow-[0_8px_30px_rgb(37,99,235,0.08)] relative">
@@ -93,17 +101,26 @@ export const Header: React.FC<HeaderProps> = ({
               </button>
             )}
             {currentUser && onEntityChange && (
-              <select
-                value={selectedEntity}
-                onChange={(e) => onEntityChange(e.target.value as LegalEntityId)}
-                className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-white text-slate-700 border border-slate-200 focus:outline-none cursor-pointer"
-                title="Chọn pháp nhân điều hành"
-              >
-                {canSelectAllEntities && <option value="ALL">Toàn Tập Đoàn (ALL)</option>}
-                <option value="MIG">MIG JSC</option>
-                <option value="MVN">Meritronics Việt Nam</option>
-                <option value="MSG">Meritronics Sài Gòn</option>
-              </select>
+              pinnedEntity ? (
+                <span
+                  className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-white text-slate-700 border border-slate-200"
+                  title="Pháp nhân điều hành"
+                >
+                  {ENTITY_OPTION_LABEL[pinnedEntity]}
+                </span>
+              ) : (
+                <select
+                  value={selectedEntity}
+                  onChange={(e) => onEntityChange(e.target.value as LegalEntityId)}
+                  className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-white text-slate-700 border border-slate-200 focus:outline-none cursor-pointer"
+                  title="Chọn pháp nhân điều hành"
+                >
+                  {canSelectAllEntities && <option value="ALL">Toàn Tập Đoàn (ALL)</option>}
+                  <option value="MIG">MIG JSC</option>
+                  <option value="MVN">Meritronics Việt Nam</option>
+                  <option value="MSG">Meritronics Sài Gòn</option>
+                </select>
+              )
             )}
 
             <button

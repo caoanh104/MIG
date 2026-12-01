@@ -7,6 +7,7 @@ import { ERPTask, ERPEmployee } from '../../types/erp';
 import { LegalEntityId } from '../../types/mig';
 import { PERSONNEL_STRUCTURE } from '../../data/migData';
 import { buildApprovalRequest } from '../../utils/approvals';
+import { recordEntityFor } from '../../utils/dutyRoles';
 import { PlanStatusStrip } from './SalesProcessPanel';
 import {
   UserCheck,
@@ -86,8 +87,7 @@ export const ProjectHRManager: React.FC<ProjectHRManagerProps> = ({
 
   const handleCreateEmployee = async (e: React.FormEvent) => {
     e.preventDefault();
-    const entity =
-      selectedEntity === 'MVN' || selectedEntity === 'MSG' ? selectedEntity : 'MIG';
+    const entity = recordEntityFor(currentUser, selectedEntity);
     const newEmp: ERPEmployee = {
       id: `emp-${Date.now()}`,
       code: `MIG-HR-${employees.length + 110}`,

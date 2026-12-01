@@ -11,6 +11,7 @@ import { OrderTypeBadge } from './SalesProcessPanel';
 import { useProductionCosts } from '../../hooks/useProductionCosts';
 import { productionCostGate, quoteCostIssue } from '../../utils/productionCost';
 import { buildApprovalRequest } from '../../utils/approvals';
+import { recordEntityFor } from '../../utils/dutyRoles';
 import { LegalEntityId } from '../../types/mig';
 import {
   COMPANY_CONFIG,
@@ -222,8 +223,7 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
     const subtotal = items.reduce((sum, item) => sum + item.amount, 0);
     const vatAmount = Math.round(subtotal * 0.1);
     const totalAmount = subtotal + vatAmount;
-    const entity =
-      selectedEntity === 'MVN' || selectedEntity === 'MSG' ? selectedEntity : 'MIG';
+    const entity = recordEntityFor(currentUser, selectedEntity);
     const linkedLead =
       leads.find((item) => item.customerId === cust.id && item.stage !== 'LOST' && item.stage !== 'WON' && item.stage !== 'ON_HOLD');
     const settings = resolveSalesSettings(salesSettings, entity);
@@ -330,8 +330,7 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
       onShowToast('Vui lòng tạo hồ sơ Khách hàng trong phân hệ CRM trước khi lập Hợp đồng!', 'error');
       return;
     }
-    const entity =
-      selectedEntity === 'MVN' || selectedEntity === 'MSG' ? selectedEntity : 'MIG';
+    const entity = recordEntityFor(currentUser, selectedEntity);
 
     const newContract: ERPContract = {
       id: `ct-${Date.now()}`,

@@ -21,7 +21,7 @@ import { findSerialOwner } from '../../utils/serialOwner';
 import { normalizeViDueDate, paymentRequestIssues } from '../../utils/paymentRequestForm';
 import { viLabel } from '../../lib/viLabels';
 import { isConfirmedReceipt } from '../../utils/financeReceipt';
-import { financeDutyOf } from '../../utils/dutyRoles';
+import { financeDutyOf, recordEntityFor } from '../../utils/dutyRoles';
 import { RejectReasonDialog } from './RejectReasonDialog';
 import { ContractPlanControl } from './SalesProcessPanel';
 import { OrderFulfillmentPanel } from './OrderFulfillmentPanel';
@@ -698,7 +698,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
       nextActionDate: actNextDate,
       nextStepModule: actNextStepModule,
       assignedTo: currentUser?.fullName || 'Nguyễn Văn Hải (TP Kinh doanh)',
-      entity: selectedEntity === 'ALL' ? cust.entity : selectedEntity,
+      entity: recordEntityFor(currentUser, selectedEntity === 'ALL' ? cust.entity : selectedEntity),
       updatedAt: new Date().toISOString()
     };
     await upsertSalesActivity(newAct);
@@ -840,7 +840,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
           expectedCloseDate: reportNextDate,
           assignedTo: act.assignedTo || actorName,
           notes: `Khởi tạo từ báo cáo hoạt động ${act.code}: ${reportOutcome.trim()}`,
-          entity: act.entity,
+          entity: recordEntityFor(currentUser, act.entity),
           stageHistory: [
             {
               id: `stg-${Date.now()}`,
@@ -1172,7 +1172,10 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
       approvalStatus: 'ACTIVE',
       status: 'ACTIVE',
       priceHistory: updatedHistory,
-      entity: selectedEntity === 'ALL' ? existingPol?.entity || prod.entity || 'MIG' : selectedEntity,
+      entity: recordEntityFor(
+        currentUser,
+        selectedEntity === 'ALL' ? existingPol?.entity || prod.entity || 'MIG' : selectedEntity
+      ),
       updatedAt: new Date().toISOString()
     };
 
@@ -1888,11 +1891,17 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
       stage: 'QUOTING',
       assignedTo: care.assignedTo,
       notes: `Khởi tạo tự động từ hồ sơ CSKH/Tái ký ${care.code}`,
-      entity: care.entity,
+      entity: recordEntityFor(currentUser, care.entity),
       updatedAt: new Date().toISOString()
     };
-    await upsertLead(newLead);
-    await upsertCustomerCare({ ...care, upsellOpportunityId: newLead.id, status: 'RESOLVED' });
+    try {
+      await upsertLead(newLead);
+      await upsertCustomerCare({ ...care, upsellOpportunityId: newLead.id, status: 'RESOLVED' });
+    } catch (error) {
+      console.error('Create renewal lead error:', error);
+      onShowToast('Không lưu được cơ hội bán hàng, xin thử lại.', 'error');
+      return;
+    }
     onShowToast(`Đã khởi tạo cơ hội tái ký/mở rộng ${newLead.code} vào phễu KD03!`, 'success');
     onSelectModule('KD03');
   };

@@ -14,6 +14,7 @@ import { SupportDesk } from './components/support/SupportDesk';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { setSupportRouteContext } from './support/routeContext';
 import { CheckCircle2, AlertCircle, Info, X, LayoutGrid, ChevronDown, ChevronLeft } from 'lucide-react';
+import { pinnedOperatingEntity } from './utils/dutyRoles';
 
 // Tải theo nhu cầu: khách xem website công khai không phải tải mã của khu quản trị / cổng ký số
 const AdminDashboard = lazy(() =>
@@ -58,7 +59,22 @@ function AppContent() {
     currentUser ? 'internal_admin' : 'public_website'
   );
   const [activeSubsystem, setActiveSubsystem] = useState<SubsystemCode>('01_DIEU_HANH');
-  const [selectedEntity, setSelectedEntity] = useState<LegalEntityId>('ALL');
+  const [selectedEntity, setSelectedEntityState] = useState<LegalEntityId>(() => {
+    return pinnedOperatingEntity(currentUser) ?? 'ALL';
+  });
+  const handleEntityChange = (entity: LegalEntityId) => {
+    if (pinnedOperatingEntity(currentUser)) return;
+    setSelectedEntityState(entity);
+  };
+
+  React.useEffect(() => {
+    if (!currentUser) {
+      setSelectedEntityState('ALL');
+      return;
+    }
+    const scope = pinnedOperatingEntity(currentUser);
+    if (scope) setSelectedEntityState(scope);
+  }, [currentUser?.id, currentUser?.entity, currentUser?.role, currentUser?.departmentCode, currentUser?.status]);
   const [userRole, setUserRole] = useState<string>('Ban Lãnh Đạo (Tất cả Pháp nhân)');
 
   React.useEffect(() => {
@@ -224,7 +240,7 @@ function AppContent() {
           window.scrollTo({ top: 0, behavior: 'auto' });
         }}
         selectedEntity={selectedEntity}
-        onEntityChange={setSelectedEntity}
+        onEntityChange={handleEntityChange}
         onOpenSerialTrace={() => handleOpenSerialTrace()}
         onOpenQuoteModal={() => setIsQuoteModalOpen(true)}
         pendingApprovalsCount={pendingApprovalsCount}

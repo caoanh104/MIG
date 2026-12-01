@@ -1292,11 +1292,23 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ...customer,
       viewerEmails: viewerEmailsForCustomer(customer)
     };
+    const prior = customers.find((item) => item.id === withPortal.id);
     setCustomers((prev) => {
-      const exists = prev.some((c) => c.id === withPortal.id);
-      return exists ? prev.map((c) => (c.id === withPortal.id ? withPortal : c)) : [withPortal, ...prev];
+      const exists = prev.some((item) => item.id === withPortal.id);
+      return exists
+        ? prev.map((item) => (item.id === withPortal.id ? withPortal : item))
+        : [withPortal, ...prev];
     });
-    await saveErpDocument('erp_customers', withPortal);
+    try {
+      await saveErpDocument('erp_customers', withPortal);
+    } catch (error) {
+      setCustomers((prev) =>
+        prior
+          ? prev.map((item) => (item.id === withPortal.id ? prior : item))
+          : prev.filter((item) => item.id !== withPortal.id)
+      );
+      throw error;
+    }
   };
 
   const upsertLead = async (lead: ERPLead) => {

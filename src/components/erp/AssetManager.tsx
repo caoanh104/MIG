@@ -16,6 +16,7 @@ import {
 import { printHtmlDocument } from '../../utils/printUtils';
 import { generateQrSvg } from '../../utils/qrCode';
 import { buildApprovalRequest } from '../../utils/approvals';
+import { recordEntityFor } from '../../utils/dutyRoles';
 import {
   QrCode,
   Printer,
@@ -219,8 +220,7 @@ export const AssetManager: React.FC<AssetManagerProps> = ({
 
   const handleCreateAsset = async (e: React.FormEvent) => {
     e.preventDefault();
-    const entity =
-      selectedEntity === 'MVN' || selectedEntity === 'MSG' ? selectedEntity : 'MIG';
+    const entity = recordEntityFor(currentUser, selectedEntity);
     const created: ERPAsset = {
       id: `ast-${Date.now()}`,
       assetCode: newCode,
