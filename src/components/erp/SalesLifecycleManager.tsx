@@ -1875,6 +1875,36 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
   };
 
   const handleSpawnRenewalOpportunity = async (care: ERPCustomerCareRecord) => {
+    const renewalNote = `Khởi tạo tự động từ hồ sơ CSKH/Tái ký ${care.code}`;
+    const existingRenewal =
+      leads.find((lead) => lead.id === care.upsellOpportunityId) ||
+      leads.find((lead) => lead.notes === renewalNote);
+    if (existingRenewal && care.upsellOpportunityId !== existingRenewal.id) {
+      try {
+        await upsertCustomerCare({
+          ...care,
+          upsellOpportunityId: existingRenewal.id,
+          status: 'RESOLVED'
+        });
+        onShowToast(`Đã gắn cơ hội ${existingRenewal.code} vào phiếu ${care.code}.`, 'success');
+      } catch (error) {
+        console.error('Link renewal lead error:', error);
+        onShowToast(
+          `Cơ hội ${existingRenewal.code} đã có. Chưa gắn được vào phiếu chăm sóc — không tạo thêm.`,
+          'error'
+        );
+      }
+      onSelectModule('KD03');
+      return;
+    }
+    if (care.upsellOpportunityId || existingRenewal) {
+      onShowToast(
+        `Phiếu ${care.code} đã có cơ hội tái ký${existingRenewal ? ` ${existingRenewal.code}` : ''}.`,
+        'info'
+      );
+      onSelectModule('KD03');
+      return;
+    }
     const cust = customers.find((c) => c.id === care.customerId) || customers[0];
     const newLead: ERPLead = {
       id: `lead-renew-${Date.now()}`,
@@ -1890,16 +1920,26 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
       expectedCloseDate: care.renewalDate || '31/12/2026',
       stage: 'QUOTING',
       assignedTo: care.assignedTo,
-      notes: `Khởi tạo tự động từ hồ sơ CSKH/Tái ký ${care.code}`,
+      notes: renewalNote,
       entity: recordEntityFor(currentUser, care.entity),
       updatedAt: new Date().toISOString()
     };
+    let leadSaved = false;
     try {
       await upsertLead(newLead);
+      leadSaved = true;
       await upsertCustomerCare({ ...care, upsellOpportunityId: newLead.id, status: 'RESOLVED' });
     } catch (error) {
       console.error('Create renewal lead error:', error);
-      onShowToast('Không lưu được cơ hội bán hàng, xin thử lại.', 'error');
+      if (leadSaved) {
+        onShowToast(
+          `Đã tạo cơ hội ${newLead.code}. Chưa gắn được vào phiếu chăm sóc — không bấm tạo lại kẻo trùng cơ hội.`,
+          'error'
+        );
+        onSelectModule('KD03');
+      } else {
+        onShowToast('Không lưu được cơ hội bán hàng, xin thử lại.', 'error');
+      }
       return;
     }
     onShowToast(`Đã khởi tạo cơ hội tái ký/mở rộng ${newLead.code} vào phễu KD03!`, 'success');
