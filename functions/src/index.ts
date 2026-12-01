@@ -411,10 +411,14 @@ export const grantProductionCostFile = onCall({
   if (!fresh.ok) throw new HttpsError(fresh.code as GrantCode, fresh.message);
 
   const previous = user.customClaims as Record<string, unknown> | undefined;
+  const readScope = fresh.readScope === 'own' ? 'own' : fresh.readScope === 'record' ? 'record' : '';
+  if (mode === 'read' && readScope === '') {
+    throw new HttpsError('permission-denied', 'Bạn không được xem tệp báo giá sản xuất này.');
+  }
   await getAuth().setCustomUserClaims(
     uid,
     mode === 'read'
-      ? mergeProductionCostReadGrant(previous, recordId, freshRecord.entity, fresh.expiresAt)
+      ? mergeProductionCostReadGrant(previous, recordId, freshRecord.entity, fresh.expiresAt, readScope === 'own' ? 'own' : 'record')
       : mergeProductionCostUploadGrant(previous, recordId, freshRecord.entity, fresh.expiresAt)
   );
   return {
@@ -422,6 +426,7 @@ export const grantProductionCostFile = onCall({
     recordId,
     entity: freshRecord.entity,
     expiresAt: fresh.expiresAt,
+    readScope: mode === 'read' ? readScope : '',
     storagePrefix: mode === 'upload' ? `mig-pcost/${freshRecord.entity}/${recordId}/${uid}/` : '',
   };
 });

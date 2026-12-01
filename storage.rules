@@ -214,7 +214,8 @@ service firebase.storage {
 
     // Một tệp Excel của báo giá sản xuất. Storage không đọc Firestore (0 lượt get/exists).
     // Create cần claim migPcostUp còn hạn, đúng pháp nhân / pcost-* / uid.
-    // Get chỉ bằng claim migPcostRd còn hạn, đúng một bản. List chỉ tài khoản đặc quyền.
+    // Get: scope record đọc mọi tệp của bản; scope own chỉ đúng thư mục uid của người gọi.
+    // Claim không có scope thì không đọc. List chỉ tài khoản đặc quyền.
     function pcostEntityOk(entity) {
       return entity == 'MIG' || entity == 'MVN' || entity == 'MSG';
     }
@@ -229,10 +230,14 @@ service firebase.storage {
         request.auth.token.get('migPcostUpEnt', '') == entity &&
         request.auth.token.get('migPcostUpExp', 0) > request.time.toMillis();
     }
-    function pcostReadGrantOk(entity, recordId) {
+    function pcostReadGrantOk(entity, recordId, uid) {
       return request.auth.token.get('migPcostRdExp', 0) > request.time.toMillis() &&
         request.auth.token.get('migPcostRdEnt', '') == entity &&
-        request.auth.token.get('migPcostRd', '') == recordId;
+        request.auth.token.get('migPcostRd', '') == recordId &&
+        (
+          request.auth.token.get('migPcostRdScope', '') == 'record' ||
+          (request.auth.token.get('migPcostRdScope', '') == 'own' && uid == request.auth.uid)
+        );
     }
     match /mig-pcost/{entity} {
       allow list: if pcostEntityOk(entity) && signedIn() && notLocked() && emailVerified() && orderPrivileged();
@@ -245,7 +250,7 @@ service firebase.storage {
     }
     match /mig-pcost/{entity}/{recordId}/{uid}/{fileId} {
       allow get: if pcostEntityOk(entity) && pcostRecordOk(recordId) && signedIn() && notLocked() && emailVerified() &&
-        pcostReadGrantOk(entity, recordId);
+        pcostReadGrantOk(entity, recordId, uid);
       allow list: if pcostEntityOk(entity) && signedIn() && notLocked() && emailVerified() && orderPrivileged();
       allow create: if signedIn() &&
         notLocked() &&

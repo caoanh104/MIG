@@ -543,10 +543,11 @@ async function main() {
         migPcostUpExp: Date.now() + 10 * 60 * 1000,
         ...claims,
       }).storage(BUCKET);
-    const pcostRead = (entity: string, recordId: string, exp: number) => ({
+    const pcostRead = (entity: string, recordId: string, exp: number, scope: 'record' | 'own' = 'record') => ({
       migPcostRd: recordId,
       migPcostRdEnt: entity,
       migPcostRdExp: exp,
+      migPcostRdScope: scope,
     });
     const pcostFile = pcostAt('MIG', 'pcost-user', 'pcost-lead-01', 'bangtinh.xlsx');
     await expectDeny(
@@ -595,8 +596,24 @@ async function main() {
       pcostUser('pcost-admin', 'pcost-lead-01', 'MIG', { admin: true }).ref(pcostFile).getMetadata()
     );
     await expectAllow(
-      'read grant can open the production cost spreadsheet',
+      'record-scope read grant can open the production cost spreadsheet',
       pcostUser('pcost-sales', 'other', 'MVN', pcostRead('MIG', 'pcost-lead-01', Date.now() + 10 * 60 * 1000)).ref(pcostFile).getMetadata()
+    );
+    await expectDeny(
+      'a read grant without scope cannot open the file',
+      pcostUser('pcost-noscope', 'other', 'MIG', {
+        migPcostRd: 'pcost-lead-01',
+        migPcostRdEnt: 'MIG',
+        migPcostRdExp: Date.now() + 10 * 60 * 1000,
+      }).ref(pcostFile).getMetadata()
+    );
+    await expectDeny(
+      'own-scope cannot open a file uploaded by someone else',
+      pcostUser('pcost-spoof', 'other', 'MIG', pcostRead('MIG', 'pcost-lead-01', Date.now() + 10 * 60 * 1000, 'own')).ref(pcostFile).getMetadata()
+    );
+    await expectAllow(
+      'own-scope can open the file in the caller folder',
+      pcostUser('pcost-user', 'other', 'MIG', pcostRead('MIG', 'pcost-lead-01', Date.now() + 10 * 60 * 1000, 'own')).ref(pcostFile).getMetadata()
     );
     await expectDeny(
       'a read grant for another record cannot open this spreadsheet',

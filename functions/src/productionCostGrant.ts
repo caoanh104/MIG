@@ -58,15 +58,26 @@ function canUpload(input: ProductionCostFileGrantInput): boolean {
   return input.departmentCode === 'KHOI_SAN_XUAT_MES' && entityCovers(input);
 }
 
+export type PcostReadScope = 'record' | 'own';
+
+export type ProductionCostGrantDecision =
+  | { ok: true; expiresAt: number; readScope?: PcostReadScope }
+  | { ok: false; code: GrantCode; message: string };
+
 /**
- * Ban TGĐ, Khối sản xuất, Phòng Kinh doanh cùng pháp nhân (ALL hoặc trùng),
- * hoặc đúng người đã tải tệp lên.
+ * Ban TGĐ, Khối sản xuất, Phòng Kinh doanh cùng pháp nhân được đọc cả bản ghi.
+ * Người ghi trong attachments chỉ được phạm vi own: Storage chỉ mở thư mục uid của họ.
+ * Trường uploaderUid do client ghi trên DRAFT, không được cấp quyền đọc cả bản.
  */
-function canRead(input: ProductionCostFileGrantInput): boolean {
-  if (input.uploaderUids.includes(input.uid)) return true;
-  if (!entityCovers(input)) return false;
-  if (board(input)) return true;
-  return input.departmentCode === 'KHOI_SAN_XUAT_MES' || input.departmentCode === 'PHONG_KINH_DOANH';
+function readScopeOf(input: ProductionCostFileGrantInput): PcostReadScope | null {
+  const department =
+    entityCovers(input) &&
+    (board(input) ||
+      input.departmentCode === 'KHOI_SAN_XUAT_MES' ||
+      input.departmentCode === 'PHONG_KINH_DOANH');
+  if (department) return 'record';
+  if (input.uploaderUids.includes(input.uid)) return 'own';
+  return null;
 }
 
 export function productionCostFileIntentIssue(file: UploadFileIntent): string | null {
@@ -103,7 +114,7 @@ export function productionCostUploaderUids(recordId: string, entity: string, att
   return [];
 }
 
-export function decideProductionCostFileGrant(input: ProductionCostFileGrantInput): GrantDecision {
+export function decideProductionCostFileGrant(input: ProductionCostFileGrantInput): ProductionCostGrantDecision {
   const mode = input.mode === 'read' ? 'read' : 'upload';
   if (!input.signedIn || !input.uid) return deny('unauthenticated', 'Cần đăng nhập trước khi đính kèm tệp.');
   if (!PCOST_RECORD_ID.test(input.recordId || '')) return deny('invalid-argument', 'Mã báo giá sản xuất không hợp lệ.');
@@ -120,8 +131,9 @@ export function decideProductionCostFileGrant(input: ProductionCostFileGrantInpu
     return deny('permission-denied', 'Chỉ tệp của báo giá sản xuất. Phiếu Công nghệ không dùng quyền này.');
   }
   if (mode === 'read') {
-    if (!canRead(input)) return deny('permission-denied', 'Bạn không được xem tệp báo giá sản xuất này.');
-    return { ok: true, expiresAt: input.nowMs + PCOST_FILE_TTL_MS };
+    const readScope = readScopeOf(input);
+    if (!readScope) return deny('permission-denied', 'Bạn không được xem tệp báo giá sản xuất này.');
+    return { ok: true, expiresAt: input.nowMs + PCOST_FILE_TTL_MS, readScope };
   }
   if (!Array.isArray(input.files) || input.files.length !== 1) {
     return deny('invalid-argument', 'Chỉ đính kèm một tệp Excel.');
@@ -160,12 +172,14 @@ export function mergeProductionCostReadGrant(
   existing: Record<string, unknown> | null | undefined,
   recordId: string,
   entity: string,
-  expiresAt: number
+  expiresAt: number,
+  scope: PcostReadScope
 ): Record<string, unknown> {
   return {
     ...(existing || {}),
     migPcostRd: recordId,
     migPcostRdEnt: entity,
     migPcostRdExp: expiresAt,
+    migPcostRdScope: scope,
   };
 }

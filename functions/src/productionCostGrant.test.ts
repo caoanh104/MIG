@@ -164,6 +164,22 @@ allow({
   entity: 'MVN',
   recordEntity: 'MIG',
 });
+const salesRead = decideProductionCostFileGrant(input({
+  mode: 'read',
+  files: [],
+  departmentCode: 'PHONG_KINH_DOANH',
+  uid: 'sx-1',
+  uploaderUids: ['sx-1'],
+}));
+assert.equal(salesRead.ok && salesRead.readScope, 'record');
+const ownRead = decideProductionCostFileGrant(input({
+  mode: 'read',
+  files: [],
+  departmentCode: 'PHONG_QA_QC',
+  uid: 'sx-1',
+  uploaderUids: ['sx-1'],
+}));
+assert.equal(ownRead.ok && ownRead.readScope, 'own');
 allow({ mode: 'read', files: [], costSource: '' });
 
 deny({
@@ -244,11 +260,14 @@ assert.equal(merged.migPcostUp, 'pcost-lead-01');
 assert.equal(merged.migPcostUpEnt, 'MIG');
 assert.equal(merged.migPcostUpExp, NOW + PCOST_FILE_TTL_MS);
 
-const readMerged = mergeProductionCostReadGrant(merged, 'pcost-lead-01', 'MVN', NOW + PCOST_FILE_TTL_MS);
+const readMerged = mergeProductionCostReadGrant(merged, 'pcost-lead-01', 'MVN', NOW + PCOST_FILE_TTL_MS, 'own');
 assert.equal(readMerged.migPcostUp, 'pcost-lead-01');
 assert.equal(readMerged.migPcostRd, 'pcost-lead-01');
 assert.equal(readMerged.migPcostRdEnt, 'MVN');
+assert.equal(readMerged.migPcostRdScope, 'own');
 assert.equal(readMerged.admin, true);
 assert.equal(readMerged.passwordResetRequired, true);
+const widened = mergeProductionCostReadGrant(readMerged, 'pcost-lead-01', 'MVN', NOW + PCOST_FILE_TTL_MS, 'record');
+assert.equal(widened.migPcostRdScope, 'record');
 
 console.log('productionCostGrant.test.ts: ok');

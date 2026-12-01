@@ -101,7 +101,14 @@ async function deny(uid: string, token: string, recordId: string, mode: 'read' |
   assert.equal(after.migPcostRd, before.migPcostRd, uid + ' denial must not change the read claim');
 }
 
-async function allow(uid: string, token: string, recordId: string, mode: 'read' | 'upload', entity: string) {
+async function allow(
+  uid: string,
+  token: string,
+  recordId: string,
+  mode: 'read' | 'upload',
+  entity: string,
+  scope?: 'record' | 'own'
+) {
   const grantKey = mode === 'read' ? 'migPcostRd' : 'migPcostUp';
   const entityKey = mode === 'read' ? 'migPcostRdEnt' : 'migPcostUpEnt';
   let claims: Record<string, unknown> = {};
@@ -111,12 +118,14 @@ async function allow(uid: string, token: string, recordId: string, mode: 'read' 
     assert.equal(result.body.result?.recordId, recordId);
     assert.equal(result.body.result?.entity, entity);
     if (mode === 'upload') assert.equal(result.body.result?.storagePrefix, `mig-pcost/${entity}/${recordId}/${uid}/`);
+    if (mode === 'read') assert.equal(result.body.result?.readScope, scope);
     claims = (await auth.getUser(uid)).customClaims || {};
-    if (claims[grantKey] === recordId && claims[entityKey] === entity) break;
+    if (claims[grantKey] === recordId && claims[entityKey] === entity && (mode !== 'read' || claims.migPcostRdScope === scope)) break;
     await new Promise((resolve) => setTimeout(resolve, 1500));
   }
   assert.equal(claims[grantKey], recordId);
   assert.equal(claims[entityKey], entity);
+  if (mode === 'read') assert.equal(claims.migPcostRdScope, scope);
   return claims;
 }
 
@@ -178,7 +187,7 @@ async function main() {
     role: 'STAFF', dept: 'PHONG_KINH_DOANH', entity: 'MIG',
   });
   await deny('pcost-kd', sales, quoteId, 'upload', 'PERMISSION_DENIED');
-  await allow('pcost-kd', sales, quoteId, 'read', 'MIG');
+  await allow('pcost-kd', sales, quoteId, 'read', 'MIG', 'record');
 
   const qa = await person('pcost-qa', 'pcost-qa@qa.invalid', {}, {
     role: 'STAFF', dept: 'PHONG_QA_QC', entity: 'MIG',
@@ -188,7 +197,7 @@ async function main() {
   const former = await person('pcost-former', 'pcost-former@qa.invalid', {}, {
     role: 'STAFF', dept: 'PHONG_QA_QC', entity: 'MVN',
   });
-  await allow('pcost-former', former, quoteId, 'read', 'MIG');
+  await allow('pcost-former', former, quoteId, 'read', 'MIG', 'own');
   await deny('pcost-former', former, quoteId, 'upload', 'PERMISSION_DENIED');
 
   const locked = await person('pcost-locked', 'pcost-locked@qa.invalid', {}, {
