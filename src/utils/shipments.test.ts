@@ -1,17 +1,30 @@
 import assert from 'node:assert/strict';
 import {
   addIssue,
+  amount,
+  applyCommercialUpdate,
   applyStageUpdate,
   buildShipment,
   canWriteShipments,
   closeIssue,
+  commercialUpdateIssue,
   countByStage,
+  customsOpenDisplay,
   isLate,
+  isPaymentOverdue,
   newShipmentIssue,
+  normalizeCommercial,
   openIssues,
+  readShipment,
   shipmentCode,
+  shipmentCsvHeaders,
+  shipmentCsvValues,
   stageUpdateIssue,
-  stagesFor
+  stagesFor,
+  suggestDueDate,
+  suggestPaidDate,
+  usedShipmentProjects,
+  type Shipment
 } from './shipments';
 
 const now = '2026-11-30T05:00:00.000Z';
@@ -72,5 +85,178 @@ assert.equal(canWriteShipments({ departmentCode: 'PHONG_MUA_HANG_KHO', status: '
 assert.equal(canWriteShipments({ departmentCode: 'PHONG_TAI_CHINH_KE_TOAN', status: 'ACTIVE' }), false);
 assert.equal(canWriteShipments({ departmentCode: 'PHONG_MUA_HANG_KHO', status: 'LOCKED' }), false);
 assert.equal(canWriteShipments({ role: 'SUPREME_ADMIN' }), true);
+
+// Mặc định thương mại khi tạo lô
+assert.equal(s.project, '');
+assert.equal(s.goodsValue, 0);
+assert.equal(s.goodsCurrency, 'USD');
+assert.equal(s.incoterm, '');
+assert.equal(s.incotermPlace, '');
+assert.equal(s.paymentStatus, 'CHUA_TT');
+assert.equal(s.paymentTermDays, 0);
+assert.equal(s.depositAmount, 0);
+assert.equal(s.paymentNote, '');
+assert.equal(s.paymentDueDate, '');
+assert.equal(s.paidDate, '');
+assert.equal(s.customsOpenDate, '');
+assert.equal(s.warehouse, '');
+const created = buildShipment({
+  direction: 'NHAP', entity: 'MIG', title: 'Đèn pha', partner: 'Sunhouse',
+  project: 'Đèn LED', goodsValue: '1,250.50', goodsCurrency: 'USD', incoterm: 'FOB', incotermPlace: 'Shenzhen', warehouse: 'Kho Sunhouse'
+}, 'Lục Thị Trang', 'u1', now, fixed);
+assert.equal(created.project, 'Đèn LED');
+assert.equal(created.goodsValue, 1250.5);
+assert.equal(created.incoterm, 'FOB');
+assert.equal(created.incotermPlace, 'Shenzhen');
+assert.equal(created.warehouse, 'Kho Sunhouse');
+assert.equal(stageUpdateIssue(created, { stage: 'DA_GIAO_KHO', billNo: 'B', declarationNo: 'TK' }), '', 'kho đã chọn lúc tạo thì giao kho không phải nhập lại');
+
+// Giá trị có phần lẻ, không đi qua hàm tiền VND
+assert.equal(amount('12,500.50'), 12500.5);
+assert.equal(amount('12.500,50'), 12500.5);
+assert.equal(amount('12.50'), 12.5);
+assert.equal(amount(0), 0);
+assert.equal(amount(''), 0);
+assert.equal(amount(undefined), 0);
+assert.equal(amount(-3), 0);
+assert.equal(normalizeCommercial({ goodsValue: '12.500,50', depositAmount: '1.000,25' }).depositAmount, 1000.25);
+
+// Enum và ngày sai bị đưa về mặc định; số ngày kẹp trong 0–365
+const dirty = normalizeCommercial({
+  goodsCurrency: 'GBP', incoterm: 'FOBB', paymentStatus: 'PAID',
+  paymentDueDate: '01/12/2026', paidDate: '2026/12/01', customsOpenDate: 'nope',
+  paymentTermDays: 'không', project: ` ${'A'.repeat(200)} `, paymentNote: 'x'.repeat(400)
+});
+assert.equal(dirty.goodsCurrency, 'USD');
+assert.equal(dirty.incoterm, '');
+assert.equal(dirty.paymentStatus, 'CHUA_TT');
+assert.equal(dirty.paymentDueDate, '');
+assert.equal(dirty.paidDate, '');
+assert.equal(dirty.customsOpenDate, '');
+assert.equal(dirty.paymentTermDays, 0);
+assert.equal(dirty.project.length, 120);
+assert.equal(dirty.paymentNote.length, 300);
+assert.equal(normalizeCommercial({ paymentTermDays: 400, goodsCurrency: 'EUR', incoterm: 'CIF', paymentStatus: 'DA_COC' }).paymentTermDays, 365);
+assert.equal(normalizeCommercial({ paymentTermDays: 400 }).goodsCurrency, 'USD');
+assert.equal(normalizeCommercial({ goodsCurrency: 'VND', paymentStatus: 'DA_TT' }).paymentStatus, 'DA_TT');
+
+// Quá hạn thanh toán
+assert.equal(isPaymentOverdue({ paymentDueDate: '2026-11-29', paymentStatus: 'CHUA_TT' }, '2026-11-30'), true);
+assert.equal(isPaymentOverdue({ paymentDueDate: '2026-11-29', paymentStatus: 'TT_MOT_PHAN' }, '2026-11-30'), true);
+assert.equal(isPaymentOverdue({ paymentDueDate: '2026-11-30', paymentStatus: 'DA_COC' }, '2026-11-30'), false, 'đúng hạn hôm nay thì chưa quá hạn');
+assert.equal(isPaymentOverdue({ paymentDueDate: '2026-11-01', paymentStatus: 'DA_TT' }, '2026-11-30'), false);
+assert.equal(isPaymentOverdue({ paymentDueDate: '', paymentStatus: 'CHUA_TT' }, '2026-11-30'), false);
+assert.equal(isPaymentOverdue({ paymentDueDate: '2026-11-01' }, '2026-11-30'), true, 'lô cũ thiếu trạng thái coi như chưa thanh toán');
+assert.equal(suggestDueDate('2026-12-01', 30), '2026-12-31');
+assert.equal(suggestDueDate('2026-01-31', 1), '2026-02-01');
+assert.equal(suggestDueDate('', 10), '');
+assert.equal(suggestDueDate('2026-02-31', 1), '');
+assert.equal(suggestDueDate('2026-12-01', 400), '');
+assert.equal(suggestPaidDate('DA_TT', '', '2026-12-04T08:00:00.000Z'), '2026-12-04');
+assert.equal(suggestPaidDate('DA_TT', '2026-12-01', '2026-12-04'), '2026-12-01');
+assert.equal(suggestPaidDate('DA_COC', '', '2026-12-04'), '');
+
+// Tự điền ngày mở tờ khai khi sang bước đã mở tờ khai, và không ghi đè ngày đã có
+const opened = applyStageUpdate(
+  { ...s, billNo: 'BILL', declarationNo: 'TK-1' },
+  { stage: 'DA_MO_TK' },
+  'Lục Thị Trang',
+  '2026-12-04T08:30:00.000Z'
+);
+assert.equal(opened.customsOpenDate, '2026-12-04');
+assert.equal(opened.goodsValue, 0, 'bước tờ khai không làm mất giá trị lô');
+const kept = applyStageUpdate(opened, { stage: 'DA_MO_TK', note: 'bổ sung chứng từ' }, 'Lục Thị Trang', '2026-12-05T01:00:00.000Z');
+assert.equal(kept.customsOpenDate, '2026-12-04');
+const cleared = applyStageUpdate({ ...opened, stage: 'DA_THONG_QUAN', customsOpenDate: '2026-12-04' }, { stage: 'DA_THONG_QUAN', note: 'đã nộp thuế' }, 'x', '2026-12-06T01:00:00.000Z');
+assert.equal(cleared.customsOpenDate, '2026-12-04');
+
+// Lô cũ thiếu trường mới vẫn đọc, lưu, và ngày mở tờ khai chỉ hiện theo nhật ký
+const legacy = {
+  id: 'shp-nk-2026-old001',
+  kind: 'SHIPMENT' as const,
+  code: 'NK-2026-OLD001',
+  direction: 'NHAP' as const,
+  entity: 'MIG' as const,
+  title: 'Linh kiện cũ',
+  partner: 'Digikey',
+  poRefs: 'PO-9',
+  carrier: 'DHL',
+  mode: 'EXPRESS' as const,
+  billNo: 'BILL-OLD',
+  etd: '2026-11-01',
+  eta: '2026-11-18',
+  stage: 'DA_VE_VN' as const,
+  currentLocation: 'Nội Bài',
+  declarationNo: '1060',
+  taxVnd: 1000,
+  freightVnd: 0,
+  otherCostVnd: 0,
+  warehouse: 'Kho tạm',
+  owner: 'Lục Thị Trang',
+  docs: { invoice: true, packingList: false, bill: true, co: false, other: false },
+  issues: [],
+  log: [{ at: '2026-11-20T02:15:00.000Z', stage: 'DA_MO_TK' as const, location: 'Hải quan', note: 'đã mở', by: 'Lục Thị Trang' }],
+  createdBy: 'Lục Thị Trang',
+  createdByUid: 'u1',
+  createdAt: '2026-11-01T00:00:00.000Z',
+  updatedAt: '2026-11-20T02:15:00.000Z',
+  extraNote: 'giữ khóa lạ'
+};
+assert.equal('project' in legacy, false);
+const loaded = readShipment(legacy);
+assert.equal(loaded.title, 'Linh kiện cũ');
+assert.equal(loaded.billNo, 'BILL-OLD');
+assert.equal(loaded.warehouse, 'Kho tạm');
+assert.equal(loaded.project, '');
+assert.equal(loaded.goodsValue, 0);
+assert.equal(loaded.goodsCurrency, 'USD');
+assert.equal(loaded.paymentStatus, 'CHUA_TT');
+assert.equal(loaded.customsOpenDate, '', 'không tự ghi ngày mở tờ khai khi chỉ đọc');
+assert.equal(customsOpenDisplay(loaded), '2026-11-20');
+assert.equal((loaded as typeof loaded & { extraNote?: string }).extraNote, 'giữ khóa lạ');
+const legacyStage = applyStageUpdate(legacy as unknown as Shipment, { stage: 'DA_VE_VN', note: 'còn ở sân bay' }, 'Lục Thị Trang', now);
+assert.equal(legacyStage.billNo, 'BILL-OLD');
+assert.equal(legacyStage.warehouse, 'Kho tạm');
+assert.equal(legacyStage.title, 'Linh kiện cũ');
+assert.equal(Object.hasOwn(legacyStage, 'goodsValue'), false, 'cập nhật bước không bịa giá trị lô');
+assert.equal(legacyStage.customsOpenDate, '');
+assert.equal(JSON.parse(JSON.stringify(legacyStage)).title, 'Linh kiện cũ');
+const legacyOpened = applyStageUpdate(legacy as unknown as Shipment, { stage: 'DA_MO_TK', declarationNo: '1060' }, 'Lục Thị Trang', '2026-12-01T03:00:00.000Z');
+assert.equal(legacyOpened.customsOpenDate, '2026-12-01');
+const commercial = applyCommercialUpdate(loaded, { project: 'BRD', goodsValue: '12,500.50', goodsCurrency: 'EUR', paymentStatus: 'DA_COC', depositAmount: '1000.5' }, 'Lục Thị Trang', now);
+assert.equal(commercial.project, 'BRD');
+assert.equal(commercial.goodsValue, 12500.5);
+assert.equal(commercial.goodsCurrency, 'EUR');
+assert.equal(commercial.depositAmount, 1000.5);
+assert.equal(commercial.paymentStatus, 'DA_COC');
+assert.equal(commercial.stage, 'DA_VE_VN');
+assert.equal(commercial.billNo, 'BILL-OLD');
+assert.equal(commercial.log.at(-1)?.note, 'Cập nhật thông tin thương mại/thanh toán');
+assert.equal(commercial.log.at(-1)?.stage, 'DA_VE_VN');
+assert.equal(commercial.log[0].note, 'đã mở');
+const roundTrip = readShipment(JSON.parse(JSON.stringify(commercial)));
+assert.equal(roundTrip.goodsValue, 12500.5);
+assert.equal(roundTrip.project, 'BRD');
+assert.equal(commercialUpdateIssue({ ...commercial, stage: 'DA_GIAO_KHO', warehouse: 'Kho Sunhouse' }, { warehouse: '' }), 'Giao kho thì ghi kho nhận hàng.');
+assert.equal(commercialUpdateIssue(commercial, { project: 'SS' }), '', 'chưa giao kho thì được để trống kho');
+
+// CSV giữ cột cũ, thêm cột thương mại
+const headers = shipmentCsvHeaders('NHAP');
+assert.deepEqual(headers.slice(0, 17), [
+  'Mã lô', 'Pháp nhân', 'Hàng hóa', 'Nhà cung cấp', 'Số PO', 'Hãng vận chuyển', 'Số bill', 'ETD', 'ETA', 'Bước', 'Vị trí', 'Số tờ khai', 'Thuế (đ)', 'Cước (đ)', 'Kho nhận', 'Vấn đề mở', 'Phụ trách'
+]);
+assert.deepEqual(headers.slice(17), ['Dự án', 'Giá trị', 'Tiền tệ', 'Incoterm', 'Địa điểm giao', 'Tình trạng TT', 'TT sau (ngày)', 'Đã cọc', 'Hạn TT', 'Ngày TT', 'Ngày mở TKHQ']);
+assert.equal(shipmentCsvHeaders('XUAT')[3], 'Khách hàng');
+const csv = shipmentCsvValues(legacy as unknown as Shipment);
+assert.equal(csv.length, headers.length);
+assert.equal(csv[0], 'NK-2026-OLD001');
+assert.equal(csv[2], 'Linh kiện cũ');
+assert.equal(csv[14], 'Kho tạm');
+assert.equal(csv[17], '');
+assert.equal(csv[18], 0);
+assert.equal(csv[19], 'USD');
+assert.equal(csv[22], 'Chưa thanh toán');
+assert.equal(csv[27], '2026-11-20', 'cột ngày mở tờ khai của lô cũ lấy theo nhật ký');
+assert.deepEqual(usedShipmentProjects([loaded, commercial, { project: '' }, { project: 'SS' }]), ['BRD', 'SS']);
 
 console.log('shipments: OK');
