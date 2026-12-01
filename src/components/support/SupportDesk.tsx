@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useDraftAutosave } from '../../hooks/useDraftAutosave';
 import { DraftRestoreNotice } from '../common/DraftRestoreNotice';
 import { MessageSquarePlus, X, Paperclip, Camera, Video, Send, LifeBuoy } from 'lucide-react';
@@ -69,6 +69,7 @@ import {
   mapCaptureError,
 } from '../../support/captureSupport';
 import { supportFileLeaf, unthreadedTicketAttachments, visibleMessageAttachments } from '../../support/attachmentAccess';
+import { newReplyUploadId, replyDraftBody, replySendError } from '../../support/replyDraft';
 import { grantSupportUpload } from '../../lib/supportUploadGrant';
 
 interface PendingFile {
@@ -728,10 +729,52 @@ function TicketThread({
   const [messages, setMessages] = useState<import('../../support/model').SupportMessage[]>([]);
   const [notes, setNotes] = useState<import('../../support/model').SupportInternalNote[]>([]);
   const [body, setBody] = useState('');
+  const [files, setFiles] = useState<PendingFile[]>([]);
+  const [recording, setRecording] = useState<{ stop: () => Promise<File>; cancel: () => void } | null>(null);
+  const recordingRef = useRef<{ stop: () => Promise<File>; cancel: () => void } | null>(null);
+  const viewTicketId = useRef(ticket.id);
+  viewTicketId.current = ticket.id;
+  const [busy, setBusy] = useState(false);
   const [internal, setInternal] = useState(false);
   const [reason, setReason] = useState('');
   const [score, setScore] = useState(0);
   const [error, setError] = useState('');
+
+  const rememberRecording = (next: { stop: () => Promise<File>; cancel: () => void } | null) => {
+    recordingRef.current = next;
+    setRecording(next);
+  };
+
+  useEffect(() => {
+    setBody('');
+    setFiles([]);
+    setError('');
+    setInternal(false);
+    setBusy(false);
+    rememberRecording(null);
+    return () => {
+      recordingRef.current?.cancel();
+      recordingRef.current = null;
+    };
+  }, [ticket.id]);
+
+  const addFiles = (list: File[]) => {
+    if (busy) return;
+    const next = [...files];
+    for (const file of list) {
+      if (next.length >= MAX_ATTACHMENTS) break;
+      if (!isAllowedAttachment(file)) {
+        setError('Chỉ nhận ảnh (png, jpg, webp, heic) và video (mp4, webm, mov).');
+        continue;
+      }
+      if (file.size > MAX_ATTACHMENT_BYTES) {
+        setError('Mỗi video tối đa khoảng 100 MB.');
+        continue;
+      }
+      next.push({ id: crypto.randomUUID().replace(/-/g, ''), file, progress: 0 });
+    }
+    setFiles(next);
+  };
 
   useEffect(() => {
     const unsub = watchMessages(
@@ -758,23 +801,79 @@ function TicketThread({
     };
   }, [ticket.id, ticket.unreadForReporter, ticket.unreadForVendor, ticket.reporterUid, operator, executive, departmentCode, readOnly, currentUser?.id]);
 
+  const attaching = !internal && files.length > 0;
+  const messageBody = replyDraftBody(body, attaching ? files.length : 0, internal);
+
   const send = async () => {
-    if (!body.trim() || !currentUser) return;
+    if (!messageBody || !currentUser || busy) return;
+    if (attaching && !getSupportStorage()) {
+      setError('Chưa cấu hình kho tệp. Gỡ tệp đính kèm hoặc cấu hình bucket rồi gửi lại.');
+      return;
+    }
+    const sentFor = ticket.id;
+    const stillHere = () => viewTicketId.current === sentFor;
+    setBusy(true);
     setError('');
+    if (attaching) setFiles((prev) => prev.map((entry) => ({ ...entry, progress: 0 })));
     try {
+      let attachments: SupportAttachment[] = [];
+      if (attaching) {
+        const uid = auth.currentUser?.uid || '';
+        if (!uid) throw new Error('Phiên đăng nhập chưa sẵn sàng. Hãy đăng nhập lại rồi gửi phiếu.');
+        const prepared = [];
+        for (const item of files) {
+          const file = await compressImageFile(item.file);
+          if (file.size > MAX_ATTACHMENT_BYTES) throw new Error('Tệp vượt quá 100 MB.');
+          const uploadId = newReplyUploadId();
+          prepared.push({ item, file, uploadId, leaf: supportFileLeaf(uploadId, file.name) });
+        }
+        await grantSupportUpload(
+          ticket.id,
+          prepared.map((row) => ({
+            leaf: row.leaf,
+            contentType: contentTypeForUpload(row.file),
+            size: row.file.size,
+          }))
+        );
+        for (const row of prepared) {
+          const uploaded = await uploadSupportFile({
+            ticketId: ticket.id,
+            fileId: row.uploadId,
+            file: row.file,
+            uploaderUid: uid,
+            alreadyPrepared: true,
+            onProgress: (ratio) => {
+              if (!stillHere()) return;
+              setFiles((prev) => prev.map((entry) => (entry.id === row.item.id ? { ...entry, progress: ratio } : entry)));
+            },
+          });
+          attachments.push({
+            id: row.uploadId,
+            name: uploaded.name,
+            contentType: uploaded.contentType,
+            size: uploaded.size,
+            storagePath: uploaded.storagePath,
+          });
+        }
+      }
       if (operator) {
         await addVendorMessage({
           ticket,
-          body,
+          body: messageBody,
           authorUid: currentUser.id,
           internal,
+          attachments: attaching ? attachments : undefined,
         });
       } else {
-        await addReporterMessage(ticket, body, []);
+        await addReporterMessage(ticket, messageBody, attachments);
       }
+      if (!stillHere()) return;
       setBody('');
+      if (attaching) setFiles([]);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Không gửi được tin nhắn.');
+      if (stillHere()) setError(replySendError(err));
+    } finally {
+      if (stillHere()) setBusy(false);
     }
   };
 
@@ -855,14 +954,68 @@ function TicketThread({
       )}
       {!readOnly && (
         <div className="space-y-2">
-          <textarea className={inputClass} rows={3} placeholder="Nhập tin nhắn" value={body} onChange={(e) => setBody(e.target.value)} />
+          <textarea className={inputClass} rows={3} placeholder="Nhập tin nhắn" value={body} disabled={busy} onChange={(e) => setBody(e.target.value)} />
+          {!internal && (
+            <AttachmentBox
+              files={files}
+              recording={Boolean(recording)}
+              onAdd={addFiles}
+              onRemove={(id) => {
+                if (!busy) setFiles((prev) => prev.filter((item) => item.id !== id));
+              }}
+              onShot={async () => {
+                if (busy) return;
+                try {
+                  addFiles([await captureDisplayFrame()]);
+                } catch (err) {
+                  const message = mapCaptureError(err);
+                  if (message) setError(message);
+                }
+              }}
+              onRecord={async () => {
+                if (busy) return;
+                if (recording) {
+                  try {
+                    const file = await recording.stop();
+                    rememberRecording(null);
+                    if (file.size > 0) addFiles([file]);
+                  } catch (err) {
+                    rememberRecording(null);
+                    const message = mapCaptureError(err);
+                    if (message) setError(message);
+                  }
+                  return;
+                }
+                try {
+                  rememberRecording(await startDisplayRecording());
+                } catch (err) {
+                  const message = mapCaptureError(err);
+                  if (message) setError(message);
+                }
+              }}
+            />
+          )}
           {operator && (
             <label className="flex items-center gap-2 font-semibold text-amber-900">
-              <input type="checkbox" checked={internal} onChange={(e) => setInternal(e.target.checked)} />
+              <input
+                type="checkbox"
+                checked={internal}
+                disabled={busy}
+                onChange={(e) => {
+                  const next = e.target.checked;
+                  setInternal(next);
+                  if (next && recordingRef.current) {
+                    recordingRef.current.cancel();
+                    rememberRecording(null);
+                  }
+                }}
+              />
               Ghi chú nội bộ (người gửi phiếu không thấy)
             </label>
           )}
-          <button type="button" onClick={send} className="rounded-lg bg-indigo-600 px-3 py-1.5 font-bold text-white">Gửi</button>
+          <button type="button" onClick={() => void send()} disabled={busy || !messageBody} className="rounded-lg bg-indigo-600 px-3 py-1.5 font-bold text-white disabled:opacity-60">
+            {busy ? 'Đang gửi...' : 'Gửi'}
+          </button>
         </div>
       )}
       {readOnly && <p className="text-[11px] text-slate-500">Bạn đang xem phiếu của người khác, chỉ được đọc.</p>}

@@ -48,6 +48,9 @@ export const HrEmployeeProfileDialog: React.FC<HrEmployeeProfileDialogProps> = (
         }
         setRemote({ ...doc, id: employeeId });
       })
+      .catch(() => {
+        if (!cancelled) setFailed(true);
+      })
       .finally(() => {
         if (!cancelled) setLoading(false);
       });
