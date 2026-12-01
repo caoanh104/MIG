@@ -38,6 +38,29 @@ import {
   type QcStage
 } from '../../utils/qualityOwnership';
 import { isPlainEcn } from '../../utils/ecnKinds';
+import {
+  NcrCreateFields,
+  NcrDueBanner,
+  NcrEditForm,
+  NcrReadOnlyFiles,
+  NcrSummary,
+  emptyNcrDraft,
+  fieldsForDraft
+} from './NcrSupplementForm';
+import { ncrFileObjectUrl, uploadNcrFiles } from '../../lib/ncrUpload';
+import {
+  countNcrFiles,
+  ncrContentType,
+  ncrDeadline,
+  ncrDueState,
+  ncrFieldsEditable,
+  ncrFileKind,
+  ncrImageReminder,
+  ncrNoticeLine,
+  todayIso,
+  type NcrDefectFile,
+  type NcrDraft
+} from '../../utils/ncrSupplement';
 
 type Kind = 'ecn' | 'ncr' | 'scan';
 
@@ -75,7 +98,7 @@ export const QualityWorkflowPanel: React.FC<QualityWorkflowPanelProps> = ({
   requestStep,
   onRequestHandled
 }) => {
-  const { currentUser, upsertApproval, recordAuditLog } = useERP();
+  const { currentUser, upsertApproval, recordAuditLog, userAccounts, pricePolicies } = useERP();
   const [rows, setRows] = useState<Array<EcnRecord | NcrRecord | ScanRecord>>([]);
   const [mineOnly, setMineOnly] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -93,6 +116,10 @@ export const QualityWorkflowPanel: React.FC<QualityWorkflowPanelProps> = ({
   const [ncrStage, setNcrStage] = useState<QcStage>('IQC');
   const [ncrOwnerUnitId, setNcrOwnerUnitId] = useState('');
   const [unitOnly, setUnitOnly] = useState(false);
+  const [dueFilter, setDueFilter] = useState<'ALL' | 'DUE_SOON' | 'OVERDUE'>('ALL');
+  const [ncrDraft, setNcrDraft] = useState<NcrDraft>(emptyNcrDraft());
+  const [ncrPending, setNcrPending] = useState<File[]>([]);
+  const [preview, setPreview] = useState<{ url: string; name: string; kind: 'image' | 'pdf' } | null>(null);
   const ncrOwnerOptions = qcOwnerUnits(entityOf(currentUser), ncrStage);
   const ncrOwner =
     ncrOwnerOptions.find((u) => u.id === ncrOwnerUnitId) ||
@@ -110,7 +137,13 @@ export const QualityWorkflowPanel: React.FC<QualityWorkflowPanelProps> = ({
     note,
     // Giá trị mặc định (IQC) lưu rỗng để form chưa nhập gì không bị coi là có bản nháp.
     ncrStage: ncrStage === 'IQC' ? '' : ncrStage,
-    ncrOwnerUnitId
+    ncrOwnerUnitId,
+    ncrProductCode: ncrDraft.productCode,
+    ncrSupplierName: ncrDraft.supplierName,
+    ncrIssuedOn: ncrDraft.issuedOn,
+    ncrProcessDays: ncrDraft.processDays,
+    ncrProcessDueOn: ncrDraft.processDueOn,
+    ncrBuyerUid: ncrDraft.buyerUid
   });
 
   useEffect(() => {
@@ -153,11 +186,22 @@ export const QualityWorkflowPanel: React.FC<QualityWorkflowPanelProps> = ({
     () => (kind === 'ncr' ? rows.filter((row) => qcRecordOfAccountUnit(row as NcrRecord, currentUser)) : []),
     [rows, kind, currentUser]
   );
-  const visible = (mineOnly ? pendingMine : rows).filter(
-    (row) => !unitOnly || kind !== 'ncr' || qcRecordOfAccountUnit(row as NcrRecord, currentUser)
-  );
+  const today = todayIso();
+  const dueLines =
+    kind === 'ncr'
+      ? rows
+          .map((row) => ncrNoticeLine(row as NcrRecord, userAccounts, today))
+          .filter((line): line is string => Boolean(line))
+      : [];
+  const visible = (mineOnly ? pendingMine : rows).filter((row) => {
+    if (unitOnly && kind === 'ncr' && !qcRecordOfAccountUnit(row as NcrRecord, currentUser)) return false;
+    if (kind === 'ncr' && dueFilter !== 'ALL') {
+      return ncrDueState(ncrDeadline(row as NcrRecord).due, today) === dueFilter;
+    }
+    return true;
+  });
 
-  const save = async (record: EcnRecord | NcrRecord | ScanRecord, summary: string) => {
+  const save = async (record: EcnRecord | NcrRecord | ScanRecord, summary: string): Promise<boolean> => {
     setBusy(true);
     try {
       await saveErpDocument(COLLECTION[kind], record);
@@ -168,8 +212,10 @@ export const QualityWorkflowPanel: React.FC<QualityWorkflowPanelProps> = ({
         summary
       });
       onShowToast(summary, 'success');
+      return true;
     } catch (error) {
       onShowToast(error instanceof Error ? error.message : 'Không lưu được hồ sơ.', 'error');
+      return false;
     } finally {
       setBusy(false);
     }
@@ -253,14 +299,59 @@ export const QualityWorkflowPanel: React.FC<QualityWorkflowPanelProps> = ({
       }),
       updatedAt: new Date().toISOString()
     };
-    await save(record, `Đã mở biên bản ${code}.`);
+    const built = fieldsForDraft(ncrDraft, record.entity, userAccounts, pricePolicies);
+    if (!built.ok) {
+      onShowToast(built.message, 'error');
+      return;
+    }
+    const imageCount = ncrPending.filter((file) => ncrFileKind(ncrContentType(file)) === 'image').length;
+    const reminder = ncrImageReminder(built.fields.productCode || '', imageCount);
+    const withFields: NcrRecord = {
+      ...record,
+      ...built.fields,
+      createdAt: record.updatedAt,
+      defectFiles: []
+    };
+    const opened = await save(
+      withFields,
+      reminder ? `Đã mở biên bản ${code}. ${reminder}` : `Đã mở biên bản ${code}.`
+    );
+    if (!opened) return;
     downloadCsv(`${code}.csv`, [
-      ['Mã NCR', 'Khâu kiểm tra', 'Phòng phụ trách', 'Mô tả', 'Trạng thái'],
-      [code, qcStageLabel(ncrStage), ncrOwner?.name || '', record.description, 'Mở']
+      ['Mã NCR', 'Khâu kiểm tra', 'Phòng phụ trách', 'Mã sản phẩm', 'Nhà cung cấp', 'Ngày lập', 'Hạn xử lý', 'Người mua', 'Trưởng phòng Mua hàng', 'Mô tả', 'Trạng thái'],
+      [
+        code,
+        qcStageLabel(ncrStage),
+        ncrOwner?.name || '',
+        withFields.productCode || '',
+        withFields.supplierName || '',
+        withFields.issuedOn || '',
+        withFields.processDueOn || '',
+        withFields.buyerName || '',
+        (withFields.purchasingHeads || []).map((head) => head.name).join('; '),
+        withFields.description,
+        'Mở'
+      ]
     ]);
+    if (ncrPending.length > 0) {
+      try {
+        const uploaded = await uploadNcrFiles(withFields.id, ncrPending);
+        await save(
+          { ...withFields, defectFiles: uploaded, updatedAt: new Date().toISOString() },
+          `Đã đính tệp vào ${code}.`
+        );
+      } catch (error) {
+        onShowToast(
+          `Đã lưu biên bản ${code}. ${error instanceof Error ? error.message : 'Chưa đính được tệp.'}`,
+          'error'
+        );
+      }
+    }
     draft.clearSavedDraft();
     setTitle('');
     setDescription('');
+    setNcrDraft(emptyNcrDraft());
+    setNcrPending([]);
     // Đưa khâu và phòng phụ trách về mặc định, nếu không autosave sẽ lưu lại một bản nháp thừa.
     setNcrStage('IQC');
     setNcrOwnerUnitId('');
@@ -346,9 +437,48 @@ export const QualityWorkflowPanel: React.FC<QualityWorkflowPanelProps> = ({
     }
   };
 
-  const patchNcr = async (row: NcrRecord, patch: Partial<NcrRecord>) => {
-    const next: NcrRecord = { ...row, ...patch, updatedAt: new Date().toISOString() };
-    await save(next, `Đã cập nhật xử lý ${row.code}.`);
+  const saveNcrEdits = async (row: NcrRecord, patch: Partial<NcrRecord>, files: File[]) => {
+    const next: NcrRecord = {
+      ...row,
+      ...patch,
+      ownerUid: auth.currentUser?.uid || row.ownerUid || '',
+      updatedAt: new Date().toISOString()
+    };
+    const keptImages = countNcrFiles(next.defectFiles || []).images;
+    const pendingImages = files.filter((file) => ncrFileKind(ncrContentType(file)) === 'image').length;
+    const reminder = ncrImageReminder(next.productCode || '', keptImages + pendingImages);
+    const saved = await save(
+      next,
+      reminder ? `Đã cập nhật xử lý ${row.code}. ${reminder}` : `Đã cập nhật xử lý ${row.code}.`
+    );
+    if (!saved || files.length === 0) return;
+    try {
+      const uploaded = await uploadNcrFiles(row.id, files, next.defectFiles || []);
+      await save(
+        { ...next, defectFiles: [...(next.defectFiles || []), ...uploaded], updatedAt: new Date().toISOString() },
+        `Đã đính tệp vào ${row.code}.`
+      );
+    } catch (error) {
+      onShowToast(
+        `Đã lưu biên bản ${row.code}. ${error instanceof Error ? error.message : 'Chưa đính được tệp.'}`,
+        'error'
+      );
+    }
+  };
+
+  const closePreview = () => {
+    if (preview) URL.revokeObjectURL(preview.url);
+    setPreview(null);
+  };
+
+  const openNcrFile = async (row: NcrRecord, file: NcrDefectFile) => {
+    try {
+      const url = await ncrFileObjectUrl(row.entity, row.id, file.storagePath);
+      closePreview();
+      setPreview({ url, name: file.name, kind: file.kind });
+    } catch (error) {
+      onShowToast(error instanceof Error ? error.message : 'Không mở được tệp.', 'error');
+    }
   };
 
   return (
@@ -375,7 +505,30 @@ export const QualityWorkflowPanel: React.FC<QualityWorkflowPanelProps> = ({
             Phòng tôi phụ trách ({unitRows.length})
           </button>
         )}
+        {kind === 'ncr' && (
+          <>
+            <button
+              type="button"
+              onClick={() => setDueFilter((value) => (value === 'DUE_SOON' ? 'ALL' : 'DUE_SOON'))}
+              className={`rounded-full px-3 py-1 text-[11px] font-bold ${
+                dueFilter === 'DUE_SOON' ? 'bg-amber-600 text-white' : 'bg-amber-100 text-amber-900'
+              }`}
+            >
+              Sắp đến hạn
+            </button>
+            <button
+              type="button"
+              onClick={() => setDueFilter((value) => (value === 'OVERDUE' ? 'ALL' : 'OVERDUE'))}
+              className={`rounded-full px-3 py-1 text-[11px] font-bold ${
+                dueFilter === 'OVERDUE' ? 'bg-rose-600 text-white' : 'bg-rose-100 text-rose-800'
+              }`}
+            >
+              Quá hạn
+            </button>
+          </>
+        )}
       </div>
+      {kind === 'ncr' && <NcrDueBanner lines={dueLines} />}
       {!approver && <p className="text-[11px] font-semibold text-slate-500">Bạn chưa có quyền duyệt bước này. Hồ sơ vẫn hiện để theo dõi.</p>}
 
       <DraftRestoreNotice
@@ -398,6 +551,14 @@ export const QualityWorkflowPanel: React.FC<QualityWorkflowPanelProps> = ({
           if (typeof saved.note === 'string') setNote(saved.note);
           if (isQcStage(saved.ncrStage)) setNcrStage(saved.ncrStage);
           if (typeof saved.ncrOwnerUnitId === 'string') setNcrOwnerUnitId(saved.ncrOwnerUnitId);
+          setNcrDraft({
+            productCode: typeof saved.ncrProductCode === 'string' ? saved.ncrProductCode : '',
+            supplierName: typeof saved.ncrSupplierName === 'string' ? saved.ncrSupplierName : '',
+            issuedOn: typeof saved.ncrIssuedOn === 'string' ? saved.ncrIssuedOn : '',
+            processDays: typeof saved.ncrProcessDays === 'string' ? saved.ncrProcessDays : '',
+            processDueOn: typeof saved.ncrProcessDueOn === 'string' ? saved.ncrProcessDueOn : '',
+            buyerUid: typeof saved.ncrBuyerUid === 'string' ? saved.ncrBuyerUid : ''
+          });
           draft.dismissDraft();
         }}
       />
@@ -413,7 +574,8 @@ export const QualityWorkflowPanel: React.FC<QualityWorkflowPanelProps> = ({
         </form>
       )}
       {kind === 'ncr' && (
-        <form onSubmit={createNcr} className="grid grid-cols-1 gap-2 md:grid-cols-5">
+        <form onSubmit={createNcr} className="space-y-2">
+          <div className="grid grid-cols-1 gap-2 md:grid-cols-5">
           <select
             value={ncrStage}
             onChange={(e) => {
@@ -446,6 +608,17 @@ export const QualityWorkflowPanel: React.FC<QualityWorkflowPanelProps> = ({
           <button disabled={busy} className="rounded-lg bg-red-600 px-3 py-2 text-xs font-bold text-white hover:bg-red-700 disabled:opacity-60">
             Lập biên bản NCR
           </button>
+          </div>
+          <NcrCreateFields
+            entity={entityOf(currentUser)}
+            accounts={userAccounts}
+            policies={pricePolicies}
+            draft={ncrDraft}
+            pending={ncrPending}
+            onChange={setNcrDraft}
+            onPending={setNcrPending}
+            onFileError={(message) => onShowToast(message, 'error')}
+          />
         </form>
       )}
       {kind === 'scan' && (
@@ -482,28 +655,29 @@ export const QualityWorkflowPanel: React.FC<QualityWorkflowPanelProps> = ({
                       {qcStageLabel((row as NcrRecord).stage)} · Phòng phụ trách: {qcOwnerOf(row as NcrRecord)?.name}
                     </p>
                   )}
+                  {kind === 'ncr' && (
+                    <NcrSummary row={row as NcrRecord} accounts={userAccounts} today={today} />
+                  )}
                 </div>
                 <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-700">{viLabel(status)}</span>
               </div>
-              {kind === 'ncr' && (status === 'OPEN' || status === 'IN_PROGRESS' || status === 'REJECTED') && (
-                <form
-                  className="mt-2 grid grid-cols-1 gap-2 md:grid-cols-4"
-                  onSubmit={(event) => {
-                    event.preventDefault();
-                    const form = new FormData(event.currentTarget);
-                    void patchNcr(row as NcrRecord, {
-                      ownerName: String(form.get('owner') || ''),
-                      ownerUid: auth.currentUser?.uid || '',
-                      rootCause: String(form.get('cause') || ''),
-                      correctiveAction: String(form.get('action') || '')
-                    });
-                  }}
-                >
-                  <input name="owner" defaultValue={(row as NcrRecord).ownerName} placeholder="Người phụ trách" className="rounded-lg border border-slate-300 p-1.5" />
-                  <input name="cause" defaultValue={(row as NcrRecord).rootCause} placeholder="Nguyên nhân gốc" className="rounded-lg border border-slate-300 p-1.5" />
-                  <input name="action" defaultValue={(row as NcrRecord).correctiveAction} placeholder="Hành động khắc phục" className="rounded-lg border border-slate-300 p-1.5" />
-                  <button className="rounded-lg bg-slate-800 px-2 py-1 font-bold text-white">Lưu xử lý</button>
-                </form>
+              {kind === 'ncr' && ncrFieldsEditable(status) && (
+                <NcrEditForm
+                  row={row as NcrRecord}
+                  accounts={userAccounts}
+                  policies={pricePolicies}
+                  busy={busy}
+                  onSave={(patch, files) => void saveNcrEdits(row as NcrRecord, patch, files)}
+                  onOpenFile={(file) => void openNcrFile(row as NcrRecord, file)}
+                />
+              )}
+              {kind === 'ncr' && !ncrFieldsEditable(status) && ((row as NcrRecord).defectFiles || []).length > 0 && (
+                <div className="mt-2">
+                  <NcrReadOnlyFiles
+                    files={(row as NcrRecord).defectFiles || []}
+                    onOpenFile={(file) => void openNcrFile(row as NcrRecord, file)}
+                  />
+                </div>
               )}
               <div className="mt-2 flex flex-wrap gap-2">
                 {kind === 'ecn' && (status === 'DRAFT' || status === 'REJECTED') && (
@@ -559,6 +733,30 @@ export const QualityWorkflowPanel: React.FC<QualityWorkflowPanelProps> = ({
           );
         })}
       </div>
+
+      {preview && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4" onClick={closePreview}>
+          <div
+            className="max-h-[90vh] max-w-3xl overflow-auto rounded-2xl bg-white p-3"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <p className="mb-2 text-xs font-bold text-slate-800">{preview.name}</p>
+            {preview.kind === 'pdf' ? (
+              <iframe title={preview.name} src={preview.url} className="h-[70vh] w-[80vw] max-w-3xl rounded-lg border border-slate-200" />
+            ) : (
+              <img src={preview.url} alt={preview.name} className="max-h-[70vh] max-w-full rounded-lg" />
+            )}
+            <div className="mt-2 flex gap-3 text-xs">
+              <a href={preview.url} download={preview.name} className="font-bold text-blue-700">
+                Tải về
+              </a>
+              <button type="button" onClick={closePreview} className="font-semibold text-slate-600">
+                Đóng
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <RejectReasonDialog
         open={!!rejectId}

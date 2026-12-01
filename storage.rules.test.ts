@@ -40,6 +40,10 @@ async function main() {
   assert.doesNotMatch(rulesSource, /firestore\s*\.\s*exists\s*\(/);
   assert.match(rulesSource, /migUploadTicket/);
   assert.match(rulesSource, /migUploadOrder/);
+  assert.match(rulesSource, /mig-ncr/);
+  assert.match(rulesSource, /migNcrUp/);
+  assert.match(rulesSource, /migNcrRd/);
+  assert.doesNotMatch(rulesSource, /mig-pcost/);
   assert.match(rulesSource, /email_verified/);
   assert.match(rulesSource, /uid == request\.auth\.uid/);
 
@@ -526,6 +530,94 @@ async function main() {
       email: 'doc-admin@mig.com.vn', email_verified: true, admin: true,
     }).storage(BUCKET).ref(`mig-docs/MIG/${DOC}/${REV}/doc-user`).listAll());
     await expectDeny('doc update denied', docUser.ref(docPath('docfile01.pdf')).updateMetadata({ contentType: 'application/pdf' }));
+
+    const ncrId = 'ncr-rules-1';
+    const ncrPath = (uid: string, fileId: string) => `mig-ncr/MIG/${ncrId}/${uid}/${fileId}`;
+    const ncrFuture = Date.now() + 10 * 60 * 1000;
+    const ncrMeta = (uid: string, contentType: string) => ({
+      contentType,
+      customMetadata: { uploaderUid: uid, entity: 'MIG', ncrId }
+    });
+    const ncrUser = testEnv.authenticatedContext('ncr-user', {
+      email: 'ncr-user@mig.com.vn',
+      email_verified: true,
+      migNcrUp: `MIG/${ncrId}`,
+      migNcrUpExp: ncrFuture
+    }).storage(BUCKET);
+    const ncrReader = testEnv.authenticatedContext('ncr-reader', {
+      email: 'ncr-reader@mig.com.vn',
+      email_verified: true,
+      migNcrRd: `MIG/${ncrId}`,
+      migNcrRdExp: ncrFuture
+    }).storage(BUCKET);
+    for (const contentType of ['image/png', 'image/jpeg', 'image/webp', 'image/heic', 'image/heif', 'application/pdf']) {
+      const leaf = `ncr${contentType.replace(/\W/g, '').slice(0, 12)}1`;
+      await expectAllow(`ncr ${contentType}`, ncrUser.ref(ncrPath('ncr-user', leaf)).put(new Uint8Array([1, 2, 3]), ncrMeta('ncr-user', contentType)));
+    }
+    await expectAllow(
+      'ncr file of exactly 10 MB',
+      ncrUser.ref(ncrPath('ncr-user', 'exact10mb1')).put(new Uint8Array(10 * 1024 * 1024), ncrMeta('ncr-user', 'image/png'))
+    );
+    await expectDeny(
+      'ncr file over 10 MB',
+      ncrUser.ref(ncrPath('ncr-user', 'over10mb01')).put(new Uint8Array(10 * 1024 * 1024 + 1), ncrMeta('ncr-user', 'image/png'))
+    );
+    await expectDeny(
+      'ncr excel is denied',
+      ncrUser.ref(ncrPath('ncr-user', 'sheet00001')).put(new Uint8Array([1]), ncrMeta('ncr-user', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'))
+    );
+    await expectDeny(
+      'ncr video is denied',
+      ncrUser.ref(ncrPath('ncr-user', 'video00001')).put(new Uint8Array([1]), ncrMeta('ncr-user', 'video/mp4'))
+    );
+    await expectDeny(
+      'ncr upload without claim',
+      testEnv.authenticatedContext('ncr-noclaim', { email: 'ncr-noclaim@mig.com.vn', email_verified: true })
+        .storage(BUCKET).ref(ncrPath('ncr-noclaim', 'noclaim01')).put(new Uint8Array([1]), ncrMeta('ncr-noclaim', 'image/png'))
+    );
+    await expectDeny(
+      'expired ncr upload claim',
+      testEnv.authenticatedContext('ncr-expired', {
+        email: 'ncr-expired@mig.com.vn', email_verified: true,
+        migNcrUp: `MIG/${ncrId}`, migNcrUpExp: Date.now() - 1000
+      }).storage(BUCKET).ref(ncrPath('ncr-expired', 'expired001')).put(new Uint8Array([1]), ncrMeta('ncr-expired', 'image/png'))
+    );
+    await expectDeny(
+      'ncr claim for another entity',
+      testEnv.authenticatedContext('ncr-entity', {
+        email: 'ncr-entity@mig.com.vn', email_verified: true,
+        migNcrUp: `MVN/${ncrId}`, migNcrUpExp: ncrFuture
+      }).storage(BUCKET).ref(ncrPath('ncr-entity', 'entity0001')).put(new Uint8Array([1]), ncrMeta('ncr-entity', 'image/png'))
+    );
+    await expectDeny(
+      'ncr uid mismatch',
+      ncrUser.ref(ncrPath('someone', 'uidmismatch')).put(new Uint8Array([1]), ncrMeta('ncr-user', 'image/png'))
+    );
+    await expectDeny(
+      'order claim cannot write an ncr path',
+      testEnv.authenticatedContext('ncr-order-claim', {
+        email: 'ncr-order-claim@mig.com.vn', email_verified: true,
+        migUploadOrder: ncrId, migUploadOrderEntity: 'MIG', migUploadOrderExp: ncrFuture, migUploadOrderCollection: 'erp_order_shipments'
+      }).storage(BUCKET).ref(ncrPath('ncr-order-claim', 'ordclaim1')).put(new Uint8Array([1]), ncrMeta('ncr-order-claim', 'image/png'))
+    );
+    await expectDeny('ncr uploader cannot get without read claim', ncrUser.ref(ncrPath('ncr-user', 'ncrimagepng1')).getMetadata());
+    await expectAllow('ncr read claim can get another uploader file', ncrReader.ref(ncrPath('ncr-user', 'ncrimagepng1')).getMetadata());
+    await expectDeny('ncr read claim for another record', testEnv.authenticatedContext('ncr-other-read', {
+      email: 'ncr-other-read@mig.com.vn', email_verified: true,
+      migNcrRd: 'MIG/ncr-other', migNcrRdExp: ncrFuture
+    }).storage(BUCKET).ref(ncrPath('ncr-user', 'ncrimagepng1')).getMetadata());
+    await expectDeny('ncr list is denied', ncrReader.ref(`mig-ncr/MIG/${ncrId}/ncr-user`).listAll());
+    await expectDeny('ncr admin list is denied', testEnv.authenticatedContext('ncr-admin', {
+      email: 'ncr-admin@mig.com.vn', email_verified: true, admin: true
+    }).storage(BUCKET).ref(`mig-ncr/MIG/${ncrId}/ncr-user`).listAll());
+    await expectDeny('ncr uploader cannot delete', ncrUser.ref(ncrPath('ncr-user', 'ncrimagepng1')).delete());
+    await expectAllow('ncr admin can delete', testEnv.authenticatedContext('ncr-admin', {
+      email: 'ncr-admin@mig.com.vn', email_verified: true, admin: true
+    }).storage(BUCKET).ref(ncrPath('ncr-user', 'ncrimagepng1')).delete());
+    await expectDeny(
+      'anonymous cannot write mig-ncr',
+      guest.ref(ncrPath('guest', 'guest00001')).put(new Uint8Array([1]), ncrMeta('guest', 'image/png'))
+    );
 
     // Tệp nhắn tin chỉ đi qua URL ký của grantChatFile, kể cả admin cũng không đọc/ghi trực tiếp.
     const chatPath = 'chat/dept_PHONG_KINH_DOANH/AbCdEf123456/a1b2c3d4e5-x.pdf';
