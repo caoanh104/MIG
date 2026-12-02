@@ -356,6 +356,25 @@ async function main() {
   await expectDeny('guest get asset', getDoc(doc(guest, 'erp_assets', 'ast-1')));
   await expectDeny('guest get warranty', getDoc(doc(guest, 'erp_warranty_tickets', 'wt-1')));
   await expectAllow('guest get active token', getDoc(doc(guest, 'erp_signing_tokens', TOKEN)));
+  await expectAllow(
+    'admin can store a stale quote token payload',
+    updateDoc(doc(claimAdmin, 'erp_signing_tokens', TOKEN), {
+      payload: { totalAmount: 1 },
+      updatedAt: 't',
+    })
+  );
+  await expectDeny(
+    'guest cannot read a quote token whose price differs from the live quote',
+    getDoc(doc(guest, 'erp_signing_tokens', TOKEN))
+  );
+  await expectAllow(
+    'admin restores the quote token payload',
+    updateDoc(doc(claimAdmin, 'erp_signing_tokens', TOKEN), {
+      payload: { id: 'q-1', customerName: 'Khach A' },
+      updatedAt: 't2',
+    })
+  );
+  await expectAllow('guest reads the restored quote token', getDoc(doc(guest, 'erp_signing_tokens', TOKEN)));
   await expectDeny('guest list tokens', getDocs(query(collection(guest, 'erp_signing_tokens'), limit(10))));
   await expectDeny('guest get secret', getDoc(doc(guest, 'erp_signing_secrets', 'q-1')));
   await expectDeny('staff list secrets', getDocs(query(collection(staff, 'erp_signing_secrets'), limit(10))));
@@ -1315,6 +1334,20 @@ async function main() {
     updateDoc(doc(customerA, 'erp_customers', 'cus-new'), { name: 'Sua trai phep' })
   );
   await expectAllow('admin can delete a customer record', deleteDoc(doc(claimAdmin, 'erp_customers', 'cus-new')));
+  await expectAllow(
+    'sales refreshes the signing token after the issued quote price is current',
+    updateDoc(doc(staff, 'erp_signing_tokens', 'st_staff_token_0001'), {
+      payload: { totalAmount: 110 },
+      updatedAt: '2026-12-02T00:00:00.000Z',
+    })
+  );
+  await expectDeny(
+    'sales cannot publish a stale price into an existing signing token',
+    updateDoc(doc(staff, 'erp_signing_tokens', 'st_staff_token_0001'), {
+      payload: { totalAmount: 1 },
+      updatedAt: '2026-12-02T00:00:00.000Z',
+    })
+  );
   await expectDeny(
     'staff cannot publish a signing token for a quote that is not issued',
     setDoc(doc(staff, 'erp_signing_tokens', 'st_staff_token_pending'), {
@@ -2389,6 +2422,10 @@ async function main() {
     setDoc(doc(claimAdmin, 'erp_quotes', 'q-legacy-approved'), issuedQuote('q-legacy-approved', 5000, 'APPROVED')).then(() =>
       updateDoc(doc(staff, 'erp_quotes', 'q-legacy-approved'), { status: 'SENT' })
     )
+  );
+  await expectDeny(
+    'a legacy sent quote cannot become a contract without a price sheet',
+    updateDoc(doc(staff, 'erp_quotes', 'q-legacy-approved'), { status: 'CONVERTED' })
   );
 
   await expectAllow(

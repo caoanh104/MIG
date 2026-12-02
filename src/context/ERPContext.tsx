@@ -1549,8 +1549,11 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ]);
     } catch (error) {
       const detail = error instanceof Error ? error.message : String(error);
+      const denied = /permission-denied|insufficient permissions/i.test(detail);
       throw new Error(
-        `Không tạo được hợp đồng nên báo giá ${quote.code} vẫn giữ nguyên trạng thái (chưa đánh dấu đã chuyển). ${detail}`
+        denied
+          ? `Báo giá ${quote.code} chưa có tờ trình giá đã duyệt khớp dòng hàng, nên chưa chuyển được sang hợp đồng. Báo giá vẫn giữ nguyên trạng thái.`
+          : `Không tạo được hợp đồng nên báo giá ${quote.code} vẫn giữ nguyên trạng thái (chưa đánh dấu đã chuyển). ${detail}`
       );
     }
 

@@ -1767,14 +1767,45 @@ service cloud.firestore {
     }
 
     // Collection: erp_signing_tokens (guests may get one active token; they cannot update payload or list)
+    // Khách chỉ đọc token báo giá khi báo giá đang phát hành và payload không lệch giá hoặc dòng hàng.
+    // Token cũ còn ACTIVE sau khi sửa giá thì không đọc được.
+    function quoteTokenReadOk() {
+      let kind = resource.data.get('docType', '');
+      let quoteId = resource.data.get('docId', '');
+      let path = /databases/$(database)/documents/erp_quotes/$(quoteId);
+      let idOk = quoteId is string && quoteId.size() > 0 && quoteId.size() <= 128;
+      let present = kind == 'quote' && idOk && exists(path);
+      let data = present ? get(path).data : {};
+      let status = data.get('status', '');
+      let entity = data.get('entity', 'MIG');
+      let issued = entity == 'MVN' || entity == 'MSG' ||
+        status == 'SENT' || status == 'APPROVED' || status == 'ACCEPTED' ||
+        status == 'CONVERTED' || status == 'EXPIRED';
+      let payload = resource.data.get('payload', {});
+      let payloadOk = !(payload is map) || (
+        (!payload.keys().hasAny(['totalAmount']) || payload.get('totalAmount', -1) == data.get('totalAmount', -2)) &&
+        (!payload.keys().hasAny(['items']) || payload.get('items', []) == data.get('items', []))
+      );
+      return kind != 'quote' || (present && issued && payloadOk);
+    }
+
     match /erp_signing_tokens/{tokenId} {
-      allow get: if resource.data.status == 'ACTIVE' || signingActiveStaff();
+      allow get: if signingActiveStaff() || (resource.data.status == 'ACTIVE' && quoteTokenReadOk());
       allow list: if subsystemCanonicalAdmin();
       allow create: if signingActiveStaff() && hasValidId(tokenId) &&
         tokenId.size() >= 16 &&
         isValidBoundedString('docId', 128) &&
         isValidBoundedString('docType', 64) &&
         isValidBoundedString('status', 32) &&
+        quoteSigningTokenOk();
+      // Kinh doanh gửi lại báo giá thì ghi đè payload cho khớp báo giá đang phát hành. Không đổi docId.
+      allow update: if signingActiveStaff() && hasValidId(tokenId) &&
+        existing().get('docType', '') == 'quote' &&
+        incoming().get('docType', '') == 'quote' &&
+        incoming().get('docId', '') == existing().get('docId', '') &&
+        incoming().get('status', '') == 'ACTIVE' &&
+        existing().get('status', '') == 'ACTIVE' &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['payload', 'updatedAt']) &&
         quoteSigningTokenOk();
       allow update, delete: if subsystemCanonicalAdmin();
     }
@@ -2016,6 +2047,8 @@ service cloud.firestore {
     // Mọi lần đổi sang trạng thái đã phát hành đều cần tờ trình. Ngoại lệ duy nhất: báo giá
     // đã APPROVED từ trước và không có apr-quote-<id> thì được SENT. Không tạo được APPROVED
     // mới nếu thiếu tờ trình, nên không đi vòng EXPIRED → APPROVED → SENT.
+    // SENT/ACCEPTED → CONVERTED không thêm được ngoại lệ: nhánh update đã sát trần 1000 biểu thức.
+    // Báo giá cũ không tờ trình vẫn SENT được; chuyển hợp đồng cần tờ trình hoặc quản trị nạp lại.
     function migNeedsIssueProof() {
       let next = incoming().get('status', '');
       let prev = existing().get('status', '');
@@ -2037,7 +2070,8 @@ service cloud.firestore {
         sheet.get('costTotal', 0) == incoming().get('costTotal', 0) &&
         sheet.get('marginPercent', 0) == incoming().get('marginPercent', 0) &&
         sheet.get('priceLines', []) == incoming().get('costLines', []) &&
-        (!('quoteItems' in sheet) || sheet.get('quoteItems', []) == incoming().get('items', []));
+        'quoteItems' in sheet &&
+        sheet.get('quoteItems', []) == incoming().get('items', []);
     }
 
     function legacyApprovedSend(docId) {

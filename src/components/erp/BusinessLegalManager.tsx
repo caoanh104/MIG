@@ -135,7 +135,9 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
   const totalReceivable = Math.max(0, totalContractValue - totalCollected);
 
   const releaseBlocked = (quote: ERPQuote) => {
-    const message = customerReleaseBlock(quote, approvals);
+    const message = !quoteMayPublish(quote)
+      ? 'Gửi báo giá cho khách trước khi in, xuất Word hoặc mở ký số.'
+      : customerReleaseBlock(quote, approvals);
     if (!message) return false;
     onShowToast(message, 'error');
     return true;
