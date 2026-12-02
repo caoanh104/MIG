@@ -111,7 +111,7 @@ export const OnlineSigningPortal: React.FC<OnlineSigningPortalProps> = ({
         if (effectiveToken) {
           const cap = await fetchSigningCapabilityToken<ERPQuote | ERPContract>(effectiveToken);
           if (!cancelled && cap && cap.status === 'ACTIVE' && cap.payload) {
-            if (isQuoteDoc && (cap.docId === docId || (cap.payload as ERPQuote).code === docId)) {
+            if (isQuoteDoc && (cap.docType === 'quote' || !cap.docType) && (cap.docId === docId || (cap.payload as ERPQuote).code === docId)) {
               setFetchedQuote(cap.payload as ERPQuote);
               setTokenVerifiedFromFirestore(true);
               setIsLoadingDoc(false);

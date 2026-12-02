@@ -1375,6 +1375,16 @@ async function main() {
     })
   );
   await expectDeny(
+    'staff cannot publish an unapproved price as a token for a missing quote',
+    setDoc(doc(staff, 'erp_signing_tokens', 'st_staff_token_mask2'), {
+      id: 'st_staff_token_mask2',
+      docId: 'q-not-a-real-quote',
+      docType: 'contract',
+      status: 'ACTIVE',
+      payload: { totalAmount: 999, items: [], customerName: 'Gia ao' },
+    })
+  );
+  await expectDeny(
     'staff cannot hide an unissued quote behind another document type',
     setDoc(doc(staff, 'erp_signing_tokens', 'st_staff_token_mask'), {
       id: 'st_staff_token_mask',

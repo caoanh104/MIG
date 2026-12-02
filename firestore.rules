@@ -1748,17 +1748,16 @@ service cloud.firestore {
     // chưa phát hành đều bị chặn, kể cả khi đổi docType. Payload không được lệch tổng và dòng hàng.
     function quoteSigningTokenOk() {
       let kind = incoming().get('docType', '');
+      let payload = incoming().get('payload', {});
       let quoteId = incoming().get('docId', '');
       let path = /databases/$(database)/documents/erp_quotes/$(quoteId);
-      let idOk = quoteId is string && quoteId.size() > 0 && quoteId.size() <= 128;
-      let present = idOk && exists(path);
+      let present = (kind == 'quote' || (payload is map && payload.keys().hasAny(['totalAmount']))) &&
+        quoteId is string && quoteId.size() > 0 && quoteId.size() <= 128 && exists(path);
       let data = present ? get(path).data : {};
-      let status = data.get('status', '');
-      let entity = data.get('entity', 'MIG');
-      let issued = entity == 'MVN' || entity == 'MSG' ||
-        status == 'SENT' || status == 'APPROVED' || status == 'ACCEPTED' ||
-        status == 'CONVERTED' || status == 'EXPIRED';
-      let payload = incoming().get('payload', {});
+      let issued = data.get('entity', 'MIG') == 'MVN' || data.get('entity', 'MIG') == 'MSG' ||
+        data.get('status', '') == 'SENT' || data.get('status', '') == 'APPROVED' ||
+        data.get('status', '') == 'ACCEPTED' || data.get('status', '') == 'CONVERTED' ||
+        data.get('status', '') == 'EXPIRED';
       let payloadOk = !(payload is map) || (
         (!payload.keys().hasAny(['totalAmount']) || payload.get('totalAmount', -1) == data.get('totalAmount', -2)) &&
         (!payload.keys().hasAny(['items']) || payload.get('items', []) == data.get('items', [])) &&
@@ -1767,7 +1766,8 @@ service cloud.firestore {
         (!payload.keys().hasAny(['subtotal']) || payload.get('subtotal', -1) == data.get('subtotal', -2)) &&
         (!payload.keys().hasAny(['paymentTerms']) || payload.get('paymentTerms', '') == data.get('paymentTerms', ''))
       );
-      return (kind != 'quote' || present) && (!present || (issued && payloadOk));
+      return !(kind == 'quote' || (payload is map && payload.keys().hasAny(['totalAmount']))) ||
+        (present && issued && payloadOk);
     }
 
     // Collection: erp_signing_tokens (guests may get one active token; they cannot update payload or list)
@@ -1775,17 +1775,16 @@ service cloud.firestore {
     // Token cũ còn ACTIVE sau khi sửa giá thì không đọc được.
     function quoteTokenReadOk() {
       let kind = resource.data.get('docType', '');
+      let payload = resource.data.get('payload', {});
       let quoteId = resource.data.get('docId', '');
       let path = /databases/$(database)/documents/erp_quotes/$(quoteId);
-      let idOk = quoteId is string && quoteId.size() > 0 && quoteId.size() <= 128;
-      let present = kind == 'quote' && idOk && exists(path);
+      let present = (kind == 'quote' || (payload is map && payload.keys().hasAny(['totalAmount']))) &&
+        quoteId is string && quoteId.size() > 0 && quoteId.size() <= 128 && exists(path);
       let data = present ? get(path).data : {};
-      let status = data.get('status', '');
-      let entity = data.get('entity', 'MIG');
-      let issued = entity == 'MVN' || entity == 'MSG' ||
-        status == 'SENT' || status == 'APPROVED' || status == 'ACCEPTED' ||
-        status == 'CONVERTED' || status == 'EXPIRED';
-      let payload = resource.data.get('payload', {});
+      let issued = data.get('entity', 'MIG') == 'MVN' || data.get('entity', 'MIG') == 'MSG' ||
+        data.get('status', '') == 'SENT' || data.get('status', '') == 'APPROVED' ||
+        data.get('status', '') == 'ACCEPTED' || data.get('status', '') == 'CONVERTED' ||
+        data.get('status', '') == 'EXPIRED';
       let payloadOk = !(payload is map) || (
         (!payload.keys().hasAny(['totalAmount']) || payload.get('totalAmount', -1) == data.get('totalAmount', -2)) &&
         (!payload.keys().hasAny(['items']) || payload.get('items', []) == data.get('items', [])) &&
@@ -1794,7 +1793,8 @@ service cloud.firestore {
         (!payload.keys().hasAny(['subtotal']) || payload.get('subtotal', -1) == data.get('subtotal', -2)) &&
         (!payload.keys().hasAny(['paymentTerms']) || payload.get('paymentTerms', '') == data.get('paymentTerms', ''))
       );
-      return kind != 'quote' || (present && issued && payloadOk);
+      return !(kind == 'quote' || (payload is map && payload.keys().hasAny(['totalAmount']))) ||
+        (present && issued && payloadOk);
     }
 
     match /erp_signing_tokens/{tokenId} {
@@ -2082,6 +2082,7 @@ service cloud.firestore {
         sheet.get('priceLines', []) == incoming().get('costLines', []) &&
         // Phiếu tạo trước khi có quoteItems vẫn phát hành được (chỉ khóa tổng và dòng vốn).
         // Phiếu mới bắt buộc có quoteItems lúc tạo; nếu có thì dòng hàng khách thấy phải khớp.
+        // Nhánh sửa phiếu đang chờ đã sát trần 1000 biểu thức nên không cấm xóa trường đó bằng ghi trực tiếp.
         (!('quoteItems' in sheet) || sheet.get('quoteItems', []) == incoming().get('items', []));
     }
 
