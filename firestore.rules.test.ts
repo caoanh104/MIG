@@ -2541,6 +2541,18 @@ async function main() {
     await setDoc(doc(setup, 'erp_quotes', 'q-old-expired'), issuedQuote('q-old-expired', 4000, 'EXPIRED'));
     await setDoc(doc(setup, 'erp_quotes', 'q-old-accepted'), issuedQuote('q-old-accepted', 4000, 'ACCEPTED'));
     await setDoc(doc(setup, 'erp_quotes', 'q-legacy-open'), issuedQuote('q-legacy-open', 4000, 'APPROVED'));
+    await setDoc(doc(setup, 'erp_quotes', 'q-legacy-flip'), issuedQuote('q-legacy-flip', 5000, 'SENT'));
+    await setDoc(doc(setup, 'erp_users', 'mvn-close'), {
+      id: 'mvn-close',
+      fullName: 'Kinh doanh MVN',
+      email: 'kd.mvn@mig.com.vn',
+      departmentCode: 'PHONG_KINH_DOANH',
+      role: 'STAFF',
+      roleCode: 'STAFF',
+      entity: 'MVN',
+      accountKind: 'STAFF',
+      status: 'ACTIVE',
+    });
     await setDoc(doc(setup, 'erp_quotes', 'q-mismatch'), issuedQuote('q-mismatch', 5000, 'SENT'));
     await setDoc(doc(setup, 'erp_quotes', 'q-no-sheet'), issuedQuote('q-no-sheet', 3000, 'PENDING_APPROVAL'));
     const mismatch = issueSheet('apr-quote-q-mismatch', 9999, 'BAN_TONG_GIAM_DOC');
@@ -2583,6 +2595,29 @@ async function main() {
   await expectAllow(
     'a legacy approved MIG quote with no price sheet can become a contract',
     updateDoc(doc(staff, 'erp_quotes', 'q-legacy-open'), { status: 'CONVERTED' })
+  );
+  const mvnClose = testEnv.authenticatedContext('mvn-close', {
+    email: 'kd.mvn@mig.com.vn',
+    email_verified: true,
+  }).firestore();
+  await expectDeny(
+    'MVN staff cannot convert a legacy MIG quote',
+    updateDoc(doc(mvnClose, 'erp_quotes', 'q-legacy-flip'), { status: 'CONVERTED' })
+  );
+  await expectDeny(
+    'legacy close cannot flip entity and change the price',
+    updateDoc(doc(staff, 'erp_quotes', 'q-legacy-flip'), { status: 'CONVERTED', entity: 'MVN', totalAmount: 1 })
+  );
+  await expectDeny(
+    'legacy close cannot change the party B seal',
+    updateDoc(doc(staff, 'erp_quotes', 'q-legacy-flip'), {
+      status: 'CONVERTED',
+      partyBSignature: { signed: true, signerName: 'X' },
+    })
+  );
+  await expectAllow(
+    'a legacy sent MIG quote can still convert after those blocked writes',
+    updateDoc(doc(staff, 'erp_quotes', 'q-legacy-flip'), { status: 'CONVERTED' })
   );
   await expectDeny(
     'a sent quote cannot convert when its price sheet does not match',
