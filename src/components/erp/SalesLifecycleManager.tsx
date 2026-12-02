@@ -498,32 +498,47 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
   const [polMaxDiscount, setPolMaxDiscount] = useState<number>(0);
   const [polCustCat, setPolCustCat] = useState('Doanh nghiệp B2B Nội địa');
   const [polWarrantyMonths, setPolWarrantyMonths] = useState<number>(24);
-  const [polFirmwareVersion, setPolFirmwareVersion] = useState('v4.8.2-prod (GitLab 3a9f02e)');
-  const [polBomCode, setPolBomCode] = useState('BOM-C8I-REV3.2');
+  const kd04CatalogBlank = kd04Catalog.length === 0;
+  const [polFirmwareVersion, setPolFirmwareVersion] = useState(kd04CatalogBlank ? '' : 'v4.8.2-prod (GitLab 3a9f02e)');
+  const [polBomCode, setPolBomCode] = useState(kd04CatalogBlank ? '' : 'BOM-C8I-REV3.2');
   const [polDescription, setPolDescription] = useState(
-    'Thiết bị hợp chuẩn QCVN 31:2014/BGTVT & QCVN 12:2015/BTTTT, tích hợp GNSS đa hệ và kết nối liên thông hệ thống quản trị thông minh.'
+    kd04CatalogBlank
+      ? ''
+      : 'Thiết bị hợp chuẩn QCVN 31:2014/BGTVT & QCVN 12:2015/BTTTT, tích hợp GNSS đa hệ và kết nối liên thông hệ thống quản trị thông minh.'
   );
-  const [polImageUrl, setPolImageUrl] = useState<string>(KD04_IMAGE_PRESETS[0].url);
-  const [polHwFeatures, setPolHwFeatures] = useState<string[]>([
-    'Vi xử lý ARM Cortex-M4 32-bit công nghiệp',
-    'Modem 4G LTE Cat-1 / Fallback 2G đa băng tần',
-    'Định vị đa hệ GNSS (GPS + GLONASS + BeiDou)',
-    'Cổng giao tiếp RS232, RS485, CANbus J1939, 1-Wire'
-  ]);
-  const [polSwFeatures, setPolSwFeatures] = useState<string[]>([
-    'Nâng cấp Firmware từ xa FOTA (GitLab CI/CD)',
-    'Truyền dữ liệu thời gian thực 10s/lần về MIG Smartcar Cloud',
-    'Tích hợp Webhook / REST API đồng bộ ERP/TMS khách hàng',
-    'Cảnh báo quá tốc độ, thời gian lái xe liên tục & nhiên liệu'
-  ]);
+  const [polImageUrl, setPolImageUrl] = useState<string>(kd04CatalogBlank ? '' : KD04_IMAGE_PRESETS[0].url);
+  const [polHwFeatures, setPolHwFeatures] = useState<string[]>(
+    kd04CatalogBlank
+      ? []
+      : [
+          'Vi xử lý ARM Cortex-M4 32-bit công nghiệp',
+          'Modem 4G LTE Cat-1 / Fallback 2G đa băng tần',
+          'Định vị đa hệ GNSS (GPS + GLONASS + BeiDou)',
+          'Cổng giao tiếp RS232, RS485, CANbus J1939, 1-Wire'
+        ]
+  );
+  const [polSwFeatures, setPolSwFeatures] = useState<string[]>(
+    kd04CatalogBlank
+      ? []
+      : [
+          'Nâng cấp Firmware từ xa FOTA (GitLab CI/CD)',
+          'Truyền dữ liệu thời gian thực 10s/lần về MIG Smartcar Cloud',
+          'Tích hợp Webhook / REST API đồng bộ ERP/TMS khách hàng',
+          'Cảnh báo quá tốc độ, thời gian lái xe liên tục & nhiên liệu'
+        ]
+  );
   const [newHwFeatureInput, setNewHwFeatureInput] = useState('');
   const [newSwFeatureInput, setNewSwFeatureInput] = useState('');
-  const [polSmartLinks, setPolSmartLinks] = useState<ERPSmartSystemLink[]>([
-    KD04_SMART_SYSTEM_TEMPLATES[0],
-    KD04_SMART_SYSTEM_TEMPLATES[1],
-    KD04_SMART_SYSTEM_TEMPLATES[2],
-    KD04_SMART_SYSTEM_TEMPLATES[5]
-  ]);
+  const [polSmartLinks, setPolSmartLinks] = useState<ERPSmartSystemLink[]>(
+    kd04CatalogBlank
+      ? []
+      : [
+          KD04_SMART_SYSTEM_TEMPLATES[0],
+          KD04_SMART_SYSTEM_TEMPLATES[1],
+          KD04_SMART_SYSTEM_TEMPLATES[2],
+          KD04_SMART_SYSTEM_TEMPLATES[5]
+        ]
+  );
   const [customSysName, setCustomSysName] = useState('');
   const [customSysProtocol, setCustomSysProtocol] = useState('REST API / Webhook JSON');
   const [customSysEndpoint, setCustomSysEndpoint] = useState('');
@@ -1064,6 +1079,43 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
     }
   };
 
+  const kd04EntitySeen = React.useRef(kd04CatalogEntity);
+  const editingPolicyIdRef = React.useRef(editingPolicyId);
+  editingPolicyIdRef.current = editingPolicyId;
+  React.useEffect(() => {
+    if (kd04EntitySeen.current === kd04CatalogEntity) return;
+    kd04EntitySeen.current = kd04CatalogEntity;
+    if (editingPolicyIdRef.current) return;
+    if (kd04Catalog.length === 0) {
+      setIsCustomProductMode(true);
+      setPolProductCode('');
+      setPolCustomCode('');
+      setPolCustomName('');
+      setPolDescription('');
+      setPolFirmwareVersion('');
+      setPolBomCode('');
+      setPolImageUrl('');
+      setPolHwFeatures([]);
+      setPolSwFeatures([]);
+      setPolSmartLinks([]);
+      return;
+    }
+    setIsCustomProductMode(false);
+    setPolSwFeatures([
+      'Nâng cấp Firmware từ xa FOTA (GitLab CI/CD)',
+      'Truyền dữ liệu thời gian thực 10s/lần về MIG Smartcar Cloud',
+      'Tích hợp Webhook / REST API đồng bộ ERP/TMS khách hàng',
+      'Cảnh báo quá tốc độ, thời gian lái xe liên tục & nhiên liệu'
+    ]);
+    setPolSmartLinks([
+      KD04_SMART_SYSTEM_TEMPLATES[0],
+      KD04_SMART_SYSTEM_TEMPLATES[1],
+      KD04_SMART_SYSTEM_TEMPLATES[2],
+      KD04_SMART_SYSTEM_TEMPLATES[5]
+    ]);
+    handleSelectCatalogProduct(kd04Catalog[0].code);
+  }, [kd04CatalogEntity]);
+
   const handleImageFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
@@ -1144,6 +1196,9 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
       setPolCustomCode('');
       setPolCustomName('');
       setPolDescription('');
+      setPolFirmwareVersion('');
+      setPolBomCode('');
+      setPolImageUrl('');
       setPolHwFeatures([]);
       setPolSwFeatures([]);
       setPolSmartLinks([]);
