@@ -2474,7 +2474,11 @@ async function main() {
     )
   );
   await expectDeny(
-    'a legacy sent quote cannot become a contract without a price sheet',
+    'a legacy sent quote cannot change price while becoming a contract',
+    updateDoc(doc(staff, 'erp_quotes', 'q-legacy-approved'), { status: 'CONVERTED', totalAmount: 1 })
+  );
+  await expectAllow(
+    'a legacy sent MIG quote with no price sheet can become a contract',
     updateDoc(doc(staff, 'erp_quotes', 'q-legacy-approved'), { status: 'CONVERTED' })
   );
 
@@ -2536,6 +2540,15 @@ async function main() {
     const setup = ctx.firestore();
     await setDoc(doc(setup, 'erp_quotes', 'q-old-expired'), issuedQuote('q-old-expired', 4000, 'EXPIRED'));
     await setDoc(doc(setup, 'erp_quotes', 'q-old-accepted'), issuedQuote('q-old-accepted', 4000, 'ACCEPTED'));
+    await setDoc(doc(setup, 'erp_quotes', 'q-legacy-open'), issuedQuote('q-legacy-open', 4000, 'APPROVED'));
+    await setDoc(doc(setup, 'erp_quotes', 'q-mismatch'), issuedQuote('q-mismatch', 5000, 'SENT'));
+    await setDoc(doc(setup, 'erp_quotes', 'q-no-sheet'), issuedQuote('q-no-sheet', 3000, 'PENDING_APPROVAL'));
+    const mismatch = issueSheet('apr-quote-q-mismatch', 9999, 'BAN_TONG_GIAM_DOC');
+    await setDoc(doc(setup, 'erp_approvals', 'apr-quote-q-mismatch'), {
+      ...mismatch,
+      status: 'Đã phê duyệt',
+      financeConfirm: { by: 'Ke toan truong', byUid: 'chief-1', at: '2026-12-02T00:00:00.000Z', note: '' },
+    });
     await setDoc(doc(setup, 'erp_users', 'tckt-all'), {
       id: 'tckt-all',
       fullName: 'TCKT lien phap nhan',
@@ -2563,10 +2576,30 @@ async function main() {
     'an accepted quote cannot become sent without a sheet',
     updateDoc(doc(staff, 'erp_quotes', 'q-old-accepted'), { status: 'SENT' })
   );
+  await expectAllow(
+    'a legacy accepted MIG quote with no price sheet can expire',
+    updateDoc(doc(staff, 'erp_quotes', 'q-old-accepted'), { status: 'EXPIRED' })
+  );
+  await expectAllow(
+    'a legacy approved MIG quote with no price sheet can become a contract',
+    updateDoc(doc(staff, 'erp_quotes', 'q-legacy-open'), { status: 'CONVERTED' })
+  );
+  await expectDeny(
+    'a sent quote cannot convert when its price sheet does not match',
+    updateDoc(doc(staff, 'erp_quotes', 'q-mismatch'), { status: 'CONVERTED' })
+  );
   const tcktAll = testEnv.authenticatedContext('tckt-all', {
     email: 'tckt.all@mig.com.vn',
     email_verified: true,
   }).firestore();
+  await expectDeny(
+    'finance cannot reject a MIG quote that has no pending price sheet',
+    updateDoc(doc(tcktAll, 'erp_quotes', 'q-no-sheet'), { status: 'REJECTED', updatedAt: '2026-12-02T03:00:00.000Z' })
+  );
+  await expectDeny(
+    'finance cannot reject a MIG quote whose price sheet is already approved',
+    updateDoc(doc(tcktAll, 'erp_quotes', 'q-low-issue'), { status: 'REJECTED', updatedAt: '2026-12-02T03:00:00.000Z' })
+  );
   await expectAllow(
     'finance with entity ALL can return a pending MIG quote',
     updateDoc(doc(tcktAll, 'erp_quotes', 'q-issue'), { status: 'REJECTED', updatedAt: '2026-12-02T03:00:00.000Z' })

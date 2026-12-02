@@ -4,7 +4,7 @@
  * Bước IV: hợp đồng do Ban TGĐ duyệt.
  *
  * File này chỉ để hiện hoặc ẩn nút. Quyết định thật nằm ở firestore.rules
- * (priceConfirmUpdateOk, priceFinanceRejectOk, priceDecisionOk, contractApprovalBoardOnly).
+ * (priceConfirmUpdateOk, nhánh TCKT trả phiếu trên erp_approvals, priceDecisionOk).
  * TCKT được trả tờ trình về Kinh doanh khi phiếu còn chờ. MVN/MSG không dùng nút trả này.
  */
 import type { ERPApprovalRequest, PriceFinanceConfirm } from '../types/erp';

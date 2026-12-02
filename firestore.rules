@@ -2085,12 +2085,13 @@ service cloud.firestore {
         sheet.get('kind', '') == 'PRICE_SHEET' &&
         sheet.get('status', '') == 'Đã phê duyệt' &&
         sheet.get('financeConfirm', null) != null &&
-        sheet.get('sourceType', '') == 'erp_quotes' &&
         sheet.get('sourceId', '') == docId &&
         sheet.get('entity', '') == 'MIG' &&
+        // Không so sourceType và marginPercent ở đây: nhánh cập nhật đã sát trần 1000 biểu thức
+        // sau khi thêm ngoại lệ báo giá cũ không tờ trình. Mã phiếu apr-quote-<id> và sourceId giữ nguồn.
+        // Biên lệch bị chặn sau khi đã phát hành (migSellingChanged).
         sheet.get('amountVnd', -1) == incoming().get('totalAmount', -2) &&
         sheet.get('costTotal', 0) == incoming().get('costTotal', 0) &&
-        sheet.get('marginPercent', 0) == incoming().get('marginPercent', 0) &&
         sheet.get('priceLines', []) == incoming().get('costLines', []) &&
         // Phiếu tạo trước khi có quoteItems vẫn phát hành được (chỉ khóa tổng và dòng vốn).
         // Phiếu mới bắt buộc có quoteItems lúc tạo; nếu có thì dòng hàng khách thấy phải khớp.
@@ -2101,6 +2102,19 @@ service cloud.firestore {
     function legacyApprovedSend(docId) {
       return incoming().get('status', '') == 'SENT' &&
         existing().get('status', '') == 'APPROVED' &&
+        !exists(/databases/$(database)/documents/erp_approvals/$('apr-quote-' + docId));
+    }
+
+    // Báo giá MIG đã gửi / đã duyệt / khách đã chấp thuận từ trước, không có apr-quote-<id>:
+    // vẫn chuyển hợp đồng hoặc đánh hết hạn nếu không đổi giá, giá vốn và dòng hàng.
+    // Không mở EXPIRED → SENT/APPROVED. Không áp khi đã có tờ trình (kể cả tờ trình lệch).
+    function legacyNoSheetClose(docId) {
+      let next = incoming().get('status', '');
+      let prev = existing().get('status', '');
+      return (next == 'CONVERTED' || next == 'EXPIRED') &&
+        (prev == 'SENT' || prev == 'ACCEPTED' || prev == 'APPROVED') &&
+        migQuoteData(existing()) &&
+        !migSellingChanged() &&
         !exists(/databases/$(database)/documents/erp_approvals/$('apr-quote-' + docId));
     }
 
@@ -2125,16 +2139,24 @@ service cloud.firestore {
       return !migQuoteData(incoming()) || !touchesIssued || next == prev || (prev == 'SENT' && next == 'ACCEPTED');
     }
 
-    // TCKT pháp nhân ALL không ghi được báo giá qua commercialQuoteContractWrite. Nhánh này chỉ
-    // cho trả báo giá MIG về REJECTED, không đổi tiền.
-    function quoteFinanceReturnOk() {
+    // TCKT pháp nhân ALL không ghi được báo giá qua commercialQuoteContractWrite.
+    // Chỉ trả báo giá MIG về REJECTED khi đang có tờ trình apr-quote-<id> còn chờ, không đổi tiền.
+    function quoteFinanceReturnOk(docId) {
       let next = incoming().get('status', '');
       let prev = existing().get('status', '');
-      let actor = next == 'REJECTED' ? subsystemActor() : {};
-      return next == 'REJECTED' &&
+      let returning = next == 'REJECTED' &&
         (prev == 'DRAFT' || prev == 'PENDING_APPROVAL' || prev == 'APPROVED') &&
         migQuoteData(existing()) &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+      let path = /databases/$(database)/documents/erp_approvals/$('apr-quote-' + docId);
+      let present = returning && exists(path);
+      let sheet = present ? get(path).data : {};
+      let actor = returning ? subsystemActor() : {};
+      return returning && present &&
+        sheet.get('kind', '') == 'PRICE_SHEET' &&
+        sheet.get('status', '') == 'Chờ phê duyệt' &&
+        sheet.get('sourceType', '') == 'erp_quotes' &&
+        sheet.get('sourceId', '') == docId &&
         subsystemActiveStaff(actor) &&
         actor.get('departmentCode', '') == 'PHONG_TAI_CHINH_KE_TOAN' &&
         (actor.get('entity', '') == 'ALL' || actor.get('entity', '') == existing().get('entity', 'MIG'));
@@ -2158,9 +2180,16 @@ service cloud.firestore {
         isValidNonNegNumber('subtotal') &&
         isValidNonNegNumber('taxAmount') &&
         isValidNonNegNumber('totalAmount') &&
-        ((commercialQuoteContractWrite(existing(), true, false) && !('signToken' in incoming()) && quoteIssueUpdateOk(docId)) ||
-         (isValidExternalPartyASignUpdate(docId) && incoming().totalAmount == existing().totalAmount && quoteExternalStatusOk()) ||
-         quoteFinanceReturnOk());
+        (
+          // Trước nhánh thương mại: báo giá cũ không tờ trình sang hợp đồng hoặc hết hạn.
+          // Điều kiện trạng thái đứng trước để lần gửi và ký Bên B không đọc tờ trình thêm.
+          ((incoming().get('status', '') == 'CONVERTED' || incoming().get('status', '') == 'EXPIRED') &&
+            legacyNoSheetClose(docId) && !('signToken' in incoming()) && signingActiveStaff())
+          ||
+          ((commercialQuoteContractWrite(existing(), true, false) && !('signToken' in incoming()) && quoteIssueUpdateOk(docId)) ||
+           (isValidExternalPartyASignUpdate(docId) && incoming().totalAmount == existing().totalAmount && quoteExternalStatusOk()) ||
+           quoteFinanceReturnOk(docId))
+        );
       allow delete: if subsystemCanonicalAdmin();
     }
 
