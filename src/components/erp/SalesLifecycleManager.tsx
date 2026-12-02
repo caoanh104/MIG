@@ -1086,6 +1086,13 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
     if (kd04EntitySeen.current === kd04CatalogEntity) return;
     kd04EntitySeen.current = kd04CatalogEntity;
     if (editingPolicyIdRef.current) return;
+    setPolServiceType('HARDWARE');
+    setPolUnit('Bộ');
+    setPolBillingCycle('ONE_TIME');
+    setPolBasePrice(0);
+    setPolCostPrice(0);
+    setPolMaxDiscount(0);
+    setPolWarrantyMonths(24);
     if (kd04Catalog.length === 0) {
       setIsCustomProductMode(true);
       setPolProductCode('');
