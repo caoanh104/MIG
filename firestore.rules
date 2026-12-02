@@ -2030,10 +2030,13 @@ service cloud.firestore {
       return migPriceHoldOk() && (!migNeedsIssueProof() || issuedSheetOk(docId) || legacyApprovedSend(docId));
     }
 
+    // Khách chỉ được bước vào trạng thái đã phát hành khi báo giá đã SENT và chuyển ACCEPTED.
+    // Trạng thái khác (ví dụ SIGNED trên chứng từ thử) giữ như cũ, không mở cửa SENT.
     function quoteExternalStatusOk() {
       let next = incoming().get('status', '');
       let prev = existing().get('status', '');
-      return !migQuoteData(incoming()) || next == prev || (prev == 'SENT' && next == 'ACCEPTED');
+      let enteringIssued = migIssuedStatus(next) && !migIssuedStatus(prev);
+      return !migQuoteData(incoming()) || !enteringIssued || (prev == 'SENT' && next == 'ACCEPTED');
     }
 
     // TCKT pháp nhân ALL không ghi được báo giá qua commercialQuoteContractWrite. Nhánh này chỉ
