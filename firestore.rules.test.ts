@@ -1294,6 +1294,26 @@ async function main() {
     await expectDeny(`portal cannot delete ${collectionName}`, deleteDoc(doc(customerA, collectionName, id)));
     await expectDeny(`staff cannot delete ${collectionName}`, deleteDoc(doc(staff, collectionName, id)));
   }
+  await expectAllow(
+    'sales staff corrects an existing b2b customer including a PM contact',
+    updateDoc(doc(staff, 'erp_customers', 'cus-new'), {
+      name: 'Khach da sua',
+      industry: 'Dien luc',
+      leadSource: 'Gioi thieu',
+      assignedTo: 'Tran Quoc Bao',
+      pointOfContact: 'PM',
+      pmContact: { fullName: 'Le Minh', email: 'pm@congty.vn' },
+      updatedBy: 'Nhan vien',
+    })
+  );
+  await expectDeny(
+    'sales staff cannot move a customer to another legal entity',
+    updateDoc(doc(staff, 'erp_customers', 'cus-new'), { entity: 'MVN' })
+  );
+  await expectDeny(
+    'portal customer cannot update a b2b customer profile',
+    updateDoc(doc(customerA, 'erp_customers', 'cus-new'), { name: 'Sua trai phep' })
+  );
   await expectAllow('admin can delete a customer record', deleteDoc(doc(claimAdmin, 'erp_customers', 'cus-new')));
   await expectDeny(
     'staff cannot publish a signing token for a quote that is not issued',
