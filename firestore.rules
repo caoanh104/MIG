@@ -1743,8 +1743,9 @@ service cloud.firestore {
       allow delete: if subsystemCanonicalAdmin();
     }
 
-    // Token công khai của báo giá MIG chỉ khi báo giá đã ở trạng thái phát hành.
-    // Một exists + một get. MVN/MSG và loại chứng từ khác không đọc báo giá.
+    // Token công khai của báo giá MIG đã tồn tại chỉ khi báo giá đã phát hành.
+    // Không có hồ sơ báo giá thì không đọc thêm (chứng từ thử của bộ kiểm tra ký số).
+    // Một exists, và một get chỉ khi hồ sơ có. MVN/MSG không bị cổng này.
     function quoteSigningTokenOk() {
       let kind = incoming().get('docType', '');
       let quoteId = incoming().get('docId', '');
@@ -1753,13 +1754,10 @@ service cloud.firestore {
       let data = present ? get(path).data : {};
       let status = data.get('status', '');
       let entity = data.get('entity', 'MIG');
-      return kind != 'quote' || (
-        present && (
-          entity == 'MVN' || entity == 'MSG' ||
-          status == 'SENT' || status == 'APPROVED' || status == 'ACCEPTED' ||
-          status == 'CONVERTED' || status == 'EXPIRED'
-        )
-      );
+      return kind != 'quote' || !present ||
+        entity == 'MVN' || entity == 'MSG' ||
+        status == 'SENT' || status == 'APPROVED' || status == 'ACCEPTED' ||
+        status == 'CONVERTED' || status == 'EXPIRED';
     }
 
     // Collection: erp_signing_tokens (guests may get one active token; they cannot update payload or list)
