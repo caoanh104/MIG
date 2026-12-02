@@ -45,6 +45,15 @@ export interface CustomerAssignmentLog {
   actorEmail?: string;
 }
 
+/** Đầu mối phía khách. Thiếu trường nghĩa là Người phụ trách. */
+export type CustomerPointOfContact = 'ASSIGNEE' | 'PM';
+
+/** Quản lý dự án (PM) phía khách: chỉ họ tên và email công ty. */
+export interface CustomerPmContact {
+  fullName: string;
+  email: string;
+}
+
 export interface ERPCustomer {
   id: string;
   code: string;
@@ -75,7 +84,12 @@ export interface ERPCustomer {
   assignmentHistory?: CustomerAssignmentLog[];
   convertedFromLeadId?: string;
   lastContactedAt?: string;
+  /** Đầu mối liên hệ. ASSIGNEE = người phụ trách nội bộ. PM = pmContact. */
+  pointOfContact?: CustomerPointOfContact;
+  /** null khi người dùng bỏ đầu mối PM (merge Firestore không xóa trường nếu bỏ key). */
+  pmContact?: CustomerPmContact | null;
   updatedAt: string;
+  updatedBy?: string;
 }
 
 export type LeadStage =
