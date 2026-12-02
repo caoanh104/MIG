@@ -1159,6 +1159,8 @@ export interface ERPApprovalRequest {
   milestones?: PlanMilestone[];
   /** Tờ trình giá: Phòng Tài chính - Kế toán xác nhận giá bán trước khi Ban TGĐ duyệt (lưu đồ V10.03). */
   financeConfirm?: PriceFinanceConfirm | null;
+  /** Dòng hàng khách thấy, khóa cùng phiếu giá khi phát hành báo giá. */
+  quoteItems?: QuoteLineItem[];
   updatedAt: string;
 }
 

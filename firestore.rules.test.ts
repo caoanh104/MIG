@@ -1304,6 +1304,36 @@ async function main() {
       status: 'ACTIVE',
     })
   );
+  await expectDeny(
+    'staff cannot publish a quote token when the quote document is missing',
+    setDoc(doc(staff, 'erp_signing_tokens', 'st_staff_token_missing'), {
+      id: 'st_staff_token_missing',
+      docId: 'q-does-not-exist',
+      docType: 'quote',
+      status: 'ACTIVE',
+      payload: { totalAmount: 999, items: [{ id: 'x', description: 'Gia ao', quantity: 1, unitPrice: 999 }] },
+    })
+  );
+  await expectDeny(
+    'staff cannot hide an unissued quote behind another document type',
+    setDoc(doc(staff, 'erp_signing_tokens', 'st_staff_token_mask'), {
+      id: 'st_staff_token_mask',
+      docId: 'q-new',
+      docType: 'contract',
+      status: 'ACTIVE',
+      payload: { totalAmount: 999, items: [] },
+    })
+  );
+  await expectDeny(
+    'staff cannot publish a token whose price differs from the issued quote',
+    setDoc(doc(staff, 'erp_signing_tokens', 'st_staff_token_drift'), {
+      id: 'st_staff_token_drift',
+      docId: 'q-1',
+      docType: 'quote',
+      status: 'ACTIVE',
+      payload: { totalAmount: 1, customerName: 'Gia ao' },
+    })
+  );
 
   await expectDeny(
     'sales cannot create a finance ledger',
@@ -2184,6 +2214,7 @@ async function main() {
     taxAmount: 0,
     totalAmount: total,
     items: [{ id: '1', description: 'Hang', quantity: 1, unitPrice: total, amount: total }],
+    costLines: [{ id: '1', description: 'Hang', quantity: 1, costUnit: 10, sellUnit: total }],
     costTotal: 10,
     marginPercent: 1,
   });
@@ -2208,7 +2239,8 @@ async function main() {
     orderType: 'NGHIEN_CUU_PHAT_TRIEN',
     routeTo: route,
     dueAt: '2026-12-08T00:00:00.000Z',
-    priceLines: [{ id: '1', description: 'RD', quantity: 1, costUnit: 10, sellUnit: total }],
+    priceLines: [{ id: '1', description: 'Hang', quantity: 1, costUnit: 10, sellUnit: total }],
+    quoteItems: [{ id: '1', description: 'Hang', quantity: 1, unitPrice: total, amount: total }],
     financeConfirm: null,
   });
   await expectAllow(
@@ -2281,6 +2313,20 @@ async function main() {
   await expectDeny(
     'sales cannot send a different total than the approved sheet',
     updateDoc(doc(staff, 'erp_quotes', 'q-issue'), { status: 'SENT', totalAmount: 1 })
+  );
+  await expectDeny(
+    'sales cannot send a quote whose line items differ from the approved sheet',
+    updateDoc(doc(staff, 'erp_quotes', 'q-issue'), {
+      status: 'SENT',
+      items: [{ id: '9', description: 'Hang khac', quantity: 1, unitPrice: 200000000, amount: 200000000 }],
+    })
+  );
+  await expectDeny(
+    'sales cannot send a quote whose cost lines differ from the approved sheet',
+    updateDoc(doc(staff, 'erp_quotes', 'q-issue'), {
+      status: 'SENT',
+      costLines: [{ id: '9', description: 'Von khac', quantity: 1, costUnit: 10, sellUnit: 200000000 }],
+    })
   );
   await expectAllow(
     'sales marks the quote sent after finance and the board',

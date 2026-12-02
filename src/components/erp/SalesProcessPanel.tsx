@@ -421,6 +421,7 @@ export function ApprovalSalesBody({ item }: { item: ERPApprovalRequest }) {
                     orderType: item.orderType,
                     brief,
                     priceLines: item.kind === 'PRICE_SHEET' ? lines : item.priceLines,
+                    quoteItems: item.kind === 'PRICE_SHEET' ? (revised?.items ?? item.quoteItems) : item.quoteItems,
                     milestones: item.kind === 'EXECUTION_PLAN' ? milestones : item.milestones,
                     title: item.title
                   },
@@ -833,6 +834,7 @@ export function OpportunityQuoteButton({
                     thresholdVnd: settings.amountThresholdVnd,
                     slaWorkingDays: settings.slaWorkingDays,
                     priceLines: lines,
+                    quoteItems: quote.items,
                     brief: gate.bypass ? 'Bỏ qua cổng nhận đơn vì sản phẩm cũ dưới ngưỡng.' : undefined
                   })
                 );

@@ -4,6 +4,7 @@ import type {
   OrderType,
   PlanMilestone,
   PriceCostLine,
+  QuoteLineItem,
   SalesApprovalKind,
   SalesApprovalRoute,
   SalesApprovalSettings
@@ -224,6 +225,7 @@ export function buildSalesApproval(params: {
   slaWorkingDays: number;
   brief?: string;
   priceLines?: PriceCostLine[];
+  quoteItems?: QuoteLineItem[];
   milestones?: PlanMilestone[];
   reworkCount?: number;
   now?: Date;
@@ -251,6 +253,7 @@ export function buildSalesApproval(params: {
     reworkCount: params.reworkCount ?? 0,
     brief: params.brief?.trim() || undefined,
     priceLines: params.priceLines,
+    quoteItems: params.quoteItems,
     marginPercent: totals?.marginPercent,
     costTotal: totals ? Math.round(totals.costTotal) : undefined,
     sellingTotal: totals?.sellingTotal,

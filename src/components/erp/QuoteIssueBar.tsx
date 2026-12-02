@@ -271,7 +271,7 @@ export function QuoteIssueBar({
                 void run(async () => {
                   await upsertQuote(revised);
                   const nextSheet = sheet
-                    ? reopenPriceSheet(sheet, filled, revised.totalAmount, settings)
+                    ? reopenPriceSheet(sheet, filled, revised.totalAmount, settings, new Date(), revised.items as ERPQuote['items'])
                     : buildSalesApproval({
                         id: `apr-quote-${quote.id}`,
                         title: `Tờ trình giá ${quote.code} — ${quote.customerName}`,
@@ -288,7 +288,8 @@ export function QuoteIssueBar({
                         orderType: quote.orderType,
                         thresholdVnd: settings.amountThresholdVnd,
                         slaWorkingDays: settings.slaWorkingDays,
-                        priceLines: filled
+                        priceLines: filled,
+                        quoteItems: revised.items as ERPQuote['items']
                       });
                   await upsertApproval(nextSheet);
                   setEditing(false);

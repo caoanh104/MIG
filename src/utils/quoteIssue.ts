@@ -134,6 +134,13 @@ export function priceRevisionMessage(quote: { status?: string }): string {
   return '';
 }
 
+/** Token ký và link gửi khách chỉ khi báo giá đã ở trạng thái phát hành. */
+export function quoteMayPublish(quote: { entity?: string | null; status?: string }): boolean {
+  if (!quoteUsesMigPriceGate(quote)) return true;
+  return quote.status === 'SENT' || quote.status === 'APPROVED' || quote.status === 'ACCEPTED' ||
+    quote.status === 'CONVERTED' || quote.status === 'EXPIRED';
+}
+
 export function canMarkQuoteSent(step: QuoteIssueStep, status?: string): boolean {
   if (status === 'SENT' || status === 'ACCEPTED' || status === 'CONVERTED' || status === 'EXPIRED') return false;
   return step === 'READY' || step === 'GRANDFATHERED';
@@ -200,7 +207,8 @@ export function reopenPriceSheet(
   lines: PriceCostLine[],
   totalAmount: number,
   settings: { amountThresholdVnd: number; slaWorkingDays: number },
-  now: Date = new Date()
+  now: Date = new Date(),
+  quoteItems?: ERPQuote['items']
 ): ERPApprovalRequest {
   return resubmitSalesApproval(
     sheet,
@@ -208,6 +216,7 @@ export function reopenPriceSheet(
       amountVnd: totalAmount,
       orderType: sheet.orderType,
       priceLines: lines,
+      quoteItems,
       brief: sheet.brief,
       title: sheet.title
     },

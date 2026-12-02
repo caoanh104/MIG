@@ -4,7 +4,7 @@ import { flushSync } from 'react-dom';
 import { doc, getDoc, setDoc, updateDoc, writeBatch } from 'firebase/firestore';
 import { canConfirmCash, canDecideApprovalItem, canEditSalesThreshold, canReadAllCommissions, canReadPayroll, listEntityScope, approvalListEquals, auditLogListEquals, loginLogListEquals } from '../utils/dutyRoles';
 import { isSalesProcessKind } from '../utils/salesProcess';
-import { customerReleaseBlock } from '../utils/quoteIssue';
+import { quoteMayPublish } from '../utils/quoteIssue';
 import { bomLineIssues } from '../utils/projectBom';
 import { appendHistory } from '../utils/qualityLifecycle';
 import {
@@ -1349,7 +1349,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     delete firestoreDoc.signToken;
 
     await saveErpDocument('erp_quotes', firestoreDoc);
-    if (!customerReleaseBlock(withToken, approvals)) {
+    if (quoteMayPublish(withToken)) {
       await saveSigningCapabilityToken({
         token,
         docId: withToken.id,
@@ -2482,7 +2482,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (type === 'quote') {
         const q = quotes.find((x) => x.id === docId || x.code === docId);
         resolvedToken = q?.signToken || (q ? getOrGenerateDocToken(q.id) : undefined);
-        if (q && resolvedToken) {
+        if (q && resolvedToken && quoteMayPublish(q)) {
           saveSigningCapabilityToken({
             token: resolvedToken,
             docId: q.id,
@@ -2550,7 +2550,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (type === 'quote') {
       const q = quotes.find((x) => x.id === docId || x.code === docId);
       token = q?.signToken || (q ? getOrGenerateDocToken(q.id) : '');
-      if (q && token && !customerReleaseBlock(q, approvals)) {
+      if (q && token && quoteMayPublish(q)) {
         saveSigningCapabilityToken({
           token,
           docId: q.id,

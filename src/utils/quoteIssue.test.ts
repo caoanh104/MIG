@@ -10,6 +10,7 @@ import {
   pricesMatchSheet,
   quoteIssueLabel,
   quoteIssueStep,
+  quoteMayPublish,
   priceRevisionMessage,
   quoteUsesMigPriceGate,
   reopenPriceSheet,
@@ -102,6 +103,9 @@ assert.equal(
 );
 assert.equal(customerReleaseBlock({ id: 'm', entity: 'MVN', status: 'DRAFT' }, []), '');
 assert.equal(customerReleaseBlock({ ...mig, status: 'SENT' }, []), '');
+assert.equal(quoteMayPublish({ entity: 'MIG', status: 'PENDING_APPROVAL' }), false);
+assert.equal(quoteMayPublish({ entity: 'MIG', status: 'SENT' }), true);
+assert.equal(quoteMayPublish({ entity: 'MVN', status: 'DRAFT' }), true);
 assert.equal(canMarkQuoteSent('READY', 'PENDING_APPROVAL'), true);
 assert.equal(canMarkQuoteSent('WAIT_BGD', 'PENDING_APPROVAL'), false);
 assert.equal(canMarkQuoteSent('GRANDFATHERED', 'SENT'), false);
@@ -161,13 +165,15 @@ const reopened = reopenPriceSheet(
   lines,
   220,
   { amountThresholdVnd: threshold, slaWorkingDays: 2 },
-  new Date('2026-12-02T00:00:00.000Z')
+  new Date('2026-12-02T00:00:00.000Z'),
+  [{ id: 'a', itemCode: 'CU', description: 'Bo mạch', quantity: 2, unitPrice: 100, amount: 200, category: 'Thiết bị phần cứng', unit: 'Bộ', warrantyMonths: 24 }]
 );
 assert.equal(reopened.status, 'Chờ phê duyệt');
 assert.equal(reopened.financeConfirm, null);
 assert.equal(reopened.reworkCount, 2);
 assert.equal(reopened.amountVnd, 220);
 assert.equal(reopened.routeTo, 'TRUONG_PHONG_KD');
+assert.equal(reopened.quoteItems?.[0]?.description, 'Bo mạch');
 assert.equal(pricesMatchSheet(reopened, { totalAmount: 220 }), true);
 assert.equal(pricesMatchSheet({ amountVnd: 111 }, { totalAmount: 110.6 }), false);
 const fractional = sellingTotals([{ id: 'a', description: 'Lẻ', quantity: 3, costUnit: 1, sellUnit: 10.4 }], 10);

@@ -1332,6 +1332,7 @@ service cloud.firestore {
     // Người duyệt không sửa xác nhận của Kế toán; tờ trình giá chưa có xác nhận thì không duyệt được (từ chối vẫn được).
     function priceDecisionOk() {
       // Người duyệt không đổi số tiền, giá vốn, giá bán, dòng giá: duyệt đúng tờ trình Kế toán đã xác nhận.
+      // Không so thêm quoteItems ở đây: nhánh duyệt đã sát trần 1000 biểu thức. Ảnh dòng hàng bị khóa lúc phát hành báo giá.
       return incoming().get('amountVnd', 0) == existing().get('amountVnd', 0) &&
         incoming().get('sellingTotal', 0) == existing().get('sellingTotal', 0) &&
         incoming().get('costTotal', 0) == existing().get('costTotal', 0) &&
@@ -1743,21 +1744,26 @@ service cloud.firestore {
       allow delete: if subsystemCanonicalAdmin();
     }
 
-    // Token công khai của báo giá MIG đã tồn tại chỉ khi báo giá đã phát hành.
-    // Không có hồ sơ báo giá thì không đọc thêm (chứng từ thử của bộ kiểm tra ký số).
-    // Một exists, và một get chỉ khi hồ sơ có. MVN/MSG không bị cổng này.
+    // Token docType quote phải trỏ tới báo giá đã có. Mọi token có docId trùng báo giá MIG
+    // chưa phát hành đều bị chặn, kể cả khi đổi docType. Payload không được lệch tổng và dòng hàng.
     function quoteSigningTokenOk() {
       let kind = incoming().get('docType', '');
       let quoteId = incoming().get('docId', '');
       let path = /databases/$(database)/documents/erp_quotes/$(quoteId);
-      let present = kind == 'quote' && quoteId is string && quoteId.size() > 0 && quoteId.size() <= 128 && exists(path);
+      let idOk = quoteId is string && quoteId.size() > 0 && quoteId.size() <= 128;
+      let present = idOk && exists(path);
       let data = present ? get(path).data : {};
       let status = data.get('status', '');
       let entity = data.get('entity', 'MIG');
-      return kind != 'quote' || !present ||
-        entity == 'MVN' || entity == 'MSG' ||
+      let issued = entity == 'MVN' || entity == 'MSG' ||
         status == 'SENT' || status == 'APPROVED' || status == 'ACCEPTED' ||
         status == 'CONVERTED' || status == 'EXPIRED';
+      let payload = incoming().get('payload', {});
+      let payloadOk = !(payload is map) || (
+        (!payload.keys().hasAny(['totalAmount']) || payload.get('totalAmount', -1) == data.get('totalAmount', -2)) &&
+        (!payload.keys().hasAny(['items']) || payload.get('items', []) == data.get('items', []))
+      );
+      return (kind != 'quote' || present) && (!present || (issued && payloadOk));
     }
 
     // Collection: erp_signing_tokens (guests may get one active token; they cannot update payload or list)
@@ -1979,8 +1985,8 @@ service cloud.firestore {
     }
 
     // SENT, APPROVED, ACCEPTED, CONVERTED, EXPIRED đều là trạng thái đã phát hành.
-    // Chứng từ khớp tổng tiền (amountVnd), không băm từng dòng: rules không băm được list trong ngân sách
-    // biểu thức. Sau khi đã phát hành, migSellingChanged khóa items, giá vốn và biên nên dòng không lệch tổng.
+    // Lần chuyển sang trạng thái đó phải khớp amountVnd, giá vốn, biên, costLines với priceLines,
+    // và items với quoteItems nếu phiếu đã lưu ảnh dòng hàng. Phiếu cũ không có quoteItems vẫn chỉ khóa tổng.
     function migIssuedStatus(status) {
       return status == 'SENT' || status == 'APPROVED' || status == 'ACCEPTED' || status == 'CONVERTED' || status == 'EXPIRED';
     }
@@ -2029,7 +2035,9 @@ service cloud.firestore {
         sheet.get('entity', '') == 'MIG' &&
         sheet.get('amountVnd', -1) == incoming().get('totalAmount', -2) &&
         sheet.get('costTotal', 0) == incoming().get('costTotal', 0) &&
-        sheet.get('marginPercent', 0) == incoming().get('marginPercent', 0);
+        sheet.get('marginPercent', 0) == incoming().get('marginPercent', 0) &&
+        sheet.get('priceLines', []) == incoming().get('costLines', []) &&
+        (!('quoteItems' in sheet) || sheet.get('quoteItems', []) == incoming().get('items', []));
     }
 
     function legacyApprovedSend(docId) {

@@ -9,7 +9,7 @@ import { auth } from '../../lib/firebase';
 import { buildSalesApproval, priceSheetTotals, quotationGate, resolveSalesSettings } from '../../utils/salesProcess';
 import { OrderTypeBadge } from './SalesProcessPanel';
 import { QuoteIssueBar } from './QuoteIssueBar';
-import { customerReleaseBlock, sellingTotals } from '../../utils/quoteIssue';
+import { customerReleaseBlock, quoteMayPublish, sellingTotals } from '../../utils/quoteIssue';
 import { useProductionCosts } from '../../hooks/useProductionCosts';
 import { productionCostGate, quoteCostIssue } from '../../utils/productionCost';
 import { buildApprovalRequest } from '../../utils/approvals';
@@ -148,6 +148,10 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
   ) => {
     if (type === 'quote') {
       const quote = quotes.find((item) => item.id === docId);
+      if (quote && !quoteMayPublish(quote)) {
+        onShowToast('Gửi báo giá cho khách trước khi sao chép link ký.', 'error');
+        return;
+      }
       if (quote && releaseBlocked(quote)) return;
     }
     const url = getPublicSigningUrl(type, docId);
@@ -327,7 +331,8 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
         orderType: newQuote.orderType,
         thresholdVnd: settings.amountThresholdVnd,
         slaWorkingDays: settings.slaWorkingDays,
-        priceLines: costLines
+        priceLines: costLines,
+        quoteItems: items
       })
     );
     setIsNewQuoteOpen(false);

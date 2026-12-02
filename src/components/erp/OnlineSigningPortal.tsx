@@ -51,7 +51,7 @@ import {
   SigningDocumentType,
   DigitalSignatureInfo,
 } from '../../types/erp';
-import { customerReleaseBlock } from '../../utils/quoteIssue';
+import { customerReleaseBlock, quoteMayPublish } from '../../utils/quoteIssue';
 
 interface OnlineSigningPortalProps {
   docType: SigningDocumentType;
@@ -671,7 +671,11 @@ export const OnlineSigningPortal: React.FC<OnlineSigningPortalProps> = ({
 
   const publicUrl = getPublicSigningUrl(docType, rootDoc.id, subId);
 
-  const quoteReleaseBlock = isQuoteDoc && quote ? customerReleaseBlock(quote, erp.approvals || []) : '';
+  const quoteReleaseBlock = isQuoteDoc && quote
+    ? (!quoteMayPublish(quote)
+      ? 'Gửi báo giá cho khách trước khi in, xuất Word hoặc sao chép link ký.'
+      : customerReleaseBlock(quote, erp.approvals || []))
+    : '';
   const blockQuoteRelease = () => {
     if (!quoteReleaseBlock) return false;
     if (onShowToast) onShowToast(quoteReleaseBlock, 'error');
