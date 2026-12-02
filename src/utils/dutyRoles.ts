@@ -101,6 +101,32 @@ export function listEntityScope(user: DutyUser | null | undefined): 'MIG' | 'MVN
   return 'MIG';
 }
 
+/**
+ * Pháp nhân khóa trên header. null khi chưa đăng nhập, hoặc khi được chọn mọi pháp nhân
+ * (quản trị, Ban TGĐ, hồ sơ entity ALL). Nhân sự một pháp nhân — kể cả kế toán có hồ sơ
+ * MIG/MVN/MSG — trả về đúng pháp nhân đó. Không dùng listEntityScope(null): hàm đó trả MIG
+ * để truy vấn an toàn khi chưa có người dùng, không phải để đổi bộ chọn.
+ */
+export function pinnedOperatingEntity(user: DutyUser | null | undefined): 'MIG' | 'MVN' | 'MSG' | null {
+  if (!user) return null;
+  return listEntityScope(user);
+}
+
+/**
+ * Pháp nhân ghi lên bản ghi mới.
+ * Nhân sự bị khóa một pháp nhân luôn ghi pháp nhân hồ sơ, dù header đang ALL hay pháp nhân khác.
+ * Người được chọn mọi pháp nhân: ALL ghi MIG, còn lại ghi pháp nhân đang chọn.
+ */
+export function recordEntityFor(
+  user: DutyUser | null | undefined,
+  selectedEntity: string | null | undefined
+): 'MIG' | 'MVN' | 'MSG' {
+  const scope = listEntityScope(user);
+  if (scope) return scope;
+  if (selectedEntity === 'MIG' || selectedEntity === 'MVN' || selectedEntity === 'MSG') return selectedEntity;
+  return 'MIG';
+}
+
 function entityListFilter(user: DutyUser | null | undefined): EntityListFilter[] {
   const scope = listEntityScope(user);
   return scope ? [{ field: 'entity', value: scope }] : [];

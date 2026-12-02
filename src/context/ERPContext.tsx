@@ -1,5 +1,6 @@
 import { onIdTokenChanged } from 'firebase/auth';
 import React, { createContext, useContext, useEffect, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { doc, getDoc, setDoc, updateDoc, writeBatch } from 'firebase/firestore';
 import { canConfirmCash, canDecideApprovalItem, canEditSalesThreshold, canReadAllCommissions, canReadPayroll, listEntityScope, approvalListEquals, auditLogListEquals, loginLogListEquals } from '../utils/dutyRoles';
 import { isSalesProcessKind } from '../utils/salesProcess';
@@ -1292,11 +1293,27 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ...customer,
       viewerEmails: viewerEmailsForCustomer(customer)
     };
-    setCustomers((prev) => {
-      const exists = prev.some((c) => c.id === withPortal.id);
-      return exists ? prev.map((c) => (c.id === withPortal.id ? withPortal : c)) : [withPortal, ...prev];
+    let replaced: ERPCustomer | undefined;
+    flushSync(() => {
+      setCustomers((prev) => {
+        replaced = prev.find((item) => item.id === withPortal.id);
+        return replaced
+          ? prev.map((item) => (item.id === withPortal.id ? withPortal : item))
+          : [withPortal, ...prev];
+      });
     });
-    await saveErpDocument('erp_customers', withPortal);
+    try {
+      await saveErpDocument('erp_customers', withPortal);
+    } catch (error) {
+      const confirmed = replaced;
+      setCustomers((prev) => {
+        const current = prev.find((item) => item.id === withPortal.id);
+        if (!confirmed) return prev.filter((item) => item.id !== withPortal.id);
+        if (!current || (current !== withPortal && current.updatedAt !== withPortal.updatedAt)) return prev;
+        return prev.map((item) => (item.id === withPortal.id ? confirmed : item));
+      });
+      throw error;
+    }
   };
 
   const upsertLead = async (lead: ERPLead) => {
