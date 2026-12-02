@@ -1375,6 +1375,16 @@ async function main() {
     })
   );
   await expectDeny(
+    'staff cannot publish quote lines in a token with no document type',
+    setDoc(doc(staff, 'erp_signing_tokens', 'st_staff_token_notype'), {
+      id: 'st_staff_token_notype',
+      docId: 'q-not-a-real-quote',
+      docType: '',
+      status: 'ACTIVE',
+      payload: { items: [{ id: '1', description: 'Hang', quantity: 1 }], subtotal: 9, customerName: 'Ao' },
+    })
+  );
+  await expectDeny(
     'staff cannot publish an unapproved price as a token for a missing quote',
     setDoc(doc(staff, 'erp_signing_tokens', 'st_staff_token_mask2'), {
       id: 'st_staff_token_mask2',

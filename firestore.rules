@@ -1744,6 +1744,18 @@ service cloud.firestore {
       allow delete: if subsystemCanonicalAdmin();
     }
 
+    // Báo giá, docType trống, hoặc payload có giá/dòng hàng mà không phải chứng từ khác
+    // (hợp đồng, nghiệm thu, thanh toán, thanh lý, tài sản) đều phải trỏ tới báo giá đã phát hành.
+    function quotePayloadNeedsIssuedQuote(kind, payload) {
+      return kind == 'quote' || kind == '' ||
+        (payload is map && (
+          payload.keys().hasAny(['totalAmount']) ||
+          (!(kind == 'contract' || kind == 'acceptance' || kind == 'handover' ||
+             kind == 'paymentRequest' || kind == 'liquidation' || kind == 'asset') &&
+            payload.keys().hasAny(['items', 'subtotal']))
+        ));
+    }
+
     // Token docType quote phải trỏ tới báo giá đã có. Mọi token có docId trùng báo giá MIG
     // chưa phát hành đều bị chặn, kể cả khi đổi docType. Payload không được lệch tổng và dòng hàng.
     function quoteSigningTokenOk() {
@@ -1751,7 +1763,8 @@ service cloud.firestore {
       let payload = incoming().get('payload', {});
       let quoteId = incoming().get('docId', '');
       let path = /databases/$(database)/documents/erp_quotes/$(quoteId);
-      let present = (kind == 'quote' || (payload is map && payload.keys().hasAny(['totalAmount']))) &&
+      let look = quotePayloadNeedsIssuedQuote(kind, payload);
+      let present = look &&
         quoteId is string && quoteId.size() > 0 && quoteId.size() <= 128 && exists(path);
       let data = present ? get(path).data : {};
       let issued = data.get('entity', 'MIG') == 'MVN' || data.get('entity', 'MIG') == 'MSG' ||
@@ -1766,8 +1779,7 @@ service cloud.firestore {
         (!payload.keys().hasAny(['subtotal']) || payload.get('subtotal', -1) == data.get('subtotal', -2)) &&
         (!payload.keys().hasAny(['paymentTerms']) || payload.get('paymentTerms', '') == data.get('paymentTerms', ''))
       );
-      return !(kind == 'quote' || (payload is map && payload.keys().hasAny(['totalAmount']))) ||
-        (present && issued && payloadOk);
+      return !look || (present && issued && payloadOk);
     }
 
     // Collection: erp_signing_tokens (guests may get one active token; they cannot update payload or list)
@@ -1778,7 +1790,8 @@ service cloud.firestore {
       let payload = resource.data.get('payload', {});
       let quoteId = resource.data.get('docId', '');
       let path = /databases/$(database)/documents/erp_quotes/$(quoteId);
-      let present = (kind == 'quote' || (payload is map && payload.keys().hasAny(['totalAmount']))) &&
+      let look = quotePayloadNeedsIssuedQuote(kind, payload);
+      let present = look &&
         quoteId is string && quoteId.size() > 0 && quoteId.size() <= 128 && exists(path);
       let data = present ? get(path).data : {};
       let issued = data.get('entity', 'MIG') == 'MVN' || data.get('entity', 'MIG') == 'MSG' ||
@@ -1793,8 +1806,7 @@ service cloud.firestore {
         (!payload.keys().hasAny(['subtotal']) || payload.get('subtotal', -1) == data.get('subtotal', -2)) &&
         (!payload.keys().hasAny(['paymentTerms']) || payload.get('paymentTerms', '') == data.get('paymentTerms', ''))
       );
-      return !(kind == 'quote' || (payload is map && payload.keys().hasAny(['totalAmount']))) ||
-        (present && issued && payloadOk);
+      return !look || (present && issued && payloadOk);
     }
 
     match /erp_signing_tokens/{tokenId} {
