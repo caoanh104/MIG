@@ -1,5 +1,5 @@
-import React, { useMemo, useState } from 'react';
-import { auth } from '../../lib/firebase';
+import React, { useEffect, useMemo, useState } from 'react';
+import { auth, commitErpWrites } from '../../lib/firebase';
 import { useERP } from '../../context/ERPContext';
 import { Modal } from '../common/Modal';
 import type { ERPApprovalRequest, ERPContract, ERPLead, OrderType, PlanMilestone, PriceCostLine } from '../../types/erp';
@@ -7,13 +7,17 @@ import type { LegalEntityId } from '../../types/mig';
 import { canDecideSalesProcess, canEditSalesThreshold } from '../../utils/dutyRoles';
 import { shouldAdvanceLeadStage } from '../../utils/pipeline';
 import {
-  FEASIBILITY_LABELS,
   ORDER_TYPE_LABELS,
   PLAN_STATUS_LABELS,
   ROUTE_LABELS,
   buildExecutionPlan,
   buildSalesApproval,
+  canFileFeasibility,
   contractReadyForPlan,
+  displayedFeasibilityApproval,
+  feasibilityRoute,
+  feasibilityRouteLabel,
+  feasibilityStatusLabel,
   formatDueVi,
   isApprovalOverdue,
   isSalesProcessKind,
@@ -28,7 +32,8 @@ import {
   salesSettingsDocId
 } from '../../utils/salesProcess';
 import { useProductionCosts } from '../../hooks/useProductionCosts';
-import { productionCostGate } from '../../utils/productionCost';
+import { feasibilityApprovalIdOf, gateApprovalFromRead, readFeasibilityApproval, watchFeasibilityApproval } from '../../utils/feasibilityTicket';
+import { productionCostFor, productionCostGate } from '../../utils/productionCost';
 import { buildPriceConfirm, canConfirmPrice, priceConfirmIssue } from '../../utils/priceConfirm';
 
 function legalEntityOf(value: string | undefined): 'MIG' | 'MVN' | 'MSG' {
@@ -102,9 +107,11 @@ export function SalesThresholdBar({ entity }: { entity: LegalEntityId }) {
         <div className="font-bold text-slate-800">Ngưỡng duyệt {target}</div>
         <p className="text-[11px] text-slate-500">
           {resolved.amountThresholdVnd <= 0
-            ? 'Ngưỡng 0 đ: mọi phiếu duyệt dự án, giá bán và kế hoạch đều lên Ban Tổng Giám đốc (theo lưu đồ đơn hàng).'
-            : `Dưới ${money(resolved.amountThresholdVnd)}: Trưởng phòng KD. Từ ngưỡng trở lên: Ban Tổng Giám đốc. Mọi loại đơn.`}
-          Hạn xử lý {resolved.slaWorkingDays} ngày làm việc.
+            ? 'Ngưỡng 0 đ: mọi phiếu duyệt nhận làm đơn, giá bán và kế hoạch đều lên Ban Tổng Giám đốc.'
+            : target === 'MVN'
+              ? `Duyệt nhận làm đơn: dưới ${money(resolved.amountThresholdVnd)} trình Trưởng phòng KH-SX-KD, từ ngưỡng trở lên Ban Tổng Giám đốc. Tờ trình giá và kế hoạch: dưới ngưỡng trình Trưởng phòng KD, từ ngưỡng trở lên Ban Tổng Giám đốc.`
+              : `Duyệt nhận làm đơn: ${target} không có Trưởng phòng KD nên trình Ban Tổng Giám đốc. Tờ trình giá và kế hoạch: dưới ${money(resolved.amountThresholdVnd)} trình Trưởng phòng KD, từ ngưỡng trở lên Ban Tổng Giám đốc.`}
+          {' '}Hạn xử lý {resolved.slaWorkingDays} ngày làm việc.
           {saved ? '' : ' Đang dùng mức mặc định.'}
         </p>
       </div>
@@ -303,12 +310,15 @@ export function ApprovalSalesBody({ item }: { item: ERPApprovalRequest }) {
               : planTitleForEntity(item.entity)}
         </span>
         {item.routeTo && (
-          <span className="rounded bg-slate-100 px-1.5 py-0.5 font-semibold">{ROUTE_LABELS[item.routeTo]}</span>
+          <span className="rounded bg-slate-100 px-1.5 py-0.5 font-semibold">
+            {item.kind === 'FEASIBILITY' ? feasibilityRouteLabel(item.routeTo, item.entity) : ROUTE_LABELS[item.routeTo]}
+          </span>
         )}
         <OverdueBadge item={item} />
         {item.dueAt && <span>Hạn: {formatDueVi(item.dueAt)}</span>}
         {item.orderType && <span>• {orderTypeLabel(item.orderType)}</span>}
       </div>
+      {item.kind === 'FEASIBILITY' && <FeasibilityTechReference sourceId={item.sourceId} />}
       {item.brief && <p className="text-slate-700">{item.brief}</p>}
       {totals && (
         <p className="font-semibold text-slate-800">
@@ -482,6 +492,19 @@ function MilestoneEditor({
   );
 }
 
+function FeasibilityTechReference({ sourceId }: { sourceId?: string }) {
+  const { currentUser } = useERP();
+  const tech = productionCostFor(sourceId || '', useProductionCosts(currentUser), 'CONG_NGHE');
+  if (!sourceId || !tech) return null;
+  return (
+    <p className="text-slate-600">
+      Tham chiếu phân hệ 06 (không bắt buộc): {tech.feasible === false ? 'Không khả thi' : 'Khả thi'}
+      {typeof tech.costVnd === 'number' && tech.costVnd > 0 ? ` · chi phí đầu vào ${money(tech.costVnd)}` : ''}
+      {tech.costNote ? ` · ${tech.costNote}` : ''}
+    </p>
+  );
+}
+
 export function FeasibilityActions({
   lead,
   onToast
@@ -489,23 +512,56 @@ export function FeasibilityActions({
   lead: ERPLead;
   onToast: (message: string, type?: 'success' | 'info' | 'error') => void;
 }) {
-  const { currentUser, approvals, salesSettings, upsertApproval, upsertLead, decideApproval } = useERP();
+  const { currentUser, salesSettings, decideApproval } = useERP();
   const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
   const [brief, setBrief] = useState('');
   const [amount, setAmount] = useState(lead.estimatedValue || 0);
   const [orderType, setOrderType] = useState<OrderType | ''>(lead.orderType || '');
+  const [pendingSubmit, setPendingSubmit] = useState<{ leadId: string; approval: ERPApprovalRequest } | null>(null);
+  const pendingSubmitRef = React.useRef(pendingSubmit);
+  pendingSubmitRef.current = pendingSubmit;
   const settings = resolveSalesSettings(salesSettings, lead.entity);
-  const approval = approvals.find((item) => item.id === (lead.feasibilityApprovalId || `apr-feas-${lead.id}`));
-  const route = routeForAmount(amount || 0, orderType || undefined, settings.amountThresholdVnd);
+  const approvalId = feasibilityApprovalIdOf(lead);
+  const pending = pendingSubmit?.leadId === lead.id ? pendingSubmit.approval : null;
+  const [live, setLive] = useState<{ leadId: string; approval: ERPApprovalRequest | null } | undefined>(undefined);
+  const submitted = lead.feasibilityStatus === 'PENDING' || lead.feasibilityStatus === 'REJECTED' || Boolean(lead.feasibilityApprovalId);
+  const watching = submitted || Boolean(pending);
+  const sawLiveDoc = React.useRef(false);
+  useEffect(() => {
+    if (!watching) return;
+    return watchFeasibilityApproval(approvalId, (read) => {
+      const gateApproval = gateApprovalFromRead(read);
+      if (gateApproval && typeof gateApproval === 'object') {
+        sawLiveDoc.current = true;
+        setLive({ leadId: lead.id, approval: gateApproval as ERPApprovalRequest });
+        setPendingSubmit((current) => (current?.leadId === lead.id ? null : current));
+        return;
+      }
+      if (gateApproval === null) {
+        if (pendingSubmitRef.current?.leadId === lead.id && !sawLiveDoc.current) return;
+        sawLiveDoc.current = false;
+        setLive({ leadId: lead.id, approval: null });
+        setPendingSubmit((current) => (current?.leadId === lead.id ? null : current));
+        return;
+      }
+      setLive({
+        leadId: lead.id,
+        approval: { id: approvalId, status: 'Chờ phê duyệt' } as ERPApprovalRequest
+      });
+    });
+  }, [approvalId, lead.id, watching]);
+  const liveApproval = live?.leadId === lead.id ? live.approval : undefined;
+  const ticket = displayedFeasibilityApproval({
+    live: live?.leadId === lead.id ? liveApproval : undefined,
+    pendingSubmit: pending
+  });
+  const approval = ticket && ticket.id ? ticket : undefined;
+  const route = feasibilityRoute(lead.entity, amount || 0, settings.amountThresholdVnd);
   const canDecide = approval ? canDecideSalesProcess(currentUser, approval) && approval.status === 'Chờ phê duyệt' : false;
-  // Lưu đồ bước I: Ban Công nghệ đánh giá khả thi và chi phí đầu vào trước khi trình Ban TGĐ duyệt dự án.
-  const techGate = productionCostGate(lead, useProductionCosts(currentUser));
+  const canFile = canFileFeasibility(lead.feasibilityStatus, ticket);
 
   const submit = async () => {
-    if (!techGate.ok) {
-      onToast(`${techGate.message} (${lead.code})`, 'error');
-      return;
-    }
     if (!orderType) {
       onToast('Chọn phân loại đơn trước khi trình duyệt nhận làm đơn.', 'error');
       return;
@@ -545,28 +601,35 @@ export function FeasibilityActions({
       approval && approval.status === 'Từ chối'
         ? resubmitSalesApproval(approval, { amountVnd: amount, orderType, brief, title: base.title }, settings)
         : buildSalesApproval(base);
-    await upsertLead(nextLead);
-    await upsertApproval(request);
-    setOpen(false);
-    onToast(`Đã trình duyệt nhận làm đơn ${lead.code}. Tuyến: ${ROUTE_LABELS[request.routeTo || route]}.`, 'success');
+    setBusy(true);
+    try {
+      await commitErpWrites([
+        { collectionName: 'erp_approvals', data: request },
+        {
+          collectionName: 'erp_leads',
+          data: {
+            ...nextLead,
+            companyName: nextLead.customerName || nextLead.title || 'Khách hàng B2B'
+          } as { id: string }
+        }
+      ]);
+      sawLiveDoc.current = false;
+      setLive(undefined);
+      setPendingSubmit({ leadId: lead.id, approval: request });
+      setOpen(false);
+      onToast(`Đã trình duyệt nhận làm đơn ${lead.code}. Tuyến: ${feasibilityRouteLabel(request.routeTo || route, lead.entity)}.`, 'success');
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
     <div className="mt-1 space-y-1">
-      <div className="text-[10px] font-bold text-slate-500">
-        {FEASIBILITY_LABELS[lead.feasibilityStatus || 'NONE']}
-        {!techGate.ok && (lead.feasibilityStatus || 'NONE') === 'NONE' && ' · chờ Ban Công nghệ đánh giá'}
-      </div>
-      {lead.feasibilityStatus !== 'APPROVED' && (lead.feasibilityStatus !== 'PENDING' || !approval) && (
+      <div className="text-[10px] font-bold text-slate-500">{feasibilityStatusLabel(lead.feasibilityStatus, ticket)}</div>
+      {canFile && (
         <button
           type="button"
-          onClick={() => {
-            if (!techGate.ok) {
-              onToast(`${techGate.message} (${lead.code})`, 'error');
-              return;
-            }
-            setOpen(true);
-          }}
+          onClick={() => setOpen(true)}
           className="text-[11px] font-bold text-indigo-700"
         >
           Duyệt nhận làm đơn
@@ -590,7 +653,10 @@ export function FeasibilityActions({
             className="w-full max-w-lg space-y-3 overflow-hidden rounded-2xl bg-white p-5 text-xs"
             onSubmit={(event) => {
               event.preventDefault();
-              submit().catch((error) => onToast(error instanceof Error ? error.message : 'Không trình được.', 'error'));
+              submit().catch((error) => {
+                console.error(error);
+                onToast('Không trình được, vui lòng thử lại hoặc liên hệ quản trị', 'error');
+              });
             }}
           >
             <h4 className="text-sm font-bold text-slate-900">Duyệt nhận làm đơn {lead.code}</h4>
@@ -609,12 +675,13 @@ export function FeasibilityActions({
               placeholder="Nhu cầu, spec, số lượng, giá mong muốn, tính khả thi"
               className="w-full rounded-lg border border-slate-300 p-2"
             />
-            <p className="text-slate-500">Trình tới {ROUTE_LABELS[route]}. Hạn {settings.slaWorkingDays} ngày làm việc.</p>
+            <FeasibilityTechReference sourceId={lead.id} />
+            <p className="text-slate-500">Trình tới {feasibilityRouteLabel(route, lead.entity)}. Hạn {settings.slaWorkingDays} ngày làm việc.</p>
             <div className="flex justify-end gap-2">
               <button type="button" onClick={() => setOpen(false)} className="rounded-lg bg-slate-100 px-3 py-1.5 font-semibold">
                 Đóng
               </button>
-              <button type="submit" className="rounded-lg bg-indigo-600 px-3 py-1.5 font-bold text-white">
+              <button type="submit" disabled={busy} className="rounded-lg bg-indigo-600 px-3 py-1.5 font-bold text-white disabled:opacity-60">
                 Trình duyệt
               </button>
             </div>
@@ -670,14 +737,21 @@ export function OpportunityQuoteButton({
   onDone: () => void;
   onToast: (message: string, type?: 'success' | 'info' | 'error') => void;
 }) {
-  const { customers, quotes, currentUser, salesSettings, upsertQuote, upsertLead, upsertApproval } = useERP();
+  const { customers, quotes, approvals, currentUser, salesSettings, upsertQuote, upsertLead, upsertApproval } = useERP();
   const [open, setOpen] = useState(false);
   const [lines, setLines] = useState<PriceCostLine[]>([]);
   const settings = resolveSalesSettings(salesSettings, lead.entity);
-  const gate = quotationGate(lead, settings.amountThresholdVnd);
+  const feasibilityApproval = approvals.find((item) => item.id === feasibilityApprovalIdOf(lead));
+  const gateApproval =
+    lead.feasibilityStatus === 'PENDING' ? feasibilityApproval ?? undefined : undefined;
   const costGate = productionCostGate(lead, useProductionCosts(currentUser));
 
-  const start = () => {
+  const start = async () => {
+    let resolved: { status?: string } | null | undefined = gateApproval;
+    if (lead.feasibilityStatus === 'PENDING' && !feasibilityApproval) {
+      resolved = gateApprovalFromRead(await readFeasibilityApproval(feasibilityApprovalIdOf(lead)));
+    }
+    const gate = quotationGate(lead, settings.amountThresholdVnd, resolved);
     if (!gate.ok) {
       onToast(`${gate.message} (${lead.code})`, 'error');
       return;
@@ -716,6 +790,8 @@ export function OpportunityQuoteButton({
               event.preventDefault();
               try {
                 if (!currentUser) return;
+                const priced = quotationGate(lead, settings.amountThresholdVnd);
+                const bypass = priced.ok && priced.bypass;
                 const entity = legalEntityOf(lead.entity);
                 const totals = priceSheetTotals(lines);
                 const cust = customers.find((item) => item.id === lead.customerId);
@@ -781,7 +857,7 @@ export function OpportunityQuoteButton({
                     thresholdVnd: settings.amountThresholdVnd,
                     slaWorkingDays: settings.slaWorkingDays,
                     priceLines: lines,
-                    brief: gate.bypass ? 'Bỏ qua cổng nhận đơn vì sản phẩm cũ dưới ngưỡng.' : undefined
+                    brief: bypass ? 'Bỏ qua cổng nhận đơn vì sản phẩm cũ dưới ngưỡng.' : undefined
                   })
                 );
                 if (shouldAdvanceLeadStage(lead.stage, 'QUOTING')) {
@@ -789,7 +865,7 @@ export function OpportunityQuoteButton({
                 }
                 setOpen(false);
                 onToast(
-                  gate.bypass
+                  bypass
                     ? `Đã lập tờ trình giá ${quote.code}. Đơn cũ dưới ngưỡng, không cần duyệt nhận làm đơn.`
                     : `Đã lập tờ trình giá ${quote.code}.`,
                   'success'

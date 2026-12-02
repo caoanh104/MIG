@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { customerCodeSlug } from './src/utils/vietnamese';
 import { readFileSync } from 'node:fs';
 import { initializeTestEnvironment, type RulesTestEnvironment } from '@firebase/rules-unit-testing';
-import { doc, getDoc, setDoc, updateDoc, deleteDoc, collection, getDocs, query, limit, where, serverTimestamp } from 'firebase/firestore';
+import { doc, getDoc, setDoc, updateDoc, deleteDoc, collection, getDocs, query, limit, where, serverTimestamp, writeBatch } from 'firebase/firestore';
 
 const TOKEN = 'st_0123456789abcdef0123456789abcdef0123456789abcdef';
 
@@ -1782,6 +1782,18 @@ async function main() {
     email: 'khsx@meritronics.vn',
     email_verified: true,
   }).firestore();
+  const mvnSales = testEnv.authenticatedContext('mvn-kd', {
+    email: 'kd@meritronics.vn',
+    email_verified: true,
+  }).firestore();
+  const mvnHead = testEnv.authenticatedContext('mvn-kh-sx-kd', {
+    email: 'tp.khsxkd@meritronics.vn',
+    email_verified: true,
+  }).firestore();
+  const msgSales = testEnv.authenticatedContext('msg-kd', {
+    email: 'kd@msg.example',
+    email_verified: true,
+  }).firestore();
   const rdTech = testEnv.authenticatedContext('rd-tech-1', {
     email: 'congnghe@mig.com.vn',
     email_verified: true,
@@ -1797,7 +1809,7 @@ async function main() {
       entity: 'MIG',
       status: 'ACTIVE',
     });
-    // Lưu đồ V10.03 bước I: đánh giá khả thi của Ban Công nghệ cho các cơ hội dùng trong test bên dưới.
+    // Đánh giá phân hệ 06 giữ lại như dữ liệu tham khảo. Duyệt nhận làm đơn không còn bắt buộc có bản này.
     await setDoc(doc(setup, 'erp_ecn', 'ptech-lead-mvn-other'), {
       id: 'ptech-lead-mvn-other',
       recordKind: 'PRODUCTION_COST',
@@ -1831,11 +1843,38 @@ async function main() {
     });
     await setDoc(doc(setup, 'erp_users', 'mes-mvn'), {
       id: 'mes-mvn',
-      fullName: 'KH-SX-KD MVN',
+      fullName: 'Khoi san xuat MVN',
       email: 'khsx@meritronics.vn',
       departmentCode: 'KHOI_SAN_XUAT_MES',
       role: 'DEPT_HEAD',
       entity: 'MVN',
+      status: 'ACTIVE',
+    });
+    await setDoc(doc(setup, 'erp_users', 'mvn-kd'), {
+      id: 'mvn-kd',
+      fullName: 'Kinh doanh MVN',
+      email: 'kd@meritronics.vn',
+      departmentCode: 'PHONG_KINH_DOANH',
+      role: 'STAFF',
+      entity: 'MVN',
+      status: 'ACTIVE',
+    });
+    await setDoc(doc(setup, 'erp_users', 'mvn-kh-sx-kd'), {
+      id: 'mvn-kh-sx-kd',
+      fullName: 'Truong phong KH-SX-KD',
+      email: 'tp.khsxkd@meritronics.vn',
+      departmentCode: 'PHONG_KINH_DOANH',
+      role: 'DEPT_HEAD',
+      entity: 'MVN',
+      status: 'ACTIVE',
+    });
+    await setDoc(doc(setup, 'erp_users', 'msg-kd'), {
+      id: 'msg-kd',
+      fullName: 'Kinh doanh MSG',
+      email: 'kd@msg.example',
+      departmentCode: 'PHONG_KINH_DOANH',
+      role: 'STAFF',
+      entity: 'MSG',
       status: 'ACTIVE',
     });
     await setDoc(doc(setup, 'erp_approvals', 'apr-mvn-low'), {
@@ -1858,7 +1897,7 @@ async function main() {
     status: 'Chờ phê duyệt',
     entity: 'MIG',
     kind: 'FEASIBILITY',
-    routeTo: 'TRUONG_PHONG_KD',
+    routeTo: 'BAN_TONG_GIAM_DOC',
     amountVnd: 1000000,
     orderType: 'SAN_PHAM_MOI',
     requesterUid: 'staff-1',
@@ -1869,17 +1908,25 @@ async function main() {
     sourceType: 'erp_leads',
     sourceId: 'lead-flow',
   };
-  await expectDeny(
-    'feasibility cannot be filed before Ban Cong nghe assesses the lead',
+  await expectAllow(
+    'sales files a feasibility approval without a tech assessment',
     setDoc(doc(staff, 'erp_approvals', 'apr-feas-noassess'), { ...lowFeas, id: 'apr-feas-noassess', sourceId: 'lead-none' })
   );
-  await expectDeny(
-    'a MIG feasibility cannot borrow an assessment recorded under another legal entity',
+  await expectAllow(
+    'a feasibility approval does not need an assessment from another legal entity',
     setDoc(doc(staff, 'erp_approvals', 'apr-feas-other-entity'), { ...lowFeas, id: 'apr-feas-other-entity', sourceId: 'lead-mvn-other' })
   );
-  await expectDeny(
-    'feasibility cannot be filed when Ban Cong nghe found the lead infeasible',
+  await expectAllow(
+    'an infeasible tech note does not block filing',
     setDoc(doc(staff, 'erp_approvals', 'apr-feas-infeasible'), { ...lowFeas, id: 'apr-feas-infeasible', sourceId: 'lead-infeasible' })
+  );
+  await expectDeny(
+    'a stranger cannot file a feasibility approval',
+    setDoc(doc(stranger, 'erp_approvals', 'apr-feas-stranger'), { ...lowFeas, id: 'apr-feas-stranger' })
+  );
+  await expectDeny(
+    'a portal customer cannot file a feasibility approval',
+    setDoc(doc(customerA, 'erp_approvals', 'apr-feas-customer'), { ...lowFeas, id: 'apr-feas-customer' })
   );
   const techCost = {
     recordKind: 'PRODUCTION_COST',
@@ -1917,14 +1964,14 @@ async function main() {
     })
   );
   await expectDeny(
-    'sales cannot file a low-value order on the board route',
+    'MIG feasibility below the threshold cannot use the department route',
     setDoc(doc(staff, 'erp_approvals', 'apr-feas-bad-route'), {
       ...lowFeas,
       id: 'apr-feas-bad-route',
-      routeTo: 'BAN_TONG_GIAM_DOC',
+      routeTo: 'TRUONG_PHONG_KD',
     })
   );
-  await expectAllow('sales files feasibility below threshold', setDoc(doc(staff, 'erp_approvals', 'apr-feas-low'), lowFeas));
+  await expectAllow('sales files a MIG feasibility on the board route', setDoc(doc(staff, 'erp_approvals', 'apr-feas-low'), lowFeas));
   await expectDeny(
     'finance cannot decide a sales feasibility gate',
     updateDoc(doc(chief, 'erp_approvals', 'apr-feas-low'), {
@@ -1933,8 +1980,76 @@ async function main() {
     })
   );
   await expectAllow(
-    'sales files a second department gate for the board to cover',
-    setDoc(doc(staff, 'erp_approvals', 'apr-cover'), { ...lowFeas, id: 'apr-cover' })
+    'MVN sales files a below-threshold feasibility to KH-SX-KD',
+    setDoc(doc(mvnSales, 'erp_approvals', 'apr-cover'), {
+      ...lowFeas,
+      id: 'apr-cover',
+      entity: 'MVN',
+      routeTo: 'TRUONG_PHONG_KD',
+      orderType: 'GIA_CONG_MOI',
+      requesterUid: 'mvn-kd',
+      createdByUid: 'mvn-kd',
+    })
+  );
+  await expectDeny(
+    'MVN feasibility below the threshold cannot go straight to the board',
+    setDoc(doc(mvnSales, 'erp_approvals', 'apr-mvn-board-low'), {
+      ...lowFeas,
+      id: 'apr-mvn-board-low',
+      entity: 'MVN',
+      routeTo: 'BAN_TONG_GIAM_DOC',
+      orderType: 'GIA_CONG_MOI',
+      requesterUid: 'mvn-kd',
+      createdByUid: 'mvn-kd',
+    })
+  );
+  await expectAllow(
+    'MVN feasibility at the threshold goes to the board',
+    setDoc(doc(mvnSales, 'erp_approvals', 'apr-mvn-high'), {
+      ...lowFeas,
+      id: 'apr-mvn-high',
+      entity: 'MVN',
+      amountVnd: 200000000,
+      routeTo: 'BAN_TONG_GIAM_DOC',
+      orderType: 'GIA_CONG_MOI',
+      requesterUid: 'mvn-kd',
+      createdByUid: 'mvn-kd',
+    })
+  );
+  await expectDeny(
+    'MVN feasibility at the threshold cannot use the department route',
+    setDoc(doc(mvnSales, 'erp_approvals', 'apr-mvn-high-dept'), {
+      ...lowFeas,
+      id: 'apr-mvn-high-dept',
+      entity: 'MVN',
+      amountVnd: 200000000,
+      routeTo: 'TRUONG_PHONG_KD',
+      orderType: 'GIA_CONG_MOI',
+      requesterUid: 'mvn-kd',
+      createdByUid: 'mvn-kd',
+    })
+  );
+  await expectDeny(
+    'MSG feasibility cannot use the department route',
+    setDoc(doc(msgSales, 'erp_approvals', 'apr-msg-dept'), {
+      ...lowFeas,
+      id: 'apr-msg-dept',
+      entity: 'MSG',
+      routeTo: 'TRUONG_PHONG_KD',
+      requesterUid: 'msg-kd',
+      createdByUid: 'msg-kd',
+    })
+  );
+  await expectAllow(
+    'MSG feasibility goes to the board',
+    setDoc(doc(msgSales, 'erp_approvals', 'apr-msg-board'), {
+      ...lowFeas,
+      id: 'apr-msg-board',
+      entity: 'MSG',
+      routeTo: 'BAN_TONG_GIAM_DOC',
+      requesterUid: 'msg-kd',
+      createdByUid: 'msg-kd',
+    })
   );
   await expectAllow(
     'board may cover a department-routed gate',
@@ -1944,7 +2059,7 @@ async function main() {
     })
   );
   await expectAllow(
-    'board files their own department gate',
+    'board files their own feasibility gate',
     setDoc(doc(executive, 'erp_approvals', 'apr-bgd-self'), {
       ...lowFeas,
       id: 'apr-bgd-self',
@@ -1981,9 +2096,16 @@ async function main() {
       decisionComment: 'Tu duyet',
     })
   );
-  await expectAllow(
-    'sales head approves feasibility with a comment',
+  await expectDeny(
+    'MIG sales head cannot approve a board-routed feasibility',
     updateDoc(doc(salesHead, 'erp_approvals', 'apr-feas-low'), {
+      status: 'Đã phê duyệt',
+      decisionComment: 'Vuot tham quyen',
+    })
+  );
+  await expectAllow(
+    'board approves a MIG feasibility with a comment',
+    updateDoc(doc(executive, 'erp_approvals', 'apr-feas-low'), {
       status: 'Đã phê duyệt',
       decisionComment: 'Don kha thi',
     })
@@ -2246,9 +2368,17 @@ async function main() {
     'sales files a gate that will be returned',
     setDoc(doc(staff, 'erp_approvals', 'apr-rework'), { ...lowFeas, id: 'apr-rework' })
   );
-  await expectAllow(
-    'sales head returns the gate with a comment',
+  await expectDeny(
+    'sales head cannot return a board-routed feasibility',
     updateDoc(doc(salesHead, 'erp_approvals', 'apr-rework'), {
+      status: 'Từ chối',
+      decisionComment: 'Thieu spec',
+      rejectReason: 'Thieu spec',
+    })
+  );
+  await expectAllow(
+    'board returns a MIG feasibility with a comment',
+    updateDoc(doc(executive, 'erp_approvals', 'apr-rework'), {
       status: 'Từ chối',
       decisionComment: 'Thieu spec',
       rejectReason: 'Thieu spec',
@@ -2280,9 +2410,16 @@ async function main() {
       decisionComment: 'Sai phap nhan',
     })
   );
-  await expectAllow(
-    'MVN planning head approves an MVN department gate',
+  await expectDeny(
+    'MVN production head cannot approve a feasibility gate',
     updateDoc(doc(mesMvn, 'erp_approvals', 'apr-mvn-low'), {
+      status: 'Đã phê duyệt',
+      decisionComment: 'Khong dung phong',
+    })
+  );
+  await expectAllow(
+    'MVN KH-SX-KD head approves an MVN department feasibility',
+    updateDoc(doc(mvnHead, 'erp_approvals', 'apr-mvn-low'), {
       status: 'Đã phê duyệt',
       decisionComment: 'Nhan don gia cong',
     })
@@ -2301,6 +2438,73 @@ async function main() {
     'sales head cannot write the approval threshold',
     setDoc(doc(salesHead, 'erp_settings', 'sales-approval-MIG'), setting)
   );
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const setup = ctx.firestore();
+    await setDoc(doc(setup, 'erp_settings', 'sales-approval-MVN'), {
+      id: 'sales-approval-MVN',
+      entity: 'MVN',
+      kind: 'SALES_APPROVAL',
+      amountThresholdVnd: 0,
+      slaWorkingDays: 2
+    });
+    await setDoc(doc(setup, 'erp_leads', 'lead-dangling'), {
+      id: 'lead-dangling',
+      companyName: 'Khach treo',
+      contactPerson: 'An',
+      phone: '0901',
+      email: 'a@khach.vn',
+      estimatedValue: 1000000,
+      entity: 'MIG',
+      feasibilityStatus: 'PENDING',
+      feasibilityApprovalId: 'apr-feas-lead-dangling'
+    });
+  });
+  await expectDeny(
+    'MVN feasibility with a production threshold of 0 cannot use the department route',
+    setDoc(doc(mvnSales, 'erp_approvals', 'apr-mvn-zero-dept'), {
+      ...lowFeas,
+      id: 'apr-mvn-zero-dept',
+      entity: 'MVN',
+      amountVnd: 1000,
+      routeTo: 'TRUONG_PHONG_KD',
+      orderType: 'GIA_CONG_MOI',
+      requesterUid: 'mvn-kd',
+      createdByUid: 'mvn-kd'
+    })
+  );
+  await expectAllow(
+    'MVN feasibility with a production threshold of 0 goes to the board',
+    setDoc(doc(mvnSales, 'erp_approvals', 'apr-mvn-zero-board'), {
+      ...lowFeas,
+      id: 'apr-mvn-zero-board',
+      entity: 'MVN',
+      amountVnd: 1000,
+      routeTo: 'BAN_TONG_GIAM_DOC',
+      orderType: 'GIA_CONG_MOI',
+      requesterUid: 'mvn-kd',
+      createdByUid: 'mvn-kd'
+    })
+  );
+  const resubmit = writeBatch(staff);
+  resubmit.set(doc(staff, 'erp_approvals', 'apr-feas-lead-dangling'), {
+    ...lowFeas,
+    id: 'apr-feas-lead-dangling',
+    sourceId: 'lead-dangling'
+  });
+  resubmit.update(doc(staff, 'erp_leads', 'lead-dangling'), {
+    feasibilityStatus: 'PENDING',
+    feasibilityApprovalId: 'apr-feas-lead-dangling',
+    estimatedValue: 1000000,
+    orderType: 'SAN_PHAM_MOI',
+    updatedAt: '2026-12-02T00:00:00.000Z'
+  });
+  await expectAllow(
+    'a pending lead whose feasibility ticket is missing can be resubmitted in one batch',
+    resubmit.commit()
+  );
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await deleteDoc(doc(ctx.firestore(), 'erp_settings', 'sales-approval-MVN'));
+  });
   await expectAllow('board writes the MIG threshold', setDoc(doc(executive, 'erp_settings', 'sales-approval-MIG'), setting));
   await expectAllow(
     'admin writes the MVN threshold',
@@ -2356,6 +2560,10 @@ async function main() {
   });
   await expectDeny('MIG staff cannot read an MVN production plan', getDoc(doc(staff, 'erp_execution_plans', 'plan-mvn-1')));
   await expectAllow('MVN planning head reads the production plan', getDoc(doc(mesMvn, 'erp_execution_plans', 'plan-mvn-1')));
+  await expectAllow(
+    'MVN production head still approves a department production plan',
+    updateDoc(doc(mesMvn, 'erp_execution_plans', 'plan-mvn-1'), { status: 'APPROVED' })
+  );
   await expectDeny(
     'cannot reject a plan that is already approved',
     updateDoc(doc(salesHead, 'erp_execution_plans', 'plan-mig-1'), {
@@ -2428,6 +2636,10 @@ async function main() {
     email: 'truong.mail@mig.com.vn',
     email_verified: true,
   }).firestore();
+  const khMail = testEnv.authenticatedContext('kh-mail', {
+    email: 'tp.mail@meritronics.vn',
+    email_verified: true,
+  }).firestore();
   const mesMail = testEnv.authenticatedContext('mes-mail', {
     email: 'khsx.mail@meritronics.vn',
     email_verified: true,
@@ -2462,12 +2674,25 @@ async function main() {
     });
     await setDoc(doc(setup, 'erp_users', 'usr-mes-mail'), {
       id: 'usr-mes-mail',
-      fullName: 'KH-SX-KD email',
+      fullName: 'Khoi san xuat email',
       email: 'khsx.mail@meritronics.vn',
       departmentCode: 'KHOI_SAN_XUAT_MES',
       role: 'DEPT_HEAD',
       entity: 'MVN',
       status: 'ACTIVE',
+    });
+    await setDoc(doc(setup, 'erp_users', 'usr-kh-mail'), {
+      id: 'usr-kh-mail',
+      fullName: 'Truong phong KH-SX-KD email',
+      email: 'tp.mail@meritronics.vn',
+      departmentCode: 'PHONG_KINH_DOANH',
+      role: 'DEPT_HEAD',
+      entity: 'MVN',
+      status: 'ACTIVE',
+    });
+    await setDoc(doc(setup, 'erp_user_by_email', 'tp.mail@meritronics.vn'), {
+      profileId: 'usr-kh-mail',
+      email: 'tp.mail@meritronics.vn',
     });
     await setDoc(doc(setup, 'erp_user_by_email', 'khsx.mail@meritronics.vn'), {
       profileId: 'usr-mes-mail',
@@ -2482,6 +2707,7 @@ async function main() {
       ...lowFeas,
       id: 'apr-mail-dept',
       amountVnd: 150000000,
+      routeTo: 'TRUONG_PHONG_KD',
     });
     await setDoc(doc(setup, 'erp_approvals', 'apr-mail-price'), {
       ...price150,
@@ -2505,7 +2731,8 @@ async function main() {
       ...lowFeas,
       id: 'apr-mail-mvn',
       entity: 'MVN',
-      amountVnd: 150000000,
+      amountVnd: 1000000,
+      routeTo: 'TRUONG_PHONG_KD',
       orderType: 'GIA_CONG_MOI',
     });
     await setDoc(doc(setup, 'erp_execution_plans', 'plan-mail'), {
@@ -2560,9 +2787,16 @@ async function main() {
       decisionComment: 'Vuot tuyen',
     })
   );
-  await expectAllow(
-    'email-linked MVN planning head approves an MVN department gate',
+  await expectDeny(
+    'email-linked MVN production head cannot approve a feasibility gate',
     updateDoc(doc(mesMail, 'erp_approvals', 'apr-mail-mvn'), {
+      status: 'Đã phê duyệt',
+      decisionComment: 'Khong dung phong',
+    })
+  );
+  await expectAllow(
+    'email-linked MVN KH-SX-KD head approves an MVN department feasibility',
+    updateDoc(doc(khMail, 'erp_approvals', 'apr-mail-mvn'), {
       status: 'Đã phê duyệt',
       decisionComment: 'Nhan don MVN',
     })
@@ -2646,11 +2880,32 @@ async function main() {
       routeTo: 'TRUONG_PHONG_KD',
     })
   );
+  await expectDeny(
+    'MIG feasibility cannot use the department route even under the threshold',
+    setDoc(doc(staff, 'erp_approvals', 'apr-feas-dept-low'), {
+      ...lowFeas,
+      id: 'apr-feas-dept-low',
+      amountVnd: 90000000,
+      orderType: 'SAN_PHAM_MOI',
+      routeTo: 'TRUONG_PHONG_KD',
+    })
+  );
   await expectAllow(
-    '90M create on the department route stays allowed under a 100M threshold',
+    'MIG feasibility uses the board route under the threshold',
+    setDoc(doc(staff, 'erp_approvals', 'apr-feas-board-low'), {
+      ...lowFeas,
+      id: 'apr-feas-board-low',
+      amountVnd: 90000000,
+      orderType: 'SAN_PHAM_MOI',
+      routeTo: 'BAN_TONG_GIAM_DOC',
+    })
+  );
+  await expectAllow(
+    '90M price sheet on the department route stays allowed under a 100M threshold',
     setDoc(doc(staff, 'erp_approvals', 'apr-under-lowered'), {
       ...lowFeas,
       id: 'apr-under-lowered',
+      kind: 'PRICE_SHEET',
       amountVnd: 90000000,
       orderType: 'SAN_PHAM_MOI',
       routeTo: 'TRUONG_PHONG_KD',
@@ -2702,13 +2957,25 @@ async function main() {
       priceLines: [{ id: '1', description: 'Linh kien', quantity: 1, costUnit: 100000000, sellUnit: 200000000 }],
     })
   );
-  await expectDeny(
-    '250M cannot use the board route when the saved threshold is 300M',
+  await expectAllow(
+    'MIG feasibility uses the board route even when the saved threshold is higher',
     setDoc(doc(staff, 'erp_approvals', 'apr-250-board'), {
       ...lowFeas,
       id: 'apr-250-board',
       amountVnd: 250000000,
       routeTo: 'BAN_TONG_GIAM_DOC',
+    })
+  );
+  await expectDeny(
+    'a price sheet cannot use the board route when the saved threshold is 300M',
+    setDoc(doc(staff, 'erp_approvals', 'apr-250-price-board'), {
+      ...lowFeas,
+      id: 'apr-250-price-board',
+      kind: 'PRICE_SHEET',
+      amountVnd: 250000000,
+      sellingTotal: 200000000,
+      routeTo: 'BAN_TONG_GIAM_DOC',
+      priceLines: [{ id: '1', description: 'Linh kien', quantity: 1, costUnit: 100000000, sellUnit: 200000000 }],
     })
   );
 
