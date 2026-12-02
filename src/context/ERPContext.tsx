@@ -3,6 +3,7 @@ import React, { createContext, useContext, useEffect, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { doc, getDoc, setDoc, updateDoc, writeBatch } from 'firebase/firestore';
 import { canConfirmCash, canDecideApprovalItem, canEditSalesThreshold, canReadAllCommissions, canReadPayroll, listEntityScope, approvalListEquals, auditLogListEquals, loginLogListEquals } from '../utils/dutyRoles';
+import { kd04PriceEdits } from '../utils/kd04PricePolicy';
 import { isSalesProcessKind } from '../utils/salesProcess';
 import { bomLineIssues } from '../utils/projectBom';
 import { appendHistory } from '../utils/qualityLifecycle';
@@ -159,6 +160,9 @@ interface ERPContextValue {
   canConfirmAccountingCash: boolean;
   canApproveDiscountOrContract: boolean;
   canViewCostAndProfit: boolean;
+  canEditListPrice: boolean;
+  canEditCostPrice: boolean;
+  canEditDiscountCap: boolean;
   canViewCommission: boolean;
   canSelectAllEntities: boolean;
   loginWithCredentials: (usernameOrEmail: string, passwordInput: string) => Promise<ERPUserAccount>;
@@ -838,6 +842,11 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       currentUser?.departmentCode === 'PHONG_TAI_CHINH_KE_TOAN' ||
       (currentUser?.departmentCode === 'PHONG_KINH_DOANH' && currentUser?.role === 'DEPT_HEAD')
   );
+
+  const kd04Edits = kd04PriceEdits(currentUser);
+  const canEditListPrice = kd04Edits.canEditListPrice;
+  const canEditCostPrice = kd04Edits.canEditCostPrice;
+  const canEditDiscountCap = kd04Edits.canEditDiscountCap;
 
   const canViewCommission = Boolean(
     isSupremeAdmin ||
@@ -2640,6 +2649,9 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         canConfirmAccountingCash,
         canApproveDiscountOrContract,
         canViewCostAndProfit,
+        canEditListPrice,
+        canEditCostPrice,
+        canEditDiscountCap,
         canViewCommission,
         canSelectAllEntities,
         loginWithCredentials,

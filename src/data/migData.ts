@@ -535,6 +535,12 @@ export const PRODUCTS_LIST: ProductItem[] = [
   }
 ];
 
+/** Danh mục chọn sẵn trên KD04. MIG giữ PRODUCTS_LIST. MVN và MSG để trống, tự nhập sản phẩm mới. */
+export function kd04CatalogFor(entity: string | null | undefined): ProductItem[] {
+  if (entity === 'MVN' || entity === 'MSG') return [];
+  return PRODUCTS_LIST;
+}
+
 export const CONTRACTS_LIST: ContractRecord[] = [
   {
     id: 'ct-01',
