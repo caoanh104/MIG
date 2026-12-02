@@ -62,20 +62,18 @@ export function canFileFeasibility(
 }
 
 /**
- * Phiếu đang hiện trên dòng CRM.
- * `live` từ đăng ký tài liệu: null = không còn, object = bản mới nhất, undefined = chưa có snapshot.
- * Bản vừa trình (`filed`) chỉ lấp chỗ trống cho tới khi bản sống về, không được che một lần trả lại sau đó.
+ * Phiếu đang hiện trên dòng CRM. Chỉ hai nguồn:
+ * `live` — snapshot hiện tại: object = tài liệu, null = đã đọc và không còn, undefined = chưa có snapshot vòng này.
+ * `pendingSubmit` — phiếu vừa ghi thành công, hiện ngay là chờ duyệt.
+ * Tài liệu sống luôn thắng. Phiếu vừa trình thắng snapshot "không còn" cũ. Khi không còn cả hai thì là chưa trình.
  */
 export function displayedFeasibilityApproval<T extends { status?: string }>(input: {
   live: T | null | undefined;
-  listed?: T | null;
-  filed?: T | null;
-  submitted: boolean;
+  pendingSubmit?: T | null;
 }): T | null | undefined {
-  if (input.live !== undefined) return input.live;
-  if (input.listed) return input.listed;
-  if (input.filed) return input.filed;
-  if (!input.submitted) return null;
+  if (input.live) return input.live;
+  if (input.pendingSubmit) return input.pendingSubmit;
+  if (input.live === null) return null;
   return undefined;
 }
 

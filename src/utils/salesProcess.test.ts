@@ -45,23 +45,32 @@ assert.equal(canFileFeasibility('PENDING', { status: 'Chờ phê duyệt' }), fa
 assert.equal(canFileFeasibility('NONE', undefined), true);
 assert.equal(canFileFeasibility('REJECTED', { status: 'Từ chối' }), true);
 
-const filedPending = { status: 'Chờ phê duyệt' };
-const liveReturned = { status: 'Từ chối' };
-const shown = displayedFeasibilityApproval({
-  live: liveReturned,
-  listed: liveReturned,
-  filed: filedPending,
-  submitted: true
-});
-assert.equal(shown?.status, 'Từ chối');
-assert.equal(canFileFeasibility('REJECTED', shown), true);
-assert.equal(canFileFeasibility('PENDING', shown), true);
+const justFiled = { status: 'Chờ phê duyệt' };
+const returned = { status: 'Từ chối' };
+
+const beforeSubmit = displayedFeasibilityApproval({ live: null, pendingSubmit: null });
+assert.equal(beforeSubmit, null);
+assert.equal(feasibilityStatusLabel('PENDING', beforeSubmit), 'Chưa trình duyệt nhận làm đơn');
+
+const afterSubmit = displayedFeasibilityApproval({ live: null, pendingSubmit: justFiled });
+assert.equal(afterSubmit?.status, 'Chờ phê duyệt');
+assert.equal(feasibilityStatusLabel('PENDING', afterSubmit), 'Chờ duyệt nhận làm đơn');
+assert.equal(canFileFeasibility('PENDING', afterSubmit), false);
 assert.equal(
-  displayedFeasibilityApproval({ live: undefined, filed: filedPending, submitted: true })?.status,
+  displayedFeasibilityApproval({ live: undefined, pendingSubmit: justFiled })?.status,
   'Chờ phê duyệt'
 );
-assert.equal(displayedFeasibilityApproval({ live: null, filed: filedPending, submitted: true }), null);
-assert.equal(canFileFeasibility('PENDING', null), true);
+
+const afterReturn = displayedFeasibilityApproval({ live: returned, pendingSubmit: justFiled });
+assert.equal(afterReturn?.status, 'Từ chối');
+assert.equal(canFileFeasibility('PENDING', afterReturn), true);
+assert.equal(canFileFeasibility('REJECTED', afterReturn), true);
+assert.equal(feasibilityStatusLabel('REJECTED', afterReturn), 'Trả lại — sửa rồi trình lại');
+
+const deleted = displayedFeasibilityApproval({ live: null, pendingSubmit: null });
+assert.equal(deleted, null);
+assert.equal(feasibilityStatusLabel('PENDING', deleted), 'Chưa trình duyệt nhận làm đơn');
+assert.equal(canFileFeasibility('PENDING', deleted), true);
 const pendingMissing = quotationGate({ feasibilityStatus: 'PENDING' }, threshold, null);
 assert.equal(pendingMissing.ok, false);
 if (!pendingMissing.ok) assert.match(pendingMissing.message, /Chưa trình duyệt nhận làm đơn/);

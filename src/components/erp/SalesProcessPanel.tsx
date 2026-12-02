@@ -512,41 +512,49 @@ export function FeasibilityActions({
   lead: ERPLead;
   onToast: (message: string, type?: 'success' | 'info' | 'error') => void;
 }) {
-  const { currentUser, approvals, salesSettings, decideApproval } = useERP();
+  const { currentUser, salesSettings, decideApproval } = useERP();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [brief, setBrief] = useState('');
   const [amount, setAmount] = useState(lead.estimatedValue || 0);
   const [orderType, setOrderType] = useState<OrderType | ''>(lead.orderType || '');
-  const [filed, setFiled] = useState<{ leadId: string; approval: ERPApprovalRequest } | null>(null);
+  const [pendingSubmit, setPendingSubmit] = useState<{ leadId: string; approval: ERPApprovalRequest } | null>(null);
+  const pendingSubmitRef = React.useRef(pendingSubmit);
+  pendingSubmitRef.current = pendingSubmit;
   const settings = resolveSalesSettings(salesSettings, lead.entity);
   const approvalId = feasibilityApprovalIdOf(lead);
-  const serverApproval = approvals.find((item) => item.id === approvalId);
-  const filedApproval = filed?.leadId === lead.id ? filed.approval : undefined;
+  const pending = pendingSubmit?.leadId === lead.id ? pendingSubmit.approval : null;
   const [live, setLive] = useState<{ leadId: string; approval: ERPApprovalRequest | null } | undefined>(undefined);
   const submitted = lead.feasibilityStatus === 'PENDING' || lead.feasibilityStatus === 'REJECTED' || Boolean(lead.feasibilityApprovalId);
-  const watching = submitted || Boolean(filedApproval);
+  const watching = submitted || Boolean(pending);
+  const sawLiveDoc = React.useRef(false);
   useEffect(() => {
     if (!watching) return;
     return watchFeasibilityApproval(approvalId, (read) => {
       const gateApproval = gateApprovalFromRead(read);
+      if (gateApproval && typeof gateApproval === 'object') {
+        sawLiveDoc.current = true;
+        setLive({ leadId: lead.id, approval: gateApproval as ERPApprovalRequest });
+        setPendingSubmit((current) => (current?.leadId === lead.id ? null : current));
+        return;
+      }
+      if (gateApproval === null) {
+        if (pendingSubmitRef.current?.leadId === lead.id && !sawLiveDoc.current) return;
+        sawLiveDoc.current = false;
+        setLive({ leadId: lead.id, approval: null });
+        setPendingSubmit((current) => (current?.leadId === lead.id ? null : current));
+        return;
+      }
       setLive({
         leadId: lead.id,
-        // Không đọc được thì giữ như đang chờ, không kết luận phiếu đã mất.
-        approval:
-          gateApproval === null
-            ? null
-            : ((gateApproval as ERPApprovalRequest | undefined) ??
-              ({ id: approvalId, status: 'Chờ phê duyệt' } as ERPApprovalRequest))
+        approval: { id: approvalId, status: 'Chờ phê duyệt' } as ERPApprovalRequest
       });
     });
   }, [approvalId, lead.id, watching]);
   const liveApproval = live?.leadId === lead.id ? live.approval : undefined;
   const ticket = displayedFeasibilityApproval({
     live: live?.leadId === lead.id ? liveApproval : undefined,
-    listed: serverApproval,
-    filed: filedApproval,
-    submitted: watching
+    pendingSubmit: pending
   });
   const approval = ticket && ticket.id ? ticket : undefined;
   const route = feasibilityRoute(lead.entity, amount || 0, settings.amountThresholdVnd);
@@ -605,7 +613,9 @@ export function FeasibilityActions({
           } as { id: string }
         }
       ]);
-      setFiled({ leadId: lead.id, approval: request });
+      sawLiveDoc.current = false;
+      setLive(undefined);
+      setPendingSubmit({ leadId: lead.id, approval: request });
       setOpen(false);
       onToast(`Đã trình duyệt nhận làm đơn ${lead.code}. Tuyến: ${feasibilityRouteLabel(request.routeTo || route, lead.entity)}.`, 'success');
     } finally {
