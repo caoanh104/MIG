@@ -89,6 +89,9 @@ export function applyContractForm(
     signDate: contractSignDateValue(form.signDate, now),
     customerId: form.customer.id || current.customerId,
     customerEmail: form.customer.email || (sameCustomer ? current.customerEmail : undefined),
+    // Đổi khách thì bỏ email cổng của bên cũ. upsertContract gộp viewerEmails sẵn có,
+    // nên để nguyên thì khách trước vẫn mở được hợp đồng.
+    viewerEmails: sameCustomer ? current.viewerEmails : undefined,
     partnerName: form.customer.name,
     partnerTaxId: form.customer.taxId,
     partnerAddress: form.customer.address,

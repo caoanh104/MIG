@@ -112,13 +112,15 @@ const now = new Date('2026-12-02T04:00:00.000Z');
 assert.equal(contractSignDateValue('  20/10/2025  ', now), '20/10/2025');
 assert.equal(contractSignDateValue('   ', now), now.toLocaleDateString('vi-VN'));
 
-const source = contract({ partyASignature: signed });
+const source = contract({ partyASignature: signed, viewerEmails: ['cu@congty.vn', 'a@congty.vn'] });
 const edited = applyContractForm(source, form(), now);
 assert.equal(edited.id, 'ct-1');
 assert.equal(edited.code, '09/2026/HĐKT/MIG-B2B');
 assert.equal(edited.signDate, '2/12/2026');
 assert.equal(edited.partnerName, 'Công ty B');
 assert.equal(edited.partnerBank, 'Tài khoản Ngân hàng Bên A');
+assert.equal(edited.viewerEmails, undefined);
+assert.equal(edited.customerEmail, 'b@congty.vn');
 assert.equal(edited.value, 3500000);
 assert.equal(edited.paidAmount, 200);
 assert.equal(edited.status, 'pending');
@@ -130,7 +132,7 @@ assert.equal(edited.annexes, source.annexes);
 assert.equal(edited.updatedAt, now.toISOString());
 
 const sameCustomer = applyContractForm(
-  contract(),
+  contract({ viewerEmails: ['cu@congty.vn'] }),
   form({
     customer: {
       id: 'cust-a',
@@ -148,4 +150,5 @@ const sameCustomer = applyContractForm(
 );
 assert.equal(sameCustomer.partnerBank, 'VCB 001');
 assert.equal(sameCustomer.customerEmail, 'a@congty.vn');
+assert.deepEqual(sameCustomer.viewerEmails, ['cu@congty.vn']);
 assert.equal(sameCustomer.partnerName, 'Công ty A đổi tên');
