@@ -4,7 +4,8 @@
  * Bước IV: hợp đồng do Ban TGĐ duyệt.
  *
  * File này chỉ để hiện hoặc ẩn nút. Quyết định thật nằm ở firestore.rules
- * (priceConfirmUpdateOk, priceSheetConfirmedForApproval, contractApprovalBoardOnly).
+ * (priceConfirmUpdateOk, priceFinanceRejectOk, priceDecisionOk, contractApprovalBoardOnly).
+ * TCKT được trả tờ trình về Kinh doanh khi phiếu còn chờ. MVN/MSG không dùng nút trả này.
  */
 import type { ERPApprovalRequest, PriceFinanceConfirm } from '../types/erp';
 import { isAccountActive } from './dutyRoles';
@@ -44,6 +45,36 @@ export function priceConfirmIssue(note: string): string {
 
 export function buildPriceConfirm(by: string, byUid: string, note: string, now: Date = new Date()): PriceFinanceConfirm {
   return { by: by.slice(0, 120) || 'Kế toán', byUid, at: now.toISOString(), note: note.trim().slice(0, 2000) };
+}
+
+/** Tờ trình giá MIG còn chờ: TCKT trả về Kinh doanh, trước hoặc sau khi đã xác nhận, trước khi duyệt. */
+export function canRejectPrice(user: ConfirmUser, item: PriceItem, authUid?: string): boolean {
+  if (!user || !isAccountActive(user as never)) return false;
+  if (item.kind !== 'PRICE_SHEET' || item.status !== 'Chờ phê duyệt') return false;
+  if (item.entity === 'MVN' || item.entity === 'MSG') return false;
+  if (user.departmentCode !== FINANCE_DEPT) return false;
+  const mine = [user.id, authUid].filter(Boolean);
+  if (mine.some((id) => item.requesterUid === id || item.createdByUid === id)) return false;
+  return user.entity === 'ALL' || user.entity === 'MIG';
+}
+
+export function priceRejectIssue(reason: string): string {
+  const text = reason.trim();
+  if (!text) return 'Cần nhập lý do trả lại.';
+  if (text.length > 2000) return 'Lý do tối đa 2000 ký tự.';
+  return '';
+}
+
+/** Giữ nguyên giá và xác nhận. Rules chỉ cho đổi trạng thái, lý do và thời điểm. */
+export function buildPriceRejection(item: ERPApprovalRequest, reason: string, now: Date = new Date()): ERPApprovalRequest {
+  const text = reason.trim().slice(0, 2000);
+  return {
+    ...item,
+    status: 'Từ chối',
+    rejectReason: text,
+    decisionComment: text,
+    updatedAt: now.toISOString()
+  };
 }
 
 /** Phiếu trình duyệt hợp đồng (KD06): chỉ Ban TGĐ duyệt. */

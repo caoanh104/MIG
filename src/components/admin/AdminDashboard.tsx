@@ -2000,7 +2000,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                               type="button"
                               onClick={async () => {
                                 if (needsPriceConfirm(ap)) {
-                                  handleToast('Chờ Phòng Tài chính - Kế toán xác nhận giá bán rồi mới duyệt tờ trình giá.', 'error');
+                                  handleToast('Chờ TCKT xác nhận giá rồi mới duyệt giá bán.', 'error');
                                   return;
                                 }
                                 if (isSalesProcessKind(ap.kind)) {

@@ -1,0 +1,152 @@
+import assert from 'node:assert/strict';
+import type { ERPApprovalRequest, PriceCostLine } from '../types/erp';
+import { buildPriceRejection, canRejectPrice } from './priceConfirm';
+import { DEFAULT_APPROVAL_THRESHOLD_VND, quotationGate } from './salesProcess';
+import {
+  applyPriceRevision,
+  canMarkQuoteSent,
+  customerReleaseBlock,
+  priceSheetIdForQuote,
+  pricesMatchSheet,
+  quoteIssueLabel,
+  quoteIssueStep,
+  quoteUsesMigPriceGate,
+  reopenPriceSheet,
+  sellingFingerprint
+} from './quoteIssue';
+
+const threshold = DEFAULT_APPROVAL_THRESHOLD_VND;
+const finance = {
+  by: 'Kế toán',
+  byUid: 'chief-1',
+  at: '2026-12-01T00:00:00.000Z',
+  note: 'Biên đạt'
+};
+
+function sheet(patch: Partial<ERPApprovalRequest> = {}): ERPApprovalRequest {
+  return {
+    id: 'apr-quote-q1',
+    title: 'Tờ trình giá',
+    dept: 'Kinh doanh',
+    requester: 'KD',
+    requesterUid: 'kd-1',
+    createdByUid: 'kd-1',
+    entity: 'MIG',
+    status: 'Chờ phê duyệt',
+    createdAt: '01/12/2026',
+    sourceType: 'erp_quotes',
+    sourceId: 'q1',
+    kind: 'PRICE_SHEET',
+    amountVnd: 220_000_000,
+    routeTo: 'BAN_TONG_GIAM_DOC',
+    orderType: 'NGHIEN_CUU_PHAT_TRIEN',
+    updatedAt: '2026-12-01T00:00:00.000Z',
+    ...patch
+  };
+}
+
+const mig = { id: 'q1', entity: 'MIG', status: 'PENDING_APPROVAL', totalAmount: 220_000_000, orderType: 'NGHIEN_CUU_PHAT_TRIEN' };
+
+assert.equal(quoteUsesMigPriceGate({ entity: 'MIG' }), true);
+assert.equal(quoteUsesMigPriceGate({}), true);
+assert.equal(quoteUsesMigPriceGate({ entity: 'MVN' }), false);
+assert.equal(quoteUsesMigPriceGate({ entity: 'MSG' }), false);
+assert.equal(priceSheetIdForQuote('q1'), 'apr-quote-q1');
+
+assert.equal(quoteIssueStep(mig, undefined), 'WAIT_TCKT');
+assert.equal(quoteIssueLabel(quoteIssueStep(mig, sheet())), 'Chờ TCKT xác nhận giá');
+assert.equal(
+  quoteIssueLabel(quoteIssueStep(mig, sheet({ financeConfirm: finance }))),
+  'Chờ BGĐ duyệt giá'
+);
+assert.equal(
+  quoteIssueLabel(
+    quoteIssueStep(mig, sheet({ financeConfirm: finance, routeTo: 'TRUONG_PHONG_KD', amountVnd: 1_000_000 }))
+  ),
+  'Chờ Trưởng phòng KD duyệt giá'
+);
+assert.equal(
+  quoteIssueStep(
+    { ...mig, totalAmount: 1_000_000 },
+    sheet({ financeConfirm: finance, routeTo: 'TRUONG_PHONG_KD', amountVnd: 1_000_000, status: 'Đã phê duyệt' })
+  ),
+  'READY'
+);
+assert.equal(quoteIssueStep(mig, sheet({ status: 'Từ chối', rejectReason: 'Biên thấp' })), 'RETURNED');
+assert.equal(
+  quoteIssueStep(mig, sheet({ status: 'Đã phê duyệt', financeConfirm: finance, amountVnd: 100 })),
+  'STALE'
+);
+assert.equal(quoteIssueStep({ ...mig, status: 'SENT' }, undefined), 'GRANDFATHERED');
+assert.equal(quoteIssueStep({ ...mig, status: 'APPROVED' }, undefined), 'GRANDFATHERED');
+assert.equal(quoteIssueLabel('GRANDFATHERED', 'SENT'), 'Đã gửi khách');
+assert.equal(quoteIssueStep({ id: 'm', entity: 'MVN', status: 'PENDING_APPROVAL' }, undefined), 'UNGOVERNED');
+
+assert.equal(customerReleaseBlock(mig, [sheet()]), 'Chờ TCKT xác nhận giá. Chưa gửi báo giá cho khách.');
+assert.equal(
+  customerReleaseBlock(
+    { ...mig, status: 'APPROVED' },
+    [sheet({ status: 'Đã phê duyệt', financeConfirm: finance })]
+  ),
+  ''
+);
+assert.equal(customerReleaseBlock({ id: 'm', entity: 'MVN', status: 'DRAFT' }, []), '');
+assert.equal(customerReleaseBlock({ ...mig, status: 'SENT' }, []), '');
+assert.equal(canMarkQuoteSent('READY', 'PENDING_APPROVAL'), true);
+assert.equal(canMarkQuoteSent('WAIT_BGD', 'PENDING_APPROVAL'), false);
+assert.equal(canMarkQuoteSent('GRANDFATHERED', 'SENT'), false);
+assert.equal(canMarkQuoteSent('GRANDFATHERED', 'APPROVED'), true);
+
+const lines: PriceCostLine[] = [{ id: 'a', description: 'Bo mạch', quantity: 2, costUnit: 10, sellUnit: 100 }];
+const revised = applyPriceRevision(
+  {
+    id: 'q1',
+    entity: 'MIG',
+    status: 'SENT',
+    vatRate: 10,
+    totalAmount: 50,
+    subtotal: 40,
+    items: [{ id: 'a', quantity: 1, unitPrice: 40 }]
+  },
+  lines
+);
+assert.equal(revised.status, 'PENDING_APPROVAL');
+assert.equal(revised.subtotal, 200);
+assert.equal(revised.vatAmount, 20);
+assert.equal(revised.totalAmount, 220);
+assert.equal(revised.items?.[0]?.unitPrice, 100);
+assert.notEqual(sellingFingerprint({ id: 'q1', totalAmount: 50, subtotal: 40, items: [{ id: 'a', quantity: 1, unitPrice: 40 }] }), sellingFingerprint(revised));
+
+const kept = applyPriceRevision({ id: 'q1', entity: 'MIG', status: 'CONVERTED', vatRate: 10, items: [] }, lines);
+assert.equal(kept.status, 'CONVERTED');
+
+const reopened = reopenPriceSheet(
+  sheet({ status: 'Đã phê duyệt', financeConfirm: finance, reworkCount: 1 }),
+  lines,
+  220,
+  { amountThresholdVnd: threshold, slaWorkingDays: 2 },
+  new Date('2026-12-02T00:00:00.000Z')
+);
+assert.equal(reopened.status, 'Chờ phê duyệt');
+assert.equal(reopened.financeConfirm, null);
+assert.equal(reopened.reworkCount, 2);
+assert.equal(reopened.amountVnd, 220);
+assert.equal(reopened.routeTo, 'TRUONG_PHONG_KD');
+assert.equal(pricesMatchSheet(reopened, { totalAmount: 220 }), true);
+
+const tckt = { id: 'acc-1', departmentCode: 'PHONG_TAI_CHINH_KE_TOAN', entity: 'MIG', status: 'ACTIVE' };
+assert.equal(canRejectPrice(tckt, sheet({ financeConfirm: finance }), 'other'), true);
+assert.equal(canRejectPrice(tckt, sheet({ entity: 'MVN' }), 'other'), false);
+assert.equal(canRejectPrice({ ...tckt, id: 'kd-1' }, sheet(), 'kd-1'), false);
+const rejected = buildPriceRejection(sheet({ financeConfirm: finance }), '  Biên thấp  ');
+assert.equal(rejected.status, 'Từ chối');
+assert.equal(rejected.rejectReason, 'Biên thấp');
+assert.equal(rejected.decisionComment, 'Biên thấp');
+assert.equal(rejected.financeConfirm?.byUid, 'chief-1');
+
+// Miễn hiện có không đổi: sản phẩm cũ / gia công cũ dưới ngưỡng vẫn bỏ cổng nhận đơn.
+assert.equal(quotationGate({ orderType: 'SAN_PHAM_CU', estimatedValue: threshold - 1 }, threshold).ok, true);
+assert.equal(quotationGate({ orderType: 'GIA_CONG_CU', estimatedValue: 1_000_000 }, threshold).ok, true);
+assert.equal(quotationGate({ orderType: 'NGHIEN_CUU_PHAT_TRIEN', estimatedValue: 1_000_000 }, threshold).ok, false);
+
+console.log('quoteIssue.test.ts: all assertions passed');

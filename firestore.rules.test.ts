@@ -2164,6 +2164,183 @@ async function main() {
     })
   );
 
+  // Lưu đồ MIG bước III: KD không gửi báo giá khi chưa có TCKT xác nhận và phiếu giá đã duyệt.
+  const issuedQuote = (id: string, total: number, status: string, entity = 'MIG') => ({
+    id,
+    code: id,
+    customerName: 'Khach gia',
+    entity,
+    status,
+    subtotal: total,
+    taxAmount: 0,
+    totalAmount: total,
+    items: [{ id: '1', description: 'Hang', quantity: 1, unitPrice: total, amount: total }],
+  });
+  const issueSheet = (id: string, total: number, route: string) => ({
+    id,
+    title: 'To trinh gia',
+    dept: 'Kinh doanh',
+    requester: 'Nhan vien',
+    requesterUid: 'staff-1',
+    createdByUid: 'staff-1',
+    entity: 'MIG',
+    status: 'Chờ phê duyệt',
+    createdAt: '02/12/2026',
+    sourceType: 'erp_quotes',
+    sourceId: id.replace('apr-quote-', ''),
+    moduleCode: 'KD05',
+    kind: 'PRICE_SHEET',
+    amountVnd: total,
+    sellingTotal: total,
+    costTotal: 10,
+    marginPercent: 1,
+    orderType: 'NGHIEN_CUU_PHAT_TRIEN',
+    routeTo: route,
+    dueAt: '2026-12-08T00:00:00.000Z',
+    priceLines: [{ id: '1', description: 'RD', quantity: 1, costUnit: 10, sellUnit: total }],
+    financeConfirm: null,
+  });
+  await expectAllow(
+    'sales prepares a MIG quote that is not yet sent',
+    setDoc(doc(staff, 'erp_quotes', 'q-issue'), issuedQuote('q-issue', 200000000, 'PENDING_APPROVAL'))
+  );
+  await expectDeny(
+    'sales cannot create a MIG quote that is already sent',
+    setDoc(doc(staff, 'erp_quotes', 'q-born-sent'), issuedQuote('q-born-sent', 200000000, 'SENT'))
+  );
+  await expectDeny(
+    'sales cannot mark the quote sent before the price sheet is approved',
+    updateDoc(doc(staff, 'erp_quotes', 'q-issue'), { status: 'SENT' })
+  );
+  await expectAllow(
+    'sales files the R&D price sheet',
+    setDoc(doc(staff, 'erp_approvals', 'apr-quote-q-issue'), issueSheet('apr-quote-q-issue', 200000000, 'BAN_TONG_GIAM_DOC'))
+  );
+  await expectDeny(
+    'sales cannot reject the price in the name of finance',
+    updateDoc(doc(staff, 'erp_approvals', 'apr-quote-q-issue'), {
+      status: 'Từ chối',
+      rejectReason: 'Tu cho',
+      decisionComment: 'Tu cho',
+    })
+  );
+  await expectAllow(
+    'finance returns the MIG price sheet to sales',
+    updateDoc(doc(chief, 'erp_approvals', 'apr-quote-q-issue'), {
+      status: 'Từ chối',
+      rejectReason: 'Bien thap',
+      decisionComment: 'Bien thap',
+      updatedAt: '2026-12-02T00:00:00.000Z',
+    })
+  );
+  await expectAllow(
+    'sales resubmits the returned price sheet',
+    updateDoc(doc(staff, 'erp_approvals', 'apr-quote-q-issue'), {
+      status: 'Chờ phê duyệt',
+      reworkCount: 1,
+      financeConfirm: null,
+      brief: 'Da sua gia',
+    })
+  );
+  await expectDeny(
+    'board still cannot approve before finance confirms again',
+    updateDoc(doc(executive, 'erp_approvals', 'apr-quote-q-issue'), {
+      status: 'Đã phê duyệt',
+      decisionComment: 'Som',
+    })
+  );
+  await expectAllow(
+    'finance confirms the refiled selling price',
+    updateDoc(doc(chief, 'erp_approvals', 'apr-quote-q-issue'), {
+      financeConfirm: { by: 'Ke toan truong', byUid: 'chief-1', at: '2026-12-02T01:00:00.000Z', note: 'Dat' },
+      updatedAt: '2026-12-02T01:00:00.000Z',
+    })
+  );
+  await expectDeny(
+    'sales cannot send the quote after finance confirms but before the board approves',
+    updateDoc(doc(staff, 'erp_quotes', 'q-issue'), { status: 'SENT' })
+  );
+  await expectAllow(
+    'board approves the confirmed MIG price',
+    updateDoc(doc(executive, 'erp_approvals', 'apr-quote-q-issue'), {
+      status: 'Đã phê duyệt',
+      decisionComment: 'Dong y gia ban',
+    })
+  );
+  await expectDeny(
+    'sales cannot send a different total than the approved sheet',
+    updateDoc(doc(staff, 'erp_quotes', 'q-issue'), { status: 'SENT', totalAmount: 1 })
+  );
+  await expectAllow(
+    'sales marks the quote sent after finance and the board',
+    updateDoc(doc(staff, 'erp_quotes', 'q-issue'), { status: 'SENT' })
+  );
+  await expectDeny(
+    'sales cannot keep the sent quote after changing the selling price',
+    updateDoc(doc(staff, 'erp_quotes', 'q-issue'), { totalAmount: 210000000, subtotal: 210000000 })
+  );
+  await expectAllow(
+    'sales drops the sent quote back to pending when the price changes',
+    updateDoc(doc(staff, 'erp_quotes', 'q-issue'), {
+      status: 'PENDING_APPROVAL',
+      totalAmount: 210000000,
+      subtotal: 210000000,
+    })
+  );
+  await expectAllow(
+    'sales reopens the approved price sheet after the price change',
+    updateDoc(doc(staff, 'erp_approvals', 'apr-quote-q-issue'), {
+      status: 'Chờ phê duyệt',
+      financeConfirm: null,
+      reworkCount: 2,
+      amountVnd: 210000000,
+      sellingTotal: 210000000,
+      priceLines: [{ id: '1', description: 'RD', quantity: 1, costUnit: 10, sellUnit: 210000000 }],
+    })
+  );
+  await expectDeny(
+    'sales cannot send again until the new price is confirmed and approved',
+    updateDoc(doc(staff, 'erp_quotes', 'q-issue'), { status: 'SENT', totalAmount: 210000000 })
+  );
+
+  await expectAllow(
+    'MVN quote can be created already sent',
+    setDoc(doc(executive, 'erp_quotes', 'q-mvn-sent'), issuedQuote('q-mvn-sent', 1000, 'SENT', 'MVN'))
+  );
+  await expectAllow(
+    'a legacy approved MIG quote with no price sheet can still be marked sent',
+    setDoc(doc(claimAdmin, 'erp_quotes', 'q-legacy-approved'), issuedQuote('q-legacy-approved', 5000, 'APPROVED')).then(() =>
+      updateDoc(doc(staff, 'erp_quotes', 'q-legacy-approved'), { status: 'SENT' })
+    )
+  );
+
+  await expectAllow(
+    'sales prepares a quote under the department threshold',
+    setDoc(doc(staff, 'erp_quotes', 'q-low-issue'), issuedQuote('q-low-issue', 1000000, 'PENDING_APPROVAL'))
+  );
+  await expectAllow(
+    'sales files the under-threshold price sheet on the department route',
+    setDoc(doc(staff, 'erp_approvals', 'apr-quote-q-low-issue'), issueSheet('apr-quote-q-low-issue', 1000000, 'TRUONG_PHONG_KD'))
+  );
+  await expectAllow(
+    'finance confirms the under-threshold price',
+    updateDoc(doc(chief, 'erp_approvals', 'apr-quote-q-low-issue'), {
+      financeConfirm: { by: 'Ke toan truong', byUid: 'chief-1', at: '2026-12-02T02:00:00.000Z', note: '' },
+      updatedAt: '2026-12-02T02:00:00.000Z',
+    })
+  );
+  await expectAllow(
+    'sales head approves the under-threshold price sheet',
+    updateDoc(doc(salesHead, 'erp_approvals', 'apr-quote-q-low-issue'), {
+      status: 'Đã phê duyệt',
+      decisionComment: 'Duoi nguong',
+    })
+  );
+  await expectAllow(
+    'sales sends the under-threshold quote after the department approval',
+    updateDoc(doc(staff, 'erp_quotes', 'q-low-issue'), { status: 'APPROVED' })
+  );
+
   // Lưu đồ V10.03 bước IV: hợp đồng do Ban TGĐ duyệt; Kế toán không duyệt thay.
   await testEnv.withSecurityRulesDisabled(async (ctx) => {
     await setDoc(doc(ctx.firestore(), 'erp_approvals', 'apr-contract-ct-flow'), {

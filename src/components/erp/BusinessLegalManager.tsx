@@ -8,6 +8,8 @@ import { shouldAdvanceLeadStage } from '../../utils/pipeline';
 import { auth } from '../../lib/firebase';
 import { buildSalesApproval, priceSheetTotals, quotationGate, resolveSalesSettings } from '../../utils/salesProcess';
 import { OrderTypeBadge } from './SalesProcessPanel';
+import { QuoteIssueBar } from './QuoteIssueBar';
+import { customerReleaseBlock } from '../../utils/quoteIssue';
 import { useProductionCosts } from '../../hooks/useProductionCosts';
 import { productionCostGate, quoteCostIssue } from '../../utils/productionCost';
 import { buildApprovalRequest } from '../../utils/approvals';
@@ -70,7 +72,8 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
     convertQuoteToContract,
     openOnlineSigning,
     getPublicSigningUrl,
-    salesSettings
+    salesSettings,
+    approvals
   } = useERP();
   const productionCosts = useProductionCosts(currentUser);
 
@@ -130,11 +133,22 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
   const totalCollected = filteredContracts.reduce((s, c) => s + (c.paidAmount || 0), 0);
   const totalReceivable = Math.max(0, totalContractValue - totalCollected);
 
+  const releaseBlocked = (quote: ERPQuote) => {
+    const message = customerReleaseBlock(quote, approvals);
+    if (!message) return false;
+    onShowToast(message, 'error');
+    return true;
+  };
+
   const handleCopySignLink = (
     type: 'quote' | 'contract',
     docId: string,
     codeLabel: string
   ) => {
+    if (type === 'quote') {
+      const quote = quotes.find((item) => item.id === docId);
+      if (quote && releaseBlocked(quote)) return;
+    }
     const url = getPublicSigningUrl(type, docId);
     navigator.clipboard.writeText(url);
     onShowToast(`Đã sao chép đường link Ký số 2 bên của ${codeLabel}!`, 'info');
@@ -700,6 +714,7 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
                         <div className="font-bold text-slate-900">{qt.customerName}</div>
                         <div className="text-[11px] text-slate-600 mt-0.5">{qt.subject}</div>
                         <OrderTypeBadge value={qt.orderType} />
+                        <QuoteIssueBar quote={qt} onToast={onShowToast} />
                       </td>
                       <td className="p-3 text-right font-mono font-bold text-slate-900 tabular-nums whitespace-nowrap">
                         {qt.totalAmount.toLocaleString('vi-VN')} đ
@@ -753,7 +768,10 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
                       <td className="p-3 text-right whitespace-nowrap">
                         <div className="inline-flex items-center gap-1">
                           <button
-                            onClick={() => openOnlineSigning('quote', qt.id)}
+                            onClick={() => {
+                              if (releaseBlocked(qt)) return;
+                              openOnlineSigning('quote', qt.id);
+                            }}
                             className="px-2.5 py-1.5 bg-red-600 hover:bg-red-700 text-white rounded-lg font-bold text-[11px] inline-flex items-center gap-1"
                           >
                             <PenTool className="w-3 h-3" /> Ký số
@@ -766,14 +784,20 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
                             <Copy className="w-3.5 h-3.5" />
                           </button>
                           <button
-                            onClick={() => printQuoteA4(qt)}
+                            onClick={() => {
+                              if (releaseBlocked(qt)) return;
+                              printQuoteA4(qt);
+                            }}
                             title="In Báo giá A4"
                             className="p-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-lg"
                           >
                             <Printer className="w-3.5 h-3.5" />
                           </button>
                           <button
-                            onClick={() => exportQuoteToWord(qt)}
+                            onClick={() => {
+                              if (releaseBlocked(qt)) return;
+                              exportQuoteToWord(qt);
+                            }}
                             title="Xuất Báo giá ra Word (.doc)"
                             className="p-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg"
                           >
@@ -831,7 +855,11 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
                 </div>
                 <div className="flex items-center gap-2 pt-2 border-t border-slate-200">
                   <button
-                    onClick={() => filteredQuotes[0] && openOnlineSigning('quote', filteredQuotes[0].id)}
+                    onClick={() => {
+                      const quote = filteredQuotes[0];
+                      if (!quote || releaseBlocked(quote)) return;
+                      openOnlineSigning('quote', quote.id);
+                    }}
                     className="flex-1 py-1.5 bg-red-600 hover:bg-red-700 text-white rounded-lg font-bold text-[11px] flex items-center justify-center gap-1"
                   >
                     <PenTool className="w-3 h-3" /> Mở Ký Số Báo Giá

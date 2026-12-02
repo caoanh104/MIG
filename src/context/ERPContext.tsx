@@ -2098,6 +2098,22 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (isSalesProcessKind(target.kind) && !reason?.trim()) {
       throw new Error('Cần nhập ý kiến khi duyệt hoặc trả lại.');
     }
+    if (target.kind === 'PRICE_SHEET' && decision === 'Đã phê duyệt' && !target.financeConfirm) {
+      throw new Error('Chờ TCKT xác nhận giá rồi mới duyệt giá bán.');
+    }
+    if (
+      target.kind === 'PRICE_SHEET' &&
+      decision === 'Đã phê duyệt' &&
+      target.entity !== 'MVN' &&
+      target.entity !== 'MSG' &&
+      target.sourceType === 'erp_quotes' &&
+      target.sourceId
+    ) {
+      const linkedQuote = quotes.find((item) => item.id === target.sourceId);
+      if (linkedQuote && Math.round(target.amountVnd || 0) !== Math.round(linkedQuote.totalAmount || 0)) {
+        throw new Error('Giá trên báo giá không khớp tờ trình. Kinh doanh sửa giá và trình lại.');
+      }
+    }
     if (
       (target.sourceType === 'erp_ecn' || target.sourceType === 'erp_ncr' || target.sourceType === 'erp_scan_events') &&
       target.sourceId
