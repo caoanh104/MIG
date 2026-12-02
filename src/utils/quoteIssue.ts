@@ -32,7 +32,7 @@ type IssueQuote = {
   costLines?: Array<{ id: string; quantity?: number; costUnit?: number; sellUnit?: number }>;
 };
 
-const ISSUED = new Set(['SENT', 'ACCEPTED', 'CONVERTED', 'EXPIRED']);
+const RELEASED = new Set(['SENT', 'ACCEPTED', 'CONVERTED']);
 
 /** MIG và bản ghi thiếu pháp nhân (rules coi là MIG). MVN/MSG giữ nguyên. */
 export function quoteUsesMigPriceGate(quote: { entity?: string | null }): boolean {
@@ -54,12 +54,13 @@ export function priceSheetForQuote(
   ) as ERPApprovalRequest | undefined;
 }
 
+/** Khớp đúng số rules so sánh: amountVnd trên phiếu và totalAmount trên báo giá. */
 export function pricesMatchSheet(
   sheet: Pick<ERPApprovalRequest, 'amountVnd'> | null | undefined,
   quote: { totalAmount?: number }
 ): boolean {
-  if (!sheet) return false;
-  return Math.round(Number(sheet.amountVnd) || 0) === Math.round(Number(quote.totalAmount) || 0);
+  if (!sheet || quote.totalAmount == null || sheet.amountVnd == null) return false;
+  return Number(sheet.amountVnd) === Number(quote.totalAmount);
 }
 
 export function sellingFingerprint(quote: IssueQuote): string {
@@ -79,7 +80,12 @@ export function quoteIssueStep(
   sheet: Pick<ERPApprovalRequest, 'kind' | 'status' | 'financeConfirm' | 'routeTo' | 'amountVnd'> | null | undefined
 ): QuoteIssueStep {
   if (!quoteUsesMigPriceGate(quote)) return 'UNGOVERNED';
-  if (ISSUED.has(quote.status || '')) return 'GRANDFATHERED';
+  if (RELEASED.has(quote.status || '')) return 'GRANDFATHERED';
+  if (quote.status === 'EXPIRED') {
+    if (!sheet || sheet.kind !== 'PRICE_SHEET') return 'GRANDFATHERED';
+    if (sheet.status === 'Đã phê duyệt' && sheet.financeConfirm && pricesMatchSheet(sheet, quote)) return 'GRANDFATHERED';
+    return 'STALE';
+  }
   if (!sheet || sheet.kind !== 'PRICE_SHEET') {
     return quote.status === 'APPROVED' ? 'GRANDFATHERED' : 'WAIT_TCKT';
   }
@@ -122,20 +128,28 @@ export function customerReleaseBlock(quote: IssueQuote, approvals: ERPApprovalRe
   return `${quoteIssueLabel(step, quote.status)}. Chưa gửi báo giá cho khách.`;
 }
 
+export function priceRevisionMessage(quote: { status?: string }): string {
+  if (quote.status === 'ACCEPTED') return 'Báo giá khách đã chấp thuận. Không sửa giá tại đây.';
+  if (quote.status === 'CONVERTED') return 'Báo giá đã chuyển thành hợp đồng. Không sửa giá tại đây.';
+  return '';
+}
+
 export function canMarkQuoteSent(step: QuoteIssueStep, status?: string): boolean {
   if (status === 'SENT' || status === 'ACCEPTED' || status === 'CONVERTED' || status === 'EXPIRED') return false;
   return step === 'READY' || step === 'GRANDFATHERED';
 }
 
+/** Tiền đồng nguyên, cùng cách làm tròn với amountVnd trên tờ trình (Math.round). */
 export function sellingTotals(lines: PriceCostLine[], vatRate = 10) {
   const totals = priceSheetTotals(lines);
   const rate = Number.isFinite(vatRate) ? vatRate : 10;
-  const vatAmount = Math.round((totals.sellingTotal * rate) / 100);
+  const subtotal = Math.round(totals.sellingTotal);
+  const vatAmount = Math.round((subtotal * rate) / 100);
   return {
-    subtotal: totals.sellingTotal,
+    subtotal,
     vatAmount,
-    totalAmount: totals.sellingTotal + vatAmount,
-    costTotal: totals.costTotal,
+    totalAmount: subtotal + vatAmount,
+    costTotal: Math.round(totals.costTotal),
     marginPercent: totals.marginPercent
   };
 }

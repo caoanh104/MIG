@@ -10,9 +10,11 @@ import {
   pricesMatchSheet,
   quoteIssueLabel,
   quoteIssueStep,
+  priceRevisionMessage,
   quoteUsesMigPriceGate,
   reopenPriceSheet,
-  sellingFingerprint
+  sellingFingerprint,
+  sellingTotals
 } from './quoteIssue';
 
 const threshold = DEFAULT_APPROVAL_THRESHOLD_VND;
@@ -77,6 +79,14 @@ assert.equal(
   quoteIssueStep(mig, sheet({ status: 'Đã phê duyệt', financeConfirm: finance, amountVnd: 100 })),
   'STALE'
 );
+assert.equal(quoteIssueStep({ ...mig, status: 'EXPIRED' }, undefined), 'GRANDFATHERED');
+assert.equal(
+  quoteIssueStep({ ...mig, status: 'EXPIRED', totalAmount: 1 }, sheet({ status: 'Đã phê duyệt', financeConfirm: finance })),
+  'STALE'
+);
+assert.equal(customerReleaseBlock({ ...mig, status: 'EXPIRED', totalAmount: 1 }, [sheet({ status: 'Đã phê duyệt', financeConfirm: finance })]), 'Giá đã đổi — chờ TCKT xác nhận lại. Chưa gửi báo giá cho khách.');
+assert.equal(priceRevisionMessage({ status: 'ACCEPTED' }), 'Báo giá khách đã chấp thuận. Không sửa giá tại đây.');
+assert.equal(priceRevisionMessage({ status: 'CONVERTED' }), 'Báo giá đã chuyển thành hợp đồng. Không sửa giá tại đây.');
 assert.equal(quoteIssueStep({ ...mig, status: 'SENT' }, undefined), 'GRANDFATHERED');
 assert.equal(quoteIssueStep({ ...mig, status: 'APPROVED' }, undefined), 'GRANDFATHERED');
 assert.equal(quoteIssueLabel('GRANDFATHERED', 'SENT'), 'Đã gửi khách');
@@ -133,6 +143,12 @@ assert.equal(reopened.reworkCount, 2);
 assert.equal(reopened.amountVnd, 220);
 assert.equal(reopened.routeTo, 'TRUONG_PHONG_KD');
 assert.equal(pricesMatchSheet(reopened, { totalAmount: 220 }), true);
+assert.equal(pricesMatchSheet({ amountVnd: 111 }, { totalAmount: 110.6 }), false);
+const fractional = sellingTotals([{ id: 'a', description: 'Lẻ', quantity: 3, costUnit: 1, sellUnit: 10.4 }], 10);
+assert.equal(fractional.subtotal, 31);
+assert.equal(fractional.vatAmount, 3);
+assert.equal(fractional.totalAmount, 34);
+assert.equal(Number.isInteger(fractional.totalAmount), true);
 
 const tckt = { id: 'acc-1', departmentCode: 'PHONG_TAI_CHINH_KE_TOAN', entity: 'MIG', status: 'ACTIVE' };
 assert.equal(canRejectPrice(tckt, sheet({ financeConfirm: finance }), 'other'), true);

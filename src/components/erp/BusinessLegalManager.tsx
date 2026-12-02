@@ -9,7 +9,7 @@ import { auth } from '../../lib/firebase';
 import { buildSalesApproval, priceSheetTotals, quotationGate, resolveSalesSettings } from '../../utils/salesProcess';
 import { OrderTypeBadge } from './SalesProcessPanel';
 import { QuoteIssueBar } from './QuoteIssueBar';
-import { customerReleaseBlock } from '../../utils/quoteIssue';
+import { customerReleaseBlock, sellingTotals } from '../../utils/quoteIssue';
 import { useProductionCosts } from '../../hooks/useProductionCosts';
 import { productionCostGate, quoteCostIssue } from '../../utils/productionCost';
 import { buildApprovalRequest } from '../../utils/approvals';
@@ -233,9 +233,6 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
       onShowToast('Báo giá cần ít nhất một hạng mục.', 'error');
       return;
     }
-    const subtotal = items.reduce((sum, item) => sum + item.amount, 0);
-    const vatAmount = Math.round(subtotal * 0.1);
-    const totalAmount = subtotal + vatAmount;
     const entity =
       selectedEntity === 'MVN' || selectedEntity === 'MSG' ? selectedEntity : 'MIG';
     const linkedLead =
@@ -265,6 +262,7 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
         sellUnit: Number(line.unitPrice) || 0
       }));
     const sheet = priceSheetTotals(costLines);
+    const money = sellingTotals(costLines, 10);
     // Form này nhập giá vốn theo từng dòng: đã có chi phí đầu vào của Ban Công nghệ thì giá vốn của các dòng
     // được lưu (không tính dòng trống bị bỏ) phải lớn hơn 0.
     if (linkedLead && productionCostVnd > 0) {
@@ -289,10 +287,10 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
       customerPhone: cust.phone,
       subject: qSubject,
       items,
-      subtotal,
+      subtotal: money.subtotal,
       vatRate: 10,
-      vatAmount,
-      totalAmount,
+      vatAmount: money.vatAmount,
+      totalAmount: money.totalAmount,
       deliveryTerms: 'Giao hàng từng đợt trong vòng 30 ngày kể từ ngày Hợp đồng có hiệu lực.',
       paymentTerms:
         'Tạm ứng 30% khi ký HĐ; 50% khi bàn giao thiết bị; 20% khi nghiệm thu hoàn tất.',
@@ -325,7 +323,7 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
         sourceId: newQuote.id,
         moduleCode: 'KD05',
         kind: 'PRICE_SHEET',
-        amountVnd: totalAmount,
+        amountVnd: money.totalAmount,
         orderType: newQuote.orderType,
         thresholdVnd: settings.amountThresholdVnd,
         slaWorkingDays: settings.slaWorkingDays,

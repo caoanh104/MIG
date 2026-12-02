@@ -51,6 +51,7 @@ import {
   SigningDocumentType,
   DigitalSignatureInfo,
 } from '../../types/erp';
+import { customerReleaseBlock } from '../../utils/quoteIssue';
 
 interface OnlineSigningPortalProps {
   docType: SigningDocumentType;
@@ -670,7 +671,15 @@ export const OnlineSigningPortal: React.FC<OnlineSigningPortalProps> = ({
 
   const publicUrl = getPublicSigningUrl(docType, rootDoc.id, subId);
 
+  const quoteReleaseBlock = isQuoteDoc && quote ? customerReleaseBlock(quote, erp.approvals || []) : '';
+  const blockQuoteRelease = () => {
+    if (!quoteReleaseBlock) return false;
+    if (onShowToast) onShowToast(quoteReleaseBlock, 'error');
+    return true;
+  };
+
   const handleCopyPublicLink = () => {
+    if (isQuoteDoc && blockQuoteRelease()) return;
     navigator.clipboard.writeText(publicUrl);
     setCopiedLink(true);
     if (onShowToast) {
@@ -680,7 +689,10 @@ export const OnlineSigningPortal: React.FC<OnlineSigningPortalProps> = ({
   };
 
   const handlePrintCurrentDoc = () => {
-    if (isQuoteDoc && quote) return printQuoteA4(quote);
+    if (isQuoteDoc && quote) {
+      if (blockQuoteRelease()) return;
+      return printQuoteA4(quote);
+    }
     if (!contract) return;
     if ((docType === 'acceptance' || docType === 'handover') && acceptanceSubDoc) {
       return printAcceptanceA4(contract, acceptanceSubDoc);
@@ -695,7 +707,10 @@ export const OnlineSigningPortal: React.FC<OnlineSigningPortalProps> = ({
   };
 
   const handleExportWordCurrentDoc = () => {
-    if (isQuoteDoc && quote) return exportQuoteToWord(quote);
+    if (isQuoteDoc && quote) {
+      if (blockQuoteRelease()) return;
+      return exportQuoteToWord(quote);
+    }
     if (!contract) return;
     if ((docType === 'acceptance' || docType === 'handover') && acceptanceSubDoc) {
       return exportAcceptanceToWord(contract, acceptanceSubDoc);

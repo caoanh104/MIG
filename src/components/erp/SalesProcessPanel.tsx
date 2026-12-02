@@ -30,7 +30,7 @@ import {
 import { useProductionCosts } from '../../hooks/useProductionCosts';
 import { productionCostGate } from '../../utils/productionCost';
 import { buildPriceConfirm, buildPriceRejection, canConfirmPrice, canRejectPrice, priceConfirmIssue, priceRejectIssue } from '../../utils/priceConfirm';
-import { applyPriceRevision, quoteIssueLabel, quoteIssueStep } from '../../utils/quoteIssue';
+import { applyPriceRevision, priceRevisionMessage, quoteIssueLabel, quoteIssueStep, sellingTotals } from '../../utils/quoteIssue';
 
 function legalEntityOf(value: string | undefined): 'MIG' | 'MVN' | 'MSG' {
   if (value === 'MVN' || value === 'MSG') return value;
@@ -408,6 +408,11 @@ export function ApprovalSalesBody({ item }: { item: ERPApprovalRequest }) {
                 }
                 setFormError('');
                 const quote = item.kind === 'PRICE_SHEET' && item.sourceId ? quotes.find((row) => row.id === item.sourceId) : undefined;
+                const blocked = quote ? priceRevisionMessage(quote) : '';
+                if (blocked) {
+                  setFormError(blocked);
+                  return;
+                }
                 const revised = quote && item.kind === 'PRICE_SHEET' ? applyPriceRevision(quote, lines) : undefined;
                 const next = resubmitSalesApproval(
                   item,
@@ -448,11 +453,7 @@ export function ApprovalSalesBody({ item }: { item: ERPApprovalRequest }) {
               />
               <input
                 type="number"
-                value={
-                  item.kind === 'PRICE_SHEET'
-                    ? priceSheetTotals(lines).sellingTotal + Math.round(priceSheetTotals(lines).sellingTotal * 0.1)
-                    : amount
-                }
+                value={item.kind === 'PRICE_SHEET' ? sellingTotals(lines, 10).totalAmount : amount}
                 readOnly={item.kind === 'PRICE_SHEET'}
                 onChange={(event) => setAmount(Number(event.target.value))}
                 className="w-40 rounded-lg border border-slate-300 p-2 font-mono"
@@ -770,10 +771,8 @@ export function OpportunityQuoteButton({
               try {
                 if (!currentUser) return;
                 const entity = legalEntityOf(lead.entity);
-                const totals = priceSheetTotals(lines);
+                const totals = sellingTotals(lines, 10);
                 const cust = customers.find((item) => item.id === lead.customerId);
-                const subtotal = totals.sellingTotal;
-                const vatAmount = Math.round(subtotal * 0.1);
                 const quoteId = `qt-from-${lead.id}`;
                 const quote = {
                   id: quoteId,
@@ -799,10 +798,10 @@ export function OpportunityQuoteButton({
                     amount: line.quantity * line.sellUnit,
                     warrantyMonths: 24
                   })),
-                  subtotal,
+                  subtotal: totals.subtotal,
                   vatRate: 10,
-                  vatAmount,
-                  totalAmount: subtotal + vatAmount,
+                  vatAmount: totals.vatAmount,
+                  totalAmount: totals.totalAmount,
                   deliveryTerms: 'Theo thỏa thuận trên hợp đồng.',
                   paymentTerms: 'Theo thỏa thuận trên hợp đồng.',
                   warrantyTerms: 'Theo chính sách bảo hành sản phẩm.',

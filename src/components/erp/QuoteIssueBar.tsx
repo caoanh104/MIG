@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { auth } from '../../lib/firebase';
+import { doc, writeBatch } from 'firebase/firestore';
+import { auth, db, sanitizeDocId, sanitizeErpPayload } from '../../lib/firebase';
 import { useERP } from '../../context/ERPContext';
 import type { ERPQuote, PriceCostLine } from '../../types/erp';
 import { canDecideSalesProcess } from '../../utils/dutyRoles';
@@ -18,6 +19,7 @@ import {
   priceSheetForQuote,
   quoteIssueLabel,
   quoteIssueStep,
+  priceRevisionMessage,
   quoteLines,
   quoteUsesMigPriceGate,
   reopenPriceSheet,
@@ -67,7 +69,13 @@ export function QuoteIssueBar({
     try {
       await work();
     } catch (error) {
-      onToast(error instanceof Error ? error.message : 'Không lưu được.', 'error');
+      const raw = error instanceof Error ? error.message : '';
+      onToast(
+        raw.includes('permission') || raw.includes('PERMISSION')
+          ? 'Không lưu được vì báo giá đã phát hành hoặc chưa đủ duyệt giá.'
+          : raw || 'Không lưu được.',
+        'error'
+      );
     } finally {
       setBusy(false);
     }
@@ -140,10 +148,16 @@ export function QuoteIssueBar({
               return;
             }
             void run(async () => {
-              await upsertApproval(buildPriceRejection(sheet, reason));
-              if (quote.status === 'PENDING_APPROVAL' || quote.status === 'APPROVED' || quote.status === 'DRAFT') {
-                await upsertQuote({ ...quote, status: 'REJECTED', updatedAt: new Date().toISOString() });
+              const now = new Date().toISOString();
+              const rejected = buildPriceRejection(sheet, reason);
+              const batch = writeBatch(db);
+              const approvalId = sanitizeDocId(rejected.id);
+              const approvalClean = sanitizeErpPayload({ ...rejected, id: approvalId, updatedAt: now });
+              batch.set(doc(db, 'erp_approvals', approvalId), JSON.parse(JSON.stringify(approvalClean)), { merge: true });
+              if (quote.status === 'DRAFT' || quote.status === 'PENDING_APPROVAL' || quote.status === 'APPROVED') {
+                batch.update(doc(db, 'erp_quotes', sanitizeDocId(quote.id)), { status: 'REJECTED', updatedAt: now });
               }
+              await batch.commit();
               setReason('');
               onToast('Đã trả tờ trình giá về Kinh doanh.', 'info');
             });
@@ -242,6 +256,11 @@ export function QuoteIssueBar({
                 const filled = lines.filter((line) => line.description.trim() && line.quantity > 0);
                 if (filled.length === 0) {
                   onToast('Cần ít nhất một dòng giá.', 'error');
+                  return;
+                }
+                const blocked = priceRevisionMessage(quote);
+                if (blocked) {
+                  onToast(blocked, 'error');
                   return;
                 }
                 const revised = applyPriceRevision(quote, filled);

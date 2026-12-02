@@ -2352,13 +2352,64 @@ async function main() {
     'sales cannot create a MIG quote that is already accepted',
     setDoc(doc(staff, 'erp_quotes', 'q-born-accepted'), issuedQuote('q-born-accepted', 1000, 'ACCEPTED'))
   );
-  await expectAllow(
-    'sales may expire a pending quote',
+  await expectDeny(
+    'sales cannot expire a pending MIG quote without the price sheet',
     updateDoc(doc(staff, 'erp_quotes', 'q-issue'), { status: 'EXPIRED' })
   );
   await expectDeny(
-    'an expired quote still cannot be marked sent without the price sheet',
-    updateDoc(doc(staff, 'erp_quotes', 'q-issue'), { status: 'SENT' })
+    'sales cannot mark a pending MIG quote approved without the price sheet',
+    updateDoc(doc(staff, 'erp_quotes', 'q-issue'), { status: 'APPROVED' })
+  );
+  await expectDeny(
+    'sales cannot create a MIG quote that is already converted',
+    setDoc(doc(staff, 'erp_quotes', 'q-born-converted'), issuedQuote('q-born-converted', 1000, 'CONVERTED'))
+  );
+  await expectDeny(
+    'sales cannot create a MIG quote that is already expired',
+    setDoc(doc(staff, 'erp_quotes', 'q-born-expired'), issuedQuote('q-born-expired', 1000, 'EXPIRED'))
+  );
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const setup = ctx.firestore();
+    await setDoc(doc(setup, 'erp_quotes', 'q-old-expired'), issuedQuote('q-old-expired', 4000, 'EXPIRED'));
+    await setDoc(doc(setup, 'erp_quotes', 'q-old-accepted'), issuedQuote('q-old-accepted', 4000, 'ACCEPTED'));
+    await setDoc(doc(setup, 'erp_users', 'tckt-all'), {
+      id: 'tckt-all',
+      fullName: 'TCKT lien phap nhan',
+      email: 'tckt.all@mig.com.vn',
+      departmentCode: 'PHONG_TAI_CHINH_KE_TOAN',
+      role: 'STAFF',
+      entity: 'ALL',
+      accountKind: 'STAFF',
+      status: 'ACTIVE',
+    });
+  });
+  await expectDeny(
+    'an already expired quote cannot become approved without a sheet',
+    updateDoc(doc(staff, 'erp_quotes', 'q-old-expired'), { status: 'APPROVED' })
+  );
+  await expectDeny(
+    'an already expired quote cannot become sent without a sheet',
+    updateDoc(doc(staff, 'erp_quotes', 'q-old-expired'), { status: 'SENT' })
+  );
+  await expectDeny(
+    'an expired quote cannot keep EXPIRED after the selling price changes',
+    updateDoc(doc(staff, 'erp_quotes', 'q-old-expired'), { totalAmount: 5000, subtotal: 5000 })
+  );
+  await expectDeny(
+    'an accepted quote cannot become sent without a sheet',
+    updateDoc(doc(staff, 'erp_quotes', 'q-old-accepted'), { status: 'SENT' })
+  );
+  const tcktAll = testEnv.authenticatedContext('tckt-all', {
+    email: 'tckt.all@mig.com.vn',
+    email_verified: true,
+  }).firestore();
+  await expectAllow(
+    'finance with entity ALL can return a pending MIG quote',
+    updateDoc(doc(tcktAll, 'erp_quotes', 'q-issue'), { status: 'REJECTED', updatedAt: '2026-12-02T03:00:00.000Z' })
+  );
+  await expectDeny(
+    'admin cannot mark a quote sent on update without a price sheet',
+    updateDoc(doc(claimAdmin, 'erp_quotes', 'q-issue'), { status: 'SENT' })
   );
   await expectDeny(
     'an approved quote cannot keep that status after the cost changes',

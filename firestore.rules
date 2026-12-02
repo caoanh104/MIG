@@ -1960,8 +1960,11 @@ service cloud.firestore {
       return data.get('entity', 'MIG') == 'MIG';
     }
 
+    // SENT, APPROVED, ACCEPTED, CONVERTED, EXPIRED đều là trạng thái đã phát hành.
+    // Chứng từ khớp tổng tiền (amountVnd), không băm từng dòng: rules không băm được list trong ngân sách
+    // biểu thức. Sau khi đã phát hành, migSellingChanged khóa items, giá vốn và biên nên dòng không lệch tổng.
     function migIssuedStatus(status) {
-      return status == 'SENT' || status == 'APPROVED' || status == 'ACCEPTED' || status == 'CONVERTED';
+      return status == 'SENT' || status == 'APPROVED' || status == 'ACCEPTED' || status == 'CONVERTED' || status == 'EXPIRED';
     }
 
     function migSellingChanged() {
@@ -1976,30 +1979,37 @@ service cloud.firestore {
       );
     }
 
-    // Chỉ khóa giá khi báo giá đang ở trạng thái đã phát hành và vẫn giữ trạng thái đó.
-    // Lúc chuyển từ chờ sang đã duyệt, Kinh doanh/phiếu duyệt được ghi giá vốn khớp tờ trình.
-    function migPriceHoldOk() {
-      return !migSellingChanged() || !(migIssuedStatus(incoming().get('status', '')) && migIssuedStatus(existing().get('status', '')));
+    function migPriceLockedStatus(status) {
+      return migIssuedStatus(status) || status == 'EXPIRED';
     }
 
+    // Khóa giá khi báo giá giữ trạng thái đã phát hành hoặc hết hạn.
+    // Lúc chuyển từ chờ sang đã duyệt, Kinh doanh/phiếu duyệt được ghi giá vốn khớp tờ trình.
+    function migPriceHoldOk() {
+      return !migSellingChanged() || !(migPriceLockedStatus(incoming().get('status', '')) && migPriceLockedStatus(existing().get('status', '')));
+    }
+
+    // Mọi lần đổi sang trạng thái đã phát hành đều cần tờ trình. Ngoại lệ duy nhất: báo giá
+    // đã APPROVED từ trước và không có apr-quote-<id> thì được SENT. Không tạo được APPROVED
+    // mới nếu thiếu tờ trình, nên không đi vòng EXPIRED → APPROVED → SENT.
     function migNeedsIssueProof() {
       let next = incoming().get('status', '');
       let prev = existing().get('status', '');
-      let entering = migIssuedStatus(next) && !migIssuedStatus(prev);
-      let sendApproved = next == 'SENT' && prev == 'APPROVED';
-      return migQuoteData(incoming()) && (entering || sendApproved);
+      return migQuoteData(incoming()) && next != prev && migIssuedStatus(next);
     }
 
     function issuedSheetOk(docId) {
       let path = /databases/$(database)/documents/erp_approvals/$('apr-quote-' + docId);
-      return exists(path) &&
-        get(path).data.get('kind', '') == 'PRICE_SHEET' &&
-        get(path).data.get('status', '') == 'Đã phê duyệt' &&
-        get(path).data.get('financeConfirm', null) != null &&
-        get(path).data.get('sourceType', '') == 'erp_quotes' &&
-        get(path).data.get('sourceId', '') == docId &&
-        get(path).data.get('entity', '') == 'MIG' &&
-        get(path).data.get('amountVnd', -1) == incoming().get('totalAmount', -2);
+      let present = exists(path);
+      let sheet = present ? get(path).data : {};
+      return present &&
+        sheet.get('kind', '') == 'PRICE_SHEET' &&
+        sheet.get('status', '') == 'Đã phê duyệt' &&
+        sheet.get('financeConfirm', null) != null &&
+        sheet.get('sourceType', '') == 'erp_quotes' &&
+        sheet.get('sourceId', '') == docId &&
+        sheet.get('entity', '') == 'MIG' &&
+        sheet.get('amountVnd', -1) == incoming().get('totalAmount', -2);
     }
 
     function legacyApprovedSend(docId) {
@@ -2008,9 +2018,12 @@ service cloud.firestore {
         !exists(/databases/$(database)/documents/erp_approvals/$('apr-quote-' + docId));
     }
 
+    // Tạo mới ở trạng thái đã phát hành chỉ quản trị (nạp báo giá cũ).
+    // Cập nhật không lặp ngoại lệ này: nhánh update đã sát trần 1000 biểu thức, thêm kiểm tra quản trị
+    // trên mọi ghi làm phép cập nhật không đánh giá được. Báo giá APPROVED cũ không tờ trình vẫn SENT được.
     function quoteIssueCreateOk(docId) {
-      let issued = migQuoteData(incoming()) && migIssuedStatus(incoming().get('status', ''));
-      return !issued || issuedSheetOk(docId) || subsystemCanonicalAdmin();
+      return docId.size() > 0 &&
+        (!migQuoteData(incoming()) || !migIssuedStatus(incoming().get('status', '')) || subsystemCanonicalAdmin());
     }
 
     function quoteIssueUpdateOk(docId) {
@@ -2020,8 +2033,22 @@ service cloud.firestore {
     function quoteExternalStatusOk() {
       let next = incoming().get('status', '');
       let prev = existing().get('status', '');
-      let entering = migIssuedStatus(next) && !migIssuedStatus(prev);
-      return !migQuoteData(incoming()) || !entering;
+      return !migQuoteData(incoming()) || next == prev || (prev == 'SENT' && next == 'ACCEPTED');
+    }
+
+    // TCKT pháp nhân ALL không ghi được báo giá qua commercialQuoteContractWrite. Nhánh này chỉ
+    // cho trả báo giá MIG về REJECTED, không đổi tiền.
+    function quoteFinanceReturnOk() {
+      let next = incoming().get('status', '');
+      let prev = existing().get('status', '');
+      let actor = next == 'REJECTED' ? subsystemActor() : {};
+      return next == 'REJECTED' &&
+        (prev == 'DRAFT' || prev == 'PENDING_APPROVAL' || prev == 'APPROVED') &&
+        migQuoteData(existing()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) &&
+        subsystemActiveStaff(actor) &&
+        actor.get('departmentCode', '') == 'PHONG_TAI_CHINH_KE_TOAN' &&
+        (actor.get('entity', '') == 'ALL' || actor.get('entity', '') == existing().get('entity', 'MIG'));
     }
 
     // Collection: erp_quotes (No public get; external signing validated via erp_signing_tokens; Party B requires canUserSignSeal)
@@ -2043,7 +2070,8 @@ service cloud.firestore {
         isValidNonNegNumber('taxAmount') &&
         isValidNonNegNumber('totalAmount') &&
         ((commercialQuoteContractWrite(existing(), true, false) && !('signToken' in incoming()) && quoteIssueUpdateOk(docId)) ||
-         (isValidExternalPartyASignUpdate(docId) && incoming().totalAmount == existing().totalAmount && quoteExternalStatusOk()));
+         (isValidExternalPartyASignUpdate(docId) && incoming().totalAmount == existing().totalAmount && quoteExternalStatusOk()) ||
+         quoteFinanceReturnOk());
       allow delete: if subsystemCanonicalAdmin();
     }
 
