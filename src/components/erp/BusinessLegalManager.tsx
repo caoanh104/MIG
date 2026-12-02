@@ -14,9 +14,12 @@ import { buildApprovalRequest } from '../../utils/approvals';
 import { recordEntityFor } from '../../utils/dutyRoles';
 import {
   CONTRACT_SIGNED_LOCK_NOTE,
+  DUPLICATE_CONTRACT_CODE_MESSAGE,
   applyContractForm,
+  contractCodeTaken,
   contractEditLocked,
-  contractSignDateValue
+  contractSignDateValue,
+  isContractSignDate
 } from '../../utils/contractEdit';
 import { LegalEntityId } from '../../types/mig';
 import {
@@ -389,6 +392,15 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
       onShowToast(CONTRACT_SIGNED_LOCK_NOTE, 'error');
       return;
     }
+    if (!isContractSignDate(signDate)) {
+      onShowToast('Ngày ký không hợp lệ. Vui lòng nhập theo dạng d/m/yyyy.', 'error');
+      return;
+    }
+    const code = cCode.trim();
+    if (contractCodeTaken(contracts, code, editing?.id)) {
+      onShowToast(DUPLICATE_CONTRACT_CODE_MESSAGE, 'error');
+      return;
+    }
 
     const cust = customers.find((c) => c.id === cCustomerId);
     if (!cust && !editing) {
@@ -431,14 +443,14 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
         })
       );
       closeContractForm();
-      onShowToast(`Đã cập nhật Hợp đồng kinh tế ${cCode.trim() || editing.code}.`, 'success');
+      onShowToast(`Đã cập nhật Hợp đồng kinh tế ${code || editing.code}.`, 'success');
       return;
     }
 
     const entity = recordEntityFor(currentUser, selectedEntity);
     const newContract: ERPContract = {
       id: `ct-${Date.now()}`,
-      code: cCode,
+      code,
       signDate,
       partnerName: customer.name,
       partnerTaxId: customer.taxId,

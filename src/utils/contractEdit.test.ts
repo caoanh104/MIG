@@ -2,9 +2,13 @@ import assert from 'node:assert/strict';
 import type { ERPContract } from '../types/erp';
 import {
   CONTRACT_SIGNED_LOCK_NOTE,
+  DUPLICATE_CONTRACT_CODE_MESSAGE,
   applyContractForm,
+  contractCodeTaken,
   contractEditLocked,
+  contractPeriodForSignDate,
   contractSignDateValue,
+  isContractSignDate,
   type ContractFormValues
 } from './contractEdit';
 
@@ -111,6 +115,29 @@ assert.equal(
 const now = new Date('2026-12-02T04:00:00.000Z');
 assert.equal(contractSignDateValue('  20/10/2025  ', now), '20/10/2025');
 assert.equal(contractSignDateValue('   ', now), now.toLocaleDateString('vi-VN'));
+assert.equal(isContractSignDate('2/12/2026'), true);
+assert.equal(isContractSignDate('02/12/2026'), true);
+assert.equal(isContractSignDate('15/3/2026'), true);
+assert.equal(isContractSignDate('29/02/2024'), true);
+assert.equal(isContractSignDate('29/02/2025'), false);
+assert.equal(isContractSignDate('31/04/2026'), false);
+assert.equal(isContractSignDate('00/1/2026'), false);
+assert.equal(isContractSignDate('2026-03-15'), false);
+assert.equal(isContractSignDate(''), false);
+
+const codes = [
+  { id: 'ct-1', code: ' 01/2026/HĐKT/MIG ' },
+  { id: 'ct-2', code: '09/2026/HĐKT/MIG-B2B' }
+];
+assert.equal(DUPLICATE_CONTRACT_CODE_MESSAGE, 'Số hợp đồng đã tồn tại, vui lòng chọn số khác');
+assert.equal(contractCodeTaken(codes, '09/2026/HĐKT/MIG-B2B'), true);
+assert.equal(contractCodeTaken(codes, ' 09/2026/HĐKT/MIG-B2B '), true);
+assert.equal(contractCodeTaken(codes, '09/2026/HĐKT/MIG-B2B', 'ct-2'), false);
+assert.equal(contractCodeTaken(codes, '01/2026/HĐKT/MIG', 'ct-9'), true);
+assert.equal(contractCodeTaken(codes, 'KHAC/2026'), false);
+assert.equal(contractCodeTaken(codes, '   '), false);
+assert.equal(contractPeriodForSignDate('01/12/2026 - 31/12/2026', '01/12/2026', '2/12/2026'), '2/12/2026 - 31/12/2026');
+assert.equal(contractPeriodForSignDate('Q1/2026 - 31/12/2026', '01/12/2026', '2/12/2026'), 'Q1/2026 - 31/12/2026');
 
 const source = contract({ partyASignature: signed, viewerEmails: ['cu@congty.vn', 'a@congty.vn'] });
 const edited = applyContractForm(source, form(), now);
@@ -124,7 +151,7 @@ assert.equal(edited.customerEmail, 'b@congty.vn');
 assert.equal(edited.value, 3500000);
 assert.equal(edited.paidAmount, 200);
 assert.equal(edited.status, 'pending');
-assert.equal(edited.period, '01/12/2026 - 31/12/2026');
+assert.equal(edited.period, '2/12/2026 - 31/12/2026');
 assert.equal(edited.itemsSummary, '1 bộ');
 assert.equal(edited.deliveryLocation, 'Hà Nội');
 assert.equal(edited.partyASignature, source.partyASignature);
@@ -152,3 +179,12 @@ assert.equal(sameCustomer.partnerBank, 'VCB 001');
 assert.equal(sameCustomer.customerEmail, 'a@congty.vn');
 assert.deepEqual(sameCustomer.viewerEmails, ['cu@congty.vn']);
 assert.equal(sameCustomer.partnerName, 'Công ty A đổi tên');
+assert.equal(sameCustomer.period, '2/12/2026 - 31/12/2026');
+
+const untouchedPeriod = applyContractForm(
+  contract({ signDate: '01/12/2026', period: 'Q1/2026 - 31/12/2026' }),
+  form({ signDate: '15/3/2026' }),
+  now
+);
+assert.equal(untouchedPeriod.signDate, '15/3/2026');
+assert.equal(untouchedPeriod.period, 'Q1/2026 - 31/12/2026');

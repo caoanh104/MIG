@@ -48,6 +48,39 @@ export function contractSignDateValue(input: string, now = new Date()): string {
   return trimmed || now.toLocaleDateString('vi-VN');
 }
 
+/** `d/m/yyyy` hoặc `dd/mm/yyyy` là một ngày dương lịch thật. */
+export function isContractSignDate(value: string): boolean {
+  const match = value.trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  if (!match) return false;
+  const day = Number(match[1]);
+  const month = Number(match[2]);
+  const year = Number(match[3]);
+  if (month < 1 || month > 12 || day < 1) return false;
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+}
+
+export const DUPLICATE_CONTRACT_CODE_MESSAGE = 'Số hợp đồng đã tồn tại, vui lòng chọn số khác';
+
+/** Số hợp đồng đã thuộc một hồ sơ khác (so sau khi cắt khoảng trắng). */
+export function contractCodeTaken(
+  contracts: ReadonlyArray<{ id?: string; code?: string }>,
+  code: string,
+  exceptId?: string
+): boolean {
+  const next = code.trim();
+  if (!next) return false;
+  return contracts.some((item) => item.id !== exceptId && (item.code || '').trim() === next);
+}
+
+/** Nếu thời hạn mở đầu bằng ngày ký cũ thì đổi đúng phần đầu đó sang ngày ký mới. */
+export function contractPeriodForSignDate(period: string, previousSignDate: string, nextSignDate: string): string {
+  const previous = previousSignDate.trim();
+  const next = nextSignDate.trim();
+  if (!previous || previous === next || !period.startsWith(previous)) return period;
+  return next + period.slice(previous.length);
+}
+
 export type ContractFormCustomer = {
   id: string;
   name: string;
@@ -79,6 +112,7 @@ export function applyContractForm(
   now = new Date()
 ): ERPContract {
   const sameCustomer = Boolean(form.customer.id) && form.customer.id === current.customerId;
+  const signDate = contractSignDateValue(form.signDate, now);
   const partnerBank =
     form.customer.bankAccount ||
     (sameCustomer ? current.partnerBank : '') ||
@@ -86,7 +120,8 @@ export function applyContractForm(
   return {
     ...current,
     code: form.code.trim() || current.code,
-    signDate: contractSignDateValue(form.signDate, now),
+    signDate,
+    period: contractPeriodForSignDate(current.period, current.signDate, signDate),
     customerId: form.customer.id || current.customerId,
     customerEmail: form.customer.email || (sameCustomer ? current.customerEmail : undefined),
     // Đổi khách thì bỏ email cổng của bên cũ. upsertContract gộp viewerEmails sẵn có,
