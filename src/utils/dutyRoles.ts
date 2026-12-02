@@ -185,12 +185,13 @@ export function canEditSalesThreshold(user: DutyUser | null | undefined): boolea
 
 /**
  * Duyệt nhận đơn, tờ trình giá và kế hoạch.
- * Dưới ngưỡng: Trưởng phòng KD (MVN: trưởng Khối sản xuất / KH-SX-KD). Mọi loại đơn.
+ * Tuyến trưởng phòng: Trưởng phòng KD. Riêng duyệt nhận làm đơn của MVN: Trưởng phòng KH-SX-KD
+ * (phòng Kinh doanh của MVN). Tờ trình giá và kế hoạch MVN vẫn để trưởng khối sản xuất duyệt.
  * Ban TGĐ luôn duyệt thay bậc này. Từ ngưỡng trở lên: chỉ Ban TGĐ.
  */
 export function canDecideSalesProcess(
   user: DutyUser | null | undefined,
-  item: Pick<ERPApprovalRequest, 'routeTo' | 'entity' | 'requesterUid'>
+  item: Pick<ERPApprovalRequest, 'routeTo' | 'entity' | 'requesterUid' | 'kind'>
 ): boolean {
   if (!isAccountActive(user) || !user) return false;
   if (item.requesterUid && user.id && item.requesterUid === user.id) return false;
@@ -201,11 +202,13 @@ export function canDecideSalesProcess(
   }
   if (item.routeTo === 'TRUONG_PHONG_KD') {
     if (user.entity !== 'ALL' && user.entity !== itemEntity) return false;
-    return (
+    const salesHead = user.role === 'DEPT_HEAD' && user.departmentCode === 'PHONG_KINH_DOANH';
+    const mvnProductionHead =
+      item.kind !== 'FEASIBILITY' &&
+      itemEntity === 'MVN' &&
       user.role === 'DEPT_HEAD' &&
-      (user.departmentCode === 'PHONG_KINH_DOANH' ||
-        (itemEntity === 'MVN' && user.departmentCode === 'KHOI_SAN_XUAT_MES'))
-    );
+      user.departmentCode === 'KHOI_SAN_XUAT_MES';
+    return salesHead || mvnProductionHead;
   }
   return false;
 }

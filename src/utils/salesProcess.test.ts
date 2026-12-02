@@ -7,6 +7,10 @@ import {
   priceSheetTotals,
   quotationGate,
   resubmitSalesApproval,
+  buildSalesApproval,
+  feasibilityRoute,
+  feasibilityRouteLabel,
+  feasibilityStatusLabel,
   resolveSalesSettings,
   routeForAmount
 } from './salesProcess';
@@ -20,6 +24,20 @@ assert.equal(routeForAmount(threshold + 1, 'DON_PHAT_TRIEN', threshold), 'BAN_TO
 assert.equal(routeForAmount(900_000_000, 'SAN_PHAM_CU', threshold), 'BAN_TONG_GIAM_DOC');
 assert.equal(routeForAmount(900_000_000, 'GIA_CONG_CU', threshold), 'BAN_TONG_GIAM_DOC');
 assert.equal(routeForAmount(threshold - 1, 'SAN_PHAM_CU', threshold), 'TRUONG_PHONG_KD');
+assert.equal(feasibilityRoute('MIG', threshold - 1, threshold), 'BAN_TONG_GIAM_DOC');
+assert.equal(feasibilityRoute('MSG', 1_000_000, threshold), 'BAN_TONG_GIAM_DOC');
+assert.equal(feasibilityRoute('MVN', threshold - 1, threshold), 'TRUONG_PHONG_KD');
+assert.equal(feasibilityRoute('MVN', threshold, threshold), 'BAN_TONG_GIAM_DOC');
+assert.equal(feasibilityRouteLabel('TRUONG_PHONG_KD', 'MVN'), 'Trưởng phòng KH-SX-KD');
+assert.equal(feasibilityRouteLabel('BAN_TONG_GIAM_DOC', 'MIG'), 'Ban Tổng Giám đốc');
+assert.equal(feasibilityStatusLabel('PENDING', undefined), 'Chưa trình duyệt nhận làm đơn');
+assert.equal(feasibilityStatusLabel('PENDING', null), 'Chưa trình duyệt nhận làm đơn');
+assert.equal(feasibilityStatusLabel('NONE', undefined), 'Chưa trình duyệt nhận làm đơn');
+assert.equal(feasibilityStatusLabel('PENDING', { status: 'Chờ phê duyệt' }), 'Chờ duyệt nhận làm đơn');
+assert.equal(feasibilityStatusLabel('REJECTED', { status: 'Từ chối' }), 'Trả lại — sửa rồi trình lại');
+const pendingMissing = quotationGate({ feasibilityStatus: 'PENDING' }, threshold, null);
+assert.equal(pendingMissing.ok, false);
+if (!pendingMissing.ok) assert.match(pendingMissing.message, /Chưa trình duyệt nhận làm đơn/);
 assert.equal(isLegacyProduct('GIA_CONG_MOI'), false);
 
 assert.deepEqual(quotationGate({ feasibilityStatus: 'APPROVED', orderType: 'SAN_PHAM_MOI', estimatedValue: 9e9 }, threshold), {
@@ -91,6 +109,36 @@ assert.equal(again.status, 'Chờ phê duyệt');
 assert.equal(again.reworkCount, 1);
 assert.equal(again.routeTo, 'BAN_TONG_GIAM_DOC');
 assert.equal(again.brief, 'Bổ sung spec');
+const migLow = resubmitSalesApproval(
+  { ...rejected, entity: 'MIG' },
+  { amountVnd: 1_000_000, orderType: 'SAN_PHAM_MOI' },
+  { amountThresholdVnd: threshold, slaWorkingDays: 2 },
+  friday
+);
+assert.equal(migLow.routeTo, 'BAN_TONG_GIAM_DOC');
+const mvnLow = resubmitSalesApproval(
+  { ...rejected, entity: 'MVN' },
+  { amountVnd: 1_000_000, orderType: 'GIA_CONG_MOI' },
+  { amountThresholdVnd: threshold, slaWorkingDays: 2 },
+  friday
+);
+assert.equal(mvnLow.routeTo, 'TRUONG_PHONG_KD');
+const filed = buildSalesApproval({
+  id: 'apr-feas-x',
+  title: 'Duyệt nhận làm đơn',
+  dept: 'Kinh doanh',
+  requester: 'A',
+  entity: 'MSG',
+  sourceType: 'erp_leads',
+  sourceId: 'lead-x',
+  moduleCode: 'KD03',
+  kind: 'FEASIBILITY',
+  amountVnd: 1_000_000,
+  thresholdVnd: threshold,
+  slaWorkingDays: 2,
+  now: friday
+});
+assert.equal(filed.routeTo, 'BAN_TONG_GIAM_DOC');
 
 // Lưu đồ đơn hàng V10.03: Ban TGĐ duyệt mọi phiếu khi ngưỡng đặt về 0; sản phẩm cũ không còn bỏ qua cổng nhận đơn.
 assert.equal(routeForAmount(1, 'SAN_PHAM_CU', 0), 'BAN_TONG_GIAM_DOC');

@@ -1130,10 +1130,16 @@ service cloud.firestore {
     }
 
     function salesRouteMatchesAmount() {
+      let threshold = salesThresholdOf(incoming());
+      let low = incoming().get('amountVnd', 0) < threshold;
+      // Duyệt nhận làm đơn: chỉ MVN dưới ngưỡng đi tuyến trưởng phòng. MIG/MSG lên Ban TGĐ.
+      let deptRoute = incoming().get('kind', '') == 'FEASIBILITY'
+        ? incoming().get('entity', 'MIG') == 'MVN' && low
+        : low;
       return !isSalesKind(incoming()) ||
         incoming().status != 'Chờ phê duyệt' ||
         (
-          (incoming().get('amountVnd', 0) < salesThresholdOf(incoming()))
+          deptRoute
             ? incoming().get('routeTo', '') == 'TRUONG_PHONG_KD'
             : incoming().get('routeTo', '') == 'BAN_TONG_GIAM_DOC'
         );
@@ -1171,7 +1177,9 @@ service cloud.firestore {
       let itemEntity = existing().get('entity', 'MIG');
       let board = role == 'SUPREME_ADMIN' || dept == 'BAN_TONG_GIAM_DOC';
       let salesHead = role == 'DEPT_HEAD' && dept == 'PHONG_KINH_DOANH';
-      let mvnMes = role == 'DEPT_HEAD' && dept == 'KHOI_SAN_XUAT_MES' && itemEntity == 'MVN';
+      // Duyệt nhận làm đơn của MVN: Trưởng phòng KH-SX-KD (PHONG_KINH_DOANH), không phải khối sản xuất.
+      let mvnMes = role == 'DEPT_HEAD' && dept == 'KHOI_SAN_XUAT_MES' && itemEntity == 'MVN' &&
+        existing().get('kind', '') != 'FEASIBILITY';
       return data.get('status', 'ACTIVE') == 'ACTIVE' &&
         existing().get('requesterUid', '') != request.auth.uid &&
         existing().get('createdByUid', '') != request.auth.uid &&
@@ -1265,17 +1273,6 @@ service cloud.firestore {
       return partyShape && requesterIsActiveParty() && salesRouteMatchesAmount();
     }
 
-    // Lưu đồ đơn hàng V10.03 bước I: trình duyệt nhận làm đơn phải có đánh giá khả thi của Ban Công nghệ
-    // (erp_ecn/ptech-<cơ hội>, khả thi, chi phí > 0). Một get, chỉ khi tạo phiếu FEASIBILITY.
-    function techAssessmentReady() {
-      let data = get(/databases/$(database)/documents/erp_ecn/$('ptech-' + incoming().get('sourceId', '').replace('[^A-Za-z0-9_-]', '-'))).data;
-      return data.get('costSource', '') == 'CONG_NGHE' &&
-        data.get('entity', '') == incoming().get('entity', 'MIG') &&
-        data.get('leadId', '') == incoming().get('sourceId', '') &&
-        data.get('feasible', true) != false &&
-        data.get('costVnd', 0) > 0;
-    }
-
     // Lưu đồ đơn hàng V10.03 bước II: Phòng Tài chính - Kế toán xác nhận giá bán trên tờ trình giá
     // đang chờ, rồi Ban TGĐ mới duyệt. Hồ sơ uid trước, hồ sơ email khi không có uid (như isBoardWriter).
     function financeProfileOk(data) {
@@ -1365,7 +1362,8 @@ service cloud.firestore {
       let role = data.get('role', '');
       let entity = data.get('entity', '');
       let itemEntity = incoming().get('entity', 'MIG');
-      return data.get('status', 'ACTIVE') == 'ACTIVE' && (
+      return data.get('status', 'ACTIVE') == 'ACTIVE' &&
+        data.get('accountKind', '') in ['', 'STAFF'] && (
         dept == 'BAN_TONG_GIAM_DOC' || role == 'SUPREME_ADMIN' || entity == 'ALL' || entity == itemEntity
       );
     }
@@ -1407,12 +1405,16 @@ service cloud.firestore {
         incoming().keys().size() <= 80;
     }
 
-    // Dưới ngưỡng đã lưu: TRUONG_PHONG_KD. Từ ngưỡng trở lên: BAN_TONG_GIAM_DOC.
+    // Tờ trình giá và kế hoạch: dưới ngưỡng TRUONG_PHONG_KD, từ ngưỡng BAN_TONG_GIAM_DOC.
+    // Duyệt nhận làm đơn: MVN dưới ngưỡng mới đi tuyến trưởng phòng; MIG/MSG lên Ban TGĐ.
     function migSalesCreateOk() {
       let amount = incoming().get('amountVnd', 0);
       let low = amount < salesCreateThreshold();
       let selling = incoming().get('sellingTotal', 0);
-      let routeOk = low
+      let deptRoute = incoming().get('kind', '') == 'FEASIBILITY'
+        ? incoming().get('entity', 'MIG') == 'MVN' && low
+        : low;
+      let routeOk = deptRoute
         ? incoming().get('routeTo', '') == 'TRUONG_PHONG_KD'
         : incoming().get('routeTo', '') == 'BAN_TONG_GIAM_DOC';
       return (incoming().get('entity', '') == 'MIG' || incoming().get('entity', '') == 'MVN' || incoming().get('entity', '') == 'MSG') &&
@@ -2622,7 +2624,6 @@ service cloud.firestore {
         incoming().get('financeConfirm', null) == null &&
         // Bước II tách người lập / người xác nhận: tờ trình giá ghi đúng người lập là người đang đăng nhập.
         (incoming().kind != 'PRICE_SHEET' || incoming().get('createdByUid', '') == request.auth.uid) &&
-        (incoming().kind != 'FEASIBILITY' || techAssessmentReady()) &&
         salesCreateFieldsOk(docId) &&
         migSalesCreateOk();
       // Kế toán xác nhận giá bán trên tờ trình giá đang chờ (chỉ thêm financeConfirm). Đặt trước các nhánh
