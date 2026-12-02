@@ -27,7 +27,7 @@ import {
 } from '../../utils/activityCustomer';
 import { customerAssigneeLabel } from '../../utils/customerProfile';
 import { isConfirmedReceipt } from '../../utils/financeReceipt';
-import { financeDutyOf } from '../../utils/dutyRoles';
+import { financeDutyOf, recordEntityFor } from '../../utils/dutyRoles';
 import { RejectReasonDialog } from './RejectReasonDialog';
 import { ContractPlanControl } from './SalesProcessPanel';
 import { OrderFulfillmentPanel } from './OrderFulfillmentPanel';
@@ -722,7 +722,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
       nextActionDate: actNextDate,
       nextStepModule: actNextStepModule,
       assignedTo: currentUser?.fullName || 'Nguyễn Văn Hải (TP Kinh doanh)',
-      entity: selectedEntity === 'ALL' ? cust.entity : selectedEntity,
+      entity: recordEntityFor(currentUser, selectedEntity === 'ALL' ? cust.entity : selectedEntity),
       updatedAt: new Date().toISOString()
     };
     await upsertSalesActivity(newAct);
@@ -868,7 +868,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
           expectedCloseDate: reportNextDate,
           assignedTo: act.assignedTo || actorName,
           notes: `Khởi tạo từ báo cáo hoạt động ${act.code}: ${reportOutcome.trim()}`,
-          entity: act.entity,
+          entity: recordEntityFor(currentUser, act.entity),
           stageHistory: [
             {
               id: `stg-${Date.now()}`,
@@ -1200,7 +1200,10 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
       approvalStatus: 'ACTIVE',
       status: 'ACTIVE',
       priceHistory: updatedHistory,
-      entity: selectedEntity === 'ALL' ? existingPol?.entity || prod.entity || 'MIG' : selectedEntity,
+      entity: recordEntityFor(
+        currentUser,
+        selectedEntity === 'ALL' ? existingPol?.entity || prod.entity || 'MIG' : selectedEntity
+      ),
       updatedAt: new Date().toISOString()
     };
 
@@ -1904,6 +1907,36 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
   };
 
   const handleSpawnRenewalOpportunity = async (care: ERPCustomerCareRecord) => {
+    const renewalNote = `Khởi tạo tự động từ hồ sơ CSKH/Tái ký ${care.code}`;
+    const existingRenewal =
+      leads.find((lead) => lead.id === care.upsellOpportunityId) ||
+      leads.find((lead) => lead.notes === renewalNote);
+    if (existingRenewal && care.upsellOpportunityId !== existingRenewal.id) {
+      try {
+        await upsertCustomerCare({
+          ...care,
+          upsellOpportunityId: existingRenewal.id,
+          status: 'RESOLVED'
+        });
+        onShowToast(`Đã gắn cơ hội ${existingRenewal.code} vào phiếu ${care.code}.`, 'success');
+      } catch (error) {
+        console.error('Link renewal lead error:', error);
+        onShowToast(
+          `Cơ hội ${existingRenewal.code} đã có. Chưa gắn được vào phiếu chăm sóc — không tạo thêm.`,
+          'error'
+        );
+      }
+      onSelectModule('KD03');
+      return;
+    }
+    if (care.upsellOpportunityId || existingRenewal) {
+      onShowToast(
+        `Phiếu ${care.code} đã có cơ hội tái ký${existingRenewal ? ` ${existingRenewal.code}` : ''}.`,
+        'info'
+      );
+      onSelectModule('KD03');
+      return;
+    }
     const cust = customers.find((c) => c.id === care.customerId);
     if (!cust) {
       onShowToast('Không tìm thấy khách hàng của phiếu chăm sóc này. Không tạo được cơ hội.', 'error');
@@ -1923,12 +1956,28 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
       expectedCloseDate: care.renewalDate || '31/12/2026',
       stage: 'QUOTING',
       assignedTo: care.assignedTo,
-      notes: `Khởi tạo tự động từ hồ sơ CSKH/Tái ký ${care.code}`,
-      entity: care.entity,
+      notes: renewalNote,
+      entity: recordEntityFor(currentUser, care.entity),
       updatedAt: new Date().toISOString()
     };
-    await upsertLead(newLead);
-    await upsertCustomerCare({ ...care, upsellOpportunityId: newLead.id, status: 'RESOLVED' });
+    let leadSaved = false;
+    try {
+      await upsertLead(newLead);
+      leadSaved = true;
+      await upsertCustomerCare({ ...care, upsellOpportunityId: newLead.id, status: 'RESOLVED' });
+    } catch (error) {
+      console.error('Create renewal lead error:', error);
+      if (leadSaved) {
+        onShowToast(
+          `Đã tạo cơ hội ${newLead.code}. Chưa gắn được vào phiếu chăm sóc — không bấm tạo lại kẻo trùng cơ hội.`,
+          'error'
+        );
+        onSelectModule('KD03');
+      } else {
+        onShowToast('Không lưu được cơ hội bán hàng, xin thử lại.', 'error');
+      }
+      return;
+    }
     onShowToast(`Đã khởi tạo cơ hội tái ký/mở rộng ${newLead.code} vào phễu KD03!`, 'success');
     onSelectModule('KD03');
   };

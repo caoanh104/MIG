@@ -10,7 +10,7 @@ import { DemoDataBanner } from '../common/DemoDataBanner';
 import { COMPANY_CONFIG, numberToVietnameseWords } from '../../config/company';
 import { buildApprovalRequest } from '../../utils/approvals';
 import { isBookedExpense, isConfirmedReceipt, isPendingAccountingReceipt } from '../../utils/financeReceipt';
-import { canPrepareFinance } from '../../utils/dutyRoles';
+import { canPrepareFinance, recordEntityFor } from '../../utils/dutyRoles';
 import { viLabel } from '../../lib/viLabels';
 import {
   DollarSign,
@@ -128,8 +128,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
 
   const handleCreateExpense = async (e: React.FormEvent) => {
     e.preventDefault();
-    const entity =
-      selectedEntity === 'MVN' || selectedEntity === 'MSG' ? selectedEntity : 'MIG';
+    const entity = recordEntityFor(currentUser, selectedEntity);
     const newExpense: ERPExpense = {
       id: `exp-${Date.now()}`,
       code: `PC-2026-${expenses.length + 60}`,

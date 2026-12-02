@@ -11,6 +11,14 @@ import { LegalEntityId } from '../../types/mig';
 import { COMPANY_CONFIG } from '../../config/company';
 import { FeasibilityActions, OpportunityQuoteButton, OrderTypeSelect, SalesThresholdBar } from './SalesProcessPanel';
 import { orderTypeLabel, orderTypesForEntity } from '../../utils/salesProcess';
+import { recordEntityFor } from '../../utils/dutyRoles';
+import {
+  OTHER_LEAD_CUSTOMER_ID,
+  customersForLeadSelect,
+  leadEntityLabel,
+  nextLeadCustomerId,
+  resolveLeadCustomer
+} from '../../utils/leadCustomer';
 import {
   Plus,
   Search,
@@ -156,10 +164,14 @@ function normalizeCategory(raw: string): ERPCustomer['category'] {
   return 'Doanh nghiệp B2B Nội địa';
 }
 
-function normalizeEntity(raw: string, fallback: LegalEntityId): LegalEntityId {
+function normalizeEntity(
+  raw: string,
+  user: Parameters<typeof recordEntityFor>[0],
+  fallback: LegalEntityId
+): 'MIG' | 'MVN' | 'MSG' {
   const val = (raw || '').trim().toUpperCase();
-  if (val === 'MIG' || val === 'MVN' || val === 'MSG') return val;
-  return fallback === 'ALL' ? 'MIG' : fallback;
+  const picked = val === 'MIG' || val === 'MVN' || val === 'MSG' ? val : fallback;
+  return recordEntityFor(user, picked);
 }
 
 export const CRMManager: React.FC<CRMManagerProps> = ({
@@ -198,7 +210,8 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
 
   // Lead Form State
   const [leadTitle, setLeadTitle] = useState('');
-  const [leadCustomerId, setLeadCustomerId] = useState(customers[0]?.id || '');
+  const [leadCustomerId, setLeadCustomerId] = useState('');
+  const [leadCustomerNameOther, setLeadCustomerNameOther] = useState('');
   const [leadProduct, setLeadProduct] = useState('MIG-4G-C8i & MIG Smartcar Platform');
   const [leadValue, setLeadValue] = useState<number>(2500000000);
   const [leadStage, setLeadStage] = useState<LeadStage>('QUOTING');
@@ -217,11 +230,25 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
   const [custBank, setCustBank] = useState('');
   const [custCategory, setCustCategory] = useState<ERPCustomer['category']>('Doanh nghiệp B2B Nội địa');
   const leadDraft = useDraftAutosave('crm-lead', {
-    leadTitle, leadCustomerId, leadProduct, leadValue, leadStage, leadAssignee, leadNotes, leadOrderType
+    leadTitle,
+    leadCustomerId,
+    leadCustomerNameOther,
+    leadProduct,
+    leadValue,
+    leadStage,
+    leadAssignee,
+    leadNotes,
+    leadOrderType
   });
   const customerDraft = useDraftAutosave('crm-customer', {
     custName, custTaxId, custAddress, custRep, custPosition, custPhone, custEmail, custBank, custCategory
   });
+
+  const leadCustomerOptions = customersForLeadSelect(customers, selectedEntity);
+
+  React.useEffect(() => {
+    setLeadCustomerId((current) => nextLeadCustomerId(customers, selectedEntity, current));
+  }, [selectedEntity, customers]);
 
   const filteredLeads = leads.filter((l) => {
     const matchEntity = selectedEntity === 'ALL' || l.entity === selectedEntity;
@@ -513,7 +540,7 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
               phone,
               email,
               bankAccount,
-              entity: normalizeEntity(rawEntity, selectedEntity)
+              entity: normalizeEntity(rawEntity, currentUser, selectedEntity)
             };
           })
           .filter((r) => r.name || r.taxId || r.phone || r.email);
@@ -607,7 +634,7 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
             email: row.email.trim(),
             bankAccount: row.bankAccount.trim(),
             category: row.category,
-            entity: row.entity,
+            entity: recordEntityFor(currentUser, row.entity),
             updatedAt: nowIso
           };
           await upsertCustomer(customerPayload);
@@ -637,29 +664,46 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
   // ============================================================================
   const handleCreateLead = async (e: React.FormEvent) => {
     e.preventDefault();
-    const cust = customers.find((c) => c.id === leadCustomerId) || customers[0];
+    const resolved = resolveLeadCustomer({
+      customers,
+      selectedEntity,
+      leadCustomerId,
+      leadCustomerNameOther
+    });
+    if (!resolved.ok) {
+      onShowToast(resolved.error, 'error');
+      return;
+    }
     const num = leads.length + 95;
     const newLead: ERPLead = {
       id: `lead-${Date.now()}`,
       code: `OPP-2026-0${num}`,
       title: leadTitle,
-      customerId: cust?.id || 'cust-new',
-      customerName: cust?.name || 'Khách hàng Doanh nghiệp',
-      contactPerson: cust?.representative || 'Đại diện Liên hệ',
-      phone: cust?.phone || '0901.234.567',
+      customerId: resolved.customerId,
+      customerName: resolved.customerName,
+      contactPerson: resolved.contactPerson,
+      phone: resolved.phone,
       productInterest: leadProduct,
       estimatedValue: Number(leadValue) || 0,
       stage: leadStage,
       assignedTo: leadAssignee,
       notes: leadNotes,
       orderType: leadOrderType || undefined,
-      entity: selectedEntity === 'ALL' ? 'MIG' : selectedEntity,
+      entity: recordEntityFor(currentUser, selectedEntity),
       updatedAt: new Date().toISOString()
     };
-    await upsertLead(newLead);
+    try {
+      await upsertLead(newLead);
+    } catch (error) {
+      console.error('Create lead error:', error);
+      onShowToast('Không lưu được cơ hội bán hàng, xin thử lại.', 'error');
+      return;
+    }
     setIsLeadModalOpen(false);
     setLeadTitle('');
     setLeadNotes('');
+    setLeadCustomerId('');
+    setLeadCustomerNameOther('');
     leadDraft.clearSavedDraft();
     onShowToast(`Đã thêm cơ hội bán hàng ${newLead.code} vào Firestore!`, 'success');
   };
@@ -678,10 +722,19 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
       email: custEmail,
       bankAccount: custBank,
       category: custCategory,
-      entity: selectedEntity === 'ALL' ? 'MIG' : selectedEntity,
+      entity: recordEntityFor(currentUser, selectedEntity),
       updatedAt: new Date().toISOString()
     };
-    await upsertCustomer(newCustomer);
+    try {
+      await upsertCustomer(newCustomer);
+    } catch (error) {
+      console.error('Create customer error:', error);
+      onShowToast(
+        'Không lưu được hồ sơ khách hàng. Kiểm tra pháp nhân đang chọn hoặc quyền của phòng ban, rồi thử lại.',
+        'error'
+      );
+      return;
+    }
     setIsCustModalOpen(false);
     setCustName('');
     setCustTaxId('');
@@ -1009,7 +1062,7 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
                         Sửa hồ sơ
                       </button>
                     )}
-                    {onOpenCustomer360 && (
+                    {onOpenCustomer360 && cust.id && (
                       <button
                         onClick={() => onOpenCustomer360(cust.id)}
                         className="px-2.5 py-1 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg font-bold text-[10px] whitespace-nowrap shadow-2xs transition-colors"
@@ -1403,6 +1456,10 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
                   if (typeof saved.leadProduct === 'string') setLeadProduct(saved.leadProduct);
                   if (typeof saved.leadNotes === 'string') setLeadNotes(saved.leadNotes);
                   if (typeof saved.leadValue === 'number') setLeadValue(saved.leadValue);
+                  if (typeof saved.leadCustomerId === 'string') setLeadCustomerId(saved.leadCustomerId);
+                  if (typeof saved.leadCustomerNameOther === 'string') {
+                    setLeadCustomerNameOther(saved.leadCustomerNameOther);
+                  }
                   leadDraft.dismissDraft();
                 }}
               />
@@ -1413,12 +1470,35 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
                   onChange={(e) => setLeadCustomerId(e.target.value)}
                   className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg font-semibold"
                 >
-                  {customers.map((c) => (
+                  <option value="">-- Chọn khách hàng / đối tác --</option>
+                  {leadCustomerOptions.map((c) => (
                     <option key={c.id} value={c.id}>
                       {c.name} (MST: {c.taxId})
                     </option>
                   ))}
+                  <option value={OTHER_LEAD_CUSTOMER_ID}>Khác (điền tên khách hàng)…</option>
                 </select>
+                <p className="text-[11px] text-slate-500 mt-1">
+                  Nếu khách hàng chưa có trong danh bạ, chọn “Khác (điền tên khách hàng)…” hoặc thêm hồ sơ đủ ở tab “Danh Bạ Khách Hàng B2B” rồi quay lại chọn.
+                </p>
+                {leadCustomerOptions.length === 0 && (
+                  <p className="text-[11px] text-amber-700 mt-1">
+                    Pháp nhân {leadEntityLabel(selectedEntity)} chưa có hồ sơ khách hàng nào trong danh bạ. Chọn “Khác (điền tên khách hàng)…” để điền tên, hoặc thêm khách hàng ở tab “Danh Bạ Khách Hàng B2B”.
+                  </p>
+                )}
+                {leadCustomerId === OTHER_LEAD_CUSTOMER_ID && (
+                  <div className="mt-2">
+                    <label className="block font-semibold text-slate-700 mb-1">Tên khách hàng / đối tác:</label>
+                    <input
+                      type="text"
+                      value={leadCustomerNameOther}
+                      onChange={(e) => setLeadCustomerNameOther(e.target.value)}
+                      placeholder="Nhập tên doanh nghiệp hoặc đối tác"
+                      aria-required="true"
+                      className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg"
+                    />
+                  </div>
+                )}
               </div>
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">Tên cơ hội / Gói thầu:</label>
@@ -1457,7 +1537,7 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">Phân loại đơn:</label>
                   <OrderTypeSelect
-                    entity={selectedEntity === 'ALL' ? 'MIG' : selectedEntity}
+                    entity={recordEntityFor(currentUser, selectedEntity)}
                     value={leadOrderType}
                     onChange={setLeadOrderType}
                     className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg"

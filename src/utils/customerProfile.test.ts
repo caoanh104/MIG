@@ -196,3 +196,36 @@ assert.equal(immutable.code, 'KH-486');
 assert.equal(immutable.entity, 'MVN');
 assert.equal(immutable.id, 'cust-486');
 assert.equal(immutable.updatedBy, undefined);
+
+const opened = customer();
+const newerSnapshot = customer({
+  name: 'Tên trên máy chủ',
+  contacts: [
+    {
+      id: 'cnt-new',
+      fullName: 'Người mới',
+      position: 'PM',
+      phone: '0912000000',
+      email: 'moi@congty.vn',
+      decisionRole: 'INFLUENCER',
+      isPrimary: false
+    }
+  ],
+  assignmentHistory: [
+    {
+      id: 'asg-new',
+      date: '02/12/2026',
+      fromAssignee: 'Lê C',
+      toAssignee: 'Phạm E',
+      reason: 'Snapshot mới'
+    }
+  ]
+});
+const overlay = saved(applyCustomerProfileEdit(newerSnapshot, input({ name: 'Tên đang gõ' }), meta));
+assert.equal(overlay.name, 'Tên đang gõ');
+assert.equal(overlay.code, opened.code);
+assert.equal(overlay.entity, opened.entity);
+assert.equal(overlay.contacts?.[0].id, 'cnt-new');
+assert.equal(overlay.assignmentHistory?.[0].id, 'asg-new');
+assert.equal(overlay.assignmentHistory?.[0].toAssignee, 'Phạm E');
+assert.notEqual(overlay.contacts?.[0].id, opened.contacts?.[0].id);
