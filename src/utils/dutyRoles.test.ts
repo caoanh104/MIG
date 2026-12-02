@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { approvalListEquals, auditLogListEquals, canConfirmCash, canDecideApprovalItem, canDecideSalesProcess, canEditSalesThreshold, financeDutyOf, isApprovalQueueReader, isSecurityLogReader, listEntityScope, loginLogListEquals, nextFinanceDuty } from './dutyRoles';
+import { approvalListEquals, auditLogListEquals, canConfirmCash, canDecideApprovalItem, canDecideSalesProcess, canEditSalesThreshold, financeDutyOf, isApprovalQueueReader, isSecurityLogReader, listEntityScope, loginLogListEquals, nextFinanceDuty, pinnedOperatingEntity, recordEntityFor } from './dutyRoles';
 
 const clerk = {
   id: 'clerk',
@@ -36,6 +36,27 @@ assert.equal(canConfirmCash(bgd), true);
 assert.equal(canConfirmCash({ ...chief, status: 'LOCKED' }), false);
 assert.equal(listEntityScope(sales), 'MIG');
 assert.equal(listEntityScope(bgd), null);
+
+const mvnSales = { ...sales, id: 'mvn-sales', entity: 'MVN' as const };
+const msgSales = { ...sales, id: 'msg-sales', entity: 'MSG' as const };
+const adminOnMig = { ...sales, id: 'admin', role: 'SUPREME_ADMIN' as const, entity: 'MIG' as const };
+assert.equal(pinnedOperatingEntity(undefined), null);
+assert.equal(pinnedOperatingEntity(sales), 'MIG');
+assert.equal(pinnedOperatingEntity(mvnSales), 'MVN');
+assert.equal(pinnedOperatingEntity(msgSales), 'MSG');
+assert.equal(pinnedOperatingEntity(bgd), null);
+assert.equal(pinnedOperatingEntity(adminOnMig), null);
+assert.equal(pinnedOperatingEntity({ ...sales, entity: 'ALL' }), null);
+assert.equal(pinnedOperatingEntity({ ...clerk, entity: 'MVN' }), 'MVN');
+assert.equal(recordEntityFor(sales, 'MVN'), 'MIG');
+assert.equal(recordEntityFor(mvnSales, 'ALL'), 'MVN');
+assert.equal(recordEntityFor(bgd, 'ALL'), 'MIG');
+assert.equal(recordEntityFor(bgd, 'MSG'), 'MSG');
+assert.equal(recordEntityFor(msgSales, 'MIG'), 'MSG');
+assert.equal(recordEntityFor({ ...clerk, entity: 'MVN' }, 'MIG'), 'MVN');
+assert.equal(recordEntityFor(adminOnMig, 'MSG'), 'MSG');
+assert.equal(recordEntityFor(adminOnMig, 'ALL'), 'MIG');
+assert.equal(recordEntityFor(undefined, 'MSG'), 'MIG');
 assert.equal(isSecurityLogReader(sales), false);
 assert.equal(isSecurityLogReader({ ...sales, departmentCode: 'PHONG_HANH_CHINH_NHAN_SU' }), true);
 assert.equal(isSecurityLogReader({ ...bgd, status: 'LOCKED' }), false);
