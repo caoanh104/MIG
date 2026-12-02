@@ -14,6 +14,7 @@ import {
   buildSalesApproval,
   canFileFeasibility,
   contractReadyForPlan,
+  displayedFeasibilityApproval,
   feasibilityRoute,
   feasibilityRouteLabel,
   feasibilityStatusLabel,
@@ -31,7 +32,7 @@ import {
   salesSettingsDocId
 } from '../../utils/salesProcess';
 import { useProductionCosts } from '../../hooks/useProductionCosts';
-import { feasibilityApprovalIdOf, gateApprovalFromRead, readFeasibilityApproval } from '../../utils/feasibilityTicket';
+import { feasibilityApprovalIdOf, gateApprovalFromRead, readFeasibilityApproval, watchFeasibilityApproval } from '../../utils/feasibilityTicket';
 import { productionCostFor, productionCostGate } from '../../utils/productionCost';
 import { buildPriceConfirm, canConfirmPrice, priceConfirmIssue } from '../../utils/priceConfirm';
 
@@ -522,18 +523,16 @@ export function FeasibilityActions({
   const approvalId = feasibilityApprovalIdOf(lead);
   const serverApproval = approvals.find((item) => item.id === approvalId);
   const filedApproval = filed?.leadId === lead.id ? filed.approval : undefined;
-  const [probe, setProbe] = useState<{ leadId: string; approval: ERPApprovalRequest | null } | undefined>(undefined);
+  const [live, setLive] = useState<{ leadId: string; approval: ERPApprovalRequest | null } | undefined>(undefined);
   const submitted = lead.feasibilityStatus === 'PENDING' || lead.feasibilityStatus === 'REJECTED' || Boolean(lead.feasibilityApprovalId);
+  const watching = submitted || Boolean(filedApproval);
   useEffect(() => {
-    if (serverApproval || filedApproval || !submitted) return;
-    let cancel = false;
-    setProbe(undefined);
-    readFeasibilityApproval(approvalId).then((read) => {
-      if (cancel) return;
+    if (!watching) return;
+    return watchFeasibilityApproval(approvalId, (read) => {
       const gateApproval = gateApprovalFromRead(read);
-      setProbe({
+      setLive({
         leadId: lead.id,
-        // undefined (không đọc được) được giữ như phiếu đang chờ, không phải phiếu thiếu.
+        // Không đọc được thì giữ như đang chờ, không kết luận phiếu đã mất.
         approval:
           gateApproval === null
             ? null
@@ -541,14 +540,15 @@ export function FeasibilityActions({
               ({ id: approvalId, status: 'Chờ phê duyệt' } as ERPApprovalRequest))
       });
     });
-    return () => {
-      cancel = true;
-    };
-  }, [approvalId, filedApproval, lead.id, serverApproval, submitted]);
-  const probed = probe && probe.leadId === lead.id ? probe.approval : undefined;
-  const approval = filedApproval || serverApproval || (probed && probed.id ? probed : undefined);
-  const ticket: ERPApprovalRequest | null | undefined =
-    filedApproval || serverApproval ? approval : !submitted ? null : probe === undefined || probe.leadId !== lead.id ? undefined : probed;
+  }, [approvalId, lead.id, watching]);
+  const liveApproval = live?.leadId === lead.id ? live.approval : undefined;
+  const ticket = displayedFeasibilityApproval({
+    live: live?.leadId === lead.id ? liveApproval : undefined,
+    listed: serverApproval,
+    filed: filedApproval,
+    submitted: watching
+  });
+  const approval = ticket && ticket.id ? ticket : undefined;
   const route = feasibilityRoute(lead.entity, amount || 0, settings.amountThresholdVnd);
   const canDecide = approval ? canDecideSalesProcess(currentUser, approval) && approval.status === 'Chờ phê duyệt' : false;
   const canFile = canFileFeasibility(lead.feasibilityStatus, ticket);

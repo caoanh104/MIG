@@ -61,6 +61,24 @@ export function canFileFeasibility(
   return true;
 }
 
+/**
+ * Phiếu đang hiện trên dòng CRM.
+ * `live` từ đăng ký tài liệu: null = không còn, object = bản mới nhất, undefined = chưa có snapshot.
+ * Bản vừa trình (`filed`) chỉ lấp chỗ trống cho tới khi bản sống về, không được che một lần trả lại sau đó.
+ */
+export function displayedFeasibilityApproval<T extends { status?: string }>(input: {
+  live: T | null | undefined;
+  listed?: T | null;
+  filed?: T | null;
+  submitted: boolean;
+}): T | null | undefined {
+  if (input.live !== undefined) return input.live;
+  if (input.listed) return input.listed;
+  if (input.filed) return input.filed;
+  if (!input.submitted) return null;
+  return undefined;
+}
+
 export const PLAN_STATUS_LABELS: Record<string, string> = {
   DRAFT: 'Kế hoạch nháp',
   PENDING: 'Chờ duyệt kế hoạch',

@@ -1,4 +1,4 @@
-import { doc, getDoc } from 'firebase/firestore';
+import { doc, getDoc, onSnapshot } from 'firebase/firestore';
 import { db, sanitizeDocId } from '../lib/firebase';
 import type { ERPApprovalRequest } from '../types/erp';
 
@@ -23,6 +23,24 @@ export async function readFeasibilityApproval(id: string): Promise<FeasibilityRe
     if (permissionDenied(error)) return { kind: 'unreadable' };
     return { kind: 'unreadable' };
   }
+}
+
+/** Theo dõi một phiếu. Mỗi lần đổi trạng thái gọi lại; hủy bằng hàm trả về. */
+export function watchFeasibilityApproval(id: string, onChange: (read: FeasibilityRead) => void): () => void {
+  return onSnapshot(
+    doc(db, 'erp_approvals', sanitizeDocId(id)),
+    (snap) => {
+      if (!snap.exists()) {
+        onChange({ kind: 'missing' });
+        return;
+      }
+      onChange({ kind: 'found', approval: { ...(snap.data() as ERPApprovalRequest), id: snap.id } });
+    },
+    (error) => {
+      console.warn('Không đọc được phiếu duyệt nhận làm đơn', id, error);
+      onChange({ kind: 'unreadable' });
+    }
+  );
 }
 
 export function feasibilityApprovalIdOf(lead: { id: string; feasibilityApprovalId?: string }): string {

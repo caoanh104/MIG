@@ -11,6 +11,7 @@ import {
   feasibilityRoute,
   feasibilityRouteLabel,
   canFileFeasibility,
+  displayedFeasibilityApproval,
   feasibilityStatusLabel,
   resolveSalesSettings,
   routeForAmount
@@ -43,6 +44,24 @@ assert.equal(canFileFeasibility('PENDING', null), true);
 assert.equal(canFileFeasibility('PENDING', { status: 'Chờ phê duyệt' }), false);
 assert.equal(canFileFeasibility('NONE', undefined), true);
 assert.equal(canFileFeasibility('REJECTED', { status: 'Từ chối' }), true);
+
+const filedPending = { status: 'Chờ phê duyệt' };
+const liveReturned = { status: 'Từ chối' };
+const shown = displayedFeasibilityApproval({
+  live: liveReturned,
+  listed: liveReturned,
+  filed: filedPending,
+  submitted: true
+});
+assert.equal(shown?.status, 'Từ chối');
+assert.equal(canFileFeasibility('REJECTED', shown), true);
+assert.equal(canFileFeasibility('PENDING', shown), true);
+assert.equal(
+  displayedFeasibilityApproval({ live: undefined, filed: filedPending, submitted: true })?.status,
+  'Chờ phê duyệt'
+);
+assert.equal(displayedFeasibilityApproval({ live: null, filed: filedPending, submitted: true }), null);
+assert.equal(canFileFeasibility('PENDING', null), true);
 const pendingMissing = quotationGate({ feasibilityStatus: 'PENDING' }, threshold, null);
 assert.equal(pendingMissing.ok, false);
 if (!pendingMissing.ok) assert.match(pendingMissing.message, /Chưa trình duyệt nhận làm đơn/);
