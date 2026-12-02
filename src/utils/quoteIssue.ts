@@ -28,7 +28,7 @@ type IssueQuote = {
   subtotal?: number;
   vatRate?: number;
   vatAmount?: number;
-  items?: Array<{ id: string; quantity?: number; unitPrice?: number }>;
+  items?: Array<{ id: string; description?: string; quantity?: number; unitPrice?: number; itemCode?: string; category?: string; unit?: string; warrantyMonths?: number; amount?: number }>;
   costLines?: Array<{ id: string; quantity?: number; costUnit?: number; sellUnit?: number }>;
 };
 
@@ -65,7 +65,7 @@ export function pricesMatchSheet(
 
 export function sellingFingerprint(quote: IssueQuote): string {
   const items = [...(quote.items || [])]
-    .map((item) => `${item.id}:${Number(item.quantity) || 0}:${Number(item.unitPrice) || 0}`)
+    .map((item) => `${item.id}:${item.description || ''}:${Number(item.quantity) || 0}:${Number(item.unitPrice) || 0}`)
     .sort()
     .join('|');
   const costs = [...(quote.costLines || [])]
@@ -162,30 +162,23 @@ export function applyPriceRevision<T extends IssueQuote>(
   const rate = typeof quote.vatRate === 'number' ? quote.vatRate : 10;
   const money = sellingTotals(lines, rate);
   const current = Array.isArray(quote.items) ? quote.items : [];
-  const items =
-    current.length > 0
-      ? current.map((item) => {
-          const line = lines.find((row) => row.id === item.id);
-          if (!line) return item;
-          const quantity = Number(line.quantity) || 0;
-          const unitPrice = Number(line.sellUnit) || 0;
-          return { ...item, quantity, unitPrice, amount: quantity * unitPrice };
-        })
-      : lines.map((line) => {
-          const quantity = Number(line.quantity) || 0;
-          const unitPrice = Number(line.sellUnit) || 0;
-          return {
-            id: line.id,
-            itemCode: 'HANG-MUC',
-            description: line.description,
-            category: 'Thiết bị phần cứng',
-            unit: 'Bộ',
-            quantity,
-            unitPrice,
-            amount: quantity * unitPrice,
-            warrantyMonths: 24
-          };
-        });
+  const items = lines.map((line) => {
+    const previous = current.find((item) => item.id === line.id);
+    const quantity = Number(line.quantity) || 0;
+    const unitPrice = Number(line.sellUnit) || 0;
+    return {
+      ...(previous || {}),
+      id: line.id,
+      itemCode: previous?.itemCode || 'HANG-MUC',
+      description: line.description,
+      category: previous?.category || 'Thiết bị phần cứng',
+      unit: previous?.unit || 'Bộ',
+      quantity,
+      unitPrice,
+      amount: Math.round(quantity * unitPrice),
+      warrantyMonths: previous?.warrantyMonths ?? 24
+    };
+  });
   const locked = quote.status === 'ACCEPTED' || quote.status === 'CONVERTED';
   return {
     ...quote,

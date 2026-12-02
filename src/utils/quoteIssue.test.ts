@@ -125,6 +125,32 @@ assert.equal(revised.subtotal, 200);
 assert.equal(revised.vatAmount, 20);
 assert.equal(revised.totalAmount, 220);
 assert.equal(revised.items?.[0]?.unitPrice, 100);
+const swapped = applyPriceRevision(
+  {
+    id: 'q1',
+    entity: 'MIG',
+    status: 'PENDING_APPROVAL',
+    vatRate: 10,
+    items: [
+      { id: 'a', description: 'Cũ', quantity: 1, unitPrice: 10, itemCode: 'CU' },
+      { id: 'b', description: 'Bỏ', quantity: 1, unitPrice: 5 }
+    ]
+  },
+  [
+    { id: 'a', description: 'Mới', quantity: 2, costUnit: 1, sellUnit: 20 },
+    { id: 'c', description: 'Thêm', quantity: 1, costUnit: 1, sellUnit: 3 }
+  ]
+);
+assert.deepEqual(
+  swapped.items?.map((item) => item.id),
+  ['a', 'c']
+);
+assert.equal(swapped.items?.[0]?.description, 'Mới');
+assert.equal(swapped.items?.[0]?.itemCode, 'CU');
+assert.notEqual(
+  sellingFingerprint({ id: 'q1', items: [{ id: 'a', description: 'Cũ', quantity: 2, unitPrice: 20 }] }),
+  sellingFingerprint({ id: 'q1', items: [{ id: 'a', description: 'Mới', quantity: 2, unitPrice: 20 }] })
+);
 assert.notEqual(sellingFingerprint({ id: 'q1', totalAmount: 50, subtotal: 40, items: [{ id: 'a', quantity: 1, unitPrice: 40 }] }), sellingFingerprint(revised));
 
 const kept = applyPriceRevision({ id: 'q1', entity: 'MIG', status: 'CONVERTED', vatRate: 10, items: [] }, lines);

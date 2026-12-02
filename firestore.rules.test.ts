@@ -1284,7 +1284,7 @@ async function main() {
     ['erp_projects', 'prj-new', { id: 'prj-new', code: 'DA-9', name: 'Du an', budget: 10 }],
     ['erp_login_logs', 'log-new', { id: 'log-new', email: 'staff@mig.com.vn', userName: 'Nhan vien' }],
     ['erp_signing_secrets', 'sec-new', { id: 'sec-new', token: TOKEN, docId: 'q-new', docType: 'quote', status: 'ACTIVE', createdByUid: 'staff-1' }],
-    ['erp_signing_tokens', 'st_staff_token_0001', { id: 'st_staff_token_0001', docId: 'q-new', docType: 'quote', status: 'ACTIVE' }],
+    ['erp_signing_tokens', 'st_staff_token_0001', { id: 'st_staff_token_0001', docId: 'q-1', docType: 'quote', status: 'ACTIVE' }],
   ];
   for (const [collectionName, id, data] of staffCreates) {
     await expectDeny(`stranger cannot create ${collectionName}`, setDoc(doc(stranger, collectionName, id), data));
@@ -1295,6 +1295,15 @@ async function main() {
     await expectDeny(`staff cannot delete ${collectionName}`, deleteDoc(doc(staff, collectionName, id)));
   }
   await expectAllow('admin can delete a customer record', deleteDoc(doc(claimAdmin, 'erp_customers', 'cus-new')));
+  await expectDeny(
+    'staff cannot publish a signing token for a quote that is not issued',
+    setDoc(doc(staff, 'erp_signing_tokens', 'st_staff_token_pending'), {
+      id: 'st_staff_token_pending',
+      docId: 'q-new',
+      docType: 'quote',
+      status: 'ACTIVE',
+    })
+  );
 
   await expectDeny(
     'sales cannot create a finance ledger',
@@ -2175,6 +2184,8 @@ async function main() {
     taxAmount: 0,
     totalAmount: total,
     items: [{ id: '1', description: 'Hang', quantity: 1, unitPrice: total, amount: total }],
+    costTotal: 10,
+    marginPercent: 1,
   });
   const issueSheet = (id: string, total: number, route: string) => ({
     id,
@@ -2427,8 +2438,8 @@ async function main() {
     'sales returns the approved quote to pending before editing cost',
     updateDoc(doc(staff, 'erp_quotes', 'q-low-issue'), { status: 'PENDING_APPROVAL', costTotal: 999 })
   );
-  await expectAllow(
-    'a pending quote whose price sheet is already approved can be accepted',
+  await expectDeny(
+    'sales cannot reissue after changing cost on the old confirmed sheet',
     updateDoc(doc(staff, 'erp_quotes', 'q-low-issue'), { status: 'ACCEPTED' })
   );
   await expectAllow(
@@ -2452,6 +2463,14 @@ async function main() {
       docId: 'q-hop',
       partyASignature: hopSig,
       status: 'ACCEPTED',
+      updatedAt: 'now',
+    })
+  );
+  await expectDeny(
+    'the customer cannot turn an accepted quote into a sent quote',
+    updateDoc(doc(guest, 'erp_quotes', 'q-1'), {
+      partyASignature,
+      status: 'SENT',
       updatedAt: 'now',
     })
   );

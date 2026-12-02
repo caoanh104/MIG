@@ -252,7 +252,7 @@ export function buildSalesApproval(params: {
     brief: params.brief?.trim() || undefined,
     priceLines: params.priceLines,
     marginPercent: totals?.marginPercent,
-    costTotal: totals?.costTotal,
+    costTotal: totals ? Math.round(totals.costTotal) : undefined,
     sellingTotal: totals?.sellingTotal,
     milestones: params.milestones,
     // Tờ trình mới chưa có xác nhận của Kế toán (ghi đè xác nhận cũ nếu trùng mã phiếu).
@@ -280,7 +280,7 @@ export function resubmitSalesApproval(
     milestones: patch.milestones || existing.milestones,
     amountVnd: Math.max(0, Math.round(patch.amountVnd || 0)),
     marginPercent: totals?.marginPercent ?? existing.marginPercent,
-    costTotal: totals?.costTotal ?? existing.costTotal,
+    costTotal: totals ? Math.round(totals.costTotal) : existing.costTotal,
     sellingTotal: totals?.sellingTotal ?? existing.sellingTotal,
     status: 'Chờ phê duyệt',
     routeTo: routeForAmount(patch.amountVnd || 0, orderType, settings.amountThresholdVnd),

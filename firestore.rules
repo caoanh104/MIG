@@ -1743,6 +1743,25 @@ service cloud.firestore {
       allow delete: if subsystemCanonicalAdmin();
     }
 
+    // Token công khai của báo giá MIG chỉ khi báo giá đã ở trạng thái phát hành.
+    // Một exists + một get. MVN/MSG và loại chứng từ khác không đọc báo giá.
+    function quoteSigningTokenOk() {
+      let kind = incoming().get('docType', '');
+      let quoteId = incoming().get('docId', '');
+      let path = /databases/$(database)/documents/erp_quotes/$(quoteId);
+      let present = kind == 'quote' && quoteId is string && quoteId.size() > 0 && quoteId.size() <= 128 && exists(path);
+      let data = present ? get(path).data : {};
+      let status = data.get('status', '');
+      let entity = data.get('entity', 'MIG');
+      return kind != 'quote' || (
+        present && (
+          entity == 'MVN' || entity == 'MSG' ||
+          status == 'SENT' || status == 'APPROVED' || status == 'ACCEPTED' ||
+          status == 'CONVERTED' || status == 'EXPIRED'
+        )
+      );
+    }
+
     // Collection: erp_signing_tokens (guests may get one active token; they cannot update payload or list)
     match /erp_signing_tokens/{tokenId} {
       allow get: if resource.data.status == 'ACTIVE' || signingActiveStaff();
@@ -1751,7 +1770,8 @@ service cloud.firestore {
         tokenId.size() >= 16 &&
         isValidBoundedString('docId', 128) &&
         isValidBoundedString('docType', 64) &&
-        isValidBoundedString('status', 32);
+        isValidBoundedString('status', 32) &&
+        quoteSigningTokenOk();
       allow update, delete: if subsystemCanonicalAdmin();
     }
 
@@ -2009,7 +2029,9 @@ service cloud.firestore {
         sheet.get('sourceType', '') == 'erp_quotes' &&
         sheet.get('sourceId', '') == docId &&
         sheet.get('entity', '') == 'MIG' &&
-        sheet.get('amountVnd', -1) == incoming().get('totalAmount', -2);
+        sheet.get('amountVnd', -1) == incoming().get('totalAmount', -2) &&
+        sheet.get('costTotal', 0) == incoming().get('costTotal', 0) &&
+        sheet.get('marginPercent', 0) == incoming().get('marginPercent', 0);
     }
 
     function legacyApprovedSend(docId) {
@@ -2030,13 +2052,13 @@ service cloud.firestore {
       return migPriceHoldOk() && (!migNeedsIssueProof() || issuedSheetOk(docId) || legacyApprovedSend(docId));
     }
 
-    // Khách chỉ được bước vào trạng thái đã phát hành khi báo giá đã SENT và chuyển ACCEPTED.
-    // Trạng thái khác (ví dụ SIGNED trên chứng từ thử) giữ như cũ, không mở cửa SENT.
+    // Khách không được đổi trạng thái đã phát hành, trừ SENT → ACCEPTED.
+    // DRAFT → SIGNED (chứng từ thử) không đụng các trạng thái này nên vẫn được.
     function quoteExternalStatusOk() {
       let next = incoming().get('status', '');
       let prev = existing().get('status', '');
-      let enteringIssued = migIssuedStatus(next) && !migIssuedStatus(prev);
-      return !migQuoteData(incoming()) || !enteringIssued || (prev == 'SENT' && next == 'ACCEPTED');
+      let touchesIssued = migIssuedStatus(next) || migIssuedStatus(prev);
+      return !migQuoteData(incoming()) || !touchesIssued || next == prev || (prev == 'SENT' && next == 'ACCEPTED');
     }
 
     // TCKT pháp nhân ALL không ghi được báo giá qua commercialQuoteContractWrite. Nhánh này chỉ
