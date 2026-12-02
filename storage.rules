@@ -212,6 +212,105 @@ service firebase.storage {
       allow delete: if signedIn() && notLocked() && request.auth.token.get('admin', false) == true;
     }
 
+    // Ảnh và PDF hàng lỗi của biên bản NCR. Storage không đọc Firestore.
+    // Create cần claim migNcrUp còn hạn, đúng pháp nhân / biên bản / uid.
+    // Get chỉ bằng claim migNcrRd còn hạn, không dựa vào uploaderUid.
+    function ncrEntityOk(entity) {
+      return entity == 'MIG' || entity == 'MVN' || entity == 'MSG';
+    }
+    function ncrIdOk(ncrId) {
+      return ncrId.matches('^[A-Za-z0-9_-]{4,128}$');
+    }
+    function ncrFileOk(fileId) {
+      return fileId.matches('^[A-Za-z0-9_.-]{8,160}$');
+    }
+    function ncrUpOk(entity, ncrId) {
+      return request.auth.token.get('migNcrUp', '') == entity + '/' + ncrId &&
+        request.auth.token.get('migNcrUpExp', 0) > request.time.toMillis();
+    }
+    function ncrRdOk(entity, ncrId) {
+      return request.auth.token.get('migNcrRd', '') == entity + '/' + ncrId &&
+        request.auth.token.get('migNcrRdExp', 0) > request.time.toMillis();
+    }
+    function ncrTypeSizeOk() {
+      return request.resource.size > 0 &&
+        request.resource.size <= 10485760 &&
+        request.resource.contentType in [
+          'image/png', 'image/jpeg', 'image/webp', 'image/heic', 'image/heif', 'application/pdf'
+        ];
+    }
+    match /mig-ncr/{entity}/{ncrId}/{uid}/{fileId} {
+      allow get: if ncrEntityOk(entity) && ncrIdOk(ncrId) &&
+        signedIn() && notLocked() && emailVerified() && ncrRdOk(entity, ncrId);
+      allow create: if signedIn() && notLocked() && emailVerified() &&
+        ncrEntityOk(entity) && ncrIdOk(ncrId) && ncrFileOk(fileId) &&
+        uid == request.auth.uid && ncrUpOk(entity, ncrId) && ncrTypeSizeOk() &&
+        request.resource.metadata.get('uploaderUid', '') == request.auth.uid &&
+        request.resource.metadata.get('entity', '') == entity &&
+        request.resource.metadata.get('ncrId', '') == ncrId;
+      allow list: if false;
+      allow update: if false;
+      allow delete: if signedIn() && notLocked() && request.auth.token.get('admin', false) == true;
+    }
+
+    // Một tệp Excel của báo giá sản xuất. Storage không đọc Firestore (0 lượt get/exists).
+    // Create cần claim migPcostUp còn hạn, đúng pháp nhân / pcost-* / uid.
+    // Get: scope record đọc mọi tệp của bản; scope own chỉ đúng thư mục uid của người gọi.
+    // Claim không có scope thì không đọc. List chỉ tài khoản đặc quyền.
+    function pcostEntityOk(entity) {
+      return entity == 'MIG' || entity == 'MVN' || entity == 'MSG';
+    }
+    function pcostRecordOk(recordId) {
+      return recordId.matches('^pcost-[A-Za-z0-9_-]{1,114}$');
+    }
+    function pcostFileOk(fileId) {
+      return fileId.matches('^[A-Za-z0-9_-]{8,80}[.]xlsx$');
+    }
+    function pcostUploadGrantOk(entity, recordId) {
+      return request.auth.token.get('migPcostUp', '') == recordId &&
+        request.auth.token.get('migPcostUpEnt', '') == entity &&
+        request.auth.token.get('migPcostUpExp', 0) > request.time.toMillis();
+    }
+    function pcostReadGrantOk(entity, recordId, uid) {
+      return request.auth.token.get('migPcostRdExp', 0) > request.time.toMillis() &&
+        request.auth.token.get('migPcostRdEnt', '') == entity &&
+        request.auth.token.get('migPcostRd', '') == recordId &&
+        (
+          request.auth.token.get('migPcostRdScope', '') == 'record' ||
+          (request.auth.token.get('migPcostRdScope', '') == 'own' && uid == request.auth.uid)
+        );
+    }
+    match /mig-pcost/{entity} {
+      allow list: if pcostEntityOk(entity) && signedIn() && notLocked() && emailVerified() && orderPrivileged();
+    }
+    match /mig-pcost/{entity}/{recordId} {
+      allow list: if pcostEntityOk(entity) && pcostRecordOk(recordId) && signedIn() && notLocked() && emailVerified() && orderPrivileged();
+    }
+    match /mig-pcost/{entity}/{recordId}/{uid} {
+      allow list: if pcostEntityOk(entity) && pcostRecordOk(recordId) && signedIn() && notLocked() && emailVerified() && orderPrivileged();
+    }
+    match /mig-pcost/{entity}/{recordId}/{uid}/{fileId} {
+      allow get: if pcostEntityOk(entity) && pcostRecordOk(recordId) && signedIn() && notLocked() && emailVerified() &&
+        pcostReadGrantOk(entity, recordId, uid);
+      allow list: if pcostEntityOk(entity) && signedIn() && notLocked() && emailVerified() && orderPrivileged();
+      allow create: if signedIn() &&
+        notLocked() &&
+        emailVerified() &&
+        pcostUploadGrantOk(entity, recordId) &&
+        pcostEntityOk(entity) &&
+        pcostRecordOk(recordId) &&
+        pcostFileOk(fileId) &&
+        uid == request.auth.uid &&
+        request.resource.contentType == 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' &&
+        request.resource.size > 0 &&
+        request.resource.size < 10485760 &&
+        request.resource.metadata.get('uploaderUid', '') == request.auth.uid &&
+        request.resource.metadata.get('recordId', '') == recordId &&
+        request.resource.metadata.get('entity', '') == entity;
+      allow update: if false;
+      allow delete: if signedIn() && notLocked() && request.auth.token.get('admin', false) == true;
+    }
+
     // Tệp nhắn tin: client không đọc/ghi trực tiếp. Hàm grantChatFile kiểm tra thành viên
     // phòng trong CSDL có tên rồi trả URL ký sẵn v4 10 phút (URL ký không đi qua rules).
     match /chat/{allPaths=**} {

@@ -24,6 +24,13 @@ import {
   type AccessSyncPlan,
 } from './accessSync';
 import {
+  decideProductionCostFileGrant,
+  mergeProductionCostReadGrant,
+  mergeProductionCostUploadGrant,
+  PCOST_RECORD_ID,
+  productionCostUploaderUids,
+} from './productionCostGrant';
+import {
   decideOrderUploadGrant,
   decideSupportUploadGrant,
   migSupportOperatorApproved,
@@ -306,6 +313,124 @@ function ORDER_ID_OK(recordId: string): boolean {
   return /^[A-Za-z0-9_-]{4,128}$/.test(recordId);
 }
 
+async function readProductionCostRecord(recordId: string): Promise<{
+  exists: boolean;
+  entity: string;
+  recordKind: string;
+  costSource: string;
+  uploaderUids: string[];
+}> {
+  const snap = await db().collection('erp_ecn').doc(recordId).get();
+  if (!snap.exists) {
+    return { exists: false, entity: '', recordKind: '', costSource: '', uploaderUids: [] };
+  }
+  const entity = typeof snap.get('entity') === 'string' ? String(snap.get('entity')) : '';
+  const recordKind = typeof snap.get('recordKind') === 'string' ? String(snap.get('recordKind')) : '';
+  const costSource = typeof snap.get('costSource') === 'string' ? String(snap.get('costSource')) : '';
+  return {
+    exists: true,
+    entity,
+    recordKind,
+    costSource,
+    uploaderUids: productionCostUploaderUids(recordId, entity, snap.get('attachments')),
+  };
+}
+
+/**
+ * Cấp quyền tải hoặc mở một tệp Excel của báo giá sản xuất (erp_ecn/pcost-*).
+ * Không nới grantOrderUpload. Chạy bằng mig-upload-grant, giữ mọi claim khác.
+ *
+ * Triển khai chỉ hàm này, codebase mig. Không deploy trong lúc mở PR.
+ *   npm --prefix functions ci && npm --prefix functions run build
+ *   firebase deploy --only functions:mig:grantProductionCostFile --project leafy-summer-428518-c1
+ *
+ * Sau đó phát hành storage.rules lên đúng bucket mig-enterprise-support (target mig-support),
+ * không bao giờ lên bucket mặc định:
+ *   firebase deploy --only storage:mig-support --project leafy-summer-428518-c1
+ */
+export const grantProductionCostFile = onCall({
+  region: REGION,
+  serviceAccount: UPLOAD_GRANT_SERVICE_ACCOUNT,
+}, async (request) => {
+  if (!request.auth?.uid) {
+    throw new HttpsError('unauthenticated', 'Cần đăng nhập trước khi đính kèm tệp.');
+  }
+  const uid = request.auth.uid;
+  const token = request.auth.token as Record<string, unknown>;
+  const email = String(token.email || '').trim().toLowerCase();
+  const recordId = String(request.data?.recordId || '').trim();
+  const mode = request.data?.mode === 'read' ? 'read' : 'upload';
+  const files = asFiles(request.data?.files);
+  const actor = await resolveOrderActor(uid, email);
+  const record = PCOST_RECORD_ID.test(recordId)
+    ? await readProductionCostRecord(recordId)
+    : { exists: false, entity: '', recordKind: '', costSource: '', uploaderUids: [] as string[] };
+
+  const decide = (profile: typeof actor, quote: typeof record) => decideProductionCostFileGrant({
+    signedIn: true,
+    emailVerified: token.email_verified === true,
+    uid,
+    lockedClaim: token.locked === true,
+    adminClaim: token.admin === true,
+    tokenRole: typeof token.role === 'string' ? token.role : '',
+    profileStatus: profile ? resolvedStaffStatus(
+      { exists: true, accountKind: profile.accountKind, status: profile.status },
+      null
+    ) : null,
+    departmentCode: profile?.departmentCode || '',
+    entity: profile?.entity || '',
+    role: profile?.role || '',
+    recordId,
+    recordExists: quote.exists,
+    recordEntity: quote.entity,
+    recordKind: quote.recordKind,
+    costSource: quote.costSource,
+    uploaderUids: quote.uploaderUids,
+    mode,
+    files,
+    nowMs: Date.now(),
+  });
+  const first = decide(actor, record);
+  if (!first.ok) throw new HttpsError(first.code as GrantCode, first.message);
+
+  const user = await getAuth().getUser(uid);
+  if (user.disabled || user.emailVerified !== true ||
+      (user.email || '').trim().toLowerCase() !== email ||
+      user.customClaims?.locked === true ||
+      user.customClaims?.passwordResetRequired === true) {
+    throw new HttpsError('permission-denied', 'Tài khoản Auth không còn hợp lệ cho MIG.');
+  }
+  const freshActor = await resolveOrderActor(uid, email);
+  if (!freshActor || !actor || freshActor.profileId !== actor.profileId) {
+    throw new HttpsError('permission-denied', 'Không tìm thấy hồ sơ MIG phù hợp với email xác thực.');
+  }
+  const freshRecord = PCOST_RECORD_ID.test(recordId)
+    ? await readProductionCostRecord(recordId)
+    : { exists: false, entity: '', recordKind: '', costSource: '', uploaderUids: [] as string[] };
+  const fresh = decide(freshActor, freshRecord);
+  if (!fresh.ok) throw new HttpsError(fresh.code as GrantCode, fresh.message);
+
+  const previous = user.customClaims as Record<string, unknown> | undefined;
+  const readScope = fresh.readScope === 'own' ? 'own' : fresh.readScope === 'record' ? 'record' : '';
+  if (mode === 'read' && readScope === '') {
+    throw new HttpsError('permission-denied', 'Bạn không được xem tệp báo giá sản xuất này.');
+  }
+  await getAuth().setCustomUserClaims(
+    uid,
+    mode === 'read'
+      ? mergeProductionCostReadGrant(previous, recordId, freshRecord.entity, fresh.expiresAt, readScope === 'own' ? 'own' : 'record')
+      : mergeProductionCostUploadGrant(previous, recordId, freshRecord.entity, fresh.expiresAt)
+  );
+  return {
+    mode,
+    recordId,
+    entity: freshRecord.entity,
+    expiresAt: fresh.expiresAt,
+    readScope: mode === 'read' ? readScope : '',
+    storagePrefix: mode === 'upload' ? `mig-pcost/${freshRecord.entity}/${recordId}/${uid}/` : '',
+  };
+});
+
 function authErrorCode(error: unknown): string {
   return (error as { code?: string }).code || '';
 }
@@ -445,3 +570,7 @@ export { getCallToken, endCall } from './chatCallCallables';
 // Văn thư & Lưu trữ, đợt 1: thư viện tài liệu chung. Dùng tài khoản dịch vụ mig-chat (không cần cấp IAM mới).
 //   firebase deploy --only functions:mig:grantLibraryFile --project leafy-summer-428518-c1
 export { grantLibraryFile } from './libraryCallables';
+// Ảnh và PDF hàng lỗi trên biên bản NCR. Path mig-ncr/{entity}/{ncrId}/{uid}/{fileId}
+// trên bucket mig-enterprise-support. Không triển khai trong PR này:
+//   firebase deploy --only functions:mig:grantNcrFile --project leafy-summer-428518-c1
+export { grantNcrFile } from './ncrFileCallables';

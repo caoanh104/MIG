@@ -40,6 +40,12 @@ async function main() {
   assert.doesNotMatch(rulesSource, /firestore\s*\.\s*exists\s*\(/);
   assert.match(rulesSource, /migUploadTicket/);
   assert.match(rulesSource, /migUploadOrder/);
+  assert.match(rulesSource, /mig-ncr/);
+  assert.match(rulesSource, /migNcrUp/);
+  assert.match(rulesSource, /migNcrRd/);
+  assert.match(rulesSource, /mig-pcost/);
+  assert.match(rulesSource, /migPcostUp/);
+  assert.match(rulesSource, /migPcostRdScope/);
   assert.match(rulesSource, /email_verified/);
   assert.match(rulesSource, /uid == request\.auth\.uid/);
 
@@ -526,6 +532,206 @@ async function main() {
       email: 'doc-admin@mig.com.vn', email_verified: true, admin: true,
     }).storage(BUCKET).ref(`mig-docs/MIG/${DOC}/${REV}/doc-user`).listAll());
     await expectDeny('doc update denied', docUser.ref(docPath('docfile01.pdf')).updateMetadata({ contentType: 'application/pdf' }));
+
+    const ncrId = 'ncr-rules-1';
+    const ncrPath = (uid: string, fileId: string) => `mig-ncr/MIG/${ncrId}/${uid}/${fileId}`;
+    const ncrFuture = Date.now() + 10 * 60 * 1000;
+    const ncrMeta = (uid: string, contentType: string) => ({
+      contentType,
+      customMetadata: { uploaderUid: uid, entity: 'MIG', ncrId }
+    });
+    const ncrUser = testEnv.authenticatedContext('ncr-user', {
+      email: 'ncr-user@mig.com.vn',
+      email_verified: true,
+      migNcrUp: `MIG/${ncrId}`,
+      migNcrUpExp: ncrFuture
+    }).storage(BUCKET);
+    const ncrReader = testEnv.authenticatedContext('ncr-reader', {
+      email: 'ncr-reader@mig.com.vn',
+      email_verified: true,
+      migNcrRd: `MIG/${ncrId}`,
+      migNcrRdExp: ncrFuture
+    }).storage(BUCKET);
+    for (const contentType of ['image/png', 'image/jpeg', 'image/webp', 'image/heic', 'image/heif', 'application/pdf']) {
+      const leaf = `ncr${contentType.replace(/\W/g, '').slice(0, 12)}1`;
+      await expectAllow(`ncr ${contentType}`, ncrUser.ref(ncrPath('ncr-user', leaf)).put(new Uint8Array([1, 2, 3]), ncrMeta('ncr-user', contentType)));
+    }
+    await expectAllow(
+      'ncr file of exactly 10 MB',
+      ncrUser.ref(ncrPath('ncr-user', 'exact10mb1')).put(new Uint8Array(10 * 1024 * 1024), ncrMeta('ncr-user', 'image/png'))
+    );
+    await expectDeny(
+      'ncr file over 10 MB',
+      ncrUser.ref(ncrPath('ncr-user', 'over10mb01')).put(new Uint8Array(10 * 1024 * 1024 + 1), ncrMeta('ncr-user', 'image/png'))
+    );
+    await expectDeny(
+      'ncr excel is denied',
+      ncrUser.ref(ncrPath('ncr-user', 'sheet00001')).put(new Uint8Array([1]), ncrMeta('ncr-user', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'))
+    );
+    await expectDeny(
+      'ncr video is denied',
+      ncrUser.ref(ncrPath('ncr-user', 'video00001')).put(new Uint8Array([1]), ncrMeta('ncr-user', 'video/mp4'))
+    );
+    await expectDeny(
+      'ncr upload without claim',
+      testEnv.authenticatedContext('ncr-noclaim', { email: 'ncr-noclaim@mig.com.vn', email_verified: true })
+        .storage(BUCKET).ref(ncrPath('ncr-noclaim', 'noclaim01')).put(new Uint8Array([1]), ncrMeta('ncr-noclaim', 'image/png'))
+    );
+    await expectDeny(
+      'expired ncr upload claim',
+      testEnv.authenticatedContext('ncr-expired', {
+        email: 'ncr-expired@mig.com.vn', email_verified: true,
+        migNcrUp: `MIG/${ncrId}`, migNcrUpExp: Date.now() - 1000
+      }).storage(BUCKET).ref(ncrPath('ncr-expired', 'expired001')).put(new Uint8Array([1]), ncrMeta('ncr-expired', 'image/png'))
+    );
+    await expectDeny(
+      'ncr claim for another entity',
+      testEnv.authenticatedContext('ncr-entity', {
+        email: 'ncr-entity@mig.com.vn', email_verified: true,
+        migNcrUp: `MVN/${ncrId}`, migNcrUpExp: ncrFuture
+      }).storage(BUCKET).ref(ncrPath('ncr-entity', 'entity0001')).put(new Uint8Array([1]), ncrMeta('ncr-entity', 'image/png'))
+    );
+    await expectDeny(
+      'ncr uid mismatch',
+      ncrUser.ref(ncrPath('someone', 'uidmismatch')).put(new Uint8Array([1]), ncrMeta('ncr-user', 'image/png'))
+    );
+    await expectDeny(
+      'order claim cannot write an ncr path',
+      testEnv.authenticatedContext('ncr-order-claim', {
+        email: 'ncr-order-claim@mig.com.vn', email_verified: true,
+        migUploadOrder: ncrId, migUploadOrderEntity: 'MIG', migUploadOrderExp: ncrFuture, migUploadOrderCollection: 'erp_order_shipments'
+      }).storage(BUCKET).ref(ncrPath('ncr-order-claim', 'ordclaim1')).put(new Uint8Array([1]), ncrMeta('ncr-order-claim', 'image/png'))
+    );
+    await expectDeny('ncr uploader cannot get without read claim', ncrUser.ref(ncrPath('ncr-user', 'ncrimagepng1')).getMetadata());
+    await expectAllow('ncr read claim can get another uploader file', ncrReader.ref(ncrPath('ncr-user', 'ncrimagepng1')).getMetadata());
+    await expectDeny('ncr read claim for another record', testEnv.authenticatedContext('ncr-other-read', {
+      email: 'ncr-other-read@mig.com.vn', email_verified: true,
+      migNcrRd: 'MIG/ncr-other', migNcrRdExp: ncrFuture
+    }).storage(BUCKET).ref(ncrPath('ncr-user', 'ncrimagepng1')).getMetadata());
+    await expectDeny('ncr list is denied', ncrReader.ref(`mig-ncr/MIG/${ncrId}/ncr-user`).listAll());
+    await expectDeny('ncr admin list is denied', testEnv.authenticatedContext('ncr-admin', {
+      email: 'ncr-admin@mig.com.vn', email_verified: true, admin: true
+    }).storage(BUCKET).ref(`mig-ncr/MIG/${ncrId}/ncr-user`).listAll());
+    await expectDeny('ncr uploader cannot delete', ncrUser.ref(ncrPath('ncr-user', 'ncrimagepng1')).delete());
+    await expectAllow('ncr admin can delete', testEnv.authenticatedContext('ncr-admin', {
+      email: 'ncr-admin@mig.com.vn', email_verified: true, admin: true
+    }).storage(BUCKET).ref(ncrPath('ncr-user', 'ncrimagepng1')).delete());
+    await expectDeny(
+      'anonymous cannot write mig-ncr',
+      guest.ref(ncrPath('guest', 'guest00001')).put(new Uint8Array([1]), ncrMeta('guest', 'image/png'))
+    );
+
+    const pcostAt = (entity: string, uid: string, recordId: string, fileId: string) =>
+      `mig-pcost/${entity}/${recordId}/${uid}/${fileId}`;
+    const pcostType = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+    const pcostMeta = (uid: string, recordId: string, entity = 'MIG', contentType = pcostType) => ({
+      contentType,
+      customMetadata: { uploaderUid: uid, recordId, entity },
+    });
+    const pcostUser = (uid: string, recordId: string, entity = 'MIG', claims: Record<string, unknown> = {}) =>
+      testEnv.authenticatedContext(uid, {
+        email: `${uid}@qa.invalid`,
+        email_verified: true,
+        migPcostUp: recordId,
+        migPcostUpEnt: entity,
+        migPcostUpExp: Date.now() + 10 * 60 * 1000,
+        ...claims,
+      }).storage(BUCKET);
+    const pcostRead = (entity: string, recordId: string, exp: number, scope: 'record' | 'own' = 'record') => ({
+      migPcostRd: recordId,
+      migPcostRdEnt: entity,
+      migPcostRdExp: exp,
+      migPcostRdScope: scope,
+    });
+    const pcostFile = pcostAt('MIG', 'pcost-user', 'pcost-lead-01', 'bangtinh.xlsx');
+    await expectDeny(
+      'production cost upload without grant is denied',
+      testEnv.authenticatedContext('pcost-nogrant', { email: 'pcost-nogrant@qa.invalid', email_verified: true })
+        .storage(BUCKET)
+        .ref(pcostAt('MIG', 'pcost-nogrant', 'pcost-lead-01', 'bangtinh.xlsx'))
+        .put(new Uint8Array([1]), pcostMeta('pcost-nogrant', 'pcost-lead-01'))
+    );
+    await expectDeny(
+      'production cost upload with the wrong entity claim is denied',
+      pcostUser('pcost-mvn', 'pcost-lead-01', 'MVN')
+        .ref(pcostAt('MIG', 'pcost-mvn', 'pcost-lead-01', 'bangtinh.xlsx'))
+        .put(new Uint8Array([1]), pcostMeta('pcost-mvn', 'pcost-lead-01', 'MIG'))
+    );
+    await expectDeny(
+      'production cost upload into another uid folder is denied',
+      pcostUser('pcost-user', 'pcost-lead-01').ref(pcostAt('MIG', 'other-user', 'pcost-lead-01', 'bangtinh.xlsx'))
+        .put(new Uint8Array([1]), pcostMeta('pcost-user', 'pcost-lead-01'))
+    );
+    await expectDeny(
+      'pdf is not a production cost spreadsheet',
+      pcostUser('pcost-user', 'pcost-lead-01').ref(pcostAt('MIG', 'pcost-user', 'pcost-lead-01', 'notes1234.xlsx'))
+        .put(new Uint8Array([1]), pcostMeta('pcost-user', 'pcost-lead-01', 'MIG', 'application/pdf'))
+    );
+    await expectDeny(
+      'production cost file of 10MB is denied',
+      pcostUser('pcost-user', 'pcost-lead-01').ref(pcostAt('MIG', 'pcost-user', 'pcost-lead-01', 'toobig001.xlsx'))
+        .put(new Uint8Array(10485760), pcostMeta('pcost-user', 'pcost-lead-01'))
+    );
+    await expectDeny(
+      'production cost id must start with pcost-',
+      pcostUser('pcost-user', 'ptech-lead-01').ref(pcostAt('MIG', 'pcost-user', 'ptech-lead-01', 'bangtinh.xlsx'))
+        .put(new Uint8Array([1]), pcostMeta('pcost-user', 'ptech-lead-01'))
+    );
+    await expectAllow(
+      'staff can upload one xlsx onto a production cost record',
+      pcostUser('pcost-user', 'pcost-lead-01').ref(pcostFile).put(new Uint8Array([1]), pcostMeta('pcost-user', 'pcost-lead-01'))
+    );
+    await expectDeny(
+      'uploader cannot read a production cost file without a read grant',
+      pcostUser('pcost-user', 'pcost-lead-01').ref(pcostFile).getMetadata()
+    );
+    await expectDeny(
+      'admin claim cannot read a production cost file without a read grant',
+      pcostUser('pcost-admin', 'pcost-lead-01', 'MIG', { admin: true }).ref(pcostFile).getMetadata()
+    );
+    await expectAllow(
+      'record-scope read grant can open the production cost spreadsheet',
+      pcostUser('pcost-sales', 'other', 'MVN', pcostRead('MIG', 'pcost-lead-01', Date.now() + 10 * 60 * 1000)).ref(pcostFile).getMetadata()
+    );
+    await expectDeny(
+      'a read grant without scope cannot open the file',
+      pcostUser('pcost-noscope', 'other', 'MIG', {
+        migPcostRd: 'pcost-lead-01',
+        migPcostRdEnt: 'MIG',
+        migPcostRdExp: Date.now() + 10 * 60 * 1000,
+      }).ref(pcostFile).getMetadata()
+    );
+    await expectDeny(
+      'own-scope cannot open a file uploaded by someone else',
+      pcostUser('pcost-spoof', 'other', 'MIG', pcostRead('MIG', 'pcost-lead-01', Date.now() + 10 * 60 * 1000, 'own')).ref(pcostFile).getMetadata()
+    );
+    await expectAllow(
+      'own-scope can open the file in the caller folder',
+      pcostUser('pcost-user', 'other', 'MIG', pcostRead('MIG', 'pcost-lead-01', Date.now() + 10 * 60 * 1000, 'own')).ref(pcostFile).getMetadata()
+    );
+    await expectDeny(
+      'a read grant for another record cannot open this spreadsheet',
+      pcostUser('pcost-sales', 'other', 'MVN', pcostRead('MIG', 'pcost-other', Date.now() + 10 * 60 * 1000)).ref(pcostFile).getMetadata()
+    );
+    await expectDeny(
+      'an expired production cost read grant is denied',
+      pcostUser('pcost-old', 'pcost-lead-01', 'MIG', pcostRead('MIG', 'pcost-lead-01', Date.now() - 1000)).ref(pcostFile).getMetadata()
+    );
+    await expectDeny(
+      'a production cost read grant cannot list files',
+      pcostUser('pcost-sales', 'other', 'MVN', pcostRead('MIG', 'pcost-lead-01', Date.now() + 10 * 60 * 1000))
+        .ref('mig-pcost/MIG/pcost-lead-01/pcost-user')
+        .listAll()
+    );
+    await expectAllow(
+      'admin can list production cost files',
+      pcostUser('pcost-admin', 'pcost-lead-01', 'MIG', { admin: true }).ref('mig-pcost/MIG/pcost-lead-01/pcost-user').listAll()
+    );
+    await expectDeny(
+      'uploader cannot update production cost metadata',
+      pcostUser('pcost-user', 'pcost-lead-01').ref(pcostFile).updateMetadata({ contentType: pcostType })
+    );
+    await expectDeny('uploader cannot delete a production cost file', pcostUser('pcost-user', 'pcost-lead-01').ref(pcostFile).delete());
 
     // Tệp nhắn tin chỉ đi qua URL ký của grantChatFile, kể cả admin cũng không đọc/ghi trực tiếp.
     const chatPath = 'chat/dept_PHONG_KINH_DOANH/AbCdEf123456/a1b2c3d4e5-x.pdf';
