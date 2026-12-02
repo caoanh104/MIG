@@ -25,6 +25,7 @@ import {
   emptyEntityCustomerNote,
   pickActivityCustomer
 } from '../../utils/activityCustomer';
+import { customerAssigneeLabel } from '../../utils/customerProfile';
 import { isConfirmedReceipt } from '../../utils/financeReceipt';
 import { financeDutyOf } from '../../utils/dutyRoles';
 import { RejectReasonDialog } from './RejectReasonDialog';
@@ -664,7 +665,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
       onShowToast(ACTIVITY_CUSTOMER_REQUIRED_TOAST, 'error');
       return;
     }
-    const prevAssignee = cust.assignedTo || 'Nguyễn Văn Hải (TP Kinh doanh)';
+    const prevAssignee = (cust.assignedTo || '').trim();
     const updated: ERPCustomer = {
       ...cust,
       assignedTo: transferToAssignee,
@@ -686,7 +687,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
       action: 'CHUYEN_GIAO_KHACH_HANG',
       targetId: cust.id,
       targetCode: cust.code,
-      summary: `Chuyển giao khách hàng ${cust.name} từ ${prevAssignee} sang ${transferToAssignee}`,
+      summary: `Chuyển giao khách hàng ${cust.name} từ ${customerAssigneeLabel(prevAssignee)} sang ${transferToAssignee}`,
       entity: cust.entity
     });
     onShowToast(`Đã chuyển giao khách hàng ${cust.name} sang ${transferToAssignee} và ghi nhận lịch sử!`, 'success');
@@ -2288,7 +2289,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
                           <div>
                             <strong className="text-slate-900">{m.name}</strong> • MST:{' '}
                             <span className="font-mono">{m.taxId}</span> • Phụ trách:{' '}
-                            <strong>{m.assignedTo || 'Nguyễn Văn Hải'}</strong>
+                            <strong>{customerAssigneeLabel(m.assignedTo)}</strong>
                           </div>
                           <button
                             onClick={() => setCustomer360Id(m.id)}

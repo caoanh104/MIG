@@ -3,6 +3,13 @@ import React, { useState } from 'react';
 import { useERP } from '../../context/ERPContext';
 import { viLabel } from '../../lib/viLabels';
 import { ERPCustomer, CustomerContact, DecisionRoleType } from '../../types/erp';
+import {
+  assignmentHistoryParty,
+  customerAssigneeLabel,
+  customerPlainField,
+  customerPointOfContactSummary
+} from '../../utils/customerProfile';
+import { CustomerB2BEditModal } from './CustomerB2BEditModal';
 import { SalesModuleCode } from '../../types/mig';
 import { SAMPLE_SERIAL_DATABASE } from '../../data/migData';
 import { DemoDataBanner } from '../common/DemoDataBanner';
@@ -77,10 +84,13 @@ export const Customer360Modal: React.FC<Customer360ModalProps> = ({
     maintenanceSchedules,
     customerCareRecords,
     upsertCustomer,
-    canAccessSubsystem
+    canAccessSubsystem,
+    canCreateEdit,
+    currentUser
   } = useERP();
 
   const [activeTab, setActiveTab] = useState<Tab360Key>('info');
+  const [editingProfile, setEditingProfile] = useState(false);
 
   // Add Contact Form State
   const [newContactName, setNewContactName] = useState('');
@@ -179,6 +189,7 @@ export const Customer360Modal: React.FC<Customer360ModalProps> = ({
   const visibleTabs = tabs.filter((t) => canAccessSubsystem(t.moduleCode));
 
   return (
+    <>
     <Modal open onClose={onClose} className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5">
       <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-6xl max-h-[92vh] flex flex-col overflow-hidden">
         {/* Top Customer Identity Header */}
@@ -255,14 +266,25 @@ export const Customer360Modal: React.FC<Customer360ModalProps> = ({
           {activeTab === 'info' && (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 space-y-2.5">
-                <h4 className="font-bold text-slate-900 text-sm">Thông Tin Pháp Lý & Định Danh</h4>
+                <div className="flex items-center justify-between gap-2">
+                  <h4 className="font-bold text-slate-900 text-sm">Thông Tin Pháp Lý & Định Danh</h4>
+                  {canCreateEdit && (
+                    <button
+                      type="button"
+                      onClick={() => setEditingProfile(true)}
+                      className="px-2.5 py-1 bg-white hover:bg-indigo-50 text-indigo-800 border border-indigo-200 rounded-lg font-bold"
+                    >
+                      Sửa hồ sơ
+                    </button>
+                  )}
+                </div>
                 <div className="grid grid-cols-2 gap-2 text-slate-600">
                   <div>Mã khách hàng: <strong className="font-mono text-slate-900">{customer.code}</strong></div>
                   <div>Mã số thuế: <strong className="font-mono text-slate-900">{customer.taxId}</strong></div>
                   <div>Loại hình: <strong className="text-slate-900">{customer.customerType === 'INDIVIDUAL' ? 'Cá nhân' : 'Doanh nghiệp B2B'}</strong></div>
                   <div>Phân nhóm: <strong className="text-slate-900">{customer.category}</strong></div>
-                  <div>Ngành nghề: <strong className="text-slate-900">{customer.industry || 'Viễn thông / Công nghệ / Vận tải'}</strong></div>
-                  <div>Nguồn khách: <strong className="text-slate-900">{customer.leadSource || 'Đấu thầu B2B / Trực tiếp'}</strong></div>
+                  <div>Ngành nghề: <strong className="text-slate-900">{customerPlainField(customer.industry)}</strong></div>
+                  <div>Nguồn khách: <strong className="text-slate-900">{customerPlainField(customer.leadSource)}</strong></div>
                 </div>
                 <div className="pt-2 border-t border-slate-200 text-slate-600">
                   Địa chỉ trụ sở: <strong className="text-slate-900">{customer.address}</strong>
@@ -275,8 +297,14 @@ export const Customer360Modal: React.FC<Customer360ModalProps> = ({
               <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 space-y-2.5">
                 <h4 className="font-bold text-slate-900 text-sm">Phụ Trách Kinh Doanh & Lịch Sử Chuyển Giao</h4>
                 <div className="text-slate-600">
-                  Người phụ trách hiện tại: <strong className="text-indigo-700">{customer.assignedTo || 'Nguyễn Văn Hải (TP Kinh doanh)'}</strong>
+                  Người phụ trách hiện tại: <strong className="text-indigo-700">{customerAssigneeLabel(customer.assignedTo)}</strong>
                 </div>
+                <div className="text-slate-600">
+                  Đầu mối: <strong className="text-slate-900">{customerPointOfContactSummary(customer)}</strong>
+                </div>
+                {customer.updatedBy && (
+                  <div className="text-slate-500">Cập nhật bởi {customer.updatedBy}</div>
+                )}
                 <div className="text-slate-600">
                   Đại diện pháp luật: <strong className="text-slate-900">{customer.representative}</strong> ({customer.position})
                 </div>
@@ -289,7 +317,7 @@ export const Customer360Modal: React.FC<Customer360ModalProps> = ({
                     <div className="font-bold text-slate-700">Lịch sử bàn giao phụ trách:</div>
                     {customer.assignmentHistory.map((h) => (
                       <div key={h.id} className="text-[11px] text-slate-600">
-                        • {h.date}: {h.fromPerson} → <strong>{h.toPerson}</strong> ({h.reason})
+                        • {h.date}: {assignmentHistoryParty(h, 'from')} → <strong>{assignmentHistoryParty(h, 'to')}</strong> ({h.reason})
                       </div>
                     ))}
                   </div>
@@ -666,5 +694,15 @@ export const Customer360Modal: React.FC<Customer360ModalProps> = ({
         </div>
       </div>
     </Modal>
+    {editingProfile && canCreateEdit && (
+      <CustomerB2BEditModal
+        customer={customer}
+        updatedBy={currentUser?.fullName || currentUser?.email || ''}
+        onClose={() => setEditingProfile(false)}
+        onSave={upsertCustomer}
+        onShowToast={onShowToast}
+      />
+    )}
+    </>
   );
 };

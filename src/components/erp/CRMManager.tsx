@@ -5,6 +5,8 @@ import React, { useState, useRef } from 'react';
 import { useERP } from '../../context/ERPContext';
 import { csvImportIssue } from '../../utils/uploadLimits';
 import { ERPCustomer, ERPLead, LeadStage, OrderType } from '../../types/erp';
+import { CUSTOMER_CATEGORIES, customerPointOfContactSummary } from '../../utils/customerProfile';
+import { CustomerB2BEditModal } from './CustomerB2BEditModal';
 import { LegalEntityId } from '../../types/mig';
 import { COMPANY_CONFIG } from '../../config/company';
 import { FeasibilityActions, OpportunityQuoteButton, OrderTypeSelect, SalesThresholdBar } from './SalesProcessPanel';
@@ -46,14 +48,6 @@ const STAGE_META: Record<LeadStage, { label: string; colorClass: string }> = {
   LOST: { label: '07. Thất bại / Đóng', colorClass: 'text-rose-800 bg-rose-100' },
   ON_HOLD: { label: '08. Tạm hoãn', colorClass: 'text-red-800 bg-red-100' }
 };
-
-const CUSTOMER_CATEGORIES: ERPCustomer['category'][] = [
-  'Cơ quan Nhà nước / An ninh',
-  'Tập đoàn Viễn thông / Điện lực',
-  'Doanh nghiệp B2B Nội địa',
-  'Cá nhân',
-  'Đối tác Quốc tế (FDI / Xuất khẩu)'
-];
 
 interface ParsedCustomerRow {
   tempId: string;
@@ -175,7 +169,7 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
   initialTab = 'customers',
   onOpenCustomer360
 }) => {
-  const { customers, leads, upsertCustomer, upsertLead } = useERP();
+  const { customers, leads, upsertCustomer, upsertLead, canCreateEdit, currentUser } = useERP();
   const [activeTab, setActiveTab] = useState<'pipeline' | 'customers'>(initialTab);
   const [searchQuery, setSearchQuery] = useState('');
   const [stageFilter, setStageFilter] = useState<string>('ALL');
@@ -188,6 +182,7 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
   // Modals for adding Lead, Customer, or Bulk Excel Import
   const [isLeadModalOpen, setIsLeadModalOpen] = useState(false);
   const [isCustModalOpen, setIsCustModalOpen] = useState(false);
+  const [editingCustomerId, setEditingCustomerId] = useState<string | null>(null);
   const [isExcelModalOpen, setIsExcelModalOpen] = useState(false);
 
   // Bulk Excel Upload State
@@ -694,6 +689,11 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
     onShowToast(`Đã lưu hồ sơ khách hàng ${newCustomer.name} lên Firestore!`, 'success');
   };
 
+  const editingCustomer =
+    canCreateEdit && editingCustomerId
+      ? customers.find((item) => item.id === editingCustomerId) || null
+      : null;
+
   const validCount = parsedRows.filter((r) => r.isValid).length;
   const updateCount = parsedRows.filter((r) => r.isValid && r.isDuplicateTaxId).length;
   const newCount = validCount - updateCount;
@@ -995,6 +995,20 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
                     <span className="flex items-center gap-1 truncate max-w-[160px]">
                       <Mail className="w-3 h-3 text-slate-400 shrink-0" /> {cust.email}
                     </span>
+                    {cust.pointOfContact === 'PM' && cust.pmContact?.fullName && (
+                      <span className="truncate max-w-[180px] text-indigo-800 font-semibold">
+                        {customerPointOfContactSummary(cust)}
+                      </span>
+                    )}
+                    {canCreateEdit && (
+                      <button
+                        type="button"
+                        onClick={() => setEditingCustomerId(cust.id)}
+                        className="px-2.5 py-1 bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 rounded-lg font-bold text-[10px] whitespace-nowrap"
+                      >
+                        Sửa hồ sơ
+                      </button>
+                    )}
                     {onOpenCustomer360 && (
                       <button
                         onClick={() => onOpenCustomer360(cust.id)}
@@ -1500,6 +1514,16 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
             </form>
           </div>
         </Modal>
+      )}
+
+      {editingCustomer && (
+        <CustomerB2BEditModal
+          customer={editingCustomer}
+          updatedBy={currentUser?.fullName || currentUser?.email || ''}
+          onClose={() => setEditingCustomerId(null)}
+          onSave={upsertCustomer}
+          onShowToast={onShowToast}
+        />
       )}
 
       {/* Modal: Add Corporate Customer */}
