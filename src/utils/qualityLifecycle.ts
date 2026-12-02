@@ -48,6 +48,30 @@ export interface NcrRecord {
   stage?: 'IQC' | 'IPQC' | 'OQC';
   /** Mã đơn vị phụ trách xử lý, xem utils/qualityOwnership. */
   ownerUnitId?: string;
+  /** Ngày lập biên bản (YYYY-MM-DD). Biên bản cũ không có thì dùng createdAt. */
+  issuedOn?: string;
+  createdAt?: string;
+  /** Mã chọn từ danh mục sản phẩm của đúng pháp nhân. Biên bản cũ không có. */
+  productCode?: string;
+  productName?: string;
+  /** Nhà cung cấp, nhập tay. */
+  supplierName?: string;
+  /** Số ngày xử lý kể từ ngày lập. Không có giá trị mặc định. */
+  processDays?: number | null;
+  /** Hạn xử lý YYYY-MM-DD, tính từ ngày lập cộng số ngày. */
+  processDueOn?: string;
+  buyerUid?: string;
+  buyerName?: string;
+  purchasingHeads?: Array<{ uid: string; name: string }>;
+  defectFiles?: Array<{
+    id: string;
+    name: string;
+    storagePath: string;
+    contentType: string;
+    size: number;
+    kind: 'image' | 'pdf';
+    uploadedAt: string;
+  }>;
   updatedAt: string;
 }
 
