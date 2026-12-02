@@ -1308,8 +1308,8 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const confirmed = replaced;
       setCustomers((prev) => {
         const current = prev.find((item) => item.id === withPortal.id);
-        if (current !== withPortal) return prev;
         if (!confirmed) return prev.filter((item) => item.id !== withPortal.id);
+        if (!current || (current !== withPortal && current.updatedAt !== withPortal.updatedAt)) return prev;
         return prev.map((item) => (item.id === withPortal.id ? confirmed : item));
       });
       throw error;
