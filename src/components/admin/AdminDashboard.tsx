@@ -95,6 +95,8 @@ import { canConfirmPrice, needsPriceConfirm } from '../../utils/priceConfirm';
 import { auth } from '../../lib/firebase';
 import { isSalesProcessKind } from '../../utils/salesProcess';
 import { ApprovalSalesBody, OverdueBadge, PlanStatusStrip, SalesThresholdBar } from '../erp/SalesProcessPanel';
+import { HrEmployeeProfileDialog } from '../erp/HrEmployeeProfileDialog';
+import { isHrEmployeeApproval } from '../../utils/hrEmployeeProfile';
 
 interface AdminDashboardProps {
   activeSubsystem: SubsystemCode;
@@ -189,6 +191,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [approvalMyBlockOnly, setApprovalMyBlockOnly] = useState(false);
   const [rejectApprovalId, setRejectApprovalId] = useState<string | null>(null);
   const [approveCommentId, setApproveCommentId] = useState<string | null>(null);
+  const [hrProfileApprovalId, setHrProfileApprovalId] = useState<string | null>(null);
   const [scanStepRequest, setScanStepRequest] = useState<string | null>(null);
 
   // Helper to filter items by entity if needed
@@ -1926,10 +1929,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   </div>
                 )}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                {group.items.map((ap) => (
+                {group.items.map((ap) => {
+                  const hrProfile = isHrEmployeeApproval(ap);
+                  return (
                   <div
                     key={ap.id}
-                    className="p-4 bg-slate-50 rounded-xl border border-slate-200 flex flex-wrap items-center justify-between gap-3"
+                    onClick={hrProfile ? () => setHrProfileApprovalId(ap.id) : undefined}
+                    className={`p-4 bg-slate-50 rounded-xl border border-slate-200 flex flex-wrap items-center justify-between gap-3${hrProfile ? ' cursor-pointer hover:border-blue-300' : ''}`}
                   >
                     <div>
                       <div className="flex items-center gap-2">
@@ -1950,57 +1956,84 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         </span>
                         <OverdueBadge item={ap} />
                       </div>
-                      <div className="font-bold text-slate-900 mt-1">{ap.title}</div>
+                      {hrProfile ? (
+                        <button
+                          type="button"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            setHrProfileApprovalId(ap.id);
+                          }}
+                          className="font-bold text-slate-900 mt-1 text-left hover:text-blue-800"
+                        >
+                          {ap.title}
+                        </button>
+                      ) : (
+                        <div className="font-bold text-slate-900 mt-1">{ap.title}</div>
+                      )}
                       <ApprovalSalesBody item={ap} />
                       <div className="text-[11px] text-slate-500 mt-0.5">
                         Người trình: <strong>{ap.requester}</strong> • Ngày: {ap.createdAt}
-                        {ap.sourceId ? ` • Hồ sơ ${ap.moduleCode || ''} ${ap.sourceType || ''} ${ap.sourceId}` : ''}
+                        {!hrProfile && ap.sourceId ? ` • Hồ sơ ${ap.moduleCode || ''} ${ap.sourceType || ''} ${ap.sourceId}` : ''}
                       </div>
                     </div>
-                    {ap.status === 'Chờ phê duyệt' && canDecideApprovalItem(currentUser, ap, canConfirmAccountingCash) && (
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => setRejectApprovalId(ap.id)}
-                          className="px-3 py-1.5 bg-slate-200 hover:bg-red-100 text-slate-700 hover:text-red-700 rounded-lg font-semibold"
-                        >
-                          Từ chối
-                        </button>
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            if (needsPriceConfirm(ap)) {
-                              handleToast('Chờ Phòng Tài chính - Kế toán xác nhận giá bán rồi mới duyệt tờ trình giá.', 'error');
-                              return;
-                            }
-                            if (isSalesProcessKind(ap.kind)) {
-                              setApproveCommentId(ap.id);
-                              return;
-                            }
-                            try {
-                              await decideApproval(ap.id, 'Đã phê duyệt');
-                              handleToast(`Đã phê duyệt tờ trình ${ap.id} trên Firestore!`, 'success');
-                            } catch (err) {
-                              handleToast(err instanceof Error ? err.message : 'Không phê duyệt được.', 'error');
-                            }
-                          }}
-                          className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-bold"
-                        >
-                          Phê duyệt
-                        </button>
+                    {(hrProfile || ap.status === 'Chờ phê duyệt') && (
+                      <div className="flex flex-col items-end gap-2" onClick={(event) => event.stopPropagation()}>
+                        {hrProfile && (
+                          <button
+                            type="button"
+                            onClick={() => setHrProfileApprovalId(ap.id)}
+                            className="px-3 py-1.5 bg-white border border-slate-300 hover:border-blue-400 text-slate-800 rounded-lg font-semibold"
+                          >
+                            Xem hồ sơ
+                          </button>
+                        )}
+                        {ap.status === 'Chờ phê duyệt' && canDecideApprovalItem(currentUser, ap, canConfirmAccountingCash) && (
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setRejectApprovalId(ap.id)}
+                              className="px-3 py-1.5 bg-slate-200 hover:bg-red-100 text-slate-700 hover:text-red-700 rounded-lg font-semibold"
+                            >
+                              Từ chối
+                            </button>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                if (needsPriceConfirm(ap)) {
+                                  handleToast('Chờ Phòng Tài chính - Kế toán xác nhận giá bán rồi mới duyệt tờ trình giá.', 'error');
+                                  return;
+                                }
+                                if (isSalesProcessKind(ap.kind)) {
+                                  setApproveCommentId(ap.id);
+                                  return;
+                                }
+                                try {
+                                  await decideApproval(ap.id, 'Đã phê duyệt');
+                                  handleToast(`Đã phê duyệt tờ trình ${ap.id} trên Firestore!`, 'success');
+                                } catch (err) {
+                                  handleToast(err instanceof Error ? err.message : 'Không phê duyệt được.', 'error');
+                                }
+                              }}
+                              className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-bold"
+                            >
+                              Phê duyệt
+                            </button>
+                          </div>
+                        )}
+                        {ap.status === 'Chờ phê duyệt' && !canDecideApprovalItem(currentUser, ap, canConfirmAccountingCash) && (
+                          <span className="text-[10px] font-semibold text-slate-500">
+                            {ap.requesterUid && ap.requesterUid === currentUser?.id
+                              ? 'Không tự duyệt hồ sơ do mình lập.'
+                              : ap.sourceType === 'erp_finance_entries' || ap.moduleCode === '15_TAI_CHINH'
+                                ? 'Phiếu chi cần Kế toán trưởng hoặc Ban Giám đốc.'
+                                : 'Chờ đúng vai trò duyệt.'}
+                          </span>
+                        )}
                       </div>
                     )}
-                    {ap.status === 'Chờ phê duyệt' && !canDecideApprovalItem(currentUser, ap, canConfirmAccountingCash) && (
-                      <span className="text-[10px] font-semibold text-slate-500">
-                        {ap.requesterUid && ap.requesterUid === currentUser?.id
-                          ? 'Không tự duyệt hồ sơ do mình lập.'
-                          : ap.sourceType === 'erp_finance_entries' || ap.moduleCode === '15_TAI_CHINH'
-                            ? 'Phiếu chi cần Kế toán trưởng hoặc Ban Giám đốc.'
-                            : 'Chờ đúng vai trò duyệt.'}
-                      </span>
-                    )}
                   </div>
-                ))}
+                  );
+                })}
               </div>
               </div>
                 )
@@ -2087,6 +2120,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       )}
       </>
       )}
+      <HrEmployeeProfileDialog
+        approvalId={hrProfileApprovalId}
+        approvals={erpApprovals}
+        employees={erpEmployees}
+        onClose={() => setHrProfileApprovalId(null)}
+      />
       <RejectReasonDialog
         open={!!approveCommentId}
         title="Phê duyệt tờ trình"
