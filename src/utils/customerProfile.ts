@@ -35,6 +35,22 @@ export interface CustomerProfileEditMeta {
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+/**
+ * Cùng cách nhập Excel: MST trùng (không phân biệt hoa thường) thuộc hồ sơ khác.
+ * Hồ sơ đang sửa được giữ nguyên MST của chính nó.
+ */
+export function otherCustomerWithTaxId<T extends { id: string; taxId?: string }>(
+  customers: readonly T[],
+  taxId: string,
+  exceptId: string
+): T | undefined {
+  const key = taxId.trim().toLowerCase();
+  if (!key) return undefined;
+  return customers.find(
+    (item) => item.id !== exceptId && (item.taxId || '').trim().toLowerCase() === key
+  );
+}
+
 /** Định dạng email công ty. Không kiểm tra tên miền. */
 export function isCompanyEmail(value: string): boolean {
   const email = value.trim();

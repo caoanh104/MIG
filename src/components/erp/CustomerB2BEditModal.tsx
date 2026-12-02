@@ -4,12 +4,14 @@ import { ERPCustomer } from '../../types/erp';
 import {
   CUSTOMER_CATEGORIES,
   CustomerProfileEditInput,
-  applyCustomerProfileEdit
+  applyCustomerProfileEdit,
+  otherCustomerWithTaxId
 } from '../../utils/customerProfile';
 import { X } from 'lucide-react';
 
 interface CustomerB2BEditModalProps {
   customer: ERPCustomer;
+  customers: readonly ERPCustomer[];
   updatedBy: string;
   onClose: () => void;
   onSave: (customer: ERPCustomer) => Promise<void>;
@@ -40,6 +42,7 @@ const fieldClass = 'w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg'
 
 export const CustomerB2BEditModal: React.FC<CustomerB2BEditModalProps> = ({
   customer,
+  customers,
   updatedBy,
   onClose,
   onSave,
@@ -75,6 +78,11 @@ export const CustomerB2BEditModal: React.FC<CustomerB2BEditModalProps> = ({
     });
     if (!result.ok) {
       fail(result.message);
+      return;
+    }
+    const duplicate = otherCustomerWithTaxId(customers, result.customer.taxId, customer.id);
+    if (duplicate) {
+      fail(`Mã số thuế đã thuộc hồ sơ ${duplicate.code}. Không ghi trùng MST.`);
       return;
     }
     setSaving(true);

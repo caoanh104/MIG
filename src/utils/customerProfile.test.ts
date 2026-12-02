@@ -8,6 +8,7 @@ import {
   customerPlainField,
   customerPointOfContactSummary,
   isCompanyEmail,
+  otherCustomerWithTaxId,
   type CustomerProfileEditInput
 } from './customerProfile';
 
@@ -229,3 +230,10 @@ assert.equal(overlay.contacts?.[0].id, 'cnt-new');
 assert.equal(overlay.assignmentHistory?.[0].id, 'asg-new');
 assert.equal(overlay.assignmentHistory?.[0].toAssignee, 'Phạm E');
 assert.notEqual(overlay.contacts?.[0].id, opened.contacts?.[0].id);
+
+const self = { id: 'cust-299', code: 'KH-299', taxId: '0100000299' };
+const other = { id: 'cust-486', code: 'KH-486', taxId: ' 0100000486 ' };
+assert.equal(otherCustomerWithTaxId([self, other], '0100000299', 'cust-299'), undefined);
+assert.equal(otherCustomerWithTaxId([self, other], '0100000486', 'cust-299'), other);
+assert.equal(otherCustomerWithTaxId([self, other], '  0100000486', 'cust-299')?.code, 'KH-486');
+assert.equal(otherCustomerWithTaxId([self, other], '', 'cust-299'), undefined);

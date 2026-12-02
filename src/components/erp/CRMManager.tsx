@@ -1599,6 +1599,7 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
       {editingCustomer && (
         <CustomerB2BEditModal
           customer={editingCustomer}
+          customers={customers}
           updatedBy={currentUser?.fullName || currentUser?.email || ''}
           onClose={() => setEditingCustomerId(null)}
           onSave={upsertCustomer}

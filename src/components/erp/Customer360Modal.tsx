@@ -74,6 +74,7 @@ export const Customer360Modal: React.FC<Customer360ModalProps> = ({
   onShowToast
 }) => {
   const {
+    customers,
     leads,
     quotes,
     contracts,
@@ -697,6 +698,7 @@ export const Customer360Modal: React.FC<Customer360ModalProps> = ({
     {editingProfile && canCreateEdit && (
       <CustomerB2BEditModal
         customer={customer}
+        customers={customers}
         updatedBy={currentUser?.fullName || currentUser?.email || ''}
         onClose={() => setEditingProfile(false)}
         onSave={upsertCustomer}
