@@ -1337,7 +1337,14 @@ async function main() {
   await expectAllow(
     'sales refreshes the signing token after the issued quote price is current',
     updateDoc(doc(staff, 'erp_signing_tokens', 'st_staff_token_0001'), {
-      payload: { totalAmount: 110 },
+      payload: { totalAmount: 110, items: [] },
+      updatedAt: '2026-12-02T00:00:00.000Z',
+    })
+  );
+  await expectDeny(
+    'sales cannot put different payment terms on a quote signing token',
+    updateDoc(doc(staff, 'erp_signing_tokens', 'st_staff_token_0001'), {
+      payload: { totalAmount: 110, items: [], paymentTerms: 'Tra sau 90 ngay' },
       updatedAt: '2026-12-02T00:00:00.000Z',
     })
   );
@@ -2296,6 +2303,29 @@ async function main() {
     quoteItems: [{ id: '1', description: 'Hang', quantity: 1, unitPrice: total, amount: total }],
     financeConfirm: null,
   });
+  await expectDeny(
+    'sales cannot file a MIG quote price sheet without the customer line snapshot',
+    setDoc(doc(staff, 'erp_approvals', 'apr-quote-q-nosnap'), (() => {
+      const sheet = issueSheet('apr-quote-q-nosnap', 1000, 'TRUONG_PHONG_KD');
+      delete (sheet as { quoteItems?: unknown }).quoteItems;
+      return sheet;
+    })())
+  );
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    const oldSheet = issueSheet('apr-quote-q-oldsheet', 1000, 'TRUONG_PHONG_KD');
+    delete (oldSheet as { quoteItems?: unknown }).quoteItems;
+    await setDoc(doc(db, 'erp_approvals', 'apr-quote-q-oldsheet'), {
+      ...oldSheet,
+      status: 'Đã phê duyệt',
+      financeConfirm: { by: 'Ke toan truong', byUid: 'chief-1', at: '2026-12-02T00:00:00.000Z', note: '' },
+    });
+    await setDoc(doc(db, 'erp_quotes', 'q-oldsheet'), issuedQuote('q-oldsheet', 1000, 'PENDING_APPROVAL'));
+  });
+  await expectAllow(
+    'an approved sheet from before quoteItems can still authorize send',
+    updateDoc(doc(staff, 'erp_quotes', 'q-oldsheet'), { status: 'SENT' })
+  );
   await expectAllow(
     'sales prepares a MIG quote that is not yet sent',
     setDoc(doc(staff, 'erp_quotes', 'q-issue'), issuedQuote('q-issue', 200000000, 'PENDING_APPROVAL'))

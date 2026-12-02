@@ -1761,7 +1761,11 @@ service cloud.firestore {
       let payload = incoming().get('payload', {});
       let payloadOk = !(payload is map) || (
         (!payload.keys().hasAny(['totalAmount']) || payload.get('totalAmount', -1) == data.get('totalAmount', -2)) &&
-        (!payload.keys().hasAny(['items']) || payload.get('items', []) == data.get('items', []))
+        (!payload.keys().hasAny(['items']) || payload.get('items', []) == data.get('items', [])) &&
+        (!payload.keys().hasAny(['customerName']) || payload.get('customerName', '') == data.get('customerName', '')) &&
+        (!payload.keys().hasAny(['code']) || payload.get('code', '') == data.get('code', '')) &&
+        (!payload.keys().hasAny(['subtotal']) || payload.get('subtotal', -1) == data.get('subtotal', -2)) &&
+        (!payload.keys().hasAny(['paymentTerms']) || payload.get('paymentTerms', '') == data.get('paymentTerms', ''))
       );
       return (kind != 'quote' || present) && (!present || (issued && payloadOk));
     }
@@ -1784,7 +1788,11 @@ service cloud.firestore {
       let payload = resource.data.get('payload', {});
       let payloadOk = !(payload is map) || (
         (!payload.keys().hasAny(['totalAmount']) || payload.get('totalAmount', -1) == data.get('totalAmount', -2)) &&
-        (!payload.keys().hasAny(['items']) || payload.get('items', []) == data.get('items', []))
+        (!payload.keys().hasAny(['items']) || payload.get('items', []) == data.get('items', [])) &&
+        (!payload.keys().hasAny(['customerName']) || payload.get('customerName', '') == data.get('customerName', '')) &&
+        (!payload.keys().hasAny(['code']) || payload.get('code', '') == data.get('code', '')) &&
+        (!payload.keys().hasAny(['subtotal']) || payload.get('subtotal', -1) == data.get('subtotal', -2)) &&
+        (!payload.keys().hasAny(['paymentTerms']) || payload.get('paymentTerms', '') == data.get('paymentTerms', ''))
       );
       return kind != 'quote' || (present && issued && payloadOk);
     }
@@ -1805,6 +1813,8 @@ service cloud.firestore {
         incoming().get('docId', '') == existing().get('docId', '') &&
         incoming().get('status', '') == 'ACTIVE' &&
         existing().get('status', '') == 'ACTIVE' &&
+        incoming().get('payload', {}) is map &&
+        incoming().payload.keys().hasAll(['totalAmount', 'items']) &&
         incoming().diff(existing()).affectedKeys().hasOnly(['payload', 'updatedAt']) &&
         quoteSigningTokenOk();
       allow update, delete: if subsystemCanonicalAdmin();
@@ -2070,8 +2080,9 @@ service cloud.firestore {
         sheet.get('costTotal', 0) == incoming().get('costTotal', 0) &&
         sheet.get('marginPercent', 0) == incoming().get('marginPercent', 0) &&
         sheet.get('priceLines', []) == incoming().get('costLines', []) &&
-        'quoteItems' in sheet &&
-        sheet.get('quoteItems', []) == incoming().get('items', []);
+        // Phiếu tạo trước khi có quoteItems vẫn phát hành được (chỉ khóa tổng và dòng vốn).
+        // Phiếu mới bắt buộc có quoteItems lúc tạo; nếu có thì dòng hàng khách thấy phải khớp.
+        (!('quoteItems' in sheet) || sheet.get('quoteItems', []) == incoming().get('items', []));
     }
 
     function legacyApprovedSend(docId) {
@@ -2807,6 +2818,8 @@ service cloud.firestore {
         incoming().get('financeConfirm', null) == null &&
         // Bước II tách người lập / người xác nhận: tờ trình giá ghi đúng người lập là người đang đăng nhập.
         (incoming().kind != 'PRICE_SHEET' || incoming().get('createdByUid', '') == request.auth.uid) &&
+        (incoming().kind != 'PRICE_SHEET' || incoming().get('sourceType', '') != 'erp_quotes' ||
+          ('quoteItems' in incoming() && incoming().quoteItems is list)) &&
         (incoming().kind != 'FEASIBILITY' || techAssessmentReady()) &&
         salesCreateFieldsOk(docId) &&
         migSalesCreateOk();
