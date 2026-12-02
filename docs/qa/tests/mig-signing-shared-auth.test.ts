@@ -90,6 +90,10 @@ async function main() {
         profile('usr-sign-linked', 'linked@mig.invalid', 'STAFF', { canSignSeal: true }));
       await setDoc(doc(db, 'erp_user_by_email', 'linked@mig.invalid'), { profileId: 'usr-sign-linked' });
       await setDoc(doc(db, 'admins', 'sign-foreign-legacy'), { email: 'legacy@another-app.invalid' });
+      await setDoc(doc(db, 'erp_quotes', 'sign-doc-active'), {
+        id: 'sign-doc-active', code: 'BG-SIGN', customerName: 'Synthetic', entity: 'MIG',
+        status: 'SENT', subtotal: 1, taxAmount: 0, totalAmount: 1,
+      });
 
       for (const id of ['sign-doc-active', 'sign-doc-created-staff', 'sign-doc-created-admin',
         'sign-doc-deleted-admin', 'sign-doc-deleted-foreign', 'sign-doc-updated-admin', 'sign-doc-updated-foreign']) {
