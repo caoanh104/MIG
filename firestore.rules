@@ -1951,35 +1951,43 @@ service cloud.firestore {
         (broadProfile(profile) || data.entity == profile.get('entity', 'MIG'));
     }
 
-    // Lưu đồ MIG bước III: báo giá pháp nhân MIG (sản phẩm và R&D) chỉ được APPROVED/SENT
-    // khi tờ trình apr-quote-<id> đã có TCKT xác nhận và đã duyệt, đúng tổng tiền.
-    // MVN/MSG không vào các hàm này. Báo giá APPROVED cũ không có tờ trình vẫn gửi được.
-    // Đổi giá bán thì không được giữ APPROVED/SENT/ACCEPTED/CONVERTED.
+    // Lưu đồ MIG bước III: báo giá pháp nhân MIG (sản phẩm và R&D) chỉ vào SENT/APPROVED/
+    // ACCEPTED/CONVERTED khi tờ trình apr-quote-<id> đã có TCKT xác nhận và đã duyệt, đúng tổng tiền.
+    // Không được nhảy qua EXPIRED/ACCEPTED rồi mới SENT. MVN/MSG không vào các hàm này.
+    // Báo giá APPROVED cũ không có tờ trình vẫn gửi được.
+    // Giữ trạng thái đã phát hành thì không đổi giá bán, giá vốn, dòng giá hay biên.
     function migQuoteData(data) {
       return data.get('entity', 'MIG') == 'MIG';
+    }
+
+    function migIssuedStatus(status) {
+      return status == 'SENT' || status == 'APPROVED' || status == 'ACCEPTED' || status == 'CONVERTED';
     }
 
     function migSellingChanged() {
       return migQuoteData(incoming()) && (
         incoming().get('totalAmount', 0) != existing().get('totalAmount', 0) ||
         incoming().get('subtotal', 0) != existing().get('subtotal', 0) ||
-        incoming().get('items', []) != existing().get('items', [])
+        incoming().get('vatAmount', 0) != existing().get('vatAmount', 0) ||
+        incoming().get('items', []) != existing().get('items', []) ||
+        incoming().get('costTotal', 0) != existing().get('costTotal', 0) ||
+        incoming().get('costLines', []) != existing().get('costLines', []) ||
+        incoming().get('marginPercent', 0) != existing().get('marginPercent', 0)
       );
     }
 
+    // Chỉ khóa giá khi báo giá đang ở trạng thái đã phát hành và vẫn giữ trạng thái đó.
+    // Lúc chuyển từ chờ sang đã duyệt, Kinh doanh/phiếu duyệt được ghi giá vốn khớp tờ trình.
     function migPriceHoldOk() {
-      let status = incoming().get('status', '');
-      let issued = status == 'APPROVED' || status == 'SENT' || status == 'ACCEPTED' || status == 'CONVERTED';
-      return !migSellingChanged() || !issued;
+      return !migSellingChanged() || !(migIssuedStatus(incoming().get('status', '')) && migIssuedStatus(existing().get('status', '')));
     }
 
     function migNeedsIssueProof() {
       let next = incoming().get('status', '');
       let prev = existing().get('status', '');
-      let fresh = (next == 'SENT' || next == 'APPROVED') &&
-        prev != 'SENT' && prev != 'APPROVED' && prev != 'ACCEPTED' && prev != 'CONVERTED' && prev != 'EXPIRED';
+      let entering = migIssuedStatus(next) && !migIssuedStatus(prev);
       let sendApproved = next == 'SENT' && prev == 'APPROVED';
-      return migQuoteData(incoming()) && (fresh || sendApproved);
+      return migQuoteData(incoming()) && (entering || sendApproved);
     }
 
     function issuedSheetOk(docId) {
@@ -2001,8 +2009,7 @@ service cloud.firestore {
     }
 
     function quoteIssueCreateOk(docId) {
-      let issued = migQuoteData(incoming()) &&
-        (incoming().get('status', '') == 'SENT' || incoming().get('status', '') == 'APPROVED');
+      let issued = migQuoteData(incoming()) && migIssuedStatus(incoming().get('status', ''));
       return !issued || issuedSheetOk(docId) || subsystemCanonicalAdmin();
     }
 
@@ -2013,9 +2020,8 @@ service cloud.firestore {
     function quoteExternalStatusOk() {
       let next = incoming().get('status', '');
       let prev = existing().get('status', '');
-      let issuing = next == 'SENT' || next == 'APPROVED';
-      let already = prev == 'SENT' || prev == 'APPROVED' || prev == 'ACCEPTED' || prev == 'CONVERTED' || prev == 'EXPIRED';
-      return !migQuoteData(incoming()) || !issuing || already || next == prev;
+      let entering = migIssuedStatus(next) && !migIssuedStatus(prev);
+      return !migQuoteData(incoming()) || !entering;
     }
 
     // Collection: erp_quotes (No public get; external signing validated via erp_signing_tokens; Party B requires canUserSignSeal)

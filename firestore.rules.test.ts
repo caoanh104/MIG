@@ -2340,6 +2340,78 @@ async function main() {
     'sales sends the under-threshold quote after the department approval',
     updateDoc(doc(staff, 'erp_quotes', 'q-low-issue'), { status: 'APPROVED' })
   );
+  await expectDeny(
+    'sales cannot jump a pending MIG quote to accepted and skip the price sheet',
+    updateDoc(doc(staff, 'erp_quotes', 'q-issue'), { status: 'ACCEPTED' })
+  );
+  await expectDeny(
+    'sales cannot jump a pending MIG quote to converted and skip the price sheet',
+    updateDoc(doc(staff, 'erp_quotes', 'q-issue'), { status: 'CONVERTED' })
+  );
+  await expectDeny(
+    'sales cannot create a MIG quote that is already accepted',
+    setDoc(doc(staff, 'erp_quotes', 'q-born-accepted'), issuedQuote('q-born-accepted', 1000, 'ACCEPTED'))
+  );
+  await expectAllow(
+    'sales may expire a pending quote',
+    updateDoc(doc(staff, 'erp_quotes', 'q-issue'), { status: 'EXPIRED' })
+  );
+  await expectDeny(
+    'an expired quote still cannot be marked sent without the price sheet',
+    updateDoc(doc(staff, 'erp_quotes', 'q-issue'), { status: 'SENT' })
+  );
+  await expectDeny(
+    'an approved quote cannot keep that status after the cost changes',
+    updateDoc(doc(staff, 'erp_quotes', 'q-low-issue'), { costTotal: 999, marginPercent: 1 })
+  );
+  await expectDeny(
+    'a sent legacy quote cannot keep SENT after cost lines change',
+    updateDoc(doc(staff, 'erp_quotes', 'q-legacy-approved'), {
+      costTotal: 50,
+      marginPercent: 99,
+      costLines: [{ id: '1', quantity: 1, costUnit: 50, sellUnit: 5000, description: 'Von' }],
+    })
+  );
+  await expectAllow(
+    'sales returns the approved quote to pending before editing cost',
+    updateDoc(doc(staff, 'erp_quotes', 'q-low-issue'), { status: 'PENDING_APPROVAL', costTotal: 999 })
+  );
+  await expectAllow(
+    'a pending quote whose price sheet is already approved can be accepted',
+    updateDoc(doc(staff, 'erp_quotes', 'q-low-issue'), { status: 'ACCEPTED' })
+  );
+  await expectAllow(
+    'sales prepares a quote the customer must not accept early',
+    setDoc(doc(staff, 'erp_quotes', 'q-hop'), issuedQuote('q-hop', 3000, 'PENDING_APPROVAL'))
+  );
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), 'erp_signing_secrets', 'q-hop'), {
+      id: 'q-hop',
+      docId: 'q-hop',
+      docType: 'quote',
+      token: TOKEN,
+      status: 'ACTIVE',
+    });
+  });
+  const hopSig = { signed: true, signerName: 'Khach' };
+  await expectAllow(
+    'customer files a signature proof for a quote that is still pending',
+    setDoc(doc(guest, 'erp_party_a_proofs', 'q-hop'), {
+      token: TOKEN,
+      docId: 'q-hop',
+      partyASignature: hopSig,
+      status: 'ACCEPTED',
+      updatedAt: 'now',
+    })
+  );
+  await expectDeny(
+    'the customer cannot accept a MIG quote that was never sent',
+    updateDoc(doc(guest, 'erp_quotes', 'q-hop'), {
+      partyASignature: hopSig,
+      status: 'ACCEPTED',
+      updatedAt: 'now',
+    })
+  );
 
   // Lưu đồ V10.03 bước IV: hợp đồng do Ban TGĐ duyệt; Kế toán không duyệt thay.
   await testEnv.withSecurityRulesDisabled(async (ctx) => {
