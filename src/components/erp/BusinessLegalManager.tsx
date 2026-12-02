@@ -7,6 +7,7 @@ import { ERPQuote, ERPContract, QuoteLineItem, ERPLead } from '../../types/erp';
 import { shouldAdvanceLeadStage } from '../../utils/pipeline';
 import { auth } from '../../lib/firebase';
 import { buildSalesApproval, priceSheetTotals, quotationGate, resolveSalesSettings } from '../../utils/salesProcess';
+import { feasibilityApprovalIdOf, gateApprovalFromRead, readFeasibilityApproval } from '../../utils/feasibilityTicket';
 import { OrderTypeBadge } from './SalesProcessPanel';
 import { useProductionCosts } from '../../hooks/useProductionCosts';
 import { productionCostGate, quoteCostIssue } from '../../utils/productionCost';
@@ -71,7 +72,8 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
     convertQuoteToContract,
     openOnlineSigning,
     getPublicSigningUrl,
-    salesSettings
+    salesSettings,
+    approvals
   } = useERP();
   const productionCosts = useProductionCosts(currentUser);
 
@@ -229,7 +231,12 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
     const settings = resolveSalesSettings(salesSettings, entity);
     let productionCostVnd = 0;
     if (linkedLead) {
-      const gate = quotationGate(linkedLead, settings.amountThresholdVnd);
+      const listed = approvals.find((item) => item.id === feasibilityApprovalIdOf(linkedLead));
+      const gateApproval =
+        linkedLead.feasibilityStatus === 'PENDING'
+          ? listed ?? gateApprovalFromRead(await readFeasibilityApproval(feasibilityApprovalIdOf(linkedLead)))
+          : undefined;
+      const gate = quotationGate(linkedLead, settings.amountThresholdVnd, gateApproval);
       if (!gate.ok) {
         onShowToast(`${gate.message} (${linkedLead.code})`, 'error');
         return;

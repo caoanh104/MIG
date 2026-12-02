@@ -36,15 +36,29 @@ export const FEASIBILITY_LABELS: Record<string, string> = {
   REJECTED: 'Trả lại — sửa rồi trình lại'
 };
 
-/** Nhãn trên CRM. Phiếu PENDING mà không còn tờ trình thì coi là chưa trình, để trình lại. */
+/**
+ * Nhãn trên CRM.
+ * `null`: đã đọc và phiếu không tồn tại → chưa trình.
+ * `undefined`: danh sách chưa về, hoặc bị từ chối đọc → giữ trạng thái cơ hội, không kết luận chưa trình.
+ */
 export function feasibilityStatusLabel(
   status: string | undefined,
   approval?: { status?: string } | null
 ): string {
   if (status === 'APPROVED' || approval?.status === 'Đã phê duyệt') return FEASIBILITY_LABELS.APPROVED;
-  if (approval?.status === 'Từ chối' || (status === 'REJECTED' && approval)) return FEASIBILITY_LABELS.REJECTED;
-  if (approval?.status === 'Chờ phê duyệt') return FEASIBILITY_LABELS.PENDING;
+  if (approval?.status === 'Từ chối' || (status === 'REJECTED' && approval !== null)) return FEASIBILITY_LABELS.REJECTED;
+  if (approval?.status === 'Chờ phê duyệt' || (status === 'PENDING' && approval !== null)) return FEASIBILITY_LABELS.PENDING;
   return FEASIBILITY_LABELS.NONE;
+}
+
+/** Nút trình lại chỉ hiện khi phiếu thật sự không còn, hoặc phiếu đã bị trả lại. */
+export function canFileFeasibility(
+  status: string | undefined,
+  approval?: { status?: string } | null
+): boolean {
+  if (status === 'APPROVED' || approval?.status === 'Đã phê duyệt' || approval?.status === 'Chờ phê duyệt') return false;
+  if (approval === undefined && (status === 'PENDING' || status === 'REJECTED')) return false;
+  return true;
 }
 
 export const PLAN_STATUS_LABELS: Record<string, string> = {

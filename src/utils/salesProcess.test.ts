@@ -10,6 +10,7 @@ import {
   buildSalesApproval,
   feasibilityRoute,
   feasibilityRouteLabel,
+  canFileFeasibility,
   feasibilityStatusLabel,
   resolveSalesSettings,
   routeForAmount
@@ -30,14 +31,24 @@ assert.equal(feasibilityRoute('MVN', threshold - 1, threshold), 'TRUONG_PHONG_KD
 assert.equal(feasibilityRoute('MVN', threshold, threshold), 'BAN_TONG_GIAM_DOC');
 assert.equal(feasibilityRouteLabel('TRUONG_PHONG_KD', 'MVN'), 'Trưởng phòng KH-SX-KD');
 assert.equal(feasibilityRouteLabel('BAN_TONG_GIAM_DOC', 'MIG'), 'Ban Tổng Giám đốc');
-assert.equal(feasibilityStatusLabel('PENDING', undefined), 'Chưa trình duyệt nhận làm đơn');
+assert.equal(feasibilityStatusLabel('PENDING', undefined), 'Chờ duyệt nhận làm đơn');
 assert.equal(feasibilityStatusLabel('PENDING', null), 'Chưa trình duyệt nhận làm đơn');
 assert.equal(feasibilityStatusLabel('NONE', undefined), 'Chưa trình duyệt nhận làm đơn');
 assert.equal(feasibilityStatusLabel('PENDING', { status: 'Chờ phê duyệt' }), 'Chờ duyệt nhận làm đơn');
+assert.equal(feasibilityStatusLabel('REJECTED', undefined), 'Trả lại — sửa rồi trình lại');
+assert.equal(feasibilityStatusLabel('REJECTED', null), 'Chưa trình duyệt nhận làm đơn');
 assert.equal(feasibilityStatusLabel('REJECTED', { status: 'Từ chối' }), 'Trả lại — sửa rồi trình lại');
+assert.equal(canFileFeasibility('PENDING', undefined), false);
+assert.equal(canFileFeasibility('PENDING', null), true);
+assert.equal(canFileFeasibility('PENDING', { status: 'Chờ phê duyệt' }), false);
+assert.equal(canFileFeasibility('NONE', undefined), true);
+assert.equal(canFileFeasibility('REJECTED', { status: 'Từ chối' }), true);
 const pendingMissing = quotationGate({ feasibilityStatus: 'PENDING' }, threshold, null);
 assert.equal(pendingMissing.ok, false);
 if (!pendingMissing.ok) assert.match(pendingMissing.message, /Chưa trình duyệt nhận làm đơn/);
+const pendingUnknown = quotationGate({ feasibilityStatus: 'PENDING' }, threshold, undefined);
+assert.equal(pendingUnknown.ok, false);
+if (!pendingUnknown.ok) assert.match(pendingUnknown.message, /Đơn đang chờ duyệt nhận làm đơn/);
 assert.equal(isLegacyProduct('GIA_CONG_MOI'), false);
 
 assert.deepEqual(quotationGate({ feasibilityStatus: 'APPROVED', orderType: 'SAN_PHAM_MOI', estimatedValue: 9e9 }, threshold), {

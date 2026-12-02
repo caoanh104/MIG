@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { customerCodeSlug } from './src/utils/vietnamese';
 import { readFileSync } from 'node:fs';
 import { initializeTestEnvironment, type RulesTestEnvironment } from '@firebase/rules-unit-testing';
-import { doc, getDoc, setDoc, updateDoc, deleteDoc, collection, getDocs, query, limit, where, serverTimestamp } from 'firebase/firestore';
+import { doc, getDoc, setDoc, updateDoc, deleteDoc, collection, getDocs, query, limit, where, serverTimestamp, writeBatch } from 'firebase/firestore';
 
 const TOKEN = 'st_0123456789abcdef0123456789abcdef0123456789abcdef';
 
@@ -2438,6 +2438,73 @@ async function main() {
     'sales head cannot write the approval threshold',
     setDoc(doc(salesHead, 'erp_settings', 'sales-approval-MIG'), setting)
   );
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const setup = ctx.firestore();
+    await setDoc(doc(setup, 'erp_settings', 'sales-approval-MVN'), {
+      id: 'sales-approval-MVN',
+      entity: 'MVN',
+      kind: 'SALES_APPROVAL',
+      amountThresholdVnd: 0,
+      slaWorkingDays: 2
+    });
+    await setDoc(doc(setup, 'erp_leads', 'lead-dangling'), {
+      id: 'lead-dangling',
+      companyName: 'Khach treo',
+      contactPerson: 'An',
+      phone: '0901',
+      email: 'a@khach.vn',
+      estimatedValue: 1000000,
+      entity: 'MIG',
+      feasibilityStatus: 'PENDING',
+      feasibilityApprovalId: 'apr-feas-lead-dangling'
+    });
+  });
+  await expectDeny(
+    'MVN feasibility with a production threshold of 0 cannot use the department route',
+    setDoc(doc(mvnSales, 'erp_approvals', 'apr-mvn-zero-dept'), {
+      ...lowFeas,
+      id: 'apr-mvn-zero-dept',
+      entity: 'MVN',
+      amountVnd: 1000,
+      routeTo: 'TRUONG_PHONG_KD',
+      orderType: 'GIA_CONG_MOI',
+      requesterUid: 'mvn-kd',
+      createdByUid: 'mvn-kd'
+    })
+  );
+  await expectAllow(
+    'MVN feasibility with a production threshold of 0 goes to the board',
+    setDoc(doc(mvnSales, 'erp_approvals', 'apr-mvn-zero-board'), {
+      ...lowFeas,
+      id: 'apr-mvn-zero-board',
+      entity: 'MVN',
+      amountVnd: 1000,
+      routeTo: 'BAN_TONG_GIAM_DOC',
+      orderType: 'GIA_CONG_MOI',
+      requesterUid: 'mvn-kd',
+      createdByUid: 'mvn-kd'
+    })
+  );
+  const resubmit = writeBatch(staff);
+  resubmit.set(doc(staff, 'erp_approvals', 'apr-feas-lead-dangling'), {
+    ...lowFeas,
+    id: 'apr-feas-lead-dangling',
+    sourceId: 'lead-dangling'
+  });
+  resubmit.update(doc(staff, 'erp_leads', 'lead-dangling'), {
+    feasibilityStatus: 'PENDING',
+    feasibilityApprovalId: 'apr-feas-lead-dangling',
+    estimatedValue: 1000000,
+    orderType: 'SAN_PHAM_MOI',
+    updatedAt: '2026-12-02T00:00:00.000Z'
+  });
+  await expectAllow(
+    'a pending lead whose feasibility ticket is missing can be resubmitted in one batch',
+    resubmit.commit()
+  );
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await deleteDoc(doc(ctx.firestore(), 'erp_settings', 'sales-approval-MVN'));
+  });
   await expectAllow('board writes the MIG threshold', setDoc(doc(executive, 'erp_settings', 'sales-approval-MIG'), setting));
   await expectAllow(
     'admin writes the MVN threshold',
