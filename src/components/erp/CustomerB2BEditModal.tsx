@@ -51,7 +51,11 @@ export const CustomerB2BEditModal: React.FC<CustomerB2BEditModalProps> = ({
 
   useEffect(() => {
     setDraft(draftFrom(customer));
-  }, [customer]);
+    setFormError(null);
+    // Snapshot Firestore tạo object mới cho cùng mã khách. Chỉ nạp lại khi đổi hồ sơ,
+    // nếu không chữ đang gõ bị xóa — kể cả khi lưu lỗi và bản ghi lạc quan thay object.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [customer.id]);
 
   const set = <K extends keyof CustomerProfileEditInput>(key: K, value: CustomerProfileEditInput[K]) => {
     setFormError(null);
