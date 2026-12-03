@@ -110,6 +110,7 @@ export interface Shipment {
   currentLocation: string;
   declarationNo: string;
   taxVnd: number;
+  vatNkVnd: number;
   freightVnd: number;
   otherCostVnd: number;
   warehouse: string;
@@ -267,6 +268,7 @@ export function buildShipment(input: NewShipmentInput, by: string, byUid: string
     currentLocation: '',
     declarationNo: '',
     taxVnd: 0,
+    vatNkVnd: 0,
     freightVnd: 0,
     otherCostVnd: 0,
     ...commercial,
@@ -288,6 +290,7 @@ export interface StageUpdateInput {
   billNo?: string;
   declarationNo?: string;
   taxVnd?: number | string;
+  vatNkVnd?: number | string;
   warehouse?: string;
 }
 
@@ -313,6 +316,7 @@ export function applyStageUpdate(shipment: Shipment, input: StageUpdateInput, by
   const location = clean(input.location, 200);
   const note = clean(input.note, 500);
   const tax = input.taxVnd === undefined || input.taxVnd === '' ? shipment.taxVnd : money(input.taxVnd);
+  const vat = input.vatNkVnd === undefined || input.vatNkVnd === '' ? (shipment.vatNkVnd || 0) : money(input.vatNkVnd);
   const entry: ShipmentLogEntry = { at: nowIso, stage: input.stage, location, note, by };
   const customsOpenDate = input.stage === 'DA_MO_TK' && !dateOrEmpty(shipment.customsOpenDate)
     ? dateOrEmpty(nowIso.slice(0, 10))
@@ -324,6 +328,7 @@ export function applyStageUpdate(shipment: Shipment, input: StageUpdateInput, by
     billNo: clean(input.billNo, 80) || shipment.billNo,
     declarationNo: clean(input.declarationNo, 80) || shipment.declarationNo,
     taxVnd: tax,
+    vatNkVnd: vat,
     warehouse: clean(input.warehouse, 120) || shipment.warehouse,
     customsOpenDate,
     log: [...(shipment.log || []), entry].slice(-MAX_LOG),
@@ -600,6 +605,7 @@ export function readShipment<T extends Partial<Shipment> & { id: string }>(raw: 
     docs: { invoice: false, packingList: false, bill: false, co: false, other: false, ...(raw.docs || {}) },
     issues: Array.isArray(raw.issues) ? raw.issues : [],
     log: Array.isArray(raw.log) ? raw.log : [],
+    vatNkVnd: money(raw.vatNkVnd),
     ...commercial
   } as T & Shipment;
 }
@@ -617,7 +623,7 @@ export function shipmentProjectSuggestions(rows: Array<{ project?: string }>): s
   return Array.from(new Set<string>([...SHIPMENT_PROJECT_SUGGESTIONS, ...usedShipmentProjects(rows)]));
 }
 
-const SHIPMENT_CSV_BASE = ['Mã lô', 'Pháp nhân', 'Hàng hóa', 'Số PO', 'Hãng vận chuyển', 'Số bill', 'ETD', 'ETA', 'Bước', 'Vị trí', 'Số tờ khai', 'Thuế (đ)', 'Cước (đ)', 'Kho nhận', 'Vấn đề mở', 'Phụ trách'] as const;
+const SHIPMENT_CSV_BASE = ['Mã lô', 'Pháp nhân', 'Hàng hóa', 'Số PO', 'Hãng vận chuyển', 'Số bill', 'ETD', 'ETA', 'Bước', 'Vị trí', 'Số tờ khai', 'Thuế NK (đ)', 'Thuế VAT NK (đ)', 'Cước (đ)', 'Kho nhận', 'Vấn đề mở', 'Phụ trách'] as const;
 
 export function shipmentCsvHeaders(direction: ShipmentDirection): string[] {
   const partner = direction === 'XUAT' ? 'Khách hàng' : 'Nhà cung cấp';
@@ -631,7 +637,7 @@ export function shipmentCsvValues(shipment: Shipment): Array<string | number> {
   const row = readShipment(shipment);
   return [
     row.code, row.entity, row.title, row.partner, row.poRefs, row.carrier, row.billNo, row.etd, row.eta,
-    STAGE_LABELS[row.stage], row.currentLocation, row.declarationNo, row.taxVnd, row.freightVnd, row.warehouse,
+    STAGE_LABELS[row.stage], row.currentLocation, row.declarationNo, row.taxVnd, row.vatNkVnd, row.freightVnd, row.warehouse,
     openIssues(row), row.owner,
     row.project, row.goodsValue, row.goodsCurrency, row.incoterm, row.incotermPlace,
     PAYMENT_STATUS_LABELS[row.paymentStatus], row.paymentTermDays, row.depositAmount, row.paymentDueDate, row.paidDate,
