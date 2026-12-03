@@ -43,6 +43,8 @@ assert.equal(newShipmentIssue({ direction: 'XUAT', entity: 'MIG', title: 'PCBA',
 
 const s = buildShipment({ direction: 'NHAP', entity: 'MVN', title: 'IC STM32', partner: 'Digikey', mode: 'EXPRESS', eta: '2026-12-05' }, 'Lục Thị Trang', 'u1', now, fixed);
 assert.equal(s.stage, 'CHO_SHIP');
+assert.equal(s.taxVnd, 0);
+assert.equal(s.vatNkVnd, 0);
 assert.equal(s.owner, 'Lục Thị Trang');
 assert.equal(s.log.length, 1);
 assert.equal(s.id, `shp-${s.code.toLowerCase()}`);
@@ -65,9 +67,20 @@ assert.equal(shipped.log.length, 2);
 assert.equal(shipped.log[1].by, 'Đào Thị Linh');
 const moving = applyStageUpdate(shipped, { stage: 'DANG_VAN_CHUYEN', location: 'Hong Kong' }, 'Đào Thị Linh', '2026-12-02T01:00:00Z');
 assert.equal(moving.billNo, '1234567890', 'không mất số bill khi bước sau bỏ trống');
-const declared = applyStageUpdate(moving, { stage: 'DA_MO_TK', declarationNo: '106123456789', taxVnd: '12.500.000' }, 'Lê Thanh Huyền', '2026-12-03T01:00:00Z');
+const declared = applyStageUpdate(moving, { stage: 'DA_MO_TK', declarationNo: '106123456789', taxVnd: '12.500.000', vatNkVnd: '2.000.000' }, 'Lê Thanh Huyền', '2026-12-03T01:00:00Z');
 assert.equal(declared.taxVnd, 12500000);
-assert.equal(applyStageUpdate(declared, { stage: 'DA_THONG_QUAN' }, 'x', now).taxVnd, 12500000, 'thuế giữ nguyên khi không nhập lại');
+assert.equal(declared.vatNkVnd, 2000000);
+const keptTax = applyStageUpdate(declared, { stage: 'DA_THONG_QUAN' }, 'x', now);
+assert.equal(keptTax.taxVnd, 12500000, 'thuế giữ nguyên khi không nhập lại');
+assert.equal(keptTax.vatNkVnd, 2000000, 'VAT giữ nguyên khi không nhập lại');
+const onlyVat = applyStageUpdate(declared, { stage: 'DA_THONG_QUAN', vatNkVnd: '3.000.000' }, 'x', now);
+assert.equal(onlyVat.vatNkVnd, 3000000);
+assert.equal(onlyVat.taxVnd, 12500000, 'chỉ nhập VAT không đổi thuế NK');
+const onlyTax = applyStageUpdate(declared, { stage: 'DA_THONG_QUAN', taxVnd: '13.000.000' }, 'x', now);
+assert.equal(onlyTax.taxVnd, 13000000);
+assert.equal(onlyTax.vatNkVnd, 2000000, 'chỉ nhập thuế NK không đổi VAT');
+assert.equal(applyStageUpdate(declared, { stage: 'DA_THONG_QUAN', vatNkVnd: '' }, 'x', now).vatNkVnd, 2000000, 'ô VAT trống thì giữ số cũ');
+assert.equal(applyStageUpdate(declared, { stage: 'DA_THONG_QUAN' }, 'x', now).vatNkVnd, 2000000, 'bỏ khóa VAT thì giữ số cũ');
 
 // Vấn đề phát sinh
 const withIssue = addIssue(moving, 'Thiếu C/O bản gốc', 'Đào Thị Linh', 'Lục Thị Trang', now, fixed);
@@ -211,6 +224,8 @@ assert.equal('project' in legacy, false);
 const loaded = readShipment(legacy);
 assert.equal(loaded.title, 'Linh kiện cũ');
 assert.equal(loaded.billNo, 'BILL-OLD');
+assert.equal(loaded.taxVnd, 1000, 'không tự tách thuế NK đã lưu');
+assert.equal(loaded.vatNkVnd, 0);
 assert.equal(loaded.warehouse, 'Kho tạm');
 assert.equal(loaded.project, '');
 assert.equal(loaded.goodsValue, 0);
@@ -239,6 +254,14 @@ assert.equal(commercial.billNo, 'BILL-OLD');
 assert.equal(commercial.log.at(-1)?.note, 'Cập nhật thông tin thương mại/thanh toán');
 assert.equal(commercial.log.at(-1)?.stage, 'DA_VE_VN');
 assert.equal(commercial.log[0].note, 'đã mở');
+assert.equal(commercial.taxVnd, 1000);
+assert.equal(commercial.vatNkVnd, 0, 'cập nhật thương mại không đổi VAT');
+const withVat = readShipment({ ...legacy, vatNkVnd: 250000 });
+assert.equal(withVat.taxVnd, 1000);
+assert.equal(withVat.vatNkVnd, 250000);
+const commercialKeepsVat = applyCommercialUpdate(withVat, { project: 'SS' }, 'Lục Thị Trang', now);
+assert.equal(commercialKeepsVat.vatNkVnd, 250000);
+assert.equal(commercialKeepsVat.taxVnd, 1000);
 const roundTrip = readShipment(JSON.parse(JSON.stringify(commercial)));
 assert.equal(roundTrip.goodsValue, 12500.5);
 assert.equal(roundTrip.project, 'BRD');
@@ -247,21 +270,28 @@ assert.equal(commercialUpdateIssue(commercial, { project: 'SS' }), '', 'chưa gi
 
 // CSV giữ cột cũ, thêm cột thương mại
 const headers = shipmentCsvHeaders('NHAP');
-assert.deepEqual(headers.slice(0, 17), [
-  'Mã lô', 'Pháp nhân', 'Hàng hóa', 'Nhà cung cấp', 'Số PO', 'Hãng vận chuyển', 'Số bill', 'ETD', 'ETA', 'Bước', 'Vị trí', 'Số tờ khai', 'Thuế (đ)', 'Cước (đ)', 'Kho nhận', 'Vấn đề mở', 'Phụ trách'
+assert.equal(headers.length, 29);
+assert.deepEqual(headers.slice(0, 18), [
+  'Mã lô', 'Pháp nhân', 'Hàng hóa', 'Nhà cung cấp', 'Số PO', 'Hãng vận chuyển', 'Số bill', 'ETD', 'ETA', 'Bước', 'Vị trí', 'Số tờ khai', 'Thuế NK (đ)', 'Thuế VAT NK (đ)', 'Cước (đ)', 'Kho nhận', 'Vấn đề mở', 'Phụ trách'
 ]);
-assert.deepEqual(headers.slice(17), ['Dự án', 'Giá trị', 'Tiền tệ', 'Incoterm', 'Địa điểm giao', 'Tình trạng TT', 'TT sau (ngày)', 'Đã cọc', 'Hạn TT', 'Ngày TT', 'Ngày mở TKHQ']);
+assert.deepEqual(headers.slice(18), ['Dự án', 'Giá trị', 'Tiền tệ', 'Incoterm', 'Địa điểm giao', 'Tình trạng TT', 'TT sau (ngày)', 'Đã cọc', 'Hạn TT', 'Ngày TT', 'Ngày mở TKHQ']);
 assert.equal(shipmentCsvHeaders('XUAT')[3], 'Khách hàng');
 const csv = shipmentCsvValues(legacy as unknown as Shipment);
 assert.equal(csv.length, headers.length);
 assert.equal(csv[0], 'NK-2026-OLD001');
 assert.equal(csv[2], 'Linh kiện cũ');
-assert.equal(csv[14], 'Kho tạm');
-assert.equal(csv[17], '');
-assert.equal(csv[18], 0);
-assert.equal(csv[19], 'USD');
-assert.equal(csv[22], 'Chưa thanh toán');
-assert.equal(csv[27], '2026-11-20', 'cột ngày mở tờ khai của lô cũ lấy theo nhật ký');
+assert.equal(csv[12], 1000);
+assert.equal(csv[13], 0);
+assert.equal(csv[15], 'Kho tạm');
+assert.equal(csv[18], '');
+assert.equal(csv[19], 0);
+assert.equal(csv[20], 'USD');
+assert.equal(csv[23], 'Chưa thanh toán');
+assert.equal(csv[28], '2026-11-20', 'cột ngày mở tờ khai của lô cũ lấy theo nhật ký');
+const csvVat = shipmentCsvValues(declared);
+assert.equal(csvVat.length, headers.length);
+assert.equal(csvVat[12], declared.taxVnd);
+assert.equal(csvVat[13], declared.vatNkVnd);
 assert.deepEqual(usedShipmentProjects([loaded, commercial, { project: '' }, { project: 'SS' }]), ['BRD', 'SS']);
 
 // Sửa thông tin gốc của lô đã lưu
@@ -306,6 +336,7 @@ function assertOriginKeeps(before: Shipment, after: Shipment) {
   assert.equal(after.paidDate, before.paidDate);
   assert.equal(after.customsOpenDate, before.customsOpenDate);
   assert.equal(after.taxVnd, before.taxVnd);
+  assert.equal(after.vatNkVnd, before.vatNkVnd);
   assert.equal(after.freightVnd, before.freightVnd);
   assert.equal(after.otherCostVnd, before.otherCostVnd);
   assert.equal(after.currentLocation, before.currentLocation);
@@ -322,6 +353,7 @@ const originBase: Shipment = {
   currentLocation: 'Kho Sunhouse',
   declarationNo: 'TK-19',
   taxVnd: 1500000,
+  vatNkVnd: 250000,
   freightVnd: 800000,
   otherCostVnd: 50000,
   paymentStatus: 'DA_COC',

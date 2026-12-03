@@ -429,7 +429,7 @@ function Detail({ shipment, writable, busy, actor, today, projectSuggestions, on
 }) {
   const order = stagesFor(shipment.direction);
   const next = order[Math.min(order.indexOf(shipment.stage) + 1, order.length - 1)];
-  const [u, setU] = useState({ stage: next as ShipmentStage, location: '', note: '', billNo: '', declarationNo: '', taxVnd: '', warehouse: '' });
+  const [u, setU] = useState({ stage: next as ShipmentStage, location: '', note: '', billNo: '', declarationNo: '', taxVnd: '', vatNkVnd: '', warehouse: '' });
   const [issue, setIssue] = useState({ text: '', owner: '' });
   const [costs, setCosts] = useState({ freightVnd: String(shipment.freightVnd || ''), otherCostVnd: String(shipment.otherCostVnd || '') });
   const [c, setC] = useState(() => commercialState(shipment));
@@ -477,7 +477,8 @@ function Detail({ shipment, writable, busy, actor, today, projectSuggestions, on
           <Field k="Incoterm" v={incotermText} />
           <Field k="Số tờ khai" v={shipment.declarationNo} />
           <Field k="Ngày mở tờ khai" v={`${day(customsShown)}${customsInferred ? ' (theo nhật ký)' : ''}`} />
-          <Field k="Thuế" v={vnd(shipment.taxVnd)} />
+          <Field k="Thuế NK" v={vnd(shipment.taxVnd)} />
+          <Field k="Thuế VAT NK" v={vnd(shipment.vatNkVnd || 0)} />
           <Field k="Cước vận chuyển" v={vnd(shipment.freightVnd)} />
           <Field k="Chi phí khác" v={vnd(shipment.otherCostVnd)} />
           <Field k="Kho nhận" v={shipment.warehouse} />
@@ -496,7 +497,7 @@ function Detail({ shipment, writable, busy, actor, today, projectSuggestions, on
               const record = applyStageUpdate(shipment, u, actor, now());
               if (await onSave(record, `${shipment.code}: ${STAGE_LABELS[u.stage]}`)) {
                 const after = order[Math.min(order.indexOf(u.stage) + 1, order.length - 1)];
-                setU({ stage: after, location: '', note: '', billNo: '', declarationNo: '', taxVnd: '', warehouse: '' });
+                setU({ stage: after, location: '', note: '', billNo: '', declarationNo: '', taxVnd: '', vatNkVnd: '', warehouse: '' });
               }
             }}>
             <div className="font-bold text-slate-800">Cập nhật bước / vị trí</div>
@@ -507,7 +508,8 @@ function Detail({ shipment, writable, busy, actor, today, projectSuggestions, on
               <input aria-label="Vị trí hiện tại" placeholder="Vị trí hiện tại (vd: Hong Kong, sân bay Nội Bài)" value={u.location} onChange={set('location')} className={`${input} md:col-span-2`} />
               {!shipment.billNo && <input aria-label="Số bill mới" placeholder="Số bill (AWB / B/L)" value={u.billNo} onChange={set('billNo')} className={input} />}
               <input aria-label="Số tờ khai" placeholder={shipment.declarationNo ? `Tờ khai ${shipment.declarationNo}` : 'Số tờ khai (khi mở tờ khai)'} value={u.declarationNo} onChange={set('declarationNo')} className={input} />
-              <input aria-label="Tiền thuế" placeholder="Tiền thuế (đồng)" value={u.taxVnd} onChange={set('taxVnd')} className={input} />
+              <input aria-label="Thuế NK" placeholder="Thuế NK (đồng)" value={u.taxVnd} onChange={set('taxVnd')} className={input} />
+              <input aria-label="Thuế VAT NK" placeholder="Thuế VAT NK (đồng)" value={u.vatNkVnd} onChange={set('vatNkVnd')} className={input} />
               <WarehousePicker key={shipment.updatedAt} ariaLabel="Kho nhận hàng" emptyLabel={shipment.warehouse ? `Giữ kho: ${shipment.warehouse}` : 'Kho nhận hàng (khi giao kho)'} value={u.warehouse} onChange={(warehouse) => setU({ ...u, warehouse })} />
               <input aria-label="Ghi chú cập nhật" placeholder="Ghi chú" value={u.note} onChange={set('note')} className={`${input} md:col-span-2`} />
             </div>
