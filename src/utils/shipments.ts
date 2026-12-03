@@ -442,6 +442,118 @@ export function applyCommercialUpdate(shipment: Shipment, input: CommercialInput
   };
 }
 
+export interface OriginInput {
+  title: string;
+  partner: string;
+  poRefs: string;
+  carrier: string;
+  mode: ShipmentMode;
+  etd: string;
+  eta: string;
+  owner: string;
+}
+
+interface NormalizedOrigin {
+  title: string;
+  partner: string;
+  poRefs: string;
+  carrier: string;
+  mode: ShipmentMode | '';
+  etd: string;
+  eta: string;
+  owner: string;
+  etdInvalid: boolean;
+  etaInvalid: boolean;
+}
+
+function enteredDate(value: unknown): string {
+  return typeof value === 'string' ? value.trim() : '';
+}
+
+/** Cùng giới hạn chuỗi với buildShipment. Ngày rỗng hoặc YYYY-MM-DD. Owner rỗng giữ người cũ. */
+function normalizeOrigin(shipment: Shipment, input: OriginInput): NormalizedOrigin {
+  const etdEntered = enteredDate(input.etd);
+  const etaEntered = enteredDate(input.eta);
+  const etd = dateOrEmpty(input.etd);
+  const eta = dateOrEmpty(input.eta);
+  return {
+    title: clean(input.title, 300),
+    partner: clean(input.partner, 200),
+    poRefs: clean(input.poRefs, 300),
+    carrier: clean(input.carrier, 120),
+    mode: input.mode && MODE_LABELS[input.mode] ? input.mode : '',
+    etd,
+    eta,
+    owner: clean(input.owner, 120) || shipment.owner,
+    etdInvalid: etdEntered !== '' && etd === '',
+    etaInvalid: etaEntered !== '' && eta === ''
+  };
+}
+
+function clipOriginValue(value: string): string {
+  const shown = value.trim() ? value.trim() : '(trống)';
+  return shown.length > 40 ? `${shown.slice(0, 40)}…` : shown;
+}
+
+function showOriginDate(value: string): string {
+  return /^\d{4}-\d{2}-\d{2}$/.test(value) ? value.split('-').reverse().join('/') : value;
+}
+
+function originChanges(shipment: Shipment, next: NormalizedOrigin): string[] {
+  const partnerLabel = shipment.direction === 'XUAT' ? 'Khách hàng' : 'Nhà cung cấp';
+  const modeLabel = next.mode ? MODE_LABELS[next.mode] : '';
+  const rows: Array<[boolean, string]> = [
+    [next.title !== shipment.title, `Mô tả hàng hóa: ${clipOriginValue(shipment.title)} → ${clipOriginValue(next.title)}`],
+    [next.partner !== shipment.partner, `${partnerLabel}: ${clipOriginValue(shipment.partner)} → ${clipOriginValue(next.partner)}`],
+    [next.poRefs !== shipment.poRefs, `Số PO: ${clipOriginValue(shipment.poRefs)} → ${clipOriginValue(next.poRefs)}`],
+    [next.carrier !== shipment.carrier, `Hãng vận chuyển: ${clipOriginValue(shipment.carrier)} → ${clipOriginValue(next.carrier)}`],
+    [next.mode !== shipment.mode, `Hình thức: ${clipOriginValue(MODE_LABELS[shipment.mode] || shipment.mode || '')} → ${clipOriginValue(modeLabel)}`],
+    [next.etd !== shipment.etd, `Ngày đi: ${clipOriginValue(showOriginDate(shipment.etd))} → ${clipOriginValue(showOriginDate(next.etd))}`],
+    [next.eta !== shipment.eta, `Ngày dự kiến về: ${clipOriginValue(showOriginDate(shipment.eta))} → ${clipOriginValue(showOriginDate(next.eta))}`],
+    [next.owner !== shipment.owner, `Người phụ trách: ${clipOriginValue(shipment.owner)} → ${clipOriginValue(next.owner)}`]
+  ];
+  return rows.filter((row) => row[0]).map((row) => row[1]);
+}
+
+/** '' nếu được sửa thông tin gốc. Owner để trống không tính là xóa người phụ trách. */
+export function originUpdateIssue(shipment: Shipment, input: OriginInput): string {
+  const next = normalizeOrigin(shipment, input);
+  if (!next.title) return 'Nhập mô tả hàng hóa.';
+  if (!next.partner) return shipment.direction === 'XUAT' ? 'Nhập tên khách hàng.' : 'Nhập tên nhà cung cấp.';
+  if (!next.mode) return 'Chọn hình thức vận chuyển.';
+  if (next.etdInvalid) return 'Ngày đi không đúng dạng.';
+  if (next.etaInvalid) return 'Ngày về dự kiến không đúng dạng.';
+  if (next.etd && next.eta && next.eta < next.etd) return 'Ngày về dự kiến không thể trước ngày đi.';
+  if (!originChanges(shipment, next).length) return 'Chưa có thông tin nào thay đổi.';
+  return '';
+}
+
+/** Sửa 8 trường gốc và thêm một dòng nhật ký. Không đổi mã, chiều, pháp nhân, bill, bước, chứng từ, thương mại, chi phí. */
+export function applyOriginUpdate(shipment: Shipment, input: OriginInput, by: string, nowIso: string): Shipment {
+  const next = normalizeOrigin(shipment, input);
+  const mode = next.mode || shipment.mode;
+  const entry: ShipmentLogEntry = {
+    at: nowIso,
+    stage: shipment.stage,
+    location: '',
+    note: clean(`Sửa thông tin lô: ${originChanges(shipment, { ...next, mode }).join('; ')}`, 500),
+    by
+  };
+  return {
+    ...shipment,
+    title: next.title,
+    partner: next.partner,
+    poRefs: next.poRefs,
+    carrier: next.carrier,
+    mode,
+    etd: next.etd,
+    eta: next.eta,
+    owner: next.owner,
+    log: [...(shipment.log || []), entry].slice(-MAX_LOG),
+    updatedAt: nowIso
+  };
+}
+
 /** Hạn thanh toán gợi ý = ngày đi + N ngày. Trả '' nếu ngày đi hoặc số ngày không dùng được. */
 export function suggestDueDate(etd: string, days: number): string {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(etd || '')) return '';

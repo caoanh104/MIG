@@ -3,6 +3,7 @@ import {
   addIssue,
   amount,
   applyCommercialUpdate,
+  applyOriginUpdate,
   applyStageUpdate,
   buildShipment,
   canWriteShipments,
@@ -15,6 +16,7 @@ import {
   newShipmentIssue,
   normalizeCommercial,
   openIssues,
+  originUpdateIssue,
   readShipment,
   shipmentCode,
   shipmentCsvHeaders,
@@ -24,7 +26,10 @@ import {
   suggestDueDate,
   suggestPaidDate,
   usedShipmentProjects,
-  type Shipment
+  type OriginInput,
+  type Shipment,
+  type ShipmentLogEntry,
+  type ShipmentMode
 } from './shipments';
 
 const now = '2026-11-30T05:00:00.000Z';
@@ -258,5 +263,193 @@ assert.equal(csv[19], 'USD');
 assert.equal(csv[22], 'Chưa thanh toán');
 assert.equal(csv[27], '2026-11-20', 'cột ngày mở tờ khai của lô cũ lấy theo nhật ký');
 assert.deepEqual(usedShipmentProjects([loaded, commercial, { project: '' }, { project: 'SS' }]), ['BRD', 'SS']);
+
+// Sửa thông tin gốc của lô đã lưu
+function originOf(shipment: Shipment, patch: Partial<OriginInput> = {}): OriginInput {
+  return {
+    title: shipment.title,
+    partner: shipment.partner,
+    poRefs: shipment.poRefs,
+    carrier: shipment.carrier,
+    mode: shipment.mode,
+    etd: shipment.etd,
+    eta: shipment.eta,
+    owner: shipment.owner,
+    ...patch
+  };
+}
+
+function assertOriginKeeps(before: Shipment, after: Shipment) {
+  assert.equal(after.code, before.code);
+  assert.equal(after.direction, before.direction);
+  assert.equal(after.entity, before.entity);
+  assert.equal(after.billNo, before.billNo);
+  assert.equal(after.stage, before.stage);
+  assert.equal(after.createdBy, before.createdBy);
+  assert.equal(after.createdByUid, before.createdByUid);
+  assert.equal(after.id, before.id);
+  assert.equal(after.kind, before.kind);
+  assert.equal(after.createdAt, before.createdAt);
+  assert.equal(after.docs, before.docs);
+  assert.equal(after.issues, before.issues);
+  assert.equal(after.project, before.project);
+  assert.equal(after.goodsValue, before.goodsValue);
+  assert.equal(after.goodsCurrency, before.goodsCurrency);
+  assert.equal(after.incoterm, before.incoterm);
+  assert.equal(after.incotermPlace, before.incotermPlace);
+  assert.equal(after.warehouse, before.warehouse);
+  assert.equal(after.paymentStatus, before.paymentStatus);
+  assert.equal(after.paymentTermDays, before.paymentTermDays);
+  assert.equal(after.depositAmount, before.depositAmount);
+  assert.equal(after.paymentNote, before.paymentNote);
+  assert.equal(after.paymentDueDate, before.paymentDueDate);
+  assert.equal(after.paidDate, before.paidDate);
+  assert.equal(after.customsOpenDate, before.customsOpenDate);
+  assert.equal(after.taxVnd, before.taxVnd);
+  assert.equal(after.freightVnd, before.freightVnd);
+  assert.equal(after.otherCostVnd, before.otherCostVnd);
+  assert.equal(after.currentLocation, before.currentLocation);
+  assert.equal(after.declarationNo, before.declarationNo);
+}
+
+const originBase: Shipment = {
+  ...buildShipment({
+    direction: 'NHAP', entity: 'MVN', title: 'IC STM32', partner: 'Digikey', poRefs: 'PO-19',
+    carrier: 'Maersk', mode: 'SEA', billNo: 'BL-19909', etd: '2026-12-05', eta: '2026-12-20', owner: 'Lục Thị Trang',
+    project: 'BRD', goodsValue: 19909, goodsCurrency: 'USD', incoterm: 'FOB', incotermPlace: 'Shenzhen', warehouse: 'Kho Sunhouse'
+  }, 'Lục Thị Trang', 'uid-origin', now, fixed),
+  stage: 'DA_GIAO_KHO',
+  currentLocation: 'Kho Sunhouse',
+  declarationNo: 'TK-19',
+  taxVnd: 1500000,
+  freightVnd: 800000,
+  otherCostVnd: 50000,
+  paymentStatus: 'DA_COC',
+  paymentTermDays: 30,
+  depositAmount: 1000,
+  paymentNote: 'cọc 30%',
+  paymentDueDate: '2026-12-31',
+  customsOpenDate: '2026-12-18',
+  docs: { invoice: true, packingList: true, bill: true, co: false, other: false },
+  issues: [{ id: 'is-1', text: 'Thiếu C/O', owner: 'Linh', status: 'MO', by: 'Lục Thị Trang', at: now, closedAt: null }],
+  log: [
+    { at: now, stage: 'CHO_SHIP', location: '', note: 'Tạo lô hàng', by: 'Lục Thị Trang' },
+    { at: '2026-12-10T01:00:00.000Z', stage: 'DA_GIAO_KHO', location: 'Kho Sunhouse', note: 'đã giao', by: 'Linh' }
+  ]
+};
+assert.equal(originBase.goodsValue, 19909);
+
+const atWarehouse = applyOriginUpdate(originBase, originOf(originBase, { mode: 'AIR' }), 'Đào Thị Linh', now);
+assert.equal(atWarehouse.mode, 'AIR');
+assert.equal(atWarehouse.stage, 'DA_GIAO_KHO');
+assert.equal(atWarehouse.updatedAt, now);
+assert.equal(atWarehouse.log.length, originBase.log.length + 1);
+assert.deepEqual(atWarehouse.log.slice(0, -1), originBase.log);
+assert.equal(atWarehouse.log.at(-1)?.note, 'Sửa thông tin lô: Hình thức: Đường biển → Đường hàng không');
+assert.equal(atWarehouse.log.at(-1)?.by, 'Đào Thị Linh');
+assert.equal(atWarehouse.log.at(-1)?.at, now);
+assert.equal(atWarehouse.log.at(-1)?.stage, 'DA_GIAO_KHO');
+assert.equal(atWarehouse.log.at(-1)?.location, '');
+assertOriginKeeps(originBase, atWarehouse);
+
+const finished = applyOriginUpdate({ ...originBase, stage: 'HOAN_TAT' }, originOf(originBase, { mode: 'AIR' }), 'Đào Thị Linh', now);
+assert.equal(finished.mode, 'AIR');
+assert.equal(finished.stage, 'HOAN_TAT');
+assert.equal(finished.updatedAt, now);
+assert.equal(finished.log.length, originBase.log.length + 1);
+assert.ok(finished.log.at(-1)?.note.includes('Hình thức: Đường biển → Đường hàng không'));
+assert.equal(finished.log.at(-1)?.by, 'Đào Thị Linh');
+assert.equal(finished.log.at(-1)?.at, now);
+
+const many = applyOriginUpdate(originBase, originOf(originBase, {
+  title: 'Bo mạch', carrier: 'DHL', mode: 'AIR', etd: '2026-12-06'
+}), 'Đào Thị Linh', now);
+assert.equal(many.log.at(-1)?.note, 'Sửa thông tin lô: Mô tả hàng hóa: IC STM32 → Bo mạch; Hãng vận chuyển: Maersk → DHL; Hình thức: Đường biển → Đường hàng không; Ngày đi: 05/12/2026 → 06/12/2026');
+assert.equal(many.log.at(-1)?.note.includes('Số PO'), false);
+assert.equal(many.log.at(-1)?.note.includes('Nhà cung cấp'), false);
+assert.equal(many.log.at(-1)?.note.includes('Ngày dự kiến về'), false);
+assert.equal(many.log.at(-1)?.note.includes('Người phụ trách'), false);
+assert.equal(originUpdateIssue(originBase, originOf(originBase)), 'Chưa có thông tin nào thay đổi.');
+assert.notEqual(originUpdateIssue(originBase, originOf(originBase)), '');
+assert.equal(originUpdateIssue(originBase, originOf(originBase, { title: `  ${originBase.title}  `, owner: '   ' })), 'Chưa có thông tin nào thay đổi.');
+
+assert.equal(originUpdateIssue(originBase, originOf(originBase, { title: '  ' })), 'Nhập mô tả hàng hóa.');
+assert.equal(originUpdateIssue(originBase, originOf(originBase, { partner: '' })), 'Nhập tên nhà cung cấp.');
+const xuatOrigin = buildShipment({
+  direction: 'XUAT', entity: 'MIG', title: 'Hàng mẫu', partner: 'Khách A', mode: 'SEA', etd: '2026-12-05', eta: '2026-12-20'
+}, 'Lục Thị Trang', 'u1', now, fixed);
+assert.equal(originUpdateIssue(xuatOrigin, originOf(xuatOrigin, { partner: '   ' })), 'Nhập tên khách hàng.');
+const xuatRenamed = applyOriginUpdate({ ...xuatOrigin, stage: 'HOAN_TAT' }, originOf(xuatOrigin, { partner: 'Khách B' }), 'x', now);
+assert.equal(xuatRenamed.stage, 'HOAN_TAT');
+assert.ok(xuatRenamed.log.at(-1)?.note.includes('Khách hàng: Khách A → Khách B'));
+assert.equal(xuatRenamed.log.at(-1)?.note.includes('Nhà cung cấp'), false);
+assert.equal(originUpdateIssue(originBase, originOf(originBase, { mode: 'RAIL' as ShipmentMode })), 'Chọn hình thức vận chuyển.');
+assert.equal(originUpdateIssue(originBase, originOf(originBase, { etd: '05/12/2026' })), 'Ngày đi không đúng dạng.');
+assert.equal(originUpdateIssue(originBase, originOf(originBase, { eta: '2026/12/20' })), 'Ngày về dự kiến không đúng dạng.');
+assert.equal(originUpdateIssue(originBase, originOf(originBase, { eta: '2026-12-01' })), 'Ngày về dự kiến không thể trước ngày đi.');
+assert.equal(originUpdateIssue(originBase, originOf(originBase, { etd: '2026-12-20', eta: '2026-12-20' })), '');
+
+const keptOwner = applyOriginUpdate(originBase, originOf(originBase, { owner: '', mode: 'AIR' }), 'Đào Thị Linh', now);
+assert.equal(keptOwner.owner, originBase.owner);
+assert.equal(keptOwner.mode, 'AIR');
+assert.equal(keptOwner.log.at(-1)?.note.includes('Người phụ trách'), false);
+const clearedPo = applyOriginUpdate(originBase, originOf(originBase, { poRefs: '' }), 'x', now);
+assert.equal(clearedPo.poRefs, '');
+assert.ok(clearedPo.log.at(-1)?.note.includes('Số PO: PO-19 → (trống)'));
+
+const oldLog: ShipmentLogEntry[] = Array.from({ length: 200 }, (_, i) => ({
+  at: `2026-11-01T00:00:00.${String(i).padStart(3, '0')}Z`,
+  stage: 'DA_GIAO_KHO',
+  location: '',
+  note: `cũ ${i}`,
+  by: 'người cũ'
+}));
+const capped = applyOriginUpdate({ ...originBase, log: oldLog }, originOf(originBase, { mode: 'AIR' }), 'Đào Thị Linh', now);
+assert.equal(capped.log.length <= 200, true);
+assert.equal(capped.log.length, 200);
+assert.equal(capped.log.at(-1)?.note.includes('Hình thức: Đường biển → Đường hàng không'), true);
+assert.deepEqual(capped.log.slice(0, -1).map((line) => line.note), oldLog.slice(1).map((line) => line.note));
+
+const exactCarrier = applyOriginUpdate(originBase, originOf(originBase, { carrier: 'C'.repeat(40) }), 'x', now);
+assert.ok(exactCarrier.log.at(-1)?.note.includes(`Hãng vận chuyển: Maersk → ${'C'.repeat(40)}`));
+assert.equal(exactCarrier.log.at(-1)?.note.includes('…'), false);
+const wide = {
+  ...originBase,
+  title: 'A'.repeat(300),
+  partner: 'B'.repeat(200),
+  poRefs: 'C'.repeat(300),
+  carrier: 'D'.repeat(120),
+  owner: 'E'.repeat(120)
+};
+const wider = applyOriginUpdate(wide, originOf(wide, {
+  title: 'F'.repeat(350),
+  partner: 'G'.repeat(250),
+  poRefs: 'H'.repeat(400),
+  carrier: 'I'.repeat(200),
+  owner: 'J'.repeat(200),
+  mode: 'AIR',
+  etd: '2026-12-06',
+  eta: '2026-12-22'
+}), 'x', now);
+assert.equal(wider.title, 'F'.repeat(300));
+assert.equal(wider.partner, 'G'.repeat(200));
+assert.equal(wider.poRefs, 'H'.repeat(300));
+assert.equal(wider.carrier, 'I'.repeat(120));
+assert.equal(wider.owner, 'J'.repeat(120));
+const wideNote = wider.log.at(-1)?.note || '';
+assert.equal(wideNote.length <= 500, true);
+assert.ok(wideNote.includes(`${'A'.repeat(40)}…`));
+assert.ok(wideNote.includes(`${'F'.repeat(40)}…`));
+assert.equal(wideNote.includes('A'.repeat(41)), false);
+assert.equal(wideNote.includes('F'.repeat(41)), false);
+
+const rawTitle = 'Lô <b>A</b> & "đặc biệt"';
+const safeText = applyOriginUpdate(originBase, originOf(originBase, { title: rawTitle }), 'x', now);
+assert.equal(safeText.title, rawTitle);
+assert.ok(safeText.log.at(-1)?.note.includes('<b>A</b>'));
+assert.ok(safeText.log.at(-1)?.note.includes('"đặc biệt"'));
+assert.equal(safeText.log.at(-1)?.note.includes('&lt;'), false);
+assert.equal(safeText.log.at(-1)?.note.includes('&quot;'), false);
+assert.equal(safeText.log.at(-1)?.note.includes('&#'), false);
 
 console.log('shipments: OK');
