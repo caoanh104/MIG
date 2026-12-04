@@ -1,6 +1,0 @@
-{
-  "summary":  "Kế hoạch khắc phục triệt để các lỗ hổng bảo mật Firestore Rules, xác thực tài khoản, cơ chế Token ký số/QR độc lập, phân quyền Kế toán/Con dấu và đồng bộ dữ liệu thực theo báo cáo xác minh xac-minh-sua-loi-mig.md.",
-  "updatedAt":  "2026-10-31T16:17:04.714109627Z",
-  "requestFeedback":  true,
-  "userFacing":  true
-}
