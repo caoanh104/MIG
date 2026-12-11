@@ -121,11 +121,14 @@ export async function saveSelfLabourProfile(input: {
   const employeeId = sanitizeDocId(input.employeeId);
   const logId = sanitizeDocId(`ecl-${employeeId}-${Date.now()}`);
   const batch = writeBatch(db);
-  batch.update(doc(db, 'erp_employees', employeeId), sanitizeErpPayload({
-    ...input.employeePatch,
-    updatedAt: now,
-    selfLogId: logId
-  }));
+  const publicPatch = sanitizeErpPayload({ ...input.employeePatch });
+  if (Object.keys(publicPatch).length > 0) {
+    batch.update(doc(db, 'erp_employees', employeeId), {
+      ...publicPatch,
+      updatedAt: now,
+      selfLogId: logId
+    });
+  }
   const privateId = sanitizeDocId(input.priv.id);
   batch.set(
     doc(db, PRIVATE_COLLECTION, privateId),

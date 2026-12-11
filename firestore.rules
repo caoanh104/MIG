@@ -2523,23 +2523,15 @@ service cloud.firestore {
       let path = /databases/$(database)/documents/erp_employee_change_logs/$(logId);
       let ok = existsAfter(path);
       let log = ok ? getAfter(path).data : {};
+      // createdAt is request.time only on the create in this batch. Logs cannot be updated,
+      // so an older row cannot authorize a later edit.
       return ok && log.get('employeeId', '') == docId && log.get('actorUid', '') == request.auth.uid &&
-        log.get('profileId', '') == request.auth.uid;
+        log.get('profileId', '') == request.auth.uid && log.get('createdAt', null) == request.time;
     }
 
     function selfEditLogged(docId) {
       let logId = incoming().get('selfLogId', '');
       return logId is string && logId.size() > 8 && logId.size() <= 128 && loggedDoc(docId, logId);
-    }
-
-    // Field checks stay inside this helper. A denied salary update never calls it,
-    // so those expressions do not count toward the 1000-expression cap.
-    function selfEmployeeShape(docId) {
-      let phoneChanged = 'phone' in incoming().diff(existing()).affectedKeys();
-      return genderOk() && strOk('nationality', 64) && strOk('qualification', 300) &&
-        strOk('skillLevel', 64) &&
-        (!phoneChanged || (incoming().phone is string && incoming().phone.size() <= 32)) &&
-        selfEditLogged(docId);
     }
 
     function strOk(f, n) {
@@ -2559,10 +2551,6 @@ service cloud.firestore {
     function digitsOk(f, lo, hi) {
       return !(f in incoming()) || (incoming()[f] is string && (incoming()[f] == '' ||
         (incoming()[f].matches('^[0-9]+$') && incoming()[f].size() >= lo && incoming()[f].size() <= hi)));
-    }
-
-    function genderOk() {
-      return !('gender' in incoming()) || incoming().gender in ['Nam', 'Nữ', 'Khác', ''];
     }
 
     function listOk(f) {
@@ -2708,7 +2696,7 @@ service cloud.firestore {
       allow update: if existing().get('profileId', '') == request.auth.uid &&
         incoming().diff(existing()).affectedKeys().hasOnly(
           ['gender', 'nationality', 'phone', 'qualification', 'skillLevel', 'updatedAt', 'selfLogId']) &&
-        selfEmployeeShape(docId);
+        selfEditLogged(docId);
       allow update: if incoming().diff(existing()).affectedKeys().hasOnly(['profileId', 'updatedAt']) &&
         hrUidCanLink();
       allow delete: if isAdmin();
@@ -2718,9 +2706,14 @@ service cloud.firestore {
       allow get: if ownedByCaller(docId) ||
         (resource == null ? labourReader({}, false) : labourReader(resource.data, true));
       allow list: if labourList();
-      allow create: if hasValidId(docId) && privateShape() && (
-        (selfPrivateCreate(docId) && selfEditLogged(docId)) ||
-        (incoming().get('profileId', '') != request.auth.uid && labourWriter(incoming(), true))
+      // The caller's own create checks the log before the HR writer. An HR user linked to
+      // this profile has no log, so that side stops before the shape checks and the HR writer
+      // still runs. A worker with a log never reaches the HR writer.
+      allow create: if (
+        incoming().get('profileId', '') == request.auth.uid && selfEditLogged(docId) &&
+        hasValidId(docId) && privateShape() && selfPrivateCreate(docId)
+      ) || (
+        hasValidId(docId) && privateShape() && labourWriter(incoming(), true)
       );
       allow update: if hasValidId(docId) && idUnchanged() && privateShape() &&
         incoming().get('entity', '') == existing().get('entity', '') && (

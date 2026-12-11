@@ -246,6 +246,42 @@ async function main() {
     selfBatch('ecl-self-public', { gender: 'Nam', phone: '0901000009' }, {})
   );
   await expectDeny(
+    'an older change log cannot authorize another edit',
+    updateDoc(doc(selfDb, 'erp_employees', 'emp-mig'), {
+      phone: '0901000010',
+      updatedAt: '2026-12-11T02:00:00.000Z',
+      selfLogId: 'ecl-self-public'
+    })
+  );
+  await expectAllow(
+    'a new change log authorizes the next edit',
+    selfBatch('ecl-self-again', { phone: '0901000010' }, {})
+  );
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await updateDoc(doc(ctx.firestore(), 'erp_employees', 'emp-mig'), { qualification: 'Q'.repeat(400) });
+  });
+  await expectAllow('a private-only edit does not rewrite the public profile', (async () => {
+    const batch = writeBatch(selfDb);
+    const logId = 'ecl-self-long';
+    batch.update(doc(selfDb, 'erp_employee_private', 'emp-mig'), {
+      currentAddress: 'Hue',
+      updatedAt: '2026-12-11T03:00:00.000Z',
+      updatedByUid: 'worker-1',
+      selfLogId: logId
+    });
+    batch.set(doc(selfDb, 'erp_employee_change_logs', logId), {
+      id: logId,
+      employeeId: 'emp-mig',
+      profileId: 'worker-1',
+      entity: 'MIG',
+      actorUid: 'worker-1',
+      actorName: 'Worker',
+      changes: [{ field: 'currentAddress', label: 'Chỗ ở hiện nay', oldValue: 'Da Nang', newValue: 'Hue' }],
+      createdAt: serverTimestamp()
+    });
+    await batch.commit();
+  })());
+  await expectDeny(
     'employee cannot change position',
     updateDoc(doc(selfDb, 'erp_employees', 'emp-mig'), { position: 'Giam doc', updatedAt: '2026-12-11T01:00:00.000Z' })
   );
@@ -321,6 +357,13 @@ async function main() {
   await testEnv.withSecurityRulesDisabled(async (ctx) => {
     await setDoc(doc(ctx.firestore(), 'erp_employees', 'emp-self'), employee('emp-self', 'MIG', 'worker-1'));
   });
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), 'erp_employees', 'emp-hr-own'), employee('emp-hr-own', 'MIG', 'hr-mig'));
+  });
+  await expectAllow(
+    'HR creates the private record for their own linked profile',
+    setDoc(doc(hrDb, 'erp_employee_private', 'emp-hr-own'), priv('emp-hr-own', 'MIG', 'hr-mig', 'hr-mig'))
+  );
   await expectAllow('employee creates private for the linked profile', (async () => {
     const batch = writeBatch(selfDb);
     const logId = 'ecl-self-create';
