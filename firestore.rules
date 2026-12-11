@@ -2534,6 +2534,16 @@ service cloud.firestore {
       return logId is string && logId.size() > 8 && logId.size() <= 128 && loggedDoc(docId, logId);
     }
 
+    // Only the keys this write changes. An older long value left by HR must not block a phone edit.
+    function selfFieldOk() {
+      let keys = incoming().diff(existing()).affectedKeys();
+      return (!('gender' in keys) || incoming().gender in ['Nam', 'Nữ', 'Khác', '']) &&
+        (!('nationality' in keys) || (incoming().nationality is string && incoming().nationality.size() <= 64)) &&
+        (!('phone' in keys) || (incoming().phone is string && incoming().phone.size() <= 32)) &&
+        (!('qualification' in keys) || (incoming().qualification is string && incoming().qualification.size() <= 300)) &&
+        (!('skillLevel' in keys) || (incoming().skillLevel is string && incoming().skillLevel.size() <= 64));
+    }
+
     function strOk(f, n) {
       return !(f in incoming()) || (incoming()[f] is string && incoming()[f].size() <= n);
     }
@@ -2696,8 +2706,9 @@ service cloud.firestore {
       allow update: if existing().get('profileId', '') == request.auth.uid &&
         incoming().diff(existing()).affectedKeys().hasOnly(
           ['gender', 'nationality', 'phone', 'qualification', 'skillLevel', 'updatedAt', 'selfLogId']) &&
-        selfEditLogged(docId);
-      allow update: if incoming().diff(existing()).affectedKeys().hasOnly(['profileId', 'updatedAt']) &&
+        selfFieldOk() && selfEditLogged(docId);
+      allow update: if incoming().get('profileId', '') != existing().get('profileId', '') &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['profileId', 'updatedAt']) &&
         hrUidCanLink();
       allow delete: if isAdmin();
     }

@@ -246,6 +246,14 @@ async function main() {
     selfBatch('ecl-self-public', { gender: 'Nam', phone: '0901000009' }, {})
   );
   await expectDeny(
+    'employee cannot store a gender outside the list',
+    selfBatch('ecl-self-gender', { gender: 'Sai' }, {})
+  );
+  await expectDeny(
+    'employee cannot store a phone longer than 32 characters',
+    selfBatch('ecl-self-phone', { phone: '0'.repeat(33) }, {})
+  );
+  await expectDeny(
     'an older change log cannot authorize another edit',
     updateDoc(doc(selfDb, 'erp_employees', 'emp-mig'), {
       phone: '0901000010',
@@ -281,6 +289,10 @@ async function main() {
     });
     await batch.commit();
   })());
+  await expectAllow(
+    'a phone edit is still allowed when an unchanged qualification is longer than 300',
+    selfBatch('ecl-self-phone-ok', { phone: '0901000012' }, {})
+  );
   await expectDeny(
     'employee cannot change position',
     updateDoc(doc(selfDb, 'erp_employees', 'emp-mig'), { position: 'Giam doc', updatedAt: '2026-12-11T01:00:00.000Z' })
