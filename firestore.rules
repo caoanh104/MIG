@@ -351,7 +351,7 @@ service cloud.firestore {
         d.get('code', '') is string && d.get('code', '').size() <= 32 &&
         d.get('title', '') is string && d.get('title', '').size() >= 1 && d.get('title', '').size() <= 300 &&
         d.get('log', []) is list && d.get('log', []).size() <= 200 &&
-        d.get('issues', []) is list && d.get('issues', []).size() <= 50;
+        d.get('issues', []) is list && d.get('issues', []).size() <= 50 && d.get('taxVnd', 0) >= 0 && d.get('freightVnd', 0) >= 0 && d.get('otherCostVnd', 0) >= 0;
     
     }
 
@@ -668,18 +668,19 @@ service cloud.firestore {
     
     }
 
-    function supportStoragePathOwned(mig, path, ticketId) {
+    function supportStoragePathOwned(path, ticketId) {
+      let parts = path is string ? path.split('/') : [];
       return path is string &&
-        path.split('/').size() == 4 &&
-        path.split('/')[0] == 'mig-support' &&
-        path.split('/')[1] == ticketId &&
-        path.split('/')[2] == request.auth.uid &&
-        path.split('/')[3].matches('^[A-Za-z0-9_.-]{8,160}$');
-    
+        parts.size() == 4 &&
+        parts[0] == 'mig-support' &&
+        parts[1] == ticketId &&
+        parts[2] == request.auth.uid &&
+        parts[3].matches('^[A-Za-z0-9_.-]{8,160}$');
+
     }
 
     function attachmentPathOwned(mig, item, ticketId) {
-      return item is map && supportStoragePathOwned(mig, item.get('storagePath', ''), ticketId);
+      return item is map && supportStoragePathOwned(item.get('storagePath', ''), ticketId);
     
     }
 
@@ -1196,16 +1197,16 @@ service cloud.firestore {
     }
 
     function priceDecisionOk(inc, cur) {
-      // Người duyệt không đổi số tiền, giá vốn, giá bán, dòng giá: duyệt đúng tờ trình Kế toán đã xác nhận.
       return inc.get('amountVnd', 0) == cur.get('amountVnd', 0) &&
         inc.get('sellingTotal', 0) == cur.get('sellingTotal', 0) &&
         inc.get('costTotal', 0) == cur.get('costTotal', 0) &&
-        inc.get('priceLines', []) == cur.get('priceLines', []) &&
         inc.get('financeConfirm', null) == cur.get('financeConfirm', null) &&
-        (cur.get('kind', '') != 'PRICE_SHEET' ||
-          inc.status != 'Đã phê duyệt' ||
-          cur.get('financeConfirm', null) != null);
-    
+        (cur.get('kind', '') != 'PRICE_SHEET' || (
+          (!inc.diff(cur).affectedKeys().hasAny(['priceLines']) ||
+            inc.get('priceLines', []) == cur.get('priceLines', [])) &&
+          (inc.status != 'Đã phê duyệt' || cur.get('financeConfirm', null) != null)
+        ));
+
     }
 
     function salesPlanMutationOk(mig, inc, cur) {
@@ -1284,10 +1285,10 @@ service cloud.firestore {
       let title = inc.get('title', '');
       let dueAt = inc.get('dueAt', '');
       return inc.get('id', '') == docId &&
-        title is string && title.size() > 0 &&
+        title is string && title.size() > 0 && title.size() <= 300 &&
         dueAt is string && dueAt.size() > 0 &&
-        (!('brief' in inc) || (inc.brief is string)) &&
-        (!('priceLines' in inc) || (inc.priceLines is list)) &&
+        (!('brief' in inc) || (inc.brief is string && inc.brief.size() <= 2000)) &&
+        (!('priceLines' in inc) || (inc.priceLines is list && inc.priceLines.size() <= 80)) &&
         (!('milestones' in inc) || (inc.milestones is list)) &&
         inc.keys().size() <= 80;
     
@@ -3113,48 +3114,57 @@ service cloud.firestore {
       let adminOk = adminFrom(mig);
       let canonOk = canonicalFrom(mig);
       let actorProf = actorFrom(mig, migLink);
-      return col in ['admins', 'support_tickets'] ? (col == 'admins' ? (mig.signed && (request.auth.uid == docId || (!mig.inactive && adminOk))) : col == 'support_tickets' ? (mig.signed && canReadSupportTicket(mig, migLink, {'adminOk': adminOk})) : false) : col in ['chat_ai_logs', 'erp_party_a_proofs', 'erp_user_by_email'] ? (col in ['chat_ai_logs', 'erp_party_a_proofs'] ? (canonOk) : col == 'erp_user_by_email' ? (canonOk || (mig.signed && mig.verified && mig.emailOk && mig.norm == docId)) : false) : col in ['chat_rooms', 'erp_cms_posts', 'erp_customer_care', 'erp_departments', 'erp_leads', 'erp_maintenance_schedules', 'erp_roles', 'erp_sales_activities', 'erp_sales_targets', 'erp_site_surveys'] ? (col == 'chat_rooms' ? (chatUser({'staffOk': staffOk}, chatActor(mig, migLink)) && ( resource == null ? (docId == 'company' || docId == 'ai_' + request.auth.uid || (docId.matches('^dm_.*') && request.auth.uid in docId.split('_'))) : chatCanRead(resource.data))) : col == 'erp_cms_posts' ? (cmsIsPublished(resource.data) || staffOk) : col in ['erp_customer_care', 'erp_departments', 'erp_leads', 'erp_maintenance_schedules', 'erp_roles', 'erp_sales_activities', 'erp_sales_targets', 'erp_site_surveys'] ? (staffOk) : false) : col == 'support_counters' ? (col == 'support_counters' ? (mig.signed && !mig.inactive && docId == 'tickets') : false) : col in ['erp_acceptances', 'erp_annexes', 'erp_contracts', 'erp_liquidations', 'erp_payment_requests', 'erp_quotes', 'erp_signing_tokens', 'erp_users'] ? getDispatch_3(col, docId, mig, actorProf) : col in ['erp_approvals', 'erp_audit_logs', 'erp_login_logs'] ? getDispatch_4(col, mig, migLink, staffOk, adminOk) : col in ['erp_assets', 'erp_customers', 'erp_deployment_handovers', 'erp_ecn', 'erp_execution_plans', 'erp_ncr', 'erp_price_policies', 'erp_projects', 'erp_scan_events', 'erp_settings', 'erp_warranty_tickets'] ? getDispatch_5(col, mig, migLink, staffOk) : col == 'erp_commissions' ? getDispatch_6(col, mig, migLink, adminOk) : col in ['erp_doc_register', 'erp_doc_revisions'] ? getDispatch_7(col, mig, migLink) : col == 'erp_employees' ? getDispatch_8(col, mig, migLink, adminOk) : col in ['erp_finance_entries', 'erp_inventory', 'erp_library_files', 'erp_payments', 'erp_shipments', 'erp_signing_secrets', 'erp_work_plans'] ? getDispatch_9(col, mig, canonOk, actorProf) : col in ['erp_order_acceptance', 'erp_order_lots', 'erp_order_pnl', 'erp_order_shipments'] ? getDispatch_10(col, mig, migLink) : false;
+      return (col in ['admins', 'support_tickets'] && ((col == 'admins' && (mig.signed && (request.auth.uid == docId || (!mig.inactive && adminOk)))) || (col == 'support_tickets' && (mig.signed && canReadSupportTicket(mig, migLink, {'adminOk': adminOk}))))) || (col in ['chat_ai_logs', 'erp_party_a_proofs', 'erp_user_by_email'] && ((col in ['chat_ai_logs', 'erp_party_a_proofs'] && (canonOk)) || (col == 'erp_user_by_email' && (canonOk || (mig.signed && mig.verified && mig.emailOk && mig.norm == docId))))) || (col in ['chat_rooms', 'erp_cms_posts', 'erp_customer_care', 'erp_departments', 'erp_leads', 'erp_maintenance_schedules', 'erp_roles', 'erp_sales_activities', 'erp_sales_targets', 'erp_site_surveys'] && ((col == 'chat_rooms' && (chatUser({'staffOk': staffOk}, chatActor(mig, migLink)) && ( resource == null ? (docId == 'company' || docId == 'ai_' + request.auth.uid || (docId.matches('^dm_.*') && request.auth.uid in docId.split('_'))) : chatCanRead(resource.data)))) || (col == 'erp_cms_posts' && (cmsIsPublished(resource.data) || staffOk)) || (col in ['erp_customer_care', 'erp_departments', 'erp_leads', 'erp_maintenance_schedules', 'erp_roles', 'erp_sales_activities', 'erp_sales_targets', 'erp_site_surveys'] && (staffOk)))) || (col in ['erp_acceptances', 'erp_annexes', 'erp_contracts', 'erp_liquidations', 'erp_payment_requests', 'erp_quotes', 'erp_signing_tokens', 'erp_users'] && getDispatch_3(col, docId, mig, actorProf)) || (col in ['erp_approvals', 'erp_audit_logs', 'erp_login_logs'] && getDispatch_4(col, mig, migLink, staffOk, adminOk)) || (col in ['erp_assets', 'erp_customers', 'erp_deployment_handovers', 'erp_ecn', 'erp_execution_plans', 'erp_ncr', 'erp_price_policies', 'erp_projects', 'erp_scan_events', 'erp_settings', 'erp_warranty_tickets'] && getDispatch_5(col, mig, migLink, staffOk)) || (col == 'erp_commissions' && getDispatch_6(col, mig, migLink, adminOk)) || (col in ['erp_doc_register', 'erp_doc_revisions'] && getDispatch_7(col, mig, migLink)) || (col == 'erp_employees' && getDispatch_8(col, mig, migLink, adminOk)) || (col in ['erp_finance_entries', 'erp_inventory', 'erp_library_files', 'erp_payments', 'erp_shipments', 'erp_signing_secrets', 'erp_work_plans'] && getDispatch_9(col, mig, canonOk, actorProf)) || (col in ['erp_order_acceptance', 'erp_order_lots', 'erp_order_pnl', 'erp_order_shipments'] && getDispatch_10(col, mig, migLink)) || (col == 'support_counters' && ((col == 'support_counters' && (mig.signed && !mig.inactive && docId == 'tickets'))));
     }
     function getDispatch_3(col, docId, mig, actorProf) {
       let actorStaff = subsystemActiveStaff(actorProf);
-      return col in ['erp_acceptances', 'erp_contracts'] ? (commercialVerifiedStaffSees(mig, {'actorProf': actorProf, 'actorStaff': actorStaff}, resource == null ? {} : resource.data) || (resource != null && portalOwns(mig, resource.data))) : col in ['erp_annexes', 'erp_liquidations', 'erp_payment_requests', 'erp_quotes'] ? (commercialVerifiedStaffSees(mig, {'actorProf': actorProf, 'actorStaff': actorStaff}, resource == null ? {} : resource.data)) : col == 'erp_signing_tokens' ? (resource.data.status == 'ACTIVE' || signingActiveStaff(mig, {'actorProf': actorProf, 'actorStaff': actorStaff})) : col == 'erp_users' ? (isOwnStaffProfile(mig, docId) || directoryCanGet(mig, {'actorProf': actorProf, 'actorStaff': actorStaff})) : false;
+      return (col in ['erp_acceptances', 'erp_contracts'] && (commercialVerifiedStaffSees(mig, {'actorProf': actorProf, 'actorStaff': actorStaff}, resource == null ? {} : resource.data) || (resource != null && portalOwns(mig, resource.data)))) || (col in ['erp_annexes', 'erp_liquidations', 'erp_payment_requests', 'erp_quotes'] && (commercialVerifiedStaffSees(mig, {'actorProf': actorProf, 'actorStaff': actorStaff}, resource == null ? {} : resource.data))) || (col == 'erp_signing_tokens' && (resource.data.status == 'ACTIVE' || signingActiveStaff(mig, {'actorProf': actorProf, 'actorStaff': actorStaff}))) || (col == 'erp_users' && (isOwnStaffProfile(mig, docId) || directoryCanGet(mig, {'actorProf': actorProf, 'actorStaff': actorStaff})));
     }
     function getDispatch_4(col, mig, migLink, staffOk, adminOk) {
       let uidOn = mig.uidHit && profileIsActive(mig.uid);
       let linkOn = migLink.hit && profileIsActive(migLink.profile);
       let crossOk = crossFrom(mig, migLink);
       let entityVal = entityFrom(mig, migLink);
-      return col == 'erp_approvals' ? (staffOk && (resource == null || isApprovalParty(migLink, resource.data) || (approvalQueueReader(mig, migLink, {'adminOk': adminOk, 'uidOn': uidOn, 'linkOn': linkOn}) && (crossOk || sameLegalEntity({'entityVal': entityVal}, resource.data))) || resource.data.get('approverUids', []).hasAny([request.auth.uid]))) : col == 'erp_audit_logs' ? (staffOk && (resource == null || ownsAuditLog(resource.data) || (securityLogReader(mig, migLink, {'adminOk': adminOk, 'uidOn': uidOn, 'linkOn': linkOn}) && (crossOk || sameLegalEntity({'entityVal': entityVal}, resource.data))))) : col == 'erp_login_logs' ? (staffOk && (resource == null || ownsLoginLog(mig, resource.data) || (securityLogReader(mig, migLink, {'adminOk': adminOk, 'uidOn': uidOn, 'linkOn': linkOn}) && (crossOk || sameLegalEntity({'entityVal': entityVal}, resource.data))))) : false;
+      return (col == 'erp_approvals' && (staffOk && (resource == null || isApprovalParty(migLink, resource.data) || (approvalQueueReader(mig, migLink, {'adminOk': adminOk, 'uidOn': uidOn, 'linkOn': linkOn}) && (crossOk || sameLegalEntity({'entityVal': entityVal}, resource.data))) || resource.data.get('approverUids', []).hasAny([request.auth.uid])))) || (col == 'erp_audit_logs' && (staffOk && (resource == null || ownsAuditLog(resource.data) || (securityLogReader(mig, migLink, {'adminOk': adminOk, 'uidOn': uidOn, 'linkOn': linkOn}) && (crossOk || sameLegalEntity({'entityVal': entityVal}, resource.data)))))) || (col == 'erp_login_logs' && (staffOk && (resource == null || ownsLoginLog(mig, resource.data) || (securityLogReader(mig, migLink, {'adminOk': adminOk, 'uidOn': uidOn, 'linkOn': linkOn}) && (crossOk || sameLegalEntity({'entityVal': entityVal}, resource.data))))));
     }
     function getDispatch_5(col, mig, migLink, staffOk) {
       let readRes = docReadFrom(mig, migLink, resource.data);
-      return col in ['erp_assets', 'erp_deployment_handovers', 'erp_ecn', 'erp_execution_plans', 'erp_ncr', 'erp_price_policies', 'erp_projects', 'erp_scan_events', 'erp_settings'] ? (staffOk && (resource == null || readRes)) : col == 'erp_customers' ? ((staffOk && resource == null) || (staffOk && readRes) || portalOwns(mig, resource.data)) : col == 'erp_warranty_tickets' ? ((staffOk && (resource == null || readRes)) || portalOwns(mig, resource.data)) : false;
+      return (col in ['erp_assets', 'erp_deployment_handovers', 'erp_ecn', 'erp_execution_plans', 'erp_ncr', 'erp_price_policies', 'erp_projects', 'erp_scan_events', 'erp_settings'] && (staffOk && (resource == null || readRes))) || (col == 'erp_customers' && ((staffOk && resource == null) || (staffOk && readRes) || portalOwns(mig, resource.data))) || (col == 'erp_warranty_tickets' && ((staffOk && (resource == null || readRes)) || portalOwns(mig, resource.data)));
     }
     function getDispatch_6(col, mig, migLink, adminOk) {
       let commId = commissionIdentityFrom(mig, migLink);
-      return col == 'erp_commissions' ? (commissionReadAllowed({'adminOk': adminOk, 'commId': commId}, false)) : false;
+      return (col == 'erp_commissions' && (commissionReadAllowed({'adminOk': adminOk, 'commId': commId}, false)));
     }
     function getDispatch_7(col, mig, migLink) {
       let orderProf = orderActorFrom(mig, migLink);
-      return col in ['erp_doc_register', 'erp_doc_revisions'] ? (docRegisterReadOk(mig, {'orderProf': orderProf})) : false;
+      return (col in ['erp_doc_register', 'erp_doc_revisions'] && (docRegisterReadOk(mig, {'orderProf': orderProf})));
     }
     function getDispatch_8(col, mig, migLink, adminOk) {
       let inc = incoming();
       let cur = existing();
       let empProf = employeeLiveFrom(mig, migLink);
-      return col == 'erp_employees' ? (employeeAccessAllowed({'adminOk': adminOk, 'empProf': empProf}, inc, cur, resource == null ? {} : resource.data, resource != null, false)) : false;
+      return (col == 'erp_employees' && (employeeAccessAllowed({'adminOk': adminOk, 'empProf': empProf}, inc, cur, resource == null ? {} : resource.data, resource != null, false)));
     }
     function getDispatch_9(col, mig, canonOk, actorProf) {
       let actorStaff = subsystemActiveStaff(actorProf);
-      return col == 'erp_finance_entries' ? (resource == null ? subsystemCanRead({'canonOk': canonOk, 'actorProf': actorProf, 'actorStaff': actorStaff}, '15_TAI_CHINH') : subsystemCanReadDoc({'canonOk': canonOk, 'actorProf': actorProf, 'actorStaff': actorStaff}, resource.data, '15_TAI_CHINH')) : col == 'erp_inventory' ? (resource == null ? subsystemCanRead({'canonOk': canonOk, 'actorProf': actorProf, 'actorStaff': actorStaff}, '09_KHO_TRUY_XUAT') : subsystemCanReadDoc({'canonOk': canonOk, 'actorProf': actorProf, 'actorStaff': actorStaff}, resource.data, '09_KHO_TRUY_XUAT')) : col == 'erp_library_files' ? (resource != null && libReadOk({'canonOk': canonOk, 'actorProf': actorProf, 'actorStaff': actorStaff}, resource.data, false)) : col == 'erp_payments' ? (resource == null ? subsystemCanRead({'canonOk': canonOk, 'actorProf': actorProf, 'actorStaff': actorStaff}, 'KD08') : subsystemCanReadDoc({'canonOk': canonOk, 'actorProf': actorProf, 'actorStaff': actorStaff}, resource.data, 'KD08')) : col == 'erp_shipments' ? (resource == null ? subsystemCanRead({'canonOk': canonOk, 'actorProf': actorProf, 'actorStaff': actorStaff}, '08_MUA_HANG_GIA_CONG') : xnkShipmentCanReadDoc({'canonOk': canonOk, 'actorProf': actorProf, 'actorStaff': actorStaff}, resource.data, false)) : col == 'erp_signing_secrets' ? (signingCanGetSecret(mig, {'canonOk': canonOk, 'actorProf': actorProf, 'actorStaff': actorStaff})) : col == 'erp_work_plans' ? (resource != null && (wpOwnerRead(mig, {'actorStaff': actorStaff}, resource.data) || wpTeamReader({'canonOk': canonOk, 'actorProf': actorProf, 'actorStaff': actorStaff}, resource.data))) : false;
+      return (col == 'erp_finance_entries' && (resource == null ? subsystemCanRead({'canonOk': canonOk, 'actorProf': actorProf, 'actorStaff': actorStaff}, '15_TAI_CHINH') : subsystemCanReadDoc({'canonOk': canonOk, 'actorProf': actorProf, 'actorStaff': actorStaff}, resource.data, '15_TAI_CHINH'))) || (col == 'erp_inventory' && (resource == null ? subsystemCanRead({'canonOk': canonOk, 'actorProf': actorProf, 'actorStaff': actorStaff}, '09_KHO_TRUY_XUAT') : subsystemCanReadDoc({'canonOk': canonOk, 'actorProf': actorProf, 'actorStaff': actorStaff}, resource.data, '09_KHO_TRUY_XUAT'))) || (col == 'erp_library_files' && (resource != null && libReadOk({'canonOk': canonOk, 'actorProf': actorProf, 'actorStaff': actorStaff}, resource.data, false))) || (col == 'erp_payments' && (resource == null ? subsystemCanRead({'canonOk': canonOk, 'actorProf': actorProf, 'actorStaff': actorStaff}, 'KD08') : subsystemCanReadDoc({'canonOk': canonOk, 'actorProf': actorProf, 'actorStaff': actorStaff}, resource.data, 'KD08'))) || (col == 'erp_shipments' && (resource == null ? subsystemCanRead({'canonOk': canonOk, 'actorProf': actorProf, 'actorStaff': actorStaff}, '08_MUA_HANG_GIA_CONG') : xnkShipmentCanReadDoc({'canonOk': canonOk, 'actorProf': actorProf, 'actorStaff': actorStaff}, resource.data, false))) || (col == 'erp_signing_secrets' && (signingCanGetSecret(mig, {'canonOk': canonOk, 'actorProf': actorProf, 'actorStaff': actorStaff}))) || (col == 'erp_work_plans' && (resource != null && (wpOwnerRead(mig, {'actorStaff': actorStaff}, resource.data) || wpTeamReader({'canonOk': canonOk, 'actorProf': actorProf, 'actorStaff': actorStaff}, resource.data))));
     }
     function getDispatch_10(col, mig, migLink) {
       let orderProf = orderActorFrom(mig, migLink);
       let orderAdminOk = orderAdminFrom(mig);
-      return col in ['erp_order_acceptance', 'erp_order_lots', 'erp_order_shipments'] ? (fulfillmentReadOk(mig, {'orderProf': orderProf, 'orderAdminOk': orderAdminOk})) : col == 'erp_order_pnl' ? (pnlReadOk(mig, {'orderProf': orderProf, 'orderAdminOk': orderAdminOk})) : false;
+      return (col in ['erp_order_acceptance', 'erp_order_lots', 'erp_order_shipments'] && (fulfillmentReadOk(mig, {'orderProf': orderProf, 'orderAdminOk': orderAdminOk}))) || (col == 'erp_order_pnl' && (pnlReadOk(mig, {'orderProf': orderProf, 'orderAdminOk': orderAdminOk})));
     }
     function listDispatch(col, docId) {
-      return (col == 'erp_cms_posts' && cmsIsPublished(resource.data)) || auth_listDispatch(col, docId);
+      return col == 'erp_users' ? userList(col, docId) : (col == 'erp_cms_posts' && cmsIsPublished(resource.data)) || auth_listDispatch(col, docId);
+    }
+    function userList(col, docId) {
+      let mig = uidCore();
+      return mig.uidHit && mig.uidActive ? userListLive(mig, col, docId) : false;
+    }
+    function userListLive(mig, col, docId) {
+      let actorProf = actorFrom(mig, linkCore(mig.norm, mig.signed, mig.verified, mig.email));
+      let actorStaff = subsystemActiveStaff(actorProf);
+      return col == 'erp_users' && docId == docId && directoryCanList(mig, {'actorProf': actorProf, 'actorStaff': actorStaff});
     }
     function auth_listDispatch(col, docId) {
       let mig = uidCore();
@@ -3162,77 +3172,131 @@ service cloud.firestore {
       let staffOk = staffFrom(mig, migLink);
       let adminOk = adminFrom(mig);
       let canonOk = canonicalFrom(mig);
-      let actorProf = actorFrom(mig, migLink);
-      return col in ['admins', 'support_tickets'] ? (col == 'admins' ? (mig.signed && (request.auth.uid == docId || (!mig.inactive && adminOk))) : col == 'support_tickets' ? (mig.signed && canReadSupportTicket(mig, migLink, {'adminOk': adminOk})) : false) : col in ['chat_ai_logs', 'erp_party_a_proofs', 'erp_signing_secrets', 'erp_signing_tokens', 'erp_user_by_email'] ? (col in ['chat_ai_logs', 'erp_party_a_proofs', 'erp_signing_secrets', 'erp_signing_tokens', 'erp_user_by_email'] ? (canonOk) : false) : col in ['chat_rooms', 'erp_cms_posts', 'erp_customer_care', 'erp_departments', 'erp_leads', 'erp_maintenance_schedules', 'erp_roles', 'erp_sales_activities', 'erp_sales_targets', 'erp_site_surveys'] ? (col == 'chat_rooms' ? (chatUser({'staffOk': staffOk}, chatActor(mig, migLink)) && request.auth.uid in resource.data.memberUids) : col == 'erp_cms_posts' ? (cmsIsPublished(resource.data) || staffOk) : col in ['erp_customer_care', 'erp_departments', 'erp_leads', 'erp_maintenance_schedules', 'erp_roles', 'erp_sales_activities', 'erp_sales_targets', 'erp_site_surveys'] ? (staffOk) : false) : col in ['erp_acceptances', 'erp_contracts', 'erp_customers', 'erp_warranty_tickets', 'support_counters'] ? (col in ['erp_acceptances', 'erp_contracts', 'erp_customers', 'erp_warranty_tickets'] ? ((commercialVerifiedStaffLists(mig, {'actorProf': actorProf, 'actorStaff': subsystemActiveStaff(actorProf)}, resource.data) || portalOwns(mig, resource.data))) : col == 'support_counters' ? (mig.signed && !mig.inactive && docId == 'tickets') : false) : col in ['erp_acceptances', 'erp_annexes', 'erp_contracts', 'erp_liquidations', 'erp_payment_requests', 'erp_quotes', 'erp_users'] ? listDispatch_4(col, mig, actorProf) : col in ['erp_approvals', 'erp_audit_logs', 'erp_login_logs'] ? listDispatch_5(col, mig, migLink, staffOk, adminOk) : col in ['erp_assets', 'erp_customers', 'erp_deployment_handovers', 'erp_ecn', 'erp_execution_plans', 'erp_ncr', 'erp_price_policies', 'erp_projects', 'erp_scan_events', 'erp_settings', 'erp_warranty_tickets'] ? listDispatch_6(col, mig, migLink, staffOk) : col == 'erp_commissions' ? listDispatch_7(col, mig, migLink, adminOk) : col in ['erp_doc_register', 'erp_doc_revisions'] ? listDispatch_8(col, mig, migLink) : col == 'erp_employees' ? listDispatch_9(col, mig, migLink, adminOk) : col in ['erp_finance_entries', 'erp_inventory', 'erp_library_files', 'erp_payments', 'erp_shipments', 'erp_work_plans'] ? listDispatch_10(col, mig, canonOk, actorProf) : col in ['erp_order_acceptance', 'erp_order_lots', 'erp_order_pnl', 'erp_order_shipments'] ? listDispatch_11(col, mig, migLink) : false;
+      return listDispatchT(col, docId, mig, migLink, staffOk, adminOk, canonOk);
     }
     function listDispatch_4(col, mig, actorProf) {
       let actorStaff = subsystemActiveStaff(actorProf);
-      return col in ['erp_acceptances', 'erp_annexes', 'erp_contracts', 'erp_liquidations', 'erp_payment_requests', 'erp_quotes'] ? (commercialVerifiedStaffLists(mig, {'actorProf': actorProf, 'actorStaff': actorStaff}, resource.data)) : col == 'erp_users' ? (directoryCanList(mig, {'actorProf': actorProf, 'actorStaff': actorStaff})) : false;
+      return (col in ['erp_acceptances', 'erp_annexes', 'erp_contracts', 'erp_liquidations', 'erp_payment_requests', 'erp_quotes'] && (commercialVerifiedStaffLists(mig, {'actorProf': actorProf, 'actorStaff': actorStaff}, resource.data)));
     }
     function listDispatch_5(col, mig, migLink, staffOk, adminOk) {
       let uidOn = mig.uidHit && profileIsActive(mig.uid);
       let linkOn = migLink.hit && profileIsActive(migLink.profile);
       let crossOk = crossFrom(mig, migLink);
       let entityVal = entityFrom(mig, migLink);
-      return col == 'erp_approvals' ? (staffOk && ( resource.data.requesterUid == request.auth.uid || (migLink.hit && resource.data.requesterUid == migLink.id) || (approvalQueueReader(mig, migLink, {'adminOk': adminOk, 'uidOn': uidOn, 'linkOn': linkOn}) && (crossOk || resource.data.entity == entityVal)) || resource.data.get('approverUids', []).hasAny([request.auth.uid]) )) : col == 'erp_audit_logs' ? (staffOk && ( resource.data.actorUid == request.auth.uid || (securityLogReader(mig, migLink, {'adminOk': adminOk, 'uidOn': uidOn, 'linkOn': linkOn}) && (crossOk || resource.data.entity == entityVal)) )) : col == 'erp_login_logs' ? (staffOk && ( resource.data.uid == request.auth.uid || (mig.emailOk && resource.data.email == mig.norm) || (securityLogReader(mig, migLink, {'adminOk': adminOk, 'uidOn': uidOn, 'linkOn': linkOn}) && (crossOk || resource.data.entity == entityVal)) )) : false;
+      return (col == 'erp_approvals' && (staffOk && ( resource.data.requesterUid == request.auth.uid || (migLink.hit && resource.data.requesterUid == migLink.id) || (approvalQueueReader(mig, migLink, {'adminOk': adminOk, 'uidOn': uidOn, 'linkOn': linkOn}) && (crossOk || resource.data.entity == entityVal)) || resource.data.get('approverUids', []).hasAny([request.auth.uid]) ))) || (col == 'erp_audit_logs' && (staffOk && ( resource.data.actorUid == request.auth.uid || (securityLogReader(mig, migLink, {'adminOk': adminOk, 'uidOn': uidOn, 'linkOn': linkOn}) && (crossOk || resource.data.entity == entityVal)) ))) || (col == 'erp_login_logs' && (staffOk && ( resource.data.uid == request.auth.uid || (mig.emailOk && resource.data.email == mig.norm) || (securityLogReader(mig, migLink, {'adminOk': adminOk, 'uidOn': uidOn, 'linkOn': linkOn}) && (crossOk || resource.data.entity == entityVal)) )));
     }
     function listDispatch_6(col, mig, migLink, staffOk) {
       let crossOk = crossFrom(mig, migLink);
       let entityVal = entityFrom(mig, migLink);
-      return col in ['erp_assets', 'erp_customers', 'erp_deployment_handovers', 'erp_ecn', 'erp_execution_plans', 'erp_ncr', 'erp_price_policies', 'erp_projects', 'erp_scan_events', 'erp_settings', 'erp_warranty_tickets'] ? (crossOk || (staffOk && resource.data.entity == entityVal)) : false;
+      return (col in ['erp_assets', 'erp_customers', 'erp_deployment_handovers', 'erp_ecn', 'erp_execution_plans', 'erp_ncr', 'erp_price_policies', 'erp_projects', 'erp_scan_events', 'erp_settings', 'erp_warranty_tickets'] && (crossOk || (staffOk && resource.data.entity == entityVal)));
     }
     function listDispatch_7(col, mig, migLink, adminOk) {
       let commId = commissionIdentityFrom(mig, migLink);
-      return col == 'erp_commissions' ? (commissionReadAllowed({'adminOk': adminOk, 'commId': commId}, true)) : false;
+      return (col == 'erp_commissions' && (commissionReadAllowed({'adminOk': adminOk, 'commId': commId}, true)));
     }
     function listDispatch_8(col, mig, migLink) {
       let orderProf = orderActorFrom(mig, migLink);
-      return col in ['erp_doc_register', 'erp_doc_revisions'] ? (docRegisterListOk(mig, {'orderProf': orderProf})) : false;
+      return (col in ['erp_doc_register', 'erp_doc_revisions'] && (docRegisterListOk(mig, {'orderProf': orderProf})));
     }
     function listDispatch_9(col, mig, migLink, adminOk) {
       let empProf = employeeLiveFrom(mig, migLink);
-      return col == 'erp_employees' ? (employeeListAllowed({'adminOk': adminOk, 'empProf': empProf})) : false;
+      return (col == 'erp_employees' && (employeeListAllowed({'adminOk': adminOk, 'empProf': empProf})));
     }
     function listDispatch_10(col, mig, canonOk, actorProf) {
       let actorStaff = subsystemActiveStaff(actorProf);
-      return col == 'erp_finance_entries' ? (subsystemCanReadDoc({'canonOk': canonOk, 'actorProf': actorProf, 'actorStaff': actorStaff}, resource.data, '15_TAI_CHINH')) : col == 'erp_inventory' ? (subsystemCanReadDoc({'canonOk': canonOk, 'actorProf': actorProf, 'actorStaff': actorStaff}, resource.data, '09_KHO_TRUY_XUAT')) : col == 'erp_library_files' ? (libReadOk({'canonOk': canonOk, 'actorProf': actorProf, 'actorStaff': actorStaff}, resource.data, true)) : col == 'erp_payments' ? (subsystemCanReadDoc({'canonOk': canonOk, 'actorProf': actorProf, 'actorStaff': actorStaff}, resource.data, 'KD08')) : col == 'erp_shipments' ? (xnkShipmentCanReadDoc({'canonOk': canonOk, 'actorProf': actorProf, 'actorStaff': actorStaff}, resource.data, true)) : col == 'erp_work_plans' ? (resource != null && (wpOwnerRead(mig, {'actorStaff': actorStaff}, resource.data) || wpTeamReader({'canonOk': canonOk, 'actorProf': actorProf, 'actorStaff': actorStaff}, resource.data))) : false;
+      return (col == 'erp_finance_entries' && (subsystemCanReadDoc({'canonOk': canonOk, 'actorProf': actorProf, 'actorStaff': actorStaff}, resource.data, '15_TAI_CHINH'))) || (col == 'erp_inventory' && (subsystemCanReadDoc({'canonOk': canonOk, 'actorProf': actorProf, 'actorStaff': actorStaff}, resource.data, '09_KHO_TRUY_XUAT'))) || (col == 'erp_library_files' && (libReadOk({'canonOk': canonOk, 'actorProf': actorProf, 'actorStaff': actorStaff}, resource.data, true))) || (col == 'erp_payments' && (subsystemCanReadDoc({'canonOk': canonOk, 'actorProf': actorProf, 'actorStaff': actorStaff}, resource.data, 'KD08'))) || (col == 'erp_shipments' && (xnkShipmentCanReadDoc({'canonOk': canonOk, 'actorProf': actorProf, 'actorStaff': actorStaff}, resource.data, true))) || (col == 'erp_work_plans' && (resource != null && (wpOwnerRead(mig, {'actorStaff': actorStaff}, resource.data) || wpTeamReader({'canonOk': canonOk, 'actorProf': actorProf, 'actorStaff': actorStaff}, resource.data))));
     }
     function listDispatch_11(col, mig, migLink) {
       let orderProf = orderActorFrom(mig, migLink);
       let orderAdminOk = orderAdminFrom(mig);
-      return col in ['erp_order_acceptance', 'erp_order_lots', 'erp_order_shipments'] ? (fulfillmentReadOk(mig, {'orderProf': orderProf, 'orderAdminOk': orderAdminOk})) : col == 'erp_order_pnl' ? (pnlReadOk(mig, {'orderProf': orderProf, 'orderAdminOk': orderAdminOk})) : false;
+      return (col in ['erp_order_acceptance', 'erp_order_lots', 'erp_order_shipments'] && (fulfillmentReadOk(mig, {'orderProf': orderProf, 'orderAdminOk': orderAdminOk}))) || (col == 'erp_order_pnl' && (pnlReadOk(mig, {'orderProf': orderProf, 'orderAdminOk': orderAdminOk})));
+    }
+    function listDispatchTaaa(col, docId, mig, migLink, staffOk, adminOk, canonOk) {
+      return (true || staffOk) && (true || canonOk) && (col in ['admins', 'support_tickets'] && ((col == 'admins' && (mig.signed && (request.auth.uid == docId || (!mig.inactive && adminOk)))) || (col == 'support_tickets' && (mig.signed && canReadSupportTicket(mig, migLink, {'adminOk': adminOk})))));
+    }
+    function listDispatchTaab(col, docId, mig, migLink, staffOk, adminOk, canonOk) {
+      return (true || adminOk) && (col in ['chat_ai_logs', 'erp_party_a_proofs', 'erp_signing_secrets', 'erp_signing_tokens', 'erp_user_by_email'] && ((col in ['chat_ai_logs', 'erp_party_a_proofs', 'erp_signing_secrets', 'erp_signing_tokens', 'erp_user_by_email'] && (canonOk)))) || (col in ['chat_rooms', 'erp_cms_posts', 'erp_customer_care', 'erp_departments', 'erp_leads', 'erp_maintenance_schedules', 'erp_roles', 'erp_sales_activities', 'erp_sales_targets', 'erp_site_surveys'] && ((col == 'chat_rooms' && (chatUser({'staffOk': staffOk}, chatActor(mig, migLink)) && request.auth.uid in resource.data.memberUids)) || (col == 'erp_cms_posts' && (cmsIsPublished(resource.data) || staffOk)) || (col in ['erp_customer_care', 'erp_departments', 'erp_leads', 'erp_maintenance_schedules', 'erp_roles', 'erp_sales_activities', 'erp_sales_targets', 'erp_site_surveys'] && (staffOk))));
+    }
+    function listDispatchTaa(col, docId, mig, migLink, staffOk, adminOk, canonOk) {
+      return col in ['admins', 'support_tickets'] ? listDispatchTaaa(col, docId, mig, migLink, staffOk, adminOk, canonOk) : listDispatchTaab(col, docId, mig, migLink, staffOk, adminOk, canonOk);
+    }
+    function listDispatchTaba(col, docId, mig, migLink, staffOk, adminOk, canonOk) {
+      let actorProf = actorFrom(mig, migLink);
+      return (true || staffOk) && (true || adminOk) && (true || canonOk) && (col in ['erp_acceptances', 'erp_contracts', 'erp_customers', 'erp_warranty_tickets', 'support_counters'] && ((col in ['erp_acceptances', 'erp_contracts', 'erp_customers', 'erp_warranty_tickets'] && ((commercialVerifiedStaffLists(mig, {'actorProf': actorProf, 'actorStaff': subsystemActiveStaff(actorProf)}, resource.data) || portalOwns(mig, resource.data)))) || (col == 'support_counters' && (mig.signed && !mig.inactive && docId == 'tickets'))));
+    }
+    function listDispatchTabb(col, docId, mig, migLink, staffOk, adminOk, canonOk) {
+      let actorProf = actorFrom(mig, migLink);
+      return (true || canonOk) && (col in ['erp_acceptances', 'erp_annexes', 'erp_contracts', 'erp_liquidations', 'erp_payment_requests', 'erp_quotes'] && listDispatch_4(col, mig, actorProf)) || (col in ['erp_approvals', 'erp_audit_logs', 'erp_login_logs'] && listDispatch_5(col, mig, migLink, staffOk, adminOk));
+    }
+    function listDispatchTab(col, docId, mig, migLink, staffOk, adminOk, canonOk) {
+      return listDispatchTaba(col, docId, mig, migLink, staffOk, adminOk, canonOk) || listDispatchTabb(col, docId, mig, migLink, staffOk, adminOk, canonOk);
+    }
+    function listDispatchTa(col, docId, mig, migLink, staffOk, adminOk, canonOk) {
+      return col in ['admins', 'chat_ai_logs', 'chat_rooms', 'erp_cms_posts', 'erp_customer_care', 'erp_departments', 'erp_leads', 'erp_maintenance_schedules', 'erp_party_a_proofs', 'erp_roles', 'erp_sales_activities', 'erp_sales_targets', 'erp_signing_secrets', 'erp_signing_tokens', 'erp_site_surveys', 'erp_user_by_email', 'support_tickets'] ? listDispatchTaa(col, docId, mig, migLink, staffOk, adminOk, canonOk) : listDispatchTab(col, docId, mig, migLink, staffOk, adminOk, canonOk);
+    }
+    function listDispatchTbaa(col, docId, mig, migLink, staffOk, adminOk, canonOk) {
+      return (true || adminOk) && (true || canonOk) && (col in ['erp_assets', 'erp_customers', 'erp_deployment_handovers', 'erp_ecn', 'erp_execution_plans', 'erp_ncr', 'erp_price_policies', 'erp_projects', 'erp_scan_events', 'erp_settings', 'erp_warranty_tickets'] && listDispatch_6(col, mig, migLink, staffOk));
+    }
+    function listDispatchTbab(col, docId, mig, migLink, staffOk, adminOk, canonOk) {
+      return (true || staffOk) && (true || canonOk) && (col == 'erp_commissions' && listDispatch_7(col, mig, migLink, adminOk)) || (col in ['erp_doc_register', 'erp_doc_revisions'] && listDispatch_8(col, mig, migLink));
+    }
+    function listDispatchTba(col, docId, mig, migLink, staffOk, adminOk, canonOk) {
+      return col in ['erp_assets', 'erp_customers', 'erp_deployment_handovers', 'erp_ecn', 'erp_execution_plans', 'erp_ncr', 'erp_price_policies', 'erp_projects', 'erp_scan_events', 'erp_settings', 'erp_warranty_tickets'] ? listDispatchTbaa(col, docId, mig, migLink, staffOk, adminOk, canonOk) : listDispatchTbab(col, docId, mig, migLink, staffOk, adminOk, canonOk);
+    }
+    function listDispatchTbba(col, docId, mig, migLink, staffOk, adminOk, canonOk) {
+      return (true || staffOk) && (true || canonOk) && (col == 'erp_employees' && listDispatch_9(col, mig, migLink, adminOk));
+    }
+    function listDispatchTbbb(col, docId, mig, migLink, staffOk, adminOk, canonOk) {
+      let actorProf = actorFrom(mig, migLink);
+      return (true || staffOk) && (true || adminOk) && (col in ['erp_finance_entries', 'erp_inventory', 'erp_library_files', 'erp_payments', 'erp_shipments', 'erp_work_plans'] && listDispatch_10(col, mig, canonOk, actorProf)) || (col in ['erp_order_acceptance', 'erp_order_lots', 'erp_order_pnl', 'erp_order_shipments'] && listDispatch_11(col, mig, migLink));
+    }
+    function listDispatchTbb(col, docId, mig, migLink, staffOk, adminOk, canonOk) {
+      return col == 'erp_employees' ? listDispatchTbba(col, docId, mig, migLink, staffOk, adminOk, canonOk) : listDispatchTbbb(col, docId, mig, migLink, staffOk, adminOk, canonOk);
+    }
+    function listDispatchTb(col, docId, mig, migLink, staffOk, adminOk, canonOk) {
+      return col in ['erp_assets', 'erp_commissions', 'erp_customers', 'erp_deployment_handovers', 'erp_doc_register', 'erp_doc_revisions', 'erp_ecn', 'erp_execution_plans', 'erp_ncr', 'erp_price_policies', 'erp_projects', 'erp_scan_events', 'erp_settings', 'erp_warranty_tickets'] ? listDispatchTba(col, docId, mig, migLink, staffOk, adminOk, canonOk) : listDispatchTbb(col, docId, mig, migLink, staffOk, adminOk, canonOk);
+    }
+    function listDispatchT(col, docId, mig, migLink, staffOk, adminOk, canonOk) {
+      return listDispatchTa(col, docId, mig, migLink, staffOk, adminOk, canonOk) || listDispatchTb(col, docId, mig, migLink, staffOk, adminOk, canonOk);
     }
     function createDispatch(col, docId) {
-      return (col == 'erp_leads' && isPublicWebsiteLead(docId)) || (col == 'erp_party_a_proofs' && request.auth == null && partyAGuest(docId)) || auth_createDispatch(col, docId);
-    }
-    function auth_createDispatch(col, docId) {
       let mig = uidCore();
       let migLink = linkCore(mig.norm, mig.signed, mig.verified, mig.email);
+      return (col in ['erp_order_acceptance', 'erp_order_lots', 'erp_order_pnl', 'erp_order_shipments'] && fulfillmentCreate(mig, migLink, col, docId)) || (col in ['erp_approvals', 'erp_audit_logs', 'erp_login_logs', 'erp_party_a_proofs', 'support_counters', 'support_tickets'] && approvalCreate(mig, migLink, col, docId)) || (col == 'erp_leads' && isPublicWebsiteLead(docId)) || (col == 'erp_party_a_proofs' && request.auth == null && partyAGuest(docId)) || auth_createDispatch(mig, migLink, col, docId);
+    }
+    function fulfillmentCreate(mig, migLink, col, docId) {
+      let inc = incoming();
+      return createDispatch_18(col, docId, mig, migLink, inc);
+    }
+    function approvalCreate(mig, migLink, col, docId) {
+      let staffOk = staffFrom(mig, migLink);
+      let idOk = hasValidId(docId);
+      let inc = incoming();
+      return ((col in ['erp_approvals', 'erp_audit_logs', 'erp_login_logs'] && ((col == 'erp_approvals' && (docApprovalCreateOk(inc, docId) && !isSalesKind(inc) && staffOk && idOk && inc.status == 'Chờ phê duyệt')) || (col == 'erp_audit_logs' && (staffOk && idOk && inc.actorUid == request.auth.uid && inc.createdAt == request.time)) || (col == 'erp_login_logs' && ((staffOk && idOk) || isOwnPortalLoginLog(mig, inc, idOk, docId))))) || (col in ['erp_approvals', 'erp_party_a_proofs', 'support_counters', 'support_tickets'] && ((col == 'erp_approvals' && (docApprovalCreateOk(inc, docId) && isSalesKind(inc) && inc.status == 'Chờ phê duyệt' && inc.get('financeConfirm', null) == null && (inc.kind != 'PRICE_SHEET' || inc.get('createdByUid', '') == request.auth.uid) && salesCreateFieldsOk(inc, docId) && migSalesCreateOk(mig, inc))) || (col == 'erp_party_a_proofs' && (request.auth == null && inc.token is string && inc.token.size() >= 16 && inc.docId == docId && inc.partyASignature is map && inc.keys().hasOnly(['token', 'docId', 'partyASignature', 'status', 'updatedAt']) && exists(/databases/$(database)/documents/erp_signing_secrets/$(docId)) && get(/databases/$(database)/documents/erp_signing_secrets/$(docId)).data.token == inc.token && get(/databases/$(database)/documents/erp_signing_secrets/$(docId)).data.status == 'ACTIVE')) || (col == 'support_counters' && (mig.signed && (mig.signed && !mig.inactive) && docId == 'tickets' && inc.keys().hasOnly(['value']) && inc.value is int && inc.value == 1)) || (col == 'support_tickets' && (supportTicketCreateOk(mig, inc, docId))))));
+    }
+    function auth_createDispatch(mig, migLink, col, docId) {
       let staffOk = staffFrom(mig, migLink);
       let adminOk = adminFrom(mig);
       let canonOk = canonicalFrom(mig);
-      let actorProf = actorFrom(mig, migLink);
-      let idOk = hasValidId(docId);
-      let inc = incoming();
-      return col in ['admins', 'chat_ai_logs'] ? (col in ['admins', 'chat_ai_logs'] ? (false) : false) : col == 'chat_rooms' ? (col == 'chat_rooms' ? (chatUser({'staffOk': staffOk}, chatActor(mig, migLink)) && chatRoomCommonOk(inc) && (chatDmCreateOk(docId, inc) || chatGroupCreateOk(docId, inc))) : false) : col in ['erp_approvals', 'erp_audit_logs', 'erp_login_logs'] ? (col == 'erp_approvals' ? (docApprovalCreateOk(inc, docId) && !isSalesKind(inc) && staffOk && idOk && inc.status == 'Chờ phê duyệt') : col == 'erp_audit_logs' ? (staffOk && idOk && inc.actorUid == request.auth.uid && inc.createdAt == request.time) : col == 'erp_login_logs' ? ((staffOk && idOk) || isOwnPortalLoginLog(mig, inc, idOk, docId)) : false) : col in ['erp_approvals', 'erp_party_a_proofs', 'support_counters', 'support_tickets'] ? (col == 'erp_approvals' ? (docApprovalCreateOk(inc, docId) && isSalesKind(inc) && inc.status == 'Chờ phê duyệt' && inc.get('financeConfirm', null) == null && (inc.kind != 'PRICE_SHEET' || inc.get('createdByUid', '') == request.auth.uid) && salesCreateFieldsOk(inc, docId) && migSalesCreateOk(mig, inc)) : col == 'erp_party_a_proofs' ? (request.auth == null && inc.token is string && inc.token.size() >= 16 && inc.docId == docId && inc.partyASignature is map && inc.keys().hasOnly(['token', 'docId', 'partyASignature', 'status', 'updatedAt']) && exists(/databases/$(database)/documents/erp_signing_secrets/$(docId)) && get(/databases/$(database)/documents/erp_signing_secrets/$(docId)).data.token == inc.token && get(/databases/$(database)/documents/erp_signing_secrets/$(docId)).data.status == 'ACTIVE') : col == 'support_counters' ? (mig.signed && (mig.signed && !mig.inactive) && docId == 'tickets' && inc.keys().hasOnly(['value']) && inc.value is int && inc.value == 1) : col == 'support_tickets' ? (supportTicketCreateOk(mig, inc, docId)) : false) : col in ['erp_customers', 'erp_projects'] ? (col in ['erp_customers', 'erp_projects'] ? (staffOk && idOk && (docReadFrom(mig, migLink, inc))) : false) : col in ['erp_departments', 'erp_roles'] ? (col in ['erp_departments', 'erp_roles'] ? (canonOk && idOk) : false) : col in ['erp_customer_care', 'erp_leads', 'erp_maintenance_schedules', 'erp_sales_activities', 'erp_sales_targets', 'erp_site_surveys', 'erp_warranty_tickets'] ? (col == 'erp_leads' ? ((staffOk && idOk) || isPublicWebsiteLead(docId)) : col in ['erp_customer_care', 'erp_maintenance_schedules', 'erp_sales_activities', 'erp_sales_targets', 'erp_site_surveys', 'erp_warranty_tickets'] ? (staffOk && idOk) : false) : col == 'erp_settings' ? (col == 'erp_settings' ? (isBoardWriter(mig, migLink, {'adminOk': adminOk}) && idOk && ( (salesSettingsIdOk(inc, docId) && (docReadFrom(mig, migLink, inc)) && inc.kind == 'SALES_APPROVAL' && inc.slaWorkingDays is int && inc.slaWorkingDays >= 1 && inc.slaWorkingDays <= 30) || docControlSettingsCreateOk(inc, docId) )) : false) : col == 'erp_user_by_email' ? (col == 'erp_user_by_email' ? (canonOk && docId == docId.lower() && inc.profileId is string && inc.profileId.size() >= 1 && exists(/databases/$(database)/documents/erp_users/$(inc.profileId)) && get(/databases/$(database)/documents/erp_users/$(inc.profileId)).data.email is string && get(/databases/$(database)/documents/erp_users/$(inc.profileId)).data.email.lower() == docId) : false) : col == 'erp_users' ? (col == 'erp_users' ? (canonOk && idOk && !('password' in inc)) : false) : col in ['erp_acceptances', 'erp_annexes', 'erp_inventory', 'erp_liquidations', 'erp_payment_requests', 'erp_shipments'] ? createDispatch_2(col, docId, mig, canonOk, actorProf, idOk, inc) : col in ['erp_assets', 'erp_deployment_handovers', 'erp_execution_plans', 'erp_ncr', 'erp_scan_events'] ? createDispatch_5(col, docId, mig, migLink, staffOk, idOk, inc) : col == 'erp_cms_posts' ? createDispatch_6(col, docId, mig, migLink, staffOk, adminOk, idOk) : col == 'erp_commissions' ? createDispatch_7(col, docId, mig, migLink, adminOk, idOk, inc) : col == 'erp_contracts' ? createDispatch_8(col, docId, mig, migLink, adminOk, canonOk, actorProf) : col == 'erp_doc_register' ? createDispatch_11(col, docId, mig, migLink, idOk, inc) : col == 'erp_doc_revisions' ? createDispatch_12(col, docId, mig, migLink, inc) : col == 'erp_ecn' ? createDispatch_13(col, docId, mig, migLink, staffOk, adminOk, idOk) : col == 'erp_employees' ? createDispatch_14(col, docId, mig, migLink, adminOk, idOk, inc) : col == 'erp_finance_entries' ? createDispatch_15(col, docId, canonOk, actorProf, idOk, inc) : col == 'erp_library_files' ? createDispatch_17(col, docId, canonOk, actorProf, idOk, inc) : col in ['erp_order_acceptance', 'erp_order_lots', 'erp_order_pnl', 'erp_order_shipments'] ? createDispatch_18(col, docId, mig, migLink, inc) : col == 'erp_payments' ? createDispatch_19(col, docId, mig, canonOk, actorProf, idOk, inc) : col == 'erp_price_policies' ? createDispatch_20(col, docId, mig, migLink, idOk, inc) : col == 'erp_quotes' ? createDispatch_21(col, docId, mig, canonOk, actorProf, idOk, inc) : col in ['erp_signing_secrets', 'erp_work_plans'] ? createDispatch_23(col, docId, mig, actorProf, idOk, inc) : col == 'erp_signing_tokens' ? createDispatch_24(col, docId, mig, actorProf, idOk) : false;
+      return createDispatchT(col, docId, mig, migLink, staffOk, adminOk, canonOk);
     }
     function createDispatch_2(col, docId, mig, canonOk, actorProf, idOk, inc) {
       let cur = existing();
       let actorStaff = subsystemActiveStaff(actorProf);
-      return col in ['erp_acceptances', 'erp_annexes', 'erp_liquidations'] ? (mig.signed && commercialDocumentWrite(mig, {'canonOk': canonOk, 'actorProf': actorProf, 'actorStaff': actorStaff}, inc, cur, inc, false) && idOk) : col == 'erp_inventory' ? (inventoryWriteAllowed({'canonOk': canonOk, 'actorProf': actorProf, 'actorStaff': actorStaff}, inc, cur, inc, false) && idOk) : col == 'erp_payment_requests' ? (mig.signed && paymentRequestStaffWrite(mig, {'canonOk': canonOk, 'actorProf': actorProf, 'actorStaff': actorStaff}, inc, cur, inc, false) && idOk && (!('status' in inc) || !(inc.status in ['APPROVED', 'PAID', 'Đã phê duyệt', 'REJECTED']))) : col == 'erp_shipments' ? (inventoryWriteAllowed({'canonOk': canonOk, 'actorProf': actorProf, 'actorStaff': actorStaff}, inc, cur, inc, false) && idOk && xnkShipmentFieldsOk(inc) && inc.get('createdByUid', '') == request.auth.uid) : false;
+      return (col in ['erp_acceptances', 'erp_annexes', 'erp_liquidations'] && (mig.signed && commercialDocumentWrite(mig, {'canonOk': canonOk, 'actorProf': actorProf, 'actorStaff': actorStaff}, inc, cur, inc, false) && idOk)) || (col == 'erp_inventory' && (inventoryWriteAllowed({'canonOk': canonOk, 'actorProf': actorProf, 'actorStaff': actorStaff}, inc, cur, inc, false) && idOk)) || (col == 'erp_payment_requests' && (mig.signed && paymentRequestStaffWrite(mig, {'canonOk': canonOk, 'actorProf': actorProf, 'actorStaff': actorStaff}, inc, cur, inc, false) && idOk && (!('status' in inc) || !(inc.status in ['APPROVED', 'PAID', 'Đã phê duyệt', 'REJECTED'])))) || (col == 'erp_shipments' && (inventoryWriteAllowed({'canonOk': canonOk, 'actorProf': actorProf, 'actorStaff': actorStaff}, inc, cur, inc, false) && idOk && xnkShipmentFieldsOk(inc) && inc.get('createdByUid', '') == request.auth.uid));
     }
     function createDispatch_5(col, docId, mig, migLink, staffOk, idOk, inc) {
       let readInc = docReadFrom(mig, migLink, inc);
-      return col == 'erp_assets' ? (staffOk && idOk && readInc && !('verifyToken' in inc)) : col == 'erp_deployment_handovers' ? (staffOk && idOk && readInc && bomCostOk(inc)) : col == 'erp_execution_plans' ? (staffOk && idOk && readInc && inc.entity in ['MIG', 'MVN', 'MSG'] && inc.status in ['DRAFT', 'PENDING'] && inc.requesterUid == request.auth.uid && planMilestoneOk(inc) && planRouteMatches(inc) && planAmountOk(inc)) : col == 'erp_ncr' ? (qualityCreateOk({'staffOk': staffOk}, inc, idOk, readInc, docId) && inc.status == 'OPEN') : col == 'erp_scan_events' ? (qualityCreateOk({'staffOk': staffOk}, inc, idOk, readInc, docId) && inc.status == 'PENDING_CONFIRM') : false;
+      return (col == 'erp_assets' && (staffOk && idOk && readInc && !('verifyToken' in inc))) || (col == 'erp_deployment_handovers' && (staffOk && idOk && readInc && bomCostOk(inc))) || (col == 'erp_execution_plans' && (staffOk && idOk && readInc && inc.entity in ['MIG', 'MVN', 'MSG'] && inc.status in ['DRAFT', 'PENDING'] && inc.requesterUid == request.auth.uid && planMilestoneOk(inc) && planRouteMatches(inc) && planAmountOk(inc))) || (col == 'erp_ncr' && (qualityCreateOk({'staffOk': staffOk}, inc, idOk, readInc, docId) && inc.status == 'OPEN')) || (col == 'erp_scan_events' && (qualityCreateOk({'staffOk': staffOk}, inc, idOk, readInc, docId) && inc.status == 'PENDING_CONFIRM'));
     }
     function createDispatch_6(col, docId, mig, migLink, staffOk, adminOk, idOk) {
       let inc = incoming();
-      return col == 'erp_cms_posts' ? (canWriteCms({'staffOk': staffOk}) && idOk && (!cmsIsPublished(inc) || canPublishCms(mig, migLink, {'adminOk': adminOk}))) : false;
+      return (col == 'erp_cms_posts' && (canWriteCms({'staffOk': staffOk}) && idOk && (!cmsIsPublished(inc) || canPublishCms(mig, migLink, {'adminOk': adminOk}))));
     }
     function createDispatch_7(col, docId, mig, migLink, adminOk, idOk, inc) {
       let cur = existing();
       let commId = commissionIdentityFrom(mig, migLink);
-      return col == 'erp_commissions' ? (commissionWriteAllowed({'adminOk': adminOk, 'commId': commId}, inc, cur, false) && idOk) : false;
+      return (col == 'erp_commissions' && (commissionWriteAllowed({'adminOk': adminOk, 'commId': commId}, inc, cur, false) && idOk));
     }
     function createDispatch_8(col, docId, mig, migLink, adminOk, canonOk, actorProf) {
       let inc = incoming();
@@ -3240,69 +3304,347 @@ service cloud.firestore {
       let idOk = hasValidId(docId);
       let actorStaff = subsystemActiveStaff(actorProf);
       let actorCash = cashProfile(actorProf);
-      return col == 'erp_contracts' ? ((inc.get('approvalStatus', '') != 'APPROVED' || isBoardWriter(mig, migLink, {'adminOk': adminOk})) && commercialQuoteContractWrite(mig, {'canonOk': canonOk, 'actorProf': actorProf, 'actorStaff': actorStaff, 'actorCash': actorCash}, inc, cur, inc, false, true) && idOk && !('signToken' in inc)) : false;
+      return (col == 'erp_contracts' && ((inc.get('approvalStatus', '') != 'APPROVED' || isBoardWriter(mig, migLink, {'adminOk': adminOk})) && commercialQuoteContractWrite(mig, {'canonOk': canonOk, 'actorProf': actorProf, 'actorStaff': actorStaff, 'actorCash': actorCash}, inc, cur, inc, false, true) && idOk && !('signToken' in inc)));
     }
     function createDispatch_11(col, docId, mig, migLink, idOk, inc) {
       let orderProf = orderActorFrom(mig, migLink);
-      return col == 'erp_doc_register' ? (docRegisterCreateOk(mig, {'orderProf': orderProf}, inc, idOk, docId)) : false;
+      return (col == 'erp_doc_register' && (docRegisterCreateOk(mig, {'orderProf': orderProf}, inc, idOk, docId)));
     }
     function createDispatch_12(col, docId, mig, migLink, inc) {
       let orderProf = orderActorFrom(mig, migLink);
-      return col == 'erp_doc_revisions' ? (docRevisionCreateOk(mig, {'orderProf': orderProf}, inc, docId)) : false;
+      return (col == 'erp_doc_revisions' && (docRevisionCreateOk(mig, {'orderProf': orderProf}, inc, docId)));
     }
     function createDispatch_13(col, docId, mig, migLink, staffOk, adminOk, idOk) {
       let inc = incoming();
-      return col == 'erp_ecn' ? (qualityCreateOk({'staffOk': staffOk}, inc, idOk, (docReadFrom(mig, migLink, incoming())), docId) && inc.status == 'DRAFT' && techCostWriteOk(mig, migLink, {'adminOk': adminOk}, inc, docId)) : false;
+      return (col == 'erp_ecn' && (qualityCreateOk({'staffOk': staffOk}, inc, idOk, (docReadFrom(mig, migLink, incoming())), docId) && inc.status == 'DRAFT' && techCostWriteOk(mig, migLink, {'adminOk': adminOk}, inc, docId)));
     }
     function createDispatch_14(col, docId, mig, migLink, adminOk, idOk, inc) {
       let cur = existing();
       let empProf = employeeLiveFrom(mig, migLink);
-      return col == 'erp_employees' ? (employeeAccessAllowed({'adminOk': adminOk, 'empProf': empProf}, inc, cur, inc, true, false) && idOk) : false;
+      return (col == 'erp_employees' && (employeeAccessAllowed({'adminOk': adminOk, 'empProf': empProf}, inc, cur, inc, true, false) && idOk));
     }
     function createDispatch_15(col, docId, canonOk, actorProf, idOk, inc) {
       let actorStaff = subsystemActiveStaff(actorProf);
       let actorCash = cashProfile(actorProf);
-      return col == 'erp_finance_entries' ? (financeLedgerCreateAllowed({'canonOk': canonOk, 'actorProf': actorProf, 'actorStaff': actorStaff, 'actorCash': actorCash}, inc, inc) && idOk) : false;
+      return (col == 'erp_finance_entries' && (financeLedgerCreateAllowed({'canonOk': canonOk, 'actorProf': actorProf, 'actorStaff': actorStaff, 'actorCash': actorCash}, inc, inc) && idOk));
     }
     function createDispatch_17(col, docId, canonOk, actorProf, idOk, inc) {
       let actorStaff = subsystemActiveStaff(actorProf);
-      return col == 'erp_library_files' ? (libCreateOk({'canonOk': canonOk, 'actorProf': actorProf, 'actorStaff': actorStaff}, inc) && idOk && libFieldsOk(inc) && inc.createdByUid == request.auth.uid && inc.currentRev == 1 && inc.versions.size() == 1 && inc.status == 'ACTIVE') : false;
+      return (col == 'erp_library_files' && (libCreateOk({'canonOk': canonOk, 'actorProf': actorProf, 'actorStaff': actorStaff}, inc) && idOk && libFieldsOk(inc) && inc.createdByUid == request.auth.uid && inc.currentRev == 1 && inc.versions.size() == 1 && inc.status == 'ACTIVE'));
     }
     function createDispatch_18(col, docId, mig, migLink, inc) {
       let orderProf = orderActorFrom(mig, migLink);
       let orderAdminOk = orderAdminFrom(mig);
-      return col == 'erp_order_acceptance' ? (acceptanceCreateOk({'orderProf': orderProf, 'orderAdminOk': orderAdminOk}, inc, docId)) : col == 'erp_order_lots' ? (lotCreateOk({'orderProf': orderProf, 'orderAdminOk': orderAdminOk}, inc, docId)) : col == 'erp_order_pnl' ? (pnlCreateOk({'orderProf': orderProf, 'orderAdminOk': orderAdminOk}, inc, docId)) : col == 'erp_order_shipments' ? (shipmentCreateOk({'orderProf': orderProf, 'orderAdminOk': orderAdminOk}, inc, docId)) : false;
+      return (col == 'erp_order_acceptance' && (acceptanceCreateOk({'orderProf': orderProf, 'orderAdminOk': orderAdminOk}, inc, docId))) || (col == 'erp_order_lots' && (lotCreateOk({'orderProf': orderProf, 'orderAdminOk': orderAdminOk}, inc, docId))) || (col == 'erp_order_pnl' && (pnlCreateOk({'orderProf': orderProf, 'orderAdminOk': orderAdminOk}, inc, docId))) || (col == 'erp_order_shipments' && (shipmentCreateOk({'orderProf': orderProf, 'orderAdminOk': orderAdminOk}, inc, docId)));
     }
     function createDispatch_19(col, docId, mig, canonOk, actorProf, idOk, inc) {
       let actorStaff = subsystemActiveStaff(actorProf);
       let actorCash = cashProfile(actorProf);
       let actorOn = profileIsActive(actorProf);
-      return col == 'erp_payments' ? (paymentCreateAllowed(mig, {'canonOk': canonOk, 'actorProf': actorProf, 'actorOn': actorOn, 'actorStaff': actorStaff, 'actorCash': actorCash}, inc) && idOk && inc.receiptCode == docId) : false;
+      return (col == 'erp_payments' && (paymentCreateAllowed(mig, {'canonOk': canonOk, 'actorProf': actorProf, 'actorOn': actorOn, 'actorStaff': actorStaff, 'actorCash': actorCash}, inc) && idOk && inc.receiptCode == docId));
     }
     function createDispatch_20(col, docId, mig, migLink, idOk, inc) {
       let financeOk = financeLedgerFrom(mig, migLink);
-      return col == 'erp_price_policies' ? ((financeOk || deptHeadFrom(mig, migLink, 'PHONG_KINH_DOANH')) && idOk && (docReadFrom(mig, migLink, inc)) && (!('costPrice' in inc) || financeOk)) : false;
+      return (col == 'erp_price_policies' && ((financeOk || deptHeadFrom(mig, migLink, 'PHONG_KINH_DOANH')) && idOk && (docReadFrom(mig, migLink, inc)) && (!('costPrice' in inc) || financeOk)));
     }
     function createDispatch_21(col, docId, mig, canonOk, actorProf, idOk, inc) {
       let cur = existing();
       let actorStaff = subsystemActiveStaff(actorProf);
       let actorCash = cashProfile(actorProf);
-      return col == 'erp_quotes' ? (commercialQuoteContractWrite(mig, {'canonOk': canonOk, 'actorProf': actorProf, 'actorStaff': actorStaff, 'actorCash': actorCash}, inc, cur, inc, false, false) && idOk && !('signToken' in inc)) : false;
+      return (col == 'erp_quotes' && (commercialQuoteContractWrite(mig, {'canonOk': canonOk, 'actorProf': actorProf, 'actorStaff': actorStaff, 'actorCash': actorCash}, inc, cur, inc, false, false) && idOk && !('signToken' in inc)));
     }
     function createDispatch_23(col, docId, mig, actorProf, idOk, inc) {
       let actorStaff = subsystemActiveStaff(actorProf);
-      return col == 'erp_signing_secrets' ? (signingActiveStaff(mig, {'actorProf': actorProf, 'actorStaff': actorStaff}) && idOk && inc.createdByUid == request.auth.uid) : col == 'erp_work_plans' ? (wpOwnerWrite({'actorProf': actorProf, 'actorStaff': actorStaff}, inc, idOk, docId) && (inc.kind != 'WEEK' || inc.review == { 'note': '', 'by': '', 'byUid': '', 'at': '' })) : false;
+      return (col == 'erp_signing_secrets' && (signingActiveStaff(mig, {'actorProf': actorProf, 'actorStaff': actorStaff}) && idOk && inc.createdByUid == request.auth.uid)) || (col == 'erp_work_plans' && (wpOwnerWrite({'actorProf': actorProf, 'actorStaff': actorStaff}, inc, idOk, docId) && (inc.kind != 'WEEK' || inc.review == { 'note': '', 'by': '', 'byUid': '', 'at': '' })));
     }
     function createDispatch_24(col, docId, mig, actorProf, idOk) {
       let actorStaff = subsystemActiveStaff(actorProf);
-      return col == 'erp_signing_tokens' ? (signingActiveStaff(mig, {'actorProf': actorProf, 'actorStaff': actorStaff}) && idOk && docId.size() >= 16) : false;
+      return (col == 'erp_signing_tokens' && (signingActiveStaff(mig, {'actorProf': actorProf, 'actorStaff': actorStaff}) && idOk && docId.size() >= 16));
+    }
+    function createDispatchTaaaa(col, docId, mig, migLink, staffOk, adminOk, canonOk) {
+      return (true || mig.signed) && (true || migLink.hit) && (true || staffOk) && (true || adminOk) && (true || canonOk) && (col in ['admins', 'chat_ai_logs'] && ((col in ['admins', 'chat_ai_logs'] && (false))));
+    }
+    function createDispatchTaaab(col, docId, mig, migLink, staffOk, adminOk, canonOk) {
+      let actorProf = actorFrom(mig, migLink);
+      let inc = incoming();
+      let idOk = hasValidId(docId);
+      return (true || adminOk) && (col == 'chat_rooms' && ((col == 'chat_rooms' && (chatUser({'staffOk': staffOk}, chatActor(mig, migLink)) && chatRoomCommonOk(inc) && (chatDmCreateOk(docId, inc) || chatGroupCreateOk(docId, inc)))))) || (col in ['erp_acceptances', 'erp_annexes', 'erp_inventory', 'erp_liquidations', 'erp_payment_requests', 'erp_shipments'] && createDispatch_2(col, docId, mig, canonOk, actorProf, idOk, inc));
+    }
+    function createDispatchTaaa(col, docId, mig, migLink, staffOk, adminOk, canonOk) {
+      return col in ['admins', 'chat_ai_logs'] ? createDispatchTaaaa(col, docId, mig, migLink, staffOk, adminOk, canonOk) : createDispatchTaaab(col, docId, mig, migLink, staffOk, adminOk, canonOk);
+    }
+    function createDispatchTaaba(col, docId, mig, migLink, staffOk, adminOk, canonOk) {
+      let inc = incoming();
+      let idOk = hasValidId(docId);
+      return (true || adminOk) && (true || canonOk) && (col in ['erp_assets', 'erp_deployment_handovers', 'erp_execution_plans', 'erp_ncr', 'erp_scan_events'] && createDispatch_5(col, docId, mig, migLink, staffOk, idOk, inc));
+    }
+    function createDispatchTaabb(col, docId, mig, migLink, staffOk, adminOk, canonOk) {
+      let inc = incoming();
+      let idOk = hasValidId(docId);
+      return (true || canonOk) && (col == 'erp_cms_posts' && createDispatch_6(col, docId, mig, migLink, staffOk, adminOk, idOk)) || (col == 'erp_commissions' && createDispatch_7(col, docId, mig, migLink, adminOk, idOk, inc));
+    }
+    function createDispatchTaab(col, docId, mig, migLink, staffOk, adminOk, canonOk) {
+      return col in ['erp_assets', 'erp_deployment_handovers', 'erp_execution_plans', 'erp_ncr', 'erp_scan_events'] ? createDispatchTaaba(col, docId, mig, migLink, staffOk, adminOk, canonOk) : createDispatchTaabb(col, docId, mig, migLink, staffOk, adminOk, canonOk);
+    }
+    function createDispatchTaa(col, docId, mig, migLink, staffOk, adminOk, canonOk) {
+      return col in ['admins', 'chat_ai_logs', 'chat_rooms', 'erp_acceptances', 'erp_annexes', 'erp_inventory', 'erp_liquidations', 'erp_payment_requests', 'erp_shipments'] ? createDispatchTaaa(col, docId, mig, migLink, staffOk, adminOk, canonOk) : createDispatchTaab(col, docId, mig, migLink, staffOk, adminOk, canonOk);
+    }
+    function createDispatchTabaa(col, docId, mig, migLink, staffOk, adminOk, canonOk) {
+      let actorProf = actorFrom(mig, migLink);
+      return (true || staffOk) && (col == 'erp_contracts' && createDispatch_8(col, docId, mig, migLink, adminOk, canonOk, actorProf));
+    }
+    function createDispatchTabab(col, docId, mig, migLink, staffOk, adminOk, canonOk) {
+      let inc = incoming();
+      let idOk = hasValidId(docId);
+      return (true || adminOk) && (col in ['erp_customers', 'erp_projects'] && ((col in ['erp_customers', 'erp_projects'] && (staffOk && idOk && (docReadFrom(mig, migLink, inc)))))) || (col in ['erp_departments', 'erp_roles'] && ((col in ['erp_departments', 'erp_roles'] && (canonOk && idOk))));
+    }
+    function createDispatchTaba(col, docId, mig, migLink, staffOk, adminOk, canonOk) {
+      return col == 'erp_contracts' ? createDispatchTabaa(col, docId, mig, migLink, staffOk, adminOk, canonOk) : createDispatchTabab(col, docId, mig, migLink, staffOk, adminOk, canonOk);
+    }
+    function createDispatchTabba(col, docId, mig, migLink, staffOk, adminOk, canonOk) {
+      let inc = incoming();
+      let idOk = hasValidId(docId);
+      return (true || staffOk) && (true || adminOk) && (true || canonOk) && (col == 'erp_doc_register' && createDispatch_11(col, docId, mig, migLink, idOk, inc));
+    }
+    function createDispatchTabbb(col, docId, mig, migLink, staffOk, adminOk, canonOk) {
+      let inc = incoming();
+      let idOk = hasValidId(docId);
+      return (true || canonOk) && (col == 'erp_doc_revisions' && createDispatch_12(col, docId, mig, migLink, inc)) || (col == 'erp_ecn' && createDispatch_13(col, docId, mig, migLink, staffOk, adminOk, idOk));
+    }
+    function createDispatchTabb(col, docId, mig, migLink, staffOk, adminOk, canonOk) {
+      return col == 'erp_doc_register' ? createDispatchTabba(col, docId, mig, migLink, staffOk, adminOk, canonOk) : createDispatchTabbb(col, docId, mig, migLink, staffOk, adminOk, canonOk);
+    }
+    function createDispatchTab(col, docId, mig, migLink, staffOk, adminOk, canonOk) {
+      return col in ['erp_contracts', 'erp_customers', 'erp_departments', 'erp_projects', 'erp_roles'] ? createDispatchTaba(col, docId, mig, migLink, staffOk, adminOk, canonOk) : createDispatchTabb(col, docId, mig, migLink, staffOk, adminOk, canonOk);
+    }
+    function createDispatchTa(col, docId, mig, migLink, staffOk, adminOk, canonOk) {
+      return col in ['admins', 'chat_ai_logs', 'chat_rooms', 'erp_acceptances', 'erp_annexes', 'erp_assets', 'erp_cms_posts', 'erp_commissions', 'erp_deployment_handovers', 'erp_execution_plans', 'erp_inventory', 'erp_liquidations', 'erp_ncr', 'erp_payment_requests', 'erp_scan_events', 'erp_shipments'] ? createDispatchTaa(col, docId, mig, migLink, staffOk, adminOk, canonOk) : createDispatchTab(col, docId, mig, migLink, staffOk, adminOk, canonOk);
+    }
+    function createDispatchTbaaa(col, docId, mig, migLink, staffOk, adminOk, canonOk) {
+      let inc = incoming();
+      let idOk = hasValidId(docId);
+      return (true || staffOk) && (true || canonOk) && (col == 'erp_employees' && createDispatch_14(col, docId, mig, migLink, adminOk, idOk, inc));
+    }
+    function createDispatchTbaab(col, docId, mig, migLink, staffOk, adminOk, canonOk) {
+      let actorProf = actorFrom(mig, migLink);
+      let inc = incoming();
+      let idOk = hasValidId(docId);
+      return (true || adminOk) && (col == 'erp_finance_entries' && createDispatch_15(col, docId, canonOk, actorProf, idOk, inc)) || (col in ['erp_customer_care', 'erp_leads', 'erp_maintenance_schedules', 'erp_sales_activities', 'erp_sales_targets', 'erp_site_surveys', 'erp_warranty_tickets'] && ((col == 'erp_leads' && ((staffOk && idOk) || isPublicWebsiteLead(docId))) || (col in ['erp_customer_care', 'erp_maintenance_schedules', 'erp_sales_activities', 'erp_sales_targets', 'erp_site_surveys', 'erp_warranty_tickets'] && (staffOk && idOk))));
+    }
+    function createDispatchTbaa(col, docId, mig, migLink, staffOk, adminOk, canonOk) {
+      return col == 'erp_employees' ? createDispatchTbaaa(col, docId, mig, migLink, staffOk, adminOk, canonOk) : createDispatchTbaab(col, docId, mig, migLink, staffOk, adminOk, canonOk);
+    }
+    function createDispatchTbaba(col, docId, mig, migLink, staffOk, adminOk, canonOk) {
+      let actorProf = actorFrom(mig, migLink);
+      let inc = incoming();
+      let idOk = hasValidId(docId);
+      return (true || staffOk) && (true || adminOk) && (col == 'erp_library_files' && createDispatch_17(col, docId, canonOk, actorProf, idOk, inc));
+    }
+    function createDispatchTbabb(col, docId, mig, migLink, staffOk, adminOk, canonOk) {
+      let actorProf = actorFrom(mig, migLink);
+      let inc = incoming();
+      let idOk = hasValidId(docId);
+      return (true || staffOk) && (true || adminOk) && (col == 'erp_payments' && createDispatch_19(col, docId, mig, canonOk, actorProf, idOk, inc)) || (col == 'erp_price_policies' && createDispatch_20(col, docId, mig, migLink, idOk, inc));
+    }
+    function createDispatchTbab(col, docId, mig, migLink, staffOk, adminOk, canonOk) {
+      return col == 'erp_library_files' ? createDispatchTbaba(col, docId, mig, migLink, staffOk, adminOk, canonOk) : createDispatchTbabb(col, docId, mig, migLink, staffOk, adminOk, canonOk);
+    }
+    function createDispatchTba(col, docId, mig, migLink, staffOk, adminOk, canonOk) {
+      return col in ['erp_customer_care', 'erp_employees', 'erp_finance_entries', 'erp_leads', 'erp_maintenance_schedules', 'erp_sales_activities', 'erp_sales_targets', 'erp_site_surveys', 'erp_warranty_tickets'] ? createDispatchTbaa(col, docId, mig, migLink, staffOk, adminOk, canonOk) : createDispatchTbab(col, docId, mig, migLink, staffOk, adminOk, canonOk);
+    }
+    function createDispatchTbbaa(col, docId, mig, migLink, staffOk, adminOk, canonOk) {
+      let actorProf = actorFrom(mig, migLink);
+      let inc = incoming();
+      let idOk = hasValidId(docId);
+      return (true || staffOk) && (true || adminOk) && (col == 'erp_quotes' && createDispatch_21(col, docId, mig, canonOk, actorProf, idOk, inc));
+    }
+    function createDispatchTbbab(col, docId, mig, migLink, staffOk, adminOk, canonOk) {
+      let actorProf = actorFrom(mig, migLink);
+      let inc = incoming();
+      let idOk = hasValidId(docId);
+      return (true || staffOk) && (true || canonOk) && (col == 'erp_settings' && ((col == 'erp_settings' && (isBoardWriter(mig, migLink, {'adminOk': adminOk}) && idOk && ( (salesSettingsIdOk(inc, docId) && (docReadFrom(mig, migLink, inc)) && inc.kind == 'SALES_APPROVAL' && inc.slaWorkingDays is int && inc.slaWorkingDays >= 1 && inc.slaWorkingDays <= 30) || docControlSettingsCreateOk(inc, docId) ))))) || (col in ['erp_signing_secrets', 'erp_work_plans'] && createDispatch_23(col, docId, mig, actorProf, idOk, inc));
+    }
+    function createDispatchTbba(col, docId, mig, migLink, staffOk, adminOk, canonOk) {
+      return col == 'erp_quotes' ? createDispatchTbbaa(col, docId, mig, migLink, staffOk, adminOk, canonOk) : createDispatchTbbab(col, docId, mig, migLink, staffOk, adminOk, canonOk);
+    }
+    function createDispatchTbbba(col, docId, mig, migLink, staffOk, adminOk, canonOk) {
+      let actorProf = actorFrom(mig, migLink);
+      let idOk = hasValidId(docId);
+      return (true || staffOk) && (true || adminOk) && (true || canonOk) && (col == 'erp_signing_tokens' && createDispatch_24(col, docId, mig, actorProf, idOk));
+    }
+    function createDispatchTbbbb(col, docId, mig, migLink, staffOk, adminOk, canonOk) {
+      let inc = incoming();
+      let idOk = hasValidId(docId);
+      return (true || mig.signed) && (true || migLink.hit) && (true || staffOk) && (true || adminOk) && (col == 'erp_user_by_email' && ((col == 'erp_user_by_email' && (canonOk && docId == docId.lower() && inc.profileId is string && inc.profileId.size() >= 1 && exists(/databases/$(database)/documents/erp_users/$(inc.profileId)) && get(/databases/$(database)/documents/erp_users/$(inc.profileId)).data.email is string && get(/databases/$(database)/documents/erp_users/$(inc.profileId)).data.email.lower() == docId)))) || (col == 'erp_users' && ((col == 'erp_users' && (canonOk && idOk && !('password' in inc)))));
+    }
+    function createDispatchTbbb(col, docId, mig, migLink, staffOk, adminOk, canonOk) {
+      return col == 'erp_signing_tokens' ? createDispatchTbbba(col, docId, mig, migLink, staffOk, adminOk, canonOk) : createDispatchTbbbb(col, docId, mig, migLink, staffOk, adminOk, canonOk);
+    }
+    function createDispatchTbb(col, docId, mig, migLink, staffOk, adminOk, canonOk) {
+      return col in ['erp_quotes', 'erp_settings', 'erp_signing_secrets', 'erp_work_plans'] ? createDispatchTbba(col, docId, mig, migLink, staffOk, adminOk, canonOk) : createDispatchTbbb(col, docId, mig, migLink, staffOk, adminOk, canonOk);
+    }
+    function createDispatchTb(col, docId, mig, migLink, staffOk, adminOk, canonOk) {
+      return col in ['erp_customer_care', 'erp_employees', 'erp_finance_entries', 'erp_leads', 'erp_library_files', 'erp_maintenance_schedules', 'erp_payments', 'erp_price_policies', 'erp_sales_activities', 'erp_sales_targets', 'erp_site_surveys', 'erp_warranty_tickets'] ? createDispatchTba(col, docId, mig, migLink, staffOk, adminOk, canonOk) : createDispatchTbb(col, docId, mig, migLink, staffOk, adminOk, canonOk);
+    }
+    function createDispatchT(col, docId, mig, migLink, staffOk, adminOk, canonOk) {
+      return col in ['admins', 'chat_ai_logs', 'chat_rooms', 'erp_acceptances', 'erp_annexes', 'erp_assets', 'erp_cms_posts', 'erp_commissions', 'erp_contracts', 'erp_customers', 'erp_departments', 'erp_deployment_handovers', 'erp_doc_register', 'erp_doc_revisions', 'erp_ecn', 'erp_execution_plans', 'erp_inventory', 'erp_liquidations', 'erp_ncr', 'erp_payment_requests', 'erp_projects', 'erp_roles', 'erp_scan_events', 'erp_shipments'] ? createDispatchTa(col, docId, mig, migLink, staffOk, adminOk, canonOk) : createDispatchTb(col, docId, mig, migLink, staffOk, adminOk, canonOk);
     }
     function updateDispatch(col, docId) {
-      return auth_updateDispatch(col, docId);
-    }
-    function auth_updateDispatch(col, docId) {
       let mig = uidCore();
       let migLink = linkCore(mig.norm, mig.signed, mig.verified, mig.email);
+      return col == 'erp_users' ? userEntry(col, docId) : (col in ['erp_acceptances', 'erp_annexes', 'erp_inventory', 'erp_library_files', 'erp_liquidations', 'erp_payment_requests', 'erp_shipments', 'erp_work_plans'] && libraryEntry(mig, migLink, col, docId)) || (col == 'erp_contracts' && contractEntry(col, docId)) || (col in ['erp_finance_entries', 'erp_quotes'] && quoteEntry(col, docId)) || (col in ['erp_order_acceptance', 'erp_order_lots', 'erp_order_pnl', 'erp_order_shipments'] && fulfillmentUpdate(mig, migLink, col, docId)) || (col == 'erp_payments' && paymentEntry(col, docId)) || (col == 'support_tickets' && supportEntry(col, docId)) || (col in ['erp_approvals', 'erp_cms_posts', 'erp_execution_plans'] && approvalUpdate(mig, migLink, col, docId)) || auth_updateDispatch(mig, migLink, col, docId);
+    }
+    function libraryEntry(mig, migLink, col, docId) {
+      let canonOk = canonicalFrom(mig);
+      let actorProf = actorFrom(mig, migLink);
+      let idOk = hasValidId(docId);
+      let inc = incoming();
+      return updateDispatch_2(col, docId, mig, canonOk, actorProf, idOk, inc);
+    }
+    function contractEntry(col, docId) {
+      let inc = incoming();
+      let cur = existing();
+      return inc.get('paidAmount', 0) == cur.get('paidAmount', 0) ? contractNote(col, docId) : contractPaid(inc, cur);
+    }
+    function contractNote(col, docId) {
+      let mig = uidCore();
+      let actorProf = actorFrom(mig, linkCore(mig.norm, mig.signed, mig.verified, mig.email));
+      let canonOk = canonicalFrom(mig);
+      let actorStaff = subsystemActiveStaff(actorProf);
+      let actorCash = cashProfile(actorProf);
+      let inc = incoming();
+      let cur = existing();
+      let idOk = hasValidId(docId);
+      return idOk && inc.id == cur.id && !('signToken' in inc) && (inc.get('approvalStatus', '') != 'APPROVED' || cur.get('approvalStatus', '') == 'APPROVED' || isBoardWriter(mig, linkCore(mig.norm, mig.signed, mig.verified, mig.email), {'adminOk': adminFrom(mig)})) && commercialQuoteContractWrite(mig, {'canonOk': canonOk, 'actorProf': actorProf, 'actorStaff': actorStaff, 'actorCash': actorCash}, inc, cur, cur, true, true);
+    }
+    function contractPaid(inc, cur) {
+      let mig = uidCore();
+      let actorProf = actorFrom(mig, linkCore(mig.norm, mig.signed, mig.verified, mig.email));
+      let actorCash = cashProfile(actorProf);
+      let canonOk = canonicalFrom(mig);
+      return (canonOk || actorCash || actorProf.get('canConfirmAccountingCash', false) == true) && !('signToken' in inc) && inc.diff(cur).affectedKeys().hasOnly(['paidAmount']) && (canonOk || actorProf.get('entity', 'MIG') == inc.get('entity', 'MIG') || actorProf.get('entity', '') == 'ALL' || actorProf.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC');
+    }
+    function quoteEntry(col, docId) {
+      let mig = uidCore();
+      let actorProf = actorFrom(mig, linkCore(mig.norm, mig.signed, mig.verified, mig.email));
+      let inc = incoming();
+      let canonOk = canonicalFrom(mig);
+      let idOk = hasValidId(docId);
+      return updateDispatch_13(col, docId, mig, canonOk, actorProf, idOk, inc);
+    }
+    function fulfillmentUpdate(mig, migLink, col, docId) {
+      let inc = incoming();
+      let cur = existing();
+      return updateDispatch_14(col, docId, mig, migLink, inc, cur);
+    }
+    function paymentEntry(col, docId) {
+      let mig = uidCore();
+      let migLink = linkCore(mig.norm, mig.signed, mig.verified, mig.email);
+      let canonOk = canonicalFrom(mig);
+      let actorProf = actorFrom(mig, migLink);
+      let idOk = hasValidId(docId);
+      let inc = incoming();
+      return updateDispatch_16(col, docId, mig, canonOk, actorProf, idOk, inc);
+    }
+    function supportEntry(col, docId) {
+      let mig = uidCore();
+      let adminOk = adminFrom(mig);
+      let inc = incoming();
+      let cur = existing();
+      return ((col == 'support_tickets' && ((mig.signed && !mig.inactive) && attachmentChangeOk(mig, {'adminOk': adminOk}, inc, cur, docId) && ( reporterSupportUpdateOk(mig, inc, cur) || assigneeAttachmentOnlyOk(mig, inc, cur) || (isSupportVendor(mig, {'adminOk': adminOk}) && inc.reporterUid == cur.reporterUid && inc.reporterEmail == cur.reporterEmail && inc.id == cur.id && inc.code == cur.code && inc.createdAt == cur.createdAt && inc.type == cur.type) ))));
+    }
+    function approvalUpdate(mig, migLink, col, docId) {
+      let cur = existing();
+      return col == 'erp_execution_plans' || (col == 'erp_approvals' && isSalesKind(cur)) ? approvalSales(mig, migLink, col, docId, cur) : approvalRest(mig, migLink, col, docId);
+    }
+    function approvalSales(mig, migLink, col, docId, cur) {
+      let inc = incoming();
+      let idOk = hasValidId(docId);
+      return (col in ['erp_approvals', 'erp_execution_plans'] && ((col == 'erp_approvals' && (docApprovalUpdateOk(inc, cur, docId) && isSalesKind(cur) && inc.status != 'Chờ phê duyệt' && idOk && idUnchanged(inc, cur) && salesIdentityLocked(inc, cur) && salesAmountOk(inc) && inc.get('entity', '') == cur.get('entity', '') && priceDecisionOk(inc, cur) && salesApprovalMutationOk(mig, inc, cur))) || (col == 'erp_execution_plans' && (idOk && idUnchanged(inc, cur) && inc.get('entity', '') == cur.get('entity', '') && inc.get('requesterUid', '') == cur.get('requesterUid', '') && planMilestoneOk(inc) && planAmountOk(inc) && salesPlanMutationOk(mig, inc, cur))) || (col == 'erp_approvals' && (cur.get('kind', '') == 'PRICE_SHEET' && inc.status == 'Chờ phê duyệt' && inc.get('financeConfirm', null) != null && priceConfirmUpdateOk(mig, migLink, inc, cur) && docApprovalUpdateOk(inc, cur, docId) && idOk && idUnchanged(inc, cur))) || (col == 'erp_approvals' && (docApprovalUpdateOk(inc, cur, docId) && isSalesKind(cur) && inc.status == 'Chờ phê duyệt' && idOk && idUnchanged(inc, cur) && salesIdentityLocked(inc, cur) && salesAmountOk(inc) && inc.get('entity', '') == cur.get('entity', '') && inc.get('financeConfirm', null) == null && inc.get('createdByUid', '') == cur.get('createdByUid', '') && salesApprovalPartyOk(mig, inc, cur)))));
+    }
+    function approvalRest(mig, migLink, col, docId) {
+      let idOk = hasValidId(docId);
+      let adminOk = adminFrom(mig);
+      let staffOk = staffFrom(mig, migLink);
+      return (col in ['erp_approvals', 'erp_cms_posts'] && updateDispatch_4(col, docId, mig, migLink, staffOk, adminOk, idOk));
+    }
+    function userEntry(col, docId) {
+      let mig = uidCore();
+      let inc = incoming();
+      let cur = existing();
+      let idOk = hasValidId(docId);
+      let canonOk = canonicalFrom(mig);
+      return idOk && idUnchanged(inc, cur) && !('password' in inc) && (canonOk || isSelfUserProfileUpdate(mig, inc, cur, docId));
+    }
+    function auth_updateDispatch(mig, migLink, col, docId) {
+      return col in ['admins', 'chat_ai_logs', 'chat_rooms', 'erp_assets', 'erp_audit_logs', 'erp_commissions', 'erp_customer_care', 'erp_customers', 'erp_departments', 'erp_deployment_handovers', 'erp_doc_register', 'erp_doc_revisions', 'erp_ecn', 'erp_employees', 'erp_leads', 'erp_login_logs', 'erp_maintenance_schedules', 'erp_ncr', 'erp_party_a_proofs', 'erp_price_policies', 'erp_projects', 'erp_roles', 'erp_sales_activities', 'erp_sales_targets', 'erp_scan_events', 'erp_settings', 'erp_signing_secrets', 'erp_signing_tokens', 'erp_site_surveys', 'erp_user_by_email', 'erp_warranty_tickets', 'support_counters'] ? updatePart0(mig, migLink, col, docId) : false;
+    }
+    function updateDispatch_2(col, docId, mig, canonOk, actorProf, idOk, inc) {
+      let cur = existing();
+      let actorStaff = subsystemActiveStaff(actorProf);
+      return (col == 'erp_acceptances' && (idOk && idUnchanged(inc, cur) && ((mig.signed && commercialDocumentWrite(mig, {'canonOk': canonOk, 'actorProf': actorProf, 'actorStaff': actorStaff}, inc, cur, cur, true)) || isValidAcceptancePartyAUpdate(inc, cur, docId)))) || (col in ['erp_annexes', 'erp_liquidations'] && (mig.signed && commercialDocumentWrite(mig, {'canonOk': canonOk, 'actorProf': actorProf, 'actorStaff': actorStaff}, inc, cur, cur, true) && idOk && idUnchanged(inc, cur))) || (col == 'erp_inventory' && (inventoryWriteAllowed({'canonOk': canonOk, 'actorProf': actorProf, 'actorStaff': actorStaff}, inc, cur, cur, true) && idOk && idUnchanged(inc, cur))) || (col == 'erp_library_files' && (libUpdateOk({'canonOk': canonOk, 'actorProf': actorProf, 'actorStaff': actorStaff}, inc, cur) && idOk && idUnchanged(inc, cur) && libFieldsOk(inc) && inc.entity == cur.entity && inc.createdByUid == cur.createdByUid && inc.get('createdAt', '') == cur.get('createdAt', '') && inc.versions.size() >= cur.versions.size() && inc.currentRev >= cur.currentRev)) || (col == 'erp_payment_requests' && (mig.signed && paymentRequestStaffWrite(mig, {'canonOk': canonOk, 'actorProf': actorProf, 'actorStaff': actorStaff}, inc, cur, cur, true) && idOk && idUnchanged(inc, cur))) || (col == 'erp_shipments' && (inventoryWriteAllowed({'canonOk': canonOk, 'actorProf': actorProf, 'actorStaff': actorStaff}, inc, cur, cur, true) && idOk && idUnchanged(inc, cur) && xnkShipmentFieldsOk(inc) && inc.get('code', '') == cur.get('code', '') && inc.get('direction', '') == cur.get('direction', '') && inc.get('createdByUid', '') == cur.get('createdByUid', ''))) || (col == 'erp_work_plans' && ((cur.ownerUid == request.auth.uid && inc.get('review', {}) == cur.get('review', {}) && idUnchanged(inc, cur) && inc.kind == cur.kind && inc.get('createdAt', '') == cur.get('createdAt', '') && wpOwnerWrite({'actorProf': actorProf, 'actorStaff': actorStaff}, inc, idOk, docId)) || wpReviewOk({'canonOk': canonOk, 'actorProf': actorProf, 'actorStaff': actorStaff}, inc, cur)));
+    }
+    function updateDispatch_4(col, docId, mig, migLink, staffOk, adminOk, idOk) {
+      let inc = incoming();
+      let cur = existing();
+      return (col == 'erp_approvals' && ((adminOk && idOk && idUnchanged(inc, cur) && docApprovalUpdateOk(inc, cur, docId) && !isSalesKind(cur) && notSelfApproval(cur) && inc.status == 'Đã phê duyệt' && approvalClosedLocked(inc, cur)) || docApprovalUpdateOk(inc, cur, docId) && !isSalesKind(cur) && inc.get('sourceType', '') == cur.get('sourceType', '') && inc.get('moduleCode', '') == cur.get('moduleCode', '') && inc.get('sourceId', '') == cur.get('sourceId', '') && inc.get('kind', '') == cur.get('kind', '') && inc.get('financeConfirm', null) == cur.get('financeConfirm', null) && staffOk && idOk && idUnchanged(inc, cur) && approvalDecisionOk(mig, migLink, {'adminOk': adminOk}, inc, cur) && approvalClosedLocked(inc, cur))) || (col == 'erp_cms_posts' && (canWriteCms({'staffOk': staffOk}) && idOk && idUnchanged(inc, cur) && (!cmsIsPublished(inc) || canPublishCms(mig, migLink, {'adminOk': adminOk}))));
+    }
+    function updateDispatch_5(col, docId, mig, migLink, staffOk, adminOk, idOk) {
+      let inc = incoming();
+      let cur = existing();
+      let readCur = docReadFrom(mig, migLink, cur);
+      return (col == 'erp_assets' && (staffOk && idOk && idUnchanged(inc, cur) && readCur && (adminOk || !inc.diff(cur).affectedKeys().hasAny(['entity'])) && !('verifyToken' in inc))) || (col in ['erp_customers', 'erp_projects'] && (staffOk && idOk && idUnchanged(inc, cur) && readCur && (adminOk || !inc.diff(cur).affectedKeys().hasAny(['entity'])))) || (col == 'erp_deployment_handovers' && (staffOk && idOk && idUnchanged(inc, cur) && readCur && (adminOk || !inc.diff(cur).affectedKeys().hasAny(['entity'])) && bomCostOk(inc))) || (col == 'erp_ecn' && (staffOk && idOk && idUnchanged(inc, cur) && historyOk(inc, cur) && readCur && (adminOk || !inc.diff(cur).affectedKeys().hasAny(['entity'])) && techCostWriteOk(mig, migLink, {'adminOk': adminOk}, inc, docId) && ( (cur.get('status', 'DRAFT') == 'DRAFT' && inc.status == 'PENDING_APPROVAL') || (cur.get('status', 'DRAFT') == 'REJECTED' && inc.status == 'DRAFT') || (cur.status == 'PENDING_APPROVAL' && inc.status == 'APPROVED' && canApproveEcn(mig, migLink, {'adminOk': adminOk})) || (cur.status == 'PENDING_APPROVAL' && inc.status == 'REJECTED' && canApproveEcn(mig, migLink, {'adminOk': adminOk}) && rejectReasonOk(inc)) || (inc.status == cur.get('status', 'DRAFT') && cur.get('status', 'DRAFT') != 'APPROVED') ) && (cur.get('status', '') != 'APPROVED' || ( inc.title == cur.title && inc.description == cur.description && inc.productCode == cur.productCode && inc.status == 'APPROVED' )))) || (col == 'erp_ncr' && (staffOk && idOk && idUnchanged(inc, cur) && historyOk(inc, cur) && readCur && (adminOk || !inc.diff(cur).affectedKeys().hasAny(['entity'])) && ( (cur.get('status', 'OPEN') == 'OPEN' && inc.status == 'IN_PROGRESS') || (cur.status == 'REJECTED' && inc.status == 'IN_PROGRESS') || (cur.status == 'IN_PROGRESS' && inc.status == 'PENDING_CLOSE' && inc.ownerName is string && inc.ownerName.size() > 0 && inc.rootCause is string && inc.rootCause.size() > 0 && inc.correctiveAction is string && inc.correctiveAction.size() > 0) || (cur.status == 'PENDING_CLOSE' && inc.status == 'CLOSED' && canApproveNcr(mig, migLink, {'adminOk': adminOk})) || (cur.status == 'PENDING_CLOSE' && inc.status == 'REJECTED' && canApproveNcr(mig, migLink, {'adminOk': adminOk}) && rejectReasonOk(inc)) || (inc.status == cur.get('status', 'OPEN') && cur.get('status', 'OPEN') != 'CLOSED') ))) || (col == 'erp_scan_events' && (staffOk && idOk && idUnchanged(inc, cur) && historyOk(inc, cur) && readCur && (adminOk || !inc.diff(cur).affectedKeys().hasAny(['entity'])) && ( (cur.get('status', 'PENDING_CONFIRM') == 'PENDING_CONFIRM' && (inc.status == 'CONFIRMED' || inc.status == 'REJECTED') && canConfirmScan(mig, migLink, {'adminOk': adminOk}) && rejectReasonOk(inc)) || (inc.status == 'PENDING_CONFIRM' && cur.get('status', 'PENDING_CONFIRM') == 'PENDING_CONFIRM') ) && (cur.get('status', '') == 'PENDING_CONFIRM' || ( inc.stepName == cur.stepName && inc.serialOrCode == cur.serialOrCode && inc.decision == cur.decision ))));
+    }
+    function updateDispatch_6(col, docId, mig, migLink, adminOk, idOk, inc) {
+      let cur = existing();
+      let commId = commissionIdentityFrom(mig, migLink);
+      return (col == 'erp_commissions' && (commissionWriteAllowed({'adminOk': adminOk, 'commId': commId}, inc, cur, true) && idOk && idUnchanged(inc, cur)));
+    }
+    function updateDispatch_10(col, docId, mig, migLink, idOk, inc, cur) {
+      let orderProf = orderActorFrom(mig, migLink);
+      return (col == 'erp_doc_register' && (docRegisterUpdateOk(mig, {'orderProf': orderProf}, inc, cur, idOk, docId)));
+    }
+    function updateDispatch_11(col, docId, mig, migLink, inc, cur) {
+      let orderProf = orderActorFrom(mig, migLink);
+      return (col == 'erp_doc_revisions' && (docRevisionUpdateOk(mig, {'orderProf': orderProf}, inc, cur, docId)));
+    }
+    function updateDispatch_12(col, docId, mig, migLink, adminOk, idOk, inc) {
+      let cur = existing();
+      let empProf = employeeLiveFrom(mig, migLink);
+      return (col == 'erp_employees' && (employeeAccessAllowed({'adminOk': adminOk, 'empProf': empProf}, inc, cur, cur, true, true) && idOk && idUnchanged(inc, cur)));
+    }
+    function updateDispatch_13(col, docId, mig, canonOk, actorProf, idOk, inc) {
+      let cur = existing();
+      let actorStaff = subsystemActiveStaff(actorProf);
+      let actorCash = cashProfile(actorProf);
+      return (col == 'erp_finance_entries' && (financeLedgerUpdateAllowed({'canonOk': canonOk, 'actorProf': actorProf, 'actorStaff': actorStaff, 'actorCash': actorCash}, inc, cur, cur) && idOk && idUnchanged(inc, cur))) || (col == 'erp_quotes' && (idOk && idUnchanged(inc, cur) && ((commercialQuoteContractWrite(mig, {'canonOk': canonOk, 'actorProf': actorProf, 'actorStaff': actorStaff, 'actorCash': actorCash}, inc, cur, cur, true, false) && !('signToken' in inc)) || (isValidExternalPartyASignUpdate(inc, cur, docId) && inc.totalAmount == cur.totalAmount))));
+    }
+    function updateDispatch_14(col, docId, mig, migLink, inc, cur) {
+      let orderProf = orderActorFrom(mig, migLink);
+      let orderAdminOk = orderAdminFrom(mig);
+      return (col == 'erp_order_acceptance' && (acceptanceUpdateOk({'orderProf': orderProf, 'orderAdminOk': orderAdminOk}, inc, cur))) || (col == 'erp_order_lots' && (lotUpdateOk({'orderProf': orderProf, 'orderAdminOk': orderAdminOk}, inc, cur, docId))) || (col == 'erp_order_pnl' && (pnlUpdateOk({'orderProf': orderProf, 'orderAdminOk': orderAdminOk}, inc, cur, docId))) || (col == 'erp_order_shipments' && (shipmentUpdateOk({'orderProf': orderProf, 'orderAdminOk': orderAdminOk}, inc, cur, docId)));
+    }
+    function updateDispatch_16(col, docId, mig, canonOk, actorProf, idOk, inc) {
+      let cur = existing();
+      let actorStaff = subsystemActiveStaff(actorProf);
+      let actorCash = cashProfile(actorProf);
+      let actorOn = profileIsActive(actorProf);
+      return (col == 'erp_payments' && (paymentUpdateAllowed(mig, {'canonOk': canonOk, 'actorProf': actorProf, 'actorOn': actorOn, 'actorStaff': actorStaff, 'actorCash': actorCash}, inc, cur, cur) && idOk && idUnchanged(inc, cur)));
+    }
+    function updateDispatch_17(col, docId, mig, migLink, adminOk, idOk, inc) {
+      let cur = existing();
+      let financeOk = financeLedgerFrom(mig, migLink);
+      return (col == 'erp_price_policies' && ((financeOk || deptHeadFrom(mig, migLink, 'PHONG_KINH_DOANH')) && idOk && idUnchanged(inc, cur) && (docReadFrom(mig, migLink, existing())) && (adminOk || !inc.diff(cur).affectedKeys().hasAny(['entity'])) && (financeOk || !inc.diff(cur).affectedKeys().hasAny(['costPrice']))));
+    }
+    function updateDispatch_18(col, docId, mig, migLink, adminOk, idOk, inc) {
+      let cur = existing();
+      return (col == 'erp_settings' && (isBoardWriter(mig, migLink, {'adminOk': adminOk}) && idOk && idUnchanged(inc, cur) && ( (salesSettingsIdOk(inc, docId) && (docReadFrom(mig, migLink, existing())) && (adminOk || !inc.diff(cur).affectedKeys().hasAny(['entity'])) && inc.kind == 'SALES_APPROVAL' && inc.slaWorkingDays is int && inc.slaWorkingDays >= 1 && inc.slaWorkingDays <= 30) || docControlSettingsUpdateOk(inc, cur, docId) )));
+    }
+    function updateDispatch_19(col, docId, mig, actorProf, idOk, inc) {
+      let actorStaff = subsystemActiveStaff(actorProf);
+      return (col == 'erp_signing_secrets' && (signingActiveStaff(mig, {'actorProf': actorProf, 'actorStaff': actorStaff}) && idOk && inc.createdByUid == request.auth.uid));
+    }
+    function updatePart0(mig, migLink, col, docId) {
       let staffOk = staffFrom(mig, migLink);
       let adminOk = adminFrom(mig);
       let canonOk = canonicalFrom(mig);
@@ -3310,80 +3652,7 @@ service cloud.firestore {
       let idOk = hasValidId(docId);
       let inc = incoming();
       let cur = existing();
-      return col in ['admins', 'chat_ai_logs', 'erp_audit_logs'] ? (col in ['admins', 'chat_ai_logs', 'erp_audit_logs'] ? (false) : false) : col == 'chat_rooms' ? (col == 'chat_rooms' ? (chatUser({'staffOk': staffOk}, chatActor(mig, migLink)) && (chatRoomMemberUpdateOk(inc, cur, chatActor(mig, migLink)) || chatGroupAdminUpdateOk(inc, cur))) : false) : col in ['erp_approvals', 'erp_execution_plans'] ? (col == 'erp_approvals' ? ((adminOk && idOk && idUnchanged(inc, cur) && docApprovalUpdateOk(inc, cur, docId) && !isSalesKind(cur) && notSelfApproval(cur) && inc.status == 'Đã phê duyệt' && approvalClosedLocked(inc, cur)) || cur.get('kind', '') == 'PRICE_SHEET' && inc.status == 'Chờ phê duyệt' && inc.get('financeConfirm', null) != null && priceConfirmUpdateOk(mig, migLink, inc, cur) && docApprovalUpdateOk(inc, cur, docId) && idOk && idUnchanged(inc, cur)) : col == 'erp_approvals' ? (docApprovalUpdateOk(inc, cur, docId) && isSalesKind(cur) && inc.status != 'Chờ phê duyệt' && idOk && idUnchanged(inc, cur) && salesIdentityLocked(inc, cur) && salesAmountOk(inc) && inc.get('entity', '') == cur.get('entity', '') && priceDecisionOk(inc, cur) && salesApprovalMutationOk(mig, inc, cur)) : col == 'erp_approvals' ? (docApprovalUpdateOk(inc, cur, docId) && isSalesKind(cur) && inc.status == 'Chờ phê duyệt' && idOk && idUnchanged(inc, cur) && salesIdentityLocked(inc, cur) && salesAmountOk(inc) && inc.get('entity', '') == cur.get('entity', '') && inc.get('financeConfirm', null) == null && inc.get('createdByUid', '') == cur.get('createdByUid', '') && salesApprovalPartyOk(mig, inc, cur)) : col == 'erp_execution_plans' ? (idOk && idUnchanged(inc, cur) && inc.get('entity', '') == cur.get('entity', '') && inc.get('requesterUid', '') == cur.get('requesterUid', '') && planMilestoneOk(inc) && planAmountOk(inc) && salesPlanMutationOk(mig, inc, cur)) : false) : col in ['erp_customer_care', 'erp_leads', 'erp_maintenance_schedules', 'erp_sales_activities', 'erp_sales_targets', 'erp_site_surveys', 'erp_warranty_tickets'] ? (col in ['erp_customer_care', 'erp_leads', 'erp_maintenance_schedules', 'erp_sales_activities', 'erp_sales_targets', 'erp_site_surveys', 'erp_warranty_tickets'] ? (staffOk && idOk && idUnchanged(inc, cur)) : false) : col in ['erp_departments', 'erp_login_logs', 'erp_roles', 'erp_users'] ? (col in ['erp_departments', 'erp_login_logs', 'erp_roles'] ? (canonOk && idOk && idUnchanged(inc, cur)) : col == 'erp_users' ? (idOk && idUnchanged(inc, cur) && !('password' in inc) && (canonOk || isSelfUserProfileUpdate(mig, inc, cur, docId))) : false) : col == 'erp_party_a_proofs' ? (col == 'erp_party_a_proofs' ? (request.auth == null && inc.token is string && inc.token.size() >= 16 && inc.docId == docId && inc.partyASignature is map && inc.keys().hasOnly(['token', 'docId', 'partyASignature', 'status', 'updatedAt']) && exists(/databases/$(database)/documents/erp_signing_secrets/$(docId)) && get(/databases/$(database)/documents/erp_signing_secrets/$(docId)).data.token == inc.token && get(/databases/$(database)/documents/erp_signing_secrets/$(docId)).data.status == 'ACTIVE') : false) : col == 'erp_signing_tokens' ? (col == 'erp_signing_tokens' ? (canonOk) : false) : col == 'erp_user_by_email' ? (col == 'erp_user_by_email' ? (canonOk && docId == docId.lower() && inc.profileId is string && inc.profileId.size() >= 1 && exists(/databases/$(database)/documents/erp_users/$(inc.profileId)) && get(/databases/$(database)/documents/erp_users/$(inc.profileId)).data.email is string && get(/databases/$(database)/documents/erp_users/$(inc.profileId)).data.email.lower() == docId) : false) : col == 'support_counters' ? (col == 'support_counters' ? (mig.signed && (mig.signed && !mig.inactive) && docId == 'tickets' && inc.keys().hasOnly(['value']) && inc.value is int && inc.value == cur.value + 1) : false) : col == 'support_tickets' ? (col == 'support_tickets' ? ((mig.signed && !mig.inactive) && attachmentChangeOk(mig, {'adminOk': adminOk}, inc, cur, docId) && ( reporterSupportUpdateOk(mig, inc, cur) || assigneeAttachmentOnlyOk(mig, inc, cur) || (isSupportVendor(mig, {'adminOk': adminOk}) && inc.reporterUid == cur.reporterUid && inc.reporterEmail == cur.reporterEmail && inc.id == cur.id && inc.code == cur.code && inc.createdAt == cur.createdAt && inc.type == cur.type) )) : false) : col in ['erp_acceptances', 'erp_annexes', 'erp_inventory', 'erp_library_files', 'erp_liquidations', 'erp_payment_requests', 'erp_shipments', 'erp_work_plans'] ? updateDispatch_2(col, docId, mig, canonOk, actorProf, idOk, inc) : col in ['erp_approvals', 'erp_cms_posts'] ? updateDispatch_4(col, docId, mig, migLink, staffOk, adminOk, idOk) : col in ['erp_assets', 'erp_customers', 'erp_deployment_handovers', 'erp_ecn', 'erp_ncr', 'erp_projects', 'erp_scan_events'] ? updateDispatch_5(col, docId, mig, migLink, staffOk, adminOk, idOk) : col == 'erp_commissions' ? updateDispatch_6(col, docId, mig, migLink, adminOk, idOk, inc) : col == 'erp_contracts' ? updateDispatch_7(col, docId, mig, migLink, adminOk, canonOk, actorProf) : col == 'erp_doc_register' ? updateDispatch_10(col, docId, mig, migLink, idOk, inc, cur) : col == 'erp_doc_revisions' ? updateDispatch_11(col, docId, mig, migLink, inc, cur) : col == 'erp_employees' ? updateDispatch_12(col, docId, mig, migLink, adminOk, idOk, inc) : col in ['erp_finance_entries', 'erp_quotes'] ? updateDispatch_13(col, docId, mig, canonOk, actorProf, idOk, inc) : col in ['erp_order_acceptance', 'erp_order_lots', 'erp_order_pnl', 'erp_order_shipments'] ? updateDispatch_14(col, docId, mig, migLink, inc, cur) : col == 'erp_payments' ? updateDispatch_16(col, docId, mig, canonOk, actorProf, idOk, inc) : col == 'erp_price_policies' ? updateDispatch_17(col, docId, mig, migLink, adminOk, idOk, inc) : col == 'erp_settings' ? updateDispatch_18(col, docId, mig, migLink, adminOk, idOk, inc) : col == 'erp_signing_secrets' ? updateDispatch_19(col, docId, mig, actorProf, idOk, inc) : false;
-    }
-    function updateDispatch_2(col, docId, mig, canonOk, actorProf, idOk, inc) {
-      let cur = existing();
-      let actorStaff = subsystemActiveStaff(actorProf);
-      return col == 'erp_acceptances' ? (idOk && idUnchanged(inc, cur) && ((mig.signed && commercialDocumentWrite(mig, {'canonOk': canonOk, 'actorProf': actorProf, 'actorStaff': actorStaff}, inc, cur, cur, true)) || isValidAcceptancePartyAUpdate(inc, cur, docId))) : col in ['erp_annexes', 'erp_liquidations'] ? (mig.signed && commercialDocumentWrite(mig, {'canonOk': canonOk, 'actorProf': actorProf, 'actorStaff': actorStaff}, inc, cur, cur, true) && idOk && idUnchanged(inc, cur)) : col == 'erp_inventory' ? (inventoryWriteAllowed({'canonOk': canonOk, 'actorProf': actorProf, 'actorStaff': actorStaff}, inc, cur, cur, true) && idOk && idUnchanged(inc, cur)) : col == 'erp_library_files' ? (libUpdateOk({'canonOk': canonOk, 'actorProf': actorProf, 'actorStaff': actorStaff}, inc, cur) && idOk && idUnchanged(inc, cur) && libFieldsOk(inc) && inc.entity == cur.entity && inc.createdByUid == cur.createdByUid && inc.get('createdAt', '') == cur.get('createdAt', '') && inc.versions.size() >= cur.versions.size() && inc.currentRev >= cur.currentRev) : col == 'erp_payment_requests' ? (mig.signed && paymentRequestStaffWrite(mig, {'canonOk': canonOk, 'actorProf': actorProf, 'actorStaff': actorStaff}, inc, cur, cur, true) && idOk && idUnchanged(inc, cur)) : col == 'erp_shipments' ? (inventoryWriteAllowed({'canonOk': canonOk, 'actorProf': actorProf, 'actorStaff': actorStaff}, inc, cur, cur, true) && idOk && idUnchanged(inc, cur) && xnkShipmentFieldsOk(inc) && inc.get('code', '') == cur.get('code', '') && inc.get('direction', '') == cur.get('direction', '') && inc.get('createdByUid', '') == cur.get('createdByUid', '')) : col == 'erp_work_plans' ? ((cur.ownerUid == request.auth.uid && inc.get('review', {}) == cur.get('review', {}) && idUnchanged(inc, cur) && inc.kind == cur.kind && inc.get('createdAt', '') == cur.get('createdAt', '') && wpOwnerWrite({'actorProf': actorProf, 'actorStaff': actorStaff}, inc, idOk, docId)) || wpReviewOk({'canonOk': canonOk, 'actorProf': actorProf, 'actorStaff': actorStaff}, inc, cur)) : false;
-    }
-    function updateDispatch_4(col, docId, mig, migLink, staffOk, adminOk, idOk) {
-      let inc = incoming();
-      let cur = existing();
-      return col == 'erp_approvals' ? ((adminOk && idOk && idUnchanged(inc, cur) && docApprovalUpdateOk(inc, cur, docId) && !isSalesKind(cur) && notSelfApproval(cur) && inc.status == 'Đã phê duyệt' && approvalClosedLocked(inc, cur)) || docApprovalUpdateOk(inc, cur, docId) && !isSalesKind(cur) && inc.get('sourceType', '') == cur.get('sourceType', '') && inc.get('moduleCode', '') == cur.get('moduleCode', '') && inc.get('sourceId', '') == cur.get('sourceId', '') && inc.get('kind', '') == cur.get('kind', '') && inc.get('financeConfirm', null) == cur.get('financeConfirm', null) && staffOk && idOk && idUnchanged(inc, cur) && approvalDecisionOk(mig, migLink, {'adminOk': adminOk}, inc, cur) && approvalClosedLocked(inc, cur)) : col == 'erp_cms_posts' ? (canWriteCms({'staffOk': staffOk}) && idOk && idUnchanged(inc, cur) && (!cmsIsPublished(inc) || canPublishCms(mig, migLink, {'adminOk': adminOk}))) : false;
-    }
-    function updateDispatch_5(col, docId, mig, migLink, staffOk, adminOk, idOk) {
-      let inc = incoming();
-      let cur = existing();
-      let readCur = docReadFrom(mig, migLink, cur);
-      return col == 'erp_assets' ? (staffOk && idOk && idUnchanged(inc, cur) && readCur && (adminOk || !inc.diff(cur).affectedKeys().hasAny(['entity'])) && !('verifyToken' in inc)) : col in ['erp_customers', 'erp_projects'] ? (staffOk && idOk && idUnchanged(inc, cur) && readCur && (adminOk || !inc.diff(cur).affectedKeys().hasAny(['entity']))) : col == 'erp_deployment_handovers' ? (staffOk && idOk && idUnchanged(inc, cur) && readCur && (adminOk || !inc.diff(cur).affectedKeys().hasAny(['entity'])) && bomCostOk(inc)) : col == 'erp_ecn' ? (staffOk && idOk && idUnchanged(inc, cur) && historyOk(inc, cur) && readCur && (adminOk || !inc.diff(cur).affectedKeys().hasAny(['entity'])) && techCostWriteOk(mig, migLink, {'adminOk': adminOk}, inc, docId) && ( (cur.get('status', 'DRAFT') == 'DRAFT' && inc.status == 'PENDING_APPROVAL') || (cur.get('status', 'DRAFT') == 'REJECTED' && inc.status == 'DRAFT') || (cur.status == 'PENDING_APPROVAL' && inc.status == 'APPROVED' && canApproveEcn(mig, migLink, {'adminOk': adminOk})) || (cur.status == 'PENDING_APPROVAL' && inc.status == 'REJECTED' && canApproveEcn(mig, migLink, {'adminOk': adminOk}) && rejectReasonOk(inc)) || (inc.status == cur.get('status', 'DRAFT') && cur.get('status', 'DRAFT') != 'APPROVED') ) && (cur.get('status', '') != 'APPROVED' || ( inc.title == cur.title && inc.description == cur.description && inc.productCode == cur.productCode && inc.status == 'APPROVED' ))) : col == 'erp_ncr' ? (staffOk && idOk && idUnchanged(inc, cur) && historyOk(inc, cur) && readCur && (adminOk || !inc.diff(cur).affectedKeys().hasAny(['entity'])) && ( (cur.get('status', 'OPEN') == 'OPEN' && inc.status == 'IN_PROGRESS') || (cur.status == 'REJECTED' && inc.status == 'IN_PROGRESS') || (cur.status == 'IN_PROGRESS' && inc.status == 'PENDING_CLOSE' && inc.ownerName is string && inc.ownerName.size() > 0 && inc.rootCause is string && inc.rootCause.size() > 0 && inc.correctiveAction is string && inc.correctiveAction.size() > 0) || (cur.status == 'PENDING_CLOSE' && inc.status == 'CLOSED' && canApproveNcr(mig, migLink, {'adminOk': adminOk})) || (cur.status == 'PENDING_CLOSE' && inc.status == 'REJECTED' && canApproveNcr(mig, migLink, {'adminOk': adminOk}) && rejectReasonOk(inc)) || (inc.status == cur.get('status', 'OPEN') && cur.get('status', 'OPEN') != 'CLOSED') )) : col == 'erp_scan_events' ? (staffOk && idOk && idUnchanged(inc, cur) && historyOk(inc, cur) && readCur && (adminOk || !inc.diff(cur).affectedKeys().hasAny(['entity'])) && ( (cur.get('status', 'PENDING_CONFIRM') == 'PENDING_CONFIRM' && (inc.status == 'CONFIRMED' || inc.status == 'REJECTED') && canConfirmScan(mig, migLink, {'adminOk': adminOk}) && rejectReasonOk(inc)) || (inc.status == 'PENDING_CONFIRM' && cur.get('status', 'PENDING_CONFIRM') == 'PENDING_CONFIRM') ) && (cur.get('status', '') == 'PENDING_CONFIRM' || ( inc.stepName == cur.stepName && inc.serialOrCode == cur.serialOrCode && inc.decision == cur.decision ))) : false;
-    }
-    function updateDispatch_6(col, docId, mig, migLink, adminOk, idOk, inc) {
-      let cur = existing();
-      let commId = commissionIdentityFrom(mig, migLink);
-      return col == 'erp_commissions' ? (commissionWriteAllowed({'adminOk': adminOk, 'commId': commId}, inc, cur, true) && idOk && idUnchanged(inc, cur)) : false;
-    }
-    function updateDispatch_7(col, docId, mig, migLink, adminOk, canonOk, actorProf) {
-      let inc = incoming();
-      let cur = existing();
-      let idOk = hasValidId(docId);
-      let actorStaff = subsystemActiveStaff(actorProf);
-      let actorCash = cashProfile(actorProf);
-      return col == 'erp_contracts' ? ((canonOk && actorCash && idOk && idUnchanged(inc, cur) && !('signToken' in inc) && inc.diff(cur).affectedKeys().hasOnly(['paidAmount'])) || idOk && idUnchanged(inc, cur) && (inc.get('approvalStatus', '') != 'APPROVED' || cur.get('approvalStatus', '') == 'APPROVED' || isBoardWriter(mig, migLink, {'adminOk': adminOk})) && ((commercialQuoteContractWrite(mig, {'canonOk': canonOk, 'actorProf': actorProf, 'actorStaff': actorStaff, 'actorCash': actorCash}, inc, cur, cur, true, true) && !('signToken' in inc)) || (isValidExternalPartyASignUpdate(inc, cur, docId) && inc.totalValue == cur.totalValue && inc.paidAmount == cur.paidAmount))) : false;
-    }
-    function updateDispatch_10(col, docId, mig, migLink, idOk, inc, cur) {
-      let orderProf = orderActorFrom(mig, migLink);
-      return col == 'erp_doc_register' ? (docRegisterUpdateOk(mig, {'orderProf': orderProf}, inc, cur, idOk, docId)) : false;
-    }
-    function updateDispatch_11(col, docId, mig, migLink, inc, cur) {
-      let orderProf = orderActorFrom(mig, migLink);
-      return col == 'erp_doc_revisions' ? (docRevisionUpdateOk(mig, {'orderProf': orderProf}, inc, cur, docId)) : false;
-    }
-    function updateDispatch_12(col, docId, mig, migLink, adminOk, idOk, inc) {
-      let cur = existing();
-      let empProf = employeeLiveFrom(mig, migLink);
-      return col == 'erp_employees' ? (employeeAccessAllowed({'adminOk': adminOk, 'empProf': empProf}, inc, cur, cur, true, true) && idOk && idUnchanged(inc, cur)) : false;
-    }
-    function updateDispatch_13(col, docId, mig, canonOk, actorProf, idOk, inc) {
-      let cur = existing();
-      let actorStaff = subsystemActiveStaff(actorProf);
-      let actorCash = cashProfile(actorProf);
-      return col == 'erp_finance_entries' ? (financeLedgerUpdateAllowed({'canonOk': canonOk, 'actorProf': actorProf, 'actorStaff': actorStaff, 'actorCash': actorCash}, inc, cur, cur) && idOk && idUnchanged(inc, cur)) : col == 'erp_quotes' ? (idOk && idUnchanged(inc, cur) && ((commercialQuoteContractWrite(mig, {'canonOk': canonOk, 'actorProf': actorProf, 'actorStaff': actorStaff, 'actorCash': actorCash}, inc, cur, cur, true, false) && !('signToken' in inc)) || (isValidExternalPartyASignUpdate(inc, cur, docId) && inc.totalAmount == cur.totalAmount))) : false;
-    }
-    function updateDispatch_14(col, docId, mig, migLink, inc, cur) {
-      let orderProf = orderActorFrom(mig, migLink);
-      let orderAdminOk = orderAdminFrom(mig);
-      return col == 'erp_order_acceptance' ? (acceptanceUpdateOk({'orderProf': orderProf, 'orderAdminOk': orderAdminOk}, inc, cur)) : col == 'erp_order_lots' ? (lotUpdateOk({'orderProf': orderProf, 'orderAdminOk': orderAdminOk}, inc, cur, docId)) : col == 'erp_order_pnl' ? (pnlUpdateOk({'orderProf': orderProf, 'orderAdminOk': orderAdminOk}, inc, cur, docId)) : col == 'erp_order_shipments' ? (shipmentUpdateOk({'orderProf': orderProf, 'orderAdminOk': orderAdminOk}, inc, cur, docId)) : false;
-    }
-    function updateDispatch_16(col, docId, mig, canonOk, actorProf, idOk, inc) {
-      let cur = existing();
-      let actorStaff = subsystemActiveStaff(actorProf);
-      let actorCash = cashProfile(actorProf);
-      let actorOn = profileIsActive(actorProf);
-      return col == 'erp_payments' ? (paymentUpdateAllowed(mig, {'canonOk': canonOk, 'actorProf': actorProf, 'actorOn': actorOn, 'actorStaff': actorStaff, 'actorCash': actorCash}, inc, cur, cur) && idOk && idUnchanged(inc, cur)) : false;
-    }
-    function updateDispatch_17(col, docId, mig, migLink, adminOk, idOk, inc) {
-      let cur = existing();
-      let financeOk = financeLedgerFrom(mig, migLink);
-      return col == 'erp_price_policies' ? ((financeOk || deptHeadFrom(mig, migLink, 'PHONG_KINH_DOANH')) && idOk && idUnchanged(inc, cur) && (docReadFrom(mig, migLink, existing())) && (adminOk || !inc.diff(cur).affectedKeys().hasAny(['entity'])) && (financeOk || !inc.diff(cur).affectedKeys().hasAny(['costPrice']))) : false;
-    }
-    function updateDispatch_18(col, docId, mig, migLink, adminOk, idOk, inc) {
-      let cur = existing();
-      return col == 'erp_settings' ? (isBoardWriter(mig, migLink, {'adminOk': adminOk}) && idOk && idUnchanged(inc, cur) && ( (salesSettingsIdOk(inc, docId) && (docReadFrom(mig, migLink, existing())) && (adminOk || !inc.diff(cur).affectedKeys().hasAny(['entity'])) && inc.kind == 'SALES_APPROVAL' && inc.slaWorkingDays is int && inc.slaWorkingDays >= 1 && inc.slaWorkingDays <= 30) || docControlSettingsUpdateOk(inc, cur, docId) )) : false;
-    }
-    function updateDispatch_19(col, docId, mig, actorProf, idOk, inc) {
-      let actorStaff = subsystemActiveStaff(actorProf);
-      return col == 'erp_signing_secrets' ? (signingActiveStaff(mig, {'actorProf': actorProf, 'actorStaff': actorStaff}) && idOk && inc.createdByUid == request.auth.uid) : false;
+      return (col in ['admins', 'chat_ai_logs', 'erp_audit_logs'] && ((col in ['admins', 'chat_ai_logs', 'erp_audit_logs'] && (false)))) || (col == 'chat_rooms' && ((col == 'chat_rooms' && (chatUser({'staffOk': staffOk}, chatActor(mig, migLink)) && (chatRoomMemberUpdateOk(inc, cur, chatActor(mig, migLink)) || chatGroupAdminUpdateOk(inc, cur)))))) || (col in ['erp_assets', 'erp_customers', 'erp_deployment_handovers', 'erp_ecn', 'erp_ncr', 'erp_projects', 'erp_scan_events'] && updateDispatch_5(col, docId, mig, migLink, staffOk, adminOk, idOk)) || (col == 'erp_commissions' && updateDispatch_6(col, docId, mig, migLink, adminOk, idOk, inc)) || (col in ['erp_customer_care', 'erp_leads', 'erp_maintenance_schedules', 'erp_sales_activities', 'erp_sales_targets', 'erp_site_surveys', 'erp_warranty_tickets'] && ((col in ['erp_customer_care', 'erp_leads', 'erp_maintenance_schedules', 'erp_sales_activities', 'erp_sales_targets', 'erp_site_surveys', 'erp_warranty_tickets'] && (staffOk && idOk && idUnchanged(inc, cur))))) || (col in ['erp_departments', 'erp_login_logs', 'erp_roles'] && ((col in ['erp_departments', 'erp_login_logs', 'erp_roles'] && (canonOk && idOk && idUnchanged(inc, cur))))) || (col == 'erp_doc_register' && updateDispatch_10(col, docId, mig, migLink, idOk, inc, cur)) || (col == 'erp_doc_revisions' && updateDispatch_11(col, docId, mig, migLink, inc, cur)) || (col == 'erp_employees' && updateDispatch_12(col, docId, mig, migLink, adminOk, idOk, inc)) || (col == 'erp_party_a_proofs' && ((col == 'erp_party_a_proofs' && (request.auth == null && inc.token is string && inc.token.size() >= 16 && inc.docId == docId && inc.partyASignature is map && inc.keys().hasOnly(['token', 'docId', 'partyASignature', 'status', 'updatedAt']) && exists(/databases/$(database)/documents/erp_signing_secrets/$(docId)) && get(/databases/$(database)/documents/erp_signing_secrets/$(docId)).data.token == inc.token && get(/databases/$(database)/documents/erp_signing_secrets/$(docId)).data.status == 'ACTIVE')))) || (col == 'erp_price_policies' && updateDispatch_17(col, docId, mig, migLink, adminOk, idOk, inc)) || (col == 'erp_settings' && updateDispatch_18(col, docId, mig, migLink, adminOk, idOk, inc)) || (col == 'erp_signing_secrets' && updateDispatch_19(col, docId, mig, actorProf, idOk, inc)) || (col == 'erp_signing_tokens' && ((col == 'erp_signing_tokens' && (canonOk)))) || (col == 'erp_user_by_email' && ((col == 'erp_user_by_email' && (canonOk && docId == docId.lower() && inc.profileId is string && inc.profileId.size() >= 1 && exists(/databases/$(database)/documents/erp_users/$(inc.profileId)) && get(/databases/$(database)/documents/erp_users/$(inc.profileId)).data.email is string && get(/databases/$(database)/documents/erp_users/$(inc.profileId)).data.email.lower() == docId)))) || (col == 'support_counters' && ((col == 'support_counters' && (mig.signed && (mig.signed && !mig.inactive) && docId == 'tickets' && inc.keys().hasOnly(['value']) && inc.value is int && inc.value == cur.value + 1))));
     }
     function deleteDispatch(col, docId) {
       return auth_deleteDispatch(col, docId);
@@ -3394,19 +3663,19 @@ service cloud.firestore {
       let adminOk = adminFrom(mig);
       let canonOk = canonicalFrom(mig);
       let cur = existing();
-      return col in ['admins', 'chat_ai_logs', 'chat_rooms'] ? (col in ['admins', 'chat_ai_logs', 'chat_rooms'] ? (false) : false) : col in ['erp_acceptances', 'erp_annexes', 'erp_audit_logs', 'erp_contracts', 'erp_departments', 'erp_finance_entries', 'erp_inventory', 'erp_library_files', 'erp_liquidations', 'erp_login_logs', 'erp_party_a_proofs', 'erp_payment_requests', 'erp_payments', 'erp_quotes', 'erp_roles', 'erp_shipments', 'erp_signing_secrets', 'erp_signing_tokens', 'erp_user_by_email', 'erp_users', 'erp_work_plans'] ? (col in ['erp_acceptances', 'erp_annexes', 'erp_audit_logs', 'erp_contracts', 'erp_departments', 'erp_finance_entries', 'erp_inventory', 'erp_library_files', 'erp_liquidations', 'erp_login_logs', 'erp_party_a_proofs', 'erp_payment_requests', 'erp_payments', 'erp_quotes', 'erp_roles', 'erp_shipments', 'erp_signing_secrets', 'erp_signing_tokens', 'erp_user_by_email', 'erp_users', 'erp_work_plans'] ? (canonOk) : false) : col == 'erp_approvals' ? (col == 'erp_approvals' ? (!docId.matches('^apr-doc-.*') && !isDocApprovalData(cur) && canonOk) : false) : col in ['erp_assets', 'erp_cms_posts', 'erp_commissions', 'erp_customer_care', 'erp_customers', 'erp_deployment_handovers', 'erp_ecn', 'erp_employees', 'erp_execution_plans', 'erp_leads', 'erp_maintenance_schedules', 'erp_ncr', 'erp_price_policies', 'erp_projects', 'erp_sales_activities', 'erp_sales_targets', 'erp_scan_events', 'erp_settings', 'erp_site_surveys', 'erp_warranty_tickets', 'support_counters', 'support_tickets'] ? (col in ['erp_assets', 'erp_cms_posts', 'erp_commissions', 'erp_customer_care', 'erp_customers', 'erp_deployment_handovers', 'erp_ecn', 'erp_employees', 'erp_execution_plans', 'erp_leads', 'erp_maintenance_schedules', 'erp_ncr', 'erp_price_policies', 'erp_projects', 'erp_sales_activities', 'erp_sales_targets', 'erp_scan_events', 'erp_settings', 'erp_site_surveys', 'erp_warranty_tickets', 'support_counters', 'support_tickets'] ? (adminOk) : false) : col == 'erp_doc_register' ? deleteDispatch_4(col, mig, migLink) : col == 'erp_doc_revisions' ? deleteDispatch_5(col, mig, migLink, cur) : col in ['erp_order_acceptance', 'erp_order_lots', 'erp_order_pnl', 'erp_order_shipments'] ? deleteDispatch_6(col, mig) : false;
+      return (col in ['admins', 'chat_ai_logs', 'chat_rooms'] && ((col in ['admins', 'chat_ai_logs', 'chat_rooms'] && (false)))) || (col in ['erp_acceptances', 'erp_annexes', 'erp_audit_logs', 'erp_contracts', 'erp_departments', 'erp_finance_entries', 'erp_inventory', 'erp_library_files', 'erp_liquidations', 'erp_login_logs', 'erp_party_a_proofs', 'erp_payment_requests', 'erp_payments', 'erp_quotes', 'erp_roles', 'erp_shipments', 'erp_signing_secrets', 'erp_signing_tokens', 'erp_user_by_email', 'erp_users', 'erp_work_plans'] && ((col in ['erp_acceptances', 'erp_annexes', 'erp_audit_logs', 'erp_contracts', 'erp_departments', 'erp_finance_entries', 'erp_inventory', 'erp_library_files', 'erp_liquidations', 'erp_login_logs', 'erp_party_a_proofs', 'erp_payment_requests', 'erp_payments', 'erp_quotes', 'erp_roles', 'erp_shipments', 'erp_signing_secrets', 'erp_signing_tokens', 'erp_user_by_email', 'erp_users', 'erp_work_plans'] && (canonOk)))) || (col == 'erp_approvals' && ((col == 'erp_approvals' && (!docId.matches('^apr-doc-.*') && !isDocApprovalData(cur) && canonOk)))) || (col in ['erp_assets', 'erp_cms_posts', 'erp_commissions', 'erp_customer_care', 'erp_customers', 'erp_deployment_handovers', 'erp_ecn', 'erp_employees', 'erp_execution_plans', 'erp_leads', 'erp_maintenance_schedules', 'erp_ncr', 'erp_price_policies', 'erp_projects', 'erp_sales_activities', 'erp_sales_targets', 'erp_scan_events', 'erp_settings', 'erp_site_surveys', 'erp_warranty_tickets', 'support_counters', 'support_tickets'] && ((col in ['erp_assets', 'erp_cms_posts', 'erp_commissions', 'erp_customer_care', 'erp_customers', 'erp_deployment_handovers', 'erp_ecn', 'erp_employees', 'erp_execution_plans', 'erp_leads', 'erp_maintenance_schedules', 'erp_ncr', 'erp_price_policies', 'erp_projects', 'erp_sales_activities', 'erp_sales_targets', 'erp_scan_events', 'erp_settings', 'erp_site_surveys', 'erp_warranty_tickets', 'support_counters', 'support_tickets'] && (adminOk)))) || (col == 'erp_doc_register' && deleteDispatch_4(col, mig, migLink)) || (col == 'erp_doc_revisions' && deleteDispatch_5(col, mig, migLink, cur)) || (col in ['erp_order_acceptance', 'erp_order_lots', 'erp_order_pnl', 'erp_order_shipments'] && deleteDispatch_6(col, mig));
     }
     function deleteDispatch_4(col, mig, migLink) {
       let orderProf = orderActorFrom(mig, migLink);
-      return col == 'erp_doc_register' ? (docRegisterDeleteOk(mig, {'orderProf': orderProf})) : false;
+      return (col == 'erp_doc_register' && (docRegisterDeleteOk(mig, {'orderProf': orderProf})));
     }
     function deleteDispatch_5(col, mig, migLink, cur) {
       let orderProf = orderActorFrom(mig, migLink);
-      return col == 'erp_doc_revisions' ? (docRevisionDeleteOk(mig, {'orderProf': orderProf}, cur)) : false;
+      return (col == 'erp_doc_revisions' && (docRevisionDeleteOk(mig, {'orderProf': orderProf}, cur)));
     }
     function deleteDispatch_6(col, mig) {
       let orderAdminOk = orderAdminFrom(mig);
-      return col in ['erp_order_acceptance', 'erp_order_lots', 'erp_order_pnl', 'erp_order_shipments'] ? (orderAdminOk) : false;
+      return (col in ['erp_order_acceptance', 'erp_order_lots', 'erp_order_pnl', 'erp_order_shipments'] && (orderAdminOk));
     }
 
     function nest_1(col, docId, messageId) {
