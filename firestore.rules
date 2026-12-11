@@ -2679,11 +2679,31 @@ service cloud.firestore {
         return hit && emp.get('profileId', '') == request.auth.uid &&
           incoming().get('entity', '') == emp.get('entity', '');
       }
+      function logItemOk(item) {
+        return item is map && item.keys().hasOnly(['field', 'label', 'oldValue', 'newValue']) &&
+          item.label is string && item.label.size() <= 80 &&
+          item.oldValue is string && item.oldValue.size() <= 500 &&
+          item.newValue is string && item.newValue.size() <= 500;
+      }
       function changesOk() {
         let c = incoming().changes;
         let n = c.size();
         let fields = ['gender', 'nationality', 'phone', 'qualification', 'skillLevel', 'dateOfBirth', 'permanentAddress', 'currentAddress', 'cccdNo', 'cccdIssueDate', 'cccdIssuePlace', 'taxCode', 'taxRegDate', 'taxRegPlace'];
-        return c is list && n >= 1 && n <= 14 && c[0].field in fields && (n < 2 || c[1].field in fields) && (n < 3 || c[2].field in fields) && (n < 4 || c[3].field in fields) && (n < 5 || c[4].field in fields) && (n < 6 || c[5].field in fields) && (n < 7 || c[6].field in fields) && (n < 8 || c[7].field in fields) && (n < 9 || c[8].field in fields) && (n < 10 || c[9].field in fields) && (n < 11 || c[10].field in fields) && (n < 12 || c[11].field in fields) && (n < 13 || c[12].field in fields) && (n < 14 || c[13].field in fields);
+        return c is list && n >= 1 && n <= 14 &&
+          c[0].field in fields && logItemOk(c[0]) &&
+          (n < 2 || (c[1].field in fields && logItemOk(c[1]))) &&
+          (n < 3 || (c[2].field in fields && logItemOk(c[2]))) &&
+          (n < 4 || (c[3].field in fields && logItemOk(c[3]))) &&
+          (n < 5 || (c[4].field in fields && logItemOk(c[4]))) &&
+          (n < 6 || (c[5].field in fields && logItemOk(c[5]))) &&
+          (n < 7 || (c[6].field in fields && logItemOk(c[6]))) &&
+          (n < 8 || (c[7].field in fields && logItemOk(c[7]))) &&
+          (n < 9 || (c[8].field in fields && logItemOk(c[8]))) &&
+          (n < 10 || (c[9].field in fields && logItemOk(c[9]))) &&
+          (n < 11 || (c[10].field in fields && logItemOk(c[10]))) &&
+          (n < 12 || (c[11].field in fields && logItemOk(c[11]))) &&
+          (n < 13 || (c[12].field in fields && logItemOk(c[12]))) &&
+          (n < 14 || (c[13].field in fields && logItemOk(c[13])));
       }
       allow get: if resource != null && (labourGate('read', resource.data, true) || selfDoc(resource.data));
       allow list: if labourGate('list', {}, false) || selfDoc(resource.data);

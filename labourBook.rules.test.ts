@@ -436,6 +436,19 @@ async function main() {
     })
   );
   await expectDeny(
+    'self-edit log rejects an extra key and an oversized value',
+    setDoc(doc(selfDb, 'erp_employee_change_logs', 'ecl-fat'), {
+      id: 'ecl-fat',
+      employeeId: 'emp-self',
+      profileId: 'worker-1',
+      entity: 'MIG',
+      actorUid: 'worker-1',
+      actorName: 'Nguyen Van An',
+      changes: [{ field: 'phone', label: 'Số điện thoại', oldValue: '', newValue: '1'.repeat(501), note: 'extra' }],
+      createdAt: serverTimestamp()
+    })
+  );
+  await expectDeny(
     'self-edit log rejects a field outside the personal set',
     setDoc(doc(selfDb, 'erp_employee_change_logs', 'ecl-salary'), {
       id: 'ecl-salary',
