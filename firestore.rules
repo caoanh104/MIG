@@ -2550,9 +2550,11 @@ service cloud.firestore {
       let hit = isSignedIn() && emailIsVerified() && exists(path);
       let data = hit ? get(path).data : {};
       let targetId = incoming().get('profileId', '');
-      let unlinking = targetId == '';
-      let targetPath = /databases/$(database)/documents/erp_users/$(targetId);
-      let targetHit = unlinking || (targetId is string && exists(targetPath));
+      let unlinking = !(targetId is string) || targetId.size() == 0;
+      // Never build erp_users/ with an empty id. Unlink reuses the actor path, which is already valid.
+      let lookupId = unlinking ? request.auth.uid : targetId;
+      let targetPath = /databases/$(database)/documents/erp_users/$(lookupId);
+      let targetHit = unlinking || exists(targetPath);
       let target = unlinking ? {} : (targetHit ? get(targetPath).data : {});
       return hit && profileIsActive(data) && data.get('accountKind', '') != 'CUSTOMER' &&
         (data.get('departmentCode', '') == 'PHONG_HANH_CHINH_NHAN_SU' || data.get('role', '') == 'SUPREME_ADMIN') &&

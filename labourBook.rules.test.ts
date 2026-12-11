@@ -245,6 +245,7 @@ async function main() {
   await expectDeny('customer portal account cannot read private labour data', getDoc(doc(customerDb, 'erp_employee_private', 'emp-cust')));
   await expectDeny('customer portal account cannot read salary data', getDoc(doc(customerDb, 'erp_employee_hr', 'emp-cust')));
   await expectAllow('HR can set profileId inside their entity', updateDoc(doc(hrDb, 'erp_employees', 'emp-mig'), { profileId: 'worker-2' }));
+  await expectAllow('HR can unlink profileId', updateDoc(doc(hrDb, 'erp_employees', 'emp-mig'), { profileId: '' }));
   await expectAllow(
     'supreme admin can link across entities',
     updateDoc(doc(adminDb, 'erp_employees', 'emp-mvn'), { profileId: 'worker-2' })
