@@ -6,9 +6,8 @@ import {
   limit,
   query,
   serverTimestamp,
-  setDoc,
-  updateDoc,
-  where
+  where,
+  writeBatch
 } from 'firebase/firestore';
 import { auth, db, sanitizeDocId, sanitizeErpPayload, subscribeErpCollection } from '../lib/firebase';
 import type { ERPEmployee } from '../types/erp';
@@ -61,37 +60,51 @@ export async function readHr(employee: ERPEmployee): Promise<EmployeeHr | null> 
   }
 }
 
-export async function setEmployeeProfileId(employeeId: string, profileId: string): Promise<void> {
-  await updateDoc(doc(db, 'erp_employees', sanitizeDocId(employeeId)), {
-    profileId,
-    updatedAt: new Date().toISOString()
-  });
+export async function saveLabourBookBatch(employee: ERPEmployee, priv: EmployeePrivate, hr: EmployeeHr): Promise<void> {
+  const actor = uidOrThrow();
+  const now = new Date().toISOString();
+  const id = sanitizeDocId(employee.id);
+  const batch = writeBatch(db);
+  batch.set(doc(db, 'erp_employees', id), sanitizeErpPayload({ ...employee, id, baseSalary: 0, updatedAt: now }), { merge: true });
+  batch.set(
+    doc(db, PRIVATE_COLLECTION, id),
+    sanitizeErpPayload({ ...priv, id, employeeId: id, updatedAt: now, updatedByUid: actor }),
+    { merge: true }
+  );
+  batch.set(
+    doc(db, HR_COLLECTION, id),
+    sanitizeErpPayload({ ...hr, id, employeeId: id, updatedAt: now, updatedByUid: actor }),
+    { merge: true }
+  );
+  await batch.commit();
 }
 
-export async function writeLinkedProfile(
+export async function linkLabourAccount(
+  employeeId: string,
   profileId: string,
-  priv: EmployeePrivate | null,
-  hr: EmployeeHr | null
+  personal: EmployeePrivate | null,
+  book: EmployeeHr | null
 ): Promise<void> {
   const actor = uidOrThrow();
   const now = new Date().toISOString();
-  if (priv) {
-    const privateDoc = sanitizeErpPayload({ ...priv, profileId, updatedAt: now, updatedByUid: actor });
-    await setDoc(doc(db, PRIVATE_COLLECTION, sanitizeDocId(priv.id)), privateDoc, { merge: true });
+  const id = sanitizeDocId(employeeId);
+  const batch = writeBatch(db);
+  batch.update(doc(db, 'erp_employees', id), { profileId, updatedAt: now });
+  if (personal) {
+    batch.set(
+      doc(db, PRIVATE_COLLECTION, id),
+      sanitizeErpPayload({ ...personal, id, profileId, updatedAt: now, updatedByUid: actor }),
+      { merge: true }
+    );
   }
-  if (hr) {
-    const hrDoc = sanitizeErpPayload({ ...hr, profileId, updatedAt: now, updatedByUid: actor });
-    await setDoc(doc(db, HR_COLLECTION, sanitizeDocId(hr.id)), hrDoc, { merge: true });
+  if (book) {
+    batch.set(
+      doc(db, HR_COLLECTION, id),
+      sanitizeErpPayload({ ...book, id, profileId, updatedAt: now, updatedByUid: actor }),
+      { merge: true }
+    );
   }
-}
-
-export async function savePrivateAndHr(priv: EmployeePrivate, hr: EmployeeHr): Promise<void> {
-  const actor = uidOrThrow();
-  const now = new Date().toISOString();
-  const privateDoc = sanitizeErpPayload({ ...priv, id: sanitizeDocId(priv.id), updatedAt: now, updatedByUid: actor });
-  const hrDoc = sanitizeErpPayload({ ...hr, id: sanitizeDocId(hr.id), updatedAt: now, updatedByUid: actor });
-  await setDoc(doc(db, PRIVATE_COLLECTION, privateDoc.id), privateDoc, { merge: true });
-  await setDoc(doc(db, HR_COLLECTION, hrDoc.id), hrDoc, { merge: true });
+  await batch.commit();
 }
 
 /** Người lao động chỉ ghi các trường được phép. Nhật ký lưu giá trị cũ và mới. */
@@ -102,25 +115,32 @@ export async function saveSelfLabourProfile(input: {
   priv: EmployeePrivate;
   changes: FieldChange[];
 }): Promise<void> {
+  if (input.changes.length === 0) return;
   const actor = uidOrThrow();
   const now = new Date().toISOString();
-  const employeeRef = doc(db, 'erp_employees', sanitizeDocId(input.employeeId));
-  const patch = sanitizeErpPayload({ ...input.employeePatch, updatedAt: now });
-  if (Object.keys(input.employeePatch).length > 0) {
-    await updateDoc(employeeRef, patch);
-  }
-  const privateDoc = sanitizeErpPayload({
-    ...input.priv,
-    id: sanitizeDocId(input.priv.id),
+  const employeeId = sanitizeDocId(input.employeeId);
+  const logId = sanitizeDocId(`ecl-${employeeId}-${Date.now()}`);
+  const batch = writeBatch(db);
+  batch.update(doc(db, 'erp_employees', employeeId), sanitizeErpPayload({
+    ...input.employeePatch,
     updatedAt: now,
-    updatedByUid: actor
-  });
-  await setDoc(doc(db, PRIVATE_COLLECTION, privateDoc.id), privateDoc, { merge: true });
-  if (input.changes.length === 0) return;
-  const logId = sanitizeDocId(`ecl-${input.employeeId}-${Date.now()}`);
-  await setDoc(doc(db, CHANGE_COLLECTION, logId), {
+    selfLogId: logId
+  }));
+  const privateId = sanitizeDocId(input.priv.id);
+  batch.set(
+    doc(db, PRIVATE_COLLECTION, privateId),
+    sanitizeErpPayload({
+      ...input.priv,
+      id: privateId,
+      updatedAt: now,
+      updatedByUid: actor,
+      selfLogId: logId
+    }),
+    { merge: true }
+  );
+  batch.set(doc(db, CHANGE_COLLECTION, logId), {
     id: logId,
-    employeeId: input.employeeId,
+    employeeId,
     profileId: actor,
     entity: input.priv.entity,
     actorUid: actor,
@@ -133,6 +153,7 @@ export async function saveSelfLabourProfile(input: {
     })),
     createdAt: serverTimestamp()
   });
+  await batch.commit();
 }
 
 export async function loadOwnEmployee(): Promise<ERPEmployee | null> {

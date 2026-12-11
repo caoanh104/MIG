@@ -12,7 +12,7 @@ import { canExportEmployeeHr, canReadEmployeeHrData, canWriteEmployeeHrData } fr
 import { employeeStatusClass, employeeStatusLabel } from '../../utils/hrEmployeeProfile';
 import { EmployeeHr, EmployeePrivate, blankHr, blankPrivate, isRecentSelfEdit, isTerminated } from '../../utils/labourBook';
 import { buildLabourBookWorkbook, downloadWorkbook } from '../../utils/labourBookExport';
-import { readHr, readPrivate, savePrivateAndHr, setEmployeeProfileId, sideById, watchLabourSides, writeLinkedProfile } from '../../utils/labourBookStore';
+import { linkLabourAccount, readHr, readPrivate, saveLabourBookBatch, sideById, watchLabourSides } from '../../utils/labourBookStore';
 import { AccountLinkPanel } from './labour/AccountLinkPanel';
 import { ContractExpiryReport } from './labour/ContractExpiryReport';
 import { LabourBookEditor, type LabourDraft } from './labour/LabourBookEditor';
@@ -174,8 +174,7 @@ export const ProjectHRManager: React.FC<ProjectHRManagerProps> = ({
   const saveLabourBook = async (draft: LabourDraft) => {
     setSavingBook(true);
     try {
-      await upsertEmployee(draft.employee);
-      await savePrivateAndHr(draft.priv, draft.hr);
+      await saveLabourBookBatch(draft.employee, draft.priv, draft.hr);
       setBookDraft(null);
       onShowToast(`Đã lưu sổ lao động của ${draft.employee.fullName}.`, 'success');
     } catch (err) {
@@ -213,9 +212,7 @@ export const ProjectHRManager: React.FC<ProjectHRManagerProps> = ({
 
   const linkAccount = async (employee: ERPEmployee, profileId: string, accountName: string) => {
     const [personal, book] = await Promise.all([readPrivate(employee), readHr(employee)]);
-    await writeLinkedProfile(profileId, personal, book);
-    await setEmployeeProfileId(employee.id, profileId);
-    await upsertEmployee({ ...employee, profileId });
+    await linkLabourAccount(employee.id, profileId, personal, book);
     await recordAuditLog({
       moduleCode: '16_NHAN_SU',
       subsystem: '16_NHAN_SU',

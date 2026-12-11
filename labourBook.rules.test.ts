@@ -190,14 +190,41 @@ async function main() {
   await expectAllow('employee reads own private', getDoc(doc(selfDb, 'erp_employee_private', 'emp-mig')));
   await expectAllow('employee reads own hr book', getDoc(doc(selfDb, 'erp_employee_hr', 'emp-mig')));
   await expectDeny('employee cannot read a coworker', getDoc(doc(otherDb, 'erp_employee_private', 'emp-mig')));
-  await expectAllow(
-    'employee updates own personal fields',
+  const selfBatch = (logId: string, employeePatch: Record<string, unknown>, privatePatch: Record<string, unknown>) => {
+    const batch = writeBatch(selfDb);
+    batch.update(doc(selfDb, 'erp_employees', 'emp-mig'), {
+      ...employeePatch,
+      updatedAt: '2026-12-11T01:00:00.000Z',
+      selfLogId: logId
+    });
+    batch.update(doc(selfDb, 'erp_employee_private', 'emp-mig'), {
+      ...privatePatch,
+      updatedAt: '2026-12-11T01:00:00.000Z',
+      updatedByUid: 'worker-1',
+      selfLogId: logId
+    });
+    batch.set(doc(selfDb, 'erp_employee_change_logs', logId), {
+      id: logId,
+      employeeId: 'emp-mig',
+      profileId: 'worker-1',
+      entity: 'MIG',
+      actorUid: 'worker-1',
+      actorName: 'Worker',
+      changes: [{ field: 'phone', label: 'Số điện thoại', oldValue: '', newValue: '0901000009' }],
+      createdAt: serverTimestamp()
+    });
+    return batch.commit();
+  };
+  await expectDeny(
+    'employee cannot update personal fields without a change log',
     updateDoc(doc(selfDb, 'erp_employee_private', 'emp-mig'), {
       currentAddress: 'Da Nang',
       updatedAt: '2026-12-11T01:00:00.000Z',
-      updatedByUid: 'worker-1'
+      updatedByUid: 'worker-1',
+      selfLogId: 'ecl-missing-log'
     })
   );
+  await expectAllow('employee updates own personal fields with the log', selfBatch('ecl-self-private', {}, { currentAddress: 'Da Nang' }));
   await expectDeny(
     'employee cannot change profileId',
     updateDoc(doc(selfDb, 'erp_employee_private', 'emp-mig'), { profileId: 'worker-2', updatedByUid: 'worker-1' })
@@ -210,9 +237,13 @@ async function main() {
     'employee cannot write the hr book',
     updateDoc(doc(selfDb, 'erp_employee_hr', 'emp-mig'), { baseSalary: 99, updatedByUid: 'worker-1' })
   );
+  await expectDeny(
+    'employee cannot update public fields without a change log',
+    updateDoc(doc(selfDb, 'erp_employees', 'emp-mig'), { gender: 'Nam', phone: '0901000009', updatedAt: '2026-12-11T01:00:00.000Z', selfLogId: 'ecl-missing-public' })
+  );
   await expectAllow(
-    'employee updates the five public fields',
-    updateDoc(doc(selfDb, 'erp_employees', 'emp-mig'), { gender: 'Nam', phone: '0901000009', updatedAt: '2026-12-11T01:00:00.000Z' })
+    'employee updates the five public fields with the log',
+    selfBatch('ecl-self-public', { gender: 'Nam', phone: '0901000009' }, {})
   );
   await expectDeny(
     'employee cannot change position',
@@ -242,6 +273,17 @@ async function main() {
     await setDoc(doc(ctx.firestore(), 'erp_employee_private', 'emp-cust'), priv('emp-cust', 'MIG', 'cust-gy', 'hr-mig'));
     await setDoc(doc(ctx.firestore(), 'erp_employee_hr', 'emp-cust'), hr('emp-cust', 'MIG', 'cust-gy', 'hr-mig'));
   });
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await updateDoc(doc(ctx.firestore(), 'erp_employee_private', 'emp-mig'), { profileId: 'worker-2' });
+  });
+  await expectDeny(
+    'forged profileId on the private record does not grant access',
+    getDoc(doc(otherDb, 'erp_employee_private', 'emp-mig'))
+  );
+  await expectAllow(
+    'owner still reads private data from the employee link',
+    getDoc(doc(selfDb, 'erp_employee_private', 'emp-mig'))
+  );
   await expectDeny('customer portal account cannot read private labour data', getDoc(doc(customerDb, 'erp_employee_private', 'emp-cust')));
   await expectDeny('customer portal account cannot read salary data', getDoc(doc(customerDb, 'erp_employee_hr', 'emp-cust')));
   await expectAllow('HR can set profileId inside their entity', updateDoc(doc(hrDb, 'erp_employees', 'emp-mig'), { profileId: 'worker-2' }));
@@ -279,10 +321,22 @@ async function main() {
   await testEnv.withSecurityRulesDisabled(async (ctx) => {
     await setDoc(doc(ctx.firestore(), 'erp_employees', 'emp-self'), employee('emp-self', 'MIG', 'worker-1'));
   });
-  await expectAllow(
-    'employee creates private for the linked profile',
-    setDoc(doc(selfDb, 'erp_employee_private', 'emp-self'), priv('emp-self', 'MIG', 'worker-1', 'worker-1'))
-  );
+  await expectAllow('employee creates private for the linked profile', (async () => {
+    const batch = writeBatch(selfDb);
+    const logId = 'ecl-self-create';
+    batch.set(doc(selfDb, 'erp_employee_private', 'emp-self'), { ...priv('emp-self', 'MIG', 'worker-1', 'worker-1'), selfLogId: logId });
+    batch.set(doc(selfDb, 'erp_employee_change_logs', logId), {
+      id: logId,
+      employeeId: 'emp-self',
+      profileId: 'worker-1',
+      entity: 'MIG',
+      actorUid: 'worker-1',
+      actorName: 'Worker',
+      changes: [{ field: 'currentAddress', label: 'Chỗ ở hiện nay', oldValue: '', newValue: 'Ha Noi' }],
+      createdAt: serverTimestamp()
+    });
+    await batch.commit();
+  })());
   await expectAllow(
     'employee writes a self-edit log with old and new values',
     setDoc(doc(selfDb, 'erp_employee_change_logs', 'ecl-1'), {

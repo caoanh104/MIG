@@ -2501,11 +2501,45 @@ service cloud.firestore {
         (broadProfile(a) || resource.data.entity == a.get('entity', 'MIG')));
     }
 
-    function selfDoc(data) {
+    // Only called after profileId already matches, so denied payroll checks never reach it.
+    function staffSelf() {
       let path = /databases/$(database)/documents/erp_users/$(request.auth.uid);
-      let hit = claimLive() && data.get('profileId', '') == request.auth.uid && exists(path);
+      let hit = claimLive() && exists(path);
       let prof = hit ? get(path).data : {};
       return hit && prof.get('accountKind', '') != 'CUSTOMER' && prof.get('role', '') != '';
+    }
+
+    function selfDoc(data) {
+      return data.get('profileId', '') == request.auth.uid && staffSelf();
+    }
+
+    function ownedByCaller(docId) {
+      let path = /databases/$(database)/documents/erp_employees/$(docId);
+      let hit = exists(path);
+      return hit && get(path).data.get('profileId', '') == request.auth.uid && staffSelf();
+    }
+
+    function loggedDoc(docId, logId) {
+      let path = /databases/$(database)/documents/erp_employee_change_logs/$(logId);
+      let ok = existsAfter(path);
+      let log = ok ? getAfter(path).data : {};
+      return ok && log.get('employeeId', '') == docId && log.get('actorUid', '') == request.auth.uid &&
+        log.get('profileId', '') == request.auth.uid;
+    }
+
+    function selfEditLogged(docId) {
+      let logId = incoming().get('selfLogId', '');
+      return logId is string && logId.size() > 8 && logId.size() <= 128 && loggedDoc(docId, logId);
+    }
+
+    // Field checks stay inside this helper. A denied salary update never calls it,
+    // so those expressions do not count toward the 1000-expression cap.
+    function selfEmployeeShape(docId) {
+      let phoneChanged = 'phone' in incoming().diff(existing()).affectedKeys();
+      return genderOk() && strOk('nationality', 64) && strOk('qualification', 300) &&
+        strOk('skillLevel', 64) &&
+        (!phoneChanged || (incoming().phone is string && incoming().phone.size() <= 32)) &&
+        selfEditLogged(docId);
     }
 
     function strOk(f, n) {
@@ -2566,20 +2600,21 @@ service cloud.firestore {
     function privateShape() {
       return incoming().keys().hasOnly(['id', 'employeeId', 'profileId', 'entity', 'dateOfBirth',
           'permanentAddress', 'currentAddress', 'cccdNo', 'cccdIssueDate', 'cccdIssuePlace',
-          'taxCode', 'taxRegDate', 'taxRegPlace', 'updatedAt', 'updatedByUid']) &&
+          'taxCode', 'taxRegDate', 'taxRegPlace', 'updatedAt', 'updatedByUid', 'selfLogId']) &&
         incoming().get('employeeId', '') == incoming().id &&
         dateOk('dateOfBirth') && dateOk('cccdIssueDate') && dateOk('taxRegDate') &&
         digitsOk('cccdNo', 9, 12) && digitsOk('taxCode', 10, 14) &&
         strOk('permanentAddress', 500) && strOk('currentAddress', 500) &&
         strOk('cccdIssuePlace', 200) && strOk('taxRegPlace', 200) &&
         strOk('profileId', 128) && strOk('employeeId', 128) && strOk('entity', 16) &&
+        strOk('selfLogId', 128) &&
         incoming().get('updatedByUid', '') == request.auth.uid;
     }
 
     function privateSelfTouch() {
       return incoming().diff(existing()).affectedKeys().hasOnly(['dateOfBirth', 'permanentAddress',
           'currentAddress', 'cccdNo', 'cccdIssueDate', 'cccdIssuePlace', 'taxCode', 'taxRegDate',
-          'taxRegPlace', 'updatedAt', 'updatedByUid']) &&
+          'taxRegPlace', 'updatedAt', 'updatedByUid', 'selfLogId']) &&
         incoming().get('profileId', '') == existing().get('profileId', '') &&
         incoming().get('employeeId', '') == existing().get('employeeId', '') &&
         incoming().get('entity', '') == existing().get('entity', '');
@@ -2653,10 +2688,13 @@ service cloud.firestore {
     }
 
     // Collection: erp_employees
+    // Extra checks sit behind a false access result so a denied payroll read does not
+    // also evaluate the self-service helpers (1000-expression cap).
     match /erp_employees/{docId} {
       allow get: if employeeAccessAllowed(resource == null ? {} : resource.data, resource != null, false) ||
-        (resource != null && selfDoc(resource.data));
-      allow list: if employeeListAllowed() || selfDoc(resource.data);
+        (resource != null && resource.data.get('profileId', '') == request.auth.uid && staffSelf());
+      allow list: if employeeListAllowed() ||
+        (resource.data.profileId == request.auth.uid && staffSelf());
       allow create: if employeeAccessAllowed(incoming(), true, false) && hasValidId(docId) &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('fullName', 200) &&
@@ -2667,35 +2705,35 @@ service cloud.firestore {
         isValidBoundedString('fullName', 200) &&
         isValidNonNegNumber('baseSalary') &&
         profileUntouched();
-      allow update: if hrUidCanLink() && hasValidId(docId) && idUnchanged() &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['profileId', 'updatedAt']) &&
-        strOk('profileId', 128);
-      allow update: if selfDoc(existing()) && hasValidId(docId) && idUnchanged() &&
+      allow update: if existing().get('profileId', '') == request.auth.uid &&
         incoming().diff(existing()).affectedKeys().hasOnly(
-          ['gender', 'nationality', 'phone', 'qualification', 'skillLevel', 'updatedAt']) &&
-        genderOk() && strOk('nationality', 64) && strOk('qualification', 300) && strOk('skillLevel', 64) &&
-        (!('phone' in incoming().diff(existing()).affectedKeys()) ||
-          (incoming().phone is string && incoming().phone.size() <= 32));
+          ['gender', 'nationality', 'phone', 'qualification', 'skillLevel', 'updatedAt', 'selfLogId']) &&
+        selfEmployeeShape(docId);
+      allow update: if incoming().diff(existing()).affectedKeys().hasOnly(['profileId', 'updatedAt']) &&
+        hrUidCanLink();
       allow delete: if isAdmin();
     }
 
     match /erp_employee_private/{docId} {
-      allow get: if (resource != null && (labourReader(resource.data, true) || selfDoc(resource.data))) ||
-        (resource == null && (labourReader({}, false) || selfOwnsEmp(docId)));
-      allow list: if labourList() || selfDoc(resource.data);
-      allow create: if hasValidId(docId) && privateShape() &&
-        (selfPrivateCreate(docId) ||
-          (incoming().get('profileId', '') != request.auth.uid && labourWriter(incoming(), true)));
+      allow get: if ownedByCaller(docId) ||
+        (resource == null ? labourReader({}, false) : labourReader(resource.data, true));
+      allow list: if labourList();
+      allow create: if hasValidId(docId) && privateShape() && (
+        (selfPrivateCreate(docId) && selfEditLogged(docId)) ||
+        (incoming().get('profileId', '') != request.auth.uid && labourWriter(incoming(), true))
+      );
       allow update: if hasValidId(docId) && idUnchanged() && privateShape() &&
-        incoming().get('entity', '') == existing().get('entity', '') &&
-        ((selfDoc(existing()) && privateSelfTouch()) || labourWriter(existing(), true));
+        incoming().get('entity', '') == existing().get('entity', '') && (
+          (ownedByCaller(docId) && privateSelfTouch() && selfEditLogged(docId)) ||
+          labourWriter(existing(), true)
+        );
       allow delete: if isAdmin();
     }
 
     match /erp_employee_hr/{docId} {
-      allow get: if (resource != null && (labourReader(resource.data, true) || selfDoc(resource.data))) ||
-        (resource == null && (labourReader({}, false) || selfOwnsEmp(docId)));
-      allow list: if labourList() || selfDoc(resource.data);
+      allow get: if ownedByCaller(docId) ||
+        (resource == null ? labourReader({}, false) : labourReader(resource.data, true));
+      allow list: if labourList();
       allow create: if hasValidId(docId) && hrShape() && labourWriter(incoming(), true);
       allow update: if hasValidId(docId) && idUnchanged() && hrShape() && labourWriter(existing(), true) &&
         incoming().get('entity', '') == existing().get('entity', '');

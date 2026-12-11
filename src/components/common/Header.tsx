@@ -50,6 +50,7 @@ export const Header: React.FC<HeaderProps> = ({
   const staffSession = !!currentUser && currentUser.accountKind !== 'CUSTOMER';
 
   return (
+    <>
     <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-xl text-slate-900 border-b border-blue-100 shadow-[0_8px_30px_rgb(37,99,235,0.08)] relative">
       {/* Top Luminous Accent Line */}
       <div className="h-1 w-full bg-gradient-to-r from-blue-600 via-cyan-400 to-indigo-600" />
@@ -201,9 +202,10 @@ export const Header: React.FC<HeaderProps> = ({
           )}
         </div>
       </div>
-      {staffSession && <MyLabourProfile open={profileOpen} onClose={() => setProfileOpen(false)} />}
-      {staffSession && <LabourReviewDialog open={reviewOpen} onClose={() => setReviewOpen(false)} />}
     </header>
+    {staffSession && <MyLabourProfile open={profileOpen} onClose={() => setProfileOpen(false)} />}
+    {staffSession && <LabourReviewDialog open={reviewOpen} onClose={() => setReviewOpen(false)} />}
+    </>
   );
 };
 
