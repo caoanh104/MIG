@@ -68,14 +68,14 @@ export const LabourBookEditor: React.FC<{
       cccdNo: priv.cccdNo.replace(/\D/g, ''),
       taxCode: priv.taxCode.replace(/\D/g, ''),
       entity: employee.entity,
-      profileId: employee.profileId || priv.profileId,
+      profileId: employee.profileId ?? '',
       employeeId: employee.id,
       id: employee.id
     };
     const nextHr = {
       ...hr,
       entity: employee.entity,
-      profileId: employee.profileId || hr.profileId,
+      profileId: employee.profileId ?? '',
       employeeId: employee.id,
       id: employee.id,
       annexes: hr.annexes.filter((row) => row.no || row.signDate || row.content).slice(0, 30),
