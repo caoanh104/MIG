@@ -234,6 +234,16 @@ async function main() {
     'HR cannot link a customer portal account',
     updateDoc(doc(hrDb, 'erp_employees', 'emp-mig'), { profileId: 'cust-gy' })
   );
+  await expectDeny(
+    'HR cannot move a private record to another entity',
+    updateDoc(doc(hrDb, 'erp_employee_private', 'emp-mig'), { entity: 'MVN', updatedByUid: 'hr-mig' })
+  );
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), 'erp_employee_private', 'emp-cust'), priv('emp-cust', 'MIG', 'cust-gy', 'hr-mig'));
+    await setDoc(doc(ctx.firestore(), 'erp_employee_hr', 'emp-cust'), hr('emp-cust', 'MIG', 'cust-gy', 'hr-mig'));
+  });
+  await expectDeny('customer portal account cannot read private labour data', getDoc(doc(customerDb, 'erp_employee_private', 'emp-cust')));
+  await expectDeny('customer portal account cannot read salary data', getDoc(doc(customerDb, 'erp_employee_hr', 'emp-cust')));
   await expectAllow('HR can set profileId inside their entity', updateDoc(doc(hrDb, 'erp_employees', 'emp-mig'), { profileId: 'worker-2' }));
   await expectAllow(
     'supreme admin can link across entities',

@@ -2502,7 +2502,10 @@ service cloud.firestore {
     }
 
     function selfDoc(data) {
-      return claimLive() && data.get('profileId', '') == request.auth.uid;
+      let path = /databases/$(database)/documents/erp_users/$(request.auth.uid);
+      let hit = claimLive() && data.get('profileId', '') == request.auth.uid && exists(path);
+      let prof = hit ? get(path).data : {};
+      return hit && prof.get('accountKind', '') != 'CUSTOMER' && prof.get('role', '') != '';
     }
 
     function strOk(f, n) {
@@ -2651,7 +2654,7 @@ service cloud.firestore {
     match /erp_employees/{docId} {
       allow get: if employeeAccessAllowed(resource == null ? {} : resource.data, resource != null, false) ||
         (resource != null && selfDoc(resource.data));
-      allow list: if employeeListAllowed() || (claimLive() && resource.data.profileId == request.auth.uid);
+      allow list: if employeeListAllowed() || selfDoc(resource.data);
       allow create: if employeeAccessAllowed(incoming(), true, false) && hasValidId(docId) &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('fullName', 200) &&
@@ -2677,11 +2680,12 @@ service cloud.firestore {
     match /erp_employee_private/{docId} {
       allow get: if (resource != null && (labourReader(resource.data, true) || selfDoc(resource.data))) ||
         (resource == null && (labourReader({}, false) || selfOwnsEmp(docId)));
-      allow list: if labourList() || (claimLive() && resource.data.profileId == request.auth.uid);
+      allow list: if labourList() || selfDoc(resource.data);
       allow create: if hasValidId(docId) && privateShape() &&
         (selfPrivateCreate(docId) ||
           (incoming().get('profileId', '') != request.auth.uid && labourWriter(incoming(), true)));
       allow update: if hasValidId(docId) && idUnchanged() && privateShape() &&
+        incoming().get('entity', '') == existing().get('entity', '') &&
         ((selfDoc(existing()) && privateSelfTouch()) || labourWriter(existing(), true));
       allow delete: if isAdmin();
     }
@@ -2689,7 +2693,7 @@ service cloud.firestore {
     match /erp_employee_hr/{docId} {
       allow get: if (resource != null && (labourReader(resource.data, true) || selfDoc(resource.data))) ||
         (resource == null && (labourReader({}, false) || selfOwnsEmp(docId)));
-      allow list: if labourList() || (claimLive() && resource.data.profileId == request.auth.uid);
+      allow list: if labourList() || selfDoc(resource.data);
       allow create: if hasValidId(docId) && hrShape() && labourWriter(incoming(), true);
       allow update: if hasValidId(docId) && idUnchanged() && hrShape() && labourWriter(existing(), true) &&
         incoming().get('entity', '') == existing().get('entity', '');
@@ -2699,7 +2703,7 @@ service cloud.firestore {
     // Self-edit history. Old and new values stay out of erp_audit_logs (board can read that log).
     match /erp_employee_change_logs/{docId} {
       allow get: if resource != null && (labourReader(resource.data, true) || selfDoc(resource.data));
-      allow list: if labourList() || (claimLive() && resource.data.profileId == request.auth.uid);
+      allow list: if labourList() || selfDoc(resource.data);
       allow create: if claimLive() && hasValidId(docId) && selfLogEntityOk() && changesOk() &&
         incoming().actorUid == request.auth.uid &&
         incoming().profileId == request.auth.uid &&
