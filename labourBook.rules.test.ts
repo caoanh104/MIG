@@ -132,6 +132,12 @@ async function main() {
   const otherDb = testEnv.authenticatedContext('worker-2', { email: 'other@mig.test', email_verified: true }).firestore();
   const lockedDb = testEnv.authenticatedContext('hr-locked', { email: 'locked@mig.test', email_verified: true }).firestore();
   const customerDb = testEnv.authenticatedContext('cust-gy', { email: 'cust@mig.test', email_verified: true }).firestore();
+  const foreignDb = testEnv.authenticatedContext('foreign-app', {
+    email: 'foreign@other.test',
+    email_verified: true,
+    admin: true,
+    role: 'SUPREME_ADMIN'
+  }).firestore();
   const guest = testEnv.unauthenticatedContext().firestore();
   const mailHr = testEnv.authenticatedContext('auth-hr-mail', { email: 'hr.mail@mig.test', email_verified: true }).firestore();
 
@@ -141,6 +147,7 @@ async function main() {
     await setDoc(doc(db, 'erp_users', 'fin-mig'), user('fin-mig', 'fin@mig.test', 'PHONG_TAI_CHINH_KE_TOAN'));
     await setDoc(doc(db, 'erp_users', 'board-mig'), user('board-mig', 'board@mig.test', 'BAN_TONG_GIAM_DOC', 'DEPT_HEAD'));
     await setDoc(doc(db, 'erp_users', 'sales-mig'), user('sales-mig', 'sales@mig.test', 'PHONG_KINH_DOANH'));
+    await setDoc(doc(db, 'admins', 'sales-mig'), { id: 'sales-mig' });
     await setDoc(doc(db, 'erp_users', 'boss-gy'), user('boss-gy', 'boss@mig.test', 'BAN_TONG_GIAM_DOC', 'SUPREME_ADMIN', 'ALL'));
     await setDoc(doc(db, 'erp_users', 'worker-1'), user('worker-1', 'worker@mig.test', 'KHOI_SAN_XUAT_MES'));
     await setDoc(doc(db, 'erp_users', 'worker-2'), user('worker-2', 'other@mig.test', 'KHOI_SAN_XUAT_MES'));
@@ -183,6 +190,11 @@ async function main() {
   await expectDeny('board cannot read private', getDoc(doc(boardDb, 'erp_employee_private', 'emp-mig')));
   await expectDeny('board cannot read hr book', getDoc(doc(boardDb, 'erp_employee_hr', 'emp-mig')));
   await expectDeny('sales cannot read private', getDoc(doc(salesDb, 'erp_employee_private', 'emp-mig')));
+  await expectDeny('legacy admins row cannot read private labour data', getDoc(doc(salesDb, 'erp_employee_private', 'emp-mig')));
+  await expectDeny('foreign admin token cannot read private', getDoc(doc(foreignDb, 'erp_employee_private', 'emp-mig')));
+  await expectDeny('foreign admin token cannot read salary', getDoc(doc(foreignDb, 'erp_employee_hr', 'emp-mig')));
+  await expectDeny('foreign admin token cannot write private', setDoc(doc(foreignDb, 'erp_employee_private', 'emp-foreign'), priv('emp-foreign', 'MIG', '', 'foreign-app')));
+  await expectDeny('foreign admin token cannot delete private', deleteDoc(doc(foreignDb, 'erp_employee_private', 'emp-mig')));
   await expectDeny('sales cannot read hr book', getDoc(doc(salesDb, 'erp_employee_hr', 'emp-mig')));
   await expectDeny('customer cannot read private', getDoc(doc(customerDb, 'erp_employee_private', 'emp-mig')));
   await expectDeny('guest cannot read private', getDoc(doc(guest, 'erp_employee_private', 'emp-mig')));

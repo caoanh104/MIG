@@ -2482,20 +2482,22 @@ service cloud.firestore {
       return actorActive(a) && actorDept(a) == 'PHONG_TAI_CHINH_KE_TOAN';
     }
 
+    // Canonical MIG supreme admin only. A shared-project admin token or a legacy
+    // admins/{uid} row is not enough to read CCCD, tax, salary, or contracts.
     function labourReader(data, checkEntity) {
-      let admin = isAdmin();
+      let admin = subsystemCanonicalAdmin();
       let a = admin ? {} : employeeLiveActor();
       return admin || ((hrDeptActor(a) || financeDeptActor(a)) && (!checkEntity || profileSees(a, data)));
     }
 
     function labourWriter(data, checkEntity) {
-      let admin = isAdmin();
+      let admin = subsystemCanonicalAdmin();
       let a = admin ? {} : employeeLiveActor();
       return admin || (hrDeptActor(a) && (!checkEntity || profileSees(a, data)));
     }
 
     function labourList() {
-      let admin = isAdmin();
+      let admin = subsystemCanonicalAdmin();
       let a = admin ? {} : employeeLiveActor();
       return admin || ((hrDeptActor(a) || financeDeptActor(a)) &&
         (broadProfile(a) || resource.data.entity == a.get('entity', 'MIG')));
@@ -2731,7 +2733,7 @@ service cloud.firestore {
           (ownedByCaller(docId) && privateSelfTouch() && selfEditLogged(docId)) ||
           labourWriter(existing(), true)
         );
-      allow delete: if isAdmin();
+      allow delete: if subsystemCanonicalAdmin();
     }
 
     match /erp_employee_hr/{docId} {
@@ -2741,7 +2743,7 @@ service cloud.firestore {
       allow create: if hasValidId(docId) && hrShape() && labourWriter(incoming(), true);
       allow update: if hasValidId(docId) && idUnchanged() && hrShape() && labourWriter(existing(), true) &&
         incoming().get('entity', '') == existing().get('entity', '');
-      allow delete: if isAdmin();
+      allow delete: if subsystemCanonicalAdmin();
     }
 
     // Self-edit history. Old and new values stay out of erp_audit_logs (board can read that log).
