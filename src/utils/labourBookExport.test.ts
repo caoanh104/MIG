@@ -1,0 +1,48 @@
+import assert from 'node:assert/strict';
+import type { ERPEmployee } from '../types/erp';
+import { EXPIRY_EXPORT_COLUMNS, assessContract, blankHr, labourBookColumnTitles, summarizeAssessments } from './labourBook';
+import { buildExpiryWorkbook, buildLabourBookWorkbook, workbookToBuffer } from './labourBookExport';
+
+const employee: ERPEmployee = {
+  id: 'emp-1',
+  code: 'MIG-HR-1',
+  fullName: 'Nguyễn Văn An',
+  degree: 'Kỹ sư',
+  position: 'Kỹ sư',
+  department: 'Sản xuất',
+  entity: 'MIG',
+  phone: '0901000001',
+  email: 'an@example.test',
+  joinDate: '01/01/2024',
+  skills: [],
+  status: 'ACTIVE',
+  updatedAt: '2026-12-01T00:00:00.000Z'
+};
+
+const book = await buildLabourBookWorkbook([{ employee, priv: null, hr: blankHr(employee, 'hr') }]);
+const buffer = await workbookToBuffer(book);
+const ExcelJS = await import('exceljs');
+const Factory = ExcelJS.Workbook || ExcelJS.default.Workbook;
+const read = new Factory();
+await read.xlsx.load(buffer);
+const sheet = read.worksheets[0];
+assert.equal(sheet.getCell('A1').value, 'SỔ QUẢN LÝ LAO ĐỘNG');
+const titles = labourBookColumnTitles();
+titles.forEach((title, index) => {
+  assert.equal(sheet.getRow(3).getCell(index + 1).value, title);
+});
+assert.equal(sheet.getRow(4).getCell(1).value, 1);
+assert.equal(sheet.getRow(4).getCell(2).value, 'Nguyễn Văn An');
+
+const row = assessContract(employee, blankHr(employee, 'hr'), '2026-12-11');
+const expiry = await buildExpiryWorkbook([row], summarizeAssessments([row]), 'Pháp nhân: MIG', '2026-12-11');
+const expiryBuffer = await workbookToBuffer(expiry);
+const expiryBook = new Factory();
+await expiryBook.xlsx.load(expiryBuffer);
+const expirySheet = expiryBook.worksheets[0];
+assert.equal(expirySheet.getCell('A1').value, 'Nhân viên hết hạn hợp đồng');
+EXPIRY_EXPORT_COLUMNS.forEach((title, index) => {
+  assert.equal(expirySheet.getRow(8).getCell(index + 1).value, title);
+});
+
+console.log('labourBookExport.test: OK');

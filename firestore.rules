@@ -2473,19 +2473,195 @@ service cloud.firestore {
         (!updating || incoming().get('entity', 'MIG') == existing().get('entity', 'MIG')));
     }
 
+    // GY-0005. Doc B/C: HR + supreme admin write; finance reads only; the employee reads own.
+    function hrDeptActor(a) {
+      return actorActive(a) && actorDept(a) == 'PHONG_HANH_CHINH_NHAN_SU';
+    }
+
+    function financeDeptActor(a) {
+      return actorActive(a) && actorDept(a) == 'PHONG_TAI_CHINH_KE_TOAN';
+    }
+
+    function labourReader(data, checkEntity) {
+      let admin = isAdmin();
+      let a = admin ? {} : employeeLiveActor();
+      return admin || ((hrDeptActor(a) || financeDeptActor(a)) && (!checkEntity || profileSees(a, data)));
+    }
+
+    function labourWriter(data, checkEntity) {
+      let admin = isAdmin();
+      let a = admin ? {} : employeeLiveActor();
+      return admin || (hrDeptActor(a) && (!checkEntity || profileSees(a, data)));
+    }
+
+    function labourList() {
+      let admin = isAdmin();
+      let a = admin ? {} : employeeLiveActor();
+      return admin || ((hrDeptActor(a) || financeDeptActor(a)) &&
+        (broadProfile(a) || resource.data.entity == a.get('entity', 'MIG')));
+    }
+
+    function selfDoc(data) {
+      return claimLive() && data.get('profileId', '') == request.auth.uid;
+    }
+
+    function strOk(f, n) {
+      return !(f in incoming()) || (incoming()[f] is string && incoming()[f].size() <= n);
+    }
+
+    function dateOk(f) {
+      return !(f in incoming()) || (incoming()[f] is string &&
+        (incoming()[f] == '' || incoming()[f].matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')));
+    }
+
+    function monthOk(f) {
+      return !(f in incoming()) || (incoming()[f] is string &&
+        (incoming()[f] == '' || incoming()[f].matches('^[0-9]{4}-[0-9]{2}$')));
+    }
+
+    function digitsOk(f, lo, hi) {
+      return !(f in incoming()) || (incoming()[f] is string && (incoming()[f] == '' ||
+        (incoming()[f].matches('^[0-9]+$') && incoming()[f].size() >= lo && incoming()[f].size() <= hi)));
+    }
+
+    function genderOk() {
+      return !('gender' in incoming()) || incoming().gender in ['Nam', 'Nữ', 'Khác', ''];
+    }
+
+    function listOk(f) {
+      return !(f in incoming()) || (incoming()[f] is list && incoming()[f].size() <= 30);
+    }
+
+    // Nested maps stay shallow here: the 1000-expression cap cannot also check every child string.
+    function mapOk(f, n) {
+      return !(f in incoming()) || (incoming()[f] is map && incoming()[f].size() <= n);
+    }
+
+    function profileUntouched() {
+      return incoming().get('profileId', '') == existing().get('profileId', '');
+    }
+
+    // Uid profile only. Email-linked actors use the normal employee rule and cannot retarget profileId.
+    function hrUidCanLink() {
+      let path = /databases/$(database)/documents/erp_users/$(request.auth.uid);
+      let hit = isSignedIn() && emailIsVerified() && exists(path);
+      let data = hit ? get(path).data : {};
+      return hit && profileIsActive(data) && data.get('accountKind', '') != 'CUSTOMER' &&
+        (data.get('departmentCode', '') == 'PHONG_HANH_CHINH_NHAN_SU' || data.get('role', '') == 'SUPREME_ADMIN');
+    }
+
+    function privateShape() {
+      return incoming().keys().hasOnly(['id', 'employeeId', 'profileId', 'entity', 'dateOfBirth',
+          'permanentAddress', 'currentAddress', 'cccdNo', 'cccdIssueDate', 'cccdIssuePlace',
+          'taxCode', 'taxRegDate', 'taxRegPlace', 'updatedAt', 'updatedByUid']) &&
+        incoming().get('employeeId', '') == incoming().id &&
+        dateOk('dateOfBirth') && dateOk('cccdIssueDate') && dateOk('taxRegDate') &&
+        digitsOk('cccdNo', 9, 12) && digitsOk('taxCode', 10, 14) &&
+        strOk('permanentAddress', 500) && strOk('currentAddress', 500) &&
+        strOk('cccdIssuePlace', 200) && strOk('taxRegPlace', 200) &&
+        strOk('profileId', 128) && strOk('employeeId', 128) && strOk('entity', 16) &&
+        incoming().get('updatedByUid', '') == request.auth.uid;
+    }
+
+    function privateSelfTouch() {
+      return incoming().diff(existing()).affectedKeys().hasOnly(['dateOfBirth', 'permanentAddress',
+          'currentAddress', 'cccdNo', 'cccdIssueDate', 'cccdIssuePlace', 'taxCode', 'taxRegDate',
+          'taxRegPlace', 'updatedAt', 'updatedByUid']) &&
+        incoming().get('profileId', '') == existing().get('profileId', '') &&
+        incoming().get('employeeId', '') == existing().get('employeeId', '') &&
+        incoming().get('entity', '') == existing().get('entity', '');
+    }
+
+    function selfPrivateCreate(docId) {
+      let ready = claimLive() && incoming().get('profileId', '') == request.auth.uid;
+      let path = /databases/$(database)/documents/erp_employees/$(docId);
+      let hit = ready && exists(path);
+      let emp = hit ? get(path).data : {};
+      return hit && emp.get('profileId', '') == request.auth.uid &&
+        incoming().get('employeeId', '') == docId &&
+        incoming().get('entity', '') == emp.get('entity', '');
+    }
+
+    function selfOwnsEmp(docId) {
+      let path = /databases/$(database)/documents/erp_employees/$(docId);
+      let hit = claimLive() && exists(path);
+      return hit && get(path).data.get('profileId', '') == request.auth.uid;
+    }
+
+    function hrShape() {
+      return incoming().keys().hasOnly(['id', 'employeeId', 'profileId', 'entity', 'serviceContract',
+          'probation', 'contract1', 'contract2', 'annexes', 'baseSalary', 'insuranceSalary',
+          'insuranceCode', 'insuranceFee', 'insuranceStartMonth', 'raises', 'termination',
+          'updatedAt', 'updatedByUid']) &&
+        incoming().get('employeeId', '') == incoming().id &&
+        mapOk('serviceContract', 3) && mapOk('probation', 3) && mapOk('contract1', 4) && mapOk('contract2', 4) &&
+        mapOk('termination', 2) && listOk('annexes') && listOk('raises') && monthOk('insuranceStartMonth') &&
+        isValidNonNegNumber('baseSalary') && isValidNonNegNumber('insuranceSalary') &&
+        isValidNonNegNumber('insuranceFee') && strOk('insuranceCode', 32) &&
+        incoming().get('updatedByUid', '') == request.auth.uid;
+    }
+
     // Collection: erp_employees
     match /erp_employees/{docId} {
-      allow get: if employeeAccessAllowed(resource == null ? {} : resource.data, resource != null, false);
-      allow list: if employeeListAllowed();
+      allow get: if employeeAccessAllowed(resource == null ? {} : resource.data, resource != null, false) ||
+        (resource != null && selfDoc(resource.data));
+      allow list: if employeeListAllowed() || (claimLive() && resource.data.profileId == request.auth.uid);
       allow create: if employeeAccessAllowed(incoming(), true, false) && hasValidId(docId) &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('fullName', 200) &&
-        isValidNonNegNumber('baseSalary');
+        isValidNonNegNumber('baseSalary') &&
+        incoming().get('profileId', '') == '';
       allow update: if employeeAccessAllowed(existing(), true, true) && hasValidId(docId) && idUnchanged() &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('fullName', 200) &&
-        isValidNonNegNumber('baseSalary');
+        isValidNonNegNumber('baseSalary') &&
+        profileUntouched();
+      allow update: if hrUidCanLink() && hasValidId(docId) && idUnchanged() &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['profileId', 'updatedAt']) &&
+        strOk('profileId', 128);
+      allow update: if selfDoc(existing()) && hasValidId(docId) && idUnchanged() &&
+        incoming().diff(existing()).affectedKeys().hasOnly(
+          ['gender', 'nationality', 'phone', 'qualification', 'skillLevel', 'updatedAt']) &&
+        genderOk() && strOk('nationality', 64) && strOk('qualification', 300) && strOk('skillLevel', 64) &&
+        (!('phone' in incoming().diff(existing()).affectedKeys()) ||
+          (incoming().phone is string && incoming().phone.size() <= 32));
       allow delete: if isAdmin();
+    }
+
+    match /erp_employee_private/{docId} {
+      allow get: if (resource != null && (labourReader(resource.data, true) || selfDoc(resource.data))) ||
+        (resource == null && (labourReader({}, false) || selfOwnsEmp(docId)));
+      allow list: if labourList() || (claimLive() && resource.data.profileId == request.auth.uid);
+      allow create: if hasValidId(docId) && privateShape() &&
+        (selfPrivateCreate(docId) ||
+          (incoming().get('profileId', '') != request.auth.uid && labourWriter(incoming(), true)));
+      allow update: if hasValidId(docId) && idUnchanged() && privateShape() &&
+        ((selfDoc(existing()) && privateSelfTouch()) || labourWriter(existing(), true));
+      allow delete: if isAdmin();
+    }
+
+    match /erp_employee_hr/{docId} {
+      allow get: if (resource != null && (labourReader(resource.data, true) || selfDoc(resource.data))) ||
+        (resource == null && (labourReader({}, false) || selfOwnsEmp(docId)));
+      allow list: if labourList() || (claimLive() && resource.data.profileId == request.auth.uid);
+      allow create: if hasValidId(docId) && hrShape() && labourWriter(incoming(), true);
+      allow update: if hasValidId(docId) && idUnchanged() && hrShape() && labourWriter(existing(), true) &&
+        incoming().get('entity', '') == existing().get('entity', '');
+      allow delete: if isAdmin();
+    }
+
+    // Self-edit history. Old and new values stay out of erp_audit_logs (board can read that log).
+    match /erp_employee_change_logs/{docId} {
+      allow get: if resource != null && (labourReader(resource.data, true) || selfDoc(resource.data));
+      allow list: if labourList() || (claimLive() && resource.data.profileId == request.auth.uid);
+      allow create: if claimLive() && hasValidId(docId) && selfOwnsEmp(incoming().employeeId) &&
+        incoming().actorUid == request.auth.uid &&
+        incoming().profileId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().keys().hasOnly(['id', 'employeeId', 'profileId', 'entity', 'actorUid', 'actorName', 'changes', 'createdAt']) &&
+        incoming().changes is list && incoming().changes.size() > 0 && incoming().changes.size() <= 20 &&
+        strOk('actorName', 200) && strOk('employeeId', 128) && strOk('entity', 16) && strOk('profileId', 128);
+      allow update, delete: if false;
     }
 
     // Collection: erp_projects

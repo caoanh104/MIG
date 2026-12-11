@@ -11,6 +11,8 @@ import { COMPANY_CONFIG, numberToVietnameseWords } from '../../config/company';
 import { buildApprovalRequest } from '../../utils/approvals';
 import { isBookedExpense, isConfirmedReceipt, isPendingAccountingReceipt } from '../../utils/financeReceipt';
 import { canPrepareFinance, recordEntityFor } from '../../utils/dutyRoles';
+import { canReadEmployeeHrData } from '../../utils/hrAccess';
+import { LabourReviewDialog } from './labour/LabourReviewDialog';
 import { viLabel } from '../../lib/viLabels';
 import {
   DollarSign,
@@ -35,6 +37,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
   const { contracts, payments, expenses, addPayment, addExpense, canConfirmAccountingCash, currentUser, upsertApproval } = useERP();
   const mayPrepareFinance = canPrepareFinance(currentUser);
   const [activeTab, setActiveTab] = useState<'cashflow' | 'debts' | 'audited'>('cashflow');
+  const [labourOpen, setLabourOpen] = useState(false);
 
   // Modals for Phiếu thu & Phiếu chi
   const [isReceiptOpen, setIsReceiptOpen] = useState(false);
@@ -189,6 +192,15 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {canReadEmployeeHrData(currentUser) && (
+            <button
+              type="button"
+              onClick={() => setLabourOpen(true)}
+              className="px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-800"
+            >
+              Sổ lao động
+            </button>
+            )}
             <div className="flex items-center bg-slate-100 p-1 rounded-xl">
               <button
                 onClick={() => setActiveTab('cashflow')}
@@ -690,6 +702,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
           </div>
         </Modal>
       )}
+      <LabourReviewDialog open={labourOpen} onClose={() => setLabourOpen(false)} />
     </div>
   );
 };

@@ -1,14 +1,21 @@
 import { Modal } from '../common/Modal';
 import { DraftRestoreNotice } from '../common/DraftRestoreNotice';
 import { useDraftAutosave } from '../../hooks/useDraftAutosave';
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useERP } from '../../context/ERPContext';
 import { ERPTask, ERPEmployee } from '../../types/erp';
 import { LegalEntityId } from '../../types/mig';
 import { PERSONNEL_STRUCTURE } from '../../data/migData';
 import { buildApprovalRequest } from '../../utils/approvals';
-import { recordEntityFor } from '../../utils/dutyRoles';
+import { listEntityScope, recordEntityFor } from '../../utils/dutyRoles';
+import { canExportEmployeeHr, canReadEmployeeHrData, canWriteEmployeeHrData } from '../../utils/hrAccess';
 import { employeeStatusClass, employeeStatusLabel } from '../../utils/hrEmployeeProfile';
+import { EmployeeHr, EmployeePrivate, blankHr, blankPrivate, isRecentSelfEdit, isTerminated } from '../../utils/labourBook';
+import { buildLabourBookWorkbook, downloadWorkbook } from '../../utils/labourBookExport';
+import { readHr, readPrivate, savePrivateAndHr, setEmployeeProfileId, sideById, watchLabourSides, writeLinkedProfile } from '../../utils/labourBookStore';
+import { AccountLinkPanel } from './labour/AccountLinkPanel';
+import { ContractExpiryReport } from './labour/ContractExpiryReport';
+import { LabourBookEditor, type LabourDraft } from './labour/LabourBookEditor';
 import { PlanStatusStrip } from './SalesProcessPanel';
 import {
   UserCheck,
@@ -32,12 +39,22 @@ export const ProjectHRManager: React.FC<ProjectHRManagerProps> = ({
   selectedEntity,
   onShowToast
 }) => {
-  const { tasks, employees, userAccounts, upsertTask, upsertEmployee, upsertApproval, currentUser } = useERP();
+  const { tasks, employees, userAccounts, upsertTask, upsertEmployee, upsertApproval, recordAuditLog, currentUser } = useERP();
   const [isTaskModalOpen, setIsTaskModalOpen] = useState(false);
   const [isEmpModalOpen, setIsEmpModalOpen] = useState(false);
   const [savingTask, setSavingTask] = useState(false);
   const [savingEmployee, setSavingEmployee] = useState(false);
   const [empStatusFilter, setEmpStatusFilter] = useState<'ALL' | 'PENDING_APPROVAL'>('ALL');
+  const [hrTab, setHrTab] = useState<'list' | 'expiry' | 'link'>('list');
+  const [includeEnded, setIncludeEnded] = useState(false);
+  const [bookDraft, setBookDraft] = useState<LabourDraft | null>(null);
+  const [bookReadOnly, setBookReadOnly] = useState(false);
+  const [savingBook, setSavingBook] = useState(false);
+  const [privates, setPrivates] = useState<Record<string, EmployeePrivate>>({});
+  const [hrBooks, setHrBooks] = useState<Record<string, EmployeeHr>>({});
+  const canReadBook = canReadEmployeeHrData(currentUser);
+  const canWriteBook = canWriteEmployeeHrData(currentUser);
+  const canExportBook = canExportEmployeeHr(currentUser);
 
   // Task Form
   const [tTitle, setTTitle] = useState('');
@@ -56,6 +73,14 @@ export const ProjectHRManager: React.FC<ProjectHRManagerProps> = ({
   const [eEmail, setEEmail] = useState('');
   const taskDraft = useDraftAutosave('project-task', { tTitle, tProjectName, tAssignee, tDept, tDueDate, tPriority });
   const employeeDraft = useDraftAutosave('hr-employee', { eFullName, eDegree, ePosition, eDept, ePhone, eEmail });
+
+  useEffect(() => {
+    if (mode !== 'hr' || !canReadBook) return;
+    return watchLabourSides(listEntityScope(currentUser), (privRows, hrRows) => {
+      setPrivates(sideById(privRows));
+      setHrBooks(sideById(hrRows));
+    }, (message) => onShowToast(message, 'error'));
+  }, [mode, canReadBook, currentUser, onShowToast]);
 
   const handleCreateTask = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -130,6 +155,77 @@ export const ProjectHRManager: React.FC<ProjectHRManagerProps> = ({
     } finally {
       setSavingEmployee(false);
     }
+  };
+
+  const openLabourBook = async (employee: ERPEmployee, readOnly: boolean) => {
+    try {
+      const [personal, book] = await Promise.all([readPrivate(employee), readHr(employee)]);
+      setBookDraft({
+        employee,
+        priv: personal || blankPrivate(employee, currentUser?.id || ''),
+        hr: book || blankHr(employee, currentUser?.id || '')
+      });
+      setBookReadOnly(readOnly);
+    } catch (err) {
+      onShowToast(err instanceof Error ? err.message : 'Không mở được sổ lao động.', 'error');
+    }
+  };
+
+  const saveLabourBook = async (draft: LabourDraft) => {
+    setSavingBook(true);
+    try {
+      await upsertEmployee(draft.employee);
+      await savePrivateAndHr(draft.priv, draft.hr);
+      setBookDraft(null);
+      onShowToast(`Đã lưu sổ lao động của ${draft.employee.fullName}.`, 'success');
+    } catch (err) {
+      onShowToast(err instanceof Error ? err.message : 'Không lưu được sổ lao động.', 'error');
+    } finally {
+      setSavingBook(false);
+    }
+  };
+
+  const exportLabourBook = async (rows: ERPEmployee[]) => {
+    if (!canExportBook) return;
+    const exported = includeEnded ? rows : rows.filter((employee) => !isTerminated(hrBooks[employee.id] || null));
+    try {
+      const workbook = await buildLabourBookWorkbook(
+        exported.map((employee) => ({
+          employee,
+          priv: privates[employee.id] || null,
+          hr: hrBooks[employee.id] || null
+        }))
+      );
+      await downloadWorkbook(workbook, 'So-quan-ly-lao-dong.xlsx');
+      await recordAuditLog({
+        moduleCode: '16_NHAN_SU',
+        subsystem: '16_NHAN_SU',
+        action: 'HR_EXPORT',
+        targetCode: 'SO_LAO_DONG',
+        summary: `Xuất Sổ quản lý lao động, ${exported.length} dòng.`,
+        entity: selectedEntity === 'ALL' ? 'MIG' : selectedEntity
+      });
+      onShowToast(`Đã xuất ${exported.length} dòng sổ lao động.`, 'success');
+    } catch (err) {
+      onShowToast(err instanceof Error ? err.message : 'Không xuất được sổ lao động.', 'error');
+    }
+  };
+
+  const linkAccount = async (employee: ERPEmployee, profileId: string, accountName: string) => {
+    await setEmployeeProfileId(employee.id, profileId);
+    await upsertEmployee({ ...employee, profileId });
+    await writeLinkedProfile(profileId, privates[employee.id] || null, hrBooks[employee.id] || null);
+    await recordAuditLog({
+      moduleCode: '16_NHAN_SU',
+      subsystem: '16_NHAN_SU',
+      action: 'HR_PROFILE_LINK',
+      targetId: employee.id,
+      targetCode: employee.code,
+      summary: profileId
+        ? `Gắn tài khoản ${accountName} cho ${employee.fullName} (${employee.code}).`
+        : `Gỡ tài khoản khỏi ${employee.fullName} (${employee.code}).`,
+      entity: employee.entity
+    });
   };
 
   if (mode === 'projects') {
@@ -342,14 +438,64 @@ export const ProjectHRManager: React.FC<ProjectHRManagerProps> = ({
             Đội ngũ lãnh đạo & chuyên gia nòng cốt: TS. Hà Trần Minh, ThS. Sử Từ Tân (Tổng Giám đốc), ThS. Nguyễn Quang Huy cùng 6 Khối R&D và Nhà máy.
           </p>
         </div>
-        <button
-          onClick={() => setIsEmpModalOpen(true)}
-          className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5"
-        >
-          <Plus className="w-4 h-4" /> + Thêm Hồ Sơ Nhân Sự
-        </button>
+        <div className="flex flex-wrap gap-2">
+          {canExportBook && (
+            <button
+              type="button"
+              onClick={() => exportLabourBook(visibleEmployees)}
+              className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold"
+            >
+              Xuất sổ lao động
+            </button>
+          )}
+          {canWriteBook && (
+            <button
+              onClick={() => setIsEmpModalOpen(true)}
+              className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5"
+            >
+              <Plus className="w-4 h-4" /> + Thêm Hồ Sơ Nhân Sự
+            </button>
+          )}
+        </div>
       </div>
+      {canReadBook && (
+        <div className="flex flex-wrap gap-2">
+          <button type="button" onClick={() => setHrTab('list')} className={`px-3 py-1 rounded-full text-[11px] font-bold ${hrTab === 'list' ? 'bg-slate-800 text-white' : 'bg-slate-100 text-slate-700'}`}>Danh sách</button>
+          <button type="button" onClick={() => setHrTab('expiry')} className={`px-3 py-1 rounded-full text-[11px] font-bold ${hrTab === 'expiry' ? 'bg-slate-800 text-white' : 'bg-slate-100 text-slate-700'}`}>Báo cáo hợp đồng</button>
+          {canWriteBook && (
+            <button type="button" onClick={() => setHrTab('link')} className={`px-3 py-1 rounded-full text-[11px] font-bold ${hrTab === 'link' ? 'bg-slate-800 text-white' : 'bg-slate-100 text-slate-700'}`}>Gắn tài khoản</button>
+          )}
+          {hrTab === 'list' && canExportBook && (
+            <label className="flex items-center gap-1 text-[11px] font-semibold text-slate-600">
+              <input type="checkbox" checked={includeEnded} onChange={(e) => setIncludeEnded(e.target.checked)} />
+              Gồm cả người đã nghỉ
+            </label>
+          )}
+        </div>
+      )}
+      {canReadBook && hrTab === 'expiry' && (
+        <ContractExpiryReport
+          employees={employees}
+          hrById={hrBooks}
+          canExport={canExportBook}
+          onExported={(name, count) => {
+            recordAuditLog({
+              moduleCode: '16_NHAN_SU',
+              subsystem: '16_NHAN_SU',
+              action: 'HR_EXPORT',
+              targetCode: 'BAO_CAO_HET_HAN',
+              summary: `Xuất ${name}, ${count} dòng.`,
+              entity: selectedEntity === 'ALL' ? 'MIG' : selectedEntity
+            }).catch(() => undefined);
+          }}
+          onError={(message) => onShowToast(message, 'error')}
+        />
+      )}
+      {canWriteBook && hrTab === 'link' && (
+        <AccountLinkPanel employees={employees} users={userAccounts} onLink={linkAccount} />
+      )}
 
+      {(hrTab === 'list' || !canReadBook) && <>
       {/* 3 Structure Cards */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 space-y-2 text-xs">
@@ -427,12 +573,13 @@ export const ProjectHRManager: React.FC<ProjectHRManagerProps> = ({
               <th className="p-3">Liên Hệ</th>
               <th className="p-3">Chuyên Môn Nổi Bật</th>
               <th className="p-3">Trạng Thái</th>
+              {canReadBook && <th className="p-3">Sổ</th>}
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-200">
             {visibleEmployees.length === 0 && (
               <tr>
-                <td colSpan={7} className="p-4 text-center text-slate-500">
+                <td colSpan={canReadBook ? 8 : 7} className="p-4 text-center text-slate-500">
                   {empStatusFilter === 'PENDING_APPROVAL' ? 'Không có hồ sơ chờ duyệt.' : 'Chưa có hồ sơ nhân sự.'}
                 </td>
               </tr>
@@ -462,13 +609,40 @@ export const ProjectHRManager: React.FC<ProjectHRManagerProps> = ({
                   <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${employeeStatusClass(emp.status)}`}>
                     {employeeStatusLabel(emp.status)}
                   </span>
+                  {isRecentSelfEdit(privates[emp.id] || null) && (
+                    <div className="mt-1 text-[10px] font-bold text-amber-700">Mới cập nhật</div>
+                  )}
                 </td>
+                {canReadBook && (
+                  <td className="p-3">
+                    <button
+                      type="button"
+                      onClick={() => openLabourBook(emp, !canWriteBook)}
+                      className="rounded bg-slate-900 px-2 py-1 text-[11px] font-bold text-white"
+                    >
+                      {canWriteBook ? 'Sổ lao động' : 'Xem'}
+                    </button>
+                  </td>
+                )}
               </tr>
             ))}
           </tbody>
         </table>
       </div>
       </div>
+      </>}
+
+      {bookDraft && (
+        <LabourBookEditor
+          initial={bookDraft}
+          isNew={false}
+          readOnly={bookReadOnly}
+          entityLocked
+          saving={savingBook}
+          onClose={() => setBookDraft(null)}
+          onSubmit={saveLabourBook}
+        />
+      )}
 
       {isEmpModalOpen && (
         <Modal open onClose={() => setIsEmpModalOpen(false)} className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4">

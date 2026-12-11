@@ -1,0 +1,267 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import type { ERPEmployee } from '../types/erp';
+import {
+  LABOUR_BOOK_DEFAULTS,
+  LABOUR_COLUMNS,
+  assessContract,
+  blankHr,
+  blankPrivate,
+  coercePrivate,
+  currentContract,
+  daysBetween,
+  hrFieldIssues,
+  inCalendarMonth,
+  isRecentSelfEdit,
+  isYmd,
+  labourBookCells,
+  labourBookColumnTitles,
+  latestDatedRow,
+  matchesExpiryStatus,
+  personalFieldIssues,
+  profileIdTaken,
+  selfEditChanges,
+  sortByNearestExpiry,
+  splitEmails,
+  suggestAccountLink,
+  summarizeAssessments,
+  vietnamToday
+} from './labourBook';
+
+assert.equal(LABOUR_COLUMNS.length, 45);
+assert.equal(labourBookColumnTitles().length, 45);
+assert.equal(labourBookColumnTitles()[0], 'STT');
+assert.equal(labourBookColumnTitles()[1], 'Họ và Tên');
+assert.equal(labourBookColumnTitles()[36], 'Mức lương chính');
+assert.equal(labourBookColumnTitles()[37], LABOUR_BOOK_DEFAULTS.insuranceSalaryColumn);
+assert.equal(labourBookColumnTitles()[40], LABOUR_BOOK_DEFAULTS.insuranceStartColumn);
+assert.equal(labourBookColumnTitles()[44], 'Lý Do');
+assert.ok(new Set(labourBookColumnTitles()).size < 45);
+
+const employee = (patch: Partial<ERPEmployee> = {}): ERPEmployee => ({
+  id: 'emp-1',
+  code: 'MIG-HR-1',
+  fullName: 'Nguyễn Văn An',
+  degree: 'Kỹ sư',
+  position: 'Kỹ sư',
+  department: 'Sản xuất',
+  entity: 'MIG',
+  phone: '0901000001',
+  email: 'an.nv@example.test',
+  joinDate: '01/01/2024',
+  skills: [],
+  status: 'ACTIVE',
+  updatedAt: '2026-12-01T00:00:00.000Z',
+  ...patch
+});
+
+const hrOf = (patch: Partial<ReturnType<typeof blankHr>> = {}) => ({ ...blankHr(employee(), 'hr-1'), ...patch });
+
+assert.equal(isYmd('2026-02-28'), true);
+assert.equal(isYmd('2026-02-29'), false);
+assert.equal(isYmd('2024-02-29'), true);
+assert.equal(daysBetween('2026-01-31', '2026-03-02'), 30);
+assert.equal(daysBetween('2024-01-31', '2024-03-01'), 30);
+assert.equal(daysBetween('2026-12-20', '2027-01-19'), 30);
+assert.equal(daysBetween('2026-12-11', '2026-12-11'), 0);
+
+const today = '2026-12-11';
+const active = hrOf({
+  contract1: { type: 'Xác định thời hạn', no: 'HD-1', signDate: '2024-01-01', expiryDate: '2026-12-11' }
+});
+const dueToday = assessContract(employee(), active, today);
+assert.equal(dueToday.state, 'ACTIVE');
+assert.equal(dueToday.days, 0);
+assert.equal(dueToday.within30, true);
+assert.equal(dueToday.within60, true);
+assert.equal(dueToday.activeContract, true);
+assert.equal(dueToday.statusLabel, 'Hết hạn hôm nay');
+
+const in30 = assessContract(
+  employee(),
+  hrOf({ contract1: { type: 'Xác định thời hạn', no: 'HD-30', signDate: '2024-01-01', expiryDate: '2027-01-10' } }),
+  today
+);
+assert.equal(in30.days, 30);
+assert.equal(in30.within30, true);
+assert.equal(in30.within60, LABOUR_BOOK_DEFAULTS.bucket60Includes30);
+
+const in31 = assessContract(
+  employee(),
+  hrOf({ contract1: { type: 'Xác định thời hạn', no: 'HD-31', signDate: '2024-01-01', expiryDate: '2027-01-11' } }),
+  today
+);
+assert.equal(in31.days, 31);
+assert.equal(in31.within30, false);
+assert.equal(in31.within60, true);
+
+const in60 = assessContract(
+  employee(),
+  hrOf({ contract1: { type: 'Xác định thời hạn', no: 'HD-60', signDate: '2024-01-01', expiryDate: '2027-02-09' } }),
+  today
+);
+assert.equal(in60.days, 60);
+assert.equal(in60.within60, true);
+assert.equal(in60.within30, false);
+
+const in61 = assessContract(
+  employee(),
+  hrOf({ contract1: { type: 'Xác định thời hạn', no: 'HD-61', signDate: '2024-01-01', expiryDate: '2027-02-10' } }),
+  today
+);
+assert.equal(in61.days, 61);
+assert.equal(in61.within30, false);
+assert.equal(in61.within60, false);
+assert.equal(in61.activeContract, true);
+
+const expired = assessContract(
+  employee(),
+  hrOf({ contract1: { type: 'Xác định thời hạn', no: 'HD-old', signDate: '2024-01-01', expiryDate: '2026-12-10' } }),
+  today
+);
+assert.equal(expired.state, 'EXPIRED');
+assert.equal(expired.days, -1);
+assert.equal(expired.statusLabel, 'Đã hết hạn 1 ngày');
+assert.equal(expired.within30, false);
+assert.equal(expired.activeContract, false);
+
+const indefinite = assessContract(
+  employee(),
+  hrOf({
+    contract2: { type: 'Không xác định thời hạn', no: 'HD-2', signDate: '2026-01-01', expiryDate: '2026-12-01' },
+    contract1: { type: 'Xác định thời hạn', no: 'HD-1', signDate: '2024-01-01', expiryDate: '2025-01-01' }
+  }),
+  today
+);
+assert.equal(indefinite.state, 'INDEFINITE');
+assert.equal(indefinite.contractNo, 'HD-2');
+assert.equal(indefinite.activeContract, true);
+assert.equal(indefinite.expiryDate, '');
+assert.equal(currentContract(hrOf({
+  contract2: { type: '', no: 'HD-2', signDate: '', expiryDate: '' },
+  probation: { no: 'TV', signDate: '2026-01-01', expiryDate: '2026-03-01' }
+}))?.key, 'contract2');
+
+const missing = assessContract(
+  employee(),
+  hrOf({ probation: { no: 'TV-1', signDate: '2026-11-01', expiryDate: '' } }),
+  today
+);
+assert.equal(missing.state, 'MISSING_DATE');
+assert.equal(missing.activeContract, false);
+
+const futureEnd = assessContract(
+  employee(),
+  hrOf({
+    termination: { date: '2026-12-12', reason: 'Sắp nghỉ' },
+    contract1: { type: 'Xác định thời hạn', no: 'HD', signDate: '2024-01-01', expiryDate: '2027-01-01' }
+  }),
+  today
+);
+assert.equal(futureEnd.state, 'ACTIVE');
+
+const ended = assessContract(
+  employee(),
+  hrOf({
+    termination: { date: '2026-12-11', reason: 'Nghỉ' },
+    contract1: { type: 'Xác định thời hạn', no: 'HD', signDate: '2024-01-01', expiryDate: '2027-01-01' }
+  }),
+  today
+);
+assert.equal(ended.state, 'TERMINATED');
+
+assert.equal(assessContract(employee(), blankHr(employee(), 'hr'), today).state, 'NONE');
+assert.equal(inCalendarMonth('2026-02-28', '2026-02'), true);
+assert.equal(inCalendarMonth('2026-03-01', '2026-02'), false);
+assert.equal(inCalendarMonth('2027-01-10', '2027-01'), true);
+
+const summary = summarizeAssessments([dueToday, in30, in31, expired, indefinite, missing, ended, assessContract(employee(), null, today)]);
+assert.equal(summary.expired, 1);
+assert.equal(summary.within30, 2);
+assert.equal(summary.within60, 3);
+assert.equal(summary.active, 4);
+
+assert.equal(matchesExpiryStatus(missing, 'MISSING_DATE'), true);
+assert.equal(matchesExpiryStatus(indefinite, 'ALL'), false);
+assert.equal(matchesExpiryStatus(expired, 'ALL'), true);
+const sorted = sortByNearestExpiry([in61, missing, expired]);
+assert.deepEqual(sorted.map((row) => row.contractNo), ['HD-old', 'HD-61', 'TV-1']);
+
+const annex = latestDatedRow([
+  { no: 'PL-1', signDate: '2024-01-01', content: 'cũ' },
+  { no: 'PL-2', signDate: '2026-05-01', content: 'mới' },
+  { no: 'PL-0', signDate: '', content: 'không ngày' }
+]);
+assert.equal(annex?.no, 'PL-2');
+assert.equal(latestDatedRow([{ no: 'PL-9', signDate: '', content: 'chỉ một' }])?.no, 'PL-9');
+
+const cells = labourBookCells(1, employee({ qualification: 'Kỹ sư điện' }), coercePrivate(employee(), { cccdNo: '012345678901' }, ''), hrOf({
+  annexes: [
+    { no: 'PL-1', signDate: '2024-01-01', content: 'cũ' },
+    { no: 'PL-9', signDate: '2026-06-01', content: 'phụ lục mới' }
+  ],
+  raises: [
+    { amount: 1000, decision: 'QĐ-1' },
+    { amount: 2000, decision: 'QĐ-2' }
+  ],
+  baseSalary: 15000000
+}));
+assert.equal(cells.length, 45);
+assert.equal(cells[0], 1);
+assert.equal(cells[9], '012345678901');
+assert.equal(cells[33], 'PL-9');
+assert.equal(cells[35], 'phụ lục mới');
+assert.equal(cells[36], 15000000);
+assert.equal(cells[41], 2000);
+assert.equal(cells[42], 'QĐ-2');
+
+const beforePriv = blankPrivate(employee(), '');
+const afterPriv = { ...beforePriv, cccdNo: '012345678901', currentAddress: 'Hà Nội' };
+const changes = selfEditChanges(employee(), employee({ phone: '0902000002' }), beforePriv, afterPriv);
+assert.deepEqual(
+  changes.map((change) => change.field),
+  ['phone', 'currentAddress', 'cccdNo']
+);
+assert.equal(changes.find((change) => change.field === 'cccdNo')?.oldValue, '');
+assert.equal(changes.find((change) => change.field === 'cccdNo')?.newValue, '012345678901');
+
+assert.equal(personalFieldIssues(employee(), { ...beforePriv, cccdNo: '123' }).some((item) => item.includes('CCCD')), true);
+assert.equal(personalFieldIssues(employee(), { ...beforePriv, taxCode: '1234567890' }, today).length, 0);
+assert.equal(personalFieldIssues(employee(), { ...beforePriv, taxCode: '123456789012' }, today).some((item) => item.includes('thuế')), true);
+assert.equal(personalFieldIssues(employee(), { ...beforePriv, dateOfBirth: '2026-12-12' }, '2026-12-11').some((item) => item.includes('tương lai')), true);
+assert.equal(hrFieldIssues(hrOf({ annexes: Array.from({ length: 31 }, () => ({ no: 'PL', signDate: '', content: '' })) })).some((item) => item.includes('30')), true);
+assert.equal(hrFieldIssues(hrOf({ insuranceStartMonth: '2026-13' })).some((item) => item.includes('bảo hiểm')), true);
+
+assert.deepEqual(splitEmails('An@Example.TEST, khac@example.test'), ['an@example.test', 'khac@example.test']);
+const suggestion = suggestAccountLink(employee({ email: 'An@Example.TEST' }), [
+  { id: 'uid-an', fullName: 'Người khác', email: 'an@example.test', alternateEmails: [], title: '', phone: '', accountKind: 'STAFF', status: 'ACTIVE' }
+]);
+assert.equal(suggestion?.confidence, 'email');
+assert.equal(suggestion?.user.id, 'uid-an');
+const byName = suggestAccountLink(employee({ email: '', fullName: 'Nguyễn Văn An' }), [
+  { id: 'uid-name', fullName: 'Nguyen Van An', email: 'khac@example.test', title: '', phone: '', accountKind: 'STAFF', status: 'ACTIVE' }
+]);
+assert.equal(byName?.confidence, 'name');
+assert.equal(
+  profileIdTaken(
+    [employee({ profileId: 'uid-an' }), employee({ id: 'emp-2', profileId: 'uid-an', fullName: 'Trần B', code: 'MIG-HR-2' })],
+    'uid-an',
+    'emp-1'
+  )?.code,
+  'MIG-HR-2'
+);
+
+assert.equal(
+  isRecentSelfEdit({ updatedAt: new Date().toISOString(), updatedByUid: 'uid-an', profileId: 'uid-an' }),
+  true
+);
+assert.equal(
+  isRecentSelfEdit({ updatedAt: new Date().toISOString(), updatedByUid: 'hr-1', profileId: 'uid-an' }),
+  false
+);
+
+const rules = readFileSync(new URL('../../firestore.rules', import.meta.url));
+assert.ok(rules.length < 240000, `firestore.rules ${rules.length} bytes vượt 240000`);
+assert.ok(vietnamToday().startsWith('20'));
+
+console.log(`labourBook.test: OK (${rules.length} byte rules)`);

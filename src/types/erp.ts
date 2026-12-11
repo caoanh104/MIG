@@ -894,6 +894,16 @@ export interface ERPEmployee {
   skills: string[];
   status: 'ACTIVE' | 'ON_LEAVE' | 'PENDING_APPROVAL' | 'REJECTED';
   updatedAt: string;
+  /** Mã erp_users. Chỉ Phòng Nhân sự hoặc quản trị tối cao được đổi. */
+  profileId?: string;
+  /** Nam / Nữ / Khác. Người lao động được tự sửa. */
+  gender?: '' | 'Nam' | 'Nữ' | 'Khác';
+  /** Mặc định "Việt Nam" khi tạo mới. */
+  nationality?: string;
+  /** Trình độ chuyên môn kỹ thuật (văn bản tự do trên sổ). */
+  qualification?: string;
+  /** Bậc trình độ kỹ năng nghề. */
+  skillLevel?: string;
 }
 
 export interface AssetAssignmentRecord {

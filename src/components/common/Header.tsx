@@ -8,8 +8,13 @@ import {
   Users,
   Handshake,
   Lock,
-  LogOut
+  LogOut,
+  IdCard
 } from 'lucide-react';
+import { useState } from 'react';
+import { isFinanceDepartment } from '../../utils/hrAccess';
+import { MyLabourProfile } from '../erp/labour/MyLabourProfile';
+import { LabourReviewDialog } from '../erp/labour/LabourReviewDialog';
 
 const ENTITY_OPTION_LABEL = {
   MIG: 'MIG JSC',
@@ -40,6 +45,9 @@ export const Header: React.FC<HeaderProps> = ({
 }) => {
   const { currentUser, logoutUser, canSelectAllEntities } = useERP();
   const pinnedEntity = pinnedOperatingEntity(currentUser);
+  const [profileOpen, setProfileOpen] = useState(false);
+  const [reviewOpen, setReviewOpen] = useState(false);
+  const staffSession = !!currentUser && currentUser.accountKind !== 'CUSTOMER';
 
   return (
     <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-xl text-slate-900 border-b border-blue-100 shadow-[0_8px_30px_rgb(37,99,235,0.08)] relative">
@@ -159,6 +167,25 @@ export const Header: React.FC<HeaderProps> = ({
           )}
 
           {currentUser && currentView === 'internal_admin' && <ChatLauncher />}
+          {staffSession && (
+            <button
+              type="button"
+              onClick={() => setProfileOpen(true)}
+              className="px-3 py-2.5 rounded-xl bg-white hover:bg-slate-50 text-slate-800 border border-slate-200 text-xs font-bold flex items-center gap-1.5"
+            >
+              <IdCard className="w-3.5 h-3.5" />
+              <span>Hồ sơ của tôi</span>
+            </button>
+          )}
+          {staffSession && isFinanceDepartment(currentUser) && (
+            <button
+              type="button"
+              onClick={() => setReviewOpen(true)}
+              className="px-3 py-2.5 rounded-xl bg-white hover:bg-slate-50 text-slate-800 border border-slate-200 text-xs font-bold"
+            >
+              Sổ lao động
+            </button>
+          )}
           {currentUser && (
             <button
               onClick={async () => {
@@ -174,6 +201,8 @@ export const Header: React.FC<HeaderProps> = ({
           )}
         </div>
       </div>
+      {staffSession && <MyLabourProfile open={profileOpen} onClose={() => setProfileOpen(false)} />}
+      {staffSession && <LabourReviewDialog open={reviewOpen} onClose={() => setReviewOpen(false)} />}
     </header>
   );
 };
