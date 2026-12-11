@@ -2546,8 +2546,16 @@ service cloud.firestore {
       let path = /databases/$(database)/documents/erp_users/$(request.auth.uid);
       let hit = isSignedIn() && emailIsVerified() && exists(path);
       let data = hit ? get(path).data : {};
+      let targetId = incoming().get('profileId', '');
+      let unlinking = targetId == '';
+      let targetPath = /databases/$(database)/documents/erp_users/$(targetId);
+      let targetHit = unlinking || (targetId is string && exists(targetPath));
+      let target = unlinking ? {} : (targetHit ? get(targetPath).data : {});
       return hit && profileIsActive(data) && data.get('accountKind', '') != 'CUSTOMER' &&
-        (data.get('departmentCode', '') == 'PHONG_HANH_CHINH_NHAN_SU' || data.get('role', '') == 'SUPREME_ADMIN');
+        (data.get('departmentCode', '') == 'PHONG_HANH_CHINH_NHAN_SU' || data.get('role', '') == 'SUPREME_ADMIN') &&
+        profileSees(data, existing()) &&
+        (unlinking || (targetHit && target.get('accountKind', '') != 'CUSTOMER' &&
+          target.get('role', '') != '' && profileIsActive(target)));
     }
 
     function privateShape() {

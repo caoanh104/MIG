@@ -226,7 +226,19 @@ async function main() {
     'finance cannot change profileId',
     updateDoc(doc(financeDb, 'erp_employees', 'emp-mig'), { profileId: 'fin-mig' })
   );
-  await expectAllow('HR can set profileId', updateDoc(doc(hrDb, 'erp_employees', 'emp-mvn'), { profileId: 'worker-2' }));
+  await expectDeny(
+    'MIG HR cannot link an employee in another entity',
+    updateDoc(doc(hrDb, 'erp_employees', 'emp-mvn'), { profileId: 'worker-2' })
+  );
+  await expectDeny(
+    'HR cannot link a customer portal account',
+    updateDoc(doc(hrDb, 'erp_employees', 'emp-mig'), { profileId: 'cust-gy' })
+  );
+  await expectAllow('HR can set profileId inside their entity', updateDoc(doc(hrDb, 'erp_employees', 'emp-mig'), { profileId: 'worker-2' }));
+  await expectAllow(
+    'supreme admin can link across entities',
+    updateDoc(doc(adminDb, 'erp_employees', 'emp-mvn'), { profileId: 'worker-2' })
+  );
   await expectAllow('finance can still update a public employee field', updateDoc(doc(financeDb, 'erp_employees', 'emp-mig'), { phone: '0901000011' }));
   await expectDeny('CCCD shorter than 9 digits is rejected', updateDoc(doc(hrDb, 'erp_employee_private', 'emp-mig'), { cccdNo: '12345678', updatedByUid: 'hr-mig' }));
   await expectDeny('CCCD with letters is rejected', updateDoc(doc(hrDb, 'erp_employee_private', 'emp-mig'), { cccdNo: '01234567890A', updatedByUid: 'hr-mig' }));
