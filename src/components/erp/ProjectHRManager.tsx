@@ -212,9 +212,11 @@ export const ProjectHRManager: React.FC<ProjectHRManagerProps> = ({
   };
 
   const linkAccount = async (employee: ERPEmployee, profileId: string, accountName: string) => {
+    const linked = { ...employee, profileId };
     await setEmployeeProfileId(employee.id, profileId);
-    await upsertEmployee({ ...employee, profileId });
-    await writeLinkedProfile(profileId, privates[employee.id] || null, hrBooks[employee.id] || null);
+    await upsertEmployee(linked);
+    const [personal, book] = await Promise.all([readPrivate(linked), readHr(linked)]);
+    await writeLinkedProfile(profileId, personal, book);
     await recordAuditLog({
       moduleCode: '16_NHAN_SU',
       subsystem: '16_NHAN_SU',

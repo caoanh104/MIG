@@ -2588,6 +2588,44 @@ service cloud.firestore {
       return hit && get(path).data.get('profileId', '') == request.auth.uid;
     }
 
+    function changeItemOk(item) {
+      return item is map && item.keys().hasOnly(['field', 'label', 'oldValue', 'newValue']) &&
+        item.field in ['gender', 'nationality', 'phone', 'qualification', 'skillLevel', 'dateOfBirth',
+          'permanentAddress', 'currentAddress', 'cccdNo', 'cccdIssueDate', 'cccdIssuePlace',
+          'taxCode', 'taxRegDate', 'taxRegPlace'] &&
+        item.label is string && item.label.size() <= 80 &&
+        item.oldValue is string && item.oldValue.size() <= 500 &&
+        item.newValue is string && item.newValue.size() <= 500;
+    }
+
+    function changesOk() {
+      let n = incoming().changes.size();
+      return incoming().changes is list && n > 0 && n <= 14 &&
+        changeItemOk(incoming().changes[0]) &&
+        (n < 2 || changeItemOk(incoming().changes[1])) &&
+        (n < 3 || changeItemOk(incoming().changes[2])) &&
+        (n < 4 || changeItemOk(incoming().changes[3])) &&
+        (n < 5 || changeItemOk(incoming().changes[4])) &&
+        (n < 6 || changeItemOk(incoming().changes[5])) &&
+        (n < 7 || changeItemOk(incoming().changes[6])) &&
+        (n < 8 || changeItemOk(incoming().changes[7])) &&
+        (n < 9 || changeItemOk(incoming().changes[8])) &&
+        (n < 10 || changeItemOk(incoming().changes[9])) &&
+        (n < 11 || changeItemOk(incoming().changes[10])) &&
+        (n < 12 || changeItemOk(incoming().changes[11])) &&
+        (n < 13 || changeItemOk(incoming().changes[12])) &&
+        (n < 14 || changeItemOk(incoming().changes[13]));
+    }
+
+    function selfLogEntityOk() {
+      let empId = incoming().get('employeeId', '');
+      let path = /databases/$(database)/documents/erp_employees/$(empId);
+      let hit = claimLive() && empId is string && empId.size() > 0 && exists(path);
+      let emp = hit ? get(path).data : {};
+      return hit && emp.get('profileId', '') == request.auth.uid &&
+        incoming().get('entity', '') == emp.get('entity', '');
+    }
+
     function hrShape() {
       return incoming().keys().hasOnly(['id', 'employeeId', 'profileId', 'entity', 'serviceContract',
           'probation', 'contract1', 'contract2', 'annexes', 'baseSalary', 'insuranceSalary',
@@ -2654,12 +2692,11 @@ service cloud.firestore {
     match /erp_employee_change_logs/{docId} {
       allow get: if resource != null && (labourReader(resource.data, true) || selfDoc(resource.data));
       allow list: if labourList() || (claimLive() && resource.data.profileId == request.auth.uid);
-      allow create: if claimLive() && hasValidId(docId) && selfOwnsEmp(incoming().employeeId) &&
+      allow create: if claimLive() && hasValidId(docId) && selfLogEntityOk() && changesOk() &&
         incoming().actorUid == request.auth.uid &&
         incoming().profileId == request.auth.uid &&
         incoming().createdAt == request.time &&
         incoming().keys().hasOnly(['id', 'employeeId', 'profileId', 'entity', 'actorUid', 'actorName', 'changes', 'createdAt']) &&
-        incoming().changes is list && incoming().changes.size() > 0 && incoming().changes.size() <= 20 &&
         strOk('actorName', 200) && strOk('employeeId', 128) && strOk('entity', 16) && strOk('profileId', 128);
       allow update, delete: if false;
     }

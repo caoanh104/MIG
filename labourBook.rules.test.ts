@@ -278,6 +278,32 @@ async function main() {
   await expectAllow('finance reads the self-edit log', getDoc(doc(financeDb, 'erp_employee_change_logs', 'ecl-1')));
   await expectDeny('board cannot read the self-edit log', getDoc(doc(boardDb, 'erp_employee_change_logs', 'ecl-1')));
   await expectDeny('employee cannot edit the log', updateDoc(doc(selfDb, 'erp_employee_change_logs', 'ecl-1'), { actorName: 'Khac' }));
+  await expectDeny(
+    'self-edit log cannot name another legal entity',
+    setDoc(doc(selfDb, 'erp_employee_change_logs', 'ecl-wrong-entity'), {
+      id: 'ecl-wrong-entity',
+      employeeId: 'emp-self',
+      profileId: 'worker-1',
+      entity: 'MVN',
+      actorUid: 'worker-1',
+      actorName: 'Nguyen Van An',
+      changes: [{ field: 'cccdNo', label: 'Số CCCD', oldValue: '', newValue: '012345678901' }],
+      createdAt: serverTimestamp()
+    })
+  );
+  await expectDeny(
+    'self-edit log rejects a field outside the personal set',
+    setDoc(doc(selfDb, 'erp_employee_change_logs', 'ecl-salary'), {
+      id: 'ecl-salary',
+      employeeId: 'emp-self',
+      profileId: 'worker-1',
+      entity: 'MIG',
+      actorUid: 'worker-1',
+      actorName: 'Nguyen Van An',
+      changes: [{ field: 'baseSalary', label: 'Lương', oldValue: '0', newValue: '1' }],
+      createdAt: serverTimestamp()
+    })
+  );
 
   const batch = writeBatch(mailHr);
   batch.update(doc(mailHr, 'erp_employees', 'emp-batch'), { phone: '0901000022' });

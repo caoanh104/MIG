@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import type { ERPEmployee } from '../types/erp';
 import {
   LABOUR_BOOK_DEFAULTS,
+  planSureLinks,
   LABOUR_COLUMNS,
   assessContract,
   blankHr,
@@ -242,6 +243,20 @@ const byName = suggestAccountLink(employee({ email: '', fullName: 'Nguyễn Văn
   { id: 'uid-name', fullName: 'Nguyen Van An', email: 'khac@example.test', title: '', phone: '', accountKind: 'STAFF', status: 'ACTIVE' }
 ]);
 assert.equal(byName?.confidence, 'name');
+const sharedUsers = [
+  { id: 'uid-an', fullName: 'Nguyễn Văn An', email: 'an@example.test', alternateEmails: [], title: '', phone: '', accountKind: 'STAFF' as const, status: 'ACTIVE' as const }
+];
+const sure = planSureLinks(
+  [
+    employee({ id: 'emp-a', email: 'an@example.test', profileId: '' }),
+    employee({ id: 'emp-b', fullName: 'Trần Thị Bình', code: 'MIG-HR-2', email: 'an@example.test', profileId: '' })
+  ],
+  sharedUsers
+);
+assert.equal(sure.links.length, 1);
+assert.equal(sure.links[0].employee.id, 'emp-a');
+assert.deepEqual(sure.skippedNames, ['Trần Thị Bình']);
+
 assert.equal(
   profileIdTaken(
     [employee({ profileId: 'uid-an' }), employee({ id: 'emp-2', profileId: 'uid-an', fullName: 'Trần B', code: 'MIG-HR-2' })],

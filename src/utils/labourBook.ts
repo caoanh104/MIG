@@ -796,6 +796,36 @@ export function suggestAccountLink(
   return nameHit ? { user: nameHit, confidence: 'name' } : null;
 }
 
+export interface SureLinkPlan {
+  links: Array<{
+    employee: Pick<ERPEmployee, 'id' | 'fullName' | 'code' | 'email' | 'profileId'>;
+    user: Pick<ERPUserAccount, 'id' | 'fullName' | 'email'>;
+  }>;
+  skippedNames: string[];
+}
+
+/** Một tài khoản chỉ gắn một hồ sơ. Hồ sơ sau trùng email bị bỏ qua. */
+export function planSureLinks(
+  employees: Array<Pick<ERPEmployee, 'id' | 'fullName' | 'code' | 'email' | 'profileId'>>,
+  users: Array<Pick<ERPUserAccount, 'id' | 'fullName' | 'email' | 'alternateEmails' | 'title' | 'phone' | 'accountKind' | 'status'>>
+): SureLinkPlan {
+  const used = new Set(employees.map((employee) => (employee.profileId || '').trim()).filter(Boolean));
+  const links: SureLinkPlan['links'] = [];
+  const skippedNames: string[] = [];
+  for (const employee of employees) {
+    if ((employee.profileId || '').trim()) continue;
+    const suggestion = suggestAccountLink(employee, users);
+    if (!suggestion || suggestion.confidence !== 'email') continue;
+    if (used.has(suggestion.user.id)) {
+      skippedNames.push(employee.fullName);
+      continue;
+    }
+    used.add(suggestion.user.id);
+    links.push({ employee, user: suggestion.user });
+  }
+  return { links, skippedNames };
+}
+
 export function profileIdTaken(
   employees: Array<Pick<ERPEmployee, 'id' | 'profileId' | 'fullName' | 'code'>>,
   profileId: string,

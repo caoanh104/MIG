@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import type { ERPEmployee, ERPUserAccount } from '../../../types/erp';
-import { profileIdTaken, suggestAccountLink } from '../../../utils/labourBook';
+import { planSureLinks, profileIdTaken, suggestAccountLink } from '../../../utils/labourBook';
 
 export const AccountLinkPanel: React.FC<{
   employees: ERPEmployee[];
@@ -35,25 +35,28 @@ export const AccountLinkPanel: React.FC<{
   };
 
   const linkSure = async () => {
-    const pairs = employees.flatMap((employee) => {
-      if (employee.profileId) return [];
-      const suggestion = suggestAccountLink(employee, users);
-      if (!suggestion || suggestion.confidence !== 'email') return [];
-      if (profileIdTaken(employees, suggestion.user.id, employee.id)) return [];
-      return [{ employee, user: suggestion.user }];
-    });
-    if (pairs.length === 0) {
-      setNotice('Không có gợi ý khớp email nào còn trống.');
+    const plan = planSureLinks(employees, users);
+    if (plan.links.length === 0) {
+      setNotice(
+        plan.skippedNames.length
+          ? `Không gắn được: ${plan.skippedNames.join(', ')} trùng tài khoản đã có chủ.`
+          : 'Không có gợi ý khớp email nào còn trống.'
+      );
       return;
     }
-    const preview = pairs.map((pair) => `${pair.employee.fullName} → ${pair.user.fullName} (${pair.user.email})`).join('\n');
-    if (!window.confirm(`Gắn ${pairs.length} hồ sơ khớp email?\n${preview}`)) return;
+    const preview = plan.links.map((pair) => `${pair.employee.fullName} → ${pair.user.fullName} (${pair.user.email})`).join('\n');
+    const skipNote = plan.skippedNames.length ? `\nBỏ qua vì trùng tài khoản: ${plan.skippedNames.join(', ')}` : '';
+    if (!window.confirm(`Gắn ${plan.links.length} hồ sơ khớp email?\n${preview}${skipNote}`)) return;
     setBusyId('bulk');
     try {
-      for (const pair of pairs) {
-        await onLink(pair.employee, pair.user.id, pair.user.fullName);
+      for (const pair of plan.links) {
+        await onLink(pair.employee as ERPEmployee, pair.user.id, pair.user.fullName);
       }
-      setNotice(`Đã gắn ${pairs.length} hồ sơ khớp email.`);
+      setNotice(
+        plan.skippedNames.length
+          ? `Đã gắn ${plan.links.length} hồ sơ. Bỏ qua ${plan.skippedNames.join(', ')} vì tài khoản đã có chủ.`
+          : `Đã gắn ${plan.links.length} hồ sơ khớp email.`
+      );
     } catch (error) {
       setNotice(error instanceof Error ? error.message : 'Gắn hàng loạt bị dừng.');
     } finally {
