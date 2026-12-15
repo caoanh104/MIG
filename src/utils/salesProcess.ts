@@ -4,6 +4,7 @@ import type {
   OrderType,
   PlanMilestone,
   PriceCostLine,
+  QuoteLineItem,
   SalesApprovalKind,
   SalesApprovalRoute,
   SalesApprovalSettings
@@ -293,6 +294,7 @@ export function buildSalesApproval(params: {
   slaWorkingDays: number;
   brief?: string;
   priceLines?: PriceCostLine[];
+  quoteItems?: QuoteLineItem[];
   milestones?: PlanMilestone[];
   reworkCount?: number;
   now?: Date;
@@ -323,8 +325,9 @@ export function buildSalesApproval(params: {
     reworkCount: params.reworkCount ?? 0,
     brief: params.brief?.trim() || undefined,
     priceLines: params.priceLines,
+    quoteItems: params.quoteItems,
     marginPercent: totals?.marginPercent,
-    costTotal: totals?.costTotal,
+    costTotal: totals ? Math.round(totals.costTotal) : undefined,
     sellingTotal: totals?.sellingTotal,
     milestones: params.milestones,
     // Tờ trình mới chưa có xác nhận của Kế toán (ghi đè xác nhận cũ nếu trùng mã phiếu).
@@ -352,7 +355,7 @@ export function resubmitSalesApproval(
     milestones: patch.milestones || existing.milestones,
     amountVnd: Math.max(0, Math.round(patch.amountVnd || 0)),
     marginPercent: totals?.marginPercent ?? existing.marginPercent,
-    costTotal: totals?.costTotal ?? existing.costTotal,
+    costTotal: totals ? Math.round(totals.costTotal) : existing.costTotal,
     sellingTotal: totals?.sellingTotal ?? existing.sellingTotal,
     status: 'Chờ phê duyệt',
     routeTo:

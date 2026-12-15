@@ -6,6 +6,7 @@ import { doc, getDoc, setDoc, updateDoc, writeBatch } from 'firebase/firestore';
 import { canConfirmCash, canDecideApprovalItem, canEditSalesThreshold, canReadAllCommissions, canReadPayroll, listEntityScope, approvalListEquals, auditLogListEquals, loginLogListEquals } from '../utils/dutyRoles';
 import { commitFromApproval } from '../lib/attendanceApi';
 import { isSalesProcessKind } from '../utils/salesProcess';
+import { quoteMayPublish } from '../utils/quoteIssue';
 import { bomLineIssues } from '../utils/projectBom';
 import { appendHistory } from '../utils/qualityLifecycle';
 import {
@@ -1423,12 +1424,14 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     delete firestoreDoc.signToken;
 
     await saveErpDocument('erp_quotes', firestoreDoc);
-    await saveSigningCapabilityToken({
-      token,
-      docId: withToken.id,
-      docType: 'quote',
-      payload: withToken
-    });
+    if (quoteMayPublish(withToken)) {
+      await saveSigningCapabilityToken({
+        token,
+        docId: withToken.id,
+        docType: 'quote',
+        payload: withToken
+      });
+    }
 
     setQuotes((prev) => {
       const exists = prev.some((q) => q.id === withToken.id);
@@ -1621,8 +1624,11 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ]);
     } catch (error) {
       const detail = error instanceof Error ? error.message : String(error);
+      const denied = /permission-denied|insufficient permissions/i.test(detail);
       throw new Error(
-        `Không tạo được hợp đồng nên báo giá ${quote.code} vẫn giữ nguyên trạng thái (chưa đánh dấu đã chuyển). ${detail}`
+        denied
+          ? `Báo giá ${quote.code} chưa có tờ trình giá đã duyệt khớp dòng hàng, nên chưa chuyển được sang hợp đồng. Báo giá vẫn giữ nguyên trạng thái.`
+          : `Không tạo được hợp đồng nên báo giá ${quote.code} vẫn giữ nguyên trạng thái (chưa đánh dấu đã chuyển). ${detail}`
       );
     }
 
@@ -2257,6 +2263,22 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       });
       return;
     }
+    if (target.kind === 'PRICE_SHEET' && decision === 'Đã phê duyệt' && !target.financeConfirm) {
+      throw new Error('Chờ TCKT xác nhận giá rồi mới duyệt giá bán.');
+    }
+    if (
+      target.kind === 'PRICE_SHEET' &&
+      decision === 'Đã phê duyệt' &&
+      target.entity !== 'MVN' &&
+      target.entity !== 'MSG' &&
+      target.sourceType === 'erp_quotes' &&
+      target.sourceId
+    ) {
+      const linkedQuote = quotes.find((item) => item.id === target.sourceId);
+      if (linkedQuote && Math.round(target.amountVnd || 0) !== Math.round(linkedQuote.totalAmount || 0)) {
+        throw new Error('Giá trên báo giá không khớp tờ trình. Kinh doanh sửa giá và trình lại.');
+      }
+    }
     if (
       (target.sourceType === 'erp_ecn' || target.sourceType === 'erp_ncr' || target.sourceType === 'erp_scan_events') &&
       target.sourceId
@@ -2675,7 +2697,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (type === 'quote') {
         const q = quotes.find((x) => x.id === docId || x.code === docId);
         resolvedToken = q?.signToken || (q ? getOrGenerateDocToken(q.id) : undefined);
-        if (q && resolvedToken) {
+        if (q && resolvedToken && quoteMayPublish(q)) {
           saveSigningCapabilityToken({
             token: resolvedToken,
             docId: q.id,
@@ -2743,7 +2765,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (type === 'quote') {
       const q = quotes.find((x) => x.id === docId || x.code === docId);
       token = q?.signToken || (q ? getOrGenerateDocToken(q.id) : '');
-      if (q && token) {
+      if (q && token && quoteMayPublish(q)) {
         saveSigningCapabilityToken({
           token,
           docId: q.id,

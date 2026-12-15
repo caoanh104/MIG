@@ -358,6 +358,25 @@ async function main() {
   await expectDeny('guest get asset', getDoc(doc(guest, 'erp_assets', 'ast-1')));
   await expectDeny('guest get warranty', getDoc(doc(guest, 'erp_warranty_tickets', 'wt-1')));
   await expectAllow('guest get active token', getDoc(doc(guest, 'erp_signing_tokens', TOKEN)));
+  await expectAllow(
+    'admin can store a stale quote token payload',
+    updateDoc(doc(claimAdmin, 'erp_signing_tokens', TOKEN), {
+      payload: { totalAmount: 1 },
+      updatedAt: 't',
+    })
+  );
+  await expectDeny(
+    'guest cannot read a quote token whose price differs from the live quote',
+    getDoc(doc(guest, 'erp_signing_tokens', TOKEN))
+  );
+  await expectAllow(
+    'admin restores the quote token payload',
+    updateDoc(doc(claimAdmin, 'erp_signing_tokens', TOKEN), {
+      payload: { id: 'q-1', customerName: 'Khach A' },
+      updatedAt: 't2',
+    })
+  );
+  await expectAllow('guest reads the restored quote token', getDoc(doc(guest, 'erp_signing_tokens', TOKEN)));
   await expectDeny('guest list tokens', getDocs(query(collection(guest, 'erp_signing_tokens'), limit(10))));
   await expectDeny('guest get secret', getDoc(doc(guest, 'erp_signing_secrets', 'q-1')));
   await expectDeny('staff list secrets', getDocs(query(collection(staff, 'erp_signing_secrets'), limit(10))));
@@ -1286,7 +1305,7 @@ async function main() {
     ['erp_projects', 'prj-new', { id: 'prj-new', code: 'DA-9', name: 'Du an', budget: 10 }],
     ['erp_login_logs', 'log-new', { id: 'log-new', email: 'staff@mig.com.vn', userName: 'Nhan vien' }],
     ['erp_signing_secrets', 'sec-new', { id: 'sec-new', token: TOKEN, docId: 'q-new', docType: 'quote', status: 'ACTIVE', createdByUid: 'staff-1' }],
-    ['erp_signing_tokens', 'st_staff_token_0001', { id: 'st_staff_token_0001', docId: 'q-new', docType: 'quote', status: 'ACTIVE' }],
+    ['erp_signing_tokens', 'st_staff_token_0001', { id: 'st_staff_token_0001', docId: 'q-1', docType: 'quote', status: 'ACTIVE' }],
   ];
   for (const [collectionName, id, data] of staffCreates) {
     await expectDeny(`stranger cannot create ${collectionName}`, setDoc(doc(stranger, collectionName, id), data));
@@ -1317,6 +1336,86 @@ async function main() {
     updateDoc(doc(customerA, 'erp_customers', 'cus-new'), { name: 'Sua trai phep' })
   );
   await expectAllow('admin can delete a customer record', deleteDoc(doc(claimAdmin, 'erp_customers', 'cus-new')));
+  await expectAllow(
+    'sales refreshes the signing token after the issued quote price is current',
+    updateDoc(doc(staff, 'erp_signing_tokens', 'st_staff_token_0001'), {
+      payload: { totalAmount: 110, items: [] },
+      updatedAt: '2026-12-02T00:00:00.000Z',
+    })
+  );
+  await expectDeny(
+    'sales cannot put different payment terms on a quote signing token',
+    updateDoc(doc(staff, 'erp_signing_tokens', 'st_staff_token_0001'), {
+      payload: { totalAmount: 110, items: [], paymentTerms: 'Tra sau 90 ngay' },
+      updatedAt: '2026-12-02T00:00:00.000Z',
+    })
+  );
+  await expectDeny(
+    'sales cannot publish a stale price into an existing signing token',
+    updateDoc(doc(staff, 'erp_signing_tokens', 'st_staff_token_0001'), {
+      payload: { totalAmount: 1 },
+      updatedAt: '2026-12-02T00:00:00.000Z',
+    })
+  );
+  await expectDeny(
+    'staff cannot publish a signing token for a quote that is not issued',
+    setDoc(doc(staff, 'erp_signing_tokens', 'st_staff_token_pending'), {
+      id: 'st_staff_token_pending',
+      docId: 'q-new',
+      docType: 'quote',
+      status: 'ACTIVE',
+    })
+  );
+  await expectDeny(
+    'staff cannot publish a quote token when the quote document is missing',
+    setDoc(doc(staff, 'erp_signing_tokens', 'st_staff_token_missing'), {
+      id: 'st_staff_token_missing',
+      docId: 'q-does-not-exist',
+      docType: 'quote',
+      status: 'ACTIVE',
+      payload: { totalAmount: 999, items: [{ id: 'x', description: 'Gia ao', quantity: 1, unitPrice: 999 }] },
+    })
+  );
+  await expectDeny(
+    'staff cannot publish quote lines in a token with no document type',
+    setDoc(doc(staff, 'erp_signing_tokens', 'st_staff_token_notype'), {
+      id: 'st_staff_token_notype',
+      docId: 'q-not-a-real-quote',
+      docType: '',
+      status: 'ACTIVE',
+      payload: { items: [{ id: '1', description: 'Hang', quantity: 1 }], subtotal: 9, customerName: 'Ao' },
+    })
+  );
+  await expectDeny(
+    'staff cannot publish an unapproved price as a token for a missing quote',
+    setDoc(doc(staff, 'erp_signing_tokens', 'st_staff_token_mask2'), {
+      id: 'st_staff_token_mask2',
+      docId: 'q-not-a-real-quote',
+      docType: 'contract',
+      status: 'ACTIVE',
+      payload: { totalAmount: 999, items: [], customerName: 'Gia ao' },
+    })
+  );
+  await expectDeny(
+    'staff cannot hide an unissued quote behind another document type',
+    setDoc(doc(staff, 'erp_signing_tokens', 'st_staff_token_mask'), {
+      id: 'st_staff_token_mask',
+      docId: 'q-new',
+      docType: 'contract',
+      status: 'ACTIVE',
+      payload: { totalAmount: 999, items: [] },
+    })
+  );
+  await expectDeny(
+    'staff cannot publish a token whose price differs from the issued quote',
+    setDoc(doc(staff, 'erp_signing_tokens', 'st_staff_token_drift'), {
+      id: 'st_staff_token_drift',
+      docId: 'q-1',
+      docType: 'quote',
+      status: 'ACTIVE',
+      payload: { totalAmount: 1, customerName: 'Gia ao' },
+    })
+  );
 
   await expectDeny(
     'sales cannot create a finance ledger',
@@ -2309,6 +2408,427 @@ async function main() {
     updateDoc(doc(executive, 'erp_approvals', 'apr-high'), {
       status: 'Đã phê duyệt',
       decisionComment: 'Dong y gia',
+    })
+  );
+
+  // Lưu đồ MIG bước III: KD không gửi báo giá khi chưa có TCKT xác nhận và phiếu giá đã duyệt.
+  const issuedQuote = (id: string, total: number, status: string, entity = 'MIG') => ({
+    id,
+    code: id,
+    customerName: 'Khach gia',
+    entity,
+    status,
+    subtotal: total,
+    taxAmount: 0,
+    totalAmount: total,
+    items: [{ id: '1', description: 'Hang', quantity: 1, unitPrice: total, amount: total }],
+    costLines: [{ id: '1', description: 'Hang', quantity: 1, costUnit: 10, sellUnit: total }],
+    costTotal: 10,
+    marginPercent: 1,
+  });
+  const issueSheet = (id: string, total: number, route: string) => ({
+    id,
+    title: 'To trinh gia',
+    dept: 'Kinh doanh',
+    requester: 'Nhan vien',
+    requesterUid: 'staff-1',
+    createdByUid: 'staff-1',
+    entity: 'MIG',
+    status: 'Chờ phê duyệt',
+    createdAt: '02/12/2026',
+    sourceType: 'erp_quotes',
+    sourceId: id.replace('apr-quote-', ''),
+    moduleCode: 'KD05',
+    kind: 'PRICE_SHEET',
+    amountVnd: total,
+    sellingTotal: total,
+    costTotal: 10,
+    marginPercent: 1,
+    orderType: 'NGHIEN_CUU_PHAT_TRIEN',
+    routeTo: route,
+    dueAt: '2026-12-08T00:00:00.000Z',
+    priceLines: [{ id: '1', description: 'Hang', quantity: 1, costUnit: 10, sellUnit: total }],
+    quoteItems: [{ id: '1', description: 'Hang', quantity: 1, unitPrice: total, amount: total }],
+    financeConfirm: null,
+  });
+  await expectDeny(
+    'sales cannot file a MIG quote price sheet without the customer line snapshot',
+    setDoc(doc(staff, 'erp_approvals', 'apr-quote-q-nosnap'), (() => {
+      const sheet = issueSheet('apr-quote-q-nosnap', 1000, 'TRUONG_PHONG_KD');
+      delete (sheet as { quoteItems?: unknown }).quoteItems;
+      return sheet;
+    })())
+  );
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    const oldSheet = issueSheet('apr-quote-q-oldsheet', 1000, 'TRUONG_PHONG_KD');
+    delete (oldSheet as { quoteItems?: unknown }).quoteItems;
+    await setDoc(doc(db, 'erp_approvals', 'apr-quote-q-oldsheet'), {
+      ...oldSheet,
+      status: 'Đã phê duyệt',
+      financeConfirm: { by: 'Ke toan truong', byUid: 'chief-1', at: '2026-12-02T00:00:00.000Z', note: '' },
+    });
+    await setDoc(doc(db, 'erp_quotes', 'q-oldsheet'), issuedQuote('q-oldsheet', 1000, 'PENDING_APPROVAL'));
+  });
+  await expectAllow(
+    'an approved sheet from before quoteItems can still authorize send',
+    updateDoc(doc(staff, 'erp_quotes', 'q-oldsheet'), { status: 'SENT' })
+  );
+  await expectAllow(
+    'sales prepares a MIG quote that is not yet sent',
+    setDoc(doc(staff, 'erp_quotes', 'q-issue'), issuedQuote('q-issue', 200000000, 'PENDING_APPROVAL'))
+  );
+  await expectDeny(
+    'sales cannot create a MIG quote that is already sent',
+    setDoc(doc(staff, 'erp_quotes', 'q-born-sent'), issuedQuote('q-born-sent', 200000000, 'SENT'))
+  );
+  await expectDeny(
+    'sales cannot mark the quote sent before the price sheet is approved',
+    updateDoc(doc(staff, 'erp_quotes', 'q-issue'), { status: 'SENT' })
+  );
+  await expectAllow(
+    'sales files the R&D price sheet',
+    setDoc(doc(staff, 'erp_approvals', 'apr-quote-q-issue'), issueSheet('apr-quote-q-issue', 200000000, 'BAN_TONG_GIAM_DOC'))
+  );
+  await expectDeny(
+    'sales cannot reject the price in the name of finance',
+    updateDoc(doc(staff, 'erp_approvals', 'apr-quote-q-issue'), {
+      status: 'Từ chối',
+      rejectReason: 'Tu cho',
+      decisionComment: 'Tu cho',
+    })
+  );
+  await expectAllow(
+    'finance returns the MIG price sheet to sales',
+    updateDoc(doc(chief, 'erp_approvals', 'apr-quote-q-issue'), {
+      status: 'Từ chối',
+      rejectReason: 'Bien thap',
+      decisionComment: 'Bien thap',
+      updatedAt: '2026-12-02T00:00:00.000Z',
+    })
+  );
+  await expectAllow(
+    'sales resubmits the returned price sheet',
+    updateDoc(doc(staff, 'erp_approvals', 'apr-quote-q-issue'), {
+      status: 'Chờ phê duyệt',
+      reworkCount: 1,
+      financeConfirm: null,
+      brief: 'Da sua gia',
+    })
+  );
+  await expectDeny(
+    'board still cannot approve before finance confirms again',
+    updateDoc(doc(executive, 'erp_approvals', 'apr-quote-q-issue'), {
+      status: 'Đã phê duyệt',
+      decisionComment: 'Som',
+    })
+  );
+  await expectAllow(
+    'finance confirms the refiled selling price',
+    updateDoc(doc(chief, 'erp_approvals', 'apr-quote-q-issue'), {
+      financeConfirm: { by: 'Ke toan truong', byUid: 'chief-1', at: '2026-12-02T01:00:00.000Z', note: 'Dat' },
+      updatedAt: '2026-12-02T01:00:00.000Z',
+    })
+  );
+  await expectDeny(
+    'sales cannot send the quote after finance confirms but before the board approves',
+    updateDoc(doc(staff, 'erp_quotes', 'q-issue'), { status: 'SENT' })
+  );
+  await expectAllow(
+    'board approves the confirmed MIG price',
+    updateDoc(doc(executive, 'erp_approvals', 'apr-quote-q-issue'), {
+      status: 'Đã phê duyệt',
+      decisionComment: 'Dong y gia ban',
+    })
+  );
+  await expectDeny(
+    'sales cannot send a different total than the approved sheet',
+    updateDoc(doc(staff, 'erp_quotes', 'q-issue'), { status: 'SENT', totalAmount: 1 })
+  );
+  await expectDeny(
+    'sales cannot send a quote whose line items differ from the approved sheet',
+    updateDoc(doc(staff, 'erp_quotes', 'q-issue'), {
+      status: 'SENT',
+      items: [{ id: '9', description: 'Hang khac', quantity: 1, unitPrice: 200000000, amount: 200000000 }],
+    })
+  );
+  await expectDeny(
+    'sales cannot send a quote whose cost lines differ from the approved sheet',
+    updateDoc(doc(staff, 'erp_quotes', 'q-issue'), {
+      status: 'SENT',
+      costLines: [{ id: '9', description: 'Von khac', quantity: 1, costUnit: 10, sellUnit: 200000000 }],
+    })
+  );
+  await expectAllow(
+    'sales marks the quote sent after finance and the board',
+    updateDoc(doc(staff, 'erp_quotes', 'q-issue'), { status: 'SENT' })
+  );
+  await expectDeny(
+    'sales cannot keep the sent quote after changing the selling price',
+    updateDoc(doc(staff, 'erp_quotes', 'q-issue'), { totalAmount: 210000000, subtotal: 210000000 })
+  );
+  await expectAllow(
+    'sales drops the sent quote back to pending when the price changes',
+    updateDoc(doc(staff, 'erp_quotes', 'q-issue'), {
+      status: 'PENDING_APPROVAL',
+      totalAmount: 210000000,
+      subtotal: 210000000,
+    })
+  );
+  await expectAllow(
+    'sales reopens the approved price sheet after the price change',
+    updateDoc(doc(staff, 'erp_approvals', 'apr-quote-q-issue'), {
+      status: 'Chờ phê duyệt',
+      financeConfirm: null,
+      reworkCount: 2,
+      amountVnd: 210000000,
+      sellingTotal: 210000000,
+      priceLines: [{ id: '1', description: 'RD', quantity: 1, costUnit: 10, sellUnit: 210000000 }],
+    })
+  );
+  await expectDeny(
+    'sales cannot send again until the new price is confirmed and approved',
+    updateDoc(doc(staff, 'erp_quotes', 'q-issue'), { status: 'SENT', totalAmount: 210000000 })
+  );
+
+  await expectAllow(
+    'MVN quote can be created already sent',
+    setDoc(doc(executive, 'erp_quotes', 'q-mvn-sent'), issuedQuote('q-mvn-sent', 1000, 'SENT', 'MVN'))
+  );
+  await expectAllow(
+    'a legacy approved MIG quote with no price sheet can still be marked sent',
+    setDoc(doc(claimAdmin, 'erp_quotes', 'q-legacy-approved'), issuedQuote('q-legacy-approved', 5000, 'APPROVED')).then(() =>
+      updateDoc(doc(staff, 'erp_quotes', 'q-legacy-approved'), { status: 'SENT' })
+    )
+  );
+  await expectDeny(
+    'a legacy sent quote cannot change price while becoming a contract',
+    updateDoc(doc(staff, 'erp_quotes', 'q-legacy-approved'), { status: 'CONVERTED', totalAmount: 1 })
+  );
+  await expectAllow(
+    'a legacy sent MIG quote with no price sheet can become a contract',
+    updateDoc(doc(staff, 'erp_quotes', 'q-legacy-approved'), { status: 'CONVERTED' })
+  );
+
+  await expectAllow(
+    'sales prepares a quote under the department threshold',
+    setDoc(doc(staff, 'erp_quotes', 'q-low-issue'), issuedQuote('q-low-issue', 1000000, 'PENDING_APPROVAL'))
+  );
+  await expectAllow(
+    'sales files the under-threshold price sheet on the department route',
+    setDoc(doc(staff, 'erp_approvals', 'apr-quote-q-low-issue'), issueSheet('apr-quote-q-low-issue', 1000000, 'TRUONG_PHONG_KD'))
+  );
+  await expectAllow(
+    'finance confirms the under-threshold price',
+    updateDoc(doc(chief, 'erp_approvals', 'apr-quote-q-low-issue'), {
+      financeConfirm: { by: 'Ke toan truong', byUid: 'chief-1', at: '2026-12-02T02:00:00.000Z', note: '' },
+      updatedAt: '2026-12-02T02:00:00.000Z',
+    })
+  );
+  await expectAllow(
+    'sales head approves the under-threshold price sheet',
+    updateDoc(doc(salesHead, 'erp_approvals', 'apr-quote-q-low-issue'), {
+      status: 'Đã phê duyệt',
+      decisionComment: 'Duoi nguong',
+    })
+  );
+  await expectAllow(
+    'sales sends the under-threshold quote after the department approval',
+    updateDoc(doc(staff, 'erp_quotes', 'q-low-issue'), { status: 'APPROVED' })
+  );
+  await expectDeny(
+    'sales cannot jump a pending MIG quote to accepted and skip the price sheet',
+    updateDoc(doc(staff, 'erp_quotes', 'q-issue'), { status: 'ACCEPTED' })
+  );
+  await expectDeny(
+    'sales cannot jump a pending MIG quote to converted and skip the price sheet',
+    updateDoc(doc(staff, 'erp_quotes', 'q-issue'), { status: 'CONVERTED' })
+  );
+  await expectDeny(
+    'sales cannot create a MIG quote that is already accepted',
+    setDoc(doc(staff, 'erp_quotes', 'q-born-accepted'), issuedQuote('q-born-accepted', 1000, 'ACCEPTED'))
+  );
+  await expectDeny(
+    'sales cannot expire a pending MIG quote without the price sheet',
+    updateDoc(doc(staff, 'erp_quotes', 'q-issue'), { status: 'EXPIRED' })
+  );
+  await expectDeny(
+    'sales cannot mark a pending MIG quote approved without the price sheet',
+    updateDoc(doc(staff, 'erp_quotes', 'q-issue'), { status: 'APPROVED' })
+  );
+  await expectDeny(
+    'sales cannot create a MIG quote that is already converted',
+    setDoc(doc(staff, 'erp_quotes', 'q-born-converted'), issuedQuote('q-born-converted', 1000, 'CONVERTED'))
+  );
+  await expectDeny(
+    'sales cannot create a MIG quote that is already expired',
+    setDoc(doc(staff, 'erp_quotes', 'q-born-expired'), issuedQuote('q-born-expired', 1000, 'EXPIRED'))
+  );
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const setup = ctx.firestore();
+    await setDoc(doc(setup, 'erp_quotes', 'q-old-expired'), issuedQuote('q-old-expired', 4000, 'EXPIRED'));
+    await setDoc(doc(setup, 'erp_quotes', 'q-old-accepted'), issuedQuote('q-old-accepted', 4000, 'ACCEPTED'));
+    await setDoc(doc(setup, 'erp_quotes', 'q-legacy-open'), issuedQuote('q-legacy-open', 4000, 'APPROVED'));
+    await setDoc(doc(setup, 'erp_quotes', 'q-legacy-flip'), issuedQuote('q-legacy-flip', 5000, 'SENT'));
+    await setDoc(doc(setup, 'erp_users', 'mvn-close'), {
+      id: 'mvn-close',
+      fullName: 'Kinh doanh MVN',
+      email: 'kd.mvn@mig.com.vn',
+      departmentCode: 'PHONG_KINH_DOANH',
+      role: 'STAFF',
+      roleCode: 'STAFF',
+      entity: 'MVN',
+      accountKind: 'STAFF',
+      status: 'ACTIVE',
+    });
+    await setDoc(doc(setup, 'erp_quotes', 'q-mismatch'), issuedQuote('q-mismatch', 5000, 'SENT'));
+    await setDoc(doc(setup, 'erp_quotes', 'q-no-sheet'), issuedQuote('q-no-sheet', 3000, 'PENDING_APPROVAL'));
+    const mismatch = issueSheet('apr-quote-q-mismatch', 9999, 'BAN_TONG_GIAM_DOC');
+    await setDoc(doc(setup, 'erp_approvals', 'apr-quote-q-mismatch'), {
+      ...mismatch,
+      status: 'Đã phê duyệt',
+      financeConfirm: { by: 'Ke toan truong', byUid: 'chief-1', at: '2026-12-02T00:00:00.000Z', note: '' },
+    });
+    await setDoc(doc(setup, 'erp_users', 'tckt-all'), {
+      id: 'tckt-all',
+      fullName: 'TCKT lien phap nhan',
+      email: 'tckt.all@mig.com.vn',
+      departmentCode: 'PHONG_TAI_CHINH_KE_TOAN',
+      role: 'STAFF',
+      entity: 'ALL',
+      accountKind: 'STAFF',
+      status: 'ACTIVE',
+    });
+  });
+  await expectDeny(
+    'an already expired quote cannot become approved without a sheet',
+    updateDoc(doc(staff, 'erp_quotes', 'q-old-expired'), { status: 'APPROVED' })
+  );
+  await expectDeny(
+    'an already expired quote cannot become sent without a sheet',
+    updateDoc(doc(staff, 'erp_quotes', 'q-old-expired'), { status: 'SENT' })
+  );
+  await expectDeny(
+    'an expired quote cannot keep EXPIRED after the selling price changes',
+    updateDoc(doc(staff, 'erp_quotes', 'q-old-expired'), { totalAmount: 5000, subtotal: 5000 })
+  );
+  await expectDeny(
+    'an accepted quote cannot become sent without a sheet',
+    updateDoc(doc(staff, 'erp_quotes', 'q-old-accepted'), { status: 'SENT' })
+  );
+  await expectAllow(
+    'a legacy accepted MIG quote with no price sheet can expire',
+    updateDoc(doc(staff, 'erp_quotes', 'q-old-accepted'), { status: 'EXPIRED' })
+  );
+  await expectAllow(
+    'a legacy approved MIG quote with no price sheet can become a contract',
+    updateDoc(doc(staff, 'erp_quotes', 'q-legacy-open'), { status: 'CONVERTED' })
+  );
+  const mvnClose = testEnv.authenticatedContext('mvn-close', {
+    email: 'kd.mvn@mig.com.vn',
+    email_verified: true,
+  }).firestore();
+  await expectDeny(
+    'MVN staff cannot convert a legacy MIG quote',
+    updateDoc(doc(mvnClose, 'erp_quotes', 'q-legacy-flip'), { status: 'CONVERTED' })
+  );
+  await expectDeny(
+    'legacy close cannot flip entity and change the price',
+    updateDoc(doc(staff, 'erp_quotes', 'q-legacy-flip'), { status: 'CONVERTED', entity: 'MVN', totalAmount: 1 })
+  );
+  await expectDeny(
+    'legacy close cannot change the party B seal',
+    updateDoc(doc(staff, 'erp_quotes', 'q-legacy-flip'), {
+      status: 'CONVERTED',
+      partyBSignature: { signed: true, signerName: 'X' },
+    })
+  );
+  await expectAllow(
+    'a legacy sent MIG quote can still convert after those blocked writes',
+    updateDoc(doc(staff, 'erp_quotes', 'q-legacy-flip'), { status: 'CONVERTED' })
+  );
+  await expectDeny(
+    'a sent quote cannot convert when its price sheet does not match',
+    updateDoc(doc(staff, 'erp_quotes', 'q-mismatch'), { status: 'CONVERTED' })
+  );
+  const tcktAll = testEnv.authenticatedContext('tckt-all', {
+    email: 'tckt.all@mig.com.vn',
+    email_verified: true,
+  }).firestore();
+  await expectDeny(
+    'finance cannot reject a MIG quote that has no pending price sheet',
+    updateDoc(doc(tcktAll, 'erp_quotes', 'q-no-sheet'), { status: 'REJECTED', updatedAt: '2026-12-02T03:00:00.000Z' })
+  );
+  await expectDeny(
+    'finance cannot reject a MIG quote whose price sheet is already approved',
+    updateDoc(doc(tcktAll, 'erp_quotes', 'q-low-issue'), { status: 'REJECTED', updatedAt: '2026-12-02T03:00:00.000Z' })
+  );
+  await expectAllow(
+    'finance with entity ALL can return a pending MIG quote',
+    updateDoc(doc(tcktAll, 'erp_quotes', 'q-issue'), { status: 'REJECTED', updatedAt: '2026-12-02T03:00:00.000Z' })
+  );
+  await expectDeny(
+    'admin cannot mark a quote sent on update without a price sheet',
+    updateDoc(doc(claimAdmin, 'erp_quotes', 'q-issue'), { status: 'SENT' })
+  );
+  await expectDeny(
+    'an approved quote cannot keep that status after the cost changes',
+    updateDoc(doc(staff, 'erp_quotes', 'q-low-issue'), { costTotal: 999, marginPercent: 1 })
+  );
+  await expectDeny(
+    'a sent legacy quote cannot keep SENT after cost lines change',
+    updateDoc(doc(staff, 'erp_quotes', 'q-legacy-approved'), {
+      costTotal: 50,
+      marginPercent: 99,
+      costLines: [{ id: '1', quantity: 1, costUnit: 50, sellUnit: 5000, description: 'Von' }],
+    })
+  );
+  await expectAllow(
+    'sales returns the approved quote to pending before editing cost',
+    updateDoc(doc(staff, 'erp_quotes', 'q-low-issue'), { status: 'PENDING_APPROVAL', costTotal: 999 })
+  );
+  await expectDeny(
+    'sales cannot reissue after changing cost on the old confirmed sheet',
+    updateDoc(doc(staff, 'erp_quotes', 'q-low-issue'), { status: 'ACCEPTED' })
+  );
+  await expectAllow(
+    'sales prepares a quote the customer must not accept early',
+    setDoc(doc(staff, 'erp_quotes', 'q-hop'), issuedQuote('q-hop', 3000, 'PENDING_APPROVAL'))
+  );
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), 'erp_signing_secrets', 'q-hop'), {
+      id: 'q-hop',
+      docId: 'q-hop',
+      docType: 'quote',
+      token: TOKEN,
+      status: 'ACTIVE',
+    });
+  });
+  const hopSig = { signed: true, signerName: 'Khach' };
+  await expectAllow(
+    'customer files a signature proof for a quote that is still pending',
+    setDoc(doc(guest, 'erp_party_a_proofs', 'q-hop'), {
+      token: TOKEN,
+      docId: 'q-hop',
+      partyASignature: hopSig,
+      status: 'ACCEPTED',
+      updatedAt: 'now',
+    })
+  );
+  await expectDeny(
+    'the customer cannot turn an accepted quote into a sent quote',
+    updateDoc(doc(guest, 'erp_quotes', 'q-1'), {
+      partyASignature,
+      status: 'SENT',
+      updatedAt: 'now',
+    })
+  );
+  await expectDeny(
+    'the customer cannot accept a MIG quote that was never sent',
+    updateDoc(doc(guest, 'erp_quotes', 'q-hop'), {
+      partyASignature: hopSig,
+      status: 'ACCEPTED',
+      updatedAt: 'now',
     })
   );
 
