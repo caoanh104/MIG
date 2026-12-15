@@ -91,7 +91,9 @@ const LeaveTab: React.FC<Props> = ({ actor, email, entity, leaves, quotas, emplo
     }
     if (form.type === 'PHEP_NAM') {
       const charges = annualLeaveCharges({ from: form.from, to: form.to, startHalf: form.startHalf, endHalf, days: counted.days, leaveType: form.type }, calendar);
-      const issue = annualBalanceIssue(charges, quotas.filter((item) => item.personKey === person));
+      const known = quotas.filter((item) => item.personKey === person);
+      const balances = remoteQuota && remoteQuota.personKey === person && !known.some((item) => item.year === remoteQuota.year) ? [...known, remoteQuota] : known;
+      const issue = annualBalanceIssue(charges, balances);
       if (issue) {
         onShowToast(issue, 'error');
         return;

@@ -134,7 +134,7 @@ const AttendancePanel: React.FC<Props> = ({ selectedEntity, onShowToast }) => {
         <OvertimeTab actor={actor} email={currentUser?.email || ''} entity={entity} items={ots} employees={employeeRows} accounts={accountRows} calendar={calendar} onShowToast={onShowToast} />
       )}
       {tab === 'report' && (hr || head || isBoardActor(actor) ? (
-        <ReportTab entity={entity} sheets={sheets} leaves={leaves} ots={ots} locks={locks} onShowToast={onShowToast} />
+        <ReportTab entity={entity} sheets={sheets} leaves={leaves} ots={ots} locks={locks} calendar={calendar} onShowToast={onShowToast} />
       ) : (
         <p className="text-xs text-slate-500">Báo cáo tháng dành cho Hành chính – Nhân sự và Ban Giám đốc.</p>
       ))}

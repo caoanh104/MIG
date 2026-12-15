@@ -2647,7 +2647,7 @@ service cloud.firestore {
 
       function approvalDecisionOk() {
         return incoming().status == existing().status ||
-          (existing().get('sourceType','') == 'erp_attendance' && existing().status == 'Chờ phê duyệt' && incoming().status == 'Từ chối' && (existing().get('createdByUid','') == request.auth.uid || existing().get('requesterUid','') == request.auth.uid) && incoming().rejectReason is string && incoming().rejectReason.size() > 0 && incoming().rejectReason.size() <= 2000) ||
+          (existing().get('sourceType','') == 'erp_attendance' && existing().status == 'Chờ phê duyệt' && incoming().status == 'Từ chối' && (existing().get('createdByUid','') == request.auth.uid || existing().get('requesterUid','') == request.auth.uid) && incoming().rejectReason is string && incoming().rejectReason.size() > 0 && incoming().rejectReason.size() <= 2000 && get(/databases/$(database)/documents/erp_attendance/$(existing().get('sourceId',''))).data.status == 'TU_CHOI') ||
           (
             canDecideThisApproval() &&
             notSelfApproval() &&
@@ -4890,12 +4890,12 @@ service cloud.firestore {
         let n = incoming();
         let e = existing();
         let keys = n.diff(e).affectedKeys();
-        return w.on && hasValidId(id) && idUnchanged() && base(n) && see(w, e) && n.kind == e.kind && n.entity == e.entity && n.get('personKey','') == e.get('personKey','') && n.get('yearMonth','') == e.get('yearMonth','') && (n.get('ownerUid','') == e.get('ownerUid','') || e.get('ownerUid','') == '') && (
+        return w.on && hasValidId(id) && idUnchanged() && base(n) && see(w, e) && n.kind == e.kind && n.entity == e.entity && n.get('personKey','') == e.get('personKey','') && (n.get('yearMonth','') == e.get('yearMonth','') || (n.kind == 'OT' && n.date is string && n.yearMonth is string && n.date.matches(n.yearMonth + '-[0-9]{2}'))) && (n.get('ownerUid','') == e.get('ownerUid','') || e.get('ownerUid','') == '') && (
           (e.kind == 'SHEET' && w.hr && !own(e) && !own(n) && !shut(e.entity, e.yearMonth) && n.days.matches('^[.CNPKLT]{31}$')) ||
           (e.kind == 'QUOTA' && w.hr && !own(e)) ||
           (e.kind == 'CAL' && w.hr && n.saturday in ['OFF','HALF','WORK'] && n.holidays is list && n.holidays.size() <= 40) ||
           (e.kind == 'LOCK' && ((n.locked == true && w.hr) || (e.locked == true && n.locked == false && w.ex))) ||
-          (e.kind in ['LEAVE','OT'] && own(e) && e.status == 'CHO_QUAN_LY' && n.status in ['CHO_QUAN_LY','TU_CHOI'] && keys.hasOnly(['status','reason','from','to','date','days','hours','leaveType','dayKind','startHalf','endHalf','year','updatedAt']) && (n.kind != 'LEAVE' || (n.days > 0 && n.days <= 60)) && (n.kind != 'OT' || (n.hours > 0 && n.hours <= 12))) ||
+          (e.kind in ['LEAVE','OT'] && own(e) && e.status == 'CHO_QUAN_LY' && n.status in ['CHO_QUAN_LY','TU_CHOI'] && keys.hasOnly(['status','reason','from','to','date','days','hours','leaveType','dayKind','startHalf','endHalf','year','yearMonth','updatedAt']) && dayOk(n.get('from','')) && dayOk(n.get('to','')) && dayOk(n.get('date','')) && (n.kind != 'LEAVE' || (n.days > 0 && n.days <= 60 && n.from.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') && n.to.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'))) && (n.kind != 'OT' || (n.hours > 0 && n.hours <= 12 && n.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') && n.yearMonth == n.date[0:7]))) ||
           (e.kind in ['LEAVE','OT'] && !own(e) && keys.hasOnly(['status','managerUid','managerName','managerAt','managerNote','hrUid','hrName','hrAt','hrNote','updatedAt']) && (
             (e.status == 'CHO_QUAN_LY' && n.status == 'CHO_HCNS' && n.get('managerUid','') == request.auth.uid && (e.get('managerUid','') == '' || e.get('managerUid','') == request.auth.uid) && (head(w, e) || w.ex)) ||
             (e.status == 'CHO_QUAN_LY' && n.status == 'TU_CHOI' && (head(w, e) || w.ex)) ||

@@ -162,12 +162,16 @@ export async function submitRequest(request: RequestDoc, actor: AttActor): Promi
 }
 
 export async function withdrawStored(request: RequestDoc, actor: AttActor): Promise<void> {
-  const next = withdrawRequest(request, actor, new Date().toISOString());
-  if (!next.ok) throw new Error(next.error);
-  await saveErpDocument(ATTENDANCE_COLLECTION, next.doc);
-  const ticket = approvalFor(request, 'QUAN_LY', actor);
-  await writeApproval(closedApproval(ticket, 'Từ chối', actor, 'Đã rút đơn', next.doc.updatedAt));
-  await audit(actor, request.entity, 'APPROVAL_DECISION', request.id, `Rút đơn ${request.employeeName}.`);
+  const fresh = (await loadRequest(request.id)) || request;
+  const withdrawn = fresh.status === 'TU_CHOI' && !fresh.managerUid && !fresh.hrUid;
+  if (!withdrawn) {
+    const next = withdrawRequest(fresh, actor, new Date().toISOString());
+    if (!next.ok) throw new Error(next.error);
+    await saveErpDocument(ATTENDANCE_COLLECTION, next.doc);
+  }
+  const ticket = approvalFor(fresh, 'QUAN_LY', actor);
+  await writeApproval(closedApproval(ticket, 'Từ chối', actor, 'Đã rút đơn', new Date().toISOString()));
+  await audit(actor, fresh.entity, 'APPROVAL_DECISION', fresh.id, `Rút đơn ${fresh.employeeName}.`);
 }
 
 async function loadRequest(id: string): Promise<RequestDoc | null> {
@@ -233,9 +237,29 @@ export async function commitDecision(args: {
 }): Promise<string> {
   const fresh = (await loadRequest(args.request.id)) || args.request;
   const decided = applyDecision(fresh, args.action, args.actor, args.note, new Date().toISOString());
-  if (!decided.ok) throw new Error(decided.error);
+  if (!decided.ok) {
+    const at = new Date().toISOString();
+    if (args.action === 'APPROVE' && fresh.status === 'CHO_HCNS') {
+      await writeApproval(closedApproval(approvalFor(fresh, 'QUAN_LY', args.actor), 'Đã phê duyệt', args.actor, args.note.trim() || 'Đã phê duyệt', at));
+      await writeApproval(approvalFor(fresh, 'HCNS', args.actor));
+      return '';
+    }
+    if (args.action === 'APPROVE' && fresh.status === 'DUYET') {
+      const mirror = args.approval?.attStep === 'HCNS' ? args.approval : approvalFor(fresh, 'HCNS', args.actor);
+      await writeApproval(closedApproval(mirror, 'Đã phê duyệt', args.actor, args.note.trim() || 'Đã phê duyệt', at));
+      return '';
+    }
+    if (args.action === 'REJECT' && fresh.status === 'TU_CHOI') {
+      const step = fresh.hrUid ? 'HCNS' : 'QUAN_LY';
+      const mirror = args.approval?.attStep === step ? args.approval : approvalFor(fresh, step, args.actor);
+      await writeApproval(closedApproval(mirror, 'Từ chối', args.actor, args.note.trim() || 'Từ chối', at));
+      return '';
+    }
+    throw new Error(decided.error);
+  }
   const nextDoc = decided.result.doc;
-  const charges = nextDoc.kind === 'LEAVE' && nextDoc.status === 'DUYET' ? annualLeaveCharges(nextDoc) : [];
+  const workCalendar = nextDoc.kind === 'LEAVE' ? await readCalendar(nextDoc.entity) : undefined;
+  const charges = nextDoc.kind === 'LEAVE' && nextDoc.status === 'DUYET' ? annualLeaveCharges(nextDoc, workCalendar) : [];
   const link = personLinkOf(nextDoc);
   await runTransaction(db, async (tx) => {
     const ref = doc(db, ATTENDANCE_COLLECTION, nextDoc.id);
@@ -273,6 +297,7 @@ export async function cancelApprovedLeave(request: LeaveDoc, actor: AttActor, no
     throw new Error('Hành chính – Nhân sự hoặc Ban Giám đốc mới được hủy đơn của người khác.');
   }
   const at = new Date().toISOString();
+  const workCalendar = await readCalendar(request.entity);
   await runTransaction(db, async (tx) => {
     const ref = doc(db, ATTENDANCE_COLLECTION, request.id);
     const snap = await tx.get(ref);
@@ -280,7 +305,7 @@ export async function cancelApprovedLeave(request: LeaveDoc, actor: AttActor, no
     const current = snap.data() as LeaveDoc;
     if (current.status === 'HUY') return;
     if (current.status !== 'DUYET' || current.kind !== 'LEAVE') throw new Error('Chỉ hủy đơn nghỉ đã duyệt.');
-    const charges = annualLeaveCharges(current);
+    const charges = annualLeaveCharges(current, workCalendar);
     const writes: QuotaDoc[] = [];
     for (const charge of charges) {
       const quotaRef = doc(db, ATTENDANCE_COLLECTION, quotaDocId(current.entity, current.personKey, charge.year));

@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { readLock } from '../../../lib/attendanceApi';
-import { buildMonthlySummary, payrollExportRows, type EntityCode, type LeaveDoc, type LockDoc, type OtDoc, type TimesheetDoc } from '../../../utils/attendance';
+import { buildMonthlySummary, payrollExportRows, type EntityCode, type LeaveDoc, type LockDoc, type OtDoc, type TimesheetDoc, type WorkCalendar } from '../../../utils/attendance';
 import { downloadXlsx, xlsxFailureMessage } from '../../../utils/xlsxExport';
 import { Card, btnPrimary, field, monthNow } from './parts';
 
@@ -10,10 +10,11 @@ interface Props {
   leaves: LeaveDoc[];
   ots: OtDoc[];
   locks: LockDoc[];
+  calendar: WorkCalendar;
   onShowToast: (message: string, type?: 'success' | 'info' | 'error') => void;
 }
 
-const ReportTab: React.FC<Props> = ({ entity, sheets, leaves, ots, locks, onShowToast }) => {
+const ReportTab: React.FC<Props> = ({ entity, sheets, leaves, ots, locks, calendar, onShowToast }) => {
   const [month, setMonth] = useState(monthNow());
   const [department, setDepartment] = useState('');
   const departments = useMemo(() => {
@@ -43,7 +44,7 @@ const ReportTab: React.FC<Props> = ({ entity, sheets, leaves, ots, locks, onShow
     ots,
     locked,
     departmentCode: department || undefined
-  }), [entity, month, sheets, leaves, ots, locked, department]);
+  }, calendar), [entity, month, sheets, leaves, ots, locked, department, calendar]);
 
   return (
     <Card

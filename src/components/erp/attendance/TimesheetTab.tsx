@@ -64,8 +64,13 @@ const TimesheetTab: React.FC<Props> = ({ actor, entity, sheets, locks, employees
   const [note, setNote] = useState('');
   const [preview, setPreview] = useState<ImportRow[] | null>(null);
   const [overwriteOk, setOverwriteOk] = useState(false);
-  const [holidayText, setHolidayText] = useState(calendar.holidays.join('\n'));
-  useEffect(() => { setHolidayText(calendar.holidays.join('\n')); }, [calendar]);
+  const savedHolidays = calendar.holidays.join('\n');
+  const [holidayText, setHolidayText] = useState(savedHolidays);
+  const [holidayBase, setHolidayBase] = useState(savedHolidays);
+  if (savedHolidays !== holidayBase) {
+    setHolidayBase(savedHolidays);
+    if (holidayText === holidayBase) setHolidayText(savedHolidays);
+  }
   const [busy, setBusy] = useState(false);
   const people = useMemo(
     () => employees.filter((item) => item.entity === entity).map((item) => linkEmployee(item, accounts)),
@@ -173,7 +178,10 @@ const TimesheetTab: React.FC<Props> = ({ actor, entity, sheets, locks, employees
         };
       });
       const blocked = locks.filter((item) => item.locked).map((item) => `${item.entity}-${item.yearMonth}`);
-      const open = batch.filter((item) => !blocked.includes(`${item.entity}-${item.yearMonth}`));
+      const ownKeys = new Set([actor.uid, actor.profileId].filter(Boolean));
+      const open = batch.filter((item) => !blocked.includes(`${item.entity}-${item.yearMonth}`) && !ownKeys.has(item.ownerUid) && !ownKeys.has(item.profileId) && !ownKeys.has(item.personKey));
+      const skippedOwn = batch.length - batch.filter((item) => !ownKeys.has(item.ownerUid) && !ownKeys.has(item.profileId) && !ownKeys.has(item.personKey)).length;
+      if (skippedOwn) onShowToast(`Bỏ ${skippedOwn} dòng là bảng công của chính bạn.`, 'info');
       if (!open.length) throw new Error('Các tháng trong file đã chốt công.');
       const replaced = open.filter((item) => sheets.some((sheet) => sheet.personKey === item.personKey && sheet.yearMonth === item.yearMonth));
       if (replaced.length && !overwriteOk) {

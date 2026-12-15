@@ -371,6 +371,7 @@ async function main() {
         managerUid: 'head-mig',
         updatedAt: '2026-12-03T00:00:00.000Z'
       });
+      await setDoc(doc(root, 'erp_attendance', 'lv-withdraw'), { ...leave('lv-withdraw', 'staff-mig'), status: 'TU_CHOI' });
       await setDoc(doc(root, 'erp_approvals', 'apr-att-own'), {
         id: 'apr-att-own',
         title: 'Đơn nghỉ phép – Nguyen An Thu – 2026-12-14 → 2026-12-14',

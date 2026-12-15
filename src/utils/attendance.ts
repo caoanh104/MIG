@@ -934,7 +934,7 @@ export interface SummarySource {
   departmentCode?: string;
 }
 
-export function buildMonthlySummary(source: SummarySource): PayrollMonthRow[] {
+export function buildMonthlySummary(source: SummarySource, calendar: WorkCalendar = DEFAULT_CALENDAR): PayrollMonthRow[] {
   const people = new Map<string, PayrollMonthRow>();
   const ensure = (seed: {
     personKey: string;
@@ -993,7 +993,7 @@ export function buildMonthlySummary(source: SummarySource): PayrollMonthRow[] {
   source.leaves
     .filter((leave) => leave.entity === source.entity && leave.status === 'DUYET' && deptOk(leave.departmentCode))
     .forEach((leave) => {
-      const days = leaveDaysInMonth(leave, source.yearMonth);
+      const days = leaveDaysInMonth(leave, source.yearMonth, calendar);
       if (!days) return;
       const row = ensure(leave);
       if (leave.leaveType === 'PHEP_NAM') row.phepNamDuyet = roundHalf(row.phepNamDuyet + days);
