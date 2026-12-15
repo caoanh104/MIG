@@ -863,6 +863,28 @@ export interface ERPExpense {
   rejectReason?: string;
   entity: 'MIG' | 'MVN' | 'MSG';
   updatedAt: string;
+  /** Định khoản Nợ/Có theo Thông tư 200. Phiếu thu cùng nằm ở erp_finance_entries. */
+  entryCode?: string;
+  debitAccount?: string;
+  creditAccount?: string;
+  bankAccountId?: string;
+  currency?: 'VND' | 'USD';
+  exchangeRate?: number;
+  originalAmount?: number;
+  /** Ngày chứng từ YYYY-MM-DD để lọc sổ theo kỳ. */
+  entryDate?: string;
+  voucherKind?: 'PHIEU_THU' | 'PHIEU_CHI' | 'BANK_CATALOGUE';
+  kind?: string;
+  bankAccounts?: Array<{
+    id: string;
+    bank: 'MB' | 'TCB';
+    accountNumber: string;
+    currency: 'VND' | 'USD';
+    ledgerAccount: '1121' | '1122';
+    openingBalance: number;
+    openingDate: string;
+    entity: 'MIG' | 'MVN' | 'MSG';
+  }>;
 }
 
 export interface ERPTask {
