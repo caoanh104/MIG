@@ -126,9 +126,13 @@ const OfficeRegisterPanel: React.FC<Props> = ({ onShowToast }) => {
   const today = todayIso();
 
   const userId = currentUser?.id || '';
+  const homeEntity = officeEntityOf(currentUser);
   useEffect(() => {
-    setEntity(officeEntityOf(currentUser));
+    setEntity(homeEntity);
   }, [userId]);
+  useEffect(() => {
+    if (!broad) setEntity(homeEntity);
+  }, [broad, homeEntity]);
 
   useEffect(() => {
     setError('');
