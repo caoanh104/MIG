@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Ship, Plus, AlertTriangle } from 'lucide-react';
 import { useERP } from '../../context/ERPContext';
 import { auth, saveErpDocument, subscribeErpCollection } from '../../lib/firebase';
-import { downloadCsv } from '../../utils/csv';
+import { downloadXlsx } from '../../utils/xlsxExport';
 import { listEntityScope } from '../../utils/dutyRoles';
 import {
   addIssue,
@@ -146,11 +146,14 @@ const ShipmentTrackerPanel: React.FC<Props> = ({ onShowToast }) => {
     }
   };
 
-  const exportCsv = () => {
-    downloadCsv(`lo-hang-${direction === 'XUAT' ? 'xuat' : 'nhap'}-khau.csv`, [
+  const exportSheet = () => {
+    const kind = direction === 'XUAT' ? 'xuat' : 'nhap';
+    void downloadXlsx(`lo-hang-${kind}-khau.xlsx`, [
       shipmentCsvHeaders(direction),
       ...ofDirection.map((r) => shipmentCsvValues(r))
-    ]);
+    ], { sheetName: direction === 'XUAT' ? 'Xuất khẩu' : 'Nhập khẩu' }).catch(() => {
+      onShowToast('Không tạo được file Excel.', 'error');
+    });
   };
 
   return (
@@ -165,7 +168,7 @@ const ShipmentTrackerPanel: React.FC<Props> = ({ onShowToast }) => {
           </p>
         </div>
         <div className="flex gap-2">
-          <button type="button" onClick={exportCsv} className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold text-slate-700">Xuất Excel (CSV)</button>
+          <button type="button" onClick={exportSheet} className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold text-slate-700">Xuất Excel</button>
           {writable && (
             <button type="button" onClick={() => setCreating(true)} className="flex items-center gap-1 rounded-lg bg-sky-600 px-3 py-2 text-xs font-bold text-white">
               <Plus className="h-3.5 w-3.5" /> Thêm lô hàng

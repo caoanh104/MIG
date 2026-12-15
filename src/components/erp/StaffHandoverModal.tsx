@@ -8,11 +8,12 @@ import {
   cryptoRandomInt,
   handoverCandidates,
   handoverTempPassword,
-  handoverCsv,
+  handoverSheetRows,
   handoverErrorNote,
   isMissingLogin,
   type HandoverRow
 } from '../../utils/staffHandover';
+import { downloadXlsx } from '../../utils/xlsxExport';
 
 interface StaffHandoverModalProps {
   open: boolean;
@@ -22,16 +23,8 @@ interface StaffHandoverModalProps {
   onShowToast: (message: string, type?: 'success' | 'info' | 'error') => void;
 }
 
-function downloadCsv(content: string, fileName: string) {
-  const blob = new Blob([content], { type: 'text/csv;charset=utf-8;' });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = fileName;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+function handoverFileName(): string {
+  return `MIG-ban-giao-tai-khoan-${new Date().toISOString().slice(0, 10)}.xlsx`;
 }
 
 /** Cấp mật khẩu tạm hàng loạt và tải file bàn giao về máy quản trị viên. Mật khẩu không hiện trên màn hình. */
@@ -48,7 +41,7 @@ export const StaffHandoverModal: React.FC<StaffHandoverModalProps> = ({
   const [running, setRunning] = useState(false);
   const [progress, setProgress] = useState(0);
   const [rows, setRows] = useState<HandoverRow[]>([]);
-  const [csv, setCsv] = useState('');
+  const [sheet, setSheet] = useState<Array<Array<string | number>> | null>(null);
 
   const chosen = touched ? selected : new Set(candidates.map((item) => item.id));
 
@@ -68,7 +61,7 @@ export const StaffHandoverModal: React.FC<StaffHandoverModalProps> = ({
   const close = () => {
     if (running) return;
     setRows([]);
-    setCsv('');
+    setSheet(null);
     setProgress(0);
     setTouched(false);
     setSelected(new Set());
@@ -130,11 +123,16 @@ export const StaffHandoverModal: React.FC<StaffHandoverModalProps> = ({
       setProgress(results.length);
     }
     const issuedAt = new Date().toLocaleString('vi-VN');
-    const content = handoverCsv(results, window.location.origin, issuedAt);
+    const table = handoverSheetRows(results, window.location.origin, issuedAt);
     setRows(results);
-    setCsv(content);
+    setSheet(table);
     setRunning(false);
-    downloadCsv(content, `MIG-ban-giao-tai-khoan-${new Date().toISOString().slice(0, 10)}.csv`);
+    try {
+      await downloadXlsx(handoverFileName(), table, { sheetName: 'Bàn giao' });
+    } catch {
+      onShowToast('Đã cấp mật khẩu nhưng chưa tải được file. Bấm "Tải lại file".', 'error');
+      return;
+    }
     const failed = results.filter((item) => item.status === 'FAILED').length;
     onShowToast(
       failed
@@ -150,7 +148,7 @@ export const StaffHandoverModal: React.FC<StaffHandoverModalProps> = ({
         <div>
           <h3 className="text-lg font-extrabold text-slate-900">Bàn giao tài khoản: cấp mật khẩu tạm hàng loạt</h3>
           <p className="mt-1 text-slate-600">
-            Hệ thống tự sinh mật khẩu tạm cho từng người, rồi tải về máy anh/chị một file Excel (CSV) gồm email và mật
+            Hệ thống tự sinh mật khẩu tạm cho từng người, rồi tải về máy anh/chị một file Excel (.xlsx) gồm email và mật
             khẩu tạm. Mật khẩu không hiện trên màn hình. Người nhận phải đổi mật khẩu ở lần đăng nhập đầu.
           </p>
           <p className="mt-2 rounded-xl bg-amber-50 p-3 text-amber-800">
@@ -231,10 +229,14 @@ export const StaffHandoverModal: React.FC<StaffHandoverModalProps> = ({
         )}
 
         <div className="flex justify-end gap-2 border-t border-slate-100 pt-3">
-          {csv && (
+          {sheet && (
             <button
               type="button"
-              onClick={() => downloadCsv(csv, `MIG-ban-giao-tai-khoan-${new Date().toISOString().slice(0, 10)}.csv`)}
+              onClick={() => {
+                void downloadXlsx(handoverFileName(), sheet, { sheetName: 'Bàn giao' }).catch(() =>
+                  onShowToast('Không tải lại được file Excel.', 'error')
+                );
+              }}
               className="rounded-xl bg-slate-100 px-4 py-2 font-bold text-slate-700"
             >
               Tải lại file

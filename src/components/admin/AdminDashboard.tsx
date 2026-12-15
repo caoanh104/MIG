@@ -13,7 +13,7 @@ import {
   PERSONNEL_STRUCTURE,
   CORE_PLATFORMS
 } from '../../data/migData';
-import { downloadCsv } from '../../utils/csv';
+import { downloadXlsx } from '../../utils/xlsxExport';
 import { buildExportRows, sectionsFromDomTables, type ExportSection } from '../../utils/subsystemExport';
 import { DemoDataBanner } from '../common/DemoDataBanner';
 import { ConfirmDialog } from '../common/ConfirmDialog';
@@ -331,7 +331,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   // để nút Xuất Excel không vượt qua phân quyền phân hệ (RBAC) trên giao diện.
   const canExportCurrentSubsystem = canExportPrint && hasPermissionForCurrentSubsystem;
 
-  const handleExportCsv = () => {
+  const handleExportXlsx = () => {
     if (!canExportCurrentSubsystem) {
       handleToast('Tài khoản của bạn không có quyền xuất dữ liệu của phân hệ này.', 'error');
       return;
@@ -348,8 +348,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       handleToast(`Phân hệ ${currentMeta.number} chưa có dữ liệu dạng bảng để xuất.`, 'info');
       return;
     }
-    downloadCsv(`phan-he-${currentMeta.number}-${new Date().toISOString().slice(0, 10)}.csv`, rows);
-    handleToast(`Đã tải file CSV dữ liệu phân hệ ${currentMeta.number}.`, 'success');
+    void downloadXlsx(
+      `phan-he-${currentMeta.number}-${new Date().toISOString().slice(0, 10)}.xlsx`,
+      rows,
+      { sheetName: `Phân hệ ${currentMeta.number}` }
+    )
+      .then(() => handleToast(`Đã tải file Excel dữ liệu phân hệ ${currentMeta.number}.`, 'success'))
+      .catch(() => handleToast('Không tạo được file Excel.', 'error'));
   };
 
   return (
@@ -564,7 +569,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             )}
             {canExportCurrentSubsystem && (
               <button
-                onClick={handleExportCsv}
+                onClick={handleExportXlsx}
                 className="px-3.5 py-2 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 rounded-xl font-semibold flex items-center gap-1.5 transition-colors shadow-2xs"
               >
                 <FileSpreadsheet className="w-4 h-4 text-emerald-600" />
@@ -1237,11 +1242,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   <span className="text-slate-500 text-[11px]">BOM: Cấu trúc 4 cấp (SMT, DIP, Cơ khí, Đóng gói)</span>
                   <button
                     onClick={() => {
-                      downloadCsv(`BOM-${prod.code}.csv`, [
+                      void downloadXlsx(`BOM-${prod.code}.xlsx`, [
                         ['Mã', 'Tên', 'Thông số', 'Giá trị'],
                         ...Object.entries(prod.specs || {}).map(([key, value]) => [prod.code, prod.name, key, String(value)])
-                      ]);
-                      handleToast(`Đã tải cây BOM của ${prod.code}.`, 'success');
+                      ], { sheetName: prod.code })
+                        .then(() => handleToast(`Đã tải cây BOM của ${prod.code}.`, 'success'))
+                        .catch(() => handleToast('Không tạo được file Excel.', 'error'));
                     }}
                     className="text-blue-600 hover:underline font-semibold"
                   >
@@ -1702,15 +1708,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             </div>
             <button
               onClick={() => {
-                downloadCsv('ho-so-thau.csv', [
+                void downloadXlsx('ho-so-thau.xlsx', [
                   ['Hạng mục', 'Chi tiết'],
                   ...CORE_PLATFORMS.map((item) => [item.name, item.certNumber])
-                ]);
-                handleToast('Đã tải hồ sơ thầu dạng CSV.', 'success');
+                ], { sheetName: 'Hồ sơ thầu' })
+                  .then(() => handleToast('Đã tải hồ sơ thầu dạng Excel.', 'success'))
+                  .catch(() => handleToast('Không tạo được file Excel.', 'error'));
               }}
               className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors"
             >
-              <Download className="w-4 h-4" /> Xuất Hồ Sơ Thầu (PDF)
+              <Download className="w-4 h-4" /> Xuất Hồ Sơ Thầu (Excel)
             </button>
           </div>
 

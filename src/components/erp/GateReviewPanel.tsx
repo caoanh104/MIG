@@ -3,7 +3,7 @@ import { Flag, Plus } from 'lucide-react';
 import { useERP } from '../../context/ERPContext';
 import { auth, saveErpDocument, subscribeErpCollection } from '../../lib/firebase';
 import { buildApprovalRequest } from '../../utils/approvals';
-import { downloadCsv } from '../../utils/csv';
+import { downloadXlsx } from '../../utils/xlsxExport';
 import { listEntityScope } from '../../utils/dutyRoles';
 import { appendHistory, canTransit, ecnStatusOf, type EcnStatus } from '../../utils/qualityLifecycle';
 import {
@@ -193,8 +193,8 @@ const GateReviewPanel: React.FC<GateReviewPanelProps> = ({ onShowToast }) => {
     }
   };
 
-  const exportCsv = () =>
-    downloadCsv('bien-ban-chuyen-giai-doan.csv', [
+  const exportSheet = () =>
+    void downloadXlsx('bien-ban-chuyen-giai-doan.xlsx', [
       ['Mã', 'Mốc', 'Sản phẩm / dự án', 'Mã sản phẩm', 'Bằng chứng sẵn sàng', 'Đề xuất', 'Điều kiện', 'Trình BTGĐ', 'Kết quả', 'Người quyết định', 'Thời điểm', 'Lý do No-go'],
       ...sorted.map((r) => [
         r.code,
@@ -210,7 +210,7 @@ const GateReviewPanel: React.FC<GateReviewPanelProps> = ({ onShowToast }) => {
         r.approvedAt || '',
         r.rejectReason || ''
       ])
-    ]);
+    ], { sheetName: 'Chuyển giai đoạn' }).catch(() => onShowToast('Không tạo được file Excel.', 'error'));
 
   const text = (key: keyof typeof EMPTY, placeholder: string, extraClass = '') => (
     <input
@@ -233,8 +233,8 @@ const GateReviewPanel: React.FC<GateReviewPanelProps> = ({ onShowToast }) => {
             Ban Công nghệ review hồ sơ và bằng chứng sẵn sàng tại từng mốc. Trưởng Ban Công nghệ quyết định trong thẩm quyền; việc vượt thẩm quyền thì trình Ban Tổng Giám đốc.
           </p>
         </div>
-        <button type="button" onClick={exportCsv} className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50">
-          Xuất Excel (CSV)
+        <button type="button" onClick={exportSheet} className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50">
+          Xuất Excel
         </button>
       </div>
 

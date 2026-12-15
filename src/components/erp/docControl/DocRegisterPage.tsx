@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { subscribeErpCollection } from '../../../lib/firebase';
 import { useERP } from '../../../context/ERPContext';
 import { viLabel } from '../../../lib/viLabels';
-import { downloadCsv } from '../../../utils/csv';
+import { downloadXlsx } from '../../../utils/xlsxExport';
 import { stripVietnameseDiacritics } from '../../../utils/vietnamese';
 import {
   formatViDate,
@@ -134,8 +134,8 @@ export function DocRegisterPage({
 
   const opened = rows.find((row) => row.code.toLowerCase() === openCode.toLowerCase()) || null;
 
-  const exportCsv = () => {
-    downloadCsv(`tai-lieu-${entity}.csv`, [
+  const exportSheet = () => {
+    void downloadXlsx(`tai-lieu-${entity}.xlsx`, [
       ['Mã', 'Tên', 'Thư mục', 'Phiên bản hiện hành', 'Trạng thái', 'Hiệu lực từ', 'Người phụ trách', 'Rà soát tiếp theo'],
       ...filtered.map((row) => {
         const current = revisions.find((rev) => rev.id === row.currentRevisionId);
@@ -150,7 +150,7 @@ export function DocRegisterPage({
           formatViDate(row.nextReviewAt),
         ];
       }),
-    ]);
+    ], { sheetName: 'Tài liệu' }).catch(() => onShowToast?.('Không tạo được file Excel.', 'error'));
   };
 
   return (
@@ -222,7 +222,7 @@ export function DocRegisterPage({
               <input type="checkbox" checked={reviewDue} onChange={(event) => setReviewDue(event.target.checked)} />
               Đến hạn rà soát
             </label>
-            <button type="button" onClick={exportCsv} className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold">Xuất CSV</button>
+            <button type="button" onClick={exportSheet} className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold">Xuất Excel</button>
           </div>
           {!ready ? <p className="text-sm text-slate-500">Đang tải sổ đăng ký…</p> : filtered.length === 0 ? (
             <p className="text-sm text-slate-600">Chưa có danh mục tài liệu. Người vận hành cần chạy script nạp danh mục.</p>

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { cryptoRandomInt, csvCell, handoverCandidates, handoverCsv, handoverTempPassword, isMissingLogin } from './staffHandover';
+import { cryptoRandomInt, handoverCandidates, handoverSheetRows, handoverTempPassword, isMissingLogin } from './staffHandover';
 import { passwordIssue } from '../../functions/src/policy';
 import type { ERPUserAccount } from '../types/erp';
 
@@ -23,16 +23,15 @@ assert.deepEqual(list.map((x) => x.id), ['a']);
 assert.equal(isMissingLogin({ code: 'functions/not-found', message: 'Chưa có tài khoản MIG.' }), true);
 assert.equal(isMissingLogin({ code: 'functions/permission-denied', message: 'Không có liên kết UID nhân sự MIG hợp lệ.' }), false);
 
-// File CSV có BOM cho Excel, thoát dấu phẩy và ngoặc kép.
-const csv = handoverCsv(
+// Bảng bàn giao giữ tên có dấu phẩy và mật khẩu đúng ký tự, không thoát kiểu CSV.
+const sheet = handoverSheetRows(
   [{ account: base({ fullName: 'Lê, Hà' }), status: 'RESET', temporaryPassword: 'Ab1!x"y' }],
   'https://mig.mom', '26/11/2026'
 );
-assert.ok(csv.startsWith('﻿'));
-assert.ok(csv.includes('"Lê, Hà"'));
-// Tên do nhân sự tự sửa không thành công thức khi mở file.
-assert.equal(csvCell('=HYPERLINK("x")'), '"\'=HYPERLINK(""x"")"');
-assert.equal(csvCell('@SUM(A1)'), '"\'@SUM(A1)"');
+assert.equal(sheet[3][1], 'Họ và tên');
+assert.equal(sheet[4][0], 1);
+assert.equal(sheet[4][1], 'Lê, Hà');
+assert.equal(sheet[4][3], 'Ab1!x"y');
 // Mật khẩu tạm luôn hợp lệ và không bắt đầu bằng ký tự công thức.
 for (let i = 0; i < 2000; i += 1) {
   const pw = handoverTempPassword(cryptoRandomInt);
@@ -42,6 +41,6 @@ for (let i = 0; i < 2000; i += 1) {
 // Kể cả khi bộ sinh gốc ra ký tự công thức ở đầu.
 const forced = handoverTempPassword((max) => (max > 20 ? 0 : max - 1));
 assert.ok(!/^[=+\-@]/.test(forced), forced);
-assert.ok(csv.includes('"Ab1!x""y"'));
-assert.ok(csv.includes('Đã cấp mật khẩu tạm'));
+assert.equal(sheet[4][6], 'Đã cấp mật khẩu tạm');
+assert.match(String(sheet[0][0]), /26\/11\/2026/);
 console.log('staffHandover: OK');

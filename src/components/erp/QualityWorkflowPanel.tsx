@@ -6,7 +6,7 @@ import { viLabel } from '../../lib/viLabels';
 import { buildApprovalRequest } from '../../utils/approvals';
 import { useDraftAutosave } from '../../hooks/useDraftAutosave';
 import { DraftRestoreNotice } from '../common/DraftRestoreNotice';
-import { downloadCsv } from '../../utils/csv';
+import { downloadXlsx } from '../../utils/xlsxExport';
 import {
   canApproveEcn,
   canApproveNcr,
@@ -268,10 +268,10 @@ export const QualityWorkflowPanel: React.FC<QualityWorkflowPanelProps> = ({
       updatedAt: new Date().toISOString()
     };
     await save(record, `Đã lưu nháp ${code}.`);
-    downloadCsv(`${code}.csv`, [
+    void downloadXlsx(`${code}.xlsx`, [
       ['Mã', 'Sản phẩm', 'Nội dung', 'Trạng thái'],
       [code, record.productCode, record.description, 'Nháp']
-    ]);
+    ], { sheetName: code }).catch(() => onShowToast('Không tạo được file Excel.', 'error'));
     draft.clearSavedDraft();
     setTitle('');
     setProductCode('');
@@ -329,7 +329,7 @@ export const QualityWorkflowPanel: React.FC<QualityWorkflowPanelProps> = ({
         true
       );
       if (!opened) return;
-      downloadCsv(`${code}.csv`, [
+      void downloadXlsx(`${code}.xlsx`, [
         ['Mã NCR', 'Khâu kiểm tra', 'Phòng phụ trách', 'Mã sản phẩm', 'Nhà cung cấp', 'Ngày lập', 'Hạn xử lý', 'Người mua', 'Trưởng phòng Mua hàng', 'Mô tả', 'Trạng thái'],
         [
           code,
@@ -344,7 +344,7 @@ export const QualityWorkflowPanel: React.FC<QualityWorkflowPanelProps> = ({
           withFields.description,
           'Mở'
         ]
-      ]);
+      ], { sheetName: code }).catch(() => onShowToast('Không tạo được file Excel.', 'error'));
       if (pending.length > 0) {
         try {
           const uploaded = await uploadNcrFiles(withFields.id, pending);
@@ -399,10 +399,10 @@ export const QualityWorkflowPanel: React.FC<QualityWorkflowPanelProps> = ({
     };
     await save(record, `Đã ghi nhận quét mã ${code}, chờ xác nhận.`);
     await submitForApproval(record, `Xác nhận quét mã ${code} — ${record.stepName}`);
-    downloadCsv(`${code}.csv`, [
+    void downloadXlsx(`${code}.xlsx`, [
       ['Công đoạn', 'Mã quét', 'Quyết định', 'Trạng thái'],
       [record.stepName, record.serialOrCode, viLabel(decision), 'Chờ xác nhận']
-    ]);
+    ], { sheetName: code }).catch(() => onShowToast('Không tạo được file Excel.', 'error'));
     draft.clearSavedDraft();
     setSerial('');
     setNote('');
