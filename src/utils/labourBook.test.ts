@@ -68,6 +68,7 @@ assert.equal(acceptedContractType(PART_TIME_CONTRACT), false);
 assert.equal(acceptedContractType('Xác định thời hạn'), true);
 assert.equal(sameLabourDepartment('Ban Tổng Giám đốc', 'Ban Giám đốc'), true);
 assert.equal(sameLabourDepartment('Tài chính – Kế toán', 'Tài chính - Kế toán'), true);
+assert.equal(sameLabourDepartment('Kinh doanh', 'Marketing & Sales'), true);
 assert.equal(labourDepartments('MIG').includes('Ban Giám đốc'), true);
 assert.equal(labourDepartments('MIG').some((name) => name.startsWith('Phó Tổng')), false);
 assert.equal(labourDepartments('MIG').includes('Văn phòng – Nhân sự'), true);

@@ -8,6 +8,7 @@ import { LegalEntityId } from '../../types/mig';
 import { RD_EQUIPMENT_BY_DEPT } from '../../data/migData';
 import { DemoDataBanner } from '../common/DemoDataBanner';
 import { COMPANY_CONFIG, generateAutoSignatureDataUrl } from '../../config/company';
+import { buildAssetQrLabelHtml } from '../../utils/assetQrLabel';
 import {
   printAssetHandoverA4,
   exportAssetHandoverToWord,
@@ -105,31 +106,13 @@ export const AssetManager: React.FC<AssetManagerProps> = ({
   const handlePrintQrLabel = async (asset: ERPAsset) => {
     const verifyUrl = getPublicAssetQrUrl(asset.assetCode);
     const qrSvg = await generateQrSvg(verifyUrl, 150);
-    const labelHtml = `
-      <div style="border:2px solid #0f172a; border-radius:10px; padding:16px; max-width:440px; margin:20px auto; font-family:Arial, sans-serif;">
-        <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:2px solid #0f172a; padding-bottom:8px; margin-bottom:12px;">
-          <div>
-            <div style="font-weight:900; font-size:13pt; color:#1e3a8a;">${COMPANY_CONFIG.upperName}</div>
-            <div style="font-size:9.5pt; color:#334155;">TEM ĐỊNH DANH & TRUY XUẤT TÀI SẢN MÃ QR</div>
-          </div>
-          <div style="font-family:monospace; font-weight:bold; font-size:11pt; background:#0f172a; color:#fff; padding:4px 8px; border-radius:4px;">
-            ${asset.entity}
-          </div>
-        </div>
-        <table class="no-border" style="width:100%; border:none; margin:0;">
-          <tr class="no-border">
-            <td class="no-border" style="width:160px; text-align:center; vertical-align:middle; border:none;">
-              ${qrSvg}
-              <div style="font-family:monospace; font-size:9pt; font-weight:bold; margin-top:4px;">Quét QR Kiểm Tra</div>
-            </td>
-            <td class="no-border" style="vertical-align:top; padding-left:12px; border:none; font-size:10.5pt;">
-              <div style="margin-bottom:6px;">Mã tài sản: <strong style="font-family:monospace; font-size:12pt;">${asset.assetCode}</strong></div>
-              <div style="margin-bottom:6px;">Tên thiết bị: <strong>${asset.name}</strong></div>
-            </td>
-          </tr>
-        </table>
-      </div>
-    `;
+    const labelHtml = buildAssetQrLabelHtml({
+      companyName: COMPANY_CONFIG.upperName,
+      entity: asset.entity,
+      assetCode: asset.assetCode,
+      name: asset.name,
+      qrSvg
+    });
     printHtmlDocument(`Tem_QR_${asset.assetCode}`, labelHtml);
   };
 

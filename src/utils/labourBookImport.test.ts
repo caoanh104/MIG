@@ -46,8 +46,9 @@ assert.equal(mapFileContractType('HĐLĐ 3 năm').type, 'Hợp đồng xác đ�
 
 const matched = HR_FILE_DEPARTMENTS.filter((label) => matchingLabourDepartment(label));
 const unmatched = HR_FILE_DEPARTMENTS.filter((label) => !matchingLabourDepartment(label));
-assert.deepEqual(matched, ['Ban Giám đốc', 'Tài chính - Kế toán']);
-assert.deepEqual(unmatched, ['Công nghệ', 'Chi nhánh số 1', 'Marketing & Sales', 'Kỹ thuật', 'Hành chính - Tổng hợp']);
+assert.deepEqual(matched, ['Ban Giám đốc', 'Marketing & Sales', 'Tài chính - Kế toán']);
+assert.equal(matchingLabourDepartment('Marketing & Sales'), 'Kinh doanh');
+assert.deepEqual(unmatched, ['Công nghệ', 'Chi nhánh số 1', 'Kỹ thuật', 'Hành chính - Tổng hợp']);
 
 const ExcelJS = await import('exceljs');
 const Factory = ExcelJS.Workbook || ExcelJS.default.Workbook;

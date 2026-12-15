@@ -176,6 +176,7 @@ export function labourDepartments(entity: 'MIG' | 'MVN' | 'MSG' | 'ALL' = 'ALL')
 }
 
 const BOARD_DEPARTMENTS = new Set(['ban giám đốc', 'ban tổng giám đốc', 'ban tổng giám đốc & hội đồng cố vấn']);
+const SALES_DEPARTMENTS = new Set(['kinh doanh', 'marketing & sales']);
 
 /** "Ban Giám đốc" trên báo cáo cũng khớp tên cũ "Ban Tổng Giám đốc". */
 function foldDepartment(value: string): string {
@@ -187,7 +188,8 @@ export function sameLabourDepartment(stored: string, selected: string): boolean 
   const left = foldDepartment(stored);
   const right = foldDepartment(selected);
   if (left === right) return true;
-  return BOARD_DEPARTMENTS.has(left) && BOARD_DEPARTMENTS.has(right);
+  if (BOARD_DEPARTMENTS.has(left) && BOARD_DEPARTMENTS.has(right)) return true;
+  return SALES_DEPARTMENTS.has(left) && SALES_DEPARTMENTS.has(right);
 }
 
 const LEGACY_CONTRACT_TYPES = ['Xác định thời hạn', 'Không xác định thời hạn'] as const;
