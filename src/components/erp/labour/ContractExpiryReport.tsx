@@ -5,6 +5,8 @@ import {
   ExpiryStatusFilter,
   LABOUR_BOOK_DEFAULTS,
   assessContract,
+  isIndefiniteContract,
+  labourDepartments,
   formatVnDate,
   inCalendarMonth,
   matchesExpiryStatus,
@@ -42,14 +44,17 @@ export const ContractExpiryReport: React.FC<{
     () => employees.map((employee) => assessContract(employee, hrById[employee.id] || null, today)).filter((row) => row.state !== 'TERMINATED' && row.state !== 'NONE'),
     [employees, hrById, today]
   );
-  const departments = Array.from(new Set(assessed.map((row) => row.department).filter(Boolean))).sort((a, b) => a.localeCompare(b, 'vi'));
+  const departments = Array.from(new Set([
+    ...labourDepartments(entity === 'MIG' || entity === 'MVN' || entity === 'MSG' ? entity : 'ALL'),
+    ...assessed.map((row) => row.department).filter(Boolean)
+  ])).sort((a, b) => a.localeCompare(b, 'vi'));
   const scoped = assessed.filter((row) => {
     if (entity !== 'ALL' && row.entity !== entity) return false;
     if (department !== 'ALL' && row.department !== department) return false;
     if (kind === 'PROBATION' && row.contractKind !== 'Thử việc') return false;
     if (kind === 'SERVICE' && row.contractKind !== 'Hợp đồng dịch vụ') return false;
-    if (kind === 'FIXED' && row.contractKind !== 'Xác định thời hạn') return false;
-    if (kind === 'INDEFINITE' && row.state !== 'INDEFINITE') return false;
+    if (kind === 'FIXED' && !row.contractKind.startsWith('Hợp đồng xác định thời hạn') && row.contractKind !== 'Xác định thời hạn') return false;
+    if (kind === 'INDEFINITE' && row.state !== 'INDEFINITE' && !isIndefiniteContract(row.contractKind)) return false;
     if (search.trim()) {
       const needle = search.trim().toLocaleLowerCase('vi');
       if (!row.fullName.toLocaleLowerCase('vi').includes(needle)) return false;

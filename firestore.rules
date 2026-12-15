@@ -2648,11 +2648,12 @@ service cloud.firestore {
       }
       function hrShape() {
         return incoming().keys().hasOnly(['id', 'employeeId', 'profileId', 'entity', 'serviceContract',
-            'probation', 'contract1', 'contract2', 'annexes', 'baseSalary', 'insuranceSalary',
+            'probation', 'contract1', 'contract2', 'contract3', 'annexes', 'baseSalary', 'insuranceSalary',
             'insuranceCode', 'insuranceFee', 'insuranceStartMonth', 'raises', 'termination',
             'updatedAt', 'updatedByUid']) &&
           incoming().get('employeeId', '') == incoming().id &&
           mapOk('serviceContract', 3) && mapOk('probation', 3) && mapOk('contract1', 4) && mapOk('contract2', 4) &&
+          mapOk('contract3', 4) &&
           mapOk('termination', 2) && listOk('annexes') && listOk('raises') && monthOk('insuranceStartMonth') &&
           isValidNonNegNumber('baseSalary') && isValidNonNegNumber('insuranceSalary') &&
           isValidNonNegNumber('insuranceFee') && strOk('insuranceCode', 32) &&

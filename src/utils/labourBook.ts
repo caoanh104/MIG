@@ -1,44 +1,36 @@
 import type { ERPEmployee, ERPUserAccount } from '../types/erp';
+import { assignableOrgUnits } from './orgStructure';
 import { stripVietnameseDiacritics } from './vietnamese';
 
 /**
- * Các mặc định còn chờ Phòng Nhân sự chốt.
+ * Phòng Nhân sự (chị Phan Thị Bảy) đã chốt ngày 15/12/2026.
  * Sửa ở đây là đủ cho tiêu đề cột, loại hợp đồng, cách tính mốc 60 ngày và cách xuất phụ lục.
  */
 export const LABOUR_BOOK_DEFAULTS = {
-  /** Tiêu đề cột bị cắt trên ảnh mẫu. */
+  /** Tiêu đề cột chị Bảy xác nhận. */
   insuranceSalaryColumn: 'Mức lương đóng BHXH',
   insuranceStartColumn: 'Tháng bắt đầu tham gia',
   /** "Mức đóng" là số tiền đồng/tháng, không phải phần trăm. */
   insuranceFeeIsAmount: true,
-  contractTypes: ['Xác định thời hạn', 'Không xác định thời hạn'] as const,
-  indefiniteContractType: 'Không xác định thời hạn',
-  /**
-   * Sổ chỉ có 2 lần hợp đồng lao động.
-   * Lần thứ 3 trở đi ghi vào phụ lục, hoặc chọn "Không xác định thời hạn" ở lần 2.
-   */
-  thirdContractSlot: 'annex-or-indefinite' as const,
-  /** Một dòng mỗi người: phụ lục và lần nâng lương lấy dòng mới nhất. */
-  rowExport: 'latest' as const,
+  contractTypes: [
+    'Hợp đồng xác định thời hạn 12 tháng',
+    'Hợp đồng xác định thời hạn 24 tháng',
+    'Hợp đồng xác định thời hạn 36 tháng',
+    'Hợp đồng không xác định thời hạn'
+  ] as const,
+  indefiniteContractType: 'Hợp đồng không xác định thời hạn',
+  /** Lần 3 có cột riêng như lần 1 và lần 2, không ghi vào phụ lục. */
+  thirdContractSlot: 'own-columns' as const,
+  /** Mỗi phụ lục và mỗi lần nâng lương là một dòng. */
+  rowExport: 'each-occurrence' as const,
   /**
    * Ô "trong 60 ngày" tính gộp cả nhóm 30 ngày (từ hôm nay đến đúng 60 ngày).
-   * Đặt false nếu chỉ muốn khoảng 31–60 ngày.
+   * Chị Bảy xác nhận cách gộp này.
    */
   bucket60Includes30: true,
   defaultNationality: 'Việt Nam',
   /** Nhãn "Mới cập nhật" sau khi người lao động tự sửa. */
-  recentSelfEditDays: 14,
-  /** Gợi ý bộ phận. Ô nhập vẫn cho gõ tự do. */
-  departments: [
-    'Ban Tổng Giám đốc',
-    'Kinh doanh',
-    'Ban Công nghệ',
-    'Tài chính – Kế toán',
-    'Sản xuất',
-    'Mua hàng',
-    'Hành chính – Nhân sự',
-    'Bảo hành'
-  ]
+  recentSelfEditDays: 14
 } as const;
 
 export const GENDERS = ['Nam', 'Nữ', 'Khác'] as const;
@@ -92,6 +84,7 @@ export interface EmployeeHr {
   probation: ContractSlot;
   contract1: LabourContract;
   contract2: LabourContract;
+  contract3: LabourContract;
   annexes: LabourAnnex[];
   baseSalary: number;
   insuranceSalary: number;
@@ -148,6 +141,10 @@ export const LABOUR_COLUMNS: LabourColumn[] = [
   { key: 'contract2No', title: 'Số HĐLĐ', group: 'Hợp đồng lao động lần 2', width: 16 },
   { key: 'contract2Sign', title: 'Ngày Ký', group: 'Hợp đồng lao động lần 2', width: 14 },
   { key: 'contract2Expiry', title: 'Ngày hết hạn HĐ', group: 'Hợp đồng lao động lần 2', width: 16 },
+  { key: 'contract3Type', title: 'Loại HĐLĐ', group: 'Hợp đồng lao động lần 3', width: 36 },
+  { key: 'contract3No', title: 'Số HĐLĐ', group: 'Hợp đồng lao động lần 3', width: 16 },
+  { key: 'contract3Sign', title: 'Ngày Ký', group: 'Hợp đồng lao động lần 3', width: 14 },
+  { key: 'contract3Expiry', title: 'Ngày hết hạn HĐ', group: 'Hợp đồng lao động lần 3', width: 16 },
   { key: 'annexNo', title: 'Số', group: 'Phụ Lục HĐLĐ', width: 16 },
   { key: 'annexSign', title: 'Ngày ký', group: 'Phụ Lục HĐLĐ', width: 14 },
   { key: 'annexContent', title: 'Nội dung', group: 'Phụ Lục HĐLĐ', width: 36 },
@@ -164,6 +161,50 @@ export const LABOUR_COLUMNS: LabourColumn[] = [
 
 export function labourBookColumnTitles(): string[] {
   return LABOUR_COLUMNS.map((column) => column.title);
+}
+
+const EXECUTIVE_TITLE = /^(Tổng Giám đốc|Phó Tổng Giám đốc)\b/;
+
+/** Ban Giám đốc và các phòng/ban nhân sự đang trực thuộc. Không gồm chức danh Phó Tổng. */
+export function labourDepartments(entity: 'MIG' | 'MVN' | 'MSG' | 'ALL' = 'ALL'): string[] {
+  const entities = entity === 'ALL' ? (['MIG', 'MVN', 'MSG'] as const) : [entity];
+  const names = entities.flatMap((item) =>
+    assignableOrgUnits(item)
+      .filter((unit) => !EXECUTIVE_TITLE.test(unit.name))
+      .map((unit) => (unit.name === 'Ban Tổng Giám đốc' ? 'Ban Giám đốc' : unit.name))
+  );
+  return [...new Set(names)];
+}
+
+export function isIndefiniteContract(type: string): boolean {
+  const value = type.trim();
+  return value === D.indefiniteContractType || value === 'Không xác định thời hạn';
+}
+
+export function contractTermMonths(type: string): number | null {
+  if (type === 'Hợp đồng xác định thời hạn 12 tháng') return 12;
+  if (type === 'Hợp đồng xác định thời hạn 24 tháng') return 24;
+  if (type === 'Hợp đồng xác định thời hạn 36 tháng') return 36;
+  return null;
+}
+
+/** Cộng đúng số tháng. Ngày không có trong tháng đích thì lấy ngày cuối tháng. */
+export function addMonths(ymd: string, months: number): string {
+  if (!isYmd(ymd) || !Number.isInteger(months)) return '';
+  const [year, month, day] = ymd.split('-').map(Number);
+  const shifted = new Date(Date.UTC(year, month - 1 + months, 1));
+  const lastDay = new Date(Date.UTC(shifted.getUTCFullYear(), shifted.getUTCMonth() + 1, 0)).getUTCDate();
+  const result = new Date(Date.UTC(year, month - 1 + months, Math.min(day, lastDay)));
+  const y = result.getUTCFullYear();
+  const m = String(result.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(result.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function suggestContractExpiry(type: string, signDate: string): string {
+  const months = contractTermMonths(type);
+  if (!months) return '';
+  return addMonths(signDate, months);
 }
 
 export const EXPIRY_EXPORT_COLUMNS = [
@@ -319,6 +360,7 @@ export function blankHr(employee: Pick<ERPEmployee, 'id' | 'entity' | 'profileId
     probation: emptySlot(),
     contract1: emptyContract(),
     contract2: emptyContract(),
+    contract3: emptyContract(),
     annexes: [],
     baseSalary: 0,
     insuranceSalary: 0,
@@ -369,6 +411,7 @@ export function coerceHr(employee: Pick<ERPEmployee, 'id' | 'entity' | 'profileI
     probation: slot(record.probation),
     contract1: contract(record.contract1),
     contract2: contract(record.contract2),
+    contract3: contract(record.contract3),
     annexes: annexes.slice(0, 30).map((item) => {
       const row = item && typeof item === 'object' ? (item as Record<string, unknown>) : {};
       return { no: text(row.no).slice(0, 64), signDate: text(row.signDate), content: text(row.content).slice(0, 1000) };
@@ -436,11 +479,12 @@ export function hrFieldIssues(hr: EmployeeHr): string[] {
     ...slotIssues('Hợp đồng dịch vụ', hr.serviceContract),
     ...slotIssues('Thử việc', hr.probation),
     ...slotIssues('Hợp đồng lần đầu', hr.contract1),
-    ...slotIssues('Hợp đồng lần 2', hr.contract2)
+    ...slotIssues('Hợp đồng lần 2', hr.contract2),
+    ...slotIssues('Hợp đồng lần 3', hr.contract3)
   ];
-  for (const typed of [hr.contract1, hr.contract2]) {
+  for (const typed of [hr.contract1, hr.contract2, hr.contract3]) {
     if (typed.type && !D.contractTypes.includes(typed.type as (typeof D.contractTypes)[number])) {
-      issues.push('Loại hợp đồng chỉ nhận "Xác định thời hạn" hoặc "Không xác định thời hạn".');
+      issues.push('Loại hợp đồng phải chọn trong danh sách Phòng Nhân sự đã chốt.');
     }
   }
   if (hr.annexes.length > 30) issues.push('Phụ lục tối đa 30 dòng.');
@@ -514,7 +558,7 @@ export function selfEditChanges(
   }));
 }
 
-type SlotKey = 'contract2' | 'contract1' | 'probation' | 'serviceContract';
+type SlotKey = 'contract3' | 'contract2' | 'contract1' | 'probation' | 'serviceContract';
 
 function filledSlot(slotValue: ContractSlot | LabourContract): boolean {
   const type = 'type' in slotValue ? slotValue.type : '';
@@ -523,7 +567,7 @@ function filledSlot(slotValue: ContractSlot | LabourContract): boolean {
 
 export function currentContract(hr: EmployeeHr | null): { key: SlotKey; slot: ContractSlot | LabourContract } | null {
   if (!hr) return null;
-  const order: SlotKey[] = ['contract2', 'contract1', 'probation', 'serviceContract'];
+  const order: SlotKey[] = ['contract3', 'contract2', 'contract1', 'probation', 'serviceContract'];
   for (const key of order) {
     if (filledSlot(hr[key])) return { key, slot: hr[key] };
   }
@@ -535,7 +579,9 @@ function kindLabel(key: SlotKey, slotValue: ContractSlot | LabourContract): stri
   if (key === 'serviceContract') return 'Hợp đồng dịch vụ';
   const type = 'type' in slotValue ? slotValue.type.trim() : '';
   if (type) return type;
-  return key === 'contract2' ? 'Hợp đồng lao động lần 2' : 'Hợp đồng lao động lần đầu';
+  if (key === 'contract3') return 'Hợp đồng lao động lần 3';
+  if (key === 'contract2') return 'Hợp đồng lao động lần 2';
+  return 'Hợp đồng lao động lần đầu';
 }
 
 function inSixty(days: number): boolean {
@@ -589,9 +635,9 @@ export function assessContract(
   if (!current) return { ...base, state: 'NONE', statusLabel: 'Chưa có hợp đồng' };
   const kind = kindLabel(current.key, current.slot);
   const indefinite =
-    (current.key === 'contract1' || current.key === 'contract2') &&
+    (current.key === 'contract1' || current.key === 'contract2' || current.key === 'contract3') &&
     'type' in current.slot &&
-    current.slot.type === D.indefiniteContractType;
+    isIndefiniteContract(current.slot.type);
   if (indefinite) {
     return {
       ...base,
@@ -706,8 +752,22 @@ export function latestDatedRow<T extends { signDate: string }>(rows: T[]): T | n
 }
 
 export function latestRaise(rows: LabourRaise[]): LabourRaise | null {
-  const filled = rows.filter((row) => row.amount > 0 || row.decision.trim());
+  const filled = filledRaises(rows);
   return filled.length ? filled[filled.length - 1] : null;
+}
+
+function filledAnnexes(rows: LabourAnnex[]): LabourAnnex[] {
+  return rows.filter((row) => row.no.trim() || row.signDate.trim() || row.content.trim());
+}
+
+function filledRaises(rows: LabourRaise[]): LabourRaise[] {
+  return rows.filter((row) => row.amount > 0 || row.decision.trim());
+}
+
+/** Mỗi phụ lục và mỗi lần nâng lương là một dòng. Không có dòng nào thì vẫn một dòng người. */
+export function labourBookOccurrenceCount(hr: EmployeeHr | null): number {
+  if (!hr) return 1;
+  return Math.max(1, filledAnnexes(hr.annexes).length, filledRaises(hr.raises).length);
 }
 
 export type LabourCell = string | number | Date | null;
@@ -716,12 +776,13 @@ export function labourBookCells(
   index: number,
   employee: ERPEmployee,
   priv: EmployeePrivate | null,
-  hr: EmployeeHr | null
+  hr: EmployeeHr | null,
+  occurrence = 0
 ): LabourCell[] {
   const personal = priv || blankPrivate(employee, '');
   const book = hr || blankHr(employee, '');
-  const annex = latestDatedRow(book.annexes);
-  const raise = latestRaise(book.raises);
+  const annex = filledAnnexes(book.annexes)[occurrence];
+  const raise = filledRaises(book.raises)[occurrence];
   const date = (value: string) => excelDate(value);
   return [
     index,
@@ -757,6 +818,10 @@ export function labourBookCells(
     book.contract2.no,
     date(book.contract2.signDate),
     date(book.contract2.expiryDate),
+    book.contract3.type,
+    book.contract3.no,
+    date(book.contract3.signDate),
+    date(book.contract3.expiryDate),
     annex?.no || '',
     annex ? date(annex.signDate) : null,
     annex?.content || '',
@@ -765,7 +830,7 @@ export function labourBookCells(
     book.insuranceCode,
     book.insuranceFee,
     book.insuranceStartMonth,
-    raise?.amount ?? 0,
+    raise ? raise.amount : null,
     raise?.decision || '',
     date(book.termination.date),
     book.termination.reason

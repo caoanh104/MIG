@@ -34,6 +34,26 @@ titles.forEach((title, index) => {
 assert.equal(sheet.getRow(4).getCell(1).value, 1);
 assert.equal(sheet.getRow(4).getCell(2).value, 'Nguyễn Văn An');
 
+const repeated = await buildLabourBookWorkbook([{
+  employee,
+  priv: null,
+  hr: {
+    ...blankHr(employee, 'hr'),
+    annexes: [
+      { no: 'PL-1', signDate: '2024-01-01', content: 'một' },
+      { no: 'PL-2', signDate: '2025-01-01', content: 'hai' }
+    ],
+    raises: [{ amount: 1000, decision: 'QĐ-1' }]
+  }
+}]);
+const repeatedBuffer = await workbookToBuffer(repeated);
+const repeatedBook = new Factory();
+await repeatedBook.xlsx.load(repeatedBuffer);
+const repeatedSheet = repeatedBook.worksheets[0];
+assert.equal(repeatedSheet.getRow(4).getCell(1).value, 1);
+assert.equal(repeatedSheet.getRow(5).getCell(1).value, 2);
+assert.equal(repeatedSheet.getRow(5).getCell(2).value, 'Nguyễn Văn An');
+
 const row = assessContract(employee, blankHr(employee, 'hr'), '2026-12-11');
 const expiry = await buildExpiryWorkbook([row], summarizeAssessments([row]), 'Pháp nhân: MIG', '2026-12-11');
 const expiryBuffer = await workbookToBuffer(expiry);

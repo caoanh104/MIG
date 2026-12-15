@@ -10,6 +10,7 @@ import {
   excelDate,
   formatVnDate,
   labourBookCells,
+  labourBookOccurrenceCount,
   vietnamToday
 } from './labourBook';
 
@@ -86,9 +87,14 @@ export async function buildLabourBookWorkbook(
   sheet.getRow(2).height = 22;
   sheet.getRow(3).height = 30;
   sheet.autoFilter = { from: { row: 3, column: 1 }, to: { row: 3, column: LABOUR_COLUMNS.length } };
-  rows.forEach((row, index) => {
-    const values = labourBookCells(index + 1, row.employee, row.priv, row.hr);
-    values.forEach((value, column) => paintBody(sheet.getCell(index + 4, column + 1), value));
+  let line = 0;
+  rows.forEach((row) => {
+    const count = labourBookOccurrenceCount(row.hr);
+    for (let occurrence = 0; occurrence < count; occurrence += 1) {
+      line += 1;
+      const values = labourBookCells(line, row.employee, row.priv, row.hr, occurrence);
+      values.forEach((value, column) => paintBody(sheet.getCell(line + 3, column + 1), value));
+    }
   });
   return book;
 }

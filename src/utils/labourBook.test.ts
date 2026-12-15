@@ -15,7 +15,11 @@ import {
   inCalendarMonth,
   isRecentSelfEdit,
   isYmd,
+  addMonths,
   labourBookCells,
+  labourBookOccurrenceCount,
+  labourDepartments,
+  suggestContractExpiry,
   labourBookColumnTitles,
   latestDatedRow,
   matchesExpiryStatus,
@@ -29,15 +33,25 @@ import {
   vietnamToday
 } from './labourBook';
 
-assert.equal(LABOUR_COLUMNS.length, 45);
-assert.equal(labourBookColumnTitles().length, 45);
+const column = (key: string) => LABOUR_COLUMNS.findIndex((item) => item.key === key);
+assert.equal(LABOUR_COLUMNS.length, 49);
+assert.equal(labourBookColumnTitles().length, 49);
 assert.equal(labourBookColumnTitles()[0], 'STT');
 assert.equal(labourBookColumnTitles()[1], 'Họ và Tên');
-assert.equal(labourBookColumnTitles()[36], 'Mức lương chính');
-assert.equal(labourBookColumnTitles()[37], LABOUR_BOOK_DEFAULTS.insuranceSalaryColumn);
-assert.equal(labourBookColumnTitles()[40], LABOUR_BOOK_DEFAULTS.insuranceStartColumn);
-assert.equal(labourBookColumnTitles()[44], 'Lý Do');
-assert.ok(new Set(labourBookColumnTitles()).size < 45);
+assert.equal(labourBookColumnTitles()[column('baseSalary')], 'Mức lương chính');
+assert.equal(labourBookColumnTitles()[column('insuranceSalary')], LABOUR_BOOK_DEFAULTS.insuranceSalaryColumn);
+assert.equal(labourBookColumnTitles()[column('insuranceStartMonth')], LABOUR_BOOK_DEFAULTS.insuranceStartColumn);
+assert.equal(labourBookColumnTitles()[column('terminationReason')], 'Lý Do');
+assert.equal(labourBookColumnTitles()[column('contract3Type')], 'Loại HĐLĐ');
+assert.ok(new Set(labourBookColumnTitles()).size < 49);
+assert.equal(addMonths('2024-01-15', 12), '2025-01-15');
+assert.equal(addMonths('2024-01-31', 1), '2024-02-29');
+assert.equal(addMonths('2025-01-31', 1), '2025-02-28');
+assert.equal(suggestContractExpiry('Hợp đồng xác định thời hạn 24 tháng', '2024-03-01'), '2026-03-01');
+assert.equal(suggestContractExpiry(LABOUR_BOOK_DEFAULTS.indefiniteContractType, '2024-03-01'), '');
+assert.equal(labourDepartments('MIG').includes('Ban Giám đốc'), true);
+assert.equal(labourDepartments('MIG').some((name) => name.startsWith('Phó Tổng')), false);
+assert.equal(labourDepartments('MIG').includes('Văn phòng – Nhân sự'), true);
 
 const employee = (patch: Partial<ERPEmployee> = {}): ERPEmployee => ({
   id: 'emp-1',
@@ -129,7 +143,7 @@ assert.equal(expired.activeContract, false);
 const indefinite = assessContract(
   employee(),
   hrOf({
-    contract2: { type: 'Không xác định thời hạn', no: 'HD-2', signDate: '2026-01-01', expiryDate: '2026-12-01' },
+    contract2: { type: 'Hợp đồng không xác định thời hạn', no: 'HD-2', signDate: '2026-01-01', expiryDate: '2026-12-01' },
     contract1: { type: 'Xác định thời hạn', no: 'HD-1', signDate: '2024-01-01', expiryDate: '2025-01-01' }
   }),
   today
@@ -196,25 +210,33 @@ const annex = latestDatedRow([
 assert.equal(annex?.no, 'PL-2');
 assert.equal(latestDatedRow([{ no: 'PL-9', signDate: '', content: 'chỉ một' }])?.no, 'PL-9');
 
-const cells = labourBookCells(1, employee({ qualification: 'Kỹ sư điện' }), coercePrivate(employee(), { cccdNo: '012345678901' }, ''), hrOf({
+const multi = hrOf({
   annexes: [
     { no: 'PL-1', signDate: '2024-01-01', content: 'cũ' },
     { no: 'PL-9', signDate: '2026-06-01', content: 'phụ lục mới' }
   ],
   raises: [
     { amount: 1000, decision: 'QĐ-1' },
-    { amount: 2000, decision: 'QĐ-2' }
+    { amount: 2000, decision: 'QĐ-2' },
+    { amount: 3000, decision: 'QĐ-3' }
   ],
-  baseSalary: 15000000
-}));
-assert.equal(cells.length, 45);
+  baseSalary: 15000000,
+  contract3: { type: 'Hợp đồng xác định thời hạn 12 tháng', no: 'HD-3', signDate: '2026-01-01', expiryDate: '2027-01-01' }
+});
+assert.equal(labourBookOccurrenceCount(multi), 3);
+const cells = labourBookCells(1, employee({ qualification: 'Kỹ sư điện' }), coercePrivate(employee(), { cccdNo: '012345678901' }, ''), multi, 0);
+const last = labourBookCells(3, employee(), null, multi, 2);
+assert.equal(cells.length, 49);
 assert.equal(cells[0], 1);
-assert.equal(cells[9], '012345678901');
-assert.equal(cells[33], 'PL-9');
-assert.equal(cells[35], 'phụ lục mới');
-assert.equal(cells[36], 15000000);
-assert.equal(cells[41], 2000);
-assert.equal(cells[42], 'QĐ-2');
+assert.equal(cells[column('cccdNo')], '012345678901');
+assert.equal(cells[column('annexNo')], 'PL-1');
+assert.equal(cells[column('annexContent')], 'cũ');
+assert.equal(cells[column('baseSalary')], 15000000);
+assert.equal(cells[column('raiseAmount')], 1000);
+assert.equal(cells[column('contract3No')], 'HD-3');
+assert.equal(last[column('annexNo')], '');
+assert.equal(last[column('raiseDecision')], 'QĐ-3');
+assert.equal(last[column('raiseAmount')], 3000);
 
 const beforePriv = blankPrivate(employee(), '');
 const afterPriv = { ...beforePriv, cccdNo: '012345678901', currentAddress: 'Hà Nội' };

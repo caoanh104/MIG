@@ -7,6 +7,8 @@ import {
   EmployeePrivate,
   GENDERS,
   LABOUR_BOOK_DEFAULTS,
+  labourDepartments,
+  suggestContractExpiry,
   LabourAnnex,
   LabourRaise,
   hrFieldIssues,
@@ -156,10 +158,10 @@ export const LabourBookEditor: React.FC<{
                 <input required={!lock} disabled={lock} className={INPUT} value={employee.position} onChange={(e) => setEmp({ position: e.target.value })} />
               </Field>
               <Field label="Bộ phận">
-                <input required={!lock} disabled={lock} className={INPUT} list="labour-departments" value={employee.department} onChange={(e) => setEmp({ department: e.target.value })} />
-                <datalist id="labour-departments">
-                  {LABOUR_BOOK_DEFAULTS.departments.map((name) => <option key={name} value={name} />)}
-                </datalist>
+                <select required={!lock} disabled={lock} className={INPUT} value={employee.department} onChange={(e) => setEmp({ department: e.target.value })}>
+                  <option value="">Chọn bộ phận</option>
+                  {departmentOptions(employee.entity, employee.department).map((name) => <option key={name} value={name}>{name}</option>)}
+                </select>
               </Field>
               <Field label="Trình độ chuyên môn kỹ thuật">
                 <input disabled={lock} className={INPUT} value={employee.qualification || ''} onChange={(e) => setEmp({ qualification: e.target.value })} maxLength={300} />
@@ -206,7 +208,8 @@ export const LabourBookEditor: React.FC<{
               <ContractTrio title="Thử việc" prefix="Số HĐTV" value={hr.probation} disabled={lock} onChange={(probation) => setHrField({ probation })} />
               <TypedContract title="Hợp đồng lao động ký lần đầu" value={hr.contract1} disabled={lock} onChange={(contract1) => setHrField({ contract1 })} />
               <TypedContract title="Hợp đồng lao động lần 2" value={hr.contract2} disabled={lock} onChange={(contract2) => setHrField({ contract2 })} />
-              <p className="text-[11px] text-slate-500">Hợp đồng từ lần 3 ghi vào phụ lục, hoặc chọn Không xác định thời hạn ở lần 2.</p>
+              <TypedContract title="Hợp đồng lao động lần 3" value={hr.contract3} disabled={lock} onChange={(contract3) => setHrField({ contract3 })} />
+              <p className="text-[11px] text-slate-500">Hợp đồng xác định thời hạn tự điền ngày hết hạn theo ngày ký, vẫn sửa được. Phụ lục không dùng cho lần ký thứ 3.</p>
               <AnnexEditor rows={hr.annexes} disabled={lock} onChange={(annexes) => setHrField({ annexes })} />
             </div>
           )}
@@ -308,7 +311,7 @@ function TypedContract({
       <h5 className="mb-2 text-xs font-bold text-slate-800">{title}</h5>
       <div className="grid gap-3 md:grid-cols-4">
         <Field label="Loại HĐLĐ">
-          <select disabled={disabled} className={INPUT} value={value.type} onChange={(e) => onChange({ ...value, type: e.target.value, expiryDate: e.target.value === LABOUR_BOOK_DEFAULTS.indefiniteContractType ? '' : value.expiryDate })}>
+          <select disabled={disabled} className={INPUT} value={value.type} onChange={(e) => onChange(withSuggestedExpiry(value, { type: e.target.value }))}>
             <option value="">Chưa chọn</option>
             {LABOUR_BOOK_DEFAULTS.contractTypes.map((type) => <option key={type} value={type}>{type}</option>)}
           </select>
@@ -317,7 +320,7 @@ function TypedContract({
           <input disabled={disabled} className={INPUT} value={value.no} maxLength={64} onChange={(e) => onChange({ ...value, no: e.target.value })} />
         </Field>
         <Field label="Ngày ký">
-          <input disabled={disabled} type="date" className={INPUT} value={value.signDate} onChange={(e) => onChange({ ...value, signDate: e.target.value })} />
+          <input disabled={disabled} type="date" className={INPUT} value={value.signDate} onChange={(e) => onChange(withSuggestedExpiry(value, { signDate: e.target.value }))} />
         </Field>
         <Field label="Ngày hết hạn">
           <input disabled={disabled || value.type === LABOUR_BOOK_DEFAULTS.indefiniteContractType} type="date" className={INPUT} value={value.type === LABOUR_BOOK_DEFAULTS.indefiniteContractType ? '' : value.expiryDate} onChange={(e) => onChange({ ...value, expiryDate: e.target.value })} />
@@ -325,6 +328,24 @@ function TypedContract({
       </div>
     </div>
   );
+}
+
+function departmentOptions(entity: ERPEmployee['entity'], current: string): string[] {
+  const names = labourDepartments(entity);
+  if (current && !names.includes(current)) return [current, ...names];
+  return names;
+}
+
+function withSuggestedExpiry(current: EmployeeHr['contract1'], patch: Partial<EmployeeHr['contract1']>): EmployeeHr['contract1'] {
+  const next = { ...current, ...patch };
+  if (next.type === LABOUR_BOOK_DEFAULTS.indefiniteContractType) return { ...next, expiryDate: '' };
+  const typeChanged = patch.type !== undefined && patch.type !== current.type;
+  const signChanged = patch.signDate !== undefined && patch.signDate !== current.signDate;
+  if ((typeChanged || signChanged) && next.signDate) {
+    const suggested = suggestContractExpiry(next.type, next.signDate);
+    if (suggested) return { ...next, expiryDate: suggested };
+  }
+  return next;
 }
 
 function AnnexEditor({ rows, disabled, onChange }: { rows: LabourAnnex[]; disabled: boolean; onChange: (rows: LabourAnnex[]) => void }) {

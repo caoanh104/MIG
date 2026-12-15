@@ -77,6 +77,7 @@ function hr(id: string, entity = 'MIG', profileId = '', actor = 'hr-mig', annexe
     probation: { no: 'TV-1', signDate: '2026-01-01', expiryDate: '2026-03-01' },
     contract1: { type: 'Xác định thời hạn', no: 'HD-1', signDate: '2026-03-02', expiryDate: '2027-03-01' },
     contract2: { type: '', no: '', signDate: '', expiryDate: '' },
+    contract3: { type: 'Hợp đồng không xác định thời hạn', no: '', signDate: '', expiryDate: '' },
     annexes: Array.from({ length: annexes }, (_, index) => ({
       no: `PL-${index + 1}`,
       signDate: '2026-04-01',
