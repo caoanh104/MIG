@@ -389,11 +389,11 @@ export async function saveSigningCapabilityToken<T extends { id: string }>(param
   docId: string;
   docType: string;
   payload: T;
-}): Promise<void> {
-  if (!auth.currentUser) return;
+}): Promise<boolean> {
+  if (!auth.currentUser) return false;
   const cleanToken = sanitizeDocId(params.token);
   const cleanDocId = sanitizeDocId(params.docId);
-  if (cleanToken.length < 16) return;
+  if (cleanToken.length < 16) return false;
 
   const cleanPayload = { ...(params.payload as Record<string, unknown>) };
   delete cleanPayload.signToken;
@@ -437,8 +437,35 @@ export async function saveSigningCapabilityToken<T extends { id: string }>(param
   try {
     await saveErpDocument('erp_signing_tokens', capRecord);
     await saveErpDocument('erp_signing_secrets', secretRecord);
+    return true;
   } catch (err) {
     console.warn('Could not persist signing capability token:', err);
+    return false;
+  }
+}
+
+/** Chỉ cập nhật tem QR đã in của đúng tài sản. Không dùng mã tạm trên thẻ. */
+export async function markAssetQrLiquidated(assetId: string): Promise<boolean> {
+  const docId = sanitizeDocId(assetId);
+  if (!auth.currentUser || !docId) return false;
+  try {
+    const secretSnap = await getDoc(doc(db, 'erp_signing_secrets', docId));
+    if (!secretSnap.exists()) return false;
+    const token = sanitizeDocId(String(secretSnap.get('token') || ''));
+    if (secretSnap.get('docType') !== 'asset' || secretSnap.get('status') !== 'ACTIVE' || token.length < 16) return false;
+    const ref = doc(db, 'erp_signing_tokens', token);
+    const snap = await getDoc(ref);
+    if (!snap.exists()) return false;
+    const data = snap.data();
+    if (data.docType !== 'asset' || data.docId !== docId || data.status !== 'ACTIVE' || !data.payload || typeof data.payload !== 'object') return false;
+    await updateDoc(ref, {
+      payload: { ...(data.payload as Record<string, unknown>), status: 'LIQUIDATED' },
+      updatedAt: new Date().toISOString(),
+    });
+    return true;
+  } catch (err) {
+    console.warn('Could not refresh asset QR:', err);
+    return false;
   }
 }
 

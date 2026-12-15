@@ -101,6 +101,14 @@
       ]
     },
     {
+      "collectionGroup": "erp_assets",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "entity", "order": "ASCENDING" },
+        { "fieldPath": "code", "order": "DESCENDING" }
+      ]
+    },
+    {
       "collectionGroup": "erp_approvals",
       "queryScope": "COLLECTION",
       "fields": [
