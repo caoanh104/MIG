@@ -1,6 +1,9 @@
 import React, { useState } from 'react';
 import { SubsystemCode } from '../../types/mig';
-import { SUBSYSTEMS } from '../../data/migData';
+import { SUBSYSTEMS as ALL_SUBSYSTEMS } from '../../data/migData';
+import { visibleSubsystems } from '../../config/heldSubsystems';
+
+const SUBSYSTEMS = visibleSubsystems(ALL_SUBSYSTEMS);
 import { getSubsystemTheme, GROUP_ACCENT_COLORS } from '../../config/subsystemColors';
 import { useERP } from '../../context/ERPContext';
 import { SupportSidebarButton } from '../support/SupportDesk';
