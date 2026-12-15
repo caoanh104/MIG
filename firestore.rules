@@ -4866,7 +4866,12 @@ service cloud.firestore {
       function mate(d) {
         let path = /databases/$(database)/documents/erp_users/$(d.personKey);
         let row = exists(path) ? get(path).data : {};
-        return row.get('departmentCode','') == d.departmentCode && (row.get('entity','') == d.entity || row.get('entity','') == 'ALL');
+        return d.ownerUid == d.personKey && d.profileId == d.personKey && row.get('departmentCode','') == d.departmentCode && (row.get('entity','') == d.entity || row.get('entity','') == 'ALL');
+      }
+      function selfOwned(d) {
+        return d.createdByUid == request.auth.uid && d.ownerUid == request.auth.uid && (
+          d.personKey == request.auth.uid ||
+          (hasLinkedProfile() && d.personKey == get(/databases/$(database)/documents/erp_user_by_email/$(normalizedAuthEmail())).data.profileId));
       }
       function createOk(id) {
         let w = who();
@@ -4876,8 +4881,8 @@ service cloud.firestore {
           (d.kind == 'QUOTA' && w.hr && !own(d)) ||
           (d.kind == 'CAL' && w.hr && d.saturday in ['OFF','HALF','WORK'] && d.holidays is list && d.holidays.size() <= 40) ||
           (d.kind == 'LOCK' && w.hr && d.locked == true && ym(d.yearMonth)) ||
-          (d.kind == 'LEAVE' && d.createdByUid == request.auth.uid && d.ownerUid == request.auth.uid && d.personKey == request.auth.uid && d.status == 'CHO_QUAN_LY' && (w.ex || d.departmentCode == w.dept) && d.days > 0 && d.days <= 60 && d.from.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') && d.to.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')) ||
-          (d.kind == 'OT' && d.createdByUid == request.auth.uid && d.ownerUid == request.auth.uid && d.personKey == request.auth.uid && d.status == 'CHO_QUAN_LY' && (w.ex || d.departmentCode == w.dept) && d.hours > 0 && d.hours <= 12 && d.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')) ||
+          (d.kind == 'LEAVE' && selfOwned(d) && d.status == 'CHO_QUAN_LY' && (w.ex || d.departmentCode == w.dept) && d.days > 0 && d.days <= 60 && d.from.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') && d.to.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')) ||
+          (d.kind == 'OT' && selfOwned(d) && d.status == 'CHO_QUAN_LY' && (w.ex || d.departmentCode == w.dept) && d.hours > 0 && d.hours <= 12 && d.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')) ||
           (d.kind == 'OT' && head(w, d) && !own(d) && mate(d) && d.status == 'CHO_HCNS' && d.createdByUid == request.auth.uid && d.managerUid == request.auth.uid && d.hours > 0 && d.hours <= 12 && d.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')));
       }
       function updateOk(id) {
@@ -4892,8 +4897,9 @@ service cloud.firestore {
           (e.kind == 'LOCK' && ((n.locked == true && w.hr) || (e.locked == true && n.locked == false && w.ex))) ||
           (e.kind in ['LEAVE','OT'] && own(e) && e.status == 'CHO_QUAN_LY' && n.status in ['CHO_QUAN_LY','TU_CHOI'] && keys.hasOnly(['status','reason','from','to','date','days','hours','leaveType','dayKind','startHalf','endHalf','year','updatedAt']) && (n.kind != 'LEAVE' || (n.days > 0 && n.days <= 60)) && (n.kind != 'OT' || (n.hours > 0 && n.hours <= 12))) ||
           (e.kind in ['LEAVE','OT'] && !own(e) && keys.hasOnly(['status','managerUid','managerName','managerAt','managerNote','hrUid','hrName','hrAt','hrNote','updatedAt']) && (
-            (e.status == 'CHO_QUAN_LY' && n.status in ['CHO_HCNS','TU_CHOI'] && (head(w, e) || w.ex || (e.get('managerUid','') != '' && e.get('managerUid','') == request.auth.uid))) ||
-            (e.status == 'CHO_HCNS' && n.status in ['DUYET','TU_CHOI'] && w.hr && (w.ex || e.get('managerUid','') != request.auth.uid)) ||
+            (e.status == 'CHO_QUAN_LY' && n.status == 'CHO_HCNS' && n.get('managerUid','') == request.auth.uid && (e.get('managerUid','') == '' || e.get('managerUid','') == request.auth.uid) && (head(w, e) || w.ex)) ||
+            (e.status == 'CHO_QUAN_LY' && n.status == 'TU_CHOI' && (head(w, e) || w.ex)) ||
+            (e.status == 'CHO_HCNS' && n.status in ['DUYET','TU_CHOI'] && w.hr && (w.ex || (e.get('managerUid','') != '' && e.get('managerUid','') != request.auth.uid))) ||
             (e.status == 'DUYET' && n.status == 'HUY' && w.hr))));
       }
       allow get: if resource == null

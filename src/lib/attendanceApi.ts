@@ -178,13 +178,13 @@ async function loadRequest(id: string): Promise<RequestDoc | null> {
   return data;
 }
 
-async function loadQuota(entity: EntityCode, personKey: string, year: number): Promise<QuotaDoc | null> {
+export async function readQuota(entity: EntityCode, personKey: string, year: number): Promise<QuotaDoc | null> {
   const snap = await getDoc(doc(db, ATTENDANCE_COLLECTION, quotaDocId(entity, personKey, year)));
   return snap.exists() ? (snap.data() as QuotaDoc) : null;
 }
 
 export async function saveQuotaLimits(quota: QuotaDoc, actor: AttActor): Promise<void> {
-  const current = await loadQuota(quota.entity, quota.personKey, quota.year);
+  const current = await readQuota(quota.entity, quota.personKey, quota.year);
   await saveQuota({ ...quota, used: current?.used ?? 0, adjustNote: current?.adjustNote || '' }, actor);
 }
 
@@ -192,7 +192,7 @@ export async function adjustQuotaUsed(quota: QuotaDoc, used: number, note: strin
   const comment = note.trim();
   if (!comment) throw new Error('Cần ghi chú khi điều chỉnh số ngày đã dùng.');
   if (!Number.isFinite(used) || used < 0) throw new Error('Số ngày đã dùng không hợp lệ.');
-  const current = await loadQuota(quota.entity, quota.personKey, quota.year);
+  const current = await readQuota(quota.entity, quota.personKey, quota.year);
   await saveQuota({ ...(current || quota), ...quota, used: roundHalf(used), adjustNote: comment.slice(0, 500), updatedBy: actor.name, updatedAt: new Date().toISOString() }, actor);
 }
 

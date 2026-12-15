@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { adjustQuotaUsed, attendanceError, cancelApprovedLeave, commitDecision, saveQuotaLimits, submitRequest, withdrawStored } from '../../../lib/attendanceApi';
+import { adjustQuotaUsed, attendanceError, cancelApprovedLeave, commitDecision, readQuota, saveQuotaLimits, submitRequest, withdrawStored } from '../../../lib/attendanceApi';
 import {
   LEAVE_LABEL,
   requestStatusLabel,
@@ -46,7 +46,13 @@ const LeaveTab: React.FC<Props> = ({ actor, email, entity, leaves, quotas, emplo
   const [form, setForm] = useState({ type: 'PHEP_NAM' as LeaveType, from: '', to: '', startHalf: 'FULL' as Half, endHalf: 'FULL' as Half, reason: '' });
   const requestYear = /^\d{4}-\d{2}-\d{2}$/.test(form.from) ? Number(form.from.slice(0, 4)) : new Date().getFullYear();
   const [fundYear, setFundYear] = useState(new Date().getFullYear());
-  const quota = quotas.find((item) => item.personKey === person && item.year === requestYear) || blankQuota({ ...mine, entity }, requestYear, new Date().toISOString());
+  const [remoteQuota, setRemoteQuota] = useState<QuotaDoc | null>(null);
+  const quota = quotas.find((item) => item.personKey === person && item.year === requestYear) || (remoteQuota?.personKey === person && remoteQuota.year === requestYear ? remoteQuota : null) || blankQuota({ ...mine, entity }, requestYear, new Date().toISOString());
+  useEffect(() => {
+    let stop = false;
+    readQuota(entity, person, requestYear).then((row) => { if (!stop) setRemoteQuota(row); }).catch(() => { if (!stop) setRemoteQuota(null); });
+    return () => { stop = true; };
+  }, [entity, person, requestYear, quotas]);
   const [fundKey, setFundKey] = useState(person);
   const [quotaDraft, setQuotaDraft] = useState({ quota: String(quota.quota), carry: String(quota.carryOver), used: String(quota.used), adjustNote: '' });
   const [busy, setBusy] = useState(false);
@@ -57,7 +63,11 @@ const LeaveTab: React.FC<Props> = ({ actor, email, entity, leaves, quotas, emplo
   const hr = isHrActor(actor);
   const queue = leaves.filter((item) => canActOnRequest(actor, item));
   const mineRows = leaves.filter((item) => item.ownerUid === actor.uid || item.personKey === actor.profileId);
-  const people = useMemo(() => employees.filter((item) => item.entity === entity).map((item) => linkEmployee(item, accounts)), [employees, accounts, entity]);
+  const people = useMemo(() => employees.filter((item) => item.entity === entity).map((item) => {
+    const link = linkEmployee(item, accounts);
+    const key = link.ownerUid || link.personKey;
+    return { ...link, personKey: key, profileId: link.profileId || key };
+  }), [employees, accounts, entity]);
 
   const fundLink = people.find((item) => item.personKey === fundKey) || mine;
   const fundQuota = quotas.find((item) => item.personKey === fundLink.personKey && item.year === fundYear) || blankQuota({ ...fundLink, entity }, fundYear, new Date().toISOString());

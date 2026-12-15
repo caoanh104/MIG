@@ -108,6 +108,7 @@ async function main() {
   try {
     await env.clearFirestore();
     const db = (uid: string, email: string) => env.authenticatedContext(uid, { email, email_verified: true }).firestore();
+    const hrHead = db('hrhead-mig', 'truong.hcns@example.test');
     const staff = db('staff-mig', 'an.thu@example.test');
     const head = db('head-mig', 'binh.demo@example.test');
     const hr = db('hr-mig', 'chi.mau@example.test');
@@ -122,6 +123,7 @@ async function main() {
       await setDoc(doc(root, 'erp_users', 'hr-mig'), profile('hr-mig', 'chi.mau@example.test', 'PHONG_HANH_CHINH_NHAN_SU', 'MIG'));
       await setDoc(doc(root, 'erp_users', 'board-mig'), profile('board-mig', 'giam.doc@example.test', 'BAN_TONG_GIAM_DOC', 'ALL', 'DEPT_HEAD'));
       await setDoc(doc(root, 'erp_users', 'staff-mvn'), profile('staff-mvn', 'mvn.demo@example.test', 'PHONG_KINH_DOANH', 'MVN'));
+      await setDoc(doc(root, 'erp_users', 'hrhead-mig'), profile('hrhead-mig', 'truong.hcns@example.test', 'PHONG_HANH_CHINH_NHAN_SU', 'MIG', 'DEPT_HEAD'));
     });
 
     const own = leave('lv-own', 'staff-mig');
@@ -191,7 +193,74 @@ async function main() {
       managerAt: '2026-12-02T00:00:00.000Z'
     }));
     await expectDeny('quan ly khong duyet thang buoc cuoi', updateDoc(doc(head, 'erp_attendance', own.id), { status: 'DUYET' }));
+    await expectDeny(
+      'quan ly khong gan lam them vao uid khac ho so',
+      setDoc(doc(head, 'erp_attendance', 'ot-wrong-owner'), {
+        id: 'ot-wrong-owner',
+        kind: 'OT',
+        entity: 'MIG',
+        personKey: 'staff-mig',
+        ownerUid: 'head-mig',
+        profileId: 'staff-mig',
+        employeeName: 'Nguyen An Thu',
+        departmentCode: 'PHONG_KINH_DOANH',
+        date: '2026-12-14',
+        yearMonth: '2026-12',
+        hours: 2,
+        dayKind: 'THUONG',
+        reason: 'Giup viec',
+        status: 'CHO_HCNS',
+        createdByUid: 'head-mig',
+        managerUid: 'head-mig',
+        updatedAt: '2026-12-01T00:00:00.000Z'
+      })
+    );
+    await expectAllow('quan ly dang ky giup dung ho so trong phong', setDoc(doc(head, 'erp_attendance', 'ot-mate'), {
+      id: 'ot-mate',
+      kind: 'OT',
+      entity: 'MIG',
+      personKey: 'staff-mig',
+      ownerUid: 'staff-mig',
+      profileId: 'staff-mig',
+      employeeName: 'Nguyen An Thu',
+      departmentCode: 'PHONG_KINH_DOANH',
+      date: '2026-12-15',
+      yearMonth: '2026-12',
+      hours: 2,
+      dayKind: 'THUONG',
+      reason: 'Giup viec',
+      status: 'CHO_HCNS',
+      createdByUid: 'head-mig',
+      managerUid: 'head-mig',
+      updatedAt: '2026-12-01T00:00:00.000Z'
+    }));
     await expectAllow('hanh chinh duyet buoc cuoi', updateDoc(doc(hr, 'erp_attendance', own.id), {
+      status: 'DUYET',
+      hrUid: 'hr-mig',
+      hrName: 'Le Chi Mau',
+      hrAt: '2026-12-03T00:00:00.000Z'
+    }));
+
+    await env.withSecurityRulesDisabled(async (setup) => {
+      await setDoc(doc(setup.firestore(), 'erp_attendance', 'lv-hcns'), {
+        ...leave('lv-hcns', 'staff-mig'),
+        departmentCode: 'PHONG_HANH_CHINH_NHAN_SU',
+        departmentName: 'Hanh chinh'
+      });
+    });
+    await expectAllow('truong phong hanh chinh chuyen buoc', updateDoc(doc(hrHead, 'erp_attendance', 'lv-hcns'), {
+      status: 'CHO_HCNS',
+      managerUid: 'hrhead-mig',
+      managerName: 'Truong HCNS',
+      managerAt: '2026-12-02T00:00:00.000Z'
+    }));
+    await expectDeny('cung mot nguoi khong duyet ca hai buoc', updateDoc(doc(hrHead, 'erp_attendance', 'lv-hcns'), {
+      status: 'DUYET',
+      hrUid: 'hrhead-mig',
+      hrName: 'Truong HCNS',
+      hrAt: '2026-12-03T00:00:00.000Z'
+    }));
+    await expectAllow('hanh chinh khac duyet buoc cuoi', updateDoc(doc(hr, 'erp_attendance', 'lv-hcns'), {
       status: 'DUYET',
       hrUid: 'hr-mig',
       hrName: 'Le Chi Mau',

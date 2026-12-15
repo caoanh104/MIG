@@ -718,7 +718,7 @@ export function selfLink(actor: AttActor, employee?: EmployeeMatch | null): Pers
     status: 'ACTIVE'
   }]) : null;
   return {
-    personKey: actor.uid,
+    personKey: actor.profileId || actor.uid,
     ownerUid: actor.uid,
     profileId: actor.profileId || actor.uid,
     employeeId: matched?.employeeId || actor.profileId || actor.uid,
