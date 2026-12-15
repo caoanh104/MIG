@@ -547,13 +547,15 @@ export function canAdvanceClaim(
 
 export function canRejectClaim(
   user: ClaimActor,
-  doc: Pick<OfficeDoc, 'kind' | 'status' | 'ownerUid' | 'departmentCode'>,
+  doc: Pick<OfficeDoc, 'kind' | 'status' | 'ownerUid' | 'departmentCode' | 'totalVnd' | 'limitVnd'>,
 ): boolean {
   if (!claimActorLive(user) || user.uid === doc.ownerUid || doc.kind !== 'TRIP_CLAIM') return false;
   if (doc.status !== 'PENDING' && doc.status !== 'DEPT_OK') return false;
   const dept = user.role === 'DEPT_HEAD' && user.departmentCode === doc.departmentCode && doc.departmentCode !== '';
   const board = user.role === 'SUPREME_ADMIN' || user.departmentCode === 'BAN_TONG_GIAM_DOC';
-  return dept || board;
+  const over = claimNeedsBoard(doc);
+  if (!over) return doc.status === 'PENDING' && dept;
+  return board;
 }
 
 export function approvalFor(doc: OfficeDoc, dept: string, requester: string, resubmit = false) {

@@ -395,6 +395,8 @@ const OfficeAdminPanel: React.FC<Props> = ({ selectedEntity, onShowToast }) => {
     const next: OfficeDoc = {
       ...draft,
       id: claimId,
+      createdAt: prior?.createdAt || draft.createdAt,
+      departmentCode: prior?.departmentCode || draft.departmentCode,
       limitVnd: limit,
       lines,
       title: draft.title.trim() || `Công tác phí ${trip?.destination || ''}`.trim(),

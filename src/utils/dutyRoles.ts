@@ -256,9 +256,7 @@ export function canDecideApprovalItem(
   if (item.moduleCode === '27_HANH_CHINH' || item.sourceType === 'erp_office_admin') {
     const office = item as typeof item & { departmentCode?: string; brief?: string; amountVnd?: number };
     if (item.requesterUid && item.requesterUid === user.id) return false;
-    if (office.brief === 'BOARD' || (office.brief === 'CLAIM' && (office.amountVnd || 0) > 5000000)) {
-      return isExecutiveUser(user);
-    }
+    if (office.brief === 'BOARD') return isExecutiveUser(user);
     if (office.brief === 'CLAIM') return isDeptHeadOf(user, office.departmentCode || '');
     return isExecutiveUser(user) || isDeptHeadOf(user, 'PHONG_HANH_CHINH_NHAN_SU');
   }

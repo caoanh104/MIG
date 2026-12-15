@@ -2649,6 +2649,17 @@ service cloud.firestore {
         return live && ((brief == 'BOARD' && board) || (brief == 'CLAIM' && role == 'DEPT_HEAD' && pdept == dept && dept != '') || (brief == '' && (board || hc)));
       }
 
+      function officeSlipMatches() {
+        let src = get(/databases/$(database)/documents/erp_office_admin/$(incoming().get('sourceId', 'x'))).data;
+        let path = /databases/$(database)/documents/erp_office_admin/$('oa-limit-' + src.entity);
+        let limit = exists(path) && get(path).data.limitVnd is int ? get(path).data.limitVnd : 5000000;
+        let brief = incoming().get('brief', '');
+        return src.kind == incoming().get('kind', '') && src.ownerUid == incoming().get('requesterUid', '') &&
+          src.entity == incoming().get('entity', '') && src.departmentCode == incoming().get('departmentCode', '') &&
+          ((src.kind in ['VEHICLE_REQ', 'TRIP'] && brief == '') ||
+            (src.kind == 'TRIP_CLAIM' && brief == (src.totalVnd > limit ? 'BOARD' : 'CLAIM')));
+      }
+
       function officeSlipDecider() {
         return isAdmin() ||
           (hasUidProfile() && officeProfileOk(uidProfile())) ||
@@ -2711,7 +2722,8 @@ service cloud.firestore {
       );
       allow create: if docApprovalCreateOk(docId) && !isSalesKind(incoming()) && isInternalStaff() && hasValidId(docId) &&
         isValidBoundedString('title', 300) &&
-        incoming().status == 'Chờ phê duyệt';
+        incoming().status == 'Chờ phê duyệt' &&
+        (incoming().get('sourceType', '') != 'erp_office_admin' || officeSlipMatches());
       allow create: if docApprovalCreateOk(docId) && isSalesKind(incoming()) &&
         incoming().status == 'Chờ phê duyệt' &&
         incoming().get('financeConfirm', null) == null &&
@@ -2735,6 +2747,10 @@ service cloud.firestore {
         incoming().get('moduleCode', '') == existing().get('moduleCode', '') &&
         incoming().get('sourceId', '') == existing().get('sourceId', '') &&
         incoming().get('kind', '') == existing().get('kind', '') &&
+        (existing().get('sourceType', '') != 'erp_office_admin' || (
+          incoming().get('brief', '') == existing().get('brief', '') &&
+          incoming().get('departmentCode', '') == existing().get('departmentCode', '')
+        )) &&
         incoming().get('financeConfirm', null) == existing().get('financeConfirm', null) &&
         isInternalStaff() && hasValidId(docId) && idUnchanged() &&
         isValidBoundedString('title', 300) &&
@@ -4893,7 +4909,8 @@ service cloud.firestore {
         let catalog = ent(x, data) && data.kind in ['ROOM','VEHICLE','HOLD','VSLOT'];
         let pay = ent(x, data) && x.acc && data.status == 'CHUYEN_KE_TOAN';
         let deptClaim = data.kind == 'TRIP_CLAIM' && ent(x, data) && x.r == 'DEPT_HEAD' && x.d != '' && data.departmentCode == x.d;
-        return x.s && (mine || mgr || catalog || pay || deptClaim);
+        let threshold = ent(x, data) && data.kind == 'THRESHOLD';
+        return x.s && (mine || mgr || catalog || pay || deptClaim || threshold);
       }
       function tiedSlot(docId) {
         let b = getAfter(/databases/$(database)/documents/erp_office_admin/$(incoming().bookingId)).data;
@@ -4913,7 +4930,7 @@ service cloud.firestore {
           (d.kind != 'THRESHOLD' || ((x.hcHead || x.a) && docId == 'oa-limit-' + d.entity && d.limitVnd is int && d.limitVnd >= 0)) &&
           (d.kind != 'VSLOT' || (docId == 'vs-' + d.vehicleId + '-' + d.slotKey && d.slotKey.matches('^[0-9]{8}T[0-9]{4}$') && d.status == 'HELD' && d.title == 'Giữ xe' && d.note == '' && tiedSlot(docId))) &&
           (d.kind != 'HOLD' || ((d.title == 'Đặt phòng' || d.title == 'Đặt xe') && d.note == '' && d.sourceId.size() > 0)) &&
-          (d.kind != 'TRIP_CLAIM' || (docId == 'claim-' + d.tripId && claimMath(d) && tripOk(d) && d.status in ['DRAFT','PENDING'])) &&
+          (d.kind != 'TRIP_CLAIM' || (docId == 'claim-' + d.tripId && claimMath(d) && tripOk(d) && d.limitVnd == limitOf(d.entity) && d.status in ['DRAFT','PENDING'])) &&
           (d.kind != 'VEHICLE_REQ' || (d.status in ['DRAFT','PENDING'] && d.slotKey.matches('^[0-9]{8}T[0-9]{4}$') && d.slotIds.size() >= 1 && d.slotIds.size() <= 6 && d.slotIds[0] == 'vs-' + d.vehicleId + '-' + d.slotKey && slotBack(d, 0) && (d.slotIds.size() < 2 || slotBack(d, 1)) && (d.slotIds.size() < 3 || slotBack(d, 2)) && (d.slotIds.size() < 4 || slotBack(d, 3)) && (d.slotIds.size() < 5 || slotBack(d, 4)) && (d.slotIds.size() < 6 || slotBack(d, 5)))) &&
           (d.kind != 'TRIP' || d.status in ['DRAFT','PENDING']) &&
           (d.kind != 'NOTICE' || d.status == 'NEW') &&
@@ -4922,7 +4939,7 @@ service cloud.firestore {
       function claimForward(x) {
         let n = incoming().status;
         let p = existing().status;
-        let over = existing().totalVnd > limitOf(existing().entity);
+        let over = existing().limitVnd is int ? existing().totalVnd > existing().limitVnd : existing().totalVnd > limitOf(existing().entity);
         let head = x.r == 'DEPT_HEAD' && x.d == existing().departmentCode;
         let board = x.a || x.bgd;
         return notParty() && (
@@ -4948,7 +4965,14 @@ service cloud.firestore {
         let own = request.auth.uid == existing().ownerUid;
         let draft = own && existing().kind in ['VEHICLE_REQ','TRIP','TRIP_CLAIM','GUEST'] &&
           existing().status in ['DRAFT','REJECTED'] && incoming().status in ['DRAFT','REJECTED','PENDING'] &&
-          (existing().kind != 'TRIP_CLAIM' || (claimMath(incoming()) && incoming().tripId == existing().tripId));
+          (existing().kind != 'TRIP_CLAIM' || (claimMath(incoming()) && incoming().tripId == existing().tripId && incoming().limitVnd == existing().limitVnd)) &&
+          (existing().kind != 'VEHICLE_REQ' || incoming().status != 'PENDING' || (
+            incoming().slotIds.size() >= 1 && incoming().slotIds.size() <= 6 &&
+            incoming().slotIds[0] == 'vs-' + incoming().vehicleId + '-' + incoming().slotKey &&
+            slotBack(incoming(), 0) && (incoming().slotIds.size() < 2 || slotBack(incoming(), 1)) &&
+            (incoming().slotIds.size() < 3 || slotBack(incoming(), 2)) && (incoming().slotIds.size() < 4 || slotBack(incoming(), 3)) &&
+            (incoming().slotIds.size() < 5 || slotBack(incoming(), 4)) && (incoming().slotIds.size() < 6 || slotBack(incoming(), 5))
+          ));
         let withdraw = own && existing().status == 'PENDING' && incoming().status == 'DRAFT' && incoming().approvalId == '' &&
           keys(['status', 'approvalId', 'updatedAt']);
         let decide = keys(['status', 'updatedAt', 'driverUid', 'driverName']) && (
@@ -4963,7 +4987,8 @@ service cloud.firestore {
         let holdOk = existing().kind == 'HOLD' && incoming().note == '' && incoming().title == existing().title &&
           incoming().sourceId == existing().sourceId && (
             (incoming().status == 'CANCELLED' && keys(['status', 'updatedAt']) && (own || ((x.m || x.a) && ent(x, existing())))) ||
-            (own && incoming().status == existing().status && keys(['startsAt', 'endsAt', 'roomId', 'vehicleId', 'updatedAt']))
+            (own && (incoming().status == existing().status || (existing().status == 'CANCELLED' && incoming().status == 'BOOKED')) &&
+              keys(['startsAt', 'endsAt', 'roomId', 'vehicleId', 'status', 'updatedAt']))
           );
         let driver = existing().kind == 'VEHICLE_REQ' && incoming().status == existing().status &&
           existing().status in ['PENDING', 'APPROVED'] && (x.m || x.a) && ent(x, existing()) &&
@@ -4985,7 +5010,8 @@ service cloud.firestore {
         let board = ent(x, resource.data) && (x.a || x.bgd || x.hcHead);
         let pay = ent(x, resource.data) && x.acc && resource.data.status == 'CHUYEN_KE_TOAN';
         let deptClaim = resource.data.kind == 'TRIP_CLAIM' && ent(x, resource.data) && x.r == 'DEPT_HEAD' && x.d != '' && resource.data.departmentCode == x.d;
-        return x.s && (mine || catalog || shared || board || pay || deptClaim);
+        let threshold = ent(x, resource.data) && resource.data.kind == 'THRESHOLD';
+        return x.s && (mine || catalog || shared || board || pay || deptClaim || threshold);
       }
       allow get: if resource != null && see(resource.data);
       allow list: if listOk();

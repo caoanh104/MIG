@@ -54,6 +54,7 @@ export function subscribeOffice(
     [where('participantUids', 'array-contains', uid)],
   ];
   entities.forEach((entity) => {
+    plans.push([where('kind', '==', 'THRESHOLD'), where('entity', '==', entity)]);
     plans.push([where('kind', '==', 'ROOM'), where('entity', '==', entity)]);
     plans.push([where('kind', '==', 'VEHICLE'), where('entity', '==', entity)]);
     if (scope.board) plans.push([where('entity', '==', entity)]);

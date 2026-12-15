@@ -3511,6 +3511,12 @@ async function main() {
   await expectDeny('không giữ giờ xe khi không có phiếu', setDoc(oaRef(oaStaffDb, 'vs-oa-car-1-20261215T0900'), oaDoc('vs-oa-car-1-20261215T0900', 'oa-staff', {
     kind: 'VSLOT', title: 'Giữ xe', status: 'HELD', vehicleId: 'oa-car-1', slotKey: '20261215T0900', bookingId: 'oa-req-missing', note: '',
   })));
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), 'erp_office_admin', 'oa-req-rej'), oaDoc('oa-req-rej', 'oa-staff', {
+      kind: 'VEHICLE_REQ', status: 'REJECTED', title: 'Xe bi tu choi', vehicleId: 'oa-car-1', slotKey: '20261215T1100', slotIds: ['vs-oa-car-1-20261215T1100'],
+    }));
+  });
+  await expectDeny('không trình lại xe khi thiếu ô giờ', updateDoc(oaRef(oaStaffDb, 'oa-req-rej'), { status: 'PENDING' }));
   await expectDeny('không đăng ký xe khi thiếu ô giờ', setDoc(oaRef(oaStaffDb, 'oa-req-noslot'), oaDoc('oa-req-noslot', 'oa-staff', {
     kind: 'VEHICLE_REQ', status: 'PENDING', title: 'Xe thieu gio', vehicleId: 'oa-car-1', slotKey: '20261215T1000', slotIds: ['vs-oa-car-1-20261215T1000'],
   })));
@@ -3547,6 +3553,8 @@ async function main() {
     startsAt: '2026-12-15T08:00', endsAt: '2026-12-15T09:00',
   })));
   await expectAllow('chủ dời giờ giữ phòng', updateDoc(oaRef(oaStaffDb, 'hold-oa-meet-1'), { startsAt: '2026-12-15T10:00', endsAt: '2026-12-15T11:00' }));
+  await expectAllow('chủ hủy chỗ giữ', updateDoc(oaRef(oaStaffDb, 'hold-oa-meet-1'), { status: 'CANCELLED' }));
+  await expectAllow('chủ giữ lại phòng đã hủy', updateDoc(oaRef(oaStaffDb, 'hold-oa-meet-1'), { status: 'BOOKED', startsAt: '2026-12-15T13:00', endsAt: '2026-12-15T14:00' }));
   await expectDeny('không ghi tiêu đề cuộc họp vào chỗ giữ', updateDoc(oaRef(oaStaffDb, 'hold-oa-meet-1'), { title: 'Hop giao ban' }));
   await expectAllow('chủ tạo chuyến nháp', setDoc(oaRef(oaStaffDb, 'oa-trip-draft'), oaDoc('oa-trip-draft', 'oa-staff', { kind: 'TRIP', status: 'DRAFT', title: 'Di Nha Trang', departmentCode: 'PHONG_KINH_DOANH' })));
   await expectDeny('không đổi phòng khi sửa nháp', updateDoc(oaRef(oaStaffDb, 'oa-trip-draft'), { departmentCode: 'PHONG_HANH_CHINH_NHAN_SU' }));
@@ -3571,8 +3579,16 @@ async function main() {
   });
   await expectDeny('trưởng phòng kinh doanh không chốt phiếu xe', updateDoc(doc(oaKdDb, 'erp_approvals', 'apr-oa-slip'), { status: 'Đã phê duyệt' }));
   await expectAllow('trưởng phòng hành chính chốt phiếu xe', updateDoc(doc(oaHcnsDb, 'erp_approvals', 'apr-oa-slip'), { status: 'Đã phê duyệt' }));
+  await expectAllow('trưởng phòng hành chính đặt ngưỡng', setDoc(oaRef(oaHcnsDb, 'oa-limit-MIG'), oaDoc('oa-limit-MIG', 'oa-hcns', {
+    kind: 'THRESHOLD', status: 'ACTIVE', title: 'Nguong MIG', departmentCode: 'PHONG_HANH_CHINH_NHAN_SU', limitVnd: 8000000, confidential: false,
+  })));
+  await expectAllow('nhân sự đọc ngưỡng của pháp nhân', getDoc(oaRef(oaStaffDb, 'oa-limit-MIG')));
+  await expectDeny('không gắn phiếu xe thành công tác phí', setDoc(doc(oaStaffDb, 'erp_approvals', 'apr-oa-spoof'), {
+    id: 'apr-oa-spoof', status: 'Chờ phê duyệt', entity: 'MIG', title: 'Xe', requesterUid: 'oa-staff',
+    sourceId: 'oa-req-1', sourceType: 'erp_office_admin', moduleCode: '27_HANH_CHINH', kind: 'VEHICLE_REQ', brief: 'CLAIM', departmentCode: 'PHONG_KINH_DOANH',
+  }));
   await expectAllow('chủ lập đề nghị dưới ngưỡng', setDoc(oaRef(oaStaffDb, 'claim-oa-trip-1'), oaDoc('claim-oa-trip-1', 'oa-staff', {
-    kind: 'TRIP_CLAIM', status: 'PENDING', title: 'Cong tac phi', departmentCode: 'PHONG_KINH_DOANH', tripId: 'oa-trip-1',
+    kind: 'TRIP_CLAIM', status: 'PENDING', title: 'Cong tac phi', departmentCode: 'PHONG_KINH_DOANH', tripId: 'oa-trip-1', limitVnd: 8000000,
     approvalId: 'apr-oa-claim-1', lines: [{ id: 'l1', label: 'Ve', amountVnd: 1000000 }], totalVnd: 1000000, participantUids: ['oa-staff'],
   })));
   await expectAllow('trưởng phòng đọc đề nghị của phòng mình', getDoc(oaRef(oaKdDb, 'claim-oa-trip-1')));
@@ -3586,8 +3602,8 @@ async function main() {
   await expectDeny('hành chính không duyệt đề nghị của phòng khác', updateDoc(oaRef(oaHcnsDb, 'claim-oa-trip-1'), { status: 'APPROVED' }));
   await expectAllow('trưởng phòng duyệt đề nghị dưới ngưỡng', updateDoc(oaRef(oaKdDb, 'claim-oa-trip-1'), { status: 'APPROVED' }));
   await expectAllow('chủ lập đề nghị vượt ngưỡng', setDoc(oaRef(oaStaffDb, 'claim-oa-trip-2'), oaDoc('claim-oa-trip-2', 'oa-staff', {
-    kind: 'TRIP_CLAIM', status: 'PENDING', title: 'Cong tac phi lon', departmentCode: 'PHONG_KINH_DOANH', tripId: 'oa-trip-2',
-    approvalId: 'apr-oa-claim-2', lines: [{ id: 'l1', label: 'Ve', amountVnd: 6000000 }], totalVnd: 6000000, participantUids: ['oa-staff'],
+    kind: 'TRIP_CLAIM', status: 'PENDING', title: 'Cong tac phi lon', departmentCode: 'PHONG_KINH_DOANH', tripId: 'oa-trip-2', limitVnd: 8000000,
+    approvalId: 'apr-oa-claim-2', lines: [{ id: 'l1', label: 'Ve', amountVnd: 9000000 }], totalVnd: 9000000, participantUids: ['oa-staff'],
   })));
   await expectDeny('Ban giám đốc không duyệt vượt ngưỡng khi phòng chưa duyệt', updateDoc(oaRef(oaBgdDb, 'claim-oa-trip-2'), { status: 'APPROVED' }));
   await expectAllow('trưởng phòng xác nhận đề nghị vượt ngưỡng', updateDoc(oaRef(oaKdDb, 'claim-oa-trip-2'), { status: 'DEPT_OK' }));

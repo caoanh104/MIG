@@ -158,6 +158,9 @@ assert.equal(canDecideApprovalItem(salesHead, claimLow), true);
 assert.equal(canDecideApprovalItem(hcnsHead, claimLow), false);
 assert.equal(canDecideApprovalItem(salesHead, claimHigh), false);
 assert.equal(canDecideApprovalItem(bgd, claimHigh), true);
+const claimCustom = { ...claimLow, amountVnd: 6000000, brief: 'CLAIM' };
+assert.equal(canDecideApprovalItem(salesHead, claimCustom), true);
+assert.equal(canDecideApprovalItem(bgd, claimCustom), false);
 assert.equal(canDecideApprovalItem({ ...salesHead, id: 'sales' }, claimLow), false);
 
 console.log('dutyRoles.test.ts: all assertions passed');
