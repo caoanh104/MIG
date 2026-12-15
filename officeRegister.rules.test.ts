@@ -117,6 +117,16 @@ async function main() {
     });
     await expectAllow('văn thư thêm dấu', setDoc(doc(vt, 'erp_office_registers', 'seal-a'), seal));
     await expectAllow('nhân sự khác cùng pháp nhân xem danh mục dấu', getDoc(doc(sales, 'erp_office_registers', 'seal-a')));
+    const reqSelf = row('sreq-self', 'kd-mig', {
+      kind: 'REQ', status: 'C', mode: 'DONG', sealId: 'seal-a', sealName: 'Dấu thử', pages: 1, copies: 1,
+      reason: 'Tự giữ', approvalId: '', keeperUid: 'kd-mig', keeperName: 'Kinh doanh', uids: ['kd-mig']
+    });
+    const reqKeep = row('sreq-ok', 'kd-mig', {
+      kind: 'REQ', status: 'C', mode: 'DONG', sealId: 'seal-a', sealName: 'Dấu thử', pages: 1, copies: 1,
+      reason: 'Nhờ văn thư', approvalId: '', keeperUid: 'vt-mig', keeperName: 'Văn thư', uids: ['kd-mig', 'vt-mig']
+    });
+    await expectDeny('người đề nghị không tự nhận là người giữ dấu', setDoc(doc(sales, 'erp_office_registers', 'sreq-self'), reqSelf));
+    await expectAllow('đề nghị gắn đúng người giữ trong danh mục', setDoc(doc(sales, 'erp_office_registers', 'sreq-ok'), reqKeep));
     await expectDeny('nhân sự MVN không xem dấu MIG', getDoc(doc(mvn, 'erp_office_registers', 'seal-a')));
     await expectAllow(
       'nhân sự liệt kê dấu cùng pháp nhân',

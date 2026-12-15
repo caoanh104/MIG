@@ -128,6 +128,7 @@ const OfficeRegisterPanel: React.FC<Props> = ({ onShowToast }) => {
 
   useEffect(() => {
     setError('');
+    setTruncated(false);
     return subscribeOffice(currentUser, uid, pageSize, setRows, setError, setTruncated);
   }, [currentUser, uid, pageSize]);
 

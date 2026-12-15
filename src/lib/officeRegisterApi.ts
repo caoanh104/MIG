@@ -32,6 +32,7 @@ export function subscribeOffice(
   const plans = officeQueries(user, uid);
   if (!plans.length) {
     onData([]);
+    onFull?.(false);
     return () => undefined;
   }
   const buckets: Array<Map<string, OfficeDoc>> = plans.map(() => new Map());
