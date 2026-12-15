@@ -570,6 +570,9 @@ export { getCallToken, endCall } from './chatCallCallables';
 // Văn thư & Lưu trữ, đợt 1: thư viện tài liệu chung. Dùng tài khoản dịch vụ mig-chat (không cần cấp IAM mới).
 //   firebase deploy --only functions:mig:grantLibraryFile --project leafy-summer-428518-c1
 export { grantLibraryFile } from './libraryCallables';
+// Chấm công (Mục 24): ghi qua máy chủ vì rules vượt giới hạn 256.000 byte sau biên dịch.
+//   firebase deploy --only functions:mig:writeAttendance --project leafy-summer-428518-c1
+export { writeAttendance } from './attendanceCallables';
 // Ảnh và PDF hàng lỗi trên biên bản NCR. Path mig-ncr/{entity}/{ncrId}/{uid}/{fileId}
 // trên bucket mig-enterprise-support. Không triển khai trong PR này:
 //   firebase deploy --only functions:mig:grantNcrFile --project leafy-summer-428518-c1

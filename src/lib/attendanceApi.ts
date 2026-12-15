@@ -1,5 +1,6 @@
-import { collection, doc, getDoc, onSnapshot, query, runTransaction, where } from 'firebase/firestore';
-import { auth, db, saveAuditLog, saveErpDocument, saveErpDocumentsBatch } from './firebase';
+import { collection, doc, getDoc, onSnapshot, query, where, type DocumentSnapshot } from 'firebase/firestore';
+import { auth, db, saveAuditLog, saveErpDocument } from './firebase';
+import { isConflict, writeAttendanceDocs } from './attendanceWriteApi';
 import {
   ATTENDANCE_COLLECTION,
   annualLeaveCharges,
@@ -32,6 +33,29 @@ import {
 import type { ERPApprovalRequest } from '../types/erp';
 
 type Unsub = () => void;
+
+/** updatedAt của bản vừa đọc làm điều kiện "chưa ai sửa"; '' khi chưa có tài liệu. */
+function matchOf(snap: DocumentSnapshot): string | undefined {
+  if (!snap.exists()) return '';
+  const at = snap.get('updatedAt');
+  return typeof at === 'string' && at ? at : undefined;
+}
+
+type RawWrite = { doc: Record<string, unknown> & { id: string }; ifMatch?: string };
+
+/** Thay runTransaction: đọc, tính, gửi cả lô kèm điều kiện; có người sửa chen ngang thì làm lại (tối đa 3 lần). */
+async function commitAtomically(build: () => Promise<RawWrite[] | null>): Promise<void> {
+  for (let attempt = 0; ; attempt += 1) {
+    const writes = await build();
+    if (!writes || !writes.length) return;
+    try {
+      await writeAttendanceDocs(writes.map((w) => ({ doc: w.doc, merge: false, stamp: false, ifMatch: w.ifMatch })));
+      return;
+    } catch (error) {
+      if (!isConflict(error) || attempt >= 2) throw error;
+    }
+  }
+}
 
 export function attendanceError(error: unknown): string {
   const code = typeof error === 'object' && error && 'code' in error ? String((error as { code?: string }).code) : '';
@@ -111,13 +135,13 @@ async function audit(actor: AttActor, entity: EntityCode, action: string, target
 }
 
 export async function saveTimesheet(sheet: TimesheetDoc, actor: AttActor): Promise<void> {
-  await saveErpDocument(ATTENDANCE_COLLECTION, sheet);
+  await writeAttendanceDocs([{ doc: sheet as unknown as Record<string, unknown> & { id: string }, merge: true }]);
   await audit(actor, sheet.entity, 'DATA_IMPORT_OR_CONVERT', sheet.id, `Cập nhật bảng công ${sheet.employeeName} tháng ${sheet.yearMonth}.`);
 }
 
 export async function saveTimesheets(sheets: TimesheetDoc[], actor: AttActor): Promise<{ saved: number; batches: number }> {
   const chunk = 400;
-  if (sheets.length) await saveErpDocumentsBatch(ATTENDANCE_COLLECTION, sheets);
+  if (sheets.length) await writeAttendanceDocs(sheets.map((item) => ({ doc: item as unknown as Record<string, unknown> & { id: string }, merge: true })));
   if (sheets[0]) {
     await audit(actor, sheets[0].entity, 'DATA_IMPORT_OR_CONVERT', sheets[0].yearMonth, `Nhập ${sheets.length} bảng công, ${Math.ceil(sheets.length / chunk)} đợt.`);
   }
@@ -125,7 +149,7 @@ export async function saveTimesheets(sheets: TimesheetDoc[], actor: AttActor): P
 }
 
 export async function saveQuota(quota: QuotaDoc, actor: AttActor): Promise<void> {
-  await saveErpDocument(ATTENDANCE_COLLECTION, quota);
+  await writeAttendanceDocs([{ doc: quota as unknown as Record<string, unknown> & { id: string }, merge: true }]);
   await audit(
     actor,
     quota.entity,
@@ -136,7 +160,7 @@ export async function saveQuota(quota: QuotaDoc, actor: AttActor): Promise<void>
 }
 
 export async function saveLock(lock: LockDoc, actor: AttActor): Promise<void> {
-  await saveErpDocument(ATTENDANCE_COLLECTION, lock);
+  await writeAttendanceDocs([{ doc: lock as unknown as Record<string, unknown> & { id: string }, merge: true }]);
   await audit(
     actor,
     lock.entity,
@@ -155,7 +179,7 @@ export async function submitRequest(request: RequestDoc, actor: AttActor): Promi
   const stored: RequestDoc = filedByManager
     ? { ...request, managerUid: actor.uid, managerName: actor.name, managerAt: request.updatedAt }
     : request;
-  await saveErpDocument(ATTENDANCE_COLLECTION, stored);
+  await writeAttendanceDocs([{ doc: stored as unknown as Record<string, unknown> & { id: string }, merge: true }]);
   const step = stored.status === 'CHO_HCNS' ? 'HCNS' : 'QUAN_LY';
   await writeApproval(approvalFor(stored, step, actor));
   await audit(actor, stored.entity, 'DATA_IMPORT_OR_CONVERT', stored.id, `Gửi ${stored.kind === 'LEAVE' ? 'đơn nghỉ' : 'đăng ký làm thêm'} của ${stored.employeeName}.`);
@@ -167,7 +191,7 @@ export async function withdrawStored(request: RequestDoc, actor: AttActor): Prom
   if (!withdrawn) {
     const next = withdrawRequest(fresh, actor, new Date().toISOString());
     if (!next.ok) throw new Error(next.error);
-    await saveErpDocument(ATTENDANCE_COLLECTION, next.doc);
+    await writeAttendanceDocs([{ doc: next.doc as unknown as Record<string, unknown> & { id: string }, merge: true }]);
   }
   const ticket = approvalFor(fresh, 'QUAN_LY', actor);
   await writeApproval(closedApproval(ticket, 'Từ chối', actor, 'Đã rút đơn', new Date().toISOString()));
@@ -210,7 +234,7 @@ export async function readCalendar(entity: EntityCode): Promise<WorkCalendar> {
 }
 
 export async function saveCalendar(calendar: CalendarDoc, actor: AttActor): Promise<void> {
-  await saveErpDocument(ATTENDANCE_COLLECTION, { ...calendar, holidays: calendar.holidays.slice(0, 40) });
+  await writeAttendanceDocs([{ doc: { ...calendar, holidays: calendar.holidays.slice(0, 40) } as unknown as Record<string, unknown> & { id: string }, merge: true }]);
   await audit(actor, calendar.entity, 'DATA_IMPORT_OR_CONVERT', calendar.id, `Cập nhật lịch nghỉ ${calendar.entity}.`);
 }
 
@@ -261,22 +285,23 @@ export async function commitDecision(args: {
   const workCalendar = nextDoc.kind === 'LEAVE' ? await readCalendar(nextDoc.entity) : undefined;
   const charges = nextDoc.kind === 'LEAVE' && nextDoc.status === 'DUYET' ? annualLeaveCharges(nextDoc, workCalendar) : [];
   const link = personLinkOf(nextDoc);
-  await runTransaction(db, async (tx) => {
+  await commitAtomically(async () => {
     const ref = doc(db, ATTENDANCE_COLLECTION, nextDoc.id);
-    const snap = await tx.get(ref);
+    const snap = await getDoc(ref);
     const current = snap.exists() ? (snap.data() as RequestDoc) : null;
-    if (current?.status === 'DUYET' && nextDoc.status === 'DUYET') return;
-    const writes: QuotaDoc[] = [];
+    if (current?.status === 'DUYET' && nextDoc.status === 'DUYET') return null;
+    const writes: RawWrite[] = [];
     for (const charge of charges) {
       const quotaRef = doc(db, ATTENDANCE_COLLECTION, quotaDocId(nextDoc.entity, nextDoc.personKey, charge.year));
-      const quotaSnap = await tx.get(quotaRef);
+      const quotaSnap = await getDoc(quotaRef);
       const balance = quotaSnap.exists() ? (quotaSnap.data() as QuotaDoc) : blankQuota(link, charge.year, nextDoc.updatedAt);
       const deducted = applyDeduction(balance, charge.days);
       if (!deducted.ok) throw new Error(`${charge.year}: ${deducted.error}`);
-      writes.push({ ...balance, ...deducted.next, id: quotaRef.id, kind: 'QUOTA', year: charge.year, updatedBy: args.actor.name, updatedAt: nextDoc.updatedAt });
+      const quota: QuotaDoc = { ...balance, ...deducted.next, id: quotaRef.id, kind: 'QUOTA', year: charge.year, updatedBy: args.actor.name, updatedAt: nextDoc.updatedAt };
+      writes.push({ doc: quota as unknown as RawWrite['doc'], ifMatch: matchOf(quotaSnap) });
     }
-    writes.forEach((quota) => tx.set(doc(db, ATTENDANCE_COLLECTION, quota.id), quota));
-    tx.set(ref, nextDoc);
+    writes.push({ doc: nextDoc as unknown as RawWrite['doc'], ifMatch: matchOf(snap) });
+    return writes;
   });
   const quotaNote = charges.length ? `Đã trừ phép năm: ${charges.map((item) => `${item.year}: ${item.days}`).join(', ')}.` : '';
   const at = nextDoc.updatedAt;
@@ -298,30 +323,32 @@ export async function cancelApprovedLeave(request: LeaveDoc, actor: AttActor, no
   }
   const at = new Date().toISOString();
   const workCalendar = await readCalendar(request.entity);
-  await runTransaction(db, async (tx) => {
+  await commitAtomically(async () => {
     const ref = doc(db, ATTENDANCE_COLLECTION, request.id);
-    const snap = await tx.get(ref);
+    const snap = await getDoc(ref);
     if (!snap.exists()) throw new Error('Không tìm thấy đơn.');
     const current = snap.data() as LeaveDoc;
-    if (current.status === 'HUY') return;
+    if (current.status === 'HUY') return null;
     if (current.status !== 'DUYET' || current.kind !== 'LEAVE') throw new Error('Chỉ hủy đơn nghỉ đã duyệt.');
     const charges = annualLeaveCharges(current, workCalendar);
-    const writes: QuotaDoc[] = [];
+    const writes: RawWrite[] = [];
     for (const charge of charges) {
       const quotaRef = doc(db, ATTENDANCE_COLLECTION, quotaDocId(current.entity, current.personKey, charge.year));
-      const quotaSnap = await tx.get(quotaRef);
+      const quotaSnap = await getDoc(quotaRef);
       if (!quotaSnap.exists()) continue;
       const balance = quotaSnap.data() as QuotaDoc;
-      writes.push({
+      const quota: QuotaDoc = {
         ...balance,
         used: Math.max(0, roundHalf(balance.used - charge.days)),
         adjustNote: `Hoàn phép do hủy đơn ${current.id}: ${comment}`.slice(0, 500),
         updatedBy: actor.name,
         updatedAt: at
-      });
+      };
+      writes.push({ doc: quota as unknown as RawWrite['doc'], ifMatch: matchOf(quotaSnap) });
     }
-    writes.forEach((quota) => tx.set(doc(db, ATTENDANCE_COLLECTION, quota.id), quota));
-    tx.set(ref, { ...current, status: 'HUY', hrUid: actor.uid, hrName: actor.name, hrAt: at, hrNote: comment.slice(0, 2000), updatedAt: at });
+    const cancelled = { ...current, status: 'HUY', hrUid: actor.uid, hrName: actor.name, hrAt: at, hrNote: comment.slice(0, 2000), updatedAt: at };
+    writes.push({ doc: cancelled as unknown as RawWrite['doc'], ifMatch: matchOf(snap) });
+    return writes;
   });
   await audit(actor, request.entity, 'APPROVAL_DECISION', request.id, `Hủy đơn nghỉ đã duyệt của ${request.employeeName}.`);
 }
