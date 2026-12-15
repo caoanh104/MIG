@@ -588,3 +588,7 @@ export { writeOfficeRegister } from './officeRegisterCallables';
 // Mục 25 Tuyển dụng, quyết định, đào tạo, KPI: ghi qua máy chủ (rules chỉ còn quyền đọc/xoá).
 //   firebase deploy --only functions:mig:writeHrOffice --project leafy-summer-428518-c1
 export { writeHrOffice } from './hrOfficeCallables';
+
+// Mục 17 Tài sản văn phòng: tạo/sửa erp_asset_office qua máy chủ (rules chỉ còn quyền đọc/xoá).
+//   firebase deploy --only functions:mig:writeAssetOffice --project leafy-summer-428518-c1
+export { writeAssetOffice } from './assetOfficeCallables';
