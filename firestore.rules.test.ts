@@ -3456,6 +3456,67 @@ async function main() {
   await expectDeny('tài khoản bị khóa không sửa kế hoạch', updateDoc(wpRef(wpEng, 'wp-wp-eng-2026-W49'), { updatedAt: '2026-12-06T00:00:00Z' }));
   await expectAllow('quản trị xóa kế hoạch', deleteDoc(wpRef(claimAdmin, 'wp-wp-eng-2026-W49')));
 
+  // --- erp_office_admin: họp, phòng, xe, công tác (phân hệ 24) ---
+  const oaStaffDb = libUser('oa-staff');
+  const oaPeerDb = libUser('oa-peer');
+  const oaHcnsDb = libUser('oa-hcns');
+  const oaClerkDb = libUser('oa-hcns-nv');
+  const oaMvnDb = libUser('oa-mvn');
+  const oaBgdDb = libUser('oa-bgd');
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    const person = (id: string, departmentCode: string, entity: string, role = 'STAFF') =>
+      setDoc(doc(db, 'erp_users', id), { id, email: `${id}@mig.com.vn`, fullName: 'An Thu', role, roleCode: role, accountKind: 'STAFF', departmentCode, entity, status: 'ACTIVE' });
+    await person('oa-staff', 'PHONG_KINH_DOANH', 'MIG');
+    await person('oa-peer', 'PHONG_KINH_DOANH', 'MIG');
+    await person('oa-hcns', 'PHONG_HANH_CHINH_NHAN_SU', 'MIG', 'DEPT_HEAD');
+    await person('oa-hcns-nv', 'PHONG_HANH_CHINH_NHAN_SU', 'MIG');
+    await person('oa-mvn', 'KHOI_RD_CONG_NGHE', 'MVN');
+    await person('oa-bgd', 'BAN_TONG_GIAM_DOC', 'ALL', 'DEPT_HEAD');
+  });
+  const oaRef = (db: ReturnType<typeof libUser>, id: string) => doc(db, 'erp_office_admin', id);
+  const oaDoc = (id: string, uid: string, over: Record<string, unknown> = {}) => ({
+    id, kind: 'MEETING', entity: 'MIG', ownerUid: uid, title: 'Hop giao ban', status: 'SCHEDULED',
+    departmentCode: 'PHONG_KINH_DOANH', participantUids: [uid], totalVnd: 0,
+    createdAt: '2026-12-15T01:00:00.000Z', updatedAt: '2026-12-15T01:00:00.000Z', ...over,
+  });
+  await expectAllow('nhân sự tạo cuộc họp của mình', setDoc(oaRef(oaStaffDb, 'oa-meet-1'), oaDoc('oa-meet-1', 'oa-staff', { participantUids: ['oa-staff', 'oa-peer'] })));
+  await expectDeny('không tạo cuộc họp cho người khác', setDoc(oaRef(oaStaffDb, 'oa-meet-x'), oaDoc('oa-meet-x', 'oa-peer')));
+  await expectDeny('không tạo họp sang pháp nhân khác', setDoc(oaRef(oaStaffDb, 'oa-meet-mvn'), oaDoc('oa-meet-mvn', 'oa-staff', { entity: 'MVN' })));
+  await expectDeny('không tự ghi phòng họp', setDoc(oaRef(oaStaffDb, 'oa-room-x'), oaDoc('oa-room-x', 'oa-staff', { kind: 'ROOM', title: 'Phong A', status: 'ACTIVE' })));
+  await expectDeny('không tạo phiếu đã duyệt', setDoc(oaRef(oaStaffDb, 'oa-req-hot'), oaDoc('oa-req-hot', 'oa-staff', { kind: 'VEHICLE_REQ', status: 'APPROVED', title: 'Xe sang' })));
+  await expectAllow('nhân sự gửi đăng ký xe chờ duyệt', setDoc(oaRef(oaStaffDb, 'oa-req-1'), oaDoc('oa-req-1', 'oa-staff', { kind: 'VEHICLE_REQ', status: 'PENDING', title: 'Xe di cong tac', approvalId: 'apr-oa-req-1' })));
+  await expectAllow('hành chính thêm phòng', setDoc(oaRef(oaHcnsDb, 'oa-room-1'), oaDoc('oa-room-1', 'oa-hcns', { kind: 'ROOM', title: 'Phong giao ban', status: 'ACTIVE', departmentCode: 'PHONG_HANH_CHINH_NHAN_SU' })));
+  await expectAllow('nhân viên hành chính thêm xe', setDoc(oaRef(oaClerkDb, 'oa-car-1'), oaDoc('oa-car-1', 'oa-hcns-nv', { kind: 'VEHICLE', title: 'Xe 16 cho', status: 'ACTIVE', departmentCode: 'PHONG_HANH_CHINH_NHAN_SU', plate: '30A-0001' })));
+  await expectAllow('chủ đọc cuộc họp', getDoc(oaRef(oaStaffDb, 'oa-meet-1')));
+  await expectAllow('người được mời đọc cuộc họp', getDoc(oaRef(oaPeerDb, 'oa-meet-1')));
+  await expectDeny('đồng nghiệp không được mời không đọc', getDoc(oaRef(oaMvnDb, 'oa-meet-1')));
+  await expectDeny('khách chưa đăng nhập không đọc', getDoc(oaRef(guest, 'oa-meet-1')));
+  await expectAllow('nhân sự đọc phòng trong pháp nhân', getDoc(oaRef(oaStaffDb, 'oa-room-1')));
+  await expectAllow('nhân sự list chỗ giữ trong pháp nhân', getDocs(query(collection(oaStaffDb, 'erp_office_admin'), where('kind', '==', 'ROOM'), where('entity', '==', 'MIG'))));
+  await expectDeny('nhân sự list cả pháp nhân bị chặn', getDocs(query(collection(oaStaffDb, 'erp_office_admin'), where('entity', '==', 'MIG'))));
+  await expectAllow('chủ list hồ sơ của mình', getDocs(query(collection(oaStaffDb, 'erp_office_admin'), where('ownerUid', '==', 'oa-staff'))));
+  await expectAllow('người được mời list theo thành phần', getDocs(query(collection(oaPeerDb, 'erp_office_admin'), where('participantUids', 'array-contains', 'oa-peer'))));
+  await expectDeny('không list thành phần của người khác', getDocs(query(collection(oaStaffDb, 'erp_office_admin'), where('participantUids', 'array-contains', 'oa-peer'))));
+  await expectAllow('hành chính list theo pháp nhân', getDocs(query(collection(oaHcnsDb, 'erp_office_admin'), where('entity', '==', 'MIG'))));
+  await expectAllow('Ban giám đốc list pháp nhân khác', getDocs(query(collection(oaBgdDb, 'erp_office_admin'), where('entity', '==', 'MIG'))));
+  await expectDeny('nhân sự không tự duyệt', updateDoc(oaRef(oaStaffDb, 'oa-req-1'), { status: 'APPROVED' }));
+  await expectDeny('hành chính không duyệt khi Mục 19 chưa chốt', updateDoc(oaRef(oaHcnsDb, 'oa-req-1'), { status: 'APPROVED' }));
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), 'erp_approvals', 'apr-oa-req-1'), { id: 'apr-oa-req-1', status: 'Đã phê duyệt', entity: 'MIG', title: 'Xe', requesterUid: 'oa-staff' });
+  });
+  await expectAllow('hành chính duyệt sau khi Mục 19 đã duyệt', updateDoc(oaRef(oaHcnsDb, 'oa-req-1'), { status: 'APPROVED', approvalId: 'apr-oa-req-1' }));
+  await expectDeny('nhân sự không chuyển kế toán', updateDoc(oaRef(oaStaffDb, 'oa-req-1'), { status: 'CHUYEN_KE_TOAN' }));
+  await expectAllow('hành chính chuyển kế toán khi đã duyệt', updateDoc(oaRef(oaClerkDb, 'oa-req-1'), { status: 'CHUYEN_KE_TOAN' }));
+  await expectDeny('không đổi chủ hồ sơ', updateDoc(oaRef(oaStaffDb, 'oa-meet-1'), { ownerUid: 'oa-peer' }));
+  await expectDeny('không đổi pháp nhân', updateDoc(oaRef(oaStaffDb, 'oa-meet-1'), { entity: 'MSG' }));
+  await expectDeny('nhân sự không xóa', deleteDoc(oaRef(oaStaffDb, 'oa-meet-1')));
+  await expectAllow('quản trị xóa hồ sơ hành chính', deleteDoc(oaRef(claimAdmin, 'oa-meet-1')));
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await updateDoc(doc(ctx.firestore(), 'erp_users', 'oa-staff'), { status: 'LOCKED' });
+  });
+  await expectDeny('tài khoản khóa không đọc phòng', getDoc(oaRef(oaStaffDb, 'oa-room-1')));
+
   await testEnv.cleanup();
   console.log('firestore.rules.test.ts: all assertions passed');
 }

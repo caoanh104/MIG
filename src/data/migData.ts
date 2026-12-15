@@ -314,6 +314,15 @@ export const SUBSYSTEMS: SubsystemMeta[] = [
     description: 'Thư viện tài liệu chung: biểu mẫu, quy chế, hồ sơ pháp lý, tài liệu họp theo pháp nhân và phòng ban; giữ lịch sử phiên bản.',
     iconName: 'FileText'
   },
+  {
+    code: '24_HANH_CHINH',
+    number: '24',
+    title: 'Họp, Phòng họp, Xe & Công tác',
+    leadDept: 'P. Hành chính - Nhân sự',
+    group: 'finance_hr',
+    description: 'Lịch họp, đặt phòng, biên bản và việc phát sinh, đăng ký xe, giấy đi đường, thanh toán công tác phí (chuyển Kế toán, không ghi sổ) và sổ đón khách.',
+    iconName: 'CalendarClock'
+  },
   // Nhóm Vận hành & Hệ thống
   {
     code: '23_KE_HOACH_CV',

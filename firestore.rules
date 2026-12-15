@@ -4811,6 +4811,69 @@ service cloud.firestore {
       }
     }
 
+    // Phân hệ 24 — erp_office_admin, phân loại bằng kind.
+    match /erp_office_admin/{docId} {
+      function oa() {
+        let admin = subsystemCanonicalAdmin();
+        let p = admin ? {} : subsystemActor();
+        let staff = admin || subsystemActiveStaff(p);
+        return {'a': admin, 's': staff,
+          'm': admin || (staff && p.get('departmentCode', '') in ['PHONG_HANH_CHINH_NHAN_SU', 'BAN_TONG_GIAM_DOC']),
+          'e': p.get('entity', ''), 'd': p.get('departmentCode', '')};
+      }
+      function ent(x, data) { return x.a || x.e == 'ALL' || data.entity == x.e; }
+      function shape() {
+        let d = incoming();
+        return d.kind in ['MEETING','ROOM','VEHICLE','HOLD','VEHICLE_REQ','TRIP','TRIP_CLAIM','GUEST','NOTICE'] &&
+          d.entity in ['MIG','MVN','MSG'] && d.ownerUid is string && d.ownerUid.size() > 0 && d.ownerUid.size() <= 128 &&
+          d.title is string && d.title.size() > 0 && d.title.size() <= 300 &&
+          d.status is string && d.status.size() > 0 && d.status.size() <= 32 &&
+          d.participantUids is list && d.participantUids.size() <= 40 &&
+          isValidNonNegNumber('totalVnd');
+      }
+      function see(data) {
+        let x = oa();
+        return x.s && (data.ownerUid == request.auth.uid || data.get('participantUids', []).hasAny([request.auth.uid]) ||
+          ((data.kind in ['ROOM','VEHICLE','HOLD'] || x.m) && ent(x, data)));
+      }
+      function make(docId) {
+        let x = oa();
+        let d = incoming();
+        return x.s && hasValidId(docId) && shape() && d.ownerUid == request.auth.uid && ent(x, d) &&
+          (x.a || d.departmentCode == x.d) && (!(d.kind in ['ROOM','VEHICLE']) || x.m) &&
+          (!(d.kind in ['VEHICLE_REQ','TRIP','TRIP_CLAIM']) || d.status == 'PENDING') &&
+          (d.kind != 'NOTICE' || d.status == 'NEW') && !(d.status in ['APPROVED','REJECTED','CHUYEN_KE_TOAN']);
+      }
+      function hot(x) {
+        let n = incoming().status;
+        let p = existing().status;
+        let h = n in ['APPROVED','REJECTED','CHUYEN_KE_TOAN'];
+        let st = h && n != p && x.m && n != 'CHUYEN_KE_TOAN'
+          ? get(/databases/$(database)/documents/erp_approvals/$(incoming().approvalId)).data.status : '';
+        return !h || n == p || (x.m && ((n == 'CHUYEN_KE_TOAN' && p == 'APPROVED') ||
+          (n == 'APPROVED' && st == 'Đã phê duyệt') || (n == 'REJECTED' && st == 'Từ chối')));
+      }
+      function change(docId) {
+        let x = oa();
+        return hasValidId(docId) && shape() && idUnchanged() && incoming().kind == existing().kind &&
+          incoming().ownerUid == existing().ownerUid && incoming().entity == existing().entity &&
+          incoming().get('createdAt', '') == existing().get('createdAt', '') &&
+          ((x.s && existing().ownerUid == request.auth.uid) || (x.m && ent(x, existing()))) && hot(x);
+      }
+      function listOk() {
+        let x = oa();
+        let mine = resource.data.get('ownerUid', '') == request.auth.uid ||
+          resource.data.get('participantUids', []).hasAny([request.auth.uid]);
+        let open = ent(x, resource.data) && (x.m || resource.data.get('kind', '') in ['ROOM','VEHICLE','HOLD']);
+        return x.s && (mine || open);
+      }
+      allow get: if resource != null && see(resource.data);
+      allow list: if listOk();
+      allow create: if make(docId);
+      allow update: if change(docId);
+      allow delete: if subsystemCanonicalAdmin();
+    }
+
     // Nhật ký trợ lý: Cloud Function ghi, chỉ admin MIG có hồ sơ thật đọc.
     match /chat_ai_logs/{logId} {
       allow read: if subsystemCanonicalAdmin();

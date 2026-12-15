@@ -109,6 +109,14 @@
       ]
     },
     {
+      "collectionGroup": "erp_office_admin",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "kind", "order": "ASCENDING" },
+        { "fieldPath": "entity", "order": "ASCENDING" }
+      ]
+    },
+    {
       "collectionGroup": "chat_rooms",
       "queryScope": "COLLECTION",
       "fields": [

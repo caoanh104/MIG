@@ -1,0 +1,1000 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Bell, Building2, CalendarDays, Car, ClipboardList, DoorOpen, Plane, Plus } from 'lucide-react';
+import { useERP } from '../../../context/ERPContext';
+import { auth } from '../../../lib/firebase';
+import { readTaskStatus, saveOffice, subscribeOffice } from '../../../lib/officeAdminApi';
+import { openDirectRoom, sendText } from '../../../chat/chatStore';
+import { printHtmlDocument } from '../../../utils/printUtils';
+import { downloadXlsx, xlsxFailureMessage } from '../../../utils/xlsxExport';
+import { recordEntityFor } from '../../../utils/dutyRoles';
+import type { LegalEntityId } from '../../../types/mig';
+import {
+  calendarMeetings,
+  canDecideOfficeApproval,
+  canManageOffice,
+  claimIssues,
+  claimTotal,
+  dateKey,
+  entitiesFor,
+  followUp,
+  guestIssues,
+  holdFrom,
+  inviteText,
+  meetingIssues,
+  monthDays,
+  newOffice,
+  officeStatusFromApproval,
+  OFFICE_MODULE,
+  parseAttachments,
+  slotConflict,
+  startOfWeek,
+  statusLabel,
+  taskFromConclusion,
+  todayIso,
+  tripIssues,
+  vehicleRequestIssues,
+  weekDays,
+  addDays,
+  approvalFor,
+  formatVnd,
+  type CalendarMode,
+  type Conclusion,
+  type MoneyLine,
+  type OfficeActor,
+  type OfficeDoc,
+  type OfficeEntity,
+  type Slot,
+} from '../../../utils/officeAdmin';
+import { claimExcelRows, claimSheetHtml, minutesHtml, travelOrderHtml } from '../../../utils/officeAdminPrint';
+
+interface Props {
+  selectedEntity: LegalEntityId;
+  onShowToast: (message: string, type?: 'success' | 'info' | 'error') => void;
+}
+
+type Tab = 'calendar' | 'rooms' | 'minutes' | 'vehicles' | 'travel' | 'guests' | 'notices';
+
+const field = 'w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs focus:border-sky-600 focus:outline-none';
+const btn = 'inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-semibold disabled:opacity-50';
+const btnPrimary = `${btn} bg-sky-700 text-white hover:bg-sky-800`;
+const btnGhost = `${btn} border border-slate-300 bg-white text-slate-700 hover:bg-slate-50`;
+
+const TABS: Array<{ key: Tab; label: string; icon: React.ElementType }> = [
+  { key: 'calendar', label: 'Lịch họp', icon: CalendarDays },
+  { key: 'rooms', label: 'Phòng họp', icon: DoorOpen },
+  { key: 'minutes', label: 'Biên bản', icon: ClipboardList },
+  { key: 'vehicles', label: 'Xe', icon: Car },
+  { key: 'travel', label: 'Công tác', icon: Plane },
+  { key: 'guests', label: 'Đón tiếp', icon: Building2 },
+  { key: 'notices', label: 'Thông báo', icon: Bell },
+];
+
+function slotsOf(docs: readonly OfficeDoc[], resource: 'room' | 'vehicle'): Slot[] {
+  return docs.filter((doc) => doc.kind === 'HOLD' && (resource === 'room' ? doc.roomId : doc.vehicleId)).map((doc) => ({
+    id: doc.id,
+    resourceId: resource === 'room' ? doc.roomId : doc.vehicleId,
+    startsAt: doc.startsAt,
+    endsAt: doc.endsAt,
+    status: doc.status,
+    kind: doc.kind,
+  }));
+}
+
+function clock(value: string): string {
+  return value.includes('T') ? value.slice(11, 16) : value;
+}
+
+const OfficeAdminPanel: React.FC<Props> = ({ selectedEntity, onShowToast }) => {
+  const { currentUser, userAccounts, tasks, approvals, upsertTask, upsertApproval, decideApproval, recordAuditLog } = useERP();
+  const uid = auth.currentUser?.uid || currentUser?.id || '';
+  const manager = canManageOffice(currentUser);
+  const actor: OfficeActor | null = currentUser && uid ? {
+    uid,
+    name: currentUser.fullName || 'Nhân sự',
+    departmentCode: currentUser.departmentCode || '',
+    departmentName: currentUser.departmentName || '',
+    entity: currentUser.entity || 'MIG',
+    role: currentUser.role,
+    status: currentUser.status,
+    accountKind: currentUser.accountKind,
+  } : null;
+  const entities = entitiesFor(actor?.entity || 'MIG', selectedEntity);
+  const [writeEntity, setWriteEntity] = useState<OfficeEntity>(recordEntityFor(currentUser, selectedEntity));
+  const [docs, setDocs] = useState<OfficeDoc[]>([]);
+  const [error, setError] = useState('');
+  const [tab, setTab] = useState<Tab>('calendar');
+  const [anchor, setAnchor] = useState(todayIso());
+  const [mode, setMode] = useState<CalendarMode>('mine');
+  const [span, setSpan] = useState<'week' | 'month'>('week');
+  const [deptFilter, setDeptFilter] = useState(currentUser?.departmentCode || '');
+  const [draft, setDraft] = useState<OfficeDoc | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [rejectReason, setRejectReason] = useState('');
+  const [taskStatus, setTaskStatus] = useState<Record<string, string>>({});
+  const synced = useRef(new Set<string>());
+  const formRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    setWriteEntity(recordEntityFor(currentUser, selectedEntity));
+  }, [currentUser, selectedEntity]);
+
+  useEffect(() => {
+    if (!draft) return;
+    formRef.current?.scrollIntoView({ block: 'center' });
+  }, [draft?.id, draft?.kind]);
+
+  useEffect(() => subscribeOffice(uid, entities, manager, setDocs, setError), [uid, entities.join(','), manager]);
+
+  const taskIds = docs.flatMap((doc) => (doc.kind === 'MEETING' ? doc.conclusions.map((row) => row.taskId) : [])).filter(Boolean).join('|');
+  useEffect(() => {
+    const ids = [...new Set(taskIds.split('|').filter(Boolean))].slice(0, 40);
+    if (!ids.length) return undefined;
+    let stop = false;
+    void Promise.all(ids.map(async (id) => ({ id, status: await readTaskStatus(id) }))).then((rows) => {
+      if (stop) return;
+      const next: Record<string, string> = {};
+      rows.forEach((row) => { if (row.status) next[row.id] = row.status; });
+      tasks.forEach((task) => { if (ids.includes(task.id)) next[task.id] = task.status; });
+      setTaskStatus(next);
+    });
+    return () => { stop = true; };
+  }, [taskIds, tasks]);
+
+  useEffect(() => {
+    if (!manager) return;
+    docs.forEach((doc) => {
+      if (!doc.approvalId || (doc.status !== 'PENDING' && doc.status !== 'DRAFT')) return;
+      const approval = approvals.find((item) => item.id === doc.approvalId);
+      const next = officeStatusFromApproval(approval?.status || '');
+      if (!next) return;
+      const key = `${doc.id}:${next}`;
+      if (synced.current.has(key)) return;
+      synced.current.add(key);
+      const stamp = new Date().toISOString();
+      void saveOffice({ ...doc, status: next, updatedAt: stamp }).catch(() => undefined);
+      if (doc.kind === 'VEHICLE_REQ') {
+        const hold = docs.find((row) => row.id === `hold-${doc.id}`);
+        if (hold) {
+          void saveOffice({ ...hold, status: next === 'APPROVED' ? 'BOOKED' : 'CANCELLED', updatedAt: stamp }).catch(() => undefined);
+        }
+      }
+    });
+  }, [approvals, docs, manager]);
+
+  const people = useMemo(() => userAccounts.filter((account) => (
+    account.status === 'ACTIVE' && account.accountKind !== 'CUSTOMER'
+    && (account.entity === 'ALL' || entities.includes(account.entity as OfficeEntity))
+  )), [userAccounts, entities]);
+  const rooms = docs.filter((doc) => doc.kind === 'ROOM' && doc.status !== 'CANCELLED' && entities.includes(doc.entity));
+  const vehicles = docs.filter((doc) => doc.kind === 'VEHICLE' && doc.status !== 'CANCELLED' && entities.includes(doc.entity));
+  const meetings = calendarMeetings(docs, uid, manager ? mode : 'mine', deptFilter);
+  const days = span === 'week' ? weekDays(anchor) : monthDays(anchor);
+  const notices = docs.filter((doc) => doc.kind === 'NOTICE' && (doc.ownerUid === uid || doc.participantUids.includes(uid)));
+  const myTrips = docs.filter((doc) => doc.kind === 'TRIP' && (doc.ownerUid === uid || manager));
+  const approvedTrips = myTrips.filter((doc) => doc.status === 'APPROVED' || doc.status === 'CHUYEN_KE_TOAN');
+
+  const patch = (partial: Partial<OfficeDoc>) => setDraft((prev) => (prev ? { ...prev, ...partial } : prev));
+
+  const audit = (action: string, doc: OfficeDoc, summary: string) => recordAuditLog({
+    moduleCode: OFFICE_MODULE,
+    action,
+    targetId: doc.id,
+    targetCode: doc.title.slice(0, 60) || doc.kind,
+    summary,
+    entity: doc.entity,
+  });
+
+  const ping = async (doc: OfficeDoc) => {
+    const text = inviteText(doc);
+    const targets = doc.participantUids.filter((id) => id && id !== uid);
+    if (targets.length) {
+      const notice = newOffice('NOTICE', actor!, new Date().toISOString(), {
+        title: `Mời họp: ${doc.title}`.slice(0, 300),
+        body: text,
+        status: 'NEW',
+        participantUids: targets,
+        sourceId: doc.id,
+        entity: doc.entity,
+        startsAt: doc.startsAt,
+        endsAt: doc.endsAt,
+      });
+      await saveOffice(notice);
+    }
+    await Promise.all(targets.map(async (other) => {
+      try {
+        const roomId = await openDirectRoom(uid, other, doc.entity);
+        await sendText(roomId, { uid, name: actor?.name || 'Nhân sự' }, text);
+      } catch (err) {
+        console.warn('Không gửi được tin mời họp', err);
+      }
+    }));
+  };
+
+  const run = async (work: () => Promise<void>) => {
+    if (!actor) return;
+    setBusy(true);
+    try {
+      await work();
+    } catch (err) {
+      const raw = err instanceof Error ? err.message : '';
+      const denied = /permission|PERMISSION_DENIED/i.test(raw);
+      onShowToast(denied ? 'Không lưu được vì tài khoản chưa có quyền trên hồ sơ này.' : (raw || 'Không lưu được.'), 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const saveMeeting = () => run(async () => {
+    if (!draft || !actor) return;
+    const issues = meetingIssues(draft);
+    if (issues.length) throw new Error(issues[0]);
+    const participants = [...new Set([uid, draft.chairUid, ...draft.participantUids].filter(Boolean))];
+    const next: OfficeDoc = { ...draft, participantUids: participants, status: draft.status === 'CANCELLED' ? 'CANCELLED' : 'SCHEDULED', updatedAt: new Date().toISOString() };
+    if (next.roomId && next.status !== 'CANCELLED') {
+      const conflict = slotConflict(slotsOf(docs, 'room'), {
+        id: `hold-${next.id}`, resourceId: next.roomId, startsAt: next.startsAt, endsAt: next.endsAt, status: 'BOOKED', kind: 'HOLD',
+      }, 'room');
+      if (conflict) throw new Error('Phòng họp đã có lịch trùng giờ.');
+    }
+    await saveOffice(next);
+    const existingHold = docs.find((row) => row.id === `hold-${next.id}`);
+    if (next.roomId && next.status !== 'CANCELLED') await saveOffice(holdFrom(next, 'room', next.updatedAt));
+    else if (existingHold) await saveOffice({ ...existingHold, status: 'CANCELLED', updatedAt: next.updatedAt });
+    if (next.status !== 'CANCELLED') await ping(next);
+    await audit('LUU_LICH_HOP', next, next.status === 'CANCELLED' ? `Hủy cuộc họp ${next.title}` : `Lưu cuộc họp ${next.title}`);
+    setDraft(null);
+    onShowToast(next.status === 'CANCELLED' ? 'Đã hủy cuộc họp.' : 'Đã lưu cuộc họp và gửi lời mời.', 'success');
+  });
+
+  const saveCatalog = () => run(async () => {
+    if (!draft || !actor) return;
+    if (!draft.title.trim()) throw new Error(draft.kind === 'ROOM' ? 'Nhập tên phòng.' : 'Nhập tên xe.');
+    if (draft.kind === 'VEHICLE' && !draft.plate.trim()) throw new Error('Nhập biển số.');
+    const next = { ...draft, status: 'ACTIVE', updatedAt: new Date().toISOString() };
+    await saveOffice(next);
+    await audit(next.kind === 'ROOM' ? 'LUU_PHONG' : 'LUU_XE', next, `Lưu ${next.title}`);
+    setDraft(null);
+    onShowToast('Đã lưu.', 'success');
+  });
+
+  const saveVehicleRequest = () => run(async () => {
+    if (!draft || !actor) return;
+    const issues = vehicleRequestIssues(draft);
+    if (issues.length) throw new Error(issues[0]);
+    const conflict = slotConflict(slotsOf(docs, 'vehicle'), {
+      id: `hold-${draft.id}`, resourceId: draft.vehicleId, startsAt: draft.startsAt, endsAt: draft.endsAt, status: 'PENDING', kind: 'HOLD',
+    }, 'vehicle');
+    if (conflict) throw new Error('Xe đã có lịch trùng giờ.');
+    const vehicle = vehicles.find((row) => row.id === draft.vehicleId);
+    const next: OfficeDoc = { ...draft, title: draft.title.trim() || `Xe ${vehicle?.plate || ''}`.trim(), status: 'PENDING', plate: vehicle?.plate || draft.plate, updatedAt: new Date().toISOString() };
+    const approval = approvalFor(next, actor.departmentName, actor.name);
+    next.approvalId = approval.id;
+    await saveOffice(next);
+    await saveOffice(holdFrom(next, 'vehicle', next.updatedAt));
+    await upsertApproval(approval);
+    await audit('TRINH_XE', next, `Trình đăng ký xe ${next.title}`);
+    setDraft(null);
+    onShowToast('Đã gửi đăng ký xe. Phiếu nằm ở Mục 19 để phê duyệt.', 'success');
+  });
+
+  const saveTrip = () => run(async () => {
+    if (!draft || !actor) return;
+    const issues = tripIssues(draft);
+    if (issues.length) throw new Error(issues[0]);
+    const names = people.filter((person) => draft.participantUids.includes(person.id)).map((person) => person.fullName);
+    const next: OfficeDoc = { ...draft, title: names.join(', ') || draft.title || actor.name, status: 'PENDING', totalVnd: Math.max(0, Math.round(draft.totalVnd)), updatedAt: new Date().toISOString() };
+    const approval = approvalFor(next, actor.departmentName, actor.name);
+    next.approvalId = approval.id;
+    await saveOffice(next);
+    await upsertApproval(approval);
+    await audit('TRINH_CONG_TAC', next, `Trình giấy đi công tác ${next.destination}`);
+    setDraft(null);
+    onShowToast('Đã trình giấy đi công tác.', 'success');
+  });
+
+  const saveClaim = () => run(async () => {
+    if (!draft || !actor) return;
+    const issues = claimIssues(draft);
+    if (issues.length) throw new Error(issues[0]);
+    const trip = docs.find((row) => row.id === draft.tripId);
+    const total = claimTotal(draft.lines);
+    const next: OfficeDoc = {
+      ...draft,
+      title: draft.title.trim() || `Công tác phí ${trip?.destination || ''}`.trim(),
+      destination: trip?.destination || draft.destination,
+      startsAt: trip?.startsAt || draft.startsAt,
+      endsAt: trip?.endsAt || draft.endsAt,
+      status: 'PENDING',
+      totalVnd: total,
+      updatedAt: new Date().toISOString(),
+    };
+    const approval = approvalFor(next, actor.departmentName, actor.name);
+    next.approvalId = approval.id;
+    await saveOffice(next);
+    await upsertApproval(approval);
+    await audit('TRINH_CONG_TAC_PHI', next, `Trình thanh toán công tác phí ${formatVnd(total)} — không ghi sổ`);
+    setDraft(null);
+    onShowToast('Đã trình đề nghị thanh toán. Chưa ghi sổ kế toán.', 'success');
+  });
+
+  const saveGuest = () => run(async () => {
+    if (!draft) return;
+    const issues = guestIssues(draft);
+    if (issues.length) throw new Error(issues[0]);
+    const next = { ...draft, status: 'OPEN', updatedAt: new Date().toISOString() };
+    await saveOffice(next);
+    await audit('DON_KHACH', next, `Ghi nhận khách ${next.title}`);
+    setDraft(null);
+    onShowToast('Đã ghi sổ đón khách.', 'success');
+  });
+
+  const saveMinutes = () => run(async () => {
+    if (!draft) return;
+    if (!draft.minutes.trim() && draft.conclusions.every((row) => !row.text.trim())) throw new Error('Nhập diễn biến hoặc ít nhất một kết luận.');
+    const stamp = new Date().toISOString();
+    const conclusions = draft.conclusions.map((row, index) => (
+      row.text.trim() ? { ...row, taskId: row.taskId || `tsk-oa-${draft.id}-${index + 1}` } : row
+    ));
+    for (let index = 0; index < conclusions.length; index += 1) {
+      const row = conclusions[index];
+      if (!row.text.trim()) continue;
+      if (!tasks.some((task) => task.id === row.taskId) && !taskStatus[row.taskId]) {
+        await upsertTask(taskFromConclusion({ ...draft, conclusions }, row, index, stamp));
+      }
+    }
+    const next = { ...draft, conclusions, status: 'MINUTED', updatedAt: stamp };
+    await saveOffice(next);
+    await audit('BIEN_BAN', next, `Lưu biên bản ${next.title}`);
+    setDraft(null);
+    onShowToast('Đã lưu biên bản và giao việc phát sinh.', 'success');
+  });
+
+  const decide = (doc: OfficeDoc, decision: 'Đã phê duyệt' | 'Từ chối') => run(async () => {
+    if (!canDecideOfficeApproval(actor, doc.ownerUid)) throw new Error('Bạn không có quyền duyệt phiếu này.');
+    if (!doc.approvalId) throw new Error('Phiếu chưa được trình lên Mục 19.');
+    if (decision === 'Từ chối' && !rejectReason.trim()) throw new Error('Nhập lý do từ chối.');
+    await decideApproval(doc.approvalId, decision, rejectReason.trim());
+    const status = decision === 'Đã phê duyệt' ? 'APPROVED' : 'REJECTED';
+    const stamp = new Date().toISOString();
+    await saveOffice({ ...doc, status, updatedAt: stamp });
+    if (doc.kind === 'VEHICLE_REQ') {
+      const hold = docs.find((row) => row.id === `hold-${doc.id}`);
+      if (hold) await saveOffice({ ...hold, status: status === 'APPROVED' ? 'BOOKED' : 'CANCELLED', updatedAt: stamp });
+    }
+    await audit(status === 'APPROVED' ? 'DUYET' : 'TU_CHOI', doc, `${statusLabel(status)} ${doc.title}`);
+    setRejectReason('');
+    onShowToast(decision === 'Đã phê duyệt' ? 'Đã phê duyệt.' : 'Đã từ chối.', 'success');
+  });
+
+  const handToAccounting = (doc: OfficeDoc) => run(async () => {
+    if (doc.status !== 'APPROVED') throw new Error('Chỉ chuyển kế toán sau khi phiếu đã được duyệt.');
+    const next = { ...doc, status: 'CHUYEN_KE_TOAN', updatedAt: new Date().toISOString() };
+    await saveOffice(next);
+    await audit('CHUYEN_KE_TOAN', next, `Chuyển kế toán ${next.title}. Không ghi sổ.`);
+    onShowToast('Đã đánh dấu chuyển Kế toán. Không ghi vào sổ kế toán.', 'success');
+  });
+
+  const openNew = (kind: OfficeDoc['kind'], extra: Partial<OfficeDoc> = {}) => {
+    if (!actor) return;
+    const now = new Date().toISOString();
+    const base = newOffice(kind, { ...actor, entity: writeEntity }, now, { entity: writeEntity, ...extra });
+    setDraft(base);
+  };
+
+  const roomName = (id: string) => rooms.find((room) => room.id === id)?.title || '';
+  const vehicleName = (id: string) => {
+    const vehicle = vehicles.find((row) => row.id === id);
+    return vehicle ? `${vehicle.title} (${vehicle.plate})` : '';
+  };
+
+  if (!actor || currentUser?.status !== 'ACTIVE' || currentUser.accountKind === 'CUSTOMER') {
+    return <p className="rounded-xl border border-slate-200 bg-white p-4 text-sm text-slate-600">Phân hệ này dành cho nhân sự đang làm việc.</p>;
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="rounded-2xl border border-sky-200 bg-white p-4 shadow-sm">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="text-base font-bold text-slate-900">Họp, phòng họp, xe và công tác</h2>
+            <p className="mt-1 max-w-3xl text-xs text-slate-600">
+              Lịch họp theo người, theo phòng và theo Ban Giám đốc. Đăng ký xe, giấy đi đường và thanh toán công tác phí đi qua Mục 19.
+              Thanh toán chỉ chuyển Phòng Kế toán, không ghi sổ.
+            </p>
+          </div>
+          {entities.length > 1 && (
+            <label className="text-xs text-slate-600">
+              Pháp nhân ghi mới
+              <select className={`${field} mt-1`} value={writeEntity} onChange={(event) => setWriteEntity(event.target.value as OfficeEntity)}>
+                {entities.map((entity) => <option key={entity} value={entity}>{entity}</option>)}
+              </select>
+            </label>
+          )}
+        </div>
+        <div className="mt-3 flex flex-wrap gap-1.5">
+          {TABS.map((item) => {
+            const Icon = item.icon;
+            const active = tab === item.key;
+            return (
+              <button key={item.key} type="button" onClick={() => { setTab(item.key); setDraft(null); }} className={`${btn} ${active ? 'bg-sky-700 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}`}>
+                <Icon className="h-3.5 w-3.5" />
+                {item.label}
+                {item.key === 'notices' && notices.length > 0 && <span className="rounded-full bg-white/20 px-1.5">{notices.length}</span>}
+              </button>
+            );
+          })}
+        </div>
+        {error && <p className="mt-2 text-xs text-red-700">{error}</p>}
+      </div>
+
+      {tab === 'calendar' && (
+        <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4">
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="button" className={btnGhost} onClick={() => setAnchor(addDays(span === 'week' ? startOfWeek(anchor) : anchor.slice(0, 7) + '-01', span === 'week' ? -7 : -30))}>Trước</button>
+            <button type="button" className={btnGhost} onClick={() => setAnchor(todayIso())}>Hôm nay</button>
+            <button type="button" className={btnGhost} onClick={() => setAnchor(addDays(span === 'week' ? startOfWeek(anchor) : anchor.slice(0, 7) + '-01', span === 'week' ? 7 : 32))}>Sau</button>
+            <select className={field + ' w-auto'} value={span} onChange={(event) => setSpan(event.target.value as 'week' | 'month')}>
+              <option value="week">Tuần</option>
+              <option value="month">Tháng</option>
+            </select>
+            <select className={field + ' w-auto'} value={mode} onChange={(event) => setMode(event.target.value as CalendarMode)} disabled={!manager && mode === 'mine'}>
+              <option value="mine">Lịch của tôi</option>
+              {manager && <option value="bgd">Lịch Ban Giám đốc</option>}
+              {manager && <option value="dept">Theo phòng</option>}
+            </select>
+            {manager && mode === 'dept' && (
+              <select className={field + ' w-auto'} value={deptFilter} onChange={(event) => setDeptFilter(event.target.value)}>
+                {[...new Set(people.map((person) => person.departmentCode).filter(Boolean))].map((code) => (
+                  <option key={code} value={code}>{people.find((person) => person.departmentCode === code)?.departmentName || code}</option>
+                ))}
+              </select>
+            )}
+            <button type="button" className={btnPrimary} onClick={() => openNew('MEETING', { status: 'SCHEDULED', chairUid: uid, chairName: actor.name, participantUids: [uid], startsAt: `${anchor}T08:30`, endsAt: `${anchor}T09:30`, scope: actor.departmentCode === 'BAN_TONG_GIAM_DOC' ? 'BGD' : '' })}>
+              <Plus className="h-3.5 w-3.5" /> Tạo cuộc họp
+            </button>
+          </div>
+          {draft?.kind === 'MEETING' && (
+            <div ref={formRef}>
+            <MeetingForm
+              draft={draft}
+              rooms={rooms}
+              people={people}
+              docs={docs}
+              manager={manager}
+              busy={busy}
+              onChange={patch}
+              onClose={() => setDraft(null)}
+              onSave={saveMeeting}
+              onCancel={() => patch({ status: 'CANCELLED' })}
+              canCancel={docs.some((row) => row.id === draft.id) && (draft.ownerUid === uid || manager)}
+            />
+            </div>
+          )}
+          <div className={`grid gap-2 ${span === 'week' ? 'grid-cols-1 md:grid-cols-7' : 'grid-cols-2 sm:grid-cols-4 lg:grid-cols-7'}`}>
+            {days.map((day) => {
+              const items = meetings.filter((meeting) => dateKey(meeting.startsAt) === day);
+              return (
+                <div key={day} className="min-h-24 rounded-xl border border-slate-200 bg-slate-50 p-2">
+                  <p className="text-[11px] font-bold text-slate-500">{day.slice(8, 10)}/{day.slice(5, 7)}</p>
+                  <div className="mt-1 space-y-1">
+                    {items.map((meeting) => (
+                      <button key={meeting.id} type="button" onClick={() => setDraft(meeting)} className="block w-full rounded-lg bg-white px-2 py-1 text-left text-[11px] text-slate-800 ring-1 ring-slate-200 hover:ring-sky-400">
+                        <span className="font-semibold">{clock(meeting.startsAt)}</span> {meeting.title}
+                      </button>
+                    ))}
+                    {items.length === 0 && <p className="text-[11px] text-slate-400">Trống</p>}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {tab === 'rooms' && (
+        <CatalogTab
+          title="Phòng họp theo pháp nhân"
+          hint="Đặt phòng ngay trong lịch họp. Ô đã giữ chỗ không đặt trùng giờ."
+          manager={manager}
+          rows={rooms}
+          holds={docs.filter((doc) => doc.kind === 'HOLD' && doc.roomId && entities.includes(doc.entity))}
+          resourceLabel={(id) => roomName(id)}
+          resourceKey="roomId"
+          onCreate={() => openNew('ROOM', { status: 'ACTIVE', title: '' })}
+          draft={draft?.kind === 'ROOM' ? draft : null}
+          onChange={patch}
+          onSave={saveCatalog}
+          onClose={() => setDraft(null)}
+          busy={busy}
+        />
+      )}
+
+      {tab === 'minutes' && (
+        <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4">
+          <h3 className="text-sm font-bold text-slate-900">Biên bản họp và việc phát sinh</h3>
+          <p className="text-xs text-slate-600">Mỗi kết luận tạo một việc ở Mục 19, giao người thực hiện và hạn. Trạng thái việc hiện lại trên cuộc họp.</p>
+          <ul className="space-y-2">
+            {docs.filter((doc) => doc.kind === 'MEETING' && (manager || doc.ownerUid === uid || doc.participantUids.includes(uid) || doc.chairUid === uid)).length === 0 && (
+              <li className="text-xs text-slate-500">Chưa có cuộc họp để ghi biên bản.</li>
+            )}
+            {docs.filter((doc) => doc.kind === 'MEETING' && (manager || doc.ownerUid === uid || doc.participantUids.includes(uid) || doc.chairUid === uid)).map((meeting) => {
+              const progress = followUp(meeting.conclusions, Object.entries(taskStatus).map(([id, status]) => ({ id, status })));
+              return (
+                <li key={meeting.id} className="rounded-xl border border-slate-200 p-3 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <p className="font-bold text-slate-900">{meeting.title}</p>
+                      <p className="text-slate-500">{meeting.startsAt.replace('T', ' ')} · {statusLabel(meeting.status)} · {progress.label}</p>
+                    </div>
+                    <div className="flex gap-1">
+                      <button type="button" className={btnGhost} onClick={() => setDraft(meeting)}>Ghi biên bản</button>
+                      {meeting.minutes && <button type="button" className={btnGhost} onClick={() => printHtmlDocument(`Biên bản ${meeting.title}`, minutesHtml(meeting))}>In A4</button>}
+                    </div>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+          {draft?.kind === 'MEETING' && tab === 'minutes' && (
+            <MinutesForm draft={draft} people={people} tasks={Object.entries(taskStatus).map(([id, status]) => ({ id, status }))} busy={busy} onChange={patch} onSave={saveMinutes} onClose={() => setDraft(null)} />
+          )}
+        </section>
+      )}
+
+      {tab === 'vehicles' && (
+        <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-bold text-slate-900">Đăng ký xe</h3>
+              <p className="text-xs text-slate-600">Yêu cầu chờ trưởng phòng Hành chính hoặc Ban Giám đốc duyệt ở đây và ở Mục 19. Trùng giờ thì không gửi được.</p>
+            </div>
+            <div className="flex gap-1">
+              {manager && <button type="button" className={btnGhost} onClick={() => openNew('VEHICLE', { status: 'ACTIVE' })}>Thêm xe</button>}
+              <button type="button" className={btnPrimary} onClick={() => openNew('VEHICLE_REQ', { status: 'PENDING', startsAt: `${anchor}T08:00`, endsAt: `${anchor}T17:00` })}>Đăng ký xe</button>
+            </div>
+          </div>
+          <ul className="grid gap-2 sm:grid-cols-2">
+            {vehicles.map((vehicle) => (
+              <li key={vehicle.id} className="rounded-xl border border-slate-200 p-3 text-xs">
+                <p className="font-bold">{vehicle.title} · {vehicle.plate}</p>
+                <p className="text-slate-500">{vehicle.detail || 'Chưa ghi số chỗ'} · {vehicle.entity}</p>
+                {manager && <button type="button" className={`${btnGhost} mt-2`} onClick={() => setDraft(vehicle)}>Sửa</button>}
+              </li>
+            ))}
+            {vehicles.length === 0 && <li className="text-xs text-slate-500">Chưa có xe. Hành chính thêm xe trước khi đăng ký.</li>}
+          </ul>
+          <RequestList
+            rows={docs.filter((doc) => doc.kind === 'VEHICLE_REQ' && (manager || doc.ownerUid === uid))}
+            people={people}
+            actor={actor}
+            manager={manager}
+            rejectReason={rejectReason}
+            onRejectReason={setRejectReason}
+            onDecide={decide}
+            onAssignDriver={(doc, driver) => run(async () => {
+              const next = { ...doc, driverUid: driver.id, driverName: driver.fullName, updatedAt: new Date().toISOString() };
+              await saveOffice(next);
+              await audit('GAN_LAI_XE', next, `Gán lái xe ${driver.fullName} cho ${next.title}`);
+              onShowToast('Đã gán lái xe.', 'success');
+            })}
+            labelFor={(doc) => vehicleName(doc.vehicleId) || doc.plate || doc.title}
+          />
+          {draft?.kind === 'VEHICLE' && (
+            <div className="grid gap-2 rounded-xl border border-slate-200 p-3 sm:grid-cols-2">
+              <label className="text-xs">Tên xe<input className={field} value={draft.title} onChange={(event) => patch({ title: event.target.value })} /></label>
+              <label className="text-xs">Biển số<input className={field} value={draft.plate} onChange={(event) => patch({ plate: event.target.value })} /></label>
+              <label className="text-xs sm:col-span-2">Số chỗ / ghi chú<input className={field} value={draft.detail} onChange={(event) => patch({ detail: event.target.value })} /></label>
+              <div className="flex gap-2 sm:col-span-2"><button type="button" className={btnPrimary} disabled={busy} onClick={saveCatalog}>Lưu xe</button><button type="button" className={btnGhost} onClick={() => setDraft(null)}>Đóng</button></div>
+            </div>
+          )}
+          {draft?.kind === 'VEHICLE_REQ' && (
+            <div className="grid gap-2 rounded-xl border border-slate-200 p-3 sm:grid-cols-2">
+              <label className="text-xs">Xe
+                <select className={field} value={draft.vehicleId} onChange={(event) => patch({ vehicleId: event.target.value })}>
+                  <option value="">Chọn xe</option>
+                  {vehicles.filter((vehicle) => vehicle.entity === draft.entity).map((vehicle) => <option key={vehicle.id} value={vehicle.id}>{vehicle.title} · {vehicle.plate}</option>)}
+                </select>
+              </label>
+              <label className="text-xs">Mục đích<input className={field} value={draft.purpose} onChange={(event) => patch({ purpose: event.target.value })} /></label>
+              <label className="text-xs">Từ<input className={field} type="datetime-local" value={draft.startsAt} onChange={(event) => patch({ startsAt: event.target.value })} /></label>
+              <label className="text-xs">Đến<input className={field} type="datetime-local" value={draft.endsAt} onChange={(event) => patch({ endsAt: event.target.value })} /></label>
+              <p className="text-xs text-amber-800 sm:col-span-2">{draft.vehicleId && slotConflict(slotsOf(docs, 'vehicle'), { id: `hold-${draft.id}`, resourceId: draft.vehicleId, startsAt: draft.startsAt, endsAt: draft.endsAt, status: 'PENDING', kind: 'HOLD' }, 'vehicle') ? 'Khung giờ này đã có người đăng ký.' : 'Chưa thấy lịch trùng.'}</p>
+              <div className="flex gap-2 sm:col-span-2"><button type="button" className={btnPrimary} disabled={busy} onClick={saveVehicleRequest}>Gửi phê duyệt</button><button type="button" className={btnGhost} onClick={() => setDraft(null)}>Đóng</button></div>
+            </div>
+          )}
+        </section>
+      )}
+
+      {tab === 'travel' && (
+        <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-bold text-slate-900">Công tác và công tác phí</h3>
+              <p className="text-xs text-slate-600">Giấy đi đường in A4 sau khi duyệt. Quyết toán có dòng vé, khách sạn, phụ cấp. Nút chuyển Kế toán không ghi sổ.</p>
+            </div>
+            <div className="flex gap-1">
+              <button type="button" className={btnPrimary} onClick={() => openNew('TRIP', { status: 'PENDING', participantUids: [uid], title: actor.name, startsAt: `${anchor}T06:00`, endsAt: `${anchor}T18:00` })}>Giấy đi công tác</button>
+              <button type="button" className={btnGhost} onClick={() => openNew('TRIP_CLAIM', { status: 'PENDING', lines: [{ id: officeLine(), label: 'Vé máy bay / tàu xe', amountVnd: 0 }] })}>Đề nghị thanh toán</button>
+            </div>
+          </div>
+          <TravelTables
+            trips={myTrips}
+            claims={docs.filter((doc) => doc.kind === 'TRIP_CLAIM' && (manager || doc.ownerUid === uid))}
+            actor={actor}
+            manager={manager}
+            rejectReason={rejectReason}
+            onRejectReason={setRejectReason}
+            onDecide={decide}
+            onHand={handToAccounting}
+            onPrintTrip={(doc) => printHtmlDocument(`Giấy đi đường ${doc.destination}`, travelOrderHtml(doc))}
+            onPrintClaim={(doc) => printHtmlDocument(`Công tác phí ${doc.title}`, claimSheetHtml(doc))}
+            onExcel={(doc) => {
+              void downloadXlsx(`cong-tac-phi-${doc.id}.xlsx`, claimExcelRows(doc), { sheetName: 'Công tác phí' })
+                .then(() => onShowToast('Đã tải Excel công tác phí.', 'success'))
+                .catch((err: unknown) => onShowToast(xlsxFailureMessage(err), 'error'));
+            }}
+          />
+          {draft?.kind === 'TRIP' && (
+            <div className="grid gap-2 rounded-xl border border-slate-200 p-3 sm:grid-cols-2">
+              <PeoplePicker people={people} selected={draft.participantUids} onChange={(participantUids) => patch({ participantUids })} />
+              <label className="text-xs">Nơi đến<input className={field} value={draft.destination} onChange={(event) => patch({ destination: event.target.value })} /></label>
+              <label className="text-xs">Mục đích<input className={field} value={draft.purpose} onChange={(event) => patch({ purpose: event.target.value })} /></label>
+              <label className="text-xs">Phương tiện<input className={field} value={draft.transport} onChange={(event) => patch({ transport: event.target.value })} /></label>
+              <label className="text-xs">Từ<input className={field} type="datetime-local" value={draft.startsAt} onChange={(event) => patch({ startsAt: event.target.value })} /></label>
+              <label className="text-xs">Đến<input className={field} type="datetime-local" value={draft.endsAt} onChange={(event) => patch({ endsAt: event.target.value })} /></label>
+              <label className="text-xs">Dự toán (đồng)<input className={field} type="number" min={0} value={draft.totalVnd} onChange={(event) => patch({ totalVnd: Number(event.target.value) })} /></label>
+              <label className="text-xs sm:col-span-2">Ghi chú<textarea className={field} rows={2} value={draft.note} onChange={(event) => patch({ note: event.target.value })} /></label>
+              <div className="flex gap-2 sm:col-span-2"><button type="button" className={btnPrimary} disabled={busy} onClick={saveTrip}>Trình duyệt</button><button type="button" className={btnGhost} onClick={() => setDraft(null)}>Đóng</button></div>
+            </div>
+          )}
+          {draft?.kind === 'TRIP_CLAIM' && (
+            <div className="space-y-2 rounded-xl border border-slate-200 p-3">
+              <label className="block text-xs">Chuyến đã duyệt
+                <select className={field} value={draft.tripId} onChange={(event) => patch({ tripId: event.target.value })}>
+                  <option value="">Chọn chuyến</option>
+                  {approvedTrips.map((trip) => <option key={trip.id} value={trip.id}>{trip.destination} · {trip.title}</option>)}
+                </select>
+              </label>
+              {draft.lines.map((line, index) => (
+                <div key={line.id} className="grid grid-cols-[1fr_8rem_auto] gap-2">
+                  <input className={field} value={line.label} onChange={(event) => patch({ lines: replaceLine(draft.lines, index, { label: event.target.value }) })} />
+                  <input className={field} type="number" min={0} value={line.amountVnd} onChange={(event) => patch({ lines: replaceLine(draft.lines, index, { amountVnd: Number(event.target.value) }) })} />
+                  <button type="button" className={btnGhost} onClick={() => patch({ lines: draft.lines.filter((_, i) => i !== index) })}>Xóa</button>
+                </div>
+              ))}
+              <button type="button" className={btnGhost} onClick={() => patch({ lines: [...draft.lines, { id: officeLine(), label: 'Khách sạn', amountVnd: 0 }] })}>Thêm dòng</button>
+              <p className="text-sm font-bold">Tổng: {formatVnd(claimTotal(draft.lines))}</p>
+              <div className="flex gap-2"><button type="button" className={btnPrimary} disabled={busy} onClick={saveClaim}>Trình thanh toán</button><button type="button" className={btnGhost} onClick={() => setDraft(null)}>Đóng</button></div>
+            </div>
+          )}
+        </section>
+      )}
+
+      {tab === 'guests' && (
+        <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-bold text-slate-900">Sổ đón tiếp khách</h3>
+              <p className="text-xs text-slate-600">Ghi nhận khách đến: người đón, đơn vị, thời gian, mục đích.</p>
+            </div>
+            <button type="button" className={btnPrimary} onClick={() => openNew('GUEST', { status: 'OPEN', hostName: actor.name, startsAt: `${anchor}T09:00` })}>Ghi khách</button>
+          </div>
+          <ul className="space-y-2">
+            {docs.filter((doc) => doc.kind === 'GUEST' && (manager || doc.ownerUid === uid)).length === 0 && (
+              <li className="text-xs text-slate-500">Chưa ghi nhận lượt khách.</li>
+            )}
+            {docs.filter((doc) => doc.kind === 'GUEST' && (manager || doc.ownerUid === uid)).map((guest) => (
+              <li key={guest.id} className="rounded-xl border border-slate-200 p-3 text-xs">
+                <p className="font-bold">{guest.title} · {guest.guestOrg || 'Không ghi đơn vị'}</p>
+                <p className="text-slate-500">{guest.startsAt.replace('T', ' ')} · Đón: {guest.hostName} · {guest.purpose}</p>
+              </li>
+            ))}
+          </ul>
+          {draft?.kind === 'GUEST' && (
+            <div className="grid gap-2 rounded-xl border border-slate-200 p-3 sm:grid-cols-2">
+              <label className="text-xs">Tên khách<input className={field} value={draft.title} onChange={(event) => patch({ title: event.target.value })} /></label>
+              <label className="text-xs">Đơn vị<input className={field} value={draft.guestOrg} onChange={(event) => patch({ guestOrg: event.target.value })} /></label>
+              <label className="text-xs">Người đón<input className={field} value={draft.hostName} onChange={(event) => patch({ hostName: event.target.value })} /></label>
+              <label className="text-xs">Thời gian<input className={field} type="datetime-local" value={draft.startsAt} onChange={(event) => patch({ startsAt: event.target.value })} /></label>
+              <label className="text-xs sm:col-span-2">Mục đích<input className={field} value={draft.purpose} onChange={(event) => patch({ purpose: event.target.value })} /></label>
+              <div className="flex gap-2 sm:col-span-2"><button type="button" className={btnPrimary} disabled={busy} onClick={saveGuest}>Lưu</button><button type="button" className={btnGhost} onClick={() => setDraft(null)}>Đóng</button></div>
+            </div>
+          )}
+        </section>
+      )}
+
+      {tab === 'notices' && (
+        <section className="space-y-2 rounded-2xl border border-slate-200 bg-white p-4">
+          <h3 className="text-sm font-bold text-slate-900">Thông báo trong phân hệ</h3>
+          <p className="text-xs text-slate-600">Lời mời họp cũng được gửi vào khung chat nội bộ nếu phòng nhắn riêng mở được.</p>
+          {notices.length === 0 && <p className="text-xs text-slate-500">Chưa có thông báo.</p>}
+          {notices.map((notice) => (
+            <article key={notice.id} className="rounded-xl border border-slate-200 p-3 text-xs">
+              <p className="font-bold">{notice.title}</p>
+              <p className="mt-1 whitespace-pre-wrap text-slate-700">{notice.body}</p>
+              <p className="mt-1 text-slate-400">{notice.createdAt.slice(0, 16).replace('T', ' ')}</p>
+            </article>
+          ))}
+        </section>
+      )}
+    </div>
+  );
+};
+
+function taskLabel(status: string): string {
+  if (status === 'TODO') return 'Chưa làm';
+  if (status === 'IN_PROGRESS') return 'Đang làm';
+  if (status === 'REVIEW') return 'Chờ xem lại';
+  if (status === 'DONE') return 'Đã xong';
+  return statusLabel(status);
+}
+
+function officeLine(): string {
+  return `ln-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+}
+
+function replaceLine(lines: MoneyLine[], index: number, partial: Partial<MoneyLine>): MoneyLine[] {
+  return lines.map((line, i) => (i === index ? { ...line, ...partial } : line));
+}
+
+function PeoplePicker({ people, selected, onChange }: { people: Array<{ id: string; fullName: string; departmentName: string }>; selected: string[]; onChange: (ids: string[]) => void }) {
+  return (
+    <fieldset className="max-h-36 overflow-auto rounded-lg border border-slate-200 p-2 text-xs sm:col-span-2">
+      <legend className="px-1 font-semibold">Thành phần</legend>
+      {people.map((person) => (
+        <label key={person.id} className="mr-3 inline-flex items-center gap-1 py-0.5">
+          <input type="checkbox" checked={selected.includes(person.id)} onChange={(event) => onChange(event.target.checked ? [...selected, person.id] : selected.filter((id) => id !== person.id))} />
+          {person.fullName} <span className="text-slate-400">({person.departmentName})</span>
+        </label>
+      ))}
+    </fieldset>
+  );
+}
+
+function MeetingForm({ draft, rooms, people, docs, manager, busy, onChange, onClose, onSave, onCancel, canCancel }: {
+  draft: OfficeDoc;
+  rooms: OfficeDoc[];
+  people: Array<{ id: string; fullName: string; departmentName: string }>;
+  docs: OfficeDoc[];
+  manager: boolean;
+  busy: boolean;
+  onChange: (partial: Partial<OfficeDoc>) => void;
+  onClose: () => void;
+  onSave: () => void;
+  onCancel: () => void;
+  canCancel: boolean;
+}) {
+  const conflict = draft.roomId ? slotConflict(slotsOf(docs, 'room'), { id: `hold-${draft.id}`, resourceId: draft.roomId, startsAt: draft.startsAt, endsAt: draft.endsAt, status: 'BOOKED', kind: 'HOLD' }, 'room') : null;
+  return (
+    <div className="grid gap-2 rounded-xl border border-sky-200 bg-sky-50/40 p-3 sm:grid-cols-2">
+      <label className="text-xs sm:col-span-2">Tiêu đề<input className={field} value={draft.title} onChange={(event) => onChange({ title: event.target.value })} /></label>
+      <label className="text-xs">Bắt đầu<input className={field} type="datetime-local" value={draft.startsAt} onChange={(event) => onChange({ startsAt: event.target.value })} /></label>
+      <label className="text-xs">Kết thúc<input className={field} type="datetime-local" value={draft.endsAt} onChange={(event) => onChange({ endsAt: event.target.value })} /></label>
+      <label className="text-xs">Phòng
+        <select className={field} value={draft.roomId} onChange={(event) => onChange({ roomId: event.target.value })}>
+          <option value="">Không dùng phòng</option>
+          {rooms.filter((room) => room.entity === draft.entity).map((room) => <option key={room.id} value={room.id}>{room.title}</option>)}
+        </select>
+      </label>
+      <label className="text-xs">Liên kết trực tuyến<input className={field} value={draft.onlineLink} onChange={(event) => onChange({ onlineLink: event.target.value })} /></label>
+      <label className="text-xs">Chủ trì
+        <select className={field} value={draft.chairUid} onChange={(event) => {
+          const person = people.find((row) => row.id === event.target.value);
+          onChange({ chairUid: event.target.value, chairName: person?.fullName || draft.chairName });
+        }}>
+          <option value={draft.chairUid}>{draft.chairName || 'Chọn'}</option>
+          {people.map((person) => <option key={person.id} value={person.id}>{person.fullName}</option>)}
+        </select>
+      </label>
+      {(manager || draft.departmentCode === 'BAN_TONG_GIAM_DOC') && (
+        <label className="flex items-center gap-2 text-xs">
+          <input type="checkbox" checked={draft.scope === 'BGD'} onChange={(event) => onChange({ scope: event.target.checked ? 'BGD' : '' })} />
+          Đưa vào lịch Ban Giám đốc
+        </label>
+      )}
+      <PeoplePicker people={people} selected={draft.participantUids} onChange={(participantUids) => onChange({ participantUids })} />
+      <label className="text-xs sm:col-span-2">Chương trình<textarea className={field} rows={2} value={draft.agenda} onChange={(event) => onChange({ agenda: event.target.value })} /></label>
+      <label className="text-xs sm:col-span-2">Tài liệu đính kèm (mỗi dòng một tên hoặc mã thư viện Mục 22)
+        <textarea className={field} rows={2} value={draft.attachments.join('\n')} onChange={(event) => onChange({ attachments: parseAttachments(event.target.value) })} />
+      </label>
+      {conflict && <p className="text-xs text-red-700 sm:col-span-2">Phòng này đã được giữ trong khung giờ đã chọn.</p>}
+      <div className="flex flex-wrap gap-2 sm:col-span-2">
+        <button type="button" className={btnPrimary} disabled={busy} onClick={onSave}>Lưu và mời</button>
+        {canCancel && draft.status !== 'CANCELLED' && draft.createdAt && <button type="button" className={btnGhost} disabled={busy} onClick={onCancel}>Hủy cuộc họp</button>}
+        <button type="button" className={btnGhost} onClick={onClose}>Đóng</button>
+      </div>
+    </div>
+  );
+}
+
+function MinutesForm({ draft, people, tasks, busy, onChange, onSave, onClose }: {
+  draft: OfficeDoc;
+  people: Array<{ id: string; fullName: string }>;
+  tasks: Array<{ id: string; status: string }>;
+  busy: boolean;
+  onChange: (partial: Partial<OfficeDoc>) => void;
+  onSave: () => void;
+  onClose: () => void;
+}) {
+  const progress = followUp(draft.conclusions, tasks);
+  const setRow = (index: number, partial: Partial<Conclusion>) => {
+    onChange({ conclusions: draft.conclusions.map((row, i) => (i === index ? { ...row, ...partial } : row)) });
+  };
+  return (
+    <div className="space-y-2 rounded-xl border border-slate-200 p-3">
+      <p className="text-sm font-bold">{draft.title}</p>
+      <p className="text-xs text-slate-500">Theo dõi: {progress.label}</p>
+      <textarea className={field} rows={4} placeholder="Diễn biến cuộc họp" value={draft.minutes} onChange={(event) => onChange({ minutes: event.target.value })} />
+      {draft.conclusions.map((row, index) => {
+        const task = tasks.find((item) => item.id === row.taskId);
+        return (
+          <div key={row.id} className="grid gap-2 sm:grid-cols-4">
+            <input className={field + ' sm:col-span-2'} placeholder="Kết luận / việc phát sinh" value={row.text} onChange={(event) => setRow(index, { text: event.target.value })} />
+            <select className={field} value={row.assigneeUid} onChange={(event) => {
+              const person = people.find((item) => item.id === event.target.value);
+              setRow(index, { assigneeUid: event.target.value, assigneeName: person?.fullName || '' });
+            }}>
+              <option value="">Người thực hiện</option>
+              {people.map((person) => <option key={person.id} value={person.id}>{person.fullName}</option>)}
+            </select>
+            <input className={field} type="date" value={row.deadline} onChange={(event) => setRow(index, { deadline: event.target.value })} />
+            {task && <p className="text-[11px] text-slate-500 sm:col-span-4">Việc giao: {taskLabel(task.status)}</p>}
+          </div>
+        );
+      })}
+      <button type="button" className={btnGhost} onClick={() => onChange({ conclusions: [...draft.conclusions, { id: officeLine(), text: '', assigneeUid: '', assigneeName: '', deadline: todayIso(), taskId: '' }] })}>Thêm kết luận</button>
+      <div className="flex gap-2">
+        <button type="button" className={btnPrimary} disabled={busy} onClick={onSave}>Lưu biên bản và giao việc</button>
+        <button type="button" className={btnGhost} onClick={onClose}>Đóng</button>
+      </div>
+    </div>
+  );
+}
+
+function CatalogTab({ title, hint, manager, rows, holds, resourceLabel, resourceKey, onCreate, draft, onChange, onSave, onClose, busy }: {
+  title: string;
+  hint: string;
+  manager: boolean;
+  rows: OfficeDoc[];
+  holds: OfficeDoc[];
+  resourceLabel: (id: string) => string;
+  resourceKey: 'roomId';
+  onCreate: () => void;
+  draft: OfficeDoc | null;
+  onChange: (partial: Partial<OfficeDoc>) => void;
+  onSave: () => void;
+  onClose: () => void;
+  busy: boolean;
+}) {
+  return (
+    <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4">
+      <div className="flex items-center justify-between gap-2">
+        <div>
+          <h3 className="text-sm font-bold text-slate-900">{title}</h3>
+          <p className="text-xs text-slate-600">{hint}</p>
+        </div>
+        {manager && <button type="button" className={btnPrimary} onClick={onCreate}>Thêm phòng</button>}
+      </div>
+      <ul className="grid gap-2 sm:grid-cols-2">
+        {rows.map((room) => (
+          <li key={room.id} className="rounded-xl border border-slate-200 p-3 text-xs">
+            <p className="font-bold">{room.title}</p>
+            <p className="text-slate-500">{room.detail || 'Chưa ghi sức chứa'} · {room.entity}</p>
+          </li>
+        ))}
+      </ul>
+      <h4 className="text-xs font-bold uppercase tracking-wide text-slate-500">Chỗ đã giữ</h4>
+      <ul className="space-y-1 text-xs">
+        {holds.filter((hold) => hold.status !== 'CANCELLED').map((hold) => (
+          <li key={hold.id}>{resourceLabel(hold[resourceKey]) || 'Phòng'} · {hold.startsAt.replace('T', ' ')} – {clock(hold.endsAt)} · {hold.ownerName} · {statusLabel(hold.status)}</li>
+        ))}
+        {holds.length === 0 && <li className="text-slate-500">Chưa có lượt đặt.</li>}
+      </ul>
+      {draft && (
+        <div className="grid gap-2 sm:grid-cols-2">
+          <label className="text-xs">Tên phòng<input className={field} value={draft.title} onChange={(event) => onChange({ title: event.target.value })} /></label>
+          <label className="text-xs">Vị trí, sức chứa<input className={field} value={draft.detail} onChange={(event) => onChange({ detail: event.target.value })} /></label>
+          <div className="flex gap-2 sm:col-span-2"><button type="button" className={btnPrimary} disabled={busy} onClick={onSave}>Lưu phòng</button><button type="button" className={btnGhost} onClick={onClose}>Đóng</button></div>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function RequestList({ rows, people, actor, manager, rejectReason, onRejectReason, onDecide, onAssignDriver, labelFor }: {
+  rows: OfficeDoc[];
+  people: Array<{ id: string; fullName: string }>;
+  actor: OfficeActor;
+  manager: boolean;
+  rejectReason: string;
+  onRejectReason: (value: string) => void;
+  onDecide: (doc: OfficeDoc, decision: 'Đã phê duyệt' | 'Từ chối') => void;
+  onAssignDriver: (doc: OfficeDoc, driver: { id: string; fullName: string }) => void;
+  labelFor: (doc: OfficeDoc) => string;
+}) {
+  if (!rows.length) return <p className="text-xs text-slate-500">Chưa có đăng ký.</p>;
+  return (
+    <ul className="space-y-2">
+      {rows.map((doc) => (
+        <li key={doc.id} className="rounded-xl border border-slate-200 p-3 text-xs">
+          <p className="font-bold">{labelFor(doc)}</p>
+          <p className="text-slate-500">{doc.startsAt.replace('T', ' ')} – {doc.endsAt.replace('T', ' ')} · {doc.purpose} · {statusLabel(doc.status)}{doc.driverName ? ` · Lái xe: ${doc.driverName}` : ''}</p>
+          {manager && doc.status === 'PENDING' && canDecideOfficeApproval(actor, doc.ownerUid) && (
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <button type="button" className={btnPrimary} onClick={() => onDecide(doc, 'Đã phê duyệt')}>Duyệt</button>
+              <input className={field + ' max-w-xs'} placeholder="Lý do từ chối" value={rejectReason} onChange={(event) => onRejectReason(event.target.value)} />
+              <button type="button" className={btnGhost} onClick={() => onDecide(doc, 'Từ chối')}>Từ chối</button>
+            </div>
+          )}
+          {manager && doc.kind === 'VEHICLE_REQ' && doc.status !== 'REJECTED' && doc.status !== 'CANCELLED' && (
+            <label className="mt-2 block text-xs">Lái xe
+              <select className={field} value={doc.driverUid} onChange={(event) => {
+                const driver = people.find((person) => person.id === event.target.value);
+                if (driver) onAssignDriver(doc, driver);
+              }}>
+                <option value="">Chưa gán</option>
+                {people.map((person) => <option key={person.id} value={person.id}>{person.fullName}</option>)}
+              </select>
+            </label>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function TravelTables({ trips, claims, actor, manager, rejectReason, onRejectReason, onDecide, onHand, onPrintTrip, onPrintClaim, onExcel }: {
+  trips: OfficeDoc[];
+  claims: OfficeDoc[];
+  actor: OfficeActor;
+  manager: boolean;
+  rejectReason: string;
+  onRejectReason: (value: string) => void;
+  onDecide: (doc: OfficeDoc, decision: 'Đã phê duyệt' | 'Từ chối') => void;
+  onHand: (doc: OfficeDoc) => void;
+  onPrintTrip: (doc: OfficeDoc) => void;
+  onPrintClaim: (doc: OfficeDoc) => void;
+  onExcel: (doc: OfficeDoc) => void;
+}) {
+  const renderActions = (doc: OfficeDoc) => (
+    manager && doc.status === 'PENDING' && canDecideOfficeApproval(actor, doc.ownerUid) ? (
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        <button type="button" className={btnPrimary} onClick={() => onDecide(doc, 'Đã phê duyệt')}>Duyệt</button>
+        <input className={field + ' max-w-xs'} placeholder="Lý do từ chối" value={rejectReason} onChange={(event) => onRejectReason(event.target.value)} />
+        <button type="button" className={btnGhost} onClick={() => onDecide(doc, 'Từ chối')}>Từ chối</button>
+      </div>
+    ) : null
+  );
+  return (
+    <div className="space-y-3">
+      <ul className="space-y-2">
+        {trips.map((trip) => (
+          <li key={trip.id} className="rounded-xl border border-slate-200 p-3 text-xs">
+            <p className="font-bold">{trip.destination} · {trip.title}</p>
+            <p className="text-slate-500">{trip.startsAt.replace('T', ' ')} – {trip.endsAt.replace('T', ' ')} · {trip.transport} · Dự toán {formatVnd(trip.totalVnd)} · {statusLabel(trip.status)}</p>
+            <button type="button" className={`${btnGhost} mt-2`} onClick={() => onPrintTrip(trip)}>In giấy đi đường A4</button>
+            {renderActions(trip)}
+          </li>
+        ))}
+        {trips.length === 0 && <li className="text-xs text-slate-500">Chưa có giấy đi công tác.</li>}
+      </ul>
+      <h4 className="text-xs font-bold uppercase tracking-wide text-slate-500">Thanh toán công tác phí</h4>
+      <ul className="space-y-2">
+        {claims.map((claim) => (
+          <li key={claim.id} className="rounded-xl border border-slate-200 p-3 text-xs">
+            <p className="font-bold">{claim.title} · {formatVnd(claim.totalVnd)}</p>
+            <p className="text-slate-500">{claim.lines.map((line) => `${line.label} ${formatVnd(line.amountVnd)}`).join(' · ') || 'Chưa có dòng'} · {statusLabel(claim.status)}</p>
+            <div className="mt-2 flex flex-wrap gap-1">
+              <button type="button" className={btnGhost} onClick={() => onPrintClaim(claim)}>In A4</button>
+              <button type="button" className={btnGhost} onClick={() => onExcel(claim)}>Xuất Excel</button>
+              {manager && claim.status === 'APPROVED' && <button type="button" className={btnPrimary} onClick={() => onHand(claim)}>Chuyển Kế toán</button>}
+            </div>
+            {renderActions(claim)}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+export default OfficeAdminPanel;

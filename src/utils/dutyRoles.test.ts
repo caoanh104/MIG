@@ -145,4 +145,12 @@ assert.equal(canDecideApprovalItem(rdHead, { sourceType: 'erp_ecn', moduleCode: 
 assert.equal(canDecideApprovalItem(bgd, { sourceType: 'erp_ecn', moduleCode: 'KD04', status: 'Chờ phê duyệt' }), true);
 assert.equal(canDecideApprovalItem(bgd, { sourceType: 'erp_ecn', moduleCode: 'KD04', status: 'Chờ phê duyệt', requesterUid: 'bgd' }), false);
 
+const hcnsHead = { ...sales, id: 'hcns', role: 'DEPT_HEAD' as const, departmentCode: 'PHONG_HANH_CHINH_NHAN_SU' as const };
+const officeSlip = { sourceType: 'erp_office_admin', moduleCode: '24_HANH_CHINH', status: 'Chờ phê duyệt' as const, requesterUid: 'sales' };
+assert.equal(canDecideApprovalItem(hcnsHead, officeSlip), true);
+assert.equal(canDecideApprovalItem(bgd, officeSlip), true);
+assert.equal(canDecideApprovalItem(salesHead, officeSlip), false);
+assert.equal(canDecideApprovalItem(sales, officeSlip), false);
+assert.equal(canDecideApprovalItem({ ...hcnsHead, id: 'sales' }, officeSlip), false);
+
 console.log('dutyRoles.test.ts: all assertions passed');
