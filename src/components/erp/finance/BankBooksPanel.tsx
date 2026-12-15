@@ -3,6 +3,7 @@ import {
   BANK_OPTIONS,
   bankAccountLabel,
   catalogueDocuments,
+  changedCatalogueEntities,
   collectBankAccounts,
   newBankAccountId,
   validateBankAccounts,
@@ -511,16 +512,14 @@ function CatalogueEditor(props: {
   };
 
   const save = async () => {
-    const entities = new Set<CompanyEntity>();
-    for (const row of rows) entities.add(row.entity);
-    for (const row of collectBankAccounts(props.entries, scope)) entities.add(row.entity);
-    if (entities.size === 0) {
-      props.onShowToast('Chưa có tài khoản để lưu.', 'info');
+    const stored = collectBankAccounts(props.entries, scope);
+    const entities = changedCatalogueEntities(rows, stored, scope);
+    if (entities.length === 0) {
+      props.onShowToast('Chưa có thay đổi để lưu.', 'info');
       return;
     }
     try {
       for (const company of entities) {
-        if (scope !== 'ALL' && company !== scope) continue;
         const companyRows = rows.filter((row) => row.entity === company);
         const issue = validateBankAccounts(companyRows);
         if (issue) {

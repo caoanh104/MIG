@@ -10,7 +10,7 @@ import { DemoDataBanner } from '../common/DemoDataBanner';
 import { COMPANY_CONFIG, numberToVietnameseWords } from '../../config/company';
 import { buildApprovalRequest } from '../../utils/approvals';
 import { isBookedExpense, isConfirmedReceipt, isPendingAccountingReceipt } from '../../utils/financeReceipt';
-import { canPrepareFinance, recordEntityFor } from '../../utils/dutyRoles';
+import { canPrepareFinance, listEntityScope, recordEntityFor } from '../../utils/dutyRoles';
 import { viLabel } from '../../lib/viLabels';
 import { cataloguePayload, collectBankAccounts, resolveCatalogueId, vietnamToday } from '../../accounting/bankCatalogue';
 import { chartLabel } from '../../accounting/chartOfAccounts';
@@ -21,6 +21,7 @@ import {
   defaultAccounts,
   draftFromEntry,
   findReceiptJournal,
+  moneySnapshot,
   canRevisePostedLines,
   isOperatingExpense,
   postingFields,
@@ -145,6 +146,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
     ctx: { voucherKind: 'PHIEU_THU' | 'PHIEU_CHI'; method: PayMethod; category?: string; banks: ReturnType<typeof collectBankAccounts> }
   ): PostingDraft => {
     const next: PostingDraft = { ...draft, ...patch };
+    if (ctx.method !== 'Chuyển khoản Ngân hàng') next.bankAccountId = '';
     if ((patch.debitAccount !== undefined || patch.creditAccount !== undefined) && patch.manualAccounts !== false) {
       next.manualAccounts = true;
     }
@@ -327,6 +329,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
         method: expense.method,
         vndAmount: expense.amount,
         amountLocked: true,
+        lockedMoney: moneySnapshot(expense, expense.amount),
         banks,
         voucherKind: 'PHIEU_CHI'
       });
@@ -360,11 +363,13 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
       return;
     }
     const banks = collectBankAccounts(financeEntries, asCompanyEntity(payment.entity));
+    const existing = findReceiptJournal(financeEntries, payment.code);
     const resolved = resolvePosting({
       draft: postingEdit.draft,
       method: payment.method,
       vndAmount: payment.amount,
       amountLocked: true,
+      lockedMoney: moneySnapshot(existing, payment.amount),
       banks,
       voucherKind: 'PHIEU_THU'
     });
@@ -372,7 +377,6 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
       onShowToast(resolved.error, 'error');
       return;
     }
-    const existing = findReceiptJournal(financeEntries, payment.code);
     const entryDate = existing?.entryDate || entryDateIso(payment) || vietnamToday().iso;
     const journalStatus =
       existing?.status === 'APPROVED' || existing?.status === 'PAID' || existing?.status === 'REJECTED' || existing?.status === 'PENDING'
@@ -677,7 +681,9 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
             mayPrepare={mayPrepareFinance}
             onShowToast={onShowToast}
             onSaveCatalogue={async (entity, accounts) => {
-              const id = resolveCatalogueId(financeEntries, entity);
+              const id = resolveCatalogueId(financeEntries, entity, {
+                seesEveryEntity: listEntityScope(currentUser) === null
+              });
               await upsertFinanceEntry(cataloguePayload(entity, accounts, id));
             }}
           />

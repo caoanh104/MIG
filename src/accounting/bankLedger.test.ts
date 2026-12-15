@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { CHART_OF_ACCOUNTS, chartAccount, isChartAccount } from './chartOfAccounts';
-import { cataloguePayload, collectBankAccounts, parseBankAccounts, resolveCatalogueId, validateBankAccounts } from './bankCatalogue';
+import { cataloguePayload, changedCatalogueEntities, collectBankAccounts, parseBankAccounts, resolveCatalogueId, validateBankAccounts } from './bankCatalogue';
 import { annotateReceiptJournals, buildBankDetail, buildBankSummary, periodBounds } from './bankLedger';
 import { buildDetailXlsx, buildSummaryXlsx } from './bankLedgerExport';
-import { canRevisePostedLines, defaultAccounts, isOperatingExpense, resolvePosting } from './posting';
+import { canRevisePostedLines, defaultAccounts, isOperatingExpense, moneySnapshot, resolvePosting } from './posting';
 import { operatingCostTotal } from '../utils/financeReceipt';
 import type { BankAccountRecord, LedgerEntry } from './types';
 
@@ -117,7 +117,51 @@ const usd = resolvePosting({
   voucherKind: 'PHIEU_THU'
 });
 assert.equal(usd.ok, true);
-if (usd.ok) assert.equal(usd.posting.amountVnd, 262500);
+if (usd.ok) assert.equal(usd.posting.amountVnd, 262_500);
+
+const lockedUsd = resolvePosting({
+  draft: {
+    currency: 'USD',
+    exchangeRate: 26_000,
+    originalAmount: 99,
+    debitAccount: '1122',
+    creditAccount: '131',
+    bankAccountId: 'tcb-usd',
+    manualAccounts: true
+  },
+  method: 'Chuyển khoản Ngân hàng',
+  vndAmount: 262_500,
+  amountLocked: true,
+  lockedMoney: moneySnapshot({ currency: 'USD', originalAmount: 10.5, exchangeRate: 25_000 }, 262_500),
+  banks: [tcbUsd],
+  voucherKind: 'PHIEU_THU'
+});
+assert.equal(lockedUsd.ok, true);
+if (lockedUsd.ok) {
+  assert.equal(lockedUsd.posting.originalAmount, 10.5);
+  assert.equal(lockedUsd.posting.exchangeRate, 25_000);
+  assert.equal(lockedUsd.posting.amountVnd, 262_500);
+  assert.equal(lockedUsd.posting.currency, 'USD');
+}
+
+const cashWithStaleBank = resolvePosting({
+  draft: {
+    currency: 'VND',
+    exchangeRate: 1,
+    originalAmount: 100_000,
+    debitAccount: '1111',
+    creditAccount: '131',
+    bankAccountId: 'mb-vnd',
+    manualAccounts: true
+  },
+  method: 'Tiền mặt',
+  vndAmount: 100_000,
+  amountLocked: false,
+  banks: [mb],
+  voucherKind: 'PHIEU_THU'
+});
+assert.equal(cashWithStaleBank.ok, true);
+if (cashWithStaleBank.ok) assert.equal(cashWithStaleBank.posting.bankAccountId, '');
 
 function entry(partial: LedgerEntry): LedgerEntry {
   if (
@@ -467,6 +511,14 @@ assert.equal(parsed.length, 2);
 assert.equal(validateBankAccounts(parsed), null);
 assert.equal(collectBankAccounts(entries, 'MVN').length, 2);
 assert.equal(resolveCatalogueId(entries, 'MVN'), 'bank-catalogue-MVN');
+const mintedCatalogue = resolveCatalogueId([], 'MIG');
+assert.notEqual(mintedCatalogue, 'bank-catalogue-MIG');
+assert.match(mintedCatalogue, /^bank-catalogue-MIG-/);
+assert.equal(resolveCatalogueId([], 'MIG', { seesEveryEntity: true }), 'bank-catalogue-MIG');
+const migAccount = { ...mb, id: 'mig-vnd', entity: 'MIG' as const, accountNumber: '11110000' };
+assert.deepEqual(changedCatalogueEntities([mb, migAccount], [mb, migAccount], 'ALL'), []);
+assert.deepEqual(changedCatalogueEntities([{ ...mb, openingBalance: 2 }, migAccount], [mb, migAccount], 'ALL'), ['MVN']);
+assert.deepEqual(changedCatalogueEntities([migAccount], [mb, migAccount], 'ALL'), ['MVN']);
 assert.equal(
   resolveCatalogueId([{ id: 'bank-catalogue-MIG', entity: 'MVN', kind: 'BANK_CATALOGUE' }], 'MIG').startsWith('bank-catalogue-MIG-'),
   true

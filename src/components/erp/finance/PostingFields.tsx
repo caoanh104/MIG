@@ -75,8 +75,9 @@ export const PostingFields: React.FC<PostingFieldsProps> = ({
           <label className="block font-semibold text-slate-700 mb-1">Loại tiền</label>
           <select
             value={draft.currency}
+            disabled={amountLocked}
             onChange={(event) => changeCurrency(event.target.value === 'USD' ? 'USD' : 'VND')}
-            className="w-full p-2.5 bg-white border border-slate-300 rounded-lg"
+            className="w-full p-2.5 bg-white border border-slate-300 rounded-lg disabled:bg-slate-100"
           >
             <option value="VND">VND</option>
             <option value="USD">USD</option>
@@ -103,19 +104,25 @@ export const PostingFields: React.FC<PostingFieldsProps> = ({
         ) : (
           <div>
             <label className="block font-semibold text-slate-700 mb-1">Số tiền (USD)</label>
-            <input
-              type="number"
-              min={0}
-              step="0.01"
-              required
-              value={draft.originalAmount || ''}
-              onChange={(event) => {
-                const originalAmount = Number(event.target.value);
-                onChange({ originalAmount });
-                if (!amountLocked && onVndAmount) onVndAmount(vndEquivalent(originalAmount, draft.exchangeRate));
-              }}
-              className="w-full p-2.5 bg-white border border-slate-300 rounded-lg font-mono font-bold"
-            />
+            {amountLocked ? (
+              <div className="p-2.5 bg-white border border-slate-200 rounded-lg font-mono font-bold">
+                {draft.originalAmount.toLocaleString('en-US')} USD
+              </div>
+            ) : (
+              <input
+                type="number"
+                min={0}
+                step="0.01"
+                required
+                value={draft.originalAmount || ''}
+                onChange={(event) => {
+                  const originalAmount = Number(event.target.value);
+                  onChange({ originalAmount });
+                  if (onVndAmount) onVndAmount(vndEquivalent(originalAmount, draft.exchangeRate));
+                }}
+                className="w-full p-2.5 bg-white border border-slate-300 rounded-lg font-mono font-bold"
+              />
+            )}
           </div>
         )}
       </div>
@@ -123,19 +130,25 @@ export const PostingFields: React.FC<PostingFieldsProps> = ({
         <div className="grid grid-cols-2 gap-3">
           <div>
             <label className="block font-semibold text-slate-700 mb-1">Tỷ giá (VND / 1 USD)</label>
-            <input
-              type="number"
-              min={0}
-              step="1"
-              required
-              value={draft.exchangeRate || ''}
-              onChange={(event) => {
-                const exchangeRate = Number(event.target.value);
-                onChange({ exchangeRate });
-                if (!amountLocked && onVndAmount) onVndAmount(vndEquivalent(draft.originalAmount, exchangeRate));
-              }}
-              className="w-full p-2.5 bg-white border border-slate-300 rounded-lg font-mono"
-            />
+            {amountLocked ? (
+              <div className="p-2.5 bg-white border border-slate-200 rounded-lg font-mono">
+                {draft.exchangeRate.toLocaleString('vi-VN')}
+              </div>
+            ) : (
+              <input
+                type="number"
+                min={0}
+                step="1"
+                required
+                value={draft.exchangeRate || ''}
+                onChange={(event) => {
+                  const exchangeRate = Number(event.target.value);
+                  onChange({ exchangeRate });
+                  if (onVndAmount) onVndAmount(vndEquivalent(draft.originalAmount, exchangeRate));
+                }}
+                className="w-full p-2.5 bg-white border border-slate-300 rounded-lg font-mono"
+              />
+            )}
           </div>
           <div>
             <div className="block font-semibold text-slate-700 mb-1">Quy đổi</div>

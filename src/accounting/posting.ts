@@ -134,16 +134,35 @@ export function vndEquivalent(originalAmount: number, exchangeRate: number): num
   return Math.round(originalAmount * exchangeRate);
 }
 
+/** Số nguyên tệ đã ghi trên phiếu. Sửa định khoản không được đổi số này khi số VNĐ đã khóa. */
+export function moneySnapshot(
+  entry: { currency?: string; originalAmount?: number; exchangeRate?: number } | undefined,
+  vndAmount: number
+): { currency: LedgerCurrency; originalAmount: number; exchangeRate: number } {
+  if (entry?.currency === 'USD') {
+    return {
+      currency: 'USD',
+      originalAmount: roundMoney(Number(entry.originalAmount) || 0, 'USD'),
+      exchangeRate: Number(entry.exchangeRate) > 0 ? Number(entry.exchangeRate) : 0
+    };
+  }
+  const amount = Math.round(Number(vndAmount) || 0);
+  return { currency: 'VND', originalAmount: amount, exchangeRate: 1 };
+}
+
 export function resolvePosting(input: {
   draft: PostingDraft;
   method: PayMethod;
   /** Số tiền VNĐ đang có trên phiếu. Khi khóa số, kết quả giữ nguyên số này. */
   vndAmount: number;
   amountLocked: boolean;
+  /** Khi khóa số tiền, giữ loại tiền và số nguyên tệ đã lưu, không lấy từ form. */
+  lockedMoney?: { currency: LedgerCurrency; originalAmount: number; exchangeRate: number };
   banks: readonly BankAccountRecord[];
   voucherKind: VoucherKind;
 }): { ok: true; posting: ResolvedPosting } | { ok: false; error: string } {
-  const currency = input.draft.currency === 'USD' ? 'USD' : 'VND';
+  const frozen = input.amountLocked ? input.lockedMoney ?? moneySnapshot(undefined, input.vndAmount) : null;
+  const currency = frozen ? frozen.currency : input.draft.currency === 'USD' ? 'USD' : 'VND';
   const debitAccount = input.draft.debitAccount.trim();
   const creditAccount = input.draft.creditAccount.trim();
   if (!isChartAccount(debitAccount) || !isChartAccount(creditAccount)) {
@@ -163,8 +182,8 @@ export function resolvePosting(input: {
     amountVnd = Math.round(amountVnd);
     originalAmount = amountVnd;
   } else {
-    exchangeRate = input.draft.exchangeRate;
-    originalAmount = input.draft.originalAmount;
+    exchangeRate = frozen ? frozen.exchangeRate : input.draft.exchangeRate;
+    originalAmount = frozen ? frozen.originalAmount : input.draft.originalAmount;
     if (!Number.isFinite(exchangeRate) || !(exchangeRate > 0)) {
       return { ok: false, error: 'Nhập tỷ giá USD (số VND cho 1 USD).' };
     }
@@ -179,7 +198,7 @@ export function resolvePosting(input: {
     amountVnd = Math.round(amountVnd);
   }
 
-  let bankAccountId = input.draft.bankAccountId.trim();
+  let bankAccountId = input.method === 'Chuyển khoản Ngân hàng' ? input.draft.bankAccountId.trim() : '';
   if (input.method === 'Chuyển khoản Ngân hàng') {
     const bank = input.banks.find((item) => item.id === bankAccountId);
     if (!bank) return { ok: false, error: 'Chọn tài khoản ngân hàng MB hoặc TCB.' };
@@ -194,10 +213,6 @@ export function resolvePosting(input: {
         error: `TK ${side} phải là ${bank.ledgerAccount} của tài khoản ngân hàng đã chọn.`
       };
     }
-  } else if (bankAccountId) {
-    return { ok: false, error: 'Chỉ phiếu chuyển khoản mới gắn tài khoản ngân hàng.' };
-  } else {
-    bankAccountId = '';
   }
 
   return {

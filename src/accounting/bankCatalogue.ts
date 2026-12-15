@@ -131,6 +131,41 @@ export function mergeCatalogueAccounts(docs: readonly CatalogueDoc[], entity: Co
   return parseBankAccounts(newest.bankAccounts, entity);
 }
 
+function accountSignature(account: BankAccountRecord): string {
+  return [
+    account.id,
+    account.bank,
+    account.accountNumber.trim(),
+    account.currency,
+    account.ledgerAccount,
+    String(account.openingBalance),
+    account.openingDate,
+    account.entity
+  ].join('|');
+}
+
+/** Chỉ pháp nhân có dòng khác bản đang lưu. Phạm vi ALL không ghi đè các pháp nhân chưa sửa. */
+export function changedCatalogueEntities(
+  edited: readonly BankAccountRecord[],
+  stored: readonly BankAccountRecord[],
+  scope: CompanyEntity | 'ALL'
+): CompanyEntity[] {
+  const entities: CompanyEntity[] = scope === 'ALL' ? ['MIG', 'MVN', 'MSG'] : [scope];
+  return entities.filter((entity) => {
+    const left = edited
+      .filter((row) => row.entity === entity)
+      .map(accountSignature)
+      .sort()
+      .join('\n');
+    const right = stored
+      .filter((row) => row.entity === entity)
+      .map(accountSignature)
+      .sort()
+      .join('\n');
+    return left !== right;
+  });
+}
+
 export function collectBankAccounts(entries: readonly LedgerEntry[], selected: CompanyEntity | 'ALL'): BankAccountRecord[] {
   const entities: CompanyEntity[] = selected === 'ALL' ? ['MIG', 'MVN', 'MSG'] : [selected];
   const accounts: BankAccountRecord[] = [];
@@ -167,10 +202,16 @@ export function freshCatalogueId(entity: CompanyEntity): string {
  * Dùng chứng từ đúng pháp nhân nếu đã có. Không ghi đè id nổi tiếng đang thuộc pháp nhân khác:
  * rules hiện không buộc id khớp entity, nên một phiếu entity MVN có thể chiếm bank-catalogue-MIG.
  */
-export function resolveCatalogueId(entries: readonly CatalogueDoc[], entity: CompanyEntity): string {
+export function resolveCatalogueId(
+  entries: readonly CatalogueDoc[],
+  entity: CompanyEntity,
+  options?: { seesEveryEntity?: boolean }
+): string {
   const owned = catalogueDocuments(entries, entity);
   if (owned[0]?.id) return owned[0].id;
   const preferred = catalogueDocId(entity);
+  // Danh sách theo một pháp nhân không chứa chứng từ entity khác. Id mặc định có thể đã bị chiếm.
+  if (!options?.seesEveryEntity) return freshCatalogueId(entity);
   const taken = entries.some((entry) => entry.id === preferred);
   return taken ? freshCatalogueId(entity) : preferred;
 }
