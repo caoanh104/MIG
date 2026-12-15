@@ -10,12 +10,13 @@ import { buildApprovalRequest } from '../../utils/approvals';
 import { listEntityScope, recordEntityFor } from '../../utils/dutyRoles';
 import { canExportEmployeeHr, canReadEmployeeHrData, canWriteEmployeeHrData } from '../../utils/hrAccess';
 import { employeeStatusClass, employeeStatusLabel } from '../../utils/hrEmployeeProfile';
-import { EmployeeHr, EmployeePrivate, blankHr, blankPrivate, isRecentSelfEdit, isTerminated } from '../../utils/labourBook';
+import { EmployeeHr, EmployeePrivate, blankHr, blankPrivate, isRecentSelfEdit, isTerminated, labourBookOccurrenceCount } from '../../utils/labourBook';
 import { buildLabourBookWorkbook, downloadWorkbook } from '../../utils/labourBookExport';
 import { linkLabourAccount, readHr, readPrivate, saveLabourBookBatch, sideById, watchLabourSides } from '../../utils/labourBookStore';
 import { AccountLinkPanel } from './labour/AccountLinkPanel';
 import { ContractExpiryReport } from './labour/ContractExpiryReport';
 import { LabourBookEditor, type LabourDraft } from './labour/LabourBookEditor';
+import { LabourBookImportPreview } from './labour/LabourBookImportPreview';
 import { PlanStatusStrip } from './SalesProcessPanel';
 import {
   UserCheck,
@@ -50,6 +51,7 @@ export const ProjectHRManager: React.FC<ProjectHRManagerProps> = ({
   const [bookDraft, setBookDraft] = useState<LabourDraft | null>(null);
   const [bookReadOnly, setBookReadOnly] = useState(false);
   const [savingBook, setSavingBook] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
   const [privates, setPrivates] = useState<Record<string, EmployeePrivate>>({});
   const [hrBooks, setHrBooks] = useState<Record<string, EmployeeHr>>({});
   const canReadBook = canReadEmployeeHrData(currentUser);
@@ -187,6 +189,7 @@ export const ProjectHRManager: React.FC<ProjectHRManagerProps> = ({
   const exportLabourBook = async (rows: ERPEmployee[]) => {
     if (!canExportBook) return;
     const exported = includeEnded ? rows : rows.filter((employee) => !isTerminated(hrBooks[employee.id] || null));
+    const lineCount = exported.reduce((sum, employee) => sum + labourBookOccurrenceCount(hrBooks[employee.id] || null), 0);
     try {
       const workbook = await buildLabourBookWorkbook(
         exported.map((employee) => ({
@@ -201,10 +204,10 @@ export const ProjectHRManager: React.FC<ProjectHRManagerProps> = ({
         subsystem: '16_NHAN_SU',
         action: 'HR_EXPORT',
         targetCode: 'SO_LAO_DONG',
-        summary: `Xuất Sổ quản lý lao động, ${exported.length} dòng.`,
+        summary: `Xuất Sổ quản lý lao động, ${lineCount} dòng.`,
         entity: selectedEntity === 'ALL' ? 'MIG' : selectedEntity
       });
-      onShowToast(`Đã xuất ${exported.length} dòng sổ lao động.`, 'success');
+      onShowToast(`Đã xuất ${lineCount} dòng sổ lao động.`, 'success');
     } catch (err) {
       onShowToast(err instanceof Error ? err.message : 'Không xuất được sổ lao động.', 'error');
     }
@@ -438,13 +441,22 @@ export const ProjectHRManager: React.FC<ProjectHRManagerProps> = ({
         </div>
         <div className="flex flex-wrap gap-2">
           {canExportBook && (
-            <button
-              type="button"
-              onClick={() => exportLabourBook(visibleEmployees)}
-              className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold"
-            >
-              Xuất sổ lao động
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() => setImportOpen(true)}
+                className="px-4 py-2 bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 rounded-xl text-xs font-bold"
+              >
+                Nhập từ Excel
+              </button>
+              <button
+                type="button"
+                onClick={() => exportLabourBook(visibleEmployees)}
+                className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold"
+              >
+                Xuất sổ lao động
+              </button>
+            </>
           )}
           {canWriteBook && (
             <button
@@ -629,6 +641,8 @@ export const ProjectHRManager: React.FC<ProjectHRManagerProps> = ({
       </div>
       </div>
       </>}
+
+      <LabourBookImportPreview open={importOpen} onClose={() => setImportOpen(false)} />
 
       {bookDraft && (
         <LabourBookEditor

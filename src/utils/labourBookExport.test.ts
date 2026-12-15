@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import type { ERPEmployee } from '../types/erp';
+import { getCompanyProfile } from '../config/company';
 import { EXPIRY_EXPORT_COLUMNS, assessContract, blankHr, labourBookColumnTitles, summarizeAssessments } from './labourBook';
-import { buildExpiryWorkbook, buildLabourBookWorkbook, workbookToBuffer } from './labourBookExport';
+import { LABOUR_DATA_START_ROW, buildExpiryWorkbook, buildLabourBookWorkbook, workbookToBuffer } from './labourBookExport';
 
 const employee: ERPEmployee = {
   id: 'emp-1',
@@ -26,13 +27,18 @@ const Factory = ExcelJS.Workbook || ExcelJS.default.Workbook;
 const read = new Factory();
 await read.xlsx.load(buffer);
 const sheet = read.worksheets[0];
-assert.equal(sheet.getCell('A1').value, 'SỔ QUẢN LÝ LAO ĐỘNG');
+const mig = getCompanyProfile('MIG');
+assert.equal(sheet.getCell('A1').value, mig.upperName);
+assert.equal(sheet.getCell('A2').value, `Mã số thuế: ${mig.taxId}`);
+assert.equal(sheet.getCell('A3').value, `Địa chỉ: ${mig.address}`);
+assert.equal(sheet.getCell('A4').value, 'SỔ QUẢN LÝ LAO ĐỘNG');
 const titles = labourBookColumnTitles();
 titles.forEach((title, index) => {
-  assert.equal(sheet.getRow(3).getCell(index + 1).value, title);
+  assert.equal(sheet.getRow(6).getCell(index + 1).value, title);
 });
-assert.equal(sheet.getRow(4).getCell(1).value, 1);
-assert.equal(sheet.getRow(4).getCell(2).value, 'Nguyễn Văn An');
+assert.equal(sheet.getRow(5).getCell(1).value, 'STT');
+assert.equal(sheet.getRow(LABOUR_DATA_START_ROW).getCell(1).value, 1);
+assert.equal(sheet.getRow(LABOUR_DATA_START_ROW).getCell(2).value, 'Nguyễn Văn An');
 
 const repeated = await buildLabourBookWorkbook([{
   employee,
@@ -50,9 +56,9 @@ const repeatedBuffer = await workbookToBuffer(repeated);
 const repeatedBook = new Factory();
 await repeatedBook.xlsx.load(repeatedBuffer);
 const repeatedSheet = repeatedBook.worksheets[0];
-assert.equal(repeatedSheet.getRow(4).getCell(1).value, 1);
-assert.equal(repeatedSheet.getRow(5).getCell(1).value, 2);
-assert.equal(repeatedSheet.getRow(5).getCell(2).value, 'Nguyễn Văn An');
+assert.equal(repeatedSheet.getRow(LABOUR_DATA_START_ROW).getCell(1).value, 1);
+assert.equal(repeatedSheet.getRow(LABOUR_DATA_START_ROW + 1).getCell(1).value, 2);
+assert.equal(repeatedSheet.getRow(LABOUR_DATA_START_ROW + 1).getCell(2).value, 'Nguyễn Văn An');
 
 const row = assessContract(employee, blankHr(employee, 'hr'), '2026-12-11');
 const expiry = await buildExpiryWorkbook([row], summarizeAssessments([row]), 'Pháp nhân: MIG', '2026-12-11');

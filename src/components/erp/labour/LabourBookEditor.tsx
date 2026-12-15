@@ -7,7 +7,11 @@ import {
   EmployeePrivate,
   GENDERS,
   LABOUR_BOOK_DEFAULTS,
+  PART_TIME_CONTRACT,
+  isPartTimeContract,
   labourDepartments,
+  partTimeMonths,
+  partTimeType,
   suggestContractExpiry,
   LabourAnnex,
   LabourRaise,
@@ -306,16 +310,46 @@ function TypedContract({
   disabled: boolean;
   onChange: (value: EmployeeHr['contract1']) => void;
 }) {
+  const selectedType = isPartTimeContract(value.type) ? PART_TIME_CONTRACT : value.type;
+  const months = partTimeMonths(value.type);
   return (
     <div className="rounded-xl border border-slate-200 p-3">
       <h5 className="mb-2 text-xs font-bold text-slate-800">{title}</h5>
       <div className="grid gap-3 md:grid-cols-4">
         <Field label="Loại HĐLĐ">
-          <select disabled={disabled} className={INPUT} value={value.type} onChange={(e) => onChange(withSuggestedExpiry(value, { type: e.target.value }))}>
+          <select
+            disabled={disabled}
+            className={INPUT}
+            value={selectedType}
+            onChange={(e) => {
+              const next = e.target.value === PART_TIME_CONTRACT ? partTimeType(months || 36) : e.target.value;
+              onChange(withSuggestedExpiry(value, { type: next }));
+            }}
+          >
             <option value="">Chưa chọn</option>
+            {value.type && !isPartTimeContract(value.type) && !LABOUR_BOOK_DEFAULTS.contractTypes.includes(value.type as (typeof LABOUR_BOOK_DEFAULTS.contractTypes)[number]) && (
+              <option value={value.type}>{value.type}</option>
+            )}
             {LABOUR_BOOK_DEFAULTS.contractTypes.map((type) => <option key={type} value={type}>{type}</option>)}
           </select>
         </Field>
+        {isPartTimeContract(value.type) && (
+          <Field label="Thời hạn (tháng)">
+            <input
+              disabled={disabled}
+              type="number"
+              min={1}
+              max={60}
+              className={INPUT}
+              value={months ?? 36}
+              onChange={(e) => {
+                const next = Number(e.target.value);
+                if (!Number.isInteger(next) || next < 1 || next > 60) return;
+                onChange(withSuggestedExpiry(value, { type: partTimeType(next) }));
+              }}
+            />
+          </Field>
+        )}
         <Field label="Số HĐLĐ">
           <input disabled={disabled} className={INPUT} value={value.no} maxLength={64} onChange={(e) => onChange({ ...value, no: e.target.value })} />
         </Field>

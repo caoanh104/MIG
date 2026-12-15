@@ -3,6 +3,9 @@ import { readFileSync } from 'node:fs';
 import type { ERPEmployee } from '../types/erp';
 import {
   LABOUR_BOOK_DEFAULTS,
+  PART_TIME_CONTRACT,
+  acceptedContractType,
+  partTimeType,
   planSureLinks,
   LABOUR_COLUMNS,
   assessContract,
@@ -28,14 +31,15 @@ import {
   selfEditChanges,
   sortByNearestExpiry,
   splitEmails,
+  sameLabourDepartment,
   suggestAccountLink,
   summarizeAssessments,
   vietnamToday
 } from './labourBook';
 
 const column = (key: string) => LABOUR_COLUMNS.findIndex((item) => item.key === key);
-assert.equal(LABOUR_COLUMNS.length, 49);
-assert.equal(labourBookColumnTitles().length, 49);
+assert.equal(LABOUR_COLUMNS.length, 47);
+assert.equal(labourBookColumnTitles().length, 47);
 assert.equal(labourBookColumnTitles()[0], 'STT');
 assert.equal(labourBookColumnTitles()[1], 'Họ và Tên');
 assert.equal(labourBookColumnTitles()[column('baseSalary')], 'Mức lương chính');
@@ -43,12 +47,20 @@ assert.equal(labourBookColumnTitles()[column('insuranceSalary')], LABOUR_BOOK_DE
 assert.equal(labourBookColumnTitles()[column('insuranceStartMonth')], LABOUR_BOOK_DEFAULTS.insuranceStartColumn);
 assert.equal(labourBookColumnTitles()[column('terminationReason')], 'Lý Do');
 assert.equal(labourBookColumnTitles()[column('contract3Type')], 'Loại HĐLĐ');
-assert.ok(new Set(labourBookColumnTitles()).size < 49);
+assert.ok(new Set(labourBookColumnTitles()).size < 47);
+assert.equal(LABOUR_COLUMNS.some((column) => column.key === 'email' || column.key === 'permanentAddress'), false);
+assert.equal(LABOUR_COLUMNS.find((column) => column.key === 'serviceNo')?.group, 'Hợp đồng dịch vụ');
 assert.equal(addMonths('2024-01-15', 12), '2025-01-15');
 assert.equal(addMonths('2024-01-31', 1), '2024-02-29');
 assert.equal(addMonths('2025-01-31', 1), '2025-02-28');
 assert.equal(suggestContractExpiry('Hợp đồng xác định thời hạn 24 tháng', '2024-03-01'), '2026-03-01');
 assert.equal(suggestContractExpiry(LABOUR_BOOK_DEFAULTS.indefiniteContractType, '2024-03-01'), '');
+assert.equal(suggestContractExpiry(partTimeType(36), '2024-01-15'), '2027-01-15');
+assert.equal(acceptedContractType(partTimeType(36)), true);
+assert.equal(acceptedContractType(PART_TIME_CONTRACT), false);
+assert.equal(acceptedContractType('Xác định thời hạn'), true);
+assert.equal(sameLabourDepartment('Ban Tổng Giám đốc', 'Ban Giám đốc'), true);
+assert.equal(sameLabourDepartment('Tài chính – Kế toán', 'Tài chính - Kế toán'), true);
 assert.equal(labourDepartments('MIG').includes('Ban Giám đốc'), true);
 assert.equal(labourDepartments('MIG').some((name) => name.startsWith('Phó Tổng')), false);
 assert.equal(labourDepartments('MIG').includes('Văn phòng – Nhân sự'), true);
@@ -226,7 +238,7 @@ const multi = hrOf({
 assert.equal(labourBookOccurrenceCount(multi), 3);
 const cells = labourBookCells(1, employee({ qualification: 'Kỹ sư điện' }), coercePrivate(employee(), { cccdNo: '012345678901' }, ''), multi, 0);
 const last = labourBookCells(3, employee(), null, multi, 2);
-assert.equal(cells.length, 49);
+assert.equal(cells.length, 47);
 assert.equal(cells[0], 1);
 assert.equal(cells[column('cccdNo')], '012345678901');
 assert.equal(cells[column('annexNo')], 'PL-1');

@@ -7,6 +7,7 @@ import {
   assessContract,
   isIndefiniteContract,
   labourDepartments,
+  sameLabourDepartment,
   formatVnDate,
   inCalendarMonth,
   matchesExpiryStatus,
@@ -50,7 +51,7 @@ export const ContractExpiryReport: React.FC<{
   ])).sort((a, b) => a.localeCompare(b, 'vi'));
   const scoped = assessed.filter((row) => {
     if (entity !== 'ALL' && row.entity !== entity) return false;
-    if (department !== 'ALL' && row.department !== department) return false;
+    if (department !== 'ALL' && !sameLabourDepartment(row.department, department)) return false;
     if (kind === 'PROBATION' && row.contractKind !== 'Thử việc') return false;
     if (kind === 'SERVICE' && row.contractKind !== 'Hợp đồng dịch vụ') return false;
     if (kind === 'FIXED' && !row.contractKind.startsWith('Hợp đồng xác định thời hạn') && row.contractKind !== 'Xác định thời hạn') return false;

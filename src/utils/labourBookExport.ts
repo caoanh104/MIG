@@ -1,3 +1,4 @@
+import { getCompanyProfile } from '../config/company';
 import type { ERPEmployee } from '../types/erp';
 import {
   ContractAssessment,
@@ -52,6 +53,10 @@ function paintBody(cell: import('exceljs').Cell, value: LabourCell) {
   };
 }
 
+const GROUP_ROW = 5;
+const TITLE_ROW = 6;
+export const LABOUR_DATA_START_ROW = 7;
+
 function writeGroupRow(sheet: Worksheet) {
   let column = 1;
   while (column <= LABOUR_COLUMNS.length) {
@@ -60,41 +65,69 @@ function writeGroupRow(sheet: Worksheet) {
     if (group) {
       while (end < LABOUR_COLUMNS.length && LABOUR_COLUMNS[end].group === group) end += 1;
     }
-    if (end > column) sheet.mergeCells(2, column, 2, end);
-    paintHeader(sheet.getCell(2, column), group || LABOUR_COLUMNS[column - 1].title);
+    if (end > column) sheet.mergeCells(GROUP_ROW, column, GROUP_ROW, end);
+    paintHeader(sheet.getCell(GROUP_ROW, column), group || LABOUR_COLUMNS[column - 1].title);
     column = end + 1;
   }
 }
 
-export async function buildLabourBookWorkbook(
-  rows: Array<{ employee: ERPEmployee; priv: EmployeePrivate | null; hr: EmployeeHr | null }>
-): Promise<Workbook> {
-  const book = await workbook();
-  const sheet = book.addWorksheet('So quan ly lao dong', {
-    views: [{ state: 'frozen', ySplit: 3 }]
+function writeLegalHeader(sheet: Worksheet, entity: 'MIG' | 'MVN' | 'MSG') {
+  const profile = getCompanyProfile(entity);
+  const lines = [
+    profile.upperName,
+    `Mã số thuế: ${profile.taxId}`,
+    `Địa chỉ: ${profile.address}`,
+    'SỔ QUẢN LÝ LAO ĐỘNG'
+  ];
+  lines.forEach((text, index) => {
+    const row = index + 1;
+    sheet.mergeCells(row, 1, row, LABOUR_COLUMNS.length);
+    const cell = sheet.getCell(row, 1);
+    cell.value = text;
+    cell.alignment = { horizontal: 'center', vertical: 'middle' };
+    cell.font = index === 3
+      ? { bold: true, color: { argb: TITLE_RED }, size: 16, name: 'Calibri' }
+      : { bold: index === 0, size: index === 0 ? 14 : 11, name: 'Calibri' };
   });
-  sheet.mergeCells(1, 1, 1, LABOUR_COLUMNS.length);
-  const title = sheet.getCell(1, 1);
-  title.value = 'SỔ QUẢN LÝ LAO ĐỘNG';
-  title.font = { bold: true, color: { argb: TITLE_RED }, size: 16, name: 'Calibri' };
-  title.alignment = { horizontal: 'center', vertical: 'middle' };
-  sheet.getRow(1).height = 28;
+  sheet.getRow(4).height = 28;
+}
+
+function writeLabourSheet(
+  book: Workbook,
+  name: string,
+  entity: 'MIG' | 'MVN' | 'MSG',
+  rows: Array<{ employee: ERPEmployee; priv: EmployeePrivate | null; hr: EmployeeHr | null }>
+) {
+  const sheet = book.addWorksheet(name, { views: [{ state: 'frozen', ySplit: TITLE_ROW }] });
+  writeLegalHeader(sheet, entity);
   writeGroupRow(sheet);
   LABOUR_COLUMNS.forEach((column, index) => {
-    paintHeader(sheet.getCell(3, index + 1), column.title);
+    paintHeader(sheet.getCell(TITLE_ROW, index + 1), column.title);
     sheet.getColumn(index + 1).width = column.width;
   });
-  sheet.getRow(2).height = 22;
-  sheet.getRow(3).height = 30;
-  sheet.autoFilter = { from: { row: 3, column: 1 }, to: { row: 3, column: LABOUR_COLUMNS.length } };
+  sheet.getRow(GROUP_ROW).height = 22;
+  sheet.getRow(TITLE_ROW).height = 30;
+  sheet.autoFilter = { from: { row: TITLE_ROW, column: 1 }, to: { row: TITLE_ROW, column: LABOUR_COLUMNS.length } };
   let line = 0;
   rows.forEach((row) => {
     const count = labourBookOccurrenceCount(row.hr);
     for (let occurrence = 0; occurrence < count; occurrence += 1) {
       line += 1;
       const values = labourBookCells(line, row.employee, row.priv, row.hr, occurrence);
-      values.forEach((value, column) => paintBody(sheet.getCell(line + 3, column + 1), value));
+      values.forEach((value, column) => paintBody(sheet.getCell(line + LABOUR_DATA_START_ROW - 1, column + 1), value));
     }
+  });
+}
+
+export async function buildLabourBookWorkbook(
+  rows: Array<{ employee: ERPEmployee; priv: EmployeePrivate | null; hr: EmployeeHr | null }>
+): Promise<Workbook> {
+  const book = await workbook();
+  const entities = (['MIG', 'MVN', 'MSG'] as const).filter((entity) => rows.some((row) => row.employee.entity === entity));
+  const sheets = entities.length > 0 ? entities : (['MIG'] as const);
+  sheets.forEach((entity) => {
+    const scoped = rows.filter((row) => row.employee.entity === entity);
+    writeLabourSheet(book, sheets.length === 1 ? 'So quan ly lao dong' : entity, entity, scoped);
   });
   return book;
 }

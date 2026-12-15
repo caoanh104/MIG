@@ -16,7 +16,8 @@ export const LABOUR_BOOK_DEFAULTS = {
     'Hợp đồng xác định thời hạn 12 tháng',
     'Hợp đồng xác định thời hạn 24 tháng',
     'Hợp đồng xác định thời hạn 36 tháng',
-    'Hợp đồng không xác định thời hạn'
+    'Hợp đồng không xác định thời hạn',
+    'Hợp đồng bán thời gian (part-time)'
   ] as const,
   indefiniteContractType: 'Hợp đồng không xác định thời hạn',
   /** Lần 3 có cột riêng như lần 1 và lần 2, không ghi vào phụ lục. */
@@ -106,7 +107,7 @@ export interface LabourColumn {
 
 const D = LABOUR_BOOK_DEFAULTS;
 
-/** 45 cột sổ quản lý lao động, đúng thứ tự mẫu. Nguồn duy nhất cho form, Excel và test. */
+/** Cột sổ đúng file Excel của Phòng Nhân sự, cộng cột hợp đồng lần 3. Email và nơi thường trú chỉ ở form. */
 export const LABOUR_COLUMNS: LabourColumn[] = [
   { key: 'stt', title: 'STT', group: '', width: 6 },
   { key: 'fullName', title: 'Họ và Tên', group: '', width: 26 },
@@ -114,8 +115,6 @@ export const LABOUR_COLUMNS: LabourColumn[] = [
   { key: 'dateOfBirth', title: 'Ngày tháng năm sinh', group: '', width: 18 },
   { key: 'nationality', title: 'Quốc Tịch', group: '', width: 14 },
   { key: 'phone', title: 'Số điện thoại', group: '', width: 16 },
-  { key: 'email', title: 'Email', group: '', width: 28 },
-  { key: 'permanentAddress', title: 'Nơi thường trú', group: '', width: 32 },
   { key: 'currentAddress', title: 'Chỗ ở hiện nay', group: '', width: 32 },
   { key: 'cccdNo', title: 'Số', group: 'Căn Cước Công Dân', width: 16 },
   { key: 'cccdIssueDate', title: 'Ngày Cấp', group: 'Căn Cước Công Dân', width: 14 },
@@ -127,9 +126,9 @@ export const LABOUR_COLUMNS: LabourColumn[] = [
   { key: 'skillLevel', title: 'Bậc trình độ kỹ năng nghề', group: '', width: 22 },
   { key: 'position', title: 'Chức danh', group: '', width: 22 },
   { key: 'department', title: 'Bộ phận', group: '', width: 22 },
-  { key: 'serviceNo', title: 'Số HĐDV', group: 'HĐ dịch vụ', width: 16 },
-  { key: 'serviceSign', title: 'Ngày Ký HĐ', group: 'HĐ dịch vụ', width: 14 },
-  { key: 'serviceExpiry', title: 'Ngày hết hạn HĐ', group: 'HĐ dịch vụ', width: 16 },
+  { key: 'serviceNo', title: 'Số HĐDV', group: 'Hợp đồng dịch vụ', width: 16 },
+  { key: 'serviceSign', title: 'Ngày Ký HĐ', group: 'Hợp đồng dịch vụ', width: 14 },
+  { key: 'serviceExpiry', title: 'Ngày hết hạn HĐ', group: 'Hợp đồng dịch vụ', width: 16 },
   { key: 'probationNo', title: 'Số HĐTV', group: 'Thử Việc', width: 16 },
   { key: 'probationSign', title: 'Ngày Ký HĐ', group: 'Thử Việc', width: 14 },
   { key: 'probationExpiry', title: 'Ngày hết hạn HĐ', group: 'Thử Việc', width: 16 },
@@ -176,12 +175,59 @@ export function labourDepartments(entity: 'MIG' | 'MVN' | 'MSG' | 'ALL' = 'ALL')
   return [...new Set(names)];
 }
 
+const BOARD_DEPARTMENTS = new Set(['ban giám đốc', 'ban tổng giám đốc', 'ban tổng giám đốc & hội đồng cố vấn']);
+
+/** "Ban Giám đốc" trên báo cáo cũng khớp tên cũ "Ban Tổng Giám đốc". */
+function foldDepartment(value: string): string {
+  return value.trim().toLowerCase().replace(/[-–—]/g, '-').replace(/\s+/g, ' ');
+}
+
+export function sameLabourDepartment(stored: string, selected: string): boolean {
+  if (stored === selected) return true;
+  const left = foldDepartment(stored);
+  const right = foldDepartment(selected);
+  if (left === right) return true;
+  return BOARD_DEPARTMENTS.has(left) && BOARD_DEPARTMENTS.has(right);
+}
+
+const LEGACY_CONTRACT_TYPES = ['Xác định thời hạn', 'Không xác định thời hạn'] as const;
+
 export function isIndefiniteContract(type: string): boolean {
   const value = type.trim();
   return value === D.indefiniteContractType || value === 'Không xác định thời hạn';
 }
 
+export const PART_TIME_CONTRACT = 'Hợp đồng bán thời gian (part-time)';
+
+export function partTimeType(months: number): string {
+  return `${PART_TIME_CONTRACT} ${months} tháng`;
+}
+
+export function partTimeMonths(type: string): number | null {
+  const match = type.trim().match(/^Hợp đồng bán thời gian \(part-time\) (\d+) tháng$/);
+  return match ? Number(match[1]) : null;
+}
+
+export function isPartTimeContract(type: string): boolean {
+  return type.trim() === PART_TIME_CONTRACT || partTimeMonths(type) !== null;
+}
+
+export function acceptedContractType(type: string): boolean {
+  const value = type.trim();
+  if (!value) return true;
+  if (isPartTimeContract(value)) {
+    const months = partTimeMonths(value);
+    return months !== null && months >= 1 && months <= 60;
+  }
+  return (
+    D.contractTypes.includes(value as (typeof D.contractTypes)[number]) ||
+    LEGACY_CONTRACT_TYPES.includes(value as (typeof LEGACY_CONTRACT_TYPES)[number])
+  );
+}
+
 export function contractTermMonths(type: string): number | null {
+  const partTime = partTimeMonths(type);
+  if (partTime) return partTime;
   if (type === 'Hợp đồng xác định thời hạn 12 tháng') return 12;
   if (type === 'Hợp đồng xác định thời hạn 24 tháng') return 24;
   if (type === 'Hợp đồng xác định thời hạn 36 tháng') return 36;
@@ -476,24 +522,24 @@ function slotIssues(label: string, slotValue: ContractSlot): string[] {
 
 export function hrFieldIssues(hr: EmployeeHr): string[] {
   const issues = [
-    ...slotIssues('Hợp đồng dịch vụ', hr.serviceContract),
-    ...slotIssues('Thử việc', hr.probation),
-    ...slotIssues('Hợp đồng lần đầu', hr.contract1),
-    ...slotIssues('Hợp đồng lần 2', hr.contract2),
-    ...slotIssues('Hợp đồng lần 3', hr.contract3)
+    ...slotIssues('Hợp đồng dịch vụ', hr.serviceContract || emptySlot()),
+    ...slotIssues('Thử việc', hr.probation || emptySlot()),
+    ...slotIssues('Hợp đồng lần đầu', hr.contract1 || emptyContract()),
+    ...slotIssues('Hợp đồng lần 2', hr.contract2 || emptyContract()),
+    ...slotIssues('Hợp đồng lần 3', hr.contract3 || emptyContract())
   ];
   for (const typed of [hr.contract1, hr.contract2, hr.contract3]) {
-    if (typed.type && !D.contractTypes.includes(typed.type as (typeof D.contractTypes)[number])) {
+    if (typed?.type && !acceptedContractType(typed.type)) {
       issues.push('Loại hợp đồng phải chọn trong danh sách Phòng Nhân sự đã chốt.');
     }
   }
-  if (hr.annexes.length > 30) issues.push('Phụ lục tối đa 30 dòng.');
-  if (hr.raises.length > 30) issues.push('Nâng lương tối đa 30 dòng.');
-  hr.annexes.forEach((annex, index) => {
+  if ((hr.annexes || []).length > 30) issues.push('Phụ lục tối đa 30 dòng.');
+  if ((hr.raises || []).length > 30) issues.push('Nâng lương tối đa 30 dòng.');
+  (hr.annexes || []).forEach((annex, index) => {
     if (annex.signDate && !isYmd(annex.signDate)) issues.push(`Phụ lục dòng ${index + 1}: ngày ký không hợp lệ.`);
     if (annex.content.length > 1000) issues.push(`Phụ lục dòng ${index + 1}: nội dung tối đa 1000 ký tự.`);
   });
-  hr.raises.forEach((raise, index) => {
+  (hr.raises || []).forEach((raise, index) => {
     if (raise.amount < 0) issues.push(`Nâng lương dòng ${index + 1}: số tiền không được âm.`);
     if (raise.decision.length > 200) issues.push(`Nâng lương dòng ${index + 1}: quyết định tối đa 200 ký tự.`);
   });
@@ -560,16 +606,18 @@ export function selfEditChanges(
 
 type SlotKey = 'contract3' | 'contract2' | 'contract1' | 'probation' | 'serviceContract';
 
-function filledSlot(slotValue: ContractSlot | LabourContract): boolean {
+function filledSlot(slotValue: ContractSlot | LabourContract | undefined): boolean {
+  if (!slotValue) return false;
   const type = 'type' in slotValue ? slotValue.type : '';
-  return Boolean(slotValue.no.trim() || slotValue.signDate.trim() || slotValue.expiryDate.trim() || type.trim());
+  return Boolean((slotValue.no || '').trim() || (slotValue.signDate || '').trim() || (slotValue.expiryDate || '').trim() || (type || '').trim());
 }
 
 export function currentContract(hr: EmployeeHr | null): { key: SlotKey; slot: ContractSlot | LabourContract } | null {
   if (!hr) return null;
   const order: SlotKey[] = ['contract3', 'contract2', 'contract1', 'probation', 'serviceContract'];
   for (const key of order) {
-    if (filledSlot(hr[key])) return { key, slot: hr[key] };
+    const slot = hr[key];
+    if (filledSlot(slot)) return { key, slot };
   }
   return null;
 }
@@ -628,7 +676,7 @@ export function assessContract(
     within60: false,
     activeContract: false
   };
-  if (hr && isYmd(hr.termination.date) && hr.termination.date <= today) {
+  if (hr?.termination?.date && isYmd(hr.termination.date) && hr.termination.date <= today) {
     return { ...base, state: 'TERMINATED', statusLabel: 'Đã chấm dứt' };
   }
   const current = currentContract(hr);
@@ -728,7 +776,7 @@ export function sortByNearestExpiry(rows: ContractAssessment[]): ContractAssessm
 }
 
 export function isTerminated(hr: EmployeeHr | null, today = vietnamToday()): boolean {
-  return !!hr && isYmd(hr.termination.date) && hr.termination.date <= today;
+  return !!hr?.termination?.date && isYmd(hr.termination.date) && hr.termination.date <= today;
 }
 
 export function isRecentSelfEdit(
@@ -756,12 +804,12 @@ export function latestRaise(rows: LabourRaise[]): LabourRaise | null {
   return filled.length ? filled[filled.length - 1] : null;
 }
 
-function filledAnnexes(rows: LabourAnnex[]): LabourAnnex[] {
-  return rows.filter((row) => row.no.trim() || row.signDate.trim() || row.content.trim());
+function filledAnnexes(rows: LabourAnnex[] | undefined): LabourAnnex[] {
+  return (rows || []).filter((row) => row.no.trim() || row.signDate.trim() || row.content.trim());
 }
 
-function filledRaises(rows: LabourRaise[]): LabourRaise[] {
-  return rows.filter((row) => row.amount > 0 || row.decision.trim());
+function filledRaises(rows: LabourRaise[] | undefined): LabourRaise[] {
+  return (rows || []).filter((row) => row.amount > 0 || row.decision.trim());
 }
 
 /** Mỗi phụ lục và mỗi lần nâng lương là một dòng. Không có dòng nào thì vẫn một dòng người. */
@@ -781,6 +829,12 @@ export function labourBookCells(
 ): LabourCell[] {
   const personal = priv || blankPrivate(employee, '');
   const book = hr || blankHr(employee, '');
+  const service = book.serviceContract || emptySlot();
+  const probation = book.probation || emptySlot();
+  const contract1 = book.contract1 || emptyContract();
+  const contract2 = book.contract2 || emptyContract();
+  const contract3 = book.contract3 || emptyContract();
+  const termination = book.termination || { date: '', reason: '' };
   const annex = filledAnnexes(book.annexes)[occurrence];
   const raise = filledRaises(book.raises)[occurrence];
   const date = (value: string) => excelDate(value);
@@ -791,8 +845,6 @@ export function labourBookCells(
     date(personal.dateOfBirth),
     employee.nationality || '',
     employee.phone || '',
-    employee.email || '',
-    personal.permanentAddress,
     personal.currentAddress,
     personal.cccdNo,
     date(personal.cccdIssueDate),
@@ -804,24 +856,24 @@ export function labourBookCells(
     employee.skillLevel || '',
     employee.position,
     employee.department,
-    book.serviceContract.no,
-    date(book.serviceContract.signDate),
-    date(book.serviceContract.expiryDate),
-    book.probation.no,
-    date(book.probation.signDate),
-    date(book.probation.expiryDate),
-    book.contract1.type,
-    book.contract1.no,
-    date(book.contract1.signDate),
-    date(book.contract1.expiryDate),
-    book.contract2.type,
-    book.contract2.no,
-    date(book.contract2.signDate),
-    date(book.contract2.expiryDate),
-    book.contract3.type,
-    book.contract3.no,
-    date(book.contract3.signDate),
-    date(book.contract3.expiryDate),
+    service.no,
+    date(service.signDate),
+    date(service.expiryDate),
+    probation.no,
+    date(probation.signDate),
+    date(probation.expiryDate),
+    contract1.type,
+    contract1.no,
+    date(contract1.signDate),
+    date(contract1.expiryDate),
+    contract2.type,
+    contract2.no,
+    date(contract2.signDate),
+    date(contract2.expiryDate),
+    contract3.type,
+    contract3.no,
+    date(contract3.signDate),
+    date(contract3.expiryDate),
     annex?.no || '',
     annex ? date(annex.signDate) : null,
     annex?.content || '',
@@ -832,8 +884,8 @@ export function labourBookCells(
     book.insuranceStartMonth,
     raise ? raise.amount : null,
     raise?.decision || '',
-    date(book.termination.date),
-    book.termination.reason
+    date(termination.date),
+    termination.reason || ''
   ];
 }
 

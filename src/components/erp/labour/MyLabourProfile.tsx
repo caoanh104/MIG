@@ -200,10 +200,11 @@ function Readonly({ label, value }: { label: string; value: string }) {
 function ContractView({ hr, empty }: { hr: EmployeeHr; empty: boolean }) {
   if (empty) return <p className="text-slate-500">Phòng Nhân sự chưa nhập hợp đồng, lương và bảo hiểm.</p>;
   const lines = [
-    ['HĐ dịch vụ', hr.serviceContract.no, hr.serviceContract.expiryDate],
+    ['Hợp đồng dịch vụ', hr.serviceContract.no, hr.serviceContract.expiryDate],
     ['Thử việc', hr.probation.no, hr.probation.expiryDate],
     ['HĐLĐ lần đầu', `${hr.contract1.type} ${hr.contract1.no}`.trim(), hr.contract1.expiryDate],
-    ['HĐLĐ lần 2', `${hr.contract2.type} ${hr.contract2.no}`.trim(), hr.contract2.expiryDate]
+    ['HĐLĐ lần 2', `${hr.contract2.type} ${hr.contract2.no}`.trim(), hr.contract2.expiryDate],
+    ['HĐLĐ lần 3', `${hr.contract3?.type || ''} ${hr.contract3?.no || ''}`.trim(), hr.contract3?.expiryDate || '']
   ];
   return (
     <div className="space-y-2 rounded-xl border border-slate-200 p-3">
