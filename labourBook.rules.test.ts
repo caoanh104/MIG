@@ -101,7 +101,9 @@ function pay(id: string, entity = 'MIG', profileId = '', actor = 'hr-mig') {
     insuranceSalary: 12000000,
     insuranceFee: 1000000,
     raises: [{ amount: 500000, decision: 'QD-1' }],
-    issued: true,
+    issued: false,
+    issuedAt: '',
+    issuedBy: '',
     updatedAt: '2026-12-11T00:00:00.000Z',
     updatedByUid: actor
   };
@@ -211,8 +213,38 @@ async function main() {
   await expectAllow('board reads salary in its entity', getDoc(doc(boardDb, 'erp_employee_pay', 'emp-mig')));
   await expectDeny('board cannot read salary of another entity', getDoc(doc(boardDb, 'erp_employee_pay', 'emp-mvn')));
   await expectDeny('sales cannot read salary', getDoc(doc(salesDb, 'erp_employee_pay', 'emp-mig')));
+  await expectDeny('employee cannot read a draft salary', getDoc(doc(selfDb, 'erp_employee_pay', 'emp-mig')));
+  await expectAllow(
+    'HR publishes salary',
+    updateDoc(doc(hrDb, 'erp_employee_pay', 'emp-mig'), {
+      issued: true,
+      issuedAt: '2026-12-15T00:00:00.000Z',
+      issuedBy: 'hr-mig',
+      updatedAt: '2026-12-15T00:00:00.000Z',
+      updatedByUid: 'hr-mig'
+    })
+  );
   await expectAllow('employee reads own issued salary', getDoc(doc(selfDb, 'erp_employee_pay', 'emp-mig')));
   await expectDeny('employee cannot read a coworker salary', getDoc(doc(selfDb, 'erp_employee_pay', 'emp-mvn')));
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), 'erp_employee_pay', 'emp-blank'), {
+      ...pay('emp-blank', 'MIG', '', 'hr-mig'),
+      issued: true,
+      issuedAt: '2026-12-15T00:00:00.000Z',
+      issuedBy: 'hr-mig'
+    });
+    await setDoc(doc(ctx.firestore(), 'erp_employees', 'emp-legacy'), {
+      id: 'emp-legacy',
+      code: 'emp-legacy',
+      fullName: 'Nguyen Van An',
+      baseSalary: 0
+    });
+  });
+  await expectDeny('employee cannot read issued salary with an empty profile link', getDoc(doc(selfDb, 'erp_employee_pay', 'emp-blank')));
+  await expectAllow(
+    'HR can edit a legacy employee that has no entity',
+    updateDoc(doc(hrDb, 'erp_employees', 'emp-legacy'), { fullName: 'Nguyen Van An', baseSalary: 0, phone: '0901000088' })
+  );
   await expectDeny('salary cannot be stored on the contract record', updateDoc(doc(hrDb, 'erp_employee_hr', 'emp-mig'), { baseSalary: 1, updatedByUid: 'hr-mig' }));
   await expectAllow('HR writes a salary record', setDoc(doc(hrDb, 'erp_employee_pay', 'emp-new'), pay('emp-new', 'MIG', '', 'hr-mig')));
   await expectDeny('finance cannot delete private', deleteDoc(doc(financeDb, 'erp_employee_private', 'emp-mig')));
@@ -524,6 +556,29 @@ async function main() {
     getDocs(query(collection(mailWorker, 'erp_employees'), where('profileId', '==', 'worker-mail'), limit(2)))
   );
   await expectAllow('email-linked employee reads own private record', getDoc(doc(mailWorker, 'erp_employee_private', 'emp-mail')));
+  const mailBatch = writeBatch(mailWorker);
+  mailBatch.update(doc(mailWorker, 'erp_employees', 'emp-mail'), {
+    phone: '0901000077',
+    updatedAt: '2026-12-15T02:00:00.000Z',
+    selfLogId: 'ecl-mail-1'
+  });
+  mailBatch.update(doc(mailWorker, 'erp_employee_private', 'emp-mail'), {
+    currentAddress: 'Da Nang',
+    updatedAt: '2026-12-15T02:00:00.000Z',
+    updatedByUid: 'auth-worker-mail',
+    selfLogId: 'ecl-mail-1'
+  });
+  mailBatch.set(doc(mailWorker, 'erp_employee_change_logs', 'ecl-mail-1'), {
+    id: 'ecl-mail-1',
+    employeeId: 'emp-mail',
+    profileId: 'worker-mail',
+    entity: 'MIG',
+    actorUid: 'auth-worker-mail',
+    actorName: 'Worker',
+    changes: [{ field: 'phone', label: 'Số điện thoại', oldValue: '', newValue: '0901000077' }],
+    createdAt: serverTimestamp()
+  });
+  await expectAllow('email-linked employee saves their own profile', mailBatch.commit());
   await expectAllow(
     'employee lists only the linked profile',
     getDocs(query(collection(selfDb, 'erp_employees'), where('profileId', '==', 'worker-1'), limit(5)))

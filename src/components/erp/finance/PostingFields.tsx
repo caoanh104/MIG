@@ -2,7 +2,7 @@ import React from 'react';
 import { bankAccountLabel } from '../../../accounting/bankCatalogue';
 import { chartLabel } from '../../../accounting/chartOfAccounts';
 import { defaultAccounts, vndEquivalent } from '../../../accounting/posting';
-import type { BankAccountRecord, LedgerCurrency, PayMethod, PostingDraft, VoucherKind } from '../../../accounting/types';
+import type { BankAccountRecord, ChartAccount, LedgerCurrency, PayMethod, PostingDraft, VoucherKind } from '../../../accounting/types';
 import { Modal } from '../../common/Modal';
 import { AccountSelect } from './AccountSelect';
 
@@ -18,6 +18,8 @@ interface PostingFieldsProps {
   amountLocked: boolean;
   /** Khi số VNĐ đã khóa nhưng phiếu thu chưa có dòng sổ, vẫn cho nhập lại USD. */
   currencyLocked?: boolean;
+  /** Hệ thống tài khoản hiệu lực của pháp nhân trên phiếu. */
+  accounts?: readonly ChartAccount[];
 }
 
 export const PostingFields: React.FC<PostingFieldsProps> = ({
@@ -30,7 +32,8 @@ export const PostingFields: React.FC<PostingFieldsProps> = ({
   vndAmount,
   onVndAmount,
   amountLocked,
-  currencyLocked = false
+  currencyLocked = false,
+  accounts
 }) => {
   const lockCurrency = amountLocked && currencyLocked;
   const currencyBanks = banks.filter((account) => account.currency === draft.currency);
@@ -197,17 +200,19 @@ export const PostingFields: React.FC<PostingFieldsProps> = ({
           id={`${voucherKind}-debit`}
           label="TK Nợ"
           value={draft.debitAccount}
+          accounts={accounts}
           onChange={(debitAccount) => onChange({ debitAccount, manualAccounts: true })}
         />
         <AccountSelect
           id={`${voucherKind}-credit`}
           label="TK Có"
           value={draft.creditAccount}
+          accounts={accounts}
           onChange={(creditAccount) => onChange({ creditAccount, manualAccounts: true })}
         />
       </div>
       <p className="text-[11px] text-slate-500">
-        {chartLabel(draft.debitAccount) || 'Chưa chọn Nợ'} / {chartLabel(draft.creditAccount) || 'Chưa chọn Có'}
+        {chartLabel(draft.debitAccount, accounts) || 'Chưa chọn Nợ'} / {chartLabel(draft.creditAccount, accounts) || 'Chưa chọn Có'}
         {voucherKind === 'PHIEU_THU' && method === 'Chuyển khoản Ngân hàng' ? ' · Phiếu thu tiền gửi mặc định Nợ 112x / Có 131.' : ''}
       </p>
     </div>

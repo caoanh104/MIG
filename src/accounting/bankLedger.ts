@@ -1,4 +1,5 @@
 import { chartLabel } from './chartOfAccounts';
+import { effectiveChartFor } from './chartCatalogue';
 import { isIsoDate, viFromIso } from './bankCatalogue';
 import { isConfirmedReceipt } from '../utils/financeReceipt';
 import { parseViDate } from '../utils/viDate';
@@ -15,7 +16,7 @@ import type {
   LedgerLine,
   PeriodMode
 } from './types';
-import { receiptJournalId, roundMoney } from './posting';
+import { isStoredCatalogue, receiptJournalId, roundMoney } from './posting';
 
 export function isoDate(year: number, month: number, day: number): string {
   const m = String(month).padStart(2, '0');
@@ -139,11 +140,14 @@ export function annotateReceiptJournals<T extends LedgerEntry>(
   });
 }
 
-export function movementForAccount(entry: LedgerEntry, account: BankAccountRecord): Movement | null {
+export function movementForAccount(
+  entry: LedgerEntry,
+  account: BankAccountRecord,
+  chart?: readonly { code: string; name: string }[]
+): Movement | null {
   if (entry.voucherKind === 'PHIEU_THU' && entry.receiptConfirmed !== true) return null;
   if (!isPostedToBank(entry)) return null;
-  if (entry.kind === 'BANK_CATALOGUE' || entry.voucherKind === 'BANK_CATALOGUE') return null;
-  if ((entry.id || '').startsWith('bank-catalogue-')) return null;
+  if (isStoredCatalogue(entry)) return null;
   if (!entry.bankAccountId || entry.bankAccountId !== account.id) return null;
   if (entry.entity && entry.entity !== account.entity) return null;
   const currency = entry.currency === 'USD' ? 'USD' : entry.currency === 'VND' ? 'VND' : '';
@@ -159,7 +163,7 @@ export function movementForAccount(entry: LedgerEntry, account: BankAccountRecor
     date,
     voucherNo: (entry.code || entry.entryCode || '').trim(),
     description: descriptionOf(entry),
-    contraAccount: chartLabel(debitHit ? entry.creditAccount : entry.debitAccount),
+    contraAccount: chartLabel(debitHit ? entry.creditAccount : entry.debitAccount, chart),
     debit: debitHit ? amount : 0,
     credit: creditHit ? amount : 0
   };
@@ -174,8 +178,9 @@ export function buildBankDetail(
   if (period.to < account.openingDate) {
     return { account, period, opening: 0, lines: [], periodDebit: 0, periodCredit: 0, closing: 0 };
   }
+  const chart = effectiveChartFor(entries, account.entity);
   const movements = entries
-    .map((entry) => movementForAccount(entry, account))
+    .map((entry) => movementForAccount(entry, account, chart))
     .filter((item): item is Movement => item !== null)
     .sort((a, b) => a.date.localeCompare(b.date) || a.voucherNo.localeCompare(b.voucherNo, 'vi'));
 

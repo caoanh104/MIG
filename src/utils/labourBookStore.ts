@@ -6,6 +6,7 @@ import {
   limit,
   query,
   serverTimestamp,
+  updateDoc,
   where,
   writeBatch
 } from 'firebase/firestore';
@@ -131,6 +132,22 @@ export async function saveLabourBookBatch(employee: ERPEmployee, priv: EmployeeP
     sanitizeErpPayload(payDocument({ ...hr, id, employeeId: id }, actor, now))
   );
   await batch.commit();
+}
+
+export async function publishLabourPay(employeeId: string): Promise<void> {
+  const actor = uidOrThrow();
+  const now = new Date().toISOString();
+  const id = sanitizeDocId(employeeId);
+  const snap = await getDoc(doc(db, PAY_COLLECTION, id));
+  if (!snap.exists()) throw new Error('Hãy lưu mức lương trước khi công bố.');
+  if (snap.data()?.issued === true) return;
+  await updateDoc(doc(db, PAY_COLLECTION, id), {
+    issued: true,
+    issuedAt: now,
+    issuedBy: actor,
+    updatedAt: now,
+    updatedByUid: actor
+  });
 }
 
 export async function linkLabourAccount(

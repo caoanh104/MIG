@@ -1,8 +1,8 @@
 import { voucherAmountInWords } from './amountInWords';
 import { collectBankAccounts } from './bankCatalogue';
-import { chartAccount } from './chartOfAccounts';
+import { accountNameInChart, effectiveChartFor } from './chartCatalogue';
 import { asCompanyEntity, findReceiptJournal, roundMoney } from './posting';
-import type { BankAccountRecord, LedgerCurrency, LedgerEntry, VoucherKind } from './types';
+import type { BankAccountRecord, ChartAccount, LedgerCurrency, LedgerEntry, VoucherKind } from './types';
 import { getCompanyProfile } from '../config/company';
 import { isConfirmedReceipt, isPendingAccountingReceipt } from '../utils/financeReceipt';
 import { viLabel } from '../lib/viLabels';
@@ -163,11 +163,10 @@ export function voucherLine(voucher: CashVoucher, label: string): string {
   return voucher.lines.find((line) => line.label === label)?.value ?? '';
 }
 
-function accountParts(code: string | undefined): { code: string; name: string } {
+function accountParts(code: string | undefined, accounts?: readonly ChartAccount[]): { code: string; name: string } {
   const trimmed = String(code ?? '').trim();
   if (!trimmed) return { code: '', name: '' };
-  const account = chartAccount(trimmed);
-  return { code: trimmed, name: account ? account.name : 'Ngoài danh mục Thông tư 200' };
+  return { code: trimmed, name: accountNameInChart(trimmed, accounts) };
 }
 
 function bankText(method: string, bankAccountId: string, banks: readonly BankAccountRecord[], currency: LedgerCurrency): string {
@@ -215,6 +214,7 @@ interface VoucherDraft {
   amountVnd: number;
   posting?: VoucherPosting;
   banks: readonly BankAccountRecord[];
+  accounts?: readonly ChartAccount[];
 }
 
 function toVoucher(draft: VoucherDraft): CashVoucher {
@@ -229,8 +229,8 @@ function toVoucher(draft: VoucherDraft): CashVoucher {
   const amountInWords =
     currency === 'USD' ? voucherAmountInWords(originalAmount, 'USD') : voucherAmountInWords(amountVnd, 'VND');
   const amountVndInWords = voucherAmountInWords(amountVnd, 'VND');
-  const debit = accountParts(draft.posting?.debitAccount);
-  const credit = accountParts(draft.posting?.creditAccount);
+  const debit = accountParts(draft.posting?.debitAccount, draft.accounts);
+  const credit = accountParts(draft.posting?.creditAccount, draft.accounts);
   const method = firstText(draft.method) || 'Chưa ghi hình thức';
   const bankAccountId = String(draft.posting?.bankAccountId ?? '').trim();
   const partyRole = draft.kind === 'PHIEU_THU' ? 'Người nộp tiền' : 'Người nhận tiền';
@@ -309,7 +309,8 @@ export function buildReceiptVoucher(
   payment: ReceiptVoucherSource,
   journal: VoucherPosting | undefined,
   banks: readonly BankAccountRecord[],
-  party?: VoucherParty
+  party?: VoucherParty,
+  accounts?: readonly ChartAccount[]
 ): CashVoucher {
   const contractCode = firstText(payment.contractCode);
   return toVoucher({
@@ -330,11 +331,16 @@ export function buildReceiptVoucher(
     approverName: '',
     amountVnd: Number(payment.amount) || 0,
     posting: journal,
-    banks
+    banks,
+    accounts
   });
 }
 
-export function buildExpenseVoucher(expense: ExpenseVoucherSource, banks: readonly BankAccountRecord[]): CashVoucher {
+export function buildExpenseVoucher(
+  expense: ExpenseVoucherSource,
+  banks: readonly BankAccountRecord[],
+  accounts?: readonly ChartAccount[]
+): CashVoucher {
   const contractCode = firstText(expense.contractCode);
   return toVoucher({
     kind: 'PHIEU_CHI',
@@ -354,7 +360,8 @@ export function buildExpenseVoucher(expense: ExpenseVoucherSource, banks: readon
     approverName: firstText(expense.approvedBy),
     amountVnd: Number(expense.amount) || 0,
     posting: expense,
-    banks
+    banks,
+    accounts
   });
 }
 
@@ -366,18 +373,21 @@ export function cashVoucherForReceipt(
   const contract =
     contracts.find((item) => payment.contractId && item.id === payment.contractId) ||
     contracts.find((item) => payment.contractCode && item.code === payment.contractCode);
+  const entity = asCompanyEntity(payment.entity);
   return buildReceiptVoucher(
     payment,
     findReceiptJournal(entries, payment.code || ''),
-    collectBankAccounts(entries, asCompanyEntity(payment.entity)),
+    collectBankAccounts(entries, entity),
     {
       name: contract?.partnerRep,
       unit: firstText(payment.partnerName, contract?.partnerName),
       address: contract?.partnerAddress
-    }
+    },
+    effectiveChartFor(entries, entity)
   );
 }
 
 export function cashVoucherForExpense(expense: ExpenseVoucherSource, entries: readonly LedgerEntry[]): CashVoucher {
-  return buildExpenseVoucher(expense, collectBankAccounts(entries, asCompanyEntity(expense.entity)));
+  const entity = asCompanyEntity(expense.entity);
+  return buildExpenseVoucher(expense, collectBankAccounts(entries, entity), effectiveChartFor(entries, entity));
 }

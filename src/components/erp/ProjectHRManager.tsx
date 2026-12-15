@@ -12,7 +12,7 @@ import { canExportEmployeeHr, canReadEmployeeHrData, canWriteEmployeeHrData } fr
 import { employeeStatusClass, employeeStatusLabel } from '../../utils/hrEmployeeProfile';
 import { EmployeeHr, EmployeePrivate, blankHr, blankPrivate, isRecentSelfEdit, isTerminated, labourBookOccurrenceCount, withPay } from '../../utils/labourBook';
 import { buildLabourBookWorkbook, downloadWorkbook } from '../../utils/labourBookExport';
-import { LabourBookStaleError, linkLabourAccount, readHr, readPay, readPayStrict, readPrivate, saveLabourBookBatch, sideById, watchLabourSides } from '../../utils/labourBookStore';
+import { LabourBookStaleError, linkLabourAccount, publishLabourPay, readHr, readPay, readPayStrict, readPrivate, saveLabourBookBatch, sideById, watchLabourSides } from '../../utils/labourBookStore';
 import { AccountLinkPanel } from './labour/AccountLinkPanel';
 import { ContractExpiryReport } from './labour/ContractExpiryReport';
 import { LabourBookEditor, type LabourDraft } from './labour/LabourBookEditor';
@@ -662,6 +662,11 @@ export const ProjectHRManager: React.FC<ProjectHRManagerProps> = ({
           saving={savingBook}
           onClose={() => setBookDraft(null)}
           onSubmit={saveLabourBook}
+          onPublish={bookReadOnly ? undefined : () => {
+            void publishLabourPay(bookDraft.employee.id)
+              .then(() => onShowToast('Đã công bố mức lương cho người lao động.', 'success'))
+              .catch((err: unknown) => onShowToast(err instanceof Error ? err.message : 'Không công bố được mức lương.', 'error'));
+          }}
         />
       )}
 

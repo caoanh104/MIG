@@ -429,7 +429,9 @@ export function payDocument(hr: EmployeeHr, actorUid: string, now: string) {
       amount: money(row.amount),
       decision: String(row.decision || '').slice(0, 200)
     })),
-    issued: true,
+    issued: false,
+    issuedAt: '',
+    issuedBy: '',
     updatedAt: now,
     updatedByUid: actorUid
   };
@@ -450,8 +452,9 @@ export function withPay(hr: EmployeeHr, pay: unknown): EmployeeHr {
       const row = item && typeof item === 'object' ? (item as Record<string, unknown>) : {};
       return { amount: money(row.amount), decision: text(row.decision).slice(0, 200) };
     }),
-    payUpdatedAt: text(record.updatedAt)
-  } as EmployeeHr & { payUpdatedAt?: string };
+    payUpdatedAt: text(record.updatedAt),
+    payIssued: record.issued == true
+  } as EmployeeHr & { payUpdatedAt?: string; payIssued?: boolean };
 }
 
 export function blankHr(employee: Pick<ERPEmployee, 'id' | 'entity' | 'profileId'>, actorUid: string): EmployeeHr {

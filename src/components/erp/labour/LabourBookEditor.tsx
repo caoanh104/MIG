@@ -55,7 +55,8 @@ export const LabourBookEditor: React.FC<{
   saving: boolean;
   onClose: () => void;
   onSubmit: (draft: LabourDraft) => void;
-}> = ({ initial, isNew, readOnly, entityLocked, saving, onClose, onSubmit }) => {
+  onPublish?: () => void;
+}> = ({ initial, isNew, readOnly, entityLocked, saving, onClose, onSubmit, onPublish }) => {
   const [tab, setTab] = useState<Tab>('personal');
   const [employee, setEmployee] = useState(initial.employee);
   const [priv, setPriv] = useState(initial.priv);
@@ -218,7 +219,7 @@ export const LabourBookEditor: React.FC<{
               <TypedContract title="Hợp đồng lao động ký lần đầu" value={hr.contract1} disabled={lock} onChange={(contract1) => setHrField({ contract1 })} />
               <TypedContract title="Hợp đồng lao động lần 2" value={hr.contract2} disabled={lock} onChange={(contract2) => setHrField({ contract2 })} />
               <TypedContract title="Hợp đồng lao động lần 3" value={hr.contract3} disabled={lock} onChange={(contract3) => setHrField({ contract3 })} />
-              <p className="text-[11px] text-slate-500">Hợp đồng xác định thời hạn tự điền ngày hết hạn theo ngày ký, vẫn sửa được. Phụ lục không dùng cho lần ký thứ 3.</p>
+              <p className="text-[11px] text-slate-500">Hợp đồng xác định thời hạn tự điền ngày hết hạn theo ngày ký, vẫn sửa được. Phụ lục không dùng cho lần ký thứ 3. Không ghi số tiền lương vào nội dung phụ lục.</p>
               <AnnexEditor rows={hr.annexes} disabled={lock} onChange={(annexes) => setHrField({ annexes })} />
             </div>
           )}
@@ -242,6 +243,16 @@ export const LabourBookEditor: React.FC<{
                 </Field>
               </div>
               <RaiseEditor rows={hr.raises} disabled={lock} onChange={(raises) => setHrField({ raises })} />
+              <p className="text-[11px] text-slate-500">
+                {(hr as EmployeeHr & { payIssued?: boolean }).payIssued
+                  ? 'Mức lương đang được công bố cho người lao động. Lưu thay đổi sẽ đưa về bản nháp, cần công bố lại.'
+                  : 'Mức lương đang là bản nháp. Người lao động chưa thấy số tiền cho đến khi bấm Công bố lương.'}
+              </p>
+              {!lock && onPublish && !(hr as EmployeeHr & { payIssued?: boolean }).payIssued && (
+                <button type="button" disabled={saving} className="rounded-lg bg-slate-900 px-3 py-2 text-xs font-bold text-white disabled:opacity-60" onClick={onPublish}>
+                  Công bố lương
+                </button>
+              )}
             </div>
           )}
           {tab === 'end' && (

@@ -100,7 +100,6 @@ service cloud.firestore {
         profile.get('entity', 'MIG') == data.get('entity', 'MIG');
     }
 
-    // Cùng một hàm trên sổ lao động và phân hệ tuyển dụng. Không tự nạp hồ sơ.
     function canReadSalary(profile, entity) {
       let dept = profile.get('departmentCode', '');
       let role = profile.get('role', '');
@@ -1887,268 +1886,287 @@ service cloud.firestore {
       allow delete: if subsystemCanonicalAdmin();
     }
 
-    function employeeLiveActor() {
-      return isSignedIn()&&emailIsVerified()&&authEmail() is string &&
-        request.auth.token.get('locked',false) != true ? employeeUidActor() : {};
-    }
-    function employeeUidActor() {
-      let path = /databases/$(database)/documents/erp_users/$(request.auth.uid);
-      return exists(path) ? get(path).data : employeeEmailActor();
-    }
-    function employeeEmailActor() {
-      let indexPath = /databases/$(database)/documents/erp_user_by_email/$(normalizedAuthEmail());
-      let index = exists(indexPath) ? get(indexPath).data : {};
-      let profileId = index.get('profileId','');
-      let userPath = /databases/$(database)/documents/erp_users/$(profileId);
-      let hit = profileId is string&&profileId.size() > 0&&exists(userPath);
-      return hit ? get(userPath).data : {};
-    }
-    function labourEntity(value) {
-      return value in ['MIG','MVN','MSG'];
-    }
-    function staffSelf() {
-      let path = /databases/$(database)/documents/erp_users/$(request.auth.uid);
-      let hit = exists(path);
-      let prof = hit ? get(path).data : {};
-      return hit&&profileIsActive(prof)&&prof.get('accountKind','') != 'CUSTOMER'&&prof.get('role','') != '';
-    }
-    function labourViewerId() {
-      let actor = employeeLiveActor();
-      return actor.keys().size() > 0&&profileIsActive(actor) &&
-        actor.get('accountKind','') != 'CUSTOMER'&&actor.get('role','') != '' ? actor.get('id','') : '';
-    }
-    function labourViewerOwns(profileId) {
-      let id = labourViewerId();
-      return id.size() > 0&&profileId == id;
-    }
-    function labourGate(op,data,checkEntity) {
-      let actor = employeeLiveActor();
-      let staff = actorActive(actor);
-      let dept = actorDept(actor);
-      let hr = staff&&dept == 'PHONG_HANH_CHINH_NHAN_SU';
-      let fin = staff&&dept == 'PHONG_TAI_CHINH_KE_TOAN';
-      let admin = staff&&actor.get('role','') == 'SUPREME_ADMIN';
-      let scoped = !checkEntity||profileSees(actor,data);
-      let listed = broadProfile(actor)||resource.data.entity == actor.get('entity','MIG');
-      return admin||(op == 'list' ? ((hr||fin)&&listed) : op == 'write' ? (hr&&scoped) : ((hr||fin)&&scoped));
-    }
-    function labourLogged(ownerId,logId) {
-      let path = /databases/$(database)/documents/erp_employee_change_logs/$(logId);
-      let ok = logId is string&&logId.size() > 8&&logId.size() <= 128&&existsAfter(path);
-      let log = ok ? getAfter(path).data : {};
-      return ok&&log.get('employeeId','') == ownerId&&log.get('actorUid','') == request.auth.uid &&
-        log.get('profileId','') == request.auth.uid&&log.get('createdAt',null) == request.time;
-    }
-    function labourRead() {
-      return resource == null ? labourGate('read',{},false) : labourGate('read',resource.data,true);
-    }
-    function labourOwns(ownerId) {
-      let path = /databases/$(database)/documents/erp_employees/$(ownerId);
-      let hit = exists(path);
-      let mine = hit ? get(path).data.get('profileId','') : '';
-      return labourViewerOwns(mine);
-    }
-    function labourStr(f,n) {
-      return !(f in incoming())||(incoming()[f] is string&&incoming()[f].size() <= n);
-    }
-    function labourItem(item) {
-      let fields = ['gender','nationality','phone','qualification','skillLevel','dateOfBirth','permanentAddress','currentAddress','cccdNo','cccdIssueDate','cccdIssuePlace','taxCode','taxRegDate','taxRegPlace'];
-      return item is map&&item.keys().hasOnly(['field','label','oldValue','newValue']) &&
-        item.field in fields&&item.label is string&&item.label.size() <= 80 &&
-        item.oldValue is string&&item.oldValue.size() <= 500 &&
-        item.newValue is string&&item.newValue.size() <= 500;
-    }
-    function labourChanges() {
-      let rows = incoming().changes;
-      let n = rows.size();
-      return rows is list&&n >= 1&&n <= 14&&labourItem(rows[0]) &&
-        (n < 2||labourItem(rows[1]))&&(n < 3||labourItem(rows[2]))&&(n < 4||labourItem(rows[3])) &&
-        (n < 5||labourItem(rows[4]))&&(n < 6||labourItem(rows[5]))&&(n < 7||labourItem(rows[6])) &&
-        (n < 8||labourItem(rows[7]))&&(n < 9||labourItem(rows[8]))&&(n < 10||labourItem(rows[9])) &&
-        (n < 11||labourItem(rows[10]))&&(n < 12||labourItem(rows[11]))&&(n < 13||labourItem(rows[12])) &&
-        (n < 14||labourItem(rows[13]));
-    }
-    match /erp_employees/{docId} {
-      function employeeProfileAllowed(actor) {
-        return actorActive(actor)&&actorDept(actor) in [
-          'PHONG_HANH_CHINH_NHAN_SU','PHONG_TAI_CHINH_KE_TOAN','BAN_TONG_GIAM_DOC'
-        ];
-      }
-      function employeeListAllowed() {
-        let admin = isAdmin();
-        let actor = admin ? {} : employeeLiveActor();
-        return admin||(employeeProfileAllowed(actor) &&
-          (broadProfile(actor)||resource.data.entity == actor.get('entity','MIG')));
-      }
-      function employeeAccessAllowed(data,checkEntity,updating) {
-        let admin = isAdmin();
-        let actor = admin ? {} : employeeLiveActor();
-        let authorized = employeeProfileAllowed(actor);
-        return admin||(authorized &&
-          (!checkEntity||profileSees(actor,data)) &&
-          (!updating||incoming().get('entity','MIG') == existing().get('entity','MIG')));
-      }
-      function selfFieldOk(keys) {
-        return keys.hasOnly(['gender','nationality','phone','qualification','skillLevel','updatedAt','selfLogId']) &&
-          (!('gender' in keys)||incoming().gender in ['Nam','Nữ','Khác','']) &&
-          (!('nationality' in keys)||(incoming().nationality is string&&incoming().nationality.size() <= 64)) &&
-          (!('phone' in keys)||(incoming().phone is string&&incoming().phone.size() <= 32)) &&
-          (!('qualification' in keys)||(incoming().qualification is string&&incoming().qualification.size() <= 300)) &&
-          (!('skillLevel' in keys)||(incoming().skillLevel is string&&incoming().skillLevel.size() <= 64));
-      }
-      function employeeUpdateAllowed() {
-        let admin = isAdmin();
-        let actor = employeeLiveActor();
-        let same = incoming().get('profileId','') == existing().get('profileId','');
-        let targetId = incoming().get('profileId','');
-        let unlinking = !(targetId is string)||targetId.size() == 0;
-        let targetPath = /databases/$(database)/documents/erp_users/$(unlinking ? request.auth.uid : targetId);
-        let targetHit = !unlinking&&exists(targetPath);
-        let target = targetHit ? get(targetPath).data : {};
-        let hr = actor.get('departmentCode','') == 'PHONG_HANH_CHINH_NHAN_SU'||actor.get('role','') == 'SUPREME_ADMIN';
-        return (admin||(employeeProfileAllowed(actor)&&profileSees(actor,existing()) &&
-            incoming().get('entity','MIG') == existing().get('entity','MIG'))) &&
-          labourEntity(incoming().get('entity','')) &&
-          (same||(hr&&incoming().diff(existing()).affectedKeys().hasOnly(['profileId','updatedAt']) &&
-            (unlinking||(targetHit&&target.get('accountKind','') != 'CUSTOMER' &&
-              target.get('role','') != ''&&profileIsActive(target)))));
-      }
-      allow get: if employeeAccessAllowed(resource == null ? {} : resource.data,resource != null,false) ||
-        (resource != null&&labourViewerOwns(resource.data.get('profileId','')));
-      allow list: if employeeListAllowed()||labourViewerOwns(resource.data.profileId);
-      allow create: if employeeAccessAllowed(incoming(),true,false)&&hasValidId(docId) &&
-        isValidBoundedString('code',64)&&isValidBoundedString('fullName',200) &&
-        isValidNonNegNumber('baseSalary')&&incoming().get('profileId','') == '' &&
-        labourEntity(incoming().get('entity',''));
-      allow update: if employeeUpdateAllowed()&&hasValidId(docId)&&idUnchanged() &&
-        isValidBoundedString('code',64)&&isValidBoundedString('fullName',200) &&
-        isValidNonNegNumber('baseSalary');
-      allow update: if existing().get('profileId','') == request.auth.uid&&staffSelf() &&
-        selfFieldOk(incoming().diff(existing()).affectedKeys()) &&
-        labourLogged(docId,incoming().get('selfLogId',''));
-      allow delete: if isAdmin();
-    }
-    match /erp_employee_private/{docId} {
-      function dateOk(f) {
-        return !(f in incoming())||(incoming()[f] is string &&
-          (incoming()[f] == ''||incoming()[f].matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')));
-      }
-      function digitsOk(f,lo,hi) {
-        return !(f in incoming())||(incoming()[f] is string&&(incoming()[f] == '' ||
-          (incoming()[f].matches('^[0-9]+$')&&incoming()[f].size() >= lo&&incoming()[f].size() <= hi)));
-      }
-      function privateShape() {
-        return incoming().keys().hasOnly(['id','employeeId','profileId','entity','dateOfBirth',
-            'permanentAddress','currentAddress','cccdNo','cccdIssueDate','cccdIssuePlace',
-            'taxCode','taxRegDate','taxRegPlace','updatedAt','updatedByUid','selfLogId']) &&
-          incoming().get('employeeId','') == incoming().id&&labourEntity(incoming().get('entity','')) &&
-          dateOk('dateOfBirth')&&dateOk('cccdIssueDate')&&dateOk('taxRegDate') &&
-          digitsOk('cccdNo',9,12)&&digitsOk('taxCode',10,14) &&
-          labourStr('permanentAddress',500)&&labourStr('currentAddress',500) &&
-          labourStr('cccdIssuePlace',200)&&labourStr('taxRegPlace',200) &&
-          incoming().get('updatedByUid','') == request.auth.uid;
-      }
-      function privateSelfTouch() {
-        return incoming().diff(existing()).affectedKeys().hasOnly(['dateOfBirth','permanentAddress',
-            'currentAddress','cccdNo','cccdIssueDate','cccdIssuePlace','taxCode','taxRegDate',
-            'taxRegPlace','updatedAt','updatedByUid','selfLogId']) &&
-          incoming().get('employeeId','') == existing().get('employeeId','') &&
-          incoming().get('entity','') == existing().get('entity','');
-      }
-      function selfPrivateCreate(ownerId) {
-        let path = /databases/$(database)/documents/erp_employees/$(ownerId);
-        let hit = exists(path);
-        let emp = hit ? get(path).data : {};
-        return hit&&emp.get('profileId','') == request.auth.uid&&staffSelf() &&
-          incoming().get('employeeId','') == ownerId &&
-          incoming().get('entity','') == emp.get('entity','');
-      }
-      allow get: if labourRead()||labourOwns(docId);
-      allow list: if labourGate('list',{},false);
-      allow create: if hasValidId(docId)&&privateShape()&&(
-        (incoming().get('selfLogId','') is string&&incoming().get('selfLogId','').size() > 8 &&
-          selfPrivateCreate(docId)&&labourLogged(docId,incoming().get('selfLogId',''))) ||
-        labourGate('write',incoming(),true)
-      );
-      allow update: if hasValidId(docId)&&idUnchanged()&&privateShape() &&
-        incoming().get('entity','') == existing().get('entity','')&&(
-          (incoming().get('selfLogId','') is string&&incoming().get('selfLogId','').size() > 8 &&
-            labourOwns(docId)&&privateSelfTouch()&&labourLogged(docId,incoming().get('selfLogId',''))) ||
-          labourGate('write',existing(),true)
-        );
-      allow delete: if subsystemCanonicalAdmin();
-    }
-    match /erp_employee_hr/{docId} {
-      function monthOk(f) {
-        return !(f in incoming())||(incoming()[f] is string &&
-          (incoming()[f] == ''||incoming()[f].matches('^[0-9]{4}-[0-9]{2}$')));
-      }
-      function listOk(f) {
-        return !(f in incoming())||(incoming()[f] is list&&incoming()[f].size() <= 30);
-      }
-      function mapOk(f,n) {
-        return !(f in incoming())||(incoming()[f] is map&&incoming()[f].size() <= n);
-      }
-      function hrShape() {
-        return incoming().keys().hasOnly(['id','employeeId','profileId','entity','serviceContract',
-            'probation','contract1','contract2','contract3','annexes','insuranceCode','insuranceStartMonth',
-            'termination','updatedAt','updatedByUid']) &&
-          incoming().get('employeeId','') == incoming().id&&labourEntity(incoming().get('entity','')) &&
-          mapOk('serviceContract',3)&&mapOk('probation',3)&&mapOk('contract1',4)&&mapOk('contract2',4) &&
-          mapOk('contract3',4)&&mapOk('termination',2)&&listOk('annexes') &&
-          monthOk('insuranceStartMonth')&&labourStr('insuranceCode',32) &&
-          incoming().get('updatedByUid','') == request.auth.uid;
-      }
-      allow get: if labourRead()||labourOwns(docId);
-      allow list: if labourGate('list',{},false);
-      allow create: if hasValidId(docId)&&hrShape()&&labourGate('write',incoming(),true);
-      allow update: if hasValidId(docId)&&idUnchanged()&&hrShape()&&labourGate('write',existing(),true) &&
-        incoming().get('entity','') == existing().get('entity','');
-      allow delete: if subsystemCanonicalAdmin();
-    }
-    match /erp_employee_pay/{docId} {
-      function payRead() {
-        let actor = employeeLiveActor();
-        let live = actor.keys().size() > 0 && profileIsActive(actor) && actor.get('accountKind', '') != 'CUSTOMER' && actor.get('role', '') != '';
-        return live && (canReadSalary(actor, resource.data.entity) ||
-          (resource.data.issued == true && resource.data.get('profileId', '') == actor.get('id', '')));
-      }
-      function payShape() {
-        return incoming().keys().hasOnly(['id', 'employeeId', 'profileId', 'entity', 'baseSalary', 'insuranceSalary', 'insuranceFee', 'raises', 'issued', 'updatedAt', 'updatedByUid']) &&
-          incoming().id == docId && incoming().get('employeeId', '') == docId && labourEntity(incoming().get('entity', '')) &&
-          incoming().issued == true && incoming().profileId is string && incoming().profileId.size() <= 128 &&
-          isValidNonNegNumber('baseSalary') && isValidNonNegNumber('insuranceSalary') && isValidNonNegNumber('insuranceFee') &&
-          incoming().raises is list && incoming().raises.size() <= 30 &&
-          incoming().get('updatedByUid', '') == request.auth.uid;
-      }
-      allow get, list: if payRead();
-      allow create: if hasValidId(docId) && payShape() && labourGate('write', incoming(), true);
-      allow update: if hasValidId(docId) && idUnchanged() && payShape() && labourGate('write', existing(), true) &&
-        incoming().get('entity', '') == existing().get('entity', '');
-      allow delete: if subsystemCanonicalAdmin();
-    }
-    match /erp_employee_change_logs/{docId} {
-      function selfLogEntityOk() {
-        let empId = incoming().get('employeeId','');
-        let path = /databases/$(database)/documents/erp_employees/$(empId);
-        let hit = empId is string&&empId.size() > 0&&exists(path);
-        let emp = hit ? get(path).data : {};
-        let mine = emp.get('profileId','');
-        return hit&&labourEntity(incoming().get('entity','')) &&
-          incoming().get('entity','') == emp.get('entity','') &&
-          mine == request.auth.uid&&staffSelf();
-      }
-      allow get: if resource != null&&(
-        labourGate('read',resource.data,true)||labourViewerOwns(resource.data.get('profileId',''))
-      );
-      allow list: if labourGate('list',{},false)||labourViewerOwns(resource.data.profileId);
-      allow create: if hasValidId(docId)&&selfLogEntityOk()&&labourChanges() &&
-        incoming().actorUid == request.auth.uid&&incoming().createdAt == request.time &&
-        incoming().keys().hasOnly(['id','employeeId','profileId','entity','actorUid','actorName','changes','createdAt']) &&
-        incoming().actorName is string&&incoming().actorName.size() <= 200 &&
-        incoming().profileId == request.auth.uid;
-      allow update,delete: if false;
-    }
+function liveAct() {
+  return isSignedIn()&&emailIsVerified()&&authEmail() is string &&
+    request.auth.token.get('locked',false) != true ? uidAct() : {};
+}
+function uidAct() {
+  let path = /databases/$(database)/documents/erp_users/$(request.auth.uid);
+  return exists(path) ? get(path).data : mailAct();
+}
+function mailAct() {
+  let indexPath = /databases/$(database)/documents/erp_user_by_email/$(normalizedAuthEmail());
+  let index = exists(indexPath) ? get(indexPath).data : {};
+  let profileId = index.get('profileId','');
+  let userPath = /databases/$(database)/documents/erp_users/$(profileId);
+  let hit = profileId is string&&profileId.size() > 0&&exists(userPath);
+  return hit ? get(userPath).data : {};
+}
+function entOk(value) {
+  return value in ['MIG','MVN','MSG'];
+}
+function viewId() {
+  let actor = liveAct();
+  return actor.keys().size() > 0&&profileIsActive(actor) &&
+    actor.get('accountKind','') != 'CUSTOMER'&&actor.get('role','') != '' ? actor.get('id','') : '';
+}
+function viewOwn(profileId) {
+  let id = viewId();
+  return id.size() > 0&&profileId == id;
+}
+function gate(op,data,checkEntity) {
+  let actor = liveAct();
+  let staff = actorActive(actor);
+  let dept = actorDept(actor);
+  let hr = staff&&dept == 'PHONG_HANH_CHINH_NHAN_SU';
+  let fin = staff&&dept == 'PHONG_TAI_CHINH_KE_TOAN';
+  let admin = staff&&actor.get('role','') == 'SUPREME_ADMIN';
+  let scoped = !checkEntity||profileSees(actor,data);
+  let listed = broadProfile(actor)||resource.data.entity == actor.get('entity','MIG');
+  return admin||(op == 'list' ? ((hr||fin)&&listed) : op == 'write' ? (hr&&scoped) : ((hr||fin)&&scoped));
+}
+function logged(ownerId,logId) {
+  let path = /databases/$(database)/documents/erp_employee_change_logs/$(logId);
+  let ok = logId is string&&logId.size() > 8&&logId.size() <= 128&&existsAfter(path);
+  let log = ok ? getAfter(path).data : {};
+  let pid = log.get('profileId','');
+  return ok&&log.get('employeeId','') == ownerId&&log.get('actorUid','') == request.auth.uid &&
+    pid.size() > 0&&(pid == request.auth.uid||pid == incoming().get('profileId','')) &&
+    log.get('createdAt',null) == request.time;
+}
+function gateRead() {
+  return resource == null ? gate('read',{},false) : gate('read',resource.data,true);
+}
+function owns(ownerId) {
+  let path = /databases/$(database)/documents/erp_employees/$(ownerId);
+  let hit = exists(path);
+  let mine = hit ? get(path).data.get('profileId','') : '';
+  return viewOwn(mine);
+}
+function strOk(f,n) {
+  return !(f in incoming())||(incoming()[f] is string&&incoming()[f].size() <= n);
+}
+function logItem(item) {
+  let fields = ['gender','nationality','phone','qualification','skillLevel','dateOfBirth','permanentAddress','currentAddress','cccdNo','cccdIssueDate','cccdIssuePlace','taxCode','taxRegDate','taxRegPlace'];
+  return item is map&&item.keys().hasOnly(['field','label','oldValue','newValue']) &&
+    item.field in fields&&item.label is string&&item.label.size() <= 80 &&
+    item.oldValue is string&&item.oldValue.size() <= 500 &&
+    item.newValue is string&&item.newValue.size() <= 500;
+}
+function logRows() {
+  let rows = incoming().changes;
+  let n = rows.size();
+  return rows is list&&n >= 1&&n <= 14&&logItem(rows[0]) &&
+    (n < 2||logItem(rows[1]))&&(n < 3||logItem(rows[2]))&&(n < 4||logItem(rows[3])) &&
+    (n < 5||logItem(rows[4]))&&(n < 6||logItem(rows[5]))&&(n < 7||logItem(rows[6])) &&
+    (n < 8||logItem(rows[7]))&&(n < 9||logItem(rows[8]))&&(n < 10||logItem(rows[9])) &&
+    (n < 11||logItem(rows[10]))&&(n < 12||logItem(rows[11]))&&(n < 13||logItem(rows[12])) &&
+    (n < 14||logItem(rows[13]));
+}
+match /erp_employees/{docId} {
+  function empRole(actor) {
+    return actorActive(actor)&&actorDept(actor) in [
+      'PHONG_HANH_CHINH_NHAN_SU','PHONG_TAI_CHINH_KE_TOAN','BAN_TONG_GIAM_DOC'
+    ];
+  }
+  function empList() {
+    let admin = isAdmin();
+    let actor = admin ? {} : liveAct();
+    return admin||(empRole(actor) &&
+      (broadProfile(actor)||resource.data.entity == actor.get('entity','MIG')));
+  }
+  function empGet(data,checkEntity,updating) {
+    let admin = isAdmin();
+    let actor = admin ? {} : liveAct();
+    let authorized = empRole(actor);
+    return admin||(authorized &&
+      (!checkEntity||profileSees(actor,data)) &&
+      (!updating||incoming().get('entity','MIG') == existing().get('entity','MIG')));
+  }
+  function fieldOk(keys) {
+    return keys.hasOnly(['gender','nationality','phone','qualification','skillLevel','updatedAt','selfLogId']) &&
+      (!('gender' in keys)||incoming().gender in ['Nam','Nữ','Khác','']) &&
+      (!('nationality' in keys)||(incoming().nationality is string&&incoming().nationality.size() <= 64)) &&
+      (!('phone' in keys)||(incoming().phone is string&&incoming().phone.size() <= 32)) &&
+      (!('qualification' in keys)||(incoming().qualification is string&&incoming().qualification.size() <= 300)) &&
+      (!('skillLevel' in keys)||(incoming().skillLevel is string&&incoming().skillLevel.size() <= 64));
+  }
+  function empUpd() {
+    let admin = isAdmin();
+    let actor = liveAct();
+    let same = incoming().get('profileId','') == existing().get('profileId','');
+    let targetId = incoming().get('profileId','');
+    let unlinking = !(targetId is string)||targetId.size() == 0;
+    let targetPath = /databases/$(database)/documents/erp_users/$(unlinking ? request.auth.uid : targetId);
+    let targetHit = !unlinking&&exists(targetPath);
+    let target = targetHit ? get(targetPath).data : {};
+    let hr = actor.get('departmentCode','') == 'PHONG_HANH_CHINH_NHAN_SU'||actor.get('role','') == 'SUPREME_ADMIN';
+    return ((admin||(empRole(actor)&&profileSees(actor,existing()) &&
+        incoming().get('entity','MIG') == existing().get('entity','MIG'))) &&
+      entOk(incoming().get('entity','MIG')) &&
+      (same||(hr&&incoming().diff(existing()).affectedKeys().hasOnly(['profileId','updatedAt']) &&
+        (unlinking||(targetHit&&target.get('accountKind','') != 'CUSTOMER' &&
+          target.get('role','') != ''&&profileIsActive(target)))))) ||
+      selfEdit(actor);
+  }
+  function selfEdit(actor) {
+    let id = actor.get('id','');
+    let keys = incoming().diff(existing()).affectedKeys();
+    return id.size() > 0&&existing().get('profileId','') == id &&
+      profileIsActive(actor)&&actor.get('accountKind','') != 'CUSTOMER'&&actor.get('role','') != '' &&
+      keys.hasOnly(['gender','nationality','phone','qualification','skillLevel','updatedAt','selfLogId']) &&
+      fieldOk(keys)&&logged(docId,incoming().get('selfLogId',''));
+  }
+  allow get: if empGet(resource == null ? {} : resource.data,resource != null,false) ||
+    (resource != null&&viewOwn(resource.data.get('profileId','')));
+  allow list: if empList()||viewOwn(resource.data.profileId);
+  allow create: if empGet(incoming(),true,false)&&hasValidId(docId) &&
+    isValidBoundedString('code',64)&&isValidBoundedString('fullName',200) &&
+    incoming().baseSalary == 0&&incoming().get('profileId','') == '' &&
+    entOk(incoming().get('entity','MIG'));
+  allow update: if empUpd()&&hasValidId(docId)&&idUnchanged() &&
+    isValidBoundedString('code',64)&&isValidBoundedString('fullName',200) &&
+    incoming().baseSalary == 0;
+  allow delete: if isAdmin();
+}
+match /erp_employee_private/{docId} {
+  function dateOk(f) {
+    return !(f in incoming())||(incoming()[f] is string &&
+      (incoming()[f] == ''||incoming()[f].matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')));
+  }
+  function digitsOk(f,lo,hi) {
+    return !(f in incoming())||(incoming()[f] is string&&(incoming()[f] == '' ||
+      (incoming()[f].matches('^[0-9]+$')&&incoming()[f].size() >= lo&&incoming()[f].size() <= hi)));
+  }
+  function pShape() {
+    return incoming().keys().hasOnly(['id','employeeId','profileId','entity','dateOfBirth',
+        'permanentAddress','currentAddress','cccdNo','cccdIssueDate','cccdIssuePlace',
+        'taxCode','taxRegDate','taxRegPlace','updatedAt','updatedByUid','selfLogId']) &&
+      incoming().get('employeeId','') == incoming().id&&entOk(incoming().get('entity','')) &&
+      dateOk('dateOfBirth')&&dateOk('cccdIssueDate')&&dateOk('taxRegDate') &&
+      digitsOk('cccdNo',9,12)&&digitsOk('taxCode',10,14) &&
+      strOk('permanentAddress',500)&&strOk('currentAddress',500) &&
+      strOk('cccdIssuePlace',200)&&strOk('taxRegPlace',200) &&
+      incoming().get('updatedByUid','') == request.auth.uid;
+  }
+  function selfTouch() {
+    return incoming().diff(existing()).affectedKeys().hasOnly(['dateOfBirth','permanentAddress',
+        'currentAddress','cccdNo','cccdIssueDate','cccdIssuePlace','taxCode','taxRegDate',
+        'taxRegPlace','updatedAt','updatedByUid','selfLogId']) &&
+      incoming().get('employeeId','') == existing().get('employeeId','') &&
+      incoming().get('entity','') == existing().get('entity','');
+  }
+  function selfMake(ownerId) {
+    let path = /databases/$(database)/documents/erp_employees/$(ownerId);
+    let hit = exists(path);
+    let emp = hit ? get(path).data : {};
+    let actor = liveAct();
+    let id = actor.get('id','');
+    return hit&&id.size() > 0&&emp.get('profileId','') == id &&
+      profileIsActive(actor)&&actor.get('accountKind','') != 'CUSTOMER'&&actor.get('role','') != '' &&
+      incoming().get('employeeId','') == ownerId &&
+      incoming().get('entity','') == emp.get('entity','');
+  }
+  allow get: if gateRead()||owns(docId);
+  allow list: if gate('list',{},false);
+  allow create: if hasValidId(docId)&&pShape()&&(
+    (incoming().get('selfLogId','') is string&&incoming().get('selfLogId','').size() > 8 &&
+      selfMake(docId)&&logged(docId,incoming().get('selfLogId',''))) ||
+    gate('write',incoming(),true)
+  );
+  allow update: if hasValidId(docId)&&idUnchanged()&&pShape() &&
+    incoming().get('entity','') == existing().get('entity','')&&(
+      (incoming().get('selfLogId','') is string&&incoming().get('selfLogId','').size() > 8 &&
+        owns(docId)&&selfTouch()&&logged(docId,incoming().get('selfLogId',''))) ||
+      gate('write',existing(),true)
+    );
+  allow delete: if subsystemCanonicalAdmin();
+}
+match /erp_employee_hr/{docId} {
+  function monthOk(f) {
+    return !(f in incoming())||(incoming()[f] is string &&
+      (incoming()[f] == ''||incoming()[f].matches('^[0-9]{4}-[0-9]{2}$')));
+  }
+  function listOk(f) {
+    return !(f in incoming())||(incoming()[f] is list&&incoming()[f].size() <= 30);
+  }
+  function mapOk(f,n) {
+    return !(f in incoming())||(incoming()[f] is map&&incoming()[f].size() <= n);
+  }
+  function hrShape() {
+    return incoming().keys().hasOnly(['id','employeeId','profileId','entity','serviceContract',
+        'probation','contract1','contract2','contract3','annexes','insuranceCode','insuranceStartMonth',
+        'termination','updatedAt','updatedByUid']) &&
+      incoming().get('employeeId','') == incoming().id&&entOk(incoming().get('entity','')) &&
+      mapOk('serviceContract',3)&&mapOk('probation',3)&&mapOk('contract1',4)&&mapOk('contract2',4) &&
+      mapOk('contract3',4)&&mapOk('termination',2)&&listOk('annexes') &&
+      monthOk('insuranceStartMonth')&&strOk('insuranceCode',32) &&
+      incoming().get('updatedByUid','') == request.auth.uid;
+  }
+  allow get: if gateRead()||owns(docId);
+  allow list: if gate('list',{},false);
+  allow create: if hasValidId(docId)&&hrShape()&&gate('write',incoming(),true);
+  allow update: if hasValidId(docId)&&idUnchanged()&&hrShape()&&gate('write',existing(),true) &&
+    incoming().get('entity','') == existing().get('entity','');
+  allow delete: if subsystemCanonicalAdmin();
+}
+match /erp_employee_pay/{docId} {
+  function paySee() {
+    let actor = liveAct();
+    let live = actor.keys().size() > 0 && profileIsActive(actor) && actor.get('accountKind', '') != 'CUSTOMER' && actor.get('role', '') != '';
+    let linked = resource.data.get('profileId','');
+    return live&&(canReadSalary(actor,resource.data.get('entity','MIG')) ||
+      (resource.data.issued == true&&linked.size() > 0&&linked == actor.get('id','')));
+  }
+  function payOk() {
+    return incoming().keys().hasOnly(['id','employeeId','profileId','entity','baseSalary','insuranceSalary','insuranceFee','raises','issued','issuedAt','issuedBy','updatedAt','updatedByUid']) &&
+      incoming().id == docId&&incoming().get('employeeId','') == docId&&entOk(incoming().get('entity','MIG')) &&
+      incoming().issued is bool&&incoming().issuedAt is string&&incoming().issuedAt.size() <= 40 &&
+      incoming().issuedBy is string&&incoming().issuedBy.size() <= 128 &&
+      incoming().profileId is string&&incoming().profileId.size() <= 128 &&
+      isValidNonNegNumber('baseSalary')&&isValidNonNegNumber('insuranceSalary')&&isValidNonNegNumber('insuranceFee') &&
+      incoming().raises is list&&incoming().raises.size() <= 30 &&
+      incoming().get('updatedByUid','') == request.auth.uid;
+  }
+  function payNew() {
+    return incoming().issued == false&&incoming().issuedAt == ''&&incoming().issuedBy == '';
+  }
+  function payPub() {
+    return existing().issued == false&&incoming().issued == true&&incoming().issuedBy == request.auth.uid &&
+      incoming().baseSalary == existing().baseSalary&&incoming().insuranceSalary == existing().insuranceSalary &&
+      incoming().insuranceFee == existing().insuranceFee&&incoming().raises == existing().raises &&
+      incoming().diff(existing()).affectedKeys().hasOnly(['issued','issuedAt','issuedBy','updatedAt','updatedByUid']);
+  }
+  allow get, list: if paySee();
+  allow create: if hasValidId(docId)&&payOk()&&payNew()&&gate('write',incoming(),true);
+  allow update: if hasValidId(docId)&&idUnchanged()&&payOk()&&gate('write',existing(),true) &&
+    incoming().get('entity','MIG') == existing().get('entity','MIG')&&(payNew()||payPub());
+  allow delete: if subsystemCanonicalAdmin();
+}
+match /erp_employee_change_logs/{docId} {
+  function logEntity() {
+    let empId = incoming().get('employeeId','');
+    let path = /databases/$(database)/documents/erp_employees/$(empId);
+    let hit = empId is string&&empId.size() > 0&&exists(path);
+    let emp = hit ? get(path).data : {};
+    let actor = liveAct();
+    let id = actor.get('id','');
+    let mine = emp.get('profileId','');
+    return hit&&id.size() > 0&&entOk(incoming().get('entity','MIG')) &&
+      incoming().get('entity','') == emp.get('entity','') &&
+      mine.size() > 0&&mine == id&&incoming().profileId == mine &&
+      profileIsActive(actor)&&actor.get('accountKind','') != 'CUSTOMER'&&actor.get('role','') != '';
+  }
+  allow get: if resource != null&&(
+    gate('read',resource.data,true)||viewOwn(resource.data.get('profileId',''))
+  );
+  allow list: if gate('list',{},false)||viewOwn(resource.data.profileId);
+  allow create: if hasValidId(docId)&&logEntity()&&logRows() &&
+    incoming().actorUid == request.auth.uid&&incoming().createdAt == request.time &&
+    incoming().keys().hasOnly(['id','employeeId','profileId','entity','actorUid','actorName','changes','createdAt']) &&
+    incoming().actorName is string&&incoming().actorName.size() <= 200;
+  allow update,delete: if false;
+}
     // Collection: erp_projects
     match /erp_projects/{docId} {
       allow get: if mayRead() && (resource == null || staffCanReadDoc(resource.data));
@@ -2428,14 +2446,20 @@ service cloud.firestore {
 
 
 
-      function financeLedgerCreateAllowed(data) {
+      function chartCatalogueGate(data, id, cashier) {
+        let chart = data.get('kind', '') == 'CHART_CATALOGUE';
+        let canonical = id == 'chart-catalogue-' + data.get('entity', '');
+        return chart ? cashier && canonical : !id.matches('chart-catalogue-.*');
+      }
+
+      function financeLedgerCreateAllowed(data, id) {
         let admin = subsystemCanonicalAdmin();
         let actor = admin ? {} : subsystemActor();
         let scoped = admin || (subsystemActiveStaff(actor) && profileSees(actor, data));
         let writer = admin ||
           actor.get('departmentCode', '') in ['PHONG_TAI_CHINH_KE_TOAN', 'BAN_TONG_GIAM_DOC'];
         let cashier = admin || cashProfile(actor);
-        return scoped && writer &&
+        return chartCatalogueGate(data, id, cashier) && scoped && writer &&
           (!('status' in data) || data.status == 'PENDING' ||
             (data.status in ['APPROVED', 'PAID'] && cashier) ||
             (data.status == 'REJECTED' && cashier && rejectReasonOk()));
@@ -2443,29 +2467,30 @@ service cloud.firestore {
 
 
 
-      function financeLedgerUpdateAllowed(data) {
+      function financeLedgerUpdateAllowed(data, id) {
         let admin = subsystemCanonicalAdmin();
         let actor = admin ? {} : subsystemActor();
         let scoped = admin || (subsystemActiveStaff(actor) && profileSees(actor, data));
         let amountLocked = incoming().get('amount', 0) == existing().get('amount', 0);
         let statusLocked = incoming().get('status', '') == existing().get('status', '');
+        let cashier = admin || cashProfile(actor);
         // Re-use the admin result; calling entityUnchanged() here would
         // repeat authorization lookups and exceed the legacy email-path budget.
-        return scoped && (admin ||
+        return chartCatalogueGate(incoming(), id, cashier) && chartCatalogueGate(data, id, cashier) &&
+          scoped && (admin ||
           incoming().get('entity', 'MIG') == existing().get('entity', 'MIG')) && (
           (actor.get('departmentCode', '') == 'PHONG_TAI_CHINH_KE_TOAN' &&
             amountLocked && statusLocked) ||
-          ((admin || cashProfile(actor)) &&
-            (admin || amountLocked) && rejectReasonOk())
+          (cashier && (admin || amountLocked) && rejectReasonOk())
         );
       }
 
       allow get: if resource == null ? subsystemCanRead('15_TAI_CHINH') : subsystemCanReadDoc(resource.data, '15_TAI_CHINH');
       allow list: if subsystemCanReadDoc(resource.data, '15_TAI_CHINH');
-      allow create: if financeLedgerCreateAllowed(incoming()) && hasValidId(docId) &&
+      allow create: if financeLedgerCreateAllowed(incoming(), docId) && hasValidId(docId) &&
         isValidBoundedString('entryCode', 64) &&
         isValidNonNegNumber('amount');
-      allow update: if financeLedgerUpdateAllowed(existing()) && hasValidId(docId) && idUnchanged() &&
+      allow update: if financeLedgerUpdateAllowed(existing(), docId) && hasValidId(docId) && idUnchanged() &&
         isValidNonNegNumber('amount');
       allow delete: if subsystemCanonicalAdmin();
     }
