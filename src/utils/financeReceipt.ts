@@ -35,7 +35,7 @@ export function isBookedExpense(expense: { status?: string }): boolean {
 }
 
 /**
- * Chi phí vận hành đã duyệt. Phiếu thu (kể cả đã xác nhận) và danh mục ngân hàng không phải chi phí.
+ * Chi phí vận hành đã duyệt. Phiếu thu (kể cả đã xác nhận), danh mục ngân hàng và hệ thống tài khoản không phải chi phí.
  */
 export function operatingCostTotal(
   entries: readonly {

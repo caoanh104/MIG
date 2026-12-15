@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { approvalListEquals, auditLogListEquals, canConfirmCash, canDecideApprovalItem, canDecideSalesProcess, canEditSalesThreshold, financeDutyOf, isApprovalQueueReader, isSecurityLogReader, listEntityScope, loginLogListEquals, nextFinanceDuty, pinnedOperatingEntity, recordEntityFor } from './dutyRoles';
+import { approvalListEquals, auditLogListEquals, canConfirmCash, canDecideApprovalItem, canDecideSalesProcess, canEditChart, canEditSalesThreshold, financeDutyOf, isApprovalQueueReader, isSecurityLogReader, listEntityScope, loginLogListEquals, nextFinanceDuty, pinnedOperatingEntity, recordEntityFor } from './dutyRoles';
 
 const clerk = {
   id: 'clerk',
@@ -26,6 +26,11 @@ const sales = {
 
 assert.equal(financeDutyOf(clerk), 'KE_TOAN_VIEN');
 assert.equal(financeDutyOf(chief), 'KE_TOAN_TRUONG');
+assert.equal(canEditChart(clerk), false);
+assert.equal(canEditChart(chief), true);
+assert.equal(canEditChart(bgd), true);
+assert.equal(canEditChart({ ...clerk, id: 'admin', role: 'SUPREME_ADMIN' }), true);
+assert.equal(canEditChart({ ...chief, status: 'LOCKED' }), false);
 assert.equal(canConfirmCash(clerk), false);
 assert.equal(canConfirmCash(clerk, true), true);
 assert.equal(canConfirmCash(chief), true);

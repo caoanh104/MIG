@@ -11,8 +11,17 @@ export type PeriodMode = 'month' | 'quarter' | 'year' | 'custom';
 export interface ChartAccount {
   code: string;
   name: string;
-  level: 1 | 2;
+  level: 1 | 2 | 3 | 4;
   parent?: string;
+  nameEn?: string;
+  /** Tính chất: Dư Nợ, Dư Có, Lưỡng tính, ... */
+  nature?: string;
+  /** false: ẩn khỏi ô chọn, chứng từ cũ vẫn đọc được tên. */
+  active?: boolean;
+  /** TT200 là danh mục cố định. COMPANY là mã pháp nhân tự thêm. */
+  origin?: 'TT200' | 'COMPANY';
+  /** Tên Thông tư 200 khi pháp nhân đổi tên một mã có sẵn. */
+  baseName?: string;
 }
 
 export interface BankAccountRecord {
@@ -76,6 +85,8 @@ export interface LedgerEntry {
   status?: string;
   category?: string;
   bankAccounts?: unknown;
+  /** Danh mục tài khoản thêm/đổi của một pháp nhân. Chỉ chứng từ CHART_CATALOGUE. */
+  chartAccounts?: unknown;
   /** Chỉ phiếu thu: true khi phiếu thanh toán đã tải và đã xác nhận tiền. */
   receiptConfirmed?: boolean;
 }
