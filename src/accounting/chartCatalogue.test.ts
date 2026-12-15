@@ -428,3 +428,5 @@ assert.equal(fileDiff.rows.some((item) => item.code === '99999'), false);
 assert.equal(fileDiff.rows.find((item) => item.code === '13101')?.status, 'new');
 assert.equal(fileDiff.rows.find((item) => item.code === '13101')?.parent, '131');
 assert.equal(fileDiff.rows.find((item) => item.code === '13101')?.name, 'Phải thu nội bộ A');
+
+// Hệ thống tài khoản: đồng bộ lại AI Studio (15/12/2026)

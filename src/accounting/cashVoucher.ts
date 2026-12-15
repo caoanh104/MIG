@@ -391,3 +391,5 @@ export function cashVoucherForExpense(expense: ExpenseVoucherSource, entries: re
   const entity = asCompanyEntity(expense.entity);
   return buildExpenseVoucher(expense, collectBankAccounts(entries, entity), effectiveChartFor(entries, entity));
 }
+
+// Hệ thống tài khoản: đồng bộ lại AI Studio (15/12/2026)
