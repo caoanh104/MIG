@@ -4886,16 +4886,22 @@ service cloud.firestore {
           (d.kind == 'OT' && head(w, d) && !own(d) && !legacy(d) && mate(d) && d.status == 'CHO_HCNS' && d.createdByUid == request.auth.uid && d.managerUid == request.auth.uid && d.hours > 0 && d.hours <= 12 && d.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') && d.yearMonth == d.date[0:7] && id == 'ot-' + d.entity + '-' + d.personKey + '-' + d.date));
       }
       function updateOk(id) {
+        let n = incoming();
+        let e = existing();
+        return (e.kind == 'OT' && e.status == 'TU_CHOI' && n.status == 'CHO_QUAN_LY' && n.kind == 'OT' && e.get('ownerUid','') == request.auth.uid && n.date == e.date && n.personKey == e.personKey && n.entity == e.entity && n.yearMonth == e.yearMonth && n.hours > 0 && n.hours <= 12 && hasValidId(id) && idUnchanged())
+          || restUpdate(id);
+      }
+      function restUpdate(id) {
         let w = who();
         let n = incoming();
         let e = existing();
         let keys = n.diff(e).affectedKeys();
-        return w.on && hasValidId(id) && idUnchanged() && base(n) && see(w, e) && n.kind == e.kind && n.entity == e.entity && n.get('personKey','') == e.get('personKey','') && (n.get('yearMonth','') == e.get('yearMonth','') || (n.kind == 'OT' && n.date is string && n.yearMonth is string && n.date.matches(n.yearMonth + '-[0-9]{2}'))) && (n.get('ownerUid','') == e.get('ownerUid','') || e.get('ownerUid','') == '') && (
+        return w.on && hasValidId(id) && idUnchanged() && base(n) && see(w, e) && n.kind == e.kind && n.entity == e.entity && n.get('personKey','') == e.get('personKey','') && n.get('yearMonth','') == e.get('yearMonth','') && (n.kind != 'OT' || n.date == e.date) && (n.get('ownerUid','') == e.get('ownerUid','') || e.get('ownerUid','') == '') && (
           (e.kind == 'SHEET' && w.hr && !own(e) && !own(n) && !legacy(e) && !legacy(n) && !shut(e.entity, e.yearMonth) && n.days.matches('^[.CNPKLT]{31}$')) ||
           (e.kind == 'QUOTA' && w.hr && !own(e) && !legacy(e)) ||
           (e.kind == 'CAL' && w.hr && n.saturday in ['OFF','HALF','WORK'] && n.holidays is list && n.holidays.size() <= 40) ||
           (e.kind == 'LOCK' && ((n.locked == true && w.hr) || (e.locked == true && n.locked == false && w.ex))) ||
-          (e.kind in ['LEAVE','OT'] && own(e) && e.status == 'CHO_QUAN_LY' && n.status in ['CHO_QUAN_LY','TU_CHOI'] && keys.hasOnly(['status','reason','from','to','date','days','hours','leaveType','dayKind','startHalf','endHalf','year','yearMonth','updatedAt']) && dayOk(n.get('from','')) && dayOk(n.get('to','')) && dayOk(n.get('date','')) && (n.kind != 'LEAVE' || (n.days > 0 && n.days <= 60 && n.from.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') && n.to.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'))) && (n.kind != 'OT' || (n.hours > 0 && n.hours <= 12 && n.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') && n.yearMonth == n.date[0:7]))) ||
+          (e.kind in ['LEAVE','OT'] && own(e) && e.status == 'CHO_QUAN_LY' && n.status in ['CHO_QUAN_LY','TU_CHOI'] && keys.hasOnly(['status','reason','from','to','days','hours','leaveType','dayKind','startHalf','endHalf','year','updatedAt']) && dayOk(n.get('from','')) && dayOk(n.get('to','')) && dayOk(n.get('date','')) && (n.kind != 'LEAVE' || (n.from <= n.to && n.days > 0 && n.days <= 60 && (n.from != n.to || n.days <= 1) && n.from.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') && n.to.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'))) && (n.kind != 'OT' || (n.hours > 0 && n.hours <= 12))) ||
           (e.kind in ['LEAVE','OT'] && !own(e) && keys.hasOnly(['status','managerUid','managerName','managerAt','managerNote','hrUid','hrName','hrAt','hrNote','updatedAt']) && (
             (e.status == 'CHO_QUAN_LY' && n.status == 'CHO_HCNS' && n.get('managerUid','') == request.auth.uid && (e.get('managerUid','') == '' || e.get('managerUid','') == request.auth.uid) && (head(w, e) || w.ex)) ||
             (e.status == 'CHO_QUAN_LY' && n.status == 'TU_CHOI' && (head(w, e) || w.ex)) ||

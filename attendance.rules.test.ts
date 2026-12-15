@@ -132,7 +132,8 @@ async function main() {
     await expectAllow('nhan su gui don cua minh', setDoc(doc(staff, 'erp_attendance', own.id), own));
     await expectAllow('doc quy phep chua co', getDoc(doc(hr, 'erp_attendance', 'qt-MIG-staff-mig-2099')));
     await expectAllow('chu don doc quy phep chua co', getDoc(doc(staff, 'erp_attendance', 'qt-MIG-staff-mig-2099')));
-    await expectAllow('chu don sua so ngay khi con cho', updateDoc(doc(staff, 'erp_attendance', own.id), { days: 2 }));
+    await expectAllow('chu don sua ly do khi con cho', updateDoc(doc(staff, 'erp_attendance', own.id), { reason: 'Viec nha' }));
+    await expectDeny('cung ngay khong dat qua 1 ngay', updateDoc(doc(staff, 'erp_attendance', own.id), { days: 2 }));
     await expectDeny('chu don khong dat qua 60 ngay', updateDoc(doc(staff, 'erp_attendance', own.id), { days: 61 }));
     await expectDeny('quan ly khong sua so ngay', updateDoc(doc(head, 'erp_attendance', own.id), { days: 3 }));
     await expectDeny(

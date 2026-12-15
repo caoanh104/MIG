@@ -87,7 +87,16 @@ const OvertimeTab: React.FC<Props> = ({ actor, email, entity, items, employees, 
       onShowToast('Giờ làm thêm là bội số 0,5 và không quá 12 giờ.', 'error');
       return;
     }
-    const already = otHoursOnDate(items, subject.personKey, form.date);
+    const sameDay = items.find((item) => item.personKey === subject.personKey && item.date === form.date);
+    if (sameDay && sameDay.status !== 'TU_CHOI' && sameDay.status !== 'CHO_QUAN_LY') {
+      onShowToast('Ngày này đã có đơn làm thêm đã xử lý.', 'error');
+      return;
+    }
+    if (sameDay?.status === 'TU_CHOI' && forOther) {
+      onShowToast('Ngày này đã có đơn rút. Người đó cần gửi lại.', 'error');
+      return;
+    }
+    const already = otHoursOnDate(items, subject.personKey, form.date, sameDay?.id);
     if (already + hours > 12) {
       onShowToast(`Ngày này đã đăng ký ${already} giờ. Tổng không quá 12 giờ.`, 'error');
       return;
