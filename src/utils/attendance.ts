@@ -392,6 +392,10 @@ export function lockDocId(entity: EntityCode, yearMonth: string): string {
   return `lk-${entity}-${yearMonth}`;
 }
 
+export function otDocId(entity: EntityCode, personKey: string, date: string): string {
+  return `ot-${entity}-${personKey}-${date}`;
+}
+
 export function calendarDocId(entity: EntityCode): string {
   return `cal-${entity}`;
 }

@@ -215,8 +215,8 @@ async function main() {
         updatedAt: '2026-12-01T00:00:00.000Z'
       })
     );
-    await expectAllow('quan ly dang ky giup dung ho so trong phong', setDoc(doc(head, 'erp_attendance', 'ot-mate'), {
-      id: 'ot-mate',
+    await expectAllow('quan ly dang ky giup dung ho so trong phong', setDoc(doc(head, 'erp_attendance', 'ot-MIG-staff-mig-2026-12-15'), {
+      id: 'ot-MIG-staff-mig-2026-12-15',
       kind: 'OT',
       entity: 'MIG',
       personKey: 'staff-mig',
@@ -336,6 +336,10 @@ async function main() {
       unlockedAt: '',
       updatedAt: '2026-12-28T00:00:00.000Z'
     };
+    await expectDeny('khong chiem id chot bang bang cong', setDoc(doc(hr, 'erp_attendance', 'lk-MVN-2026-12'), {
+      ...sheet('lk-MVN-2026-12'),
+      locked: true
+    }));
     await expectAllow('hanh chinh chot cong', setDoc(doc(hr, 'erp_attendance', lock.id), lock));
     await expectDeny('hanh chinh khong sua bang cong da chot', updateDoc(doc(hr, 'erp_attendance', mine.id), { note: 'sua sau chot' }));
     await expectDeny('khong doi thang de ne chot', updateDoc(doc(hr, 'erp_attendance', mine.id), { yearMonth: '2026-11' }));

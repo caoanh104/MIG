@@ -6,7 +6,7 @@ import {
   canActOnRequest,
   dayKindIssue,
   managerFilesForOther,
-  newRequestId,
+  otDocId,
   otHoursOnDate,
   otLimitWarning,
   otPeriodHours,
@@ -106,7 +106,7 @@ const OvertimeTab: React.FC<Props> = ({ actor, email, entity, items, employees, 
     setBusy(true);
     try {
       const now = new Date().toISOString();
-      const id = newRequestId('ot', actor.uid);
+      const id = otDocId(entity, subject.personKey, form.date);
       const doc: OtDoc = {
         id,
         kind: 'OT',
