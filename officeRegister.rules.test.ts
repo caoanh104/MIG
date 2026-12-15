@@ -10,7 +10,13 @@ import { collection, doc, getDoc, getDocs, query, setDoc, updateDoc, where, dele
 const rules = readFileSync('firestore.rules', 'utf8');
 const blockAt = rules.indexOf('match /erp_office_registers/');
 assert.ok(blockAt > 0);
-const blockBytes = Buffer.byteLength(rules.slice(blockAt));
+// Đo đúng khối (đếm ngoặc từ dấu { cuối dòng match), không tới hết file: PR khác thêm khối sau.
+let blockEnd = rules.indexOf('{\n', blockAt);
+for (let i = blockEnd, depth = 0; i < rules.length; i += 1) {
+  if (rules[i] === '{') depth += 1;
+  else if (rules[i] === '}') { depth -= 1; if (depth === 0) { blockEnd = i + 1; break; } }
+}
+const blockBytes = Buffer.byteLength(rules.slice(blockAt, blockEnd));
 assert.ok(blockBytes < 8000, `khối erp_office_registers ${blockBytes} byte, vượt ngân sách khối`);
 assert.doesNotMatch(rules, /203556/);
 
