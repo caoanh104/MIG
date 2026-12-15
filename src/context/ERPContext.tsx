@@ -675,9 +675,12 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       onStatus?: (status: 'snapshot' | 'error') => void
     ) => {
       const equals = equalsOverride ?? (entityScoped.has(colName) ? entityEquals : []);
+      let sawSnapshot = false;
       return subscribeErpCollection<T>(
         colName,
         async (items) => {
+        const firstOfThisListen = !sawSnapshot;
+        sawSnapshot = true;
         if (items.length === 0 && !seededFlagsRef.current[colName]) {
           seededFlagsRef.current[colName] = true;
           if ((entityScoped.has(colName) && entityScope) || (equalsOverride && equalsOverride.length > 0) || anyOf.length > 0) {
@@ -709,8 +712,12 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           ) {
             hydrateSigningSecrets(normalized.map((it) => it.id)).catch(() => {});
           }
+        } else if (firstOfThisListen && onStatus) {
+          // Listener mới mà sổ rỗng: xóa danh sách của phiên trước, rồi mới mở danh mục.
+          setter([]);
+          onStatus('snapshot');
         } else {
-          // Snapshot rỗng sau lần đầu: dữ liệu đã áp. Vẫn báo đã nghe, để sổ không kẹt trạng thái tải.
+          // Snapshot rỗng tiếp theo trên cùng listener: không xóa sổ đang mở.
           onStatus?.('snapshot');
         }
       },
