@@ -5151,44 +5151,6 @@ match /erp_employee_change_logs/{docId} {
           'e': p.get('entity', ''), 'd': dept, 'r': role};
       }
       function ent(x, data) { return x.a || x.e == 'ALL' || data.entity == x.e; }
-      function shape() {
-        let d = incoming();
-        return d.kind in ['MEETING','ROOM','VEHICLE','HOLD','VEHICLE_REQ','TRIP','TRIP_CLAIM','GUEST','NOTICE','VSLOT','THRESHOLD'] &&
-          d.entity in ['MIG','MVN','MSG'] && d.ownerUid is string && d.ownerUid.size() > 0 && d.ownerUid.size() <= 128 &&
-          d.title is string && d.title.size() > 0 && d.title.size() <= 300 &&
-          d.status is string && d.status.size() > 0 && d.status.size() <= 32 &&
-          d.participantUids is list && d.participantUids.size() <= 40 &&
-          d.confidential is bool && (d.confidential == false || d.kind in ['MEETING', 'NOTICE']) &&
-          d.get('lines', []) is list && d.get('lines', []).size() <= 8 &&
-          d.get('slotIds', []) is list && d.get('slotIds', []).size() <= 6 &&
-          isValidNonNegNumber('totalVnd');
-      }
-      function amt(ls, i) {
-        return ls.size() <= i ? 0 : (ls[i].amountVnd is int && ls[i].amountVnd >= 0 && ls[i].amountVnd <= 1000000000 ? ls[i].amountVnd : -1000000001);
-      }
-      function claimMath(d) {
-        let ls = d.lines;
-        return ls is list && ls.size() >= 1 && ls.size() <= 8 &&
-          d.totalVnd == amt(ls,0)+amt(ls,1)+amt(ls,2)+amt(ls,3)+amt(ls,4)+amt(ls,5)+amt(ls,6)+amt(ls,7);
-      }
-      function tripOk(d) {
-        let t = get(/databases/$(database)/documents/erp_office_admin/$(d.tripId)).data;
-        return t.kind == 'TRIP' && t.status == 'APPROVED' && t.entity == d.entity &&
-          (t.ownerUid == d.ownerUid || t.participantUids.hasAny([d.ownerUid]));
-      }
-      function slipOk(want) {
-        let a = get(/databases/$(database)/documents/erp_approvals/$(existing().approvalId)).data;
-        return a.status == want && a.sourceId == existing().id && a.sourceType == 'erp_office_admin' &&
-          a.kind == existing().kind && a.entity == existing().entity && a.requesterUid == existing().ownerUid;
-      }
-      function notParty() {
-        return request.auth.uid != existing().ownerUid && !existing().participantUids.hasAny([request.auth.uid]);
-      }
-      function keys(ok) { return incoming().diff(existing()).affectedKeys().hasOnly(ok); }
-      function limitOf(entity) {
-        let path = /databases/$(database)/documents/erp_office_admin/$('oa-limit-' + entity);
-        return exists(path) && get(path).data.limitVnd is int ? get(path).data.limitVnd : 5000000;
-      }
       function see(data) {
         let x = oa();
         let uid = request.auth.uid;
@@ -5200,95 +5162,6 @@ match /erp_employee_change_logs/{docId} {
         let deptClaim = data.kind == 'TRIP_CLAIM' && ent(x, data) && x.r == 'DEPT_HEAD' && x.d != '' && data.departmentCode == x.d;
         let threshold = ent(x, data) && data.kind == 'THRESHOLD';
         return x.s && (mine || mgr || catalog || pay || deptClaim || threshold);
-      }
-      function tiedSlot(docId) {
-        let b = getAfter(/databases/$(database)/documents/erp_office_admin/$(incoming().bookingId)).data;
-        return b.kind == 'VEHICLE_REQ' && b.id == incoming().bookingId && b.vehicleId == incoming().vehicleId &&
-          b.ownerUid == incoming().ownerUid && b.entity == incoming().entity && b.slotIds.hasAny([docId]);
-      }
-      function slotBack(d, i) {
-        let s = getAfter(/databases/$(database)/documents/erp_office_admin/$(d.slotIds[i])).data;
-        return s.kind == 'VSLOT' && s.bookingId == d.id && s.vehicleId == d.vehicleId;
-      }
-      function make(docId) {
-        let x = oa();
-        let d = incoming();
-        return x.s && hasValidId(docId) && shape() && d.ownerUid == request.auth.uid && ent(x, d) &&
-          (x.a || d.departmentCode == x.d) &&
-          (!(d.kind in ['ROOM','VEHICLE']) || x.m) &&
-          (d.kind != 'THRESHOLD' || ((x.hcHead || x.a) && docId == 'oa-limit-' + d.entity && d.limitVnd is int && d.limitVnd >= 0)) &&
-          (d.kind != 'VSLOT' || (docId == 'vs-' + d.vehicleId + '-' + d.slotKey && d.slotKey.matches('^[0-9]{8}T[0-9]{4}$') && d.status == 'HELD' && d.title == 'Giữ xe' && d.note == '' && tiedSlot(docId))) &&
-          (d.kind != 'HOLD' || ((d.title == 'Đặt phòng' || d.title == 'Đặt xe') && d.note == '' && d.sourceId.size() > 0)) &&
-          (d.kind != 'TRIP_CLAIM' || (docId == 'claim-' + d.tripId && claimMath(d) && tripOk(d) && d.limitVnd == limitOf(d.entity) && d.status in ['DRAFT','PENDING'])) &&
-          (d.kind != 'VEHICLE_REQ' || (d.status in ['DRAFT','PENDING'] && d.slotKey.matches('^[0-9]{8}T[0-9]{4}$') && d.slotIds.size() >= 1 && d.slotIds.size() <= 6 && d.slotIds[0] == 'vs-' + d.vehicleId + '-' + d.slotKey && slotBack(d, 0) && (d.slotIds.size() < 2 || slotBack(d, 1)) && (d.slotIds.size() < 3 || slotBack(d, 2)) && (d.slotIds.size() < 4 || slotBack(d, 3)) && (d.slotIds.size() < 5 || slotBack(d, 4)) && (d.slotIds.size() < 6 || slotBack(d, 5)))) &&
-          (d.kind != 'TRIP' || d.status in ['DRAFT','PENDING']) &&
-          (d.kind != 'NOTICE' || d.status == 'NEW') &&
-          !(d.status in ['APPROVED','DEPT_OK','CHUYEN_KE_TOAN']);
-      }
-      function claimForward(x) {
-        let n = incoming().status;
-        let p = existing().status;
-        let over = existing().limitVnd is int ? existing().totalVnd > existing().limitVnd : existing().totalVnd > limitOf(existing().entity);
-        let head = x.r == 'DEPT_HEAD' && x.d == existing().departmentCode;
-        let board = x.a || x.bgd;
-        return notParty() && (
-          (n == 'DEPT_OK' && p == 'PENDING' && over && head) ||
-          (n == 'APPROVED' && p == 'PENDING' && !over && head && slipOk('Đã phê duyệt')) ||
-          (n == 'APPROVED' && p == 'DEPT_OK' && over && board && slipOk('Đã phê duyệt')) ||
-          (n == 'REJECTED' && (p == 'PENDING' || p == 'DEPT_OK') && (head || board) && slipOk('Từ chối')) ||
-          (n == 'CHUYEN_KE_TOAN' && p == 'APPROVED' && (x.m || board))
-        );
-      }
-      function reqForward(x) {
-        let n = incoming().status;
-        let p = existing().status;
-        return notParty() && (x.m || x.a) && p == 'PENDING' &&
-          ((n == 'APPROVED' && slipOk('Đã phê duyệt')) || (n == 'REJECTED' && slipOk('Từ chối')));
-      }
-      function change(docId) {
-        let x = oa();
-        let meta = hasValidId(docId) && shape() && idUnchanged() && incoming().kind == existing().kind &&
-          incoming().ownerUid == existing().ownerUid && incoming().entity == existing().entity &&
-          incoming().departmentCode == existing().departmentCode &&
-          incoming().createdAt == existing().createdAt;
-        let own = request.auth.uid == existing().ownerUid;
-        let draft = own && existing().kind in ['VEHICLE_REQ','TRIP','TRIP_CLAIM','GUEST'] &&
-          existing().status in ['DRAFT','REJECTED'] && incoming().status in ['DRAFT','REJECTED','PENDING'] &&
-          (existing().kind != 'TRIP_CLAIM' || (claimMath(incoming()) && incoming().tripId == existing().tripId && incoming().limitVnd == existing().limitVnd)) &&
-          (existing().kind != 'VEHICLE_REQ' || incoming().status != 'PENDING' || (
-            incoming().slotIds.size() >= 1 && incoming().slotIds.size() <= 6 &&
-            incoming().slotIds[0] == 'vs-' + incoming().vehicleId + '-' + incoming().slotKey &&
-            slotBack(incoming(), 0) && (incoming().slotIds.size() < 2 || slotBack(incoming(), 1)) &&
-            (incoming().slotIds.size() < 3 || slotBack(incoming(), 2)) && (incoming().slotIds.size() < 4 || slotBack(incoming(), 3)) &&
-            (incoming().slotIds.size() < 5 || slotBack(incoming(), 4)) && (incoming().slotIds.size() < 6 || slotBack(incoming(), 5))
-          ));
-        let withdraw = own && existing().status == 'PENDING' && incoming().status == 'DRAFT' && incoming().approvalId == '' &&
-          keys(['status', 'approvalId', 'updatedAt']);
-        let decide = keys(['status', 'updatedAt', 'driverUid', 'driverName']) && (
-          (existing().kind == 'TRIP_CLAIM' && claimForward(x)) ||
-          (existing().kind in ['VEHICLE_REQ','TRIP'] && reqForward(x))
-        );
-        let meeting = own && existing().kind == 'MEETING' &&
-          (incoming().status == existing().status || incoming().status in ['SCHEDULED','CANCELLED','MINUTED']);
-        let chair = existing().kind == 'MEETING' && existing().chairUid == request.auth.uid && x.s &&
-          keys(['minutes', 'conclusions', 'status', 'updatedAt']) &&
-          (incoming().status == existing().status || incoming().status == 'MINUTED');
-        let holdOk = existing().kind == 'HOLD' && incoming().note == '' && incoming().title == existing().title &&
-          incoming().sourceId == existing().sourceId && (
-            (incoming().status == 'CANCELLED' && keys(['status', 'updatedAt']) && (own || ((x.m || x.a) && ent(x, existing())))) ||
-            (own && (incoming().status == existing().status || (existing().status == 'CANCELLED' && incoming().status == 'BOOKED')) &&
-              keys(['startsAt', 'endsAt', 'roomId', 'vehicleId', 'status', 'updatedAt']))
-          );
-        let driver = existing().kind == 'VEHICLE_REQ' && incoming().status == existing().status &&
-          existing().status in ['PENDING', 'APPROVED'] && (x.m || x.a) && ent(x, existing()) &&
-          keys(['driverUid', 'driverName', 'updatedAt']);
-        return meta && (draft || withdraw || decide || meeting || chair || holdOk || driver ||
-          (existing().kind == 'MEETING' && incoming().status == 'CANCELLED' && keys(['status', 'updatedAt']) &&
-            ent(x, existing()) && (own || ((x.m || x.a) && (!existing().confidential || x.a || x.bgd || x.hcHead)))) ||
-          (own && existing().status == 'PENDING' && incoming().status == 'PENDING' && incoming().approvalId is string &&
-            incoming().approvalId.size() > 0 && keys(['approvalId', 'updatedAt'])) ||
-          ((x.m || x.a) && ent(x, existing()) && existing().kind in ['ROOM','VEHICLE']) ||
-          ((x.hcHead || x.a) && existing().kind == 'THRESHOLD' && existing().id == 'oa-limit-' + existing().entity));
       }
       function listOk() {
         let x = oa();
@@ -5304,8 +5177,9 @@ match /erp_employee_change_logs/{docId} {
       }
       allow get: if resource != null && see(resource.data);
       allow list: if listOk();
-      allow create: if make(docId);
-      allow update: if change(docId);
+      // Tạo / sửa qua hàm máy chủ writeOfficeAdmin (functions/src/officeAdminWrite.ts): rules gốc làm tổng
+      // kích thước sau biên dịch vượt 256.000 byte. Quyền giữ nguyên, chỉ chuyển chỗ xét. Xóa ô giờ xe vẫn ở đây.
+      allow create, update: if false;
       allow delete: if resource.data.kind == 'VSLOT' && oa().s &&
         (resource.data.ownerUid == request.auth.uid || (oa().m && ent(oa(), resource.data)));
       allow delete: if subsystemCanonicalAdmin();
@@ -5320,21 +5194,10 @@ match /erp_employee_change_logs/{docId} {
       function cvOff(p){return p.get('role','')=='SUPREME_ADMIN'||p.get('departmentCode','') in ['BAN_TONG_GIAM_DOC','PHONG_HANH_CHINH_NHAN_SU'];}
       function cvEnt(p,data,list){return broadProfile(p)||(list?p.get('entity','MIG')==data.entity:profileSees(p,data));}
       function cvRead(data,list){let a=subsystemCanonicalAdmin();let p=a?{}:subsystemActor();return a||(subsystemActiveStaff(p)&&cvEnt(p,data,list)&&(cvOff(p)||request.auth.uid in data.get('uids',[])||data.kind=='SEAL'));}
-      function cvDay(n){let v=incoming().get(n,'');return v==''||(v is string&&v.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'));}
-      function cvSt(){let d=incoming();return (d.kind=='IN'&&d.status in ['W','P','X','L'])||(d.kind=='OUT'&&d.status in ['N','C','A','R','H'])||(d.kind=='SEAL'&&d.status in ['G','M','S'])||(d.kind=='REQ'&&d.status in ['C','A','R','K','M','T'])||(d.kind=='LEGAL'&&d.status in ['V','L'])||(d.kind=='COUNTER'&&d.status=='OPEN');}
-      function cvOk(){let d=incoming();return cvSt()&&d.kind in ['COUNTER','IN','OUT','SEAL','REQ','LEGAL']&&d.entity in ['MIG','MVN','MSG']&&d.year.size()==4&&d.summary.size()<1001&&d.note.size()<2001&&d.uids.size()<13&&d.get('sender','').size()<201&&d.get('recipient','').size()<201&&d.get('docNo','').size()<81&&d.get('reason','').size()<1001&&d.get('signerName','').size()<121&&d.get('assigneeName','').size()<121&&d.get('keeperName','').size()<121&&d.get('sealName','').size()<201&&d.get('issuer','').size()<201&&d.get('lastId','').size()<81&&cvDay('receivedOn')&&cvDay('dueOn')&&cvDay('expiresOn')&&cvDay('docDate')&&(d.kind!='IN'||d.receivedOn.matches('^'+d.year+'-[0-9]{2}-[0-9]{2}$'))&&(d.kind!='OUT'||(d.docDate.matches('^'+d.year+'-[0-9]{2}-[0-9]{2}$')&&((d.status!='H'&&d.seq==0&&d.regNo==''&&d.symbol=='')||(d.status=='H'&&d.seq>0))))&&(d.kind!='LEGAL'||d.expiresOn.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'))&&(d.kind!='COUNTER'||(d.book in ['IN','OUT']&&d.seq is int&&d.seq>=0&&d.prefix.size()>1&&d.prefix.size()<17&&d.uids.size()==0))&&(d.kind=='COUNTER'||(d.summary.size()>0&&d.createdByUid in d.uids))&&((d.kind!='SEAL'&&d.kind!='REQ')||d.keeperUid in d.uids);}
-      function cvKeep(){let d=incoming();let s=get(/databases/$(database)/documents/erp_office_registers/$(d.sealId)).data;return d.kind!='REQ'||(s.kind=='SEAL'&&s.entity==d.entity&&s.get('keeperUid','')==d.keeperUid);}
-      function cvNew(){let a=subsystemCanonicalAdmin();let p=a?{}:subsystemActor();let d=incoming();let live=subsystemActiveStaff(p);let off=a||(live&&cvOff(p)&&profileSees(p,d));let own=live&&profileSees(p,d)&&d.createdByUid==request.auth.uid;let start=(d.kind=='IN'&&d.status=='W')||(d.kind=='OUT'&&d.status=='N'&&d.get('approvalId','')==''&&d.seq==0)||(d.kind=='SEAL'&&d.status=='G')||(d.kind=='REQ'&&d.status=='C'&&d.get('approvalId','')=='')||(d.kind=='LEGAL'&&d.status=='V');let slot=d.entity+'-'+d.year+'-';return d.createdByUid==request.auth.uid&&((d.kind=='COUNTER'&&d.seq in [0,1]&&docId==slot+d.book&&off)||(start&&docId!=slot+'IN'&&docId!=slot+'OUT'&&(off||(own&&d.kind in ['OUT','REQ']))));}
-      function cvApr(){let d=incoming();let x=get(/databases/$(database)/documents/erp_approvals/$(d.approvalId)).data;let who=x.get('approvedByUid','');let scope=x.get('approverEntity','');return x.status=='Đã phê duyệt'&&x.sourceId==d.id&&x.get('sourceType','')=='erp_office_registers'&&x.get('entity','')==d.entity&&x.get('createdByUid','')==d.createdByUid&&x.get('kind','')==d.kind&&who.size()>0&&who!=d.createdByUid&&who!=x.get('requesterUid','')&&(scope==d.entity||scope=='ALL'||x.get('approverDept','')=='BAN_TONG_GIAM_DOC');}
-      function cvGate(){let d=incoming();let e=existing();return (d.status!='H'||e.status=='A')&&(d.status!='K'||e.status=='A')&&(d.status!='T'||e.status=='M')&&((d.status!='A'&&!(d.kind=='REQ'&&d.status=='M'&&d.status!=e.status))||cvApr());}
-      function cvNum(){let d=incoming();let go=request.method=='update'&&d.kind=='OUT'&&existing().status=='A'&&d.status=='H';let inn=request.method=='create'&&d.kind=='IN';let book=inn?'IN':'OUT';let path=/databases/$(database)/documents/erp_office_registers/$(d.entity+'-'+d.year+'-'+book);let c=getAfter(path).data;let step=exists(path)?c.seq==get(path).data.seq+1:c.seq==1;return (!go&&!inn)||(d.seq==c.seq&&c.get('lastId','')==d.id&&step&&d.regNo.matches('^0*'+string(d.seq)+'/'+d.year+'$')&&(inn||d.symbol==d.regNo+'/'+c.prefix));}
-      function cvFwd(){let e=existing();let d=incoming();return (e.kind!='OUT'&&e.kind!='REQ')||(e.kind=='OUT'&&((e.status=='N'&&d.status in ['N','C'])||(e.status=='R'&&d.status in ['R','N','C'])||(e.status=='C'&&d.status in ['C','A','R'])||(e.status=='A'&&d.status in ['A','H'])||(e.status=='H'&&d.status=='H')))||(e.kind=='REQ'&&((e.status=='C'&&d.status in ['C','A','R','M'])||(e.status=='R'&&d.status in ['R','C'])||(e.status=='A'&&d.status in ['A','K'])||(e.status=='M'&&d.status in ['M','T'])||((e.status=='K'||e.status=='T')&&d.status==e.status)));}
-      function cvLock(){let e=existing();let d=incoming();let k=incoming().diff(e).affectedKeys();let soft=(e.kind!='OUT'&&e.kind!='REQ')||(e.kind=='OUT'&&e.status in ['N','R']&&d.status in ['N','R','C'])||(e.kind=='REQ'&&e.status=='R'&&d.status in ['R','C']);return soft||k.hasOnly(['status','seq','regNo','symbol','updatedAt','updatedBy','borrowedAt','returnedAt','stampedAt','approvalId']);}
-      function cvUp(){let a=subsystemCanonicalAdmin();let p=a?{}:subsystemActor();let d=incoming();let e=existing();let live=subsystemActiveStaff(p);let off=a||(live&&cvOff(p)&&profileSees(p,d));let k=incoming().diff(e).affectedKeys();let hold=d.entity==e.entity&&d.kind==e.kind&&d.createdByUid==e.createdByUid&&d.createdAt==e.createdAt&&d.year==e.year;let sameNo=d.get('seq',0)==e.get('seq',0)&&d.get('regNo','')==e.get('regNo','')&&d.get('symbol','')==e.get('symbol','');let issuing=d.kind=='OUT'&&e.status=='A'&&d.status=='H';return (d.kind=='COUNTER'&&d.entity==e.entity&&d.book==e.book&&d.year==e.year&&off&&((k.hasOnly(['seq','lastId','updatedAt','updatedBy'])&&d.seq==e.seq+1&&d.prefix==e.prefix&&d.get('lastId','').size()>0)||(k.hasOnly(['prefix','updatedAt','updatedBy'])&&d.seq==e.seq)))||(d.kind!='COUNTER'&&hold&&cvFwd()&&(sameNo||issuing)&&cvGate()&&(!issuing||cvNum())&&cvLock()&&(off||(!off&&live&&profileSees(p,e)&&request.auth.uid in e.uids&&k.hasOnly(['status','approvalId','updatedAt','updatedBy','borrowedAt','returnedAt','stampedAt'])&&!(d.status in ['H','L','S'])&&(d.kind!='REQ'||d.keeperUid==e.keeperUid)&&((d.status!='K'&&d.status!='T'&&d.kind!='SEAL')||e.get('keeperUid','')==request.auth.uid))));}
       allow get: if resource==null&&isSignedIn()||resource!=null&&cvRead(resource.data,false);
       allow list: if cvRead(resource.data,true);
-      allow create: if cvNew()&&cvOk()&&cvNum()&&cvKeep()&&hasValidId(docId);
-      allow update: if cvUp()&&cvSt()&&hasValidId(docId)&&idUnchanged();
+      // Tạo/sửa đi qua hàm writeOfficeRegister (functions/src/officeRegisterWrite.ts): rules vượt 256.000 byte sau biên dịch.
+      allow create, update: if false;
       allow delete: if subsystemCanonicalAdmin();
     }
     match /erp_asset_office/{docId} {

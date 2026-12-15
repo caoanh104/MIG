@@ -16,6 +16,7 @@ import {
   type QueryDocumentSnapshot,
 } from 'firebase/firestore';
 import { db } from './firebase';
+import { writeOfficeDocs } from './officeAdminWriteApi';
 import { OFFICE_COLLECTION, claimLimitVnd, hoursBefore, type OfficeDoc, type OfficeEntity } from '../utils/officeAdmin';
 
 type Unsub = () => void;
@@ -107,22 +108,22 @@ export function subscribeOffice(
   };
 }
 
+// Tạo / sửa hồ sơ đi qua hàm máy chủ writeOfficeAdmin (xem officeAdminWriteApi.ts).
 export async function saveOffice(docRow: OfficeDoc): Promise<void> {
-  await setDoc(doc(db, OFFICE_COLLECTION, docRow.id), docRow);
+  await writeOfficeDocs([docRow]);
 }
 
 export async function saveOfficeBatch(rows: readonly OfficeDoc[]): Promise<void> {
-  const batch = writeBatch(db);
-  rows.forEach((row) => batch.set(doc(db, OFFICE_COLLECTION, row.id), row));
-  await batch.commit();
+  await writeOfficeDocs(rows);
 }
 
-/** Ghi hồ sơ và phiếu Mục 19 trong một lượt, để rules đọc được hồ sơ vừa tạo. */
+/**
+ * Ghi hồ sơ (qua máy chủ) rồi phiếu Mục 19 (rules đọc hồ sơ đã lưu). Không còn chung một batch:
+ * nếu phiếu ghi lỗi, hồ sơ đã lưu vẫn ở trạng thái chờ và người gửi trình lại được.
+ */
 export async function saveOfficeWithApproval(rows: readonly OfficeDoc[], approval: { id: string }): Promise<void> {
-  const batch = writeBatch(db);
-  rows.forEach((row) => batch.set(doc(db, OFFICE_COLLECTION, row.id), row));
-  batch.set(doc(db, 'erp_approvals', approval.id), approval);
-  await batch.commit();
+  await writeOfficeDocs(rows);
+  await setDoc(doc(db, 'erp_approvals', approval.id), approval);
 }
 
 export async function deleteOfficeDocs(ids: readonly string[]): Promise<void> {
@@ -179,7 +180,7 @@ export async function syncOfficeFromApproval(sourceId: string, status: 'APPROVED
     const limit = claimLimitVnd(row.limitVnd);
     if (row.totalVnd > limit && row.status !== 'DEPT_OK') return;
   }
-  await setDoc(ref, { ...row, status, updatedAt: new Date().toISOString() });
+  await writeOfficeDocs([{ ...row, status, updatedAt: new Date().toISOString() }]);
   if (row.kind === 'VEHICLE_REQ' && status === 'REJECTED' && row.slotIds.length) {
     await deleteOfficeDocs(row.slotIds);
   }
