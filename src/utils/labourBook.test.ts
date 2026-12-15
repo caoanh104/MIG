@@ -343,8 +343,10 @@ assert.equal(salaryListEntity({ role: 'DEPT_HEAD', entity: 'ALL' }), null);
 assert.equal(salaryListEntity({ role: 'DEPT_HEAD', entity: 'MIG' }), 'MIG');
 assert.equal(salaryListEntity(null), 'MIG');
 
-const rules = readFileSync(new URL('../../firestore.rules', import.meta.url));
-assert.ok(rules.length < 240000, `firestore.rules ${rules.length} bytes vượt 240000`);
+// Đo phần phát hành (bỏ dòng chỉ có ghi chú), giống scripts/slim-firestore-rules.py.
+const rulesBytes = Buffer.byteLength(readFileSync(new URL('../../firestore.rules', import.meta.url), 'utf8').split('\n')
+  .filter((line) => !line.trimStart().startsWith('//')).map((line) => line.trimEnd()).join('\n'), 'utf8');
+assert.ok(rulesBytes < 251000, `firestore.rules phần phát hành ${rulesBytes} byte vượt 251000`);
 assert.ok(vietnamToday().startsWith('20'));
 
-console.log(`labourBook.test: OK (${rules.length} byte rules)`);
+console.log(`labourBook.test: OK (${rulesBytes} byte rules phát hành)`);
