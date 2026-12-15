@@ -34,6 +34,8 @@ interface BankBooksPanelProps {
   entries: readonly LedgerEntry[];
   /** Chưa có snapshot thì danh sách còn là dữ liệu mẫu, không được ghi danh mục. */
   ledgerReady: boolean;
+  /** Đọc sổ lỗi. Không mở danh mục. */
+  ledgerFailed?: boolean;
   mayPrepare: boolean;
   onSaveCatalogue: (entity: CompanyEntity, accounts: BankAccountRecord[]) => Promise<void>;
   onShowToast: (msg: string, type?: 'success' | 'info' | 'error') => void;
@@ -50,6 +52,7 @@ export const BankBooksPanel: React.FC<BankBooksPanelProps> = ({
   selectedEntity,
   entries,
   ledgerReady,
+  ledgerFailed = false,
   mayPrepare,
   onSaveCatalogue,
   onShowToast
@@ -174,10 +177,13 @@ export const BankBooksPanel: React.FC<BankBooksPanelProps> = ({
         <DetailScreen accounts={accounts} accountId={accountId} onAccount={setAccountId} detail={detail} label={label} />
       )}
       {screen === 'summary' && <SummaryScreen summary={summary} label={label} scope={scope} />}
-      {screen === 'catalogue' && !ledgerReady && (
+      {screen === 'catalogue' && ledgerFailed && (
+        <EmptyBooks text="Không tải được sổ kế toán. Danh mục không mở để tránh ghi đè số liệu đang có. Tải lại trang rồi thử lại." />
+      )}
+      {screen === 'catalogue' && !ledgerReady && !ledgerFailed && (
         <EmptyBooks text="Đang tải sổ kế toán. Danh mục chưa lưu được cho đến khi sổ tải xong, để không ghi đè danh mục đang có." />
       )}
-      {screen === 'catalogue' && ledgerReady && (
+      {screen === 'catalogue' && ledgerReady && !ledgerFailed && (
         <CatalogueEditor
           selectedEntity={selectedEntity}
           entries={entries}

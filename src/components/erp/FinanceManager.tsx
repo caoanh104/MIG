@@ -69,7 +69,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
   selectedEntity,
   onShowToast
 }) => {
-  const { contracts, payments, expenses, financeEntries, financeLedgerReady, addPayment, addExpense, upsertFinanceEntry, canConfirmAccountingCash, currentUser, upsertApproval } = useERP();
+  const { contracts, payments, expenses, financeEntries, financeLedgerReady, financeLedgerFailed, addPayment, addExpense, upsertFinanceEntry, canConfirmAccountingCash, currentUser, upsertApproval } = useERP();
   const mayPrepareFinance = canPrepareFinance(currentUser);
   const [activeTab, setActiveTab] = useState<'cashflow' | 'debts' | 'banks' | 'audited'>('cashflow');
 
@@ -678,6 +678,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
           <BankBooksPanel
             selectedEntity={selectedEntity}
             ledgerReady={financeLedgerReady}
+            ledgerFailed={financeLedgerFailed}
             entries={annotateReceiptJournals(financeEntries, payments)}
             mayPrepare={mayPrepareFinance}
             onShowToast={onShowToast}

@@ -120,6 +120,8 @@ interface ERPContextValue {
   financeEntries: ERPExpense[];
   /** Đã nhận snapshot erp_finance_entries. Trước đó danh sách còn là dữ liệu mẫu. */
   financeLedgerReady: boolean;
+  /** Snapshot lỗi. Không mở danh mục để tránh ghi đè khi sổ chưa về. */
+  financeLedgerFailed: boolean;
   tasks: ERPTask[];
   employees: ERPEmployee[];
   assets: ERPAsset[];
@@ -332,6 +334,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [payments, setPayments] = useState<ERPPayment[]>(INITIAL_PAYMENTS);
   const [financeEntries, setFinanceEntries] = useState<ERPExpense[]>(INITIAL_EXPENSES);
   const [financeLedgerReady, setFinanceLedgerReady] = useState(false);
+  const [financeLedgerFailed, setFinanceLedgerFailed] = useState(false);
   const expenses = useMemo(
     () => financeEntries.filter((entry) => isOperatingExpense(entry)),
     [financeEntries]
@@ -620,6 +623,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return;
     }
     setFinanceLedgerReady(false);
+    setFinanceLedgerFailed(false);
 
     const isCurrentAdmin = currentUser.role === 'SUPREME_ADMIN';
     const currentDeptModules = deptPermissions.find((p) => p.deptCode === currentUser.departmentCode)?.allowedSubsystems ?? [];
@@ -667,7 +671,8 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       adminOnlyCreate = false,
       persistSeed = true,
       equalsOverride?: Array<{ field: string; value: string }>,
-      anyOf: Array<{ field: string; values: string[] }> = []
+      anyOf: Array<{ field: string; values: string[] }> = [],
+      onStatus?: (status: 'snapshot' | 'error') => void
     ) => {
       const equals = equalsOverride ?? (entityScoped.has(colName) ? entityEquals : []);
       return subscribeErpCollection<T>(
@@ -677,10 +682,12 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           seededFlagsRef.current[colName] = true;
           if ((entityScoped.has(colName) && entityScope) || (equalsOverride && equalsOverride.length > 0) || anyOf.length > 0) {
             setter([]);
+            onStatus?.('snapshot');
             return;
           }
           const normalizedSeeds = seedItems.map((it) => normalizeCollectionItemInMemory(colName, it));
           setter(normalizedSeeds);
+          onStatus?.('snapshot');
           // Chỉ nhân sự nội bộ mới ghi seed, và chỉ khi chạy emulator.
           // Production không bao giờ nhận dữ liệu mẫu, kể cả khi collection đang trống.
           // Nhật ký không seed lên server: rules bắt actorUid của người đang đăng nhập.
@@ -693,6 +700,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         } else if (items.length > 0) {
           const normalized = items.map((it) => normalizeCollectionItemInMemory(colName, it));
           setter(normalized);
+          onStatus?.('snapshot');
           setIsSynced(true);
           if (
             colName === 'erp_quotes' ||
@@ -701,10 +709,13 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           ) {
             hydrateSigningSecrets(normalized.map((it) => it.id)).catch(() => {});
           }
+        } else {
+          // Snapshot rỗng sau lần đầu: dữ liệu đã áp. Vẫn báo đã nghe, để sổ không kẹt trạng thái tải.
+          onStatus?.('snapshot');
         }
       },
       500,
-      undefined,
+      () => onStatus?.('error'),
       equals,
       anyOf
       );
@@ -720,10 +731,28 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ...(permitted('KD08') ? [syncCollection('erp_payments', INITIAL_PAYMENTS, setPayments)] : []),
       ...(permitted('15_TAI_CHINH')
         ? [
-            syncCollection('erp_finance_entries', INITIAL_EXPENSES, (items) => {
-              setFinanceEntries(items);
-              setFinanceLedgerReady(true);
-            })
+            syncCollection(
+              'erp_finance_entries',
+              INITIAL_EXPENSES,
+              (items) => {
+                setFinanceEntries(items);
+                setFinanceLedgerFailed(false);
+                setFinanceLedgerReady(true);
+              },
+              false,
+              true,
+              undefined,
+              [],
+              (status) => {
+                if (status === 'error') {
+                  setFinanceLedgerReady(false);
+                  setFinanceLedgerFailed(true);
+                  return;
+                }
+                setFinanceLedgerFailed(false);
+                setFinanceLedgerReady(true);
+              }
+            )
           ]
         : []),
       syncCollection('erp_projects', INITIAL_TASKS, setTasks),
@@ -758,6 +787,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!permitted('15_TAI_CHINH')) {
       setFinanceEntries([]);
       setFinanceLedgerReady(true);
+      setFinanceLedgerFailed(false);
     }
 
     if (canReadPayroll(currentUser)) {
@@ -2671,6 +2701,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         expenses,
         financeEntries,
         financeLedgerReady,
+        financeLedgerFailed,
         tasks,
         employees,
         assets,
