@@ -75,7 +75,7 @@ import { resolveSignedInStaffProfile } from '../lib/staffSession';
 import { generateAutoSignatureDataUrl } from '../config/company';
 import { viewerEmailsForCustomer, viewerEmailsFromSources } from '../utils/portalAccess';
 import { buildApprovalRequest, isUnlinkedSeedApproval } from '../utils/approvals';
-import { statusAfterApproval } from '../utils/hrOffice';
+import { payDocId, statusAfterApproval } from '../utils/hrOffice';
 import { decideDocApproval as decideDocRevisionApproval } from '../lib/docControlApi';
 import {
   auth,
@@ -2259,9 +2259,32 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       approvedAt: new Date().toLocaleString('vi-VN'),
       updatedAt: new Date().toISOString()
     };
-    await upsertApproval(updated);
     const approved = decision === 'Đã phê duyệt';
     const sourceId = target.sourceId || '';
+    // Cập nhật hồ sơ trước khi chốt tờ trình. Nếu ghi hồ sơ lỗi, tờ trình vẫn chờ để duyệt lại.
+    if ((target.sourceType === 'erp_hr_office' || target.moduleCode === '24_TUYEN_DUNG_KPI') && sourceId) {
+      const officeId = sanitizeDocId(sourceId);
+      const officeSnap = await getDoc(doc(db, 'erp_hr_office', officeId));
+      if (officeSnap.exists()) {
+        const officeData = officeSnap.data() as Record<string, unknown>;
+        const nextStatus = statusAfterApproval(String(officeData.kind || ''), approved);
+        if (nextStatus) {
+          const next: Record<string, unknown> = { ...officeData, id: officeId, status: nextStatus, up: new Date().toISOString() };
+          delete next.updatedAt;
+          await setDoc(doc(db, 'erp_hr_office', officeId), next);
+          if (nextStatus === 'I') {
+            const salaryId = payDocId(officeId);
+            const salarySnap = await getDoc(doc(db, 'erp_hr_office', salaryId));
+            if (salarySnap.exists() && salarySnap.data()?.status !== 'I') {
+              const salary: Record<string, unknown> = { ...salarySnap.data(), id: salaryId, status: 'I', up: new Date().toISOString() };
+              delete salary.updatedAt;
+              await setDoc(doc(db, 'erp_hr_office', salaryId), salary);
+            }
+          }
+        }
+      }
+    }
+    await upsertApproval(updated);
     if (target.sourceType === 'erp_quotes' && sourceId) {
       const quote = quotes.find((q) => q.id === sourceId);
       if (quote) {
@@ -2392,20 +2415,6 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           status: approved ? 'ACTIVE' : 'REJECTED',
           updatedAt: new Date().toISOString()
         });
-      }
-    }
-    // 24_TUYEN_DUNG_KPI: duyệt tờ trình thì cập nhật yêu cầu tuyển hoặc ban hành quyết định.
-    if ((target.sourceType === 'erp_hr_office' || target.moduleCode === '24_TUYEN_DUNG_KPI') && sourceId) {
-      const officeId = sanitizeDocId(sourceId);
-      const officeSnap = await getDoc(doc(db, 'erp_hr_office', officeId));
-      if (officeSnap.exists()) {
-        const officeData = officeSnap.data() as Record<string, unknown>;
-        const nextStatus = statusAfterApproval(String(officeData.kind || ''), approved);
-        if (nextStatus) {
-          const next: Record<string, unknown> = { ...officeData, id: officeId, status: nextStatus, up: new Date().toISOString() };
-          delete next.updatedAt;
-          await setDoc(doc(db, 'erp_hr_office', officeId), next);
-        }
       }
     }
     if (target.sourceType === 'asset_handover' && sourceId.includes('/')) {

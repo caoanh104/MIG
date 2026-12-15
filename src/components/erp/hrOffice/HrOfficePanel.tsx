@@ -71,8 +71,11 @@ export default function HrOfficePanel({ selectedEntity, onShowToast }: Props) {
 
   const submit = async (doc: HrDoc) => {
     const pending = doc.status === 'P' ? doc : touchHrDoc(doc, { status: 'P' });
-    await persist(pending, doc.kind === 'DEC' ? `Trình quyết định ${doc.body.code || ''}` : `Trình yêu cầu tuyển ${doc.body.title || ''}`);
-    await upsertApproval(buildApprovalRequest({
+    if (doc.status !== 'P') {
+      await persist(pending, doc.kind === 'DEC' ? `Trình quyết định ${doc.body.code || ''}` : `Trình yêu cầu tuyển ${doc.body.title || ''}`);
+    }
+    try {
+      await upsertApproval(buildApprovalRequest({
       id: approvalIdFor(doc.id),
       title: doc.kind === 'DEC' ? `Quyết định nhân sự ${doc.body.code || ''}` : `Yêu cầu tuyển dụng: ${doc.body.title || ''}`,
       dept: currentUser?.departmentName || 'Phòng ban',
@@ -83,6 +86,10 @@ export default function HrOfficePanel({ selectedEntity, onShowToast }: Props) {
       sourceId: doc.id,
       moduleCode: HR_MODULE
     }));
+    } catch (err) {
+      onShowToast('Hồ sơ đang chờ duyệt nhưng chưa tạo được tờ trình. Bấm gửi lại.', 'error');
+      throw err;
+    }
     onShowToast('Đã gửi tờ trình. Phê duyệt nằm ở Công việc & Phê duyệt.', 'success');
   };
 
@@ -142,6 +149,10 @@ export default function HrOfficePanel({ selectedEntity, onShowToast }: Props) {
           onSubmit={submit}
           onError={(message) => onShowToast(message, 'error')}
           onHire={async (candidate, form) => {
+            if (candidate.body.employeeRecordId) {
+              onShowToast('Ứng viên này đã có hồ sơ nhân sự chờ duyệt.', 'info');
+              return;
+            }
             if (!form.fullName.trim() || !form.position.trim() || !form.department.trim()) {
               onShowToast('Nhập họ tên, chức danh và phòng ban.', 'error');
               return;
@@ -150,6 +161,7 @@ export default function HrOfficePanel({ selectedEntity, onShowToast }: Props) {
               ...form,
               entity,
               existingCount: employees.length,
+              employeeId: `emp-${candidate.id}`.slice(0, 80),
               requesterName: currentUser?.fullName || 'Nhân sự',
               requesterUid: currentUser?.id,
               deptName: currentUser?.departmentName || 'Hành chính nhân sự'

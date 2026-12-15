@@ -98,8 +98,51 @@ export function RecruitTab({ rows, entity, dept, uid, manager, people, onSave, o
             onError={onError}
           />
         )}
+        <AssignedInterviews rows={rows} requests={requests} uid={uid} manager={manager} people={people} busy={busy} setBusy={setBusy} onSave={onSave} onHire={onHire} onError={onError} />
       </div>
     </div>
+  );
+}
+
+function AssignedInterviews({
+  rows, requests, uid, manager, people, busy, setBusy, onSave, onHire, onError
+}: {
+  rows: HrDoc[];
+  requests: HrDoc[];
+  uid: string;
+  manager: boolean;
+  people: ERPUserAccount[];
+  busy: boolean;
+  setBusy: (value: boolean) => void;
+  onSave: Props['onSave'];
+  onHire: Props['onHire'];
+  onError: Props['onError'];
+}) {
+  const requestIds = new Set(requests.map((row) => row.id));
+  const assigned = rows.filter((row) => row.kind === 'CAN' && row.viewers.includes(uid) && !requestIds.has(String(row.body.ref || '')));
+  if (!assigned.length) return null;
+  return (
+    <section className="space-y-2">
+      <h4 className="text-sm font-bold text-slate-900">Hồ sơ được giao phỏng vấn</h4>
+      <p className="text-xs text-slate-500">Bạn được mời chấm các hồ sơ này dù không thấy yêu cầu tuyển của phòng khác.</p>
+      {assigned.map((candidate) => (
+        <CandidateCard
+          key={candidate.id}
+          candidate={candidate}
+          interviews={rows.filter((row) => row.kind === 'INT' && row.body.ref === candidate.id)}
+          manager={manager}
+          uid={uid}
+          people={people}
+          busy={busy}
+          setBusy={setBusy}
+          hiring={false}
+          onHireOpen={() => undefined}
+          onSave={onSave}
+          onHire={onHire}
+          onError={onError}
+        />
+      ))}
+    </section>
   );
 }
 
@@ -147,8 +190,8 @@ function RequestDetail({
         </div>
         <div className="flex gap-2">
           <Pill>{hrStatusLabel('REQ', request.status)}</Pill>
-          {request.status === 'D' && (request.owner === uid || manager) && (
-            <button type="button" className={primaryBtn} disabled={busy} onClick={() => { setBusy(true); onSubmit(request).finally(() => setBusy(false)); }}>Gửi duyệt</button>
+          {(request.status === 'D' || request.status === 'P') && (request.owner === uid || manager) && (
+            <button type="button" className={primaryBtn} disabled={busy} onClick={() => { setBusy(true); onSubmit(request).finally(() => setBusy(false)); }}>{request.status === 'P' ? 'Gửi lại tờ trình' : 'Gửi duyệt'}</button>
           )}
         </div>
       </div>
@@ -205,8 +248,6 @@ function CandidateCard({
   const [when, setWhen] = useState('');
   const [place, setPlace] = useState('');
   const [picked, setPicked] = useState<string[]>([]);
-  const [score, setScore] = useState(0);
-  const [comment, setComment] = useState('');
   const [fullName, setFullName] = useState(hrTitle(candidate));
   const [degree, setDegree] = useState<ERPEmployee['degree']>('Kỹ sư');
   const [position, setPosition] = useState('');
@@ -229,15 +270,6 @@ function CandidateCard({
       const viewers = Array.from(new Set([...candidate.viewers, ...picked]));
       await onSave(touchHrDoc(candidate, { viewers, body: { ...candidate.body } }), `Gán người phỏng vấn cho ${hrTitle(candidate)}`);
       setPicked([]);
-    } finally { setBusy(false); }
-  };
-
-  const saveScore = async (interview: HrDoc) => {
-    const issue = scoreIssue(score);
-    if (issue) return onError(issue);
-    setBusy(true);
-    try {
-      await onSave(touchHrDoc(interview, { body: { ...interview.body, score, comment: comment.trim() } }), `Nhận xét phỏng vấn ${hrTitle(candidate)}`);
     } finally { setBusy(false); }
   };
 
@@ -270,17 +302,16 @@ function CandidateCard({
         </div>
       )}
       {interviews.map((interview) => (
-        <div key={interview.id} className="rounded-lg bg-slate-50 p-2 text-xs">
-          <p>{String(interview.body.at || '')} · {String(interview.body.place || '')} · {(interview.body.names as string[] | undefined)?.join(', ')}</p>
-          <p>Điểm: {interview.body.score == null ? 'chưa chấm' : String(interview.body.score)} · {String(interview.body.comment || '')}</p>
-          {canScore && (interview.viewers.includes(uid) || manager) && (
-            <div className="mt-2 flex flex-wrap gap-2">
-              <input className={inputCls} style={{ width: 80 }} type="number" min={0} max={10} step={0.5} value={score} onChange={(event) => setScore(Number(event.target.value))} />
-              <input className={inputCls} style={{ flex: 1 }} placeholder="Nhận xét" value={comment} onChange={(event) => setComment(event.target.value)} />
-              <button type="button" className={ghostBtn} disabled={busy} onClick={() => void saveScore(interview)}>Lưu điểm</button>
-            </div>
-          )}
-        </div>
+        <InterviewScore
+          key={interview.id}
+          interview={interview}
+          candidateName={hrTitle(candidate)}
+          canEdit={canScore && (interview.viewers.includes(uid) || manager)}
+          busy={busy}
+          setBusy={setBusy}
+          onSave={onSave}
+          onError={onError}
+        />
       ))}
       {manager && candidate.status === 'H' && !candidate.body.employeeRecordId && (
         <div>
@@ -304,5 +335,42 @@ function CandidateCard({
       )}
       {candidate.body.employeeRecordId ? <p className="text-xs text-emerald-700">Đã trình hồ sơ nhân sự {String(candidate.body.employeeCode || candidate.body.employeeRecordId)}.</p> : null}
     </article>
+  );
+}
+
+function InterviewScore({
+  interview, candidateName, canEdit, busy, setBusy, onSave, onError
+}: {
+  interview: HrDoc;
+  candidateName: string;
+  canEdit: boolean;
+  busy: boolean;
+  setBusy: (value: boolean) => void;
+  onSave: Props['onSave'];
+  onError: Props['onError'];
+}) {
+  const stored = typeof interview.body.score === 'number' ? interview.body.score : 0;
+  const [score, setScore] = useState(stored);
+  const [comment, setComment] = useState(String(interview.body.comment || ''));
+  const save = async () => {
+    const issue = scoreIssue(score);
+    if (issue) return onError(issue);
+    setBusy(true);
+    try {
+      await onSave(touchHrDoc(interview, { body: { ...interview.body, score, comment: comment.trim() } }), `Nhận xét phỏng vấn ${candidateName}`);
+    } finally { setBusy(false); }
+  };
+  return (
+    <div className="rounded-lg bg-slate-50 p-2 text-xs">
+      <p>{String(interview.body.at || '')} · {String(interview.body.place || '')} · {(interview.body.names as string[] | undefined)?.join(', ')}</p>
+      <p>Điểm: {interview.body.score == null ? 'chưa chấm' : String(interview.body.score)} · {String(interview.body.comment || '')}</p>
+      {canEdit && (
+        <div className="mt-2 flex flex-wrap gap-2">
+          <input className={inputCls} style={{ width: 80 }} type="number" min={0} max={10} step={0.5} value={score} onChange={(event) => setScore(Number(event.target.value))} />
+          <input className={inputCls} style={{ flex: 1 }} placeholder="Nhận xét" value={comment} onChange={(event) => setComment(event.target.value)} />
+          <button type="button" className={ghostBtn} disabled={busy} onClick={() => void save()}>Lưu điểm</button>
+        </div>
+      )}
+    </div>
   );
 }

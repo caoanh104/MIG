@@ -1,9 +1,11 @@
 import React, { useMemo, useState } from 'react';
 import { printHtmlDocument } from '../../../utils/printUtils';
 import type { ERPEmployee, ERPUserAccount } from '../../../types/erp';
+import { createHrDoc } from '../../../lib/hrOfficeApi';
 import {
   DECISION_TYPES,
   decisionCode,
+  decisionDocId,
   decisionPrintHtml,
   decisionTypeLabel,
   decisionUpdatesAssignment,
@@ -18,6 +20,15 @@ import {
   type HrEntity
 } from '../../../utils/hrOffice';
 import { Field, ghostBtn, inputCls, Pill, primaryBtn } from './ui';
+
+function assignmentApplied(decision: HrDoc, employees: ERPEmployee[]): boolean {
+  const employee = employees.find((item) => item.id === decision.body.employeeRecordId) ||
+    employees.find((item) => item.email && String(decision.body.employeeEmail || '').toLowerCase() === item.email.toLowerCase());
+  if (!employee) return false;
+  const department = String(decision.body.toDept || '').trim();
+  const position = String(decision.body.toTitle || '').trim();
+  return (!department || employee.department === department) && (!position || employee.position === position);
+}
 
 interface Props {
   rows: HrDoc[];
@@ -67,24 +78,42 @@ export function DecisionTab({ rows, entity, uid, manager, canPay, people, employ
     const pay = type === 'TANG_LUONG' && amount.trim() ? Number(amount) : null;
     const issue = payIssue(pay);
     if (issue) return onError(issue);
-    const code = decisionCode(entity, year, seq);
     setBusy(true);
     try {
-      const decision = makeHrDoc({
-        kind: 'DEC', entity, status: 'D', dept: chosen.departmentCode, owner: chosen.id, by: uid,
-        title: `${decisionTypeLabel(type)} ${chosen.fullName}`, note,
-        body: {
-          code, seq, year, decisionType: type, employeeName: chosen.fullName, employeeEmail: chosen.email,
-          employeeRecordId: record?.id || '', fromDept, toDept, fromTitle, toTitle, effectiveDate, hasPay: pay != null
+      let nextSeq = seq;
+      let decision: HrDoc | null = null;
+      for (let attempt = 0; attempt < 5; attempt += 1) {
+        const code = decisionCode(entity, year, nextSeq);
+        const draft = makeHrDoc({
+          id: decisionDocId(entity, year, nextSeq),
+          kind: 'DEC', entity, status: 'D', dept: chosen.departmentCode, owner: chosen.id, by: uid,
+          title: `${decisionTypeLabel(type)} ${chosen.fullName}`, note,
+          body: {
+            code, seq: nextSeq, year, decisionType: type, employeeName: chosen.fullName, employeeEmail: chosen.email,
+            employeeRecordId: record?.id || '', fromDept, toDept, fromTitle, toTitle, effectiveDate, hasPay: false
+          }
+        });
+        try {
+          await createHrDoc(draft);
+          decision = draft;
+          break;
+        } catch (error) {
+          const message = error instanceof Error ? error.message : '';
+          if (!message.includes('đã được dùng') || attempt === 4) throw error;
+          nextSeq += 1;
         }
-      });
-      await onSave(decision, type === 'TANG_LUONG' ? 'Lập quyết định tăng lương, không ghi mức lương vào nhật ký' : `Lập quyết định ${code}`);
+      }
+      if (!decision) return;
       if (pay != null) {
         await onSave(makeHrDoc({
-          id: payDocId(decision.id), kind: 'PAY', entity, status: 'Y', dept: chosen.departmentCode, by: uid, body: { amount: pay }
+          id: payDocId(decision.id), kind: 'PAY', entity, status: 'Y', dept: chosen.departmentCode,
+          owner: chosen.id, by: uid, ref: decision.id, body: { amount: pay }
         }), 'Ghi mức lương kèm quyết định');
+        await onSave(touchHrDoc(decision, { body: { ...decision.body, hasPay: true } }), 'Đánh dấu quyết định có điều chỉnh lương');
       }
       setNote(''); setAmount('');
+    } catch (error) {
+      onError(error instanceof Error ? error.message : 'Không lưu được quyết định.');
     } finally { setBusy(false); }
   };
 
@@ -151,19 +180,20 @@ export function DecisionTab({ rows, entity, uid, manager, canPay, people, employ
             </thead>
             <tbody>
               {shown.map((row) => {
-                const pay = canPay ? payAmount(rows, row.id) : null;
+                const pay = (canPay || (row.status === 'I' && row.owner === uid)) ? payAmount(rows, row.id) : null;
                 return (
                   <tr key={row.id} className="border-t border-slate-100">
                     <td className="p-2 font-mono">{String(row.body.code || '')}</td>
                     <td className="p-2">{String(row.body.employeeName || '')}</td>
-                    <td className="p-2">{decisionTypeLabel(String(row.body.decisionType || ''))}{row.body.hasPay ? (pay == null ? ' · có điều chỉnh lương' : ` · ${new Intl.NumberFormat('vi-VN').format(pay)} đồng`) : ''}</td>
+                    <td className="p-2">{decisionTypeLabel(String(row.body.decisionType || ''))}{pay != null ? ` · ${new Intl.NumberFormat('vi-VN').format(pay)} đồng` : row.body.hasPay ? ' · có điều chỉnh lương' : ''}</td>
                     <td className="p-2"><Pill>{hrStatusLabel('DEC', row.status)}</Pill></td>
                     <td className="p-2 space-x-2">
                       <button type="button" className={ghostBtn} onClick={() => printHtmlDocument(`Quyết định ${row.body.code || ''}`, decisionPrintHtml(row, pay))}>In A4</button>
-                      {row.status === 'D' && manager && <button type="button" className={primaryBtn} disabled={busy} onClick={() => { setBusy(true); onSubmit(row).finally(() => setBusy(false)); }}>Gửi duyệt</button>}
-                      {row.status === 'I' && manager && decisionUpdatesAssignment(String(row.body.decisionType || '')) && (
+                      {(row.status === 'D' || row.status === 'P') && manager && <button type="button" className={primaryBtn} disabled={busy} onClick={() => { setBusy(true); onSubmit(row).finally(() => setBusy(false)); }}>{row.status === 'P' ? 'Gửi lại tờ trình' : 'Gửi duyệt'}</button>}
+                      {row.status === 'I' && manager && decisionUpdatesAssignment(String(row.body.decisionType || '')) && !assignmentApplied(row, employees) && (
                         <button type="button" className={ghostBtn} onClick={() => onApply(row)}>Cập nhật hồ sơ</button>
                       )}
+                      {row.status === 'I' && assignmentApplied(row, employees) && <span className="text-emerald-700">Đã cập nhật hồ sơ</span>}
                     </td>
                   </tr>
                 );

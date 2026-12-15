@@ -70,7 +70,11 @@ export function TrainingTab({ rows, entity, uid, manager, people, onSave, onErro
         body: { ref: course.id, courseTitle: course.body.title, employeeName: person.fullName, attended: false, score: '', feedback: '' }
       }), `Ghi danh ${person.fullName}`);
       const viewers = Array.from(new Set([...course.viewers, person.id]));
-      await onSave(touchHrDoc(course, { viewers }), `Thêm học viên vào ${course.body.title || 'khóa học'}`);
+      if (viewers.length <= 30) {
+        await onSave(touchHrDoc(course, { viewers }), `Thêm học viên vào ${course.body.title || 'khóa học'}`);
+      } else {
+        onError('Khóa đã đủ 30 người mở trực tiếp. Học viên vẫn được ghi danh và thấy phiếu của mình.');
+      }
     } finally { setBusy(false); }
   };
 
@@ -151,6 +155,9 @@ export function TrainingTab({ rows, entity, uid, manager, people, onSave, onErro
             ))}
           </ul>
         </article>
+      ))}
+      {enrollments.filter((row) => !courses.some((course) => course.id === row.body.ref)).map((row) => (
+        <p key={row.id} className="text-xs text-slate-700">{String(row.body.employeeName)} · {String(row.body.courseTitle || 'Khóa học')} · {row.body.attended ? 'Có mặt' : 'Chưa điểm danh'} · {String(row.body.feedback || '')}</p>
       ))}
       {manager && (
         <form className="flex flex-wrap gap-2" onSubmit={(event) => { event.preventDefault(); void enroll(); }}>

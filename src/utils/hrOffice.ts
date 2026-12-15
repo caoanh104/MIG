@@ -14,7 +14,12 @@ export const HR_KINDS = ['REQ', 'CAN', 'INT', 'DEC', 'PAY', 'CAS', 'PLN', 'CRS',
 export type HrKind = (typeof HR_KINDS)[number];
 export type HrEntity = 'MIG' | 'MVN' | 'MSG';
 
-const EMPTY_OWNER: ReadonlySet<HrKind> = new Set(['CAN', 'INT', 'PAY', 'CRS']);
+const EMPTY_OWNER: ReadonlySet<HrKind> = new Set(['CAN', 'INT', 'CRS']);
+const OFFICE_KINDS = ['REQ', 'CAN', 'INT', 'DEC', 'CAS', 'PLN', 'CRS', 'ENR', 'ONB', 'SET', 'REV'] as const;
+const OWN_KINDS = ['REQ', 'CAS', 'ENR', 'ONB', 'REV', 'PLN', 'SET', 'DEC'] as const;
+const DEC_BODY = ['title', 'note', 'code', 'seq', 'year', 'decisionType', 'employeeName', 'employeeEmail', 'employeeRecordId', 'fromDept', 'toDept', 'fromTitle', 'toTitle', 'effectiveDate', 'hasPay'] as const;
+const SALARY_TEXT = /[0-9]{5,}/;
+const TEXT_KEYS = ['note', 'title', 'conclusion', 'minutes', 'comment', 'reason', 'description'] as const;
 const VIEWER_KINDS: ReadonlySet<HrKind> = new Set(['CAN', 'INT', 'CRS', 'REQ', 'REV']);
 const BANNED_BODY = ['amount', 'salary', 'salaryAmount', 'luong'];
 
@@ -30,6 +35,7 @@ export interface HrDoc {
   by: string;
   at: string;
   up: string;
+  ref?: string;
 }
 
 export interface HrActor {
@@ -44,6 +50,8 @@ export interface HrActor {
 export interface HrQuery {
   equals: Array<{ field: string; value: string }>;
   arrayContains?: { field: string; value: string };
+  kindIn?: readonly string[];
+  limit?: number;
 }
 
 export interface KpiCriterion {
@@ -110,6 +118,7 @@ const STATUS_LABELS: Record<string, string> = {
 };
 
 export function hrStatusLabel(kind: string, status: string): string {
+  if (kind === 'REV' && status === 'H') return 'HC-NS đã xếp loại';
   if (kind === 'ONB' && status === 'N') return 'Hoàn tất';
   if (kind === 'CRS' && status === 'N') return 'Đã xong';
   if (kind === 'ENR' && status === 'N') return 'Đã xong';
@@ -147,8 +156,20 @@ export function isHrManager(user: HrActor | null | undefined): boolean {
   return user.role === 'SUPREME_ADMIN' || user.departmentCode === 'BAN_TONG_GIAM_DOC' || user.departmentCode === 'PHONG_HANH_CHINH_NHAN_SU';
 }
 
+/** Đọc lương: HC-NS, Kế toán, Ban Giám đốc, quản trị. Ghi vẫn là isHrManager. */
 export function canSeePay(user: HrActor | null | undefined): boolean {
-  return isHrManager(user);
+  if (!activeStaff(user)) return false;
+  return user.role === 'SUPREME_ADMIN'
+    || user.departmentCode === 'PHONG_HANH_CHINH_NHAN_SU'
+    || user.departmentCode === 'PHONG_TAI_CHINH_KE_TOAN'
+    || user.departmentCode === 'BAN_TONG_GIAM_DOC';
+}
+
+export function salaryEntities(user: HrActor | null | undefined): HrEntity[] {
+  if (!user || !canSeePay(user)) return [];
+  if (user.role === 'SUPREME_ADMIN' || user.entity === 'ALL') return ['MIG', 'MVN', 'MSG'];
+  if (user.entity === 'MVN' || user.entity === 'MSG') return [user.entity];
+  return ['MIG'];
 }
 
 export function isHrBroad(user: HrActor | null | undefined): boolean {
@@ -169,9 +190,11 @@ export function hrQueries(user: HrActor | null | undefined, uid: string): HrQuer
   const entities = visibleEntities(user);
   const queries: HrQuery[] = [];
   if (isHrManager(user)) {
-    entities.forEach((entity) => queries.push({ equals: [{ field: 'entity', value: entity }] }));
+    entities.forEach((entity) => {
+      queries.push({ equals: [{ field: 'entity', value: entity }], kindIn: OFFICE_KINDS });
+    });
   } else {
-    queries.push({ equals: [{ field: 'owner', value: uid }] });
+    queries.push({ equals: [{ field: 'owner', value: uid }], kindIn: OWN_KINDS });
     const dept = user.departmentCode || '';
     if (dept) {
       entities.forEach((entity) => {
@@ -185,8 +208,17 @@ export function hrQueries(user: HrActor | null | undefined, uid: string): HrQuer
       });
     }
   }
+  salaryEntities(user).forEach((entity) => {
+    queries.push({ equals: [{ field: 'kind', value: 'PAY' }, { field: 'entity', value: entity }] });
+  });
+  queries.push({ equals: [{ field: 'kind', value: 'PAY' }, { field: 'owner', value: uid }, { field: 'status', value: 'I' }] });
   queries.push({ equals: [], arrayContains: { field: 'viewers', value: uid } });
   return queries;
+}
+
+export function salaryTextIssue(body: Record<string, unknown>): string | null {
+  const hit = TEXT_KEYS.some((key) => typeof body[key] === 'string' && SALARY_TEXT.test(String(body[key])));
+  return hit ? 'Không ghi số tiền vào nội dung. Mức lương chỉ lưu ở phiếu lương riêng.' : null;
 }
 
 export function cleanBody(kind: HrKind, body: Record<string, unknown>): Record<string, unknown> {
@@ -194,9 +226,11 @@ export function cleanBody(kind: HrKind, body: Record<string, unknown>): Record<s
     const amount = typeof body.amount === 'number' && Number.isFinite(body.amount) ? body.amount : 0;
     return { amount };
   }
+  const allowed = kind === 'DEC' ? new Set<string>(DEC_BODY) : null;
   const out: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(body)) {
     if (BANNED_BODY.includes(key) || value === undefined) continue;
+    if (allowed && !allowed.has(key)) continue;
     out[key] = value;
   }
   if (typeof out.note !== 'string') out.note = '';
@@ -215,6 +249,7 @@ export function makeHrDoc(input: {
   title?: string;
   note?: string;
   body?: Record<string, unknown>;
+  ref?: string;
   by: string;
   at?: string;
   up?: string;
@@ -239,7 +274,8 @@ export function makeHrDoc(input: {
     body,
     by: input.by,
     at: input.at || now,
-    up: now
+    up: now,
+    ...(input.ref ? { ref: input.ref } : {})
   };
 }
 
@@ -254,6 +290,7 @@ export function touchHrDoc(doc: HrDoc, patch: Partial<HrDoc>, now = new Date().t
     at: doc.at,
     owner: patch.owner ?? doc.owner,
     viewers: patch.viewers ?? doc.viewers,
+    ref: patch.ref ?? doc.ref,
     body: patch.body ? { ...doc.body, ...patch.body } : doc.body,
     title: patch.body && typeof patch.body.title === 'string' ? String(patch.body.title) : String(doc.body.title || ''),
     note: patch.body && typeof patch.body.note === 'string' ? String(patch.body.note) : String(doc.body.note || ''),
@@ -271,6 +308,11 @@ export function hrNote(doc: HrDoc): string {
 
 export function decisionCode(entity: string, year: number, seq: number): string {
   return `QĐ-${entity}-${year}-${String(seq).padStart(3, '0')}`;
+}
+
+/** Id cố định theo số, để lần tạo sau không ghi đè quyết định đã có. */
+export function decisionDocId(entity: string, year: number, seq: number): string {
+  return `qd-${entity}-${year}-${String(seq).padStart(3, '0')}`;
 }
 
 export function nextDecisionSeq(docs: HrDoc[], entity: string, year: number): number {
@@ -414,10 +456,11 @@ export function buildHire(input: {
   requesterUid?: string;
   deptName: string;
   now?: number;
+  employeeId?: string;
 }): { employee: ERPEmployee; approval: ERPApprovalRequest } {
   const stamp = input.now || Date.now();
   const employee: ERPEmployee = {
-    id: `emp-${stamp}`,
+    id: input.employeeId || `emp-${stamp}`,
     code: `MIG-HR-${input.existingCount + 110}`,
     fullName: input.fullName.trim(),
     degree: input.degree,

@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { collection, getDocs, limit, query, where } from 'firebase/firestore';
+import React, { useEffect, useState } from 'react';
+import { doc, getDoc } from 'firebase/firestore';
 import { db } from '../../../lib/firebase';
 import { downloadXlsx, xlsxFailureMessage } from '../../../utils/xlsxExport';
 import { weekRate } from '../../../utils/workPlan';
@@ -89,11 +89,15 @@ export function KpiTab({ rows, entity, uid, dept, manager, head, people, onSave,
 
   const pullWeek = async (review: HrDoc) => {
     const year = String(review.body.periodKey || '').slice(0, 4);
-    const snap = await getDocs(query(collection(db, 'erp_work_plans'), where('ownerUid', '==', uid), limit(40)));
-    const rates = snap.docs
-      .map((item) => item.data() as { kind?: string; weekId?: string; tasks?: Array<{ group?: number; status: string }> })
-      .filter((row) => row.kind === 'WEEK' && String(row.weekId || '').startsWith(year))
-      .map((row) => weekRate({ tasks: (row.tasks || []) as Parameters<typeof weekRate>[0]['tasks'] }));
+    const snaps = await Promise.all(Array.from({ length: 53 }, (_, index) => {
+      const weekId = `${year}-W${String(index + 1).padStart(2, '0')}`;
+      return getDoc(doc(db, 'erp_work_plans', `wp-${uid}-${weekId}`));
+    }));
+    const rates = snaps
+      .filter((snap) => snap.exists())
+      .map((snap) => snap.data() as { kind?: string; tasks?: Parameters<typeof weekRate>[0]['tasks'] })
+      .filter((row) => row.kind === 'WEEK')
+      .map((row) => weekRate({ tasks: row.tasks || [] }));
     const percent = weekRatePercent(rates);
     if (percent == null) return onInfo('Chưa có kế hoạch tuần trong năm của kỳ này.');
     await onSave(touchHrDoc(review, { body: { ...review.body, weekRate: percent } }), 'Gắn tỷ lệ hoàn thành kế hoạch tuần');
@@ -181,6 +185,20 @@ export function KpiTab({ rows, entity, uid, dept, manager, head, people, onSave,
   );
 }
 
+function collectMarks(
+  criteria: KpiCriterion[],
+  rows: Array<{ id: string; score: number }>,
+  read: (rows: Array<{ id: string; score: number }>, id: string) => number | ''
+): Array<{ id: string; score: number }> | null {
+  const marks: Array<{ id: string; score: number }> = [];
+  for (const item of criteria) {
+    const score = read(rows, item.id);
+    if (score === '' || !Number.isFinite(score) || score < 0 || score > 100) return null;
+    marks.push({ id: item.id, score });
+  }
+  return marks;
+}
+
 function ReviewCard({
   review, set, uid, manager, head, onSelf, onMgr, onHr, onWeek, onError
 }: {
@@ -200,6 +218,12 @@ function ReviewCard({
   const [mgr, setMgr] = useState(marksOf(review.body.m));
   const [grade, setGrade] = useState(String(review.body.g || ''));
   const [note, setNote] = useState(String(review.body.hn || ''));
+  useEffect(() => {
+    setSelf(marksOf(review.body.s));
+    setMgr(marksOf(review.body.m));
+    setGrade(String(review.body.g || ''));
+    setNote(String(review.body.hn || ''));
+  }, [review.up, review.status, review.body]);
   const selfScore = weightedScore(criteria, self.length ? self : marksOf(review.body.s));
   const mgrScore = weightedScore(criteria, mgr.length ? mgr : marksOf(review.body.m));
   const mine = review.owner === uid;
@@ -219,23 +243,23 @@ function ReviewCard({
       {criteria.map((item) => (
         <div key={item.id} className="grid items-center gap-2 md:grid-cols-[1fr_80px_80px]">
           <span>{item.name} ({item.weight}%) · chỉ tiêu {item.target}</span>
-          <input className={inputCls} type="number" min={0} max={100} disabled={!mine || review.status !== 'S'} value={markValue(self, item.id)} onChange={(event) => setSelf(write(self, item.id, Number(event.target.value)))} />
-          <input className={inputCls} type="number" min={0} max={100} disabled={!(head || manager) || review.owner === uid} value={markValue(mgr, item.id)} onChange={(event) => setMgr(write(mgr, item.id, Number(event.target.value)))} />
+          <input className={inputCls} type="number" min={0} max={100} disabled={!mine || review.status !== 'S'} value={markValue(self, item.id)} onChange={(event) => setSelf(event.target.value === '' ? self.filter((row) => row.id !== item.id) : write(self, item.id, Number(event.target.value)))} />
+          <input className={inputCls} type="number" min={0} max={100} disabled={!(head || manager) || review.owner === uid} value={markValue(mgr, item.id)} onChange={(event) => setMgr(event.target.value === '' ? mgr.filter((row) => row.id !== item.id) : write(mgr, item.id, Number(event.target.value)))} />
         </div>
       ))}
       <div className="flex flex-wrap gap-2">
         {mine && review.status === 'S' && (
           <>
             <button type="button" className={ghostBtn} onClick={() => onWeek().catch((error) => onError(error instanceof Error ? error.message : 'Không lấy được kế hoạch tuần.'))}>Lấy tỷ lệ kế hoạch tuần</button>
-            <button type="button" className={primaryBtn} onClick={() => void onSelf(criteria.map((item) => ({ id: item.id, score: Number(markValue(self, item.id)) })))}>Lưu tự đánh giá</button>
+            <button type="button" className={primaryBtn} onClick={() => { const marks = collectMarks(criteria, self, markValue); if (!marks) return onError('Chấm đủ các tiêu chí. Ô trống không tính là 0.'); void onSelf(marks); }}>Lưu tự đánh giá</button>
           </>
         )}
         {(head || manager) && review.owner !== uid && (review.status === 'S' || review.status === 'M') && (
-          <button type="button" className={primaryBtn} onClick={() => void onMgr(criteria.map((item) => ({ id: item.id, score: Number(markValue(mgr, item.id)) })))}>Lưu đánh giá quản lý</button>
+          <button type="button" className={primaryBtn} onClick={() => { const marks = collectMarks(criteria, mgr, markValue); if (!marks) return onError('Chấm đủ các tiêu chí. Ô trống không tính là 0.'); void onMgr(marks); }}>Lưu đánh giá quản lý</button>
         )}
         {mgrScore != null && <span>Gợi ý xếp loại: {gradeFromScore(mgrScore)}</span>}
       </div>
-      {manager && (
+      {manager && review.owner !== uid && (
         <div className="flex flex-wrap gap-2">
           <select className={inputCls} style={{ maxWidth: 180 }} value={grade} onChange={(event) => setGrade(event.target.value)}>
             <option value="">Xếp loại HC-NS</option>

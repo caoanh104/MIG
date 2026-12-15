@@ -8,6 +8,7 @@ import {
   decisionCode,
   decisionPrintHtml,
   gradeFromScore,
+  hrStatusLabel,
   hrQueries,
   isHrManager,
   kpiExportRows,
@@ -18,6 +19,8 @@ import {
   periodIssue,
   postedAssignment,
   recruitIssue,
+  salaryEntities,
+  salaryTextIssue,
   statusAfterApproval,
   weekRatePercent,
   weightIssue,
@@ -39,7 +42,15 @@ assert.equal(isHrManager(hc), true);
 assert.equal(isHrManager(board), true);
 assert.equal(isHrManager(locked), false);
 assert.equal(canSeePay(kd), false);
+assert.equal(canSeePay(head), false);
 assert.equal(canSeePay(hc), true);
+const kt = { role: 'STAFF', departmentCode: 'PHONG_TAI_CHINH_KE_TOAN', entity: 'MIG', status: 'ACTIVE' };
+assert.equal(isHrManager(kt), false);
+assert.equal(canSeePay(kt), true);
+assert.deepEqual(salaryEntities(kt), ['MIG']);
+assert.deepEqual(salaryEntities(board), ['MIG', 'MVN', 'MSG']);
+assert.equal(salaryTextIssue({ note: 'Lương 1500000' }), 'Không ghi số tiền vào nội dung. Mức lương chỉ lưu ở phiếu lương riêng.');
+assert.equal(salaryTextIssue({ note: 'Điều chuyển theo nhu cầu' }), null);
 
 const staffQueries = hrQueries(kd, 'uid-kd');
 assert.equal(staffQueries.some((query) => query.equals.length === 1 && query.equals[0].field === 'entity'), false);
@@ -47,6 +58,10 @@ assert.ok(staffQueries.some((query) => query.equals.some((item) => item.field ==
 assert.ok(staffQueries.some((query) => query.equals.some((item) => item.value === 'SET')));
 assert.equal(staffQueries.some((query) => query.equals.some((item) => item.value === 'REV')), false);
 assert.ok(staffQueries.some((query) => query.arrayContains?.field === 'viewers'));
+assert.ok(staffQueries.some((query) => query.equals.some((item) => item.field === 'status' && item.value === 'I')));
+assert.ok(hrQueries(kt, 'uid-kt').some((query) => query.equals.some((item) => item.value === 'PAY') && query.equals.some((item) => item.value === 'MIG')));
+assert.equal(hrQueries(kt, 'uid-kt').some((query) => query.kindIn?.includes('CAN')), false);
+assert.equal(hrQueries(head, 'uid-head').some((query) => query.equals.some((item) => item.value === 'PAY' && query.equals.some((eq) => eq.field === 'entity'))), false);
 assert.equal(hrQueries(head, 'uid-head').some((query) => query.equals.length === 1 && query.equals[0].field === 'entity'), false);
 
 const hcEntities = hrQueries(hc, 'uid-hc').filter((query) => query.equals.length === 1).map((query) => query.equals[0]);
@@ -142,10 +157,13 @@ const pay = makeHrDoc({
   kind: 'PAY',
   entity: 'MIG',
   status: 'Y',
+  owner: 'uid-nv',
+  ref: decision.id,
   by: 'hc',
   body: { amount: 1500000 }
 });
-assert.equal(pay.owner, '');
+assert.equal(pay.owner, 'uid-nv');
+assert.equal(pay.ref, decision.id);
 assert.deepEqual(pay.body, { amount: 1500000 });
 assert.equal(payAmount([pay], decision.id), 1500000);
 assert.equal(payAmount([pay], 'other'), null);
@@ -188,6 +206,8 @@ assert.equal(periodIssue('QUARTER', '2026-Q4'), '');
 assert.equal(periodIssue('YEAR', '2026'), '');
 assert.ok(periodIssue('MONTH', '2026-Q4'));
 assert.equal(weekRatePercent([1, 0.5, null]), 75);
+assert.equal(hrStatusLabel('REV', 'H'), 'HC-NS đã xếp loại');
+assert.equal(hrStatusLabel('CAN', 'H'), 'Nhận việc');
 
 const review = makeHrDoc({
   kind: 'REV',

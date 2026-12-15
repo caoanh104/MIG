@@ -1,6 +1,6 @@
-import { collection, doc, limit, onSnapshot, query, setDoc, where, type QueryConstraint } from 'firebase/firestore';
+import { collection, doc, limit, onSnapshot, query, runTransaction, setDoc, where, type QueryConstraint } from 'firebase/firestore';
 import { db } from './firebase';
-import { HR_COLLECTION, hrQueries, type HrActor, type HrDoc } from '../utils/hrOffice';
+import { HR_COLLECTION, hrQueries, salaryTextIssue, type HrActor, type HrDoc } from '../utils/hrOffice';
 
 /** Gộp các truy vấn mà rules chứng minh được. */
 export function subscribeHrOffice(
@@ -23,8 +23,9 @@ export function subscribeHrOffice(
   const stops = plans.map((plan, index) => {
     const constraints: QueryConstraint[] = [
       ...plan.equals.map((item) => where(item.field, '==', item.value)),
+      ...(plan.kindIn ? [where('kind', 'in', [...plan.kindIn])] : []),
       ...(plan.arrayContains ? [where(plan.arrayContains.field, 'array-contains', plan.arrayContains.value)] : []),
-      limit(300)
+      limit(plan.limit || 300)
     ];
     return onSnapshot(
       query(collection(db, HR_COLLECTION), ...constraints),
@@ -40,6 +41,24 @@ export function subscribeHrOffice(
   return () => stops.forEach((stop) => stop());
 }
 
+function rejectSalaryText(item: HrDoc): void {
+  if (item.kind === 'PAY') return;
+  const issue = salaryTextIssue(item.body);
+  if (issue) throw new Error(issue);
+}
+
 export async function saveHrDoc(item: HrDoc): Promise<void> {
+  rejectSalaryText(item);
   await setDoc(doc(db, HR_COLLECTION, item.id), item);
+}
+
+/** Tạo mới. Nếu id đã có thì không ghi đè. */
+export async function createHrDoc(item: HrDoc): Promise<void> {
+  rejectSalaryText(item);
+  const ref = doc(db, HR_COLLECTION, item.id);
+  await runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    if (snap.exists()) throw new Error('Số quyết định vừa được dùng. Hãy lưu lại.');
+    tx.set(ref, item);
+  });
 }
