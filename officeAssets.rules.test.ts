@@ -52,8 +52,15 @@ function repair(id: string, ownerUid: string, entity = 'MIG', status = 'OPEN') {
 async function main() {
   const rules = readFileSync('firestore.rules', 'utf8');
   assert.ok(rules.includes('match /erp_asset_office/'));
-  const delta = Buffer.byteLength(rules, 'utf8') - 204017;
-  assert.ok(delta > 0 && delta <= 8900, `firestore.rules grew ${delta} bytes`);
+  // Đo riêng khối erp_asset_office (không neo kích thước cả file, vì PR khác cũng thêm rules).
+  const start = rules.indexOf('match /erp_asset_office/');
+  let depth = 0; let end = rules.indexOf('{\n', start); // dấu { cuối dòng match, không phải {docId}
+  for (let i = end; i < rules.length; i += 1) {
+    if (rules[i] === '{') depth += 1;
+    else if (rules[i] === '}') { depth -= 1; if (depth === 0) { end = i + 1; break; } }
+  }
+  const blockBytes = Buffer.byteLength(rules.slice(start, end), 'utf8');
+  assert.ok(blockBytes > 0 && blockBytes <= 8900, `khối erp_asset_office ${blockBytes} byte`);
 
   const testEnv: RulesTestEnvironment = await initializeTestEnvironment({
     projectId: 'demo-mig-rules',
