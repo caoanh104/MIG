@@ -18,11 +18,15 @@ import {
   blankHr,
   blankPrivate,
   coerceHr,
-  coercePrivate
+  coercePrivate,
+  hrDocument,
+  payDocument,
+  withPay
 } from './labourBook';
 
 const PRIVATE_COLLECTION = 'erp_employee_private';
 const HR_COLLECTION = 'erp_employee_hr';
+const PAY_COLLECTION = 'erp_employee_pay';
 const CHANGE_COLLECTION = 'erp_employee_change_logs';
 
 function uidOrThrow(): string {
@@ -50,6 +54,19 @@ export async function readPrivate(employee: ERPEmployee): Promise<EmployeePrivat
   }
 }
 
+export async function readPay(employee: ERPEmployee): Promise<Record<string, unknown> | null> {
+  try {
+    const snap = await getDoc(doc(db, PAY_COLLECTION, sanitizeDocId(employee.id)));
+    if (!snap.exists()) return null;
+    return snap.data() as Record<string, unknown>;
+  } catch (error) {
+    const code = (error as { code?: string }).code || '';
+    const message = error instanceof Error ? error.message : String(error);
+    if (code.includes('permission-denied') || message.toLowerCase().includes('permission')) return null;
+    throw new Error(permissionMessage(error, 'Không tải được mức lương.'));
+  }
+}
+
 export async function readHr(employee: ERPEmployee): Promise<EmployeeHr | null> {
   try {
     const snap = await getDoc(doc(db, HR_COLLECTION, sanitizeDocId(employee.id)));
@@ -71,14 +88,17 @@ export async function saveLabourBookBatch(employee: ERPEmployee, priv: EmployeeP
   const actor = uidOrThrow();
   const now = new Date().toISOString();
   const id = sanitizeDocId(employee.id);
-  const [freshEmployee, freshPrivate] = await Promise.all([
+  const [freshEmployee, freshPrivate, freshPay] = await Promise.all([
     getDoc(doc(db, 'erp_employees', id)),
-    getDoc(doc(db, PRIVATE_COLLECTION, id))
+    getDoc(doc(db, PRIVATE_COLLECTION, id)),
+    getDoc(doc(db, PAY_COLLECTION, id))
   ]);
   const employeeStamp = freshEmployee.exists() ? String((freshEmployee.data() as ERPEmployee).updatedAt || '') : '';
   const privateStamp = freshPrivate.exists() ? String((freshPrivate.data() as EmployeePrivate).updatedAt || '') : '';
+  const payStamp = freshPay.exists() ? String((freshPay.data() as { updatedAt?: string }).updatedAt || '') : '';
   if ((employee.updatedAt && employeeStamp && employeeStamp !== employee.updatedAt) ||
-    (priv.updatedAt && privateStamp && privateStamp !== priv.updatedAt)) {
+    (priv.updatedAt && privateStamp && privateStamp !== priv.updatedAt) ||
+    ((hr as EmployeeHr & { payUpdatedAt?: string }).payUpdatedAt && payStamp && payStamp !== (hr as EmployeeHr & { payUpdatedAt?: string }).payUpdatedAt)) {
     throw new LabourBookStaleError();
   }
   const batch = writeBatch(db);
@@ -90,8 +110,12 @@ export async function saveLabourBookBatch(employee: ERPEmployee, priv: EmployeeP
   );
   batch.set(
     doc(db, HR_COLLECTION, id),
-    sanitizeErpPayload({ ...hr, id, employeeId: id, updatedAt: now, updatedByUid: actor }),
+    sanitizeErpPayload({ ...hrDocument({ ...hr, id, employeeId: id, updatedAt: now, updatedByUid: actor }) }),
     { merge: true }
+  );
+  batch.set(
+    doc(db, PAY_COLLECTION, id),
+    sanitizeErpPayload(payDocument({ ...hr, id, employeeId: id }, actor, now))
   );
   await batch.commit();
 }
@@ -117,9 +141,13 @@ export async function linkLabourAccount(
   if (book) {
     batch.set(
       doc(db, HR_COLLECTION, id),
-      sanitizeErpPayload({ ...book, id, profileId, updatedAt: now, updatedByUid: actor }),
+      sanitizeErpPayload({ ...hrDocument({ ...book, id, profileId, updatedAt: now, updatedByUid: actor }) }),
       { merge: true }
     );
+  }
+  const paySnap = await getDoc(doc(db, PAY_COLLECTION, id));
+  if (paySnap.exists()) {
+    batch.update(doc(db, PAY_COLLECTION, id), { profileId, updatedAt: now, updatedByUid: actor });
   }
   await batch.commit();
 }
@@ -218,7 +246,8 @@ export function watchLabourSides(
   const equals = entity ? [{ field: 'entity', value: entity }] : [];
   let privates: EmployeePrivate[] = [];
   let hrs: EmployeeHr[] = [];
-  const emit = () => onData(privates, hrs);
+  let pays: Record<string, unknown>[] = [];
+  const emit = () => onData(privates, hrs.map((row) => withPay(row, pays.find((pay) => String((pay as { id?: string }).id || '') === row.id) || null)));
   const fail = (error: { error?: string }) => {
     const message = error.error || '';
     onError(
@@ -247,9 +276,23 @@ export function watchLabourSides(
     fail,
     equals
   );
+  const unsubPay = subscribeErpCollection<Record<string, unknown>>(
+    PAY_COLLECTION,
+    (items) => {
+      pays = items;
+      emit();
+    },
+    500,
+    () => {
+      pays = [];
+      emit();
+    },
+    equals
+  );
   return () => {
     unsubPrivate();
     unsubHr();
+    unsubPay();
   };
 }
 

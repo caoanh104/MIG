@@ -83,13 +83,25 @@ function hr(id: string, entity = 'MIG', profileId = '', actor = 'hr-mig', annexe
       signDate: '2026-04-01',
       content: 'Phu luc'
     })),
+    insuranceCode: 'BH-1',
+    insuranceStartMonth: '2026-03',
+    termination: { date: '', reason: '' },
+    updatedAt: '2026-12-11T00:00:00.000Z',
+    updatedByUid: actor
+  };
+}
+
+function pay(id: string, entity = 'MIG', profileId = '', actor = 'hr-mig') {
+  return {
+    id,
+    employeeId: id,
+    profileId,
+    entity,
     baseSalary: 12000000,
     insuranceSalary: 12000000,
-    insuranceCode: 'BH-1',
     insuranceFee: 1000000,
-    insuranceStartMonth: '2026-03',
     raises: [{ amount: 500000, decision: 'QD-1' }],
-    termination: { date: '', reason: '' },
+    issued: true,
     updatedAt: '2026-12-11T00:00:00.000Z',
     updatedByUid: actor
   };
@@ -171,6 +183,8 @@ async function main() {
     await setDoc(doc(db, 'erp_employee_private', 'emp-mvn'), priv('emp-mvn', 'MVN', ''));
     await setDoc(doc(db, 'erp_employee_hr', 'emp-mig'), hr('emp-mig', 'MIG', 'worker-1'));
     await setDoc(doc(db, 'erp_employee_hr', 'emp-mvn'), hr('emp-mvn', 'MVN', ''));
+    await setDoc(doc(db, 'erp_employee_pay', 'emp-mig'), pay('emp-mig', 'MIG', 'worker-1'));
+    await setDoc(doc(db, 'erp_employee_pay', 'emp-mvn'), pay('emp-mvn', 'MVN', ''));
   });
 
   await expectAllow('HR reads private', getDoc(doc(hrDb, 'erp_employee_private', 'emp-mig')));
@@ -191,7 +205,16 @@ async function main() {
   );
   await expectDeny('finance cannot read another entity private', getDoc(doc(financeDb, 'erp_employee_private', 'emp-mvn')));
   await expectDeny('finance cannot write private', setDoc(doc(financeDb, 'erp_employee_private', 'emp-fin'), priv('emp-fin', 'MIG', '', 'fin-mig')));
-  await expectDeny('finance cannot write hr book', updateDoc(doc(financeDb, 'erp_employee_hr', 'emp-mig'), { baseSalary: 1, updatedByUid: 'fin-mig' }));
+  await expectDeny('finance cannot write hr book', updateDoc(doc(financeDb, 'erp_employee_hr', 'emp-mig'), { insuranceCode: 'BH-X', updatedByUid: 'fin-mig' }));
+  await expectAllow('finance reads salary', getDoc(doc(financeDb, 'erp_employee_pay', 'emp-mig')));
+  await expectDeny('finance cannot write salary', updateDoc(doc(financeDb, 'erp_employee_pay', 'emp-mig'), { baseSalary: 1, updatedByUid: 'fin-mig' }));
+  await expectAllow('board reads salary in its entity', getDoc(doc(boardDb, 'erp_employee_pay', 'emp-mig')));
+  await expectDeny('board cannot read salary of another entity', getDoc(doc(boardDb, 'erp_employee_pay', 'emp-mvn')));
+  await expectDeny('sales cannot read salary', getDoc(doc(salesDb, 'erp_employee_pay', 'emp-mig')));
+  await expectAllow('employee reads own issued salary', getDoc(doc(selfDb, 'erp_employee_pay', 'emp-mig')));
+  await expectDeny('employee cannot read a coworker salary', getDoc(doc(selfDb, 'erp_employee_pay', 'emp-mvn')));
+  await expectDeny('salary cannot be stored on the contract record', updateDoc(doc(hrDb, 'erp_employee_hr', 'emp-mig'), { baseSalary: 1, updatedByUid: 'hr-mig' }));
+  await expectAllow('HR writes a salary record', setDoc(doc(hrDb, 'erp_employee_pay', 'emp-new'), pay('emp-new', 'MIG', '', 'hr-mig')));
   await expectDeny('finance cannot delete private', deleteDoc(doc(financeDb, 'erp_employee_private', 'emp-mig')));
   await expectDeny('board cannot read private', getDoc(doc(boardDb, 'erp_employee_private', 'emp-mig')));
   await expectDeny('board cannot read hr book', getDoc(doc(boardDb, 'erp_employee_hr', 'emp-mig')));
@@ -374,7 +397,7 @@ async function main() {
       updatedByUid: 'hr-mig'
     })
   );
-  await expectDeny('negative salary is rejected', updateDoc(doc(hrDb, 'erp_employee_hr', 'emp-rows'), { baseSalary: -1, updatedByUid: 'hr-mig' }));
+  await expectDeny('negative salary is rejected', setDoc(doc(hrDb, 'erp_employee_pay', 'emp-rows'), { ...pay('emp-rows', 'MIG', '', 'hr-mig'), baseSalary: -1 }));
   await expectDeny('bad insurance month is rejected', updateDoc(doc(hrDb, 'erp_employee_hr', 'emp-rows'), { insuranceStartMonth: '2026/03', updatedByUid: 'hr-mig' }));
   await expectDeny('employee cannot delete private', deleteDoc(doc(selfDb, 'erp_employee_private', 'emp-mig')));
   await expectDeny('HR cannot delete private', deleteDoc(doc(hrDb, 'erp_employee_private', 'emp-mig')));

@@ -401,6 +401,49 @@ export function blankPrivate(employee: Pick<ERPEmployee, 'id' | 'entity' | 'prof
   };
 }
 
+export function hrDocument<T extends EmployeeHr & { payUpdatedAt?: string }>(hr: T): Omit<T, 'baseSalary' | 'insuranceSalary' | 'insuranceFee' | 'raises' | 'payUpdatedAt'> {
+  const { baseSalary: _base, insuranceSalary: _ins, insuranceFee: _fee, raises: _raises, payUpdatedAt: _stamp, ...rest } = hr;
+  return rest;
+}
+
+export function payDocument(hr: EmployeeHr, actorUid: string, now: string) {
+  return {
+    id: hr.id,
+    employeeId: hr.employeeId || hr.id,
+    profileId: hr.profileId || '',
+    entity: hr.entity,
+    baseSalary: money(hr.baseSalary),
+    insuranceSalary: money(hr.insuranceSalary),
+    insuranceFee: money(hr.insuranceFee),
+    raises: (hr.raises || []).slice(0, 30).map((row) => ({
+      amount: money(row.amount),
+      decision: String(row.decision || '').slice(0, 200)
+    })),
+    issued: true,
+    updatedAt: now,
+    updatedByUid: actorUid
+  };
+}
+
+export function withPay(hr: EmployeeHr, pay: unknown): EmployeeHr {
+  if (!pay || typeof pay !== 'object') {
+    return { ...hr, baseSalary: 0, insuranceSalary: 0, insuranceFee: 0, raises: [] };
+  }
+  const record = pay as Record<string, unknown>;
+  const raises = Array.isArray(record.raises) ? record.raises : [];
+  return {
+    ...hr,
+    baseSalary: money(record.baseSalary),
+    insuranceSalary: money(record.insuranceSalary),
+    insuranceFee: money(record.insuranceFee),
+    raises: raises.slice(0, 30).map((item) => {
+      const row = item && typeof item === 'object' ? (item as Record<string, unknown>) : {};
+      return { amount: money(row.amount), decision: text(row.decision).slice(0, 200) };
+    }),
+    payUpdatedAt: text(record.updatedAt)
+  } as EmployeeHr & { payUpdatedAt?: string };
+}
+
 export function blankHr(employee: Pick<ERPEmployee, 'id' | 'entity' | 'profileId'>, actorUid: string): EmployeeHr {
   return {
     id: employee.id,

@@ -100,6 +100,15 @@ service cloud.firestore {
         profile.get('entity', 'MIG') == data.get('entity', 'MIG');
     }
 
+    // Cùng một hàm trên sổ lao động và phân hệ tuyển dụng. Không tự nạp hồ sơ.
+    function canReadSalary(profile, entity) {
+      let dept = profile.get('departmentCode', '');
+      let role = profile.get('role', '');
+      let ent = profile.get('entity', '');
+      return (role == 'SUPREME_ADMIN' || dept == 'PHONG_HANH_CHINH_NHAN_SU' || dept == 'PHONG_TAI_CHINH_KE_TOAN' || dept == 'BAN_TONG_GIAM_DOC') &&
+        (role == 'SUPREME_ADMIN' || ent == 'ALL' || ent == entity);
+    }
+
     // Bản ghi thiếu `entity` được coi là MIG khi get (data.get('entity','MIG')).
     // List không suy ra giá trị mặc định: truy vấn phải where('entity','==', pháp nhân)
     // thì rules mới chứng minh được. Bản ghi cũ thiếu trường vẫn đọc được bằng get
@@ -2083,21 +2092,40 @@ service cloud.firestore {
       }
       function hrShape() {
         return incoming().keys().hasOnly(['id','employeeId','profileId','entity','serviceContract',
-            'probation','contract1','contract2','contract3','annexes','baseSalary','insuranceSalary',
-            'insuranceCode','insuranceFee','insuranceStartMonth','raises','termination',
-            'updatedAt','updatedByUid']) &&
+            'probation','contract1','contract2','contract3','annexes','insuranceCode','insuranceStartMonth',
+            'termination','updatedAt','updatedByUid']) &&
           incoming().get('employeeId','') == incoming().id&&labourEntity(incoming().get('entity','')) &&
           mapOk('serviceContract',3)&&mapOk('probation',3)&&mapOk('contract1',4)&&mapOk('contract2',4) &&
-          mapOk('contract3',4)&&mapOk('termination',2)&&listOk('annexes')&&listOk('raises') &&
-          monthOk('insuranceStartMonth')&&isValidNonNegNumber('baseSalary') &&
-          isValidNonNegNumber('insuranceSalary')&&isValidNonNegNumber('insuranceFee') &&
-          labourStr('insuranceCode',32)&&incoming().get('updatedByUid','') == request.auth.uid;
+          mapOk('contract3',4)&&mapOk('termination',2)&&listOk('annexes') &&
+          monthOk('insuranceStartMonth')&&labourStr('insuranceCode',32) &&
+          incoming().get('updatedByUid','') == request.auth.uid;
       }
       allow get: if labourRead()||labourOwns(docId);
       allow list: if labourGate('list',{},false);
       allow create: if hasValidId(docId)&&hrShape()&&labourGate('write',incoming(),true);
       allow update: if hasValidId(docId)&&idUnchanged()&&hrShape()&&labourGate('write',existing(),true) &&
         incoming().get('entity','') == existing().get('entity','');
+      allow delete: if subsystemCanonicalAdmin();
+    }
+    match /erp_employee_pay/{docId} {
+      function payRead() {
+        let actor = employeeLiveActor();
+        let live = actor.keys().size() > 0 && profileIsActive(actor) && actor.get('accountKind', '') != 'CUSTOMER' && actor.get('role', '') != '';
+        return live && (canReadSalary(actor, resource.data.entity) ||
+          (resource.data.issued == true && resource.data.get('profileId', '') == actor.get('id', '')));
+      }
+      function payShape() {
+        return incoming().keys().hasOnly(['id', 'employeeId', 'profileId', 'entity', 'baseSalary', 'insuranceSalary', 'insuranceFee', 'raises', 'issued', 'updatedAt', 'updatedByUid']) &&
+          incoming().id == docId && incoming().get('employeeId', '') == docId && labourEntity(incoming().get('entity', '')) &&
+          incoming().issued == true && incoming().profileId is string && incoming().profileId.size() <= 128 &&
+          isValidNonNegNumber('baseSalary') && isValidNonNegNumber('insuranceSalary') && isValidNonNegNumber('insuranceFee') &&
+          incoming().raises is list && incoming().raises.size() <= 30 &&
+          incoming().get('updatedByUid', '') == request.auth.uid;
+      }
+      allow get, list: if payRead();
+      allow create: if hasValidId(docId) && payShape() && labourGate('write', incoming(), true);
+      allow update: if hasValidId(docId) && idUnchanged() && payShape() && labourGate('write', existing(), true) &&
+        incoming().get('entity', '') == existing().get('entity', '');
       allow delete: if subsystemCanonicalAdmin();
     }
     match /erp_employee_change_logs/{docId} {

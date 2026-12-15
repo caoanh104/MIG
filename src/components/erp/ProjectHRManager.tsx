@@ -10,9 +10,9 @@ import { buildApprovalRequest } from '../../utils/approvals';
 import { listEntityScope, recordEntityFor } from '../../utils/dutyRoles';
 import { canExportEmployeeHr, canReadEmployeeHrData, canWriteEmployeeHrData } from '../../utils/hrAccess';
 import { employeeStatusClass, employeeStatusLabel } from '../../utils/hrEmployeeProfile';
-import { EmployeeHr, EmployeePrivate, blankHr, blankPrivate, isRecentSelfEdit, isTerminated, labourBookOccurrenceCount } from '../../utils/labourBook';
+import { EmployeeHr, EmployeePrivate, blankHr, blankPrivate, isRecentSelfEdit, isTerminated, labourBookOccurrenceCount, withPay } from '../../utils/labourBook';
 import { buildLabourBookWorkbook, downloadWorkbook } from '../../utils/labourBookExport';
-import { LabourBookStaleError, linkLabourAccount, readHr, readPrivate, saveLabourBookBatch, sideById, watchLabourSides } from '../../utils/labourBookStore';
+import { LabourBookStaleError, linkLabourAccount, readHr, readPay, readPrivate, saveLabourBookBatch, sideById, watchLabourSides } from '../../utils/labourBookStore';
 import { AccountLinkPanel } from './labour/AccountLinkPanel';
 import { ContractExpiryReport } from './labour/ContractExpiryReport';
 import { LabourBookEditor, type LabourDraft } from './labour/LabourBookEditor';
@@ -161,11 +161,12 @@ export const ProjectHRManager: React.FC<ProjectHRManagerProps> = ({
 
   const openLabourBook = async (employee: ERPEmployee, readOnly: boolean) => {
     try {
-      const [personal, book] = await Promise.all([readPrivate(employee), readHr(employee)]);
+      const [personal, book, pay] = await Promise.all([readPrivate(employee), readHr(employee), readPay(employee)]);
+      const base = book || blankHr(employee, currentUser?.id || '');
       setBookDraft({
         employee,
         priv: personal || blankPrivate(employee, currentUser?.id || ''),
-        hr: book || blankHr(employee, currentUser?.id || '')
+        hr: withPay(base, pay)
       });
       setBookReadOnly(readOnly);
     } catch (err) {

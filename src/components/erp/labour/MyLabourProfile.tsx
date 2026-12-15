@@ -12,9 +12,10 @@ import {
   formatVnd,
   formatVnDate,
   personalFieldIssues,
-  selfEditChanges
+  selfEditChanges,
+  withPay
 } from '../../../utils/labourBook';
-import { countOwnEmployees, loadOwnEmployee, ownEmployeeCountWarning, readHr, readPrivate, saveSelfLabourProfile } from '../../../utils/labourBookStore';
+import { countOwnEmployees, loadOwnEmployee, ownEmployeeCountWarning, readHr, readPay, readPrivate, saveSelfLabourProfile } from '../../../utils/labourBookStore';
 
 const INPUT = 'w-full rounded-lg border border-slate-300 p-2 text-xs';
 
@@ -29,12 +30,14 @@ export const MyLabourProfile: React.FC<{ open: boolean; onClose: () => void }> =
   const [priv, setPriv] = useState<EmployeePrivate | null>(null);
   const [baselinePrivate, setBaselinePrivate] = useState<EmployeePrivate | null>(null);
   const [hr, setHr] = useState<EmployeeHr | null>(null);
+  const [showPay, setShowPay] = useState(false);
 
   useEffect(() => {
     if (!open) {
       setEmployee(null);
       setPriv(null);
       setHr(null);
+      setShowPay(false);
       setBaselineEmployee(null);
       setBaselinePrivate(null);
       setMessage('');
@@ -46,6 +49,7 @@ export const MyLabourProfile: React.FC<{ open: boolean; onClose: () => void }> =
     setEmployee(null);
     setPriv(null);
     setHr(null);
+    setShowPay(false);
     setMessage('');
     (async () => {
       try {
@@ -60,12 +64,13 @@ export const MyLabourProfile: React.FC<{ open: boolean; onClose: () => void }> =
           setHr(null);
           return;
         }
-        const [personal, book] = await Promise.all([readPrivate(found), readHr(found)]);
+        const [personal, book, pay] = await Promise.all([readPrivate(found), readHr(found), readPay(found)]);
         if (cancelled) return;
         const personalDoc = personal || blankPrivate(found, currentUser?.id || '');
         setPriv(personalDoc);
         setBaselinePrivate(personalDoc);
-        setHr(book);
+        setHr(book ? withPay(book, pay) : null);
+        setShowPay(pay != null);
       } catch (error) {
         if (!cancelled) setMessage(error instanceof Error ? error.message : 'Không tải được hồ sơ.');
       } finally {
@@ -184,7 +189,7 @@ export const MyLabourProfile: React.FC<{ open: boolean; onClose: () => void }> =
               </section>
               <section className="space-y-2">
                 <h5 className="font-bold text-slate-900">Hợp đồng – lương – bảo hiểm</h5>
-                <ContractView hr={hr || blankHr(employee, '')} empty={!hr} />
+                <ContractView hr={hr || blankHr(employee, '')} empty={!hr} showPay={showPay} />
               </section>
               <div className="flex items-center justify-between gap-3">
                 <p className="text-slate-600">{message}</p>
@@ -209,7 +214,7 @@ function Readonly({ label, value }: { label: string; value: string }) {
   );
 }
 
-function ContractView({ hr, empty }: { hr: EmployeeHr; empty: boolean }) {
+function ContractView({ hr, empty, showPay }: { hr: EmployeeHr; empty: boolean; showPay: boolean }) {
   if (empty) return <p className="text-slate-500">Phòng Nhân sự chưa nhập hợp đồng, lương và bảo hiểm.</p>;
   const lines = [
     ['Hợp đồng dịch vụ', hr.serviceContract.no, hr.serviceContract.expiryDate],
@@ -226,10 +231,10 @@ function ContractView({ hr, empty }: { hr: EmployeeHr; empty: boolean }) {
           <span className="text-right">{no || '—'}{expiry ? ` · hết hạn ${formatVnDate(expiry)}` : ''}</span>
         </div>
       ))}
-      <div className="flex justify-between"><span>Mức lương chính</span><strong>{formatVnd(hr.baseSalary)}</strong></div>
-      <div className="flex justify-between"><span>Mức lương đóng BHXH</span><strong>{formatVnd(hr.insuranceSalary)}</strong></div>
+      {showPay && <div className="flex justify-between"><span>Mức lương chính</span><strong>{formatVnd(hr.baseSalary)}</strong></div>}
+      {showPay && <div className="flex justify-between"><span>Mức lương đóng BHXH</span><strong>{formatVnd(hr.insuranceSalary)}</strong></div>}
       <div className="flex justify-between"><span>Mã số BHXH</span><span>{hr.insuranceCode || '—'}</span></div>
-      <div className="flex justify-between"><span>Mức đóng</span><strong>{formatVnd(hr.insuranceFee)}</strong></div>
+      {showPay && <div className="flex justify-between"><span>Mức đóng</span><strong>{formatVnd(hr.insuranceFee)}</strong></div>}
       <div className="flex justify-between"><span>Tháng bắt đầu</span><span>{hr.insuranceStartMonth || '—'}</span></div>
     </div>
   );
