@@ -17,7 +17,6 @@ const MAX_IMPORT_ROWS = 5000;
 const MAX_IMPORT_COLS = 64;
 const MAX_ZIP_ENTRIES = 2000;
 const MAX_UNCOMPRESSED_BYTES = 12 * 1024 * 1024;
-const RETRY_DOWNLOAD = 'Trình duyệt chưa cho tải ngay. Bấm lại nút xuất để lưu file.';
 /** Chuỗi do người dùng nhập, Excel/CSV sẽ chạy nếu ghi thành công thức. */
 const FORMULA_LOOKING = /^[=+\-@\t\r]/;
 const DATE_ONLY = /^(\d{4})-(\d{2})-(\d{2})$/;
@@ -188,42 +187,9 @@ export async function xlsxBytes(rows: readonly XlsxRow[], options: XlsxExportOpt
   return new Uint8Array(view.buffer, view.byteOffset, view.byteLength);
 }
 
-interface PendingDownload {
-  key: string;
-  filename: string;
-  bytes: Uint8Array;
-}
-
-let pendingDownload: PendingDownload | null = null;
-
-function sheetKey(filename: string, rows: readonly XlsxRow[], sheetName: string | undefined): string {
-  let hash = 2166136261;
-  const mix = (text: string) => {
-    for (let i = 0; i < text.length; i += 1) hash = Math.imul(hash ^ text.charCodeAt(i), 16777619);
-    hash = Math.imul(hash ^ 0xff, 16777619);
-  };
-  mix(filename);
-  mix(sheetName || '');
-  for (const row of rows) {
-    for (const cell of row) {
-      if (cell instanceof Date) mix(cell.toISOString());
-      else mix(String(cell ?? ''));
-    }
-    hash = Math.imul(hash ^ 0xfe, 16777619);
-  }
-  return `${filename}:${rows.length}:${hash >>> 0}`;
-}
-
 export function xlsxFailureMessage(error: unknown): string {
   if (error instanceof Error && error.message) return error.message;
   return 'Không tạo được file Excel.';
-}
-
-function gestureStillActive(): boolean {
-  if (typeof navigator === 'undefined') return true;
-  const activation = navigator.userActivation;
-  if (!activation) return true;
-  return activation.isActive;
 }
 
 function clickBytes(filename: string, bytes: Uint8Array): void {
@@ -238,26 +204,11 @@ function clickBytes(filename: string, bytes: Uint8Array): void {
   window.setTimeout(() => URL.revokeObjectURL(url), 1500);
 }
 
-/**
- * Tải một bảng .xlsx. Tên file .csv cũ được đổi thành .xlsx.
- * Nếu trình duyệt đã hết lượt bấm (file dựng xong sau lúc bấm), lần bấm lại tải ngay, không dựng lại.
- */
+/** Tải một bảng .xlsx. Tên file .csv cũ được đổi thành .xlsx. Lượt bấm đã phát ra thì coi là tải xong. */
 export async function downloadXlsx(filename: string, rows: readonly XlsxRow[], options: XlsxExportOptions = {}): Promise<void> {
   if (typeof document === 'undefined') throw new Error('Không tạo được file Excel.');
-  const filenameOut = xlsxFilename(filename);
-  const key = sheetKey(filenameOut, rows, options.sheetName);
-  if (pendingDownload && pendingDownload.key === key && gestureStillActive()) {
-    clickBytes(pendingDownload.filename, pendingDownload.bytes);
-    pendingDownload = null;
-    return;
-  }
   const bytes = await xlsxBytes(rows, options);
-  clickBytes(filenameOut, bytes);
-  if (!gestureStillActive()) {
-    pendingDownload = { key, filename: filenameOut, bytes };
-    throw new Error(RETRY_DOWNLOAD);
-  }
-  pendingDownload = null;
+  clickBytes(xlsxFilename(filename), bytes);
 }
 
 function formatImportedDate(value: Date): string {
@@ -477,7 +428,9 @@ export async function readXlsxMatrix(data: ArrayBuffer | Uint8Array, options: Xl
     await workbook.xlsx.load(bytes as unknown as Parameters<Workbook['xlsx']['load']>[0]);
     const sheet = workbook.worksheets[0];
     if (!sheet) return [];
-    const width = Math.min(sheet.actualColumnCount, maxCols);
+    // actualColumnCount đếm cột có chữ, không phải cột phải nhất: cột trống ở giữa hoặc cột A trống sẽ làm mất cột sau.
+    const rightmost = Math.max(sheet.columnCount || 0, sheet.dimensions?.right || 0);
+    const width = Math.min(rightmost, maxCols);
     if (!width) return [];
     const matrix: string[][] = [];
     const tooBig = `File Excel vượt quá ${maxRows} dòng hoặc ${maxCols} cột.`;

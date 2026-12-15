@@ -238,4 +238,26 @@ const wideBytes = await wide.xlsx.writeBuffer();
 const wideMatrix = await readXlsxMatrix(wideBytes as never, { maxCols: 64 });
 assert.deepEqual(wideMatrix[1], ['KH-01', 'Công ty']);
 
+const middle = new Workbook();
+const middleSheet = middle.addWorksheet('Giua');
+middleSheet.getCell(1, 1).value = 'Mã';
+middleSheet.getCell(1, 3).value = 'Tên';
+middleSheet.getCell(2, 1).value = 'KH-01';
+middleSheet.getCell(2, 3).value = 'Công ty';
+const middleBytes = await middle.xlsx.writeBuffer();
+const middleMatrix = await readXlsxMatrix(middleBytes as never);
+assert.deepEqual(middleMatrix[0], ['Mã', '', 'Tên']);
+assert.deepEqual(middleMatrix[1], ['KH-01', '', 'Công ty']);
+
+const leading = new Workbook();
+const leadingSheet = leading.addWorksheet('CotA');
+leadingSheet.getCell(1, 2).value = 'Mã';
+leadingSheet.getCell(1, 3).value = 'Tên';
+leadingSheet.getCell(2, 2).value = 'KH-01';
+leadingSheet.getCell(2, 3).value = 'Công ty';
+const leadingBytes = await leading.xlsx.writeBuffer();
+const leadingMatrix = await readXlsxMatrix(leadingBytes as never);
+assert.deepEqual(leadingMatrix[0], ['', 'Mã', 'Tên']);
+assert.deepEqual(leadingMatrix[1], ['', 'KH-01', 'Công ty']);
+
 console.log('xlsxExport: OK');
