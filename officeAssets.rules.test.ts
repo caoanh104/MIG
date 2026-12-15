@@ -332,7 +332,7 @@ async function main() {
   }));
 
   await testEnv.cleanup();
-  console.log(`officeAssets.rules.test.ts: passed (rules +${delta} bytes)`);
+  console.log(`officeAssets.rules.test.ts: passed (khối ${blockBytes} byte)`);
 }
 
 main().catch((error) => {
