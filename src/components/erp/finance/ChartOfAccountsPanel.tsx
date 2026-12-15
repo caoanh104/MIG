@@ -37,8 +37,8 @@ const COMPANIES: CompanyEntity[] = ['MIG', 'MVN', 'MSG'];
 const NATURES = ['Dư Nợ', 'Dư Có', 'Lưỡng tính', 'Không có số dư'];
 
 type EditorState =
-  | { kind: 'add'; parent: string; parentName: string; code: string; name: string; nameEn: string; nature: string }
-  | { kind: 'rename'; code: string; name: string; nameEn: string; nature: string };
+  | { kind: 'add'; parent: string; parentName: string; code: string; name: string; nameEn: string; nature: string; revision: string }
+  | { kind: 'rename'; code: string; name: string; nameEn: string; nature: string; revision: string };
 
 function asEntity(value: string): CompanyEntity | null {
   return value === 'MIG' || value === 'MVN' || value === 'MSG' ? value : null;
@@ -65,11 +65,9 @@ export default function ChartOfAccountsPanel({
   const [editor, setEditor] = useState<EditorState | null>(null);
   const [saving, setSaving] = useState(false);
   const [reading, setReading] = useState(false);
-  const [preview, setPreview] = useState<{ diff: ChartImportDiff; picked: Set<string> } | null>(null);
+  const [preview, setPreview] = useState<{ diff: ChartImportDiff; picked: Set<string>; revision: string } | null>(null);
   const [showPresent, setShowPresent] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
-  /** updatedAt lúc mở form hoặc xem trước Excel. Không lấy bản listener vừa ghi đè. */
-  const heldRevision = useRef<string | null>(null);
 
   useEffect(() => {
     if (locked) setEntity(locked);
@@ -79,16 +77,9 @@ export default function ChartOfAccountsPanel({
     setEditor(null);
     setPreview(null);
     setQuery('');
-    heldRevision.current = null;
   }, [entity]);
 
   const catalogueStamp = () => chartCatalogueDocuments(entries, entity)[0]?.updatedAt || '';
-  const holdRevision = () => {
-    if (heldRevision.current === null) heldRevision.current = catalogueStamp();
-  };
-  const releaseRevision = (editorOpen: boolean, previewOpen: boolean) => {
-    if (!editorOpen && !previewOpen) heldRevision.current = null;
-  };
 
   const loaded = useMemo(() => {
     const doc = chartCatalogueDocuments(entries, entity)[0];
@@ -132,13 +123,11 @@ export default function ChartOfAccountsPanel({
       return;
     }
     const parentCode = editor.kind === 'add' ? editor.parent : '';
-    const expectedUpdatedAt = heldRevision.current ?? catalogueStamp();
     const ok = await persist(
       result.rows,
       editor.kind === 'add' ? `Đã thêm tài khoản ${editor.code}.` : `Đã đổi tên tài khoản ${editor.code}.`,
-      expectedUpdatedAt
+      editor.revision
     );
-    if (ok) releaseRevision(false, preview !== null);
     if (ok && parentCode) setManualOpen((current) => ({ ...current, [parentCode]: true }));
   };
 
@@ -153,19 +142,20 @@ export default function ChartOfAccountsPanel({
     await persist(
       result.rows,
       nextActive ? `Đã dùng lại tài khoản ${account.code}.` : `Đã ngừng theo dõi tài khoản ${account.code}.`,
-      heldRevision.current ?? catalogueStamp()
+      catalogueStamp()
     );
   };
 
   const readExcel = async (file: File) => {
+    const rowsAtRead = loaded.rows;
+    const revisionAtRead = catalogueStamp();
     setReading(true);
     try {
       const { readXlsxMatrix, xlsxFailureMessage } = await import('../../../utils/xlsxExport');
       const matrix = await readXlsxMatrix(await file.arrayBuffer());
-      const diff = diffChartImport(matrix, loaded.rows);
-      holdRevision();
+      const diff = diffChartImport(matrix, rowsAtRead);
       setShowPresent(false);
-      setPreview({ diff, picked: new Set() });
+      setPreview({ diff, picked: new Set(), revision: revisionAtRead });
     } catch (error) {
       let message = error instanceof Error ? error.message : 'Không đọc được file Excel.';
       try {
@@ -188,12 +178,9 @@ export default function ChartOfAccountsPanel({
     const ok = await persist(
       next,
       `Đã ghi ${written.added} tài khoản mới và ${written.renamed} tên đã chọn.`,
-      heldRevision.current ?? catalogueStamp()
+      preview.revision
     );
-    if (ok) {
-      setPreview(null);
-      releaseRevision(editor !== null, false);
-    }
+    if (ok) setPreview(null);
   };
 
   if (ledgerFailed) {
@@ -358,10 +345,7 @@ export default function ChartOfAccountsPanel({
             </button>
             <button
               type="button"
-              onClick={() => {
-                setEditor(null);
-                releaseRevision(false, preview !== null);
-              }}
+              onClick={() => setEditor(null)}
               className="px-3 py-2 bg-slate-200 text-slate-700 rounded-lg font-semibold"
             >
               Hủy
@@ -389,7 +373,6 @@ export default function ChartOfAccountsPanel({
               saving={saving}
               onToggle={(code, open) => setManualOpen((current) => ({ ...current, [code]: open }))}
               onAdd={(account) => {
-                holdRevision();
                 setEditor({
                   kind: 'add',
                   parent: account.code,
@@ -397,17 +380,18 @@ export default function ChartOfAccountsPanel({
                   code: account.code,
                   name: '',
                   nameEn: '',
-                  nature: account.nature || ''
+                  nature: account.nature || '',
+                  revision: catalogueStamp()
                 });
               }}
               onRename={(account) => {
-                holdRevision();
                 setEditor({
                   kind: 'rename',
                   code: account.code,
                   name: account.name,
                   nameEn: account.nameEn || '',
-                  nature: account.nature || ''
+                  nature: account.nature || '',
+                  revision: catalogueStamp()
                 });
               }}
               onActive={(account) => void toggleActive(account)}
@@ -419,10 +403,7 @@ export default function ChartOfAccountsPanel({
       {preview && (
         <Modal
           open
-          onClose={() => {
-            setPreview(null);
-            releaseRevision(editor !== null, false);
-          }}
+          onClose={() => setPreview(null)}
           className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4"
         >
           <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-3xl max-h-[90vh] overflow-y-auto">
@@ -495,10 +476,7 @@ export default function ChartOfAccountsPanel({
               <div className="flex justify-end gap-2">
                 <button
                   type="button"
-                  onClick={() => {
-                    setPreview(null);
-                    releaseRevision(editor !== null, false);
-                  }}
+                  onClick={() => setPreview(null)}
                   className="px-4 py-2 bg-slate-200 text-slate-700 rounded-lg font-semibold"
                 >
                   Hủy
