@@ -1115,7 +1115,12 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
       )}
 
       {viewing && (
-        <CashVoucherDialog voucher={viewing} onClose={() => setOpenVoucher(null)} onShowToast={onShowToast} />
+        <CashVoucherDialog
+          voucher={viewing}
+          ledger={financeLedgerFailed ? 'failed' : financeLedgerReady ? 'ready' : 'loading'}
+          onClose={() => setOpenVoucher(null)}
+          onShowToast={onShowToast}
+        />
       )}
     </div>
   );

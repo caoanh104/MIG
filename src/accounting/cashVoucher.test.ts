@@ -13,6 +13,7 @@ import {
 } from './cashVoucher';
 import { buildCashVoucherXlsx } from './cashVoucherExport';
 import { buildCashVoucherHtml } from './cashVoucherPrint';
+import { sanitizePrintHtml } from '../utils/printUtils';
 import { receiptJournalId } from './posting';
 import type { BankAccountRecord } from './types';
 
@@ -282,6 +283,26 @@ assert.equal(expenseHtml.includes('<script>'), false);
 assert.match(expenseHtml, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
 assert.match(expenseHtml, /=HYPERLINK\(&quot;http:\/\/evil&quot;\)/);
 assert.match(expenseHtml, /Người nhận tiền/);
+
+const noted = buildReceiptVoucher(
+  {
+    code: 'PT-ON',
+    date: '15/12/2026',
+    partnerName: 'Khách online = 2',
+    note: 'Thu online = 2, only = 1',
+    amount: 10,
+    method: 'Tiền mặt'
+  },
+  undefined,
+  []
+);
+const printed = sanitizePrintHtml(buildCashVoucherHtml(noted));
+assert.match(printed, /Thu online = 2, only = 1/);
+assert.match(printed, /Khách online = 2/);
+assert.equal(sanitizePrintHtml('<div onclick="alert(1)">online = 2</div>').includes('onclick'), false);
+assert.match(sanitizePrintHtml('<img/onerror=alert(1)>online = 2'), /online = 2/);
+assert.equal(sanitizePrintHtml('<img/onerror=alert(1)>x').includes('onerror'), false);
+assert.equal(sanitizePrintHtml('<script>alert(1)</script><p>online = 2</p>').includes('<script>'), false);
 
 const detailBytes = await buildCashVoucherXlsx(receipt);
 const expenseBytes = await buildCashVoucherXlsx(expense);

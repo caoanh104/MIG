@@ -6,6 +6,17 @@
 
 import { escapeHtmlStrict } from '../config/company';
 
+/**
+ * Bỏ thẻ script và thuộc tính sự kiện nằm trong thẻ.
+ * Chữ trong nội dung (ví dụ "online = 2") giữ nguyên.
+ */
+export function sanitizePrintHtml(html: string): string {
+  const noScript = html.replace(/<\s*script[^>]*>[\s\S]*?<\s*\/\s*script\s*>/gi, '');
+  return noScript.replace(/<[^>]*>/g, (tag) =>
+    tag.replace(/(^|[\s/])on\w+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '$1')
+  );
+}
+
 export function printHtmlDocument(title: string, bodyHtml: string): void {
   const existingFrame = document.getElementById('mig-clean-print-iframe');
   if (existingFrame) {
@@ -26,9 +37,7 @@ export function printHtmlDocument(title: string, bodyHtml: string): void {
   if (!doc) return;
 
   const safeTitle = escapeHtmlStrict(title);
-  const safeBody = bodyHtml
-    .replace(/<\s*script[^>]*>[\s\S]*?<\s*\/\s*script\s*>/gi, '')
-    .replace(/\bon\w+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '');
+  const safeBody = sanitizePrintHtml(bodyHtml);
 
   doc.open();
   doc.write(`<!DOCTYPE html>

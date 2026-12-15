@@ -8,6 +8,8 @@ import { Modal } from '../../common/Modal';
 
 interface CashVoucherDialogProps {
   voucher: CashVoucher;
+  /** Sổ erp_finance_entries đã về chưa. Chưa tải thì chưa in, kẻo thiếu định khoản và tài khoản ngân hàng. */
+  ledger: 'loading' | 'ready' | 'failed';
   onClose: () => void;
   onShowToast: (msg: string, type?: 'success' | 'info' | 'error') => void;
 }
@@ -17,9 +19,14 @@ function accountText(code: string, name: string): string {
   return name ? `${code} — ${name}` : code;
 }
 
-export const CashVoucherDialog: React.FC<CashVoucherDialogProps> = ({ voucher, onClose, onShowToast }) => {
+export const CashVoucherDialog: React.FC<CashVoucherDialogProps> = ({ voucher, ledger, onClose, onShowToast }) => {
   const [exporting, setExporting] = useState(false);
   const partyTitle = voucher.kind === 'PHIEU_THU' ? 'phiếu thu' : 'phiếu chi';
+  const ledgerReady = ledger === 'ready';
+  const ledgerHint =
+    ledger === 'failed'
+      ? 'Không tải được sổ kế toán. Định khoản và tài khoản ngân hàng có thể thiếu. Tải lại trang rồi in hoặc xuất.'
+      : 'Đang tải sổ kế toán. Định khoản và tài khoản ngân hàng chưa đủ để in. Hãy đợi sổ tải xong.';
 
   const printVoucher = () => {
     printHtmlDocument(`${voucher.title} ${voucher.voucherNo}`, buildCashVoucherHtml(voucher));
@@ -51,14 +58,17 @@ export const CashVoucherDialog: React.FC<CashVoucherDialogProps> = ({ voucher, o
             <button
               type="button"
               onClick={printVoucher}
-              className="px-3 py-1.5 bg-white text-slate-900 rounded-lg text-xs font-bold inline-flex items-center gap-1.5"
+              disabled={!ledgerReady}
+              title={ledgerReady ? '' : ledgerHint}
+              className="px-3 py-1.5 bg-white text-slate-900 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-50"
             >
               <Printer className="w-3.5 h-3.5" /> In A4
             </button>
             <button
               type="button"
               onClick={() => void exportVoucher()}
-              disabled={exporting}
+              disabled={exporting || !ledgerReady}
+              title={ledgerReady ? '' : ledgerHint}
               className="px-3 py-1.5 bg-emerald-500 hover:bg-emerald-400 disabled:opacity-60 text-white rounded-lg text-xs font-bold inline-flex items-center gap-1.5"
             >
               <FileSpreadsheet className="w-3.5 h-3.5" /> {exporting ? 'Đang xuất...' : 'Xuất Excel'}
@@ -70,7 +80,12 @@ export const CashVoucherDialog: React.FC<CashVoucherDialogProps> = ({ voucher, o
         </div>
 
         <div className="p-4 sm:p-6">
-          {!voucher.postingReady && (
+          {!ledgerReady && (
+            <p className="mb-3 text-xs font-semibold text-red-800 bg-red-50 border border-red-200 rounded-lg px-3 py-2">
+              {ledgerHint}
+            </p>
+          )}
+          {ledgerReady && !voucher.postingReady && (
             <p className="mb-3 text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
               Phiếu chưa định khoản Nợ/Có. Vẫn in và xuất được; dòng tài khoản ghi &quot;Chưa định khoản&quot;.
             </p>
