@@ -752,3 +752,5 @@ export function accountNameInChart(code: string | undefined | null, accounts?: r
   const found = accounts ? accounts.find((account) => account.code === trimmed) : chartAccount(trimmed);
   return found ? found.name : 'Ngoài danh mục Thông tư 200';
 }
+
+// Hệ thống tài khoản: đồng bộ lại AI Studio (15/12/2026)

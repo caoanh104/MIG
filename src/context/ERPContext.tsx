@@ -2828,3 +2828,5 @@ export function useERP() {
   }
   return ctx;
 }
+
+// Hệ thống tài khoản: đồng bộ lại AI Studio (15/12/2026)

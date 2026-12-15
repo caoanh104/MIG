@@ -164,3 +164,5 @@ assert.equal(canDecideApprovalItem(bgd, claimCustom), false);
 assert.equal(canDecideApprovalItem({ ...salesHead, id: 'sales' }, claimLow), false);
 
 console.log('dutyRoles.test.ts: all assertions passed');
+
+// Hệ thống tài khoản: đồng bộ lại AI Studio (15/12/2026)
