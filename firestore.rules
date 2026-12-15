@@ -5199,6 +5199,7 @@ match /erp_employee_change_logs/{docId} {
       allow create, update: if false;
       allow delete: if resource.data.kind == 'VSLOT' && oa().s &&
         (resource.data.ownerUid == request.auth.uid || (oa().m && ent(oa(), resource.data)));
+      allow delete: if subsystemCanonicalAdmin();
     }
     match /erp_hr_office/{docId} {
       function dp(p){return p.get('departmentCode','');}
