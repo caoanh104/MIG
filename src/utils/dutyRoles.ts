@@ -1,4 +1,5 @@
 import type { ERPApprovalRequest, ERPUserAccount } from '../types/erp';
+import { canDecideAttendanceApproval } from './attendance';
 import { isSalesProcessKind } from './salesProcess';
 
 export type FinanceDuty = 'KE_TOAN_VIEN' | 'KE_TOAN_TRUONG';
@@ -231,10 +232,13 @@ export function isSalesCoverItem(item: Pick<ERPApprovalRequest, 'kind' | 'routeT
 
 export function canDecideApprovalItem(
   user: DutyUser | null | undefined,
-  item: Pick<ERPApprovalRequest, 'sourceType' | 'moduleCode' | 'requesterUid' | 'createdByUid' | 'status' | 'kind' | 'routeTo' | 'entity' | 'approverUids'>,
+  item: Pick<ERPApprovalRequest, 'sourceType' | 'moduleCode' | 'requesterUid' | 'createdByUid' | 'status' | 'kind' | 'routeTo' | 'entity' | 'approverUids' | 'attStep' | 'deptCode' | 'managerUid'>,
   tokenCanConfirmCash?: boolean
 ): boolean {
   if (!isAccountActive(user) || !user) return false;
+  if (item.sourceType === 'erp_attendance' || item.moduleCode === '24_CHAM_CONG') {
+    return canDecideAttendanceApproval(user, item);
+  }
   if (item.requesterUid && item.requesterUid === user.id) return false;
   if (item.sourceType === 'erp_doc_revisions' || item.moduleCode === '21_KIEM_SOAT_TAI_LIEU') {
     if (item.createdByUid && item.createdByUid === user.id) return false;

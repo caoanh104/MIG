@@ -2890,12 +2890,26 @@ match /erp_employee_change_logs/{docId} {
 
 
 
+      function attMirror() {
+        let p = hasUidProfile() ? uidProfile() : {};
+        let dept = p.get('departmentCode','');
+        let step = existing().get('attStep','');
+        let board = dept == 'BAN_TONG_GIAM_DOC' || p.get('role','') == 'SUPREME_ADMIN';
+        let self = existing().get('requesterUid','') == request.auth.uid || existing().get('createdByUid','') == request.auth.uid;
+        let mgrBlock = step == 'HCNS' && existing().get('managerUid','') == request.auth.uid;
+        return profileIsActive(p) && !self && !mgrBlock && (
+          (step == 'QUAN_LY' && (board || (p.get('role','') == 'DEPT_HEAD' && dept != '' && dept == existing().get('deptCode','')))) ||
+          (step == 'HCNS' && (board || dept == 'PHONG_HANH_CHINH_NHAN_SU')));
+      }
+
       function canDecideThisApproval() {
         return isDocApproval()
           ? false
           : isSalesKind(existing())
           ? false
-          : isPaymentSlipApproval()
+          : existing().get('sourceType','') == 'erp_attendance'
+            ? attMirror()
+            : isPaymentSlipApproval()
             ? canConfirmCash()
             : isEcnApproval()
               ? canApproveEcn()
@@ -2912,6 +2926,7 @@ match /erp_employee_change_logs/{docId} {
 
       function approvalDecisionOk() {
         return incoming().status == existing().status ||
+          (existing().get('sourceType','') == 'erp_attendance' && existing().status == 'Chờ phê duyệt' && incoming().status == 'Từ chối' && (existing().get('createdByUid','') == request.auth.uid || existing().get('requesterUid','') == request.auth.uid) && incoming().rejectReason is string && incoming().rejectReason.size() > 0 && incoming().rejectReason.size() <= 2000 && get(/databases/$(database)/documents/erp_attendance/$(existing().get('sourceId',''))).data.status == 'TU_CHOI') ||
           (
             canDecideThisApproval() &&
             notSelfApproval() &&
@@ -5229,6 +5244,98 @@ match /erp_employee_change_logs/{docId} {
       allow update: if aoStamp() && hasValidId(docId) && idUnchanged();
       allow update: if aoUpdate() && hasValidId(docId) && idUnchanged();
       allow delete: if false;
+    }
+
+    // erp_attendance
+    match /erp_attendance/{docId} {
+      function who() {
+        let admin = subsystemCanonicalAdmin();
+        let u = admin ? {} : subsystemActor();
+        let ex = admin || u.get('role','') == 'SUPREME_ADMIN' || u.get('departmentCode','') == 'BAN_TONG_GIAM_DOC';
+        return {
+          'on': admin || subsystemActiveStaff(u),
+          'ex': ex,
+          'hr': ex || u.get('departmentCode','') == 'PHONG_HANH_CHINH_NHAN_SU',
+          'dept': u.get('departmentCode',''),
+          'role': u.get('role',''),
+          'ent': u.get('entity','MIG')
+        };
+      }
+      function see(w, d) { return w.ex || w.ent == 'ALL' || w.ent == d.entity; }
+      function own(d) {
+        return d.get('ownerUid','') == request.auth.uid || d.get('profileId','') == request.auth.uid || d.get('personKey','') == request.auth.uid;
+      }
+      function head(w, d) { return w.role == 'DEPT_HEAD' && w.dept != '' && w.dept == d.get('departmentCode',''); }
+      function ym(v) { return v is string && v.matches('^[0-9]{4}-[0-9]{2}$'); }
+      function shut(ent, month) {
+        let path = /databases/$(database)/documents/erp_attendance/$('lk-' + ent + '-' + month);
+        return ym(month) && exists(path) && get(path).data.kind == 'LOCK' && get(path).data.entity == ent && get(path).data.yearMonth == month && get(path).data.locked == true;
+      }
+      function base(d) { return d.kind in ['SHEET','LEAVE','QUOTA','OT','LOCK','CAL'] && d.entity in ['MIG','MVN','MSG']; }
+      function dayOk(v) { return v == '' || (v is string && v.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')); }
+      function legacy(d) {
+        return hasLinkedProfile() && (
+          d.get('profileId','') == get(/databases/$(database)/documents/erp_user_by_email/$(normalizedAuthEmail())).data.profileId ||
+          d.get('ownerUid','') == get(/databases/$(database)/documents/erp_user_by_email/$(normalizedAuthEmail())).data.profileId ||
+          d.get('personKey','') == get(/databases/$(database)/documents/erp_user_by_email/$(normalizedAuthEmail())).data.profileId);
+      }
+      function readOk() {
+        let w = who();
+        let d = resource.data;
+        return w.on && (own(d) || (see(w, d) && (w.hr || head(w, d) || d.kind == 'LOCK' || d.kind == 'CAL')));
+      }
+      function mate(d) {
+        let path = /databases/$(database)/documents/erp_users/$(d.personKey);
+        let row = exists(path) ? get(path).data : {};
+        return d.ownerUid == d.personKey && d.profileId == d.personKey && row.get('departmentCode','') == d.departmentCode && (row.get('entity','') == d.entity || row.get('entity','') == 'ALL');
+      }
+      function selfOwned(d) {
+        return d.createdByUid == request.auth.uid && d.ownerUid == request.auth.uid && (
+          d.personKey == request.auth.uid ||
+          (hasLinkedProfile() && d.personKey == get(/databases/$(database)/documents/erp_user_by_email/$(normalizedAuthEmail())).data.profileId));
+      }
+      function createOk(id) {
+        let w = who();
+        let d = incoming();
+        return w.on && hasValidId(id) && base(d) && see(w, d) && dayOk(d.get('from','')) && dayOk(d.get('to','')) && dayOk(d.get('date','')) && (d.kind == 'LOCK' || !id.matches('^lk-.*')) && (
+          (d.kind == 'SHEET' && w.hr && !own(d) && !legacy(d) && ym(d.yearMonth) && !shut(d.entity, d.yearMonth) && d.days.matches('^[.CNPKLT]{31}$')) ||
+          (d.kind == 'QUOTA' && w.hr && !own(d) && !legacy(d)) ||
+          (d.kind == 'CAL' && w.hr && d.saturday in ['OFF','HALF','WORK'] && d.holidays is list && d.holidays.size() <= 40) ||
+          (d.kind == 'LOCK' && w.hr && d.locked == true && ym(d.yearMonth) && id == 'lk-' + d.entity + '-' + d.yearMonth) ||
+          (d.kind == 'LEAVE' && selfOwned(d) && d.status == 'CHO_QUAN_LY' && (w.ex || d.departmentCode == w.dept) && d.from <= d.to && d.days > 0 && d.days <= 60 && (d.from != d.to || d.days <= 1) && d.from.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') && d.to.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')) ||
+          (d.kind == 'OT' && selfOwned(d) && d.status == 'CHO_QUAN_LY' && (w.ex || d.departmentCode == w.dept) && d.hours > 0 && d.hours <= 12 && d.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') && d.yearMonth == d.date[0:7] && id == 'ot-' + d.entity + '-' + d.personKey + '-' + d.date) ||
+          (d.kind == 'OT' && head(w, d) && !own(d) && !legacy(d) && mate(d) && d.status == 'CHO_HCNS' && d.createdByUid == request.auth.uid && d.managerUid == request.auth.uid && d.hours > 0 && d.hours <= 12 && d.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') && d.yearMonth == d.date[0:7] && id == 'ot-' + d.entity + '-' + d.personKey + '-' + d.date));
+      }
+      function updateOk(id) {
+        let n = incoming();
+        let e = existing();
+        return (e.kind == 'OT' && e.status == 'TU_CHOI' && n.status == 'CHO_QUAN_LY' && n.kind == 'OT' && e.get('ownerUid','') == request.auth.uid && n.date == e.date && n.personKey == e.personKey && n.entity == e.entity && n.yearMonth == e.yearMonth && n.hours > 0 && n.hours <= 12 && hasValidId(id) && idUnchanged())
+          || restUpdate(id);
+      }
+      function restUpdate(id) {
+        let w = who();
+        let n = incoming();
+        let e = existing();
+        let keys = n.diff(e).affectedKeys();
+        return w.on && hasValidId(id) && idUnchanged() && base(n) && see(w, e) && n.kind == e.kind && n.entity == e.entity && n.get('personKey','') == e.get('personKey','') && n.get('yearMonth','') == e.get('yearMonth','') && (n.kind != 'OT' || n.date == e.date) && (n.get('ownerUid','') == e.get('ownerUid','') || e.get('ownerUid','') == '') && (
+          (e.kind == 'SHEET' && w.hr && !own(e) && !own(n) && !legacy(e) && !legacy(n) && !shut(e.entity, e.yearMonth) && n.days.matches('^[.CNPKLT]{31}$')) ||
+          (e.kind == 'QUOTA' && w.hr && !own(e) && !legacy(e)) ||
+          (e.kind == 'CAL' && w.hr && n.saturday in ['OFF','HALF','WORK'] && n.holidays is list && n.holidays.size() <= 40) ||
+          (e.kind == 'LOCK' && ((n.locked == true && w.hr) || (e.locked == true && n.locked == false && w.ex))) ||
+          (e.kind in ['LEAVE','OT'] && own(e) && e.status == 'CHO_QUAN_LY' && n.status in ['CHO_QUAN_LY','TU_CHOI'] && keys.hasOnly(['status','reason','from','to','days','hours','leaveType','dayKind','startHalf','endHalf','year','updatedAt']) && dayOk(n.get('from','')) && dayOk(n.get('to','')) && dayOk(n.get('date','')) && (n.kind != 'LEAVE' || (n.from <= n.to && n.days > 0 && n.days <= 60 && (n.from != n.to || n.days <= 1) && n.from.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') && n.to.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'))) && (n.kind != 'OT' || (n.hours > 0 && n.hours <= 12))) ||
+          (e.kind in ['LEAVE','OT'] && !own(e) && keys.hasOnly(['status','managerUid','managerName','managerAt','managerNote','hrUid','hrName','hrAt','hrNote','updatedAt']) && (
+            (e.status == 'CHO_QUAN_LY' && n.status == 'CHO_HCNS' && n.get('managerUid','') == request.auth.uid && (e.get('managerUid','') == '' || e.get('managerUid','') == request.auth.uid) && (head(w, e) || w.ex)) ||
+            (e.status == 'CHO_QUAN_LY' && n.status == 'TU_CHOI' && (head(w, e) || w.ex)) ||
+            (e.status == 'CHO_HCNS' && n.status in ['DUYET','TU_CHOI'] && w.hr && (w.ex || (e.get('managerUid','') != '' && e.get('managerUid','') != request.auth.uid))) ||
+            (e.status == 'DUYET' && n.status == 'HUY' && w.hr))));
+      }
+      allow get: if resource == null
+        ? (request.auth != null && docId.matches('^qt-.*') && (isAdmin() || hasUidProfile()))
+        : readOk() || (request.auth != null && legacy(resource.data));
+      allow list: if readOk();
+      allow create: if createOk(docId);
+      allow update: if resource != null && updateOk(docId);
+      allow delete: if subsystemCanonicalAdmin();
     }
   }
 }
