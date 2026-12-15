@@ -78,18 +78,24 @@ async function person(
   claims: Record<string, unknown>,
   profile: { role: string; dept: string; entity: string; status?: string }
 ) {
-  await db.collection('erp_users').doc(uid).set({
+  const status = profile.status || 'ACTIVE';
+  const write = () => db.collection('erp_users').doc(uid).set({
     id: uid,
     email,
-    status: profile.status || 'ACTIVE',
+    status,
     accountKind: 'STAFF',
     role: profile.role,
     departmentCode: profile.dept,
     entity: profile.entity,
   });
+  // Hồ sơ bị khóa: lấy token trước khi ghi hồ sơ. Ghi trước thì syncErpUserAccess có thể đã
+  // vô hiệu tài khoản lúc đăng nhập (USER_DISABLED), tùy tốc độ máy CI.
+  if (status === 'ACTIVE') await write();
   await auth.createUser({ uid, email, emailVerified: true });
   if (Object.keys(claims).length > 0) await auth.setCustomUserClaims(uid, claims);
-  return idToken(uid);
+  const token = await idToken(uid);
+  if (status !== 'ACTIVE') await write();
+  return token;
 }
 
 async function deny(uid: string, token: string, recordId: string, mode: 'read' | 'upload', status: string) {
