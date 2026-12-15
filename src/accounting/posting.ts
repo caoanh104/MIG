@@ -228,6 +228,11 @@ export function findReceiptJournal<T extends LedgerEntry>(entries: readonly T[],
   );
 }
 
+/** Phiếu đã vào sổ chỉ Kế toán trưởng / Ban Giám đốc sửa định khoản. Rules không khóa các trường này. */
+export function canRevisePostedLines(posted: boolean, cashier: boolean): boolean {
+  return !posted || cashier;
+}
+
 export function isOperatingExpense(entry: { id?: string; kind?: string; voucherKind?: string }): boolean {
   if (entry.kind === 'BANK_CATALOGUE' || entry.voucherKind === 'BANK_CATALOGUE') return false;
   if (entry.voucherKind === 'PHIEU_THU') return false;

@@ -21,6 +21,7 @@ import {
   defaultAccounts,
   draftFromEntry,
   findReceiptJournal,
+  canRevisePostedLines,
   isOperatingExpense,
   postingFields,
   receiptJournalId,
@@ -315,6 +316,11 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
     if (!postingEdit) return;
     if (postingEdit.kind === 'PHIEU_CHI') {
       const expense = postingEdit.expense;
+      const posted = expense.status === 'APPROVED' || expense.status === 'PAID';
+      if (!canRevisePostedLines(posted, canConfirmAccountingCash)) {
+        onShowToast('Phiếu chi đã vào sổ. Chỉ Kế toán trưởng hoặc Ban Giám đốc được sửa định khoản.', 'error');
+        return;
+      }
       const banks = collectBankAccounts(financeEntries, asCompanyEntity(expense.entity));
       const resolved = resolvePosting({
         draft: postingEdit.draft,
@@ -349,6 +355,10 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
       return;
     }
     const payment = postingEdit.payment;
+    if (!canRevisePostedLines(isConfirmedReceipt(payment), canConfirmAccountingCash)) {
+      onShowToast('Phiếu thu đã xác nhận tiền. Chỉ Kế toán trưởng hoặc Ban Giám đốc được sửa định khoản.', 'error');
+      return;
+    }
     const banks = collectBankAccounts(financeEntries, asCompanyEntity(payment.entity));
     const resolved = resolvePosting({
       draft: postingEdit.draft,

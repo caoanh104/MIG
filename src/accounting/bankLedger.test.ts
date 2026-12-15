@@ -3,7 +3,7 @@ import { CHART_OF_ACCOUNTS, chartAccount, isChartAccount } from './chartOfAccoun
 import { cataloguePayload, collectBankAccounts, parseBankAccounts, resolveCatalogueId, validateBankAccounts } from './bankCatalogue';
 import { annotateReceiptJournals, buildBankDetail, buildBankSummary, periodBounds } from './bankLedger';
 import { buildDetailXlsx, buildSummaryXlsx } from './bankLedgerExport';
-import { defaultAccounts, isOperatingExpense, resolvePosting } from './posting';
+import { canRevisePostedLines, defaultAccounts, isOperatingExpense, resolvePosting } from './posting';
 import { operatingCostTotal } from '../utils/financeReceipt';
 import type { BankAccountRecord, LedgerEntry } from './types';
 
@@ -248,6 +248,9 @@ const entries: LedgerEntry[] = [
 
 assert.equal(isOperatingExpense(entries[1]), false);
 assert.equal(isOperatingExpense({ id: 'exp-1', voucherKind: 'PHIEU_CHI' }), true);
+assert.equal(canRevisePostedLines(true, false), false);
+assert.equal(canRevisePostedLines(true, true), true);
+assert.equal(canRevisePostedLines(false, false), true);
 assert.equal(isOperatingExpense(cataloguePayload('MVN', [])), false);
 
 const february = periodBounds({ mode: 'month', year: 2026, month: 2, quarter: 1, customFrom: '', customTo: '' });
