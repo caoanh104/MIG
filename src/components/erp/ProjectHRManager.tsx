@@ -12,7 +12,7 @@ import { canExportEmployeeHr, canReadEmployeeHrData, canWriteEmployeeHrData } fr
 import { employeeStatusClass, employeeStatusLabel } from '../../utils/hrEmployeeProfile';
 import { EmployeeHr, EmployeePrivate, blankHr, blankPrivate, isRecentSelfEdit, isTerminated, labourBookOccurrenceCount, withPay } from '../../utils/labourBook';
 import { buildLabourBookWorkbook, downloadWorkbook } from '../../utils/labourBookExport';
-import { LabourBookStaleError, linkLabourAccount, readHr, readPay, readPrivate, saveLabourBookBatch, sideById, watchLabourSides } from '../../utils/labourBookStore';
+import { LabourBookStaleError, linkLabourAccount, readHr, readPay, readPayStrict, readPrivate, saveLabourBookBatch, sideById, watchLabourSides } from '../../utils/labourBookStore';
 import { AccountLinkPanel } from './labour/AccountLinkPanel';
 import { ContractExpiryReport } from './labour/ContractExpiryReport';
 import { LabourBookEditor, type LabourDraft } from './labour/LabourBookEditor';
@@ -195,11 +195,12 @@ export const ProjectHRManager: React.FC<ProjectHRManagerProps> = ({
     const exported = includeEnded ? rows : rows.filter((employee) => !isTerminated(hrBooks[employee.id] || null));
     const lineCount = exported.reduce((sum, employee) => sum + labourBookOccurrenceCount(hrBooks[employee.id] || null), 0);
     try {
+      const pays = await Promise.all(exported.map((employee) => readPayStrict(employee)));
       const workbook = await buildLabourBookWorkbook(
-        exported.map((employee) => ({
+        exported.map((employee, index) => ({
           employee,
           priv: privates[employee.id] || null,
-          hr: hrBooks[employee.id] || null
+          hr: withPay(hrBooks[employee.id] || blankHr(employee, ''), pays[index])
         }))
       );
       await downloadWorkbook(workbook, 'So-quan-ly-lao-dong.xlsx');

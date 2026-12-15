@@ -5,8 +5,8 @@ import { useERP } from '../../../context/ERPContext';
 import type { ERPEmployee } from '../../../types/erp';
 import { listEntityScope } from '../../../utils/dutyRoles';
 import { canReadEmployeeHrData } from '../../../utils/hrAccess';
-import { EmployeeHr, EmployeePrivate, blankHr, blankPrivate, isRecentSelfEdit } from '../../../utils/labourBook';
-import { readHr, readPrivate, sideById, watchLabourSides } from '../../../utils/labourBookStore';
+import { EmployeeHr, EmployeePrivate, blankHr, blankPrivate, isRecentSelfEdit, withPay } from '../../../utils/labourBook';
+import { readHr, readPay, readPrivate, sideById, watchLabourSides } from '../../../utils/labourBookStore';
 import { ContractExpiryReport } from './ContractExpiryReport';
 import { LabourBookEditor, type LabourDraft } from './LabourBookEditor';
 
@@ -30,11 +30,11 @@ export const LabourReviewDialog: React.FC<{ open: boolean; onClose: () => void }
 
   const openRow = async (employee: ERPEmployee) => {
     try {
-      const [personal, book] = await Promise.all([readPrivate(employee), readHr(employee)]);
+      const [personal, book, pay] = await Promise.all([readPrivate(employee), readHr(employee), readPay(employee)]);
       setDraft({
         employee,
         priv: personal || blankPrivate(employee, ''),
-        hr: book || blankHr(employee, '')
+        hr: withPay(book || blankHr(employee, ''), pay)
       });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Không mở được hồ sơ.');

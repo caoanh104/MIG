@@ -55,16 +55,28 @@ export async function readPrivate(employee: ERPEmployee): Promise<EmployeePrivat
   }
 }
 
+async function loadPay(employee: ERPEmployee): Promise<Record<string, unknown> | null> {
+  const snap = await getDoc(doc(db, PAY_COLLECTION, sanitizeDocId(employee.id)));
+  if (!snap.exists()) return null;
+  return snap.data() as Record<string, unknown>;
+}
+
 export async function readPay(employee: ERPEmployee): Promise<Record<string, unknown> | null> {
   try {
-    const snap = await getDoc(doc(db, PAY_COLLECTION, sanitizeDocId(employee.id)));
-    if (!snap.exists()) return null;
-    return snap.data() as Record<string, unknown>;
+    return await loadPay(employee);
   } catch (error) {
     const code = (error as { code?: string }).code || '';
     const message = error instanceof Error ? error.message : String(error);
     if (code.includes('permission-denied') || message.toLowerCase().includes('permission')) return null;
     throw new Error(permissionMessage(error, 'Không tải được mức lương.'));
+  }
+}
+
+export async function readPayStrict(employee: ERPEmployee): Promise<Record<string, unknown> | null> {
+  try {
+    return await loadPay(employee);
+  } catch (error) {
+    throw new Error(permissionMessage(error, 'Không tải được mức lương để xuất sổ.'));
   }
 }
 
@@ -112,8 +124,7 @@ export async function saveLabourBookBatch(employee: ERPEmployee, priv: EmployeeP
   );
   batch.set(
     doc(db, HR_COLLECTION, id),
-    sanitizeErpPayload({ ...hrDocument({ ...hr, id, employeeId: id, updatedAt: now, updatedByUid: actor }) }),
-    { merge: true }
+    sanitizeErpPayload({ ...hrDocument({ ...hr, id, employeeId: id, updatedAt: now, updatedByUid: actor }) })
   );
   batch.set(
     doc(db, PAY_COLLECTION, id),
@@ -143,8 +154,7 @@ export async function linkLabourAccount(
   if (book) {
     batch.set(
       doc(db, HR_COLLECTION, id),
-      sanitizeErpPayload({ ...hrDocument({ ...book, id, profileId, updatedAt: now, updatedByUid: actor }) }),
-      { merge: true }
+      sanitizeErpPayload({ ...hrDocument({ ...book, id, profileId, updatedAt: now, updatedByUid: actor }) })
     );
   }
   const paySnap = await getDoc(doc(db, PAY_COLLECTION, id));
@@ -249,7 +259,10 @@ export function watchLabourSides(
   let privates: EmployeePrivate[] = [];
   let hrs: EmployeeHr[] = [];
   let pays: Record<string, unknown>[] = [];
-  const emit = () => onData(privates, hrs.map((row) => withPay(row, pays.find((pay) => String((pay as { id?: string }).id || '') === row.id) || null)));
+  let payReady = false;
+  const emit = () => onData(privates, payReady
+    ? hrs.map((row) => withPay(row, pays.find((pay) => String((pay as { id?: string }).id || '') === row.id) || null))
+    : hrs);
   const fail = (error: { error?: string }) => {
     const message = error.error || '';
     onError(
@@ -282,13 +295,11 @@ export function watchLabourSides(
     PAY_COLLECTION,
     (items) => {
       pays = items;
+      payReady = true;
       emit();
     },
     500,
-    () => {
-      pays = [];
-      emit();
-    },
+    fail,
     equals
   );
   return () => {
