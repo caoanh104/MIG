@@ -518,7 +518,7 @@ export function taskFromConclusion(meeting: OfficeDoc, row: Conclusion, index: n
 
 export function approvalFor(doc: OfficeDoc, dept: string, requester: string) {
   const kindLabel = doc.kind === 'VEHICLE_REQ' ? 'Đăng ký xe' : doc.kind === 'TRIP' ? 'Giấy đi công tác' : 'Thanh toán công tác phí';
-  const over = doc.kind === 'TRIP_CLAIM' && doc.totalVnd > CLAIM_LIMIT_DEFAULT;
+  const over = doc.kind === 'TRIP_CLAIM' && doc.totalVnd > (doc.limitVnd || CLAIM_LIMIT_DEFAULT);
   return {
     ...buildApprovalRequest({
       id: `apr-oa-${doc.id}`.slice(0, 120),

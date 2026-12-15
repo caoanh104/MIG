@@ -36,6 +36,7 @@ import {
   startOfWeek,
   statusLabel,
   taskFromConclusion,
+  thresholdDocId,
   todayIso,
   tripIssues,
   vehicleRequestIssues,
@@ -341,10 +342,12 @@ const OfficeAdminPanel: React.FC<Props> = ({ selectedEntity, onShowToast }) => {
     const trip = docs.find((row) => row.id === draft.tripId);
     if (!trip || trip.status !== 'APPROVED') throw new Error('Chỉ quyết toán chuyến đã được duyệt.');
     if (trip.ownerUid !== uid && !trip.participantUids.includes(uid)) throw new Error('Chỉ người đi trong chuyến mới lập đề nghị.');
+    const limit = docs.find((row) => row.kind === 'THRESHOLD' && row.entity === draft.entity)?.limitVnd || CLAIM_LIMIT_DEFAULT;
     const total = claimTotal(draft.lines.filter((line) => line.label.trim()).slice(0, 8));
     const next: OfficeDoc = {
       ...draft,
       id: claimDocId(draft.tripId),
+      limitVnd: limit,
       lines: draft.lines.filter((line) => line.label.trim()).slice(0, 8),
       title: draft.title.trim() || `Công tác phí ${trip?.destination || ''}`.trim(),
       destination: trip?.destination || draft.destination,
@@ -666,11 +669,17 @@ const OfficeAdminPanel: React.FC<Props> = ({ selectedEntity, onShowToast }) => {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h3 className="text-sm font-bold text-slate-900">Công tác và công tác phí</h3>
+              {boardViewer && currentUser?.role === 'DEPT_HEAD' && (
+                <p className="text-xs text-slate-500">Ngưỡng trình Ban Giám đốc đang dùng: {formatVnd(docs.find((row) => row.kind === 'THRESHOLD' && row.entity === writeEntity)?.limitVnd || CLAIM_LIMIT_DEFAULT)}. Đổi ngưỡng ở ô bên dưới.</p>
+              )}
               <p className="text-xs text-slate-600">Giấy đi đường in A4 sau khi duyệt. Quyết toán có dòng vé, khách sạn, phụ cấp. Nút chuyển Kế toán không ghi sổ.</p>
             </div>
             <div className="flex gap-1">
               <button type="button" className={btnPrimary} onClick={() => openNew('TRIP', { status: 'PENDING', participantUids: [uid], title: actor.name, startsAt: `${anchor}T06:00`, endsAt: `${anchor}T18:00` })}>Giấy đi công tác</button>
               <button type="button" className={btnGhost} onClick={() => openNew('TRIP_CLAIM', { status: 'PENDING', lines: [{ id: officeLine(), label: 'Vé máy bay / tàu xe', amountVnd: 0 }] })}>Đề nghị thanh toán</button>
+              {currentUser?.role === 'DEPT_HEAD' && currentUser.departmentCode === 'PHONG_HANH_CHINH_NHAN_SU' && (
+                <button type="button" className={btnGhost} onClick={() => openNew('THRESHOLD', { id: thresholdDocId(writeEntity), status: 'ACTIVE', title: `Ngưỡng ${writeEntity}`, limitVnd: docs.find((row) => row.id === thresholdDocId(writeEntity))?.limitVnd || CLAIM_LIMIT_DEFAULT, confidential: false })}>Ngưỡng duyệt</button>
+              )}
             </div>
           </div>
           <TravelTables
@@ -702,6 +711,20 @@ const OfficeAdminPanel: React.FC<Props> = ({ selectedEntity, onShowToast }) => {
               <label className="text-xs">Dự toán (đồng)<input className={field} type="number" min={0} value={draft.totalVnd} onChange={(event) => patch({ totalVnd: Number(event.target.value) })} /></label>
               <label className="text-xs sm:col-span-2">Ghi chú<textarea className={field} rows={2} value={draft.note} onChange={(event) => patch({ note: event.target.value })} /></label>
               <div className="flex gap-2 sm:col-span-2"><button type="button" className={btnPrimary} disabled={busy} onClick={saveTrip}>Trình duyệt</button><button type="button" className={btnGhost} onClick={() => setDraft(null)}>Đóng</button></div>
+            </div>
+          )}
+          {draft?.kind === 'THRESHOLD' && (
+            <div className="flex flex-wrap items-end gap-2 rounded-xl border border-slate-200 p-3">
+              <label className="text-xs">Ngưỡng trình Ban Giám đốc (đồng)
+                <input className={field} type="number" min={0} value={draft.limitVnd} onChange={(event) => patch({ limitVnd: Number(event.target.value) })} />
+              </label>
+              <button type="button" className={btnPrimary} disabled={busy} onClick={() => run(async () => {
+                if (!actor) return;
+                const next = { ...draft, kind: 'THRESHOLD' as const, status: 'ACTIVE', confidential: false, limitVnd: Math.max(0, Math.round(draft.limitVnd)), updatedAt: new Date().toISOString() };
+                await saveOffice(next);
+                setDraft(null);
+                onShowToast('Đã lưu ngưỡng duyệt công tác phí.', 'success');
+              })}>Lưu ngưỡng</button>
             </div>
           )}
           {draft?.kind === 'TRIP_CLAIM' && (
