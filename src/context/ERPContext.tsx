@@ -78,6 +78,8 @@ import { viewerEmailsForCustomer, viewerEmailsFromSources } from '../utils/porta
 import { buildApprovalRequest, isUnlinkedSeedApproval } from '../utils/approvals';
 import { OFFICE_COLLECTION, officePatchAfterDecision } from '../utils/officeRegister';
 import { decideDocApproval as decideDocRevisionApproval } from '../lib/docControlApi';
+import { syncOfficeFromApproval } from '../lib/officeAdminApi';
+// Office approvals write status back onto erp_office_admin after Mục 19 decides.
 import {
   auth,
   db,
@@ -838,12 +840,12 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     const deptSubs = currentUserDeptPerm?.allowedSubsystems || ['01_DIEU_HANH'];
     const customSubs = currentUser.customSubsystems || [];
-    // 22, 23 và 24: mọi nhân sự nội bộ. 26: chỉ hồ sơ nhân sự, không mở cho khách, đối tác, nhà cung cấp.
+    // 22, 23, 24 và 27: mọi nhân sự nội bộ. 26: chỉ hồ sơ nhân sự, không mở cho khách, đối tác, nhà cung cấp.
     const deskKind = currentUser.accountKind || 'STAFF';
     const baseSet = new Set<string>([
       ...deptSubs,
       ...customSubs,
-      ...(currentUser.accountKind === 'CUSTOMER' ? [] : ['22_VAN_THU', '23_KE_HOACH_CV', '24_CHAM_CONG']),
+      ...(currentUser.accountKind === 'CUSTOMER' ? [] : ['22_VAN_THU', '23_KE_HOACH_CV', '24_CHAM_CONG', '27_HANH_CHINH']),
       ...(deskKind === 'STAFF' ? ['26_CONG_VAN'] : []),
     ]);
 
@@ -2297,6 +2299,11 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       updatedAt: new Date().toISOString()
     };
     await upsertApproval(updated);
+    if ((target.sourceType === 'erp_office_admin' || target.moduleCode === '27_HANH_CHINH') && target.sourceId) {
+      await syncOfficeFromApproval(target.sourceId, decision === 'Đã phê duyệt' ? 'APPROVED' : 'REJECTED').catch((err) => {
+        console.warn('Không cập nhật được hồ sơ hành chính sau phê duyệt', err);
+      });
+    }
     const approved = decision === 'Đã phê duyệt';
     const sourceId = target.sourceId || '';
     if (target.sourceType === OFFICE_COLLECTION && sourceId) {

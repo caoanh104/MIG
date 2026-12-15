@@ -324,6 +324,15 @@ export const SUBSYSTEMS: SubsystemMeta[] = [
     iconName: 'FileText'
   },
   {
+    code: '27_HANH_CHINH',
+    number: '27',
+    title: 'Họp, Phòng họp, Xe & Công tác',
+    leadDept: 'P. Hành chính - Nhân sự',
+    group: 'finance_hr',
+    description: 'Lịch họp, đặt phòng, biên bản và việc phát sinh, đăng ký xe, giấy đi đường, thanh toán công tác phí (chuyển Kế toán, không ghi sổ) và sổ đón khách.',
+    iconName: 'CalendarClock'
+  },
+  {
     code: '26_CONG_VAN',
     number: '26',
     title: 'Công văn & Con dấu',
