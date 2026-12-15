@@ -83,6 +83,7 @@ import {
   subscribeErpCollection,
   subscribePublishedCmsPosts,
   saveErpDocument,
+  saveChartCatalogueDocument,
   updateErpDocumentFields,
   saveAuditLog,
   saveErpDocumentsBatch,
@@ -193,7 +194,7 @@ interface ERPContextValue {
     invoice: { invoiceNumber?: string; invoiceDate?: string }
   ) => Promise<void>;
   addExpense: (expense: ERPExpense) => Promise<void>;
-  upsertFinanceEntry: (entry: { id: string } & Record<string, unknown>) => Promise<void>;
+  upsertFinanceEntry: (entry: { id: string } & Record<string, unknown>, expectedUpdatedAt?: string) => Promise<void>;
   upsertTask: (task: ERPTask) => Promise<void>;
   upsertEmployee: (employee: ERPEmployee) => Promise<void>;
   upsertAsset: (asset: ERPAsset) => Promise<void>;
@@ -2087,11 +2088,15 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setFinanceEntries((prev) => [next, ...prev.filter((e) => e.id !== next.id)]);
   };
 
-  const upsertFinanceEntry = async (entry: { id: string } & Record<string, unknown>) => {
+  const upsertFinanceEntry = async (entry: { id: string } & Record<string, unknown>, expectedUpdatedAt?: string) => {
     const code = typeof entry.code === 'string' ? entry.code : '';
     const entryCode = typeof entry.entryCode === 'string' && entry.entryCode ? entry.entryCode : code;
     const payload = { ...entry, id: entry.id, code, entryCode, updatedAt: new Date().toISOString() };
-    await saveErpDocument('erp_finance_entries', payload);
+    if (expectedUpdatedAt !== undefined) {
+      await saveChartCatalogueDocument(payload, expectedUpdatedAt);
+    } else {
+      await saveErpDocument('erp_finance_entries', payload);
+    }
     setFinanceEntries((prev) => {
       const next = payload as unknown as ERPExpense;
       const exists = prev.some((item) => item.id === next.id);
