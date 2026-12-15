@@ -439,7 +439,7 @@ const OfficeRegisterPanel: React.FC<Props> = ({ onShowToast }) => {
               <td className="space-x-1 whitespace-nowrap">
                 <button type="button" className={ghost} onClick={() => printOutgoing(row)}><Printer className="inline h-3 w-3" /></button>
                 {(row.createdByUid === uid || manager) && (row.status === 'N' || row.status === 'R' || (row.status === 'C' && !row.approvalId)) && (
-                  <button type="button" className={ghost} disabled={busy} onClick={() => void sendApproval(row, `Phát hành ${row.symbol}`)}>{row.status === 'R' ? 'Gửi lại' : 'Gửi duyệt'}</button>
+                  <button type="button" className={ghost} disabled={busy} onClick={() => void sendApproval(row, `Công văn đi: ${row.summary} (${row.docDate})`)}>{row.status === 'R' ? 'Gửi lại' : 'Gửi duyệt'}</button>
                 )}
                 {manager && canIssueOutgoing(row) && (
                   <button type="button" className={btn} disabled={busy} onClick={() => {

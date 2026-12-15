@@ -2267,6 +2267,9 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       rejectReason: decision === 'Từ chối' ? comment || target.rejectReason : target.rejectReason,
       decisionComment: comment || target.decisionComment,
       approvedBy: currentUser?.fullName || 'Ban Giám Đốc MIG',
+      approvedByUid: auth.currentUser?.uid || '',
+      approverEntity: currentUser?.entity || '',
+      approverDept: currentUser?.departmentCode || '',
       approvedAt: new Date().toLocaleString('vi-VN'),
       updatedAt: new Date().toISOString()
     };

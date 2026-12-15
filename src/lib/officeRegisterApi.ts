@@ -90,7 +90,7 @@ export interface NumberedDraft {
 }
 
 /** Đọc và tăng sổ số trong giao dịch đang mở. Chỉ văn thư gọi lúc vào sổ đến hoặc phát hành. */
-async function reserveInTransaction(tx: Transaction, draft: NumberedDraft): Promise<{ seq: number; prefix: string }> {
+async function reserveInTransaction(tx: Transaction, draft: NumberedDraft, claimId: string): Promise<{ seq: number; prefix: string }> {
   const id = counterDocId(draft.entity, draft.year, draft.book);
   const ref = doc(db, OFFICE_COLLECTION, id);
   const snap = await tx.get(ref);
@@ -103,10 +103,11 @@ async function reserveInTransaction(tx: Transaction, draft: NumberedDraft): Prom
       ...blankCounter(draft.entity, draft.year, draft.book, { uid: draft.actorUid, name: draft.actorName }, draft.now, prefix),
       seq,
       prefix,
+      lastId: claimId,
     };
     tx.set(ref, created);
   } else {
-    tx.update(ref, { seq, updatedAt: draft.now, updatedBy: actorName });
+    tx.update(ref, { seq, lastId: claimId, updatedAt: draft.now, updatedBy: actorName });
   }
   return { seq, prefix };
 }
@@ -121,7 +122,7 @@ export async function registerIncoming(input: IncomingInput, actor: { uid: strin
       actorUid: actor.uid,
       actorName: actor.name,
       now,
-    });
+    }, input.id);
     const row = buildIncoming({ ...input, seq: numbered.seq }, actor, now);
     tx.set(doc(db, OFFICE_COLLECTION, row.id), row);
     return row;
@@ -138,7 +139,7 @@ export async function issueOutgoing(row: OutgoingDoc, actor: { uid: string; name
       actorUid: actor.uid,
       actorName: actor.name,
       now,
-    });
+    }, row.id);
     const next = applyOutgoingNumber(row, numbered.seq, numbered.prefix, actor.name, now);
     tx.set(doc(db, OFFICE_COLLECTION, next.id), next);
     return next;

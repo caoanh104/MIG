@@ -1173,6 +1173,10 @@ export interface ERPApprovalRequest {
   status: 'Chờ phê duyệt' | 'Đã phê duyệt' | 'Từ chối';
   rejectReason?: string;
   approvedBy?: string;
+  approvedByUid?: string;
+  /** Pháp nhân của người duyệt. ALL hoặc Ban TGĐ được duyệt hộ pháp nhân khác. */
+  approverEntity?: string;
+  approverDept?: string;
   approvedAt?: string;
   createdAt: string;
   sourceType?: string;

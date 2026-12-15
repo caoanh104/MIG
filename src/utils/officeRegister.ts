@@ -135,6 +135,8 @@ export interface OfficeCounter extends OfficeBase {
   book: OfficeBook;
   seq: number;
   prefix: string;
+  /** Hồ sơ vừa nhận số này. Một lần tăng chỉ gắn một mã. */
+  lastId?: string;
   status: 'OPEN';
 }
 
@@ -243,12 +245,10 @@ export function officeQueries(user: OfficeUser | null | undefined, uid: string):
   const own: OfficeQuery = user.entity === 'ALL'
     ? { equals: [], arrayContains: { field: 'uids', value: uid } }
     : { equals: [{ field: 'entity', value: ent }], arrayContains: { field: 'uids', value: uid } };
-  const shared = (kind: 'COUNTER' | 'SEAL'): OfficeQuery => (
-    user.entity === 'ALL'
-      ? { equals: [{ field: 'kind', value: kind }] }
-      : { equals: [{ field: 'entity', value: ent }, { field: 'kind', value: kind }] }
-  );
-  return [own, shared('COUNTER'), shared('SEAL')];
+  const seals: OfficeQuery = user.entity === 'ALL'
+    ? { equals: [{ field: 'kind', value: 'SEAL' }] }
+    : { equals: [{ field: 'entity', value: ent }, { field: 'kind', value: 'SEAL' }] };
+  return [own, seals];
 }
 
 export function defaultPrefix(entity: OfficeEntity): string {

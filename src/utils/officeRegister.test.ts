@@ -66,7 +66,6 @@ assert.deepEqual(officeQueries(hcns, 'u1'), [{ equals: [{ field: 'entity', value
 assert.deepEqual(officeQueries(bgd, 'u2'), [{ equals: [] }]);
 assert.deepEqual(officeQueries(mvn, 'u3'), [
   { equals: [{ field: 'entity', value: 'MVN' }], arrayContains: { field: 'uids', value: 'u3' } },
-  { equals: [{ field: 'entity', value: 'MVN' }, { field: 'kind', value: 'COUNTER' }] },
   { equals: [{ field: 'entity', value: 'MVN' }, { field: 'kind', value: 'SEAL' }] },
 ]);
 assert.deepEqual(officeQueries(null, 'u3'), []);
