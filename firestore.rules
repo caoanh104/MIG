@@ -3285,19 +3285,12 @@ match /erp_employee_change_logs/{docId} {
           ('quoteItems' in incoming() && incoming().quoteItems is list)) &&
         salesCreateFieldsOk(docId) &&
         migSalesCreateOk();
-      // Kế toán xác nhận giá bán trên tờ trình giá đang chờ (chỉ thêm financeConfirm). Đặt trước các nhánh
-      // khác: nhánh người trình / quyết định tiêu hết ngân sách 1000 biểu thức với người không phải bên trình.
-      // Điều kiện rẻ đứng trước để phiếu khác thoát ngay (ngân sách 1000 biểu thức mỗi lần ghi).
-      allow update: if existing().get('kind', '') == 'PRICE_SHEET' &&
-        incoming().status == 'Chờ phê duyệt' &&
-        incoming().get('financeConfirm', null) != null &&
-        priceConfirmUpdateOk() &&
-        docApprovalUpdateOk(docId) && hasValidId(docId) && idUnchanged();
       // TCKT trả tờ trình giá MIG về Kinh doanh khi phiếu còn chờ. Không sửa giá.
-      allow update: if existing().get('kind', '') == 'PRICE_SHEET' &&
+      // Xét trạng thái trước để phiếu khác thoát sau một phép so (trần 1000 biểu thức mỗi lần ghi).
+      allow update: if incoming().status == 'Từ chối' &&
+        existing().get('kind', '') == 'PRICE_SHEET' &&
         existing().get('entity', 'MIG') == 'MIG' &&
         existing().status == 'Chờ phê duyệt' &&
-        incoming().status == 'Từ chối' &&
         incoming().get('financeConfirm', null) == existing().get('financeConfirm', null) &&
         incoming().get('amountVnd', 0) == existing().get('amountVnd', 0) &&
         incoming().get('sellingTotal', 0) == existing().get('sellingTotal', 0) &&
@@ -3309,6 +3302,14 @@ match /erp_employee_change_logs/{docId} {
         incoming().rejectReason.size() <= 2000 &&
         incoming().get('decisionComment', '') == incoming().rejectReason &&
         financeConfirmerOk() &&
+        docApprovalUpdateOk(docId) && hasValidId(docId) && idUnchanged();
+      // Kế toán xác nhận giá bán trên tờ trình giá đang chờ (chỉ thêm financeConfirm). Đặt trước các nhánh
+      // khác: nhánh người trình / quyết định tiêu hết ngân sách 1000 biểu thức với người không phải bên trình.
+      // Điều kiện rẻ đứng trước để phiếu khác thoát ngay (ngân sách 1000 biểu thức mỗi lần ghi).
+      allow update: if existing().get('kind', '') == 'PRICE_SHEET' &&
+        incoming().status == 'Chờ phê duyệt' &&
+        incoming().get('financeConfirm', null) != null &&
+        priceConfirmUpdateOk() &&
         docApprovalUpdateOk(docId) && hasValidId(docId) && idUnchanged();
       // Không đổi nguồn và loại của phiếu (sourceType/moduleCode/sourceId/kind), không gắn financeConfirm,
       // để né người duyệt đúng vai trò (phiếu hợp đồng chỉ Ban TGĐ duyệt) hay biến phiếu thường thành
