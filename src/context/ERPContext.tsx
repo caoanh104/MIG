@@ -76,6 +76,7 @@ import { resolveSignedInStaffProfile } from '../lib/staffSession';
 import { generateAutoSignatureDataUrl } from '../config/company';
 import { viewerEmailsForCustomer, viewerEmailsFromSources } from '../utils/portalAccess';
 import { buildApprovalRequest, isUnlinkedSeedApproval } from '../utils/approvals';
+import { isHeldSubsystem } from '../config/heldSubsystems';
 import { OFFICE_COLLECTION, officePatchAfterDecision } from '../utils/officeRegister';
 import { decideDocApproval as decideDocRevisionApproval } from '../lib/docControlApi';
 import { syncOfficeFromApproval } from '../lib/officeAdminApi';
@@ -836,7 +837,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const allowedSubsystems: string[] = React.useMemo(() => {
     if (!currentUser) return [];
     if (isSupremeAdmin) {
-      return Array.from(new Set([...ALL_SUBSYSTEM_CODES, '04_CRM', '05_BAO_GIA_HOP_DONG']));
+      return Array.from(new Set([...ALL_SUBSYSTEM_CODES, '04_CRM', '05_BAO_GIA_HOP_DONG'])).filter((c) => !isHeldSubsystem(c));
     }
     const deptSubs = currentUserDeptPerm?.allowedSubsystems || ['01_DIEU_HANH'];
     const customSubs = currentUser.customSubsystems || [];
@@ -861,11 +862,12 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (baseSet.has('07_SAN_PHAM_CAU_HINH')) {
       ['KD04', 'KD05'].forEach((c) => baseSet.add(c));
     }
-    return Array.from(baseSet);
+    return Array.from(baseSet).filter((c) => !isHeldSubsystem(c));
   }, [currentUser, isSupremeAdmin, currentUserDeptPerm]);
 
   const canAccessSubsystem = (code: string): boolean => {
     if (!currentUser || currentUser.status === 'LOCKED') return false;
+    if (isHeldSubsystem(code)) return false;
     if (isSupremeAdmin) return true;
     return allowedSubsystems.includes(code);
   };
