@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { approvalListEquals, auditLogListEquals, canConfirmCash, canDecideApprovalItem, canDecideSalesProcess, canEditSalesThreshold, financeDutyOf, isApprovalQueueReader, isSecurityLogReader, listEntityScope, loginLogListEquals, nextFinanceDuty, pinnedOperatingEntity, recordEntityFor } from './dutyRoles';
+import { approvalListEquals, auditLogListEquals, canConfirmCash, canDecideApprovalItem, canDecideSalesProcess, canEditChart, canEditSalesThreshold, financeDutyOf, isApprovalQueueReader, isSecurityLogReader, listEntityScope, loginLogListEquals, nextFinanceDuty, pinnedOperatingEntity, recordEntityFor } from './dutyRoles';
 
 const clerk = {
   id: 'clerk',
@@ -26,6 +26,11 @@ const sales = {
 
 assert.equal(financeDutyOf(clerk), 'KE_TOAN_VIEN');
 assert.equal(financeDutyOf(chief), 'KE_TOAN_TRUONG');
+assert.equal(canEditChart(clerk), false);
+assert.equal(canEditChart(chief), true);
+assert.equal(canEditChart(bgd), true);
+assert.equal(canEditChart({ ...clerk, id: 'admin', role: 'SUPREME_ADMIN' }), true);
+assert.equal(canEditChart({ ...chief, status: 'LOCKED' }), false);
 assert.equal(canConfirmCash(clerk), false);
 assert.equal(canConfirmCash(clerk, true), true);
 assert.equal(canConfirmCash(chief), true);
@@ -119,8 +124,12 @@ assert.equal(canDecideSalesProcess({ ...bgd, id: 'sales' }, low), false);
 assert.equal(canDecideSalesProcess(chief, low), false);
 assert.equal(canDecideSalesProcess(sales, low), false);
 assert.equal(canDecideSalesProcess(salesHead, { ...low, requesterUid: 'tpkd' }), false);
-assert.equal(canDecideSalesProcess(mvnMesHead, { ...low, entity: 'MVN' }), true);
+assert.equal(canDecideSalesProcess(mvnMesHead, { ...low, entity: 'MVN' }), false);
+assert.equal(canDecideSalesProcess(mvnMesHead, { ...low, kind: 'PRICE_SHEET', entity: 'MVN' }), true);
 assert.equal(canDecideSalesProcess(mvnMesHead, low), false);
+const mvnKhSxKd = { ...mvnMesHead, id: 'tp-kh', departmentCode: 'PHONG_KINH_DOANH' as const };
+assert.equal(canDecideSalesProcess(mvnKhSxKd, { ...low, entity: 'MVN' }), true);
+assert.equal(canDecideSalesProcess(mvnKhSxKd, high), false);
 assert.equal(canDecideSalesProcess({ ...bgd, role: 'SUPREME_ADMIN' }, low), true);
 assert.equal(canEditSalesThreshold(bgd), true);
 assert.equal(canEditSalesThreshold(salesHead), false);
@@ -137,3 +146,5 @@ assert.equal(canDecideApprovalItem(bgd, { sourceType: 'erp_ecn', moduleCode: 'KD
 assert.equal(canDecideApprovalItem(bgd, { sourceType: 'erp_ecn', moduleCode: 'KD04', status: 'Chờ phê duyệt', requesterUid: 'bgd' }), false);
 
 console.log('dutyRoles.test.ts: all assertions passed');
+
+// Hệ thống tài khoản: đồng bộ lại AI Studio (15/12/2026)

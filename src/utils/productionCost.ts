@@ -1,8 +1,8 @@
 /**
- * Chi phí đầu vào cho báo giá, theo lưu đồ thực hiện đơn hàng MIG (V10.03):
- * - Bước I: Ban Công nghệ (cả Trung tâm nghiên cứu PTSP) đánh giá khả thi, chi phí đầu vào dự kiến và
- *   thời gian thực hiện. BẮT BUỘC có trước khi Kinh doanh trình Ban TGĐ duyệt dự án và lập báo giá.
- * - Quản lý sản xuất vẫn gửi được báo giá sản xuất cho Kinh doanh (bảng nhiệm vụ V10.03), không bắt buộc.
+ * Chi phí đầu vào cho báo giá.
+ * Đánh giá của Ban Công nghệ (phân hệ 06, `ptech-`) là thông tin tham khảo: Kinh doanh vẫn trình
+ * duyệt nhận làm đơn khi chưa có đánh giá. Lập báo giá vẫn cần bản đánh giá này.
+ * Quản lý sản xuất vẫn gửi được báo giá sản xuất, không bắt buộc.
  *
  * Lưu trong `erp_ecn` với `recordKind: 'PRODUCTION_COST'`, mỗi cơ hội tối đa một bản của mỗi nguồn
  * (`ptech-` Ban Công nghệ, `pcost-` Quản lý sản xuất), luôn ở trạng thái DRAFT nên firestore.rules hiện có
@@ -109,8 +109,8 @@ export function leadsAwaitingCost<L extends LeadLike>(
 export type ProductionCostGate = { ok: true; costVnd: number } | { ok: false; message: string };
 
 /**
- * Bước I của lưu đồ: chưa có đánh giá khả thi và chi phí đầu vào của Ban Công nghệ thì chưa trình Ban TGĐ
- * duyệt dự án, chưa lập báo giá. Đánh giá không khả thi cũng chặn.
+ * Cổng lập báo giá: cần đánh giá khả thi và chi phí đầu vào của Ban Công nghệ.
+ * Duyệt nhận làm đơn không dùng cổng này.
  */
 export function productionCostGate(lead: LeadLike, records: CostLike[]): ProductionCostGate {
   const found = productionCostFor(lead.id, records, 'CONG_NGHE');

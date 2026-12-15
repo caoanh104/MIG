@@ -1,5 +1,6 @@
 import { onIdTokenChanged } from 'firebase/auth';
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import { isOperatingExpense } from '../accounting/posting';
 import { flushSync } from 'react-dom';
 import { doc, getDoc, setDoc, updateDoc, writeBatch } from 'firebase/firestore';
 import { canConfirmCash, canDecideApprovalItem, canEditSalesThreshold, canReadAllCommissions, canReadPayroll, listEntityScope, approvalListEquals, auditLogListEquals, loginLogListEquals } from '../utils/dutyRoles';
@@ -75,6 +76,7 @@ import { resolveSignedInStaffProfile } from '../lib/staffSession';
 import { generateAutoSignatureDataUrl } from '../config/company';
 import { viewerEmailsForCustomer, viewerEmailsFromSources } from '../utils/portalAccess';
 import { buildApprovalRequest, isUnlinkedSeedApproval } from '../utils/approvals';
+import { OFFICE_COLLECTION, officePatchAfterDecision } from '../utils/officeRegister';
 import { decideDocApproval as decideDocRevisionApproval } from '../lib/docControlApi';
 import {
   auth,
@@ -83,6 +85,7 @@ import {
   subscribeErpCollection,
   subscribePublishedCmsPosts,
   saveErpDocument,
+  saveChartCatalogueDocument,
   updateErpDocumentFields,
   saveAuditLog,
   saveErpDocumentsBatch,
@@ -114,7 +117,14 @@ interface ERPContextValue {
   quotes: ERPQuote[];
   contracts: ERPContract[];
   payments: ERPPayment[];
+  /** Phiếu chi vận hành. Không gồm định khoản phiếu thu hay danh mục ngân hàng. */
   expenses: ERPExpense[];
+  /** Mọi chứng từ erp_finance_entries, kể cả sổ tiền gửi. */
+  financeEntries: ERPExpense[];
+  /** Đã nhận snapshot erp_finance_entries. Trước đó danh sách còn là dữ liệu mẫu. */
+  financeLedgerReady: boolean;
+  /** Snapshot lỗi. Không mở danh mục để tránh ghi đè khi sổ chưa về. */
+  financeLedgerFailed: boolean;
   tasks: ERPTask[];
   employees: ERPEmployee[];
   assets: ERPAsset[];
@@ -189,6 +199,7 @@ interface ERPContextValue {
     invoice: { invoiceNumber?: string; invoiceDate?: string }
   ) => Promise<void>;
   addExpense: (expense: ERPExpense) => Promise<void>;
+  upsertFinanceEntry: (entry: { id: string } & Record<string, unknown>, expectedUpdatedAt?: string) => Promise<void>;
   upsertTask: (task: ERPTask) => Promise<void>;
   upsertEmployee: (employee: ERPEmployee) => Promise<void>;
   upsertAsset: (asset: ERPAsset) => Promise<void>;
@@ -327,7 +338,13 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     INITIAL_CONTRACTS.map((c) => normalizeCollectionItemInMemory('erp_contracts', c))
   );
   const [payments, setPayments] = useState<ERPPayment[]>(INITIAL_PAYMENTS);
-  const [expenses, setExpenses] = useState<ERPExpense[]>(INITIAL_EXPENSES);
+  const [financeEntries, setFinanceEntries] = useState<ERPExpense[]>(INITIAL_EXPENSES);
+  const [financeLedgerReady, setFinanceLedgerReady] = useState(false);
+  const [financeLedgerFailed, setFinanceLedgerFailed] = useState(false);
+  const expenses = useMemo(
+    () => financeEntries.filter((entry) => isOperatingExpense(entry)),
+    [financeEntries]
+  );
   const [tasks, setTasks] = useState<ERPTask[]>(INITIAL_TASKS);
   const [employees, setEmployees] = useState<ERPEmployee[]>(INITIAL_EMPLOYEES);
   const [assets, setAssets] = useState<ERPAsset[]>(() =>
@@ -611,6 +628,8 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (currentUser.accountKind === 'CUSTOMER') {
       return;
     }
+    setFinanceLedgerReady(false);
+    setFinanceLedgerFailed(false);
 
     const isCurrentAdmin = currentUser.role === 'SUPREME_ADMIN';
     const currentDeptModules = deptPermissions.find((p) => p.deptCode === currentUser.departmentCode)?.allowedSubsystems ?? [];
@@ -658,20 +677,26 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       adminOnlyCreate = false,
       persistSeed = true,
       equalsOverride?: Array<{ field: string; value: string }>,
-      anyOf: Array<{ field: string; values: string[] }> = []
+      anyOf: Array<{ field: string; values: string[] }> = [],
+      onStatus?: (status: 'snapshot' | 'error') => void
     ) => {
       const equals = equalsOverride ?? (entityScoped.has(colName) ? entityEquals : []);
+      let sawSnapshot = false;
       return subscribeErpCollection<T>(
         colName,
         async (items) => {
+        const firstOfThisListen = !sawSnapshot;
+        sawSnapshot = true;
         if (items.length === 0 && !seededFlagsRef.current[colName]) {
           seededFlagsRef.current[colName] = true;
           if ((entityScoped.has(colName) && entityScope) || (equalsOverride && equalsOverride.length > 0) || anyOf.length > 0) {
             setter([]);
+            onStatus?.('snapshot');
             return;
           }
           const normalizedSeeds = seedItems.map((it) => normalizeCollectionItemInMemory(colName, it));
           setter(normalizedSeeds);
+          onStatus?.('snapshot');
           // Chỉ nhân sự nội bộ mới ghi seed, và chỉ khi chạy emulator.
           // Production không bao giờ nhận dữ liệu mẫu, kể cả khi collection đang trống.
           // Nhật ký không seed lên server: rules bắt actorUid của người đang đăng nhập.
@@ -684,6 +709,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         } else if (items.length > 0) {
           const normalized = items.map((it) => normalizeCollectionItemInMemory(colName, it));
           setter(normalized);
+          onStatus?.('snapshot');
           setIsSynced(true);
           if (
             colName === 'erp_quotes' ||
@@ -692,10 +718,17 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           ) {
             hydrateSigningSecrets(normalized.map((it) => it.id)).catch(() => {});
           }
+        } else if (firstOfThisListen && onStatus) {
+          // Listener mới mà sổ rỗng: xóa danh sách của phiên trước, rồi mới mở danh mục.
+          setter([]);
+          onStatus('snapshot');
+        } else {
+          // Snapshot rỗng tiếp theo trên cùng listener: không xóa sổ đang mở.
+          onStatus?.('snapshot');
         }
       },
       500,
-      undefined,
+      () => onStatus?.('error'),
       equals,
       anyOf
       );
@@ -709,7 +742,32 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       syncCollection('erp_quotes', INITIAL_QUOTES, setQuotes),
       syncCollection('erp_contracts', INITIAL_CONTRACTS, setContracts),
       ...(permitted('KD08') ? [syncCollection('erp_payments', INITIAL_PAYMENTS, setPayments)] : []),
-      ...(permitted('15_TAI_CHINH') ? [syncCollection('erp_finance_entries', INITIAL_EXPENSES, setExpenses)] : []),
+      ...(permitted('15_TAI_CHINH')
+        ? [
+            syncCollection(
+              'erp_finance_entries',
+              INITIAL_EXPENSES,
+              (items) => {
+                setFinanceEntries(items);
+                setFinanceLedgerFailed(false);
+                setFinanceLedgerReady(true);
+              },
+              false,
+              true,
+              undefined,
+              [],
+              (status) => {
+                if (status === 'error') {
+                  setFinanceLedgerReady(false);
+                  setFinanceLedgerFailed(true);
+                  return;
+                }
+                setFinanceLedgerFailed(false);
+                setFinanceLedgerReady(true);
+              }
+            )
+          ]
+        : []),
       syncCollection('erp_projects', INITIAL_TASKS, setTasks),
       syncCollection('erp_assets', INITIAL_ASSETS, setAssets),
       syncCollection('erp_login_logs', INITIAL_LOGIN_LOGS, setLoginLogs, false, true, loginLogListEquals(currentUser, auth.currentUser?.uid)),
@@ -739,7 +797,11 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     // Remove sensitive remnants if this session loses a module grant.
     if (!permitted('KD08')) setPayments([]);
-    if (!permitted('15_TAI_CHINH')) setExpenses([]);
+    if (!permitted('15_TAI_CHINH')) {
+      setFinanceEntries([]);
+      setFinanceLedgerReady(true);
+      setFinanceLedgerFailed(false);
+    }
 
     if (canReadPayroll(currentUser)) {
       unsubs.push(syncCollection('erp_employees', INITIAL_EMPLOYEES, setEmployees));
@@ -779,8 +841,14 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     const deptSubs = currentUserDeptPerm?.allowedSubsystems || ['01_DIEU_HANH'];
     const customSubs = currentUser.customSubsystems || [];
-    // 22_VAN_THU (thư viện chung) và 23_KE_HOACH_CV (kế hoạch cá nhân): mọi nhân sự đều vào; quyền thật ở firestore.rules.
-    const baseSet = new Set<string>([...deptSubs, ...customSubs, ...(currentUser.accountKind === 'CUSTOMER' ? [] : ['22_VAN_THU', '23_KE_HOACH_CV'])]);
+    // 22 và 23: mọi nhân sự nội bộ. 26: chỉ hồ sơ nhân sự, không mở cho khách, đối tác, nhà cung cấp.
+    const deskKind = currentUser.accountKind || 'STAFF';
+    const baseSet = new Set<string>([
+      ...deptSubs,
+      ...customSubs,
+      ...(currentUser.accountKind === 'CUSTOMER' ? [] : ['22_VAN_THU', '23_KE_HOACH_CV']),
+      ...(deskKind === 'STAFF' ? ['26_CONG_VAN'] : []),
+    ]);
 
     if (baseSet.has('04_CRM')) {
       ['KD01', 'KD02', 'KD03'].forEach((c) => baseSet.add(c));
@@ -1903,6 +1971,11 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         targetCode: updatedPayment.code,
         summary: `Kế toán (${currentUser?.fullName}) xác nhận tiền thực thu ${updatedPayment.amount.toLocaleString('vi-VN')} đ theo phiếu ${updatedPayment.code} (HĐ ${updatedPayment.contractCode})`
       });
+      try {
+        await bookReceiptJournal(updatedPayment.code, 'APPROVED');
+      } catch (error) {
+        console.warn('Không cập nhật được trạng thái định khoản phiếu thu. Sổ tiền gửi vẫn theo phiếu thu đã xác nhận.', error);
+      }
 
       return true;
     } finally {
@@ -2016,6 +2089,11 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       { merge: true }
     );
     setPayments((prev) => prev.map((item) => (item.id === paymentId ? updatedPayment : item)));
+    try {
+      await bookReceiptJournal(updatedPayment.code, 'REJECTED', text);
+    } catch (error) {
+      console.warn('Không cập nhật được trạng thái định khoản phiếu thu.', error);
+    }
   };
 
   const addExpense = async (expense: ERPExpense) => {
@@ -2023,7 +2101,43 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const next = { ...expense, status, approvedBy: status === 'APPROVED' ? expense.approvedBy : '' };
     const payload = { ...next, entryCode: next.code };
     await saveErpDocument('erp_finance_entries', payload);
-    setExpenses((prev) => [next, ...prev.filter((e) => e.id !== next.id)]);
+    setFinanceEntries((prev) => [next, ...prev.filter((e) => e.id !== next.id)]);
+  };
+
+  const upsertFinanceEntry = async (entry: { id: string } & Record<string, unknown>, expectedUpdatedAt?: string) => {
+    const code = typeof entry.code === 'string' ? entry.code : '';
+    const entryCode = typeof entry.entryCode === 'string' && entry.entryCode ? entry.entryCode : code;
+    const payload = { ...entry, id: entry.id, code, entryCode, updatedAt: new Date().toISOString() };
+    if (expectedUpdatedAt !== undefined) {
+      await saveChartCatalogueDocument(payload, expectedUpdatedAt);
+    } else {
+      await saveErpDocument('erp_finance_entries', payload);
+    }
+    setFinanceEntries((prev) => {
+      const next = payload as unknown as ERPExpense;
+      const exists = prev.some((item) => item.id === next.id);
+      return exists ? prev.map((item) => (item.id === next.id ? { ...item, ...next } : item)) : [next, ...prev];
+    });
+  };
+
+  const bookReceiptJournal = async (
+    paymentCode: string,
+    status: 'APPROVED' | 'REJECTED',
+    rejectReason?: string
+  ) => {
+    const journal = financeEntries.find(
+      (item) => item.voucherKind === 'PHIEU_THU' && (item.code === paymentCode || item.entryCode === paymentCode)
+    );
+    if (!journal || journal.status === status) return;
+    await upsertFinanceEntry({
+      ...journal,
+      status,
+      amount: journal.amount,
+      entryCode: journal.entryCode || journal.code || paymentCode,
+      ...(status === 'REJECTED'
+        ? { rejectReason: (rejectReason || journal.rejectReason || 'Từ chối phiếu thu').trim() }
+        : {})
+    });
   };
 
   const upsertTask = async (task: ERPTask) => {
@@ -2162,12 +2276,44 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       rejectReason: decision === 'Từ chối' ? comment || target.rejectReason : target.rejectReason,
       decisionComment: comment || target.decisionComment,
       approvedBy: currentUser?.fullName || 'Ban Giám Đốc MIG',
+      approvedByUid: auth.currentUser?.uid || '',
+      approverEntity: currentUser?.entity || '',
+      approverDept: currentUser?.departmentCode || '',
       approvedAt: new Date().toLocaleString('vi-VN'),
+      decidedByUid: auth.currentUser?.uid || '',
       updatedAt: new Date().toISOString()
     };
     await upsertApproval(updated);
     const approved = decision === 'Đã phê duyệt';
     const sourceId = target.sourceId || '';
+    if (target.sourceType === OFFICE_COLLECTION && sourceId) {
+      try {
+        const snap = await getDoc(doc(db, OFFICE_COLLECTION, sanitizeDocId(sourceId)));
+        if (snap.exists()) {
+          const data = snap.data() as { kind?: string; mode?: string; status?: string; approvalId?: string };
+          const patch = (data.approvalId || '') === target.id
+            ? officePatchAfterDecision(
+              { kind: data.kind || '', mode: data.mode, status: data.status || '', approvalId: data.approvalId },
+              approved,
+              new Date().toISOString(),
+              target.id
+            )
+            : null;
+          if (patch) {
+            await saveErpDocument(OFFICE_COLLECTION, {
+              ...data,
+              id: sanitizeDocId(sourceId),
+              status: patch.status,
+              ...(patch.borrowedAt ? { borrowedAt: patch.borrowedAt } : {}),
+              updatedAt: new Date().toISOString(),
+              updatedBy: currentUser?.fullName || 'Ban Giám đốc'
+            });
+          }
+        }
+      } catch (err) {
+        console.warn('Không cập nhật được sổ công văn sau phê duyệt:', err);
+      }
+    }
     if (target.sourceType === 'erp_quotes' && sourceId) {
       const quote = quotes.find((q) => q.id === sourceId);
       if (quote) {
@@ -2287,7 +2433,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           updatedAt: new Date().toISOString()
         };
         await saveErpDocument('erp_finance_entries', { ...next, entryCode: next.code });
-        setExpenses((prev) => prev.map((item) => (item.id === sourceId ? next : item)));
+        setFinanceEntries((prev) => prev.map((item) => (item.id === sourceId ? next : item)));
       }
     }
     if (target.sourceType === 'erp_employees' && sourceId) {
@@ -2298,6 +2444,16 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           status: approved ? 'ACTIVE' : 'REJECTED',
           updatedAt: new Date().toISOString()
         });
+      }
+    }
+    if (target.sourceType === 'erp_asset_office' && sourceId) {
+      try {
+        await updateErpDocumentFields('erp_asset_office', sourceId, {
+          approvalState: approved ? 'APPROVED' : 'REJECTED',
+          updatedAt: new Date().toISOString(),
+        });
+      } catch (error) {
+        console.warn('Không ghi được kết quả duyệt lên hồ sơ tài sản:', error);
       }
     }
     if (target.sourceType === 'asset_handover' && sourceId.includes('/')) {
@@ -2613,6 +2769,9 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         contracts,
         payments,
         expenses,
+        financeEntries,
+        financeLedgerReady,
+        financeLedgerFailed,
         tasks,
         employees,
         assets,
@@ -2671,6 +2830,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         rejectPaymentByAccounting,
         savePaymentInvoice,
         addExpense,
+        upsertFinanceEntry,
         upsertTask,
         upsertEmployee,
         upsertAsset,
@@ -2722,3 +2882,5 @@ export function useERP() {
   }
   return ctx;
 }
+
+// Hệ thống tài khoản: đồng bộ lại AI Studio (15/12/2026)

@@ -25,8 +25,10 @@ import {
   limit,
   where,
   writeBatch,
-  serverTimestamp
+  serverTimestamp,
+  runTransaction
 } from 'firebase/firestore';
+import { CHART_STALE_MESSAGE, chartRevisionStale } from '../accounting/chartRevision';
 import firebaseConfig from '../../firebase-applet-config.json';
 
 const app = initializeApp(firebaseConfig);
@@ -155,7 +157,7 @@ export function sanitizeErpPayload<T>(input: T, depth = 0): T {
     return input;
   }
   if (Array.isArray(input)) {
-    const bounded = input.slice(0, 500);
+    const bounded = input.slice(0, 1000);
     return bounded.map((item) => sanitizeErpPayload(item, depth + 1)) as unknown as T;
   }
   if (typeof input === 'object') {
@@ -297,6 +299,34 @@ export async function saveErpDocument<T extends { id: string }>(
 }
 
 /**
+ * Ghi hệ thống tài khoản chỉ khi updatedAt trên máy chủ vẫn là bản client đã đọc.
+ * Không đụng rules: so sánh trong transaction phía client.
+ */
+export async function saveChartCatalogueDocument(
+  data: { id: string } & Record<string, unknown>,
+  expectedUpdatedAt: string
+): Promise<void> {
+  const docId = sanitizeDocId(data.id);
+  const path = `erp_finance_entries/${docId}`;
+  const sanitized = sanitizeErpPayload({ ...data, id: docId });
+  const cleanData = JSON.parse(JSON.stringify(sanitized)) as Record<string, unknown>;
+  const ref = doc(db, 'erp_finance_entries', docId);
+  try {
+    await runTransaction(db, async (transaction) => {
+      const snap = await transaction.get(ref);
+      const stored = snap.exists() ? String((snap.data() as { updatedAt?: unknown }).updatedAt || '') : '';
+      if (chartRevisionStale(stored, expectedUpdatedAt)) {
+        throw new Error(CHART_STALE_MESSAGE);
+      }
+      transaction.set(ref, cleanData, { merge: true });
+    });
+  } catch (error) {
+    if (error instanceof Error && error.message === CHART_STALE_MESSAGE) throw error;
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+/**
  * Cập nhật đúng danh sách trường chỉ định (dùng cho luồng Khách hàng Bên A ký số với affectedKeys().hasOnly)
  */
 export async function updateErpDocumentFields(
@@ -359,11 +389,11 @@ export async function saveSigningCapabilityToken<T extends { id: string }>(param
   docId: string;
   docType: string;
   payload: T;
-}): Promise<void> {
-  if (!auth.currentUser) return;
+}): Promise<boolean> {
+  if (!auth.currentUser) return false;
   const cleanToken = sanitizeDocId(params.token);
   const cleanDocId = sanitizeDocId(params.docId);
-  if (cleanToken.length < 16) return;
+  if (cleanToken.length < 16) return false;
 
   const cleanPayload = { ...(params.payload as Record<string, unknown>) };
   delete cleanPayload.signToken;
@@ -407,8 +437,35 @@ export async function saveSigningCapabilityToken<T extends { id: string }>(param
   try {
     await saveErpDocument('erp_signing_tokens', capRecord);
     await saveErpDocument('erp_signing_secrets', secretRecord);
+    return true;
   } catch (err) {
     console.warn('Could not persist signing capability token:', err);
+    return false;
+  }
+}
+
+/** Chỉ cập nhật tem QR đã in của đúng tài sản. Không dùng mã tạm trên thẻ. */
+export async function markAssetQrLiquidated(assetId: string): Promise<boolean> {
+  const docId = sanitizeDocId(assetId);
+  if (!auth.currentUser || !docId) return false;
+  try {
+    const secretSnap = await getDoc(doc(db, 'erp_signing_secrets', docId));
+    if (!secretSnap.exists()) return false;
+    const token = sanitizeDocId(String(secretSnap.get('token') || ''));
+    if (secretSnap.get('docType') !== 'asset' || secretSnap.get('status') !== 'ACTIVE' || token.length < 16) return false;
+    const ref = doc(db, 'erp_signing_tokens', token);
+    const snap = await getDoc(ref);
+    if (!snap.exists()) return false;
+    const data = snap.data();
+    if (data.docType !== 'asset' || data.docId !== docId || data.status !== 'ACTIVE' || !data.payload || typeof data.payload !== 'object') return false;
+    await updateDoc(ref, {
+      payload: { ...(data.payload as Record<string, unknown>), status: 'LIQUIDATED' },
+      updatedAt: new Date().toISOString(),
+    });
+    return true;
+  } catch (err) {
+    console.warn('Could not refresh asset QR:', err);
+    return false;
   }
 }
 
@@ -660,3 +717,5 @@ export async function signOutFirebase() {
 export { onAuthStateChanged };
 
 
+
+// Hệ thống tài khoản: đồng bộ lại AI Studio (15/12/2026)

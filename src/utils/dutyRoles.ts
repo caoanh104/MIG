@@ -30,6 +30,12 @@ export function isDeptHeadOf(user: DutyUser | null | undefined, departmentCode: 
   return user.role === 'DEPT_HEAD' && user.departmentCode === departmentCode;
 }
 
+/** Sửa hệ thống tài khoản: Kế toán trưởng, Ban Giám đốc, quản trị viên. */
+export function canEditChart(user: DutyUser | null | undefined): boolean {
+  if (!isAccountActive(user) || !user) return false;
+  return isExecutiveUser(user) || financeDutyOf(user) === 'KE_TOAN_TRUONG';
+}
+
 /**
  * Kế toán trưởng, Ban Giám đốc, quản trị viên, hoặc claim canConfirmAccountingCash
  * (đã cấp trước khi có financeDuty) được xác nhận tiền và duyệt phiếu chi.
@@ -185,12 +191,13 @@ export function canEditSalesThreshold(user: DutyUser | null | undefined): boolea
 
 /**
  * Duyệt nhận đơn, tờ trình giá và kế hoạch.
- * Dưới ngưỡng: Trưởng phòng KD (MVN: trưởng Khối sản xuất / KH-SX-KD). Mọi loại đơn.
+ * Tuyến trưởng phòng: Trưởng phòng KD. Riêng duyệt nhận làm đơn của MVN: Trưởng phòng KH-SX-KD
+ * (phòng Kinh doanh của MVN). Tờ trình giá và kế hoạch MVN vẫn để trưởng khối sản xuất duyệt.
  * Ban TGĐ luôn duyệt thay bậc này. Từ ngưỡng trở lên: chỉ Ban TGĐ.
  */
 export function canDecideSalesProcess(
   user: DutyUser | null | undefined,
-  item: Pick<ERPApprovalRequest, 'routeTo' | 'entity' | 'requesterUid'>
+  item: Pick<ERPApprovalRequest, 'routeTo' | 'entity' | 'requesterUid' | 'kind'>
 ): boolean {
   if (!isAccountActive(user) || !user) return false;
   if (item.requesterUid && user.id && item.requesterUid === user.id) return false;
@@ -201,11 +208,13 @@ export function canDecideSalesProcess(
   }
   if (item.routeTo === 'TRUONG_PHONG_KD') {
     if (user.entity !== 'ALL' && user.entity !== itemEntity) return false;
-    return (
+    const salesHead = user.role === 'DEPT_HEAD' && user.departmentCode === 'PHONG_KINH_DOANH';
+    const mvnProductionHead =
+      item.kind !== 'FEASIBILITY' &&
+      itemEntity === 'MVN' &&
       user.role === 'DEPT_HEAD' &&
-      (user.departmentCode === 'PHONG_KINH_DOANH' ||
-        (itemEntity === 'MVN' && user.departmentCode === 'KHOI_SAN_XUAT_MES'))
-    );
+      user.departmentCode === 'KHOI_SAN_XUAT_MES';
+    return salesHead || mvnProductionHead;
   }
   return false;
 }
@@ -259,3 +268,5 @@ export const FINANCE_DUTY_OPTIONS: Array<{ value: FinanceDuty; label: string; hi
     hint: 'Xác nhận tiền về ở KD08, duyệt hoặc từ chối phiếu chi.'
   }
 ];
+
+// Hệ thống tài khoản: đồng bộ lại AI Studio (15/12/2026)

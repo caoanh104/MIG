@@ -2,11 +2,12 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Ship, Plus, AlertTriangle } from 'lucide-react';
 import { useERP } from '../../context/ERPContext';
 import { auth, saveErpDocument, subscribeErpCollection } from '../../lib/firebase';
-import { downloadCsv } from '../../utils/csv';
+import { downloadXlsx, xlsxFailureMessage } from '../../utils/xlsxExport';
 import { listEntityScope } from '../../utils/dutyRoles';
 import {
   addIssue,
   applyCommercialUpdate,
+  applyOriginUpdate,
   applyStageUpdate,
   buildShipment,
   canWriteShipments,
@@ -23,6 +24,7 @@ import {
   MODE_LABELS,
   newShipmentIssue,
   openIssues,
+  originUpdateIssue,
   PAYMENT_STATUS_LABELS,
   PAYMENT_STATUSES,
   readShipment,
@@ -42,6 +44,7 @@ import {
   type GoodsCurrency,
   type Incoterm,
   type LegalEntity,
+  type OriginInput,
   type PaymentStatus,
   type Shipment,
   type ShipmentDirection,
@@ -143,11 +146,14 @@ const ShipmentTrackerPanel: React.FC<Props> = ({ onShowToast }) => {
     }
   };
 
-  const exportCsv = () => {
-    downloadCsv(`lo-hang-${direction === 'XUAT' ? 'xuat' : 'nhap'}-khau.csv`, [
+  const exportSheet = () => {
+    const kind = direction === 'XUAT' ? 'xuat' : 'nhap';
+    void downloadXlsx(`lo-hang-${kind}-khau.xlsx`, [
       shipmentCsvHeaders(direction),
       ...ofDirection.map((r) => shipmentCsvValues(r))
-    ]);
+    ], { sheetName: direction === 'XUAT' ? 'Xuất khẩu' : 'Nhập khẩu' }).catch((error: unknown) => {
+      onShowToast(xlsxFailureMessage(error), 'error');
+    });
   };
 
   return (
@@ -162,7 +168,7 @@ const ShipmentTrackerPanel: React.FC<Props> = ({ onShowToast }) => {
           </p>
         </div>
         <div className="flex gap-2">
-          <button type="button" onClick={exportCsv} className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold text-slate-700">Xuất Excel (CSV)</button>
+          <button type="button" onClick={exportSheet} className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold text-slate-700">Xuất Excel</button>
           {writable && (
             <button type="button" onClick={() => setCreating(true)} className="flex items-center gap-1 rounded-lg bg-sky-600 px-3 py-2 text-xs font-bold text-white">
               <Plus className="h-3.5 w-3.5" /> Thêm lô hàng
@@ -222,7 +228,7 @@ const ShipmentTrackerPanel: React.FC<Props> = ({ onShowToast }) => {
           <table className="w-full text-left text-xs">
             <thead className="border-b border-slate-200 text-[10px] uppercase text-slate-500">
               <tr>
-                <th className="p-2">Mã lô</th><th className="p-2">Hàng hóa</th><th className="p-2">Số bill</th><th className="p-2">Vị trí / ETA</th>
+                <th className="p-2">Mã lô</th><th className="p-2">Hàng hóa</th><th className="p-2">Số bill</th><th className="p-2">Giá trị</th><th className="p-2">Vị trí / ETA</th>
                 <th className="p-2">Bước hiện tại</th><th className="p-2">Thanh toán</th><th className="p-2">Phụ trách</th><th className="p-2">Cập nhật</th>
               </tr>
             </thead>
@@ -239,6 +245,7 @@ const ShipmentTrackerPanel: React.FC<Props> = ({ onShowToast }) => {
                         {r.project ? <div className="text-[10px] font-semibold text-sky-700">{r.project}</div> : null}
                       </td>
                       <td className="p-2 font-mono">{r.billNo || '—'}<div className="font-sans text-[10px] text-slate-400">{r.carrier}</div></td>
+                      <td className="p-2 text-right font-semibold">{goodsText(r.goodsValue, r.goodsCurrency) || '—'}</td>
                       <td className="p-2">{r.currentLocation || '—'}<div className={`text-[10px] ${isLate(r, today) ? 'font-bold text-rose-600' : 'text-slate-400'}`}>ETA {day(r.eta) || '?'}{isLate(r, today) ? ' · trễ' : ''}</div></td>
                       <td className="p-2"><span className="rounded bg-sky-50 px-2 py-0.5 font-semibold text-sky-800">{STAGE_LABELS[r.stage]}</span>
                         {openIssues(r) > 0 && <div className="mt-1 flex items-center gap-1 text-[10px] font-bold text-amber-700"><AlertTriangle className="h-3 w-3" />{openIssues(r)} vấn đề</div>}</td>
@@ -252,7 +259,7 @@ const ShipmentTrackerPanel: React.FC<Props> = ({ onShowToast }) => {
                       <td className="p-2 text-slate-500">{when(r.updatedAt)}</td>
                     </tr>
                     {openId === r.id && (
-                      <tr><td colSpan={8} className="bg-slate-50 p-3">
+                      <tr><td colSpan={9} className="bg-slate-50 p-3">
                         <Detail shipment={r} writable={writable} busy={busy} actor={actor} today={today}
                           projectSuggestions={projectSuggestions} onSave={save} onShowToast={onShowToast} />
                       </td></tr>
@@ -386,6 +393,19 @@ function CreateForm({ direction, defaultEntity, allowEntity, busy, projectSugges
   );
 }
 
+function originState(shipment: Shipment): OriginInput {
+  return {
+    title: shipment.title || '',
+    partner: shipment.partner || '',
+    poRefs: shipment.poRefs || '',
+    carrier: shipment.carrier || '',
+    mode: shipment.mode,
+    etd: shipment.etd || '',
+    eta: shipment.eta || '',
+    owner: shipment.owner || ''
+  };
+}
+
 function commercialState(shipment: Shipment) {
   return {
     project: shipment.project || '',
@@ -412,13 +432,15 @@ function Detail({ shipment, writable, busy, actor, today, projectSuggestions, on
 }) {
   const order = stagesFor(shipment.direction);
   const next = order[Math.min(order.indexOf(shipment.stage) + 1, order.length - 1)];
-  const [u, setU] = useState({ stage: next as ShipmentStage, location: '', note: '', billNo: '', declarationNo: '', taxVnd: '', warehouse: '' });
+  const [u, setU] = useState({ stage: next as ShipmentStage, location: '', note: '', billNo: '', declarationNo: '', taxVnd: '', vatNkVnd: '', warehouse: '' });
   const [issue, setIssue] = useState({ text: '', owner: '' });
   const [costs, setCosts] = useState({ freightVnd: String(shipment.freightVnd || ''), otherCostVnd: String(shipment.otherCostVnd || '') });
   const [c, setC] = useState(() => commercialState(shipment));
+  const [o, setO] = useState(() => originState(shipment));
   const now = () => new Date().toISOString();
   const set = (k: keyof typeof u) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setU({ ...u, [k]: e.target.value });
   const setCommercial = (k: keyof typeof c) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => setC({ ...c, [k]: e.target.value });
+  const setOrigin = (k: keyof OriginInput) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setO({ ...o, [k]: e.target.value });
   const num = (s: string) => Number(String(s).replace(/[^\d]/g, '')) || 0;
   const overdue = isPaymentOverdue(shipment, today);
   const customsShown = customsOpenDisplay(shipment);
@@ -428,6 +450,7 @@ function Detail({ shipment, writable, busy, actor, today, projectSuggestions, on
 
   useEffect(() => {
     setC(commercialState(shipment));
+    setO(originState(shipment));
   }, [shipment.id, shipment.updatedAt]);
 
   const commercialInput = (): CommercialInput => ({
@@ -457,7 +480,8 @@ function Detail({ shipment, writable, busy, actor, today, projectSuggestions, on
           <Field k="Incoterm" v={incotermText} />
           <Field k="Số tờ khai" v={shipment.declarationNo} />
           <Field k="Ngày mở tờ khai" v={`${day(customsShown)}${customsInferred ? ' (theo nhật ký)' : ''}`} />
-          <Field k="Thuế" v={vnd(shipment.taxVnd)} />
+          <Field k="Thuế NK" v={vnd(shipment.taxVnd)} />
+          <Field k="Thuế VAT NK" v={vnd(shipment.vatNkVnd || 0)} />
           <Field k="Cước vận chuyển" v={vnd(shipment.freightVnd)} />
           <Field k="Chi phí khác" v={vnd(shipment.otherCostVnd)} />
           <Field k="Kho nhận" v={shipment.warehouse} />
@@ -476,7 +500,7 @@ function Detail({ shipment, writable, busy, actor, today, projectSuggestions, on
               const record = applyStageUpdate(shipment, u, actor, now());
               if (await onSave(record, `${shipment.code}: ${STAGE_LABELS[u.stage]}`)) {
                 const after = order[Math.min(order.indexOf(u.stage) + 1, order.length - 1)];
-                setU({ stage: after, location: '', note: '', billNo: '', declarationNo: '', taxVnd: '', warehouse: '' });
+                setU({ stage: after, location: '', note: '', billNo: '', declarationNo: '', taxVnd: '', vatNkVnd: '', warehouse: '' });
               }
             }}>
             <div className="font-bold text-slate-800">Cập nhật bước / vị trí</div>
@@ -487,7 +511,8 @@ function Detail({ shipment, writable, busy, actor, today, projectSuggestions, on
               <input aria-label="Vị trí hiện tại" placeholder="Vị trí hiện tại (vd: Hong Kong, sân bay Nội Bài)" value={u.location} onChange={set('location')} className={`${input} md:col-span-2`} />
               {!shipment.billNo && <input aria-label="Số bill mới" placeholder="Số bill (AWB / B/L)" value={u.billNo} onChange={set('billNo')} className={input} />}
               <input aria-label="Số tờ khai" placeholder={shipment.declarationNo ? `Tờ khai ${shipment.declarationNo}` : 'Số tờ khai (khi mở tờ khai)'} value={u.declarationNo} onChange={set('declarationNo')} className={input} />
-              <input aria-label="Tiền thuế" placeholder="Tiền thuế (đồng)" value={u.taxVnd} onChange={set('taxVnd')} className={input} />
+              <input aria-label="Thuế NK" placeholder="Thuế NK (đồng)" value={u.taxVnd} onChange={set('taxVnd')} className={input} />
+              <input aria-label="Thuế VAT NK" placeholder="Thuế VAT NK (đồng)" value={u.vatNkVnd} onChange={set('vatNkVnd')} className={input} />
               <WarehousePicker key={shipment.updatedAt} ariaLabel="Kho nhận hàng" emptyLabel={shipment.warehouse ? `Giữ kho: ${shipment.warehouse}` : 'Kho nhận hàng (khi giao kho)'} value={u.warehouse} onChange={(warehouse) => setU({ ...u, warehouse })} />
               <input aria-label="Ghi chú cập nhật" placeholder="Ghi chú" value={u.note} onChange={set('note')} className={`${input} md:col-span-2`} />
             </div>
@@ -565,6 +590,49 @@ function Detail({ shipment, writable, busy, actor, today, projectSuggestions, on
                 }}>Tính từ ngày đi + N ngày</button>
               <button disabled={busy} className="rounded-lg border border-slate-300 px-3 py-1 font-bold">Lưu thông tin</button>
             </div>
+          </form>
+        )}
+
+        {writable && (
+          <form className="space-y-2 rounded-lg border border-slate-200 bg-white p-3" onSubmit={async (e) => {
+            e.preventDefault();
+            const draft: OriginInput = { ...o };
+            const problem = originUpdateIssue(shipment, draft);
+            if (problem) { onShowToast(problem, 'error'); return; }
+            const record = applyOriginUpdate(shipment, draft, actor, now());
+            await onSave(record, `${shipment.code}: sửa thông tin lô`);
+          }}>
+            <div className="font-bold text-slate-800">Sửa thông tin lô</div>
+            <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
+              <label className="text-[11px] text-slate-600 md:col-span-2">Mô tả hàng hóa
+                <input aria-label="Sửa: Mô tả hàng hóa" value={o.title} onChange={setOrigin('title')} className={input} />
+              </label>
+              <label className="text-[11px] text-slate-600">{shipment.direction === 'XUAT' ? 'Khách hàng' : 'Nhà cung cấp'}
+                <input aria-label={shipment.direction === 'XUAT' ? 'Sửa: Khách hàng' : 'Sửa: Nhà cung cấp'} value={o.partner} onChange={setOrigin('partner')} className={input} />
+              </label>
+              <label className="text-[11px] text-slate-600">Số PO
+                <input aria-label="Sửa: Số PO" value={o.poRefs} onChange={setOrigin('poRefs')} className={input} />
+              </label>
+              <label className="text-[11px] text-slate-600">Hãng vận chuyển
+                <input aria-label="Sửa: Hãng vận chuyển" value={o.carrier} onChange={setOrigin('carrier')} className={input} />
+              </label>
+              <label className="text-[11px] text-slate-600">Hình thức vận chuyển
+                <select aria-label="Sửa: Hình thức vận chuyển" value={o.mode} onChange={setOrigin('mode')} className={input}>
+                  {(Object.keys(MODE_LABELS) as ShipmentMode[]).map((m) => <option key={m} value={m}>{MODE_LABELS[m]}</option>)}
+                </select>
+              </label>
+              <label className="text-[11px] text-slate-600">Ngày đi (ETD)
+                <input aria-label="Sửa: Ngày đi" type="date" value={o.etd} onChange={setOrigin('etd')} className={input} />
+              </label>
+              <label className="text-[11px] text-slate-600">Ngày dự kiến về (ETA)
+                <input aria-label="Sửa: Ngày dự kiến về" type="date" value={o.eta} onChange={setOrigin('eta')} className={input} />
+              </label>
+              <label className="text-[11px] text-slate-600">Người phụ trách
+                <input aria-label="Sửa: Người phụ trách" value={o.owner} onChange={setOrigin('owner')} className={input} />
+              </label>
+            </div>
+            <button disabled={busy} className="rounded-lg border border-slate-300 px-3 py-1 font-bold">Lưu thông tin lô</button>
+            <p className="text-[11px] text-slate-500">Mã lô, chiều nhập/xuất, pháp nhân và số bill đã có không đổi tại đây. Mỗi lần sửa ghi vào nhật ký lô hàng.</p>
           </form>
         )}
 

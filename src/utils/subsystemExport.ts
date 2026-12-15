@@ -81,7 +81,7 @@ export function recordsToRows(items: ReadonlyArray<unknown>, options: ExportOpti
 }
 
 /**
- * Ghép nhiều bảng vào một file CSV: mỗi bảng có một dòng tiêu đề mục, cách nhau bằng một dòng trống.
+ * Ghép nhiều bảng vào một file Excel: mỗi bảng có một dòng tiêu đề mục, cách nhau bằng một dòng trống.
  * Trả về [] nếu không có dữ liệu nào để xuất.
  */
 export function buildExportRows(sections: ExportSection[], options: ExportOptions = {}): ExportRow[] {

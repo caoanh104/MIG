@@ -13,7 +13,7 @@ import {
   PERSONNEL_STRUCTURE,
   CORE_PLATFORMS
 } from '../../data/migData';
-import { downloadCsv } from '../../utils/csv';
+import { downloadXlsx, xlsxFailureMessage } from '../../utils/xlsxExport';
 import { buildExportRows, sectionsFromDomTables, type ExportSection } from '../../utils/subsystemExport';
 import { DemoDataBanner } from '../common/DemoDataBanner';
 import { ConfirmDialog } from '../common/ConfirmDialog';
@@ -75,7 +75,6 @@ import { BusinessLegalManager } from '../erp/BusinessLegalManager';
 import { SalesLifecycleManager } from '../erp/SalesLifecycleManager';
 import { FinanceManager } from '../erp/FinanceManager';
 import { ProjectHRManager } from '../erp/ProjectHRManager';
-import { AssetManager } from '../erp/AssetManager';
 import { RBACAccessManager } from '../erp/RBACAccessManager';
 import { ExecutiveOverview360 } from '../erp/ExecutiveOverview360';
 import { selectPendingApprovals } from '../../utils/pendingApprovals';
@@ -87,7 +86,9 @@ const ProductionCostPanel = lazy(() => import('../erp/ProductionCostPanel'));
 const PartnerGoodsPanel = lazy(() => import('../erp/PartnerGoodsPanel'));
 const ShipmentTrackerPanel = lazy(() => import('../erp/ShipmentTrackerPanel'));
 const LibraryPanel = lazy(() => import('../erp/vanthu/LibraryPanel'));
+const OfficeRegisterPanel = lazy(() => import('../erp/congvan/OfficeRegisterPanel'));
 const WorkPlanPanel = lazy(() => import('../erp/workplan/WorkPlanPanel'));
+const OfficeAssetModule = lazy(() => import('../erp/officeAssets/OfficeAssetModule'));
 const DocRegisterPage = lazy(() => import('../erp/docControl/DocRegisterPage').then((mod) => ({ default: mod.DocRegisterPage })));
 import { RejectReasonDialog } from '../erp/RejectReasonDialog';
 import { canDecideApprovalItem, isSalesCoverItem, seesSalesCoverQueue } from '../../utils/dutyRoles';
@@ -313,6 +314,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       case '21_KIEM_SOAT_TAI_LIEU':
       case '22_VAN_THU':
       case '23_KE_HOACH_CV':
+      case '26_CONG_VAN':
         return [];
       case '20_QUAN_TRI_HE_THONG':
         return isSupremeAdmin
@@ -331,7 +333,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   // để nút Xuất Excel không vượt qua phân quyền phân hệ (RBAC) trên giao diện.
   const canExportCurrentSubsystem = canExportPrint && hasPermissionForCurrentSubsystem;
 
-  const handleExportCsv = () => {
+  const handleExportXlsx = () => {
     if (!canExportCurrentSubsystem) {
       handleToast('Tài khoản của bạn không có quyền xuất dữ liệu của phân hệ này.', 'error');
       return;
@@ -348,8 +350,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       handleToast(`Phân hệ ${currentMeta.number} chưa có dữ liệu dạng bảng để xuất.`, 'info');
       return;
     }
-    downloadCsv(`phan-he-${currentMeta.number}-${new Date().toISOString().slice(0, 10)}.csv`, rows);
-    handleToast(`Đã tải file CSV dữ liệu phân hệ ${currentMeta.number}.`, 'success');
+    void downloadXlsx(
+      `phan-he-${currentMeta.number}-${new Date().toISOString().slice(0, 10)}.xlsx`,
+      rows,
+      { sheetName: `Phân hệ ${currentMeta.number}` }
+    )
+      .then(() => handleToast(`Đã tải file Excel dữ liệu phân hệ ${currentMeta.number}.`, 'success'))
+      .catch((error: unknown) => handleToast(xlsxFailureMessage(error), 'error'));
   };
 
   return (
@@ -564,7 +571,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             )}
             {canExportCurrentSubsystem && (
               <button
-                onClick={handleExportCsv}
+                onClick={handleExportXlsx}
                 className="px-3.5 py-2 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 rounded-xl font-semibold flex items-center gap-1.5 transition-colors shadow-2xs"
               >
                 <FileSpreadsheet className="w-4 h-4 text-emerald-600" />
@@ -1190,6 +1197,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         </Suspense>
       )}
 
+      {activeSubsystem === '26_CONG_VAN' && (
+        <Suspense fallback={<div className="p-6 text-sm text-slate-500">Đang mở sổ công văn…</div>}>
+          <OfficeRegisterPanel onShowToast={handleToast} />
+        </Suspense>
+      )}
+
       {activeSubsystem === '21_KIEM_SOAT_TAI_LIEU' && (
         <Suspense fallback={<div className="p-6 text-sm text-slate-500">Đang mở sổ tài liệu…</div>}>
           <DocRegisterPage selectedEntity={selectedEntity} onShowToast={handleToast} />
@@ -1237,11 +1250,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   <span className="text-slate-500 text-[11px]">BOM: Cấu trúc 4 cấp (SMT, DIP, Cơ khí, Đóng gói)</span>
                   <button
                     onClick={() => {
-                      downloadCsv(`BOM-${prod.code}.csv`, [
+                      void downloadXlsx(`BOM-${prod.code}.xlsx`, [
                         ['Mã', 'Tên', 'Thông số', 'Giá trị'],
                         ...Object.entries(prod.specs || {}).map(([key, value]) => [prod.code, prod.name, key, String(value)])
-                      ]);
-                      handleToast(`Đã tải cây BOM của ${prod.code}.`, 'success');
+                      ], { sheetName: prod.code })
+                        .then(() => handleToast(`Đã tải cây BOM của ${prod.code}.`, 'success'))
+                        .catch((error: unknown) => handleToast(xlsxFailureMessage(error), 'error'));
                     }}
                     className="text-blue-600 hover:underline font-semibold"
                   >
@@ -1682,12 +1696,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         />
       )}
 
-      {/* 17: TAI SAN MA QR, TEM NHAN & BIEN BAN BAN GIAO A4 (FIRESTORE SYNCED) */}
+      {/* 17: TAI SAN QR, VONG DOI VAN PHONG, BIEN BAN A4 */}
       {activeSubsystem === '17_TAI_SAN' && (
-        <AssetManager
-          selectedEntity={selectedEntity}
-          onShowToast={handleToast}
-        />
+        <Suspense fallback={<div className="p-6 text-sm text-slate-500">Đang mở tài sản…</div>}>
+          <OfficeAssetModule
+            selectedEntity={selectedEntity}
+            onShowToast={handleToast}
+          />
+        </Suspense>
       )}
 
       {/* 18: HO SO NANG LUC & CHUNG NHAN */}
@@ -1702,15 +1718,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             </div>
             <button
               onClick={() => {
-                downloadCsv('ho-so-thau.csv', [
+                void downloadXlsx('ho-so-thau.xlsx', [
                   ['Hạng mục', 'Chi tiết'],
                   ...CORE_PLATFORMS.map((item) => [item.name, item.certNumber])
-                ]);
-                handleToast('Đã tải hồ sơ thầu dạng CSV.', 'success');
+                ], { sheetName: 'Hồ sơ thầu' })
+                  .then(() => handleToast('Đã tải hồ sơ thầu dạng Excel.', 'success'))
+                  .catch((error: unknown) => handleToast(xlsxFailureMessage(error), 'error'));
               }}
               className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors"
             >
-              <Download className="w-4 h-4" /> Xuất Hồ Sơ Thầu (PDF)
+              <Download className="w-4 h-4" /> Xuất Hồ Sơ Thầu (Excel)
             </button>
           </div>
 
@@ -1969,6 +1986,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         </button>
                       ) : (
                         <div className="font-bold text-slate-900 mt-1">{ap.title}</div>
+                      )}
+                      {ap.brief && ap.sourceType === 'erp_asset_office' && (
+                        <p className="mt-1 text-[11px] text-slate-600 whitespace-pre-wrap">{ap.brief}</p>
                       )}
                       <ApprovalSalesBody item={ap} />
                       <div className="text-[11px] text-slate-500 mt-0.5">
