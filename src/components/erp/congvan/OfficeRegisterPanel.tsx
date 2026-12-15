@@ -157,14 +157,14 @@ const OfficeRegisterPanel: React.FC<Props> = ({ onShowToast }) => {
     }
   }, [approvals, rows, uid, manager, actor]);
 
-  const mine = rows.filter((row) => broad || row.entity === entity);
+  const mine = rows.filter((row) => row.entity === entity);
   const incoming = mine.filter((row): row is IncomingDoc => row.kind === 'IN');
   const outgoing = mine.filter((row): row is OutgoingDoc => row.kind === 'OUT');
   const seals = mine.filter((row): row is SealRecord => row.kind === 'SEAL');
   const requests = mine.filter((row): row is SealRequest => row.kind === 'REQ');
   const papers = mine.filter((row): row is LegalPaper => row.kind === 'LEGAL');
-  const late = overdueIncoming(dueIncoming.filter((row) => broad || row.entity === entity), today);
-  const soonPapers = legalReminders(duePapers.filter((row) => broad || row.entity === entity), today);
+  const late = overdueIncoming(dueIncoming, today);
+  const soonPapers = legalReminders(duePapers, today);
   const outCounters = mine.filter((row): row is OfficeCounter => row.kind === 'COUNTER' && row.book === 'OUT' && row.entity === entity);
   const people = useMemo(() => (userAccounts || [])
     .filter((u) => u.status === 'ACTIVE' && u.accountKind !== 'CUSTOMER' && (u.entity === entity || u.entity === 'ALL' || !u.entity))
@@ -237,7 +237,8 @@ const OfficeRegisterPanel: React.FC<Props> = ({ onShowToast }) => {
         sourceId: row.id,
         moduleCode: '26_CONG_VAN',
       });
-      await upsertApproval({ ...approval, createdByUid: row.createdByUid, kind: row.kind as typeof approval.kind });
+      const titleFit = approval.title.length <= 300 ? approval.title : `${approval.title.slice(0, 299)}…`;
+      await upsertApproval({ ...approval, title: titleFit, createdByUid: row.createdByUid, kind: row.kind as typeof approval.kind });
       await saveOfficeDoc({ ...row, status: 'C', approvalId: approval.id, updatedAt: new Date().toISOString(), updatedBy: actor });
       await audit(row.id, row.summary, `Gửi duyệt ${title}`);
       onShowToast('Đã gửi phiếu duyệt. Ban Giám đốc xử lý ở phân hệ Công việc & Phê duyệt.', 'success');
@@ -636,18 +637,22 @@ function OutgoingForm({ busy, people, library, entity, manager, counters, onPref
       void onSubmit({ id: officeId('OUT'), entity, docDate, signerName, signerUid, recipient, summary, libraryFileId, libraryTitle, note });
     }}>
       <Field label="Ngày văn bản"><input type="date" className={inputCls} value={docDate} onChange={(e) => setDocDate(e.target.value)} required /></Field>
-      <Field label={`Ký hiệu năm ${year || '…'} (ví dụ CV-MIG)`}>
-        <div className="flex gap-2">
-          <input className={inputCls} value={mark} onChange={(e) => setMark(e.target.value.toUpperCase())} disabled={!manager} />
-          {onPrefix && year && <button type="button" className={ghost} disabled={busy} onClick={() => void onPrefix(year, mark)}>Lưu ký hiệu</button>}
-        </div>
-      </Field>
+      {manager ? (
+        <Field label={`Ký hiệu năm ${year || '…'} (ví dụ CV-MIG)`}>
+          <div className="flex gap-2">
+            <input className={inputCls} value={mark} onChange={(e) => setMark(e.target.value.toUpperCase())} />
+            {onPrefix && year && <button type="button" className={ghost} disabled={busy} onClick={() => void onPrefix(year, mark)}>Lưu ký hiệu</button>}
+          </div>
+        </Field>
+      ) : <p className="text-[11px] text-slate-500">Ký hiệu do văn thư đặt và chỉ được cấp lúc phát hành.</p>}
       <PersonPick label="Người ký" people={people} value={signerUid} onChange={(id, name) => { setSignerUid(id); setSignerName(name); }} />
       <Field label="Nơi nhận"><input className={inputCls} value={recipient} onChange={(e) => setRecipient(e.target.value)} required /></Field>
       <Field label="Trích yếu"><input className={inputCls} value={summary} onChange={(e) => setSummary(e.target.value)} required /></Field>
       <FilePick library={library} value={libraryFileId} onChange={(id, title) => { setLibraryFileId(id); setLibraryTitle(title); }} />
       <Field label="Ghi chú"><input className={inputCls} value={note} onChange={(e) => setNote(e.target.value)} /></Field>
-      <p className="text-[11px] text-slate-500 md:col-span-2">Nháp chưa có số. Phát hành dùng ký hiệu đã lưu {prefix}. {mark.trim().toUpperCase() !== prefix ? 'Ô ký hiệu khác với ký hiệu đã lưu. Bấm Lưu ký hiệu trước, nếu không số đi sẽ không dùng ô này.' : 'Năm lấy từ ngày văn bản.'}</p>
+      <p className="text-[11px] text-slate-500 md:col-span-2">{manager
+        ? `Nháp chưa có số. Phát hành dùng ký hiệu đã lưu ${prefix}. ${mark.trim().toUpperCase() !== prefix ? 'Ô ký hiệu khác với ký hiệu đã lưu. Bấm Lưu ký hiệu trước, nếu không số đi sẽ không dùng ô này.' : 'Năm lấy từ ngày văn bản.'}`
+        : 'Nháp chưa có số. Năm ký hiệu lấy từ ngày văn bản.'}</p>
       <div className="flex gap-2 md:col-span-2"><button className={btn} disabled={busy} type="submit">Lưu nháp sổ đi</button><button className={ghost} type="button" onClick={onCancel}>Đóng</button></div>
     </form>
   );
