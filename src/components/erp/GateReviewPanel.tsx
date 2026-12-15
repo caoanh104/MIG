@@ -3,7 +3,7 @@ import { Flag, Plus } from 'lucide-react';
 import { useERP } from '../../context/ERPContext';
 import { auth, saveErpDocument, subscribeErpCollection } from '../../lib/firebase';
 import { buildApprovalRequest } from '../../utils/approvals';
-import { downloadXlsx } from '../../utils/xlsxExport';
+import { downloadXlsx, xlsxFailureMessage } from '../../utils/xlsxExport';
 import { listEntityScope } from '../../utils/dutyRoles';
 import { appendHistory, canTransit, ecnStatusOf, type EcnStatus } from '../../utils/qualityLifecycle';
 import {
@@ -210,7 +210,7 @@ const GateReviewPanel: React.FC<GateReviewPanelProps> = ({ onShowToast }) => {
         r.approvedAt || '',
         r.rejectReason || ''
       ])
-    ], { sheetName: 'Chuyển giai đoạn' }).catch(() => onShowToast('Không tạo được file Excel.', 'error'));
+    ], { sheetName: 'Chuyển giai đoạn' }).catch((error: unknown) => onShowToast(xlsxFailureMessage(error), 'error'));
 
   const text = (key: keyof typeof EMPTY, placeholder: string, extraClass = '') => (
     <input

@@ -4,7 +4,7 @@ import { useDraftAutosave } from '../../hooks/useDraftAutosave';
 import React, { useState, useRef } from 'react';
 import { useERP } from '../../context/ERPContext';
 import { csvImportIssue, CSV_IMPORT_MAX_BYTES } from '../../utils/uploadLimits';
-import { downloadXlsx, readXlsxMatrix } from '../../utils/xlsxExport';
+import { downloadXlsx, readXlsxMatrix, xlsxFailureMessage } from '../../utils/xlsxExport';
 import { ERPCustomer, ERPLead, LeadStage, OrderType } from '../../types/erp';
 import { CUSTOMER_CATEGORIES, customerPointOfContactSummary } from '../../utils/customerProfile';
 import { CustomerB2BEditModal } from './CustomerB2BEditModal';
@@ -314,7 +314,7 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
 
     void downloadXlsx('Mau_Nhap_Danh_Sach_Khach_Hang_B2B_MIG.xlsx', [headers, ...rows], { sheetName: 'Mẫu khách hàng' })
       .then(() => onShowToast('Đã tải file mẫu Excel (.xlsx) gồm 5 doanh nghiệp mẫu.', 'success'))
-      .catch(() => onShowToast('Không tạo được file Excel.', 'error'));
+      .catch((error: unknown) => onShowToast(xlsxFailureMessage(error), 'error'));
   };
 
   const handleExportExistingCustomersToExcel = () => {
@@ -355,7 +355,7 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
       { sheetName: 'Khách hàng' }
     )
       .then(() => onShowToast(`Đã xuất ${rows.length} hồ sơ khách hàng B2B ra file Excel.`, 'info'))
-      .catch(() => onShowToast('Không tạo được file Excel.', 'error'));
+      .catch((error: unknown) => onShowToast(xlsxFailureMessage(error), 'error'));
   };
 
   // ============================================================================

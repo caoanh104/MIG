@@ -3,7 +3,7 @@ import { Lightbulb, Plus } from 'lucide-react';
 import { useERP } from '../../context/ERPContext';
 import { auth, saveErpDocument, subscribeErpCollection } from '../../lib/firebase';
 import { buildApprovalRequest } from '../../utils/approvals';
-import { downloadXlsx } from '../../utils/xlsxExport';
+import { downloadXlsx, xlsxFailureMessage } from '../../utils/xlsxExport';
 import { isExecutiveUser, listEntityScope } from '../../utils/dutyRoles';
 import { findOrgUnitById, orgUnitOfAccount } from '../../utils/orgStructure';
 import { RejectReasonDialog } from './RejectReasonDialog';
@@ -223,7 +223,7 @@ const ProductIdeaPanel: React.FC<ProductIdeaPanelProps> = ({ onShowToast }) => {
         ideaStageLabel(nextIdeaStage(ideaStageOf(i)) || '') || '',
         i.screeningNote || ''
       ])
-    ], { sheetName: 'Ý tưởng' }).catch(() => onShowToast('Không tạo được file Excel.', 'error'));
+    ], { sheetName: 'Ý tưởng' }).catch((error: unknown) => onShowToast(xlsxFailureMessage(error), 'error'));
 
   const field = (key: keyof typeof EMPTY, placeholder: string, required = false) => (
     <input

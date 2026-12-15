@@ -5,7 +5,7 @@ import { MessageSquarePlus, X, Paperclip, Camera, Video, Send, LifeBuoy } from '
 import { useERP } from '../../context/ERPContext';
 import { auth } from '../../lib/firebase';
 import { SUBSYSTEMS } from '../../data/migData';
-import { downloadXlsx } from '../../utils/xlsxExport';
+import { downloadXlsx, xlsxFailureMessage } from '../../utils/xlsxExport';
 import {
   IMPACT_LABELS,
   IMPACTS,
@@ -1158,7 +1158,7 @@ function SupportCenter({
         ticket.fixVersion,
         ticket.duplicateOf,
       ]),
-    ], { sheetName: 'Hỗ trợ' }).catch(() => setExportError('Không tạo được file Excel.'));
+    ], { sheetName: 'Hỗ trợ' }).catch((error: unknown) => setExportError(xlsxFailureMessage(error)));
   };
 
   return (

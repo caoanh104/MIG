@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Ship, Plus, AlertTriangle } from 'lucide-react';
 import { useERP } from '../../context/ERPContext';
 import { auth, saveErpDocument, subscribeErpCollection } from '../../lib/firebase';
-import { downloadXlsx } from '../../utils/xlsxExport';
+import { downloadXlsx, xlsxFailureMessage } from '../../utils/xlsxExport';
 import { listEntityScope } from '../../utils/dutyRoles';
 import {
   addIssue,
@@ -151,8 +151,8 @@ const ShipmentTrackerPanel: React.FC<Props> = ({ onShowToast }) => {
     void downloadXlsx(`lo-hang-${kind}-khau.xlsx`, [
       shipmentCsvHeaders(direction),
       ...ofDirection.map((r) => shipmentCsvValues(r))
-    ], { sheetName: direction === 'XUAT' ? 'Xuất khẩu' : 'Nhập khẩu' }).catch(() => {
-      onShowToast('Không tạo được file Excel.', 'error');
+    ], { sheetName: direction === 'XUAT' ? 'Xuất khẩu' : 'Nhập khẩu' }).catch((error: unknown) => {
+      onShowToast(xlsxFailureMessage(error), 'error');
     });
   };
 

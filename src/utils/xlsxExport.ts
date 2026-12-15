@@ -15,7 +15,7 @@ const MAX_WIDTH = 45;
 /** Danh bạ khách hàng: chặn file nén nhỏ nhưng bung thành bảng khổng lồ. */
 const MAX_IMPORT_ROWS = 5000;
 const MAX_IMPORT_COLS = 64;
-const MAX_ZIP_ENTRIES = 40;
+const MAX_ZIP_ENTRIES = 2000;
 const MAX_UNCOMPRESSED_BYTES = 12 * 1024 * 1024;
 const RETRY_DOWNLOAD = 'Trình duyệt chưa cho tải ngay. Bấm lại nút xuất để lưu file.';
 /** Chuỗi do người dùng nhập, Excel/CSV sẽ chạy nếu ghi thành công thức. */
@@ -196,16 +196,27 @@ interface PendingDownload {
 
 let pendingDownload: PendingDownload | null = null;
 
-function sheetKey(filename: string, rows: readonly XlsxRow[]): string {
-  let hash = rows.length >>> 0;
-  const step = Math.max(1, Math.floor(rows.length / 24));
-  for (let i = 0; i < rows.length; i += step) {
-    const row = rows[i] || [];
-    hash = Math.imul(hash, 33) + row.length;
-    hash = Math.imul(hash, 33) + String(row[0] ?? '').length;
-    hash = Math.imul(hash, 33) + String(row[row.length - 1] ?? '').length;
+function sheetKey(filename: string, rows: readonly XlsxRow[], sheetName: string | undefined): string {
+  let hash = 2166136261;
+  const mix = (text: string) => {
+    for (let i = 0; i < text.length; i += 1) hash = Math.imul(hash ^ text.charCodeAt(i), 16777619);
+    hash = Math.imul(hash ^ 0xff, 16777619);
+  };
+  mix(filename);
+  mix(sheetName || '');
+  for (const row of rows) {
+    for (const cell of row) {
+      if (cell instanceof Date) mix(cell.toISOString());
+      else mix(String(cell ?? ''));
+    }
+    hash = Math.imul(hash ^ 0xfe, 16777619);
   }
-  return `${filename}:${hash >>> 0}`;
+  return `${filename}:${rows.length}:${hash >>> 0}`;
+}
+
+export function xlsxFailureMessage(error: unknown): string {
+  if (error instanceof Error && error.message) return error.message;
+  return 'Không tạo được file Excel.';
 }
 
 function gestureStillActive(): boolean {
@@ -234,19 +245,19 @@ function clickBytes(filename: string, bytes: Uint8Array): void {
 export async function downloadXlsx(filename: string, rows: readonly XlsxRow[], options: XlsxExportOptions = {}): Promise<void> {
   if (typeof document === 'undefined') throw new Error('Không tạo được file Excel.');
   const filenameOut = xlsxFilename(filename);
-  const key = sheetKey(filenameOut, rows);
+  const key = sheetKey(filenameOut, rows, options.sheetName);
   if (pendingDownload && pendingDownload.key === key && gestureStillActive()) {
     clickBytes(pendingDownload.filename, pendingDownload.bytes);
     pendingDownload = null;
     return;
   }
   const bytes = await xlsxBytes(rows, options);
+  clickBytes(filenameOut, bytes);
   if (!gestureStillActive()) {
     pendingDownload = { key, filename: filenameOut, bytes };
     throw new Error(RETRY_DOWNLOAD);
   }
   pendingDownload = null;
-  clickBytes(filenameOut, bytes);
 }
 
 function formatImportedDate(value: Date): string {
@@ -314,8 +325,14 @@ function readU32(bytes: Uint8Array, offset: number): number {
   ) >>> 0;
 }
 
-/** Đọc thư mục trung tâm của ZIP, không giải nén, để từ chối file bung quá lớn. */
-function assertZipWithinLimit(data: Uint8Array): void {
+const ZIP_TOO_BIG = 'File Excel quá lớn để nhập trên trình duyệt.';
+
+interface ZipPayload {
+  method: number;
+  compressed: Uint8Array;
+}
+
+function listZipPayloads(data: Uint8Array): ZipPayload[] {
   let eocd = -1;
   const start = Math.max(0, data.length - 22 - 65535);
   for (let i = data.length - 22; i >= start; i -= 1) {
@@ -328,21 +345,76 @@ function assertZipWithinLimit(data: Uint8Array): void {
   const entries = data[eocd + 10] | (data[eocd + 11] << 8);
   const cdOffset = readU32(data, eocd + 16);
   if (entries > MAX_ZIP_ENTRIES) throw new Error('File Excel có quá nhiều thành phần để nhập.');
-  let total = 0;
+  const payloads: ZipPayload[] = [];
   let pos = cdOffset;
   for (let index = 0; index < entries; index += 1) {
     if (pos + 46 > data.length) throw new Error('Không đọc được file Excel.');
     if (data[pos] !== 0x50 || data[pos + 1] !== 0x4b || data[pos + 2] !== 0x01 || data[pos + 3] !== 0x02) {
       throw new Error('Không đọc được file Excel.');
     }
+    const method = data[pos + 10] | (data[pos + 11] << 8);
+    const compressedSize = readU32(data, pos + 20);
     const uncompressed = readU32(data, pos + 24);
-    if (uncompressed === 0xffffffff) throw new Error('File Excel quá lớn để nhập trên trình duyệt.');
-    total += uncompressed;
-    if (total > MAX_UNCOMPRESSED_BYTES) throw new Error('File Excel quá lớn để nhập trên trình duyệt.');
     const nameLen = data[pos + 28] | (data[pos + 29] << 8);
     const extraLen = data[pos + 30] | (data[pos + 31] << 8);
     const commentLen = data[pos + 32] | (data[pos + 33] << 8);
+    const localOffset = readU32(data, pos + 42);
+    if (compressedSize === 0xffffffff || uncompressed === 0xffffffff || localOffset === 0xffffffff) {
+      throw new Error(ZIP_TOO_BIG);
+    }
+    if (localOffset + 30 > data.length) throw new Error('Không đọc được file Excel.');
+    const localName = data[localOffset + 26] | (data[localOffset + 27] << 8);
+    const localExtra = data[localOffset + 28] | (data[localOffset + 29] << 8);
+    const payloadStart = localOffset + 30 + localName + localExtra;
+    const payloadEnd = payloadStart + compressedSize;
+    if (payloadEnd > data.length) throw new Error('Không đọc được file Excel.');
+    payloads.push({ method, compressed: data.subarray(payloadStart, payloadEnd) });
     pos += 46 + nameLen + extraLen + commentLen;
+  }
+  return payloads;
+}
+
+async function inflatedByteLength(payload: Uint8Array, room: number): Promise<number> {
+  if (typeof DecompressionStream !== 'function') throw new Error('Không đọc được file Excel.');
+  const stream = new DecompressionStream('deflate-raw');
+  const writer = stream.writable.getWriter();
+  const reader = stream.readable.getReader();
+  const writing = writer.write(payload).then(() => writer.close()).catch(() => undefined);
+  let total = 0;
+  let tooBig = false;
+  try {
+    while (true) {
+      const step = await reader.read();
+      if (step.done) break;
+      total += step.value.byteLength;
+      if (total > room) {
+        tooBig = true;
+        break;
+      }
+    }
+  } catch {
+    if (!tooBig) throw new Error('Không đọc được file Excel.');
+  } finally {
+    await reader.cancel().catch(() => undefined);
+    await writing;
+  }
+  if (tooBig) throw new Error(ZIP_TOO_BIG);
+  return total;
+}
+
+/** Giải nén từng thành phần và dừng khi tổng dung lượng thật vượt mức cho phép. */
+async function assertZipWithinLimit(data: Uint8Array): Promise<void> {
+  const payloads = listZipPayloads(data);
+  let total = 0;
+  for (const entry of payloads) {
+    const room = MAX_UNCOMPRESSED_BYTES - total;
+    if (entry.method === 0) {
+      if (entry.compressed.byteLength > room) throw new Error(ZIP_TOO_BIG);
+      total += entry.compressed.byteLength;
+      continue;
+    }
+    if (entry.method !== 8) throw new Error('Không đọc được file Excel.');
+    total += await inflatedByteLength(entry.compressed, room);
   }
 }
 
@@ -396,7 +468,7 @@ function restorePrototype(obj: object, snap: Map<string, PropertyDescriptor | un
 /** Đọc sheet đầu của một file .xlsx thành bảng chữ, giữ đúng cột kể cả ô trống ở giữa. */
 export async function readXlsxMatrix(data: ArrayBuffer | Uint8Array, options: XlsxReadOptions = {}): Promise<string[][]> {
   const bytes = asBytes(data);
-  assertZipWithinLimit(bytes);
+  await assertZipWithinLimit(bytes);
   const maxRows = options.maxRows ?? MAX_IMPORT_ROWS;
   const maxCols = options.maxCols ?? MAX_IMPORT_COLS;
   return withPrototypeGuard(async () => {
@@ -405,14 +477,12 @@ export async function readXlsxMatrix(data: ArrayBuffer | Uint8Array, options: Xl
     await workbook.xlsx.load(bytes as unknown as Parameters<Workbook['xlsx']['load']>[0]);
     const sheet = workbook.worksheets[0];
     if (!sheet) return [];
-    if (sheet.rowCount > maxRows || sheet.actualColumnCount > maxCols) {
-      throw new Error(`File Excel vượt quá ${maxRows} dòng hoặc ${maxCols} cột.`);
-    }
-    const width = sheet.actualColumnCount;
+    const width = Math.min(sheet.actualColumnCount, maxCols);
     if (!width) return [];
     const matrix: string[][] = [];
+    const tooBig = `File Excel vượt quá ${maxRows} dòng hoặc ${maxCols} cột.`;
     sheet.eachRow({ includeEmpty: false }, (row) => {
-      if (matrix.length >= maxRows) throw new Error(`File Excel vượt quá ${maxRows} dòng hoặc ${maxCols} cột.`);
+      if (matrix.length >= maxRows) throw new Error(tooBig);
       const cells: string[] = [];
       for (let column = 1; column <= width; column += 1) {
         const cell = row.getCell(column);

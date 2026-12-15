@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { deflateRawSync } from 'node:zlib';
 import { buildXlsxWorkbook, readXlsxMatrix, withPrototypeGuard, xlsxBytes, xlsxFilename } from './xlsxExport';
 
 assert.equal(xlsxFilename('danh-ba.csv'), 'danh-ba.xlsx');
@@ -147,5 +148,94 @@ await withPrototypeGuard(async () => {
 });
 assert.equal(({} as { direction?: string }).direction, undefined);
 assert.equal(Object.prototype.toString, originalToString);
+
+function storedZip(count: number): Uint8Array {
+  const locals: Uint8Array[] = [];
+  const centrals: Uint8Array[] = [];
+  let offset = 0;
+  for (let index = 0; index < count; index += 1) {
+    const name = new TextEncoder().encode(`p${index}.xml`);
+    const local = new Uint8Array(30 + name.length);
+    const localView = new DataView(local.buffer);
+    localView.setUint32(0, 0x04034b50, true);
+    localView.setUint16(26, name.length, true);
+    local.set(name, 30);
+    locals.push(local);
+    const central = new Uint8Array(46 + name.length);
+    const centralView = new DataView(central.buffer);
+    centralView.setUint32(0, 0x02014b50, true);
+    centralView.setUint16(28, name.length, true);
+    centralView.setUint32(42, offset, true);
+    central.set(name, 46);
+    centrals.push(central);
+    offset += local.length;
+  }
+  const directorySize = centrals.reduce((sum, part) => sum + part.length, 0);
+  const end = new Uint8Array(22);
+  const endView = new DataView(end.buffer);
+  endView.setUint32(0, 0x06054b50, true);
+  endView.setUint16(8, count, true);
+  endView.setUint16(10, count, true);
+  endView.setUint32(12, directorySize, true);
+  endView.setUint32(16, offset, true);
+  const out = new Uint8Array(offset + directorySize + end.length);
+  let cursor = 0;
+  for (const part of [...locals, ...centrals, end]) {
+    out.set(part, cursor);
+    cursor += part.length;
+  }
+  return out;
+}
+
+try {
+  await readXlsxMatrix(storedZip(41));
+} catch (error) {
+  assert.ok(error instanceof Error);
+  assert.doesNotMatch(error.message, /quá nhiều thành phần/);
+}
+
+const expanded = Buffer.alloc(13 * 1024 * 1024);
+const packed = deflateRawSync(expanded);
+const name = new TextEncoder().encode('xl/worksheets/sheet1.xml');
+const local = new Uint8Array(30 + name.length + packed.length);
+const localView = new DataView(local.buffer);
+localView.setUint32(0, 0x04034b50, true);
+localView.setUint16(8, 8, true);
+localView.setUint32(18, packed.length, true);
+localView.setUint32(22, 100, true);
+localView.setUint16(26, name.length, true);
+local.set(name, 30);
+local.set(packed, 30 + name.length);
+const central = new Uint8Array(46 + name.length);
+const centralView = new DataView(central.buffer);
+centralView.setUint32(0, 0x02014b50, true);
+centralView.setUint16(10, 8, true);
+centralView.setUint32(20, packed.length, true);
+centralView.setUint32(24, 100, true);
+centralView.setUint16(28, name.length, true);
+central.set(name, 46);
+const tail = new Uint8Array(22);
+const tailView = new DataView(tail.buffer);
+tailView.setUint32(0, 0x06054b50, true);
+tailView.setUint16(8, 1, true);
+tailView.setUint16(10, 1, true);
+tailView.setUint32(12, central.length, true);
+tailView.setUint32(16, local.length, true);
+const bombZip = new Uint8Array(local.length + central.length + tail.length);
+bombZip.set(local, 0);
+bombZip.set(central, local.length);
+bombZip.set(tail, local.length + central.length);
+await assert.rejects(() => readXlsxMatrix(bombZip), /quá lớn/);
+
+const wide = new Workbook();
+const wideSheet = wide.addWorksheet('Rong');
+wideSheet.getCell(1, 1).value = 'Mã';
+wideSheet.getCell(1, 2).value = 'Tên';
+wideSheet.getCell(2, 1).value = 'KH-01';
+wideSheet.getCell(2, 2).value = 'Công ty';
+wideSheet.getCell(2, 70).value = 'ghi chú lệch';
+const wideBytes = await wide.xlsx.writeBuffer();
+const wideMatrix = await readXlsxMatrix(wideBytes as never, { maxCols: 64 });
+assert.deepEqual(wideMatrix[1], ['KH-01', 'Công ty']);
 
 console.log('xlsxExport: OK');

@@ -6,7 +6,7 @@ import { viLabel } from '../../lib/viLabels';
 import { buildApprovalRequest } from '../../utils/approvals';
 import { useDraftAutosave } from '../../hooks/useDraftAutosave';
 import { DraftRestoreNotice } from '../common/DraftRestoreNotice';
-import { downloadXlsx } from '../../utils/xlsxExport';
+import { downloadXlsx, xlsxFailureMessage } from '../../utils/xlsxExport';
 import {
   canApproveEcn,
   canApproveNcr,
@@ -271,7 +271,7 @@ export const QualityWorkflowPanel: React.FC<QualityWorkflowPanelProps> = ({
     void downloadXlsx(`${code}.xlsx`, [
       ['Mã', 'Sản phẩm', 'Nội dung', 'Trạng thái'],
       [code, record.productCode, record.description, 'Nháp']
-    ], { sheetName: code }).catch(() => onShowToast('Không tạo được file Excel.', 'error'));
+    ], { sheetName: code }).catch((error: unknown) => onShowToast(xlsxFailureMessage(error), 'error'));
     draft.clearSavedDraft();
     setTitle('');
     setProductCode('');
@@ -344,7 +344,7 @@ export const QualityWorkflowPanel: React.FC<QualityWorkflowPanelProps> = ({
           withFields.description,
           'Mở'
         ]
-      ], { sheetName: code }).catch(() => onShowToast('Không tạo được file Excel.', 'error'));
+      ], { sheetName: code }).catch((error: unknown) => onShowToast(xlsxFailureMessage(error), 'error'));
       if (pending.length > 0) {
         try {
           const uploaded = await uploadNcrFiles(withFields.id, pending);
@@ -402,7 +402,7 @@ export const QualityWorkflowPanel: React.FC<QualityWorkflowPanelProps> = ({
     void downloadXlsx(`${code}.xlsx`, [
       ['Công đoạn', 'Mã quét', 'Quyết định', 'Trạng thái'],
       [record.stepName, record.serialOrCode, viLabel(decision), 'Chờ xác nhận']
-    ], { sheetName: code }).catch(() => onShowToast('Không tạo được file Excel.', 'error'));
+    ], { sheetName: code }).catch((error: unknown) => onShowToast(xlsxFailureMessage(error), 'error'));
     draft.clearSavedDraft();
     setSerial('');
     setNote('');

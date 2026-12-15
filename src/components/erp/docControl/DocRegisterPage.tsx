@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { subscribeErpCollection } from '../../../lib/firebase';
 import { useERP } from '../../../context/ERPContext';
 import { viLabel } from '../../../lib/viLabels';
-import { downloadXlsx } from '../../../utils/xlsxExport';
+import { downloadXlsx, xlsxFailureMessage } from '../../../utils/xlsxExport';
 import { stripVietnameseDiacritics } from '../../../utils/vietnamese';
 import {
   formatViDate,
@@ -150,7 +150,7 @@ export function DocRegisterPage({
           formatViDate(row.nextReviewAt),
         ];
       }),
-    ], { sheetName: 'Tài liệu' }).catch(() => onShowToast?.('Không tạo được file Excel.', 'error'));
+    ], { sheetName: 'Tài liệu' }).catch((error: unknown) => onShowToast?.(xlsxFailureMessage(error), 'error'));
   };
 
   return (

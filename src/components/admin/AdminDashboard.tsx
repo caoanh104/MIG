@@ -13,7 +13,7 @@ import {
   PERSONNEL_STRUCTURE,
   CORE_PLATFORMS
 } from '../../data/migData';
-import { downloadXlsx } from '../../utils/xlsxExport';
+import { downloadXlsx, xlsxFailureMessage } from '../../utils/xlsxExport';
 import { buildExportRows, sectionsFromDomTables, type ExportSection } from '../../utils/subsystemExport';
 import { DemoDataBanner } from '../common/DemoDataBanner';
 import { ConfirmDialog } from '../common/ConfirmDialog';
@@ -354,7 +354,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       { sheetName: `Phân hệ ${currentMeta.number}` }
     )
       .then(() => handleToast(`Đã tải file Excel dữ liệu phân hệ ${currentMeta.number}.`, 'success'))
-      .catch(() => handleToast('Không tạo được file Excel.', 'error'));
+      .catch((error: unknown) => handleToast(xlsxFailureMessage(error), 'error'));
   };
 
   return (
@@ -1247,7 +1247,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         ...Object.entries(prod.specs || {}).map(([key, value]) => [prod.code, prod.name, key, String(value)])
                       ], { sheetName: prod.code })
                         .then(() => handleToast(`Đã tải cây BOM của ${prod.code}.`, 'success'))
-                        .catch(() => handleToast('Không tạo được file Excel.', 'error'));
+                        .catch((error: unknown) => handleToast(xlsxFailureMessage(error), 'error'));
                     }}
                     className="text-blue-600 hover:underline font-semibold"
                   >
@@ -1713,7 +1713,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   ...CORE_PLATFORMS.map((item) => [item.name, item.certNumber])
                 ], { sheetName: 'Hồ sơ thầu' })
                   .then(() => handleToast('Đã tải hồ sơ thầu dạng Excel.', 'success'))
-                  .catch(() => handleToast('Không tạo được file Excel.', 'error'));
+                  .catch((error: unknown) => handleToast(xlsxFailureMessage(error), 'error'));
               }}
               className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors"
             >
