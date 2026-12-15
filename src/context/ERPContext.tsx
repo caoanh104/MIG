@@ -185,6 +185,7 @@ interface ERPContextValue {
     invoice: { invoiceNumber?: string; invoiceDate?: string }
   ) => Promise<void>;
   addExpense: (expense: ERPExpense) => Promise<void>;
+  upsertFinanceEntry: (entry: { id: string } & Record<string, unknown>) => Promise<void>;
   upsertTask: (task: ERPTask) => Promise<void>;
   upsertEmployee: (employee: ERPEmployee) => Promise<void>;
   upsertAsset: (asset: ERPAsset) => Promise<void>;
@@ -2017,6 +2018,18 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setExpenses((prev) => [next, ...prev.filter((e) => e.id !== next.id)]);
   };
 
+  const upsertFinanceEntry = async (entry: { id: string } & Record<string, unknown>) => {
+    const code = typeof entry.code === 'string' ? entry.code : '';
+    const entryCode = typeof entry.entryCode === 'string' && entry.entryCode ? entry.entryCode : code;
+    const payload = { ...entry, id: entry.id, code, entryCode, updatedAt: new Date().toISOString() };
+    await saveErpDocument('erp_finance_entries', payload);
+    setExpenses((prev) => {
+      const next = payload as unknown as ERPExpense;
+      const exists = prev.some((item) => item.id === next.id);
+      return exists ? prev.map((item) => (item.id === next.id ? { ...item, ...next } : item)) : [next, ...prev];
+    });
+  };
+
   const upsertTask = async (task: ERPTask) => {
     const payload = { ...task, name: task.title, budget: 0 };
     await saveErpDocument('erp_projects', payload);
@@ -2659,6 +2672,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         rejectPaymentByAccounting,
         savePaymentInvoice,
         addExpense,
+        upsertFinanceEntry,
         upsertTask,
         upsertEmployee,
         upsertAsset,
