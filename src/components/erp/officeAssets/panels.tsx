@@ -19,6 +19,7 @@ import {
   buildOfficeAsset,
   canCloseDisposal,
   canMarkPurchased,
+  applyGot,
   canReceiveGoods,
   closeStockLines,
   completePlan,
@@ -26,6 +27,7 @@ import {
   dueBuckets,
   dueLabel,
   duplicateCode,
+  formatGot,
   expandReceipt,
   formatViDate,
   isOfficeAsset,
@@ -42,6 +44,8 @@ import {
   planIssue,
   purchaseIssue,
   purchaseTotal,
+  receiptDone,
+  remainingQty,
   repairCloseIssue,
   repairIssue,
   seedStockLines,
@@ -477,11 +481,14 @@ function Purchase(props: PanelProps) {
     if (!props.uid || !doc.id) { props.onShowToast('Cần đăng nhập lại.', 'error'); return; }
     setBusy(true);
     const stored = docs.find((item) => item.id === doc.id);
+    const draftCopy = (source: OfficeDoc): OfficeDoc => {
+      const next = { ...source, status: 'DRAFT', approvalId: '' };
+      delete next.approvalState;
+      return next;
+    };
     try {
-      if (stored?.status === 'SUBMITTED') {
-        await props.saveDoc({ ...stored, status: 'DRAFT', approvalId: '' });
-      }
-      await props.saveDoc({ ...doc, status: 'DRAFT', approvalId: '' });
+      if (stored?.status === 'SUBMITTED') await props.saveDoc(draftCopy(stored));
+      await props.saveDoc(draftCopy(doc));
       if (!approval) {
         props.onShowToast(message, 'success');
         props.audit('LUU_DE_XUAT_MUA', doc.id, doc.title, doc.reason || '', doc.entity);
@@ -501,27 +508,22 @@ function Purchase(props: PanelProps) {
   };
 
   const receive = async (doc: OfficeDoc) => {
-    const fresh = (doc.items || []).map((item) => ({ ...item, received: undefined }));
-    const full = expandReceipt(doc.id, fresh, fresh.map((item) => ({ itemId: item.id, qty: item.qty })));
-    if (!full.ok) { props.onShowToast(full.message, 'error'); return; }
-    const present = new Set(props.assets.filter((asset) => asset.purchaseRequestId === doc.id).map((asset) => asset.id));
-    const missing = full.rows.filter((row) => !present.has(row.assetId));
-    const selected = [];
-    for (const item of fresh) {
-      let left = take[item.id] ?? missing.filter((row) => row.itemId === item.id).reduce((sum, row) => sum + row.units, 0);
-      for (const row of missing.filter((row) => row.itemId === item.id)) {
-        if (left <= 0) break;
-        if (row.units > left) { props.onShowToast('Lô lớn phải nhận trọn số lượng của dòng.', 'error'); return; }
-        selected.push(row);
-        left -= row.units;
-      }
-    }
-    if (!selected.length) { props.onShowToast('Không còn số lượng để nhận.', 'error'); return; }
+    const source = (doc.items || []).map((item) => {
+      const copy = { ...item };
+      delete copy.received;
+      return copy;
+    });
+    const progressed = applyGot(source, doc.got);
+    const requested = progressed
+      .map((item) => ({ itemId: item.id, qty: take[item.id] ?? remainingQty(item) }))
+      .filter((line) => line.qty > 0);
+    const expanded = expandReceipt(doc.id, progressed, requested);
+    if (!expanded.ok) { props.onShowToast(expanded.message, 'error'); return; }
     setBusy(true);
     try {
-      const codes = await allocateOfficeCodes(doc.entity, selected.length);
+      const codes = await allocateOfficeCodes(doc.entity, expanded.rows.length);
       const now = new Date().toISOString();
-      const cards = selected.map((row, index) => buildOfficeAsset({
+      const cards = expanded.rows.map((row, index) => buildOfficeAsset({
         id: row.assetId,
         assetCode: codes[index],
         name: row.name,
@@ -543,11 +545,12 @@ function Purchase(props: PanelProps) {
         quantityNote: row.quantityNote,
         nowIso: now,
       }));
-      const have = new Set([...present, ...selected.map((row) => row.assetId)]);
-      const done = full.rows.every((row) => have.has(row.assetId));
-      const got = full.rows.filter((row) => have.has(row.assetId)).reduce((sum, row) => sum + row.units, 0);
+      const done = receiptDone(expanded.items);
+      const got = expanded.items.reduce((sum, item) => sum + Math.max(0, Math.floor(item.received || 0)), 0);
       await commitReceipt({
         ...doc,
+        items: source,
+        got: formatGot(expanded.items),
         supplier,
         status: done ? 'RECEIVED' : 'PURCHASED',
         result: done ? `Đã nhận đủ ${got} chiếc.` : `Đã nhận ${got} chiếc. Phần còn lại vẫn nhận được.`,
@@ -622,14 +625,17 @@ function Purchase(props: PanelProps) {
         if (!doc) return null;
         return (
           <div className="space-y-2 rounded-xl border border-emerald-200 bg-emerald-50 p-4">
-            <p className="text-xs font-bold text-emerald-900">Nhận hàng · {doc.title}. Mỗi chiếc thành một thẻ; lô trên 20 chiếc gom một thẻ.</p>
-            {(doc.items || []).map((item) => (
-              <label key={item.id} className="flex items-center gap-2 text-xs">
-                <span className="w-48">{item.name}</span>
-                <input className={`${input} w-24`} type="number" min={0} max={item.qty} value={take[item.id] ?? item.qty} onChange={(event) => setTake({ ...take, [item.id]: Math.floor(Number(event.target.value)) })} />
-                <span>/ còn {Math.max(0, item.qty - (item.received || 0))}</span>
-              </label>
-            ))}
+            <p className="text-xs font-bold text-emerald-900">Nhận hàng · {doc.title}. Mỗi chiếc thành một thẻ; lô trên 20 chiếc gom một thẻ. Lô lớn được ghi theo từng phần.</p>
+            {applyGot(doc.items || [], doc.got).map((item) => {
+              const left = remainingQty(item);
+              return (
+                <label key={item.id} className="flex items-center gap-2 text-xs">
+                  <span className="w-48">{item.name}</span>
+                  <input className={`${input} w-24`} type="number" min={0} max={left} value={take[item.id] ?? left} onChange={(event) => setTake({ ...take, [item.id]: Math.floor(Number(event.target.value)) })} />
+                  <span>/ còn {left}</span>
+                </label>
+              );
+            })}
             <div className="grid grid-cols-1 gap-2 md:grid-cols-4">
               <input className={input} placeholder="Nhà cung cấp" value={supplier} onChange={(event) => setSupplier(event.target.value)} />
               <input className={input} placeholder="Vị trí" value={location} onChange={(event) => setLocation(event.target.value)} />

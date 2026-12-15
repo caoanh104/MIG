@@ -1201,6 +1201,8 @@ export interface ERPApprovalRequest {
   moduleCode?: string;
   /** PURCHASE hoặc DISPOSAL khi tờ trình thuộc vòng đời tài sản văn phòng. */
   officeKind?: string;
+  /** UID người vừa chốt tờ trình. Hồ sơ văn phòng chỉ nhận kết quả từ đúng người này. */
+  decidedByUid?: string;
   /** Người được duyệt phiên bản tài liệu. Chỉ phiếu kiểm soát tài liệu. */
   approverUids?: string[];
   kind?: SalesApprovalKind;

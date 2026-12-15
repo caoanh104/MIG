@@ -14,7 +14,9 @@ import {
   closeStockLines,
   codesFromSerial,
   mergeStockLines,
+  officeCodeSpan,
   officeSerial,
+  receiptChunks,
   codeFromScan,
   compactOfficeDoc,
   completePlan,
@@ -22,7 +24,10 @@ import {
   dueLabel,
   dueState,
   duplicateCode,
+  applyGot,
+  approvalSummary,
   expandReceipt,
+  formatGot,
   isOfficeAsset,
   isOfficeAssetManager,
   movementFrom,
@@ -74,6 +79,18 @@ assert.deepEqual(officeQueryMode(actor(), ''), { kind: 'none' });
 assert.equal(nextOfficeCode('MIG', ['MIG-VP-0002', 'MSG-VP-0099', 'MIG-VP-0010']), 'MIG-VP-0011');
 assert.equal(nextOfficeCode('MSG', []), 'MSG-VP-0001');
 assert.equal(officeSerial('MIG-VP-0012', 'MIG'), 12);
+assert.equal(officeSerial('MIG-VP-TEST', 'MIG'), 0);
+assert.ok('MIG-VP-TEST' > officeCodeSpan('MIG').end);
+const many = [1, 2, 3, 4].map((n) => ({ id: `l${n}`, name: 'Ghế', group: 'Nội thất' as const, qty: 20, estimate: 20 }));
+const batch = expandReceipt('oap-big', many, many.map((item) => ({ itemId: item.id, qty: 20 })));
+assert.equal(batch.ok, true);
+if (batch.ok) {
+  assert.equal(batch.rows.length, 80);
+  assert.equal(receiptChunks(batch.rows, 40).length, 2);
+}
+const oneLine = expandReceipt('oap-big', many, [{ itemId: 'l1', qty: 5 }]);
+assert.equal(oneLine.ok, true);
+if (oneLine.ok) assert.equal(oneLine.rows.length, 5);
 assert.deepEqual(codesFromSerial('MIG', 13, 2), ['MIG-VP-0013', 'MIG-VP-0014']);
 assert.equal(duplicateCode('mig-vp-0001', [{ id: 'a', assetCode: 'MIG-VP-0001' }], 'b'), true);
 assert.equal(duplicateCode('MIG-VP-0001', [{ id: 'a', assetCode: 'MIG-VP-0001' }], 'a'), false);
@@ -125,6 +142,17 @@ assert.equal(purchaseIssue({ title: '', reason: 'Cần thêm chỗ ngồi', depa
 assert.equal(purchaseIssue({ title: 'Mua ghế', reason: 'ngắn', departmentCode: 'PHONG_KINH_DOANH', items }), 'Cần lý do đề xuất.');
 assert.equal(purchaseIssue({ title: 'Mua ghế', reason: 'Phòng thử thiếu chỗ ngồi', departmentCode: 'PHONG_KINH_DOANH', items }), '');
 assert.equal(purchaseTotal(items), 2300000);
+assert.equal(formatGot(applyGot(items, 'i1:1')), 'i1:1');
+const longReason = 'Phòng thử thiếu chỗ ngồi. '.repeat(40);
+const brief = approvalSummary({
+  ...plan('sum', '2026-12-01'),
+  kind: 'PURCHASE',
+  title: 'Mua ghế',
+  reason: longReason,
+  items,
+  departmentName: 'Phòng thử',
+});
+assert.ok(brief.length > 300 && brief.length <= 2000);
 
 const oneByOne = expandReceipt('oap-1', items, [{ itemId: 'i1', qty: 1 }]);
 assert.equal(oneByOne.ok, true);

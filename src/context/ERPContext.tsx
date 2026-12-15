@@ -2261,6 +2261,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       decisionComment: comment || target.decisionComment,
       approvedBy: currentUser?.fullName || 'Ban Giám Đốc MIG',
       approvedAt: new Date().toLocaleString('vi-VN'),
+      decidedByUid: auth.currentUser?.uid || '',
       updatedAt: new Date().toISOString()
     };
     await upsertApproval(updated);
@@ -2400,15 +2401,10 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     if (target.sourceType === 'erp_asset_office' && sourceId) {
       try {
-        const sourceSnap = await getDoc(doc(db, 'erp_asset_office', sanitizeDocId(sourceId)));
-        if (sourceSnap.exists()) {
-          const data = sourceSnap.data() as { id?: string };
-          await saveErpDocument('erp_asset_office', {
-            ...data,
-            id: sanitizeDocId(sourceId),
-            approvalState: approved ? 'APPROVED' : 'REJECTED',
-          });
-        }
+        await updateErpDocumentFields('erp_asset_office', sourceId, {
+          approvalState: approved ? 'APPROVED' : 'REJECTED',
+          updatedAt: new Date().toISOString(),
+        });
       } catch (error) {
         console.warn('Không ghi được kết quả duyệt lên hồ sơ tài sản:', error);
       }

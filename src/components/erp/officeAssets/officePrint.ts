@@ -101,8 +101,10 @@ export function downloadMovementWord(asset: ERPAsset, record?: AssetAssignmentRe
     const link = document.createElement('a');
     link.href = url;
     link.download = `Bien_ban_${chosen.movementKind}_${asset.assetCode}.doc`;
+    document.body.appendChild(link);
     link.click();
-    URL.revokeObjectURL(url);
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1500);
     return;
   }
   exportAssetHandoverToWord(asset, chosen);

@@ -13,7 +13,7 @@ export const OFFICE_GROUPS = [
 ] as const;
 
 export type OfficeAssetGroup = (typeof OFFICE_GROUPS)[number];
-export type OfficeKind = 'PURCHASE' | 'USAGE' | 'PLAN' | 'REPAIR' | 'STOCKTAKE' | 'DISPOSAL';
+export type OfficeKind = 'PURCHASE' | 'USAGE' | 'PLAN' | 'REPAIR' | 'STOCKTAKE' | 'DISPOSAL' | 'COUNTER';
 export type OfficeEntity = 'MIG' | 'MVN' | 'MSG';
 export type MovementKind = 'CAP_PHAT' | 'THU_HOI' | 'DIEU_CHUYEN';
 export type StockResult = 'DU' | 'THUA' | 'THIEU' | 'HONG' | 'CHUA';
@@ -86,6 +86,8 @@ export interface OfficeDoc {
   approvalId?: string;
   /** Kết quả Mục 19, để Hành chính thấy dù không mở được tờ trình của người khác. */
   approvalState?: 'APPROVED' | 'REJECTED';
+  /** Số đã nhận theo dòng, dạng id:số. Không nằm trong dòng hàng đã trình. */
+  got?: string;
   /** Số lần ghi của phiên kiểm kê, để không ghi đè lẫn nhau. */
   rev?: number;
   createdAt: string;
@@ -110,7 +112,7 @@ export interface ReceiptRow {
 
 const OPTIONAL_STRINGS: (keyof OfficeDoc)[] = [
   'assetId', 'assetCode', 'note', 'reason', 'supplier', 'result', 'photo',
-  'cycleUnit', 'nextDue', 'lastDone', 'startAt', 'endAt', 'approvalId', 'approvalState',
+  'cycleUnit', 'nextDue', 'lastDone', 'startAt', 'endAt', 'approvalId', 'approvalState', 'got',
 ];
 
 export function isOfficeGroup(value: string): value is OfficeAssetGroup {
@@ -391,8 +393,45 @@ export function expandReceipt(
     }
     item.received = start + qty;
   }
-  if (rows.length > 60) return { ok: false, message: 'Một lần nhận tối đa 60 thẻ. Hãy giảm số lượng.' };
   return { ok: true, items: nextItems, rows };
+}
+
+/** Số đã nhận, không sửa dòng hàng đã trình. */
+export function parseGot(got: string | undefined): Record<string, number> {
+  const out: Record<string, number> = {};
+  if (!got) return out;
+  for (const part of got.split(',')) {
+    const cut = part.indexOf(':');
+    if (cut <= 0) continue;
+    const qty = Number(part.slice(cut + 1));
+    if (Number.isInteger(qty) && qty > 0) out[part.slice(0, cut)] = qty;
+  }
+  return out;
+}
+
+export function formatGot(items: readonly PurchaseItem[]): string {
+  return items
+    .filter((item) => (item.received || 0) > 0)
+    .map((item) => `${item.id}:${Math.floor(item.received || 0)}`)
+    .join(',');
+}
+
+export function applyGot(items: readonly PurchaseItem[], got: string | undefined): PurchaseItem[] {
+  const map = parseGot(got);
+  return items.map((item) => ({ ...item, received: map[item.id] || 0 }));
+}
+
+/** Chia lô ghi để mỗi batch Firestore còn chỗ cho hồ sơ đề xuất. */
+export function receiptChunks<T>(rows: readonly T[], size = 400): T[][] {
+  const out: T[][] = [];
+  const step = Math.max(1, Math.floor(size));
+  for (let index = 0; index < rows.length; index += step) out.push(rows.slice(index, index + step));
+  return out;
+}
+
+/** Khoảng mã số, bỏ mã chữ như MIG-VP-TEST vì chữ đứng sau chữ số. */
+export function officeCodeSpan(entity: OfficeEntity): { start: string; end: string } {
+  return { start: `${entity}-VP-0000`, end: `${entity}-VP-9999` };
 }
 
 export function buildOfficeAsset(input: {
@@ -780,12 +819,12 @@ export function officeStatusLabel(doc: OfficeDoc, approvalStatus?: string): stri
 export function approvalSummary(doc: OfficeDoc): string {
   if (doc.kind === 'PURCHASE') {
     const lines = (doc.items || []).map((item) => `${item.qty} ${item.name.trim()} (${Math.round(item.estimate).toLocaleString('vi-VN')} đ)`).join('; ');
-    return `${doc.title.trim()}. ${lines}. Lý do: ${(doc.reason || '').trim()}. Phòng: ${doc.departmentName}.`.slice(0, 300);
+    return `${doc.title.trim()}. ${lines}. Lý do: ${(doc.reason || '').trim()}. Phòng: ${doc.departmentName}.`.slice(0, 2000);
   }
   if (doc.kind === 'DISPOSAL') {
-    return `Thanh lý ${doc.assetCode || ''} ${doc.title.trim()}. Lý do: ${(doc.reason || '').trim()}. Giá trị dự kiến: ${Math.round(doc.estimate || 0).toLocaleString('vi-VN')} đ.`.slice(0, 300);
+    return `Thanh lý ${doc.assetCode || ''} ${doc.title.trim()}. Lý do: ${(doc.reason || '').trim()}. Giá trị dự kiến: ${Math.round(doc.estimate || 0).toLocaleString('vi-VN')} đ.`.slice(0, 2000);
   }
-  return doc.title.trim().slice(0, 300);
+  return doc.title.trim().slice(0, 2000);
 }
 
 export function officeSaveError(error: unknown): string {
