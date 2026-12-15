@@ -314,11 +314,14 @@ export function isYearMonth(value: string): boolean {
   return month >= 1 && month <= 12;
 }
 
-/** Ngày lịch Excel theo đúng ngày đã nhập, không lệch múi giờ. */
+/**
+ * Ngày lịch Excel. ExcelJS ghi `getTime()` (UTC), nên nửa đêm theo giờ địa phương
+ * ở Việt Nam thành ngày hôm trước. UTC midnight giữ đúng ngày đã nhập.
+ */
 export function excelDate(ymd: string): Date | null {
   if (!isYmd(ymd)) return null;
   const [year, month, day] = ymd.split('-').map(Number);
-  return new Date(year, month - 1, day);
+  return new Date(Date.UTC(year, month - 1, day));
 }
 
 export function formatVnDate(ymd: string): string {

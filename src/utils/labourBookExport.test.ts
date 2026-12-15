@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import type { ERPEmployee } from '../types/erp';
 import { getCompanyProfile } from '../config/company';
-import { EXPIRY_EXPORT_COLUMNS, assessContract, blankHr, labourBookColumnTitles, summarizeAssessments } from './labourBook';
+import { EXPIRY_EXPORT_COLUMNS, LABOUR_COLUMNS, assessContract, blankHr, labourBookColumnTitles, summarizeAssessments } from './labourBook';
 import { LABOUR_DATA_START_ROW, buildExpiryWorkbook, buildLabourBookWorkbook, workbookToBuffer } from './labourBookExport';
 
 const employee: ERPEmployee = {
@@ -20,7 +20,11 @@ const employee: ERPEmployee = {
   updatedAt: '2026-12-01T00:00:00.000Z'
 };
 
-const book = await buildLabourBookWorkbook([{ employee, priv: null, hr: blankHr(employee, 'hr') }]);
+const book = await buildLabourBookWorkbook([{
+  employee,
+  priv: null,
+  hr: { ...blankHr(employee, 'hr'), contract1: { type: '', no: '', signDate: '2024-01-15', expiryDate: '' } }
+}]);
 const buffer = await workbookToBuffer(book);
 const ExcelJS = await import('exceljs');
 const Factory = ExcelJS.Workbook || ExcelJS.default.Workbook;
@@ -39,6 +43,12 @@ titles.forEach((title, index) => {
 assert.equal(sheet.getRow(5).getCell(1).value, 'STT');
 assert.equal(sheet.getRow(LABOUR_DATA_START_ROW).getCell(1).value, 1);
 assert.equal(sheet.getRow(LABOUR_DATA_START_ROW).getCell(2).value, 'Nguyễn Văn An');
+const signColumn = LABOUR_COLUMNS.findIndex((column) => column.key === 'contract1Sign') + 1;
+const signCell = sheet.getRow(LABOUR_DATA_START_ROW).getCell(signColumn).value;
+assert.ok(signCell instanceof Date);
+assert.equal(signCell.getUTCFullYear(), 2024);
+assert.equal(signCell.getUTCMonth(), 0);
+assert.equal(signCell.getUTCDate(), 15);
 
 const repeated = await buildLabourBookWorkbook([{
   employee,

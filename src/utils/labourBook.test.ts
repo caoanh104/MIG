@@ -19,6 +19,7 @@ import {
   isRecentSelfEdit,
   isYmd,
   addMonths,
+  excelDate,
   labourBookCells,
   labourBookOccurrenceCount,
   labourDepartments,
@@ -50,6 +51,12 @@ assert.equal(labourBookColumnTitles()[column('contract3Type')], 'Loại HĐLĐ')
 assert.ok(new Set(labourBookColumnTitles()).size < 47);
 assert.equal(LABOUR_COLUMNS.some((column) => column.key === 'email' || column.key === 'permanentAddress'), false);
 assert.equal(LABOUR_COLUMNS.find((column) => column.key === 'serviceNo')?.group, 'Hợp đồng dịch vụ');
+const excelDay = excelDate('2024-01-15');
+assert.ok(excelDay);
+assert.equal(excelDay.getUTCFullYear(), 2024);
+assert.equal(excelDay.getUTCMonth(), 0);
+assert.equal(excelDay.getUTCDate(), 15);
+assert.equal(excelDay.getUTCHours(), 0);
 assert.equal(addMonths('2024-01-15', 12), '2025-01-15');
 assert.equal(addMonths('2024-01-31', 1), '2024-02-29');
 assert.equal(addMonths('2025-01-31', 1), '2025-02-28');
