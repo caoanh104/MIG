@@ -30,6 +30,12 @@ export function isDeptHeadOf(user: DutyUser | null | undefined, departmentCode: 
   return user.role === 'DEPT_HEAD' && user.departmentCode === departmentCode;
 }
 
+/** Sửa hệ thống tài khoản: Kế toán trưởng, Ban Giám đốc, quản trị viên. */
+export function canEditChart(user: DutyUser | null | undefined): boolean {
+  if (!isAccountActive(user) || !user) return false;
+  return isExecutiveUser(user) || financeDutyOf(user) === 'KE_TOAN_TRUONG';
+}
+
 /**
  * Kế toán trưởng, Ban Giám đốc, quản trị viên, hoặc claim canConfirmAccountingCash
  * (đã cấp trước khi có financeDuty) được xác nhận tiền và duyệt phiếu chi.
