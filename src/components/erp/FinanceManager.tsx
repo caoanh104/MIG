@@ -748,10 +748,8 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
               canEdit={mayEditChart}
               actorName={currentUser?.fullName || ''}
               onShowToast={onShowToast}
-              onSave={async (entity, rows) => {
-                const id = chartDocId(entity);
-                const current = financeEntries.find((entry) => entry.id === id);
-                await upsertFinanceEntry(chartCataloguePayload(entity, rows, id), current?.updatedAt || '');
+              onSave={async (entity, rows, expectedUpdatedAt) => {
+                await upsertFinanceEntry(chartCataloguePayload(entity, rows, chartDocId(entity)), expectedUpdatedAt);
               }}
             />
           </Suspense>
