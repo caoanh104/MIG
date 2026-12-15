@@ -22,7 +22,7 @@ interface Props {
   uid: string;
   manager: boolean;
   people: ERPUserAccount[];
-  onSave: (doc: HrDoc, summary: string) => Promise<void>;
+  onSave: (doc: HrDoc | HrDoc[], summary: string) => Promise<void>;
   onSubmit: (doc: HrDoc) => Promise<void>;
   onHire: (candidate: HrDoc, form: { fullName: string; degree: ERPEmployee['degree']; position: string; department: string; phone: string; email: string }) => Promise<void>;
   onError: (message: string) => void;
@@ -262,13 +262,16 @@ function CandidateCard({
     setBusy(true);
     try {
       const names = people.filter((person) => picked.includes(person.id)).map((person) => person.fullName);
-      await onSave(makeHrDoc({
-        kind: 'INT', entity: candidate.entity, status: 'O', dept: candidate.dept, by: uid, viewers: picked,
-        title: `Phỏng vấn ${hrTitle(candidate)}`,
-        body: { ref: candidate.id, at: when, place, names, score: null, comment: '' }
-      }), `Đặt lịch phỏng vấn ${hrTitle(candidate)}`);
+      const interviewId = `int-${candidate.id}-${when}`.replace(/[^\w-]/g, '').slice(0, 100);
       const viewers = Array.from(new Set([...candidate.viewers, ...picked]));
-      await onSave(touchHrDoc(candidate, { viewers, body: { ...candidate.body } }), `Gán người phỏng vấn cho ${hrTitle(candidate)}`);
+      await onSave([
+        makeHrDoc({
+          id: interviewId, kind: 'INT', entity: candidate.entity, status: 'O', dept: candidate.dept, by: uid, viewers: picked,
+          title: `Phỏng vấn ${hrTitle(candidate)}`,
+          body: { ref: candidate.id, at: when, place, names, score: null, comment: '' }
+        }),
+        touchHrDoc(candidate, { viewers, body: { ...candidate.body } })
+      ], `Đặt lịch phỏng vấn ${hrTitle(candidate)}`);
       setPicked([]);
     } finally { setBusy(false); }
   };

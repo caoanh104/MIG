@@ -3,7 +3,7 @@ import { useERP } from '../../../context/ERPContext';
 import { buildApprovalRequest } from '../../../utils/approvals';
 import { recordEntityFor } from '../../../utils/dutyRoles';
 import { auth } from '../../../lib/firebase';
-import { saveHrDoc, subscribeHrOffice } from '../../../lib/hrOfficeApi';
+import { saveHrDoc, saveHrDocs, subscribeHrOffice } from '../../../lib/hrOfficeApi';
 import {
   applyAssignment,
   approvalIdFor,
@@ -38,7 +38,8 @@ const TABS = [
 
 export default function HrOfficePanel({ selectedEntity, onShowToast }: Props) {
   const { currentUser, userAccounts, employees, upsertEmployee, upsertApproval, recordAuditLog } = useERP();
-  const uid = currentUser?.id || '';
+  const profileId = currentUser?.id || '';
+  const uid = auth.currentUser?.uid || profileId;
   const [rows, setRows] = useState<HrDoc[]>([]);
   const [error, setError] = useState('');
   const [tab, setTab] = useState<(typeof TABS)[number]['id']>('recruit');
@@ -50,19 +51,22 @@ export default function HrOfficePanel({ selectedEntity, onShowToast }: Props) {
 
   useEffect(() => {
     setError('');
-    return subscribeHrOffice(currentUser, uid, setRows, setError, auth.currentUser?.uid || '');
+    return subscribeHrOffice(currentUser, uid, setRows, setError, uid);
   }, [currentUser, uid]);
 
-  const persist = async (doc: HrDoc, summary: string) => {
+  const persist = async (doc: HrDoc | HrDoc[], summary: string) => {
+    const items = Array.isArray(doc) ? doc : [doc];
     try {
-      await saveHrDoc(doc);
+      if (items.length > 1) await saveHrDocs(items);
+      else await saveHrDoc(items[0]);
+      const first = items[0];
       void recordAuditLog({
         moduleCode: HR_MODULE,
-        action: doc.kind,
-        targetId: doc.id,
-        targetCode: String(doc.body.code || doc.body.title || doc.id).slice(0, 60),
+        action: first.kind,
+        targetId: first.id,
+        targetCode: String(first.body.code || first.body.title || first.id).slice(0, 60),
         summary,
-        entity: doc.entity
+        entity: first.entity
       });
     } catch (err) {
       onShowToast(hrWriteError(err), 'error');

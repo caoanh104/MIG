@@ -89,12 +89,16 @@ export function KpiTab({ rows, entity, uid, dept, manager, head, people, onSave,
 
   const pullWeek = async (review: HrDoc) => {
     const year = String(review.body.periodKey || '').slice(0, 4);
-    const snaps = await Promise.all(Array.from({ length: 53 }, (_, index) => {
+    const snaps = await Promise.all(Array.from({ length: 53 }, async (_, index) => {
       const weekId = `${year}-W${String(index + 1).padStart(2, '0')}`;
-      return getDoc(doc(db, 'erp_work_plans', `wp-${uid}-${weekId}`));
+      try {
+        return await getDoc(doc(db, 'erp_work_plans', `wp-${uid}-${weekId}`));
+      } catch {
+        return null;
+      }
     }));
     const rates = snaps
-      .filter((snap) => snap.exists())
+      .filter((snap): snap is NonNullable<typeof snap> => !!snap && snap.exists())
       .map((snap) => snap.data() as { kind?: string; tasks?: Parameters<typeof weekRate>[0]['tasks'] })
       .filter((row) => row.kind === 'WEEK')
       .map((row) => weekRate({ tasks: row.tasks || [] }));
@@ -144,7 +148,12 @@ export function KpiTab({ rows, entity, uid, dept, manager, head, people, onSave,
             </div>
           ))}
           <div className="flex gap-2">
-            <button type="button" className={ghostBtn} onClick={() => setLines([...lines, { id: `c${lines.length + 1}`, name: '', weight: 0, target: '' }])}>Thêm tiêu chí</button>
+            <button type="button" className={ghostBtn} onClick={() => {
+              const used = new Set(lines.map((line) => line.id));
+              let n = lines.length + 1;
+              while (used.has(`c${n}`)) n += 1;
+              setLines([...lines, { id: `c${n}`, name: '', weight: 0, target: '' }]);
+            }}>Thêm tiêu chí</button>
             <button className={primaryBtn} disabled={busy} type="submit">Lưu bộ tiêu chí</button>
           </div>
         </form>
@@ -223,7 +232,7 @@ function ReviewCard({
     setMgr(marksOf(review.body.m));
     setGrade(String(review.body.g || ''));
     setNote(String(review.body.hn || ''));
-  }, [review.up, review.status, review.body]);
+  }, [review.id, review.up, review.status]);
   const selfScore = weightedScore(criteria, self.length ? self : marksOf(review.body.s));
   const mgrScore = weightedScore(criteria, mgr.length ? mgr : marksOf(review.body.m));
   const mine = review.owner === uid;

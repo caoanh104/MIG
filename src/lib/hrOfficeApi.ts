@@ -1,4 +1,4 @@
-import { collection, doc, getDoc, limit, onSnapshot, query, runTransaction, setDoc, where, type QueryConstraint } from 'firebase/firestore';
+import { collection, doc, getDoc, limit, onSnapshot, query, runTransaction, setDoc, where, writeBatch, type QueryConstraint } from 'firebase/firestore';
 import { db } from './firebase';
 import { HR_COLLECTION, hrQueries, salaryTextIssue, type HrActor, type HrDoc } from '../utils/hrOffice';
 
@@ -51,6 +51,13 @@ function rejectSalaryText(item: HrDoc): void {
 export async function readHrDoc(id: string): Promise<HrDoc | null> {
   const snap = await getDoc(doc(db, HR_COLLECTION, id));
   return snap.exists() ? (snap.data() as HrDoc) : null;
+}
+
+export async function saveHrDocs(items: HrDoc[]): Promise<void> {
+  items.forEach(rejectSalaryText);
+  const batch = writeBatch(db);
+  items.forEach((item) => batch.set(doc(db, HR_COLLECTION, item.id), item));
+  await batch.commit();
 }
 
 export async function saveHrDoc(item: HrDoc): Promise<void> {

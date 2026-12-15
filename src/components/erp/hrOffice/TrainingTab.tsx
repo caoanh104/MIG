@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import type { ERPUserAccount } from '../../../types/erp';
 import { hrStatusLabel, makeHrDoc, ONBOARD_ITEMS, touchHrDoc, type HrDoc, type HrEntity } from '../../../utils/hrOffice';
 import { Field, ghostBtn, inputCls, primaryBtn } from './ui';
@@ -14,6 +14,15 @@ interface Props {
 }
 
 export function TrainingTab({ rows, entity, uid, manager, people, onSave, onError }: Props) {
+  const rowsRef = useRef(rows);
+  rowsRef.current = rows;
+  const pendingRef = useRef<Record<string, Record<string, unknown>>>({});
+  const patchEnrollment = (row: HrDoc, fields: Record<string, unknown>, summary: string) => {
+    const current = rowsRef.current.find((item) => item.id === row.id) || row;
+    const body = { ...current.body, ...(pendingRef.current[row.id] || {}), ...fields };
+    pendingRef.current[row.id] = { ...(pendingRef.current[row.id] || {}), ...fields };
+    return onSave(touchHrDoc(current, { body }), summary);
+  };
   const plans = rows.filter((row) => row.kind === 'PLN');
   const courses = rows.filter((row) => row.kind === 'CRS');
   const enrollments = rows.filter((row) => row.kind === 'ENR');
@@ -144,9 +153,9 @@ export function TrainingTab({ rows, entity, uid, manager, people, onSave, onErro
                 <span className="min-w-32">{String(row.body.employeeName)}</span>
                 {manager ? (
                   <>
-                    <label className="flex items-center gap-1"><input type="checkbox" checked={Boolean(row.body.attended)} onChange={(event) => void onSave(touchHrDoc(row, { body: { ...row.body, attended: event.target.checked } }), 'Điểm danh')} /> Có mặt</label>
-                    <input className={inputCls} style={{ width: 80 }} placeholder="Điểm" defaultValue={String(row.body.score || '')} onBlur={(event) => void onSave(touchHrDoc(row, { body: { ...row.body, score: event.target.value } }), 'Điểm sau đào tạo')} />
-                    <input className={inputCls} style={{ flex: 1 }} placeholder="Đánh giá sau đào tạo" defaultValue={String(row.body.feedback || '')} onBlur={(event) => void onSave(touchHrDoc(row, { body: { ...row.body, feedback: event.target.value } }), 'Đánh giá sau đào tạo')} />
+                    <label className="flex items-center gap-1"><input type="checkbox" checked={Boolean(row.body.attended)} onChange={(event) => void patchEnrollment(row, { attended: event.target.checked }, 'Điểm danh')} /> Có mặt</label>
+                    <input className={inputCls} style={{ width: 80 }} placeholder="Điểm" defaultValue={String(row.body.score || '')} onBlur={(event) => void patchEnrollment(row, { score: event.target.value }, 'Điểm sau đào tạo')} />
+                    <input className={inputCls} style={{ flex: 1 }} placeholder="Đánh giá sau đào tạo" defaultValue={String(row.body.feedback || '')} onBlur={(event) => void patchEnrollment(row, { feedback: event.target.value }, 'Đánh giá sau đào tạo')} />
                   </>
                 ) : (
                   <span>{row.body.attended ? 'Có mặt' : 'Chưa điểm danh'} · {String(row.body.score || '')} · {String(row.body.feedback || '')}</span>
