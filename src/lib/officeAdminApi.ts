@@ -117,6 +117,14 @@ export async function saveOfficeBatch(rows: readonly OfficeDoc[]): Promise<void>
   await batch.commit();
 }
 
+/** Ghi hồ sơ và phiếu Mục 19 trong một lượt, để rules đọc được hồ sơ vừa tạo. */
+export async function saveOfficeWithApproval(rows: readonly OfficeDoc[], approval: { id: string }): Promise<void> {
+  const batch = writeBatch(db);
+  rows.forEach((row) => batch.set(doc(db, OFFICE_COLLECTION, row.id), row));
+  batch.set(doc(db, 'erp_approvals', approval.id), approval);
+  await batch.commit();
+}
+
 export async function deleteOfficeDocs(ids: readonly string[]): Promise<void> {
   const batch = writeBatch(db);
   ids.forEach((id) => batch.delete(doc(db, OFFICE_COLLECTION, id)));

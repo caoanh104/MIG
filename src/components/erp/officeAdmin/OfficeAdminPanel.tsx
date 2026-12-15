@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Bell, Building2, CalendarDays, Car, ClipboardList, DoorOpen, Plane, Plus } from 'lucide-react';
 import { useERP } from '../../../context/ERPContext';
 import { auth } from '../../../lib/firebase';
-import { deleteOfficeDocs, readTaskStatus, roomHoldsNear, saveOffice, saveOfficeBatch, subscribeOffice, vehicleSlotsNear } from '../../../lib/officeAdminApi';
+import { deleteOfficeDocs, readTaskStatus, roomHoldsNear, saveOffice, saveOfficeBatch, saveOfficeWithApproval, subscribeOffice, vehicleSlotsNear } from '../../../lib/officeAdminApi';
 import { openDirectRoom, sendText } from '../../../chat/chatStore';
 import { printHtmlDocument } from '../../../utils/printUtils';
 import { downloadXlsx, xlsxFailureMessage } from '../../../utils/xlsxExport';
@@ -340,8 +340,9 @@ const OfficeAdminPanel: React.FC<Props> = ({ selectedEntity, onShowToast }) => {
     const next: OfficeDoc = { ...draft, title: draft.title.trim() || `Xe ${vehicle?.plate || ''}`.trim(), status: 'PENDING', plate: vehicle?.plate || draft.plate, slotKey, slotIds, updatedAt: new Date().toISOString() };
     const approval = approvalFor(next, actor.departmentName, actor.name, prior?.status === 'REJECTED');
     next.approvalId = approval.id;
-    await upsertApproval(approval as unknown as Parameters<typeof upsertApproval>[0]);
+    if (prior) next.createdAt = prior.createdAt;
     if (prior?.status === 'PENDING') {
+      await upsertApproval(approval as unknown as Parameters<typeof upsertApproval>[0]);
       await saveOffice({ ...prior, approvalId: approval.id, updatedAt: next.updatedAt });
       await audit('TRINH_XE', next, `Gắn lại phiếu đăng ký xe ${next.title}`);
       setDraft(null);
@@ -353,7 +354,7 @@ const OfficeAdminPanel: React.FC<Props> = ({ selectedEntity, onShowToast }) => {
       startsAt: `${keys[index].slice(0, 4)}-${keys[index].slice(4, 6)}-${keys[index].slice(6, 8)}T${keys[index].slice(9, 11)}:00`,
       endsAt: next.endsAt, entity: next.entity, confidential: false, note: '',
     }));
-    await saveOfficeBatch([next, ...locks]);
+    await saveOfficeWithApproval([next, ...locks], approval);
     await audit('TRINH_XE', next, `Trình đăng ký xe ${next.title}`);
     setDraft(null);
     onShowToast('Đã gửi đăng ký xe. Phiếu nằm ở Mục 19 để phê duyệt.', 'success');
@@ -368,8 +369,8 @@ const OfficeAdminPanel: React.FC<Props> = ({ selectedEntity, onShowToast }) => {
     const next: OfficeDoc = { ...draft, title: names.join(', ') || draft.title || actor.name, status: 'PENDING', totalVnd: Math.max(0, Math.round(draft.totalVnd)), updatedAt: new Date().toISOString() };
     const approval = approvalFor(next, actor.departmentName, actor.name, prior?.status === 'REJECTED');
     next.approvalId = approval.id;
-    await upsertApproval(approval as unknown as Parameters<typeof upsertApproval>[0]);
-    await saveOffice(next);
+    if (prior) next.createdAt = prior.createdAt;
+    await saveOfficeWithApproval([next], approval);
     await audit('TRINH_CONG_TAC', next, `Trình giấy đi công tác ${next.destination}`);
     setDraft(null);
     onShowToast('Đã trình giấy đi công tác.', 'success');
@@ -383,15 +384,15 @@ const OfficeAdminPanel: React.FC<Props> = ({ selectedEntity, onShowToast }) => {
     const trip = docs.find((row) => row.id === draft.tripId);
     if (!trip || trip.status !== 'APPROVED') throw new Error('Chỉ quyết toán chuyến đã được duyệt.');
     if (trip.ownerUid !== uid && !trip.participantUids.includes(uid)) throw new Error('Chỉ người đi trong chuyến mới lập đề nghị.');
+    const claimId = claimDocId(draft.tripId);
+    const prior = docs.find((row) => row.id === claimId);
     const threshold = docs.find((row) => row.kind === 'THRESHOLD' && row.entity === draft.entity);
-    const limit = threshold ? claimLimitVnd(threshold.limitVnd) : CLAIM_LIMIT_DEFAULT;
+    const limit = prior ? prior.limitVnd : (threshold ? claimLimitVnd(threshold.limitVnd) : CLAIM_LIMIT_DEFAULT);
     const lines = draft.lines.filter((line) => line.label.trim()).slice(0, 8).map((line) => ({
       ...line,
       amountVnd: Math.max(0, Math.round(line.amountVnd)),
     }));
     const total = claimTotal(lines);
-    const claimId = claimDocId(draft.tripId);
-    const prior = docs.find((row) => row.id === claimId);
     const next: OfficeDoc = {
       ...draft,
       id: claimId,
@@ -409,8 +410,7 @@ const OfficeAdminPanel: React.FC<Props> = ({ selectedEntity, onShowToast }) => {
     };
     const approval = approvalFor(next, actor.departmentName, actor.name, prior?.status === 'REJECTED');
     next.approvalId = approval.id;
-    await upsertApproval(approval as unknown as Parameters<typeof upsertApproval>[0]);
-    await saveOffice(next);
+    await saveOfficeWithApproval([next], approval);
     await audit('TRINH_CONG_TAC_PHI', next, `Trình thanh toán công tác phí ${formatVnd(total)} — không ghi sổ`);
     setDraft(null);
     onShowToast('Đã trình đề nghị thanh toán. Chưa ghi sổ kế toán.', 'success');

@@ -2650,9 +2650,10 @@ service cloud.firestore {
       }
 
       function officeSlipMatches() {
-        let src = get(/databases/$(database)/documents/erp_office_admin/$(incoming().get('sourceId', 'x'))).data;
+        let src = getAfter(/databases/$(database)/documents/erp_office_admin/$(incoming().get('sourceId', 'x'))).data;
         let path = /databases/$(database)/documents/erp_office_admin/$('oa-limit-' + src.entity);
-        let limit = exists(path) && get(path).data.limitVnd is int ? get(path).data.limitVnd : 5000000;
+        let live = exists(path) && get(path).data.limitVnd is int ? get(path).data.limitVnd : 5000000;
+        let limit = src.limitVnd is int ? src.limitVnd : live;
         let brief = incoming().get('brief', '');
         return src.kind == incoming().get('kind', '') && src.ownerUid == incoming().get('requesterUid', '') &&
           src.entity == incoming().get('entity', '') && src.departmentCode == incoming().get('departmentCode', '') &&
