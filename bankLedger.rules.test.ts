@@ -337,3 +337,5 @@ main().catch((error) => {
   console.error(error);
   process.exit(1);
 });
+
+// Hệ thống tài khoản: đồng bộ lại AI Studio (15/12/2026)

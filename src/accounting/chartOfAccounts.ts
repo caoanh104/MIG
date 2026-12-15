@@ -256,3 +256,5 @@ export function chartLabel(
   if (!account) return trimmed;
   return `${account.code} — ${account.name}`;
 }
+
+// Hệ thống tài khoản: đồng bộ lại AI Studio (15/12/2026)
