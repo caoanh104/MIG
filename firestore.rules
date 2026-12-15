@@ -428,6 +428,498 @@ service cloud.firestore {
     }
 
 
+    // Security boundary for signing records: Firebase Auth is SHARED with
+    // other applications. A project-global admin claim or legacy admins/{uid}
+    // entry alone must never read secrets, list proofs or revoke signing tokens.
+    // Preserve verified legacy email-indexed MIG staff if profile email matches.
+    function signingActiveStaff() {
+      let actor = subsystemActor();
+      return subsystemActiveStaff(actor) &&
+        actor.get('email', '') is string &&
+        authEmail() is string &&
+        actor.get('email', '').lower() == normalizedAuthEmail();
+    }
+
+
+
+    function activeStaffReader() {
+      return (hasUidProfile() && profileIsActive(uidProfile())) ||
+        (hasLinkedProfile() && profileIsActive(linkedProfile()));
+    }
+
+
+
+
+    function sameLegalEntity(data) {
+      return data.get('entity', 'MIG') == staffEntityValue();
+    }
+
+
+
+
+    function securityLogProfile(profile) {
+      return profile.get('role', '') == 'SUPREME_ADMIN' ||
+        profile.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC' ||
+        profile.get('departmentCode', '') == 'PHONG_HANH_CHINH_NHAN_SU';
+    }
+
+
+
+
+    // Nhật ký kiểm toán và đăng nhập: admin, Ban TGĐ, nhân sự. Pháp nhân khác chỉ khi reader liên pháp nhân.
+    function securityLogReader() {
+      return isAdmin() || (
+        activeStaffReader() && (
+          (hasUidProfile() && securityLogProfile(uidProfile())) ||
+          (hasLinkedProfile() && securityLogProfile(linkedProfile()))
+        )
+      );
+    }
+
+
+
+    function sealProfile(profile) {
+      return profileIsActive(profile) && (
+        profile.get('role', '') == 'SUPREME_ADMIN' ||
+        profile.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC' ||
+        profile.get('canSignSeal', false) == true
+      );
+    }
+
+
+
+
+    // Guest quote/contract signing: four syntactic lookups, WITHOUT relying
+    // on Rules caching (secret exists+get and proof exists+get).
+    function hasMatchingPartyAProof(docId) {
+      let secretPath = /databases/$(database)/documents/erp_signing_secrets/$(docId);
+      let proofPath = /databases/$(database)/documents/erp_party_a_proofs/$(docId);
+      let secretHit = exists(secretPath);
+      let proofHit = secretHit && exists(proofPath);
+      let secret = secretHit ? get(secretPath).data : {};
+      let proof = proofHit ? get(proofPath).data : {};
+      return secretHit && proofHit &&
+        secret.get('status', '') == 'ACTIVE' &&
+        secret.get('token', '') is string &&
+        secret.get('token', '').size() >= 16 &&
+        proof.get('token', '') == secret.get('token', '') &&
+        proof.get('docId', '') == docId &&
+        proof.get('partyASignature', '') == incoming().partyASignature;
+    }
+
+
+
+
+    function isValidExternalPartyASignUpdate(docId) {
+      return request.auth == null &&
+        hasMatchingPartyAProof(docId) &&
+        !('signToken' in incoming()) &&
+        incoming().code == existing().code &&
+        incoming().customerName == existing().customerName &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['partyASignature', 'status', 'updatedAt']) &&
+        (!('partyBSignature' in incoming()) ||
+          (('partyBSignature' in existing()) && incoming().partyBSignature == existing().partyBSignature));
+    }
+
+
+
+
+    function contractIsExecuted() {
+      return existing().get('status', '') in ['SIGNED', 'signed', 'ACTIVE', 'completed'] ||
+        (('partyBSignature' in existing()) &&
+          existing().partyBSignature is map &&
+          existing().partyBSignature.get('signed', false) == true);
+    }
+
+
+
+
+    function contractValueLocked(accounting) {
+      return !contractIsExecuted() || (
+        incoming().get('totalValue', 0) == existing().get('totalValue', 0) &&
+        incoming().get('subtotal', 0) == existing().get('subtotal', 0) &&
+        incoming().get('taxAmount', 0) == existing().get('taxAmount', 0) &&
+        incoming().get('customerName', '') == existing().get('customerName', '') &&
+        (
+          incoming().get('remainingAmount', 0) == existing().get('remainingAmount', 0) ||
+          accounting
+        )
+      );
+    }
+
+
+
+
+    // Privileged quote/contract writes must use persisted MIG employee
+    // privileges, NOT the shared-project Auth canSignSeal/cash JWT. Resolve
+    // the actor just ONCE so legacy email-link remains within <=7 uncached
+    // lookups even for entity transfer + signed/paid updates.
+    function commercialQuoteContractWrite(data, updating, isContract) {
+      let actor = subsystemActor();
+      let verified = isSignedIn() && emailIsVerified() && authEmail() is string &&
+        subsystemActiveStaff(actor) &&
+        actor.get('email', '') is string &&
+        actor.get('email', '').lower() == normalizedAuthEmail();
+      let targetEntity = data.get('entity', 'MIG');
+      let scoped = actor.get('entity', 'MIG') == targetEntity ||
+        actor.get('role', '') == 'SUPREME_ADMIN' ||
+        actor.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC';
+      let entityLocked = !updating ||
+        incoming().get('entity', 'MIG') == existing().get('entity', 'MIG') ||
+        subsystemCanonicalAdmin();
+      let signer = sealProfile(actor);
+      let accounting = cashProfile(actor) ||
+        actor.get('canConfirmAccountingCash', false) == true;
+      // Both new signatures and updates to Party B's seal require a LIVE
+      // persisted grant, not an obsolete JWT. Unchanged seal stays unchanged.
+      let signatureOk = updating
+        ? (!incoming().diff(existing()).affectedKeys().hasAny(['partyBSignature']) ||
+          signer ||
+          (('partyBSignature' in existing()) &&
+            ('partyBSignature' in incoming()) &&
+            incoming().partyBSignature == existing().partyBSignature))
+        : (!('partyBSignature' in incoming()) ||
+          incoming().partyBSignature == null ||
+          !(incoming().partyBSignature is map) ||
+          incoming().partyBSignature.get('signed', false) != true ||
+          signer);
+      let paymentOk = !isContract ||
+        (updating
+          ? (!incoming().diff(existing()).affectedKeys().hasAny(['paidAmount']) ||
+            incoming().paidAmount == existing().paidAmount || accounting)
+          : (!('paidAmount' in incoming()) || incoming().paidAmount == 0 || accounting));
+      let valueLocked = !isContract || !updating || contractValueLocked(accounting);
+      return verified && targetEntity in ['MIG', 'MVN', 'MSG'] &&
+        scoped && entityLocked && signatureOk && paymentOk && valueLocked;
+    }
+
+
+
+    // P0 shared Firebase Auth isolation for commercial documents WRITE.
+    // Reuse the persisted MIG staff binding; project-wide Auth admin/registry
+    // grants never suffice. Uncached lookups: canonical <=2, legacy <=5;
+    // transfer branch adds <=2 (conservative max 7).
+    function commercialDocumentWrite(data, updating) {
+      let actor = subsystemActor();
+      let verified = isSignedIn() && emailIsVerified() && authEmail() is string &&
+        subsystemActiveStaff(actor) &&
+        actor.get('email', '') is string &&
+        actor.get('email', '').lower() == normalizedAuthEmail();
+      let targetEntity = data.get('entity', 'MIG');
+      let scoped = actor.get('entity', 'MIG') == targetEntity ||
+        actor.get('role', '') == 'SUPREME_ADMIN' ||
+        actor.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC';
+      // Only canonical MIG UID admin can move a record across legal entities.
+      let entityLocked = !updating ||
+        incoming().get('entity', 'MIG') == existing().get('entity', 'MIG') ||
+        subsystemCanonicalAdmin();
+      return verified && targetEntity in ['MIG', 'MVN', 'MSG'] &&
+        scoped && entityLocked;
+    }
+
+
+
+    function subsystemCanReadDoc(data, code) {
+      let admin = subsystemCanonicalAdmin();
+      let profile = admin ? {} : subsystemActor();
+      return admin || (subsystemActiveStaff(profile) &&
+        profileSees(profile, data) && hasSubsystemReadGrant(profile, code));
+    }
+
+
+
+
+    // Gap3 WRITE-only guards: resolve actor from the persisted profile exactly once.
+    // A stale Auth departmentCode/financeDuty claim must not grant Finance or Warehouse
+    // writes. Cross-entity restrictions apply to create AND update (not only GET).
+    // Worst-case email-linked legacy: admin check (1), uid absent (1),
+    // email index exists+get (2), linked profile index+profile get (2) = 6;
+    // no second admin/entity lookup is needed on UPDATE; maximum 6 for legacy.
+    function inventoryWriteAllowed(data, updating) {
+      let admin = subsystemCanonicalAdmin();
+      let actor = admin ? {} : subsystemActor();
+      let scoped = admin || (subsystemActiveStaff(actor) &&
+        profileSees(actor, data) && inventoryProfile(actor));
+      // Preserve the admin entity-transfer exception without a second isAdmin() lookup.
+      return scoped && (!updating || admin ||
+        incoming().get('entity', 'MIG') == existing().get('entity', 'MIG'));
+    }
+
+
+
+
+    function deptIs(profile, dept) {
+      return profile.get('departmentCode', '') == dept;
+    }
+
+
+
+
+    function inventoryProfile(profile) {
+      return profileIsActive(profile) && (
+        deptIs(profile, 'BAN_TONG_GIAM_DOC') ||
+        deptIs(profile, 'PHONG_MUA_HANG_KHO') ||
+        deptIs(profile, 'KHOI_SAN_XUAT_MES') ||
+        profile.get('role', '') == 'SUPREME_ADMIN'
+      );
+    }
+
+
+
+
+    function canApproveEcn() {
+      return isAdmin() || isDeptHeadOf('KHOI_RD_CONG_NGHE') ||
+        (request.auth.token.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC' && claimLive()) ||
+        (hasUidProfile() && boardProfile(uidProfile())) ||
+        (hasLinkedProfile() && boardProfile(linkedProfile()));
+    }
+
+
+
+
+    function canApproveNcr() {
+      return isAdmin() || isDeptHeadOf('PHONG_QA_QC') ||
+        (request.auth.token.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC' && claimLive()) ||
+        (hasUidProfile() && boardProfile(uidProfile())) ||
+        (hasLinkedProfile() && boardProfile(linkedProfile()));
+    }
+
+
+
+
+    function canConfirmScan() {
+      return isAdmin() || isDeptHeadOf('KHOI_SAN_XUAT_MES') || isDeptHeadOf('PHONG_QA_QC') ||
+        (request.auth.token.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC' && claimLive()) ||
+        (hasUidProfile() && boardProfile(uidProfile())) ||
+        (hasLinkedProfile() && boardProfile(linkedProfile()));
+    }
+
+
+
+
+    function thresholdAt(docId) {
+      let path = /databases/$(database)/documents/erp_settings/$(docId);
+      let present = exists(path);
+      return present ? get(path).data.get('amountThresholdVnd', 200000000) : 200000000;
+    }
+
+
+
+
+    function salesThresholdOf(data) {
+      return data.get('entity', 'MIG') == 'MVN'
+        ? thresholdAt('sales-approval-MVN')
+        : data.get('entity', 'MIG') == 'MSG'
+          ? thresholdAt('sales-approval-MSG')
+          : thresholdAt('sales-approval-MIG');
+    }
+
+
+
+
+    // Chốt duyệt: nạp một hồ sơ, xét Ban TGĐ trước trưởng phòng. Không gọi isDeptHeadOf.
+    // Đếm exists/get thực chạy. Trần production: 10.
+    // Chốt thành công, hồ sơ uid: exists+get uid = 2. Không email, không admins, không erp_settings.
+    // Chốt thành công, chỉ usr-* qua email: exists uid (trượt) + exists/get email + exists/get usr = 5.
+    // Người trình uid ACTIVE sửa/trình lại: exists+get uid = 2, rồi exists+get một erp_settings = 4.
+    // Người trình chỉ có email, ACTIVE: 1 (uid trượt) + 4 (email/usr) + 2 (ngưỡng) = 7.
+    // Hồ sơ LOCKED: dừng sau exists+get uid (2) hoặc sau hồ sơ email (5), không đọc ngưỡng.
+    // Tạo phiếu tuyến phòng: exists+get ngưỡng (1–2) + exists+get uid (2). Email thay uid thì +4. Tối đa 7.
+    function profileMayDecide(data, actorKey) {
+      let dept = data.get('departmentCode', '');
+      let role = data.get('role', '');
+      let actorEntity = data.get('entity', '');
+      let route = existing().get('routeTo', '');
+      let itemEntity = existing().get('entity', 'MIG');
+      let board = role == 'SUPREME_ADMIN' || dept == 'BAN_TONG_GIAM_DOC';
+      let salesHead = role == 'DEPT_HEAD' && dept == 'PHONG_KINH_DOANH';
+      // Duyệt nhận làm đơn của MVN: Trưởng phòng KH-SX-KD (PHONG_KINH_DOANH), không phải khối sản xuất.
+      let mvnMes = role == 'DEPT_HEAD' && dept == 'KHOI_SAN_XUAT_MES' && itemEntity == 'MVN' &&
+        existing().get('kind', '') != 'FEASIBILITY';
+      return data.get('status', 'ACTIVE') == 'ACTIVE' &&
+        existing().get('requesterUid', '') != request.auth.uid &&
+        existing().get('createdByUid', '') != request.auth.uid &&
+        existing().get('requesterUid', '') != actorKey &&
+        existing().get('createdByUid', '') != actorKey &&
+        incoming().get('routeTo', '') == route &&
+        (board || (
+          route == 'TRUONG_PHONG_KD' &&
+          (actorEntity == 'ALL' || actorEntity == itemEntity) &&
+          (salesHead || mvnMes)
+        ));
+    }
+
+
+
+
+    function adminMayDecideSales(uidHit, data) {
+      let tokenAdmin = request.auth.token.get('admin', false) == true ||
+        request.auth.token.get('role', '') == 'SUPREME_ADMIN';
+      let profileOk = !uidHit || data.get('role', '') == 'SUPREME_ADMIN';
+      return ((tokenAdmin && profileOk) || exists(/databases/$(database)/documents/admins/$(request.auth.uid))) &&
+        existing().get('requesterUid', '') != request.auth.uid &&
+        existing().get('createdByUid', '') != request.auth.uid &&
+        incoming().get('routeTo', '') == existing().get('routeTo', '');
+    }
+
+
+
+
+    // Hồ sơ uid LOCKED dừng sau exists+get (2), không rơi sang email hay claim admin.
+    // Có uid mà role không còn SUPREME_ADMIN thì claim admin không chốt duyệt. Không thêm get.
+    // Không có uid mà hồ sơ email khóa: 1 + 4 rồi dừng. Không hồ sơ nào: claim admin vẫn được đến khi token hết hạn.
+    function salesActorMayDecide() {
+      let path = /databases/$(database)/documents/erp_users/$(request.auth.uid);
+      let uidHit = emailIsVerified() && exists(path);
+      let data = uidHit ? get(path).data : {};
+      let blocked = uidHit && data.get('status', 'ACTIVE') != 'ACTIVE';
+      return !blocked && (
+        (uidHit && profileMayDecide(data, request.auth.uid)) ||
+        emailOrAdminMayDecide(uidHit, data)
+      );
+    }
+
+
+
+
+    function emailOrAdminMayDecide(uidHit, data) {
+      let ready = emailIsVerified() && authEmail() is string;
+      let path = /databases/$(database)/documents/erp_user_by_email/$(normalizedAuthEmail());
+      let indexed = ready && exists(path);
+      let profileId = indexed ? get(path).data.get('profileId', '') : '';
+      let profilePath = /databases/$(database)/documents/erp_users/$(profileId);
+      let linked = indexed && profileId is string && profileId.size() > 0 && profileId.size() <= 128 &&
+        exists(profilePath);
+      let pdata = linked ? get(profilePath).data : {};
+      let emailBlocked = linked && pdata.get('status', 'ACTIVE') != 'ACTIVE';
+      return !emailBlocked && (
+        (linked && profileMayDecide(pdata, profileId)) ||
+        adminMayDecideSales(uidHit, data)
+      );
+    }
+
+
+
+
+    function emailIsActiveParty() {
+      let ready = emailIsVerified() && authEmail() is string && request.auth.token.get('locked', false) != true;
+      let path = /databases/$(database)/documents/erp_user_by_email/$(normalizedAuthEmail());
+      let indexed = ready && exists(path);
+      let profileId = indexed ? get(path).data.get('profileId', '') : '';
+      let linked = indexed && profileId is string && profileId.size() > 0 && profileId.size() <= 128 &&
+        exists(/databases/$(database)/documents/erp_users/$(profileId));
+      return linked &&
+        get(/databases/$(database)/documents/erp_users/$(profileId)).data.get('status', 'ACTIVE') == 'ACTIVE' &&
+        (existing().get('requesterUid', '') == profileId || existing().get('createdByUid', '') == profileId);
+    }
+
+
+
+
+    // Hồ sơ uid LOCKED/DELETED không được rơi sang email. Claim locked cùng nghĩa với Storage.
+    function requesterIsActiveParty() {
+      let path = /databases/$(database)/documents/erp_users/$(request.auth.uid);
+      let uidExists = exists(path);
+      let uidActiveParty = uidExists &&
+        request.auth.token.get('locked', false) != true &&
+        get(path).data.get('status', 'ACTIVE') == 'ACTIVE' &&
+        (existing().get('requesterUid', '') == request.auth.uid ||
+          existing().get('createdByUid', '') == request.auth.uid);
+      return uidExists ? uidActiveParty : emailIsActiveParty();
+    }
+
+
+
+
+    function historyOk() {
+      return incoming().history is list &&
+        incoming().history.size() >= 1 &&
+        incoming().history.size() <= 40 &&
+        (
+          (
+            existing().history is list &&
+            incoming().history.size() == existing().history.size() + 1 &&
+            incoming().history[incoming().history.size() - 1].byUid == request.auth.uid &&
+            incoming().history[incoming().history.size() - 1].to == incoming().status
+          ) ||
+          (
+            existing().history is list &&
+            incoming().status == existing().get('status', '') &&
+            incoming().history.size() == existing().history.size()
+          ) ||
+          (!('history' in existing()) &&
+            incoming().history[incoming().history.size() - 1].byUid == request.auth.uid)
+        );
+    }
+
+
+
+
+    function qualityCreateOk(docId) {
+      return isInternalStaff() && hasValidId(docId) && staffCanReadDoc(incoming()) &&
+        historyOnCreate() &&
+        incoming().requestedByUid == request.auth.uid;
+    }
+
+
+
+    function orderTypeValueOk(value) {
+      return value in [
+        'SAN_PHAM_CU', 'SAN_PHAM_MOI', 'NGHIEN_CUU_PHAT_TRIEN',
+        'GIA_CONG_MOI', 'GIA_CONG_CU', 'DON_PHAT_TRIEN'
+      ];
+    }
+
+
+
+
+    function fulfillmentReadOk() {
+      let admin = orderIsTokenAdmin();
+      let data = admin ? {} : orderActor();
+      let active = admin || actorActive(data);
+      return isSignedIn() && emailIsVerified() && active && (
+        admin || resource == null || actorBroad(data) || resource.data.entity == data.get('entity', '')
+      );
+    }
+
+
+
+
+    // Lưu đồ V10.03 bước VI/VII: dấu duyệt chất lượng của Ban TGĐ { by, byUid, at, note }.
+    function boardStampOk(bq) {
+      return bq is map &&
+        bq.keys().hasOnly(['by', 'byUid', 'at', 'note']) &&
+        bq.get('byUid', '') == request.auth.uid &&
+        bq.get('by', '') is string && bq.get('by', '').size() <= 120 &&
+        bq.get('at', '') is string && bq.get('at', '').size() > 0 && bq.get('at', '').size() <= 40 &&
+        bq.get('note', '') is string && bq.get('note', '').size() <= 2000;
+    }
+
+
+
+
+    function noBoardQuality() {
+      return incoming().get('boardQuality', null) == null;
+    }
+
+
+
+
+    function qtyField(field) {
+      return (incoming()[field] is int || incoming()[field] is float) &&
+        incoming()[field] >= 0 &&
+        incoming()[field] <= 1000000000000;
+    }
+
+
+
+
+    function logisticsActor(data) {
+      let dept = actorDept(data);
+      return actorBoard(data) || dept == 'PHONG_MUA_HANG_KHO' || dept == 'PHONG_KINH_DOANH';
+    }
+
+
     // Collection: admins (Strictly locked against client writes; managed only via Admin SDK / Console)
     match /admins/{adminUid} {
       allow read: if isSignedIn() && (request.auth.uid == adminUid || (!uidProfileInactive() && isAdmin()));
@@ -458,18 +950,6 @@ service cloud.firestore {
     // Collection: erp_signing_secrets (get by known doc id only; staff cannot list)
     match /erp_signing_secrets/{docId} {
 
-
-      // Security boundary for signing records: Firebase Auth is SHARED with
-      // other applications. A project-global admin claim or legacy admins/{uid}
-      // entry alone must never read secrets, list proofs or revoke signing tokens.
-      // Preserve verified legacy email-indexed MIG staff if profile email matches.
-      function signingActiveStaff() {
-        let actor = subsystemActor();
-        return subsystemActiveStaff(actor) &&
-          actor.get('email', '') is string &&
-          authEmail() is string &&
-          actor.get('email', '').lower() == normalizedAuthEmail();
-      }
 
 
 
@@ -517,13 +997,7 @@ service cloud.firestore {
 
     // Collection: erp_signing_tokens (guests may get one active token; they cannot update payload or list)
     match /erp_signing_tokens/{tokenId} {
-      function signingActiveStaff() {
-        let actor = subsystemActor();
-        return subsystemActiveStaff(actor) &&
-          actor.get('email', '') is string &&
-          authEmail() is string &&
-          actor.get('email', '').lower() == normalizedAuthEmail();
-      }
+
 
       allow get: if resource.data.status == 'ACTIVE' || signingActiveStaff();
       allow list: if subsystemCanonicalAdmin();
@@ -681,36 +1155,8 @@ service cloud.firestore {
     match /erp_login_logs/{docId} {
 
 
-      function activeStaffReader() {
-        return (hasUidProfile() && profileIsActive(uidProfile())) ||
-          (hasLinkedProfile() && profileIsActive(linkedProfile()));
-      }
 
 
-
-      function sameLegalEntity(data) {
-        return data.get('entity', 'MIG') == staffEntityValue();
-      }
-
-
-
-      function securityLogProfile(profile) {
-        return profile.get('role', '') == 'SUPREME_ADMIN' ||
-          profile.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC' ||
-          profile.get('departmentCode', '') == 'PHONG_HANH_CHINH_NHAN_SU';
-      }
-
-
-
-      // Nhật ký kiểm toán và đăng nhập: admin, Ban TGĐ, nhân sự. Pháp nhân khác chỉ khi reader liên pháp nhân.
-      function securityLogReader() {
-        return isAdmin() || (
-          activeStaffReader() && (
-            (hasUidProfile() && securityLogProfile(uidProfile())) ||
-            (hasLinkedProfile() && securityLogProfile(linkedProfile()))
-          )
-        );
-      }
 
 
 
@@ -807,115 +1253,10 @@ service cloud.firestore {
     match /erp_quotes/{docId} {
 
 
-      function sealProfile(profile) {
-        return profileIsActive(profile) && (
-          profile.get('role', '') == 'SUPREME_ADMIN' ||
-          profile.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC' ||
-          profile.get('canSignSeal', false) == true
-        );
-      }
 
 
 
-      // Guest quote/contract signing: four syntactic lookups, WITHOUT relying
-      // on Rules caching (secret exists+get and proof exists+get).
-      function hasMatchingPartyAProof(docId) {
-        let secretPath = /databases/$(database)/documents/erp_signing_secrets/$(docId);
-        let proofPath = /databases/$(database)/documents/erp_party_a_proofs/$(docId);
-        let secretHit = exists(secretPath);
-        let proofHit = secretHit && exists(proofPath);
-        let secret = secretHit ? get(secretPath).data : {};
-        let proof = proofHit ? get(proofPath).data : {};
-        return secretHit && proofHit &&
-          secret.get('status', '') == 'ACTIVE' &&
-          secret.get('token', '') is string &&
-          secret.get('token', '').size() >= 16 &&
-          proof.get('token', '') == secret.get('token', '') &&
-          proof.get('docId', '') == docId &&
-          proof.get('partyASignature', '') == incoming().partyASignature;
-      }
 
-
-
-      function isValidExternalPartyASignUpdate(docId) {
-        return request.auth == null &&
-          hasMatchingPartyAProof(docId) &&
-          !('signToken' in incoming()) &&
-          incoming().code == existing().code &&
-          incoming().customerName == existing().customerName &&
-          incoming().diff(existing()).affectedKeys().hasOnly(['partyASignature', 'status', 'updatedAt']) &&
-          (!('partyBSignature' in incoming()) ||
-            (('partyBSignature' in existing()) && incoming().partyBSignature == existing().partyBSignature));
-      }
-
-
-
-      function contractIsExecuted() {
-        return existing().get('status', '') in ['SIGNED', 'signed', 'ACTIVE', 'completed'] ||
-          (('partyBSignature' in existing()) &&
-            existing().partyBSignature is map &&
-            existing().partyBSignature.get('signed', false) == true);
-      }
-
-
-
-      function contractValueLocked(accounting) {
-        return !contractIsExecuted() || (
-          incoming().get('totalValue', 0) == existing().get('totalValue', 0) &&
-          incoming().get('subtotal', 0) == existing().get('subtotal', 0) &&
-          incoming().get('taxAmount', 0) == existing().get('taxAmount', 0) &&
-          incoming().get('customerName', '') == existing().get('customerName', '') &&
-          (
-            incoming().get('remainingAmount', 0) == existing().get('remainingAmount', 0) ||
-            accounting
-          )
-        );
-      }
-
-
-
-      // Privileged quote/contract writes must use persisted MIG employee
-      // privileges, NOT the shared-project Auth canSignSeal/cash JWT. Resolve
-      // the actor just ONCE so legacy email-link remains within <=7 uncached
-      // lookups even for entity transfer + signed/paid updates.
-      function commercialQuoteContractWrite(data, updating, isContract) {
-        let actor = subsystemActor();
-        let verified = isSignedIn() && emailIsVerified() && authEmail() is string &&
-          subsystemActiveStaff(actor) &&
-          actor.get('email', '') is string &&
-          actor.get('email', '').lower() == normalizedAuthEmail();
-        let targetEntity = data.get('entity', 'MIG');
-        let scoped = actor.get('entity', 'MIG') == targetEntity ||
-          actor.get('role', '') == 'SUPREME_ADMIN' ||
-          actor.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC';
-        let entityLocked = !updating ||
-          incoming().get('entity', 'MIG') == existing().get('entity', 'MIG') ||
-          subsystemCanonicalAdmin();
-        let signer = sealProfile(actor);
-        let accounting = cashProfile(actor) ||
-          actor.get('canConfirmAccountingCash', false) == true;
-        // Both new signatures and updates to Party B's seal require a LIVE
-        // persisted grant, not an obsolete JWT. Unchanged seal stays unchanged.
-        let signatureOk = updating
-          ? (!incoming().diff(existing()).affectedKeys().hasAny(['partyBSignature']) ||
-            signer ||
-            (('partyBSignature' in existing()) &&
-              ('partyBSignature' in incoming()) &&
-              incoming().partyBSignature == existing().partyBSignature))
-          : (!('partyBSignature' in incoming()) ||
-            incoming().partyBSignature == null ||
-            !(incoming().partyBSignature is map) ||
-            incoming().partyBSignature.get('signed', false) != true ||
-            signer);
-        let paymentOk = !isContract ||
-          (updating
-            ? (!incoming().diff(existing()).affectedKeys().hasAny(['paidAmount']) ||
-              incoming().paidAmount == existing().paidAmount || accounting)
-            : (!('paidAmount' in incoming()) || incoming().paidAmount == 0 || accounting));
-        let valueLocked = !isContract || !updating || contractValueLocked(accounting);
-        return verified && targetEntity in ['MIG', 'MVN', 'MSG'] &&
-          scoped && entityLocked && signatureOk && paymentOk && valueLocked;
-      }
 
       allow get: if commercialVerifiedStaffSees(resource == null ? {} : resource.data);
       allow list: if commercialVerifiedStaffLists(resource.data);
@@ -939,99 +1280,17 @@ service cloud.firestore {
 
     // Collection: erp_contracts (No public get; paidAmount locked to Accounting/Admin; Party B requires canUserSignSeal)
     match /erp_contracts/{docId} {
-      function sealProfile(profile) {
-        return profileIsActive(profile) && (
-          profile.get('role', '') == 'SUPREME_ADMIN' ||
-          profile.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC' ||
-          profile.get('canSignSeal', false) == true
-        );
-      }
 
-      function hasMatchingPartyAProof(docId) {
-        let secretPath = /databases/$(database)/documents/erp_signing_secrets/$(docId);
-        let proofPath = /databases/$(database)/documents/erp_party_a_proofs/$(docId);
-        let secretHit = exists(secretPath);
-        let proofHit = secretHit && exists(proofPath);
-        let secret = secretHit ? get(secretPath).data : {};
-        let proof = proofHit ? get(proofPath).data : {};
-        return secretHit && proofHit &&
-          secret.get('status', '') == 'ACTIVE' &&
-          secret.get('token', '') is string &&
-          secret.get('token', '').size() >= 16 &&
-          proof.get('token', '') == secret.get('token', '') &&
-          proof.get('docId', '') == docId &&
-          proof.get('partyASignature', '') == incoming().partyASignature;
-      }
 
-      function isValidExternalPartyASignUpdate(docId) {
-        return request.auth == null &&
-          hasMatchingPartyAProof(docId) &&
-          !('signToken' in incoming()) &&
-          incoming().code == existing().code &&
-          incoming().customerName == existing().customerName &&
-          incoming().diff(existing()).affectedKeys().hasOnly(['partyASignature', 'status', 'updatedAt']) &&
-          (!('partyBSignature' in incoming()) ||
-            (('partyBSignature' in existing()) && incoming().partyBSignature == existing().partyBSignature));
-      }
 
-      function contractIsExecuted() {
-        return existing().get('status', '') in ['SIGNED', 'signed', 'ACTIVE', 'completed'] ||
-          (('partyBSignature' in existing()) &&
-            existing().partyBSignature is map &&
-            existing().partyBSignature.get('signed', false) == true);
-      }
 
-      function contractValueLocked(accounting) {
-        return !contractIsExecuted() || (
-          incoming().get('totalValue', 0) == existing().get('totalValue', 0) &&
-          incoming().get('subtotal', 0) == existing().get('subtotal', 0) &&
-          incoming().get('taxAmount', 0) == existing().get('taxAmount', 0) &&
-          incoming().get('customerName', '') == existing().get('customerName', '') &&
-          (
-            incoming().get('remainingAmount', 0) == existing().get('remainingAmount', 0) ||
-            accounting
-          )
-        );
-      }
 
-      function commercialQuoteContractWrite(data, updating, isContract) {
-        let actor = subsystemActor();
-        let verified = isSignedIn() && emailIsVerified() && authEmail() is string &&
-          subsystemActiveStaff(actor) &&
-          actor.get('email', '') is string &&
-          actor.get('email', '').lower() == normalizedAuthEmail();
-        let targetEntity = data.get('entity', 'MIG');
-        let scoped = actor.get('entity', 'MIG') == targetEntity ||
-          actor.get('role', '') == 'SUPREME_ADMIN' ||
-          actor.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC';
-        let entityLocked = !updating ||
-          incoming().get('entity', 'MIG') == existing().get('entity', 'MIG') ||
-          subsystemCanonicalAdmin();
-        let signer = sealProfile(actor);
-        let accounting = cashProfile(actor) ||
-          actor.get('canConfirmAccountingCash', false) == true;
-        // Both new signatures and updates to Party B's seal require a LIVE
-        // persisted grant, not an obsolete JWT. Unchanged seal stays unchanged.
-        let signatureOk = updating
-          ? (!incoming().diff(existing()).affectedKeys().hasAny(['partyBSignature']) ||
-            signer ||
-            (('partyBSignature' in existing()) &&
-              ('partyBSignature' in incoming()) &&
-              incoming().partyBSignature == existing().partyBSignature))
-          : (!('partyBSignature' in incoming()) ||
-            incoming().partyBSignature == null ||
-            !(incoming().partyBSignature is map) ||
-            incoming().partyBSignature.get('signed', false) != true ||
-            signer);
-        let paymentOk = !isContract ||
-          (updating
-            ? (!incoming().diff(existing()).affectedKeys().hasAny(['paidAmount']) ||
-              incoming().paidAmount == existing().paidAmount || accounting)
-            : (!('paidAmount' in incoming()) || incoming().paidAmount == 0 || accounting));
-        let valueLocked = !isContract || !updating || contractValueLocked(accounting);
-        return verified && targetEntity in ['MIG', 'MVN', 'MSG'] &&
-          scoped && entityLocked && signatureOk && paymentOk && valueLocked;
-      }
+
+
+
+
+
+
 
       allow get: if commercialVerifiedStaffSees(resource == null ? {} : resource.data) ||
         (resource != null && portalOwns(resource.data));
@@ -1072,28 +1331,6 @@ service cloud.firestore {
     match /erp_annexes/{docId} {
 
 
-      // P0 shared Firebase Auth isolation for commercial documents WRITE.
-      // Reuse the persisted MIG staff binding; project-wide Auth admin/registry
-      // grants never suffice. Uncached lookups: canonical <=2, legacy <=5;
-      // transfer branch adds <=2 (conservative max 7).
-      function commercialDocumentWrite(data, updating) {
-        let actor = subsystemActor();
-        let verified = isSignedIn() && emailIsVerified() && authEmail() is string &&
-          subsystemActiveStaff(actor) &&
-          actor.get('email', '') is string &&
-          actor.get('email', '').lower() == normalizedAuthEmail();
-        let targetEntity = data.get('entity', 'MIG');
-        let scoped = actor.get('entity', 'MIG') == targetEntity ||
-          actor.get('role', '') == 'SUPREME_ADMIN' ||
-          actor.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC';
-        // Only canonical MIG UID admin can move a record across legal entities.
-        let entityLocked = !updating ||
-          incoming().get('entity', 'MIG') == existing().get('entity', 'MIG') ||
-          subsystemCanonicalAdmin();
-        return verified && targetEntity in ['MIG', 'MVN', 'MSG'] &&
-          scoped && entityLocked;
-      }
-
       // Project-wide Auth admin flags are not MIG employee authorization.
       allow get: if commercialVerifiedStaffSees(resource == null ? {} : resource.data);
       allow list: if commercialVerifiedStaffLists(resource.data);
@@ -1107,23 +1344,7 @@ service cloud.firestore {
     }
 
     match /erp_acceptances/{docId} {
-      function commercialDocumentWrite(data, updating) {
-        let actor = subsystemActor();
-        let verified = isSignedIn() && emailIsVerified() && authEmail() is string &&
-          subsystemActiveStaff(actor) &&
-          actor.get('email', '') is string &&
-          actor.get('email', '').lower() == normalizedAuthEmail();
-        let targetEntity = data.get('entity', 'MIG');
-        let scoped = actor.get('entity', 'MIG') == targetEntity ||
-          actor.get('role', '') == 'SUPREME_ADMIN' ||
-          actor.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC';
-        // Only canonical MIG UID admin can move a record across legal entities.
-        let entityLocked = !updating ||
-          incoming().get('entity', 'MIG') == existing().get('entity', 'MIG') ||
-          subsystemCanonicalAdmin();
-        return verified && targetEntity in ['MIG', 'MVN', 'MSG'] &&
-          scoped && entityLocked;
-      }
+
 
 
 
@@ -1178,31 +1399,6 @@ service cloud.firestore {
     match /erp_payment_requests/{docId} {
 
 
-      // Payment requests CREATE/UPDATE: Auth is shared by multiple applications.
-      // A token-only admin, legacy project-wide admins/{uid}, mismatched email,
-      // CUSTOMER metadata or stale foreign role must not write MIG requests.
-      // Reuse ONE persisted, active staff actor. Legacy email-linked employees
-      // remain eligible only with exact verified email match.
-      function paymentRequestStaffWrite(data, updating) {
-        let actor = subsystemActor();
-        let verified = isSignedIn() && emailIsVerified() && authEmail() is string &&
-          subsystemActiveStaff(actor) &&
-          actor.get('email', '') is string &&
-          actor.get('email', '').lower() == normalizedAuthEmail();
-        let targetEntity = data.get('entity', 'MIG');
-        let scoped = actor.get('entity', 'MIG') == targetEntity ||
-          actor.get('role', '') == 'SUPREME_ADMIN' ||
-          actor.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC';
-        // Normal staff cannot transfer a record between legal entities.
-        // Retain the original exceptional transfer ability ONLY for current,
-        // canonical MIG UID admin, not a shared Auth token or email-only link.
-        let entityLocked = !updating ||
-          incoming().get('entity', 'MIG') == existing().get('entity', 'MIG') ||
-          subsystemCanonicalAdmin();
-        return verified && targetEntity in ['MIG', 'MVN', 'MSG'] &&
-          scoped && entityLocked;
-      }
-
       // Auth is shared across projects. Deny foreign app admin/legacy admins,
       // inactive/CUSTOMER/mismatched profiles and cross-entity disclosure.
       // GET and LIST need different constraints: queries must prove entity scope.
@@ -1210,12 +1406,12 @@ service cloud.firestore {
       // Uncached lookup worst case: legacy email index+profile <= 5 (<= 7).
       allow get: if commercialVerifiedStaffSees(resource == null ? {} : resource.data);
       allow list: if commercialVerifiedStaffLists(resource.data);
-      allow create: if isSignedIn() && paymentRequestStaffWrite(incoming(), false) && hasValidId(docId) &&
+      allow create: if isSignedIn() && commercialDocumentWrite(incoming(), false) && hasValidId(docId) &&
         (!('status' in incoming()) ||
           !(incoming().status in ['APPROVED', 'PAID', 'Đã phê duyệt', 'REJECTED'])) &&
         isValidBoundedString('code', 64) &&
         isValidNonNegNumber('requestedAmount');
-      allow update: if isSignedIn() && paymentRequestStaffWrite(existing(), true) && hasValidId(docId) && idUnchanged() &&
+      allow update: if isSignedIn() && commercialDocumentWrite(existing(), true) && hasValidId(docId) && idUnchanged() &&
         isValidBoundedString('code', 64) &&
         isValidNonNegNumber('requestedAmount');
       allow delete: if subsystemCanonicalAdmin();
@@ -1223,23 +1419,7 @@ service cloud.firestore {
 
     // Collection: erp_liquidations
     match /erp_liquidations/{docId} {
-      function commercialDocumentWrite(data, updating) {
-        let actor = subsystemActor();
-        let verified = isSignedIn() && emailIsVerified() && authEmail() is string &&
-          subsystemActiveStaff(actor) &&
-          actor.get('email', '') is string &&
-          actor.get('email', '').lower() == normalizedAuthEmail();
-        let targetEntity = data.get('entity', 'MIG');
-        let scoped = actor.get('entity', 'MIG') == targetEntity ||
-          actor.get('role', '') == 'SUPREME_ADMIN' ||
-          actor.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC';
-        // Only canonical MIG UID admin can move a record across legal entities.
-        let entityLocked = !updating ||
-          incoming().get('entity', 'MIG') == existing().get('entity', 'MIG') ||
-          subsystemCanonicalAdmin();
-        return verified && targetEntity in ['MIG', 'MVN', 'MSG'] &&
-          scoped && entityLocked;
-      }
+
 
       allow get: if commercialVerifiedStaffSees(resource == null ? {} : resource.data);
       allow list: if commercialVerifiedStaffLists(resource.data);
@@ -1260,13 +1440,6 @@ service cloud.firestore {
     // Mã phiếu là id tài liệu, nên không tạo được hai phiếu cùng mã.
     match /erp_payments/{docId} {
 
-
-      function subsystemCanReadDoc(data, code) {
-        let admin = subsystemCanonicalAdmin();
-        let profile = admin ? {} : subsystemActor();
-        return admin || (subsystemActiveStaff(profile) &&
-          profileSees(profile, data) && hasSubsystemReadGrant(profile, code));
-      }
 
 
 
@@ -1673,29 +1846,13 @@ service cloud.firestore {
     // Collection: erp_audit_logs (append-only; actor and time come from Auth, not the form)
     // Đọc: admin / Ban TGĐ / nhân sự trong đúng pháp nhân, hoặc chính actorUid.
     match /erp_audit_logs/{docId} {
-      function activeStaffReader() {
-        return (hasUidProfile() && profileIsActive(uidProfile())) ||
-          (hasLinkedProfile() && profileIsActive(linkedProfile()));
-      }
 
-      function sameLegalEntity(data) {
-        return data.get('entity', 'MIG') == staffEntityValue();
-      }
 
-      function securityLogProfile(profile) {
-        return profile.get('role', '') == 'SUPREME_ADMIN' ||
-          profile.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC' ||
-          profile.get('departmentCode', '') == 'PHONG_HANH_CHINH_NHAN_SU';
-      }
 
-      function securityLogReader() {
-        return isAdmin() || (
-          activeStaffReader() && (
-            (hasUidProfile() && securityLogProfile(uidProfile())) ||
-            (hasLinkedProfile() && securityLogProfile(linkedProfile()))
-          )
-        );
-      }
+
+
+
+
 
 
 
@@ -1814,47 +1971,10 @@ service cloud.firestore {
     // WRITE now also checks the live UID/email-linked profile, not an Auth department
     // claim that can be stale after department transfer or access revocation.
     match /erp_inventory/{docId} {
-      function subsystemCanReadDoc(data, code) {
-        let admin = subsystemCanonicalAdmin();
-        let profile = admin ? {} : subsystemActor();
-        return admin || (subsystemActiveStaff(profile) &&
-          profileSees(profile, data) && hasSubsystemReadGrant(profile, code));
-      }
 
 
 
-      // Gap3 WRITE-only guards: resolve actor from the persisted profile exactly once.
-      // A stale Auth departmentCode/financeDuty claim must not grant Finance or Warehouse
-      // writes. Cross-entity restrictions apply to create AND update (not only GET).
-      // Worst-case email-linked legacy: admin check (1), uid absent (1),
-      // email index exists+get (2), linked profile index+profile get (2) = 6;
-      // no second admin/entity lookup is needed on UPDATE; maximum 6 for legacy.
-      function inventoryWriteAllowed(data, updating) {
-        let admin = subsystemCanonicalAdmin();
-        let actor = admin ? {} : subsystemActor();
-        let scoped = admin || (subsystemActiveStaff(actor) &&
-          profileSees(actor, data) && inventoryProfile(actor));
-        // Preserve the admin entity-transfer exception without a second isAdmin() lookup.
-        return scoped && (!updating || admin ||
-          incoming().get('entity', 'MIG') == existing().get('entity', 'MIG'));
-      }
 
-
-
-      function deptIs(profile, dept) {
-        return profile.get('departmentCode', '') == dept;
-      }
-
-
-
-      function inventoryProfile(profile) {
-        return profileIsActive(profile) && (
-          deptIs(profile, 'BAN_TONG_GIAM_DOC') ||
-          deptIs(profile, 'PHONG_MUA_HANG_KHO') ||
-          deptIs(profile, 'KHOI_SAN_XUAT_MES') ||
-          profile.get('role', '') == 'SUPREME_ADMIN'
-        );
-      }
 
       allow get: if resource == null ? subsystemCanRead('09_KHO_TRUY_XUAT') : subsystemCanReadDoc(resource.data, '09_KHO_TRUY_XUAT');
       allow list: if subsystemCanReadDoc(resource.data, '09_KHO_TRUY_XUAT');
@@ -1873,19 +1993,9 @@ service cloud.firestore {
 
     // Collection: erp_shipments (theo dõi lô hàng xuất nhập khẩu)
     match /erp_shipments/{docId} {
-      function inventoryWriteAllowed(data, updating) {
-        let admin = subsystemCanonicalAdmin();
-        let actor = admin ? {} : subsystemActor();
-        let scoped = admin || (subsystemActiveStaff(actor) &&
-          profileSees(actor, data) && inventoryProfile(actor));
-        // Preserve the admin entity-transfer exception without a second isAdmin() lookup.
-        return scoped && (!updating || admin ||
-          incoming().get('entity', 'MIG') == existing().get('entity', 'MIG'));
-      }
 
-      function deptIs(profile, dept) {
-        return profile.get('departmentCode', '') == dept;
-      }
+
+
 
 
 
@@ -1925,14 +2035,7 @@ service cloud.firestore {
           d.get('issues', []) is list && d.get('issues', []).size() <= 50;
       }
 
-      function inventoryProfile(profile) {
-        return profileIsActive(profile) && (
-          deptIs(profile, 'BAN_TONG_GIAM_DOC') ||
-          deptIs(profile, 'PHONG_MUA_HANG_KHO') ||
-          deptIs(profile, 'KHOI_SAN_XUAT_MES') ||
-          profile.get('role', '') == 'SUPREME_ADMIN'
-        );
-      }
+
 
       allow get: if resource == null ? subsystemCanRead('08_MUA_HANG_GIA_CONG') : xnkShipmentCanReadDoc(resource.data, false);
       allow list: if xnkShipmentCanReadDoc(resource.data, true);
@@ -2123,12 +2226,7 @@ service cloud.firestore {
     // One scoped actor read for both update roles. Previously the token-only
     // department/financeDuty path could UPDATE and switch the entry's legal entity.
     match /erp_finance_entries/{docId} {
-      function subsystemCanReadDoc(data, code) {
-        let admin = subsystemCanonicalAdmin();
-        let profile = admin ? {} : subsystemActor();
-        return admin || (subsystemActiveStaff(profile) &&
-          profileSees(profile, data) && hasSubsystemReadGrant(profile, code));
-      }
+
 
 
 
@@ -2178,14 +2276,9 @@ service cloud.firestore {
     // Đọc: người trình / người tạo, hoặc hàng duyệt (trưởng phòng, tài chính, BGĐ, admin) cùng pháp nhân.
     // Liên pháp nhân chỉ admin / BGĐ / hồ sơ entity ALL. Thiếu entity khi get = MIG.
     match /erp_approvals/{docId} {
-      function activeStaffReader() {
-        return (hasUidProfile() && profileIsActive(uidProfile())) ||
-          (hasLinkedProfile() && profileIsActive(linkedProfile()));
-      }
 
-      function sameLegalEntity(data) {
-        return data.get('entity', 'MIG') == staffEntityValue();
-      }
+
+
 
 
 
@@ -2200,30 +2293,6 @@ service cloud.firestore {
 
 
 
-      function canApproveEcn() {
-        return isAdmin() || isDeptHeadOf('KHOI_RD_CONG_NGHE') ||
-          (request.auth.token.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC' && claimLive()) ||
-          (hasUidProfile() && boardProfile(uidProfile())) ||
-          (hasLinkedProfile() && boardProfile(linkedProfile()));
-      }
-
-
-
-      function canApproveNcr() {
-        return isAdmin() || isDeptHeadOf('PHONG_QA_QC') ||
-          (request.auth.token.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC' && claimLive()) ||
-          (hasUidProfile() && boardProfile(uidProfile())) ||
-          (hasLinkedProfile() && boardProfile(linkedProfile()));
-      }
-
-
-
-      function canConfirmScan() {
-        return isAdmin() || isDeptHeadOf('KHOI_SAN_XUAT_MES') || isDeptHeadOf('PHONG_QA_QC') ||
-          (request.auth.token.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC' && claimLive()) ||
-          (hasUidProfile() && boardProfile(uidProfile())) ||
-          (hasLinkedProfile() && boardProfile(linkedProfile()));
-      }
 
 
 
@@ -2307,22 +2376,6 @@ service cloud.firestore {
 
 
 
-      function thresholdAt(docId) {
-        let path = /databases/$(database)/documents/erp_settings/$(docId);
-        let present = exists(path);
-        return present ? get(path).data.get('amountThresholdVnd', 200000000) : 200000000;
-      }
-
-
-
-      function salesThresholdOf(data) {
-        return data.get('entity', 'MIG') == 'MVN'
-          ? thresholdAt('sales-approval-MVN')
-          : data.get('entity', 'MIG') == 'MSG'
-            ? thresholdAt('sales-approval-MSG')
-            : thresholdAt('sales-approval-MIG');
-      }
-
 
 
       function salesRouteMatchesAmount() {
@@ -2343,111 +2396,9 @@ service cloud.firestore {
 
 
 
-      // Chốt duyệt: nạp một hồ sơ, xét Ban TGĐ trước trưởng phòng. Không gọi isDeptHeadOf.
-      // Đếm exists/get thực chạy. Trần production: 10.
-      // Chốt thành công, hồ sơ uid: exists+get uid = 2. Không email, không admins, không erp_settings.
-      // Chốt thành công, chỉ usr-* qua email: exists uid (trượt) + exists/get email + exists/get usr = 5.
-      // Người trình uid ACTIVE sửa/trình lại: exists+get uid = 2, rồi exists+get một erp_settings = 4.
-      // Người trình chỉ có email, ACTIVE: 1 (uid trượt) + 4 (email/usr) + 2 (ngưỡng) = 7.
-      // Hồ sơ LOCKED: dừng sau exists+get uid (2) hoặc sau hồ sơ email (5), không đọc ngưỡng.
-      // Tạo phiếu tuyến phòng: exists+get ngưỡng (1–2) + exists+get uid (2). Email thay uid thì +4. Tối đa 7.
-      function profileMayDecide(data, actorKey) {
-        let dept = data.get('departmentCode', '');
-        let role = data.get('role', '');
-        let actorEntity = data.get('entity', '');
-        let route = existing().get('routeTo', '');
-        let itemEntity = existing().get('entity', 'MIG');
-        let board = role == 'SUPREME_ADMIN' || dept == 'BAN_TONG_GIAM_DOC';
-        let salesHead = role == 'DEPT_HEAD' && dept == 'PHONG_KINH_DOANH';
-        // Duyệt nhận làm đơn của MVN: Trưởng phòng KH-SX-KD (PHONG_KINH_DOANH), không phải khối sản xuất.
-        let mvnMes = role == 'DEPT_HEAD' && dept == 'KHOI_SAN_XUAT_MES' && itemEntity == 'MVN' &&
-          existing().get('kind', '') != 'FEASIBILITY';
-        return data.get('status', 'ACTIVE') == 'ACTIVE' &&
-          existing().get('requesterUid', '') != request.auth.uid &&
-          existing().get('createdByUid', '') != request.auth.uid &&
-          existing().get('requesterUid', '') != actorKey &&
-          existing().get('createdByUid', '') != actorKey &&
-          incoming().get('routeTo', '') == route &&
-          (board || (
-            route == 'TRUONG_PHONG_KD' &&
-            (actorEntity == 'ALL' || actorEntity == itemEntity) &&
-            (salesHead || mvnMes)
-          ));
-      }
 
 
 
-      function adminMayDecideSales(uidHit, data) {
-        let tokenAdmin = request.auth.token.get('admin', false) == true ||
-          request.auth.token.get('role', '') == 'SUPREME_ADMIN';
-        let profileOk = !uidHit || data.get('role', '') == 'SUPREME_ADMIN';
-        return ((tokenAdmin && profileOk) || exists(/databases/$(database)/documents/admins/$(request.auth.uid))) &&
-          existing().get('requesterUid', '') != request.auth.uid &&
-          existing().get('createdByUid', '') != request.auth.uid &&
-          incoming().get('routeTo', '') == existing().get('routeTo', '');
-      }
-
-
-
-      // Hồ sơ uid LOCKED dừng sau exists+get (2), không rơi sang email hay claim admin.
-      // Có uid mà role không còn SUPREME_ADMIN thì claim admin không chốt duyệt. Không thêm get.
-      // Không có uid mà hồ sơ email khóa: 1 + 4 rồi dừng. Không hồ sơ nào: claim admin vẫn được đến khi token hết hạn.
-      function salesActorMayDecide() {
-        let path = /databases/$(database)/documents/erp_users/$(request.auth.uid);
-        let uidHit = emailIsVerified() && exists(path);
-        let data = uidHit ? get(path).data : {};
-        let blocked = uidHit && data.get('status', 'ACTIVE') != 'ACTIVE';
-        return !blocked && (
-          (uidHit && profileMayDecide(data, request.auth.uid)) ||
-          emailOrAdminMayDecide(uidHit, data)
-        );
-      }
-
-
-
-      function emailOrAdminMayDecide(uidHit, data) {
-        let ready = emailIsVerified() && authEmail() is string;
-        let path = /databases/$(database)/documents/erp_user_by_email/$(normalizedAuthEmail());
-        let indexed = ready && exists(path);
-        let profileId = indexed ? get(path).data.get('profileId', '') : '';
-        let profilePath = /databases/$(database)/documents/erp_users/$(profileId);
-        let linked = indexed && profileId is string && profileId.size() > 0 && profileId.size() <= 128 &&
-          exists(profilePath);
-        let pdata = linked ? get(profilePath).data : {};
-        let emailBlocked = linked && pdata.get('status', 'ACTIVE') != 'ACTIVE';
-        return !emailBlocked && (
-          (linked && profileMayDecide(pdata, profileId)) ||
-          adminMayDecideSales(uidHit, data)
-        );
-      }
-
-
-
-      function emailIsActiveParty() {
-        let ready = emailIsVerified() && authEmail() is string && request.auth.token.get('locked', false) != true;
-        let path = /databases/$(database)/documents/erp_user_by_email/$(normalizedAuthEmail());
-        let indexed = ready && exists(path);
-        let profileId = indexed ? get(path).data.get('profileId', '') : '';
-        let linked = indexed && profileId is string && profileId.size() > 0 && profileId.size() <= 128 &&
-          exists(/databases/$(database)/documents/erp_users/$(profileId));
-        return linked &&
-          get(/databases/$(database)/documents/erp_users/$(profileId)).data.get('status', 'ACTIVE') == 'ACTIVE' &&
-          (existing().get('requesterUid', '') == profileId || existing().get('createdByUid', '') == profileId);
-      }
-
-
-
-      // Hồ sơ uid LOCKED/DELETED không được rơi sang email. Claim locked cùng nghĩa với Storage.
-      function requesterIsActiveParty() {
-        let path = /databases/$(database)/documents/erp_users/$(request.auth.uid);
-        let uidExists = exists(path);
-        let uidActiveParty = uidExists &&
-          request.auth.token.get('locked', false) != true &&
-          get(path).data.get('status', 'ACTIVE') == 'ACTIVE' &&
-          (existing().get('requesterUid', '') == request.auth.uid ||
-            existing().get('createdByUid', '') == request.auth.uid);
-        return uidExists ? uidActiveParty : emailIsActiveParty();
-      }
 
 
 
@@ -2880,103 +2831,21 @@ service cloud.firestore {
 
     // Kế hoạch thực hiện (MIG) / kế hoạch sản xuất (MVN). Nhân sự trình; đúng tuyến mới chốt.
     match /erp_execution_plans/{docId} {
-      function thresholdAt(docId) {
-        let path = /databases/$(database)/documents/erp_settings/$(docId);
-        let present = exists(path);
-        return present ? get(path).data.get('amountThresholdVnd', 200000000) : 200000000;
-      }
 
-      function salesThresholdOf(data) {
-        return data.get('entity', 'MIG') == 'MVN'
-          ? thresholdAt('sales-approval-MVN')
-          : data.get('entity', 'MIG') == 'MSG'
-            ? thresholdAt('sales-approval-MSG')
-            : thresholdAt('sales-approval-MIG');
-      }
 
-      function profileMayDecide(data, actorKey) {
-        let dept = data.get('departmentCode', '');
-        let role = data.get('role', '');
-        let actorEntity = data.get('entity', '');
-        let route = existing().get('routeTo', '');
-        let itemEntity = existing().get('entity', 'MIG');
-        let board = role == 'SUPREME_ADMIN' || dept == 'BAN_TONG_GIAM_DOC';
-        let salesHead = role == 'DEPT_HEAD' && dept == 'PHONG_KINH_DOANH';
-        // Duyệt nhận làm đơn của MVN: Trưởng phòng KH-SX-KD (PHONG_KINH_DOANH), không phải khối sản xuất.
-        let mvnMes = role == 'DEPT_HEAD' && dept == 'KHOI_SAN_XUAT_MES' && itemEntity == 'MVN' &&
-          existing().get('kind', '') != 'FEASIBILITY';
-        return data.get('status', 'ACTIVE') == 'ACTIVE' &&
-          existing().get('requesterUid', '') != request.auth.uid &&
-          existing().get('createdByUid', '') != request.auth.uid &&
-          existing().get('requesterUid', '') != actorKey &&
-          existing().get('createdByUid', '') != actorKey &&
-          incoming().get('routeTo', '') == route &&
-          (board || (
-            route == 'TRUONG_PHONG_KD' &&
-            (actorEntity == 'ALL' || actorEntity == itemEntity) &&
-            (salesHead || mvnMes)
-          ));
-      }
 
-      function adminMayDecideSales(uidHit, data) {
-        let tokenAdmin = request.auth.token.get('admin', false) == true ||
-          request.auth.token.get('role', '') == 'SUPREME_ADMIN';
-        let profileOk = !uidHit || data.get('role', '') == 'SUPREME_ADMIN';
-        return ((tokenAdmin && profileOk) || exists(/databases/$(database)/documents/admins/$(request.auth.uid))) &&
-          existing().get('requesterUid', '') != request.auth.uid &&
-          existing().get('createdByUid', '') != request.auth.uid &&
-          incoming().get('routeTo', '') == existing().get('routeTo', '');
-      }
 
-      function salesActorMayDecide() {
-        let path = /databases/$(database)/documents/erp_users/$(request.auth.uid);
-        let uidHit = emailIsVerified() && exists(path);
-        let data = uidHit ? get(path).data : {};
-        let blocked = uidHit && data.get('status', 'ACTIVE') != 'ACTIVE';
-        return !blocked && (
-          (uidHit && profileMayDecide(data, request.auth.uid)) ||
-          emailOrAdminMayDecide(uidHit, data)
-        );
-      }
 
-      function emailOrAdminMayDecide(uidHit, data) {
-        let ready = emailIsVerified() && authEmail() is string;
-        let path = /databases/$(database)/documents/erp_user_by_email/$(normalizedAuthEmail());
-        let indexed = ready && exists(path);
-        let profileId = indexed ? get(path).data.get('profileId', '') : '';
-        let profilePath = /databases/$(database)/documents/erp_users/$(profileId);
-        let linked = indexed && profileId is string && profileId.size() > 0 && profileId.size() <= 128 &&
-          exists(profilePath);
-        let pdata = linked ? get(profilePath).data : {};
-        let emailBlocked = linked && pdata.get('status', 'ACTIVE') != 'ACTIVE';
-        return !emailBlocked && (
-          (linked && profileMayDecide(pdata, profileId)) ||
-          adminMayDecideSales(uidHit, data)
-        );
-      }
 
-      function emailIsActiveParty() {
-        let ready = emailIsVerified() && authEmail() is string && request.auth.token.get('locked', false) != true;
-        let path = /databases/$(database)/documents/erp_user_by_email/$(normalizedAuthEmail());
-        let indexed = ready && exists(path);
-        let profileId = indexed ? get(path).data.get('profileId', '') : '';
-        let linked = indexed && profileId is string && profileId.size() > 0 && profileId.size() <= 128 &&
-          exists(/databases/$(database)/documents/erp_users/$(profileId));
-        return linked &&
-          get(/databases/$(database)/documents/erp_users/$(profileId)).data.get('status', 'ACTIVE') == 'ACTIVE' &&
-          (existing().get('requesterUid', '') == profileId || existing().get('createdByUid', '') == profileId);
-      }
 
-      function requesterIsActiveParty() {
-        let path = /databases/$(database)/documents/erp_users/$(request.auth.uid);
-        let uidExists = exists(path);
-        let uidActiveParty = uidExists &&
-          request.auth.token.get('locked', false) != true &&
-          get(path).data.get('status', 'ACTIVE') == 'ACTIVE' &&
-          (existing().get('requesterUid', '') == request.auth.uid ||
-            existing().get('createdByUid', '') == request.auth.uid);
-        return uidExists ? uidActiveParty : emailIsActiveParty();
-      }
+
+
+
+
+
+
+
+
 
 
 
@@ -3094,43 +2963,9 @@ service cloud.firestore {
     }
 
     match /erp_ecn/{docId} {
-      function canApproveEcn() {
-        return isAdmin() || isDeptHeadOf('KHOI_RD_CONG_NGHE') ||
-          (request.auth.token.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC' && claimLive()) ||
-          (hasUidProfile() && boardProfile(uidProfile())) ||
-          (hasLinkedProfile() && boardProfile(linkedProfile()));
-      }
 
 
 
-      function historyOk() {
-        return incoming().history is list &&
-          incoming().history.size() >= 1 &&
-          incoming().history.size() <= 40 &&
-          (
-            (
-              existing().history is list &&
-              incoming().history.size() == existing().history.size() + 1 &&
-              incoming().history[incoming().history.size() - 1].byUid == request.auth.uid &&
-              incoming().history[incoming().history.size() - 1].to == incoming().status
-            ) ||
-            (
-              existing().history is list &&
-              incoming().status == existing().get('status', '') &&
-              incoming().history.size() == existing().history.size()
-            ) ||
-            (!('history' in existing()) &&
-              incoming().history[incoming().history.size() - 1].byUid == request.auth.uid)
-          );
-      }
-
-
-
-      function qualityCreateOk(docId) {
-        return isInternalStaff() && hasValidId(docId) && staffCanReadDoc(incoming()) &&
-          historyOnCreate() &&
-          incoming().requestedByUid == request.auth.uid;
-      }
 
 
 
@@ -3183,39 +3018,11 @@ service cloud.firestore {
     }
 
     match /erp_ncr/{docId} {
-      function canApproveNcr() {
-        return isAdmin() || isDeptHeadOf('PHONG_QA_QC') ||
-          (request.auth.token.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC' && claimLive()) ||
-          (hasUidProfile() && boardProfile(uidProfile())) ||
-          (hasLinkedProfile() && boardProfile(linkedProfile()));
-      }
 
-      function historyOk() {
-        return incoming().history is list &&
-          incoming().history.size() >= 1 &&
-          incoming().history.size() <= 40 &&
-          (
-            (
-              existing().history is list &&
-              incoming().history.size() == existing().history.size() + 1 &&
-              incoming().history[incoming().history.size() - 1].byUid == request.auth.uid &&
-              incoming().history[incoming().history.size() - 1].to == incoming().status
-            ) ||
-            (
-              existing().history is list &&
-              incoming().status == existing().get('status', '') &&
-              incoming().history.size() == existing().history.size()
-            ) ||
-            (!('history' in existing()) &&
-              incoming().history[incoming().history.size() - 1].byUid == request.auth.uid)
-          );
-      }
 
-      function qualityCreateOk(docId) {
-        return isInternalStaff() && hasValidId(docId) && staffCanReadDoc(incoming()) &&
-          historyOnCreate() &&
-          incoming().requestedByUid == request.auth.uid;
-      }
+
+
+
 
       allow get: if mayRead() && (resource == null || staffCanReadDoc(resource.data));
       allow list: if isCrossEntityReader() || (mayRead() && resource.data.entity == staffEntityValue());
@@ -3239,39 +3046,11 @@ service cloud.firestore {
     }
 
     match /erp_scan_events/{docId} {
-      function canConfirmScan() {
-        return isAdmin() || isDeptHeadOf('KHOI_SAN_XUAT_MES') || isDeptHeadOf('PHONG_QA_QC') ||
-          (request.auth.token.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC' && claimLive()) ||
-          (hasUidProfile() && boardProfile(uidProfile())) ||
-          (hasLinkedProfile() && boardProfile(linkedProfile()));
-      }
 
-      function historyOk() {
-        return incoming().history is list &&
-          incoming().history.size() >= 1 &&
-          incoming().history.size() <= 40 &&
-          (
-            (
-              existing().history is list &&
-              incoming().history.size() == existing().history.size() + 1 &&
-              incoming().history[incoming().history.size() - 1].byUid == request.auth.uid &&
-              incoming().history[incoming().history.size() - 1].to == incoming().status
-            ) ||
-            (
-              existing().history is list &&
-              incoming().status == existing().get('status', '') &&
-              incoming().history.size() == existing().history.size()
-            ) ||
-            (!('history' in existing()) &&
-              incoming().history[incoming().history.size() - 1].byUid == request.auth.uid)
-          );
-      }
 
-      function qualityCreateOk(docId) {
-        return isInternalStaff() && hasValidId(docId) && staffCanReadDoc(incoming()) &&
-          historyOnCreate() &&
-          incoming().requestedByUid == request.auth.uid;
-      }
+
+
+
 
       allow get: if mayRead() && (resource == null || staffCanReadDoc(resource.data));
       allow list: if isCrossEntityReader() || (mayRead() && resource.data.entity == staffEntityValue());
@@ -3296,29 +3075,12 @@ service cloud.firestore {
     match /erp_order_acceptance/{docId} {
 
 
-      function orderTypeValueOk(value) {
-        return value in [
-          'SAN_PHAM_CU', 'SAN_PHAM_MOI', 'NGHIEN_CUU_PHAT_TRIEN',
-          'GIA_CONG_MOI', 'GIA_CONG_CU', 'DON_PHAT_TRIEN'
-        ];
-      }
-
 
 
       function legacyOrderType(value) {
         return value == 'SAN_PHAM_CU' || value == 'GIA_CONG_CU';
       }
 
-
-
-      function fulfillmentReadOk() {
-        let admin = orderIsTokenAdmin();
-        let data = admin ? {} : orderActor();
-        let active = admin || actorActive(data);
-        return isSignedIn() && emailIsVerified() && active && (
-          admin || resource == null || actorBroad(data) || resource.data.entity == data.get('entity', '')
-        );
-      }
 
 
 
@@ -3331,22 +3093,6 @@ service cloud.firestore {
       }
 
 
-
-      // Lưu đồ V10.03 bước VI/VII: dấu duyệt chất lượng của Ban TGĐ { by, byUid, at, note }.
-      function boardStampOk(bq) {
-        return bq is map &&
-          bq.keys().hasOnly(['by', 'byUid', 'at', 'note']) &&
-          bq.get('byUid', '') == request.auth.uid &&
-          bq.get('by', '') is string && bq.get('by', '').size() <= 120 &&
-          bq.get('at', '') is string && bq.get('at', '').size() > 0 && bq.get('at', '').size() <= 40 &&
-          bq.get('note', '') is string && bq.get('note', '').size() <= 2000;
-      }
-
-
-
-      function noBoardQuality() {
-        return incoming().get('boardQuality', null) == null;
-      }
 
 
 
@@ -3557,35 +3303,12 @@ service cloud.firestore {
     }
 
     match /erp_order_lots/{docId} {
-      function fulfillmentReadOk() {
-        let admin = orderIsTokenAdmin();
-        let data = admin ? {} : orderActor();
-        let active = admin || actorActive(data);
-        return isSignedIn() && emailIsVerified() && active && (
-          admin || resource == null || actorBroad(data) || resource.data.entity == data.get('entity', '')
-        );
-      }
-
-      function boardStampOk(bq) {
-        return bq is map &&
-          bq.keys().hasOnly(['by', 'byUid', 'at', 'note']) &&
-          bq.get('byUid', '') == request.auth.uid &&
-          bq.get('by', '') is string && bq.get('by', '').size() <= 120 &&
-          bq.get('at', '') is string && bq.get('at', '').size() > 0 && bq.get('at', '').size() <= 40 &&
-          bq.get('note', '') is string && bq.get('note', '').size() <= 2000;
-      }
-
-      function noBoardQuality() {
-        return incoming().get('boardQuality', null) == null;
-      }
 
 
 
-      function qtyField(field) {
-        return (incoming()[field] is int || incoming()[field] is float) &&
-          incoming()[field] >= 0 &&
-          incoming()[field] <= 1000000000000;
-      }
+
+
+
 
 
 
@@ -3783,12 +3506,6 @@ service cloud.firestore {
       }
 
 
-
-      function logisticsActor(data) {
-        let dept = actorDept(data);
-        return actorBoard(data) || dept == 'PHONG_MUA_HANG_KHO' || dept == 'PHONG_KINH_DOANH';
-      }
-
       allow get, list: if fulfillmentReadOk();
       allow create: if lotCreateOk(docId);
       allow update: if lotUpdateOk(docId);
@@ -3796,14 +3513,7 @@ service cloud.firestore {
     }
 
     match /erp_order_shipments/{docId} {
-      function fulfillmentReadOk() {
-        let admin = orderIsTokenAdmin();
-        let data = admin ? {} : orderActor();
-        let active = admin || actorActive(data);
-        return isSignedIn() && emailIsVerified() && active && (
-          admin || resource == null || actorBroad(data) || resource.data.entity == data.get('entity', '')
-        );
-      }
+
 
 
 
@@ -3866,10 +3576,7 @@ service cloud.firestore {
           (prev == 'SHIPPED' && next == 'DELIVERED');
       }
 
-      function logisticsActor(data) {
-        let dept = actorDept(data);
-        return actorBoard(data) || dept == 'PHONG_MUA_HANG_KHO' || dept == 'PHONG_KINH_DOANH';
-      }
+
 
 
 
@@ -3949,18 +3656,9 @@ service cloud.firestore {
     }
 
     match /erp_order_pnl/{docId} {
-      function orderTypeValueOk(value) {
-        return value in [
-          'SAN_PHAM_CU', 'SAN_PHAM_MOI', 'NGHIEN_CUU_PHAT_TRIEN',
-          'GIA_CONG_MOI', 'GIA_CONG_CU', 'DON_PHAT_TRIEN'
-        ];
-      }
 
-      function qtyField(field) {
-        return (incoming()[field] is int || incoming()[field] is float) &&
-          incoming()[field] >= 0 &&
-          incoming()[field] <= 1000000000000;
-      }
+
+
 
 
 
@@ -4103,92 +3801,111 @@ service cloud.firestore {
       allow delete: if orderIsTokenAdmin();
     }
 
+
+
+    // Kiểm soát tài liệu kỹ thuật. Không gọi isInternalStaff() hay hasLinkedProfile().
+    // docActor() = orderActor(): exists+get uid (2) hoặc exists uid trượt + get email + get usr (3). Tối đa 3.
+    // Claim locked hoặc hồ sơ không ACTIVE thì dừng. Token admin chỉ khi hồ sơ trống hoặc hồ sơ ACTIVE và SUPREME_ADMIN.
+    // Đếm exists/get thực chạy. Trần của khối này: 7.
+    // Sổ get/list: hồ sơ ≤3, không đọc cài đặt, không đọc sổ. Tối đa 3.
+    // Sổ update (thư ký): hồ sơ ≤3 + get cài đặt (1). Ban TGĐ không đọc cài đặt. Tối đa 4.
+    // Phiên bản get/list: hồ sơ ≤3. Tối đa 3.
+    // Phiên bản create: hồ sơ ≤3 + get cài đặt (1, bỏ qua nếu Ban TGĐ) + get sổ (1, thiếu sổ thì từ chối). Tối đa 5.
+    // Sửa nháp / thêm tệp: hồ sơ ≤3 + get cài đặt chỉ khi người gọi không phải người lập. Tối đa 4.
+    // Xóa phiên bản: hồ sơ ≤3 + get cài đặt (1) khi không phải quản trị. Tối đa 4.
+    // Ghi cài đặt doc-control: isBoardWriter ≤5, không đọc thêm. Tối đa 5.
+    // Phiếu duyệt tài liệu: hasAny trên approverUids, 0 lượt đọc mới. Trần phiếu duyệt cũ không đổi.
+    function docActor() {
+      return orderActor();
+    }
+
+
+
+
+    // Technical documents are MIG data even though Firebase Auth is shared.
+    // Match a persisted staff profile's *current* email to the verified Auth email.
+    // Never trust a foreign admin token with no MIG profile. Local comparisons only.
+    function docEmailMatches(data) {
+      return authEmail() is string &&
+        data.get('email', '') is string &&
+        data.get('email', '').lower() == normalizedAuthEmail();
+    }
+
+
+
+
+    function docAdmin(data) {
+      let tokenAdmin = request.auth.token.get('admin', false) == true ||
+        request.auth.token.get('role', '') == 'SUPREME_ADMIN';
+      return tokenAdmin && actorActive(data) &&
+        data.get('id', '') == request.auth.uid &&
+        data.get('role', '') == 'SUPREME_ADMIN' &&
+        docEmailMatches(data);
+    }
+
+
+
+
+    function docStaffOk(data) {
+      return isSignedIn() &&
+        request.auth.token.get('passwordResetRequired', false) != true &&
+        data.get('authPasswordResetRequired', false) != true &&
+        request.auth.token.get('locked', false) != true &&
+        emailIsVerified() &&
+        docEmailMatches(data) &&
+        actorActive(data);
+    }
+
+
+
+
+    function docEntitySees(data, record) {
+      return docAdmin(data) || actorBroad(data) || data.get('entity', '') == record.entity;
+    }
+
+
+
+
+    function docSettings(entity) {
+      return get(/databases/$(database)/documents/erp_settings/$('doc-control-' + entity)).data;
+    }
+
+
+
+
+    function docListed(data, ids) {
+      return ids.hasAny([data.get('id', ''), request.auth.uid]);
+    }
+
+
+
+
+    function docRegisterReadOk() {
+      let actor = docActor();
+      return docStaffOk(actor) && (resource == null || docEntitySees(actor, resource.data));
+    }
+
+
+
+
+    function docRegisterListOk() {
+      let actor = docActor();
+      return docStaffOk(actor) && (
+        docAdmin(actor) || actorBroad(actor) || resource.data.entity == actor.get('entity', '')
+      );
+    }
+
+
     match /erp_doc_register/{docId} {
 
 
-      // Kiểm soát tài liệu kỹ thuật. Không gọi isInternalStaff() hay hasLinkedProfile().
-      // docActor() = orderActor(): exists+get uid (2) hoặc exists uid trượt + get email + get usr (3). Tối đa 3.
-      // Claim locked hoặc hồ sơ không ACTIVE thì dừng. Token admin chỉ khi hồ sơ trống hoặc hồ sơ ACTIVE và SUPREME_ADMIN.
-      // Đếm exists/get thực chạy. Trần của khối này: 7.
-      // Sổ get/list: hồ sơ ≤3, không đọc cài đặt, không đọc sổ. Tối đa 3.
-      // Sổ update (thư ký): hồ sơ ≤3 + get cài đặt (1). Ban TGĐ không đọc cài đặt. Tối đa 4.
-      // Phiên bản get/list: hồ sơ ≤3. Tối đa 3.
-      // Phiên bản create: hồ sơ ≤3 + get cài đặt (1, bỏ qua nếu Ban TGĐ) + get sổ (1, thiếu sổ thì từ chối). Tối đa 5.
-      // Sửa nháp / thêm tệp: hồ sơ ≤3 + get cài đặt chỉ khi người gọi không phải người lập. Tối đa 4.
-      // Xóa phiên bản: hồ sơ ≤3 + get cài đặt (1) khi không phải quản trị. Tối đa 4.
-      // Ghi cài đặt doc-control: isBoardWriter ≤5, không đọc thêm. Tối đa 5.
-      // Phiếu duyệt tài liệu: hasAny trên approverUids, 0 lượt đọc mới. Trần phiếu duyệt cũ không đổi.
-      function docActor() {
-        return orderActor();
-      }
 
 
 
-      // Technical documents are MIG data even though Firebase Auth is shared.
-      // Match a persisted staff profile's *current* email to the verified Auth email.
-      // Never trust a foreign admin token with no MIG profile. Local comparisons only.
-      function docEmailMatches(data) {
-        return authEmail() is string &&
-          data.get('email', '') is string &&
-          data.get('email', '').lower() == normalizedAuthEmail();
-      }
 
 
 
-      function docAdmin(data) {
-        let tokenAdmin = request.auth.token.get('admin', false) == true ||
-          request.auth.token.get('role', '') == 'SUPREME_ADMIN';
-        return tokenAdmin && actorActive(data) &&
-          data.get('id', '') == request.auth.uid &&
-          data.get('role', '') == 'SUPREME_ADMIN' &&
-          docEmailMatches(data);
-      }
 
-
-
-      function docStaffOk(data) {
-        return isSignedIn() &&
-          request.auth.token.get('passwordResetRequired', false) != true &&
-          data.get('authPasswordResetRequired', false) != true &&
-          request.auth.token.get('locked', false) != true &&
-          emailIsVerified() &&
-          docEmailMatches(data) &&
-          actorActive(data);
-      }
-
-
-
-      function docEntitySees(data, record) {
-        return docAdmin(data) || actorBroad(data) || data.get('entity', '') == record.entity;
-      }
-
-
-
-      function docSettings(entity) {
-        return get(/databases/$(database)/documents/erp_settings/$('doc-control-' + entity)).data;
-      }
-
-
-
-      function docListed(data, ids) {
-        return ids.hasAny([data.get('id', ''), request.auth.uid]);
-      }
-
-
-
-      function docRegisterReadOk() {
-        let actor = docActor();
-        return docStaffOk(actor) && (resource == null || docEntitySees(actor, resource.data));
-      }
-
-
-
-      function docRegisterListOk() {
-        let actor = docActor();
-        return docStaffOk(actor) && (
-          docAdmin(actor) || actorBroad(actor) || resource.data.entity == actor.get('entity', '')
-        );
-      }
 
 
 
@@ -4286,42 +4003,17 @@ service cloud.firestore {
     }
 
     match /erp_doc_revisions/{docId} {
-      function docActor() {
-        return orderActor();
-      }
 
-      function docEmailMatches(data) {
-        return authEmail() is string &&
-          data.get('email', '') is string &&
-          data.get('email', '').lower() == normalizedAuthEmail();
-      }
 
-      function docAdmin(data) {
-        let tokenAdmin = request.auth.token.get('admin', false) == true ||
-          request.auth.token.get('role', '') == 'SUPREME_ADMIN';
-        return tokenAdmin && actorActive(data) &&
-          data.get('id', '') == request.auth.uid &&
-          data.get('role', '') == 'SUPREME_ADMIN' &&
-          docEmailMatches(data);
-      }
 
-      function docStaffOk(data) {
-        return isSignedIn() &&
-          request.auth.token.get('passwordResetRequired', false) != true &&
-          data.get('authPasswordResetRequired', false) != true &&
-          request.auth.token.get('locked', false) != true &&
-          emailIsVerified() &&
-          docEmailMatches(data) &&
-          actorActive(data);
-      }
 
-      function docEntitySees(data, record) {
-        return docAdmin(data) || actorBroad(data) || data.get('entity', '') == record.entity;
-      }
 
-      function docSettings(entity) {
-        return get(/databases/$(database)/documents/erp_settings/$('doc-control-' + entity)).data;
-      }
+
+
+
+
+
+
 
 
 
@@ -4329,21 +4021,11 @@ service cloud.firestore {
         return get(/databases/$(database)/documents/erp_doc_register/$(docId)).data;
       }
 
-      function docListed(data, ids) {
-        return ids.hasAny([data.get('id', ''), request.auth.uid]);
-      }
 
-      function docRegisterReadOk() {
-        let actor = docActor();
-        return docStaffOk(actor) && (resource == null || docEntitySees(actor, resource.data));
-      }
 
-      function docRegisterListOk() {
-        let actor = docActor();
-        return docStaffOk(actor) && (
-          docAdmin(actor) || actorBroad(actor) || resource.data.entity == actor.get('entity', '')
-        );
-      }
+
+
+
 
 
 
