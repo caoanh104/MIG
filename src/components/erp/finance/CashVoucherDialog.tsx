@@ -1,8 +1,7 @@
 import React, { useState } from 'react';
 import { FileSpreadsheet, Printer, X } from 'lucide-react';
 import { formatExchangeRate, formatVoucherAmount, VOUCHER_FORM_CITATION, type CashVoucher } from '../../../accounting/cashVoucher';
-import { buildCashVoucherHtml } from '../../../accounting/cashVoucherPrint';
-import { printHtmlDocument } from '../../../utils/printUtils';
+import { printCashVoucher } from '../../../accounting/cashVoucherPrint';
 import { xlsxFailureMessage } from '../../../utils/xlsxExport';
 import { Modal } from '../../common/Modal';
 
@@ -29,7 +28,7 @@ export const CashVoucherDialog: React.FC<CashVoucherDialogProps> = ({ voucher, l
       : 'Đang tải sổ kế toán. Định khoản và tài khoản ngân hàng chưa đủ để in. Hãy đợi sổ tải xong.';
 
   const printVoucher = () => {
-    printHtmlDocument(`${voucher.title} ${voucher.voucherNo}`, buildCashVoucherHtml(voucher));
+    printCashVoucher(voucher);
   };
 
   const exportVoucher = async () => {

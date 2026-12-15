@@ -80,3 +80,62 @@ export function buildCashVoucherHtml(voucher: CashVoucher): string {
     <tr>${signs}</tr>
   </table>`;
 }
+
+/**
+ * Tài liệu in của riêng phiếu. Không đi qua bộ lọc chung của printHtmlDocument,
+ * vì bộ lọc đó xóa mọi đoạn on…= kể cả chữ thường như "online = 2".
+ * Nội dung đã được escapeHtmlStrict ở buildCashVoucherHtml.
+ */
+export function cashVoucherDocumentHtml(title: string, bodyHtml: string): string {
+  const safeTitle = escapeHtmlStrict(title);
+  return `<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <title>${safeTitle}</title>
+  <style>
+    @page { size: A4 portrait; margin: 15mm 15mm 15mm 18mm; }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; padding: 0; background: #ffffff; color: #000000;
+      font-family: "Times New Roman", Times, serif; font-size: 13pt; line-height: 1.45;
+    }
+    .a4-container { width: 100%; max-width: 190mm; margin: 0 auto; }
+    table { width: 100%; border-collapse: collapse; margin: 10px 0; }
+    th, td { border: 1px solid #1e293b; padding: 6px 8px; font-size: 11.5pt; vertical-align: top; }
+    th { background-color: #f1f5f9; font-weight: bold; text-align: center; }
+    .no-border, .no-border td, .no-border th { border: none !important; }
+  </style>
+</head>
+<body>
+  <div class="a4-container">
+    ${bodyHtml}
+  </div>
+</body>
+</html>`;
+}
+
+export function printCashVoucher(voucher: CashVoucher): void {
+  if (typeof document === 'undefined') return;
+  const existingFrame = document.getElementById('mig-clean-print-iframe');
+  if (existingFrame) existingFrame.remove();
+  const iframe = document.createElement('iframe');
+  iframe.id = 'mig-clean-print-iframe';
+  iframe.style.position = 'fixed';
+  iframe.style.right = '0';
+  iframe.style.bottom = '0';
+  iframe.style.width = '0';
+  iframe.style.height = '0';
+  iframe.style.border = '0';
+  document.body.appendChild(iframe);
+  const doc = iframe.contentWindow?.document;
+  if (!doc) return;
+  const bodyHtml = buildCashVoucherHtml(voucher);
+  doc.open();
+  doc.write(cashVoucherDocumentHtml(`${voucher.title} ${voucher.voucherNo}`, bodyHtml));
+  doc.close();
+  setTimeout(() => {
+    iframe.contentWindow?.focus();
+    iframe.contentWindow?.print();
+  }, 350);
+}

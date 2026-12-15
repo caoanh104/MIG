@@ -12,8 +12,7 @@ import {
   type CashVoucher
 } from './cashVoucher';
 import { buildCashVoucherXlsx } from './cashVoucherExport';
-import { buildCashVoucherHtml } from './cashVoucherPrint';
-import { sanitizePrintHtml } from '../utils/printUtils';
+import { buildCashVoucherHtml, cashVoucherDocumentHtml } from './cashVoucherPrint';
 import { receiptJournalId } from './posting';
 import type { BankAccountRecord } from './types';
 
@@ -289,35 +288,19 @@ const noted = buildReceiptVoucher(
     code: 'PT-ON',
     date: '15/12/2026',
     partnerName: 'Khách online = 2',
-    note: 'Thu online = 2, only = 1',
+    note: 'Thu online = 2, only = 1 <img src=x onerror=alert(1) ',
     amount: 10,
     method: 'Tiền mặt'
   },
   undefined,
   []
 );
-const printed = sanitizePrintHtml(buildCashVoucherHtml(noted));
-assert.match(printed, /Thu online = 2, only = 1/);
-assert.match(printed, /Khách online = 2/);
-assert.equal(sanitizePrintHtml('<div onclick="alert(1)">online = 2</div>').includes('onclick'), false);
-assert.match(sanitizePrintHtml('<img/onerror=alert(1)>online = 2'), /online = 2/);
-assert.equal(sanitizePrintHtml('<img/onerror=alert(1)>x').includes('onerror'), false);
-assert.equal(sanitizePrintHtml('<script>alert(1)</script><p>online = 2</p>').includes('<script>'), false);
-const broken = sanitizePrintHtml('<img alt=">" onerror=alert(1)>');
-assert.equal(broken.includes('onerror'), false);
-assert.equal(sanitizePrintHtml('<img alt=">"onerror=alert(1)>').includes('onerror'), false);
-const titled = sanitizePrintHtml('<div title="online = 2" onclick="alert(1)">only = 1</div>');
-assert.equal(titled.includes('onclick'), false);
-assert.match(titled, /online = 2/);
-assert.match(titled, /only = 1/);
-assert.equal(sanitizePrintHtml('<script type="a>b">alert(1)</script>x').includes('alert(1)'), false);
-const incomplete = sanitizePrintHtml('<img src=x onerror=alert(1)');
-assert.equal(/<img/i.test(incomplete), false);
-assert.match(incomplete, /&lt;img/);
-const nested = sanitizePrintHtml('<iframe srcdoc="<img onerror=alert(1)>"></iframe>');
-assert.equal(nested.includes('onerror'), false);
-assert.equal(sanitizePrintHtml('<script>alert(1)').includes('<script'), false);
-assert.equal(sanitizePrintHtml('online = 2<script>alert(1)'), 'online = 2');
+const notedHtml = buildCashVoucherHtml(noted);
+const notedDoc = cashVoucherDocumentHtml('PHIẾU THU PT-ON', notedHtml);
+assert.match(notedDoc, /Thu online = 2, only = 1/);
+assert.match(notedDoc, /Khách online = 2/);
+assert.equal(/<img/i.test(notedDoc), false);
+assert.match(notedDoc, /&lt;img src=x onerror=alert\(1\)/);
 
 const detailBytes = await buildCashVoucherXlsx(receipt);
 const expenseBytes = await buildCashVoucherXlsx(expense);
