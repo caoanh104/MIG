@@ -1352,9 +1352,13 @@ async function main() {
     'sales cannot create payroll record',
     setDoc(doc(staff, 'erp_employees', 'emp-new'), { id: 'emp-new', code: 'NV-9', fullName: 'An', baseSalary: 10, entity: 'MIG' })
   );
+  await expectDeny(
+    'finance clerk cannot store salary on the employee profile',
+    setDoc(doc(accounting, 'erp_employees', 'emp-salary'), { id: 'emp-salary', code: 'NV-8', fullName: 'An', baseSalary: 10, entity: 'MIG' })
+  );
   await expectAllow(
-    'finance clerk creates payroll record',
-    setDoc(doc(accounting, 'erp_employees', 'emp-new'), { id: 'emp-new', code: 'NV-9', fullName: 'An', baseSalary: 10, entity: 'MIG' })
+    'finance clerk creates an employee profile with salary held at zero',
+    setDoc(doc(accounting, 'erp_employees', 'emp-new'), { id: 'emp-new', code: 'NV-9', fullName: 'An', baseSalary: 0, entity: 'MIG' })
   );
   await expectDeny(
     'sales cannot create a commission',
