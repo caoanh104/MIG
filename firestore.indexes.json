@@ -115,6 +115,15 @@
         { "fieldPath": "memberUids", "arrayConfig": "CONTAINS" },
         { "fieldPath": "lastMessageAt", "order": "DESCENDING" }
       ]
+    },
+    {
+      "collectionGroup": "erp_hr_office",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "kind", "order": "ASCENDING" },
+        { "fieldPath": "dept", "order": "ASCENDING" },
+        { "fieldPath": "entity", "order": "ASCENDING" }
+      ]
     }
   ],
   "fieldOverrides": []

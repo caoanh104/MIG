@@ -75,6 +75,7 @@ import { resolveSignedInStaffProfile } from '../lib/staffSession';
 import { generateAutoSignatureDataUrl } from '../config/company';
 import { viewerEmailsForCustomer, viewerEmailsFromSources } from '../utils/portalAccess';
 import { buildApprovalRequest, isUnlinkedSeedApproval } from '../utils/approvals';
+import { statusAfterApproval } from '../utils/hrOffice';
 import { decideDocApproval as decideDocRevisionApproval } from '../lib/docControlApi';
 import {
   auth,
@@ -835,8 +836,8 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     const deptSubs = currentUserDeptPerm?.allowedSubsystems || ['01_DIEU_HANH'];
     const customSubs = currentUser.customSubsystems || [];
-    // 22_VAN_THU (thư viện chung) và 23_KE_HOACH_CV (kế hoạch cá nhân): mọi nhân sự đều vào; quyền thật ở firestore.rules.
-    const baseSet = new Set<string>([...deptSubs, ...customSubs, ...(currentUser.accountKind === 'CUSTOMER' ? [] : ['22_VAN_THU', '23_KE_HOACH_CV'])]);
+    // 22_VAN_THU, 23_KE_HOACH_CV, 24_TUYEN_DUNG_KPI: mọi nhân sự đều vào; quyền từng hồ sơ ở firestore.rules.
+    const baseSet = new Set<string>([...deptSubs, ...customSubs, ...(currentUser.accountKind === 'CUSTOMER' ? [] : ['22_VAN_THU', '23_KE_HOACH_CV', '24_TUYEN_DUNG_KPI'])]);
 
     if (baseSet.has('04_CRM')) {
       ['KD01', 'KD02', 'KD03'].forEach((c) => baseSet.add(c));
@@ -2391,6 +2392,20 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           status: approved ? 'ACTIVE' : 'REJECTED',
           updatedAt: new Date().toISOString()
         });
+      }
+    }
+    // 24_TUYEN_DUNG_KPI: duyệt tờ trình thì cập nhật yêu cầu tuyển hoặc ban hành quyết định.
+    if ((target.sourceType === 'erp_hr_office' || target.moduleCode === '24_TUYEN_DUNG_KPI') && sourceId) {
+      const officeId = sanitizeDocId(sourceId);
+      const officeSnap = await getDoc(doc(db, 'erp_hr_office', officeId));
+      if (officeSnap.exists()) {
+        const officeData = officeSnap.data() as Record<string, unknown>;
+        const nextStatus = statusAfterApproval(String(officeData.kind || ''), approved);
+        if (nextStatus) {
+          const next: Record<string, unknown> = { ...officeData, id: officeId, status: nextStatus, up: new Date().toISOString() };
+          delete next.updatedAt;
+          await setDoc(doc(db, 'erp_hr_office', officeId), next);
+        }
       }
     }
     if (target.sourceType === 'asset_handover' && sourceId.includes('/')) {

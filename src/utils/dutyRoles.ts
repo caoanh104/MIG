@@ -247,6 +247,9 @@ export function canDecideApprovalItem(
   if (item.sourceType === 'erp_ecn' || item.moduleCode === '07_SAN_PHAM_CAU_HINH') return canApproveEcn(user);
   if (item.sourceType === 'erp_ncr' || item.moduleCode === '12_CHAT_LUONG') return canApproveNcr(user);
   if (item.sourceType === 'erp_scan_events' || item.moduleCode === '11_THUC_HIEN_SX') return canConfirmScan(user);
+  if (item.sourceType === 'erp_hr_office' || item.moduleCode === '24_TUYEN_DUNG_KPI') {
+    return isExecutiveUser(user) || isDeptHeadOf(user, 'PHONG_HANH_CHINH_NHAN_SU');
+  }
   return isExecutiveUser(user) || user.role === 'DEPT_HEAD' || user.departmentCode === 'PHONG_TAI_CHINH_KE_TOAN';
 }
 

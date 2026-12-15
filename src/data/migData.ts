@@ -314,6 +314,15 @@ export const SUBSYSTEMS: SubsystemMeta[] = [
     description: 'Thư viện tài liệu chung: biểu mẫu, quy chế, hồ sơ pháp lý, tài liệu họp theo pháp nhân và phòng ban; giữ lịch sử phiên bản.',
     iconName: 'FileText'
   },
+  {
+    code: '24_TUYEN_DUNG_KPI',
+    number: '24',
+    title: 'Tuyển dụng, Quyết định, Đào tạo & KPI',
+    leadDept: 'Phòng Hành chính - Nhân sự',
+    group: 'finance_hr',
+    description: 'Yêu cầu tuyển dụng, hồ sơ ứng viên, quyết định nhân sự, đào tạo hội nhập và đánh giá KPI theo pháp nhân.',
+    iconName: 'Users'
+  },
   // Nhóm Vận hành & Hệ thống
   {
     code: '23_KE_HOACH_CV',

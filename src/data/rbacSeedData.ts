@@ -399,6 +399,7 @@ export const INITIAL_DEPT_PERMISSIONS: ERPDepartmentPermission[] = [
       '01_DIEU_HANH',
       '03_TO_CHUC',
       '16_NHAN_SU',
+      '24_TUYEN_DUNG_KPI',
       '17_TAI_SAN',
       '18_HO_SO_NANG_LUC',
       '19_CONG_VIEC_PHE_DUYET',

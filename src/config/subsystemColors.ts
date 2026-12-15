@@ -351,6 +351,20 @@ export const SUBSYSTEM_THEMES: Record<SubsystemCode, SubsystemColorTheme> = {
     primaryBtn: 'bg-amber-600 hover:bg-amber-700 text-white',
     softBadge: 'bg-amber-100 text-amber-900 border-amber-200'
   },
+  '24_TUYEN_DUNG_KPI': {
+    name: 'Rose People',
+    activeBg: 'bg-gradient-to-r from-rose-700 to-pink-700 text-white',
+    activeBorder: 'border-rose-700',
+    activeShadow: 'shadow-rose-700/25',
+    iconBoxBg: 'bg-rose-100 group-hover:bg-rose-200',
+    iconText: 'text-rose-800',
+    numBadge: 'text-rose-800 bg-rose-50 border-rose-200',
+    headerBarGradient: 'from-rose-700 via-pink-700 to-slate-800',
+    headerTintBg: 'bg-gradient-to-br from-white via-white to-rose-50/70',
+    headerBorder: 'border-rose-200/80',
+    primaryBtn: 'bg-rose-700 hover:bg-rose-800 text-white',
+    softBadge: 'bg-rose-100 text-rose-900 border-rose-200'
+  },
   '23_KE_HOACH_CV': {
     name: 'Indigo Planner',
     activeBg: 'bg-gradient-to-r from-indigo-600 to-blue-700 text-white',
