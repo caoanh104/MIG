@@ -161,6 +161,19 @@ service cloud.firestore {
         profile.get('accountKind', '') in ['', 'STAFF'];
     }
 
+    function officeCategory(data) {
+      return data.get('category', '') in [
+        'Đồ dùng văn phòng', 'Nội thất', 'Thiết bị CNTT', 'Phương tiện', 'Công cụ dụng cụ'
+      ];
+    }
+
+    function officeDesk(p, entity) {
+      return subsystemActiveStaff(p)
+        && (p.get('role', '') == 'SUPREME_ADMIN'
+          || p.get('departmentCode', '') in ['PHONG_HANH_CHINH_NHAN_SU', 'BAN_TONG_GIAM_DOC'])
+        && (p.get('entity', 'MIG') == 'ALL' || p.get('entity', 'MIG') == entity);
+    }
+
     // Finance/Kho/Payments MUST NOT inherit a project-wide Firebase Auth admin
     // token or a stale /admins/{uid} entry from another application. Admin
     // requires a current canonical MIG UID profile (not email-only binding).
@@ -977,7 +990,16 @@ service cloud.firestore {
         );
       }
 
-      allow get: if signingCanGetSecret();
+      function officeAssetSecret() {
+        let asset = get(/databases/$(database)/documents/erp_assets/$(resource.data.docId)).data;
+        return resource.data.get('docType', '') == 'asset'
+          && resource.data.get('status', '') == 'ACTIVE'
+          && signingActiveStaff()
+          && officeCategory(asset)
+          && officeDesk(subsystemActor(), asset.get('entity', ''));
+      }
+
+      allow get: if signingCanGetSecret() || officeAssetSecret();
       allow list: if subsystemCanonicalAdmin();
       allow create, update: if signingActiveStaff() && hasValidId(docId) &&
         incoming().createdByUid == request.auth.uid &&
@@ -1014,7 +1036,21 @@ service cloud.firestore {
         isValidBoundedString('docId', 128) &&
         isValidBoundedString('docType', 64) &&
         isValidBoundedString('status', 32);
-      allow update, delete: if subsystemCanonicalAdmin();
+      allow update: if subsystemCanonicalAdmin()
+        || (signingActiveStaff()
+          && officeDesk(subsystemActor(), incoming().payload.get('entity', subsystemActor().get('entity', 'MIG')))
+          && existing().get('docType', '') == 'asset'
+          && existing().status == 'ACTIVE'
+          && officeCategory(get(/databases/$(database)/documents/erp_assets/$(existing().docId)).data)
+          && incoming().docType == existing().docType
+          && incoming().docId == existing().docId
+          && incoming().token == existing().token
+          && incoming().id == existing().id
+          && incoming().status == 'ACTIVE'
+          && incoming().diff(existing()).affectedKeys().hasOnly(['payload', 'updatedAt'])
+          && incoming().payload.diff(existing().payload).affectedKeys().hasOnly(['status'])
+          && incoming().payload.status == 'LIQUIDATED');
+      allow delete: if subsystemCanonicalAdmin();
     }
 
     // Control-plane privilege: Firebase Auth is shared by multiple applications.
@@ -1563,19 +1599,27 @@ service cloud.firestore {
     match /erp_assets/{docId} {
       allow get: if mayRead() && (resource == null || staffCanReadDoc(resource.data));
       allow list: if isCrossEntityReader() || (mayRead() && resource.data.entity == staffEntityValue());
+      function assetOfficeCard(data) {
+        return officeCategory(data);
+      }
+      function assetOfficeWriter() {
+        return officeDesk(subsystemActor(), incoming().get('entity', ''));
+      }
       allow create: if isInternalStaff() && hasValidId(docId) && staffCanReadDoc(incoming()) &&
         !('verifyToken' in incoming()) &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('name', 300) &&
         isValidNonNegNumber('purchasePrice') &&
-        isValidNonNegNumber('currentBookValue');
+        isValidNonNegNumber('currentBookValue') &&
+        (!assetOfficeCard(incoming()) || assetOfficeWriter());
       allow update: if isInternalStaff() && hasValidId(docId) && idUnchanged() &&
         staffCanReadDoc(existing()) && entityUnchanged() &&
         !('verifyToken' in incoming()) &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('name', 300) &&
         isValidNonNegNumber('purchasePrice') &&
-        isValidNonNegNumber('currentBookValue');
+        isValidNonNegNumber('currentBookValue') &&
+        ((!assetOfficeCard(incoming()) && !assetOfficeCard(existing())) || assetOfficeWriter());
       allow delete: if isAdmin();
     }
 
@@ -2916,7 +2960,7 @@ match /erp_employee_change_logs/{docId} {
       function approvalClosedLocked() {
         return !(existing().status in ['Đã phê duyệt', 'Từ chối']) ||
           !incoming().diff(existing()).affectedKeys()
-            .hasAny(['amount', 'title', 'requester', 'requesterUid', 'sourceId', 'sourceType', 'moduleCode']);
+            .hasAny(['amount', 'title', 'requester', 'requesterUid', 'sourceId', 'sourceType', 'moduleCode', 'decidedByUid']);
       }
 
 
@@ -5255,6 +5299,148 @@ match /erp_employee_change_logs/{docId} {
     match /chat_ai_logs/{logId} {
       allow read: if subsystemCanonicalAdmin();
       allow write: if false;
+    }
+    match /erp_office_registers/{docId} {
+      function cvOff(p){return p.get('role','')=='SUPREME_ADMIN'||p.get('departmentCode','') in ['BAN_TONG_GIAM_DOC','PHONG_HANH_CHINH_NHAN_SU'];}
+      function cvEnt(p,data,list){return broadProfile(p)||(list?p.get('entity','MIG')==data.entity:profileSees(p,data));}
+      function cvRead(data,list){let a=subsystemCanonicalAdmin();let p=a?{}:subsystemActor();return a||(subsystemActiveStaff(p)&&cvEnt(p,data,list)&&(cvOff(p)||request.auth.uid in data.get('uids',[])||data.kind=='SEAL'));}
+      function cvDay(n){let v=incoming().get(n,'');return v==''||(v is string&&v.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'));}
+      function cvSt(){let d=incoming();return (d.kind=='IN'&&d.status in ['W','P','X','L'])||(d.kind=='OUT'&&d.status in ['N','C','A','R','H'])||(d.kind=='SEAL'&&d.status in ['G','M','S'])||(d.kind=='REQ'&&d.status in ['C','A','R','K','M','T'])||(d.kind=='LEGAL'&&d.status in ['V','L'])||(d.kind=='COUNTER'&&d.status=='OPEN');}
+      function cvOk(){let d=incoming();return cvSt()&&d.kind in ['COUNTER','IN','OUT','SEAL','REQ','LEGAL']&&d.entity in ['MIG','MVN','MSG']&&d.year.size()==4&&d.summary.size()<1001&&d.note.size()<2001&&d.uids.size()<13&&d.get('sender','').size()<201&&d.get('recipient','').size()<201&&d.get('docNo','').size()<81&&d.get('reason','').size()<1001&&d.get('signerName','').size()<121&&d.get('assigneeName','').size()<121&&d.get('keeperName','').size()<121&&d.get('sealName','').size()<201&&d.get('issuer','').size()<201&&d.get('lastId','').size()<81&&cvDay('receivedOn')&&cvDay('dueOn')&&cvDay('expiresOn')&&cvDay('docDate')&&(d.kind!='IN'||d.receivedOn.matches('^'+d.year+'-[0-9]{2}-[0-9]{2}$'))&&(d.kind!='OUT'||(d.docDate.matches('^'+d.year+'-[0-9]{2}-[0-9]{2}$')&&((d.status!='H'&&d.seq==0&&d.regNo==''&&d.symbol=='')||(d.status=='H'&&d.seq>0))))&&(d.kind!='LEGAL'||d.expiresOn.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'))&&(d.kind!='COUNTER'||(d.book in ['IN','OUT']&&d.seq is int&&d.seq>=0&&d.prefix.size()>1&&d.prefix.size()<17&&d.uids.size()==0))&&(d.kind=='COUNTER'||(d.summary.size()>0&&d.createdByUid in d.uids))&&((d.kind!='SEAL'&&d.kind!='REQ')||d.keeperUid in d.uids);}
+      function cvKeep(){let d=incoming();let s=get(/databases/$(database)/documents/erp_office_registers/$(d.sealId)).data;return d.kind!='REQ'||(s.kind=='SEAL'&&s.entity==d.entity&&s.get('keeperUid','')==d.keeperUid);}
+      function cvNew(){let a=subsystemCanonicalAdmin();let p=a?{}:subsystemActor();let d=incoming();let live=subsystemActiveStaff(p);let off=a||(live&&cvOff(p)&&profileSees(p,d));let own=live&&profileSees(p,d)&&d.createdByUid==request.auth.uid;let start=(d.kind=='IN'&&d.status=='W')||(d.kind=='OUT'&&d.status=='N'&&d.get('approvalId','')==''&&d.seq==0)||(d.kind=='SEAL'&&d.status=='G')||(d.kind=='REQ'&&d.status=='C'&&d.get('approvalId','')=='')||(d.kind=='LEGAL'&&d.status=='V');let slot=d.entity+'-'+d.year+'-';return d.createdByUid==request.auth.uid&&((d.kind=='COUNTER'&&d.seq in [0,1]&&docId==slot+d.book&&off)||(start&&docId!=slot+'IN'&&docId!=slot+'OUT'&&(off||(own&&d.kind in ['OUT','REQ']))));}
+      function cvApr(){let d=incoming();let x=get(/databases/$(database)/documents/erp_approvals/$(d.approvalId)).data;let who=x.get('approvedByUid','');let scope=x.get('approverEntity','');return x.status=='Đã phê duyệt'&&x.sourceId==d.id&&x.get('sourceType','')=='erp_office_registers'&&x.get('entity','')==d.entity&&x.get('createdByUid','')==d.createdByUid&&x.get('kind','')==d.kind&&who.size()>0&&who!=d.createdByUid&&who!=x.get('requesterUid','')&&(scope==d.entity||scope=='ALL'||x.get('approverDept','')=='BAN_TONG_GIAM_DOC');}
+      function cvGate(){let d=incoming();let e=existing();return (d.status!='H'||e.status=='A')&&(d.status!='K'||e.status=='A')&&(d.status!='T'||e.status=='M')&&((d.status!='A'&&!(d.kind=='REQ'&&d.status=='M'&&d.status!=e.status))||cvApr());}
+      function cvNum(){let d=incoming();let go=request.method=='update'&&d.kind=='OUT'&&existing().status=='A'&&d.status=='H';let inn=request.method=='create'&&d.kind=='IN';let book=inn?'IN':'OUT';let path=/databases/$(database)/documents/erp_office_registers/$(d.entity+'-'+d.year+'-'+book);let c=getAfter(path).data;let step=exists(path)?c.seq==get(path).data.seq+1:c.seq==1;return (!go&&!inn)||(d.seq==c.seq&&c.get('lastId','')==d.id&&step&&d.regNo.matches('^0*'+string(d.seq)+'/'+d.year+'$')&&(inn||d.symbol==d.regNo+'/'+c.prefix));}
+      function cvFwd(){let e=existing();let d=incoming();return (e.kind!='OUT'&&e.kind!='REQ')||(e.kind=='OUT'&&((e.status=='N'&&d.status in ['N','C'])||(e.status=='R'&&d.status in ['R','N','C'])||(e.status=='C'&&d.status in ['C','A','R'])||(e.status=='A'&&d.status in ['A','H'])||(e.status=='H'&&d.status=='H')))||(e.kind=='REQ'&&((e.status=='C'&&d.status in ['C','A','R','M'])||(e.status=='R'&&d.status in ['R','C'])||(e.status=='A'&&d.status in ['A','K'])||(e.status=='M'&&d.status in ['M','T'])||((e.status=='K'||e.status=='T')&&d.status==e.status)));}
+      function cvLock(){let e=existing();let d=incoming();let k=incoming().diff(e).affectedKeys();let soft=(e.kind!='OUT'&&e.kind!='REQ')||(e.kind=='OUT'&&e.status in ['N','R']&&d.status in ['N','R','C'])||(e.kind=='REQ'&&e.status=='R'&&d.status in ['R','C']);return soft||k.hasOnly(['status','seq','regNo','symbol','updatedAt','updatedBy','borrowedAt','returnedAt','stampedAt','approvalId']);}
+      function cvUp(){let a=subsystemCanonicalAdmin();let p=a?{}:subsystemActor();let d=incoming();let e=existing();let live=subsystemActiveStaff(p);let off=a||(live&&cvOff(p)&&profileSees(p,d));let k=incoming().diff(e).affectedKeys();let hold=d.entity==e.entity&&d.kind==e.kind&&d.createdByUid==e.createdByUid&&d.createdAt==e.createdAt&&d.year==e.year;let sameNo=d.get('seq',0)==e.get('seq',0)&&d.get('regNo','')==e.get('regNo','')&&d.get('symbol','')==e.get('symbol','');let issuing=d.kind=='OUT'&&e.status=='A'&&d.status=='H';return (d.kind=='COUNTER'&&d.entity==e.entity&&d.book==e.book&&d.year==e.year&&off&&((k.hasOnly(['seq','lastId','updatedAt','updatedBy'])&&d.seq==e.seq+1&&d.prefix==e.prefix&&d.get('lastId','').size()>0)||(k.hasOnly(['prefix','updatedAt','updatedBy'])&&d.seq==e.seq)))||(d.kind!='COUNTER'&&hold&&cvFwd()&&(sameNo||issuing)&&cvGate()&&(!issuing||cvNum())&&cvLock()&&(off||(!off&&live&&profileSees(p,e)&&request.auth.uid in e.uids&&k.hasOnly(['status','approvalId','updatedAt','updatedBy','borrowedAt','returnedAt','stampedAt'])&&!(d.status in ['H','L','S'])&&(d.kind!='REQ'||d.keeperUid==e.keeperUid)&&((d.status!='K'&&d.status!='T'&&d.kind!='SEAL')||e.get('keeperUid','')==request.auth.uid))));}
+      allow get: if resource==null&&isSignedIn()||resource!=null&&cvRead(resource.data,false);
+      allow list: if cvRead(resource.data,true);
+      allow create: if cvNew()&&cvOk()&&cvNum()&&cvKeep()&&hasValidId(docId);
+      allow update: if cvUp()&&cvSt()&&hasValidId(docId)&&idUnchanged();
+      allow delete: if subsystemCanonicalAdmin();
+    }
+    match /erp_asset_office/{docId} {
+      function aoShape() {
+        let d = incoming();
+        return d.keys().size() <= 32
+          && d.kind in ['PURCHASE','USAGE','PLAN','REPAIR','STOCKTAKE','DISPOSAL','COUNTER']
+          && d.entity in ['MIG','MVN','MSG']
+          && d.ownerUid is string && d.ownerUid.size()>=1 && d.ownerUid.size()<=128
+          && d.title is string && d.title.size()>=1 && d.title.size()<=300
+          && d.status is string && d.status.size()>=1 && d.status.size()<=32
+          && d.departmentCode is string && d.departmentCode.size()<=64
+          && isValidBoundedString('note',2000) && isValidBoundedString('reason',2000)
+          && isValidBoundedString('result',2000) && isValidBoundedString('got',2000)
+          && isValidBoundedString('approvalId',128) && isValidBoundedString('assetId',128)
+          && isValidNonNegNumber('estimate') && isValidNonNegNumber('cost')
+          && (!('photo' in d) || (d.photo is string && d.photo.size()<=160000))
+          && (!('lines' in d) || (d.lines is list && d.lines.size()<=400))
+          && (!('items' in d) || (d.items is list && d.items.size()<=40))
+          && (!('rev' in d) || (d.rev is int && d.rev>=0 && d.rev<=100000));
+      }
+      function aoRow(row, status) {
+        return row.status==status && row.sourceId==incoming().id
+          && row.sourceType=='erp_asset_office' && row.entity==incoming().entity
+          && row.get('officeKind','')==incoming().kind
+          && row.get('requesterUid','')==incoming().ownerUid;
+      }
+      function aoLinked(status) {
+        let id = incoming().get('approvalId','');
+        return id.size()>=1 && aoRow(get(/databases/$(database)/documents/erp_approvals/$(id)).data, status);
+      }
+      function aoStaffNew(p) {
+        let d = incoming();
+        return subsystemActiveStaff(p) && d.ownerUid==request.auth.uid
+          && (p.get('entity','MIG')=='ALL' || d.entity==p.get('entity','MIG'))
+          && (d.kind=='USAGE' && d.status=='LOGGED' || d.kind=='REPAIR' && d.status=='OPEN'
+            || d.kind in ['PURCHASE','DISPOSAL'] && d.status in ['DRAFT','SUBMITTED']);
+      }
+      function aoOwnUpdate(p) {
+        let e = existing();
+        let n = incoming().status;
+        return subsystemActiveStaff(p) && e.ownerUid==request.auth.uid && (
+          (e.kind in ['PURCHASE','DISPOSAL'] && e.status=='DRAFT' && n in ['DRAFT','SUBMITTED'])
+          || (e.kind in ['PURCHASE','DISPOSAL'] && e.status=='SUBMITTED' && n=='DRAFT')
+          || (e.kind=='REPAIR' && e.status=='OPEN' && n=='OPEN'));
+      }
+      function aoRead() {
+        let p = subsystemActor();
+        return resource != null && (officeDesk(p, resource.data.entity)
+          || (subsystemActiveStaff(p) && resource.data.ownerUid == request.auth.uid));
+      }
+      function aoCreate() {
+        let p = subsystemActor();
+        let d = incoming();
+        let gate = !(d.kind in ['PURCHASE','DISPOSAL']) || d.status=='DRAFT'
+          || (d.status=='SUBMITTED' && aoLinked('Chờ phê duyệt'));
+        let counter = d.kind!='COUNTER' || (d.rev is int && d.rev>=0 && d.rev<=10000);
+        return aoShape() && gate && counter && (officeDesk(p, d.entity) || aoStaffNew(p));
+      }
+      function aoKeys() {
+        return incoming().diff(existing()).affectedKeys();
+      }
+      function aoFrozen() {
+        return existing().status=='DRAFT' || !(existing().kind in ['PURCHASE','DISPOSAL'])
+          || (existing().status=='SUBMITTED' && incoming().status=='DRAFT'
+            && incoming().get('approvalId','')=='' && incoming().get('approvalState','')==''
+            && aoKeys().hasOnly(['status','approvalId','approvalState','updatedAt']))
+          || (incoming().status!='DRAFT' && aoKeys().hasOnly(['status','result','updatedAt','supplier','got']));
+      }
+      function aoStampRow(id) {
+        let want = incoming().approvalState=='APPROVED' ? 'Đã phê duyệt' : 'Từ chối';
+        let row = get(/databases/$(database)/documents/erp_approvals/$(id)).data;
+        return aoRow(row, want) && row.get('decidedByUid','')==request.auth.uid;
+      }
+      function aoStamp() {
+        let id = existing().get('approvalId','');
+        return aoKeys().hasOnly(['approvalState','updatedAt'])
+          && incoming().approvalState in ['APPROVED','REJECTED']
+          && id.size()>=1 && request.auth.uid!=existing().ownerUid && aoStampRow(id);
+      }
+      function aoStateOk() {
+        return !aoKeys().hasAny(['approvalState'])
+          || (existing().status=='SUBMITTED' && incoming().status=='DRAFT' && incoming().get('approvalState','')=='');
+      }
+      function aoSubmitOk() {
+        return incoming().status!='SUBMITTED' || existing().status=='SUBMITTED'
+          || (aoLinked('Chờ phê duyệt') && aoKeys().hasOnly(['status','approvalId','updatedAt']));
+      }
+      function aoGranted() {
+        let buy = incoming().kind=='PURCHASE' && incoming().status=='PURCHASED' && existing().status!='PURCHASED';
+        let end = incoming().kind=='DISPOSAL' && incoming().status=='DONE' && existing().status!='DONE';
+        return (!buy && !end) || (existing().status=='SUBMITTED'
+          && incoming().get('approvalId','')==existing().get('approvalId','')
+          && aoLinked('Đã phê duyệt'));
+      }
+      function aoFlow() {
+        let e = existing().status;
+        let n = incoming().status;
+        return (incoming().kind!='PURCHASE' || n!='RECEIVED' || e=='PURCHASED' || e=='RECEIVED')
+          && (!(e in ['PURCHASED','RECEIVED','DONE']) || e==n || (e=='PURCHASED' && n=='RECEIVED'));
+      }
+      function aoCode() {
+        return existing().kind!='COUNTER' || (
+          incoming().rev is int && existing().rev is int
+          && incoming().rev>existing().rev && incoming().rev<=10000
+          && aoKeys().hasOnly(['rev','updatedAt']));
+      }
+      function aoUpdate() {
+        let p = subsystemActor();
+        return !aoKeys().hasOnly(['approvalState','updatedAt'])
+          && aoShape() && incoming().kind==existing().kind
+          && incoming().ownerUid==existing().ownerUid && incoming().entity==existing().entity
+          && aoFrozen() && aoSubmitOk() && aoGranted() && aoFlow() && aoStateOk() && aoCode()
+          && !(existing().kind=='STOCKTAKE' && existing().status=='CLOSED')
+          && (officeDesk(p, existing().entity) || aoOwnUpdate(p));
+      }
+      allow get: if aoRead();
+      allow list: if aoRead();
+      allow create: if aoCreate() && hasValidId(docId);
+      allow update: if aoStamp() && hasValidId(docId) && idUnchanged();
+      allow update: if aoUpdate() && hasValidId(docId) && idUnchanged();
+      allow delete: if false;
     }
   }
 }

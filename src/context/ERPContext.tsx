@@ -75,6 +75,7 @@ import { resolveSignedInStaffProfile } from '../lib/staffSession';
 import { generateAutoSignatureDataUrl } from '../config/company';
 import { viewerEmailsForCustomer, viewerEmailsFromSources } from '../utils/portalAccess';
 import { buildApprovalRequest, isUnlinkedSeedApproval } from '../utils/approvals';
+import { OFFICE_COLLECTION, officePatchAfterDecision } from '../utils/officeRegister';
 import { decideDocApproval as decideDocRevisionApproval } from '../lib/docControlApi';
 import { syncOfficeFromApproval } from '../lib/officeAdminApi';
 // Office approvals write status back onto erp_office_admin after Mục 19 decides.
@@ -838,8 +839,14 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     const deptSubs = currentUserDeptPerm?.allowedSubsystems || ['01_DIEU_HANH'];
     const customSubs = currentUser.customSubsystems || [];
-    // 22_VAN_THU, 23_KE_HOACH_CV và 27_HANH_CHINH: mọi nhân sự thấy menu; quyền thật ở firestore.rules.
-    const baseSet = new Set<string>([...deptSubs, ...customSubs, ...(currentUser.accountKind === 'CUSTOMER' ? [] : ['22_VAN_THU', '23_KE_HOACH_CV', '27_HANH_CHINH'])]);
+    // 22, 23 và 27: mọi nhân sự nội bộ thấy menu. 26: chỉ hồ sơ nhân sự, không mở cho khách, đối tác, nhà cung cấp.
+    const deskKind = currentUser.accountKind || 'STAFF';
+    const baseSet = new Set<string>([
+      ...deptSubs,
+      ...customSubs,
+      ...(currentUser.accountKind === 'CUSTOMER' ? [] : ['22_VAN_THU', '23_KE_HOACH_CV', '27_HANH_CHINH']),
+      ...(deskKind === 'STAFF' ? ['26_CONG_VAN'] : []),
+    ]);
 
     if (baseSet.has('04_CRM')) {
       ['KD01', 'KD02', 'KD03'].forEach((c) => baseSet.add(c));
@@ -2262,7 +2269,11 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       rejectReason: decision === 'Từ chối' ? comment || target.rejectReason : target.rejectReason,
       decisionComment: comment || target.decisionComment,
       approvedBy: currentUser?.fullName || 'Ban Giám Đốc MIG',
+      approvedByUid: auth.currentUser?.uid || '',
+      approverEntity: currentUser?.entity || '',
+      approverDept: currentUser?.departmentCode || '',
       approvedAt: new Date().toLocaleString('vi-VN'),
+      decidedByUid: auth.currentUser?.uid || '',
       updatedAt: new Date().toISOString()
     };
     await upsertApproval(updated);
@@ -2273,6 +2284,34 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     const approved = decision === 'Đã phê duyệt';
     const sourceId = target.sourceId || '';
+    if (target.sourceType === OFFICE_COLLECTION && sourceId) {
+      try {
+        const snap = await getDoc(doc(db, OFFICE_COLLECTION, sanitizeDocId(sourceId)));
+        if (snap.exists()) {
+          const data = snap.data() as { kind?: string; mode?: string; status?: string; approvalId?: string };
+          const patch = (data.approvalId || '') === target.id
+            ? officePatchAfterDecision(
+              { kind: data.kind || '', mode: data.mode, status: data.status || '', approvalId: data.approvalId },
+              approved,
+              new Date().toISOString(),
+              target.id
+            )
+            : null;
+          if (patch) {
+            await saveErpDocument(OFFICE_COLLECTION, {
+              ...data,
+              id: sanitizeDocId(sourceId),
+              status: patch.status,
+              ...(patch.borrowedAt ? { borrowedAt: patch.borrowedAt } : {}),
+              updatedAt: new Date().toISOString(),
+              updatedBy: currentUser?.fullName || 'Ban Giám đốc'
+            });
+          }
+        }
+      } catch (err) {
+        console.warn('Không cập nhật được sổ công văn sau phê duyệt:', err);
+      }
+    }
     if (target.sourceType === 'erp_quotes' && sourceId) {
       const quote = quotes.find((q) => q.id === sourceId);
       if (quote) {
@@ -2403,6 +2442,16 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           status: approved ? 'ACTIVE' : 'REJECTED',
           updatedAt: new Date().toISOString()
         });
+      }
+    }
+    if (target.sourceType === 'erp_asset_office' && sourceId) {
+      try {
+        await updateErpDocumentFields('erp_asset_office', sourceId, {
+          approvalState: approved ? 'APPROVED' : 'REJECTED',
+          updatedAt: new Date().toISOString(),
+        });
+      } catch (error) {
+        console.warn('Không ghi được kết quả duyệt lên hồ sơ tài sản:', error);
       }
     }
     if (target.sourceType === 'asset_handover' && sourceId.includes('/')) {

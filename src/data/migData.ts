@@ -293,7 +293,7 @@ export const SUBSYSTEMS: SubsystemMeta[] = [
     title: 'Tài sản & Bảo trì',
     leadDept: 'Hành chính & Bảo trì',
     group: 'finance_hr',
-    description: '2.376 tài sản, danh mục thiết bị R&D 159 mục (5.17 tỷ), máy SMT Juki/Samsung, máy X-ray, lịch bảo trì và hiệu chuẩn.',
+    description: '2.376 tài sản, danh mục thiết bị R&D 159 mục (5.17 tỷ), máy SMT Juki/Samsung, máy X-ray, lịch bảo trì và hiệu chuẩn. Vòng đời văn phòng: mua sắm, cấp phát, điều chuyển, kiểm kê và thanh lý.',
     iconName: 'Wrench'
   },
   {
@@ -322,6 +322,15 @@ export const SUBSYSTEMS: SubsystemMeta[] = [
     group: 'finance_hr',
     description: 'Lịch họp, đặt phòng, biên bản và việc phát sinh, đăng ký xe, giấy đi đường, thanh toán công tác phí (chuyển Kế toán, không ghi sổ) và sổ đón khách.',
     iconName: 'CalendarClock'
+  },
+  {
+    code: '26_CONG_VAN',
+    number: '26',
+    title: 'Công văn & Con dấu',
+    leadDept: 'Hành chính - Nhân sự',
+    group: 'finance_hr',
+    description: 'Sổ công văn đến, sổ công văn đi, quản lý con dấu và nhắc hạn giấy tờ pháp lý theo từng công ty.',
+    iconName: 'FileText'
   },
   // Nhóm Vận hành & Hệ thống
   {

@@ -210,6 +210,10 @@ export const AssetQRVerificationPortal: React.FC<AssetQRVerificationPortalProps>
                   ? 'Đang vận hành tốt'
                   : asset.status === 'AVAILABLE'
                   ? 'Sẵn sàng trong kho'
+                  : asset.status === 'LIQUIDATED'
+                  ? 'Đã thanh lý'
+                  : asset.status === 'BROKEN'
+                  ? 'Hỏng'
                   : asset.status}
               </span>
               {isInternalUser && (
