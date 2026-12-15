@@ -279,7 +279,7 @@ function CandidateCard({
         <div>
           <p className="text-sm font-semibold">{hrTitle(candidate)}</p>
           <p className="text-xs text-slate-500">{String(candidate.body.contact || '')} · {String(candidate.body.source || '')}</p>
-          {candidate.body.cvLink ? <a className="text-xs text-rose-700 underline" href={String(candidate.body.cvLink)} target="_blank" rel="noreferrer">Mở CV</a> : null}
+          {/^https?:\/\//i.test(String(candidate.body.cvLink || '')) ? <a className="text-xs text-rose-700 underline" href={String(candidate.body.cvLink).trim()} target="_blank" rel="noreferrer noopener">Mở CV</a> : null}
         </div>
         {manager ? (
           <select className={inputCls} style={{ width: 140 }} value={candidate.status} onChange={(event) => { setBusy(true); onSave(touchHrDoc(candidate, { status: event.target.value }), `Chuyển ${hrTitle(candidate)} sang ${hrStatusLabel('CAN', event.target.value)}`).finally(() => setBusy(false)); }}>

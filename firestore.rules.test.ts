@@ -3467,7 +3467,7 @@ async function main() {
   const hroBgd = hro('hro-bgd');
   const hroBgm = hro('hro-bgm');
   const officeKinds = ['REQ', 'CAN', 'INT', 'DEC', 'CAS', 'PLN', 'CRS', 'ENR', 'ONB', 'SET', 'REV'];
-  const ownKinds = ['REQ', 'CAS', 'ENR', 'ONB', 'REV', 'PLN', 'SET', 'DEC'];
+  const ownKinds = ['REQ', 'ENR', 'ONB', 'REV', 'PLN', 'SET'];
   await testEnv.withSecurityRulesDisabled(async (ctx) => {
     const db = ctx.firestore();
     const person = (id: string, departmentCode: string, entity: string, role = 'STAFF') =>
@@ -3506,6 +3506,7 @@ async function main() {
     by: 'hro-hc', at: stamp, up: stamp
   };
   await expectAllow('HC-NS tạo hồ sơ ứng viên', setDoc(hroRef(hroHc, 'hro-can-1'), candidate));
+  await expectDeny('liên kết CV phải là http', setDoc(hroRef(hroHc, 'hro-can-js'), { ...candidate, id: 'hro-can-js', body: { ...candidate.body, cvLink: 'javascript:alert(1)' } }));
   await expectDeny('đồng nghiệp không được gán thì không đọc ứng viên', getDoc(hroRef(hroKdHead, 'hro-can-1')));
   await expectAllow('người phỏng vấn đọc hồ sơ ứng viên', getDoc(hroRef(staff, 'hro-can-1')));
   await expectAllow('người phỏng vấn list hồ sơ được gán', getDocs(query(collection(staff, 'erp_hr_office'), where('viewers', 'array-contains', 'staff-1'))));
@@ -3547,6 +3548,7 @@ async function main() {
     by: 'hro-hc', at: stamp, up: stamp
   };
   await expectAllow('HC-NS lập quyết định nháp', setDoc(hroRef(hroHc, 'hro-dec-1'), decision));
+  await expectDeny('nhân sự không đọc quyết định nháp', getDoc(hroRef(staff, 'hro-dec-1')));
   await expectDeny('chuyên viên HC-NS không tự ban hành', setDoc(hroRef(hroHc, 'hro-dec-1'), { ...decision, status: 'I', up: '2026-12-02T00:00:00.000Z' }));
   await expectAllow('trưởng phòng HC-NS ban hành', setDoc(hroRef(hroHead, 'hro-dec-1'), { ...decision, status: 'I', up: '2026-12-02T00:00:00.000Z' }));
   await expectDeny('không sửa quyết định đã ban hành', setDoc(hroRef(hroHead, 'hro-dec-1'), { ...decision, status: 'I', up: '2026-12-03T00:00:00.000Z', body: { ...decision.body, note: 'Sửa' } }));
@@ -3561,6 +3563,15 @@ async function main() {
   await expectDeny('nhân sự không đọc lương người khác', getDoc(hroRef(staff, 'pay-mvn-1')));
   await expectDeny('không sửa mức lương sau khi ban hành', setDoc(hroRef(hroHead, 'pay-hro-dec-1'), { ...issuedPay, up: '2026-12-04T00:00:00.000Z', body: { ...issuedPay.body, amount: 9 } }));
   await expectAllow('nhân sự list lương đã ban hành của mình', getDocs(query(collection(staff, 'erp_hr_office'), where('kind', '==', 'PAY'), where('status', '==', 'I'), where('body.subject', '==', 'staff-1'))));
+  const caseFile = {
+    id: 'hro-cas-1', kind: 'CAS', entity: 'MIG', status: 'O', dept: 'PHONG_KINH_DOANH', owner: 'staff-1', viewers: [],
+    body: { title: 'Khiếu nại Trần Mẫu', note: 'Đang xem xét', caseKind: 'KHIEU_NAI', minutes: 'Biên bản thử', conclusion: '' },
+    by: 'hro-hc', at: stamp, up: stamp
+  };
+  await expectAllow('HC-NS mở vụ việc', setDoc(hroRef(hroHc, 'hro-cas-1'), caseFile));
+  await expectDeny('nhân sự không đọc vụ việc đang mở', getDoc(hroRef(staff, 'hro-cas-1')));
+  await expectAllow('HC-NS đóng vụ việc', setDoc(hroRef(hroHc, 'hro-cas-1'), { ...caseFile, status: 'C', up: '2026-12-02T00:00:00.000Z' }));
+  await expectAllow('nhân sự đọc vụ việc đã đóng', getDoc(hroRef(staff, 'hro-cas-1')));
 
   const review = {
     id: 'hro-rev-1', kind: 'REV', entity: 'MIG', status: 'S', dept: 'PHONG_KINH_DOANH', owner: 'staff-1', viewers: ['hro-kdh'],

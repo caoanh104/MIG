@@ -1,4 +1,4 @@
-import { collection, doc, limit, onSnapshot, query, runTransaction, setDoc, where, type QueryConstraint } from 'firebase/firestore';
+import { collection, doc, getDoc, limit, onSnapshot, query, runTransaction, setDoc, where, type QueryConstraint } from 'firebase/firestore';
 import { db } from './firebase';
 import { HR_COLLECTION, hrQueries, salaryTextIssue, type HrActor, type HrDoc } from '../utils/hrOffice';
 
@@ -7,9 +7,10 @@ export function subscribeHrOffice(
   user: HrActor | null | undefined,
   uid: string,
   onData: (rows: HrDoc[]) => void,
-  onError: (message: string) => void
+  onError: (message: string) => void,
+  authUid = uid
 ): () => void {
-  const plans = hrQueries(user, uid);
+  const plans = hrQueries(user, uid, authUid);
   if (!plans.length) {
     onData([]);
     return () => undefined;
@@ -45,6 +46,11 @@ function rejectSalaryText(item: HrDoc): void {
   if (item.kind === 'PAY') return;
   const issue = salaryTextIssue(item.body);
   if (issue) throw new Error(issue);
+}
+
+export async function readHrDoc(id: string): Promise<HrDoc | null> {
+  const snap = await getDoc(doc(db, HR_COLLECTION, id));
+  return snap.exists() ? (snap.data() as HrDoc) : null;
 }
 
 export async function saveHrDoc(item: HrDoc): Promise<void> {

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useERP } from '../../../context/ERPContext';
 import { buildApprovalRequest } from '../../../utils/approvals';
 import { recordEntityFor } from '../../../utils/dutyRoles';
+import { auth } from '../../../lib/firebase';
 import { saveHrDoc, subscribeHrOffice } from '../../../lib/hrOfficeApi';
 import {
   applyAssignment,
@@ -49,7 +50,7 @@ export default function HrOfficePanel({ selectedEntity, onShowToast }: Props) {
 
   useEffect(() => {
     setError('');
-    return subscribeHrOffice(currentUser, uid, setRows, setError);
+    return subscribeHrOffice(currentUser, uid, setRows, setError, auth.currentUser?.uid || '');
   }, [currentUser, uid]);
 
   const persist = async (doc: HrDoc, summary: string) => {

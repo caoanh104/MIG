@@ -59,6 +59,7 @@ assert.ok(staffQueries.some((query) => query.equals.some((item) => item.value ==
 assert.equal(staffQueries.some((query) => query.equals.some((item) => item.value === 'REV')), false);
 assert.ok(staffQueries.some((query) => query.arrayContains?.field === 'viewers'));
 assert.ok(staffQueries.some((query) => query.equals.some((item) => item.field === 'status' && item.value === 'I')));
+assert.equal(hrQueries(kd, 'profile-1', 'auth-1').some((query) => query.equals.some((item) => item.field === 'body.subject')), false);
 assert.ok(hrQueries(kt, 'uid-kt').some((query) => query.equals.some((item) => item.value === 'PAY') && query.equals.some((item) => item.value === 'MIG')));
 assert.equal(hrQueries(kt, 'uid-kt').some((query) => query.kindIn?.includes('CAN')), false);
 assert.equal(hrQueries(head, 'uid-head').some((query) => query.equals.some((item) => item.value === 'PAY' && query.equals.some((eq) => eq.field === 'entity'))), false);

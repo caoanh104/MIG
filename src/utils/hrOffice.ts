@@ -16,7 +16,7 @@ export type HrEntity = 'MIG' | 'MVN' | 'MSG';
 
 const EMPTY_OWNER: ReadonlySet<HrKind> = new Set(['CAN', 'INT', 'PAY', 'CRS']);
 const OFFICE_KINDS = ['REQ', 'CAN', 'INT', 'DEC', 'CAS', 'PLN', 'CRS', 'ENR', 'ONB', 'SET', 'REV'] as const;
-const OWN_KINDS = ['REQ', 'CAS', 'ENR', 'ONB', 'REV', 'PLN', 'SET', 'DEC'] as const;
+const OWN_KINDS = ['REQ', 'ENR', 'ONB', 'REV', 'PLN', 'SET'] as const;
 const DEC_BODY = ['title', 'note', 'code', 'seq', 'year', 'decisionType', 'employeeName', 'employeeEmail', 'employeeRecordId', 'fromDept', 'toDept', 'fromTitle', 'toTitle', 'effectiveDate', 'hasPay'] as const;
 const SALARY_TEXT = /[0-9]{5,}/;
 const TEXT_KEYS = ['note', 'title', 'conclusion', 'minutes', 'comment', 'reason', 'description'] as const;
@@ -185,7 +185,7 @@ export function visibleEntities(user: HrActor | null | undefined): HrEntity[] {
 }
 
 /** Truy vấn rules chứng minh được. Yêu cầu của cả phòng và phiếu KPI đồng nghiệp đi qua viewers. */
-export function hrQueries(user: HrActor | null | undefined, uid: string): HrQuery[] {
+export function hrQueries(user: HrActor | null | undefined, uid: string, authUid = uid): HrQuery[] {
   if (!activeStaff(user) || !uid) return [];
   const entities = visibleEntities(user);
   const queries: HrQuery[] = [];
@@ -195,6 +195,8 @@ export function hrQueries(user: HrActor | null | undefined, uid: string): HrQuer
     });
   } else {
     queries.push({ equals: [{ field: 'owner', value: uid }], kindIn: OWN_KINDS });
+    queries.push({ equals: [{ field: 'owner', value: uid }, { field: 'kind', value: 'DEC' }, { field: 'status', value: 'I' }] });
+    queries.push({ equals: [{ field: 'owner', value: uid }, { field: 'kind', value: 'CAS' }, { field: 'status', value: 'C' }] });
     const dept = user.departmentCode || '';
     if (dept) {
       entities.forEach((entity) => {
@@ -211,7 +213,9 @@ export function hrQueries(user: HrActor | null | undefined, uid: string): HrQuer
   salaryEntities(user).forEach((entity) => {
     queries.push({ equals: [{ field: 'kind', value: 'PAY' }, { field: 'entity', value: entity }] });
   });
-  queries.push({ equals: [{ field: 'kind', value: 'PAY' }, { field: 'status', value: 'I' }, { field: 'body.subject', value: uid }] });
+  if (authUid && authUid === uid) {
+    queries.push({ equals: [{ field: 'kind', value: 'PAY' }, { field: 'status', value: 'I' }, { field: 'body.subject', value: uid }] });
+  }
   queries.push({ equals: [], arrayContains: { field: 'viewers', value: uid } });
   return queries;
 }

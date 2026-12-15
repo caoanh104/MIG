@@ -1,7 +1,7 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { printHtmlDocument } from '../../../utils/printUtils';
 import type { ERPEmployee, ERPUserAccount } from '../../../types/erp';
-import { createHrDoc } from '../../../lib/hrOfficeApi';
+import { createHrDoc, readHrDoc } from '../../../lib/hrOfficeApi';
 import {
   DECISION_TYPES,
   decisionCode,
@@ -46,6 +46,25 @@ interface Props {
 
 export function DecisionTab({ rows, entity, uid, manager, canPay, people, employees, onSave, onSubmit, onApply, onError }: Props) {
   const decisions = rows.filter((row) => row.kind === 'DEC' && (manager || row.owner === uid));
+  const [loadedPay, setLoadedPay] = useState<Record<string, number>>({});
+  const missingPay = decisions
+    .filter((row) => row.owner === uid && row.status === 'I' && row.body.hasPay && payAmount(rows, row.id) == null)
+    .map((row) => row.id)
+    .join(',');
+  useEffect(() => {
+    if (!missingPay) return;
+    let stop = false;
+    void (async () => {
+      const found: Record<string, number> = {};
+      for (const id of missingPay.split(',')) {
+        const pay = await readHrDoc(payDocId(id)).catch(() => null);
+        const amount = pay?.body.amount;
+        if (typeof amount === 'number') found[id] = amount;
+      }
+      if (!stop) setLoadedPay((prev) => ({ ...prev, ...found }));
+    })();
+    return () => { stop = true; };
+  }, [missingPay, rows]);
   const cases = rows.filter((row) => row.kind === 'CAS');
   const [filter, setFilter] = useState('');
   const [person, setPerson] = useState('');
@@ -181,7 +200,8 @@ export function DecisionTab({ rows, entity, uid, manager, canPay, people, employ
             <tbody>
               {shown.map((row) => {
                 const ownIssued = row.owner === uid && row.status === 'I';
-                const pay = canPay || ownIssued ? payAmount(rows, row.id) : null;
+                const listedPay = payAmount(rows, row.id);
+                const pay = canPay || ownIssued ? (listedPay ?? loadedPay[row.id] ?? null) : null;
                 return (
                   <tr key={row.id} className="border-t border-slate-100">
                     <td className="p-2 font-mono">{String(row.body.code || '')}</td>
