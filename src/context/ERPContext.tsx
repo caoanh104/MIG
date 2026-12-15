@@ -82,6 +82,7 @@ import { saveHrDoc } from '../lib/hrOfficeApi';
 import { OFFICE_COLLECTION, officePatchAfterDecision } from '../utils/officeRegister';
 import { decideDocApproval as decideDocRevisionApproval } from '../lib/docControlApi';
 import { syncOfficeFromApproval } from '../lib/officeAdminApi';
+import { writeAssetOfficeDocs } from '../lib/assetOfficeWriteApi';
 // Office approvals write status back onto erp_office_admin after Mục 19 decides.
 import {
   auth,
@@ -2495,10 +2496,10 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     if (target.sourceType === 'erp_asset_office' && sourceId) {
       try {
-        await updateErpDocumentFields('erp_asset_office', sourceId, {
+        await writeAssetOfficeDocs([{ id: sourceId, merge: true, data: {
           approvalState: approved ? 'APPROVED' : 'REJECTED',
           updatedAt: new Date().toISOString(),
-        });
+        } }]);
       } catch (error) {
         console.warn('Không ghi được kết quả duyệt lên hồ sơ tài sản:', error);
       }

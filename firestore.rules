@@ -5231,124 +5231,15 @@ match /erp_employee_change_logs/{docId} {
       allow delete: if subsystemCanonicalAdmin();
     }
     match /erp_asset_office/{docId} {
-      function aoShape() {
-        let d = incoming();
-        return d.keys().size() <= 32
-          && d.kind in ['PURCHASE','USAGE','PLAN','REPAIR','STOCKTAKE','DISPOSAL','COUNTER']
-          && d.entity in ['MIG','MVN','MSG']
-          && d.ownerUid is string && d.ownerUid.size()>=1 && d.ownerUid.size()<=128
-          && d.title is string && d.title.size()>=1 && d.title.size()<=300
-          && d.status is string && d.status.size()>=1 && d.status.size()<=32
-          && d.departmentCode is string && d.departmentCode.size()<=64
-          && isValidBoundedString('note',2000) && isValidBoundedString('reason',2000)
-          && isValidBoundedString('result',2000) && isValidBoundedString('got',2000)
-          && isValidBoundedString('approvalId',128) && isValidBoundedString('assetId',128)
-          && isValidNonNegNumber('estimate') && isValidNonNegNumber('cost')
-          && (!('photo' in d) || (d.photo is string && d.photo.size()<=160000))
-          && (!('lines' in d) || (d.lines is list && d.lines.size()<=400))
-          && (!('items' in d) || (d.items is list && d.items.size()<=40))
-          && (!('rev' in d) || (d.rev is int && d.rev>=0 && d.rev<=100000));
-      }
-      function aoRow(row, status) {
-        return row.status==status && row.sourceId==incoming().id
-          && row.sourceType=='erp_asset_office' && row.entity==incoming().entity
-          && row.get('officeKind','')==incoming().kind
-          && row.get('requesterUid','')==incoming().ownerUid;
-      }
-      function aoLinked(status) {
-        let id = incoming().get('approvalId','');
-        return id.size()>=1 && aoRow(get(/databases/$(database)/documents/erp_approvals/$(id)).data, status);
-      }
-      function aoStaffNew(p) {
-        let d = incoming();
-        return subsystemActiveStaff(p) && d.ownerUid==request.auth.uid
-          && (p.get('entity','MIG')=='ALL' || d.entity==p.get('entity','MIG'))
-          && (d.kind=='USAGE' && d.status=='LOGGED' || d.kind=='REPAIR' && d.status=='OPEN'
-            || d.kind in ['PURCHASE','DISPOSAL'] && d.status in ['DRAFT','SUBMITTED']);
-      }
-      function aoOwnUpdate(p) {
-        let e = existing();
-        let n = incoming().status;
-        return subsystemActiveStaff(p) && e.ownerUid==request.auth.uid && (
-          (e.kind in ['PURCHASE','DISPOSAL'] && e.status=='DRAFT' && n in ['DRAFT','SUBMITTED'])
-          || (e.kind in ['PURCHASE','DISPOSAL'] && e.status=='SUBMITTED' && n=='DRAFT')
-          || (e.kind=='REPAIR' && e.status=='OPEN' && n=='OPEN'));
-      }
       function aoRead() {
         let p = subsystemActor();
         return resource != null && (officeDesk(p, resource.data.entity)
           || (subsystemActiveStaff(p) && resource.data.ownerUid == request.auth.uid));
       }
-      function aoCreate() {
-        let p = subsystemActor();
-        let d = incoming();
-        let gate = !(d.kind in ['PURCHASE','DISPOSAL']) || d.status=='DRAFT'
-          || (d.status=='SUBMITTED' && aoLinked('Chờ phê duyệt'));
-        let counter = d.kind!='COUNTER' || (d.rev is int && d.rev>=0 && d.rev<=10000);
-        return aoShape() && gate && counter && (officeDesk(p, d.entity) || aoStaffNew(p));
-      }
-      function aoKeys() {
-        return incoming().diff(existing()).affectedKeys();
-      }
-      function aoFrozen() {
-        return existing().status=='DRAFT' || !(existing().kind in ['PURCHASE','DISPOSAL'])
-          || (existing().status=='SUBMITTED' && incoming().status=='DRAFT'
-            && incoming().get('approvalId','')=='' && incoming().get('approvalState','')==''
-            && aoKeys().hasOnly(['status','approvalId','approvalState','updatedAt']))
-          || (incoming().status!='DRAFT' && aoKeys().hasOnly(['status','result','updatedAt','supplier','got']));
-      }
-      function aoStampRow(id) {
-        let want = incoming().approvalState=='APPROVED' ? 'Đã phê duyệt' : 'Từ chối';
-        let row = get(/databases/$(database)/documents/erp_approvals/$(id)).data;
-        return aoRow(row, want) && row.get('decidedByUid','')==request.auth.uid;
-      }
-      function aoStamp() {
-        let id = existing().get('approvalId','');
-        return aoKeys().hasOnly(['approvalState','updatedAt'])
-          && incoming().approvalState in ['APPROVED','REJECTED']
-          && id.size()>=1 && request.auth.uid!=existing().ownerUid && aoStampRow(id);
-      }
-      function aoStateOk() {
-        return !aoKeys().hasAny(['approvalState'])
-          || (existing().status=='SUBMITTED' && incoming().status=='DRAFT' && incoming().get('approvalState','')=='');
-      }
-      function aoSubmitOk() {
-        return incoming().status!='SUBMITTED' || existing().status=='SUBMITTED'
-          || (aoLinked('Chờ phê duyệt') && aoKeys().hasOnly(['status','approvalId','updatedAt']));
-      }
-      function aoGranted() {
-        let buy = incoming().kind=='PURCHASE' && incoming().status=='PURCHASED' && existing().status!='PURCHASED';
-        let end = incoming().kind=='DISPOSAL' && incoming().status=='DONE' && existing().status!='DONE';
-        return (!buy && !end) || (existing().status=='SUBMITTED'
-          && incoming().get('approvalId','')==existing().get('approvalId','')
-          && aoLinked('Đã phê duyệt'));
-      }
-      function aoFlow() {
-        let e = existing().status;
-        let n = incoming().status;
-        return (incoming().kind!='PURCHASE' || n!='RECEIVED' || e=='PURCHASED' || e=='RECEIVED')
-          && (!(e in ['PURCHASED','RECEIVED','DONE']) || e==n || (e=='PURCHASED' && n=='RECEIVED'));
-      }
-      function aoCode() {
-        return existing().kind!='COUNTER' || (
-          incoming().rev is int && existing().rev is int
-          && incoming().rev>existing().rev && incoming().rev<=10000
-          && aoKeys().hasOnly(['rev','updatedAt']));
-      }
-      function aoUpdate() {
-        let p = subsystemActor();
-        return !aoKeys().hasOnly(['approvalState','updatedAt'])
-          && aoShape() && incoming().kind==existing().kind
-          && incoming().ownerUid==existing().ownerUid && incoming().entity==existing().entity
-          && aoFrozen() && aoSubmitOk() && aoGranted() && aoFlow() && aoStateOk() && aoCode()
-          && !(existing().kind=='STOCKTAKE' && existing().status=='CLOSED')
-          && (officeDesk(p, existing().entity) || aoOwnUpdate(p));
-      }
       allow get: if aoRead();
       allow list: if aoRead();
-      allow create: if aoCreate() && hasValidId(docId);
-      allow update: if aoStamp() && hasValidId(docId) && idUnchanged();
-      allow update: if aoUpdate() && hasValidId(docId) && idUnchanged();
+      // Tạo/sửa đi qua hàm writeAssetOffice (functions/src/assetOfficeWrite.ts): rules vượt 256.000 byte sau biên dịch.
+      allow create, update: if false;
       allow delete: if false;
     }
 
