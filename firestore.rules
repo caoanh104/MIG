@@ -4895,6 +4895,15 @@ service cloud.firestore {
         let deptClaim = data.kind == 'TRIP_CLAIM' && ent(x, data) && x.r == 'DEPT_HEAD' && x.d != '' && data.departmentCode == x.d;
         return x.s && (mine || mgr || catalog || pay || deptClaim);
       }
+      function tiedSlot(docId) {
+        let b = getAfter(/databases/$(database)/documents/erp_office_admin/$(incoming().bookingId)).data;
+        return b.kind == 'VEHICLE_REQ' && b.id == incoming().bookingId && b.vehicleId == incoming().vehicleId &&
+          b.ownerUid == incoming().ownerUid && b.entity == incoming().entity && b.slotIds.hasAny([docId]);
+      }
+      function slotBack(d, i) {
+        let s = getAfter(/databases/$(database)/documents/erp_office_admin/$(d.slotIds[i])).data;
+        return s.kind == 'VSLOT' && s.bookingId == d.id && s.vehicleId == d.vehicleId;
+      }
       function make(docId) {
         let x = oa();
         let d = incoming();
@@ -4902,10 +4911,10 @@ service cloud.firestore {
           (x.a || d.departmentCode == x.d) &&
           (!(d.kind in ['ROOM','VEHICLE']) || x.m) &&
           (d.kind != 'THRESHOLD' || ((x.hcHead || x.a) && docId == 'oa-limit-' + d.entity && d.limitVnd is int && d.limitVnd >= 0)) &&
-          (d.kind != 'VSLOT' || (docId == 'vs-' + d.vehicleId + '-' + d.slotKey && d.slotKey.matches('^[0-9]{8}T[0-9]{4}$') && d.bookingId.size() > 0 && d.status == 'HELD' && d.title == 'Giữ xe' && d.note == '')) &&
+          (d.kind != 'VSLOT' || (docId == 'vs-' + d.vehicleId + '-' + d.slotKey && d.slotKey.matches('^[0-9]{8}T[0-9]{4}$') && d.status == 'HELD' && d.title == 'Giữ xe' && d.note == '' && tiedSlot(docId))) &&
           (d.kind != 'HOLD' || ((d.title == 'Đặt phòng' || d.title == 'Đặt xe') && d.note == '' && d.sourceId.size() > 0)) &&
           (d.kind != 'TRIP_CLAIM' || (docId == 'claim-' + d.tripId && claimMath(d) && tripOk(d) && d.status in ['DRAFT','PENDING'])) &&
-          (d.kind != 'VEHICLE_REQ' || (d.status in ['DRAFT','PENDING'] && d.slotKey.matches('^[0-9]{8}T[0-9]{4}$') && d.slotIds.size() >= 1 && d.slotIds[0] == 'vs-' + d.vehicleId + '-' + d.slotKey)) &&
+          (d.kind != 'VEHICLE_REQ' || (d.status in ['DRAFT','PENDING'] && d.slotKey.matches('^[0-9]{8}T[0-9]{4}$') && d.slotIds.size() >= 1 && d.slotIds.size() <= 6 && d.slotIds[0] == 'vs-' + d.vehicleId + '-' + d.slotKey && slotBack(d, 0) && (d.slotIds.size() < 2 || slotBack(d, 1)) && (d.slotIds.size() < 3 || slotBack(d, 2)) && (d.slotIds.size() < 4 || slotBack(d, 3)) && (d.slotIds.size() < 5 || slotBack(d, 4)) && (d.slotIds.size() < 6 || slotBack(d, 5)))) &&
           (d.kind != 'TRIP' || d.status in ['DRAFT','PENDING']) &&
           (d.kind != 'NOTICE' || d.status == 'NEW') &&
           !(d.status in ['APPROVED','DEPT_OK','CHUYEN_KE_TOAN']);
@@ -4934,6 +4943,7 @@ service cloud.firestore {
         let x = oa();
         let meta = hasValidId(docId) && shape() && idUnchanged() && incoming().kind == existing().kind &&
           incoming().ownerUid == existing().ownerUid && incoming().entity == existing().entity &&
+          incoming().departmentCode == existing().departmentCode &&
           incoming().createdAt == existing().createdAt;
         let own = request.auth.uid == existing().ownerUid;
         let draft = own && existing().kind in ['VEHICLE_REQ','TRIP','TRIP_CLAIM','GUEST'] &&

@@ -3508,6 +3508,12 @@ async function main() {
     }));
     await expectDeny('ô giờ đã giữ thì xe không đặt trùng', again.commit());
   }
+  await expectDeny('không giữ giờ xe khi không có phiếu', setDoc(oaRef(oaStaffDb, 'vs-oa-car-1-20261215T0900'), oaDoc('vs-oa-car-1-20261215T0900', 'oa-staff', {
+    kind: 'VSLOT', title: 'Giữ xe', status: 'HELD', vehicleId: 'oa-car-1', slotKey: '20261215T0900', bookingId: 'oa-req-missing', note: '',
+  })));
+  await expectDeny('không đăng ký xe khi thiếu ô giờ', setDoc(oaRef(oaStaffDb, 'oa-req-noslot'), oaDoc('oa-req-noslot', 'oa-staff', {
+    kind: 'VEHICLE_REQ', status: 'PENDING', title: 'Xe thieu gio', vehicleId: 'oa-car-1', slotKey: '20261215T1000', slotIds: ['vs-oa-car-1-20261215T1000'],
+  })));
   await expectAllow('chủ đọc cuộc họp', getDoc(oaRef(oaStaffDb, 'oa-meet-1')));
   await expectAllow('người được mời đọc cuộc họp', getDoc(oaRef(oaPeerDb, 'oa-meet-1')));
   await expectDeny('đồng nghiệp không được mời không đọc', getDoc(oaRef(oaMvnDb, 'oa-meet-1')));
@@ -3542,6 +3548,8 @@ async function main() {
   })));
   await expectAllow('chủ dời giờ giữ phòng', updateDoc(oaRef(oaStaffDb, 'hold-oa-meet-1'), { startsAt: '2026-12-15T10:00', endsAt: '2026-12-15T11:00' }));
   await expectDeny('không ghi tiêu đề cuộc họp vào chỗ giữ', updateDoc(oaRef(oaStaffDb, 'hold-oa-meet-1'), { title: 'Hop giao ban' }));
+  await expectAllow('chủ tạo chuyến nháp', setDoc(oaRef(oaStaffDb, 'oa-trip-draft'), oaDoc('oa-trip-draft', 'oa-staff', { kind: 'TRIP', status: 'DRAFT', title: 'Di Nha Trang', departmentCode: 'PHONG_KINH_DOANH' })));
+  await expectDeny('không đổi phòng khi sửa nháp', updateDoc(oaRef(oaStaffDb, 'oa-trip-draft'), { departmentCode: 'PHONG_HANH_CHINH_NHAN_SU' }));
   await expectAllow('chủ tạo cuộc họp để hủy', setDoc(oaRef(oaStaffDb, 'oa-meet-2'), oaDoc('oa-meet-2', 'oa-staff', { participantUids: ['oa-staff'] })));
   await expectAllow('hành chính hủy cuộc họp của người khác', updateDoc(oaRef(oaHcnsDb, 'oa-meet-2'), { status: 'CANCELLED' }));
   await expectAllow('hành chính gán lái xe', updateDoc(oaRef(oaClerkDb, 'oa-req-1'), { driverUid: 'oa-hcns-nv', driverName: 'An Thu' }));
