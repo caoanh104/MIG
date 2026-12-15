@@ -10,10 +10,10 @@ import { DemoDataBanner } from '../common/DemoDataBanner';
 import { COMPANY_CONFIG, generateAutoSignatureDataUrl } from '../../config/company';
 import { buildAssetQrLabelHtml } from '../../utils/assetQrLabel';
 import {
-  printAssetHandoverA4,
-  exportAssetHandoverToWord,
   buildAssetHandoverHtml
 } from '../../utils/wordExportUtils';
+import { buildMovementHtml, downloadMovementWord, printMovementA4 } from './officeAssets/officePrint';
+import { isOfficeAsset, movementLabel } from '../../utils/officeAssets';
 import { printHtmlDocument } from '../../utils/printUtils';
 import { generateQrSvg } from '../../utils/qrCode';
 import { buildApprovalRequest } from '../../utils/approvals';
@@ -97,7 +97,7 @@ export const AssetManager: React.FC<AssetManagerProps> = ({
   const assetDraft = useDraftAutosave('asset-create', { newCode, newName, newModel, newSerial, newValue, newSpecs });
 
   const filteredAssets = assets.filter(
-    (a) => selectedEntity === 'ALL' || a.entity === selectedEntity
+    (a) => (selectedEntity === 'ALL' || a.entity === selectedEntity) && !isOfficeAsset(a)
   );
 
   /**
@@ -267,6 +267,11 @@ export const AssetManager: React.FC<AssetManagerProps> = ({
         </div>
 
         {/* Asset Cards with QR Code, Handover & Print Controls */}
+        {filteredAssets.length === 0 && (
+          <p className="text-xs text-slate-500">
+            Chưa có thẻ thiết bị kỹ thuật trong phạm vi đang xem. Bảng 159 danh mục bên dưới là số liệu minh họa. Tài sản văn phòng nằm ở tab Danh mục.
+          </p>
+        )}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
           {filteredAssets.map((asset) => {
             const verifyUrl = getPublicAssetQrUrl(asset.assetCode);
@@ -546,13 +551,13 @@ export const AssetManager: React.FC<AssetManagerProps> = ({
               </div>
               <div className="flex items-center gap-2">
                 <button
-                  onClick={() => printAssetHandoverA4(historyModalAsset)}
+                  onClick={() => printMovementA4(historyModalAsset)}
                   className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold flex items-center gap-1.5"
                 >
                   <Printer className="w-3.5 h-3.5" /> In Biên Bản Bàn Giao A4
                 </button>
                 <button
-                  onClick={() => exportAssetHandoverToWord(historyModalAsset)}
+                  onClick={() => downloadMovementWord(historyModalAsset)}
                   className="px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-bold flex items-center gap-1.5"
                 >
                   <FileDown className="w-3.5 h-3.5" /> Xuất Word (.doc)
@@ -583,7 +588,7 @@ export const AssetManager: React.FC<AssetManagerProps> = ({
                         <span className="text-slate-500">{rec.date}</span>
                       </div>
                       <div>
-                        Người nhận: <strong>{rec.toPerson}</strong> ({rec.toPosition})
+                        {movementLabel(rec.movementKind)} · Người nhận: <strong>{rec.toPerson}</strong> ({rec.toPosition})
                       </div>
                       <div className="text-slate-600">Bộ phận: {rec.toDepartment}</div>
                       <div className="text-[11px] text-slate-500">Mục đích: {rec.purpose}</div>
@@ -595,7 +600,15 @@ export const AssetManager: React.FC<AssetManagerProps> = ({
               {/* A4 Preview */}
               <div
                 className="bg-white p-6 rounded-xl border border-slate-300 shadow-inner overflow-x-auto text-slate-900"
-                dangerouslySetInnerHTML={{ __html: buildAssetHandoverHtml(historyModalAsset) }}
+                dangerouslySetInnerHTML={{
+                  __html: (() => {
+                    const latest = historyModalAsset.assignmentHistory?.[0];
+                    if (latest && (latest.movementKind === 'THU_HOI' || latest.movementKind === 'DIEU_CHUYEN')) {
+                      return buildMovementHtml(historyModalAsset, latest);
+                    }
+                    return buildAssetHandoverHtml(historyModalAsset);
+                  })()
+                }}
               />
             </div>
           </div>

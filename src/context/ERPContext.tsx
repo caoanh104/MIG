@@ -2261,6 +2261,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       decisionComment: comment || target.decisionComment,
       approvedBy: currentUser?.fullName || 'Ban Giám Đốc MIG',
       approvedAt: new Date().toLocaleString('vi-VN'),
+      decidedByUid: auth.currentUser?.uid || '',
       updatedAt: new Date().toISOString()
     };
     await upsertApproval(updated);
@@ -2396,6 +2397,16 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           status: approved ? 'ACTIVE' : 'REJECTED',
           updatedAt: new Date().toISOString()
         });
+      }
+    }
+    if (target.sourceType === 'erp_asset_office' && sourceId) {
+      try {
+        await updateErpDocumentFields('erp_asset_office', sourceId, {
+          approvalState: approved ? 'APPROVED' : 'REJECTED',
+          updatedAt: new Date().toISOString(),
+        });
+      } catch (error) {
+        console.warn('Không ghi được kết quả duyệt lên hồ sơ tài sản:', error);
       }
     }
     if (target.sourceType === 'asset_handover' && sourceId.includes('/')) {
