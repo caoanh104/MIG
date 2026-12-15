@@ -112,9 +112,7 @@ assert.equal(canHandlerAdvance(builtIn, 'u-khac'), false);
 const outgoing = {
   id: 'cvout-abc123',
   entity: 'MIG' as const,
-  year: '2026',
-  seq: 1,
-  prefix: 'cv-mig',
+  docDate: '2026-03-02',
   signerName: 'Lê Giám đốc (thử)',
   signerUid: 'u-ky',
   recipient: 'Sở Công Thương',
@@ -124,10 +122,12 @@ const outgoing = {
   note: '',
 };
 assert.equal(outgoingIssue(outgoing), '');
-assert.match(outgoingIssue({ ...outgoing, prefix: 'ký hiệu có dấu' }), /Ký hiệu/);
+assert.match(outgoingIssue({ ...outgoing, docDate: '2026-02-31' }), /Ngày văn bản/);
 assert.equal(prefixIssue('CV-MIG'), '');
 const builtOut = buildOutgoing(outgoing, actor, now);
-assert.equal(builtOut.symbol, '01/2026/CV-MIG');
+assert.equal(builtOut.year, '2026');
+assert.equal(builtOut.seq, 0);
+assert.equal(builtOut.symbol, '');
 assert.equal(builtOut.status, 'N');
 assert.equal(canIssueOutgoing(builtOut), false);
 assert.equal(canIssueOutgoing({ status: 'A' }), true);
@@ -168,11 +168,12 @@ assert.match(sealReqIssue({ ...reqInput, pages: 0 }), /Số trang/);
 const req = buildSealRequest(reqInput, actor, now);
 assert.equal(req.status, 'C');
 assert.equal(keeperConfirm(req, 'u-giu', now), null);
-assert.deepEqual(keeperConfirm({ ...req, status: 'A' }, 'u-giu', now), { status: 'K' });
+assert.deepEqual(keeperConfirm({ ...req, status: 'A' }, 'u-giu', now), { status: 'K', stampedAt: now });
 assert.equal(keeperConfirm({ ...req, status: 'A' }, 'u-khac', now), null);
 const borrow = buildSealRequest({ ...reqInput, mode: 'MUON' }, actor, now);
-assert.deepEqual(officePatchAfterDecision(borrow, true, now), { status: 'M' });
-assert.deepEqual(keeperConfirm({ ...borrow, status: 'M' }, 'u-giu', now), { status: 'T' });
+assert.deepEqual(officePatchAfterDecision(borrow, true, now, borrow.approvalId), { status: 'M', borrowedAt: now });
+assert.deepEqual(officePatchAfterDecision({ ...borrow, status: 'C', approvalId: 'apr-new' }, true, now, 'apr-old'), null);
+assert.deepEqual(keeperConfirm({ ...borrow, status: 'M' }, 'u-giu', now), { status: 'T', returnedAt: now });
 
 const legal = buildLegal({
   id: 'legal-abc',
@@ -198,7 +199,7 @@ assert.equal(legalReminders([legal, { ...legal, id: 'legal-b', expiresOn: '2027-
 
 assert.equal(incomingExportRows([builtIn])[0][0], 'Số đến');
 assert.equal(incomingExportRows([builtIn])[1][0], '01/2026');
-assert.equal(outgoingExportRows([builtOut])[1][1], '01/2026/CV-MIG');
+assert.equal(outgoingExportRows([builtOut])[1][1], '');
 assert.equal(sealExportRows([seal], [req]).some((row) => row[0] === 'Đóng dấu'), true);
 assert.equal(legalExportRows([legal], today)[1][5], 'Còn ≤ 30 ngày');
 assert.ok(approvalIdFor('cvout-abc123', () => 0.1).startsWith('apr-cv-'));

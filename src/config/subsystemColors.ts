@@ -351,7 +351,7 @@ export const SUBSYSTEM_THEMES: Record<SubsystemCode, SubsystemColorTheme> = {
     primaryBtn: 'bg-amber-600 hover:bg-amber-700 text-white',
     softBadge: 'bg-amber-100 text-amber-900 border-amber-200'
   },
-  '24_CONG_VAN': {
+  '26_CONG_VAN': {
     name: 'Amber Dispatch',
     activeBg: 'bg-gradient-to-r from-amber-700 to-stone-700 text-white',
     activeBorder: 'border-amber-700',

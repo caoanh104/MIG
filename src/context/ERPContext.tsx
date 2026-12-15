@@ -836,8 +836,14 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     const deptSubs = currentUserDeptPerm?.allowedSubsystems || ['01_DIEU_HANH'];
     const customSubs = currentUser.customSubsystems || [];
-    // 22_VAN_THU, 23_KE_HOACH_CV, 24_CONG_VAN: mọi nhân sự đều vào; quyền thật ở firestore.rules.
-    const baseSet = new Set<string>([...deptSubs, ...customSubs, ...(currentUser.accountKind === 'CUSTOMER' ? [] : ['22_VAN_THU', '23_KE_HOACH_CV', '24_CONG_VAN'])]);
+    // 22 và 23: mọi nhân sự nội bộ. 26: chỉ hồ sơ nhân sự, không mở cho khách, đối tác, nhà cung cấp.
+    const deskKind = currentUser.accountKind || 'STAFF';
+    const baseSet = new Set<string>([
+      ...deptSubs,
+      ...customSubs,
+      ...(currentUser.accountKind === 'CUSTOMER' ? [] : ['22_VAN_THU', '23_KE_HOACH_CV']),
+      ...(deskKind === 'STAFF' ? ['26_CONG_VAN'] : []),
+    ]);
 
     if (baseSet.has('04_CRM')) {
       ['KD01', 'KD02', 'KD03'].forEach((c) => baseSet.add(c));
@@ -2269,9 +2275,10 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           const data = snap.data() as { kind?: string; mode?: string; status?: string; approvalId?: string };
           const patch = (data.approvalId || '') === target.id
             ? officePatchAfterDecision(
-              { kind: data.kind || '', mode: data.mode, status: data.status || '' },
+              { kind: data.kind || '', mode: data.mode, status: data.status || '', approvalId: data.approvalId },
               approved,
-              new Date().toISOString()
+              new Date().toISOString(),
+              target.id
             )
             : null;
           if (patch) {
@@ -2279,6 +2286,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               ...data,
               id: sanitizeDocId(sourceId),
               status: patch.status,
+              ...(patch.borrowedAt ? { borrowedAt: patch.borrowedAt } : {}),
               updatedAt: new Date().toISOString(),
               updatedBy: currentUser?.fullName || 'Ban Giám đốc'
             });

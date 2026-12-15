@@ -1,26 +1,30 @@
 // Sổ công văn, con dấu và giấy tờ pháp lý. Quyền thật ở firestore.rules.
-import { collection, doc, limit, onSnapshot, query, runTransaction, setDoc, updateDoc, where } from 'firebase/firestore';
+import { collection, doc, limit, onSnapshot, orderBy, query, runTransaction, setDoc, updateDoc, where, type Transaction } from 'firebase/firestore';
 import { db } from './firebase';
 import {
   OFFICE_COLLECTION,
+  applyOutgoingNumber,
   blankCounter,
   counterDocId,
   defaultPrefix,
   nextCounterSeq,
+  type IncomingDoc,
+  type IncomingInput,
   type OfficeBook,
   type OfficeCounter,
   type OfficeDoc,
   type OfficeEntity,
   type OfficeQuery,
   type OfficeUser,
+  type OutgoingDoc,
+  buildIncoming,
   officeQueries,
 } from '../utils/officeRegister';
-
-const LISTEN_LIMIT = 800;
 
 export function subscribeOffice(
   user: OfficeUser | null | undefined,
   uid: string,
+  pageSize: number,
   onData: (rows: OfficeDoc[]) => void,
   onError: (message: string) => void,
   onFull?: (full: boolean) => void,
@@ -38,7 +42,7 @@ export function subscribeOffice(
     onData(Array.from(merged.values()));
     onFull?.(full.some(Boolean));
   };
-  const stops = plans.map((plan, index) => listen(plan, (rows, capped) => {
+  const stops = plans.map((plan, index) => listen(plan, pageSize, (rows, capped) => {
     buckets[index] = rows;
     full[index] = capped;
     emit();
@@ -48,6 +52,7 @@ export function subscribeOffice(
 
 function listen(
   plan: OfficeQuery,
+  pageSize: number,
   onData: (rows: Map<string, OfficeDoc>, capped: boolean) => void,
   onError: (message: string) => void,
 ): () => void {
@@ -55,12 +60,13 @@ function listen(
     collection(db, OFFICE_COLLECTION),
     ...plan.equals.map((item) => where(item.field, '==', item.value)),
     ...(plan.arrayContains ? [where(plan.arrayContains.field, 'array-contains', plan.arrayContains.value)] : []),
-    limit(LISTEN_LIMIT),
+    orderBy('createdAt', 'desc'),
+    limit(pageSize),
   );
   return onSnapshot(q, (snap) => {
     const next = new Map<string, OfficeDoc>();
     snap.forEach((row) => next.set(row.id, row.data() as OfficeDoc));
-    onData(next, snap.size >= LISTEN_LIMIT);
+    onData(next, snap.size >= pageSize);
   }, () => onError('Không tải được sổ công văn. Thử tải lại trang.'));
 }
 
@@ -75,38 +81,87 @@ export interface NumberedDraft {
   actorUid: string;
   actorName: string;
   now: string;
-  /** Văn thư đặt ký hiệu lúc cấp số đi đầu tiên. Nhân sự khác dùng CV-{pháp nhân}. */
   prefix?: string;
-  office: boolean;
 }
 
-/** Cấp số đến hoặc số đi trong một giao dịch, rồi trả số vừa cấp. Hồ sơ ghi riêng ngay sau đó. */
-export async function takeRegisterNumber(draft: NumberedDraft): Promise<{ seq: number; prefix: string }> {
+/** Đọc và tăng sổ số trong giao dịch đang mở. Chỉ văn thư gọi lúc vào sổ đến hoặc phát hành. */
+async function reserveInTransaction(tx: Transaction, draft: NumberedDraft): Promise<{ seq: number; prefix: string }> {
   const id = counterDocId(draft.entity, draft.year, draft.book);
   const ref = doc(db, OFFICE_COLLECTION, id);
+  const snap = await tx.get(ref);
+  const seq = nextCounterSeq(snap.exists() ? Number(snap.data()?.seq) : 0);
+  const currentPrefix = snap.exists() ? String(snap.data()?.prefix || '') : '';
+  const prefix = (currentPrefix || draft.prefix || defaultPrefix(draft.entity)).toUpperCase();
+  const actorName = draft.actorName.slice(0, 120);
+  if (!snap.exists()) {
+    const created: OfficeCounter = {
+      ...blankCounter(draft.entity, draft.year, draft.book, { uid: draft.actorUid, name: draft.actorName }, draft.now, prefix),
+      seq,
+      prefix,
+    };
+    tx.set(ref, created);
+  } else {
+    tx.update(ref, { seq, updatedAt: draft.now, updatedBy: actorName });
+  }
+  return { seq, prefix };
+}
+
+/** Vào sổ đến: cấp số và ghi hồ sơ trong cùng một giao dịch. */
+export async function registerIncoming(input: IncomingInput, actor: { uid: string; name: string }, now: string): Promise<IncomingDoc> {
   return runTransaction(db, async (tx) => {
-    const snap = await tx.get(ref);
-    const seq = nextCounterSeq(snap.exists() ? Number(snap.data().seq) : 0);
-    const currentPrefix = snap.exists() ? String(snap.data().prefix || '') : '';
-    const prefix = (currentPrefix || (draft.office ? draft.prefix : '') || defaultPrefix(draft.entity)).toUpperCase();
-    if (!snap.exists()) {
-      const created: OfficeCounter = {
-        ...blankCounter(draft.entity, draft.year, draft.book, { uid: draft.actorUid, name: draft.actorName }, draft.now, prefix),
-        seq,
-        prefix,
-      };
-      tx.set(ref, created);
-    } else {
-      tx.update(ref, { seq, updatedAt: draft.now, updatedBy: draft.actorName.slice(0, 120) });
-    }
-    return { seq, prefix };
+    const numbered = await reserveInTransaction(tx, {
+      entity: input.entity,
+      year: input.year,
+      book: 'IN',
+      actorUid: actor.uid,
+      actorName: actor.name,
+      now,
+    });
+    const row = buildIncoming({ ...input, seq: numbered.seq }, actor, now);
+    tx.set(doc(db, OFFICE_COLLECTION, row.id), row);
+    return row;
   });
 }
 
-export async function saveSymbolPrefix(counter: OfficeCounter, prefix: string, actorName: string, now: string): Promise<void> {
-  await updateDoc(doc(db, OFFICE_COLLECTION, counter.id), {
-    prefix: prefix.toUpperCase(),
-    updatedAt: now,
-    updatedBy: actorName.slice(0, 120),
+/** Phát hành công văn đi: cấp số đi đúng năm trên văn bản, trong cùng giao dịch với hồ sơ. */
+export async function issueOutgoing(row: OutgoingDoc, actor: { uid: string; name: string }, now: string): Promise<OutgoingDoc> {
+  return runTransaction(db, async (tx) => {
+    const numbered = await reserveInTransaction(tx, {
+      entity: row.entity,
+      year: row.year,
+      book: 'OUT',
+      actorUid: actor.uid,
+      actorName: actor.name,
+      now,
+    });
+    const next = applyOutgoingNumber(row, numbered.seq, numbered.prefix, actor.name, now);
+    tx.set(doc(db, OFFICE_COLLECTION, next.id), next);
+    return next;
   });
+}
+
+/** Đặt ký hiệu cho năm đang chọn. Chưa có sổ thì mở sổ với số 0, chưa cấp số nào. */
+export async function saveSymbolPrefix(args: {
+  entity: OfficeEntity;
+  year: string;
+  prefix: string;
+  actorUid: string;
+  actorName: string;
+  now: string;
+  existing?: OfficeCounter;
+}): Promise<void> {
+  const prefix = args.prefix.toUpperCase();
+  const actorName = args.actorName.slice(0, 120);
+  if (args.existing) {
+    await updateDoc(doc(db, OFFICE_COLLECTION, args.existing.id), {
+      prefix,
+      updatedAt: args.now,
+      updatedBy: actorName,
+    });
+    return;
+  }
+  const created = blankCounter(args.entity, args.year, 'OUT', { uid: args.actorUid, name: args.actorName }, args.now, prefix);
+  created.seq = 0;
+  created.prefix = prefix;
+  await setDoc(doc(db, OFFICE_COLLECTION, created.id), created);
 }

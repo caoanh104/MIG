@@ -5,7 +5,7 @@
  */
 
 export const OFFICE_COLLECTION = 'erp_office_registers';
-export const OFFICE_MODULE = '24_CONG_VAN';
+export const OFFICE_MODULE = '26_CONG_VAN';
 export const OFFICE_SOURCE = 'erp_office_registers';
 
 export type OfficeEntity = 'MIG' | 'MVN' | 'MSG';
@@ -162,6 +162,8 @@ export interface OutgoingDoc extends OfficeBase {
   signerName: string;
   signerUid: string;
   recipient: string;
+  /** Ngày trên văn bản. Năm ký hiệu lấy từ ngày này. */
+  docDate: string;
   approvalId: string;
   status: OutgoingStatus;
 }
@@ -419,9 +421,7 @@ export function incomingIssue(input: IncomingInput): string {
 export interface OutgoingInput {
   id: string;
   entity: OfficeEntity;
-  year: string;
-  seq: number;
-  prefix: string;
+  docDate: string;
   signerName: string;
   signerUid: string;
   recipient: string;
@@ -431,14 +431,15 @@ export interface OutgoingInput {
   note: string;
 }
 
+/** Nháp chưa có số. Số và ký hiệu được cấp lúc phát hành. */
 export function buildOutgoing(input: OutgoingInput, actor: Actor, now: string): OutgoingDoc {
-  const prefix = input.prefix.trim().toUpperCase() || defaultPrefix(input.entity);
   const doc: OutgoingDoc = {
-    ...base('OUT', input.entity, input.year, actor, now, input.id),
+    ...base('OUT', input.entity, input.docDate.slice(0, 4), actor, now, input.id),
     kind: 'OUT',
-    seq: input.seq,
-    regNo: formatRegNo(input.seq, input.year),
-    symbol: formatRegNo(input.seq, input.year, prefix),
+    seq: 0,
+    regNo: '',
+    symbol: '',
+    docDate: input.docDate,
     signerName: clip(input.signerName, 120),
     signerUid: input.signerUid.trim(),
     recipient: clip(input.recipient, 200),
@@ -455,12 +456,24 @@ export function buildOutgoing(input: OutgoingInput, actor: Actor, now: string): 
 
 export function outgoingIssue(input: OutgoingInput): string {
   if (!input.id.startsWith('cvout-')) return 'Mã sổ đi không hợp lệ.';
-  if (!isIsoDate(input.year + '-01-01')) return 'Năm sổ không hợp lệ.';
-  if (!/^[A-Z0-9-]{2,16}$/.test((input.prefix || defaultPrefix(input.entity)).trim().toUpperCase())) return 'Ký hiệu chỉ gồm chữ in, số và gạch ngang, từ 2 đến 16 ký tự.';
+  if (!isIsoDate(input.docDate)) return 'Ngày văn bản chưa đúng (năm-tháng-ngày).';
   if (!clip(input.recipient, 200)) return 'Cần nơi nhận.';
   if (!clip(input.signerName, 120)) return 'Cần người ký.';
   if (!clip(input.summary, 1000)) return 'Cần trích yếu.';
   return '';
+}
+
+/** Gắn số đi vừa cấp vào bản đã duyệt. */
+export function applyOutgoingNumber(doc: OutgoingDoc, seq: number, prefix: string, actorName: string, now: string): OutgoingDoc {
+  return {
+    ...doc,
+    seq,
+    regNo: formatRegNo(seq, doc.year),
+    symbol: formatRegNo(seq, doc.year, prefix),
+    status: 'H',
+    updatedAt: now,
+    updatedBy: clip(actorName, 120) || doc.updatedBy,
+  };
 }
 
 export function prefixIssue(prefix: string): string {
@@ -602,7 +615,9 @@ export function incomingDue(doc: Pick<IncomingDoc, 'status' | 'dueOn'>, today: s
 }
 
 export function overdueIncoming<T extends Pick<IncomingDoc, 'status' | 'dueOn'>>(rows: T[], today: string): T[] {
-  return rows.filter((row) => incomingDue(row, today) === 'OVERDUE');
+  return rows
+    .filter((row) => incomingDue(row, today) === 'OVERDUE')
+    .sort((a, b) => a.dueOn.localeCompare(b.dueOn));
 }
 
 export function legalReminder(expiresOn: string, today: string, status: LegalStatus = 'V'): ReminderBand {
@@ -615,10 +630,12 @@ export function legalReminder(expiresOn: string, today: string, status: LegalSta
 }
 
 export function legalReminders<T extends Pick<LegalPaper, 'expiresOn' | 'status'>>(rows: T[], today: string): T[] {
-  return rows.filter((row) => {
-    const band = legalReminder(row.expiresOn, today, row.status);
-    return band === 'D60' || band === 'D30' || band === 'EXPIRED';
-  });
+  return rows
+    .filter((row) => {
+      const band = legalReminder(row.expiresOn, today, row.status);
+      return band === 'D60' || band === 'D30' || band === 'EXPIRED';
+    })
+    .sort((a, b) => a.expiresOn.localeCompare(b.expiresOn));
 }
 
 export const REMINDER_LABEL: Record<ReminderBand, string> = {
@@ -641,15 +658,17 @@ export function canHandlerAdvance(doc: Pick<IncomingDoc, 'assigneeUid' | 'status
 
 /** Sau phiếu duyệt của Mục 19. null = phiếu không thuộc sổ này hoặc trạng thái không chờ nữa. */
 export function officePatchAfterDecision(
-  doc: { kind: string; mode?: string; status: string },
+  doc: { kind: string; mode?: string; status: string; approvalId?: string },
   approved: boolean,
-  nowIso: string
+  nowIso: string,
+  approvalId?: string
 ): { status: string; borrowedAt?: string } | null {
   if (doc.status !== 'C') return null;
+  if (approvalId && doc.approvalId && doc.approvalId !== approvalId) return null;
   if (doc.kind === 'OUT') return { status: approved ? 'A' : 'R' };
   if (doc.kind === 'REQ') {
     if (!approved) return { status: 'R' };
-    if (doc.mode === 'MUON') return { status: 'M' };
+    if (doc.mode === 'MUON') return { status: 'M', borrowedAt: nowIso };
     return { status: 'A' };
   }
   return null;
@@ -665,8 +684,8 @@ export function keeperConfirm(
   nowIso: string
 ): { status: SealReqStatus; stampedAt?: string; returnedAt?: string } | null {
   if (!uid || doc.keeperUid !== uid) return null;
-  if (doc.mode === 'DONG' && doc.status === 'A') return { status: 'K' };
-  if (doc.mode === 'MUON' && doc.status === 'M') return { status: 'T' };
+  if (doc.mode === 'DONG' && doc.status === 'A') return { status: 'K', stampedAt: nowIso };
+  if (doc.mode === 'MUON' && doc.status === 'M') return { status: 'T', returnedAt: nowIso };
   return null;
 }
 
