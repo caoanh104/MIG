@@ -125,16 +125,17 @@ export function annotateReceiptJournals<T extends LedgerEntry>(
   return entries.map((entry) => {
     if (entry.voucherKind !== 'PHIEU_THU') return entry;
     const payment = byCode.get(entry.code || '') || byCode.get(entry.entryCode || '');
-    if (!payment) return entry;
+    if (!payment) return { ...entry, receiptConfirmed: false };
     if (payment.accountingStatus === 'REJECTED' || (!payment.accountingStatus && payment.status === 'REJECTED')) {
-      return { ...entry, status: 'REJECTED' };
+      return { ...entry, status: 'REJECTED', receiptConfirmed: false };
     }
-    if (isConfirmedReceipt(payment)) return { ...entry, status: 'APPROVED' };
-    return { ...entry, status: 'PENDING' };
+    if (isConfirmedReceipt(payment)) return { ...entry, status: 'APPROVED', receiptConfirmed: true };
+    return { ...entry, status: 'PENDING', receiptConfirmed: false };
   });
 }
 
 export function movementForAccount(entry: LedgerEntry, account: BankAccountRecord): Movement | null {
+  if (entry.voucherKind === 'PHIEU_THU' && entry.receiptConfirmed !== true) return null;
   if (!isPostedToBank(entry)) return null;
   if (entry.kind === 'BANK_CATALOGUE' || entry.voucherKind === 'BANK_CATALOGUE') return null;
   if ((entry.id || '').startsWith('bank-catalogue-')) return null;

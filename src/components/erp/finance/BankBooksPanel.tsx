@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   BANK_OPTIONS,
   bankAccountLabel,
+  catalogueDocuments,
   collectBankAccounts,
   newBankAccountId,
   validateBankAccounts,
@@ -535,8 +536,18 @@ function CatalogueEditor(props: {
     }
   };
 
+  const duplicateCompanies = (['MIG', 'MVN', 'MSG'] as const).filter(
+    (company) => (scope === 'ALL' || scope === company) && catalogueDocuments(props.entries, company).length > 1
+  );
+
   return (
     <div className="space-y-4">
+      {duplicateCompanies.length > 0 && (
+        <p className="text-xs text-amber-900 bg-amber-50 border border-amber-300 rounded-lg p-3">
+          {duplicateCompanies.join(', ')} đang có hơn một danh mục ngân hàng. Sổ đang dùng bản lưu mới nhất.
+          Tài khoản đã xóa ở bản đó không được lấy lại từ bản cũ. Bấm Lưu để ghi đè lên bản mới nhất.
+        </p>
+      )}
       <p className="text-xs text-slate-600">
         Danh mục lưu trong <span className="font-mono">erp_finance_entries</span>, một chứng từ cho mỗi pháp nhân.
         VND gắn TK 1121, USD gắn TK 1122. Không có số liệu mẫu: thêm đúng số tài khoản MB và TCB đang dùng.

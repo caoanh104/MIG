@@ -100,19 +100,42 @@ export function isCatalogueEntry(entry: { id?: string; kind?: string; voucherKin
   return entry.kind === BANK_CATALOGUE_KIND || entry.voucherKind === BANK_CATALOGUE_KIND || (entry.id || '').startsWith('bank-catalogue-');
 }
 
+type CatalogueDoc = {
+  id?: string;
+  entity?: string;
+  kind?: string;
+  voucherKind?: string;
+  updatedAt?: string;
+  bankAccounts?: unknown;
+};
+
+function newestFirst(docs: readonly CatalogueDoc[]): CatalogueDoc[] {
+  return [...docs].sort((a, b) => {
+    const byTime = (b.updatedAt || '').localeCompare(a.updatedAt || '');
+    if (byTime !== 0) return byTime;
+    return (b.id || '').localeCompare(a.id || '');
+  });
+}
+
+export function catalogueDocuments(entries: readonly CatalogueDoc[], entity: CompanyEntity): CatalogueDoc[] {
+  return newestFirst(entries.filter((entry) => isCatalogueEntry(entry) && entry.entity === entity));
+}
+
+/**
+ * Chứng từ mới nhất là bản đầy đủ. Tài khoản chỉ còn ở chứng từ cũ được coi là đã xóa.
+ * Cùng updatedAt thì id lớn hơn thắng, để kết quả không phụ thuộc thứ tự đọc.
+ */
+export function mergeCatalogueAccounts(docs: readonly CatalogueDoc[], entity: CompanyEntity): BankAccountRecord[] {
+  const newest = newestFirst(docs)[0];
+  if (!newest) return [];
+  return parseBankAccounts(newest.bankAccounts, entity);
+}
+
 export function collectBankAccounts(entries: readonly LedgerEntry[], selected: CompanyEntity | 'ALL'): BankAccountRecord[] {
+  const entities: CompanyEntity[] = selected === 'ALL' ? ['MIG', 'MVN', 'MSG'] : [selected];
   const accounts: BankAccountRecord[] = [];
-  const seen = new Set<string>();
-  for (const entry of entries) {
-    if (!isCatalogueEntry(entry)) continue;
-    const entity = asEntity(entry.entity);
-    if (!entity) continue;
-    if (selected !== 'ALL' && entity !== selected) continue;
-    for (const account of parseBankAccounts(entry.bankAccounts, entity)) {
-      if (seen.has(account.id)) continue;
-      seen.add(account.id);
-      accounts.push(account);
-    }
+  for (const entity of entities) {
+    accounts.push(...mergeCatalogueAccounts(catalogueDocuments(entries, entity), entity));
   }
   return accounts.sort((a, b) =>
     `${a.entity}${a.currency}${a.bank}${a.accountNumber}`.localeCompare(`${b.entity}${b.currency}${b.bank}${b.accountNumber}`)
@@ -144,9 +167,9 @@ export function freshCatalogueId(entity: CompanyEntity): string {
  * Dùng chứng từ đúng pháp nhân nếu đã có. Không ghi đè id nổi tiếng đang thuộc pháp nhân khác:
  * rules hiện không buộc id khớp entity, nên một phiếu entity MVN có thể chiếm bank-catalogue-MIG.
  */
-export function resolveCatalogueId(entries: readonly { id?: string; entity?: string; kind?: string; voucherKind?: string }[], entity: CompanyEntity): string {
-  const owned = entries.find((entry) => isCatalogueEntry(entry) && entry.entity === entity && entry.id);
-  if (owned?.id) return owned.id;
+export function resolveCatalogueId(entries: readonly CatalogueDoc[], entity: CompanyEntity): string {
+  const owned = catalogueDocuments(entries, entity);
+  if (owned[0]?.id) return owned[0].id;
   const preferred = catalogueDocId(entity);
   const taken = entries.some((entry) => entry.id === preferred);
   return taken ? freshCatalogueId(entity) : preferred;

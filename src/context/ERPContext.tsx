@@ -1,5 +1,6 @@
 import { onIdTokenChanged } from 'firebase/auth';
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import { isOperatingExpense } from '../accounting/posting';
 import { flushSync } from 'react-dom';
 import { doc, getDoc, setDoc, updateDoc, writeBatch } from 'firebase/firestore';
 import { canConfirmCash, canDecideApprovalItem, canEditSalesThreshold, canReadAllCommissions, canReadPayroll, listEntityScope, approvalListEquals, auditLogListEquals, loginLogListEquals } from '../utils/dutyRoles';
@@ -113,7 +114,10 @@ interface ERPContextValue {
   quotes: ERPQuote[];
   contracts: ERPContract[];
   payments: ERPPayment[];
+  /** Phiếu chi vận hành. Không gồm định khoản phiếu thu hay danh mục ngân hàng. */
   expenses: ERPExpense[];
+  /** Mọi chứng từ erp_finance_entries, kể cả sổ tiền gửi. */
+  financeEntries: ERPExpense[];
   tasks: ERPTask[];
   employees: ERPEmployee[];
   assets: ERPAsset[];
@@ -324,7 +328,11 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     INITIAL_CONTRACTS.map((c) => normalizeCollectionItemInMemory('erp_contracts', c))
   );
   const [payments, setPayments] = useState<ERPPayment[]>(INITIAL_PAYMENTS);
-  const [expenses, setExpenses] = useState<ERPExpense[]>(INITIAL_EXPENSES);
+  const [financeEntries, setFinanceEntries] = useState<ERPExpense[]>(INITIAL_EXPENSES);
+  const expenses = useMemo(
+    () => financeEntries.filter((entry) => isOperatingExpense(entry)),
+    [financeEntries]
+  );
   const [tasks, setTasks] = useState<ERPTask[]>(INITIAL_TASKS);
   const [employees, setEmployees] = useState<ERPEmployee[]>(INITIAL_EMPLOYEES);
   const [assets, setAssets] = useState<ERPAsset[]>(() =>
@@ -706,7 +714,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       syncCollection('erp_quotes', INITIAL_QUOTES, setQuotes),
       syncCollection('erp_contracts', INITIAL_CONTRACTS, setContracts),
       ...(permitted('KD08') ? [syncCollection('erp_payments', INITIAL_PAYMENTS, setPayments)] : []),
-      ...(permitted('15_TAI_CHINH') ? [syncCollection('erp_finance_entries', INITIAL_EXPENSES, setExpenses)] : []),
+      ...(permitted('15_TAI_CHINH') ? [syncCollection('erp_finance_entries', INITIAL_EXPENSES, setFinanceEntries)] : []),
       syncCollection('erp_projects', INITIAL_TASKS, setTasks),
       syncCollection('erp_assets', INITIAL_ASSETS, setAssets),
       syncCollection('erp_login_logs', INITIAL_LOGIN_LOGS, setLoginLogs, false, true, loginLogListEquals(currentUser, auth.currentUser?.uid)),
@@ -736,7 +744,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     // Remove sensitive remnants if this session loses a module grant.
     if (!permitted('KD08')) setPayments([]);
-    if (!permitted('15_TAI_CHINH')) setExpenses([]);
+    if (!permitted('15_TAI_CHINH')) setFinanceEntries([]);
 
     if (canReadPayroll(currentUser)) {
       unsubs.push(syncCollection('erp_employees', INITIAL_EMPLOYEES, setEmployees));
@@ -2025,7 +2033,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const next = { ...expense, status, approvedBy: status === 'APPROVED' ? expense.approvedBy : '' };
     const payload = { ...next, entryCode: next.code };
     await saveErpDocument('erp_finance_entries', payload);
-    setExpenses((prev) => [next, ...prev.filter((e) => e.id !== next.id)]);
+    setFinanceEntries((prev) => [next, ...prev.filter((e) => e.id !== next.id)]);
   };
 
   const upsertFinanceEntry = async (entry: { id: string } & Record<string, unknown>) => {
@@ -2033,7 +2041,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const entryCode = typeof entry.entryCode === 'string' && entry.entryCode ? entry.entryCode : code;
     const payload = { ...entry, id: entry.id, code, entryCode, updatedAt: new Date().toISOString() };
     await saveErpDocument('erp_finance_entries', payload);
-    setExpenses((prev) => {
+    setFinanceEntries((prev) => {
       const next = payload as unknown as ERPExpense;
       const exists = prev.some((item) => item.id === next.id);
       return exists ? prev.map((item) => (item.id === next.id ? { ...item, ...next } : item)) : [next, ...prev];
@@ -2045,7 +2053,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     status: 'APPROVED' | 'REJECTED',
     rejectReason?: string
   ) => {
-    const journal = expenses.find(
+    const journal = financeEntries.find(
       (item) => item.voucherKind === 'PHIEU_THU' && (item.code === paymentCode || item.entryCode === paymentCode)
     );
     if (!journal || journal.status === status) return;
@@ -2321,7 +2329,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           updatedAt: new Date().toISOString()
         };
         await saveErpDocument('erp_finance_entries', { ...next, entryCode: next.code });
-        setExpenses((prev) => prev.map((item) => (item.id === sourceId ? next : item)));
+        setFinanceEntries((prev) => prev.map((item) => (item.id === sourceId ? next : item)));
       }
     }
     if (target.sourceType === 'erp_employees' && sourceId) {
@@ -2647,6 +2655,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         contracts,
         payments,
         expenses,
+        financeEntries,
         tasks,
         employees,
         assets,

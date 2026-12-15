@@ -1,3 +1,5 @@
+import { isOperatingExpense } from '../accounting/posting';
+
 export interface ReceiptStatus {
   status?: string;
   accountingStatus?: string;
@@ -30,6 +32,28 @@ export function isConfirmedReceipt(payment: ReceiptStatus): boolean {
 /** Phiếu chi đã được ghi nhận chi. Phiếu chờ duyệt hoặc bị từ chối không cộng vào tổng chi. */
 export function isBookedExpense(expense: { status?: string }): boolean {
   return expense.status !== 'PENDING' && expense.status !== 'REJECTED';
+}
+
+/**
+ * Chi phí vận hành đã duyệt. Phiếu thu (kể cả đã xác nhận) và danh mục ngân hàng không phải chi phí.
+ */
+export function operatingCostTotal(
+  entries: readonly {
+    id?: string;
+    kind?: string;
+    voucherKind?: string;
+    status?: string;
+    amount?: number;
+    contractCode?: string;
+  }[],
+  contractCode?: string
+): number {
+  return entries.reduce((sum, entry) => {
+    if (!isOperatingExpense(entry)) return sum;
+    if (contractCode && entry.contractCode !== contractCode) return sum;
+    if (entry.status !== 'APPROVED' && entry.status !== 'PAID') return sum;
+    return sum + (Number(entry.amount) || 0);
+  }, 0);
 }
 
 /** Đề nghị đã lập nhưng kế toán chưa xác nhận tiền về. */

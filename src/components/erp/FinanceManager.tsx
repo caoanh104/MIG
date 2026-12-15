@@ -12,7 +12,7 @@ import { buildApprovalRequest } from '../../utils/approvals';
 import { isBookedExpense, isConfirmedReceipt, isPendingAccountingReceipt } from '../../utils/financeReceipt';
 import { canPrepareFinance, recordEntityFor } from '../../utils/dutyRoles';
 import { viLabel } from '../../lib/viLabels';
-import { cataloguePayload, collectBankAccounts, freshCatalogueId, resolveCatalogueId, vietnamToday } from '../../accounting/bankCatalogue';
+import { cataloguePayload, collectBankAccounts, resolveCatalogueId, vietnamToday } from '../../accounting/bankCatalogue';
 import { chartLabel } from '../../accounting/chartOfAccounts';
 import { annotateReceiptJournals, entryDateIso } from '../../accounting/bankLedger';
 import {
@@ -67,7 +67,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
   selectedEntity,
   onShowToast
 }) => {
-  const { contracts, payments, expenses, addPayment, addExpense, upsertFinanceEntry, canConfirmAccountingCash, currentUser, upsertApproval } = useERP();
+  const { contracts, payments, expenses, financeEntries, addPayment, addExpense, upsertFinanceEntry, canConfirmAccountingCash, currentUser, upsertApproval } = useERP();
   const mayPrepareFinance = canPrepareFinance(currentUser);
   const [activeTab, setActiveTab] = useState<'cashflow' | 'debts' | 'banks' | 'audited'>('cashflow');
 
@@ -120,8 +120,8 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
   const receiptContract = contracts.find((contract) => contract.id === rContractId) || contracts[0];
   const receiptEntity = asCompanyEntity(receiptContract?.entity);
   const expenseEntity = recordEntityFor(currentUser, selectedEntity);
-  const receiptBanks = useMemo(() => collectBankAccounts(expenses, receiptEntity), [expenses, receiptEntity]);
-  const expenseBanks = useMemo(() => collectBankAccounts(expenses, expenseEntity), [expenses, expenseEntity]);
+  const receiptBanks = useMemo(() => collectBankAccounts(financeEntries, receiptEntity), [financeEntries, receiptEntity]);
+  const expenseBanks = useMemo(() => collectBankAccounts(financeEntries, expenseEntity), [financeEntries, expenseEntity]);
   const filteredContracts = contracts.filter(
     (c) => selectedEntity === 'ALL' || c.entity === selectedEntity
   );
@@ -315,7 +315,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
     if (!postingEdit) return;
     if (postingEdit.kind === 'PHIEU_CHI') {
       const expense = postingEdit.expense;
-      const banks = collectBankAccounts(expenses, asCompanyEntity(expense.entity));
+      const banks = collectBankAccounts(financeEntries, asCompanyEntity(expense.entity));
       const resolved = resolvePosting({
         draft: postingEdit.draft,
         method: expense.method,
@@ -349,7 +349,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
       return;
     }
     const payment = postingEdit.payment;
-    const banks = collectBankAccounts(expenses, asCompanyEntity(payment.entity));
+    const banks = collectBankAccounts(financeEntries, asCompanyEntity(payment.entity));
     const resolved = resolvePosting({
       draft: postingEdit.draft,
       method: payment.method,
@@ -362,7 +362,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
       onShowToast(resolved.error, 'error');
       return;
     }
-    const existing = findReceiptJournal(expenses, payment.code);
+    const existing = findReceiptJournal(financeEntries, payment.code);
     const entryDate = existing?.entryDate || entryDateIso(payment) || vietnamToday().iso;
     const journalStatus =
       existing?.status === 'APPROVED' || existing?.status === 'PAID' || existing?.status === 'REJECTED' || existing?.status === 'PENDING'
@@ -567,7 +567,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
                           <div className="font-bold text-slate-900">{p.partnerName}</div>
                           <div className="text-[11px] text-blue-700 font-mono">{p.contractCode}</div>
                           <div className="text-[10px] text-slate-500 line-clamp-1">{p.note}</div>
-                          <PostingLine entry={findReceiptJournal(expenses, p.code)} />
+                          <PostingLine entry={findReceiptJournal(financeEntries, p.code)} />
                         </td>
                         <td className="p-2.5 text-right whitespace-nowrap">
                           <div className="font-mono font-bold text-emerald-700 tabular-nums">
@@ -581,7 +581,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
                               setPostingEdit({
                                 kind: 'PHIEU_THU',
                                 payment: p,
-                                draft: draftFromEntry(findReceiptJournal(expenses, p.code), {
+                                draft: draftFromEntry(findReceiptJournal(financeEntries, p.code), {
                                   voucherKind: 'PHIEU_THU',
                                   method: p.method
                                 })
@@ -663,20 +663,12 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
         {activeTab === 'banks' && (
           <BankBooksPanel
             selectedEntity={selectedEntity}
-            entries={annotateReceiptJournals(expenses, payments)}
+            entries={annotateReceiptJournals(financeEntries, payments)}
             mayPrepare={mayPrepareFinance}
             onShowToast={onShowToast}
             onSaveCatalogue={async (entity, accounts) => {
-              const id = resolveCatalogueId(expenses, entity);
-              try {
-                await upsertFinanceEntry(cataloguePayload(entity, accounts, id));
-              } catch (error) {
-                const code = (error as { code?: string }).code || '';
-                const message = error instanceof Error ? error.message : String(error);
-                const denied = code.includes('permission-denied') || /permission-denied|PERMISSION_DENIED|insufficient permissions/i.test(message);
-                if (!denied) throw error;
-                await upsertFinanceEntry(cataloguePayload(entity, accounts, freshCatalogueId(entity)));
-              }
+              const id = resolveCatalogueId(financeEntries, entity);
+              await upsertFinanceEntry(cataloguePayload(entity, accounts, id));
             }}
           />
         )}
@@ -1044,7 +1036,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
           method={postingEdit.kind === 'PHIEU_THU' ? postingEdit.payment.method : postingEdit.expense.method}
           category={postingEdit.kind === 'PHIEU_CHI' ? postingEdit.expense.category : undefined}
           banks={collectBankAccounts(
-            expenses,
+            financeEntries,
             asCompanyEntity(postingEdit.kind === 'PHIEU_THU' ? postingEdit.payment.entity : postingEdit.expense.entity)
           )}
           draft={postingEdit.draft}
@@ -1054,7 +1046,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
               const method = current.kind === 'PHIEU_THU' ? current.payment.method : current.expense.method;
               const category = current.kind === 'PHIEU_CHI' ? current.expense.category : undefined;
               const banks = collectBankAccounts(
-                expenses,
+                financeEntries,
                 asCompanyEntity(current.kind === 'PHIEU_THU' ? current.payment.entity : current.expense.entity)
               );
               return { ...current, draft: alignDraft(current.draft, patch, { voucherKind: current.kind, method, category, banks }) };

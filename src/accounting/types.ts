@@ -76,6 +76,8 @@ export interface LedgerEntry {
   status?: string;
   category?: string;
   bankAccounts?: unknown;
+  /** Chỉ phiếu thu: true khi phiếu thanh toán đã tải và đã xác nhận tiền. */
+  receiptConfirmed?: boolean;
 }
 
 export interface LedgerLine {

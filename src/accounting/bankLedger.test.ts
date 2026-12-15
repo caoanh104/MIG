@@ -4,6 +4,7 @@ import { cataloguePayload, collectBankAccounts, parseBankAccounts, resolveCatalo
 import { annotateReceiptJournals, buildBankDetail, buildBankSummary, periodBounds } from './bankLedger';
 import { buildDetailXlsx, buildSummaryXlsx } from './bankLedgerExport';
 import { defaultAccounts, isOperatingExpense, resolvePosting } from './posting';
+import { operatingCostTotal } from '../utils/financeReceipt';
 import type { BankAccountRecord, LedgerEntry } from './types';
 
 const codes = CHART_OF_ACCOUNTS.map((account) => account.code);
@@ -119,6 +120,15 @@ assert.equal(usd.ok, true);
 if (usd.ok) assert.equal(usd.posting.amountVnd, 262500);
 
 function entry(partial: LedgerEntry): LedgerEntry {
+  if (
+    partial.voucherKind === 'PHIEU_THU' &&
+    partial.receiptConfirmed === undefined &&
+    partial.status !== 'PENDING' &&
+    partial.status !== 'REJECTED' &&
+    partial.status !== 'APPROVED'
+  ) {
+    return { ...partial, receiptConfirmed: true };
+  }
   return partial;
 }
 
@@ -391,6 +401,55 @@ const conflictingStatus = buildBankDetail(
   february!
 );
 assert.equal(conflictingStatus.lines.length, 0);
+const orphanApproved = buildBankDetail(
+  mb,
+  [
+    entry({
+      id: 'ptj-orphan',
+      code: 'PT-ORPHAN',
+      voucherKind: 'PHIEU_THU',
+      status: 'APPROVED',
+      entryDate: '2026-02-12',
+      amount: 10_000,
+      currency: 'VND',
+      debitAccount: '1121',
+      creditAccount: '131',
+      bankAccountId: 'mb-vnd',
+      entity: 'MVN'
+    })
+  ],
+  february!
+);
+assert.equal(orphanApproved.lines.length, 0);
+assert.equal(
+  operatingCostTotal(
+    [
+      {
+        id: 'ptj-PT-1',
+        voucherKind: 'PHIEU_THU',
+        status: 'APPROVED',
+        amount: 5_000_000,
+        contractCode: 'HD-1'
+      },
+      {
+        id: 'exp-1',
+        voucherKind: 'PHIEU_CHI',
+        status: 'APPROVED',
+        amount: 80_000,
+        contractCode: 'HD-1'
+      },
+      {
+        id: 'bank-catalogue-MVN',
+        kind: 'BANK_CATALOGUE',
+        status: 'PENDING',
+        amount: 0,
+        contractCode: 'HD-1'
+      }
+    ],
+    'HD-1'
+  ),
+  80_000
+);
 
 const summary = buildBankSummary([mb, tcbUsd], entries, february!, 'MVN');
 assert.equal(summary.byCurrency.length, 2);
@@ -410,6 +469,21 @@ assert.equal(
   true
 );
 assert.equal(collectBankAccounts(entries, 'MIG').length, 0);
+const olderCatalogue = {
+  ...cataloguePayload('MVN', [{ ...mb, openingBalance: 1 }, { ...tcbUsd, id: 'gone', accountNumber: '11112222' }]),
+  id: 'bank-catalogue-MVN-old',
+  updatedAt: '2026-01-01T00:00:00.000Z'
+};
+const newerCatalogue = {
+  ...cataloguePayload('MVN', [{ ...mb, openingBalance: 77 }]),
+  id: 'bank-catalogue-MVN',
+  updatedAt: '2026-06-01T00:00:00.000Z'
+};
+const mergedAccounts = collectBankAccounts([olderCatalogue, newerCatalogue], 'MVN');
+assert.equal(mergedAccounts.length, 1);
+assert.equal(mergedAccounts[0].openingBalance, 77);
+assert.equal(mergedAccounts.some((account) => account.id === 'gone'), false);
+assert.equal(resolveCatalogueId([olderCatalogue, newerCatalogue], 'MVN'), 'bank-catalogue-MVN');
 assert.match(validateBankAccounts([parsed[0], { ...parsed[0], id: 'other' }]) || '', /trùng/);
 
 const detailBytes = await buildDetailXlsx(detail, 'Tháng 2/2026');
