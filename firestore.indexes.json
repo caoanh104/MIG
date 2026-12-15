@@ -141,6 +141,15 @@
         { "fieldPath": "kind", "order": "ASCENDING" },
         { "fieldPath": "status", "order": "ASCENDING" }
       ]
+    },
+    {
+      "collectionGroup": "erp_hr_office",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "kind", "order": "ASCENDING" },
+        { "fieldPath": "status", "order": "ASCENDING" },
+        { "fieldPath": "body.subject", "order": "ASCENDING" }
+      ]
     }
   ],
   "fieldOverrides": []

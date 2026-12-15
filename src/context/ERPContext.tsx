@@ -2275,7 +2275,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           if (nextStatus === 'I') {
             const salaryId = payDocId(officeId);
             const salarySnap = await getDoc(doc(db, 'erp_hr_office', salaryId));
-            if (salarySnap.exists() && salarySnap.data()?.status !== 'I') {
+            if (salarySnap.exists() && salarySnap.data()?.kind === 'PAY' && salarySnap.data()?.status !== 'I') {
               const salary: Record<string, unknown> = { ...salarySnap.data(), id: salaryId, status: 'I', up: new Date().toISOString() };
               delete salary.updatedAt;
               await setDoc(doc(db, 'erp_hr_office', salaryId), salary);

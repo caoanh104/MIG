@@ -14,7 +14,7 @@ export const HR_KINDS = ['REQ', 'CAN', 'INT', 'DEC', 'PAY', 'CAS', 'PLN', 'CRS',
 export type HrKind = (typeof HR_KINDS)[number];
 export type HrEntity = 'MIG' | 'MVN' | 'MSG';
 
-const EMPTY_OWNER: ReadonlySet<HrKind> = new Set(['CAN', 'INT', 'CRS']);
+const EMPTY_OWNER: ReadonlySet<HrKind> = new Set(['CAN', 'INT', 'PAY', 'CRS']);
 const OFFICE_KINDS = ['REQ', 'CAN', 'INT', 'DEC', 'CAS', 'PLN', 'CRS', 'ENR', 'ONB', 'SET', 'REV'] as const;
 const OWN_KINDS = ['REQ', 'CAS', 'ENR', 'ONB', 'REV', 'PLN', 'SET', 'DEC'] as const;
 const DEC_BODY = ['title', 'note', 'code', 'seq', 'year', 'decisionType', 'employeeName', 'employeeEmail', 'employeeRecordId', 'fromDept', 'toDept', 'fromTitle', 'toTitle', 'effectiveDate', 'hasPay'] as const;
@@ -211,7 +211,7 @@ export function hrQueries(user: HrActor | null | undefined, uid: string): HrQuer
   salaryEntities(user).forEach((entity) => {
     queries.push({ equals: [{ field: 'kind', value: 'PAY' }, { field: 'entity', value: entity }] });
   });
-  queries.push({ equals: [{ field: 'kind', value: 'PAY' }, { field: 'owner', value: uid }, { field: 'status', value: 'I' }] });
+  queries.push({ equals: [{ field: 'kind', value: 'PAY' }, { field: 'status', value: 'I' }, { field: 'body.subject', value: uid }] });
   queries.push({ equals: [], arrayContains: { field: 'viewers', value: uid } });
   return queries;
 }
@@ -224,7 +224,8 @@ export function salaryTextIssue(body: Record<string, unknown>): string | null {
 export function cleanBody(kind: HrKind, body: Record<string, unknown>): Record<string, unknown> {
   if (kind === 'PAY') {
     const amount = typeof body.amount === 'number' && Number.isFinite(body.amount) ? body.amount : 0;
-    return { amount };
+    const subject = typeof body.subject === 'string' ? body.subject.slice(0, 128) : '';
+    return { amount, subject };
   }
   const allowed = kind === 'DEC' ? new Set<string>(DEC_BODY) : null;
   const out: Record<string, unknown> = {};

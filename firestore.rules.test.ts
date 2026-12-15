@@ -3521,16 +3521,16 @@ async function main() {
   await expectDeny('người phỏng vấn không đổi phòng', setDoc(hroRef(staff, 'hro-int-1'), { ...interview, dept: 'PHONG_QA_QC' }));
 
   const pay = {
-    id: 'pay-hro-dec-1', kind: 'PAY', entity: 'MIG', status: 'Y', dept: 'PHONG_KINH_DOANH', owner: 'staff-1', viewers: [],
-    ref: 'hro-dec-1', body: { amount: 1500000 }, by: 'hro-hc', at: stamp, up: stamp
+    id: 'pay-hro-dec-1', kind: 'PAY', entity: 'MIG', status: 'D', dept: 'PHONG_KINH_DOANH', owner: '', viewers: [],
+    ref: 'hro-dec-1', body: { amount: 1500000, subject: 'staff-1' }, by: 'hro-hc', at: stamp, up: stamp
   };
-  const payMvn = { ...pay, id: 'pay-mvn-1', entity: 'MVN', owner: 'hro-mvn', ref: 'hro-dec-mvn', by: 'boss-1' };
+  const payMvn = { ...pay, id: 'pay-mvn-1', entity: 'MVN', owner: '', ref: 'hro-dec-mvn', by: 'boss-1', body: { amount: 900000, subject: 'hro-mvn' } };
   await expectDeny('nhân viên không ghi mức lương', setDoc(hroRef(staff, 'pay-hro-dec-1'), { ...pay, by: 'staff-1' }));
   await expectDeny('kế toán không ghi lương', setDoc(hroRef(hroKt, 'pay-hro-dec-1'), { ...pay, by: 'hro-kt' }));
-  await expectAllow('HC-NS ghi mức lương', setDoc(hroRef(hroHc, 'pay-hro-dec-1'), pay));
+  await expectAllow('HC-NS ghi mức lương nháp', setDoc(hroRef(hroHc, 'pay-hro-dec-1'), pay));
   await expectAllow('quản trị ghi lương pháp nhân khác', setDoc(hroRef(claimAdmin, 'pay-mvn-1'), payMvn));
-  await expectDeny('nhân viên không đọc mức lương khi chưa ban hành', getDoc(hroRef(staff, 'pay-hro-dec-1')));
-  await expectDeny('trưởng phòng kinh doanh không đọc lương', getDoc(hroRef(hroKdHead, 'pay-hro-dec-1')));
+  await expectDeny('nhân viên không đọc mức lương nháp', getDoc(hroRef(staff, 'pay-hro-dec-1')));
+  await expectDeny('trưởng phòng chuyên môn không đọc mức lương', getDoc(hroRef(hroKdHead, 'pay-hro-dec-1')));
   await expectAllow('trưởng phòng HC-NS đọc mức lương', getDoc(hroRef(hroHead, 'pay-hro-dec-1')));
   await expectAllow('kế toán MIG đọc lương MIG', getDoc(hroRef(hroKt, 'pay-hro-dec-1')));
   await expectDeny('kế toán MIG không đọc lương MVN', getDoc(hroRef(hroKt, 'pay-mvn-1')));
@@ -3539,7 +3539,7 @@ async function main() {
   await expectAllow('Ban TGĐ pháp nhân ALL đọc lương MVN', getDoc(hroRef(hroBgd, 'pay-mvn-1')));
   await expectAllow('kế toán list lương pháp nhân mình', getDocs(query(collection(hroKt, 'erp_hr_office'), where('kind', '==', 'PAY'), where('entity', '==', 'MIG'))));
   await expectDeny('trưởng phòng không list lương', getDocs(query(collection(hroKdHead, 'erp_hr_office'), where('kind', '==', 'PAY'), where('entity', '==', 'MIG'))));
-  await expectDeny('mức lương không kèm ghi chú', setDoc(hroRef(hroHc, 'pay-hro-bad'), { ...pay, id: 'pay-hro-bad', body: { amount: 1, note: 'lộ' } }));
+  await expectDeny('mức lương không kèm ghi chú', setDoc(hroRef(hroHc, 'pay-hro-bad'), { ...pay, id: 'pay-hro-bad', body: { amount: 1, subject: 'staff-1', note: 'lộ' } }));
 
   const decision = {
     id: 'hro-dec-1', kind: 'DEC', entity: 'MIG', status: 'D', dept: 'PHONG_KINH_DOANH', owner: 'staff-1', viewers: [],
@@ -3557,10 +3557,10 @@ async function main() {
   const issuedPay = { ...pay, status: 'I', up: '2026-12-02T00:00:00.000Z' };
   await expectDeny('chuyên viên không tự công bố lương', setDoc(hroRef(hroHc, 'pay-hro-dec-1'), issuedPay));
   await expectAllow('trưởng phòng công bố lương khi quyết định đã ban hành', setDoc(hroRef(hroHead, 'pay-hro-dec-1'), issuedPay));
-  await expectAllow('nhân sự đọc lương của mình sau khi ban hành', getDoc(hroRef(staff, 'pay-hro-dec-1')));
+  await expectAllow('nhân sự đọc mức lương đã ban hành của mình', getDoc(hroRef(staff, 'pay-hro-dec-1')));
   await expectDeny('nhân sự không đọc lương người khác', getDoc(hroRef(staff, 'pay-mvn-1')));
-  await expectDeny('không sửa lương đã ban hành', setDoc(hroRef(hroHead, 'pay-hro-dec-1'), { ...issuedPay, up: '2026-12-04T00:00:00.000Z', body: { amount: 9 } }));
-  await expectAllow('nhân sự list lương đã ban hành của mình', getDocs(query(collection(staff, 'erp_hr_office'), where('kind', '==', 'PAY'), where('owner', '==', 'staff-1'), where('status', '==', 'I'))));
+  await expectDeny('không sửa mức lương sau khi ban hành', setDoc(hroRef(hroHead, 'pay-hro-dec-1'), { ...issuedPay, up: '2026-12-04T00:00:00.000Z', body: { ...issuedPay.body, amount: 9 } }));
+  await expectAllow('nhân sự list lương đã ban hành của mình', getDocs(query(collection(staff, 'erp_hr_office'), where('kind', '==', 'PAY'), where('status', '==', 'I'), where('body.subject', '==', 'staff-1'))));
 
   const review = {
     id: 'hro-rev-1', kind: 'REV', entity: 'MIG', status: 'S', dept: 'PHONG_KINH_DOANH', owner: 'staff-1', viewers: ['hro-kdh'],
