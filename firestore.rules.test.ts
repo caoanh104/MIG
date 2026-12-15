@@ -3575,7 +3575,7 @@ async function main() {
   await testEnv.withSecurityRulesDisabled(async (ctx) => {
     await setDoc(doc(ctx.firestore(), 'erp_approvals', 'apr-hro-gate'), {
       id: 'apr-hro-gate', title: 'Trình quyết định thử', status: 'Chờ phê duyệt', brief: '',
-      sourceType: 'erp_hr_office', moduleCode: '24_TUYEN_DUNG_KPI', sourceId: 'hro-dec-1',
+      sourceType: 'erp_hr_office', moduleCode: '25_TUYEN_DUNG_KPI', sourceId: 'hro-dec-1',
       requesterUid: 'hro-hc', entity: 'MIG'
     });
   });

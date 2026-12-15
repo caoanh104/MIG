@@ -351,7 +351,7 @@ export const SUBSYSTEM_THEMES: Record<SubsystemCode, SubsystemColorTheme> = {
     primaryBtn: 'bg-amber-600 hover:bg-amber-700 text-white',
     softBadge: 'bg-amber-100 text-amber-900 border-amber-200'
   },
-  '24_TUYEN_DUNG_KPI': {
+  '25_TUYEN_DUNG_KPI': {
     name: 'Rose People',
     activeBg: 'bg-gradient-to-r from-rose-700 to-pink-700 text-white',
     activeBorder: 'border-rose-700',

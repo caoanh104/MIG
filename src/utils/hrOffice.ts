@@ -8,7 +8,7 @@ import { escapeHtmlStrict, getCompanyProfile } from '../config/company';
 import type { ERPApprovalRequest, ERPEmployee } from '../types/erp';
 
 export const HR_COLLECTION = 'erp_hr_office';
-export const HR_MODULE = '24_TUYEN_DUNG_KPI';
+export const HR_MODULE = '25_TUYEN_DUNG_KPI';
 
 export const HR_KINDS = ['REQ', 'CAN', 'INT', 'DEC', 'PAY', 'CAS', 'PLN', 'CRS', 'ENR', 'ONB', 'SET', 'REV'] as const;
 export type HrKind = (typeof HR_KINDS)[number];

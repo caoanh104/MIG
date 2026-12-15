@@ -2642,7 +2642,7 @@ service cloud.firestore {
                   ? canConfirmScan()
                     : existing().get('sourceType', '') == 'erp_contracts'
                     ? isBoardWriter()
-                    : existing().get('sourceType', '') == 'erp_hr_office' || existing().get('moduleCode', '') == '24_TUYEN_DUNG_KPI'
+                    : existing().get('sourceType', '') == 'erp_hr_office' || existing().get('moduleCode', '') == '25_TUYEN_DUNG_KPI'
                       ? canDecideHrOfficeApproval()
                       : canDecideApproval();
       }

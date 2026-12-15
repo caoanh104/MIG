@@ -315,8 +315,8 @@ export const SUBSYSTEMS: SubsystemMeta[] = [
     iconName: 'FileText'
   },
   {
-    code: '24_TUYEN_DUNG_KPI',
-    number: '24',
+    code: '25_TUYEN_DUNG_KPI',
+    number: '25',
     title: 'Tuyển dụng, Quyết định, Đào tạo & KPI',
     leadDept: 'Phòng Hành chính - Nhân sự',
     group: 'finance_hr',

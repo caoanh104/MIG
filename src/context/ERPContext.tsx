@@ -837,8 +837,8 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     const deptSubs = currentUserDeptPerm?.allowedSubsystems || ['01_DIEU_HANH'];
     const customSubs = currentUser.customSubsystems || [];
-    // 22_VAN_THU, 23_KE_HOACH_CV, 24_TUYEN_DUNG_KPI: mọi nhân sự đều vào; quyền từng hồ sơ ở firestore.rules.
-    const baseSet = new Set<string>([...deptSubs, ...customSubs, ...(currentUser.accountKind === 'CUSTOMER' ? [] : ['22_VAN_THU', '23_KE_HOACH_CV', '24_TUYEN_DUNG_KPI'])]);
+    // 22_VAN_THU, 23_KE_HOACH_CV, 25_TUYEN_DUNG_KPI: mọi nhân sự đều vào; quyền từng hồ sơ ở firestore.rules.
+    const baseSet = new Set<string>([...deptSubs, ...customSubs, ...(currentUser.accountKind === 'CUSTOMER' ? [] : ['22_VAN_THU', '23_KE_HOACH_CV', '25_TUYEN_DUNG_KPI'])]);
 
     if (baseSet.has('04_CRM')) {
       ['KD01', 'KD02', 'KD03'].forEach((c) => baseSet.add(c));
@@ -2267,7 +2267,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const approved = decision === 'Đã phê duyệt';
     const sourceId = target.sourceId || '';
     // Cập nhật hồ sơ trước khi chốt tờ trình. Nếu ghi hồ sơ lỗi, tờ trình vẫn chờ để duyệt lại.
-    if ((target.sourceType === 'erp_hr_office' || target.moduleCode === '24_TUYEN_DUNG_KPI') && sourceId) {
+    if ((target.sourceType === 'erp_hr_office' || target.moduleCode === '25_TUYEN_DUNG_KPI') && sourceId) {
       const officeId = sanitizeDocId(sourceId);
       const officeSnap = await getDoc(doc(db, 'erp_hr_office', officeId));
       if (officeSnap.exists()) {

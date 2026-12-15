@@ -1190,7 +1190,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         </Suspense>
       )}
 
-      {activeSubsystem === '24_TUYEN_DUNG_KPI' && (
+      {activeSubsystem === '25_TUYEN_DUNG_KPI' && (
         <Suspense fallback={<div className="p-6 text-sm text-slate-500">Đang mở tuyển dụng và nhân sự…</div>}>
           <HrOfficePanel selectedEntity={selectedEntity} onShowToast={handleToast} />
         </Suspense>
