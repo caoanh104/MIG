@@ -75,7 +75,6 @@ import { BusinessLegalManager } from '../erp/BusinessLegalManager';
 import { SalesLifecycleManager } from '../erp/SalesLifecycleManager';
 import { FinanceManager } from '../erp/FinanceManager';
 import { ProjectHRManager } from '../erp/ProjectHRManager';
-import { AssetManager } from '../erp/AssetManager';
 import { RBACAccessManager } from '../erp/RBACAccessManager';
 import { ExecutiveOverview360 } from '../erp/ExecutiveOverview360';
 import { selectPendingApprovals } from '../../utils/pendingApprovals';
@@ -87,8 +86,10 @@ const ProductionCostPanel = lazy(() => import('../erp/ProductionCostPanel'));
 const PartnerGoodsPanel = lazy(() => import('../erp/PartnerGoodsPanel'));
 const ShipmentTrackerPanel = lazy(() => import('../erp/ShipmentTrackerPanel'));
 const LibraryPanel = lazy(() => import('../erp/vanthu/LibraryPanel'));
+const OfficeRegisterPanel = lazy(() => import('../erp/congvan/OfficeRegisterPanel'));
 const WorkPlanPanel = lazy(() => import('../erp/workplan/WorkPlanPanel'));
 const AttendancePanel = lazy(() => import('../erp/attendance/AttendancePanel'));
+const OfficeAssetModule = lazy(() => import('../erp/officeAssets/OfficeAssetModule'));
 const DocRegisterPage = lazy(() => import('../erp/docControl/DocRegisterPage').then((mod) => ({ default: mod.DocRegisterPage })));
 import { RejectReasonDialog } from '../erp/RejectReasonDialog';
 import { canDecideApprovalItem, isSalesCoverItem, seesSalesCoverQueue } from '../../utils/dutyRoles';
@@ -315,6 +316,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       case '22_VAN_THU':
       case '23_KE_HOACH_CV':
       case '24_CHAM_CONG':
+      case '26_CONG_VAN':
         return [];
       case '20_QUAN_TRI_HE_THONG':
         return isSupremeAdmin
@@ -1203,6 +1205,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         </Suspense>
       )}
 
+      {activeSubsystem === '26_CONG_VAN' && (
+        <Suspense fallback={<div className="p-6 text-sm text-slate-500">Đang mở sổ công văn…</div>}>
+          <OfficeRegisterPanel onShowToast={handleToast} />
+        </Suspense>
+      )}
+
       {activeSubsystem === '21_KIEM_SOAT_TAI_LIEU' && (
         <Suspense fallback={<div className="p-6 text-sm text-slate-500">Đang mở sổ tài liệu…</div>}>
           <DocRegisterPage selectedEntity={selectedEntity} onShowToast={handleToast} />
@@ -1696,12 +1704,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         />
       )}
 
-      {/* 17: TAI SAN MA QR, TEM NHAN & BIEN BAN BAN GIAO A4 (FIRESTORE SYNCED) */}
+      {/* 17: TAI SAN QR, VONG DOI VAN PHONG, BIEN BAN A4 */}
       {activeSubsystem === '17_TAI_SAN' && (
-        <AssetManager
-          selectedEntity={selectedEntity}
-          onShowToast={handleToast}
-        />
+        <Suspense fallback={<div className="p-6 text-sm text-slate-500">Đang mở tài sản…</div>}>
+          <OfficeAssetModule
+            selectedEntity={selectedEntity}
+            onShowToast={handleToast}
+          />
+        </Suspense>
       )}
 
       {/* 18: HO SO NANG LUC & CHUNG NHAN */}
@@ -1984,6 +1994,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         </button>
                       ) : (
                         <div className="font-bold text-slate-900 mt-1">{ap.title}</div>
+                      )}
+                      {ap.brief && ap.sourceType === 'erp_asset_office' && (
+                        <p className="mt-1 text-[11px] text-slate-600 whitespace-pre-wrap">{ap.brief}</p>
                       )}
                       <ApprovalSalesBody item={ap} />
                       <div className="text-[11px] text-slate-500 mt-0.5">
