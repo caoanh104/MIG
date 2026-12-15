@@ -100,6 +100,7 @@ service cloud.firestore {
         profile.get('entity', 'MIG') == data.get('entity', 'MIG');
     }
 
+    // Cùng một hàm trên sổ lao động và phân hệ tuyển dụng. Không tự nạp hồ sơ.
     function canReadSalary(profile, entity) {
       let dept = profile.get('departmentCode', '');
       let role = profile.get('role', '');
@@ -2922,7 +2923,9 @@ match /erp_employee_change_logs/{docId} {
                   ? canConfirmScan()
                   : st == 'erp_contracts'
                     ? isBoardWriter()
-                    : canDecideApproval();
+                    : existing().get('sourceType', '') == 'erp_hr_office' || existing().get('moduleCode', '') == '25_TUYEN_DUNG_KPI'
+                      ? canDecideHrOfficeApproval()
+                      : canDecideApproval();
       }
 
       function officeProfileOk(profile) {
@@ -2990,6 +2993,20 @@ match /erp_employee_change_logs/{docId} {
       }
 
 
+
+      function hrOfficeApprovalDecider(profile) {
+        return profileIsActive(profile) && (
+          profile.get('role', '') == 'SUPREME_ADMIN' ||
+          profile.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC' ||
+          (profile.get('role', '') == 'DEPT_HEAD' && profile.get('departmentCode', '') == 'PHONG_HANH_CHINH_NHAN_SU')
+        );
+      }
+
+      function canDecideHrOfficeApproval() {
+        return isAdmin() ||
+          (hasUidProfile() && hrOfficeApprovalDecider(uidProfile())) ||
+          (!hasUidProfile() && hasLinkedProfile() && hrOfficeApprovalDecider(linkedProfile()));
+      }
 
       function canDecideApproval() {
         return isAdmin() ||
@@ -5182,6 +5199,19 @@ match /erp_employee_change_logs/{docId} {
       allow create, update: if false;
       allow delete: if resource.data.kind == 'VSLOT' && oa().s &&
         (resource.data.ownerUid == request.auth.uid || (oa().m && ent(oa(), resource.data)));
+      allow delete: if subsystemCanonicalAdmin();
+    }
+    match /erp_hr_office/{docId} {
+      function dp(p){return p.get('departmentCode','');}
+      function ro(p){return p.get('role','');}
+      function hoE(p,d){return ro(p)=='SUPREME_ADMIN'||dp(p)=='BAN_TONG_GIAM_DOC'||p.get('entity','')=='ALL'||d.entity==p.get('entity','');}
+      function hoM(p){return ro(p)=='SUPREME_ADMIN'||dp(p) in ['BAN_TONG_GIAM_DOC','PHONG_HANH_CHINH_NHAN_SU'];}
+      function hoR(data){let ad=subsystemCanonicalAdmin();let p=ad?{}:subsystemActor();let u=request.auth.uid;return ad||(subsystemActiveStaff(p)&&((hoM(p)&&hoE(p,data)&&data.kind in ['REQ','CAN','INT','DEC','CAS','PLN','CRS','ENR','ONB','SET','REV'])||((data.owner==u||data.owner==p.get('id',''))&&data.kind in ['REQ','ENR','ONB','REV','PLN','SET'])||((data.owner==u||data.owner==p.get('id',''))&&data.kind=='DEC'&&data.status=='I')||((data.owner==u||data.owner==p.get('id',''))&&data.kind=='CAS'&&data.status=='C')||u in data.viewers||p.get('id','') in data.viewers||(data.kind=='SET'&&data.dept==dp(p)&&hoE(p,data))));}
+      function hoPay(data){let ad=subsystemCanonicalAdmin();let p=ad?{}:subsystemActor();let u=request.auth.uid;return data.kind=='PAY'&&(ad||(subsystemActiveStaff(p)&&(canReadSalary(p,data.entity)||(data.status=='I'&&(data.body.subject==u||data.body.subject==p.get('id',''))))));}
+      allow read: if resource!=null&&hoR(resource.data);
+      allow read: if resource!=null&&hoPay(resource.data);
+      // Tạo/sửa đi qua hàm writeHrOffice (functions/src/hrOfficeWrite.ts): rules vượt 256.000 byte sau biên dịch.
+      allow create, update: if false;
       allow delete: if subsystemCanonicalAdmin();
     }
 

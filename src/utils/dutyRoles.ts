@@ -264,6 +264,9 @@ export function canDecideApprovalItem(
     if (office.brief === 'CLAIM') return isDeptHeadOf(user, office.departmentCode || '');
     return isExecutiveUser(user) || isDeptHeadOf(user, 'PHONG_HANH_CHINH_NHAN_SU');
   }
+  if (item.sourceType === 'erp_hr_office' || item.moduleCode === '25_TUYEN_DUNG_KPI') {
+    return isExecutiveUser(user) || isDeptHeadOf(user, 'PHONG_HANH_CHINH_NHAN_SU');
+  }
   return isExecutiveUser(user) || user.role === 'DEPT_HEAD' || user.departmentCode === 'PHONG_TAI_CHINH_KE_TOAN';
 }
 
