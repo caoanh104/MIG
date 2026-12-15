@@ -15,6 +15,7 @@ import {
   currentContract,
   daysBetween,
   hrDocument,
+  labourDraftIsStale,
   hrFieldIssues,
   inCalendarMonth,
   isRecentSelfEdit,
@@ -72,6 +73,14 @@ assert.equal(sameLabourDepartment('Tài chính – Kế toán', 'Tài chính - K
 assert.equal(sameLabourDepartment('Kinh doanh', 'Marketing & Sales'), true);
 assert.equal(sameLabourDepartment('Phòng Kinh doanh', 'Kinh doanh'), true);
 assert.equal('baseSalary' in hrDocument({ ...blankHr({ id: 'e', entity: 'MIG', profileId: '' }, 'h'), baseSalary: 9, insuranceSalary: 8, insuranceFee: 7, raises: [] }), false);
+assert.equal(labourDraftIsStale(
+  { employeeAt: '2026-12-01T00:00:00.000Z', privateAt: '', payAt: '' },
+  { employeeAt: '2026-12-01T00:00:00.000Z', privateExists: true, privateAt: '2026-12-02T00:00:00.000Z', payExists: false, payAt: '' }
+), true);
+assert.equal(labourDraftIsStale(
+  { employeeAt: '2026-12-01T00:00:00.000Z', privateAt: '', payAt: '' },
+  { employeeAt: '2026-12-01T00:00:00.000Z', privateExists: false, privateAt: '', payExists: false, payAt: '' }
+), false);
 assert.equal(labourDepartments('MIG').includes('Ban Giám đốc'), true);
 assert.equal(labourDepartments('MIG').some((name) => name.startsWith('Phó Tổng')), false);
 assert.equal(labourDepartments('MIG').includes('Văn phòng – Nhân sự'), true);

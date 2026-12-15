@@ -1998,15 +1998,14 @@ service cloud.firestore {
       }
       function employeeUpdateAllowed() {
         let admin = isAdmin();
-        let actor = admin ? {} : employeeLiveActor();
+        let actor = employeeLiveActor();
         let same = incoming().get('profileId','') == existing().get('profileId','');
         let targetId = incoming().get('profileId','');
         let unlinking = !(targetId is string)||targetId.size() == 0;
         let targetPath = /databases/$(database)/documents/erp_users/$(unlinking ? request.auth.uid : targetId);
         let targetHit = !unlinking&&exists(targetPath);
         let target = targetHit ? get(targetPath).data : {};
-        let hr = admin||actor.get('departmentCode','') == 'PHONG_HANH_CHINH_NHAN_SU' ||
-          actor.get('role','') == 'SUPREME_ADMIN';
+        let hr = actor.get('departmentCode','') == 'PHONG_HANH_CHINH_NHAN_SU'||actor.get('role','') == 'SUPREME_ADMIN';
         return (admin||(employeeProfileAllowed(actor)&&profileSees(actor,existing()) &&
             incoming().get('entity','MIG') == existing().get('entity','MIG'))) &&
           labourEntity(incoming().get('entity','')) &&

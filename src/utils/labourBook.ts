@@ -401,6 +401,16 @@ export function blankPrivate(employee: Pick<ERPEmployee, 'id' | 'entity' | 'prof
   };
 }
 
+export function labourDraftIsStale(
+  draft: { employeeAt?: string; privateAt?: string; payAt?: string },
+  live: { employeeAt: string; privateExists: boolean; privateAt: string; payExists: boolean; payAt: string }
+): boolean {
+  if (live.employeeAt !== '' && live.employeeAt !== (draft.employeeAt || '')) return true;
+  if (live.privateExists && live.privateAt !== (draft.privateAt || '')) return true;
+  if (live.payExists && live.payAt !== (draft.payAt || '')) return true;
+  return false;
+}
+
 export function hrDocument<T extends EmployeeHr & { payUpdatedAt?: string }>(hr: T): Omit<T, 'baseSalary' | 'insuranceSalary' | 'insuranceFee' | 'raises' | 'payUpdatedAt'> {
   const { baseSalary: _base, insuranceSalary: _ins, insuranceFee: _fee, raises: _raises, payUpdatedAt: _stamp, ...rest } = hr;
   return rest;

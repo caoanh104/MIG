@@ -20,6 +20,7 @@ import {
   coerceHr,
   coercePrivate,
   hrDocument,
+  labourDraftIsStale,
   payDocument,
   withPay
 } from './labourBook';
@@ -96,9 +97,10 @@ export async function saveLabourBookBatch(employee: ERPEmployee, priv: EmployeeP
   const employeeStamp = freshEmployee.exists() ? String((freshEmployee.data() as ERPEmployee).updatedAt || '') : '';
   const privateStamp = freshPrivate.exists() ? String((freshPrivate.data() as EmployeePrivate).updatedAt || '') : '';
   const payStamp = freshPay.exists() ? String((freshPay.data() as { updatedAt?: string }).updatedAt || '') : '';
-  if ((employee.updatedAt && employeeStamp && employeeStamp !== employee.updatedAt) ||
-    (priv.updatedAt && privateStamp && privateStamp !== priv.updatedAt) ||
-    ((hr as EmployeeHr & { payUpdatedAt?: string }).payUpdatedAt && payStamp && payStamp !== (hr as EmployeeHr & { payUpdatedAt?: string }).payUpdatedAt)) {
+  if (labourDraftIsStale(
+    { employeeAt: employee.updatedAt, privateAt: priv.updatedAt, payAt: (hr as EmployeeHr & { payUpdatedAt?: string }).payUpdatedAt },
+    { employeeAt: employeeStamp, privateExists: freshPrivate.exists(), privateAt: privateStamp, payExists: freshPay.exists(), payAt: payStamp }
+  )) {
     throw new LabourBookStaleError();
   }
   const batch = writeBatch(db);

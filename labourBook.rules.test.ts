@@ -381,6 +381,14 @@ async function main() {
     'supreme admin can link across entities',
     updateDoc(doc(adminDb, 'erp_employees', 'emp-mvn'), { profileId: 'worker-2' })
   );
+  await expectDeny(
+    'sales account with a leftover admins row cannot link a profile',
+    updateDoc(doc(salesDb, 'erp_employees', 'emp-mig'), { profileId: 'sales-mig' })
+  );
+  await expectDeny(
+    'foreign admin token cannot link a profile',
+    updateDoc(doc(foreignDb, 'erp_employees', 'emp-mig'), { profileId: 'worker-2' })
+  );
   await expectAllow('finance can still update a public employee field', updateDoc(doc(financeDb, 'erp_employees', 'emp-mig'), { phone: '0901000011' }));
   await expectDeny('CCCD shorter than 9 digits is rejected', updateDoc(doc(hrDb, 'erp_employee_private', 'emp-mig'), { cccdNo: '12345678', updatedByUid: 'hr-mig' }));
   await expectDeny('CCCD with letters is rejected', updateDoc(doc(hrDb, 'erp_employee_private', 'emp-mig'), { cccdNo: '01234567890A', updatedByUid: 'hr-mig' }));
