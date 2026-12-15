@@ -144,6 +144,46 @@ if (lockedUsd.ok) {
   assert.equal(lockedUsd.posting.currency, 'USD');
 }
 
+const restoredUsd = resolvePosting({
+  draft: {
+    currency: 'USD',
+    exchangeRate: 25_000,
+    originalAmount: 10.5,
+    debitAccount: '1122',
+    creditAccount: '131',
+    bankAccountId: 'tcb-usd',
+    manualAccounts: true
+  },
+  method: 'Chuyển khoản Ngân hàng',
+  vndAmount: 262_500,
+  amountLocked: true,
+  banks: [tcbUsd],
+  voucherKind: 'PHIEU_THU'
+});
+assert.equal(restoredUsd.ok, true);
+if (restoredUsd.ok) {
+  assert.equal(restoredUsd.posting.currency, 'USD');
+  assert.equal(restoredUsd.posting.originalAmount, 10.5);
+  assert.equal(restoredUsd.posting.amountVnd, 262_500);
+}
+const mismatchedUsd = resolvePosting({
+  draft: {
+    currency: 'USD',
+    exchangeRate: 25_000,
+    originalAmount: 99,
+    debitAccount: '1122',
+    creditAccount: '131',
+    bankAccountId: 'tcb-usd',
+    manualAccounts: true
+  },
+  method: 'Chuyển khoản Ngân hàng',
+  vndAmount: 262_500,
+  amountLocked: true,
+  banks: [tcbUsd],
+  voucherKind: 'PHIEU_THU'
+});
+assert.equal(mismatchedUsd.ok, false);
+
 const cashWithStaleBank = resolvePosting({
   draft: {
     currency: 'VND',

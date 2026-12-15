@@ -69,7 +69,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
   selectedEntity,
   onShowToast
 }) => {
-  const { contracts, payments, expenses, financeEntries, addPayment, addExpense, upsertFinanceEntry, canConfirmAccountingCash, currentUser, upsertApproval } = useERP();
+  const { contracts, payments, expenses, financeEntries, financeLedgerReady, addPayment, addExpense, upsertFinanceEntry, canConfirmAccountingCash, currentUser, upsertApproval } = useERP();
   const mayPrepareFinance = canPrepareFinance(currentUser);
   const [activeTab, setActiveTab] = useState<'cashflow' | 'debts' | 'banks' | 'audited'>('cashflow');
 
@@ -369,7 +369,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
       method: payment.method,
       vndAmount: payment.amount,
       amountLocked: true,
-      lockedMoney: moneySnapshot(existing, payment.amount),
+      ...(existing ? { lockedMoney: moneySnapshot(existing, payment.amount) } : {}),
       banks,
       voucherKind: 'PHIEU_THU'
     });
@@ -677,6 +677,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
         {activeTab === 'banks' && (
           <BankBooksPanel
             selectedEntity={selectedEntity}
+            ledgerReady={financeLedgerReady}
             entries={annotateReceiptJournals(financeEntries, payments)}
             mayPrepare={mayPrepareFinance}
             onShowToast={onShowToast}
@@ -1070,6 +1071,10 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
           }
           vndAmount={postingEdit.kind === 'PHIEU_THU' ? postingEdit.payment.amount : postingEdit.expense.amount}
           amountLocked
+          currencyLocked={
+            postingEdit.kind === 'PHIEU_CHI' ||
+            Boolean(findReceiptJournal(financeEntries, postingEdit.payment.code))
+          }
           saving={savingPosting}
           onClose={() => setPostingEdit(null)}
           onSubmit={savePostingEdit}

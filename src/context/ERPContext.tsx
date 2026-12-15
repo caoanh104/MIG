@@ -118,6 +118,8 @@ interface ERPContextValue {
   expenses: ERPExpense[];
   /** Mọi chứng từ erp_finance_entries, kể cả sổ tiền gửi. */
   financeEntries: ERPExpense[];
+  /** Đã nhận snapshot erp_finance_entries. Trước đó danh sách còn là dữ liệu mẫu. */
+  financeLedgerReady: boolean;
   tasks: ERPTask[];
   employees: ERPEmployee[];
   assets: ERPAsset[];
@@ -329,6 +331,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
   const [payments, setPayments] = useState<ERPPayment[]>(INITIAL_PAYMENTS);
   const [financeEntries, setFinanceEntries] = useState<ERPExpense[]>(INITIAL_EXPENSES);
+  const [financeLedgerReady, setFinanceLedgerReady] = useState(false);
   const expenses = useMemo(
     () => financeEntries.filter((entry) => isOperatingExpense(entry)),
     [financeEntries]
@@ -616,6 +619,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (currentUser.accountKind === 'CUSTOMER') {
       return;
     }
+    setFinanceLedgerReady(false);
 
     const isCurrentAdmin = currentUser.role === 'SUPREME_ADMIN';
     const currentDeptModules = deptPermissions.find((p) => p.deptCode === currentUser.departmentCode)?.allowedSubsystems ?? [];
@@ -714,7 +718,14 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       syncCollection('erp_quotes', INITIAL_QUOTES, setQuotes),
       syncCollection('erp_contracts', INITIAL_CONTRACTS, setContracts),
       ...(permitted('KD08') ? [syncCollection('erp_payments', INITIAL_PAYMENTS, setPayments)] : []),
-      ...(permitted('15_TAI_CHINH') ? [syncCollection('erp_finance_entries', INITIAL_EXPENSES, setFinanceEntries)] : []),
+      ...(permitted('15_TAI_CHINH')
+        ? [
+            syncCollection('erp_finance_entries', INITIAL_EXPENSES, (items) => {
+              setFinanceEntries(items);
+              setFinanceLedgerReady(true);
+            })
+          ]
+        : []),
       syncCollection('erp_projects', INITIAL_TASKS, setTasks),
       syncCollection('erp_assets', INITIAL_ASSETS, setAssets),
       syncCollection('erp_login_logs', INITIAL_LOGIN_LOGS, setLoginLogs, false, true, loginLogListEquals(currentUser, auth.currentUser?.uid)),
@@ -744,7 +755,10 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     // Remove sensitive remnants if this session loses a module grant.
     if (!permitted('KD08')) setPayments([]);
-    if (!permitted('15_TAI_CHINH')) setFinanceEntries([]);
+    if (!permitted('15_TAI_CHINH')) {
+      setFinanceEntries([]);
+      setFinanceLedgerReady(true);
+    }
 
     if (canReadPayroll(currentUser)) {
       unsubs.push(syncCollection('erp_employees', INITIAL_EMPLOYEES, setEmployees));
@@ -2656,6 +2670,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         payments,
         expenses,
         financeEntries,
+        financeLedgerReady,
         tasks,
         employees,
         assets,

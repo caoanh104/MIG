@@ -32,6 +32,8 @@ import type { LegalEntityId } from '../../../types/mig';
 interface BankBooksPanelProps {
   selectedEntity: LegalEntityId;
   entries: readonly LedgerEntry[];
+  /** Chưa có snapshot thì danh sách còn là dữ liệu mẫu, không được ghi danh mục. */
+  ledgerReady: boolean;
   mayPrepare: boolean;
   onSaveCatalogue: (entity: CompanyEntity, accounts: BankAccountRecord[]) => Promise<void>;
   onShowToast: (msg: string, type?: 'success' | 'info' | 'error') => void;
@@ -47,6 +49,7 @@ function scopeEntity(selected: LegalEntityId): CompanyEntity | 'ALL' {
 export const BankBooksPanel: React.FC<BankBooksPanelProps> = ({
   selectedEntity,
   entries,
+  ledgerReady,
   mayPrepare,
   onSaveCatalogue,
   onShowToast
@@ -171,7 +174,10 @@ export const BankBooksPanel: React.FC<BankBooksPanelProps> = ({
         <DetailScreen accounts={accounts} accountId={accountId} onAccount={setAccountId} detail={detail} label={label} />
       )}
       {screen === 'summary' && <SummaryScreen summary={summary} label={label} scope={scope} />}
-      {screen === 'catalogue' && (
+      {screen === 'catalogue' && !ledgerReady && (
+        <EmptyBooks text="Đang tải sổ kế toán. Danh mục chưa lưu được cho đến khi sổ tải xong, để không ghi đè danh mục đang có." />
+      )}
+      {screen === 'catalogue' && ledgerReady && (
         <CatalogueEditor
           selectedEntity={selectedEntity}
           entries={entries}

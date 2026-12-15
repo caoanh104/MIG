@@ -161,7 +161,7 @@ export function resolvePosting(input: {
   banks: readonly BankAccountRecord[];
   voucherKind: VoucherKind;
 }): { ok: true; posting: ResolvedPosting } | { ok: false; error: string } {
-  const frozen = input.amountLocked ? input.lockedMoney ?? moneySnapshot(undefined, input.vndAmount) : null;
+  const frozen = input.amountLocked && input.lockedMoney ? input.lockedMoney : null;
   const currency = frozen ? frozen.currency : input.draft.currency === 'USD' ? 'USD' : 'VND';
   const debitAccount = input.draft.debitAccount.trim();
   const creditAccount = input.draft.creditAccount.trim();
@@ -192,6 +192,9 @@ export function resolvePosting(input: {
     }
     originalAmount = roundMoney(originalAmount, 'USD');
     if (!input.amountLocked) amountVnd = vndEquivalent(originalAmount, exchangeRate);
+    else if (!frozen && vndEquivalent(originalAmount, exchangeRate) !== Math.round(input.vndAmount)) {
+      return { ok: false, error: 'Số USD nhân tỷ giá phải đúng số tiền VNĐ trên phiếu.' };
+    }
     if (!(amountVnd >= 0) || !Number.isFinite(amountVnd)) {
       return { ok: false, error: 'Số tiền quy đổi không hợp lệ.' };
     }

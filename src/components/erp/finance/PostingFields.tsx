@@ -16,6 +16,8 @@ interface PostingFieldsProps {
   vndAmount: number;
   onVndAmount?: (amount: number) => void;
   amountLocked: boolean;
+  /** Khi số VNĐ đã khóa nhưng phiếu thu chưa có dòng sổ, vẫn cho nhập lại USD. */
+  currencyLocked?: boolean;
 }
 
 export const PostingFields: React.FC<PostingFieldsProps> = ({
@@ -27,8 +29,10 @@ export const PostingFields: React.FC<PostingFieldsProps> = ({
   onChange,
   vndAmount,
   onVndAmount,
-  amountLocked
+  amountLocked,
+  currencyLocked = false
 }) => {
+  const lockCurrency = amountLocked && currencyLocked;
   const currencyBanks = banks.filter((account) => account.currency === draft.currency);
   const selectedBank = banks.find((account) => account.id === draft.bankAccountId);
   const applyDefaults = (patch: Partial<PostingDraft>) => {
@@ -75,7 +79,7 @@ export const PostingFields: React.FC<PostingFieldsProps> = ({
           <label className="block font-semibold text-slate-700 mb-1">Loại tiền</label>
           <select
             value={draft.currency}
-            disabled={amountLocked}
+            disabled={lockCurrency}
             onChange={(event) => changeCurrency(event.target.value === 'USD' ? 'USD' : 'VND')}
             className="w-full p-2.5 bg-white border border-slate-300 rounded-lg disabled:bg-slate-100"
           >
@@ -104,7 +108,7 @@ export const PostingFields: React.FC<PostingFieldsProps> = ({
         ) : (
           <div>
             <label className="block font-semibold text-slate-700 mb-1">Số tiền (USD)</label>
-            {amountLocked ? (
+            {lockCurrency ? (
               <div className="p-2.5 bg-white border border-slate-200 rounded-lg font-mono font-bold">
                 {draft.originalAmount.toLocaleString('en-US')} USD
               </div>
@@ -130,7 +134,7 @@ export const PostingFields: React.FC<PostingFieldsProps> = ({
         <div className="grid grid-cols-2 gap-3">
           <div>
             <label className="block font-semibold text-slate-700 mb-1">Tỷ giá (VND / 1 USD)</label>
-            {amountLocked ? (
+            {lockCurrency ? (
               <div className="p-2.5 bg-white border border-slate-200 rounded-lg font-mono">
                 {draft.exchangeRate.toLocaleString('vi-VN')}
               </div>
@@ -156,6 +160,7 @@ export const PostingFields: React.FC<PostingFieldsProps> = ({
               {amountLocked
                 ? `${Math.round(vndAmount).toLocaleString('vi-VN')} đ trên phiếu`
                 : `${vndEquivalent(draft.originalAmount, draft.exchangeRate).toLocaleString('vi-VN')} đ`}
+              {amountLocked && !lockCurrency ? '. Số USD nhân tỷ giá phải đúng số này.' : ''}
             </div>
           </div>
         </div>
