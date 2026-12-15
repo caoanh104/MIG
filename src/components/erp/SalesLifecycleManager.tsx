@@ -12,7 +12,7 @@ import { useDraftAutosave } from '../../hooks/useDraftAutosave';
 import React, { useState } from 'react';
 import { useERP } from '../../context/ERPContext';
 import { LegalEntityId, SalesModuleCode, SubsystemCode } from '../../types/mig';
-import { PRODUCTS_LIST, SUBSYSTEMS } from '../../data/migData';
+import { PRODUCTS_LIST, SUBSYSTEMS, kd04CatalogFor } from '../../data/migData';
 import { bomIsComplete, bomLinesFromContractItems, bomTotal, ProjectBomLine } from '../../utils/projectBom';
 import { isGeneratedInvoiceNumber } from '../../utils/invoiceNumber';
 import { todayVi } from '../../utils/csv';
@@ -28,6 +28,7 @@ import {
 import { customerAssigneeLabel } from '../../utils/customerProfile';
 import { isConfirmedReceipt } from '../../utils/financeReceipt';
 import { financeDutyOf, recordEntityFor } from '../../utils/dutyRoles';
+import { kd04CommittedPrices } from '../../utils/kd04PricePolicy';
 import { RejectReasonDialog } from './RejectReasonDialog';
 import { ContractPlanControl } from './SalesProcessPanel';
 import { OrderFulfillmentPanel } from './OrderFulfillmentPanel';
@@ -368,6 +369,9 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
     canConfirmAccountingCash,
     canApproveDiscountOrContract,
     canViewCostAndProfit,
+    canEditListPrice,
+    canEditCostPrice,
+    canEditDiscountCap,
     canViewCommission,
     canDeleteRecord,
     upsertCustomer,
@@ -476,49 +480,65 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
   const [reportAutoNavigate, setReportAutoNavigate] = useState<boolean>(false);
 
   // --- KD04 State: Product (Hardware & Software), Features, Image, Price Policy & Smart Systems ---
+  const kd04CatalogEntity = selectedEntity === 'MVN' || selectedEntity === 'MSG' ? selectedEntity : 'MIG';
+  const kd04Catalog = kd04CatalogFor(kd04CatalogEntity);
+  const canEditKd04Price = canEditListPrice || canEditCostPrice || canEditDiscountCap;
   const [editingPolicyId, setEditingPolicyId] = useState<string | null>(null);
-  const [isCustomProductMode, setIsCustomProductMode] = useState<boolean>(false);
-  const [polProductCode, setPolProductCode] = useState(PRODUCTS_LIST[0]?.code || 'MIG-4G-C8i');
+  const [isCustomProductMode, setIsCustomProductMode] = useState<boolean>(kd04Catalog.length === 0);
+  const [polProductCode, setPolProductCode] = useState(kd04Catalog[0]?.code ?? '');
   const [polCustomCode, setPolCustomCode] = useState('');
-  const [polCustomName, setPolCustomName] = useState(
-    PRODUCTS_LIST[0]?.name || 'Thiết bị Giám sát Hành trình Ô tô Hợp chuẩn 4G'
-  );
+  const [polCustomName, setPolCustomName] = useState(kd04Catalog[0]?.name ?? '');
   const [polServiceType, setPolServiceType] = useState<
     'HARDWARE' | 'SOFTWARE_LICENSE' | 'SUBSCRIPTION' | 'BUNDLE' | 'DEPLOYMENT' | 'MAINTENANCE'
   >('HARDWARE');
   const [polUnit, setPolUnit] = useState('Bộ');
   const [polBillingCycle, setPolBillingCycle] = useState<'ONE_TIME' | 'ANNUAL' | 'MONTHLY'>('ONE_TIME');
-  const [polBasePrice, setPolBasePrice] = useState<number>(1850000);
-  const [polCostPrice, setPolCostPrice] = useState<number>(1180000);
-  const [polMaxDiscount, setPolMaxDiscount] = useState<number>(8);
+  const [polBasePrice, setPolBasePrice] = useState<number>(0);
+  const [polCostPrice, setPolCostPrice] = useState<number>(0);
+  const [polMaxDiscount, setPolMaxDiscount] = useState<number>(0);
   const [polCustCat, setPolCustCat] = useState('Doanh nghiệp B2B Nội địa');
   const [polWarrantyMonths, setPolWarrantyMonths] = useState<number>(24);
-  const [polFirmwareVersion, setPolFirmwareVersion] = useState('v4.8.2-prod (GitLab 3a9f02e)');
-  const [polBomCode, setPolBomCode] = useState('BOM-C8I-REV3.2');
+  const kd04CatalogBlank = kd04Catalog.length === 0;
+  const [polFirmwareVersion, setPolFirmwareVersion] = useState(kd04CatalogBlank ? '' : 'v4.8.2-prod (GitLab 3a9f02e)');
+  const [polBomCode, setPolBomCode] = useState(kd04CatalogBlank ? '' : 'BOM-C8I-REV3.2');
   const [polDescription, setPolDescription] = useState(
-    'Thiết bị hợp chuẩn QCVN 31:2014/BGTVT & QCVN 12:2015/BTTTT, tích hợp GNSS đa hệ và kết nối liên thông hệ thống quản trị thông minh.'
+    kd04CatalogBlank
+      ? ''
+      : 'Thiết bị hợp chuẩn QCVN 31:2014/BGTVT & QCVN 12:2015/BTTTT, tích hợp GNSS đa hệ và kết nối liên thông hệ thống quản trị thông minh.'
   );
-  const [polImageUrl, setPolImageUrl] = useState<string>(KD04_IMAGE_PRESETS[0].url);
-  const [polHwFeatures, setPolHwFeatures] = useState<string[]>([
-    'Vi xử lý ARM Cortex-M4 32-bit công nghiệp',
-    'Modem 4G LTE Cat-1 / Fallback 2G đa băng tần',
-    'Định vị đa hệ GNSS (GPS + GLONASS + BeiDou)',
-    'Cổng giao tiếp RS232, RS485, CANbus J1939, 1-Wire'
-  ]);
-  const [polSwFeatures, setPolSwFeatures] = useState<string[]>([
-    'Nâng cấp Firmware từ xa FOTA (GitLab CI/CD)',
-    'Truyền dữ liệu thời gian thực 10s/lần về MIG Smartcar Cloud',
-    'Tích hợp Webhook / REST API đồng bộ ERP/TMS khách hàng',
-    'Cảnh báo quá tốc độ, thời gian lái xe liên tục & nhiên liệu'
-  ]);
+  const [polImageUrl, setPolImageUrl] = useState<string>(kd04CatalogBlank ? '' : KD04_IMAGE_PRESETS[0].url);
+  const [polHwFeatures, setPolHwFeatures] = useState<string[]>(
+    kd04CatalogBlank
+      ? []
+      : [
+          'Vi xử lý ARM Cortex-M4 32-bit công nghiệp',
+          'Modem 4G LTE Cat-1 / Fallback 2G đa băng tần',
+          'Định vị đa hệ GNSS (GPS + GLONASS + BeiDou)',
+          'Cổng giao tiếp RS232, RS485, CANbus J1939, 1-Wire'
+        ]
+  );
+  const [polSwFeatures, setPolSwFeatures] = useState<string[]>(
+    kd04CatalogBlank
+      ? []
+      : [
+          'Nâng cấp Firmware từ xa FOTA (GitLab CI/CD)',
+          'Truyền dữ liệu thời gian thực 10s/lần về MIG Smartcar Cloud',
+          'Tích hợp Webhook / REST API đồng bộ ERP/TMS khách hàng',
+          'Cảnh báo quá tốc độ, thời gian lái xe liên tục & nhiên liệu'
+        ]
+  );
   const [newHwFeatureInput, setNewHwFeatureInput] = useState('');
   const [newSwFeatureInput, setNewSwFeatureInput] = useState('');
-  const [polSmartLinks, setPolSmartLinks] = useState<ERPSmartSystemLink[]>([
-    KD04_SMART_SYSTEM_TEMPLATES[0],
-    KD04_SMART_SYSTEM_TEMPLATES[1],
-    KD04_SMART_SYSTEM_TEMPLATES[2],
-    KD04_SMART_SYSTEM_TEMPLATES[5]
-  ]);
+  const [polSmartLinks, setPolSmartLinks] = useState<ERPSmartSystemLink[]>(
+    kd04CatalogBlank
+      ? []
+      : [
+          KD04_SMART_SYSTEM_TEMPLATES[0],
+          KD04_SMART_SYSTEM_TEMPLATES[1],
+          KD04_SMART_SYSTEM_TEMPLATES[2],
+          KD04_SMART_SYSTEM_TEMPLATES[5]
+        ]
+  );
   const [customSysName, setCustomSysName] = useState('');
   const [customSysProtocol, setCustomSysProtocol] = useState('REST API / Webhook JSON');
   const [customSysEndpoint, setCustomSysEndpoint] = useState('');
@@ -527,6 +547,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
   const [inlineHwInputs, setInlineHwInputs] = useState<Record<string, string>>({});
   const [inlineSwInputs, setInlineSwInputs] = useState<Record<string, string>>({});
   const [inlineSysSelects, setInlineSysSelects] = useState<Record<string, string>>({});
+  const enteringNewProduct = kd04Catalog.length === 0 || isCustomProductMode;
 
   // --- KD05 State: New Site Survey ---
   const [srvTitle, setSrvTitle] = useState('');
@@ -1041,7 +1062,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
 
   const handleSelectCatalogProduct = (code: string) => {
     setPolProductCode(code);
-    const prod = PRODUCTS_LIST.find((p) => p.code === code);
+    const prod = kd04Catalog.find((p) => p.code === code);
     if (prod) {
       setPolCustomName(prod.name);
       setPolDescription(prod.description);
@@ -1057,6 +1078,50 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
       }
     }
   };
+
+  const kd04EntitySeen = React.useRef(kd04CatalogEntity);
+  const editingPolicyIdRef = React.useRef(editingPolicyId);
+  editingPolicyIdRef.current = editingPolicyId;
+  React.useEffect(() => {
+    if (kd04EntitySeen.current === kd04CatalogEntity) return;
+    kd04EntitySeen.current = kd04CatalogEntity;
+    if (editingPolicyIdRef.current) return;
+    setPolServiceType('HARDWARE');
+    setPolUnit('Bộ');
+    setPolBillingCycle('ONE_TIME');
+    setPolBasePrice(0);
+    setPolCostPrice(0);
+    setPolMaxDiscount(0);
+    setPolWarrantyMonths(24);
+    if (kd04Catalog.length === 0) {
+      setIsCustomProductMode(true);
+      setPolProductCode('');
+      setPolCustomCode('');
+      setPolCustomName('');
+      setPolDescription('');
+      setPolFirmwareVersion('');
+      setPolBomCode('');
+      setPolImageUrl('');
+      setPolHwFeatures([]);
+      setPolSwFeatures([]);
+      setPolSmartLinks([]);
+      return;
+    }
+    setIsCustomProductMode(false);
+    setPolSwFeatures([
+      'Nâng cấp Firmware từ xa FOTA (GitLab CI/CD)',
+      'Truyền dữ liệu thời gian thực 10s/lần về MIG Smartcar Cloud',
+      'Tích hợp Webhook / REST API đồng bộ ERP/TMS khách hàng',
+      'Cảnh báo quá tốc độ, thời gian lái xe liên tục & nhiên liệu'
+    ]);
+    setPolSmartLinks([
+      KD04_SMART_SYSTEM_TEMPLATES[0],
+      KD04_SMART_SYSTEM_TEMPLATES[1],
+      KD04_SMART_SYSTEM_TEMPLATES[2],
+      KD04_SMART_SYSTEM_TEMPLATES[5]
+    ]);
+    handleSelectCatalogProduct(kd04Catalog[0].code);
+  }, [kd04CatalogEntity]);
 
   const handleImageFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -1100,7 +1165,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
 
   const handleEditPolicy = (pol: ERPPricePolicy) => {
     const rich = resolvePolicyRichProfile(pol);
-    const inCatalog = PRODUCTS_LIST.some((p) => p.code === pol.productCode);
+    const inCatalog = kd04Catalog.some((p) => p.code === pol.productCode);
     setEditingPolicyId(pol.id);
     setIsCustomProductMode(!inCatalog);
     if (inCatalog) {
@@ -1112,10 +1177,10 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
     setPolServiceType((pol.serviceType || pol.productType || 'HARDWARE') as typeof polServiceType);
     setPolUnit(pol.unit || 'Bộ');
     setPolBillingCycle((pol.billingCycle || 'ONE_TIME') as 'ONE_TIME' | 'ANNUAL' | 'MONTHLY');
-    const unitPrice = pol.basePrice ?? pol.listPrice ?? 1850000;
+    const unitPrice = pol.basePrice ?? pol.listPrice ?? 0;
     setPolBasePrice(unitPrice);
-    setPolCostPrice(pol.costPrice > 0 ? pol.costPrice : 0);
-    setPolMaxDiscount(pol.maxDiscountPercentWithoutApproval ?? pol.maxAutoDiscountPercent ?? 8);
+    setPolCostPrice(canViewCostAndProfit || canEditCostPrice ? (pol.costPrice > 0 ? pol.costPrice : 0) : 0);
+    setPolMaxDiscount(pol.maxDiscountPercentWithoutApproval ?? pol.maxAutoDiscountPercent ?? 0);
     setPolCustCat(pol.customerCategory || 'Doanh nghiệp B2B Nội địa');
     setPolWarrantyMonths(rich.warrantyMonths);
     setPolFirmwareVersion(rich.firmwareVersion);
@@ -1130,34 +1195,53 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
 
   const handleResetPolicyForm = () => {
     setEditingPolicyId(null);
-    setIsCustomProductMode(false);
-    handleSelectCatalogProduct(PRODUCTS_LIST[0]?.code || 'MIG-4G-C8i');
+    setIsCustomProductMode(kd04Catalog.length === 0);
+    if (kd04Catalog[0]) {
+      handleSelectCatalogProduct(kd04Catalog[0].code);
+    } else {
+      setPolProductCode('');
+      setPolCustomCode('');
+      setPolCustomName('');
+      setPolDescription('');
+      setPolFirmwareVersion('');
+      setPolBomCode('');
+      setPolImageUrl('');
+      setPolHwFeatures([]);
+      setPolSwFeatures([]);
+      setPolSmartLinks([]);
+    }
     setPolServiceType('HARDWARE');
     setPolUnit('Bộ');
     setPolBillingCycle('ONE_TIME');
-    setPolBasePrice(1850000);
-    setPolCostPrice(1180000);
-    setPolMaxDiscount(8);
+    setPolBasePrice(0);
+    setPolCostPrice(0);
+    setPolMaxDiscount(0);
     setPolWarrantyMonths(24);
   };
 
   const handleCreatePricePolicy = async (e: React.FormEvent) => {
     e.preventDefault();
-    const prod = PRODUCTS_LIST.find((p) => p.code === polProductCode) || PRODUCTS_LIST[0];
-    const finalCode = isCustomProductMode
-      ? polCustomCode.trim().toUpperCase() || `MIG-SP-${Date.now().toString().slice(-4)}`
-      : prod.code;
-    const finalName = polCustomName.trim() || prod.name;
+    const prod = enteringNewProduct ? undefined : kd04Catalog.find((p) => p.code === polProductCode);
+    const finalCode = enteringNewProduct
+      ? polCustomCode.trim().toUpperCase() ||
+        `${kd04CatalogEntity === 'MIG' ? 'MIG-SP' : 'SP'}-${Date.now().toString().slice(-4)}`
+      : prod?.code || polProductCode;
+    const finalName = polCustomName.trim() || prod?.name || '';
+    if (!finalCode || !finalName) {
+      onShowToast('Nhập mã và tên sản phẩm trước khi lưu chính sách giá.', 'error');
+      return;
+    }
     const existingPol = editingPolicyId ? pricePolicies.find((p) => p.id === editingPolicyId) : undefined;
-    const priceVal = Number(polBasePrice) || 1850000;
-    const typedCost = Number(polCostPrice);
-    const costVal = canViewCostAndProfit
-      ? (Number.isFinite(typedCost) && typedCost > 0 ? typedCost : 0)
-      : (existingPol?.costPrice ?? 0);
+    const committed = kd04CommittedPrices(
+      { canEditListPrice, canEditCostPrice, canEditDiscountCap },
+      { listPrice: Number(polBasePrice), costPrice: Number(polCostPrice), discountCap: Number(polMaxDiscount) },
+      existingPol
+    );
+    const priceVal = committed.basePrice;
 
     const prevPrice = existingPol ? existingPol.basePrice ?? existingPol.listPrice ?? priceVal : priceVal;
     const updatedHistory = [...(existingPol?.priceHistory || [])];
-    if (existingPol && prevPrice !== priceVal) {
+    if (existingPol && canEditListPrice && prevPrice !== priceVal) {
       updatedHistory.unshift({
         date: new Date().toLocaleDateString('vi-VN'),
         actor: currentUser?.fullName || 'Quản trị viên Hệ thống',
@@ -1170,7 +1254,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
     const newPol: ERPPricePolicy = {
       id: existingPol?.id || `pol-${Date.now()}`,
       code: existingPol?.code || `BGIA-2026-${pricePolicies.length + 11}`,
-      productId: isCustomProductMode ? `custom-${finalCode}` : prod.id,
+      productId: prod ? prod.id : `custom-${finalCode}`,
       productCode: finalCode,
       productName: finalName,
       description: polDescription.trim(),
@@ -1185,14 +1269,14 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
       productType: polServiceType,
       billingCycle: polBillingCycle,
       unit: polUnit.trim() || 'Bộ',
-      basePrice: priceVal,
-      listPrice: priceVal,
-      costPrice: costVal,
+      basePrice: committed.basePrice,
+      listPrice: committed.listPrice,
+      costPrice: committed.costPrice,
       vatRate: polServiceType === 'SUBSCRIPTION' || polServiceType === 'SOFTWARE_LICENSE' ? 8 : 10,
       customerCategory: polCustCat,
       minQuantity: existingPol?.minQuantity ?? 1,
-      maxDiscountPercentWithoutApproval: Number(polMaxDiscount) || 8,
-      maxAutoDiscountPercent: Number(polMaxDiscount) || 8,
+      maxDiscountPercentWithoutApproval: committed.maxDiscountPercentWithoutApproval,
+      maxAutoDiscountPercent: committed.maxAutoDiscountPercent,
       effectiveFrom: existingPol?.effectiveFrom || '01/01/2026',
       effectiveTo: existingPol?.effectiveTo || '31/12/2026',
       validFrom: existingPol?.validFrom || '01/01/2026',
@@ -1202,7 +1286,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
       priceHistory: updatedHistory,
       entity: recordEntityFor(
         currentUser,
-        selectedEntity === 'ALL' ? existingPol?.entity || prod.entity || 'MIG' : selectedEntity
+        selectedEntity === 'ALL' ? existingPol?.entity || prod?.entity || 'MIG' : selectedEntity
       ),
       updatedAt: new Date().toISOString()
     };
@@ -3505,12 +3589,13 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
                   <Lock className="w-3.5 h-3.5" />
                   {canViewCostAndProfit
                     ? 'Quyền Ban Giám Đốc / Tài Chính: Đang hiển thị Giá vốn BOM & Biên lợi nhuận'
-                    : 'Quyền Nhân viên Kinh doanh: Đã ẩn Giá vốn BOM & Biên lợi nhuận gộp'}
+                    : 'Đã ẩn giá vốn BOM và biên lợi nhuận'}
                 </span>
               </div>
             </div>
 
             {/* Comprehensive Product, Feature, Image & Smart System Studio Form */}
+            {canEditKd04Price && (
             <form
               onSubmit={handleCreatePricePolicy}
               className={`p-5 rounded-2xl border space-y-5 transition ${
@@ -3530,6 +3615,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
                   </span>
                 </div>
                 <div className="flex items-center gap-2">
+                  {kd04Catalog.length > 0 && (
                   <button
                     type="button"
                     onClick={() => {
@@ -3543,8 +3629,8 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
                         setPolHwFeatures([]);
                         setPolSwFeatures([]);
                         setPolSmartLinks([]);
-                        setPolBasePrice(0);
-                        setPolCostPrice(0);
+                        if (canEditListPrice) setPolBasePrice(0);
+                        if (canEditCostPrice) setPolCostPrice(0);
                       }
                     }}
                     className={`px-3 py-1.5 rounded-lg font-bold border transition ${
@@ -3555,6 +3641,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
                   >
                     {isCustomProductMode ? '✓ Đang tự nhập Mã SP / Phần mềm mới' : '+ Tự nhập Mã SP / Phần mềm mới'}
                   </button>
+                  )}
                   {editingPolicyId && (
                     <button
                       type="button"
@@ -3571,9 +3658,9 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-3.5">
                 <div className="lg:col-span-4">
                   <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                    {isCustomProductMode ? 'Mã Sản Phẩm / Phần Mềm Mới *' : 'Chọn Sản Phẩm Gốc (Liên kết Phân hệ 07) *'}
+                    {enteringNewProduct ? 'Mã Sản Phẩm / Phần Mềm Mới *' : 'Chọn Sản Phẩm Gốc (Liên kết Phân hệ 07) *'}
                   </label>
-                  {isCustomProductMode ? (
+                  {enteringNewProduct ? (
                     <input
                       type="text"
                       value={polCustomCode}
@@ -3588,7 +3675,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
                       onChange={(e) => handleSelectCatalogProduct(e.target.value)}
                       className="w-full p-2.5 bg-white border border-slate-300 rounded-xl font-semibold text-slate-900"
                     >
-                      {PRODUCTS_LIST.map((p) => (
+                      {kd04Catalog.map((p) => (
                         <option key={p.id} value={p.code}>
                           {p.code} — {p.name}
                         </option>
@@ -3657,7 +3744,8 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
                     type="number"
                     value={polBasePrice}
                     onChange={(e) => setPolBasePrice(Number(e.target.value))}
-                    className="w-full p-2.5 bg-white border border-slate-300 rounded-xl font-mono font-bold text-slate-900"
+                    disabled={!canEditListPrice}
+                    className="w-full p-2.5 bg-white border border-slate-300 rounded-xl font-mono font-bold text-slate-900 disabled:bg-slate-100"
                   />
                 </div>
 
@@ -3667,9 +3755,10 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
                   </label>
                   <input
                     type="number"
-                    value={polCostPrice}
+                    value={canViewCostAndProfit || canEditCostPrice ? polCostPrice : ''}
                     onChange={(e) => setPolCostPrice(Number(e.target.value))}
-                    disabled={!canViewCostAndProfit}
+                    disabled={!canEditCostPrice}
+                    placeholder={canViewCostAndProfit || canEditCostPrice ? undefined : 'Ẩn'}
                     className="w-full p-2.5 bg-white border border-slate-300 rounded-xl font-mono text-slate-700 disabled:bg-slate-100"
                   />
                 </div>
@@ -3682,7 +3771,8 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
                     type="number"
                     value={polMaxDiscount}
                     onChange={(e) => setPolMaxDiscount(Number(e.target.value))}
-                    className="w-full p-2.5 bg-white border border-slate-300 rounded-xl font-mono font-bold text-amber-800"
+                    disabled={!canEditDiscountCap}
+                    className="w-full p-2.5 bg-white border border-slate-300 rounded-xl font-mono font-bold text-amber-800 disabled:bg-slate-100"
                   />
                 </div>
 
@@ -4099,7 +4189,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
               {/* Submit Bar */}
               <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
                 <div className="text-[11px] text-slate-600">
-                  Đang cấu hình: <strong className="text-indigo-700">{isCustomProductMode ? polCustomCode || 'Mã mới' : polProductCode}</strong> •{' '}
+                  Đang cấu hình: <strong className="text-indigo-700">{enteringNewProduct ? polCustomCode || 'Mã mới' : polProductCode}</strong> •{' '}
                   <strong>{polHwFeatures.length}</strong> tính năng phần cứng •{' '}
                   <strong>{polSwFeatures.length}</strong> tính năng phần mềm •{' '}
                   <strong>{polSmartLinks.length}</strong> hệ thống quản trị gắn kết
@@ -4115,6 +4205,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
                 </button>
               </div>
             </form>
+            )}
           </div>
 
           {/* Filter & Search Bar for Product & Price Policy Cards */}
@@ -4188,7 +4279,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
                     ? Math.round(((unitPrice - costPriceVal) / unitPrice) * 100)
                     : null;
                 const maxDisc =
-                  pol.maxDiscountPercentWithoutApproval ?? pol.maxAutoDiscountPercent ?? 8;
+                  pol.maxDiscountPercentWithoutApproval ?? pol.maxAutoDiscountPercent ?? 0;
                 const sType = pol.serviceType || pol.productType || 'HARDWARE';
 
                 return (
@@ -4220,6 +4311,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
                       </div>
 
                       <div className="flex flex-wrap items-center gap-2">
+                        {canEditKd04Price && (
                         <button
                           type="button"
                           onClick={() => handleEditPolicy(pol)}
@@ -4228,6 +4320,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
                           <Edit3 className="w-3.5 h-3.5" />
                           Chỉnh sửa / Đổi ảnh &amp; Giá
                         </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => onSelectModule('KD05')}
