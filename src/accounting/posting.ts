@@ -63,6 +63,10 @@ export function defaultAccounts(input: {
       creditAccount: '131'
     };
   }
+  if (input.method === 'Bù trừ công nợ') {
+    const debitAccount = expenseDebitAccount(input.category);
+    return { debitAccount, creditAccount: debitAccount === '331' ? '131' : '331' };
+  }
   return {
     debitAccount: expenseDebitAccount(input.category),
     creditAccount: moneyAccount(input)

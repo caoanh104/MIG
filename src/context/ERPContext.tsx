@@ -1895,6 +1895,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         targetCode: updatedPayment.code,
         summary: `Kế toán (${currentUser?.fullName}) xác nhận tiền thực thu ${updatedPayment.amount.toLocaleString('vi-VN')} đ theo phiếu ${updatedPayment.code} (HĐ ${updatedPayment.contractCode})`
       });
+      await bookReceiptJournal(updatedPayment.code, 'APPROVED');
 
       return true;
     } finally {
@@ -2008,6 +2009,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       { merge: true }
     );
     setPayments((prev) => prev.map((item) => (item.id === paymentId ? updatedPayment : item)));
+    await bookReceiptJournal(updatedPayment.code, 'REJECTED', text);
   };
 
   const addExpense = async (expense: ERPExpense) => {
@@ -2027,6 +2029,26 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const next = payload as unknown as ERPExpense;
       const exists = prev.some((item) => item.id === next.id);
       return exists ? prev.map((item) => (item.id === next.id ? { ...item, ...next } : item)) : [next, ...prev];
+    });
+  };
+
+  const bookReceiptJournal = async (
+    paymentCode: string,
+    status: 'APPROVED' | 'REJECTED',
+    rejectReason?: string
+  ) => {
+    const journal = expenses.find(
+      (item) => item.voucherKind === 'PHIEU_THU' && (item.code === paymentCode || item.entryCode === paymentCode)
+    );
+    if (!journal || journal.status === status) return;
+    await upsertFinanceEntry({
+      ...journal,
+      status,
+      amount: journal.amount,
+      entryCode: journal.entryCode || journal.code || paymentCode,
+      ...(status === 'REJECTED'
+        ? { rejectReason: (rejectReason || journal.rejectReason || 'Từ chối phiếu thu').trim() }
+        : {})
     });
   };
 

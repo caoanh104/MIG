@@ -99,9 +99,17 @@ interface Movement {
   contraAccount: string;
   debit: number;
   credit: number;
+  /** Số dư danh mục đưa vào giữa kỳ, không cộng vào phát sinh chứng từ. */
+  bringForward?: boolean;
+}
+
+/** Phiếu chờ hoặc bị từ chối chưa vào sổ tiền gửi. Phiếu cũ không có trạng thái vẫn được tính. */
+export function isPostedToBank(entry: { status?: string }): boolean {
+  return entry.status !== 'PENDING' && entry.status !== 'REJECTED';
 }
 
 export function movementForAccount(entry: LedgerEntry, account: BankAccountRecord): Movement | null {
+  if (!isPostedToBank(entry)) return null;
   if (entry.kind === 'BANK_CATALOGUE' || entry.voucherKind === 'BANK_CATALOGUE') return null;
   if ((entry.id || '').startsWith('bank-catalogue-')) return null;
   if (!entry.bankAccountId || entry.bankAccountId !== account.id) return null;
@@ -131,11 +139,15 @@ export function buildBankDetail(
   period: DateRange
 ): BankDetailLedger {
   const currency = account.currency;
+  if (period.to < account.openingDate) {
+    return { account, period, opening: 0, lines: [], periodDebit: 0, periodCredit: 0, closing: 0 };
+  }
   const movements = entries
     .map((entry) => movementForAccount(entry, account))
     .filter((item): item is Movement => item !== null)
     .sort((a, b) => a.date.localeCompare(b.date) || a.voucherNo.localeCompare(b.voucherNo, 'vi'));
 
+  const openedDuringPeriod = period.from < account.openingDate;
   let priorNet = 0;
   const inPeriod: Movement[] = [];
   for (const movement of movements) {
@@ -146,13 +158,28 @@ export function buildBankDetail(
     if (movement.date > period.to) continue;
     inPeriod.push(movement);
   }
-  const opening = roundMoney(account.openingBalance + priorNet, currency);
+  if (openedDuringPeriod && account.openingBalance !== 0) {
+    const openingAmount = roundMoney(account.openingBalance, currency);
+    inPeriod.unshift({
+      date: account.openingDate,
+      voucherNo: '',
+      description: 'Số dư đầu kỳ tài khoản',
+      contraAccount: '',
+      debit: openingAmount > 0 ? openingAmount : 0,
+      credit: openingAmount < 0 ? roundMoney(Math.abs(openingAmount), currency) : 0,
+      bringForward: true
+    });
+    inPeriod.sort((a, b) => a.date.localeCompare(b.date) || Number(Boolean(b.bringForward)) - Number(Boolean(a.bringForward)) || a.voucherNo.localeCompare(b.voucherNo, 'vi'));
+  }
+  const opening = openedDuringPeriod ? 0 : roundMoney(account.openingBalance + priorNet, currency);
   let balance = opening;
   let periodDebit = 0;
   let periodCredit = 0;
   const lines: LedgerLine[] = inPeriod.map((movement) => {
-    periodDebit = roundMoney(periodDebit + movement.debit, currency);
-    periodCredit = roundMoney(periodCredit + movement.credit, currency);
+    if (!movement.bringForward) {
+      periodDebit = roundMoney(periodDebit + movement.debit, currency);
+      periodCredit = roundMoney(periodCredit + movement.credit, currency);
+    }
     balance = roundMoney(balance + movement.debit - movement.credit, currency);
     return {
       date: movement.date,

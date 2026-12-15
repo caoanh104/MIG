@@ -51,6 +51,14 @@ assert.deepEqual(
   defaultAccounts({ voucherKind: 'PHIEU_CHI', method: 'Chuyển khoản Ngân hàng', currency: 'VND', category: 'Mua linh kiện & BOM' }),
   { debitAccount: '331', creditAccount: '1121' }
 );
+assert.deepEqual(
+  defaultAccounts({ voucherKind: 'PHIEU_CHI', method: 'Bù trừ công nợ', currency: 'VND', category: 'Mua linh kiện & BOM' }),
+  { debitAccount: '331', creditAccount: '131' }
+);
+assert.deepEqual(
+  defaultAccounts({ voucherKind: 'PHIEU_CHI', method: 'Bù trừ công nợ', currency: 'VND', category: 'Lương & Phúc lợi' }),
+  { debitAccount: '334', creditAccount: '331' }
+);
 
 const mb: BankAccountRecord = {
   id: 'mb-vnd',
@@ -303,9 +311,57 @@ const midOpen = buildBankDetail(
   entries,
   february!
 );
-assert.equal(midOpen.lines.length, 0);
-assert.equal(midOpen.opening, 40);
+assert.equal(midOpen.opening, 0);
+assert.equal(midOpen.lines.length, 1);
+assert.equal(midOpen.lines[0].description, 'Số dư đầu kỳ tài khoản');
+assert.equal(midOpen.lines[0].debit, 40);
+assert.equal(midOpen.periodDebit, 0);
 assert.equal(midOpen.closing, 40);
+
+const beforeOpen = buildBankDetail(
+  { ...mb, openingDate: '2026-03-01', openingBalance: 1_000_000 },
+  entries,
+  february!
+);
+assert.equal(beforeOpen.opening, 0);
+assert.equal(beforeOpen.closing, 0);
+assert.equal(beforeOpen.lines.length, 0);
+
+const pendingBook = buildBankDetail(
+  mb,
+  [
+    ...entries,
+    entry({
+      id: 'pending',
+      code: 'PT-WAIT',
+      voucherKind: 'PHIEU_THU',
+      status: 'PENDING',
+      entryDate: '2026-02-12',
+      amount: 999_000,
+      currency: 'VND',
+      debitAccount: '1121',
+      creditAccount: '131',
+      bankAccountId: 'mb-vnd',
+      entity: 'MVN'
+    }),
+    entry({
+      id: 'rejected',
+      code: 'PC-NO',
+      voucherKind: 'PHIEU_CHI',
+      status: 'REJECTED',
+      entryDate: '2026-02-13',
+      amount: 50_000,
+      currency: 'VND',
+      debitAccount: '331',
+      creditAccount: '1121',
+      bankAccountId: 'mb-vnd',
+      entity: 'MVN'
+    })
+  ],
+  february!
+);
+assert.equal(pendingBook.closing, detail.closing);
+assert.equal(pendingBook.lines.some((line) => line.voucherNo === 'PT-WAIT' || line.voucherNo === 'PC-NO'), false);
 
 const summary = buildBankSummary([mb, tcbUsd], entries, february!, 'MVN');
 assert.equal(summary.byCurrency.length, 2);

@@ -40,6 +40,12 @@ import {
   CheckCircle2
 } from 'lucide-react';
 
+function uniqueVoucherCode(prefix: 'PT' | 'PC'): string {
+  const year = vietnamToday().iso.slice(0, 4);
+  const tail = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+  return `${prefix}-${year}-${tail}`.slice(0, 64);
+}
+
 function PostingLine({ entry }: { entry?: { debitAccount?: string; creditAccount?: string; currency?: string } }) {
   if (!entry?.debitAccount && !entry?.creditAccount) {
     return <div className="text-[10px] text-amber-700">Chưa định khoản</div>;
@@ -179,7 +185,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
     const today = vietnamToday();
     const newPayment: ERPPayment = {
       id: `pay-${Date.now()}`,
-      code: `PT-2026-${payments.length + 160}`,
+      code: uniqueVoucherCode('PT'),
       date: today.vi,
       contractId: ct.id,
       contractCode: ct.code,
@@ -203,7 +209,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
           entryCode: newPayment.code,
           date: today.vi,
           amount: resolved.posting.amountVnd,
-          status: 'PENDING',
+          status: canConfirmAccountingCash ? 'APPROVED' : 'PENDING',
           voucherKind: 'PHIEU_THU',
           method: rMethod,
           note: rNote,
@@ -260,7 +266,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
     const today = vietnamToday();
     const newExpense: ERPExpense = {
       id: `exp-${Date.now()}`,
-      code: `PC-2026-${expenses.length + 60}`,
+      code: uniqueVoucherCode('PC'),
       date: today.vi,
       category: eCategory,
       recipient: eRecipient,
@@ -358,6 +364,15 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
     }
     const existing = findReceiptJournal(expenses, payment.code);
     const entryDate = existing?.entryDate || entryDateIso(payment) || vietnamToday().iso;
+    const paymentBooked = payment.accountingStatus === 'CONFIRMED_BY_ACCOUNTING' || payment.status === 'CONFIRMED';
+    const paymentRejected = payment.accountingStatus === 'REJECTED' || payment.status === 'REJECTED';
+    const journalStatus = canConfirmAccountingCash
+      ? paymentBooked
+        ? 'APPROVED'
+        : paymentRejected
+          ? 'REJECTED'
+          : 'PENDING'
+      : existing?.status || 'PENDING';
     setSavingPosting(true);
     try {
       await upsertFinanceEntry({
@@ -366,9 +381,10 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
         entryCode: payment.code,
         date: existing?.date || payment.date,
         amount: payment.amount,
-        status: existing?.status === 'APPROVED' || existing?.status === 'PAID' || existing?.status === 'REJECTED' || existing?.status === 'PENDING'
-          ? existing.status
-          : 'PENDING',
+        status: journalStatus,
+        ...(journalStatus === 'REJECTED'
+          ? { rejectReason: payment.rejectReason || existing?.rejectReason || 'Từ chối phiếu thu' }
+          : {}),
         voucherKind: 'PHIEU_THU',
         method: payment.method,
         note: payment.note,
