@@ -5,6 +5,7 @@ import { flushSync } from 'react-dom';
 import { doc, getDoc, setDoc, updateDoc, writeBatch } from 'firebase/firestore';
 import { canConfirmCash, canDecideApprovalItem, canEditSalesThreshold, canReadAllCommissions, canReadPayroll, listEntityScope, approvalListEquals, auditLogListEquals, loginLogListEquals } from '../utils/dutyRoles';
 import { commitFromApproval } from '../lib/attendanceApi';
+import { kd04PriceEdits } from '../utils/kd04PricePolicy';
 import { isSalesProcessKind } from '../utils/salesProcess';
 import { quoteMayPublish } from '../utils/quoteIssue';
 import { bomLineIssues } from '../utils/projectBom';
@@ -83,6 +84,7 @@ import { saveHrDoc } from '../lib/hrOfficeApi';
 import { OFFICE_COLLECTION, officePatchAfterDecision } from '../utils/officeRegister';
 import { decideDocApproval as decideDocRevisionApproval } from '../lib/docControlApi';
 import { syncOfficeFromApproval } from '../lib/officeAdminApi';
+import { writeAssetOfficeDocs } from '../lib/assetOfficeWriteApi';
 // Office approvals write status back onto erp_office_admin after Mục 19 decides.
 import {
   auth,
@@ -176,6 +178,9 @@ interface ERPContextValue {
   canConfirmAccountingCash: boolean;
   canApproveDiscountOrContract: boolean;
   canViewCostAndProfit: boolean;
+  canEditListPrice: boolean;
+  canEditCostPrice: boolean;
+  canEditDiscountCap: boolean;
   canViewCommission: boolean;
   canSelectAllEntities: boolean;
   loginWithCredentials: (usernameOrEmail: string, passwordInput: string) => Promise<ERPUserAccount>;
@@ -914,6 +919,11 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       currentUser?.departmentCode === 'PHONG_TAI_CHINH_KE_TOAN' ||
       (currentUser?.departmentCode === 'PHONG_KINH_DOANH' && currentUser?.role === 'DEPT_HEAD')
   );
+
+  const kd04Edits = kd04PriceEdits(currentUser);
+  const canEditListPrice = kd04Edits.canEditListPrice;
+  const canEditCostPrice = kd04Edits.canEditCostPrice;
+  const canEditDiscountCap = kd04Edits.canEditDiscountCap;
 
   const canViewCommission = Boolean(
     isSupremeAdmin ||
@@ -2517,10 +2527,10 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     if (target.sourceType === 'erp_asset_office' && sourceId) {
       try {
-        await updateErpDocumentFields('erp_asset_office', sourceId, {
+        await writeAssetOfficeDocs([{ id: sourceId, merge: true, data: {
           approvalState: approved ? 'APPROVED' : 'REJECTED',
           updatedAt: new Date().toISOString(),
-        });
+        } }]);
       } catch (error) {
         console.warn('Không ghi được kết quả duyệt lên hồ sơ tài sản:', error);
       }
@@ -2877,6 +2887,9 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         canConfirmAccountingCash,
         canApproveDiscountOrContract,
         canViewCostAndProfit,
+        canEditListPrice,
+        canEditCostPrice,
+        canEditDiscountCap,
         canViewCommission,
         canSelectAllEntities,
         loginWithCredentials,

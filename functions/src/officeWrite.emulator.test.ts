@@ -1,6 +1,7 @@
 /**
- * writeOfficeAdmin (Mục 27), writeOfficeRegister (Mục 26) và writeHrOffice (Mục 25) trên Auth + Firestore có tên + Functions Emulator:
- * nối dây callable (xác thực, giao dịch, ghi). Ca quyền chi tiết ở firestore.rules.test.ts và officeRegister.rules.test.ts.
+ * writeOfficeAdmin (Mục 27), writeOfficeRegister (Mục 26), writeHrOffice (Mục 25) và writeAssetOffice (Mục 17) trên Auth + Firestore có tên + Functions Emulator:
+ * nối dây callable (xác thực, giao dịch, ghi). Ca quyền chi tiết ở firestore.rules.test.ts, officeRegister.rules.test.ts
+ * và officeAssets.rules.test.ts.
  * Chỉ chạy với firebase emulators:exec --project demo-mig-rules.
  */
 import assert from 'node:assert/strict';
@@ -35,13 +36,13 @@ async function idToken(uid: string): Promise<string> {
   return data.idToken;
 }
 
-async function call(name: string, token: string | null, writes: unknown[]) {
+async function call(name: string, token: string | null, writes: unknown[], extra: Record<string, unknown> = {}) {
   const url = `http://127.0.0.1:5001/${PROJECT}/${REGION}/${name}`;
   for (let attempt = 0; attempt < 12; attempt++) {
     const response = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-      body: JSON.stringify({ data: { writes } }),
+      body: JSON.stringify({ data: { writes, ...extra } }),
     });
     const raw = await response.text();
     const body = raw ? JSON.parse(raw) as { result?: { saved?: number }; error?: { status?: string } } : {};
@@ -122,6 +123,35 @@ async function main() {
   assert.equal(hrOther.error?.status, 'PERMISSION_DENIED');
   const hrDup = await call('writeHrOffice', staff, [{ id: 'ow-req-1', data: hrReq('ow-req-1', 'PHONG_KINH_DOANH'), merge: false, ifMatch: '' }]);
   assert.equal(hrDup.error?.status, 'ABORTED');
+
+  // Mục 17: phiếu sửa của chính mình, bộ đếm mã của hành chính
+  const repair = (id: string, owner: string) => ({
+    id, kind: 'REPAIR', entity: 'MIG', ownerUid: owner, ownerName: owner, departmentCode: 'PHONG_KINH_DOANH', departmentName: 'Phong thu',
+    title: 'Hong den', status: 'OPEN', assetId: 'ast-1', reason: 'Den khong sang', createdAt: stamp, updatedAt: stamp,
+  });
+  const aoNoAuth = await call('writeAssetOffice', null, [{ id: 'ow-oar-0', data: repair('ow-oar-0', 'ow-staff'), merge: false }]);
+  assert.equal(aoNoAuth.error?.status, 'UNAUTHENTICATED');
+  const aoMine = await call('writeAssetOffice', staff, [{ id: 'ow-oar-1', data: repair('ow-oar-1', 'ow-staff'), merge: false, ifMatch: '' }]);
+  assert.equal(aoMine.result?.saved, 1, JSON.stringify(aoMine));
+  assert.equal((await db.collection('erp_asset_office').doc('ow-oar-1').get()).get('status'), 'OPEN');
+  const aoOther = await call('writeAssetOffice', staff, [{ id: 'ow-oar-2', data: repair('ow-oar-2', 'ow-vt'), merge: false }]);
+  assert.equal(aoOther.error?.status, 'PERMISSION_DENIED');
+  const aoCheck = await call('writeAssetOffice', staff, [{ id: 'ow-oar-3', data: repair('ow-oar-3', 'ow-staff'), merge: false }], { check: true });
+  assert.equal(aoCheck.result?.saved, 0, JSON.stringify(aoCheck));
+  assert.equal((await db.collection('erp_asset_office').doc('ow-oar-3').get()).exists, false);
+  const ctr = {
+    id: 'ctr-MIG', kind: 'COUNTER', entity: 'MIG', ownerUid: 'office-codes', ownerName: 'Ma', departmentCode: '', departmentName: '',
+    title: 'Bo dem ma', status: 'ACTIVE', rev: 3, createdAt: stamp, updatedAt: stamp,
+  };
+  const ctrStaff = await call('writeAssetOffice', staff, [{ id: 'ctr-MIG', data: ctr, merge: false, ifMatch: '' }]);
+  assert.equal(ctrStaff.error?.status, 'PERMISSION_DENIED');
+  const ctrOk = await call('writeAssetOffice', clerk, [{ id: 'ctr-MIG', data: ctr, merge: false, ifMatch: '' }]);
+  assert.equal(ctrOk.result?.saved, 1, JSON.stringify(ctrOk));
+  const bump = await call('writeAssetOffice', clerk, [{ id: 'ctr-MIG', data: { rev: 5, updatedAt: '2026-12-15T02:00:00.000Z' }, merge: true, ifMatch: stamp }]);
+  assert.equal(bump.result?.saved, 1, JSON.stringify(bump));
+  const staleBump = await call('writeAssetOffice', clerk, [{ id: 'ctr-MIG', data: { rev: 7, updatedAt: '2026-12-15T03:00:00.000Z' }, merge: true, ifMatch: stamp }]);
+  assert.equal(staleBump.error?.status, 'ABORTED');
+  assert.equal((await db.collection('erp_asset_office').doc('ctr-MIG').get()).get('rev'), 5);
 
   await auth.updateUser('ow-vt', { disabled: true });
   const disabled = await call('writeOfficeRegister', clerk, [{ id: 'ow-seal', data: reg('ow-seal', 'ow-vt', { kind: 'SEAL', status: 'G', keeperUid: 'ow-vt', summary: 'Dau' }), merge: false }]);
