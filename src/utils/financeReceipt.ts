@@ -66,3 +66,5 @@ export function isPendingAccountingReceipt(payment: ReceiptStatus): boolean {
     payment.status === 'OVERDUE'
   );
 }
+
+// Hệ thống tài khoản: đồng bộ lại AI Studio (15/12/2026)

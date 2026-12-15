@@ -146,3 +146,5 @@ assert.equal(canDecideApprovalItem(bgd, { sourceType: 'erp_ecn', moduleCode: 'KD
 assert.equal(canDecideApprovalItem(bgd, { sourceType: 'erp_ecn', moduleCode: 'KD04', status: 'Chờ phê duyệt', requesterUid: 'bgd' }), false);
 
 console.log('dutyRoles.test.ts: all assertions passed');
+
+// Hệ thống tài khoản: đồng bộ lại AI Studio (15/12/2026)

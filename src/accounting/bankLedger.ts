@@ -295,3 +295,5 @@ export function balanceSide(value: number): 'Nợ' | 'Có' | '' {
   if (value < 0) return 'Có';
   return '';
 }
+
+// Hệ thống tài khoản: đồng bộ lại AI Studio (15/12/2026)
