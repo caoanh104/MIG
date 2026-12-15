@@ -19,8 +19,10 @@ import {
   writeBatch
 } from 'firebase/firestore';
 
-const rulesBytes = readFileSync('firestore.rules').length;
-assert.ok(rulesBytes < 240000, `firestore.rules ${rulesBytes} bytes`);
+// Trần đo theo bản phát hành (bỏ dòng ghi chú), khớp src/utils/rulesReleaseSize.test.ts sau #150.
+const rulesBytes = Buffer.byteLength(readFileSync('firestore.rules', 'utf8').split('\n')
+  .filter((line) => !line.trimStart().startsWith('//')).map((l) => l.trimEnd()).join('\n'), 'utf8');
+assert.ok(rulesBytes < 251000, `firestore.rules phần phát hành ${rulesBytes} byte`);
 
 function user(id: string, email: string, department: string, role = 'STAFF', entity = 'MIG', status = 'ACTIVE') {
   return {
