@@ -1238,6 +1238,8 @@ export interface ERPApprovalRequest {
   attStep?: 'QUAN_LY' | 'HCNS';
   deptCode?: string;
   managerUid?: string;
+  /** Dòng hàng khách thấy, khóa cùng phiếu giá khi phát hành báo giá. */
+  quoteItems?: QuoteLineItem[];
   updatedAt: string;
 }
 

@@ -34,7 +34,8 @@ import {
 import { useProductionCosts } from '../../hooks/useProductionCosts';
 import { feasibilityApprovalIdOf, gateApprovalFromRead, readFeasibilityApproval, watchFeasibilityApproval } from '../../utils/feasibilityTicket';
 import { productionCostFor, productionCostGate } from '../../utils/productionCost';
-import { buildPriceConfirm, canConfirmPrice, priceConfirmIssue } from '../../utils/priceConfirm';
+import { buildPriceConfirm, buildPriceRejection, canConfirmPrice, canRejectPrice, priceConfirmIssue, priceRejectIssue } from '../../utils/priceConfirm';
+import { applyPriceRevision, priceRevisionMessage, quoteIssueLabel, quoteIssueStep, sellingTotals } from '../../utils/quoteIssue';
 
 function legalEntityOf(value: string | undefined): 'MIG' | 'MVN' | 'MSG' {
   if (value === 'MVN' || value === 'MSG') return value;
@@ -224,7 +225,8 @@ function PriceConfirmBlock({ item }: { item: ERPApprovalRequest }) {
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  if (item.financeConfirm) {
+  const waiting = quoteIssueLabel(quoteIssueStep({ id: item.sourceId || item.id, entity: item.entity, status: 'PENDING_APPROVAL', totalAmount: item.amountVnd }, item));
+  if (item.financeConfirm && item.status !== 'Chờ phê duyệt') {
     return (
       <p className="rounded bg-emerald-50 px-2 py-1 font-semibold text-emerald-800">
         Kế toán đã xác nhận giá bán: {item.financeConfirm.by} · {formatDueVi(item.financeConfirm.at)}
@@ -234,11 +236,11 @@ function PriceConfirmBlock({ item }: { item: ERPApprovalRequest }) {
   }
   if (item.status !== 'Chờ phê duyệt') return null;
   const allowed = canConfirmPrice(currentUser, item, auth.currentUser?.uid);
+  const canReject = canRejectPrice(currentUser, item, auth.currentUser?.uid);
   return (
     <div className="space-y-1 rounded bg-amber-50 px-2 py-1">
       <p className="font-semibold text-amber-800">
-        Chờ Phòng Tài chính - Kế toán xác nhận giá bán (giá thành, biên lợi nhuận, điều khoản thanh toán). Có xác nhận rồi
-        Ban TGĐ mới duyệt được.
+        {waiting || 'Chờ TCKT xác nhận giá'}. TCKT xác nhận giá thành, biên lợi nhuận và điều khoản thanh toán trước khi duyệt giá.
       </p>
       {allowed && (
         <form
@@ -281,7 +283,62 @@ function PriceConfirmBlock({ item }: { item: ERPApprovalRequest }) {
           {error && <span className="text-rose-700">{error}</span>}
         </form>
       )}
+      {canReject && (
+        <RejectPriceForm
+          item={item}
+          onSave={async (text) => {
+            await upsertApproval(buildPriceRejection(item, text));
+          }}
+        />
+      )}
     </div>
+  );
+}
+
+function RejectPriceForm({
+  item,
+  onSave
+}: {
+  item: ERPApprovalRequest;
+  onSave: (reason: string) => Promise<void>;
+}) {
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  return (
+    <form
+      className="flex flex-wrap items-center gap-2"
+      onSubmit={async (event) => {
+        event.preventDefault();
+        const issue = priceRejectIssue(reason);
+        if (issue) {
+          setError(issue);
+          return;
+        }
+        setBusy(true);
+        setError('');
+        try {
+          await onSave(reason);
+          setReason('');
+        } catch (err) {
+          setError(err instanceof Error ? err.message : 'Không trả lại được.');
+        } finally {
+          setBusy(false);
+        }
+      }}
+    >
+      <input
+        aria-label={`Lý do trả lại tờ trình ${item.id}`}
+        value={reason}
+        onChange={(event) => setReason(event.target.value)}
+        placeholder="Lý do trả lại cho Kinh doanh"
+        className="min-w-[220px] flex-1 rounded-lg border border-slate-300 bg-white p-1.5"
+      />
+      <button disabled={busy} className="rounded-lg bg-rose-600 px-3 py-1.5 font-bold text-white disabled:opacity-60">
+        Trả lại
+      </button>
+      {error && <span className="text-rose-700">{error}</span>}
+    </form>
   );
 }
 
@@ -360,32 +417,28 @@ export function ApprovalSalesBody({ item }: { item: ERPApprovalRequest }) {
                   return;
                 }
                 setFormError('');
+                const quote = item.kind === 'PRICE_SHEET' && item.sourceId ? quotes.find((row) => row.id === item.sourceId) : undefined;
+                const blocked = quote ? priceRevisionMessage(quote) : '';
+                if (blocked) {
+                  setFormError(blocked);
+                  return;
+                }
+                const revised = quote && item.kind === 'PRICE_SHEET' ? applyPriceRevision(quote, lines) : undefined;
                 const next = resubmitSalesApproval(
                   item,
                   {
-                    amountVnd: amount,
+                    amountVnd: revised ? revised.totalAmount : amount,
                     orderType: item.orderType,
                     brief,
                     priceLines: item.kind === 'PRICE_SHEET' ? lines : item.priceLines,
+                    quoteItems: item.kind === 'PRICE_SHEET' ? (revised?.items ?? item.quoteItems) : item.quoteItems,
                     milestones: item.kind === 'EXECUTION_PLAN' ? milestones : item.milestones,
                     title: item.title
                   },
                   settings
                 );
+                if (revised) await upsertQuote(revised);
                 await upsertApproval(next);
-                if (item.kind === 'PRICE_SHEET' && item.sourceId) {
-                  const quote = quotes.find((row) => row.id === item.sourceId);
-                  if (quote) {
-                    await upsertQuote({
-                      ...quote,
-                      status: 'PENDING_APPROVAL',
-                      costLines: lines,
-                      costTotal: next.costTotal,
-                      marginPercent: next.marginPercent,
-                      updatedAt: new Date().toISOString()
-                    });
-                  }
-                }
                 if (item.kind === 'EXECUTION_PLAN' && item.sourceId) {
                   const plan = executionPlans.find((row) => row.id === item.sourceId);
                   if (plan) {
@@ -411,9 +464,11 @@ export function ApprovalSalesBody({ item }: { item: ERPApprovalRequest }) {
               />
               <input
                 type="number"
-                value={amount}
+                value={item.kind === 'PRICE_SHEET' ? sellingTotals(lines, 10).totalAmount : amount}
+                readOnly={item.kind === 'PRICE_SHEET'}
                 onChange={(event) => setAmount(Number(event.target.value))}
                 className="w-40 rounded-lg border border-slate-300 p-2 font-mono"
+                aria-label={item.kind === 'PRICE_SHEET' ? 'Giá bán gồm VAT theo các dòng' : 'Số tiền trình duyệt'}
               />
               {item.kind === 'PRICE_SHEET' && <PriceLinesEditor lines={lines} onChange={setLines} />}
               {item.kind === 'EXECUTION_PLAN' && (
@@ -793,10 +848,8 @@ export function OpportunityQuoteButton({
                 const priced = quotationGate(lead, settings.amountThresholdVnd);
                 const bypass = priced.ok && priced.bypass;
                 const entity = legalEntityOf(lead.entity);
-                const totals = priceSheetTotals(lines);
+                const totals = sellingTotals(lines, 10);
                 const cust = customers.find((item) => item.id === lead.customerId);
-                const subtotal = totals.sellingTotal;
-                const vatAmount = Math.round(subtotal * 0.1);
                 const quoteId = `qt-from-${lead.id}`;
                 const quote = {
                   id: quoteId,
@@ -822,10 +875,10 @@ export function OpportunityQuoteButton({
                     amount: line.quantity * line.sellUnit,
                     warrantyMonths: 24
                   })),
-                  subtotal,
+                  subtotal: totals.subtotal,
                   vatRate: 10,
-                  vatAmount,
-                  totalAmount: subtotal + vatAmount,
+                  vatAmount: totals.vatAmount,
+                  totalAmount: totals.totalAmount,
                   deliveryTerms: 'Theo thỏa thuận trên hợp đồng.',
                   paymentTerms: 'Theo thỏa thuận trên hợp đồng.',
                   warrantyTerms: 'Theo chính sách bảo hành sản phẩm.',
@@ -857,6 +910,7 @@ export function OpportunityQuoteButton({
                     thresholdVnd: settings.amountThresholdVnd,
                     slaWorkingDays: settings.slaWorkingDays,
                     priceLines: lines,
+                    quoteItems: quote.items,
                     brief: bypass ? 'Bỏ qua cổng nhận đơn vì sản phẩm cũ dưới ngưỡng.' : undefined
                   })
                 );
