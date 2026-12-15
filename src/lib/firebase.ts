@@ -25,8 +25,10 @@ import {
   limit,
   where,
   writeBatch,
-  serverTimestamp
+  serverTimestamp,
+  runTransaction
 } from 'firebase/firestore';
+import { CHART_STALE_MESSAGE, chartRevisionStale } from '../accounting/chartRevision';
 import firebaseConfig from '../../firebase-applet-config.json';
 
 const app = initializeApp(firebaseConfig);
@@ -155,7 +157,7 @@ export function sanitizeErpPayload<T>(input: T, depth = 0): T {
     return input;
   }
   if (Array.isArray(input)) {
-    const bounded = input.slice(0, 500);
+    const bounded = input.slice(0, 1000);
     return bounded.map((item) => sanitizeErpPayload(item, depth + 1)) as unknown as T;
   }
   if (typeof input === 'object') {
@@ -294,6 +296,34 @@ export async function saveErpDocument<T extends { id: string }>(
 
   inFlightWritesByPath.set(path, writePromise);
   return writePromise;
+}
+
+/**
+ * Ghi hệ thống tài khoản chỉ khi updatedAt trên máy chủ vẫn là bản client đã đọc.
+ * Không đụng rules: so sánh trong transaction phía client.
+ */
+export async function saveChartCatalogueDocument(
+  data: { id: string } & Record<string, unknown>,
+  expectedUpdatedAt: string
+): Promise<void> {
+  const docId = sanitizeDocId(data.id);
+  const path = `erp_finance_entries/${docId}`;
+  const sanitized = sanitizeErpPayload({ ...data, id: docId });
+  const cleanData = JSON.parse(JSON.stringify(sanitized)) as Record<string, unknown>;
+  const ref = doc(db, 'erp_finance_entries', docId);
+  try {
+    await runTransaction(db, async (transaction) => {
+      const snap = await transaction.get(ref);
+      const stored = snap.exists() ? String((snap.data() as { updatedAt?: unknown }).updatedAt || '') : '';
+      if (chartRevisionStale(stored, expectedUpdatedAt)) {
+        throw new Error(CHART_STALE_MESSAGE);
+      }
+      transaction.set(ref, cleanData, { merge: true });
+    });
+  } catch (error) {
+    if (error instanceof Error && error.message === CHART_STALE_MESSAGE) throw error;
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
 }
 
 /**

@@ -5,14 +5,17 @@ import {
   applyChartImport,
   renameAccount,
   chartCataloguePayload,
+  companyRowsFor,
   diffChartImport,
   effectiveChart,
   normalizeCompanyChart,
   openAccounts,
   parentCodeFor,
   resolveChartCatalogueId,
+  validateCompanyChart,
   type CompanyChartAccount
 } from './chartCatalogue';
+import { CHART_STALE_MESSAGE, chartRevisionStale } from './chartRevision';
 import { buildBankDetail, movementForAccount } from './bankLedger';
 import { cashVoucherForExpense } from './cashVoucher';
 import { isOperatingExpense, resolvePosting } from './posting';
@@ -103,7 +106,12 @@ const bridged = deepFirst.ok
   ? addSubAccount(deepFirst.rows, { code: '11211', name: 'Tiền mặt quỹ', parent: '1121' }, audit)
   : deepFirst;
 assert.equal(bridged.ok, true);
-if (bridged.ok) assert.equal(bridged.rows.find((item) => item.code === '112111')?.parent, '11211');
+if (bridged.ok) {
+  assert.equal(bridged.rows.find((item) => item.code === '11211')?.parent, '1121');
+  assert.equal(bridged.rows.find((item) => item.code === '112111')?.parent, '11211');
+  assert.equal(validateCompanyChart(bridged.rows), null);
+  assert.equal(addSubAccount(bridged.rows, { code: '112112', name: 'Nhánh khác', parent: '112' }, audit).ok, false);
+}
 
 const stoppedBase = row({
   code: '3431',
@@ -357,11 +365,37 @@ const voucher = cashVoucherForExpense(
 assert.equal(voucher.posting.debitName, 'Tiền mặt quỹ cửa hàng');
 assert.equal(voucher.posting.creditName, 'Ngoài danh mục Thông tư 200');
 
-assert.equal(resolveChartCatalogueId([], 'MIG', { seesEveryEntity: true }), 'chart-catalogue-MIG');
-assert.equal(
-  resolveChartCatalogueId([{ id: 'chart-catalogue-MVN', entity: 'MVN', kind: 'CHART_CATALOGUE', updatedAt: '2026-01-01' }], 'MVN'),
-  'chart-catalogue-MVN'
+assert.equal(resolveChartCatalogueId('MIG'), 'chart-catalogue-MIG');
+const canonical = { ...chartCataloguePayload('MIG', [cashShop]), updatedAt: '2020-01-01T00:00:00.000Z' };
+const newerOtherId = {
+  ...chartCataloguePayload('MIG', [cashDrawer], 'chart-catalogue-MIG-new'),
+  updatedAt: '2099-01-01T00:00:00.000Z'
+};
+const readRows = companyRowsFor([newerOtherId, canonical], 'MIG');
+assert.equal(readRows.some((item) => item.code === '11211'), true);
+assert.equal(readRows.some((item) => item.code === '112111'), false);
+
+const appliedRename = row({
+  code: '3431',
+  name: 'Trái phiếu thường',
+  parent: '343',
+  level: 2,
+  nature: 'Dư Có',
+  nameEn: 'Straight bond'
+});
+const reimport = diffChartImport(
+  [
+    ['Số tài khoản', 'Tên tài khoản', 'Tính chất', 'Tên tiếng Anh'],
+    ['3431', 'Trái phiếu thường', 'Dư Có', 'Straight bond']
+  ],
+  [appliedRename]
 );
+assert.equal(reimport.rows.find((item) => item.code === '3431')?.status, 'present');
+
+assert.equal(chartRevisionStale('2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z'), false);
+assert.equal(chartRevisionStale('', ''), false);
+assert.equal(chartRevisionStale('2026-01-02T00:00:00.000Z', '2026-01-01T00:00:00.000Z'), true);
+assert.equal(CHART_STALE_MESSAGE, 'Danh mục vừa được người khác sửa, vui lòng tải lại.');
 
 const excelModule = (await import('exceljs')) as {
   Workbook?: new () => import('exceljs').Workbook;

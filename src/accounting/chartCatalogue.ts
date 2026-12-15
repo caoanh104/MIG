@@ -4,8 +4,8 @@ import type { ChartAccount, CompanyEntity } from './types';
 /** Một chứng từ cấu hình trong `erp_finance_entries`, cùng kiểu với danh mục ngân hàng. */
 export const CHART_CATALOGUE_KIND = 'CHART_CATALOGUE';
 
-/** Dưới mức cắt 500 phần tử của sanitizeErpPayload, để không bị cắt cụt khi ghi. */
-export const MAX_COMPANY_ACCOUNTS = 400;
+/** Khớp mức cắt mảng của sanitizeErpPayload, để không bị cắt cụt khi ghi. */
+export const MAX_COMPANY_ACCOUNTS = 1000;
 
 export type AccountLevel = 1 | 2 | 3 | 4;
 
@@ -89,7 +89,7 @@ export function accountLevelOf(code: string): AccountLevel | null {
   return CODE_LEVELS[code.length] ?? null;
 }
 
-/** Tiền tố dài nhất đang có trong danh mục. Cấp 1 không có cha. */
+/** Cha trực tiếp: tiền tố dài nhất đang có. Cấp 1 không có cha. */
 export function parentCodeFor(code: string, known: ReadonlySet<string>): string | null {
   if (code.length <= 3) return null;
   for (let length = code.length - 1; length >= 3; length -= 1) {
@@ -131,16 +131,15 @@ export function isChartCatalogueEntry(entry: { id?: string; kind?: string; vouch
   );
 }
 
-function newestFirst(docs: readonly ChartDoc[]): ChartDoc[] {
-  return [...docs].sort((a, b) => {
-    const byTime = (b.updatedAt || '').localeCompare(a.updatedAt || '');
-    if (byTime !== 0) return byTime;
-    return (b.id || '').localeCompare(a.id || '');
-  });
-}
-
+/** Đúng một chứng từ `chart-catalogue-{entity}`. Không lấy bản mới hơn có id khác. */
 export function chartCatalogueDocuments(entries: readonly ChartDoc[], entity: CompanyEntity): ChartDoc[] {
-  return newestFirst(entries.filter((entry) => isChartCatalogueEntry(entry) && entry.entity === entity));
+  const id = chartDocId(entity);
+  return entries.filter(
+    (entry) =>
+      entry.id === id &&
+      entry.entity === entity &&
+      (entry.kind === CHART_CATALOGUE_KIND || entry.voucherKind === CHART_CATALOGUE_KIND)
+  );
 }
 
 export function parseCompanyChartAccount(raw: unknown): CompanyChartAccount | null {
@@ -567,7 +566,7 @@ export function diffChartImport(matrix: readonly (readonly string[])[], current:
       const baseName = base?.name || '';
       const currentName = stored?.name || baseName;
       const notable = base ? notableNameGap(row.code, base.name, row.name) : '';
-      if (sameAccountName(row.name, currentName) && !(base && !sameAccountName(row.name, base.name))) {
+      if (sameAccountName(row.name, currentName)) {
         rows.push(
           blankDiff({
             ...row,
@@ -576,7 +575,7 @@ export function diffChartImport(matrix: readonly (readonly string[])[], current:
             parent: base?.parent || stored?.parent || '',
             baseName,
             currentName,
-            notable,
+            notable: base && !sameAccountName(row.name, base.name) ? notable : '',
             reason: 'Đã có, cùng tên đang dùng.'
           })
         );
@@ -694,26 +693,9 @@ export function applyChartImport(
   return sortRows([...byCode.values()]);
 }
 
-export function freshChartCatalogueId(entity: CompanyEntity): string {
-  const tail = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-  return `${chartDocId(entity)}-${tail}`.slice(0, 120);
-}
-
-/**
- * Dùng chứng từ đúng pháp nhân nếu đã có. Không ghi đè id đang thuộc pháp nhân khác:
- * rules không buộc id khớp entity.
- */
-export function resolveChartCatalogueId(
-  entries: readonly ChartDoc[],
-  entity: CompanyEntity,
-  options?: { seesEveryEntity?: boolean }
-): string {
-  const owned = chartCatalogueDocuments(entries, entity);
-  if (owned[0]?.id) return owned[0].id;
-  const preferred = chartDocId(entity);
-  if (!options?.seesEveryEntity) return freshChartCatalogueId(entity);
-  const taken = entries.some((entry) => entry.id === preferred);
-  return taken ? freshChartCatalogueId(entity) : preferred;
+/** Rules chỉ cho id `chart-catalogue-{entity}`. Không tạo id khác. */
+export function resolveChartCatalogueId(entity: CompanyEntity): string {
+  return chartDocId(entity);
 }
 
 export function chartCataloguePayload(

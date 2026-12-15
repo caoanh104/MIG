@@ -13,7 +13,7 @@ import { isBookedExpense, isConfirmedReceipt, isPendingAccountingReceipt } from 
 import { canEditChart, canPrepareFinance, listEntityScope, recordEntityFor } from '../../utils/dutyRoles';
 import { viLabel } from '../../lib/viLabels';
 import { cataloguePayload, collectBankAccounts, resolveCatalogueId, vietnamToday } from '../../accounting/bankCatalogue';
-import { chartCataloguePayload, effectiveChartFor, resolveChartCatalogueId } from '../../accounting/chartCatalogue';
+import { chartCataloguePayload, chartDocId, effectiveChartFor } from '../../accounting/chartCatalogue';
 import { chartLabel } from '../../accounting/chartOfAccounts';
 import { annotateReceiptJournals, entryDateIso } from '../../accounting/bankLedger';
 import {
@@ -749,10 +749,9 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
               actorName={currentUser?.fullName || ''}
               onShowToast={onShowToast}
               onSave={async (entity, rows) => {
-                const id = resolveChartCatalogueId(financeEntries, entity, {
-                  seesEveryEntity: listEntityScope(currentUser) === null
-                });
-                await upsertFinanceEntry(chartCataloguePayload(entity, rows, id));
+                const id = chartDocId(entity);
+                const current = financeEntries.find((entry) => entry.id === id);
+                await upsertFinanceEntry(chartCataloguePayload(entity, rows, id), current?.updatedAt || '');
               }}
             />
           </Suspense>
