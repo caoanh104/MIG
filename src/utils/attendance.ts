@@ -426,11 +426,35 @@ export function countLeaveDays(
   if ((startHalf !== 'FULL' && isWeekend(from)) || (from !== to && endHalf !== 'FULL' && isWeekend(to))) {
     return { days: 0, error: 'Nửa ngày chỉ gắn vào ngày làm việc.' };
   }
-  if (from === to) return { days: startHalf === 'FULL' ? days : 0.5 };
+  if (from === to) {
+    if (startHalf !== 'FULL' && endHalf !== 'FULL' && startHalf !== endHalf) return { days: 1 };
+    return { days: startHalf === 'FULL' && endHalf === 'FULL' ? days : 0.5 };
+  }
   if (startHalf !== 'FULL') days -= 0.5;
   if (endHalf !== 'FULL') days -= 0.5;
   if (days <= 0) return { days: 0, error: 'Số ngày nghỉ không hợp lệ.' };
   return { days: roundHalf(days) };
+}
+
+export function annualLeaveCharges(doc: Pick<LeaveDoc, 'from' | 'to' | 'startHalf' | 'endHalf' | 'days' | 'leaveType'>): Array<{ year: number; days: number }> {
+  if (doc.leaveType !== 'PHEP_NAM' || !(doc.days > 0)) return [];
+  const start = Number(doc.from.slice(0, 4));
+  const end = Number(doc.to.slice(0, 4));
+  if (!start || !end || end < start || end - start > 2) return [];
+  if (start === end) return [{ year: start, days: doc.days }];
+  const charges: Array<{ year: number; days: number }> = [];
+  for (let year = start; year <= end; year += 1) {
+    let days = 0;
+    for (let month = 1; month <= 12; month += 1) {
+      days += leaveDaysInMonth(
+        { ...doc, status: 'DUYET' },
+        `${year}-${String(month).padStart(2, '0')}`
+      );
+    }
+    const rounded = roundHalf(days);
+    if (rounded > 0) charges.push({ year, days: rounded });
+  }
+  return charges;
 }
 
 export function leaveDaysInMonth(doc: Pick<LeaveDoc, 'from' | 'to' | 'startHalf' | 'endHalf' | 'status'>, yearMonth: string): number {
@@ -624,7 +648,7 @@ export function selfLink(actor: AttActor, employee?: EmployeeMatch | null): Pers
     status: 'ACTIVE'
   }]) : null;
   return {
-    personKey: actor.profileId || actor.uid,
+    personKey: actor.uid,
     ownerUid: actor.uid,
     profileId: actor.profileId || actor.uid,
     employeeId: matched?.employeeId || actor.profileId || actor.uid,
@@ -731,17 +755,18 @@ function headerKind(header: string): 'code' | 'name' | 'email' | 'entity' | 'dep
   return '';
 }
 
-function parseYearMonth(value: string, fallback: string): string {
+function parseYearMonth(value: string, fallback: string): { yearMonth: string; error?: string } {
   const text = value.trim();
+  if (!text) return { yearMonth: fallback };
   const iso = /^(\d{4})-(\d{2})$/.exec(text);
-  if (iso && daysInMonth(text)) return text;
+  if (iso && daysInMonth(text)) return { yearMonth: text };
   const my = /^(\d{1,2})[/.](\d{4})$/.exec(text);
   if (my) {
     const month = my[1].padStart(2, '0');
     const next = `${my[2]}-${month}`;
-    if (daysInMonth(next)) return next;
+    if (daysInMonth(next)) return { yearMonth: next };
   }
-  return fallback;
+  return { yearMonth: '', error: 'Tháng không hợp lệ.' };
 }
 
 export function parseTimesheetMatrix(
@@ -775,14 +800,17 @@ export function parseTimesheetMatrix(
       const code = parseDayCode(String(line[index] || ''));
       marks[col.day - 1] = code || (String(line[index] || '').trim() ? '?' : '.');
     });
-    const yearMonth = parseYearMonth(pick('month'), fallback.yearMonth);
+    const parsedMonth = parseYearMonth(pick('month'), fallback.yearMonth);
+    const yearMonth = parsedMonth.yearMonth || fallback.yearMonth;
     const entityCell = pick('entity').toUpperCase();
     const entity = entityCell === 'MVN' || entityCell === 'MSG' || entityCell === 'MIG' ? entityCell : fallback.entity;
     const code = pick('code');
     const name = pick('name');
     const email = pick('email').toLowerCase();
     const errors: string[] = [];
-    if (!daysInMonth(yearMonth)) errors.push('Tháng không hợp lệ.');
+    if (parsedMonth.error) errors.push(parsedMonth.error);
+    else if (!daysInMonth(yearMonth)) errors.push('Tháng không hợp lệ.');
+    if (entity !== fallback.entity) errors.push('Dòng thuộc pháp nhân khác với pháp nhân đang mở.');
     if (marks.includes('?')) errors.push('Có ô ngày không nhận được (dùng C, N, P, K, L, T hoặc để trống).');
     const candidates = employees.filter((item) => entityCode(item.entity) === entity);
     let found = email ? candidates.find((item) => item.email.trim().toLowerCase() === email) : undefined;

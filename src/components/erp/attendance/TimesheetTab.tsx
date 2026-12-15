@@ -199,7 +199,13 @@ const TimesheetTab: React.FC<Props> = ({ actor, entity, sheets, locks, employees
         hint="Bấm một ngày để đổi ký hiệu. C công, N nửa ngày, P phép, K không phép, L lễ, T công tác."
         right={
           <div className="flex flex-wrap gap-2">
-            <input type="month" className={field} value={month} onChange={(event) => { setMonth(event.target.value); setDraft(null); }} />
+            <input type="month" className={field} value={month} onChange={(event) => {
+              const next = event.target.value;
+              const found = sheets.find((item) => item.yearMonth === next && item.personKey === (hr ? personKey : (selfSheet?.personKey || personKey)));
+              setMonth(next);
+              setDraft(null);
+              setNote(found?.note || '');
+            }} />
             {hr && (
               <select className={field} value={personKey} onChange={(event) => choose(event.target.value)}>
                 <option value="">Chọn nhân sự</option>
@@ -265,7 +271,7 @@ const TimesheetTab: React.FC<Props> = ({ actor, entity, sheets, locks, employees
                 </tbody>
               </table>
               <div className="mt-2 flex gap-2">
-                <button type="button" className={btnPrimary} disabled={busy || locked} onClick={() => void savePreview()}>Lưu các dòng hợp lệ</button>
+                <button type="button" className={btnPrimary} disabled={busy} onClick={() => void savePreview()}>Lưu các dòng hợp lệ</button>
                 <button type="button" className={btnGhost} onClick={() => setPreview(null)}>Đóng xem trước</button>
               </div>
             </div>

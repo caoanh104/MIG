@@ -4,7 +4,6 @@ import {
   OT_LABEL,
   requestStatusLabel,
   canActOnRequest,
-  linkEmployee,
   managerFilesForOther,
   newRequestId,
   otHoursOnDate,
@@ -33,8 +32,20 @@ interface Props {
 
 const OvertimeTab: React.FC<Props> = ({ actor, email, entity, items, employees, accounts, onShowToast }) => {
   const mine = selfLink(actor, employees.find((item) => item.email.trim().toLowerCase() === email.trim().toLowerCase()));
-  const people = useMemo(() => employees.filter((item) => item.entity === entity && item.department).map((item) => linkEmployee(item, accounts)), [employees, accounts, entity]);
-  const teammates = people.filter((item) => managerFilesForOther(actor, item) && item.departmentCode === actor.departmentCode);
+  const teammates = useMemo(() => accounts
+    .filter((item) => item.status !== 'LOCKED' && item.status !== 'DELETED' && item.departmentCode === actor.departmentCode && item.id !== actor.profileId && item.id !== actor.uid && (item.entity === entity || item.entity === 'ALL'))
+    .map((item) => ({
+      personKey: item.id,
+      ownerUid: item.id,
+      profileId: item.id,
+      employeeId: item.id,
+      employeeCode: '',
+      employeeName: item.fullName,
+      departmentCode: item.departmentCode,
+      departmentName: item.departmentName,
+      entity
+    }))
+    .filter((item) => managerFilesForOther(actor, item)), [accounts, actor, entity]);
   const [form, setForm] = useState({ date: '', hours: '2', dayKind: 'THUONG' as OtDayKind, reason: '', personKey: mine.personKey });
   const [month, setMonth] = useState(monthNow());
   const [note, setNote] = useState('');

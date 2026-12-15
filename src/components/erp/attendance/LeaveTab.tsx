@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { attendanceError, commitDecision, saveQuota, submitRequest, withdrawStored } from '../../../lib/attendanceApi';
+import { attendanceError, commitDecision, saveQuotaLimits, submitRequest, withdrawStored } from '../../../lib/attendanceApi';
 import {
   LEAVE_LABEL,
   requestStatusLabel,
@@ -37,21 +37,24 @@ interface Props {
 const LeaveTab: React.FC<Props> = ({ actor, email, entity, leaves, quotas, employees, accounts, onShowToast }) => {
   const mine = selfLink(actor, employees.find((item) => item.email.trim().toLowerCase() === email.trim().toLowerCase()));
   const person = mine.personKey;
-  const year = new Date().getFullYear();
-  const quota = quotas.find((item) => item.personKey === person && item.year === year) || blankQuota({ ...mine, entity }, year, new Date().toISOString());
   const [form, setForm] = useState({ type: 'PHEP_NAM' as LeaveType, from: '', to: '', startHalf: 'FULL' as Half, endHalf: 'FULL' as Half, reason: '' });
+  const requestYear = /^\d{4}-\d{2}-\d{2}$/.test(form.from) ? Number(form.from.slice(0, 4)) : new Date().getFullYear();
+  const [fundYear, setFundYear] = useState(new Date().getFullYear());
+  const quota = quotas.find((item) => item.personKey === person && item.year === requestYear) || blankQuota({ ...mine, entity }, requestYear, new Date().toISOString());
   const [fundKey, setFundKey] = useState(person);
   const [quotaDraft, setQuotaDraft] = useState({ quota: String(quota.quota), carry: String(quota.carryOver) });
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState('');
-  const counted = form.from && form.to ? countLeaveDays(form.from, form.to, form.startHalf, form.endHalf) : { days: 0 };
+  const sameDay = Boolean(form.from && form.from === form.to);
+  const endHalf = sameDay ? form.startHalf : form.endHalf;
+  const counted = form.from && form.to ? countLeaveDays(form.from, form.to, form.startHalf, endHalf) : { days: 0 };
   const hr = isHrActor(actor);
   const queue = leaves.filter((item) => canActOnRequest(actor, item));
   const mineRows = leaves.filter((item) => item.ownerUid === actor.uid || item.personKey === actor.profileId);
   const people = useMemo(() => employees.filter((item) => item.entity === entity).map((item) => linkEmployee(item, accounts)), [employees, accounts, entity]);
 
   const fundLink = people.find((item) => item.personKey === fundKey) || mine;
-  const fundQuota = quotas.find((item) => item.personKey === fundLink.personKey && item.year === year) || blankQuota({ ...fundLink, entity }, year, new Date().toISOString());
+  const fundQuota = quotas.find((item) => item.personKey === fundLink.personKey && item.year === fundYear) || blankQuota({ ...fundLink, entity }, fundYear, new Date().toISOString());
   useEffect(() => {
     setQuotaDraft({ quota: String(fundQuota.quota), carry: String(fundQuota.carryOver) });
   }, [fundLink.personKey, fundQuota.quota, fundQuota.carryOver]);
@@ -78,9 +81,9 @@ const LeaveTab: React.FC<Props> = ({ actor, email, entity, leaves, quotas, emplo
         from: form.from,
         to: form.to,
         startHalf: form.startHalf,
-        endHalf: form.endHalf,
+        endHalf,
         days: counted.days,
-        year: Number(form.from.slice(0, 4)),
+        year: requestYear,
         reason: form.reason.trim().slice(0, 2000),
         status: 'CHO_QUAN_LY',
         approvalId: `apr-${id}`,
@@ -129,12 +132,12 @@ const LeaveTab: React.FC<Props> = ({ actor, email, entity, leaves, quotas, emplo
     setBusy(true);
     try {
       const current = fundQuota;
-      await saveQuota({
+      await saveQuotaLimits({
         ...current,
-        id: quotaDocId(entity, fundLink.personKey, year),
+        id: quotaDocId(entity, fundLink.personKey, fundYear),
         ...fundLink,
         entity,
-        year,
+        year: fundYear,
         quota: quotaDays,
         carryOver,
         used: current.used,
@@ -151,7 +154,7 @@ const LeaveTab: React.FC<Props> = ({ actor, email, entity, leaves, quotas, emplo
 
   return (
     <div className="space-y-4">
-      <Card title={`Quỹ phép năm ${year}`} hint="Định mức và phép tồn do Hành chính – Nhân sự nhập. Phép năm đã duyệt được trừ vào số đã dùng.">
+      <Card title={`Quỹ phép năm ${requestYear}`} hint="Số dư theo năm của ngày bắt đầu đơn. Định mức và phép tồn do Hành chính – Nhân sự nhập. Chỉ phép năm đã duyệt mới bị trừ.">
         <p className="text-sm text-slate-800">Còn <strong>{availableDays(quota)}</strong> ngày (định mức {quota.quota} + tồn {quota.carryOver} − đã dùng {quota.used}).</p>
         {hr && (
           <div className="mt-3 flex flex-wrap items-end gap-2">
@@ -161,6 +164,7 @@ const LeaveTab: React.FC<Props> = ({ actor, email, entity, leaves, quotas, emplo
                 {people.filter((item) => item.personKey !== person).map((item) => <option key={item.personKey} value={item.personKey}>{item.employeeName}</option>)}
               </select>
             </label>
+            <label className="text-[11px] text-slate-500">Năm<input className={field} value={String(fundYear)} onChange={(event) => setFundYear(Number(event.target.value) || fundYear)} /></label>
             <label className="text-[11px] text-slate-500">Định mức<input className={field} value={quotaDraft.quota} onChange={(event) => setQuotaDraft({ ...quotaDraft, quota: event.target.value })} /></label>
             <label className="text-[11px] text-slate-500">Phép tồn<input className={field} value={quotaDraft.carry} onChange={(event) => setQuotaDraft({ ...quotaDraft, carry: event.target.value })} /></label>
             <button type="button" className={btnPrimary} disabled={busy} onClick={() => void saveFund()}>Lưu quỹ phép</button>
@@ -172,7 +176,7 @@ const LeaveTab: React.FC<Props> = ({ actor, email, entity, leaves, quotas, emplo
               <thead><tr className="text-slate-500"><th className="py-1">Nhân sự</th><th>Định mức</th><th>Tồn</th><th>Đã dùng</th><th>Còn</th></tr></thead>
               <tbody>
                 {people.map((link) => {
-                  const row = quotas.find((item) => item.personKey === link.personKey && item.year === year);
+                  const row = quotas.find((item) => item.personKey === link.personKey && item.year === fundYear);
                   return (
                     <tr key={link.personKey} className="border-t border-slate-100">
                       <td className="py-1">{link.employeeName}</td>
@@ -203,11 +207,13 @@ const LeaveTab: React.FC<Props> = ({ actor, email, entity, leaves, quotas, emplo
               <option value="FULL">Cả ngày</option><option value="AM">Nửa buổi sáng</option><option value="PM">Nửa buổi chiều</option>
             </select>
           </label>
-          <label className="text-[11px] text-slate-500">Cuối khoảng
-            <select className={field} value={form.endHalf} onChange={(event) => setForm({ ...form, endHalf: event.target.value as Half })}>
-              <option value="FULL">Cả ngày</option><option value="AM">Nửa buổi sáng</option><option value="PM">Nửa buổi chiều</option>
-            </select>
-          </label>
+          {!sameDay && (
+            <label className="text-[11px] text-slate-500">Cuối khoảng
+              <select className={field} value={form.endHalf} onChange={(event) => setForm({ ...form, endHalf: event.target.value as Half })}>
+                <option value="FULL">Cả ngày</option><option value="AM">Nửa buổi sáng</option><option value="PM">Nửa buổi chiều</option>
+              </select>
+            </label>
+          )}
         </div>
         <p className="mt-2 text-xs text-slate-600">{counted.error || `Số ngày tính: ${counted.days}`}</p>
         <button type="button" className={`${btnPrimary} mt-2`} disabled={busy} onClick={() => void send()}>Gửi đơn</button>

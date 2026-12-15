@@ -1,4 +1,5 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { readLock } from '../../../lib/attendanceApi';
 import { buildMonthlySummary, payrollExportRows, type EntityCode, type LeaveDoc, type LockDoc, type OtDoc, type TimesheetDoc } from '../../../utils/attendance';
 import { downloadXlsx, xlsxFailureMessage } from '../../../utils/xlsxExport';
 import { Card, btnPrimary, field, monthNow } from './parts';
@@ -22,7 +23,18 @@ const ReportTab: React.FC<Props> = ({ entity, sheets, leaves, ots, locks, onShow
     });
     return Array.from(map.entries());
   }, [sheets, leaves, ots]);
-  const locked = locks.some((item) => item.yearMonth === month && item.locked);
+  const knownLock = locks.find((item) => item.yearMonth === month);
+  const [fetchedLock, setFetchedLock] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (knownLock) {
+      setFetchedLock(knownLock.locked);
+      return undefined;
+    }
+    let stop = false;
+    readLock(entity, month).then((row) => { if (!stop) setFetchedLock(!!row?.locked); }).catch(() => { if (!stop) setFetchedLock(false); });
+    return () => { stop = true; };
+  }, [entity, month, knownLock]);
+  const locked = knownLock ? knownLock.locked : !!fetchedLock;
   const rows = useMemo(() => buildMonthlySummary({
     entity,
     yearMonth: month,

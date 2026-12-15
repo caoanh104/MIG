@@ -128,6 +128,40 @@ async function main() {
     await expectDeny('khach khong gui don', setDoc(doc(guest, 'erp_attendance', own.id), own));
     await expectDeny('nhan su khong lap bang cong', setDoc(doc(staff, 'erp_attendance', 'sh-no'), sheet('sh-no')));
     await expectAllow('nhan su gui don cua minh', setDoc(doc(staff, 'erp_attendance', own.id), own));
+    await expectDeny(
+      'don khong duoc gan personKey cua nguoi khac',
+      setDoc(doc(staff, 'erp_attendance', 'lv-foreign'), { ...own, id: 'lv-foreign', personKey: 'head-mig' })
+    );
+    await expectDeny(
+      'lam them qua 12 gio',
+      setDoc(doc(staff, 'erp_attendance', 'ot-huge'), {
+        id: 'ot-huge',
+        kind: 'OT',
+        entity: 'MIG',
+        personKey: 'staff-mig',
+        ownerUid: 'staff-mig',
+        profileId: 'staff-mig',
+        employeeName: 'Nguyen An Thu',
+        departmentCode: 'PHONG_KINH_DOANH',
+        date: '2026-12-14',
+        yearMonth: '2026-12',
+        hours: 20,
+        dayKind: 'THUONG',
+        reason: 'Qua gio',
+        status: 'CHO_QUAN_LY',
+        createdByUid: 'staff-mig',
+        updatedAt: '2026-12-01T00:00:00.000Z'
+      })
+    );
+    await expectDeny(
+      'quan ly khong bo qua buoc don phep',
+      setDoc(doc(head, 'erp_attendance', 'lv-skip'), {
+        ...leave('lv-skip', 'staff-mig'),
+        status: 'CHO_HCNS',
+        createdByUid: 'head-mig',
+        managerUid: 'head-mig'
+      })
+    );
     await expectDeny('nhan su khong tu duyet', updateDoc(doc(staff, 'erp_attendance', own.id), { status: 'DUYET' }));
     await expectDeny(
       'nhan su khong gui don ho nguoi khac',
@@ -223,6 +257,7 @@ async function main() {
     };
     await expectAllow('hanh chinh chot cong', setDoc(doc(hr, 'erp_attendance', lock.id), lock));
     await expectDeny('hanh chinh khong sua bang cong da chot', updateDoc(doc(hr, 'erp_attendance', mine.id), { note: 'sua sau chot' }));
+    await expectDeny('khong doi thang de ne chot', updateDoc(doc(hr, 'erp_attendance', mine.id), { yearMonth: '2026-11' }));
     await expectDeny('hanh chinh khong mo chot', updateDoc(doc(hr, 'erp_attendance', lock.id), { locked: false }));
     await expectAllow('ban giam doc mo chot', updateDoc(doc(board, 'erp_attendance', lock.id), {
       locked: false,

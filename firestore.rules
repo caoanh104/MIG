@@ -4828,11 +4828,14 @@ service cloud.firestore {
       function see(w, d) { return w.ex || w.ent == 'ALL' || w.ent == d.entity; }
       function own(d) { return d.get('ownerUid','') == request.auth.uid || d.get('profileId','') == request.auth.uid; }
       function head(w, d) { return w.role == 'DEPT_HEAD' && w.dept != '' && w.dept == d.get('departmentCode',''); }
-      function shut() {
-        let path = /databases/$(database)/documents/erp_attendance/$('lk-' + incoming().entity + '-' + incoming().yearMonth);
+      function shut(month) {
+        let path = /databases/$(database)/documents/erp_attendance/$('lk-' + incoming().entity + '-' + month);
         return exists(path) && get(path).data.get('locked', false) == true;
       }
       function base(d) { return d.kind in ['SHEET','LEAVE','QUOTA','OT','LOCK'] && d.entity in ['MIG','MVN','MSG']; }
+      function sameReq(n, e) {
+        return n.get('days',0) == e.get('days',0) && n.get('hours',0) == e.get('hours',0) && n.get('from','') == e.get('from','') && n.get('to','') == e.get('to','') && n.get('date','') == e.get('date','') && n.get('leaveType','') == e.get('leaveType','') && n.get('dayKind','') == e.get('dayKind','') && n.get('ownerUid','') == e.get('ownerUid','') && n.get('profileId','') == e.get('profileId','');
+      }
       function readOk() {
         let w = who();
         let d = resource.data;
@@ -4842,23 +4845,22 @@ service cloud.firestore {
         let w = who();
         let d = incoming();
         return w.on && hasValidId(id) && base(d) && see(w, d) && (
-          (d.kind == 'SHEET' && w.hr && !shut() && d.days.matches('^[.CNPKLT]{31}$') && d.yearMonth.size() == 7) ||
+          (d.kind == 'SHEET' && w.hr && !shut(d.yearMonth) && d.days.matches('^[.CNPKLT]{31}$') && d.yearMonth.size() == 7) ||
           (d.kind == 'QUOTA' && w.hr) ||
           (d.kind == 'LOCK' && w.hr && d.locked == true && d.yearMonth.matches('^[0-9]{4}-[0-9]{2}$')) ||
-          (d.kind in ['LEAVE','OT'] && d.createdByUid == request.auth.uid && (
-            (d.ownerUid == request.auth.uid && d.status == 'CHO_QUAN_LY' && (w.ex || d.departmentCode == w.dept)) ||
-            (head(w, d) && d.status == 'CHO_HCNS' && d.managerUid == request.auth.uid && d.ownerUid != request.auth.uid))));
+          (d.kind in ['LEAVE','OT'] && d.createdByUid == request.auth.uid && d.ownerUid == request.auth.uid && d.personKey == request.auth.uid && d.status == 'CHO_QUAN_LY' && (w.ex || d.departmentCode == w.dept) && (d.kind != 'LEAVE' || (d.days > 0 && d.days <= 366)) && (d.kind != 'OT' || (d.hours > 0 && d.hours <= 12))) ||
+          (d.kind == 'OT' && head(w, d) && !own(d) && d.status == 'CHO_HCNS' && d.createdByUid == request.auth.uid && d.managerUid == request.auth.uid && d.hours > 0 && d.hours <= 12));
       }
       function updateOk(id) {
         let w = who();
         let n = incoming();
         let e = existing();
         return w.on && hasValidId(id) && idUnchanged() && base(n) && see(w, e) && n.kind == e.kind && n.entity == e.entity && n.get('personKey','') == e.get('personKey','') && (
-          (e.kind == 'SHEET' && w.hr && !shut() && n.days.matches('^[.CNPKLT]{31}$')) ||
+          (e.kind == 'SHEET' && w.hr && n.yearMonth == e.yearMonth && !shut(e.yearMonth) && n.days.matches('^[.CNPKLT]{31}$')) ||
           (e.kind == 'QUOTA' && w.hr) ||
           (e.kind == 'LOCK' && ((n.locked == true && w.hr) || (e.locked == true && n.locked == false && w.ex))) ||
-          (e.kind in ['LEAVE','OT'] && own(e) && e.status == 'CHO_QUAN_LY' && n.status in ['CHO_QUAN_LY','TU_CHOI']) ||
-          (e.kind in ['LEAVE','OT'] && n.get('days',0) == e.get('days',0) && n.get('hours',0) == e.get('hours',0) && e.get('ownerUid','') != request.auth.uid && (
+          (e.kind in ['LEAVE','OT'] && own(e) && e.status == 'CHO_QUAN_LY' && n.status == 'TU_CHOI' && sameReq(n, e)) ||
+          (e.kind in ['LEAVE','OT'] && !own(e) && sameReq(n, e) && (
             (e.status == 'CHO_QUAN_LY' && n.status in ['CHO_HCNS','TU_CHOI'] && (head(w, e) || w.ex)) ||
             (e.status == 'CHO_HCNS' && n.status in ['DUYET','TU_CHOI'] && w.hr && (w.ex || e.get('managerUid','') != request.auth.uid)))));
       }

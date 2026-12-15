@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {
+  annualLeaveCharges,
   applyDecision,
   applyDeduction,
   availableDays,
@@ -115,6 +116,8 @@ assert.equal(workDayEquivalent(countMarks('CNT', '2026-12')), 2.5);
 
 assert.deepEqual(countLeaveDays('2026-12-14', '2026-12-18', 'FULL', 'FULL'), { days: 5 });
 assert.deepEqual(countLeaveDays('2026-12-14', '2026-12-14', 'AM', 'FULL'), { days: 0.5 });
+assert.deepEqual(countLeaveDays('2026-12-14', '2026-12-14', 'FULL', 'AM'), { days: 0.5 });
+assert.deepEqual(countLeaveDays('2026-12-14', '2026-12-14', 'AM', 'PM'), { days: 1 });
 assert.deepEqual(countLeaveDays('2026-12-14', '2026-12-18', 'PM', 'AM'), { days: 4 });
 assert.equal(countLeaveDays('2026-12-19', '2026-12-20', 'FULL', 'FULL').days, 0);
 assert.equal(leaveDaysInMonth(leave({ from: '2026-12-31', to: '2027-01-04', status: 'DUYET', days: 2 }), '2027-01'), 2);
@@ -227,6 +230,28 @@ assert.equal(matrix.rows[0].days[0], 'C');
 assert.equal(matrix.rows[0].days[1], 'N');
 assert.equal(matrix.rows[0].days[2], 'L');
 assert.equal(matrix.rows[0].link?.personKey, 'uid-nv');
+const badMonth = parseTimesheetMatrix(
+  [
+    ['Mã nhân sự', 'Họ tên', 'Pháp nhân', 'Tháng', '1'],
+    ['NV-DEMO', 'Nguyễn An Thử', 'MIG', 'tháng lẻ', 'C']
+  ],
+  [{ id: 'e1', code: 'NV-DEMO', fullName: 'Nguyễn An Thử', email: 'an.thu@example.test', entity: 'MIG', department: 'Kinh doanh' }],
+  [],
+  { entity: 'MIG', yearMonth: '2026-12' }
+);
+assert.equal(badMonth.rows[0].errors.some((item) => item.includes('Tháng')), true);
+const otherEntity = parseTimesheetMatrix(
+  [
+    ['Mã nhân sự', 'Họ tên', 'Pháp nhân', 'Tháng', '1'],
+    ['NV-DEMO', 'Nguyễn An Thử', 'MVN', '2026-12', 'C']
+  ],
+  [{ id: 'e1', code: 'NV-DEMO', fullName: 'Nguyễn An Thử', email: 'an.thu@example.test', entity: 'MVN', department: 'Kinh doanh' }],
+  [],
+  { entity: 'MIG', yearMonth: '2026-12' }
+);
+assert.equal(otherEntity.rows[0].errors.some((item) => item.includes('pháp nhân')), true);
+const crossing = leave({ from: '2026-12-31', to: '2027-01-04', days: 3, status: 'DUYET' });
+assert.deepEqual(annualLeaveCharges(crossing), [{ year: 2026, days: 1 }, { year: 2027, days: 2 }]);
 assert.equal(parseTimesheetMatrix([['Không có cột ngày']], [], [], { entity: 'MIG', yearMonth: '2026-12' }).error?.includes('tiêu đề'), true);
 assert.equal(templateRows()[0][0], 'Mã nhân sự');
 

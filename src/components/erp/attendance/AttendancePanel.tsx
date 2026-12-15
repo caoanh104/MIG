@@ -28,8 +28,9 @@ const AttendancePanel: React.FC<Props> = ({ selectedEntity, onShowToast }) => {
   const { currentUser, employees, userAccounts } = useERP();
   const uid = auth.currentUser?.uid || '';
   const pinned = listEntityScope(currentUser);
-  const [picked, setPicked] = useState<EntityCode>(entityCode(selectedEntity));
-  const entity = pinned || (selectedEntity === 'MVN' || selectedEntity === 'MSG' || selectedEntity === 'MIG' ? selectedEntity : picked);
+  const headerEntity = selectedEntity === 'MVN' || selectedEntity === 'MSG' || selectedEntity === 'MIG' ? selectedEntity : null;
+  const [picked, setPicked] = useState<EntityCode>(headerEntity || 'MIG');
+  const entity = pinned || headerEntity || picked;
   const [tab, setTab] = useState<Tab>('sheet');
   const [rows, setRows] = useState<AttendanceDoc[]>([]);
   const [error, setError] = useState('');
@@ -99,7 +100,7 @@ const AttendancePanel: React.FC<Props> = ({ selectedEntity, onShowToast }) => {
           <h2 className="text-base font-bold text-slate-900">Chấm công và nghỉ phép</h2>
           <p className="text-xs text-slate-500">Pháp nhân {entity}. Hành chính – Nhân sự nhập công và chốt tháng. Nhân sự xem bảng của mình, gửi đơn nghỉ và làm thêm.</p>
         </div>
-        {!pinned && (
+        {!pinned && !headerEntity && (
           <select className={field} value={entity} onChange={(event) => setPicked(entityCode(event.target.value))}>
             <option value="MIG">MIG</option>
             <option value="MVN">MVN</option>
