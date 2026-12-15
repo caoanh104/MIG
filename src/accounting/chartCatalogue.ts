@@ -331,11 +331,9 @@ export function addSubAccount(
     audit
   );
   const rows = sortRows([...current, row]);
-  const normalized = normalizeCompanyChart(rows);
-  if (normalized.dropped > 0 || normalized.rows.length !== rows.length) {
-    return { ok: false, error: 'Có tài khoản không hợp lệ: mã phải là chữ số, không trùng, và tài khoản cha phải là tiền tố đang có.' };
-  }
-  return { ok: true, rows: normalized.rows };
+  const error = validateCompanyChart(rows);
+  if (error) return { ok: false, error };
+  return { ok: true, rows: normalizeCompanyChart(rows).rows };
 }
 
 export function renameAccount(
@@ -669,6 +667,25 @@ function rowFromDiff(row: ChartDiffRow, audit: ChartAudit, previous?: CompanyCha
     audit,
     previous
   );
+}
+
+/** Số dòng xem trước thực sự ghi được với danh mục hiện tại. Mã đã có không tính là mới. */
+export function importWriteCounts(
+  current: readonly CompanyChartAccount[],
+  diff: ChartImportDiff,
+  acceptedRenames: ReadonlySet<string>
+): { added: number; renamed: number } {
+  const names = new Map(current.map((row) => [row.code, row.name]));
+  let added = 0;
+  let renamed = 0;
+  for (const row of diff.rows) {
+    if (row.status === 'new' && !names.has(row.code) && !chartAccount(row.code)) added += 1;
+    if (row.status === 'rename' && acceptedRenames.has(row.code)) {
+      const previous = names.get(row.code);
+      if (previous === undefined || !sameAccountName(previous, row.name)) renamed += 1;
+    }
+  }
+  return { added, renamed };
 }
 
 /** Chỉ ghi tài khoản mới và những dòng khác tên mà người dùng đã chọn. */

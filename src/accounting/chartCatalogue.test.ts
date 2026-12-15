@@ -8,6 +8,8 @@ import {
   companyRowsFor,
   diffChartImport,
   effectiveChart,
+  importWriteCounts,
+  MAX_COMPANY_ACCOUNTS,
   normalizeCompanyChart,
   openAccounts,
   parentCodeFor,
@@ -192,6 +194,14 @@ const keptParked = applyChartImport(parked, stalePreview, new Set(), audit);
 assert.equal(keptParked.find((item) => item.code === '11211')?.name, 'Tiền mặt quỹ cửa hàng');
 assert.equal(keptParked.find((item) => item.code === '11211')?.active, false);
 assert.equal(keptParked.find((item) => item.code === '11211')?.nameEn, 'Shop cash');
+assert.deepEqual(importWriteCounts(parked, stalePreview, new Set()), { added: 0, renamed: 0 });
+
+const packed = Array.from({ length: MAX_COMPANY_ACCOUNTS }, (_, index) =>
+  row({ code: `9${String(index).padStart(5, '0')}`, name: 'Đầy', parent: '999', level: 3 })
+);
+const overLimit = addSubAccount(packed, { code: '11211', name: 'Thêm', parent: '1121' }, audit);
+assert.equal(overLimit.ok, false);
+if (!overLimit.ok) assert.match(overLimit.error, new RegExp(String(MAX_COMPANY_ACCOUNTS)));
 
 const named = row({ code: '11211', name: 'Cũ', parent: '1121', level: 3, nameEn: 'Old en', nature: 'Dư Nợ' });
 const renameDiff = diffChartImport(

@@ -4,6 +4,7 @@ import {
   accountMatches,
   addSubAccount,
   applyChartImport,
+  importWriteCounts,
   chartCatalogueDocuments,
   chartTree,
   diffChartImport,
@@ -161,9 +162,8 @@ export default function ChartOfAccountsPanel({
   const confirmImport = async () => {
     if (!preview || !editable) return;
     const next = applyChartImport(loaded.rows, preview.diff, preview.picked, auditOf(actorName));
-    const added = preview.diff.rows.filter((row) => row.status === 'new').length;
-    const renamed = preview.diff.rows.filter((row) => row.status === 'rename' && preview.picked.has(row.code)).length;
-    const ok = await persist(next, `Đã ghi ${added} tài khoản mới và ${renamed} tên đã chọn.`);
+    const written = importWriteCounts(loaded.rows, preview.diff, preview.picked);
+    const ok = await persist(next, `Đã ghi ${written.added} tài khoản mới và ${written.renamed} tên đã chọn.`);
     if (ok) setPreview(null);
   };
 
@@ -183,11 +183,10 @@ export default function ChartOfAccountsPanel({
   }
 
   const newRows = preview?.diff.rows.filter((row) => row.status === 'new') || [];
+  const writeCounts = preview ? importWriteCounts(loaded.rows, preview.diff, preview.picked) : { added: 0, renamed: 0 };
   const renameRows = preview?.diff.rows.filter((row) => row.status === 'rename') || [];
   const presentRows = preview?.diff.rows.filter((row) => row.status === 'present') || [];
   const invalidRows = preview?.diff.rows.filter((row) => row.status === 'invalid') || [];
-  const pickedCount = preview ? renameRows.filter((row) => preview.picked.has(row.code)).length : 0;
-
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
@@ -454,11 +453,11 @@ export default function ChartOfAccountsPanel({
                 </button>
                 <button
                   type="button"
-                  disabled={saving || (newRows.length === 0 && pickedCount === 0)}
+                  disabled={saving || (writeCounts.added === 0 && writeCounts.renamed === 0)}
                   onClick={() => void confirmImport()}
                   className="px-4 py-2 bg-blue-700 text-white rounded-lg font-bold disabled:opacity-60"
                 >
-                  {saving ? 'Đang lưu...' : `Ghi ${newRows.length} tài khoản mới và ${pickedCount} tên đã chọn`}
+                  {saving ? 'Đang lưu...' : `Ghi ${writeCounts.added} tài khoản mới và ${writeCounts.renamed} tên đã chọn`}
                 </button>
               </div>
             </div>
