@@ -150,6 +150,7 @@ async function main() {
     await expectDeny('kinh doanh không mở sổ số đến', setDoc(doc(sales, 'erp_office_registers', 'MIG-2026-IN'), row('MIG-2026-IN', 'kd-mig', { kind: 'COUNTER', book: 'IN', seq: 1, prefix: 'CV-MIG', status: 'OPEN' })));
     await expectDeny('kinh doanh không mở sổ số đi', setDoc(doc(sales, 'erp_office_registers', 'MIG-2026-OUT'), row('MIG-2026-OUT', 'kd-mig', { kind: 'COUNTER', book: 'OUT', seq: 1, prefix: 'CV-MIG', status: 'OPEN' })));
     await expectAllow('kinh doanh ghi công văn đi nháp chưa có số', setDoc(doc(sales, 'erp_office_registers', 'cvout-a'), out));
+    await expectDeny('kinh doanh không chiếm mã sổ số', setDoc(doc(sales, 'erp_office_registers', 'MIG-2026-OUT'), { ...out, id: 'MIG-2026-OUT' }));
     await expectDeny('kinh doanh MVN không ghi công văn đi MIG', setDoc(doc(mvn, 'erp_office_registers', 'cvout-mvn'), { ...out, id: 'cvout-mvn' }));
     await expectAllow('kinh doanh đọc công văn đi của mình', getDoc(doc(sales, 'erp_office_registers', 'cvout-a')));
     await expectAllow('văn thư đọc công văn đi cùng pháp nhân', getDoc(doc(vt, 'erp_office_registers', 'cvout-a')));
