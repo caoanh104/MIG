@@ -4809,5 +4809,20 @@ service cloud.firestore {
       allow read: if subsystemCanonicalAdmin();
       allow write: if false;
     }
+    match /erp_office_registers/{docId} {
+      function cvOff(p){return p.get('role','')=='SUPREME_ADMIN'||p.get('departmentCode','') in ['BAN_TONG_GIAM_DOC','PHONG_HANH_CHINH_NHAN_SU'];}
+      function cvEnt(p,data,list){return broadProfile(p)||(list?p.get('entity','MIG')==data.entity:profileSees(p,data));}
+      function cvRead(data,list){let a=subsystemCanonicalAdmin();let p=a?{}:subsystemActor();return a||(subsystemActiveStaff(p)&&cvEnt(p,data,list)&&(cvOff(p)||request.auth.uid in data.get('uids',[])||data.kind=='COUNTER'));}
+      function cvOk(){let d=incoming();return d.kind in ['COUNTER','IN','OUT','SEAL','REQ','LEGAL']&&d.entity in ['MIG','MVN','MSG']&&d.year.size()==4&&d.status.size()>0&&d.status.size()<17&&d.summary.size()<1001&&d.note.size()<2001&&d.uids.size()<13&&(d.kind=='COUNTER'?d.uids.size()==0:(d.summary.size()>0&&d.createdByUid in d.uids))&&(d.kind!='COUNTER'||(d.book in ['IN','OUT']&&d.seq is int&&d.prefix.size()<17))&&((d.kind!='SEAL'&&d.kind!='REQ')||d.keeperUid in d.uids)&&d.get('symbol','').size()<41;}
+      function cvNew(){let a=subsystemCanonicalAdmin();let p=a?{}:subsystemActor();let d=incoming();let live=subsystemActiveStaff(p);let off=a||(live&&cvOff(p)&&profileSees(p,d));let own=live&&profileSees(p,d)&&d.createdByUid==request.auth.uid;let start=(d.kind=='IN'&&d.status=='W')||(d.kind=='OUT'&&d.status=='N'&&d.get('approvalId','')=='')||(d.kind=='SEAL'&&d.status=='G')||(d.kind=='REQ'&&d.status=='C'&&d.get('approvalId','')=='')||(d.kind=='LEGAL'&&d.status=='V');return d.createdByUid==request.auth.uid&&((d.kind=='COUNTER'&&d.seq==1&&docId==d.entity+'-'+d.year+'-'+d.book&&(off||(own&&d.book=='OUT'&&d.prefix=='CV-'+d.entity)))||(start&&(off||(own&&d.kind in ['OUT','REQ']))));}
+      function cvApr(){let x=get(/databases/$(database)/documents/erp_approvals/$(incoming().approvalId)).data;return x.status=='Đã phê duyệt'&&x.sourceId==incoming().id;}
+      function cvGate(){let d=incoming();let e=existing();return (d.status!='H'||e.status=='A')&&(d.status!='K'||e.status=='A')&&(d.status!='T'||e.status=='M')&&((d.status!='A'&&!(d.kind=='REQ'&&d.status=='M'&&d.status!=e.status))||cvApr());}
+      function cvUp(){let a=subsystemCanonicalAdmin();let p=a?{}:subsystemActor();let d=incoming();let e=existing();let live=subsystemActiveStaff(p);let off=a||(live&&cvOff(p)&&profileSees(p,d));let k=incoming().diff(e).affectedKeys();let hold=d.entity==e.entity&&d.kind==e.kind&&d.createdByUid==e.createdByUid&&d.createdAt==e.createdAt&&d.year==e.year&&d.get('seq',0)==e.get('seq',0)&&d.get('regNo','')==e.get('regNo','')&&d.get('symbol','')==e.get('symbol','');return (d.kind=='COUNTER'&&d.entity==e.entity&&d.book==e.book&&d.year==e.year&&(off||(live&&d.book=='OUT'&&profileSees(p,d)))&&((k.hasOnly(['seq','updatedAt','updatedBy'])&&d.seq==e.seq+1&&d.prefix==e.prefix)||(off&&k.hasOnly(['prefix','updatedAt','updatedBy'])&&d.seq==e.seq)))||(hold&&cvGate()&&(off||(!off&&live&&profileSees(p,e)&&request.auth.uid in e.uids&&k.hasOnly(['status','approvalId','updatedAt','updatedBy'])&&!(d.status in ['H','L','S'])&&((d.status!='K'&&d.status!='T'&&d.kind!='SEAL')||e.get('keeperUid','')==request.auth.uid))));}
+      allow get: if resource==null&&isSignedIn()||resource!=null&&cvRead(resource.data,false);
+      allow list: if cvRead(resource.data,true);
+      allow create: if cvNew()&&cvOk()&&hasValidId(docId);
+      allow update: if cvUp()&&cvOk()&&hasValidId(docId)&&idUnchanged();
+      allow delete: if subsystemCanonicalAdmin();
+    }
   }
 }
