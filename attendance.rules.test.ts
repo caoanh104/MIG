@@ -1,0 +1,246 @@
+/**
+ * Quyền erp_attendance: nhân sự xem/gửi đơn của mình, quản lý duyệt bước 1,
+ * HC-NS nhập công và duyệt bước 2, chỉ Ban Giám đốc mở chốt.
+ */
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { initializeTestEnvironment } from '@firebase/rules-unit-testing';
+import { doc, getDoc, getDocs, query, setDoc, updateDoc, where, collection } from 'firebase/firestore';
+
+const rules = readFileSync('firestore.rules', 'utf8');
+assert.match(rules, /match \/erp_attendance\/\{docId\}/);
+
+function profile(uid: string, email: string, departmentCode: string, entity: string, role = 'STAFF') {
+  return {
+    id: uid,
+    fullName: uid,
+    email,
+    departmentCode,
+    role,
+    accountKind: 'STAFF',
+    entity,
+    status: 'ACTIVE'
+  };
+}
+
+const days = `${'C'.repeat(20)}${'.'.repeat(11)}`;
+
+function leave(id: string, owner: string, status = 'CHO_QUAN_LY') {
+  return {
+    id,
+    kind: 'LEAVE',
+    entity: 'MIG',
+    personKey: owner,
+    ownerUid: owner,
+    profileId: owner,
+    employeeId: 'e-demo',
+    employeeCode: 'NV-DEMO',
+    employeeName: 'Nguyen An Thu',
+    departmentCode: 'PHONG_KINH_DOANH',
+    departmentName: 'Kinh doanh',
+    leaveType: 'PHEP_NAM',
+    from: '2026-12-14',
+    to: '2026-12-14',
+    startHalf: 'FULL',
+    endHalf: 'FULL',
+    days: 1,
+    year: 2026,
+    reason: 'Viec gia dinh',
+    status,
+    approvalId: `apr-${id}`,
+    createdByUid: owner,
+    managerUid: '',
+    managerName: '',
+    managerAt: '',
+    managerNote: '',
+    hrUid: '',
+    hrName: '',
+    hrAt: '',
+    hrNote: '',
+    createdAt: '2026-12-01T00:00:00.000Z',
+    updatedAt: '2026-12-01T00:00:00.000Z'
+  };
+}
+
+function sheet(id = 'sh-MIG-demo-2026-12') {
+  return {
+    id,
+    kind: 'SHEET',
+    entity: 'MIG',
+    personKey: 'staff-mig',
+    ownerUid: 'staff-mig',
+    profileId: 'staff-mig',
+    employeeId: 'e-demo',
+    employeeCode: 'NV-DEMO',
+    employeeName: 'Nguyen An Thu',
+    departmentCode: 'PHONG_KINH_DOANH',
+    departmentName: 'Kinh doanh',
+    yearMonth: '2026-12',
+    days,
+    note: '',
+    updatedBy: 'hr-mig',
+    updatedAt: '2026-12-01T00:00:00.000Z'
+  };
+}
+
+async function main() {
+  const env = await initializeTestEnvironment({
+    projectId: 'demo-mig-rules',
+    firestore: { rules, host: '127.0.0.1', port: 8080 }
+  });
+  const expectDeny = async (name: string, promise: Promise<unknown>) => {
+    try {
+      await promise;
+      throw new Error(`EXPECTED DENY: ${name}`);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (message.startsWith('EXPECTED DENY')) throw error;
+    }
+  };
+  const expectAllow = async (name: string, promise: Promise<unknown>) => {
+    try {
+      await promise;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      throw new Error(`EXPECTED ALLOW: ${name}\n${message}`);
+    }
+  };
+  try {
+    await env.clearFirestore();
+    const db = (uid: string, email: string) => env.authenticatedContext(uid, { email, email_verified: true }).firestore();
+    const staff = db('staff-mig', 'an.thu@example.test');
+    const head = db('head-mig', 'binh.demo@example.test');
+    const hr = db('hr-mig', 'chi.mau@example.test');
+    const board = db('board-mig', 'giam.doc@example.test');
+    const other = db('staff-mvn', 'mvn.demo@example.test');
+    const guest = env.unauthenticatedContext().firestore();
+
+    await env.withSecurityRulesDisabled(async (setup) => {
+      const root = setup.firestore();
+      await setDoc(doc(root, 'erp_users', 'staff-mig'), profile('staff-mig', 'an.thu@example.test', 'PHONG_KINH_DOANH', 'MIG'));
+      await setDoc(doc(root, 'erp_users', 'head-mig'), profile('head-mig', 'binh.demo@example.test', 'PHONG_KINH_DOANH', 'MIG', 'DEPT_HEAD'));
+      await setDoc(doc(root, 'erp_users', 'hr-mig'), profile('hr-mig', 'chi.mau@example.test', 'PHONG_HANH_CHINH_NHAN_SU', 'MIG'));
+      await setDoc(doc(root, 'erp_users', 'board-mig'), profile('board-mig', 'giam.doc@example.test', 'BAN_TONG_GIAM_DOC', 'ALL', 'DEPT_HEAD'));
+      await setDoc(doc(root, 'erp_users', 'staff-mvn'), profile('staff-mvn', 'mvn.demo@example.test', 'PHONG_KINH_DOANH', 'MVN'));
+    });
+
+    const own = leave('lv-own', 'staff-mig');
+    await expectDeny('khach khong gui don', setDoc(doc(guest, 'erp_attendance', own.id), own));
+    await expectDeny('nhan su khong lap bang cong', setDoc(doc(staff, 'erp_attendance', 'sh-no'), sheet('sh-no')));
+    await expectAllow('nhan su gui don cua minh', setDoc(doc(staff, 'erp_attendance', own.id), own));
+    await expectDeny('nhan su khong tu duyet', updateDoc(doc(staff, 'erp_attendance', own.id), { status: 'DUYET' }));
+    await expectDeny(
+      'nhan su khong gui don ho nguoi khac',
+      setDoc(doc(staff, 'erp_attendance', 'lv-other'), { ...leave('lv-other', 'head-mig'), createdByUid: 'staff-mig', ownerUid: 'head-mig' })
+    );
+    await expectDeny('phap nhan khac khong doc don', getDoc(doc(other, 'erp_attendance', own.id)));
+    await expectAllow('chu don doc duoc', getDoc(doc(staff, 'erp_attendance', own.id)));
+    await expectAllow(
+      'chu don liet ke don cua minh',
+      getDocs(query(collection(staff, 'erp_attendance'), where('entity', '==', 'MIG'), where('ownerUid', '==', 'staff-mig')))
+    );
+    await expectDeny(
+      'nhan su khong liet ke ca phong',
+      getDocs(query(collection(staff, 'erp_attendance'), where('entity', '==', 'MIG'), where('departmentCode', '==', 'PHONG_KINH_DOANH')))
+    );
+
+    await expectDeny('hanh chinh khong duyet thay quan ly', updateDoc(doc(hr, 'erp_attendance', own.id), { status: 'CHO_HCNS', managerUid: 'hr-mig' }));
+    await expectAllow('quan ly chuyen buoc hanh chinh', updateDoc(doc(head, 'erp_attendance', own.id), {
+      status: 'CHO_HCNS',
+      managerUid: 'head-mig',
+      managerName: 'Tran Binh Demo',
+      managerAt: '2026-12-02T00:00:00.000Z'
+    }));
+    await expectDeny('quan ly khong duyet thang buoc cuoi', updateDoc(doc(head, 'erp_attendance', own.id), { status: 'DUYET' }));
+    await expectAllow('hanh chinh duyet buoc cuoi', updateDoc(doc(hr, 'erp_attendance', own.id), {
+      status: 'DUYET',
+      hrUid: 'hr-mig',
+      hrName: 'Le Chi Mau',
+      hrAt: '2026-12-03T00:00:00.000Z'
+    }));
+
+    const mine = sheet();
+    await expectAllow('hanh chinh lap bang cong', setDoc(doc(hr, 'erp_attendance', mine.id), mine));
+    await expectAllow('nhan su doc bang cong cua minh', getDoc(doc(staff, 'erp_attendance', mine.id)));
+    await expectDeny('nhan su MVN khong doc bang cong MIG', getDoc(doc(other, 'erp_attendance', mine.id)));
+    await expectAllow('hanh chinh doc ca phap nhan', getDocs(query(collection(hr, 'erp_attendance'), where('entity', '==', 'MIG'))));
+    await expectDeny('hanh chinh MIG khong ghi quy phep MVN', setDoc(doc(hr, 'erp_attendance', 'qt-MVN-x-2026'), {
+      id: 'qt-MVN-x-2026',
+      kind: 'QUOTA',
+      entity: 'MVN',
+      personKey: 'staff-mvn',
+      ownerUid: 'staff-mvn',
+      profileId: 'staff-mvn',
+      employeeName: 'Nhan su MVN',
+      year: 2026,
+      quota: 12,
+      carryOver: 1,
+      used: 0,
+      updatedAt: '2026-12-01T00:00:00.000Z'
+    }));
+    await expectDeny('nhan su khong sua quy phep', setDoc(doc(staff, 'erp_attendance', 'qt-MIG-staff-mig-2026'), {
+      id: 'qt-MIG-staff-mig-2026',
+      kind: 'QUOTA',
+      entity: 'MIG',
+      personKey: 'staff-mig',
+      ownerUid: 'staff-mig',
+      profileId: 'staff-mig',
+      employeeName: 'Nguyen An Thu',
+      year: 2026,
+      quota: 12,
+      carryOver: 0,
+      used: 0,
+      updatedAt: '2026-12-01T00:00:00.000Z'
+    }));
+    await expectAllow('hanh chinh dat quy phep', setDoc(doc(hr, 'erp_attendance', 'qt-MIG-staff-mig-2026'), {
+      id: 'qt-MIG-staff-mig-2026',
+      kind: 'QUOTA',
+      entity: 'MIG',
+      personKey: 'staff-mig',
+      ownerUid: 'staff-mig',
+      profileId: 'staff-mig',
+      employeeName: 'Nguyen An Thu',
+      departmentCode: 'PHONG_KINH_DOANH',
+      year: 2026,
+      quota: 12,
+      carryOver: 1,
+      used: 0,
+      updatedBy: 'hr-mig',
+      updatedAt: '2026-12-01T00:00:00.000Z'
+    }));
+
+    const lock = {
+      id: 'lk-MIG-2026-12',
+      kind: 'LOCK',
+      entity: 'MIG',
+      yearMonth: '2026-12',
+      locked: true,
+      lockedBy: 'Le Chi Mau',
+      lockedAt: '2026-12-28T00:00:00.000Z',
+      unlockedBy: '',
+      unlockedAt: '',
+      updatedAt: '2026-12-28T00:00:00.000Z'
+    };
+    await expectAllow('hanh chinh chot cong', setDoc(doc(hr, 'erp_attendance', lock.id), lock));
+    await expectDeny('hanh chinh khong sua bang cong da chot', updateDoc(doc(hr, 'erp_attendance', mine.id), { note: 'sua sau chot' }));
+    await expectDeny('hanh chinh khong mo chot', updateDoc(doc(hr, 'erp_attendance', lock.id), { locked: false }));
+    await expectAllow('ban giam doc mo chot', updateDoc(doc(board, 'erp_attendance', lock.id), {
+      locked: false,
+      unlockedBy: 'Pham Giam Doc',
+      unlockedAt: '2026-12-29T00:00:00.000Z'
+    }));
+    await expectAllow('sau khi mo, hanh chinh sua bang cong', updateDoc(doc(hr, 'erp_attendance', mine.id), { note: 'sua sau mo chot' }));
+    await expectAllow('nhan su doc trang thai chot', getDoc(doc(staff, 'erp_attendance', lock.id)));
+
+    const saved = await getDoc(doc(hr, 'erp_attendance', own.id));
+    assert.equal(saved.data()?.status, 'DUYET');
+  } finally {
+    await env.cleanup();
+  }
+  console.log('attendance.rules.test: OK');
+}
+
+main().catch((error) => {
+  console.error(error);
+  process.exit(1);
+});

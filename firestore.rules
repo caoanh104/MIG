@@ -4809,5 +4809,63 @@ service cloud.firestore {
       allow read: if subsystemCanonicalAdmin();
       allow write: if false;
     }
+
+    // erp_attendance
+    match /erp_attendance/{docId} {
+      function who() {
+        let admin = subsystemCanonicalAdmin();
+        let u = admin ? {} : subsystemActor();
+        let ex = admin || u.get('role','') == 'SUPREME_ADMIN' || u.get('departmentCode','') == 'BAN_TONG_GIAM_DOC';
+        return {
+          'on': admin || subsystemActiveStaff(u),
+          'ex': ex,
+          'hr': ex || u.get('departmentCode','') == 'PHONG_HANH_CHINH_NHAN_SU',
+          'dept': u.get('departmentCode',''),
+          'role': u.get('role',''),
+          'ent': u.get('entity','MIG')
+        };
+      }
+      function see(w, d) { return w.ex || w.ent == 'ALL' || w.ent == d.entity; }
+      function own(d) { return d.get('ownerUid','') == request.auth.uid || d.get('profileId','') == request.auth.uid; }
+      function head(w, d) { return w.role == 'DEPT_HEAD' && w.dept != '' && w.dept == d.get('departmentCode',''); }
+      function shut() {
+        let path = /databases/$(database)/documents/erp_attendance/$('lk-' + incoming().entity + '-' + incoming().yearMonth);
+        return exists(path) && get(path).data.get('locked', false) == true;
+      }
+      function base(d) { return d.kind in ['SHEET','LEAVE','QUOTA','OT','LOCK'] && d.entity in ['MIG','MVN','MSG']; }
+      function readOk() {
+        let w = who();
+        let d = resource.data;
+        return w.on && see(w, d) && (w.hr || own(d) || head(w, d) || d.kind == 'LOCK');
+      }
+      function createOk(id) {
+        let w = who();
+        let d = incoming();
+        return w.on && hasValidId(id) && base(d) && see(w, d) && (
+          (d.kind == 'SHEET' && w.hr && !shut() && d.days.matches('^[.CNPKLT]{31}$') && d.yearMonth.size() == 7) ||
+          (d.kind == 'QUOTA' && w.hr) ||
+          (d.kind == 'LOCK' && w.hr && d.locked == true && d.yearMonth.matches('^[0-9]{4}-[0-9]{2}$')) ||
+          (d.kind in ['LEAVE','OT'] && d.createdByUid == request.auth.uid && (
+            (d.ownerUid == request.auth.uid && d.status == 'CHO_QUAN_LY' && (w.ex || d.departmentCode == w.dept)) ||
+            (head(w, d) && d.status == 'CHO_HCNS' && d.managerUid == request.auth.uid && d.ownerUid != request.auth.uid))));
+      }
+      function updateOk(id) {
+        let w = who();
+        let n = incoming();
+        let e = existing();
+        return w.on && hasValidId(id) && idUnchanged() && base(n) && see(w, e) && n.kind == e.kind && n.entity == e.entity && n.get('personKey','') == e.get('personKey','') && (
+          (e.kind == 'SHEET' && w.hr && !shut() && n.days.matches('^[.CNPKLT]{31}$')) ||
+          (e.kind == 'QUOTA' && w.hr) ||
+          (e.kind == 'LOCK' && ((n.locked == true && w.hr) || (e.locked == true && n.locked == false && w.ex))) ||
+          (e.kind in ['LEAVE','OT'] && own(e) && e.status == 'CHO_QUAN_LY' && n.status in ['CHO_QUAN_LY','TU_CHOI']) ||
+          (e.kind in ['LEAVE','OT'] && n.get('days',0) == e.get('days',0) && n.get('hours',0) == e.get('hours',0) && e.get('ownerUid','') != request.auth.uid && (
+            (e.status == 'CHO_QUAN_LY' && n.status in ['CHO_HCNS','TU_CHOI'] && (head(w, e) || w.ex)) ||
+            (e.status == 'CHO_HCNS' && n.status in ['DUYET','TU_CHOI'] && w.hr && (w.ex || e.get('managerUid','') != request.auth.uid)))));
+      }
+      allow read: if resource != null && readOk();
+      allow create: if createOk(docId);
+      allow update: if resource != null && updateOk(docId);
+      allow delete: if subsystemCanonicalAdmin();
+    }
   }
 }

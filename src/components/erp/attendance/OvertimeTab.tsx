@@ -1,0 +1,188 @@
+import React, { useMemo, useState } from 'react';
+import { attendanceError, commitDecision, submitRequest, withdrawStored } from '../../../lib/attendanceApi';
+import {
+  OT_LABEL,
+  requestStatusLabel,
+  canActOnRequest,
+  linkEmployee,
+  managerFilesForOther,
+  newRequestId,
+  otHoursOnDate,
+  roundHalf,
+  selfLink,
+  validOtHours,
+  type AccountMatch,
+  type AttActor,
+  type EmployeeMatch,
+  type EntityCode,
+  type OtDayKind,
+  type OtDoc,
+  type RequestDoc
+} from '../../../utils/attendance';
+import { Card, btnGhost, btnPrimary, field, monthNow } from './parts';
+
+interface Props {
+  actor: AttActor;
+  email: string;
+  entity: EntityCode;
+  items: OtDoc[];
+  employees: EmployeeMatch[];
+  accounts: AccountMatch[];
+  onShowToast: (message: string, type?: 'success' | 'info' | 'error') => void;
+}
+
+const OvertimeTab: React.FC<Props> = ({ actor, email, entity, items, employees, accounts, onShowToast }) => {
+  const mine = selfLink(actor, employees.find((item) => item.email.trim().toLowerCase() === email.trim().toLowerCase()));
+  const people = useMemo(() => employees.filter((item) => item.entity === entity && item.department).map((item) => linkEmployee(item, accounts)), [employees, accounts, entity]);
+  const teammates = people.filter((item) => managerFilesForOther(actor, item) && item.departmentCode === actor.departmentCode);
+  const [form, setForm] = useState({ date: '', hours: '2', dayKind: 'THUONG' as OtDayKind, reason: '', personKey: mine.personKey });
+  const [month, setMonth] = useState(monthNow());
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  const subject = form.personKey === mine.personKey ? { ...mine, entity } : (teammates.find((item) => item.personKey === form.personKey) || { ...mine, entity });
+  const forOther = subject.personKey !== mine.personKey;
+  const queue = items.filter((item) => canActOnRequest(actor, item));
+  const mineRows = items.filter((item) => item.ownerUid === actor.uid || item.createdByUid === actor.uid || item.personKey === actor.profileId);
+  const monthRows = items.filter((item) => item.yearMonth === month && item.status === 'DUYET');
+  const summary = useMemo(() => {
+    const map = new Map<string, { name: string; thuong: number; nghi: number; le: number }>();
+    monthRows.forEach((item) => {
+      const row = map.get(item.personKey) || { name: item.employeeName, thuong: 0, nghi: 0, le: 0 };
+      if (item.dayKind === 'THUONG') row.thuong = roundHalf(row.thuong + item.hours);
+      else if (item.dayKind === 'NGHI') row.nghi = roundHalf(row.nghi + item.hours);
+      else row.le = roundHalf(row.le + item.hours);
+      map.set(item.personKey, row);
+    });
+    return Array.from(map.values());
+  }, [monthRows]);
+
+  const send = async () => {
+    const hours = Number(form.hours);
+    if (!form.reason.trim()) {
+      onShowToast('Cần nhập lý do làm thêm.', 'error');
+      return;
+    }
+    if (!form.date || !validOtHours(hours)) {
+      onShowToast('Giờ làm thêm là bội số 0,5 và không quá 12 giờ.', 'error');
+      return;
+    }
+    const already = otHoursOnDate(items, subject.personKey, form.date);
+    if (already + hours > 12) {
+      onShowToast(`Ngày này đã đăng ký ${already} giờ. Tổng không quá 12 giờ.`, 'error');
+      return;
+    }
+    setBusy(true);
+    try {
+      const now = new Date().toISOString();
+      const id = newRequestId('ot', actor.uid);
+      const doc: OtDoc = {
+        id,
+        kind: 'OT',
+        ...subject,
+        entity,
+        departmentCode: forOther ? actor.departmentCode : subject.departmentCode,
+        date: form.date,
+        yearMonth: form.date.slice(0, 7),
+        hours,
+        dayKind: form.dayKind,
+        reason: form.reason.trim().slice(0, 2000),
+        status: forOther ? 'CHO_HCNS' : 'CHO_QUAN_LY',
+        approvalId: `apr-${id}`,
+        createdByUid: actor.uid,
+        managerUid: forOther ? actor.uid : '',
+        managerName: forOther ? actor.name : '',
+        managerAt: forOther ? now : '',
+        managerNote: '',
+        hrUid: '',
+        hrName: '',
+        hrAt: '',
+        hrNote: '',
+        createdAt: now,
+        updatedAt: now
+      };
+      await submitRequest(doc, actor);
+      setForm({ date: '', hours: '2', dayKind: 'THUONG', reason: '', personKey: mine.personKey });
+      onShowToast(forOther ? 'Đã đăng ký giúp nhân sự và chuyển Hành chính – Nhân sự.' : 'Đã gửi đăng ký làm thêm giờ.', 'success');
+    } catch (error) {
+      onShowToast(attendanceError(error), 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const act = async (item: RequestDoc, action: 'APPROVE' | 'REJECT') => {
+    setBusy(true);
+    try {
+      const extra = await commitDecision({ request: item, action, note, actor });
+      onShowToast(action === 'APPROVE' ? `Đã duyệt. ${extra}` : 'Đã từ chối.', 'success');
+    } catch (error) {
+      onShowToast(attendanceError(error), 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="space-y-4">
+      <Card title="Đăng ký làm thêm giờ" hint="Quản lý có thể đăng ký giúp người trong phòng; đơn đó vào thẳng bước Hành chính – Nhân sự.">
+        <div className="grid gap-2 sm:grid-cols-2">
+          {teammates.length > 0 && (
+            <label className="text-[11px] text-slate-500 sm:col-span-2">Người làm thêm
+              <select className={field} value={form.personKey} onChange={(event) => setForm({ ...form, personKey: event.target.value })}>
+                <option value={mine.personKey}>{mine.employeeName} (tôi)</option>
+                {teammates.map((item) => <option key={item.personKey} value={item.personKey}>{item.employeeName}</option>)}
+              </select>
+            </label>
+          )}
+          <label className="text-[11px] text-slate-500">Ngày<input type="date" className={field} value={form.date} onChange={(event) => setForm({ ...form, date: event.target.value })} /></label>
+          <label className="text-[11px] text-slate-500">Số giờ<input className={field} value={form.hours} onChange={(event) => setForm({ ...form, hours: event.target.value })} /></label>
+          <label className="text-[11px] text-slate-500">Loại ngày
+            <select className={field} value={form.dayKind} onChange={(event) => setForm({ ...form, dayKind: event.target.value as OtDayKind })}>
+              {(Object.keys(OT_LABEL) as OtDayKind[]).map((key) => <option key={key} value={key}>{OT_LABEL[key]}</option>)}
+            </select>
+          </label>
+          <label className="text-[11px] text-slate-500">Lý do<input className={field} value={form.reason} onChange={(event) => setForm({ ...form, reason: event.target.value })} /></label>
+        </div>
+        <button type="button" className={`${btnPrimary} mt-2`} disabled={busy} onClick={() => void send()}>Gửi đăng ký</button>
+      </Card>
+      <Card title="Đơn của tôi">
+        {!mineRows.length && <p className="text-xs text-slate-500">Chưa có đăng ký.</p>}
+        <ul className="space-y-2">
+          {mineRows.map((item) => (
+            <li key={item.id} className="rounded-lg border border-slate-100 px-3 py-2 text-xs">
+              <div className="flex justify-between gap-2"><strong>{item.employeeName}</strong><span>{requestStatusLabel(item)}</span></div>
+              <p>{item.date} · {item.hours} giờ · {OT_LABEL[item.dayKind]}</p>
+              {item.status === 'CHO_QUAN_LY' && item.createdByUid === actor.uid && (
+                <button type="button" className={`${btnGhost} mt-1`} onClick={() => void withdrawStored(item, actor).then(() => onShowToast('Đã rút đăng ký.', 'success')).catch((error: unknown) => onShowToast(attendanceError(error), 'error'))}>Rút</button>
+              )}
+            </li>
+          ))}
+        </ul>
+      </Card>
+      {queue.length > 0 && (
+        <Card title="Chờ tôi duyệt">
+          <textarea className={`${field} mb-2`} rows={2} placeholder="Ý kiến (bắt buộc khi từ chối)" value={note} onChange={(event) => setNote(event.target.value)} />
+          <ul className="space-y-2">
+            {queue.map((item) => (
+              <li key={item.id} className="rounded-lg border border-slate-100 px-3 py-2 text-xs">
+                <strong>{item.employeeName}</strong> · {item.date} · {item.hours} giờ · {OT_LABEL[item.dayKind]} · {requestStatusLabel(item)}
+                <div className="mt-1 flex gap-2">
+                  <button type="button" className={btnPrimary} disabled={busy} onClick={() => void act(item, 'APPROVE')}>Duyệt</button>
+                  <button type="button" className={btnGhost} disabled={busy} onClick={() => void act(item, 'REJECT')}>Từ chối</button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
+      <Card title="Tổng hợp OT trong tháng" right={<input type="month" className={field} value={month} onChange={(event) => setMonth(event.target.value)} />}>
+        {!summary.length && <p className="text-xs text-slate-500">Chưa có giờ làm thêm đã duyệt trong tháng này.</p>}
+        {summary.map((row) => (
+          <p key={row.name} className="text-xs text-slate-700">{row.name}: thường {row.thuong} · nghỉ {row.nghi} · lễ {row.le} · tổng {roundHalf(row.thuong + row.nghi + row.le)} giờ</p>
+        ))}
+      </Card>
+    </div>
+  );
+};
+
+export default OvertimeTab;

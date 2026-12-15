@@ -1,0 +1,85 @@
+import React, { useMemo, useState } from 'react';
+import { buildMonthlySummary, payrollExportRows, type EntityCode, type LeaveDoc, type LockDoc, type OtDoc, type TimesheetDoc } from '../../../utils/attendance';
+import { downloadXlsx, xlsxFailureMessage } from '../../../utils/xlsxExport';
+import { Card, btnPrimary, field, monthNow } from './parts';
+
+interface Props {
+  entity: EntityCode;
+  sheets: TimesheetDoc[];
+  leaves: LeaveDoc[];
+  ots: OtDoc[];
+  locks: LockDoc[];
+  onShowToast: (message: string, type?: 'success' | 'info' | 'error') => void;
+}
+
+const ReportTab: React.FC<Props> = ({ entity, sheets, leaves, ots, locks, onShowToast }) => {
+  const [month, setMonth] = useState(monthNow());
+  const [department, setDepartment] = useState('');
+  const departments = useMemo(() => {
+    const map = new Map<string, string>();
+    [...sheets, ...leaves, ...ots].forEach((item) => {
+      if (item.departmentCode) map.set(item.departmentCode, item.departmentName || item.departmentCode);
+    });
+    return Array.from(map.entries());
+  }, [sheets, leaves, ots]);
+  const locked = locks.some((item) => item.yearMonth === month && item.locked);
+  const rows = useMemo(() => buildMonthlySummary({
+    entity,
+    yearMonth: month,
+    sheets,
+    leaves,
+    ots,
+    locked,
+    departmentCode: department || undefined
+  }), [entity, month, sheets, leaves, ots, locked, department]);
+
+  return (
+    <Card
+      title="Báo cáo tháng cho lương"
+      hint="Ngày công lấy từ bảng công (công, nửa ngày, công tác). Phép và làm thêm chỉ tính đơn đã duyệt, không cộng vào ngày công. Phân hệ lương sẽ đọc các cột này sau."
+      right={
+        <div className="flex flex-wrap gap-2">
+          <input type="month" className={field} value={month} onChange={(event) => setMonth(event.target.value)} />
+          <select className={field} value={department} onChange={(event) => setDepartment(event.target.value)}>
+            <option value="">Mọi phòng</option>
+            {departments.map(([code, name]) => <option key={code} value={code}>{name}</option>)}
+          </select>
+          <button
+            type="button"
+            className={btnPrimary}
+            onClick={() => void downloadXlsx(`cong-phep-ot-${entity}-${month}.xlsx`, payrollExportRows(rows), { sheetName: 'Cong phep OT' })
+              .then(() => onShowToast('Đã tải Excel.', 'success'))
+              .catch((error: unknown) => onShowToast(xlsxFailureMessage(error), 'error'))}
+          >
+            Xuất Excel
+          </button>
+        </div>
+      }
+    >
+      <p className="mb-2 text-[11px] text-slate-500">{locked ? 'Tháng đã chốt công.' : 'Tháng chưa chốt công.'} {rows.length} nhân sự.</p>
+      <div className="overflow-x-auto">
+        <table className="w-full text-left text-xs">
+          <thead>
+            <tr className="text-slate-500">
+              <th className="py-1">Nhân sự</th><th>Phòng</th><th>Ngày công</th><th>Phép năm</th><th>Phép khác</th><th>OT</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr key={row.personKey} className="border-t border-slate-100">
+                <td className="py-1">{row.employeeName}</td>
+                <td>{row.departmentName}</td>
+                <td>{row.ngayCong}</td>
+                <td>{row.phepNamDuyet}</td>
+                <td>{row.phepKhacDuyet}</td>
+                <td>{row.otTong}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </Card>
+  );
+};
+
+export default ReportTab;

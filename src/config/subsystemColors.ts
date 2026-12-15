@@ -351,6 +351,20 @@ export const SUBSYSTEM_THEMES: Record<SubsystemCode, SubsystemColorTheme> = {
     primaryBtn: 'bg-amber-600 hover:bg-amber-700 text-white',
     softBadge: 'bg-amber-100 text-amber-900 border-amber-200'
   },
+  '24_CHAM_CONG': {
+    name: 'Sky Attendance',
+    activeBg: 'bg-gradient-to-r from-sky-700 to-cyan-700 text-white',
+    activeBorder: 'border-sky-700',
+    activeShadow: 'shadow-sky-700/25',
+    iconBoxBg: 'bg-sky-100 group-hover:bg-sky-200',
+    iconText: 'text-sky-800',
+    numBadge: 'text-sky-800 bg-sky-50 border-sky-200',
+    headerBarGradient: 'from-sky-700 via-cyan-700 to-slate-700',
+    headerTintBg: 'bg-gradient-to-br from-white via-white to-sky-50/70',
+    headerBorder: 'border-sky-200/80',
+    primaryBtn: 'bg-sky-700 hover:bg-sky-800 text-white',
+    softBadge: 'bg-sky-100 text-sky-900 border-sky-200'
+  },
   '23_KE_HOACH_CV': {
     name: 'Indigo Planner',
     activeBg: 'bg-gradient-to-r from-indigo-600 to-blue-700 text-white',

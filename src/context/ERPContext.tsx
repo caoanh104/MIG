@@ -4,6 +4,7 @@ import { isOperatingExpense } from '../accounting/posting';
 import { flushSync } from 'react-dom';
 import { doc, getDoc, setDoc, updateDoc, writeBatch } from 'firebase/firestore';
 import { canConfirmCash, canDecideApprovalItem, canEditSalesThreshold, canReadAllCommissions, canReadPayroll, listEntityScope, approvalListEquals, auditLogListEquals, loginLogListEquals } from '../utils/dutyRoles';
+import { commitFromApproval } from '../lib/attendanceApi';
 import { isSalesProcessKind } from '../utils/salesProcess';
 import { bomLineIssues } from '../utils/projectBom';
 import { appendHistory } from '../utils/qualityLifecycle';
@@ -835,8 +836,8 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     const deptSubs = currentUserDeptPerm?.allowedSubsystems || ['01_DIEU_HANH'];
     const customSubs = currentUser.customSubsystems || [];
-    // 22_VAN_THU (thư viện chung) và 23_KE_HOACH_CV (kế hoạch cá nhân): mọi nhân sự đều vào; quyền thật ở firestore.rules.
-    const baseSet = new Set<string>([...deptSubs, ...customSubs, ...(currentUser.accountKind === 'CUSTOMER' ? [] : ['22_VAN_THU', '23_KE_HOACH_CV'])]);
+    // 22_VAN_THU, 23_KE_HOACH_CV và 24_CHAM_CONG: mọi nhân sự đều vào; quyền thật ở firestore.rules.
+    const baseSet = new Set<string>([...deptSubs, ...customSubs, ...(currentUser.accountKind === 'CUSTOMER' ? [] : ['22_VAN_THU', '23_KE_HOACH_CV', '24_CHAM_CONG'])]);
 
     if (baseSet.has('04_CRM')) {
       ['KD01', 'KD02', 'KD03'].forEach((c) => baseSet.add(c));
@@ -2216,6 +2217,27 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     if (isSalesProcessKind(target.kind) && !reason?.trim()) {
       throw new Error('Cần nhập ý kiến khi duyệt hoặc trả lại.');
+    }
+    if (target.sourceType === 'erp_attendance' && target.sourceId) {
+      const uid = auth.currentUser?.uid || '';
+      if (!currentUser || !uid) throw new Error('Phiên đăng nhập đã hết. Hãy đăng nhập lại.');
+      await commitFromApproval({
+        sourceId: target.sourceId,
+        decision,
+        note: reason?.trim() || '',
+        actor: {
+          uid,
+          profileId: currentUser.id,
+          name: currentUser.fullName || '',
+          role: currentUser.role,
+          departmentCode: currentUser.departmentCode,
+          departmentName: currentUser.departmentName,
+          entity: currentUser.entity,
+          status: currentUser.status
+        },
+        approval: target
+      });
+      return;
     }
     if (
       (target.sourceType === 'erp_ecn' || target.sourceType === 'erp_ncr' || target.sourceType === 'erp_scan_events') &&

@@ -1195,6 +1195,10 @@ export interface ERPApprovalRequest {
   milestones?: PlanMilestone[];
   /** Tờ trình giá: Phòng Tài chính - Kế toán xác nhận giá bán trước khi Ban TGĐ duyệt (lưu đồ V10.03). */
   financeConfirm?: PriceFinanceConfirm | null;
+  /** Đơn chấm công / nghỉ phép / làm thêm: bước quản lý trực tiếp rồi Hành chính – Nhân sự. */
+  attStep?: 'QUAN_LY' | 'HCNS';
+  deptCode?: string;
+  managerUid?: string;
   updatedAt: string;
 }
 
