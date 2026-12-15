@@ -74,6 +74,10 @@ assert.deepEqual(
   officeQueryMode(actor({ departmentCode: 'BAN_TONG_GIAM_DOC', entity: 'ALL' }), 'bgd'),
   { kind: 'all' },
 );
+assert.deepEqual(
+  officeQueryMode(actor({ departmentCode: 'PHONG_HANH_CHINH_NHAN_SU', entity: undefined }), 'hc'),
+  { kind: 'entity', entity: 'MIG' },
+);
 assert.deepEqual(officeQueryMode(actor(), ''), { kind: 'none' });
 
 assert.equal(nextOfficeCode('MIG', ['MIG-VP-0002', 'MSG-VP-0099', 'MIG-VP-0010']), 'MIG-VP-0011');
@@ -164,6 +168,10 @@ if (oneByOne.ok) {
   assert.equal(again.ok, true);
   if (again.ok) assert.notEqual(again.rows[0].assetId, oneByOne.rows[0].assetId);
 }
+const longName = 'G'.repeat(300);
+const named = expandReceipt('oap-1', [{ ...items[1], name: longName }], [{ itemId: 'i2', qty: 30 }]);
+assert.equal(named.ok, true);
+if (named.ok) assert.ok(named.rows[0].name.length <= 300);
 const bulk = expandReceipt('oap-1', items, [{ itemId: 'i2', qty: 30 }]);
 assert.equal(bulk.ok, true);
 if (bulk.ok) {

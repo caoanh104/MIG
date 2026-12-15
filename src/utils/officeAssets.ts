@@ -140,10 +140,9 @@ export function isOfficeAssetManager(user: OfficeActor | null | undefined): bool
 export function officeQueryMode(user: OfficeActor | null | undefined, uid: string): OfficeQueryMode {
   if (!uid || !officeProfileActive(user) || !user) return { kind: 'none' };
   if (isOfficeAssetManager(user)) {
-    if (!user.entity || user.entity === 'ALL') return { kind: 'all' };
-    if (user.entity === 'MIG' || user.entity === 'MVN' || user.entity === 'MSG') {
-      return { kind: 'entity', entity: user.entity };
-    }
+    if (user.entity === 'ALL') return { kind: 'all' };
+    if (user.entity === 'MVN' || user.entity === 'MSG') return { kind: 'entity', entity: user.entity };
+    if (!user.entity || user.entity === 'MIG') return { kind: 'entity', entity: 'MIG' };
   }
   return { kind: 'own', uid };
 }
@@ -385,7 +384,7 @@ export function expandReceipt(
         itemId: item.id,
         assetId: receiptCardId(requestId, item.id, start),
         units: qty,
-        name: `${item.name.trim()} (${qty} chiếc)`,
+        name: `${item.name.trim()} (${qty} chiếc)`.slice(0, 300),
         group: item.group,
         unitCost: Math.round(item.estimate * (qty / item.qty)),
         quantityNote: `${qty} chiếc`,

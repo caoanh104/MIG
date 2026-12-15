@@ -105,6 +105,15 @@ export function assetWritePayload(asset: ERPAsset, updatedAt: string): Record<st
   };
 }
 
+/** Chốt thanh lý: thẻ và hồ sơ cùng một batch, không để thẻ đã thanh lý khi hồ sơ còn chờ. */
+export async function commitDisposal(record: OfficeDoc, asset: ERPAsset): Promise<void> {
+  const batch = writeBatch(db);
+  const now = new Date().toISOString();
+  batch.set(doc(db, 'erp_assets', asset.id), assetWritePayload({ ...asset, updatedAt: now }, now));
+  batch.set(doc(db, OFFICE_COLLECTION, record.id), compactOfficeDoc({ ...record, updatedAt: now }));
+  await batch.commit();
+}
+
 /** Ghi thẻ theo lô và cập nhật đề xuất ở lô cuối. Cùng mã thẻ thì ghi đè, không tạo bản trùng. */
 export async function commitReceipt(record: OfficeDoc, cards: ERPAsset[]): Promise<void> {
   const now = new Date().toISOString();

@@ -59,7 +59,7 @@ import {
   type PurchaseItem,
   type StockResult,
 } from '../../../utils/officeAssets';
-import { allocateOfficeCodes, commitReceipt } from '../../../lib/officeAssetApi';
+import { allocateOfficeCodes, commitDisposal, commitReceipt } from '../../../lib/officeAssetApi';
 import { printMovementA4, printStocktakeA4 } from './officePrint';
 import { compressPhoto } from './photo';
 
@@ -130,6 +130,10 @@ function Shell({ title, hint, action, children }: { title: string; hint: string;
       {children}
     </section>
   );
+}
+
+function activeOfficeAssets(assets: ERPAsset[]): ERPAsset[] {
+  return assets.filter((item) => isOfficeAsset(item) && item.status !== 'LIQUIDATED');
 }
 
 function EntityPick({ value, onChange, enabled }: { value: OfficeEntity; onChange: (value: OfficeEntity) => void; enabled: boolean }) {
@@ -574,7 +578,7 @@ function Purchase(props: PanelProps) {
       {open && (
         <form className="space-y-3 rounded-xl bg-slate-50 p-4" onSubmit={(event) => { event.preventDefault(); void persist(draft(), 'Đã lưu nháp.', false); }}>
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-            <EntityPick value={entity} enabled={props.canPickEntity} onChange={setEntity} />
+            <EntityPick value={entity} enabled={props.canPickEntity && !docs.some((item) => item.id === docId)} onChange={setEntity} />
             <Field label="Tên đề xuất"><input className={input} value={title} onChange={(event) => setTitle(event.target.value)} required /></Field>
             <Field label="Phòng đề xuất">
               <select className={input} value={departmentCode} disabled={!props.manager} onChange={(event) => setDepartmentCode(event.target.value)}>
@@ -695,7 +699,7 @@ function Movement(props: PanelProps) {
 
   const save = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (!asset) { props.onShowToast('Chọn tài sản.', 'error'); return; }
+    if (!asset || !isOfficeAsset(asset)) { props.onShowToast('Chọn tài sản văn phòng.', 'error'); return; }
     const blocked = movementBlocked(asset);
     if (blocked) { props.onShowToast(blocked, 'error'); return; }
     const toPerson = kind === 'THU_HOI' ? 'Kho hành chính' : (person?.fullName || '');
@@ -745,7 +749,7 @@ function Movement(props: PanelProps) {
           <Field label="Tài sản">
             <select className={input} value={assetId} onChange={(event) => setAssetId(event.target.value)} required>
               <option value="">Chọn</option>
-              {props.assets.filter((item) => item.status !== 'LIQUIDATED').map((item) => (
+              {activeOfficeAssets(props.assets).map((item) => (
                 <option key={item.id} value={item.id}>{item.assetCode} — {item.name}</option>
               ))}
             </select>
@@ -796,7 +800,7 @@ function Movement(props: PanelProps) {
 }
 
 function Usage(props: PanelProps) {
-  const shared = props.assets.filter((asset) => asset.shared && asset.status !== 'LIQUIDATED');
+  const shared = activeOfficeAssets(props.assets).filter((asset) => asset.shared);
   const logs = recent(props.docs.filter((doc) => doc.kind === 'USAGE'));
   const [assetId, setAssetId] = useState(shared[0]?.id || '');
   const [startAt, setStartAt] = useState(`${todayIso()}T08:00`);
@@ -864,7 +868,8 @@ function Maintenance(props: PanelProps) {
   const plans = recent(props.docs.filter((doc) => doc.kind === 'PLAN'));
   const repairs = recent(props.docs.filter((doc) => doc.kind === 'REPAIR'));
   const buckets = dueBuckets(plans, today);
-  const [assetId, setAssetId] = useState(props.assets[0]?.id || '');
+  const choices = activeOfficeAssets(props.assets);
+  const [assetId, setAssetId] = useState(choices[0]?.id || '');
   const [title, setTitle] = useState('Bảo dưỡng định kỳ');
   const [every, setEvery] = useState(6);
   const [unit, setUnit] = useState<'DAY' | 'MONTH'>('MONTH');
@@ -877,6 +882,7 @@ function Maintenance(props: PanelProps) {
 
   const savePlan = async (event: React.FormEvent) => {
     event.preventDefault();
+    if (!asset || !isOfficeAsset(asset)) { props.onShowToast('Chọn tài sản văn phòng.', 'error'); return; }
     const doc: OfficeDoc = {
       id: nid('oam'),
       kind: 'PLAN',
@@ -905,6 +911,7 @@ function Maintenance(props: PanelProps) {
 
   const saveRepair = async (event: React.FormEvent) => {
     event.preventDefault();
+    if (!asset || !isOfficeAsset(asset)) { props.onShowToast('Chọn tài sản văn phòng.', 'error'); return; }
     const doc: OfficeDoc = {
       id: nid('oar'),
       kind: 'REPAIR',
@@ -963,7 +970,7 @@ function Maintenance(props: PanelProps) {
         <form onSubmit={savePlan} className="grid grid-cols-1 gap-3 rounded-xl bg-slate-50 p-4 md:grid-cols-3">
           <Field label="Tài sản">
             <select className={input} value={assetId} onChange={(event) => setAssetId(event.target.value)}>
-              {props.assets.filter((item) => item.status !== 'LIQUIDATED').map((item) => <option key={item.id} value={item.id}>{item.assetCode} — {item.name}</option>)}
+              {choices.map((item) => <option key={item.id} value={item.id}>{item.assetCode} — {item.name}</option>)}
             </select>
           </Field>
           <Field label="Tên kế hoạch"><input className={input} value={title} onChange={(event) => setTitle(event.target.value)} /></Field>
@@ -1007,6 +1014,11 @@ function Maintenance(props: PanelProps) {
       </ul>
       <form onSubmit={saveRepair} className="space-y-3 rounded-xl border border-slate-200 p-4">
         <p className="text-xs font-bold text-slate-800">Phiếu yêu cầu sửa chữa</p>
+        <Field label="Tài sản">
+          <select className={input} value={assetId} onChange={(event) => setAssetId(event.target.value)}>
+            {choices.map((item) => <option key={item.id} value={item.id}>{item.assetCode} — {item.name}</option>)}
+          </select>
+        </Field>
         <textarea className={input} rows={3} placeholder="Mô tả hỏng" value={reason} onChange={(event) => setReason(event.target.value)} />
         <input type="file" accept="image/*" className="text-xs" onChange={(event) => {
           const file = event.target.files?.[0];
@@ -1022,7 +1034,7 @@ function Maintenance(props: PanelProps) {
       <Field label="Lịch sử bảo trì theo tài sản">
         <select className={input} value={historyAsset} onChange={(event) => setHistoryAsset(event.target.value)}>
           <option value="">Tất cả</option>
-          {props.assets.map((item) => <option key={item.id} value={item.id}>{item.assetCode}</option>)}
+          {props.assets.filter(isOfficeAsset).map((item) => <option key={item.id} value={item.id}>{item.assetCode}</option>)}
         </select>
       </Field>
       <ul className="space-y-1 text-xs text-slate-600">
@@ -1250,6 +1262,7 @@ function Disposal(props: PanelProps) {
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
+    if (!asset || !isOfficeAsset(asset)) { props.onShowToast('Chọn tài sản văn phòng.', 'error'); return; }
     const doc: OfficeDoc = {
       id: nid('oad'),
       kind: 'DISPOSAL',
@@ -1290,7 +1303,7 @@ function Disposal(props: PanelProps) {
         <Field label="Tài sản">
           <select className={input} value={assetId} onChange={(event) => setAssetId(event.target.value)} required>
             <option value="">Chọn</option>
-            {props.assets.filter((item) => item.status !== 'LIQUIDATED').map((item) => <option key={item.id} value={item.id}>{item.assetCode} — {item.name}</option>)}
+            {activeOfficeAssets(props.assets).map((item) => <option key={item.id} value={item.id}>{item.assetCode} — {item.name}</option>)}
           </select>
         </Field>
         <Field label="Giá trị thanh lý dự kiến"><input className={input} type="number" min={0} value={estimate} onChange={(event) => setEstimate(Number(event.target.value))} /></Field>
@@ -1300,15 +1313,16 @@ function Disposal(props: PanelProps) {
       <DocTable docs={docs} approvals={props.approvals} extra={(doc) => {
         const approval = approvalFor(doc, props.approvals);
         const target = props.assets.find((item) => item.id === doc.assetId);
-        if (!props.manager || !canCloseDisposal(doc, approval?.status) || !target) return null;
+        if (!props.manager || !canCloseDisposal(doc, approval?.status) || !target || !isOfficeAsset(target)) return null;
         return (
           <button type="button" className={primary} disabled={busy} onClick={() => {
             setBusy(true);
             void (async () => {
-              const ok = await run(async () => {
-                await props.saveAsset(applyLiquidation(target, new Date().toISOString()));
-                await props.saveDoc({ ...doc, status: 'DONE' });
-              }, props.onShowToast, 'Đã thanh lý tài sản.');
+              const ok = await run(
+                () => commitDisposal({ ...doc, status: 'DONE' }, applyLiquidation(target, new Date().toISOString())),
+                props.onShowToast,
+                'Đã thanh lý tài sản.',
+              );
               if (ok) props.audit('THANH_LY', doc.id, target.assetCode, doc.reason || '', doc.entity);
               setBusy(false);
             })();
