@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { initializeTestEnvironment } from '@firebase/rules-unit-testing';
+import { planAttendanceWrites, type Caller } from './functions/src/attendanceWrite';
 import { doc, getDoc, getDocs, query, setDoc, updateDoc, where, collection } from 'firebase/firestore';
 
 const rules = readFileSync('firestore.rules', 'utf8');
@@ -115,6 +116,28 @@ async function main() {
     const board = db('board-mig', 'giam.doc@example.test');
     const other = db('staff-mvn', 'mvn.demo@example.test');
     const guest = env.unauthenticatedContext().firestore();
+    const caller = (uid: string, email: string): Caller => ({ uid, email, emailVerified: true, claims: { email, email_verified: true } });
+    const who = {
+      hrHead: caller('hrhead-mig', 'truong.hcns@example.test'),
+      staff: caller('staff-mig', 'an.thu@example.test'),
+      head: caller('head-mig', 'binh.demo@example.test'),
+      hr: caller('hr-mig', 'chi.mau@example.test'),
+      board: caller('board-mig', 'giam.doc@example.test'),
+      other: caller('staff-mvn', 'mvn.demo@example.test'),
+      guest: { uid: '', email: '', emailVerified: false, claims: {} } as Caller
+    };
+    // Ghi erp_attendance đi qua đúng lõi xét quyền của hàm writeAttendance, rồi ghi bằng quyền máy chủ.
+    const attWrite = (by: Caller, id: string, data: Record<string, unknown>, merge: boolean, ifMatch?: string) =>
+      env.withSecurityRulesDisabled(async (ctx) => {
+        const fs = ctx.firestore();
+        const read = async (path: string) => {
+          const snap = await getDoc(doc(fs, path));
+          return snap.exists() ? (snap.data() as Record<string, unknown>) : null;
+        };
+        const planned = await planAttendanceWrites(by, [{ id, data, merge, ...(ifMatch !== undefined ? { ifMatch } : {}) }], read);
+        if (!planned.ok) throw new Error(`${planned.code}: ${planned.message}`);
+        await setDoc(doc(fs, 'erp_attendance', id), data, { merge });
+      });
 
     await env.withSecurityRulesDisabled(async (setup) => {
       const root = setup.firestore();
@@ -127,22 +150,22 @@ async function main() {
     });
 
     const own = leave('lv-own', 'staff-mig');
-    await expectDeny('khach khong gui don', setDoc(doc(guest, 'erp_attendance', own.id), own));
-    await expectDeny('nhan su khong lap bang cong', setDoc(doc(staff, 'erp_attendance', 'sh-no'), sheet('sh-no')));
-    await expectAllow('nhan su gui don cua minh', setDoc(doc(staff, 'erp_attendance', own.id), own));
+    await expectDeny('khach khong gui don', attWrite(who.guest, own.id, own, false));
+    await expectDeny('nhan su khong lap bang cong', attWrite(who.staff, 'sh-no', sheet('sh-no'), false));
+    await expectAllow('nhan su gui don cua minh', attWrite(who.staff, own.id, own, false));
     await expectAllow('doc quy phep chua co', getDoc(doc(hr, 'erp_attendance', 'qt-MIG-staff-mig-2099')));
     await expectAllow('chu don doc quy phep chua co', getDoc(doc(staff, 'erp_attendance', 'qt-MIG-staff-mig-2099')));
-    await expectAllow('chu don sua ly do khi con cho', updateDoc(doc(staff, 'erp_attendance', own.id), { reason: 'Viec nha' }));
-    await expectDeny('cung ngay khong dat qua 1 ngay', updateDoc(doc(staff, 'erp_attendance', own.id), { days: 2 }));
-    await expectDeny('chu don khong dat qua 60 ngay', updateDoc(doc(staff, 'erp_attendance', own.id), { days: 61 }));
-    await expectDeny('quan ly khong sua so ngay', updateDoc(doc(head, 'erp_attendance', own.id), { days: 3 }));
+    await expectAllow('chu don sua ly do khi con cho', attWrite(who.staff, own.id, { reason: 'Viec nha' }, true));
+    await expectDeny('cung ngay khong dat qua 1 ngay', attWrite(who.staff, own.id, { days: 2 }, true));
+    await expectDeny('chu don khong dat qua 60 ngay', attWrite(who.staff, own.id, { days: 61 }, true));
+    await expectDeny('quan ly khong sua so ngay', attWrite(who.head, own.id, { days: 3 }, true));
     await expectDeny(
       'don khong duoc gan personKey cua nguoi khac',
-      setDoc(doc(staff, 'erp_attendance', 'lv-foreign'), { ...own, id: 'lv-foreign', personKey: 'head-mig' })
+      attWrite(who.staff, 'lv-foreign', { ...own, id: 'lv-foreign', personKey: 'head-mig' }, false)
     );
     await expectDeny(
       'lam them qua 12 gio',
-      setDoc(doc(staff, 'erp_attendance', 'ot-huge'), {
+      attWrite(who.staff, 'ot-huge', {
         id: 'ot-huge',
         kind: 'OT',
         entity: 'MIG',
@@ -159,21 +182,21 @@ async function main() {
         status: 'CHO_QUAN_LY',
         createdByUid: 'staff-mig',
         updatedAt: '2026-12-01T00:00:00.000Z'
-      })
+      }, false)
     );
     await expectDeny(
       'quan ly khong bo qua buoc don phep',
-      setDoc(doc(head, 'erp_attendance', 'lv-skip'), {
+      attWrite(who.head, 'lv-skip', {
         ...leave('lv-skip', 'staff-mig'),
         status: 'CHO_HCNS',
         createdByUid: 'head-mig',
         managerUid: 'head-mig'
-      })
+      }, false)
     );
-    await expectDeny('nhan su khong tu duyet', updateDoc(doc(staff, 'erp_attendance', own.id), { status: 'DUYET' }));
+    await expectDeny('nhan su khong tu duyet', attWrite(who.staff, own.id, { status: 'DUYET' }, true));
     await expectDeny(
       'nhan su khong gui don ho nguoi khac',
-      setDoc(doc(staff, 'erp_attendance', 'lv-other'), { ...leave('lv-other', 'head-mig'), createdByUid: 'staff-mig', ownerUid: 'head-mig' })
+      attWrite(who.staff, 'lv-other', { ...leave('lv-other', 'head-mig'), createdByUid: 'staff-mig', ownerUid: 'head-mig' }, false)
     );
     await expectDeny('phap nhan khac khong doc don', getDoc(doc(other, 'erp_attendance', own.id)));
     await expectAllow('chu don doc duoc', getDoc(doc(staff, 'erp_attendance', own.id)));
@@ -186,17 +209,17 @@ async function main() {
       getDocs(query(collection(staff, 'erp_attendance'), where('entity', '==', 'MIG'), where('departmentCode', '==', 'PHONG_KINH_DOANH')))
     );
 
-    await expectDeny('hanh chinh khong duyet thay quan ly', updateDoc(doc(hr, 'erp_attendance', own.id), { status: 'CHO_HCNS', managerUid: 'hr-mig' }));
-    await expectAllow('quan ly chuyen buoc hanh chinh', updateDoc(doc(head, 'erp_attendance', own.id), {
+    await expectDeny('hanh chinh khong duyet thay quan ly', attWrite(who.hr, own.id, { status: 'CHO_HCNS', managerUid: 'hr-mig' }, true));
+    await expectAllow('quan ly chuyen buoc hanh chinh', attWrite(who.head, own.id, {
       status: 'CHO_HCNS',
       managerUid: 'head-mig',
       managerName: 'Tran Binh Demo',
       managerAt: '2026-12-02T00:00:00.000Z'
-    }));
-    await expectDeny('quan ly khong duyet thang buoc cuoi', updateDoc(doc(head, 'erp_attendance', own.id), { status: 'DUYET' }));
+    }, true));
+    await expectDeny('quan ly khong duyet thang buoc cuoi', attWrite(who.head, own.id, { status: 'DUYET' }, true));
     await expectDeny(
       'quan ly khong gan lam them vao uid khac ho so',
-      setDoc(doc(head, 'erp_attendance', 'ot-wrong-owner'), {
+      attWrite(who.head, 'ot-wrong-owner', {
         id: 'ot-wrong-owner',
         kind: 'OT',
         entity: 'MIG',
@@ -214,9 +237,9 @@ async function main() {
         createdByUid: 'head-mig',
         managerUid: 'head-mig',
         updatedAt: '2026-12-01T00:00:00.000Z'
-      })
+      }, false)
     );
-    await expectAllow('quan ly dang ky giup dung ho so trong phong', setDoc(doc(head, 'erp_attendance', 'ot-MIG-staff-mig-2026-12-15'), {
+    await expectAllow('quan ly dang ky giup dung ho so trong phong', attWrite(who.head, 'ot-MIG-staff-mig-2026-12-15', {
       id: 'ot-MIG-staff-mig-2026-12-15',
       kind: 'OT',
       entity: 'MIG',
@@ -234,13 +257,13 @@ async function main() {
       createdByUid: 'head-mig',
       managerUid: 'head-mig',
       updatedAt: '2026-12-01T00:00:00.000Z'
-    }));
-    await expectAllow('hanh chinh duyet buoc cuoi', updateDoc(doc(hr, 'erp_attendance', own.id), {
+    }, false));
+    await expectAllow('hanh chinh duyet buoc cuoi', attWrite(who.hr, own.id, {
       status: 'DUYET',
       hrUid: 'hr-mig',
       hrName: 'Le Chi Mau',
       hrAt: '2026-12-03T00:00:00.000Z'
-    }));
+    }, true));
 
     await env.withSecurityRulesDisabled(async (setup) => {
       await setDoc(doc(setup.firestore(), 'erp_attendance', 'lv-hcns'), {
@@ -249,38 +272,38 @@ async function main() {
         departmentName: 'Hanh chinh'
       });
     });
-    await expectAllow('truong phong hanh chinh chuyen buoc', updateDoc(doc(hrHead, 'erp_attendance', 'lv-hcns'), {
+    await expectAllow('truong phong hanh chinh chuyen buoc', attWrite(who.hrHead, 'lv-hcns', {
       status: 'CHO_HCNS',
       managerUid: 'hrhead-mig',
       managerName: 'Truong HCNS',
       managerAt: '2026-12-02T00:00:00.000Z'
-    }));
-    await expectDeny('cung mot nguoi khong duyet ca hai buoc', updateDoc(doc(hrHead, 'erp_attendance', 'lv-hcns'), {
+    }, true));
+    await expectDeny('cung mot nguoi khong duyet ca hai buoc', attWrite(who.hrHead, 'lv-hcns', {
       status: 'DUYET',
       hrUid: 'hrhead-mig',
       hrName: 'Truong HCNS',
       hrAt: '2026-12-03T00:00:00.000Z'
-    }));
-    await expectAllow('hanh chinh khac duyet buoc cuoi', updateDoc(doc(hr, 'erp_attendance', 'lv-hcns'), {
+    }, true));
+    await expectAllow('hanh chinh khac duyet buoc cuoi', attWrite(who.hr, 'lv-hcns', {
       status: 'DUYET',
       hrUid: 'hr-mig',
       hrName: 'Le Chi Mau',
       hrAt: '2026-12-03T00:00:00.000Z'
-    }));
+    }, true));
 
     const mine = sheet();
-    await expectDeny('hanh chinh khong lap bang cong cua minh', setDoc(doc(hr, 'erp_attendance', 'sh-hr-own'), {
+    await expectDeny('hanh chinh khong lap bang cong cua minh', attWrite(who.hr, 'sh-hr-own', {
       ...sheet('sh-hr-own'),
       personKey: 'hr-mig',
       ownerUid: 'hr-mig',
       profileId: 'hr-mig'
-    }));
-    await expectAllow('hanh chinh lap bang cong', setDoc(doc(hr, 'erp_attendance', mine.id), mine));
-    await expectDeny('thang khong dung dinh dang', setDoc(doc(hr, 'erp_attendance', 'sh-bad-month'), { ...mine, id: 'sh-bad-month', yearMonth: '2026/12' }));
+    }, false));
+    await expectAllow('hanh chinh lap bang cong', attWrite(who.hr, mine.id, mine, false));
+    await expectDeny('thang khong dung dinh dang', attWrite(who.hr, 'sh-bad-month', { ...mine, id: 'sh-bad-month', yearMonth: '2026/12' }, false));
     await expectAllow('nhan su doc bang cong cua minh', getDoc(doc(staff, 'erp_attendance', mine.id)));
     await expectDeny('nhan su MVN khong doc bang cong MIG', getDoc(doc(other, 'erp_attendance', mine.id)));
     await expectAllow('hanh chinh doc ca phap nhan', getDocs(query(collection(hr, 'erp_attendance'), where('entity', '==', 'MIG'))));
-    await expectDeny('hanh chinh MIG khong ghi quy phep MVN', setDoc(doc(hr, 'erp_attendance', 'qt-MVN-x-2026'), {
+    await expectDeny('hanh chinh MIG khong ghi quy phep MVN', attWrite(who.hr, 'qt-MVN-x-2026', {
       id: 'qt-MVN-x-2026',
       kind: 'QUOTA',
       entity: 'MVN',
@@ -293,8 +316,8 @@ async function main() {
       carryOver: 1,
       used: 0,
       updatedAt: '2026-12-01T00:00:00.000Z'
-    }));
-    await expectDeny('nhan su khong sua quy phep', setDoc(doc(staff, 'erp_attendance', 'qt-MIG-staff-mig-2026'), {
+    }, false));
+    await expectDeny('nhan su khong sua quy phep', attWrite(who.staff, 'qt-MIG-staff-mig-2026', {
       id: 'qt-MIG-staff-mig-2026',
       kind: 'QUOTA',
       entity: 'MIG',
@@ -307,8 +330,8 @@ async function main() {
       carryOver: 0,
       used: 0,
       updatedAt: '2026-12-01T00:00:00.000Z'
-    }));
-    await expectAllow('hanh chinh dat quy phep', setDoc(doc(hr, 'erp_attendance', 'qt-MIG-staff-mig-2026'), {
+    }, false));
+    await expectAllow('hanh chinh dat quy phep', attWrite(who.hr, 'qt-MIG-staff-mig-2026', {
       id: 'qt-MIG-staff-mig-2026',
       kind: 'QUOTA',
       entity: 'MIG',
@@ -323,7 +346,7 @@ async function main() {
       used: 0,
       updatedBy: 'hr-mig',
       updatedAt: '2026-12-01T00:00:00.000Z'
-    }));
+    }, false));
 
     const lock = {
       id: 'lk-MIG-2026-12',
@@ -337,21 +360,54 @@ async function main() {
       unlockedAt: '',
       updatedAt: '2026-12-28T00:00:00.000Z'
     };
-    await expectDeny('khong chiem id chot bang bang cong', setDoc(doc(hr, 'erp_attendance', 'lk-MVN-2026-12'), {
+    await expectDeny('khong chiem id chot bang bang cong', attWrite(who.hr, 'lk-MVN-2026-12', {
       ...sheet('lk-MVN-2026-12'),
       locked: true
-    }));
-    await expectAllow('hanh chinh chot cong', setDoc(doc(hr, 'erp_attendance', lock.id), lock));
-    await expectDeny('hanh chinh khong sua bang cong da chot', updateDoc(doc(hr, 'erp_attendance', mine.id), { note: 'sua sau chot' }));
-    await expectDeny('khong doi thang de ne chot', updateDoc(doc(hr, 'erp_attendance', mine.id), { yearMonth: '2026-11' }));
-    await expectDeny('hanh chinh khong mo chot', updateDoc(doc(hr, 'erp_attendance', lock.id), { locked: false }));
-    await expectAllow('ban giam doc mo chot', updateDoc(doc(board, 'erp_attendance', lock.id), {
+    }, false));
+    await expectAllow('hanh chinh chot cong', attWrite(who.hr, lock.id, lock, false));
+    await expectDeny('hanh chinh khong sua bang cong da chot', attWrite(who.hr, mine.id, { note: 'sua sau chot' }, true));
+    await expectDeny('khong doi thang de ne chot', attWrite(who.hr, mine.id, { yearMonth: '2026-11' }, true));
+    await expectDeny('hanh chinh khong mo chot', attWrite(who.hr, lock.id, { locked: false }, true));
+    await expectAllow('ban giam doc mo chot', attWrite(who.board, lock.id, {
       locked: false,
       unlockedBy: 'Pham Giam Doc',
       unlockedAt: '2026-12-29T00:00:00.000Z'
-    }));
-    await expectAllow('sau khi mo, hanh chinh sua bang cong', updateDoc(doc(hr, 'erp_attendance', mine.id), { note: 'sua sau mo chot' }));
+    }, true));
+    await expectAllow('sau khi mo, hanh chinh sua bang cong', attWrite(who.hr, mine.id, { note: 'sua sau mo chot' }, true));
     await expectAllow('nhan su doc trang thai chot', getDoc(doc(staff, 'erp_attendance', lock.id)));
+
+    // Trình duyệt không ghi thẳng nữa: mọi lệnh ghi qua hàm writeAttendance.
+    await expectDeny('trinh duyet khong ghi thang don', setDoc(doc(staff, 'erp_attendance', 'lv-direct'), leave('lv-direct', 'staff-mig')));
+    await expectDeny('hanh chinh khong ghi thang bang cong', setDoc(doc(hr, 'erp_attendance', 'sh-direct'), sheet('sh-direct')));
+    const quotaNow = {
+      id: 'qt-MIG-staff-mig-2026', kind: 'QUOTA', entity: 'MIG', personKey: 'staff-mig', ownerUid: 'staff-mig', profileId: 'staff-mig',
+      employeeName: 'Nguyen An Thu', departmentCode: 'PHONG_KINH_DOANH', year: 2026, quota: 12, carryOver: 1, used: 1,
+      updatedBy: 'hr-mig', updatedAt: '2026-12-05T00:00:00.000Z'
+    };
+    await expectDeny('quy phep vua bi nguoi khac sua thi tu choi', attWrite(who.hr, quotaNow.id, quotaNow, false, '2026-11-30T00:00:00.000Z'));
+    await expectDeny('tuong la chua co nhung da co thi tu choi', attWrite(who.hr, quotaNow.id, quotaNow, false, ''));
+    await expectAllow('dung moc thi ghi duoc', attWrite(who.hr, quotaNow.id, quotaNow, false, '2026-12-01T00:00:00.000Z'));
+    {
+      // Một lệnh hỏng thì cả lô bị từ chối, không ghi lệnh nào.
+      const read = async (path: string) => {
+        let data: Record<string, unknown> | null = null;
+        await env.withSecurityRulesDisabled(async (ctx) => {
+          const snap = await getDoc(doc(ctx.firestore(), path));
+          data = snap.exists() ? (snap.data() as Record<string, unknown>) : null;
+        });
+        return data;
+      };
+      const batch = await planAttendanceWrites(who.hr, [
+        { id: 'sh-batch-ok', data: sheet('sh-batch-ok') as Record<string, unknown>, merge: false },
+        { id: 'sh-batch-own', data: { ...sheet('sh-batch-own'), personKey: 'hr-mig', ownerUid: 'hr-mig', profileId: 'hr-mig' }, merge: false }
+      ], read);
+      assert.equal(batch.ok, false, 'lô có lệnh không hợp lệ phải bị từ chối');
+      const dup = await planAttendanceWrites(who.hr, [
+        { id: 'sh-dup', data: sheet('sh-dup') as Record<string, unknown>, merge: false },
+        { id: 'sh-dup', data: sheet('sh-dup') as Record<string, unknown>, merge: false }
+      ], read);
+      assert.equal(dup.ok, false, 'trùng id trong một lô phải bị từ chối');
+    }
 
     const saved = await getDoc(doc(hr, 'erp_attendance', own.id));
     assert.equal(saved.data()?.status, 'DUYET');

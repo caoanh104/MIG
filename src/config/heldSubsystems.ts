@@ -4,7 +4,7 @@
  * (sau khi rút gọn tên) vẫn khoảng 288.800 byte. Khi viết lại quy tắc 24 và 27 cho gọn
  * và phát hành được, xóa mã khỏi danh sách này.
  */
-export const HELD_SUBSYSTEMS: readonly string[] = ['24_CHAM_CONG', '27_HANH_CHINH'];
+export const HELD_SUBSYSTEMS: readonly string[] = ['27_HANH_CHINH'];
 
 export function isHeldSubsystem(code: string): boolean {
   return HELD_SUBSYSTEMS.includes(code);
