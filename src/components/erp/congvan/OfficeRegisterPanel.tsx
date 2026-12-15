@@ -125,15 +125,16 @@ const OfficeRegisterPanel: React.FC<Props> = ({ onShowToast }) => {
   const actor = currentUser?.fullName || 'Nhân sự';
   const today = todayIso();
 
+  const userId = currentUser?.id || '';
   useEffect(() => {
     setEntity(officeEntityOf(currentUser));
-  }, [currentUser]);
+  }, [userId]);
 
   useEffect(() => {
     setError('');
     setTruncated(false);
-    return subscribeOffice(currentUser, uid, pageSize, setRows, setError, setTruncated);
-  }, [currentUser, uid, pageSize]);
+    return subscribeOffice(currentUser, uid, pageSize, entity, setRows, setError, setTruncated);
+  }, [currentUser, uid, pageSize, entity]);
 
   useEffect(() => subscribeLibrary(currentUser, uid, setFiles, () => undefined), [currentUser, uid]);
 

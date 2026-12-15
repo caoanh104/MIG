@@ -63,7 +63,8 @@ assert.equal(isOfficeManager({ ...hcns, accountKind: 'CUSTOMER' }), false);
 assert.equal(isBroadOfficeReader(bgd), true);
 assert.equal(isBroadOfficeReader(hcns), false);
 assert.deepEqual(officeQueries(hcns, 'u1'), [{ equals: [{ field: 'entity', value: 'MIG' }] }]);
-assert.deepEqual(officeQueries(bgd, 'u2'), [{ equals: [] }]);
+assert.deepEqual(officeQueries(bgd, 'u2'), [{ equals: [{ field: 'entity', value: 'MIG' }] }]);
+assert.deepEqual(officeQueries(bgd, 'u2', 'MVN'), [{ equals: [{ field: 'entity', value: 'MVN' }] }]);
 assert.deepEqual(officeQueries(mvn, 'u3'), [
   { equals: [{ field: 'entity', value: 'MVN' }], arrayContains: { field: 'uids', value: 'u3' } },
   { equals: [{ field: 'entity', value: 'MVN' }, { field: 'kind', value: 'SEAL' }] },

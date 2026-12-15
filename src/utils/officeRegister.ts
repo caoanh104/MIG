@@ -235,11 +235,11 @@ export function officeEntityOf(user: OfficeUser | null | undefined): OfficeEntit
   return 'MIG';
 }
 
-export function officeQueries(user: OfficeUser | null | undefined, uid: string): OfficeQuery[] {
+export function officeQueries(user: OfficeUser | null | undefined, uid: string, viewEntity?: OfficeEntity): OfficeQuery[] {
   if (!active(user) || !uid) return [];
   if (isOfficeManager(user)) {
-    if (isBroadOfficeReader(user)) return [{ equals: [] }];
-    return [{ equals: [{ field: 'entity', value: officeEntityOf(user) }] }];
+    const ent = viewEntity || officeEntityOf(user);
+    return [{ equals: [{ field: 'entity', value: ent }] }];
   }
   const ent = officeEntityOf(user);
   const own: OfficeQuery = user.entity === 'ALL'

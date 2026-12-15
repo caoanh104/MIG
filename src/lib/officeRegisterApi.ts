@@ -27,11 +27,12 @@ export function subscribeOffice(
   user: OfficeUser | null | undefined,
   uid: string,
   pageSize: number,
+  viewEntity: OfficeEntity,
   onData: (rows: OfficeDoc[]) => void,
   onError: (message: string) => void,
   onFull?: (full: boolean) => void,
 ): () => void {
-  const plans = officeQueries(user, uid);
+  const plans = officeQueries(user, uid, viewEntity);
   if (!plans.length) {
     onData([]);
     onFull?.(false);
