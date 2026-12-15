@@ -62,8 +62,17 @@ function activeStaff(p: Doc | null): boolean {
   return !!p && Object.keys(p).length > 0 && profileIsActive(p) && ['', 'STAFF'].includes(s(p, 'accountKind'));
 }
 
-/** who() + chỉ mục email (hasLinkedProfile / linkedProfile) như firestore.rules. */
-export async function resolveActor(caller: Caller, read: Reader): Promise<Actor> {
+export interface SubsystemIdentity {
+  /** subsystemCanonicalAdmin() */
+  admin: boolean;
+  /** subsystemActor(): hồ sơ theo uid (email khớp) hoặc theo chỉ mục email; {} nếu không có. */
+  profile: Doc;
+  /** profileId trong chỉ mục email khi hasLinkedProfile() đúng; '' nếu không. */
+  linkedId: string;
+}
+
+/** subsystemCanonicalAdmin() + subsystemActor() + chỉ mục email, như firestore.rules. */
+export async function resolveIdentity(caller: Caller, read: Reader): Promise<SubsystemIdentity> {
   const signedIn = !!caller.uid && caller.claims.passwordResetRequired !== true;
   const verified = signedIn && caller.emailVerified;
   const email = caller.email.toLowerCase();
@@ -77,26 +86,35 @@ export async function resolveActor(caller: Caller, read: Reader): Promise<Actor>
   const admin = tokenAdmin && !!uidProfile && activeStaff(uidProfile) &&
     s(uidProfile, 'role') === 'SUPREME_ADMIN' && s(uidProfile, 'email').toLowerCase() === email;
 
-  let u: Doc = {};
-  if (!admin) {
-    if (uidProfile) {
-      const bound = verified && s(uidProfile, 'email').toLowerCase() === email && !!email;
-      u = bound ? uidProfile : {};
-    } else if (verified && linked) {
-      u = linked;
-    }
+  let profile: Doc = {};
+  if (uidProfile) {
+    const bound = verified && !!email && s(uidProfile, 'email').toLowerCase() === email;
+    profile = bound ? uidProfile : {};
+  } else if (verified && linked) {
+    profile = linked;
   }
-  const ex = admin || s(u, 'role') === 'SUPREME_ADMIN' || s(u, 'departmentCode') === 'BAN_TONG_GIAM_DOC';
+  return { admin, profile, linkedId };
+}
+
+export function isActiveStaff(p: Doc): boolean {
+  return activeStaff(p);
+}
+
+/** who() của khối erp_attendance. */
+export async function resolveActor(caller: Caller, read: Reader): Promise<Actor> {
+  const id = await resolveIdentity(caller, read);
+  const u: Doc = id.admin ? {} : id.profile;
+  const ex = id.admin || s(u, 'role') === 'SUPREME_ADMIN' || s(u, 'departmentCode') === 'BAN_TONG_GIAM_DOC';
   const entRaw = get(u, 'entity', 'MIG');
   return {
-    on: admin || activeStaff(u),
+    on: id.admin || activeStaff(u),
     ex,
     hr: ex || s(u, 'departmentCode') === 'PHONG_HANH_CHINH_NHAN_SU',
     dept: s(u, 'departmentCode'),
     role: s(u, 'role'),
     ent: str(entRaw) ? entRaw : '',
     uid: caller.uid,
-    linkedId,
+    linkedId: id.linkedId,
   };
 }
 
@@ -118,7 +136,7 @@ function hasValidId(id: string, n: Doc): boolean {
   return str(n.id) && n.id === id && n.id.length >= 1 && n.id.length <= 128 && Object.keys(n).length <= 80;
 }
 
-function deepEqual(a: unknown, b: unknown): boolean {
+export function deepEqual(a: unknown, b: unknown): boolean {
   if (a === b) return true;
   if (Array.isArray(a) && Array.isArray(b)) return a.length === b.length && a.every((x, i) => deepEqual(x, b[i]));
   if (isMap(a) && isMap(b)) {

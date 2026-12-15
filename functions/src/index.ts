@@ -573,7 +573,14 @@ export { grantLibraryFile } from './libraryCallables';
 // Chấm công (Mục 24): ghi qua máy chủ vì rules vượt giới hạn 256.000 byte sau biên dịch.
 //   firebase deploy --only functions:mig:writeAttendance --project leafy-summer-428518-c1
 export { writeAttendance } from './attendanceCallables';
+// Họp, phòng, xe, công tác (Mục 27): ghi qua máy chủ, cùng lý do.
+//   firebase deploy --only functions:mig:writeOfficeAdmin --project leafy-summer-428518-c1
+export { writeOfficeAdmin } from './officeAdminCallables';
 // Ảnh và PDF hàng lỗi trên biên bản NCR. Path mig-ncr/{entity}/{ncrId}/{uid}/{fileId}
 // trên bucket mig-enterprise-support. Không triển khai trong PR này:
 //   firebase deploy --only functions:mig:grantNcrFile --project leafy-summer-428518-c1
 export { grantNcrFile } from './ncrFileCallables';
+
+// Mục 26 Công văn & Con dấu: ghi qua máy chủ (rules chỉ còn quyền đọc/xoá).
+//   firebase deploy --only functions:mig:writeOfficeRegister --project leafy-summer-428518-c1
+export { writeOfficeRegister } from './officeRegisterCallables';

@@ -5,7 +5,9 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { initializeTestEnvironment } from '@firebase/rules-unit-testing';
-import { collection, doc, getDoc, getDocs, query, setDoc, updateDoc, where, deleteDoc, writeBatch } from 'firebase/firestore';
+import { collection, doc, getDoc, getDocs, query, setDoc, where, deleteDoc, writeBatch } from 'firebase/firestore';
+import type { Caller } from './functions/src/attendanceWrite';
+import { planRegisterWrites, type RegisterWrite } from './functions/src/officeRegisterWrite';
 
 const rules = readFileSync('firestore.rules', 'utf8');
 const blockAt = rules.indexOf('match /erp_office_registers/');
@@ -67,13 +69,14 @@ async function main() {
     projectId: 'demo-mig-rules',
     firestore: { rules, host: '127.0.0.1', port: 8080 }
   });
-  const expectDeny = async (name: string, promise: Promise<unknown>) => {
+  const expectDeny = async (name: string, promise: Promise<unknown>, code?: string) => {
     try {
       await promise;
       throw new Error(`EXPECTED DENY: ${name}`);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       if (message.startsWith('EXPECTED DENY')) throw error;
+      if (code && !message.startsWith(`${code}:`)) throw new Error(`EXPECTED ${code}: ${name}\n${message}`);
     }
   };
   const expectAllow = async (name: string, promise: Promise<unknown>) => {
@@ -95,6 +98,30 @@ async function main() {
     const guest = env.unauthenticatedContext().firestore();
     const admin = db('adm-mig', 'adm.mig@mig.test', { admin: true, role: 'SUPREME_ADMIN' });
 
+    const caller = (uid: string, email: string, claims: Record<string, unknown> = {}): Caller =>
+      ({ uid, email, emailVerified: true, claims: { email, email_verified: true, ...claims } });
+    const who = {
+      vt: caller('vt-mig', 'vt.mig@mig.test'),
+      sales: caller('kd-mig', 'kd.mig@mig.test'),
+      mvn: caller('kd-mvn', 'kd.mvn@mig.test'),
+      admin: caller('adm-mig', 'adm.mig@mig.test', { admin: true, role: 'SUPREME_ADMIN' }),
+      guest: { uid: '', email: '', emailVerified: false, claims: {} } as Caller
+    };
+    // Ghi erp_office_registers đi qua đúng lõi xét quyền của hàm writeOfficeRegister, rồi ghi bằng quyền máy chủ.
+    const reg = (by: Caller, writes: RegisterWrite[]) =>
+      env.withSecurityRulesDisabled(async (ctx) => {
+        const fs = ctx.firestore();
+        const read = async (path: string) => {
+          const snap = await getDoc(doc(fs, path));
+          return snap.exists() ? (snap.data() as Record<string, unknown>) : null;
+        };
+        const planned = await planRegisterWrites(by, writes, read);
+        if (!planned.ok) throw new Error(`${planned.code}: ${planned.message}`);
+        const batch = writeBatch(fs);
+        for (const w of planned.plan) batch.set(doc(fs, 'erp_office_registers', w.id), w.data, { merge: w.merge });
+        await batch.commit();
+      });
+
     await env.withSecurityRulesDisabled(async (setup) => {
       const root = setup.firestore();
       await setDoc(doc(root, 'erp_users', 'vt-mig'), person('vt-mig', 'vt.mig@mig.test', 'PHONG_HANH_CHINH_NHAN_SU', 'MIG'));
@@ -103,19 +130,33 @@ async function main() {
       await setDoc(doc(root, 'erp_users', 'adm-mig'), person('adm-mig', 'adm.mig@mig.test', 'BAN_TONG_GIAM_DOC', 'MIG', { role: 'SUPREME_ADMIN' }));
     });
 
-    await expectDeny('khách không ghi sổ đến', setDoc(doc(guest, 'erp_office_registers', 'cvin-a'), incoming('cvin-a', 'vt-mig')));
-    await expectDeny('kinh doanh không ghi sổ đến', setDoc(doc(sales, 'erp_office_registers', 'cvin-kd'), incoming('cvin-kd', 'kd-mig')));
-    await expectDeny('văn thư MIG không ghi sổ MVN', setDoc(doc(vt, 'erp_office_registers', 'cvin-mvn'), incoming('cvin-mvn', 'vt-mig', { entity: 'MVN' })));
-    const inBatch = writeBatch(vt);
-    inBatch.set(doc(vt, 'erp_office_registers', 'MIG-2026-IN'), row('MIG-2026-IN', 'vt-mig', { kind: 'COUNTER', book: 'IN', seq: 1, prefix: 'CV-MIG', status: 'OPEN', lastId: 'cvin-a' }));
-    inBatch.set(doc(vt, 'erp_office_registers', 'cvin-a'), incoming('cvin-a', 'vt-mig'));
-    await expectAllow('văn thư vào sổ đến cùng sổ số', inBatch.commit());
-    await expectDeny('văn thư không cấp lại số đến vừa dùng', setDoc(doc(vt, 'erp_office_registers', 'cvin-dup'), incoming('cvin-dup', 'vt-mig')));
-    const share = writeBatch(vt);
-    share.update(doc(vt, 'erp_office_registers', 'MIG-2026-IN'), { seq: 2, lastId: 'cvin-b', updatedAt: stamp, updatedBy: 'Người thử' });
-    share.set(doc(vt, 'erp_office_registers', 'cvin-b'), incoming('cvin-b', 'vt-mig', { seq: 2, regNo: '02/2026' }));
-    share.set(doc(vt, 'erp_office_registers', 'cvin-c'), incoming('cvin-c', 'vt-mig', { seq: 2, regNo: '02/2026' }));
-    await expectDeny('một lần tăng sổ không cấp cho hai công văn', share.commit());
+    await expectDeny('khách không ghi sổ đến', reg(who.guest, [{ id: 'cvin-a', data: incoming('cvin-a', 'vt-mig'), merge: false }]));
+    await expectDeny('kinh doanh không ghi sổ đến', reg(who.sales, [{ id: 'cvin-kd', data: incoming('cvin-kd', 'kd-mig'), merge: false }]));
+    await expectDeny('văn thư MIG không ghi sổ MVN', reg(who.vt, [{ id: 'cvin-mvn', data: incoming('cvin-mvn', 'vt-mig', { entity: 'MVN' }), merge: false }]));
+    await expectDeny('trình duyệt không ghi thẳng vào sổ', setDoc(doc(vt, 'erp_office_registers', 'seal-direct'), row('seal-direct', 'vt-mig', {
+      kind: 'SEAL', status: 'G', sealType: 'CONG_TY', keeperUid: 'vt-mig', keeperName: 'Người thử', summary: 'Dấu thử'
+    })));
+    await expectAllow('văn thư vào sổ đến cùng sổ số', reg(who.vt, [
+      { id: 'MIG-2026-IN', data: row('MIG-2026-IN', 'vt-mig', { kind: 'COUNTER', book: 'IN', seq: 1, prefix: 'CV-MIG', status: 'OPEN', lastId: 'cvin-a' }), merge: false, ifMatch: '' },
+      { id: 'cvin-a', data: incoming('cvin-a', 'vt-mig'), merge: false, ifMatch: '' }
+    ]));
+    await expectDeny('mở lại sổ số đã có thì báo trùng', reg(who.vt, [
+      { id: 'MIG-2026-IN', data: row('MIG-2026-IN', 'vt-mig', { kind: 'COUNTER', book: 'IN', seq: 1, prefix: 'CV-MIG', status: 'OPEN', lastId: 'cvin-z' }), merge: false, ifMatch: '' },
+      { id: 'cvin-z', data: incoming('cvin-z', 'vt-mig'), merge: false, ifMatch: '' }
+    ]), 'aborted');
+    await expectDeny('hồ sơ sai thì sổ số cũng không tăng', reg(who.vt, [
+      { id: 'MIG-2026-IN', data: { seq: 2, lastId: 'cvin-y', updatedAt: stamp, updatedBy: 'Người thử' }, merge: true },
+      { id: 'cvin-y', data: incoming('cvin-y', 'vt-mig', { seq: 2, regNo: '02/2026', receivedOn: '2025-01-01' }), merge: false }
+    ]));
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      assert.equal((await getDoc(doc(ctx.firestore(), 'erp_office_registers', 'MIG-2026-IN'))).get('seq'), 1);
+    });
+    await expectDeny('văn thư không cấp lại số đến vừa dùng', reg(who.vt, [{ id: 'cvin-dup', data: incoming('cvin-dup', 'vt-mig'), merge: false }]));
+    await expectDeny('một lần tăng sổ không cấp cho hai công văn', reg(who.vt, [
+      { id: 'MIG-2026-IN', data: { seq: 2, lastId: 'cvin-b', updatedAt: stamp, updatedBy: 'Người thử' }, merge: true },
+      { id: 'cvin-b', data: incoming('cvin-b', 'vt-mig', { seq: 2, regNo: '02/2026' }), merge: false },
+      { id: 'cvin-c', data: incoming('cvin-c', 'vt-mig', { seq: 2, regNo: '02/2026' }), merge: false }
+    ]));
     await expectDeny('kinh doanh không đọc sổ đến của văn thư', getDoc(doc(sales, 'erp_office_registers', 'cvin-a')));
     await expectAllow('văn thư đọc sổ đến vừa ghi', getDoc(doc(vt, 'erp_office_registers', 'cvin-a')));
 
@@ -127,7 +168,7 @@ async function main() {
     const seal = row('seal-a', 'vt-mig', {
       kind: 'SEAL', status: 'G', sealType: 'CONG_TY', keeperUid: 'vt-mig', keeperName: 'Người thử', summary: 'Dấu thử'
     });
-    await expectAllow('văn thư thêm dấu', setDoc(doc(vt, 'erp_office_registers', 'seal-a'), seal));
+    await expectAllow('văn thư thêm dấu', reg(who.vt, [{ id: 'seal-a', data: seal, merge: false }]));
     await expectAllow('nhân sự khác cùng pháp nhân xem danh mục dấu', getDoc(doc(sales, 'erp_office_registers', 'seal-a')));
     const reqSelf = row('sreq-self', 'kd-mig', {
       kind: 'REQ', status: 'C', mode: 'DONG', sealId: 'seal-a', sealName: 'Dấu thử', pages: 1, copies: 1,
@@ -137,27 +178,27 @@ async function main() {
       kind: 'REQ', status: 'C', mode: 'DONG', sealId: 'seal-a', sealName: 'Dấu thử', pages: 1, copies: 1,
       reason: 'Nhờ văn thư', approvalId: '', keeperUid: 'vt-mig', keeperName: 'Văn thư', uids: ['kd-mig', 'vt-mig']
     });
-    await expectDeny('người đề nghị không tự nhận là người giữ dấu', setDoc(doc(sales, 'erp_office_registers', 'sreq-self'), reqSelf));
-    await expectAllow('đề nghị gắn đúng người giữ trong danh mục', setDoc(doc(sales, 'erp_office_registers', 'sreq-ok'), reqKeep));
+    await expectDeny('người đề nghị không tự nhận là người giữ dấu', reg(who.sales, [{ id: 'sreq-self', data: reqSelf, merge: false }]));
+    await expectAllow('đề nghị gắn đúng người giữ trong danh mục', reg(who.sales, [{ id: 'sreq-ok', data: reqKeep, merge: false }]));
     const fakeSeal = row('cvout-fake', 'kd-mig', {
       kind: 'OUT', status: 'N', seq: 0, regNo: '', symbol: '', approvalId: '', docDate: '2026-03-02',
       signerName: 'Người ký thử', signerUid: '', recipient: 'Sở thử', keeperUid: 'kd-mig'
     });
-    await expectAllow('nháp đi có người giữ giả', setDoc(doc(sales, 'erp_office_registers', 'cvout-fake'), fakeSeal));
-    await expectDeny('không lấy nháp đi làm con dấu', setDoc(doc(sales, 'erp_office_registers', 'sreq-fake'), {
+    await expectAllow('nháp đi có người giữ giả', reg(who.sales, [{ id: 'cvout-fake', data: fakeSeal, merge: false }]));
+    await expectDeny('không lấy nháp đi làm con dấu', reg(who.sales, [{ id: 'sreq-fake', data: {
       ...reqSelf, id: 'sreq-fake', sealId: 'cvout-fake', keeperUid: 'kd-mig', uids: ['kd-mig']
-    }));
+    }, merge: false }]));
     await expectDeny('nhân sự MVN không xem dấu MIG', getDoc(doc(mvn, 'erp_office_registers', 'seal-a')));
     await expectAllow(
       'nhân sự liệt kê dấu cùng pháp nhân',
       getDocs(query(collection(sales, 'erp_office_registers'), where('entity', '==', 'MIG'), where('kind', '==', 'SEAL')))
     );
     await expectDeny('khách không dò sổ số', getDoc(doc(guest, 'erp_office_registers', 'MIG-2099-IN')));
-    await expectDeny('kinh doanh không mở sổ số đến', setDoc(doc(sales, 'erp_office_registers', 'MIG-2026-IN'), row('MIG-2026-IN', 'kd-mig', { kind: 'COUNTER', book: 'IN', seq: 1, prefix: 'CV-MIG', status: 'OPEN' })));
-    await expectDeny('kinh doanh không mở sổ số đi', setDoc(doc(sales, 'erp_office_registers', 'MIG-2026-OUT'), row('MIG-2026-OUT', 'kd-mig', { kind: 'COUNTER', book: 'OUT', seq: 1, prefix: 'CV-MIG', status: 'OPEN' })));
-    await expectAllow('kinh doanh ghi công văn đi nháp chưa có số', setDoc(doc(sales, 'erp_office_registers', 'cvout-a'), out));
-    await expectDeny('kinh doanh không chiếm mã sổ số', setDoc(doc(sales, 'erp_office_registers', 'MIG-2026-OUT'), { ...out, id: 'MIG-2026-OUT' }));
-    await expectDeny('kinh doanh MVN không ghi công văn đi MIG', setDoc(doc(mvn, 'erp_office_registers', 'cvout-mvn'), { ...out, id: 'cvout-mvn' }));
+    await expectDeny('kinh doanh không mở sổ số đến', reg(who.sales, [{ id: 'MIG-2026-IN', data: row('MIG-2026-IN', 'kd-mig', { kind: 'COUNTER', book: 'IN', seq: 1, prefix: 'CV-MIG', status: 'OPEN' }), merge: false }]));
+    await expectDeny('kinh doanh không mở sổ số đi', reg(who.sales, [{ id: 'MIG-2026-OUT', data: row('MIG-2026-OUT', 'kd-mig', { kind: 'COUNTER', book: 'OUT', seq: 1, prefix: 'CV-MIG', status: 'OPEN' }), merge: false }]));
+    await expectAllow('kinh doanh ghi công văn đi nháp chưa có số', reg(who.sales, [{ id: 'cvout-a', data: out, merge: false }]));
+    await expectDeny('kinh doanh không chiếm mã sổ số', reg(who.sales, [{ id: 'MIG-2026-OUT', data: { ...out, id: 'MIG-2026-OUT' }, merge: false }]));
+    await expectDeny('kinh doanh MVN không ghi công văn đi MIG', reg(who.mvn, [{ id: 'cvout-mvn', data: { ...out, id: 'cvout-mvn' }, merge: false }]));
     await expectAllow('kinh doanh đọc công văn đi của mình', getDoc(doc(sales, 'erp_office_registers', 'cvout-a')));
     await expectAllow('văn thư đọc công văn đi cùng pháp nhân', getDoc(doc(vt, 'erp_office_registers', 'cvout-a')));
     await expectDeny(
@@ -173,11 +214,11 @@ async function main() {
       getDocs(query(collection(vt, 'erp_office_registers'), where('entity', '==', 'MIG')))
     );
 
-    await expectAllow('người lập gửi duyệt', updateDoc(doc(sales, 'erp_office_registers', 'cvout-a'), {
+    await expectAllow('người lập gửi duyệt', reg(who.sales, [{ id: 'cvout-a', data: {
       status: 'C', approvalId: 'apr-cv-out', updatedAt: stamp, updatedBy: 'Người thử'
-    }));
-    await expectDeny('văn thư không phát hành khi chưa duyệt', updateDoc(doc(vt, 'erp_office_registers', 'cvout-a'), { status: 'H', updatedAt: stamp, updatedBy: 'Người thử' }));
-    await expectDeny('văn thư không tự ghi đã duyệt khi chưa có phiếu', updateDoc(doc(vt, 'erp_office_registers', 'cvout-a'), { status: 'A', updatedAt: stamp, updatedBy: 'Người thử' }));
+    }, merge: true }]));
+    await expectDeny('văn thư không phát hành khi chưa duyệt', reg(who.vt, [{ id: 'cvout-a', data: { status: 'H', updatedAt: stamp, updatedBy: 'Người thử' }, merge: true }]));
+    await expectDeny('văn thư không tự ghi đã duyệt khi chưa có phiếu', reg(who.vt, [{ id: 'cvout-a', data: { status: 'A', updatedAt: stamp, updatedBy: 'Người thử' }, merge: true }]));
 
     await env.withSecurityRulesDisabled(async (setup) => {
       const ticket = {
@@ -195,23 +236,29 @@ async function main() {
         uids: ['vt-mig', 'kd-mig']
       }));
     });
-    await expectDeny('phiếu sai loại không duyệt được', updateDoc(doc(vt, 'erp_office_registers', 'cvout-a'), { status: 'A', approvalId: 'apr-bad-kind', updatedAt: stamp, updatedBy: 'Người thử' }));
-    await expectDeny('phiếu khác pháp nhân không duyệt được', updateDoc(doc(vt, 'erp_office_registers', 'cvout-a'), { status: 'A', approvalId: 'apr-bad-entity', updatedAt: stamp, updatedBy: 'Người thử' }));
-    await expectDeny('người duyệt khác pháp nhân không được ghi đã duyệt', updateDoc(doc(vt, 'erp_office_registers', 'cvout-a'), { status: 'A', approvalId: 'apr-bad-scope', updatedAt: stamp, updatedBy: 'Người thử' }));
-    await expectDeny('người lập không tự duyệt phiếu của mình', updateDoc(doc(vt, 'erp_office_registers', 'cvout-a'), { status: 'A', approvalId: 'apr-bad-self', updatedAt: stamp, updatedBy: 'Người thử' }));
-    await expectDeny('phiếu chưa duyệt không chuyển trạng thái', updateDoc(doc(vt, 'erp_office_registers', 'cvout-a'), { status: 'A', approvalId: 'apr-bad-status', updatedAt: stamp, updatedBy: 'Người thử' }));
-    await expectDeny('đang chờ duyệt thì không sửa trích yếu', updateDoc(doc(vt, 'erp_office_registers', 'cvout-a'), { summary: 'Sửa khi đang chờ', updatedAt: stamp, updatedBy: 'Người thử' }));
-    await expectAllow('văn thư ghi đã duyệt khi phiếu đã duyệt', updateDoc(doc(vt, 'erp_office_registers', 'cvout-a'), { status: 'A', updatedAt: stamp, updatedBy: 'Người thử' }));
-    await expectDeny('văn thư không mở lại hồ sơ đã duyệt để sửa', updateDoc(doc(vt, 'erp_office_registers', 'cvout-a'), { status: 'C', summary: 'Đổi trích yếu sau duyệt', updatedAt: stamp, updatedBy: 'Người thử' }));
-    await expectDeny('người lập không tự phát hành', updateDoc(doc(sales, 'erp_office_registers', 'cvout-a'), { status: 'H', updatedAt: stamp, updatedBy: 'Người thử' }));
-    const issue = writeBatch(vt);
-    issue.set(doc(vt, 'erp_office_registers', 'MIG-2026-OUT'), row('MIG-2026-OUT', 'vt-mig', { kind: 'COUNTER', book: 'OUT', seq: 1, prefix: 'CV-MIG', status: 'OPEN', lastId: 'cvout-a' }));
-    issue.update(doc(vt, 'erp_office_registers', 'cvout-a'), { status: 'H', seq: 1, regNo: '01/2026', symbol: '01/2026/CV-MIG', updatedAt: stamp, updatedBy: 'Người thử' });
-    await expectAllow('văn thư phát hành và cấp số trong cùng giao dịch', issue.commit());
-    await expectDeny('kinh doanh không tăng sổ số đi', updateDoc(doc(sales, 'erp_office_registers', 'MIG-2026-OUT'), { seq: 2, updatedAt: stamp, updatedBy: 'Người thử' }));
+    await expectDeny('phiếu sai loại không duyệt được', reg(who.vt, [{ id: 'cvout-a', data: { status: 'A', approvalId: 'apr-bad-kind', updatedAt: stamp, updatedBy: 'Người thử' }, merge: true }]));
+    await expectDeny('phiếu khác pháp nhân không duyệt được', reg(who.vt, [{ id: 'cvout-a', data: { status: 'A', approvalId: 'apr-bad-entity', updatedAt: stamp, updatedBy: 'Người thử' }, merge: true }]));
+    await expectDeny('người duyệt khác pháp nhân không được ghi đã duyệt', reg(who.vt, [{ id: 'cvout-a', data: { status: 'A', approvalId: 'apr-bad-scope', updatedAt: stamp, updatedBy: 'Người thử' }, merge: true }]));
+    await expectDeny('người lập không tự duyệt phiếu của mình', reg(who.vt, [{ id: 'cvout-a', data: { status: 'A', approvalId: 'apr-bad-self', updatedAt: stamp, updatedBy: 'Người thử' }, merge: true }]));
+    await expectDeny('phiếu chưa duyệt không chuyển trạng thái', reg(who.vt, [{ id: 'cvout-a', data: { status: 'A', approvalId: 'apr-bad-status', updatedAt: stamp, updatedBy: 'Người thử' }, merge: true }]));
+    await expectDeny('đang chờ duyệt thì không sửa trích yếu', reg(who.vt, [{ id: 'cvout-a', data: { summary: 'Sửa khi đang chờ', updatedAt: stamp, updatedBy: 'Người thử' }, merge: true }]));
+    await expectAllow('văn thư ghi đã duyệt khi phiếu đã duyệt', reg(who.vt, [{ id: 'cvout-a', data: { status: 'A', updatedAt: stamp, updatedBy: 'Người thử' }, merge: true }]));
+    await expectDeny('văn thư không mở lại hồ sơ đã duyệt để sửa', reg(who.vt, [{ id: 'cvout-a', data: { status: 'C', summary: 'Đổi trích yếu sau duyệt', updatedAt: stamp, updatedBy: 'Người thử' }, merge: true }]));
+    await expectDeny('người lập không tự phát hành', reg(who.sales, [{ id: 'cvout-a', data: { status: 'H', updatedAt: stamp, updatedBy: 'Người thử' }, merge: true }]));
+    await expectAllow('văn thư phát hành và cấp số trong cùng giao dịch', reg(who.vt, [
+      { id: 'MIG-2026-OUT', data: row('MIG-2026-OUT', 'vt-mig', { kind: 'COUNTER', book: 'OUT', seq: 1, prefix: 'CV-MIG', status: 'OPEN', lastId: 'cvout-a' }), merge: false },
+      { id: 'cvout-a', data: { status: 'H', seq: 1, regNo: '01/2026', symbol: '01/2026/CV-MIG', updatedAt: stamp, updatedBy: 'Người thử' }, merge: true }
+    ]));
+    await expectDeny('đặt ký hiệu khi người khác vừa sửa sổ thì báo trùng', reg(who.vt, [
+      { id: 'MIG-2026-OUT', data: { prefix: 'CV-MOI', updatedAt: stamp, updatedBy: 'Người thử' }, merge: true, ifMatch: '2000-01-01T00:00:00.000Z' }
+    ]), 'aborted');
+    await expectAllow('văn thư đổi ký hiệu sổ đi', reg(who.vt, [
+      { id: 'MIG-2026-OUT', data: { prefix: 'CV-MOI', updatedAt: stamp, updatedBy: 'Người thử' }, merge: true, ifMatch: stamp }
+    ]));
+    await expectDeny('kinh doanh không tăng sổ số đi', reg(who.sales, [{ id: 'MIG-2026-OUT', data: { seq: 2, updatedAt: stamp, updatedBy: 'Người thử' }, merge: true }]));
     await expectAllow('người được giao đọc công văn đến', getDoc(doc(sales, 'erp_office_registers', 'cvin-xl')));
-    await expectAllow('người được giao nhận xử lý', updateDoc(doc(sales, 'erp_office_registers', 'cvin-xl'), { status: 'P', updatedAt: stamp, updatedBy: 'Người thử' }));
-    await expectDeny('người được giao không tự lưu hồ sơ', updateDoc(doc(sales, 'erp_office_registers', 'cvin-xl'), { status: 'L', updatedAt: stamp, updatedBy: 'Người thử' }));
+    await expectAllow('người được giao nhận xử lý', reg(who.sales, [{ id: 'cvin-xl', data: { status: 'P', updatedAt: stamp, updatedBy: 'Người thử' }, merge: true }]));
+    await expectDeny('người được giao không tự lưu hồ sơ', reg(who.sales, [{ id: 'cvin-xl', data: { status: 'L', updatedAt: stamp, updatedBy: 'Người thử' }, merge: true }]));
     await expectDeny('kinh doanh không xóa sổ', deleteDoc(doc(sales, 'erp_office_registers', 'cvout-a')));
     await expectAllow('quản trị xóa được', deleteDoc(doc(admin, 'erp_office_registers', 'cvin-a')));
     console.log(`officeRegister.rules.test.ts ok (khối rules ${blockBytes} byte)`);
