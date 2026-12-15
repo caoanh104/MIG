@@ -3,7 +3,7 @@ import { Bell, Download, Plus, Printer, Search, Stamp } from 'lucide-react';
 import { useERP } from '../../../context/ERPContext';
 import { auth } from '../../../lib/firebase';
 import { openLibraryFile, subscribeLibrary } from '../../../lib/libraryApi';
-import { issueOutgoing, registerIncoming, saveOfficeDoc, saveSymbolPrefix, subscribeOffice } from '../../../lib/officeRegisterApi';
+import { issueOutgoing, registerIncoming, saveOfficeDoc, saveSymbolPrefix, subscribeOffice, subscribeReminders } from '../../../lib/officeRegisterApi';
 import { escapeHtmlStrict } from '../../../config/company';
 import { printHtmlDocument } from '../../../utils/printUtils';
 import { downloadXlsx, xlsxFailureMessage } from '../../../utils/xlsxExport';
@@ -115,6 +115,9 @@ const OfficeRegisterPanel: React.FC<Props> = ({ onShowToast }) => {
   const [files, setFiles] = useState<LibraryFile[]>([]);
   const [error, setError] = useState('');
   const [truncated, setTruncated] = useState(false);
+  const [dueCapped, setDueCapped] = useState(false);
+  const [dueIncoming, setDueIncoming] = useState<IncomingDoc[]>([]);
+  const [duePapers, setDuePapers] = useState<LegalPaper[]>([]);
   const [pageSize, setPageSize] = useState(40);
   const [search, setSearch] = useState('');
   const [busy, setBusy] = useState(false);
@@ -133,6 +136,11 @@ const OfficeRegisterPanel: React.FC<Props> = ({ onShowToast }) => {
   }, [currentUser, uid, pageSize]);
 
   useEffect(() => subscribeLibrary(currentUser, uid, setFiles, () => undefined), [currentUser, uid]);
+
+  useEffect(() => {
+    setDueCapped(false);
+    return subscribeReminders(currentUser, uid, setDueIncoming, setDuePapers, () => undefined, setDueCapped);
+  }, [currentUser, uid]);
 
   useEffect(() => {
     if (!uid) return;
@@ -155,8 +163,8 @@ const OfficeRegisterPanel: React.FC<Props> = ({ onShowToast }) => {
   const seals = mine.filter((row): row is SealRecord => row.kind === 'SEAL');
   const requests = mine.filter((row): row is SealRequest => row.kind === 'REQ');
   const papers = mine.filter((row): row is LegalPaper => row.kind === 'LEGAL');
-  const late = overdueIncoming(incoming, today);
-  const soonPapers = legalReminders(papers, today);
+  const late = overdueIncoming(dueIncoming.filter((row) => broad || row.entity === entity), today);
+  const soonPapers = legalReminders(duePapers.filter((row) => broad || row.entity === entity), today);
   const outCounters = mine.filter((row): row is OfficeCounter => row.kind === 'COUNTER' && row.book === 'OUT' && row.entity === entity);
   const people = useMemo(() => (userAccounts || [])
     .filter((u) => u.status === 'ACTIVE' && u.accountKind !== 'CUSTOMER' && (u.entity === entity || u.entity === 'ALL' || !u.entity))
@@ -229,7 +237,7 @@ const OfficeRegisterPanel: React.FC<Props> = ({ onShowToast }) => {
         sourceId: row.id,
         moduleCode: '26_CONG_VAN',
       });
-      await upsertApproval({ ...approval, createdByUid: uid, kind: row.kind as typeof approval.kind });
+      await upsertApproval({ ...approval, createdByUid: row.createdByUid, kind: row.kind as typeof approval.kind });
       await saveOfficeDoc({ ...row, status: 'C', approvalId: approval.id, updatedAt: new Date().toISOString(), updatedBy: actor });
       await audit(row.id, row.summary, `Gửi duyệt ${title}`);
       onShowToast('Đã gửi phiếu duyệt. Ban Giám đốc xử lý ở phân hệ Công việc & Phê duyệt.', 'success');
@@ -299,6 +307,7 @@ const OfficeRegisterPanel: React.FC<Props> = ({ onShowToast }) => {
         <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-900">
           <p className="flex items-center gap-1 font-bold"><Bell className="h-3.5 w-3.5" /> Quá hạn xử lý ({late.length})</p>
           <ul className="mt-1 space-y-1">{late.map((row) => <li key={row.id}>{row.regNo} — {row.summary} — hạn {row.dueOn} — {row.assigneeName || 'chưa giao'}</li>)}</ul>
+          {dueCapped && <p className="mt-1">Đã đủ 200 dòng nhắc. Hồ sơ cũ hơn có thể chưa hiện.</p>}
         </div>
       )}
       {tab === 'LEGAL' && soonPapers.length > 0 && (
@@ -309,7 +318,7 @@ const OfficeRegisterPanel: React.FC<Props> = ({ onShowToast }) => {
       )}
 
       {creating && tab === 'IN' && (manager ? (
-        <IncomingForm busy={busy} people={people} library={library} entity={entity} onCancel={() => setCreating(false)} onSubmit={async (form) => {
+        <IncomingForm key={entity} busy={busy} people={people} library={library} entity={entity} onCancel={() => setCreating(false)} onSubmit={async (form) => {
           const issue = incomingIssue({ ...form, seq: 1 });
           if (issue) { onShowToast(issue, 'error'); return; }
           setBusy(true);
@@ -325,14 +334,14 @@ const OfficeRegisterPanel: React.FC<Props> = ({ onShowToast }) => {
       ) : <p className="text-xs text-slate-500">Chỉ Hành chính - Nhân sự và Ban Giám đốc ghi sổ công văn đến.</p>)}
 
       {creating && tab === 'OUT' && (
-        <OutgoingForm busy={busy} people={people} library={library} entity={entity} manager={manager}
+        <OutgoingForm key={entity} busy={busy} people={people} library={library} entity={entity} manager={manager}
           counters={outCounters}
-          onPrefix={manager ? async (year, prefix, existing) => {
+          onPrefix={manager ? async (year, prefix) => {
             const issue = prefixIssue(prefix);
             if (issue) { onShowToast(issue, 'error'); return; }
             setBusy(true);
             try {
-              await saveSymbolPrefix({ entity, year, prefix, actorUid: uid, actorName: actor, now: new Date().toISOString(), existing });
+              await saveSymbolPrefix({ entity, year, prefix, actorUid: uid, actorName: actor, now: new Date().toISOString() });
               onShowToast(`Đã đặt ký hiệu ${prefix.toUpperCase()} cho năm ${year}. Số đã cấp không đổi.`, 'success');
             } catch (e) {
               onShowToast(officeError(e, 'Không đổi được ký hiệu.'), 'error');
@@ -603,7 +612,7 @@ function IncomingForm({ busy, people, library, entity, onCancel, onSubmit }: {
 function OutgoingForm({ busy, people, library, entity, manager, counters, onPrefix, onCancel, onSubmit }: {
   busy: boolean; people: Person[]; library: LibraryFile[]; entity: OfficeEntity; manager: boolean;
   counters: OfficeCounter[];
-  onPrefix?: (year: string, prefix: string, existing?: OfficeCounter) => Promise<void>; onCancel: () => void;
+  onPrefix?: (year: string, prefix: string) => Promise<void>; onCancel: () => void;
   onSubmit: (form: Parameters<typeof buildOutgoing>[0]) => Promise<void>;
 }) {
   const [docDate, setDocDate] = useState(todayIso());
@@ -628,7 +637,7 @@ function OutgoingForm({ busy, people, library, entity, manager, counters, onPref
       <Field label={`Ký hiệu năm ${year || '…'} (ví dụ CV-MIG)`}>
         <div className="flex gap-2">
           <input className={inputCls} value={mark} onChange={(e) => setMark(e.target.value.toUpperCase())} disabled={!manager} />
-          {onPrefix && year && <button type="button" className={ghost} disabled={busy} onClick={() => void onPrefix(year, mark, counter)}>Lưu ký hiệu</button>}
+          {onPrefix && year && <button type="button" className={ghost} disabled={busy} onClick={() => void onPrefix(year, mark)}>Lưu ký hiệu</button>}
         </div>
       </Field>
       <PersonPick label="Người ký" people={people} value={signerUid} onChange={(id, name) => { setSignerUid(id); setSignerName(name); }} />
@@ -636,7 +645,7 @@ function OutgoingForm({ busy, people, library, entity, manager, counters, onPref
       <Field label="Trích yếu"><input className={inputCls} value={summary} onChange={(e) => setSummary(e.target.value)} required /></Field>
       <FilePick library={library} value={libraryFileId} onChange={(id, title) => { setLibraryFileId(id); setLibraryTitle(title); }} />
       <Field label="Ghi chú"><input className={inputCls} value={note} onChange={(e) => setNote(e.target.value)} /></Field>
-      <p className="text-[11px] text-slate-500 md:col-span-2">Nháp chưa có số. Khi phát hành, số đi sẽ là 01/{year || '…'}/{mark || defaultPrefix(entity)} (hoặc số kế tiếp). Năm lấy từ ngày văn bản.</p>
+      <p className="text-[11px] text-slate-500 md:col-span-2">Nháp chưa có số. Phát hành dùng ký hiệu đã lưu {prefix}. {mark.trim().toUpperCase() !== prefix ? 'Ô ký hiệu khác với ký hiệu đã lưu. Bấm Lưu ký hiệu trước, nếu không số đi sẽ không dùng ô này.' : 'Năm lấy từ ngày văn bản.'}</p>
       <div className="flex gap-2 md:col-span-2"><button className={btn} disabled={busy} type="submit">Lưu nháp sổ đi</button><button className={ghost} type="button" onClick={onCancel}>Đóng</button></div>
     </form>
   );

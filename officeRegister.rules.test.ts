@@ -104,6 +104,7 @@ async function main() {
     inBatch.set(doc(vt, 'erp_office_registers', 'MIG-2026-IN'), row('MIG-2026-IN', 'vt-mig', { kind: 'COUNTER', book: 'IN', seq: 1, prefix: 'CV-MIG', status: 'OPEN' }));
     inBatch.set(doc(vt, 'erp_office_registers', 'cvin-a'), incoming('cvin-a', 'vt-mig'));
     await expectAllow('văn thư vào sổ đến cùng sổ số', inBatch.commit());
+    await expectDeny('văn thư không cấp lại số đến vừa dùng', setDoc(doc(vt, 'erp_office_registers', 'cvin-dup'), incoming('cvin-dup', 'vt-mig')));
     await expectDeny('kinh doanh không đọc sổ đến của văn thư', getDoc(doc(sales, 'erp_office_registers', 'cvin-a')));
     await expectAllow('văn thư đọc sổ đến vừa ghi', getDoc(doc(vt, 'erp_office_registers', 'cvin-a')));
 
@@ -169,6 +170,7 @@ async function main() {
       }));
     });
     await expectAllow('văn thư ghi đã duyệt khi phiếu đã duyệt', updateDoc(doc(vt, 'erp_office_registers', 'cvout-a'), { status: 'A', updatedAt: stamp, updatedBy: 'Người thử' }));
+    await expectDeny('văn thư không mở lại hồ sơ đã duyệt để sửa', updateDoc(doc(vt, 'erp_office_registers', 'cvout-a'), { status: 'C', summary: 'Đổi trích yếu sau duyệt', updatedAt: stamp, updatedBy: 'Người thử' }));
     await expectDeny('người lập không tự phát hành', updateDoc(doc(sales, 'erp_office_registers', 'cvout-a'), { status: 'H', updatedAt: stamp, updatedBy: 'Người thử' }));
     const issue = writeBatch(vt);
     issue.set(doc(vt, 'erp_office_registers', 'MIG-2026-OUT'), row('MIG-2026-OUT', 'vt-mig', { kind: 'COUNTER', book: 'OUT', seq: 1, prefix: 'CV-MIG', status: 'OPEN' }));

@@ -151,6 +151,60 @@
       ]
     },
     {
+      "collectionGroup": "erp_office_registers",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "kind", "order": "ASCENDING" },
+        { "fieldPath": "dueOn", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "erp_office_registers",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "entity", "order": "ASCENDING" },
+        { "fieldPath": "kind", "order": "ASCENDING" },
+        { "fieldPath": "dueOn", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "erp_office_registers",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "kind", "order": "ASCENDING" },
+        { "fieldPath": "expiresOn", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "erp_office_registers",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "entity", "order": "ASCENDING" },
+        { "fieldPath": "kind", "order": "ASCENDING" },
+        { "fieldPath": "expiresOn", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "erp_office_registers",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "entity", "order": "ASCENDING" },
+        { "fieldPath": "kind", "order": "ASCENDING" },
+        { "fieldPath": "uids", "arrayConfig": "CONTAINS" },
+        { "fieldPath": "dueOn", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "erp_office_registers",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "entity", "order": "ASCENDING" },
+        { "fieldPath": "kind", "order": "ASCENDING" },
+        { "fieldPath": "uids", "arrayConfig": "CONTAINS" },
+        { "fieldPath": "expiresOn", "order": "ASCENDING" }
+      ]
+    },
+    {
       "collectionGroup": "chat_rooms",
       "queryScope": "COLLECTION",
       "fields": [

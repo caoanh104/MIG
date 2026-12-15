@@ -1,5 +1,5 @@
 // Sổ công văn, con dấu và giấy tờ pháp lý. Quyền thật ở firestore.rules.
-import { collection, doc, limit, onSnapshot, orderBy, query, runTransaction, setDoc, updateDoc, where, type Transaction } from 'firebase/firestore';
+import { collection, doc, getDoc, limit, onSnapshot, orderBy, query, runTransaction, setDoc, updateDoc, where, type Transaction } from 'firebase/firestore';
 import { db } from './firebase';
 import {
   OFFICE_COLLECTION,
@@ -10,6 +10,7 @@ import {
   nextCounterSeq,
   type IncomingDoc,
   type IncomingInput,
+  type LegalPaper,
   type OfficeBook,
   type OfficeCounter,
   type OfficeDoc,
@@ -18,6 +19,9 @@ import {
   type OfficeUser,
   type OutgoingDoc,
   buildIncoming,
+  isBroadOfficeReader,
+  isOfficeManager,
+  officeEntityOf,
   officeQueries,
 } from '../utils/officeRegister';
 
@@ -149,20 +153,61 @@ export async function saveSymbolPrefix(args: {
   actorUid: string;
   actorName: string;
   now: string;
-  existing?: OfficeCounter;
 }): Promise<void> {
-  const prefix = args.prefix.toUpperCase();
+  const prefix = args.prefix.trim().toUpperCase();
   const actorName = args.actorName.slice(0, 120);
-  if (args.existing) {
-    await updateDoc(doc(db, OFFICE_COLLECTION, args.existing.id), {
-      prefix,
-      updatedAt: args.now,
-      updatedBy: actorName,
-    });
+  const id = counterDocId(args.entity, args.year, 'OUT');
+  const ref = doc(db, OFFICE_COLLECTION, id);
+  const snap = await getDoc(ref);
+  if (snap.exists()) {
+    await updateDoc(ref, { prefix, updatedAt: args.now, updatedBy: actorName });
     return;
   }
   const created = blankCounter(args.entity, args.year, 'OUT', { uid: args.actorUid, name: args.actorName }, args.now, prefix);
   created.seq = 0;
   created.prefix = prefix;
-  await setDoc(doc(db, OFFICE_COLLECTION, created.id), created);
+  await setDoc(ref, created);
+}
+
+const DUE_LIMIT = 200;
+
+/** Nhắc hạn không đi theo trang "mới nhất", để hồ sơ cũ quá hạn vẫn hiện. */
+export function subscribeReminders(
+  user: OfficeUser | null | undefined,
+  uid: string,
+  onIncoming: (rows: IncomingDoc[]) => void,
+  onPapers: (rows: LegalPaper[]) => void,
+  onError: (message: string) => void,
+  onCapped?: (capped: boolean) => void,
+): () => void {
+  if (!uid || !user) {
+    onIncoming([]);
+    onPapers([]);
+    onCapped?.(false);
+    return () => undefined;
+  }
+  const broad = isBroadOfficeReader(user);
+  const manager = isOfficeManager(user);
+  const entity = officeEntityOf(user);
+  const listenDue = (kind: 'IN' | 'LEGAL', field: 'dueOn' | 'expiresOn', onRows: (rows: Array<IncomingDoc | LegalPaper>) => void, mark: (capped: boolean) => void) => onSnapshot(
+    query(
+      collection(db, OFFICE_COLLECTION),
+      where('kind', '==', kind),
+      ...(broad ? [] : [where('entity', '==', entity)]),
+      ...(manager || broad ? [] : [where('uids', 'array-contains', uid)]),
+      orderBy(field, 'asc'),
+      limit(DUE_LIMIT),
+    ),
+    (snap) => {
+      mark(snap.size >= DUE_LIMIT);
+      onRows(snap.docs.map((item) => item.data() as IncomingDoc | LegalPaper));
+    },
+    () => onError('Không tải được danh sách nhắc hạn.'),
+  );
+  let inCap = false;
+  let paperCap = false;
+  const report = () => onCapped?.(inCap || paperCap);
+  const stopIn = listenDue('IN', 'dueOn', (rows) => onIncoming(rows as IncomingDoc[]), (capped) => { inCap = capped; report(); });
+  const stopPapers = listenDue('LEGAL', 'expiresOn', (rows) => onPapers(rows as LegalPaper[]), (capped) => { paperCap = capped; report(); });
+  return () => { stopIn(); stopPapers(); };
 }
