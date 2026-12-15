@@ -81,7 +81,7 @@ export function DecisionTab({ rows, entity, uid, manager, canPay, people, employ
       await onSave(decision, type === 'TANG_LUONG' ? 'Lập quyết định tăng lương, không ghi mức lương vào nhật ký' : `Lập quyết định ${code}`);
       if (pay != null) {
         await onSave(makeHrDoc({
-          id: payDocId(decision.id), kind: 'PAY', entity, status: 'Y', dept: chosen.departmentCode, by: uid, body: { amount: pay }
+          id: payDocId(decision.id), kind: 'PAY', entity, status: 'D', dept: chosen.departmentCode, by: uid, body: { amount: pay, subject: chosen.id }
         }), 'Ghi mức lương kèm quyết định');
       }
       setNote(''); setAmount('');
@@ -151,7 +151,8 @@ export function DecisionTab({ rows, entity, uid, manager, canPay, people, employ
             </thead>
             <tbody>
               {shown.map((row) => {
-                const pay = canPay ? payAmount(rows, row.id) : null;
+                const ownIssued = row.owner === uid && row.status === 'I';
+                const pay = canPay || ownIssued ? payAmount(rows, row.id) : null;
                 return (
                   <tr key={row.id} className="border-t border-slate-100">
                     <td className="p-2 font-mono">{String(row.body.code || '')}</td>

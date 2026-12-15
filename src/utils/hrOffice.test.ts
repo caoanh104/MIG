@@ -39,7 +39,9 @@ assert.equal(isHrManager(hc), true);
 assert.equal(isHrManager(board), true);
 assert.equal(isHrManager(locked), false);
 assert.equal(canSeePay(kd), false);
+assert.equal(canSeePay(head), false);
 assert.equal(canSeePay(hc), true);
+assert.equal(canSeePay({ ...kd, departmentCode: 'PHONG_TAI_CHINH_KE_TOAN' }), true);
 
 const staffQueries = hrQueries(kd, 'uid-kd');
 assert.equal(staffQueries.some((query) => query.equals.length === 1 && query.equals[0].field === 'entity'), false);
@@ -82,7 +84,7 @@ const dirty = cleanBody('DEC', { decisionType: 'TANG_LUONG', amount: 1500000, sa
 assert.equal('amount' in dirty, false);
 assert.equal('salary' in dirty, false);
 assert.equal(dirty.decisionType, 'TANG_LUONG');
-assert.deepEqual(cleanBody('PAY', { amount: 1500000, extra: 'no' }), { amount: 1500000 });
+assert.deepEqual(cleanBody('PAY', { amount: 1500000, extra: 'no', subject: 'staff-1' }), { amount: 1500000, subject: 'staff-1' });
 
 const candidate = makeHrDoc({
   kind: 'CAN',
@@ -141,12 +143,13 @@ const pay = makeHrDoc({
   id: payDocId(decision.id),
   kind: 'PAY',
   entity: 'MIG',
-  status: 'Y',
+  status: 'D',
   by: 'hc',
-  body: { amount: 1500000 }
+  body: { amount: 1500000, subject: 'uid-nv' }
 });
 assert.equal(pay.owner, '');
-assert.deepEqual(pay.body, { amount: 1500000 });
+assert.equal(pay.status, 'D');
+assert.deepEqual(pay.body, { amount: 1500000, subject: 'uid-nv' });
 assert.equal(payAmount([pay], decision.id), 1500000);
 assert.equal(payAmount([pay], 'other'), null);
 

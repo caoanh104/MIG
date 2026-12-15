@@ -75,7 +75,7 @@ import { resolveSignedInStaffProfile } from '../lib/staffSession';
 import { generateAutoSignatureDataUrl } from '../config/company';
 import { viewerEmailsForCustomer, viewerEmailsFromSources } from '../utils/portalAccess';
 import { buildApprovalRequest, isUnlinkedSeedApproval } from '../utils/approvals';
-import { statusAfterApproval } from '../utils/hrOffice';
+import { payDocId, statusAfterApproval } from '../utils/hrOffice';
 import { decideDocApproval as decideDocRevisionApproval } from '../lib/docControlApi';
 import {
   auth,
@@ -2405,6 +2405,14 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           const next: Record<string, unknown> = { ...officeData, id: officeId, status: nextStatus, up: new Date().toISOString() };
           delete next.updatedAt;
           await setDoc(doc(db, 'erp_hr_office', officeId), next);
+          if (nextStatus === 'I') {
+            const payId = sanitizeDocId(payDocId(officeId));
+            const paySnap = await getDoc(doc(db, 'erp_hr_office', payId));
+            if (paySnap.exists() && paySnap.data()?.kind === 'PAY') {
+              const pay = paySnap.data() as Record<string, unknown>;
+              await setDoc(doc(db, 'erp_hr_office', payId), { ...pay, id: payId, status: 'I', up: new Date().toISOString() });
+            }
+          }
         }
       }
     }

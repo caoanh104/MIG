@@ -148,7 +148,8 @@ export function isHrManager(user: HrActor | null | undefined): boolean {
 }
 
 export function canSeePay(user: HrActor | null | undefined): boolean {
-  return isHrManager(user);
+  if (!activeStaff(user)) return false;
+  return user.role === 'SUPREME_ADMIN' || user.departmentCode === 'PHONG_HANH_CHINH_NHAN_SU' || user.departmentCode === 'PHONG_TAI_CHINH_KE_TOAN' || user.departmentCode === 'BAN_TONG_GIAM_DOC';
 }
 
 export function isHrBroad(user: HrActor | null | undefined): boolean {
@@ -171,6 +172,9 @@ export function hrQueries(user: HrActor | null | undefined, uid: string): HrQuer
   if (isHrManager(user)) {
     entities.forEach((entity) => queries.push({ equals: [{ field: 'entity', value: entity }] }));
   } else {
+    if (canSeePay(user)) {
+      entities.forEach((entity) => queries.push({ equals: [{ field: 'kind', value: 'PAY' }, { field: 'entity', value: entity }] }));
+    }
     queries.push({ equals: [{ field: 'owner', value: uid }] });
     const dept = user.departmentCode || '';
     if (dept) {
@@ -185,6 +189,7 @@ export function hrQueries(user: HrActor | null | undefined, uid: string): HrQuer
       });
     }
   }
+  queries.push({ equals: [{ field: 'kind', value: 'PAY' }, { field: 'status', value: 'I' }, { field: 'body.subject', value: uid }] });
   queries.push({ equals: [], arrayContains: { field: 'viewers', value: uid } });
   return queries;
 }
@@ -192,7 +197,8 @@ export function hrQueries(user: HrActor | null | undefined, uid: string): HrQuer
 export function cleanBody(kind: HrKind, body: Record<string, unknown>): Record<string, unknown> {
   if (kind === 'PAY') {
     const amount = typeof body.amount === 'number' && Number.isFinite(body.amount) ? body.amount : 0;
-    return { amount };
+    const subject = typeof body.subject === 'string' ? body.subject.slice(0, 128) : '';
+    return { amount, subject };
   }
   const out: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(body)) {
