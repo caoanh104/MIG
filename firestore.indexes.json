@@ -117,13 +117,6 @@
       ]
     },
     {
-<<<<<<< HEAD
-      "collectionGroup": "erp_attendance",
-      "queryScope": "COLLECTION",
-      "fields": [
-        { "fieldPath": "entity", "order": "ASCENDING" },
-        { "fieldPath": "departmentCode", "order": "ASCENDING" }
-=======
       "collectionGroup": "erp_office_registers",
       "queryScope": "COLLECTION",
       "fields": [
@@ -205,7 +198,6 @@
         { "fieldPath": "status", "order": "ASCENDING" },
         { "fieldPath": "uids", "arrayConfig": "CONTAINS" },
         { "fieldPath": "expiresOn", "order": "ASCENDING" }
->>>>>>> origin/main
       ]
     },
     {
@@ -214,6 +206,14 @@
       "fields": [
         { "fieldPath": "memberUids", "arrayConfig": "CONTAINS" },
         { "fieldPath": "lastMessageAt", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "erp_attendance",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "entity", "order": "ASCENDING" },
+        { "fieldPath": "departmentCode", "order": "ASCENDING" }
       ]
     }
   ],
