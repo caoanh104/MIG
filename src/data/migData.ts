@@ -314,6 +314,15 @@ export const SUBSYSTEMS: SubsystemMeta[] = [
     description: 'Thư viện tài liệu chung: biểu mẫu, quy chế, hồ sơ pháp lý, tài liệu họp theo pháp nhân và phòng ban; giữ lịch sử phiên bản.',
     iconName: 'FileText'
   },
+  {
+    code: '26_CONG_VAN',
+    number: '26',
+    title: 'Công văn & Con dấu',
+    leadDept: 'Hành chính - Nhân sự',
+    group: 'finance_hr',
+    description: 'Sổ công văn đến, sổ công văn đi, quản lý con dấu và nhắc hạn giấy tờ pháp lý theo từng công ty.',
+    iconName: 'FileText'
+  },
   // Nhóm Vận hành & Hệ thống
   {
     code: '23_KE_HOACH_CV',

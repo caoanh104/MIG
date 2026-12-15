@@ -351,6 +351,20 @@ export const SUBSYSTEM_THEMES: Record<SubsystemCode, SubsystemColorTheme> = {
     primaryBtn: 'bg-amber-600 hover:bg-amber-700 text-white',
     softBadge: 'bg-amber-100 text-amber-900 border-amber-200'
   },
+  '26_CONG_VAN': {
+    name: 'Amber Dispatch',
+    activeBg: 'bg-gradient-to-r from-amber-700 to-stone-700 text-white',
+    activeBorder: 'border-amber-700',
+    activeShadow: 'shadow-amber-700/25',
+    iconBoxBg: 'bg-amber-100 group-hover:bg-amber-200',
+    iconText: 'text-amber-900',
+    numBadge: 'text-amber-900 bg-amber-50 border-amber-200',
+    headerBarGradient: 'from-amber-700 via-orange-700 to-stone-800',
+    headerTintBg: 'bg-gradient-to-br from-white via-white to-amber-50/70',
+    headerBorder: 'border-amber-200/80',
+    primaryBtn: 'bg-amber-700 hover:bg-amber-800 text-white',
+    softBadge: 'bg-amber-100 text-amber-950 border-amber-200'
+  },
   '23_KE_HOACH_CV': {
     name: 'Indigo Planner',
     activeBg: 'bg-gradient-to-r from-indigo-600 to-blue-700 text-white',
