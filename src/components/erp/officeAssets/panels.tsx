@@ -59,6 +59,7 @@ import {
   type PurchaseItem,
   type StockResult,
 } from '../../../utils/officeAssets';
+import { saveSigningCapabilityToken } from '../../../lib/firebase';
 import { allocateOfficeCodes, commitDisposal, commitReceipt } from '../../../lib/officeAssetApi';
 import { printMovementA4, printStocktakeA4 } from './officePrint';
 import { compressPhoto } from './photo';
@@ -147,6 +148,17 @@ function EntityPick({ value, onChange, enabled }: { value: OfficeEntity; onChang
       </select>
     </Field>
   );
+}
+
+async function refreshAssetQr(asset: ERPAsset): Promise<boolean> {
+  const token = asset.verifyToken || '';
+  if (token.length < 16) return false;
+  return saveSigningCapabilityToken({
+    token,
+    docId: asset.id,
+    docType: 'asset',
+    payload: asset,
+  });
 }
 
 async function run(action: () => Promise<void>, onShowToast: PanelProps['onShowToast'], ok: string): Promise<boolean> {
@@ -1313,20 +1325,39 @@ function Disposal(props: PanelProps) {
       <DocTable docs={docs} approvals={props.approvals} extra={(doc) => {
         const approval = approvalFor(doc, props.approvals);
         const target = props.assets.find((item) => item.id === doc.assetId);
-        if (!props.manager || !canCloseDisposal(doc, approval?.status) || !target || !isOfficeAsset(target)) return null;
+        const canClose = Boolean(props.manager && canCloseDisposal(doc, approval?.status) && target && isOfficeAsset(target));
+        const canRefresh = Boolean(props.manager && doc.status === 'DONE' && target);
+        if (!canClose && !canRefresh) return null;
         return (
-          <button type="button" className={primary} disabled={busy} onClick={() => {
-            setBusy(true);
-            void (async () => {
-              const liquidated = applyLiquidation(target, new Date().toISOString());
-              const ok = await run(async () => {
-                await commitDisposal({ ...doc, status: 'DONE' }, liquidated);
-                await props.saveAsset(liquidated);
-              }, props.onShowToast, 'Đã thanh lý tài sản.');
-              if (ok) props.audit('THANH_LY', doc.id, target.assetCode, doc.reason || '', doc.entity);
-              setBusy(false);
-            })();
-          }}>Chốt thanh lý</button>
+          <div className="flex flex-wrap gap-1">
+            {canClose && target && (
+              <button type="button" className={primary} disabled={busy} onClick={() => {
+                setBusy(true);
+                void (async () => {
+                  const liquidated = { ...applyLiquidation(target, new Date().toISOString()), verifyToken: target.verifyToken };
+                  const ok = await run(
+                    () => commitDisposal({ ...doc, status: 'DONE' }, liquidated),
+                    props.onShowToast,
+                    'Đã thanh lý tài sản.',
+                  );
+                  if (ok) {
+                    props.audit('THANH_LY', doc.id, target.assetCode, doc.reason || '', doc.entity);
+                    if (!await refreshAssetQr(liquidated)) props.onShowToast('Đã thanh lý. Mã QR chưa cập nhật, bấm Làm mới QR.', 'info');
+                  }
+                  setBusy(false);
+                })();
+              }}>Chốt thanh lý</button>
+            )}
+            {canRefresh && target && (
+              <button type="button" className={ghost} disabled={busy} onClick={() => {
+                setBusy(true);
+                void refreshAssetQr({ ...target, status: 'LIQUIDATED', verifyToken: target.verifyToken }).then((qr) => {
+                  props.onShowToast(qr ? 'Đã làm mới mã QR.' : 'Không làm mới được mã QR.', qr ? 'success' : 'error');
+                  setBusy(false);
+                });
+              }}>Làm mới QR</button>
+            )}
+          </div>
         );
       }} />
     </Shell>
