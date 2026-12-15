@@ -198,11 +198,13 @@ export function normalizeCompanyChart(raw: unknown): { rows: CompanyChartAccount
       continue;
     }
     const parent = parentCodeFor(row.code, known);
-    if (!parent || row.parent !== parent || row.level !== accountLevelOf(row.code)) {
+    const level = accountLevelOf(row.code);
+    if (!parent || !level || level < 3) {
       dropped += 1;
       continue;
     }
-    accepted.push(row);
+    // Cha lưu trước đó có thể ngắn hơn tiền tố dài nhất vừa thêm. Gắn lại cha, không loại dòng.
+    accepted.push({ ...row, parent, level });
     known.add(row.code);
   }
   if (accepted.length > MAX_COMPANY_ACCOUNTS) {
@@ -330,9 +332,11 @@ export function addSubAccount(
     audit
   );
   const rows = sortRows([...current, row]);
-  const error = validateCompanyChart(rows);
-  if (error) return { ok: false, error };
-  return { ok: true, rows };
+  const normalized = normalizeCompanyChart(rows);
+  if (normalized.dropped > 0 || normalized.rows.length !== rows.length) {
+    return { ok: false, error: 'Có tài khoản không hợp lệ: mã phải là chữ số, không trùng, và tài khoản cha phải là tiền tố đang có.' };
+  }
+  return { ok: true, rows: normalized.rows };
 }
 
 export function renameAccount(
@@ -348,7 +352,7 @@ export function renameAccount(
   if (!name) return { ok: false, error: 'Nhập tên tài khoản.' };
   const nameEn = cleanText(input.nameEn, 200);
   const nature = cleanText(input.nature, 80);
-  if (base && sameAccountName(name, base.name) && !nameEn && !nature) {
+  if (base && sameAccountName(name, base.name) && !nameEn && !nature && previous?.active !== false) {
     return { ok: true, rows: sortRows(current.filter((row) => row.code !== code)) };
   }
   const row = withAudit(
@@ -653,8 +657,8 @@ function rowFromDiff(row: ChartDiffRow, audit: ChartAudit, previous?: CompanyCha
     {
       code: row.code,
       name: row.name,
-      nameEn: row.nameEn,
-      nature: row.nature,
+      nameEn: row.nameEn || previous?.nameEn || '',
+      nature: row.nature || previous?.nature || '',
       parent: base ? base.parent || '' : row.parent,
       level: (base ? base.level : row.level || accountLevelOf(row.code) || 3) as AccountLevel,
       active: previous ? previous.active : true,
@@ -679,6 +683,7 @@ export function applyChartImport(
   const ordered = [...diff.rows].sort((a, b) => (a.level || 0) - (b.level || 0) || a.line - b.line);
   for (const row of ordered) {
     if (row.status === 'new') {
+      if (byCode.has(row.code) || chartAccount(row.code)) continue;
       byCode.set(row.code, rowFromDiff(row, audit));
       continue;
     }

@@ -87,14 +87,16 @@ export default function ChartOfAccountsPanel({
   const editable = canEdit && ledgerReady && !ledgerFailed;
 
   const persist = async (rows: CompanyChartAccount[], success: string) => {
-    const error = validateCompanyChart(rows);
+    const normalized = normalizeCompanyChart(rows);
+    const error =
+      normalized.dropped > 0 || normalized.rows.length !== rows.length ? validateCompanyChart(rows) : null;
     if (error) {
       onShowToast(error, 'error');
       return false;
     }
     setSaving(true);
     try {
-      await onSave(entity, rows);
+      await onSave(entity, normalized.rows);
       onShowToast(success, 'success');
       setEditor(null);
       return true;

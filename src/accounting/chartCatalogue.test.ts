@@ -3,6 +3,7 @@ import { chartAccount } from './chartOfAccounts';
 import {
   addSubAccount,
   applyChartImport,
+  renameAccount,
   chartCataloguePayload,
   diffChartImport,
   effectiveChart,
@@ -92,9 +93,32 @@ const dirty = normalizeCompanyChart([
   { code: 'ABC', name: 'Chữ' },
   cashShop
 ]);
-assert.equal(dirty.rows.length, 1);
-assert.equal(dirty.rows[0].code, '11211');
+assert.equal(dirty.rows.length, 2);
+assert.equal(dirty.rows.find((item) => item.code === '112111')?.parent, '11211');
 assert.ok(dirty.dropped >= 2);
+
+const deepFirst = addSubAccount([], { code: '112111', name: 'Tiền mặt két', parent: '1121' }, audit);
+assert.equal(deepFirst.ok, true);
+const bridged = deepFirst.ok
+  ? addSubAccount(deepFirst.rows, { code: '11211', name: 'Tiền mặt quỹ', parent: '1121' }, audit)
+  : deepFirst;
+assert.equal(bridged.ok, true);
+if (bridged.ok) assert.equal(bridged.rows.find((item) => item.code === '112111')?.parent, '11211');
+
+const stoppedBase = row({
+  code: '3431',
+  name: 'Mệnh giá trái phiếu',
+  parent: '343',
+  level: 2,
+  nature: '',
+  nameEn: '',
+  active: false
+});
+const stillStopped = renameAccount([stoppedBase], { code: '3431', name: 'Mệnh giá trái phiếu' }, audit);
+assert.equal(stillStopped.ok, true);
+if (stillStopped.ok) {
+  assert.equal(stillStopped.rows.find((item) => item.code === '3431')?.active, false);
+}
 
 const matrix = [
   ['Số tài khoản', 'Tên tài khoản', 'Tính chất', 'Tên tiếng Anh'],
@@ -146,6 +170,33 @@ const again = diffChartImport(
   kept
 );
 assert.equal(again.rows.find((item) => item.code === '11211')?.status, 'present');
+
+const parked = [{ ...cashShop, active: false, nameEn: 'Shop cash', nature: 'Dư Nợ' }];
+const stalePreview = diffChartImport(
+  [
+    ['Số tài khoản', 'Tên tài khoản', 'Tính chất', 'Tên tiếng Anh'],
+    ['11211', 'Tên mới đè', 'Dư Có', '']
+  ],
+  []
+);
+assert.equal(stalePreview.rows.find((item) => item.code === '11211')?.status, 'new');
+const keptParked = applyChartImport(parked, stalePreview, new Set(), audit);
+assert.equal(keptParked.find((item) => item.code === '11211')?.name, 'Tiền mặt quỹ cửa hàng');
+assert.equal(keptParked.find((item) => item.code === '11211')?.active, false);
+assert.equal(keptParked.find((item) => item.code === '11211')?.nameEn, 'Shop cash');
+
+const named = row({ code: '11211', name: 'Cũ', parent: '1121', level: 3, nameEn: 'Old en', nature: 'Dư Nợ' });
+const renameDiff = diffChartImport(
+  [
+    ['Số tài khoản', 'Tên tài khoản', 'Tính chất', 'Tên tiếng Anh'],
+    ['11211', 'Tên mới', '', '']
+  ],
+  [named]
+);
+const renamedKeep = applyChartImport([named], renameDiff, new Set(['11211']), audit);
+assert.equal(renamedKeep.find((item) => item.code === '11211')?.name, 'Tên mới');
+assert.equal(renamedKeep.find((item) => item.code === '11211')?.nameEn, 'Old en');
+assert.equal(renamedKeep.find((item) => item.code === '11211')?.nature, 'Dư Nợ');
 
 assert.equal(isOperatingExpense(chartCataloguePayload('MVN', kept)), false);
 assert.equal(isOperatingExpense({ id: 'chart-catalogue-MIG' }), false);
