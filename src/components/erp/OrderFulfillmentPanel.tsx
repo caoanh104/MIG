@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { auth, saveErpDocument, subscribeErpCollection } from '../../lib/firebase';
+import { saveOrderLot } from '../../lib/orderLotsWriteApi';
 import { grantOrderRead, uploadOrderFile } from '../../lib/orderUpload';
 import { blobUrlFor } from '../../lib/supportStorage';
 import { useERP } from '../../context/ERPContext';
@@ -436,7 +437,7 @@ function LotSection({
                     void onRun(async () => {
                       const next = approveLotQuality(lot, currentUser?.fullName || 'Ban Tổng Giám đốc', uidOf(currentUser?.id), '');
                       if (!next.ok) throw new Error(next.message);
-                      await saveErpDocument('erp_order_lots', next.value);
+                      await saveOrderLot(next.value, lot.updatedAt);
                     }, `Ban TGĐ đã duyệt chất lượng lô ${lot.lotCode}.`);
                   }}
                 >
@@ -452,7 +453,7 @@ function LotSection({
                     void onRun(async () => {
                       const next = releaseLotReservation(lot, uidOf(currentUser?.id));
                       if (!next.ok) throw new Error(next.message);
-                      await saveErpDocument('erp_order_lots', next.value);
+                      await saveOrderLot(next.value, lot.updatedAt);
                     }, 'Đã nhả giữ lô.');
                   }}
                 >
@@ -485,7 +486,7 @@ function LotSection({
                 uid: uidOf(currentUser?.id)
               });
               if (!next.ok) throw new Error(next.message);
-              await saveErpDocument('erp_order_lots', next.value);
+              await saveOrderLot(next.value, '');
               setLotCode('');
               setNote('');
             }, `Đã ghi lô ${lotCode}.`);
@@ -545,7 +546,7 @@ function ShipmentSection({
     void onRun(async () => {
       const reserved = reserveLotForShipment(lot, id, uid);
       if (!reserved.ok) throw new Error(reserved.message);
-      await saveErpDocument('erp_order_lots', reserved.value);
+      await saveOrderLot(reserved.value, lot.updatedAt);
       const next = initialShipment({ id, acceptance, lot: reserved.value, uid });
       if (!next.ok) throw new Error(next.message);
       await saveErpDocument('erp_order_shipments', next.value);

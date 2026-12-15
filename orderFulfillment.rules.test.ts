@@ -7,6 +7,8 @@ import { readFileSync } from 'node:fs';
 import { initializeTestEnvironment, type RulesTestEnvironment } from '@firebase/rules-unit-testing';
 import { approveLotQuality, approveSampleQuality } from './src/utils/boardQuality';
 import { collection, deleteDoc, doc, getDoc, getDocs, query, setDoc, where } from 'firebase/firestore';
+import type { Caller } from './functions/src/attendanceWrite';
+import { planOrderLotWrites, type LotWrite } from './functions/src/orderLotsWrite';
 import {
   confirmSampleCustomer,
   initialAcceptance,
@@ -308,6 +310,42 @@ async function main() {
   }).firestore();
   const guest = testEnv.unauthenticatedContext().firestore();
 
+  // Tạo/sửa erp_order_lots đi qua đúng lõi xét quyền của hàm writeOrderLots, rồi ghi bằng quyền máy chủ.
+  // Đọc và xoá lô vẫn qua rules.
+  const caller = (uid: string, email = `${uid}@mig.com.vn`, claims: Record<string, unknown> = {}): Caller =>
+    ({ uid, email, emailVerified: true, claims: { email, email_verified: true, ...claims } });
+  const lotBy = {
+    qa: caller('qa-1'),
+    logistics: caller('log-1'),
+    board: caller('board-1'),
+    sales: caller('sales-1'),
+    locked: caller('locked-1'),
+    lockedAdmin: caller('locked-admin', 'locked-admin@mig.com.vn', { admin: true, locked: true }),
+    noProfile: caller('ghost-1')
+  };
+  const lotWrite = (by: Caller, writes: LotWrite[]) =>
+    testEnv.withSecurityRulesDisabled(async (ctx) => {
+      const fs = ctx.firestore();
+      const read = async (path: string) => {
+        const snap = await getDoc(doc(fs, path));
+        return snap.exists() ? (snap.data() as Record<string, unknown>) : null;
+      };
+      const planned = await planOrderLotWrites(by, writes, read);
+      if (!planned.ok) throw new Error(`${planned.code}: ${planned.message}`);
+      for (const w of planned.plan) await setDoc(doc(fs, 'erp_order_lots', w.id), w.data, { merge: w.merge });
+    });
+  const lotSet = (by: Caller, id: string, data: object) => lotWrite(by, [{ id, data: data as Record<string, unknown>, merge: false }]);
+  const expectCode = async (name: string, promise: Promise<unknown>, code: string) => {
+    try {
+      await promise;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (message.startsWith(`${code}:`)) return;
+      throw new Error(`EXPECTED ${code}: ${name}\n${message}`);
+    }
+    throw new Error(`EXPECTED ${code}: ${name}`);
+  };
+
   const openNew = must(
     initialAcceptance({
       planId: 'plan-new-1',
@@ -363,7 +401,7 @@ async function main() {
     deleteDoc(doc(demotedAdmin, 'erp_order_acceptance', 'plan-new-1'))
   );
   await expectAllow('sản phẩm cũ bỏ qua hàng mẫu', setDoc(doc(sales, 'erp_order_acceptance', 'plan-old-1'), openOld));
-  await expectDeny('chưa đạt mẫu thì không ghi lô', setDoc(doc(qa, 'erp_order_lots', 'lot-blocked'), {
+  await expectDeny('chưa đạt mẫu thì không ghi lô', lotSet(lotBy.qa, 'lot-blocked', {
     id: 'lot-blocked',
     planId: 'plan-new-1',
     entity: 'MIG',
@@ -412,22 +450,22 @@ async function main() {
     uid: 'qa-1',
     now: NOW
   }), 'lot-log');
-  await expectAllow('QA tạo lô cho kho vận', setDoc(doc(qa, 'erp_order_lots', 'lot-log-1'), lotLog));
-  await expectDeny('kho vận không sửa ghi chú lô', setDoc(doc(logistics, 'erp_order_lots', 'lot-log-1'), {
+  await expectAllow('QA tạo lô cho kho vận', lotSet(lotBy.qa, 'lot-log-1', lotLog));
+  await expectDeny('kho vận không sửa ghi chú lô', lotSet(lotBy.logistics, 'lot-log-1', {
     ...lotLog,
     note: 'sửa kho',
     updatedByUid: 'log-1'
   }));
   // Lưu đồ V10.03 bước VII: Ban TGĐ duyệt chất lượng lô trước khi giữ lô và tạo lô hàng.
-  await expectDeny('kho vận chưa giữ được lô khi Ban TGĐ chưa duyệt chất lượng lô', setDoc(doc(logistics, 'erp_order_lots', 'lot-log-1'), {
+  await expectDeny('kho vận chưa giữ được lô khi Ban TGĐ chưa duyệt chất lượng lô', lotSet(lotBy.logistics, 'lot-log-1', {
     ...lotLog, linkedShipmentId: 'ship-log-1', acceptedFloor: lotLog.quantityAccepted, updatedByUid: 'log-1'
   }));
-  await expectDeny('QA không tự duyệt chất lượng lô thay Ban TGĐ', setDoc(doc(qa, 'erp_order_lots', 'lot-log-1'),
+  await expectDeny('QA không tự duyệt chất lượng lô thay Ban TGĐ', lotSet(lotBy.qa, 'lot-log-1',
     must(approveLotQuality(lotLog, 'QA', 'qa-1', '', NOW), 'lq-qa')));
   const lotLogOk = must(approveLotQuality(lotLog, 'Ban TGĐ', 'board-1', '', NOW), 'lq-log');
-  await expectAllow('Ban TGĐ duyệt chất lượng lô', setDoc(doc(board, 'erp_order_lots', 'lot-log-1'), lotLogOk));
+  await expectAllow('Ban TGĐ duyệt chất lượng lô', lotSet(lotBy.board, 'lot-log-1', lotLogOk));
   const reservedLog = must(reserveLotForShipment(lotLogOk, 'ship-log-1', 'log-1', NOW), 'reserve-log');
-  await expectAllow('kho vận giữ lô rồi mới tạo lô hàng', setDoc(doc(logistics, 'erp_order_lots', 'lot-log-1'), reservedLog));
+  await expectAllow('kho vận giữ lô rồi mới tạo lô hàng', lotSet(lotBy.logistics, 'lot-log-1', reservedLog));
   const shipLog = must(initialShipment({
     id: 'ship-log-1',
     acceptance: stored,
@@ -438,13 +476,13 @@ async function main() {
   await expectAllow('kho vận tạo lô hàng từ lô vừa giữ', setDoc(doc(logistics, 'erp_order_shipments', 'ship-log-1'), shipLog));
   await expectDeny(
     'kho vận không nhả lô khi lô hàng còn nháp',
-    setDoc(doc(logistics, 'erp_order_lots', 'lot-log-1'), must(releaseLotReservation(reservedLog, 'log-1', NOW), 'release-early'))
+    lotSet(lotBy.logistics, 'lot-log-1', must(releaseLotReservation(reservedLog, 'log-1', NOW), 'release-early'))
   );
   const cancelledLog = must(saveShipment(shipLog, { status: 'CANCELLED' }, 'log-1', NOW), 'cancel-log');
   await expectAllow('kho vận hủy lô hàng nháp', setDoc(doc(logistics, 'erp_order_shipments', 'ship-log-1'), cancelledLog));
   await expectAllow(
     'kho vận nhả lô khi lô hàng đã hủy',
-    setDoc(doc(logistics, 'erp_order_lots', 'lot-log-1'), must(releaseLotReservation(reservedLog, 'log-1', NOW), 'release-log'))
+    lotSet(lotBy.logistics, 'lot-log-1', must(releaseLotReservation(reservedLog, 'log-1', NOW), 'release-log'))
   );
 
   const lotKd = must(initialLot({
@@ -456,11 +494,11 @@ async function main() {
     uid: 'qa-1',
     now: NOW
   }), 'lot-kd');
-  await expectAllow('QA tạo lô cho kinh doanh', setDoc(doc(qa, 'erp_order_lots', 'lot-kd-1'), lotKd));
+  await expectAllow('QA tạo lô cho kinh doanh', lotSet(lotBy.qa, 'lot-kd-1', lotKd));
   const lotKdOk = must(approveLotQuality(lotKd, 'Ban TGĐ', 'board-1', '', NOW), 'lq-kd');
-  await expectAllow('Ban TGĐ duyệt chất lượng lô của kinh doanh', setDoc(doc(board, 'erp_order_lots', 'lot-kd-1'), lotKdOk));
+  await expectAllow('Ban TGĐ duyệt chất lượng lô của kinh doanh', lotSet(lotBy.board, 'lot-kd-1', lotKdOk));
   const reservedKd = must(reserveLotForShipment(lotKdOk, 'ship-kd-1', 'sales-1', NOW), 'reserve-kd');
-  await expectAllow('kinh doanh giữ lô', setDoc(doc(sales, 'erp_order_lots', 'lot-kd-1'), reservedKd));
+  await expectAllow('kinh doanh giữ lô', lotSet(lotBy.sales, 'lot-kd-1', reservedKd));
   const shipKd = must(initialShipment({
     id: 'ship-kd-1',
     acceptance: stored,
@@ -482,8 +520,8 @@ async function main() {
     uid: 'qa-1',
     now: NOW
   }), 'bad-ncr-shape');
-  await expectDeny('NCR khác pháp nhân', setDoc(doc(qa, 'erp_order_lots', 'lot-bad-ncr'), badNcr));
-  await expectDeny('kinh doanh không ghi lô', setDoc(doc(sales, 'erp_order_lots', 'lot-sales1'), {
+  await expectDeny('NCR khác pháp nhân', lotSet(lotBy.qa, 'lot-bad-ncr', badNcr));
+  await expectDeny('kinh doanh không ghi lô', lotSet(lotBy.sales, 'lot-sales1', {
     ...badNcr,
     id: 'lot-sales1',
     ncrId: '',
@@ -502,8 +540,27 @@ async function main() {
     uid: 'qa-1',
     now: NOW
   }), 'lot');
-  await expectDeny('NCR của hợp đồng khác', setDoc(doc(qa, 'erp_order_lots', 'lot-ncr-x'), { ...lot, id: 'lot-ncr-x', ncrId: 'ncr-mig-other' }));
-  await expectAllow('QA ghi lô và gắn NCR cùng hợp đồng', setDoc(doc(qa, 'erp_order_lots', 'lot-new-1'), lot));
+  await expectDeny('NCR của hợp đồng khác', lotSet(lotBy.qa, 'lot-ncr-x', { ...lot, id: 'lot-ncr-x', ncrId: 'ncr-mig-other' }));
+  await expectAllow('QA ghi lô và gắn NCR cùng hợp đồng', lotSet(lotBy.qa, 'lot-new-1', lot));
+  // Trình duyệt không còn tạo/sửa lô trực tiếp: rules chỉ còn đọc/xoá.
+  await expectDeny('trình duyệt không tạo lô trực tiếp', setDoc(doc(qa, 'erp_order_lots', 'lot-direct'), { ...lot, id: 'lot-direct', ncrId: '' }));
+  await expectDeny('trình duyệt không sửa lô trực tiếp', setDoc(doc(qa, 'erp_order_lots', 'lot-new-1'), { ...lot, note: 'sửa thẳng' }));
+  await expectDeny('kinh doanh không xoá lô', deleteDoc(doc(sales, 'erp_order_lots', 'lot-new-1')));
+  await expectCode('updatedAt cũ thì báo có người vừa sửa', lotWrite(lotBy.qa, [
+    { id: 'lot-new-1', data: { ...lot, note: 'sửa' } as Record<string, unknown>, merge: false, ifMatch: '2025-01-01T00:00:00.000Z' }
+  ]), 'aborted');
+  await expectCode('tạo trùng lô đã có thì báo trùng', lotWrite(lotBy.qa, [
+    { id: 'lot-new-1', data: lot as unknown as Record<string, unknown>, merge: false, ifMatch: '' }
+  ]), 'aborted');
+  await expectAllow('QA sửa ghi chú lô với updatedAt đúng', lotWrite(lotBy.qa, [
+    { id: 'lot-new-1', data: { note: 'Hai cái xước cạnh', updatedAt: NOW, updatedByUid: 'qa-1' }, merge: true, ifMatch: NOW }
+  ]));
+  await expectAllow('QA trả ghi chú lô', lotWrite(lotBy.qa, [
+    { id: 'lot-new-1', data: { note: lot.note, updatedAt: NOW, updatedByUid: 'qa-1' }, merge: true, ifMatch: NOW }
+  ]));
+  await expectDeny('QA bị khóa không ghi lô', lotSet(lotBy.locked, 'lot-lock-1', { ...lot, id: 'lot-lock-1', ncrId: '', updatedByUid: 'locked-1' }));
+  await expectDeny('admin bị khóa không ghi lô', lotSet(lotBy.lockedAdmin, 'lot-lock-2', { ...lot, id: 'lot-lock-2', ncrId: '', updatedByUid: 'locked-admin' }));
+  await expectDeny('không có hồ sơ nhân sự không ghi lô', lotSet(lotBy.noProfile, 'lot-ghost', { ...lot, id: 'lot-ghost', ncrId: '', updatedByUid: 'ghost-1' }));
 
   const oldStored = (await getDoc(doc(qa, 'erp_order_acceptance', 'plan-old-1'))).data() as OrderAcceptance;
   const oldLot = must(initialLot({
@@ -515,7 +572,7 @@ async function main() {
     uid: 'qa-1',
     now: NOW
   }), 'old-lot');
-  await expectAllow('sản phẩm cũ ghi lô không qua mẫu', setDoc(doc(qa, 'erp_order_lots', 'lot-old-1'), oldLot));
+  await expectAllow('sản phẩm cũ ghi lô không qua mẫu', lotSet(lotBy.qa, 'lot-old-1', oldLot));
 
   const rejectOnly = must(initialLot({
     id: 'lot-rej-01',
@@ -526,7 +583,7 @@ async function main() {
     uid: 'qa-1',
     now: NOW
   }), 'rej');
-  await expectAllow('lô toàn hàng không đạt', setDoc(doc(qa, 'erp_order_lots', 'lot-rej-01'), rejectOnly));
+  await expectAllow('lô toàn hàng không đạt', lotSet(lotBy.qa, 'lot-rej-01', rejectOnly));
   await expectDeny('chưa có số lượng đạt thì không xuất', setDoc(doc(logistics, 'erp_order_shipments', 'ship-block'), {
     id: 'ship-block',
     planId: stored.planId,
@@ -548,11 +605,11 @@ async function main() {
   }));
 
   const lotOk = must(approveLotQuality(lot, 'Ban TGĐ', 'board-1', 'Lô đạt', NOW), 'lq-new');
-  await expectAllow('Ban TGĐ duyệt chất lượng lô có NCR', setDoc(doc(board, 'erp_order_lots', 'lot-new-1'), lotOk));
-  await expectDeny('QA đổi số lượng mà giữ dấu duyệt cũ', setDoc(doc(qa, 'erp_order_lots', 'lot-new-1'), { ...lotOk, quantityAccepted: 79, updatedByUid: 'qa-1' }));
+  await expectAllow('Ban TGĐ duyệt chất lượng lô có NCR', lotSet(lotBy.board, 'lot-new-1', lotOk));
+  await expectDeny('QA đổi số lượng mà giữ dấu duyệt cũ', lotSet(lotBy.qa, 'lot-new-1', { ...lotOk, quantityAccepted: 79, updatedByUid: 'qa-1' }));
   const reserved = must(reserveLotForShipment(lotOk, 'ship-new-1', 'qa-1', NOW), 'reserve');
-  await expectAllow('QA giữ số lượng trước khi xuất', setDoc(doc(qa, 'erp_order_lots', 'lot-new-1'), reserved));
-  await expectDeny('không giảm số lượng sau khi đã giữ cho lô hàng', setDoc(doc(qa, 'erp_order_lots', 'lot-new-1'), {
+  await expectAllow('QA giữ số lượng trước khi xuất', lotSet(lotBy.qa, 'lot-new-1', reserved));
+  await expectDeny('không giảm số lượng sau khi đã giữ cho lô hàng', lotSet(lotBy.qa, 'lot-new-1', {
     ...reserved,
     quantityAccepted: 10
   }));

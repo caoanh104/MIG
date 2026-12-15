@@ -588,3 +588,8 @@ export { writeOfficeRegister } from './officeRegisterCallables';
 // Mục 25 Tuyển dụng, quyết định, đào tạo, KPI: ghi qua máy chủ (rules chỉ còn quyền đọc/xoá).
 //   firebase deploy --only functions:mig:writeHrOffice --project leafy-summer-428518-c1
 export { writeHrOffice } from './hrOfficeCallables';
+
+// Lô nghiệm thu hàng loạt (erp_order_lots): tạo/sửa qua máy chủ vì rules sát giới hạn 256.000 byte sau biên dịch
+// (rules chỉ còn quyền đọc/xoá). Không triển khai trong PR này:
+//   firebase deploy --only functions:mig:writeOrderLots --project leafy-summer-428518-c1
+export { writeOrderLots } from './orderLotsCallables';
