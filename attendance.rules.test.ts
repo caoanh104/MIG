@@ -128,6 +128,11 @@ async function main() {
     await expectDeny('khach khong gui don', setDoc(doc(guest, 'erp_attendance', own.id), own));
     await expectDeny('nhan su khong lap bang cong', setDoc(doc(staff, 'erp_attendance', 'sh-no'), sheet('sh-no')));
     await expectAllow('nhan su gui don cua minh', setDoc(doc(staff, 'erp_attendance', own.id), own));
+    await expectAllow('doc quy phep chua co', getDoc(doc(hr, 'erp_attendance', 'qt-MIG-staff-mig-2099')));
+    await expectAllow('chu don doc quy phep chua co', getDoc(doc(staff, 'erp_attendance', 'qt-MIG-staff-mig-2099')));
+    await expectAllow('chu don sua so ngay khi con cho', updateDoc(doc(staff, 'erp_attendance', own.id), { days: 2 }));
+    await expectDeny('chu don khong dat qua 60 ngay', updateDoc(doc(staff, 'erp_attendance', own.id), { days: 61 }));
+    await expectDeny('quan ly khong sua so ngay', updateDoc(doc(head, 'erp_attendance', own.id), { days: 3 }));
     await expectDeny(
       'don khong duoc gan personKey cua nguoi khac',
       setDoc(doc(staff, 'erp_attendance', 'lv-foreign'), { ...own, id: 'lv-foreign', personKey: 'head-mig' })
@@ -171,7 +176,7 @@ async function main() {
     await expectAllow('chu don doc duoc', getDoc(doc(staff, 'erp_attendance', own.id)));
     await expectAllow(
       'chu don liet ke don cua minh',
-      getDocs(query(collection(staff, 'erp_attendance'), where('entity', '==', 'MIG'), where('ownerUid', '==', 'staff-mig')))
+      getDocs(query(collection(staff, 'erp_attendance'), where('ownerUid', '==', 'staff-mig')))
     );
     await expectDeny(
       'nhan su khong liet ke ca phong',
@@ -194,7 +199,14 @@ async function main() {
     }));
 
     const mine = sheet();
+    await expectDeny('hanh chinh khong lap bang cong cua minh', setDoc(doc(hr, 'erp_attendance', 'sh-hr-own'), {
+      ...sheet('sh-hr-own'),
+      personKey: 'hr-mig',
+      ownerUid: 'hr-mig',
+      profileId: 'hr-mig'
+    }));
     await expectAllow('hanh chinh lap bang cong', setDoc(doc(hr, 'erp_attendance', mine.id), mine));
+    await expectDeny('thang khong dung dinh dang', setDoc(doc(hr, 'erp_attendance', 'sh-bad-month'), { ...mine, id: 'sh-bad-month', yearMonth: '2026/12' }));
     await expectAllow('nhan su doc bang cong cua minh', getDoc(doc(staff, 'erp_attendance', mine.id)));
     await expectDeny('nhan su MVN khong doc bang cong MIG', getDoc(doc(other, 'erp_attendance', mine.id)));
     await expectAllow('hanh chinh doc ca phap nhan', getDocs(query(collection(hr, 'erp_attendance'), where('entity', '==', 'MIG'))));
@@ -269,6 +281,76 @@ async function main() {
 
     const saved = await getDoc(doc(hr, 'erp_attendance', own.id));
     assert.equal(saved.data()?.status, 'DUYET');
+
+    await env.withSecurityRulesDisabled(async (setup) => {
+      const root = setup.firestore();
+      await setDoc(doc(root, 'erp_approvals', 'apr-att-hr'), {
+        id: 'apr-att-hr',
+        title: 'Đơn nghỉ phép – Nguyen An Thu – 2026-12-14 → 2026-12-14',
+        brief: '',
+        status: 'Chờ phê duyệt',
+        dept: 'Kinh doanh',
+        requester: 'Nguyen An Thu',
+        requesterUid: 'staff-mig',
+        createdByUid: 'staff-mig',
+        entity: 'MIG',
+        sourceType: 'erp_attendance',
+        sourceId: own.id,
+        moduleCode: '24_CHAM_CONG',
+        attStep: 'HCNS',
+        deptCode: 'PHONG_KINH_DOANH',
+        managerUid: 'head-mig',
+        updatedAt: '2026-12-03T00:00:00.000Z'
+      });
+      await setDoc(doc(root, 'erp_approvals', 'apr-att-own'), {
+        id: 'apr-att-own',
+        title: 'Đơn nghỉ phép – Nguyen An Thu – 2026-12-14 → 2026-12-14',
+        brief: '',
+        status: 'Chờ phê duyệt',
+        dept: 'Kinh doanh',
+        requester: 'Nguyen An Thu',
+        requesterUid: 'staff-mig',
+        createdByUid: 'staff-mig',
+        entity: 'MIG',
+        sourceType: 'erp_attendance',
+        sourceId: 'lv-withdraw',
+        moduleCode: '24_CHAM_CONG',
+        attStep: 'QUAN_LY',
+        deptCode: 'PHONG_KINH_DOANH',
+        managerUid: '',
+        updatedAt: '2026-12-01T00:00:00.000Z'
+      });
+      await setDoc(doc(root, 'erp_approvals', 'apr-att-self'), {
+        id: 'apr-att-self',
+        title: 'Đơn nghỉ phép – Nguyen An Thu – 2026-12-14 → 2026-12-14',
+        brief: '',
+        status: 'Chờ phê duyệt',
+        dept: 'Kinh doanh',
+        requester: 'Nguyen An Thu',
+        requesterUid: 'staff-mig',
+        createdByUid: 'staff-mig',
+        entity: 'MIG',
+        sourceType: 'erp_attendance',
+        sourceId: 'lv-self',
+        moduleCode: '24_CHAM_CONG',
+        attStep: 'HCNS',
+        deptCode: 'PHONG_KINH_DOANH',
+        managerUid: '',
+        updatedAt: '2026-12-01T00:00:00.000Z'
+      });
+    });
+    await expectAllow('hanh chinh khong phai truong phong dong phieu', updateDoc(doc(hr, 'erp_approvals', 'apr-att-hr'), {
+      status: 'Đã phê duyệt',
+      approvedBy: 'Le Chi Mau',
+      approvedAt: '2026-12-03T00:00:00.000Z'
+    }));
+    await expectAllow('nguoi gui rut phieu cua minh', updateDoc(doc(staff, 'erp_approvals', 'apr-att-own'), {
+      status: 'Từ chối',
+      rejectReason: 'Đã rút đơn'
+    }));
+    await expectDeny('nguoi gui khong tu duyet phieu', updateDoc(doc(staff, 'erp_approvals', 'apr-att-self'), {
+      status: 'Đã phê duyệt'
+    }));
   } finally {
     await env.cleanup();
   }

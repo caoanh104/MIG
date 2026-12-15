@@ -1,8 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useERP } from '../../../context/ERPContext';
 import { auth } from '../../../lib/firebase';
-import { readLock, subscribeDepartment, subscribeEntity, subscribeMine } from '../../../lib/attendanceApi';
-import { entityCode, isBoardActor, isHrActor, type AttendanceDoc, type AttActor, type EntityCode, type LeaveDoc, type LockDoc, type OtDoc, type QuotaDoc, type TimesheetDoc } from '../../../utils/attendance';
+import { readCalendar, readLock, subscribeDepartment, subscribeEntity, subscribeMine } from '../../../lib/attendanceApi';
+import { DEFAULT_CALENDAR, entityCode, isBoardActor, isHrActor, type AttendanceDoc, type AttActor, type CalendarDoc, type EntityCode, type LeaveDoc, type LockDoc, type OtDoc, type QuotaDoc, type TimesheetDoc, type WorkCalendar } from '../../../utils/attendance';
 import { listEntityScope } from '../../../utils/dutyRoles';
 import LeaveTab from './LeaveTab';
 import OvertimeTab from './OvertimeTab';
@@ -64,6 +64,14 @@ const AttendancePanel: React.FC<Props> = ({ selectedEntity, onShowToast }) => {
     return () => { stop = true; };
   }, [entity, hr, lockMonth, rows]);
 
+  const [calendar, setCalendar] = useState<WorkCalendar>(DEFAULT_CALENDAR);
+  useEffect(() => {
+    let stop = false;
+    readCalendar(entity).then((row) => { if (!stop) setCalendar(row); }).catch(() => { if (!stop) setCalendar(DEFAULT_CALENDAR); });
+    return () => { stop = true; };
+  }, [entity, rows]);
+  const calendarDoc = rows.find((item): item is CalendarDoc => item.kind === 'CAL' && item.entity === entity) || null;
+
   const sheets = rows.filter((item): item is TimesheetDoc => item.kind === 'SHEET');
   const leaves = rows.filter((item): item is LeaveDoc => item.kind === 'LEAVE');
   const ots = rows.filter((item): item is OtDoc => item.kind === 'OT');
@@ -117,13 +125,13 @@ const AttendancePanel: React.FC<Props> = ({ selectedEntity, onShowToast }) => {
       </div>
       {error && <p className="rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-800">{error}</p>}
       {tab === 'sheet' && (
-        <TimesheetTab actor={actor} entity={entity} sheets={sheets} locks={locks} employees={employeeRows} accounts={accountRows} hr={hr || isBoardActor(actor)} onShowToast={onShowToast} />
+        <TimesheetTab actor={actor} entity={entity} sheets={sheets} locks={locks} employees={employeeRows} accounts={accountRows} hr={hr || isBoardActor(actor)} calendar={calendar} calendarDoc={calendarDoc} onCalendar={setCalendar} onShowToast={onShowToast} />
       )}
       {tab === 'leave' && (
-        <LeaveTab actor={actor} email={currentUser?.email || ''} entity={entity} leaves={leaves} quotas={quotas} employees={employeeRows} accounts={accountRows} onShowToast={onShowToast} />
+        <LeaveTab actor={actor} email={currentUser?.email || ''} entity={entity} leaves={leaves} quotas={quotas} employees={employeeRows} accounts={accountRows} calendar={calendar} onShowToast={onShowToast} />
       )}
       {tab === 'ot' && (
-        <OvertimeTab actor={actor} email={currentUser?.email || ''} entity={entity} items={ots} employees={employeeRows} accounts={accountRows} onShowToast={onShowToast} />
+        <OvertimeTab actor={actor} email={currentUser?.email || ''} entity={entity} items={ots} employees={employeeRows} accounts={accountRows} calendar={calendar} onShowToast={onShowToast} />
       )}
       {tab === 'report' && (hr || head || isBoardActor(actor) ? (
         <ReportTab entity={entity} sheets={sheets} leaves={leaves} ots={ots} locks={locks} onShowToast={onShowToast} />

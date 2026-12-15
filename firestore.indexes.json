@@ -113,14 +113,6 @@
       "queryScope": "COLLECTION",
       "fields": [
         { "fieldPath": "entity", "order": "ASCENDING" },
-        { "fieldPath": "ownerUid", "order": "ASCENDING" }
-      ]
-    },
-    {
-      "collectionGroup": "erp_attendance",
-      "queryScope": "COLLECTION",
-      "fields": [
-        { "fieldPath": "entity", "order": "ASCENDING" },
         { "fieldPath": "departmentCode", "order": "ASCENDING" }
       ]
     },

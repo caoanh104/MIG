@@ -4,9 +4,12 @@ import {
   OT_LABEL,
   requestStatusLabel,
   canActOnRequest,
+  dayKindIssue,
   managerFilesForOther,
   newRequestId,
   otHoursOnDate,
+  otLimitWarning,
+  otPeriodHours,
   roundHalf,
   selfLink,
   validOtHours,
@@ -16,7 +19,8 @@ import {
   type EntityCode,
   type OtDayKind,
   type OtDoc,
-  type RequestDoc
+  type RequestDoc,
+  type WorkCalendar
 } from '../../../utils/attendance';
 import { Card, btnGhost, btnPrimary, field, monthNow } from './parts';
 
@@ -27,10 +31,11 @@ interface Props {
   items: OtDoc[];
   employees: EmployeeMatch[];
   accounts: AccountMatch[];
+  calendar: WorkCalendar;
   onShowToast: (message: string, type?: 'success' | 'info' | 'error') => void;
 }
 
-const OvertimeTab: React.FC<Props> = ({ actor, email, entity, items, employees, accounts, onShowToast }) => {
+const OvertimeTab: React.FC<Props> = ({ actor, email, entity, items, employees, accounts, calendar, onShowToast }) => {
   const mine = selfLink(actor, employees.find((item) => item.email.trim().toLowerCase() === email.trim().toLowerCase()));
   const teammates = useMemo(() => accounts
     .filter((item) => item.status !== 'LOCKED' && item.status !== 'DELETED' && item.departmentCode === actor.departmentCode && item.id !== actor.profileId && item.id !== actor.uid && (item.entity === entity || item.entity === 'ALL'))
@@ -66,6 +71,11 @@ const OvertimeTab: React.FC<Props> = ({ actor, email, entity, items, employees, 
     });
     return Array.from(map.values());
   }, [monthRows]);
+  const previewHours = Number(form.hours);
+  const previewPeriod = form.date ? otPeriodHours(items, subject.personKey, form.date.slice(0, 7), Number(form.date.slice(0, 4))) : { month: 0, yearTotal: 0 };
+  const previewWarn = form.date && Number.isFinite(previewHours)
+    ? otLimitWarning(roundHalf(previewPeriod.month + previewHours), roundHalf(previewPeriod.yearTotal + previewHours))
+    : null;
 
   const send = async () => {
     const hours = Number(form.hours);
@@ -82,6 +92,17 @@ const OvertimeTab: React.FC<Props> = ({ actor, email, entity, items, employees, 
       onShowToast(`Ngày này đã đăng ký ${already} giờ. Tổng không quá 12 giờ.`, 'error');
       return;
     }
+    if (forOther && subject.departmentCode !== actor.departmentCode) {
+      onShowToast('Chỉ đăng ký giúp người cùng phòng.', 'error');
+      return;
+    }
+    const kindIssue = dayKindIssue(form.date, form.dayKind, calendar);
+    if (kindIssue) {
+      onShowToast(kindIssue, 'error');
+      return;
+    }
+    const period = otPeriodHours(items, subject.personKey, form.date.slice(0, 7), Number(form.date.slice(0, 4)));
+    const limitNote = otLimitWarning(roundHalf(period.month + hours), roundHalf(period.yearTotal + hours));
     setBusy(true);
     try {
       const now = new Date().toISOString();
@@ -113,7 +134,7 @@ const OvertimeTab: React.FC<Props> = ({ actor, email, entity, items, employees, 
       };
       await submitRequest(doc, actor);
       setForm({ date: '', hours: '2', dayKind: 'THUONG', reason: '', personKey: mine.personKey });
-      onShowToast(forOther ? 'Đã đăng ký giúp nhân sự và chuyển Hành chính – Nhân sự.' : 'Đã gửi đăng ký làm thêm giờ.', 'success');
+      onShowToast(`${forOther ? 'Đã đăng ký giúp nhân sự và chuyển Hành chính – Nhân sự.' : 'Đã gửi đăng ký làm thêm giờ.'}${limitNote ? ` ${limitNote}` : ''}`, limitNote ? 'info' : 'success');
     } catch (error) {
       onShowToast(attendanceError(error), 'error');
     } finally {
@@ -154,6 +175,7 @@ const OvertimeTab: React.FC<Props> = ({ actor, email, entity, items, employees, 
           </label>
           <label className="text-[11px] text-slate-500">Lý do<input className={field} value={form.reason} onChange={(event) => setForm({ ...form, reason: event.target.value })} /></label>
         </div>
+        {previewWarn && <p className="mt-2 text-xs text-amber-800">{previewWarn} Vẫn gửi được; đây là cảnh báo, không chặn.</p>}
         <button type="button" className={`${btnPrimary} mt-2`} disabled={busy} onClick={() => void send()}>Gửi đăng ký</button>
       </Card>
       <Card title="Đơn của tôi">

@@ -1,5 +1,5 @@
-import { collection, doc, getDoc, onSnapshot, query, where } from 'firebase/firestore';
-import { auth, db, saveAuditLog, saveErpDocument } from './firebase';
+import { collection, doc, getDoc, onSnapshot, query, runTransaction, where } from 'firebase/firestore';
+import { auth, db, saveAuditLog, saveErpDocument, saveErpDocumentsBatch } from './firebase';
 import {
   ATTENDANCE_COLLECTION,
   annualLeaveCharges,
@@ -7,20 +7,27 @@ import {
   applyDeduction,
   approvalFor,
   blankQuota,
+  calendarDocId,
+  calendarOf,
   closedApproval,
+  isHrActor,
   lockDocId,
   managerFilesForOther,
   quotaDocId,
+  roundHalf,
   withdrawRequest,
   type AttActor,
   type AttendanceDoc,
+  type CalendarDoc,
   type EntityCode,
   type LeaveDoc,
   type LockDoc,
   type OtDoc,
+  type PersonLink,
   type QuotaDoc,
   type RequestDoc,
-  type TimesheetDoc
+  type TimesheetDoc,
+  type WorkCalendar
 } from '../utils/attendance';
 import type { ERPApprovalRequest } from '../types/erp';
 
@@ -42,8 +49,8 @@ export function subscribeMine(entity: EntityCode, ownerUid: string, onData: (row
     onData([]);
     return () => undefined;
   }
-  const q = query(collection(db, ATTENDANCE_COLLECTION), where('entity', '==', entity), where('ownerUid', '==', ownerUid));
-  return onSnapshot(q, (snap) => onData(snap.docs.map((row) => asDoc(row.data()))), (error) => {
+  const q = query(collection(db, ATTENDANCE_COLLECTION), where('ownerUid', '==', ownerUid));
+  return onSnapshot(q, (snap) => onData(snap.docs.map((row) => asDoc(row.data())).filter((row) => row.entity === entity)), (error) => {
     console.warn('Chấm công: không đọc được dữ liệu của bạn', error);
     onError('Không tải được dữ liệu chấm công của bạn.');
   });
@@ -108,11 +115,13 @@ export async function saveTimesheet(sheet: TimesheetDoc, actor: AttActor): Promi
   await audit(actor, sheet.entity, 'DATA_IMPORT_OR_CONVERT', sheet.id, `Cập nhật bảng công ${sheet.employeeName} tháng ${sheet.yearMonth}.`);
 }
 
-export async function saveTimesheets(sheets: TimesheetDoc[], actor: AttActor): Promise<void> {
-  for (const sheet of sheets) await saveErpDocument(ATTENDANCE_COLLECTION, sheet);
+export async function saveTimesheets(sheets: TimesheetDoc[], actor: AttActor): Promise<{ saved: number; batches: number }> {
+  const chunk = 400;
+  if (sheets.length) await saveErpDocumentsBatch(ATTENDANCE_COLLECTION, sheets);
   if (sheets[0]) {
-    await audit(actor, sheets[0].entity, 'DATA_IMPORT_OR_CONVERT', sheets[0].yearMonth, `Nhập ${sheets.length} bảng công tháng ${sheets[0].yearMonth}.`);
+    await audit(actor, sheets[0].entity, 'DATA_IMPORT_OR_CONVERT', sheets[0].yearMonth, `Nhập ${sheets.length} bảng công, ${Math.ceil(sheets.length / chunk)} đợt.`);
   }
+  return { saved: sheets.length, batches: sheets.length ? Math.ceil(sheets.length / chunk) : 0 };
 }
 
 export async function saveQuota(quota: QuotaDoc, actor: AttActor): Promise<void> {
@@ -156,12 +165,8 @@ export async function withdrawStored(request: RequestDoc, actor: AttActor): Prom
   const next = withdrawRequest(request, actor, new Date().toISOString());
   if (!next.ok) throw new Error(next.error);
   await saveErpDocument(ATTENDANCE_COLLECTION, next.doc);
-  try {
-    const ticket = approvalFor(request, 'QUAN_LY', actor);
-    await writeApproval(closedApproval(ticket, 'Từ chối', actor, 'Đã rút đơn', next.doc.updatedAt));
-  } catch (error) {
-    console.warn('Phiếu phê duyệt chưa đóng khi rút đơn', error);
-  }
+  const ticket = approvalFor(request, 'QUAN_LY', actor);
+  await writeApproval(closedApproval(ticket, 'Từ chối', actor, 'Đã rút đơn', next.doc.updatedAt));
   await audit(actor, request.entity, 'APPROVAL_DECISION', request.id, `Rút đơn ${request.employeeName}.`);
 }
 
@@ -180,7 +185,43 @@ async function loadQuota(entity: EntityCode, personKey: string, year: number): P
 
 export async function saveQuotaLimits(quota: QuotaDoc, actor: AttActor): Promise<void> {
   const current = await loadQuota(quota.entity, quota.personKey, quota.year);
-  await saveQuota({ ...quota, used: current?.used ?? quota.used }, actor);
+  await saveQuota({ ...quota, used: current?.used ?? 0, adjustNote: current?.adjustNote || '' }, actor);
+}
+
+export async function adjustQuotaUsed(quota: QuotaDoc, used: number, note: string, actor: AttActor): Promise<void> {
+  const comment = note.trim();
+  if (!comment) throw new Error('Cần ghi chú khi điều chỉnh số ngày đã dùng.');
+  if (!Number.isFinite(used) || used < 0) throw new Error('Số ngày đã dùng không hợp lệ.');
+  const current = await loadQuota(quota.entity, quota.personKey, quota.year);
+  await saveQuota({ ...(current || quota), ...quota, used: roundHalf(used), adjustNote: comment.slice(0, 500), updatedBy: actor.name, updatedAt: new Date().toISOString() }, actor);
+}
+
+export async function readCalendar(entity: EntityCode): Promise<WorkCalendar> {
+  try {
+    const snap = await getDoc(doc(db, ATTENDANCE_COLLECTION, calendarDocId(entity)));
+    return snap.exists() ? calendarOf(snap.data() as CalendarDoc) : calendarOf(null);
+  } catch {
+    return calendarOf(null);
+  }
+}
+
+export async function saveCalendar(calendar: CalendarDoc, actor: AttActor): Promise<void> {
+  await saveErpDocument(ATTENDANCE_COLLECTION, { ...calendar, holidays: calendar.holidays.slice(0, 40) });
+  await audit(actor, calendar.entity, 'DATA_IMPORT_OR_CONVERT', calendar.id, `Cập nhật lịch nghỉ ${calendar.entity}.`);
+}
+
+function personLinkOf(doc: RequestDoc): PersonLink {
+  return {
+    personKey: doc.personKey,
+    ownerUid: doc.ownerUid,
+    profileId: doc.profileId,
+    employeeId: doc.employeeId,
+    employeeCode: doc.employeeCode,
+    employeeName: doc.employeeName,
+    departmentCode: doc.departmentCode,
+    departmentName: doc.departmentName,
+    entity: doc.entity
+  };
 }
 
 export async function commitDecision(args: {
@@ -193,57 +234,71 @@ export async function commitDecision(args: {
   const fresh = (await loadRequest(args.request.id)) || args.request;
   const decided = applyDecision(fresh, args.action, args.actor, args.note, new Date().toISOString());
   if (!decided.ok) throw new Error(decided.error);
-  let quotaNote = '';
   const nextDoc = decided.result.doc;
-  const charges = nextDoc.kind === 'LEAVE' ? annualLeaveCharges(nextDoc) : [];
-  const link = {
-    personKey: nextDoc.personKey,
-    ownerUid: nextDoc.ownerUid,
-    profileId: nextDoc.profileId,
-    employeeId: nextDoc.employeeId,
-    employeeCode: nextDoc.employeeCode,
-    employeeName: nextDoc.employeeName,
-    departmentCode: nextDoc.departmentCode,
-    departmentName: nextDoc.departmentName,
-    entity: nextDoc.entity
-  };
-  const previous: QuotaDoc[] = [];
-  const written: QuotaDoc[] = [];
-  for (const charge of charges) {
-    const current = await loadQuota(nextDoc.entity, nextDoc.personKey, charge.year);
-    const balance = current || blankQuota(link, charge.year, nextDoc.updatedAt);
-    const deducted = applyDeduction(balance, charge.days);
-    if (!deducted.ok) throw new Error(`${charge.year}: ${deducted.error}`);
-    if (current) previous.push(current);
-    written.push({ ...balance, ...deducted.next, year: charge.year, updatedBy: args.actor.name, updatedAt: nextDoc.updatedAt });
-  }
-  for (const quota of written) await saveErpDocument(ATTENDANCE_COLLECTION, quota);
-  try {
-    await saveErpDocument(ATTENDANCE_COLLECTION, nextDoc);
-  } catch (error) {
-    for (const quota of previous) await saveErpDocument(ATTENDANCE_COLLECTION, quota);
-    for (const quota of written) {
-      if (!previous.some((item) => item.id === quota.id)) {
-        await saveErpDocument(ATTENDANCE_COLLECTION, { ...quota, used: 0 });
-      }
+  const charges = nextDoc.kind === 'LEAVE' && nextDoc.status === 'DUYET' ? annualLeaveCharges(nextDoc) : [];
+  const link = personLinkOf(nextDoc);
+  await runTransaction(db, async (tx) => {
+    const ref = doc(db, ATTENDANCE_COLLECTION, nextDoc.id);
+    const snap = await tx.get(ref);
+    const current = snap.exists() ? (snap.data() as RequestDoc) : null;
+    if (current?.status === 'DUYET' && nextDoc.status === 'DUYET') return;
+    const writes: QuotaDoc[] = [];
+    for (const charge of charges) {
+      const quotaRef = doc(db, ATTENDANCE_COLLECTION, quotaDocId(nextDoc.entity, nextDoc.personKey, charge.year));
+      const quotaSnap = await tx.get(quotaRef);
+      const balance = quotaSnap.exists() ? (quotaSnap.data() as QuotaDoc) : blankQuota(link, charge.year, nextDoc.updatedAt);
+      const deducted = applyDeduction(balance, charge.days);
+      if (!deducted.ok) throw new Error(`${charge.year}: ${deducted.error}`);
+      writes.push({ ...balance, ...deducted.next, id: quotaRef.id, kind: 'QUOTA', year: charge.year, updatedBy: args.actor.name, updatedAt: nextDoc.updatedAt });
     }
-    throw error;
-  }
-  if (charges.length) quotaNote = ` Đã trừ phép năm: ${charges.map((item) => `${item.year}: ${item.days}`).join(', ')}.`;
+    writes.forEach((quota) => tx.set(doc(db, ATTENDANCE_COLLECTION, quota.id), quota));
+    tx.set(ref, nextDoc);
+  });
+  const quotaNote = charges.length ? `Đã trừ phép năm: ${charges.map((item) => `${item.year}: ${item.days}`).join(', ')}.` : '';
   const at = nextDoc.updatedAt;
   const decision = args.action === 'APPROVE' ? 'Đã phê duyệt' : 'Từ chối';
-  try {
-    const mirror = args.approval && args.approval.attStep === decided.result.closeStep
-      ? args.approval
-      : approvalFor(nextDoc, decided.result.closeStep, args.actor);
-    await writeApproval(closedApproval(mirror, decision, args.actor, args.note.trim() || decision, at));
-    if (decided.result.openStep) await writeApproval(approvalFor(nextDoc, decided.result.openStep, args.actor));
-  } catch (error) {
-    console.warn('Phiếu phê duyệt chưa cập nhật', error);
-    quotaNote += ' Phiếu ở mục Phê duyệt có thể cần trưởng phòng hoặc Ban Giám đốc đóng lại.';
+  const mirror = args.approval && args.approval.attStep === decided.result.closeStep
+    ? args.approval
+    : approvalFor(nextDoc, decided.result.closeStep, args.actor);
+  await writeApproval(closedApproval(mirror, decision, args.actor, args.note.trim() || decision, at));
+  if (decided.result.openStep) await writeApproval(approvalFor(nextDoc, decided.result.openStep, args.actor));
+  await audit(args.actor, fresh.entity, 'APPROVAL_DECISION', fresh.id, `${decision} ${fresh.kind === 'LEAVE' ? 'đơn nghỉ' : 'làm thêm'} của ${fresh.employeeName}. ${quotaNote}`);
+  return quotaNote;
+}
+
+export async function cancelApprovedLeave(request: LeaveDoc, actor: AttActor, note: string): Promise<void> {
+  const comment = note.trim();
+  if (!comment) throw new Error('Cần lý do hủy đơn đã duyệt.');
+  if (!isHrActor(actor) || actor.uid === request.ownerUid || actor.profileId === request.profileId) {
+    throw new Error('Hành chính – Nhân sự hoặc Ban Giám đốc mới được hủy đơn của người khác.');
   }
-  await audit(args.actor, fresh.entity, 'APPROVAL_DECISION', fresh.id, `${decision} ${fresh.kind === 'LEAVE' ? 'đơn nghỉ' : 'làm thêm'} của ${fresh.employeeName}.${quotaNote}`);
-  return quotaNote.trim();
+  const at = new Date().toISOString();
+  await runTransaction(db, async (tx) => {
+    const ref = doc(db, ATTENDANCE_COLLECTION, request.id);
+    const snap = await tx.get(ref);
+    if (!snap.exists()) throw new Error('Không tìm thấy đơn.');
+    const current = snap.data() as LeaveDoc;
+    if (current.status === 'HUY') return;
+    if (current.status !== 'DUYET' || current.kind !== 'LEAVE') throw new Error('Chỉ hủy đơn nghỉ đã duyệt.');
+    const charges = annualLeaveCharges(current);
+    const writes: QuotaDoc[] = [];
+    for (const charge of charges) {
+      const quotaRef = doc(db, ATTENDANCE_COLLECTION, quotaDocId(current.entity, current.personKey, charge.year));
+      const quotaSnap = await tx.get(quotaRef);
+      if (!quotaSnap.exists()) continue;
+      const balance = quotaSnap.data() as QuotaDoc;
+      writes.push({
+        ...balance,
+        used: Math.max(0, roundHalf(balance.used - charge.days)),
+        adjustNote: `Hoàn phép do hủy đơn ${current.id}: ${comment}`.slice(0, 500),
+        updatedBy: actor.name,
+        updatedAt: at
+      });
+    }
+    writes.forEach((quota) => tx.set(doc(db, ATTENDANCE_COLLECTION, quota.id), quota));
+    tx.set(ref, { ...current, status: 'HUY', hrUid: actor.uid, hrName: actor.name, hrAt: at, hrNote: comment.slice(0, 2000), updatedAt: at });
+  });
+  await audit(actor, request.entity, 'APPROVAL_DECISION', request.id, `Hủy đơn nghỉ đã duyệt của ${request.employeeName}.`);
 }
 
 /** Dùng từ hộp phê duyệt Mục 19. Đơn trên erp_attendance là nguồn quyết định. */

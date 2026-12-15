@@ -1,13 +1,17 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { attendanceError, commitDecision, saveQuotaLimits, submitRequest, withdrawStored } from '../../../lib/attendanceApi';
+import { adjustQuotaUsed, attendanceError, cancelApprovedLeave, commitDecision, saveQuotaLimits, submitRequest, withdrawStored } from '../../../lib/attendanceApi';
 import {
   LEAVE_LABEL,
   requestStatusLabel,
+  annualBalanceIssue,
+  annualLeaveCharges,
   availableDays,
   blankQuota,
   canActOnRequest,
+  canCancelApproved,
   countLeaveDays,
   isHrActor,
+  leaveOverlaps,
   linkEmployee,
   newRequestId,
   quotaDocId,
@@ -19,7 +23,8 @@ import {
   type Half,
   type LeaveDoc,
   type LeaveType,
-  type QuotaDoc
+  type QuotaDoc,
+  type WorkCalendar
 } from '../../../utils/attendance';
 import { Card, btnGhost, btnPrimary, field } from './parts';
 
@@ -31,10 +36,11 @@ interface Props {
   quotas: QuotaDoc[];
   employees: EmployeeMatch[];
   accounts: AccountMatch[];
+  calendar: WorkCalendar;
   onShowToast: (message: string, type?: 'success' | 'info' | 'error') => void;
 }
 
-const LeaveTab: React.FC<Props> = ({ actor, email, entity, leaves, quotas, employees, accounts, onShowToast }) => {
+const LeaveTab: React.FC<Props> = ({ actor, email, entity, leaves, quotas, employees, accounts, calendar, onShowToast }) => {
   const mine = selfLink(actor, employees.find((item) => item.email.trim().toLowerCase() === email.trim().toLowerCase()));
   const person = mine.personKey;
   const [form, setForm] = useState({ type: 'PHEP_NAM' as LeaveType, from: '', to: '', startHalf: 'FULL' as Half, endHalf: 'FULL' as Half, reason: '' });
@@ -42,12 +48,12 @@ const LeaveTab: React.FC<Props> = ({ actor, email, entity, leaves, quotas, emplo
   const [fundYear, setFundYear] = useState(new Date().getFullYear());
   const quota = quotas.find((item) => item.personKey === person && item.year === requestYear) || blankQuota({ ...mine, entity }, requestYear, new Date().toISOString());
   const [fundKey, setFundKey] = useState(person);
-  const [quotaDraft, setQuotaDraft] = useState({ quota: String(quota.quota), carry: String(quota.carryOver) });
+  const [quotaDraft, setQuotaDraft] = useState({ quota: String(quota.quota), carry: String(quota.carryOver), used: String(quota.used), adjustNote: '' });
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState('');
   const sameDay = Boolean(form.from && form.from === form.to);
   const endHalf = sameDay ? form.startHalf : form.endHalf;
-  const counted = form.from && form.to ? countLeaveDays(form.from, form.to, form.startHalf, endHalf) : { days: 0 };
+  const counted = form.from && form.to ? countLeaveDays(form.from, form.to, form.startHalf, endHalf, calendar) : { days: 0 };
   const hr = isHrActor(actor);
   const queue = leaves.filter((item) => canActOnRequest(actor, item));
   const mineRows = leaves.filter((item) => item.ownerUid === actor.uid || item.personKey === actor.profileId);
@@ -56,17 +62,30 @@ const LeaveTab: React.FC<Props> = ({ actor, email, entity, leaves, quotas, emplo
   const fundLink = people.find((item) => item.personKey === fundKey) || mine;
   const fundQuota = quotas.find((item) => item.personKey === fundLink.personKey && item.year === fundYear) || blankQuota({ ...fundLink, entity }, fundYear, new Date().toISOString());
   useEffect(() => {
-    setQuotaDraft({ quota: String(fundQuota.quota), carry: String(fundQuota.carryOver) });
-  }, [fundLink.personKey, fundQuota.quota, fundQuota.carryOver]);
+    setQuotaDraft({ quota: String(fundQuota.quota), carry: String(fundQuota.carryOver), used: String(fundQuota.used), adjustNote: fundQuota.adjustNote || '' });
+  }, [fundLink.personKey, fundQuota.quota, fundQuota.carryOver, fundQuota.used, fundQuota.adjustNote]);
 
   const send = async () => {
     if (!form.reason.trim()) {
       onShowToast('Cần nhập lý do nghỉ.', 'error');
       return;
     }
-    if (counted.error || !(counted.days > 0)) {
-      onShowToast(counted.error || 'Chưa đủ ngày nghỉ.', 'error');
+    if (counted.error || !(counted.days > 0) || counted.days > 60) {
+      onShowToast(counted.error || 'Số ngày nghỉ phải lớn hơn 0 và không quá 60.', 'error');
       return;
+    }
+    const clash = leaves.find((item) => (item.personKey === person || item.ownerUid === actor.uid) && leaveOverlaps({ from: form.from, to: form.to, status: 'CHO_QUAN_LY' }, item));
+    if (clash) {
+      onShowToast(`Trùng đơn ${clash.from} → ${clash.to} (${requestStatusLabel(clash)}).`, 'error');
+      return;
+    }
+    if (form.type === 'PHEP_NAM') {
+      const charges = annualLeaveCharges({ from: form.from, to: form.to, startHalf: form.startHalf, endHalf, days: counted.days, leaveType: form.type }, calendar);
+      const issue = annualBalanceIssue(charges, quotas.filter((item) => item.personKey === person));
+      if (issue) {
+        onShowToast(issue, 'error');
+        return;
+      }
     }
     setBusy(true);
     try {
@@ -122,7 +141,12 @@ const LeaveTab: React.FC<Props> = ({ actor, email, entity, leaves, quotas, emplo
     }
   };
 
+  const fundOwn = fundLink.ownerUid === actor.uid || fundLink.profileId === actor.uid || fundLink.personKey === actor.uid || fundLink.profileId === actor.profileId;
   const saveFund = async () => {
+    if (fundOwn) {
+      onShowToast('Không sửa quỹ phép của chính mình.', 'error');
+      return;
+    }
     const quotaDays = Number(quotaDraft.quota);
     const carryOver = Number(quotaDraft.carry);
     if (!Number.isFinite(quotaDays) || !Number.isFinite(carryOver) || quotaDays < 0 || carryOver < 0) {
@@ -152,6 +176,43 @@ const LeaveTab: React.FC<Props> = ({ actor, email, entity, leaves, quotas, emplo
     }
   };
 
+  const adjustUsed = async () => {
+    if (fundOwn) {
+      onShowToast('Không sửa quỹ phép của chính mình.', 'error');
+      return;
+    }
+    setBusy(true);
+    try {
+      await adjustQuotaUsed({
+        ...fundQuota,
+        id: quotaDocId(entity, fundLink.personKey, fundYear),
+        ...fundLink,
+        entity,
+        year: fundYear,
+        updatedBy: actor.name,
+        updatedAt: new Date().toISOString()
+      }, Number(quotaDraft.used), quotaDraft.adjustNote, actor);
+      onShowToast('Đã điều chỉnh số ngày đã dùng.', 'success');
+    } catch (error) {
+      onShowToast(attendanceError(error), 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const cancelLeave = async (item: LeaveDoc) => {
+    setBusy(true);
+    try {
+      await cancelApprovedLeave(item, actor, note);
+      onShowToast('Đã hủy đơn và hoàn phép năm (nếu có).', 'success');
+      setNote('');
+    } catch (error) {
+      onShowToast(attendanceError(error), 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <div className="space-y-4">
       <Card title={`Quỹ phép năm ${requestYear}`} hint="Số dư theo năm của ngày bắt đầu đơn. Định mức và phép tồn do Hành chính – Nhân sự nhập. Chỉ phép năm đã duyệt mới bị trừ.">
@@ -167,7 +228,10 @@ const LeaveTab: React.FC<Props> = ({ actor, email, entity, leaves, quotas, emplo
             <label className="text-[11px] text-slate-500">Năm<input className={field} value={String(fundYear)} onChange={(event) => setFundYear(Number(event.target.value) || fundYear)} /></label>
             <label className="text-[11px] text-slate-500">Định mức<input className={field} value={quotaDraft.quota} onChange={(event) => setQuotaDraft({ ...quotaDraft, quota: event.target.value })} /></label>
             <label className="text-[11px] text-slate-500">Phép tồn<input className={field} value={quotaDraft.carry} onChange={(event) => setQuotaDraft({ ...quotaDraft, carry: event.target.value })} /></label>
-            <button type="button" className={btnPrimary} disabled={busy} onClick={() => void saveFund()}>Lưu quỹ phép</button>
+            <button type="button" className={btnPrimary} disabled={busy || fundOwn} onClick={() => void saveFund()}>Lưu quỹ phép</button>
+            <label className="text-[11px] text-slate-500">Đã dùng<input className={field} value={quotaDraft.used} onChange={(event) => setQuotaDraft({ ...quotaDraft, used: event.target.value })} /></label>
+            <label className="text-[11px] text-slate-500">Ghi chú điều chỉnh<input className={field} value={quotaDraft.adjustNote} onChange={(event) => setQuotaDraft({ ...quotaDraft, adjustNote: event.target.value })} /></label>
+            <button type="button" className={btnGhost} disabled={busy || fundOwn} onClick={() => void adjustUsed()}>Điều chỉnh đã dùng</button>
           </div>
         )}
         {hr && people.length > 0 && (
@@ -192,7 +256,7 @@ const LeaveTab: React.FC<Props> = ({ actor, email, entity, leaves, quotas, emplo
           </div>
         )}
       </Card>
-      <Card title="Gửi đơn nghỉ" hint="Thứ bảy và chủ nhật không tính. Nửa ngày chỉ trên ngày làm việc.">
+      <Card title="Gửi đơn nghỉ" hint="Ngày nghỉ và ngày lễ không tính. Phép năm bị từ chối nếu vượt số dư hoặc trùng đơn đang chờ hay đã duyệt.">
         <div className="grid gap-2 sm:grid-cols-2">
           <label className="text-[11px] text-slate-500">Loại nghỉ
             <select className={field} value={form.type} onChange={(event) => setForm({ ...form, type: event.target.value as LeaveType })}>
@@ -219,6 +283,12 @@ const LeaveTab: React.FC<Props> = ({ actor, email, entity, leaves, quotas, emplo
         <button type="button" className={`${btnPrimary} mt-2`} disabled={busy} onClick={() => void send()}>Gửi đơn</button>
       </Card>
       <RequestTable title="Đơn của tôi" rows={mineRows} onWithdraw={(item) => void withdrawStored(item, actor).then(() => onShowToast('Đã rút đơn.', 'success')).catch((error: unknown) => onShowToast(attendanceError(error), 'error'))} />
+      {hr && leaves.some((item) => canCancelApproved(actor, item)) && (
+        <Card title="Hủy đơn đã duyệt" hint="Hành chính – Nhân sự hoặc Ban Giám đốc hủy đơn của người khác. Phép năm được hoàn trong cùng một lần ghi.">
+          <textarea className={`${field} mb-2`} rows={2} placeholder="Lý do hủy" value={note} onChange={(event) => setNote(event.target.value)} />
+          <RequestTable bare rows={leaves.filter((item) => canCancelApproved(actor, item))} onCancel={(item) => void cancelLeave(item)} />
+        </Card>
+      )}
       {queue.length > 0 && (
         <Card title="Chờ tôi duyệt" hint="Bước 1: quản lý trực tiếp. Bước 2: Hành chính – Nhân sự. Không tự duyệt đơn của mình.">
           <textarea className={`${field} mb-2`} rows={2} placeholder="Ý kiến (bắt buộc khi từ chối)" value={note} onChange={(event) => setNote(event.target.value)} />
@@ -236,7 +306,8 @@ const RequestTable: React.FC<{
   onWithdraw?: (item: LeaveDoc) => void;
   onApprove?: (item: LeaveDoc) => void;
   onReject?: (item: LeaveDoc) => void;
-}> = ({ title, bare, rows, onWithdraw, onApprove, onReject }) => {
+  onCancel?: (item: LeaveDoc) => void;
+}> = ({ title, bare, rows, onWithdraw, onApprove, onReject, onCancel }) => {
   const body = (
     <>
     {!rows.length && <p className="text-xs text-slate-500">Chưa có đơn.</p>}
@@ -253,6 +324,7 @@ const RequestTable: React.FC<{
             {onWithdraw && item.status === 'CHO_QUAN_LY' && <button type="button" className={btnGhost} onClick={() => onWithdraw(item)}>Rút đơn</button>}
             {onApprove && <button type="button" className={btnPrimary} onClick={() => onApprove(item)}>Duyệt</button>}
             {onReject && <button type="button" className={btnGhost} onClick={() => onReject(item)}>Từ chối</button>}
+            {onCancel && <button type="button" className={btnGhost} onClick={() => onCancel(item)}>Hủy và hoàn phép</button>}
           </div>
         </li>
       ))}

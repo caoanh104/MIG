@@ -7,9 +7,15 @@ import {
   buildMonthlySummary,
   canDecideAttendanceApproval,
   canUnlockMonth,
+  annualBalanceIssue,
+  approvalFor,
   countLeaveDays,
   countMarks,
+  dayKindIssue,
   leaveDaysInMonth,
+  leaveOverlaps,
+  linkEmployee,
+  otLimitWarning,
   normalizeDays,
   parseDayCode,
   parseTimesheetMatrix,
@@ -229,7 +235,9 @@ assert.equal(matrix.rows[0].errors.length, 0);
 assert.equal(matrix.rows[0].days[0], 'C');
 assert.equal(matrix.rows[0].days[1], 'N');
 assert.equal(matrix.rows[0].days[2], 'L');
-assert.equal(matrix.rows[0].link?.personKey, 'uid-nv');
+assert.equal(matrix.rows[0].link?.personKey, 'e1');
+assert.equal(matrix.rows[0].link?.ownerUid, 'uid-nv');
+assert.equal(String(matrix.rows[0].link?.personKey).startsWith('e-'), false);
 const badMonth = parseTimesheetMatrix(
   [
     ['Mã nhân sự', 'Họ tên', 'Pháp nhân', 'Tháng', '1'],
@@ -303,5 +311,38 @@ assert.equal(canDecideApprovalItem(staffUser, {
   entity: 'MIG',
   requesterUid: staff.profileId
 }), false);
+
+const span = countLeaveDays('2026-03-31', '2026-04-01', 'PM', 'FULL');
+assert.equal(span.days, 1.5);
+const march = leaveDaysInMonth(leave({ from: '2026-03-31', to: '2026-04-01', startHalf: 'PM', endHalf: 'FULL', days: 1.5, status: 'DUYET' }), '2026-03');
+const april = leaveDaysInMonth(leave({ from: '2026-03-31', to: '2026-04-01', startHalf: 'PM', endHalf: 'FULL', days: 1.5, status: 'DUYET' }), '2026-04');
+assert.equal(march + april, 1.5);
+assert.equal(countLeaveDays('2026-03-18', '2026-03-18', 'PM', 'PM').days, 0.5);
+assert.equal(countLeaveDays('2026-03-21', '2026-03-21', 'FULL', 'FULL', { saturday: 'HALF', holidays: [] }).days, 0.5);
+assert.equal(countLeaveDays('2026-03-18', '2026-03-18', 'FULL', 'FULL', { saturday: 'OFF', holidays: ['2026-03-18'] }).error?.includes('ngày lễ') || countLeaveDays('2026-03-18', '2026-03-18', 'FULL', 'FULL', { saturday: 'OFF', holidays: ['2026-03-18'] }).days === 0, true);
+assert.equal(leaveOverlaps({ from: '2026-03-02', to: '2026-03-04', status: 'CHO_QUAN_LY' }, { id: 'a', from: '2026-03-04', to: '2026-03-04', status: 'DUYET' }), true);
+assert.equal(leaveOverlaps({ from: '2026-03-02', to: '2026-03-04', status: 'CHO_QUAN_LY' }, { id: 'a', from: '2026-03-04', to: '2026-03-04', status: 'HUY' }), false);
+assert.equal(annualBalanceIssue([{ year: 2026, days: 2 }], [{ year: 2026, quota: 1, carryOver: 0, used: 0 }])?.includes('Không đủ'), true);
+assert.equal(dayKindIssue('2026-03-21', 'THUONG')?.includes('ngày nghỉ'), true);
+assert.equal(otLimitWarning(41, 10)?.includes('40'), true);
+const linked = linkEmployee(
+  { id: 'emp-1', code: 'NV1', fullName: 'Le Van Mau', email: 'khac@example.test', entity: 'MIG', department: 'Kinh doanh' },
+  [
+    { id: 'mail-only', email: 'khac@example.test', fullName: 'Mail', departmentCode: 'PHONG_KINH_DOANH', departmentName: 'Kinh doanh', entity: 'MIG', status: 'ACTIVE' },
+    { id: 'emp-1', email: 'dung@example.test', fullName: 'Dung', departmentCode: 'PHONG_KINH_DOANH', departmentName: 'Kinh doanh', entity: 'MIG', status: 'ACTIVE' }
+  ]
+);
+assert.equal(linked.personKey, 'emp-1');
+assert.equal(linked.ownerUid, 'emp-1');
+const unlinked = linkEmployee(
+  { id: 'emp-2', code: 'NV2', fullName: 'Tran Thi Mau', email: '', entity: 'MIG', department: 'Kinh doanh' },
+  []
+);
+assert.equal(unlinked.personKey, 'emp-2');
+assert.equal(unlinked.personKey.startsWith('e-'), false);
+const ticket = approvalFor(leave({ reason: 'Ly do rieng tu' }), 'QUAN_LY', staff);
+assert.equal(ticket.title.includes('Ly do'), false);
+assert.equal(ticket.title.startsWith('Đơn nghỉ phép'), true);
+assert.equal(ticket.brief, '');
 
 console.log('attendance.test: OK');

@@ -1,9 +1,11 @@
-import React, { useMemo, useState } from 'react';
-import { attendanceError, readLock, saveLock, saveTimesheets } from '../../../lib/attendanceApi';
+import React, { useEffect, useMemo, useState } from 'react';
+import { attendanceError, readLock, saveCalendar, saveLock, saveTimesheets } from '../../../lib/attendanceApi';
 import {
   DAY_LABEL,
+  blankCalendar,
   blankLock,
   blankSheet,
+  calendarDocId,
   canEditTimesheet,
   canLockMonth,
   canUnlockMonth,
@@ -16,12 +18,15 @@ import {
   templateRows,
   workDayEquivalent,
   type AttActor,
+  type CalendarDoc,
   type DayCode,
   type EmployeeMatch,
   type EntityCode,
   type ImportRow,
   type LockDoc,
-  type TimesheetDoc
+  type SaturdayMode,
+  type TimesheetDoc,
+  type WorkCalendar
 } from '../../../utils/attendance';
 import type { AccountMatch } from '../../../utils/attendance';
 import { downloadXlsx, readXlsxMatrix, xlsxFailureMessage } from '../../../utils/xlsxExport';
@@ -46,15 +51,21 @@ interface Props {
   employees: EmployeeMatch[];
   accounts: AccountMatch[];
   hr: boolean;
+  calendar: WorkCalendar;
+  calendarDoc: CalendarDoc | null;
+  onCalendar: (next: WorkCalendar) => void;
   onShowToast: (message: string, type?: 'success' | 'info' | 'error') => void;
 }
 
-const TimesheetTab: React.FC<Props> = ({ actor, entity, sheets, locks, employees, accounts, hr, onShowToast }) => {
+const TimesheetTab: React.FC<Props> = ({ actor, entity, sheets, locks, employees, accounts, hr, calendar, calendarDoc, onCalendar, onShowToast }) => {
   const [month, setMonth] = useState(monthNow());
   const [personKey, setPersonKey] = useState(actor.profileId || actor.uid);
   const [draft, setDraft] = useState<string | null>(null);
   const [note, setNote] = useState('');
   const [preview, setPreview] = useState<ImportRow[] | null>(null);
+  const [overwriteOk, setOverwriteOk] = useState(false);
+  const [holidayText, setHolidayText] = useState(calendar.holidays.join('\n'));
+  useEffect(() => { setHolidayText(calendar.holidays.join('\n')); }, [calendar]);
   const [busy, setBusy] = useState(false);
   const people = useMemo(
     () => employees.filter((item) => item.entity === entity).map((item) => linkEmployee(item, accounts)),
@@ -79,7 +90,8 @@ const TimesheetTab: React.FC<Props> = ({ actor, entity, sheets, locks, employees
     return () => { stop = true; };
   }, [entity, month, knownLock]);
   const locked = knownLock ? knownLock.locked : !!remoteLocked;
-  const editable = hr && canEditTimesheet(actor, locked) && !!activeLink;
+  const ownRow = !!activeLink && (activeLink.ownerUid === actor.uid || activeLink.profileId === actor.uid || activeLink.personKey === actor.uid || activeLink.profileId === actor.profileId || activeLink.ownerUid === actor.profileId);
+  const editable = hr && canEditTimesheet(actor, locked) && !!activeLink && !ownRow;
   const counts = countMarks(days, month);
   const total = daysInMonth(month);
 
@@ -132,6 +144,7 @@ const TimesheetTab: React.FC<Props> = ({ actor, entity, sheets, locks, employees
         onShowToast(parsed.error, 'error');
         return;
       }
+      setOverwriteOk(false);
       setPreview(parsed.rows);
     } catch (error) {
       onShowToast(xlsxFailureMessage(error), 'error');
@@ -162,9 +175,16 @@ const TimesheetTab: React.FC<Props> = ({ actor, entity, sheets, locks, employees
       const blocked = locks.filter((item) => item.locked).map((item) => `${item.entity}-${item.yearMonth}`);
       const open = batch.filter((item) => !blocked.includes(`${item.entity}-${item.yearMonth}`));
       if (!open.length) throw new Error('Các tháng trong file đã chốt công.');
-      await saveTimesheets(open, actor);
+      const replaced = open.filter((item) => sheets.some((sheet) => sheet.personKey === item.personKey && sheet.yearMonth === item.yearMonth));
+      if (replaced.length && !overwriteOk) {
+        setOverwriteOk(true);
+        onShowToast(`Có ${replaced.length} dòng ghi đè bảng đang có. Bấm xác nhận để lưu.`, 'info');
+        return;
+      }
+      const result = await saveTimesheets(open, actor);
       setPreview(null);
-      onShowToast(`Đã lưu ${open.length} bảng công.`, 'success');
+      setOverwriteOk(false);
+      onShowToast(`Đã lưu ${result.saved} bảng công (${result.batches} đợt${replaced.length ? `, ghi đè ${replaced.length}` : ''}).`, 'success');
     } catch (error) {
       onShowToast(attendanceError(error), 'error');
     } finally {
@@ -215,6 +235,7 @@ const TimesheetTab: React.FC<Props> = ({ actor, entity, sheets, locks, employees
           </div>
         }
       >
+        {ownRow && <p className="mb-3 rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600">Không sửa bảng công của chính mình.</p>}
         {locked && <p className="mb-3 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">Tháng {month} đã chốt công. Chỉ Ban Giám đốc mở lại được.</p>}
         {!hr && !stored && <p className="text-xs text-slate-500">Chưa có bảng công tháng {month}. Hành chính – Nhân sự nhập hoặc nhập từ Excel.</p>}
         <div className="grid grid-cols-7 gap-1 text-center text-[11px]">
@@ -265,17 +286,42 @@ const TimesheetTab: React.FC<Props> = ({ actor, entity, sheets, locks, employees
                       <td>{row.link?.employeeName || '—'}</td>
                       <td>{row.yearMonth}</td>
                       <td>{workDayEquivalent(countMarks(row.days, row.yearMonth))}</td>
-                      <td className="text-rose-700">{row.errors.join(' ')}</td>
+                      <td className="text-rose-700">{row.errors.join(' ')}{row.link && sheets.some((sheet) => sheet.personKey === row.link?.personKey && sheet.yearMonth === row.yearMonth) ? ' Sẽ ghi đè bảng đang có.' : ''}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
               <div className="mt-2 flex gap-2">
-                <button type="button" className={btnPrimary} disabled={busy} onClick={() => void savePreview()}>Lưu các dòng hợp lệ</button>
+                <button type="button" className={btnPrimary} disabled={busy} onClick={() => void savePreview()}>{overwriteOk ? 'Xác nhận ghi đè và lưu' : 'Lưu các dòng hợp lệ'}</button>
                 <button type="button" className={btnGhost} onClick={() => setPreview(null)}>Đóng xem trước</button>
               </div>
             </div>
           )}
+        </Card>
+      )}
+      {hr && (
+        <Card title="Lịch làm việc" hint="Mặc định thứ bảy nghỉ. Ngày lễ không tính vào đơn nghỉ. Hành chính – Nhân sự của pháp nhân được sửa.">
+          <div className="flex flex-wrap items-end gap-2">
+            <label className="text-[11px] text-slate-500">Thứ bảy
+              <select className={field} value={calendar.saturday} onChange={(event) => onCalendar({ ...calendar, saturday: event.target.value as SaturdayMode })}>
+                <option value="OFF">Nghỉ</option>
+                <option value="HALF">Nửa ngày</option>
+                <option value="WORK">Làm việc</option>
+              </select>
+            </label>
+            <label className="text-[11px] text-slate-500">Ngày lễ (mỗi dòng YYYY-MM-DD)
+              <textarea className={field} rows={3} value={holidayText} onChange={(event) => setHolidayText(event.target.value)} />
+            </label>
+            <button type="button" className={btnPrimary} disabled={busy} onClick={() => {
+              const holidays = holidayText.split(/\s+/).map((item) => item.trim()).filter((item) => /^\d{4}-\d{2}-\d{2}$/.test(item)).slice(0, 40);
+              const next = calendarDoc || blankCalendar(entity, new Date().toISOString());
+              setBusy(true);
+              void saveCalendar({ ...next, id: calendarDocId(entity), entity, saturday: calendar.saturday, holidays, updatedBy: actor.name, updatedAt: new Date().toISOString() }, actor)
+                .then(() => { onCalendar({ saturday: calendar.saturday, holidays }); onShowToast('Đã lưu lịch làm việc.', 'success'); })
+                .catch((error: unknown) => onShowToast(attendanceError(error), 'error'))
+                .finally(() => setBusy(false));
+            }}>Lưu lịch</button>
+          </div>
         </Card>
       )}
     </div>

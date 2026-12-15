@@ -11,7 +11,7 @@ export const ATTENDANCE_COLLECTION = 'erp_attendance';
 export const ATTENDANCE_MODULE = '24_CHAM_CONG';
 
 export type EntityCode = 'MIG' | 'MVN' | 'MSG';
-export type AttendanceKind = 'SHEET' | 'LEAVE' | 'QUOTA' | 'OT' | 'LOCK';
+export type AttendanceKind = 'SHEET' | 'LEAVE' | 'QUOTA' | 'OT' | 'LOCK' | 'CAL';
 export type DayCode = 'C' | 'N' | 'P' | 'K' | 'L' | 'T' | '.';
 export type LeaveType =
   | 'PHEP_NAM'
@@ -21,7 +21,7 @@ export type LeaveType =
   | 'THAI_SAN'
   | 'KHAC';
 export type Half = 'FULL' | 'AM' | 'PM';
-export type RequestStatus = 'CHO_QUAN_LY' | 'CHO_HCNS' | 'DUYET' | 'TU_CHOI';
+export type RequestStatus = 'CHO_QUAN_LY' | 'CHO_HCNS' | 'DUYET' | 'TU_CHOI' | 'HUY';
 export type OtDayKind = 'THUONG' | 'NGHI' | 'LE';
 export type ApprovalStep = 'QUAN_LY' | 'HCNS';
 
@@ -54,7 +54,8 @@ export const STATUS_LABEL: Record<RequestStatus, string> = {
   CHO_QUAN_LY: 'Chờ quản lý',
   CHO_HCNS: 'Chờ Hành chính – Nhân sự',
   DUYET: 'Đã duyệt',
-  TU_CHOI: 'Từ chối'
+  TU_CHOI: 'Từ chối',
+  HUY: 'Đã hủy'
 };
 
 export function requestStatusLabel(item: { status: RequestStatus; managerUid?: string; hrUid?: string }): string {
@@ -218,6 +219,7 @@ export interface QuotaDoc {
   quota: number;
   carryOver: number;
   used: number;
+  adjustNote?: string;
   updatedBy: string;
   updatedAt: string;
 }
@@ -235,7 +237,17 @@ export interface LockDoc {
   updatedAt: string;
 }
 
-export type AttendanceDoc = TimesheetDoc | LeaveDoc | OtDoc | QuotaDoc | LockDoc;
+export interface CalendarDoc {
+  id: string;
+  kind: 'CAL';
+  entity: EntityCode;
+  saturday: 'OFF' | 'HALF' | 'WORK';
+  holidays: string[];
+  updatedBy: string;
+  updatedAt: string;
+}
+
+export type AttendanceDoc = TimesheetDoc | LeaveDoc | OtDoc | QuotaDoc | LockDoc | CalendarDoc;
 export type RequestDoc = LeaveDoc | OtDoc;
 
 export interface PayrollMonthRow {
@@ -380,6 +392,10 @@ export function lockDocId(entity: EntityCode, yearMonth: string): string {
   return `lk-${entity}-${yearMonth}`;
 }
 
+export function calendarDocId(entity: EntityCode): string {
+  return `cal-${entity}`;
+}
+
 export function newRequestId(prefix: 'lv' | 'ot', uid: string): string {
   const rand = Math.random().toString(36).slice(2, 8);
   return `${prefix}-${docIdSafe(uid).slice(0, 24)}-${Date.now().toString(36)}-${rand}`.slice(0, 100);
@@ -396,6 +412,15 @@ function parseIso(iso: string): Date | null {
   return date;
 }
 
+export type SaturdayMode = 'OFF' | 'HALF' | 'WORK';
+
+export interface WorkCalendar {
+  saturday: SaturdayMode;
+  holidays: readonly string[];
+}
+
+export const DEFAULT_CALENDAR: WorkCalendar = { saturday: 'OFF', holidays: [] };
+
 export function isWeekend(iso: string): boolean {
   const date = parseIso(iso);
   if (!date) return false;
@@ -403,11 +428,24 @@ export function isWeekend(iso: string): boolean {
   return day === 0 || day === 6;
 }
 
+function isoOf(date: Date): string {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
+
+function dayWeight(date: Date, calendar: WorkCalendar): number {
+  if (calendar.holidays.includes(isoOf(date))) return 0;
+  const weekday = date.getDay();
+  if (weekday === 0) return 0;
+  if (weekday === 6) return calendar.saturday === 'WORK' ? 1 : calendar.saturday === 'HALF' ? 0.5 : 0;
+  return 1;
+}
+
 export function countLeaveDays(
   from: string,
   to: string,
   startHalf: Half,
-  endHalf: Half
+  endHalf: Half,
+  calendar: WorkCalendar = DEFAULT_CALENDAR
 ): { days: number; error?: string } {
   const start = parseIso(from);
   const end = parseIso(to);
@@ -415,28 +453,28 @@ export function countLeaveDays(
   if (end < start) return { days: 0, error: 'Ngày kết thúc phải sau ngày bắt đầu.' };
   const span = Math.round((end.getTime() - start.getTime()) / 86400000);
   if (span > 366) return { days: 0, error: 'Khoảng nghỉ quá 366 ngày.' };
-  let days = 0;
+  const weights: number[] = [];
   for (let i = 0; i <= span; i += 1) {
     const date = new Date(start.getFullYear(), start.getMonth(), start.getDate() + i);
-    const weekday = date.getDay();
-    if (weekday === 0 || weekday === 6) continue;
-    days += 1;
+    weights.push(dayWeight(date, calendar));
   }
-  if (days === 0) return { days: 0, error: 'Khoảng chọn không có ngày làm việc (đã trừ thứ bảy và chủ nhật).' };
-  if ((startHalf !== 'FULL' && isWeekend(from)) || (from !== to && endHalf !== 'FULL' && isWeekend(to))) {
-    return { days: 0, error: 'Nửa ngày chỉ gắn vào ngày làm việc.' };
+  if (!weights.some((weight) => weight > 0)) {
+    return { days: 0, error: 'Khoảng chọn không có ngày làm việc (đã trừ ngày nghỉ và ngày lễ).' };
   }
   if (from === to) {
-    if (startHalf !== 'FULL' && endHalf !== 'FULL' && startHalf !== endHalf) return { days: 1 };
-    return { days: startHalf === 'FULL' && endHalf === 'FULL' ? days : 0.5 };
+    const weight = weights[0];
+    if (startHalf !== 'FULL' && endHalf !== 'FULL' && startHalf !== endHalf) return { days: weight >= 1 ? 1 : weight };
+    if (startHalf === 'FULL' && endHalf === 'FULL') return { days: weight };
+    return { days: weight >= 1 ? 0.5 : weight };
   }
-  if (startHalf !== 'FULL') days -= 0.5;
-  if (endHalf !== 'FULL') days -= 0.5;
+  if (startHalf !== 'FULL' && weights[0] >= 1) weights[0] = 0.5;
+  if (endHalf !== 'FULL' && weights[weights.length - 1] >= 1) weights[weights.length - 1] = 0.5;
+  const days = roundHalf(weights.reduce((sum, weight) => sum + weight, 0));
   if (days <= 0) return { days: 0, error: 'Số ngày nghỉ không hợp lệ.' };
-  return { days: roundHalf(days) };
+  return { days };
 }
 
-export function annualLeaveCharges(doc: Pick<LeaveDoc, 'from' | 'to' | 'startHalf' | 'endHalf' | 'days' | 'leaveType'>): Array<{ year: number; days: number }> {
+export function annualLeaveCharges(doc: Pick<LeaveDoc, 'from' | 'to' | 'startHalf' | 'endHalf' | 'days' | 'leaveType'>, calendar: WorkCalendar = DEFAULT_CALENDAR): Array<{ year: number; days: number }> {
   if (doc.leaveType !== 'PHEP_NAM' || !(doc.days > 0)) return [];
   const start = Number(doc.from.slice(0, 4));
   const end = Number(doc.to.slice(0, 4));
@@ -448,7 +486,8 @@ export function annualLeaveCharges(doc: Pick<LeaveDoc, 'from' | 'to' | 'startHal
     for (let month = 1; month <= 12; month += 1) {
       days += leaveDaysInMonth(
         { ...doc, status: 'DUYET' },
-        `${year}-${String(month).padStart(2, '0')}`
+        `${year}-${String(month).padStart(2, '0')}`,
+        calendar
       );
     }
     const rounded = roundHalf(days);
@@ -457,7 +496,7 @@ export function annualLeaveCharges(doc: Pick<LeaveDoc, 'from' | 'to' | 'startHal
   return charges;
 }
 
-export function leaveDaysInMonth(doc: Pick<LeaveDoc, 'from' | 'to' | 'startHalf' | 'endHalf' | 'status'>, yearMonth: string): number {
+export function leaveDaysInMonth(doc: Pick<LeaveDoc, 'from' | 'to' | 'startHalf' | 'endHalf' | 'status'>, yearMonth: string, calendar: WorkCalendar = DEFAULT_CALENDAR): number {
   if (doc.status !== 'DUYET') return 0;
   const limit = daysInMonth(yearMonth);
   if (!limit) return 0;
@@ -469,7 +508,31 @@ export function leaveDaysInMonth(doc: Pick<LeaveDoc, 'from' | 'to' | 'startHalf'
   if (from > to) return 0;
   const startHalf: Half = from === doc.from ? doc.startHalf : 'FULL';
   const endHalf: Half = to === doc.to ? doc.endHalf : 'FULL';
-  return countLeaveDays(from, to, startHalf, endHalf).days;
+  return countLeaveDays(from, to, startHalf, endHalf, calendar).days;
+}
+
+export function leaveOverlaps(candidate: Pick<LeaveDoc, 'from' | 'to' | 'status'>, existing: Pick<LeaveDoc, 'from' | 'to' | 'status' | 'id'>): boolean {
+  if (candidate.status === 'TU_CHOI' || candidate.status === 'HUY' || existing.status === 'TU_CHOI' || existing.status === 'HUY') return false;
+  return candidate.from <= existing.to && existing.from <= candidate.to;
+}
+
+export function otLimitWarning(monthHours: number, yearHours: number): string | null {
+  const notes: string[] = [];
+  if (monthHours > 40) notes.push(`Tháng này ${monthHours} giờ, vượt 40 giờ.`);
+  if (yearHours > 300) notes.push(`Năm nay ${yearHours} giờ, vượt 300 giờ.`);
+  return notes.length ? notes.join(' ') : null;
+}
+
+export function dayKindIssue(date: string, dayKind: OtDayKind, calendar: WorkCalendar = DEFAULT_CALENDAR): string | null {
+  const parsed = parseIso(date);
+  if (!parsed) return 'Ngày không hợp lệ.';
+  const weight = dayWeight(parsed, calendar);
+  const off = weight === 0;
+  const half = weight === 0.5;
+  if (dayKind === 'THUONG' && off) return 'Ngày này là ngày nghỉ hoặc lễ, không phải ngày thường.';
+  if (dayKind === 'LE' && !calendar.holidays.includes(date)) return 'Ngày này chưa có trong danh sách ngày lễ.';
+  if (dayKind === 'NGHI' && !off && !half) return 'Ngày này là ngày làm việc, không phải ngày nghỉ.';
+  return null;
 }
 
 export function validOtHours(hours: number): boolean {
@@ -500,7 +563,7 @@ export function applyDeduction(
 }
 
 export function canDecideAttendanceApproval(
-  user: { id?: string; role?: string; departmentCode?: string; entity?: string; status?: string } | null | undefined,
+  user: { id?: string; uid?: string; role?: string; departmentCode?: string; entity?: string; status?: string } | null | undefined,
   item: {
     sourceType?: string;
     moduleCode?: string;
@@ -514,7 +577,8 @@ export function canDecideAttendanceApproval(
 ): boolean {
   if (!user || user.status === 'LOCKED' || user.status === 'DELETED') return false;
   if (item.sourceType !== 'erp_attendance' && item.moduleCode !== ATTENDANCE_MODULE) return false;
-  if (user.id && (item.requesterUid === user.id || item.createdByUid === user.id)) return false;
+  const selfIds = [user.id, user.uid].filter((id): id is string => !!id);
+  if (selfIds.some((id) => id === item.requesterUid || id === item.createdByUid)) return false;
   const board = user.role === 'SUPREME_ADMIN' || user.departmentCode === 'BAN_TONG_GIAM_DOC';
   const entOk = board || user.entity === 'ALL' || !item.entity || user.entity === item.entity;
   if (!entOk) return false;
@@ -539,6 +603,21 @@ export function canActOnRequest(actor: AttActor, doc: RequestDoc): boolean {
     return isHrActor(actor);
   }
   return false;
+}
+
+export function canCancelApproved(actor: AttActor, doc: LeaveDoc): boolean {
+  if (!isActiveActor(actor) || !isHrActor(actor) || !sameEntity(actor, doc.entity) || doc.status !== 'DUYET') return false;
+  return actor.uid !== doc.ownerUid && actor.uid !== doc.profileId && actor.profileId !== doc.profileId && actor.profileId !== doc.ownerUid;
+}
+
+export function annualBalanceIssue(charges: readonly { year: number; days: number }[], balances: readonly { year: number; quota: number; carryOver: number; used: number }[]): string | null {
+  for (const charge of charges) {
+    const balance = balances.find((item) => item.year === charge.year) || { quota: 0, carryOver: 0, used: 0 };
+    if (charge.days > availableDays(balance)) {
+      return `Không đủ phép năm ${charge.year}. Còn ${availableDays(balance)} ngày, đơn cần ${charge.days} ngày.`;
+    }
+  }
+  return null;
 }
 
 export interface DecisionResult {
@@ -609,30 +688,21 @@ export function managerFilesForOther(actor: AttActor, subject: Pick<PersonLink, 
 
 export function linkEmployee(employee: EmployeeMatch, accounts: readonly AccountMatch[]): PersonLink {
   const email = employee.email.trim().toLowerCase();
-  const account = accounts.find((item) => item.status !== 'LOCKED' && item.status !== 'DELETED' && item.email.trim().toLowerCase() === email);
-  const entity = entityCode(employee.entity);
-  if (account) {
-    return {
-      personKey: account.id,
-      ownerUid: account.id,
-      profileId: account.id,
-      employeeId: employee.id,
-      employeeCode: employee.code,
-      employeeName: employee.fullName,
-      departmentCode: account.departmentCode,
-      departmentName: account.departmentName || employee.department,
-      entity: entityCode(account.entity === 'ALL' ? employee.entity : account.entity)
-    };
-  }
+  const active = (item: AccountMatch) => item.status !== 'LOCKED' && item.status !== 'DELETED';
+  const byId = accounts.find((item) => active(item) && item.id === employee.id);
+  const byEmail = email ? accounts.find((item) => active(item) && item.email.trim().toLowerCase() === email) : undefined;
+  const account = byId || byEmail;
+  const entity = entityCode(account && account.entity !== 'ALL' ? account.entity : employee.entity);
+  const stable = docIdSafe(employee.id);
   return {
-    personKey: `e-${docIdSafe(employee.id) || 'nv'}`,
-    ownerUid: '',
-    profileId: '',
+    personKey: stable || account?.id || 'nv',
+    ownerUid: account?.id || '',
+    profileId: account?.id || '',
     employeeId: employee.id,
     employeeCode: employee.code,
     employeeName: employee.fullName,
-    departmentCode: '',
-    departmentName: employee.department,
+    departmentCode: account?.departmentCode || '',
+    departmentName: account?.departmentName || employee.department,
     entity
   };
 }
@@ -697,6 +767,17 @@ export function blankQuota(link: PersonLink, year: number, at: string): QuotaDoc
     used: 0,
     updatedBy: ''
   };
+}
+
+export function blankCalendar(entity: EntityCode, at: string): CalendarDoc {
+  return { id: calendarDocId(entity), kind: 'CAL', entity, saturday: 'OFF', holidays: [], updatedBy: '', updatedAt: at };
+}
+
+export function calendarOf(doc: CalendarDoc | null | undefined): WorkCalendar {
+  if (!doc) return DEFAULT_CALENDAR;
+  const saturday = doc.saturday === 'HALF' || doc.saturday === 'WORK' ? doc.saturday : 'OFF';
+  const holidays = (doc.holidays || []).filter((day) => /^\d{4}-\d{2}-\d{2}$/.test(day)).slice(0, 40);
+  return { saturday, holidays };
 }
 
 export function blankLock(entity: EntityCode, yearMonth: string, at: string): LockDoc {
@@ -987,10 +1068,11 @@ export function approvalFor(
   step: ApprovalStep,
   actor: AttActor
 ): ERPApprovalRequest & { attStep: ApprovalStep; deptCode: string; managerUid: string } {
+  const span = doc.kind === 'LEAVE' ? `${doc.from} → ${doc.to}` : doc.date;
   const what = doc.kind === 'LEAVE'
-    ? `Đơn ${LEAVE_LABEL[doc.leaveType].toLowerCase()} — ${doc.employeeName} — ${doc.days} ngày`
-    : `Làm thêm giờ — ${doc.employeeName} — ${doc.hours} giờ (${OT_LABEL[doc.dayKind].toLowerCase()})`;
-  const title = step === 'HCNS' ? `${what} — bước Hành chính – Nhân sự` : what;
+    ? `Đơn nghỉ phép – ${doc.employeeName} – ${span}`
+    : `Đơn làm thêm giờ – ${doc.employeeName} – ${span}`;
+  const title = step === 'HCNS' ? `${what} – bước Hành chính – Nhân sự` : what;
   const id = step === 'HCNS' ? `${doc.approvalId}-hr`.slice(0, 120) : doc.approvalId;
   return {
     ...buildApprovalRequest({
@@ -1008,7 +1090,7 @@ export function approvalFor(
     attStep: step,
     deptCode: doc.departmentCode,
     managerUid: doc.managerUid,
-    brief: doc.kind === 'LEAVE' ? `${doc.from} → ${doc.to}. ${doc.reason}` : `${doc.date}. ${doc.reason}`
+    brief: ''
   };
 }
 
@@ -1032,6 +1114,13 @@ export function closedApproval(
 
 export function otHoursOnDate(items: readonly OtDoc[], personKey: string, date: string, ignoreId?: string): number {
   return roundHalf(items
-    .filter((item) => item.personKey === personKey && item.date === date && item.id !== ignoreId && item.status !== 'TU_CHOI')
+    .filter((item) => item.personKey === personKey && item.date === date && item.id !== ignoreId && item.status !== 'TU_CHOI' && item.status !== 'HUY')
     .reduce((sum, item) => sum + item.hours, 0));
+}
+
+export function otPeriodHours(items: readonly OtDoc[], personKey: string, yearMonth: string, year: number): { month: number; yearTotal: number } {
+  const open = items.filter((item) => item.personKey === personKey && item.status !== 'TU_CHOI' && item.status !== 'HUY');
+  const month = roundHalf(open.filter((item) => item.yearMonth === yearMonth).reduce((sum, item) => sum + item.hours, 0));
+  const yearTotal = roundHalf(open.filter((item) => item.date.startsWith(`${year}-`)).reduce((sum, item) => sum + item.hours, 0));
+  return { month, yearTotal };
 }
