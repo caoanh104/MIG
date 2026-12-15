@@ -6,15 +6,45 @@
 
 import { escapeHtmlStrict } from '../config/company';
 
+const QUOTED_TAG = /<(?:[^>"']|"[^"]*"|'[^']*')*>/g;
+const EVENT_HANDLER = /^on\w+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]*)/i;
+
 /**
- * Bỏ thẻ script và thuộc tính sự kiện nằm trong thẻ.
+ * Bỏ thẻ script và thuộc tính sự kiện.
+ * Dấu > trong thuộc tính có ngoặc không cắt thẻ, nên onerror phía sau vẫn bị gỡ.
  * Chữ trong nội dung (ví dụ "online = 2") giữ nguyên.
  */
+function stripHandlersInTag(tag: string): string {
+  let out = '';
+  let quote: '"' | "'" | null = null;
+  for (let i = 0; i < tag.length; i += 1) {
+    const ch = tag[i];
+    if (quote) {
+      out += ch;
+      if (ch === quote) quote = null;
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+      out += ch;
+      continue;
+    }
+    const prev = i === 0 ? '<' : tag[i - 1];
+    if (/[\s/"'<]/.test(prev)) {
+      const match = EVENT_HANDLER.exec(tag.slice(i));
+      if (match) {
+        i += match[0].length - 1;
+        continue;
+      }
+    }
+    out += ch;
+  }
+  return out;
+}
+
 export function sanitizePrintHtml(html: string): string {
-  const noScript = html.replace(/<\s*script[^>]*>[\s\S]*?<\s*\/\s*script\s*>/gi, '');
-  return noScript.replace(/<[^>]*>/g, (tag) =>
-    tag.replace(/(^|[\s/])on\w+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '$1')
-  );
+  const noScript = html.replace(/<\s*script\b(?:[^>"']|"[^"]*"|'[^']*')*>[\s\S]*?<\s*\/\s*script\s*>/gi, '');
+  return noScript.replace(QUOTED_TAG, stripHandlersInTag);
 }
 
 export function printHtmlDocument(title: string, bodyHtml: string): void {

@@ -303,6 +303,14 @@ assert.equal(sanitizePrintHtml('<div onclick="alert(1)">online = 2</div>').inclu
 assert.match(sanitizePrintHtml('<img/onerror=alert(1)>online = 2'), /online = 2/);
 assert.equal(sanitizePrintHtml('<img/onerror=alert(1)>x').includes('onerror'), false);
 assert.equal(sanitizePrintHtml('<script>alert(1)</script><p>online = 2</p>').includes('<script>'), false);
+const broken = sanitizePrintHtml('<img alt=">" onerror=alert(1)>');
+assert.equal(broken.includes('onerror'), false);
+assert.equal(sanitizePrintHtml('<img alt=">"onerror=alert(1)>').includes('onerror'), false);
+const titled = sanitizePrintHtml('<div title="online = 2" onclick="alert(1)">only = 1</div>');
+assert.equal(titled.includes('onclick'), false);
+assert.match(titled, /online = 2/);
+assert.match(titled, /only = 1/);
+assert.equal(sanitizePrintHtml('<script type="a>b">alert(1)</script>x').includes('alert(1)'), false);
 
 const detailBytes = await buildCashVoucherXlsx(receipt);
 const expenseBytes = await buildCashVoucherXlsx(expense);
