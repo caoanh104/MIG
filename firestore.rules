@@ -2903,12 +2903,15 @@ match /erp_employee_change_logs/{docId} {
       }
 
       function canDecideThisApproval() {
+        let st = existing().get('sourceType', '');
         return isDocApproval()
           ? false
           : isSalesKind(existing())
           ? false
-          : existing().get('sourceType','') == 'erp_attendance'
+          : st == 'erp_attendance'
             ? attMirror()
+            : st == 'erp_office_admin'
+            ? officeSlipDecider()
             : isPaymentSlipApproval()
             ? canConfirmCash()
             : isEcnApproval()
@@ -2917,9 +2920,38 @@ match /erp_employee_change_logs/{docId} {
                 ? canApproveNcr()
                 : isScanApproval()
                   ? canConfirmScan()
-                  : existing().get('sourceType', '') == 'erp_contracts'
+                  : st == 'erp_contracts'
                     ? isBoardWriter()
                     : canDecideApproval();
+      }
+
+      function officeProfileOk(profile) {
+        let brief = existing().get('brief', '');
+        let dept = existing().get('departmentCode', '');
+        let role = profile.get('role', '');
+        let pdept = profile.get('departmentCode', '');
+        let live = profileIsActive(profile) && profile.get('accountKind', '') in ['', 'STAFF'];
+        let board = role == 'SUPREME_ADMIN' || pdept == 'BAN_TONG_GIAM_DOC';
+        let hc = role == 'DEPT_HEAD' && pdept == 'PHONG_HANH_CHINH_NHAN_SU';
+        return live && ((brief == 'BOARD' && board) || (brief == 'CLAIM' && role == 'DEPT_HEAD' && pdept == dept && dept != '') || (brief == '' && (board || hc)));
+      }
+
+      function officeSlipMatches() {
+        let src = getAfter(/databases/$(database)/documents/erp_office_admin/$(incoming().get('sourceId', 'x'))).data;
+        let path = /databases/$(database)/documents/erp_office_admin/$('oa-limit-' + src.entity);
+        let live = exists(path) && get(path).data.limitVnd is int ? get(path).data.limitVnd : 5000000;
+        let limit = src.limitVnd is int ? src.limitVnd : live;
+        let brief = incoming().get('brief', '');
+        return src.kind == incoming().get('kind', '') && src.ownerUid == incoming().get('requesterUid', '') &&
+          src.entity == incoming().get('entity', '') && src.departmentCode == incoming().get('departmentCode', '') &&
+          ((src.kind in ['VEHICLE_REQ', 'TRIP'] && brief == '') ||
+            (src.kind == 'TRIP_CLAIM' && brief == (src.totalVnd > limit ? 'BOARD' : 'CLAIM')));
+      }
+
+      function officeSlipDecider() {
+        return isAdmin() ||
+          (hasUidProfile() && officeProfileOk(uidProfile())) ||
+          (hasLinkedProfile() && officeProfileOk(linkedProfile()));
       }
 
 
@@ -2979,7 +3011,8 @@ match /erp_employee_change_logs/{docId} {
       );
       allow create: if docApprovalCreateOk(docId) && !isSalesKind(incoming()) && isInternalStaff() && hasValidId(docId) &&
         isValidBoundedString('title', 300) &&
-        incoming().status == 'Chờ phê duyệt';
+        incoming().status == 'Chờ phê duyệt' &&
+        (incoming().get('sourceType', '') != 'erp_office_admin' || officeSlipMatches());
       allow create: if docApprovalCreateOk(docId) && isSalesKind(incoming()) &&
         incoming().status == 'Chờ phê duyệt' &&
         incoming().get('financeConfirm', null) == null &&
@@ -3003,6 +3036,10 @@ match /erp_employee_change_logs/{docId} {
         incoming().get('moduleCode', '') == existing().get('moduleCode', '') &&
         incoming().get('sourceId', '') == existing().get('sourceId', '') &&
         incoming().get('kind', '') == existing().get('kind', '') &&
+        (existing().get('sourceType', '') != 'erp_office_admin' || (
+          incoming().get('brief', '') == existing().get('brief', '') &&
+          incoming().get('departmentCode', '') == existing().get('departmentCode', '')
+        )) &&
         incoming().get('financeConfirm', null) == existing().get('financeConfirm', null) &&
         isInternalStaff() && hasValidId(docId) && idUnchanged() &&
         isValidBoundedString('title', 300) &&
@@ -5096,6 +5133,182 @@ match /erp_employee_change_logs/{docId} {
         allow read: if chatUser(chatActor()) && chatCanRead(chatRoom(roomId));
         allow write: if false;
       }
+    }
+
+    // Phân hệ 27 — erp_office_admin.
+    match /erp_office_admin/{docId} {
+      function oa() {
+        let admin = subsystemCanonicalAdmin();
+        let p = admin ? {} : subsystemActor();
+        let staff = admin || subsystemActiveStaff(p);
+        let dept = p.get('departmentCode', '');
+        let role = p.get('role', '');
+        return {'a': admin, 's': staff,
+          'm': admin || (staff && dept in ['PHONG_HANH_CHINH_NHAN_SU', 'BAN_TONG_GIAM_DOC']),
+          'bgd': admin || (staff && dept == 'BAN_TONG_GIAM_DOC'),
+          'hcHead': staff && role == 'DEPT_HEAD' && dept == 'PHONG_HANH_CHINH_NHAN_SU',
+          'acc': staff && dept == 'PHONG_TAI_CHINH_KE_TOAN',
+          'e': p.get('entity', ''), 'd': dept, 'r': role};
+      }
+      function ent(x, data) { return x.a || x.e == 'ALL' || data.entity == x.e; }
+      function shape() {
+        let d = incoming();
+        return d.kind in ['MEETING','ROOM','VEHICLE','HOLD','VEHICLE_REQ','TRIP','TRIP_CLAIM','GUEST','NOTICE','VSLOT','THRESHOLD'] &&
+          d.entity in ['MIG','MVN','MSG'] && d.ownerUid is string && d.ownerUid.size() > 0 && d.ownerUid.size() <= 128 &&
+          d.title is string && d.title.size() > 0 && d.title.size() <= 300 &&
+          d.status is string && d.status.size() > 0 && d.status.size() <= 32 &&
+          d.participantUids is list && d.participantUids.size() <= 40 &&
+          d.confidential is bool && (d.confidential == false || d.kind in ['MEETING', 'NOTICE']) &&
+          d.get('lines', []) is list && d.get('lines', []).size() <= 8 &&
+          d.get('slotIds', []) is list && d.get('slotIds', []).size() <= 6 &&
+          isValidNonNegNumber('totalVnd');
+      }
+      function amt(ls, i) {
+        return ls.size() <= i ? 0 : (ls[i].amountVnd is int && ls[i].amountVnd >= 0 && ls[i].amountVnd <= 1000000000 ? ls[i].amountVnd : -1000000001);
+      }
+      function claimMath(d) {
+        let ls = d.lines;
+        return ls is list && ls.size() >= 1 && ls.size() <= 8 &&
+          d.totalVnd == amt(ls,0)+amt(ls,1)+amt(ls,2)+amt(ls,3)+amt(ls,4)+amt(ls,5)+amt(ls,6)+amt(ls,7);
+      }
+      function tripOk(d) {
+        let t = get(/databases/$(database)/documents/erp_office_admin/$(d.tripId)).data;
+        return t.kind == 'TRIP' && t.status == 'APPROVED' && t.entity == d.entity &&
+          (t.ownerUid == d.ownerUid || t.participantUids.hasAny([d.ownerUid]));
+      }
+      function slipOk(want) {
+        let a = get(/databases/$(database)/documents/erp_approvals/$(existing().approvalId)).data;
+        return a.status == want && a.sourceId == existing().id && a.sourceType == 'erp_office_admin' &&
+          a.kind == existing().kind && a.entity == existing().entity && a.requesterUid == existing().ownerUid;
+      }
+      function notParty() {
+        return request.auth.uid != existing().ownerUid && !existing().participantUids.hasAny([request.auth.uid]);
+      }
+      function keys(ok) { return incoming().diff(existing()).affectedKeys().hasOnly(ok); }
+      function limitOf(entity) {
+        let path = /databases/$(database)/documents/erp_office_admin/$('oa-limit-' + entity);
+        return exists(path) && get(path).data.limitVnd is int ? get(path).data.limitVnd : 5000000;
+      }
+      function see(data) {
+        let x = oa();
+        let uid = request.auth.uid;
+        let mine = data.ownerUid == uid || data.get('participantUids', []).hasAny([uid]) || data.get('chairUid', '') == uid;
+        let hidden = data.get('confidential', false) == true && data.kind in ['MEETING', 'NOTICE'];
+        let mgr = ent(x, data) && (x.a || x.bgd || x.hcHead || (x.m && !hidden));
+        let catalog = ent(x, data) && data.kind in ['ROOM','VEHICLE','HOLD','VSLOT'];
+        let pay = ent(x, data) && x.acc && data.status == 'CHUYEN_KE_TOAN';
+        let deptClaim = data.kind == 'TRIP_CLAIM' && ent(x, data) && x.r == 'DEPT_HEAD' && x.d != '' && data.departmentCode == x.d;
+        let threshold = ent(x, data) && data.kind == 'THRESHOLD';
+        return x.s && (mine || mgr || catalog || pay || deptClaim || threshold);
+      }
+      function tiedSlot(docId) {
+        let b = getAfter(/databases/$(database)/documents/erp_office_admin/$(incoming().bookingId)).data;
+        return b.kind == 'VEHICLE_REQ' && b.id == incoming().bookingId && b.vehicleId == incoming().vehicleId &&
+          b.ownerUid == incoming().ownerUid && b.entity == incoming().entity && b.slotIds.hasAny([docId]);
+      }
+      function slotBack(d, i) {
+        let s = getAfter(/databases/$(database)/documents/erp_office_admin/$(d.slotIds[i])).data;
+        return s.kind == 'VSLOT' && s.bookingId == d.id && s.vehicleId == d.vehicleId;
+      }
+      function make(docId) {
+        let x = oa();
+        let d = incoming();
+        return x.s && hasValidId(docId) && shape() && d.ownerUid == request.auth.uid && ent(x, d) &&
+          (x.a || d.departmentCode == x.d) &&
+          (!(d.kind in ['ROOM','VEHICLE']) || x.m) &&
+          (d.kind != 'THRESHOLD' || ((x.hcHead || x.a) && docId == 'oa-limit-' + d.entity && d.limitVnd is int && d.limitVnd >= 0)) &&
+          (d.kind != 'VSLOT' || (docId == 'vs-' + d.vehicleId + '-' + d.slotKey && d.slotKey.matches('^[0-9]{8}T[0-9]{4}$') && d.status == 'HELD' && d.title == 'Giữ xe' && d.note == '' && tiedSlot(docId))) &&
+          (d.kind != 'HOLD' || ((d.title == 'Đặt phòng' || d.title == 'Đặt xe') && d.note == '' && d.sourceId.size() > 0)) &&
+          (d.kind != 'TRIP_CLAIM' || (docId == 'claim-' + d.tripId && claimMath(d) && tripOk(d) && d.limitVnd == limitOf(d.entity) && d.status in ['DRAFT','PENDING'])) &&
+          (d.kind != 'VEHICLE_REQ' || (d.status in ['DRAFT','PENDING'] && d.slotKey.matches('^[0-9]{8}T[0-9]{4}$') && d.slotIds.size() >= 1 && d.slotIds.size() <= 6 && d.slotIds[0] == 'vs-' + d.vehicleId + '-' + d.slotKey && slotBack(d, 0) && (d.slotIds.size() < 2 || slotBack(d, 1)) && (d.slotIds.size() < 3 || slotBack(d, 2)) && (d.slotIds.size() < 4 || slotBack(d, 3)) && (d.slotIds.size() < 5 || slotBack(d, 4)) && (d.slotIds.size() < 6 || slotBack(d, 5)))) &&
+          (d.kind != 'TRIP' || d.status in ['DRAFT','PENDING']) &&
+          (d.kind != 'NOTICE' || d.status == 'NEW') &&
+          !(d.status in ['APPROVED','DEPT_OK','CHUYEN_KE_TOAN']);
+      }
+      function claimForward(x) {
+        let n = incoming().status;
+        let p = existing().status;
+        let over = existing().limitVnd is int ? existing().totalVnd > existing().limitVnd : existing().totalVnd > limitOf(existing().entity);
+        let head = x.r == 'DEPT_HEAD' && x.d == existing().departmentCode;
+        let board = x.a || x.bgd;
+        return notParty() && (
+          (n == 'DEPT_OK' && p == 'PENDING' && over && head) ||
+          (n == 'APPROVED' && p == 'PENDING' && !over && head && slipOk('Đã phê duyệt')) ||
+          (n == 'APPROVED' && p == 'DEPT_OK' && over && board && slipOk('Đã phê duyệt')) ||
+          (n == 'REJECTED' && (p == 'PENDING' || p == 'DEPT_OK') && (head || board) && slipOk('Từ chối')) ||
+          (n == 'CHUYEN_KE_TOAN' && p == 'APPROVED' && (x.m || board))
+        );
+      }
+      function reqForward(x) {
+        let n = incoming().status;
+        let p = existing().status;
+        return notParty() && (x.m || x.a) && p == 'PENDING' &&
+          ((n == 'APPROVED' && slipOk('Đã phê duyệt')) || (n == 'REJECTED' && slipOk('Từ chối')));
+      }
+      function change(docId) {
+        let x = oa();
+        let meta = hasValidId(docId) && shape() && idUnchanged() && incoming().kind == existing().kind &&
+          incoming().ownerUid == existing().ownerUid && incoming().entity == existing().entity &&
+          incoming().departmentCode == existing().departmentCode &&
+          incoming().createdAt == existing().createdAt;
+        let own = request.auth.uid == existing().ownerUid;
+        let draft = own && existing().kind in ['VEHICLE_REQ','TRIP','TRIP_CLAIM','GUEST'] &&
+          existing().status in ['DRAFT','REJECTED'] && incoming().status in ['DRAFT','REJECTED','PENDING'] &&
+          (existing().kind != 'TRIP_CLAIM' || (claimMath(incoming()) && incoming().tripId == existing().tripId && incoming().limitVnd == existing().limitVnd)) &&
+          (existing().kind != 'VEHICLE_REQ' || incoming().status != 'PENDING' || (
+            incoming().slotIds.size() >= 1 && incoming().slotIds.size() <= 6 &&
+            incoming().slotIds[0] == 'vs-' + incoming().vehicleId + '-' + incoming().slotKey &&
+            slotBack(incoming(), 0) && (incoming().slotIds.size() < 2 || slotBack(incoming(), 1)) &&
+            (incoming().slotIds.size() < 3 || slotBack(incoming(), 2)) && (incoming().slotIds.size() < 4 || slotBack(incoming(), 3)) &&
+            (incoming().slotIds.size() < 5 || slotBack(incoming(), 4)) && (incoming().slotIds.size() < 6 || slotBack(incoming(), 5))
+          ));
+        let withdraw = own && existing().status == 'PENDING' && incoming().status == 'DRAFT' && incoming().approvalId == '' &&
+          keys(['status', 'approvalId', 'updatedAt']);
+        let decide = keys(['status', 'updatedAt', 'driverUid', 'driverName']) && (
+          (existing().kind == 'TRIP_CLAIM' && claimForward(x)) ||
+          (existing().kind in ['VEHICLE_REQ','TRIP'] && reqForward(x))
+        );
+        let meeting = own && existing().kind == 'MEETING' &&
+          (incoming().status == existing().status || incoming().status in ['SCHEDULED','CANCELLED','MINUTED']);
+        let chair = existing().kind == 'MEETING' && existing().chairUid == request.auth.uid && x.s &&
+          keys(['minutes', 'conclusions', 'status', 'updatedAt']) &&
+          (incoming().status == existing().status || incoming().status == 'MINUTED');
+        let holdOk = existing().kind == 'HOLD' && incoming().note == '' && incoming().title == existing().title &&
+          incoming().sourceId == existing().sourceId && (
+            (incoming().status == 'CANCELLED' && keys(['status', 'updatedAt']) && (own || ((x.m || x.a) && ent(x, existing())))) ||
+            (own && (incoming().status == existing().status || (existing().status == 'CANCELLED' && incoming().status == 'BOOKED')) &&
+              keys(['startsAt', 'endsAt', 'roomId', 'vehicleId', 'status', 'updatedAt']))
+          );
+        let driver = existing().kind == 'VEHICLE_REQ' && incoming().status == existing().status &&
+          existing().status in ['PENDING', 'APPROVED'] && (x.m || x.a) && ent(x, existing()) &&
+          keys(['driverUid', 'driverName', 'updatedAt']);
+        return meta && (draft || withdraw || decide || meeting || chair || holdOk || driver ||
+          (existing().kind == 'MEETING' && incoming().status == 'CANCELLED' && keys(['status', 'updatedAt']) &&
+            ent(x, existing()) && (own || ((x.m || x.a) && (!existing().confidential || x.a || x.bgd || x.hcHead)))) ||
+          (own && existing().status == 'PENDING' && incoming().status == 'PENDING' && incoming().approvalId is string &&
+            incoming().approvalId.size() > 0 && keys(['approvalId', 'updatedAt'])) ||
+          ((x.m || x.a) && ent(x, existing()) && existing().kind in ['ROOM','VEHICLE']) ||
+          ((x.hcHead || x.a) && existing().kind == 'THRESHOLD' && existing().id == 'oa-limit-' + existing().entity));
+      }
+      function listOk() {
+        let x = oa();
+        let uid = request.auth.uid;
+        let mine = resource.data.get('ownerUid', '') == uid || resource.data.get('participantUids', []).hasAny([uid]) || resource.data.get('chairUid', '') == uid;
+        let catalog = ent(x, resource.data) && resource.data.kind in ['ROOM','VEHICLE','HOLD','VSLOT'];
+        let shared = ent(x, resource.data) && x.m && resource.data.confidential == false;
+        let board = ent(x, resource.data) && (x.a || x.bgd || x.hcHead);
+        let pay = ent(x, resource.data) && x.acc && resource.data.status == 'CHUYEN_KE_TOAN';
+        let deptClaim = resource.data.kind == 'TRIP_CLAIM' && ent(x, resource.data) && x.r == 'DEPT_HEAD' && x.d != '' && resource.data.departmentCode == x.d;
+        let threshold = ent(x, resource.data) && resource.data.kind == 'THRESHOLD';
+        return x.s && (mine || catalog || shared || board || pay || deptClaim || threshold);
+      }
+      allow get: if resource != null && see(resource.data);
+      allow list: if listOk();
+      allow create: if make(docId);
+      allow update: if change(docId);
+      allow delete: if resource.data.kind == 'VSLOT' && oa().s &&
+        (resource.data.ownerUid == request.auth.uid || (oa().m && ent(oa(), resource.data)));
+      allow delete: if subsystemCanonicalAdmin();
     }
 
     // Nhật ký trợ lý: Cloud Function ghi, chỉ admin MIG có hồ sơ thật đọc.
