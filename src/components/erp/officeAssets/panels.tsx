@@ -1318,11 +1318,11 @@ function Disposal(props: PanelProps) {
           <button type="button" className={primary} disabled={busy} onClick={() => {
             setBusy(true);
             void (async () => {
-              const ok = await run(
-                () => commitDisposal({ ...doc, status: 'DONE' }, applyLiquidation(target, new Date().toISOString())),
-                props.onShowToast,
-                'Đã thanh lý tài sản.',
-              );
+              const liquidated = applyLiquidation(target, new Date().toISOString());
+              const ok = await run(async () => {
+                await commitDisposal({ ...doc, status: 'DONE' }, liquidated);
+                await props.saveAsset(liquidated);
+              }, props.onShowToast, 'Đã thanh lý tài sản.');
               if (ok) props.audit('THANH_LY', doc.id, target.assetCode, doc.reason || '', doc.entity);
               setBusy(false);
             })();
