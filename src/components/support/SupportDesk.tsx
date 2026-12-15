@@ -5,7 +5,7 @@ import { MessageSquarePlus, X, Paperclip, Camera, Video, Send, LifeBuoy } from '
 import { useERP } from '../../context/ERPContext';
 import { auth } from '../../lib/firebase';
 import { SUBSYSTEMS } from '../../data/migData';
-import { downloadCsv } from '../../utils/csv';
+import { downloadXlsx, xlsxFailureMessage } from '../../utils/xlsxExport';
 import {
   IMPACT_LABELS,
   IMPACTS,
@@ -1089,6 +1089,7 @@ function SupportCenter({
   const [nextStatus, setNextStatus] = useState<TicketStatus | ''>('');
   const [nextPriority, setNextPriority] = useState<Priority | ''>('');
   const [selected, setSelected] = useState('');
+  const [exportError, setExportError] = useState('');
 
   const rows = tickets.filter((ticket) => {
     if (status && ticket.status !== status) return false;
@@ -1137,8 +1138,9 @@ function SupportCenter({
     await vendorUpdateTicket(selected, patch);
   };
 
-  const exportCsv = () => {
-    downloadCsv('trung-tam-ho-tro.csv', [
+  const exportSheet = () => {
+    setExportError('');
+    void downloadXlsx('trung-tam-ho-tro.xlsx', [
       ['Mã', 'Loại', 'Tiêu đề', 'Trạng thái', 'Ưu tiên', 'Phân hệ', 'Người gửi', 'Phòng ban', 'Tạo lúc', 'Hạn phản hồi', 'Hạn xử lý', 'Phụ trách', 'Phiên bản xử lý', 'Trùng với'],
       ...rows.map((ticket) => [
         ticket.code,
@@ -1156,7 +1158,7 @@ function SupportCenter({
         ticket.fixVersion,
         ticket.duplicateOf,
       ]),
-    ]);
+    ], { sheetName: 'Hỗ trợ' }).catch((error: unknown) => setExportError(xlsxFailureMessage(error)));
   };
 
   return (
@@ -1207,7 +1209,8 @@ function SupportCenter({
         </label>
       </div>
       <div className="flex justify-end">
-        <button type="button" onClick={exportCsv} className="rounded-lg border border-slate-300 px-2 py-1 font-bold">Xuất CSV / Excel</button>
+        <button type="button" onClick={exportSheet} className="rounded-lg border border-slate-300 px-2 py-1 font-bold">Xuất Excel</button>
+        {exportError && <span className="self-center font-semibold text-red-700">{exportError}</span>}
       </div>
       <div className="overflow-x-auto rounded-xl border border-slate-200">
         <table className="w-full text-left text-[11px]">

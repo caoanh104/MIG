@@ -50,13 +50,6 @@ export function handoverErrorNote(error: unknown): string {
   return message.replace(/^Firebase:\s*/i, '').slice(0, 200);
 }
 
-/** Ô CSV luôn đặt trong ngoặc kép; ô bắt đầu bằng = + - @ bị vô hiệu hóa để Excel không chạy công thức. */
-export function csvCell(value: string | number | undefined): string {
-  let text = String(value ?? '');
-  if (/^[=+\-@\t\r]/.test(text)) text = `'${text}`;
-  return `"${text.replace(/"/g, '""')}"`;
-}
-
 const FORMULA_START = /^[=+\-@]/;
 
 /**
@@ -89,31 +82,25 @@ const STATUS_LABEL: Record<HandoverRow['status'], string> = {
   FAILED: 'Chưa cấp được'
 };
 
-/** File CSV (Excel mở được tiếng Việt) để quản trị viên giao mật khẩu tạm cho từng người. */
-export function handoverCsv(rows: HandoverRow[], loginUrl: string, issuedAt: string): string {
-  const lines: string[] = [
-    csvCell(`DANH SÁCH BÀN GIAO TÀI KHOẢN MIG, cấp lúc ${issuedAt}`),
-    csvCell(
+/** Bảng Excel để quản trị viên giao mật khẩu tạm cho từng người. Mật khẩu ghi đúng ký tự, không thoát CSV. */
+export function handoverSheetRows(rows: HandoverRow[], loginUrl: string, issuedAt: string): Array<Array<string | number>> {
+  const header = ['STT', 'Họ và tên', 'Email đăng nhập', 'Mật khẩu tạm', 'Phòng', 'Chức danh', 'Kết quả', 'Ghi chú'];
+  return [
+    [`DANH SÁCH BÀN GIAO TÀI KHOẢN MIG, cấp lúc ${issuedAt}`],
+    [
       `Đăng nhập tại ${loginUrl}: bấm "Đăng nhập", chọn "Email & Mật Khẩu". Lần đầu đăng nhập hệ thống bắt đổi mật khẩu riêng. Giao xong thì xóa file này.`
-    ),
-    '',
-    ['STT', 'Họ và tên', 'Email đăng nhập', 'Mật khẩu tạm', 'Phòng', 'Chức danh', 'Kết quả', 'Ghi chú'].map(csvCell).join(',')
+    ],
+    [],
+    header,
+    ...rows.map((row, index) => [
+      index + 1,
+      row.account.fullName,
+      row.account.email,
+      row.temporaryPassword || '',
+      row.account.departmentName,
+      row.account.title,
+      STATUS_LABEL[row.status],
+      row.note || ''
+    ])
   ];
-  rows.forEach((row, index) => {
-    lines.push(
-      [
-        index + 1,
-        row.account.fullName,
-        row.account.email,
-        row.temporaryPassword || '',
-        row.account.departmentName,
-        row.account.title,
-        STATUS_LABEL[row.status],
-        row.note || ''
-      ]
-        .map(csvCell)
-        .join(',')
-    );
-  });
-  return '﻿' + lines.join('\r\n');
 }

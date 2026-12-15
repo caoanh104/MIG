@@ -3,7 +3,7 @@ import { Lightbulb, Plus } from 'lucide-react';
 import { useERP } from '../../context/ERPContext';
 import { auth, saveErpDocument, subscribeErpCollection } from '../../lib/firebase';
 import { buildApprovalRequest } from '../../utils/approvals';
-import { downloadCsv } from '../../utils/csv';
+import { downloadXlsx, xlsxFailureMessage } from '../../utils/xlsxExport';
 import { isExecutiveUser, listEntityScope } from '../../utils/dutyRoles';
 import { findOrgUnitById, orgUnitOfAccount } from '../../utils/orgStructure';
 import { RejectReasonDialog } from './RejectReasonDialog';
@@ -205,8 +205,8 @@ const ProductIdeaPanel: React.FC<ProductIdeaPanelProps> = ({ onShowToast }) => {
     }
   };
 
-  const exportCsv = () =>
-    downloadCsv('danh-muc-y-tuong-san-pham.csv', [
+  const exportSheet = () =>
+    void downloadXlsx('danh-muc-y-tuong-san-pham.xlsx', [
       ['Mã', 'Tên/nhóm sản phẩm', 'Vấn đề khách hàng', 'Nhóm người mua', 'Thị trường', 'Nguồn đề xuất', 'Lý do xem xét', 'Ngày nhận', 'Người tiếp nhận', 'Đơn vị', 'Trạng thái', 'Bước tiếp theo', 'Kết luận sàng lọc'],
       ...sorted.map((i) => [
         i.code,
@@ -223,7 +223,7 @@ const ProductIdeaPanel: React.FC<ProductIdeaPanelProps> = ({ onShowToast }) => {
         ideaStageLabel(nextIdeaStage(ideaStageOf(i)) || '') || '',
         i.screeningNote || ''
       ])
-    ]);
+    ], { sheetName: 'Ý tưởng' }).catch((error: unknown) => onShowToast(xlsxFailureMessage(error), 'error'));
 
   const field = (key: keyof typeof EMPTY, placeholder: string, required = false) => (
     <input
@@ -247,8 +247,8 @@ const ProductIdeaPanel: React.FC<ProductIdeaPanelProps> = ({ onShowToast }) => {
             Ghi nhận → Sàng lọc → Nghiên cứu thị trường → Phương án kinh doanh → Ban Tổng Giám đốc quyết định (Go / Bổ sung / Dừng).
           </p>
         </div>
-        <button type="button" onClick={exportCsv} className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50">
-          Xuất Excel (CSV)
+        <button type="button" onClick={exportSheet} className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50">
+          Xuất Excel
         </button>
       </div>
 
