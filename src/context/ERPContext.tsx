@@ -77,7 +77,8 @@ import { generateAutoSignatureDataUrl } from '../config/company';
 import { viewerEmailsForCustomer, viewerEmailsFromSources } from '../utils/portalAccess';
 import { buildApprovalRequest, isUnlinkedSeedApproval } from '../utils/approvals';
 import { isHeldSubsystem } from '../config/heldSubsystems';
-import { payDocId, statusAfterApproval } from '../utils/hrOffice';
+import { payDocId, statusAfterApproval, type HrDoc } from '../utils/hrOffice';
+import { saveHrDoc } from '../lib/hrOfficeApi';
 import { OFFICE_COLLECTION, officePatchAfterDecision } from '../utils/officeRegister';
 import { decideDocApproval as decideDocRevisionApproval } from '../lib/docControlApi';
 import { syncOfficeFromApproval } from '../lib/officeAdminApi';
@@ -2313,14 +2314,14 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (nextStatus) {
           const next: Record<string, unknown> = { ...officeData, id: officeId, status: nextStatus, up: new Date().toISOString() };
           delete next.updatedAt;
-          await setDoc(doc(db, 'erp_hr_office', officeId), next);
+          await saveHrDoc(next as unknown as HrDoc);
           if (nextStatus === 'I') {
             const salaryId = payDocId(officeId);
             const salarySnap = await getDoc(doc(db, 'erp_hr_office', salaryId));
             if (salarySnap.exists() && salarySnap.data()?.kind === 'PAY' && salarySnap.data()?.status !== 'I') {
               const salary: Record<string, unknown> = { ...salarySnap.data(), id: salaryId, status: 'I', up: new Date().toISOString() };
               delete salary.updatedAt;
-              await setDoc(doc(db, 'erp_hr_office', salaryId), salary);
+              await saveHrDoc(salary as unknown as HrDoc);
             }
           }
         }

@@ -1,5 +1,5 @@
 /**
- * writeOfficeAdmin (Mục 27) và writeOfficeRegister (Mục 26) trên Auth + Firestore có tên + Functions Emulator:
+ * writeOfficeAdmin (Mục 27), writeOfficeRegister (Mục 26) và writeHrOffice (Mục 25) trên Auth + Firestore có tên + Functions Emulator:
  * nối dây callable (xác thực, giao dịch, ghi). Ca quyền chi tiết ở firestore.rules.test.ts và officeRegister.rules.test.ts.
  * Chỉ chạy với firebase emulators:exec --project demo-mig-rules.
  */
@@ -110,6 +110,18 @@ async function main() {
   assert.equal(again.error?.status, 'ABORTED');
   const garbage = await call('writeOfficeRegister', clerk, [{ id: 'a/b', data: incoming, merge: false }]);
   assert.equal(garbage.error?.status, 'INVALID_ARGUMENT');
+
+  // Mục 25: yêu cầu tuyển của phòng mình
+  const hrReq = (id: string, dept: string) => ({
+    id, kind: 'REQ', entity: 'MIG', status: 'D', dept, owner: 'ow-staff', viewers: [],
+    body: { title: 'Ky su thu', note: 'Mo ta', qty: 1, reason: 'Thieu nguoi' }, by: 'ow-staff', at: stamp, up: stamp,
+  });
+  const hrOk = await call('writeHrOffice', staff, [{ id: 'ow-req-1', data: hrReq('ow-req-1', 'PHONG_KINH_DOANH'), merge: false, ifMatch: '' }]);
+  assert.equal(hrOk.result?.saved, 1, JSON.stringify(hrOk));
+  const hrOther = await call('writeHrOffice', staff, [{ id: 'ow-req-2', data: hrReq('ow-req-2', 'PHONG_QA_QC'), merge: false }]);
+  assert.equal(hrOther.error?.status, 'PERMISSION_DENIED');
+  const hrDup = await call('writeHrOffice', staff, [{ id: 'ow-req-1', data: hrReq('ow-req-1', 'PHONG_KINH_DOANH'), merge: false, ifMatch: '' }]);
+  assert.equal(hrDup.error?.status, 'ABORTED');
 
   await auth.updateUser('ow-vt', { disabled: true });
   const disabled = await call('writeOfficeRegister', clerk, [{ id: 'ow-seal', data: reg('ow-seal', 'ow-vt', { kind: 'SEAL', status: 'G', keeperUid: 'ow-vt', summary: 'Dau' }), merge: false }]);

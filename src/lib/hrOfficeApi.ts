@@ -1,5 +1,6 @@
-import { collection, doc, getDoc, limit, onSnapshot, query, runTransaction, setDoc, where, writeBatch, type QueryConstraint } from 'firebase/firestore';
+import { collection, doc, getDoc, limit, onSnapshot, query, where, type QueryConstraint } from 'firebase/firestore';
 import { db } from './firebase';
+import { writeHrDocs } from './hrOfficeWriteApi';
 import { HR_COLLECTION, hrQueries, salaryTextIssue, type HrActor, type HrDoc } from '../utils/hrOffice';
 
 /** Gộp các truy vấn mà rules chứng minh được. */
@@ -55,23 +56,20 @@ export async function readHrDoc(id: string): Promise<HrDoc | null> {
 
 export async function saveHrDocs(items: HrDoc[]): Promise<void> {
   items.forEach(rejectSalaryText);
-  const batch = writeBatch(db);
-  items.forEach((item) => batch.set(doc(db, HR_COLLECTION, item.id), item));
-  await batch.commit();
+  await writeHrDocs(items.map((item) => ({ id: item.id, data: item as unknown as Record<string, unknown> })));
 }
 
 export async function saveHrDoc(item: HrDoc): Promise<void> {
-  rejectSalaryText(item);
-  await setDoc(doc(db, HR_COLLECTION, item.id), item);
+  await saveHrDocs([item]);
 }
 
-/** Tạo mới. Nếu id đã có thì không ghi đè. */
+/** Tạo mới. Nếu id đã có thì không ghi đè (máy chủ kiểm trong giao dịch). */
 export async function createHrDoc(item: HrDoc): Promise<void> {
   rejectSalaryText(item);
-  const ref = doc(db, HR_COLLECTION, item.id);
-  await runTransaction(db, async (tx) => {
-    const snap = await tx.get(ref);
-    if (snap.exists()) throw new Error('Số quyết định vừa được dùng. Hãy lưu lại.');
-    tx.set(ref, item);
-  });
+  try {
+    await writeHrDocs([{ id: item.id, data: item as unknown as Record<string, unknown>, ifMatch: '' }]);
+  } catch (error) {
+    if ((error as { code?: string }).code === 'aborted') throw new Error('Số quyết định vừa được dùng. Hãy lưu lại.');
+    throw error;
+  }
 }

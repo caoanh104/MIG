@@ -584,3 +584,7 @@ export { grantNcrFile } from './ncrFileCallables';
 // Mục 26 Công văn & Con dấu: ghi qua máy chủ (rules chỉ còn quyền đọc/xoá).
 //   firebase deploy --only functions:mig:writeOfficeRegister --project leafy-summer-428518-c1
 export { writeOfficeRegister } from './officeRegisterCallables';
+
+// Mục 25 Tuyển dụng, quyết định, đào tạo, KPI: ghi qua máy chủ (rules chỉ còn quyền đọc/xoá).
+//   firebase deploy --only functions:mig:writeHrOffice --project leafy-summer-428518-c1
+export { writeHrOffice } from './hrOfficeCallables';
