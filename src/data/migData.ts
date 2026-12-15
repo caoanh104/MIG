@@ -288,6 +288,15 @@ export const SUBSYSTEMS: SubsystemMeta[] = [
     iconName: 'UserCheck'
   },
   {
+    code: '24_CHAM_CONG',
+    number: '24',
+    title: 'Chấm công & Nghỉ phép',
+    leadDept: 'P. Hành chính – Nhân sự',
+    group: 'finance_hr',
+    description: 'Bảng công tháng theo pháp nhân, đơn nghỉ phép, quỹ phép năm, làm thêm giờ và báo cáo cho lương.',
+    iconName: 'CalendarClock'
+  },
+  {
     code: '17_TAI_SAN',
     number: '17',
     title: 'Tài sản & Bảo trì',

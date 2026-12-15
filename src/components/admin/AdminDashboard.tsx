@@ -89,6 +89,7 @@ const LibraryPanel = lazy(() => import('../erp/vanthu/LibraryPanel'));
 const OfficeRegisterPanel = lazy(() => import('../erp/congvan/OfficeRegisterPanel'));
 const WorkPlanPanel = lazy(() => import('../erp/workplan/WorkPlanPanel'));
 const OfficeAdminPanel = lazy(() => import('../erp/officeAdmin/OfficeAdminPanel'));
+const AttendancePanel = lazy(() => import('../erp/attendance/AttendancePanel'));
 const OfficeAssetModule = lazy(() => import('../erp/officeAssets/OfficeAssetModule'));
 const DocRegisterPage = lazy(() => import('../erp/docControl/DocRegisterPage').then((mod) => ({ default: mod.DocRegisterPage })));
 import { RejectReasonDialog } from '../erp/RejectReasonDialog';
@@ -316,6 +317,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       case '22_VAN_THU':
       case '23_KE_HOACH_CV':
       case '27_HANH_CHINH':
+      case '24_CHAM_CONG':
       case '26_CONG_VAN':
         return [];
       case '20_QUAN_TRI_HE_THONG':
@@ -1190,6 +1192,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       {activeSubsystem === '23_KE_HOACH_CV' && (
         <Suspense fallback={<div className="p-6 text-sm text-slate-500">Đang mở kế hoạch công việc…</div>}>
           <WorkPlanPanel onShowToast={handleToast} />
+        </Suspense>
+      )}
+
+      {activeSubsystem === '24_CHAM_CONG' && (
+        <Suspense fallback={<div className="p-6 text-sm text-slate-500">Đang mở chấm công và nghỉ phép…</div>}>
+          <AttendancePanel selectedEntity={selectedEntity} onShowToast={handleToast} />
         </Suspense>
       )}
 

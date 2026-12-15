@@ -209,6 +209,14 @@
       ]
     },
     {
+      "collectionGroup": "erp_attendance",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "entity", "order": "ASCENDING" },
+        { "fieldPath": "departmentCode", "order": "ASCENDING" }
+      ]
+    },
+    {
       "collectionGroup": "erp_office_admin",
       "queryScope": "COLLECTION",
       "fields": [
