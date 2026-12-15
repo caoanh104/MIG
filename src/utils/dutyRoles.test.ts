@@ -154,3 +154,5 @@ assert.equal(canDecideApprovalItem(salesHead, { sourceType: 'erp_hr_office', mod
 assert.equal(canDecideApprovalItem({ ...hcHead, id: 'self' }, { sourceType: 'erp_hr_office', moduleCode: '25_TUYEN_DUNG_KPI', status: 'Chờ phê duyệt', requesterUid: 'self' }), false);
 
 console.log('dutyRoles.test.ts: all assertions passed');
+
+// Hệ thống tài khoản: đồng bộ lại AI Studio (15/12/2026)

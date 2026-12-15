@@ -1,6 +1,7 @@
 import { Modal } from '../common/Modal';
 import React, { useState } from 'react';
 import { useERP } from '../../context/ERPContext';
+import { MyLabourProfile } from './labour/MyLabourProfile';
 import {
   ShieldCheck,
   Lock,
@@ -45,6 +46,7 @@ export const GoogleLoginModal: React.FC<GoogleLoginModalProps> = ({
   const [loginMode, setLoginMode] = useState<'google_sso' | 'email_auth' | 'reset_pass'>('google_sso');
   const [usernameOrEmail, setUsernameOrEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [myProfileOpen, setMyProfileOpen] = useState(false);
   const [resetEmail, setResetEmail] = useState('');
   const [showPass, setShowPass] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -131,6 +133,7 @@ export const GoogleLoginModal: React.FC<GoogleLoginModalProps> = ({
   };
 
   return (
+    <>
     <Modal open onClose={onClose} className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
       <div className="bg-white rounded-3xl max-w-md w-full border border-slate-200 shadow-2xl overflow-hidden my-6">
         {/* Header */}
@@ -183,6 +186,15 @@ export const GoogleLoginModal: React.FC<GoogleLoginModalProps> = ({
                 >
                   <RefreshCw className="w-3 h-3" /> Đặt lại MK
                 </button>
+                {currentUser.accountKind !== 'CUSTOMER' && (
+                  <button
+                    type="button"
+                    onClick={() => setMyProfileOpen(true)}
+                    className="px-2.5 py-1 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-[11px] font-bold"
+                  >
+                    Hồ sơ của tôi
+                  </button>
+                )}
                 {isSupremeAdmin && (
                   <button
                     type="button"
@@ -387,5 +399,9 @@ export const GoogleLoginModal: React.FC<GoogleLoginModalProps> = ({
         </div>
       </div>
     </Modal>
+    {currentUser?.accountKind !== 'CUSTOMER' && (
+      <MyLabourProfile open={myProfileOpen} onClose={() => setMyProfileOpen(false)} />
+    )}
+    </>
   );
 };

@@ -155,10 +155,33 @@ def slim(src, log):
                 log.append(('nhung', name, len(sites))); changed = True; break
     return src
 
+def drop_comment_lines(src):
+    """Bỏ dòng chỉ có chú thích và dòng trống thừa. Không đụng chú thích cuối dòng hay chuỗi.
+    Google giới hạn mã nguồn rules 256 KiB; chú thích chiếm gần 30 KB nên bản phát hành bỏ đi."""
+    lines = [l for l in src.split('\n') if not l.lstrip().startswith('//')]
+    out, blank = [], False
+    for l in lines:
+        if not l.strip():
+            if blank: continue
+            blank = True
+        else:
+            blank = False
+        out.append(l.rstrip())
+    return '\n'.join(out)
+
+# Trần kích thước bản phát hành (byte UTF-8): chừa 4% dưới giới hạn 256 KiB của Google.
+RELEASE_MAX_BYTES = 251_000
+
 if __name__ == '__main__':
     src = open(sys.argv[1]).read()
     log = []
     out = slim(src, log)
+    if os.environ.get('SLIM_KEEP_COMMENTS') != '1':
+        out = drop_comment_lines(out)
+    size = len(out.encode('utf-8'))
+    if size > RELEASE_MAX_BYTES:
+        print(f'LOI: ban phat hanh {size} byte vuot tran {RELEASE_MAX_BYTES}', file=sys.stderr)
+        sys.exit(1)
     open(sys.argv[2], 'w').write(out)
     print(len(src), '->', len(out), 'bytes;', sum(1 for l in log if l[0]=='xoa'), 'xoa,', sum(1 for l in log if l[0]=='nhung'), 'nhung', file=sys.stderr)
     for l in log: print(*l, file=sys.stderr)

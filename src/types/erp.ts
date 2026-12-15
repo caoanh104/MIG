@@ -916,6 +916,16 @@ export interface ERPEmployee {
   skills: string[];
   status: 'ACTIVE' | 'ON_LEAVE' | 'PENDING_APPROVAL' | 'REJECTED';
   updatedAt: string;
+  /** Mã erp_users. Chỉ Phòng Nhân sự hoặc quản trị tối cao được đổi. */
+  profileId?: string;
+  /** Nam / Nữ / Khác. Người lao động được tự sửa. */
+  gender?: '' | 'Nam' | 'Nữ' | 'Khác';
+  /** Mặc định "Việt Nam" khi tạo mới. */
+  nationality?: string;
+  /** Trình độ chuyên môn kỹ thuật (văn bản tự do trên sổ). */
+  qualification?: string;
+  /** Bậc trình độ kỹ năng nghề. */
+  skillLevel?: string;
 }
 
 export interface AssetAssignmentRecord {
@@ -926,9 +936,15 @@ export interface AssetAssignmentRecord {
   toPerson: string;
   toPosition: string;
   toDepartment: string;
+  /** Phòng đang giữ trước khi thu hồi hoặc điều chuyển. */
+  fromDepartment?: string;
   location: string;
+  /** Phòng hoặc chỗ đặt sau khi bàn giao. */
+  room?: string;
   condition: string;
   purpose: string;
+  /** Thiếu trường: biên bản cấp phát / bàn giao cũ. */
+  movementKind?: 'CAP_PHAT' | 'THU_HOI' | 'DIEU_CHUYEN';
   approvalStatus?: 'PENDING' | 'APPROVED' | 'REJECTED';
   giverSignature?: DigitalSignatureInfo;
   receiverSignature?: DigitalSignatureInfo;
@@ -942,7 +958,12 @@ export interface ERPAsset {
     | 'Thiết bị Đo kiểm R&D'
     | 'Dây chuyền Máy SMT / FA'
     | 'Khuôn mẫu & Đồ gá Jig'
-    | 'Máy trạm & Hạ tầng CNTT';
+    | 'Máy trạm & Hạ tầng CNTT'
+    | 'Đồ dùng văn phòng'
+    | 'Nội thất'
+    | 'Thiết bị CNTT'
+    | 'Phương tiện'
+    | 'Công cụ dụng cụ';
   department: string;
   entity: 'MIG' | 'MVN' | 'MSG';
   serialNumber: string;
@@ -951,11 +972,21 @@ export interface ERPAsset {
   purchaseDate: string;
   warrantyUntil: string;
   calibrationDate?: string;
-  status: 'IN_USE' | 'AVAILABLE' | 'MAINTENANCE' | 'CALIBRATING';
+  status: 'IN_USE' | 'AVAILABLE' | 'MAINTENANCE' | 'CALIBRATING' | 'BROKEN' | 'LIQUIDATED';
   holderName: string;
   holderPosition: string;
   holderDept: string;
   location: string;
+  /** Nhà cung cấp. Thẻ kỹ thuật cũ có thể không có. */
+  supplier?: string;
+  /** Phòng sử dụng, hẹp hơn vị trí đặt. */
+  room?: string;
+  /** Tình trạng mô tả ngắn, ngoài mã status. */
+  conditionNote?: string;
+  /** Xe, máy chiếu và tài sản dùng chung thì ghi nhật ký sử dụng. */
+  shared?: boolean;
+  /** Đề xuất mua sắm đã sinh ra thẻ này. */
+  purchaseRequestId?: string;
   specsSummary: string;
   verifyToken?: string;
   assignmentHistory: AssetAssignmentRecord[];
@@ -1173,11 +1204,19 @@ export interface ERPApprovalRequest {
   status: 'Chờ phê duyệt' | 'Đã phê duyệt' | 'Từ chối';
   rejectReason?: string;
   approvedBy?: string;
+  approvedByUid?: string;
+  /** Pháp nhân của người duyệt. ALL hoặc Ban TGĐ được duyệt hộ pháp nhân khác. */
+  approverEntity?: string;
+  approverDept?: string;
   approvedAt?: string;
   createdAt: string;
   sourceType?: string;
   sourceId?: string;
   moduleCode?: string;
+  /** PURCHASE hoặc DISPOSAL khi tờ trình thuộc vòng đời tài sản văn phòng. */
+  officeKind?: string;
+  /** UID người vừa chốt tờ trình. Hồ sơ văn phòng chỉ nhận kết quả từ đúng người này. */
+  decidedByUid?: string;
   /** Người được duyệt phiên bản tài liệu. Chỉ phiếu kiểm soát tài liệu. */
   approverUids?: string[];
   kind?: SalesApprovalKind;

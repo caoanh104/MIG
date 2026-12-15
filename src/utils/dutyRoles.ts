@@ -271,3 +271,5 @@ export const FINANCE_DUTY_OPTIONS: Array<{ value: FinanceDuty; label: string; hi
     hint: 'Xác nhận tiền về ở KD08, duyệt hoặc từ chối phiếu chi.'
   }
 ];
+
+// Hệ thống tài khoản: đồng bộ lại AI Studio (15/12/2026)
