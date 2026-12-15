@@ -154,7 +154,9 @@
       "collectionGroup": "erp_office_registers",
       "queryScope": "COLLECTION",
       "fields": [
+        { "fieldPath": "entity", "order": "ASCENDING" },
         { "fieldPath": "kind", "order": "ASCENDING" },
+        { "fieldPath": "status", "order": "ASCENDING" },
         { "fieldPath": "dueOn", "order": "ASCENDING" }
       ]
     },
@@ -164,14 +166,7 @@
       "fields": [
         { "fieldPath": "entity", "order": "ASCENDING" },
         { "fieldPath": "kind", "order": "ASCENDING" },
-        { "fieldPath": "dueOn", "order": "ASCENDING" }
-      ]
-    },
-    {
-      "collectionGroup": "erp_office_registers",
-      "queryScope": "COLLECTION",
-      "fields": [
-        { "fieldPath": "kind", "order": "ASCENDING" },
+        { "fieldPath": "status", "order": "ASCENDING" },
         { "fieldPath": "expiresOn", "order": "ASCENDING" }
       ]
     },
@@ -181,15 +176,7 @@
       "fields": [
         { "fieldPath": "entity", "order": "ASCENDING" },
         { "fieldPath": "kind", "order": "ASCENDING" },
-        { "fieldPath": "expiresOn", "order": "ASCENDING" }
-      ]
-    },
-    {
-      "collectionGroup": "erp_office_registers",
-      "queryScope": "COLLECTION",
-      "fields": [
-        { "fieldPath": "entity", "order": "ASCENDING" },
-        { "fieldPath": "kind", "order": "ASCENDING" },
+        { "fieldPath": "status", "order": "ASCENDING" },
         { "fieldPath": "uids", "arrayConfig": "CONTAINS" },
         { "fieldPath": "dueOn", "order": "ASCENDING" }
       ]
@@ -200,6 +187,7 @@
       "fields": [
         { "fieldPath": "entity", "order": "ASCENDING" },
         { "fieldPath": "kind", "order": "ASCENDING" },
+        { "fieldPath": "status", "order": "ASCENDING" },
         { "fieldPath": "uids", "arrayConfig": "CONTAINS" },
         { "fieldPath": "expiresOn", "order": "ASCENDING" }
       ]

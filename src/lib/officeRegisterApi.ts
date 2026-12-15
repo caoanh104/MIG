@@ -19,9 +19,7 @@ import {
   type OfficeUser,
   type OutgoingDoc,
   buildIncoming,
-  isBroadOfficeReader,
   isOfficeManager,
-  officeEntityOf,
   officeQueries,
 } from '../utils/officeRegister';
 
@@ -176,6 +174,7 @@ const DUE_LIMIT = 200;
 export function subscribeReminders(
   user: OfficeUser | null | undefined,
   uid: string,
+  entity: OfficeEntity,
   onIncoming: (rows: IncomingDoc[]) => void,
   onPapers: (rows: LegalPaper[]) => void,
   onError: (message: string) => void,
@@ -187,15 +186,21 @@ export function subscribeReminders(
     onCapped?.(false);
     return () => undefined;
   }
-  const broad = isBroadOfficeReader(user);
   const manager = isOfficeManager(user);
-  const entity = officeEntityOf(user);
-  const listenDue = (kind: 'IN' | 'LEGAL', field: 'dueOn' | 'expiresOn', onRows: (rows: Array<IncomingDoc | LegalPaper>) => void, mark: (capped: boolean) => void) => onSnapshot(
+  const listenDue = (
+    kind: 'IN' | 'LEGAL',
+    field: 'dueOn' | 'expiresOn',
+    status: string | string[],
+    onRows: (rows: Array<IncomingDoc | LegalPaper>) => void,
+    mark: (capped: boolean) => void,
+  ) => onSnapshot(
     query(
       collection(db, OFFICE_COLLECTION),
+      where('entity', '==', entity),
       where('kind', '==', kind),
-      ...(broad ? [] : [where('entity', '==', entity)]),
-      ...(manager || broad ? [] : [where('uids', 'array-contains', uid)]),
+      ...(Array.isArray(status) ? [where('status', 'in', status)] : [where('status', '==', status)]),
+      ...(manager ? [] : [where('uids', 'array-contains', uid)]),
+      where(field, '>=', '2000-01-01'),
       orderBy(field, 'asc'),
       limit(DUE_LIMIT),
     ),
@@ -208,7 +213,7 @@ export function subscribeReminders(
   let inCap = false;
   let paperCap = false;
   const report = () => onCapped?.(inCap || paperCap);
-  const stopIn = listenDue('IN', 'dueOn', (rows) => onIncoming(rows as IncomingDoc[]), (capped) => { inCap = capped; report(); });
-  const stopPapers = listenDue('LEGAL', 'expiresOn', (rows) => onPapers(rows as LegalPaper[]), (capped) => { paperCap = capped; report(); });
+  const stopIn = listenDue('IN', 'dueOn', ['W', 'P'], (rows) => onIncoming(rows as IncomingDoc[]), (capped) => { inCap = capped; report(); });
+  const stopPapers = listenDue('LEGAL', 'expiresOn', 'V', (rows) => onPapers(rows as LegalPaper[]), (capped) => { paperCap = capped; report(); });
   return () => { stopIn(); stopPapers(); };
 }

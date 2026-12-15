@@ -139,8 +139,8 @@ const OfficeRegisterPanel: React.FC<Props> = ({ onShowToast }) => {
 
   useEffect(() => {
     setDueCapped(false);
-    return subscribeReminders(currentUser, uid, setDueIncoming, setDuePapers, () => undefined, setDueCapped);
-  }, [currentUser, uid]);
+    return subscribeReminders(currentUser, uid, entity, setDueIncoming, setDuePapers, () => undefined, setDueCapped);
+  }, [currentUser, uid, entity]);
 
   useEffect(() => {
     if (!uid) return;
@@ -307,8 +307,10 @@ const OfficeRegisterPanel: React.FC<Props> = ({ onShowToast }) => {
         <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-900">
           <p className="flex items-center gap-1 font-bold"><Bell className="h-3.5 w-3.5" /> Quá hạn xử lý ({late.length})</p>
           <ul className="mt-1 space-y-1">{late.map((row) => <li key={row.id}>{row.regNo} — {row.summary} — hạn {row.dueOn} — {row.assigneeName || 'chưa giao'}</li>)}</ul>
-          {dueCapped && <p className="mt-1">Đã đủ 200 dòng nhắc. Hồ sơ cũ hơn có thể chưa hiện.</p>}
         </div>
+      )}
+      {dueCapped && (tab === 'IN' || tab === 'LEGAL') && (
+        <p className="rounded-lg bg-amber-50 p-2 text-xs text-amber-900">Đã đủ 200 hồ sơ đang mở của pháp nhân này. Có thể còn việc quá hạn chưa hiện.</p>
       )}
       {tab === 'LEGAL' && soonPapers.length > 0 && (
         <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-950">
