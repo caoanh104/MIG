@@ -2640,9 +2640,11 @@ service cloud.firestore {
                 ? canApproveNcr()
                 : isScanApproval()
                   ? canConfirmScan()
-                  : existing().get('sourceType', '') == 'erp_contracts'
+                    : existing().get('sourceType', '') == 'erp_contracts'
                     ? isBoardWriter()
-                    : canDecideApproval();
+                    : existing().get('sourceType', '') == 'erp_hr_office' || existing().get('moduleCode', '') == '24_TUYEN_DUNG_KPI'
+                      ? canDecideHrOfficeApproval()
+                      : canDecideApproval();
       }
 
 
@@ -2680,6 +2682,20 @@ service cloud.firestore {
       }
 
 
+
+      function hrOfficeApprovalDecider(profile) {
+        return profileIsActive(profile) && (
+          profile.get('role', '') == 'SUPREME_ADMIN' ||
+          profile.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC' ||
+          (profile.get('role', '') == 'DEPT_HEAD' && profile.get('departmentCode', '') == 'PHONG_HANH_CHINH_NHAN_SU')
+        );
+      }
+
+      function canDecideHrOfficeApproval() {
+        return isAdmin() ||
+          (hasUidProfile() && hrOfficeApprovalDecider(uidProfile())) ||
+          (!hasUidProfile() && hasLinkedProfile() && hrOfficeApprovalDecider(linkedProfile()));
+      }
 
       function canDecideApproval() {
         return isAdmin() ||

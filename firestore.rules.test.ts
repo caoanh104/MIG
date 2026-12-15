@@ -3572,6 +3572,17 @@ async function main() {
   await expectDeny('nhân sự không đọc vụ việc đang mở', getDoc(hroRef(staff, 'hro-cas-1')));
   await expectAllow('HC-NS đóng vụ việc', setDoc(hroRef(hroHc, 'hro-cas-1'), { ...caseFile, status: 'C', up: '2026-12-02T00:00:00.000Z' }));
   await expectAllow('nhân sự đọc vụ việc đã đóng', getDoc(hroRef(staff, 'hro-cas-1')));
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), 'erp_approvals', 'apr-hro-gate'), {
+      id: 'apr-hro-gate', title: 'Trình quyết định thử', status: 'Chờ phê duyệt', brief: '',
+      sourceType: 'erp_hr_office', moduleCode: '24_TUYEN_DUNG_KPI', sourceId: 'hro-dec-1',
+      requesterUid: 'hro-hc', entity: 'MIG'
+    });
+  });
+  const hroApproval = (db: ReturnType<typeof hro>) => doc(db, 'erp_approvals', 'apr-hro-gate');
+  await expectDeny('trưởng phòng khác không duyệt tờ trình nhân sự', updateDoc(hroApproval(hroKdHead), { status: 'Đã phê duyệt' }));
+  await expectDeny('chuyên viên HC-NS không duyệt tờ trình nhân sự', updateDoc(hroApproval(hroHc), { status: 'Đã phê duyệt' }));
+  await expectAllow('trưởng phòng HC-NS duyệt tờ trình nhân sự', updateDoc(hroApproval(hroHead), { status: 'Đã phê duyệt' }));
 
   const review = {
     id: 'hro-rev-1', kind: 'REV', entity: 'MIG', status: 'S', dept: 'PHONG_KINH_DOANH', owner: 'staff-1', viewers: ['hro-kdh'],
