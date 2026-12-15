@@ -508,7 +508,12 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
       void file.arrayBuffer()
         .then((buffer) => readXlsxMatrix(buffer))
         .then((matrix) => applyCustomerMatrix(matrix, file.name))
-        .catch(() => onShowToast('Không thể đọc file Excel. Hãy dùng file mẫu .xlsx hoặc tệp .csv (UTF-8).', 'error'))
+        .catch((error: unknown) => {
+          const message = error instanceof Error && error.message
+            ? error.message
+            : 'Không thể đọc file Excel. Hãy dùng file mẫu .xlsx hoặc tệp .csv (UTF-8).';
+          onShowToast(message, 'error');
+        })
         .finally(clearInput);
       return;
     }

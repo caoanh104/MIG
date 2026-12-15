@@ -42,6 +42,7 @@ export const StaffHandoverModal: React.FC<StaffHandoverModalProps> = ({
   const [progress, setProgress] = useState(0);
   const [rows, setRows] = useState<HandoverRow[]>([]);
   const [sheet, setSheet] = useState<Array<Array<string | number>> | null>(null);
+  const [downloaded, setDownloaded] = useState(false);
 
   const chosen = touched ? selected : new Set(candidates.map((item) => item.id));
 
@@ -62,6 +63,7 @@ export const StaffHandoverModal: React.FC<StaffHandoverModalProps> = ({
     if (running) return;
     setRows([]);
     setSheet(null);
+    setDownloaded(false);
     setProgress(0);
     setTouched(false);
     setSelected(new Set());
@@ -129,7 +131,9 @@ export const StaffHandoverModal: React.FC<StaffHandoverModalProps> = ({
     setRunning(false);
     try {
       await downloadXlsx(handoverFileName(), table, { sheetName: 'Bàn giao' });
+      setDownloaded(true);
     } catch {
+      setDownloaded(false);
       onShowToast('Đã cấp mật khẩu nhưng chưa tải được file. Bấm "Tải lại file".', 'error');
       return;
     }
@@ -208,7 +212,8 @@ export const StaffHandoverModal: React.FC<StaffHandoverModalProps> = ({
           <div className="space-y-2">
             <p className="font-bold text-slate-800">
               Xong: {rows.filter((r) => r.status !== 'FAILED').length} tài khoản có mật khẩu tạm,{' '}
-              {rows.filter((r) => r.status === 'FAILED').length} chưa cấp được. File đã tải về máy.
+              {rows.filter((r) => r.status === 'FAILED').length} chưa cấp được.{' '}
+              {downloaded ? 'File đã tải về máy.' : 'File chưa tải được. Bấm "Tải lại file".'}
             </p>
             <ul className="max-h-[35vh] overflow-auto rounded-xl border border-slate-200 p-2 text-xs">
               {rows.map((row) => (
@@ -233,9 +238,12 @@ export const StaffHandoverModal: React.FC<StaffHandoverModalProps> = ({
             <button
               type="button"
               onClick={() => {
-                void downloadXlsx(handoverFileName(), sheet, { sheetName: 'Bàn giao' }).catch(() =>
-                  onShowToast('Không tải lại được file Excel.', 'error')
-                );
+                void downloadXlsx(handoverFileName(), sheet, { sheetName: 'Bàn giao' })
+                  .then(() => setDownloaded(true))
+                  .catch(() => {
+                    setDownloaded(false);
+                    onShowToast('Không tải lại được file Excel.', 'error');
+                  });
               }}
               className="rounded-xl bg-slate-100 px-4 py-2 font-bold text-slate-700"
             >

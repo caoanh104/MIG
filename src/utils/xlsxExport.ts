@@ -12,6 +12,12 @@ export interface XlsxExportOptions {
 const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 const MIN_WIDTH = 10;
 const MAX_WIDTH = 45;
+/** Danh bạ khách hàng: chặn file nén nhỏ nhưng bung thành bảng khổng lồ. */
+const MAX_IMPORT_ROWS = 5000;
+const MAX_IMPORT_COLS = 64;
+const MAX_ZIP_ENTRIES = 40;
+const MAX_UNCOMPRESSED_BYTES = 12 * 1024 * 1024;
+const RETRY_DOWNLOAD = 'Trình duyệt chưa cho tải ngay. Bấm lại nút xuất để lưu file.';
 /** Chuỗi do người dùng nhập, Excel/CSV sẽ chạy nếu ghi thành công thức. */
 const FORMULA_LOOKING = /^[=+\-@\t\r]/;
 const DATE_ONLY = /^(\d{4})-(\d{2})-(\d{2})$/;
@@ -39,14 +45,24 @@ function filledCount(row: XlsxRow | undefined): number {
 }
 
 /**
- * Hàng tiêu đề: hàng đầu nếu có từ 2 cột, và mỗi hàng nhiều cột đứng ngay sau
- * một dòng trống hoặc một dòng tiêu đề mục (một ô). Dùng cho file nhiều bảng.
+ * Hàng tiêu đề: hàng đầu của bảng, hoặc hàng nhiều cột đứng sau một dòng trống
+ * (bảng mới) hoặc sau đúng một dòng tiêu đề mục mà dòng đó lại đứng sau chỗ ngắt.
+ * Một dòng dữ liệu thưa không làm đậm dòng kế tiếp.
  */
 function headerRowIndexes(rows: readonly XlsxRow[]): number[] {
   const indexes: number[] = [];
   for (let i = 0; i < rows.length; i += 1) {
     if (filledCount(rows[i]) < 2) continue;
-    if (i === 0 || filledCount(rows[i - 1]) <= 1) indexes.push(i);
+    if (i === 0) {
+      indexes.push(i);
+      continue;
+    }
+    const previous = filledCount(rows[i - 1]);
+    if (previous === 0) {
+      indexes.push(i);
+      continue;
+    }
+    if (previous === 1 && filledCount(rows[i - 2]) === 0) indexes.push(i);
   }
   return indexes;
 }
@@ -172,19 +188,65 @@ export async function xlsxBytes(rows: readonly XlsxRow[], options: XlsxExportOpt
   return new Uint8Array(view.buffer, view.byteOffset, view.byteLength);
 }
 
-/** Tải một bảng .xlsx. Tên file .csv cũ được đổi thành .xlsx. */
-export async function downloadXlsx(filename: string, rows: readonly XlsxRow[], options: XlsxExportOptions = {}): Promise<void> {
-  const bytes = await xlsxBytes(rows, options);
-  if (typeof document === 'undefined') throw new Error('Không tạo được file Excel.');
+interface PendingDownload {
+  key: string;
+  filename: string;
+  bytes: Uint8Array;
+}
+
+let pendingDownload: PendingDownload | null = null;
+
+function sheetKey(filename: string, rows: readonly XlsxRow[]): string {
+  let hash = rows.length >>> 0;
+  const step = Math.max(1, Math.floor(rows.length / 24));
+  for (let i = 0; i < rows.length; i += step) {
+    const row = rows[i] || [];
+    hash = Math.imul(hash, 33) + row.length;
+    hash = Math.imul(hash, 33) + String(row[0] ?? '').length;
+    hash = Math.imul(hash, 33) + String(row[row.length - 1] ?? '').length;
+  }
+  return `${filename}:${hash >>> 0}`;
+}
+
+function gestureStillActive(): boolean {
+  if (typeof navigator === 'undefined') return true;
+  const activation = navigator.userActivation;
+  if (!activation) return true;
+  return activation.isActive;
+}
+
+function clickBytes(filename: string, bytes: Uint8Array): void {
   const blob = new Blob([bytes], { type: XLSX_MIME });
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
-  link.download = xlsxFilename(filename);
+  link.download = filename;
   document.body.appendChild(link);
   link.click();
   link.remove();
   window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+}
+
+/**
+ * Tải một bảng .xlsx. Tên file .csv cũ được đổi thành .xlsx.
+ * Nếu trình duyệt đã hết lượt bấm (file dựng xong sau lúc bấm), lần bấm lại tải ngay, không dựng lại.
+ */
+export async function downloadXlsx(filename: string, rows: readonly XlsxRow[], options: XlsxExportOptions = {}): Promise<void> {
+  if (typeof document === 'undefined') throw new Error('Không tạo được file Excel.');
+  const filenameOut = xlsxFilename(filename);
+  const key = sheetKey(filenameOut, rows);
+  if (pendingDownload && pendingDownload.key === key && gestureStillActive()) {
+    clickBytes(pendingDownload.filename, pendingDownload.bytes);
+    pendingDownload = null;
+    return;
+  }
+  const bytes = await xlsxBytes(rows, options);
+  if (!gestureStillActive()) {
+    pendingDownload = { key, filename: filenameOut, bytes };
+    throw new Error(RETRY_DOWNLOAD);
+  }
+  pendingDownload = null;
+  clickBytes(filenameOut, bytes);
 }
 
 function formatImportedDate(value: Date): string {
@@ -201,10 +263,28 @@ function formatImportedDate(value: Date): string {
   return `${year}-${month}-${day} ${hh}:${mm}:${String(seconds).padStart(2, '0')}`;
 }
 
-function importedText(value: CellValue, fallback: string): string {
+function importedNumber(value: number, numFmt: string, shown: string): string {
+  if (!Number.isFinite(value)) return '';
+  if (Number.isInteger(value) && !Number.isSafeInteger(value)) {
+    throw new Error('Có ô số dài hơn 15 chữ số. Excel đã làm tròn nên không nhập được. Hãy ghi mã số thuế, điện thoại và số tài khoản dạng chữ.');
+  }
+  const format = numFmt.trim();
+  if (/^0+$/.test(format)) {
+    const digits = String(Math.abs(Math.trunc(value)));
+    if (format.length > digits.length) {
+      const sign = value < 0 ? '-' : '';
+      return sign + digits.padStart(format.length, '0');
+    }
+  }
+  const compact = shown.trim().replace(/[\s,]/g, '');
+  if (/^0\d+$/.test(compact)) return compact;
+  return String(value);
+}
+
+function importedText(value: CellValue, numFmt: string, fallback: string): string {
   if (value == null) return '';
   if (typeof value === 'string') return value.trim();
-  if (typeof value === 'number') return Number.isFinite(value) ? String(value) : '';
+  if (typeof value === 'number') return importedNumber(value, numFmt, fallback);
   if (typeof value === 'boolean') return value ? 'Có' : 'Không';
   if (value instanceof Date) return formatImportedDate(value);
   if (typeof value === 'object') {
@@ -212,7 +292,7 @@ function importedText(value: CellValue, fallback: string): string {
       return value.richText.map((part) => part.text || '').join('').trim();
     }
     if ('result' in value && value.result != null && typeof value.result !== 'object') {
-      return importedText(value.result as CellValue, fallback);
+      return importedText(value.result as CellValue, numFmt, fallback);
     }
     if ('text' in value && typeof value.text === 'string') return value.text.trim();
     if ('error' in value) return '';
@@ -220,24 +300,127 @@ function importedText(value: CellValue, fallback: string): string {
   return fallback.trim();
 }
 
-/** Đọc sheet đầu của một file .xlsx thành bảng chữ, giữ đúng cột kể cả ô trống ở giữa. */
-export async function readXlsxMatrix(data: ArrayBuffer | Uint8Array): Promise<string[][]> {
-  const { Workbook } = await loadExcel();
-  const workbook = new Workbook();
-  await workbook.xlsx.load(data as unknown as Parameters<Workbook['xlsx']['load']>[0]);
-  const sheet = workbook.worksheets[0];
-  if (!sheet) return [];
-  const width = sheet.actualColumnCount;
-  if (!width) return [];
-  const matrix: string[][] = [];
-  sheet.eachRow({ includeEmpty: false }, (row) => {
-    const cells: string[] = [];
-    for (let column = 1; column <= width; column += 1) {
-      const cell = row.getCell(column);
-      cells.push(importedText(cell.value, cell.text || ''));
+export interface XlsxReadOptions {
+  maxRows?: number;
+  maxCols?: number;
+}
+
+function readU32(bytes: Uint8Array, offset: number): number {
+  return (
+    bytes[offset] |
+    (bytes[offset + 1] << 8) |
+    (bytes[offset + 2] << 16) |
+    (bytes[offset + 3] << 24)
+  ) >>> 0;
+}
+
+/** Đọc thư mục trung tâm của ZIP, không giải nén, để từ chối file bung quá lớn. */
+function assertZipWithinLimit(data: Uint8Array): void {
+  let eocd = -1;
+  const start = Math.max(0, data.length - 22 - 65535);
+  for (let i = data.length - 22; i >= start; i -= 1) {
+    if (data[i] === 0x50 && data[i + 1] === 0x4b && data[i + 2] === 0x05 && data[i + 3] === 0x06) {
+      eocd = i;
+      break;
     }
-    while (cells.length > 0 && cells[cells.length - 1] === '') cells.pop();
-    if (cells.some((item) => item !== '')) matrix.push(cells);
+  }
+  if (eocd < 0) throw new Error('Không đọc được file Excel.');
+  const entries = data[eocd + 10] | (data[eocd + 11] << 8);
+  const cdOffset = readU32(data, eocd + 16);
+  if (entries > MAX_ZIP_ENTRIES) throw new Error('File Excel có quá nhiều thành phần để nhập.');
+  let total = 0;
+  let pos = cdOffset;
+  for (let index = 0; index < entries; index += 1) {
+    if (pos + 46 > data.length) throw new Error('Không đọc được file Excel.');
+    if (data[pos] !== 0x50 || data[pos + 1] !== 0x4b || data[pos + 2] !== 0x01 || data[pos + 3] !== 0x02) {
+      throw new Error('Không đọc được file Excel.');
+    }
+    const uncompressed = readU32(data, pos + 24);
+    if (uncompressed === 0xffffffff) throw new Error('File Excel quá lớn để nhập trên trình duyệt.');
+    total += uncompressed;
+    if (total > MAX_UNCOMPRESSED_BYTES) throw new Error('File Excel quá lớn để nhập trên trình duyệt.');
+    const nameLen = data[pos + 28] | (data[pos + 29] << 8);
+    const extraLen = data[pos + 30] | (data[pos + 31] << 8);
+    const commentLen = data[pos + 32] | (data[pos + 33] << 8);
+    pos += 46 + nameLen + extraLen + commentLen;
+  }
+}
+
+function asBytes(data: ArrayBuffer | Uint8Array): Uint8Array {
+  if (data instanceof ArrayBuffer) return new Uint8Array(data);
+  return new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+}
+
+function snapshotPrototype(obj: object): Map<string, PropertyDescriptor | undefined> {
+  const snap = new Map<string, PropertyDescriptor | undefined>();
+  for (const key of Object.getOwnPropertyNames(obj)) {
+    snap.set(key, Object.getOwnPropertyDescriptor(obj, key));
+  }
+  return snap;
+}
+
+function descriptorsEqual(before?: PropertyDescriptor, after?: PropertyDescriptor): boolean {
+  if (!before || !after) return before === after;
+  return before.value === after.value
+    && before.get === after.get
+    && before.set === after.set
+    && before.writable === after.writable
+    && before.enumerable === after.enumerable
+    && before.configurable === after.configurable;
+}
+
+/** ExcelJS 4.4.0 có thể ghi lên Object.prototype khi đọc file lạ. Khôi phục ngay sau khi đọc. */
+export async function withPrototypeGuard<T>(fn: () => Promise<T>): Promise<T> {
+  const prototypes = [Object.prototype, Array.prototype].map((obj) => ({ obj, snap: snapshotPrototype(obj) }));
+  try {
+    return await fn();
+  } finally {
+    for (const item of prototypes) restorePrototype(item.obj, item.snap);
+  }
+}
+
+function restorePrototype(obj: object, snap: Map<string, PropertyDescriptor | undefined>): void {
+  for (const key of Object.getOwnPropertyNames(obj)) {
+    const before = snap.get(key);
+    if (!snap.has(key)) {
+      Reflect.deleteProperty(obj, key);
+      continue;
+    }
+    const after = Object.getOwnPropertyDescriptor(obj, key);
+    if (!descriptorsEqual(before, after) && before) {
+      Object.defineProperty(obj, key, before);
+    }
+  }
+}
+
+/** Đọc sheet đầu của một file .xlsx thành bảng chữ, giữ đúng cột kể cả ô trống ở giữa. */
+export async function readXlsxMatrix(data: ArrayBuffer | Uint8Array, options: XlsxReadOptions = {}): Promise<string[][]> {
+  const bytes = asBytes(data);
+  assertZipWithinLimit(bytes);
+  const maxRows = options.maxRows ?? MAX_IMPORT_ROWS;
+  const maxCols = options.maxCols ?? MAX_IMPORT_COLS;
+  return withPrototypeGuard(async () => {
+    const { Workbook } = await loadExcel();
+    const workbook = new Workbook();
+    await workbook.xlsx.load(bytes as unknown as Parameters<Workbook['xlsx']['load']>[0]);
+    const sheet = workbook.worksheets[0];
+    if (!sheet) return [];
+    if (sheet.rowCount > maxRows || sheet.actualColumnCount > maxCols) {
+      throw new Error(`File Excel vượt quá ${maxRows} dòng hoặc ${maxCols} cột.`);
+    }
+    const width = sheet.actualColumnCount;
+    if (!width) return [];
+    const matrix: string[][] = [];
+    sheet.eachRow({ includeEmpty: false }, (row) => {
+      if (matrix.length >= maxRows) throw new Error(`File Excel vượt quá ${maxRows} dòng hoặc ${maxCols} cột.`);
+      const cells: string[] = [];
+      for (let column = 1; column <= width; column += 1) {
+        const cell = row.getCell(column);
+        cells.push(importedText(cell.value, cell.numFmt || '', cell.text || ''));
+      }
+      while (cells.length > 0 && cells[cells.length - 1] === '') cells.pop();
+      if (cells.some((item) => item !== '')) matrix.push(cells);
+    });
+    return matrix;
   });
-  return matrix;
 }

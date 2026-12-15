@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { buildXlsxWorkbook, readXlsxMatrix, xlsxBytes, xlsxFilename } from './xlsxExport';
+import { buildXlsxWorkbook, readXlsxMatrix, withPrototypeGuard, xlsxBytes, xlsxFilename } from './xlsxExport';
 
 assert.equal(xlsxFilename('danh-ba.csv'), 'danh-ba.xlsx');
 assert.equal(xlsxFilename('Bao cao'), 'Bao cao.xlsx');
@@ -61,6 +61,27 @@ assert.notEqual(sectionSheet.getRow(3).font?.bold, true);
 assert.equal(sectionSheet.getRow(6).font?.bold, true);
 assert.notEqual(sectionSheet.getRow(7).font?.bold, true);
 
+const sparse = await buildXlsxWorkbook([
+  ['Mã', 'Tên', 'Giá'],
+  ['A', 'Một', 1],
+  ['B'],
+  ['C', 'Ba', 3]
+]);
+const sparseSheet = sparse.worksheets[0];
+assert.equal(sparseSheet.getRow(1).font?.bold, true);
+assert.notEqual(sparseSheet.getRow(4).font?.bold, true);
+
+const handoverLike = await buildXlsxWorkbook([
+  ['Tiêu đề bàn giao'],
+  ['Hướng dẫn đăng nhập'],
+  [],
+  ['STT', 'Tên'],
+  [1, 'An']
+]);
+const handoverSheet = handoverLike.worksheets[0];
+assert.equal(handoverSheet.getRow(4).font?.bold, true);
+assert.notEqual(handoverSheet.getRow(5).font?.bold, true);
+
 const bytes = await xlsxBytes(rows, { sheetName: 'Khách hàng' });
 const matrix = await readXlsxMatrix(bytes);
 assert.equal(matrix[0][1], 'Tên đơn vị');
@@ -88,5 +109,43 @@ assert.equal(roundTrip.getRow(1).font?.bold, true);
 assert.equal(roundTrip.getCell(2, 2).value, 'Công ty TNHH Điện Máy — Đà Nẵng');
 assert.equal(roundTrip.getCell(2, 3).value, 1250000);
 assert.equal(roundTrip.getCell(2, 6).value, '=HYPERLINK("x")');
+
+const paddedBook = new Workbook();
+const paddedSheet = paddedBook.addWorksheet('So');
+paddedSheet.getCell(1, 1).value = 'MST';
+const padded = paddedSheet.getCell(2, 1);
+padded.value = 101245918;
+padded.numFmt = '0000000000';
+const paddedBytes = await paddedBook.xlsx.writeBuffer();
+const paddedMatrix = await readXlsxMatrix(paddedBytes as never);
+assert.equal(paddedMatrix[1][0], '0101245918');
+
+const huge = new Workbook();
+const hugeSheet = huge.addWorksheet('Dai');
+hugeSheet.getCell(1, 1).value = 'STK';
+hugeSheet.getCell(2, 1).value = Number.MAX_SAFE_INTEGER + 3;
+const hugeBytes = await huge.xlsx.writeBuffer();
+await assert.rejects(() => readXlsxMatrix(hugeBytes as never), /15 chữ số/);
+
+await assert.rejects(() => readXlsxMatrix(bytes as never, { maxRows: 2 }), /vượt quá 2 dòng/);
+
+const bomb = new Uint8Array(128);
+const eocd = 80;
+bomb.set([0x50, 0x4b, 0x05, 0x06], eocd);
+const view = new DataView(bomb.buffer);
+view.setUint16(eocd + 10, 1, true);
+view.setUint32(eocd + 16, 0, true);
+bomb.set([0x50, 0x4b, 0x01, 0x02], 0);
+view.setUint32(24, 0xffffffff, true);
+await assert.rejects(() => readXlsxMatrix(bomb), /quá lớn/);
+
+const originalToString = Object.prototype.toString;
+await withPrototypeGuard(async () => {
+  Object.defineProperty(Object.prototype, 'direction', { value: 'rtl', configurable: true, writable: true });
+  Object.prototype.toString = () => 'hacked';
+  assert.equal(({} as { direction?: string }).direction, 'rtl');
+});
+assert.equal(({} as { direction?: string }).direction, undefined);
+assert.equal(Object.prototype.toString, originalToString);
 
 console.log('xlsxExport: OK');
