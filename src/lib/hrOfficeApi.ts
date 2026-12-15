@@ -1,0 +1,77 @@
+import { collection, doc, getDoc, limit, onSnapshot, query, runTransaction, setDoc, where, writeBatch, type QueryConstraint } from 'firebase/firestore';
+import { db } from './firebase';
+import { HR_COLLECTION, hrQueries, salaryTextIssue, type HrActor, type HrDoc } from '../utils/hrOffice';
+
+/** Gộp các truy vấn mà rules chứng minh được. */
+export function subscribeHrOffice(
+  user: HrActor | null | undefined,
+  uid: string,
+  onData: (rows: HrDoc[]) => void,
+  onError: (message: string) => void,
+  authUid = uid
+): () => void {
+  const plans = hrQueries(user, uid, authUid);
+  if (!plans.length) {
+    onData([]);
+    return () => undefined;
+  }
+  const buckets: Array<Map<string, HrDoc>> = plans.map(() => new Map());
+  const emit = () => {
+    const merged = new Map<string, HrDoc>();
+    buckets.forEach((bucket) => bucket.forEach((row, id) => merged.set(id, row)));
+    onData(Array.from(merged.values()));
+  };
+  const stops = plans.map((plan, index) => {
+    const constraints: QueryConstraint[] = [
+      ...plan.equals.map((item) => where(item.field, '==', item.value)),
+      ...(plan.kindIn ? [where('kind', 'in', [...plan.kindIn])] : []),
+      ...(plan.arrayContains ? [where(plan.arrayContains.field, 'array-contains', plan.arrayContains.value)] : []),
+      limit(plan.limit || 300)
+    ];
+    return onSnapshot(
+      query(collection(db, HR_COLLECTION), ...constraints),
+      (snap) => {
+        const next = new Map<string, HrDoc>();
+        snap.forEach((item) => next.set(item.id, item.data() as HrDoc));
+        buckets[index] = next;
+        emit();
+      },
+      () => onError('Không tải được một phần hồ sơ nhân sự. Thử tải lại trang.')
+    );
+  });
+  return () => stops.forEach((stop) => stop());
+}
+
+function rejectSalaryText(item: HrDoc): void {
+  if (item.kind === 'PAY') return;
+  const issue = salaryTextIssue(item.body);
+  if (issue) throw new Error(issue);
+}
+
+export async function readHrDoc(id: string): Promise<HrDoc | null> {
+  const snap = await getDoc(doc(db, HR_COLLECTION, id));
+  return snap.exists() ? (snap.data() as HrDoc) : null;
+}
+
+export async function saveHrDocs(items: HrDoc[]): Promise<void> {
+  items.forEach(rejectSalaryText);
+  const batch = writeBatch(db);
+  items.forEach((item) => batch.set(doc(db, HR_COLLECTION, item.id), item));
+  await batch.commit();
+}
+
+export async function saveHrDoc(item: HrDoc): Promise<void> {
+  rejectSalaryText(item);
+  await setDoc(doc(db, HR_COLLECTION, item.id), item);
+}
+
+/** Tạo mới. Nếu id đã có thì không ghi đè. */
+export async function createHrDoc(item: HrDoc): Promise<void> {
+  rejectSalaryText(item);
+  const ref = doc(db, HR_COLLECTION, item.id);
+  await runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    if (snap.exists()) throw new Error('Số quyết định vừa được dùng. Hãy lưu lại.');
+    tx.set(ref, item);
+  });
+}
