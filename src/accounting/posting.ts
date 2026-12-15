@@ -241,9 +241,8 @@ export function receiptJournalId(code: string): string {
 }
 
 export function findReceiptJournal<T extends LedgerEntry>(entries: readonly T[], code: string): T | undefined {
-  return entries.find(
-    (entry) => entry.voucherKind === 'PHIEU_THU' && (entry.code === code || entry.entryCode === code)
-  );
+  const id = receiptJournalId(code);
+  return entries.find((entry) => entry.voucherKind === 'PHIEU_THU' && entry.id === id);
 }
 
 /** Phiếu đã vào sổ chỉ Kế toán trưởng / Ban Giám đốc sửa định khoản. Rules không khóa các trường này. */

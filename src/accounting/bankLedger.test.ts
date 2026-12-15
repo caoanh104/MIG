@@ -461,7 +461,7 @@ assert.equal(pendingBook.closing, detail.closing);
 assert.equal(pendingBook.lines.some((line) => line.voucherNo === 'PT-WAIT' || line.voucherNo === 'PC-NO'), false);
 
 const confirmedPending = entry({
-  id: 'ptj-ok',
+  id: 'ptj-PT-OK',
   code: 'PT-OK',
   voucherKind: 'PHIEU_THU',
   status: 'PENDING',
@@ -488,6 +488,25 @@ const conflictingStatus = buildBankDetail(
   february!
 );
 assert.equal(conflictingStatus.lines.length, 0);
+const duplicateReceipt = buildBankDetail(
+  mb,
+  annotateReceiptJournals(
+    [
+      confirmedPending,
+      {
+        ...confirmedPending,
+        id: 'ptj-copy',
+        originalAmount: 9_000_000,
+        amount: 9_000_000,
+        note: 'Dòng trùng mã'
+      }
+    ],
+    [{ code: 'PT-OK', accountingStatus: 'CONFIRMED_BY_ACCOUNTING' }]
+  ),
+  february!
+);
+assert.equal(duplicateReceipt.lines.length, 1);
+assert.equal(duplicateReceipt.periodDebit, 10_000);
 const orphanApproved = buildBankDetail(
   mb,
   [

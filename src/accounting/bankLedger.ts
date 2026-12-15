@@ -15,7 +15,7 @@ import type {
   LedgerLine,
   PeriodMode
 } from './types';
-import { roundMoney } from './posting';
+import { receiptJournalId, roundMoney } from './posting';
 
 export function isoDate(year: number, month: number, day: number): string {
   const m = String(month).padStart(2, '0');
@@ -124,6 +124,11 @@ export function annotateReceiptJournals<T extends LedgerEntry>(
   }
   return entries.map((entry) => {
     if (entry.voucherKind !== 'PHIEU_THU') return entry;
+    const code = entry.code || entry.entryCode || '';
+    // Chỉ dòng ptj-{mã phiếu} được vào sổ. Dòng trùng mã do setDoc thêm không được kế thừa trạng thái đã thu.
+    if (!code || entry.id !== receiptJournalId(code)) {
+      return { ...entry, status: 'PENDING', receiptConfirmed: false };
+    }
     const payment = byCode.get(entry.code || '') || byCode.get(entry.entryCode || '');
     if (!payment) return { ...entry, receiptConfirmed: false };
     if (payment.accountingStatus === 'REJECTED' || (!payment.accountingStatus && payment.status === 'REJECTED')) {
