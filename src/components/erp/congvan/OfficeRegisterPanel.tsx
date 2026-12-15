@@ -56,6 +56,7 @@ import {
   type DocType,
   type IncomingDoc,
   type LegalPaper,
+  type OfficeCounter,
   type OfficeDoc,
   type OfficeEntity,
   type OutgoingDoc,
@@ -112,12 +113,12 @@ const OfficeRegisterPanel: React.FC<Props> = ({ onShowToast }) => {
   const [rows, setRows] = useState<OfficeDoc[]>([]);
   const [files, setFiles] = useState<LibraryFile[]>([]);
   const [error, setError] = useState('');
+  const [truncated, setTruncated] = useState(false);
   const [search, setSearch] = useState('');
   const [busy, setBusy] = useState(false);
   const [creating, setCreating] = useState(false);
   const actor = currentUser?.fullName || 'Nhân sự';
   const today = todayIso();
-  const yearNow = String(new Date().getFullYear());
 
   useEffect(() => {
     setEntity(officeEntityOf(currentUser));
@@ -125,7 +126,7 @@ const OfficeRegisterPanel: React.FC<Props> = ({ onShowToast }) => {
 
   useEffect(() => {
     setError('');
-    return subscribeOffice(currentUser, uid, setRows, setError);
+    return subscribeOffice(currentUser, uid, setRows, setError, setTruncated);
   }, [currentUser, uid]);
 
   useEffect(() => subscribeLibrary(currentUser, uid, setFiles, () => undefined), [currentUser, uid]);
@@ -152,7 +153,7 @@ const OfficeRegisterPanel: React.FC<Props> = ({ onShowToast }) => {
   const papers = mine.filter((row): row is LegalPaper => row.kind === 'LEGAL');
   const late = overdueIncoming(incoming, today);
   const soonPapers = legalReminders(papers, today);
-  const outCounter = mine.find((row) => row.kind === 'COUNTER' && row.book === 'OUT' && row.entity === entity && row.year === yearNow);
+  const outCounters = mine.filter((row): row is OfficeCounter => row.kind === 'COUNTER' && row.book === 'OUT' && row.entity === entity);
   const people = useMemo(() => (userAccounts || [])
     .filter((u) => u.status === 'ACTIVE' && u.accountKind !== 'CUSTOMER' && (u.entity === entity || u.entity === 'ALL' || !u.entity))
     .map((u) => ({ uid: u.id, name: u.fullName || u.email || u.id })), [userAccounts, entity]);
@@ -257,6 +258,7 @@ const OfficeRegisterPanel: React.FC<Props> = ({ onShowToast }) => {
         )}
       </div>
       {error && <p className="rounded-lg bg-rose-50 p-2 text-xs text-rose-700">{error}</p>}
+      {truncated && <p className="rounded-lg bg-amber-50 p-2 text-xs text-amber-900">Sổ đã đủ 800 dòng của lần tải này. Hồ sơ cũ hơn có thể chưa hiện.</p>}
       <div className="flex flex-wrap gap-2">
         {([
           ['IN', `Công văn đến${late.length ? ` (${late.length} quá hạn)` : ''}`],
@@ -317,14 +319,14 @@ const OfficeRegisterPanel: React.FC<Props> = ({ onShowToast }) => {
 
       {creating && tab === 'OUT' && (
         <OutgoingForm busy={busy} people={people} library={library} entity={entity} manager={manager}
-          prefix={outCounter && outCounter.kind === 'COUNTER' ? outCounter.prefix : defaultPrefix(entity)}
-          onPrefix={manager && outCounter && outCounter.kind === 'COUNTER' ? async (prefix) => {
+          counters={outCounters}
+          onPrefix={manager ? async (counter, prefix) => {
             const issue = prefixIssue(prefix);
             if (issue) { onShowToast(issue, 'error'); return; }
             setBusy(true);
             try {
-              await saveSymbolPrefix(outCounter, prefix, actor, new Date().toISOString());
-              onShowToast(`Đã đặt ký hiệu ${prefix.toUpperCase()}. Số đã cấp không đổi.`, 'success');
+              await saveSymbolPrefix(counter, prefix, actor, new Date().toISOString());
+              onShowToast(`Đã đặt ký hiệu ${prefix.toUpperCase()} cho năm ${counter.year}. Số đã cấp không đổi.`, 'success');
             } catch (e) {
               onShowToast(officeError(e, 'Không đổi được ký hiệu.'), 'error');
             } finally { setBusy(false); }
@@ -423,8 +425,8 @@ const OfficeRegisterPanel: React.FC<Props> = ({ onShowToast }) => {
               <td><Pill k={row.status} text={OUT_STATUS_LABEL[row.status]} /></td>
               <td className="space-x-1 whitespace-nowrap">
                 <button type="button" className={ghost} onClick={() => printOutgoing(row)}><Printer className="inline h-3 w-3" /></button>
-                {(row.createdByUid === uid || manager) && (row.status === 'N' || row.status === 'R') && (
-                  <button type="button" className={ghost} disabled={busy} onClick={() => void sendApproval(row, `Phát hành ${row.symbol}`)}>Gửi duyệt</button>
+                {(row.createdByUid === uid || manager) && (row.status === 'N' || row.status === 'R' || (row.status === 'C' && !row.approvalId)) && (
+                  <button type="button" className={ghost} disabled={busy} onClick={() => void sendApproval(row, `Phát hành ${row.symbol}`)}>{row.status === 'R' ? 'Gửi lại' : 'Gửi duyệt'}</button>
                 )}
                 {manager && canIssueOutgoing(row) && (
                   <button type="button" className={btn} disabled={busy} onClick={() => void save({ ...row, status: 'H', updatedAt: new Date().toISOString(), updatedBy: actor }, `Phát hành ${row.symbol}`)}>Phát hành</button>
@@ -468,7 +470,7 @@ const OfficeRegisterPanel: React.FC<Props> = ({ onShowToast }) => {
                   <td>{row.createdByName}</td>
                   <td><Pill k={row.status} text={SEAL_REQ_STATUS_LABEL[row.status]} /></td>
                   <td className="whitespace-nowrap">
-                    {row.createdByUid === uid && row.status === 'R' && <button type="button" className={ghost} disabled={busy} onClick={() => void sendApproval(row, `${SEAL_MODE_LABEL[row.mode]}: ${row.summary}`)}>Gửi lại</button>}
+                    {row.createdByUid === uid && (row.status === 'R' || (row.status === 'C' && !row.approvalId)) && <button type="button" className={ghost} disabled={busy} onClick={() => void sendApproval(row, `${SEAL_MODE_LABEL[row.mode]}: ${row.summary}`)}>{row.status === 'R' ? 'Gửi lại' : 'Gửi duyệt'}</button>}
                     {confirm && (
                       <button type="button" className={btn} disabled={busy} onClick={() => void save({
                         ...row, status: confirm.status, updatedAt: new Date().toISOString(), updatedBy: actor,
@@ -588,12 +590,15 @@ function IncomingForm({ busy, people, library, entity, onCancel, onSubmit }: {
   );
 }
 
-function OutgoingForm({ busy, people, library, entity, manager, prefix, onPrefix, onCancel, onSubmit }: {
-  busy: boolean; people: Person[]; library: LibraryFile[]; entity: OfficeEntity; manager: boolean; prefix: string;
-  onPrefix?: (prefix: string) => Promise<void>; onCancel: () => void;
+function OutgoingForm({ busy, people, library, entity, manager, counters, onPrefix, onCancel, onSubmit }: {
+  busy: boolean; people: Person[]; library: LibraryFile[]; entity: OfficeEntity; manager: boolean;
+  counters: OfficeCounter[];
+  onPrefix?: (counter: OfficeCounter, prefix: string) => Promise<void>; onCancel: () => void;
   onSubmit: (form: Parameters<typeof buildOutgoing>[0]) => Promise<void>;
 }) {
   const [year, setYear] = useState(String(new Date().getFullYear()));
+  const counter = counters.find((item) => item.year === year);
+  const prefix = counter?.prefix || defaultPrefix(entity);
   const [mark, setMark] = useState(prefix);
   const [signerUid, setSignerUid] = useState('');
   const [signerName, setSignerName] = useState('');
@@ -612,7 +617,7 @@ function OutgoingForm({ busy, people, library, entity, manager, prefix, onPrefix
       <Field label="Ký hiệu (ví dụ CV-MIG)">
         <div className="flex gap-2">
           <input className={inputCls} value={mark} onChange={(e) => setMark(e.target.value.toUpperCase())} disabled={!manager} />
-          {onPrefix && <button type="button" className={ghost} disabled={busy} onClick={() => void onPrefix(mark)}>Lưu ký hiệu</button>}
+          {onPrefix && counter && <button type="button" className={ghost} disabled={busy} onClick={() => void onPrefix(counter, mark)}>Lưu ký hiệu</button>}
         </div>
       </Field>
       <PersonPick label="Người ký" people={people} value={signerUid} onChange={(id, name) => { setSignerUid(id); setSignerName(name); }} />

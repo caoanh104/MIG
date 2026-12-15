@@ -16,11 +16,14 @@ import {
   officeQueries,
 } from '../utils/officeRegister';
 
+const LISTEN_LIMIT = 800;
+
 export function subscribeOffice(
   user: OfficeUser | null | undefined,
   uid: string,
   onData: (rows: OfficeDoc[]) => void,
   onError: (message: string) => void,
+  onFull?: (full: boolean) => void,
 ): () => void {
   const plans = officeQueries(user, uid);
   if (!plans.length) {
@@ -28,13 +31,16 @@ export function subscribeOffice(
     return () => undefined;
   }
   const buckets: Array<Map<string, OfficeDoc>> = plans.map(() => new Map());
+  const full = plans.map(() => false);
   const emit = () => {
     const merged = new Map<string, OfficeDoc>();
     buckets.forEach((bucket) => bucket.forEach((row, id) => merged.set(id, row)));
     onData(Array.from(merged.values()));
+    onFull?.(full.some(Boolean));
   };
-  const stops = plans.map((plan, index) => listen(plan, (rows) => {
+  const stops = plans.map((plan, index) => listen(plan, (rows, capped) => {
     buckets[index] = rows;
+    full[index] = capped;
     emit();
   }, onError));
   return () => stops.forEach((stop) => stop());
@@ -42,19 +48,19 @@ export function subscribeOffice(
 
 function listen(
   plan: OfficeQuery,
-  onData: (rows: Map<string, OfficeDoc>) => void,
+  onData: (rows: Map<string, OfficeDoc>, capped: boolean) => void,
   onError: (message: string) => void,
 ): () => void {
   const q = query(
     collection(db, OFFICE_COLLECTION),
     ...plan.equals.map((item) => where(item.field, '==', item.value)),
     ...(plan.arrayContains ? [where(plan.arrayContains.field, 'array-contains', plan.arrayContains.value)] : []),
-    limit(800),
+    limit(LISTEN_LIMIT),
   );
   return onSnapshot(q, (snap) => {
     const next = new Map<string, OfficeDoc>();
     snap.forEach((row) => next.set(row.id, row.data() as OfficeDoc));
-    onData(next);
+    onData(next, snap.size >= LISTEN_LIMIT);
   }, () => onError('Không tải được sổ công văn. Thử tải lại trang.'));
 }
 

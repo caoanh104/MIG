@@ -237,8 +237,16 @@ export function officeQueries(user: OfficeUser | null | undefined, uid: string):
     if (isBroadOfficeReader(user)) return [{ equals: [] }];
     return [{ equals: [{ field: 'entity', value: officeEntityOf(user) }] }];
   }
-  if (user.entity === 'ALL') return [{ equals: [], arrayContains: { field: 'uids', value: uid } }];
-  return [{ equals: [{ field: 'entity', value: officeEntityOf(user) }], arrayContains: { field: 'uids', value: uid } }];
+  const ent = officeEntityOf(user);
+  const own: OfficeQuery = user.entity === 'ALL'
+    ? { equals: [], arrayContains: { field: 'uids', value: uid } }
+    : { equals: [{ field: 'entity', value: ent }], arrayContains: { field: 'uids', value: uid } };
+  const shared = (kind: 'COUNTER' | 'SEAL'): OfficeQuery => (
+    user.entity === 'ALL'
+      ? { equals: [{ field: 'kind', value: kind }] }
+      : { equals: [{ field: 'entity', value: ent }, { field: 'kind', value: kind }] }
+  );
+  return [own, shared('COUNTER'), shared('SEAL')];
 }
 
 export function defaultPrefix(entity: OfficeEntity): string {
@@ -685,7 +693,10 @@ export function sealExportRows(seals: SealRecord[], requests: SealRequest[]): Xl
   rows.push(['Hình thức', 'Dấu', 'Văn bản', 'Trang', 'Bản', 'Lý do', 'Người đề nghị', 'Trạng thái', 'Mượn lúc', 'Trả lúc', 'Đóng lúc']);
   requests.forEach((r) => rows.push([
     SEAL_MODE_LABEL[r.mode], r.sealName, r.summary, r.pages, r.copies, r.reason, r.createdByName,
-    SEAL_REQ_STATUS_LABEL[r.status], r.borrowedAt, r.returnedAt, r.stampedAt,
+    SEAL_REQ_STATUS_LABEL[r.status],
+    r.borrowedAt || (r.status === 'M' ? r.updatedAt : ''),
+    r.returnedAt || (r.status === 'T' ? r.updatedAt : ''),
+    r.stampedAt || (r.status === 'K' ? r.updatedAt : ''),
   ]));
   return rows;
 }

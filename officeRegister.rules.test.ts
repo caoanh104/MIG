@@ -109,6 +109,16 @@ async function main() {
     });
     const counter = row('MIG-2026-OUT', 'kd-mig', { kind: 'COUNTER', book: 'OUT', seq: 1, prefix: 'CV-MIG', status: 'OPEN', entity: 'MIG' });
     await expectAllow('văn thư đọc được sổ số chưa mở', getDoc(doc(vt, 'erp_office_registers', 'MIG-2099-IN')));
+    const seal = row('seal-a', 'vt-mig', {
+      kind: 'SEAL', status: 'G', sealType: 'CONG_TY', keeperUid: 'vt-mig', keeperName: 'Người thử', summary: 'Dấu thử'
+    });
+    await expectAllow('văn thư thêm dấu', setDoc(doc(vt, 'erp_office_registers', 'seal-a'), seal));
+    await expectAllow('nhân sự khác cùng pháp nhân xem danh mục dấu', getDoc(doc(sales, 'erp_office_registers', 'seal-a')));
+    await expectDeny('nhân sự MVN không xem dấu MIG', getDoc(doc(mvn, 'erp_office_registers', 'seal-a')));
+    await expectAllow(
+      'nhân sự liệt kê dấu cùng pháp nhân',
+      getDocs(query(collection(sales, 'erp_office_registers'), where('entity', '==', 'MIG'), where('kind', '==', 'SEAL')))
+    );
     await expectDeny('khách không dò sổ số', getDoc(doc(guest, 'erp_office_registers', 'MIG-2099-IN')));
     await expectDeny('kinh doanh không mở sổ số đến', setDoc(doc(sales, 'erp_office_registers', 'MIG-2026-IN'), row('MIG-2026-IN', 'kd-mig', { kind: 'COUNTER', book: 'IN', seq: 1, prefix: 'CV-MIG', status: 'OPEN' })));
     await expectAllow('kinh doanh mở sổ số đi', setDoc(doc(sales, 'erp_office_registers', 'MIG-2026-OUT'), counter));

@@ -2266,12 +2266,14 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       try {
         const snap = await getDoc(doc(db, OFFICE_COLLECTION, sanitizeDocId(sourceId)));
         if (snap.exists()) {
-          const data = snap.data() as { kind?: string; mode?: string; status?: string };
-          const patch = officePatchAfterDecision(
-            { kind: data.kind || '', mode: data.mode, status: data.status || '' },
-            approved,
-            new Date().toISOString()
-          );
+          const data = snap.data() as { kind?: string; mode?: string; status?: string; approvalId?: string };
+          const patch = (data.approvalId || '') === target.id
+            ? officePatchAfterDecision(
+              { kind: data.kind || '', mode: data.mode, status: data.status || '' },
+              approved,
+              new Date().toISOString()
+            )
+            : null;
           if (patch) {
             await saveErpDocument(OFFICE_COLLECTION, {
               ...data,
