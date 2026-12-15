@@ -15,6 +15,7 @@ import {
   payAmount,
   payDocId,
   payIssue,
+  samePerson,
   touchHrDoc,
   type HrDoc,
   type HrEntity
@@ -34,6 +35,7 @@ interface Props {
   rows: HrDoc[];
   entity: HrEntity;
   uid: string;
+  profileId?: string;
   manager: boolean;
   canPay: boolean;
   people: ERPUserAccount[];
@@ -44,11 +46,12 @@ interface Props {
   onError: (message: string) => void;
 }
 
-export function DecisionTab({ rows, entity, uid, manager, canPay, people, employees, onSave, onSubmit, onApply, onError }: Props) {
-  const decisions = rows.filter((row) => row.kind === 'DEC' && (manager || row.owner === uid));
+export function DecisionTab({ rows, entity, uid, profileId = '', manager, canPay, people, employees, onSave, onSubmit, onApply, onError }: Props) {
+  const mine = (id: string) => samePerson(id, uid, profileId);
+  const decisions = rows.filter((row) => row.kind === 'DEC' && (manager || mine(row.owner)));
   const [loadedPay, setLoadedPay] = useState<Record<string, number>>({});
   const missingPay = decisions
-    .filter((row) => row.owner === uid && row.status === 'I' && row.body.hasPay && payAmount(rows, row.id) == null)
+    .filter((row) => mine(row.owner) && row.status === 'I' && row.body.hasPay && payAmount(rows, row.id) == null)
     .map((row) => row.id)
     .join(',');
   useEffect(() => {
@@ -199,7 +202,7 @@ export function DecisionTab({ rows, entity, uid, manager, canPay, people, employ
             </thead>
             <tbody>
               {shown.map((row) => {
-                const ownIssued = row.owner === uid && row.status === 'I';
+                const ownIssued = mine(row.owner) && row.status === 'I';
                 const listedPay = payAmount(rows, row.id);
                 const pay = canPay || ownIssued ? (listedPay ?? loadedPay[row.id] ?? null) : null;
                 return (

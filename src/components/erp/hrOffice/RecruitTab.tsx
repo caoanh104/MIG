@@ -4,6 +4,8 @@ import {
   CANDIDATE_STAGES,
   candidateIssue,
   deptHeadIds,
+  samePerson,
+  hrDocId,
   hrStatusLabel,
   hrTitle,
   makeHrDoc,
@@ -20,6 +22,7 @@ interface Props {
   entity: HrEntity;
   dept: string;
   uid: string;
+  profileId?: string;
   manager: boolean;
   people: ERPUserAccount[];
   onSave: (doc: HrDoc | HrDoc[], summary: string) => Promise<void>;
@@ -30,7 +33,8 @@ interface Props {
 
 const degrees: ERPEmployee['degree'][] = ['Kỹ sư', 'Cử nhân', 'Thạc sĩ', 'Tiến sĩ', 'Chuyên viên / KTV'];
 
-export function RecruitTab({ rows, entity, dept, uid, manager, people, onSave, onSubmit, onHire, onError }: Props) {
+export function RecruitTab({ rows, entity, dept, uid, profileId = '', manager, people, onSave, onSubmit, onHire, onError }: Props) {
+  const mine = (id: string) => samePerson(id, uid, profileId);
   const requests = rows.filter((row) => row.kind === 'REQ').sort((a, b) => b.up.localeCompare(a.up));
   const [openId, setOpenId] = useState<string | null>(requests[0]?.id || null);
   const [title, setTitle] = useState('');
@@ -49,7 +53,7 @@ export function RecruitTab({ rows, entity, dept, uid, manager, people, onSave, o
     if (issue) return onError(issue);
     setBusy(true);
     try {
-      const heads = deptHeadIds(people, dept).filter((id) => id !== uid);
+      const heads = deptHeadIds(people, dept).filter((id) => !mine(id));
       await onSave(makeHrDoc({
         kind: 'REQ', entity, status: 'D', dept, owner: uid, by: uid, viewers: heads, title: title.trim(), note: description.trim(),
         body: { qty, reason: reason.trim() }
@@ -89,6 +93,7 @@ export function RecruitTab({ rows, entity, dept, uid, manager, people, onSave, o
             interviews={rows.filter((row) => row.kind === 'INT')}
             manager={manager}
             uid={uid}
+            profileId={profileId}
             people={people}
             busy={busy}
             setBusy={setBusy}
@@ -98,18 +103,19 @@ export function RecruitTab({ rows, entity, dept, uid, manager, people, onSave, o
             onError={onError}
           />
         )}
-        <AssignedInterviews rows={rows} requests={requests} uid={uid} manager={manager} people={people} busy={busy} setBusy={setBusy} onSave={onSave} onHire={onHire} onError={onError} />
+        <AssignedInterviews rows={rows} requests={requests} uid={uid} profileId={profileId} manager={manager} people={people} busy={busy} setBusy={setBusy} onSave={onSave} onHire={onHire} onError={onError} />
       </div>
     </div>
   );
 }
 
 function AssignedInterviews({
-  rows, requests, uid, manager, people, busy, setBusy, onSave, onHire, onError
+  rows, requests, uid, profileId = '', manager, people, busy, setBusy, onSave, onHire, onError
 }: {
   rows: HrDoc[];
   requests: HrDoc[];
   uid: string;
+  profileId?: string;
   manager: boolean;
   people: ERPUserAccount[];
   busy: boolean;
@@ -119,7 +125,8 @@ function AssignedInterviews({
   onError: Props['onError'];
 }) {
   const requestIds = new Set(requests.map((row) => row.id));
-  const assigned = rows.filter((row) => row.kind === 'CAN' && row.viewers.includes(uid) && !requestIds.has(String(row.body.ref || '')));
+  const mine = (id: string) => samePerson(id, uid, profileId);
+  const assigned = rows.filter((row) => row.kind === 'CAN' && row.viewers.some(mine) && !requestIds.has(String(row.body.ref || '')));
   if (!assigned.length) return null;
   return (
     <section className="space-y-2">
@@ -132,6 +139,7 @@ function AssignedInterviews({
           interviews={rows.filter((row) => row.kind === 'INT' && row.body.ref === candidate.id)}
           manager={manager}
           uid={uid}
+          profileId={profileId}
           people={people}
           busy={busy}
           setBusy={setBusy}
@@ -147,13 +155,14 @@ function AssignedInterviews({
 }
 
 function RequestDetail({
-  request, candidates, interviews, manager, uid, people, busy, setBusy, onSave, onSubmit, onHire, onError
+  request, candidates, interviews, manager, uid, profileId = '', people, busy, setBusy, onSave, onSubmit, onHire, onError
 }: {
   request: HrDoc;
   candidates: HrDoc[];
   interviews: HrDoc[];
   manager: boolean;
   uid: string;
+  profileId?: string;
   people: ERPUserAccount[];
   busy: boolean;
   setBusy: (value: boolean) => void;
@@ -190,7 +199,7 @@ function RequestDetail({
         </div>
         <div className="flex gap-2">
           <Pill>{hrStatusLabel('REQ', request.status)}</Pill>
-          {(request.status === 'D' || request.status === 'P') && (request.owner === uid || manager) && (
+          {(request.status === 'D' || request.status === 'P') && (samePerson(request.owner, uid, profileId) || manager) && (
             <button type="button" className={primaryBtn} disabled={busy} onClick={() => { setBusy(true); onSubmit(request).finally(() => setBusy(false)); }}>{request.status === 'P' ? 'Gửi lại tờ trình' : 'Gửi duyệt'}</button>
           )}
         </div>
@@ -214,6 +223,7 @@ function RequestDetail({
             interviews={interviews.filter((row) => row.body.ref === candidate.id)}
             manager={manager}
             uid={uid}
+            profileId={profileId}
             people={people}
             busy={busy}
             setBusy={setBusy}
@@ -230,12 +240,13 @@ function RequestDetail({
 }
 
 function CandidateCard({
-  candidate, interviews, manager, uid, people, busy, setBusy, hiring, onHireOpen, onSave, onHire, onError
+  candidate, interviews, manager, uid, profileId = '', people, busy, setBusy, hiring, onHireOpen, onSave, onHire, onError
 }: {
   candidate: HrDoc;
   interviews: HrDoc[];
   manager: boolean;
   uid: string;
+  profileId?: string;
   people: ERPUserAccount[];
   busy: boolean;
   setBusy: (value: boolean) => void;
@@ -254,7 +265,8 @@ function CandidateCard({
   const [department, setDepartment] = useState('');
   const [phone, setPhone] = useState(String(candidate.body.contact || ''));
   const [email, setEmail] = useState('');
-  const canScore = manager || candidate.viewers.includes(uid) || interviews.some((row) => row.viewers.includes(uid));
+  const mine = (id: string) => samePerson(id, uid, profileId);
+  const canScore = manager || candidate.viewers.some(mine) || interviews.some((row) => row.viewers.some(mine));
 
   const addInterview = async () => {
     if (!when) return onError('Chọn thời gian phỏng vấn.');
@@ -262,7 +274,7 @@ function CandidateCard({
     setBusy(true);
     try {
       const names = people.filter((person) => picked.includes(person.id)).map((person) => person.fullName);
-      const interviewId = `int-${candidate.id}-${when}`.replace(/[^\w-]/g, '').slice(0, 100);
+      const interviewId = hrDocId();
       const viewers = Array.from(new Set([...candidate.viewers, ...picked]));
       await onSave([
         makeHrDoc({
@@ -309,7 +321,7 @@ function CandidateCard({
           key={interview.id}
           interview={interview}
           candidateName={hrTitle(candidate)}
-          canEdit={canScore && (interview.viewers.includes(uid) || manager)}
+          canEdit={canScore && (interview.viewers.some(mine) || manager)}
           busy={busy}
           setBusy={setBusy}
           onSave={onSave}

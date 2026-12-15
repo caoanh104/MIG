@@ -1,27 +1,32 @@
 import React, { useRef, useState } from 'react';
 import type { ERPUserAccount } from '../../../types/erp';
-import { hrStatusLabel, makeHrDoc, ONBOARD_ITEMS, touchHrDoc, type HrDoc, type HrEntity } from '../../../utils/hrOffice';
+import { hrStatusLabel, makeHrDoc, ONBOARD_ITEMS, samePerson, touchHrDoc, type HrDoc, type HrEntity } from '../../../utils/hrOffice';
 import { Field, ghostBtn, inputCls, primaryBtn } from './ui';
 
 interface Props {
   rows: HrDoc[];
   entity: HrEntity;
   uid: string;
+  profileId?: string;
   manager: boolean;
   people: ERPUserAccount[];
   onSave: (doc: HrDoc, summary: string) => Promise<void>;
   onError: (message: string) => void;
 }
 
-export function TrainingTab({ rows, entity, uid, manager, people, onSave, onError }: Props) {
+export function TrainingTab({ rows, entity, uid, profileId = '', manager, people, onSave, onError }: Props) {
   const rowsRef = useRef(rows);
   rowsRef.current = rows;
   const pendingRef = useRef<Record<string, Record<string, unknown>>>({});
   const patchEnrollment = (row: HrDoc, fields: Record<string, unknown>, summary: string) => {
     const current = rowsRef.current.find((item) => item.id === row.id) || row;
-    const body = { ...current.body, ...(pendingRef.current[row.id] || {}), ...fields };
-    pendingRef.current[row.id] = { ...(pendingRef.current[row.id] || {}), ...fields };
-    return onSave(touchHrDoc(current, { body }), summary);
+    const pending = { ...(pendingRef.current[row.id] || {}) };
+    for (const [key, value] of Object.entries(pending)) {
+      if (Object.is(current.body[key], value)) delete pending[key];
+    }
+    Object.assign(pending, fields);
+    pendingRef.current[row.id] = pending;
+    return onSave(touchHrDoc(current, { body: { ...current.body, ...pending } }), summary);
   };
   const plans = rows.filter((row) => row.kind === 'PLN');
   const courses = rows.filter((row) => row.kind === 'CRS');
@@ -194,7 +199,7 @@ export function TrainingTab({ rows, entity, uid, manager, people, onSave, onErro
         )}
         {onboardings.map((row) => {
           const checks = (row.body.checks || {}) as Record<string, boolean>;
-          const mine = row.owner === uid || manager;
+          const mine = samePerson(row.owner, uid, profileId) || manager;
           return (
             <div key={row.id} className="rounded-lg border border-slate-200 p-3 text-xs">
               <p className="font-semibold">{String(row.body.employeeName || row.body.title)} · {hrStatusLabel('ONB', row.status)}</p>

@@ -13,6 +13,7 @@ import {
   makeHrDoc,
   marksOf,
   periodIssue,
+  samePerson,
   touchHrDoc,
   weekRatePercent,
   weightIssue,
@@ -29,6 +30,7 @@ interface Props {
   rows: HrDoc[];
   entity: HrEntity;
   uid: string;
+  profileId?: string;
   dept: string;
   manager: boolean;
   head: boolean;
@@ -38,7 +40,8 @@ interface Props {
   onInfo: (message: string) => void;
 }
 
-export function KpiTab({ rows, entity, uid, dept, manager, head, people, onSave, onError, onInfo }: Props) {
+export function KpiTab({ rows, entity, uid, profileId = '', dept, manager, head, people, onSave, onError, onInfo }: Props) {
+  const mineId = (id: string) => samePerson(id, uid, profileId);
   const sets = rows.filter((row) => row.kind === 'SET');
   const reviews = rows.filter((row) => row.kind === 'REV');
   const [targetDept, setTargetDept] = useState(dept);
@@ -63,7 +66,7 @@ export function KpiTab({ rows, entity, uid, dept, manager, head, people, onSave,
     } finally { setBusy(false); }
   };
 
-  const mine = reviews.find((row) => row.owner === uid && row.body.periodKey === periodKey);
+  const mine = reviews.find((row) => mineId(row.owner) && row.body.periodKey === periodKey);
   const chosen = sets.find((row) => row.id === setId);
 
   const startReview = async () => {
@@ -71,15 +74,15 @@ export function KpiTab({ rows, entity, uid, dept, manager, head, people, onSave,
     const issue = periodIssue(period, periodKey);
     if (issue) return onError(issue);
     if (mine) return onError('Bạn đã có phiếu kỳ này.');
-    const heads = deptHeadIds(people, dept).filter((id) => id !== uid);
+    const heads = deptHeadIds(people, dept).filter((id) => !mineId(id));
     setBusy(true);
     try {
       await onSave(makeHrDoc({
         kind: 'REV', entity, status: 'S', dept, owner: uid, by: uid, viewers: heads,
-        title: people.find((person) => person.id === uid)?.fullName || 'Nhân viên',
+        title: people.find((person) => mineId(person.id))?.fullName || 'Nhân viên',
         body: {
-          employeeName: people.find((person) => person.id === uid)?.fullName || '',
-          deptName: people.find((person) => person.id === uid)?.departmentName || dept,
+          employeeName: people.find((person) => mineId(person.id))?.fullName || '',
+          deptName: people.find((person) => mineId(person.id))?.departmentName || dept,
           period, periodKey, setId: chosen.id, position: chosen.body.position || '',
           s: [], m: [], g: '', hn: '', weekRate: ''
         }
@@ -180,6 +183,7 @@ export function KpiTab({ rows, entity, uid, dept, manager, head, people, onSave,
           review={review}
           set={sets.find((row) => row.id === String(review.body.setId || ''))}
           uid={uid}
+          profileId={profileId}
           manager={manager}
           head={head}
           onSelf={(marks) => saveSelf(review, marks)}
@@ -209,11 +213,12 @@ function collectMarks(
 }
 
 function ReviewCard({
-  review, set, uid, manager, head, onSelf, onMgr, onHr, onWeek, onError
+  review, set, uid, profileId = '', manager, head, onSelf, onMgr, onHr, onWeek, onError
 }: {
   review: HrDoc;
   set?: HrDoc;
   uid: string;
+  profileId?: string;
   manager: boolean;
   head: boolean;
   onSelf: (marks: Array<{ id: string; score: number }>) => Promise<void>;
@@ -235,7 +240,7 @@ function ReviewCard({
   }, [review.id, review.up, review.status]);
   const selfScore = weightedScore(criteria, self.length ? self : marksOf(review.body.s));
   const mgrScore = weightedScore(criteria, mgr.length ? mgr : marksOf(review.body.m));
-  const mine = review.owner === uid;
+  const mine = samePerson(review.owner, uid, profileId);
   const markValue = (rows: Array<{ id: string; score: number }>, id: string) => rows.find((row) => row.id === id)?.score ?? '';
   const write = (rows: Array<{ id: string; score: number }>, id: string, score: number) => {
     const next = rows.filter((row) => row.id !== id);
@@ -253,7 +258,7 @@ function ReviewCard({
         <div key={item.id} className="grid items-center gap-2 md:grid-cols-[1fr_80px_80px]">
           <span>{item.name} ({item.weight}%) · chỉ tiêu {item.target}</span>
           <input className={inputCls} type="number" min={0} max={100} disabled={!mine || review.status !== 'S'} value={markValue(self, item.id)} onChange={(event) => setSelf(event.target.value === '' ? self.filter((row) => row.id !== item.id) : write(self, item.id, Number(event.target.value)))} />
-          <input className={inputCls} type="number" min={0} max={100} disabled={!(head || manager) || review.owner === uid} value={markValue(mgr, item.id)} onChange={(event) => setMgr(event.target.value === '' ? mgr.filter((row) => row.id !== item.id) : write(mgr, item.id, Number(event.target.value)))} />
+          <input className={inputCls} type="number" min={0} max={100} disabled={!(head || manager) || mine} value={markValue(mgr, item.id)} onChange={(event) => setMgr(event.target.value === '' ? mgr.filter((row) => row.id !== item.id) : write(mgr, item.id, Number(event.target.value)))} />
         </div>
       ))}
       <div className="flex flex-wrap gap-2">
@@ -263,12 +268,12 @@ function ReviewCard({
             <button type="button" className={primaryBtn} onClick={() => { const marks = collectMarks(criteria, self, markValue); if (!marks) return onError('Chấm đủ các tiêu chí. Ô trống không tính là 0.'); void onSelf(marks); }}>Lưu tự đánh giá</button>
           </>
         )}
-        {(head || manager) && review.owner !== uid && (review.status === 'S' || review.status === 'M') && (
+        {(head || manager) && !mine && (review.status === 'S' || review.status === 'M') && (
           <button type="button" className={primaryBtn} onClick={() => { const marks = collectMarks(criteria, mgr, markValue); if (!marks) return onError('Chấm đủ các tiêu chí. Ô trống không tính là 0.'); void onMgr(marks); }}>Lưu đánh giá quản lý</button>
         )}
         {mgrScore != null && <span>Gợi ý xếp loại: {gradeFromScore(mgrScore)}</span>}
       </div>
-      {manager && review.owner !== uid && (
+      {manager && !mine && (
         <div className="flex flex-wrap gap-2">
           <select className={inputCls} style={{ maxWidth: 180 }} value={grade} onChange={(event) => setGrade(event.target.value)}>
             <option value="">Xếp loại HC-NS</option>

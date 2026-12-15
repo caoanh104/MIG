@@ -185,6 +185,10 @@ export function visibleEntities(user: HrActor | null | undefined): HrEntity[] {
 }
 
 /** Truy vấn rules chứng minh được. Yêu cầu của cả phòng và phiếu KPI đồng nghiệp đi qua viewers. */
+export function samePerson(id: string, uid: string, profileId = ''): boolean {
+  return !!id && (id === uid || id === profileId);
+}
+
 export function hrQueries(user: HrActor | null | undefined, uid: string, authUid = uid): HrQuery[] {
   if (!activeStaff(user) || !uid) return [];
   const entities = visibleEntities(user);

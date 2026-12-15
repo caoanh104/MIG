@@ -40,6 +40,7 @@ export default function HrOfficePanel({ selectedEntity, onShowToast }: Props) {
   const { currentUser, userAccounts, employees, upsertEmployee, upsertApproval, recordAuditLog } = useERP();
   const profileId = currentUser?.id || '';
   const uid = auth.currentUser?.uid || profileId;
+  const seen = (id: string) => id === uid || id === profileId;
   const [rows, setRows] = useState<HrDoc[]>([]);
   const [error, setError] = useState('');
   const [tab, setTab] = useState<(typeof TABS)[number]['id']>('recruit');
@@ -144,10 +145,11 @@ export default function HrOfficePanel({ selectedEntity, onShowToast }: Props) {
       </div>
       {tab === 'recruit' && (
         <RecruitTab
-          rows={rows.filter((row) => row.entity === entity || row.viewers.includes(uid))}
+          rows={rows.filter((row) => row.entity === entity || row.viewers.some(seen))}
           entity={entity}
           dept={dept}
           uid={uid}
+          profileId={profileId}
           manager={manager}
           people={people}
           onSave={persist}
@@ -183,9 +185,10 @@ export default function HrOfficePanel({ selectedEntity, onShowToast }: Props) {
       )}
       {tab === 'decision' && (
         <DecisionTab
-          rows={rows.filter((row) => row.entity === entity || row.owner === uid)}
+          rows={rows.filter((row) => row.entity === entity || seen(row.owner))}
           entity={entity}
           uid={uid}
+          profileId={profileId}
           manager={manager}
           canPay={canSeePay(currentUser)}
           people={people}
@@ -198,9 +201,10 @@ export default function HrOfficePanel({ selectedEntity, onShowToast }: Props) {
       )}
       {tab === 'training' && (
         <TrainingTab
-          rows={rows.filter((row) => row.entity === entity || row.owner === uid || row.viewers.includes(uid))}
+          rows={rows.filter((row) => row.entity === entity || seen(row.owner) || row.viewers.some(seen))}
           entity={entity}
           uid={uid}
+          profileId={profileId}
           manager={manager}
           people={people}
           onSave={persist}
@@ -209,9 +213,10 @@ export default function HrOfficePanel({ selectedEntity, onShowToast }: Props) {
       )}
       {tab === 'kpi' && (
         <KpiTab
-          rows={rows.filter((row) => row.entity === entity || row.owner === uid || row.viewers.includes(uid) || row.dept === dept)}
+          rows={rows.filter((row) => row.entity === entity || seen(row.owner) || row.viewers.some(seen) || row.dept === dept)}
           entity={entity}
           uid={uid}
+          profileId={profileId}
           dept={dept}
           manager={manager}
           head={head}
