@@ -176,7 +176,7 @@ export function labourDepartments(entity: 'MIG' | 'MVN' | 'MSG' | 'ALL' = 'ALL')
 }
 
 const BOARD_DEPARTMENTS = new Set(['ban giám đốc', 'ban tổng giám đốc', 'ban tổng giám đốc & hội đồng cố vấn']);
-const SALES_DEPARTMENTS = new Set(['kinh doanh', 'marketing & sales']);
+const SALES_DEPARTMENTS = new Set(['kinh doanh', 'phòng kinh doanh', 'marketing & sales']);
 
 /** "Ban Giám đốc" trên báo cáo cũng khớp tên cũ "Ban Tổng Giám đốc". */
 function foldDepartment(value: string): string {
@@ -613,8 +613,7 @@ type SlotKey = 'contract3' | 'contract2' | 'contract1' | 'probation' | 'serviceC
 
 function filledSlot(slotValue: ContractSlot | LabourContract | undefined): boolean {
   if (!slotValue) return false;
-  const type = 'type' in slotValue ? slotValue.type : '';
-  return Boolean((slotValue.no || '').trim() || (slotValue.signDate || '').trim() || (slotValue.expiryDate || '').trim() || (type || '').trim());
+  return Boolean((slotValue.no || '').trim() || (slotValue.signDate || '').trim() || (slotValue.expiryDate || '').trim());
 }
 
 export function currentContract(hr: EmployeeHr | null): { key: SlotKey; slot: ContractSlot | LabourContract } | null {

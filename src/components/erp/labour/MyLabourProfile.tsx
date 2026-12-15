@@ -31,9 +31,21 @@ export const MyLabourProfile: React.FC<{ open: boolean; onClose: () => void }> =
   const [hr, setHr] = useState<EmployeeHr | null>(null);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      setEmployee(null);
+      setPriv(null);
+      setHr(null);
+      setBaselineEmployee(null);
+      setBaselinePrivate(null);
+      setMessage('');
+      setLoading(true);
+      return;
+    }
     let cancelled = false;
     setLoading(true);
+    setEmployee(null);
+    setPriv(null);
+    setHr(null);
     setMessage('');
     (async () => {
       try {
@@ -176,7 +188,7 @@ export const MyLabourProfile: React.FC<{ open: boolean; onClose: () => void }> =
               </section>
               <div className="flex items-center justify-between gap-3">
                 <p className="text-slate-600">{message}</p>
-                <button type="button" disabled={saving} onClick={save} className="rounded-lg bg-blue-600 px-4 py-2 text-xs font-bold text-white disabled:opacity-60">
+                <button type="button" disabled={saving || loading} onClick={save} className="rounded-lg bg-blue-600 px-4 py-2 text-xs font-bold text-white disabled:opacity-60">
                   {saving ? 'Đang lưu...' : 'Lưu thay đổi'}
                 </button>
               </div>

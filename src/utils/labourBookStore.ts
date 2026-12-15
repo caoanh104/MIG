@@ -60,10 +60,27 @@ export async function readHr(employee: ERPEmployee): Promise<EmployeeHr | null> 
   }
 }
 
+export class LabourBookStaleError extends Error {
+  constructor() {
+    super('Hồ sơ vừa được người lao động cập nhật. Hãy mở lại sổ.');
+    this.name = 'LabourBookStaleError';
+  }
+}
+
 export async function saveLabourBookBatch(employee: ERPEmployee, priv: EmployeePrivate, hr: EmployeeHr): Promise<void> {
   const actor = uidOrThrow();
   const now = new Date().toISOString();
   const id = sanitizeDocId(employee.id);
+  const [freshEmployee, freshPrivate] = await Promise.all([
+    getDoc(doc(db, 'erp_employees', id)),
+    getDoc(doc(db, PRIVATE_COLLECTION, id))
+  ]);
+  const employeeStamp = freshEmployee.exists() ? String((freshEmployee.data() as ERPEmployee).updatedAt || '') : '';
+  const privateStamp = freshPrivate.exists() ? String((freshPrivate.data() as EmployeePrivate).updatedAt || '') : '';
+  if ((employee.updatedAt && employeeStamp && employeeStamp !== employee.updatedAt) ||
+    (priv.updatedAt && privateStamp && privateStamp !== priv.updatedAt)) {
+    throw new LabourBookStaleError();
+  }
   const batch = writeBatch(db);
   batch.set(doc(db, 'erp_employees', id), sanitizeErpPayload({ ...employee, id, baseSalary: 0, updatedAt: now }), { merge: true });
   batch.set(
@@ -144,7 +161,7 @@ export async function saveSelfLabourProfile(input: {
   batch.set(doc(db, CHANGE_COLLECTION, logId), {
     id: logId,
     employeeId,
-    profileId: actor,
+    profileId: input.priv.profileId || actor,
     entity: input.priv.entity,
     actorUid: actor,
     actorName: input.actorName.slice(0, 200),
@@ -159,11 +176,23 @@ export async function saveSelfLabourProfile(input: {
   await batch.commit();
 }
 
+async function ownLabourProfileId(): Promise<string> {
+  const user = auth.currentUser;
+  if (!user) return '';
+  const uidDoc = await getDoc(doc(db, 'erp_users', user.uid));
+  if (uidDoc.exists()) return user.uid;
+  const email = (user.email || '').trim().toLowerCase();
+  if (!email) return '';
+  const index = await getDoc(doc(db, 'erp_user_by_email', email));
+  const linked = index.exists() ? index.data()?.profileId : '';
+  return typeof linked === 'string' ? linked : '';
+}
+
 export async function loadOwnEmployee(): Promise<ERPEmployee | null> {
-  const actor = auth.currentUser?.uid;
-  if (!actor) return null;
+  const profileId = await ownLabourProfileId();
+  if (!profileId) return null;
   const snap = await getDocs(
-    query(collection(db, 'erp_employees'), where('profileId', '==', actor), limit(2))
+    query(collection(db, 'erp_employees'), where('profileId', '==', profileId), limit(2))
   );
   const rows = snap.docs.map((item) => item.data() as ERPEmployee);
   return rows[0] || null;
@@ -175,9 +204,9 @@ export function ownEmployeeCountWarning(count: number): string {
 }
 
 export async function countOwnEmployees(): Promise<number> {
-  const actor = auth.currentUser?.uid;
-  if (!actor) return 0;
-  const snap = await getDocs(query(collection(db, 'erp_employees'), where('profileId', '==', actor), limit(2)));
+  const profileId = await ownLabourProfileId();
+  if (!profileId) return 0;
+  const snap = await getDocs(query(collection(db, 'erp_employees'), where('profileId', '==', profileId), limit(2)));
   return snap.size;
 }
 

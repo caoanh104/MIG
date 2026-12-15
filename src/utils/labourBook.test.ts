@@ -69,6 +69,7 @@ assert.equal(acceptedContractType('Xác định thời hạn'), true);
 assert.equal(sameLabourDepartment('Ban Tổng Giám đốc', 'Ban Giám đốc'), true);
 assert.equal(sameLabourDepartment('Tài chính – Kế toán', 'Tài chính - Kế toán'), true);
 assert.equal(sameLabourDepartment('Kinh doanh', 'Marketing & Sales'), true);
+assert.equal(sameLabourDepartment('Phòng Kinh doanh', 'Kinh doanh'), true);
 assert.equal(labourDepartments('MIG').includes('Ban Giám đốc'), true);
 assert.equal(labourDepartments('MIG').some((name) => name.startsWith('Phó Tổng')), false);
 assert.equal(labourDepartments('MIG').includes('Văn phòng – Nhân sự'), true);
@@ -176,6 +177,10 @@ assert.equal(currentContract(hrOf({
   contract2: { type: '', no: 'HD-2', signDate: '', expiryDate: '' },
   probation: { no: 'TV', signDate: '2026-01-01', expiryDate: '2026-03-01' }
 }))?.key, 'contract2');
+assert.equal(currentContract(hrOf({
+  contract3: { type: 'Hợp đồng xác định thời hạn 12 tháng', no: '', signDate: '', expiryDate: '' },
+  contract1: { type: 'Xác định thời hạn', no: 'HD-1', signDate: '2024-01-01', expiryDate: '2025-06-01' }
+}))?.key, 'contract1');
 
 const missing = assessContract(
   employee(),

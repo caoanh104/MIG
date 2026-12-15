@@ -87,7 +87,12 @@ export const LabourBookEditor: React.FC<{
       annexes: hr.annexes.filter((row) => row.no || row.signDate || row.content).slice(0, 30),
       raises: hr.raises.filter((row) => row.amount > 0 || row.decision.trim()).slice(0, 30)
     };
-    const found = [...personalFieldIssues(employee, nextPriv), ...hrFieldIssues(nextHr)];
+    const requiredIssues = [
+      !employee.fullName.trim() ? 'Cần họ và tên.' : '',
+      !employee.position.trim() ? 'Cần chức danh.' : '',
+      !employee.department.trim() ? 'Cần bộ phận.' : ''
+    ].filter(Boolean);
+    const found = [...requiredIssues, ...personalFieldIssues(employee, nextPriv), ...hrFieldIssues(nextHr)];
     setIssues(found);
     if (found.length > 0 || lock) return;
     onSubmit({ employee, priv: nextPriv, hr: nextHr });

@@ -141,6 +141,7 @@ async function main() {
   }).firestore();
   const guest = testEnv.unauthenticatedContext().firestore();
   const mailHr = testEnv.authenticatedContext('auth-hr-mail', { email: 'hr.mail@mig.test', email_verified: true }).firestore();
+  const mailWorker = testEnv.authenticatedContext('auth-worker-mail', { email: 'worker.mail@mig.test', email_verified: true }).firestore();
 
   await testEnv.withSecurityRulesDisabled(async (ctx) => {
     const db = ctx.firestore();
@@ -159,6 +160,10 @@ async function main() {
     });
     await setDoc(doc(db, 'erp_users', 'hr-mail'), user('hr-mail', 'hr.mail@mig.test', 'PHONG_HANH_CHINH_NHAN_SU'));
     await setDoc(doc(db, 'erp_user_by_email', 'hr.mail@mig.test'), { profileId: 'hr-mail', email: 'hr.mail@mig.test' });
+    await setDoc(doc(db, 'erp_users', 'worker-mail'), user('worker-mail', 'worker.mail@mig.test', 'KHOI_SAN_XUAT_MES'));
+    await setDoc(doc(db, 'erp_user_by_email', 'worker.mail@mig.test'), { profileId: 'worker-mail', email: 'worker.mail@mig.test' });
+    await setDoc(doc(db, 'erp_employees', 'emp-mail'), employee('emp-mail', 'MIG', 'worker-mail'));
+    await setDoc(doc(db, 'erp_employee_private', 'emp-mail'), priv('emp-mail', 'MIG', 'worker-mail', 'hr-mig'));
     await setDoc(doc(db, 'erp_employees', 'emp-mig'), employee('emp-mig', 'MIG', 'worker-1'));
     await setDoc(doc(db, 'erp_employees', 'emp-mvn'), employee('emp-mvn', 'MVN'));
     await setDoc(doc(db, 'erp_employees', 'emp-batch'), employee('emp-batch', 'MIG'));
@@ -469,6 +474,25 @@ async function main() {
   batch.set(doc(mailHr, 'erp_employee_hr', 'emp-batch'), hr('emp-batch', 'MIG', '', 'auth-hr-mail'));
   await expectAllow('email-linked HR writes employee, private and hr in one batch', batch.commit());
 
+  await expectDeny('HR cannot set employee entity to ALL', updateDoc(doc(hrDb, 'erp_employees', 'emp-mig'), { entity: 'ALL', updatedAt: '2026-12-15T00:00:00.000Z' }));
+  await expectDeny('HR cannot move an employee to another entity', updateDoc(doc(hrDb, 'erp_employees', 'emp-mig'), { entity: 'MVN', updatedAt: '2026-12-15T00:00:00.000Z' }));
+  await expectDeny(
+    'HR cannot write a private record with entity ALL',
+    setDoc(doc(hrDb, 'erp_employee_private', 'emp-all'), priv('emp-all', 'ALL', '', 'hr-mig'))
+  );
+  await expectDeny(
+    'HR cannot write another entity private record',
+    updateDoc(doc(hrDb, 'erp_employee_private', 'emp-mvn'), { currentAddress: 'Sai Gon', updatedByUid: 'hr-mig' })
+  );
+  await expectAllow(
+    'email-linked HR links an account',
+    updateDoc(doc(mailHr, 'erp_employees', 'emp-batch'), { profileId: 'worker-2', updatedAt: '2026-12-15T00:00:00.000Z' })
+  );
+  await expectAllow(
+    'email-linked employee opens their profile',
+    getDocs(query(collection(mailWorker, 'erp_employees'), where('profileId', '==', 'worker-mail'), limit(2)))
+  );
+  await expectAllow('email-linked employee reads own private record', getDoc(doc(mailWorker, 'erp_employee_private', 'emp-mail')));
   await expectAllow(
     'employee lists only the linked profile',
     getDocs(query(collection(selfDb, 'erp_employees'), where('profileId', '==', 'worker-1'), limit(5)))
@@ -476,6 +500,23 @@ async function main() {
   await expectDeny(
     'employee cannot list the whole directory',
     getDocs(query(collection(selfDb, 'erp_employees'), limit(5)))
+  );
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await deleteDoc(doc(ctx.firestore(), 'erp_users', 'worker-1'));
+  });
+  await expectDeny('removed account cannot self-edit', selfBatch('ecl-removed', { phone: '0901000099' }, {}));
+  await expectDeny(
+    'removed account cannot create a self-edit log',
+    setDoc(doc(selfDb, 'erp_employee_change_logs', 'ecl-removed-log'), {
+      id: 'ecl-removed-log',
+      employeeId: 'emp-mig',
+      profileId: 'worker-1',
+      entity: 'MIG',
+      actorUid: 'worker-1',
+      actorName: 'Worker',
+      changes: [{ field: 'phone', label: 'Số điện thoại', oldValue: '', newValue: '0901000099' }],
+      createdAt: serverTimestamp()
+    })
   );
 
   await testEnv.cleanup();

@@ -12,7 +12,7 @@ import { canExportEmployeeHr, canReadEmployeeHrData, canWriteEmployeeHrData } fr
 import { employeeStatusClass, employeeStatusLabel } from '../../utils/hrEmployeeProfile';
 import { EmployeeHr, EmployeePrivate, blankHr, blankPrivate, isRecentSelfEdit, isTerminated, labourBookOccurrenceCount } from '../../utils/labourBook';
 import { buildLabourBookWorkbook, downloadWorkbook } from '../../utils/labourBookExport';
-import { linkLabourAccount, readHr, readPrivate, saveLabourBookBatch, sideById, watchLabourSides } from '../../utils/labourBookStore';
+import { LabourBookStaleError, linkLabourAccount, readHr, readPrivate, saveLabourBookBatch, sideById, watchLabourSides } from '../../utils/labourBookStore';
 import { AccountLinkPanel } from './labour/AccountLinkPanel';
 import { ContractExpiryReport } from './labour/ContractExpiryReport';
 import { LabourBookEditor, type LabourDraft } from './labour/LabourBookEditor';
@@ -180,7 +180,10 @@ export const ProjectHRManager: React.FC<ProjectHRManagerProps> = ({
       setBookDraft(null);
       onShowToast(`Đã lưu sổ lao động của ${draft.employee.fullName}.`, 'success');
     } catch (err) {
-      onShowToast(err instanceof Error ? err.message : 'Không lưu được sổ lao động.', 'error');
+      onShowToast(
+        err instanceof LabourBookStaleError ? err.message : err instanceof Error ? err.message : 'Không lưu được sổ lao động.',
+        err instanceof LabourBookStaleError ? 'info' : 'error'
+      );
     } finally {
       setSavingBook(false);
     }
@@ -199,14 +202,18 @@ export const ProjectHRManager: React.FC<ProjectHRManagerProps> = ({
         }))
       );
       await downloadWorkbook(workbook, 'So-quan-ly-lao-dong.xlsx');
-      await recordAuditLog({
-        moduleCode: '16_NHAN_SU',
-        subsystem: '16_NHAN_SU',
-        action: 'HR_EXPORT',
-        targetCode: 'SO_LAO_DONG',
-        summary: `Xuất Sổ quản lý lao động, ${lineCount} dòng.`,
-        entity: selectedEntity === 'ALL' ? 'MIG' : selectedEntity
-      });
+      try {
+        await recordAuditLog({
+          moduleCode: '16_NHAN_SU',
+          subsystem: '16_NHAN_SU',
+          action: 'HR_EXPORT',
+          targetCode: 'SO_LAO_DONG',
+          summary: `Xuất Sổ quản lý lao động, ${lineCount} dòng.`,
+          entity: selectedEntity === 'ALL' ? 'MIG' : selectedEntity
+        });
+      } catch {
+        // File đã tải. Lỗi nhật ký không được báo thành lỗi xuất.
+      }
       onShowToast(`Đã xuất ${lineCount} dòng sổ lao động.`, 'success');
     } catch (err) {
       onShowToast(err instanceof Error ? err.message : 'Không xuất được sổ lao động.', 'error');
