@@ -4816,5 +4816,68 @@ service cloud.firestore {
       allow read: if subsystemCanonicalAdmin();
       allow write: if false;
     }
+    // erp_asset_office: mua sắm, nhật ký, bảo trì, kiểm kê, thanh lý. Thẻ tài sản vẫn ở erp_assets.
+    match /erp_asset_office/{docId} {
+      function aoShape() {
+        let d = incoming();
+        return d.kind in ['PURCHASE', 'USAGE', 'PLAN', 'REPAIR', 'STOCKTAKE', 'DISPOSAL']
+          && d.entity in ['MIG', 'MVN', 'MSG']
+          && d.ownerUid is string && d.ownerUid.size() >= 1 && d.ownerUid.size() <= 128
+          && d.title is string && d.title.size() >= 1 && d.title.size() <= 300
+          && d.status is string && d.status.size() >= 1 && d.status.size() <= 32
+          && d.departmentCode is string && d.departmentCode.size() <= 64
+          && (!('photo' in d) || (d.photo is string && d.photo.size() <= 160000))
+          && (!('lines' in d) || (d.lines is list && d.lines.size() <= 400))
+          && (!('items' in d) || (d.items is list && d.items.size() <= 40))
+          && (!('history' in d) || (d.history is list && d.history.size() <= 40))
+          && isValidBoundedString('reason', 2000)
+          && isValidBoundedString('result', 2000)
+          && isValidNonNegNumber('estimate')
+          && isValidNonNegNumber('cost');
+      }
+      function aoManager(p, entity) {
+        return subsystemActiveStaff(p)
+          && (p.get('role', '') == 'SUPREME_ADMIN'
+            || p.get('departmentCode', '') in ['PHONG_HANH_CHINH_NHAN_SU', 'BAN_TONG_GIAM_DOC'])
+          && (p.get('entity', 'MIG') == 'ALL' || p.get('entity', 'MIG') == entity);
+      }
+      function aoStaffNew(p) {
+        let d = incoming();
+        return subsystemActiveStaff(p) && d.ownerUid == request.auth.uid
+          && (p.get('entity', 'MIG') == 'ALL' || d.entity == p.get('entity', 'MIG'))
+          && ((d.kind == 'PURCHASE' && d.status == 'DRAFT')
+            || (d.kind == 'USAGE' && d.status == 'LOGGED')
+            || (d.kind == 'REPAIR' && d.status == 'OPEN')
+            || (d.kind == 'DISPOSAL' && d.status == 'DRAFT'));
+      }
+      function aoOwnUpdate(p) {
+        return subsystemActiveStaff(p) && existing().ownerUid == request.auth.uid
+          && ((existing().kind == 'PURCHASE' && existing().status in ['DRAFT', 'SUBMITTED'] && incoming().status in ['DRAFT', 'SUBMITTED'])
+            || (existing().kind == 'DISPOSAL' && existing().status in ['DRAFT', 'SUBMITTED'] && incoming().status in ['DRAFT', 'SUBMITTED'])
+            || (existing().kind == 'REPAIR' && existing().status == 'OPEN' && incoming().status == 'OPEN')
+            || (existing().kind == 'USAGE' && existing().status == 'LOGGED' && incoming().status == 'LOGGED'));
+      }
+      function aoRead() {
+        let p = subsystemActor();
+        return resource != null && (aoManager(p, resource.data.entity)
+          || (subsystemActiveStaff(p) && resource.data.ownerUid == request.auth.uid));
+      }
+      function aoCreate() {
+        let p = subsystemActor();
+        return aoShape() && (aoManager(p, incoming().entity) || aoStaffNew(p));
+      }
+      function aoUpdate() {
+        let p = subsystemActor();
+        return aoShape() && incoming().kind == existing().kind
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().entity == existing().entity
+          && (aoManager(p, existing().entity) || aoOwnUpdate(p));
+      }
+      allow get: if aoRead();
+      allow list: if aoRead();
+      allow create: if aoCreate() && hasValidId(docId);
+      allow update: if aoUpdate() && hasValidId(docId) && idUnchanged();
+      allow delete: if false;
+    }
   }
 }

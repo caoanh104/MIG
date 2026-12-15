@@ -926,9 +926,15 @@ export interface AssetAssignmentRecord {
   toPerson: string;
   toPosition: string;
   toDepartment: string;
+  /** Phòng đang giữ trước khi thu hồi hoặc điều chuyển. */
+  fromDepartment?: string;
   location: string;
+  /** Phòng hoặc chỗ đặt sau khi bàn giao. */
+  room?: string;
   condition: string;
   purpose: string;
+  /** Thiếu trường: biên bản cấp phát / bàn giao cũ. */
+  movementKind?: 'CAP_PHAT' | 'THU_HOI' | 'DIEU_CHUYEN';
   approvalStatus?: 'PENDING' | 'APPROVED' | 'REJECTED';
   giverSignature?: DigitalSignatureInfo;
   receiverSignature?: DigitalSignatureInfo;
@@ -942,7 +948,12 @@ export interface ERPAsset {
     | 'Thiết bị Đo kiểm R&D'
     | 'Dây chuyền Máy SMT / FA'
     | 'Khuôn mẫu & Đồ gá Jig'
-    | 'Máy trạm & Hạ tầng CNTT';
+    | 'Máy trạm & Hạ tầng CNTT'
+    | 'Đồ dùng văn phòng'
+    | 'Nội thất'
+    | 'Thiết bị CNTT'
+    | 'Phương tiện'
+    | 'Công cụ dụng cụ';
   department: string;
   entity: 'MIG' | 'MVN' | 'MSG';
   serialNumber: string;
@@ -951,11 +962,21 @@ export interface ERPAsset {
   purchaseDate: string;
   warrantyUntil: string;
   calibrationDate?: string;
-  status: 'IN_USE' | 'AVAILABLE' | 'MAINTENANCE' | 'CALIBRATING';
+  status: 'IN_USE' | 'AVAILABLE' | 'MAINTENANCE' | 'CALIBRATING' | 'BROKEN' | 'LIQUIDATED';
   holderName: string;
   holderPosition: string;
   holderDept: string;
   location: string;
+  /** Nhà cung cấp. Thẻ kỹ thuật cũ có thể không có. */
+  supplier?: string;
+  /** Phòng sử dụng, hẹp hơn vị trí đặt. */
+  room?: string;
+  /** Tình trạng mô tả ngắn, ngoài mã status. */
+  conditionNote?: string;
+  /** Xe, máy chiếu và tài sản dùng chung thì ghi nhật ký sử dụng. */
+  shared?: boolean;
+  /** Đề xuất mua sắm đã sinh ra thẻ này. */
+  purchaseRequestId?: string;
   specsSummary: string;
   verifyToken?: string;
   assignmentHistory: AssetAssignmentRecord[];
