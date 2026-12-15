@@ -6,7 +6,7 @@ import type { ERPTask } from '../types/erp';
 import { buildApprovalRequest } from './approvals';
 
 export const OFFICE_COLLECTION = 'erp_office_admin';
-export const OFFICE_MODULE = '24_HANH_CHINH';
+export const OFFICE_MODULE = '27_HANH_CHINH';
 
 export const OFFICE_KINDS = [
   'MEETING',
@@ -18,6 +18,8 @@ export const OFFICE_KINDS = [
   'TRIP_CLAIM',
   'GUEST',
   'NOTICE',
+  'VSLOT',
+  'THRESHOLD',
 ] as const;
 
 export type OfficeKind = (typeof OFFICE_KINDS)[number];
@@ -41,7 +43,13 @@ export const STATUS_LABEL: Record<string, string> = {
   OPEN: 'Đã ghi nhận',
   NEW: 'Mới',
   DRAFT: 'Nháp',
+  DEPT_OK: 'Phòng đã duyệt',
+  HELD: 'Đang giữ xe',
 };
+
+export const CLAIM_LIMIT_DEFAULT = 5_000_000;
+export const MAX_CLAIM_LINES = 8;
+export const MAX_VEHICLE_SLOTS = 6;
 
 export const CLAIM_PRESETS = ['Vé máy bay / tàu xe', 'Khách sạn', 'Phụ cấp lưu trú', 'Ăn uống', 'Đi lại nội thành', 'Khác'] as const;
 
@@ -101,6 +109,11 @@ export interface OfficeDoc {
   sourceId: string;
   plate: string;
   detail: string;
+  confidential: boolean;
+  slotIds: string[];
+  bookingId: string;
+  slotKey: string;
+  limitVnd: number;
 }
 
 export interface OfficeActor {
@@ -155,6 +168,11 @@ const EMPTY: OfficeDoc = {
   sourceId: '',
   plate: '',
   detail: '',
+  confidential: false,
+  slotIds: [],
+  bookingId: '',
+  slotKey: '',
+  limitVnd: 0,
 };
 
 export function officeId(prefix: string): string {
@@ -307,7 +325,7 @@ export function holdFrom(source: OfficeDoc, resource: 'room' | 'vehicle', nowIso
     entity: source.entity,
   }, nowIso, {
     id: `hold-${source.id}`,
-    title: resource === 'room' ? 'Đặt phòng họp' : 'Đặt xe',
+    title: resource === 'room' ? 'Đặt phòng' : 'Đặt xe',
     status: source.kind === 'VEHICLE_REQ' ? 'PENDING' : 'BOOKED',
     startsAt: source.startsAt,
     endsAt: source.endsAt,
@@ -315,8 +333,85 @@ export function holdFrom(source: OfficeDoc, resource: 'room' | 'vehicle', nowIso
     vehicleId: resource === 'vehicle' ? resourceId : '',
     sourceId: source.id,
     entity: source.entity,
-    note: source.title.slice(0, 120),
+    note: '',
+    confidential: false,
   });
+}
+
+/** Khóa xe theo giờ. Id cố định nên hai phiếu cùng xe cùng giờ không tạo được cùng một ô. */
+export function hourKeys(start: string, end: string): string[] {
+  const sm = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(start);
+  const em = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(end);
+  if (!sm || !em) return [];
+  const s = new Date(Number(sm[1]), Number(sm[2]) - 1, Number(sm[3]), Number(sm[4]), Number(sm[5]));
+  const e = new Date(Number(em[1]), Number(em[2]) - 1, Number(em[3]), Number(em[4]), Number(em[5]));
+  if (!(e.getTime() > s.getTime())) return [];
+  const cursor = new Date(s);
+  cursor.setMinutes(0, 0, 0);
+  const keys: string[] = [];
+  while (cursor.getTime() < e.getTime() && keys.length < MAX_VEHICLE_SLOTS) {
+    const y = cursor.getFullYear();
+    const mo = String(cursor.getMonth() + 1).padStart(2, '0');
+    const d = String(cursor.getDate()).padStart(2, '0');
+    const h = String(cursor.getHours()).padStart(2, '0');
+    keys.push(`${y}${mo}${d}T${h}00`);
+    cursor.setHours(cursor.getHours() + 1);
+  }
+  return keys;
+}
+
+export function vehicleSlotId(vehicleId: string, key: string): string {
+  return `vs-${vehicleId}-${key}`;
+}
+
+export function vehicleSlots(booking: OfficeDoc, nowIso: string): OfficeDoc[] {
+  return hourKeys(booking.startsAt, booking.endsAt).map((key) => newOffice('VSLOT', {
+    uid: booking.ownerUid,
+    name: booking.ownerName,
+    departmentCode: booking.departmentCode,
+    departmentName: booking.departmentName,
+    entity: booking.entity,
+  }, nowIso, {
+    id: vehicleSlotId(booking.vehicleId, key),
+    title: 'Giữ xe',
+    status: 'HELD',
+    vehicleId: booking.vehicleId,
+    slotKey: key,
+    bookingId: booking.id,
+    startsAt: `${key.slice(0, 4)}-${key.slice(4, 6)}-${key.slice(6, 8)}T${key.slice(9, 11)}:00`,
+    endsAt: booking.endsAt,
+    entity: booking.entity,
+    confidential: false,
+    note: '',
+  }));
+}
+
+export function claimDocId(tripId: string): string {
+  return `claim-${tripId}`;
+}
+
+export function thresholdDocId(entity: OfficeEntity): string {
+  return `oa-limit-${entity}`;
+}
+
+export function hoursBefore(isoLocal: string, hours: number): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(isoLocal);
+  if (!match) return isoLocal;
+  const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]), Number(match[4]), Number(match[5]));
+  date.setHours(date.getHours() - hours);
+  const pad = (value: number) => String(value).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+export function shiftMonth(isoDate: string, delta: number): string {
+  const parsed = parseDay(isoDate);
+  if (!parsed) return isoDate;
+  const day = parsed.getDate();
+  parsed.setDate(1);
+  parsed.setMonth(parsed.getMonth() + delta);
+  const last = new Date(parsed.getFullYear(), parsed.getMonth() + 1, 0).getDate();
+  parsed.setDate(Math.min(day, last));
+  return todayIso(parsed);
 }
 
 export function claimTotal(lines: readonly { amountVnd: number }[]): number {
@@ -421,19 +516,26 @@ export function taskFromConclusion(meeting: OfficeDoc, row: Conclusion, index: n
   };
 }
 
-export function approvalFor(doc: OfficeDoc, dept: string, requester: string): ReturnType<typeof buildApprovalRequest> {
+export function approvalFor(doc: OfficeDoc, dept: string, requester: string) {
   const kindLabel = doc.kind === 'VEHICLE_REQ' ? 'Đăng ký xe' : doc.kind === 'TRIP' ? 'Giấy đi công tác' : 'Thanh toán công tác phí';
-  return buildApprovalRequest({
-    id: `apr-oa-${doc.id}`.slice(0, 120),
-    title: `${kindLabel}: ${doc.title}`.slice(0, 300),
-    dept,
-    requester,
-    requesterUid: doc.ownerUid,
-    entity: doc.entity,
-    sourceType: OFFICE_COLLECTION,
-    sourceId: doc.id,
-    moduleCode: OFFICE_MODULE,
-  });
+  const over = doc.kind === 'TRIP_CLAIM' && doc.totalVnd > CLAIM_LIMIT_DEFAULT;
+  return {
+    ...buildApprovalRequest({
+      id: `apr-oa-${doc.id}`.slice(0, 120),
+      title: `${kindLabel}: ${doc.title}`.slice(0, 300),
+      dept,
+      requester,
+      requesterUid: doc.ownerUid,
+      entity: doc.entity,
+      sourceType: OFFICE_COLLECTION,
+      sourceId: doc.id,
+      moduleCode: OFFICE_MODULE,
+    }),
+    kind: doc.kind,
+    amountVnd: doc.totalVnd,
+    departmentCode: doc.departmentCode,
+    brief: doc.kind === 'TRIP_CLAIM' ? (over ? 'BOARD' : 'CLAIM') : '',
+  };
 }
 
 export function officeStatusFromApproval(approvalStatus: string): 'APPROVED' | 'REJECTED' | '' {
@@ -445,7 +547,7 @@ export function officeStatusFromApproval(approvalStatus: string): 'APPROVED' | '
 export function inviteText(doc: Pick<OfficeDoc, 'title' | 'startsAt' | 'endsAt' | 'chairName' | 'onlineLink'>): string {
   const when = doc.startsAt ? doc.startsAt.replace('T', ' ') : 'chưa chốt giờ';
   const link = doc.onlineLink ? ` Liên kết: ${doc.onlineLink}` : '';
-  return `Bạn được mời họp "${doc.title}" (${when}${doc.endsAt ? ` – ${doc.endsAt.replace('T', ' ')}` : ''}), chủ trì ${doc.chairName || 'chưa rõ'}.${link} Mở phân hệ 24 để xem lịch.`.slice(0, 1500);
+  return `Bạn được mời họp "${doc.title}" (${when}${doc.endsAt ? ` – ${doc.endsAt.replace('T', ' ')}` : ''}), chủ trì ${doc.chairName || 'chưa rõ'}.${link} Mở phân hệ 27 để xem lịch.`.slice(0, 1500);
 }
 
 /** Nhân sự một pháp nhân chỉ thấy pháp nhân hồ sơ. Hồ sơ ALL theo bộ chọn; ALL trên header thì cả ba. */

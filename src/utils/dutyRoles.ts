@@ -253,7 +253,13 @@ export function canDecideApprovalItem(
   if (item.sourceType === 'erp_ecn' || item.moduleCode === '07_SAN_PHAM_CAU_HINH') return canApproveEcn(user);
   if (item.sourceType === 'erp_ncr' || item.moduleCode === '12_CHAT_LUONG') return canApproveNcr(user);
   if (item.sourceType === 'erp_scan_events' || item.moduleCode === '11_THUC_HIEN_SX') return canConfirmScan(user);
-  if (item.moduleCode === '24_HANH_CHINH' || item.sourceType === 'erp_office_admin') {
+  if (item.moduleCode === '27_HANH_CHINH' || item.sourceType === 'erp_office_admin') {
+    const office = item as typeof item & { departmentCode?: string; brief?: string; amountVnd?: number };
+    if (item.requesterUid && item.requesterUid === user.id) return false;
+    if (office.brief === 'BOARD' || (office.brief === 'CLAIM' && (office.amountVnd || 0) > 5000000)) {
+      return isExecutiveUser(user);
+    }
+    if (office.brief === 'CLAIM') return isDeptHeadOf(user, office.departmentCode || '');
     return isExecutiveUser(user) || isDeptHeadOf(user, 'PHONG_HANH_CHINH_NHAN_SU');
   }
   return isExecutiveUser(user) || user.role === 'DEPT_HEAD' || user.departmentCode === 'PHONG_TAI_CHINH_KE_TOAN';

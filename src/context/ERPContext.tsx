@@ -76,6 +76,8 @@ import { generateAutoSignatureDataUrl } from '../config/company';
 import { viewerEmailsForCustomer, viewerEmailsFromSources } from '../utils/portalAccess';
 import { buildApprovalRequest, isUnlinkedSeedApproval } from '../utils/approvals';
 import { decideDocApproval as decideDocRevisionApproval } from '../lib/docControlApi';
+import { syncOfficeFromApproval } from '../lib/officeAdminApi';
+// Office approvals write status back onto erp_office_admin after Mục 19 decides.
 import {
   auth,
   db,
@@ -836,9 +838,8 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     const deptSubs = currentUserDeptPerm?.allowedSubsystems || ['01_DIEU_HANH'];
     const customSubs = currentUser.customSubsystems || [];
-    // 22_VAN_THU (thư viện chung), 23_KE_HOACH_CV (kế hoạch cá nhân) và 24_HANH_CHINH (lịch họp của người được mời):
-    // mọi nhân sự đều thấy menu; quyền thật ở firestore.rules.
-    const baseSet = new Set<string>([...deptSubs, ...customSubs, ...(currentUser.accountKind === 'CUSTOMER' ? [] : ['22_VAN_THU', '23_KE_HOACH_CV', '24_HANH_CHINH'])]);
+    // 22_VAN_THU, 23_KE_HOACH_CV và 27_HANH_CHINH: mọi nhân sự thấy menu; quyền thật ở firestore.rules.
+    const baseSet = new Set<string>([...deptSubs, ...customSubs, ...(currentUser.accountKind === 'CUSTOMER' ? [] : ['22_VAN_THU', '23_KE_HOACH_CV', '27_HANH_CHINH'])]);
 
     if (baseSet.has('04_CRM')) {
       ['KD01', 'KD02', 'KD03'].forEach((c) => baseSet.add(c));
@@ -2265,6 +2266,11 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       updatedAt: new Date().toISOString()
     };
     await upsertApproval(updated);
+    if ((target.sourceType === 'erp_office_admin' || target.moduleCode === '27_HANH_CHINH') && target.sourceId) {
+      await syncOfficeFromApproval(target.sourceId, decision === 'Đã phê duyệt' ? 'APPROVED' : 'REJECTED').catch((err) => {
+        console.warn('Không cập nhật được hồ sơ hành chính sau phê duyệt', err);
+      });
+    }
     const approved = decision === 'Đã phê duyệt';
     const sourceId = target.sourceId || '';
     if (target.sourceType === 'erp_quotes' && sourceId) {

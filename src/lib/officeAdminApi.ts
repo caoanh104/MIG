@@ -1,49 +1,82 @@
-import { collection, doc, getDoc, limit, onSnapshot, query, setDoc, where, type QueryConstraint } from 'firebase/firestore';
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  limit,
+  onSnapshot,
+  orderBy,
+  query,
+  setDoc,
+  startAfter,
+  where,
+  writeBatch,
+  type QueryConstraint,
+  type QueryDocumentSnapshot,
+} from 'firebase/firestore';
 import { db } from './firebase';
-import { OFFICE_COLLECTION, type OfficeDoc, type OfficeEntity } from '../utils/officeAdmin';
+import { OFFICE_COLLECTION, hoursBefore, type OfficeDoc, type OfficeEntity } from '../utils/officeAdmin';
 
 type Unsub = () => void;
+const PAGE = 40;
 
-function constraints(parts: QueryConstraint[]) {
-  return query(collection(db, OFFICE_COLLECTION), ...parts, limit(400));
+export interface OfficeScope {
+  manager: boolean;
+  board: boolean;
+  accountant: boolean;
+}
+
+function pageQuery(parts: QueryConstraint[], cursor?: QueryDocumentSnapshot | null) {
+  const constraints: QueryConstraint[] = [...parts, orderBy('updatedAt', 'desc'), limit(PAGE)];
+  if (cursor) constraints.push(startAfter(cursor));
+  return query(collection(db, OFFICE_COLLECTION), ...constraints);
 }
 
 /**
- * Đọc đúng các truy vấn rules chứng minh được:
- * hồ sơ của mình, hồ sơ mình được mời, chỗ giữ phòng/xe trong pháp nhân,
- * và toàn bộ pháp nhân nếu là Hành chính hoặc Ban Giám đốc.
+ * Trang đầu cập nhật trực tiếp. "Xem thêm" lấy trang cũ hơn theo updatedAt.
+ * Chỗ giữ phòng/xe không đi qua trang này: hàm range bên dưới lọc đúng khung giờ.
  */
 export function subscribeOffice(
   uid: string,
   entities: readonly OfficeEntity[],
-  manager: boolean,
+  scope: OfficeScope,
   onData: (docs: OfficeDoc[]) => void,
   onError: (message: string) => void,
-): Unsub {
+): { stop: Unsub; loadMore: () => Promise<boolean> } {
   if (!uid) {
     onData([]);
-    return () => undefined;
+    return { stop: () => undefined, loadMore: async () => false };
   }
   const plans: QueryConstraint[][] = [
     [where('ownerUid', '==', uid)],
     [where('participantUids', 'array-contains', uid)],
-    ...entities.map((entity) => [where('kind', '==', 'HOLD'), where('entity', '==', entity)]),
   ];
-  if (manager) {
-    entities.forEach((entity) => plans.push([where('entity', '==', entity)]));
-  }
-  const buckets = plans.map(() => new Map<string, OfficeDoc>());
+  entities.forEach((entity) => {
+    plans.push([where('kind', '==', 'ROOM'), where('entity', '==', entity)]);
+    plans.push([where('kind', '==', 'VEHICLE'), where('entity', '==', entity)]);
+    if (scope.board) plans.push([where('entity', '==', entity)]);
+    else if (scope.manager) plans.push([where('entity', '==', entity), where('confidential', '==', false)]);
+    if (scope.accountant) plans.push([where('entity', '==', entity), where('status', '==', 'CHUYEN_KE_TOAN')]);
+  });
+  const pages = plans.map(() => [] as OfficeDoc[]);
+  const cursors = plans.map(() => null as QueryDocumentSnapshot | null);
+  const more = plans.map(() => false);
+  const older = plans.map(() => [] as OfficeDoc[]);
   const emit = () => {
     const merged = new Map<string, OfficeDoc>();
-    buckets.forEach((bucket) => bucket.forEach((docRow, id) => merged.set(id, docRow)));
+    pages.forEach((rows, i) => {
+      rows.forEach((row) => merged.set(row.id, row));
+      older[i].forEach((row) => merged.set(row.id, row));
+    });
     onData(Array.from(merged.values()));
   };
   const stops = plans.map((parts, index) => onSnapshot(
-    constraints(parts),
+    pageQuery(parts),
     (snap) => {
-      const next = new Map<string, OfficeDoc>();
-      snap.forEach((row) => next.set(row.id, row.data() as OfficeDoc));
-      buckets[index] = next;
+      pages[index] = snap.docs.map((row) => row.data() as OfficeDoc);
+      cursors[index] = snap.docs[snap.docs.length - 1] ?? null;
+      more[index] = snap.size === PAGE;
       emit();
     },
     (error) => {
@@ -51,14 +84,66 @@ export function subscribeOffice(
       onError('Không tải được dữ liệu hành chính. Thử tải lại trang.');
     },
   ));
-  return () => stops.forEach((stop) => stop());
+  return {
+    stop: () => stops.forEach((stop) => stop()),
+    loadMore: async () => {
+      let any = false;
+      for (let i = 0; i < plans.length; i += 1) {
+        if (!more[i] || !cursors[i]) continue;
+        const snap = await getDocs(pageQuery(plans[i], cursors[i]));
+        older[i] = older[i].concat(snap.docs.map((row) => row.data() as OfficeDoc));
+        cursors[i] = snap.docs[snap.docs.length - 1] ?? cursors[i];
+        more[i] = snap.size === PAGE;
+        any = true;
+      }
+      if (any) emit();
+      return more.some(Boolean);
+    },
+  };
 }
 
 export async function saveOffice(docRow: OfficeDoc): Promise<void> {
   await setDoc(doc(db, OFFICE_COLLECTION, docRow.id), docRow);
 }
 
-/** Đọc trạng thái một việc Mục 19. Get theo id, không list cả sổ việc. */
+export async function saveOfficeBatch(rows: readonly OfficeDoc[]): Promise<void> {
+  const batch = writeBatch(db);
+  rows.forEach((row) => batch.set(doc(db, OFFICE_COLLECTION, row.id), row));
+  await batch.commit();
+}
+
+export async function deleteOfficeDocs(ids: readonly string[]): Promise<void> {
+  const batch = writeBatch(db);
+  ids.forEach((id) => batch.delete(doc(db, OFFICE_COLLECTION, id)));
+  await batch.commit();
+}
+
+async function ranged(parts: QueryConstraint[]): Promise<OfficeDoc[]> {
+  const snap = await getDocs(query(collection(db, OFFICE_COLLECTION), ...parts, orderBy('startsAt'), limit(80)));
+  return snap.docs.map((row) => row.data() as OfficeDoc);
+}
+
+/** Chỗ giữ phòng trong khung giờ, không lấy từ danh sách bị cắt 400 dòng. */
+export async function roomHoldsNear(entity: OfficeEntity, roomId: string, start: string, end: string): Promise<OfficeDoc[]> {
+  return ranged([
+    where('kind', '==', 'HOLD'),
+    where('entity', '==', entity),
+    where('roomId', '==', roomId),
+    where('startsAt', '>=', hoursBefore(start, 12)),
+    where('startsAt', '<', end),
+  ]);
+}
+
+export async function vehicleSlotsNear(entity: OfficeEntity, vehicleId: string, start: string, end: string): Promise<OfficeDoc[]> {
+  return ranged([
+    where('kind', '==', 'VSLOT'),
+    where('entity', '==', entity),
+    where('vehicleId', '==', vehicleId),
+    where('startsAt', '>=', hoursBefore(start, 1)),
+    where('startsAt', '<', end),
+  ]);
+}
+
 export async function readTaskStatus(taskId: string): Promise<string | null> {
   try {
     const snap = await getDoc(doc(db, 'erp_projects', taskId));
@@ -69,3 +154,15 @@ export async function readTaskStatus(taskId: string): Promise<string | null> {
     return null;
   }
 }
+
+/** Sau khi Mục 19 chốt, ghi trạng thái sang hồ sơ hành chính. Rules từ chối nếu người duyệt không đúng vai. */
+export async function syncOfficeFromApproval(sourceId: string, status: 'APPROVED' | 'REJECTED'): Promise<void> {
+  const ref = doc(db, OFFICE_COLLECTION, sourceId);
+  const snap = await getDoc(ref);
+  if (!snap.exists()) return;
+  const row = snap.data() as OfficeDoc;
+  if (row.status === status || row.status === 'CHUYEN_KE_TOAN') return;
+  await setDoc(ref, { ...row, status, updatedAt: new Date().toISOString() });
+}
+
+export { deleteDoc };

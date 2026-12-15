@@ -351,7 +351,7 @@ export const SUBSYSTEM_THEMES: Record<SubsystemCode, SubsystemColorTheme> = {
     primaryBtn: 'bg-amber-600 hover:bg-amber-700 text-white',
     softBadge: 'bg-amber-100 text-amber-900 border-amber-200'
   },
-  '24_HANH_CHINH': {
+  '27_HANH_CHINH': {
     name: 'Sky Office',
     activeBg: 'bg-gradient-to-r from-sky-700 to-cyan-800 text-white',
     activeBorder: 'border-sky-700',

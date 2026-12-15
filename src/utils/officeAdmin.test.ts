@@ -16,7 +16,11 @@ import {
   parseAttachments,
   rangesOverlap,
   slotConflict,
+  claimDocId,
+  hourKeys,
+  shiftMonth,
   startOfWeek,
+  vehicleSlotId,
   taskFromConclusion,
   tripIssues,
   vehicleRequestIssues,
@@ -148,6 +152,14 @@ const excel = claimExcelRows({ ...claim, destination: 'Đà Nẵng', status: 'CH
 assert.equal(excel.some((row) => row[0] === 'Không ghi sổ kế toán — chỉ chuyển Phòng Kế toán'), true);
 assert.equal(excel.some((row) => row[2] === 1500000), true);
 assert.ok(inviteText(meeting).includes('Giao ban'));
-assert.ok(inviteText(meeting).includes('phân hệ 24'));
+assert.ok(inviteText(meeting).includes('phân hệ 27'));
+assert.equal(shiftMonth('2026-03-01', -1), '2026-02-01');
+assert.equal(shiftMonth('2026-01-15', -1), '2025-12-15');
+assert.equal(shiftMonth('2026-12-01', 1), '2027-01-01');
+assert.deepEqual(hourKeys('2026-12-15T08:30', '2026-12-15T10:15'), ['20261215T0800', '20261215T0900', '20261215T1000']);
+assert.equal(vehicleSlotId('oa-car-1', '20261215T0800'), 'vs-oa-car-1-20261215T0800');
+assert.equal(claimDocId('oa-trip-1'), 'claim-oa-trip-1');
+assert.equal(hold.note, '');
+assert.equal(hold.title, 'Đặt phòng');
 
 console.log('officeAdmin.test.ts: all assertions passed');

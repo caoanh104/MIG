@@ -314,7 +314,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       case '21_KIEM_SOAT_TAI_LIEU':
       case '22_VAN_THU':
       case '23_KE_HOACH_CV':
-      case '24_HANH_CHINH':
+      case '27_HANH_CHINH':
         return [];
       case '20_QUAN_TRI_HE_THONG':
         return isSupremeAdmin
@@ -1197,7 +1197,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         </Suspense>
       )}
 
-      {activeSubsystem === '24_HANH_CHINH' && (
+      {activeSubsystem === '27_HANH_CHINH' && (
         <Suspense fallback={<div className="p-6 text-sm text-slate-500">Đang mở lịch họp và công tác…</div>}>
           <OfficeAdminPanel selectedEntity={selectedEntity} onShowToast={handleToast} />
         </Suspense>

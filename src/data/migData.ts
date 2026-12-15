@@ -315,8 +315,8 @@ export const SUBSYSTEMS: SubsystemMeta[] = [
     iconName: 'FileText'
   },
   {
-    code: '24_HANH_CHINH',
-    number: '24',
+    code: '27_HANH_CHINH',
+    number: '27',
     title: 'Họp, Phòng họp, Xe & Công tác',
     leadDept: 'P. Hành chính - Nhân sự',
     group: 'finance_hr',
