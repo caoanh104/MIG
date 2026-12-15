@@ -35,7 +35,7 @@ def gen():
         yield s
 # dem tan suat de ten ngan nhat cho ten hay dung
 freq={n:len(re.findall(r'(?<![.\w])%s\b'%re.escape(n), code)) for n in names}
-g=gen(); mp={n:next(g) for n in sorted(names,key=lambda n:-freq[n]*len(n))}
+g=gen(); mp={n:next(g) for n in sorted(names,key=lambda n:(-freq[n]*len(n),n))}
 pat=re.compile(r'(?<![.\w$])(%s)\b'%'|'.join(map(re.escape,sorted(mp,key=len,reverse=True))))
 out=[]
 for i,p in enumerate(parts):
