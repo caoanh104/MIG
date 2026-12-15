@@ -14,7 +14,7 @@ import { canPrepareFinance, recordEntityFor } from '../../utils/dutyRoles';
 import { viLabel } from '../../lib/viLabels';
 import { cataloguePayload, collectBankAccounts, freshCatalogueId, resolveCatalogueId, vietnamToday } from '../../accounting/bankCatalogue';
 import { chartLabel } from '../../accounting/chartOfAccounts';
-import { entryDateIso } from '../../accounting/bankLedger';
+import { annotateReceiptJournals, entryDateIso } from '../../accounting/bankLedger';
 import {
   asCompanyEntity,
   createPostingDraft,
@@ -209,7 +209,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
           entryCode: newPayment.code,
           date: today.vi,
           amount: resolved.posting.amountVnd,
-          status: canConfirmAccountingCash ? 'APPROVED' : 'PENDING',
+          status: 'PENDING',
           voucherKind: 'PHIEU_THU',
           method: rMethod,
           note: rNote,
@@ -364,15 +364,10 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
     }
     const existing = findReceiptJournal(expenses, payment.code);
     const entryDate = existing?.entryDate || entryDateIso(payment) || vietnamToday().iso;
-    const paymentBooked = payment.accountingStatus === 'CONFIRMED_BY_ACCOUNTING' || payment.status === 'CONFIRMED';
-    const paymentRejected = payment.accountingStatus === 'REJECTED' || payment.status === 'REJECTED';
-    const journalStatus = canConfirmAccountingCash
-      ? paymentBooked
-        ? 'APPROVED'
-        : paymentRejected
-          ? 'REJECTED'
-          : 'PENDING'
-      : existing?.status || 'PENDING';
+    const journalStatus =
+      existing?.status === 'APPROVED' || existing?.status === 'PAID' || existing?.status === 'REJECTED' || existing?.status === 'PENDING'
+        ? existing.status
+        : 'PENDING';
     setSavingPosting(true);
     try {
       await upsertFinanceEntry({
@@ -668,7 +663,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
         {activeTab === 'banks' && (
           <BankBooksPanel
             selectedEntity={selectedEntity}
-            entries={expenses}
+            entries={annotateReceiptJournals(expenses, payments)}
             mayPrepare={mayPrepareFinance}
             onShowToast={onShowToast}
             onSaveCatalogue={async (entity, accounts) => {
@@ -676,8 +671,10 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
               try {
                 await upsertFinanceEntry(cataloguePayload(entity, accounts, id));
               } catch (error) {
+                const code = (error as { code?: string }).code || '';
                 const message = error instanceof Error ? error.message : String(error);
-                if (!/permission-denied|PERMISSION_DENIED/i.test(message)) throw error;
+                const denied = code.includes('permission-denied') || /permission-denied|PERMISSION_DENIED|insufficient permissions/i.test(message);
+                if (!denied) throw error;
                 await upsertFinanceEntry(cataloguePayload(entity, accounts, freshCatalogueId(entity)));
               }
             }}

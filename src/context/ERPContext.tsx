@@ -1895,7 +1895,11 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         targetCode: updatedPayment.code,
         summary: `Kế toán (${currentUser?.fullName}) xác nhận tiền thực thu ${updatedPayment.amount.toLocaleString('vi-VN')} đ theo phiếu ${updatedPayment.code} (HĐ ${updatedPayment.contractCode})`
       });
-      await bookReceiptJournal(updatedPayment.code, 'APPROVED');
+      try {
+        await bookReceiptJournal(updatedPayment.code, 'APPROVED');
+      } catch (error) {
+        console.warn('Không cập nhật được trạng thái định khoản phiếu thu. Sổ tiền gửi vẫn theo phiếu thu đã xác nhận.', error);
+      }
 
       return true;
     } finally {
@@ -2009,7 +2013,11 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       { merge: true }
     );
     setPayments((prev) => prev.map((item) => (item.id === paymentId ? updatedPayment : item)));
-    await bookReceiptJournal(updatedPayment.code, 'REJECTED', text);
+    try {
+      await bookReceiptJournal(updatedPayment.code, 'REJECTED', text);
+    } catch (error) {
+      console.warn('Không cập nhật được trạng thái định khoản phiếu thu.', error);
+    }
   };
 
   const addExpense = async (expense: ERPExpense) => {

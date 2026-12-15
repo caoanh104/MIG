@@ -1,5 +1,6 @@
 import { chartLabel } from './chartOfAccounts';
 import { isIsoDate, viFromIso } from './bankCatalogue';
+import { isConfirmedReceipt } from '../utils/financeReceipt';
 import { parseViDate } from '../utils/viDate';
 import type {
   BankAccountRecord,
@@ -106,6 +107,31 @@ interface Movement {
 /** Phiếu chờ hoặc bị từ chối chưa vào sổ tiền gửi. Phiếu cũ không có trạng thái vẫn được tính. */
 export function isPostedToBank(entry: { status?: string }): boolean {
   return entry.status !== 'PENDING' && entry.status !== 'REJECTED';
+}
+
+/**
+ * Phiếu thu trên sổ lấy trạng thái từ phiếu thanh toán, không chỉ từ dòng định khoản.
+ * Dòng có thể còn PENDING khi tiền đã được xác nhận, hoặc khi người xác nhận chỉ có claim
+ * và rules không cho đổi status của erp_finance_entries.
+ */
+export function annotateReceiptJournals<T extends LedgerEntry>(
+  entries: readonly T[],
+  payments: readonly { code?: string; accountingStatus?: string; status?: string }[]
+): T[] {
+  const byCode = new Map<string, { accountingStatus?: string; status?: string }>();
+  for (const payment of payments) {
+    if (payment.code) byCode.set(payment.code, payment);
+  }
+  return entries.map((entry) => {
+    if (entry.voucherKind !== 'PHIEU_THU') return entry;
+    const payment = byCode.get(entry.code || '') || byCode.get(entry.entryCode || '');
+    if (!payment) return entry;
+    if (payment.accountingStatus === 'REJECTED' || (!payment.accountingStatus && payment.status === 'REJECTED')) {
+      return { ...entry, status: 'REJECTED' };
+    }
+    if (isConfirmedReceipt(payment)) return { ...entry, status: 'APPROVED' };
+    return { ...entry, status: 'PENDING' };
+  });
 }
 
 export function movementForAccount(entry: LedgerEntry, account: BankAccountRecord): Movement | null {

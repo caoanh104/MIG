@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { CHART_OF_ACCOUNTS, chartAccount, isChartAccount } from './chartOfAccounts';
 import { cataloguePayload, collectBankAccounts, parseBankAccounts, resolveCatalogueId, validateBankAccounts } from './bankCatalogue';
-import { buildBankDetail, buildBankSummary, periodBounds } from './bankLedger';
+import { annotateReceiptJournals, buildBankDetail, buildBankSummary, periodBounds } from './bankLedger';
 import { buildDetailXlsx, buildSummaryXlsx } from './bankLedgerExport';
 import { defaultAccounts, isOperatingExpense, resolvePosting } from './posting';
 import type { BankAccountRecord, LedgerEntry } from './types';
@@ -362,6 +362,35 @@ const pendingBook = buildBankDetail(
 );
 assert.equal(pendingBook.closing, detail.closing);
 assert.equal(pendingBook.lines.some((line) => line.voucherNo === 'PT-WAIT' || line.voucherNo === 'PC-NO'), false);
+
+const confirmedPending = entry({
+  id: 'ptj-ok',
+  code: 'PT-OK',
+  voucherKind: 'PHIEU_THU',
+  status: 'PENDING',
+  entryDate: '2026-02-12',
+  amount: 10_000,
+  originalAmount: 10_000,
+  currency: 'VND',
+  debitAccount: '1121',
+  creditAccount: '131',
+  bankAccountId: 'mb-vnd',
+  entity: 'MVN',
+  note: 'Đã xác nhận tiền'
+});
+const postedFromPayment = buildBankDetail(
+  mb,
+  annotateReceiptJournals([confirmedPending], [{ code: 'PT-OK', accountingStatus: 'CONFIRMED_BY_ACCOUNTING' }]),
+  february!
+);
+assert.equal(postedFromPayment.lines.length, 1);
+assert.equal(postedFromPayment.periodDebit, 10_000);
+const conflictingStatus = buildBankDetail(
+  mb,
+  annotateReceiptJournals([confirmedPending], [{ code: 'PT-OK', accountingStatus: 'PENDING_ACCOUNTING', status: 'CONFIRMED' }]),
+  february!
+);
+assert.equal(conflictingStatus.lines.length, 0);
 
 const summary = buildBankSummary([mb, tcbUsd], entries, february!, 'MVN');
 assert.equal(summary.byCurrency.length, 2);
