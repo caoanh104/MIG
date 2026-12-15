@@ -72,7 +72,8 @@ assert.equal(sameLabourDepartment('Ban Tổng Giám đốc', 'Ban Giám đốc')
 assert.equal(sameLabourDepartment('Tài chính – Kế toán', 'Tài chính - Kế toán'), true);
 assert.equal(sameLabourDepartment('Kinh doanh', 'Marketing & Sales'), true);
 assert.equal(sameLabourDepartment('Phòng Kinh doanh', 'Kinh doanh'), true);
-assert.equal('baseSalary' in hrDocument({ ...blankHr({ id: 'e', entity: 'MIG', profileId: '' }, 'h'), baseSalary: 9, insuranceSalary: 8, insuranceFee: 7, raises: [] }), false);
+assert.equal('baseSalary' in hrDocument({ ...blankHr({ id: 'e', entity: 'MIG', profileId: '' }, 'h'), baseSalary: 9, insuranceSalary: 8, insuranceFee: 7, raises: [], payUpdatedAt: '2026-12-01', payIssued: true }), false);
+assert.equal('payIssued' in hrDocument({ ...blankHr({ id: 'e', entity: 'MIG', profileId: '' }, 'h'), payIssued: true }), false);
 assert.equal(labourDraftIsStale(
   { employeeAt: '2026-12-01T00:00:00.000Z', privateAt: '', payAt: '' },
   { employeeAt: '2026-12-01T00:00:00.000Z', privateExists: true, privateAt: '2026-12-02T00:00:00.000Z', payExists: false, payAt: '' }
@@ -331,6 +332,10 @@ assert.equal(
 assert.equal(
   isRecentSelfEdit({ updatedAt: new Date().toISOString(), updatedByUid: 'hr-1', profileId: 'uid-an' }),
   false
+);
+assert.equal(
+  isRecentSelfEdit({ updatedAt: new Date().toISOString(), updatedByUid: 'auth-mail', profileId: 'worker-mail', selfLogId: 'ecl-mail-1' }),
+  true
 );
 
 const rules = readFileSync(new URL('../../firestore.rules', import.meta.url));

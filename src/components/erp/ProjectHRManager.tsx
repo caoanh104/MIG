@@ -663,7 +663,12 @@ export const ProjectHRManager: React.FC<ProjectHRManagerProps> = ({
           onSubmit={saveLabourBook}
           onPublish={bookReadOnly ? undefined : () => {
             void publishLabourPay(bookDraft.employee.id)
-              .then(() => onShowToast('Đã công bố mức lương cho người lao động.', 'success'))
+              .then((stamp) => {
+                setBookDraft((current) => current && current.employee.id === bookDraft.employee.id
+                  ? { ...current, hr: { ...current.hr, payUpdatedAt: stamp, payIssued: true } }
+                  : current);
+                onShowToast('Đã công bố mức lương cho người lao động.', 'success');
+              })
               .catch((err: unknown) => onShowToast(err instanceof Error ? err.message : 'Không công bố được mức lương.', 'error'));
           }}
         />

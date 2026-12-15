@@ -225,6 +225,10 @@ async function main() {
     })
   );
   await expectAllow('employee reads own issued salary', getDoc(doc(selfDb, 'erp_employee_pay', 'emp-mig')));
+  await expectAllow(
+    'HR can relink a published salary record',
+    updateDoc(doc(hrDb, 'erp_employee_pay', 'emp-mig'), { profileId: 'worker-2', updatedAt: '2026-12-15T03:00:00.000Z', updatedByUid: 'hr-mig' })
+  );
   await expectDeny('employee cannot read a coworker salary', getDoc(doc(selfDb, 'erp_employee_pay', 'emp-mvn')));
   await testEnv.withSecurityRulesDisabled(async (ctx) => {
     await setDoc(doc(ctx.firestore(), 'erp_employee_pay', 'emp-blank'), {
@@ -248,6 +252,10 @@ async function main() {
   await expectDeny('salary cannot be stored on the contract record', updateDoc(doc(hrDb, 'erp_employee_hr', 'emp-mig'), { baseSalary: 1, updatedByUid: 'hr-mig' }));
   await expectAllow('HR writes a salary record', setDoc(doc(hrDb, 'erp_employee_pay', 'emp-new'), pay('emp-new', 'MIG', '', 'hr-mig')));
   await expectAllow('HR can check that a salary record is absent', getDoc(doc(hrDb, 'erp_employee_pay', 'emp-missing')));
+  await expectAllow(
+    'HR lists salary records for their entity',
+    getDocs(query(collection(hrDb, 'erp_employee_pay'), where('entity', '==', 'MIG'), limit(5)))
+  );
   await expectDeny('finance cannot delete private', deleteDoc(doc(financeDb, 'erp_employee_private', 'emp-mig')));
   await expectDeny('board cannot read private', getDoc(doc(boardDb, 'erp_employee_private', 'emp-mig')));
   await expectDeny('board cannot read hr book', getDoc(doc(boardDb, 'erp_employee_hr', 'emp-mig')));
@@ -299,6 +307,10 @@ async function main() {
     })
   );
   await expectAllow('employee updates own personal fields with the log', selfBatch('ecl-self-private', {}, { currentAddress: 'Da Nang' }));
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await updateDoc(doc(ctx.firestore(), 'erp_employees', 'emp-mig'), { baseSalary: 15000000 });
+  });
+  await expectAllow('employee self-edit clears a legacy salary', selfBatch('ecl-self-zero', { baseSalary: 0, phone: '0901000019' }, {}));
   await expectDeny(
     'employee cannot change profileId',
     updateDoc(doc(selfDb, 'erp_employee_private', 'emp-mig'), { profileId: 'worker-2', updatedByUid: 'worker-1' })

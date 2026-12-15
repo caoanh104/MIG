@@ -1984,7 +1984,8 @@ match /erp_employees/{docId} {
       (!updating||incoming().get('entity','MIG') == existing().get('entity','MIG')));
   }
   function fieldOk(keys) {
-    return keys.hasOnly(['gender','nationality','phone','qualification','skillLevel','updatedAt','selfLogId']) &&
+    return keys.hasOnly(['gender','nationality','phone','qualification','skillLevel','baseSalary','updatedAt','selfLogId']) &&
+      (!('baseSalary' in keys)||incoming().get('baseSalary',1) == 0) &&
       (!('gender' in keys)||incoming().gender in ['Nam','Nữ','Khác','']) &&
       (!('nationality' in keys)||(incoming().nationality is string&&incoming().nationality.size() <= 64)) &&
       (!('phone' in keys)||(incoming().phone is string&&incoming().phone.size() <= 32)) &&
@@ -2014,7 +2015,6 @@ match /erp_employees/{docId} {
     let keys = incoming().diff(existing()).affectedKeys();
     return id.size() > 0&&existing().get('profileId','') == id &&
       profileIsActive(actor)&&actor.get('accountKind','') != 'CUSTOMER'&&actor.get('role','') != '' &&
-      keys.hasOnly(['gender','nationality','phone','qualification','skillLevel','updatedAt','selfLogId']) &&
       fieldOk(keys)&&logged(docId,incoming().get('selfLogId',''));
   }
   allow get: if empGet(resource == null ? {} : resource.data,resource != null,false) ||
@@ -2111,12 +2111,13 @@ match /erp_employee_hr/{docId} {
   allow delete: if subsystemCanonicalAdmin();
 }
 match /erp_employee_pay/{docId} {
-  function paySee() {
+  function paySee(listing) {
     let actor = liveAct();
     let live = actor.keys().size() > 0 && profileIsActive(actor) && actor.get('accountKind', '') != 'CUSTOMER' && actor.get('role', '') != '';
+    let ent = listing ? resource.data.entity : resource.data.get('entity','MIG');
     let linked = resource.data.get('profileId','');
-    return live&&(canReadSalary(actor,resource.data.get('entity','MIG')) ||
-      (resource.data.issued == true&&linked.size() > 0&&linked == actor.get('id','')));
+    return live&&(canReadSalary(actor,ent) ||
+      (!listing&&resource.data.issued == true&&linked.size() > 0&&linked == actor.get('id','')));
   }
   function payOk() {
     return incoming().keys().hasOnly(['id','employeeId','profileId','entity','baseSalary','insuranceSalary','insuranceFee','raises','issued','issuedAt','issuedBy','updatedAt','updatedByUid']) &&
@@ -2137,11 +2138,18 @@ match /erp_employee_pay/{docId} {
       incoming().insuranceFee == existing().insuranceFee&&incoming().raises == existing().raises &&
       incoming().diff(existing()).affectedKeys().hasOnly(['issued','issuedAt','issuedBy','updatedAt','updatedByUid']);
   }
-  allow get: if resource == null || paySee();
-  allow list: if paySee();
+  function payLink() {
+    return incoming().issued == existing().issued&&incoming().issuedAt == existing().issuedAt &&
+      incoming().issuedBy == existing().issuedBy&&incoming().baseSalary == existing().baseSalary &&
+      incoming().insuranceSalary == existing().insuranceSalary&&incoming().insuranceFee == existing().insuranceFee &&
+      incoming().raises == existing().raises &&
+      incoming().diff(existing()).affectedKeys().hasOnly(['profileId','updatedAt','updatedByUid']);
+  }
+  allow get: if resource == null || paySee(false);
+  allow list: if paySee(true);
   allow create: if hasValidId(docId)&&payOk()&&payNew()&&gate('write',incoming(),true);
   allow update: if hasValidId(docId)&&idUnchanged()&&payOk()&&gate('write',existing(),true) &&
-    incoming().get('entity','MIG') == existing().get('entity','MIG')&&(payNew()||payPub());
+    incoming().get('entity','MIG') == existing().get('entity','MIG')&&(payNew()||payPub()||payLink());
   allow delete: if subsystemCanonicalAdmin();
 }
 match /erp_employee_change_logs/{docId} {

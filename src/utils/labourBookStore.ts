@@ -1,5 +1,6 @@
 import {
   collection,
+  deleteField,
   doc,
   getDoc,
   getDocs,
@@ -120,7 +121,7 @@ export async function saveLabourBookBatch(employee: ERPEmployee, priv: EmployeeP
   batch.set(doc(db, 'erp_employees', id), sanitizeErpPayload({ ...employee, id, baseSalary: 0, updatedAt: now }), { merge: true });
   batch.set(
     doc(db, PRIVATE_COLLECTION, id),
-    sanitizeErpPayload({ ...priv, id, employeeId: id, updatedAt: now, updatedByUid: actor }),
+    { ...sanitizeErpPayload({ ...priv, id, employeeId: id, updatedAt: now, updatedByUid: actor }), selfLogId: deleteField() },
     { merge: true }
   );
   batch.set(
@@ -134,13 +135,13 @@ export async function saveLabourBookBatch(employee: ERPEmployee, priv: EmployeeP
   await batch.commit();
 }
 
-export async function publishLabourPay(employeeId: string): Promise<void> {
+export async function publishLabourPay(employeeId: string): Promise<string> {
   const actor = uidOrThrow();
   const now = new Date().toISOString();
   const id = sanitizeDocId(employeeId);
   const snap = await getDoc(doc(db, PAY_COLLECTION, id));
   if (!snap.exists()) throw new Error('Hãy lưu mức lương trước khi công bố.');
-  if (snap.data()?.issued === true) return;
+  if (snap.data()?.issued === true) return String(snap.data()?.updatedAt || now);
   await updateDoc(doc(db, PAY_COLLECTION, id), {
     issued: true,
     issuedAt: now,
@@ -148,6 +149,7 @@ export async function publishLabourPay(employeeId: string): Promise<void> {
     updatedAt: now,
     updatedByUid: actor
   });
+  return now;
 }
 
 export async function linkLabourAccount(
@@ -199,6 +201,7 @@ export async function saveSelfLabourProfile(input: {
   if (Object.keys(publicPatch).length > 0) {
     batch.update(doc(db, 'erp_employees', employeeId), {
       ...publicPatch,
+      baseSalary: 0,
       updatedAt: now,
       selfLogId: logId
     });

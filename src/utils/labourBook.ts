@@ -74,6 +74,7 @@ export interface EmployeePrivate {
   taxRegPlace: string;
   updatedAt: string;
   updatedByUid: string;
+  selfLogId?: string;
 }
 
 export interface EmployeeHr {
@@ -411,8 +412,10 @@ export function labourDraftIsStale(
   return false;
 }
 
-export function hrDocument<T extends EmployeeHr & { payUpdatedAt?: string }>(hr: T): Omit<T, 'baseSalary' | 'insuranceSalary' | 'insuranceFee' | 'raises' | 'payUpdatedAt'> {
-  const { baseSalary: _base, insuranceSalary: _ins, insuranceFee: _fee, raises: _raises, payUpdatedAt: _stamp, ...rest } = hr;
+export function hrDocument<T extends EmployeeHr & { payUpdatedAt?: string; payIssued?: boolean }>(
+  hr: T
+): Omit<T, 'baseSalary' | 'insuranceSalary' | 'insuranceFee' | 'raises' | 'payUpdatedAt' | 'payIssued'> {
+  const { baseSalary: _base, insuranceSalary: _ins, insuranceFee: _fee, raises: _raises, payUpdatedAt: _stamp, payIssued: _issued, ...rest } = hr;
   return rest;
 }
 
@@ -840,10 +843,11 @@ export function isTerminated(hr: EmployeeHr | null, today = vietnamToday()): boo
 }
 
 export function isRecentSelfEdit(
-  priv: Pick<EmployeePrivate, 'updatedAt' | 'updatedByUid' | 'profileId'> | null,
+  priv: Pick<EmployeePrivate, 'updatedAt' | 'updatedByUid' | 'profileId' | 'selfLogId'> | null,
   now = new Date()
 ): boolean {
-  if (!priv?.updatedAt || !priv.updatedByUid || !priv.profileId || priv.updatedByUid !== priv.profileId) return false;
+  const ownLog = !!priv?.selfLogId && priv.selfLogId.length > 8;
+  if (!priv?.updatedAt || !priv.updatedByUid || (!ownLog && priv.updatedByUid !== priv.profileId)) return false;
   const time = Date.parse(priv.updatedAt);
   if (Number.isNaN(time)) return false;
   const days = (now.getTime() - time) / 86_400_000;
