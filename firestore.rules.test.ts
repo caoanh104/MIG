@@ -3639,6 +3639,175 @@ async function main() {
   });
   await expectDeny('tài khoản khóa không đọc phòng', getDoc(oaRef(oaStaffDb, 'oa-room-1')));
 
+  // --- erp_hr_office: tuyển dụng, quyết định, đào tạo, KPI ---
+  const hro = (uid: string) => testEnv.authenticatedContext(uid, { email: `${uid}@mig.com.vn`, email_verified: true }).firestore();
+  const hroHc = hro('hro-hc');
+  const hroHead = hro('hro-hch');
+  const hroMvn = hro('hro-mvn');
+  const hroKdHead = hro('hro-kdh');
+  const hroQa = hro('hro-qa');
+  const hroKt = hro('hro-kt');
+  const hroBgd = hro('hro-bgd');
+  const hroBgm = hro('hro-bgm');
+  const officeKinds = ['REQ', 'CAN', 'INT', 'DEC', 'CAS', 'PLN', 'CRS', 'ENR', 'ONB', 'SET', 'REV'];
+  const ownKinds = ['REQ', 'ENR', 'ONB', 'REV', 'PLN', 'SET'];
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    const person = (id: string, departmentCode: string, entity: string, role = 'STAFF') =>
+      setDoc(doc(db, 'erp_users', id), { id, email: `${id}@mig.com.vn`, fullName: id, role, roleCode: role, accountKind: 'STAFF', departmentCode, entity, status: 'ACTIVE' });
+    await person('hro-hc', 'PHONG_HANH_CHINH_NHAN_SU', 'MIG');
+    await person('hro-hch', 'PHONG_HANH_CHINH_NHAN_SU', 'MIG', 'DEPT_HEAD');
+    await person('hro-mvn', 'PHONG_KINH_DOANH', 'MVN');
+    await person('hro-kdh', 'PHONG_KINH_DOANH', 'MIG', 'DEPT_HEAD');
+    await person('hro-qa', 'PHONG_QA_QC', 'MIG', 'DEPT_HEAD');
+    await person('hro-kt', 'PHONG_TAI_CHINH_KE_TOAN', 'MIG');
+    await person('hro-bgd', 'BAN_TONG_GIAM_DOC', 'ALL');
+    await person('hro-bgm', 'BAN_TONG_GIAM_DOC', 'MIG');
+  });
+  const hroRef = (db: ReturnType<typeof hro>, id: string) => doc(db, 'erp_hr_office', id);
+  const stamp = '2026-12-01T00:00:00.000Z';
+  const req = (id: string, over: Record<string, unknown> = {}) => ({
+    id, kind: 'REQ', entity: 'MIG', status: 'D', dept: 'PHONG_KINH_DOANH', owner: 'staff-1', viewers: [],
+    body: { title: 'Kỹ sư thử nghiệm', note: 'Mô tả vị trí', qty: 1, reason: 'Thiếu người' },
+    by: 'staff-1', at: stamp, up: stamp, ...over
+  });
+  await expectAllow('phòng ban tạo yêu cầu tuyển của mình', setDoc(hroRef(staff, 'hro-req-1'), req('hro-req-1')));
+  await expectDeny('không tạo yêu cầu cho phòng khác', setDoc(hroRef(staff, 'hro-req-x'), req('hro-req-x', { dept: 'PHONG_QA_QC' })));
+  await expectDeny('nhân viên không tạo hồ sơ ứng viên', setDoc(hroRef(staff, 'hro-can-x'), req('hro-can-x', { kind: 'CAN', owner: '', status: 'N' })));
+  await expectDeny('yêu cầu mới phải là nháp', setDoc(hroRef(staff, 'hro-req-p'), req('hro-req-p', { status: 'P' })));
+  await expectDeny('khách chưa đăng nhập không đọc yêu cầu', getDoc(hroRef(guest, 'hro-req-1')));
+  await expectDeny('nhân sự MVN không đọc yêu cầu MIG', getDoc(hroRef(hroMvn, 'hro-req-1')));
+  await expectAllow('HC-NS đọc yêu cầu cùng pháp nhân', getDoc(hroRef(hroHc, 'hro-req-1')));
+  await expectAllow('chủ list yêu cầu của mình', getDocs(query(collection(staff, 'erp_hr_office'), where('owner', '==', 'staff-1'), where('kind', 'in', ownKinds))));
+  await expectDeny('nhân viên không list cả pháp nhân', getDocs(query(collection(staff, 'erp_hr_office'), where('entity', '==', 'MIG'))));
+  await expectAllow('HC-NS list hồ sơ pháp nhân mình', getDocs(query(collection(hroHc, 'erp_hr_office'), where('entity', '==', 'MIG'), where('kind', 'in', officeKinds))));
+  await expectDeny('HC-NS MIG không list MVN', getDocs(query(collection(hroHc, 'erp_hr_office'), where('entity', '==', 'MVN'))));
+
+  const candidate = {
+    id: 'hro-can-1', kind: 'CAN', entity: 'MIG', status: 'N', dept: 'PHONG_KINH_DOANH', owner: '', viewers: ['staff-1'],
+    body: { title: 'Nguyễn Thử', note: '', contact: '0900000001', cvLink: 'https://files.example.test/cv.pdf' },
+    by: 'hro-hc', at: stamp, up: stamp
+  };
+  await expectAllow('HC-NS tạo hồ sơ ứng viên', setDoc(hroRef(hroHc, 'hro-can-1'), candidate));
+  await expectDeny('liên kết CV phải là http', setDoc(hroRef(hroHc, 'hro-can-js'), { ...candidate, id: 'hro-can-js', body: { ...candidate.body, cvLink: 'javascript:alert(1)' } }));
+  await expectDeny('đồng nghiệp không được gán thì không đọc ứng viên', getDoc(hroRef(hroKdHead, 'hro-can-1')));
+  await expectAllow('người phỏng vấn đọc hồ sơ ứng viên', getDoc(hroRef(staff, 'hro-can-1')));
+  await expectAllow('người phỏng vấn list hồ sơ được gán', getDocs(query(collection(staff, 'erp_hr_office'), where('viewers', 'array-contains', 'staff-1'))));
+  await expectDeny('nhân viên không sửa hồ sơ ứng viên', setDoc(hroRef(staff, 'hro-can-1'), { ...candidate, body: { ...candidate.body, contact: '099' } }));
+
+  const interview = {
+    id: 'hro-int-1', kind: 'INT', entity: 'MIG', status: 'O', dept: 'PHONG_KINH_DOANH', owner: '', viewers: ['staff-1'],
+    body: { title: 'Phỏng vấn Nguyễn Thử', note: '', ref: 'hro-can-1', score: 0, comment: '' },
+    by: 'hro-hc', at: stamp, up: stamp
+  };
+  await expectAllow('HC-NS tạo lịch phỏng vấn', setDoc(hroRef(hroHc, 'hro-int-1'), interview));
+  await expectAllow('người phỏng vấn ghi điểm', setDoc(hroRef(staff, 'hro-int-1'), { ...interview, up: '2026-12-02T00:00:00.000Z', body: { ...interview.body, score: 8, comment: 'Đạt' } }));
+  await expectDeny('người phỏng vấn không đổi phòng', setDoc(hroRef(staff, 'hro-int-1'), { ...interview, dept: 'PHONG_QA_QC' }));
+
+  const pay = {
+    id: 'pay-hro-dec-1', kind: 'PAY', entity: 'MIG', status: 'D', dept: 'PHONG_KINH_DOANH', owner: '', viewers: [],
+    ref: 'hro-dec-1', body: { amount: 1500000, subject: 'staff-1' }, by: 'hro-hc', at: stamp, up: stamp
+  };
+  const payMvn = { ...pay, id: 'pay-mvn-1', entity: 'MVN', owner: '', ref: 'hro-dec-mvn', by: 'boss-1', body: { amount: 900000, subject: 'hro-mvn' } };
+  await expectDeny('nhân viên không ghi mức lương', setDoc(hroRef(staff, 'pay-hro-dec-1'), { ...pay, by: 'staff-1' }));
+  await expectDeny('kế toán không ghi lương', setDoc(hroRef(hroKt, 'pay-hro-dec-1'), { ...pay, by: 'hro-kt' }));
+  await expectAllow('HC-NS ghi mức lương nháp', setDoc(hroRef(hroHc, 'pay-hro-dec-1'), pay));
+  await expectAllow('quản trị ghi lương pháp nhân khác', setDoc(hroRef(claimAdmin, 'pay-mvn-1'), payMvn));
+  await expectDeny('nhân viên không đọc mức lương nháp', getDoc(hroRef(staff, 'pay-hro-dec-1')));
+  await expectDeny('trưởng phòng chuyên môn không đọc mức lương', getDoc(hroRef(hroKdHead, 'pay-hro-dec-1')));
+  await expectAllow('trưởng phòng HC-NS đọc mức lương', getDoc(hroRef(hroHead, 'pay-hro-dec-1')));
+  await expectAllow('kế toán MIG đọc lương MIG', getDoc(hroRef(hroKt, 'pay-hro-dec-1')));
+  await expectDeny('kế toán MIG không đọc lương MVN', getDoc(hroRef(hroKt, 'pay-mvn-1')));
+  await expectDeny('HC-NS MIG không đọc lương MVN', getDoc(hroRef(hroHc, 'pay-mvn-1')));
+  await expectDeny('Ban TGĐ MIG không đọc lương MVN', getDoc(hroRef(hroBgm, 'pay-mvn-1')));
+  await expectAllow('Ban TGĐ pháp nhân ALL đọc lương MVN', getDoc(hroRef(hroBgd, 'pay-mvn-1')));
+  await expectAllow('kế toán list lương pháp nhân mình', getDocs(query(collection(hroKt, 'erp_hr_office'), where('kind', '==', 'PAY'), where('entity', '==', 'MIG'))));
+  await expectDeny('trưởng phòng không list lương', getDocs(query(collection(hroKdHead, 'erp_hr_office'), where('kind', '==', 'PAY'), where('entity', '==', 'MIG'))));
+  await expectDeny('mức lương không kèm ghi chú', setDoc(hroRef(hroHc, 'pay-hro-bad'), { ...pay, id: 'pay-hro-bad', body: { amount: 1, subject: 'staff-1', note: 'lộ' } }));
+
+  const decision = {
+    id: 'hro-dec-1', kind: 'DEC', entity: 'MIG', status: 'D', dept: 'PHONG_KINH_DOANH', owner: 'staff-1', viewers: [],
+    body: { title: 'Điều chuyển Trần Mẫu', note: 'Nội dung', code: 'QĐ-MIG-2026-001', seq: 1, year: 2026, decisionType: 'DIEU_CHUYEN' },
+    by: 'hro-hc', at: stamp, up: stamp
+  };
+  await expectAllow('HC-NS lập quyết định nháp', setDoc(hroRef(hroHc, 'hro-dec-1'), decision));
+  await expectDeny('nhân sự không đọc quyết định nháp', getDoc(hroRef(staff, 'hro-dec-1')));
+  await expectDeny('chuyên viên HC-NS không tự ban hành', setDoc(hroRef(hroHc, 'hro-dec-1'), { ...decision, status: 'I', up: '2026-12-02T00:00:00.000Z' }));
+  await expectAllow('trưởng phòng HC-NS ban hành', setDoc(hroRef(hroHead, 'hro-dec-1'), { ...decision, status: 'I', up: '2026-12-02T00:00:00.000Z' }));
+  await expectDeny('không sửa quyết định đã ban hành', setDoc(hroRef(hroHead, 'hro-dec-1'), { ...decision, status: 'I', up: '2026-12-03T00:00:00.000Z', body: { ...decision.body, note: 'Sửa' } }));
+  await expectDeny('nội dung quyết định không chứa số tiền', setDoc(hroRef(hroHc, 'hro-dec-leak'), { ...decision, id: 'hro-dec-leak', body: { ...decision.body, note: 'Lương 1500000' } }));
+  await expectDeny('quyết định không có khóa lương', setDoc(hroRef(hroHc, 'hro-dec-amt'), { ...decision, id: 'hro-dec-amt', body: { ...decision.body, amount: 1500000 } }));
+  await expectAllow('nhân sự đọc quyết định của mình', getDoc(hroRef(staff, 'hro-dec-1')));
+  await expectDeny('nhân sự không đọc mức lương khi quyết định chưa công bố', getDoc(hroRef(staff, 'pay-hro-dec-1')));
+  const issuedPay = { ...pay, status: 'I', up: '2026-12-02T00:00:00.000Z' };
+  await expectDeny('chuyên viên không tự công bố lương', setDoc(hroRef(hroHc, 'pay-hro-dec-1'), issuedPay));
+  await expectAllow('trưởng phòng công bố lương khi quyết định đã ban hành', setDoc(hroRef(hroHead, 'pay-hro-dec-1'), issuedPay));
+  await expectAllow('nhân sự đọc mức lương đã ban hành của mình', getDoc(hroRef(staff, 'pay-hro-dec-1')));
+  await expectDeny('nhân sự không đọc lương người khác', getDoc(hroRef(staff, 'pay-mvn-1')));
+  await expectDeny('không sửa mức lương sau khi ban hành', setDoc(hroRef(hroHead, 'pay-hro-dec-1'), { ...issuedPay, up: '2026-12-04T00:00:00.000Z', body: { ...issuedPay.body, amount: 9 } }));
+  await expectAllow('nhân sự list lương đã ban hành của mình', getDocs(query(collection(staff, 'erp_hr_office'), where('kind', '==', 'PAY'), where('status', '==', 'I'), where('body.subject', '==', 'staff-1'))));
+  const caseFile = {
+    id: 'hro-cas-1', kind: 'CAS', entity: 'MIG', status: 'O', dept: 'PHONG_KINH_DOANH', owner: 'staff-1', viewers: [],
+    body: { title: 'Khiếu nại Trần Mẫu', note: 'Đang xem xét', caseKind: 'KHIEU_NAI', minutes: 'Biên bản thử', conclusion: '' },
+    by: 'hro-hc', at: stamp, up: stamp
+  };
+  await expectAllow('HC-NS mở vụ việc', setDoc(hroRef(hroHc, 'hro-cas-1'), caseFile));
+  await expectDeny('nhân sự không đọc vụ việc đang mở', getDoc(hroRef(staff, 'hro-cas-1')));
+  await expectAllow('HC-NS đóng vụ việc', setDoc(hroRef(hroHc, 'hro-cas-1'), { ...caseFile, status: 'C', up: '2026-12-02T00:00:00.000Z' }));
+  await expectAllow('nhân sự đọc vụ việc đã đóng', getDoc(hroRef(staff, 'hro-cas-1')));
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), 'erp_approvals', 'apr-hro-gate'), {
+      id: 'apr-hro-gate', title: 'Trình quyết định thử', status: 'Chờ phê duyệt', brief: '',
+      sourceType: 'erp_hr_office', moduleCode: '25_TUYEN_DUNG_KPI', sourceId: 'hro-dec-1',
+      requesterUid: 'hro-hc', entity: 'MIG'
+    });
+  });
+  const hroApproval = (db: ReturnType<typeof hro>) => doc(db, 'erp_approvals', 'apr-hro-gate');
+  await expectDeny('trưởng phòng khác không duyệt tờ trình nhân sự', updateDoc(hroApproval(hroKdHead), { status: 'Đã phê duyệt' }));
+  await expectDeny('chuyên viên HC-NS không duyệt tờ trình nhân sự', updateDoc(hroApproval(hroHc), { status: 'Đã phê duyệt' }));
+  await expectAllow('trưởng phòng HC-NS duyệt tờ trình nhân sự', updateDoc(hroApproval(hroHead), { status: 'Đã phê duyệt' }));
+
+  const review = {
+    id: 'hro-rev-1', kind: 'REV', entity: 'MIG', status: 'S', dept: 'PHONG_KINH_DOANH', owner: 'staff-1', viewers: ['hro-kdh'],
+    body: { title: 'Trần Mẫu', note: '', s: [], m: [], g: '' },
+    by: 'staff-1', at: stamp, up: stamp
+  };
+  await expectDeny('không tự ghi sẵn xếp loại', setDoc(hroRef(staff, 'hro-rev-x'), { ...review, id: 'hro-rev-x', body: { ...review.body, g: 'Tốt' } }));
+  await expectAllow('nhân viên mở phiếu tự đánh giá', setDoc(hroRef(staff, 'hro-rev-1'), review));
+  await expectDeny('nhân viên không tự ghi điểm quản lý', setDoc(hroRef(staff, 'hro-rev-1'), { ...review, body: { ...review.body, m: [{ id: 'a', score: 100 }] } }));
+  await expectAllow('trưởng phòng ghi đánh giá', setDoc(hroRef(hroKdHead, 'hro-rev-1'), { ...review, status: 'M', up: '2026-12-02T00:00:00.000Z', body: { ...review.body, m: [{ id: 'a', score: 80 }] } }));
+  await expectDeny('trưởng phòng không sửa điểm tự đánh giá', setDoc(hroRef(hroKdHead, 'hro-rev-1'), { ...review, status: 'M', body: { ...review.body, s: [{ id: 'a', score: 100 }], m: [{ id: 'a', score: 80 }] } }));
+  await expectDeny('trưởng phòng khác không đánh giá', setDoc(hroRef(hroQa, 'hro-rev-1'), { ...review, status: 'M', up: '2026-12-03T00:00:00.000Z', body: { ...review.body, m: [{ id: 'a', score: 10 }] } }));
+  const selfGraded = {
+    id: 'hro-rev-hc', kind: 'REV', entity: 'MIG', status: 'H', dept: 'PHONG_HANH_CHINH_NHAN_SU', owner: 'hro-hc', viewers: [],
+    body: { title: 'Nguyễn Thử HC', note: '', s: [], m: [{ id: 'a', score: 100 }], g: 'Tốt', hn: '' },
+    by: 'hro-hc', at: stamp, up: stamp
+  };
+  await expectDeny('HC-NS không tự tạo phiếu đã xếp loại', setDoc(hroRef(hroHc, 'hro-rev-hc'), selfGraded));
+  await expectAllow('HC-NS mở phiếu tự đánh giá của mình', setDoc(hroRef(hroHc, 'hro-rev-hc'), { ...selfGraded, status: 'S', body: { ...selfGraded.body, m: [], g: '' } }));
+  await expectDeny('HC-NS không tự ghi điểm quản lý', setDoc(hroRef(hroHc, 'hro-rev-hc'), { ...selfGraded, status: 'S', up: '2026-12-02T00:00:00.000Z', body: { ...selfGraded.body, m: [{ id: 'a', score: 90 }], g: '' } }));
+  await expectAllow('HC-NS lưu điểm tự đánh giá của mình', setDoc(hroRef(hroHc, 'hro-rev-hc'), { ...selfGraded, status: 'S', up: '2026-12-02T00:00:00.000Z', body: { ...selfGraded.body, s: [{ id: 'a', score: 70 }], m: [], g: '' } }));
+  const adminRev = {
+    id: 'hro-rev-admin', kind: 'REV', entity: 'MIG', status: 'S', dept: 'BAN_TONG_GIAM_DOC', owner: 'boss-1', viewers: [],
+    body: { title: 'Quản trị', note: '', s: [], m: [], g: '', hn: '' },
+    by: 'boss-1', at: stamp, up: stamp
+  };
+  await expectAllow('quản trị mở phiếu tự đánh giá', setDoc(hroRef(claimAdmin, 'hro-rev-admin'), adminRev));
+  await expectAllow('quản trị lưu điểm tự đánh giá', setDoc(hroRef(claimAdmin, 'hro-rev-admin'), { ...adminRev, up: '2026-12-02T00:00:00.000Z', body: { ...adminRev.body, s: [{ id: 'a', score: 80 }] } }));
+  await expectDeny('quản trị không tự xếp loại', setDoc(hroRef(claimAdmin, 'hro-rev-admin'), { ...adminRev, status: 'H', up: '2026-12-03T00:00:00.000Z', body: { ...adminRev.body, g: 'Tốt' } }));
+  await expectAllow('HC-NS xếp loại phiếu người khác', setDoc(hroRef(hroHc, 'hro-rev-1'), { ...review, status: 'H', up: '2026-12-04T00:00:00.000Z', body: { ...review.body, m: [{ id: 'a', score: 80 }], g: 'Tốt' } }));
+
+  const kpiSet = {
+    id: 'hro-set-1', kind: 'SET', entity: 'MIG', status: 'Y', dept: 'PHONG_KINH_DOANH', owner: 'hro-hc', viewers: [],
+    body: { title: 'KPI kinh doanh', note: '', criteria: [{ id: 'a', name: 'Tiến độ', weight: 100, target: 'Đúng hạn' }] },
+    by: 'hro-hc', at: stamp, up: stamp
+  };
+  await expectAllow('HC-NS tạo bộ KPI', setDoc(hroRef(hroHc, 'hro-set-1'), kpiSet));
+  await expectAllow('nhân viên phòng đọc bộ KPI', getDocs(query(collection(staff, 'erp_hr_office'), where('kind', '==', 'SET'), where('dept', '==', 'PHONG_KINH_DOANH'), where('entity', '==', 'MIG'))));
+  await expectDeny('phòng khác không đọc bộ KPI', getDocs(query(collection(hroMvn, 'erp_hr_office'), where('kind', '==', 'SET'), where('dept', '==', 'PHONG_KINH_DOANH'), where('entity', '==', 'MIG'))));
+  await expectDeny('nhân viên không xóa hồ sơ', deleteDoc(hroRef(staff, 'hro-req-1')));
+  await expectAllow('quản trị xóa hồ sơ nhân sự', deleteDoc(hroRef(claimAdmin, 'hro-req-1')));
+
   await testEnv.cleanup();
   console.log('firestore.rules.test.ts: all assertions passed');
 }

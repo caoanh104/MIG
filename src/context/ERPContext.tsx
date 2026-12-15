@@ -77,6 +77,7 @@ import { generateAutoSignatureDataUrl } from '../config/company';
 import { viewerEmailsForCustomer, viewerEmailsFromSources } from '../utils/portalAccess';
 import { buildApprovalRequest, isUnlinkedSeedApproval } from '../utils/approvals';
 import { isHeldSubsystem } from '../config/heldSubsystems';
+import { payDocId, statusAfterApproval } from '../utils/hrOffice';
 import { OFFICE_COLLECTION, officePatchAfterDecision } from '../utils/officeRegister';
 import { decideDocApproval as decideDocRevisionApproval } from '../lib/docControlApi';
 import { syncOfficeFromApproval } from '../lib/officeAdminApi';
@@ -841,12 +842,12 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     const deptSubs = currentUserDeptPerm?.allowedSubsystems || ['01_DIEU_HANH'];
     const customSubs = currentUser.customSubsystems || [];
-    // 22, 23, 24 và 27: mọi nhân sự nội bộ. 26: chỉ hồ sơ nhân sự, không mở cho khách, đối tác, nhà cung cấp.
+    // 22, 23, 24, 25 và 27: mọi nhân sự nội bộ; quyền từng hồ sơ ở firestore.rules hoặc hàm máy chủ. 26: chỉ hồ sơ nhân sự, không mở cho khách, đối tác, nhà cung cấp.
     const deskKind = currentUser.accountKind || 'STAFF';
     const baseSet = new Set<string>([
       ...deptSubs,
       ...customSubs,
-      ...(currentUser.accountKind === 'CUSTOMER' ? [] : ['22_VAN_THU', '23_KE_HOACH_CV', '24_CHAM_CONG', '27_HANH_CHINH']),
+      ...(currentUser.accountKind === 'CUSTOMER' ? [] : ['22_VAN_THU', '23_KE_HOACH_CV', '24_CHAM_CONG', '25_TUYEN_DUNG_KPI', '27_HANH_CHINH']),
       ...(deskKind === 'STAFF' ? ['26_CONG_VAN'] : []),
     ]);
 
@@ -2300,14 +2301,37 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       decidedByUid: auth.currentUser?.uid || '',
       updatedAt: new Date().toISOString()
     };
+    const approved = decision === 'Đã phê duyệt';
+    const sourceId = target.sourceId || '';
+    // Cập nhật hồ sơ trước khi chốt tờ trình. Nếu ghi hồ sơ lỗi, tờ trình vẫn chờ để duyệt lại.
+    if ((target.sourceType === 'erp_hr_office' || target.moduleCode === '25_TUYEN_DUNG_KPI') && sourceId) {
+      const officeId = sanitizeDocId(sourceId);
+      const officeSnap = await getDoc(doc(db, 'erp_hr_office', officeId));
+      if (officeSnap.exists()) {
+        const officeData = officeSnap.data() as Record<string, unknown>;
+        const nextStatus = statusAfterApproval(String(officeData.kind || ''), approved);
+        if (nextStatus) {
+          const next: Record<string, unknown> = { ...officeData, id: officeId, status: nextStatus, up: new Date().toISOString() };
+          delete next.updatedAt;
+          await setDoc(doc(db, 'erp_hr_office', officeId), next);
+          if (nextStatus === 'I') {
+            const salaryId = payDocId(officeId);
+            const salarySnap = await getDoc(doc(db, 'erp_hr_office', salaryId));
+            if (salarySnap.exists() && salarySnap.data()?.kind === 'PAY' && salarySnap.data()?.status !== 'I') {
+              const salary: Record<string, unknown> = { ...salarySnap.data(), id: salaryId, status: 'I', up: new Date().toISOString() };
+              delete salary.updatedAt;
+              await setDoc(doc(db, 'erp_hr_office', salaryId), salary);
+            }
+          }
+        }
+      }
+    }
     await upsertApproval(updated);
     if ((target.sourceType === 'erp_office_admin' || target.moduleCode === '27_HANH_CHINH') && target.sourceId) {
       await syncOfficeFromApproval(target.sourceId, decision === 'Đã phê duyệt' ? 'APPROVED' : 'REJECTED').catch((err) => {
         console.warn('Không cập nhật được hồ sơ hành chính sau phê duyệt', err);
       });
     }
-    const approved = decision === 'Đã phê duyệt';
-    const sourceId = target.sourceId || '';
     if (target.sourceType === OFFICE_COLLECTION && sourceId) {
       try {
         const snap = await getDoc(doc(db, OFFICE_COLLECTION, sanitizeDocId(sourceId)));

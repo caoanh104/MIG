@@ -379,6 +379,20 @@ export const SUBSYSTEM_THEMES: Record<SubsystemCode, SubsystemColorTheme> = {
     primaryBtn: 'bg-sky-700 hover:bg-sky-800 text-white',
     softBadge: 'bg-sky-100 text-sky-900 border-sky-200'
   },
+  '25_TUYEN_DUNG_KPI': {
+    name: 'Rose People',
+    activeBg: 'bg-gradient-to-r from-rose-700 to-pink-700 text-white',
+    activeBorder: 'border-rose-700',
+    activeShadow: 'shadow-rose-700/25',
+    iconBoxBg: 'bg-rose-100 group-hover:bg-rose-200',
+    iconText: 'text-rose-800',
+    numBadge: 'text-rose-800 bg-rose-50 border-rose-200',
+    headerBarGradient: 'from-rose-700 via-pink-700 to-slate-800',
+    headerTintBg: 'bg-gradient-to-br from-white via-white to-rose-50/70',
+    headerBorder: 'border-rose-200/80',
+    primaryBtn: 'bg-rose-700 hover:bg-rose-800 text-white',
+    softBadge: 'bg-rose-100 text-rose-900 border-rose-200'
+  },
   '26_CONG_VAN': {
     name: 'Amber Dispatch',
     activeBg: 'bg-gradient-to-r from-amber-700 to-stone-700 text-white',

@@ -90,6 +90,7 @@ const OfficeRegisterPanel = lazy(() => import('../erp/congvan/OfficeRegisterPane
 const WorkPlanPanel = lazy(() => import('../erp/workplan/WorkPlanPanel'));
 const OfficeAdminPanel = lazy(() => import('../erp/officeAdmin/OfficeAdminPanel'));
 const AttendancePanel = lazy(() => import('../erp/attendance/AttendancePanel'));
+const HrOfficePanel = lazy(() => import('../erp/hrOffice/HrOfficePanel'));
 const OfficeAssetModule = lazy(() => import('../erp/officeAssets/OfficeAssetModule'));
 const DocRegisterPage = lazy(() => import('../erp/docControl/DocRegisterPage').then((mod) => ({ default: mod.DocRegisterPage })));
 import { RejectReasonDialog } from '../erp/RejectReasonDialog';
@@ -1199,6 +1200,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       {activeSubsystem === '24_CHAM_CONG' && (
         <Suspense fallback={<div className="p-6 text-sm text-slate-500">Đang mở chấm công và nghỉ phép…</div>}>
           <AttendancePanel selectedEntity={selectedEntity} onShowToast={handleToast} />
+        </Suspense>
+      )}
+
+      {activeSubsystem === '25_TUYEN_DUNG_KPI' && (
+        <Suspense fallback={<div className="p-6 text-sm text-slate-500">Đang mở tuyển dụng và nhân sự…</div>}>
+          <HrOfficePanel selectedEntity={selectedEntity} onShowToast={handleToast} />
         </Suspense>
       )}
 
