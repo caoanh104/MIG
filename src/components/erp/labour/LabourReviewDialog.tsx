@@ -5,7 +5,7 @@ import { useERP } from '../../../context/ERPContext';
 import type { ERPEmployee } from '../../../types/erp';
 import { listEntityScope } from '../../../utils/dutyRoles';
 import { canReadEmployeeHrData } from '../../../utils/hrAccess';
-import { EmployeeHr, EmployeePrivate, blankHr, blankPrivate, isRecentSelfEdit, withPay } from '../../../utils/labourBook';
+import { EmployeeHr, EmployeePrivate, blankHr, blankPrivate, isRecentSelfEdit, salaryListEntity, withPay } from '../../../utils/labourBook';
 import { readHr, readPay, readPrivate, sideById, watchLabourSides } from '../../../utils/labourBookStore';
 import { ContractExpiryReport } from './ContractExpiryReport';
 import { LabourBookEditor, type LabourDraft } from './LabourBookEditor';
@@ -25,7 +25,7 @@ export const LabourReviewDialog: React.FC<{ open: boolean; onClose: () => void }
     return watchLabourSides(listEntityScope(currentUser), (privRows, hrRows) => {
       setPrivates(sideById(privRows));
       setHrs(sideById(hrRows));
-    }, setError);
+    }, setError, salaryListEntity(currentUser));
   }, [open, allowed, currentUser]);
 
   const openRow = async (employee: ERPEmployee) => {

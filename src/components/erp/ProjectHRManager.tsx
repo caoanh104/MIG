@@ -10,7 +10,7 @@ import { buildApprovalRequest } from '../../utils/approvals';
 import { listEntityScope, recordEntityFor } from '../../utils/dutyRoles';
 import { canExportEmployeeHr, canReadEmployeeHrData, canWriteEmployeeHrData } from '../../utils/hrAccess';
 import { employeeStatusClass, employeeStatusLabel } from '../../utils/hrEmployeeProfile';
-import { EmployeeHr, EmployeePrivate, blankHr, blankPrivate, isRecentSelfEdit, isTerminated, labourBookOccurrenceCount, withPay } from '../../utils/labourBook';
+import { EmployeeHr, EmployeePrivate, blankHr, blankPrivate, isRecentSelfEdit, isTerminated, labourBookOccurrenceCount, salaryListEntity, withPay } from '../../utils/labourBook';
 import { buildLabourBookWorkbook, downloadWorkbook } from '../../utils/labourBookExport';
 import { LabourBookStaleError, linkLabourAccount, publishLabourPay, readHr, readPay, readPayStrict, readPrivate, saveLabourBookBatch, sideById, watchLabourSides } from '../../utils/labourBookStore';
 import { AccountLinkPanel } from './labour/AccountLinkPanel';
@@ -81,7 +81,7 @@ export const ProjectHRManager: React.FC<ProjectHRManagerProps> = ({
     return watchLabourSides(listEntityScope(currentUser), (privRows, hrRows) => {
       setPrivates(sideById(privRows));
       setHrBooks(sideById(hrRows));
-    }, (message) => onShowToast(message, 'error'));
+    }, (message) => onShowToast(message, 'error'), salaryListEntity(currentUser));
   }, [mode, canReadBook, currentUser, onShowToast]);
 
   const handleCreateTask = async (e: React.FormEvent) => {

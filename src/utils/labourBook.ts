@@ -842,6 +842,14 @@ export function isTerminated(hr: EmployeeHr | null, today = vietnamToday()): boo
   return !!hr?.termination?.date && isYmd(hr.termination.date) && hr.termination.date <= today;
 }
 
+/** Danh sách lương: không lọc chỉ khi quản trị tối cao hoặc hồ sơ entity ALL. Ban TGĐ một pháp nhân vẫn lọc. */
+export function salaryListEntity(user: { role?: string; entity?: string } | null | undefined): 'MIG' | 'MVN' | 'MSG' | null {
+  if (!user) return 'MIG';
+  if (user.role === 'SUPREME_ADMIN' || user.entity === 'ALL') return null;
+  if (user.entity === 'MVN' || user.entity === 'MSG' || user.entity === 'MIG') return user.entity;
+  return 'MIG';
+}
+
 export function isRecentSelfEdit(
   priv: Pick<EmployeePrivate, 'updatedAt' | 'updatedByUid' | 'profileId' | 'selfLogId'> | null,
   now = new Date()

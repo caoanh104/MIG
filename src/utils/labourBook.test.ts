@@ -19,6 +19,7 @@ import {
   hrFieldIssues,
   inCalendarMonth,
   isRecentSelfEdit,
+  salaryListEntity,
   isYmd,
   addMonths,
   excelDate,
@@ -337,6 +338,10 @@ assert.equal(
   isRecentSelfEdit({ updatedAt: new Date().toISOString(), updatedByUid: 'auth-mail', profileId: 'worker-mail', selfLogId: 'ecl-mail-1' }),
   true
 );
+assert.equal(salaryListEntity({ role: 'SUPREME_ADMIN', entity: 'MIG' }), null);
+assert.equal(salaryListEntity({ role: 'DEPT_HEAD', entity: 'ALL' }), null);
+assert.equal(salaryListEntity({ role: 'DEPT_HEAD', entity: 'MIG' }), 'MIG');
+assert.equal(salaryListEntity(null), 'MIG');
 
 const rules = readFileSync(new URL('../../firestore.rules', import.meta.url));
 assert.ok(rules.length < 240000, `firestore.rules ${rules.length} bytes vượt 240000`);

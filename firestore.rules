@@ -2114,9 +2114,12 @@ match /erp_employee_pay/{docId} {
   function paySee(listing) {
     let actor = liveAct();
     let live = actor.keys().size() > 0 && profileIsActive(actor) && actor.get('accountKind', '') != 'CUSTOMER' && actor.get('role', '') != '';
-    let ent = listing ? resource.data.entity : resource.data.get('entity','MIG');
+    let role = actor.get('role','');
+    let dept = actor.get('departmentCode','');
+    let reader = role == 'SUPREME_ADMIN' || dept == 'PHONG_HANH_CHINH_NHAN_SU' || dept == 'PHONG_TAI_CHINH_KE_TOAN' || dept == 'BAN_TONG_GIAM_DOC';
+    let broad = role == 'SUPREME_ADMIN' || actor.get('entity','') == 'ALL';
     let linked = resource.data.get('profileId','');
-    return live&&(canReadSalary(actor,ent) ||
+    return live&&((reader&&(broad || canReadSalary(actor, listing ? resource.data.entity : resource.data.get('entity','MIG')))) ||
       (!listing&&resource.data.issued == true&&linked.size() > 0&&linked == actor.get('id','')));
   }
   function payOk() {

@@ -166,7 +166,7 @@ export async function linkLabourAccount(
   if (personal) {
     batch.set(
       doc(db, PRIVATE_COLLECTION, id),
-      sanitizeErpPayload({ ...personal, id, profileId, updatedAt: now, updatedByUid: actor }),
+      { ...sanitizeErpPayload({ ...personal, id, profileId, updatedAt: now, updatedByUid: actor }), selfLogId: deleteField() },
       { merge: true }
     );
   }
@@ -273,9 +273,11 @@ export async function countOwnEmployees(): Promise<number> {
 export function watchLabourSides(
   entity: 'MIG' | 'MVN' | 'MSG' | null,
   onData: (privates: EmployeePrivate[], hrs: EmployeeHr[]) => void,
-  onError: (message: string) => void
+  onError: (message: string) => void,
+  payEntity: 'MIG' | 'MVN' | 'MSG' | null = entity
 ): () => void {
   const equals = entity ? [{ field: 'entity', value: entity }] : [];
+  const payEquals = payEntity ? [{ field: 'entity', value: payEntity }] : [];
   let privates: EmployeePrivate[] = [];
   let hrs: EmployeeHr[] = [];
   let pays: Record<string, unknown>[] = [];
@@ -320,7 +322,7 @@ export function watchLabourSides(
     },
     500,
     fail,
-    equals
+    payEquals
   );
   return () => {
     unsubPrivate();

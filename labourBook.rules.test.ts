@@ -256,6 +256,18 @@ async function main() {
     'HR lists salary records for their entity',
     getDocs(query(collection(hrDb, 'erp_employee_pay'), where('entity', '==', 'MIG'), limit(5)))
   );
+  await expectAllow(
+    'supreme admin lists salary records without an entity filter',
+    getDocs(query(collection(adminDb, 'erp_employee_pay'), limit(5)))
+  );
+  await expectDeny(
+    'scoped HR cannot list every salary record',
+    getDocs(query(collection(hrDb, 'erp_employee_pay'), limit(5)))
+  );
+  await expectDeny(
+    'board of one entity cannot list every salary record',
+    getDocs(query(collection(boardDb, 'erp_employee_pay'), limit(5)))
+  );
   await expectDeny('finance cannot delete private', deleteDoc(doc(financeDb, 'erp_employee_private', 'emp-mig')));
   await expectDeny('board cannot read private', getDoc(doc(boardDb, 'erp_employee_private', 'emp-mig')));
   await expectDeny('board cannot read hr book', getDoc(doc(boardDb, 'erp_employee_hr', 'emp-mig')));
