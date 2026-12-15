@@ -7,3 +7,5 @@ export function chartRevisionStale(
 ): boolean {
   return (storedUpdatedAt || '') !== (expectedUpdatedAt || '');
 }
+
+// Hệ thống tài khoản: đồng bộ lại AI Studio (15/12/2026)
