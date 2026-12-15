@@ -3595,6 +3595,15 @@ async function main() {
   await expectAllow('trưởng phòng ghi đánh giá', setDoc(hroRef(hroKdHead, 'hro-rev-1'), { ...review, status: 'M', up: '2026-12-02T00:00:00.000Z', body: { ...review.body, m: [{ id: 'a', score: 80 }] } }));
   await expectDeny('trưởng phòng không sửa điểm tự đánh giá', setDoc(hroRef(hroKdHead, 'hro-rev-1'), { ...review, status: 'M', body: { ...review.body, s: [{ id: 'a', score: 100 }], m: [{ id: 'a', score: 80 }] } }));
   await expectDeny('trưởng phòng khác không đánh giá', setDoc(hroRef(hroQa, 'hro-rev-1'), { ...review, status: 'M', up: '2026-12-03T00:00:00.000Z', body: { ...review.body, m: [{ id: 'a', score: 10 }] } }));
+  const selfGraded = {
+    id: 'hro-rev-hc', kind: 'REV', entity: 'MIG', status: 'H', dept: 'PHONG_HANH_CHINH_NHAN_SU', owner: 'hro-hc', viewers: [],
+    body: { title: 'Nguyễn Thử HC', note: '', s: [], m: [{ id: 'a', score: 100 }], g: 'Tốt', hn: '' },
+    by: 'hro-hc', at: stamp, up: stamp
+  };
+  await expectDeny('HC-NS không tự tạo phiếu đã xếp loại', setDoc(hroRef(hroHc, 'hro-rev-hc'), selfGraded));
+  await expectAllow('HC-NS mở phiếu tự đánh giá của mình', setDoc(hroRef(hroHc, 'hro-rev-hc'), { ...selfGraded, status: 'S', body: { ...selfGraded.body, m: [], g: '' } }));
+  await expectDeny('HC-NS không tự ghi điểm quản lý', setDoc(hroRef(hroHc, 'hro-rev-hc'), { ...selfGraded, status: 'S', up: '2026-12-02T00:00:00.000Z', body: { ...selfGraded.body, m: [{ id: 'a', score: 90 }], g: '' } }));
+  await expectAllow('HC-NS xếp loại phiếu người khác', setDoc(hroRef(hroHc, 'hro-rev-1'), { ...review, status: 'H', up: '2026-12-04T00:00:00.000Z', body: { ...review.body, m: [{ id: 'a', score: 80 }], g: 'Tốt' } }));
 
   const kpiSet = {
     id: 'hro-set-1', kind: 'SET', entity: 'MIG', status: 'Y', dept: 'PHONG_KINH_DOANH', owner: 'hro-hc', viewers: [],
