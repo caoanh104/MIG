@@ -151,7 +151,7 @@ function EntityPick({ value, onChange, enabled }: { value: OfficeEntity; onChang
 }
 
 async function refreshAssetQr(asset: ERPAsset): Promise<boolean> {
-  return markAssetQrLiquidated(asset.verifyToken || '');
+  return markAssetQrLiquidated(asset.id);
 }
 
 async function run(action: () => Promise<void>, onShowToast: PanelProps['onShowToast'], ok: string): Promise<boolean> {

@@ -976,7 +976,14 @@ service cloud.firestore {
         );
       }
 
-      allow get: if signingCanGetSecret();
+      function officeAssetSecret() {
+        return resource.data.get('docType', '') == 'asset'
+          && resource.data.get('status', '') == 'ACTIVE'
+          && signingActiveStaff()
+          && officeDesk(subsystemActor(), get(/databases/$(database)/documents/erp_assets/$(resource.data.docId)).data.get('entity', ''));
+      }
+
+      allow get: if signingCanGetSecret() || officeAssetSecret();
       allow list: if subsystemCanonicalAdmin();
       allow create, update: if signingActiveStaff() && hasValidId(docId) &&
         incoming().createdByUid == request.auth.uid &&
@@ -1024,9 +1031,7 @@ service cloud.firestore {
           && incoming().id == existing().id
           && incoming().status == 'ACTIVE'
           && incoming().diff(existing()).affectedKeys().hasOnly(['payload', 'updatedAt'])
-          && incoming().payload.id == existing().payload.id
-          && incoming().payload.get('assetCode', '') == existing().payload.get('assetCode', '')
-          && incoming().payload.get('entity', '') == existing().payload.get('entity', '')
+          && incoming().payload.diff(existing().payload).affectedKeys().hasOnly(['status'])
           && incoming().payload.status == 'LIQUIDATED');
       allow delete: if subsystemCanonicalAdmin();
     }

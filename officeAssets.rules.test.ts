@@ -53,7 +53,7 @@ async function main() {
   const rules = readFileSync('firestore.rules', 'utf8');
   assert.ok(rules.includes('match /erp_asset_office/'));
   const delta = Buffer.byteLength(rules, 'utf8') - 204017;
-  assert.ok(delta > 0 && delta <= 8600, `firestore.rules grew ${delta} bytes`);
+  assert.ok(delta > 0 && delta <= 8700, `firestore.rules grew ${delta} bytes`);
 
   const testEnv: RulesTestEnvironment = await initializeTestEnvironment({
     projectId: 'demo-mig-rules',
@@ -302,6 +302,17 @@ async function main() {
   await expectDeny('hanh chinh khong doi ma tem', updateDoc(doc(hc, 'erp_signing_tokens', qrId), {
     docId: 'ast-khac', payload: { ...qrPayload, status: 'LIQUIDATED' }, updatedAt: '2026-12-15T02:00:00.000Z',
   }));
+  await expectDeny('hanh chinh khong sua ten tren tem', updateDoc(doc(hc, 'erp_signing_tokens', qrId), {
+    payload: { ...qrPayload, name: 'Ten khac', status: 'LIQUIDATED' }, updatedAt: '2026-12-15T02:00:00.000Z',
+  }));
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), 'erp_signing_secrets', 'ast-office'), {
+      id: 'ast-office', docId: 'ast-office', docType: 'asset', token: qrId, status: 'ACTIVE',
+      createdByUid: 'khac', updatedAt: NOW,
+    });
+  });
+  await expectDeny('nhan vien khong doc bi mat tem', getDoc(doc(staff, 'erp_signing_secrets', 'ast-office')));
+  await expectAllow('hanh chinh doc bi mat tem tai san', getDoc(doc(hc, 'erp_signing_secrets', 'ast-office')));
   await expectAllow('hanh chinh danh dau tem da thanh ly', updateDoc(doc(hc, 'erp_signing_tokens', qrId), {
     payload: { ...qrPayload, status: 'LIQUIDATED' }, updatedAt: '2026-12-15T02:00:00.000Z',
   }));
