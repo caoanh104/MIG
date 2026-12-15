@@ -3463,6 +3463,8 @@ async function main() {
   const oaClerkDb = libUser('oa-hcns-nv');
   const oaMvnDb = libUser('oa-mvn');
   const oaBgdDb = libUser('oa-bgd');
+  const oaKdDb = libUser('oa-kd-head');
+  const oaRdDb = libUser('oa-rd-head');
   await testEnv.withSecurityRulesDisabled(async (ctx) => {
     const db = ctx.firestore();
     const person = (id: string, departmentCode: string, entity: string, role = 'STAFF') =>
@@ -3473,6 +3475,8 @@ async function main() {
     await person('oa-hcns-nv', 'PHONG_HANH_CHINH_NHAN_SU', 'MIG');
     await person('oa-mvn', 'KHOI_RD_CONG_NGHE', 'MVN');
     await person('oa-bgd', 'BAN_TONG_GIAM_DOC', 'ALL', 'DEPT_HEAD');
+    await person('oa-kd-head', 'PHONG_KINH_DOANH', 'MIG', 'DEPT_HEAD');
+    await person('oa-rd-head', 'KHOI_RD_CONG_NGHE', 'MIG', 'DEPT_HEAD');
   });
   const oaRef = (db: ReturnType<typeof libUser>, id: string) => doc(db, 'erp_office_admin', id);
   const oaDoc = (id: string, uid: string, over: Record<string, unknown> = {}) => ({
@@ -3532,6 +3536,61 @@ async function main() {
   await expectDeny('không đổi pháp nhân', updateDoc(oaRef(oaStaffDb, 'oa-meet-1'), { entity: 'MSG' }));
   await expectDeny('nhân sự không xóa', deleteDoc(oaRef(oaStaffDb, 'oa-meet-1')));
   await expectAllow('quản trị xóa hồ sơ hành chính', deleteDoc(oaRef(claimAdmin, 'oa-meet-1')));
+  await expectAllow('chủ giữ phòng', setDoc(oaRef(oaStaffDb, 'hold-oa-meet-1'), oaDoc('hold-oa-meet-1', 'oa-staff', {
+    kind: 'HOLD', title: 'Đặt phòng', status: 'BOOKED', note: '', sourceId: 'oa-meet-1', roomId: 'oa-room-1',
+    startsAt: '2026-12-15T08:00', endsAt: '2026-12-15T09:00',
+  })));
+  await expectAllow('chủ dời giờ giữ phòng', updateDoc(oaRef(oaStaffDb, 'hold-oa-meet-1'), { startsAt: '2026-12-15T10:00', endsAt: '2026-12-15T11:00' }));
+  await expectDeny('không ghi tiêu đề cuộc họp vào chỗ giữ', updateDoc(oaRef(oaStaffDb, 'hold-oa-meet-1'), { title: 'Hop giao ban' }));
+  await expectAllow('chủ tạo cuộc họp để hủy', setDoc(oaRef(oaStaffDb, 'oa-meet-2'), oaDoc('oa-meet-2', 'oa-staff', { participantUids: ['oa-staff'] })));
+  await expectAllow('hành chính hủy cuộc họp của người khác', updateDoc(oaRef(oaHcnsDb, 'oa-meet-2'), { status: 'CANCELLED' }));
+  await expectAllow('hành chính gán lái xe', updateDoc(oaRef(oaClerkDb, 'oa-req-1'), { driverUid: 'oa-hcns-nv', driverName: 'An Thu' }));
+  await expectDeny('chủ không gán lái xe sau khi duyệt', updateDoc(oaRef(oaStaffDb, 'oa-req-1'), { driverUid: 'oa-staff', driverName: 'An Thu' }));
+  await expectAllow('hành chính xóa ô giờ', deleteDoc(oaRef(oaHcnsDb, 'vs-oa-car-1-20261215T0800')));
+  await expectAllow('chủ tạo thông báo nội bộ', setDoc(oaRef(oaStaffDb, 'oa-note-1'), oaDoc('oa-note-1', 'oa-staff', {
+    kind: 'NOTICE', status: 'NEW', title: 'Lịch họp nội bộ', confidential: true, participantUids: ['oa-peer'],
+  })));
+  await expectDeny('nhân viên hành chính không đọc thông báo nội bộ', getDoc(oaRef(oaClerkDb, 'oa-note-1')));
+  await expectAllow('người được mời đọc thông báo nội bộ', getDoc(oaRef(oaPeerDb, 'oa-note-1')));
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await setDoc(doc(db, 'erp_office_admin', 'oa-trip-1'), oaDoc('oa-trip-1', 'oa-staff', { kind: 'TRIP', status: 'APPROVED', title: 'Di Da Nang', departmentCode: 'PHONG_KINH_DOANH', participantUids: ['oa-staff'] }));
+    await setDoc(doc(db, 'erp_office_admin', 'oa-trip-2'), oaDoc('oa-trip-2', 'oa-staff', { kind: 'TRIP', status: 'APPROVED', title: 'Di Hue', departmentCode: 'PHONG_KINH_DOANH', participantUids: ['oa-staff'] }));
+    await setDoc(doc(db, 'erp_approvals', 'apr-oa-slip'), {
+      id: 'apr-oa-slip', status: 'Chờ phê duyệt', entity: 'MIG', title: 'Xe', requesterUid: 'oa-staff',
+      sourceId: 'oa-req-1', sourceType: 'erp_office_admin', moduleCode: '27_HANH_CHINH', kind: 'VEHICLE_REQ', brief: '', departmentCode: 'PHONG_KINH_DOANH',
+    });
+  });
+  await expectDeny('trưởng phòng kinh doanh không chốt phiếu xe', updateDoc(doc(oaKdDb, 'erp_approvals', 'apr-oa-slip'), { status: 'Đã phê duyệt' }));
+  await expectAllow('trưởng phòng hành chính chốt phiếu xe', updateDoc(doc(oaHcnsDb, 'erp_approvals', 'apr-oa-slip'), { status: 'Đã phê duyệt' }));
+  await expectAllow('chủ lập đề nghị dưới ngưỡng', setDoc(oaRef(oaStaffDb, 'claim-oa-trip-1'), oaDoc('claim-oa-trip-1', 'oa-staff', {
+    kind: 'TRIP_CLAIM', status: 'PENDING', title: 'Cong tac phi', departmentCode: 'PHONG_KINH_DOANH', tripId: 'oa-trip-1',
+    approvalId: 'apr-oa-claim-1', lines: [{ id: 'l1', label: 'Ve', amountVnd: 1000000 }], totalVnd: 1000000, participantUids: ['oa-staff'],
+  })));
+  await expectAllow('trưởng phòng đọc đề nghị của phòng mình', getDoc(oaRef(oaKdDb, 'claim-oa-trip-1')));
+  await expectDeny('trưởng phòng khác không đọc đề nghị', getDoc(oaRef(oaRdDb, 'claim-oa-trip-1')));
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), 'erp_approvals', 'apr-oa-claim-1'), {
+      id: 'apr-oa-claim-1', status: 'Đã phê duyệt', entity: 'MIG', title: 'Phi', requesterUid: 'oa-staff',
+      sourceId: 'claim-oa-trip-1', sourceType: 'erp_office_admin', kind: 'TRIP_CLAIM', brief: 'CLAIM', departmentCode: 'PHONG_KINH_DOANH',
+    });
+  });
+  await expectDeny('hành chính không duyệt đề nghị của phòng khác', updateDoc(oaRef(oaHcnsDb, 'claim-oa-trip-1'), { status: 'APPROVED' }));
+  await expectAllow('trưởng phòng duyệt đề nghị dưới ngưỡng', updateDoc(oaRef(oaKdDb, 'claim-oa-trip-1'), { status: 'APPROVED' }));
+  await expectAllow('chủ lập đề nghị vượt ngưỡng', setDoc(oaRef(oaStaffDb, 'claim-oa-trip-2'), oaDoc('claim-oa-trip-2', 'oa-staff', {
+    kind: 'TRIP_CLAIM', status: 'PENDING', title: 'Cong tac phi lon', departmentCode: 'PHONG_KINH_DOANH', tripId: 'oa-trip-2',
+    approvalId: 'apr-oa-claim-2', lines: [{ id: 'l1', label: 'Ve', amountVnd: 6000000 }], totalVnd: 6000000, participantUids: ['oa-staff'],
+  })));
+  await expectDeny('Ban giám đốc không duyệt vượt ngưỡng khi phòng chưa duyệt', updateDoc(oaRef(oaBgdDb, 'claim-oa-trip-2'), { status: 'APPROVED' }));
+  await expectAllow('trưởng phòng xác nhận đề nghị vượt ngưỡng', updateDoc(oaRef(oaKdDb, 'claim-oa-trip-2'), { status: 'DEPT_OK' }));
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), 'erp_approvals', 'apr-oa-claim-2'), {
+      id: 'apr-oa-claim-2', status: 'Đã phê duyệt', entity: 'MIG', title: 'Phi lon', requesterUid: 'oa-staff',
+      sourceId: 'claim-oa-trip-2', sourceType: 'erp_office_admin', kind: 'TRIP_CLAIM', brief: 'BOARD', departmentCode: 'PHONG_KINH_DOANH',
+    });
+  });
+  await expectAllow('Ban giám đốc duyệt sau bước phòng', updateDoc(oaRef(oaBgdDb, 'claim-oa-trip-2'), { status: 'APPROVED' }));
+
   await testEnv.withSecurityRulesDisabled(async (ctx) => {
     await updateDoc(doc(ctx.firestore(), 'erp_users', 'oa-staff'), { status: 'LOCKED' });
   });

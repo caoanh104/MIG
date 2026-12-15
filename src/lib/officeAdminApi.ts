@@ -16,7 +16,7 @@ import {
   type QueryDocumentSnapshot,
 } from 'firebase/firestore';
 import { db } from './firebase';
-import { OFFICE_COLLECTION, hoursBefore, type OfficeDoc, type OfficeEntity } from '../utils/officeAdmin';
+import { OFFICE_COLLECTION, claimLimitVnd, hoursBefore, type OfficeDoc, type OfficeEntity } from '../utils/officeAdmin';
 
 type Unsub = () => void;
 const PAGE = 40;
@@ -25,6 +25,7 @@ export interface OfficeScope {
   manager: boolean;
   board: boolean;
   accountant: boolean;
+  claimDepartment?: string;
 }
 
 function pageQuery(parts: QueryConstraint[], cursor?: QueryDocumentSnapshot | null) {
@@ -58,6 +59,9 @@ export function subscribeOffice(
     if (scope.board) plans.push([where('entity', '==', entity)]);
     else if (scope.manager) plans.push([where('entity', '==', entity), where('confidential', '==', false)]);
     if (scope.accountant) plans.push([where('entity', '==', entity), where('status', '==', 'CHUYEN_KE_TOAN')]);
+    if (scope.claimDepartment && !scope.manager && !scope.board) {
+      plans.push([where('kind', '==', 'TRIP_CLAIM'), where('departmentCode', '==', scope.claimDepartment), where('entity', '==', entity)]);
+    }
   });
   const pages = plans.map(() => [] as OfficeDoc[]);
   const cursors = plans.map(() => null as QueryDocumentSnapshot | null);
@@ -161,8 +165,15 @@ export async function syncOfficeFromApproval(sourceId: string, status: 'APPROVED
   const snap = await getDoc(ref);
   if (!snap.exists()) return;
   const row = snap.data() as OfficeDoc;
-  if (row.status === status || row.status === 'CHUYEN_KE_TOAN') return;
+  if (row.status === status || row.status === 'CHUYEN_KE_TOAN' || row.status === 'APPROVED') return;
+  if (row.kind === 'TRIP_CLAIM' && status === 'APPROVED') {
+    const limit = claimLimitVnd(row.limitVnd);
+    if (row.totalVnd > limit && row.status !== 'DEPT_OK') return;
+  }
   await setDoc(ref, { ...row, status, updatedAt: new Date().toISOString() });
+  if (row.kind === 'VEHICLE_REQ' && status === 'REJECTED' && row.slotIds.length) {
+    await deleteOfficeDocs(row.slotIds);
+  }
 }
 
 export { deleteDoc };

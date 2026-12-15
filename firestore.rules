@@ -2631,9 +2631,28 @@ service cloud.firestore {
                 ? canApproveNcr()
                 : isScanApproval()
                   ? canConfirmScan()
-                  : existing().get('sourceType', '') == 'erp_contracts'
+                    : existing().get('sourceType', '') == 'erp_contracts'
                     ? isBoardWriter()
-                    : canDecideApproval();
+                    : existing().get('sourceType', '') == 'erp_office_admin'
+                      ? officeSlipDecider()
+                      : canDecideApproval();
+      }
+
+      function officeProfileOk(profile) {
+        let brief = existing().get('brief', '');
+        let dept = existing().get('departmentCode', '');
+        let role = profile.get('role', '');
+        let pdept = profile.get('departmentCode', '');
+        let live = profileIsActive(profile) && profile.get('accountKind', '') in ['', 'STAFF'];
+        let board = role == 'SUPREME_ADMIN' || pdept == 'BAN_TONG_GIAM_DOC';
+        let hc = role == 'DEPT_HEAD' && pdept == 'PHONG_HANH_CHINH_NHAN_SU';
+        return live && ((brief == 'BOARD' && board) || (brief == 'CLAIM' && role == 'DEPT_HEAD' && pdept == dept && dept != '') || (brief == '' && (board || hc)));
+      }
+
+      function officeSlipDecider() {
+        return isAdmin() ||
+          (hasUidProfile() && officeProfileOk(uidProfile())) ||
+          (hasLinkedProfile() && officeProfileOk(linkedProfile()));
       }
 
 
@@ -4834,7 +4853,7 @@ service cloud.firestore {
           d.title is string && d.title.size() > 0 && d.title.size() <= 300 &&
           d.status is string && d.status.size() > 0 && d.status.size() <= 32 &&
           d.participantUids is list && d.participantUids.size() <= 40 &&
-          d.confidential is bool && (d.kind == 'MEETING' || d.confidential == false) &&
+          d.confidential is bool && (d.confidential == false || d.kind in ['MEETING', 'NOTICE']) &&
           d.get('lines', []) is list && d.get('lines', []).size() <= 8 &&
           d.get('slotIds', []) is list && d.get('slotIds', []).size() <= 6 &&
           isValidNonNegNumber('totalVnd');
@@ -4869,11 +4888,12 @@ service cloud.firestore {
         let x = oa();
         let uid = request.auth.uid;
         let mine = data.ownerUid == uid || data.get('participantUids', []).hasAny([uid]) || data.get('chairUid', '') == uid;
-        let hidden = data.kind == 'MEETING' && data.get('confidential', false) == true;
+        let hidden = data.get('confidential', false) == true && data.kind in ['MEETING', 'NOTICE'];
         let mgr = ent(x, data) && (x.a || x.bgd || x.hcHead || (x.m && !hidden));
         let catalog = ent(x, data) && data.kind in ['ROOM','VEHICLE','HOLD','VSLOT'];
         let pay = ent(x, data) && x.acc && data.status == 'CHUYEN_KE_TOAN';
-        return x.s && (mine || mgr || catalog || pay);
+        let deptClaim = data.kind == 'TRIP_CLAIM' && ent(x, data) && x.r == 'DEPT_HEAD' && x.d != '' && data.departmentCode == x.d;
+        return x.s && (mine || mgr || catalog || pay || deptClaim);
       }
       function make(docId) {
         let x = oa();
@@ -4930,8 +4950,19 @@ service cloud.firestore {
         let chair = existing().kind == 'MEETING' && existing().chairUid == request.auth.uid && x.s &&
           keys(['minutes', 'conclusions', 'status', 'updatedAt']) &&
           (incoming().status == existing().status || incoming().status == 'MINUTED');
-        return meta && (draft || withdraw || decide || meeting || chair ||
-          (own && existing().kind == 'HOLD' && incoming().status == 'CANCELLED' && keys(['status', 'updatedAt'])) ||
+        let holdOk = existing().kind == 'HOLD' && incoming().note == '' && incoming().title == existing().title &&
+          incoming().sourceId == existing().sourceId && (
+            (incoming().status == 'CANCELLED' && keys(['status', 'updatedAt']) && (own || ((x.m || x.a) && ent(x, existing())))) ||
+            (own && incoming().status == existing().status && keys(['startsAt', 'endsAt', 'roomId', 'vehicleId', 'updatedAt']))
+          );
+        let driver = existing().kind == 'VEHICLE_REQ' && incoming().status == existing().status &&
+          existing().status in ['PENDING', 'APPROVED'] && (x.m || x.a) && ent(x, existing()) &&
+          keys(['driverUid', 'driverName', 'updatedAt']);
+        return meta && (draft || withdraw || decide || meeting || chair || holdOk || driver ||
+          (existing().kind == 'MEETING' && incoming().status == 'CANCELLED' && keys(['status', 'updatedAt']) &&
+            ent(x, existing()) && (own || ((x.m || x.a) && (!existing().confidential || x.a || x.bgd || x.hcHead)))) ||
+          (own && existing().status == 'PENDING' && incoming().status == 'PENDING' && incoming().approvalId is string &&
+            incoming().approvalId.size() > 0 && keys(['approvalId', 'updatedAt'])) ||
           ((x.m || x.a) && ent(x, existing()) && existing().kind in ['ROOM','VEHICLE']) ||
           ((x.hcHead || x.a) && existing().kind == 'THRESHOLD' && existing().id == 'oa-limit-' + existing().entity));
       }
@@ -4943,13 +4974,15 @@ service cloud.firestore {
         let shared = ent(x, resource.data) && x.m && resource.data.confidential == false;
         let board = ent(x, resource.data) && (x.a || x.bgd || x.hcHead);
         let pay = ent(x, resource.data) && x.acc && resource.data.status == 'CHUYEN_KE_TOAN';
-        return x.s && (mine || catalog || shared || board || pay);
+        let deptClaim = resource.data.kind == 'TRIP_CLAIM' && ent(x, resource.data) && x.r == 'DEPT_HEAD' && x.d != '' && resource.data.departmentCode == x.d;
+        return x.s && (mine || catalog || shared || board || pay || deptClaim);
       }
       allow get: if resource != null && see(resource.data);
       allow list: if listOk();
       allow create: if make(docId);
       allow update: if change(docId);
-      allow delete: if resource.data.kind == 'VSLOT' && resource.data.ownerUid == request.auth.uid && oa().s;
+      allow delete: if resource.data.kind == 'VSLOT' && oa().s &&
+        (resource.data.ownerUid == request.auth.uid || (oa().m && ent(oa(), resource.data)));
       allow delete: if subsystemCanonicalAdmin();
     }
 

@@ -516,12 +516,53 @@ export function taskFromConclusion(meeting: OfficeDoc, row: Conclusion, index: n
   };
 }
 
-export function approvalFor(doc: OfficeDoc, dept: string, requester: string) {
+export function claimLimitVnd(limitVnd: number | undefined): number {
+  return typeof limitVnd === 'number' && Number.isFinite(limitVnd) && limitVnd >= 0 ? limitVnd : CLAIM_LIMIT_DEFAULT;
+}
+
+export function claimNeedsBoard(doc: Pick<OfficeDoc, 'totalVnd' | 'limitVnd'>): boolean {
+  return doc.totalVnd > claimLimitVnd(doc.limitVnd);
+}
+
+type ClaimActor = Pick<OfficeActor, 'uid' | 'role' | 'departmentCode' | 'status' | 'accountKind'> | null | undefined;
+
+function claimActorLive(user: ClaimActor): user is NonNullable<ClaimActor> {
+  return Boolean(user) && user?.status !== 'LOCKED' && user?.status !== 'DELETED' && user?.accountKind !== 'CUSTOMER';
+}
+
+/** Phòng duyệt (bước 1 khi vượt ngưỡng) hoặc duyệt cuối. Rỗng nếu không được bấm. */
+export function canAdvanceClaim(
+  user: ClaimActor,
+  doc: Pick<OfficeDoc, 'kind' | 'status' | 'ownerUid' | 'departmentCode' | 'totalVnd' | 'limitVnd'>,
+): 'DEPT' | 'FINAL' | '' {
+  if (!claimActorLive(user) || user.uid === doc.ownerUid || doc.kind !== 'TRIP_CLAIM') return '';
+  const dept = user.role === 'DEPT_HEAD' && user.departmentCode === doc.departmentCode && doc.departmentCode !== '';
+  const board = user.role === 'SUPREME_ADMIN' || user.departmentCode === 'BAN_TONG_GIAM_DOC';
+  const over = claimNeedsBoard(doc);
+  if (doc.status === 'PENDING' && over && dept) return 'DEPT';
+  if (doc.status === 'PENDING' && !over && dept) return 'FINAL';
+  if (doc.status === 'DEPT_OK' && over && board) return 'FINAL';
+  return '';
+}
+
+export function canRejectClaim(
+  user: ClaimActor,
+  doc: Pick<OfficeDoc, 'kind' | 'status' | 'ownerUid' | 'departmentCode'>,
+): boolean {
+  if (!claimActorLive(user) || user.uid === doc.ownerUid || doc.kind !== 'TRIP_CLAIM') return false;
+  if (doc.status !== 'PENDING' && doc.status !== 'DEPT_OK') return false;
+  const dept = user.role === 'DEPT_HEAD' && user.departmentCode === doc.departmentCode && doc.departmentCode !== '';
+  const board = user.role === 'SUPREME_ADMIN' || user.departmentCode === 'BAN_TONG_GIAM_DOC';
+  return dept || board;
+}
+
+export function approvalFor(doc: OfficeDoc, dept: string, requester: string, resubmit = false) {
   const kindLabel = doc.kind === 'VEHICLE_REQ' ? 'Đăng ký xe' : doc.kind === 'TRIP' ? 'Giấy đi công tác' : 'Thanh toán công tác phí';
-  const over = doc.kind === 'TRIP_CLAIM' && doc.totalVnd > (doc.limitVnd || CLAIM_LIMIT_DEFAULT);
+  const over = doc.kind === 'TRIP_CLAIM' && claimNeedsBoard(doc);
+  const stamp = resubmit ? `-${Date.now().toString(36)}` : '';
   return {
     ...buildApprovalRequest({
-      id: `apr-oa-${doc.id}`.slice(0, 120),
+      id: `apr-oa-${doc.id}${stamp}`.slice(0, 120),
       title: `${kindLabel}: ${doc.title}`.slice(0, 300),
       dept,
       requester,

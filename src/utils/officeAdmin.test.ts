@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict';
 import {
+  approvalFor,
   calendarMeetings,
+  canAdvanceClaim,
   canDecideOfficeApproval,
   canManageOffice,
+  canRejectClaim,
+  claimNeedsBoard,
   claimIssues,
   claimTotal,
   formatVnd,
@@ -127,6 +131,20 @@ assert.equal(canDecideOfficeApproval(hcnsHead, 'u-an'), true);
 assert.equal(canDecideOfficeApproval(hcnsHead, 'u-hc'), false);
 assert.equal(canDecideOfficeApproval({ ...actor, departmentCode: 'PHONG_HANH_CHINH_NHAN_SU' }, 'u-an'), false);
 assert.equal(canDecideOfficeApproval({ ...actor, role: 'DEPT_HEAD', departmentCode: 'PHONG_KINH_DOANH' }, 'u-an'), false);
+const salesHead = { ...actor, uid: 'u-kd', role: 'DEPT_HEAD', departmentCode: 'PHONG_KINH_DOANH' };
+const lowClaim = { ...claim, status: 'PENDING', departmentCode: 'PHONG_KINH_DOANH', totalVnd: 1000000, limitVnd: 5000000 };
+const highClaim = { ...lowClaim, totalVnd: 6000000 };
+assert.equal(canAdvanceClaim(salesHead, lowClaim), 'FINAL');
+assert.equal(canAdvanceClaim(hcnsHead, lowClaim), '');
+assert.equal(canAdvanceClaim(salesHead, highClaim), 'DEPT');
+assert.equal(canAdvanceClaim({ ...actor, uid: 'u-bgd', departmentCode: 'BAN_TONG_GIAM_DOC' }, highClaim), '');
+assert.equal(canAdvanceClaim({ ...actor, uid: 'u-bgd', departmentCode: 'BAN_TONG_GIAM_DOC' }, { ...highClaim, status: 'DEPT_OK' }), 'FINAL');
+assert.equal(canRejectClaim(salesHead, highClaim), true);
+assert.equal(canRejectClaim({ ...salesHead, uid: 'u-an' }, lowClaim), false);
+assert.equal(claimNeedsBoard(lowClaim), false);
+assert.equal(claimNeedsBoard(highClaim), true);
+assert.equal(approvalFor(claim, 'Kinh doanh', 'An Thử').id, `apr-oa-${claim.id}`);
+assert.notEqual(approvalFor(claim, 'Kinh doanh', 'An Thử', true).id, `apr-oa-${claim.id}`);
 
 assert.equal(officeStatusFromApproval('Đã phê duyệt'), 'APPROVED');
 assert.equal(officeStatusFromApproval('Từ chối'), 'REJECTED');
