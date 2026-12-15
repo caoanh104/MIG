@@ -593,3 +593,6 @@ export { writeHrOffice } from './hrOfficeCallables';
 // (rules chỉ còn quyền đọc/xoá). Không triển khai trong PR này:
 //   firebase deploy --only functions:mig:writeOrderLots --project leafy-summer-428518-c1
 export { writeOrderLots } from './orderLotsCallables';
+// Mục 17 Tài sản văn phòng: tạo/sửa erp_asset_office qua máy chủ (rules chỉ còn quyền đọc/xoá).
+//   firebase deploy --only functions:mig:writeAssetOffice --project leafy-summer-428518-c1
+export { writeAssetOffice } from './assetOfficeCallables';
