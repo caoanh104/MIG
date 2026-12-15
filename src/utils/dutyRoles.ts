@@ -31,6 +31,12 @@ export function isDeptHeadOf(user: DutyUser | null | undefined, departmentCode: 
   return user.role === 'DEPT_HEAD' && user.departmentCode === departmentCode;
 }
 
+/** Sửa hệ thống tài khoản: Kế toán trưởng, Ban Giám đốc, quản trị viên. */
+export function canEditChart(user: DutyUser | null | undefined): boolean {
+  if (!isAccountActive(user) || !user) return false;
+  return isExecutiveUser(user) || financeDutyOf(user) === 'KE_TOAN_TRUONG';
+}
+
 /**
  * Kế toán trưởng, Ban Giám đốc, quản trị viên, hoặc claim canConfirmAccountingCash
  * (đã cấp trước khi có financeDuty) được xác nhận tiền và duyệt phiếu chi.
@@ -266,3 +272,5 @@ export const FINANCE_DUTY_OPTIONS: Array<{ value: FinanceDuty; label: string; hi
     hint: 'Xác nhận tiền về ở KD08, duyệt hoặc từ chối phiếu chi.'
   }
 ];
+
+// Hệ thống tài khoản: đồng bộ lại AI Studio (15/12/2026)

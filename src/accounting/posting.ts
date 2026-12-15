@@ -160,13 +160,26 @@ export function resolvePosting(input: {
   lockedMoney?: { currency: LedgerCurrency; originalAmount: number; exchangeRate: number };
   banks: readonly BankAccountRecord[];
   voucherKind: VoucherKind;
+  /** Hệ thống tài khoản hiệu lực của pháp nhân. Bỏ trống thì chỉ nhận danh mục Thông tư 200. */
+  accounts?: readonly { code: string; active?: boolean }[];
 }): { ok: true; posting: ResolvedPosting } | { ok: false; error: string } {
   const frozen = input.amountLocked && input.lockedMoney ? input.lockedMoney : null;
   const currency = frozen ? frozen.currency : input.draft.currency === 'USD' ? 'USD' : 'VND';
   const debitAccount = input.draft.debitAccount.trim();
   const creditAccount = input.draft.creditAccount.trim();
-  if (!isChartAccount(debitAccount) || !isChartAccount(creditAccount)) {
-    return { ok: false, error: 'Chọn TK Nợ và TK Có trong hệ thống tài khoản Thông tư 200.' };
+  const debitState = postingAccountState(debitAccount, input.accounts);
+  const creditState = postingAccountState(creditAccount, input.accounts);
+  if (debitState === 'inactive' || creditState === 'inactive') {
+    const code = debitState === 'inactive' ? debitAccount : creditAccount;
+    return { ok: false, error: `Tài khoản ${code} đã ngừng theo dõi.` };
+  }
+  if (debitState !== 'ok' || creditState !== 'ok') {
+    return {
+      ok: false,
+      error: input.accounts
+        ? 'Chọn TK Nợ và TK Có trong hệ thống tài khoản của pháp nhân.'
+        : 'Chọn TK Nợ và TK Có trong hệ thống tài khoản Thông tư 200.'
+    };
   }
   if (debitAccount === creditAccount) {
     return { ok: false, error: 'TK Nợ và TK Có phải khác nhau.' };
@@ -250,11 +263,32 @@ export function canRevisePostedLines(posted: boolean, cashier: boolean): boolean
   return !posted || cashier;
 }
 
+const STORED_CATALOGUE_KINDS = new Set(['BANK_CATALOGUE', 'CHART_CATALOGUE']);
+
+/** Danh mục ngân hàng và hệ thống tài khoản không phải chứng từ phát sinh. */
+export function isStoredCatalogue(entry: { id?: string; kind?: string; voucherKind?: string }): boolean {
+  if ((entry.kind && STORED_CATALOGUE_KINDS.has(entry.kind)) || (entry.voucherKind && STORED_CATALOGUE_KINDS.has(entry.voucherKind))) {
+    return true;
+  }
+  const id = entry.id || '';
+  return id.startsWith('bank-catalogue-') || id.startsWith('chart-catalogue-');
+}
+
+function postingAccountState(
+  code: string,
+  accounts: readonly { code: string; active?: boolean }[] | undefined
+): 'ok' | 'inactive' | 'missing' {
+  if (!accounts) return isChartAccount(code) ? 'ok' : 'missing';
+  const found = accounts.find((account) => account.code === code);
+  if (!found) return 'missing';
+  return found.active === false ? 'inactive' : 'ok';
+}
+
 export function isOperatingExpense(entry: { id?: string; kind?: string; voucherKind?: string }): boolean {
-  if (entry.kind === 'BANK_CATALOGUE' || entry.voucherKind === 'BANK_CATALOGUE') return false;
+  if (isStoredCatalogue(entry)) return false;
   if (entry.voucherKind === 'PHIEU_THU') return false;
   const id = entry.id || '';
-  if (id.startsWith('bank-catalogue-') || id.startsWith('ptj-')) return false;
+  if (id.startsWith('ptj-')) return false;
   return true;
 }
 
@@ -277,3 +311,5 @@ export function postingFields(posting: ResolvedPosting, entryDate: string): {
     entryDate
   };
 }
+
+// Hệ thống tài khoản: đồng bộ lại AI Studio (15/12/2026)

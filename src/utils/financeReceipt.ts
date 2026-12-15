@@ -35,7 +35,7 @@ export function isBookedExpense(expense: { status?: string }): boolean {
 }
 
 /**
- * Chi phí vận hành đã duyệt. Phiếu thu (kể cả đã xác nhận) và danh mục ngân hàng không phải chi phí.
+ * Chi phí vận hành đã duyệt. Phiếu thu (kể cả đã xác nhận), danh mục ngân hàng và hệ thống tài khoản không phải chi phí.
  */
 export function operatingCostTotal(
   entries: readonly {
@@ -66,3 +66,5 @@ export function isPendingAccountingReceipt(payment: ReceiptStatus): boolean {
     payment.status === 'OVERDUE'
   );
 }
+
+// Hệ thống tài khoản: đồng bộ lại AI Studio (15/12/2026)

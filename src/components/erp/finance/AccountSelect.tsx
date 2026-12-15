@@ -1,28 +1,38 @@
 import React, { useMemo, useState } from 'react';
 import { ACCOUNT_CLASSES, CHART_OF_ACCOUNTS } from '../../../accounting/chartOfAccounts';
-
-function fold(value: string): string {
-  return value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
-}
+import { foldAccountText, openAccounts } from '../../../accounting/chartCatalogue';
+import type { ChartAccount } from '../../../accounting/types';
 
 interface AccountSelectProps {
   id: string;
   label: string;
   value: string;
   onChange: (code: string) => void;
+  /** Hệ thống tài khoản hiệu lực của pháp nhân. Mặc định là Thông tư 200. */
+  accounts?: readonly ChartAccount[];
 }
 
-export const AccountSelect: React.FC<AccountSelectProps> = ({ id, label, value, onChange }) => {
+export const AccountSelect: React.FC<AccountSelectProps> = ({ id, label, value, onChange, accounts }) => {
   const [query, setQuery] = useState('');
-  const needle = fold(query.trim());
-  const options = useMemo(
-    () =>
-      CHART_OF_ACCOUNTS.filter((account) => {
-        if (!needle) return true;
-        return fold(`${account.code} ${account.name}`).includes(needle);
-      }),
-    [needle]
-  );
+  const needle = foldAccountText(query.trim());
+  const source = accounts ?? CHART_OF_ACCOUNTS;
+  const options = useMemo(() => {
+    const open = openAccounts(source).filter((account) => {
+      if (!needle) return true;
+      return foldAccountText(`${account.code} ${account.name} ${account.nameEn || ''}`).includes(needle);
+    });
+    if (value && !open.some((account) => account.code === value)) {
+      const current = source.find((account) => account.code === value);
+      open.unshift(
+        current || {
+          code: value,
+          name: 'Ngoài danh mục Thông tư 200',
+          level: 1
+        }
+      );
+    }
+    return open;
+  }, [needle, source, value]);
   const groups = useMemo(() => {
     const map = new Map<string, typeof options>();
     for (const account of options) {
@@ -58,6 +68,8 @@ export const AccountSelect: React.FC<AccountSelectProps> = ({ id, label, value, 
             {accounts.map((account) => (
               <option key={account.code} value={account.code}>
                 {account.code} — {account.name}
+                {account.active === false ? ' (ngừng theo dõi)' : ''}
+                {account.origin === 'COMPANY' ? ' · DN' : ''}
               </option>
             ))}
           </optgroup>
@@ -66,3 +78,5 @@ export const AccountSelect: React.FC<AccountSelectProps> = ({ id, label, value, 
     </div>
   );
 };
+
+// Hệ thống tài khoản: đồng bộ lại AI Studio (15/12/2026)

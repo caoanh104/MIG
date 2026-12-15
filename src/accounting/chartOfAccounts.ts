@@ -246,8 +246,15 @@ export function isChartAccount(code: string | undefined | null): boolean {
   return Boolean(chartAccount(code));
 }
 
-export function chartLabel(code: string | undefined | null): string {
-  const account = chartAccount(code);
-  if (!account) return (code || '').trim();
+export function chartLabel(
+  code: string | undefined | null,
+  accounts?: readonly Pick<ChartAccount, 'code' | 'name'>[]
+): string {
+  const trimmed = (code || '').trim();
+  if (!trimmed) return '';
+  const account = accounts ? accounts.find((item) => item.code === trimmed) : chartAccount(trimmed);
+  if (!account) return trimmed;
   return `${account.code} — ${account.name}`;
 }
+
+// Hệ thống tài khoản: đồng bộ lại AI Studio (15/12/2026)
