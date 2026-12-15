@@ -12,7 +12,7 @@ import { buildApprovalRequest } from '../../utils/approvals';
 import { isBookedExpense, isConfirmedReceipt, isPendingAccountingReceipt } from '../../utils/financeReceipt';
 import { canPrepareFinance, recordEntityFor } from '../../utils/dutyRoles';
 import { viLabel } from '../../lib/viLabels';
-import { cataloguePayload, collectBankAccounts, vietnamToday } from '../../accounting/bankCatalogue';
+import { cataloguePayload, collectBankAccounts, freshCatalogueId, resolveCatalogueId, vietnamToday } from '../../accounting/bankCatalogue';
 import { chartLabel } from '../../accounting/chartOfAccounts';
 import { entryDateIso } from '../../accounting/bankLedger';
 import {
@@ -672,7 +672,14 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
             mayPrepare={mayPrepareFinance}
             onShowToast={onShowToast}
             onSaveCatalogue={async (entity, accounts) => {
-              await upsertFinanceEntry(cataloguePayload(entity, accounts));
+              const id = resolveCatalogueId(expenses, entity);
+              try {
+                await upsertFinanceEntry(cataloguePayload(entity, accounts, id));
+              } catch (error) {
+                const message = error instanceof Error ? error.message : String(error);
+                if (!/permission-denied|PERMISSION_DENIED/i.test(message)) throw error;
+                await upsertFinanceEntry(cataloguePayload(entity, accounts, freshCatalogueId(entity)));
+              }
             }}
           />
         )}

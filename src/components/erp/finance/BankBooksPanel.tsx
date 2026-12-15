@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   BANK_OPTIONS,
   bankAccountLabel,
-  cataloguePayload,
   collectBankAccounts,
   newBankAccountId,
   validateBankAccounts,
@@ -539,7 +538,7 @@ function CatalogueEditor(props: {
   return (
     <div className="space-y-4">
       <p className="text-xs text-slate-600">
-        Danh mục lưu trong chứng từ <span className="font-mono">erp_finance_entries/{cataloguePayload(entity, []).id}</span> của từng pháp nhân.
+        Danh mục lưu trong <span className="font-mono">erp_finance_entries</span>, một chứng từ cho mỗi pháp nhân.
         VND gắn TK 1121, USD gắn TK 1122. Không có số liệu mẫu: thêm đúng số tài khoản MB và TCB đang dùng.
       </p>
       {!props.mayPrepare && (

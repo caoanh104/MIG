@@ -221,6 +221,21 @@ async function main() {
     await expectAllow('ke toan MVN ghi danh muc MVN', setDoc(doc(mvn, 'erp_finance_entries', 'bank-catalogue-MVN'), catalogue('MVN', [
       { ...migAccounts[0], id: 'mb-mvn', entity: 'MVN' }
     ])));
+    // Rules hiện không buộc id khớp entity. MVN có thể chiếm id bank-catalogue-MSG khi entity trên phiếu là MVN.
+    const squat = catalogue('MVN', [{ ...migAccounts[0], id: 'mb-squat', entity: 'MVN' }]);
+    await expectAllow(
+      'rules hien tai cho MVN tao id bank-catalogue-MSG voi entity MVN',
+      setDoc(doc(mvn, 'erp_finance_entries', 'bank-catalogue-MSG'), { ...squat, id: 'bank-catalogue-MSG' })
+    );
+    await expectDeny(
+      'MIG khong sua duoc chung tu danh muc dang thuoc MVN',
+      updateDoc(doc(clerk, 'erp_finance_entries', 'bank-catalogue-MSG'), { note: 'MIG lay lai' })
+    );
+    const alt = catalogue('MIG', migAccounts);
+    await expectAllow(
+      'MIG van tao duoc danh muc bang id khac',
+      setDoc(doc(clerk, 'erp_finance_entries', 'bank-catalogue-MSG-alt'), { ...alt, id: 'bank-catalogue-MSG-alt' })
+    );
     await expectDeny('kinh doanh khong doc so ke toan', getDoc(doc(sales, 'erp_finance_entries', posting.id)));
     await expectAllow('ke toan doc duoc chung tu vua ghi', getDoc(doc(clerk, 'erp_finance_entries', 'bank-catalogue-MIG')));
     console.log('bankLedger.rules.test.ts ok');

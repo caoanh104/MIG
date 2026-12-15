@@ -135,8 +135,25 @@ export function validateBankAccounts(accounts: readonly BankAccountRecord[]): st
   return null;
 }
 
+export function freshCatalogueId(entity: CompanyEntity): string {
+  const tail = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+  return `${catalogueDocId(entity)}-${tail}`.slice(0, 120);
+}
+
+/**
+ * Dùng chứng từ đúng pháp nhân nếu đã có. Không ghi đè id nổi tiếng đang thuộc pháp nhân khác:
+ * rules hiện không buộc id khớp entity, nên một phiếu entity MVN có thể chiếm bank-catalogue-MIG.
+ */
+export function resolveCatalogueId(entries: readonly { id?: string; entity?: string; kind?: string; voucherKind?: string }[], entity: CompanyEntity): string {
+  const owned = entries.find((entry) => isCatalogueEntry(entry) && entry.entity === entity && entry.id);
+  if (owned?.id) return owned.id;
+  const preferred = catalogueDocId(entity);
+  const taken = entries.some((entry) => entry.id === preferred);
+  return taken ? freshCatalogueId(entity) : preferred;
+}
+
 /** Chứng từ ghi vào erp_finance_entries. amount = 0 và status PENDING để kế toán viên sửa được danh mục. */
-export function cataloguePayload(entity: CompanyEntity, accounts: readonly BankAccountRecord[]): {
+export function cataloguePayload(entity: CompanyEntity, accounts: readonly BankAccountRecord[], id = catalogueDocId(entity)): {
   id: string;
   code: string;
   entryCode: string;
@@ -149,7 +166,7 @@ export function cataloguePayload(entity: CompanyEntity, accounts: readonly BankA
   note: string;
 } {
   return {
-    id: catalogueDocId(entity),
+    id,
     code: `BANK-CAT-${entity}`,
     entryCode: `BANK-CAT-${entity}`,
     amount: 0,

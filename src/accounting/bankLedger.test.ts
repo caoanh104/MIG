@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { CHART_OF_ACCOUNTS, chartAccount, isChartAccount } from './chartOfAccounts';
-import { cataloguePayload, collectBankAccounts, parseBankAccounts, validateBankAccounts } from './bankCatalogue';
+import { cataloguePayload, collectBankAccounts, parseBankAccounts, resolveCatalogueId, validateBankAccounts } from './bankCatalogue';
 import { buildBankDetail, buildBankSummary, periodBounds } from './bankLedger';
 import { buildDetailXlsx, buildSummaryXlsx } from './bankLedgerExport';
 import { defaultAccounts, isOperatingExpense, resolvePosting } from './posting';
@@ -375,6 +375,11 @@ const parsed = parseBankAccounts(cataloguePayload('MVN', [mb, tcbUsd]).bankAccou
 assert.equal(parsed.length, 2);
 assert.equal(validateBankAccounts(parsed), null);
 assert.equal(collectBankAccounts(entries, 'MVN').length, 2);
+assert.equal(resolveCatalogueId(entries, 'MVN'), 'bank-catalogue-MVN');
+assert.equal(
+  resolveCatalogueId([{ id: 'bank-catalogue-MIG', entity: 'MVN', kind: 'BANK_CATALOGUE' }], 'MIG').startsWith('bank-catalogue-MIG-'),
+  true
+);
 assert.equal(collectBankAccounts(entries, 'MIG').length, 0);
 assert.match(validateBankAccounts([parsed[0], { ...parsed[0], id: 'other' }]) || '', /trùng/);
 
