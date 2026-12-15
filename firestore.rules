@@ -2903,12 +2903,15 @@ match /erp_employee_change_logs/{docId} {
       }
 
       function canDecideThisApproval() {
+        let st = existing().get('sourceType', '');
         return isDocApproval()
           ? false
           : isSalesKind(existing())
           ? false
-          : existing().get('sourceType','') == 'erp_attendance'
+          : st == 'erp_attendance'
             ? attMirror()
+            : st == 'erp_office_admin'
+            ? officeSlipDecider()
             : isPaymentSlipApproval()
             ? canConfirmCash()
             : isEcnApproval()
@@ -2917,11 +2920,9 @@ match /erp_employee_change_logs/{docId} {
                 ? canApproveNcr()
                 : isScanApproval()
                   ? canConfirmScan()
-                    : existing().get('sourceType', '') == 'erp_contracts'
+                  : st == 'erp_contracts'
                     ? isBoardWriter()
-                    : existing().get('sourceType', '') == 'erp_office_admin'
-                      ? officeSlipDecider()
-                      : canDecideApproval();
+                    : canDecideApproval();
       }
 
       function officeProfileOk(profile) {
