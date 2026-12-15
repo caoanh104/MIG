@@ -99,6 +99,7 @@ import { isSalesProcessKind } from '../../utils/salesProcess';
 import { ApprovalSalesBody, OverdueBadge, PlanStatusStrip, SalesThresholdBar } from '../erp/SalesProcessPanel';
 import { HrEmployeeProfileDialog } from '../erp/HrEmployeeProfileDialog';
 import { isHrEmployeeApproval } from '../../utils/hrEmployeeProfile';
+import { CAPABILITY_FOLDERS, CAPABILITY_ROOT } from '../../utils/capabilityLibrary';
 
 interface AdminDashboardProps {
   activeSubsystem: SubsystemCode;
@@ -1791,6 +1792,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             </div>
           </div>
         </div>
+      )}
+
+      {activeSubsystem === '18_HO_SO_NANG_LUC' && (
+        <Suspense fallback={<div className="p-6 text-sm text-slate-500">Đang mở tệp hồ sơ năng lực…</div>}>
+          <LibraryPanel
+            onShowToast={handleToast}
+            root={CAPABILITY_ROOT}
+            rootFolders={CAPABILITY_FOLDERS}
+            moduleCode="18_HO_SO_NANG_LUC"
+            title="Tệp hồ sơ năng lực"
+            description="Bản scan chứng nhận ISO, hợp chuẩn hợp quy, văn bằng bản quyền, hồ sơ dự thầu. Tệp lưu chung kho Thư viện (Mục 22), thư mục Hồ sơ năng lực."
+          />
+        </Suspense>
       )}
 
       {/* 19: CONG VIEC VA PHE DUYET (APPROVAL WORKFLOW ENGINE) */}
