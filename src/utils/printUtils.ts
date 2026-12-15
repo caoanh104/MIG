@@ -6,22 +6,44 @@
 
 import { escapeHtmlStrict } from '../config/company';
 
-const QUOTED_TAG = /<(?:[^>"']|"[^"]*"|'[^']*')*>/g;
-const EVENT_HANDLER = /^on\w+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]*)/i;
+const EVENT_HANDLER = /on\w+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]*)/gi;
 
-/**
- * Bỏ thẻ script và thuộc tính sự kiện.
- * Dấu > trong thuộc tính có ngoặc không cắt thẻ, nên onerror phía sau vẫn bị gỡ.
- * Chữ trong nội dung (ví dụ "online = 2") giữ nguyên.
- */
+function stripEventHandlers(fragment: string): string {
+  return fragment.replace(EVENT_HANDLER, '');
+}
+
+/** Đọc một thẻ từ `<`. Dấu > trong chuỗi có ngoặc không kết thúc thẻ. */
+function readTag(html: string, start: number): { end: number; closed: boolean } {
+  let quote: '"' | "'" | null = null;
+  for (let i = start + 1; i < html.length; i += 1) {
+    const ch = html[i];
+    if (quote) {
+      if (ch === quote) quote = null;
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+      continue;
+    }
+    if (ch === '>') return { end: i + 1, closed: true };
+  }
+  return { end: html.length, closed: false };
+}
+
 function stripHandlersInTag(tag: string): string {
   let out = '';
   let quote: '"' | "'" | null = null;
+  let quoted = '';
   for (let i = 0; i < tag.length; i += 1) {
     const ch = tag[i];
     if (quote) {
-      out += ch;
-      if (ch === quote) quote = null;
+      if (ch === quote) {
+        out += (quoted.includes('<') ? stripEventHandlers(quoted) : quoted) + ch;
+        quoted = '';
+        quote = null;
+      } else {
+        quoted += ch;
+      }
       continue;
     }
     if (ch === '"' || ch === "'") {
@@ -31,7 +53,7 @@ function stripHandlersInTag(tag: string): string {
     }
     const prev = i === 0 ? '<' : tag[i - 1];
     if (/[\s/"'<]/.test(prev)) {
-      const match = EVENT_HANDLER.exec(tag.slice(i));
+      const match = /^on\w+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]*)/i.exec(tag.slice(i));
       if (match) {
         i += match[0].length - 1;
         continue;
@@ -39,12 +61,41 @@ function stripHandlersInTag(tag: string): string {
     }
     out += ch;
   }
+  if (quoted) out += quoted.includes('<') ? stripEventHandlers(quoted) : quoted;
   return out;
 }
 
+/**
+ * Bỏ script (kể cả không đóng), thuộc tính sự kiện, và thẻ chưa đóng.
+ * Dấu > trong thuộc tính có ngoặc không cắt thẻ. `srcdoc` có HTML bên trong cũng bị gỡ handler.
+ * Chữ ngoài thẻ, ví dụ "online = 2", giữ nguyên.
+ */
 export function sanitizePrintHtml(html: string): string {
-  const noScript = html.replace(/<\s*script\b(?:[^>"']|"[^"]*"|'[^']*')*>[\s\S]*?<\s*\/\s*script\s*>/gi, '');
-  return noScript.replace(QUOTED_TAG, stripHandlersInTag);
+  let out = '';
+  let i = 0;
+  while (i < html.length) {
+    const start = html.indexOf('<', i);
+    if (start < 0) {
+      out += html.slice(i);
+      break;
+    }
+    out += html.slice(i, start);
+    const { end, closed } = readTag(html, start);
+    const tag = html.slice(start, end);
+    if (!closed) {
+      out += escapeHtmlStrict(tag);
+      break;
+    }
+    if (/^<\s*script\b/i.test(tag)) {
+      const close = /<\s*\/\s*script\s*>/i.exec(html.slice(end));
+      if (!close) break;
+      i = end + close.index + close[0].length;
+      continue;
+    }
+    out += stripHandlersInTag(tag);
+    i = end;
+  }
+  return out;
 }
 
 export function printHtmlDocument(title: string, bodyHtml: string): void {

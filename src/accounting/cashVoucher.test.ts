@@ -311,6 +311,13 @@ assert.equal(titled.includes('onclick'), false);
 assert.match(titled, /online = 2/);
 assert.match(titled, /only = 1/);
 assert.equal(sanitizePrintHtml('<script type="a>b">alert(1)</script>x').includes('alert(1)'), false);
+const incomplete = sanitizePrintHtml('<img src=x onerror=alert(1)');
+assert.equal(/<img/i.test(incomplete), false);
+assert.match(incomplete, /&lt;img/);
+const nested = sanitizePrintHtml('<iframe srcdoc="<img onerror=alert(1)>"></iframe>');
+assert.equal(nested.includes('onerror'), false);
+assert.equal(sanitizePrintHtml('<script>alert(1)').includes('<script'), false);
+assert.equal(sanitizePrintHtml('online = 2<script>alert(1)'), 'online = 2');
 
 const detailBytes = await buildCashVoucherXlsx(receipt);
 const expenseBytes = await buildCashVoucherXlsx(expense);
