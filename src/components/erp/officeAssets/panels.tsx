@@ -59,7 +59,7 @@ import {
   type PurchaseItem,
   type StockResult,
 } from '../../../utils/officeAssets';
-import { saveSigningCapabilityToken } from '../../../lib/firebase';
+import { markAssetQrLiquidated } from '../../../lib/firebase';
 import { allocateOfficeCodes, commitDisposal, commitReceipt } from '../../../lib/officeAssetApi';
 import { printMovementA4, printStocktakeA4 } from './officePrint';
 import { compressPhoto } from './photo';
@@ -151,14 +151,7 @@ function EntityPick({ value, onChange, enabled }: { value: OfficeEntity; onChang
 }
 
 async function refreshAssetQr(asset: ERPAsset): Promise<boolean> {
-  const token = asset.verifyToken || '';
-  if (token.length < 16) return false;
-  return saveSigningCapabilityToken({
-    token,
-    docId: asset.id,
-    docType: 'asset',
-    payload: asset,
-  });
+  return markAssetQrLiquidated(asset.verifyToken || '');
 }
 
 async function run(action: () => Promise<void>, onShowToast: PanelProps['onShowToast'], ok: string): Promise<boolean> {

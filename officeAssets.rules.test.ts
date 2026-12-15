@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { initializeTestEnvironment, type RulesTestEnvironment } from '@firebase/rules-unit-testing';
-import { collection, deleteDoc, doc, getDoc, getDocs, query, setDoc, where } from 'firebase/firestore';
+import { collection, deleteDoc, doc, getDoc, getDocs, query, setDoc, updateDoc, where } from 'firebase/firestore';
 
 const NOW = '2026-12-15T00:00:00.000Z';
 
@@ -53,7 +53,7 @@ async function main() {
   const rules = readFileSync('firestore.rules', 'utf8');
   assert.ok(rules.includes('match /erp_asset_office/'));
   const delta = Buffer.byteLength(rules, 'utf8') - 204017;
-  assert.ok(delta > 0 && delta <= 7600, `firestore.rules grew ${delta} bytes`);
+  assert.ok(delta > 0 && delta <= 8600, `firestore.rules grew ${delta} bytes`);
 
   const testEnv: RulesTestEnvironment = await initializeTestEnvironment({
     projectId: 'demo-mig-rules',
@@ -287,6 +287,24 @@ async function main() {
   await expectDeny('hanh chinh MIG khong list MVN', getDocs(query(collection(hc, 'erp_asset_office'), where('entity', '==', 'MVN'))));
   await expectAllow('ban giam doc list moi phap nhan', getDocs(query(collection(board, 'erp_asset_office'))));
   await expectDeny('quan tri cung khong xoa', deleteDoc(doc(admin, 'erp_asset_office', 'oar-pic')));
+
+  const qrId = 'qr-token-office-01';
+  const qrPayload = { id: 'ast-office', assetCode: 'MIG-VP-1', entity: 'MIG', name: 'Ghe', status: 'IN_USE' };
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), 'erp_signing_tokens', qrId), {
+      id: qrId, token: qrId, docId: 'ast-office', docType: 'asset', status: 'ACTIVE',
+      payload: qrPayload, updatedAt: NOW,
+    });
+  });
+  await expectDeny('nhan vien khong sua tem QR', updateDoc(doc(staff, 'erp_signing_tokens', qrId), {
+    payload: { ...qrPayload, status: 'LIQUIDATED' }, updatedAt: '2026-12-15T02:00:00.000Z',
+  }));
+  await expectDeny('hanh chinh khong doi ma tem', updateDoc(doc(hc, 'erp_signing_tokens', qrId), {
+    docId: 'ast-khac', payload: { ...qrPayload, status: 'LIQUIDATED' }, updatedAt: '2026-12-15T02:00:00.000Z',
+  }));
+  await expectAllow('hanh chinh danh dau tem da thanh ly', updateDoc(doc(hc, 'erp_signing_tokens', qrId), {
+    payload: { ...qrPayload, status: 'LIQUIDATED' }, updatedAt: '2026-12-15T02:00:00.000Z',
+  }));
 
   await testEnv.cleanup();
   console.log(`officeAssets.rules.test.ts: passed (rules +${delta} bytes)`);

@@ -444,6 +444,27 @@ export async function saveSigningCapabilityToken<T extends { id: string }>(param
   }
 }
 
+/** Chỉ cập nhật tem QR đã có. Không tạo mã mới và không đổi bí mật. */
+export async function markAssetQrLiquidated(token: string): Promise<boolean> {
+  const id = sanitizeDocId(token);
+  if (!auth.currentUser || id.length < 16) return false;
+  const ref = doc(db, 'erp_signing_tokens', id);
+  try {
+    const snap = await getDoc(ref);
+    if (!snap.exists()) return false;
+    const data = snap.data();
+    if (data.docType !== 'asset' || data.status !== 'ACTIVE' || !data.payload || typeof data.payload !== 'object') return false;
+    await updateDoc(ref, {
+      payload: { ...(data.payload as Record<string, unknown>), status: 'LIQUIDATED' },
+      updatedAt: new Date().toISOString(),
+    });
+    return true;
+  } catch (err) {
+    console.warn('Could not refresh asset QR:', err);
+    return false;
+  }
+}
+
 export async function saveSigningSecretOnly(docId: string, docType: string, token: string): Promise<void> {
   const cleanDocId = sanitizeDocId(docId);
   const cleanToken = sanitizeDocId(token);

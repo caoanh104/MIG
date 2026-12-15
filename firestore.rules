@@ -1013,7 +1013,22 @@ service cloud.firestore {
         isValidBoundedString('docId', 128) &&
         isValidBoundedString('docType', 64) &&
         isValidBoundedString('status', 32);
-      allow update, delete: if subsystemCanonicalAdmin();
+      allow update: if subsystemCanonicalAdmin()
+        || (signingActiveStaff()
+          && officeDesk(subsystemActor(), incoming().payload.get('entity', subsystemActor().get('entity', 'MIG')))
+          && existing().get('docType', '') == 'asset'
+          && existing().status == 'ACTIVE'
+          && incoming().docType == existing().docType
+          && incoming().docId == existing().docId
+          && incoming().token == existing().token
+          && incoming().id == existing().id
+          && incoming().status == 'ACTIVE'
+          && incoming().diff(existing()).affectedKeys().hasOnly(['payload', 'updatedAt'])
+          && incoming().payload.id == existing().payload.id
+          && incoming().payload.get('assetCode', '') == existing().payload.get('assetCode', '')
+          && incoming().payload.get('entity', '') == existing().payload.get('entity', '')
+          && incoming().payload.status == 'LIQUIDATED');
+      allow delete: if subsystemCanonicalAdmin();
     }
 
     // Control-plane privilege: Firebase Auth is shared by multiple applications.
