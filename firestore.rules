@@ -2230,14 +2230,20 @@ service cloud.firestore {
 
 
 
-      function financeLedgerCreateAllowed(data) {
+      function chartCatalogueGate(data, id, cashier) {
+        let chart = data.get('kind', '') == 'CHART_CATALOGUE';
+        let canonical = id == 'chart-catalogue-' + data.get('entity', '');
+        return chart ? cashier && canonical : !id.matches('chart-catalogue-.*');
+      }
+
+      function financeLedgerCreateAllowed(data, id) {
         let admin = subsystemCanonicalAdmin();
         let actor = admin ? {} : subsystemActor();
         let scoped = admin || (subsystemActiveStaff(actor) && profileSees(actor, data));
         let writer = admin ||
           actor.get('departmentCode', '') in ['PHONG_TAI_CHINH_KE_TOAN', 'BAN_TONG_GIAM_DOC'];
         let cashier = admin || cashProfile(actor);
-        return scoped && writer &&
+        return chartCatalogueGate(data, id, cashier) && scoped && writer &&
           (!('status' in data) || data.status == 'PENDING' ||
             (data.status in ['APPROVED', 'PAID'] && cashier) ||
             (data.status == 'REJECTED' && cashier && rejectReasonOk()));
@@ -2245,29 +2251,30 @@ service cloud.firestore {
 
 
 
-      function financeLedgerUpdateAllowed(data) {
+      function financeLedgerUpdateAllowed(data, id) {
         let admin = subsystemCanonicalAdmin();
         let actor = admin ? {} : subsystemActor();
         let scoped = admin || (subsystemActiveStaff(actor) && profileSees(actor, data));
         let amountLocked = incoming().get('amount', 0) == existing().get('amount', 0);
         let statusLocked = incoming().get('status', '') == existing().get('status', '');
+        let cashier = admin || cashProfile(actor);
         // Re-use the admin result; calling entityUnchanged() here would
         // repeat authorization lookups and exceed the legacy email-path budget.
-        return scoped && (admin ||
+        return chartCatalogueGate(incoming(), id, cashier) && chartCatalogueGate(data, id, cashier) &&
+          scoped && (admin ||
           incoming().get('entity', 'MIG') == existing().get('entity', 'MIG')) && (
           (actor.get('departmentCode', '') == 'PHONG_TAI_CHINH_KE_TOAN' &&
             amountLocked && statusLocked) ||
-          ((admin || cashProfile(actor)) &&
-            (admin || amountLocked) && rejectReasonOk())
+          (cashier && (admin || amountLocked) && rejectReasonOk())
         );
       }
 
       allow get: if resource == null ? subsystemCanRead('15_TAI_CHINH') : subsystemCanReadDoc(resource.data, '15_TAI_CHINH');
       allow list: if subsystemCanReadDoc(resource.data, '15_TAI_CHINH');
-      allow create: if financeLedgerCreateAllowed(incoming()) && hasValidId(docId) &&
+      allow create: if financeLedgerCreateAllowed(incoming(), docId) && hasValidId(docId) &&
         isValidBoundedString('entryCode', 64) &&
         isValidNonNegNumber('amount');
-      allow update: if financeLedgerUpdateAllowed(existing()) && hasValidId(docId) && idUnchanged() &&
+      allow update: if financeLedgerUpdateAllowed(existing(), docId) && hasValidId(docId) && idUnchanged() &&
         isValidNonNegNumber('amount');
       allow delete: if subsystemCanonicalAdmin();
     }

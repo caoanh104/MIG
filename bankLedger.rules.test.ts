@@ -1,6 +1,7 @@
 /**
  * Định khoản và danh mục tiền gửi ghi trên erp_finance_entries.
- * Không thêm collection và không sửa firestore.rules: kế toán đã được ghi collection này.
+ * Hệ thống tài khoản (CHART_CATALOGUE) chỉ Kế toán trưởng, Ban Giám đốc hoặc admin,
+ * và id phải là chart-catalogue-{entity}. Phiếu thường vẫn do kế toán viên ghi.
  * erp_settings chỉ dành cho Ban TGĐ và đúng hình dạng bán hàng / kiểm soát tài liệu.
  */
 import assert from 'node:assert/strict';
@@ -238,6 +239,94 @@ async function main() {
     );
     await expectDeny('kinh doanh khong doc so ke toan', getDoc(doc(sales, 'erp_finance_entries', posting.id)));
     await expectAllow('ke toan doc duoc chung tu vua ghi', getDoc(doc(clerk, 'erp_finance_entries', 'bank-catalogue-MIG')));
+
+    const chiefDb = env.authenticatedContext('kt-chief', { email: 'kt.chief@mig.com.vn', email_verified: true }).firestore();
+    const boardDb = env.authenticatedContext('bgd-fin', { email: 'bgd.fin@mig.com.vn', email_verified: true }).firestore();
+    const adminDb = env.authenticatedContext('boss-fin', {
+      email: 'boss.fin@mig.com.vn',
+      email_verified: true,
+      admin: true,
+      role: 'SUPREME_ADMIN'
+    }).firestore();
+    await env.withSecurityRulesDisabled(async (setup) => {
+      const root = setup.firestore();
+      await setDoc(
+        doc(root, 'erp_users', 'kt-chief'),
+        staff('kt-chief', 'kt.chief@mig.com.vn', 'PHONG_TAI_CHINH_KE_TOAN', 'MIG', { financeDuty: 'KE_TOAN_TRUONG' })
+      );
+      await setDoc(
+        doc(root, 'erp_users', 'bgd-fin'),
+        staff('bgd-fin', 'bgd.fin@mig.com.vn', 'BAN_TONG_GIAM_DOC', 'ALL', { role: 'DEPT_HEAD', roleCode: 'DEPT_HEAD' })
+      );
+      await setDoc(
+        doc(root, 'erp_users', 'boss-fin'),
+        staff('boss-fin', 'boss.fin@mig.com.vn', 'BAN_TONG_GIAM_DOC', 'ALL', { role: 'SUPREME_ADMIN', roleCode: 'SUPREME_ADMIN' })
+      );
+    });
+
+    const chartMig = {
+      id: 'chart-catalogue-MIG',
+      code: 'CHART-CAT-MIG',
+      entryCode: 'CHART-CAT-MIG',
+      amount: 0,
+      status: 'PENDING',
+      entity: 'MIG',
+      kind: 'CHART_CATALOGUE',
+      voucherKind: 'CHART_CATALOGUE',
+      note: 'He thong tai khoan',
+      chartAccounts: []
+    };
+    await expectDeny('ke toan vien khong tao he thong tai khoan', setDoc(doc(clerk, 'erp_finance_entries', chartMig.id), chartMig));
+    await expectDeny(
+      'ke toan vien khong tao he thong tai khoan bang id khac',
+      setDoc(doc(clerk, 'erp_finance_entries', 'chart-catalogue-MIG-alt'), { ...chartMig, id: 'chart-catalogue-MIG-alt' })
+    );
+    await expectAllow('ke toan truong tao he thong tai khoan', setDoc(doc(chiefDb, 'erp_finance_entries', chartMig.id), chartMig));
+    await expectDeny(
+      'ke toan vien khong sua he thong tai khoan',
+      updateDoc(doc(clerk, 'erp_finance_entries', chartMig.id), { note: 'vien sua' })
+    );
+    await expectAllow(
+      'ke toan truong sua he thong tai khoan',
+      updateDoc(doc(chiefDb, 'erp_finance_entries', chartMig.id), { note: 'truong sua', chartAccounts: [{ code: '11211' }] })
+    );
+    await expectDeny(
+      'ke toan truong khong ghi id lech entity',
+      setDoc(doc(chiefDb, 'erp_finance_entries', 'chart-catalogue-MVN'), { ...chartMig, id: 'chart-catalogue-MVN', entity: 'MIG' })
+    );
+    await expectDeny(
+      'ke toan truong khong ghi id phu',
+      setDoc(doc(chiefDb, 'erp_finance_entries', 'chart-catalogue-MIG-2'), { ...chartMig, id: 'chart-catalogue-MIG-2' })
+    );
+    await expectAllow(
+      'ban giam doc tao he thong tai khoan',
+      setDoc(doc(boardDb, 'erp_finance_entries', 'chart-catalogue-MVN'), {
+        ...chartMig,
+        id: 'chart-catalogue-MVN',
+        code: 'CHART-CAT-MVN',
+        entryCode: 'CHART-CAT-MVN',
+        entity: 'MVN'
+      })
+    );
+    await expectAllow(
+      'admin tao he thong tai khoan',
+      setDoc(doc(adminDb, 'erp_finance_entries', 'chart-catalogue-MSG'), {
+        ...chartMig,
+        id: 'chart-catalogue-MSG',
+        code: 'CHART-CAT-MSG',
+        entryCode: 'CHART-CAT-MSG',
+        entity: 'MSG'
+      })
+    );
+    await expectAllow(
+      'ke toan vien van ghi phieu thu chi cho duyet',
+      setDoc(doc(clerk, 'erp_finance_entries', 'fin-clerk-pending'), {
+        ...posting,
+        id: 'fin-clerk-pending',
+        code: 'PC-CLERK',
+        entryCode: 'PC-CLERK'
+      })
+    );
     console.log('bankLedger.rules.test.ts ok');
   } finally {
     await env.cleanup();
