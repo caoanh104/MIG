@@ -1979,6 +1979,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       ) : (
                         <div className="font-bold text-slate-900 mt-1">{ap.title}</div>
                       )}
+                      {ap.brief && ap.sourceType === 'erp_asset_office' && (
+                        <p className="mt-1 text-[11px] text-slate-600 whitespace-pre-wrap">{ap.brief}</p>
+                      )}
                       <ApprovalSalesBody item={ap} />
                       <div className="text-[11px] text-slate-500 mt-0.5">
                         Người trình: <strong>{ap.requester}</strong> • Ngày: {ap.createdAt}

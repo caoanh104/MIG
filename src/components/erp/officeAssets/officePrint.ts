@@ -1,6 +1,6 @@
 import { escapeHtmlStrict, getCompanyProfile } from '../../../config/company';
 import { printHtmlDocument } from '../../../utils/printUtils';
-import { printAssetHandoverA4 } from '../../../utils/wordExportUtils';
+import { exportAssetHandoverToWord, printAssetHandoverA4 } from '../../../utils/wordExportUtils';
 import type { AssetAssignmentRecord, ERPAsset } from '../../../types/erp';
 import { movementLabel, stockResultLabel, stockSummary, type OfficeDoc } from '../../../utils/officeAssets';
 
@@ -91,6 +91,21 @@ export function printMovementA4(asset: ERPAsset, record?: AssetAssignmentRecord)
     return;
   }
   printAssetHandoverA4(asset, chosen);
+}
+
+export function downloadMovementWord(asset: ERPAsset, record?: AssetAssignmentRecord): void {
+  const chosen = record || asset.assignmentHistory?.[0];
+  if (chosen?.movementKind === 'THU_HOI' || chosen?.movementKind === 'DIEU_CHUYEN') {
+    const html = `<!DOCTYPE html><html><head><meta charset="utf-8"></head><body>${buildMovementHtml(asset, chosen)}</body></html>`;
+    const url = URL.createObjectURL(new Blob([html], { type: 'application/msword' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `Bien_ban_${chosen.movementKind}_${asset.assetCode}.doc`;
+    link.click();
+    URL.revokeObjectURL(url);
+    return;
+  }
+  exportAssetHandoverToWord(asset, chosen);
 }
 
 export function printStocktakeA4(doc: OfficeDoc): void {

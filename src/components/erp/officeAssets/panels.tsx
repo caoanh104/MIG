@@ -30,7 +30,9 @@ import {
   formatViDate,
   isOfficeAsset,
   isOfficeGroup,
+  mergeStockLines,
   movementBlocked,
+  movementFrom,
   movementIssue,
   movementLabel,
   nextOfficeCode,
@@ -53,6 +55,7 @@ import {
   type PurchaseItem,
   type StockResult,
 } from '../../../utils/officeAssets';
+import { allocateOfficeCodes, commitReceipt } from '../../../lib/officeAssetApi';
 import { printMovementA4, printStocktakeA4 } from './officePrint';
 import { compressPhoto } from './photo';
 
@@ -245,7 +248,7 @@ function Catalog(props: PanelProps) {
   const save = async (event: React.FormEvent) => {
     event.preventDefault();
     const draft = buildOfficeAsset({
-      id: editing?.id || `ast-${code.trim()}`,
+      id: editing?.id || `ast-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
       assetCode: code,
       name,
       group: category,
@@ -267,6 +270,10 @@ function Catalog(props: PanelProps) {
       serialNumber,
       nowIso: new Date().toISOString(),
     });
+    if (editing?.status === 'LIQUIDATED' && status !== 'LIQUIDATED') {
+      props.onShowToast('Tài sản đã thanh lý. Không đổi tình trạng tại danh mục.', 'error');
+      return;
+    }
     const issue = officeAssetIssue(draft);
     if (issue) { props.onShowToast(issue, 'error'); return; }
     if (duplicateCode(draft.assetCode, props.assets, draft.id)) {
@@ -345,9 +352,10 @@ function Catalog(props: PanelProps) {
           </Field>
           <Field label="Chức danh"><input className={input} value={holderPosition} onChange={(event) => setHolderPosition(event.target.value)} /></Field>
           <Field label="Tình trạng">
-            <select className={input} value={status} onChange={(event) => setStatus(event.target.value as ERPAsset['status'])}>
-              {(['AVAILABLE', 'IN_USE', 'MAINTENANCE', 'BROKEN'] as const).map((item) => <option key={item} value={item}>{assetStatusLabel(item)}</option>)}
-              {status === 'LIQUIDATED' && <option value="LIQUIDATED">Đã thanh lý</option>}
+            <select className={input} value={status} disabled={editing?.status === 'LIQUIDATED'} onChange={(event) => setStatus(event.target.value as ERPAsset['status'])}>
+              {editing?.status === 'LIQUIDATED'
+                ? <option value="LIQUIDATED">Đã thanh lý</option>
+                : (['AVAILABLE', 'IN_USE', 'MAINTENANCE', 'BROKEN'] as const).map((item) => <option key={item} value={item}>{assetStatusLabel(item)}</option>)}
             </select>
           </Field>
           <Field label="Mô tả tình trạng"><input className={input} value={conditionNote} onChange={(event) => setConditionNote(event.target.value)} /></Field>
@@ -415,6 +423,8 @@ function Purchase(props: PanelProps) {
   const [departmentCode, setDepartmentCode] = useState(props.departmentCode || 'PHONG_HANH_CHINH_NHAN_SU');
   const [entity, setEntity] = useState<OfficeEntity>(props.entityForNew);
   const [items, setItems] = useState<PurchaseItem[]>([{ id: nid('it'), name: '', group: 'Đồ dùng văn phòng', qty: 1, estimate: 0 }]);
+  const [docId, setDocId] = useState('');
+  const [createdAt, setCreatedAt] = useState('');
   const [receiveId, setReceiveId] = useState('');
   const [take, setTake] = useState<Record<string, number>>({});
   const [location, setLocation] = useState('Kho hành chính');
@@ -422,8 +432,30 @@ function Purchase(props: PanelProps) {
   const [supplier, setSupplier] = useState('');
   const [warrantyUntil, setWarrantyUntil] = useState(addCycle(todayIso(), 12, 'MONTH'));
 
+  const blank = () => {
+    setDocId(nid('oap'));
+    setCreatedAt(new Date().toISOString());
+    setTitle('');
+    setReason('');
+    setDepartmentCode(props.departmentCode || 'PHONG_HANH_CHINH_NHAN_SU');
+    setEntity(props.entityForNew);
+    setItems([{ id: nid('it'), name: '', group: 'Đồ dùng văn phòng', qty: 1, estimate: 0 }]);
+    setOpen(true);
+  };
+
+  const openDoc = (doc: OfficeDoc) => {
+    setDocId(doc.id);
+    setCreatedAt(doc.createdAt);
+    setTitle(doc.title);
+    setReason(doc.reason || '');
+    setDepartmentCode(doc.departmentCode);
+    setEntity(doc.entity);
+    setItems(doc.items?.length ? doc.items : [{ id: nid('it'), name: '', group: 'Đồ dùng văn phòng', qty: 1, estimate: 0 }]);
+    setOpen(true);
+  };
+
   const draft = (): OfficeDoc => ({
-    id: nid('oap'),
+    id: docId,
     kind: 'PURCHASE',
     entity,
     ownerUid: props.uid,
@@ -435,72 +467,94 @@ function Purchase(props: PanelProps) {
     reason,
     items,
     estimate: purchaseTotal(items),
-    createdAt: new Date().toISOString(),
+    createdAt: createdAt || new Date().toISOString(),
     updatedAt: new Date().toISOString(),
   });
 
   const persist = async (doc: OfficeDoc, message: string, approval: boolean) => {
     const issue = purchaseIssue(doc);
     if (issue) { props.onShowToast(issue, 'error'); return; }
-    if (!props.uid) { props.onShowToast('Cần đăng nhập lại.', 'error'); return; }
+    if (!props.uid || !doc.id) { props.onShowToast('Cần đăng nhập lại.', 'error'); return; }
     setBusy(true);
-    let next = doc;
-    if (approval) {
-      try {
-        const approvalId = await props.submitApproval({ ...doc, status: 'SUBMITTED' });
-        next = { ...doc, status: 'SUBMITTED', approvalId };
-      } catch (error) {
-        setBusy(false);
-        props.onShowToast(officeSaveError(error), 'error');
+    const stored = docs.find((item) => item.id === doc.id);
+    try {
+      if (stored?.status === 'SUBMITTED') {
+        await props.saveDoc({ ...stored, status: 'DRAFT', approvalId: '' });
+      }
+      await props.saveDoc({ ...doc, status: 'DRAFT', approvalId: '' });
+      if (!approval) {
+        props.onShowToast(message, 'success');
+        props.audit('LUU_DE_XUAT_MUA', doc.id, doc.title, doc.reason || '', doc.entity);
+        setOpen(false);
         return;
       }
-    }
-    const ok = await run(() => props.saveDoc(next), props.onShowToast, message);
-    setBusy(false);
-    if (ok) {
-      props.audit(approval ? 'TRINH_MUA_SAM' : 'LUU_DE_XUAT_MUA', next.id, next.title, next.reason || '', next.entity);
+      const approvalId = await props.submitApproval({ ...doc, status: 'SUBMITTED' });
+      await props.saveDoc({ ...doc, status: 'SUBMITTED', approvalId });
+      props.onShowToast(message, 'success');
+      props.audit('TRINH_MUA_SAM', doc.id, doc.title, doc.reason || '', doc.entity);
       setOpen(false);
+    } catch (error) {
+      props.onShowToast(officeSaveError(error), 'error');
+    } finally {
+      setBusy(false);
     }
   };
 
   const receive = async (doc: OfficeDoc) => {
-    const chosen = (doc.items || []).map((item) => ({ itemId: item.id, qty: take[item.id] ?? item.qty })).filter((line) => line.qty > 0);
-    const expanded = expandReceipt(doc.items || [], chosen);
-    if (!expanded.ok) { props.onShowToast(expanded.message, 'error'); return; }
-    setBusy(true);
-    const codes = props.assets.map((asset) => asset.assetCode);
-    try {
-      for (const row of expanded.rows) {
-        const assetCode = nextOfficeCode(doc.entity, codes);
-        codes.push(assetCode);
-        const asset = buildOfficeAsset({
-          id: `ast-${assetCode}`,
-          assetCode,
-          name: row.name,
-          group: row.group,
-          entity: doc.entity,
-          value: row.unitCost,
-          purchaseDate: todayIso(),
-          supplier,
-          warrantyUntil,
-          location,
-          room,
-          department: doc.departmentName,
-          holderName: 'Kho hành chính',
-          holderPosition: '',
-          conditionNote: 'Mới nhận',
-          status: 'AVAILABLE',
-          shared: row.group === 'Phương tiện',
-          purchaseRequestId: doc.id,
-          quantityNote: row.quantityNote,
-          nowIso: new Date().toISOString(),
-        });
-        await props.saveAsset(asset);
+    const fresh = (doc.items || []).map((item) => ({ ...item, received: undefined }));
+    const full = expandReceipt(doc.id, fresh, fresh.map((item) => ({ itemId: item.id, qty: item.qty })));
+    if (!full.ok) { props.onShowToast(full.message, 'error'); return; }
+    const present = new Set(props.assets.filter((asset) => asset.purchaseRequestId === doc.id).map((asset) => asset.id));
+    const missing = full.rows.filter((row) => !present.has(row.assetId));
+    const selected = [];
+    for (const item of fresh) {
+      let left = take[item.id] ?? missing.filter((row) => row.itemId === item.id).reduce((sum, row) => sum + row.units, 0);
+      for (const row of missing.filter((row) => row.itemId === item.id)) {
+        if (left <= 0) break;
+        if (row.units > left) { props.onShowToast('Lô lớn phải nhận trọn số lượng của dòng.', 'error'); return; }
+        selected.push(row);
+        left -= row.units;
       }
-      await props.saveDoc({ ...doc, status: 'RECEIVED', supplier, result: `Đã tạo ${expanded.rows.length} thẻ.` });
-      props.audit('NHAN_HANG_TAI_SAN', doc.id, doc.title, `${expanded.rows.length} thẻ`, doc.entity);
-      props.onShowToast(`Đã tạo ${expanded.rows.length} thẻ từ đề xuất.`, 'success');
-      setReceiveId('');
+    }
+    if (!selected.length) { props.onShowToast('Không còn số lượng để nhận.', 'error'); return; }
+    setBusy(true);
+    try {
+      const codes = await allocateOfficeCodes(doc.entity, selected.length);
+      const now = new Date().toISOString();
+      const cards = selected.map((row, index) => buildOfficeAsset({
+        id: row.assetId,
+        assetCode: codes[index],
+        name: row.name,
+        group: row.group,
+        entity: doc.entity,
+        value: row.unitCost,
+        purchaseDate: todayIso(),
+        supplier,
+        warrantyUntil,
+        location,
+        room,
+        department: doc.departmentName,
+        holderName: 'Kho hành chính',
+        holderPosition: '',
+        conditionNote: 'Mới nhận',
+        status: 'AVAILABLE',
+        shared: row.group === 'Phương tiện',
+        purchaseRequestId: doc.id,
+        quantityNote: row.quantityNote,
+        nowIso: now,
+      }));
+      const have = new Set([...present, ...selected.map((row) => row.assetId)]);
+      const done = full.rows.every((row) => have.has(row.assetId));
+      const got = full.rows.filter((row) => have.has(row.assetId)).reduce((sum, row) => sum + row.units, 0);
+      await commitReceipt({
+        ...doc,
+        supplier,
+        status: done ? 'RECEIVED' : 'PURCHASED',
+        result: done ? `Đã nhận đủ ${got} chiếc.` : `Đã nhận ${got} chiếc. Phần còn lại vẫn nhận được.`,
+      }, cards);
+      props.audit('NHAN_HANG_TAI_SAN', doc.id, doc.title, done ? 'Đủ' : 'Một phần', doc.entity);
+      props.onShowToast(done ? 'Đã nhận đủ và tạo thẻ.' : 'Đã nhận một phần. Đề xuất vẫn mở để nhận tiếp.', 'success');
+      if (done) setReceiveId('');
     } catch (error) {
       props.onShowToast(officeSaveError(error), 'error');
     } finally {
@@ -512,7 +566,7 @@ function Purchase(props: PanelProps) {
     <Shell
       title="Đề xuất mua sắm"
       hint="Ghi dòng hàng, số lượng, dự toán, lý do và phòng đề xuất. Trình qua Mục 19. Sau khi duyệt, hành chính xác nhận đã mua rồi nhận hàng để sinh thẻ."
-      action={<button type="button" className={primary} onClick={() => setOpen(true)}>Đề xuất mới</button>}
+      action={<button type="button" className={primary} onClick={blank}>Đề xuất mới</button>}
     >
       {open && (
         <form className="space-y-3 rounded-xl bg-slate-50 p-4" onSubmit={(event) => { event.preventDefault(); void persist(draft(), 'Đã lưu nháp.', false); }}>
@@ -551,8 +605,8 @@ function Purchase(props: PanelProps) {
         const own = doc.ownerUid === props.uid;
         return (
           <div className="flex flex-wrap gap-1">
-            {own && doc.status === 'SUBMITTED' && approval?.status === 'Từ chối' && (
-              <button type="button" className={ghost} disabled={busy} onClick={() => void persist({ ...doc, status: 'DRAFT', approvalId: '' }, 'Đã mở lại bản nháp.', false)}>Sửa lại</button>
+            {own && (doc.status === 'DRAFT' || approval?.status === 'Từ chối' || doc.approvalState === 'REJECTED') && (
+              <button type="button" className={ghost} disabled={busy} onClick={() => openDoc(doc)}>Sửa</button>
             )}
             {props.manager && canMarkPurchased(doc, approval?.status) && (
               <button type="button" className={primary} disabled={busy} onClick={() => void run(() => props.saveDoc({ ...doc, status: 'PURCHASED' }), props.onShowToast, 'Đã chuyển sang đã mua.').then((ok) => { if (ok) props.audit('DA_MUA', doc.id, doc.title, 'Đã mua', doc.entity); })}>Đã mua</button>
@@ -573,7 +627,7 @@ function Purchase(props: PanelProps) {
               <label key={item.id} className="flex items-center gap-2 text-xs">
                 <span className="w-48">{item.name}</span>
                 <input className={`${input} w-24`} type="number" min={0} max={item.qty} value={take[item.id] ?? item.qty} onChange={(event) => setTake({ ...take, [item.id]: Math.floor(Number(event.target.value)) })} />
-                <span>/ {item.qty}</span>
+                <span>/ còn {Math.max(0, item.qty - (item.received || 0))}</span>
               </label>
             ))}
             <div className="grid grid-cols-1 gap-2 md:grid-cols-4">
@@ -639,12 +693,13 @@ function Movement(props: PanelProps) {
     const blocked = movementBlocked(asset);
     if (blocked) { props.onShowToast(blocked, 'error'); return; }
     const toPerson = kind === 'THU_HOI' ? 'Kho hành chính' : (person?.fullName || '');
+    const giver = movementFrom(asset, kind, props.actorName);
     const record = buildMovementRecord({
       id: nid('mv'),
       kind,
       date: new Date().toLocaleDateString('vi-VN'),
-      fromPerson: props.actorName,
-      fromDepartment: asset.holderDept || asset.department,
+      fromPerson: giver.fromPerson,
+      fromDepartment: giver.fromDepartment,
       toPerson,
       toPosition: kind === 'THU_HOI' ? '' : (person?.title || ''),
       toDepartment: kind === 'THU_HOI' ? 'Phòng hành chính nhân sự' : toDepartment,
@@ -659,7 +714,13 @@ function Movement(props: PanelProps) {
     setBusy(true);
     try {
       await props.saveAsset(next);
-      await props.fileMovementApproval(next, record.id, `${movementLabel(kind)} ${next.assetCode} cho ${record.toPerson}`);
+      try {
+        await props.fileMovementApproval(next, record.id, `${movementLabel(kind)} ${next.assetCode} cho ${record.toPerson}`);
+      } catch {
+        props.onShowToast('Đã ghi biên bản và đổi người giữ. Tờ trình chưa gửi được — không bấm lưu lại.', 'info');
+        printMovementA4(next, record);
+        return;
+      }
       props.audit(kind, next.id, next.assetCode, record.purpose, next.entity);
       props.onShowToast(`Đã ghi ${movementLabel(kind).toLowerCase()} và trình biên bản.`, 'success');
       printMovementA4(next, record);
@@ -772,9 +833,10 @@ function Usage(props: PanelProps) {
       <form onSubmit={save} className="grid grid-cols-1 gap-3 md:grid-cols-2">
         <Field label="Tài sản">
           <select className={input} value={assetId} onChange={(event) => setAssetId(event.target.value)}>
-            {shared.map((item) => <option key={item.id} value={item.id}>{item.assetCode} — {item.name}</option>)}
+            {shared.map((item) => <option key={item.id} value={item.id}>{item.assetCode} — {item.name} — đang giữ: {item.holderName || 'chưa giao'}</option>)}
           </select>
         </Field>
+        {asset && <p className="text-xs text-slate-600">Đang giữ: <strong>{asset.holderName || 'chưa giao'}</strong>{asset.holderDept ? ` · ${asset.holderDept}` : ''}</p>}
         <Field label="Ghi chú"><input className={input} value={note} onChange={(event) => setNote(event.target.value)} /></Field>
         <Field label="Bắt đầu"><input className={input} type="datetime-local" value={startAt} onChange={(event) => setStartAt(event.target.value)} /></Field>
         <Field label="Kết thúc (nếu đã trả)"><input className={input} type="datetime-local" value={endAt} onChange={(event) => setEndAt(event.target.value)} /></Field>
@@ -1019,6 +1081,7 @@ function RepairRow({ ticket, props, busy, setBusy, asset }: { ticket: OfficeDoc;
 function Stocktake(props: PanelProps) {
   const sessions = recent(props.docs.filter((doc) => doc.kind === 'STOCKTAKE'));
   const [title, setTitle] = useState(`Kiểm kê ${todayIso()}`);
+  const [includeTechnical, setIncludeTechnical] = useState(false);
   const [departmentName, setDepartmentName] = useState('');
   const [entity, setEntity] = useState<OfficeEntity>(props.entityForNew);
   const [openId, setOpenId] = useState('');
@@ -1039,7 +1102,8 @@ function Stocktake(props: PanelProps) {
 
   const create = async () => {
     if (!props.manager) return;
-    const lines = seedStockLines(props.assets, entity, departmentName);
+    const seeded = seedStockLines(props.assets, entity, departmentName, includeTechnical);
+    const lines = seeded.lines;
     const doc: OfficeDoc = {
       id: nid('oas'),
       kind: 'STOCKTAKE',
@@ -1050,12 +1114,16 @@ function Stocktake(props: PanelProps) {
       departmentName: departmentName || 'Toàn pháp nhân',
       title: title.trim() || 'Kiểm kê',
       status: 'OPEN',
+      rev: 1,
       lines,
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     };
     setBusy(true);
-    const ok = await run(() => props.saveDoc(doc), props.onShowToast, `Đã mở phiên với ${lines.length} tài sản.`);
+    const note = seeded.omitted > 0
+      ? `Đã mở phiên ${lines.length} tài sản. Còn ${seeded.omitted} tài sản ngoài 400 dòng, không bị ghi thiếu khi chốt.`
+      : `Đã mở phiên với ${lines.length} tài sản${includeTechnical ? '' : ' văn phòng'}.`;
+    const ok = await run(() => props.saveDoc(doc), props.onShowToast, note);
     setBusy(false);
     if (ok) {
       props.audit('MO_KIEM_KE', doc.id, doc.title, doc.departmentName, doc.entity);
@@ -1064,11 +1132,16 @@ function Stocktake(props: PanelProps) {
   };
 
   const updateLines = async (doc: OfficeDoc, lines: OfficeDoc['lines'], message: string) => {
+    if (doc.status === 'CLOSED') return false;
+    const latest = sessions.find((item) => item.id === doc.id) || doc;
+    const merged = latest.updatedAt !== doc.updatedAt
+      ? mergeStockLines(doc.lines || [], lines || [], latest.lines || [])
+      : lines;
     dirty.current = true;
-    setLocalLines(lines);
+    setLocalLines(merged);
     setBusy(true);
     try {
-      await props.saveDoc({ ...doc, lines });
+      await props.saveDoc({ ...latest, ...doc, lines: merged, rev: (latest.rev || 0) + 1, status: doc.status });
       if (message) props.onShowToast(message, 'success');
       return true;
     } catch (error) {
@@ -1085,7 +1158,7 @@ function Stocktake(props: PanelProps) {
   }
 
   return (
-    <Shell title="Kiểm kê định kỳ" hint="Chọn pháp nhân và phòng, tick danh sách hoặc quét / dán mã QR. Chốt phiên thì mục chưa tick thành thiếu. In biên bản A4 hoặc tải Excel.">
+    <Shell title="Kiểm kê định kỳ" hint="Mặc định chỉ tài sản văn phòng, để máy đo, SMT và khuôn không bị ghi thiếu khi chốt. Tick thêm nếu muốn kiểm cả thiết bị kỹ thuật. Chốt phiên thì mục chưa tick trong phiên thành thiếu.">
       <div className="grid grid-cols-1 gap-2 md:grid-cols-4">
         <EntityPick value={entity} enabled={props.canPickEntity} onChange={setEntity} />
         <Field label="Phòng">
@@ -1095,6 +1168,10 @@ function Stocktake(props: PanelProps) {
           </select>
         </Field>
         <Field label="Tên phiên"><input className={input} value={title} onChange={(event) => setTitle(event.target.value)} /></Field>
+        <label className="flex items-end gap-2 text-xs font-semibold text-slate-700">
+          <input type="checkbox" checked={includeTechnical} onChange={(event) => setIncludeTechnical(event.target.checked)} />
+          Gồm thiết bị kỹ thuật
+        </label>
         <div className="flex items-end"><button type="button" className={primary} disabled={busy} onClick={() => void create()}>Mở phiên</button></div>
       </div>
       <ul className="space-y-1 text-xs">
@@ -1111,7 +1188,7 @@ function Stocktake(props: PanelProps) {
       {current && (
         <div className="space-y-3">
           <div className="flex flex-wrap gap-2">
-            <input className={`${input} max-w-md`} placeholder="Quét hoặc dán mã / đường dẫn QR" value={scan} onChange={(event) => setScan(event.target.value)} onKeyDown={(event) => {
+            <input className={`${input} max-w-md`} placeholder="Quét hoặc dán mã / đường dẫn QR" value={scan} disabled={current.status === 'CLOSED'} onChange={(event) => setScan(event.target.value)} onKeyDown={(event) => {
               if (event.key !== 'Enter') return;
               event.preventDefault();
               const applied = applyScan(localLines || [], props.assets, scan);
@@ -1138,7 +1215,7 @@ function Stocktake(props: PanelProps) {
                     <td className="p-2 font-mono">{line.assetCode}</td>
                     <td className="p-2">{line.name}</td>
                     <td className="p-2">
-                      <select className={input} value={line.result} onChange={(event) => {
+                      <select className={input} value={line.result} disabled={current.status === 'CLOSED'} onChange={(event) => {
                         const result = event.target.value as StockResult;
                         void updateLines(current, (localLines || []).map((item, i) => i === index ? { ...item, result } : item), '');
                       }}>
@@ -1188,6 +1265,7 @@ function Disposal(props: PanelProps) {
     if (issue) { props.onShowToast(issue, 'error'); return; }
     setBusy(true);
     try {
+      await props.saveDoc(doc);
       const approvalId = await props.submitApproval({ ...doc, status: 'SUBMITTED' });
       await props.saveDoc({ ...doc, status: 'SUBMITTED', approvalId });
       props.audit('DE_NGHI_THANH_LY', doc.id, doc.assetCode || '', reason, doc.entity);

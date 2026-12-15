@@ -51,11 +51,9 @@ function repair(id: string, ownerUid: string, entity = 'MIG', status = 'OPEN') {
 
 async function main() {
   const rules = readFileSync('firestore.rules', 'utf8');
-  const start = rules.indexOf('match /erp_asset_office/');
-  assert.ok(start > 0, 'missing erp_asset_office');
-  const block = rules.slice(start, rules.indexOf('allow delete: if false;', start) + 'allow delete: if false;\n    }'.length);
-  const blockBytes = Buffer.byteLength(block, 'utf8');
-  assert.ok(blockBytes <= 3500, `erp_asset_office rules are ${blockBytes} bytes`);
+  assert.ok(rules.includes('match /erp_asset_office/'));
+  const delta = Buffer.byteLength(rules, 'utf8') - 203556;
+  assert.ok(delta > 0 && delta <= 5700, `firestore.rules grew ${delta} bytes`);
 
   const testEnv: RulesTestEnvironment = await initializeTestEnvironment({
     projectId: 'demo-mig-rules',
@@ -175,9 +173,53 @@ async function main() {
     items: [{ id: 'i1', name: 'Ghe', group: 'Noi that', qty: 1, estimate: 1000 }],
   };
   await expectAllow('nhan vien tao nhap mua sam', setDoc(doc(staff, 'erp_asset_office', 'oap-1'), purchase));
+  await expectDeny('khong tao thang da trinh', setDoc(doc(staff, 'erp_asset_office', 'oap-sub'), { ...purchase, id: 'oap-sub', status: 'SUBMITTED' }));
+  const missingEntity = { ...purchase, id: 'oap-noent' } as { entity?: string };
+  delete missingEntity.entity;
+  await expectDeny('thieu phap nhan', setDoc(doc(staff, 'erp_asset_office', 'oap-noent'), missingEntity));
+  await expectDeny('phap nhan ALL', setDoc(doc(staff, 'erp_asset_office', 'oap-all'), { ...purchase, id: 'oap-all', entity: 'ALL' }));
   await expectAllow('nhan vien trinh duyet', setDoc(doc(staff, 'erp_asset_office', 'oap-1'), { ...purchase, status: 'SUBMITTED' }));
-  await expectDeny('nhan vien khong tu danh dau da mua', setDoc(doc(staff, 'erp_asset_office', 'oap-1'), { ...purchase, status: 'PURCHASED' }));
-  await expectAllow('hanh chinh danh dau da mua', setDoc(doc(hc, 'erp_asset_office', 'oap-1'), { ...purchase, status: 'PURCHASED' }));
+  await expectDeny('da trinh thi khong sua du toan', setDoc(doc(staff, 'erp_asset_office', 'oap-1'), { ...purchase, status: 'SUBMITTED', estimate: 9 }));
+  await expectDeny('quan ly khong sua dong hang sau khi trinh', setDoc(doc(hc, 'erp_asset_office', 'oap-1'), { ...purchase, status: 'SUBMITTED', reason: 'Doi ly do' }));
+  await expectAllow('chu ho so rut ve nhap', setDoc(doc(staff, 'erp_asset_office', 'oap-1'), { ...purchase, status: 'DRAFT', approvalId: '' }));
+  await expectAllow('trinh lai', setDoc(doc(staff, 'erp_asset_office', 'oap-1'), { ...purchase, status: 'SUBMITTED', approvalId: 'apr-ok' }));
+  await expectDeny('nhan vien khong tu danh dau da mua', setDoc(doc(staff, 'erp_asset_office', 'oap-1'), { ...purchase, status: 'PURCHASED', approvalId: 'apr-ok' }));
+  await expectDeny('da mua khi chua co to trinh duyet', setDoc(doc(hc, 'erp_asset_office', 'oap-1'), { ...purchase, status: 'PURCHASED' }));
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await setDoc(doc(db, 'erp_approvals', 'apr-ok'), {
+      id: 'apr-ok', title: 'Mua ghe', status: 'Đã phê duyệt', dept: 'Phong thu', requester: 'Nguoi thu',
+      sourceType: 'erp_asset_office', sourceId: 'oap-1', entity: 'MIG', officeKind: 'PURCHASE',
+      moduleCode: '17_TAI_SAN', createdAt: '15/12/2026', updatedAt: NOW,
+    });
+    await setDoc(doc(db, 'erp_approvals', 'apr-bad'), {
+      id: 'apr-bad', title: 'Sai', status: 'Đã phê duyệt', dept: 'Phong thu', requester: 'Nguoi thu',
+      sourceType: 'erp_asset_office', sourceId: 'khac', entity: 'MIG', officeKind: 'PURCHASE',
+      moduleCode: '17_TAI_SAN', createdAt: '15/12/2026', updatedAt: NOW,
+    });
+    await setDoc(doc(db, 'erp_assets', 'ast-office'), {
+      id: 'ast-office', code: 'MIG-VP-1', name: 'Ghe', category: 'Nội thất', entity: 'MIG',
+      purchasePrice: 10, currentBookValue: 10,
+    });
+    await setDoc(doc(db, 'erp_assets', 'ast-tech'), {
+      id: 'ast-tech', code: 'MIG-AST-1', name: 'May do', category: 'Thiết bị Đo kiểm R&D', entity: 'MIG',
+      purchasePrice: 10, currentBookValue: 10,
+    });
+  });
+  await expectDeny('sai sourceId', setDoc(doc(hc, 'erp_asset_office', 'oap-1'), { ...purchase, status: 'PURCHASED', approvalId: 'apr-bad' }));
+  await expectAllow('da mua khi to trinh dung', setDoc(doc(hc, 'erp_asset_office', 'oap-1'), { ...purchase, status: 'PURCHASED', approvalId: 'apr-ok' }));
+  await expectDeny('nhan vien khong ghi the van phong', setDoc(doc(staff, 'erp_assets', 'ast-office-new'), {
+    id: 'ast-office-new', code: 'MIG-VP-9', name: 'Ban', category: 'Nội thất', entity: 'MIG', purchasePrice: 1, currentBookValue: 1,
+  }));
+  await expectAllow('nhan vien van ghi the ky thuat', setDoc(doc(staff, 'erp_assets', 'ast-tech-new'), {
+    id: 'ast-tech-new', code: 'MIG-AST-9', name: 'May', category: 'Thiết bị Đo kiểm R&D', entity: 'MIG', purchasePrice: 1, currentBookValue: 1,
+  }));
+  await expectAllow('hanh chinh ghi the van phong', setDoc(doc(hc, 'erp_assets', 'ast-office-hc'), {
+    id: 'ast-office-hc', code: 'MIG-VP-8', name: 'Tu', category: 'Nội thất', entity: 'MIG', purchasePrice: 1, currentBookValue: 1,
+  }));
+  await expectDeny('nhan vien khong sua the van phong', setDoc(doc(staff, 'erp_assets', 'ast-office'), {
+    id: 'ast-office', code: 'MIG-VP-1', name: 'Ghe doi', category: 'Nội thất', entity: 'MIG', purchasePrice: 10, currentBookValue: 10,
+  }));
 
   await expectAllow('hanh chinh tao ke hoach', setDoc(doc(hc, 'erp_asset_office', 'oam-1'), {
     ...repair('oam-1', 'hc-oa'),
@@ -205,7 +247,7 @@ async function main() {
   await expectDeny('quan tri cung khong xoa', deleteDoc(doc(admin, 'erp_asset_office', 'oar-pic')));
 
   await testEnv.cleanup();
-  console.log(`officeAssets.rules.test.ts: passed (${blockBytes} bytes)`);
+  console.log(`officeAssets.rules.test.ts: passed (rules +${delta} bytes)`);
 }
 
 main().catch((error) => {

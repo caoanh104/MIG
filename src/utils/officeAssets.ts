@@ -36,6 +36,8 @@ export interface PurchaseItem {
   group: OfficeAssetGroup;
   qty: number;
   estimate: number;
+  /** Số lượng đã nhận thành thẻ. Thiếu trường nghĩa là chưa nhận. */
+  received?: number;
 }
 
 export interface StockLine {
@@ -82,6 +84,10 @@ export interface OfficeDoc {
   startAt?: string;
   endAt?: string;
   approvalId?: string;
+  /** Kết quả Mục 19, để Hành chính thấy dù không mở được tờ trình của người khác. */
+  approvalState?: 'APPROVED' | 'REJECTED';
+  /** Số lần ghi của phiên kiểm kê, để không ghi đè lẫn nhau. */
+  rev?: number;
   createdAt: string;
   updatedAt: string;
 }
@@ -93,6 +99,9 @@ export type OfficeQueryMode =
   | { kind: 'own'; uid: string };
 
 export interface ReceiptRow {
+  itemId: string;
+  assetId: string;
+  units: number;
   name: string;
   group: OfficeAssetGroup;
   unitCost: number;
@@ -101,7 +110,7 @@ export interface ReceiptRow {
 
 const OPTIONAL_STRINGS: (keyof OfficeDoc)[] = [
   'assetId', 'assetCode', 'note', 'reason', 'supplier', 'result', 'photo',
-  'cycleUnit', 'nextDue', 'lastDone', 'startAt', 'endAt', 'approvalId',
+  'cycleUnit', 'nextDue', 'lastDone', 'startAt', 'endAt', 'approvalId', 'approvalState',
 ];
 
 export function isOfficeGroup(value: string): value is OfficeAssetGroup {
@@ -177,6 +186,19 @@ export function stockResultLabel(result: StockResult): string {
     case 'HONG': return 'Hỏng';
     default: return 'Chưa kiểm';
   }
+}
+
+export function officeSerial(code: string, entity: OfficeEntity): number {
+  const match = new RegExp(`^${entity}-VP-(\\d+)$`).exec(code.trim());
+  return match ? Number(match[1]) : 0;
+}
+
+export function codesFromSerial(entity: OfficeEntity, start: number, count: number): string[] {
+  const rows: string[] = [];
+  for (let index = 0; index < count; index += 1) {
+    rows.push(`${entity}-VP-${String(start + index).padStart(4, '0')}`);
+  }
+  return rows;
 }
 
 export function nextOfficeCode(entity: OfficeEntity, codes: readonly string[]): string {
@@ -260,6 +282,7 @@ export function compactOfficeDoc(doc: OfficeDoc): OfficeDoc {
   if (copy.cycleEvery === undefined || Number.isNaN(copy.cycleEvery)) delete copy.cycleEvery;
   if (copy.estimate === undefined || Number.isNaN(copy.estimate)) delete copy.estimate;
   if (copy.cost === undefined || Number.isNaN(copy.cost)) delete copy.cost;
+  if (copy.rev === undefined || Number.isNaN(copy.rev)) delete copy.rev;
   return copy;
 }
 
@@ -295,8 +318,14 @@ export function approvalFor(
   return approvals.find((item) => item.sourceType === 'erp_asset_office' && item.sourceId === doc.id);
 }
 
+export function approvalOutcome(doc: Pick<OfficeDoc, 'approvalState'>, approvalStatus: string | undefined): 'Đã phê duyệt' | 'Từ chối' | undefined {
+  if (approvalStatus === 'Đã phê duyệt' || doc.approvalState === 'APPROVED') return 'Đã phê duyệt';
+  if (approvalStatus === 'Từ chối' || doc.approvalState === 'REJECTED') return 'Từ chối';
+  return undefined;
+}
+
 export function canMarkPurchased(doc: OfficeDoc, approvalStatus: string | undefined): boolean {
-  return doc.kind === 'PURCHASE' && doc.status === 'SUBMITTED' && approvalStatus === 'Đã phê duyệt';
+  return doc.kind === 'PURCHASE' && doc.status === 'SUBMITTED' && approvalOutcome(doc, approvalStatus) === 'Đã phê duyệt';
 }
 
 export function canReceiveGoods(doc: OfficeDoc): boolean {
@@ -304,38 +333,66 @@ export function canReceiveGoods(doc: OfficeDoc): boolean {
 }
 
 export function canCloseDisposal(doc: OfficeDoc, approvalStatus: string | undefined): boolean {
-  return doc.kind === 'DISPOSAL' && doc.status === 'SUBMITTED' && approvalStatus === 'Đã phê duyệt';
+  return doc.kind === 'DISPOSAL' && doc.status === 'SUBMITTED' && approvalOutcome(doc, approvalStatus) === 'Đã phê duyệt';
+}
+
+export function remainingQty(item: PurchaseItem): number {
+  return Math.max(0, item.qty - Math.max(0, Math.floor(item.received || 0)));
+}
+
+export function receiptCardId(requestId: string, itemId: string, index: number): string {
+  return `ast-${requestId}-${itemId}-${index}`.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 120);
+}
+
+export function receiptDone(items: readonly PurchaseItem[]): boolean {
+  return items.length > 0 && items.every((item) => remainingQty(item) === 0);
 }
 
 /** Mỗi chiếc một thẻ khi số lượng nhỏ. Lô lớn (văn phòng phẩm) gom một thẻ ghi số lượng. */
 export function expandReceipt(
+  requestId: string,
   items: readonly PurchaseItem[],
   take: readonly { itemId: string; qty: number }[],
-): { ok: true; rows: ReceiptRow[] } | { ok: false; message: string } {
+): { ok: true; items: PurchaseItem[]; rows: ReceiptRow[] } | { ok: false; message: string } {
   const rows: ReceiptRow[] = [];
+  const nextItems = items.map((item) => ({ ...item }));
   if (!take.length) return { ok: false, message: 'Chọn ít nhất một dòng để nhận.' };
   for (const line of take) {
-    const item = items.find((entry) => entry.id === line.itemId);
+    const item = nextItems.find((entry) => entry.id === line.itemId);
     if (!item) return { ok: false, message: 'Dòng hàng không còn trên đề xuất.' };
     const qty = Math.floor(line.qty);
+    const left = remainingQty(item);
     if (!Number.isInteger(qty) || qty < 1) return { ok: false, message: 'Số lượng nhận phải từ 1.' };
-    if (qty > item.qty) return { ok: false, message: `Không nhận "${item.name}" nhiều hơn số đã duyệt.` };
+    if (qty > left) return { ok: false, message: `Không nhận "${item.name}" nhiều hơn số còn lại (${left}).` };
+    const start = Math.max(0, Math.floor(item.received || 0));
     if (qty <= 20) {
       const unit = Math.round(item.estimate / item.qty);
       for (let index = 0; index < qty; index += 1) {
-        rows.push({ name: item.name.trim(), group: item.group, unitCost: unit, quantityNote: '' });
+        rows.push({
+          itemId: item.id,
+          assetId: receiptCardId(requestId, item.id, start + index),
+          units: 1,
+          name: item.name.trim(),
+          group: item.group,
+          unitCost: unit,
+          quantityNote: '',
+        });
       }
     } else {
       rows.push({
+        itemId: item.id,
+        assetId: receiptCardId(requestId, item.id, start),
+        units: qty,
         name: `${item.name.trim()} (${qty} chiếc)`,
         group: item.group,
         unitCost: Math.round(item.estimate * (qty / item.qty)),
         quantityNote: `${qty} chiếc`,
       });
     }
+    item.received = start + qty;
   }
   if (rows.length > 60) return { ok: false, message: 'Một lần nhận tối đa 60 thẻ. Hãy giảm số lượng.' };
-  return { ok: true, rows };
+  return { ok: true, items: nextItems, rows };
 }
 
 export function buildOfficeAsset(input: {
@@ -398,6 +455,20 @@ export function officeAssetIssue(asset: Pick<ERPAsset, 'assetCode' | 'name' | 'c
   if (!Number.isFinite(asset.value) || asset.value < 0) return 'Nguyên giá không được âm.';
   if (!asset.purchaseDate.trim()) return 'Cần ngày mua.';
   return '';
+}
+
+/** Thu hồi: bên giao là người đang giữ, không phải nhân sự hành chính đang thao tác. */
+export function movementFrom(asset: Pick<ERPAsset, 'holderName' | 'holderDept' | 'department'>, kind: MovementKind, actorName: string): { fromPerson: string; fromDepartment: string } {
+  if (kind === 'THU_HOI') {
+    return {
+      fromPerson: asset.holderName.trim() || 'Người đang giữ',
+      fromDepartment: (asset.holderDept || asset.department || '').trim(),
+    };
+  }
+  return {
+    fromPerson: actorName.trim() || 'Hành chính',
+    fromDepartment: (asset.holderDept || asset.department || '').trim(),
+  };
 }
 
 export function movementBlocked(asset: Pick<ERPAsset, 'status'>): string {
@@ -554,6 +625,8 @@ export interface StockAsset {
   assetCode: string;
   name: string;
   entity: string;
+  category?: string;
+  status?: string;
   department?: string;
   holderDept?: string;
   room?: string;
@@ -565,17 +638,24 @@ export function stockDepartmentMatch(asset: StockAsset, departmentName: string):
   return [asset.department, asset.holderDept, asset.room].some((value) => (value || '').trim().toLowerCase() === key);
 }
 
-export function seedStockLines(assets: readonly StockAsset[], entity: string, departmentName: string): StockLine[] {
-  return assets
-    .filter((asset) => asset.entity === entity && stockDepartmentMatch(asset, departmentName))
-    .slice(0, 400)
-    .map((asset) => ({
-      assetId: asset.id,
-      assetCode: asset.assetCode,
-      name: asset.name,
-      result: 'CHUA' as const,
-      note: '',
-    }));
+export function seedStockLines(
+  assets: readonly StockAsset[],
+  entity: string,
+  departmentName: string,
+  includeTechnical = false,
+): { lines: StockLine[]; omitted: number } {
+  const pool = assets.filter((asset) => asset.entity === entity
+    && asset.status !== 'LIQUIDATED'
+    && stockDepartmentMatch(asset, departmentName)
+    && (includeTechnical || isOfficeAsset(asset)));
+  const lines = pool.slice(0, 400).map((asset) => ({
+    assetId: asset.id,
+    assetCode: asset.assetCode,
+    name: asset.name,
+    result: 'CHUA' as const,
+    note: '',
+  }));
+  return { lines, omitted: Math.max(0, pool.length - lines.length) };
 }
 
 export function codeFromScan(raw: string): string {
@@ -632,6 +712,28 @@ export function setStockResult(lines: readonly StockLine[], assetCode: string, r
   ));
 }
 
+/** Ghép kết quả hai người kiểm: giữ chỉnh sửa của từng bên so với mốc chung, không để lần ghi sau xóa mã người kia. */
+export function mergeStockLines(base: readonly StockLine[], local: readonly StockLine[], remote: readonly StockLine[]): StockLine[] {
+  const keyOf = (line: StockLine) => `${line.assetCode}\n${line.name}`;
+  const baseMap = new Map(base.map((line) => [keyOf(line), line]));
+  const changed = new Map<string, StockLine>();
+  for (const line of local) {
+    const prev = baseMap.get(keyOf(line));
+    if (!prev || prev.result !== line.result || prev.note !== line.note) changed.set(keyOf(line), line);
+  }
+  const seen = new Set<string>();
+  const merged: StockLine[] = remote.map((line) => {
+    const key = keyOf(line);
+    seen.add(key);
+    return changed.get(key) || line;
+  });
+  for (const line of local) {
+    const key = keyOf(line);
+    if (!seen.has(key)) merged.push(changed.get(key) || line);
+  }
+  return merged;
+}
+
 export function closeStockLines(lines: readonly StockLine[]): StockLine[] {
   return lines.map((line) => (line.result === 'CHUA' ? { ...line, result: 'THIEU' as const } : line));
 }
@@ -656,8 +758,8 @@ export function stocktakeSheet(doc: OfficeDoc): (string | number)[][] {
 export function officeStatusLabel(doc: OfficeDoc, approvalStatus?: string): string {
   if (doc.kind === 'PURCHASE' || doc.kind === 'DISPOSAL') {
     if (doc.status === 'DRAFT') return 'Nháp';
-    if (doc.status === 'SUBMITTED' && approvalStatus === 'Đã phê duyệt') return doc.kind === 'PURCHASE' ? 'Đã duyệt' : 'Đã duyệt thanh lý';
-    if (doc.status === 'SUBMITTED' && approvalStatus === 'Từ chối') return 'Bị từ chối';
+    if (doc.status === 'SUBMITTED' && approvalOutcome(doc, approvalStatus) === 'Đã phê duyệt') return doc.kind === 'PURCHASE' ? 'Đã duyệt' : 'Đã duyệt thanh lý';
+    if (doc.status === 'SUBMITTED' && approvalOutcome(doc, approvalStatus) === 'Từ chối') return 'Bị từ chối';
     if (doc.status === 'SUBMITTED') return 'Chờ phê duyệt';
     if (doc.status === 'PURCHASED') return 'Đã mua';
     if (doc.status === 'RECEIVED') return 'Đã nhận hàng';
@@ -672,6 +774,18 @@ export function officeStatusLabel(doc: OfficeDoc, approvalStatus?: string): stri
   if (doc.kind === 'STOCKTAKE') return doc.status === 'CLOSED' ? 'Đã chốt' : 'Đang kiểm';
   if (doc.kind === 'USAGE') return 'Đã ghi';
   return doc.status;
+}
+
+/** Nội dung đưa vào tiêu đề tờ trình để người duyệt đọc được khi không mở được hồ sơ. */
+export function approvalSummary(doc: OfficeDoc): string {
+  if (doc.kind === 'PURCHASE') {
+    const lines = (doc.items || []).map((item) => `${item.qty} ${item.name.trim()} (${Math.round(item.estimate).toLocaleString('vi-VN')} đ)`).join('; ');
+    return `${doc.title.trim()}. ${lines}. Lý do: ${(doc.reason || '').trim()}. Phòng: ${doc.departmentName}.`.slice(0, 300);
+  }
+  if (doc.kind === 'DISPOSAL') {
+    return `Thanh lý ${doc.assetCode || ''} ${doc.title.trim()}. Lý do: ${(doc.reason || '').trim()}. Giá trị dự kiến: ${Math.round(doc.estimate || 0).toLocaleString('vi-VN')} đ.`.slice(0, 300);
+  }
+  return doc.title.trim().slice(0, 300);
 }
 
 export function officeSaveError(error: unknown): string {

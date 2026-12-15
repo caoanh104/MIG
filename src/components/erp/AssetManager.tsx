@@ -10,10 +10,9 @@ import { DemoDataBanner } from '../common/DemoDataBanner';
 import { COMPANY_CONFIG, generateAutoSignatureDataUrl } from '../../config/company';
 import { buildAssetQrLabelHtml } from '../../utils/assetQrLabel';
 import {
-  exportAssetHandoverToWord,
   buildAssetHandoverHtml
 } from '../../utils/wordExportUtils';
-import { buildMovementHtml, printMovementA4 } from './officeAssets/officePrint';
+import { buildMovementHtml, downloadMovementWord, printMovementA4 } from './officeAssets/officePrint';
 import { isOfficeAsset, movementLabel } from '../../utils/officeAssets';
 import { printHtmlDocument } from '../../utils/printUtils';
 import { generateQrSvg } from '../../utils/qrCode';
@@ -558,7 +557,7 @@ export const AssetManager: React.FC<AssetManagerProps> = ({
                   <Printer className="w-3.5 h-3.5" /> In Biên Bản Bàn Giao A4
                 </button>
                 <button
-                  onClick={() => exportAssetHandoverToWord(historyModalAsset)}
+                  onClick={() => downloadMovementWord(historyModalAsset)}
                   className="px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-bold flex items-center gap-1.5"
                 >
                   <FileDown className="w-3.5 h-3.5" /> Xuất Word (.doc)

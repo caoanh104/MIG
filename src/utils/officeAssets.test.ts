@@ -12,6 +12,9 @@ import {
   canCloseDisposal,
   canMarkPurchased,
   closeStockLines,
+  codesFromSerial,
+  mergeStockLines,
+  officeSerial,
   codeFromScan,
   compactOfficeDoc,
   completePlan,
@@ -22,6 +25,7 @@ import {
   expandReceipt,
   isOfficeAsset,
   isOfficeAssetManager,
+  movementFrom,
   movementIssue,
   nextOfficeCode,
   officeProfileActive,
@@ -69,6 +73,8 @@ assert.deepEqual(officeQueryMode(actor(), ''), { kind: 'none' });
 
 assert.equal(nextOfficeCode('MIG', ['MIG-VP-0002', 'MSG-VP-0099', 'MIG-VP-0010']), 'MIG-VP-0011');
 assert.equal(nextOfficeCode('MSG', []), 'MSG-VP-0001');
+assert.equal(officeSerial('MIG-VP-0012', 'MIG'), 12);
+assert.deepEqual(codesFromSerial('MIG', 13, 2), ['MIG-VP-0013', 'MIG-VP-0014']);
 assert.equal(duplicateCode('mig-vp-0001', [{ id: 'a', assetCode: 'MIG-VP-0001' }], 'b'), true);
 assert.equal(duplicateCode('MIG-VP-0001', [{ id: 'a', assetCode: 'MIG-VP-0001' }], 'a'), false);
 
@@ -120,19 +126,24 @@ assert.equal(purchaseIssue({ title: 'Mua ghế', reason: 'ngắn', departmentCod
 assert.equal(purchaseIssue({ title: 'Mua ghế', reason: 'Phòng thử thiếu chỗ ngồi', departmentCode: 'PHONG_KINH_DOANH', items }), '');
 assert.equal(purchaseTotal(items), 2300000);
 
-const oneByOne = expandReceipt(items, [{ itemId: 'i1', qty: 2 }]);
+const oneByOne = expandReceipt('oap-1', items, [{ itemId: 'i1', qty: 1 }]);
 assert.equal(oneByOne.ok, true);
 if (oneByOne.ok) {
-  assert.equal(oneByOne.rows.length, 2);
+  assert.equal(oneByOne.rows.length, 1);
   assert.equal(oneByOne.rows[0].unitCost, 1000000);
+  assert.equal(oneByOne.items.find((item) => item.id === 'i1')?.received, 1);
+  const again = expandReceipt('oap-1', oneByOne.items, [{ itemId: 'i1', qty: 1 }]);
+  assert.equal(again.ok, true);
+  if (again.ok) assert.notEqual(again.rows[0].assetId, oneByOne.rows[0].assetId);
 }
-const bulk = expandReceipt(items, [{ itemId: 'i2', qty: 30 }]);
+const bulk = expandReceipt('oap-1', items, [{ itemId: 'i2', qty: 30 }]);
 assert.equal(bulk.ok, true);
 if (bulk.ok) {
   assert.equal(bulk.rows.length, 1);
+  assert.equal(bulk.rows[0].units, 30);
   assert.match(bulk.rows[0].name, /30 chiếc/);
 }
-assert.equal(expandReceipt(items, [{ itemId: 'i1', qty: 3 }]).ok, false);
+assert.equal(expandReceipt('oap-1', items, [{ itemId: 'i1', qty: 3 }]).ok, false);
 
 const request: OfficeDoc = {
   id: 'oap-1',
@@ -152,6 +163,7 @@ const request: OfficeDoc = {
 };
 assert.equal(canMarkPurchased(request, 'Đã phê duyệt'), true);
 assert.equal(canMarkPurchased(request, 'Chờ phê duyệt'), false);
+assert.equal(canMarkPurchased({ ...request, approvalState: 'APPROVED' }, undefined), true);
 assert.equal(canMarkPurchased({ ...request, status: 'PURCHASED' }, 'Đã phê duyệt'), false);
 assert.equal(approvalFor(request, [
   { id: 'apr-old', sourceId: 'oap-1', sourceType: 'erp_asset_office', status: 'Từ chối' },
@@ -209,6 +221,8 @@ assert.equal(back.status, 'AVAILABLE');
 assert.equal(back.holderName, 'Kho hành chính');
 assert.equal(back.room, '');
 assert.equal(back.assignmentHistory[0].id, 'mv-1');
+assert.equal(movementFrom(held, 'THU_HOI', 'Nhân sự HC').fromPerson, 'Người Giả Lập');
+assert.equal(movementFrom(held, 'CAP_PHAT', 'Nhân sự HC').fromPerson, 'Nhân sự HC');
 
 const transfer = buildMovementRecord({
   id: 'mv-2',
@@ -229,12 +243,19 @@ assert.equal(moved.holderDept, 'Phòng thử khác');
 assert.equal(moved.room, 'P.202');
 assert.equal(moved.status, 'IN_USE');
 
-const lines = seedStockLines([
-  { id: 'ast-1', assetCode: 'MIG-VP-0001', name: 'Ghế', entity: 'MIG', department: 'Phòng thử' },
-  { id: 'ast-2', assetCode: 'MIG-AST-RD-001', name: 'Máy đo', entity: 'MIG', department: 'Phòng lab' },
-  { id: 'ast-3', assetCode: 'MVN-VP-0001', name: 'Bàn', entity: 'MVN', department: 'Phòng thử' },
+const seeded = seedStockLines([
+  { id: 'ast-1', assetCode: 'MIG-VP-0001', name: 'Ghế', entity: 'MIG', department: 'Phòng thử', category: 'Nội thất' },
+  { id: 'ast-2', assetCode: 'MIG-AST-RD-001', name: 'Máy đo', entity: 'MIG', department: 'Phòng lab', category: 'Thiết bị Đo kiểm R&D' },
+  { id: 'ast-3', assetCode: 'MVN-VP-0001', name: 'Bàn', entity: 'MVN', department: 'Phòng thử', category: 'Nội thất' },
 ], 'MIG', 'Phòng thử');
+const lines = seeded.lines;
+assert.equal(seeded.omitted, 0);
 assert.deepEqual(lines.map((line) => line.assetCode), ['MIG-VP-0001']);
+const withTechnical = seedStockLines([
+  { id: 'ast-1', assetCode: 'MIG-VP-0001', name: 'Ghế', entity: 'MIG', department: 'Phòng thử', category: 'Nội thất' },
+  { id: 'ast-2', assetCode: 'MIG-AST-RD-001', name: 'Máy đo', entity: 'MIG', department: 'Phòng thử', category: 'Thiết bị Đo kiểm R&D' },
+], 'MIG', 'Phòng thử', true);
+assert.deepEqual(withTechnical.lines.map((line) => line.assetCode), ['MIG-VP-0001', 'MIG-AST-RD-001']);
 const scanned = applyScan(lines, [
   { id: 'ast-1', assetCode: 'MIG-VP-0001', name: 'Ghế', entity: 'MIG' },
   { id: 'ast-9', assetCode: 'MIG-VP-0099', name: 'Máy chiếu giả', entity: 'MIG', department: 'Phòng khác' },
@@ -248,9 +269,24 @@ const unknown = applyScan(extra.lines, [], 'KHONG-CO');
 assert.equal(unknown.lines[2].result, 'THUA');
 assert.match(unknown.lines[2].name, /Không có/);
 const closed = closeStockLines(seedStockLines([
-  { id: 'ast-1', assetCode: 'MIG-VP-0001', name: 'Ghế', entity: 'MIG', department: '' },
-], 'MIG', ''));
+  { id: 'ast-1', assetCode: 'MIG-VP-0001', name: 'Ghế', entity: 'MIG', department: '', category: 'Nội thất' },
+], 'MIG', '').lines);
 assert.equal(closed[0].result, 'THIEU');
+const dropped = seedStockLines([
+  { id: 'ast-x', assetCode: 'MIG-VP-0008', name: 'Đã bỏ', entity: 'MIG', department: 'Phòng thử', category: 'Nội thất', status: 'LIQUIDATED' },
+], 'MIG', 'Phòng thử');
+assert.equal(dropped.lines.length, 0);
+const baseLines = [
+  { assetId: 'a', assetCode: 'A', name: 'Ghế', result: 'CHUA' as const, note: '' },
+  { assetId: 'b', assetCode: 'B', name: 'Bàn', result: 'CHUA' as const, note: '' },
+];
+const merged = mergeStockLines(
+  baseLines,
+  [{ ...baseLines[0], result: 'DU' }, baseLines[1]],
+  [baseLines[0], { ...baseLines[1], result: 'HONG' }],
+);
+assert.equal(merged[0].result, 'DU');
+assert.equal(merged[1].result, 'HONG');
 const summary = stockSummary(unknown.lines);
 assert.equal(summary.DU, 1);
 assert.equal(summary.THUA, 2);

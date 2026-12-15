@@ -6,6 +6,7 @@ import { buildApprovalRequest } from '../../../utils/approvals';
 import { listEntityScope, recordEntityFor } from '../../../utils/dutyRoles';
 import type { LegalEntityId } from '../../../types/mig';
 import {
+  approvalSummary,
   dueBuckets,
   isOfficeAssetManager,
   officeQueryMode,
@@ -134,17 +135,22 @@ const OfficeAssetModule: React.FC<Props> = ({ selectedEntity, onShowToast }) => 
             saveAsset={upsertAsset}
             submitApproval={async (doc) => {
               const id = `apr-oao-${doc.id}-${Date.now()}`.slice(0, 120);
-              await upsertApproval(buildApprovalRequest({
-                id,
-                title: doc.title.slice(0, 300),
-                dept: doc.departmentName || currentUser?.departmentName || 'Văn phòng',
-                requester: currentUser?.fullName || 'Nhân sự',
-                requesterUid: uid,
-                entity: doc.entity,
-                sourceType: 'erp_asset_office',
-                sourceId: doc.id,
-                moduleCode: '17_TAI_SAN',
-              }));
+              const summary = approvalSummary(doc);
+              await upsertApproval({
+                ...buildApprovalRequest({
+                  id,
+                  title: doc.title.slice(0, 300),
+                  dept: doc.departmentName || currentUser?.departmentName || 'Văn phòng',
+                  requester: currentUser?.fullName || 'Nhân sự',
+                  requesterUid: uid,
+                  entity: doc.entity,
+                  sourceType: 'erp_asset_office',
+                  sourceId: doc.id,
+                  moduleCode: '17_TAI_SAN',
+                }),
+                brief: summary,
+                officeKind: doc.kind,
+              });
               return id;
             }}
             fileMovementApproval={async (asset, recordId, title) => {

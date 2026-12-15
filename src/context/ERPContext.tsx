@@ -2398,6 +2398,21 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         });
       }
     }
+    if (target.sourceType === 'erp_asset_office' && sourceId) {
+      try {
+        const sourceSnap = await getDoc(doc(db, 'erp_asset_office', sanitizeDocId(sourceId)));
+        if (sourceSnap.exists()) {
+          const data = sourceSnap.data() as { id?: string };
+          await saveErpDocument('erp_asset_office', {
+            ...data,
+            id: sanitizeDocId(sourceId),
+            approvalState: approved ? 'APPROVED' : 'REJECTED',
+          });
+        }
+      } catch (error) {
+        console.warn('Không ghi được kết quả duyệt lên hồ sơ tài sản:', error);
+      }
+    }
     if (target.sourceType === 'asset_handover' && sourceId.includes('/')) {
       const [assetId, assignmentId] = sourceId.split('/');
       const asset = assets.find((item) => item.id === assetId);

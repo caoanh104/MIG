@@ -1199,6 +1199,8 @@ export interface ERPApprovalRequest {
   sourceType?: string;
   sourceId?: string;
   moduleCode?: string;
+  /** PURCHASE hoặc DISPOSAL khi tờ trình thuộc vòng đời tài sản văn phòng. */
+  officeKind?: string;
   /** Người được duyệt phiên bản tài liệu. Chỉ phiếu kiểm soát tài liệu. */
   approverUids?: string[];
   kind?: SalesApprovalKind;
