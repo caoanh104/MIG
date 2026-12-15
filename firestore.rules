@@ -2137,7 +2137,8 @@ match /erp_employee_pay/{docId} {
       incoming().insuranceFee == existing().insuranceFee&&incoming().raises == existing().raises &&
       incoming().diff(existing()).affectedKeys().hasOnly(['issued','issuedAt','issuedBy','updatedAt','updatedByUid']);
   }
-  allow get, list: if paySee();
+  allow get: if resource == null || paySee();
+  allow list: if paySee();
   allow create: if hasValidId(docId)&&payOk()&&payNew()&&gate('write',incoming(),true);
   allow update: if hasValidId(docId)&&idUnchanged()&&payOk()&&gate('write',existing(),true) &&
     incoming().get('entity','MIG') == existing().get('entity','MIG')&&(payNew()||payPub());

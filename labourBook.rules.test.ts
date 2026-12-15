@@ -247,6 +247,7 @@ async function main() {
   );
   await expectDeny('salary cannot be stored on the contract record', updateDoc(doc(hrDb, 'erp_employee_hr', 'emp-mig'), { baseSalary: 1, updatedByUid: 'hr-mig' }));
   await expectAllow('HR writes a salary record', setDoc(doc(hrDb, 'erp_employee_pay', 'emp-new'), pay('emp-new', 'MIG', '', 'hr-mig')));
+  await expectAllow('HR can check that a salary record is absent', getDoc(doc(hrDb, 'erp_employee_pay', 'emp-missing')));
   await expectDeny('finance cannot delete private', deleteDoc(doc(financeDb, 'erp_employee_private', 'emp-mig')));
   await expectDeny('board cannot read private', getDoc(doc(boardDb, 'erp_employee_private', 'emp-mig')));
   await expectDeny('board cannot read hr book', getDoc(doc(boardDb, 'erp_employee_hr', 'emp-mig')));

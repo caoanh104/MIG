@@ -193,16 +193,15 @@ export const ProjectHRManager: React.FC<ProjectHRManagerProps> = ({
   const exportLabourBook = async (rows: ERPEmployee[]) => {
     if (!canExportBook) return;
     const exported = includeEnded ? rows : rows.filter((employee) => !isTerminated(hrBooks[employee.id] || null));
-    const lineCount = exported.reduce((sum, employee) => sum + labourBookOccurrenceCount(hrBooks[employee.id] || null), 0);
     try {
       const pays = await Promise.all(exported.map((employee) => readPayStrict(employee)));
-      const workbook = await buildLabourBookWorkbook(
-        exported.map((employee, index) => ({
-          employee,
-          priv: privates[employee.id] || null,
-          hr: withPay(hrBooks[employee.id] || blankHr(employee, ''), pays[index])
-        }))
-      );
+      const sheets = exported.map((employee, index) => ({
+        employee,
+        priv: privates[employee.id] || null,
+        hr: withPay(hrBooks[employee.id] || blankHr(employee, ''), pays[index])
+      }));
+      const lineCount = sheets.reduce((sum, row) => sum + labourBookOccurrenceCount(row.hr), 0);
+      const workbook = await buildLabourBookWorkbook(sheets);
       await downloadWorkbook(workbook, 'So-quan-ly-lao-dong.xlsx');
       try {
         await recordAuditLog({
