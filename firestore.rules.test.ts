@@ -3603,6 +3603,15 @@ async function main() {
   await expectDeny('HC-NS không tự tạo phiếu đã xếp loại', setDoc(hroRef(hroHc, 'hro-rev-hc'), selfGraded));
   await expectAllow('HC-NS mở phiếu tự đánh giá của mình', setDoc(hroRef(hroHc, 'hro-rev-hc'), { ...selfGraded, status: 'S', body: { ...selfGraded.body, m: [], g: '' } }));
   await expectDeny('HC-NS không tự ghi điểm quản lý', setDoc(hroRef(hroHc, 'hro-rev-hc'), { ...selfGraded, status: 'S', up: '2026-12-02T00:00:00.000Z', body: { ...selfGraded.body, m: [{ id: 'a', score: 90 }], g: '' } }));
+  await expectAllow('HC-NS lưu điểm tự đánh giá của mình', setDoc(hroRef(hroHc, 'hro-rev-hc'), { ...selfGraded, status: 'S', up: '2026-12-02T00:00:00.000Z', body: { ...selfGraded.body, s: [{ id: 'a', score: 70 }], m: [], g: '' } }));
+  const adminRev = {
+    id: 'hro-rev-admin', kind: 'REV', entity: 'MIG', status: 'S', dept: 'BAN_TONG_GIAM_DOC', owner: 'boss-1', viewers: [],
+    body: { title: 'Quản trị', note: '', s: [], m: [], g: '', hn: '' },
+    by: 'boss-1', at: stamp, up: stamp
+  };
+  await expectAllow('quản trị mở phiếu tự đánh giá', setDoc(hroRef(claimAdmin, 'hro-rev-admin'), adminRev));
+  await expectAllow('quản trị lưu điểm tự đánh giá', setDoc(hroRef(claimAdmin, 'hro-rev-admin'), { ...adminRev, up: '2026-12-02T00:00:00.000Z', body: { ...adminRev.body, s: [{ id: 'a', score: 80 }] } }));
+  await expectDeny('quản trị không tự xếp loại', setDoc(hroRef(claimAdmin, 'hro-rev-admin'), { ...adminRev, status: 'H', up: '2026-12-03T00:00:00.000Z', body: { ...adminRev.body, g: 'Tốt' } }));
   await expectAllow('HC-NS xếp loại phiếu người khác', setDoc(hroRef(hroHc, 'hro-rev-1'), { ...review, status: 'H', up: '2026-12-04T00:00:00.000Z', body: { ...review.body, m: [{ id: 'a', score: 80 }], g: 'Tốt' } }));
 
   const kpiSet = {
