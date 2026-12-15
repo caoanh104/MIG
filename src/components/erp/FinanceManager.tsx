@@ -29,7 +29,9 @@ import {
   resolvePosting
 } from '../../accounting/posting';
 import type { PayMethod, PostingDraft } from '../../accounting/types';
+import { cashVoucherForExpense, cashVoucherForReceipt } from '../../accounting/cashVoucher';
 import { BankBooksPanel } from './finance/BankBooksPanel';
+import { CashVoucherDialog } from './finance/CashVoucherDialog';
 import { PostingDialog, PostingFields } from './finance/PostingFields';
 import {
   DollarSign,
@@ -112,6 +114,9 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
     | null
   >(null);
   const [savingPosting, setSavingPosting] = useState(false);
+  const [openVoucher, setOpenVoucher] = useState<
+    { kind: 'PHIEU_THU'; id: string } | { kind: 'PHIEU_CHI'; id: string } | null
+  >(null);
 
   const filteredPayments = payments.filter(
     (p) => selectedEntity === 'ALL' || p.entity === selectedEntity
@@ -124,6 +129,15 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
   const expenseEntity = recordEntityFor(currentUser, selectedEntity);
   const receiptBanks = useMemo(() => collectBankAccounts(financeEntries, receiptEntity), [financeEntries, receiptEntity]);
   const expenseBanks = useMemo(() => collectBankAccounts(financeEntries, expenseEntity), [financeEntries, expenseEntity]);
+  const viewing = useMemo(() => {
+    if (!openVoucher) return null;
+    if (openVoucher.kind === 'PHIEU_THU') {
+      const payment = payments.find((item) => item.id === openVoucher.id);
+      return payment ? cashVoucherForReceipt(payment, financeEntries, contracts) : null;
+    }
+    const expense = expenses.find((item) => item.id === openVoucher.id);
+    return expense ? cashVoucherForExpense(expense, financeEntries) : null;
+  }, [openVoucher, payments, expenses, financeEntries, contracts]);
   const filteredContracts = contracts.filter(
     (c) => selectedEntity === 'ALL' || c.entity === selectedEntity
   );
@@ -587,24 +601,33 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
                           <div className="font-mono font-bold text-emerald-700 tabular-nums">
                             +{p.amount.toLocaleString('vi-VN')} đ
                           </div>
-                          <button
-                            type="button"
-                            disabled={!mayPrepareFinance}
-                            title={mayPrepareFinance ? '' : 'Chỉ nhân sự Tài chính - Kế toán được định khoản'}
-                            onClick={() =>
-                              setPostingEdit({
-                                kind: 'PHIEU_THU',
-                                payment: p,
-                                draft: draftFromEntry(findReceiptJournal(financeEntries, p.code), {
-                                  voucherKind: 'PHIEU_THU',
-                                  method: p.method
+                          <div className="mt-1 flex flex-col items-end gap-0.5">
+                            <button
+                              type="button"
+                              onClick={() => setOpenVoucher({ kind: 'PHIEU_THU', id: p.id })}
+                              className="text-[10px] font-bold text-slate-800"
+                            >
+                              Xem phiếu
+                            </button>
+                            <button
+                              type="button"
+                              disabled={!mayPrepareFinance}
+                              title={mayPrepareFinance ? '' : 'Chỉ nhân sự Tài chính - Kế toán được định khoản'}
+                              onClick={() =>
+                                setPostingEdit({
+                                  kind: 'PHIEU_THU',
+                                  payment: p,
+                                  draft: draftFromEntry(findReceiptJournal(financeEntries, p.code), {
+                                    voucherKind: 'PHIEU_THU',
+                                    method: p.method
+                                  })
                                 })
-                              })
-                            }
-                            className="mt-1 text-[10px] font-bold text-blue-700 disabled:text-slate-400"
-                          >
-                            Định khoản
-                          </button>
+                              }
+                              className="text-[10px] font-bold text-blue-700 disabled:text-slate-400"
+                            >
+                              Định khoản
+                            </button>
+                          </div>
                         </td>
                       </tr>
                     ))}
@@ -645,25 +668,34 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
                           <div className="font-mono font-bold text-red-600 tabular-nums">
                             -{ex.amount.toLocaleString('vi-VN')} đ
                           </div>
-                          <button
-                            type="button"
-                            disabled={!mayPrepareFinance}
-                            title={mayPrepareFinance ? '' : 'Chỉ nhân sự Tài chính - Kế toán được định khoản'}
-                            onClick={() =>
-                              setPostingEdit({
-                                kind: 'PHIEU_CHI',
-                                expense: ex,
-                                draft: draftFromEntry(ex, {
-                                  voucherKind: 'PHIEU_CHI',
-                                  method: ex.method,
-                                  category: ex.category
+                          <div className="mt-1 flex flex-col items-end gap-0.5">
+                            <button
+                              type="button"
+                              onClick={() => setOpenVoucher({ kind: 'PHIEU_CHI', id: ex.id })}
+                              className="text-[10px] font-bold text-slate-800"
+                            >
+                              Xem phiếu
+                            </button>
+                            <button
+                              type="button"
+                              disabled={!mayPrepareFinance}
+                              title={mayPrepareFinance ? '' : 'Chỉ nhân sự Tài chính - Kế toán được định khoản'}
+                              onClick={() =>
+                                setPostingEdit({
+                                  kind: 'PHIEU_CHI',
+                                  expense: ex,
+                                  draft: draftFromEntry(ex, {
+                                    voucherKind: 'PHIEU_CHI',
+                                    method: ex.method,
+                                    category: ex.category
+                                  })
                                 })
-                              })
-                            }
-                            className="mt-1 text-[10px] font-bold text-blue-700 disabled:text-slate-400"
-                          >
-                            Định khoản
-                          </button>
+                              }
+                              className="text-[10px] font-bold text-blue-700 disabled:text-slate-400"
+                            >
+                              Định khoản
+                            </button>
+                          </div>
                         </td>
                       </tr>
                     ))}
@@ -1079,6 +1111,15 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
           saving={savingPosting}
           onClose={() => setPostingEdit(null)}
           onSubmit={savePostingEdit}
+        />
+      )}
+
+      {viewing && (
+        <CashVoucherDialog
+          voucher={viewing}
+          ledger={financeLedgerFailed ? 'failed' : financeLedgerReady ? 'ready' : 'loading'}
+          onClose={() => setOpenVoucher(null)}
+          onShowToast={onShowToast}
         />
       )}
     </div>

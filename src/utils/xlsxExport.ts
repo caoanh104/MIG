@@ -34,6 +34,15 @@ async function loadExcel(): Promise<ExcelModule> {
   return { Workbook: Ctor };
 }
 
+/** Workbook trống. exceljs chỉ tải lúc gọi, cùng chunk vendor-excel với các bảng khác. */
+export async function createXlsxWorkbook(): Promise<Workbook> {
+  const { Workbook } = await loadExcel();
+  const workbook = new Workbook();
+  workbook.creator = 'MIG';
+  workbook.created = new Date();
+  return workbook;
+}
+
 function filledCount(row: XlsxRow | undefined): number {
   if (!row) return 0;
   let count = 0;
