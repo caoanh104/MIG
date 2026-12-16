@@ -79,8 +79,9 @@ import { generateAutoSignatureDataUrl } from '../config/company';
 import { viewerEmailsForCustomer, viewerEmailsFromSources } from '../utils/portalAccess';
 import { buildApprovalRequest, isUnlinkedSeedApproval } from '../utils/approvals';
 import { isHeldSubsystem } from '../config/heldSubsystems';
-import { payDocId, statusAfterApproval, type HrDoc } from '../utils/hrOffice';
-import { saveHrDoc } from '../lib/hrOfficeApi';
+import { statusAfterApproval, type HrDoc } from '../utils/hrOffice';
+import { readHrDoc, saveHrDoc } from '../lib/hrOfficeApi';
+import { issueDecisionPay } from '../utils/hrDecisionPay';
 import { OFFICE_COLLECTION, officePatchAfterDecision } from '../utils/officeRegister';
 import { decideDocApproval as decideDocRevisionApproval } from '../lib/docControlApi';
 import { syncOfficeFromApproval } from '../lib/officeAdminApi';
@@ -2347,15 +2348,12 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           const next: Record<string, unknown> = { ...officeData, id: officeId, status: nextStatus, up: new Date().toISOString() };
           delete next.updatedAt;
           await saveHrDoc(next as unknown as HrDoc);
-          if (nextStatus === 'I') {
-            const salaryId = payDocId(officeId);
-            const salarySnap = await getDoc(doc(db, 'erp_hr_office', salaryId));
-            if (salarySnap.exists() && salarySnap.data()?.kind === 'PAY' && salarySnap.data()?.status !== 'I') {
-              const salary: Record<string, unknown> = { ...salarySnap.data(), id: salaryId, status: 'I', up: new Date().toISOString() };
-              delete salary.updatedAt;
-              await saveHrDoc(salary as unknown as HrDoc);
-            }
-          }
+          // Chỉ quyết định có lương (body.hasPay) mới đọc/ban hành phiếu lương; lỗi ở đây không chặn chốt tờ trình.
+          await issueDecisionPay(officeId, officeData, nextStatus, {
+            read: async (id) => (await readHrDoc(id)) as unknown as Record<string, unknown> | null,
+            save: saveHrDoc,
+            onError: (err) => console.warn('Không ban hành được phiếu lương kèm quyết định:', err)
+          });
         }
       }
     }
