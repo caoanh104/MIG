@@ -205,7 +205,7 @@ const OfficeAdminPanel: React.FC<Props> = ({ selectedEntity, onShowToast }) => {
   ));
   const days = span === 'week' ? weekDays(anchor) : monthDays(anchor);
   const notices = docs.filter((doc) => doc.kind === 'NOTICE' && (doc.ownerUid === uid || doc.participantUids.includes(uid)));
-  const myTrips = docs.filter((doc) => doc.kind === 'TRIP' && (doc.ownerUid === uid || doc.participantUids.includes(uid) || manager || boardViewer));
+  const myTrips = docs.filter((doc) => doc.kind === 'TRIP' && (doc.ownerUid === uid || doc.participantUids.includes(uid) || manager || boardViewer || (accountant && doc.status === 'CHUYEN_KE_TOAN')));
   const approvedTrips = myTrips.filter((doc) => doc.status === 'APPROVED' || doc.status === 'CHUYEN_KE_TOAN');
 
   const patch = (partial: Partial<OfficeDoc>) => {
@@ -743,7 +743,7 @@ const OfficeAdminPanel: React.FC<Props> = ({ selectedEntity, onShowToast }) => {
           </div>
           <TravelTables
             trips={myTrips}
-            claims={docs.filter((doc) => doc.kind === 'TRIP_CLAIM' && (manager || boardViewer || doc.ownerUid === uid || (claimDepartment !== '' && doc.departmentCode === claimDepartment)))}
+            claims={docs.filter((doc) => doc.kind === 'TRIP_CLAIM' && (manager || boardViewer || doc.ownerUid === uid || (accountant && doc.status === 'CHUYEN_KE_TOAN') || (claimDepartment !== '' && doc.departmentCode === claimDepartment)))}
             actor={actor}
             manager={manager}
             rejectReason={rejectReason}

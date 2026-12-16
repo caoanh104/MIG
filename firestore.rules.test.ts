@@ -4291,6 +4291,26 @@ async function main() {
   await expectDeny('nhân sự không đọc lương người khác', getDoc(hroRef(staff, 'pay-mvn-1')));
   await expectDeny('không sửa mức lương sau khi ban hành', hrW({ uid: 'hro-hch', email: 'hro-hch@mig.com.vn' }, [{ id: 'pay-hro-dec-1', data: { ...issuedPay, up: '2026-12-04T00:00:00.000Z', body: { ...issuedPay.body, amount: 9 } }, merge: false }]));
   await expectAllow('nhân sự list lương đã ban hành của mình', getDocs(query(collection(staff, 'erp_hr_office'), where('kind', '==', 'PAY'), where('status', '==', 'I'), where('body.subject', '==', 'staff-1'))));
+  // Kế toán cần thấy quyết định ĐÃ BAN HÀNH có lương để chi trả; nhân viên thường và người ngoài thì không.
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const fs = ctx.firestore();
+    const base = { ...decision, owner: 'hro-hc', status: 'I', body: { ...decision.body, hasPay: true } };
+    await setDoc(doc(fs, 'erp_hr_office', 'hro-dec-kt1'), { ...base, id: 'hro-dec-kt1' });
+    await setDoc(doc(fs, 'erp_hr_office', 'hro-dec-kt-mvn'), { ...base, id: 'hro-dec-kt-mvn', entity: 'MVN' });
+    await setDoc(doc(fs, 'erp_hr_office', 'hro-dec-kt-nopay'), { ...base, id: 'hro-dec-kt-nopay', body: { ...decision.body, hasPay: false } });
+    await setDoc(doc(fs, 'erp_hr_office', 'hro-dec-kt-draft'), { ...base, id: 'hro-dec-kt-draft', status: 'D' });
+  });
+  const ktDec = [where('kind', '==', 'DEC'), where('status', '==', 'I'), where('entity', '==', 'MIG'), where('body.hasPay', '==', true)];
+  await expectAllow('kế toán đọc quyết định có lương đã ban hành', getDoc(hroRef(hroKt, 'hro-dec-kt1')));
+  await expectAllow('kế toán list quyết định có lương đã ban hành', getDocs(query(collection(hroKt, 'erp_hr_office'), ...ktDec)));
+  await expectDeny('kế toán không đọc quyết định không có lương', getDoc(hroRef(hroKt, 'hro-dec-kt-nopay')));
+  await expectDeny('kế toán không đọc quyết định nháp', getDoc(hroRef(hroKt, 'hro-dec-kt-draft')));
+  await expectDeny('kế toán MIG không đọc quyết định có lương của MVN', getDoc(hroRef(hroKt, 'hro-dec-kt-mvn')));
+  await expectDeny('kế toán không list quyết định thiếu điều kiện có lương', getDocs(query(collection(hroKt, 'erp_hr_office'), where('kind', '==', 'DEC'), where('entity', '==', 'MIG'))));
+  await expectDeny('nhân viên thường không đọc quyết định có lương của người khác', getDoc(hroRef(hroKdHead, 'hro-dec-kt1')));
+  await expectDeny('nhân viên thường không list quyết định có lương', getDocs(query(collection(hroKdHead, 'erp_hr_office'), ...ktDec)));
+  await expectDeny('khách chưa đăng nhập không đọc quyết định có lương', getDoc(hroRef(guest, 'hro-dec-kt1')));
+  await expectDeny('kế toán không ghi quyết định', setDoc(hroRef(hroKt, 'hro-dec-kt1'), { ...decision, id: 'hro-dec-kt1' }));
   const caseFile = {
     id: 'hro-cas-1', kind: 'CAS', entity: 'MIG', status: 'O', dept: 'PHONG_KINH_DOANH', owner: 'staff-1', viewers: [],
     body: { title: 'Khiếu nại Trần Mẫu', note: 'Đang xem xét', caseKind: 'KHIEU_NAI', minutes: 'Biên bản thử', conclusion: '' },

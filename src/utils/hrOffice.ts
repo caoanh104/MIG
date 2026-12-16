@@ -48,7 +48,7 @@ export interface HrActor {
 }
 
 export interface HrQuery {
-  equals: Array<{ field: string; value: string }>;
+  equals: Array<{ field: string; value: string | boolean }>;
   arrayContains?: { field: string; value: string };
   kindIn?: readonly string[];
   limit?: number;
@@ -216,6 +216,9 @@ export function hrQueries(user: HrActor | null | undefined, uid: string, authUid
   }
   salaryEntities(user).forEach((entity) => {
     queries.push({ equals: [{ field: 'kind', value: 'PAY' }, { field: 'entity', value: entity }] });
+    if (user?.departmentCode === 'PHONG_TAI_CHINH_KE_TOAN') {
+      queries.push({ equals: [{ field: 'kind', value: 'DEC' }, { field: 'status', value: 'I' }, { field: 'entity', value: entity }, { field: 'body.hasPay', value: true }] });
+    }
   });
   if (authUid && authUid === uid) {
     queries.push({ equals: [{ field: 'kind', value: 'PAY' }, { field: 'status', value: 'I' }, { field: 'body.subject', value: uid }] });
