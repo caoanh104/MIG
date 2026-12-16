@@ -2213,7 +2213,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             handleToast(`Đã từ chối tờ trình ${rejectApprovalId}.`, 'info');
             setRejectApprovalId(null);
           } catch (err) {
-            handleToast(err instanceof Error ? err.message : 'Không từ chối được.', 'error');
+            handleToast(err instanceof Error && !err.message.startsWith('{') ? err.message : 'Không từ chối được: hệ thống chưa cho phép ghi. Thử lại hoặc báo quản trị.', 'error');
           }
         }}
       />

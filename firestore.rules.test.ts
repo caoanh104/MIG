@@ -4353,6 +4353,54 @@ async function main() {
   await expectDeny('nhân viên không xóa hồ sơ', deleteDoc(hroRef(staff, 'hro-req-1')));
   await expectAllow('quản trị xóa hồ sơ nhân sự', deleteDoc(hroRef(claimAdmin, 'hro-req-1')));
 
+  // Phân hệ 19 duyệt phiếu 26_CONG_VAN: Từ chối từng vượt trần 1000 biểu thức (Duyệt thì vừa lọt).
+  const cvPerson = (id: string, email: string, departmentCode: string, role = 'STAFF') => ({
+    id, fullName: 'Người thử', email, departmentCode, role, roleCode: role, accountKind: 'STAFF', entity: 'MIG', status: 'ACTIVE', customSubsystems: []
+  });
+  const cvTicket = (id: string) => ({
+    id, title: 'Công văn đi: Trích yếu thử (2026-03-02)', dept: 'Phòng Kinh doanh', requester: 'Kinh doanh thử',
+    requesterUid: 'cv-kd', createdByUid: 'cv-kd', entity: 'MIG', status: 'Chờ phê duyệt', createdAt: '15/12/2026',
+    sourceType: 'erp_office_registers', sourceId: 'cvout-x', moduleCode: '26_CONG_VAN', kind: 'OUT', updatedAt: '2026-12-15T01:00:00.000Z'
+  });
+  const cvIds = ['apr-cv-ok', 'apr-cv-no', 'apr-cv-mail', 'apr-cv-deny', 'apr-cv-self', 'apr-cv-empty', 'apr-cv-swap', 'apr-cv-seal'];
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const root = ctx.firestore();
+    await setDoc(doc(root, 'erp_users', 'cv-kd'), cvPerson('cv-kd', 'cv-kd@mig.com.vn', 'PHONG_KINH_DOANH'));
+    await setDoc(doc(root, 'erp_users', 'cv-kd2'), cvPerson('cv-kd2', 'cv-kd2@mig.com.vn', 'PHONG_KINH_DOANH'));
+    await setDoc(doc(root, 'erp_users', 'cv-tgd'), cvPerson('cv-tgd', 'cv-tgd@mig.com.vn', 'BAN_TONG_GIAM_DOC', 'SUPREME_ADMIN'));
+    // Tổng GĐ chỉ gắn hồ sơ qua email (mã hồ sơ khác uid).
+    await setDoc(doc(root, 'erp_users', 'prof-cv-tgd2'), cvPerson('prof-cv-tgd2', 'cv-tgd2@mig.com.vn', 'BAN_TONG_GIAM_DOC', 'SUPREME_ADMIN'));
+    await setDoc(doc(root, 'erp_user_by_email', 'cv-tgd2@mig.com.vn'), { profileId: 'prof-cv-tgd2', email: 'cv-tgd2@mig.com.vn' });
+    for (const id of cvIds) await setDoc(doc(root, 'erp_approvals', id), id === 'apr-cv-seal' ? { ...cvTicket(id), kind: 'REQ', title: 'Đề nghị đóng dấu thử' } : cvTicket(id));
+  });
+  const cvDb = (uid: string, email: string) => testEnv.authenticatedContext(uid, { email, email_verified: true }).firestore();
+  const cvBoard = cvDb('cv-tgd', 'cv-tgd@mig.com.vn');
+  const cvBoardMail = cvDb('uid-cv-tgd2', 'cv-tgd2@mig.com.vn');
+  // Đúng dạng ghi của decideApproval (ERPContext): setDoc merge cả phiếu.
+  const cvDecide = (fs: ReturnType<typeof cvDb>, id: string, uid: string, decision: string, reason: string, extra: Record<string, unknown> = {}) =>
+    setDoc(doc(fs, 'erp_approvals', id), {
+      ...cvTicket(id), ...extra, status: decision,
+      ...(decision === 'Từ chối' ? { rejectReason: reason } : {}),
+      decisionComment: reason, approvedBy: 'Tổng Giám đốc', approvedByUid: uid, approverEntity: 'MIG', approverDept: 'BAN_TONG_GIAM_DOC',
+      approvedAt: '16/12/2026', decidedByUid: uid, updatedAt: '2026-12-16T01:00:00.000Z'
+    }, { merge: true });
+  await expectAllow('Tổng GĐ duyệt công văn đi', cvDecide(cvBoard, 'apr-cv-ok', 'cv-tgd', 'Đã phê duyệt', ''));
+  await expectAllow('Tổng GĐ từ chối công văn đi có lý do', cvDecide(cvBoard, 'apr-cv-no', 'cv-tgd', 'Từ chối', 'Sai số liệu ở mục 2'));
+  await expectAllow('Tổng GĐ từ chối đề nghị đóng dấu', cvDecide(cvBoard, 'apr-cv-seal', 'cv-tgd', 'Từ chối', 'Chưa đủ hồ sơ', { kind: 'REQ', title: 'Đề nghị đóng dấu thử' }));
+  await expectAllow('Tổng GĐ gắn hồ sơ qua email từ chối công văn đi', cvDecide(cvBoardMail, 'apr-cv-mail', 'uid-cv-tgd2', 'Từ chối', 'Trả lại'));
+  await expectDeny('nhân viên không liên quan không từ chối được', cvDecide(cvDb('cv-kd2', 'cv-kd2@mig.com.vn'), 'apr-cv-deny', 'cv-kd2', 'Từ chối', 'Không đồng ý'));
+  await expectDeny('nhân viên không liên quan không duyệt được', cvDecide(cvDb('cv-kd2', 'cv-kd2@mig.com.vn'), 'apr-cv-deny', 'cv-kd2', 'Đã phê duyệt', ''));
+  await expectDeny('người trình không tự từ chối phiếu', cvDecide(cvDb('cv-kd', 'cv-kd@mig.com.vn'), 'apr-cv-self', 'cv-kd', 'Từ chối', 'Rút lại'));
+  await expectDeny('từ chối thiếu lý do bị chặn', cvDecide(cvBoard, 'apr-cv-empty', 'cv-tgd', 'Từ chối', ''));
+  await expectDeny('không đổi nguồn phiếu khi từ chối', cvDecide(cvBoard, 'apr-cv-swap', 'cv-tgd', 'Từ chối', 'Lý do', { sourceType: 'erp_contracts' }));
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const root = ctx.firestore();
+    assert.equal((await getDoc(doc(root, 'erp_approvals', 'apr-cv-no'))).get('status'), 'Từ chối');
+    assert.equal((await getDoc(doc(root, 'erp_approvals', 'apr-cv-no'))).get('rejectReason'), 'Sai số liệu ở mục 2');
+    assert.equal((await getDoc(doc(root, 'erp_approvals', 'apr-cv-ok'))).get('status'), 'Đã phê duyệt');
+    assert.equal((await getDoc(doc(root, 'erp_approvals', 'apr-cv-deny'))).get('status'), 'Chờ phê duyệt');
+  });
+
   await testEnv.cleanup();
   console.log('firestore.rules.test.ts: all assertions passed');
 }

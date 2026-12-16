@@ -3254,6 +3254,38 @@ match /erp_employee_change_logs/{docId} {
           (!hasUidProfile() && hasLinkedProfile() && hrOfficeApprovalDecider(linkedProfile()));
       }
 
+      // Phiếu 26_CONG_VAN (công văn đi OUT, đề nghị đóng dấu REQ) rơi vào canDecideApproval. Xét nguồn trước để phiếu khác thoát sớm.
+      function quickDecisionShape(docId) {
+        let e = existing();
+        let n = incoming();
+        let reason = n.get('rejectReason', '');
+        return e.get('sourceType', '') == 'erp_office_registers' &&
+          e.get('kind', '') in ['OUT', 'REQ'] &&
+          e.status == 'Chờ phê duyệt' &&
+          n.status in ['Đã phê duyệt', 'Từ chối'] &&
+          n.get('kind', '') == e.kind && n.get('sourceType', '') == e.sourceType &&
+          n.get('moduleCode', '') == e.moduleCode && n.get('sourceId', '') == e.get('sourceId', '') &&
+          n.get('financeConfirm', null) == e.get('financeConfirm', null) &&
+          !docId.matches('^apr-doc-.*') && hasValidId(docId) && n.id == e.id &&
+          isValidBoundedString('title', 300) && isValidBoundedString('brief', 2000) &&
+          e.get('requesterUid', '') != request.auth.uid && e.get('createdByUid', '') != request.auth.uid &&
+          (n.status != 'Từ chối' || (reason is string && reason != '' && reason.size() <= 2000));
+      }
+
+      // Cùng kết quả với isInternalStaff() && canDecideApproval() trên các trường hợp nó cho qua
+      // (claim admin không có hồ sơ uid, hoặc hồ sơ uid / hồ sơ email ACTIVE có claim phòng hay vai trò duyệt).
+      // Trường hợp khác (vd. admins/{uid}) vẫn đi nhánh đầy đủ bên dưới.
+      function quickApprovalDecider() {
+        let path = /databases/$(database)/documents/erp_users/$(request.auth.uid);
+        let uidHit = exists(path);
+        let tokenAdmin = request.auth.token.get('admin', false) == true || request.auth.token.get('role', '') == 'SUPREME_ADMIN';
+        let deptClaim = request.auth.token.get('departmentCode', '') in ['BAN_TONG_GIAM_DOC', 'PHONG_TAI_CHINH_KE_TOAN'];
+        let linked = !uidHit && !tokenAdmin && hasLinkedProfile();
+        let p = uidHit ? get(path).data : (linked ? linkedProfile() : {});
+        let live = (uidHit || linked) && emailIsVerified() && profileIsActive(p);
+        return isSignedIn() && ((!uidHit && tokenAdmin) || (live && (deptClaim || decideProfile(p))));
+      }
+
       function canDecideApproval() {
         return isAdmin() ||
           ((request.auth.token.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC' ||
@@ -3311,6 +3343,10 @@ match /erp_employee_change_logs/{docId} {
         incoming().get('financeConfirm', null) != null &&
         priceConfirmUpdateOk() &&
         docApprovalUpdateOk(docId) && hasValidId(docId) && idUnchanged();
+      // Lối nhanh duyệt/từ chối phiếu 26_CONG_VAN đang chờ.
+      // Là tập con của nhánh dưới, chỉ nạp hồ sơ một lần. Nhánh dưới gọi isInternalStaff + canDecideApproval
+      // (isAdmin, claimLive, hồ sơ uid, hồ sơ email) nên Từ chối vượt trần 1000 biểu thức.
+      allow update: if resource.data.get('moduleCode', '') == '26_CONG_VAN' && quickDecisionShape(docId) && quickApprovalDecider();
       // Không đổi nguồn và loại của phiếu (sourceType/moduleCode/sourceId/kind), không gắn financeConfirm,
       // để né người duyệt đúng vai trò (phiếu hợp đồng chỉ Ban TGĐ duyệt) hay biến phiếu thường thành
       // phiếu bán hàng đã qua bước I/II.
