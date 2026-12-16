@@ -16,7 +16,7 @@ export const DEPARTMENT_DIRECTORY: Record<
 > = {
   BAN_TONG_GIAM_DOC: {
     name: 'Ban Tổng Giám đốc',
-    lead: 'TS. Hà Trần Minh (Chủ tịch HĐ Cố vấn) • ThS. Sử Từ Tân (Tổng Giám đốc)',
+    lead: 'ThS. Sử Từ Tân (Tổng Giám đốc) • Nguyễn Quang Huy, Lê Ngọc Hà, Lê Minh Khánh (Phó Tổng Giám đốc 1, 2, 3)',
     badgeColor: 'bg-red-100 text-red-800 border-red-200'
   },
   PHONG_KINH_DOANH: {
@@ -31,7 +31,7 @@ export const DEPARTMENT_DIRECTORY: Record<
   },
   PHONG_TAI_CHINH_KE_TOAN: {
     name: 'Tài chính – Kế toán',
-    lead: 'ThS. Nguyễn Quang Huy (Kế toán trưởng)',
+    lead: 'Hoàng Thị Hương (Kế toán trưởng); Nguyễn Quang Huy (Phó TGĐ 1 phụ trách tài chính)',
     badgeColor: 'bg-emerald-100 text-emerald-800 border-emerald-200'
   },
   KHOI_SAN_XUAT_MES: {
@@ -91,7 +91,7 @@ export const INITIAL_USERS: ERPUserAccount[] = [
     username: 'hatranminh',
     alternateEmails: ['hatranminh@gmail.com', 'minh.hatran@mig.com.vn'],
     fullName: 'TS. Hà Trần Minh',
-    title: 'Chủ Tịch Hội Đồng Cố Vấn / Ban Giám Đốc MIG',
+    title: 'Giám đốc MVN kiêm Trưởng phòng Phòng đầu tư',
     departmentCode: 'BAN_TONG_GIAM_DOC',
     departmentName: 'Ban Tổng Giám Đốc & Hội Đồng Cố Vấn',
     role: 'DEPT_HEAD',
@@ -129,7 +129,7 @@ export const INITIAL_USERS: ERPUserAccount[] = [
     username: 'nguyenquanghuy',
     alternateEmails: ['nguyenquanghuy.mig@gmail.com'],
     fullName: 'ThS. Nguyễn Quang Huy',
-    title: 'Kế Toán Trưởng / Giám Đốc Tài Chính',
+    title: 'Phó Tổng Giám đốc 1 phụ trách tài chính, kiêm Trưởng phòng Mua hàng',
     departmentCode: 'PHONG_TAI_CHINH_KE_TOAN',
     departmentName: 'Phòng Tài Chính - Kế Toán',
     role: 'DEPT_HEAD',

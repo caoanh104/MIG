@@ -1,5 +1,5 @@
 /**
- * Khối Kinh doanh MIG: lãnh đạo, các tổ của Phòng Kinh doanh và Chi nhánh 1, 7 nhóm sản phẩm
+ * Khối Kinh doanh MIG (Phòng Kinh doanh chuyển đổi từ Phòng Sales and Marketing): lãnh đạo, các tổ của Phòng Kinh doanh và Chi nhánh 1, 7 nhóm sản phẩm
  * và chế độ báo cáo tiến độ dự án MVN – MIG.
  *
  * Theo bảng "Chức năng - Nhiệm vụ phòng ban MVN - MIG", sheet "KHỐI KINH DOANH - V10.03"
@@ -45,20 +45,37 @@ export interface ProgressReport {
   meeting: string;
 }
 
-export const UNIT_LEADERS: Record<SalesUnitId, UnitLeader[]> = {
+/**
+ * Lãnh đạo từng đơn vị theo "Danh sách nhân sự MIG – MVN" (có hiệu lực từ 12/2026).
+ * Chức danh ghi đúng như trong danh sách. Người kiêm nhiệm hoặc làm cho công ty khác
+ * xem thêm utils/personnelSecondment.ts.
+ */
+export const UNIT_LEADERS: Record<string, UnitLeader[]> = {
+  'mig-van-phong-nhan-su': [{ title: 'Phó Chánh văn phòng', person: 'Nguyễn Duy Thành' }],
+  'mig-tai-chinh-ke-toan': [{ title: 'Kế toán trưởng', person: 'Hoàng Thị Hương', note: 'Đồng thời Trưởng phòng Tài chính – Kế toán MVN' }],
+  'mig-mua-hang': [
+    { title: 'Trưởng phòng Mua hàng', person: 'Nguyễn Quang Huy', note: 'Phó Tổng Giám đốc 1 kiêm nhiệm' },
+    { title: 'Phó phòng Mua hàng', person: 'Nguyễn Thị Thu Hằng' }
+  ],
   'mig-kinh-doanh': [
     {
       title: 'Trưởng phòng',
       person: 'Lê Ngọc Hà',
-      note: 'Phó TGĐ phụ trách Khối Kinh doanh kiêm nhiệm đến khi bổ nhiệm Trưởng phòng chuyên trách'
+      note: 'Phó TGĐ 2 phụ trách kinh doanh kiêm nhiệm đến khi bổ nhiệm Trưởng phòng chuyên trách'
     },
-    { title: 'Phó phòng', person: 'Trần Khánh Linh', note: 'Phó phòng phụ trách' },
-    { title: 'Phó phòng', person: 'Hà Minh Tùng', note: 'Phụ trách cải tiến sản phẩm' }
+    { title: 'Phó phòng Kinh doanh', person: 'Trần Khánh Linh', note: 'Phó phòng phụ trách' }
   ],
-  'mig-chi-nhanh-1': [
-    { title: 'Giám đốc', person: 'Nguyễn Duy Thành' },
-    { title: 'Phó Giám đốc', person: 'Trần Huy Đam' }
-  ]
+  'mig-chi-nhanh-1': [{ title: 'Quyền Giám đốc Chi nhánh số 1', person: 'Trần Huy Đam' }],
+  'mig-ban-cong-nghe': [
+    { title: 'Phó Tổng giám đốc Kỹ thuật', person: 'Lê Minh Khánh' },
+    { title: 'Phó Ban Công nghệ', person: 'Lê Ngọc Hoàng' }
+  ],
+  'mig-trung-tam-rd': [{ title: 'Giám đốc Trung tâm nghiên cứu PTSP', person: 'Hà Minh Tùng', note: 'Phụ trách cải tiến sản phẩm' }],
+  'mig-quan-ly-san-xuat': [
+    { title: 'Trưởng phòng QLSX', person: 'Sử Từ Tân', note: 'Tổng Giám đốc kiêm nhiệm' },
+    { title: 'Phó phòng QLSX', person: 'Nguyễn Văn Mạnh' }
+  ],
+  'mig-dau-tu': [{ title: 'Trưởng phòng', person: 'Hà Trần Minh', note: 'Đồng thời Giám đốc MVN' }]
 };
 
 export const ORG_TEAMS: OrgTeam[] = [
@@ -76,7 +93,7 @@ export const ORG_TEAMS: OrgTeam[] = [
     name: 'Tổ Thương mại quốc tế',
     productGroup: 3,
     scopeNote: 'Xuất khẩu các nhóm sản phẩm',
-    lead: 'Hà Minh Tùng (Phó phòng kiêm tổ trưởng)',
+    lead: 'Hà Minh Tùng (Giám đốc Trung tâm nghiên cứu PTSP, phụ trách tổ; cần xác nhận người làm tổ trưởng)',
     duties: 'Xuất khẩu, thương mại quốc tế, thương mại điện tử trên sàn quốc tế như Amazon (Smarthome, đèn LED xuất khẩu); phối hợp Tổ Truyền thông – Marketing về nội dung, quảng cáo trên sàn.'
   },
   {
@@ -124,7 +141,7 @@ export const ORG_TEAMS: OrgTeam[] = [
     unitId: 'mig-kinh-doanh',
     name: 'Tổ Xuất nhập khẩu và vận chuyển',
     scopeNote: 'Chung cho toàn Công ty',
-    lead: 'Lục Thị Trang (tổ trưởng); Lê Ngọc Hà phụ trách quản lý',
+    lead: 'Lục Thị Trang (tổ trưởng; Trưởng phòng Mua hàng – XNK của MVN, xem mục điều chuyển/kiêm nhiệm); Lê Ngọc Hà phụ trách quản lý',
     duties: 'Nghiệp vụ xuất nhập khẩu, hải quan và vận chuyển, giao nhận, làm cùng Phòng Mua hàng. Nhận 2 nhân sự chuyên trách từ Phòng Mua hàng (1 XNK, 1 vận chuyển).'
   },
   {
@@ -132,7 +149,7 @@ export const ORG_TEAMS: OrgTeam[] = [
     unitId: 'mig-chi-nhanh-1',
     name: 'Tổ GPS Smart',
     productGroup: 2,
-    lead: 'Trần Huy Đam (Phó Giám đốc phụ trách)',
+    lead: 'Trần Huy Đam (Quyền Giám đốc Chi nhánh số 1, phụ trách)',
     duties: 'Kinh doanh, triển khai lắp đặt, vận hành sản phẩm GPS – Smart: định vị C8i, M6i, Dashcam, OBD, nền tảng MIG Smart, Trip Tracking, dịch vụ gia hạn; dự án Suriname (NFC).'
   },
   {
@@ -167,7 +184,7 @@ export const PROGRESS_REPORTS: ProgressReport[] = [
   {
     name: 'Kế hoạch phát triển sản phẩm mới',
     scope: 'Sản phẩm MIG tự phát triển hoặc phát triển cho khách hàng',
-    owner: 'Anh Khánh; PKD (Phó phòng phụ trách cải tiến sản phẩm); P. KHSX (phần sản xuất)',
+    owner: 'Anh Khánh; PKD (Giám đốc Trung tâm nghiên cứu PTSP phụ trách cải tiến sản phẩm); P. KHSX (phần sản xuất)',
     cutoff: 'Hằng ngày; chốt trước 16h00 thứ Tư',
     meeting: 'Khối PTSP, thứ Năm hằng tuần'
   },
@@ -181,7 +198,7 @@ export const PROGRESS_REPORTS: ProgressReport[] = [
   {
     name: 'Sản phẩm – dịch vụ khác',
     scope: 'Sản phẩm đang bán khác (GPS, RFID, dashcam...)',
-    owner: 'Trần Huy Đam; CN1 – Tổ GPS Smart, PKD',
+    owner: 'Trần Huy Đam (Quyền Giám đốc Chi nhánh số 1); CN1 – Tổ GPS Smart, PKD',
     cutoff: 'Hằng tháng; chốt trước 16h00 thứ Hai tuần cuối tháng',
     meeting: 'Thứ Ba tuần cuối tháng'
   }
@@ -193,5 +210,4 @@ export const PROGRESS_REPORT_RULE =
 
 export const teamsOfUnit = (unitId: string): OrgTeam[] => ORG_TEAMS.filter((t) => t.unitId === unitId);
 
-export const leadersOfUnit = (unitId: string): UnitLeader[] =>
-  (UNIT_LEADERS as Record<string, UnitLeader[]>)[unitId] || [];
+export const leadersOfUnit = (unitId: string): UnitLeader[] => UNIT_LEADERS[unitId] || [];

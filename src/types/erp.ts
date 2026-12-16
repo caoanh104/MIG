@@ -926,6 +926,11 @@ export interface ERPEmployee {
   qualification?: string;
   /** Bậc trình độ kỹ năng nghề. */
   skillLevel?: string;
+  /**
+   * Kiêm nhiệm / điều chuyển / biệt phái sang đơn vị khác (utils/personnelSecondment.ts).
+   * Không đổi hợp đồng lao động hay lương. Chỉ Hành chính – Nhân sự, Ban TGĐ, quản trị được sửa.
+   */
+  secondments?: Array<Record<string, unknown>>;
 }
 
 export interface AssetAssignmentRecord {

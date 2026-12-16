@@ -53,7 +53,7 @@ export const MIG_BLOCKS: OrgBlock[] = [
     id: 'PTGD_1',
     title: 'Phó Tổng Giám đốc 1 (Hành chính – Tài chính)',
     lead: 'Nguyễn Quang Huy',
-    scope: 'Phụ trách Hành chính – Tài chính – Mua hàng: Văn phòng, Tài chính – Kế toán, Mua hàng.'
+    scope: 'Phụ trách Hành chính – Tài chính – Mua hàng: Văn phòng, Tài chính – Kế toán, Mua hàng (kiêm Trưởng phòng Mua hàng; đồng thời Phó Giám đốc MVN).'
   },
   {
     id: 'PTGD_2',
@@ -64,7 +64,7 @@ export const MIG_BLOCKS: OrgBlock[] = [
   {
     id: 'PTGD_3',
     title: 'Phó Tổng Giám đốc 3 (Kỹ thuật)',
-    lead: 'TS. Hà Trần Minh',
+    lead: 'Lê Minh Khánh',
     scope: 'Phụ trách kỹ thuật, quản lý sản xuất, phát triển sản phẩm và đầu tư: Ban Công nghệ, Quản lý sản xuất, Đầu tư, Trung tâm nghiên cứu phát triển sản phẩm.'
   }
 ];
@@ -145,15 +145,17 @@ const MIG_UNITS: OrgUnit[] = [
   },
   {
     id: 'mig-kinh-doanh',
-    aliases: ['Phòng Kinh Doanh & Dự Án B2B', 'Phòng Kinh doanh', 'P. Kinh doanh'],
+    aliases: ['Phòng Kinh Doanh & Dự Án B2B', 'Phòng Kinh doanh', 'P. Kinh doanh', 'Phòng Sales and Marketing', 'Sales and Marketing'],
     entity: 'MIG',
     name: 'Kinh doanh',
     permissionDept: 'PHONG_KINH_DOANH',
     block: 'PTGD_2',
-    duties: 'Phát triển kinh doanh, phát triển khách hàng, tham mưu; truyền thông – marketing chung cho Công ty; xuất nhập khẩu và vận chuyển cho toàn Công ty. Báo giá, hợp đồng, kênh phân phối; bảo hành và CSKH theo sản phẩm. Gồm 8 tổ.'
+    duties: 'Phát triển kinh doanh, phát triển khách hàng, tham mưu; truyền thông – marketing chung cho Công ty; xuất nhập khẩu và vận chuyển cho toàn Công ty. Báo giá, hợp đồng, kênh phân phối; bảo hành và CSKH theo sản phẩm. Gồm 8 tổ.',
+    note: 'Chuyển đổi từ Phòng Sales and Marketing (danh sách nhân sự mới có hiệu lực từ 12/2026).'
   },
   {
     id: 'mig-chi-nhanh-1',
+    aliases: ['Chi nhánh số 1'],
     entity: 'MIG',
     name: 'Chi nhánh 1',
     permissionDept: 'PHONG_KINH_DOANH',

@@ -47,7 +47,7 @@ export const COMPANY_PROFILES: Record<'MIG' | 'MVN' | 'MSG', CompanyLegalProfile
     bankBranch: 'Chi nhánh Hà Nội',
     representativeName: 'Ông Sử Từ Tân',
     representativeTitle: 'Tổng Giám đốc',
-    chiefAccountant: 'Ông Nguyễn Quang Huy',
+    chiefAccountant: 'Bà Hoàng Thị Hương',
     sealTextTop: 'CÔNG TY CỔ PHẦN',
     sealTextCenter: 'GIẢI PHÁP MIG',
     sealTextBottom: 'M.S.D.N: 0109685908 • TP. HÀ NỘI'
@@ -70,7 +70,7 @@ export const COMPANY_PROFILES: Record<'MIG' | 'MVN' | 'MSG', CompanyLegalProfile
     bankBranch: 'Chi nhánh Thành Công',
     representativeName: 'Ông Sử Từ Tân',
     representativeTitle: 'Tổng Giám đốc',
-    chiefAccountant: 'Ông Nguyễn Quang Huy',
+    chiefAccountant: 'Bà Nguyễn Thị Gấm',
     sealTextTop: 'CÔNG TY CỔ PHẦN',
     sealTextCenter: 'MERITRONICS VIỆT NAM',
     sealTextBottom: 'M.S.D.N: 3603418290'
