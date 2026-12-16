@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import type { ERPAsset } from '../types/erp';
+import { applyHandoverDecision, handoverApprovalIssue } from './assetHandoverApproval';
 import { buildMovementHtml, buildStocktakeHtml } from '../components/erp/officeAssets/officePrint';
 import {
   addCycle,
@@ -357,5 +358,29 @@ const sheet = buildStocktakeHtml({
 assert.match(sheet, /BIÊN BẢN KIỂM KÊ TÀI SẢN/);
 assert.equal(sheet.includes('<b>'), false);
 assert.match(sheet, /Kiểm kê &lt;b&gt;/);
+
+// Duyệt biên bản bàn giao (Mục 19) ghi lại lên thẻ (Mục 17)
+{
+  const card = { category: 'Nội thất', entity: 'MIG' } as ERPAsset;
+  const hc = { role: 'DEPT_HEAD', departmentCode: 'PHONG_HANH_CHINH_NHAN_SU', entity: 'MIG', status: 'ACTIVE' };
+  assert.equal(handoverApprovalIssue(card, hc), '');
+  assert.equal(handoverApprovalIssue(card, { role: 'STAFF', departmentCode: 'BAN_TONG_GIAM_DOC', entity: 'ALL', status: 'ACTIVE' }), '');
+  assert.match(handoverApprovalIssue(card, { role: 'DEPT_HEAD', departmentCode: 'PHONG_KINH_DOANH', entity: 'MIG', status: 'ACTIVE' }), /Hành chính/);
+  assert.match(handoverApprovalIssue(card, { ...hc, entity: 'MVN' }), /pháp nhân/);
+  assert.match(handoverApprovalIssue(card, null), /Hành chính/);
+  assert.equal(handoverApprovalIssue({ category: 'Dây chuyền Máy SMT / FA', entity: 'MIG' } as ERPAsset, { role: 'DEPT_HEAD', departmentCode: 'PHONG_KINH_DOANH' }), '');
+  const base = {
+    id: 'a1', assetCode: 'TS-1', name: 'Bàn', category: 'Nội thất', entity: 'MIG', status: 'IN_USE',
+    assignmentHistory: [
+      { id: 'r1', approvalStatus: 'PENDING' },
+      { id: 'r2', approvalStatus: 'PENDING' },
+    ],
+  } as unknown as ERPAsset;
+  const ok = applyHandoverDecision(base, 'r1', true, '2026-12-16T00:00:00.000Z');
+  assert.equal(ok.assignmentHistory?.[0].approvalStatus, 'APPROVED');
+  assert.equal(ok.assignmentHistory?.[1].approvalStatus, 'PENDING');
+  assert.equal(applyHandoverDecision(base, 'r2', false, 'x').assignmentHistory?.[1].approvalStatus, 'REJECTED');
+  assert.equal(base.assignmentHistory?.[0].approvalStatus, 'PENDING');
+}
 
 console.log('officeAssets.test.ts: passed');

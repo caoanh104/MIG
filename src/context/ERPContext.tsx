@@ -78,6 +78,7 @@ import { resolveSignedInStaffProfile } from '../lib/staffSession';
 import { generateAutoSignatureDataUrl } from '../config/company';
 import { viewerEmailsForCustomer, viewerEmailsFromSources } from '../utils/portalAccess';
 import { buildApprovalRequest, isUnlinkedSeedApproval } from '../utils/approvals';
+import { applyHandoverDecision, handoverApprovalIssue } from '../utils/assetHandoverApproval';
 import { isHeldSubsystem } from '../config/heldSubsystems';
 import { statusAfterApproval, type HrDoc } from '../utils/hrOffice';
 import { readHrDoc, saveHrDoc } from '../lib/hrOfficeApi';
@@ -2357,6 +2358,21 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
       }
     }
+    // Biên bản bàn giao tài sản (Mục 17): ghi thẻ trước, lỗi thì dừng, tờ trình vẫn chờ duyệt lại.
+    if (target.sourceType === 'asset_handover' && sourceId.includes('/')) {
+      const [handoverAssetId, handoverRecordId] = sourceId.split('/');
+      const handoverAsset = assets.find((item) => item.id === handoverAssetId);
+      if (handoverAsset) {
+        const blocked = handoverApprovalIssue(handoverAsset, currentUser);
+        if (blocked) throw new Error(blocked);
+        try {
+          await upsertAsset(applyHandoverDecision(handoverAsset, handoverRecordId, approved, new Date().toISOString()));
+        } catch (error) {
+          console.warn('Không ghi được kết quả duyệt lên thẻ tài sản:', error);
+          throw new Error('Không ghi được kết quả lên thẻ tài sản nên chưa chốt tờ trình. Tờ trình vẫn đang chờ, vui lòng thử lại.');
+        }
+      }
+    }
     await upsertApproval(updated);
     if ((target.sourceType === 'erp_office_admin' || target.moduleCode === '27_HANH_CHINH') && target.sourceId) {
       await syncOfficeFromApproval(target.sourceId, decision === 'Đã phê duyệt' ? 'APPROVED' : 'REJECTED').catch((err) => {
@@ -2531,21 +2547,6 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         } }]);
       } catch (error) {
         console.warn('Không ghi được kết quả duyệt lên hồ sơ tài sản:', error);
-      }
-    }
-    if (target.sourceType === 'asset_handover' && sourceId.includes('/')) {
-      const [assetId, assignmentId] = sourceId.split('/');
-      const asset = assets.find((item) => item.id === assetId);
-      if (asset) {
-        await upsertAsset({
-          ...asset,
-          assignmentHistory: (asset.assignmentHistory || []).map((record) =>
-            record.id === assignmentId
-              ? { ...record, approvalStatus: approved ? 'APPROVED' : 'REJECTED' }
-              : record
-          ),
-          updatedAt: new Date().toISOString()
-        });
       }
     }
   };
