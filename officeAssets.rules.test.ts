@@ -10,6 +10,7 @@ import { initializeTestEnvironment, type RulesTestEnvironment } from '@firebase/
 import { collection, deleteDoc, doc, getDoc, getDocs, query, setDoc, updateDoc, where } from 'firebase/firestore';
 import type { Caller } from './functions/src/attendanceWrite';
 import { planAssetOfficeWrites, type AssetOfficeWrite } from './functions/src/assetOfficeWrite';
+import { counterFailure, counterWrite } from './src/utils/officeCounter';
 
 const NOW = '2026-12-15T00:00:00.000Z';
 
@@ -374,6 +375,29 @@ async function main() {
   await testEnv.withSecurityRulesDisabled(async (ctx) => {
     assert.equal((await getDoc(doc(ctx.firestore(), 'erp_asset_office', 'ctr-MIG'))).get('rev'), 8);
   });
+
+  // Lần "Nhận hàng" đầu tiên của pháp nhân: bộ đếm ctr-MVN chưa có. Rules đọc cần resource != null nên get bị từ chối
+  // (nguyên nhân lỗi "Bạn không có quyền ghi hồ sơ này."). Trình duyệt coi như chưa có, gửi ifMatch '' và máy chủ quyết định.
+  const missingRead = await getDoc(doc(hcMvn, 'erp_asset_office', 'ctr-MVN')).then(() => 'allowed', (error) => String(error?.code));
+  assert.equal(missingRead, 'permission-denied', 'get bo dem chua co bi tu choi');
+  const firstCtr = counterWrite('MVN', { state: 'unreadable' }, 3, NOW);
+  assert.equal(firstCtr.ifMatch, '');
+  assert.equal(firstCtr.merge, false);
+  await expectDeny('hanh chinh MIG khong tao bo dem MVN', write(by.hc, [firstCtr]), 'permission-denied');
+  await expectDeny('nhan vien khong tao bo dem lan dau', write(by.staff, [firstCtr]), 'permission-denied');
+  await expectAllow('hanh chinh MVN tao bo dem lan nhan hang dau', write(by.hcMvn, [firstCtr]));
+  // Hai người cùng nhận hàng lần đầu: người sau bị 'aborted', đọc lại thì thấy bộ đếm và tăng tiếp.
+  await expectDeny('tao bo dem lan hai bi aborted', write(by.hcMvn, [counterWrite('MVN', { state: 'unreadable' }, 2, NOW)]), 'aborted');
+  const readBack = await getDoc(doc(hcMvn, 'erp_asset_office', 'ctr-MVN'));
+  assert.equal(readBack.get('rev'), 3);
+  await expectAllow('tang bo dem sau khi doc lai', write(by.hcMvn, [counterWrite('MVN', { state: 'present', rev: 3, updatedAt: readBack.get('updatedAt') }, 5, later)]));
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    assert.equal((await getDoc(doc(ctx.firestore(), 'erp_asset_office', 'ctr-MVN'))).get('rev'), 5);
+  });
+  // Không đọc được mà máy chủ vẫn báo đã có sau mọi lần thử: báo thiếu quyền, không báo "có người vừa cập nhật".
+  const aborted = Object.assign(new Error('x'), { code: 'aborted' });
+  assert.equal((counterFailure({ state: 'unreadable' }, aborted) as { code: string }).code, 'permission-denied');
+  assert.equal(counterFailure({ state: 'missing' }, aborted), aborted);
 
   await testEnv.cleanup();
   console.log(`officeAssets.rules.test.ts: passed (khối ${blockBytes} byte)`);
