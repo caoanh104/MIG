@@ -1155,8 +1155,10 @@ function Stocktake(props: PanelProps) {
   };
 
   const updateLines = async (doc: OfficeDoc, lines: OfficeDoc['lines'], message: string) => {
-    if (doc.status === 'CLOSED') return false;
-    const latest = sessions.find((item) => item.id === doc.id) || doc;
+    // Xét trạng thái đã lưu, không xét bản truyền vào: nút "Chốt phiên" truyền { ...current, status: 'CLOSED' }.
+    const stored = sessions.find((item) => item.id === doc.id);
+    if (stored?.status === 'CLOSED') return false;
+    const latest = stored || doc;
     const merged = latest.updatedAt !== doc.updatedAt
       ? mergeStockLines(doc.lines || [], lines || [], latest.lines || [])
       : lines;
