@@ -3967,7 +3967,7 @@ match /erp_employee_change_logs/{docId} {
       function shipmentKeysOk() {
         return incoming().keys().hasOnly([
           'id', 'planId', 'entity', 'contractId', 'lotId', 'packingList', 'invoiceNumber', 'incoterm',
-          'bookingNo', 'customsDeclarationNo', 'customsStatus', 'status', 'shipDate', 'deliveredDate',
+          'bookingNo', 'customsDeclarationNo', 'customsStatus', 'shipmentKind', 'status', 'shipDate', 'deliveredDate',
           'attachments', 'updatedAt', 'updatedByUid'
         ]);
       }
@@ -3985,6 +3985,7 @@ match /erp_employee_change_logs/{docId} {
 
       function shipmentFieldsOk() {
         let loose = incoming().status == 'DRAFT' || incoming().status == 'CANCELLED';
+        let exp = incoming().get('shipmentKind', 'EXPORT') == 'EXPORT';
         let declared = incoming().status == 'DECLARED' || incoming().status == 'SHIPPED' || incoming().status == 'DELIVERED';
         return incoming().packingList is string && incoming().packingList.size() <= 2000 &&
           incoming().invoiceNumber is string && incoming().invoiceNumber.size() <= 64 &&
@@ -4003,7 +4004,8 @@ match /erp_employee_change_logs/{docId} {
             incoming().bookingNo.size() > 0 &&
             incoming().incoterm in ['EXW', 'FCA', 'FAS', 'FOB', 'CFR', 'CIF', 'CPT', 'CIP', 'DAP', 'DPU', 'DDP']
           )) &&
-          (!declared || (
+          incoming().get('shipmentKind', 'EXPORT') in ['DOMESTIC', 'EXPORT'] &&
+          (!declared || !exp || (
             incoming().customsDeclarationNo.size() > 0 &&
             incoming().customsStatus in ['SUBMITTED', 'CLEARED', 'HELD']
           )) &&
@@ -4018,7 +4020,7 @@ match /erp_employee_change_logs/{docId} {
         let next = incoming().status;
         return next == prev ||
           (prev == 'DRAFT' && (next == 'BOOKED' || next == 'CANCELLED')) ||
-          (prev == 'BOOKED' && (next == 'DECLARED' || next == 'CANCELLED')) ||
+          (prev == 'BOOKED' && (next == 'DECLARED' || next == 'CANCELLED' || (next == 'SHIPPED' && incoming().get('shipmentKind', 'EXPORT') == 'DOMESTIC'))) ||
           (prev == 'DECLARED' && (next == 'SHIPPED' || next == 'CANCELLED')) ||
           (prev == 'SHIPPED' && next == 'DELIVERED');
       }

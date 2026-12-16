@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { effectiveShipmentKind, SHIPMENT_KINDS, SHIPMENT_KIND_LABELS, type ShipmentKind } from '../../utils/shipmentKind';
 import { auth, saveErpDocument, subscribeErpCollection } from '../../lib/firebase';
 import { saveOrderLot } from '../../lib/orderLotsWriteApi';
 import { grantOrderRead, uploadOrderFile } from '../../lib/orderUpload';
@@ -612,9 +613,10 @@ function ShipmentCard({
   const patch = draft.id === shipment.id ? draft : {};
   const value = { ...shipment, ...patch };
   const set = (partial: Partial<OrderShipment>) => setDraft({ ...value, id: shipment.id, ...partial });
+  const kind = effectiveShipmentKind(value);
   const nextStatus: ShipmentStatus | null =
     shipment.status === 'DRAFT' ? 'BOOKED' :
-    shipment.status === 'BOOKED' ? 'DECLARED' :
+    shipment.status === 'BOOKED' ? (kind === 'DOMESTIC' ? 'SHIPPED' : 'DECLARED') :
     shipment.status === 'DECLARED' ? 'SHIPPED' :
     shipment.status === 'SHIPPED' ? 'DELIVERED' : null;
 
@@ -629,7 +631,8 @@ function ShipmentCard({
   return (
     <div className="space-y-2 rounded-lg bg-slate-50 p-2">
       <div className="font-bold">
-        {shipment.id} · {SHIPMENT_STATUS_LABELS[shipment.status]} · hải quan {CUSTOMS_STATUS_LABELS[shipment.customsStatus]}
+        {shipment.id} · {SHIPMENT_STATUS_LABELS[shipment.status]} ·{' '}
+        {effectiveShipmentKind(shipment) === 'DOMESTIC' ? 'giao trong nước' : `xuất khẩu, hải quan ${CUSTOMS_STATUS_LABELS[shipment.customsStatus]}`}
       </div>
       {canWrite && shipment.status !== 'DELIVERED' && shipment.status !== 'CANCELLED' && (
         <div className="grid gap-2 sm:grid-cols-2">
@@ -642,12 +645,26 @@ function ShipmentCard({
             ))}
           </select>
           <input value={value.bookingNo} onChange={(event) => set({ bookingNo: event.target.value })} placeholder="Booking / BL / AWB" className="rounded-lg border border-slate-300 p-2" />
-          <input value={value.customsDeclarationNo} onChange={(event) => set({ customsDeclarationNo: event.target.value })} placeholder="Số tờ khai" className="rounded-lg border border-slate-300 p-2" />
-          <select value={value.customsStatus} onChange={(event) => set({ customsStatus: event.target.value as CustomsStatus })} className="rounded-lg border border-slate-300 p-2">
+          <select
+            aria-label="Loại lô giao"
+            value={kind}
+            onChange={(event) => set({ shipmentKind: event.target.value as ShipmentKind })}
+            className="rounded-lg border border-slate-300 p-2 sm:col-span-2"
+          >
+            {SHIPMENT_KINDS.map((item) => (
+              <option key={item} value={item}>{SHIPMENT_KIND_LABELS[item]}</option>
+            ))}
+          </select>
+          {kind === 'EXPORT' && (
+            <>
+              <input value={value.customsDeclarationNo} onChange={(event) => set({ customsDeclarationNo: event.target.value })} placeholder="Số tờ khai" className="rounded-lg border border-slate-300 p-2" />
+              <select value={value.customsStatus} onChange={(event) => set({ customsStatus: event.target.value as CustomsStatus })} className="rounded-lg border border-slate-300 p-2">
             {(Object.keys(CUSTOMS_STATUS_LABELS) as CustomsStatus[]).map((item) => (
               <option key={item} value={item}>{CUSTOMS_STATUS_LABELS[item]}</option>
             ))}
-          </select>
+              </select>
+            </>
+          )}
           <input value={value.shipDate} onChange={(event) => set({ shipDate: event.target.value })} placeholder="Ngày xuất YYYY-MM-DD" className="rounded-lg border border-slate-300 p-2" />
           <input value={value.deliveredDate} onChange={(event) => set({ deliveredDate: event.target.value })} placeholder="Ngày giao YYYY-MM-DD" className="rounded-lg border border-slate-300 p-2" />
           <div className="flex flex-wrap gap-2 sm:col-span-2">
