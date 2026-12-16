@@ -6,6 +6,7 @@
 import type { ERPApprovalRequest } from '../types/erp';
 import { asciiLettersAndDigits } from './vietnamese';
 import { approvalEntity, buildApprovalRequest } from './approvals';
+import { buildPersonKeyResolver, type PersonIdentityDoc } from './attendancePerson';
 
 export const ATTENDANCE_COLLECTION = 'erp_attendance';
 export const ATTENDANCE_MODULE = '24_CHAM_CONG';
@@ -940,7 +941,9 @@ export interface SummarySource {
 
 export function buildMonthlySummary(source: SummarySource, calendar: WorkCalendar = DEFAULT_CALENDAR): PayrollMonthRow[] {
   const people = new Map<string, PayrollMonthRow>();
-  const ensure = (seed: {
+  // Một người có thể mang personKey khác nhau giữa bảng công (mã hồ sơ) và đơn phép/OT (uid): gộp về một khóa.
+  const resolveKey = buildPersonKeyResolver([...source.sheets, ...source.leaves, ...source.ots].filter((doc) => doc.entity === source.entity));
+  const ensure = (seed: PersonIdentityDoc & {
     personKey: string;
     employeeCode: string;
     employeeName: string;
@@ -948,14 +951,20 @@ export function buildMonthlySummary(source: SummarySource, calendar: WorkCalenda
     departmentCode: string;
     departmentName: string;
   }) => {
-    const current = people.get(seed.personKey);
-    if (current) return current;
+    const key = resolveKey(seed) || seed.personKey;
+    const current = people.get(key);
+    if (current) {
+      current.employeeCode = current.employeeCode || seed.employeeCode;
+      current.employeeName = current.employeeName || seed.employeeName;
+      current.ownerUid = current.ownerUid || seed.ownerUid;
+      return current;
+    }
     const row: PayrollMonthRow = {
       entity: source.entity,
       yearMonth: source.yearMonth,
       departmentCode: seed.departmentCode,
       departmentName: seed.departmentName,
-      personKey: seed.personKey,
+      personKey: key,
       employeeCode: seed.employeeCode,
       employeeName: seed.employeeName,
       ownerUid: seed.ownerUid,
@@ -974,7 +983,7 @@ export function buildMonthlySummary(source: SummarySource, calendar: WorkCalenda
       otTong: 0,
       timesheetLocked: source.locked
     };
-    people.set(seed.personKey, row);
+    people.set(key, row);
     return row;
   };
   const deptOk = (code: string) => !source.departmentCode || code === source.departmentCode;
