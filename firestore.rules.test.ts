@@ -4311,6 +4311,19 @@ async function main() {
   await expectDeny('trưởng phòng khác không duyệt tờ trình nhân sự', updateDoc(hroApproval(hroKdHead), { status: 'Đã phê duyệt' }));
   await expectDeny('chuyên viên HC-NS không duyệt tờ trình nhân sự', updateDoc(hroApproval(hroHc), { status: 'Đã phê duyệt' }));
   await expectAllow('trưởng phòng HC-NS duyệt tờ trình nhân sự', updateDoc(hroApproval(hroHead), { status: 'Đã phê duyệt' }));
+  // Quyết định không lương (Tiếp nhận) không có pay-<id>: đọc thử bị từ chối, nên decideApproval không được đọc
+  // phiếu lương khi body.hasPay khác true (src/utils/hrDecisionPay.ts), nếu không tờ trình kẹt "Chờ phê duyệt".
+  await expectDeny('Ban TGĐ đọc phiếu lương không tồn tại bị từ chối', getDoc(hroRef(hroBgm, 'pay-hro-dec-khong-luong')));
+  await expectAllow('Ban TGĐ đọc quyết định cần duyệt', getDoc(hroRef(hroBgm, 'hro-dec-1')));
+  await expectAllow('Ban TGĐ đọc phiếu lương có thật của quyết định Tăng lương', getDoc(hroRef(hroBgm, 'pay-hro-dec-1')));
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), 'erp_approvals', 'apr-hro-tgd'), {
+      id: 'apr-hro-tgd', title: 'Trình quyết định tiếp nhận', status: 'Chờ phê duyệt', brief: '',
+      sourceType: 'erp_hr_office', moduleCode: '25_TUYEN_DUNG_KPI', sourceId: 'hro-dec-1',
+      requesterUid: 'hro-hc', entity: 'MIG'
+    });
+  });
+  await expectAllow('Ban TGĐ chốt tờ trình quyết định nhân sự', updateDoc(doc(hroBgm, 'erp_approvals', 'apr-hro-tgd'), { status: 'Đã phê duyệt' }));
 
   const review = {
     id: 'hro-rev-1', kind: 'REV', entity: 'MIG', status: 'S', dept: 'PHONG_KINH_DOANH', owner: 'staff-1', viewers: ['hro-kdh'],
