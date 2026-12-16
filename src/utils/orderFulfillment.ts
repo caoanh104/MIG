@@ -2,6 +2,7 @@ import type { ERPUserAccount, OrderType } from '../types/erp';
 import { financeDutyOf, isAccountActive, isDeptHeadOf, isExecutiveUser } from './dutyRoles';
 import { isConfirmedReceipt, type ReceiptStatus } from './financeReceipt';
 import { isLegacyProduct } from './salesProcess';
+import { effectiveShipmentKind, isShipmentKind, type ShipmentKind } from './shipmentKind';
 
 export const ORDER_ATTACHMENT_LIMIT = 12;
 export const ORDER_MAX_ATTACHMENT_BYTES = 30 * 1024 * 1024;
@@ -106,6 +107,8 @@ export interface OrderShipment {
   bookingNo: string;
   customsDeclarationNo: string;
   customsStatus: CustomsStatus;
+  /** Tự chọn: lô cũ không có. Xem shipmentKind.ts. */
+  shipmentKind?: ShipmentKind;
   status: ShipmentStatus;
   shipDate: string;
   deliveredDate: string;
@@ -578,7 +581,8 @@ const SHIP_EDGE: Record<ShipmentStatus, ShipmentStatus[]> = {
   CANCELLED: []
 };
 
-export function canAdvanceShipment(from: ShipmentStatus, to: ShipmentStatus): boolean {
+export function canAdvanceShipment(from: ShipmentStatus, to: ShipmentStatus, kind: ShipmentKind = 'EXPORT'): boolean {
+  if (kind === 'DOMESTIC' && from === 'BOOKED' && to === 'SHIPPED') return true;
   return from === to || SHIP_EDGE[from].includes(to);
 }
 
@@ -626,7 +630,7 @@ export function initialShipment(input: {
 
 export function saveShipment(
   current: OrderShipment,
-  patch: Partial<Pick<OrderShipment, 'packingList' | 'invoiceNumber' | 'incoterm' | 'bookingNo' | 'customsDeclarationNo' | 'customsStatus' | 'status' | 'shipDate' | 'deliveredDate' | 'attachments'>> & {
+  patch: Partial<Pick<OrderShipment, 'shipmentKind' | 'packingList' | 'invoiceNumber' | 'incoterm' | 'bookingNo' | 'customsDeclarationNo' | 'customsStatus' | 'status' | 'shipDate' | 'deliveredDate' | 'attachments'>> & {
     status: ShipmentStatus;
   },
   uid: string,
@@ -644,7 +648,13 @@ export function saveShipment(
       (patch.shipDate ?? current.shipDate).trim() === current.shipDate &&
       (patch.deliveredDate ?? current.deliveredDate).trim() === current.deliveredDate;
     if (!same) return fail('Lô hàng đã kết thúc. Chỉ được thêm chứng từ.');
-  } else if (!canAdvanceShipment(current.status, patch.status)) {
+  } else if (
+    !canAdvanceShipment(
+      current.status,
+      patch.status,
+      effectiveShipmentKind({ ...current, shipmentKind: patch.shipmentKind ?? current.shipmentKind })
+    )
+  ) {
     return fail('Không nhảy cóc trạng thái xuất hàng.');
   }
   const next: OrderShipment = stamp(
@@ -664,6 +674,16 @@ export function saveShipment(
     uid,
     now
   );
+  // Lô còn mở luôn ghi loại rõ ràng (rules coi lô thiếu trường là xuất khẩu). Lô đã kết thúc giữ nguyên
+  // vì rules chỉ cho thêm chứng từ.
+  const chosenKind = patch.shipmentKind ?? current.shipmentKind;
+  if (chosenKind !== undefined && !isShipmentKind(chosenKind)) return fail('Loại lô giao không hợp lệ.');
+  if (current.status === 'DELIVERED' || current.status === 'CANCELLED') {
+    if (current.shipmentKind === undefined) delete next.shipmentKind;
+  } else {
+    next.shipmentKind = chosenKind ?? effectiveShipmentKind(current);
+  }
+  const kind = effectiveShipmentKind(next);
   if (next.packingList.length > 2000 || next.invoiceNumber.length > 64 || next.bookingNo.length > 64) {
     return fail('Packing list, số hóa đơn hoặc số vận đơn quá dài.');
   }
@@ -680,10 +700,10 @@ export function saveShipment(
       return fail('Cần packing list, số hóa đơn, Incoterm và số booking/BL/AWB trước khi rời nháp.');
     }
   }
-  if (next.status === 'DECLARED' || next.status === 'SHIPPED' || next.status === 'DELIVERED') {
-    if (!next.customsDeclarationNo) return fail('Cần số tờ khai hải quan.');
+  if (kind === 'EXPORT' && (next.status === 'DECLARED' || next.status === 'SHIPPED' || next.status === 'DELIVERED')) {
+    if (!next.customsDeclarationNo) return fail('Lô xuất khẩu cần số tờ khai hải quan. Nếu đây là lô giao trong nước, hãy đổi "Loại lô giao" sang giao trong nước.');
     if (!['SUBMITTED', 'CLEARED', 'HELD'].includes(next.customsStatus)) {
-      return fail('Tờ khai phải ở trạng thái đã nộp, thông quan hoặc đang giữ.');
+      return fail('Lô xuất khẩu cần tờ khai ở trạng thái đã nộp, thông quan hoặc đang giữ. Nếu đây là lô giao trong nước, hãy đổi "Loại lô giao" sang giao trong nước.');
     }
   }
   if ((next.status === 'SHIPPED' || next.status === 'DELIVERED') && !next.shipDate) {

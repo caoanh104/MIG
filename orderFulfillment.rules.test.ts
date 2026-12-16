@@ -621,7 +621,8 @@ async function main() {
     packingList: 'Thùng 1-4',
     invoiceNumber: 'INV-9',
     incoterm: 'FOB',
-    bookingNo: 'BL-7788'
+    bookingNo: 'BL-7788',
+    shipmentKind: 'EXPORT'
   }, 'sales-1', NOW), 'booked');
   await expectAllow('kinh doanh cập nhật booking', setDoc(doc(sales, 'erp_order_shipments', 'ship-new-1'), booked));
   await expectDeny('không nhảy cóc trạng thái xuất', setDoc(doc(logistics, 'erp_order_shipments', 'ship-new-1'), {
@@ -632,6 +633,16 @@ async function main() {
     customsStatus: 'CLEARED',
     updatedByUid: 'log-1'
   }));
+  await expectDeny('lô xuất khẩu khai báo mà thiếu số tờ khai', setDoc(doc(logistics, 'erp_order_shipments', 'ship-new-1'), {
+    ...booked,
+    status: 'DECLARED',
+    updatedByUid: 'log-1'
+  }));
+  await expectDeny('loại lô giao sai giá trị', setDoc(doc(logistics, 'erp_order_shipments', 'ship-new-1'), {
+    ...booked,
+    shipmentKind: 'KHAC',
+    updatedByUid: 'log-1'
+  }));
   await expectAllow('kế toán đọc lô hàng', getDoc(doc(finance, 'erp_order_shipments', 'ship-new-1')));
   const declared = must(saveShipment(booked, {
     status: 'DECLARED',
@@ -639,6 +650,31 @@ async function main() {
     customsStatus: 'CLEARED'
   }, 'log-1', NOW), 'declared');
   await expectAllow('kho vận khai hải quan', setDoc(doc(logistics, 'erp_order_shipments', 'ship-new-1'), declared));
+  // Lô trong nước (và lô cũ chưa có trường loại): rules chỉ đòi tờ khai với lô xuất khẩu.
+  const domesticBooked = { ...booked, id: 'ship-dom-1', shipmentKind: 'DOMESTIC', lotId: 'lot-new-1' };
+  const legacyBooked: Record<string, unknown> = { ...booked, id: 'ship-legacy-1' };
+  delete legacyBooked.shipmentKind;
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), 'erp_order_shipments', 'ship-dom-1'), domesticBooked);
+    await setDoc(doc(ctx.firestore(), 'erp_order_shipments', 'ship-legacy-1'), legacyBooked);
+  });
+  await expectAllow('lô trong nước đi thẳng BOOKED sang SHIPPED không cần tờ khai', setDoc(doc(logistics, 'erp_order_shipments', 'ship-dom-1'), {
+    ...domesticBooked,
+    status: 'SHIPPED',
+    shipDate: '2026-11-06',
+    updatedByUid: 'log-1'
+  }));
+  await expectDeny('lô cũ thiếu trường loại vẫn coi là xuất khẩu, không nhảy cóc', setDoc(doc(logistics, 'erp_order_shipments', 'ship-legacy-1'), {
+    ...legacyBooked,
+    status: 'SHIPPED',
+    shipDate: '2026-11-06',
+    updatedByUid: 'log-1'
+  }));
+  await expectDeny('lô cũ thiếu trường loại khai báo vẫn đòi tờ khai', setDoc(doc(logistics, 'erp_order_shipments', 'ship-legacy-1'), {
+    ...legacyBooked,
+    status: 'DECLARED',
+    updatedByUid: 'log-1'
+  }));
   const shipped = must(saveShipment(declared, { status: 'SHIPPED', shipDate: '2026-11-06' }, 'log-1', NOW), 'shipped');
   await expectAllow('kho vận ghi đã xuất', setDoc(doc(logistics, 'erp_order_shipments', 'ship-new-1'), shipped));
   const delivered = must(saveShipment(shipped, { status: 'DELIVERED', deliveredDate: '2026-11-10' }, 'log-1', NOW), 'delivered');

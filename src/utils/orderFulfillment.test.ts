@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { effectiveShipmentKind } from './shipmentKind';
 import {
   actualRevenueFromPayments,
   addAcceptanceAttachment,
@@ -239,9 +240,25 @@ const booked = saveShipment(
 );
 assert.equal(booked.ok, true);
 if (!booked.ok) throw new Error('booked');
+// Lô cũ không có trường loại và chưa có tờ khai: suy ra trong nước, đi thẳng được, và lưu loại rõ ràng.
+assert.equal(booked.value.shipmentKind, 'DOMESTIC');
+const domesticShipped = saveShipment(booked.value, { status: 'SHIPPED', shipDate: '2026-11-06' }, uid, NOW);
+assert.equal(domesticShipped.ok, true);
+// Lô xuất khẩu phải có tờ khai, thông báo tiếng Việt.
+const exportBooked = saveShipment(booked.value, { status: 'BOOKED', shipmentKind: 'EXPORT' }, uid, NOW);
+assert.equal(exportBooked.ok, true);
+if (!exportBooked.ok) throw new Error('exportBooked');
+assert.equal(saveShipment(exportBooked.value, { status: 'SHIPPED', shipDate: '2026-11-06' }, uid, NOW).ok, false);
+const noTk = saveShipment(exportBooked.value, { status: 'DECLARED' }, uid, NOW);
+assert.equal(noTk.ok, false);
+if (!noTk.ok) assert.match(noTk.message, /tờ khai/);
+// Lô cũ đã có số tờ khai thì suy ra xuất khẩu.
+assert.equal(effectiveShipmentKind({ customsDeclarationNo: 'TK-1', status: 'BOOKED' }), 'EXPORT');
+assert.equal(effectiveShipmentKind({ customsDeclarationNo: '', customsStatus: 'NONE', status: 'BOOKED' }), 'DOMESTIC');
+assert.equal(effectiveShipmentKind({ status: 'SHIPPED' }), 'EXPORT');
 const declared = saveShipment(
   booked.value,
-  { status: 'DECLARED', customsDeclarationNo: 'TK-2026-1', customsStatus: 'CLEARED' },
+  { status: 'DECLARED', shipmentKind: 'EXPORT', customsDeclarationNo: 'TK-2026-1', customsStatus: 'CLEARED' },
   uid,
   NOW
 );
