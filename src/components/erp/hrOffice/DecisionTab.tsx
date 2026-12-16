@@ -48,7 +48,7 @@ interface Props {
 
 export function DecisionTab({ rows, entity, uid, profileId = '', manager, canPay, people, employees, onSave, onSubmit, onApply, onError }: Props) {
   const mine = (id: string) => samePerson(id, uid, profileId);
-  const decisions = rows.filter((row) => row.kind === 'DEC' && (manager || mine(row.owner)));
+  const decisions = rows.filter((row) => row.kind === 'DEC' && (manager || mine(row.owner) || (canPay && row.status === 'I' && row.body.hasPay === true)));
   const [loadedPay, setLoadedPay] = useState<Record<string, number>>({});
   const missingPay = decisions
     .filter((row) => mine(row.owner) && row.status === 'I' && row.body.hasPay && payAmount(rows, row.id) == null)

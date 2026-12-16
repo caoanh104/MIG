@@ -251,3 +251,7 @@ assert.equal(sheet[1].includes(1500000), false);
 assert.equal(Object.keys(review).includes('title'), false);
 
 console.log('hrOffice.test.ts: all assertions passed');
+
+// Kế toán có truy vấn quyết định có lương đã ban hành; nhân viên thường và HC-NS (đã đọc cả pháp nhân) thì không cần.
+assert.ok(hrQueries(kt, 'uid-kt').some((query) => ['DEC', 'I', true].every((value) => query.equals.some((item) => item.value === value))));
+assert.equal(hrQueries(kd, 'uid-kd').some((query) => query.equals.some((item) => item.field === 'body.hasPay')), false);
