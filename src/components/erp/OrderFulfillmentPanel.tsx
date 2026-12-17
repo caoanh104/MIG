@@ -11,6 +11,9 @@ import type { ERPContract } from '../../types/erp';
 import { orderTypeLabel } from '../../utils/salesProcess';
 import { contractMassProductionGate } from '../../utils/contractModel';
 import { approveLotQuality, approveSampleQuality, canApproveBoardQuality } from '../../utils/boardQuality';
+import { bookedContractCosts, orderPnlFigures } from '../../utils/orderProfit';
+import { AfterSaleSection } from './fulfillment/AfterSaleSection';
+import { AdvancePanel } from './finance/AdvancePanel';
 import { useOrderFlow } from '../../lib/orderFlowApi';
 import { bomLockedGate } from '../../../functions/src/orderFlow';
 import { defectWaste, internallyAcceptedLotIds, SHIP_NEEDS_INTERNAL_ACCEPTANCE } from '../../utils/orderWaste';
@@ -45,7 +48,6 @@ import {
   reserveLotForShipment,
   markSampleMade,
   massProductionGate,
-  pnlView,
   recordSampleQa,
   reopenSample,
   saveShipment,
@@ -209,7 +211,7 @@ function OrderFulfillmentDialog({
       <div className="max-h-[88vh] w-full max-w-3xl space-y-4 overflow-auto rounded-2xl bg-white p-5 text-xs text-slate-800">
         <div className="flex items-start justify-between gap-3">
           <div>
-            <h4 className="text-sm font-bold text-slate-900">Nghiệm thu, xuất hàng và lãi lỗ — {contract.code}</h4>
+            <h4 className="text-sm font-bold text-slate-900">Nghiệm thu, xuất hàng, lãi lỗ và sau bán — {contract.code}</h4>
             <p className="text-slate-500">
               {orderTypeLabel(orderType)} · {entity}. Ba bước này mở sau khi kế hoạch đã được duyệt.
             </p>
@@ -259,6 +261,8 @@ function OrderFulfillmentDialog({
           busy={busy}
           onRun={run}
         />
+        <AfterSaleSection contract={contract} planId={planId} lots={lots} shipments={shipments} ncrs={ncrs} onToast={onToast} />
+        <AdvancePanel contract={contract} planId={planId} entity={entity} onToast={onToast} heading="6. Tạm ứng và quyết toán chi phí đơn" />
       </div>
     </Modal>
   );
@@ -816,9 +820,12 @@ function PnlSection({
   busy: boolean;
   onRun: (work: () => Promise<void>, ok: string) => Promise<void>;
 }) {
-  const { currentUser } = useERP();
+  const { currentUser, expenses, canAccessSubsystem } = useERP();
   const entity = contract.entity;
   const [costs, setCosts] = useState({ materials: '', labour: '', overhead: '', logistics: '', customsFees: '', note: '' });
+  // Chi phí R&D (Nợ TK 242) tính từ sổ, không lưu trong erp_order_pnl (rules khóa danh sách trường). Xem utils/orderProfit.ts.
+  const booked = useMemo(() => bookedContractCosts(expenses, contract.code), [expenses, contract.code]);
+  const ledgerVisible = canAccessSubsystem('15_TAI_CHINH');
   if (!canReadOrderPnl(currentUser, entity)) {
     return (
       <section className="rounded-xl border border-slate-200 p-3">
@@ -827,8 +834,7 @@ function PnlSection({
       </section>
     );
   }
-  const view = pnl ? pnlView(pnl.locked ? pnl : { ...pnl, actualRevenue: revenue.actualRevenue }) : null;
-  const shown = pnl && !pnl.locked ? { ...pnl, actualRevenue: revenue.actualRevenue } : pnl;
+  const f = pnl ? orderPnlFigures(pnl, { confirmedRevenue: revenue.actualRevenue, rdCost: booked.rd242 }) : null;
 
   return (
     <section className="space-y-2 rounded-xl border border-slate-200 p-3">
@@ -858,7 +864,7 @@ function PnlSection({
           Lập bảng lãi lỗ
         </button>
       )}
-      {shown && view && (
+      {f && (
         <table className="w-full border-collapse text-left">
           <thead>
             <tr className="text-slate-500">
@@ -871,29 +877,45 @@ function PnlSection({
           <tbody>
             <tr>
               <td>Doanh thu</td>
-              <td>{money(shown.plannedRevenue)}</td>
-              <td>{money(shown.actualRevenue)}</td>
-              <td>{money(view.revenueVariance)}</td>
+              <td>{money(f.plannedRevenue)}</td>
+              <td>{money(f.actualRevenue)}</td>
+              <td>{money(f.revenueVariance)}</td>
+            </tr>
+            <tr className="text-slate-500">
+              <td className="pl-3">Chi phí Kế toán nhập</td>
+              <td></td>
+              <td>{money(f.storedActualCost)}</td>
+              <td></td>
+            </tr>
+            <tr className="text-slate-500">
+              <td className="pl-3">Chi phí R&amp;D (TK 242, từ sổ)</td>
+              <td></td>
+              <td>{ledgerVisible ? money(f.rdCost) : 'Không có quyền xem sổ'}</td>
+              <td></td>
             </tr>
             <tr>
               <td>Chi phí</td>
-              <td>{money(shown.plannedCost)}</td>
-              <td>{money(view.actualCost)}</td>
-              <td>{money(view.costVariance)}</td>
+              <td>{money(f.plannedCost)}</td>
+              <td>{money(f.actualCost)}</td>
+              <td>{money(f.costVariance)}</td>
             </tr>
             <tr>
               <td>Lãi gộp</td>
-              <td>{money(view.plannedMargin)} ({view.plannedMarginPercent}%)</td>
-              <td>{money(view.actualMargin)} ({view.actualMarginPercent}%)</td>
-              <td>{money(view.marginVariance)}</td>
+              <td>{money(f.plannedMargin)} ({f.plannedMarginPercent}%)</td>
+              <td>{money(f.actualMargin)} ({f.actualMarginPercent}%)</td>
+              <td>{money(f.marginVariance)}</td>
             </tr>
           </tbody>
         </table>
       )}
-      {shown && (
+      {f && (
         <p className="text-slate-500">
           Doanh thu thực tế lấy từ phiếu thu đã xác nhận{revenue.invoiceNumbers.length > 0 ? ` (${revenue.invoiceNumbers.join(', ')})` : ''}.
-          {shown.locked ? ' Bảng đã khóa.' : ' Kế toán trưởng có thể khóa khi số liệu đã chốt.'}
+          {' '}Dòng R&amp;D cộng tự động các phiếu chi đã duyệt ghi Nợ TK 242 có mã hợp đồng {contract.code}
+          {booked.rdEntries.length > 0 ? ` (${booked.rdEntries.map((e) => e.code).join(', ')})` : ''}; không nhập lại R&amp;D vào 5 ô bên dưới.
+          {booked.advances > 0 ? ` Tạm ứng chưa quyết toán (Nợ TK 141) ${money(booked.advances)} chưa tính là chi phí.` : ''}
+          {f.locked ? ' Bảng đã khóa; dòng R&D vẫn đọc theo sổ hiện tại.' : ' Kế toán trưởng có thể khóa khi số liệu đã chốt.'}
+          {' '}Đây là nguồn lãi lỗ chuẩn của đơn; KD07 đọc lại số này.
         </p>
       )}
       {pnl && !pnl.locked && canEditOrderPnl(currentUser, entity) && (
