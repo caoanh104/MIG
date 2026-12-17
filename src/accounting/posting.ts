@@ -287,8 +287,16 @@ function postingAccountState(
 /** Chứng từ kế toán tổng hợp và số dư đầu kỳ (sổ cái), không phải phiếu chi. Xem generalLedger.ts. */
 export function isLedgerOnlyEntry(entry: { id?: string; kind?: string }): boolean {
   if (entry.kind === 'GENERAL_JOURNAL' || entry.kind === 'OPENING_BALANCE') return true;
+  if (isInvoiceDocument(entry)) return true;
   const id = entry.id || '';
   return id.startsWith('gj-') || id.startsWith('opening-balance-');
+}
+
+/** Hóa đơn GTGT điện tử và cấu hình ký hiệu: không phải chứng từ ghi sổ (xem eInvoice.ts). */
+export function isInvoiceDocument(entry: { id?: string; kind?: string }): boolean {
+  if (entry.kind === 'E_INVOICE' || entry.kind === 'E_INVOICE_CONFIG') return true;
+  const id = entry.id || '';
+  return id.startsWith('einv-') || id.startsWith('einvoice-config-');
 }
 
 export function isOperatingExpense(entry: { id?: string; kind?: string; voucherKind?: string }): boolean {

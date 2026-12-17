@@ -14,7 +14,7 @@
 import { entryDateIso, isPostedToBank } from './bankLedger';
 import { isIsoDate, viFromIso } from './bankCatalogue';
 import { chartAccount } from './chartOfAccounts';
-import { asCompanyEntity, isStoredCatalogue } from './posting';
+import { asCompanyEntity, isInvoiceDocument, isStoredCatalogue } from './posting';
 import type { CompanyEntity, DateRange, LedgerEntry } from './types';
 
 export const GENERAL_JOURNAL_KIND = 'GENERAL_JOURNAL';
@@ -230,7 +230,7 @@ export function buildGeneralLedger(entries: readonly StoredJournalDoc[], entity:
   let opening: OpeningBalance | null = null;
 
   for (const entry of entries) {
-    if (isStoredCatalogue(entry)) continue;
+    if (isStoredCatalogue(entry) || isInvoiceDocument(entry)) continue;
     if (asCompanyEntity(entry.entity) !== entity) continue;
     if (isOpeningBalance(entry)) {
       if (entry.id !== openingDocId(entity)) continue;
