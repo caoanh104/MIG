@@ -3893,6 +3893,28 @@ async function main() {
   await expectDeny('không đổi pháp nhân', updateDoc(libRef(vtMig, 'lib-noibo0001'), { entity: 'MVN' }));
   await expectDeny('nhân viên không sửa tài liệu', updateDoc(libRef(kdMig, 'lib-noibo0001'), { title: 'Sửa' }));
   await expectDeny('trưởng phòng không chuyển tài liệu sang phòng mình', updateDoc(libRef(kdHead, 'lib-noibo0001'), { ownerDept: 'PHONG_KINH_DOANH' }));
+  // Sắp xếp thư mục: chuyển tài liệu / đổi tên thư mục chỉ đổi trường folder.
+  const libMove = (folder: string) => ({ folder, updatedBy: 'x', updatedAt: '2026-12-17T00:00:00Z' });
+  await expectAllow('văn thư chuyển tài liệu sang thư mục khác', updateDoc(libRef(vtMig, 'lib-noibo0001'), libMove('Hành chính tổng hợp / Mẫu biểu')));
+  await expectDeny('nhân viên không chuyển thư mục tài liệu', updateDoc(libRef(kdMig, 'lib-noibo0001'), libMove('Linh tinh')));
+  await expectAllow('trưởng phòng chuyển thư mục tài liệu phòng mình', updateDoc(libRef(kdHead, 'lib-kdh00001'), libMove('Kinh doanh / Biểu mẫu')));
+  await expectDeny('trưởng phòng không chuyển thư mục tài liệu phòng khác', updateDoc(libRef(kdHead, 'lib-noibo0001'), libMove('Kinh doanh / Biểu mẫu')));
+  await expectDeny('thư mục rỗng bị chặn', updateDoc(libRef(vtMig, 'lib-noibo0001'), libMove('')));
+  await expectDeny('thư mục dài quá 200 ký tự bị chặn', updateDoc(libRef(vtMig, 'lib-noibo0001'), libMove('x'.repeat(201))));
+  {
+    // Đổi tên thư mục theo lô: một tài liệu không có quyền thì cả lô không ghi.
+    const mixed = writeBatch(kdHead);
+    mixed.update(libRef(kdHead, 'lib-kdh00001'), libMove('Kinh doanh / Lô'));
+    mixed.update(libRef(kdHead, 'lib-noibo0001'), libMove('Kinh doanh / Lô'));
+    await expectDeny('lô đổi thư mục có tài liệu không có quyền bị chặn cả lô', mixed.commit());
+    let afterFolder: unknown = null;
+    await testEnv.withSecurityRulesDisabled(async (ctx) => { afterFolder = (await getDoc(doc(ctx.firestore(), 'erp_library_files', 'lib-kdh00001'))).data()?.folder; });
+    assert.equal(afterFolder, 'Kinh doanh / Biểu mẫu', 'lô bị chặn không được ghi nửa chừng');
+    const ok = writeBatch(vtMig);
+    ok.update(libRef(vtMig, 'lib-noibo0001'), libMove('Văn thư / Lô'));
+    ok.update(libRef(vtMig, 'lib-phong0001'), libMove('Văn thư / Lô / Con'));
+    await expectAllow('văn thư đổi thư mục theo lô', ok.commit());
+  }
   await expectAllow('văn thư chuyển vào lưu trữ', updateDoc(libRef(vtMig, 'lib-noibo0001'), { status: 'ARCHIVED' }));
   await expectDeny('văn thư không xóa hẳn', deleteDoc(libRef(vtMig, 'lib-noibo0001')));
   await expectAllow('quản trị xóa được', deleteDoc(libRef(claimAdmin, 'lib-noibo0001')));

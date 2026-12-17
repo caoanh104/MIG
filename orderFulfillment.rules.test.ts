@@ -675,6 +675,40 @@ async function main() {
     status: 'DECLARED',
     updatedByUid: 'log-1'
   }));
+  // Incoterm + booking/BL/AWB: lô trong nước mặc định không bắt buộc, tích ô thì bắt buộc; xuất khẩu và lô cũ chặt như trước.
+  const termsDraft = { ...shipment, packingList: 'Thùng 1-2', invoiceNumber: 'INV-10', updatedByUid: 'log-1' };
+  const termsIds = ['ship-tt-dom', 'ship-tt-tick', 'ship-tt-exp', 'ship-tt-old'];
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    for (const id of termsIds) await setDoc(doc(ctx.firestore(), 'erp_order_shipments', id), { ...termsDraft, id });
+  });
+  const termsSet = (id: string, extra: Record<string, unknown>) =>
+    setDoc(doc(logistics, 'erp_order_shipments', id), { ...termsDraft, id, status: 'BOOKED', ...extra });
+  await expectDeny('ô tích Incoterm sai kiểu', termsSet('ship-tt-dom', { shipmentKind: 'DOMESTIC', needsIncotermBooking: 'khong' }));
+  await expectDeny('lô trong nước không tích vẫn cần packing list', termsSet('ship-tt-dom', {
+    shipmentKind: 'DOMESTIC', needsIncotermBooking: false, packingList: ''
+  }));
+  await expectAllow('lô trong nước không tích: không cần Incoterm/booking', termsSet('ship-tt-dom', {
+    shipmentKind: 'DOMESTIC', needsIncotermBooking: false
+  }));
+  await expectDeny('lô trong nước có tích: thiếu Incoterm/booking bị chặn', termsSet('ship-tt-tick', {
+    shipmentKind: 'DOMESTIC', needsIncotermBooking: true
+  }));
+  await expectDeny('lô trong nước có tích: thiếu booking bị chặn', termsSet('ship-tt-tick', {
+    shipmentKind: 'DOMESTIC', needsIncotermBooking: true, incoterm: 'DAP'
+  }));
+  await expectAllow('lô trong nước có tích: đủ Incoterm/booking', termsSet('ship-tt-tick', {
+    shipmentKind: 'DOMESTIC', needsIncotermBooking: true, incoterm: 'DAP', bookingNo: 'VD-1'
+  }));
+  await expectDeny('lô xuất khẩu bỏ tích vẫn bắt buộc Incoterm/booking', termsSet('ship-tt-exp', {
+    shipmentKind: 'EXPORT', needsIncotermBooking: false
+  }));
+  await expectAllow('lô xuất khẩu đủ Incoterm/booking', termsSet('ship-tt-exp', {
+    shipmentKind: 'EXPORT', needsIncotermBooking: false, incoterm: 'FOB', bookingNo: 'BL-1'
+  }));
+  await expectDeny('lô trong nước cũ thiếu trường ô tích: coi như đã tích', termsSet('ship-tt-old', { shipmentKind: 'DOMESTIC' }));
+  await expectAllow('lô trong nước cũ thiếu trường ô tích, đủ Incoterm/booking', termsSet('ship-tt-old', {
+    shipmentKind: 'DOMESTIC', incoterm: 'DAP', bookingNo: 'VD-2'
+  }));
   const shipped = must(saveShipment(declared, { status: 'SHIPPED', shipDate: '2026-11-06' }, 'log-1', NOW), 'shipped');
   await expectAllow('kho vận ghi đã xuất', setDoc(doc(logistics, 'erp_order_shipments', 'ship-new-1'), shipped));
   const delivered = must(saveShipment(shipped, { status: 'DELIVERED', deliveredDate: '2026-11-10' }, 'log-1', NOW), 'delivered');

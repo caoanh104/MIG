@@ -3967,7 +3967,7 @@ match /erp_employee_change_logs/{docId} {
       function shipmentKeysOk() {
         return incoming().keys().hasOnly([
           'id', 'planId', 'entity', 'contractId', 'lotId', 'packingList', 'invoiceNumber', 'incoterm',
-          'bookingNo', 'customsDeclarationNo', 'customsStatus', 'shipmentKind', 'status', 'shipDate', 'deliveredDate',
+          'bookingNo', 'customsDeclarationNo', 'customsStatus', 'shipmentKind', 'needsIncotermBooking', 'status', 'shipDate', 'deliveredDate',
           'attachments', 'updatedAt', 'updatedByUid'
         ]);
       }
@@ -3987,6 +3987,8 @@ match /erp_employee_change_logs/{docId} {
         let loose = incoming().status == 'DRAFT' || incoming().status == 'CANCELLED';
         let exp = incoming().get('shipmentKind', 'EXPORT') == 'EXPORT';
         let declared = incoming().status == 'DECLARED' || incoming().status == 'SHIPPED' || incoming().status == 'DELIVERED';
+        // Lô trong nước chỉ đòi Incoterm + booking khi tích ô; lô cũ thiếu trường coi như đã tích.
+        let terms = incoming().get('needsIncotermBooking', true);
         return incoming().packingList is string && incoming().packingList.size() <= 2000 &&
           incoming().invoiceNumber is string && incoming().invoiceNumber.size() <= 64 &&
           incoming().bookingNo is string && incoming().bookingNo.size() <= 64 &&
@@ -4001,9 +4003,12 @@ match /erp_employee_change_logs/{docId} {
           (loose || (
             incoming().packingList.size() > 0 &&
             incoming().invoiceNumber.size() > 0 &&
-            incoming().bookingNo.size() > 0 &&
-            incoming().incoterm in ['EXW', 'FCA', 'FAS', 'FOB', 'CFR', 'CIF', 'CPT', 'CIP', 'DAP', 'DPU', 'DDP']
+            ((!exp && terms == false) || (
+              incoming().bookingNo.size() > 0 &&
+              incoming().incoterm in ['EXW', 'FCA', 'FAS', 'FOB', 'CFR', 'CIF', 'CPT', 'CIP', 'DAP', 'DPU', 'DDP']
+            ))
           )) &&
+          terms is bool &&
           incoming().get('shipmentKind', 'EXPORT') in ['DOMESTIC', 'EXPORT'] &&
           (!declared || !exp || (
             incoming().customsDeclarationNo.size() > 0 &&
