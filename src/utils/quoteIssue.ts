@@ -1,8 +1,9 @@
 /**
- * Lưu đồ đơn hàng MIG, bước II–III: Kinh doanh chỉ gửi báo giá cho khách sau khi
+ * Lưu đồ đơn hàng, bước II–III: Kinh doanh chỉ gửi báo giá cho khách sau khi
  * Phòng Tài chính - Kế toán xác nhận giá bán và phiếu giá đã được duyệt.
- * Pháp nhân MIG gồm sản phẩm cũ, sản phẩm mới và nghiên cứu phát triển (R&D MIG).
- * MVN và MSG đi ngoài cổng này.
+ * Áp cho cả ba pháp nhân MIG, MVN, MSG (chủ repo chốt Ban TGĐ duyệt mọi đơn).
+ * Khách đề nghị chỉnh giá (NEGOTIATING): không gửi được cho tới khi sửa giá và trình lại,
+ * hoặc khách đồng ý giữ giá cũ.
  *
  * Dưới ngưỡng duyệt, tuyến phiếu giá vẫn là Trưởng phòng KD (miễn hiện có).
  * Từ ngưỡng trở lên, tuyến là Ban TGĐ. Đổi giá bán thì xóa xác nhận và mở lại phiếu.
@@ -18,6 +19,7 @@ export type QuoteIssueStep =
   | 'WAIT_DEPT'
   | 'RETURNED'
   | 'STALE'
+  | 'NEGOTIATING'
   | 'READY';
 
 type IssueQuote = {
@@ -34,9 +36,12 @@ type IssueQuote = {
 
 const RELEASED = new Set(['SENT', 'ACCEPTED', 'CONVERTED']);
 
-/** MIG và bản ghi thiếu pháp nhân (rules coi là MIG). MVN/MSG giữ nguyên. */
-export function quoteUsesMigPriceGate(quote: { entity?: string | null }): boolean {
-  return quote.entity !== 'MVN' && quote.entity !== 'MSG';
+/**
+ * Mọi pháp nhân đều qua cổng duyệt giá trước khi gửi khách (firestore.rules không còn ngoại lệ MVN/MSG).
+ * Giữ tên cũ để các màn hình đang gọi không phải đổi.
+ */
+export function quoteUsesMigPriceGate(_quote: { entity?: string | null }): boolean {
+  return true;
 }
 
 export function priceSheetIdForQuote(quoteId: string): string {
@@ -80,6 +85,7 @@ export function quoteIssueStep(
   sheet: Pick<ERPApprovalRequest, 'kind' | 'status' | 'financeConfirm' | 'routeTo' | 'amountVnd'> | null | undefined
 ): QuoteIssueStep {
   if (!quoteUsesMigPriceGate(quote)) return 'UNGOVERNED';
+  if (quote.status === 'NEGOTIATING') return 'NEGOTIATING';
   if (RELEASED.has(quote.status || '')) return 'GRANDFATHERED';
   if (quote.status === 'EXPIRED') {
     if (!sheet || sheet.kind !== 'PRICE_SHEET') return 'GRANDFATHERED';
@@ -110,6 +116,8 @@ export function quoteIssueLabel(step: QuoteIssueStep, status?: string): string {
       return 'Đã trả lại — Kinh doanh sửa giá rồi trình lại';
     case 'STALE':
       return 'Giá đã đổi — chờ TCKT xác nhận lại';
+    case 'NEGOTIATING':
+      return 'Khách đề nghị chỉnh giá — Kinh doanh sửa giá rồi trình lại';
     case 'READY':
       return 'Đã duyệt giá — có thể gửi khách';
     case 'GRANDFATHERED':

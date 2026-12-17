@@ -52,6 +52,7 @@ const LABELS: Record<string, string> = {
   DELIVERED: 'Đã trả khách',
   ELIGIBLE: 'Đủ điều kiện',
   PENDING_APPROVAL: 'Chờ duyệt',
+  NEGOTIATING: 'Khách đề nghị chỉnh giá',
   PERIOD_LOCKED: 'Đã khóa kỳ',
   CLAWBACK_REFUND: 'Hoàn hoa hồng',
   PROVISIONAL: 'Tạm tính',
