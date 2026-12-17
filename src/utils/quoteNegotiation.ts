@@ -37,7 +37,7 @@ export function recordCustomerCounter<T extends NegotiableQuote>(
   targetTotal: number,
   by: string,
   now: Date = new Date()
-): T & { status: 'NEGOTIATING'; negotiationRounds: QuoteNegotiationRound[] } {
+): Omit<T, 'status' | 'negotiationRounds'> & { status: 'NEGOTIATING'; negotiationRounds: QuoteNegotiationRound[] } {
   const rounds = quote.negotiationRounds || [];
   const round: QuoteNegotiationRound = {
     round: rounds.length + 1,
@@ -52,7 +52,7 @@ export function recordCustomerCounter<T extends NegotiableQuote>(
     status: 'NEGOTIATING',
     negotiationRounds: [...rounds, round].slice(-NEGOTIATION_ROUNDS_MAX),
     updatedAt: now.toISOString()
-  } as T & { status: 'NEGOTIATING'; negotiationRounds: QuoteNegotiationRound[] };
+  };
 }
 
 function closeLast(
@@ -86,7 +86,7 @@ export function keepApprovedPrice<T extends NegotiableQuote>(
   quote: T,
   by: string,
   now: Date = new Date()
-): T & { status: 'SENT' } {
+): Omit<T, 'status'> & { status: 'SENT' } {
   const rounds = closeLast(quote.negotiationRounds, {
     outcome: 'KEPT',
     closedAt: now.toISOString(),
@@ -97,7 +97,7 @@ export function keepApprovedPrice<T extends NegotiableQuote>(
     ...(rounds ? { negotiationRounds: rounds } : {}),
     status: 'SENT',
     updatedAt: now.toISOString()
-  } as T & { status: 'SENT' };
+  };
 }
 
 /** Dòng ghi vào brief của tờ trình giá trình lại, để TCKT và Ban TGĐ biết vì sao giá đổi. */

@@ -1,6 +1,6 @@
 // Lưu đồ V10.03 giai đoạn I–III: hồ sơ dự án, báo giá đầu vào NCC, cổng cơ hội khi lập báo giá, thương lượng giá.
 import assert from 'node:assert/strict';
-import type { ProjectProfile, SupplierInputQuote } from '../types/erp';
+import type { ERPQuote, ProjectProfile, SupplierInputQuote } from '../types/erp';
 import {
   cooperationMismatch,
   emptyProjectProfile,
@@ -173,7 +173,7 @@ const candidates = quoteCandidateLeads(
 assert.deepEqual(candidates.map((item) => item.id), ['b', 'a'], 'chỉ cơ hội mở của khách, đã duyệt xếp trước');
 
 // ---- Bước III: khách đề nghị chỉnh giá, lịch sử các vòng ----
-const sent = { status: 'SENT' as const, totalAmount: 1_100_000, negotiationRounds: undefined };
+const sent: Pick<ERPQuote, 'status' | 'totalAmount' | 'negotiationRounds'> = { status: 'SENT', totalAmount: 1_100_000 };
 assert.equal(canRecordNegotiation(sent), true);
 assert.equal(canRecordNegotiation({ status: 'PENDING_APPROVAL' }), false);
 assert.notEqual(negotiationIssue('  ', 0), '');
