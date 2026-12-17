@@ -254,6 +254,8 @@ export function canDecideApprovalItem(
   if (item.sourceType === 'erp_ecn' && item.moduleCode === '06_RD_NPI') return false;
   // Ý tưởng sản phẩm (KD04) đi nhờ luồng erp_ecn nhưng chủ trương do Ban Tổng Giám đốc quyết định.
   if (item.sourceType === 'erp_ecn' && item.moduleCode === 'KD04') return isExecutiveUser(user);
+  // Kế hoạch kinh doanh của Chi nhánh 1 (lưu đồ VIII.2) cũng đi nhờ erp_ecn, Ban Tổng Giám đốc duyệt.
+  if (item.sourceType === 'erp_ecn' && item.moduleCode === 'CN1') return isExecutiveUser(user);
   if (item.sourceType === 'erp_ecn' || item.moduleCode === '07_SAN_PHAM_CAU_HINH') return canApproveEcn(user);
   if (item.sourceType === 'erp_ncr' || item.moduleCode === '12_CHAT_LUONG') return canApproveNcr(user);
   if (item.sourceType === 'erp_scan_events' || item.moduleCode === '11_THUC_HIEN_SX') return canConfirmScan(user);

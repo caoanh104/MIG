@@ -79,7 +79,8 @@ const SALES_CODES: SubsystemCode[] = [
   'KD08',
   'KD09',
   'KD10',
-  'KD11'
+  'KD11',
+  'CN1'
 ];
 
 export const AdminSidebar: React.FC<AdminSidebarProps> = ({

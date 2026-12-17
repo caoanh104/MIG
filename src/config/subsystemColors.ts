@@ -112,6 +112,20 @@ export const SUBSYSTEM_THEMES: Record<SubsystemCode, SubsystemColorTheme> = {
     softBadge: 'bg-emerald-100 text-emerald-800 border-emerald-200'
   },
   'KD09': INDIGO_SALES_THEME,
+  'CN1': {
+    name: 'Teal Branch',
+    activeBg: 'bg-gradient-to-r from-teal-600 to-cyan-700 text-white',
+    activeBorder: 'border-teal-600',
+    activeShadow: 'shadow-teal-600/25',
+    iconBoxBg: 'bg-teal-100 group-hover:bg-teal-200',
+    iconText: 'text-teal-700',
+    numBadge: 'text-teal-800 bg-teal-50 border-teal-200',
+    headerBarGradient: 'from-teal-600 via-cyan-600 to-sky-700',
+    headerTintBg: 'bg-gradient-to-br from-white via-white to-teal-50/70',
+    headerBorder: 'border-teal-200/80',
+    primaryBtn: 'bg-teal-600 hover:bg-teal-700 text-white',
+    softBadge: 'bg-teal-100 text-teal-800 border-teal-200'
+  },
   'KD10': ROYAL_LEGAL_THEME,
   'KD11': {
     name: 'Purple SLA Care',
