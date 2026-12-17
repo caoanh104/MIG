@@ -26,6 +26,7 @@ import {
   type OrderAcceptance,
   type OrderLot
 } from './src/utils/orderFulfillment';
+import { confirmSampleOnBehalf } from './src/utils/sampleConfirm';
 
 const NOW = '2026-11-04T02:00:00.000Z';
 
@@ -455,8 +456,34 @@ async function main() {
     { ...must(approveSampleQuality(passedQa, 'Ban TGĐ', 'board-1', 'Đạt', NOW), 'bq-x'), boardQuality: { by: 'X', byUid: 'qa-1', at: NOW, note: '' } }));
   const boardSample = must(approveSampleQuality(passedQa, 'Ban TGĐ', 'board-1', 'Chất lượng mẫu đạt', NOW), 'bq');
   await expectAllow('Ban TGĐ duyệt chất lượng mẫu', setDoc(doc(board, 'erp_order_acceptance', 'plan-new-1'), boardSample));
-  const approved = must(confirmSampleCustomer(boardSample, 'APPROVED', 'Khách đồng ý sản xuất', 'auth-head', NOW), 'cust');
-  await expectAllow('trưởng phòng qua email xác nhận khách', setDoc(doc(emailHead, 'erp_order_acceptance', 'plan-new-1'), approved));
+  // Khách tự xác nhận trên cổng (hàm confirmPortalSample). Ghi thay của nhân sự phải ghi rõ "ghi thay" và lý do.
+  const bare = must(confirmSampleCustomer(boardSample, 'APPROVED', 'Khách đồng ý sản xuất', 'auth-head', NOW), 'cust');
+  await expectDeny('ghi ý khách không kèm "ghi thay khách" bị từ chối', setDoc(doc(emailHead, 'erp_order_acceptance', 'plan-new-1'), bare));
+  const approved = must(
+    confirmSampleOnBehalf(boardSample, 'APPROVED', 'Khách đồng ý sản xuất', 'Khách xác nhận qua email', { name: 'TP KD', uid: 'auth-head' }, NOW),
+    'cust'
+  );
+  await expectDeny('ghi thay thiếu lý do', setDoc(doc(emailHead, 'erp_order_acceptance', 'plan-new-1'),
+    { ...approved, customerConfirm: { ...approved.customerConfirm!, reason: '' } }));
+  await expectDeny('ghi thay mạo danh khách tự xác nhận', setDoc(doc(emailHead, 'erp_order_acceptance', 'plan-new-1'),
+    { ...approved, customerConfirm: { ...approved.customerConfirm!, mode: 'CUSTOMER' } }));
+  await expectDeny('ghi thay đứng tên người khác', setDoc(doc(emailHead, 'erp_order_acceptance', 'plan-new-1'),
+    { ...approved, customerConfirm: { ...approved.customerConfirm!, byUid: 'head-1' } }));
+  await expectDeny('quyết định ghi thay lệch với ý khách', setDoc(doc(emailHead, 'erp_order_acceptance', 'plan-new-1'),
+    { ...approved, customerConfirm: { ...approved.customerConfirm!, decision: 'REJECTED' } }));
+  await expectDeny('nhân viên kinh doanh không ghi thay khách', setDoc(doc(sales, 'erp_order_acceptance', 'plan-new-1'),
+    must(confirmSampleOnBehalf(boardSample, 'APPROVED', 'Đồng ý', 'Qua email', { name: 'NV', uid: 'sales-1' }, NOW), 'cust-sales-2')));
+  await expectAllow('trưởng phòng qua email ghi thay khách, có lý do', setDoc(doc(emailHead, 'erp_order_acceptance', 'plan-new-1'), approved));
+  await expectDeny('đã có ý khách thì không ghi lại lần hai', setDoc(doc(emailHead, 'erp_order_acceptance', 'plan-new-1'),
+    must(confirmSampleOnBehalf({ ...approved, sampleStatus: 'QA_PASS' }, 'REJECTED', 'Đổi ý', 'Gọi điện', { name: 'TP KD', uid: 'auth-head' }, NOW), 'twice')));
+  // Hồ sơ đã có customerConfirm vẫn đính kèm tệp được (khóa trường mới không chặn thao tác cũ).
+  await expectAllow('đính kèm tệp sau khi khách đã xác nhận', setDoc(doc(qa, 'erp_order_acceptance', 'plan-new-1'), {
+    ...approved, updatedByUid: 'qa-1', updatedAt: NOW,
+    attachments: [{ name: 'bb.pdf', storagePath: 'mig-orders/MIG/plan-new-1/qa-1/bb-12345678.pdf', contentType: 'application/pdf', size: 10 }]
+  }));
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), 'erp_order_acceptance', 'plan-new-1'), approved);
+  });
 
   const stored = (await getDoc(doc(qa, 'erp_order_acceptance', 'plan-new-1'))).data() as OrderAcceptance;
   assert.equal(stored.massOpen, true);

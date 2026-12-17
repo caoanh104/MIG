@@ -25,6 +25,20 @@ for (const phase of [undefined, 'PHAT_TRIEN', 'CHOT_THIET_KE', 'bất kỳ']) {
 }
 assert.equal(contractLotGate({ contractModel: 'THIET_KE_THEO_DAC_TA', designPhase: 'SAN_XUAT' }).ok, true);
 
+// Hợp tác làm sản phẩm: hàng đối tác cấp phải được xác nhận đã nhận (Mua hàng) rồi mới lập lô.
+const got = { owner: 'DOI_TAC', status: 'DA_NHAN', receivedByUid: 'mua-1', receivedAt: '2026-12-10T01:00:00.000Z' };
+const collab = (items: unknown[]) => ({ contractModel: 'HOP_TAC_SAN_PHAM', code: 'HD-HT', collaboration: { items } });
+assert.equal(contractLotGate(collab([])).ok, true, 'chưa khai phần việc thì không chặn');
+assert.equal(contractLotGate(collab([got, { owner: 'CONG_TY', status: 'CHO_GIAO' }])).ok, true, 'phần công ty làm không cần nhận');
+const waiting = contractLotGate(collab([got, { owner: 'DOI_TAC', status: 'CHO_GIAO' }, { owner: 'DOI_TAC', status: 'CHO_GIAO' }]));
+assert.equal(waiting.ok, false);
+assert.ok(!waiting.ok && waiting.message.includes('HD-HT') && waiting.message.includes('còn 2 phần đối tác'), JSON.stringify(waiting));
+assert.equal(contractLotGate(collab([{ owner: 'DOI_TAC', status: 'DA_NHAN' }])).ok, false, 'DA_NHAN thiếu người, giờ nhận vẫn chặn');
+assert.equal(contractLotGate(collab([{ ...got, receivedByUid: '' }])).ok, false);
+assert.equal(contractLotGate({ contractModel: 'SAN_XUAT_ON_DINH', collaboration: { items: [{ owner: 'DOI_TAC', status: 'CHO_GIAO' }] } }).ok, true,
+  'loại hình khác không xét hàng đối tác');
+assert.equal(contractLotGate({ contractModel: 'HOP_TAC_SAN_PHAM', collaboration: { items: 'lạ' } }).ok, true, 'dữ liệu sai dạng coi như chưa khai');
+
 // ---- Đi qua planOrderLotWrites (lõi của writeOrderLots) ----
 const NOW = '2026-12-17T01:00:00.000Z';
 const admin = { uid: 'adm-1', email: 'adm@mig.com.vn', emailVerified: true, claims: { admin: true, email_verified: true } };
@@ -50,8 +64,11 @@ function lot(id: string, extra: Record<string, unknown> = {}) {
 const create: LotWrite[] = [{ id: 'lot-1', data: lot('lot-1'), merge: false }];
 
 async function main() {
-  // Hợp đồng không có loại hình / sản xuất ổn định / đã chốt thiết kế: lập lô được.
-  for (const contract of [null, {}, { contractModel: 'SAN_XUAT_ON_DINH' }, { contractModel: 'THIET_KE_THEO_DAC_TA', designPhase: 'SAN_XUAT' }]) {
+  // Hợp đồng không có loại hình / sản xuất ổn định / đã chốt thiết kế / hàng đối tác đã về đủ: lập lô được.
+  for (const contract of [
+    null, {}, { contractModel: 'SAN_XUAT_ON_DINH' }, { contractModel: 'THIET_KE_THEO_DAC_TA', designPhase: 'SAN_XUAT' },
+    { contractModel: 'HOP_TAC_SAN_PHAM', collaboration: { items: [got] } },
+  ]) {
     const r = await planOrderLotWrites(admin, create, store(contract));
     assert.equal(r.ok, true, `phải cho lập lô: ${JSON.stringify(contract)} ${JSON.stringify(r)}`);
   }
@@ -61,6 +78,7 @@ async function main() {
     { contractModel: 'GIAI_PHAP_DE_TAI' },
     { contractModel: 'THIET_KE_THEO_DAC_TA' },
     { contractModel: 'THIET_KE_THEO_DAC_TA', designPhase: 'CHOT_THIET_KE' },
+    { contractModel: 'HOP_TAC_SAN_PHAM', collaboration: { items: [{ owner: 'DOI_TAC', status: 'CHO_GIAO' }] } },
   ]) {
     const r = await planOrderLotWrites(admin, create, store(contract));
     assert.equal(r.ok, false, `phải chặn: ${JSON.stringify(contract)}`);
@@ -77,6 +95,13 @@ async function main() {
     store({ contractModel: 'PROTO_HANG_MAU' }, true)
   );
   assert.equal(edit.ok, true, JSON.stringify(edit));
+  // Lô cũ của hợp đồng hợp tác còn hàng đối tác chưa về: sửa được, không bị chặn lại.
+  const editCollab = await planOrderLotWrites(
+    admin,
+    [{ id: 'lot-1', data: { note: 'Sửa', updatedAt: '2026-12-17T02:00:00.000Z', updatedByUid: 'adm-1' }, merge: true }],
+    store({ contractModel: 'HOP_TAC_SAN_PHAM', collaboration: { items: [{ owner: 'DOI_TAC', status: 'CHO_GIAO' }] } }, true)
+  );
+  assert.equal(editCollab.ok, true, JSON.stringify(editCollab));
   console.log('orderLotsContractGate.test.ts: passed');
 }
 

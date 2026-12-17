@@ -1466,16 +1466,31 @@ service cloud.firestore {
     // Tạo mới ở trạng thái đã phát hành chỉ quản trị (nạp báo giá cũ).
     // Cập nhật không lặp ngoại lệ này: nhánh update đã sát trần 1000 biểu thức, thêm kiểm tra quản trị
     // trên mọi ghi làm phép cập nhật không đánh giá được. Báo giá APPROVED cũ không tờ trình vẫn SENT được.
-    // Lưu đồ bước III: báo giá mới phải gắn cơ hội đã được duyệt nhận làm đơn (apr-feas-<opportunityId>).
-    function quoteIssueCreateOk(docId) {
-      let p = /databases/$(database)/documents/erp_approvals/$('apr-feas-' + incoming().get('opportunityId', ''));
+    // Lưu đồ bước III: báo giá mới phải gắn cơ hội đã được duyệt nhận làm đơn (apr-feas-<opportunityId>),
+    // phiếu duyệt đúng cơ hội đó, và cơ hội cùng khách với báo giá (không mượn cơ hội đã duyệt của khách khác).
+    function quoteFeasOk() {
+      let o = incoming().get('opportunityId', '');
+      let p = /databases/$(database)/documents/erp_approvals/$('apr-feas-' + o);
       let f = exists(p) ? get(p).data : {};
-      return docId.size() > 0 && ((!migIssuedStatus(incoming().get('status', '')) &&
-        f.get('kind', '') == 'FEASIBILITY' && f.get('status', '') == 'Đã phê duyệt') || subsystemCanonicalAdmin());
+      let l = /databases/$(database)/documents/erp_leads/$(o == '' ? '-' : o);
+      return f.get('kind', '') == 'FEASIBILITY' && f.get('status', '') == 'Đã phê duyệt' && f.get('sourceId', '') == o &&
+        exists(l) && get(l).data.get('customerId', '') == incoming().get('customerId', '');
     }
 
+    function quoteIssueCreateOk(docId) {
+      return docId.size() > 0 && ((!migIssuedStatus(incoming().get('status', '')) && quoteFeasOk()) || subsystemCanonicalAdmin());
+    }
+
+    // Báo giá đã lập không được chuyển sang cơ hội hay khách khác, trừ khi cơ hội mới cũng đạt quoteFeasOk.
+    function quoteOppKept() {
+      return (incoming().get('opportunityId', '') == existing().get('opportunityId', '') &&
+        incoming().get('customerId', '') == existing().get('customerId', '')) || subsystemCanonicalAdmin() || quoteFeasOk();
+    }
+
+    // Lần phát hành đã sát trần 1000 biểu thức nên quoteOppKept chỉ xét ở các lần sửa không phát hành.
+    // Các nhánh cập nhật khác (đóng báo giá cũ, ký Bên A, TCKT trả lại) đã khóa danh sách trường đổi.
     function quoteIssueUpdateOk(docId) {
-      return migPriceHoldOk() && (!migNeedsIssueProof() || issuedSheetOk(docId) || legacyApprovedSend(docId));
+      return migPriceHoldOk() && (migNeedsIssueProof() ? (issuedSheetOk(docId) || legacyApprovedSend(docId)) : quoteOppKept());
     }
 
     // Khách không được đổi trạng thái đã phát hành, trừ SENT → ACCEPTED.
@@ -3016,6 +3031,12 @@ match /erp_employee_change_logs/{docId} {
         return incoming().get('headReview', null) == null;
       }
 
+      // Lưu đồ bước IV → V: tờ trình kế hoạch (EXECUTION_PLAN) chỉ trình / duyệt khi Ban TGĐ đã duyệt hợp đồng của kế hoạch.
+      function aprPlanCtOk() {
+        let pl = getAfter(/databases/$(database)/documents/erp_execution_plans/$(incoming().get('sourceId', '-'))).data;
+        return get(/databases/$(database)/documents/erp_contracts/$(pl.get('contractId', '-'))).data.get('approvalStatus', '') == 'APPROVED';
+      }
+
       function rdFeas(d) {
         return d.get('orderType', '') in ['NGHIEN_CUU_PHAT_TRIEN', 'DON_PHAT_TRIEN'] && d.get('kind', '') == 'FEASIBILITY';
       }
@@ -3340,6 +3361,7 @@ match /erp_employee_change_logs/{docId} {
         incoming().status == 'Chờ phê duyệt' &&
         incoming().get('financeConfirm', null) == null &&
         noHead() &&
+        (incoming().kind != 'EXECUTION_PLAN' || aprPlanCtOk()) &&
         // Đơn R&D: Ban Công nghệ phải đánh giá khả thi (ptech-) trước khi trình.
         (!rdFeas(incoming()) || exists(/databases/$(database)/documents/erp_ecn/$('ptech-' + incoming().sourceId))) &&
         // Bước II tách người lập / người xác nhận: tờ trình giá ghi đúng người lập là người đang đăng nhập.
@@ -3406,6 +3428,7 @@ match /erp_employee_change_logs/{docId} {
         salesAmountOk() &&
         incoming().get('entity', '') == existing().get('entity', '') &&
         priceDecisionOk() &&
+        (incoming().status != 'Đã phê duyệt' || existing().kind != 'EXECUTION_PLAN' || aprPlanCtOk()) &&
         salesApprovalMutationOk();
       // Người trình sửa phiếu đang chờ hoặc trình lại. Mới đọc một tài liệu ngưỡng.
       allow update: if docApprovalUpdateOk(docId) && isSalesKind(existing()) &&
@@ -3776,7 +3799,7 @@ match /erp_employee_change_logs/{docId} {
         return incoming().keys().hasOnly([
           'id', 'planId', 'entity', 'contractId', 'contractCode', 'orderType',
           'sampleRequired', 'sampleStatus', 'massOpen', 'sampleMadeNote', 'qaResult', 'qaNote',
-          'customerDecision', 'customerNote', 'attachments', 'boardQuality', 'updatedAt', 'updatedByUid'
+          'customerDecision', 'customerNote', 'customerConfirm', 'attachments', 'boardQuality', 'updatedAt', 'updatedByUid'
         ]);
       }
 
@@ -3874,9 +3897,21 @@ match /erp_employee_change_logs/{docId} {
             (incoming().customerDecision == 'APPROVED' && incoming().sampleStatus == 'PASSED') ||
             (incoming().customerDecision == 'REJECTED' && incoming().sampleStatus == 'FAILED')
           ) &&
+          onBehalfOk() &&
           incoming().diff(existing()).affectedKeys().hasOnly([
-            'sampleStatus', 'customerDecision', 'customerNote', 'massOpen', 'attachments', 'updatedAt', 'updatedByUid'
+            'sampleStatus', 'customerDecision', 'customerNote', 'customerConfirm', 'massOpen', 'attachments', 'updatedAt', 'updatedByUid'
           ]);
+      }
+
+      // Khách tự xác nhận mẫu qua hàm confirmPortalSample (máy chủ). Nhân sự ghi thay khách thì phải ghi rõ
+      // "ghi thay" (mode ON_BEHALF), đúng người đang đăng nhập, cùng quyết định, và lý do ghi thay.
+      function onBehalfOk() {
+        let c = incoming().get('customerConfirm', {});
+        let r = c.get('reason', '');
+        return c is map && c.keys().hasOnly(['mode', 'by', 'byUid', 'at', 'decision', 'note', 'reason']) &&
+          c.get('mode', '') == 'ON_BEHALF' && c.get('byUid', '') == request.auth.uid &&
+          c.get('decision', '') == incoming().customerDecision && c.get('at', '') is string &&
+          r is string && r.size() > 0 && r.size() <= 2000;
       }
 
 
