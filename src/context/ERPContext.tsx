@@ -1,6 +1,7 @@
 import { onIdTokenChanged } from 'firebase/auth';
 import { officeAssetExtraSubsystems } from '../utils/officeAssetAccess';
 import { extraDeptSubsystems } from '../utils/extraDepartments';
+import { branch1ExtraSubsystems } from '../utils/branch1';
 import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import { isOperatingExpense } from '../accounting/posting';
 import { flushSync } from 'react-dom';
@@ -865,6 +866,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ...(deskKind === 'STAFF' ? ['26_CONG_VAN'] : []),
       ...officeAssetExtraSubsystems(currentUser),
       ...extraDeptSubsystems(currentUser, deptPermissions),
+      ...branch1ExtraSubsystems(currentUser),
     ]);
 
     if (baseSet.has('04_CRM')) {

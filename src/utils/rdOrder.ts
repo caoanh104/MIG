@@ -18,7 +18,7 @@ export function isRdOrderType(orderType: string | undefined): boolean {
 }
 
 export const RD_CONTRACT_MODEL_REQUIRED =
-  'Đơn nghiên cứu, phát triển phải chọn loại hình hợp đồng (ví dụ Thiết kế theo đặc tả, Proto hàng mẫu, Giải pháp đề tài). ' +
+  'Đơn nghiên cứu, phát triển phải chọn loại hình hợp đồng (ví dụ Thiết kế theo đặc tả, Prototype, Giải pháp đề tài). ' +
   'Bấm "Loại hình và đơn vị thực hiện" trên thẻ hợp đồng, chọn loại hình rồi Lưu.';
 
 /**
