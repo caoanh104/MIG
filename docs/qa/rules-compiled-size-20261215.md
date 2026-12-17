@@ -38,7 +38,12 @@ Bỏ từng khối khỏi `main`: erp_approvals −27.3K, erp_office_admin −21
 
 ## Cái bẫy: giới hạn 1.000 phép tính mỗi lần kiểm tra
 
-Bọc biểu thức vào hàm (`request.auth.uid` thành `_u()`, chuỗi thành hàm hằng, đường dẫn thành hàm dựng đường dẫn) làm bản biên dịch nhỏ hơn 8–15K, nhưng **làm hỏng test thật**: `chief writes cost price`, `nhan vien trinh duyet` bị chặn vì vượt 1.000 phép tính. Vì vậy công cụ phát hành **chỉ đổi tên**.
+Bọc biểu thức vào hàm (`request.auth.uid` thành `_u()`, chuỗi thành hàm hằng, đường dẫn thành hàm dựng đường dẫn) làm bản biên dịch nhỏ hơn 8–15K, nhưng **làm hỏng test thật**: `chief writes cost price`, `nhan vien trinh duyet` bị chặn vì vượt 1.000 phép tính. Vì vậy công cụ phát hành **không bọc thêm hàm**. Nó chỉ làm các bước không thêm phép tính khi chạy (17/12/2026):
+
+- nhúng hàm `return expr;` chỉ được gọi một chỗ (bớt một lời gọi), bỏ qua khi thân hàm dùng tên trùng tham số/let của hàm chứa chỗ gọi hoặc tên hàm bị định nghĩa hai lần;
+- đổi tên hàm, tham số, biến `let` và biến đường dẫn `{docId}`, `{database}`... thành tên 1–2 ký tự chưa xuất hiện ở đâu trong mã (kể cả tên trường).
+
+Ước lượng trên `main` f16aeb5: chỉ đổi tên kiểu cũ 254.565; đổi tên ngắn hơn + biến đường dẫn 246.649; thêm nhúng hàm 242.317.
 
 ## Quy trình phát hành
 
