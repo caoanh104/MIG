@@ -23,6 +23,8 @@ export type Doc = Record<string, unknown>;
 export interface StockWrite {
   id: string;
   data: Doc;
+  /** Collection khác erp_stock (vd. tờ trình erp_approvals do máy chủ tạo). Bỏ trống: erp_stock. */
+  collection?: string;
 }
 
 export type StockResult =
