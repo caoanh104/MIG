@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { effectiveShipmentKind, SHIPMENT_KINDS, SHIPMENT_KIND_LABELS, type ShipmentKind } from '../../utils/shipmentKind';
+import { NEEDS_INCOTERM_BOOKING_LABEL, needsIncotermBooking } from '../../utils/shipmentTradeTerms';
 import { auth, saveErpDocument, subscribeErpCollection } from '../../lib/firebase';
 import { saveOrderLot } from '../../lib/orderLotsWriteApi';
 import { grantOrderRead, uploadOrderFile } from '../../lib/orderUpload';
@@ -614,6 +615,8 @@ function ShipmentCard({
   const value = { ...shipment, ...patch };
   const set = (partial: Partial<OrderShipment>) => setDraft({ ...value, id: shipment.id, ...partial });
   const kind = effectiveShipmentKind(value);
+  const wantsTerms = needsIncotermBooking(value);
+  const showTerms = kind === 'EXPORT' || wantsTerms;
   const nextStatus: ShipmentStatus | null =
     shipment.status === 'DRAFT' ? 'BOOKED' :
     shipment.status === 'BOOKED' ? (kind === 'DOMESTIC' ? 'SHIPPED' : 'DECLARED') :
@@ -622,7 +625,7 @@ function ShipmentCard({
 
   const save = (status: ShipmentStatus) =>
     onRun(async () => {
-      const next = saveShipment(shipment, { ...value, status }, uidOf(currentUser?.id));
+      const next = saveShipment(shipment, { ...value, needsIncotermBooking: wantsTerms, status }, uidOf(currentUser?.id));
       if (!next.ok) throw new Error(next.message);
       await saveErpDocument('erp_order_shipments', next.value);
       setDraft({});
@@ -638,13 +641,6 @@ function ShipmentCard({
         <div className="grid gap-2 sm:grid-cols-2">
           <input value={value.packingList} onChange={(event) => set({ packingList: event.target.value })} placeholder="Packing list" className="rounded-lg border border-slate-300 p-2" />
           <input value={value.invoiceNumber} onChange={(event) => set({ invoiceNumber: event.target.value })} placeholder="Số hóa đơn" className="rounded-lg border border-slate-300 p-2" />
-          <select value={value.incoterm} onChange={(event) => set({ incoterm: event.target.value as OrderShipment['incoterm'] })} className="rounded-lg border border-slate-300 p-2">
-            <option value="">Incoterm</option>
-            {INCOTERMS.map((item) => (
-              <option key={item} value={item}>{item}</option>
-            ))}
-          </select>
-          <input value={value.bookingNo} onChange={(event) => set({ bookingNo: event.target.value })} placeholder="Booking / BL / AWB" className="rounded-lg border border-slate-300 p-2" />
           <select
             aria-label="Loại lô giao"
             value={kind}
@@ -655,6 +651,23 @@ function ShipmentCard({
               <option key={item} value={item}>{SHIPMENT_KIND_LABELS[item]}</option>
             ))}
           </select>
+          {kind === 'DOMESTIC' && (
+            <label className="flex items-center gap-2 sm:col-span-2">
+              <input type="checkbox" checked={wantsTerms} onChange={(event) => set({ needsIncotermBooking: event.target.checked })} />
+              {NEEDS_INCOTERM_BOOKING_LABEL}
+            </label>
+          )}
+          {showTerms && (
+            <>
+              <select value={value.incoterm} onChange={(event) => set({ incoterm: event.target.value as OrderShipment['incoterm'] })} className="rounded-lg border border-slate-300 p-2">
+                <option value="">Incoterm</option>
+                {INCOTERMS.map((item) => (
+                  <option key={item} value={item}>{item}</option>
+                ))}
+              </select>
+              <input value={value.bookingNo} onChange={(event) => set({ bookingNo: event.target.value })} placeholder="Booking / BL / AWB" className="rounded-lg border border-slate-300 p-2" />
+            </>
+          )}
           {kind === 'EXPORT' && (
             <>
               <input value={value.customsDeclarationNo} onChange={(event) => set({ customsDeclarationNo: event.target.value })} placeholder="Số tờ khai" className="rounded-lg border border-slate-300 p-2" />
