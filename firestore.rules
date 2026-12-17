@@ -3167,14 +3167,15 @@ match /erp_employee_change_logs/{docId} {
 
 
       // Server-owned approval namespace and routing fields: 0 additional lookups.
+      // apr-stk-: đề nghị mua (functions/src/stockPurchase.ts), duyệt qua hàm writeStock.
       function docApprovalCreateOk(docId) {
-        return !docId.matches('^apr-doc-.*') && !isDocApprovalData(incoming());
+        return !docId.matches('^apr-(doc|stk)-.*') && !isDocApprovalData(incoming());
       }
 
 
 
       function docApprovalUpdateOk(docId) {
-        return !docId.matches('^apr-doc-.*') &&
+        return !docId.matches('^apr-(doc|stk)-.*') &&
           !isDocApprovalData(existing()) && !isDocApprovalData(incoming());
       }
 

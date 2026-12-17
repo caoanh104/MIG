@@ -117,6 +117,21 @@ async function main() {
   const after = await db.collection('erp_stock').doc('rsv-MIG-stk-ct').get();
   assert.equal((after.get('lines') as Record<string, { issued: number }>)['EM-1'].issued, 2);
 
+  // Đề nghị mua: trình tạo tờ trình apr-stk- trong erp_approvals, Trưởng P. Mua hàng duyệt qua hàm máy chủ.
+  const head = await person('stk-mh-head', 'PHONG_MUA_HANG_KHO', { role: 'DEPT_HEAD' });
+  const pr = await call('writeStock', sx, { action: 'prSave', entity: 'MIG', lines: [{ itemCode: 'EM-1', qty: 5, estUnitPrice: 1000 }], reason: 'Bổ sung' });
+  const prId = String(pr.result?.id || '');
+  assert.ok(prId.startsWith('pr-'), JSON.stringify(pr));
+  const sub = await call('writeStock', sx, { action: 'prSubmit', entity: 'MIG', id: prId });
+  assert.ok(sub.result, JSON.stringify(sub));
+  const apr = await db.collection('erp_approvals').doc(`apr-stk-${prId}-1`).get();
+  assert.equal(apr.get('status'), 'Chờ phê duyệt');
+  const selfOk = await call('writeStock', sx, { action: 'prDecide', entity: 'MIG', id: prId, decision: 'approve' });
+  assert.equal(selfOk.error?.status, 'PERMISSION_DENIED');
+  const dec = await call('writeStock', head, { action: 'prDecide', entity: 'MIG', id: prId, decision: 'approve', note: 'Đồng ý' });
+  assert.ok(dec.result, JSON.stringify(dec));
+  assert.equal((await db.collection('erp_approvals').doc(`apr-stk-${prId}-1`).get()).get('status'), 'Đã phê duyệt');
+
   console.log('stock.emulator.test.ts: passed');
 }
 

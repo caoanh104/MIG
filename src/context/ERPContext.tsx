@@ -2260,6 +2260,11 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (decision === 'Từ chối' && !reason?.trim()) {
       throw new Error('Cần nhập lý do từ chối.');
     }
+    // Đề nghị mua (08): tờ trình apr-stk- do máy chủ sở hữu, duyệt qua writeStock.
+    if (target.sourceType === 'erp_stock') {
+      await (await import('../lib/stockApi')).decideStockApproval(target, decision, reason);
+      return;
+    }
     if (isSalesProcessKind(target.kind) && !reason?.trim()) {
       throw new Error('Cần nhập ý kiến khi duyệt hoặc trả lại.');
     }

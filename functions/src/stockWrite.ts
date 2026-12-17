@@ -16,6 +16,21 @@ import {
   reserveKeys,
 } from './stockOrders';
 import {
+  APPROVAL_COLLECTION,
+  cancelPr,
+  createPo,
+  decidePr,
+  LEAD_COLLECTION,
+  planPoReceipt,
+  savePr,
+  savePurchaseSettings,
+  submitPr,
+  suggestFromBom,
+  SUPPLIER_COLLECTION,
+  updatePo,
+} from './stockPurchase';
+import { itemKey } from './stock';
+import {
   cleanVoucher,
   closePeriod,
   counterDocId,
@@ -37,12 +52,16 @@ import {
   type StockResult,
   type VoucherInput,
   type VoucherLook,
+  type Entity,
 } from './stock';
 
 /** Truy vấn bằng nhau trên một hay nhiều trường (admin SDK trong giao dịch). */
 export type StockQuery = (collection: string, equals: Record<string, string>, max: number) => Promise<Doc[]>;
 
-export const STOCK_ACTIONS = ['itemSave', 'warehouseSave', 'settingsSave', 'voucherPost', 'periodClose', 'periodReopen', 'reserveFromBom', 'reserveRelease'] as const;
+export const STOCK_ACTIONS = [
+  'itemSave', 'warehouseSave', 'settingsSave', 'voucherPost', 'periodClose', 'periodReopen', 'reserveFromBom', 'reserveRelease',
+  'prFromBom', 'prSave', 'prSubmit', 'prDecide', 'prCancel', 'poCreate', 'poUpdate', 'poReceive', 'purchaseSettingsSave',
+] as const;
 
 /** Mục đích phiếu được gắn hợp đồng / lô. */
 const ORDER_PURPOSES: Record<string, string[]> = { XUAT: ['SX_DON'], NHAP: ['SX_HOAN_THANH', 'TRA_LAI_SX'] };
@@ -172,6 +191,9 @@ export async function planStockWrite(
     if (action === 'reserveFromBom') return reserveFromBom(w, { entity, contractId }, { contract, bom, reservation, items }, now);
     return releaseReservation(w, { entity, contractId, itemCode: input.itemCode, reason: input.reason }, { reservation, items }, now);
   }
+  if (action.startsWith('pr') || action.startsWith('po') || action === 'purchaseSettingsSave') {
+    return planPurchase(w, action, input, entity, read, query, now, newId);
+  }
   const period = typeof input.period === 'string' ? input.period : '';
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(period)) return bad('Kỳ không hợp lệ (năm-tháng).');
   if (action === 'periodReopen') {
@@ -190,4 +212,156 @@ export async function planStockWrite(
     query(STOCK_COLLECTION, { entity, kind: 'VOUCHER', period }, MAX),
   ]);
   return closePeriod(w, { entity, period }, { settings, previous, current, moves, items, balances, vouchers }, now);
+}
+
+const yearOf = (now: string) => new Date(Date.parse(now) + 7 * 3600 * 1000).toISOString().slice(0, 4);
+
+async function readItems(entity: Entity, codes: string[], read: Reader): Promise<Record<string, Doc | null>> {
+  const keys = [...new Set(codes.filter((c) => c && !c.includes('/') && c.length <= 64).map(itemKey))];
+  const docs = await Promise.all(keys.map((k) => read(stockPath(itemDocId(entity, k)))));
+  const out: Record<string, Doc | null> = {};
+  keys.forEach((k, i) => {
+    out[k] = docs[i];
+  });
+  return out;
+}
+
+const lineCodes = (raw: unknown): string[] =>
+  Array.isArray(raw) ? raw.map((r) => (r && typeof r === 'object' && typeof (r as Doc).itemCode === 'string' ? String((r as Doc).itemCode).trim() : '')) : [];
+
+async function planPurchase(
+  w: Awaited<ReturnType<typeof whoFor>>,
+  action: StockAction,
+  input: Record<string, unknown>,
+  entity: Entity,
+  read: Reader,
+  query: StockQuery,
+  now: string,
+  newId: (prefix: string) => string
+): Promise<StockResult> {
+  if (action === 'purchaseSettingsSave') {
+    return savePurchaseSettings(w, { entity, prThresholdVnd: input.prThresholdVnd }, await read(stockPath(settingsDocId(entity))), now);
+  }
+  if (action === 'prFromBom') {
+    if (!idOk(input.contractId)) return bad('Chọn hợp đồng.');
+    const contractId = input.contractId;
+    const [contract, bom, reservation, prs, pos, counter] = await Promise.all([
+      read(`${CONTRACT_COLLECTION}/${contractId}`),
+      read(`${ORDER_FLOW_COLLECTION}/${bomDocId(contractId)}`),
+      read(stockPath(reservationDocId(entity, contractId))),
+      query(STOCK_COLLECTION, { entity, kind: 'PR', contractId }, 500),
+      query(STOCK_COLLECTION, { entity, kind: 'PO' }, 2000),
+      read(stockPath(`ctr-${entity}-DN-${yearOf(now)}`)),
+    ]);
+    if (!contract) return { ok: false, code: 'not-found', message: 'Không tìm thấy hợp đồng.' };
+    const gate = bomStockGate(bom, String(contract.code || ''));
+    if (gate) return { ok: false, code: 'failed-precondition', message: gate };
+    const items = await readItems(entity, lineCodes((bom as Doc).lines), read);
+    const sug = suggestFromBom(bom as Doc, reservation, items, prs, pos, entity, contractId);
+    if (sug.lines.length === 0) {
+      return {
+        ok: false,
+        code: 'failed-precondition',
+        message: sug.notInCatalog.length
+          ? `Không có vật tư nào cần mua trong danh mục. Mã BOM chưa có trong danh mục: ${sug.notInCatalog.join(', ')}.`
+          : 'BOM không thiếu vật tư nào (đã tính tồn còn trống, đang giữ, đã xuất, đề nghị và PO đang mở). Giữ chỗ theo BOM ở màn Kho nếu chưa giữ.',
+      };
+    }
+    return savePr(
+      w,
+      { entity, contractId, lines: sug.lines, source: 'BOM', reason: `Thiếu vật tư theo BOM phiên bản ${String((bom as Doc).version ?? '')}`, bomVersion: Number((bom as Doc).version) || 0, notInCatalog: sug.notInCatalog },
+      { pr: null, contract, items, counter },
+      now,
+      newId('pr')
+    );
+  }
+  if (action === 'prSave') {
+    const id = idOk(input.id) ? input.id : '';
+    const prev = id ? await read(stockPath(id)) : null;
+    if (id && (!prev || prev.kind !== 'PR')) return { ok: false, code: 'not-found', message: 'Không tìm thấy đề nghị.' };
+    const contractId = idOk(input.contractId) ? input.contractId : prev ? String(prev.contractId || '') : '';
+    const [contract, items, counter] = await Promise.all([
+      contractId ? read(`${CONTRACT_COLLECTION}/${contractId}`) : Promise.resolve(null),
+      readItems(entity, lineCodes(input.lines), read),
+      prev ? Promise.resolve(null) : read(stockPath(`ctr-${entity}-DN-${yearOf(now)}`)),
+    ]);
+    return savePr(
+      w,
+      { entity, contractId, lines: input.lines, neededBy: input.neededBy, reason: input.reason, ifMatch: input.ifMatch },
+      { pr: prev, contract, items, counter },
+      now,
+      newId('pr')
+    );
+  }
+  if (action === 'prSubmit' || action === 'prDecide' || action === 'prCancel') {
+    if (!idOk(input.id)) return bad('Thiếu mã đề nghị.');
+    const pr = await read(stockPath(input.id));
+    if (!pr || pr.kind !== 'PR' || pr.entity !== entity) return { ok: false, code: 'not-found', message: 'Không tìm thấy đề nghị.' };
+    if (action === 'prSubmit') return submitPr(w, pr, await read(stockPath(settingsDocId(entity))), now);
+    const approvalId = String(pr.approvalId || '');
+    const approval = idOk(approvalId) && approvalId.startsWith('apr-stk-') ? await read(`${APPROVAL_COLLECTION}/${approvalId}`) : null;
+    if (action === 'prDecide') return decidePr(w, { decision: input.decision, note: input.note }, { pr, approval }, now);
+    return cancelPr(w, { reason: input.reason }, { pr, approval }, now);
+  }
+  if (action === 'poCreate') {
+    if (!idOk(input.supplierId)) return bad('Chọn nhà cung cấp.');
+    const raw = Array.isArray(input.lines) ? (input.lines as Doc[]) : [];
+    const prIds = [...new Set(raw.map((l) => l && l.prId).filter(idOk))];
+    const leadIds = [...new Set(raw.map((l) => l && l.leadId).filter(idOk))];
+    const whCode = typeof input.warehouseCode === 'string' ? input.warehouseCode.trim().toUpperCase() : '';
+    const [supplier, prDocs, leadDocs, warehouse, counter] = await Promise.all([
+      read(`${SUPPLIER_COLLECTION}/${input.supplierId}`),
+      Promise.all(prIds.map((id) => read(stockPath(id)))),
+      Promise.all(leadIds.map((id) => read(`${LEAD_COLLECTION}/${id}`))),
+      /^[A-Z0-9_-]{1,20}$/.test(whCode) ? read(stockPath(warehouseDocId(entity, whCode))) : Promise.resolve(null),
+      read(stockPath(`ctr-${entity}-PO-${yearOf(now)}`)),
+    ]);
+    const prs: Record<string, Doc | null> = {};
+    prIds.forEach((id, i) => {
+      prs[id] = prDocs[i] && prDocs[i]!.kind === 'PR' ? { ...prDocs[i]!, id } : null;
+    });
+    const leads: Record<string, Doc | null> = {};
+    leadIds.forEach((id, i) => {
+      leads[id] = leadDocs[i];
+    });
+    return createPo(
+      w,
+      { entity, supplierId: input.supplierId, warehouseCode: whCode, expectedDate: input.expectedDate, vatRate: input.vatRate, terms: input.terms, note: input.note, lines: input.lines },
+      { supplier: supplier ? { ...supplier, id: input.supplierId } : null, prs, leads, warehouse, counter },
+      now,
+      newId('po')
+    );
+  }
+  // poUpdate / poReceive
+  if (!idOk(input.id)) return bad('Thiếu mã PO.');
+  const po = await read(stockPath(input.id));
+  if (!po || po.kind !== 'PO' || po.entity !== entity) return { ok: false, code: 'not-found', message: 'Không tìm thấy PO.' };
+  if (action === 'poUpdate') {
+    const ids = (Array.isArray(po.prIds) ? po.prIds : []).filter(idOk);
+    const docs = await Promise.all(ids.map((id) => read(stockPath(id))));
+    const prs: Record<string, Doc | null> = {};
+    ids.forEach((id, i) => {
+      prs[id] = docs[i];
+    });
+    return updatePo(w, { op: input.op, reason: input.reason, ifMatch: input.ifMatch }, { po, prs }, now);
+  }
+  if (typeof input.ifMatch === 'string' && po.updatedAt !== input.ifMatch) {
+    return { ok: false, code: 'aborted', message: 'PO vừa được người khác cập nhật. Tải lại rồi thử lại.' };
+  }
+  const plan = planPoReceipt(w, { entity, date: input.date, warehouseCode: input.warehouseCode, refNo: input.refNo, reason: input.reason, lines: input.lines }, po, now);
+  if (!plan.ok) return plan.result;
+  const v = cleanVoucher(plan.voucher as unknown as VoucherInput, now);
+  if (typeof v === 'string') return bad(v);
+  const look = await loadVoucherLook(v, read);
+  const voucherId = newId('vc');
+  const posted = postVoucher(w, v, look, now, voucherId, { links: plan.links, docQty: plan.docQty });
+  if (!posted.ok) return posted;
+  const code = String(posted.writes[0].data.code || '');
+  const prevHistory = Array.isArray(po.history) ? (po.history as Doc[]) : [];
+  const poAfter = {
+    ...plan.poAfter,
+    receiptIds: [...(Array.isArray(po.receiptIds) ? po.receiptIds : []), voucherId].slice(-200),
+    history: [...prevHistory, { at: now, byUid: w.uid, by: String(w.actor?.fullName || w.uid), action: 'NHAN_HANG', note: code }].slice(-60),
+  };
+  return { ...posted, writes: [...posted.writes, { id: String(po.id || input.id), data: { ...poAfter, id: String(po.id || input.id) } }] };
 }
