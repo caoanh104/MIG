@@ -148,6 +148,10 @@ export interface ERPLead {
   feasibilityStatus?: FeasibilityStatus;
   feasibilityApprovalId?: string;
   feasibilityComment?: string;
+  /** Lưu đồ bước I: hồ sơ dự án có cấu trúc (thay cho một ô chữ). Thiếu trường: cơ hội cũ. */
+  projectProfile?: ProjectProfile;
+  /** Lưu đồ bước II: báo giá đầu vào của nhà cung cấp cho cơ hội này. */
+  inputQuotes?: SupplierInputQuote[];
   updatedAt: string;
 }
 
@@ -327,7 +331,11 @@ export interface ERPQuote {
     | 'ACCEPTED'
     | 'REJECTED'
     | 'EXPIRED'
-    | 'CONVERTED';
+    | 'CONVERTED'
+    /** Lưu đồ bước III: khách đề nghị chỉnh giá, Kinh doanh sửa giá và trình lại tờ trình. */
+    | 'NEGOTIATING';
+  /** Các vòng thương lượng giá với khách (mới nhất ở cuối). */
+  negotiationRounds?: QuoteNegotiationRound[];
   convertedContractId?: string;
   opportunityId?: string;
   orderType?: OrderType;
@@ -1207,6 +1215,92 @@ export interface PriceCostLine {
   quantity: number;
   costUnit: number;
   sellUnit: number;
+  /** Giá vốn lấy từ báo giá đầu vào này (SupplierInputQuote.id). Không có: gõ tay. */
+  supplierQuoteId?: string;
+  /** Tên nhà cung cấp lúc chọn, để tờ trình đọc được mà không cần mở cơ hội. */
+  supplierName?: string;
+}
+
+/** Mô hình hợp tác trao đổi với khách ở bước I (thiết kế theo yêu cầu, sản phẩm có sẵn, ...). */
+export type CooperationModel =
+  | 'SAN_PHAM_CO_SAN'
+  | 'SAN_XUAT_THEO_THIET_KE_KHACH'
+  | 'LAM_MAU'
+  | 'THIET_KE_THEO_YEU_CAU'
+  | 'HOP_TAC_PHAT_TRIEN'
+  | 'DE_TAI_GIAI_PHAP';
+
+export interface ProjectProfile {
+  /** Yêu cầu, mong muốn của khách: tính năng, yêu cầu kỹ thuật đặc biệt. */
+  requirements: string;
+  expectedQuantity: number;
+  /** Giá mục tiêu (target price) trên một đơn vị, đồng. 0: khách chưa đưa. */
+  targetUnitPriceVnd: number;
+  /** Thời hạn khách mong muốn, yyyy-mm-dd. */
+  desiredDeadline: string;
+  cooperationModel: CooperationModel | '';
+  /** Mô hình hợp đồng gợi ý theo loại đơn và mô hình hợp tác. */
+  suggestedContractModel?: ContractModel | '';
+  /** Phân tích thị trường, tiềm năng sản phẩm (không bắt buộc). */
+  marketNote?: string;
+  updatedAt?: string;
+  updatedBy?: string;
+}
+
+/** Nhà cung cấp (erp_suppliers). */
+export interface ERPSupplier {
+  id: string;
+  code?: string;
+  name: string;
+  /** Mặt hàng cung cấp, ghi ngắn. */
+  items: string;
+  /** Người liên hệ, điện thoại, email. */
+  contact: string;
+  entity: 'MIG' | 'MVN' | 'MSG';
+  createdBy?: string;
+  updatedAt: string;
+}
+
+export interface SupplierQuoteFile {
+  path: string;
+  name: string;
+  size: number;
+  contentType: string;
+  uploadedAt: string;
+  uploadedByUid: string;
+}
+
+/** Một dòng báo giá đầu vào: NCC – mặt hàng – đơn giá – leadtime – tệp báo giá. */
+export interface SupplierInputQuote {
+  id: string;
+  supplierId?: string;
+  supplierName: string;
+  item: string;
+  quantity: number;
+  unitPriceVnd: number;
+  leadTimeDays: number;
+  validUntil?: string;
+  note?: string;
+  file?: SupplierQuoteFile | null;
+  createdAt: string;
+  createdBy?: string;
+}
+
+/** Một vòng khách đề nghị chỉnh giá. */
+export interface QuoteNegotiationRound {
+  round: number;
+  requestedAt: string;
+  requestedBy: string;
+  customerRequest: string;
+  /** Tổng tiền (gồm VAT) khách đề nghị. 0: khách không nêu số. */
+  customerTargetTotal?: number;
+  /** Tổng tiền báo giá lúc khách đề nghị. */
+  previousTotal: number;
+  /** Kết quả: REVISED = sửa giá trình lại, KEPT = khách giữ giá cũ. */
+  outcome?: 'REVISED' | 'KEPT';
+  revisedTotal?: number;
+  closedAt?: string;
+  closedBy?: string;
 }
 
 export interface PlanMilestone {
@@ -1325,6 +1419,8 @@ export interface ERPApprovalRequest {
   financeConfirm?: PriceFinanceConfirm | null;
   /** Duyệt nhận làm đơn R&D: Trưởng phòng KD (hoặc Ban TGĐ ghi thay) đánh giá khả thi/rủi ro trước Ban TGĐ. */
   headReview?: FeasibilityHeadReview | null;
+  /** Duyệt nhận làm đơn: bản chụp hồ sơ dự án lúc trình (lưu đồ bước I). */
+  projectProfile?: ProjectProfile;
   /** Đơn chấm công / nghỉ phép / làm thêm: bước quản lý trực tiếp rồi Hành chính – Nhân sự. */
   attStep?: 'QUAN_LY' | 'HCNS';
   deptCode?: string;

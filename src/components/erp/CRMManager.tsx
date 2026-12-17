@@ -11,6 +11,7 @@ import { CustomerB2BEditModal } from './CustomerB2BEditModal';
 import { LegalEntityId } from '../../types/mig';
 import { COMPANY_CONFIG } from '../../config/company';
 import { FeasibilityActions, OpportunityQuoteButton, OrderTypeSelect, SalesThresholdBar } from './SalesProcessPanel';
+import { ProjectDossierButton } from './ProjectProfilePanel';
 import { orderTypeLabel, orderTypesForEntity } from '../../utils/salesProcess';
 import { recordEntityFor } from '../../utils/dutyRoles';
 import {
@@ -1014,6 +1015,7 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
                       </select>
                     </td>
                     <td className="p-3 text-right whitespace-nowrap">
+                      <ProjectDossierButton lead={lead} onToast={onShowToast} />
                       <OpportunityQuoteButton lead={lead} onDone={onNavigateToQuotes} onToast={onShowToast} />
                     </td>
                   </tr>
