@@ -1217,7 +1217,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
       {activeSubsystem === '27_HANH_CHINH' && (
         <Suspense fallback={<div className="p-6 text-sm text-slate-500">Đang mở lịch họp và công tác…</div>}>
-          <OfficeAdminPanel selectedEntity={selectedEntity} onShowToast={handleToast} />
+          <OfficeAdminPanel selectedEntity={selectedEntity} onShowToast={handleToast} onOpenWorkPlan={() => onSelectSubsystem('23_KE_HOACH_CV')} />
         </Suspense>
       )}
 
