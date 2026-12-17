@@ -44,6 +44,7 @@ Bọc biểu thức vào hàm (`request.auth.uid` thành `_u()`, chuỗi thành 
 - đổi tên hàm, tham số, biến `let` và biến đường dẫn `{docId}`, `{database}`... thành tên 1–2 ký tự chưa xuất hiện ở đâu trong mã (kể cả tên trường).
 
 Ước lượng trên `main` f16aeb5: chỉ đổi tên kiểu cũ 254.565; đổi tên ngắn hơn + biến đường dẫn 246.649; thêm nhúng hàm 242.317.
+Trên `main` 3b45002 (#181): công cụ cũ 254.798, công cụ mới 242.547, cộng rút gọn trong `firestore.rules` (`in [...]`, `x != ''`) 237.984.
 
 ## Quy trình phát hành
 
