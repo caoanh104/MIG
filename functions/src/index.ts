@@ -630,3 +630,7 @@ export { writeStock } from './stockCallables';
 // (đề xuất đầu tư gắn với đơn): collection erp_order_flow, không thêm rules. Không triển khai trong PR này:
 //   firebase deploy --only functions:mig:writeOrderDept,functions:mig:readOrderDept --project leafy-summer-428518-c1
 export { writeOrderDept, readOrderDept } from './orderDeptCallables';
+// Hợp đồng hợp tác làm sản phẩm: xác nhận đã nhận hàng đối tác cấp (người, giờ, số lượng, phiếu nhập kho nếu có).
+// Rules chặn trình duyệt ghi partnerReceipts; cổng lập lô (writeOrderLots) chỉ tin trường này. Không triển khai trong PR này:
+//   firebase deploy --only functions:mig:confirmPartnerGoods,functions:mig:writeOrderLots --project leafy-summer-428518-c1
+export { confirmPartnerGoods } from './partnerGoodsCallables';

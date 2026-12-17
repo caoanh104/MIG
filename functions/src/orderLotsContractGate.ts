@@ -5,11 +5,14 @@
  *
  * - Prototype (PROTO_HANG_MAU) và Giải pháp, đề tài (GIAI_PHAP_DE_TAI): không sản xuất loạt.
  * - Thiết kế theo đặc tả (THIET_KE_THEO_DAC_TA): phải chốt thiết kế (designPhase = SAN_XUAT) rồi mới lập lô.
- * - Hợp tác làm sản phẩm (HOP_TAC_SAN_PHAM): mọi phần "Đối tác cấp" phải được Mua hàng xác nhận đã nhận
- *   (status DA_NHAN, có người và giờ nhận) rồi mới lập lô. Khớp collaborationMassGate ở src/utils/contractModel.ts.
+ * - Hợp tác làm sản phẩm (HOP_TAC_SAN_PHAM): mọi phần "Đối tác cấp" phải có biên nhận do máy chủ ghi
+ *   (partnerReceipts[id] có người và giờ nhận, hàm confirmPartnerGoods) rồi mới lập lô. status DA_NHAN trên
+ *   collaboration.items không đủ (trình duyệt ghi được). Khớp collaborationMassGate ở src/utils/contractModel.ts.
  *   Hợp đồng chưa khai phần việc nào thì không chặn (như giao diện).
  * - Hợp đồng chưa chọn loại hình, loại hình khác, hoặc không tìm thấy hợp đồng: không chặn (giữ như cũ).
  */
+import { receiptOf } from './partnerGoods';
+
 export const CONTRACT_COLLECTION = 'erp_contracts';
 
 type Doc = Record<string, unknown>;
@@ -23,7 +26,7 @@ const ENDS_AFTER_SAMPLE: Record<string, string> = {
 /** Loại hình phải chốt thiết kế trước khi sản xuất loạt. Khớp designGate ở src/utils/contractModel.ts. */
 const DESIGN_GATE = new Set(['THIET_KE_THEO_DAC_TA']);
 
-/** Số phần đối tác cấp chưa được xác nhận đã nhận (thiếu DA_NHAN, người nhận hoặc giờ nhận). */
+/** Số phần đối tác cấp chưa có biên nhận của máy chủ (partnerReceipts thiếu người hoặc giờ nhận). */
 export function pendingPartnerGoods(contract: Doc): number {
   const collab = contract.collaboration;
   const items = collab && typeof collab === 'object' && Array.isArray((collab as Doc).items) ? ((collab as Doc).items as unknown[]) : [];
@@ -31,10 +34,7 @@ export function pendingPartnerGoods(contract: Doc): number {
     if (!raw || typeof raw !== 'object') return false;
     const item = raw as Doc;
     if (item.owner !== 'DOI_TAC') return false;
-    const received = item.status === 'DA_NHAN' &&
-      typeof item.receivedByUid === 'string' && item.receivedByUid !== '' &&
-      typeof item.receivedAt === 'string' && item.receivedAt !== '';
-    return !received;
+    return !receiptOf(contract, typeof item.id === 'string' ? item.id : '');
   }).length;
 }
 

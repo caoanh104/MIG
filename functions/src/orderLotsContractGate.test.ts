@@ -25,16 +25,21 @@ for (const phase of [undefined, 'PHAT_TRIEN', 'CHOT_THIET_KE', 'bất kỳ']) {
 }
 assert.equal(contractLotGate({ contractModel: 'THIET_KE_THEO_DAC_TA', designPhase: 'SAN_XUAT' }).ok, true);
 
-// Hợp tác làm sản phẩm: hàng đối tác cấp phải được xác nhận đã nhận (Mua hàng) rồi mới lập lô.
-const got = { owner: 'DOI_TAC', status: 'DA_NHAN', receivedByUid: 'mua-1', receivedAt: '2026-12-10T01:00:00.000Z' };
-const collab = (items: unknown[]) => ({ contractModel: 'HOP_TAC_SAN_PHAM', code: 'HD-HT', collaboration: { items } });
+// Hợp tác làm sản phẩm: hàng đối tác cấp phải có biên nhận máy chủ (partnerReceipts, confirmPartnerGoods) rồi mới lập lô.
+// status DA_NHAN trên collaboration.items do trình duyệt ghi được nên không đủ.
+const got = { id: 'p-1', owner: 'DOI_TAC', status: 'DA_NHAN', receivedByUid: 'mua-1', receivedAt: '2026-12-10T01:00:00.000Z' };
+const receipt = { qty: 10, unit: 'cái', by: 'Mua hàng', byUid: 'mua-1', at: '2026-12-10T01:00:00.000Z' };
+const collab = (items: unknown[], partnerReceipts: Record<string, unknown> = { 'p-1': receipt }) =>
+  ({ contractModel: 'HOP_TAC_SAN_PHAM', code: 'HD-HT', collaboration: { items }, partnerReceipts });
 assert.equal(contractLotGate(collab([])).ok, true, 'chưa khai phần việc thì không chặn');
-assert.equal(contractLotGate(collab([got, { owner: 'CONG_TY', status: 'CHO_GIAO' }])).ok, true, 'phần công ty làm không cần nhận');
-const waiting = contractLotGate(collab([got, { owner: 'DOI_TAC', status: 'CHO_GIAO' }, { owner: 'DOI_TAC', status: 'CHO_GIAO' }]));
+assert.equal(contractLotGate(collab([got, { id: 'c-1', owner: 'CONG_TY', status: 'CHO_GIAO' }])).ok, true, 'phần công ty làm không cần nhận');
+const waiting = contractLotGate(collab([got, { id: 'p-2', owner: 'DOI_TAC', status: 'CHO_GIAO' }, { id: 'p-3', owner: 'DOI_TAC', status: 'CHO_GIAO' }]));
 assert.equal(waiting.ok, false);
 assert.ok(!waiting.ok && waiting.message.includes('HD-HT') && waiting.message.includes('còn 2 phần đối tác'), JSON.stringify(waiting));
-assert.equal(contractLotGate(collab([{ owner: 'DOI_TAC', status: 'DA_NHAN' }])).ok, false, 'DA_NHAN thiếu người, giờ nhận vẫn chặn');
-assert.equal(contractLotGate(collab([{ ...got, receivedByUid: '' }])).ok, false);
+assert.equal(contractLotGate(collab([got], {})).ok, false, 'DA_NHAN do trình duyệt ghi, không có biên nhận máy chủ: vẫn chặn');
+assert.equal(contractLotGate(collab([got], { 'p-1': { ...receipt, byUid: '' } })).ok, false, 'biên nhận thiếu người nhận vẫn chặn');
+assert.equal(contractLotGate(collab([got], { 'p-1': { ...receipt, at: '' } })).ok, false, 'biên nhận thiếu giờ nhận vẫn chặn');
+assert.equal(contractLotGate(collab([{ ...got, status: 'CHO_GIAO' }])).ok, true, 'có biên nhận máy chủ là đủ, không xét bản hiển thị');
 assert.equal(contractLotGate({ contractModel: 'SAN_XUAT_ON_DINH', collaboration: { items: [{ owner: 'DOI_TAC', status: 'CHO_GIAO' }] } }).ok, true,
   'loại hình khác không xét hàng đối tác');
 assert.equal(contractLotGate({ contractModel: 'HOP_TAC_SAN_PHAM', collaboration: { items: 'lạ' } }).ok, true, 'dữ liệu sai dạng coi như chưa khai');
@@ -67,7 +72,7 @@ async function main() {
   // Hợp đồng không có loại hình / sản xuất ổn định / đã chốt thiết kế / hàng đối tác đã về đủ: lập lô được.
   for (const contract of [
     null, {}, { contractModel: 'SAN_XUAT_ON_DINH' }, { contractModel: 'THIET_KE_THEO_DAC_TA', designPhase: 'SAN_XUAT' },
-    { contractModel: 'HOP_TAC_SAN_PHAM', collaboration: { items: [got] } },
+    { contractModel: 'HOP_TAC_SAN_PHAM', collaboration: { items: [got] }, partnerReceipts: { 'p-1': receipt } },
   ]) {
     const r = await planOrderLotWrites(admin, create, store(contract));
     assert.equal(r.ok, true, `phải cho lập lô: ${JSON.stringify(contract)} ${JSON.stringify(r)}`);
@@ -78,7 +83,8 @@ async function main() {
     { contractModel: 'GIAI_PHAP_DE_TAI' },
     { contractModel: 'THIET_KE_THEO_DAC_TA' },
     { contractModel: 'THIET_KE_THEO_DAC_TA', designPhase: 'CHOT_THIET_KE' },
-    { contractModel: 'HOP_TAC_SAN_PHAM', collaboration: { items: [{ owner: 'DOI_TAC', status: 'CHO_GIAO' }] } },
+    { contractModel: 'HOP_TAC_SAN_PHAM', collaboration: { items: [{ id: 'p-1', owner: 'DOI_TAC', status: 'CHO_GIAO' }] } },
+    { contractModel: 'HOP_TAC_SAN_PHAM', collaboration: { items: [got] } },
   ]) {
     const r = await planOrderLotWrites(admin, create, store(contract));
     assert.equal(r.ok, false, `phải chặn: ${JSON.stringify(contract)}`);

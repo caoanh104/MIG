@@ -28,8 +28,11 @@ assert.equal(contractOwnedByAccount({ entity: 'MIG', ownerUnitId: 'mig-chi-nhanh
 assert.equal(contractOwnedByAccount({ entity: 'MIG' }, cn1), false);
 assert.equal(contractOwnedByAccount({ entity: 'MIG' }, null), false);
 
-// Nhận hàng đối tác: Mua hàng đúng pháp nhân hoặc Ban Tổng Giám đốc. Kinh doanh không còn xác nhận.
+// Nhận hàng đối tác: Mua hàng – Kho, QA đúng pháp nhân hoặc Ban Tổng Giám đốc. Kinh doanh MIG không xác nhận.
 assert.equal(canReceivePartnerGoods(user('STAFF', 'PHONG_MUA_HANG_KHO'), 'MIG'), true);
+assert.equal(canReceivePartnerGoods(user('STAFF', 'PHONG_QA_QC'), 'MIG'), true);
+assert.equal(canReceivePartnerGoods(user('STAFF', 'PHONG_QA_QC', 'MVN'), 'MIG'), false);
+assert.equal(canReceivePartnerGoods(user('STAFF', 'PHONG_KINH_DOANH', 'MVN'), 'MVN'), true, 'MVN: P. KH-SX-KD giữ kho');
 assert.equal(canReceivePartnerGoods(user('STAFF', 'PHONG_MUA_HANG_KHO', 'MVN'), 'MIG'), false);
 assert.equal(canReceivePartnerGoods(user('STAFF', 'PHONG_MUA_HANG_KHO', 'ALL'), 'MVN'), true);
 assert.equal(canReceivePartnerGoods(user('DEPT_HEAD', 'PHONG_KINH_DOANH'), 'MIG'), false);
@@ -43,9 +46,15 @@ const queue = partnerGoodsQueue([
   { id: 'a', contractModel: 'HOP_TAC_SAN_PHAM', collaboration: { sharingMethod: 'MOI_BEN_BAN_PHAN_MINH', companySharePercent: 0, items: [item('DOI_TAC', 'CHO_GIAO')] } },
   { id: 'b', contractModel: 'HOP_TAC_SAN_PHAM', collaboration: { sharingMethod: 'MOI_BEN_BAN_PHAN_MINH', companySharePercent: 0, items: [item('DOI_TAC', 'DA_NHAN'), item('CONG_TY', 'CHO_GIAO')] } },
   { id: 'c', contractModel: 'SAN_XUAT_ON_DINH' },
-  { id: 'd', contractModel: 'HOP_TAC_SAN_PHAM' }
+  { id: 'd', contractModel: 'HOP_TAC_SAN_PHAM' },
+  {
+    id: 'e', contractModel: 'HOP_TAC_SAN_PHAM',
+    collaboration: { sharingMethod: 'MOI_BEN_BAN_PHAN_MINH', companySharePercent: 0, items: [item('DOI_TAC', 'DA_NHAN')] },
+    partnerReceipts: { 'DOI_TAC-DA_NHAN': { byUid: 'kho', at: 't' } }
+  }
 ] as never[]);
-assert.deepEqual(queue.map((c) => (c as { id: string }).id), ['a']);
+// 'b' ghi DA_NHAN mà không có biên nhận máy chủ: vẫn còn trong hàng chờ.
+assert.deepEqual(queue.map((c) => (c as { id: string }).id), ['a', 'b']);
 
 // Kinh doanh lưu từ bản cũ: phần Mua hàng đã nhận không bị trả về chờ giao, phần mới thêm vẫn còn.
 const base = { sharingMethod: 'MOI_BEN_BAN_PHAN_MINH' as const, companySharePercent: 0 };
