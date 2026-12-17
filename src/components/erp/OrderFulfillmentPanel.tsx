@@ -38,7 +38,6 @@ import {
   canReadOrderPnl,
   canRecordLot,
   canRecordQa,
-  confirmSampleCustomer,
   initialAcceptance,
   initialLot,
   initialPnl,
@@ -60,6 +59,7 @@ import {
   type OrderShipment,
   type ShipmentStatus
 } from '../../utils/orderFulfillment';
+import { confirmSampleOnBehalf, customerConfirmLine } from '../../utils/sampleConfirm';
 
 const ORDER_FILE_ACCEPT = '.pdf,.png,.jpg,.jpeg,.webp,.docx,.xlsx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
@@ -287,6 +287,7 @@ function SampleSection({
 }) {
   const { currentUser } = useERP();
   const [note, setNote] = useState('');
+  const [reason, setReason] = useState('');
   const entity = contract.entity;
   const uid = () => uidOf(currentUser?.id);
   // Lưu đồ V10.03 bước IV: hợp đồng yêu cầu cọc thì chưa nhận cọc chưa mở sản xuất (chặn mềm, Ban TGĐ cho phép được).
@@ -313,6 +314,7 @@ function SampleSection({
       if (!result.ok) throw new Error(result.message);
       await saveErpDocument('erp_order_acceptance', result.value);
       setNote('');
+      setReason('');
     }, ok);
 
   const attach = async (file: File | undefined) => {
@@ -354,6 +356,12 @@ function SampleSection({
             <p className="text-amber-800">Chờ Ban Tổng Giám đốc duyệt chất lượng mẫu rồi mới gửi khách xác nhận.</p>
           )}
           {acceptance.customerNote && <p>Ý khách ({acceptance.customerDecision || '—'}): {acceptance.customerNote}</p>}
+          {acceptance.customerDecision && acceptance.customerConfirm && (
+            <p className="text-slate-600">{customerConfirmLine(acceptance.customerConfirm)}</p>
+          )}
+          {acceptance.sampleStatus === 'QA_PASS' && acceptance.boardQuality && !acceptance.customerDecision && (
+            <p className="text-sky-800">Chờ khách xác nhận mẫu trên cổng khách hàng.</p>
+          )}
           <AttachmentList files={acceptance.attachments} recordId={acceptance.planId} collectionName="erp_order_acceptance" onToast={onToast} />
           {(canMarkSampleMade(currentUser, entity) && (acceptance.sampleStatus === 'OPEN' || acceptance.sampleStatus === 'REDO')) && (
             <NoteForm
@@ -392,11 +400,13 @@ function SampleSection({
             <CustomerForm
               note={note}
               setNote={setNote}
+              reason={reason}
+              setReason={setReason}
               busy={busy}
               onSubmit={(decision) =>
                 saveNext(
-                  confirmSampleCustomer(acceptance, decision, note, uid()),
-                  decision === 'APPROVED' ? 'Khách đã chấp nhận mẫu. Có thể nghiệm thu hàng loạt.' : 'Đã ghi khách không chấp nhận.'
+                  confirmSampleOnBehalf(acceptance, decision, note, reason, { name: currentUser?.fullName || '', uid: uid() }),
+                  decision === 'APPROVED' ? 'Đã ghi thay: khách chấp nhận mẫu. Có thể nghiệm thu hàng loạt.' : 'Đã ghi thay: khách không chấp nhận mẫu.'
                 )
               }
             />
@@ -1087,24 +1097,44 @@ function QaForm({
   );
 }
 
+/** Dự phòng: ghi thay khách khi khách không tự xác nhận được trên cổng. Bắt buộc lý do ghi thay. */
 function CustomerForm({
   note,
   setNote,
+  reason,
+  setReason,
   busy,
   onSubmit
 }: {
   note: string;
   setNote: (value: string) => void;
+  reason: string;
+  setReason: (value: string) => void;
   busy: boolean;
   onSubmit: (decision: 'APPROVED' | 'REJECTED') => void;
 }) {
   return (
-    <div className="space-y-2">
-      <textarea value={note} onChange={(event) => setNote(event.target.value)} placeholder="Ý kiến khách hàng" className="w-full rounded-lg border border-slate-300 p-2" rows={2} />
-      <div className="flex flex-wrap gap-2">
-        <button type="button" disabled={busy} onClick={() => onSubmit('APPROVED')} className="rounded-lg bg-emerald-700 px-3 py-1.5 font-bold text-white">Khách chấp nhận</button>
-        <button type="button" disabled={busy} onClick={() => onSubmit('REJECTED')} className="rounded-lg bg-rose-700 px-3 py-1.5 font-bold text-white">Khách không chấp nhận</button>
+    <details className="rounded-lg border border-slate-200 p-2">
+      <summary className="cursor-pointer font-bold text-slate-700">Ghi thay khách (khi khách không xác nhận được trên cổng)</summary>
+      <div className="mt-2 space-y-2">
+        <label className="block">
+          Ý kiến khách hàng
+          <textarea value={note} onChange={(event) => setNote(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 p-2" rows={2} />
+        </label>
+        <label className="block">
+          Lý do ghi thay khách
+          <input
+            value={reason}
+            onChange={(event) => setReason(event.target.value)}
+            placeholder="Ví dụ: khách xác nhận qua email ngày …"
+            className="mt-1 w-full rounded-lg border border-slate-300 p-2"
+          />
+        </label>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" disabled={busy} onClick={() => onSubmit('APPROVED')} className="rounded-lg bg-emerald-700 px-3 py-1.5 font-bold text-white">Ghi thay: khách chấp nhận</button>
+          <button type="button" disabled={busy} onClick={() => onSubmit('REJECTED')} className="rounded-lg bg-rose-700 px-3 py-1.5 font-bold text-white">Ghi thay: khách không chấp nhận</button>
+        </div>
       </div>
-    </div>
+    </details>
   );
 }

@@ -614,6 +614,10 @@ export { writeAssetOffice } from './assetOfficeCallables';
 // Không triển khai trong PR này:
 //   firebase deploy --only functions:mig:getPortalOrderProgress --project leafy-summer-428518-c1
 export { getPortalOrderProgress } from './portalProgressCallables';
+// Cổng khách hàng: khách tự xác nhận hàng mẫu (đồng ý / không đồng ý + lý do), một lần mỗi lượt mẫu, theo viewerEmails.
+// Cùng tài khoản dịch vụ mig-chat, không cần IAM mới. Không triển khai trong PR này:
+//   firebase deploy --only functions:mig:confirmPortalSample,functions:mig:getPortalOrderProgress,functions:mig:writeOrderLots --project leafy-summer-428518-c1
+export { confirmPortalSample } from './portalSampleCallables';
 // Lưu đồ bước II: tệp báo giá nhà cung cấp gắn với cơ hội (squote/{entity}/{leadId}/...).
 // Dùng tài khoản dịch vụ mig-chat như grantLibraryFile (không cần IAM mới):
 //   firebase deploy --only functions:mig:grantSupplierQuoteFile --project leafy-summer-428518-c1
