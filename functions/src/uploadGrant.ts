@@ -185,6 +185,8 @@ const ORDER_COLLECTION_DEPARTMENTS: Record<string, readonly string[]> = {
   erp_order_acceptance: ['PHONG_QA_QC', 'KHOI_SAN_XUAT_MES', 'PHONG_KINH_DOANH', 'PHONG_MUA_HANG_KHO'],
   erp_order_lots: ['PHONG_QA_QC'],
   erp_order_shipments: ['PHONG_MUA_HANG_KHO', 'PHONG_KINH_DOANH'],
+  // Lưu đồ V10.03 bước IV: Kinh doanh lưu PO của khách và bản hợp đồng đã ký (contractFiles trên hợp đồng).
+  erp_contracts: ['PHONG_KINH_DOANH'],
 };
 
 export interface OrderUploadGrantInput {

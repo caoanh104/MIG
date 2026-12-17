@@ -37,6 +37,7 @@ import { actualRevenueFromPayments } from '../../utils/orderFulfillment';
 import { useOrderPnls } from '../../hooks/useOrderPnls';
 import { ReceivableReminderBanner } from './finance/ReceivableReminderBanner';
 import { ContractModelPanel } from './ContractModelPanel';
+import { ContractStartPanel } from './ContractStartPanel';
 import { warrantyStepLabel } from '../../utils/warrantyStep';
 import { compressProductImage } from '../../utils/compressProductImage';
 import { productImageIssue } from '../../utils/uploadLimits';
@@ -4793,6 +4794,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
                     </div>
 
                     <ContractModelPanel contract={ct} onToast={onShowToast} />
+                    <ContractStartPanel contract={ct} onToast={onShowToast} />
                     <ContractPlanControl contract={ct} onToast={onShowToast} />
                     <OrderFulfillmentPanel contract={ct} onToast={onShowToast} />
 
