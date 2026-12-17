@@ -4,6 +4,17 @@
  */
 import type { Caller, Reader } from './attendanceWrite';
 import { whoFor } from './orderFlowWrite';
+import { bomDocId, CONTRACT_COLLECTION, LOT_COLLECTION, ORDER_FLOW_COLLECTION } from './orderFlow';
+import {
+  applyOrderMovement,
+  bomStockGate,
+  orderEntities,
+  ownReserved,
+  releaseReservation,
+  reservationDocId,
+  reserveFromBom,
+  reserveKeys,
+} from './stockOrders';
 import {
   cleanVoucher,
   closePeriod,
@@ -31,7 +42,14 @@ import {
 /** Truy vấn bằng nhau trên một hay nhiều trường (admin SDK trong giao dịch). */
 export type StockQuery = (collection: string, equals: Record<string, string>, max: number) => Promise<Doc[]>;
 
-export const STOCK_ACTIONS = ['itemSave', 'warehouseSave', 'settingsSave', 'voucherPost', 'periodClose', 'periodReopen'] as const;
+export const STOCK_ACTIONS = ['itemSave', 'warehouseSave', 'settingsSave', 'voucherPost', 'periodClose', 'periodReopen', 'reserveFromBom', 'reserveRelease'] as const;
+
+/** Mục đích phiếu được gắn hợp đồng / lô. */
+const ORDER_PURPOSES: Record<string, string[]> = { XUAT: ['SX_DON'], NHAP: ['SX_HOAN_THANH', 'TRA_LAI_SX'] };
+
+function idOk(id: unknown): id is string {
+  return typeof id === 'string' && id.length >= 1 && id.length <= 160 && !id.includes('/') && id !== '.' && id !== '..';
+}
 export type StockAction = (typeof STOCK_ACTIONS)[number];
 
 const bad = (message: string): StockResult => ({ ok: false, code: 'invalid-argument', message });
@@ -97,8 +115,62 @@ export async function planStockWrite(
   if (action === 'voucherPost') {
     const v = cleanVoucher(input as unknown as VoucherInput, now);
     if (typeof v === 'string') return bad(v);
+    const contractId = idOk(input.contractId) ? input.contractId : '';
+    const lotId = idOk(input.lotId) ? input.lotId : '';
+    const orderPurpose = (ORDER_PURPOSES[v.type] || []).includes(v.purpose);
+    if (v.purpose === 'SX_DON' && !contractId) return bad('Xuất sản xuất theo đơn: chọn hợp đồng.');
+    if ((contractId || lotId) && !orderPurpose) return bad('Chỉ phiếu xuất sản xuất theo đơn, nhập thành phẩm, trả lại vật tư mới gắn hợp đồng.');
+    if (lotId && !contractId) return bad('Chọn hợp đồng của lô.');
     const look = await loadVoucherLook(v, read);
-    return postVoucher(w, v, look, now, newId('vc'));
+    if (!contractId) return postVoucher(w, v, look, now, newId('vc'));
+
+    const [contract, bom, lot, reservation] = await Promise.all([
+      read(`${CONTRACT_COLLECTION}/${contractId}`),
+      v.purpose === 'SX_DON' ? read(`${ORDER_FLOW_COLLECTION}/${bomDocId(contractId)}`) : Promise.resolve(null),
+      lotId ? read(`${LOT_COLLECTION}/${lotId}`) : Promise.resolve(null),
+      read(stockPath(reservationDocId(v.entity, contractId))),
+    ]);
+    if (!contract) return { ok: false, code: 'not-found', message: 'Không tìm thấy hợp đồng.' };
+    if (!orderEntities(contract).includes(v.entity)) return bad(`Hợp đồng ${String(contract.code || '')} không do ${v.entity} ký hoặc thực hiện.`);
+    if (v.purpose === 'SX_DON') {
+      const gate = bomStockGate(bom, String(contract.code || ''));
+      if (gate) return { ok: false, code: 'failed-precondition', message: gate };
+    }
+    if (lotId && (!lot || lot.contractId !== contractId)) return bad('Lô không thuộc hợp đồng đã chọn.');
+    const voucherId = newId('vc');
+    const posted = postVoucher(w, v, look, now, voucherId, {
+      links: { contractId, contractCode: String(contract.code || '').slice(0, 64), lotId, lotCode: lot ? String(lot.lotCode || '').slice(0, 64) : '' },
+      ownReserved: v.purpose === 'SX_DON' ? ownReserved(reservation) : undefined,
+    });
+    if (!posted.ok || v.purpose === 'SX_HOAN_THANH') return posted;
+    const voucherCode = String(posted.writes[0].data.code || '');
+    const rsv = applyOrderMovement(
+      posted.writes,
+      reservation,
+      { entity: v.entity, contract, contractId, voucherId, voucherCode },
+      v.lines.map((l) => ({ key: l.key, itemCode: l.itemCode, qty: l.qty })),
+      v.purpose === 'SX_DON' ? 'OUT' : 'IN',
+      w,
+      now
+    );
+    return { ...posted, writes: [...posted.writes, rsv] };
+  }
+  if (action === 'reserveFromBom' || action === 'reserveRelease') {
+    if (!idOk(input.contractId)) return bad('Chọn hợp đồng.');
+    const contractId = input.contractId;
+    const [contract, bom, reservation] = await Promise.all([
+      read(`${CONTRACT_COLLECTION}/${contractId}`),
+      action === 'reserveFromBom' ? read(`${ORDER_FLOW_COLLECTION}/${bomDocId(contractId)}`) : Promise.resolve(null),
+      read(stockPath(reservationDocId(entity, contractId))),
+    ]);
+    const keys = reserveKeys(bom, reservation);
+    const docs = await Promise.all(keys.map((k) => read(stockPath(itemDocId(entity, k)))));
+    const items: Record<string, Doc | null> = {};
+    keys.forEach((k, i) => {
+      items[k] = docs[i];
+    });
+    if (action === 'reserveFromBom') return reserveFromBom(w, { entity, contractId }, { contract, bom, reservation, items }, now);
+    return releaseReservation(w, { entity, contractId, itemCode: input.itemCode, reason: input.reason }, { reservation, items }, now);
   }
   const period = typeof input.period === 'string' ? input.period : '';
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(period)) return bad('Kỳ không hợp lệ (năm-tháng).');
