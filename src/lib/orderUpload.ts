@@ -6,7 +6,7 @@ import { messageForGrantError, type UploadFileIntent } from '../support/uploadGr
 
 let emulatorConnected = false;
 
-type OrderCollection = 'erp_order_acceptance' | 'erp_order_lots' | 'erp_order_shipments';
+export type OrderCollection = 'erp_order_acceptance' | 'erp_order_lots' | 'erp_order_shipments' | 'erp_contracts';
 
 async function callOrderGrant(payload: {
   recordId: string;
@@ -56,7 +56,7 @@ function leafFor(file: File): string {
 
 export async function uploadOrderFile(
   recordId: string,
-  collectionName: 'erp_order_acceptance' | 'erp_order_lots' | 'erp_order_shipments',
+  collectionName: OrderCollection,
   file: File
 ): Promise<OrderAttachment> {
   const storage = getSupportStorage();

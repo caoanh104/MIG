@@ -6,6 +6,7 @@ import { orderTypeLabel } from '../../utils/salesProcess';
 import { orderDeskContracts, orderDeskRole, showOrderDesk } from '../../utils/rdOrder';
 import { ContractModelPanel } from './ContractModelPanel';
 import { OrderFulfillmentPanel } from './OrderFulfillmentPanel';
+import { ContractStartPanel } from './ContractStartPanel';
 
 interface RdOrderDeskPanelProps {
   subsystem: string;
@@ -81,6 +82,7 @@ const RdOrderDeskPanel: React.FC<RdOrderDeskPanelProps> = ({ subsystem, onShowTo
                 </div>
               </div>
               <ContractModelPanel contract={contract} onToast={onShowToast} />
+              <ContractStartPanel contract={contract} onToast={onShowToast} />
               <OrderFulfillmentPanel contract={contract} onToast={onShowToast} />
             </div>
           ))}

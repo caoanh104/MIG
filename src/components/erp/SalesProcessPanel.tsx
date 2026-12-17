@@ -41,6 +41,9 @@ import { headReviewBlocksApproval, headReviewReturned, isRdOrderType, rdTechGate
 import { HeadReviewBlock } from './HeadReviewBlock';
 import { PhaseTag, PlanLoadPreview, ProductionMilestoneFields, RdTemplateButton } from './ProductionPlanFields';
 import { contractOrderQuantity, planLoadSummary, productionPlanIssue } from '../../utils/productionPlan';
+import { PlanFactsBlock, PlanKickoffFields, agreementUnchanged, kickoffDraftFrom } from './PlanKickoffFields';
+import { buildCustomerAgreement, costEstimateLine, normalizeLeadtimes, planContractIssue, planCostEstimate, planSubmitIssue } from '../../utils/contractGates';
+import { selectApprovedPriceSheet } from '../../utils/orderFulfillment';
 
 function legalEntityOf(value: string | undefined): 'MIG' | 'MVN' | 'MSG' {
   if (value === 'MVN' || value === 'MSG') return value;
@@ -348,7 +351,7 @@ function RejectPriceForm({
 }
 
 export function ApprovalSalesBody({ item }: { item: ERPApprovalRequest }) {
-  const { currentUser, upsertApproval, upsertQuote, upsertExecutionPlan, quotes, executionPlans, salesSettings } = useERP();
+  const { currentUser, upsertApproval, upsertQuote, upsertExecutionPlan, quotes, executionPlans, salesSettings, contracts } = useERP();
   const [open, setOpen] = useState(false);
   const [brief, setBrief] = useState(item.brief || '');
   const [amount, setAmount] = useState(item.amountVnd || 0);
@@ -414,6 +417,7 @@ export function ApprovalSalesBody({ item }: { item: ERPApprovalRequest }) {
           </p>
         ))}
       {item.kind === 'PRICE_SHEET' && <PriceConfirmBlock item={item} />}
+      {item.kind === 'EXECUTION_PLAN' && <PlanFactsBlock planId={item.sourceId} />}
       {item.decisionComment && <p>Ý kiến: {item.decisionComment}</p>}
       {item.status === 'Từ chối' && mine && (
         <div>
@@ -425,6 +429,14 @@ export function ApprovalSalesBody({ item }: { item: ERPApprovalRequest }) {
               className="mt-2 space-y-2 rounded-lg border border-slate-200 bg-white p-2"
               onSubmit={async (event) => {
                 event.preventDefault();
+                if (item.kind === 'EXECUTION_PLAN') {
+                  const planRow = executionPlans.find((row) => row.id === item.sourceId);
+                  const contractIssue = planContractIssue(contracts.find((row) => row.id === planRow?.contractId));
+                  if (contractIssue) {
+                    setFormError(contractIssue);
+                    return;
+                  }
+                }
                 if (item.kind === 'EXECUTION_PLAN' && !milestones.some((step) => step.title.trim() && step.owner.trim() && step.dueDate)) {
                   setFormError('Cần ít nhất một mốc có tên, người phụ trách và ngày xong.');
                   return;
@@ -1010,9 +1022,14 @@ export function ContractPlanControl({
   contract: ERPContract;
   onToast: (message: string, type?: 'success' | 'info' | 'error') => void;
 }) {
-  const { currentUser, executionPlans, approvals, salesSettings, leads, upsertExecutionPlan, upsertApproval } = useERP();
+  const { currentUser, executionPlans, approvals, salesSettings, leads, quotes, upsertExecutionPlan, upsertApproval } = useERP();
   const [open, setOpen] = useState(false);
   const plan = executionPlans.find((item) => item.contractId === contract.id);
+  const [kickoff, setKickoff] = useState(() => kickoffDraftFrom(plan));
+  const costEstimate = useMemo(
+    () => planCostEstimate(selectApprovedPriceSheet(approvals, contract, quotes)),
+    [approvals, contract, quotes]
+  );
   const [title, setTitle] = useState(plan?.title || planTitleForEntity(contract.entity));
   const [milestones, setMilestones] = useState<PlanMilestone[]>(
     plan?.milestones?.length
@@ -1037,9 +1054,13 @@ export function ContractPlanControl({
       <div className="text-[11px] font-bold text-amber-200">
         {planTitleForEntity(contract.entity)}: {label}
       </div>
+      {!ready && !plan && <div className="text-[10px] text-rose-300">Chờ Ban TGĐ duyệt hợp đồng rồi mới trình kế hoạch.</div>}
       <button
         type="button"
-        onClick={() => setOpen(true)}
+        onClick={() => {
+          setKickoff(kickoffDraftFrom(plan));
+          setOpen(true);
+        }}
         className="w-full rounded-lg border border-amber-300/40 px-2 py-1.5 text-[11px] font-bold text-amber-100"
       >
         {plan ? 'Xem / trình lại kế hoạch' : 'Lập kế hoạch'}
@@ -1051,8 +1072,33 @@ export function ContractPlanControl({
             onSubmit={async (event) => {
               event.preventDefault();
               try {
-                if (!ready) {
-                  onToast('Lập kế hoạch sau khi đã chốt PO hoặc hợp đồng.', 'error');
+                const keepAgreement = agreementUnchanged(plan, kickoff);
+                const agreementGate = keepAgreement
+                  ? null
+                  : kickoff.agreedOn || kickoff.note.trim() || kickoff.evidence.trim()
+                    ? buildCustomerAgreement(
+                        { agreedOn: kickoff.agreedOn, note: kickoff.note, evidence: kickoff.evidence },
+                        { uid: auth.currentUser?.uid || '', name: currentUser?.fullName || '' }
+                      )
+                    : null;
+                if (agreementGate && !agreementGate.ok) {
+                  onToast(agreementGate.message, 'error');
+                  return;
+                }
+                const customerAgreement = keepAgreement ? plan?.customerAgreement || null : agreementGate?.ok ? agreementGate.value : null;
+                const submitIssue = planSubmitIssue({ contract, agreement: customerAgreement });
+                if (!ready || submitIssue) {
+                  onToast(submitIssue || 'Hợp đồng chưa được Ban Tổng Giám đốc duyệt.', 'error');
+                  return;
+                }
+                const leadGate = normalizeLeadtimes({
+                  purchaseDays: kickoff.purchaseDays,
+                  techDays: kickoff.techDays,
+                  supplierDays: kickoff.supplierDays,
+                  note: kickoff.leadNote
+                });
+                if (!leadGate.ok) {
+                  onToast(leadGate.message, 'error');
                   return;
                 }
                 const modelIssue = rdContractModelIssue(contract, lead?.orderType);
@@ -1077,7 +1123,7 @@ export function ContractPlanControl({
                 }
                 const entity = legalEntityOf(contract.entity);
                 const planId = plan?.id || `plan-${contract.id}`;
-                const nextPlan = buildExecutionPlan({
+                const basePlan = buildExecutionPlan({
                   id: planId,
                   code: (plan?.code || `KH-${contract.code}`).slice(0, 64),
                   entity,
@@ -1094,6 +1140,7 @@ export function ContractPlanControl({
                   createdByUid: plan?.createdByUid || uid,
                   approvalId: `apr-plan-${planId}`
                 });
+                const nextPlan = { ...basePlan, customerAgreement, costEstimate, leadtimes: leadGate.value };
                 const approvalBase = {
                   id: `apr-plan-${planId}`,
                   title: `${planTitleForEntity(entity)} ${contract.code}`,
@@ -1144,7 +1191,7 @@ export function ContractPlanControl({
             }}
           >
             <h4 className="text-sm font-bold text-slate-900">{planTitleForEntity(contract.entity)}</h4>
-            {!ready && <p className="text-rose-700">Hợp đồng chưa chốt. Có thể soạn nháp nhưng chưa trình duyệt.</p>}
+            {!ready && <p className="font-bold text-rose-700">{planContractIssue(contract)}</p>}
             <input value={title} onChange={(event) => setTitle(event.target.value)} className="w-full rounded-lg border border-slate-300 p-2" />
             {rdOrder && (
               <RdTemplateButton
@@ -1164,12 +1211,18 @@ export function ContractPlanControl({
                 orderQuantity={contractOrderQuantity(contract.items)}
               />
             )}
+            <PlanKickoffFields
+              draft={kickoff}
+              onChange={setKickoff}
+              costLine={costEstimateLine(costEstimate)}
+              recordedBy={plan?.customerAgreement?.by}
+            />
             <p className="text-slate-500">Tuyến dự kiến: {ROUTE_LABELS[preview]}.</p>
             <div className="flex justify-end gap-2">
               <button type="button" onClick={() => setOpen(false)} className="rounded-lg bg-slate-100 px-3 py-1.5">
                 Đóng
               </button>
-              <button type="submit" className="rounded-lg bg-indigo-600 px-3 py-1.5 font-bold text-white">
+              <button type="submit" disabled={!ready} className="rounded-lg bg-indigo-600 px-3 py-1.5 font-bold text-white disabled:cursor-not-allowed disabled:opacity-50">
                 Trình duyệt
               </button>
             </div>

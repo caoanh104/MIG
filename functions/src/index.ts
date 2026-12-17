@@ -217,9 +217,11 @@ async function readOrderRecord(
   if (!snap.exists) return { exists: false, entity: '', actorUid: '' };
   const entity = snap.get('entity');
   const actorUid = snap.get('updatedByUid');
+  // Hợp đồng cũ thiếu entity được rules coi là MIG (contract.get('entity', 'MIG')).
+  const fallback = collectionName === 'erp_contracts' ? 'MIG' : '';
   return {
     exists: true,
-    entity: typeof entity === 'string' ? entity : '',
+    entity: typeof entity === 'string' && entity ? entity : fallback,
     actorUid: typeof actorUid === 'string' ? actorUid : '',
   };
 }
@@ -240,7 +242,8 @@ export const grantOrderUpload = onCall({
   const files = asFiles(request.data?.files);
   const actor = await resolveOrderActor(uid, email);
   const knownCollection = collectionName === 'erp_order_acceptance' ||
-    collectionName === 'erp_order_lots' || collectionName === 'erp_order_shipments';
+    collectionName === 'erp_order_lots' || collectionName === 'erp_order_shipments' ||
+    collectionName === 'erp_contracts';
   const record = knownCollection && ORDER_ID_OK(recordId)
     ? await readOrderRecord(collectionName, recordId)
     : { exists: false, entity: '', actorUid: '' };

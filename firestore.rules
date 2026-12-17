@@ -3525,6 +3525,7 @@ match /erp_employee_change_logs/{docId} {
           (incoming().status == 'APPROVED' || incoming().status == 'REJECTED') &&
           (incoming().status != 'REJECTED' ||
             (incoming().rejectReason is string && incoming().rejectReason != '' && incoming().rejectReason.size() <= 2000)) &&
+          (incoming().status != 'APPROVED' || planCtOk()) &&
           salesActorMayDecide();
         let partyShape = existing().status in ['DRAFT', 'REJECTED', 'PENDING'] &&
           incoming().status in ['DRAFT', 'PENDING'];
@@ -3544,9 +3545,13 @@ match /erp_employee_change_logs/{docId} {
 
 
 
+      // Lưu đồ V10.03 bước IV → V: trình / duyệt kế hoạch chỉ khi Ban TGĐ đã duyệt hợp đồng.
+      function planCtOk() {
+        return get(/databases/$(database)/documents/erp_contracts/$(incoming().get('contractId', '-'))).data.get('approvalStatus', '') == 'APPROVED';
+      }
       function planRouteMatches() {
         return incoming().status != 'PENDING' ||
-          (
+          planCtOk() && (
             (incoming().get('amountVnd', 0) < salesThresholdOf(incoming()))
               ? incoming().get('routeTo', '') == 'TRUONG_PHONG_KD'
               : incoming().get('routeTo', '') == 'BAN_TONG_GIAM_DOC'
