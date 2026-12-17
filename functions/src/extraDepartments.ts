@@ -11,13 +11,23 @@
  * - hạn = hết ngày effectiveTo theo giờ Việt Nam; không có ngày kết thúc thì NO_END_MS.
  *
  * firestore.rules (deptIs) so hạn với request.time nên hết hạn là mất quyền ngay, không cần máy chủ chạy lại.
- * Chỉ nới quyền "thành viên phòng". Quyền trưởng phòng (role DEPT_HEAD) vẫn chỉ theo phòng chính.
+ *
+ * Quyền TRƯỞNG PHÒNG kiêm nhiệm (chủ repo đồng ý 17/12/2026): erp_users.extraDeptHeadUntil, cùng dạng, là phần con
+ * của extraDeptUntil gồm các mục có chức danh tại đơn vị nhận là trưởng phòng (isHeadTitle: "Trưởng phòng ...",
+ * "Trưởng ban ...", "Trưởng khối ...", "Kế toán trưởng"; "Phó trưởng phòng" không tính). Rules: activeDeptHead.
  * Logic thuần, không gọi Firebase.
  */
 import { isActiveInternalStaff, readChatStaffProfile } from './chatRooms';
-import { serverHostDeptCodes, serverSecondmentActive, type ServerSecondment } from './secondmentRooms';
+import { foldVi, serverHostDeptCodes, serverSecondmentActive, type ServerSecondment } from './secondmentRooms';
 
 export const EXTRA_DEPT_FIELD = 'extraDeptUntil';
+export const EXTRA_DEPT_HEAD_FIELD = 'extraDeptHeadUntil';
+const EXTRA_FIELDS = [EXTRA_DEPT_FIELD, EXTRA_DEPT_HEAD_FIELD];
+
+/** Chức danh tại đơn vị nhận là trưởng phòng. So không dấu, phải đứng đầu chức danh (loại "Phó trưởng phòng"). */
+export function isHeadTitle(title: string | undefined): boolean {
+  return /^(truong (phong|ban|khoi)|ke toan truong)( |$)/.test(foldVi(title));
+}
 
 /** Tối đa ngần này phòng kiêm nhiệm có quyền trên một hồ sơ. */
 export const MAX_EXTRA_DEPARTMENTS = 6;
@@ -57,6 +67,7 @@ export function extraDeptUntilOf(
   profileData: Record<string, unknown> | null | undefined,
   secondments: readonly ServerSecondment[],
   on: string,
+  headOnly = false,
 ): ExtraDeptUntil {
   const profile = readChatStaffProfile(profileData);
   if (!profile || !isActiveInternalStaff(profile) || !DATE_RE.test(on)) return {};
@@ -66,6 +77,7 @@ export function extraDeptUntilOf(
   for (const s of secondments) {
     if (!s.confirmed || !serverSecondmentActive(s, on)) continue;
     if (entity !== 'ALL' && s.hostEntity !== entity) continue;
+    if (headOnly && !isHeadTitle(s.hostTitle)) continue;
     const until = s.effectiveTo ? endOfVnDayMs(s.effectiveTo) : NO_END_MS;
     if (!Number.isFinite(until)) continue;
     for (const code of serverHostDeptCodes(s)) {
@@ -76,6 +88,43 @@ export function extraDeptUntilOf(
   const out: ExtraDeptUntil = {};
   for (const code of [...best.keys()].sort().slice(0, MAX_EXTRA_DEPARTMENTS)) out[code] = best.get(code)!;
   return out;
+}
+
+/** Phòng kiêm nhiệm có quyền trưởng phòng: cùng điều kiện extraDeptUntilOf, thêm chức danh trưởng phòng. */
+export function extraDeptHeadUntilOf(
+  profileData: Record<string, unknown> | null | undefined,
+  secondments: readonly ServerSecondment[],
+  on: string,
+): ExtraDeptUntil {
+  return extraDeptUntilOf(profileData, secondments, on, true);
+}
+
+export interface ExtraDeptMaps {
+  extra: ExtraDeptUntil;
+  head: ExtraDeptUntil;
+}
+
+export function extraDeptMapsOf(
+  profileData: Record<string, unknown> | null | undefined,
+  secondments: readonly ServerSecondment[],
+  on: string,
+): ExtraDeptMaps {
+  return { extra: extraDeptUntilOf(profileData, secondments, on), head: extraDeptHeadUntilOf(profileData, secondments, on) };
+}
+
+/** Phần cần ghi lên erp_users (map rỗng thì xóa trường), hoặc null nếu cả hai trường đã đúng. */
+export function extraDeptUpdate(
+  stored: Record<string, unknown> | null | undefined,
+  next: ExtraDeptMaps,
+  deleteValue: unknown,
+): Record<string, unknown> | null {
+  const out: Record<string, unknown> = {};
+  for (const [field, value] of [[EXTRA_DEPT_FIELD, next.extra], [EXTRA_DEPT_HEAD_FIELD, next.head]] as const) {
+    if (extraDeptWriteNeeded(stored ? stored[field] : undefined, value)) {
+      out[field] = Object.keys(value).length ? value : deleteValue;
+    }
+  }
+  return Object.keys(out).length ? out : null;
 }
 
 export function sameExtraDeptUntil(a: unknown, b: unknown): boolean {
@@ -102,6 +151,20 @@ export function activeExtraDepartmentCodes(raw: unknown, nowMs: number): string[
   return Object.keys(map).filter((code) => map[code] > nowMs).sort();
 }
 
+/**
+ * Trưởng phòng `code` (như activeDeptHead trong firestore.rules): hồ sơ ACTIVE, role DEPT_HEAD ở phòng chính,
+ * hoặc phòng kiêm nhiệm có quyền trưởng phòng còn hạn.
+ */
+export function isDeptHead(
+  profile: { role?: unknown; departmentCode?: unknown; extraDeptHeadUntil?: unknown } | null | undefined,
+  code: string,
+  nowMs: number,
+): boolean {
+  if (!profile || !code) return false;
+  if (profile.role === 'DEPT_HEAD' && profile.departmentCode === code) return true;
+  return activeExtraDepartmentCodes(profile.extraDeptHeadUntil, nowMs).includes(code);
+}
+
 /** Thành viên phòng `code`: phòng chính hoặc phòng kiêm nhiệm còn hạn (như deptIs trong firestore.rules). */
 export function isDeptMember(
   profile: { departmentCode?: unknown; extraDeptUntil?: unknown } | null | undefined,
@@ -126,7 +189,7 @@ function stable(value: unknown): string {
 }
 
 /**
- * Lần ghi erp_users chỉ đổi extraDeptUntil (do chính máy chủ ghi): trigger không đồng bộ lại nhóm chat,
+ * Lần ghi erp_users chỉ đổi extraDeptUntil / extraDeptHeadUntil (do chính máy chủ ghi): trigger không đồng bộ lại nhóm chat,
  * tránh vòng lặp. Giá trị lạ không so được thì coi như có đổi khác (an toàn: chạy đủ).
  */
 export function onlyExtraDeptChanged(
@@ -135,11 +198,11 @@ export function onlyExtraDeptChanged(
 ): boolean {
   if (!before || !after) return false;
   const keys = new Set([...Object.keys(before), ...Object.keys(after)]);
-  keys.delete(EXTRA_DEPT_FIELD);
+  for (const f of EXTRA_FIELDS) keys.delete(f);
   try {
     for (const k of keys) if (stable(before[k]) !== stable(after[k])) return false;
+    return EXTRA_FIELDS.some((f) => stable(before[f] ?? null) !== stable(after[f] ?? null));
   } catch {
     return false;
   }
-  return stable(before[EXTRA_DEPT_FIELD] ?? null) !== stable(after[EXTRA_DEPT_FIELD] ?? null);
 }

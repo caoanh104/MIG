@@ -9,6 +9,7 @@
 import type { ERPDepartmentPermission } from '../types/erp';
 
 type WithExtra = { departmentCode?: unknown; extraDeptUntil?: unknown } | null | undefined;
+type WithHead = { extraDeptHeadUntil?: unknown } | null | undefined;
 
 const CODE_RE = /^[A-Z_]{2,64}$/;
 
@@ -18,14 +19,25 @@ const CODE_RE = /^[A-Z_]{2,64}$/;
  */
 export const PRIMARY_DEPT_ONLY_SUBSYSTEMS: readonly string[] = ['KD08', '09_KHO_TRUY_XUAT', '08_MUA_HANG_GIA_CONG', '15_TAI_CHINH'];
 
-/** Mã phòng kiêm nhiệm còn hạn lúc nowMs. */
-export function activeExtraDepartments(user: WithExtra, nowMs: number = Date.now()): string[] {
-  const raw = user?.extraDeptUntil;
+function activeCodes(raw: unknown, nowMs: number): string[] {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return [];
   return Object.entries(raw as Record<string, unknown>)
     .filter(([code, until]) => CODE_RE.test(code) && typeof until === 'number' && until > nowMs)
     .map(([code]) => code)
     .sort();
+}
+
+/** Mã phòng kiêm nhiệm còn hạn lúc nowMs. */
+export function activeExtraDepartments(user: WithExtra, nowMs: number = Date.now()): string[] {
+  return activeCodes(user?.extraDeptUntil, nowMs);
+}
+
+/**
+ * Trưởng phòng kiêm nhiệm còn hạn ở phòng `code` (erp_users.extraDeptHeadUntil, máy chủ ghi từ mục đã xác nhận
+ * có chức danh trưởng phòng). Như nhánh thêm của activeDeptHead trong firestore.rules.
+ */
+export function isExtraDeptHead(user: WithHead, code: string, nowMs: number = Date.now()): boolean {
+  return !!code && activeCodes(user?.extraDeptHeadUntil, nowMs).includes(code);
 }
 
 /** Thành viên phòng `code`: phòng chính hoặc phòng kiêm nhiệm còn hạn (như deptIs trong firestore.rules). */
