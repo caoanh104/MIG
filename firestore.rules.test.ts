@@ -4472,6 +4472,10 @@ async function main() {
       await setDoc(doc(db, 'erp_users', 'sec-head'), secUser('sec-head', { role: 'DEPT_HEAD', roleCode: 'DEPT_HEAD', departmentCode: 'PHONG_QA_QC', extraDeptUntil: { PHONG_KINH_DOANH: FAR } }));
       await setDoc(doc(db, 'erp_users', 'sec-kdhead'), secUser('sec-kdhead', { role: 'DEPT_HEAD', roleCode: 'DEPT_HEAD', departmentCode: 'PHONG_KINH_DOANH' }));
       await setDoc(doc(db, 'erp_users', 'sec-admin'), secUser('sec-admin', { role: 'SUPREME_ADMIN', roleCode: 'SUPREME_ADMIN', departmentCode: 'BAN_TONG_GIAM_DOC', entity: 'ALL' }));
+      // Trưởng phòng kiêm nhiệm (extraDeptHeadUntil do máy chủ ghi): còn hạn / hết hạn.
+      await setDoc(doc(db, 'erp_users', 'sec-kdhead-kn'), secUser('sec-kdhead-kn', { extraDeptUntil: { PHONG_KINH_DOANH: FAR }, extraDeptHeadUntil: { PHONG_KINH_DOANH: FAR } }));
+      await setDoc(doc(db, 'erp_users', 'sec-kdhead-old'), secUser('sec-kdhead-old', { extraDeptUntil: { PHONG_KINH_DOANH: PAST }, extraDeptHeadUntil: { PHONG_KINH_DOANH: PAST } }));
+      await setDoc(doc(db, 'erp_users', 'sec-kdhead-locked'), secUser('sec-kdhead-locked', { status: 'LOCKED', extraDeptHeadUntil: { PHONG_KINH_DOANH: FAR } }));
     });
     const as = (uid: string, extra: Record<string, unknown> = {}) =>
       testEnv.authenticatedContext(uid, { email: `${uid}@mig.com.vn`, email_verified: true, ...extra }).firestore();
@@ -4502,11 +4506,22 @@ async function main() {
     const pol = (id: string) => ({ id, code: 'GIA-K', productName: 'C8i', basePrice: 10, entity: 'MIG' });
     await expectAllow('đối chứng: Trưởng phòng KD tạo chính sách giá', setDoc(doc(as('sec-kdhead'), 'erp_price_policies', 'pol-sec-1'), pol('pol-sec-1')));
     await expectDeny('trưởng phòng khác kiêm KD không thành Trưởng phòng KD', setDoc(doc(as('sec-head'), 'erp_price_policies', 'pol-sec-2'), pol('pol-sec-2')));
+    // Chức danh trưởng phòng ở phòng kiêm nhiệm (extraDeptHeadUntil): có quyền trưởng phòng ở phòng đó
+    await expectAllow('trưởng phòng KD kiêm nhiệm tạo chính sách giá', setDoc(doc(as('sec-kdhead-kn'), 'erp_price_policies', 'pol-sec-3'), pol('pol-sec-3')));
+    await expectAllow('trưởng phòng KD kiêm nhiệm sửa chính sách giá', updateDoc(doc(as('sec-kdhead-kn'), 'erp_price_policies', 'pol-sec-3'), { basePrice: 12 }));
+    await expectDeny('trưởng phòng kiêm nhiệm vẫn không sửa giá vốn', setDoc(doc(as('sec-kdhead-kn'), 'erp_price_policies', 'pol-sec-6'), { ...pol('pol-sec-6'), costPrice: 1 }));
+    await expectDeny('hết hạn trưởng phòng kiêm nhiệm thì mất quyền', setDoc(doc(as('sec-kdhead-old'), 'erp_price_policies', 'pol-sec-4'), pol('pol-sec-4')));
+    await expectDeny('tài khoản khóa không dùng quyền trưởng phòng kiêm nhiệm', setDoc(doc(as('sec-kdhead-locked'), 'erp_price_policies', 'pol-sec-5'), pol('pol-sec-5')));
 
     // Không ai ghi extraDeptUntil từ ứng dụng
     await expectDeny('tự thêm phòng kiêm nhiệm', updateDoc(doc(plain, 'erp_users', 'sec-plain'), { extraDeptUntil: { PHONG_TAI_CHINH_KE_TOAN: FAR } }));
     await expectDeny('tự gia hạn phòng kiêm nhiệm', updateDoc(doc(old, 'erp_users', 'sec-old'), { extraDeptUntil: { PHONG_MUA_HANG_KHO: FAR } }));
     await expectDeny('tự xóa rồi đặt lại phòng kiêm nhiệm', updateDoc(doc(tung, 'erp_users', 'sec-tung'), { extraDeptUntil: { PHONG_KINH_DOANH: FAR } }));
+    await expectDeny('tự cấp quyền trưởng phòng kiêm nhiệm', updateDoc(doc(plain, 'erp_users', 'sec-plain'), { extraDeptHeadUntil: { PHONG_KINH_DOANH: FAR } }));
+    await expectDeny('tự gia hạn trưởng phòng kiêm nhiệm', updateDoc(doc(as('sec-kdhead-old'), 'erp_users', 'sec-kdhead-old'), { extraDeptHeadUntil: { PHONG_KINH_DOANH: FAR } }));
+    await expectAllow('trưởng phòng kiêm nhiệm tự đổi tên vẫn được', updateDoc(doc(as('sec-kdhead-kn'), 'erp_users', 'sec-kdhead-kn'), { fullName: 'Trang' }));
+    await expectDeny('admin ứng dụng không cấp trưởng phòng kiêm nhiệm', updateDoc(doc(secAdmin, 'erp_users', 'sec-plain'), { extraDeptHeadUntil: { PHONG_QA_QC: FAR } }));
+    await expectDeny('admin không tạo hồ sơ kèm trưởng phòng kiêm nhiệm', setDoc(doc(secAdmin, 'erp_users', 'sec-new2'), { ...secUser('sec-new2', {}), extraDeptHeadUntil: { PHONG_QA_QC: FAR } }));
     await expectAllow('tự đổi tên vẫn được khi có phòng kiêm nhiệm', updateDoc(doc(tung, 'erp_users', 'sec-tung'), { fullName: 'Tùng' }));
     await expectAllow('ghi gộp giữ nguyên phòng kiêm nhiệm vẫn được', setDoc(doc(tung, 'erp_users', 'sec-tung'), { id: 'sec-tung', fullName: 'Tùng 2' }, { merge: true }));
     await expectDeny('admin ứng dụng cũng không sửa phòng kiêm nhiệm', updateDoc(doc(secAdmin, 'erp_users', 'sec-plain'), { extraDeptUntil: { PHONG_QA_QC: FAR } }));
