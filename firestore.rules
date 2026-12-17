@@ -2999,9 +2999,32 @@ match /erp_employee_change_logs/{docId} {
           incoming().get('costTotal', 0) == existing().get('costTotal', 0) &&
           incoming().get('priceLines', []) == existing().get('priceLines', []) &&
           incoming().get('financeConfirm', null) == existing().get('financeConfirm', null) &&
-          (existing().get('kind', '') != 'PRICE_SHEET' ||
-            incoming().status != 'Đã phê duyệt' ||
-            existing().get('financeConfirm', null) != null);
+          (existing().get('kind', '') == 'PRICE_SHEET'
+            ? incoming().status != 'Đã phê duyệt' || existing().get('financeConfirm', null) != null
+            // Đơn R&D: chỉ duyệt khi Trưởng phòng KD đã ghi đồng ý; người duyệt không sửa đánh giá.
+            : !rdFeas(existing()) ||
+              incoming().get('headReview', null) == existing().get('headReview', null) &&
+              (incoming().status != 'Đã phê duyệt' || existing().headReview.agree == true));
+      }
+
+      function noHead() {
+        return incoming().get('headReview', null) == null;
+      }
+
+      function rdFeas(d) {
+        return d.get('orderType', '') in ['NGHIEN_CUU_PHAT_TRIEN', 'DON_PHAT_TRIEN'] && d.get('kind', '') == 'FEASIBILITY';
+      }
+
+      // Lưu đồ V10.03 bước II, đơn R&D: Trưởng phòng KD (Ban TGĐ ghi thay được) ghi đánh giá khả thi/rủi ro.
+      // Phiếu giữ chờ; Ban TGĐ chỉ duyệt khi agree. Không đồng ý: Kinh doanh sửa và trình lại (xóa đánh giá).
+      // Người trình là Trưởng phòng KD vẫn ghi được.
+      function headReviewOk() {
+        let h = incoming().headReview;
+        let p = subsystemActor();
+        return rdFeas(existing()) && existing().status == 'Chờ phê duyệt' &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['headReview', 'updatedAt']) &&
+          h.agree is bool && h.byUid == request.auth.uid && h.note is string && h.note != '' && actorActive(p) &&
+          (actorBoard(p) || p.get('role', '') == 'DEPT_HEAD' && actorDept(p) == 'PHONG_KINH_DOANH' && actorEntityOk(p));
       }
 
 
@@ -3313,6 +3336,9 @@ match /erp_employee_change_logs/{docId} {
       allow create: if docApprovalCreateOk(docId) && isSalesKind(incoming()) &&
         incoming().status == 'Chờ phê duyệt' &&
         incoming().get('financeConfirm', null) == null &&
+        noHead() &&
+        // Đơn R&D: Ban Công nghệ phải đánh giá khả thi (ptech-) trước khi trình.
+        (!rdFeas(incoming()) || exists(/databases/$(database)/documents/erp_ecn/$('ptech-' + incoming().sourceId))) &&
         // Bước II tách người lập / người xác nhận: tờ trình giá ghi đúng người lập là người đang đăng nhập.
         (incoming().kind != 'PRICE_SHEET' || incoming().get('createdByUid', '') == request.auth.uid) &&
         (incoming().kind != 'PRICE_SHEET' || incoming().get('sourceType', '') != 'erp_quotes' ||
@@ -3340,9 +3366,9 @@ match /erp_employee_change_logs/{docId} {
       // Kế toán xác nhận giá bán trên tờ trình giá đang chờ (chỉ thêm financeConfirm). Đặt trước các nhánh
       // khác: nhánh người trình / quyết định tiêu hết ngân sách 1000 biểu thức với người không phải bên trình.
       // Điều kiện rẻ đứng trước để phiếu khác thoát ngay (ngân sách 1000 biểu thức mỗi lần ghi).
-      allow update: if existing().get('kind', '') == 'PRICE_SHEET' &&
+      allow update: if incoming().get('financeConfirm', null) != null &&
+        existing().get('kind', '') == 'PRICE_SHEET' &&
         incoming().status == 'Chờ phê duyệt' &&
-        incoming().get('financeConfirm', null) != null &&
         priceConfirmUpdateOk() &&
         docApprovalUpdateOk(docId) && hasValidId(docId) && idUnchanged();
       // Lối nhanh duyệt/từ chối phiếu 26_CONG_VAN đang chờ.
@@ -3389,8 +3415,11 @@ match /erp_employee_change_logs/{docId} {
         salesAmountOk() &&
         incoming().get('entity', '') == existing().get('entity', '') &&
         incoming().get('financeConfirm', null) == null &&
+        noHead() &&
         incoming().get('createdByUid', '') == existing().get('createdByUid', '') &&
         (salesApprovalPartyOk() || migPriceReopenOk());
+      // Trưởng phòng KD ghi đánh giá đơn R&D. Đặt cuối: nhánh duyệt/người trình đã sát trần 1000 biểu thức.
+      allow update: if incoming().get('headReview', null) != null && existing().get('headReview', null) == null && headReviewOk();
       allow delete: if !docId.matches('^apr-doc-.*') && !isDocApprovalData(existing()) && subsystemCanonicalAdmin();
     }
 

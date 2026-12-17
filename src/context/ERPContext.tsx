@@ -6,6 +6,7 @@ import { isOperatingExpense } from '../accounting/posting';
 import { flushSync } from 'react-dom';
 import { doc, getDoc, setDoc, updateDoc, writeBatch } from 'firebase/firestore';
 import { canConfirmCash, canDecideApprovalItem, canEditSalesThreshold, canReadAllCommissions, canReadPayroll, listEntityScope, approvalListEquals, auditLogListEquals, loginLogListEquals } from '../utils/dutyRoles';
+import { headReviewBlocksApproval } from '../utils/rdHeadReview';
 import { commitFromApproval } from '../lib/attendanceApi';
 import { kd04PriceEdits } from '../utils/kd04PricePolicy';
 import { isSalesProcessKind } from '../utils/salesProcess';
@@ -2281,6 +2282,9 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     if (target.kind === 'PRICE_SHEET' && decision === 'Đã phê duyệt' && !target.financeConfirm) {
       throw new Error('Chờ TCKT xác nhận giá rồi mới duyệt giá bán.');
+    }
+    if (decision === 'Đã phê duyệt' && headReviewBlocksApproval(target)) {
+      throw new Error('Đơn R&D: chờ Trưởng phòng KD đồng ý (đánh giá khả thi, rủi ro) rồi Ban TGĐ mới duyệt.');
     }
     if (
       target.kind === 'PRICE_SHEET' &&
