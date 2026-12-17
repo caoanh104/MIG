@@ -138,8 +138,13 @@ async function withNumber<T extends { id: string }>(
   }
 }
 
-/** Vào sổ đến: cấp số và ghi hồ sơ trong cùng một lô. */
-export async function registerIncoming(input: IncomingInput, actor: { uid: string; name: string }, now: string): Promise<IncomingDoc> {
+/** Vào sổ đến: cấp số và ghi hồ sơ trong cùng một lô. `link`: trường gắn thêm (vd. số hợp đồng của đơn). */
+export async function registerIncoming(
+  input: IncomingInput,
+  actor: { uid: string; name: string },
+  now: string,
+  link?: Record<string, string>,
+): Promise<IncomingDoc> {
   return withNumber({
     entity: input.entity,
     year: input.year,
@@ -147,7 +152,7 @@ export async function registerIncoming(input: IncomingInput, actor: { uid: strin
     actorUid: actor.uid,
     actorName: actor.name,
     now,
-  }, input.id, (numbered) => ({ row: buildIncoming({ ...input, seq: numbered.seq }, actor, now), ifMatch: '' }));
+  }, input.id, (numbered) => ({ row: { ...buildIncoming({ ...input, seq: numbered.seq }, actor, now), ...(link || {}) }, ifMatch: '' }));
 }
 
 /** Phát hành công văn đi: cấp số đi đúng năm trên văn bản, cùng lô với hồ sơ. */
