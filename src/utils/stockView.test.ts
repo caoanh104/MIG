@@ -1,6 +1,6 @@
 /** Chạy: tsx src/utils/stockView.test.ts */
 import assert from 'node:assert/strict';
-import { cardRows, cardTotals, stockAbilities, stockRows, vnPeriod } from './stockView';
+import { cardRows, cardTotals, reserveRows, stockAbilities, stockRows, vnPeriod } from './stockView';
 
 const rows = stockRows([
   { id: 'a', code: 'B', key: 'B', qty: 10, reservedQty: 4, minQty: 5, value: 1000 },
@@ -31,3 +31,7 @@ assert.equal(stockAbilities(mh, 'MVN').keep, false);
 assert.equal(stockAbilities({ ...mh, departmentCode: 'PHONG_TAI_CHINH_KE_TOAN', role: 'DEPT_HEAD' }, 'MIG').reopen, true);
 assert.equal(vnPeriod(new Date('2026-11-30T18:00:00Z')), '2026-12');
 console.log('stockView.test.ts: passed');
+
+const rr = reserveRows({ lines: { A: { itemCode: 'A', need: 10, issued: 4, reserved: 6 }, B: { itemCode: 'B', need: 10, issued: 2, reserved: 3 } } });
+assert.deepEqual(rr.map((r) => [r.itemCode, r.short]), [['B', 5], ['A', 0]]);
+console.log('stockView.test.ts (giữ chỗ): passed');

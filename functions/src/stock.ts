@@ -391,6 +391,8 @@ export const PURPOSES: Record<'NHAP' | 'XUAT', Record<string, { label: string; c
     KHAC: { label: 'Nhập khác', counter: '3381' },
   },
   XUAT: {
+    // Theo đơn: bắt buộc hợp đồng đã chốt BOM (stockOrders.ts), dùng phần giữ chỗ của đơn.
+    SX_DON: { label: 'Xuất sản xuất theo đơn', counter: '621' },
     SX_CHUNG: { label: 'Dùng chung cho sản xuất', counter: '627' },
     BAN_HANG: { label: 'Xuất bán', counter: '632' },
     QUAN_LY: { label: 'Dùng cho quản lý', counter: '642' },
