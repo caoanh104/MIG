@@ -32,6 +32,10 @@ import { kd04CommittedPrices } from '../../utils/kd04PricePolicy';
 import { RejectReasonDialog } from './RejectReasonDialog';
 import { ContractPlanControl } from './SalesProcessPanel';
 import { OrderFulfillmentPanel } from './OrderFulfillmentPanel';
+import { bookedContractCosts, canonicalProfit, pnlForContract, projectEstimate, PROFIT_BASIS_LABELS } from '../../utils/orderProfit';
+import { actualRevenueFromPayments } from '../../utils/orderFulfillment';
+import { useOrderPnls } from '../../hooks/useOrderPnls';
+import { ReceivableReminderBanner } from './finance/ReceivableReminderBanner';
 import { ContractModelPanel } from './ContractModelPanel';
 import { warrantyStepLabel } from '../../utils/warrantyStep';
 import { compressProductImage } from '../../utils/compressProductImage';
@@ -395,6 +399,8 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
   } = useERP();
   const saveWarrantyPatch = (tk: ERPWarrantyTicket, patch: Partial<ERPWarrantyTicket>) =>
     warrantyPatchSaver(tk, patch, upsertWarrantyTicket);
+  // KD07 đọc lãi lỗ từ bảng lãi lỗ theo đơn (nguồn chuẩn, utils/orderProfit.ts) khi đơn đã có bảng.
+  const orderPnls = useOrderPnls(currentUser, activeModule === 'KD07');
 
   // Customer 360 Modal, Audit Log Modal & Module Dropdown
   const [customer360Id, setCustomer360Id] = useState<string | null>(null);
@@ -4837,26 +4843,20 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
                   warrantyReserveCost: 0
                 }
               : storedFin;
-            const summaryLines = hd.bomLines?.length
-              ? hd.bomLines
-              : bomLinesFromContractItems(linkedCt?.items || [], pricePolicies);
-            const summaryReady = bomIsComplete(summaryLines);
-            const summaryExpense = expenses
-              .filter(
-                (expense) =>
-                  expense.contractCode === hd.contractCode &&
-                  (expense.status === 'PAID' || expense.status === 'APPROVED')
-              )
-              .reduce((sum, expense) => sum + (expense.amount || 0), 0);
-            const totalCost = summaryReady
-              ? bomTotal(summaryLines) +
-                summaryExpense +
-                (fin.softwareCloudCost || 0) +
-                (fin.deploymentLaborCost || 0) +
-                (fin.commissionAndBonusCost || 0) +
-                (fin.warrantyReserveCost || 0)
-              : 0;
-            const netProfit = summaryReady ? fin.contractValue - totalCost : 0;
+            // Cùng một cách tính với thẻ dự án bên dưới (utils/orderProfit.ts).
+            const portfolioProfit = canonicalProfit({
+              pnl: pnlForContract(orderPnls, linkedCt?.id || hd.contractId),
+              confirmedRevenue: actualRevenueFromPayments(payments, linkedCt?.id || hd.contractId).actualRevenue,
+              estimate: projectEstimate({
+                fin,
+                explicitBom: hd.bomLines || [],
+                catalogBom: bomLinesFromContractItems(linkedCt?.items || [], pricePolicies),
+                booked: bookedContractCosts(expenses, hd.contractCode)
+              }),
+              contractValue: fin.contractValue
+            });
+            const totalCost = portfolioProfit.cost;
+            const netProfit = portfolioProfit.margin;
             const tasks = hd.contractTasks || [];
             const kpiAvg =
               tasks.length > 0
@@ -5063,54 +5063,22 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
                       warrantyReserveCost: 0
                     }
                   : storedFin;
-                const explicitBom = hd.bomLines || [];
-                const catalogBom = bomLinesFromContractItems(linkedCt?.items || [], pricePolicies);
-                const storedBom = fin.hardwareBomCost || 0;
-                const storedExtra =
-                  (fin.softwareCloudCost || 0) +
-                  (fin.deploymentLaborCost || 0) +
-                  (fin.commissionAndBonusCost || 0) +
-                  (fin.warrantyReserveCost || 0);
-                const catalogWouldLoseMoney =
-                  bomIsComplete(catalogBom) &&
-                  fin.contractValue - bomTotal(catalogBom) - storedExtra < 0 &&
-                  storedBom > 0 &&
-                  fin.contractValue - storedBom - storedExtra >= 0;
-                const bomLines: ProjectBomLine[] = explicitBom.length
-                  ? explicitBom
-                  : catalogWouldLoseMoney
-                  ? []
-                  : catalogBom;
-                const costReady = explicitBom.length
-                  ? bomIsComplete(explicitBom)
-                  : catalogWouldLoseMoney
-                  ? storedBom > 0
-                  : bomIsComplete(bomLines);
-                const bomValue = explicitBom.length
-                  ? bomTotal(explicitBom)
-                  : catalogWouldLoseMoney
-                  ? storedBom
-                  : costReady
-                  ? bomTotal(bomLines)
-                  : 0;
-                const projectExpenseTotal = expenses
-                  .filter(
-                    (expense) =>
-                      expense.contractCode === hd.contractCode &&
-                      (expense.status === 'PAID' || expense.status === 'APPROVED')
-                  )
-                  .reduce((sum, expense) => sum + (expense.amount || 0), 0);
-                const totalCost =
-                  bomValue +
-                  projectExpenseTotal +
-                  (fin.softwareCloudCost || 0) +
-                  (fin.deploymentLaborCost || 0) +
-                  (fin.commissionAndBonusCost || 0) +
-                  (fin.warrantyReserveCost || 0);
-                const netProfit = costReady ? fin.contractValue - totalCost : 0;
-                const profitMargin = costReady && fin.contractValue > 0
-                  ? ((netProfit / fin.contractValue) * 100).toFixed(1)
-                  : '—';
+                const projectEst = projectEstimate({
+                  fin,
+                  explicitBom: hd.bomLines || [],
+                  catalogBom: bomLinesFromContractItems(linkedCt?.items || [], pricePolicies),
+                  booked: bookedContractCosts(expenses, hd.contractCode)
+                });
+                const { bomLines, costReady, bomValue, projectExpenseTotal } = projectEst;
+                const profit = canonicalProfit({
+                  pnl: pnlForContract(orderPnls, linkedCt?.id || hd.contractId),
+                  confirmedRevenue: actualRevenueFromPayments(payments, linkedCt?.id || hd.contractId).actualRevenue,
+                  estimate: projectEst,
+                  contractValue: fin.contractValue
+                });
+                const profitReady = profit.basis !== 'NOT_READY';
+                const netProfit = profit.margin;
+                const profitMargin = profit.marginPercent;
                 const roles = hd.roleAssignments || [];
                 const tasks = hd.contractTasks || [];
                 const completedTasksCount = tasks.filter((t) => t.status === 'COMPLETED').length;
@@ -5295,10 +5263,10 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
                             </div>
                             <div className="p-3 rounded-xl bg-emerald-950/90 border border-emerald-500/50">
                               <div className="text-[10px] text-emerald-300 font-bold">
-                                {costReady ? `LỢI NHUẬN RÒNG (${profitMargin}%)` : 'LỢI NHUẬN RÒNG'}
+                                {profitReady ? `LỢI NHUẬN RÒNG (${profitMargin}%)` : 'LỢI NHUẬN RÒNG'}
                               </div>
                               <div className="font-mono font-black text-sm text-emerald-400 mt-0.5">
-                                {costReady ? `${netProfit.toLocaleString('vi-VN')} đ` : 'Chưa nhập giá vốn'}
+                                {profitReady ? `${netProfit.toLocaleString('vi-VN')} đ` : 'Chưa nhập giá vốn'}
                               </div>
                             </div>
                           </div>
@@ -5308,6 +5276,8 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
                               Giá vốn lấy từ danh mục sản phẩm lúc lập dự án. Chi phí phiếu chi đã duyệt của hợp đồng:{' '}
                               <strong className="text-white">{projectExpenseTotal.toLocaleString('vi-VN')} đ</strong>.
                               {!costReady && ' Có hạng mục chưa có giá vốn — lợi nhuận chưa được tính.'}
+                              {' '}Lợi nhuận: <strong className="text-white">{PROFIT_BASIS_LABELS[profit.basis]}</strong>
+                              {profit.rdCost > 0 ? ` · Chi phí R&D (TK 242): ${profit.rdCost.toLocaleString('vi-VN')} đ` : ''}.
                             </div>
                             {bomLines.map((line) => (
                               <div key={line.id} className="grid grid-cols-1 sm:grid-cols-5 gap-2 items-center text-[11px]">
@@ -5895,6 +5865,8 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
               <Banknote className="w-4 h-4" /> Mở Phân Hệ 15 (Tài Chính & Sổ Quỹ)
             </button>
           </div>
+
+          <ReceivableReminderBanner selectedEntity={selectedEntity} />
 
           {/* Create Payment Request Form */}
           <DraftRestoreNotice

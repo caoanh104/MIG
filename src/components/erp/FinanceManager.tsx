@@ -35,7 +35,9 @@ import type { ChartAccount, PayMethod, PostingDraft } from '../../accounting/typ
 import { cashVoucherForExpense, cashVoucherForReceipt } from '../../accounting/cashVoucher';
 import { BankBooksPanel } from './finance/BankBooksPanel';
 const ChartOfAccountsPanel = lazy(() => import('./finance/ChartOfAccountsPanel'));
+const ReceivablesPanel = lazy(() => import('./finance/ReceivablesPanel'));
 import { CashVoucherDialog } from './finance/CashVoucherDialog';
+import { AdvancePanel } from './finance/AdvancePanel';
 import { PostingDialog, PostingFields } from './finance/PostingFields';
 import {
   DollarSign,
@@ -84,7 +86,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
   const { contracts, payments, expenses, financeEntries, financeLedgerReady, financeLedgerFailed, addPayment, addExpense, upsertFinanceEntry, canConfirmAccountingCash, currentUser, upsertApproval } = useERP();
   const mayPrepareFinance = canPrepareFinance(currentUser);
   const mayEditChart = canEditChart(currentUser);
-  const [activeTab, setActiveTab] = useState<'cashflow' | 'debts' | 'banks' | 'chart' | 'audited'>('cashflow');
+  const [activeTab, setActiveTab] = useState<'cashflow' | 'debts' | 'advances' | 'banks' | 'chart' | 'audited'>('cashflow');
   const [labourOpen, setLabourOpen] = useState(false);
 
   // Modals for Phiếu thu & Phiếu chi
@@ -496,6 +498,16 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
                 Sổ Công Nợ Hợp Đồng
               </button>
               <button
+                onClick={() => setActiveTab('advances')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap shrink-0 ${
+                  activeTab === 'advances'
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Tạm ứng &amp; quyết toán
+              </button>
+              <button
                 onClick={() => setActiveTab('banks')}
                 className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap shrink-0 ${
                   activeTab === 'banks'
@@ -828,6 +840,14 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
             </table>
           </div>
         )}
+        {activeTab === 'debts' && (
+          <Suspense fallback={<div className="p-4 text-xs text-slate-500">Đang tải tuổi nợ…</div>}>
+            <div className="mt-4">
+              <ReceivablesPanel selectedEntity={selectedEntity} onToast={onShowToast} />
+            </div>
+          </Suspense>
+        )}
+        {activeTab === 'advances' && <AdvancePanel entity={selectedEntity} onToast={onShowToast} />}
 
         {/* TAB 3: AUDITED FINANCIAL STATEMENTS 2023-2025 */}
         {activeTab === 'audited' && (

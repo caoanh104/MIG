@@ -16,6 +16,7 @@ import { db } from '../../lib/firebase';
 import { ERPContract, ERPWarrantyTicket } from '../../types/erp';
 import { printContractA4 } from '../../utils/wordExportUtils';
 import { openSupportDesk } from '../../support/routeContext';
+import { PortalOrderProgress } from './PortalOrderProgress';
 
 interface PartnerPortalProps {
   onOpenSerialTrace: (serial?: string) => void;
@@ -286,6 +287,7 @@ export const PartnerPortal: React.FC<PartnerPortalProps> = ({
                         )}
                       </div>
                     </div>
+                    <PortalOrderProgress contract={ct} />
                   </div>
                 );
               })}
