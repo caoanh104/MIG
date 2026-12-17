@@ -618,3 +618,7 @@ export { getPortalOrderProgress } from './portalProgressCallables';
 // Dùng tài khoản dịch vụ mig-chat như grantLibraryFile (không cần IAM mới):
 //   firebase deploy --only functions:mig:grantSupplierQuoteFile --project leafy-summer-428518-c1
 export { grantSupplierQuoteFile } from './supplierQuoteCallables';
+// Kho (phân hệ 09) và mua hàng (08): danh mục vật tư, kho, phiếu nhập/xuất/điều chuyển/kiểm kê, thẻ kho, khóa sổ
+// (collection erp_stock; rules chỉ cho đọc theo phòng). Không triển khai trong PR này:
+//   firebase deploy --only functions:mig:writeStock --project leafy-summer-428518-c1
+export { writeStock } from './stockCallables';
