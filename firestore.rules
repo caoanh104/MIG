@@ -591,6 +591,11 @@ service cloud.firestore {
     // privileges, NOT the shared-project Auth canSignSeal/cash JWT. Resolve
     // the actor just ONCE so legacy email-link remains within <=7 uncached
     // lookups even for entity transfer + signed/paid updates.
+    // Gọi trong nhánh cần (hàm chỉ tính khi tới), không đặt let: let tính ngay, tốn biểu thức trên mọi lần ghi.
+    function accountingActor(actor) {
+      return cashProfile(actor) || actor.get('canConfirmAccountingCash', false) == true;
+    }
+
     function commercialQuoteContractWrite(data, updating, isContract) {
       let actor = subsystemActor();
       let verified = isSignedIn() && emailIsVerified() && authEmail() is string &&
@@ -604,14 +609,11 @@ service cloud.firestore {
       let entityLocked = !updating ||
         incoming().get('entity', 'MIG') == existing().get('entity', 'MIG') ||
         subsystemCanonicalAdmin();
-      let signer = sealProfile(actor);
-      let accounting = cashProfile(actor) ||
-        actor.get('canConfirmAccountingCash', false) == true;
       // Both new signatures and updates to Party B's seal require a LIVE
       // persisted grant, not an obsolete JWT. Unchanged seal stays unchanged.
       let signatureOk = updating
         ? (!incoming().diff(existing()).affectedKeys().hasAny(['partyBSignature']) ||
-          signer ||
+          sealProfile(actor) ||
           (('partyBSignature' in existing()) &&
             ('partyBSignature' in incoming()) &&
             incoming().partyBSignature == existing().partyBSignature))
@@ -619,13 +621,13 @@ service cloud.firestore {
           incoming().partyBSignature == null ||
           !(incoming().partyBSignature is map) ||
           incoming().partyBSignature.get('signed', false) != true ||
-          signer);
+          sealProfile(actor));
       let paymentOk = !isContract ||
         (updating
           ? (!incoming().diff(existing()).affectedKeys().hasAny(['paidAmount']) ||
-            incoming().paidAmount == existing().paidAmount || accounting)
-          : (!('paidAmount' in incoming()) || incoming().paidAmount == 0 || accounting));
-      let valueLocked = !isContract || !updating || contractValueLocked(accounting);
+            incoming().paidAmount == existing().paidAmount || accountingActor(actor))
+          : (!('paidAmount' in incoming()) || incoming().paidAmount == 0 || accountingActor(actor)));
+      let valueLocked = !isContract || !updating || contractValueLocked(accountingActor(actor));
       return verified && targetEntity in ['MIG', 'MVN', 'MSG'] &&
         scoped && entityLocked && signatureOk && paymentOk && valueLocked;
     }
@@ -1566,13 +1568,12 @@ service cloud.firestore {
         isValidNonNegNumber('taxAmount') &&
         isValidNonNegNumber('totalAmount') &&
         (
-          // Trước nhánh thương mại: báo giá cũ không tờ trình sang hợp đồng hoặc hết hạn.
-          // Điều kiện trạng thái đứng trước để lần gửi và ký Bên B không đọc tờ trình thêm.
-          ((incoming().get('status', '') in ['CONVERTED', 'EXPIRED']) &&
-            legacyNoSheetClose(docId) && !('signToken' in incoming()) &&
-            commercialQuoteContractWrite(existing(), true, false))
-          ||
-          ((commercialQuoteContractWrite(existing(), true, false) && !('signToken' in incoming()) && quoteIssueUpdateOk(docId)) ||
+          // commercialQuoteContractWrite chỉ tính một lần cho cả hai nhánh: báo giá có tờ trình
+          // (quoteIssueUpdateOk) và báo giá cũ không tờ trình đóng lại (legacyNoSheetClose). Tính hai lần
+          // thì báo giá có tờ trình không sang được hợp đồng vì vượt trần 1000 biểu thức.
+          ((commercialQuoteContractWrite(existing(), true, false) && !('signToken' in incoming()) &&
+            (quoteIssueUpdateOk(docId) ||
+              ((incoming().get('status', '') in ['CONVERTED', 'EXPIRED']) && legacyNoSheetClose(docId)))) ||
            (isValidExternalPartyASignUpdate(docId) && incoming().totalAmount == existing().totalAmount && quoteExternalStatusOk()) ||
            quoteFinanceReturnOk(docId))
         );
