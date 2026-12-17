@@ -49,6 +49,7 @@ import {
   X,
   CheckCircle2
 } from 'lucide-react';
+import { purchaseBomBlock } from '../../lib/orderFlowApi';
 
 function uniqueVoucherCode(prefix: 'PT' | 'PC'): string {
   const year = vietnamToday().iso.slice(0, 4);
@@ -324,6 +325,15 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
       ...postingFields(resolved.posting, today.iso)
     };
 
+    // Lưu đồ VI: chưa chốt BOM thì không mua nguyên vật liệu cho hợp đồng.
+    if (eCategory === 'Mua linh kiện & BOM' && eContractCode) {
+      const bomBlock = await purchaseBomBlock(eContractCode);
+      if (bomBlock) {
+        onShowToast(bomBlock, 'error');
+        return;
+      }
+      if (bomBlock === null) onShowToast('Chưa kiểm tra được BOM của hợp đồng. Kiểm tra lại BOM đã chốt trước khi mua.', 'info');
+    }
     setSavingExpense(true);
     try {
       await addExpense(newExpense);
