@@ -1,0 +1,33 @@
+/** Chạy: tsx src/utils/stockView.test.ts */
+import assert from 'node:assert/strict';
+import { cardRows, cardTotals, stockAbilities, stockRows, vnPeriod } from './stockView';
+
+const rows = stockRows([
+  { id: 'a', code: 'B', key: 'B', qty: 10, reservedQty: 4, minQty: 5, value: 1000 },
+  { id: 'b', code: 'A', key: 'A', qty: 10, reservedQty: 0, minQty: 5, value: 1000 },
+  { id: 'c', code: 'C', key: 'C', qty: 0, minQty: 0, value: 0, lastCost: 7 },
+]);
+assert.deepEqual(rows.map((r) => r.code), ['A', 'B', 'C']);
+assert.equal(rows[1].available, 6);
+assert.equal(rows[1].low, false);
+const low = stockRows([{ id: 'a', code: 'A', qty: 9, minQty: 5 }, { id: 'x', code: 'X', qty: 10, reservedQty: 6, minQty: 5, value: 0 }]);
+assert.equal(low[0].code, 'X', 'dưới mức lên đầu');
+assert.equal(low[0].low, true, 'tính theo tồn khả dụng');
+assert.equal(rows.find((r) => r.code === 'C')?.avgCost, 7);
+
+const moves = [
+  { id: '2', createdAt: '2026-12-02', warehouseCode: 'HN', seq: 2, direction: 'OUT', qty: 3, amount: 30 },
+  { id: '1', createdAt: '2026-12-01', warehouseCode: 'HN', seq: 1, direction: 'IN', qty: 10, amount: 100 },
+  { id: '3', createdAt: '2026-12-03', warehouseCode: 'SX', seq: 1, direction: 'IN', qty: 2, amount: 20, leg: 'TRANSFER' },
+  { id: '4', createdAt: '2026-12-03', warehouseCode: 'HN', seq: 3, direction: 'OUT', qty: 2, amount: 20, leg: 'TRANSFER' },
+];
+assert.deepEqual(cardRows(moves, 'HN').map((m) => m.id), ['1', '2', '4']);
+assert.deepEqual(cardTotals(cardRows(moves), true), { inQty: 10, outQty: 3, inValue: 100, outValue: 30 });
+assert.deepEqual(cardTotals(cardRows(moves, 'HN'), false), { inQty: 10, outQty: 5, inValue: 100, outValue: 50 });
+
+const mh = { id: 'u', role: 'STAFF', status: 'ACTIVE', accountKind: 'STAFF', departmentCode: 'PHONG_MUA_HANG_KHO', entity: 'MIG' };
+assert.deepEqual(stockAbilities(mh, 'MIG'), { keep: true, adjust: false, close: false, reopen: false });
+assert.equal(stockAbilities(mh, 'MVN').keep, false);
+assert.equal(stockAbilities({ ...mh, departmentCode: 'PHONG_TAI_CHINH_KE_TOAN', role: 'DEPT_HEAD' }, 'MIG').reopen, true);
+assert.equal(vnPeriod(new Date('2026-11-30T18:00:00Z')), '2026-12');
+console.log('stockView.test.ts: passed');

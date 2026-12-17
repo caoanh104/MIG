@@ -1,0 +1,111 @@
+/**
+ * Hiển thị kho (phân hệ 09): tồn khả dụng, cảnh báo dưới mức tối thiểu, thẻ kho theo thứ tự ghi sổ.
+ * Số liệu do máy chủ ghi (functions/src/stock.ts); file này chỉ đọc và sắp xếp.
+ */
+import { canAdjustStock, canCloseStock, canKeepStock, canReopenStock, r3 } from '../../functions/src/stock';
+import type { Who } from '../../functions/src/orderFlow';
+
+type D = Record<string, unknown>;
+const n = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+const t = (v: unknown): string => (typeof v === 'string' ? v : '');
+
+export interface StockRow {
+  id: string;
+  code: string;
+  key: string;
+  name: string;
+  unit: string;
+  group: string;
+  account: string;
+  qty: number;
+  reserved: number;
+  available: number;
+  minQty: number;
+  value: number;
+  avgCost: number;
+  low: boolean;
+  active: boolean;
+}
+
+export function stockRows(items: D[]): StockRow[] {
+  return items
+    .map((it) => {
+      const qty = n(it.qty);
+      const reserved = n(it.reservedQty);
+      const available = r3(qty - reserved);
+      const minQty = n(it.minQty);
+      return {
+        id: t(it.id),
+        code: t(it.code),
+        key: t(it.key),
+        name: t(it.name),
+        unit: t(it.unit),
+        group: t(it.group),
+        account: t(it.account),
+        qty,
+        reserved,
+        available,
+        minQty,
+        value: n(it.value),
+        avgCost: qty > 0 ? n(it.value) / qty : n(it.lastCost),
+        // Cảnh báo theo tồn khả dụng (đã trừ phần giữ chỗ cho đơn).
+        low: it.active !== false && minQty > 0 && available < minQty,
+        active: it.active !== false,
+      };
+    })
+    .sort((a, b) => Number(b.low) - Number(a.low) || a.code.localeCompare(b.code, 'vi'));
+}
+
+/** Dòng thẻ kho của một vật tư: lọc theo kho (rỗng: mọi kho), xếp theo thứ tự ghi sổ. */
+export function cardRows(moves: D[], warehouseCode = ''): D[] {
+  return moves
+    .filter((m) => !warehouseCode || m.warehouseCode === warehouseCode)
+    .sort((a, b) => t(a.createdAt).localeCompare(t(b.createdAt)) || t(a.warehouseCode).localeCompare(t(b.warehouseCode)) || n(a.seq) - n(b.seq));
+}
+
+/** Tổng nhập / xuất / giá trị của các dòng thẻ kho (không tính hai chân điều chuyển khi xem mọi kho). */
+export function cardTotals(rows: D[], allWarehouses: boolean): { inQty: number; outQty: number; inValue: number; outValue: number } {
+  let inQty = 0;
+  let outQty = 0;
+  let inValue = 0;
+  let outValue = 0;
+  for (const m of rows) {
+    if (allWarehouses && m.leg === 'TRANSFER') continue;
+    if (m.direction === 'IN') {
+      inQty += n(m.qty);
+      inValue += n(m.amount);
+    } else {
+      outQty += n(m.qty);
+      outValue += n(m.amount);
+    }
+  }
+  return { inQty: r3(inQty), outQty: r3(outQty), inValue, outValue };
+}
+
+/** Người dùng giao diện → Who cho các hàm quyền dùng chung với máy chủ (chỉ để ẩn/hiện nút). */
+type UserLike = object | null | undefined;
+
+export function whoOf(user: UserLike): Who {
+  const u = (user || null) as D | null;
+  return { uid: t(u?.id), admin: u?.role === 'SUPREME_ADMIN', actor: u };
+}
+
+export function stockAbilities(user: UserLike, entity: string) {
+  const w = whoOf(user);
+  const now = Date.now();
+  return {
+    keep: canKeepStock(w, entity, now),
+    adjust: canAdjustStock(w, entity, now),
+    close: canCloseStock(w, entity, now),
+    reopen: canReopenStock(w, entity, now),
+  };
+}
+
+/** Tháng hiện tại theo giờ Việt Nam, dạng yyyy-mm. */
+export function vnPeriod(now: Date = new Date()): string {
+  return new Date(now.getTime() + 7 * 3600 * 1000).toISOString().slice(0, 7);
+}
+
+export function vnToday(now: Date = new Date()): string {
+  return new Date(now.getTime() + 7 * 3600 * 1000).toISOString().slice(0, 10);
+}

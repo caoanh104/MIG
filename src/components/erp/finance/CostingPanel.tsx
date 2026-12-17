@@ -2,9 +2,10 @@ import React, { useMemo, useState } from 'react';
 import { AlertTriangle, Download } from 'lucide-react';
 import { periodBounds, periodLabel } from '../../../accounting/bankLedger';
 import { downloadXlsx } from '../../../accounting/bankLedgerExport';
-import { buildGeneralLedger, type StoredJournalDoc } from '../../../accounting/generalLedger';
+import { buildGeneralLedger, MAX_JOURNAL_LINES, type StoredJournalDoc } from '../../../accounting/generalLedger';
 import { journalPayload } from '../../../accounting/journalDocs';
-import { issueJournalLines, MATERIAL_ISSUE_PURPOSE, unpostedIssues, type MaterialIssue } from '../../../accounting/materialIssues';
+import { adaptStockIssues, issueJournalLines, MATERIAL_ISSUE_PURPOSE, unpostedIssues, type MaterialIssue } from '../../../accounting/materialIssues';
+import { useStockDocs } from '../../../lib/stockApi';
 import {
   BASIS_LABELS,
   contractsWithCost,
@@ -28,14 +29,17 @@ interface CostingPanelProps {
   actorName: string;
   onSave: (entry: { id: string } & Record<string, unknown>) => Promise<void>;
   onShowToast: (msg: string, type?: 'success' | 'info' | 'error') => void;
-  /** Phiếu xuất kho sản xuất từ phân hệ Kho (qua adaptStockIssue). Chưa có phân hệ Kho thì để trống. */
+  /** Thay nguồn dòng thẻ kho (dùng khi thử). Mặc định đọc erp_stock kind MOVE của pháp nhân. */
   materialIssues?: readonly MaterialIssue[];
 }
 
 const cls = 'p-2 bg-slate-50 border border-slate-300 rounded-lg text-xs';
 const vnd = (n: number) => (n ? n.toLocaleString('vi-VN') : '-');
 
-export default function CostingPanel({ entries, entity, todayIso, mayPrepare, actorName, onSave, onShowToast, materialIssues = [] }: CostingPanelProps) {
+export default function CostingPanel({ entries, entity, todayIso, mayPrepare, actorName, onSave, onShowToast, materialIssues }: CostingPanelProps) {
+  // Dòng thẻ kho của phân hệ Kho (functions/src/stock.ts). Không có quyền đọc kho thì báo, không chặn tính giá thành.
+  const stock = useStockDocs(entity, 'MOVE', {}, !materialIssues);
+  const issuesSource = useMemo(() => materialIssues || adaptStockIssues(stock.docs), [materialIssues, stock.docs]);
   const [mode, setMode] = useState<PeriodMode>('month');
   const [year, setYear] = useState(Number(todayIso.slice(0, 4)));
   const [month, setMonth] = useState(Number(todayIso.slice(5, 7)));
@@ -61,13 +65,19 @@ export default function CostingPanel({ entries, entity, todayIso, mayPrepare, ac
     () => (range ? runCosting({ ledger, entries, period: range, orders, config }) : null),
     [ledger, entries, range?.from, range?.to, JSON.stringify(orders), config]
   );
-  const pendingIssues = useMemo(() => unpostedIssues(materialIssues, entries, entity), [materialIssues, entries, entity]);
+  const unposted = useMemo(() => unpostedIssues(issuesSource, entries, entity, range?.to), [issuesSource, entries, entity, range?.to]);
+  const pendingIssues = unposted.filter((i) => i.costFinal);
+  const waitingIssues = unposted.filter((i) => !i.costFinal);
 
   const patch = (code: string, next: Partial<OrderCostInput>) =>
     setInputs((prev) => ({ ...prev, [code]: { ...(prev[code] || { contractCode: code, status: 'WIP', finishedAccount: '632' }), ...next } }));
 
   const saveJournal = async (lines: ReturnType<typeof issueJournalLines>, note: string, purpose: string, more: Record<string, unknown> = {}) => {
     if (!range || !lines.length) return;
+    if (lines.length > MAX_JOURNAL_LINES) {
+      onShowToast(`Một chứng từ tối đa ${MAX_JOURNAL_LINES} dòng. Tính giá thành theo nhóm đơn nhỏ hơn.`, 'error');
+      return;
+    }
     setBusy(true);
     try {
       await onSave({ ...journalPayload({ entity, date: range.to, note, lines, purpose, preparedBy: actorName }), ...more });
@@ -145,23 +155,26 @@ export default function CostingPanel({ entries, entity, todayIso, mayPrepare, ac
       </div>
 
       <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-slate-700">
-        {materialIssues.length === 0 ? (
-          <>Chưa có dữ liệu xuất kho từ phân hệ Kho. Tạm thời ghi Nợ 621 / Có 152 bằng chứng từ tổng hợp, điền mã đơn ở cột "Mã hợp đồng".</>
-        ) : pendingIssues.length === 0 ? (
-          <>Mọi phiếu xuất kho sản xuất đã được ghi sổ.</>
+        {stock.failed ? (
+          <>Không đọc được thẻ kho (cần quyền xem Kho). Vẫn tính được giá thành từ chứng từ đã ghi Nợ 621.</>
+        ) : stock.loading && !materialIssues ? (
+          <>Đang đọc thẻ kho…</>
         ) : (
           <div className="flex flex-wrap items-center gap-2">
             <span>
-              {pendingIssues.length} phiếu xuất kho sản xuất chưa ghi sổ ({vnd(pendingIssues.reduce((s, i) => s + i.amount, 0))} đ).
+              {pendingIssues.length === 0
+                ? 'Thẻ kho: không còn dòng xuất cho sản xuất (621, 627) chưa ghi sổ đến cuối kỳ.'
+                : `Thẻ kho: ${pendingIssues.length} dòng xuất / trả lại cho sản xuất chưa ghi sổ (${vnd(pendingIssues.reduce((s, i) => s + (i.outbound ? i.amount : -i.amount), 0))} đ).`}
+              {waitingIssues.length > 0 && ` ${waitingIssues.length} dòng chờ kho khóa sổ kỳ để chốt giá xuất.`}
             </span>
-            {mayPrepare && (
+            {mayPrepare && pendingIssues.length > 0 && (
               <button
                 type="button"
                 disabled={busy}
-                onClick={() => saveJournal(issueJournalLines(pendingIssues), `Ghi sổ xuất kho sản xuất ${label}`, MATERIAL_ISSUE_PURPOSE)}
+                onClick={() => saveJournal(issueJournalLines(pendingIssues.slice(0, MAX_JOURNAL_LINES)), `Ghi sổ xuất kho cho sản xuất ${label}`, MATERIAL_ISSUE_PURPOSE)}
                 className="px-2 py-1 rounded-lg bg-emerald-600 text-white font-bold"
               >
-                Lập chứng từ Nợ 621 / Có 152
+                {pendingIssues.length > MAX_JOURNAL_LINES ? `Ghi sổ ${MAX_JOURNAL_LINES} dòng đầu` : 'Lập chứng từ ghi sổ xuất kho'}
               </button>
             )}
           </div>
