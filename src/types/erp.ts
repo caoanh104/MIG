@@ -1086,6 +1086,8 @@ export interface ERPUserAccount {
    * rules chặn mọi lần ghi từ ứng dụng. Xem src/utils/extraDepartments.ts.
    */
   extraDeptUntil?: Record<string, number>;
+  /** Phòng kiêm nhiệm có quyền trưởng phòng: { mã phòng: hạn (ms) }. Chỉ máy chủ ghi. */
+  extraDeptHeadUntil?: Record<string, number>;
   updatedAt: string;
 }
 
