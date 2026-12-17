@@ -1252,6 +1252,8 @@ export interface ERPApprovalRequest {
   milestones?: PlanMilestone[];
   /** Tờ trình giá: Phòng Tài chính - Kế toán xác nhận giá bán trước khi Ban TGĐ duyệt (lưu đồ V10.03). */
   financeConfirm?: PriceFinanceConfirm | null;
+  /** Duyệt nhận làm đơn R&D: Trưởng phòng KD (hoặc Ban TGĐ ghi thay) đánh giá khả thi/rủi ro trước Ban TGĐ. */
+  headReview?: FeasibilityHeadReview | null;
   /** Đơn chấm công / nghỉ phép / làm thêm: bước quản lý trực tiếp rồi Hành chính – Nhân sự. */
   attStep?: 'QUAN_LY' | 'HCNS';
   deptCode?: string;
@@ -1266,6 +1268,18 @@ export interface PriceFinanceConfirm {
   byUid: string;
   at: string;
   note: string;
+}
+
+export interface FeasibilityHeadReview {
+  by: string;
+  byUid: string;
+  at: string;
+  /** true: đồng ý, phiếu chờ Ban TGĐ duyệt. false: không đồng ý, Kinh doanh sửa và trình lại. */
+  agree: boolean;
+  /** Nhận xét khả thi và rủi ro. */
+  note: string;
+  /** Tư cách người ghi: Trưởng phòng KD, hoặc Ban TGĐ ghi thay. */
+  role: 'TRUONG_PHONG_KD' | 'BAN_TGD';
 }
 
 export interface ERPCmsPost {
