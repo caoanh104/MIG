@@ -9,6 +9,7 @@ import type {
   ERPUserAccount
 } from '../types/erp';
 import { isAccountActive, isDeptHeadOf, isExecutiveUser } from './dutyRoles';
+import { isDeptMember } from './extraDepartments';
 
 type Gate<T> = { ok: true; value: T } | { ok: false; message: string };
 type Actor = Pick<ERPUserAccount, 'role' | 'departmentCode' | 'entity' | 'status'>;
@@ -135,7 +136,7 @@ export function executingEntitiesOf(contract: Pick<ERPContract, 'entity' | 'exec
 export function canEditContractSetup(user: Actor | null | undefined, entity: string): boolean {
   if (!isAccountActive(user) || !user) return false;
   if (isExecutiveUser(user)) return true;
-  return user.departmentCode === 'PHONG_KINH_DOANH' && (user.entity === 'ALL' || user.entity === entity);
+  return isDeptMember(user, 'PHONG_KINH_DOANH') && (user.entity === 'ALL' || user.entity === entity);
 }
 
 export function canFreezeDesign(user: Actor | null | undefined, entity: string): boolean {

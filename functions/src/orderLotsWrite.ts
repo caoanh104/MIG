@@ -10,6 +10,7 @@
  * `let` chỉ tính khi dùng; get()/exists() = trạng thái trước lô (các tài liệu được tra không thuộc erp_order_lots).
  */
 import { affectedKeys, deepEqual, mergeDoc, type Caller, type Reader } from './attendanceWrite';
+import { isDeptMember } from './extraDepartments';
 
 export const LOT_COLLECTION = 'erp_order_lots';
 export const MAX_LOT_WRITES = 10;
@@ -106,9 +107,10 @@ const actorDept = (d: Doc) => g(d, 'departmentCode', '');
 const actorBoard = (d: Doc) => g(d, 'role', '') === 'SUPREME_ADMIN' || actorDept(d) === 'BAN_TONG_GIAM_DOC';
 const actorBroad = (d: Doc) => actorBoard(d) || g(d, 'entity', '') === 'ALL';
 const actorEntityOk = (d: Doc, n: Doc) => actorBroad(d) || eq(g(d, 'entity', ''), f(n, 'entity'));
+/** deptIs của rules: phòng chính hoặc phòng kiêm nhiệm còn hạn (extraDeptUntil). */
+const deptIs = (d: Doc, dept: string) => isDeptMember(d, dept, Date.now());
 function logisticsActor(d: Doc): boolean {
-  const dept = actorDept(d);
-  return actorBoard(d) || dept === 'PHONG_MUA_HANG_KHO' || dept === 'PHONG_KINH_DOANH';
+  return actorBoard(d) || deptIs(d, 'PHONG_MUA_HANG_KHO') || deptIs(d, 'PHONG_KINH_DOANH');
 }
 
 function fulfillmentTouchOk(c: Ctx, n: Doc): boolean {
@@ -184,7 +186,7 @@ function lotCreateOk(c: Ctx, docId: string, n: Doc): boolean {
   const qa = () => {
     if (c.admin) return true;
     const data = c.actor();
-    return actorActive(data) && actorEntityOk(data, n) && (actorBoard(data) || actorDept(data) === 'PHONG_QA_QC');
+    return actorActive(data) && actorEntityOk(data, n) && (actorBoard(data) || deptIs(data, 'PHONG_QA_QC'));
   };
   return branch(() => qa() &&
     lotShapeOk(c, docId, n) &&
@@ -279,7 +281,7 @@ function lotLinkOnlyOk(c: Ctx, n: Doc, e: Doc): boolean {
 function lotUpdateOk(c: Ctx, docId: string, n: Doc, e: Doc): boolean {
   // let active/qa/shipper/board: lười, actor chỉ nạp khi không phải token admin.
   const active = () => c.admin || (actorActive(c.actor()) && actorEntityOk(c.actor(), n));
-  const qa = () => active() && (c.admin || actorBoard(c.actor()) || actorDept(c.actor()) === 'PHONG_QA_QC');
+  const qa = () => active() && (c.admin || actorBoard(c.actor()) || deptIs(c.actor(), 'PHONG_QA_QC'));
   const shipper = () => active() && (c.admin || logisticsActor(c.actor()));
   const board = () => active() && (c.admin || actorBoard(c.actor()));
   return branch(() => lotShapeOk(c, docId, n) &&

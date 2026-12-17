@@ -10,6 +10,7 @@ import { isAccountActive, isExecutiveUser } from './dutyRoles';
 import { orgUnitOfAccount, type OrgUnit } from './orgStructure';
 import { pendingPartnerItems } from './contractModel';
 import { warrantyOwnerUnits } from './serviceOwnership';
+import { isDeptMember } from './extraDepartments';
 
 type Actor = Parameters<typeof isExecutiveUser>[0];
 type AccountLike = Parameters<typeof orgUnitOfAccount>[0];
@@ -41,7 +42,7 @@ export function canReceivePartnerGoods(user: Actor, entity: string): boolean {
   if (!isAccountActive(user) || !user) return false;
   if (isExecutiveUser(user)) return true;
   const actor = user as { departmentCode?: string; entity?: string };
-  return actor.departmentCode === 'PHONG_MUA_HANG_KHO' && (actor.entity === 'ALL' || actor.entity === entity);
+  return isDeptMember(user, 'PHONG_MUA_HANG_KHO') && (actor.entity === 'ALL' || actor.entity === entity);
 }
 
 /** Hợp đồng hợp tác còn hàng đối tác chưa nhận, để Mua hàng theo dõi. */

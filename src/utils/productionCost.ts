@@ -11,6 +11,7 @@
 import type { EcnRecord } from './qualityLifecycle';
 import { isAccountActive, isExecutiveUser } from './dutyRoles';
 import type { ProductionCostAttachment } from './productionCostFile';
+import { isDeptMember } from './extraDepartments';
 
 export const PRODUCTION_COST_KIND = 'PRODUCTION_COST';
 
@@ -58,7 +59,7 @@ export function canEnterTechCost(user: Actor, entity: string | undefined): boole
   if (!isAccountActive(user) || !user) return false;
   if (isExecutiveUser(user)) return true;
   const actor = user as { departmentCode?: string; entity?: string };
-  return actor.departmentCode === 'KHOI_RD_CONG_NGHE' && (actor.entity === 'ALL' || actor.entity === legalOf(entity));
+  return isDeptMember(user, 'KHOI_RD_CONG_NGHE') && (actor.entity === 'ALL' || actor.entity === legalOf(entity));
 }
 
 /** Quản lý sản xuất của đúng pháp nhân, hoặc Ban Tổng Giám đốc. */
@@ -66,7 +67,7 @@ export function canEnterProductionCost(user: Actor, entity: string | undefined):
   if (!isAccountActive(user) || !user) return false;
   if (isExecutiveUser(user)) return true;
   const actor = user as { departmentCode?: string; entity?: string };
-  return actor.departmentCode === 'KHOI_SAN_XUAT_MES' && (actor.entity === 'ALL' || actor.entity === legalOf(entity));
+  return isDeptMember(user, 'KHOI_SAN_XUAT_MES') && (actor.entity === 'ALL' || actor.entity === legalOf(entity));
 }
 
 export function productionCostIssue(

@@ -4,6 +4,7 @@ import { isConfirmedReceipt, type ReceiptStatus } from './financeReceipt';
 import { isLegacyProduct } from './salesProcess';
 import { effectiveShipmentKind, isShipmentKind, type ShipmentKind } from './shipmentKind';
 import { incotermBookingRequired, needsIncotermBooking } from './shipmentTradeTerms';
+import { isDeptMember } from './extraDepartments';
 
 export const ORDER_ATTACHMENT_LIMIT = 12;
 export const ORDER_MAX_ATTACHMENT_BYTES = 30 * 1024 * 1024;
@@ -207,12 +208,12 @@ export function sameFulfillmentEntity(user: Actor | null | undefined, entity: st
 
 function qaUser(user: Actor | null | undefined, entity: string): boolean {
   if (!sameFulfillmentEntity(user, entity) || !user) return false;
-  return isExecutiveUser(user) || user.departmentCode === 'PHONG_QA_QC';
+  return isExecutiveUser(user) || isDeptMember(user, 'PHONG_QA_QC');
 }
 
 function productionUser(user: Actor | null | undefined, entity: string): boolean {
   if (!sameFulfillmentEntity(user, entity) || !user) return false;
-  return isExecutiveUser(user) || user.departmentCode === 'KHOI_SAN_XUAT_MES' || user.departmentCode === 'PHONG_QA_QC';
+  return isExecutiveUser(user) || isDeptMember(user, 'KHOI_SAN_XUAT_MES') || isDeptMember(user, 'PHONG_QA_QC');
 }
 
 export function canMarkSampleMade(user: Actor | null | undefined, entity: string): boolean {
@@ -237,7 +238,7 @@ export function canConfirmCustomerApproval(user: Actor | null | undefined, entit
 export function canEditShipment(user: Actor | null | undefined, entity: string): boolean {
   if (!sameFulfillmentEntity(user, entity) || !user) return false;
   if (isExecutiveUser(user)) return true;
-  return user.departmentCode === 'PHONG_MUA_HANG_KHO' || user.departmentCode === 'PHONG_KINH_DOANH';
+  return isDeptMember(user, 'PHONG_MUA_HANG_KHO') || isDeptMember(user, 'PHONG_KINH_DOANH');
 }
 
 export function canReadOrderPnl(user: Actor | null | undefined, entity: string): boolean {
