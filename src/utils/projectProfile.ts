@@ -19,7 +19,7 @@ export const COOPERATION_ORDER: CooperationModel[] = [
 export const COOPERATION_LABELS: Record<CooperationModel, string> = {
   SAN_PHAM_CO_SAN: 'Bán sản phẩm, thiết kế có sẵn của công ty',
   SAN_XUAT_THEO_THIET_KE_KHACH: 'Sản xuất, gia công theo thiết kế của khách',
-  LAM_MAU: 'Làm mẫu, proto số lượng nhỏ',
+  LAM_MAU: 'Làm mẫu, prototype số lượng nhỏ',
   THIET_KE_THEO_YEU_CAU: 'Thiết kế theo yêu cầu của khách',
   HOP_TAC_PHAT_TRIEN: 'Hợp tác cùng làm sản phẩm',
   DE_TAI_GIAI_PHAP: 'Giải pháp, đề tài nghiên cứu'

@@ -97,7 +97,7 @@ async function main() {
   assert.equal(edit.result?.saved, 1, JSON.stringify(edit));
   assert.equal((await db.collection('erp_order_lots').doc('ol-lot-1').get()).get('note'), 'Sua');
 
-  // Hợp đồng proto / thiết kế chưa chốt: máy chủ từ chối lập lô dù cổng nghiệm thu đã mở.
+  // Hợp đồng prototype / thiết kế chưa chốt: máy chủ từ chối lập lô dù cổng nghiệm thu đã mở.
   await db.collection('erp_contracts').doc('ol-ct-2').set({ id: 'ol-ct-2', entity: 'MIG', code: 'HD-PROTO', contractModel: 'PROTO_HANG_MAU' });
   await db.collection('erp_order_acceptance').doc('ol-plan-2').set({
     id: 'ol-plan-2', planId: 'ol-plan-2', entity: 'MIG', contractId: 'ol-ct-2', massOpen: true,
