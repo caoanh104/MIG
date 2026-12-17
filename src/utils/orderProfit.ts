@@ -58,6 +58,10 @@ function isCatalogue(entry: LedgerCostEntry): boolean {
   return (
     entry.kind === 'BANK_CATALOGUE' ||
     entry.kind === 'CHART_CATALOGUE' ||
+    entry.kind === 'GENERAL_JOURNAL' ||
+    entry.kind === 'OPENING_BALANCE' ||
+    id.startsWith('gj-') ||
+    id.startsWith('opening-balance-') ||
     entry.voucherKind === 'BANK_CATALOGUE' ||
     id.startsWith('bank-catalogue-') ||
     id.startsWith('chart-catalogue-')

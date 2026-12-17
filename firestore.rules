@@ -2762,7 +2762,9 @@ match /erp_employee_change_logs/{docId} {
           scoped && (admin ||
           incoming().get('entity', 'MIG') == existing().get('entity', 'MIG')) && (
           (actor.get('departmentCode', '') == 'PHONG_TAI_CHINH_KE_TOAN' &&
-            amountLocked && statusLocked) ||
+            amountLocked && statusLocked &&
+            // Chứng từ tổng hợp / số dư đầu kỳ đã duyệt: kế toán viên không sửa dòng.
+            (data.get('status', '') != 'APPROVED' || incoming().get('lines', 0) == data.get('lines', 0))) ||
           (cashier && (admin || amountLocked) && rejectReasonOk())
         );
       }

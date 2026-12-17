@@ -5,8 +5,6 @@ import React, { Suspense, lazy, useMemo, useState } from 'react';
 import { useERP } from '../../context/ERPContext';
 import { ERPPayment, ERPExpense } from '../../types/erp';
 import { LegalEntityId } from '../../types/mig';
-import { FINANCIAL_DATA, LEGAL_ENTITIES } from '../../data/migData';
-import { DemoDataBanner } from '../common/DemoDataBanner';
 import { COMPANY_CONFIG, numberToVietnameseWords } from '../../config/company';
 import { buildApprovalRequest } from '../../utils/approvals';
 import { isBookedExpense, isConfirmedReceipt, isPendingAccountingReceipt } from '../../utils/financeReceipt';
@@ -36,6 +34,7 @@ import { cashVoucherForExpense, cashVoucherForReceipt } from '../../accounting/c
 import { BankBooksPanel } from './finance/BankBooksPanel';
 const ChartOfAccountsPanel = lazy(() => import('./finance/ChartOfAccountsPanel'));
 const ReceivablesPanel = lazy(() => import('./finance/ReceivablesPanel'));
+const FinancialReportsPanel = lazy(() => import('./finance/FinancialReportsPanel'));
 import { CashVoucherDialog } from './finance/CashVoucherDialog';
 import { AdvancePanel } from './finance/AdvancePanel';
 import { PostingDialog, PostingFields } from './finance/PostingFields';
@@ -545,7 +544,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                BCTC Kiểm Toán (2023-2025)
+                Báo cáo tài chính
               </button>
             </div>
 
@@ -859,73 +858,21 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
         )}
         {activeTab === 'advances' && <AdvancePanel entity={selectedEntity} onToast={onShowToast} />}
 
-        {/* TAB 3: AUDITED FINANCIAL STATEMENTS 2023-2025 */}
+        {/* Báo cáo tài chính B01/B02/B03 từ sổ cái thật (thay bảng BCTC kiểm toán minh họa) */}
         {activeTab === 'audited' && (
-          <div className="space-y-5">
-            <DemoDataBanner />
-            {(['MIG', 'MVN', 'MSG'] as const).map((entityKey) => {
-              const data = FINANCIAL_DATA[entityKey];
-              const entityObj = LEGAL_ENTITIES.find((e) => e.id === entityKey);
-              return (
-                <div key={entityKey} className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <h4 className="text-xs font-bold uppercase text-slate-700 tracking-wider">
-                      {entityObj?.name} ({entityKey})
-                    </h4>
-                    <span className="text-[11px] text-slate-500">Đơn vị tính: VNĐ</span>
-                  </div>
-                  <div className="overflow-x-auto border border-slate-200 rounded-xl">
-                    <table className="w-full text-xs text-left">
-                      <thead className="bg-slate-100 text-slate-700 font-semibold uppercase text-[10px]">
-                        <tr>
-                          <th className="p-2.5">Năm</th>
-                          <th className="p-2.5 text-right">Doanh Thu Thuần</th>
-                          <th className="p-2.5 text-right">Lợi Nhuận Gộp</th>
-                          <th className="p-2.5 text-right">Lợi Nhuận Sau Thuế</th>
-                          <th className="p-2.5 text-right">Tỷ Suất ROS</th>
-                          <th className="p-2.5 text-right">Tổng Tài Sản</th>
-                          <th className="p-2.5 text-right">Vốn Chủ Sở Hữu</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100 font-mono tabular-nums">
-                        {data.map((row) => (
-                          <tr key={row.year} className="hover:bg-slate-50">
-                            <td className="p-2.5 font-bold text-slate-900">{row.year}</td>
-                            <td className="p-2.5 text-right font-bold text-blue-700">
-                              {row.revenue.toLocaleString('vi-VN')}
-                            </td>
-                            <td className="p-2.5 text-right">
-                              {row.grossProfit.toLocaleString('vi-VN')}
-                            </td>
-                            <td
-                              className={`p-2.5 text-right font-bold ${
-                                row.netProfit >= 0 ? 'text-emerald-700' : 'text-red-600'
-                              }`}
-                            >
-                              {row.netProfit.toLocaleString('vi-VN')}
-                            </td>
-                            <td
-                              className={`p-2.5 text-right ${
-                                row.ros >= 0 ? 'text-emerald-600' : 'text-red-500'
-                              }`}
-                            >
-                              {row.ros}%
-                            </td>
-                            <td className="p-2.5 text-right text-slate-600">
-                              {row.totalAssets.toLocaleString('vi-VN')}
-                            </td>
-                            <td className="p-2.5 text-right text-slate-600">
-                              {row.equity.toLocaleString('vi-VN')}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
+          <Suspense fallback={<div className="p-4 text-xs text-slate-500">Đang tải báo cáo…</div>}>
+            <FinancialReportsPanel
+              selectedEntity={selectedEntity}
+              entries={annotateReceiptJournals(financeEntries, payments)}
+              ledgerReady={financeLedgerReady}
+              ledgerFailed={financeLedgerFailed}
+              mayPrepare={mayPrepareFinance}
+              mayApprove={canConfirmAccountingCash}
+              actorName={currentUser?.fullName || ''}
+              onSave={(entry) => upsertFinanceEntry(entry)}
+              onShowToast={onShowToast}
+            />
+          </Suspense>
         )}
       </div>
 
