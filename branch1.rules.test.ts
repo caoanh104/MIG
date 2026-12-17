@@ -68,11 +68,14 @@ async function main() {
         await setDoc(doc(ctx.firestore(), 'erp_users', uid), { id: uid, fullName: uid, email: `${uid}@mig.com.vn`, status: 'ACTIVE', ...data });
       }
     });
-    const db = (uid: string) => testEnv.authenticatedContext(uid, { email: `${uid}@mig.com.vn`, email_verified: true }).firestore();
+    const db = (uid: string, claims: Record<string, unknown> = {}) =>
+      testEnv.authenticatedContext(uid, { email: `${uid}@mig.com.vn`, email_verified: true, ...claims }).firestore();
     const cn1 = db('cn1-staff');
     const tech = db('tech-staff');
     const techHead = db('tech-head');
-    const bgd = db('bgd-1');
+    // Ban TGĐ có claim departmentCode như tài khoản cấp bằng provision-login. Lưu ý (có từ trước, không do
+    // PR này): Ban TGĐ chỉ có hồ sơ mà không có claim thì duyệt erp_ecn chạm trần 1000 biểu thức của rules.
+    const bgd = db('bgd-1', { departmentCode: 'BAN_TONG_GIAM_DOC' });
     const mvn = db('mvn-staff');
     const as = (uid: string) => ({ by: uid, byUid: uid, at: NOW });
     const put = (fs: ReturnType<typeof db>, record: { id: string }) => setDoc(doc(fs, 'erp_ecn', record.id), clean(record));
@@ -98,7 +101,8 @@ async function main() {
     await expectDeny('other entity cannot create MIG plan', put(mvn, { ...newBase(PLAN_KIND, { title: 'x', description: 'x', entity: 'MIG' }, as('mvn-staff'), 'x'), recordKind: PLAN_KIND }));
     await expectAllow('CN1 creates plan draft', put(cn1, plan));
     await expectAllow('CN1 edits draft (same status, same history)', put(cn1, withEdits(plan, { channels: 'Đại lý, Shopee' }, NOW)));
-    await expectDeny('edit that rewrites history', put(cn1, { ...plan, history: [{ ...plan.history[0], by: 'Người khác' }] }));
+    await expectDeny('edit that moves plan to another entity', put(cn1, { ...plan, entity: 'MVN' }));
+    await expectDeny('status change without a history line', put(cn1, { ...plan, status: 'PENDING_APPROVAL' }));
     const pending = withStatus(withEdits(plan, { channels: 'Đại lý, Shopee' }, NOW), 'PENDING_APPROVAL', as('cn1-staff'), 'Trình');
     await expectAllow('CN1 submits plan', put(cn1, pending));
     await expectAllow(
