@@ -14,7 +14,7 @@ assert.equal(contractLotGate({ contractModel: 'HOP_TAC_SAN_PHAM' }).ok, true);
 assert.equal(contractLotGate({ contractModel: 'SAN_PHAM_TU_PHAT_TRIEN' }).ok, true);
 const proto = contractLotGate({ contractModel: 'PROTO_HANG_MAU', code: 'HD-P' });
 assert.equal(proto.ok, false);
-assert.ok(!proto.ok && proto.message.includes('HD-P') && proto.message.includes('proto'));
+assert.ok(!proto.ok && proto.message.includes('HD-P') && proto.message.includes('prototype'));
 const research = contractLotGate({ contractModel: 'GIAI_PHAP_DE_TAI' });
 assert.equal(research.ok, false);
 assert.ok(!research.ok && research.message.includes('không sản xuất loạt'));
@@ -53,7 +53,7 @@ async function main() {
     const r = await planOrderLotWrites(admin, create, store(contract));
     assert.equal(r.ok, true, `phải cho lập lô: ${JSON.stringify(contract)} ${JSON.stringify(r)}`);
   }
-  // Proto, đề tài, thiết kế chưa chốt: từ chối, kể cả admin.
+  // Prototype, đề tài, thiết kế chưa chốt: từ chối, kể cả admin.
   for (const contract of [
     { contractModel: 'PROTO_HANG_MAU' },
     { contractModel: 'GIAI_PHAP_DE_TAI' },
