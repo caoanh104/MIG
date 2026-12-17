@@ -310,7 +310,7 @@ export default function InvoicePanel({ entries, entity, todayIso, mayPrepare, ma
               </tbody>
             </table>
           </div>
-          {provider === null && <p className="text-[11px] text-slate-500">Phát hành trực tiếp qua nhà cung cấp sẽ mở khi có hợp đồng và kết nối (xem eInvoiceProvider.ts).</p>}
+          {provider === null && <p className="text-[11px] text-slate-500">Phát hành trực tiếp qua nhà cung cấp sẽ mở khi công ty ký hợp đồng và kết nối với nhà cung cấp hóa đơn điện tử.</p>}
         </>
       )}
 

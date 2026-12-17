@@ -31,6 +31,7 @@ import {
   CUSTOMS_STATUS_LABELS,
   INCOTERMS,
   actualRevenueFromPayments,
+  revenueShareOfReceipts,
   addAcceptanceAttachment,
   applyPnlActuals,
   canConfirmCustomerApproval,
@@ -222,8 +223,8 @@ function OrderFulfillmentDialog({
     [approvals, contract, quotes]
   );
   const revenue = useMemo(
-    () => actualRevenueFromPayments(payments, contract.id),
-    [payments, contract.id]
+    () => actualRevenueFromPayments(payments, contract.id, revenueShareOfReceipts(contract)),
+    [payments, contract]
   );
 
   return (
@@ -783,8 +784,8 @@ function ShipmentCard({
               </select>
             </>
           )}
-          <input value={value.shipDate} onChange={(event) => set({ shipDate: event.target.value })} placeholder="Ngày xuất YYYY-MM-DD" className="rounded-lg border border-slate-300 p-2" />
-          <input value={value.deliveredDate} onChange={(event) => set({ deliveredDate: event.target.value })} placeholder="Ngày giao YYYY-MM-DD" className="rounded-lg border border-slate-300 p-2" />
+          <label className="flex items-center gap-2">Ngày xuất <input type="date" aria-label="Ngày xuất" value={value.shipDate} onChange={(event) => set({ shipDate: event.target.value })} className="rounded-lg border border-slate-300 p-2" /></label>
+          <label className="flex items-center gap-2">Ngày giao <input type="date" aria-label="Ngày giao" value={value.deliveredDate} onChange={(event) => set({ deliveredDate: event.target.value })} className="rounded-lg border border-slate-300 p-2" /></label>
           <div className="flex flex-wrap gap-2 sm:col-span-2">
             <button type="button" disabled={busy} onClick={() => save(shipment.status)} className="rounded-lg bg-slate-200 px-3 py-1.5 font-bold">
               Lưu nháp chứng từ
@@ -872,6 +873,7 @@ function PnlSection({
     <section className="space-y-2 rounded-xl border border-slate-200 p-3">
       <h5 className="font-bold text-slate-900">4. Lãi lỗ theo đơn</h5>
       {!sheet && <p className="text-amber-800">Chưa có tờ trình giá đã duyệt cho đơn này, nên chưa chốt được doanh thu và giá vốn kế hoạch.</p>}
+      {sheet && !pnl && !canEditOrderPnl(currentUser, entity) && <p className="text-slate-500">Kế toán chưa lập bảng lãi lỗ cho đơn này.</p>}
       {sheet && !pnl && canEditOrderPnl(currentUser, entity) && (
         <button
           type="button"

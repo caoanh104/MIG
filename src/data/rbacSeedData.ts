@@ -310,6 +310,8 @@ export const INITIAL_DEPT_PERMISSIONS: ERPDepartmentPermission[] = [
       'KD08',
       'KD10',
       '08_MUA_HANG_GIA_CONG',
+      // Kế toán khóa sổ kho tháng (máy chủ chỉ cho TC-KT / Ban TGĐ) để chốt giá xuất cho giá thành 154.
+      '09_KHO_TRUY_XUAT',
       '15_TAI_CHINH',
       '17_TAI_SAN',
       '19_CONG_VIEC_PHE_DUYET',

@@ -113,7 +113,7 @@ const contracts = [
 ];
 const approved = new Set(['c-plan']);
 const ids = (role: Parameters<typeof orderDeskContracts>[0]) => orderDeskContracts(role, contracts, approved).map((c) => c.id).join();
-assert.equal(ids('RD'), 'c-rd,c-spec');
+assert.equal(ids('RD'), 'c-rd,c-spec,c-plan');
 assert.equal(ids('QA'), 'c-plan');
 assert.equal(ids('SX'), 'c-plan');
 assert.equal(ids('BOARD'), 'c-rd,c-spec,c-plan');

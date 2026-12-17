@@ -165,7 +165,7 @@ export default function CostingPanel({ entries, entity, todayIso, mayPrepare, ac
               {pendingIssues.length === 0
                 ? 'Thẻ kho: không còn dòng xuất cho sản xuất (621, 627) chưa ghi sổ đến cuối kỳ.'
                 : `Thẻ kho: ${pendingIssues.length} dòng xuất / trả lại cho sản xuất chưa ghi sổ (${vnd(pendingIssues.reduce((s, i) => s + (i.outbound ? i.amount : -i.amount), 0))} đ).`}
-              {waitingIssues.length > 0 && ` ${waitingIssues.length} dòng chờ kho khóa sổ kỳ để chốt giá xuất.`}
+              {waitingIssues.length > 0 && ` ${waitingIssues.length} dòng chờ khóa sổ kho kỳ này để chốt giá xuất (Kế toán hoặc Ban TGĐ bấm Khóa sổ ở phân hệ 09, tab Khóa sổ).`}
             </span>
             {mayPrepare && pendingIssues.length > 0 && (
               <button

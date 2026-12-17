@@ -14,7 +14,7 @@ interface RdOrderDeskPanelProps {
 }
 
 const ROLE_HINT: Record<string, string> = {
-  RD: 'Ban Công nghệ: chốt thiết kế (hợp đồng thiết kế theo đặc tả), ghi nhận xét, bằng chứng và nghiệm thu mốc đề tài.',
+  RD: 'Ban Công nghệ: chốt BOM đơn đã duyệt kế hoạch, chốt thiết kế (hợp đồng thiết kế theo đặc tả), ghi nhận xét, bằng chứng và nghiệm thu mốc đề tài.',
   QA: 'QA/KCS: ghi kết quả kiểm mẫu, nghiệm thu hàng loạt và lập lô.',
   SX: 'Sản xuất: báo đã làm xong mẫu, xem tiến độ nghiệm thu.',
   BOARD: 'Ban Tổng Giám đốc: xem và duyệt các bước của đơn hàng.'

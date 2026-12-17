@@ -33,7 +33,7 @@ import { RejectReasonDialog } from './RejectReasonDialog';
 import { ContractPlanControl } from './SalesProcessPanel';
 import { OrderFulfillmentPanel } from './OrderFulfillmentPanel';
 import { bookedContractCosts, canonicalProfit, pnlForContract, projectEstimate, PROFIT_BASIS_LABELS } from '../../utils/orderProfit';
-import { actualRevenueFromPayments } from '../../utils/orderFulfillment';
+import { actualRevenueFromPayments, revenueShareOfReceipts } from '../../utils/orderFulfillment';
 import { useOrderPnls } from '../../hooks/useOrderPnls';
 import { ReceivableReminderBanner } from './finance/ReceivableReminderBanner';
 import { ContractModelPanel } from './ContractModelPanel';
@@ -4848,7 +4848,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
             // Cùng một cách tính với thẻ dự án bên dưới (utils/orderProfit.ts).
             const portfolioProfit = canonicalProfit({
               pnl: pnlForContract(orderPnls, linkedCt?.id || hd.contractId),
-              confirmedRevenue: actualRevenueFromPayments(payments, linkedCt?.id || hd.contractId).actualRevenue,
+              confirmedRevenue: actualRevenueFromPayments(payments, linkedCt?.id || hd.contractId, revenueShareOfReceipts(linkedCt)).actualRevenue,
               estimate: projectEstimate({
                 fin,
                 explicitBom: hd.bomLines || [],
@@ -5074,7 +5074,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
                 const { bomLines, costReady, bomValue, projectExpenseTotal } = projectEst;
                 const profit = canonicalProfit({
                   pnl: pnlForContract(orderPnls, linkedCt?.id || hd.contractId),
-                  confirmedRevenue: actualRevenueFromPayments(payments, linkedCt?.id || hd.contractId).actualRevenue,
+                  confirmedRevenue: actualRevenueFromPayments(payments, linkedCt?.id || hd.contractId, revenueShareOfReceipts(linkedCt)).actualRevenue,
                   estimate: projectEst,
                   contractValue: fin.contractValue
                 });

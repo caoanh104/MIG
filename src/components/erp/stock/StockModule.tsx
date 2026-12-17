@@ -723,7 +723,11 @@ const PeriodPanel: React.FC<{
           Kỳ đã khóa gần nhất: <strong>{last ? last.split('-').reverse().join('/') : 'chưa có'}</strong>.
           {next ? ` Kỳ cần khóa tiếp: ${next.split('-').reverse().join('/')}.` : ' Chưa có phát sinh.'} Kỳ đã khóa không ghi thêm phiếu.
         </p>
-        {can.close && next && (
+        {/* Máy chủ chỉ cho khóa kỳ đã qua: tháng hiện tại hiện lời nhắc thay cho nút luôn báo lỗi. */}
+        {can.close && next && next >= vnToday().slice(0, 7) && (
+          <p className="text-slate-500">Kỳ {next.split('-').reverse().join('/')} chưa kết thúc. Khóa sổ được từ ngày đầu tháng sau.</p>
+        )}
+        {can.close && next && next < vnToday().slice(0, 7) && (
           <button type="button" disabled={busy} className={`${btn} bg-slate-800 text-white disabled:opacity-50`} onClick={() => void run(`Đã khóa sổ kỳ ${next}.`, { action: 'periodClose', period: next })}>
             Khóa sổ kỳ {next.split('-').reverse().join('/')}
           </button>

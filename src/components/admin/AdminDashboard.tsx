@@ -110,6 +110,7 @@ import { ApprovalSalesBody, OverdueBadge, PlanStatusStrip, SalesThresholdBar } f
 import { HrEmployeeProfileDialog } from '../erp/HrEmployeeProfileDialog';
 import { isHrEmployeeApproval } from '../../utils/hrEmployeeProfile';
 import { CAPABILITY_FOLDERS, CAPABILITY_ROOT } from '../../utils/capabilityLibrary';
+import { DEPARTMENT_LABELS, isDepartmentCode } from '../../utils/secondmentDept';
 
 interface AdminDashboardProps {
   activeSubsystem: SubsystemCode;
@@ -945,7 +946,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm flex flex-col lg:flex-row items-start lg:items-center justify-between gap-6">
             <div className="space-y-2 max-w-3xl text-xs">
               <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-md bg-blue-50 text-blue-700 font-bold">
-                CẤU HÌNH PHÁP NHÂN TRUNG TÂM (src/config/company.ts)
+                THÔNG TIN PHÁP NHÂN
               </div>
               <h3 className="text-lg font-black text-slate-900">{COMPANY_CONFIG.name} ({COMPANY_CONFIG.shortName})</h3>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-1.5 text-slate-600 pt-1">
@@ -1953,7 +1954,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           {true && (
             <div className="pt-4 border-t border-slate-200 space-y-3 text-xs">
               <h4 className="font-bold text-slate-900 text-sm">
-                Tờ Trình Nội Bộ Đồng Bộ Thời Gian Thực (<code>erp_approvals</code>)
+                Tờ trình nội bộ
               </h4>
               {erpApprovals.length === 0 && (
                 <p className="text-slate-500">Chưa có tờ trình nào trên Firestore. Tạo báo giá, biên bản nghiệm thu hoặc bài CMS sẽ sinh tờ trình tại đây.</p>
@@ -1986,7 +1987,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         <span className="font-mono font-bold text-blue-700 bg-white px-2 py-0.5 rounded border border-slate-200">
                           {ap.id}
                         </span>
-                        <span className="text-slate-600 font-semibold">{ap.dept}</span>
+                        <span className="text-slate-600 font-semibold">{isDepartmentCode(ap.dept) ? DEPARTMENT_LABELS[ap.dept] : ap.dept}</span>
                         <span
                           className={`px-2 py-0.5 rounded text-[10px] font-bold ${
                             ap.status === 'Đã phê duyệt'
@@ -2020,7 +2021,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       <ApprovalSalesBody item={ap} />
                       <div className="text-[11px] text-slate-500 mt-0.5">
                         Người trình: <strong>{ap.requester}</strong> • Ngày: {ap.createdAt}
-                        {!hrProfile && ap.sourceId ? ` • Hồ sơ ${ap.moduleCode || ''} ${ap.sourceType || ''} ${ap.sourceId}` : ''}
+                        {!hrProfile && ap.sourceId && ap.moduleCode ? ` • Phân hệ ${ap.moduleCode.split('_')[0]}` : ''}
                       </div>
                     </div>
                     {(hrProfile || ap.status === 'Chờ phê duyệt') && (
@@ -2060,7 +2061,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                 }
                                 try {
                                   await decideApproval(ap.id, 'Đã phê duyệt');
-                                  handleToast(`Đã phê duyệt tờ trình ${ap.id} trên Firestore!`, 'success');
+                                  handleToast(`Đã phê duyệt: ${ap.title || 'tờ trình'}.`, 'success');
                                 } catch (err) {
                                   handleToast(err instanceof Error ? err.message : 'Không phê duyệt được.', 'error');
                                 }
@@ -2188,7 +2189,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           if (!approveCommentId) return;
           try {
             await decideApproval(approveCommentId, 'Đã phê duyệt', reason);
-            handleToast(`Đã phê duyệt tờ trình ${approveCommentId}.`, 'success');
+            handleToast(`Đã phê duyệt: ${erpApprovals.find((a) => a.id === approveCommentId)?.title || 'tờ trình'}.`, 'success');
             setApproveCommentId(null);
           } catch (err) {
             handleToast(err instanceof Error ? err.message : 'Không phê duyệt được.', 'error');
@@ -2204,7 +2205,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           if (!rejectApprovalId) return;
           try {
             await decideApproval(rejectApprovalId, 'Từ chối', reason);
-            handleToast(`Đã từ chối tờ trình ${rejectApprovalId}.`, 'info');
+            handleToast(`Đã từ chối: ${erpApprovals.find((a) => a.id === rejectApprovalId)?.title || 'tờ trình'}.`, 'info');
             setRejectApprovalId(null);
           } catch (err) {
             handleToast(err instanceof Error && !err.message.startsWith('{') ? err.message : 'Không từ chối được: hệ thống chưa cho phép ghi. Thử lại hoặc báo quản trị.', 'error');

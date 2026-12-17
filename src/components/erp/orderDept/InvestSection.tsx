@@ -314,6 +314,9 @@ function InvestCard({
           </button>
         )}
       </div>
+      {isBoard(who) && entity && status === 'SUBMITTED' && !canDecide && (
+        <p className="text-slate-500">Bạn đã lập hoặc trình đề xuất này nên không tự duyệt. Một thành viên Ban TGĐ khác duyệt.</p>
+      )}
       {(canFinance || canDecide || canProgress) && (
         <div className="space-y-2 rounded-lg bg-slate-50 p-2">
           {canFinance && (
