@@ -8,7 +8,7 @@
  *
  * File này là lõi thuần (không phụ thuộc firebase-admin) để giao diện dùng lại được và test chạy không cần emulator.
  */
-import { isDeptMember } from './extraDepartments';
+import { isDeptHead, isDeptMember } from './extraDepartments';
 
 export const ORDER_FLOW_COLLECTION = 'erp_order_flow';
 export const CONTRACT_COLLECTION = 'erp_contracts';
@@ -78,10 +78,9 @@ export function memberOf(w: Who, dept: string, nowMs: number): boolean {
   return isDeptMember(profile(w) as { departmentCode?: unknown; extraDeptUntil?: unknown }, dept, nowMs);
 }
 
-/** Trưởng phòng (phòng chính). */
-export function headOf(w: Who, dept: string): boolean {
-  const p = profile(w);
-  return p.role === 'DEPT_HEAD' && p.departmentCode === dept;
+/** Trưởng phòng: phòng chính, hoặc kiêm nhiệm có quyền trưởng phòng còn hạn (như activeDeptHead của rules). */
+export function headOf(w: Who, dept: string, nowMs: number): boolean {
+  return isDeptHead(profile(w) as { role?: unknown; departmentCode?: unknown; extraDeptHeadUntil?: unknown }, dept, nowMs);
 }
 
 export function whoName(w: Who): string {
@@ -164,8 +163,8 @@ export function canEditBom(w: Who, entity: unknown, nowMs: number): boolean {
 }
 
 /** Ai chốt / mở phiên bản BOM mới: Trưởng Ban Công nghệ hoặc Ban TGĐ. */
-export function canLockBom(w: Who, entity: unknown): boolean {
-  return isActive(w) && entityOk(w, entity) && (isBoard(w) || headOf(w, DEPT.CN));
+export function canLockBom(w: Who, entity: unknown, nowMs: number): boolean {
+  return isActive(w) && entityOk(w, entity) && (isBoard(w) || headOf(w, DEPT.CN, nowMs));
 }
 
 function contractEntity(contract: Doc | null): Entity | null {
@@ -236,7 +235,7 @@ export function lockBom(
   const bom = look.bom;
   if (!bom) return missing('Chưa có BOM nháp để chốt.');
   const entity = entityOf(bom.entity);
-  if (!canLockBom(w, entity)) return deny('Chỉ Trưởng Ban Công nghệ hoặc Ban TGĐ được chốt BOM.');
+  if (!canLockBom(w, entity, Date.parse(now))) return deny('Chỉ Trưởng Ban Công nghệ hoặc Ban TGĐ được chốt BOM.');
   if (num(input.expectVersion) && input.expectVersion !== bom.version) {
     return { ok: false, code: 'aborted', message: 'BOM vừa đổi phiên bản. Tải lại rồi thử lại.' };
   }
@@ -272,7 +271,7 @@ export function reopenBom(
   const bom = look.bom;
   if (!bom) return missing('Chưa có BOM.');
   const entity = entityOf(bom.entity);
-  if (!canLockBom(w, entity)) return deny('Chỉ Trưởng Ban Công nghệ hoặc Ban TGĐ được mở phiên bản BOM mới.');
+  if (!canLockBom(w, entity, Date.parse(now))) return deny('Chỉ Trưởng Ban Công nghệ hoặc Ban TGĐ được mở phiên bản BOM mới.');
   if (num(input.expectVersion) && input.expectVersion !== bom.version) {
     return { ok: false, code: 'aborted', message: 'BOM vừa đổi phiên bản. Tải lại rồi thử lại.' };
   }

@@ -164,7 +164,7 @@ function BomSection({ contract, who, busy, run, bom }: Shared & { bom: FlowBom |
   const { deploymentHandovers, pricePolicies } = useERP();
   const now = Date.now();
   const editor = canEditBom(who, contract.entity, now);
-  const locker = canLockBom(who, contract.entity);
+  const locker = canLockBom(who, contract.entity, now);
   const seedLines = useMemo<FlowBomLine[]>(() => {
     if (bom?.lines?.length) return bom.lines;
     const handover = deploymentHandovers.find((item) => item.contractId === contract.id && item.bomLines?.length);

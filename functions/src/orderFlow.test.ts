@@ -26,6 +26,11 @@ const people: Record<string, Doc> = {
   mvnCn: person('mvnCn', 'KHOI_RD_CONG_NGHE', { role: 'DEPT_HEAD', entity: 'MVN' }),
   // Kiêm nhiệm Ban Công nghệ còn hạn.
   extraCn: person('extraCn', 'PHONG_QA_QC', { extraDeptUntil: { KHOI_RD_CONG_NGHE: Date.parse('2027-12-31T00:00:00Z') } }),
+  // Trưởng Ban Công nghệ kiêm nhiệm (quyền trưởng phòng ở phòng kiêm nhiệm còn hạn).
+  extraHead: person('extraHead', 'PHONG_QA_QC', {
+    extraDeptUntil: { KHOI_RD_CONG_NGHE: Date.parse('2027-12-31T00:00:00Z') },
+    extraDeptHeadUntil: { KHOI_RD_CONG_NGHE: Date.parse('2027-12-31T00:00:00Z') },
+  }),
 };
 
 const caller = (uid: string): Caller => ({ uid, email: `${uid}@mig.com.vn`, emailVerified: true, claims: { email_verified: true } });
@@ -152,7 +157,7 @@ async function main() {
   assert.ok(!blockedAgain.ok && blockedAgain.message.includes('phiên bản 2'), JSON.stringify(blockedAgain));
   const edited = await s.write('cn', { action: 'bomSave', contractId: 'ct-1', lines: [lines[0]], orderQuantity: 100, expectVersion: 2 });
   assert.ok(edited.ok && edited.data.total === 5_000_000, JSON.stringify(edited));
-  assert.ok((await s.write('cnHead', { action: 'bomLock', contractId: 'ct-1' })).ok);
+  assert.ok((await s.write('extraHead', { action: 'bomLock', contractId: 'ct-1' })).ok, 'trưởng phòng kiêm nhiệm chốt được');
 
   // ---- Phiếu bàn giao SX/CN → KD ----
   const base = { action: 'handoverCreate', type: 'SX_KD', contractId: 'ct-1', planId: 'plan-1', product: 'Bộ điều khiển', documents: [{ name: 'HDSD', link: 'https://drive/x' }] };
