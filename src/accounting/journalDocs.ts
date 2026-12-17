@@ -42,6 +42,7 @@ function cleanLine(line: StoredJournalLine): StoredJournalLine {
   if (line.partner?.trim()) out.partner = line.partner.trim().slice(0, 300);
   if (line.contractCode?.trim()) out.contractCode = line.contractCode.trim().slice(0, 64);
   if (line.note?.trim()) out.note = line.note.trim().slice(0, 500);
+  if (line.ref?.trim()) out.ref = line.ref.trim().slice(0, 120);
   return out;
 }
 

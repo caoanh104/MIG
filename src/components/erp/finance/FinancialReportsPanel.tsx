@@ -28,6 +28,7 @@ import { journalPayload, journalTotal, openingPayload, validateOpening } from '.
 import { downloadXlsx } from '../../../accounting/bankLedgerExport';
 import type { CompanyEntity, PeriodMode } from '../../../accounting/types';
 import type { LegalEntityId } from '../../../types/mig';
+import CostingPanel from './CostingPanel';
 
 type SaveEntry = (entry: { id: string } & Record<string, unknown>) => Promise<void>;
 
@@ -112,7 +113,7 @@ export default function FinancialReportsPanel(props: FinancialReportsPanelProps)
   const locked = selectedEntity === 'MIG' || selectedEntity === 'MVN' || selectedEntity === 'MSG';
   const [pick, setPick] = useState<CompanyEntity>('MIG');
   const entity: CompanyEntity = locked ? (selectedEntity as CompanyEntity) : pick;
-  const [screen, setScreen] = useState<'reports' | 'journals' | 'opening'>('reports');
+  const [screen, setScreen] = useState<'reports' | 'journals' | 'opening' | 'costing'>('reports');
 
   if (ledgerFailed) {
     return <div className="p-4 text-xs text-red-700 bg-red-50 border border-red-200 rounded-xl">Không đọc được sổ kế toán. Tải lại trang rồi thử lại.</div>;
@@ -129,7 +130,8 @@ export default function FinancialReportsPanel(props: FinancialReportsPanelProps)
             [
               ['reports', 'Báo cáo tài chính'],
               ['journals', 'Chứng từ tổng hợp'],
-              ['opening', 'Số dư đầu kỳ']
+              ['opening', 'Số dư đầu kỳ'],
+              ['costing', 'Giá thành (TK 154)']
             ] as const
           ).map(([id, label]) => (
             <button
@@ -164,6 +166,17 @@ export default function FinancialReportsPanel(props: FinancialReportsPanelProps)
       {screen === 'reports' && <ReportsView {...props} entity={entity} todayIso={today.iso} />}
       {screen === 'journals' && <JournalsView {...props} entity={entity} todayIso={today.iso} />}
       {screen === 'opening' && <OpeningView {...props} entity={entity} todayIso={today.iso} />}
+      {screen === 'costing' && (
+        <CostingPanel
+          entries={entries}
+          entity={entity}
+          todayIso={today.iso}
+          mayPrepare={props.mayPrepare}
+          actorName={props.actorName}
+          onSave={props.onSave}
+          onShowToast={props.onShowToast}
+        />
+      )}
     </div>
   );
 }

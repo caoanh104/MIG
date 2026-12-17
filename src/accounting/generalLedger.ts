@@ -45,6 +45,8 @@ export interface JournalLine {
   /** Đối tượng công nợ (khách hàng / nhà cung cấp / nhân viên). Trống nếu chứng từ không ghi. */
   partner: string;
   contractCode: string;
+  /** Tham chiếu chứng từ gốc của dòng (ví dụ id phiếu xuất kho). */
+  ref: string;
   source: JournalSource;
   /** Mục đích chứng từ tổng hợp: CLOSING_911, COSTING_154, INVOICE, MANUAL… */
   purpose: string;
@@ -91,6 +93,8 @@ export interface StoredJournalLine {
   partner?: string;
   contractCode?: string;
   note?: string;
+  /** Tham chiếu chứng từ gốc (id phiếu xuất kho, số hóa đơn…), để không ghi sổ hai lần. */
+  ref?: string;
 }
 
 export interface StoredJournalDoc extends LedgerEntry {
@@ -144,7 +148,8 @@ export function parseJournalLines(raw: unknown): StoredJournalLine[] {
       amount: money(row.amount),
       partner: text(row.partner),
       contractCode: text(row.contractCode, 64),
-      note: text(row.note, 500)
+      note: text(row.note, 500),
+      ref: text(row.ref, 120)
     });
   }
   return out;
@@ -273,6 +278,7 @@ export function buildGeneralLedger(entries: readonly StoredJournalDoc[], entity:
           amount: money(line.amount),
           partner: line.partner || '',
           contractCode: line.contractCode || '',
+          ref: line.ref || '',
           source: 'GENERAL',
           purpose: text(entry.purpose, 40) || 'MANUAL'
         });
@@ -311,6 +317,7 @@ export function buildGeneralLedger(entries: readonly StoredJournalDoc[], entity:
       amount,
       partner: entryPartner(entry),
       contractCode: entryContract(entry as LedgerEntry & { contractCode?: string }),
+      ref: '',
       source: 'VOUCHER',
       purpose: ''
     });
