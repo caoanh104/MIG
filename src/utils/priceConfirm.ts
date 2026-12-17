@@ -5,7 +5,7 @@
  *
  * File này chỉ để hiện hoặc ẩn nút. Quyết định thật nằm ở firestore.rules
  * (priceConfirmUpdateOk, nhánh TCKT trả phiếu trên erp_approvals, priceDecisionOk).
- * TCKT được trả tờ trình về Kinh doanh khi phiếu còn chờ. MVN/MSG không dùng nút trả này.
+ * TCKT được trả tờ trình về Kinh doanh khi phiếu còn chờ (cả MIG, MVN, MSG).
  */
 import type { ERPApprovalRequest, PriceFinanceConfirm } from '../types/erp';
 import { isAccountActive } from './dutyRoles';
@@ -47,15 +47,15 @@ export function buildPriceConfirm(by: string, byUid: string, note: string, now: 
   return { by: by.slice(0, 120) || 'Kế toán', byUid, at: now.toISOString(), note: note.trim().slice(0, 2000) };
 }
 
-/** Tờ trình giá MIG còn chờ: TCKT trả về Kinh doanh, trước hoặc sau khi đã xác nhận, trước khi duyệt. */
+/** Tờ trình giá còn chờ: TCKT đúng pháp nhân trả về Kinh doanh, trước hoặc sau khi đã xác nhận, trước khi duyệt. */
 export function canRejectPrice(user: ConfirmUser, item: PriceItem, authUid?: string): boolean {
   if (!user || !isAccountActive(user as never)) return false;
   if (item.kind !== 'PRICE_SHEET' || item.status !== 'Chờ phê duyệt') return false;
-  if (item.entity === 'MVN' || item.entity === 'MSG') return false;
   if (user.departmentCode !== FINANCE_DEPT) return false;
   const mine = [user.id, authUid].filter(Boolean);
   if (mine.some((id) => item.requesterUid === id || item.createdByUid === id)) return false;
-  return user.entity === 'ALL' || user.entity === 'MIG';
+  const itemEntity = item.entity === 'MVN' || item.entity === 'MSG' ? item.entity : 'MIG';
+  return user.entity === 'ALL' || user.entity === itemEntity;
 }
 
 export function priceRejectIssue(reason: string): string {

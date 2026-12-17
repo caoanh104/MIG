@@ -610,3 +610,7 @@ export { writeOrderFlow, readOrderFlow } from './orderFlowCallables';
 // Mục 17 Tài sản văn phòng: tạo/sửa erp_asset_office qua máy chủ (rules chỉ còn quyền đọc/xoá).
 //   firebase deploy --only functions:mig:writeAssetOffice --project leafy-summer-428518-c1
 export { writeAssetOffice } from './assetOfficeCallables';
+// Lưu đồ bước II: tệp báo giá nhà cung cấp gắn với cơ hội (squote/{entity}/{leadId}/...).
+// Dùng tài khoản dịch vụ mig-chat như grantLibraryFile (không cần IAM mới):
+//   firebase deploy --only functions:mig:grantSupplierQuoteFile --project leafy-summer-428518-c1
+export { grantSupplierQuoteFile } from './supplierQuoteCallables';

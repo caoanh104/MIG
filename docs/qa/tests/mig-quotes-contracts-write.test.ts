@@ -14,7 +14,7 @@ const data = (collection: Collection, id: string, entity = 'MIG') => ({
   id, entity, code: 'SYNTHETIC-2026', status: 'DRAFT', customerName: 'Synthetic test only',
   subtotal: 1000, taxAmount: 100,
   ...(collection === 'erp_quotes'
-    ? { totalAmount: 1100 }
+    ? { totalAmount: 1100, opportunityId: 'qa-lead-ok' }
     : { totalValue: 1100, paidAmount: 0, remainingAmount: 1100 })
 });
 const profile = (id: string, email: string, role: string, extra = {}) => ({
@@ -70,6 +70,11 @@ async function main() {
     }
     await env.withSecurityRulesDisabled(async ctx => {
       const db = ctx.firestore();
+      // Lưu đồ bước III: báo giá mới phải gắn cơ hội đã được duyệt nhận làm đơn.
+      await setDoc(doc(db, 'erp_approvals', 'apr-feas-qa-lead-ok'), {
+        id: 'apr-feas-qa-lead-ok', title: 'Synthetic', kind: 'FEASIBILITY', status: 'Đã phê duyệt',
+        sourceType: 'erp_leads', sourceId: 'qa-lead-ok', entity: 'MIG'
+      });
       const users: Array<[string, string, string, Record<string, unknown>]> = [
         ['qcw-mismatch', 'different@mig.invalid', 'SUPREME_ADMIN', {}],
         ['qcw-customer', 'customer@mig.invalid', 'SUPREME_ADMIN', { accountKind: 'CUSTOMER' }],

@@ -6,8 +6,10 @@ import { useERP } from '../../context/ERPContext';
 import { ERPQuote, ERPContract, QuoteLineItem, ERPLead } from '../../types/erp';
 import { shouldAdvanceLeadStage } from '../../utils/pipeline';
 import { auth } from '../../lib/firebase';
-import { buildSalesApproval, priceSheetTotals, quotationGate, resolveSalesSettings } from '../../utils/salesProcess';
-import { feasibilityApprovalIdOf, gateApprovalFromRead, readFeasibilityApproval } from '../../utils/feasibilityTicket';
+import { buildSalesApproval, priceSheetTotals, resolveSalesSettings } from '../../utils/salesProcess';
+import { gateApprovalFromRead, readFeasibilityApproval } from '../../utils/feasibilityTicket';
+import { feasibilityIdForQuote, quoteCandidateLeads, quoteOpportunityGate } from '../../utils/quoteOpportunity';
+import { FEASIBILITY_LABELS } from '../../utils/salesProcess';
 import { OrderTypeBadge } from './SalesProcessPanel';
 import { QuoteIssueBar } from './QuoteIssueBar';
 import { customerReleaseBlock, quoteMayPublish, sellingTotals } from '../../utils/quoteIssue';
@@ -111,6 +113,8 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
   // Create Quote Modal
   const [isNewQuoteOpen, setIsNewQuoteOpen] = useState(false);
   const [qCustomerId, setQCustomerId] = useState(customers[0]?.id || '');
+  // Lưu đồ bước III: báo giá tay cũng phải gắn cơ hội đã được duyệt nhận làm đơn.
+  const [qLeadId, setQLeadId] = useState('');
   const [qSubject, setQSubject] = useState(
     'Cung cấp Thiết bị Giám sát Hành trình MIG-4G-C8i & Tích hợp Nền tảng MIG Smartcar'
   );
@@ -261,19 +265,18 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
       return;
     }
     const entity = recordEntityFor(currentUser, selectedEntity);
-    const linkedLead =
-      leads.find((item) => item.customerId === cust.id && item.stage !== 'LOST' && item.stage !== 'WON' && item.stage !== 'ON_HOLD');
+    const candidates = quoteCandidateLeads(leads, cust.id);
+    const linkedLead = candidates.find((item) => item.id === qLeadId) || candidates[0];
     const settings = resolveSalesSettings(salesSettings, entity);
     let productionCostVnd = 0;
-    if (linkedLead) {
-      const listed = approvals.find((item) => item.id === feasibilityApprovalIdOf(linkedLead));
-      const gateApproval =
-        linkedLead.feasibilityStatus === 'PENDING'
-          ? listed ?? gateApprovalFromRead(await readFeasibilityApproval(feasibilityApprovalIdOf(linkedLead)))
-          : undefined;
-      const gate = quotationGate(linkedLead, settings.amountThresholdVnd, gateApproval);
-      if (!gate.ok) {
-        onShowToast(`${gate.message} (${linkedLead.code})`, 'error');
+    {
+      const listed = linkedLead ? approvals.find((item) => item.id === feasibilityIdForQuote(linkedLead)) : undefined;
+      const gateApproval = linkedLead
+        ? listed ?? gateApprovalFromRead(await readFeasibilityApproval(feasibilityIdForQuote(linkedLead)))
+        : null;
+      const gate = quoteOpportunityGate(linkedLead, gateApproval);
+      if (!gate.ok || !linkedLead) {
+        onShowToast(gate.ok ? 'Chọn cơ hội cho báo giá.' : gate.message, 'error');
         return;
       }
       const costGate = productionCostGate(linkedLead, productionCosts);
@@ -328,19 +331,16 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
       warrantyTerms: 'Bảo hành chính hãng 24 tháng theo mã Serial điện tử. SLA <= 2 giờ.',
       status: 'PENDING_APPROVAL',
       entity,
-      orderType: linkedLead?.orderType,
+      opportunityId: linkedLead.id,
+      orderType: linkedLead.orderType,
       costLines,
       costTotal: sheet.costTotal,
       marginPercent: sheet.marginPercent,
       updatedAt: new Date().toISOString()
     };
 
-    const linked = await advanceLeadForQuote(cust.id);
-    if (linked) {
-      newQuote.opportunityId = linked.id;
-      newQuote.orderType = linked.orderType || newQuote.orderType;
-    }
     await upsertQuote(newQuote);
+    await advanceLeadForQuote(cust.id, linkedLead.id);
     await upsertApproval(
       buildSalesApproval({
         id: `apr-quote-${newQuote.id}`,
@@ -1260,7 +1260,10 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
                 <label className="block font-semibold text-slate-700 mb-1">Khách hàng (Bên A):</label>
                 <select
                   value={qCustomerId}
-                  onChange={(e) => setQCustomerId(e.target.value)}
+                  onChange={(e) => {
+                    setQCustomerId(e.target.value);
+                    setQLeadId('');
+                  }}
                   className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg font-semibold"
                 >
                   {customers.map((c) => (
@@ -1269,6 +1272,32 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
                     </option>
                   ))}
                 </select>
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Cơ hội bán hàng (đã duyệt nhận làm đơn):</label>
+                {(() => {
+                  const candidates = quoteCandidateLeads(leads, qCustomerId || customers[0]?.id || '');
+                  if (candidates.length === 0) {
+                    return (
+                      <p className="rounded-lg bg-amber-50 p-2 text-amber-900">
+                        Khách này chưa có cơ hội đang mở. Tạo cơ hội ở CRM, lập hồ sơ dự án và trình duyệt nhận làm đơn trước khi báo giá.
+                      </p>
+                    );
+                  }
+                  return (
+                    <select
+                      value={candidates.some((item) => item.id === qLeadId) ? qLeadId : candidates[0].id}
+                      onChange={(e) => setQLeadId(e.target.value)}
+                      className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg"
+                    >
+                      {candidates.map((lead) => (
+                        <option key={lead.id} value={lead.id}>
+                          {lead.code} — {lead.title} ({FEASIBILITY_LABELS[lead.feasibilityStatus || 'NONE'] || FEASIBILITY_LABELS.NONE})
+                        </option>
+                      ))}
+                    </select>
+                  );
+                })()}
               </div>
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">Tiêu đề Báo giá:</label>
