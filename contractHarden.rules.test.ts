@@ -66,6 +66,7 @@ async function main() {
       await setDoc(doc(root, 'erp_users', 'ch-tgd'), staff('ch-tgd', 'BAN_TONG_GIAM_DOC'));
       await setDoc(doc(root, 'erp_contracts', 'ap'), contract('ap'));
       await setDoc(doc(root, 'erp_contracts', 'pe'), contract('pe', { approvalStatus: 'PENDING' }));
+      await setDoc(doc(root, 'erp_contracts', 'pe2'), contract('pe2', { approvalStatus: 'PENDING' }));
       await setDoc(doc(root, 'erp_contracts', 'sg'), contract('sg', { status: 'ACTIVE' }));
       await setDoc(doc(root, 'erp_contracts', 'sgb'), contract('sgb', { status: 'active', approvalStatus: 'PENDING', partyBSignature: { signed: true } }));
       await setDoc(doc(root, 'erp_contracts', 'rc'), contract('rc', { approvalStatus: 'PENDING', partnerReceipts: { p1: receipt } }));
@@ -112,7 +113,8 @@ async function main() {
     await expectDeny('Ban TGĐ duyệt không kèm sửa ghi chú', updateDoc(ref(tgd, 'pe'), { approvalStatus: 'APPROVED', notes: 'duyet' }));
     await expectAllow('Ban TGĐ duyệt bằng ghi gộp chỉ trạng thái duyệt',
       setDoc(ref(tgd, 'pe'), { id: 'pe', approvalStatus: 'APPROVED', updatedAt: 'now' }, { merge: true }));
-    await expectAllow('chờ duyệt: Kinh doanh sửa nội dung thoải mái', updateDoc(ref(kd, 'pe'), { value: 300, totalValue: 300, subtotal: 300, remainingAmount: 300, contractModel: 'SAN_XUAT_ON_DINH' }));
+    await expectDeny('vừa được duyệt: Kinh doanh sửa nội dung mà giữ đã duyệt', updateDoc(ref(kd, 'pe'), { paymentTerms: '7 ngày' }));
+    await expectAllow('chờ duyệt: Kinh doanh sửa nội dung thoải mái', updateDoc(ref(kd, 'pe2'), { value: 300, totalValue: 300, subtotal: 300, remainingAmount: 300, contractModel: 'SAN_XUAT_ON_DINH' }));
     await expectAllow('dữ liệu cũ đã duyệt: thao tác vận hành không bị kẹt', updateDoc(ref(kd, 'old'), { status: 'completed', notes: 'xong' }));
     await expectAllow('dữ liệu cũ đã duyệt: ghi gộp y nguyên không bị kẹt', setDoc(ref(kd, 'old'), { approvalStatus: 'APPROVED', code: 'HD-OLD' }, { merge: true }));
 
