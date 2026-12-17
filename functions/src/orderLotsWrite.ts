@@ -10,6 +10,7 @@
  * `let` chỉ tính khi dùng; get()/exists() = trạng thái trước lô (các tài liệu được tra không thuộc erp_order_lots).
  */
 import { affectedKeys, deepEqual, mergeDoc, type Caller, type Reader } from './attendanceWrite';
+import { CONTRACT_COLLECTION, contractLotGate } from './orderLotsContractGate';
 
 export const LOT_COLLECTION = 'erp_order_lots';
 export const MAX_LOT_WRITES = 10;
@@ -355,7 +356,11 @@ export async function planOrderLotWrites(
   caller: Caller,
   writes: LotWrite[],
   read: Reader
-): Promise<{ ok: true; plan: LotWrite[] } | { ok: false; code: 'invalid-argument' | 'permission-denied' | 'aborted'; message: string }> {
+): Promise<{ ok: true; plan: LotWrite[] } | {
+  ok: false;
+  code: 'invalid-argument' | 'permission-denied' | 'aborted' | 'failed-precondition';
+  message: string;
+}> {
   if (!Array.isArray(writes) || writes.length === 0 || writes.length > MAX_LOT_WRITES) {
     return { ok: false, code: 'invalid-argument', message: `Cần từ 1 đến ${MAX_LOT_WRITES} lô mỗi lần lưu.` };
   }
@@ -383,6 +388,8 @@ export async function planOrderLotWrites(
     if (idShapeOk(n.planId)) need.add(`erp_order_acceptance/${n.planId}`);
     if (idShapeOk(n.ncrId)) need.add(`erp_ncr/${n.ncrId}`);
     if (e && idShapeOk(e.linkedShipmentId)) need.add(`erp_order_shipments/${e.linkedShipmentId}`);
+    // Lô mới: tra hợp đồng để chặn theo loại hình (orderLotsContractGate.ts).
+    if (!e && idShapeOk(n.contractId)) need.add(`${CONTRACT_COLLECTION}/${n.contractId}`);
   });
   await Promise.all([...need].map(load));
 
@@ -410,6 +417,10 @@ export async function planOrderLotWrites(
     const after = afters[i];
     const allowed = before ? lotUpdateOk(ctx, w.id, after, before) : lotCreateOk(ctx, w.id, after);
     if (!allowed) return { ok: false, code: 'permission-denied', message: 'Không có quyền thực hiện thao tác này.' };
+    if (!before) {
+      const gate = contractLotGate(idShapeOk(after.contractId) ? cache.get(`${CONTRACT_COLLECTION}/${after.contractId}`) : null);
+      if (!gate.ok) return { ok: false, code: 'failed-precondition', message: gate.message };
+    }
   }
   return { ok: true, plan: writes };
 }

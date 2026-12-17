@@ -1139,6 +1139,12 @@ export interface ContractResearchMilestone {
   createdByUid: string;
   acceptedAt?: string;
   acceptedByUid?: string;
+  /** Nhận xét tiến độ / kết quả của mốc (Ban Công nghệ, Kinh doanh). */
+  reviewNote?: string;
+  /** Bằng chứng: đường link tài liệu, ảnh, biên bản (Drive, tài liệu kỹ thuật...). */
+  evidenceLinks?: string[];
+  reviewedAt?: string;
+  reviewedByUid?: string;
 }
 
 export type FeasibilityStatus = 'NONE' | 'PENDING' | 'APPROVED' | 'REJECTED';
