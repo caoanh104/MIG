@@ -284,8 +284,16 @@ function postingAccountState(
   return found.active === false ? 'inactive' : 'ok';
 }
 
+/** Chứng từ kế toán tổng hợp và số dư đầu kỳ (sổ cái), không phải phiếu chi. Xem generalLedger.ts. */
+export function isLedgerOnlyEntry(entry: { id?: string; kind?: string }): boolean {
+  if (entry.kind === 'GENERAL_JOURNAL' || entry.kind === 'OPENING_BALANCE') return true;
+  const id = entry.id || '';
+  return id.startsWith('gj-') || id.startsWith('opening-balance-');
+}
+
 export function isOperatingExpense(entry: { id?: string; kind?: string; voucherKind?: string }): boolean {
   if (isStoredCatalogue(entry)) return false;
+  if (isLedgerOnlyEntry(entry)) return false;
   if (entry.voucherKind === 'PHIEU_THU') return false;
   const id = entry.id || '';
   if (id.startsWith('ptj-')) return false;
