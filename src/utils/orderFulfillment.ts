@@ -3,6 +3,7 @@ import { financeDutyOf, isAccountActive, isDeptHeadOf, isExecutiveUser } from '.
 import { isConfirmedReceipt, type ReceiptStatus } from './financeReceipt';
 import { isLegacyProduct } from './salesProcess';
 import { effectiveShipmentKind, isShipmentKind, type ShipmentKind } from './shipmentKind';
+import { incotermBookingRequired, needsIncotermBooking } from './shipmentTradeTerms';
 
 export const ORDER_ATTACHMENT_LIMIT = 12;
 export const ORDER_MAX_ATTACHMENT_BYTES = 30 * 1024 * 1024;
@@ -109,6 +110,8 @@ export interface OrderShipment {
   customsStatus: CustomsStatus;
   /** Tự chọn: lô cũ không có. Xem shipmentKind.ts. */
   shipmentKind?: ShipmentKind;
+  /** Tự chọn: lô trong nước có cần Incoterm và booking/BL/AWB không. Xem shipmentTradeTerms.ts. */
+  needsIncotermBooking?: boolean;
   status: ShipmentStatus;
   shipDate: string;
   deliveredDate: string;
@@ -630,7 +633,7 @@ export function initialShipment(input: {
 
 export function saveShipment(
   current: OrderShipment,
-  patch: Partial<Pick<OrderShipment, 'shipmentKind' | 'packingList' | 'invoiceNumber' | 'incoterm' | 'bookingNo' | 'customsDeclarationNo' | 'customsStatus' | 'status' | 'shipDate' | 'deliveredDate' | 'attachments'>> & {
+  patch: Partial<Pick<OrderShipment, 'shipmentKind' | 'needsIncotermBooking' | 'packingList' | 'invoiceNumber' | 'incoterm' | 'bookingNo' | 'customsDeclarationNo' | 'customsStatus' | 'status' | 'shipDate' | 'deliveredDate' | 'attachments'>> & {
     status: ShipmentStatus;
   },
   uid: string,
@@ -680,8 +683,13 @@ export function saveShipment(
   if (chosenKind !== undefined && !isShipmentKind(chosenKind)) return fail('Loại lô giao không hợp lệ.');
   if (current.status === 'DELIVERED' || current.status === 'CANCELLED') {
     if (current.shipmentKind === undefined) delete next.shipmentKind;
+    if (current.needsIncotermBooking === undefined) delete next.needsIncotermBooking;
   } else {
     next.shipmentKind = chosenKind ?? effectiveShipmentKind(current);
+    // Ô tích "cần Incoterm / vận đơn" cũng ghi rõ (rules coi lô thiếu trường là đã tích).
+    const chosenTerms = patch.needsIncotermBooking ?? current.needsIncotermBooking;
+    if (chosenTerms !== undefined && typeof chosenTerms !== 'boolean') return fail('Ô "cần Incoterm / vận đơn" không hợp lệ.');
+    next.needsIncotermBooking = chosenTerms ?? needsIncotermBooking(current);
   }
   const kind = effectiveShipmentKind(next);
   if (next.packingList.length > 2000 || next.invoiceNumber.length > 64 || next.bookingNo.length > 64) {
@@ -696,8 +704,15 @@ export function saveShipment(
   if (next.deliveredDate && !DAY_RE.test(next.deliveredDate)) return fail('Ngày giao hàng dùng dạng YYYY-MM-DD.');
   const moving = next.status !== 'DRAFT' && next.status !== 'CANCELLED';
   if (moving) {
-    if (!next.packingList || !next.invoiceNumber || !next.bookingNo || !next.incoterm) {
-      return fail('Cần packing list, số hóa đơn, Incoterm và số booking/BL/AWB trước khi rời nháp.');
+    if (!next.packingList || !next.invoiceNumber) {
+      return fail('Cần packing list và số hóa đơn trước khi rời nháp.');
+    }
+    if (incotermBookingRequired(next) && (!next.bookingNo || !next.incoterm)) {
+      return fail(
+        kind === 'EXPORT'
+          ? 'Lô xuất khẩu cần Incoterm và số booking/BL/AWB trước khi rời nháp.'
+          : 'Lô này đã tích "cần Incoterm / vận đơn" nên phải có Incoterm và số booking/BL/AWB trước khi rời nháp. Bỏ tích nếu lô trong nước không cần.'
+      );
     }
   }
   if (kind === 'EXPORT' && (next.status === 'DECLARED' || next.status === 'SHIPPED' || next.status === 'DELIVERED')) {
