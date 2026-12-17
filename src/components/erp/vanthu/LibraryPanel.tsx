@@ -24,6 +24,8 @@ import {
   type LibraryViewLevel,
 } from '../../../utils/library';
 import { rootFolderIssue, underRoot } from '../../../utils/capabilityLibrary';
+import { folderInputIssue } from '../../../utils/libraryFolders';
+import { FolderLookalikeHint, folderHasFiles, MoveToFolderButton, RenameFolderButton } from './FolderTools';
 
 interface Props {
   onShowToast: (message: string, type?: 'success' | 'info' | 'error') => void;
@@ -125,7 +127,7 @@ const LibraryPanel: React.FC<Props> = ({ onShowToast, root = '', rootFolders, ti
             .map((u) => ({ uid: u.id, name: u.fullName || u.email || u.id }))}
           onCancel={() => setCreating(false)}
           onSubmit={async (form, picked) => {
-            const issue = newLibraryIssue(form, picked) || rootFolderIssue(form.folder, root);
+            const issue = newLibraryIssue(form, picked) || folderInputIssue(form.folder) || rootFolderIssue(form.folder, root);
             if (issue) { onShowToast(issue, 'error'); return; }
             if (!picked) return;
             setBusy(true);
@@ -160,6 +162,10 @@ const LibraryPanel: React.FC<Props> = ({ onShowToast, root = '', rootFolders, ti
               </button>
             );
           })}
+          {folder && canUploadAnything(currentUser) && folderHasFiles(files, folder) && (
+            <RenameFolderButton folder={folder} files={files} folders={tree.map((t) => t.path)} root={root} actor={actor}
+              canWrite={(f) => canWriteLibrary(currentUser, f.entity, f.ownerDept)} onShowToast={onShowToast} onAudit={audit} onRenamed={setFolder} />
+          )}
           <label className="mt-2 flex items-center gap-1.5 px-2 pt-2 text-slate-500">
             <input type="checkbox" checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} /> Xem tài liệu đã lưu trữ
           </label>
@@ -186,7 +192,8 @@ const LibraryPanel: React.FC<Props> = ({ onShowToast, root = '', rootFolders, ti
                     {cur && <div className="text-slate-400">Bản {cur.rev} · {cur.name} · {formatBytes(cur.size)} · {cur.by} · {when(cur.at)}</div>}
                     {f.note && <div className="mt-1 text-slate-600">{f.note}</div>}
                   </div>
-                  <div className="flex shrink-0 gap-1.5">
+                  <div className="flex shrink-0 flex-wrap gap-1.5">
+                    {writable && <MoveToFolderButton file={f} folders={tree.map((t) => t.path)} root={root} actor={actor} onShowToast={onShowToast} onAudit={audit} />}
                     {cur && <button type="button" onClick={() => open(f, cur.path)} className="rounded-lg bg-slate-900 px-3 py-1.5 font-bold text-white">Mở / tải về</button>}
                     <button type="button" onClick={() => setOpenId(openId === f.id ? null : f.id)} className="flex items-center gap-1 rounded-lg border border-slate-300 px-2 py-1.5">
                       <History className="h-3.5 w-3.5" /> Bản cũ ({Math.max(0, f.versions.length - 1)})
@@ -290,6 +297,7 @@ function CreateForm({ busy, folders, defaultFolder, defaultEntity, allowEntity, 
       <label>Thư mục (phân cấp bằng dấu /)
         <input aria-label="Thư mục" list="lib-folders" value={f.folder} onChange={(e) => setF({ ...f, folder: e.target.value })} className={input} />
         <datalist id="lib-folders">{folders.map((p) => <option key={p} value={p} />)}</datalist>
+        <FolderLookalikeHint value={f.folder} folders={folders} onUse={(path) => setF({ ...f, folder: path })} />
       </label>
       {allowEntity && (
         <label>Pháp nhân<select aria-label="Pháp nhân" value={f.entity} onChange={(e) => setF({ ...f, entity: e.target.value as LibraryEntity })} className={input}>
