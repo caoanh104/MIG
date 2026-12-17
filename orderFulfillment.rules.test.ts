@@ -157,6 +157,19 @@ async function main() {
       opportunityId: 'lead-opp',
       code: 'HD-OPP'
     });
+    // Lưu đồ VI: lập lô cần BOM đã chốt (functions/src/orderLotsBomGate.ts). Hợp đồng ct-pend-1 cố ý để BOM nháp.
+    for (const [contractId, entity, status] of [
+      ['ct-new-1', 'MIG', 'LOCKED'],
+      ['ct-old-1', 'MIG', 'LOCKED'],
+      ['ct-opp-1', 'MIG', 'LOCKED'],
+      ['ct-other-1', 'MIG', 'LOCKED'],
+      ['ct-mvn-1', 'MVN', 'LOCKED'],
+      ['ct-pend-1', 'MIG', 'DRAFT']
+    ]) {
+      await setDoc(doc(db, 'erp_order_flow', `bom-${contractId}`), {
+        id: `bom-${contractId}`, kind: 'BOM', entity, contractId, status, version: 1, lines: [], orderQuantity: 1, total: 0
+      });
+    }
     await setDoc(doc(db, 'erp_quotes', 'qt-opp-1'), {
       id: 'qt-opp-1',
       entity: 'MIG',
@@ -560,6 +573,10 @@ async function main() {
   await expectDeny('trình duyệt không tạo lô trực tiếp', setDoc(doc(qa, 'erp_order_lots', 'lot-direct'), { ...lot, id: 'lot-direct', ncrId: '' }));
   await expectDeny('trình duyệt không sửa lô trực tiếp', setDoc(doc(qa, 'erp_order_lots', 'lot-new-1'), { ...lot, note: 'sửa thẳng' }));
   await expectDeny('kinh doanh không xoá lô', deleteDoc(doc(sales, 'erp_order_lots', 'lot-new-1')));
+  // erp_order_flow (BOM, phiếu bàn giao) không có khối rules: chỉ hàm máy chủ đọc/ghi.
+  await expectDeny('trình duyệt không đọc BOM trực tiếp', getDoc(doc(qa, 'erp_order_flow', 'bom-ct-new-1')));
+  await expectDeny('trình duyệt không ghi BOM trực tiếp', setDoc(doc(qa, 'erp_order_flow', 'bom-ct-new-1'), { status: 'DRAFT' }));
+  await expectDeny('trình duyệt không chốt BOM thay Ban CN', setDoc(doc(board, 'erp_order_flow', 'bom-ct-x'), { status: 'LOCKED' }));
   await expectCode('updatedAt cũ thì báo có người vừa sửa', lotWrite(lotBy.qa, [
     { id: 'lot-new-1', data: { ...lot, note: 'sửa' } as Record<string, unknown>, merge: false, ifMatch: '2025-01-01T00:00:00.000Z' }
   ]), 'aborted');

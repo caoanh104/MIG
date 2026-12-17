@@ -1309,6 +1309,16 @@ export interface PlanMilestone {
   owner: string;
   startDate: string;
   dueDate: string;
+  /** Kế hoạch sản xuất (MVN): số lượng cần làm trong mốc. Xem utils/productionPlan.ts. */
+  plannedQty?: number;
+  /** Công suất chuyền (sản phẩm / ngày làm việc). */
+  capacityPerDay?: number;
+  /** Số người cần cho mốc. */
+  headcount?: number;
+  /** Thiết bị, chuyền dùng cho mốc. */
+  equipment?: string;
+  /** Mẫu kế hoạch đơn R&D: giai đoạn của mốc (THIET_KE, MAU, THU_NGHIEM, HOAN_THIEN, CHUYEN_GIAO). */
+  phase?: string;
 }
 
 export interface SalesApprovalSettings {
@@ -1327,6 +1337,8 @@ export interface ExecutionPlan {
   entity: 'MIG' | 'MVN' | 'MSG';
   title: string;
   planKind: 'THUC_HIEN' | 'SAN_XUAT';
+  /** Kế hoạch sản xuất: số người có thể bố trí cùng lúc (để cảnh báo quá tải nhân lực). */
+  availableHeadcount?: number;
   opportunityId?: string;
   contractId?: string;
   contractCode?: string;

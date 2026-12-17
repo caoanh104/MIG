@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { effectiveShipmentKind, SHIPMENT_KINDS, SHIPMENT_KIND_LABELS, type ShipmentKind } from '../../utils/shipmentKind';
 import { NEEDS_INCOTERM_BOOKING_LABEL, needsIncotermBooking } from '../../utils/shipmentTradeTerms';
 import { auth, saveErpDocument, subscribeErpCollection } from '../../lib/firebase';
@@ -11,6 +11,12 @@ import type { ERPContract } from '../../types/erp';
 import { orderTypeLabel } from '../../utils/salesProcess';
 import { contractMassProductionGate } from '../../utils/contractModel';
 import { approveLotQuality, approveSampleQuality, canApproveBoardQuality } from '../../utils/boardQuality';
+import { useOrderFlow } from '../../lib/orderFlowApi';
+import { bomLockedGate } from '../../../functions/src/orderFlow';
+import { defectWaste, internallyAcceptedLotIds, SHIP_NEEDS_INTERNAL_ACCEPTANCE } from '../../utils/orderWaste';
+
+// Lưu đồ VI–VII: chốt BOM, bàn giao nội bộ, hao phí, chuyển giao R&D (tải khi mở).
+const OrderFlowDialog = lazy(() => import('./OrderFlowDialog'));
 import { productionStartGate } from '../../utils/contractGates';
 import { DepositStartWarning, useDepositStatus } from './ContractStartPanel';
 import {
@@ -77,6 +83,7 @@ export function OrderFulfillmentPanel({
 }) {
   const { executionPlans } = useERP();
   const [open, setOpen] = useState(false);
+  const [flowOpen, setFlowOpen] = useState(false);
   const plan = executionPlans.find((item) => item.contractId === contract.id && item.status === 'APPROVED')
     || executionPlans.find((item) => item.contractId === contract.id);
   const approved = plan?.status === 'APPROVED';
@@ -91,6 +98,19 @@ export function OrderFulfillmentPanel({
       >
         Nghiệm thu, xuất hàng, lãi lỗ
       </button>
+      <button
+        type="button"
+        disabled={!approved}
+        onClick={() => setFlowOpen(true)}
+        className="w-full rounded-lg border border-indigo-300/40 px-2 py-1.5 text-[11px] font-bold text-indigo-100 disabled:cursor-not-allowed disabled:opacity-40"
+      >
+        BOM, bàn giao nội bộ, hao phí
+      </button>
+      {flowOpen && approved && plan && (
+        <Suspense fallback={null}>
+          <OrderFlowDialog contract={contract} plan={plan} onClose={() => setFlowOpen(false)} onToast={onToast} />
+        </Suspense>
+      )}
       {!approved && (
         <p className="text-[10px] text-slate-400">Mở sau khi kế hoạch sản xuất hoặc thực hiện đã được duyệt.</p>
       )}
@@ -130,6 +150,7 @@ function OrderFulfillmentDialog({
   const entity = contract.entity;
   const user = currentUser;
   const readPnl = canReadOrderPnl(user, entity);
+  const flow = useOrderFlow(contract.id);
 
   useEffect(() => {
     const equals = [
@@ -207,8 +228,27 @@ function OrderFulfillmentDialog({
           onRun={run}
           onToast={onToast}
         />
-        <LotSection contract={contract} acceptance={acceptance} lots={lots} shipments={shipments} ncrs={ncrs} busy={busy} onRun={run} />
-        <ShipmentSection acceptance={acceptance} lots={lots} shipments={shipments} busy={busy} onRun={run} onToast={onToast} />
+        <LotSection
+          contract={contract}
+          acceptance={acceptance}
+          lots={lots}
+          shipments={shipments}
+          ncrs={ncrs}
+          busy={busy}
+          onRun={run}
+          bomGate={flow.loaded && !flow.error ? bomLockedGate(flow.bom as Record<string, unknown> | null, contract.code) : { ok: true }}
+        />
+        {lots.length > 0 && <WasteLine lots={lots} bom={flow.bom} />}
+        <ShipmentSection
+          acceptance={acceptance}
+          lots={lots}
+          shipments={shipments}
+          busy={busy}
+          onRun={run}
+          onToast={onToast}
+          handedLotIds={flow.loaded && !flow.error ? internallyAcceptedLotIds(flow.handovers) : null}
+          flowWarning={flow.error}
+        />
         <PnlSection
           contract={contract}
           planId={planId}
@@ -394,7 +434,8 @@ function LotSection({
   shipments,
   ncrs,
   busy,
-  onRun
+  onRun,
+  bomGate
 }: {
   contract: ERPContract;
   acceptance: OrderAcceptance | null;
@@ -403,6 +444,8 @@ function LotSection({
   ncrs: Array<{ id: string; code?: string; title?: string; planId?: string; contractId?: string }>;
   busy: boolean;
   onRun: (work: () => Promise<void>, ok: string) => Promise<void>;
+  /** Lưu đồ VI: BOM phải chốt trước khi lập lô (máy chủ cũng chặn ở writeOrderLots). */
+  bomGate: { ok: true } | { ok: false; message: string };
 }) {
   const { currentUser } = useERP();
   const [lotCode, setLotCode] = useState('');
@@ -413,7 +456,7 @@ function LotSection({
   if (!acceptance) return null;
   const sampleGate = massProductionGate(acceptance);
   const modelGate = contractMassProductionGate(contract);
-  const gate = sampleGate.ok ? modelGate : sampleGate;
+  const gate = !sampleGate.ok ? sampleGate : !modelGate.ok ? modelGate : bomGate;
   const canWrite = canRecordLot(currentUser, acceptance.entity);
   const linkedNcrs = ncrs.filter((item) => item.planId === acceptance.planId || item.contractId === acceptance.contractId);
 
@@ -521,13 +564,26 @@ function LotSection({
   );
 }
 
+/** Lưu đồ VII: hao phí hàng lỗi của đơn (số lỗi / tổng, giá trị theo giá vốn BOM đã chốt). */
+function WasteLine({ lots, bom }: { lots: OrderLot[]; bom: Parameters<typeof defectWaste>[1] }) {
+  const waste = defectWaste(lots, bom);
+  return (
+    <p className="rounded-lg bg-slate-50 px-3 py-2">
+      Hao phí hàng lỗi: {waste.rejected.toLocaleString('vi-VN')} / {waste.total.toLocaleString('vi-VN')} sp ({waste.ratePercent}%)
+      {waste.value !== null ? ` · giá trị ${money(waste.value)}` : ` · ${waste.costNote}`}
+    </p>
+  );
+}
+
 function ShipmentSection({
   acceptance,
   lots,
   shipments,
   busy,
   onRun,
-  onToast
+  onToast,
+  handedLotIds,
+  flowWarning
 }: {
   acceptance: OrderAcceptance | null;
   lots: OrderLot[];
@@ -535,6 +591,9 @@ function ShipmentSection({
   busy: boolean;
   onRun: (work: () => Promise<void>, ok: string) => Promise<void>;
   onToast: (message: string, type?: 'success' | 'info' | 'error') => void;
+  /** Lô đã nghiệm thu nội bộ KD + Ban CN; null khi chưa tải được (không chặn, chỉ cảnh báo). */
+  handedLotIds: Set<string> | null;
+  flowWarning: string;
 }) {
   const { currentUser } = useERP();
   const [lotId, setLotId] = useState('');
@@ -542,7 +601,9 @@ function ShipmentSection({
   if (!acceptance) return null;
   const canWrite = canEditShipment(currentUser, acceptance.entity);
   // Lưu đồ V10.03 bước VII: chỉ lô đã được Ban TGĐ duyệt chất lượng mới tạo lô hàng.
-  const acceptedLots = lots.filter((lot) => lot.quantityAccepted > 0 && Boolean(lot.boardQuality));
+  const qualityLots = lots.filter((lot) => lot.quantityAccepted > 0 && Boolean(lot.boardQuality));
+  // Lưu đồ VIII.1: chỉ giao khách lô đã được Kinh doanh và Ban Công nghệ nghiệm thu nội bộ.
+  const acceptedLots = handedLotIds ? qualityLots.filter((lot) => handedLotIds.has(lot.id)) : qualityLots;
 
   const create = () => {
     const lot = acceptedLots.find((item) => item.id === lotId);
@@ -580,6 +641,10 @@ function ShipmentSection({
           onToast={onToast}
         />
       ))}
+      {canWrite && qualityLots.length > acceptedLots.length && <p className="text-amber-800">{SHIP_NEEDS_INTERNAL_ACCEPTANCE}</p>}
+      {canWrite && !handedLotIds && flowWarning && (
+        <p className="text-amber-800">Chưa kiểm tra được phiếu bàn giao nội bộ: {flowWarning}</p>
+      )}
       {canWrite && (
         <div className="flex flex-wrap items-center gap-2">
           <select value={lotId} onChange={(event) => setLotId(event.target.value)} className="rounded-lg border border-slate-300 p-2">
