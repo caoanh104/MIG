@@ -8,7 +8,17 @@ import { callableErrorMessage } from '../chat/callableError';
 export interface PortalProgress {
   contractId: string;
   contractCode: string;
-  sample: { required: boolean; status: string } | null;
+  sample: {
+    id: string;
+    required: boolean;
+    status: string;
+    /** QA đạt, Ban TGĐ đã duyệt chất lượng, chưa có ý khách. */
+    awaitingCustomer?: boolean;
+    decision?: string;
+    note?: string;
+    confirmedAt?: string;
+    confirmedByCustomer?: boolean;
+  } | null;
   plans: Array<{ code: string; title: string; planKind: string; milestones: Array<{ title: string; startDate: string; dueDate: string }> }>;
   lots: Array<{ lotCode: string; quantityAccepted: number; qualityApproved: boolean; shipped: boolean }>;
   shipments: Array<{

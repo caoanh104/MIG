@@ -181,7 +181,10 @@ export function nextDesignPhase(phase: ContractDesignPhase): ContractDesignPhase
   return null;
 }
 
-/** Cổng theo loại hình, áp dụng thêm vào cổng nghiệm thu hàng mẫu sẵn có. Chỉ kiểm ở giao diện. */
+/**
+ * Cổng theo loại hình, áp dụng thêm vào cổng nghiệm thu hàng mẫu sẵn có.
+ * Máy chủ chặn lại khi lập lô mới: functions/src/orderLotsContractGate.ts (writeOrderLots), gồm cả hàng đối tác cấp.
+ */
 export function contractMassProductionGate(
   contract: Pick<ERPContract, 'contractModel' | 'designPhase' | 'collaboration'>
 ): Gate<true> {
