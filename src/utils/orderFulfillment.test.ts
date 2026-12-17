@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { effectiveShipmentKind } from './shipmentKind';
+import { incotermBookingRequired, needsIncotermBooking } from './shipmentTradeTerms';
 import {
   actualRevenueFromPayments,
   addAcceptanceAttachment,
@@ -283,6 +284,31 @@ assert.equal(
   }, uid, NOW).ok,
   true
 );
+// Lô trong nước: mặc định không bắt buộc Incoterm/booking; tích ô thì bắt buộc. Lô xuất khẩu luôn bắt buộc.
+const docsOnly = { packingList: 'Thùng 1-2', invoiceNumber: 'INV-10' };
+const domNoTerms = saveShipment(shipment.value, { status: 'BOOKED', shipmentKind: 'DOMESTIC', ...docsOnly }, uid, NOW);
+assert.equal(domNoTerms.ok, true);
+if (!domNoTerms.ok) throw new Error('domNoTerms');
+assert.equal(domNoTerms.value.needsIncotermBooking, false);
+assert.equal(saveShipment(domNoTerms.value, { status: 'SHIPPED', shipDate: '2026-11-06' }, uid, NOW).ok, true);
+const domTicked = saveShipment(shipment.value, { status: 'BOOKED', shipmentKind: 'DOMESTIC', needsIncotermBooking: true, ...docsOnly }, uid, NOW);
+assert.equal(domTicked.ok, false);
+if (!domTicked.ok) assert.match(domTicked.message, /Incoterm/);
+assert.equal(
+  saveShipment(shipment.value, { status: 'BOOKED', shipmentKind: 'DOMESTIC', needsIncotermBooking: true, ...docsOnly, incoterm: 'DAP', bookingNo: 'VD-1' }, uid, NOW).ok,
+  true
+);
+const expNoTerms = saveShipment(shipment.value, { status: 'BOOKED', shipmentKind: 'EXPORT', needsIncotermBooking: false, ...docsOnly }, uid, NOW);
+assert.equal(expNoTerms.ok, false);
+if (!expNoTerms.ok) assert.match(expNoTerms.message, /xuất khẩu/);
+assert.equal(saveShipment(shipment.value, { status: 'BOOKED', shipmentKind: 'DOMESTIC', incoterm: 'DAP', bookingNo: 'VD-1' }, uid, NOW).ok, false);
+// Lô cũ thiếu trường: nháp chưa điền thì bỏ tích; đã rời nháp, đã điền, hoặc xuất khẩu thì coi như đã tích.
+assert.equal(needsIncotermBooking({ status: 'DRAFT', shipmentKind: 'DOMESTIC', incoterm: '', bookingNo: '' }), false);
+assert.equal(needsIncotermBooking({ status: 'BOOKED', shipmentKind: 'DOMESTIC', incoterm: '', bookingNo: '' }), true);
+assert.equal(needsIncotermBooking({ status: 'DRAFT', shipmentKind: 'DOMESTIC', incoterm: 'FOB', bookingNo: '' }), true);
+assert.equal(needsIncotermBooking({ status: 'DRAFT', shipmentKind: 'EXPORT' }), true);
+assert.equal(incotermBookingRequired({ status: 'BOOKED', shipmentKind: 'EXPORT', needsIncotermBooking: false }), true);
+assert.equal(incotermBookingRequired({ status: 'BOOKED', shipmentKind: 'DOMESTIC', needsIncotermBooking: false }), false);
 const corrected = updateLot(lot.value, { quantityAccepted: 79, quantityRejected: 3, ncrId: '', note: 'Đếm lại' }, uid, NOW);
 assert.equal(corrected.ok, true);
 
