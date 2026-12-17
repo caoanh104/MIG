@@ -97,6 +97,9 @@ async function main() {
 
   await testEnv.withSecurityRulesDisabled(async (ctx) => {
     const db = ctx.firestore();
+    // Lưu đồ V10.03 bước IV → V: kế hoạch chỉ trình / duyệt khi Ban TGĐ đã duyệt hợp đồng.
+    await setDoc(doc(db, 'erp_contracts', 'ct-plan-ok'), { id: 'ct-plan-ok', code: 'HD-OK', entity: 'MIG', approvalStatus: 'APPROVED' });
+    await setDoc(doc(db, 'erp_contracts', 'ct-plan-wait'), { id: 'ct-plan-wait', code: 'HD-CHO', entity: 'MIG', approvalStatus: 'PENDING' });
     // Canonical ACL fixtures (admin-managed real documents; never rely on menu hiding).
     await setDoc(doc(db, 'erp_departments', 'dept-perm-kd'), {
       id:'dept-perm-kd',code:'PHONG_KINH_DOANH',name:'Kinh doanh',
@@ -2373,6 +2376,7 @@ async function main() {
   );
   const legacyPlan = {
     id: 'plan-old-dept',
+    contractId: 'ct-plan-ok',
     code: 'KH-CU',
     title: 'Ke hoach don cu',
     entity: 'MIG',
@@ -3163,6 +3167,7 @@ async function main() {
 
   const plan = {
     id: 'plan-mig-1',
+    contractId: 'ct-plan-ok',
     code: 'KH-001',
     title: 'Ke hoach thuc hien',
     entity: 'MIG',
@@ -3178,6 +3183,37 @@ async function main() {
     setDoc(doc(staff, 'erp_execution_plans', 'plan-self'), { ...plan, id: 'plan-self', status: 'APPROVED' })
   );
   await expectAllow('sales submits an execution plan', setDoc(doc(staff, 'erp_execution_plans', 'plan-mig-1'), plan));
+  await expectDeny(
+    'sales cannot submit a plan before the board approves the contract',
+    setDoc(doc(staff, 'erp_execution_plans', 'plan-ct-wait'), { ...plan, id: 'plan-ct-wait', contractId: 'ct-plan-wait' })
+  );
+  await expectDeny(
+    'sales cannot submit a plan without a contract',
+    setDoc(doc(staff, 'erp_execution_plans', 'plan-no-ct'), { ...plan, id: 'plan-no-ct', contractId: '' })
+  );
+  await expectAllow(
+    'sales may keep a draft plan while the contract waits for the board',
+    setDoc(doc(staff, 'erp_execution_plans', 'plan-ct-wait'), { ...plan, id: 'plan-ct-wait', contractId: 'ct-plan-wait', status: 'DRAFT' })
+  );
+  await expectDeny(
+    'sales cannot move the draft to pending while the contract waits',
+    updateDoc(doc(staff, 'erp_execution_plans', 'plan-ct-wait'), { status: 'PENDING' })
+  );
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), 'erp_execution_plans', 'plan-ct-old'), {
+      ...plan,
+      id: 'plan-ct-old',
+      contractId: 'ct-plan-wait',
+    });
+  });
+  await expectDeny(
+    'sales head cannot approve a pending plan whose contract is not board approved',
+    updateDoc(doc(salesHead, 'erp_execution_plans', 'plan-ct-old'), { status: 'APPROVED' })
+  );
+  await expectAllow(
+    'sales head may still return that plan',
+    updateDoc(doc(salesHead, 'erp_execution_plans', 'plan-ct-old'), { status: 'REJECTED', rejectReason: 'Cho duyet hop dong' })
+  );
   await expectDeny(
     'sales cannot mark the plan approved',
     updateDoc(doc(staff, 'erp_execution_plans', 'plan-mig-1'), { status: 'APPROVED' })

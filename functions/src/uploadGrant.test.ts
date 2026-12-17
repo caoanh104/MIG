@@ -222,6 +222,14 @@ orderDeny({ collectionName: 'erp_order_shipments', departmentCode: 'PHONG_QA_QC'
 orderDeny({ collectionName: 'erp_order_shipments', departmentCode: 'KHOI_SAN_XUAT_MES' }, 'permission-denied');
 orderDeny({ collectionName: 'erp_order_lots', departmentCode: 'PHONG_KINH_DOANH' }, 'permission-denied');
 orderDeny({ collectionName: 'erp_payments' }, 'invalid-argument');
+// Lưu đồ V10.03 bước IV: Kinh doanh lưu PO của khách / hợp đồng đã ký; Kế toán, Ban TGĐ mở được; phòng khác không tải.
+orderAllow({ collectionName: 'erp_contracts', departmentCode: 'PHONG_KINH_DOANH', role: 'STAFF' });
+orderAllow({ collectionName: 'erp_contracts', departmentCode: 'BAN_TONG_GIAM_DOC', role: 'STAFF', entity: 'MIG', recordEntity: 'MVN' });
+orderDeny({ collectionName: 'erp_contracts', departmentCode: 'PHONG_MUA_HANG_KHO' }, 'permission-denied');
+orderDeny({ collectionName: 'erp_contracts', departmentCode: 'PHONG_TAI_CHINH_KE_TOAN' }, 'permission-denied');
+orderDeny({ collectionName: 'erp_contracts', departmentCode: 'PHONG_KINH_DOANH', entity: 'MVN', recordEntity: 'MIG' }, 'permission-denied');
+orderAllow({ collectionName: 'erp_contracts', departmentCode: 'PHONG_TAI_CHINH_KE_TOAN', mode: 'read', files: [] });
+orderDeny({ collectionName: 'erp_contracts', departmentCode: 'KHOI_SAN_XUAT_MES', mode: 'read', files: [] }, 'permission-denied');
 orderDeny({ entity: 'MVN', recordEntity: 'MIG' }, 'permission-denied');
 orderDeny({ profileStatus: 'PENDING' }, 'permission-denied');
 orderDeny({ files: [{ leaf: 'bienban01', contentType: 'text/plain', size: 20 }] }, 'invalid-argument');

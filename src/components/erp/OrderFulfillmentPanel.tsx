@@ -11,6 +11,8 @@ import type { ERPContract } from '../../types/erp';
 import { orderTypeLabel } from '../../utils/salesProcess';
 import { contractMassProductionGate } from '../../utils/contractModel';
 import { approveLotQuality, approveSampleQuality, canApproveBoardQuality } from '../../utils/boardQuality';
+import { productionStartGate } from '../../utils/contractGates';
+import { DepositStartWarning, useDepositStatus } from './ContractStartPanel';
 import {
   SAMPLE_STATUS_LABELS,
   SHIPMENT_STATUS_LABELS,
@@ -243,9 +245,12 @@ function SampleSection({
   const [note, setNote] = useState('');
   const entity = contract.entity;
   const uid = () => uidOf(currentUser?.id);
+  // Lưu đồ V10.03 bước IV: hợp đồng yêu cầu cọc thì chưa nhận cọc chưa mở sản xuất (chặn mềm, Ban TGĐ cho phép được).
+  const startGate = productionStartGate(useDepositStatus(contract));
 
   const openGate = () =>
     onRun(async () => {
+      if (!startGate.ok) throw new Error(startGate.message);
       const next = initialAcceptance({
         planId,
         entity,
@@ -279,8 +284,9 @@ function SampleSection({
   return (
     <section className="space-y-2 rounded-xl border border-slate-200 p-3">
       <h5 className="font-bold text-slate-900">1. Nghiệm thu hàng mẫu</h5>
+      {!acceptance && <DepositStartWarning contract={contract} />}
       {!acceptance && (
-        <button type="button" disabled={busy} onClick={openGate} className="rounded-lg bg-teal-700 px-3 py-1.5 font-bold text-white">
+        <button type="button" disabled={busy || !startGate.ok} onClick={openGate} className="rounded-lg bg-teal-700 px-3 py-1.5 font-bold text-white disabled:cursor-not-allowed disabled:opacity-50">
           Mở nghiệm thu
         </button>
       )}
