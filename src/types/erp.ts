@@ -485,7 +485,46 @@ export interface ERPContract {
   signToken?: string;
   partyASignature?: DigitalSignatureInfo;
   partyBSignature?: DigitalSignatureInfo;
+  /** Lưu đồ V10.03 bước IV: yêu cầu đặt cọc do Kinh doanh ghi. Xem src/utils/contractGates.ts. */
+  depositRequirement?: ContractDepositRequirement | null;
+  /** Ban TGĐ cho phép bắt đầu sản xuất / mua NVL khi chưa nhận đủ cọc. */
+  depositWaiver?: ContractGateStamp | null;
+  /** PO của khách và bản hợp đồng đã ký (Storage mig-orders/<pháp nhân>/<id hợp đồng>/...). */
+  contractFiles?: ContractFile[];
   updatedAt: string;
+}
+
+export interface ContractDepositRequirement {
+  /** AMOUNT: số tiền cố định; PERCENT: % giá trị hợp đồng. */
+  mode: 'AMOUNT' | 'PERCENT';
+  value: number;
+  /** Số tiền cọc đã quy ra đồng tại lúc ghi. */
+  amountVnd: number;
+  /** Hạn nộp cọc YYYY-MM-DD. */
+  dueDate: string;
+  /** true: chưa nhận cọc thì chưa cho bắt đầu sản xuất / mua NVL (chặn mềm, Ban TGĐ cho phép được). */
+  blockStart: boolean;
+  note: string;
+  by: string;
+  byUid: string;
+  at: string;
+}
+
+export interface ContractGateStamp {
+  by: string;
+  byUid: string;
+  at: string;
+  note: string;
+}
+
+export interface ContractFile {
+  kind: 'PO' | 'SIGNED';
+  name: string;
+  storagePath: string;
+  contentType: string;
+  size: number;
+  at: string;
+  byUid: string;
 }
 
 // KD07 — QUẢN LÝ DỰ ÁN, THEO DÕI LỢI NHUẬN, PHÂN CÔNG VAI TRÒ & NHIỆM VỤ THEO HỢP ĐỒNG GẮN VỚI KPI
@@ -1205,7 +1244,39 @@ export interface ExecutionPlan {
   requesterUid?: string;
   createdByUid?: string;
   rejectReason?: string;
+  /** Lưu đồ V10.03 bước V: khách đã đồng ý tiến độ (Kinh doanh ghi trước khi trình). */
+  customerAgreement?: PlanCustomerAgreement | null;
+  /** Tổng dự toán chi phí lấy từ tờ trình giá đã duyệt của hợp đồng. */
+  costEstimate?: PlanCostEstimate | null;
+  /** Leadtime Kinh doanh thu thập từ Mua hàng, Công nghệ, nhà cung cấp (ngày). */
+  leadtimes?: PlanLeadtimes | null;
   updatedAt: string;
+}
+
+export interface PlanCustomerAgreement {
+  /** Ngày khách đồng ý, YYYY-MM-DD. */
+  agreedOn: string;
+  /** Cách khách xác nhận, ghi chú. */
+  note: string;
+  /** Bằng chứng: số email, biên bản, đường link tài liệu. */
+  evidence: string;
+  by: string;
+  byUid: string;
+  at: string;
+}
+
+export interface PlanCostEstimate {
+  costVnd: number;
+  sellingVnd: number;
+  /** Mã tờ trình giá làm nguồn. */
+  sheetId: string;
+}
+
+export interface PlanLeadtimes {
+  purchaseDays: number;
+  techDays: number;
+  supplierDays: number;
+  note: string;
 }
 
 export interface ERPApprovalRequest {
