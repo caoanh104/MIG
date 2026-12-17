@@ -96,6 +96,7 @@ const DocRegisterPage = lazy(() => import('../erp/docControl/DocRegisterPage').t
 import { RejectReasonDialog } from '../erp/RejectReasonDialog';
 import { canDecideApprovalItem, isSalesCoverItem, seesSalesCoverQueue } from '../../utils/dutyRoles';
 import { canConfirmPrice, needsPriceConfirm } from '../../utils/priceConfirm';
+import { canRecordHeadReview, headReviewBlocksApproval } from '../../utils/rdHeadReview';
 import { auth } from '../../lib/firebase';
 import { isSalesProcessKind } from '../../utils/salesProcess';
 import { ApprovalSalesBody, OverdueBadge, PlanStatusStrip, SalesThresholdBar } from '../erp/SalesProcessPanel';
@@ -215,7 +216,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       (ap) =>
         !approvalMineOnly ||
         (ap.status === 'Chờ phê duyệt' && canDecideApprovalItem(currentUser, ap, canConfirmAccountingCash)) ||
-        canConfirmPrice(currentUser, ap, auth.currentUser?.uid)
+        canConfirmPrice(currentUser, ap, auth.currentUser?.uid) ||
+        canRecordHeadReview(currentUser, ap)
     )
     .filter((ap) => !approvalMyBlockOnly || !myLedBlock || inMyBlock(ap));
   const showCoverQueue = seesSalesCoverQueue(currentUser);
@@ -2058,6 +2060,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                               onClick={async () => {
                                 if (needsPriceConfirm(ap)) {
                                   handleToast('Chờ TCKT xác nhận giá rồi mới duyệt giá bán.', 'error');
+                                  return;
+                                }
+                                if (headReviewBlocksApproval(ap)) {
+                                  handleToast('Đơn R&D: chờ Trưởng phòng KD đồng ý rồi mới duyệt.', 'error');
                                   return;
                                 }
                                 if (isSalesProcessKind(ap.kind)) {

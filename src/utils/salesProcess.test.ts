@@ -17,6 +17,18 @@ import {
   routeForAmount
 } from './salesProcess';
 import type { ERPApprovalRequest } from '../types/erp';
+import {
+  buildHeadReview,
+  canRecordHeadReview,
+  headReviewBlocksApproval,
+  headReviewIssue,
+  headReviewRequired,
+  headReviewReturned,
+  headReviewRoleOf,
+  headReviewStatusText,
+  isRdOrderType,
+  rdTechGateIssue
+} from './rdHeadReview';
 
 const threshold = DEFAULT_APPROVAL_THRESHOLD_VND;
 
@@ -183,5 +195,56 @@ assert.equal(filed.routeTo, 'BAN_TONG_GIAM_DOC');
 assert.equal(routeForAmount(1, 'SAN_PHAM_CU', 0), 'BAN_TONG_GIAM_DOC');
 assert.equal(routeForAmount(0, 'SAN_PHAM_MOI', 0), 'BAN_TONG_GIAM_DOC');
 assert.equal(quotationGate({ orderType: 'SAN_PHAM_CU', estimatedValue: 1_000_000 }, 0).ok, false);
+
+// Lưu đồ V10.03 giai đoạn II, đơn R&D: Ban Công nghệ đánh giá → Trưởng phòng KD đánh giá khả thi/rủi ro → Ban TGĐ.
+assert.equal(filed.headReview, null, 'phiếu nhận làm đơn mới chưa có đánh giá của Trưởng phòng KD');
+const priceFiled = buildSalesApproval({
+  id: 'apr-quote-x', title: 'Tờ trình giá', dept: 'KD', requester: 'A', entity: 'MIG', sourceType: 'erp_quotes',
+  sourceId: 'q-x', moduleCode: 'KD05', kind: 'PRICE_SHEET', amountVnd: 1, thresholdVnd: threshold, slaWorkingDays: 2
+});
+assert.equal('headReview' in priceFiled, false, 'tờ trình giá không mang trường đánh giá');
+const rdTicket = { ...filed, entity: 'MIG' as const, orderType: 'NGHIEN_CUU_PHAT_TRIEN' as const, status: 'Chờ phê duyệt' as const };
+const salesHeadMig = { id: 'h', role: 'DEPT_HEAD' as const, departmentCode: 'PHONG_KINH_DOANH', entity: 'MIG' as const, status: 'ACTIVE' as const };
+const salesHeadMvn = { ...salesHeadMig, entity: 'MVN' as const };
+const boardUser = { id: 'b', role: 'STAFF' as const, departmentCode: 'BAN_TONG_GIAM_DOC', entity: 'ALL' as const, status: 'ACTIVE' as const };
+const salesStaff = { id: 's', role: 'STAFF' as const, departmentCode: 'PHONG_KINH_DOANH', entity: 'MIG' as const, status: 'ACTIVE' as const };
+assert.equal(isRdOrderType('NGHIEN_CUU_PHAT_TRIEN'), true);
+assert.equal(isRdOrderType('DON_PHAT_TRIEN'), true);
+assert.equal(isRdOrderType('SAN_PHAM_MOI'), false);
+assert.equal(headReviewRequired(rdTicket), true);
+assert.equal(headReviewRequired({ ...rdTicket, orderType: 'SAN_PHAM_MOI' }), false, 'đơn không phải R&D giữ luồng cũ');
+assert.equal(headReviewRequired({ ...rdTicket, kind: 'PRICE_SHEET' }), false, 'tờ trình giá R&D không thêm bước');
+assert.equal(headReviewBlocksApproval(rdTicket), true);
+assert.equal(headReviewBlocksApproval({ ...rdTicket, orderType: 'SAN_PHAM_MOI' }), false);
+assert.equal(headReviewRoleOf(salesHeadMig, 'MIG'), 'TRUONG_PHONG_KD');
+assert.equal(headReviewRoleOf(salesHeadMvn, 'MIG'), null, 'trưởng phòng pháp nhân khác không ghi');
+assert.equal(headReviewRoleOf(boardUser, 'MIG'), 'BAN_TGD');
+assert.equal(headReviewRoleOf(salesStaff, 'MIG'), null);
+assert.equal(headReviewRoleOf({ ...salesHeadMig, status: 'LOCKED' as const }, 'MIG'), null);
+assert.equal(canRecordHeadReview(salesHeadMig, rdTicket), true);
+assert.equal(canRecordHeadReview(salesHeadMig, { ...rdTicket, requesterUid: 'h' }), true, 'người trình là Trưởng phòng KD vẫn ghi bước');
+assert.equal(canRecordHeadReview(salesStaff, rdTicket), false);
+assert.equal(canRecordHeadReview(salesHeadMig, { ...rdTicket, status: 'Từ chối' }), false);
+assert.match(headReviewIssue('  '), /nhận xét/);
+assert.equal(headReviewIssue('Rủi ro thấp'), '');
+const agreed = buildHeadReview({ by: 'TP KD', byUid: 'u1', agree: true, note: ' Khả thi ', role: 'TRUONG_PHONG_KD', now: friday });
+assert.deepEqual(agreed, { by: 'TP KD', byUid: 'u1', at: friday.toISOString(), agree: true, note: 'Khả thi', role: 'TRUONG_PHONG_KD' });
+assert.equal(canRecordHeadReview(salesHeadMig, { ...rdTicket, headReview: agreed }), false, 'không ghi đè đánh giá');
+assert.equal(headReviewBlocksApproval({ ...rdTicket, headReview: agreed }), false);
+const disagreed = { ...agreed, agree: false };
+assert.equal(headReviewBlocksApproval({ ...rdTicket, headReview: disagreed }), true);
+assert.equal(headReviewReturned({ ...rdTicket, headReview: disagreed }), true);
+assert.equal(feasibilityStatusLabel('PENDING', { ...rdTicket, headReview: disagreed }), 'Trưởng phòng KD không đồng ý — sửa rồi trình lại');
+assert.equal(canFileFeasibility('PENDING', { ...rdTicket, headReview: disagreed }), true, 'Kinh doanh trình lại sau khi Trưởng phòng KD không đồng ý');
+assert.equal(canFileFeasibility('PENDING', { ...rdTicket, headReview: agreed }), false);
+const refiled = resubmitSalesApproval({ ...rdTicket, headReview: disagreed }, { amountVnd: 2_000_000 }, { amountThresholdVnd: threshold, slaWorkingDays: 2 }, friday);
+assert.equal(refiled.headReview, null, 'trình lại thì Trưởng phòng KD đánh giá lại');
+assert.equal(refiled.status, 'Chờ phê duyệt');
+assert.match(headReviewStatusText(rdTicket), /Chờ Trưởng phòng KD/);
+assert.match(headReviewStatusText({ ...rdTicket, headReview: agreed }), /TP KD \(Trưởng phòng KD\) đồng ý: Khả thi/);
+assert.equal(headReviewStatusText({ ...rdTicket, orderType: 'SAN_PHAM_MOI' }), '');
+assert.match(rdTechGateIssue('NGHIEN_CUU_PHAT_TRIEN', undefined), /Ban Công nghệ chưa đánh giá/);
+assert.equal(rdTechGateIssue('NGHIEN_CUU_PHAT_TRIEN', { leadId: 'x' }), '');
+assert.equal(rdTechGateIssue('SAN_PHAM_MOI', undefined), '', 'đơn không phải R&D không cần đánh giá Ban Công nghệ khi trình');
 
 console.log('salesProcess.test.ts: all assertions passed');

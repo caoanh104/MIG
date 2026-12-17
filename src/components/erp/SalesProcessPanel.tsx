@@ -36,6 +36,8 @@ import { feasibilityApprovalIdOf, gateApprovalFromRead, readFeasibilityApproval,
 import { productionCostFor, productionCostGate } from '../../utils/productionCost';
 import { buildPriceConfirm, buildPriceRejection, canConfirmPrice, canRejectPrice, priceConfirmIssue, priceRejectIssue } from '../../utils/priceConfirm';
 import { applyPriceRevision, priceRevisionMessage, quoteIssueLabel, quoteIssueStep, sellingTotals } from '../../utils/quoteIssue';
+import { headReviewBlocksApproval, headReviewReturned, isRdOrderType, rdTechGateIssue } from '../../utils/rdHeadReview';
+import { HeadReviewBlock } from './HeadReviewBlock';
 
 function legalEntityOf(value: string | undefined): 'MIG' | 'MVN' | 'MSG' {
   if (value === 'MVN' || value === 'MSG') return value;
@@ -377,6 +379,7 @@ export function ApprovalSalesBody({ item }: { item: ERPApprovalRequest }) {
       </div>
       {item.kind === 'FEASIBILITY' && <FeasibilityTechReference sourceId={item.sourceId} />}
       {item.brief && <p className="text-slate-700">{item.brief}</p>}
+      {item.kind === 'FEASIBILITY' && <HeadReviewBlock item={item} />}
       {totals && (
         <p className="font-semibold text-slate-800">
           Giá vốn {money(totals.costTotal)} • Biên {totals.marginPercent}% • Giá bán {money(totals.sellingTotal)}
@@ -577,6 +580,7 @@ export function FeasibilityActions({
   const pendingSubmitRef = React.useRef(pendingSubmit);
   pendingSubmitRef.current = pendingSubmit;
   const settings = resolveSalesSettings(salesSettings, lead.entity);
+  const techAssessment = productionCostFor(lead.id, useProductionCosts(currentUser), 'CONG_NGHE');
   const approvalId = feasibilityApprovalIdOf(lead);
   const pending = pendingSubmit?.leadId === lead.id ? pendingSubmit.approval : null;
   const [live, setLive] = useState<{ leadId: string; approval: ERPApprovalRequest | null } | undefined>(undefined);
@@ -614,6 +618,8 @@ export function FeasibilityActions({
   const approval = ticket && ticket.id ? ticket : undefined;
   const route = feasibilityRoute(lead.entity, amount || 0, settings.amountThresholdVnd);
   const canDecide = approval ? canDecideSalesProcess(currentUser, approval) && approval.status === 'Chờ phê duyệt' : false;
+  // Đơn R&D: Ban TGĐ chỉ duyệt sau khi Trưởng phòng KD đồng ý; trả lại thì vẫn được.
+  const approveBlocked = approval ? headReviewBlocksApproval(approval) : false;
   const canFile = canFileFeasibility(lead.feasibilityStatus, ticket);
 
   const submit = async () => {
@@ -623,6 +629,11 @@ export function FeasibilityActions({
     }
     if (!(amount > 0)) {
       onToast('Giá trị đơn phải lớn hơn 0 trước khi trình duyệt nhận làm đơn.', 'error');
+      return;
+    }
+    const techIssue = rdTechGateIssue(orderType, techAssessment);
+    if (techIssue) {
+      onToast(techIssue, 'error');
       return;
     }
     if (!currentUser) return;
@@ -653,7 +664,7 @@ export function FeasibilityActions({
       brief
     };
     const request =
-      approval && approval.status === 'Từ chối'
+      approval && (approval.status === 'Từ chối' || headReviewReturned(approval))
         ? resubmitSalesApproval(approval, { amountVnd: amount, orderType, brief, title: base.title }, settings)
         : buildSalesApproval(base);
     setBusy(true);
@@ -690,8 +701,10 @@ export function FeasibilityActions({
           Duyệt nhận làm đơn
         </button>
       )}
+      {approval && approval.kind === 'FEASIBILITY' && <HeadReviewBlock item={approval} />}
       {canDecide && approval && (
         <DecisionButtons
+          approveBlocked={approveBlocked}
           onApprove={async (comment) => {
             await decideApproval(approval.id, 'Đã phê duyệt', comment);
             onToast('Đã duyệt nhận làm đơn.', 'success');
@@ -731,6 +744,13 @@ export function FeasibilityActions({
               className="w-full rounded-lg border border-slate-300 p-2"
             />
             <FeasibilityTechReference sourceId={lead.id} />
+            {isRdOrderType(orderType || undefined) && (
+              <p className={techAssessment ? 'text-slate-600' : 'font-semibold text-rose-700'}>
+                {techAssessment
+                  ? 'Đơn R&D: sau khi trình, Trưởng phòng KD đánh giá khả thi và rủi ro rồi phiếu mới lên Ban TGĐ duyệt.'
+                  : rdTechGateIssue(orderType || undefined, techAssessment)}
+              </p>
+            )}
             <p className="text-slate-500">Trình tới {feasibilityRouteLabel(route, lead.entity)}. Hạn {settings.slaWorkingDays} ngày làm việc.</p>
             <div className="flex justify-end gap-2">
               <button type="button" onClick={() => setOpen(false)} className="rounded-lg bg-slate-100 px-3 py-1.5 font-semibold">
@@ -749,10 +769,12 @@ export function FeasibilityActions({
 
 function DecisionButtons({
   onApprove,
-  onReject
+  onReject,
+  approveBlocked = false
 }: {
   onApprove: (comment: string) => Promise<void>;
   onReject: (comment: string) => Promise<void>;
+  approveBlocked?: boolean;
 }) {
   const [comment, setComment] = useState('');
   return (
@@ -766,7 +788,9 @@ function DecisionButtons({
       <div className="flex gap-1">
         <button
           type="button"
-          className="rounded bg-emerald-600 px-2 py-1 font-bold text-white"
+          disabled={approveBlocked}
+          title={approveBlocked ? 'Chờ Trưởng phòng KD đồng ý (đơn R&D)' : undefined}
+          className="rounded bg-emerald-600 px-2 py-1 font-bold text-white disabled:opacity-50"
           onClick={() => comment.trim() && onApprove(comment.trim())}
         >
           Duyệt

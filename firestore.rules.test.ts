@@ -2216,6 +2216,118 @@ async function main() {
     })
   );
 
+  // Lưu đồ V10.03 bước II, đơn R&D: Ban Công nghệ đánh giá → Trưởng phòng KD đánh giá khả thi/rủi ro → Ban TGĐ.
+  const rdFeas = { ...lowFeas, orderType: 'NGHIEN_CUU_PHAT_TRIEN', sourceId: 'lead-flow', headReview: null };
+  const headAgree = (byUid: string, agree = true) => ({
+    headReview: { by: 'Truong KD', byUid, at: '2026-12-17T03:00:00.000Z', agree, note: 'Rui ro thap, kha thi', role: 'TRUONG_PHONG_KD' },
+    updatedAt: '2026-12-17T03:00:00.000Z',
+  });
+  await expectDeny(
+    'R&D feasibility cannot be filed before Ban Cong nghe assesses it',
+    setDoc(doc(staff, 'erp_approvals', 'apr-rd-noassess'), { ...rdFeas, id: 'apr-rd-noassess', sourceId: 'lead-none' })
+  );
+  await expectDeny(
+    'R&D feasibility cannot be filed with a forged head review',
+    setDoc(doc(staff, 'erp_approvals', 'apr-rd-forged'), { ...rdFeas, id: 'apr-rd-forged', ...headAgree('sales-head-mig') })
+  );
+  await expectAllow(
+    'sales files an R&D feasibility after Ban Cong nghe assessed it',
+    setDoc(doc(staff, 'erp_approvals', 'apr-rd-1'), { ...rdFeas, id: 'apr-rd-1' })
+  );
+  await expectDeny(
+    'board cannot approve an R&D feasibility before the sales head reviews it',
+    updateDoc(doc(executive, 'erp_approvals', 'apr-rd-1'), { status: 'Đã phê duyệt', decisionComment: 'Duyet som' })
+  );
+  await expectDeny(
+    'the requester (not a sales head) cannot record the head review',
+    updateDoc(doc(staff, 'erp_approvals', 'apr-rd-1'), headAgree('staff-1'))
+  );
+  await expectDeny(
+    'a sales head of another legal entity cannot record the head review',
+    updateDoc(doc(mvnHead, 'erp_approvals', 'apr-rd-1'), headAgree('mvn-kh-sx-kd'))
+  );
+  await expectDeny(
+    'the head review must carry the reviewer uid',
+    updateDoc(doc(salesHead, 'erp_approvals', 'apr-rd-1'), headAgree('staff-1'))
+  );
+  await expectDeny(
+    'the head review cannot change the amount',
+    updateDoc(doc(salesHead, 'erp_approvals', 'apr-rd-1'), { ...headAgree('sales-head-mig'), amountVnd: 5 })
+  );
+  await expectDeny(
+    'an agreeing head review keeps the ticket pending',
+    updateDoc(doc(salesHead, 'erp_approvals', 'apr-rd-1'), { ...headAgree('sales-head-mig'), status: 'Từ chối', rejectReason: 'x' })
+  );
+  await expectAllow(
+    'MIG sales head records agreement and risk notes',
+    updateDoc(doc(salesHead, 'erp_approvals', 'apr-rd-1'), headAgree('sales-head-mig'))
+  );
+  await expectDeny(
+    'board cannot rewrite the head review while approving',
+    updateDoc(doc(executive, 'erp_approvals', 'apr-rd-1'), {
+      status: 'Đã phê duyệt',
+      decisionComment: 'Dong y',
+      headReview: { by: 'BGD', byUid: 'exec-bgd', at: 'x', agree: true, note: 'sua', role: 'BAN_TGD' },
+    })
+  );
+  await expectAllow(
+    'board approves an R&D feasibility after the sales head agreed',
+    updateDoc(doc(executive, 'erp_approvals', 'apr-rd-1'), { status: 'Đã phê duyệt', decisionComment: 'Dong y nhan don' })
+  );
+  await expectAllow('sales files a second R&D feasibility', setDoc(doc(staff, 'erp_approvals', 'apr-rd-2'), { ...rdFeas, id: 'apr-rd-2' }));
+  await expectDeny(
+    'the head review cannot close the ticket itself',
+    updateDoc(doc(salesHead, 'erp_approvals', 'apr-rd-2'), {
+      ...headAgree('sales-head-mig', false),
+      status: 'Từ chối',
+      rejectReason: 'Rui ro cao',
+    })
+  );
+  await expectAllow(
+    'sales head disagrees; the ticket waits for sales to revise',
+    updateDoc(doc(salesHead, 'erp_approvals', 'apr-rd-2'), headAgree('sales-head-mig', false))
+  );
+  await expectDeny(
+    'the head cannot overwrite a recorded review',
+    updateDoc(doc(salesHead, 'erp_approvals', 'apr-rd-2'), headAgree('sales-head-mig', true))
+  );
+  await expectDeny(
+    'board cannot approve after the sales head disagreed',
+    updateDoc(doc(executive, 'erp_approvals', 'apr-rd-2'), { status: 'Đã phê duyệt', decisionComment: 'Van duyet' })
+  );
+  await expectDeny(
+    'sales cannot re-file while keeping the old head review',
+    updateDoc(doc(staff, 'erp_approvals', 'apr-rd-2'), { brief: 'Da sua', reworkCount: 1 })
+  );
+  await expectAllow(
+    'sales revises and re-files; the head review starts over',
+    updateDoc(doc(staff, 'erp_approvals', 'apr-rd-2'), { brief: 'Da sua', reworkCount: 1, headReview: null })
+  );
+  await expectAllow(
+    'sales head files their own R&D feasibility',
+    setDoc(doc(salesHead, 'erp_approvals', 'apr-rd-self'), {
+      ...rdFeas,
+      id: 'apr-rd-self',
+      requesterUid: 'sales-head-mig',
+      createdByUid: 'sales-head-mig',
+    })
+  );
+  await expectAllow(
+    'a sales head who filed the ticket still records the head review step',
+    updateDoc(doc(salesHead, 'erp_approvals', 'apr-rd-self'), headAgree('sales-head-mig'))
+  );
+  await expectAllow(
+    'board records the head review step themselves when covering',
+    updateDoc(doc(executive, 'erp_approvals', 'apr-rd-2'), {
+      ...headAgree('exec-bgd'),
+      headReview: { ...headAgree('exec-bgd').headReview, by: 'Ban TGD', role: 'BAN_TGD' },
+    })
+  );
+  await expectDeny(
+    'a non-R&D feasibility has no head review step',
+    updateDoc(doc(salesHead, 'erp_approvals', 'apr-feas-noassess'), headAgree('sales-head-mig'))
+  );
+
   await expectDeny(
     'old product at or above threshold cannot use the department route',
     setDoc(doc(staff, 'erp_approvals', 'apr-old-high'), {
