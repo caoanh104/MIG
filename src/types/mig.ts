@@ -50,6 +50,7 @@ export type SubsystemCode =
   | 'KD09'
   | 'KD10'
   | 'KD11'
+  | 'CN1'
   | '06_RD_NPI'
   | '07_SAN_PHAM_CAU_HINH'
   | '08_MUA_HANG_GIA_CONG'
