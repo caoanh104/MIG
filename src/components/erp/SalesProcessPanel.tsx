@@ -34,6 +34,7 @@ import {
 import { useProductionCosts } from '../../hooks/useProductionCosts';
 import { feasibilityApprovalIdOf, gateApprovalFromRead, readFeasibilityApproval, watchFeasibilityApproval } from '../../utils/feasibilityTicket';
 import { productionCostFor, productionCostGate } from '../../utils/productionCost';
+import { rdContractModelIssue } from '../../utils/rdOrder';
 import { buildPriceConfirm, buildPriceRejection, canConfirmPrice, canRejectPrice, priceConfirmIssue, priceRejectIssue } from '../../utils/priceConfirm';
 import { applyPriceRevision, priceRevisionMessage, quoteIssueLabel, quoteIssueStep, sellingTotals } from '../../utils/quoteIssue';
 
@@ -1001,6 +1002,11 @@ export function ContractPlanControl({
               try {
                 if (!ready) {
                   onToast('Lập kế hoạch sau khi đã chốt PO hoặc hợp đồng.', 'error');
+                  return;
+                }
+                const modelIssue = rdContractModelIssue(contract, lead?.orderType);
+                if (modelIssue) {
+                  onToast(modelIssue, 'error');
                   return;
                 }
                 const uid = auth.currentUser?.uid;
