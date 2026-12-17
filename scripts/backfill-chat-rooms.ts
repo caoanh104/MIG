@@ -7,7 +7,8 @@
  * ĐÃ XÁC NHẬN, đang hiệu lực hôm nay (giờ Việt Nam) trên erp_employees.secondments, nối với tài khoản
  * theo profileId / email (không theo tên). Mục hết hạn theo ngày chỉ bị gỡ khi chạy với --prune.
  *
- * Cùng lượt đó ghi erp_users.extraDeptUntil (phòng kiêm nhiệm có QUYỀN THAO TÁC, functions/src/extraDepartments.ts):
+ * Cùng lượt đó ghi erp_users.extraDeptUntil (phòng kiêm nhiệm có QUYỀN THAO TÁC) và extraDeptHeadUntil (chức danh trưởng
+ * phòng ở phòng kiêm nhiệm có quyền trưởng phòng), functions/src/extraDepartments.ts:
  * chỉ kiêm nhiệm đã xác nhận, đang hiệu lực, cùng pháp nhân với hồ sơ, không gồm Ban TGĐ. Mục hết hạn bị bỏ
  * (rules tự so hạn nên quyền đã mất đúng ngày; ghi lại chỉ để dữ liệu gọn). Mục bắt đầu từ hôm nay trở về trước
  * mà chưa có quyền (ví dụ ngày bắt đầu trong tương lai lúc nhập) được bật khi chạy script này.
@@ -51,7 +52,7 @@ import {
   readChatStaffProfile,
   type ChatStaffProfile,
 } from '../functions/src/chatRooms';
-import { EXTRA_DEPT_FIELD, extraDeptUntilOf, extraDeptWriteNeeded } from '../functions/src/extraDepartments';
+import { extraDeptMapsOf, extraDeptUpdate } from '../functions/src/extraDepartments';
 
 const apply = process.argv.includes('--apply');
 const prune = process.argv.includes('--prune');
@@ -194,12 +195,14 @@ async function main() {
   let extraWrites = 0;
   for (const d of users.docs) {
     const data = d.data() as Record<string, unknown>;
-    const next = extraDeptUntilOf(data, secondmentsByProfile.get(d.id) || [], today);
-    if (!extraDeptWriteNeeded(data[EXTRA_DEPT_FIELD], next)) continue;
+    const next = extraDeptMapsOf(data, secondmentsByProfile.get(d.id) || [], today);
+    const update = extraDeptUpdate(data, next, FieldValue.delete());
+    if (!update) continue;
     extraWrites += 1;
-    const codes = Object.keys(next);
-    console.log(`${apply ? 'Ghi' : 'Sẽ ghi'} erp_users/${d.id}.${EXTRA_DEPT_FIELD}: ${codes.length ? codes.join(', ') : '(xóa)'}`);
-    if (apply) await d.ref.update({ [EXTRA_DEPT_FIELD]: codes.length ? next : FieldValue.delete() });
+    const extra = Object.keys(next.extra);
+    const head = Object.keys(next.head);
+    console.log(`${apply ? 'Ghi' : 'Sẽ ghi'} erp_users/${d.id}: kiêm nhiệm ${extra.length ? extra.join(', ') : '(không)'}; trưởng phòng kiêm nhiệm ${head.length ? head.join(', ') : '(không)'}`);
+    if (apply) await d.ref.update(update);
   }
 
   console.log(`Hồ sơ nhân sự chưa có đăng nhập (bỏ qua): ${noLogin}.`);

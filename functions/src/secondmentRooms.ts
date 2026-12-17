@@ -129,6 +129,8 @@ export interface ServerSecondment {
   id: string;
   hostEntity: 'MIG' | 'MVN' | 'MSG';
   hostUnit: string;
+  /** Chức danh tại đơn vị nhận (quyết định quyền trưởng phòng kiêm nhiệm, extraDepartments.ts). */
+  hostTitle?: string;
   /** undefined: không ghi; '' : đã chọn "không tính vào phòng nào". */
   hostDepartmentCode?: SecondmentDeptCode | '';
   /** Có mảng (kể cả rỗng) thì mảng thắng hostDepartmentCode. */
@@ -162,6 +164,7 @@ export function readServerSecondments(raw: unknown): ServerSecondment[] {
       id,
       hostEntity,
       hostUnit: str(r.hostUnit, 200),
+      hostTitle: str(r.hostTitle, 200),
       status: r.status === 'ENDED' ? 'ENDED' : 'ACTIVE',
       confirmed: r.confirmed === true,
       effectiveFrom: from,

@@ -1,6 +1,7 @@
 import type { ERPApprovalRequest, ERPUserAccount } from '../types/erp';
 import { canDecideAttendanceApproval } from './attendance';
 import { isSalesProcessKind } from './salesProcess';
+import { isExtraDeptHead } from './extraDepartments';
 
 export type FinanceDuty = 'KE_TOAN_VIEN' | 'KE_TOAN_TRUONG';
 
@@ -26,9 +27,19 @@ export function isExecutiveUser(user: DutyUser | null | undefined): boolean {
   return user.role === 'SUPREME_ADMIN' || user.departmentCode === 'BAN_TONG_GIAM_DOC';
 }
 
+/** Trưởng phòng chính (rules so role/departmentCode trực tiếp). */
 export function isDeptHeadOf(user: DutyUser | null | undefined, departmentCode: string): boolean {
   if (!isAccountActive(user) || !user) return false;
   return user.role === 'DEPT_HEAD' && user.departmentCode === departmentCode;
+}
+
+/**
+ * Như isDeptHeadOf của firestore.rules (activeDeptHead): trưởng phòng chính hoặc trưởng phòng kiêm nhiệm còn hạn
+ * (extraDeptHeadUntil). Chỉ dùng ở chỗ rules gọi isDeptHeadOf: duyệt ECN, NCR, xác nhận quét, chính sách giá KD.
+ */
+export function isRulesDeptHeadOf(user: DutyUser | null | undefined, departmentCode: string): boolean {
+  if (!isAccountActive(user) || !user) return false;
+  return isDeptHeadOf(user, departmentCode) || isExtraDeptHead(user as { extraDeptHeadUntil?: unknown }, departmentCode);
 }
 
 /** Sửa hệ thống tài khoản: Kế toán trưởng, Ban Giám đốc, quản trị viên. */
@@ -65,18 +76,18 @@ export function canPrepareFinance(user: DutyUser | null | undefined): boolean {
 }
 
 export function canApproveEcn(user: DutyUser | null | undefined): boolean {
-  return isExecutiveUser(user) || isDeptHeadOf(user, 'KHOI_RD_CONG_NGHE');
+  return isExecutiveUser(user) || isRulesDeptHeadOf(user, 'KHOI_RD_CONG_NGHE');
 }
 
 export function canApproveNcr(user: DutyUser | null | undefined): boolean {
-  return isExecutiveUser(user) || isDeptHeadOf(user, 'PHONG_QA_QC');
+  return isExecutiveUser(user) || isRulesDeptHeadOf(user, 'PHONG_QA_QC');
 }
 
 export function canConfirmScan(user: DutyUser | null | undefined): boolean {
   return (
     isExecutiveUser(user) ||
-    isDeptHeadOf(user, 'KHOI_SAN_XUAT_MES') ||
-    isDeptHeadOf(user, 'PHONG_QA_QC')
+    isRulesDeptHeadOf(user, 'KHOI_SAN_XUAT_MES') ||
+    isRulesDeptHeadOf(user, 'PHONG_QA_QC')
   );
 }
 
