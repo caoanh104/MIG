@@ -51,7 +51,11 @@ export const writeStock = onCall({ region: 'asia-southeast1', serviceAccount: CH
     const newId = (prefix: string) => `${prefix}-${Date.now().toString(36)}-${randomBytes(4).toString('hex')}`;
     const planned = await planStockWrite(caller, request.data, read, query, now, newId);
     if (!planned.ok) return planned;
-    for (const w of planned.writes) tx.set(store.collection(STOCK_COLLECTION).doc(w.id), w.data);
+    // Chỉ ghi erp_stock và tờ trình đề nghị mua (apr-stk-) do máy chủ sở hữu.
+    if (planned.writes.some((w) => w.collection && !(w.collection === 'erp_approvals' && w.id.startsWith('apr-stk-')))) {
+      return { ok: false as const, code: 'internal' as const, message: 'Ghi sai collection.' };
+    }
+    for (const w of planned.writes) tx.set(store.collection(w.collection || STOCK_COLLECTION).doc(w.id), w.data);
     return { ok: true as const, id: planned.id, count: planned.writes.length };
   });
   if (!result.ok) throw new HttpsError(result.code, result.message);

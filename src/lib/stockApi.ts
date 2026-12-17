@@ -74,3 +74,19 @@ export function useStockDocs(entity: string, kind: string, extra: Record<string,
   }, [entity, kind, extraKey, enabled]);
   return { docs, failed, loading };
 }
+
+/** Duyệt / từ chối tờ trình đề nghị mua (apr-stk-) từ màn Phê duyệt: đi qua hàm máy chủ, không ghi thẳng tờ trình. */
+export async function decideStockApproval(
+  target: { sourceId?: string; entity?: string },
+  decision: 'Đã phê duyệt' | 'Từ chối',
+  reason?: string
+): Promise<void> {
+  if (!target.sourceId) throw new Error('Tờ trình không gắn đề nghị mua.');
+  await writeStock({
+    action: 'prDecide',
+    entity: target.entity || 'MIG',
+    id: target.sourceId,
+    decision: decision === 'Đã phê duyệt' ? 'approve' : 'reject',
+    note: reason?.trim() || (decision === 'Đã phê duyệt' ? 'Đồng ý' : '')
+  });
+}
