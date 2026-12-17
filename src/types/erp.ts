@@ -447,6 +447,8 @@ export interface ERPContract {
   ownerUnitId?: string;
   callOffs?: ContractCallOff[];
   collaboration?: ContractCollaboration;
+  /** Đã nhận hàng đối tác cấp, theo id phần việc. Chỉ máy chủ ghi. */
+  partnerReceipts?: Record<string, ContractPartnerReceipt>;
   researchMilestones?: ContractResearchMilestone[];
   signDate: string;
   quoteId?: string;
@@ -1172,6 +1174,23 @@ export interface ContractCollabItem {
   createdByUid: string;
   receivedAt?: string;
   receivedByUid?: string;
+  /** Bản hiển thị do máy chủ ghi cùng partnerReceipts; cổng lập lô chỉ tin partnerReceipts. */
+  receivedQty?: number;
+}
+
+/** Biên nhận hàng đối tác cấp, chỉ hàm máy chủ confirmPartnerGoods ghi (rules chặn trình duyệt). */
+export interface ContractPartnerReceipt {
+  itemId: string;
+  scope: string;
+  qty: number;
+  unit: string;
+  note: string;
+  by: string;
+  byUid: string;
+  at: string;
+  /** Phiếu nhập kho (erp_stock) đã lập ở phân hệ Kho, nếu có. */
+  stockVoucherId: string;
+  stockVoucherCode: string;
 }
 
 export interface ContractCollaboration {

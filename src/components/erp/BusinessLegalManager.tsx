@@ -26,6 +26,7 @@ import {
   contractSignDateValue,
   isContractSignDate
 } from '../../utils/contractEdit';
+import { CONTRACT_REAPPROVAL_DONE, CONTRACT_REAPPROVAL_NOTE, needsReapproval } from '../../utils/contractApprovalLock';
 import { LegalEntityId } from '../../types/mig';
 import {
   COMPANY_CONFIG,
@@ -457,18 +458,27 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
         };
 
     if (editing) {
-      await upsertContract(
-        applyContractForm(editing, {
-          code: cCode,
-          signDate,
-          description: cDesc,
-          value: Number(cValue) || 0,
-          paymentTerms: cPaymentTerms,
-          customer
-        })
-      );
+      const next = applyContractForm(editing, {
+        code: cCode,
+        signDate,
+        description: cDesc,
+        value: Number(cValue) || 0,
+        paymentTerms: cPaymentTerms,
+        customer
+      });
+      // Đã duyệt mà sửa nội dung thì upsertContract chuyển về chờ duyệt (src/utils/contractApprovalLock.ts).
+      const reapproval = needsReapproval(editing as unknown as Record<string, unknown>, next as unknown as Record<string, unknown>);
+      try {
+        await upsertContract(next);
+      } catch (error) {
+        onShowToast(error instanceof Error && error.message && !error.message.startsWith('{') ? error.message : 'Không lưu được. Kiểm tra quyền của tài khoản.', 'error');
+        return;
+      }
       closeContractForm();
-      onShowToast(`Đã cập nhật Hợp đồng kinh tế ${code || editing.code}.`, 'success');
+      onShowToast(
+        `Đã cập nhật Hợp đồng kinh tế ${code || editing.code}.${reapproval ? ` ${CONTRACT_REAPPROVAL_DONE}` : ''}`,
+        reapproval ? 'info' : 'success'
+      );
       return;
     }
 
@@ -1483,6 +1493,11 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
               {editingLocked && (
                 <p className="text-[11px] font-semibold text-amber-800">{CONTRACT_SIGNED_LOCK_NOTE}</p>
               )}
+              {!editingLocked && editingContract?.approvalStatus === 'APPROVED' && (
+                <p role="alert" className="rounded-lg bg-amber-50 px-3 py-2 text-[11px] font-semibold text-amber-800">
+                  {CONTRACT_REAPPROVAL_NOTE}
+                </p>
+              )}
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">Số Hợp đồng:</label>
@@ -1568,7 +1583,11 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
                   disabled={editingLocked}
                   className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-bold disabled:bg-slate-300 disabled:text-slate-500"
                 >
-                  {editingContractId ? 'Lưu thay đổi' : 'Lưu Hợp Đồng'}
+                  {editingContractId
+                    ? editingContract?.approvalStatus === 'APPROVED'
+                      ? 'Lưu (phải trình duyệt lại)'
+                      : 'Lưu thay đổi'
+                    : 'Lưu Hợp Đồng'}
                 </button>
               </div>
             </form>

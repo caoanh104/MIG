@@ -32,7 +32,12 @@ assert.ok(canEditShipment(tung, 'MIG'));
 assert.ok(canEnterTechCost(tung, 'MIG'));
 assert.ok(canEnterProductionCost(tung, 'MIG'));
 assert.ok(canEditContractSetup(tung, 'MIG'));
-assert.ok(!canReceivePartnerGoods(tung, 'MIG'), 'kiêm Mua hàng đã hết hạn');
+// Nhận hàng đối tác: Mua hàng – Kho hoặc QA (src/utils/contractOwnership.ts). tung còn kiêm QA nên được.
+assert.ok(canReceivePartnerGoods(tung, 'MIG'), 'kiêm QA còn hạn');
+assert.ok(
+  !canReceivePartnerGoods({ ...(tung as object), extraDeptUntil: { PHONG_MUA_HANG_KHO: PAST, PHONG_QA_QC: PAST } } as never, 'MIG'),
+  'kiêm Mua hàng, QA đã hết hạn'
+);
 // Không thành trưởng phòng qua kiêm nhiệm
 assert.ok(!canConfirmCustomerApproval({ ...(tung as object), role: 'DEPT_HEAD' } as never, 'MIG'), 'trưởng SX kiêm KD không thành trưởng KD');
 // Người không kiêm nhiệm: như cũ

@@ -92,6 +92,7 @@ import { decideDocApproval as decideDocRevisionApproval } from '../lib/docContro
 import { syncOfficeFromApproval } from '../lib/officeAdminApi';
 import { writeAssetOfficeDocs } from '../lib/assetOfficeWriteApi';
 import { planContractIssue } from '../utils/contractGates';
+import { CONTRACT_TERMS_SIGNED_NOTE, prepareContractWrite } from '../utils/contractApprovalLock';
 import { sendContractKickoff } from '../lib/contractKickoffSend';
 // Office approvals write status back onto erp_office_admin after Mục 19 decides.
 import {
@@ -1487,8 +1488,15 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       remainingAmount: Math.max(0, (contract.value || 0) - (contract.paidAmount || 0))
     } as ERPContract;
 
+    // Khóa nội dung sau duyệt / sau ký, bỏ trường chỉ máy chủ ghi (src/utils/contractApprovalLock.ts).
+    const prepared = prepareContractWrite(
+      contracts.find((c) => c.id === withToken.id) as unknown as Record<string, unknown> | undefined,
+      withToken as unknown as Record<string, unknown>
+    );
+    if (prepared.signedChanges.length > 0) throw new Error(CONTRACT_TERMS_SIGNED_NOTE);
+    if (prepared.reapproval) withToken.approvalStatus = 'PENDING';
     const firestoreDoc: Record<string, unknown> & { id: string } = {
-      ...(withToken as unknown as Record<string, unknown>),
+      ...prepared.payload,
       id: withToken.id
     };
     delete firestoreDoc.signToken;

@@ -17,7 +17,7 @@ import {
   buildSharing,
   COLLAB_OWNER_LABELS,
   emptyCollaboration,
-  markCollabReceived,
+  partnerItemReceived,
   pendingPartnerItems,
   SHARING_METHOD_LABELS,
   buildContractSetup,
@@ -39,6 +39,8 @@ import {
 } from '../../utils/contractModel';
 import { appendMilestone, canReviewMilestone, rdContractModelIssue, reviewMilestone } from '../../utils/rdOrder';
 import { saveResearchMilestones } from '../../lib/researchMilestoneSave';
+import { CONTRACT_REAPPROVAL_DONE, CONTRACT_REAPPROVAL_NOTE, withApprovalReset } from '../../utils/contractApprovalLock';
+import { PartnerReceiveForm } from './PartnerReceiveForm';
 import {
   canReceivePartnerGoods,
   contractOwnerOf,
@@ -114,8 +116,10 @@ function ContractModelDialog({
   const write = async (fields: Record<string, unknown>, ok: string) => {
     setBusy(true);
     try {
-      await updateErpDocumentFields('erp_contracts', contract.id, fields);
-      onToast(ok, 'success');
+      // Hợp đồng đã duyệt mà sửa loại hình, phần hợp tác, phí phát triển...: về chờ duyệt (src/utils/contractApprovalLock.ts).
+      const guarded = withApprovalReset(contract as unknown as Record<string, unknown>, fields);
+      await updateErpDocumentFields('erp_contracts', contract.id, guarded.fields);
+      onToast(guarded.reapproval ? `${ok} ${CONTRACT_REAPPROVAL_DONE}` : ok, 'success');
       return true;
     } catch {
       onToast('Không lưu được. Kiểm tra quyền của tài khoản.', 'error');
@@ -199,6 +203,11 @@ function ContractModelDialog({
             Đóng
           </button>
         </div>
+        {contract.approvalStatus === 'APPROVED' && canEdit && (
+          <p role="alert" className="rounded-lg bg-amber-50 px-3 py-2 font-semibold text-amber-800">
+            {CONTRACT_REAPPROVAL_NOTE} (loại hình, đơn vị thực hiện, phí phát triển, phần hợp tác và cách chia tiền).
+          </p>
+        )}
 
         <section className="space-y-2 rounded-xl border border-slate-200 p-3">
           <label className="block space-y-1 font-bold">
@@ -461,12 +470,17 @@ function CollaborationSection({
 }) {
   const { currentUser } = useERP();
   const [value, setValue] = useState<ContractCollaboration>(contract.collaboration || emptyCollaboration());
+  // Phần vừa xác nhận ở đây, hiện ngay trong lúc hợp đồng chưa đồng bộ lại biên nhận máy chủ.
+  const [justReceived, setJustReceived] = useState<Set<string>>(new Set());
+  const isReceived = (id: string) => justReceived.has(id) || partnerItemReceived({ id }, contract.partnerReceipts);
   const [method, setMethod] = useState<string>(value.sharingMethod);
   const [share, setShare] = useState(String(value.companySharePercent || ''));
   const [owner, setOwner] = useState('DOI_TAC');
   const [scope, setScope] = useState('');
   const uid = currentUser?.id || '';
-  const pending = pendingPartnerItems(value.items);
+  const pending = pendingPartnerItems(value.items, contract.partnerReceipts) - value.items.filter(
+    (item) => item.owner === 'DOI_TAC' && justReceived.has(item.id) && !partnerItemReceived(item, contract.partnerReceipts)
+  ).length;
 
   const commit = async (next: ContractCollaboration, ok: string) => {
     const saved = await onSave(next, ok);
@@ -498,15 +512,6 @@ function CollaborationSection({
     if (await commit({ ...value, items: [...value.items, result.value] }, 'Đã thêm phần việc.')) setScope('');
   };
 
-  const receive = (id: string) => {
-    const result = markCollabReceived(value.items, id, uid, new Date().toISOString());
-    if (!result.ok) {
-      onToast(result.message, 'error');
-      return;
-    }
-    void commit({ ...value, items: result.value }, 'Đã xác nhận nhận hàng từ đối tác.');
-  };
-
   return (
     <section className="space-y-2 rounded-xl border border-slate-200 p-3">
       <h5 className="font-bold text-slate-900">Hợp tác làm sản phẩm</h5>
@@ -515,15 +520,20 @@ function CollaborationSection({
       ) : (
         <ul className="space-y-1">
           {value.items.map((item) => (
-            <li key={item.id} className="flex items-center justify-between gap-2 rounded-lg bg-slate-50 px-2 py-1">
+            <li key={item.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-50 px-2 py-1">
               <span>
                 <strong>{COLLAB_OWNER_LABELS[item.owner]}:</strong> {item.scope}
-                {item.owner === 'DOI_TAC' && (item.status === 'DA_NHAN' ? ' · đã nhận' : ' · chờ giao')}
+                {item.owner === 'DOI_TAC' && (isReceived(item.id) ? ` · đã nhận${receiptLabel(contract, item.id)}` : ' · chờ giao')}
               </span>
-              {canReceive && item.owner === 'DOI_TAC' && item.status !== 'DA_NHAN' && (
-                <button type="button" disabled={busy} onClick={() => receive(item.id)} className="shrink-0 font-bold underline disabled:opacity-50">
-                  Đã nhận hàng
-                </button>
+              {canReceive && item.owner === 'DOI_TAC' && !isReceived(item.id) && (
+                <PartnerReceiveForm
+                  contractId={contract.id}
+                  contractCode={contract.code}
+                  itemId={item.id}
+                  scope={item.scope}
+                  onDone={() => setJustReceived((prev) => new Set(prev).add(item.id))}
+                  onToast={onToast}
+                />
               )}
             </li>
           ))}
@@ -571,6 +581,15 @@ function CollaborationSection({
       <p className="text-slate-500">Chỉ để ghi nhận. Cách chia chưa tự tính vào lãi lỗ theo đơn và chưa tự nhập kho.</p>
     </section>
   );
+}
+
+/** Số lượng, người nhận, phiếu nhập kho của phần đối tác đã nhận (biên nhận máy chủ). */
+function receiptLabel(contract: ERPContract, itemId: string): string {
+  const r = contract.partnerReceipts?.[itemId];
+  if (!r) return '';
+  const parts = [`${r.qty.toLocaleString('vi-VN')}${r.unit ? ` ${r.unit}` : ''}`, r.by];
+  if (r.stockVoucherCode) parts.push(`phiếu ${r.stockVoucherCode}`);
+  return ` (${parts.filter(Boolean).join(', ')})`;
 }
 
 function MilestoneSection({
