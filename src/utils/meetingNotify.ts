@@ -209,22 +209,43 @@ export interface DepartmentGroup {
   code: string;
   name: string;
   uids: string[];
+  /** Người được thêm vì kiêm nhiệm / biệt phái / điều chuyển vào phòng (không thuộc phòng theo tài khoản). */
+  concurrentUids?: string[];
+}
+
+/** Người kiêm nhiệm vào một phòng (utils/deptMembership.ts → concurrentLinks). */
+export interface InviteConcurrent {
+  uid: string;
+  departmentCode: string;
+  entity: string;
 }
 
 /**
  * Nhóm nhân sự đang làm việc theo phòng ban, chỉ lấy người cùng pháp nhân với cuộc họp (hoặc tài khoản ALL).
  * people là danh sách PeoplePicker đang dùng (đã lọc ACTIVE, không phải khách). Lọc lại cho chắc.
+ * concurrent: người kiêm nhiệm vào phòng tại pháp nhân của cuộc họp, được cộng vào phòng đó
+ * (chỉ khi người đó có trong people). Chỉ ảnh hưởng danh sách mời, không cấp quyền.
  */
-export function departmentGroups(people: readonly InvitePerson[], entity: string): DepartmentGroup[] {
+export function departmentGroups(people: readonly InvitePerson[], entity: string, concurrent: readonly InviteConcurrent[] = [], labelOf: (code: string) => string = (code) => code): DepartmentGroup[] {
   const map = new Map<string, DepartmentGroup>();
+  const usable = (person: InvitePerson | undefined): person is InvitePerson => (
+    !!person && !!person.id && (!person.status || person.status === 'ACTIVE') && person.accountKind !== 'CUSTOMER'
+  );
   people.forEach((person) => {
-    if (!person.id || !person.departmentCode) return;
-    if (person.status && person.status !== 'ACTIVE') return;
-    if (person.accountKind === 'CUSTOMER') return;
+    if (!usable(person) || !person.departmentCode) return;
     if (entity && person.entity && person.entity !== 'ALL' && person.entity !== entity) return;
     const row = map.get(person.departmentCode) || { code: person.departmentCode, name: person.departmentName || person.departmentCode, uids: [] };
     if (!row.uids.includes(person.id)) row.uids.push(person.id);
     map.set(person.departmentCode, row);
+  });
+  concurrent.forEach((link) => {
+    if (!link.departmentCode || (entity && link.entity !== entity)) return;
+    if (!usable(people.find((person) => person.id === link.uid))) return;
+    const row = map.get(link.departmentCode) || { code: link.departmentCode, name: labelOf(link.departmentCode), uids: [] };
+    if (row.uids.includes(link.uid)) return;
+    row.uids.push(link.uid);
+    row.concurrentUids = [...(row.concurrentUids || []), link.uid];
+    map.set(link.departmentCode, row);
   });
   return [...map.values()].sort((a, b) => a.name.localeCompare(b.name, 'vi'));
 }

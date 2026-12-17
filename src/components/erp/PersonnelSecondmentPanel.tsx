@@ -16,6 +16,12 @@ import {
   type Secondment,
   type SecondmentEntity
 } from '../../utils/personnelSecondment';
+import {
+  DEPARTMENT_CODES,
+  DEPARTMENT_LABELS,
+  effectiveHostDepartmentCode,
+  inferHostDepartmentCode
+} from '../../utils/secondmentDept';
 
 const ENTITIES: SecondmentEntity[] = ['MIG', 'MVN', 'MSG'];
 const inputCls = 'w-full rounded-lg border border-slate-300 bg-white p-2 text-xs';
@@ -31,18 +37,22 @@ export const PersonnelSecondmentPanel: React.FC = () => {
   const [errors, setErrors] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
   const [showEnded, setShowEnded] = useState(false);
+  /** Người nhập đã tự chọn phòng nhận: thôi tự suy theo tên phòng. */
+  const [deptTouched, setDeptTouched] = useState(false);
   const on = today();
   const shown = rows.filter((r) => showEnded || r.status === 'ACTIVE');
 
   const startNew = () => {
     setEmployeeId('');
     setErrors([]);
+    setDeptTouched(false);
     setDraft(blankSecondment(secondmentId(), on));
   };
 
   const startEdit = (row: (typeof rows)[number]) => {
     setErrors([]);
     setEmployeeId(row.seed ? '' : row.employeeId || '');
+    setDeptTouched(row.hostDepartmentCode !== undefined);
     setDraft({ ...row });
   };
 
@@ -64,7 +74,8 @@ export const PersonnelSecondmentPanel: React.FC = () => {
       return;
     }
     const current = normalizeSecondments(emp.secondments);
-    const next = { ...draft, personName: emp.fullName, employeeId: emp.id, homeEntity: draft.homeEntity || emp.entity, confirmed: true, id: draft.id.startsWith('seed-') ? secondmentId() : draft.id };
+    const hostDepartmentCode = deptTouched ? draft.hostDepartmentCode ?? '' : inferHostDepartmentCode(draft.hostUnit, draft.hostEntity) || undefined;
+    const next = { ...draft, hostDepartmentCode, personName: emp.fullName, employeeId: emp.id, homeEntity: draft.homeEntity || emp.entity, confirmed: true, id: draft.id.startsWith('seed-') ? secondmentId() : draft.id };
     const errs = validateSecondment(next, current);
     if (errs.length) return setErrors(errs);
     setSaving(true);
@@ -132,7 +143,10 @@ export const PersonnelSecondmentPanel: React.FC = () => {
                 <tr key={r.id} className="align-top border-t border-slate-100">
                   <td className="pr-2 py-1 font-bold text-slate-900">{r.personName}</td>
                   <td className="pr-2 py-1">{entityLabel(r.homeEntity)}</td>
-                  <td className="pr-2 py-1">{r.hostEntity} • {r.hostUnit}</td>
+                  <td className="pr-2 py-1">
+                    {r.hostEntity} • {r.hostUnit}
+                    {effectiveHostDepartmentCode(r) && <span className="block text-slate-500">Tính vào phòng: {DEPARTMENT_LABELS[effectiveHostDepartmentCode(r) as keyof typeof DEPARTMENT_LABELS]}</span>}
+                  </td>
                   <td className="pr-2 py-1">
                     {r.hostTitle}
                     <span className="block text-slate-500">{SECONDMENT_KINDS.find((k) => k.id === r.kind)?.label.split(' (')[0]}</span>
@@ -184,6 +198,15 @@ export const PersonnelSecondmentPanel: React.FC = () => {
               </select></label>
             <label className="space-y-1"><span className="font-semibold text-slate-600">Phòng ban tại đơn vị nhận</span>
               <input className={inputCls} value={draft.hostUnit} onChange={(e) => set('hostUnit', e.target.value)} maxLength={200} /></label>
+            <label className="space-y-1"><span className="font-semibold text-slate-600">Tính vào danh sách phòng</span>
+              <select className={inputCls} value={deptTouched ? draft.hostDepartmentCode ?? '' : inferHostDepartmentCode(draft.hostUnit, draft.hostEntity)}
+                onChange={(e) => { setDeptTouched(true); set('hostDepartmentCode', e.target.value as Secondment['hostDepartmentCode']); }}>
+                <option value="">Không tính vào phòng nào</option>
+                {DEPARTMENT_CODES.map((code) => <option key={code} value={code}>{DEPARTMENT_LABELS[code]}</option>)}
+              </select>
+              <span className="block text-[10px] text-slate-500">
+                {deptTouched ? 'Đã chọn tay.' : 'Tự suy từ tên phòng ban.'} Chỉ để đưa người vào danh sách mời họp, chọn người theo phòng; không cấp thêm quyền.
+              </span></label>
             <label className="space-y-1"><span className="font-semibold text-slate-600">Chức danh tại đơn vị nhận</span>
               <input className={inputCls} value={draft.hostTitle} onChange={(e) => set('hostTitle', e.target.value)} maxLength={200} /></label>
             <label className="space-y-1"><span className="font-semibold text-slate-600">Tỷ lệ phân bổ % (nếu có)</span>

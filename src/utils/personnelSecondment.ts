@@ -11,8 +11,9 @@
  * giao diện chỉ mở cho Hành chính – Nhân sự, Ban TGĐ và quản trị). Không thêm
  * collection, không đổi firestore.rules. Không lưu lương, email hay số điện thoại.
  */
-import type { ERPEmployee, ERPUserAccount } from '../types/erp';
+import type { ERPDepartmentCode, ERPEmployee, ERPUserAccount } from '../types/erp';
 import { isAccountActive } from './dutyRoles';
+import { isDepartmentCode } from './secondmentDept';
 
 export type SecondmentEntity = 'MIG' | 'MVN' | 'MSG';
 export type SecondmentKind = 'KIEM_NHIEM' | 'BIET_PHAI' | 'DIEU_CHUYEN';
@@ -42,6 +43,12 @@ export interface Secondment {
   hostEntity: SecondmentEntity;
   /** Phòng, ban, chi nhánh tại đơn vị nhận. */
   hostUnit: string;
+  /**
+   * Nhóm quyền (mã phòng) của phòng nhận, dùng để đưa người kiêm nhiệm vào danh sách "theo phòng".
+   * Thiếu trường (mục cũ): suy từ hostUnit (utils/secondmentDept.ts). '': đã chọn "không thuộc phòng nào".
+   * Không cấp thêm quyền.
+   */
+  hostDepartmentCode?: ERPDepartmentCode | '';
   /** Chức danh tại đơn vị nhận, ghi đúng như quyết định / danh sách nhân sự. */
   hostTitle: string;
   kind: SecondmentKind;
@@ -89,6 +96,7 @@ export function normalizeSecondments(raw: unknown): Secondment[] {
     const from = text(r.effectiveFrom, 10);
     if (!id || !personName || !hostUnit || !hostTitle || !isEntity(r.hostEntity) || !DATE_RE.test(from)) continue;
     const to = text(r.effectiveTo, 10);
+    const hostDept = r.hostDepartmentCode === '' ? '' : isDepartmentCode(r.hostDepartmentCode) ? r.hostDepartmentCode : undefined;
     const pct = typeof r.allocationPct === 'number' && r.allocationPct >= 1 && r.allocationPct <= 100 ? Math.round(r.allocationPct) : undefined;
     out.push({
       id,
@@ -97,6 +105,7 @@ export function normalizeSecondments(raw: unknown): Secondment[] {
       homeEntity: isEntity(r.homeEntity) ? r.homeEntity : '',
       hostEntity: r.hostEntity,
       hostUnit,
+      ...(hostDept !== undefined ? { hostDepartmentCode: hostDept } : {}),
       hostTitle,
       kind: isKind(r.kind) ? r.kind : 'KIEM_NHIEM',
       allocationPct: pct,
@@ -122,6 +131,9 @@ export function validateSecondment(s: Secondment, others: Secondment[] = []): st
     errors.push('Điều chuyển, biệt phái phải sang công ty khác công ty gốc. Cùng công ty thì chọn kiêm nhiệm.');
   }
   if (!s.hostUnit.trim()) errors.push('Chưa ghi phòng ban tại đơn vị nhận.');
+  if (s.hostDepartmentCode !== undefined && s.hostDepartmentCode !== '' && !isDepartmentCode(s.hostDepartmentCode)) {
+    errors.push('Mã phòng nhận không hợp lệ.');
+  }
   if (!s.hostTitle.trim()) errors.push('Chưa ghi chức danh tại đơn vị nhận.');
   if (!DATE_RE.test(s.effectiveFrom)) errors.push('Ngày bắt đầu hiệu lực không hợp lệ.');
   if (s.effectiveTo && !DATE_RE.test(s.effectiveTo)) errors.push('Ngày kết thúc không hợp lệ.');
@@ -214,9 +226,11 @@ function normName(v: string): string {
 
 /**
  * Dữ liệu cấu hình mẫu cho các trường hợp thấy trong danh sách nhân sự MIG – MVN (12/2026).
- * Chỉ tên, chức danh, đơn vị. Công ty gốc (ký hợp đồng, trả lương) của cả 5 người là MIG,
- * đã chốt ngày 17/12/2026; họ kiêm nhiệm thêm tại MVN. Hành chính – Nhân sự còn xác nhận
- * tỷ lệ phân bổ và thời hạn. Ngày bắt đầu lấy theo ngày danh sách có hiệu lực.
+ * Chỉ tên, chức danh, đơn vị. Công ty gốc (ký hợp đồng, trả lương) của cả 5 người kiêm nhiệm
+ * tại MVN là MIG, đã chốt ngày 17/12/2026. Thêm 4 trường hợp kiêm nhiệm ngay trong MIG
+ * (lãnh đạo Ban TGĐ kiêm trưởng phòng / phụ trách ban) theo cùng danh sách.
+ * Hành chính – Nhân sự còn xác nhận tỷ lệ phân bổ và thời hạn. Ngày bắt đầu lấy theo ngày
+ * danh sách có hiệu lực.
  */
 const SEED_FROM = '2026-12-16';
 const seed = (
@@ -225,6 +239,7 @@ const seed = (
   homeEntity: SecondmentEntity | '',
   hostEntity: SecondmentEntity,
   hostUnit: string,
+  hostDepartmentCode: ERPDepartmentCode,
   hostTitle: string,
   note: string
 ): Secondment => ({
@@ -233,6 +248,7 @@ const seed = (
   homeEntity,
   hostEntity,
   hostUnit,
+  hostDepartmentCode,
   hostTitle,
   kind: 'KIEM_NHIEM',
   effectiveFrom: SEED_FROM,
@@ -242,21 +258,32 @@ const seed = (
 });
 
 export const SECONDMENT_SEED: readonly Secondment[] = [
-  seed('huy-mvn', 'Nguyễn Quang Huy', 'MIG', 'MVN', 'Ban Giám đốc', 'Phó Giám đốc',
+  // Kiêm nhiệm tại MVN
+  seed('huy-mvn', 'Nguyễn Quang Huy', 'MIG', 'MVN', 'Ban Giám đốc', 'BAN_TONG_GIAM_DOC', 'Phó Giám đốc',
     'MIG: Phó Tổng Giám đốc 1 phụ trách tài chính kiêm Trưởng phòng Mua hàng.'),
-  seed('hoang-khanh-tung-mvn', 'Hoàng Khánh Tùng', 'MIG', 'MVN', 'KH-SX-KD', 'Nhân viên',
+  seed('hoang-khanh-tung-mvn', 'Hoàng Khánh Tùng', 'MIG', 'MVN', 'KH-SX-KD', 'PHONG_KINH_DOANH', 'Nhân viên',
     'MIG: Nhân viên Quản lý sản xuất.'),
-  seed('huong-mvn', 'Hoàng Thị Hương', 'MIG', 'MVN', 'Tài chính – Kế toán', 'Trưởng phòng',
+  seed('huong-mvn', 'Hoàng Thị Hương', 'MIG', 'MVN', 'Tài chính – Kế toán', 'PHONG_TAI_CHINH_KE_TOAN', 'Trưởng phòng',
     'MIG: Kế toán trưởng.'),
-  seed('ha-tran-minh-mvn', 'Hà Trần Minh', 'MIG', 'MVN', 'Ban Giám đốc', 'Giám đốc',
+  seed('ha-tran-minh-mvn', 'Hà Trần Minh', 'MIG', 'MVN', 'Ban Giám đốc', 'BAN_TONG_GIAM_DOC', 'Giám đốc',
     'MIG: Trưởng phòng Phòng đầu tư.'),
-  seed('luc-thi-trang-mvn', 'Lục Thị Trang', 'MIG', 'MVN', 'Mua hàng – XNK', 'Trưởng phòng',
-    'MIG: Tổ trưởng Tổ Xuất nhập khẩu và vận chuyển (Phòng Kinh doanh).')
+  seed('luc-thi-trang-mvn', 'Lục Thị Trang', 'MIG', 'MVN', 'Mua hàng – XNK', 'PHONG_MUA_HANG_KHO', 'Trưởng phòng',
+    'MIG: Tổ trưởng Tổ Xuất nhập khẩu và vận chuyển (Phòng Kinh doanh).'),
+  // Kiêm nhiệm trong cùng MIG (tài khoản ở Ban Tổng Giám đốc)
+  seed('le-ngoc-ha-mig-kd', 'Lê Ngọc Hà', 'MIG', 'MIG', 'Kinh doanh', 'PHONG_KINH_DOANH', 'Trưởng phòng Kinh doanh',
+    'MIG: Phó Tổng Giám đốc 2 phụ trách kinh doanh, kiêm Trưởng phòng Kinh doanh.'),
+  seed('su-tu-tan-mig-qlsx', 'Sử Từ Tân', 'MIG', 'MIG', 'Quản lý sản xuất', 'KHOI_SAN_XUAT_MES', 'Trưởng phòng Quản lý sản xuất',
+    'MIG: Tổng Giám đốc, kiêm Trưởng phòng Quản lý sản xuất.'),
+  seed('huy-mig-mua-hang', 'Nguyễn Quang Huy', 'MIG', 'MIG', 'Mua hàng', 'PHONG_MUA_HANG_KHO', 'Trưởng phòng Mua hàng',
+    'MIG: Phó Tổng Giám đốc 1 phụ trách tài chính, văn phòng, mua hàng, kiêm Trưởng phòng Mua hàng.'),
+  seed('le-minh-khanh-mig-cong-nghe', 'Lê Minh Khánh', 'MIG', 'MIG', 'Ban Công nghệ', 'KHOI_RD_CONG_NGHE', 'Phó Tổng Giám đốc Kỹ thuật, phụ trách Ban Công nghệ',
+    'MIG: Phó Tổng Giám đốc 3 phụ trách kỹ thuật, phụ trách Ban Công nghệ.')
 ];
 
 /**
- * Gộp mục thật trên hồ sơ nhân sự với dữ liệu mẫu. Người nào đã có mục thật thì bỏ mục mẫu của người đó
- * (Hành chính – Nhân sự đã nhập, không hiện trùng).
+ * Gộp mục thật trên hồ sơ nhân sự với dữ liệu mẫu. Người nào đã có mục thật tại một công ty thì bỏ
+ * mục mẫu của người đó tại công ty ấy (Hành chính – Nhân sự đã nhập, không hiện trùng). Mục mẫu tại
+ * công ty khác vẫn giữ (ví dụ Nguyễn Quang Huy: kiêm nhiệm ở MVN và kiêm Trưởng phòng Mua hàng ở MIG).
  */
 export function collectSecondments(employees: ReadonlyArray<Pick<ERPEmployee, 'id' | 'fullName' | 'entity' | 'secondments'>>): SecondmentRow[] {
   const real: SecondmentRow[] = [];
@@ -265,8 +292,9 @@ export function collectSecondments(employees: ReadonlyArray<Pick<ERPEmployee, 'i
       real.push({ ...s, employeeId: emp.id, homeEntity: s.homeEntity || emp.entity, seed: false });
     }
   }
-  const covered = new Set(real.map((r) => normName(r.personName)));
-  const seeds: SecondmentRow[] = SECONDMENT_SEED.filter((s) => !covered.has(normName(s.personName))).map((s) => ({ ...s, seed: true }));
+  const key = (s: Pick<Secondment, 'personName' | 'hostEntity'>) => `${normName(s.personName)}|${s.hostEntity}`;
+  const covered = new Set(real.map(key));
+  const seeds: SecondmentRow[] = SECONDMENT_SEED.filter((s) => !covered.has(key(s))).map((s) => ({ ...s, seed: true }));
   return [...real, ...seeds];
 }
 

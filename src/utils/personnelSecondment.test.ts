@@ -13,6 +13,7 @@ import {
   validateSecondment,
   type Secondment
 } from './personnelSecondment';
+import { inferHostDepartmentCode } from './secondmentDept';
 
 const base = (over: Partial<Secondment> = {}): Secondment => ({
   ...blankSecondment('s1', '2026-12-16'),
@@ -83,31 +84,52 @@ assert.equal(canManageSecondments({ role: 'DEPT_HEAD', departmentCode: 'PHONG_TA
 assert.equal(canManageSecondments({ role: 'STAFF', departmentCode: 'PHONG_HANH_CHINH_NHAN_SU', status: 'LOCKED' } as never), false);
 assert.equal(canManageSecondments(null), false);
 
-// Dữ liệu mẫu: đúng 5 người, đều chưa xác nhận, không có email/số điện thoại
-const names = SECONDMENT_SEED.map((x) => x.personName).sort();
-assert.deepEqual(names, ['Hoàng Khánh Tùng', 'Hoàng Thị Hương', 'Hà Trần Minh', 'Lục Thị Trang', 'Nguyễn Quang Huy'].sort());
+// Dữ liệu mẫu: 5 mục kiêm nhiệm tại MVN + 4 mục kiêm nhiệm trong MIG, đều chưa xác nhận, không có email/số điện thoại
+assert.equal(SECONDMENT_SEED.length, 9);
+assert.equal(new Set(SECONDMENT_SEED.map((x) => x.id)).size, 9);
+const mvnSeeds = SECONDMENT_SEED.filter((x) => x.hostEntity === 'MVN');
+const migSeeds = SECONDMENT_SEED.filter((x) => x.hostEntity === 'MIG');
+assert.deepEqual(mvnSeeds.map((x) => x.personName).sort(), ['Hoàng Khánh Tùng', 'Hoàng Thị Hương', 'Hà Trần Minh', 'Lục Thị Trang', 'Nguyễn Quang Huy'].sort());
+assert.deepEqual(
+  migSeeds.map((x) => [x.personName, x.hostDepartmentCode]).sort(),
+  [
+    ['Lê Minh Khánh', 'KHOI_RD_CONG_NGHE'],
+    ['Lê Ngọc Hà', 'PHONG_KINH_DOANH'],
+    ['Nguyễn Quang Huy', 'PHONG_MUA_HANG_KHO'],
+    ['Sử Từ Tân', 'KHOI_SAN_XUAT_MES']
+  ].sort()
+);
 for (const x of SECONDMENT_SEED) {
   assert.equal(x.confirmed, false);
+  assert.equal(x.kind, 'KIEM_NHIEM', x.id);
   assert.match(x.note || '', /xác nhận/);
-  assert.doesNotMatch(JSON.stringify(x), /@|\b0\d{9}\b/);
+  assert.doesNotMatch(JSON.stringify(x), /@|\b0\d{9}\b|\+84/);
   assert.deepEqual(validateSecondment(x), [], x.id);
-  // Công ty gốc của cả 5 người là MIG (chốt 17/12/2026), kiêm nhiệm tại MVN
+  // Công ty gốc của mọi người trong mẫu là MIG (chốt 17/12/2026)
   assert.equal(x.homeEntity, 'MIG', x.id);
-  assert.equal(x.hostEntity, 'MVN', x.id);
+  assert.ok(x.hostDepartmentCode, x.id);
+  // Mã phòng ghi sẵn khớp với cách suy từ tên phòng (mục cũ không có mã vẫn ra cùng kết quả)
+  assert.equal(inferHostDepartmentCode(x.hostUnit, x.hostEntity), x.hostDepartmentCode, x.id);
 }
+// normalize giữ mã phòng hợp lệ, bỏ mã lạ, giữ '' (đã chọn không thuộc phòng nào)
+assert.equal(normalizeSecondments([{ ...s, hostDepartmentCode: 'PHONG_KINH_DOANH' }])[0].hostDepartmentCode, 'PHONG_KINH_DOANH');
+assert.equal('hostDepartmentCode' in normalizeSecondments([{ ...s, hostDepartmentCode: 'PHONG_LA' }])[0], false);
+assert.equal(normalizeSecondments([{ ...s, hostDepartmentCode: '' }])[0].hostDepartmentCode, '');
+assert.ok(validateSecondment(base({ hostDepartmentCode: 'XYZ' as never })).some((e) => /Mã phòng/.test(e)));
 
-// Gộp: mục thật của một người thay mục mẫu của người đó
+// Gộp: mục thật của một người tại một công ty thay mục mẫu của người đó tại công ty ấy
 const rows = collectSecondments([
   { id: 'e1', fullName: 'Nguyễn Quang Huy', entity: 'MIG', secondments: [base({ id: 'real-1', hostTitle: 'Phó Giám đốc MVN' })] as never },
   { id: 'e2', fullName: 'Ai Đó', entity: 'MVN' }
 ]);
 const huy = secondmentsOfPerson(rows, 'nguyễn quang huy');
-assert.equal(huy.length, 1);
-assert.equal(huy[0].seed, false);
-assert.equal(huy[0].employeeId, 'e1');
-assert.equal(rows.filter((r) => r.seed).length, 4);
-// Ai đang sang làm ở MVN vào một ngày
+assert.equal(huy.length, 2);
+assert.deepEqual(huy.map((r) => [r.hostEntity, r.seed]).sort(), [['MIG', true], ['MVN', false]]);
+assert.equal(huy.find((r) => !r.seed)!.employeeId, 'e1');
+assert.equal(rows.filter((r) => r.seed).length, 8);
+// Ai đang làm ở MVN / MIG vào một ngày
 assert.equal(secondedInto(rows, 'MVN', '2026-12-20').length, 5);
+assert.equal(secondedInto(rows, 'MIG', '2026-12-20').length, 4);
 assert.equal(secondedInto(rows, 'MSG', '2026-12-20').length, 0);
 
 console.log('personnelSecondment: OK');
