@@ -122,9 +122,16 @@ export function productionCostGate(lead: LeadLike, records: CostLike[]): Product
     };
   }
   if (found && typeof found.costVnd === 'number' && found.costVnd > 0) return { ok: true, costVnd: found.costVnd };
+  // Cổng này chỉ chặn lập báo giá (xem chú thích trên), nên câu báo không nhắc tới trình duyệt.
+  if (found) {
+    return {
+      ok: false,
+      message: 'Ban Công nghệ đã đánh giá cơ hội này nhưng chưa ghi chi phí đầu vào dự kiến (phân hệ 06). Có chi phí đầu vào rồi mới lập báo giá.'
+    };
+  }
   return {
     ok: false,
-    message: 'Ban Công nghệ chưa đánh giá khả thi và chi phí đầu vào dự kiến cho cơ hội này (phân hệ 06). Có đánh giá rồi mới trình duyệt dự án và lập báo giá.'
+    message: 'Ban Công nghệ chưa đánh giá khả thi và chi phí đầu vào dự kiến cho cơ hội này (phân hệ 06). Có đánh giá rồi mới lập báo giá.'
   };
 }
 

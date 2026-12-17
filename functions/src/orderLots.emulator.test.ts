@@ -97,6 +97,21 @@ async function main() {
   assert.equal(edit.result?.saved, 1, JSON.stringify(edit));
   assert.equal((await db.collection('erp_order_lots').doc('ol-lot-1').get()).get('note'), 'Sua');
 
+  // Hợp đồng proto / thiết kế chưa chốt: máy chủ từ chối lập lô dù cổng nghiệm thu đã mở.
+  await db.collection('erp_contracts').doc('ol-ct-2').set({ id: 'ol-ct-2', entity: 'MIG', code: 'HD-PROTO', contractModel: 'PROTO_HANG_MAU' });
+  await db.collection('erp_order_acceptance').doc('ol-plan-2').set({
+    id: 'ol-plan-2', planId: 'ol-plan-2', entity: 'MIG', contractId: 'ol-ct-2', massOpen: true,
+  });
+  const protoLot = await call(qa, [{ id: 'ol-lot-4', data: lot('ol-lot-4', 'ol-qa', { planId: 'ol-plan-2', contractId: 'ol-ct-2' }), merge: false }]);
+  assert.equal(protoLot.error?.status, 'FAILED_PRECONDITION', JSON.stringify(protoLot));
+  assert.equal((await db.collection('erp_order_lots').doc('ol-lot-4').get()).exists, false);
+  await db.collection('erp_contracts').doc('ol-ct-2').set({ contractModel: 'THIET_KE_THEO_DAC_TA', designPhase: 'CHOT_THIET_KE' }, { merge: true });
+  const notFrozen = await call(qa, [{ id: 'ol-lot-4', data: lot('ol-lot-4', 'ol-qa', { planId: 'ol-plan-2', contractId: 'ol-ct-2' }), merge: false }]);
+  assert.equal(notFrozen.error?.status, 'FAILED_PRECONDITION', JSON.stringify(notFrozen));
+  await db.collection('erp_contracts').doc('ol-ct-2').set({ designPhase: 'SAN_XUAT' }, { merge: true });
+  const frozen = await call(qa, [{ id: 'ol-lot-4', data: lot('ol-lot-4', 'ol-qa', { planId: 'ol-plan-2', contractId: 'ol-ct-2' }), merge: false }]);
+  assert.equal(frozen.result?.saved, 1, JSON.stringify(frozen));
+
   const garbage = await call(qa, [{ id: 'a/b', data: lot('a/b', 'ol-qa'), merge: false }]);
   assert.equal(garbage.error?.status, 'INVALID_ARGUMENT');
 
