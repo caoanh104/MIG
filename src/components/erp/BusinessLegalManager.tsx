@@ -565,8 +565,8 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
               Tự động lấy thông tin pháp nhân <strong>{COMPANY_CONFIG.name}</strong> (Đại diện:{' '}
-              <strong>{COMPANY_CONFIG.representativeName}</strong> - {COMPANY_CONFIG.representativeTitle}) từ{' '}
-              <code>src/config/company.ts</code>
+              <strong>{COMPANY_CONFIG.representativeName}</strong> - {COMPANY_CONFIG.representativeTitle}) từ thông tin
+              pháp nhân
             </p>
           </div>
 
@@ -920,7 +920,14 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
                             title="Chỉ chuyển khi báo giá đã duyệt và cả hai bên đã ký."
                             className="px-3 py-1.5 bg-slate-100 text-slate-400 rounded-lg font-bold text-[11px] inline-flex items-center gap-1.5 cursor-not-allowed"
                           >
-                            <Zap className="w-3.5 h-3.5" /> Chờ phê duyệt báo giá
+                            <Zap className="w-3.5 h-3.5" />{' '}
+                            {qt.status === 'APPROVED' || qt.status === 'SENT' || qt.status === 'ACCEPTED'
+                              ? !qt.partyBSignature?.signed
+                                ? 'Chờ MIG ký (Bên B)'
+                                : !qt.partyASignature?.signed
+                                  ? 'Chờ khách ký (Bên A)'
+                                  : 'Chờ khách chấp thuận'
+                              : 'Chờ phê duyệt báo giá'}
                           </button>
                         )}
                       </td>
