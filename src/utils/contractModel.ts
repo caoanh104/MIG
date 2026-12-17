@@ -30,7 +30,7 @@ export const CONTRACT_MODEL_ORDER: ContractModel[] = [
 
 export const CONTRACT_MODEL_LABELS: Record<ContractModel, string> = {
   SAN_XUAT_ON_DINH: 'Sản xuất ổn định',
-  PROTO_HANG_MAU: 'Proto, hàng mẫu',
+  PROTO_HANG_MAU: 'Prototype',
   THIET_KE_THEO_DAC_TA: 'Thiết kế theo đặc tả',
   SAN_PHAM_TU_PHAT_TRIEN: 'Sản phẩm tự phát triển, phân phối',
   HOP_TAC_SAN_PHAM: 'Hợp tác làm sản phẩm',
@@ -191,7 +191,7 @@ export function contractMassProductionGate(
     return fail(
       contract.contractModel === 'GIAI_PHAP_DE_TAI'
         ? 'Hợp đồng giải pháp, đề tài không sản xuất loạt. Muốn sản xuất thì lập hợp đồng riêng.'
-        : 'Hợp đồng proto, hàng mẫu kết thúc khi khách nhận mẫu, không sản xuất loạt.'
+        : 'Hợp đồng prototype kết thúc khi khách nhận mẫu, không sản xuất loạt.'
     );
   }
   if (profile.designGate && currentDesignPhase(contract) !== 'SAN_XUAT') {

@@ -3,7 +3,7 @@
  * Giao diện đã chặn bằng contractMassProductionGate (src/utils/contractModel.ts); ở đây chặn lại để
  * không ai gọi thẳng hàm writeOrderLots mà lách được. Không phụ thuộc firebase-admin.
  *
- * - Proto, hàng mẫu (PROTO_HANG_MAU) và Giải pháp, đề tài (GIAI_PHAP_DE_TAI): không sản xuất loạt.
+ * - Prototype (PROTO_HANG_MAU) và Giải pháp, đề tài (GIAI_PHAP_DE_TAI): không sản xuất loạt.
  * - Thiết kế theo đặc tả (THIET_KE_THEO_DAC_TA): phải chốt thiết kế (designPhase = SAN_XUAT) rồi mới lập lô.
  * - Hợp đồng chưa chọn loại hình, loại hình khác, hoặc không tìm thấy hợp đồng: không chặn (giữ như cũ).
  */
@@ -13,7 +13,7 @@ type Doc = Record<string, unknown>;
 
 /** Loại hình kết thúc ở hàng mẫu, không mở sản xuất loạt. Khớp endsAfterSample ở src/utils/contractModel.ts. */
 const ENDS_AFTER_SAMPLE: Record<string, string> = {
-  PROTO_HANG_MAU: 'Hợp đồng proto, hàng mẫu kết thúc khi khách nhận mẫu, không lập lô sản xuất loạt được.',
+  PROTO_HANG_MAU: 'Hợp đồng prototype kết thúc khi khách nhận mẫu, không lập lô sản xuất loạt được.',
   GIAI_PHAP_DE_TAI: 'Hợp đồng giải pháp, đề tài không sản xuất loạt. Muốn sản xuất thì lập hợp đồng riêng.',
 };
 

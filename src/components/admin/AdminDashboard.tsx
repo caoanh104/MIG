@@ -88,6 +88,7 @@ const PartnerGoodsPanel = lazy(() => import('../erp/PartnerGoodsPanel'));
 const ShipmentTrackerPanel = lazy(() => import('../erp/ShipmentTrackerPanel'));
 const SupplierDirectoryPanel = lazy(() => import('../erp/SupplierQuotesPanel').then((m) => ({ default: m.SupplierDirectoryPanel })));
 const RdOrderDeskPanel = lazy(() => import('../erp/RdOrderDeskPanel'));
+const Branch1Panel = lazy(() => import('../erp/branch1/Branch1Panel'));
 const LibraryPanel = lazy(() => import('../erp/vanthu/LibraryPanel'));
 const OfficeRegisterPanel = lazy(() => import('../erp/congvan/OfficeRegisterPanel'));
 const WorkPlanPanel = lazy(() => import('../erp/workplan/WorkPlanPanel'));
@@ -1036,6 +1037,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           onOpenSerialTrace={onOpenSerialTrace}
           onShowToast={handleToast}
         />
+      )}
+
+      {/* Lưu đồ VIII.2: Chi nhánh 1 bán sản phẩm rộng rãi ra thị trường trong nước */}
+      {activeSubsystem === 'CN1' && (
+        <Suspense fallback={null}>
+          <Branch1Panel onShowToast={handleToast} />
+        </Suspense>
       )}
 
       {/* Danh mục ý tưởng sản phẩm: Kinh doanh ghi nhận (KD04), khối kỹ thuật phối hợp (06) */}

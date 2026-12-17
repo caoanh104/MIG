@@ -165,6 +165,15 @@ export const SUBSYSTEMS: SubsystemMeta[] = [
     description: 'Hồ sơ thiết bị theo Serial & phần mềm, phiếu hỗ trợ 7 bước, kiểm tra điều kiện bảo hành miễn phí/có phí, đổi trả/cho mượn, lịch bảo trì định kỳ và cam kết SLA.',
     iconName: 'Headphones'
   },
+  {
+    code: 'CN1',
+    number: 'CN1',
+    title: 'Chi nhánh 1: Bán trong nước',
+    leadDept: 'Chi nhánh 1 (Tổ GPS Smart, Tổ SmartHome)',
+    group: 'business',
+    description: 'Lưu đồ VIII.2: tiếp nhận sản phẩm từ Ban Công nghệ, kế hoạch kinh doanh B2C/B2B trình Ban TGĐ duyệt, đại lý / nhà phân phối, chiến dịch quảng bá, phản hồi khách đưa vào lộ trình sản phẩm.',
+    iconName: 'Building2'
+  },
   // Nhóm Phát triển sản phẩm
   {
     code: '06_RD_NPI',
