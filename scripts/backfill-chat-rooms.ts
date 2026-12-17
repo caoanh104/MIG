@@ -7,6 +7,11 @@
  * ĐÃ XÁC NHẬN, đang hiệu lực hôm nay (giờ Việt Nam) trên erp_employees.secondments, nối với tài khoản
  * theo profileId / email (không theo tên). Mục hết hạn theo ngày chỉ bị gỡ khi chạy với --prune.
  *
+ * Cùng lượt đó ghi erp_users.extraDeptUntil (phòng kiêm nhiệm có QUYỀN THAO TÁC, functions/src/extraDepartments.ts):
+ * chỉ kiêm nhiệm đã xác nhận, đang hiệu lực, cùng pháp nhân với hồ sơ, không gồm Ban TGĐ. Mục hết hạn bị bỏ
+ * (rules tự so hạn nên quyền đã mất đúng ngày; ghi lại chỉ để dữ liệu gọn). Mục bắt đầu từ hôm nay trở về trước
+ * mà chưa có quyền (ví dụ ngày bắt đầu trong tương lai lúc nhập) được bật khi chạy script này.
+ *
  * Chỉ chuẩn bị script. Không tự chạy trên production.
  * Mặc định là xem trước. Thêm --apply mới ghi dữ liệu.
  * Mặc định chỉ THÊM người còn thiếu; thêm --prune để gỡ cả uid không còn thuộc phòng.
@@ -46,6 +51,7 @@ import {
   readChatStaffProfile,
   type ChatStaffProfile,
 } from '../functions/src/chatRooms';
+import { EXTRA_DEPT_FIELD, extraDeptUntilOf, extraDeptWriteNeeded } from '../functions/src/extraDepartments';
 
 const apply = process.argv.includes('--apply');
 const prune = process.argv.includes('--prune');
@@ -183,11 +189,24 @@ async function main() {
     if (apply) await ref.update({ memberUids: next });
   }
 
+  // Phòng kiêm nhiệm có quyền thao tác trên erp_users (không cần uid đăng nhập).
+  const today = vnToday();
+  let extraWrites = 0;
+  for (const d of users.docs) {
+    const data = d.data() as Record<string, unknown>;
+    const next = extraDeptUntilOf(data, secondmentsByProfile.get(d.id) || [], today);
+    if (!extraDeptWriteNeeded(data[EXTRA_DEPT_FIELD], next)) continue;
+    extraWrites += 1;
+    const codes = Object.keys(next);
+    console.log(`${apply ? 'Ghi' : 'Sẽ ghi'} erp_users/${d.id}.${EXTRA_DEPT_FIELD}: ${codes.length ? codes.join(', ') : '(xóa)'}`);
+    if (apply) await d.ref.update({ [EXTRA_DEPT_FIELD]: codes.length ? next : FieldValue.delete() });
+  }
+
   console.log(`Hồ sơ nhân sự chưa có đăng nhập (bỏ qua): ${noLogin}.`);
   console.log(`Hồ sơ nhân sự (erp_employees) có mục kiêm nhiệm đã xác nhận nhưng không nối được tài khoản (bỏ qua): ${unlinkedConfirmed}.`);
   console.log(apply
-    ? `Đã ghi ${writes} phòng.`
-    : `Xem trước xong, ${writes} phòng sẽ được ghi. Chạy lại với --apply khi đã kiểm tra.`);
+    ? `Đã ghi ${writes} phòng, ${extraWrites} hồ sơ phòng kiêm nhiệm.`
+    : `Xem trước xong, ${writes} phòng và ${extraWrites} hồ sơ phòng kiêm nhiệm sẽ được ghi. Chạy lại với --apply khi đã kiểm tra.`);
 }
 
 main().catch((error: unknown) => {

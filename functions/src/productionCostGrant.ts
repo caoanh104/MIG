@@ -28,6 +28,8 @@ export interface ProductionCostFileGrantInput {
   departmentCode: string;
   entity: string;
   role: string;
+  /** Phòng kiêm nhiệm còn hạn (activeExtraDepartmentCodes của extraDeptUntil). Không có thì []. */
+  extraDepartmentCodes?: readonly string[];
   recordId: string;
   recordExists: boolean;
   recordEntity: string;
@@ -48,6 +50,11 @@ function board(input: ProductionCostFileGrantInput): boolean {
   return input.role === 'SUPREME_ADMIN' || input.departmentCode === 'BAN_TONG_GIAM_DOC';
 }
 
+/** Thành viên phòng: phòng chính hoặc phòng kiêm nhiệm còn hạn (như deptIs trong firestore.rules). */
+function inDept(input: ProductionCostFileGrantInput, code: string): boolean {
+  return input.departmentCode === code || (input.extraDepartmentCodes || []).includes(code);
+}
+
 function entityCovers(input: ProductionCostFileGrantInput): boolean {
   return input.entity === 'ALL' || input.entity === input.recordEntity;
 }
@@ -55,7 +62,7 @@ function entityCovers(input: ProductionCostFileGrantInput): boolean {
 /** Cùng điều kiện canEnterProductionCost: Khối sản xuất đúng pháp nhân, hoặc Ban TGĐ. */
 function canUpload(input: ProductionCostFileGrantInput): boolean {
   if (board(input)) return true;
-  return input.departmentCode === 'KHOI_SAN_XUAT_MES' && entityCovers(input);
+  return inDept(input, 'KHOI_SAN_XUAT_MES') && entityCovers(input);
 }
 
 export type PcostReadScope = 'record' | 'own';
@@ -73,8 +80,8 @@ function readScopeOf(input: ProductionCostFileGrantInput): PcostReadScope | null
   const department =
     entityCovers(input) &&
     (board(input) ||
-      input.departmentCode === 'KHOI_SAN_XUAT_MES' ||
-      input.departmentCode === 'PHONG_KINH_DOANH');
+      inDept(input, 'KHOI_SAN_XUAT_MES') ||
+      inDept(input, 'PHONG_KINH_DOANH'));
   if (department) return 'record';
   if (input.uploaderUids.includes(input.uid)) return 'own';
   return null;
@@ -141,7 +148,7 @@ export function decideProductionCostFileGrant(input: ProductionCostFileGrantInpu
   const issue = productionCostFileIntentIssue(input.files[0]);
   if (issue) return deny('invalid-argument', issue);
   if (!canUpload(input)) {
-    const writer = board(input) || input.departmentCode === 'KHOI_SAN_XUAT_MES';
+    const writer = board(input) || inDept(input, 'KHOI_SAN_XUAT_MES');
     return deny(
       'permission-denied',
       writer

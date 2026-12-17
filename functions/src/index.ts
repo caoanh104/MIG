@@ -30,6 +30,7 @@ import {
   PCOST_RECORD_ID,
   productionCostUploaderUids,
 } from './productionCostGrant';
+import { activeExtraDepartmentCodes } from './extraDepartments';
 import {
   decideOrderUploadGrant,
   decideSupportUploadGrant,
@@ -186,6 +187,7 @@ async function resolveOrderActor(uid: string, email: string) {
       departmentCode: field('departmentCode'),
       entity: field('entity'),
       role: field('role'),
+      extraDeptUntil: snap.get('extraDeptUntil') as unknown,
     };
   };
   const verifiedEmail = email.trim().toLowerCase();
@@ -380,6 +382,7 @@ export const grantProductionCostFile = onCall({
     departmentCode: profile?.departmentCode || '',
     entity: profile?.entity || '',
     role: profile?.role || '',
+    extraDepartmentCodes: activeExtraDepartmentCodes(profile?.extraDeptUntil, Date.now()),
     recordId,
     recordExists: quote.exists,
     recordEntity: quote.entity,

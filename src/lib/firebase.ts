@@ -278,6 +278,8 @@ export async function saveErpDocument<T extends { id: string }>(
         if (collectionName === 'erp_assets') {
           cleanData.verifyToken = deleteField();
         }
+        // Phòng kiêm nhiệm chỉ máy chủ ghi (rules chặn). Ghi gộp không gửi trường này để giữ nguyên giá trị đang lưu.
+        if (collectionName === 'erp_users') delete cleanData.extraDeptUntil;
         await withFirestoreRetry(() =>
           setDoc(doc(db, collectionName, docId), cleanData, { merge: true })
         );
@@ -536,6 +538,7 @@ export async function saveErpDocumentsBatch<T extends { id: string }>(
           if (collectionName === 'erp_assets') {
             cleanData.verifyToken = deleteField();
           }
+          if (collectionName === 'erp_users') delete cleanData.extraDeptUntil;
           batch.set(doc(db, collectionName, docId), cleanData, { merge: true });
         }
         await batch.commit();

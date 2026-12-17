@@ -5,6 +5,8 @@
  * - syncDeptChatRoomsOnEmployee (ở đây): khi erp_employees đổi phần ảnh hưởng nhóm chat
  *   (profileId, email, mảng secondments).
  *
+ * Cùng lượt đó ghi erp_users.extraDeptUntil (phòng kiêm nhiệm có quyền thao tác, extraDepartments.ts).
+ *
  * Cả hai gọi syncProfileDeptRooms: tính lại TOÀN BỘ phòng dept_* của uid từ dữ liệu đang sống
  * (phòng chính + kiêm nhiệm đã xác nhận, đang hiệu lực theo ngày Việt Nam), thêm phòng thiếu,
  * gỡ khỏi phòng DEPT không còn lý do. Logic quyết định nằm ở chatRooms.ts và secondmentRooms.ts (có test).
@@ -42,6 +44,7 @@ import {
   vnToday,
   type ServerSecondment,
 } from './secondmentRooms';
+import { EXTRA_DEPT_FIELD, extraDeptUntilOf, extraDeptWriteNeeded, type ExtraDeptUntil } from './extraDepartments';
 
 const DATABASE_ID = 'ai-studio-migenterprisepla-81a490a9-3dae-4246-986a-7e31b2ea7156';
 const REGION = 'asia-southeast1';
@@ -188,13 +191,36 @@ async function linkedSecondments(profileId: string, profileData: Record<string, 
 }
 
 /**
+ * Ghi erp_users/{profileId}.extraDeptUntil (phòng kiêm nhiệm có quyền thao tác, extraDepartments.ts) khi khác
+ * giá trị đang lưu. Đọc lại hồ sơ trong giao dịch, chỉ ghi đúng một trường. Hồ sơ đã xóa thì thôi.
+ */
+async function writeExtraDepartments(profileId: string, next: ExtraDeptUntil): Promise<boolean> {
+  const ref = db().collection('erp_users').doc(profileId);
+  return db().runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists || !extraDeptWriteNeeded(snap.get(EXTRA_DEPT_FIELD), next)) return false;
+    tx.update(ref, { [EXTRA_DEPT_FIELD]: Object.keys(next).length ? next : FieldValue.delete() });
+    return true;
+  });
+}
+
+/** Chỉ tính lại extraDeptUntil (không đụng nhóm chat). Dùng khi lần ghi erp_users chỉ đổi trường này. */
+export async function syncProfileExtraDepartments(profileId: string): Promise<{ extraDepartments: string[]; wrote: boolean }> {
+  const current = await db().collection('erp_users').doc(profileId).get();
+  if (!current.exists) return { extraDepartments: [], wrote: false };
+  const data = current.data() as Record<string, unknown>;
+  const next = extraDeptUntilOf(data, await linkedSecondments(profileId, data), vnToday());
+  return { extraDepartments: Object.keys(next), wrote: await writeExtraDepartments(profileId, next) };
+}
+
+/**
  * Tính lại phòng dept_* cho uid của hồ sơ `profileId` từ dữ liệu đang sống.
  * `before`: hồ sơ trước lần ghi erp_users (nếu có), để gỡ uid cũ khi hồ sơ đổi sang uid khác / bị xóa.
  */
 export async function syncProfileDeptRooms(
   profileId: string,
   before: ChatStaffProfile | null = null,
-): Promise<{ uid: string | null; ensure: string[]; remove: string[] }> {
+): Promise<{ uid: string | null; ensure: string[]; remove: string[]; extraDepartments: string[] }> {
   // Đọc lại hồ sơ đang sống: các lần ghi dồn dập có thể tới không theo thứ tự.
   const current = await db().collection('erp_users').doc(profileId).get();
   const data = current.exists ? (current.data() as Record<string, unknown>) : null;
@@ -205,6 +231,12 @@ export async function syncProfileDeptRooms(
     ? (after.email === before?.email && beforeUid ? beforeUid : await loginUidOf(profileId, after.email))
     : null;
 
+  // Phòng kiêm nhiệm có quyền thao tác: tính theo hồ sơ (không cần uid đăng nhập), ghi khi khác.
+  const secondments = data ? await linkedSecondments(profileId, data) : [];
+  const extra = data ? extraDeptUntilOf(data, secondments, vnToday()) : {};
+  if (data) await writeExtraDepartments(profileId, extra);
+  const extraDepartments = Object.keys(extra);
+
   // Hồ sơ không còn trỏ uid cũ (đổi email, bị xóa): uid cũ ra khỏi mọi phòng dept_*.
   const removed: string[] = [];
   if (beforeUid && beforeUid !== afterUid) {
@@ -213,14 +245,13 @@ export async function syncProfileDeptRooms(
       removed.push(roomId);
     }
   }
-  if (!afterUid || !after || !data) return { uid: afterUid, ensure: [], remove: removed };
+  if (!afterUid || !after || !data) return { uid: afterUid, ensure: [], remove: removed, extraDepartments };
 
-  const secondments = await linkedSecondments(profileId, data);
   const claims = deptRoomClaimsOf(after, afterUid, secondments, vnToday());
   const plan = planDeptRoomSync(claims, await currentDeptRoomIds(afterUid));
   for (const roomId of plan.remove) await removeDeptMember(roomId, afterUid);
   for (const claim of plan.ensure) await ensureDeptClaim(claim, after.departmentName);
-  return { uid: afterUid, ensure: plan.ensure.map((c) => c.roomId), remove: [...removed, ...plan.remove] };
+  return { uid: afterUid, ensure: plan.ensure.map((c) => c.roomId), remove: [...removed, ...plan.remove], extraDepartments };
 }
 
 /**

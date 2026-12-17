@@ -14,7 +14,8 @@ import { logger } from 'firebase-functions';
 import { onDocumentWritten } from 'firebase-functions/v2/firestore';
 import { HttpsError, onCall } from 'firebase-functions/v2/https';
 import { CHAT_ROOMS, readChatStaffProfile } from './chatRooms';
-import { ensureCompanyRoom, syncProfileDeptRooms } from './chatDeptSync';
+import { ensureCompanyRoom, syncProfileDeptRooms, syncProfileExtraDepartments } from './chatDeptSync';
+import { onlyExtraDeptChanged } from './extraDepartments';
 import {
   CHAT_FILE_BUCKET,
   CHAT_SERVICE_ACCOUNT,
@@ -42,10 +43,21 @@ export const syncDeptChatRooms = onDocumentWritten({
   if (!profileId) return;
   const beforeSnap = event.data?.before;
   const before = beforeSnap?.exists ? readChatStaffProfile(beforeSnap.data() as Record<string, unknown>) : null;
+  const afterSnap = event.data?.after;
+  // Lần ghi chỉ đổi extraDeptUntil (máy chủ tự ghi): không đồng bộ nhóm chat, chỉ kiểm lại giá trị.
+  // Ghi khi khác giá trị tính được nên lượt kiểm này không ghi nữa: không lặp.
+  if (onlyExtraDeptChanged(
+    beforeSnap?.exists ? (beforeSnap.data() as Record<string, unknown>) : null,
+    afterSnap?.exists ? (afterSnap.data() as Record<string, unknown>) : null,
+  )) {
+    const extra = await syncProfileExtraDepartments(profileId);
+    logger.info('syncDeptChatRooms: chỉ phòng kiêm nhiệm', { profileId, ...extra });
+    return;
+  }
   await ensureCompanyRoom();
   // Phòng chính + phòng kiêm nhiệm đã xác nhận (chatDeptSync.ts); gỡ phòng không còn lý do.
   const result = await syncProfileDeptRooms(profileId, before);
-  logger.info('syncDeptChatRooms', { profileId, ensure: result.ensure, remove: result.remove });
+  logger.info('syncDeptChatRooms', { profileId, ensure: result.ensure, remove: result.remove, extraDepartments: result.extraDepartments });
 });
 
 function text(value: unknown): string {
