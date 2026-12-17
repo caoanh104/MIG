@@ -224,7 +224,8 @@ export interface InviteConcurrent {
  * Nhóm nhân sự đang làm việc theo phòng ban, chỉ lấy người cùng pháp nhân với cuộc họp (hoặc tài khoản ALL).
  * people là danh sách PeoplePicker đang dùng (đã lọc ACTIVE, không phải khách). Lọc lại cho chắc.
  * concurrent: người kiêm nhiệm vào phòng tại pháp nhân của cuộc họp, được cộng vào phòng đó
- * (chỉ khi người đó có trong people). Chỉ ảnh hưởng danh sách mời, không cấp quyền.
+ * (chỉ khi người đó có trong people). Một mục tính vào nhiều phòng cho nhiều link, nên người đó có mặt ở
+ * từng phòng. Chỉ ảnh hưởng danh sách mời, không cấp quyền.
  */
 export function departmentGroups(people: readonly InvitePerson[], entity: string, concurrent: readonly InviteConcurrent[] = [], labelOf: (code: string) => string = (code) => code): DepartmentGroup[] {
   const map = new Map<string, DepartmentGroup>();

@@ -1,8 +1,17 @@
 /**
  * Phòng nhắn tin theo phòng ban và phòng toàn công ty (docs/chat/HOP_DONG_CHUNG.md).
- * Logic thuần, không gọi Firebase: hàm Cloud Function syncDeptChatRooms và
- * scripts/backfill-chat-rooms.ts dùng chung.
+ * Logic thuần, không gọi Firebase: hàm Cloud Function syncDeptChatRooms, syncDeptChatRoomsOnEmployee
+ * và scripts/backfill-chat-rooms.ts dùng chung.
+ *
+ * Một uid thuộc phòng chính (departmentCode) và các phòng nhận của mục kiêm nhiệm / biệt phái /
+ * điều chuyển ĐÃ XÁC NHẬN, đang hiệu lực (secondmentRooms.ts). Chỉ quyết định thành viên nhóm chat,
+ * không cấp quyền thao tác nào khác.
  */
+import {
+  serverHostDeptCodes,
+  serverSecondmentActive,
+  type ServerSecondment,
+} from './secondmentRooms';
 
 export const CHAT_ROOMS = 'chat_rooms';
 export const COMPANY_ROOM_ID = 'company';
@@ -159,31 +168,105 @@ export function removeMember(current: unknown, uid: string): MemberChange {
   return { action: 'write', memberUids: list.filter((v) => v !== uid) };
 }
 
+/** Một lý do để uid ở trong phòng dept_*: phòng chính và/hoặc kiêm nhiệm tại các pháp nhân. */
+export interface DeptRoomClaim {
+  roomId: string;
+  departmentCode: string;
+  uid: string;
+  /** true: phòng chính theo departmentCode của tài khoản. */
+  primary: boolean;
+  /** Pháp nhân nơi kiêm nhiệm vào phòng này (rỗng nếu chỉ là phòng chính). */
+  hostEntities: string[];
+}
+
+/**
+ * Các phòng dept_* mà uid phải thuộc: phòng chính + phòng nhận của mục kiêm nhiệm ĐÃ XÁC NHẬN,
+ * đang hiệu lực vào ngày `on`. Tài khoản khóa / không phải nhân sự nội bộ / chưa có uid: không phòng nào.
+ * `secondments` phải là mục đã nối chắc chắn với hồ sơ này (theo profileId / email, không theo tên).
+ */
+export function deptRoomClaimsOf(
+  profile: ChatStaffProfile | null,
+  uid: string | null,
+  secondments: readonly ServerSecondment[] = [],
+  on = '',
+): DeptRoomClaim[] {
+  if (!uid || !profile || !isActiveInternalStaff(profile)) return [];
+  const claims = new Map<string, DeptRoomClaim>();
+  if (isValidDepartmentCode(profile.departmentCode)) {
+    const roomId = deptRoomId(profile.departmentCode);
+    claims.set(roomId, { roomId, departmentCode: profile.departmentCode, uid, primary: true, hostEntities: [] });
+  }
+  for (const s of secondments) {
+    if (!s.confirmed || !on || !serverSecondmentActive(s, on)) continue;
+    for (const code of serverHostDeptCodes(s)) {
+      const roomId = deptRoomId(code);
+      const claim = claims.get(roomId) || { roomId, departmentCode: code, uid, primary: false, hostEntities: [] };
+      if (!claim.hostEntities.includes(s.hostEntity)) claim.hostEntities.push(s.hostEntity);
+      claims.set(roomId, claim);
+    }
+  }
+  return [...claims.values()].sort((a, b) => a.roomId.localeCompare(b.roomId));
+}
+
+/**
+ * Phòng dept_* hiện dùng chung mọi pháp nhân (không có trường entity) nên nhận mọi kiêm nhiệm.
+ * Phòng có `entity` (MIG/MVN/MSG) thì người kiêm nhiệm chỉ vào khi kiêm nhiệm đúng pháp nhân đó.
+ * Phòng chính giữ như cũ (không xét pháp nhân).
+ */
+export function claimAllowedInRoom(claim: Pick<DeptRoomClaim, 'primary' | 'hostEntities'>, roomEntity: unknown): boolean {
+  if (claim.primary) return true;
+  const entity = typeof roomEntity === 'string' ? roomEntity.trim() : '';
+  if (!entity || entity === 'ALL') return claim.hostEntities.length > 0;
+  return claim.hostEntities.includes(entity);
+}
+
+/**
+ * Đồng bộ một uid: bảo đảm các phòng trong `claims`, gỡ khỏi phòng DEPT đang có uid mà không còn lý do.
+ * `currentDeptRoomIds`: các phòng type DEPT đang chứa uid.
+ */
+export function planDeptRoomSync(claims: readonly DeptRoomClaim[], currentDeptRoomIds: readonly string[]): {
+  ensure: DeptRoomClaim[];
+  remove: string[];
+} {
+  const wanted = new Set(claims.map((c) => c.roomId));
+  return {
+    ensure: [...claims],
+    remove: Array.from(new Set(currentDeptRoomIds)).filter((id) => !wanted.has(id)).sort(),
+  };
+}
+
 /**
  * Backfill: từ toàn bộ hồ sơ (đã có uid đăng nhập), tính memberUids mong muốn cho từng phòng.
- * Một uid chỉ thuộc một phòng: nếu hai hồ sơ cùng trỏ một uid mà khác phòng thì giữ hồ sơ có id == uid.
+ * Mỗi uid lấy theo MỘT hồ sơ: nếu hai hồ sơ cùng trỏ một uid thì giữ hồ sơ có id == uid.
+ * uid đó vào phòng chính và các phòng kiêm nhiệm đã xác nhận, đang hiệu lực vào ngày `on`.
+ * `roomEntityOf`: pháp nhân của phòng đang có (rỗng nếu phòng chưa có / không ghi pháp nhân).
  */
 export function desiredDeptRooms(
-  profiles: Array<{ profileId: string; uid: string | null; profile: ChatStaffProfile | null }>,
+  profiles: Array<{ profileId: string; uid: string | null; profile: ChatStaffProfile | null; secondments?: ServerSecondment[] }>,
+  options: { on?: string; roomEntityOf?: (roomId: string) => unknown } = {},
 ): Map<string, { departmentCode: string; departmentName: string; entity: string; memberUids: string[] }> {
-  const chosen = new Map<string, { profileId: string; membership: NonNullable<ReturnType<typeof deptMembershipOf>>; profile: ChatStaffProfile }>();
+  const chosen = new Map<string, { profileId: string; claims: DeptRoomClaim[]; profile: ChatStaffProfile }>();
   for (const row of profiles) {
-    const membership = deptMembershipOf(row.profile, row.uid);
-    if (!membership || !row.profile) continue;
-    const previous = chosen.get(membership.uid);
-    if (previous && previous.profileId === membership.uid) continue;
-    chosen.set(membership.uid, { profileId: row.profileId, membership, profile: row.profile });
+    const claims = deptRoomClaimsOf(row.profile, row.uid, row.secondments || [], options.on || '');
+    if (!claims.length || !row.profile || !row.uid) continue;
+    const previous = chosen.get(row.uid);
+    if (previous && previous.profileId === row.uid) continue;
+    chosen.set(row.uid, { profileId: row.profileId, claims, profile: row.profile });
   }
   const rooms = new Map<string, { departmentCode: string; departmentName: string; entity: string; memberUids: string[] }>();
-  for (const { membership, profile } of chosen.values()) {
-    const room = rooms.get(membership.roomId) || {
-      departmentCode: membership.departmentCode,
-      departmentName: profile.departmentName,
-      entity: '',
-      memberUids: [],
-    };
-    room.memberUids.push(membership.uid);
-    rooms.set(membership.roomId, room);
+  for (const { claims, profile } of chosen.values()) {
+    for (const claim of claims) {
+      if (!claimAllowedInRoom(claim, options.roomEntityOf ? options.roomEntityOf(claim.roomId) : '')) continue;
+      const room = rooms.get(claim.roomId) || {
+        departmentCode: claim.departmentCode,
+        departmentName: '',
+        entity: '',
+        memberUids: [],
+      };
+      if (claim.primary && !room.departmentName) room.departmentName = profile.departmentName;
+      room.memberUids.push(claim.uid);
+      rooms.set(claim.roomId, room);
+    }
   }
   for (const room of rooms.values()) room.memberUids = uniqueSorted(room.memberUids);
   return rooms;

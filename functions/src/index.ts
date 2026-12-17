@@ -555,6 +555,10 @@ export { manageStaffAccount, clearPasswordReset } from './staffAccountCallables'
  *   firebase deploy --only functions:mig:grantChatFile --project leafy-summer-428518-c1
  */
 export { syncDeptChatRooms, grantChatFile } from './chatCallables';
+// Nhóm chat phòng ban có cả người kiêm nhiệm: trigger erp_employees (mục kiêm nhiệm đã xác nhận).
+// Cùng tài khoản dịch vụ mig-chat, không cần IAM mới. Deploy cùng syncDeptChatRooms:
+//   firebase deploy --only functions:mig:syncDeptChatRooms,functions:mig:syncDeptChatRoomsOnEmployee --project leafy-summer-428518-c1
+export { syncDeptChatRoomsOnEmployee } from './chatDeptSync';
 export {
   activateDueDocRevisions,
   decideDocApproval,
