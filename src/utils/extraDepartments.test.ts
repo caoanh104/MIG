@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
-import { activeExtraDepartments, extraDeptSubsystems, isDeptMember } from './extraDepartments';
+import { activeExtraDepartments, extraDeptSubsystems, isDeptMember, isExtraDeptHead } from './extraDepartments';
+import { canApproveNcr, canConfirmScan, isDeptHeadOf, isRulesDeptHeadOf } from './dutyRoles';
+import { kd04PriceEdits } from './kd04PricePolicy';
 import { canEditShipment, canMarkSampleMade, canRecordQa, canConfirmCustomerApproval } from './orderFulfillment';
 import { canEnterProductionCost, canEnterTechCost } from './productionCost';
 import { canEditContractSetup } from './contractModel';
@@ -45,5 +47,20 @@ const perms = [
 ] as never;
 assert.deepEqual(extraDeptSubsystems(tung, perms, NOW), ['04_CRM', '05_BAO_GIA_HOP_DONG', '11_CHAT_LUONG']);
 assert.deepEqual(extraDeptSubsystems(plain, perms, NOW), []);
+
+// Trưởng phòng kiêm nhiệm (extraDeptHeadUntil): chỉ ở chỗ rules dùng isDeptHeadOf
+const trang = { id: 'trang', role: 'STAFF', departmentCode: 'PHONG_KINH_DOANH', entity: 'MIG', status: 'ACTIVE',
+  extraDeptUntil: { PHONG_QA_QC: FUTURE }, extraDeptHeadUntil: { PHONG_QA_QC: FUTURE, KHOI_SAN_XUAT_MES: PAST } } as never;
+assert.ok(isExtraDeptHead(trang, 'PHONG_QA_QC'));
+assert.ok(!isExtraDeptHead(trang, 'KHOI_SAN_XUAT_MES'), 'hết hạn');
+assert.ok(!isExtraDeptHead(tung, 'PHONG_QA_QC'), 'thành viên kiêm nhiệm không phải trưởng phòng');
+assert.ok(isRulesDeptHeadOf(trang, 'PHONG_QA_QC'));
+assert.ok(!isDeptHeadOf(trang, 'PHONG_QA_QC'), 'chỗ rules so role/phòng trực tiếp vẫn theo phòng chính');
+assert.ok(canApproveNcr(trang));
+assert.ok(canConfirmScan(trang));
+assert.ok(!canApproveNcr(tung));
+assert.ok(!isRulesDeptHeadOf({ ...(trang as object), status: 'LOCKED' } as never, 'PHONG_QA_QC'));
+assert.ok(kd04PriceEdits({ role: 'STAFF', departmentCode: 'PHONG_QA_QC', entity: 'MIG', status: 'ACTIVE', extraDeptHeadUntil: { PHONG_KINH_DOANH: FUTURE } } as never).canEditDiscountCap);
+assert.ok(!kd04PriceEdits(tung).canEditDiscountCap);
 
 console.log('extraDepartments.test.ts (client): OK');

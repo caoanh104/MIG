@@ -239,10 +239,11 @@ service cloud.firestore {
       return isAdmin() || !incoming().diff(existing()).affectedKeys().hasAny(['entity']);
     }
 
+    // Trưởng phòng kiêm nhiệm: extraDeptHeadUntil = {mã phòng: hạn (ms)} do máy chủ ghi (functions/src/extraDepartments.ts).
     function activeDeptHead(profile, dept) {
-      return profileIsActive(profile) &&
-        profile.get('role', '') == 'DEPT_HEAD' &&
-        profile.get('departmentCode', '') == dept;
+      return profileIsActive(profile) && (
+        (profile.get('role', '') == 'DEPT_HEAD' && profile.get('departmentCode', '') == dept) ||
+        profile.get('extraDeptHeadUntil', {}).get(dept, 0) > request.time.toMillis());
     }
 
     function isDeptHeadOf(dept) {
@@ -1255,7 +1256,7 @@ service cloud.firestore {
       allow get: if isOwnStaffProfile(docId) || directoryCanGet();
       allow list: if directoryCanList();
       allow create: if subsystemCanonicalAdmin() && hasValidId(docId) &&
-        !('password' in incoming()) && !('extraDeptUntil' in incoming()) &&
+        !('password' in incoming()) && !('extraDeptUntil' in incoming()) && !('extraDeptHeadUntil' in incoming()) &&
         isValidBoundedString('fullName', 200) &&
         isValidBoundedString('email', 200) &&
         isValidBoundedString('departmentCode', 64) &&
@@ -1266,7 +1267,7 @@ service cloud.firestore {
         isValidBoundedString('email', 200) &&
         isValidBoundedString('departmentCode', 64) &&
         isValidBoundedString('roleCode', 64) &&
-        fieldLocked('extraDeptUntil') &&
+        fieldLocked('extraDeptUntil') && fieldLocked('extraDeptHeadUntil') &&
         (subsystemCanonicalAdmin() || isSelfUserProfileUpdate(docId));
       // Forced-password state is cleared only by the authenticated server rotation flow.
       allow delete: if subsystemCanonicalAdmin();
