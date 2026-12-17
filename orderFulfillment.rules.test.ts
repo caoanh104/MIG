@@ -99,7 +99,10 @@ async function main() {
       user('demoted-admin', 'PHONG_KINH_DOANH', 'STAFF', 'MIG'),
       user('mvn-1', 'PHONG_KINH_DOANH', 'STAFF', 'MVN'),
       user('mvn-head', 'KHOI_SAN_XUAT_MES', 'DEPT_HEAD', 'MVN'),
-      user('mes-head', 'KHOI_SAN_XUAT_MES', 'DEPT_HEAD', 'MIG')
+      user('mes-head', 'KHOI_SAN_XUAT_MES', 'DEPT_HEAD', 'MIG'),
+      // Kiêm nhiệm QA (extraDeptUntil do máy chủ ghi): còn hạn / đã hết hạn.
+      user('sec-qa', 'PHONG_CSKH_BAO_HANH', 'STAFF', 'MIG', { extraDeptUntil: { PHONG_QA_QC: Date.UTC(9999, 11, 31) } }),
+      user('sec-qa-old', 'PHONG_CSKH_BAO_HANH', 'STAFF', 'MIG', { extraDeptUntil: { PHONG_QA_QC: Date.now() - 60000 } })
     ];
     for (const item of users) await setDoc(doc(db, 'erp_users', item.id), item);
     await setDoc(doc(db, 'erp_user_by_email', 'head@mig.com.vn'), { profileId: 'usr-head', email: 'head@mig.com.vn' });
@@ -422,6 +425,11 @@ async function main() {
   await expectAllow('sản xuất ghi đã làm mẫu', setDoc(doc(prod, 'erp_order_acceptance', 'plan-new-1'), made));
   const passedQa = must(recordSampleQa(made, 'PASS', 'KCS đạt', 'qa-1', NOW), 'qa');
   await expectDeny('nhân viên kinh doanh không chốt ý khách', setDoc(doc(sales, 'erp_order_acceptance', 'plan-new-1'), must(confirmSampleCustomer({ ...passedQa, boardQuality: { by: 'Ban TGĐ', byUid: 'board-1', at: NOW, note: '' } }, 'APPROVED', 'Đồng ý', 'sales-1', NOW), 'cust-sales')));
+  await expectDeny('kiêm nhiệm QA đã hết hạn không ghi KCS', setDoc(doc(as('sec-qa-old'), 'erp_order_acceptance', 'plan-new-1'), must(recordSampleQa(made, 'PASS', 'Đạt', 'sec-qa-old', NOW), 'qa-sec-old')));
+  await expectAllow('người kiêm nhiệm QA ghi KCS', setDoc(doc(as('sec-qa'), 'erp_order_acceptance', 'plan-new-1'), must(recordSampleQa(made, 'PASS', 'Đạt', 'sec-qa', NOW), 'qa-sec')));
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), 'erp_order_acceptance', 'plan-new-1'), made);
+  });
   await expectAllow('QA/KCS ghi đạt', setDoc(doc(qa, 'erp_order_acceptance', 'plan-new-1'), passedQa));
   // Lưu đồ V10.03 bước VI: Ban TGĐ duyệt chất lượng mẫu trước khi khách xác nhận.
   assert.equal(confirmSampleCustomer(passedQa, 'APPROVED', 'Đồng ý', 'auth-head', NOW).ok, false);
@@ -451,6 +459,12 @@ async function main() {
     now: NOW
   }), 'lot-log');
   await expectAllow('QA tạo lô cho kho vận', lotSet(lotBy.qa, 'lot-log-1', lotLog));
+  // Phiếu lô qua writeOrderLots: người kiêm nhiệm QA còn hạn ghi được, hết hạn thì không.
+  const secLot = (uid: string, id: string) => must(initialLot({
+    id, acceptance: stored, lotCode: `LO-${id}`, quantityAccepted: 1, quantityRejected: 0, uid, now: NOW
+  }), id);
+  await expectDeny('kiêm nhiệm QA đã hết hạn không tạo lô', lotSet(caller('sec-qa-old'), 'lot-sec-old', secLot('sec-qa-old', 'lot-sec-old')));
+  await expectAllow('người kiêm nhiệm QA tạo lô', lotSet(caller('sec-qa'), 'lot-sec-1', secLot('sec-qa', 'lot-sec-1')));
   await expectDeny('kho vận không sửa ghi chú lô', lotSet(lotBy.logistics, 'lot-log-1', {
     ...lotLog,
     note: 'sửa kho',

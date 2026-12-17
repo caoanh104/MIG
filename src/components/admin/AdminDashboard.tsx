@@ -16,6 +16,7 @@ import {
 import { downloadXlsx, xlsxFailureMessage } from '../../utils/xlsxExport';
 import { buildExportRows, sectionsFromDomTables, type ExportSection } from '../../utils/subsystemExport';
 import { DemoDataBanner } from '../common/DemoDataBanner';
+import { NPI_DEMO_NOTICE } from '../../utils/rdOrder';
 import { ConfirmDialog } from '../common/ConfirmDialog';
 import { expandSerialRange } from '../../utils/serials';
 import { addMonthsToViDate } from '../../utils/viDate';
@@ -85,6 +86,7 @@ const GateReviewPanel = lazy(() => import('../erp/GateReviewPanel'));
 const ProductionCostPanel = lazy(() => import('../erp/ProductionCostPanel'));
 const PartnerGoodsPanel = lazy(() => import('../erp/PartnerGoodsPanel'));
 const ShipmentTrackerPanel = lazy(() => import('../erp/ShipmentTrackerPanel'));
+const RdOrderDeskPanel = lazy(() => import('../erp/RdOrderDeskPanel'));
 const LibraryPanel = lazy(() => import('../erp/vanthu/LibraryPanel'));
 const OfficeRegisterPanel = lazy(() => import('../erp/congvan/OfficeRegisterPanel'));
 const WorkPlanPanel = lazy(() => import('../erp/workplan/WorkPlanPanel'));
@@ -1056,9 +1058,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         </Suspense>
       )}
 
+      {/* Đơn hàng cần phối hợp (phần KD06 của Ban Công nghệ, QA, Sản xuất) */}
+      {(activeSubsystem === '06_RD_NPI' || activeSubsystem === '11_THUC_HIEN_SX' || activeSubsystem === '12_CHAT_LUONG') && (
+        <Suspense fallback={null}>
+          <RdOrderDeskPanel subsystem={activeSubsystem} onShowToast={handleToast} />
+        </Suspense>
+      )}
+
       {/* 06: R&D VA NPI (QUY TRINH 8 GIAI DOAN) */}
       {activeSubsystem === '06_RD_NPI' && (
         <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-6">
+          <DemoDataBanner message={NPI_DEMO_NOTICE} />
           <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-slate-200">
             <div>
               <h3 className="text-base font-bold text-slate-900">Quy Trình Nghiên Cứu & Phát Triển NPI (8 Giai Đoạn Đưa SP Mới Ra Thị Trường)</h3>

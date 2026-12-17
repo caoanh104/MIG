@@ -1042,6 +1042,11 @@ export interface ERPUserAccount {
   accountKind?: 'STAFF' | 'CUSTOMER';
   /** true: chặn ứng dụng cho đến khi nhân sự tự đổi mật khẩu và tắt cờ này. */
   mustChangePassword?: boolean;
+  /**
+   * Phòng kiêm nhiệm có quyền thao tác: { mã phòng: hạn (ms) }. Chỉ máy chủ ghi (functions/src/extraDepartments.ts),
+   * rules chặn mọi lần ghi từ ứng dụng. Xem src/utils/extraDepartments.ts.
+   */
+  extraDeptUntil?: Record<string, number>;
   updatedAt: string;
 }
 
@@ -1139,6 +1144,12 @@ export interface ContractResearchMilestone {
   createdByUid: string;
   acceptedAt?: string;
   acceptedByUid?: string;
+  /** Nhận xét tiến độ / kết quả của mốc (Ban Công nghệ, Kinh doanh). */
+  reviewNote?: string;
+  /** Bằng chứng: đường link tài liệu, ảnh, biên bản (Drive, tài liệu kỹ thuật...). */
+  evidenceLinks?: string[];
+  reviewedAt?: string;
+  reviewedByUid?: string;
 }
 
 export type FeasibilityStatus = 'NONE' | 'PENDING' | 'APPROVED' | 'REJECTED';

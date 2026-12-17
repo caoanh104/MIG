@@ -10,6 +10,8 @@
  * `let` chỉ tính khi dùng; get()/exists() = trạng thái trước lô (các tài liệu được tra không thuộc erp_order_lots).
  */
 import { affectedKeys, deepEqual, mergeDoc, type Caller, type Reader } from './attendanceWrite';
+import { isDeptMember } from './extraDepartments';
+import { CONTRACT_COLLECTION, contractLotGate } from './orderLotsContractGate';
 
 export const LOT_COLLECTION = 'erp_order_lots';
 export const MAX_LOT_WRITES = 10;
@@ -106,9 +108,10 @@ const actorDept = (d: Doc) => g(d, 'departmentCode', '');
 const actorBoard = (d: Doc) => g(d, 'role', '') === 'SUPREME_ADMIN' || actorDept(d) === 'BAN_TONG_GIAM_DOC';
 const actorBroad = (d: Doc) => actorBoard(d) || g(d, 'entity', '') === 'ALL';
 const actorEntityOk = (d: Doc, n: Doc) => actorBroad(d) || eq(g(d, 'entity', ''), f(n, 'entity'));
+/** deptIs của rules: phòng chính hoặc phòng kiêm nhiệm còn hạn (extraDeptUntil). */
+const deptIs = (d: Doc, dept: string) => isDeptMember(d, dept, Date.now());
 function logisticsActor(d: Doc): boolean {
-  const dept = actorDept(d);
-  return actorBoard(d) || dept === 'PHONG_MUA_HANG_KHO' || dept === 'PHONG_KINH_DOANH';
+  return actorBoard(d) || deptIs(d, 'PHONG_MUA_HANG_KHO') || deptIs(d, 'PHONG_KINH_DOANH');
 }
 
 function fulfillmentTouchOk(c: Ctx, n: Doc): boolean {
@@ -184,7 +187,7 @@ function lotCreateOk(c: Ctx, docId: string, n: Doc): boolean {
   const qa = () => {
     if (c.admin) return true;
     const data = c.actor();
-    return actorActive(data) && actorEntityOk(data, n) && (actorBoard(data) || actorDept(data) === 'PHONG_QA_QC');
+    return actorActive(data) && actorEntityOk(data, n) && (actorBoard(data) || deptIs(data, 'PHONG_QA_QC'));
   };
   return branch(() => qa() &&
     lotShapeOk(c, docId, n) &&
@@ -279,7 +282,7 @@ function lotLinkOnlyOk(c: Ctx, n: Doc, e: Doc): boolean {
 function lotUpdateOk(c: Ctx, docId: string, n: Doc, e: Doc): boolean {
   // let active/qa/shipper/board: lười, actor chỉ nạp khi không phải token admin.
   const active = () => c.admin || (actorActive(c.actor()) && actorEntityOk(c.actor(), n));
-  const qa = () => active() && (c.admin || actorBoard(c.actor()) || actorDept(c.actor()) === 'PHONG_QA_QC');
+  const qa = () => active() && (c.admin || actorBoard(c.actor()) || deptIs(c.actor(), 'PHONG_QA_QC'));
   const shipper = () => active() && (c.admin || logisticsActor(c.actor()));
   const board = () => active() && (c.admin || actorBoard(c.actor()));
   return branch(() => lotShapeOk(c, docId, n) &&
@@ -355,7 +358,11 @@ export async function planOrderLotWrites(
   caller: Caller,
   writes: LotWrite[],
   read: Reader
-): Promise<{ ok: true; plan: LotWrite[] } | { ok: false; code: 'invalid-argument' | 'permission-denied' | 'aborted'; message: string }> {
+): Promise<{ ok: true; plan: LotWrite[] } | {
+  ok: false;
+  code: 'invalid-argument' | 'permission-denied' | 'aborted' | 'failed-precondition';
+  message: string;
+}> {
   if (!Array.isArray(writes) || writes.length === 0 || writes.length > MAX_LOT_WRITES) {
     return { ok: false, code: 'invalid-argument', message: `Cần từ 1 đến ${MAX_LOT_WRITES} lô mỗi lần lưu.` };
   }
@@ -383,6 +390,8 @@ export async function planOrderLotWrites(
     if (idShapeOk(n.planId)) need.add(`erp_order_acceptance/${n.planId}`);
     if (idShapeOk(n.ncrId)) need.add(`erp_ncr/${n.ncrId}`);
     if (e && idShapeOk(e.linkedShipmentId)) need.add(`erp_order_shipments/${e.linkedShipmentId}`);
+    // Lô mới: tra hợp đồng để chặn theo loại hình (orderLotsContractGate.ts).
+    if (!e && idShapeOk(n.contractId)) need.add(`${CONTRACT_COLLECTION}/${n.contractId}`);
   });
   await Promise.all([...need].map(load));
 
@@ -410,6 +419,10 @@ export async function planOrderLotWrites(
     const after = afters[i];
     const allowed = before ? lotUpdateOk(ctx, w.id, after, before) : lotCreateOk(ctx, w.id, after);
     if (!allowed) return { ok: false, code: 'permission-denied', message: 'Không có quyền thực hiện thao tác này.' };
+    if (!before) {
+      const gate = contractLotGate(idShapeOk(after.contractId) ? cache.get(`${CONTRACT_COLLECTION}/${after.contractId}`) : null);
+      if (!gate.ok) return { ok: false, code: 'failed-precondition', message: gate.message };
+    }
   }
   return { ok: true, plan: writes };
 }

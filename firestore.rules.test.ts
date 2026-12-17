@@ -4568,6 +4568,71 @@ async function main() {
     assert.equal((await getDoc(doc(root, 'erp_approvals', 'apr-cv-deny'))).get('status'), 'Chờ phê duyệt');
   });
 
+  // Kiêm nhiệm có quyền thao tác: erp_users.extraDeptUntil = { mã phòng: hạn (ms) } do máy chủ ghi (functions/src/extraDepartments.ts).
+  {
+    const FAR = Date.UTC(9999, 11, 31);
+    const PAST = Date.now() - 60 * 1000;
+    const secUser = (id: string, extra: Record<string, unknown>) => ({
+      id, fullName: id, email: `${id}@mig.com.vn`, role: 'STAFF', roleCode: 'STAFF', accountKind: 'STAFF',
+      departmentCode: 'PHONG_CSKH_BAO_HANH', entity: 'MIG', status: 'ACTIVE', ...extra,
+    });
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      const db = ctx.firestore();
+      await setDoc(doc(db, 'erp_users', 'sec-tung'), secUser('sec-tung', { extraDeptUntil: { PHONG_MUA_HANG_KHO: FAR, KHOI_RD_CONG_NGHE: FAR } }));
+      await setDoc(doc(db, 'erp_users', 'sec-old'), secUser('sec-old', { extraDeptUntil: { PHONG_MUA_HANG_KHO: PAST, KHOI_RD_CONG_NGHE: PAST } }));
+      await setDoc(doc(db, 'erp_users', 'sec-plain'), secUser('sec-plain', {}));
+      await setDoc(doc(db, 'erp_users', 'sec-head'), secUser('sec-head', { role: 'DEPT_HEAD', roleCode: 'DEPT_HEAD', departmentCode: 'PHONG_QA_QC', extraDeptUntil: { PHONG_KINH_DOANH: FAR } }));
+      await setDoc(doc(db, 'erp_users', 'sec-kdhead'), secUser('sec-kdhead', { role: 'DEPT_HEAD', roleCode: 'DEPT_HEAD', departmentCode: 'PHONG_KINH_DOANH' }));
+      await setDoc(doc(db, 'erp_users', 'sec-admin'), secUser('sec-admin', { role: 'SUPREME_ADMIN', roleCode: 'SUPREME_ADMIN', departmentCode: 'BAN_TONG_GIAM_DOC', entity: 'ALL' }));
+    });
+    const as = (uid: string, extra: Record<string, unknown> = {}) =>
+      testEnv.authenticatedContext(uid, { email: `${uid}@mig.com.vn`, email_verified: true, ...extra }).firestore();
+    const tung = as('sec-tung');
+    const old = as('sec-old');
+    const plain = as('sec-plain');
+    const secAdmin = as('sec-admin', { admin: true });
+    const inv = (id: string, entity = 'MIG') => ({ id, sku: 'SKU-K', name: 'Linh kien', stockQty: 1, unitPrice: 10, entity });
+
+    // Thao tác thật ở phòng kiêm nhiệm (Mua hàng – Kho: kho hàng)
+    await expectAllow('kiêm nhiệm Mua hàng – Kho ghi kho', setDoc(doc(tung, 'erp_inventory', 'inv-sec-1'), inv('inv-sec-1')));
+    await expectAllow('kiêm nhiệm Mua hàng – Kho sửa kho', updateDoc(doc(tung, 'erp_inventory', 'inv-sec-1'), { stockQty: 5 }));
+    await expectDeny('không kiêm nhiệm thì không ghi kho', setDoc(doc(plain, 'erp_inventory', 'inv-sec-2'), inv('inv-sec-2')));
+    await expectDeny('kiêm nhiệm vẫn đúng pháp nhân', setDoc(doc(tung, 'erp_inventory', 'inv-sec-3'), inv('inv-sec-3', 'MVN')));
+    await expectDeny('kiêm nhiệm hết hạn thì mất quyền', setDoc(doc(old, 'erp_inventory', 'inv-sec-4'), inv('inv-sec-4')));
+    await expectDeny('kiêm nhiệm hết hạn không sửa kho', updateDoc(doc(old, 'erp_inventory', 'inv-sec-1'), { stockQty: 7 }));
+    // Ban Công nghệ: người kiêm nhiệm ghi phiếu đánh giá khả thi
+    const tech = (uid: string, id: string) => ({
+      recordKind: 'PRODUCTION_COST', costSource: 'CONG_NGHE', feasible: true, costVnd: 5000, leadId: id, entity: 'MIG',
+      status: 'DRAFT', code: 'KT-K', title: 'Danh gia kha thi', description: 'Mo ta', id: `ptech-${id}`,
+      history: [{ at: '2026-12-17', by: 'x', byUid: uid, from: '', to: 'DRAFT', comment: 'x' }], requestedByUid: uid,
+    });
+    await expectAllow('kiêm nhiệm Ban Công nghệ ghi phiếu đánh giá', setDoc(doc(tung, 'erp_ecn', 'ptech-lead-sec'), tech('sec-tung', 'lead-sec')));
+    await expectDeny('hết hạn kiêm nhiệm Ban Công nghệ thì không ghi', setDoc(doc(old, 'erp_ecn', 'ptech-lead-old'), tech('sec-old', 'lead-old')));
+    await expectDeny('không kiêm nhiệm Ban Công nghệ thì không ghi', setDoc(doc(plain, 'erp_ecn', 'ptech-lead-plain'), tech('sec-plain', 'lead-plain')));
+
+    // Không thành trưởng phòng qua kiêm nhiệm: trưởng QA kiêm Kinh doanh không làm được việc của Trưởng phòng KD
+    const pol = (id: string) => ({ id, code: 'GIA-K', productName: 'C8i', basePrice: 10, entity: 'MIG' });
+    await expectAllow('đối chứng: Trưởng phòng KD tạo chính sách giá', setDoc(doc(as('sec-kdhead'), 'erp_price_policies', 'pol-sec-1'), pol('pol-sec-1')));
+    await expectDeny('trưởng phòng khác kiêm KD không thành Trưởng phòng KD', setDoc(doc(as('sec-head'), 'erp_price_policies', 'pol-sec-2'), pol('pol-sec-2')));
+
+    // Không ai ghi extraDeptUntil từ ứng dụng
+    await expectDeny('tự thêm phòng kiêm nhiệm', updateDoc(doc(plain, 'erp_users', 'sec-plain'), { extraDeptUntil: { PHONG_TAI_CHINH_KE_TOAN: FAR } }));
+    await expectDeny('tự gia hạn phòng kiêm nhiệm', updateDoc(doc(old, 'erp_users', 'sec-old'), { extraDeptUntil: { PHONG_MUA_HANG_KHO: FAR } }));
+    await expectDeny('tự xóa rồi đặt lại phòng kiêm nhiệm', updateDoc(doc(tung, 'erp_users', 'sec-tung'), { extraDeptUntil: { PHONG_KINH_DOANH: FAR } }));
+    await expectAllow('tự đổi tên vẫn được khi có phòng kiêm nhiệm', updateDoc(doc(tung, 'erp_users', 'sec-tung'), { fullName: 'Tùng' }));
+    await expectAllow('ghi gộp giữ nguyên phòng kiêm nhiệm vẫn được', setDoc(doc(tung, 'erp_users', 'sec-tung'), { id: 'sec-tung', fullName: 'Tùng 2' }, { merge: true }));
+    await expectDeny('admin ứng dụng cũng không sửa phòng kiêm nhiệm', updateDoc(doc(secAdmin, 'erp_users', 'sec-plain'), { extraDeptUntil: { PHONG_QA_QC: FAR } }));
+    await expectAllow('đối chứng: admin sửa trường khác của hồ sơ có phòng kiêm nhiệm', updateDoc(doc(secAdmin, 'erp_users', 'sec-tung'), { title: 'Nhân viên' }));
+    await expectDeny('admin không tạo hồ sơ kèm phòng kiêm nhiệm', setDoc(doc(secAdmin, 'erp_users', 'sec-new'), { ...secUser('sec-new', {}), extraDeptUntil: { PHONG_QA_QC: FAR } }));
+    await expectAllow('đối chứng: admin tạo hồ sơ thường', setDoc(doc(secAdmin, 'erp_users', 'sec-new'), secUser('sec-new', {})));
+
+    // Máy chủ cập nhật hết hạn (trường bị xóa): mất quyền
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await updateDoc(doc(ctx.firestore(), 'erp_users', 'sec-tung'), { extraDeptUntil: {} });
+    });
+    await expectDeny('máy chủ gỡ phòng kiêm nhiệm thì mất quyền', setDoc(doc(tung, 'erp_inventory', 'inv-sec-5'), inv('inv-sec-5')));
+  }
+
   await testEnv.cleanup();
   console.log('firestore.rules.test.ts: all assertions passed');
 }

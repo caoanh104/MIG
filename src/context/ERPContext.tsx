@@ -1,5 +1,6 @@
 import { onIdTokenChanged } from 'firebase/auth';
 import { officeAssetExtraSubsystems } from '../utils/officeAssetAccess';
+import { extraDeptSubsystems } from '../utils/extraDepartments';
 import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import { isOperatingExpense } from '../accounting/posting';
 import { flushSync } from 'react-dom';
@@ -861,6 +862,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ...(currentUser.accountKind === 'CUSTOMER' ? [] : ['22_VAN_THU', '23_KE_HOACH_CV', '24_CHAM_CONG', '25_TUYEN_DUNG_KPI', '27_HANH_CHINH']),
       ...(deskKind === 'STAFF' ? ['26_CONG_VAN'] : []),
       ...officeAssetExtraSubsystems(currentUser),
+      ...extraDeptSubsystems(currentUser, deptPermissions),
     ]);
 
     if (baseSet.has('04_CRM')) {
@@ -876,7 +878,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ['KD04', 'KD05'].forEach((c) => baseSet.add(c));
     }
     return Array.from(baseSet).filter((c) => !isHeldSubsystem(c));
-  }, [currentUser, isSupremeAdmin, currentUserDeptPerm]);
+  }, [currentUser, isSupremeAdmin, currentUserDeptPerm, deptPermissions]);
 
   const canAccessSubsystem = (code: string): boolean => {
     if (!currentUser || currentUser.status === 'LOCKED') return false;

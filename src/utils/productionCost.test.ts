@@ -61,7 +61,12 @@ const gate = productionCostGate({ id: 'l1' }, records);
 assert.ok(gate.ok && gate.costVnd === 5000);
 const onlyProduction = productionCostGate({ id: 'l2' }, records);
 assert.ok(!onlyProduction.ok && /Ban Công nghệ chưa đánh giá/.test(onlyProduction.message));
-assert.equal(productionCostGate({ id: 'l3' }, records).ok, false);
+const zeroCost = productionCostGate({ id: 'l3' }, records);
+assert.ok(!zeroCost.ok && /đã đánh giá/.test(zeroCost.message) && !/chưa đánh giá/.test(zeroCost.message));
+// Cổng chỉ chặn lập báo giá: câu báo không được nói là chặn trình duyệt (tự mâu thuẫn với chú thích hàm).
+for (const blocked of [onlyProduction, zeroCost]) {
+  assert.ok(!blocked.ok && /lập báo giá/.test(blocked.message) && !/trình duyệt/.test(blocked.message), JSON.stringify(blocked));
+}
 const infeasible = productionCostGate({ id: 'l6' }, records);
 assert.ok(!infeasible.ok && /không khả thi/.test(infeasible.message));
 assert.equal(productionCostFor('l2', records)?.costVnd, 9000);

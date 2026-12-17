@@ -670,8 +670,10 @@ service cloud.firestore {
 
 
 
+    // Thành viên phòng: phòng chính, hoặc phòng kiêm nhiệm còn hạn. extraDeptUntil = {mã phòng: hạn (ms)} do máy chủ
+    // ghi (functions/src/extraDepartments.ts), chỉ kiêm nhiệm cùng pháp nhân, không gồm Ban TGĐ. Không cấp quyền trưởng phòng.
     function deptIs(profile, dept) {
-      return profile.get('departmentCode', '') == dept;
+      return profile.get('departmentCode', '') == dept || profile.get('extraDeptUntil', {}).get(dept, 0) > request.time.toMillis();
     }
 
 
@@ -937,8 +939,7 @@ service cloud.firestore {
 
 
     function logisticsActor(data) {
-      let dept = actorDept(data);
-      return actorBoard(data) || dept == 'PHONG_MUA_HANG_KHO' || dept == 'PHONG_KINH_DOANH';
+      return actorBoard(data) || deptIs(data, 'PHONG_MUA_HANG_KHO') || deptIs(data, 'PHONG_KINH_DOANH');
     }
 
 
@@ -1256,7 +1257,7 @@ service cloud.firestore {
       allow get: if isOwnStaffProfile(docId) || directoryCanGet();
       allow list: if directoryCanList();
       allow create: if subsystemCanonicalAdmin() && hasValidId(docId) &&
-        !('password' in incoming()) &&
+        !('password' in incoming()) && !('extraDeptUntil' in incoming()) &&
         isValidBoundedString('fullName', 200) &&
         isValidBoundedString('email', 200) &&
         isValidBoundedString('departmentCode', 64) &&
@@ -1267,6 +1268,7 @@ service cloud.firestore {
         isValidBoundedString('email', 200) &&
         isValidBoundedString('departmentCode', 64) &&
         isValidBoundedString('roleCode', 64) &&
+        fieldLocked('extraDeptUntil') &&
         (subsystemCanonicalAdmin() || isSelfUserProfileUpdate(docId));
       // Forced-password state is cleared only by the authenticated server rotation flow.
       allow delete: if subsystemCanonicalAdmin();
@@ -3652,7 +3654,7 @@ match /erp_employee_change_logs/{docId} {
       // Trung tâm nghiên cứu PTSP đúng pháp nhân hoặc Ban TGĐ ghi. Bản khác không được mang costSource này.
       function techProfileOk(data) {
         return data.get('status', 'ACTIVE') == 'ACTIVE' &&
-          data.get('departmentCode', '') == 'KHOI_RD_CONG_NGHE' &&
+          deptIs(data, 'KHOI_RD_CONG_NGHE') &&
           (data.get('entity', '') == 'ALL' || data.get('entity', '') == incoming().get('entity', 'MIG'));
       }
 
@@ -3899,12 +3901,11 @@ match /erp_employee_change_logs/{docId} {
       function acceptanceCreateOk(docId) {
         let admin = orderIsTokenAdmin();
         let data = admin ? {} : orderActor();
-        let dept = actorDept(data);
         let opener = actorBoard(data) ||
-          dept == 'PHONG_KINH_DOANH' ||
-          dept == 'PHONG_QA_QC' ||
-          dept == 'KHOI_SAN_XUAT_MES' ||
-          dept == 'PHONG_MUA_HANG_KHO';
+          deptIs(data, 'PHONG_KINH_DOANH') ||
+          deptIs(data, 'PHONG_QA_QC') ||
+          deptIs(data, 'KHOI_SAN_XUAT_MES') ||
+          deptIs(data, 'PHONG_MUA_HANG_KHO');
         let allowed = admin || (actorActive(data) && actorEntityOk(data) && opener);
         let required = !legacyOrderType(incoming().orderType);
         return allowed &&
@@ -3953,12 +3954,12 @@ match /erp_employee_change_logs/{docId} {
         let dept = actorDept(data);
         let role = data.get('role', '');
         let board = admin || actorBoard(data);
-        let qa = board || dept == 'PHONG_QA_QC';
-        let maker = board || dept == 'KHOI_SAN_XUAT_MES' || dept == 'PHONG_QA_QC';
+        let qa = board || deptIs(data, 'PHONG_QA_QC');
+        let maker = qa || deptIs(data, 'KHOI_SAN_XUAT_MES');
         let salesHead = board ||
           (role == 'DEPT_HEAD' && dept == 'PHONG_KINH_DOANH') ||
           (incoming().entity == 'MVN' && role == 'DEPT_HEAD' && dept == 'KHOI_SAN_XUAT_MES');
-        let filer = maker || dept == 'PHONG_KINH_DOANH' || dept == 'PHONG_MUA_HANG_KHO';
+        let filer = maker || deptIs(data, 'PHONG_KINH_DOANH') || deptIs(data, 'PHONG_MUA_HANG_KHO');
         return active &&
           acceptanceKeysOk() &&
           acceptanceIdentityOk() &&

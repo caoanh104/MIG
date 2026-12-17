@@ -37,6 +37,8 @@ import {
   nextDesignPhase,
   suggestContractModel
 } from '../../utils/contractModel';
+import { appendMilestone, canReviewMilestone, rdContractModelIssue, reviewMilestone } from '../../utils/rdOrder';
+import { saveResearchMilestones } from '../../lib/researchMilestoneSave';
 import {
   canReceivePartnerGoods,
   contractOwnerOf,
@@ -46,6 +48,8 @@ import {
 } from '../../utils/contractOwnership';
 
 type Toast = (message: string, type?: 'success' | 'info' | 'error') => void;
+type MilestoneGate = { ok: true; value: ContractResearchMilestone[] } | { ok: false; message: string };
+type MilestoneChange = (latest: ContractResearchMilestone[]) => MilestoneGate;
 
 const vnd = (value: number) => `${value.toLocaleString('vi-VN')} đ`;
 const inputClass = 'w-full rounded-lg border border-slate-300 px-2 py-1.5';
@@ -53,8 +57,14 @@ const inputClass = 'w-full rounded-lg border border-slate-300 px-2 py-1.5';
 /** Nút trên thẻ hợp đồng: cho biết loại hình, đơn vị thực hiện và mở hộp cấu hình. */
 export function ContractModelPanel({ contract, onToast }: { contract: ERPContract; onToast: Toast }) {
   const [open, setOpen] = useState(false);
+  const modelIssue = rdContractModelIssue(contract);
   return (
     <div className="space-y-1">
+      {modelIssue && (
+        <div role="alert" className="text-[11px] font-bold text-rose-300">
+          Đơn R&D: bắt buộc chọn loại hình hợp đồng trước khi lập kế hoạch.
+        </div>
+      )}
       <div className="text-[11px] text-slate-300">
         <span className="font-bold text-sky-200">{contractModelLabel(contract.contractModel)}</span>
         {' · '}Ký: {contract.entity} · Thực hiện: {executingEntitiesOf(contract).join(', ')}
@@ -139,6 +149,22 @@ function ContractModelDialog({
       return (await write({ collaboration: merged }, ok)) ? merged : null;
     } finally {
       savingCollab.current = false;
+      setBusy(false);
+    }
+  };
+
+  // Mốc đề tài: đọc bản mới nhất trong giao dịch, chỉ đổi mốc đang chỉnh (không ghi đè người khác).
+  const applyMilestones = async (change: MilestoneChange, ok: string): Promise<ContractResearchMilestone[] | null> => {
+    setBusy(true);
+    try {
+      const result = await saveResearchMilestones(contract.id, change);
+      if (!result.ok) {
+        onToast(result.message, 'error');
+        return null;
+      }
+      onToast(ok, 'success');
+      return result.value;
+    } finally {
       setBusy(false);
     }
   };
@@ -322,8 +348,9 @@ function ContractModelDialog({
             contract={contract}
             canEdit={canEdit}
             canAccept={canFreezeDesign(currentUser, contract.entity)}
+            canReview={canReviewMilestone(currentUser, contract.entity)}
             busy={busy}
-            onSave={(researchMilestones, ok) => write({ researchMilestones }, ok)}
+            onApply={applyMilestones}
             onToast={onToast}
           />
         )}
@@ -546,15 +573,17 @@ function MilestoneSection({
   contract,
   canEdit,
   canAccept,
+  canReview,
   busy,
-  onSave,
+  onApply,
   onToast
 }: {
   contract: ERPContract;
   canEdit: boolean;
   canAccept: boolean;
+  canReview: boolean;
   busy: boolean;
-  onSave: (items: ContractResearchMilestone[], ok: string) => Promise<boolean>;
+  onApply: (change: MilestoneChange, ok: string) => Promise<ContractResearchMilestone[] | null>;
   onToast: Toast;
 }) {
   const { currentUser } = useERP();
@@ -563,13 +592,37 @@ function MilestoneSection({
   const [deliverable, setDeliverable] = useState('');
   const [budget, setBudget] = useState('');
   const [dueDate, setDueDate] = useState('');
+  const [reviewId, setReviewId] = useState('');
+  const [reviewNote, setReviewNote] = useState('');
+  const [reviewLinks, setReviewLinks] = useState('');
   const uid = currentUser?.id || '';
   const summary = milestoneSummary(items);
 
-  const commit = async (next: ContractResearchMilestone[], ok: string) => {
-    const saved = await onSave(next, ok);
-    if (saved) setItems(next);
-    return saved;
+  // Thay đổi áp lên bản mới nhất trên máy chủ; màn hình nhận lại cả danh sách đã ghi (gồm mốc người khác vừa sửa).
+  const commit = async (change: MilestoneChange, ok: string) => {
+    const saved = await onApply(change, ok);
+    if (saved) setItems(saved);
+    return Boolean(saved);
+  };
+
+  const openReview = (item: ContractResearchMilestone) => {
+    setReviewId(item.id);
+    setReviewNote(item.reviewNote || '');
+    setReviewLinks((item.evidenceLinks || []).join('\n'));
+  };
+
+  const saveReview = async () => {
+    const now = new Date().toISOString();
+    const input = { note: reviewNote, evidenceText: reviewLinks };
+    // Kiểm tra trước trên bản đang xem để báo lỗi nhập liệu ngay, rồi áp lại trên bản mới nhất khi ghi.
+    const check = reviewMilestone(items, reviewId, input, uid, now);
+    if (!check.ok) {
+      onToast(check.message, 'error');
+      return;
+    }
+    if (await commit((latest) => reviewMilestone(latest, reviewId, input, uid, now), 'Đã lưu nhận xét và bằng chứng.')) {
+      setReviewId('');
+    }
   };
 
   const add = async () => {
@@ -586,7 +639,8 @@ function MilestoneSection({
       onToast(result.message, 'error');
       return;
     }
-    if (await commit([...items, result.value], 'Đã thêm mốc.')) {
+    const item = result.value;
+    if (await commit((latest) => appendMilestone(latest, item), 'Đã thêm mốc.')) {
       setTitle('');
       setDeliverable('');
       setBudget('');
@@ -595,12 +649,13 @@ function MilestoneSection({
   };
 
   const accept = (id: string) => {
-    const result = acceptMilestone(items, id, uid, new Date().toISOString());
+    const now = new Date().toISOString();
+    const result = acceptMilestone(items, id, uid, now);
     if (!result.ok) {
       onToast(result.message, 'error');
       return;
     }
-    void commit(result.value, 'Đã nghiệm thu mốc.');
+    void commit((latest) => acceptMilestone(latest, id, uid, now), 'Đã nghiệm thu mốc.');
   };
 
   return (
@@ -611,15 +666,65 @@ function MilestoneSection({
       ) : (
         <ul className="space-y-1">
           {items.map((item) => (
-            <li key={item.id} className="flex items-center justify-between gap-2 rounded-lg bg-slate-50 px-2 py-1">
-              <span>
-                <strong>{item.title}</strong> — {item.deliverable} · {vnd(item.budgetVnd)} · hạn {item.dueDate}
-                {item.status === 'DA_NGHIEM_THU' ? ' · đã nghiệm thu' : ' · đang làm'}
-              </span>
-              {canAccept && item.status !== 'DA_NGHIEM_THU' && (
-                <button type="button" disabled={busy} onClick={() => accept(item.id)} className="shrink-0 font-bold underline disabled:opacity-50">
-                  Nghiệm thu
-                </button>
+            <li key={item.id} className="space-y-1 rounded-lg bg-slate-50 px-2 py-1">
+              <div className="flex items-center justify-between gap-2">
+                <span>
+                  <strong>{item.title}</strong> — {item.deliverable} · {vnd(item.budgetVnd)} · hạn {item.dueDate}
+                  {item.status === 'DA_NGHIEM_THU' ? ' · đã nghiệm thu' : ' · đang làm'}
+                </span>
+                <span className="flex shrink-0 gap-2">
+                  {canReview && item.status !== 'DA_NGHIEM_THU' && reviewId !== item.id && (
+                    <button type="button" disabled={busy} onClick={() => openReview(item)} className="font-bold underline disabled:opacity-50">
+                      Nhận xét, bằng chứng
+                    </button>
+                  )}
+                  {canAccept && item.status !== 'DA_NGHIEM_THU' && (
+                    <button type="button" disabled={busy} onClick={() => accept(item.id)} className="font-bold underline disabled:opacity-50">
+                      Nghiệm thu
+                    </button>
+                  )}
+                </span>
+              </div>
+              {item.reviewNote && <p className="whitespace-pre-line text-slate-700">Nhận xét: {item.reviewNote}</p>}
+              {(item.evidenceLinks || []).length > 0 && (
+                <ul className="list-inside list-disc text-slate-700">
+                  {(item.evidenceLinks || []).map((link) => (
+                    <li key={link} className="truncate">
+                      <a href={link} target="_blank" rel="noopener noreferrer" className="text-indigo-700 underline">
+                        {link}
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {reviewId === item.id && (
+                <div className="space-y-1 border-t border-slate-200 pt-1">
+                  <textarea
+                    aria-label="Nhận xét mốc"
+                    placeholder="Nhận xét tiến độ, kết quả thử nghiệm..."
+                    rows={3}
+                    maxLength={2000}
+                    value={reviewNote}
+                    onChange={(event) => setReviewNote(event.target.value)}
+                    className={inputClass}
+                  />
+                  <textarea
+                    aria-label="Đường link bằng chứng"
+                    placeholder="Đường link bằng chứng, mỗi dòng một link (Drive, tài liệu kỹ thuật, ảnh, biên bản)"
+                    rows={2}
+                    value={reviewLinks}
+                    onChange={(event) => setReviewLinks(event.target.value)}
+                    className={inputClass}
+                  />
+                  <div className="flex gap-2">
+                    <button type="button" disabled={busy} onClick={() => void saveReview()} className="rounded-lg bg-slate-900 px-3 py-1.5 font-bold text-white disabled:opacity-50">
+                      Lưu nhận xét
+                    </button>
+                    <button type="button" onClick={() => setReviewId('')} className="rounded-lg bg-slate-100 px-3 py-1.5">
+                      Hủy
+                    </button>
+                  </div>
+                </div>
               )}
             </li>
           ))}
