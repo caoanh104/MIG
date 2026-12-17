@@ -86,6 +86,7 @@ const GateReviewPanel = lazy(() => import('../erp/GateReviewPanel'));
 const ProductionCostPanel = lazy(() => import('../erp/ProductionCostPanel'));
 const PartnerGoodsPanel = lazy(() => import('../erp/PartnerGoodsPanel'));
 const ShipmentTrackerPanel = lazy(() => import('../erp/ShipmentTrackerPanel'));
+const StockModule = lazy(() => import('../erp/stock/StockModule'));
 const SupplierDirectoryPanel = lazy(() => import('../erp/SupplierQuotesPanel').then((m) => ({ default: m.SupplierDirectoryPanel })));
 const RdOrderDeskPanel = lazy(() => import('../erp/RdOrderDeskPanel'));
 const OrderDeptDesk = lazy(() => import('../erp/orderDept/OrderDeptDesk'));
@@ -1403,13 +1404,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
       {/* 09: KHO VA TRUY XUAT */}
       {activeSubsystem === '09_KHO_TRUY_XUAT' && (
+        <Suspense fallback={null}>
+          <StockModule onShowToast={handleToast} />
+        </Suspense>
+      )}
+      {activeSubsystem === '09_KHO_TRUY_XUAT' && (
         <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-6">
-          <DemoDataBanner />
+          <DemoDataBanner message="Dữ liệu minh họa: các serial mẫu trong bảng dưới. Serial lấy từ biên bản nghiệm thu hợp đồng là dữ liệu thật." />
           <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-slate-200">
             <div>
-              <h3 className="text-base font-bold text-slate-900">Hệ Thống Kho & Truy Xuất Nguồn Gốc Serial / Lot / Date Code</h3>
+              <h3 className="text-base font-bold text-slate-900">Truy Xuất Nguồn Gốc Serial / Lot / Date Code</h3>
               <p className="text-xs text-slate-500">
-                Quản lý kho đa địa điểm: Kho Hà Nội, Kho Nhà máy Đồng Nai. Phân tách tồn dùng được, hàng giữ riêng theo lệnh, cách ly lỗi.
+                Tra serial thiết bị đã bàn giao: lệnh sản xuất, firmware, khách hàng, hạn bảo hành.
               </p>
             </div>
             <button
@@ -1418,24 +1424,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             >
               <QrCode className="w-4 h-4" /> Mở Máy Quét Mã & Tra Cứu Serial
             </button>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 text-xs space-y-1">
-              <span className="text-slate-500 font-medium">Kho Thành Phẩm C8i / M8i (Hà Nội)</span>
-              <div className="text-xl font-bold text-slate-900 font-mono">1.850 Bộ</div>
-              <span className="text-[11px] text-emerald-600">Đã kiểm OQC, sẵn sàng xuất kho</span>
-            </div>
-            <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 text-xs space-y-1">
-              <span className="text-slate-500 font-medium">Kho NVL & Linh Kiện SMT (Đồng Nai)</span>
-              <div className="text-xl font-bold text-slate-900 font-mono">104,05 Tỷ đ</div>
-              <span className="text-[11px] text-blue-600">Đang giữ theo các Lệnh MO Quý 3</span>
-            </div>
-            <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 text-xs space-y-1">
-              <span className="text-slate-500 font-medium">Khu Vực Cách Ly Chất Lượng (IQC/NC)</span>
-              <div className="text-xl font-bold text-amber-600 font-mono">24 Reel</div>
-              <span className="text-[11px] text-amber-700">Chờ kết luận trả lại nhà cung ứng</span>
-            </div>
           </div>
 
           {/* Sample Serial Traceable Records Table */}
