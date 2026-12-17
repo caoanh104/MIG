@@ -197,6 +197,30 @@ async function main() {
       sourceId: 'lead-ok',
       entity: 'MIG',
     });
+    // Cơ hội của báo giá: rules so customerId của cơ hội với báo giá (không mượn cơ hội của khách khác).
+    await setDoc(doc(db, 'erp_leads', 'lead-ok'), { id: 'lead-ok', entity: 'MIG' });
+    await setDoc(doc(db, 'erp_leads', 'lead-wait'), { id: 'lead-wait', entity: 'MIG' });
+    await setDoc(doc(db, 'erp_leads', 'lead-cus-a'), { id: 'lead-cus-a', entity: 'MIG', customerId: 'cus-a' });
+    await setDoc(doc(db, 'erp_approvals', 'apr-feas-lead-cus-a'), {
+      id: 'apr-feas-lead-cus-a',
+      title: 'Duyet nhan lam don khach A',
+      kind: 'FEASIBILITY',
+      status: 'Đã phê duyệt',
+      sourceType: 'erp_leads',
+      sourceId: 'lead-cus-a',
+      entity: 'MIG',
+    });
+    // Phiếu duyệt đặt sai id: tên apr-feas-lead-swap nhưng duyệt cơ hội khác.
+    await setDoc(doc(db, 'erp_leads', 'lead-swap'), { id: 'lead-swap', entity: 'MIG' });
+    await setDoc(doc(db, 'erp_approvals', 'apr-feas-lead-swap'), {
+      id: 'apr-feas-lead-swap',
+      title: 'Duyet nhan lam don',
+      kind: 'FEASIBILITY',
+      status: 'Đã phê duyệt',
+      sourceType: 'erp_leads',
+      sourceId: 'lead-ok',
+      entity: 'MIG',
+    });
     await setDoc(doc(db, 'erp_approvals', 'apr-feas-lead-wait'), {
       id: 'apr-feas-lead-wait',
       title: 'Duyet nhan lam don',
@@ -2758,6 +2782,47 @@ async function main() {
     'a new quote cannot point at a non-feasibility approval',
     setDoc(doc(staff, 'erp_quotes', 'q-opp-fake'), { ...issuedQuote('q-opp-fake', 1000, 'PENDING_APPROVAL'), opportunityId: 'lead-fake' })
   );
+  // Lưu đồ bước III, chặn ở máy chủ: phiếu duyệt phải đúng cơ hội, cơ hội phải cùng khách với báo giá.
+  await expectDeny(
+    'a new quote cannot borrow an accepted opportunity of another customer',
+    setDoc(doc(staff, 'erp_quotes', 'q-opp-other-cus'), { ...issuedQuote('q-opp-other-cus', 1000, 'PENDING_APPROVAL'), opportunityId: 'lead-cus-a', customerId: 'cus-b' })
+  );
+  await expectAllow(
+    'a new quote on the accepted opportunity of the same customer',
+    setDoc(doc(staff, 'erp_quotes', 'q-opp-cus-a'), { ...issuedQuote('q-opp-cus-a', 1000, 'PENDING_APPROVAL'), opportunityId: 'lead-cus-a', customerId: 'cus-a' })
+  );
+  await expectDeny(
+    'a new quote cannot use an approval whose id names another opportunity',
+    setDoc(doc(staff, 'erp_quotes', 'q-opp-swap'), { ...issuedQuote('q-opp-swap', 1000, 'PENDING_APPROVAL'), opportunityId: 'lead-swap' })
+  );
+  await expectDeny(
+    'an existing quote cannot be moved to an opportunity still waiting for acceptance',
+    updateDoc(doc(staff, 'erp_quotes', 'q-opp-cus-a'), { opportunityId: 'lead-wait', customerId: '' })
+  );
+  await expectDeny(
+    'an existing quote cannot be moved to another customer',
+    updateDoc(doc(staff, 'erp_quotes', 'q-opp-cus-a'), { customerId: 'cus-b' })
+  );
+  await expectAllow(
+    'an existing quote can still be edited when opportunity and customer stay the same',
+    updateDoc(doc(staff, 'erp_quotes', 'q-opp-cus-a'), { subject: 'Sua tieu de' })
+  );
+  await expectAllow(
+    'an existing quote may move to another accepted opportunity of the same customer',
+    updateDoc(doc(staff, 'erp_quotes', 'q-opp-cus-a'), { opportunityId: 'lead-ok', customerId: '' })
+  );
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    // Báo giá cũ trên production không có cơ hội: vẫn sửa được (không bị cổng mới làm hỏng).
+    await setDoc(doc(ctx.firestore(), 'erp_quotes', 'q-old-no-opp'), (() => {
+      const quote = issuedQuote('q-old-no-opp', 1000, 'DRAFT');
+      delete (quote as { opportunityId?: string }).opportunityId;
+      return quote;
+    })());
+  });
+  await expectAllow(
+    'a legacy quote without an opportunity stays editable',
+    updateDoc(doc(staff, 'erp_quotes', 'q-old-no-opp'), { subject: 'Sua bao gia cu' })
+  );
   await expectAllow(
     'a legacy approved MIG quote with no price sheet can still be marked sent',
     setDoc(doc(claimAdmin, 'erp_quotes', 'q-legacy-approved'), issuedQuote('q-legacy-approved', 5000, 'APPROVED')).then(() =>
@@ -2961,6 +3026,7 @@ async function main() {
       sourceId: 'lead-mvn',
       entity: 'MVN',
     });
+    await setDoc(doc(ctx.firestore(), 'erp_leads', 'lead-mvn'), { id: 'lead-mvn', entity: 'MVN' });
   });
   const mvnQuote = { ...issuedQuote('q-mvn-gate', 1000, 'PENDING_APPROVAL', 'MVN'), opportunityId: 'lead-mvn' };
   await expectAllow(
@@ -3470,6 +3536,57 @@ async function main() {
     setDoc(doc(staff, 'erp_execution_plans', 'plan-cover'), { ...plan, id: 'plan-cover' }).then(() =>
       updateDoc(doc(executive, 'erp_execution_plans', 'plan-cover'), { status: 'APPROVED' })
     )
+  );
+
+  // Lưu đồ bước IV → V, chặn ở máy chủ: tờ trình kế hoạch (erp_approvals EXECUTION_PLAN) chỉ trình / duyệt
+  // khi Ban TGĐ đã duyệt hợp đồng của kế hoạch.
+  const planSheet = {
+    id: 'apr-plan-plan-mig-1',
+    title: 'Ke hoach thuc hien HD',
+    status: 'Chờ phê duyệt',
+    entity: 'MIG',
+    kind: 'EXECUTION_PLAN',
+    routeTo: 'TRUONG_PHONG_KD',
+    amountVnd: 1000,
+    requesterUid: 'staff-1',
+    createdByUid: 'staff-1',
+    dueAt: '2026-12-01T00:00:00.000Z',
+    dept: 'Kinh doanh',
+    requester: 'Nhan vien',
+    moduleCode: 'KD07',
+    sourceType: 'erp_execution_plans',
+    sourceId: 'plan-mig-1',
+    milestones: plan.milestones,
+  };
+  await expectDeny(
+    'sales cannot file a plan sheet while the contract waits for the board',
+    setDoc(doc(staff, 'erp_approvals', 'apr-plan-plan-ct-wait'), { ...planSheet, id: 'apr-plan-plan-ct-wait', sourceId: 'plan-ct-wait' })
+  );
+  await expectDeny(
+    'sales cannot file a plan sheet for a plan that does not exist',
+    setDoc(doc(staff, 'erp_approvals', 'apr-plan-plan-none'), { ...planSheet, id: 'apr-plan-plan-none', sourceId: 'plan-none' })
+  );
+  await expectAllow(
+    'sales files a plan sheet once the board approved the contract',
+    setDoc(doc(staff, 'erp_approvals', 'apr-plan-plan-mig-1'), planSheet)
+  );
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    // Tờ trình cũ (trước cổng này) của kế hoạch có hợp đồng chưa được Ban TGĐ duyệt.
+    await setDoc(doc(ctx.firestore(), 'erp_approvals', 'apr-plan-plan-ct-old'), { ...planSheet, id: 'apr-plan-plan-ct-old', sourceId: 'plan-ct-old' });
+  });
+  await expectDeny(
+    'sales head cannot approve a plan sheet whose contract is not board approved',
+    updateDoc(doc(salesHead, 'erp_approvals', 'apr-plan-plan-ct-old'), { status: 'Đã phê duyệt', decisionComment: 'Dong y' })
+  );
+  await expectAllow(
+    'sales head may still return that plan sheet',
+    updateDoc(doc(salesHead, 'erp_approvals', 'apr-plan-plan-ct-old'), {
+      status: 'Từ chối', decisionComment: 'Cho duyet hop dong', rejectReason: 'Cho duyet hop dong'
+    })
+  );
+  await expectAllow(
+    'sales head approves a plan sheet whose contract is board approved',
+    updateDoc(doc(salesHead, 'erp_approvals', 'apr-plan-plan-mig-1'), { status: 'Đã phê duyệt', decisionComment: 'Dong y' })
   );
 
   const price150 = {
