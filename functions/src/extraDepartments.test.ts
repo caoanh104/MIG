@@ -1,5 +1,10 @@
 import assert from 'node:assert/strict';
 import {
+  extraDeptHeadUntilOf,
+  extraDeptMapsOf,
+  extraDeptUpdate,
+  isDeptHead,
+  isHeadTitle,
   activeExtraDepartmentCodes,
   endOfVnDayMs,
   extraDeptUntilOf,
@@ -115,5 +120,35 @@ assert.equal(pcost({}).ok, false);
 assert.equal(pcost({ extraDepartmentCodes: ['KHOI_SAN_XUAT_MES'] }).ok, true);
 assert.equal(pcost({ extraDepartmentCodes: ['KHOI_SAN_XUAT_MES'], recordEntity: 'MVN' }).ok, false, 'vẫn đúng pháp nhân');
 assert.equal(pcost({ extraDepartmentCodes: ['PHONG_KINH_DOANH'], mode: 'read' }).ok, true);
+
+// Trưởng phòng kiêm nhiệm: chỉ chức danh trưởng phòng ở đầu
+for (const t of ['Trưởng phòng', 'Trưởng phòng Kinh doanh', 'TRƯỞNG BAN Công nghệ', 'Trưởng khối sản xuất', 'Kế toán trưởng']) assert.ok(isHeadTitle(t), t);
+for (const t of ['Phó trưởng phòng', 'Nhân viên', 'Phó Giám đốc', 'Giám đốc', 'Trưởng nhóm', '', undefined]) assert.ok(!isHeadTitle(t), String(t));
+const head = (extra: Partial<ServerSecondment> = {}) => sec({ hostDepartmentCode: 'PHONG_MUA_HANG_KHO', hostTitle: 'Trưởng phòng', ...extra });
+assert.deepEqual(extraDeptHeadUntilOf(staff(), [head()], ON), { PHONG_MUA_HANG_KHO: NO_END_MS });
+assert.deepEqual(extraDeptHeadUntilOf(staff(), [head({ hostTitle: 'Nhân viên' })], ON), {});
+assert.deepEqual(extraDeptHeadUntilOf(staff(), [head({ confirmed: false })], ON), {});
+assert.deepEqual(extraDeptHeadUntilOf(staff(), [head({ effectiveTo: '2026-12-16' })], ON), {});
+assert.deepEqual(extraDeptHeadUntilOf(staff(), [head({ hostEntity: 'MVN' })], ON), {}, 'khác pháp nhân');
+assert.deepEqual(extraDeptHeadUntilOf(staff({ entity: 'ALL' }), [head({ hostEntity: 'MVN' })], ON), { PHONG_MUA_HANG_KHO: NO_END_MS });
+assert.deepEqual(extraDeptHeadUntilOf(staff(), [head({ hostDepartmentCode: 'BAN_TONG_GIAM_DOC', hostTitle: 'Trưởng ban' })], ON), {}, 'không cấp Ban TGĐ');
+assert.deepEqual(extraDeptHeadUntilOf(staff(), [head({ hostDepartmentCode: 'KHOI_SAN_XUAT_MES' })], ON), {}, 'phòng chính theo role');
+const maps = extraDeptMapsOf(staff(), [head(), sec({ id: 's2', hostDepartmentCode: 'PHONG_QA_QC', hostTitle: 'Nhân viên' })], ON);
+assert.deepEqual(Object.keys(maps.extra), ['PHONG_MUA_HANG_KHO', 'PHONG_QA_QC']);
+assert.deepEqual(Object.keys(maps.head), ['PHONG_MUA_HANG_KHO']);
+// Cần ghi trường nào
+const DEL = '<del>';
+assert.equal(extraDeptUpdate({}, { extra: {}, head: {} }, DEL), null);
+assert.deepEqual(extraDeptUpdate({}, maps, DEL), { extraDeptUntil: maps.extra, extraDeptHeadUntil: maps.head });
+assert.deepEqual(extraDeptUpdate({ extraDeptUntil: maps.extra }, maps, DEL), { extraDeptHeadUntil: maps.head });
+assert.deepEqual(extraDeptUpdate({ extraDeptUntil: maps.extra, extraDeptHeadUntil: maps.head }, { extra: maps.extra, head: {} }, DEL), { extraDeptHeadUntil: DEL });
+// Trưởng phòng: phòng chính theo role, phòng kiêm nhiệm theo hạn
+assert.ok(isDeptHead({ role: 'DEPT_HEAD', departmentCode: 'PHONG_QA_QC' }, 'PHONG_QA_QC', 0));
+assert.ok(!isDeptHead({ role: 'STAFF', departmentCode: 'PHONG_QA_QC' }, 'PHONG_QA_QC', 0));
+assert.ok(isDeptHead({ role: 'STAFF', extraDeptHeadUntil: { PHONG_QA_QC: 10 } }, 'PHONG_QA_QC', 9));
+assert.ok(!isDeptHead({ role: 'DEPT_HEAD', departmentCode: 'X_Y', extraDeptUntil: { PHONG_QA_QC: 10 } }, 'PHONG_QA_QC', 9), 'thành viên kiêm nhiệm không phải trưởng phòng');
+// Trigger: chỉ đổi trường trưởng phòng kiêm nhiệm cũng không đồng bộ lại chat
+assert.ok(onlyExtraDeptChanged(base, { ...base, extraDeptHeadUntil: { PHONG_QA_QC: 1 } }));
+assert.ok(onlyExtraDeptChanged({ ...base, extraDeptUntil: { A_B: 1 } }, { ...base, extraDeptUntil: { A_B: 1 }, extraDeptHeadUntil: { A_B: 1 } }));
 
 console.log('extraDepartments.test.ts: OK');

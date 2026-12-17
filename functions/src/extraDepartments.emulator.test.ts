@@ -28,9 +28,9 @@ const YESTERDAY = vnDay(-1);
 const LAST_WEEK = vnDay(-7);
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-async function extra(id: string): Promise<Record<string, number> | undefined> {
+async function extra(id: string, field = 'extraDeptUntil'): Promise<Record<string, number> | undefined> {
   const snap = await db.collection('erp_users').doc(id).get();
-  return snap.get('extraDeptUntil') as Record<string, number> | undefined;
+  return snap.get(field) as Record<string, number> | undefined;
 }
 
 async function waitFor(label: string, ready: () => Promise<boolean>) {
@@ -42,8 +42,9 @@ async function waitFor(label: string, ready: () => Promise<boolean>) {
   assert.fail(`Hết giờ chờ: ${label}`);
 }
 
-const extraIs = (id: string, want: Record<string, number> | undefined) => async () =>
-  JSON.stringify(await extra(id) ?? null) === JSON.stringify(want ?? null);
+const extraIs = (id: string, want: Record<string, number> | undefined, field = 'extraDeptUntil') => async () =>
+  JSON.stringify(await extra(id, field) ?? null) === JSON.stringify(want ?? null);
+const headIs = (id: string, want: Record<string, number> | undefined) => extraIs(id, want, 'extraDeptHeadUntil');
 
 const staff = (departmentCode: string, email: string, extra: Record<string, unknown> = {}) => ({
   fullName: email, email, departmentCode, status: 'ACTIVE', accountKind: 'STAFF', entity: 'MIG', role: 'STAFF', ...extra,
@@ -55,10 +56,10 @@ const sec = (id: string, extra: Record<string, unknown> = {}) => ({
 });
 
 async function main() {
-  for (const id of ['xd-tung', 'xd-nologin']) {
+  for (const id of ['xd-tung', 'xd-nologin', 'xd-trang']) {
     await db.collection('erp_users').doc(id).delete();
   }
-  for (const id of ['xd-e-tung', 'xd-e-nologin']) await db.collection('erp_employees').doc(id).delete();
+  for (const id of ['xd-e-tung', 'xd-e-nologin', 'xd-e-trang']) await db.collection('erp_employees').doc(id).delete();
   try {
     await auth.deleteUser('xd-tung');
   } catch {
@@ -114,6 +115,27 @@ async function main() {
   // 9. Khóa tài khoản: mất quyền kiêm nhiệm
   await db.collection('erp_users').doc('xd-nologin').update({ status: 'LOCKED' });
   await waitFor('Khóa thì mất quyền kiêm nhiệm', extraIs('xd-nologin', undefined));
+
+  // 10. Trưởng phòng ở phòng kiêm nhiệm (hồ sơ entity ALL, kiêm nhiệm MVN): có quyền trưởng phòng ở phòng đó
+  await db.collection('erp_users').doc('xd-trang').set(staff('PHONG_KINH_DOANH', 'xd-trang@example.test', { entity: 'ALL' }));
+  await db.collection('erp_employees').doc('xd-e-trang').set({
+    fullName: 'Trang', entity: 'MIG', profileId: 'xd-trang',
+    secondments: [sec('s6', { hostEntity: 'MVN', hostUnit: 'Mua hàng – XNK', hostDepartmentCodes: ['PHONG_MUA_HANG_KHO'], hostTitle: 'Trưởng phòng' })],
+  });
+  await waitFor('Trang có quyền Mua hàng', extraIs('xd-trang', { PHONG_MUA_HANG_KHO: NO_END_MS }));
+  await waitFor('Trang là trưởng phòng Mua hàng kiêm nhiệm', headIs('xd-trang', { PHONG_MUA_HANG_KHO: NO_END_MS }));
+  const t3 = (await db.collection('erp_users').doc('xd-trang').get()).updateTime?.toMillis();
+  await sleep(5000);
+  assert.equal((await db.collection('erp_users').doc('xd-trang').get()).updateTime?.toMillis(), t3, 'không tự lặp');
+  // Đổi chức danh thành nhân viên: mất quyền trưởng phòng, giữ quyền thành viên
+  await db.collection('erp_employees').doc('xd-e-trang').update({
+    secondments: [sec('s6', { hostEntity: 'MVN', hostUnit: 'Mua hàng – XNK', hostDepartmentCodes: ['PHONG_MUA_HANG_KHO'], hostTitle: 'Nhân viên' })],
+  });
+  await waitFor('Hết chức danh trưởng phòng', headIs('xd-trang', undefined));
+  assert.deepEqual(await extra('xd-trang'), { PHONG_MUA_HANG_KHO: NO_END_MS });
+  // Ghi tay quyền trưởng phòng: máy chủ gỡ lại
+  await db.collection('erp_users').doc('xd-trang').update({ extraDeptHeadUntil: { PHONG_QA_QC: NO_END_MS } });
+  await waitFor('Ghi tay quyền trưởng phòng bị gỡ', headIs('xd-trang', undefined));
 
   console.log('extraDepartments.emulator.test.ts: OK');
 }

@@ -68,6 +68,9 @@ export interface Secondment {
   status: SecondmentStatus;
   /** true: Hành chính – Nhân sự đã xác nhận. Mục dữ liệu mẫu luôn là false. */
   confirmed: boolean;
+  /** Ai, lúc nào xác nhận (script scripts/confirm-secondment-seed.ts ghi; giao diện giữ nguyên khi sửa). */
+  confirmedAt?: string;
+  confirmedBy?: string;
   updatedAt?: string;
   updatedBy?: string;
 }
@@ -121,6 +124,8 @@ export function normalizeSecondments(raw: unknown): Secondment[] {
       note: text(r.note, 500) || undefined,
       status: r.status === 'ENDED' ? 'ENDED' : 'ACTIVE',
       confirmed: r.confirmed === true,
+      ...(text(r.confirmedAt, 40) ? { confirmedAt: text(r.confirmedAt, 40) } : {}),
+      ...(text(r.confirmedBy, 120) ? { confirmedBy: text(r.confirmedBy, 120) } : {}),
       updatedAt: text(r.updatedAt, 40) || undefined,
       updatedBy: text(r.updatedBy, 120) || undefined
     });
