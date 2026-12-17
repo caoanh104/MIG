@@ -102,6 +102,21 @@ async function main() {
   const moves = await db.collection('erp_stock').where('entity', '==', 'MIG').where('kind', '==', 'MOVE').where('itemKey', '==', 'EM-1').get();
   assert.equal(moves.size, 2);
 
+  // Giữ chỗ theo BOM đã chốt và xuất sản xuất theo đơn (đọc hợp đồng, BOM, lô trong giao dịch).
+  await db.collection('erp_contracts').doc('stk-ct').set({ id: 'stk-ct', entity: 'MIG', code: 'HD-STK' });
+  await db.collection('erp_order_flow').doc('bom-stk-ct').set({
+    id: 'bom-stk-ct', kind: 'BOM', entity: 'MIG', contractId: 'stk-ct', status: 'LOCKED', version: 1, orderQuantity: 1,
+    lines: [{ id: 'l1', itemCode: 'EM-1', quantity: 2, unit: 'Cái' }],
+  });
+  const rsv = await call('writeStock', sx, { action: 'reserveFromBom', entity: 'MIG', contractId: 'stk-ct' });
+  assert.equal(rsv.result?.id, 'rsv-MIG-stk-ct', JSON.stringify(rsv));
+  const blocked = await call('writeStock', mh, { ...out, lines: [{ itemCode: 'EM-1', qty: 2 }] });
+  assert.equal(blocked.error?.status, 'FAILED_PRECONDITION', 'phần giữ chỗ không cho phiếu khác lấy');
+  const issue = await call('writeStock', sx, { ...out, purpose: 'SX_DON', contractId: 'stk-ct', lines: [{ itemCode: 'EM-1', qty: 2 }] });
+  assert.ok(issue.result?.id, JSON.stringify(issue));
+  const after = await db.collection('erp_stock').doc('rsv-MIG-stk-ct').get();
+  assert.equal((after.get('lines') as Record<string, { issued: number }>)['EM-1'].issued, 2);
+
   console.log('stock.emulator.test.ts: passed');
 }
 
