@@ -162,6 +162,28 @@ assert.equal(formatRange('', ''), 'chưa chốt giờ');
   assert.deepEqual(toggleDepartment(['u-owner', 'p1', 'p2', 'p5'], tech, false), ['u-owner', 'p5']);
   assert.equal(departmentState(['u-owner'], tech), 'none');
   assert.deepEqual(departmentGroups(people, 'MVN').find((g) => g.code === 'PHONG_KY_THUAT')!.uids, ['p2', 'p3']);
+
+  // Người kiêm nhiệm: p1 (Kỹ thuật) kiêm nhiệm Kinh doanh tại MIG; p3 kiêm nhiệm Kinh doanh nhưng tại MVN;
+  // p4 bị khóa; px không có trong danh sách; p5 đã thuộc Kinh doanh. Phòng chỉ có người kiêm nhiệm vẫn hiện.
+  const links = [
+    { uid: 'p1', departmentCode: 'PHONG_KINH_DOANH', entity: 'MIG' },
+    { uid: 'p3', departmentCode: 'PHONG_KINH_DOANH', entity: 'MVN' },
+    { uid: 'p4', departmentCode: 'PHONG_KINH_DOANH', entity: 'MIG' },
+    { uid: 'px', departmentCode: 'PHONG_KINH_DOANH', entity: 'MIG' },
+    { uid: 'p5', departmentCode: 'PHONG_KINH_DOANH', entity: 'MIG' },
+    { uid: 'p2', departmentCode: 'PHONG_MUA_HANG_KHO', entity: 'MIG' },
+  ];
+  const withLinks = departmentGroups(people, 'MIG', links, (code) => (code === 'PHONG_MUA_HANG_KHO' ? 'Mua hàng' : code));
+  const kd = withLinks.find((g) => g.code === 'PHONG_KINH_DOANH')!;
+  assert.deepEqual(kd.uids, ['p5', 'p1']);
+  assert.deepEqual(kd.concurrentUids, ['p1']);
+  const mh = withLinks.find((g) => g.code === 'PHONG_MUA_HANG_KHO')!;
+  assert.deepEqual([mh.name, mh.uids, mh.concurrentUids], ['Mua hàng', ['p2'], ['p2']]);
+  // Người kiêm nhiệm vẫn ở phòng chính của mình
+  assert.deepEqual(withLinks.find((g) => g.code === 'PHONG_KY_THUAT')!.uids, ['p1', 'p2']);
+  assert.deepEqual(toggleDepartment(['u-owner'], kd, true), ['u-owner', 'p5', 'p1']);
+  // Không truyền links: như cũ
+  assert.equal(departmentGroups(people, 'MIG').find((g) => g.code === 'PHONG_KINH_DOANH')!.concurrentUids, undefined);
 }
 
 // ---- Bản ghi NOTICE: tách nhóm > 40 người, và writeOfficeAdmin (makeOk) chấp nhận như NOTICE hiện có
