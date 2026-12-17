@@ -16,8 +16,9 @@
  */
 import type { ERPApprovalRequest, FeasibilityHeadReview } from '../types/erp';
 import { isAccountActive, isExecutiveUser } from './dutyRoles';
+import { isRdOrderType } from './rdOrder';
 
-export const RD_ORDER_TYPES = ['NGHIEN_CUU_PHAT_TRIEN', 'DON_PHAT_TRIEN'] as const;
+export { RD_ORDER_TYPES, isRdOrderType } from './rdOrder';
 
 export const HEAD_REVIEW_ROLE_LABELS: Record<FeasibilityHeadReview['role'], string> = {
   TRUONG_PHONG_KD: 'Trưởng phòng KD',
@@ -35,10 +36,6 @@ type ReviewUser = {
 type ReviewItem = Pick<ERPApprovalRequest, 'kind' | 'orderType' | 'status' | 'entity'> & Partial<Pick<ERPApprovalRequest, 'requesterUid'>> & {
   headReview?: FeasibilityHeadReview | null;
 };
-
-export function isRdOrderType(orderType: string | undefined): boolean {
-  return (RD_ORDER_TYPES as readonly string[]).includes(orderType || '');
-}
 
 /** Phiếu duyệt nhận làm đơn của đơn R&D: cần bước Trưởng phòng KD. */
 export function headReviewRequired(item: Pick<ReviewItem, 'kind' | 'orderType'> | null | undefined): boolean {
