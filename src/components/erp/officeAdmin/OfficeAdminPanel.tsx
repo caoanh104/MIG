@@ -56,10 +56,13 @@ import {
   type OfficeEntity,
 } from '../../../utils/officeAdmin';
 import { claimExcelRows, claimSheetHtml, minutesHtml, travelOrderHtml } from '../../../utils/officeAdminPrint';
+import { shiftAnchor, type CalSpan } from '../../../utils/myCalendar';
+import MyCalendar from './MyCalendar';
 
 interface Props {
   selectedEntity: LegalEntityId;
   onShowToast: (message: string, type?: 'success' | 'info' | 'error') => void;
+  onOpenWorkPlan?: () => void;
 }
 
 type Tab = 'calendar' | 'rooms' | 'minutes' | 'vehicles' | 'travel' | 'guests' | 'notices';
@@ -83,7 +86,7 @@ function clock(value: string): string {
   return value.includes('T') ? value.slice(11, 16) : value;
 }
 
-const OfficeAdminPanel: React.FC<Props> = ({ selectedEntity, onShowToast }) => {
+const OfficeAdminPanel: React.FC<Props> = ({ selectedEntity, onShowToast, onOpenWorkPlan }) => {
   const { currentUser, userAccounts, tasks, approvals, upsertTask, upsertApproval, decideApproval, recordAuditLog } = useERP();
   const uid = auth.currentUser?.uid || currentUser?.id || '';
   const manager = canManageOffice(currentUser);
@@ -104,7 +107,7 @@ const OfficeAdminPanel: React.FC<Props> = ({ selectedEntity, onShowToast }) => {
   const [tab, setTab] = useState<Tab>('calendar');
   const [anchor, setAnchor] = useState(todayIso());
   const [mode, setMode] = useState<CalendarMode>('mine');
-  const [span, setSpan] = useState<'week' | 'month'>('week');
+  const [span, setSpan] = useState<CalSpan>('week');
   const [deptFilter, setDeptFilter] = useState(currentUser?.departmentCode || '');
   const [draft, setDraft] = useState<OfficeDoc | null>(null);
   const [busy, setBusy] = useState(false);
@@ -203,7 +206,6 @@ const OfficeAdminPanel: React.FC<Props> = ({ selectedEntity, onShowToast }) => {
   const meetings = calendarMeetings(docs, uid, manager ? mode : 'mine', deptFilter).filter((meeting) => (
     !meeting.confidential || boardViewer || meeting.ownerUid === uid || meeting.participantUids.includes(uid) || meeting.chairUid === uid
   ));
-  const days = span === 'week' ? weekDays(anchor) : monthDays(anchor);
   const notices = docs.filter((doc) => doc.kind === 'NOTICE' && (doc.ownerUid === uid || doc.participantUids.includes(uid)));
   const myTrips = docs.filter((doc) => doc.kind === 'TRIP' && (doc.ownerUid === uid || doc.participantUids.includes(uid) || manager || boardViewer || (accountant && doc.status === 'CHUYEN_KE_TOAN')));
   const approvedTrips = myTrips.filter((doc) => doc.status === 'APPROVED' || doc.status === 'CHUYEN_KE_TOAN');
@@ -542,10 +544,11 @@ const OfficeAdminPanel: React.FC<Props> = ({ selectedEntity, onShowToast }) => {
       {tab === 'calendar' && (
         <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4">
           <div className="flex flex-wrap items-center gap-2">
-            <button type="button" className={btnGhost} onClick={() => setAnchor(span === 'week' ? addDays(startOfWeek(anchor), -7) : shiftMonth(anchor, -1))}>Trước</button>
+            <button type="button" className={btnGhost} onClick={() => setAnchor(shiftAnchor(anchor, span, -1))}>Trước</button>
             <button type="button" className={btnGhost} onClick={() => setAnchor(todayIso())}>Hôm nay</button>
-            <button type="button" className={btnGhost} onClick={() => setAnchor(span === 'week' ? addDays(startOfWeek(anchor), 7) : shiftMonth(anchor, 1))}>Sau</button>
-            <select className={field + ' w-auto'} value={span} onChange={(event) => setSpan(event.target.value as 'week' | 'month')}>
+            <button type="button" className={btnGhost} onClick={() => setAnchor(shiftAnchor(anchor, span, 1))}>Sau</button>
+            <select className={field + ' w-auto'} value={span} onChange={(event) => setSpan(event.target.value as CalSpan)}>
+              <option value="day">Ngày</option>
               <option value="week">Tuần</option>
               <option value="month">Tháng</option>
             </select>
@@ -586,24 +589,17 @@ const OfficeAdminPanel: React.FC<Props> = ({ selectedEntity, onShowToast }) => {
             />
             </div>
           )}
-          <div className={`grid gap-2 ${span === 'week' ? 'grid-cols-1 md:grid-cols-7' : 'grid-cols-2 sm:grid-cols-4 lg:grid-cols-7'}`}>
-            {days.map((day) => {
-              const items = meetings.filter((meeting) => dateKey(meeting.startsAt) === day);
-              return (
-                <div key={day} className="min-h-24 rounded-xl border border-slate-200 bg-slate-50 p-2">
-                  <p className="text-[11px] font-bold text-slate-500">{day.slice(8, 10)}/{day.slice(5, 7)}</p>
-                  <div className="mt-1 space-y-1">
-                    {items.map((meeting) => (
-                      <button key={meeting.id} type="button" onClick={() => { setAllowRoomOverlap(false); setDraft(meeting); }} className="block w-full rounded-lg bg-white px-2 py-1 text-left text-[11px] text-slate-800 ring-1 ring-slate-200 hover:ring-sky-400">
-                        <span className="font-semibold">{clock(meeting.startsAt)}</span> {meeting.title}
-                      </button>
-                    ))}
-                    {items.length === 0 && <p className="text-[11px] text-slate-400">Trống</p>}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
+          <MyCalendar
+            anchor={anchor}
+            span={span}
+            meetings={meetings}
+            uid={uid}
+            personal={!manager || mode === 'mine'}
+            roomName={roomName}
+            onOpenMeeting={(meeting) => { setAllowRoomOverlap(false); setDraft(meeting); }}
+            onOpenWorkPlan={onOpenWorkPlan}
+            onPickDay={(day) => { setAnchor(day); setSpan('day'); }}
+          />
         </section>
       )}
 
