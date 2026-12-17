@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { buildGeneralLedger, buildTrialBalance, computeBalances, type StoredJournalDoc } from './generalLedger';
+import { buildGeneralLedger, buildTrialBalance, computeBalances, validateJournalLines, type StoredJournalDoc } from './generalLedger';
 import {
   allocate,
   contractsWithCost,
@@ -10,7 +10,7 @@ import {
   runCosting,
   type OrderCostInput
 } from './productCosting';
-import { adaptStockIssue, issueJournalLines, unpostedIssues } from './materialIssues';
+import { adaptStockIssue, adaptStockIssues, issueJournalLines, unpostedIssues } from './materialIssues';
 import { buildCostingXlsx } from './productCostingExport';
 
 const DEC = { from: '2026-12-01', to: '2026-12-31' };
@@ -142,9 +142,11 @@ assert.equal(adaptStockIssue({ id: 'x', contractCode: 'HD-A', amount: 5, date: '
 const issue = adaptStockIssue({ id: 'pxk-3', code: 'PXK003', orderCode: 'HD-A', totalValue: 12.4, issueDate: '2026-12-10', entity: 'MIG', itemName: 'IC', qty: 4 });
 assert.ok(issue);
 assert.equal(issue!.amount, 12);
-assert.equal(issue!.creditAccount, '152');
+assert.equal(issue!.stockAccount, '152');
+assert.equal(issue!.costAccount, '621');
 const issues = [issue!, { ...issue!, id: 'pxk-1' }];
 assert.deepEqual(unpostedIssues(issues, posted, 'MIG').map((i) => i.id), ['pxk-3']);
+assert.deepEqual(unpostedIssues(issues, posted, 'MIG', '2026-12-05'), []);
 assert.deepEqual(issueJournalLines([issue!])[0], {
   debitAccount: '621',
   creditAccount: '152',
@@ -153,6 +155,53 @@ assert.deepEqual(issueJournalLines([issue!])[0], {
   note: 'Xuất kho PXK003 · IC',
   ref: 'pxk-3'
 });
+
+// Dòng thẻ kho thật (phân hệ Kho, erp_stock kind MOVE).
+const move = (patch: Record<string, unknown>) => ({
+  kind: 'MOVE',
+  id: 'mv-px1-1',
+  entity: 'MIG',
+  voucherId: 'px1',
+  date: '2026-12-08',
+  itemCode: 'R10K',
+  itemName: 'Điện trở',
+  account: '152',
+  counterAccount: '621',
+  direction: 'OUT',
+  qty: 100,
+  amount: 50_000,
+  leg: 'NORMAL',
+  costFinal: true,
+  contractCode: 'HD-A',
+  lotCode: 'L1',
+  ...patch
+});
+const moves = adaptStockIssues([
+  move({}),
+  move({ id: 'mv-2', counterAccount: '627', contractCode: '' }),
+  move({ id: 'mv-3', direction: 'IN', amount: 5_000 }),
+  move({ id: 'mv-4', counterAccount: '632' }),
+  move({ id: 'mv-5', direction: 'IN', counterAccount: '154', account: '155' }),
+  move({ id: 'mv-6', leg: 'TRANSFER', counterAccount: '152' }),
+  move({ id: 'mv-7', contractCode: '' }),
+  move({ id: 'mv-8', costFinal: false })
+]);
+assert.deepEqual(moves.map((m) => m.id), ['mv-px1-1', 'mv-2', 'mv-3', 'mv-8']);
+assert.equal(moves[3].costFinal, false);
+assert.deepEqual(
+  issueJournalLines(moves.slice(0, 3)).map((l) => [l.debitAccount, l.creditAccount, l.amount, l.contractCode || '']),
+  [
+    ['621', '152', 50_000, 'HD-A'],
+    ['627', '152', 50_000, ''],
+    ['152', '621', 5_000, 'HD-A']
+  ]
+);
+assert.equal(validateJournalLines(issueJournalLines(moves)), null);
+// Ghi sổ xong thì 621 của HD-A tăng đúng phần xuất trừ phần trả lại.
+const withStock = [...base, gj('gj-kho', '2026-12-31', issueJournalLines(moves.slice(0, 3)))];
+const stockRun = runCosting({ ledger: buildGeneralLedger(withStock, 'MIG'), entries: withStock, period: DEC, orders });
+assert.equal(stockRun.orders[0].direct.material, 100 + 45_000);
+assert.equal(stockRun.pooled.overhead, 90 + 50_000);
 
 const bytes = await buildCostingXlsx(result, 'MIG', 'Tháng 12/2026', DEFAULT_COSTING_CONFIG);
 assert.ok(bytes.byteLength > 1000);
