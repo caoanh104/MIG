@@ -679,6 +679,13 @@ service cloud.firestore {
 
 
 
+    function stockSees(p, data) {
+      return subsystemActiveStaff(p) && (broadProfile(p) || p.get('entity', 'MIG') == data.entity) &&
+        (deptIs(p, 'BAN_TONG_GIAM_DOC') || deptIs(p, 'PHONG_MUA_HANG_KHO') || deptIs(p, 'KHOI_SAN_XUAT_MES') ||
+          deptIs(p, 'PHONG_TAI_CHINH_KE_TOAN') || deptIs(p, 'PHONG_KINH_DOANH') || deptIs(p, 'KHOI_RD_CONG_NGHE') ||
+          deptIs(p, 'PHONG_QA_QC'));
+    }
+
     function inventoryProfile(profile) {
       return profileIsActive(profile) && (
         deptIs(profile, 'BAN_TONG_GIAM_DOC') ||
@@ -2502,6 +2509,12 @@ match /erp_employee_change_logs/{docId} {
         isValidNonNegNumber('stockQty') &&
         isValidNonNegNumber('unitPrice');
       allow delete: if subsystemCanonicalAdmin();
+    }
+
+    // Kho & mua hàng (functions/src/stock.ts): mọi ghi qua hàm writeStock. Đọc theo phòng, đúng pháp nhân.
+    // List phải có where('entity', '==', pháp nhân) trừ Ban TGĐ / hồ sơ toàn tập đoàn.
+    match /erp_stock/{docId} {
+      allow get, list: if subsystemCanonicalAdmin() || stockSees(subsystemActor(), resource.data);
     }
 
     // Collection: erp_shipments (theo dõi lô hàng xuất nhập khẩu)
