@@ -33,6 +33,7 @@ import { RejectReasonDialog } from './RejectReasonDialog';
 import { ContractPlanControl } from './SalesProcessPanel';
 import { OrderFulfillmentPanel } from './OrderFulfillmentPanel';
 import { ContractModelPanel } from './ContractModelPanel';
+import { ContractStartPanel } from './ContractStartPanel';
 import { warrantyStepLabel } from '../../utils/warrantyStep';
 import { compressProductImage } from '../../utils/compressProductImage';
 import { productImageIssue } from '../../utils/uploadLimits';
@@ -4787,6 +4788,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
                     </div>
 
                     <ContractModelPanel contract={ct} onToast={onShowToast} />
+                    <ContractStartPanel contract={ct} onToast={onShowToast} />
                     <ContractPlanControl contract={ct} onToast={onShowToast} />
                     <OrderFulfillmentPanel contract={ct} onToast={onShowToast} />
 

@@ -90,6 +90,8 @@ import { OFFICE_COLLECTION, officePatchAfterDecision } from '../utils/officeRegi
 import { decideDocApproval as decideDocRevisionApproval } from '../lib/docControlApi';
 import { syncOfficeFromApproval } from '../lib/officeAdminApi';
 import { writeAssetOfficeDocs } from '../lib/assetOfficeWriteApi';
+import { planContractIssue } from '../utils/contractGates';
+import { sendContractKickoff } from '../lib/contractKickoffSend';
 // Office approvals write status back onto erp_office_admin after Mục 19 decides.
 import {
   auth,
@@ -2328,6 +2330,12 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         });
       }
     }
+    // Lưu đồ V10.03 bước V: kế hoạch chỉ duyệt được khi Ban TGĐ đã duyệt hợp đồng (rules cũng chặn).
+    if (target.kind === 'EXECUTION_PLAN' && decision === 'Đã phê duyệt') {
+      const planRow = executionPlans.find((item) => item.id === target.sourceId);
+      const blocked = planContractIssue(contracts.find((item) => item.id === planRow?.contractId));
+      if (blocked) throw new Error(blocked);
+    }
     const comment = reason?.trim() || '';
     const updated: ERPApprovalRequest = {
       ...target,
@@ -2458,6 +2466,8 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           approvalStatus: approved ? 'APPROVED' : 'REJECTED',
           updatedAt: new Date().toISOString()
         });
+        // Bước IV: báo Ban Công nghệ và Kế toán, tạo việc cần làm (src/lib/contractKickoffSend.ts).
+        if (approved) void sendContractKickoff(contract, currentUser, auth.currentUser?.uid || '', userAccounts, upsertTask);
       }
     }
     if (target.sourceType === 'payment_request' && sourceId.includes('/')) {

@@ -272,18 +272,16 @@ export function planTitleForEntity(entity: string | undefined): string {
   return entity === 'MVN' ? 'Duyệt kế hoạch sản xuất' : 'Duyệt kế hoạch thực hiện';
 }
 
+/**
+ * Lưu đồ V10.03 bước IV → V: chỉ hợp đồng Ban TGĐ đã duyệt (approvalStatus APPROVED) mới lập/trình kế hoạch.
+ * Chữ ký Bên B hay trạng thái hiệu lực không thay được bước duyệt. Xem src/utils/contractGates.ts.
+ */
 export function contractReadyForPlan(contract: {
   status?: string;
   approvalStatus?: string;
   partyBSignature?: { signed?: boolean };
 }): boolean {
-  return (
-    contract.status === 'active' ||
-    contract.status === 'completed' ||
-    contract.status === 'extended' ||
-    contract.approvalStatus === 'APPROVED' ||
-    contract.partyBSignature?.signed === true
-  );
+  return contract.approvalStatus === 'APPROVED';
 }
 
 export function buildSalesApproval(params: {
