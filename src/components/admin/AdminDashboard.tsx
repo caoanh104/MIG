@@ -87,6 +87,7 @@ const ProductionCostPanel = lazy(() => import('../erp/ProductionCostPanel'));
 const PartnerGoodsPanel = lazy(() => import('../erp/PartnerGoodsPanel'));
 const ShipmentTrackerPanel = lazy(() => import('../erp/ShipmentTrackerPanel'));
 const StockModule = lazy(() => import('../erp/stock/StockModule'));
+const PurchaseModule = lazy(() => import('../erp/stock/PurchaseModule'));
 const SupplierDirectoryPanel = lazy(() => import('../erp/SupplierQuotesPanel').then((m) => ({ default: m.SupplierDirectoryPanel })));
 const RdOrderDeskPanel = lazy(() => import('../erp/RdOrderDeskPanel'));
 const Branch1Panel = lazy(() => import('../erp/branch1/Branch1Panel'));
@@ -1318,6 +1319,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       {/* Hàng đối tác cấp cho hợp đồng hợp tác làm sản phẩm: Mua hàng xác nhận đã nhận */}
       {activeSubsystem === '08_MUA_HANG_GIA_CONG' && (
         <Suspense fallback={null}>
+          <PurchaseModule onShowToast={handleToast} />
           <ShipmentTrackerPanel onShowToast={handleToast} />
           <PartnerGoodsPanel onShowToast={handleToast} />
           <SupplierDirectoryPanel onToast={handleToast} />
@@ -1326,44 +1328,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
       {activeSubsystem === '08_MUA_HANG_GIA_CONG' && (
         <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-6">
-          <DemoDataBanner />
+          <DemoDataBanner message="Dữ liệu minh họa: hợp đồng gia công ngoài dưới đây chưa nối dữ liệu thật." />
           <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-slate-200">
             <div>
-              <h3 className="text-base font-bold text-slate-900">Mua Hàng, Báo Giá Nhà Cung Cấp & Quản Lý Gia Công Ngoài</h3>
-              <p className="text-xs text-slate-500">
-                Luồng chuẩn: Yêu cầu mua → Duyệt → Hỏi giá RFQ → So sánh → PO Đơn mua → Nhận hàng → IQC → Nhập kho dùng được.
-              </p>
+              <h3 className="text-base font-bold text-slate-900">Quản Lý Gia Công Ngoài</h3>
             </div>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            <div className="p-5 bg-slate-50 rounded-xl border border-slate-200 space-y-3 text-xs">
-              <h4 className="font-bold text-slate-900 text-sm flex items-center gap-2">
-                <ShoppingBag className="w-4 h-4 text-blue-600" />
-                Đơn Mua Hàng Nguyên Vật Liệu (PO) Đang Chờ Về
-              </h4>
-              <div className="space-y-2">
-                <div className="p-3 bg-white rounded-lg border border-slate-200 flex justify-between items-center">
-                  <div>
-                    <div className="font-mono font-bold text-blue-700">PO-2026-041 (DigiKey)</div>
-                    <div className="text-slate-600">5.000 IC Vi điều khiển STM32 Cortex-M4</div>
-                  </div>
-                  <span className="px-2 py-0.5 bg-blue-100 text-blue-800 rounded font-semibold text-[10px]">
-                    Dự kiến về: 22/09/2026
-                  </span>
-                </div>
-                <div className="p-3 bg-white rounded-lg border border-slate-200 flex justify-between items-center">
-                  <div>
-                    <div className="font-mono font-bold text-blue-700">PO-2026-043 (Quectel)</div>
-                    <div className="text-slate-600">3.000 Module 4G LTE Cat-1 EC200U</div>
-                  </div>
-                  <span className="px-2 py-0.5 bg-emerald-100 text-emerald-800 rounded font-semibold text-[10px]">
-                    Đã cập cảng Hải Phòng
-                  </span>
-                </div>
-              </div>
-            </div>
-
             <div className="p-5 bg-slate-50 rounded-xl border border-slate-200 space-y-3 text-xs">
               <h4 className="font-bold text-slate-900 text-sm flex items-center gap-2">
                 <Layers className="w-4 h-4 text-indigo-600" />
