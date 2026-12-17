@@ -123,6 +123,24 @@ def remove_def(src, f):
     if src[end:end+1] == '\n': end += 1
     return src[:start] + src[end:]
 
+def defined_twice(src, name):
+    return len([m for m in re.finditer(r'\bfunction\s+' + re.escape(name) + r'\s*\(', src) if not is_comment(src, m.start())]) > 1
+
+def bound_names(f):
+    """Tham số và biến let của một hàm."""
+    return set(f['params']) | set(re.findall(r'\blet\s+(\w+)\s*=', strip_comments(f['body'])))
+
+def captures(src, funcs, f, expr, sites):
+    """Nhúng thân hàm vào hàm khác mà tên tự do trong thân (vd. biến đường dẫn docId) trùng tham số/let
+    của hàm chứa chỗ gọi thì tên đó sẽ trỏ sang biến khác. Gặp trường hợp này thì không nhúng."""
+    body = re.sub(r"'(?:[^'\\]|\\.)*'", "''", expr)
+    free = set(re.findall(r'(?<![\w.$])([A-Za-z_]\w*)', body)) - set(f['params'])
+    for st in sites:
+        for g in funcs.values():
+            if g is not f and g['start'] <= st.start() < g['end'] and free & bound_names(g):
+                return True
+    return False
+
 def slim(src, log):
     changed = True
     while changed:
@@ -136,6 +154,8 @@ def slim(src, log):
                 expr = simple_return(f['body'])
                 if expr is None: continue
                 if any(f['start'] <= s.start() < f['end'] for s in sites): continue  # đệ quy
+                if defined_twice(src, name): continue  # trùng tên ở hai khối match: không biết chỗ gọi dùng bản nào
+                if captures(src, funcs, f, expr, sites): continue
                 # Rules nhớ kết quả mỗi lời gọi hàm trong một yêu cầu. Nhúng hàm được gọi nhiều chỗ
                 # chỉ an toàn khi các chỗ gọi nằm ở các câu allow khác nhau (không cùng chạy một lượt),
                 # không nằm trong thân hàm khác và mỗi câu allow chỉ chứa một lời gọi.

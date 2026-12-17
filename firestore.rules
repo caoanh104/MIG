@@ -239,10 +239,11 @@ service cloud.firestore {
       return isAdmin() || !incoming().diff(existing()).affectedKeys().hasAny(['entity']);
     }
 
+    // Trưởng phòng kiêm nhiệm: extraDeptHeadUntil = {mã phòng: hạn (ms)} do máy chủ ghi (functions/src/extraDepartments.ts).
     function activeDeptHead(profile, dept) {
-      return profileIsActive(profile) &&
-        profile.get('role', '') == 'DEPT_HEAD' &&
-        profile.get('departmentCode', '') == dept;
+      return profileIsActive(profile) && (
+        (profile.get('role', '') == 'DEPT_HEAD' && profile.get('departmentCode', '') == dept) ||
+        profile.get('extraDeptHeadUntil', {}).get(dept, 0) > request.time.toMillis());
     }
 
     function isDeptHeadOf(dept) {
@@ -345,7 +346,7 @@ service cloud.firestore {
 
     function rejectReasonOk() {
       return incoming().get('status', '') != 'REJECTED' ||
-        (incoming().rejectReason is string && incoming().rejectReason.size() > 0 && incoming().rejectReason.size() <= 2000);
+        (incoming().rejectReason is string && incoming().rejectReason != '' && incoming().rejectReason.size() <= 2000);
     }
 
     function historyOnCreate() {
@@ -444,7 +445,7 @@ service cloud.firestore {
 
     function fulfillmentTouchOk() {
       return incoming().updatedAt is string &&
-        incoming().updatedAt.size() > 0 &&
+        incoming().updatedAt != '' &&
         incoming().updatedAt.size() <= 40 &&
         incoming().updatedByUid == request.auth.uid;
     }
@@ -481,8 +482,7 @@ service cloud.firestore {
 
     function securityLogProfile(profile) {
       return profile.get('role', '') == 'SUPREME_ADMIN' ||
-        profile.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC' ||
-        profile.get('departmentCode', '') == 'PHONG_HANH_CHINH_NHAN_SU';
+        profile.get('departmentCode', '') in ['BAN_TONG_GIAM_DOC', 'PHONG_HANH_CHINH_NHAN_SU'];
     }
 
 
@@ -812,7 +812,7 @@ service cloud.firestore {
       let indexed = ready && exists(path);
       let profileId = indexed ? get(path).data.get('profileId', '') : '';
       let profilePath = /databases/$(database)/documents/erp_users/$(profileId);
-      let linked = indexed && profileId is string && profileId.size() > 0 && profileId.size() <= 128 &&
+      let linked = indexed && profileId is string && profileId != '' && profileId.size() <= 128 &&
         exists(profilePath);
       let pdata = linked ? get(profilePath).data : {};
       let emailBlocked = linked && pdata.get('status', 'ACTIVE') != 'ACTIVE';
@@ -830,7 +830,7 @@ service cloud.firestore {
       let path = /databases/$(database)/documents/erp_user_by_email/$(normalizedAuthEmail());
       let indexed = ready && exists(path);
       let profileId = indexed ? get(path).data.get('profileId', '') : '';
-      let linked = indexed && profileId is string && profileId.size() > 0 && profileId.size() <= 128 &&
+      let linked = indexed && profileId is string && profileId != '' && profileId.size() <= 128 &&
         exists(/databases/$(database)/documents/erp_users/$(profileId));
       return linked &&
         get(/databases/$(database)/documents/erp_users/$(profileId)).data.get('status', 'ACTIVE') == 'ACTIVE' &&
@@ -915,7 +915,7 @@ service cloud.firestore {
         bq.keys().hasOnly(['by', 'byUid', 'at', 'note']) &&
         bq.get('byUid', '') == request.auth.uid &&
         bq.get('by', '') is string && bq.get('by', '').size() <= 120 &&
-        bq.get('at', '') is string && bq.get('at', '').size() > 0 && bq.get('at', '').size() <= 40 &&
+        bq.get('at', '') is string && bq.get('at', '') != '' && bq.get('at', '').size() <= 40 &&
         bq.get('note', '') is string && bq.get('note', '').size() <= 2000;
     }
 
@@ -1048,12 +1048,10 @@ service cloud.firestore {
       let path = /databases/$(database)/documents/erp_quotes/$(quoteId);
       let look = quotePayloadNeedsIssuedQuote(kind, payload);
       let present = look &&
-        quoteId is string && quoteId.size() > 0 && quoteId.size() <= 128 && exists(path);
+        quoteId is string && quoteId != '' && quoteId.size() <= 128 && exists(path);
       let data = present ? get(path).data : {};
-      let issued = data.get('entity', 'MIG') == 'MVN' || data.get('entity', 'MIG') == 'MSG' ||
-        data.get('status', '') == 'SENT' || data.get('status', '') == 'APPROVED' ||
-        data.get('status', '') == 'ACCEPTED' || data.get('status', '') == 'CONVERTED' ||
-        data.get('status', '') == 'EXPIRED';
+      let issued = data.get('entity', 'MIG') in ['MVN', 'MSG'] ||
+        data.get('status', '') in ['SENT', 'APPROVED', 'ACCEPTED', 'CONVERTED', 'EXPIRED'];
       let payloadOk = !(payload is map) || (
         (!payload.keys().hasAny(['totalAmount']) || payload.get('totalAmount', -1) == data.get('totalAmount', -2)) &&
         (!payload.keys().hasAny(['items']) || payload.get('items', []) == data.get('items', [])) &&
@@ -1076,12 +1074,10 @@ service cloud.firestore {
       let path = /databases/$(database)/documents/erp_quotes/$(quoteId);
       let look = quotePayloadNeedsIssuedQuote(kind, payload);
       let present = look &&
-        quoteId is string && quoteId.size() > 0 && quoteId.size() <= 128 && exists(path);
+        quoteId is string && quoteId != '' && quoteId.size() <= 128 && exists(path);
       let data = present ? get(path).data : {};
-      let issued = data.get('entity', 'MIG') == 'MVN' || data.get('entity', 'MIG') == 'MSG' ||
-        data.get('status', '') == 'SENT' || data.get('status', '') == 'APPROVED' ||
-        data.get('status', '') == 'ACCEPTED' || data.get('status', '') == 'CONVERTED' ||
-        data.get('status', '') == 'EXPIRED';
+      let issued = data.get('entity', 'MIG') in ['MVN', 'MSG'] ||
+        data.get('status', '') in ['SENT', 'APPROVED', 'ACCEPTED', 'CONVERTED', 'EXPIRED'];
       let payloadOk = !(payload is map) || (
         (!payload.keys().hasAny(['totalAmount']) || payload.get('totalAmount', -1) == data.get('totalAmount', -2)) &&
         (!payload.keys().hasAny(['items']) || payload.get('items', []) == data.get('items', [])) &&
@@ -1257,7 +1253,7 @@ service cloud.firestore {
       allow get: if isOwnStaffProfile(docId) || directoryCanGet();
       allow list: if directoryCanList();
       allow create: if subsystemCanonicalAdmin() && hasValidId(docId) &&
-        !('password' in incoming()) && !('extraDeptUntil' in incoming()) &&
+        !('password' in incoming()) && !('extraDeptUntil' in incoming()) && !('extraDeptHeadUntil' in incoming()) &&
         isValidBoundedString('fullName', 200) &&
         isValidBoundedString('email', 200) &&
         isValidBoundedString('departmentCode', 64) &&
@@ -1268,7 +1264,7 @@ service cloud.firestore {
         isValidBoundedString('email', 200) &&
         isValidBoundedString('departmentCode', 64) &&
         isValidBoundedString('roleCode', 64) &&
-        fieldLocked('extraDeptUntil') &&
+        fieldLocked('extraDeptUntil') && fieldLocked('extraDeptHeadUntil') &&
         (subsystemCanonicalAdmin() || isSelfUserProfileUpdate(docId));
       // Forced-password state is cleared only by the authenticated server rotation flow.
       allow delete: if subsystemCanonicalAdmin();
@@ -1311,7 +1307,7 @@ service cloud.firestore {
           exists(/databases/$(database)/documents/erp_customers/$(incoming().customerId)) &&
           portalOwns(get(/databases/$(database)/documents/erp_customers/$(incoming().customerId)).data) &&
           incoming().email is string &&
-          incoming().email.size() > 0 &&
+          incoming().email != '' &&
           incoming().email.size() <= 200 &&
           incoming().email.lower() == authEmail().lower() &&
           incoming().keys().hasOnly([
@@ -1320,7 +1316,7 @@ service cloud.firestore {
           ]) &&
           (!('entity' in incoming()) || incoming().entity in ['MIG', 'MVN', 'MSG']) &&
           incoming().fullName is string &&
-          incoming().fullName.size() > 0 &&
+          incoming().fullName != '' &&
           incoming().fullName.size() <= 200 &&
           incoming().userName is string &&
           incoming().userName.size() <= 200 &&
@@ -1542,7 +1538,7 @@ service cloud.firestore {
         (
           // Trước nhánh thương mại: báo giá cũ không tờ trình sang hợp đồng hoặc hết hạn.
           // Điều kiện trạng thái đứng trước để lần gửi và ký Bên B không đọc tờ trình thêm.
-          ((incoming().get('status', '') == 'CONVERTED' || incoming().get('status', '') == 'EXPIRED') &&
+          ((incoming().get('status', '') in ['CONVERTED', 'EXPIRED']) &&
             legacyNoSheetClose(docId) && !('signToken' in incoming()) &&
             commercialQuoteContractWrite(existing(), true, false))
           ||
@@ -1803,7 +1799,7 @@ service cloud.firestore {
           ]) || (accounting && (
             incoming().get('accountingStatus', '') != 'REJECTED' ||
             (incoming().get('rejectReason', '') is string &&
-              incoming().get('rejectReason', '').size() > 0 &&
+              incoming().get('rejectReason', '') != '' &&
               incoming().get('rejectReason', '').size() <= 2000)
           ));
         // Protect the invoice-only UI workflow at the server boundary, including
@@ -1873,7 +1869,7 @@ service cloud.firestore {
           incoming().leadSource == 'Website Công Khai MIG' &&
           incoming().entity == 'MIG' &&
           incoming().customerName is string &&
-          incoming().customerName.size() > 0 &&
+          incoming().customerName != '' &&
           incoming().customerName.size() <= 300 &&
           incoming().contactPerson is string &&
           incoming().contactPerson.size() <= 200 &&
@@ -2056,7 +2052,7 @@ service cloud.firestore {
         let indexPath = /databases/$(database)/documents/erp_user_by_email/$(normalizedAuthEmail());
         let index = exists(indexPath) ? get(indexPath).data : {};
         let profileId = index.get('profileId', '');
-        let hit = profileId is string && profileId.size() > 0 &&
+        let hit = profileId is string && profileId != '' &&
           exists(/databases/$(database)/documents/erp_users/$(profileId));
         return hit ? {
           'profile': get(/databases/$(database)/documents/erp_users/$(profileId)).data,
@@ -2174,7 +2170,7 @@ function mailAct() {
   let index = exists(indexPath) ? get(indexPath).data : {};
   let profileId = index.get('profileId','');
   let userPath = /databases/$(database)/documents/erp_users/$(profileId);
-  let hit = profileId is string&&profileId.size() > 0&&exists(userPath);
+  let hit = profileId is string&&profileId != ''&&exists(userPath);
   return hit ? get(userPath).data : {};
 }
 function entOk(value) {
@@ -2434,7 +2430,7 @@ match /erp_employee_change_logs/{docId} {
   function logEntity() {
     let empId = incoming().get('employeeId','');
     let path = /databases/$(database)/documents/erp_employees/$(empId);
-    let hit = empId is string&&empId.size() > 0&&exists(path);
+    let hit = empId is string&&empId != ''&&exists(path);
     let emp = hit ? get(path).data : {};
     let actor = liveAct();
     let id = actor.get('id','');
@@ -2813,10 +2809,8 @@ match /erp_employee_change_logs/{docId} {
 
 
       function approvalQueueProfile(profile) {
-        return profile.get('role', '') == 'SUPREME_ADMIN' ||
-          profile.get('role', '') == 'DEPT_HEAD' ||
-          profile.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC' ||
-          profile.get('departmentCode', '') == 'PHONG_TAI_CHINH_KE_TOAN';
+        return profile.get('role', '') in ['SUPREME_ADMIN', 'DEPT_HEAD'] ||
+          profile.get('departmentCode', '') in ['BAN_TONG_GIAM_DOC', 'PHONG_TAI_CHINH_KE_TOAN'];
       }
 
 
@@ -2879,9 +2873,7 @@ match /erp_employee_change_logs/{docId} {
 
 
       function isSalesKind(data) {
-        return data.get('kind', '') == 'FEASIBILITY' ||
-          data.get('kind', '') == 'PRICE_SHEET' ||
-          data.get('kind', '') == 'EXECUTION_PLAN';
+        return data.get('kind', '') in ['FEASIBILITY', 'PRICE_SHEET', 'EXECUTION_PLAN'];
       }
 
 
@@ -2915,9 +2907,9 @@ match /erp_employee_change_logs/{docId} {
       function salesApprovalMutationOk() {
         return existing().status == 'Chờ phê duyệt' &&
           (incoming().status == 'Đã phê duyệt' || incoming().status == 'Từ chối') &&
-          (incoming().decisionComment is string && incoming().decisionComment.size() > 0 && incoming().decisionComment.size() <= 2000) &&
+          (incoming().decisionComment is string && incoming().decisionComment != '' && incoming().decisionComment.size() <= 2000) &&
           (incoming().status != 'Từ chối' ||
-            (incoming().rejectReason is string && incoming().rejectReason.size() > 0 && incoming().rejectReason.size() <= 2000)) &&
+            (incoming().rejectReason is string && incoming().rejectReason != '' && incoming().rejectReason.size() <= 2000)) &&
           salesActorMayDecide();
       }
 
@@ -3080,7 +3072,7 @@ match /erp_employee_change_logs/{docId} {
         let path = /databases/$(database)/documents/erp_user_by_email/$(normalizedAuthEmail());
         let indexed = ready && exists(path);
         let profileId = indexed ? get(path).data.get('profileId', '') : '';
-        let linked = indexed && profileId is string && profileId.size() > 0 && profileId.size() <= 128 &&
+        let linked = indexed && profileId is string && profileId != '' && profileId.size() <= 128 &&
           exists(/databases/$(database)/documents/erp_users/$(profileId));
         return linked && uidDataMayFile(get(/databases/$(database)/documents/erp_users/$(profileId)).data);
       }
@@ -3103,8 +3095,8 @@ match /erp_employee_change_logs/{docId} {
         let title = incoming().get('title', '');
         let dueAt = incoming().get('dueAt', '');
         return incoming().get('id', '') == docId &&
-          title is string && title.size() > 0 && title.size() <= 300 &&
-          dueAt is string && dueAt.size() > 0 && dueAt.size() <= 40 &&
+          title is string && title != '' && title.size() <= 300 &&
+          dueAt is string && dueAt != '' && dueAt.size() <= 40 &&
           (!('brief' in incoming()) || (incoming().brief is string && incoming().brief.size() <= 2000)) &&
           (!('priceLines' in incoming()) || (incoming().priceLines is list && incoming().priceLines.size() <= 80)) &&
           (!('milestones' in incoming()) || (incoming().milestones is list && incoming().milestones.size() <= 40)) &&
@@ -3125,7 +3117,7 @@ match /erp_employee_change_logs/{docId} {
         let routeOk = deptRoute
           ? incoming().get('routeTo', '') == 'TRUONG_PHONG_KD'
           : incoming().get('routeTo', '') == 'BAN_TONG_GIAM_DOC';
-        return (incoming().get('entity', '') == 'MIG' || incoming().get('entity', '') == 'MVN' || incoming().get('entity', '') == 'MSG') &&
+        return (incoming().get('entity', '') in ['MIG', 'MVN', 'MSG']) &&
           amount > 0 &&
           (selling == 0 || amount >= selling) &&
           routeOk &&
@@ -3232,14 +3224,14 @@ match /erp_employee_change_logs/{docId} {
 
       function approvalDecisionOk() {
         return incoming().status == existing().status ||
-          (existing().get('sourceType','') == 'erp_attendance' && existing().status == 'Chờ phê duyệt' && incoming().status == 'Từ chối' && (existing().get('createdByUid','') == request.auth.uid || existing().get('requesterUid','') == request.auth.uid) && incoming().rejectReason is string && incoming().rejectReason.size() > 0 && incoming().rejectReason.size() <= 2000 && get(/databases/$(database)/documents/erp_attendance/$(existing().get('sourceId',''))).data.status == 'TU_CHOI') ||
+          (existing().get('sourceType','') == 'erp_attendance' && existing().status == 'Chờ phê duyệt' && incoming().status == 'Từ chối' && (existing().get('createdByUid','') == request.auth.uid || existing().get('requesterUid','') == request.auth.uid) && incoming().rejectReason is string && incoming().rejectReason != '' && incoming().rejectReason.size() <= 2000 && get(/databases/$(database)/documents/erp_attendance/$(existing().get('sourceId',''))).data.status == 'TU_CHOI') ||
           (
             canDecideThisApproval() &&
             notSelfApproval() &&
             (
               incoming().status != 'Từ chối' ||
               (incoming().rejectReason is string &&
-                incoming().rejectReason.size() > 0 &&
+                incoming().rejectReason != '' &&
                 incoming().rejectReason.size() <= 2000)
             )
           );
@@ -3257,8 +3249,7 @@ match /erp_employee_change_logs/{docId} {
 
       function decideProfile(profile) {
         return profileIsActive(profile) && (
-          profile.get('role', '') == 'SUPREME_ADMIN' ||
-          profile.get('role', '') == 'DEPT_HEAD' ||
+          profile.get('role', '') in ['SUPREME_ADMIN', 'DEPT_HEAD'] ||
           profile.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC'
         );
       }
@@ -3313,8 +3304,7 @@ match /erp_employee_change_logs/{docId} {
 
       function canDecideApproval() {
         return isAdmin() ||
-          ((request.auth.token.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC' ||
-            request.auth.token.get('departmentCode', '') == 'PHONG_TAI_CHINH_KE_TOAN') && claimLive()) ||
+          ((request.auth.token.get('departmentCode', '') in ['BAN_TONG_GIAM_DOC', 'PHONG_TAI_CHINH_KE_TOAN']) && claimLive()) ||
           (hasUidProfile() && decideProfile(uidProfile())) ||
           (hasLinkedProfile() && decideProfile(linkedProfile()));
       }
@@ -3358,7 +3348,7 @@ match /erp_employee_change_logs/{docId} {
         incoming().get('priceLines', []) == existing().get('priceLines', []) &&
         incoming().diff(existing()).affectedKeys().hasOnly(['status', 'rejectReason', 'decisionComment', 'updatedAt']) &&
         incoming().rejectReason is string &&
-        incoming().rejectReason.size() > 0 &&
+        incoming().rejectReason != '' &&
         incoming().rejectReason.size() <= 2000 &&
         incoming().get('decisionComment', '') == incoming().rejectReason &&
         financeConfirmerOk() &&
@@ -3534,7 +3524,7 @@ match /erp_employee_change_logs/{docId} {
         let deciding = existing().status == 'PENDING' &&
           (incoming().status == 'APPROVED' || incoming().status == 'REJECTED') &&
           (incoming().status != 'REJECTED' ||
-            (incoming().rejectReason is string && incoming().rejectReason.size() > 0 && incoming().rejectReason.size() <= 2000)) &&
+            (incoming().rejectReason is string && incoming().rejectReason != '' && incoming().rejectReason.size() <= 2000)) &&
           salesActorMayDecide();
         let partyShape = existing().status in ['DRAFT', 'REJECTED', 'PENDING'] &&
           incoming().status in ['DRAFT', 'PENDING'];
@@ -3716,9 +3706,9 @@ match /erp_employee_change_logs/{docId} {
           (existing().get('status', 'OPEN') == 'OPEN' && incoming().status == 'IN_PROGRESS') ||
           (existing().status == 'REJECTED' && incoming().status == 'IN_PROGRESS') ||
           (existing().status == 'IN_PROGRESS' && incoming().status == 'PENDING_CLOSE' &&
-            incoming().ownerName is string && incoming().ownerName.size() > 0 &&
-            incoming().rootCause is string && incoming().rootCause.size() > 0 &&
-            incoming().correctiveAction is string && incoming().correctiveAction.size() > 0) ||
+            incoming().ownerName is string && incoming().ownerName != '' &&
+            incoming().rootCause is string && incoming().rootCause != '' &&
+            incoming().correctiveAction is string && incoming().correctiveAction != '') ||
           (existing().status == 'PENDING_CLOSE' && incoming().status == 'CLOSED' && canApproveNcr()) ||
           (existing().status == 'PENDING_CLOSE' && incoming().status == 'REJECTED' && canApproveNcr() && rejectReasonOk()) ||
           (incoming().status == existing().get('status', 'OPEN') && existing().get('status', 'OPEN') != 'CLOSED')
@@ -3822,7 +3812,7 @@ match /erp_employee_change_logs/{docId} {
           incoming().customerDecision == '' &&
           incoming().customerNote == '' &&
           incoming().sampleMadeNote is string &&
-          incoming().sampleMadeNote.size() > 0 &&
+          incoming().sampleMadeNote != '' &&
           incoming().sampleMadeNote.size() <= 2000 &&
           noBoardQuality() &&
           incoming().diff(existing()).affectedKeys().hasOnly([
@@ -3841,7 +3831,7 @@ match /erp_employee_change_logs/{docId} {
           incoming().customerNote == '' &&
           incoming().qaResult in ['PASS', 'FAIL', 'REDO'] &&
           incoming().qaNote is string &&
-          incoming().qaNote.size() > 0 &&
+          incoming().qaNote != '' &&
           incoming().qaNote.size() <= 2000 &&
           (
             (incoming().qaResult == 'PASS' && incoming().sampleStatus == 'QA_PASS') ||
@@ -3861,7 +3851,7 @@ match /erp_employee_change_logs/{docId} {
         return existing().sampleStatus == 'QA_PASS' &&
           existing().get('boardQuality', null) != null &&
           incoming().customerNote is string &&
-          incoming().customerNote.size() > 0 &&
+          incoming().customerNote != '' &&
           incoming().customerNote.size() <= 2000 &&
           (
             (incoming().customerDecision == 'APPROVED' && incoming().sampleStatus == 'PASSED') ||
@@ -3881,7 +3871,7 @@ match /erp_employee_change_logs/{docId} {
           incoming().customerDecision == '' &&
           incoming().customerNote == '' &&
           incoming().qaNote is string &&
-          incoming().qaNote.size() > 0 &&
+          incoming().qaNote != '' &&
           incoming().qaNote.size() <= 2000 &&
           noBoardQuality() &&
           incoming().diff(existing()).affectedKeys().hasOnly([
@@ -3917,7 +3907,7 @@ match /erp_employee_change_logs/{docId} {
           incoming().contractId.size() >= 4 &&
           incoming().contractId.size() <= 128 &&
           incoming().contractCode is string &&
-          incoming().contractCode.size() > 0 &&
+          incoming().contractCode != '' &&
           incoming().contractCode.size() <= 64 &&
           orderTypeValueOk(incoming().orderType) &&
           incoming().sampleRequired == required &&
@@ -4262,7 +4252,7 @@ match /erp_employee_change_logs/{docId} {
           chief &&
           incoming().lockedByUid == request.auth.uid &&
           incoming().lockedAt is string &&
-          incoming().lockedAt.size() > 0 &&
+          incoming().lockedAt != '' &&
           incoming().lockedAt.size() <= 40;
         return pnlKeysOk() &&
           incoming().id == docId &&
@@ -4424,7 +4414,7 @@ match /erp_employee_change_logs/{docId} {
           incoming().folderGroup is string &&
           incoming().folderGroup.matches('^[0-9]{2}$') &&
           incoming().lifecycleClass in ['CONTROLLED', 'RECORD', 'LIVING', 'REPORT'] &&
-          incoming().title is string && incoming().title.size() > 0 && incoming().title.size() <= 300 &&
+          incoming().title is string && incoming().title != '' && incoming().title.size() <= 300 &&
           incoming().docType is string && incoming().docType.size() <= 80 &&
           incoming().purpose is string && incoming().purpose.size() <= 4000 &&
           incoming().requiredContent is string && incoming().requiredContent.size() <= 4000 &&
@@ -4465,7 +4455,7 @@ match /erp_employee_change_logs/{docId} {
           incoming().get('nextReviewAt', '') == existing().get('nextReviewAt', '') &&
           incoming().get('archived', false) == existing().get('archived', false) &&
           incoming().updatedByUid == request.auth.uid &&
-          incoming().title is string && incoming().title.size() > 0 && incoming().title.size() <= 300 &&
+          incoming().title is string && incoming().title != '' && incoming().title.size() <= 300 &&
           incoming().fileReaderDepartments is list && incoming().fileReaderDepartments.size() <= 10 &&
           incoming().linkKeys is list && incoming().linkKeys.size() <= 40 &&
           incoming().inputCodes is list && incoming().inputCodes.size() <= 30 &&
@@ -4538,8 +4528,8 @@ match /erp_employee_change_logs/{docId} {
         return file.storagePath is string &&
           file.storagePath.matches('^mig-docs/' + existing().entity + '/' + existing().docId + '/' + revId + '/' + request.auth.uid + '/.+$') &&
           file.size is int && file.size > 0 && file.size < 104857600 &&
-          file.contentType is string && file.contentType.size() > 0 && file.contentType.size() <= 160 &&
-          file.name is string && file.name.size() > 0 && file.name.size() <= 200 &&
+          file.contentType is string && file.contentType != '' && file.contentType.size() <= 160 &&
+          file.name is string && file.name != '' && file.name.size() <= 200 &&
           file.uploaderUid == request.auth.uid &&
           file.uploadedAt is string && file.uploadedAt.size() <= 40 &&
           (!('sha256Client' in file) || (file.sha256Client is string && file.sha256Client.size() <= 64));
@@ -4682,8 +4672,7 @@ match /erp_employee_change_logs/{docId} {
           ((request.auth.token.get('support', false) == true ||
             request.auth.token.get('role', '') == 'SUPPORT' ||
             (emailIsVerified() && authEmail() is string && (
-              authEmail().lower() == 'admin@mig.com.vn' ||
-              authEmail().lower() == 'caoanh104@gmail.com'
+              authEmail().lower() in ['admin@mig.com.vn', 'caoanh104@gmail.com']
             ))) && claimLive())
         );
       }
@@ -4706,7 +4695,7 @@ match /erp_employee_change_logs/{docId} {
 
       function headDepartment() {
         let tokenHead = request.auth.token.get('role', '') == 'DEPT_HEAD' &&
-          callerDepartment() is string && callerDepartment().size() > 0 && claimLive();
+          callerDepartment() is string && callerDepartment() != '' && claimLive();
         let linked = tokenHead ? {} : (hasLinkedProfile() ? linkedProfile() : {});
         return tokenHead
           ? callerDepartment()
@@ -4757,7 +4746,7 @@ match /erp_employee_change_logs/{docId} {
           incoming().keys().size() <= 60 &&
           incoming().type in ['BUG', 'QUESTION', 'IDEA', 'DATA'] &&
           incoming().title is string &&
-          incoming().title.size() > 0 &&
+          incoming().title != '' &&
           incoming().title.size() <= 200 &&
           isValidBoundedString('moduleCode', 80) &&
           isValidBoundedString('moduleLabel', 160) &&
@@ -4910,7 +4899,7 @@ match /erp_employee_change_logs/{docId} {
               incoming().status == 'REOPENED' &&
               incoming().reopenCount == existing().reopenCount + 1 &&
               incoming().reopenReason is string &&
-              incoming().reopenReason.size() > 0 &&
+              incoming().reopenReason != '' &&
               incoming().reopenReason.size() <= 2000 &&
               incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reopenCount', 'reopenReason', 'updatedAt', 'unreadForVendor']))
           );
@@ -4952,7 +4941,7 @@ match /erp_employee_change_logs/{docId} {
           incoming().ticketId == docId &&
           incoming().authorName == 'Đội ngũ triển khai MIG' &&
           incoming().body is string &&
-          incoming().body.size() > 0 &&
+          incoming().body != '' &&
           incoming().body.size() <= 8000;
         allow update: if false;
         allow delete: if isAdmin();
@@ -5075,7 +5064,7 @@ match /erp_employee_change_logs/{docId} {
       function chatGroupShapeOk(d) {
         let m = d.get('memberUids', []);
         let a = d.get('adminUids', []);
-        return d.name is string && d.name.size() > 0 && d.name.size() <= 120 &&
+        return d.name is string && d.name != '' && d.name.size() <= 120 &&
           m is list && m.size() > 0 && m.size() <= 300 &&
           a is list && a.size() > 0 && m.hasAll(a);
       }
@@ -5173,8 +5162,8 @@ match /erp_employee_change_logs/{docId} {
         return r is map &&
           r.keys().hasAll(['collection', 'id', 'label']) &&
           r.keys().hasOnly(['collection', 'id', 'label']) &&
-          r.collection is string && r.collection.size() > 0 && r.collection.size() <= 64 &&
-          r.id is string && r.id.size() > 0 && r.id.size() <= 200 &&
+          r.collection is string && r.collection != '' && r.collection.size() <= 64 &&
+          r.id is string && r.id != '' && r.id.size() <= 200 &&
           r.label is string && r.label.size() <= 200;
       }
 
@@ -5233,7 +5222,7 @@ match /erp_employee_change_logs/{docId} {
         let d = incoming();
         return !('taskId' in existing()) &&
           d.diff(existing()).affectedKeys().hasOnly(['taskId']) &&
-          d.taskId is string && d.taskId.size() > 0 && d.taskId.size() <= 128;
+          d.taskId is string && d.taskId != '' && d.taskId.size() <= 128;
       }
 
 

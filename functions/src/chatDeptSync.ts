@@ -44,7 +44,7 @@ import {
   vnToday,
   type ServerSecondment,
 } from './secondmentRooms';
-import { EXTRA_DEPT_FIELD, extraDeptUntilOf, extraDeptWriteNeeded, type ExtraDeptUntil } from './extraDepartments';
+import { extraDeptMapsOf, extraDeptUpdate, type ExtraDeptMaps } from './extraDepartments';
 
 const DATABASE_ID = 'ai-studio-migenterprisepla-81a490a9-3dae-4246-986a-7e31b2ea7156';
 const REGION = 'asia-southeast1';
@@ -194,23 +194,30 @@ async function linkedSecondments(profileId: string, profileData: Record<string, 
  * Ghi erp_users/{profileId}.extraDeptUntil (phòng kiêm nhiệm có quyền thao tác, extraDepartments.ts) khi khác
  * giá trị đang lưu. Đọc lại hồ sơ trong giao dịch, chỉ ghi đúng một trường. Hồ sơ đã xóa thì thôi.
  */
-async function writeExtraDepartments(profileId: string, next: ExtraDeptUntil): Promise<boolean> {
+async function writeExtraDepartments(profileId: string, next: ExtraDeptMaps): Promise<boolean> {
   const ref = db().collection('erp_users').doc(profileId);
   return db().runTransaction(async (tx) => {
     const snap = await tx.get(ref);
-    if (!snap.exists || !extraDeptWriteNeeded(snap.get(EXTRA_DEPT_FIELD), next)) return false;
-    tx.update(ref, { [EXTRA_DEPT_FIELD]: Object.keys(next).length ? next : FieldValue.delete() });
+    const update = snap.exists ? extraDeptUpdate(snap.data(), next, FieldValue.delete()) : null;
+    if (!update) return false;
+    tx.update(ref, update as { [field: string]: unknown } as FirebaseFirestore.UpdateData<FirebaseFirestore.DocumentData>);
     return true;
   });
 }
 
 /** Chỉ tính lại extraDeptUntil (không đụng nhóm chat). Dùng khi lần ghi erp_users chỉ đổi trường này. */
-export async function syncProfileExtraDepartments(profileId: string): Promise<{ extraDepartments: string[]; wrote: boolean }> {
+export async function syncProfileExtraDepartments(
+  profileId: string,
+): Promise<{ extraDepartments: string[]; headDepartments: string[]; wrote: boolean }> {
   const current = await db().collection('erp_users').doc(profileId).get();
-  if (!current.exists) return { extraDepartments: [], wrote: false };
+  if (!current.exists) return { extraDepartments: [], headDepartments: [], wrote: false };
   const data = current.data() as Record<string, unknown>;
-  const next = extraDeptUntilOf(data, await linkedSecondments(profileId, data), vnToday());
-  return { extraDepartments: Object.keys(next), wrote: await writeExtraDepartments(profileId, next) };
+  const next = extraDeptMapsOf(data, await linkedSecondments(profileId, data), vnToday());
+  return {
+    extraDepartments: Object.keys(next.extra),
+    headDepartments: Object.keys(next.head),
+    wrote: await writeExtraDepartments(profileId, next),
+  };
 }
 
 /**
@@ -233,9 +240,9 @@ export async function syncProfileDeptRooms(
 
   // Phòng kiêm nhiệm có quyền thao tác: tính theo hồ sơ (không cần uid đăng nhập), ghi khi khác.
   const secondments = data ? await linkedSecondments(profileId, data) : [];
-  const extra = data ? extraDeptUntilOf(data, secondments, vnToday()) : {};
-  if (data) await writeExtraDepartments(profileId, extra);
-  const extraDepartments = Object.keys(extra);
+  const maps = data ? extraDeptMapsOf(data, secondments, vnToday()) : { extra: {}, head: {} };
+  if (data) await writeExtraDepartments(profileId, maps);
+  const extraDepartments = [...Object.keys(maps.extra), ...Object.keys(maps.head).map((c) => `${c}:TRUONG_PHONG`)];
 
   // Hồ sơ không còn trỏ uid cũ (đổi email, bị xóa): uid cũ ra khỏi mọi phòng dept_*.
   const removed: string[] = [];

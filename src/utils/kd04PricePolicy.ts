@@ -1,5 +1,5 @@
 import type { ERPUserAccount } from '../types/erp';
-import { isAccountActive, isExecutiveUser } from './dutyRoles';
+import { isAccountActive, isExecutiveUser, isRulesDeptHeadOf } from './dutyRoles';
 
 type PriceActor =
   | (Pick<ERPUserAccount, 'role' | 'departmentCode' | 'entity' | 'status'> & {
@@ -35,7 +35,8 @@ export function kd04PriceEdits(user: PriceActor): Kd04PriceEdits {
   return {
     canEditListPrice: dept === 'KHOI_RD_CONG_NGHE',
     canEditCostPrice: dept === 'PHONG_TAI_CHINH_KE_TOAN',
-    canEditDiscountCap: user.role === 'DEPT_HEAD' && dept === 'PHONG_KINH_DOANH'
+    // Trưởng phòng KD chính hoặc kiêm nhiệm (rules: isDeptHeadOf('PHONG_KINH_DOANH') trên erp_price_policies).
+    canEditDiscountCap: isRulesDeptHeadOf(user, 'PHONG_KINH_DOANH')
   };
 }
 
