@@ -259,11 +259,15 @@ const TimeGrid: React.FC<{
                       className={`absolute overflow-hidden rounded-md border-l-4 px-1 py-0.5 text-left text-[11px] leading-tight shadow-sm ${KIND_STYLE[item.kind]} ${clash?.length ? 'ring-2 ring-red-500' : ''} ${item.key === selectedKey ? 'outline outline-2 outline-slate-800' : ''} ${item.done ? 'opacity-70' : ''}`}
                       style={{ top: (top / 60) * HOUR_PX, height: Math.max((h / 60) * HOUR_PX - 2, 16), left: `calc(${(col / n) * 100}% + 2px)`, width: `calc(${100 / n}% - 4px)` }}
                     >
-                      <span className="flex items-center gap-0.5 font-semibold">
-                        {clash?.length ? <AlertTriangle className="h-3 w-3 shrink-0 text-red-600" aria-label="Trùng giờ" /> : null}
-                        {timeText(item)}
-                      </span>
-                      <span className={`block break-words ${item.done ? 'line-through' : ''}`}>{item.title}</span>
+                      {clash?.length ? <AlertTriangle className="mr-0.5 inline h-3 w-3 align-[-2px] text-red-600" aria-label="Trùng giờ" /> : null}
+                      {wide || h < 40 ? (
+                        <span className={item.done ? 'line-through' : ''}><span className="font-semibold">{clockOf(item.startMin!)}</span> {item.title}</span>
+                      ) : (
+                        <>
+                          <span className="font-semibold">{timeText(item)}</span>
+                          <span className={`block break-words ${item.done ? 'line-through' : ''}`}>{item.title}</span>
+                        </>
+                      )}
                     </button>
                   );
                 })}
