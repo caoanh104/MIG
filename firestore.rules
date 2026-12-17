@@ -556,12 +556,14 @@ service cloud.firestore {
 
 
 
+    // Hợp đồng đã ký: không sửa nội dung (src/utils/contractApprovalLock.ts), làm phụ lục hợp đồng.
+    // Còn lại tiền (remainingAmount) chỉ Kế toán. Xét ở đây để không gọi contractIsExecuted lần nữa (giới hạn 1000 biểu thức).
     function contractValueLocked(accounting) {
       return !contractIsExecuted() || (
-        incoming().get('totalValue', 0) == existing().get('totalValue', 0) &&
-        incoming().get('subtotal', 0) == existing().get('subtotal', 0) &&
-        incoming().get('taxAmount', 0) == existing().get('taxAmount', 0) &&
-        incoming().get('customerName', '') == existing().get('customerName', '') &&
+        !incoming().diff(existing()).affectedKeys().hasAny(['code', 'value', 'totalValue', 'subtotal', 'subtotalValue', 'taxAmount', 'items',
+        'itemsSummary', 'description', 'paymentTerms', 'deliveryLocation', 'warrantyMonths', 'orderType',
+        'customerId', 'customerName', 'partnerName', 'partnerTaxId', 'partnerAddress', 'partnerRep',
+        'partnerPosition', 'partnerPhone', 'partnerBank', 'signDate', 'period']) &&
         (
           incoming().get('remainingAmount', 0) == existing().get('remainingAmount', 0) ||
           accounting
@@ -569,29 +571,20 @@ service cloud.firestore {
       );
     }
 
-
-
-
-    // Hợp đồng (src/utils/contractApprovalLock.ts): nhận hàng đối tác chỉ máy chủ ghi (confirmPartnerGoods).
-    // Đã ký: không sửa nội dung, làm phụ lục. Đã duyệt: sửa nội dung thì về chờ duyệt. Ban TGĐ mới duyệt.
-    // Ban TGĐ duyệt (sang APPROVED) chỉ đổi trạng thái duyệt, không kèm sửa gì khác (giới hạn 1000 biểu thức).
+    // Hợp đồng: nhận hàng đối tác (partnerReceipts) chỉ máy chủ ghi (confirmPartnerGoods).
+    // Ban TGĐ duyệt (sang APPROVED) chỉ đổi trạng thái duyệt. Đã duyệt: sửa nội dung thì về chờ duyệt.
+    // Danh sách chỉ xét khi giữ đã duyệt (giới hạn 1000 biểu thức cho chuyển pháp nhân, đóng dấu, Kế toán).
     function contractEditOk() {
       let ch = incoming().diff(existing()).affectedKeys();
       let up = incoming().get('approvalStatus', '') == 'APPROVED';
       let was = existing().get('approvalStatus', '') == 'APPROVED';
       return ch.hasOnly(['approvalStatus', 'updatedAt', 'signToken'])
         ? (!up || was || isBoardWriter())
-        : (!up || was) && contractTermsOk(ch, up);
-    }
-
-    function contractTermsOk(ch, up) {
-      let terms = ['code', 'value', 'totalValue', 'subtotal', 'subtotalValue', 'taxAmount', 'items',
+        : !('partnerReceipts' in ch) && (!up || (was && !ch.hasAny(['code', 'value', 'totalValue', 'subtotal', 'subtotalValue', 'taxAmount', 'items',
         'itemsSummary', 'description', 'paymentTerms', 'deliveryLocation', 'warrantyMonths', 'orderType',
         'customerId', 'customerName', 'partnerName', 'partnerTaxId', 'partnerAddress', 'partnerRep',
-        'partnerPosition', 'partnerPhone', 'partnerBank'];
-      return !ch.hasAny(['partnerReceipts']) &&
-        (!contractIsExecuted() || !ch.hasAny(terms.concat(['signDate', 'period']))) &&
-        (!up || !ch.hasAny(terms.concat(['contractModel', 'collaboration', 'developmentFeeVnd', 'executingEntities'])));
+        'partnerPosition', 'partnerPhone', 'partnerBank', 'contractModel', 'collaboration', 'developmentFeeVnd',
+        'executingEntities'])));
     }
 
     // Privileged quote/contract writes must use persisted MIG employee

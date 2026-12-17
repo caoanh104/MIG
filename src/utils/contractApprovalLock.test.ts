@@ -14,16 +14,22 @@ import {
   withApprovalReset
 } from './contractApprovalLock';
 
-// Danh sách trường phải khớp hàm contractEditOk trong firestore.rules.
+// Danh sách trường phải khớp firestore.rules: contractValueLocked (đã ký) và contractEditOk (đã duyệt).
 const rules = readFileSync('firestore.rules', 'utf8');
-const fn = rules.slice(rules.indexOf('function contractEditOk()'), rules.indexOf('// Privileged quote/contract writes'));
 const list = (src: string) => [...src.matchAll(/'([A-Za-z]+)'/g)].map((m) => m[1]);
-const termsSrc = fn.slice(fn.indexOf('let terms = ['), fn.indexOf('];', fn.indexOf('let terms = [')));
-assert.deepEqual(list(termsSrc), [...CONTRACT_TERM_KEYS], 'terms trong rules khớp CONTRACT_TERM_KEYS');
-assert.ok(fn.includes(`terms.concat([${CONTRACT_SIGNED_EXTRA_KEYS.map((k) => `'${k}'`).join(', ')}])`));
-assert.ok(fn.includes("ch.hasOnly(['approvalStatus', 'updatedAt', 'signToken'])"));
-assert.ok(fn.includes(`terms.concat([${CONTRACT_APPROVAL_EXTRA_KEYS.map((k) => `'${k}'`).join(', ')}])`));
-assert.ok(fn.includes("ch.hasAny(['partnerReceipts'])"));
+const fnBody = (name: string) => rules.slice(rules.indexOf(`function ${name}(`), rules.indexOf('\n    }\n', rules.indexOf(`function ${name}(`)));
+const listAfter = (body: string, marker: string) => {
+  const at = body.indexOf(marker);
+  return list(body.slice(at + marker.length, body.indexOf('])', at)));
+};
+const signedBody = fnBody('contractValueLocked');
+const approvedBody = fnBody('contractEditOk');
+assert.deepEqual(listAfter(signedBody, 'affectedKeys().hasAny(['), [...CONTRACT_TERM_KEYS, ...CONTRACT_SIGNED_EXTRA_KEYS],
+  'contractValueLocked khớp danh sách khóa khi đã ký');
+assert.deepEqual(listAfter(approvedBody, 'ch.hasAny(['), [...CONTRACT_TERM_KEYS, ...CONTRACT_APPROVAL_EXTRA_KEYS],
+  'contractEditOk khớp danh sách phải trình lại khi đã duyệt');
+assert.ok(approvedBody.includes("ch.hasOnly(['approvalStatus', 'updatedAt', 'signToken'])"));
+assert.ok(approvedBody.includes("!('partnerReceipts' in ch)"));
 
 const approved = {
   id: 'ct-1', code: 'HD-1', approvalStatus: 'APPROVED', status: 'pending', value: 100, totalValue: 100, subtotal: 100,
