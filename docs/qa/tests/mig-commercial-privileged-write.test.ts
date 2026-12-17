@@ -17,7 +17,7 @@ const base = (col: Collection, id: string) => ({
   id, entity: 'MIG', code: 'SYNTHETIC-QA', customerName: 'Non-production fixture',
   status: 'DRAFT', subtotal: 1000, taxAmount: 100,
   ...(col === 'erp_quotes'
-    ? { totalAmount: 1100 }
+    ? { totalAmount: 1100, opportunityId: 'qa-lead-ok' }
     : { totalValue: 1100, paidAmount: 0, remainingAmount: 1100 })
 });
 const seal = { signed: true, signedBy: 'synthetic-only', signature: 'test-probe' };
@@ -86,6 +86,11 @@ async function main() {
 
     await env.withSecurityRulesDisabled(async ctx => {
       const db = ctx.firestore();
+      // Lưu đồ bước III: báo giá mới phải gắn cơ hội đã được duyệt nhận làm đơn.
+      await setDoc(doc(db, 'erp_approvals', 'apr-feas-qa-lead-ok'), {
+        id: 'apr-feas-qa-lead-ok', title: 'Synthetic', kind: 'FEASIBILITY', status: 'Đã phê duyệt',
+        sourceType: 'erp_leads', sourceId: 'qa-lead-ok', entity: 'MIG'
+      });
       const fixtures: Array<[string, string, Record<string, unknown>]> = [
         ['cpw-sales-stale', 'stale@mig.invalid', {}],
         ['cpw-sales-normal', 'normal@mig.invalid', {}],

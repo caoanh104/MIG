@@ -187,6 +187,32 @@ async function main() {
       profileId: 'usr-seal',
       email: 'giamdoc@mig.com.vn',
     });
+    // Cơ hội đã được Ban TGĐ duyệt nhận làm đơn: báo giá mới phải gắn cơ hội này (lưu đồ bước III).
+    await setDoc(doc(db, 'erp_approvals', 'apr-feas-lead-ok'), {
+      id: 'apr-feas-lead-ok',
+      title: 'Duyet nhan lam don',
+      kind: 'FEASIBILITY',
+      status: 'Đã phê duyệt',
+      sourceType: 'erp_leads',
+      sourceId: 'lead-ok',
+      entity: 'MIG',
+    });
+    await setDoc(doc(db, 'erp_approvals', 'apr-feas-lead-wait'), {
+      id: 'apr-feas-lead-wait',
+      title: 'Duyet nhan lam don',
+      kind: 'FEASIBILITY',
+      status: 'Chờ phê duyệt',
+      sourceType: 'erp_leads',
+      sourceId: 'lead-wait',
+      entity: 'MIG',
+    });
+    await setDoc(doc(db, 'erp_approvals', 'apr-feas-lead-fake'), {
+      id: 'apr-feas-lead-fake',
+      title: 'Phieu khac',
+      kind: 'DOC_REVISION',
+      status: 'Đã phê duyệt',
+      entity: 'MIG',
+    });
     await setDoc(doc(db, 'erp_quotes', 'q-1'), {
       id: 'q-1',
       code: 'BG-01',
@@ -1291,7 +1317,7 @@ async function main() {
 
   const staffCreates: Array<[string, string, Record<string, unknown>]> = [
     ['erp_customers', 'cus-new', { id: 'cus-new', code: 'KH-9', name: 'Moi', taxId: '0109' }],
-    ['erp_quotes', 'q-new', { id: 'q-new', code: 'BG-9', customerName: 'Moi' }],
+    ['erp_quotes', 'q-new', { id: 'q-new', code: 'BG-9', customerName: 'Moi', opportunityId: 'lead-ok' }],
     ['erp_contracts', 'ct-new', { id: 'ct-new', code: 'HD-9', customerName: 'Moi', paidAmount: 0, totalValue: 10 }],
     ['erp_annexes', 'anx-new', { id: 'anx-new', code: 'PL-9', parentContractId: 'ct-1' }],
     ['erp_acceptances', 'acc-new', { id: 'acc-new', code: 'BB-9', acceptedValue: 10 }],
@@ -2531,6 +2557,7 @@ async function main() {
   const issuedQuote = (id: string, total: number, status: string, entity = 'MIG') => ({
     id,
     code: id,
+    opportunityId: 'lead-ok',
     customerName: 'Khach gia',
     entity,
     status,
@@ -2707,9 +2734,29 @@ async function main() {
     updateDoc(doc(staff, 'erp_quotes', 'q-issue'), { status: 'SENT', totalAmount: 210000000 })
   );
 
-  await expectAllow(
-    'MVN quote can be created already sent',
+  await expectDeny(
+    'MVN quote can no longer be created already sent (gate applies to every legal entity)',
     setDoc(doc(executive, 'erp_quotes', 'q-mvn-sent'), issuedQuote('q-mvn-sent', 1000, 'SENT', 'MVN'))
+  );
+  await expectDeny(
+    'MSG quote can no longer be created already sent',
+    setDoc(doc(executive, 'erp_quotes', 'q-msg-sent'), issuedQuote('q-msg-sent', 1000, 'SENT', 'MSG'))
+  );
+  await expectDeny(
+    'a new quote without an opportunity is refused',
+    setDoc(doc(staff, 'erp_quotes', 'q-no-opp'), (() => {
+      const quote = issuedQuote('q-no-opp', 1000, 'PENDING_APPROVAL');
+      delete (quote as { opportunityId?: string }).opportunityId;
+      return quote;
+    })())
+  );
+  await expectDeny(
+    'a new quote on an opportunity still waiting for acceptance is refused',
+    setDoc(doc(staff, 'erp_quotes', 'q-opp-wait'), { ...issuedQuote('q-opp-wait', 1000, 'PENDING_APPROVAL'), opportunityId: 'lead-wait' })
+  );
+  await expectDeny(
+    'a new quote cannot point at a non-feasibility approval',
+    setDoc(doc(staff, 'erp_quotes', 'q-opp-fake'), { ...issuedQuote('q-opp-fake', 1000, 'PENDING_APPROVAL'), opportunityId: 'lead-fake' })
   );
   await expectAllow(
     'a legacy approved MIG quote with no price sheet can still be marked sent',
@@ -2883,6 +2930,153 @@ async function main() {
     'finance with entity ALL can return a pending MIG quote',
     updateDoc(doc(tcktAll, 'erp_quotes', 'q-issue'), { status: 'REJECTED', updatedAt: '2026-12-02T03:00:00.000Z' })
   );
+  // Danh bạ nhà cung cấp (bước II): nhân sự nội bộ đọc, ghi; khách vãng lai không đọc được.
+  await expectAllow(
+    'sales adds a supplier to the directory',
+    setDoc(doc(staff, 'erp_suppliers', 'sup-1'), {
+      id: 'sup-1',
+      name: 'Linh kien ABC',
+      items: 'IC, tu dien',
+      contact: 'Anh B 0900',
+      entity: 'MIG',
+    })
+  );
+  await expectAllow('sales reads the supplier', getDoc(doc(staff, 'erp_suppliers', 'sup-1')));
+  await expectDeny('guest cannot read suppliers', getDoc(doc(guest, 'erp_suppliers', 'sup-1')));
+  await expectDeny(
+    'supplier id must match the document',
+    setDoc(doc(staff, 'erp_suppliers', 'sup-2'), { id: 'sup-x', name: 'Sai ma' })
+  );
+  await expectDeny('guest cannot add a supplier', setDoc(doc(guest, 'erp_suppliers', 'sup-3'), { id: 'sup-3', name: 'Khach' }));
+  await expectDeny('sales cannot delete a supplier', deleteDoc(doc(staff, 'erp_suppliers', 'sup-1')));
+
+  // Cổng duyệt giá trước khi gửi khách áp cho cả MVN và MSG (Ban TGĐ duyệt mọi đơn).
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), 'erp_approvals', 'apr-feas-lead-mvn'), {
+      id: 'apr-feas-lead-mvn',
+      title: 'Duyet nhan lam don MVN',
+      kind: 'FEASIBILITY',
+      status: 'Đã phê duyệt',
+      sourceType: 'erp_leads',
+      sourceId: 'lead-mvn',
+      entity: 'MVN',
+    });
+  });
+  const mvnQuote = { ...issuedQuote('q-mvn-gate', 1000, 'PENDING_APPROVAL', 'MVN'), opportunityId: 'lead-mvn' };
+  await expectAllow(
+    'MVN sales prepares a quote on an accepted opportunity',
+    setDoc(doc(mvnClose, 'erp_quotes', 'q-mvn-gate'), mvnQuote)
+  );
+  await expectDeny(
+    'MVN sales cannot send the quote before the price sheet is approved',
+    updateDoc(doc(mvnClose, 'erp_quotes', 'q-mvn-gate'), { status: 'SENT' })
+  );
+  const mvnSheet = {
+    ...issueSheet('apr-quote-q-mvn-gate', 1000, 'TRUONG_PHONG_KD'),
+    entity: 'MVN',
+    requesterUid: 'mvn-close',
+    createdByUid: 'mvn-close',
+  };
+  await expectAllow(
+    'MVN sales files the price sheet',
+    setDoc(doc(mvnClose, 'erp_approvals', 'apr-quote-q-mvn-gate'), mvnSheet)
+  );
+  await expectAllow(
+    'finance returns the MVN price sheet to sales',
+    updateDoc(doc(tcktAll, 'erp_approvals', 'apr-quote-q-mvn-gate'), {
+      status: 'Từ chối',
+      rejectReason: 'Bien thap',
+      decisionComment: 'Bien thap',
+      updatedAt: '2026-12-03T00:00:00.000Z',
+    })
+  );
+  await expectAllow(
+    'MVN sales resubmits the returned price sheet',
+    updateDoc(doc(mvnClose, 'erp_approvals', 'apr-quote-q-mvn-gate'), {
+      status: 'Chờ phê duyệt',
+      reworkCount: 1,
+      financeConfirm: null,
+    })
+  );
+  await expectAllow(
+    'finance confirms the MVN selling price',
+    updateDoc(doc(tcktAll, 'erp_approvals', 'apr-quote-q-mvn-gate'), {
+      financeConfirm: { by: 'TCKT', byUid: 'tckt-all', at: '2026-12-03T01:00:00.000Z', note: 'Dat' },
+      updatedAt: '2026-12-03T01:00:00.000Z',
+    })
+  );
+  await expectDeny(
+    'MVN sales still cannot send before the board approves',
+    updateDoc(doc(mvnClose, 'erp_quotes', 'q-mvn-gate'), { status: 'SENT' })
+  );
+  await expectAllow(
+    'board approves the MVN price',
+    updateDoc(doc(executive, 'erp_approvals', 'apr-quote-q-mvn-gate'), {
+      status: 'Đã phê duyệt',
+      decisionComment: 'Dong y',
+    })
+  );
+  await expectAllow(
+    'MVN sales sends the quote after finance and the board',
+    updateDoc(doc(mvnClose, 'erp_quotes', 'q-mvn-gate'), { status: 'SENT' })
+  );
+  // Bước III, nhánh khách không đồng ý giá: ghi đề nghị của khách, giữ giá thì gửi lại, đổi giá thì trình lại.
+  const round1 = { round: 1, requestedAt: '2026-12-04T00:00:00.000Z', requestedBy: 'KD MVN', customerRequest: 'Giam 5%', previousTotal: 1000 };
+  await expectAllow(
+    'sales records the customer asking for a price change',
+    updateDoc(doc(mvnClose, 'erp_quotes', 'q-mvn-gate'), { status: 'NEGOTIATING', negotiationRounds: [round1] })
+  );
+  await expectDeny(
+    'the customer request cannot change the price while keeping the quote sent',
+    updateDoc(doc(mvnClose, 'erp_quotes', 'q-mvn-gate'), { status: 'SENT', totalAmount: 950, subtotal: 950 })
+  );
+  await expectAllow(
+    'customer keeps the approved price: sales sends the same quote again',
+    updateDoc(doc(mvnClose, 'erp_quotes', 'q-mvn-gate'), { status: 'SENT' })
+  );
+  await expectAllow(
+    'customer asks again',
+    updateDoc(doc(mvnClose, 'erp_quotes', 'q-mvn-gate'), {
+      status: 'NEGOTIATING',
+      negotiationRounds: [round1, { ...round1, round: 2, customerRequest: 'Giam 3%' }],
+    })
+  );
+  await expectAllow(
+    'sales lowers the price: the quote goes back to pending',
+    updateDoc(doc(mvnClose, 'erp_quotes', 'q-mvn-gate'), { status: 'PENDING_APPROVAL', totalAmount: 970, subtotal: 970 })
+  );
+  await expectAllow(
+    'sales reopens the approved MVN price sheet with the new price',
+    updateDoc(doc(mvnClose, 'erp_approvals', 'apr-quote-q-mvn-gate'), {
+      status: 'Chờ phê duyệt',
+      financeConfirm: null,
+      reworkCount: 2,
+      amountVnd: 970,
+      sellingTotal: 970,
+      priceLines: [{ id: '1', description: 'Hang', quantity: 1, costUnit: 10, sellUnit: 970 }],
+    })
+  );
+  await expectDeny(
+    'the lowered price cannot go out before finance and the board approve again',
+    updateDoc(doc(mvnClose, 'erp_quotes', 'q-mvn-gate'), { status: 'SENT' })
+  );
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const setup = ctx.firestore();
+    await setDoc(doc(setup, 'erp_quotes', 'q-msg-draft'), { ...issuedQuote('q-msg-draft', 2000, 'DRAFT', 'MSG'), opportunityId: 'lead-ok' });
+    await setDoc(doc(setup, 'erp_signing_tokens', 'tok-msg-draft-0000000000000001'), {
+      id: 'tok-msg-draft-0000000000000001',
+      token: 'tok-msg-draft-0000000000000001',
+      docId: 'q-msg-draft',
+      docType: 'quote',
+      status: 'ACTIVE',
+      payload: { id: 'q-msg-draft', customerName: 'Khach gia' },
+    });
+  });
+  await expectDeny(
+    'guest cannot open the signing link of an MSG quote that was never sent',
+    getDoc(doc(guest, 'erp_signing_tokens', 'tok-msg-draft-0000000000000001'))
+  );
+
   await expectDeny(
     'admin cannot mark a quote sent on update without a price sheet',
     updateDoc(doc(claimAdmin, 'erp_quotes', 'q-issue'), { status: 'SENT' })

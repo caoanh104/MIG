@@ -86,6 +86,7 @@ const GateReviewPanel = lazy(() => import('../erp/GateReviewPanel'));
 const ProductionCostPanel = lazy(() => import('../erp/ProductionCostPanel'));
 const PartnerGoodsPanel = lazy(() => import('../erp/PartnerGoodsPanel'));
 const ShipmentTrackerPanel = lazy(() => import('../erp/ShipmentTrackerPanel'));
+const SupplierDirectoryPanel = lazy(() => import('../erp/SupplierQuotesPanel').then((m) => ({ default: m.SupplierDirectoryPanel })));
 const RdOrderDeskPanel = lazy(() => import('../erp/RdOrderDeskPanel'));
 const Branch1Panel = lazy(() => import('../erp/branch1/Branch1Panel'));
 const LibraryPanel = lazy(() => import('../erp/vanthu/LibraryPanel'));
@@ -1318,6 +1319,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         <Suspense fallback={null}>
           <ShipmentTrackerPanel onShowToast={handleToast} />
           <PartnerGoodsPanel onShowToast={handleToast} />
+          <SupplierDirectoryPanel onToast={handleToast} />
         </Suspense>
       )}
 

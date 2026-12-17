@@ -2293,8 +2293,6 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (
       target.kind === 'PRICE_SHEET' &&
       decision === 'Đã phê duyệt' &&
-      target.entity !== 'MVN' &&
-      target.entity !== 'MSG' &&
       target.sourceType === 'erp_quotes' &&
       target.sourceId
     ) {
