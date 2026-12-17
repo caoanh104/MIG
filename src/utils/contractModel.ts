@@ -186,7 +186,7 @@ export function nextDesignPhase(phase: ContractDesignPhase): ContractDesignPhase
  * Máy chủ chặn lại khi lập lô mới: functions/src/orderLotsContractGate.ts (writeOrderLots), gồm cả hàng đối tác cấp.
  */
 export function contractMassProductionGate(
-  contract: Pick<ERPContract, 'contractModel' | 'designPhase' | 'collaboration'>
+  contract: Pick<ERPContract, 'contractModel' | 'designPhase' | 'collaboration' | 'partnerReceipts'>
 ): Gate<true> {
   if (!isContractModel(contract.contractModel)) return { ok: true, value: true };
   const profile = CONTRACT_MODEL_PROFILES[contract.contractModel];
@@ -288,35 +288,44 @@ export function buildCollabItem(input: {
   };
 }
 
-/** Chỉ phần đối tác cấp mới cần xác nhận đã nhận hàng. */
-export function markCollabReceived(
-  items: ContractCollabItem[],
-  id: string,
-  uid: string,
-  now: string
-): Gate<ContractCollabItem[]> {
-  const target = items.find((item) => item.id === id);
-  if (!target) return fail('Không tìm thấy phần việc.');
-  if (target.owner !== 'DOI_TAC') return fail('Chỉ xác nhận nhận hàng với phần đối tác cấp.');
-  if (target.status === 'DA_NHAN') return fail('Phần này đã được xác nhận.');
-  return {
-    ok: true,
-    value: items.map((item) =>
-      item.id === id ? { ...item, status: 'DA_NHAN' as const, receivedAt: now, receivedByUid: uid } : item
-    )
-  };
+type PartnerReceipts = ERPContract['partnerReceipts'];
+
+/**
+ * Đã nhận hàng đối tác: có biên nhận máy chủ ghi (partnerReceipts, người và giờ nhận).
+ * status DA_NHAN trên phần việc không đủ, vì trình duyệt ghi được. Khớp functions/src/partnerGoods.ts (receiptOf).
+ */
+export function partnerItemReceived(item: Pick<ContractCollabItem, 'id'>, receipts: PartnerReceipts): boolean {
+  const r = receipts?.[item.id];
+  return Boolean(r && typeof r.byUid === 'string' && r.byUid && typeof r.at === 'string' && r.at);
 }
 
-export function pendingPartnerItems(items: ContractCollabItem[] | undefined): number {
-  return (items || []).filter((item) => item.owner === 'DOI_TAC' && item.status !== 'DA_NHAN').length;
+export function pendingPartnerItems(items: ContractCollabItem[] | undefined, receipts: PartnerReceipts): number {
+  return (items || []).filter((item) => item.owner === 'DOI_TAC' && !partnerItemReceived(item, receipts)).length;
+}
+
+/** Kiểm số lượng, đơn vị, ghi chú trước khi gọi confirmPartnerGoods. */
+export function buildPartnerReceiptInput(input: {
+  qty: number;
+  unit: string;
+  note: string;
+  stockVoucherCode: string;
+}): Gate<{ qty: number; unit: string; note: string; stockVoucherCode: string }> {
+  if (!Number.isFinite(input.qty) || input.qty <= 0 || input.qty > 1e9) return fail('Nhập số lượng đã nhận, lớn hơn 0.');
+  const unit = input.unit.trim();
+  if (unit.length > 20) return fail('Đơn vị tối đa 20 ký tự.');
+  const note = input.note.trim();
+  if (note.length > 500) return fail('Ghi chú tối đa 500 ký tự.');
+  const stockVoucherCode = input.stockVoucherCode.trim();
+  if (stockVoucherCode.length > 40) return fail('Số phiếu nhập kho không hợp lệ.');
+  return { ok: true, value: { qty: input.qty, unit, note, stockVoucherCode } };
 }
 
 /** Hàng đối tác chưa về đủ thì chưa sản xuất loạt. Hợp đồng chưa khai phần việc nào thì không chặn. */
 export function collaborationMassGate(
-  contract: Pick<ERPContract, 'contractModel' | 'collaboration'>
+  contract: Pick<ERPContract, 'contractModel' | 'collaboration' | 'partnerReceipts'>
 ): Gate<true> {
   if (contract.contractModel !== 'HOP_TAC_SAN_PHAM') return { ok: true, value: true };
-  const pending = pendingPartnerItems(contract.collaboration?.items);
+  const pending = pendingPartnerItems(contract.collaboration?.items, contract.partnerReceipts);
   if (pending > 0) return fail(`Còn ${pending} phần đối tác cấp chưa nhận, chưa sản xuất loạt được.`);
   return { ok: true, value: true };
 }

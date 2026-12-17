@@ -1,6 +1,7 @@
 import { Modal } from '../common/Modal';
 import React, { useState } from 'react';
 import { ERPContract, ContractAnnex } from '../../types/erp';
+import { CONTRACT_REAPPROVAL_NOTE } from '../../utils/contractApprovalLock';
 import { COMPANY_CONFIG, generateAutoSignatureDataUrl } from '../../config/company';
 import { printAnnexA4, exportAnnexToWord, buildAnnexHtml } from '../../utils/wordExportUtils';
 import {
@@ -240,6 +241,9 @@ export const ContractAnnexModal: React.FC<ContractAnnexModalProps> = ({
                       onChange={(e) => setAdjustmentAmount(Number(e.target.value))}
                       className="w-full p-2.5 bg-white border border-slate-300 rounded-lg font-mono font-bold"
                     />
+                    {contract.approvalStatus === 'APPROVED' && adjustmentAmount !== 0 && (
+                      <p role="alert" className="mt-1 text-[11px] font-semibold text-amber-800">{CONTRACT_REAPPROVAL_NOTE}</p>
+                    )}
                   </div>
                   <div>
                     <label className="block font-semibold text-slate-700 mb-1">

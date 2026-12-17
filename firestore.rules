@@ -572,6 +572,28 @@ service cloud.firestore {
 
 
 
+    // Hợp đồng (src/utils/contractApprovalLock.ts): nhận hàng đối tác chỉ máy chủ ghi (confirmPartnerGoods).
+    // Đã ký: không sửa nội dung, làm phụ lục. Đã duyệt: sửa nội dung thì về chờ duyệt. Ban TGĐ mới duyệt.
+    // Ban TGĐ duyệt (sang APPROVED) chỉ đổi trạng thái duyệt, không kèm sửa gì khác (giới hạn 1000 biểu thức).
+    function contractEditOk() {
+      let ch = incoming().diff(existing()).affectedKeys();
+      let up = incoming().get('approvalStatus', '') == 'APPROVED';
+      let was = existing().get('approvalStatus', '') == 'APPROVED';
+      return ch.hasOnly(['approvalStatus', 'updatedAt', 'signToken'])
+        ? (!up || was || isBoardWriter())
+        : (!up || was) && contractTermsOk(ch, up);
+    }
+
+    function contractTermsOk(ch, up) {
+      let terms = ['code', 'value', 'totalValue', 'subtotal', 'subtotalValue', 'taxAmount', 'items',
+        'itemsSummary', 'description', 'paymentTerms', 'deliveryLocation', 'warrantyMonths', 'orderType',
+        'customerId', 'customerName', 'partnerName', 'partnerTaxId', 'partnerAddress', 'partnerRep',
+        'partnerPosition', 'partnerPhone', 'partnerBank'];
+      return !ch.hasAny(['partnerReceipts']) &&
+        (!contractIsExecuted() || !ch.hasAny(terms.concat(['signDate', 'period']))) &&
+        (!up || !ch.hasAny(terms.concat(['contractModel', 'collaboration', 'developmentFeeVnd', 'executingEntities'])));
+    }
+
     // Privileged quote/contract writes must use persisted MIG employee
     // privileges, NOT the shared-project Auth canSignSeal/cash JWT. Resolve
     // the actor just ONCE so legacy email-link remains within <=7 uncached
@@ -1585,7 +1607,7 @@ service cloud.firestore {
       // Bước IV: tạo hợp đồng ở trạng thái APPROVED cũng chỉ Ban TGĐ / quản trị.
       allow create: if (incoming().get('approvalStatus', '') != 'APPROVED' || isBoardWriter()) &&
         commercialQuoteContractWrite(incoming(), false, true) && hasValidId(docId) &&
-        !('signToken' in incoming()) &&
+        !('signToken' in incoming()) && !('partnerReceipts' in incoming()) &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('customerName', 300) &&
         isValidNonNegNumber('subtotal') &&
@@ -1594,10 +1616,7 @@ service cloud.firestore {
         isValidNonNegNumber('paidAmount') &&
         isValidNonNegNumber('remainingAmount');
       // Lưu đồ V10.03 bước IV: chỉ Ban TGĐ / quản trị chuyển hợp đồng sang approvalStatus APPROVED.
-      allow update: if hasValidId(docId) && idUnchanged() &&
-        (incoming().get('approvalStatus', '') != 'APPROVED' ||
-          existing().get('approvalStatus', '') == 'APPROVED' ||
-          isBoardWriter()) &&
+      allow update: if hasValidId(docId) && idUnchanged() && contractEditOk() &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('customerName', 300) &&
         isValidNonNegNumber('subtotal') &&
