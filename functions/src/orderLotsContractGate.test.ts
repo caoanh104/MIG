@@ -32,6 +32,8 @@ const admin = { uid: 'adm-1', email: 'adm@mig.com.vn', emailVerified: true, clai
 function store(contract: Record<string, unknown> | null, existingLot = false) {
   const docs: Record<string, Record<string, unknown>> = {
     'erp_order_acceptance/plan-1': { id: 'plan-1', planId: 'plan-1', entity: 'MIG', contractId: 'ct-1', massOpen: true },
+    // BOM đã chốt (orderLotsBomGate.ts), để ca này chỉ xét loại hình hợp đồng.
+    'erp_order_flow/bom-ct-1': { id: 'bom-ct-1', kind: 'BOM', entity: 'MIG', contractId: 'ct-1', status: 'LOCKED', version: 1 },
   };
   if (contract) docs['erp_contracts/ct-1'] = { id: 'ct-1', entity: 'MIG', code: 'HD-1', ...contract };
   if (existingLot) docs['erp_order_lots/lot-1'] = lot('lot-1');

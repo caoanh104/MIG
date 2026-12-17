@@ -12,6 +12,7 @@
 import { affectedKeys, deepEqual, mergeDoc, type Caller, type Reader } from './attendanceWrite';
 import { isDeptMember } from './extraDepartments';
 import { CONTRACT_COLLECTION, contractLotGate } from './orderLotsContractGate';
+import { BOM_GATE_PATH, lotBomGate } from './orderLotsBomGate';
 
 export const LOT_COLLECTION = 'erp_order_lots';
 export const MAX_LOT_WRITES = 10;
@@ -392,6 +393,8 @@ export async function planOrderLotWrites(
     if (e && idShapeOk(e.linkedShipmentId)) need.add(`erp_order_shipments/${e.linkedShipmentId}`);
     // Lô mới: tra hợp đồng để chặn theo loại hình (orderLotsContractGate.ts).
     if (!e && idShapeOk(n.contractId)) need.add(`${CONTRACT_COLLECTION}/${n.contractId}`);
+    // Lô mới: BOM của hợp đồng phải đã chốt (orderLotsBomGate.ts).
+    if (!e && idShapeOk(n.contractId)) need.add(BOM_GATE_PATH(n.contractId));
   });
   await Promise.all([...need].map(load));
 
@@ -422,6 +425,8 @@ export async function planOrderLotWrites(
     if (!before) {
       const gate = contractLotGate(idShapeOk(after.contractId) ? cache.get(`${CONTRACT_COLLECTION}/${after.contractId}`) : null);
       if (!gate.ok) return { ok: false, code: 'failed-precondition', message: gate.message };
+      const bom = lotBomGate(after.contractId, (path) => cache.get(path) ?? null);
+      if (!bom.ok) return { ok: false, code: 'failed-precondition', message: bom.message };
     }
   }
   return { ok: true, plan: writes };

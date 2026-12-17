@@ -75,6 +75,10 @@ async function main() {
   await db.collection('erp_order_acceptance').doc('ol-plan-1').set({
     id: 'ol-plan-1', planId: 'ol-plan-1', entity: 'MIG', contractId: 'ol-ct-1', massOpen: true,
   });
+  // Lập lô cần BOM đã chốt (orderLotsBomGate.ts).
+  await db.collection('erp_order_flow').doc('bom-ol-ct-1').set({
+    id: 'bom-ol-ct-1', kind: 'BOM', entity: 'MIG', contractId: 'ol-ct-1', status: 'LOCKED', version: 1,
+  });
   const qa = await person('ol-qa', 'ol.qa@qa.invalid', 'PHONG_QA_QC');
   const sales = await person('ol-kd', 'ol.kd@qa.invalid', 'PHONG_KINH_DOANH');
 
@@ -109,6 +113,12 @@ async function main() {
   const notFrozen = await call(qa, [{ id: 'ol-lot-4', data: lot('ol-lot-4', 'ol-qa', { planId: 'ol-plan-2', contractId: 'ol-ct-2' }), merge: false }]);
   assert.equal(notFrozen.error?.status, 'FAILED_PRECONDITION', JSON.stringify(notFrozen));
   await db.collection('erp_contracts').doc('ol-ct-2').set({ designPhase: 'SAN_XUAT' }, { merge: true });
+  // Đã chốt thiết kế nhưng BOM chưa chốt: vẫn chặn (orderLotsBomGate.ts).
+  const noBom = await call(qa, [{ id: 'ol-lot-4', data: lot('ol-lot-4', 'ol-qa', { planId: 'ol-plan-2', contractId: 'ol-ct-2' }), merge: false }]);
+  assert.equal(noBom.error?.status, 'FAILED_PRECONDITION', JSON.stringify(noBom));
+  await db.collection('erp_order_flow').doc('bom-ol-ct-2').set({
+    id: 'bom-ol-ct-2', kind: 'BOM', entity: 'MIG', contractId: 'ol-ct-2', status: 'LOCKED', version: 1,
+  });
   const frozen = await call(qa, [{ id: 'ol-lot-4', data: lot('ol-lot-4', 'ol-qa', { planId: 'ol-plan-2', contractId: 'ol-ct-2' }), merge: false }]);
   assert.equal(frozen.result?.saved, 1, JSON.stringify(frozen));
 

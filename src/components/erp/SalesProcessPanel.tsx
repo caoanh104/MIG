@@ -39,6 +39,8 @@ import { buildPriceConfirm, buildPriceRejection, canConfirmPrice, canRejectPrice
 import { applyPriceRevision, priceRevisionMessage, quoteIssueLabel, quoteIssueStep, sellingTotals } from '../../utils/quoteIssue';
 import { headReviewBlocksApproval, headReviewReturned, isRdOrderType, rdTechGateIssue } from '../../utils/rdHeadReview';
 import { HeadReviewBlock } from './HeadReviewBlock';
+import { PhaseTag, PlanLoadPreview, ProductionMilestoneFields, RdTemplateButton } from './ProductionPlanFields';
+import { contractOrderQuantity, planLoadSummary, productionPlanIssue } from '../../utils/productionPlan';
 
 function legalEntityOf(value: string | undefined): 'MIG' | 'MVN' | 'MSG' {
   if (value === 'MVN' || value === 'MSG') return value;
@@ -400,10 +402,17 @@ export function ApprovalSalesBody({ item }: { item: ERPApprovalRequest }) {
           {item.milestones.map((step) => (
             <li key={step.id}>
               {step.title} — {step.owner} ({step.startDate} → {step.dueDate})
+              {step.plannedQty ? ` · ${step.plannedQty.toLocaleString('vi-VN')} sp, ${step.capacityPerDay || 0} sp/ngày, ${step.headcount || 0} người${step.equipment ? `, ${step.equipment}` : ''}` : ''}
             </li>
           ))}
         </ul>
       )}
+      {item.kind === 'EXECUTION_PLAN' && item.entity === 'MVN' &&
+        planLoadSummary(item.milestones || []).warnings.map((warning) => (
+          <p key={warning} className="font-semibold text-rose-700">
+            {warning}
+          </p>
+        ))}
       {item.kind === 'PRICE_SHEET' && <PriceConfirmBlock item={item} />}
       {item.decisionComment && <p>Ý kiến: {item.decisionComment}</p>}
       {item.status === 'Từ chối' && mine && (
@@ -418,6 +427,11 @@ export function ApprovalSalesBody({ item }: { item: ERPApprovalRequest }) {
                 event.preventDefault();
                 if (item.kind === 'EXECUTION_PLAN' && !milestones.some((step) => step.title.trim() && step.owner.trim() && step.dueDate)) {
                   setFormError('Cần ít nhất một mốc có tên, người phụ trách và ngày xong.');
+                  return;
+                }
+                const productionIssue = item.kind === 'EXECUTION_PLAN' ? productionPlanIssue(item.entity, milestones) : '';
+                if (productionIssue) {
+                  setFormError(productionIssue);
                   return;
                 }
                 setFormError('');
@@ -476,7 +490,7 @@ export function ApprovalSalesBody({ item }: { item: ERPApprovalRequest }) {
               />
               {item.kind === 'PRICE_SHEET' && <PriceLinesEditor lines={lines} onChange={setLines} />}
               {item.kind === 'EXECUTION_PLAN' && (
-                <MilestoneEditor milestones={milestones} onChange={setMilestones} />
+                <MilestoneEditor milestones={milestones} onChange={setMilestones} production={item.entity === 'MVN'} />
               )}
               {formError && <p className="text-rose-700">{formError}</p>}
               <button type="submit" className="rounded-lg bg-indigo-600 px-3 py-1.5 font-bold text-white">
@@ -492,15 +506,19 @@ export function ApprovalSalesBody({ item }: { item: ERPApprovalRequest }) {
 
 function MilestoneEditor({
   milestones,
-  onChange
+  onChange,
+  production = false
 }: {
   milestones: PlanMilestone[];
   onChange: (next: PlanMilestone[]) => void;
+  /** Kế hoạch sản xuất MVN: thêm số lượng, công suất, nhân lực, thiết bị cho từng mốc. */
+  production?: boolean;
 }) {
   return (
     <div className="space-y-2">
       {milestones.map((step) => (
         <div key={step.id} className="grid grid-cols-2 gap-2">
+          <PhaseTag phase={step.phase} />
           <input
             className="rounded-lg border border-slate-300 p-2"
             value={step.title}
@@ -533,6 +551,12 @@ function MilestoneEditor({
               onChange(milestones.map((item) => (item.id === step.id ? { ...item, dueDate: event.target.value } : item)))
             }
           />
+          {production && (
+            <ProductionMilestoneFields
+              step={step}
+              onChange={(next) => onChange(milestones.map((item) => (item.id === step.id ? next : item)))}
+            />
+          )}
         </div>
       ))}
       <button
@@ -995,8 +1019,11 @@ export function ContractPlanControl({
       ? plan.milestones
       : [{ id: 'ms-1', title: '', owner: currentUser?.fullName || '', startDate: '', dueDate: '' }]
   );
+  const [availableHeadcount, setAvailableHeadcount] = useState<number | undefined>(plan?.availableHeadcount);
   const ready = contractReadyForPlan(contract);
   const lead = leads.find((item) => item.id === contract.opportunityId);
+  const production = contract.entity === 'MVN';
+  const rdOrder = isRdOrderType(contract.orderType || lead?.orderType);
   const settings = resolveSalesSettings(salesSettings, contract.entity);
   const label = PLAN_STATUS_LABELS[plan?.status || ''] || 'Chưa có kế hoạch';
 
@@ -1041,6 +1068,11 @@ export function ContractPlanControl({
                 const filled = milestones.filter((step) => step.title.trim() && step.owner.trim() && step.dueDate);
                 if (filled.length === 0) {
                   onToast('Cần ít nhất một mốc có tên, người phụ trách và ngày xong.', 'error');
+                  return;
+                }
+                const productionIssue = productionPlanIssue(contract.entity, filled);
+                if (productionIssue) {
+                  onToast(productionIssue, 'error');
                   return;
                 }
                 const entity = legalEntityOf(contract.entity);
@@ -1100,7 +1132,9 @@ export function ContractPlanControl({
                   onToast('Kế hoạch đã được duyệt.', 'info');
                   return;
                 }
-                await upsertExecutionPlan(nextPlan);
+                await upsertExecutionPlan(
+                  production && availableHeadcount ? { ...nextPlan, availableHeadcount } : nextPlan
+                );
                 await upsertApproval(request);
                 setOpen(false);
                 onToast(`Đã trình ${planTitleForEntity(entity)} tới ${ROUTE_LABELS[preview]}.`, 'success');
@@ -1112,7 +1146,24 @@ export function ContractPlanControl({
             <h4 className="text-sm font-bold text-slate-900">{planTitleForEntity(contract.entity)}</h4>
             {!ready && <p className="text-rose-700">Hợp đồng chưa chốt. Có thể soạn nháp nhưng chưa trình duyệt.</p>}
             <input value={title} onChange={(event) => setTitle(event.target.value)} className="w-full rounded-lg border border-slate-300 p-2" />
-            <MilestoneEditor milestones={milestones} onChange={setMilestones} />
+            {rdOrder && (
+              <RdTemplateButton
+                owner={currentUser?.fullName || ''}
+                onApply={(next) => {
+                  const typed = milestones.some((step) => step.title.trim());
+                  if (!typed || window.confirm('Thay các mốc đang soạn bằng mẫu kế hoạch R&D?')) setMilestones(next);
+                }}
+              />
+            )}
+            <MilestoneEditor milestones={milestones} onChange={setMilestones} production={production} />
+            {production && (
+              <PlanLoadPreview
+                milestones={milestones}
+                availableHeadcount={availableHeadcount}
+                onHeadcount={setAvailableHeadcount}
+                orderQuantity={contractOrderQuantity(contract.items)}
+              />
+            )}
             <p className="text-slate-500">Tuyến dự kiến: {ROUTE_LABELS[preview]}.</p>
             <div className="flex justify-end gap-2">
               <button type="button" onClick={() => setOpen(false)} className="rounded-lg bg-slate-100 px-3 py-1.5">
