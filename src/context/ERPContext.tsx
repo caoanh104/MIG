@@ -1516,6 +1516,19 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   // Validate required fields & APPROVED status before converting Quote to Contract & never auto-sign Party B without authorization
+  const contractApprovalRequest = (contract: ERPContract) =>
+    buildApprovalRequest({
+      id: `apr-contract-${contract.id}`,
+      title: `Trình duyệt hợp đồng ${contract.code} — ${contract.partnerName}`,
+      dept: currentUser?.departmentName || 'Phòng Kinh doanh',
+      requester: currentUser?.fullName || 'Kinh doanh MIG',
+      requesterUid: currentUser?.id,
+      entity: contract.entity,
+      sourceType: 'erp_contracts',
+      sourceId: contract.id,
+      moduleCode: 'KD06'
+    });
+
   const convertQuoteToContract = async (
     quote: ERPQuote
   ): Promise<{ contract: ERPContract; alreadyExisted: boolean }> => {
@@ -1560,6 +1573,10 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           convertedContractId: existingContract.id,
           updatedAt: new Date().toISOString()
         });
+      }
+      // Lần trước tạo được hợp đồng nhưng dừng trước khi trình Ban TGĐ: trình bù để hợp đồng không bị kẹt.
+      if (existingContract.approvalStatus !== 'APPROVED' && !approvals.some((a) => a.id === `apr-contract-${existingContract.id}`)) {
+        await upsertApproval(contractApprovalRequest(existingContract));
       }
       return { contract: existingContract, alreadyExisted: true };
     }
@@ -1647,13 +1664,13 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
 
     try {
-      await commitErpWrites([
-        { collectionName: 'erp_quotes', data: quoteWrite },
-        { collectionName: 'erp_contracts', data: contractWrite }
-      ]);
+      // Ghi tách hai lần: gộp một lô thì rules vượt giới hạn 1000 biểu thức mỗi yêu cầu.
+      // Hợp đồng trước; nếu bước đánh dấu báo giá lỗi, bấm lại sẽ đi nhánh "đã có hợp đồng" ở trên.
+      await commitErpWrites([{ collectionName: 'erp_contracts', data: contractWrite }]);
+      await commitErpWrites([{ collectionName: 'erp_quotes', data: quoteWrite }]);
     } catch (error) {
       const detail = error instanceof Error ? error.message : String(error);
-      const denied = /permission-denied|insufficient permissions/i.test(detail);
+      const denied = /permission-denied|permission_denied|insufficient permissions/i.test(detail);
       throw new Error(
         denied
           ? `Báo giá ${quote.code} chưa có tờ trình giá đã duyệt khớp dòng hàng, nên chưa chuyển được sang hợp đồng. Báo giá vẫn giữ nguyên trạng thái.`
@@ -1694,19 +1711,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       targetCode: newContract.code,
       summary: `Chuyển đổi Báo giá ${quote.code} thành Hợp đồng kinh tế ${newContract.code} trị giá ${newContract.value.toLocaleString('vi-VN')} đ`
     });
-    await upsertApproval(
-      buildApprovalRequest({
-        id: `apr-contract-${newContract.id}`,
-        title: `Trình duyệt hợp đồng ${newContract.code} — ${newContract.partnerName}`,
-        dept: currentUser?.departmentName || 'Phòng Kinh doanh',
-        requester: currentUser?.fullName || 'Kinh doanh MIG',
-        requesterUid: currentUser?.id,
-        entity: newContract.entity,
-        sourceType: 'erp_contracts',
-        sourceId: newContract.id,
-        moduleCode: 'KD06'
-      })
-    );
+    await upsertApproval(contractApprovalRequest(newContract));
     return { contract: newContract, alreadyExisted: false };
   };
 

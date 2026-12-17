@@ -2864,6 +2864,28 @@ async function main() {
     'sales sends the under-threshold quote after the department approval',
     updateDoc(doc(staff, 'erp_quotes', 'q-low-issue'), { status: 'APPROVED' })
   );
+  // Lưu đồ III→IV: báo giá có tờ trình, hai bên đã ký, khách chấp thuận, Kinh doanh chuyển sang hợp đồng.
+  // Trước đây nhánh báo giá cũ không tờ trình đứng trước làm phép ghi vượt trần 1000 biểu thức.
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const signature = (who: string) => ({
+      signed: true, signerName: who, signerTitle: 'Giam doc', signedAt: '17/12/2026',
+      signatureDataUrl: 'data:image/svg+xml;utf8,' + 'x'.repeat(4000), method: 'DRAW', hasRedSeal: who === 'B', ipOrDevice: 'test',
+    });
+    const fs = ctx.firestore();
+    const base = (await getDoc(doc(fs, 'erp_quotes', 'q-low-issue'))).data() || {};
+    const sheet = (await getDoc(doc(fs, 'erp_approvals', 'apr-quote-q-low-issue'))).data() || {};
+    await setDoc(doc(fs, 'erp_approvals', 'apr-quote-q-conv'), { ...sheet, id: 'apr-quote-q-conv', sourceId: 'q-conv' });
+    await setDoc(doc(fs, 'erp_quotes', 'q-conv'), {
+      ...base, id: 'q-conv', code: 'q-conv',
+      status: 'ACCEPTED', customerId: 'cust-ok', customerTaxId: '0101', customerAddress: 'Ha Noi', customerRep: 'Ong A',
+      paymentTerms: 'Thanh toan 2 dot', deliveryTerms: 'Giao tai kho', warrantyTerms: '24 thang', subject: 'Bao gia',
+      partyASignature: signature('A'), partyBSignature: signature('B'),
+    });
+  });
+  await expectAllow(
+    'sales converts an accepted, price-sheet-backed quote into a contract',
+    updateDoc(doc(staff, 'erp_quotes', 'q-conv'), { status: 'CONVERTED', convertedContractId: 'ct-from-q-conv' })
+  );
   await expectDeny(
     'sales cannot jump a pending MIG quote to accepted and skip the price sheet',
     updateDoc(doc(staff, 'erp_quotes', 'q-issue'), { status: 'ACCEPTED' })
