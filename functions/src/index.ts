@@ -622,3 +622,7 @@ export { grantSupplierQuoteFile } from './supplierQuoteCallables';
 // (collection erp_stock; rules chỉ cho đọc theo phòng). Không triển khai trong PR này:
 //   firebase deploy --only functions:mig:writeStock --project leafy-summer-428518-c1
 export { writeStock } from './stockCallables';
+// Lưu đồ đơn hàng MIG, làn P. Văn phòng (pháp chế rà soát hợp đồng, lưu trữ hồ sơ đơn) và P. Đầu tư
+// (đề xuất đầu tư gắn với đơn): collection erp_order_flow, không thêm rules. Không triển khai trong PR này:
+//   firebase deploy --only functions:mig:writeOrderDept,functions:mig:readOrderDept --project leafy-summer-428518-c1
+export { writeOrderDept, readOrderDept } from './orderDeptCallables';

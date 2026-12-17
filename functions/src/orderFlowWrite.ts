@@ -3,6 +3,7 @@
  * Không phụ thuộc firebase-admin: callable truyền vào hàm đọc tài liệu và hàm truy vấn (trong giao dịch).
  */
 import type { Caller, Reader } from './attendanceWrite';
+import { isDeptStepDoc } from './orderDept';
 import { resolveOrderIdentity } from './orderLotsWrite';
 import {
   acceptHandover,
@@ -154,6 +155,8 @@ export async function readOrderFlowDocs(caller: Caller, raw: unknown, read: Read
   } else {
     return { ok: false, message: 'Thiếu mã hợp đồng.', docs: [] };
   }
+  // Việc của P. Văn phòng / P. Đầu tư đọc qua readOrderDept (đề xuất đầu tư có lọc người xem).
+  docs = docs.filter((d) => !isDeptStepDoc(d));
   const visible = docs.filter((d) => canReadFlow(w, d.entity));
   if (docs.length > 0 && visible.length === 0) return { ok: false, message: 'Không có quyền xem hồ sơ của hợp đồng này.', docs: [] };
   if (docs.length === 0 && !canReadFlow(w, (w.actor || {}).entity ?? 'MIG')) {
