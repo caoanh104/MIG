@@ -109,3 +109,28 @@ export function vnPeriod(now: Date = new Date()): string {
 export function vnToday(now: Date = new Date()): string {
   return new Date(now.getTime() + 7 * 3600 * 1000).toISOString().slice(0, 10);
 }
+
+export interface ReserveRow {
+  key: string;
+  itemCode: string;
+  name: string;
+  unit: string;
+  need: number;
+  issued: number;
+  reserved: number;
+  /** Còn thiếu so với BOM: số BOM − đã xuất − đang giữ. */
+  short: number;
+}
+
+/** Dòng giữ chỗ của một đơn, thiếu lên đầu. */
+export function reserveRows(reservation: D): ReserveRow[] {
+  const lines = (reservation.lines && typeof reservation.lines === 'object' ? reservation.lines : {}) as Record<string, D>;
+  return Object.entries(lines)
+    .map(([key, l]) => {
+      const need = n(l.need);
+      const issued = n(l.issued);
+      const reserved = n(l.reserved);
+      return { key, itemCode: t(l.itemCode) || key, name: t(l.name), unit: t(l.unit), need, issued, reserved, short: Math.max(0, r3(need - issued - reserved)) };
+    })
+    .sort((a, b) => Number(b.short > 0) - Number(a.short > 0) || a.itemCode.localeCompare(b.itemCode));
+}

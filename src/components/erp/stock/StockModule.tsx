@@ -2,10 +2,13 @@
  * Phân hệ 09 Kho: tồn kho thật (theo phiếu), phiếu nhập / xuất / điều chuyển / kiểm kê, thẻ kho, danh mục, khóa sổ.
  * Ghi qua hàm máy chủ writeStock; số tồn không sửa tay được.
  */
-import React, { useMemo, useState } from 'react';
-import { AlertTriangle, Boxes, ClipboardList, Download, FileText, Lock, Plus, Warehouse } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { AlertTriangle, Boxes, ClipboardList, Download, FileText, Link2, Lock, Plus, Warehouse } from 'lucide-react';
 import { useERP } from '../../../context/ERPContext';
 import { useStockDocs, writeStock } from '../../../lib/stockApi';
+import { subscribeErpCollection } from '../../../lib/firebase';
+import OrderStockTab from './OrderStockTab';
+import { orderEntities } from '../../../../functions/src/stockOrders';
 import { listEntityScope } from '../../../utils/dutyRoles';
 import { downloadXlsx, xlsxFailureMessage } from '../../../utils/xlsxExport';
 import { cardRows, cardTotals, stockAbilities, stockRows, vnPeriod, vnToday } from '../../../utils/stockView';
@@ -24,7 +27,9 @@ interface Props {
   onShowToast: (message: string, type?: 'success' | 'info' | 'error') => void;
 }
 
-type Tab = 'TON' | 'PHIEU' | 'THE' | 'DANH_MUC' | 'KY';
+type Tab = 'TON' | 'DON' | 'PHIEU' | 'THE' | 'DANH_MUC' | 'KY';
+/** Mục đích phiếu gắn hợp đồng / lô (khớp ORDER_PURPOSES ở functions/src/stockWrite.ts). */
+const ORDER_PURPOSES = ['SX_DON', 'SX_HOAN_THANH', 'TRA_LAI_SX'];
 type D = Record<string, unknown>;
 
 const input = 'w-full rounded-lg border border-slate-300 bg-white p-2 text-xs';
@@ -44,7 +49,7 @@ interface LineDraft {
 const emptyLine = (): LineDraft => ({ itemCode: '', qty: '', unitCost: '' });
 
 const StockModule: React.FC<Props> = ({ onShowToast }) => {
-  const { currentUser } = useERP();
+  const { currentUser, contracts } = useERP();
   const scope = listEntityScope(currentUser);
   const [entityPick, setEntityPick] = useState<'MIG' | 'MVN' | 'MSG'>(scope || (currentUser?.entity === 'MVN' ? 'MVN' : 'MIG'));
   const entity = scope || entityPick;
@@ -101,6 +106,26 @@ const StockModule: React.FC<Props> = ({ onShowToast }) => {
   const [vReason, setVReason] = useState('');
   const [vLines, setVLines] = useState<LineDraft[]>([emptyLine()]);
   const [showVoucher, setShowVoucher] = useState(false);
+  const [vContract, setVContract] = useState('');
+  const [vLot, setVLot] = useState('');
+  const [lots, setLots] = useState<Array<{ id: string; lotCode?: string }>>([]);
+  const orderPurpose = ORDER_PURPOSES.includes(vPurpose) && (vType === 'NHAP' || vType === 'XUAT');
+  const orderContracts = useMemo(
+    () => contracts.filter((c) => orderEntities(c as unknown as D).includes(entity)),
+    [contracts, entity]
+  );
+  const pickedContract = orderContracts.find((c) => c.id === vContract);
+  useEffect(() => {
+    setVLot('');
+    if (!pickedContract) {
+      setLots([]);
+      return;
+    }
+    return subscribeErpCollection<{ id: string; lotCode?: string }>('erp_order_lots', setLots, 100, undefined, [
+      { field: 'entity', value: pickedContract.entity || 'MIG' },
+      { field: 'contractId', value: pickedContract.id }
+    ]);
+  }, [pickedContract?.id, pickedContract?.entity]);
   const purposes = vType === 'NHAP' || vType === 'XUAT' ? PURPOSES[vType] : null;
 
   const resetVoucher = () => {
@@ -108,6 +133,8 @@ const StockModule: React.FC<Props> = ({ onShowToast }) => {
     setVRef('');
     setVPartner('');
     setVReason('');
+    setVContract('');
+    setVLot('');
     setShowVoucher(false);
   };
 
@@ -130,6 +157,7 @@ const StockModule: React.FC<Props> = ({ onShowToast }) => {
       refNo: vRef,
       partner: vPartner,
       reason: vReason,
+      ...(orderPurpose && vContract ? { contractId: vContract, lotId: vLot } : {}),
       lines
     }, resetVoucher);
   };
@@ -153,6 +181,7 @@ const StockModule: React.FC<Props> = ({ onShowToast }) => {
 
   const tabs: Array<[Tab, string, React.ReactNode]> = [
     ['TON', 'Tồn kho', <Boxes key="i" className="w-4 h-4" />],
+    ['DON', 'Theo đơn', <Link2 key="i" className="w-4 h-4" />],
     ['PHIEU', 'Phiếu kho', <FileText key="i" className="w-4 h-4" />],
     ['THE', 'Thẻ kho', <ClipboardList key="i" className="w-4 h-4" />],
     ['DANH_MUC', 'Danh mục', <Warehouse key="i" className="w-4 h-4" />],
@@ -278,6 +307,8 @@ const StockModule: React.FC<Props> = ({ onShowToast }) => {
         </div>
       )}
 
+      {tab === 'DON' && <OrderStockTab entity={entity} canKeep={can.keep} busy={busy} run={run} />}
+
       {tab === 'PHIEU' && (
         <div className="space-y-4">
           <div className="flex flex-wrap items-center gap-2">
@@ -343,6 +374,26 @@ const StockModule: React.FC<Props> = ({ onShowToast }) => {
                       {COUNTER_ACCOUNTS.map((a) => <option key={a} value={a}>{a}</option>)}
                     </select>
                   </label>
+                )}
+                {orderPurpose && (
+                  <>
+                    <label className="space-y-1">
+                      <span className="font-semibold">Hợp đồng{vPurpose === 'SX_DON' ? ' (bắt buộc)' : ''}</span>
+                      <select className={input} value={vContract} onChange={(e) => setVContract(e.target.value)}>
+                        <option value="">{vPurpose === 'SX_DON' ? 'Chọn hợp đồng' : 'Không gắn hợp đồng'}</option>
+                        {orderContracts.map((c) => <option key={c.id} value={c.id}>{c.code} – {c.partnerName}</option>)}
+                      </select>
+                    </label>
+                    {vContract && (
+                      <label className="space-y-1">
+                        <span className="font-semibold">Lô sản xuất (tùy chọn)</span>
+                        <select className={input} value={vLot} onChange={(e) => setVLot(e.target.value)}>
+                          <option value="">Không chọn lô</option>
+                          {lots.map((l) => <option key={l.id} value={l.id}>{l.lotCode || l.id}</option>)}
+                        </select>
+                      </label>
+                    )}
+                  </>
                 )}
                 {(vType === 'NHAP' || vType === 'XUAT') && (
                   <>
