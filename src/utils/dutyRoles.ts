@@ -257,6 +257,11 @@ export function canDecideApprovalItem(
     return board || Boolean(user.id && (item.approverUids || []).includes(user.id));
   }
   if (isSalesProcessKind(item.kind)) return canDecideSalesProcess(user, item);
+  // Đề nghị mua (08): dưới ngưỡng Trưởng P. Mua hàng, từ ngưỡng Ban TGĐ. Máy chủ (writeStock prDecide) xét lại.
+  if (item.sourceType === 'erp_stock') {
+    if (item.createdByUid && item.createdByUid === user.id) return false;
+    return isExecutiveUser(user) || (String(item.routeTo) === 'TRUONG_PHONG_MH' && isDeptHeadOf(user, 'PHONG_MUA_HANG_KHO'));
+  }
   // Lưu đồ đơn hàng V10.03 bước IV: hợp đồng do Ban TGĐ duyệt.
   if (item.sourceType === 'erp_contracts') return isExecutiveUser(user);
   if (approvalNeedsChiefAccountant(item)) return canConfirmCash(user, tokenCanConfirmCash);

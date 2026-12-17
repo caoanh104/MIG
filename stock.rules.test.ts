@@ -47,6 +47,10 @@ async function main() {
         await setDoc(doc(ctx.firestore(), 'erp_users', uid), { id: uid, fullName: uid, email: `${uid}@mig.com.vn`, status: 'ACTIVE', ...data });
       }
       await setDoc(doc(ctx.firestore(), 'erp_stock', 'it-MIG-R'), { kind: 'ITEM', id: 'it-MIG-R', entity: 'MIG', code: 'R', qty: 10, value: 100 });
+      await setDoc(doc(ctx.firestore(), 'erp_approvals', 'apr-stk-pr-1-1'), {
+        id: 'apr-stk-pr-1-1', title: 'Đề nghị mua DN-2026-0001', status: 'Chờ phê duyệt', entity: 'MIG', requesterUid: 'st-mh',
+        createdByUid: 'st-mh', sourceType: 'erp_stock', sourceId: 'pr-1', moduleCode: '08_MUA_HANG_GIA_CONG', kind: 'PURCHASE_REQUEST', routeTo: 'TRUONG_PHONG_MH'
+      });
       await setDoc(doc(ctx.firestore(), 'erp_stock', 'it-MVN-R'), { kind: 'ITEM', id: 'it-MVN-R', entity: 'MVN', code: 'R', qty: 5, value: 50 });
     });
     const db = (uid: string) => testEnv.authenticatedContext(uid, { email: `${uid}@mig.com.vn`, email_verified: true }).firestore();
@@ -77,6 +81,18 @@ async function main() {
       await expectDeny(`${uid} tạo phiếu`, setDoc(doc(fs, 'erp_stock', 'vc-x'), { kind: 'VOUCHER', entity: 'MIG' }));
       await expectDeny(`${uid} xóa`, deleteDoc(doc(fs, 'erp_stock', 'it-MIG-R')));
     }
+    // Tờ trình đề nghị mua apr-stk- do máy chủ sở hữu: đọc được ở hàng chờ duyệt, không ai sửa / tạo trực tiếp.
+    const head = db('st-hc');
+    await expectAllow('Trưởng phòng đọc tờ trình', getDoc(doc(head, 'erp_approvals', 'apr-stk-pr-1-1')));
+    await expectDeny('Trưởng phòng khác tự duyệt tờ trình đề nghị mua', updateDoc(doc(head, 'erp_approvals', 'apr-stk-pr-1-1'), {
+      status: 'Đã phê duyệt', decisionComment: 'ok', approvedBy: 'st-hc', decidedByUid: 'st-hc', updatedAt: '2026-12-17T00:00:00.000Z'
+    }));
+    await expectDeny('Ban TGĐ cũng không duyệt trực tiếp (phải qua hàm máy chủ)', updateDoc(doc(db('st-bgd'), 'erp_approvals', 'apr-stk-pr-1-1'), {
+      status: 'Đã phê duyệt', decisionComment: 'ok', updatedAt: '2026-12-17T00:00:00.000Z'
+    }));
+    await expectDeny('Nhân viên tự tạo tờ trình apr-stk-', setDoc(doc(mh, 'erp_approvals', 'apr-stk-pr-9-1'), {
+      id: 'apr-stk-pr-9-1', title: 'Giả', status: 'Chờ phê duyệt', entity: 'MIG', requesterUid: 'st-mh', sourceType: 'erp_stock', sourceId: 'pr-9'
+    }));
     console.log('stock.rules.test.ts: passed');
   } finally {
     await testEnv.cleanup();

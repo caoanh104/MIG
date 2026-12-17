@@ -35,3 +35,14 @@ console.log('stockView.test.ts: passed');
 const rr = reserveRows({ lines: { A: { itemCode: 'A', need: 10, issued: 4, reserved: 6 }, B: { itemCode: 'B', need: 10, issued: 2, reserved: 3 } } });
 assert.deepEqual(rr.map((r) => [r.itemCode, r.short]), [['B', 5], ['A', 0]]);
 console.log('stockView.test.ts (giữ chỗ): passed');
+
+// Tờ trình đề nghị mua (apr-stk-): nút duyệt chỉ hiện cho đúng tuyến; máy chủ xét lại.
+import { canDecideApprovalItem } from './dutyRoles';
+const mhHead = { id: 'h', role: 'DEPT_HEAD', status: 'ACTIVE', departmentCode: 'PHONG_MUA_HANG_KHO', entity: 'MIG' } as never;
+const otherHead = { id: 'o', role: 'DEPT_HEAD', status: 'ACTIVE', departmentCode: 'PHONG_HANH_CHINH_NHAN_SU', entity: 'MIG' } as never;
+const stk = { sourceType: 'erp_stock', status: 'Chờ phê duyệt', routeTo: 'TRUONG_PHONG_MH', requesterUid: 'x', createdByUid: 'x', entity: 'MIG' } as never;
+assert.equal(canDecideApprovalItem(mhHead, stk), true);
+assert.equal(canDecideApprovalItem(otherHead, stk), false);
+assert.equal(canDecideApprovalItem(mhHead, { ...(stk as object), routeTo: 'BAN_TONG_GIAM_DOC' } as never), false);
+assert.equal(canDecideApprovalItem(mhHead, { ...(stk as object), createdByUid: 'h' } as never), false);
+console.log('stockView.test.ts (duyệt đề nghị mua): passed');
