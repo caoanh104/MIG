@@ -91,6 +91,9 @@ for (const x of SECONDMENT_SEED) {
   assert.match(x.note || '', /xác nhận/);
   assert.doesNotMatch(JSON.stringify(x), /@|\b0\d{9}\b/);
   assert.deepEqual(validateSecondment(x), [], x.id);
+  // Công ty gốc của cả 5 người là MIG (chốt 17/12/2026), kiêm nhiệm tại MVN
+  assert.equal(x.homeEntity, 'MIG', x.id);
+  assert.equal(x.hostEntity, 'MVN', x.id);
 }
 
 // Gộp: mục thật của một người thay mục mẫu của người đó
@@ -104,7 +107,7 @@ assert.equal(huy[0].seed, false);
 assert.equal(huy[0].employeeId, 'e1');
 assert.equal(rows.filter((r) => r.seed).length, 4);
 // Ai đang sang làm ở MVN vào một ngày
-assert.equal(secondedInto(rows, 'MVN', '2026-12-20').length, 2);
+assert.equal(secondedInto(rows, 'MVN', '2026-12-20').length, 5);
 assert.equal(secondedInto(rows, 'MSG', '2026-12-20').length, 0);
 
 console.log('personnelSecondment: OK');
