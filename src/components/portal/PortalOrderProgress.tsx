@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import type { ERPContract } from '../../types/erp';
 import { fetchPortalOrderProgress, type PortalProgress } from '../../lib/portalProgressApi';
+import { PortalSampleConfirm } from './PortalSampleConfirm';
 import { SAMPLE_STATUS_LABELS, SHIPMENT_STATUS_LABELS, type SampleStatus, type ShipmentStatus } from '../../utils/orderFulfillment';
 import { toIsoDay, isoToVi, vietnamTodayIso } from '../../utils/receivables';
 
@@ -95,7 +96,18 @@ export function PortalOrderProgress({ contract }: { contract: ERPContract }) {
               {data.sample && data.sample.required && (
                 <p>
                   Hàng mẫu: <strong>{SAMPLE_STATUS_LABELS[data.sample.status as SampleStatus] || 'Chưa bắt đầu'}</strong>
+                  {data.sample.decision && (
+                    <span className="text-slate-500">
+                      {' '}· Ý kiến {data.sample.confirmedByCustomer ? 'của anh/chị' : 'khách (MIG ghi nhận)'}:{' '}
+                      {data.sample.decision === 'APPROVED' ? 'đồng ý' : 'không đồng ý'}
+                      {data.sample.note ? ` — ${data.sample.note}` : ''}
+                      {data.sample.confirmedAt ? ` (${dayText(data.sample.confirmedAt)})` : ''}
+                    </span>
+                  )}
                 </p>
+              )}
+              {data.sample?.awaitingCustomer && data.sample.id && (
+                <PortalSampleConfirm contractId={contract.id} sampleId={data.sample.id} onDone={() => void load()} />
               )}
               {data.plans.map((plan) => (
                 <section key={plan.code}>

@@ -5,6 +5,7 @@ import { isLegacyProduct } from './salesProcess';
 import { effectiveShipmentKind, isShipmentKind, type ShipmentKind } from './shipmentKind';
 import { incotermBookingRequired, needsIncotermBooking } from './shipmentTradeTerms';
 import { isDeptMember } from './extraDepartments';
+import type { SampleCustomerConfirm } from './sampleConfirm';
 
 export const ORDER_ATTACHMENT_LIMIT = 12;
 export const ORDER_MAX_ATTACHMENT_BYTES = 30 * 1024 * 1024;
@@ -67,6 +68,8 @@ export interface OrderAcceptance {
   attachments: OrderAttachment[];
   /** Lưu đồ V10.03 bước VI: Ban TGĐ duyệt chất lượng mẫu sau QA/KCS đạt, trước khi khách xác nhận. */
   boardQuality?: BoardQualityStamp | null;
+  /** Ai xác nhận ý khách: khách tự xác nhận trên cổng hay nhân sự ghi thay (src/utils/sampleConfirm.ts). */
+  customerConfirm?: SampleCustomerConfirm | null;
   updatedAt: string;
   updatedByUid: string;
 }
