@@ -12,6 +12,7 @@ import { orderTypeLabel } from '../../utils/salesProcess';
 import { contractMassProductionGate } from '../../utils/contractModel';
 import { approveLotQuality, approveSampleQuality, canApproveBoardQuality } from '../../utils/boardQuality';
 import { bookedContractCosts, orderPnlFigures } from '../../utils/orderProfit';
+import { costedOrderCost } from '../../accounting/productCosting';
 import { AfterSaleSection } from './fulfillment/AfterSaleSection';
 import { AdvancePanel } from './finance/AdvancePanel';
 import { useOrderFlow } from '../../lib/orderFlowApi';
@@ -820,12 +821,14 @@ function PnlSection({
   busy: boolean;
   onRun: (work: () => Promise<void>, ok: string) => Promise<void>;
 }) {
-  const { currentUser, expenses, canAccessSubsystem } = useERP();
+  const { currentUser, expenses, financeEntries, canAccessSubsystem } = useERP();
   const entity = contract.entity;
   const [costs, setCosts] = useState({ materials: '', labour: '', overhead: '', logistics: '', customsFees: '', note: '' });
   // Chi phí R&D (Nợ TK 242) tính từ sổ, không lưu trong erp_order_pnl (rules khóa danh sách trường). Xem utils/orderProfit.ts.
   const booked = useMemo(() => bookedContractCosts(expenses, contract.code), [expenses, contract.code]);
   const ledgerVisible = canAccessSubsystem('15_TAI_CHINH');
+  // Giá thành thực tế từ chứng từ kết chuyển TK 154 đã duyệt (Tài chính > Báo cáo tài chính > Giá thành).
+  const costed = useMemo(() => costedOrderCost(financeEntries, contract.code), [financeEntries, contract.code]);
   if (!canReadOrderPnl(currentUser, entity)) {
     return (
       <section className="rounded-xl border border-slate-200 p-3">
@@ -939,6 +942,23 @@ function PnlSection({
             }, 'Đã ghi chi phí thực tế.');
           }}
         >
+          {ledgerVisible && costed.total > 0 && (
+            <div className="sm:col-span-2 flex flex-wrap items-center gap-2 rounded-lg bg-slate-50 p-2 text-slate-700">
+              <span>
+                Giá thành thực tế từ sổ (TK 154, {costed.documents.join(', ')}): NVL {money(costed.material)}, nhân công {money(costed.labour)}, chung{' '}
+                {money(costed.overhead)}.
+              </span>
+              <button
+                type="button"
+                className="rounded-lg border border-slate-300 bg-white px-2 py-1 font-bold"
+                onClick={() =>
+                  setCosts({ ...costs, materials: String(costed.material), labour: String(costed.labour), overhead: String(costed.overhead) })
+                }
+              >
+                Lấy giá thành vào ô chi phí
+              </button>
+            </div>
+          )}
           <Cost label="Nguyên vật liệu" value={costs.materials} onChange={(value) => setCosts({ ...costs, materials: value })} />
           <Cost label="Nhân công" value={costs.labour} onChange={(value) => setCosts({ ...costs, labour: value })} />
           <Cost label="Chi phí chung" value={costs.overhead} onChange={(value) => setCosts({ ...costs, overhead: value })} />
