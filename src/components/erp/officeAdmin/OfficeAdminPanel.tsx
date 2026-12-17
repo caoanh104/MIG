@@ -3,7 +3,9 @@ import { Bell, Building2, CalendarDays, Car, ClipboardList, DoorOpen, Plane, Plu
 import { useERP } from '../../../context/ERPContext';
 import { auth } from '../../../lib/firebase';
 import { deleteOfficeDocs, readTaskStatus, roomHoldsNear, saveOffice, saveOfficeBatch, saveOfficeWithApproval, subscribeOffice, vehicleSlotsNear } from '../../../lib/officeAdminApi';
-import { openDirectRoom, sendText } from '../../../chat/chatStore';
+import { sendMeetingNotices } from '../../../lib/meetingNotifySend';
+import MeetingInvitePicker from './MeetingInvitePicker';
+import { MAX_MEETING_PARTICIPANTS, meetingCancelNotices, meetingSaveNotices, type MeetingNotice } from '../../../utils/meetingNotify';
 import { printHtmlDocument } from '../../../utils/printUtils';
 import { downloadXlsx, xlsxFailureMessage } from '../../../utils/xlsxExport';
 import { recordEntityFor } from '../../../utils/dutyRoles';
@@ -27,7 +29,6 @@ import {
   holdFrom,
   hourKeys,
   hoursBefore,
-  inviteText,
   meetingIssues,
   monthDays,
   newOffice,
@@ -229,32 +230,10 @@ const OfficeAdminPanel: React.FC<Props> = ({ selectedEntity, onShowToast, onOpen
     entity: doc.entity,
   });
 
-  const ping = async (doc: OfficeDoc) => {
-    const text = inviteText(doc);
-    const targets = doc.participantUids.filter((id) => id && id !== uid);
-    if (targets.length) {
-      const notice = newOffice('NOTICE', actor!, new Date().toISOString(), {
-        title: doc.confidential ? 'Lịch họp nội bộ' : `Mời họp: ${doc.title}`.slice(0, 300),
-        body: doc.confidential ? 'Bạn có một lịch họp nội bộ. Mở Hành chính để xem chi tiết.' : text,
-        status: 'NEW',
-        participantUids: targets,
-        sourceId: doc.id,
-        entity: doc.entity,
-        startsAt: doc.startsAt,
-        endsAt: doc.endsAt,
-        confidential: doc.confidential,
-      });
-      await saveOffice(notice);
-    }
-    await Promise.all(targets.map(async (other) => {
-      try {
-        const roomId = await openDirectRoom(uid, other, doc.entity);
-        await sendText(roomId, { uid, name: actor?.name || 'Nhân sự' }, text);
-      } catch (err) {
-        console.warn('Không gửi được tin mời họp', err);
-      }
-    }));
-  };
+  // Lời mời / đổi lịch / bỏ khỏi danh sách / hủy: soạn ở utils/meetingNotify.ts, gửi NOTICE + chat ở lib/meetingNotifySend.ts.
+  const notifyMeeting = async (meeting: OfficeDoc, notices: MeetingNotice[]): Promise<boolean> => (
+    actor ? sendMeetingNotices(actor, meeting, notices) : true
+  );
 
   const run = async (work: () => Promise<void>) => {
     if (!actor) return;
@@ -276,6 +255,8 @@ const OfficeAdminPanel: React.FC<Props> = ({ selectedEntity, onShowToast, onOpen
     if (issues.length) throw new Error(issues[0]);
     const editingOwn = draft.ownerUid === uid || !docs.some((row) => row.id === draft.id);
     const participants = [...new Set([...(editingOwn ? [uid] : [draft.ownerUid]), draft.chairUid, ...draft.participantUids].filter(Boolean))];
+    if (participants.length > MAX_MEETING_PARTICIPANTS) throw new Error(`Mỗi cuộc họp mời tối đa ${MAX_MEETING_PARTICIPANTS} người (đang chọn ${participants.length}). Bỏ bớt người hoặc tách cuộc họp.`);
+    const before = docs.find((row) => row.id === draft.id && row.kind === 'MEETING') || null;
     const next: OfficeDoc = { ...draft, participantUids: participants, status: draft.status === 'CANCELLED' ? 'CANCELLED' : 'SCHEDULED', updatedAt: new Date().toISOString() };
     const clashes = roomHits.filter((row) => rangesOverlap(row.startsAt, row.endsAt, next.startsAt, next.endsAt) && row.status !== 'CANCELLED');
     if (next.roomId && next.status !== 'CANCELLED' && clashes.length && !allowRoomOverlap) {
@@ -292,14 +273,16 @@ const OfficeAdminPanel: React.FC<Props> = ({ selectedEntity, onShowToast, onOpen
         await saveOffice({ ...existingHold, status: 'CANCELLED', updatedAt: next.updatedAt });
       }
     }
-    if (next.status !== 'CANCELLED') await ping(next);
+    const notices = meetingSaveNotices(before, next, uid, roomName);
+    const sent = await notifyMeeting(next, notices);
     await audit('LUU_LICH_HOP', next, `Lưu cuộc họp ${next.title}`);
     setAllowRoomOverlap(false);
     setDraft(null);
-    onShowToast('Đã lưu cuộc họp và gửi lời mời.', 'success');
+    if (!sent) onShowToast('Đã lưu cuộc họp nhưng chưa ghi được thông báo trong phân hệ. Tin chat vẫn được gửi nếu mở được.', 'info');
+    else onShowToast(notices.length ? 'Đã lưu cuộc họp và gửi thông báo.' : 'Đã lưu cuộc họp.', 'success');
   });
 
-  const cancelMeeting = () => run(async () => {
+  const cancelMeeting = (reason = '') => run(async () => {
     if (!draft) return;
     const stored = docs.find((row) => row.id === draft.id && row.kind === 'MEETING');
     if (!stored) throw new Error('Không thấy cuộc họp để hủy.');
@@ -308,9 +291,10 @@ const OfficeAdminPanel: React.FC<Props> = ({ selectedEntity, onShowToast, onOpen
     await saveOffice(next);
     const hold = docs.find((row) => row.id === `hold-${stored.id}`);
     if (hold && hold.status !== 'CANCELLED') await saveOffice({ ...hold, status: 'CANCELLED', updatedAt: stamp });
-    await audit('LUU_LICH_HOP', next, `Hủy cuộc họp ${next.title}`);
+    const sent = stored.status === 'CANCELLED' ? true : await notifyMeeting(next, meetingCancelNotices(stored, uid, reason));
+    await audit('LUU_LICH_HOP', next, `Hủy cuộc họp ${next.title}${reason.trim() ? `. Lý do: ${reason.trim().slice(0, 200)}` : ''}`);
     closeDraft();
-    onShowToast('Đã hủy cuộc họp.', 'success');
+    onShowToast(sent ? 'Đã hủy cuộc họp và báo người được mời.' : 'Đã hủy cuộc họp nhưng chưa ghi được thông báo trong phân hệ.', sent ? 'success' : 'info');
   });
 
   const saveCatalog = () => run(async () => {
@@ -889,14 +873,14 @@ function PeoplePicker({ people, selected, onChange }: { people: Array<{ id: stri
 function MeetingForm({ draft, rooms, people, docs, manager, busy, onChange, onClose, onSave, onCancel, canCancel, roomHits, allowOverlap, onAllowOverlap, canFlag }: {
   draft: OfficeDoc;
   rooms: OfficeDoc[];
-  people: Array<{ id: string; fullName: string; departmentName: string }>;
+  people: Array<{ id: string; fullName: string; departmentName: string; departmentCode?: string; entity?: string; status?: string; accountKind?: string }>;
   docs: OfficeDoc[];
   manager: boolean;
   busy: boolean;
   onChange: (partial: Partial<OfficeDoc>) => void;
   onClose: () => void;
   onSave: () => void;
-  onCancel: () => void;
+  onCancel: (reason: string) => void;
   canCancel: boolean;
   roomHits: OfficeDoc[];
   allowOverlap: boolean;
@@ -904,6 +888,9 @@ function MeetingForm({ draft, rooms, people, docs, manager, busy, onChange, onCl
   canFlag: boolean;
 }) {
   void docs;
+  const [cancelAsk, setCancelAsk] = useState(false);
+  const [cancelReason, setCancelReason] = useState('');
+  useEffect(() => { setCancelAsk(false); setCancelReason(''); }, [draft.id]);
   const clashes = roomHits.filter((row) => rangesOverlap(row.startsAt, row.endsAt, draft.startsAt, draft.endsAt));
   return (
     <div className="grid gap-2 rounded-xl border border-sky-200 bg-sky-50/40 p-3 sm:grid-cols-2">
@@ -938,7 +925,7 @@ function MeetingForm({ draft, rooms, people, docs, manager, busy, onChange, onCl
           Họp mật: chỉ người dự, Ban Giám đốc, trưởng phòng Hành chính và quản trị xem được
         </label>
       )}
-      <PeoplePicker people={people} selected={draft.participantUids} onChange={(participantUids) => onChange({ participantUids })} />
+      <MeetingInvitePicker people={people} entity={draft.entity} selected={draft.participantUids} onChange={(participantUids) => onChange({ participantUids })} />
       <label className="text-xs sm:col-span-2">Chương trình<textarea className={field} rows={2} value={draft.agenda} onChange={(event) => onChange({ agenda: event.target.value })} /></label>
       <label className="text-xs sm:col-span-2">Tài liệu đính kèm (mỗi dòng một tên hoặc mã thư viện Mục 22)
         <textarea className={field} rows={2} value={draft.attachments.join('\n')} onChange={(event) => onChange({ attachments: parseAttachments(event.target.value) })} />
@@ -952,9 +939,18 @@ function MeetingForm({ draft, rooms, people, docs, manager, busy, onChange, onCl
       )}
       <div className="flex flex-wrap gap-2 sm:col-span-2">
         <button type="button" className={btnPrimary} disabled={busy} onClick={onSave}>Lưu và mời</button>
-        {canCancel && draft.status !== 'CANCELLED' && draft.createdAt && <button type="button" className={btnGhost} disabled={busy} onClick={onCancel}>Hủy cuộc họp</button>}
+        {canCancel && draft.status !== 'CANCELLED' && draft.createdAt && !cancelAsk && <button type="button" className={btnGhost} disabled={busy} onClick={() => setCancelAsk(true)}>Hủy cuộc họp</button>}
         <button type="button" className={btnGhost} onClick={onClose}>Đóng</button>
       </div>
+      {cancelAsk && canCancel && draft.status !== 'CANCELLED' && (
+        <div className="flex flex-wrap items-end gap-2 rounded-lg border border-amber-300 bg-amber-50 p-2 text-xs sm:col-span-2">
+          <label className="min-w-48 flex-1">Lý do hủy (không bắt buộc, gửi kèm thông báo cho người được mời)
+            <input className={field} maxLength={300} value={cancelReason} onChange={(event) => setCancelReason(event.target.value)} />
+          </label>
+          <button type="button" className={btnPrimary} disabled={busy} onClick={() => onCancel(cancelReason)}>Xác nhận hủy và báo mọi người</button>
+          <button type="button" className={btnGhost} disabled={busy} onClick={() => setCancelAsk(false)}>Thôi</button>
+        </div>
+      )}
     </div>
   );
 }
