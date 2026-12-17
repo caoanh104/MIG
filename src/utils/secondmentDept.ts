@@ -1,7 +1,8 @@
 /**
  * Mã phòng nhận (nhóm quyền ERPDepartmentCode) của một mục kiêm nhiệm / điều chuyển.
  *
- * Mục mới lưu thẳng `hostDepartmentCode`. Mục cũ chỉ có `hostUnit` (chuỗi tự do) thì suy ra
+ * Mục mới lưu thẳng `hostDepartmentCodes` (một mục có thể tính vào nhiều phòng, tối đa 4) kèm
+ * `hostDepartmentCode` = phòng đầu tiên cho bản giao diện cũ. Mục cũ chỉ có `hostUnit` (chuỗi tự do) thì suy ra
  * thận trọng: trước hết khớp đúng tên đơn vị trong cơ cấu tổ chức (utils/orgStructure.ts) của
  * pháp nhân nhận, sau đó mới khớp từ khóa. Khớp ra hai phòng khác nhau hoặc không khớp: để trống.
  *
@@ -9,6 +10,16 @@
  */
 import type { ERPDepartmentCode } from '../types/erp';
 import { orgUnitsFor } from './orgStructure';
+// Bảng từ khóa và đơn vị gộp dùng chung với máy chủ (nhóm chat phòng ban), để hai nơi suy giống nhau.
+import {
+  canonicalUnit,
+  foldVi,
+  keywordDeptCode,
+  MAX_HOST_DEPARTMENTS,
+  multiDeptCodesOf
+} from '../../functions/src/secondmentRooms';
+
+export { foldVi, MAX_HOST_DEPARTMENTS };
 
 export const DEPARTMENT_CODES: readonly ERPDepartmentCode[] = [
   'BAN_TONG_GIAM_DOC',
@@ -38,45 +49,6 @@ export function isDepartmentCode(v: unknown): v is ERPDepartmentCode {
   return typeof v === 'string' && (DEPARTMENT_CODES as readonly string[]).includes(v);
 }
 
-/** Bỏ dấu tiếng Việt, chữ thường, ký tự khác chữ/số thành dấu cách. */
-export function foldVi(s: string | undefined): string {
-  return (s || '')
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/[đĐ]/g, 'd')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, ' ')
-    .trim();
-}
-
-/** Tên đơn vị để so: bỏ tiền tố "P."/"Phòng", bỏ đuôi tên pháp nhân. */
-function canonicalUnit(s: string | undefined): string {
-  return foldVi(s).replace(/^(p|phong)\s+/, '').replace(/\s+(mig|mvn|msg)$/, '').trim();
-}
-
-/** Thứ tự ưu tiên: nhóm từ khóa cụ thể trước, chung chung sau. */
-const KEYWORD_PHASES: ReadonlyArray<ReadonlyArray<[ERPDepartmentCode, readonly string[]]>> = [
-  [
-    ['PHONG_QA_QC', ['kiem tra chat luong', 'chat luong', 'qa qc', 'qa', 'qc']],
-    // MVN "P. KH-SX-KD" dùng nhóm quyền Kinh doanh theo utils/orgStructure.ts.
-    ['PHONG_KINH_DOANH', ['kh sx kd']],
-    ['PHONG_CSKH_BAO_HANH', ['cskh', 'cham soc khach hang', 'bao hanh']]
-  ],
-  [
-    ['BAN_TONG_GIAM_DOC', ['ban tong giam doc', 'ban giam doc', 'tong giam doc', 'ban tgd', 'bgd', 'btgd']],
-    ['PHONG_KINH_DOANH', ['kinh doanh', 'chi nhanh 1', 'chi nhanh so 1']],
-    ['PHONG_MUA_HANG_KHO', ['mua hang', 'kho']],
-    ['KHOI_SAN_XUAT_MES', ['quan ly san xuat', 'san xuat', 'qlsx', 'mes']],
-    ['PHONG_TAI_CHINH_KE_TOAN', ['tai chinh', 'ke toan']],
-    ['KHOI_RD_CONG_NGHE', ['ban cong nghe', 'cong nghe', 'r d', 'nghien cuu phat trien', 'ky thuat']],
-    ['PHONG_HANH_CHINH_NHAN_SU', ['hanh chinh', 'nhan su', 'van phong', 'hcns']]
-  ]
-];
-
-function hasPhrase(text: string, phrase: string): boolean {
-  return ` ${text} `.includes(` ${phrase} `);
-}
-
 /**
  * Suy mã phòng từ tên phòng ban tại đơn vị nhận. Trả '' khi không chắc chắn.
  * Ví dụ: "Kinh doanh" → PHONG_KINH_DOANH; "Quản lý sản xuất" → KHOI_SAN_XUAT_MES;
@@ -98,28 +70,53 @@ export function inferHostDepartmentCode(hostUnit: string | undefined, hostEntity
   }
   if (byName.size > 1) return '';
 
-  // 2. Từ khóa. Trong cùng một nhóm mà ra hai phòng khác nhau thì không đoán.
-  for (const phase of KEYWORD_PHASES) {
-    const hits = new Set<ERPDepartmentCode>();
-    for (const [code, phrases] of phase) {
-      if (phrases.some((p) => hasPhrase(unit, p))) hits.add(code);
-    }
-    if (hits.size === 1) return [...hits][0];
-    if (hits.size > 1) return '';
-  }
-  return '';
+  // 2. Từ khóa (bảng chung với máy chủ).
+  return keywordDeptCode(hostUnit);
 }
 
 /**
- * Mã phòng nhận dùng cho danh sách: mục có `hostDepartmentCode` hợp lệ thì dùng;
- * `''` là người nhập đã chọn "không thuộc phòng nào"; thiếu trường thì suy từ `hostUnit`.
+ * Suy CÁC phòng nhận từ tên đơn vị. Đơn vị gộp như MVN "KH-SX-KD" (kế hoạch – sản xuất – kinh doanh)
+ * tính vào cả Kinh doanh và Sản xuất; còn lại như inferHostDepartmentCode (một phòng hoặc không).
  */
-export function effectiveHostDepartmentCode(s: {
+export function inferHostDepartmentCodes(hostUnit: string | undefined, hostEntity?: string): ERPDepartmentCode[] {
+  const multi = multiDeptCodesOf(hostUnit);
+  if (multi.length) return multi;
+  const one = inferHostDepartmentCode(hostUnit, hostEntity);
+  return one ? [one] : [];
+}
+
+/** Lọc mã hợp lệ, bỏ trùng, giữ thứ tự, tối đa MAX_HOST_DEPARTMENTS. */
+export function cleanDepartmentCodes(raw: unknown): ERPDepartmentCode[] {
+  if (!Array.isArray(raw)) return [];
+  const out: ERPDepartmentCode[] = [];
+  for (const v of raw) {
+    if (isDepartmentCode(v) && !out.includes(v)) out.push(v);
+    if (out.length >= MAX_HOST_DEPARTMENTS) break;
+  }
+  return out;
+}
+
+type HostDeptFields = {
   hostDepartmentCode?: ERPDepartmentCode | '';
+  hostDepartmentCodes?: ERPDepartmentCode[];
   hostUnit: string;
   hostEntity: string;
-}): ERPDepartmentCode | '' {
-  if (s.hostDepartmentCode === '') return '';
-  if (isDepartmentCode(s.hostDepartmentCode)) return s.hostDepartmentCode;
-  return inferHostDepartmentCode(s.hostUnit, s.hostEntity);
+};
+
+/**
+ * Các phòng nhận dùng cho danh sách:
+ * - có mảng `hostDepartmentCodes` (kể cả rỗng) thì dùng mảng;
+ * - không có mảng: `hostDepartmentCode` hợp lệ thì dùng; `''` là "không thuộc phòng nào";
+ * - thiếu cả hai (mục cũ) thì suy từ `hostUnit`.
+ */
+export function effectiveHostDepartmentCodes(s: HostDeptFields): ERPDepartmentCode[] {
+  if (Array.isArray(s.hostDepartmentCodes)) return cleanDepartmentCodes(s.hostDepartmentCodes);
+  if (s.hostDepartmentCode === '') return [];
+  if (isDepartmentCode(s.hostDepartmentCode)) return [s.hostDepartmentCode];
+  return inferHostDepartmentCodes(s.hostUnit, s.hostEntity);
+}
+
+/** Phòng nhận đầu tiên (tương thích chỗ cũ chỉ cần một phòng). '' nếu không có. */
+export function effectiveHostDepartmentCode(s: HostDeptFields): ERPDepartmentCode | '' {
+  return effectiveHostDepartmentCodes(s)[0] || '';
 }

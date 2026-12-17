@@ -13,7 +13,7 @@
  */
 import type { ERPDepartmentCode, ERPEmployee, ERPUserAccount } from '../types/erp';
 import { isAccountActive } from './dutyRoles';
-import { isDepartmentCode } from './secondmentDept';
+import { cleanDepartmentCodes, isDepartmentCode, MAX_HOST_DEPARTMENTS } from './secondmentDept';
 
 export type SecondmentEntity = 'MIG' | 'MVN' | 'MSG';
 export type SecondmentKind = 'KIEM_NHIEM' | 'BIET_PHAI' | 'DIEU_CHUYEN';
@@ -49,6 +49,12 @@ export interface Secondment {
    * Không cấp thêm quyền.
    */
   hostDepartmentCode?: ERPDepartmentCode | '';
+  /**
+   * Các phòng nhận (tối đa 4), ví dụ MVN "KH-SX-KD" tính vào cả Kinh doanh và Sản xuất. Có mảng (kể cả rỗng)
+   * thì mảng thắng `hostDepartmentCode`; khi lưu, `hostDepartmentCode` = phòng đầu tiên cho bản cũ.
+   * Chỉ ảnh hưởng danh sách theo phòng (mời họp) và nhóm chat phòng ban. Không cấp thêm quyền thao tác.
+   */
+  hostDepartmentCodes?: ERPDepartmentCode[];
   /** Chức danh tại đơn vị nhận, ghi đúng như quyết định / danh sách nhân sự. */
   hostTitle: string;
   kind: SecondmentKind;
@@ -106,6 +112,7 @@ export function normalizeSecondments(raw: unknown): Secondment[] {
       hostEntity: r.hostEntity,
       hostUnit,
       ...(hostDept !== undefined ? { hostDepartmentCode: hostDept } : {}),
+      ...(Array.isArray(r.hostDepartmentCodes) ? { hostDepartmentCodes: cleanDepartmentCodes(r.hostDepartmentCodes) } : {}),
       hostTitle,
       kind: isKind(r.kind) ? r.kind : 'KIEM_NHIEM',
       allocationPct: pct,
@@ -133,6 +140,12 @@ export function validateSecondment(s: Secondment, others: Secondment[] = []): st
   if (!s.hostUnit.trim()) errors.push('Chưa ghi phòng ban tại đơn vị nhận.');
   if (s.hostDepartmentCode !== undefined && s.hostDepartmentCode !== '' && !isDepartmentCode(s.hostDepartmentCode)) {
     errors.push('Mã phòng nhận không hợp lệ.');
+  }
+  if (s.hostDepartmentCodes !== undefined) {
+    const codes = s.hostDepartmentCodes;
+    if (!Array.isArray(codes) || codes.some((c) => !isDepartmentCode(c))) errors.push('Mã phòng nhận không hợp lệ.');
+    else if (new Set(codes).size !== codes.length) errors.push('Phòng nhận bị chọn trùng.');
+    else if (codes.length > MAX_HOST_DEPARTMENTS) errors.push(`Một mục chỉ tính vào tối đa ${MAX_HOST_DEPARTMENTS} phòng.`);
   }
   if (!s.hostTitle.trim()) errors.push('Chưa ghi chức danh tại đơn vị nhận.');
   if (!DATE_RE.test(s.effectiveFrom)) errors.push('Ngày bắt đầu hiệu lực không hợp lệ.');
@@ -241,7 +254,8 @@ const seed = (
   hostUnit: string,
   hostDepartmentCode: ERPDepartmentCode,
   hostTitle: string,
-  note: string
+  note: string,
+  hostDepartmentCodes?: ERPDepartmentCode[]
 ): Secondment => ({
   id: `seed-${key}`,
   personName,
@@ -249,6 +263,7 @@ const seed = (
   hostEntity,
   hostUnit,
   hostDepartmentCode,
+  ...(hostDepartmentCodes ? { hostDepartmentCodes } : {}),
   hostTitle,
   kind: 'KIEM_NHIEM',
   effectiveFrom: SEED_FROM,
@@ -261,8 +276,9 @@ export const SECONDMENT_SEED: readonly Secondment[] = [
   // Kiêm nhiệm tại MVN
   seed('huy-mvn', 'Nguyễn Quang Huy', 'MIG', 'MVN', 'Ban Giám đốc', 'BAN_TONG_GIAM_DOC', 'Phó Giám đốc',
     'MIG: Phó Tổng Giám đốc 1 phụ trách tài chính kiêm Trưởng phòng Mua hàng.'),
+  // KH-SX-KD: tính vào cả Kinh doanh và Sản xuất (chủ repo chốt 17/12/2026).
   seed('hoang-khanh-tung-mvn', 'Hoàng Khánh Tùng', 'MIG', 'MVN', 'KH-SX-KD', 'PHONG_KINH_DOANH', 'Nhân viên',
-    'MIG: Nhân viên Quản lý sản xuất.'),
+    'MIG: Nhân viên Quản lý sản xuất.', ['PHONG_KINH_DOANH', 'KHOI_SAN_XUAT_MES']),
   seed('huong-mvn', 'Hoàng Thị Hương', 'MIG', 'MVN', 'Tài chính – Kế toán', 'PHONG_TAI_CHINH_KE_TOAN', 'Trưởng phòng',
     'MIG: Kế toán trưởng.'),
   seed('ha-tran-minh-mvn', 'Hà Trần Minh', 'MIG', 'MVN', 'Ban Giám đốc', 'BAN_TONG_GIAM_DOC', 'Giám đốc',

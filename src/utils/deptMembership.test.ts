@@ -1,7 +1,18 @@
 import assert from 'node:assert/strict';
 import { concurrentLabel, concurrentLinks, deptMembers, normPersonName, resolveSecondmentAccount, type MemberAccount } from './deptMembership';
 import { SECONDMENT_SEED, blankSecondment, collectSecondments, type Secondment } from './personnelSecondment';
-import { DEPARTMENT_CODES, effectiveHostDepartmentCode, foldVi, inferHostDepartmentCode } from './secondmentDept';
+import {
+  DEPARTMENT_CODES,
+  cleanDepartmentCodes,
+  effectiveHostDepartmentCode,
+  effectiveHostDepartmentCodes,
+  foldVi,
+  inferHostDepartmentCode,
+  inferHostDepartmentCodes
+} from './secondmentDept';
+import { departmentGroups } from './meetingNotify';
+import { orgUnitsFor } from './orgStructure';
+import { inferHostDeptCodesServer, SECONDMENT_DEPT_CODES } from '../../functions/src/secondmentRooms';
 
 const ON = '2026-12-20';
 
@@ -159,5 +170,61 @@ assert.equal(deptMembers({ accounts: realLike, departmentCode: 'PHONG_KINH_DOANH
 
 assert.equal(concurrentLabel('KIEM_NHIEM'), 'kiêm nhiệm');
 assert.equal(concurrentLabel('BIET_PHAI'), 'biệt phái');
+
+
+// ---- Một mục tính vào nhiều phòng (Việc B)
+// KH-SX-KD (kế hoạch – sản xuất – kinh doanh) suy ra cả Kinh doanh và Sản xuất
+assert.deepEqual(inferHostDepartmentCodes('KH-SX-KD', 'MVN'), ['PHONG_KINH_DOANH', 'KHOI_SAN_XUAT_MES']);
+assert.deepEqual(inferHostDepartmentCodes('P. KH-SX-KD', 'MVN'), ['PHONG_KINH_DOANH', 'KHOI_SAN_XUAT_MES']);
+assert.deepEqual(inferHostDepartmentCodes('Kinh doanh'), ['PHONG_KINH_DOANH']);
+assert.deepEqual(inferHostDepartmentCodes('Đầu tư'), []);
+// Mảng thắng mã đơn; mảng rỗng = không phòng nào; không có mảng thì như cũ
+const multiBase = { hostUnit: 'Kinh doanh', hostEntity: 'MIG' };
+assert.deepEqual(effectiveHostDepartmentCodes({ ...multiBase, hostDepartmentCode: 'PHONG_KINH_DOANH', hostDepartmentCodes: ['PHONG_QA_QC', 'KHOI_SAN_XUAT_MES'] }), ['PHONG_QA_QC', 'KHOI_SAN_XUAT_MES']);
+assert.deepEqual(effectiveHostDepartmentCodes({ ...multiBase, hostDepartmentCodes: [] }), []);
+assert.equal(effectiveHostDepartmentCode({ ...multiBase, hostDepartmentCodes: [] }), '');
+assert.equal(effectiveHostDepartmentCode({ ...multiBase, hostDepartmentCodes: ['PHONG_QA_QC', 'KHOI_SAN_XUAT_MES'] }), 'PHONG_QA_QC');
+assert.deepEqual(effectiveHostDepartmentCodes({ ...multiBase, hostDepartmentCode: 'PHONG_QA_QC' }), ['PHONG_QA_QC']);
+assert.deepEqual(effectiveHostDepartmentCodes({ ...multiBase, hostDepartmentCode: '' }), []);
+assert.deepEqual(effectiveHostDepartmentCodes({ hostUnit: 'KH-SX-KD', hostEntity: 'MVN' }), ['PHONG_KINH_DOANH', 'KHOI_SAN_XUAT_MES']);
+// Lọc mã lạ, bỏ trùng, tối đa 4
+assert.deepEqual(cleanDepartmentCodes(['PHONG_QA_QC', 'X', 'PHONG_QA_QC', 'PHONG_KINH_DOANH', 'KHOI_SAN_XUAT_MES', 'PHONG_MUA_HANG_KHO', 'BAN_TONG_GIAM_DOC']),
+  ['PHONG_QA_QC', 'PHONG_KINH_DOANH', 'KHOI_SAN_XUAT_MES', 'PHONG_MUA_HANG_KHO']);
+
+// Hoàng Khánh Tùng (gốc MIG Quản lý sản xuất) kiêm nhiệm MVN KH-SX-KD: có mặt ở cả Kinh doanh và Sản xuất MVN
+const tungAccounts = [acc('tung', 'Hoàng Khánh Tùng', 'KHOI_SAN_XUAT_MES'), acc('kd-mvn', 'KD MVN', 'PHONG_KINH_DOANH', { entity: 'MVN' })];
+const tungSeedMembers = (dept: string, entity: string) => deptMembers({ accounts: tungAccounts, departmentCode: dept, entity, secondments: collectSecondments([]), on: ON })
+  .map((m) => [m.account.id, m.concurrent]);
+assert.deepEqual(tungSeedMembers('PHONG_KINH_DOANH', 'MVN'), [['kd-mvn', false], ['tung', true]]);
+assert.deepEqual(tungSeedMembers('KHOI_SAN_XUAT_MES', 'MVN'), [['tung', true]]);
+// Kiêm nhiệm ở MVN không thêm vào phòng tại MIG (Tùng ở Sản xuất MIG theo phòng chính, không phải kiêm nhiệm)
+assert.deepEqual(tungSeedMembers('PHONG_KINH_DOANH', 'MIG'), []);
+assert.deepEqual(tungSeedMembers('KHOI_SAN_XUAT_MES', 'MIG'), [['tung', false]]);
+const tungLinks = concurrentLinks(tungAccounts, collectSecondments([]), [], ON).filter((l) => l.uid === 'tung');
+assert.deepEqual(tungLinks.map((l) => [l.departmentCode, l.entity]), [['PHONG_KINH_DOANH', 'MVN'], ['KHOI_SAN_XUAT_MES', 'MVN']]);
+// Mời họp MVN: Tùng có trong nhóm Kinh doanh và nhóm Sản xuất, đánh dấu kiêm nhiệm ở cả hai
+const tungGroups = departmentGroups(
+  tungAccounts.map((a) => ({ id: a.id, fullName: a.fullName, departmentCode: a.departmentCode, departmentName: a.departmentCode, entity: a.entity, status: a.status })),
+  'MVN', tungLinks, (code) => code
+);
+assert.deepEqual(tungGroups.find((g) => g.code === 'PHONG_KINH_DOANH')!.uids, ['kd-mvn', 'tung']);
+assert.deepEqual(tungGroups.find((g) => g.code === 'PHONG_KINH_DOANH')!.concurrentUids, ['tung']);
+assert.deepEqual(tungGroups.find((g) => g.code === 'KHOI_SAN_XUAT_MES')!.uids, ['tung']);
+assert.deepEqual(tungGroups.find((g) => g.code === 'KHOI_SAN_XUAT_MES')!.concurrentUids, ['tung']);
+
+// ---- Máy chủ (nhóm chat) và giao diện suy phòng nhận giống nhau. Máy chủ không đọc cơ cấu tổ chức nên
+// có thể không suy ra (thận trọng hơn), nhưng KHÔNG BAO GIỜ suy ra phòng khác giao diện.
+assert.deepEqual([...SECONDMENT_DEPT_CODES], [...DEPARTMENT_CODES]);
+const unitNames = new Set<string>(['KH-SX-KD', 'Kinh doanh', 'Quản lý sản xuất', 'Mua hàng – XNK', 'Ban Giám đốc', 'Đầu tư', 'Tài chính – Kinh doanh']);
+for (const entity of ['MIG', 'MVN', 'MSG']) {
+  for (const u of orgUnitsFor(entity)) for (const n of [u.name, ...(u.aliases || [])]) unitNames.add(`${entity}|${n}`);
+}
+for (const x of SECONDMENT_SEED) unitNames.add(`${x.hostEntity}|${x.hostUnit}`);
+for (const item of unitNames) {
+  const [entity, unit] = item.includes('|') ? item.split('|') : ['MIG', item];
+  const server = inferHostDeptCodesServer(unit);
+  const client = inferHostDepartmentCodes(unit, entity);
+  assert.ok(server.length === 0 || JSON.stringify(server) === JSON.stringify(client), `${item}: máy chủ ${server} / giao diện ${client}`);
+}
 
 console.log('deptMembership: OK');

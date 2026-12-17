@@ -1,29 +1,20 @@
 /**
  * Cloud Functions nhắn tin, Gói C (docs/chat/HOP_DONG_CHUNG.md):
- * - syncDeptChatRooms: giữ memberUids phòng dept_* theo hồ sơ erp_users ACTIVE, tạo phòng company.
+ * - syncDeptChatRooms: giữ memberUids phòng dept_* theo hồ sơ erp_users ACTIVE (phòng chính + kiêm nhiệm
+ *   đã xác nhận, xem chatDeptSync.ts), tạo phòng company.
  * - grantChatFile: URL ký sẵn v4 (10 phút) để tải lên / mở tệp chat/{roomId}/{messageId}/{tên}.
  * Logic quyết định nằm ở chatRooms.ts và chatFiles.ts (có test).
  * Cả hai chạy bằng tài khoản dịch vụ CHAT_SERVICE_ACCOUNT; quyền IAM ghi ở functions/src/index.ts.
  */
 import { randomBytes } from 'node:crypto';
 import { getAuth } from 'firebase-admin/auth';
-import { FieldValue, getFirestore } from 'firebase-admin/firestore';
+import { getFirestore } from 'firebase-admin/firestore';
 import { getStorage } from 'firebase-admin/storage';
 import { logger } from 'firebase-functions';
 import { onDocumentWritten } from 'firebase-functions/v2/firestore';
 import { HttpsError, onCall } from 'firebase-functions/v2/https';
-import {
-  addMember,
-  CHAT_ROOMS,
-  COMPANY_ROOM_ID,
-  newCompanyRoom,
-  newDeptRoom,
-  pickLoginUid,
-  planDeptMembership,
-  readChatStaffProfile,
-  removeMember,
-  type ChatStaffProfile,
-} from './chatRooms';
+import { CHAT_ROOMS, readChatStaffProfile } from './chatRooms';
+import { ensureCompanyRoom, syncProfileDeptRooms } from './chatDeptSync';
 import {
   CHAT_FILE_BUCKET,
   CHAT_SERVICE_ACCOUNT,
@@ -41,90 +32,6 @@ function db() {
   return getFirestore(DATABASE_ID);
 }
 
-function authCode(error: unknown): string {
-  return (error as { code?: string }).code || '';
-}
-
-/** uid đăng nhập của hồ sơ, theo pickLoginUid. Không thấy thì null. */
-async function loginUidOf(profileId: string, email: string): Promise<string | null> {
-  const auth = getAuth();
-  let profileIdIsAuthUser = false;
-  try {
-    await auth.getUser(profileId);
-    profileIdIsAuthUser = true;
-  } catch (error) {
-    if (authCode(error) !== 'auth/user-not-found' && authCode(error) !== 'auth/invalid-uid') throw error;
-  }
-  if (profileIdIsAuthUser) return profileId;
-  if (!email.includes('@')) return null;
-  const index = await db().collection('erp_user_by_email').doc(email).get();
-  const indexProfileId = index.exists && typeof index.get('profileId') === 'string' ? String(index.get('profileId')) : '';
-  if (indexProfileId !== profileId) return null;
-  let emailAuthUid = '';
-  try {
-    emailAuthUid = (await auth.getUserByEmail(email)).uid;
-  } catch (error) {
-    if (authCode(error) === 'auth/user-not-found') return null;
-    throw error;
-  }
-  const uidDoc = await db().collection('erp_users').doc(emailAuthUid).get();
-  return pickLoginUid({
-    profileId,
-    profileIdIsAuthUser,
-    indexProfileId,
-    emailAuthUid,
-    emailAuthUidHasProfile: uidDoc.exists,
-  });
-}
-
-async function ensureCompanyRoom(): Promise<void> {
-  const ref = db().collection(CHAT_ROOMS).doc(COMPANY_ROOM_ID);
-  if ((await ref.get()).exists) return;
-  try {
-    // create() thất bại nếu phòng vừa được tạo song song: không ghi đè.
-    await ref.create({ ...newCompanyRoom(), createdAt: FieldValue.serverTimestamp(), lastMessageAt: FieldValue.serverTimestamp() });
-    logger.info('syncDeptChatRooms: đã tạo phòng company');
-  } catch (error) {
-    const code = (error as { code?: unknown }).code;
-    if (code !== 6 && code !== 'already-exists' && !String(error).includes('ALREADY_EXISTS')) throw error;
-  }
-}
-
-async function ensureDeptMember(roomId: string, departmentCode: string, uid: string, profile: ChatStaffProfile): Promise<void> {
-  const ref = db().collection(CHAT_ROOMS).doc(roomId);
-  await db().runTransaction(async (tx) => {
-    const snap = await tx.get(ref);
-    if (!snap.exists) {
-      tx.create(ref, {
-        ...newDeptRoom(departmentCode, [uid], profile.departmentName),
-        createdAt: FieldValue.serverTimestamp(),
-        lastMessageAt: FieldValue.serverTimestamp(),
-      });
-      return;
-    }
-    if (snap.get('type') !== 'DEPT') {
-      logger.error('syncDeptChatRooms: phòng không phải DEPT, bỏ qua', { roomId });
-      return;
-    }
-    const change = addMember(snap.get('memberUids'), uid);
-    if (change.action === 'full') {
-      logger.warn('syncDeptChatRooms: phòng đã đủ 300 người', { roomId, uid });
-      return;
-    }
-    if (change.action === 'write') tx.update(ref, { memberUids: change.memberUids });
-  });
-}
-
-async function removeDeptMember(roomId: string, uid: string): Promise<void> {
-  const ref = db().collection(CHAT_ROOMS).doc(roomId);
-  await db().runTransaction(async (tx) => {
-    const snap = await tx.get(ref);
-    if (!snap.exists || snap.get('type') !== 'DEPT') return;
-    const change = removeMember(snap.get('memberUids'), uid);
-    if (change.action === 'write') tx.update(ref, { memberUids: change.memberUids });
-  });
-}
-
 export const syncDeptChatRooms = onDocumentWritten({
   document: 'erp_users/{userId}',
   database: DATABASE_ID,
@@ -135,24 +42,10 @@ export const syncDeptChatRooms = onDocumentWritten({
   if (!profileId) return;
   const beforeSnap = event.data?.before;
   const before = beforeSnap?.exists ? readChatStaffProfile(beforeSnap.data() as Record<string, unknown>) : null;
-  // Đọc lại hồ sơ đang sống: các lần ghi dồn dập có thể tới không theo thứ tự.
-  const current = await db().collection('erp_users').doc(profileId).get();
-  const after = current.exists ? readChatStaffProfile(current.data() as Record<string, unknown>) : null;
-
-  const beforeUid = before ? await loginUidOf(profileId, before.email) : null;
-  const afterUid = after
-    ? (after.email === before?.email && beforeUid ? beforeUid : await loginUidOf(profileId, after.email))
-    : null;
-  const plan = planDeptMembership(before, beforeUid, after, afterUid);
-
   await ensureCompanyRoom();
-  if (plan.remove) await removeDeptMember(plan.remove.roomId, plan.remove.uid);
-  if (plan.ensure && after) await ensureDeptMember(plan.ensure.roomId, plan.ensure.departmentCode, plan.ensure.uid, after);
-  logger.info('syncDeptChatRooms', {
-    profileId,
-    ensure: plan.ensure?.roomId || null,
-    remove: plan.remove?.roomId || null,
-  });
+  // Phòng chính + phòng kiêm nhiệm đã xác nhận (chatDeptSync.ts); gỡ phòng không còn lý do.
+  const result = await syncProfileDeptRooms(profileId, before);
+  logger.info('syncDeptChatRooms', { profileId, ensure: result.ensure, remove: result.remove });
 });
 
 function text(value: unknown): string {

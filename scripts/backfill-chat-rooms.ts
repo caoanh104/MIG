@@ -1,6 +1,11 @@
 /**
  * Dựng phòng nhắn tin theo phòng ban (chat_rooms/dept_*) và phòng toàn công ty (chat_rooms/company)
- * cho nhân sự hiện có. Sau này hàm syncDeptChatRooms tự giữ đúng khi erp_users thay đổi.
+ * cho nhân sự hiện có. Sau này hàm syncDeptChatRooms (erp_users) và syncDeptChatRoomsOnEmployee
+ * (erp_employees) tự giữ đúng khi hồ sơ thay đổi.
+ *
+ * Thành viên = phòng chính (departmentCode) + phòng nhận của mục kiêm nhiệm / biệt phái / điều chuyển
+ * ĐÃ XÁC NHẬN, đang hiệu lực hôm nay (giờ Việt Nam) trên erp_employees.secondments, nối với tài khoản
+ * theo profileId / email (không theo tên). Mục hết hạn theo ngày chỉ bị gỡ khi chạy với --prune.
  *
  * Chỉ chuẩn bị script. Không tự chạy trên production.
  * Mặc định là xem trước. Thêm --apply mới ghi dữ liệu.
@@ -20,6 +25,15 @@ import { fileURLToPath } from 'node:url';
 import { applicationDefault, initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { FieldValue, getFirestore } from 'firebase-admin/firestore';
+import {
+  employeeEmail,
+  pickEmployeeProfileId,
+  profileEmails,
+  profileLinkable,
+  readServerSecondments,
+  vnToday,
+  type ServerSecondment,
+} from '../functions/src/secondmentRooms';
 import {
   CHAT_ROOMS,
   COMPANY_ROOM_ID,
@@ -73,7 +87,34 @@ async function main() {
     for (const user of result.users) if (user.email) authByEmail.set(user.email.toLowerCase(), user.uid);
   }
 
-  const rows: Array<{ profileId: string; uid: string | null; profile: ChatStaffProfile | null }> = [];
+  // Mục kiêm nhiệm trên erp_employees, nối với hồ sơ erp_users theo profileId / email (như máy chủ).
+  const userData = new Map(users.docs.map((d) => [d.id, d.data() as Record<string, unknown>]));
+  const profilesByEmail = new Map<string, string[]>();
+  for (const [id, data] of userData) {
+    if (!profileLinkable(data)) continue;
+    for (const e of profileEmails(data)) profilesByEmail.set(e, [...(profilesByEmail.get(e) || []), id]);
+  }
+  const secondmentsByProfile = new Map<string, ServerSecondment[]>();
+  let unlinkedConfirmed = 0;
+  const employeesSnap = await db.collection('erp_employees').get();
+  for (const d of employeesSnap.docs) {
+    const data = d.data() as Record<string, unknown>;
+    const list = readServerSecondments(data.secondments);
+    if (!list.length) continue;
+    const linkedId = typeof data.profileId === 'string' ? data.profileId.trim() : '';
+    const profileId = pickEmployeeProfileId({
+      profileId: linkedId,
+      profileIdUsable: !!linkedId && profileLinkable(userData.get(linkedId)),
+      emailMatches: profilesByEmail.get(employeeEmail(data)) || [],
+    });
+    if (!profileId) {
+      if (list.some((s) => s.confirmed)) unlinkedConfirmed += 1;
+      continue;
+    }
+    secondmentsByProfile.set(profileId, [...(secondmentsByProfile.get(profileId) || []), ...list]);
+  }
+
+  const rows: Array<{ profileId: string; uid: string | null; profile: ChatStaffProfile | null; secondments?: ServerSecondment[] }> = [];
   let noLogin = 0;
   for (const d of users.docs) {
     const profile = readChatStaffProfile(d.data());
@@ -87,10 +128,13 @@ async function main() {
       emailAuthUidHasProfile: emailAuthUid !== '' && profileIds.has(emailAuthUid),
     });
     if (!uid && profile?.status !== 'DELETED' && profile?.accountKind !== 'CUSTOMER') noLogin += 1;
-    rows.push({ profileId: d.id, uid, profile });
+    rows.push({ profileId: d.id, uid, profile, secondments: secondmentsByProfile.get(d.id) || [] });
   }
 
-  const desired = desiredDeptRooms(rows);
+  // Phòng dept_* hiện có mà không còn ai: chỉ gỡ khi --prune.
+  const existing = await db.collection(CHAT_ROOMS).where('type', '==', 'DEPT').get();
+  const roomEntity = new Map(existing.docs.map((d) => [d.id, d.get('entity') as unknown]));
+  const desired = desiredDeptRooms(rows, { on: vnToday(), roomEntityOf: (roomId) => roomEntity.get(roomId) || '' });
   let writes = 0;
 
   const companyRef = db.collection(CHAT_ROOMS).doc(COMPANY_ROOM_ID);
@@ -100,8 +144,6 @@ async function main() {
     if (apply) await companyRef.create({ ...newCompanyRoom(), createdAt: FieldValue.serverTimestamp(), lastMessageAt: FieldValue.serverTimestamp() });
   }
 
-  // Phòng dept_* hiện có mà không còn ai: chỉ gỡ khi --prune.
-  const existing = await db.collection(CHAT_ROOMS).where('type', '==', 'DEPT').get();
   const roomIds = new Set<string>([...desired.keys(), ...existing.docs.map((d) => d.id)]);
 
   for (const roomId of Array.from(roomIds).sort()) {
@@ -142,6 +184,7 @@ async function main() {
   }
 
   console.log(`Hồ sơ nhân sự chưa có đăng nhập (bỏ qua): ${noLogin}.`);
+  console.log(`Hồ sơ nhân sự (erp_employees) có mục kiêm nhiệm đã xác nhận nhưng không nối được tài khoản (bỏ qua): ${unlinkedConfirmed}.`);
   console.log(apply
     ? `Đã ghi ${writes} phòng.`
     : `Xem trước xong, ${writes} phòng sẽ được ghi. Chạy lại với --apply khi đã kiểm tra.`);

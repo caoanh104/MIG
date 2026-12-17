@@ -111,6 +111,22 @@ for (const x of SECONDMENT_SEED) {
   // Mã phòng ghi sẵn khớp với cách suy từ tên phòng (mục cũ không có mã vẫn ra cùng kết quả)
   assert.equal(inferHostDepartmentCode(x.hostUnit, x.hostEntity), x.hostDepartmentCode, x.id);
 }
+// Hoàng Khánh Tùng (KH-SX-KD tại MVN) tính vào cả Kinh doanh và Sản xuất; mã đơn giữ Kinh doanh cho bản cũ
+{
+  const tung = SECONDMENT_SEED.find((x) => x.personName === 'Hoàng Khánh Tùng')!;
+  assert.deepEqual(tung.hostDepartmentCodes, ['PHONG_KINH_DOANH', 'KHOI_SAN_XUAT_MES']);
+  assert.equal(tung.hostDepartmentCode, 'PHONG_KINH_DOANH');
+  assert.equal(SECONDMENT_SEED.filter((x) => x.hostDepartmentCodes).length, 1);
+}
+// normalize / validate mảng nhiều phòng
+assert.deepEqual(normalizeSecondments([{ ...s, hostDepartmentCodes: ['PHONG_KINH_DOANH', 'X', 'KHOI_SAN_XUAT_MES', 'PHONG_KINH_DOANH'] }])[0].hostDepartmentCodes, ['PHONG_KINH_DOANH', 'KHOI_SAN_XUAT_MES']);
+assert.deepEqual(normalizeSecondments([{ ...s, hostDepartmentCodes: [] }])[0].hostDepartmentCodes, []);
+assert.equal('hostDepartmentCodes' in normalizeSecondments([s])[0], false);
+assert.deepEqual(validateSecondment(base({ hostDepartmentCodes: ['PHONG_KINH_DOANH', 'KHOI_SAN_XUAT_MES'] })), []);
+assert.deepEqual(validateSecondment(base({ hostDepartmentCodes: [] })), []);
+assert.ok(validateSecondment(base({ hostDepartmentCodes: ['XYZ' as never] })).some((e) => /Mã phòng/.test(e)));
+assert.ok(validateSecondment(base({ hostDepartmentCodes: ['PHONG_QA_QC', 'PHONG_QA_QC'] })).some((e) => /trùng/.test(e)));
+assert.ok(validateSecondment(base({ hostDepartmentCodes: ['PHONG_QA_QC', 'PHONG_KINH_DOANH', 'KHOI_SAN_XUAT_MES', 'PHONG_MUA_HANG_KHO', 'BAN_TONG_GIAM_DOC'] })).some((e) => /tối đa 4/.test(e)));
 // normalize giữ mã phòng hợp lệ, bỏ mã lạ, giữ '' (đã chọn không thuộc phòng nào)
 assert.equal(normalizeSecondments([{ ...s, hostDepartmentCode: 'PHONG_KINH_DOANH' }])[0].hostDepartmentCode, 'PHONG_KINH_DOANH');
 assert.equal('hostDepartmentCode' in normalizeSecondments([{ ...s, hostDepartmentCode: 'PHONG_LA' }])[0], false);

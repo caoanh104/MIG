@@ -10,7 +10,7 @@
  */
 import type { ERPEmployee } from '../types/erp';
 import { isSecondmentActive, type Secondment, type SecondmentEntity } from './personnelSecondment';
-import { effectiveHostDepartmentCode } from './secondmentDept';
+import { effectiveHostDepartmentCodes } from './secondmentDept';
 
 export interface MemberAccount {
   id: string;
@@ -85,7 +85,8 @@ export function resolveSecondmentAccount<A extends MemberAccount>(
 }
 
 /**
- * Các cặp (tài khoản, phòng nhận) đang hiệu lực vào ngày `on`. Bỏ mục không suy được phòng nhận,
+ * Các cặp (tài khoản, phòng nhận) đang hiệu lực vào ngày `on`; mục tính vào nhiều phòng cho nhiều cặp.
+ * Bỏ mục không suy được phòng nhận,
  * mục không nối được đúng một tài khoản, tài khoản không còn làm việc.
  */
 export function concurrentLinks(
@@ -98,22 +99,25 @@ export function concurrentLinks(
   const seen = new Set<string>();
   for (const s of secondments) {
     if (!isSecondmentActive(s, on)) continue;
-    const dept = effectiveHostDepartmentCode(s);
-    if (!dept) continue;
+    // Một mục có thể tính vào nhiều phòng (vd. KH-SX-KD: Kinh doanh và Sản xuất): mỗi phòng một cặp.
+    const depts = effectiveHostDepartmentCodes(s);
+    if (!depts.length) continue;
     const account = resolveSecondmentAccount(s, accounts, employees);
     if (!account || !isWorkingAccount(account)) continue;
-    const key = `${account.id}|${dept}|${s.hostEntity}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    out.push({
-      uid: account.id,
-      departmentCode: dept,
-      entity: s.hostEntity,
-      hostTitle: s.hostTitle,
-      kind: s.kind,
-      confirmed: s.confirmed,
-      secondmentId: s.id
-    });
+    for (const dept of depts) {
+      const key = `${account.id}|${dept}|${s.hostEntity}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push({
+        uid: account.id,
+        departmentCode: dept,
+        entity: s.hostEntity,
+        hostTitle: s.hostTitle,
+        kind: s.kind,
+        confirmed: s.confirmed,
+        secondmentId: s.id
+      });
+    }
   }
   return out;
 }
