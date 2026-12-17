@@ -21,6 +21,8 @@ import { defectWaste, internallyAcceptedLotIds, SHIP_NEEDS_INTERNAL_ACCEPTANCE }
 
 // Lưu đồ VI–VII: chốt BOM, bàn giao nội bộ, hao phí, chuyển giao R&D (tải khi mở).
 const OrderFlowDialog = lazy(() => import('./OrderFlowDialog'));
+// Làn P. Văn phòng, P. Đầu tư của lưu đồ: pháp chế, đóng dấu, lưu trữ, đề xuất đầu tư (tải khi mở).
+const OrderDeptDialog = lazy(() => import('./orderDept/OrderDeptDialog'));
 import { productionStartGate } from '../../utils/contractGates';
 import { DepositStartWarning, useDepositStatus } from './ContractStartPanel';
 import {
@@ -87,6 +89,7 @@ export function OrderFulfillmentPanel({
   const { executionPlans } = useERP();
   const [open, setOpen] = useState(false);
   const [flowOpen, setFlowOpen] = useState(false);
+  const [deptOpen, setDeptOpen] = useState(false);
   const plan = executionPlans.find((item) => item.contractId === contract.id && item.status === 'APPROVED')
     || executionPlans.find((item) => item.contractId === contract.id);
   const approved = plan?.status === 'APPROVED';
@@ -116,6 +119,22 @@ export function OrderFulfillmentPanel({
       )}
       {!approved && (
         <p className="text-[10px] text-slate-400">Mở sau khi kế hoạch sản xuất hoặc thực hiện đã được duyệt.</p>
+      )}
+      <button
+        type="button"
+        onClick={() => setDeptOpen(true)}
+        className="w-full rounded-lg border border-amber-300/40 px-2 py-1.5 text-[11px] font-bold text-amber-100"
+      >
+        Văn phòng, Đầu tư (pháp chế, đóng dấu, lưu trữ, đầu tư)
+      </button>
+      {deptOpen && (
+        <Suspense fallback={null}>
+          <OrderDeptDialog
+            contract={{ id: contract.id, code: contract.code, entity: contract.entity, status: contract.status, partnerName: contract.partnerName }}
+            onClose={() => setDeptOpen(false)}
+            onToast={onToast}
+          />
+        </Suspense>
       )}
       {open && approved && plan && (
         <OrderFulfillmentDialog

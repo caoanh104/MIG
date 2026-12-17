@@ -88,6 +88,7 @@ const PartnerGoodsPanel = lazy(() => import('../erp/PartnerGoodsPanel'));
 const ShipmentTrackerPanel = lazy(() => import('../erp/ShipmentTrackerPanel'));
 const SupplierDirectoryPanel = lazy(() => import('../erp/SupplierQuotesPanel').then((m) => ({ default: m.SupplierDirectoryPanel })));
 const RdOrderDeskPanel = lazy(() => import('../erp/RdOrderDeskPanel'));
+const OrderDeptDesk = lazy(() => import('../erp/orderDept/OrderDeptDesk'));
 const Branch1Panel = lazy(() => import('../erp/branch1/Branch1Panel'));
 const LibraryPanel = lazy(() => import('../erp/vanthu/LibraryPanel'));
 const OfficeRegisterPanel = lazy(() => import('../erp/congvan/OfficeRegisterPanel'));
@@ -1239,6 +1240,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       {activeSubsystem === '27_HANH_CHINH' && (
         <Suspense fallback={<div className="p-6 text-sm text-slate-500">Đang mở lịch họp và công tác…</div>}>
           <OfficeAdminPanel selectedEntity={selectedEntity} onShowToast={handleToast} onOpenWorkPlan={() => onSelectSubsystem('23_KE_HOACH_CV')} />
+        </Suspense>
+      )}
+
+      {/* Lưu đồ đơn hàng: việc theo đơn của P. Văn phòng (Mục 26) và đề xuất đầu tư (Mục 19) */}
+      {(activeSubsystem === '26_CONG_VAN' || activeSubsystem === '19_CONG_VIEC_PHE_DUYET') && (
+        <Suspense fallback={null}>
+          <OrderDeptDesk scope={activeSubsystem === '26_CONG_VAN' ? 'OFFICE' : 'INVEST'} onShowToast={handleToast} />
         </Suspense>
       )}
 
