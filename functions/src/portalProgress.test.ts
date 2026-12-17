@@ -46,7 +46,34 @@ assert.equal(progress.contractCode, 'HD-001');
 assert.deepEqual(progress.plans.map((p) => p.code), ['KH-1']);
 assert.deepEqual(progress.plans[0].milestones.map((m) => m.title), ['Làm mẫu', 'Giao lô 1']);
 assert.equal(JSON.stringify(progress).includes('Nguyễn'), false, 'không trả người phụ trách nội bộ');
-assert.deepEqual(progress.sample, { required: true, status: 'PASSED' });
+assert.deepEqual(progress.sample, {
+  id: 'p1', required: true, status: 'PASSED', awaitingCustomer: false, decision: '', note: '', confirmedAt: '', confirmedByCustomer: false
+});
+// Mẫu chờ khách: QA đạt, Ban TGĐ đã duyệt chất lượng, chưa có ý khách.
+const waitingSample = shapeProgress({
+  contractId: 'ct-1', contract, plans: [], lots: [], shipments: [],
+  acceptances: [{ id: 'p1', contractId: 'ct-1', entity: 'MIG', sampleRequired: true, sampleStatus: 'QA_PASS', boardQuality: { by: 'Ban TGĐ' } }]
+}).sample;
+assert.equal(waitingSample?.awaitingCustomer, true);
+assert.equal(JSON.stringify(waitingSample).includes('Ban TGĐ'), false, 'không lộ tên người duyệt');
+const noBoard = shapeProgress({
+  contractId: 'ct-1', contract, plans: [], lots: [], shipments: [],
+  acceptances: [{ id: 'p1', contractId: 'ct-1', entity: 'MIG', sampleRequired: true, sampleStatus: 'QA_PASS', boardQuality: null }]
+}).sample;
+assert.equal(noBoard?.awaitingCustomer, false, 'Ban TGĐ chưa duyệt thì chưa mời khách xác nhận');
+// Ghi thay khách: trả ý khách và giờ, không trả lý do ghi thay (nội bộ).
+const onBehalf = shapeProgress({
+  contractId: 'ct-1', contract, plans: [], lots: [], shipments: [],
+  acceptances: [{
+    id: 'p1', contractId: 'ct-1', entity: 'MIG', sampleRequired: true, sampleStatus: 'FAILED', customerDecision: 'REJECTED',
+    customerNote: 'Màu chưa đúng', customerConfirm: { mode: 'ON_BEHALF', at: '2026-12-17T01:00:00.000Z', reason: 'khách gọi điện', by: 'Trưởng phòng' }
+  }]
+}).sample;
+assert.equal(onBehalf?.decision, 'REJECTED');
+assert.equal(onBehalf?.note, 'Màu chưa đúng');
+assert.equal(onBehalf?.confirmedByCustomer, false);
+assert.equal(onBehalf?.confirmedAt, '2026-12-17T01:00:00.000Z');
+assert.equal(JSON.stringify(onBehalf).includes('khách gọi điện') || JSON.stringify(onBehalf).includes('Trưởng phòng'), false);
 assert.deepEqual(progress.lots, [
   { lotCode: 'L01', quantityAccepted: 100, qualityApproved: true, shipped: true },
   { lotCode: 'L02', quantityAccepted: 50, qualityApproved: false, shipped: false }

@@ -77,10 +77,25 @@ export interface PortalShipment {
   bookingNo: string;
 }
 
+/**
+ * Hàng mẫu cho khách: id để gọi confirmPortalSample, đang chờ khách xác nhận hay không, và ý khách đã ghi.
+ * Không trả lý do ghi thay (nội bộ), ghi chú QA, tên người duyệt.
+ */
+export interface PortalSample {
+  id: string;
+  required: boolean;
+  status: string;
+  awaitingCustomer: boolean;
+  decision: string;
+  note: string;
+  confirmedAt: string;
+  confirmedByCustomer: boolean;
+}
+
 export interface PortalProgress {
   contractId: string;
   contractCode: string;
-  sample: { required: boolean; status: string } | null;
+  sample: PortalSample | null;
   plans: PortalPlan[];
   lots: PortalLot[];
   shipments: PortalShipment[];
@@ -92,6 +107,22 @@ function sameContract(doc: Doc, contractId: string, entity: string): boolean {
 
 const SHIPMENT_STATUSES = new Set(['DRAFT', 'BOOKED', 'DECLARED', 'SHIPPED', 'DELIVERED', 'CANCELLED']);
 const SAMPLE_STATUSES = new Set(['SKIPPED', 'OPEN', 'MADE', 'QA_PASS', 'REDO', 'PASSED', 'FAILED']);
+
+function shapeSample(acceptance: Doc, status: string): PortalSample {
+  const decision = acceptance.customerDecision === 'APPROVED' || acceptance.customerDecision === 'REJECTED' ? acceptance.customerDecision : '';
+  const confirm = acceptance.customerConfirm && typeof acceptance.customerConfirm === 'object' ? (acceptance.customerConfirm as Doc) : null;
+  const required = acceptance.sampleRequired === true;
+  return {
+    id: str(acceptance.id, 128),
+    required,
+    status,
+    awaitingCustomer: required && status === 'QA_PASS' && !!acceptance.boardQuality && decision === '',
+    decision,
+    note: decision ? str(acceptance.customerNote, 2000) : '',
+    confirmedAt: decision && confirm ? str(confirm.at, 40) : '',
+    confirmedByCustomer: !!decision && confirm?.mode === 'CUSTOMER'
+  };
+}
 
 export function shapeProgress(input: {
   contractId: string;
@@ -125,7 +156,7 @@ export function shapeProgress(input: {
   return {
     contractId: id,
     contractCode: str(input.contract.code, 64),
-    sample: acceptance ? { required: acceptance.sampleRequired === true, status: sampleStatus } : null,
+    sample: acceptance ? shapeSample(acceptance, sampleStatus) : null,
     plans,
     lots: lots.map((l) => ({
       lotCode: str(l.lotCode, 64),
