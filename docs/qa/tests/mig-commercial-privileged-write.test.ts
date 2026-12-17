@@ -91,6 +91,8 @@ async function main() {
         id: 'apr-feas-qa-lead-ok', title: 'Synthetic', kind: 'FEASIBILITY', status: 'Đã phê duyệt',
         sourceType: 'erp_leads', sourceId: 'qa-lead-ok', entity: 'MIG'
       });
+      // Cơ hội cùng khách với báo giá (rules quoteFeasOk so customerId; cả hai đều trống ở đây).
+      await setDoc(doc(db, 'erp_leads', 'qa-lead-ok'), { id: 'qa-lead-ok', entity: 'MIG' });
       const fixtures: Array<[string, string, Record<string, unknown>]> = [
         ['cpw-sales-stale', 'stale@mig.invalid', {}],
         ['cpw-sales-normal', 'normal@mig.invalid', {}],

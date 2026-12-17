@@ -75,6 +75,8 @@ async function main() {
         id: 'apr-feas-qa-lead-ok', title: 'Synthetic', kind: 'FEASIBILITY', status: 'Đã phê duyệt',
         sourceType: 'erp_leads', sourceId: 'qa-lead-ok', entity: 'MIG'
       });
+      // Cơ hội cùng khách với báo giá (rules quoteFeasOk so customerId; cả hai đều trống ở đây).
+      await setDoc(doc(db, 'erp_leads', 'qa-lead-ok'), { id: 'qa-lead-ok', entity: 'MIG' });
       const users: Array<[string, string, string, Record<string, unknown>]> = [
         ['qcw-mismatch', 'different@mig.invalid', 'SUPREME_ADMIN', {}],
         ['qcw-customer', 'customer@mig.invalid', 'SUPREME_ADMIN', { accountKind: 'CUSTOMER' }],
