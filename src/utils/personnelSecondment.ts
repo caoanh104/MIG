@@ -214,7 +214,8 @@ function normName(v: string): string {
 
 /**
  * Dữ liệu cấu hình mẫu cho các trường hợp thấy trong danh sách nhân sự MIG – MVN (12/2026).
- * Chỉ tên, chức danh, đơn vị. Tất cả cần Hành chính – Nhân sự xác nhận công ty ký hợp đồng,
+ * Chỉ tên, chức danh, đơn vị. Công ty gốc (ký hợp đồng, trả lương) của cả 5 người là MIG,
+ * đã chốt ngày 17/12/2026; họ kiêm nhiệm thêm tại MVN. Hành chính – Nhân sự còn xác nhận
  * tỷ lệ phân bổ và thời hạn. Ngày bắt đầu lấy theo ngày danh sách có hiệu lực.
  */
 const SEED_FROM = '2026-12-16';
@@ -235,7 +236,7 @@ const seed = (
   hostTitle,
   kind: 'KIEM_NHIEM',
   effectiveFrom: SEED_FROM,
-  note: `${note} Cần Hành chính – Nhân sự xác nhận.`,
+  note: `${note} Công ty gốc MIG (đã chốt 17/12/2026). Cần Hành chính – Nhân sự xác nhận tỷ lệ phân bổ và thời hạn.`,
   status: 'ACTIVE',
   confirmed: false
 });
@@ -243,14 +244,14 @@ const seed = (
 export const SECONDMENT_SEED: readonly Secondment[] = [
   seed('huy-mvn', 'Nguyễn Quang Huy', 'MIG', 'MVN', 'Ban Giám đốc', 'Phó Giám đốc',
     'MIG: Phó Tổng Giám đốc 1 phụ trách tài chính kiêm Trưởng phòng Mua hàng.'),
-  seed('hoang-khanh-tung-mig', 'Hoàng Khánh Tùng', 'MVN', 'MIG', 'Quản lý sản xuất', 'Nhân viên',
-    'MVN: Nhân viên phòng KH-SX-KD. Có tên ở cả hai danh sách.'),
+  seed('hoang-khanh-tung-mvn', 'Hoàng Khánh Tùng', 'MIG', 'MVN', 'KH-SX-KD', 'Nhân viên',
+    'MIG: Nhân viên Quản lý sản xuất.'),
   seed('huong-mvn', 'Hoàng Thị Hương', 'MIG', 'MVN', 'Tài chính – Kế toán', 'Trưởng phòng',
     'MIG: Kế toán trưởng.'),
-  seed('ha-tran-minh-mig', 'Hà Trần Minh', 'MVN', 'MIG', 'Phòng đầu tư', 'Trưởng phòng',
-    'MVN: Giám đốc.'),
-  seed('luc-thi-trang-mig', 'Lục Thị Trang', 'MVN', 'MIG', 'Phòng Kinh doanh – Tổ Xuất nhập khẩu và vận chuyển', 'Tổ trưởng',
-    'MVN: Trưởng phòng Mua hàng – XNK.')
+  seed('ha-tran-minh-mvn', 'Hà Trần Minh', 'MIG', 'MVN', 'Ban Giám đốc', 'Giám đốc',
+    'MIG: Trưởng phòng Phòng đầu tư.'),
+  seed('luc-thi-trang-mvn', 'Lục Thị Trang', 'MIG', 'MVN', 'Mua hàng – XNK', 'Trưởng phòng',
+    'MIG: Tổ trưởng Tổ Xuất nhập khẩu và vận chuyển (Phòng Kinh doanh).')
 ];
 
 /**
