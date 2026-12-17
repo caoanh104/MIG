@@ -91,8 +91,10 @@ function ContractModelDialog({
   onClose: () => void;
   onToast: Toast;
 }) {
-  const { currentUser } = useERP();
-  const suggested = suggestContractModel(contract.orderType);
+  const { currentUser, leads } = useERP();
+  // Lưu đồ bước I: hồ sơ dự án trên cơ hội đã gợi ý mô hình hợp đồng theo mô hình hợp tác.
+  const profileModel = leads.find((item) => item.id === contract.opportunityId)?.projectProfile?.suggestedContractModel;
+  const suggested = profileModel || suggestContractModel(contract.orderType);
   const [model, setModel] = useState<string>(contract.contractModel || suggested);
   const [units, setUnits] = useState<string[]>(executingEntitiesOf(contract));
   const [fee, setFee] = useState(String(contract.developmentFeeVnd || 0));
@@ -217,7 +219,9 @@ function ContractModelDialog({
           </label>
           {profile && <p className="text-slate-600">{profile.hint}</p>}
           {!contract.contractModel && suggested && (
-            <p className="text-slate-500">Đang gợi ý theo loại đơn. Bấm Lưu để xác nhận.</p>
+            <p className="text-slate-500">
+              {profileModel ? 'Đang gợi ý theo hồ sơ dự án (mô hình hợp tác).' : 'Đang gợi ý theo loại đơn.'} Bấm Lưu để xác nhận.
+            </p>
           )}
 
           <fieldset className="space-y-1">

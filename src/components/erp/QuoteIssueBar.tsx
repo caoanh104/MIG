@@ -25,6 +25,8 @@ import {
   reopenPriceSheet,
   sellingFingerprint
 } from '../../utils/quoteIssue';
+import { useLeadInputQuotes, SupplierCostSelect } from './SupplierQuotesPanel';
+import { QuoteNegotiationBlock, reviseAfterNegotiation } from './QuoteNegotiationPanel';
 
 export function QuoteIssueBar({
   quote,
@@ -40,6 +42,7 @@ export function QuoteIssueBar({
   const [editing, setEditing] = useState(false);
   const [lines, setLines] = useState<PriceCostLine[]>([]);
   const [busy, setBusy] = useState(false);
+  const sourcing = useLeadInputQuotes({ leadId: quote.opportunityId });
   if (!quoteUsesMigPriceGate(quote)) return null;
 
   const sheet = priceSheetForQuote(quote.id, approvals);
@@ -236,6 +239,7 @@ export function QuoteIssueBar({
           Gửi báo giá cho khách
         </button>
       )}
+      <QuoteNegotiationBlock quote={quote} sheet={sheet} busy={busy} run={run} onToast={onToast} />
       {revise && (
         <div>
           <button
@@ -263,15 +267,22 @@ export function QuoteIssueBar({
                   onToast(blocked, 'error');
                   return;
                 }
-                const revised = applyPriceRevision(quote, filled);
-                if (sellingFingerprint(quote) === sellingFingerprint(revised)) {
+                const priced = applyPriceRevision(quote, filled);
+                // Báo giá cũ chưa có tờ trình (kể cả MVN/MSG trước khi áp cổng): lập tờ trình dù giá không đổi.
+                if (sheet && sellingFingerprint(quote) === sellingFingerprint(priced)) {
                   onToast('Giá bán không đổi.', 'info');
                   return;
                 }
+                // Khách đề nghị chỉnh giá: đóng vòng thương lượng và ghi lý do vào tờ trình trình lại.
+                const { quote: revised, sheet: sheetBase } = reviseAfterNegotiation(
+                  priced,
+                  sheet,
+                  currentUser?.fullName || 'Kinh doanh'
+                );
                 void run(async () => {
                   await upsertQuote(revised);
-                  const nextSheet = sheet
-                    ? reopenPriceSheet(sheet, filled, revised.totalAmount, settings, new Date(), revised.items as ERPQuote['items'])
+                  const nextSheet = sheetBase
+                    ? reopenPriceSheet(sheetBase, filled, revised.totalAmount, settings, new Date(), revised.items as ERPQuote['items'])
                     : buildSalesApproval({
                         id: `apr-quote-${quote.id}`,
                         title: `Tờ trình giá ${quote.code} — ${quote.customerName}`,
@@ -299,6 +310,11 @@ export function QuoteIssueBar({
             >
               {lines.map((line) => (
                 <div key={line.id} className="grid grid-cols-12 gap-1">
+                  <SupplierCostSelect
+                    line={line}
+                    quotes={sourcing.rows}
+                    onChange={(next) => setLines(lines.map((item) => (item.id === line.id ? next : item)))}
+                  />
                   <input
                     className="col-span-5 rounded border border-slate-300 p-1"
                     value={line.description}

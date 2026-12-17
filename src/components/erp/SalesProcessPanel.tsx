@@ -25,7 +25,6 @@ import {
   orderTypesForEntity,
   planTitleForEntity,
   priceSheetTotals,
-  quotationGate,
   resubmitSalesApproval,
   resolveSalesSettings,
   routeForAmount,
@@ -39,6 +38,12 @@ import { buildPriceConfirm, buildPriceRejection, canConfirmPrice, canRejectPrice
 import { applyPriceRevision, priceRevisionMessage, quoteIssueLabel, quoteIssueStep, sellingTotals } from '../../utils/quoteIssue';
 import { headReviewBlocksApproval, headReviewReturned, isRdOrderType, rdTechGateIssue } from '../../utils/rdHeadReview';
 import { HeadReviewBlock } from './HeadReviewBlock';
+import type { ProjectProfile, SupplierInputQuote } from '../../types/erp';
+import { emptyProjectProfile, normalizeProjectProfile, profileEstimatedValue, projectProfileBrief, projectProfileIssues } from '../../utils/projectProfile';
+import { feasibilityIdForQuote, quoteOpportunityGate } from '../../utils/quoteOpportunity';
+import { costSourceLabel } from '../../utils/supplierQuotes';
+import { ProjectProfileFields, ProjectProfileSummary } from './ProjectProfilePanel';
+import { InputQuotesSummary, SupplierCostSelect, useLeadInputQuotes } from './SupplierQuotesPanel';
 
 function legalEntityOf(value: string | undefined): 'MIG' | 'MVN' | 'MSG' {
   if (value === 'MVN' || value === 'MSG') return value;
@@ -169,16 +174,24 @@ export function SalesThresholdBar({ entity }: { entity: LegalEntityId }) {
 
 function PriceLinesEditor({
   lines,
-  onChange
+  onChange,
+  inputQuotes = []
 }: {
   lines: PriceCostLine[];
   onChange: (next: PriceCostLine[]) => void;
+  /** Báo giá đầu vào của cơ hội (bước II): chọn NCC cho từng dòng giá vốn. */
+  inputQuotes?: SupplierInputQuote[];
 }) {
   const totals = priceSheetTotals(lines);
   return (
     <div className="space-y-2">
       {lines.map((line) => (
         <div key={line.id} className="grid grid-cols-12 gap-2">
+          <SupplierCostSelect
+            line={line}
+            quotes={inputQuotes}
+            onChange={(next) => onChange(lines.map((item) => (item.id === line.id ? next : item)))}
+          />
           <input
             className="col-span-4 rounded-lg border border-slate-300 bg-slate-50 p-2"
             value={line.description}
@@ -355,6 +368,7 @@ export function ApprovalSalesBody({ item }: { item: ERPApprovalRequest }) {
   const [formError, setFormError] = useState('');
   const mine = Boolean(item.requesterUid && item.requesterUid === currentUser?.id);
   const settings = resolveSalesSettings(salesSettings, item.entity);
+  const sourcing = useLeadInputQuotes({ quoteId: item.kind === 'PRICE_SHEET' ? item.sourceId : undefined });
 
   if (!isSalesProcessKind(item.kind)) return null;
   const totals = item.priceLines ? priceSheetTotals(item.priceLines) : null;
@@ -379,7 +393,15 @@ export function ApprovalSalesBody({ item }: { item: ERPApprovalRequest }) {
         {item.orderType && <span>• {orderTypeLabel(item.orderType)}</span>}
       </div>
       {item.kind === 'FEASIBILITY' && <FeasibilityTechReference sourceId={item.sourceId} />}
-      {item.brief && <p className="text-slate-700">{item.brief}</p>}
+      {item.kind === 'FEASIBILITY' && item.projectProfile && <ProjectProfileSummary profile={item.projectProfile} />}
+      {item.brief && (item.kind === 'FEASIBILITY' && item.projectProfile ? (
+        <details>
+          <summary className="cursor-pointer text-slate-500">Toàn văn nội dung trình</summary>
+          <p className="whitespace-pre-line text-slate-700">{item.brief}</p>
+        </details>
+      ) : (
+        <p className="whitespace-pre-line text-slate-700">{item.brief}</p>
+      ))}
       {item.kind === 'FEASIBILITY' && <HeadReviewBlock item={item} />}
       {totals && (
         <p className="font-semibold text-slate-800">
@@ -390,7 +412,7 @@ export function ApprovalSalesBody({ item }: { item: ERPApprovalRequest }) {
         <ul className="space-y-0.5">
           {item.priceLines.map((line) => (
             <li key={line.id}>
-              {line.description}: SL {line.quantity} • vốn {money(line.costUnit)} • bán {money(line.sellUnit)}
+              {line.description}: SL {line.quantity} • vốn {money(line.costUnit)} ({costSourceLabel(line, sourcing.lead ? sourcing.rows : undefined)}) • bán {money(line.sellUnit)}
             </li>
           ))}
         </ul>
@@ -403,6 +425,15 @@ export function ApprovalSalesBody({ item }: { item: ERPApprovalRequest }) {
             </li>
           ))}
         </ul>
+      )}
+      {item.kind === 'PRICE_SHEET' && (
+        <InputQuotesSummary
+          quoteId={item.sourceId}
+          lines={item.priceLines}
+          onToast={(message, type) => {
+            if (type === 'error') window.alert(message);
+          }}
+        />
       )}
       {item.kind === 'PRICE_SHEET' && <PriceConfirmBlock item={item} />}
       {item.decisionComment && <p>Ý kiến: {item.decisionComment}</p>}
@@ -474,7 +505,7 @@ export function ApprovalSalesBody({ item }: { item: ERPApprovalRequest }) {
                 className="w-40 rounded-lg border border-slate-300 p-2 font-mono"
                 aria-label={item.kind === 'PRICE_SHEET' ? 'Giá bán gồm VAT theo các dòng' : 'Số tiền trình duyệt'}
               />
-              {item.kind === 'PRICE_SHEET' && <PriceLinesEditor lines={lines} onChange={setLines} />}
+              {item.kind === 'PRICE_SHEET' && <PriceLinesEditor lines={lines} onChange={setLines} inputQuotes={sourcing.rows} />}
               {item.kind === 'EXECUTION_PLAN' && (
                 <MilestoneEditor milestones={milestones} onChange={setMilestones} />
               )}
@@ -575,6 +606,7 @@ export function FeasibilityActions({
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [brief, setBrief] = useState('');
+  const [profile, setProfile] = useState<ProjectProfile>(() => emptyProjectProfile(lead));
   const [amount, setAmount] = useState(lead.estimatedValue || 0);
   const [orderType, setOrderType] = useState<OrderType | ''>(lead.orderType || '');
   const [pendingSubmit, setPendingSubmit] = useState<{ leadId: string; approval: ERPApprovalRequest } | null>(null);
@@ -637,9 +669,18 @@ export function FeasibilityActions({
       onToast(techIssue, 'error');
       return;
     }
+    // Lưu đồ bước I: hồ sơ dự án có cấu trúc thay cho một ô chữ.
+    const profileIssues = projectProfileIssues(profile);
+    if (profileIssues.length) {
+      onToast(`Hồ sơ dự án: ${profileIssues[0]}`, 'error');
+      return;
+    }
     if (!currentUser) return;
+    const savedProfile = normalizeProjectProfile(profile, orderType, currentUser.fullName || 'Kinh doanh');
+    const fullBrief = projectProfileBrief(savedProfile, orderType, brief);
     const nextLead: ERPLead = {
       ...lead,
+      projectProfile: savedProfile,
       orderType,
       estimatedValue: amount,
       feasibilityStatus: 'PENDING',
@@ -662,12 +703,14 @@ export function FeasibilityActions({
       orderType,
       thresholdVnd: settings.amountThresholdVnd,
       slaWorkingDays: settings.slaWorkingDays,
-      brief
+      brief: fullBrief
     };
-    const request =
-      approval && (approval.status === 'Từ chối' || headReviewReturned(approval))
-        ? resubmitSalesApproval(approval, { amountVnd: amount, orderType, brief, title: base.title }, settings)
-        : buildSalesApproval(base);
+    const request = {
+      ...(approval && (approval.status === 'Từ chối' || headReviewReturned(approval))
+        ? resubmitSalesApproval(approval, { amountVnd: amount, orderType, brief: fullBrief, title: base.title }, settings)
+        : buildSalesApproval(base)),
+      projectProfile: savedProfile
+    };
     setBusy(true);
     try {
       await commitErpWrites([
@@ -696,7 +739,10 @@ export function FeasibilityActions({
       {canFile && (
         <button
           type="button"
-          onClick={() => setOpen(true)}
+          onClick={() => {
+            setProfile(emptyProjectProfile(lead));
+            setOpen(true);
+          }}
           className="text-[11px] font-bold text-indigo-700"
         >
           Duyệt nhận làm đơn
@@ -719,7 +765,7 @@ export function FeasibilityActions({
       {open && (
         <Modal open onClose={() => setOpen(false)} className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4">
           <form
-            className="w-full max-w-lg space-y-3 overflow-hidden rounded-2xl bg-white p-5 text-xs"
+            className="max-h-[90vh] w-full max-w-2xl space-y-3 overflow-y-auto rounded-2xl bg-white p-5 text-xs"
             onSubmit={(event) => {
               event.preventDefault();
               submit().catch((error) => {
@@ -730,18 +776,26 @@ export function FeasibilityActions({
           >
             <h4 className="text-sm font-bold text-slate-900">Duyệt nhận làm đơn {lead.code}</h4>
             <OrderTypeSelect entity={lead.entity} value={orderType} onChange={setOrderType} className="w-full rounded-lg border border-slate-300 p-2" />
-            <input
-              type="number"
-              value={amount}
-              onChange={(event) => setAmount(Number(event.target.value))}
-              className="w-full rounded-lg border border-slate-300 p-2 font-mono"
-            />
+            <label className="block">
+              <span className="text-[11px] font-semibold text-slate-600">Giá trị đơn dự kiến (đ)</span>
+              <input
+                type="number"
+                value={amount}
+                onChange={(event) => setAmount(Number(event.target.value))}
+                className="mt-0.5 w-full rounded-lg border border-slate-300 p-2 font-mono"
+              />
+            </label>
+            {!(amount > 0) && profileEstimatedValue(profile) > 0 && (
+              <button type="button" className="text-[11px] font-bold text-indigo-700" onClick={() => setAmount(profileEstimatedValue(profile))}>
+                Lấy theo giá mục tiêu: {profileEstimatedValue(profile).toLocaleString('vi-VN')} đ
+              </button>
+            )}
+            <ProjectProfileFields value={profile} orderType={orderType || undefined} onChange={setProfile} />
             <textarea
-              required
-              rows={3}
+              rows={2}
               value={brief}
               onChange={(event) => setBrief(event.target.value)}
-              placeholder="Nhu cầu, spec, số lượng, giá mong muốn, tính khả thi"
+              placeholder="Ghi chú thêm cho người duyệt: tính khả thi, rủi ro (không bắt buộc)"
               className="w-full rounded-lg border border-slate-300 p-2"
             />
             <FeasibilityTechReference sourceId={lead.id} />
@@ -821,17 +875,14 @@ export function OpportunityQuoteButton({
   const [open, setOpen] = useState(false);
   const [lines, setLines] = useState<PriceCostLine[]>([]);
   const settings = resolveSalesSettings(salesSettings, lead.entity);
-  const feasibilityApproval = approvals.find((item) => item.id === feasibilityApprovalIdOf(lead));
-  const gateApproval =
-    lead.feasibilityStatus === 'PENDING' ? feasibilityApproval ?? undefined : undefined;
   const costGate = productionCostGate(lead, useProductionCosts(currentUser));
 
   const start = async () => {
-    let resolved: { status?: string } | null | undefined = gateApproval;
-    if (lead.feasibilityStatus === 'PENDING' && !feasibilityApproval) {
-      resolved = gateApprovalFromRead(await readFeasibilityApproval(feasibilityApprovalIdOf(lead)));
-    }
-    const gate = quotationGate(lead, settings.amountThresholdVnd, resolved);
+    // Lưu đồ bước III: chỉ lập báo giá trên cơ hội Ban TGĐ đã duyệt nhận làm đơn (rules kiểm lại khi tạo).
+    const listed = approvals.find((item) => item.id === feasibilityIdForQuote(lead));
+    const resolved: { status?: string } | null | undefined =
+      listed ?? gateApprovalFromRead(await readFeasibilityApproval(feasibilityIdForQuote(lead)));
+    const gate = quoteOpportunityGate(lead, resolved);
     if (!gate.ok) {
       onToast(`${gate.message} (${lead.code})`, 'error');
       return;
@@ -870,8 +921,6 @@ export function OpportunityQuoteButton({
               event.preventDefault();
               try {
                 if (!currentUser) return;
-                const priced = quotationGate(lead, settings.amountThresholdVnd);
-                const bypass = priced.ok && priced.bypass;
                 const entity = legalEntityOf(lead.entity);
                 const totals = sellingTotals(lines, 10);
                 const cust = customers.find((item) => item.id === lead.customerId);
@@ -935,20 +984,14 @@ export function OpportunityQuoteButton({
                     thresholdVnd: settings.amountThresholdVnd,
                     slaWorkingDays: settings.slaWorkingDays,
                     priceLines: lines,
-                    quoteItems: quote.items,
-                    brief: bypass ? 'Bỏ qua cổng nhận đơn vì sản phẩm cũ dưới ngưỡng.' : undefined
+                    quoteItems: quote.items
                   })
                 );
                 if (shouldAdvanceLeadStage(lead.stage, 'QUOTING')) {
                   await upsertLead({ ...lead, stage: 'QUOTING', updatedAt: new Date().toISOString() });
                 }
                 setOpen(false);
-                onToast(
-                  bypass
-                    ? `Đã lập tờ trình giá ${quote.code}. Đơn cũ dưới ngưỡng, không cần duyệt nhận làm đơn.`
-                    : `Đã lập tờ trình giá ${quote.code}.`,
-                  'success'
-                );
+                onToast(`Đã lập tờ trình giá ${quote.code}.`, 'success');
                 onDone();
               } catch (error) {
                 onToast(error instanceof Error ? error.message : 'Không lập được báo giá.', 'error');
@@ -963,7 +1006,14 @@ export function OpportunityQuoteButton({
               <span className="col-span-3">Giá vốn</span>
               <span className="col-span-3">Giá bán</span>
             </div>
-            <PriceLinesEditor lines={lines} onChange={setLines} />
+            <PriceLinesEditor lines={lines} onChange={setLines} inputQuotes={lead.inputQuotes || []} />
+            {(lead.inputQuotes || []).length === 0 ? (
+              <p className="text-amber-800">
+                Chưa có báo giá đầu vào của nhà cung cấp. Nên nhập ở nút "Hồ sơ dự án" để giá vốn lấy theo báo giá NCC (vẫn gõ tay được).
+              </p>
+            ) : (
+              <p className="text-slate-500">Chọn nhà cung cấp ở từng dòng để giá vốn lấy theo báo giá đầu vào.</p>
+            )}
             <div className="flex justify-end gap-2">
               <button type="button" onClick={() => setOpen(false)} className="rounded-lg bg-slate-100 px-3 py-1.5">
                 Đóng
