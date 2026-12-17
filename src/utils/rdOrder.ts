@@ -154,7 +154,8 @@ export function orderDeskContracts<T extends DeskContract>(
     contract.contractModel === 'PROTO_HANG_MAU';
   const planned = (contract: T) => approvedPlanContractIds.has(contract.id);
   return contracts.filter((contract) => {
-    if (role === 'RD') return rd(contract);
+    // Ban Công nghệ chốt BOM cho mọi đơn đã duyệt kế hoạch (không chỉ đơn R&D): không có BOM chốt thì
+    // không mua nguyên vật liệu và không lập lô được, mà Ban Công nghệ không mở được KD06.
     if (role === 'QA' || role === 'SX') return planned(contract);
     return rd(contract) || planned(contract);
   });

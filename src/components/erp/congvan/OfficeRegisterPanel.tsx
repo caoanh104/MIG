@@ -153,7 +153,8 @@ const OfficeRegisterPanel: React.FC<Props> = ({ onShowToast }) => {
       if ((row.kind !== 'OUT' && row.kind !== 'REQ') || row.status !== 'C' || !('approvalId' in row) || !row.approvalId) continue;
       const apr = approvals.find((item) => item.id === row.approvalId);
       if (!apr || apr.status === 'Chờ phê duyệt') continue;
-      if (!manager && row.createdByUid !== uid) continue;
+      // Người giữ dấu cũng được cập nhật (máy chủ cho phép người trong uids): không phải chờ người đề nghị mở Mục 26.
+      if (!manager && row.createdByUid !== uid && !(row.kind === 'REQ' && 'keeperUid' in row && row.keeperUid === uid)) continue;
       if (apr.id !== row.approvalId) continue;
       const patch = officePatchAfterDecision(row, apr.status === 'Đã phê duyệt', new Date().toISOString(), apr.id);
       if (!patch) continue;

@@ -792,9 +792,24 @@ export function pnlView(pnl: Pick<OrderPnl, 'plannedRevenue' | 'plannedCost' | '
   };
 }
 
+/**
+ * Phần doanh thu (chưa thuế GTGT) trong một đồng khách trả, theo hợp đồng: giá trước thuế ÷ tổng thanh toán.
+ * Kế hoạch lãi lỗ lấy giá bán chưa thuế từ tờ trình giá, nên doanh thu thực tế cũng phải bỏ thuế GTGT.
+ * Hợp đồng thiếu số liệu thì coi như không có thuế (1).
+ */
+export function revenueShareOfReceipts(contract: { value?: number; subtotalValue?: number; taxAmount?: number } | null | undefined): number {
+  const total = Number(contract?.value) || 0;
+  const subtotal = Number(contract?.subtotalValue);
+  if (total > 0 && Number.isFinite(subtotal) && subtotal > 0 && subtotal <= total) return subtotal / total;
+  const tax = Number(contract?.taxAmount);
+  if (total > 0 && Number.isFinite(tax) && tax > 0 && tax < total) return (total - tax) / total;
+  return 1;
+}
+
 export function actualRevenueFromPayments(
   payments: Array<{ id?: string; contractId?: string; amount?: number; paymentType?: string; invoiceNumber?: string } & ReceiptStatus>,
-  contractId: string
+  contractId: string,
+  revenueShare = 1
 ): { actualRevenue: number; paymentIds: string[]; invoiceNumbers: string[] } {
   let sum = 0;
   const paymentIds: string[] = [];
@@ -806,7 +821,8 @@ export function actualRevenueFromPayments(
     if (payment.id && paymentIds.length < 40) paymentIds.push(payment.id);
     if (payment.invoiceNumber && !invoiceNumbers.includes(payment.invoiceNumber)) invoiceNumbers.push(payment.invoiceNumber);
   }
-  return { actualRevenue: Math.max(0, Math.round(sum)), paymentIds, invoiceNumbers };
+  const share = Number.isFinite(revenueShare) && revenueShare > 0 && revenueShare <= 1 ? revenueShare : 1;
+  return { actualRevenue: Math.max(0, Math.round(sum * share)), paymentIds, invoiceNumbers };
 }
 
 export function initialPnl(input: {

@@ -214,10 +214,11 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
   const [leadTitle, setLeadTitle] = useState('');
   const [leadCustomerId, setLeadCustomerId] = useState('');
   const [leadCustomerNameOther, setLeadCustomerNameOther] = useState('');
-  const [leadProduct, setLeadProduct] = useState('MIG-4G-C8i & MIG Smartcar Platform');
-  const [leadValue, setLeadValue] = useState<number>(2500000000);
-  const [leadStage, setLeadStage] = useState<LeadStage>('QUOTING');
-  const [leadAssignee, setLeadAssignee] = useState('Nguyễn Văn Hải (TP Kinh doanh)');
+  // Mặc định trống / người đang đăng nhập: không gán cơ hội mới cho người mẫu hay số tiền mẫu.
+  const [leadProduct, setLeadProduct] = useState('');
+  const [leadValue, setLeadValue] = useState<number>(0);
+  const [leadStage, setLeadStage] = useState<LeadStage>('NEW');
+  const [leadAssignee, setLeadAssignee] = useState(currentUser?.fullName || '');
   const [leadNotes, setLeadNotes] = useState('');
   const [leadOrderType, setLeadOrderType] = useState<OrderType | ''>('');
 
@@ -716,6 +717,10 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
     setLeadNotes('');
     setLeadCustomerId('');
     setLeadCustomerNameOther('');
+    setLeadProduct('');
+    setLeadValue(0);
+    setLeadStage('NEW');
+    setLeadAssignee(currentUser?.fullName || '');
     leadDraft.clearSavedDraft();
     onShowToast(`Đã thêm cơ hội bán hàng ${newLead.code} vào Firestore!`, 'success');
   };
@@ -782,7 +787,7 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
               Phân hệ 04: Quản trị khách hàng doanh nghiệp (CRM) và phễu cơ hội bán hàng
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
-              Đồng bộ thời gian thực Firestore (<code>erp_customers</code> & <code>erp_leads</code>) • Hỗ trợ tải File Mẫu Excel & Upload hàng loạt danh sách khách hàng B2B trong 1 lần
+              Cập nhật tức thời • Hỗ trợ tải File Mẫu Excel & Upload hàng loạt danh sách khách hàng B2B trong 1 lần
             </p>
           </div>
 

@@ -3,6 +3,7 @@ import { effectiveShipmentKind } from './shipmentKind';
 import { incotermBookingRequired, needsIncotermBooking } from './shipmentTradeTerms';
 import {
   actualRevenueFromPayments,
+  revenueShareOfReceipts,
   addAcceptanceAttachment,
   applyPnlActuals,
   canAdvanceShipment,
@@ -353,6 +354,19 @@ const revenue = actualRevenueFromPayments(
 assert.equal(revenue.actualRevenue, 5_500_000);
 assert.deepEqual(revenue.paymentIds, ['pay-1', 'pay-3']);
 assert.deepEqual(revenue.invoiceNumbers, ['INV-9']);
+// Phiếu thu gồm cả thuế GTGT: doanh thu thực tế lấy phần chưa thuế theo hợp đồng (150 tr + 10% = 165 tr).
+assert.equal(revenueShareOfReceipts({ value: 165_000_000, subtotalValue: 150_000_000, taxAmount: 15_000_000 }), 150 / 165);
+assert.equal(revenueShareOfReceipts({ value: 165_000_000, taxAmount: 15_000_000 }), 150 / 165);
+assert.equal(revenueShareOfReceipts({ value: 0 }), 1);
+assert.equal(revenueShareOfReceipts(null), 1);
+assert.equal(
+  actualRevenueFromPayments(
+    [{ id: 'p', contractId: 'ct-vat', amount: 165_000_000, accountingStatus: 'CONFIRMED_BY_ACCOUNTING' }],
+    'ct-vat',
+    revenueShareOfReceipts({ value: 165_000_000, subtotalValue: 150_000_000 })
+  ).actualRevenue,
+  150_000_000
+);
 const actual = applyPnlActuals(
   pnl.value,
   {
