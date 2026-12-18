@@ -12,6 +12,7 @@ import {
   ERPDepartmentPermission
 } from '../../types/erp';
 import { DEPARTMENT_DIRECTORY, ALL_SUBSYSTEM_CODES } from '../../data/rbacSeedData';
+import { MissingDeptPermissions } from './MissingDeptPermissions';
 import {
   assignableOrgUnits,
   defaultOrgUnit,
@@ -836,6 +837,14 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
         )}
 
         {/* TAB 2: MA TRẬN CẤP QUYỀN THEO PHÒNG BAN */}
+        {activeTab === 'departments' && (
+          <MissingDeptPermissions
+            deptPermissions={deptPermissions}
+            isSupremeAdmin={isSupremeAdmin}
+            upsertDeptPermission={upsertDeptPermission}
+            onShowToast={onShowToast}
+          />
+        )}
         {activeTab === 'departments' && activeDeptPerm && (
           <div className="p-6 space-y-6">
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">

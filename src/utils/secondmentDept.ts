@@ -9,7 +9,7 @@
  * Chỉ dùng cho danh sách hiển thị / chọn người. Không dùng để kiểm quyền.
  */
 import type { ERPDepartmentCode } from '../types/erp';
-import { orgUnitsFor } from './orgStructure';
+import { findOrgUnitById, orgUnitsFor } from './orgStructure';
 // Bảng từ khóa và đơn vị gộp dùng chung với máy chủ (nhóm chat phòng ban), để hai nơi suy giống nhau.
 import {
   canonicalUnit,
@@ -30,7 +30,8 @@ export const DEPARTMENT_CODES: readonly ERPDepartmentCode[] = [
   'PHONG_MUA_HANG_KHO',
   'PHONG_QA_QC',
   'PHONG_HANH_CHINH_NHAN_SU',
-  'PHONG_CSKH_BAO_HANH'
+  'PHONG_CSKH_BAO_HANH',
+  'TT_NC_PTSP'
 ];
 
 export const DEPARTMENT_LABELS: Record<ERPDepartmentCode, string> = {
@@ -42,7 +43,8 @@ export const DEPARTMENT_LABELS: Record<ERPDepartmentCode, string> = {
   PHONG_MUA_HANG_KHO: 'Mua hàng – Kho',
   PHONG_QA_QC: 'Chất lượng (QA/QC)',
   PHONG_HANH_CHINH_NHAN_SU: 'Hành chính – Nhân sự (Văn phòng)',
-  PHONG_CSKH_BAO_HANH: 'Bảo hành & CSKH'
+  PHONG_CSKH_BAO_HANH: 'Bảo hành & CSKH',
+  TT_NC_PTSP: 'Trung tâm Nghiên cứu PTSP'
 };
 
 export function isDepartmentCode(v: unknown): v is ERPDepartmentCode {
@@ -59,11 +61,13 @@ export function inferHostDepartmentCode(hostUnit: string | undefined, hostEntity
   if (!unit) return '';
 
   // 1. Đúng tên đơn vị trong cơ cấu của pháp nhân nhận.
-  const byName = new Set<ERPDepartmentCode | null>();
-  for (const u of orgUnitsFor(hostEntity)) {
-    const names = [u.name, ...(u.aliases || [])].map(canonicalUnit);
-    if (names.includes(unit)) byName.add(u.permissionDept);
-  }
+  // Đơn vị cũ đã có đơn vị thay thế thì tính theo đơn vị mới; đơn vị hiện hành trước, đơn vị cũ chỉ dùng khi
+  // không khớp đơn vị hiện hành nào.
+  const matched = orgUnitsFor(hostEntity)
+    .filter((u) => [u.name, ...(u.aliases || [])].map(canonicalUnit).includes(unit))
+    .map((u) => (u.replacedBy ? findOrgUnitById(u.replacedBy) || u : u));
+  const current = matched.filter((u) => !u.legacy);
+  const byName = new Set<ERPDepartmentCode | null>((current.length > 0 ? current : matched).map((u) => u.permissionDept));
   if (byName.size === 1) {
     const only = [...byName][0];
     return only || '';

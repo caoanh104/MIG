@@ -130,7 +130,8 @@ service cloud.firestore {
         code == 'PHONG_MUA_HANG_KHO' ? 'dept-perm-mh' :
         code == 'PHONG_QA_QC' ? 'dept-perm-qaqc' :
         code == 'PHONG_HANH_CHINH_NHAN_SU' ? 'dept-perm-hcns' :
-        code == 'PHONG_CSKH_BAO_HANH' ? 'dept-perm-cskh' : '';
+        code == 'PHONG_CSKH_BAO_HANH' ? 'dept-perm-cskh' :
+        code == 'TT_NC_PTSP' ? 'dept-perm-ttptsp' : '';
     }
 
     function subsystemActor() {
@@ -3698,7 +3699,7 @@ match /erp_employee_change_logs/{docId} {
       // Trung tâm nghiên cứu PTSP đúng pháp nhân hoặc Ban TGĐ ghi. Bản khác không được mang costSource này.
       function techProfileOk(data) {
         return data.get('status', 'ACTIVE') == 'ACTIVE' &&
-          deptIs(data, 'KHOI_RD_CONG_NGHE') &&
+          (deptIs(data, 'KHOI_RD_CONG_NGHE') || deptIs(data, 'TT_NC_PTSP')) &&
           (data.get('entity', '') == 'ALL' || data.get('entity', '') == incoming().get('entity', 'MIG'));
       }
 

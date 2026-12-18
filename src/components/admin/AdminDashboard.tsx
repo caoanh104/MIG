@@ -82,6 +82,7 @@ import { selectPendingApprovals } from '../../utils/pendingApprovals';
 import { MIG_BLOCKS, approvalInLedBlock, ledBlockOfAccount } from '../../utils/orgStructure';
 import { QualityWorkflowPanel } from '../erp/QualityWorkflowPanel';
 const ProductIdeaPanel = lazy(() => import('../erp/ProductIdeaPanel'));
+const TtptspWorkspace = lazy(() => import('../erp/ttptsp/TtptspWorkspace'));
 const GateReviewPanel = lazy(() => import('../erp/GateReviewPanel'));
 const ProductionCostPanel = lazy(() => import('../erp/ProductionCostPanel'));
 const PartnerGoodsPanel = lazy(() => import('../erp/PartnerGoodsPanel'));
@@ -1050,9 +1051,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         </Suspense>
       )}
 
-      {/* Danh mục ý tưởng sản phẩm: Kinh doanh ghi nhận (KD04), khối kỹ thuật phối hợp (06) */}
+      {/* Trung tâm Nghiên cứu PTSP (đợt đánh giá quý) và danh mục ý tưởng sản phẩm: TT chủ trì, Kinh doanh / CN1 / Ban CN ghi nhận */}
       {(activeSubsystem === 'KD04' || activeSubsystem === '06_RD_NPI') && (
         <Suspense fallback={null}>
+          <TtptspWorkspace onShowToast={handleToast} />
           <ProductIdeaPanel onShowToast={handleToast} />
         </Suspense>
       )}

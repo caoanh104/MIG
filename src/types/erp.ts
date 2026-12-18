@@ -1066,7 +1066,9 @@ export type ERPDepartmentCode =
   | 'PHONG_MUA_HANG_KHO'
   | 'PHONG_QA_QC'
   | 'PHONG_HANH_CHINH_NHAN_SU'
-  | 'PHONG_CSKH_BAO_HANH';
+  | 'PHONG_CSKH_BAO_HANH'
+  /** Trung tâm Nghiên cứu phát triển sản phẩm (MIG, khối Phó TGĐ 3). */
+  | 'TT_NC_PTSP';
 
 export interface ERPUserAccount {
   id: string;
