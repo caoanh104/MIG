@@ -138,6 +138,11 @@ assert.equal(blockOfDeptName('P. Đầu tư'), 'PTGD_3');
 assert.equal(blockOfDeptName('P. Văn phòng'), 'PTGD_1');
 assert.equal(blockOfDeptName('P. QL Sản xuất'), 'PTGD_3');
 assert.equal(blockOfDeptName('Trung tâm Nghiên cứu PTSP'), 'PTGD_3');
-assert.ok(!MIG_BLOCKS.find((b) => b.id === 'TGD')?.scope.includes('Đầu tư'));
+// 18/12/2026: QLSX và Đầu tư vẫn thuộc khối Phó TGĐ 3; Tổng Giám đốc gom mọi tờ trình MIG nên cũng duyệt được.
+const khanh = { id: 'u-khanh', departmentCode: 'BAN_TONG_GIAM_DOC' as const, departmentName: 'Phó Tổng Giám đốc 3 (Kỹ thuật)' };
+assert.equal(approvalInLedBlock(khanh, { dept: 'P. QL Sản xuất' }, []), true);
+assert.equal(approvalInLedBlock(khanh, { dept: 'P. Đầu tư' }, []), true);
+assert.equal(approvalInLedBlock(tgd, { dept: 'P. QL Sản xuất' }, everyone), true);
+assert.equal(approvalInLedBlock(tgd, { dept: 'P. Đầu tư' }, everyone), true);
 
 console.log('orgStructure: OK');
