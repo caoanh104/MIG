@@ -129,6 +129,7 @@ const handover: ProductHandover = {
   ...newBase(HANDOVER_KIND, { title: 'Chuyển giao C8i', description: 'GPS', entity: 'MIG' }, { by: 'Kỹ sư', byUid: 'u-tech', at: NOW }, 'Lập'),
   recordKind: HANDOVER_KIND,
   productName: 'Định vị C8i',
+  productCode: 'MIG-4G-C8i',
   version: 'HW2 – FW 1.4',
   documents: 'Catalogue\nHDSD',
   handoverDate: '2026-12-17',
@@ -138,6 +139,9 @@ const handover: ProductHandover = {
 assert.equal(handoverStage(handover), 'NHAP');
 assert.equal(checkDeliverHandover(handover, cn1).ok, false, 'CN1 không tự giao thay Ban CN');
 assert.equal(checkDeliverHandover({ ...handover, documents: '' }, tech).ok, false);
+// Mã sản phẩm bắt buộc (hợp đồng phân phối chọn sản phẩm theo mã, kho xuất đúng hàng).
+assert.equal(checkDeliverHandover({ ...handover, productCode: '' }, tech).ok, false, 'thiếu mã sản phẩm');
+assert.equal(checkDeliverHandover({ ...handover, productCode: 'A/B' }, tech).ok, false, 'mã có dấu /');
 assert.equal(checkDeliverHandover(handover, tech).ok, true);
 const delivered = withStatus(handover, 'PENDING_APPROVAL', { by: 'Kỹ sư', byUid: 'u-tech', at: NOW });
 assert.equal(delivered.history.length, 2);

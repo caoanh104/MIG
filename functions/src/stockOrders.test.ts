@@ -91,7 +91,9 @@ async function main() {
   // Xuất theo đơn: bắt buộc hợp đồng; lô phải thuộc hợp đồng; mục đích khác không gắn hợp đồng.
   fail(await run('sx', { action: 'voucherPost', entity: 'MIG', type: 'XUAT', purpose: 'SX_DON', date: TODAY, warehouseCode: 'KHO', lines: [{ itemCode: 'R', qty: 1 }] }), 'invalid-argument');
   fail(await run('sx', { action: 'voucherPost', entity: 'MIG', type: 'XUAT', purpose: 'SX_DON', contractId: 'ct-1', lotId: 'lot-b', date: TODAY, warehouseCode: 'KHO', lines: [{ itemCode: 'R', qty: 1 }] }), 'invalid-argument');
-  fail(await run('sx', { action: 'voucherPost', entity: 'MIG', type: 'XUAT', purpose: 'BAN_HANG', contractId: 'ct-1', date: TODAY, warehouseCode: 'KHO', lines: [{ itemCode: 'R', qty: 1 }] }), 'invalid-argument');
+  fail(await run('sx', { action: 'voucherPost', entity: 'MIG', type: 'XUAT', purpose: 'SX_CHUNG', contractId: 'ct-1', date: TODAY, warehouseCode: 'KHO', lines: [{ itemCode: 'R', qty: 1 }] }), 'invalid-argument');
+  // Xuất bán gắn hợp đồng được (selfDevDelivery.ts) nhưng không gắn lô sản xuất.
+  fail(await run('sx', { action: 'voucherPost', entity: 'MIG', type: 'XUAT', purpose: 'BAN_HANG', contractId: 'ct-1', lotId: 'lot-a', date: TODAY, warehouseCode: 'KHO', lines: [{ itemCode: 'R', qty: 1 }] }), 'invalid-argument');
   const px = ok(await run('sx', { action: 'voucherPost', entity: 'MIG', type: 'XUAT', purpose: 'SX_DON', contractId: 'ct-1', lotId: 'lot-a', date: TODAY, warehouseCode: 'KHO', lines: [{ itemCode: 'R', qty: 35 }] }));
   const v = get(px.id);
   assert.equal(v.counterAccount, '621');

@@ -41,6 +41,7 @@ export interface RefRecord {
 
 type Form = {
   productName: string;
+  productCode: string;
   version: string;
   documents: string;
   handoverDate: string;
@@ -51,7 +52,7 @@ type Form = {
 };
 
 const today = () => new Date().toISOString().slice(0, 10);
-const EMPTY: Form = { productName: '', version: '', documents: '', handoverDate: today(), teamId: '', ideaId: '', gateReviewId: '', description: '' };
+const EMPTY: Form = { productName: '', productCode: '', version: '', documents: '', handoverDate: today(), teamId: '', ideaId: '', gateReviewId: '', description: '' };
 
 const toneOf = (stage: HandoverStage) =>
   stage === 'HOAN_TAT' ? 'emerald' : stage === 'TRA_LAI' ? 'rose' : stage === 'DA_NHAN' ? 'blue' : stage === 'DA_GIAO' ? 'amber' : 'slate';
@@ -78,6 +79,7 @@ const HandoverTab: React.FC<{ ctx: Branch1Ctx; refs: RefRecord[] }> = ({ ctx, re
     const gate = gates.find((g) => g.id === f.gateReviewId);
     return {
       productName: f.productName.trim(),
+      productCode: f.productCode.trim().slice(0, 64),
       version: f.version.trim(),
       documents: f.documents.trim().slice(0, 4000),
       handoverDate: f.handoverDate,
@@ -118,6 +120,7 @@ const HandoverTab: React.FC<{ ctx: Branch1Ctx; refs: RefRecord[] }> = ({ ctx, re
     setEditing(h.id);
     setForm({
       productName: h.productName,
+      productCode: h.productCode || '',
       version: h.version,
       documents: h.documents,
       handoverDate: h.handoverDate,
@@ -218,6 +221,9 @@ const HandoverTab: React.FC<{ ctx: Branch1Ctx; refs: RefRecord[] }> = ({ ctx, re
               ))}
             </datalist>
           </Field>
+          <Field label="Mã sản phẩm *" hint="Trùng mã thành phẩm trong kho và mã trên bảng giá. Hợp đồng phân phối chọn sản phẩm theo mã này.">
+            <input required value={form.productCode} onChange={set('productCode')} maxLength={64} className={INPUT} />
+          </Field>
           <Field label="Phiên bản *" hint="Phần cứng / firmware / dịch vụ, ví dụ HW v2 – FW 1.4.0">
             <input required value={form.version} onChange={set('version')} maxLength={120} className={INPUT} />
           </Field>
@@ -302,6 +308,7 @@ const HandoverTab: React.FC<{ ctx: Branch1Ctx; refs: RefRecord[] }> = ({ ctx, re
                 <div>
                   <span className="font-mono font-bold text-teal-700">{h.code}</span>
                   <span className="ml-2 font-bold text-slate-900">{h.productName}</span>
+                  {h.productCode ? <span className="ml-1 font-mono text-slate-500">[{h.productCode}]</span> : null}
                   <span className="ml-1 text-slate-500">· {h.version}</span>
                 </div>
                 <p className="text-[11px] text-slate-600">

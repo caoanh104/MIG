@@ -41,6 +41,8 @@ import { appendMilestone, canReviewMilestone, rdContractModelIssue, reviewMilest
 import { saveResearchMilestones } from '../../lib/researchMilestoneSave';
 import { CONTRACT_REAPPROVAL_DONE, CONTRACT_REAPPROVAL_NOTE, withApprovalReset } from '../../utils/contractApprovalLock';
 import { PartnerReceiveForm } from './PartnerReceiveForm';
+import { SelfDevCallOffSection } from './SelfDevCallOffSection';
+import { callOffWriteFields } from '../../utils/selfDevCallOff';
 import {
   canReceivePartnerGoods,
   contractOwnerOf,
@@ -329,7 +331,24 @@ function ContractModelDialog({
           </section>
         )}
 
-        {savedProfile?.callOffs && (
+        {savedProfile?.distribution && (
+          <SelfDevCallOffSection
+            contract={contract}
+            items={callOffs}
+            canEdit={canEdit}
+            busy={busy}
+            onAdd={async (item, below) => {
+              const merged = [...callOffs, item];
+              const { fields, reapproval } = callOffWriteFields(contract, merged, below);
+              const ok = await write(fields, `Đã thêm đợt đặt hàng ${item.poCode}.${reapproval ? ` Giá thấp hơn giá duyệt. ${CONTRACT_REAPPROVAL_DONE}` : ''}`);
+              if (ok) setCallOffs(merged);
+              return ok;
+            }}
+            onToast={onToast}
+          />
+        )}
+
+        {savedProfile?.callOffs && !savedProfile.distribution && (
           <CallOffSection
             contract={contract}
             items={callOffs}

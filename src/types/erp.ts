@@ -1162,6 +1162,15 @@ export interface ContractCallOff {
   deliveryDate: string;
   createdAt: string;
   createdByUid: string;
+  /** Hợp đồng sản phẩm tự phát triển: mã sản phẩm đã duyệt phân phối (trùng mã thành phẩm trong kho). */
+  productCode?: string;
+  /** Phiếu chuyển giao sản phẩm sang Chi nhánh 1 đã chốt (erp_ecn). */
+  handoverId?: string;
+  /** Giá sàn lúc thêm đợt và nơi lấy giá (kế hoạch kinh doanh đã duyệt hoặc bảng giá KD04). */
+  floorPriceVnd?: number;
+  floorSource?: string;
+  /** Bắt buộc khi đơn giá thấp hơn giá sàn. */
+  priceReason?: string;
 }
 
 /** Hợp đồng hợp tác làm sản phẩm: bên nào làm phần nào và tiền chia ra sao. */
