@@ -3718,11 +3718,34 @@ match /erp_employee_change_logs/{docId} {
         );
       }
 
+      // Chuỗi sản phẩm tự phát triển (utils/productDevChain.ts). Hồ sơ mã pd*-<ý tưởng> chỉ tạo được khi bước
+      // trước đã xong, cùng pháp nhân: dự án từ ý tưởng đã Go; mốc thiết kế khi đã có dự án; mốc sau khi mốc
+      // trước đã Go; họp sẵn sàng sau mốc hàng loạt; phiếu chuyển giao sau họp sẵn sàng Go.
+      function devPrevOk(id, kind) {
+        let d = get(/databases/$(database)/documents/erp_ecn/$(id)).data;
+        return d.get('recordKind', '') == kind && d.entity == incoming().entity &&
+          (kind == 'PRODUCT_DEV_PROJECT' || d.status == 'APPROVED');
+      }
+
+      function devChainOk(docId) {
+        let i = incoming().get('ideaId', '');
+        let k = incoming().get('recordKind', '');
+        let m = incoming().get('milestone', '');
+        let g = 'pdg-' + i + '-';
+        let prev = docId == 'pdp-' + i && k == 'PRODUCT_DEV_PROJECT' ? [i, 'PRODUCT_IDEA']
+          : docId == g + m && k == 'GATE_REVIEW'
+            ? [{'THIET_KE': 'pdp-' + i, 'MAU': g + 'THIET_KE', 'TRIAL': g + 'MAU', 'HANG_LOAT': g + 'TRIAL'}.get(m, 'x'),
+              m == 'THIET_KE' ? 'PRODUCT_DEV_PROJECT' : 'GATE_REVIEW']
+          : docId == 'pdr-' + i && k == 'LAUNCH_READINESS' ? [g + 'HANG_LOAT', 'GATE_REVIEW']
+          : docId == 'pdh-' + i && k == 'CN1_HANDOVER' ? ['pdr-' + i, 'LAUNCH_READINESS'] : [];
+        return !docId.matches('^pd[pgrh]-.*') || (prev.size() == 2 && devPrevOk(prev[0], prev[1]));
+      }
+
       allow get: if mayRead() && (resource == null || staffCanReadDoc(resource.data));
       allow list: if isCrossEntityReader() || (mayRead() && resource.data.entity == staffEntityValue());
       allow create: if qualityCreateOk(docId) && incoming().status == 'DRAFT' &&
         isValidBoundedString('code', 64) && isValidBoundedString('title', 300) && isValidBoundedString('description', 4000) &&
-        techCostWriteOk(docId);
+        techCostWriteOk(docId) && devChainOk(docId);
       allow update: if isInternalStaff() && hasValidId(docId) && idUnchanged() && historyOk() &&
         staffCanReadDoc(existing()) && entityUnchanged() &&
         isValidBoundedString('title', 300) && isValidBoundedString('description', 4000) &&
