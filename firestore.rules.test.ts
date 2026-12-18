@@ -5036,7 +5036,9 @@ async function main() {
       testEnv.authenticatedContext(uid, { email: `${uid}@mig.com.vn`, email_verified: true }).firestore();
     const ttStaff = as('tt-staff');
     const ttHead = as('tt-head');
-    const ttBoard = as('tt-board');
+    // Ban TGĐ có claim departmentCode như tài khoản cấp bằng provision-login (không có claim thì duyệt erp_ecn
+    // chạm trần 1000 biểu thức, có từ trước, xem branch1.rules.test.ts).
+    const ttBoard = testEnv.authenticatedContext('tt-board', { email: 'tt-board@mig.com.vn', email_verified: true, departmentCode: 'BAN_TONG_GIAM_DOC' }).firestore();
 
     // Quyền phân hệ đọc từ erp_departments/dept-perm-ttptsp; chưa có bản ghi thì đóng.
     await expectDeny('TT PTSP chưa có cấu hình quyền phòng: không đọc phân hệ KD08', getDoc(doc(ttStaff, 'erp_payments', 'pay-tt')));
