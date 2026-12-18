@@ -54,13 +54,24 @@ assert.equal(blockOfAccount(oldSales)?.id, 'PTGD_2');
 // Chi nhánh 1 và Trung tâm R&D dùng chung nhóm quyền nhưng vẫn nhận ra theo tên đã lưu.
 const branch = { entity: 'MIG', departmentCode: 'PHONG_KINH_DOANH', departmentName: 'Chi nhánh 1' } as const;
 assert.equal(orgUnitOfAccount(branch)?.id, 'mig-chi-nhanh-1');
+// Trung tâm nghiên cứu PTSP có nhóm quyền riêng TT_NC_PTSP (12/2026).
+const tt = { entity: 'MIG', departmentCode: 'TT_NC_PTSP', departmentName: 'Trung tâm nghiên cứu phát triển sản phẩm' } as const;
+assert.equal(orgUnitOfAccount(tt)?.id, 'mig-trung-tam-rd');
+assert.equal(orgUnitOfAccount({ ...tt, departmentName: '' })?.id, 'mig-trung-tam-rd');
+assert.equal(blockOfAccount(tt)?.id, 'PTGD_3');
+assert.ok(assignable.includes('mig-trung-tam-rd'));
+assert.ok(!assignable.includes('mig-trung-tam-rd-cu'));
+// Tài khoản TT gán trước đó (nhóm quyền Ban Công nghệ) vẫn hiện tên Trung tâm, ở đơn vị cũ cần chuyển.
 const rd = { entity: 'MIG', departmentCode: 'KHOI_RD_CONG_NGHE', departmentName: 'Trung tâm R&D sản phẩm' } as const;
-assert.equal(orgUnitOfAccount(rd)?.id, 'mig-trung-tam-rd');
+assert.equal(orgUnitOfAccount(rd)?.id, 'mig-trung-tam-rd-cu');
 assert.equal(blockOfAccount(rd)?.id, 'PTGD_3');
-// Tên chính thức mới và tên cũ trong danh sách nhân sự đều khớp cùng đơn vị.
 for (const departmentName of ['Trung tâm nghiên cứu phát triển sản phẩm', 'Phòng PTSP']) {
-  assert.equal(orgUnitOfAccount({ ...rd, departmentName })?.id, 'mig-trung-tam-rd');
+  assert.equal(orgUnitOfAccount({ ...rd, departmentName })?.id, 'mig-trung-tam-rd-cu');
 }
+// Ban Công nghệ không còn kèm tên Trung tâm; nhóm quyền chỉ có đơn vị cũ vẫn hiện tên cũ.
+assert.equal(permissionGroupLabel('KHOI_RD_CONG_NGHE'), 'Ban Công nghệ');
+assert.equal(permissionGroupLabel('TT_NC_PTSP'), 'Trung tâm nghiên cứu phát triển sản phẩm');
+assert.equal(permissionGroupLabel('PHONG_CSKH_BAO_HANH'), 'Bảo hành & CSKH (cơ cấu cũ)');
 // Gạch nối thường hay gạch dài đều khớp.
 assert.equal(
   orgUnitOfAccount({ entity: 'MIG', departmentCode: 'PHONG_HANH_CHINH_NHAN_SU', departmentName: 'Văn phòng - Nhân sự' })?.id,

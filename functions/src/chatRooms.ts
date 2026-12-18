@@ -31,6 +31,7 @@ export const DEPARTMENT_ROOM_NAMES: Readonly<Record<string, string>> = {
   PHONG_QA_QC: 'Phòng Chất lượng (QA/QC)',
   PHONG_HANH_CHINH_NHAN_SU: 'Phòng Hành chính – Nhân sự',
   PHONG_CSKH_BAO_HANH: 'Phòng Bảo hành & CSKH',
+  TT_NC_PTSP: 'Trung tâm Nghiên cứu PTSP',
 };
 
 const DEPT_CODE = /^[A-Z][A-Z0-9_]{1,63}$/;

@@ -59,7 +59,8 @@ export function canEnterTechCost(user: Actor, entity: string | undefined): boole
   if (!isAccountActive(user) || !user) return false;
   if (isExecutiveUser(user)) return true;
   const actor = user as { departmentCode?: string; entity?: string };
-  return isDeptMember(user, 'KHOI_RD_CONG_NGHE') && (actor.entity === 'ALL' || actor.entity === legalOf(entity));
+  // Trung tâm nghiên cứu PTSP có nhóm quyền riêng từ 12/2026 (rules techProfileOk nhận cả hai).
+  return (isDeptMember(user, 'KHOI_RD_CONG_NGHE') || isDeptMember(user, 'TT_NC_PTSP')) && (actor.entity === 'ALL' || actor.entity === legalOf(entity));
 }
 
 /** Quản lý sản xuất của đúng pháp nhân, hoặc Ban Tổng Giám đốc. */

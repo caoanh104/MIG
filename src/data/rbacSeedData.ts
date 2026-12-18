@@ -7,6 +7,7 @@ import {
   ERPCmsPost
 } from '../types/erp';
 import { SUBSYSTEMS } from './migData';
+import { TTPTSP_DEPT_PERMISSION } from '../utils/ttptsp';
 
 export const ALL_SUBSYSTEM_CODES: string[] = SUBSYSTEMS.map((s) => s.code);
 
@@ -25,7 +26,7 @@ export const DEPARTMENT_DIRECTORY: Record<
     badgeColor: 'bg-indigo-100 text-indigo-800 border-indigo-200'
   },
   KHOI_RD_CONG_NGHE: {
-    name: 'Ban Công nghệ • Trung tâm nghiên cứu phát triển sản phẩm',
+    name: 'Ban Công nghệ',
     lead: 'KS. Trần Đức Minh (Trưởng khối R&D)',
     badgeColor: 'bg-violet-100 text-violet-800 border-violet-200'
   },
@@ -58,6 +59,12 @@ export const DEPARTMENT_DIRECTORY: Record<
     name: 'Bảo hành & CSKH (cơ cấu cũ)',
     lead: 'KS. Lê Đức Thắng (Trưởng bộ phận Triển khai)',
     badgeColor: 'bg-purple-100 text-purple-800 border-purple-200'
+  },
+  TT_NC_PTSP: {
+    name: 'Trung tâm nghiên cứu phát triển sản phẩm',
+    // Không ghi tên người: Trưởng Trung tâm là tài khoản có vai trò Trưởng phòng trong nhóm quyền này.
+    lead: 'Trưởng Trung tâm (gán ở phân hệ 20)',
+    badgeColor: 'bg-cyan-100 text-cyan-800 border-cyan-200'
   }
 };
 
@@ -436,7 +443,8 @@ export const INITIAL_DEPT_PERMISSIONS: ERPDepartmentPermission[] = [
     canSignSeal: false,
     canExportPrint: true,
     updatedAt: '2026-10-29T08:00:00.000Z'
-  }
+  },
+  TTPTSP_DEPT_PERMISSION
 ];
 
 export const INITIAL_LOGIN_LOGS: ERPLoginLog[] = [

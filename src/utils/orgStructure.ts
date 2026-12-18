@@ -5,7 +5,8 @@
  * (ERPDepartmentCode). Nhóm quyền là thứ firestore.rules kiểm tra, nên đợt 1 không
  * thêm mã mới: tên đơn vị được lưu vào `departmentName` của tài khoản, còn
  * `departmentCode` vẫn là nhóm quyền. Đơn vị chưa có nhóm quyền phù hợp
- * (Đầu tư) chưa gán được tài khoản.
+ * (Đầu tư) chưa gán được tài khoản. Trung tâm nghiên cứu PTSP có nhóm quyền riêng
+ * TT_NC_PTSP từ 12/2026 (utils/ttptsp.ts).
  *
  * Nội dung khối, chức năng các đơn vị theo bảng "Chức năng - Nhiệm vụ phòng ban MVN - MIG"
  * bản V10.03 (11/2026). Các tổ của Phòng Kinh doanh và Chi nhánh 1 ở utils/orgTeams.ts.
@@ -38,6 +39,8 @@ export interface OrgUnit {
   aliases?: string[];
   /** Đơn vị của cơ cấu cũ, chỉ giữ để hiển thị tài khoản chưa chuyển phòng. */
   legacy?: boolean;
+  /** Đơn vị cũ đã được thay bằng đơn vị này (id): suy phòng nhận theo đơn vị mới. */
+  replacedBy?: string;
   note?: string;
 }
 
@@ -195,10 +198,24 @@ const MIG_UNITS: OrgUnit[] = [
     entity: 'MIG',
     name: 'Trung tâm nghiên cứu phát triển sản phẩm',
     aliases: ['Trung tâm R&D sản phẩm', 'Phòng PTSP', 'Trung tâm Nghiên cứu PTSP'],
+    permissionDept: 'TT_NC_PTSP',
+    block: 'PTGD_3',
+    duties: 'Định hướng nghiên cứu, phát triển sản phẩm, dịch vụ mới và cải tiến sản phẩm hiện có; chủ trì ý tưởng sản phẩm và đợt đánh giá đề xuất sản phẩm hằng quý; kế hoạch đề tài; thiết kế, chế tạo và thử nghiệm mẫu; quản lý thay đổi thiết kế; bàn giao Ban Công nghệ chuẩn hóa hồ sơ sản xuất; bảo mật và sở hữu trí tuệ kết quả nghiên cứu.',
+    note: 'Nhóm quyền riêng TT_NC_PTSP (12/2026). Chức năng, nhiệm vụ: utils/ttptsp.ts.'
+  },
+  {
+    // Tài khoản TT PTSP gán trước 12/2026 (nhóm quyền Ban Công nghệ). Giữ để vẫn hiện đúng tên đơn vị
+    // cho tới khi quản trị chuyển sang nhóm quyền riêng ở phân hệ 20.
+    id: 'mig-trung-tam-rd-cu',
+    entity: 'MIG',
+    name: 'Trung tâm nghiên cứu phát triển sản phẩm (nhóm quyền cũ)',
+    aliases: ['Trung tâm nghiên cứu phát triển sản phẩm', 'Trung tâm R&D sản phẩm', 'Phòng PTSP', 'Trung tâm Nghiên cứu PTSP'],
     permissionDept: 'KHOI_RD_CONG_NGHE',
     block: 'PTGD_3',
-    duties: 'Định hướng nghiên cứu, phát triển sản phẩm, dịch vụ mới và cải tiến sản phẩm hiện có; kế hoạch đề tài; thiết kế, chế tạo và thử nghiệm mẫu; quản lý thay đổi thiết kế; bàn giao Ban Công nghệ chuẩn hóa hồ sơ sản xuất; bảo mật và sở hữu trí tuệ kết quả nghiên cứu.',
-    note: 'Đợt 1 dùng chung nhóm quyền với Ban Công nghệ.'
+    legacy: true,
+    replacedBy: 'mig-trung-tam-rd',
+    duties: 'Tài khoản Trung tâm gán khi còn dùng chung nhóm quyền Ban Công nghệ.',
+    note: 'Chuyển tài khoản sang đơn vị "Trung tâm nghiên cứu phát triển sản phẩm" ở phân hệ 20.'
   },
   {
     id: 'mig-dau-tu',
@@ -355,14 +372,15 @@ export const orgUnitLabel = (account: {
 
 /** Tên nhóm quyền theo cơ cấu MIG mới, liệt kê mọi đơn vị dùng chung nhóm quyền. */
 export const permissionGroupLabel = (dept: ERPDepartmentCode, entity: string = 'MIG'): string => {
-  const names = orgUnitsFor(entity)
-    .filter((u) => u.permissionDept === dept)
-    .map((u) => u.name);
+  const group = orgUnitsFor(entity).filter((u) => u.permissionDept === dept);
+  // Đơn vị cũ chỉ dùng khi nhóm quyền không còn đơn vị hiện hành nào (như Bảo hành & CSKH).
+  const current = group.filter((u) => !u.legacy);
+  const names = (current.length > 0 ? current : group).map((u) => u.name);
   return names.length > 0 ? names.join(' • ') : dept;
 };
 
 export const unitsOfBlock = (block: OrgBlockId): OrgUnit[] =>
-  MIG_UNITS.filter((u) => u.block === block);
+  MIG_UNITS.filter((u) => u.block === block && !u.legacy);
 
 export const blockOfAccount = (account: {
   entity?: string;

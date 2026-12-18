@@ -22,6 +22,7 @@
 import type { EcnStatus, StatusEvent } from './qualityLifecycle';
 import { canApproveEcn, isAccountActive, isExecutiveUser } from './dutyRoles';
 import { isDeptMember } from './extraDepartments';
+import { TTPTSP_DEPT } from './ttptsp';
 import { orgUnitOfAccount } from './orgStructure';
 import type { ERPDepartmentCode } from '../types/erp';
 import { productCodeIssue } from '../../functions/src/selfDevProduct';
@@ -74,7 +75,8 @@ export function isBranch1Member(user: Branch1User | null | undefined): boolean {
 /** Ban Công nghệ / Trung tâm nghiên cứu PTSP (phòng chính hoặc kiêm nhiệm còn hạn). */
 export function isTechMember(user: Branch1User | null | undefined): boolean {
   if (!isStaff(user)) return false;
-  return isDeptMember(user as { departmentCode?: unknown; extraDeptUntil?: unknown }, TECH_DEPT);
+  const u = user as { departmentCode?: unknown; extraDeptUntil?: unknown };
+  return isDeptMember(u, TECH_DEPT) || isDeptMember(u, TTPTSP_DEPT);
 }
 
 export function isBoard(user: Branch1User | null | undefined): boolean {

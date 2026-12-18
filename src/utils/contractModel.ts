@@ -145,7 +145,7 @@ export function canEditContractSetup(user: Actor | null | undefined, entity: str
 export function canFreezeDesign(user: Actor | null | undefined, entity: string): boolean {
   if (isExecutiveUser(user)) return true;
   if (!user || (user.entity !== 'ALL' && user.entity !== entity)) return false;
-  return isDeptHeadOf(user, 'KHOI_RD_CONG_NGHE');
+  return isDeptHeadOf(user, 'KHOI_RD_CONG_NGHE') || isDeptHeadOf(user, 'TT_NC_PTSP');
 }
 
 export interface ContractSetupInput {

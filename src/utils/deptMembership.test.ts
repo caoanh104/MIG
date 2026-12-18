@@ -33,6 +33,13 @@ assert.equal(infer('Ban Công nghệ – Kiểm tra chất lượng'), 'PHONG_QA
 assert.equal(infer('Ban Giám đốc', 'MVN'), 'BAN_TONG_GIAM_DOC');
 assert.equal(infer('Ban Tổng Giám đốc'), 'BAN_TONG_GIAM_DOC');
 assert.equal(infer('Văn phòng'), 'PHONG_HANH_CHINH_NHAN_SU');
+// Trung tâm nghiên cứu PTSP có nhóm quyền riêng (12/2026): tên chính thức, tên gọi khác và từ khóa ở máy chủ đều ra TT_NC_PTSP.
+assert.equal(infer('Trung tâm nghiên cứu phát triển sản phẩm'), 'TT_NC_PTSP');
+assert.equal(infer('Phòng PTSP'), 'TT_NC_PTSP');
+assert.equal(infer('Trung tâm Nghiên cứu PTSP'), 'TT_NC_PTSP');
+assert.deepEqual(inferHostDeptCodesServer('Trung tâm nghiên cứu phát triển sản phẩm'), ['TT_NC_PTSP']);
+assert.deepEqual(inferHostDeptCodesServer('Trung tâm Nghiên cứu PTSP'), ['TT_NC_PTSP']);
+assert.deepEqual(inferHostDeptCodesServer('Nghiên cứu phát triển'), ['KHOI_RD_CONG_NGHE']);
 // MVN "P. KH-SX-KD" dùng nhóm quyền Kinh doanh theo cơ cấu tổ chức (utils/orgStructure.ts)
 assert.equal(infer('KH-SX-KD', 'MVN'), 'PHONG_KINH_DOANH');
 // Không chắc thì để trống: chưa có nhóm quyền, hai phòng khác nhau, chuỗi rỗng, chữ lạ
@@ -45,7 +52,7 @@ assert.equal(infer('Tổ dự án đặc biệt'), '');
 assert.equal(effectiveHostDepartmentCode({ hostUnit: 'Kinh doanh', hostEntity: 'MIG', hostDepartmentCode: 'PHONG_QA_QC' }), 'PHONG_QA_QC');
 assert.equal(effectiveHostDepartmentCode({ hostUnit: 'Kinh doanh', hostEntity: 'MIG', hostDepartmentCode: '' }), '');
 assert.equal(effectiveHostDepartmentCode({ hostUnit: 'Kinh doanh', hostEntity: 'MIG' }), 'PHONG_KINH_DOANH');
-assert.equal(DEPARTMENT_CODES.length, 9);
+assert.equal(DEPARTMENT_CODES.length, 10);
 
 // ---- Dữ liệu thử
 const acc = (id: string, fullName: string, departmentCode: string, over: Partial<MemberAccount> = {}): MemberAccount => ({

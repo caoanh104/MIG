@@ -96,6 +96,14 @@ assert.equal(isTtPtspMember(tt), true);
 assert.equal(isTtPtspMember({ ...tt, departmentName: 'Trung tâm Nghiên cứu PTSP' }), true, 'tên gọi khác của đơn vị');
 assert.equal(isTtPtspMember({ ...kd, departmentCode: 'TT_NC_PTSP' }), true, 'mã đơn vị mới của phần A');
 assert.equal(isTtPtspMember(banCn), false);
+// Phòng mới TT_NC_PTSP (Trưởng TT là vai trò trưởng phòng), kiêm nhiệm TT còn hạn / hết hạn.
+const ttNew = { role: 'DEPT_HEAD', departmentCode: 'TT_NC_PTSP', departmentName: 'Trung tâm nghiên cứu phát triển sản phẩm', entity: 'MIG', status: 'ACTIVE' };
+assert.equal(isTtPtspMember(ttNew), true);
+assert.equal(canRunDevProject(ttNew), true);
+assert.equal(canViewDevChain(ttNew), true);
+assert.equal(isTtPtspMember({ ...qlsx, extraDeptUntil: { TT_NC_PTSP: Date.now() + 3_600_000 } } as never), true, 'kiêm nhiệm TT còn hạn');
+assert.equal(isTtPtspMember({ ...qlsx, extraDeptUntil: { TT_NC_PTSP: Date.now() - 1000 } } as never), false, 'kiêm nhiệm TT hết hạn');
+assert.equal(isTtPtspMember({ ...ttNew, status: 'LOCKED' }), false);
 assert.equal(canRunDevProject(tt), true);
 assert.equal(canRunDevProject(banCn), true);
 assert.equal(canRunDevProject(kd), false);

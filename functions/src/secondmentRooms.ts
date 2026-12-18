@@ -19,6 +19,7 @@ export const SECONDMENT_DEPT_CODES = [
   'PHONG_QA_QC',
   'PHONG_HANH_CHINH_NHAN_SU',
   'PHONG_CSKH_BAO_HANH',
+  'TT_NC_PTSP',
 ] as const;
 
 export type SecondmentDeptCode = (typeof SECONDMENT_DEPT_CODES)[number];
@@ -75,6 +76,8 @@ export const KEYWORD_PHASES: ReadonlyArray<ReadonlyArray<readonly [SecondmentDep
     ['PHONG_QA_QC', ['kiem tra chat luong', 'chat luong', 'qa qc', 'qa', 'qc']],
     ['PHONG_KINH_DOANH', ['kh sx kd']],
     ['PHONG_CSKH_BAO_HANH', ['cskh', 'cham soc khach hang', 'bao hanh']],
+    // Trung tâm Nghiên cứu PTSP có nhóm quyền riêng từ 12/2026; xét trước từ khóa chung "nghien cuu phat trien".
+    ['TT_NC_PTSP', ['trung tam nghien cuu', 'phat trien san pham', 'ptsp', 'trung tam r d']],
   ],
   [
     ['BAN_TONG_GIAM_DOC', ['ban tong giam doc', 'ban giam doc', 'tong giam doc', 'ban tgd', 'bgd', 'btgd']],

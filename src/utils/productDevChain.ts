@@ -21,7 +21,6 @@ import type { EcnStatus, StatusEvent } from './qualityLifecycle';
 import { canApproveEcn } from './dutyRoles';
 import { GATE_REVIEW_KIND, canDecideGate, gateMilestoneLabel, gateTitle, type GateMilestone, type GateProposal, type GateReview } from './gateReviews';
 import { PRODUCT_IDEA_KIND, ideaStageOf, type ProductIdea } from './productIdeas';
-import { orgUnitOfAccount } from './orgStructure';
 import {
   BRANCH1_UNIT_ID,
   HANDOVER_KIND,
@@ -35,7 +34,7 @@ import {
   type ProductHandover
 } from './branch1';
 import { productCodeIssue } from '../../functions/src/selfDevProduct';
-import type { ERPDepartmentCode } from '../types/erp';
+import { isTtptspMember } from './ttptsp';
 
 export const DEV_PROJECT_KIND = 'PRODUCT_DEV_PROJECT';
 export const READINESS_KIND = 'LAUNCH_READINESS';
@@ -66,12 +65,12 @@ export const handoverIdOf = (ideaId: string) => `pdh-${ideaId}`;
 
 type ChainUser = Branch1User & { fullName?: string };
 
-/** Người thuộc Trung tâm Nghiên cứu PTSP (theo đơn vị, hoặc mã đơn vị mới khi phần A thêm vào). */
+/**
+ * Người thuộc Trung tâm Nghiên cứu PTSP: nhóm quyền TT_NC_PTSP (phòng chính hoặc kiêm nhiệm còn hạn), hoặc tài khoản
+ * TT gán trước 12/2026 còn ở nhóm quyền Ban Công nghệ. Dùng chung định nghĩa của utils/ttptsp.ts.
+ */
 export function isTtPtspMember(user: ChainUser | null | undefined): boolean {
-  if (!user || (!isTechMember(user) && user.departmentCode !== TT_PTSP_CODE)) return false;
-  if (user.departmentCode === TT_PTSP_CODE) return true;
-  const unit = orgUnitOfAccount({ entity: user.entity, departmentCode: user.departmentCode as ERPDepartmentCode, departmentName: user.departmentName });
-  return unit?.id === TT_PTSP_UNIT_ID;
+  return isTtptspMember(user);
 }
 
 /** Lập, cập nhật dự án và biên bản: TT PTSP, Ban Công nghệ (cùng nhóm quyền) và Ban TGĐ. */

@@ -5017,6 +5017,75 @@ async function main() {
     await expectDeny('máy chủ gỡ phòng kiêm nhiệm thì mất quyền', setDoc(doc(tung, 'erp_inventory', 'inv-sec-5'), inv('inv-sec-5')));
   }
 
+  // ---- Trung tâm Nghiên cứu PTSP: nhóm quyền riêng TT_NC_PTSP (12/2026)
+  {
+    const FAR = Date.UTC(9999, 11, 31);
+    const ttUser = (id: string, extra: Record<string, unknown>) => ({
+      id, fullName: id, email: `${id}@mig.com.vn`, role: 'STAFF', roleCode: 'STAFF', accountKind: 'STAFF',
+      departmentCode: 'TT_NC_PTSP', departmentName: 'Trung tâm nghiên cứu phát triển sản phẩm', entity: 'MIG', status: 'ACTIVE', ...extra,
+    });
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      const db = ctx.firestore();
+      await setDoc(doc(db, 'erp_users', 'tt-staff'), ttUser('tt-staff', {}));
+      await setDoc(doc(db, 'erp_users', 'tt-head'), ttUser('tt-head', { role: 'DEPT_HEAD', roleCode: 'DEPT_HEAD' }));
+      await setDoc(doc(db, 'erp_users', 'tt-kn'), ttUser('tt-kn', { departmentCode: 'PHONG_CSKH_BAO_HANH', extraDeptUntil: { TT_NC_PTSP: FAR } }));
+      await setDoc(doc(db, 'erp_users', 'tt-board'), ttUser('tt-board', { departmentCode: 'BAN_TONG_GIAM_DOC', role: 'DEPT_HEAD', roleCode: 'DEPT_HEAD' }));
+      await setDoc(doc(db, 'erp_payments', 'pay-tt'), { id: 'pay-tt', receiptCode: 'pay-tt', entity: 'MIG', amount: 1 });
+    });
+    const as = (uid: string) =>
+      testEnv.authenticatedContext(uid, { email: `${uid}@mig.com.vn`, email_verified: true }).firestore();
+    const ttStaff = as('tt-staff');
+    const ttHead = as('tt-head');
+    // Ban TGĐ có claim departmentCode như tài khoản cấp bằng provision-login (không có claim thì duyệt erp_ecn
+    // chạm trần 1000 biểu thức, có từ trước, xem branch1.rules.test.ts).
+    const ttBoard = testEnv.authenticatedContext('tt-board', { email: 'tt-board@mig.com.vn', email_verified: true, departmentCode: 'BAN_TONG_GIAM_DOC' }).firestore();
+
+    // Quyền phân hệ đọc từ erp_departments/dept-perm-ttptsp; chưa có bản ghi thì đóng.
+    await expectDeny('TT PTSP chưa có cấu hình quyền phòng: không đọc phân hệ KD08', getDoc(doc(ttStaff, 'erp_payments', 'pay-tt')));
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'erp_departments', 'dept-perm-ttptsp'), {
+        id: 'dept-perm-ttptsp', code: 'TT_NC_PTSP', name: 'Trung tâm nghiên cứu phát triển sản phẩm', allowedSubsystems: ['KD08'],
+      });
+    });
+    await expectAllow('TT PTSP đọc phân hệ có trong cấu hình phòng', getDoc(doc(ttStaff, 'erp_payments', 'pay-tt')));
+
+    // Đánh giá khả thi kỹ thuật (ptech-*): Trung tâm vẫn ghi được như khi còn chung nhóm quyền Ban Công nghệ.
+    const tech = (uid: string, id: string, entity = 'MIG') => ({
+      recordKind: 'PRODUCTION_COST', costSource: 'CONG_NGHE', feasible: true, costVnd: 5000, leadId: id, entity,
+      status: 'DRAFT', code: 'KT-TT', title: 'Danh gia kha thi', description: 'Mo ta', id: `ptech-${id}`,
+      history: [{ at: '2026-12-18', by: 'x', byUid: uid, from: '', to: 'DRAFT', comment: 'x' }], requestedByUid: uid,
+    });
+    await expectAllow('TT PTSP ghi phiếu đánh giá khả thi', setDoc(doc(ttStaff, 'erp_ecn', 'ptech-lead-tt'), tech('tt-staff', 'lead-tt')));
+    await expectAllow('kiêm nhiệm TT PTSP ghi phiếu đánh giá khả thi', setDoc(doc(as('tt-kn'), 'erp_ecn', 'ptech-lead-ttkn'), tech('tt-kn', 'lead-ttkn')));
+    await expectDeny('TT PTSP không ghi phiếu khác pháp nhân', setDoc(doc(ttStaff, 'erp_ecn', 'ptech-lead-ttmvn'), tech('tt-staff', 'lead-ttmvn', 'MVN')));
+
+    // Đợt đánh giá quý (erp_ecn, PRODUCT_REVIEW_ROUND): TT lập và trình; chỉ Ban TGĐ chốt.
+    const hist = (uid: string, from: string, to: string) => ({ at: '2027-01-05', by: uid, byUid: uid, from, to, comment: '' });
+    const round = {
+      id: 'prr-MIG-2027-Q1', code: 'DGSP-2027-Q1', recordKind: 'PRODUCT_REVIEW_ROUND', title: 'Đợt đánh giá đề xuất sản phẩm Q1/2027',
+      description: '', productCode: '', status: 'DRAFT', entity: 'MIG', quarter: '2027-Q1', criteria: [], items: [],
+      requestedBy: 'tt-head', requestedByUid: 'tt-head', history: [hist('tt-head', '', 'DRAFT')],
+    };
+    await expectAllow('TT PTSP lập đợt đánh giá quý', setDoc(doc(ttHead, 'erp_ecn', round.id), round));
+    const submitted = { ...round, status: 'PENDING_APPROVAL', history: [...round.history, hist('tt-head', 'DRAFT', 'PENDING_APPROVAL')] };
+    await expectAllow('Trưởng TT trình đợt', setDoc(doc(ttHead, 'erp_ecn', round.id), submitted));
+    const closed = (uid: string) => ({ ...submitted, status: 'APPROVED', history: [...submitted.history, hist(uid, 'PENDING_APPROVAL', 'APPROVED')] });
+    await expectDeny('Trưởng TT không tự chốt đợt', setDoc(doc(ttHead, 'erp_ecn', round.id), closed('tt-head')));
+    await expectAllow('Ban TGĐ chốt đợt', setDoc(doc(ttBoard, 'erp_ecn', round.id), closed('tt-board')));
+
+    // Ý tưởng sản phẩm: Trưởng TT không quyết định chủ trương (không phải Trưởng Ban Công nghệ).
+    const idea = {
+      id: 'idea-tt-1', code: 'YT-TT-1', recordKind: 'PRODUCT_IDEA', title: 'Y tuong', description: 'Mo ta', productCode: '',
+      status: 'DRAFT', entity: 'MIG', requestedByUid: 'tt-staff', history: [hist('tt-staff', '', 'DRAFT')],
+    };
+    await expectAllow('TT PTSP ghi nhận ý tưởng', setDoc(doc(ttStaff, 'erp_ecn', idea.id), idea));
+    const pendingIdea = { ...idea, status: 'PENDING_APPROVAL', reviewRoundId: round.id, history: [...idea.history, hist('tt-staff', 'DRAFT', 'PENDING_APPROVAL')] };
+    await expectAllow('TT PTSP trình ý tưởng trong đợt', setDoc(doc(ttStaff, 'erp_ecn', idea.id), pendingIdea));
+    const goIdea = (uid: string) => ({ ...pendingIdea, status: 'APPROVED', history: [...pendingIdea.history, hist(uid, 'PENDING_APPROVAL', 'APPROVED')] });
+    await expectDeny('Trưởng TT không duyệt Go', setDoc(doc(ttHead, 'erp_ecn', idea.id), goIdea('tt-head')));
+    await expectAllow('Ban TGĐ duyệt Go', setDoc(doc(ttBoard, 'erp_ecn', idea.id), goIdea('tt-board')));
+  }
+
   await testEnv.cleanup();
   console.log('firestore.rules.test.ts: all assertions passed');
 }
