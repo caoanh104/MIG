@@ -24,6 +24,7 @@ import { canApproveEcn, isAccountActive, isExecutiveUser } from './dutyRoles';
 import { isDeptMember } from './extraDepartments';
 import { orgUnitOfAccount } from './orgStructure';
 import type { ERPDepartmentCode } from '../types/erp';
+import { productCodeIssue } from '../../functions/src/selfDevProduct';
 
 /** Mã phân hệ trên menu (nhóm Kinh doanh) và trong hộp phê duyệt. */
 export const BRANCH1_MODULE = 'CN1';
@@ -446,6 +447,9 @@ export function handoverStage(record: Pick<ProductHandover, 'status' | 'received
 export function handoverIssue(input: Partial<ProductHandover>): string | null {
   if (!text(input.productName)) return 'Cần nhập tên sản phẩm chuyển giao.';
   if (!text(input.version)) return 'Cần ghi phiên bản (phần cứng / firmware / dịch vụ).';
+  // Mã sản phẩm để hợp đồng "Sản phẩm tự phát triển, phân phối" chọn được và kho xuất đúng hàng (selfDevProduct.ts).
+  const codeIssue = productCodeIssue(input.productCode);
+  if (codeIssue) return codeIssue;
   if (!text(input.documents)) return 'Cần liệt kê tài liệu bàn giao (bán hàng, kỹ thuật, hướng dẫn).';
   if (!text(input.handoverDate)) return 'Cần chọn ngày chuyển giao.';
   return null;

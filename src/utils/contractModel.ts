@@ -50,8 +50,11 @@ export interface ContractModelProfile {
   designGate: boolean;
   collaboration: boolean;
   milestones: boolean;
-  /** Dạng chưa có luồng riêng: hiện chỉ phân loại để báo cáo. */
-  labelOnly: boolean;
+  /**
+   * Bán sản phẩm MIG đã duyệt phân phối: đợt đặt hàng chọn sản phẩm trong danh mục, giao từ kho thành phẩm.
+   * Xem src/utils/selfDevCallOff.ts và functions/src/selfDevProduct.ts.
+   */
+  distribution: boolean;
 }
 
 export const CONTRACT_MODEL_PROFILES: Record<ContractModel, ContractModelProfile> = {
@@ -62,7 +65,7 @@ export const CONTRACT_MODEL_PROFILES: Record<ContractModel, ContractModelProfile
     designGate: false,
     collaboration: false,
     milestones: false,
-    labelOnly: false
+    distribution: false
   },
   PROTO_HANG_MAU: {
     hint: 'Số lượng nhỏ, nhiều chủng loại. Đơn kết thúc khi khách nhận mẫu, không mở sản xuất loạt.',
@@ -71,7 +74,7 @@ export const CONTRACT_MODEL_PROFILES: Record<ContractModel, ContractModelProfile
     designGate: false,
     collaboration: false,
     milestones: false,
-    labelOnly: false
+    distribution: false
   },
   THIET_KE_THEO_DAC_TA: {
     hint: 'Công ty thiết kế và phát triển theo đặc tả. Phải chốt thiết kế rồi mới sản xuất loạt.',
@@ -80,16 +83,16 @@ export const CONTRACT_MODEL_PROFILES: Record<ContractModel, ContractModelProfile
     designGate: true,
     collaboration: false,
     milestones: false,
-    labelOnly: false
+    distribution: false
   },
   SAN_PHAM_TU_PHAT_TRIEN: {
-    hint: 'Chưa có luồng riêng, hiện chỉ dùng để phân loại.',
-    callOffs: false,
+    hint: 'Bán sản phẩm MIG đã duyệt phân phối cho đại lý, nhà phân phối hoặc khách. Đặt theo đợt, giao từ kho thành phẩm, không làm mẫu.',
+    callOffs: true,
     endsAfterSample: false,
     designGate: false,
     collaboration: false,
     milestones: false,
-    labelOnly: true
+    distribution: true
   },
   HOP_TAC_SAN_PHAM: {
     hint: 'Mỗi bên làm một phần sản phẩm. Ghi phần việc từng bên, hàng đối tác giao và cách chia tiền.',
@@ -98,7 +101,7 @@ export const CONTRACT_MODEL_PROFILES: Record<ContractModel, ContractModelProfile
     designGate: false,
     collaboration: true,
     milestones: false,
-    labelOnly: false
+    distribution: false
   },
   GIAI_PHAP_DE_TAI: {
     hint: 'Cùng khách hàng nghiên cứu ứng dụng. Theo dõi kinh phí, sản phẩm bàn giao và nghiệm thu từng mốc, không sản xuất loạt.',
@@ -107,7 +110,7 @@ export const CONTRACT_MODEL_PROFILES: Record<ContractModel, ContractModelProfile
     designGate: false,
     collaboration: false,
     milestones: true,
-    labelOnly: false
+    distribution: false
   }
 };
 
@@ -184,6 +187,7 @@ export function nextDesignPhase(phase: ContractDesignPhase): ContractDesignPhase
 /**
  * Cổng theo loại hình, áp dụng thêm vào cổng nghiệm thu hàng mẫu sẵn có.
  * Máy chủ chặn lại khi lập lô mới: functions/src/orderLotsContractGate.ts (writeOrderLots), gồm cả hàng đối tác cấp.
+ * Sản phẩm tự phát triển: sản phẩm phải đã duyệt phân phối (cần danh mục Chi nhánh 1), máy chủ xét khi lập lô và khi xuất kho.
  */
 export function contractMassProductionGate(
   contract: Pick<ERPContract, 'contractModel' | 'designPhase' | 'collaboration' | 'partnerReceipts'>

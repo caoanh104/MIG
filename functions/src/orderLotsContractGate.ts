@@ -9,9 +9,12 @@
  *   (partnerReceipts[id] có người và giờ nhận, hàm confirmPartnerGoods) rồi mới lập lô. status DA_NHAN trên
  *   collaboration.items không đủ (trình duyệt ghi được). Khớp collaborationMassGate ở src/utils/contractModel.ts.
  *   Hợp đồng chưa khai phần việc nào thì không chặn (như giao diện).
+ * - Sản phẩm tự phát triển, phân phối (SAN_PHAM_TU_PHAT_TRIEN): phải có dòng hàng và mọi dòng hàng là sản phẩm đã duyệt
+ *   phân phối (phiếu chuyển giao Chi nhánh 1 đã chốt). Xem selfDevProduct.ts. Không truyền danh sách đã duyệt thì coi như rỗng.
  * - Hợp đồng chưa chọn loại hình, loại hình khác, hoặc không tìm thấy hợp đồng: không chặn (giữ như cũ).
  */
 import { receiptOf } from './partnerGoods';
+import { selfDevLotGate, type ApprovedProduct } from './selfDevProduct';
 
 export const CONTRACT_COLLECTION = 'erp_contracts';
 
@@ -40,7 +43,10 @@ export function pendingPartnerGoods(contract: Doc): number {
 
 export type ContractLotGate = { ok: true } | { ok: false; message: string };
 
-export function contractLotGate(contract: Doc | null | undefined): ContractLotGate {
+export function contractLotGate(
+  contract: Doc | null | undefined,
+  approved: Map<string, ApprovedProduct> = new Map()
+): ContractLotGate {
   if (!contract) return { ok: true };
   const model = typeof contract.contractModel === 'string' ? contract.contractModel : '';
   const code = typeof contract.code === 'string' && contract.code ? ` ${contract.code}` : '';
@@ -62,5 +68,5 @@ export function contractLotGate(contract: Doc | null | undefined): ContractLotGa
       };
     }
   }
-  return { ok: true };
+  return selfDevLotGate(contract, approved);
 }

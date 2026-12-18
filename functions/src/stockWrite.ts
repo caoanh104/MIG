@@ -30,6 +30,7 @@ import {
   updatePo,
 } from './stockPurchase';
 import { itemKey } from './stock';
+import { planSaleDelivery } from './selfDevDelivery';
 import {
   cleanVoucher,
   closePeriod,
@@ -137,6 +138,12 @@ export async function planStockWrite(
     const contractId = idOk(input.contractId) ? input.contractId : '';
     const lotId = idOk(input.lotId) ? input.lotId : '';
     const orderPurpose = (ORDER_PURPOSES[v.type] || []).includes(v.purpose);
+    // Xuất bán gắn hợp đồng / đợt đặt hàng (hợp đồng sản phẩm tự phát triển giao từ kho thành phẩm): selfDevDelivery.ts.
+    if (v.type === 'XUAT' && v.purpose === 'BAN_HANG' && contractId) {
+      if (lotId) return bad('Phiếu xuất bán không gắn lô sản xuất.');
+      const callOffId = idOk(input.callOffId) ? input.callOffId : '';
+      return planSaleDelivery(w, v, await loadVoucherLook(v, read), { contractId, callOffId }, read, query, now, newId('vc'));
+    }
     if (v.purpose === 'SX_DON' && !contractId) return bad('Xuất sản xuất theo đơn: chọn hợp đồng.');
     if ((contractId || lotId) && !orderPurpose) return bad('Chỉ phiếu xuất sản xuất theo đơn, nhập thành phẩm, trả lại vật tư mới gắn hợp đồng.');
     if (lotId && !contractId) return bad('Chọn hợp đồng của lô.');

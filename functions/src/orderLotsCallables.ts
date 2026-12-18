@@ -8,6 +8,7 @@ import { getFirestore } from 'firebase-admin/firestore';
 import { HttpsError, onCall } from 'firebase-functions/v2/https';
 import { LOT_COLLECTION, planOrderLotWrites, type LotWrite } from './orderLotsWrite';
 import { CHAT_SERVICE_ACCOUNT } from './chatFiles';
+import { APPROVED_READ_MAX, ECN_COLLECTION, HANDOVER_KIND } from './selfDevProduct';
 
 const DATABASE_ID = 'ai-studio-migenterprisepla-81a490a9-3dae-4246-986a-7e31b2ea7156';
 
@@ -49,10 +50,18 @@ export const writeOrderLots = onCall({ region: 'asia-southeast1', serviceAccount
       const snap = await tx.get(store.doc(path));
       return snap.exists ? (snap.data() as Record<string, unknown>) : null;
     };
+    // Hợp đồng sản phẩm tự phát triển: sản phẩm phải đã duyệt phân phối (selfDevProduct.ts).
+    const listApprovedHandovers = async () => {
+      const snap = await tx.get(
+        store.collection(ECN_COLLECTION).where('recordKind', '==', HANDOVER_KIND).where('status', '==', 'APPROVED').limit(APPROVED_READ_MAX)
+      );
+      return snap.docs.map((d) => ({ id: d.id, ...(d.data() as Record<string, unknown>) }));
+    };
     const planned = await planOrderLotWrites(
       { uid, email, emailVerified: token.email_verified === true, claims: token },
       writes,
-      read
+      read,
+      listApprovedHandovers
     );
     if (!planned.ok) return planned;
     for (const item of planned.plan) {

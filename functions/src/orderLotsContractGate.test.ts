@@ -11,7 +11,8 @@ assert.equal(contractLotGate(null).ok, true, 'không tìm thấy hợp đồng t
 assert.equal(contractLotGate({}).ok, true, 'chưa chọn loại hình thì không chặn');
 assert.equal(contractLotGate({ contractModel: 'SAN_XUAT_ON_DINH' }).ok, true);
 assert.equal(contractLotGate({ contractModel: 'HOP_TAC_SAN_PHAM' }).ok, true);
-assert.equal(contractLotGate({ contractModel: 'SAN_PHAM_TU_PHAT_TRIEN' }).ok, true);
+// Sản phẩm tự phát triển: chưa có dòng hàng, hoặc dòng hàng chưa duyệt phân phối thì chặn (selfDevProduct.ts).
+assert.equal(contractLotGate({ contractModel: 'SAN_PHAM_TU_PHAT_TRIEN' }).ok, false);
 const proto = contractLotGate({ contractModel: 'PROTO_HANG_MAU', code: 'HD-P' });
 assert.equal(proto.ok, false);
 assert.ok(!proto.ok && proto.message.includes('HD-P') && proto.message.includes('prototype'));
@@ -90,6 +91,26 @@ async function main() {
     assert.equal(r.ok, false, `phải chặn: ${JSON.stringify(contract)}`);
     assert.ok(!r.ok && r.code === 'failed-precondition', JSON.stringify(r));
   }
+  // Sản phẩm tự phát triển: dòng hàng phải là sản phẩm đã duyệt phân phối (phiếu chuyển giao CN1 đã chốt).
+  const handover = { id: 'cg-1', code: 'CGSP-1', recordKind: 'CN1_HANDOVER', status: 'APPROVED', entity: 'MIG', productCode: 'GPS-01', productName: 'GPS Smart', receivedAt: NOW };
+  const selfDev = { contractModel: 'SAN_PHAM_TU_PHAT_TRIEN', callOffs: [{ id: 'co-1', poCode: 'PO-1', productCode: 'gps-01', quantity: 5, unitPriceVnd: 1 }] };
+  let listed = 0;
+  const lister = (docs: Record<string, unknown>[]) => async () => {
+    listed += 1;
+    return docs;
+  };
+  const okSelf = await planOrderLotWrites(admin, create, store(selfDev), lister([handover]));
+  assert.equal(okSelf.ok, true, JSON.stringify(okSelf));
+  for (const docs of [[], [{ ...handover, status: 'PENDING_APPROVAL' }], [{ ...handover, entity: 'MVN' }], [{ ...handover, receivedAt: '' }]]) {
+    const r = await planOrderLotWrites(admin, create, store(selfDev), lister(docs));
+    assert.ok(!r.ok && r.code === 'failed-precondition' && r.message.includes('chưa được duyệt phân phối'), JSON.stringify(r));
+  }
+  const noLister = await planOrderLotWrites(admin, create, store(selfDev));
+  assert.ok(!noLister.ok && noLister.code === 'failed-precondition', 'không truyền danh mục thì coi như chưa duyệt');
+  const before = listed;
+  await planOrderLotWrites(admin, create, store({ contractModel: 'SAN_XUAT_ON_DINH' }), lister([]));
+  assert.equal(listed, before, 'loại hình khác không đọc danh mục');
+
   // Người không có quyền vẫn nhận lỗi quyền như cũ (không lộ thông tin hợp đồng).
   const stranger = { uid: 'x-1', email: 'x@mig.com.vn', emailVerified: true, claims: {} };
   const denied = await planOrderLotWrites(stranger, create, store({ contractModel: 'PROTO_HANG_MAU' }));

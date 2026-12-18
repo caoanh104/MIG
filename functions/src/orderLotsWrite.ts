@@ -12,6 +12,7 @@
 import { affectedKeys, deepEqual, mergeDoc, type Caller, type Reader } from './attendanceWrite';
 import { isDeptMember } from './extraDepartments';
 import { CONTRACT_COLLECTION, contractLotGate } from './orderLotsContractGate';
+import { approvedProducts, contractEntities, isSelfDevContract } from './selfDevProduct';
 import { BOM_GATE_PATH, lotBomGate } from './orderLotsBomGate';
 
 export const LOT_COLLECTION = 'erp_order_lots';
@@ -358,7 +359,9 @@ export interface LotWrite {
 export async function planOrderLotWrites(
   caller: Caller,
   writes: LotWrite[],
-  read: Reader
+  read: Reader,
+  /** Phiếu chuyển giao sản phẩm đã chốt (erp_ecn CN1_HANDOVER, APPROVED). Chỉ gọi khi lập lô cho hợp đồng sản phẩm tự phát triển. */
+  listApprovedHandovers: () => Promise<Doc[]> = async () => []
 ): Promise<{ ok: true; plan: LotWrite[] } | {
   ok: false;
   code: 'invalid-argument' | 'permission-denied' | 'aborted' | 'failed-precondition';
@@ -423,7 +426,11 @@ export async function planOrderLotWrites(
     const allowed = before ? lotUpdateOk(ctx, w.id, after, before) : lotCreateOk(ctx, w.id, after);
     if (!allowed) return { ok: false, code: 'permission-denied', message: 'Không có quyền thực hiện thao tác này.' };
     if (!before) {
-      const gate = contractLotGate(idShapeOk(after.contractId) ? cache.get(`${CONTRACT_COLLECTION}/${after.contractId}`) : null);
+      const contract = idShapeOk(after.contractId) ? cache.get(`${CONTRACT_COLLECTION}/${after.contractId}`) ?? null : null;
+      const approved = isSelfDevContract(contract)
+        ? approvedProducts(await listApprovedHandovers(), contractEntities(contract))
+        : undefined;
+      const gate = contractLotGate(contract, approved);
       if (!gate.ok) return { ok: false, code: 'failed-precondition', message: gate.message };
       const bom = lotBomGate(after.contractId, (path) => cache.get(path) ?? null);
       if (!bom.ok) return { ok: false, code: 'failed-precondition', message: bom.message };
