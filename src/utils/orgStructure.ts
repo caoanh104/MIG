@@ -50,7 +50,7 @@ export const MIG_BLOCKS: OrgBlock[] = [
     id: 'TGD',
     title: 'Tổng Giám đốc',
     lead: 'ThS. Sử Từ Tân',
-    scope: 'Phát triển chính sách, chiến lược và danh mục sản phẩm; điều hành chung và phụ trách 3 Phó Tổng Giám đốc.'
+    scope: 'Phát triển chính sách, chiến lược và danh mục sản phẩm; điều hành chung và phụ trách 3 Phó Tổng Giám đốc. Kiêm Trưởng phòng Quản lý sản xuất; cùng Phó Tổng Giám đốc 3 duyệt hồ sơ Quản lý sản xuất và Phòng Đầu tư.'
   },
   {
     id: 'PTGD_1',
@@ -68,7 +68,7 @@ export const MIG_BLOCKS: OrgBlock[] = [
     id: 'PTGD_3',
     title: 'Phó Tổng Giám đốc 3 (Kỹ thuật)',
     lead: 'Lê Minh Khánh',
-    scope: 'Phụ trách kỹ thuật, quản lý sản xuất, phát triển sản phẩm và đầu tư: Ban Công nghệ, Quản lý sản xuất, Đầu tư, Trung tâm nghiên cứu phát triển sản phẩm.'
+    scope: 'Phụ trách kỹ thuật, quản lý sản xuất, phát triển sản phẩm và đầu tư: Ban Công nghệ (kiêm Trưởng Ban), Trung tâm nghiên cứu phát triển sản phẩm, Quản lý sản xuất, Đầu tư. Hồ sơ Quản lý sản xuất và Đầu tư: Tổng Giám đốc cũng duyệt được.'
   }
 ];
 
@@ -191,6 +191,7 @@ const MIG_UNITS: OrgUnit[] = [
     name: 'Quản lý sản xuất',
     permissionDept: 'KHOI_SAN_XUAT_MES',
     block: 'PTGD_3',
+    note: 'Phó TGĐ 3 và Tổng Giám đốc (kiêm Trưởng phòng) đều duyệt được hồ sơ của phòng (chủ repo chốt 18/12/2026).',
     duties: 'Quản lý sản xuất hàng loạt; quy hoạch nhà máy cho từng loại sản phẩm; báo giá sản xuất gửi Kinh doanh; kế hoạch và điều hành sản xuất (tiến độ, nhân lực, thiết bị); xử lý phát sinh; kiểm soát tồn kho NVL, bán thành phẩm, thành phẩm; đồng bộ kế hoạch xuất của các nhà máy.'
   },
   {
@@ -225,7 +226,7 @@ const MIG_UNITS: OrgUnit[] = [
     permissionDept: null,
     block: 'PTGD_3',
     duties: 'Chiến lược, kế hoạch và danh mục đầu tư; lập, thẩm định, triển khai dự án đầu tư (nhà máy, mở rộng sản xuất, công nghệ); góp vốn, liên doanh, M&A, đầu tư tài chính; theo dõi hiệu quả, thoái vốn.',
-    note: 'Phần mềm chưa có phân hệ Đầu tư nên chưa gán tài khoản vào đơn vị này.'
+    note: 'Phần mềm chưa có phân hệ Đầu tư nên chưa gán tài khoản vào đơn vị này. Phó TGĐ 3 và Tổng Giám đốc đều duyệt được hồ sơ của phòng (chủ repo chốt 18/12/2026).'
   },
   {
     id: 'mig-cskh-cu',
