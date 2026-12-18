@@ -48,7 +48,8 @@ export interface ProgressReport {
 }
 
 /**
- * Lãnh đạo từng đơn vị theo "Danh sách nhân sự MIG – MVN" (có hiệu lực từ 12/2026).
+ * Lãnh đạo từng đơn vị theo "Danh sách nhân sự MIG – MVN" (có hiệu lực từ 12/2026), cập nhật 18/12/2026
+ * theo sheet "MIG-MVN" bản anh Khánh gửi và các quyết định bổ nhiệm 12/2026.
  * Chức danh ghi đúng như trong danh sách. Người kiêm nhiệm hoặc làm cho công ty khác
  * xem thêm utils/personnelSecondment.ts.
  */
@@ -67,9 +68,9 @@ export const UNIT_LEADERS: Record<string, UnitLeader[]> = {
     },
     { title: 'Phó phòng Kinh doanh', person: 'Trần Khánh Linh', note: 'Phó phòng phụ trách' }
   ],
-  'mig-chi-nhanh-1': [{ title: 'Quyền Giám đốc Chi nhánh số 1', person: 'Trần Huy Đam' }],
+  'mig-chi-nhanh-1': [{ title: 'Giám đốc Chi nhánh số 1', person: 'Trần Huy Đam' }],
   'mig-ban-cong-nghe': [
-    { title: 'Phó Tổng giám đốc Kỹ thuật', person: 'Lê Minh Khánh' },
+    { title: 'Trưởng Ban Công nghệ', person: 'Lê Minh Khánh', note: 'Phó Tổng Giám đốc 3 (Kỹ thuật) kiêm nhiệm' },
     { title: 'Phó Ban Công nghệ', person: 'Lê Ngọc Hoàng' }
   ],
   // Chủ repo chốt 18/12/2026: anh Khánh giữ phòng chính Ban Công nghệ, kiêm Trưởng Trung tâm (người phụ trách);
@@ -83,7 +84,10 @@ export const UNIT_LEADERS: Record<string, UnitLeader[]> = {
     { title: 'Trưởng phòng QLSX', person: 'Sử Từ Tân', note: 'Tổng Giám đốc kiêm nhiệm' },
     { title: 'Phó phòng QLSX', person: 'Nguyễn Văn Mạnh' }
   ],
-  'mig-dau-tu': [{ title: 'Trưởng phòng', person: 'Hà Trần Minh', note: 'Đồng thời Giám đốc MVN' }]
+  'mig-dau-tu': [
+    { title: 'Trưởng phòng', person: 'Hà Trần Minh', note: 'Kiêm nhiệm; đồng thời Giám đốc MVN' },
+    { title: 'Phó Trưởng phòng Đầu tư', person: 'Nguyễn Duy Thành', note: 'Kiêm nhiệm, đồng thời Phó Chánh văn phòng' }
+  ]
 };
 
 export const ORG_TEAMS: OrgTeam[] = [
@@ -157,7 +161,7 @@ export const ORG_TEAMS: OrgTeam[] = [
     unitId: 'mig-chi-nhanh-1',
     name: 'Tổ GPS Smart',
     productGroup: 2,
-    lead: 'Trần Huy Đam (Quyền Giám đốc Chi nhánh số 1, phụ trách)',
+    lead: 'Trần Huy Đam (Giám đốc Chi nhánh số 1, phụ trách)',
     duties: 'Kinh doanh, triển khai lắp đặt, vận hành sản phẩm GPS – Smart: định vị C8i, M6i, Dashcam, OBD, nền tảng MIG Smart, Trip Tracking, dịch vụ gia hạn; dự án Suriname (NFC).'
   },
   {
@@ -206,7 +210,7 @@ export const PROGRESS_REPORTS: ProgressReport[] = [
   {
     name: 'Sản phẩm – dịch vụ khác',
     scope: 'Sản phẩm đang bán khác (GPS, RFID, dashcam...)',
-    owner: 'Trần Huy Đam (Quyền Giám đốc Chi nhánh số 1); CN1 – Tổ GPS Smart, PKD',
+    owner: 'Trần Huy Đam (Giám đốc Chi nhánh số 1); CN1 – Tổ GPS Smart, PKD',
     cutoff: 'Hằng tháng; chốt trước 16h00 thứ Hai tuần cuối tháng',
     meeting: 'Thứ Ba tuần cuối tháng'
   }

@@ -22,7 +22,7 @@ for (const g of PRODUCT_GROUPS) {
 // Lãnh đạo: Phó TGĐ 2 kiêm Trưởng phòng Kinh doanh; Chi nhánh 1 có Giám đốc và Phó Giám đốc.
 assert.equal(leadersOfUnit('mig-kinh-doanh')[0].person, 'Lê Ngọc Hà');
 // Danh sách nhân sự mới (12/2026): đúng chức danh.
-assert.deepEqual(leadersOfUnit('mig-chi-nhanh-1'), [{ title: 'Quyền Giám đốc Chi nhánh số 1', person: 'Trần Huy Đam' }]);
+assert.deepEqual(leadersOfUnit('mig-chi-nhanh-1'), [{ title: 'Giám đốc Chi nhánh số 1', person: 'Trần Huy Đam' }]);
 assert.deepEqual(leadersOfUnit('mig-kinh-doanh').map((l) => l.person), ['Lê Ngọc Hà', 'Trần Khánh Linh']);
 assert.equal(leadersOfUnit('mig-van-phong-nhan-su')[0].title, 'Phó Chánh văn phòng');
 assert.equal(leadersOfUnit('mig-van-phong-nhan-su')[0].person, 'Nguyễn Duy Thành');
