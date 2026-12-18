@@ -122,8 +122,8 @@ assert.equal(pcost({ extraDepartmentCodes: ['KHOI_SAN_XUAT_MES'], recordEntity: 
 assert.equal(pcost({ extraDepartmentCodes: ['PHONG_KINH_DOANH'], mode: 'read' }).ok, true);
 
 // Trưởng phòng kiêm nhiệm: chỉ chức danh trưởng phòng ở đầu
-for (const t of ['Trưởng phòng', 'Trưởng phòng Kinh doanh', 'TRƯỞNG BAN Công nghệ', 'Trưởng khối sản xuất', 'Kế toán trưởng']) assert.ok(isHeadTitle(t), t);
-for (const t of ['Phó trưởng phòng', 'Nhân viên', 'Phó Giám đốc', 'Giám đốc', 'Trưởng nhóm', '', undefined]) assert.ok(!isHeadTitle(t), String(t));
+for (const t of ['Trưởng phòng', 'Trưởng phòng Kinh doanh', 'TRƯỞNG BAN Công nghệ', 'Trưởng khối sản xuất', 'Kế toán trưởng', 'Trưởng Trung tâm Nghiên cứu PTSP', 'Giám đốc Trung tâm nghiên cứu PTSP']) assert.ok(isHeadTitle(t), t);
+for (const t of ['Phó trưởng phòng', 'Nhân viên', 'Phó Giám đốc', 'Giám đốc', 'Trưởng nhóm', 'Phó Giám đốc Trung tâm', '', undefined]) assert.ok(!isHeadTitle(t), String(t));
 const head = (extra: Partial<ServerSecondment> = {}) => sec({ hostDepartmentCode: 'PHONG_MUA_HANG_KHO', hostTitle: 'Trưởng phòng', ...extra });
 assert.deepEqual(extraDeptHeadUntilOf(staff(), [head()], ON), { PHONG_MUA_HANG_KHO: NO_END_MS });
 assert.deepEqual(extraDeptHeadUntilOf(staff(), [head({ hostTitle: 'Nhân viên' })], ON), {});

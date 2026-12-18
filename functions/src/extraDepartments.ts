@@ -14,7 +14,7 @@
  *
  * Quyền TRƯỞNG PHÒNG kiêm nhiệm (chủ repo đồng ý 17/12/2026): erp_users.extraDeptHeadUntil, cùng dạng, là phần con
  * của extraDeptUntil gồm các mục có chức danh tại đơn vị nhận là trưởng phòng (isHeadTitle: "Trưởng phòng ...",
- * "Trưởng ban ...", "Trưởng khối ...", "Kế toán trưởng"; "Phó trưởng phòng" không tính). Rules: activeDeptHead.
+ * "Trưởng ban ...", "Trưởng khối ...", "Trưởng / Giám đốc Trung tâm ...", "Kế toán trưởng"; "Phó trưởng phòng" không tính). Rules: activeDeptHead.
  * Logic thuần, không gọi Firebase.
  */
 import { isActiveInternalStaff, readChatStaffProfile } from './chatRooms';
@@ -26,7 +26,8 @@ const EXTRA_FIELDS = [EXTRA_DEPT_FIELD, EXTRA_DEPT_HEAD_FIELD];
 
 /** Chức danh tại đơn vị nhận là trưởng phòng. So không dấu, phải đứng đầu chức danh (loại "Phó trưởng phòng"). */
 export function isHeadTitle(title: string | undefined): boolean {
-  return /^(truong (phong|ban|khoi)|ke toan truong)( |$)/.test(foldVi(title));
+  // Trưởng / Giám đốc Trung tâm (Trung tâm Nghiên cứu PTSP, 12/2026) cũng là người đứng đầu đơn vị.
+  return /^(truong (phong|ban|khoi|trung tam)|giam doc trung tam|ke toan truong)( |$)/.test(foldVi(title));
 }
 
 /** Tối đa ngần này phòng kiêm nhiệm có quyền trên một hồ sơ. */
