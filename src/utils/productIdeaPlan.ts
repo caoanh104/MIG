@@ -5,6 +5,8 @@
  * - III.18–20 phương án kinh doanh: giá thành mục tiêu, giá bán đề xuất, lãi góp theo kênh,
  *   kịch bản sản lượng, kinh phí nghiên cứu, kênh dự kiến.
  *
+ * Phân vai theo sheet "Cấu trúc phòng ban " (bản đã ban hành, chuẩn khi khác sheet PKD): nhiệm vụ 1–3 của
+ * Trung tâm Nghiên cứu PTSP (đề xuất danh mục sản phẩm mới, đánh giá khả thi, lập kế hoạch đề tài trình duyệt).
  * Ý tưởng mới do Trung tâm Nghiên cứu PTSP chủ trì (leadUnitId). Kinh doanh, Chi nhánh 1, Ban Công nghệ
  * vẫn ghi nhận được (ownerUnitId là đơn vị ghi nhận), rồi Trung tâm làm các bước sau.
  *

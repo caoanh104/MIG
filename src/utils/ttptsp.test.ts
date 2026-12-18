@@ -12,6 +12,7 @@ import {
   TTPTSP_DEPT,
   TTPTSP_DEPT_PERMISSION,
   TTPTSP_DUTIES,
+  TTPTSP_DUTY_WHERE,
   TTPTSP_FUNCTIONS,
   TTPTSP_UNIT_ID,
   canProcessIdea,
@@ -50,6 +51,7 @@ for (const code of TTPTSP_DEFAULT_SUBSYSTEMS) assert.ok(known.has(code), `không
 assert.equal(TTPTSP_DEPT_PERMISSION.canApprove, false);
 assert.equal(TTPTSP_FUNCTIONS.length, 3);
 assert.equal(TTPTSP_DUTIES.length, 9);
+assert.equal(TTPTSP_DUTY_WHERE.length, TTPTSP_DUTIES.length);
 
 // ---- Thành viên, Trưởng Trung tâm (vai trò, không theo tên)
 const now = Date.parse('2027-01-10T00:00:00Z');

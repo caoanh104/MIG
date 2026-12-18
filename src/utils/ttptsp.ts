@@ -24,22 +24,40 @@ export const TTPTSP_NAME = 'Trung tâm Nghiên cứu phát triển sản phẩm'
 export const TTPTSP_SHORT = 'TT Nghiên cứu PTSP';
 export const TTPTSP_HEAD_TITLE = 'Trưởng Trung tâm Nghiên cứu PTSP';
 
+/** Chức năng, chép đúng ô R16 sheet "Cấu trúc phòng ban " (bản đã ban hành, anh Khánh xác nhận 18/12/2026). */
 export const TTPTSP_FUNCTIONS: string[] = [
   'Tham mưu, đề xuất cho Ban Tổng Giám đốc về định hướng nghiên cứu, phát triển sản phẩm, dịch vụ mới.',
   'Tham mưu, đề xuất cho Ban Tổng Giám đốc về định hướng cải tiến phát triển sản phẩm, dịch vụ hiện có của Công ty.',
-  'Đề xuất, tổ chức thực hiện và quản lý quá trình phát triển sản phẩm.'
+  'Đề xuất, tổ chức thực hiện và quản lý quá trình phát triển SP.'
 ];
 
+/** Nhiệm vụ, chép đúng ô R17 sheet "Cấu trúc phòng ban ". Sheet này là chuẩn khi khác sheet "PKD updated V10.03". */
 export const TTPTSP_DUTIES: string[] = [
-  'Nghiên cứu xu hướng công nghệ, vật liệu và giải pháp kỹ thuật; phối hợp Phòng Kinh doanh xác định nhu cầu thị trường, khách hàng để đề xuất danh mục sản phẩm mới và nội dung cải tiến.',
-  'Phối hợp Ban Công nghệ và các đơn vị đánh giá tính khả thi của ý tưởng, khả năng đáp ứng kỹ thuật, giá thành mục tiêu và điều kiện sản xuất trước khi triển khai nghiên cứu.',
-  'Lập kế hoạch từng đề tài, dự án nghiên cứu: mục tiêu, yêu cầu sản phẩm, tiến độ, nhân lực, kinh phí và kết quả cần đạt; trình cấp có thẩm quyền phê duyệt.',
-  'Tổ chức nghiên cứu, thiết kế, lựa chọn giải pháp và chế tạo mẫu thử; quản lý thay đổi thiết kế trong quá trình nghiên cứu, phát triển.',
-  'Tổ chức thử nghiệm, đánh giá mẫu theo tiêu chí được duyệt; phối hợp Ban Công nghệ kiểm tra tính năng, chất lượng, độ tin cậy, an toàn; hoàn thiện thiết kế.',
-  'Bàn giao kết quả nghiên cứu, thiết kế và mẫu thử cho Ban Công nghệ chuẩn hóa hồ sơ kỹ thuật; phối hợp Phòng Quản lý sản xuất sản xuất thử và xử lý vấn đề kỹ thuật.',
-  'Phối hợp Phòng Kinh doanh đánh giá khả năng thương mại hóa; hỗ trợ giới thiệu, trình diễn sản phẩm; tiếp nhận phản hồi khách hàng, sản xuất để đề xuất cải tiến.',
-  'Quản lý hồ sơ, dữ liệu, thiết kế và kết quả nghiên cứu; bảo mật thông tin; phối hợp Ban Công nghệ đề xuất bảo hộ, khai thác sở hữu trí tuệ.',
-  'Theo dõi, kiểm soát tiến độ, kinh phí và chất lượng từng đề tài, dự án; báo cáo kết quả, đề xuất điều chỉnh, tiếp tục hoặc dừng nghiên cứu.'
+  'Nghiên cứu xu hướng công nghệ, vật liệu và giải pháp kỹ thuật; phối hợp Phòng Kinh doanh xác định nhu cầu thị trường, khách hàng để đề xuất danh mục sản phẩm mới và các nội dung cải tiến sản phẩm.',
+  'Phối hợp Ban Công nghệ và các đơn vị liên quan đánh giá tính khả thi của ý tưởng, khả năng đáp ứng yêu cầu kỹ thuật, giá thành mục tiêu và điều kiện sản xuất trước khi triển khai nghiên cứu.',
+  'Lập kế hoạch thực hiện từng đề tài, dự án nghiên cứu; xác định mục tiêu, yêu cầu sản phẩm, tiến độ, nhân lực, kinh phí và kết quả cần đạt, trình cấp có thẩm quyền phê duyệt.',
+  'Tổ chức nghiên cứu, thiết kế, lựa chọn giải pháp và chế tạo mẫu thử sản phẩm; quản lý các thay đổi thiết kế trong quá trình nghiên cứu, phát triển.',
+  'Tổ chức thử nghiệm, đánh giá mẫu theo yêu cầu và tiêu chí được phê duyệt; phối hợp Ban Công nghệ kiểm tra mức độ đáp ứng về tính năng, chất lượng, độ tin cậy và an toàn; hoàn thiện thiết kế trên cơ sở kết quả đánh giá.',
+  'Bàn giao kết quả nghiên cứu, thiết kế và mẫu thử cho Ban Công nghệ để chuẩn hóa, hoàn thiện hồ sơ kỹ thuật phục vụ sản xuất; phối hợp Phòng Quản lý sản xuất triển khai sản xuất thử, đánh giá và xử lý các vấn đề kỹ thuật phát sinh.',
+  'Phối hợp Phòng Kinh doanh đánh giá khả năng thương mại hóa kết quả nghiên cứu; hỗ trợ giới thiệu, trình diễn sản phẩm và tiếp nhận phản hồi từ khách hàng, sản xuất để đề xuất cải tiến.',
+  'Quản lý hồ sơ, dữ liệu, thiết kế và kết quả nghiên cứu; thực hiện bảo mật thông tin; phối hợp Ban Công nghệ đề xuất bảo hộ và khai thác tài sản sở hữu trí tuệ của Công ty.',
+  'Theo dõi, kiểm soát tiến độ, kinh phí và chất lượng từng đề tài, dự án; báo cáo kết quả thực hiện, đề xuất điều chỉnh, tiếp tục hoặc dừng nghiên cứu khi cần thiết.'
+];
+
+/**
+ * Phân vai theo 9 nhiệm vụ: nhiệm vụ nào làm ở đâu trên phần mềm. Cấu hình, sửa khi thêm màn hình.
+ * Chỉ để hiển thị cạnh danh sách nhiệm vụ.
+ */
+export const TTPTSP_DUTY_WHERE: string[] = [
+  'KD04/06: Danh mục ý tưởng sản phẩm (TT chủ trì) và đợt đánh giá đề xuất sản phẩm hằng quý.',
+  'KD04/06: Sàng lọc, phạm vi nghiên cứu, kết luận nghiên cứu; 06: phiếu đánh giá khả thi kỹ thuật cùng Ban Công nghệ.',
+  'KD04/06: Phương án kinh doanh (giá thành mục tiêu, kinh phí); trình Ban TGĐ qua đợt quý hoặc từng ý tưởng.',
+  '06: Biên bản mốc duyệt thiết kế, mẫu; 07: thay đổi thiết kế (ECN).',
+  '06: Biên bản mốc thử nghiệm (trial) cùng Ban Công nghệ.',
+  '06: Mốc sản xuất hàng loạt; Chi nhánh 1: phiếu chuyển giao sản phẩm.',
+  'Chi nhánh 1: phản hồi khách hàng, lộ trình cải tiến.',
+  '21: Kiểm soát tài liệu (hồ sơ, thiết kế, kết quả nghiên cứu).',
+  '06: Theo dõi đề tài, dự án và các mốc duyệt.'
 ];
 
 /**

@@ -36,6 +36,7 @@ import {
 } from '../../../utils/productReviewRounds';
 import {
   TTPTSP_DUTIES,
+  TTPTSP_DUTY_WHERE,
   TTPTSP_FUNCTIONS,
   TTPTSP_HEAD_TITLE,
   TTPTSP_NAME,
@@ -259,17 +260,21 @@ const TtptspWorkspace: React.FC<Props> = ({ onShowToast }) => {
       </div>
 
       <details className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700">
-        <summary className="cursor-pointer font-bold">Chức năng, nhiệm vụ</summary>
+        <summary className="cursor-pointer font-bold">Chức năng, 9 nhiệm vụ và nơi làm trên phần mềm</summary>
         <ul className="mt-2 list-disc space-y-0.5 pl-5">
           {TTPTSP_FUNCTIONS.map((f) => (
             <li key={f}>{f}</li>
           ))}
         </ul>
-        <ol className="mt-2 list-decimal space-y-0.5 pl-5">
-          {TTPTSP_DUTIES.map((d) => (
-            <li key={d}>{d}</li>
+        <ol className="mt-2 list-decimal space-y-1 pl-5">
+          {TTPTSP_DUTIES.map((d, i) => (
+            <li key={d}>
+              {d}
+              {TTPTSP_DUTY_WHERE[i] && <div className="text-[10px] text-cyan-800">Trên phần mềm: {TTPTSP_DUTY_WHERE[i]}</div>}
+            </li>
           ))}
         </ol>
+        <p className="mt-2 text-[10px] text-slate-500">Căn cứ: sheet "Cấu trúc phòng ban " (ô R16–R17), bản đã ban hành.</p>
       </details>
 
       {reminder && (
