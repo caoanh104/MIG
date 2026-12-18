@@ -26,8 +26,10 @@ assert.deepEqual(leadersOfUnit('mig-chi-nhanh-1'), [{ title: 'Quyền Giám đ�
 assert.deepEqual(leadersOfUnit('mig-kinh-doanh').map((l) => l.person), ['Lê Ngọc Hà', 'Trần Khánh Linh']);
 assert.equal(leadersOfUnit('mig-van-phong-nhan-su')[0].title, 'Phó Chánh văn phòng');
 assert.equal(leadersOfUnit('mig-van-phong-nhan-su')[0].person, 'Nguyễn Duy Thành');
-assert.equal(leadersOfUnit('mig-trung-tam-rd')[0].title, 'Giám đốc Trung tâm nghiên cứu PTSP');
-assert.equal(leadersOfUnit('mig-trung-tam-rd')[0].person, 'Hà Minh Tùng');
+// TT PTSP: anh Khánh phụ trách (Trưởng Ban CN kiêm), anh Tùng là Giám đốc Trung tâm, báo cáo anh Khánh.
+assert.deepEqual(leadersOfUnit('mig-trung-tam-rd').map((l) => l.person), ['Lê Minh Khánh', 'Hà Minh Tùng']);
+assert.equal(leadersOfUnit('mig-trung-tam-rd')[1].title, 'Giám đốc Trung tâm nghiên cứu PTSP');
+assert.equal(leadersOfUnit('mig-trung-tam-rd')[1].reportsTo, 'Lê Minh Khánh');
 assert.equal(leadersOfUnit('mig-mua-hang')[0].person, 'Nguyễn Quang Huy');
 assert.equal(leadersOfUnit('mig-tai-chinh-ke-toan')[0].person, 'Hoàng Thị Hương');
 assert.equal(leadersOfUnit('mig-dau-tu')[0].person, 'Hà Trần Minh');

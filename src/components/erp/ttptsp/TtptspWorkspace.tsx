@@ -40,6 +40,7 @@ import {
   TTPTSP_FUNCTIONS,
   TTPTSP_HEAD_TITLE,
   TTPTSP_NAME,
+  TTPTSP_UNIT_ID,
   canProcessIdea,
   canSubmitReviewRound,
   isTtptspHead,
@@ -47,6 +48,7 @@ import {
   ttptspMembers
 } from '../../../utils/ttptsp';
 import { RejectReasonDialog } from '../RejectReasonDialog';
+import { leadersOfUnit } from '../../../utils/orgTeams';
 
 interface Props {
   onShowToast: (msg: string, type?: 'success' | 'info' | 'error') => void;
@@ -246,10 +248,17 @@ const TtptspWorkspace: React.FC<Props> = ({ onShowToast }) => {
           <p className="text-xs text-slate-500">
             Chủ trì ý tưởng sản phẩm tự phát triển và đợt đánh giá đề xuất sản phẩm hằng quý. Ban Tổng Giám đốc quyết định Go / bổ sung / dừng.
           </p>
+          {leadersOfUnit(TTPTSP_UNIT_ID).map((l) => (
+            <p key={l.title + l.person} className="mt-0.5 text-[11px] text-slate-700">
+              {l.title}: <span className="font-semibold">{l.person}</span>
+              {l.note ? ` (${l.note})` : ''}
+              {l.reportsTo ? ` · báo cáo ${l.reportsTo}` : ''}
+            </p>
+          ))}
           <p className="mt-1 text-[11px] text-slate-600">
-            {TTPTSP_HEAD_TITLE}:{' '}
+            Tài khoản có quyền {TTPTSP_HEAD_TITLE} trên phần mềm:{' '}
             {heads.length > 0 ? heads.map((h) => h.fullName).join(', ') : <span className="font-semibold text-amber-700">chưa gán (gán ở phân hệ 20)</span>}
-            {` · ${members.length} tài khoản`}
+            {` · ${members.length} tài khoản thuộc Trung tâm`}
           </p>
           {legacy.length > 0 && (canDecide || currentUser?.role === 'SUPREME_ADMIN') && (
             <p className="text-[11px] font-semibold text-amber-700">

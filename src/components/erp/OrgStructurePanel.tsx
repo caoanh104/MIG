@@ -54,6 +54,7 @@ export const OrgStructurePanel: React.FC<{ accounts: ERPUserAccount[] }> = ({ ac
           <p key={l.title + l.person} className="text-[11px] text-slate-700">
             {l.title}: {l.person}
             {l.note ? ` (${l.note})` : ''}
+            {l.reportsTo ? ` · báo cáo ${l.reportsTo}` : ''}
           </p>
         ))}
         {unit.note && <p className="text-[11px] text-amber-700">{unit.note}</p>}

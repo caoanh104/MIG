@@ -3,6 +3,7 @@ import { DEPARTMENT_DIRECTORY, INITIAL_DEPT_PERMISSIONS } from '../data/rbacSeed
 import { SUBSYSTEMS } from '../data/migData';
 import { canOpenBranch1, canWriteHandover, isTechMember } from './branch1';
 import { canFreezeDesign } from './contractModel';
+import { canApproveEcn } from './dutyRoles';
 import { canEnterTechCost } from './productionCost';
 import { assignableOrgUnits, findOrgUnitById } from './orgStructure';
 import { DOC_DEPARTMENTS } from './docControl';
@@ -97,6 +98,21 @@ assert.equal(canSubmitReviewRound(staff(), [staff(), head], now), false);
 assert.equal(canSubmitReviewRound(head, [staff(), head], now), true);
 assert.equal(canSubmitReviewRound(board, [head], now), true);
 assert.equal(canSubmitReviewRound(sales, [head], now), false);
+
+// Cách chủ repo chốt (18/12/2026): người phụ trách giữ phòng chính Ban Công nghệ (Trưởng ban) và kiêm Trưởng Trung tâm;
+// Giám đốc Trung tâm ở phòng TT_NC_PTSP với vai trò trưởng. Cả hai làm việc của trưởng TT; Trưởng Ban CN vẫn duyệt ECN.
+const phuTrach = staff({ departmentCode: 'KHOI_RD_CONG_NGHE', departmentName: 'Ban Công nghệ', role: 'DEPT_HEAD',
+  extraDeptUntil: { TT_NC_PTSP: now + 3_600_000 }, extraDeptHeadUntil: { TT_NC_PTSP: now + 3_600_000 } });
+const giamDoc = staff({ role: 'DEPT_HEAD' });
+for (const u of [phuTrach, giamDoc]) {
+  assert.equal(isTtptspMember(u, now), true);
+  assert.equal(isTtptspHead(u, now), true);
+  assert.equal(canProcessIdea(u, [phuTrach, giamDoc, staff()], now), true);
+  assert.equal(canSubmitReviewRound(u, [phuTrach, giamDoc, staff()], now), true);
+}
+assert.equal(canSubmitReviewRound(staff(), [phuTrach, giamDoc, staff()], now), false);
+assert.equal(canApproveEcn(phuTrach as never), true); // vẫn là Trưởng Ban Công nghệ
+assert.equal(canApproveEcn(giamDoc as never), false); // quyết định cuối: Ban TGĐ hoặc Trưởng Ban CN
 
 // ---- Trung tâm giữ các việc kỹ thuật làm khi còn chung nhóm quyền Ban Công nghệ
 assert.equal(isProductTechMember(staff(), now), true);

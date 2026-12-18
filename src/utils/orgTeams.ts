@@ -14,6 +14,8 @@ export interface UnitLeader {
   title: string;
   person: string;
   note?: string;
+  /** Người mà chức danh này báo cáo công việc của đơn vị (chỉ hiển thị). */
+  reportsTo?: string;
 }
 
 export interface OrgTeam {
@@ -70,7 +72,13 @@ export const UNIT_LEADERS: Record<string, UnitLeader[]> = {
     { title: 'Phó Tổng giám đốc Kỹ thuật', person: 'Lê Minh Khánh' },
     { title: 'Phó Ban Công nghệ', person: 'Lê Ngọc Hoàng' }
   ],
-  'mig-trung-tam-rd': [{ title: 'Giám đốc Trung tâm nghiên cứu PTSP', person: 'Hà Minh Tùng', note: 'Phụ trách cải tiến sản phẩm' }],
+  // Chủ repo chốt 18/12/2026: anh Khánh giữ phòng chính Ban Công nghệ, kiêm Trưởng Trung tâm (người phụ trách);
+  // anh Tùng là Giám đốc Trung tâm, báo cáo công việc Trung tâm cho anh Khánh. Chỉ hiển thị: quyền theo tài khoản
+  // (utils/ttptsp.ts isTtptspHead: Trưởng phòng TT_NC_PTSP hoặc kiêm nhiệm chức danh trưởng).
+  'mig-trung-tam-rd': [
+    { title: 'Trưởng Trung tâm (phụ trách)', person: 'Lê Minh Khánh', note: 'Phó TGĐ Kỹ thuật, Trưởng Ban Công nghệ kiêm nhiệm' },
+    { title: 'Giám đốc Trung tâm nghiên cứu PTSP', person: 'Hà Minh Tùng', note: 'Phụ trách cải tiến sản phẩm', reportsTo: 'Lê Minh Khánh' }
+  ],
   'mig-quan-ly-san-xuat': [
     { title: 'Trưởng phòng QLSX', person: 'Sử Từ Tân', note: 'Tổng Giám đốc kiêm nhiệm' },
     { title: 'Phó phòng QLSX', person: 'Nguyễn Văn Mạnh' }
