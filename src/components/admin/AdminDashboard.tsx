@@ -83,6 +83,7 @@ import { MIG_BLOCKS, approvalInLedBlock, ledBlockOfAccount } from '../../utils/o
 import { QualityWorkflowPanel } from '../erp/QualityWorkflowPanel';
 const ProductIdeaPanel = lazy(() => import('../erp/ProductIdeaPanel'));
 const GateReviewPanel = lazy(() => import('../erp/GateReviewPanel'));
+const ProductDevChainPanel = lazy(() => import('../erp/ProductDevChainPanel'));
 const ProductionCostPanel = lazy(() => import('../erp/ProductionCostPanel'));
 const PartnerGoodsPanel = lazy(() => import('../erp/PartnerGoodsPanel'));
 const ShipmentTrackerPanel = lazy(() => import('../erp/ShipmentTrackerPanel'));
@@ -1047,6 +1048,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       {activeSubsystem === 'CN1' && (
         <Suspense fallback={null}>
           <Branch1Panel onShowToast={handleToast} />
+        </Suspense>
+      )}
+
+      {/* Luồng sản phẩm tự phát triển: ý tưởng → dự án → các mốc → sẵn sàng → chuyển giao → bán */}
+      {(activeSubsystem === '06_RD_NPI' || activeSubsystem === 'KD04' || activeSubsystem === 'CN1') && (
+        <Suspense fallback={null}>
+          <ProductDevChainPanel subsystem={activeSubsystem} onShowToast={handleToast} />
         </Suspense>
       )}
 
