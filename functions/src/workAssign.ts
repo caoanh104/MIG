@@ -125,7 +125,7 @@ export function makeActor(pid: string, profile: Doc, ids: string[], admin: boole
   };
 }
 
-const sameEntity = (a: string, b: string) => a === 'ALL' || b === 'ALL' || a === b;
+export const sameEntity = (a: string, b: string) => a === 'ALL' || b === 'ALL' || a === b;
 
 /** Phòng mà trưởng phòng `me` được giao việc cho người `p`; '' nếu không được. */
 function headDeptFor(me: Actor, p: Person, nowMs: number): string {

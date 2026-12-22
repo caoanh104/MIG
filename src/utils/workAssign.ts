@@ -8,6 +8,7 @@ import {
   headOfTask,
   makeActor,
   person,
+  sameEntity,
   type Actor,
 } from '../../functions/src/workAssign';
 import { isAssigned, isMeetingTask, type AssignedTask, type AssignSource } from './assignedTask';
@@ -236,11 +237,20 @@ export function candidates(me: Actor, accounts: readonly ERPUserAccount[], nowMs
     .sort((x, y) => x.departmentName.localeCompare(y.departmentName, 'vi') || Number(y.head) - Number(x.head) || x.name.localeCompare(y.name, 'vi'));
 }
 
-/** Hiện nút Giao chính thức: mình giao được cho người nhận (máy chủ xét lại). */
+/** Cùng điều kiện với mayAdopt của máy chủ: trong quyền giao, hoặc trưởng phòng lập / chủ trì họp giao cho người dự họp cùng pháp nhân. */
+function mayFormalize(actor: Actor, t: AssignedTask, who: ERPUserAccount | undefined, nowMs: number): boolean {
+  if (actor.board) return true;
+  if (!actor.heads.length) return false;
+  const runs = (t.meetingUids || []).some((id) => actor.ids.includes(id));
+  if (!t.assigneeUid) return runs;
+  if (!who || !working(who)) return false;
+  const p = person(who.id, who as unknown as Rec);
+  return canAssignTo(actor, p, nowMs) || (runs && t.attended === true && sameEntity(actor.entity, p.entity));
+}
+
+/** Hiện nút Giao chính thức (máy chủ xét lại theo biên bản). */
 export function canFormalize(me: Actor, t: AssignedTask, accounts: readonly ERPUserAccount[], nowMs = Date.now()): boolean {
-  if (!isInformal(t)) return false;
-  const who = accounts.find((a) => a.id === t.assigneeUid);
-  return me.board || (me.heads.length > 0 && runsMeeting(me, t)) || (!!who && canAssignTo(me, person(who.id, who as unknown as Rec), nowMs));
+  return isInformal(t) && mayFormalize(me, t, accounts.find((a) => a.id === t.assigneeUid), nowMs);
 }
 
 /** Ai bấm được Giao chính thức cho việc này, để người ghi biên bản và người nhận biết cần nhờ ai. */
@@ -248,7 +258,7 @@ export function formalizerNames(t: AssignedTask, accounts: readonly ERPUserAccou
   const who = accounts.find((a) => a.id === t.assigneeUid);
   const names = accounts.filter((a) => working(a) && (a.accountKind || 'STAFF') === 'STAFF').filter((a) => {
     const actor = makeActor(a.id, a as unknown as Rec, [a.id], false, nowMs);
-    return !actor.board && ((!!who && canAssignTo(actor, person(who.id, who as unknown as Rec), nowMs)) || (a.id === t.chairUid && actor.heads.length > 0));
+    return !actor.board && mayFormalize(actor, t, who, nowMs);
   }).map((a) => (a.id === t.chairUid ? `${a.fullName} (chủ trì)` : a.fullName));
   return [...names.slice(0, 4), 'Ban Tổng Giám đốc'].join(', ');
 }

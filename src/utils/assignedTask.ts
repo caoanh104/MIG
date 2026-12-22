@@ -48,6 +48,8 @@ export interface AssignedTask extends ERPTask {
   /** Người lập và chủ trì cuộc họp, chỉ có ở việc chưa giao chính thức; để hiển thị, máy chủ xét theo biên bản. */
   meetingUids?: string[];
   chairUid?: string;
+  /** Người nhận có dự cuộc họp đó. */
+  attended?: boolean;
 }
 
 /** Bản ghi do hàm máy chủ quản lý: trình duyệt không ghi trực tiếp được. */
