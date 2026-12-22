@@ -1,4 +1,5 @@
 /** Phát hiện chụp/quay màn hình và loại tệp đính kèm — không phụ thuộc Firebase. */
+import { BLOCKED_SUPPORT_FILE, SUPPORT_DOCUMENT_ACCEPT, fileExtension, supportDocumentType } from './documentFiles';
 
 export interface CaptureEnvironment {
   userAgent: string;
@@ -11,7 +12,7 @@ export const MOBILE_CAPTURE_HINT =
   "Trên điện thoại: dùng chức năng chụp hoặc quay màn hình của máy, rồi bấm 'Chọn tệp' để đính kèm.";
 
 export const FILE_INPUT_ACCEPT =
-  'image/*,video/*,.png,.jpg,.jpeg,.webp,.heic,.heif,.mp4,.webm,.mov';
+  `image/*,video/*,.png,.jpg,.jpeg,.webp,.heic,.heif,.mp4,.webm,.mov,${SUPPORT_DOCUMENT_ACCEPT}`;
 
 const ALLOWED_TYPES = new Set([
   'image/png',
@@ -43,8 +44,7 @@ const EXTENSION_CONTENT_TYPES: Record<string, string> = {
 };
 
 export function attachmentExtension(name: string): string {
-  const match = /\.([a-z0-9]+)$/i.exec(name || '');
-  return match ? match[1].toLowerCase() : '';
+  return fileExtension(name);
 }
 
 /** iPhone, iPad, iPod, và iPadOS giả dạng Mac. */
@@ -103,6 +103,8 @@ export function mapCaptureError(error: unknown): string | null {
 }
 
 export function isAllowedSupportFile(file: { name?: string; type?: string }): boolean {
+  if (supportDocumentType(file.name || '')) return true;
+  if (BLOCKED_SUPPORT_FILE.test((file.name || '').trim())) return false;
   const type = (file.type || '').toLowerCase().split(';')[0].trim();
   if (ALLOWED_TYPES.has(type)) return true;
   return ALLOWED_EXTENSIONS.has(attachmentExtension(file.name || ''));
@@ -110,6 +112,8 @@ export function isAllowedSupportFile(file: { name?: string; type?: string }): bo
 
 /** Content-Type gửi lên Storage. HEIC giữ nguyên nếu trình duyệt không giải mã được. */
 export function contentTypeForUpload(file: { name?: string; type?: string }): string {
+  const documentType = supportDocumentType(file.name || '');
+  if (documentType) return documentType;
   const type = (file.type || '').toLowerCase().split(';')[0].trim();
   if (type === 'image/jpg' || type === 'image/pjpeg') return 'image/jpeg';
   if (type === 'video/mov') return 'video/quicktime';
