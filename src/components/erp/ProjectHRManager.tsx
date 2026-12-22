@@ -8,6 +8,7 @@ import { LegalEntityId } from '../../types/mig';
 import { PERSONNEL_STRUCTURE } from '../../data/migData';
 import { vietnamDate, vietnamYear } from '../../utils/vietnamYear';
 import { buildApprovalRequest } from '../../utils/approvals';
+import { isAssigned } from '../../utils/assignedTask';
 import { listEntityScope, recordEntityFor } from '../../utils/dutyRoles';
 import { canExportEmployeeHr, canReadEmployeeHrData, canWriteEmployeeHrData } from '../../utils/hrAccess';
 import { employeeStatusClass, employeeStatusLabel } from '../../utils/hrEmployeeProfile';
@@ -298,6 +299,8 @@ export const ProjectHRManager: React.FC<ProjectHRManagerProps> = ({
                         max={100}
                         step={5}
                         value={tsk.progress}
+                        disabled={isAssigned(tsk)}
+                        title={isAssigned(tsk) ? 'Cập nhật ở phân hệ 23, thẻ Giao việc' : undefined}
                         onChange={(e) =>
                           upsertTask({
                             ...tsk,
@@ -315,6 +318,8 @@ export const ProjectHRManager: React.FC<ProjectHRManagerProps> = ({
                   <td className="p-3">
                     <select
                       value={tsk.status}
+                      disabled={isAssigned(tsk)}
+                      title={isAssigned(tsk) ? 'Cập nhật ở phân hệ 23, thẻ Giao việc' : undefined}
                       onChange={(e) =>
                         upsertTask({
                           ...tsk,

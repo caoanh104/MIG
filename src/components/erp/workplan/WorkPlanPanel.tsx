@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { BookOpen, CalendarDays, ChevronLeft, ChevronRight, ClipboardList, FileBarChart, Loader2, Target, Users } from 'lucide-react';
+import { BookOpen, CalendarDays, ChevronLeft, ChevronRight, ClipboardList, FileBarChart, ListTodo, Loader2, Target, Users } from 'lucide-react';
 import { useERP } from '../../../context/ERPContext';
 import { auth } from '../../../lib/firebase';
+import { peekAssignIntent } from '../../../lib/workAssignApi';
 import { fetchMyWeek, saveBottleneckBook, saveWeekPlan, subscribeMyBook, subscribeMyWeek } from '../../../lib/workPlanApi';
 import {
   addDays,
@@ -27,6 +28,7 @@ import {
   type PlanOwner,
   type WeekPlan,
 } from '../../../utils/workPlan';
+import { AssignTab } from './AssignTab';
 import { BottleneckTab } from './BottleneckTab';
 import { DayTab } from './DayTab';
 import { btnGhost, btnPrimary, Card, fmtDate, fmtHours, Warnings } from './parts';
@@ -38,7 +40,7 @@ interface Props {
   onShowToast: (message: string, type?: 'success' | 'info' | 'error') => void;
 }
 
-type Tab = 'day' | 'week' | 'bottleneck' | 'report' | 'team';
+type Tab = 'assign' | 'day' | 'week' | 'bottleneck' | 'report' | 'team';
 type SaveState = 'idle' | 'saving' | 'saved' | 'error';
 
 /**
@@ -83,6 +85,7 @@ function useAutosave<T extends { id: string; updatedAt: string }>(remote: T | nu
 }
 
 const TABS: Array<{ key: Tab; label: string; icon: React.ElementType; form: string }> = [
+  { key: 'assign', label: 'Giao việc', icon: ListTodo, form: '' },
   { key: 'day', label: 'Hôm nay', icon: CalendarDays, form: 'BM-02, BM-03' },
   { key: 'week', label: 'Kế hoạch tuần', icon: Target, form: 'BM-01' },
   { key: 'bottleneck', label: 'Sổ nút thắt', icon: ClipboardList, form: 'BM-05' },
@@ -91,13 +94,14 @@ const TABS: Array<{ key: Tab; label: string; icon: React.ElementType; form: stri
 
 /** Kế hoạch công việc cá nhân theo HD-HC-KHCV-01: tuần, ngày, nhật ký, sổ nút thắt, báo cáo tuần. */
 const WorkPlanPanel: React.FC<Props> = ({ onShowToast }) => {
-  const { currentUser, userAccounts } = useERP();
+  const { currentUser, userAccounts, tasks } = useERP();
+  const [assignIntent] = useState(peekAssignIntent);
   const uid = auth.currentUser?.uid || '';
   const today = localDate();
   const [anchor, setAnchor] = useState(today);
   const weekId = isoWeekId(anchor);
   const weekStart = weekStartOf(anchor);
-  const [tab, setTab] = useState<Tab>('day');
+  const [tab, setTab] = useState<Tab>(assignIntent ? 'assign' : 'day');
   const [remotePlan, setRemotePlan] = useState<WeekPlan | null>(null);
   const [remoteBook, setRemoteBook] = useState<BottleneckBook | null>(null);
   const [loaded, setLoaded] = useState(false);
@@ -167,10 +171,10 @@ const WorkPlanPanel: React.FC<Props> = ({ onShowToast }) => {
     <div className="space-y-4 p-4 md:p-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-lg font-bold text-slate-900">Kế hoạch công việc</h2>
-          <p className="text-xs text-slate-500">Theo hướng dẫn HD-HC-KHCV-01: lập kế hoạch tuần, phân rã ra ngày, check-in nút thắt, đánh giá cuối ngày và báo cáo tuần.</p>
+          <h2 className="text-lg font-bold text-slate-900">Kế hoạch & Giao việc</h2>
+          <p className="text-xs text-slate-500">Giao việc và theo dõi việc được giao ở thẻ Giao việc. Kế hoạch cá nhân theo hướng dẫn HD-HC-KHCV-01: lập kế hoạch tuần, phân rã ra ngày, check-in nút thắt, đánh giá cuối ngày và báo cáo tuần.</p>
         </div>
-        <div className="flex items-center gap-1.5">
+        {tab !== 'assign' && <div className="flex items-center gap-1.5">
           <button type="button" className={btnGhost} aria-label="Tuần trước" onClick={() => setAnchor(addDays(weekStart, -7))}><ChevronLeft className="h-3.5 w-3.5" /></button>
           <div className="min-w-[170px] text-center text-xs">
             <div className="font-semibold text-slate-800">Tuần {weekId.split('-W')[1]}/{weekId.slice(0, 4)}</div>
@@ -178,7 +182,7 @@ const WorkPlanPanel: React.FC<Props> = ({ onShowToast }) => {
           </div>
           <button type="button" className={btnGhost} aria-label="Tuần sau" onClick={() => setAnchor(addDays(weekStart, 7))}><ChevronRight className="h-3.5 w-3.5" /></button>
           {weekStart !== weekStartOf(today) && <button type="button" className={btnGhost} onClick={() => setAnchor(today)}>Tuần này</button>}
-        </div>
+        </div>}
       </div>
 
       <div className="flex flex-wrap items-center gap-1.5 border-b border-slate-200 pb-2">
@@ -207,7 +211,9 @@ const WorkPlanPanel: React.FC<Props> = ({ onShowToast }) => {
 
       {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700">{error}</p>}
 
-      {tab === 'team' ? (
+      {tab === 'assign' ? (
+        <AssignTab user={currentUser!} authUid={uid} accounts={userAccounts} tasks={tasks} openForm={assignIntent === 'new'} onShowToast={onShowToast} />
+      ) : tab === 'team' ? (
         <TeamTab viewer={currentUser!} uid={uid} weekId={weekId} today={today} accounts={userAccounts} onShowToast={onShowToast} />
       ) : tab === 'bottleneck' ? (
         <BottleneckTab rows={rows} today={today} onChange={updateRows} onError={(m) => onShowToast(m, 'error')} />
