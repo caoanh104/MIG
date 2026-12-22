@@ -9,7 +9,6 @@ import { ERPCustomer, ERPLead, LeadStage, OrderType } from '../../types/erp';
 import { CUSTOMER_CATEGORIES, customerPointOfContactSummary } from '../../utils/customerProfile';
 import { CustomerB2BEditModal } from './CustomerB2BEditModal';
 import { LegalEntityId } from '../../types/mig';
-import { COMPANY_CONFIG } from '../../config/company';
 import { FeasibilityActions, OpportunityQuoteButton, OrderTypeSelect, SalesThresholdBar } from './SalesProcessPanel';
 import { ProjectDossierButton } from './ProjectProfilePanel';
 import { orderTypeLabel, orderTypesForEntity } from '../../utils/salesProcess';

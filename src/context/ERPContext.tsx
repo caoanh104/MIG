@@ -75,12 +75,13 @@ import {
   INITIAL_CMS_POSTS,
   ALL_SUBSYSTEM_CODES
 } from '../data/rbacSeedData';
-import { customerCodeSlug } from '../utils/vietnamese';
+import { contractCodeFromQuote } from '../utils/contractNumber';
 import { emulatorLoginEnabled, provisionEmulatorLogin } from '../lib/provisionLogin';
 import { buildPortalAccount, findPortalCustomerByEmail } from '../lib/portalCustomer';
 import { BLOCKED_STAFF_MESSAGE, messageForDisabledAuth, UNREADABLE_STAFF_MESSAGE } from '../lib/staffProfile';
 import { resolveSignedInStaffProfile } from '../lib/staffSession';
 import { generateAutoSignatureDataUrl } from '../config/company';
+import { hasWrongRepresentative, mayAutoSignFor } from '../utils/companyRepresentative';
 import { viewerEmailsForCustomer, viewerEmailsFromSources } from '../utils/portalAccess';
 import { buildApprovalRequest, isUnlinkedSeedApproval } from '../utils/approvals';
 import { applyHandoverDecision, handoverApprovalIssue } from '../utils/assetHandoverApproval';
@@ -1584,9 +1585,9 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     const today = new Date().toLocaleDateString('vi-VN');
     const randomSuffix = Math.floor(100 + Math.random() * 900);
-    const contractCode = `${randomSuffix}/2026/HĐKT/MIG-${customerCodeSlug(quote.customerName)}`;
+    const contractCode = contractCodeFromQuote(quote.entity, quote.customerName, randomSuffix);
 
-    const copyPartyBSeal = Boolean(canSignSeal && quote.partyBSignature?.signed);
+    const copyPartyBSeal = Boolean(canSignSeal && quote.partyBSignature?.signed && !hasWrongRepresentative(quote.entity, quote.partyBSignature));
     const linkedCustomer =
       customers.find((item) => item.id === quote.customerId) ||
       customers.find((item) => item.name === quote.customerName) ||
@@ -2493,7 +2494,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           acceptances: (contract.acceptances || []).map((acceptance) => {
             if (acceptance.id !== acceptanceId) return acceptance;
             if (!approved) return { ...acceptance, approvalStatus: 'REJECTED', status: 'PENDING' };
-            if (canSignSeal && !acceptance.partyBSignature?.signed) {
+            if (canSignSeal && !acceptance.partyBSignature?.signed && mayAutoSignFor(contract.entity, currentUser?.fullName)) {
               return {
                 ...acceptance,
                 approvalStatus: 'APPROVED',
