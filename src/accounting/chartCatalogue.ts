@@ -151,11 +151,11 @@ export function parseCompanyChartAccount(raw: unknown): CompanyChartAccount | nu
   const name = cleanText(row.name, 200);
   if (!name) return null;
   const base = chartAccount(code);
-  if (!base && (level === 1 || level === 2)) return null;
   let parent = cleanText(row.parent, 6);
   if (base) parent = base.parent || '';
   if (!base) {
-    if (!parent || parent === code || !code.startsWith(parent)) return null;
+    if (level === 1) parent = '';
+    else if (parent && (parent === code || !code.startsWith(parent))) return null;
   }
   return {
     code,
@@ -172,7 +172,7 @@ export function parseCompanyChartAccount(raw: unknown): CompanyChartAccount | nu
   };
 }
 
-/** Bỏ dòng hỏng. Tài khoản cha phải là tiền tố dài nhất đã có (Thông tư 200 hoặc dòng hợp lệ đứng trước). */
+/** Bỏ dòng hỏng. Tài khoản cha phải là tiền tố dài nhất đã có (Thông tư 200 hoặc dòng hợp lệ đứng trước). Cấp 1 tự thêm đứng riêng. */
 export function normalizeCompanyChart(raw: unknown): { rows: CompanyChartAccount[]; dropped: number } {
   if (!Array.isArray(raw)) return { rows: [], dropped: 0 };
   const parsed: CompanyChartAccount[] = [];
@@ -196,9 +196,18 @@ export function normalizeCompanyChart(raw: unknown): { rows: CompanyChartAccount
       known.add(row.code);
       continue;
     }
-    const parent = parentCodeFor(row.code, known);
     const level = accountLevelOf(row.code);
-    if (!parent || !level || level < 3) {
+    if (!level) {
+      dropped += 1;
+      continue;
+    }
+    if (level === 1) {
+      accepted.push({ ...row, parent: '', level });
+      known.add(row.code);
+      continue;
+    }
+    const parent = parentCodeFor(row.code, known);
+    if (!parent) {
       dropped += 1;
       continue;
     }
@@ -219,7 +228,7 @@ export function companyRowsFor(entries: readonly ChartDoc[], entity: CompanyEnti
   return normalizeCompanyChart(newest.chartAccounts).rows;
 }
 
-/** Danh mục hiệu lực = Thông tư 200 + phần thêm/đổi tên/ngừng của pháp nhân. */
+/** Danh mục hiệu lực = Thông tư 200 + phần thêm/đổi tên/ngừng của pháp nhân. Cha của mã tự thêm tính lại theo tiền tố dài nhất đang có. */
 export function effectiveChart(rows: readonly CompanyChartAccount[]): ChartAccount[] {
   const byCode = new Map<string, ChartAccount>();
   for (const account of CHART_OF_ACCOUNTS) {
@@ -256,6 +265,13 @@ export function effectiveChart(rows: readonly CompanyChartAccount[]): ChartAccou
       active: row.active,
       origin: 'COMPANY'
     });
+  }
+  const known = new Set(byCode.keys());
+  for (const account of byCode.values()) {
+    if (account.origin !== 'COMPANY') continue;
+    const parent = parentCodeFor(account.code, known);
+    const level = accountLevelOf(account.code) || account.level;
+    byCode.set(account.code, { ...account, parent: parent || undefined, level });
   }
   return [...byCode.values()].sort((a, b) => a.code.localeCompare(b.code));
 }
@@ -305,14 +321,28 @@ export function addSubAccount(
   const code = input.code.trim();
   const name = cleanText(input.name, 200);
   const level = accountLevelOf(code);
-  if (!level) return { ok: false, error: 'Số tài khoản chỉ gồm chữ số, dài 5 số (cấp 3) hoặc 6 số (cấp 4).' };
-  if (level < 3) return { ok: false, error: 'Chỉ được thêm tài khoản cấp 3 (5 số) hoặc cấp 4 (6 số).' };
+  if (!level) return { ok: false, error: 'Số tài khoản chỉ gồm chữ số, dài 3 đến 6 số.' };
   if (!name) return { ok: false, error: 'Nhập tên tài khoản.' };
   if (knownCodes(current).has(code)) return { ok: false, error: `Mã ${code} đã có trong hệ thống tài khoản.` };
   const parent = parentCodeFor(code, knownCodes(current));
-  if (!parent) return { ok: false, error: `Không có tài khoản cha cho mã ${code}. Mã phải bắt đầu bằng một tài khoản đang có.` };
-  if (input.parent.trim() !== parent) {
-    return { ok: false, error: `Tài khoản cha của ${code} là ${parent}, không phải ${input.parent.trim() || 'trống'}.` };
+  if (level === 1) {
+    if (input.parent.trim()) {
+      return { ok: false, error: `Tài khoản cấp 1 ${code} đứng riêng, không gắn tài khoản cha.` };
+    }
+  } else {
+    if (!parent) {
+      return {
+        ok: false,
+        error:
+          level === 2
+            ? `Không có tài khoản cấp 1 cho mã ${code}. Hãy thêm tài khoản ${code.slice(0, 3)} trước.`
+            : `Không có tài khoản cha cho mã ${code}. Mã phải bắt đầu bằng một tài khoản đang có.`
+      };
+    }
+    const requested = input.parent.trim();
+    if (requested && requested !== parent) {
+      return { ok: false, error: `Tài khoản cha của ${code} là ${parent}, không phải ${requested}.` };
+    }
   }
   const row = withAudit(
     {
@@ -320,7 +350,7 @@ export function addSubAccount(
       name,
       nameEn: cleanText(input.nameEn, 200),
       nature: cleanText(input.nature, 80),
-      parent,
+      parent: parent || '',
       level,
       active: true,
       createdAt: audit.at,
@@ -443,8 +473,15 @@ function headerIndex(cells: readonly string[], aliases: readonly string[]): numb
   });
 }
 
+/** Giữ mã dạng chữ, kể cả số 0 đầu như 002. Ô Excel lưu số 2 được đưa về 002. */
+export function importedAccountCode(raw: string): string {
+  const trimmed = raw.replace(/\.0$/, '').trim();
+  if (/^\d{1,2}$/.test(trimmed)) return trimmed.padStart(3, '0');
+  return trimmed;
+}
+
 function isSummaryLine(cells: readonly string[], codeIndex: number): boolean {
-  const code = (cells[codeIndex] || cells[0] || '').trim();
+  const code = importedAccountCode(cells[codeIndex] || cells[0] || '');
   if (/^\d{3,6}$/.test(code)) return false;
   const joined = foldAccountText(cells.join(' '));
   if (!joined) return true;
@@ -496,7 +533,7 @@ export function parseChartSheet(matrix: readonly (readonly string[])[]): { heade
     }
     rows.push({
       line: startLine + index,
-      code: (cells[codeIndex] || '').replace(/\.0$/, '').trim(),
+      code: importedAccountCode(cells[codeIndex] || ''),
       name: cleanText(cells[nameIndex] || '', 200),
       nature: natureIndex >= 0 ? cleanText(cells[natureIndex] || '', 80) : '',
       nameEn: enIndex >= 0 ? cleanText(cells[enIndex] || '', 200) : ''
@@ -610,25 +647,30 @@ export function diffChartImport(matrix: readonly (readonly string[])[], current:
       );
       continue;
     }
-    if (level < 3) {
+    const parent = parentCodeFor(row.code, known);
+    if (level === 1) {
+      known.add(row.code);
       rows.push(
         blankDiff({
           ...row,
-          status: 'invalid',
+          status: 'new',
           level,
-          reason: 'Chỉ được thêm tài khoản cấp 3 (5 số) hoặc cấp 4 (6 số). Mã này không có trong Thông tư 200.'
+          parent: '',
+          reason: 'Tài khoản mới, cấp 1.'
         })
       );
       continue;
     }
-    const parent = parentCodeFor(row.code, known);
     if (!parent) {
       rows.push(
         blankDiff({
           ...row,
           status: 'invalid',
           level,
-          reason: 'Không có tài khoản cha. Mã cấp 3 hoặc 4 phải bắt đầu bằng một mã đã có.'
+          reason:
+            level === 2
+              ? `Không có tài khoản cấp 1. Hãy thêm mã ${row.code.slice(0, 3)} trước hoặc cùng file.`
+              : 'Không có tài khoản cha. Mã cấp 3 hoặc 4 phải bắt đầu bằng một mã đã có.'
         })
       );
       continue;
@@ -657,7 +699,7 @@ function rowFromDiff(row: ChartDiffRow, audit: ChartAudit, previous?: CompanyCha
       nameEn: row.nameEn || previous?.nameEn || '',
       nature: row.nature || previous?.nature || '',
       parent: base ? base.parent || '' : row.parent,
-      level: (base ? base.level : row.level || accountLevelOf(row.code) || 3) as AccountLevel,
+      level: (base ? base.level : row.level || accountLevelOf(row.code) || 1) as AccountLevel,
       active: previous ? previous.active : true,
       createdAt: '',
       createdBy: '',
@@ -707,7 +749,7 @@ export function applyChartImport(
       byCode.set(row.code, rowFromDiff(row, audit, byCode.get(row.code)));
     }
   }
-  return sortRows([...byCode.values()]);
+  return normalizeCompanyChart(sortRows([...byCode.values()])).rows;
 }
 
 /** Rules chỉ cho id `chart-catalogue-{entity}`. Không tạo id khác. */
