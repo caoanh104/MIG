@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {
+  FILE_INPUT_ACCEPT,
   canOfferDisplayCapture,
   contentTypeForUpload,
   isAllowedSupportFile,
@@ -85,5 +86,21 @@ assert.equal(isAllowedSupportFile({ name: 'notes.txt', type: 'text/plain' }), fa
 assert.equal(contentTypeForUpload({ name: 'IMG.HEIC', type: '' }), 'image/heic');
 assert.equal(contentTypeForUpload({ name: 'screen.mov', type: '' }), 'video/quicktime');
 assert.equal(contentTypeForUpload({ name: 'a.jpg', type: 'image/jpg' }), 'image/jpeg');
+
+// Tài liệu: xét theo đuôi tệp, không theo loại trình duyệt báo.
+for (const name of ['Sổ lao động.xlsx', 'SO LAO DONG.XLSX', 'bang.xls', 'cong van.docx', 'quyet dinh.pdf', 'ds.csv']) {
+  assert.equal(isAllowedSupportFile({ name, type: '' }), true, name);
+}
+assert.equal(contentTypeForUpload({ name: 'ds.csv', type: 'application/vnd.ms-excel' }), 'text/csv');
+assert.equal(contentTypeForUpload({ name: 'Sổ.XLSX', type: 'application/wps-office.xlsx' }), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+for (const [name, type] of [
+  ['trang.html', 'text/html'], ['hinh.svg', 'image/svg+xml'], ['cai.exe', 'application/x-msdownload'],
+  ['macro.xlsm', 'application/vnd.ms-excel.sheet.macroEnabled.12'], ['macro.docm', ''], ['nhi-phan.xlsb', ''],
+  ['gia.html', 'image/png'], ['gia.svg', 'image/png'], ['gia.xlsm', 'image/jpeg'], ['bao-cao.pdf.exe', 'application/pdf'],
+]) {
+  assert.equal(isAllowedSupportFile({ name, type }), false, `${name} ${type}`);
+}
+assert.match(FILE_INPUT_ACCEPT, /\.xlsx/);
+assert.doesNotMatch(FILE_INPUT_ACCEPT, /xlsm|docm|html|svg/);
 
 console.log('captureSupport.test.ts: all assertions passed');

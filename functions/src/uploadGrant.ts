@@ -20,6 +20,19 @@ export const ALLOWED_CONTENT_TYPES = [
 ] as const;
 
 const ALLOWED = new Set<string>(ALLOWED_CONTENT_TYPES);
+
+/** Tài liệu trong phiếu góp ý: đuôi tệp phải đúng loại. Khớp supportDocOk() trong storage.rules. */
+export const MAX_SUPPORT_DOCUMENT_BYTES = 20 * 1024 * 1024;
+export const SUPPORT_DOCUMENT_TYPES: Readonly<Record<string, string>> = {
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  xls: 'application/vnd.ms-excel',
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  pdf: 'application/pdf',
+  csv: 'text/csv',
+};
+/** Đuôi không nhận dù khai là ảnh. Khớp supportNameOk() trong storage.rules. */
+const BLOCKED_SUPPORT_FILE = /\.(html|htm|xhtml|mht|mhtml|svg|xml|js|mjs|vbs|ps1|bat|cmd|sh|hta|lnk|exe|msi|com|scr|dll|jar|apk|xlsm|xlsb|xltm|xlam|docm|dotm|pptm)$/i;
+const SUPPORT_DOCUMENTS = new Set<string>(Object.values(SUPPORT_DOCUMENT_TYPES));
 const LEAF = /^[A-Za-z0-9_.-]{8,160}$/;
 const TICKET_ID = /^GY-[0-9]{4,8}$/;
 const BLOCKED_PROFILE = new Set(['LOCKED', 'DELETED', 'PENDING']);
@@ -68,8 +81,22 @@ export function fileIntentIssue(file: UploadFileIntent): string | null {
   if (!file || typeof file.leaf !== 'string' || !LEAF.test(file.leaf)) {
     return 'Tên tệp không hợp lệ.';
   }
+  if (BLOCKED_SUPPORT_FILE.test(file.leaf)) {
+    return 'Chỉ nhận ảnh, video và tài liệu. Không nhận tệp web, tệp chạy được hoặc tệp có macro.';
+  }
+  const ext = file.leaf.slice(file.leaf.lastIndexOf('.') + 1).toLowerCase();
+  const documentName = Object.prototype.hasOwnProperty.call(SUPPORT_DOCUMENT_TYPES, ext);
+  if (documentName || (typeof file.contentType === 'string' && SUPPORT_DOCUMENTS.has(file.contentType))) {
+    if (!documentName || SUPPORT_DOCUMENT_TYPES[ext] !== file.contentType) {
+      return 'Tên tệp không khớp loại tài liệu.';
+    }
+    if (!Number.isFinite(file.size) || file.size <= 0 || file.size > MAX_SUPPORT_DOCUMENT_BYTES) {
+      return 'Tệp vượt quá 20 MB hoặc đang trống.';
+    }
+    return null;
+  }
   if (typeof file.contentType !== 'string' || !ALLOWED.has(file.contentType)) {
-    return 'Chỉ nhận ảnh (png, jpg, webp, heic) và video (mp4, webm, mov).';
+    return 'Chỉ nhận ảnh, video (mp4, webm, mov) và tài liệu Excel (xlsx, xls), Word (docx), PDF, csv.';
   }
   if (!Number.isFinite(file.size) || file.size <= 0 || file.size >= MAX_ATTACHMENT_BYTES) {
     return 'Tệp vượt quá 100 MB hoặc đang trống.';

@@ -214,6 +214,44 @@ async function main() {
         uploader.ref(`mig-support/${TICKET}/${UPLOADER}/${fileId}`).putString('a', 'raw', uploadMeta(UPLOADER, TICKET, contentType))
       );
     }
+    const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+    const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+    const MB20 = 20 * 1024 * 1024;
+    for (const [ext, contentType] of [
+      ['xlsx', XLSX], ['xls', 'application/vnd.ms-excel'], ['docx', DOCX], ['pdf', 'application/pdf'], ['csv', 'text/csv'],
+    ]) {
+      await expectAllow(
+        `uploader can create a ${ext} document`,
+        uploader.ref(at(UPLOADER, TICKET, `tailieu01-so.${ext}`)).putString('a', 'raw', uploadMeta(UPLOADER, TICKET, contentType))
+      );
+      await expectDeny(
+        `${ext} content type with another extension is denied`,
+        uploader.ref(at(UPLOADER, TICKET, `tailieu02-${ext}.txt`)).putString('a', 'raw', uploadMeta(UPLOADER, TICKET, contentType))
+      );
+    }
+    await expectAllow(
+      'document of exactly 20MB is allowed',
+      uploader.ref(at(UPLOADER, TICKET, 'tailieu03-so.xlsx')).put(new Uint8Array(MB20), uploadMeta(UPLOADER, TICKET, XLSX))
+    );
+    await expectDeny(
+      'document over 20MB is denied',
+      uploader.ref(at(UPLOADER, TICKET, 'tailieu04-so.xlsx')).put(new Uint8Array(MB20 + 1), uploadMeta(UPLOADER, TICKET, XLSX))
+    );
+    await expectDeny(
+      'document without a ticket grant is denied',
+      testEnv.authenticatedContext(UPLOADER, { email: 'uploader@qa.invalid', email_verified: true })
+        .storage(BUCKET).ref(at(UPLOADER, TICKET, 'tailieu05-so.xlsx')).putString('a', 'raw', uploadMeta(UPLOADER, TICKET, XLSX))
+    );
+    for (const [name, contentType] of [
+      ['macro.xlsm', XLSX], ['macro.xlsm', 'application/vnd.ms-excel.sheet.macroEnabled.12'], ['macro.docm', DOCX],
+      ['trang.html', 'text/html'], ['trang.html', 'image/png'], ['TRANG.HTML', 'image/png'],
+      ['so.xlsx', 'image/png'], ['SO.PDF', 'video/mp4'], ['hinh.svg', 'image/svg+xml'], ['hinh.svg', 'image/png'], ['cai.exe', 'application/pdf'], ['cai.exe', 'image/png'],
+    ]) {
+      await expectDeny(
+        `${name} as ${contentType} is denied`,
+        uploader.ref(at(UPLOADER, TICKET, `chan00001-${name}`)).putString('a', 'raw', uploadMeta(UPLOADER, TICKET, contentType))
+      );
+    }
     await expectAllow(
       'ticket id of 8 digits is allowed',
       storageFor(UPLOADER, 'GY-12345678').ref(at(UPLOADER, 'GY-12345678', 'eight12345')).putString('a', 'raw', uploadMeta(UPLOADER, 'GY-12345678'))
