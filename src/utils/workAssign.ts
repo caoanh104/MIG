@@ -8,7 +8,6 @@ import {
   headOfTask,
   makeActor,
   person,
-  sameEntity,
   type Actor,
 } from '../../functions/src/workAssign';
 import { isAssigned, isMeetingTask, type AssignedTask, type AssignSource } from './assignedTask';
@@ -90,8 +89,6 @@ export function normalizeTask(raw: Rec & { id: string }): AssignedTask {
   };
 }
 
-const runsMeeting = (me: Actor, t: AssignedTask): boolean => isInformal(t) && (t.meetingUids || []).some((id) => me.ids.includes(id));
-
 /** Việc sinh từ biên bản họp trước khi có màn Giao việc: chỉ có tên người nhận, nối về tài khoản khi tên không trùng. */
 export function meetingTasks(tasks: readonly ERPTask[], accounts: readonly ERPUserAccount[], me: Actor): AssignedTask[] {
   const rows: AssignedTask[] = [];
@@ -113,7 +110,7 @@ export function meetingTasks(tasks: readonly ERPTask[], accounts: readonly ERPUs
       giverName: 'Biên bản họp',
       open: task.status !== 'DONE',
     });
-    if (me.board || me.ids.includes(row.assigneeUid) || runsMeeting(me, row) || headOfTask(me, row as unknown as Rec)) rows.push(row);
+    if (me.board || me.ids.includes(row.assigneeUid) || headOfTask(me, row as unknown as Rec)) rows.push(row);
   }
   return rows;
 }
@@ -130,7 +127,7 @@ export const SCOPE_TEXT: Record<Scope, string> = {
 export function inScope(me: Actor, t: AssignedTask, scope: Scope): boolean {
   switch (scope) {
     case 'mine': return me.ids.includes(t.assigneeUid);
-    case 'given': return me.ids.includes(t.giverUid) || runsMeeting(me, t);
+    case 'given': return me.ids.includes(t.giverUid);
     case 'coord': return t.coordUids.some((id) => me.ids.includes(id));
     case 'dept': return headOfTask(me, t as unknown as Rec);
     default: return me.board;
@@ -237,29 +234,21 @@ export function candidates(me: Actor, accounts: readonly ERPUserAccount[], nowMs
     .sort((x, y) => x.departmentName.localeCompare(y.departmentName, 'vi') || Number(y.head) - Number(x.head) || x.name.localeCompare(y.name, 'vi'));
 }
 
-/** Cùng điều kiện với mayAdopt của máy chủ: trong quyền giao, hoặc trưởng phòng lập / chủ trì họp giao cho người dự họp cùng pháp nhân. */
-function mayFormalize(actor: Actor, t: AssignedTask, who: ERPUserAccount | undefined, nowMs: number): boolean {
-  if (actor.board) return true;
-  if (!actor.heads.length) return false;
-  const runs = (t.meetingUids || []).some((id) => actor.ids.includes(id));
-  if (!t.assigneeUid) return runs;
-  if (!who || !working(who)) return false;
-  const p = person(who.id, who as unknown as Rec);
-  return canAssignTo(actor, p, nowMs) || (runs && t.attended === true && sameEntity(actor.entity, p.entity));
+/**
+ * Hiện nút Giao chính thức cho Ban TGĐ và mọi trưởng phòng nhìn thấy việc. Không đoán quyền ở đây: máy chủ xét theo biên bản,
+ * từ chối thì nói rõ lý do và ai giao được.
+ */
+export function canFormalize(me: Actor, t: AssignedTask): boolean {
+  return isInformal(t) && mayAssign(me);
 }
 
-/** Hiện nút Giao chính thức (máy chủ xét lại theo biên bản). */
-export function canFormalize(me: Actor, t: AssignedTask, accounts: readonly ERPUserAccount[], nowMs = Date.now()): boolean {
-  return isInformal(t) && mayFormalize(me, t, accounts.find((a) => a.id === t.assigneeUid), nowMs);
-}
-
-/** Ai bấm được Giao chính thức cho việc này, để người ghi biên bản và người nhận biết cần nhờ ai. */
+/** Trưởng phòng của người nhận và Ban TGĐ, để người nhận biết cần nhờ ai. */
 export function formalizerNames(t: AssignedTask, accounts: readonly ERPUserAccount[], nowMs = Date.now()): string {
   const who = accounts.find((a) => a.id === t.assigneeUid);
   const names = accounts.filter((a) => working(a) && (a.accountKind || 'STAFF') === 'STAFF').filter((a) => {
     const actor = makeActor(a.id, a as unknown as Rec, [a.id], false, nowMs);
-    return !actor.board && mayFormalize(actor, t, who, nowMs);
-  }).map((a) => (a.id === t.chairUid ? `${a.fullName} (chủ trì)` : a.fullName));
+    return !actor.board && !!who && canAssignTo(actor, person(who.id, who as unknown as Rec), nowMs);
+  }).map((a) => a.fullName);
   return [...names.slice(0, 4), 'Ban Tổng Giám đốc'].join(', ');
 }
 

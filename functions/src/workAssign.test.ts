@@ -229,7 +229,11 @@ async function main() {
     no(await run('nv1', { action, id, note: 'x', title: 'x', dueIso: '2027-05-05', toUid: 'nv2', progress: 10 }), 'permission-denied', `nhân viên ${action} ${id}`);
   }
   no(await run('kt', { action: 'adopt', id: m4[0] }), 'permission-denied', 'người nhận dự họp không tự giao chính thức');
-  no(await run('tpkd', { action: 'adopt', id: m4[0] }), 'permission-denied', 'trưởng phòng không lập, không chủ trì thì chỉ trong phòng mình');
+  const why = await run('tpkd', { action: 'adopt', id: m4[0] });
+  no(why, 'permission-denied', 'trưởng phòng không lập, không chủ trì thì chỉ trong phòng mình');
+  assert.ok(!why.ok && why.message.includes('không thuộc phòng bạn') && why.message.includes('Ban Tổng Giám đốc'), 'nói rõ lý do và ai giao được');
+  const why2 = await run('nv2', { action: 'progress', id: m4[1], progress: 10 });
+  assert.ok(!why2.ok && why2.message.includes('Người tpkd'), 'nêu tên trưởng phòng của người nhận');
   assert.ok(m4.every((id) => task(id).assigned === undefined), 'giữ như cũ');
   ok(await run('tpkd', { action: 'adopt', id: m4[1] }));
   assert.equal(task(m4[1]).giverUid, 'tpkd', 'trưởng phòng của người nhận bấm giao thì là người giao');

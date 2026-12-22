@@ -57,7 +57,9 @@ import {
 } from '../../../utils/officeAdmin';
 import { claimExcelRows, claimSheetHtml, minutesHtml, travelOrderHtml } from '../../../utils/officeAdminPrint';
 import { shiftAnchor, type CalSpan } from '../../../utils/myCalendar';
-import { adoptMeetingTasks } from '../../../lib/workAssignApi';
+import { adoptMeetingTasks, formalizeMeetingTask } from '../../../lib/workAssignApi';
+import { isAssigned } from '../../../utils/assignedTask';
+import { mayAssign, viewerActor } from '../../../utils/workAssign';
 import { claimActorFor, emptyVehicleHint, OFFICE_LOADING, officeAccess, officeLoadMessage, pendingSaved, vehicleCatalogState, withSaved, writeEntityWithin, type OfficeLoadState } from '../../../utils/officeAccess';
 import MyCalendar from './MyCalendar';
 import { useOfficeTokenAdmin } from './useOfficeTokenAdmin';
@@ -468,6 +470,12 @@ const OfficeAdminPanel: React.FC<Props> = ({ selectedEntity, onShowToast, onOpen
     onShowToast(pending || 'Đã lưu biên bản và giao việc phát sinh.', pending ? 'info' : 'success');
   });
 
+  const formalize = (taskId: string) => run(async () => {
+    if (!actor) return;
+    await formalizeMeetingTask(actor, taskId);
+    onShowToast('Đã giao chính thức.', 'success');
+  });
+
   const markDeptOk = (doc: OfficeDoc) => run(async () => {
     await saveOffice({ ...doc, status: 'DEPT_OK', updatedAt: new Date().toISOString() });
     onShowToast('Phòng đã duyệt. Phần vượt ngưỡng chờ Ban Giám đốc.', 'success');
@@ -680,7 +688,8 @@ const OfficeAdminPanel: React.FC<Props> = ({ selectedEntity, onShowToast, onOpen
             })}
           </ul>
           {draft?.kind === 'MEETING' && tab === 'minutes' && (
-            <MinutesForm draft={draft} people={people} tasks={Object.entries(taskStatus).map(([id, status]) => ({ id, status }))} busy={busy} onChange={patch} onSave={saveMinutes} onClose={() => setDraft(null)} />
+            <MinutesForm draft={draft} people={people} tasks={Object.entries(taskStatus).map(([id, status]) => ({ id, status }))} busy={busy} onChange={patch} onSave={saveMinutes} onClose={() => setDraft(null)}
+              informalIds={mayAssign(viewerActor(currentUser, uid)) ? tasks.filter((task) => !isAssigned(task)).map((task) => task.id) : []} onFormalize={formalize} />
           )}
         </section>
       )}
@@ -1013,7 +1022,10 @@ function MeetingForm({ draft, rooms, people, docs, manager, busy, onChange, onCl
   );
 }
 
-function MinutesForm({ draft, people, tasks, busy, onChange, onSave, onClose }: {
+function MinutesForm({ draft, people, tasks, busy, onChange, onSave, onClose, informalIds, onFormalize }: {
+  /** Việc chưa giao chính thức mà người đang xem được thử giao; rỗng nếu không phải trưởng phòng / Ban TGĐ. */
+  informalIds: string[];
+  onFormalize: (taskId: string) => void;
   draft: OfficeDoc;
   people: Array<{ id: string; fullName: string }>;
   tasks: Array<{ id: string; status: string }>;
@@ -1044,7 +1056,12 @@ function MinutesForm({ draft, people, tasks, busy, onChange, onSave, onClose }: 
               {people.map((person) => <option key={person.id} value={person.id}>{person.fullName}</option>)}
             </select>
             <input className={field} type="date" value={row.deadline} onChange={(event) => setRow(index, { deadline: event.target.value })} />
-            {task && <p className="text-[11px] text-slate-500 sm:col-span-4">Việc giao: {taskLabel(task.status)}</p>}
+            {task && (
+              <p className="flex flex-wrap items-center gap-2 text-[11px] text-slate-500 sm:col-span-4">
+                {informalIds.includes(row.taskId) ? 'Chưa giao chính thức' : `Việc giao: ${taskLabel(task.status)}`}
+                {informalIds.includes(row.taskId) && <button type="button" className={btnGhost} disabled={busy} onClick={() => onFormalize(row.taskId)}>Giao chính thức</button>}
+              </p>
+            )}
           </div>
         );
       })}

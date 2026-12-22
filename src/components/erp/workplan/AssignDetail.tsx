@@ -47,7 +47,7 @@ export const AssignDetail: React.FC<Props> = ({ me, task, accounts, today, busy,
   // Việc họp do trình duyệt ghi đã xong thì chưa tính là đóng: giao chính thức thì máy chủ đưa về đang làm.
   const closed = (task.status === 'DONE' && !informal) || !!task.cancelledAt;
   const review = task.status === 'REVIEW';
-  const formalize = canFormalize(me, task, accounts);
+  const formalize = canFormalize(me, task);
   const manage = !informal && canManageTask(me, t);
   const work = !informal && canWorkOn(me, t);
   const delegate = !informal && canDelegate(me, t);

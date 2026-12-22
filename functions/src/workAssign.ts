@@ -125,7 +125,7 @@ export function makeActor(pid: string, profile: Doc, ids: string[], admin: boole
   };
 }
 
-export const sameEntity = (a: string, b: string) => a === 'ALL' || b === 'ALL' || a === b;
+const sameEntity = (a: string, b: string) => a === 'ALL' || b === 'ALL' || a === b;
 
 /** Phòng mà trưởng phòng `me` được giao việc cho người `p`; '' nếu không được. */
 function headDeptFor(me: Actor, p: Person, nowMs: number): string {
@@ -450,6 +450,22 @@ async function mayAdopt(store: AssignStore, me: Actor, m: Doc, row: MeetingRow, 
     (runs && sameEntity(me.entity, who.entity) && [s(m, 'ownerUid'), s(m, 'chairUid'), ...strs(m.participantUids)].includes(row.uid));
 }
 
+/** Câu từ chối: lý do và ai giao được. */
+async function whyNot(store: AssignStore, me: Actor, row: MeetingRow, adopting: boolean, nowMs: number): Promise<string> {
+  const p = idOk(row.uid) ? await store.read(`erp_users/${row.uid}`) : null;
+  const who = p && isActiveStaff(p) ? person(row.uid, p) : null;
+  const heads = who
+    ? (await store.heads(who.departmentCode)).filter((r) => isActiveStaff(r.data) && isDeptHead(r.data, who.departmentCode, nowMs))
+      .map((r) => person(r.id, r.data)).filter((h) => sameEntity(h.entity, who.entity)).map((h) => h.name)
+    : [];
+  const ask = `Người giao được: ${[...new Set(heads)].slice(0, 4).concat('Ban Tổng Giám đốc').join(', ')}.`;
+  if (!adopting) return `Việc này mới ghi trong biên bản, chưa giao chính thức. ${ask}`;
+  if (!me.heads.length) return `Bạn chưa có quyền giao việc cho người khác. ${ask}`;
+  if (!who) return `Người nhận chưa được chọn hoặc không còn làm việc trên phần mềm. ${ask}`;
+  if (!sameEntity(me.entity, who.entity)) return `${who.name} thuộc công ty khác. ${ask}`;
+  return `${who.name} không thuộc phòng bạn; chỉ giao được khi bạn lập hoặc chủ trì cuộc họp và ${who.name} có dự họp. ${ask}`;
+}
+
 /** Người lập, chủ trì ghi theo uid đăng nhập, người nhận ghi theo mã hồ sơ: đưa hết về mã hồ sơ rồi mới so. */
 async function meetingById(store: AssignStore, me: Actor, id: string): Promise<Doc | null> {
   const m = await store.read(`erp_office_admin/${id}`);
@@ -501,9 +517,7 @@ async function loadTask(store: AssignStore, me: Actor, id: unknown, action: unkn
   const m = id.startsWith('tsk-oa-') && idOk(mid) ? await meetingById(store, me, mid) : null;
   const row = m ? meetingRows(m).find((r) => r.taskId === id) : undefined;
   if (!m || !row) return wrong('Việc này thuộc dự án, cập nhật ở phân hệ 13.');
-  if (action !== 'adopt' || !(await mayAdopt(store, me, m, row, nowMs))) {
-    return deny('Việc này chưa giao chính thức. Nhờ trưởng phòng của người nhận hoặc Ban Tổng Giám đốc bấm Giao chính thức trước.');
-  }
+  if (action !== 'adopt' || !(await mayAdopt(store, me, m, row, nowMs))) return deny(await whyNot(store, me, row, action === 'adopt', nowMs));
   return { t: await fromMeeting(store, me, m, row, t, nowIso), formal: false };
 }
 

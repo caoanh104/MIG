@@ -103,6 +103,11 @@ export async function adoptMeetingTasks(actor: OfficeActor, meetingId: string, n
   }
 }
 
+/** Trưởng phòng, Ban TGĐ bấm giao ngay trên biên bản họp. Máy chủ từ chối thì ném lỗi có lý do. */
+export async function formalizeMeetingTask(actor: OfficeActor, taskId: string): Promise<void> {
+  await writeAssign(actor, { action: 'adopt', id: taskId });
+}
+
 // ---- Mở thẳng thẻ Giao việc từ màn hình khác ----
 const INTENT_KEY = 'mig.giaoViec.mo';
 export type AssignIntent = 'list' | 'new';
