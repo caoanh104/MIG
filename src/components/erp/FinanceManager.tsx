@@ -1,18 +1,21 @@
 import { Modal } from '../common/Modal';
 import { DraftRestoreNotice } from '../common/DraftRestoreNotice';
 import { useDraftAutosave } from '../../hooks/useDraftAutosave';
-import React, { Suspense, lazy, useMemo, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import { useERP } from '../../context/ERPContext';
 import { ERPPayment, ERPExpense } from '../../types/erp';
 import { LegalEntityId } from '../../types/mig';
 import { COMPANY_CONFIG, numberToVietnameseWords } from '../../config/company';
 import { buildApprovalRequest } from '../../utils/approvals';
 import { isBookedExpense, isConfirmedReceipt, isPendingAccountingReceipt } from '../../utils/financeReceipt';
+import { pickReceiptContract, receiptContractChoices } from '../../utils/receiptContracts';
 import { canEditChart, canPrepareFinance, listEntityScope, recordEntityFor } from '../../utils/dutyRoles';
 import { canReadEmployeeHrData } from '../../utils/hrAccess';
 import { LabourReviewDialog } from './labour/LabourReviewDialog';
 import { viLabel } from '../../lib/viLabels';
-import { cataloguePayload, collectBankAccounts, resolveCatalogueId, vietnamToday } from '../../accounting/bankCatalogue';
+import { cataloguePayload, resolveCatalogueId, vietnamToday } from '../../accounting/bankCatalogue';
+import { findBankSource } from '../../accounting/bankSide';
+import { collectBankSources } from '../../accounting/bankSources';
 import { chartCataloguePayload, chartDocId, effectiveChartFor } from '../../accounting/chartCatalogue';
 import { chartLabel } from '../../accounting/chartOfAccounts';
 import { annotateReceiptJournals, entryDateIso } from '../../accounting/bankLedger';
@@ -29,7 +32,7 @@ import {
   receiptJournalId,
   resolvePosting
 } from '../../accounting/posting';
-import type { ChartAccount, PayMethod, PostingDraft } from '../../accounting/types';
+import type { ChartAccount, CompanyEntity, PayMethod, PostingDraft } from '../../accounting/types';
 import { cashVoucherForExpense, cashVoucherForReceipt } from '../../accounting/cashVoucher';
 import { BankBooksPanel } from './finance/BankBooksPanel';
 const ChartOfAccountsPanel = lazy(() => import('./finance/ChartOfAccountsPanel'));
@@ -37,7 +40,7 @@ const ReceivablesPanel = lazy(() => import('./finance/ReceivablesPanel'));
 const FinancialReportsPanel = lazy(() => import('./finance/FinancialReportsPanel'));
 import { CashVoucherDialog } from './finance/CashVoucherDialog';
 import { AdvancePanel } from './finance/AdvancePanel';
-import { PostingDialog, PostingFields } from './finance/PostingFields';
+import { PostingDialog, PostingFields, type BankSetupTarget } from './finance/PostingFields';
 import {
   DollarSign,
   Plus,
@@ -87,6 +90,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
   const mayPrepareFinance = canPrepareFinance(currentUser);
   const mayEditChart = canEditChart(currentUser);
   const [activeTab, setActiveTab] = useState<'cashflow' | 'debts' | 'advances' | 'banks' | 'chart' | 'audited'>('cashflow');
+  const [bankSetupEntity, setBankSetupEntity] = useState<CompanyEntity | null>(null);
   const [labourOpen, setLabourOpen] = useState(false);
 
   // Modals for Phiếu thu & Phiếu chi
@@ -96,12 +100,16 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
   const [savingExpense, setSavingExpense] = useState(false);
 
   // Receipt Form
-  const [rContractId, setRContractId] = useState(contracts[0]?.id || '');
+  const [rContractId, setRContractId] = useState('');
+  // Hợp đồng của bản nháp vừa khôi phục, giữ trong danh sách dù khác pháp nhân đang xem.
+  const [rDraftContractId, setRDraftContractId] = useState('');
+  const receiptContracts = receiptContractChoices(contracts, selectedEntity, rDraftContractId);
+  const receiptContract = pickReceiptContract(receiptContracts, rContractId);
   const [rAmount, setRAmount] = useState<number>(500000000);
   const [rMethod, setRMethod] = useState<ERPPayment['method']>('Chuyển khoản Ngân hàng');
   const [rBankRef, setRBankRef] = useState(`TCB-FT${Math.floor(100000 + Math.random() * 900000)}`);
   const [rNote, setRNote] = useState('Thu tiền thanh toán theo đợt nghiệm thu hợp đồng');
-  const receiptDraft = useDraftAutosave('finance-receipt', { rContractId, rAmount, rMethod, rNote });
+  const receiptDraft = useDraftAutosave('finance-receipt', { rContractId: receiptContract?.id || '', rAmount, rMethod, rNote });
 
   // Expense Form
   const [eCategory, setECategory] = useState<ERPExpense['category']>('Mua linh kiện & BOM');
@@ -138,11 +146,10 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
   const filteredExpenses = expenses.filter(
     (e) => (selectedEntity === 'ALL' || e.entity === selectedEntity) && isOperatingExpense(e)
   );
-  const receiptContract = contracts.find((contract) => contract.id === rContractId) || contracts[0];
-  const receiptEntity = asCompanyEntity(receiptContract?.entity);
+  const receiptEntity = asCompanyEntity(receiptContract ? receiptContract.entity : selectedEntity);
   const expenseEntity = recordEntityFor(currentUser, selectedEntity);
-  const receiptBanks = useMemo(() => collectBankAccounts(financeEntries, receiptEntity), [financeEntries, receiptEntity]);
-  const expenseBanks = useMemo(() => collectBankAccounts(financeEntries, expenseEntity), [financeEntries, expenseEntity]);
+  const receiptBanks = useMemo(() => collectBankSources(financeEntries, receiptEntity), [financeEntries, receiptEntity]);
+  const expenseBanks = useMemo(() => collectBankSources(financeEntries, expenseEntity), [financeEntries, expenseEntity]);
   const charts = useMemo(
     () => ({
       MIG: effectiveChartFor(financeEntries, 'MIG'),
@@ -177,10 +184,20 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
     0
   );
 
+  const ledgerState = financeLedgerFailed ? 'failed' : financeLedgerReady ? 'ready' : 'loading';
+  const openBankSetup = (target: BankSetupTarget, entity: CompanyEntity) => {
+    setIsReceiptOpen(false);
+    setIsExpenseOpen(false);
+    setPostingEdit(null);
+    setBankSetupEntity(target === 'banks' ? entity : null);
+    setActiveTab(target);
+  };
+  useEffect(() => setRDraftContractId(''), [selectedEntity]);
+
   const alignDraft = (
     draft: PostingDraft,
     patch: Partial<PostingDraft>,
-    ctx: { voucherKind: 'PHIEU_THU' | 'PHIEU_CHI'; method: PayMethod; category?: string; banks: ReturnType<typeof collectBankAccounts> }
+    ctx: { voucherKind: 'PHIEU_THU' | 'PHIEU_CHI'; method: PayMethod; category?: string; banks: ReturnType<typeof collectBankSources> }
   ): PostingDraft => {
     const next: PostingDraft = { ...draft, ...patch };
     if (ctx.method !== 'Chuyển khoản Ngân hàng') next.bankAccountId = '';
@@ -188,7 +205,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
       next.manualAccounts = true;
     }
     if (!next.manualAccounts) {
-      const bank = ctx.banks.find((account) => account.id === next.bankAccountId);
+      const bank = findBankSource(ctx.banks, next.bankAccountId);
       return {
         ...next,
         ...defaultAccounts({
@@ -207,7 +224,12 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
     e.preventDefault();
     const ct = receiptContract;
     if (!ct) {
-      onShowToast('Chưa có hợp đồng nào trên hệ thống để lập phiếu thu!', 'error');
+      onShowToast(
+        selectedEntity === 'ALL'
+          ? 'Chưa có hợp đồng nào trên hệ thống để lập phiếu thu!'
+          : `${selectedEntity} chưa có hợp đồng nào để lập phiếu thu. Đổi pháp nhân đang xem nếu hợp đồng thuộc công ty khác.`,
+        'error'
+      );
       return;
     }
     const resolved = resolvePosting({
@@ -371,7 +393,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
         onShowToast('Phiếu chi đã vào sổ. Chỉ Kế toán trưởng hoặc Ban Giám đốc được sửa định khoản.', 'error');
         return;
       }
-      const banks = collectBankAccounts(financeEntries, asCompanyEntity(expense.entity));
+      const banks = collectBankSources(financeEntries, asCompanyEntity(expense.entity));
       const resolved = resolvePosting({
         draft: postingEdit.draft,
         method: expense.method,
@@ -411,7 +433,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
       onShowToast('Phiếu thu đã xác nhận tiền. Chỉ Kế toán trưởng hoặc Ban Giám đốc được sửa định khoản.', 'error');
       return;
     }
-    const banks = collectBankAccounts(financeEntries, asCompanyEntity(payment.entity));
+    const banks = collectBankSources(financeEntries, asCompanyEntity(payment.entity));
     const existing = findReceiptJournal(financeEntries, payment.code);
     const resolved = resolvePosting({
       draft: postingEdit.draft,
@@ -517,7 +539,10 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
                 Tạm ứng &amp; quyết toán
               </button>
               <button
-                onClick={() => setActiveTab('banks')}
+                onClick={() => {
+                  setBankSetupEntity(null);
+                  setActiveTab('banks');
+                }}
                 className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap shrink-0 ${
                   activeTab === 'banks'
                     ? 'bg-white text-slate-900 shadow-xs'
@@ -790,6 +815,8 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
 
         {activeTab === 'banks' && (
           <BankBooksPanel
+            key={bankSetupEntity || 'books'}
+            openCatalogueFor={bankSetupEntity}
             selectedEntity={selectedEntity}
             ledgerReady={financeLedgerReady}
             ledgerFailed={financeLedgerFailed}
@@ -893,7 +920,10 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
                 onRestore={() => {
                   const saved = receiptDraft.savedDraft;
                   if (!saved) return;
-                  if (typeof saved.rContractId === 'string') setRContractId(saved.rContractId);
+                  if (typeof saved.rContractId === 'string') {
+                    setRContractId(saved.rContractId);
+                    setRDraftContractId(saved.rContractId);
+                  }
                   if (typeof saved.rAmount === 'number') setRAmount(saved.rAmount);
                   if (saved.rMethod === 'Chuyển khoản Ngân hàng' || saved.rMethod === 'Tiền mặt' || saved.rMethod === 'Bù trừ công nợ') setRMethod(saved.rMethod);
                   if (typeof saved.rNote === 'string') setRNote(saved.rNote);
@@ -905,12 +935,20 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
                   Chọn Hợp đồng thu tiền:
                 </label>
                 <select
-                  value={rContractId}
-                  onChange={(e) => setRContractId(e.target.value)}
+                  value={receiptContract?.id || ''}
+                  onChange={(e) => {
+                    const next = contracts.find((c) => c.id === e.target.value);
+                    setRContractId(e.target.value);
+                    if (asCompanyEntity(next?.entity) !== receiptEntity) {
+                      setReceiptPosting(createPostingDraft({ voucherKind: 'PHIEU_THU', method: rMethod, currency: receiptPosting.currency }));
+                    }
+                  }}
                   className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg font-semibold"
                 >
-                  {contracts.map((c) => (
+                  {receiptContracts.length === 0 && <option value="">{selectedEntity} chưa có hợp đồng</option>}
+                  {receiptContracts.map((c) => (
                     <option key={c.id} value={c.id}>
+                      {selectedEntity !== 'ALL' && c.entity !== selectedEntity ? `[${c.entity}] ` : ''}
                       {c.code} - {c.partnerName} (Còn nợ:{' '}
                       {Math.max(0, c.value - (c.paidAmount || 0)).toLocaleString('vi-VN')} đ)
                     </option>
@@ -939,6 +977,9 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
                 method={rMethod}
                 banks={receiptBanks}
                 accounts={chartFor(receiptEntity)}
+                entity={receiptEntity}
+                ledger={ledgerState}
+                onOpenBankSetup={(target) => openBankSetup(target, receiptEntity)}
                 draft={receiptPosting}
                 onChange={(patch) =>
                   setReceiptPosting((prev) => alignDraft(prev, patch, { voucherKind: 'PHIEU_THU', method: rMethod, banks: receiptBanks }))
@@ -1074,6 +1115,9 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
                 category={eCategory}
                 banks={expenseBanks}
                 accounts={chartFor(expenseEntity)}
+                entity={expenseEntity}
+                ledger={ledgerState}
+                onOpenBankSetup={(target) => openBankSetup(target, expenseEntity)}
                 draft={expensePosting}
                 onChange={(patch) =>
                   setExpensePosting((prev) =>
@@ -1126,18 +1170,23 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
           voucherKind={postingEdit.kind}
           method={postingEdit.kind === 'PHIEU_THU' ? postingEdit.payment.method : postingEdit.expense.method}
           category={postingEdit.kind === 'PHIEU_CHI' ? postingEdit.expense.category : undefined}
-          banks={collectBankAccounts(
+          banks={collectBankSources(
             financeEntries,
             asCompanyEntity(postingEdit.kind === 'PHIEU_THU' ? postingEdit.payment.entity : postingEdit.expense.entity)
           )}
           accounts={chartFor(postingEdit.kind === 'PHIEU_THU' ? postingEdit.payment.entity : postingEdit.expense.entity)}
+          entity={asCompanyEntity(postingEdit.kind === 'PHIEU_THU' ? postingEdit.payment.entity : postingEdit.expense.entity)}
+          ledger={ledgerState}
+          onOpenBankSetup={(target) =>
+            openBankSetup(target, asCompanyEntity(postingEdit.kind === 'PHIEU_THU' ? postingEdit.payment.entity : postingEdit.expense.entity))
+          }
           draft={postingEdit.draft}
           onChange={(patch) =>
             setPostingEdit((current) => {
               if (!current) return current;
               const method = current.kind === 'PHIEU_THU' ? current.payment.method : current.expense.method;
               const category = current.kind === 'PHIEU_CHI' ? current.expense.category : undefined;
-              const banks = collectBankAccounts(
+              const banks = collectBankSources(
                 financeEntries,
                 asCompanyEntity(current.kind === 'PHIEU_THU' ? current.payment.entity : current.expense.entity)
               );
@@ -1159,7 +1208,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
       {viewing && (
         <CashVoucherDialog
           voucher={viewing}
-          ledger={financeLedgerFailed ? 'failed' : financeLedgerReady ? 'ready' : 'loading'}
+          ledger={ledgerState}
           onClose={() => setOpenVoucher(null)}
           onShowToast={onShowToast}
         />

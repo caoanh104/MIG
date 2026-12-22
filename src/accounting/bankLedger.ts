@@ -3,10 +3,11 @@ import { effectiveChartFor } from './chartCatalogue';
 import { isIsoDate, viFromIso } from './bankCatalogue';
 import { isConfirmedReceipt } from '../utils/financeReceipt';
 import { parseViDate } from '../utils/viDate';
+import { bankSideOf } from './bankSide';
 import type {
-  BankAccountRecord,
   BankCurrencySummary,
   BankDetailLedger,
+  BankSource,
   BankSummary,
   BankSummaryRow,
   CompanyEntity,
@@ -142,35 +143,34 @@ export function annotateReceiptJournals<T extends LedgerEntry>(
 
 export function movementForAccount(
   entry: LedgerEntry,
-  account: BankAccountRecord,
+  account: BankSource,
   chart?: readonly { code: string; name: string }[]
 ): Movement | null {
   if (entry.voucherKind === 'PHIEU_THU' && entry.receiptConfirmed !== true) return null;
   if (!isPostedToBank(entry)) return null;
   if (isStoredCatalogue(entry)) return null;
-  if (!entry.bankAccountId || entry.bankAccountId !== account.id) return null;
-  if (entry.entity && entry.entity !== account.entity) return null;
+  const side = bankSideOf(entry, account);
+  if (!side) return null;
+  if (entry.entity ? entry.entity !== account.entity : !entry.bankAccountId && account.entity !== 'MIG') return null;
   const currency = entry.currency === 'USD' ? 'USD' : entry.currency === 'VND' ? 'VND' : '';
   if (currency !== account.currency) return null;
   const date = entryDateIso(entry);
   if (!date || date < account.openingDate) return null;
   const amount = movementAmount(entry, account.currency);
   if (!(amount > 0)) return null;
-  const debitHit = entry.debitAccount === account.ledgerAccount;
-  const creditHit = entry.creditAccount === account.ledgerAccount;
-  if (debitHit === creditHit) return null;
+  const debitHit = side === 'debit';
   return {
     date,
     voucherNo: (entry.code || entry.entryCode || '').trim(),
     description: descriptionOf(entry),
     contraAccount: chartLabel(debitHit ? entry.creditAccount : entry.debitAccount, chart),
     debit: debitHit ? amount : 0,
-    credit: creditHit ? amount : 0
+    credit: debitHit ? 0 : amount
   };
 }
 
 export function buildBankDetail(
-  account: BankAccountRecord,
+  account: BankSource,
   entries: readonly LedgerEntry[],
   period: DateRange
 ): BankDetailLedger {
@@ -241,7 +241,7 @@ export function buildBankDetail(
 }
 
 export function buildBankSummary(
-  accounts: readonly BankAccountRecord[],
+  accounts: readonly BankSource[],
   entries: readonly LedgerEntry[],
   period: DateRange,
   entity: CompanyEntity | 'ALL'

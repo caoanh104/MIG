@@ -155,7 +155,8 @@ export function downloadXlsx(bytes: Uint8Array, filename: string) {
 
 export function detailFileName(ledger: BankDetailLedger): string {
   const account = ledger.account;
-  return `So-chi-tiet-tien-gui-${account.entity}-${account.bank}-${account.currency}-${ledger.period.from}_${ledger.period.to}.xlsx`;
+  const bank = account.origin === 'CHART' ? account.ledgerAccount : account.bank;
+  return `So-chi-tiet-tien-gui-${account.entity}-${bank}-${account.currency}-${ledger.period.from}_${ledger.period.to}.xlsx`;
 }
 
 export function summaryFileName(summary: BankSummary, scope: string): string {

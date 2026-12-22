@@ -1,7 +1,8 @@
 import { isChartAccount } from './chartOfAccounts';
+import { bankCodeIssue, findBankSource } from './bankSide';
 import type {
-  BankAccountRecord,
   BankLedgerAccount,
+  BankSource,
   CompanyEntity,
   LedgerCurrency,
   LedgerEntry,
@@ -32,7 +33,7 @@ export function ledgerAccountForCurrency(currency: LedgerCurrency): BankLedgerAc
 export function moneyAccount(input: {
   method: PayMethod;
   currency: LedgerCurrency;
-  bankLedgerAccount?: BankLedgerAccount;
+  bankLedgerAccount?: string;
 }): string {
   if (input.method === 'Bù trừ công nợ') return '331';
   if (input.method === 'Tiền mặt') return input.currency === 'USD' ? '1112' : '1111';
@@ -54,7 +55,7 @@ export function defaultAccounts(input: {
   method: PayMethod;
   currency: LedgerCurrency;
   category?: string;
-  bankLedgerAccount?: BankLedgerAccount;
+  bankLedgerAccount?: string;
 }): { debitAccount: string; creditAccount: string } {
   if (input.voucherKind === 'PHIEU_THU') {
     if (input.method === 'Bù trừ công nợ') return { debitAccount: '331', creditAccount: '131' };
@@ -88,7 +89,7 @@ export function draftFromEntry(
     method: PayMethod;
     currency?: LedgerCurrency;
     category?: string;
-    bankLedgerAccount?: BankLedgerAccount;
+    bankLedgerAccount?: string;
   }
 ): PostingDraft {
   const currency: LedgerCurrency = entry?.currency === 'USD' ? 'USD' : input.currency || 'VND';
@@ -110,7 +111,7 @@ export function createPostingDraft(input: {
   method: PayMethod;
   currency?: LedgerCurrency;
   category?: string;
-  bankLedgerAccount?: BankLedgerAccount;
+  bankLedgerAccount?: string;
 }): PostingDraft {
   const currency = input.currency || 'VND';
   return {
@@ -158,7 +159,7 @@ export function resolvePosting(input: {
   amountLocked: boolean;
   /** Khi khóa số tiền, giữ loại tiền và số nguyên tệ đã lưu, không lấy từ form. */
   lockedMoney?: { currency: LedgerCurrency; originalAmount: number; exchangeRate: number };
-  banks: readonly BankAccountRecord[];
+  banks: readonly BankSource[];
   voucherKind: VoucherKind;
   /** Hệ thống tài khoản hiệu lực của pháp nhân. Bỏ trống thì chỉ nhận danh mục Thông tư 200. */
   accounts?: readonly { code: string; active?: boolean }[];
@@ -216,19 +217,15 @@ export function resolvePosting(input: {
 
   let bankAccountId = input.method === 'Chuyển khoản Ngân hàng' ? input.draft.bankAccountId.trim() : '';
   if (input.method === 'Chuyển khoản Ngân hàng') {
-    const bank = input.banks.find((item) => item.id === bankAccountId);
-    if (!bank) return { ok: false, error: 'Chọn tài khoản ngân hàng MB hoặc TCB.' };
+    const bank = findBankSource(input.banks, bankAccountId);
+    if (!bank) return { ok: false, error: 'Chọn tài khoản ngân hàng.' };
     if (bank.currency !== currency) {
       return { ok: false, error: 'Loại tiền của phiếu không khớp tài khoản ngân hàng.' };
     }
     const bankSide = input.voucherKind === 'PHIEU_THU' ? debitAccount : creditAccount;
-    if (bankSide !== bank.ledgerAccount) {
-      const side = input.voucherKind === 'PHIEU_THU' ? 'Nợ' : 'Có';
-      return {
-        ok: false,
-        error: `TK ${side} phải là ${bank.ledgerAccount} của tài khoản ngân hàng đã chọn.`
-      };
-    }
+    const issue = bankCodeIssue(bankSide, bank, input.banks, input.voucherKind);
+    if (issue) return { ok: false, error: issue };
+    bankAccountId = bank.id;
   }
 
   return {

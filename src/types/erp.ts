@@ -1,4 +1,5 @@
 import { LegalEntityId, SubsystemCode } from './mig';
+import type { BankName } from '../accounting/types';
 import type { ProjectBomLine } from '../utils/projectBom';
 
 export interface DigitalSignatureInfo {
@@ -926,7 +927,7 @@ export interface ERPExpense {
   kind?: string;
   bankAccounts?: Array<{
     id: string;
-    bank: 'MB' | 'TCB';
+    bank: BankName;
     accountNumber: string;
     currency: 'VND' | 'USD';
     ledgerAccount: '1121' | '1122';

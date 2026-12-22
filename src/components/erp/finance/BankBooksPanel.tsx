@@ -9,6 +9,7 @@ import {
   validateBankAccounts,
   vietnamToday
 } from '../../../accounting/bankCatalogue';
+import { bankBookSources } from '../../../accounting/bankSources';
 import {
   buildDetailXlsx,
   buildSummaryXlsx,
@@ -26,7 +27,7 @@ import {
   periodLabel
 } from '../../../accounting/bankLedger';
 import { ledgerAccountForCurrency } from '../../../accounting/posting';
-import type { BankAccountRecord, BankName, CompanyEntity, LedgerCurrency, LedgerEntry, PeriodMode } from '../../../accounting/types';
+import type { BankAccountRecord, BankName, BankSource, CompanyEntity, LedgerCurrency, LedgerEntry, PeriodMode } from '../../../accounting/types';
 import type { LegalEntityId } from '../../../types/mig';
 
 interface BankBooksPanelProps {
@@ -37,6 +38,8 @@ interface BankBooksPanelProps {
   /** Đọc sổ lỗi. Không mở danh mục. */
   ledgerFailed?: boolean;
   mayPrepare: boolean;
+  /** Mở thẳng mục Danh mục tài khoản, với pháp nhân của phiếu đang lập. */
+  openCatalogueFor?: CompanyEntity | null;
   onSaveCatalogue: (entity: CompanyEntity, accounts: BankAccountRecord[]) => Promise<void>;
   onShowToast: (msg: string, type?: 'success' | 'info' | 'error') => void;
 }
@@ -54,11 +57,12 @@ export const BankBooksPanel: React.FC<BankBooksPanelProps> = ({
   ledgerReady,
   ledgerFailed = false,
   mayPrepare,
+  openCatalogueFor = null,
   onSaveCatalogue,
   onShowToast
 }) => {
   const today = vietnamToday();
-  const [screen, setScreen] = useState<'detail' | 'summary' | 'catalogue'>('detail');
+  const [screen, setScreen] = useState<'detail' | 'summary' | 'catalogue'>(openCatalogueFor ? 'catalogue' : 'detail');
   const [mode, setMode] = useState<PeriodMode>('month');
   const [year, setYear] = useState(() => Number(today.iso.slice(0, 4)));
   const [month, setMonth] = useState(() => Number(today.iso.slice(5, 7)));
@@ -70,7 +74,7 @@ export const BankBooksPanel: React.FC<BankBooksPanelProps> = ({
   const [exporting, setExporting] = useState(false);
 
   const scope = scopeEntity(selectedEntity);
-  const accounts = useMemo(() => collectBankAccounts(entries, scope), [entries, scope]);
+  const accounts = useMemo(() => bankBookSources(entries, scope), [entries, scope]);
   const range = periodBounds({ mode, year, month, quarter, customFrom, customTo });
   const label = range ? periodLabel(mode, range, month, quarter) : '';
 
@@ -188,6 +192,7 @@ export const BankBooksPanel: React.FC<BankBooksPanelProps> = ({
           selectedEntity={selectedEntity}
           entries={entries}
           mayPrepare={mayPrepare}
+          startEntity={openCatalogueFor}
           saving={saving}
           onShowToast={onShowToast}
           onSave={async (entity, rows) => {
@@ -304,7 +309,7 @@ function PeriodFilter(props: {
 }
 
 function DetailScreen(props: {
-  accounts: BankAccountRecord[];
+  accounts: BankSource[];
   accountId: string;
   onAccount: (id: string) => void;
   detail: ReturnType<typeof buildBankDetail> | null;
@@ -312,7 +317,7 @@ function DetailScreen(props: {
 }) {
   if (props.accounts.length === 0) {
     return (
-      <EmptyBooks text="Chưa có tài khoản ngân hàng cho pháp nhân đang xem. Thêm MB hoặc TCB (VND và USD) trong Danh mục tài khoản." />
+      <EmptyBooks text="Chưa có tài khoản ngân hàng cho pháp nhân đang xem. Khai trong Danh mục tài khoản, hoặc thêm tài khoản con của 1121, 1122 ở Hệ thống tài khoản." />
     );
   }
   const detail = props.detail;
@@ -335,8 +340,12 @@ function DetailScreen(props: {
       {detail && (
         <>
           <div className="text-xs text-slate-600">
-            {props.label} · TK {detail.account.ledgerAccount} · Số dư đầu ngày {detail.account.openingDate.split('-').reverse().join('/')} theo danh mục:{' '}
-            {formatBalance(detail.account.openingBalance, detail.account.currency)}
+            {props.label} · TK {detail.account.ledgerAccount} ·{' '}
+            {detail.account.openingDate
+              ? `Số dư đầu ngày ${detail.account.openingDate.split('-').reverse().join('/')} ${
+                  detail.account.origin === 'CHART' ? 'theo Số dư đầu kỳ ở Báo cáo tài chính' : 'theo danh mục'
+                }: ${formatBalance(detail.account.openingBalance, detail.account.currency)}`
+              : 'Chưa khai số dư đầu kỳ. Muốn có số dư đầu kỳ, thêm số tài khoản này ở Danh mục tài khoản.'}
           </div>
           <div className="overflow-x-auto border border-slate-200 rounded-xl">
             <table className="w-full text-xs text-left">
@@ -475,6 +484,7 @@ function CatalogueEditor(props: {
   selectedEntity: LegalEntityId;
   entries: readonly LedgerEntry[];
   mayPrepare: boolean;
+  startEntity?: CompanyEntity | null;
   saving: boolean;
   onShowToast: BankBooksPanelProps['onShowToast'];
   onSave: (entity: CompanyEntity, accounts: BankAccountRecord[]) => Promise<void>;
@@ -488,7 +498,7 @@ function CatalogueEditor(props: {
   const [currency, setCurrency] = useState<LedgerCurrency>('VND');
   const [openingBalance, setOpeningBalance] = useState('0');
   const [openingDate, setOpeningDate] = useState(() => vietnamToday().iso);
-  const [entity, setEntity] = useState<CompanyEntity>(scope === 'ALL' ? 'MVN' : scope);
+  const [entity, setEntity] = useState<CompanyEntity>(scope === 'ALL' ? props.startEntity || 'MVN' : scope);
 
   useEffect(() => {
     if (dirty) return;
@@ -561,7 +571,8 @@ function CatalogueEditor(props: {
       )}
       <p className="text-xs text-slate-600">
         Danh mục lưu trong <span className="font-mono">erp_finance_entries</span>, một chứng từ cho mỗi pháp nhân.
-        VND gắn TK 1121, USD gắn TK 1122. Không có số liệu mẫu: thêm đúng số tài khoản MB và TCB đang dùng.
+        VND gắn TK 1121, USD gắn TK 1122. Không có số liệu mẫu: thêm đúng số tài khoản đang dùng.
+        Tài khoản con của 1121, 1122 ở Hệ thống tài khoản tự có trong sổ này; khai cùng số ở đây khi cần số dư đầu kỳ riêng.
       </p>
       {!props.mayPrepare && (
         <p className="text-xs text-amber-800">Chỉ nhân sự Tài chính - Kế toán được sửa danh mục. Bạn vẫn xem được sổ.</p>
