@@ -3,6 +3,14 @@ import { auth, firebaseApp } from './firebase';
 import { blobFailureMessage } from './blobFetchError';
 import { buildSupportStoragePath } from '../support/attachmentAccess';
 import { contentTypeForUpload, isAllowedSupportFile } from '../support/captureSupport';
+import {
+  MAX_SUPPORT_MEDIA_BYTES,
+  likelyInline,
+  opensInline,
+  supportDocumentType,
+  supportDownloadName,
+  supportFileSizeIssue,
+} from '../support/documentFiles';
 
 const DEFAULT_SUPPORT_BUCKET = 'mig-enterprise-support';
 
@@ -28,7 +36,7 @@ export function getSupportStorage(): FirebaseStorage | null {
   return storage;
 }
 
-export const MAX_ATTACHMENT_BYTES = 100 * 1024 * 1024;
+export const MAX_ATTACHMENT_BYTES = MAX_SUPPORT_MEDIA_BYTES;
 export const MAX_ATTACHMENTS = 10;
 
 const COMPRESSIBLE_TYPES = new Set(['image/png', 'image/jpeg', 'image/jpg', 'image/webp']);
@@ -86,15 +94,15 @@ export async function uploadSupportFile(params: {
     throw new Error('Phiên đăng nhập chưa sẵn sàng. Hãy đăng nhập lại rồi gửi phiếu.');
   }
   const prepared = params.alreadyPrepared ? params.file : await compressImageFile(params.file);
-  if (prepared.size > MAX_ATTACHMENT_BYTES) {
-    throw new Error('Tệp vượt quá 100 MB.');
-  }
+  const sizeIssue = supportFileSizeIssue(prepared);
+  if (sizeIssue) throw new Error(sizeIssue);
   const path = storagePath(params.ticketId, uid, params.fileId, prepared.name);
   const fileRef = ref(storage, path);
   const contentType = contentTypeForUpload(prepared);
   await new Promise<void>((resolve, reject) => {
     const task = uploadBytesResumable(fileRef, prepared, {
       contentType,
+      ...(supportDocumentType(prepared.name) ? { contentDisposition: 'attachment' } : {}),
       customMetadata: {
         uploaderUid: uid,
         ticketId: params.ticketId,
@@ -109,7 +117,7 @@ export async function uploadSupportFile(params: {
       () => resolve()
     );
   });
-  return { storagePath: path, contentType: prepared.type, size: prepared.size, name: prepared.name };
+  return { storagePath: path, contentType, size: prepared.size, name: prepared.name };
 }
 
 export { BLOB_CORS_ERROR, BLOB_DENIED_ERROR, blobFailureMessage } from './blobFetchError';
@@ -123,6 +131,43 @@ export async function blobUrlFor(path: string): Promise<string> {
     return URL.createObjectURL(blob);
   } catch (error) {
     throw new Error(blobFailureMessage(error));
+  }
+}
+
+/**
+ * Mở tệp của phiếu góp ý. Ảnh và video mở ở thẻ mới; mọi loại khác tải về máy,
+ * không bao giờ hiển thị trong trang.
+ */
+export async function openSupportAttachment(file: { name: string; contentType: string; storagePath: string }): Promise<void> {
+  const inline = likelyInline(file.contentType || '', file.storagePath);
+  // Mở thẻ ngay trong lượt bấm, nếu chờ tải xong trình duyệt sẽ chặn.
+  const popup = inline ? window.open('', '_blank') : null;
+  if (popup) popup.opener = null;
+  try {
+    const storage = getSupportStorage();
+    if (!storage) throw new Error('Chưa cấu hình bucket lưu tệp.');
+    const blob = await getBlob(ref(storage, file.storagePath)).catch((error: unknown) => {
+      throw new Error(blobFailureMessage(error));
+    });
+    if (inline && opensInline(blob.type)) {
+      const url = URL.createObjectURL(blob);
+      if (popup) popup.location.href = url;
+      else window.location.assign(url);
+      window.setTimeout(() => URL.revokeObjectURL(url), 120000);
+      return;
+    }
+    popup?.close();
+    const url = URL.createObjectURL(new Blob([blob], { type: 'application/octet-stream' }));
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = supportDownloadName(file.name, file.storagePath);
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 60000);
+  } catch (error) {
+    popup?.close();
+    throw error;
   }
 }
 
