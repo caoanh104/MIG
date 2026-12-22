@@ -169,7 +169,7 @@ export const ContractPaymentRequestModal: React.FC<ContractPaymentRequestModalPr
             ? `Lần trước đã lưu đề nghị ${pr.code}, ${pr.requestedAmount.toLocaleString('vi-VN')} đ. Nội dung vừa sửa chưa được lưu. Hãy kiểm tra đề nghị đang mở bên dưới.`
             : '',
           warning,
-          refreshed ? '' : 'Bản ký gửi khách chưa cập nhật đề nghị này. Bấm "Sao chép liên kết ký trực tuyến" để cập nhật trước khi gửi.'
+          refreshed ? '' : 'Liên kết ký gửi khách chưa có đề nghị này. Chưa gửi liên kết, hãy gửi bản in.'
         ].filter(Boolean).join(' ')
       );
       attemptIdRef.current = null;
