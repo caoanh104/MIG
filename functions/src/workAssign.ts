@@ -309,7 +309,7 @@ async function create(store: AssignStore, me: Actor, input: Doc, nowMs: number):
       const rest = coords.filter((p) => p.id !== targets[i].who.id).map((p) => p.id);
       return (['title', 'content', 'dueIso', 'priority'] as const).every((k) => old[k] === c[k]) &&
         old.sourceKind === sourceKind && old.sourceText === sourceText && old.targetKind === targets[i].kind &&
-        (old.assigneeUid === targets[i].who.id || !!old.viaUid) && strs(old.coordUids).join() === rest.join();
+        ((old.assigneeUid === targets[i].who.id && old.entity === targets[i].entity) || !!old.viaUid) && strs(old.coordUids).join() === rest.join();
     });
     if (!same) wrong('Lần giao trước đã được lưu. Đóng cửa sổ này, mở việc đó trong danh sách để sửa.');
     return { ok: true, writes: [], notices: olds.flatMap((old) => assignedNotices(me, old)) };
