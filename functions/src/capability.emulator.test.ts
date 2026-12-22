@@ -61,6 +61,8 @@ async function main() {
   const vp = await person('cp-vp', 'PHONG_HANH_CHINH_NHAN_SU');
   const kd = await person('cp-kd', 'PHONG_KINH_DOANH', { role: 'DEPT_HEAD' });
   const tgd = await person('cp-tgd', 'BAN_TONG_GIAM_DOC');
+  // Như hệ thống thật: Văn phòng có role SUPREME_ADMIN, entity ALL (hàm syncErpUserAccess không tự cấp claim admin).
+  const vpQt = await person('cp-vpqt', 'PHONG_HANH_CHINH_NHAN_SU', { role: 'SUPREME_ADMIN', roleCode: 'SUPREME_ADMIN', entity: 'ALL' });
   const path = 'library/MIG/lib-cpemu0001/v1-iso.pdf';
   await db.collection('erp_library_files').doc('lib-cpemu0001').set({
     id: 'lib-cpemu0001', kind: 'LIBRARY_FILE', entity: 'MIG', ownerDept: 'PHONG_HANH_CHINH_NHAN_SU', folder: 'Hồ sơ năng lực', title: 'ISO', viewLevel: 'PHONG_BAN',
@@ -84,6 +86,9 @@ async function main() {
 
   const decide = { action: 'decide', id, ifMatch: (await doc()).get('updatedAt'), decision: 'APPROVE', reason: '' };
   assert.equal((await call('writeCapability', vp, decide)).error?.status, 'PERMISSION_DENIED');
+  assert.equal((await call('writeCapability', vpQt, decide)).error?.status, 'PERMISSION_DENIED', 'role SUPREME_ADMIN không claim thì không duyệt');
+  const flags = (await call('readCapability', vpQt, {})).result;
+  assert.deepEqual([flags?.canSubmit, flags?.canDecide, flags?.entities], [true, false, ['MIG', 'MVN', 'MSG']]);
   // Bấm duyệt hai lần cùng lúc: chỉ một lần được ghi.
   const twice = await Promise.all([call('writeCapability', tgd, decide), call('writeCapability', tgd, decide)]);
   assert.equal(twice.filter((r) => r.result).length, 1, JSON.stringify(twice));

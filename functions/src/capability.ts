@@ -199,7 +199,9 @@ export async function capabilityWho(caller: Caller, read: Reader, nowMs: number)
   // Quản trị tối cao cũng luôn có hồ sơ theo uid (resolveIdentity đã đối chiếu claim với hồ sơ).
   const p = id.profile;
   const active = caller.claims.locked !== true && isActiveStaff(p);
-  const supreme = active && (id.admin || p.role === 'SUPREME_ADMIN');
+  // Chỉ quản trị thật (claim trong token khớp hồ sơ). Nhân viên Văn phòng có role SUPREME_ADMIN mà không có claim
+  // vẫn thêm, sửa được theo phòng, nhưng không duyệt.
+  const supreme = active && id.admin;
   return {
     uid: caller.uid,
     profileId: text(p.id) || caller.uid,

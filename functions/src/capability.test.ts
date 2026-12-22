@@ -31,6 +31,11 @@ person('kdMvn', 'PHONG_KINH_DOANH', { entity: 'MVN' });
 person('tgd', 'BAN_TONG_GIAM_DOC', { role: 'DEPT_HEAD' });
 person('tgdKiemVp', 'BAN_TONG_GIAM_DOC', { extraDeptUntil: { [HC]: Date.parse('2027-12-31T00:00:00Z') } });
 person('qt', 'PHONG_QA_QC', { role: 'SUPREME_ADMIN', entity: 'ALL' });
+// Như hệ thống thật: người Văn phòng có role SUPREME_ADMIN, entity ALL, token không có claim admin.
+person('vpQt', HC, { role: 'SUPREME_ADMIN', entity: 'ALL' });
+person('tgdAll', 'BAN_TONG_GIAM_DOC', { entity: 'ALL' });
+person('tgdQt', 'BAN_TONG_GIAM_DOC', { role: 'SUPREME_ADMIN', entity: 'ALL', extraDeptUntil: { [HC]: Date.parse('2027-12-31T00:00:00Z') } });
+person('kdAll', 'PHONG_KINH_DOANH', { entity: 'ALL' });
 store['erp_users/hsLienKet'] = { id: 'hsLienKet', email: 'bi-danh@mig.com.vn', fullName: 'Liên kết', status: 'ACTIVE', role: 'STAFF', departmentCode: HC, entity: 'MIG' };
 store['erp_user_by_email/lk@mig.com.vn'] = { profileId: 'hsLienKet' };
 
@@ -213,6 +218,25 @@ async function main() {
   const sup = await ok('quản trị thêm', 'qt', submit({}, { title: 'QT' }));
   await ok('quản trị tự duyệt', 'qt', { action: 'decide', id: sup.id, ifMatch: sup.updatedAt, decision: 'APPROVE' });
 
+  // Role SUPREME_ADMIN không kèm claim: Văn phòng thêm, sửa cho mọi pháp nhân nhưng không duyệt hồ sơ của ai.
+  for (const entity of ['MIG', 'MVN', 'MSG']) {
+    const mine = await ok(`vpQt thêm ${entity}`, 'vpQt', submit({ entity }, { title: `Của vpQt ${entity}` }));
+    const decideIt = { action: 'decide', id: mine.id, ifMatch: mine.updatedAt, decision: 'APPROVE' };
+    await deny('vpQt tự duyệt', 'vpQt', decideIt, 'permission-denied');
+    await deny('claim admin nhưng hồ sơ không phải quản trị', caller('vp', { claims: { admin: true } }), decideIt, 'permission-denied');
+    await ok('Ban TGĐ entity ALL duyệt', 'tgdAll', decideIt);
+    await ok('vpQt sửa bản đã duyệt', 'vpQt', submit({ id: mine.id, entity, ifMatch: get(mine.id).updatedAt }, { title: 'Sửa' }));
+    assert.ok((await view('kdAll')).docs.find((d) => d.id === mine.id)?.current, 'nhân sự entity ALL thấy bản đã duyệt');
+    assert.equal((await view('kdAll')).docs.find((d) => d.id === mine.id)?.draft, null);
+  }
+  const other = await ok('VP thêm', 'vp', submit({}, { title: 'Của vp' }));
+  await deny('vpQt duyệt hồ sơ người khác', 'vpQt', { action: 'decide', id: other.id, ifMatch: other.updatedAt, decision: 'APPROVE' }, 'permission-denied', /Ban Tổng Giám đốc/);
+  await deny('vpQt trả lại hồ sơ người khác', 'vpQt', { action: 'decide', id: other.id, ifMatch: other.updatedAt, decision: 'REJECT', reason: 'Không đạt' }, 'permission-denied');
+  await deny('nhân sự entity ALL phòng khác thêm', 'kdAll', submit(), 'permission-denied');
+  const board = await ok('Ban TGĐ role quản trị, không claim, kiêm VP', 'tgdQt', submit({}, { title: 'tgdQt' }));
+  await deny('không claim thì không tự duyệt', 'tgdQt', { action: 'decide', id: board.id, ifMatch: board.updatedAt, decision: 'APPROVE' }, 'permission-denied', /tự duyệt/);
+  await ok('nhưng duyệt được hồ sơ người khác', 'tgdQt', { action: 'decide', id: other.id, ifMatch: other.updatedAt, decision: 'APPROVE' });
+
   // Cập nhật thẻ có sẵn: một hồ sơ cho mỗi thẻ, duyệt xong thẻ cũ mới ẩn.
   await deny('khóa thẻ lạ', 'vp', submit({ seedKey: '../x' }), 'invalid-argument');
   const s1 = await ok('cập nhật thẻ', 'vp', submit({ seedKey: 'seed-iso-9001-14001' }));
@@ -228,6 +252,8 @@ async function main() {
   assert.deepEqual(await flags('vp'), [true, false, 'MIG']);
   assert.deepEqual(await flags('tgd'), [false, true, '']);
   assert.deepEqual(await flags('kd'), [false, false, '']);
+  assert.deepEqual(await flags('vpQt'), [true, false, 'MIG,MVN,MSG']);
+  assert.deepEqual(await flags('tgdAll'), [false, true, '']);
   assert.deepEqual(await flags('qt'), [true, true, 'MIG,MVN,MSG']);
 }
 

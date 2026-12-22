@@ -55,6 +55,8 @@ assert.equal(canDecideApprovalItem(user('kd', 'PHONG_KINH_DOANH', 'DEPT_HEAD'), 
 assert.equal(canDecideApprovalItem(user('kt', 'PHONG_TAI_CHINH_KE_TOAN'), slip), false);
 assert.equal(canDecideApprovalItem(user('vp', 'PHONG_QA_QC', 'SUPREME_ADMIN'), slip), true);
 
+assert.equal(canDecideApprovalItem(user('vpQt', 'PHONG_HANH_CHINH_NHAN_SU', 'SUPREME_ADMIN'), slip), false);
+
 // Website công khai và cổng khách không đọc hồ sơ mới.
 for (const path of ['src/components/public/PublicWebsite.tsx', 'src/components/portal/PartnerPortal.tsx']) {
   assert.ok(!/capability(Api|Records)|erp_capability_docs/.test(readFileSync(path, 'utf8')), path);

@@ -252,7 +252,9 @@ export function canDecideApprovalItem(
   }
   // Hồ sơ năng lực (18): chỉ Ban TGĐ, không tự duyệt trừ quản trị tối cao. Máy chủ (writeCapability) xét lại.
   if (item.sourceType === 'erp_capability_docs') {
-    return user.role === 'SUPREME_ADMIN' || (user.departmentCode === 'BAN_TONG_GIAM_DOC' && user.id !== item.requesterUid && user.id !== item.createdByUid);
+    // Người Văn phòng mang role SUPREME_ADMIN là bên trình, không phải bên duyệt.
+    if (user.role === 'SUPREME_ADMIN') return user.departmentCode !== 'PHONG_HANH_CHINH_NHAN_SU';
+    return user.departmentCode === 'BAN_TONG_GIAM_DOC' && user.id !== item.requesterUid && user.id !== item.createdByUid;
   }
   if (item.requesterUid && item.requesterUid === user.id) return false;
   if (item.sourceType === 'erp_doc_revisions' || item.moduleCode === '21_KIEM_SOAT_TAI_LIEU') {
