@@ -1,6 +1,6 @@
 import { Modal } from '../common/Modal';
 import React, { useRef, useState } from 'react';
-import { useERP } from '../../context/ERPContext';
+import { getOrGenerateDocToken, useERP } from '../../context/ERPContext';
 import { vietnamDate } from '../../utils/vietnamYear';
 import {
   isCertainlyNotSaved,
@@ -9,7 +9,6 @@ import {
   paymentRequestCodeOwner,
   receiptErrorMessage
 } from '../../utils/receiptCode';
-import { getOrGenerateDocToken } from '../../context/ERPContext';
 import { saveSigningCapabilityToken } from '../../lib/firebase';
 import { appendPaymentRequest, paymentRequestIsSaved } from '../../lib/receiptClaim';
 import { UnconfirmedSaveNotice } from './UnconfirmedSaveNotice';

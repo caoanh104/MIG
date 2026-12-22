@@ -1,6 +1,7 @@
 import { onIdTokenChanged } from 'firebase/auth';
 import { officeAssetExtraSubsystems } from '../utils/officeAssetAccess';
 import { extraDeptSubsystems } from '../utils/extraDepartments';
+import { projectTasks } from '../utils/assignedTask';
 import { branch1ExtraSubsystems } from '../utils/branch1';
 import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import { isOperatingExpense } from '../accounting/posting';
@@ -794,7 +795,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             )
           ]
         : []),
-      syncCollection('erp_projects', INITIAL_TASKS, setTasks),
+      syncCollection('erp_projects', INITIAL_TASKS, (items) => setTasks(projectTasks(items))),
       syncCollection('erp_assets', INITIAL_ASSETS, setAssets),
       syncCollection('erp_login_logs', INITIAL_LOGIN_LOGS, setLoginLogs, false, true, loginLogListEquals(currentUser, auth.currentUser?.uid)),
       syncCollection('erp_approvals', [], (items) => {
@@ -2275,6 +2276,8 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (decision === 'Từ chối' && !reason?.trim()) {
       throw new Error('Cần nhập lý do từ chối.');
     }
+    // Hồ sơ năng lực (18): phải xem nội dung tại phân hệ 18 rồi mới quyết định (hàm writeCapability).
+    if (target.sourceType === 'erp_capability_docs') throw new Error('Mở phân hệ 18 để xem nội dung rồi duyệt hoặc trả lại.');
     // Đề nghị mua (08): tờ trình apr-stk- do máy chủ sở hữu, duyệt qua writeStock.
     if (target.sourceType === 'erp_stock') {
       await (await import('../lib/stockApi')).decideStockApproval(target, decision, reason);
