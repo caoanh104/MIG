@@ -7,6 +7,7 @@ import { getAuth } from 'firebase-admin/auth';
 import { getFirestore } from 'firebase-admin/firestore';
 import { getStorage } from 'firebase-admin/storage';
 import { HttpsError, onCall } from 'firebase-functions/v2/https';
+import { CAPABILITY_COLLECTION, capabilityOpensFile, capabilityWho, isCapabilityId, type CapabilityDoc } from './capability';
 import { CHAT_FILE_BUCKET, CHAT_SERVICE_ACCOUNT, dispositionFor } from './chatFiles';
 import {
   decideLibraryGrant,
@@ -77,6 +78,20 @@ export const grantLibraryFile = onCall({
     /^lib-[a-z0-9-]{6,40}$/.test(fileId) ? db().collection(LIBRARY_COLLECTION).doc(fileId).get() : Promise.resolve(null),
   ]);
   const record = snap && snap.exists ? toLibraryRecord(snap.data()) : MISSING_RECORD;
+  // Mở bản scan từ phân hệ 18: người kiêm nhiệm Văn phòng xem được hồ sơ thì mở được tệp gắn với hồ sơ đó.
+  const capabilityId = text(data.capabilityId);
+  let viaCapability = false;
+  if (mode === 'download' && record.exists && isCapabilityId(capabilityId)) {
+    const read = async (path: string) => {
+      const found = await db().doc(path).get();
+      return found.exists ? (found.data() as Record<string, unknown>) : null;
+    };
+    const [who, capability] = await Promise.all([
+      capabilityWho({ uid, email, emailVerified: token.email_verified === true, claims: token }, read, Date.now()),
+      read(`${CAPABILITY_COLLECTION}/${capabilityId}`),
+    ]);
+    viaCapability = capabilityOpensFile(who, capability as unknown as CapabilityDoc | null, fileId, text(data.path), record);
+  }
   const decision = decideLibraryGrant({
     uid,
     emailVerified: token.email_verified === true,
@@ -91,6 +106,7 @@ export const grantLibraryFile = onCall({
     size: typeof data.size === 'number' ? data.size : Number.NaN,
     contentType: typeof data.contentType === 'string' ? data.contentType : '',
     path: text(data.path),
+    viaCapability,
     record,
     nowMs: Date.now(),
   });

@@ -39,7 +39,6 @@ import {
   DollarSign,
   UserCheck,
   Wrench,
-  Award,
   CheckSquare,
   Sliders,
   Globe,
@@ -50,7 +49,6 @@ import {
   ExternalLink,
   Plus,
   Filter,
-  Download,
   Eye,
   FileSpreadsheet,
   QrCode,
@@ -95,6 +93,7 @@ const SupplierDirectoryPanel = lazy(() => import('../erp/SupplierQuotesPanel').t
 const RdOrderDeskPanel = lazy(() => import('../erp/RdOrderDeskPanel'));
 const OrderDeptDesk = lazy(() => import('../erp/orderDept/OrderDeptDesk'));
 const Branch1Panel = lazy(() => import('../erp/branch1/Branch1Panel'));
+const CapabilityPanel = lazy(() => import('../erp/capability/CapabilityPanel'));
 const LibraryPanel = lazy(() => import('../erp/vanthu/LibraryPanel'));
 const OfficeRegisterPanel = lazy(() => import('../erp/congvan/OfficeRegisterPanel'));
 const WorkPlanPanel = lazy(() => import('../erp/workplan/WorkPlanPanel'));
@@ -324,7 +323,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       case '17_TAI_SAN':
         return [{ title: 'Tài sản', items: erpAssets }];
       case '18_HO_SO_NANG_LUC':
-        return [{ title: 'Nền tảng & Chứng nhận', items: CORE_PLATFORMS }];
+        return [{ title: 'Nền tảng có sẵn (chưa qua duyệt trên hệ thống)', items: CORE_PLATFORMS }];
       case '19_CONG_VIEC_PHE_DUYET':
         return [
           { title: 'Phê duyệt', items: erpApprovals },
@@ -1739,81 +1738,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
       {/* 18: HO SO NANG LUC & CHUNG NHAN */}
       {activeSubsystem === '18_HO_SO_NANG_LUC' && (
-        <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-6">
-          <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-slate-200">
-            <div>
-              <h3 className="text-base font-bold text-slate-900">Hồ Sơ Năng Lực, Bản Quyền & Chứng Nhận Hợp Chuẩn - Hợp Quy</h3>
-              <p className="text-xs text-slate-500">
-                Xuất bộ hồ sơ thầu tự động theo từng pháp nhân, khách hàng mục tiêu và thời điểm chốt.
-              </p>
-            </div>
-            <button
-              onClick={() => {
-                void downloadXlsx('ho-so-thau.xlsx', [
-                  ['Hạng mục', 'Chi tiết'],
-                  ...CORE_PLATFORMS.map((item) => [item.name, item.certNumber])
-                ], { sheetName: 'Hồ sơ thầu' })
-                  .then(() => handleToast('Đã tải hồ sơ thầu dạng Excel.', 'success'))
-                  .catch((error: unknown) => handleToast(xlsxFailureMessage(error), 'error'));
-              }}
-              className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors"
-            >
-              <Download className="w-4 h-4" /> Xuất Hồ Sơ Thầu (Excel)
-            </button>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            <div className="p-5 bg-slate-50 rounded-xl border border-slate-200 space-y-3 text-xs">
-              <h4 className="font-bold text-slate-900 text-sm flex items-center gap-2">
-                <Award className="w-4 h-4 text-purple-600" />
-                Văn Bằng Bảo Hộ Quyền Tác Giả Phần Mềm
-              </h4>
-              <div className="space-y-2">
-                {CORE_PLATFORMS.map((cp, i) => (
-                  <div key={i} className="p-3 bg-white rounded-lg border border-slate-200 space-y-0.5">
-                    <div className="flex justify-between items-center">
-                      <strong className="text-slate-900">{cp.name}</strong>
-                      <span className="font-mono text-blue-700 font-bold">{cp.certNumber}</span>
-                    </div>
-                    <div className="text-slate-500 text-[11px]">Cấp năm {cp.certYear} bởi Cục Bản Quyền Tác Giả</div>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            <div className="p-5 bg-slate-50 rounded-xl border border-slate-200 space-y-3 text-xs">
-              <h4 className="font-bold text-slate-900 text-sm flex items-center gap-2">
-                <ShieldCheck className="w-4 h-4 text-emerald-600" />
-                Chứng Nhận Hợp Chuẩn & Hợp Quy Thiết Bị
-              </h4>
-              <div className="space-y-2">
-                <div className="p-3 bg-white rounded-lg border border-slate-200 space-y-0.5">
-                  <div className="flex justify-between items-center">
-                    <strong className="text-slate-900">Hợp quy QCVN 31:2014/BGTVT (MIG 4G C8i)</strong>
-                    <span className="font-mono text-emerald-700 font-bold">05/SXLR/2023/CĐBVN</span>
-                  </div>
-                  <div className="text-slate-500 text-[11px]">Cục Đường bộ Việt Nam cấp ngày 20/04/2023</div>
-                </div>
-
-                <div className="p-3 bg-white rounded-lg border border-slate-200 space-y-0.5">
-                  <div className="flex justify-between items-center">
-                    <strong className="text-slate-900">Hợp quy QCVN 12:2015/BTTTT (C8i, C6i, M8i, M6i)</strong>
-                    <span className="font-mono text-blue-700 font-bold">Bộ TTTT</span>
-                  </div>
-                  <div className="text-slate-500 text-[11px]">Chứng nhận thiết bị đầu cuối vô tuyến và di động</div>
-                </div>
-
-                <div className="p-3 bg-white rounded-lg border border-slate-200 space-y-0.5">
-                  <div className="flex justify-between items-center">
-                    <strong className="text-slate-900">Chứng nhận ISO 9001:2015 & ISO 14001:2015</strong>
-                    <span className="font-mono text-indigo-700 font-bold">Meritronics VN</span>
-                  </div>
-                  <div className="text-slate-500 text-[11px]">Sản xuất bảng mạch điện tử bo mạch PCB</div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
+        <Suspense fallback={<div className="p-6 text-sm text-slate-500">Đang mở hồ sơ năng lực…</div>}>
+          <CapabilityPanel selectedEntity={selectedEntity} onShowToast={handleToast} />
+        </Suspense>
       )}
 
       {activeSubsystem === '18_HO_SO_NANG_LUC' && (
@@ -2051,7 +1978,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             Xem hồ sơ
                           </button>
                         )}
-                        {ap.status === 'Chờ phê duyệt' && canDecideApprovalItem(currentUser, ap, canConfirmAccountingCash) && (
+                        {ap.status === 'Chờ phê duyệt' && ap.sourceType === 'erp_capability_docs' && canDecideApprovalItem(currentUser, ap) && (
+                          <button
+                            type="button"
+                            onClick={() => onSelectSubsystem('18_HO_SO_NANG_LUC')}
+                            className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-bold"
+                          >
+                            Xem nội dung và duyệt
+                          </button>
+                        )}
+                        {ap.status === 'Chờ phê duyệt' && ap.sourceType !== 'erp_capability_docs' && canDecideApprovalItem(currentUser, ap, canConfirmAccountingCash) && (
                           <div className="flex items-center gap-2">
                             <button
                               type="button"
