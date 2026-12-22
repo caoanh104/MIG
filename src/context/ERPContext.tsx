@@ -6,6 +6,7 @@ import React, { createContext, useContext, useEffect, useMemo, useState } from '
 import { isOperatingExpense } from '../accounting/posting';
 import { flushSync } from 'react-dom';
 import { doc, getDoc, setDoc, updateDoc, writeBatch } from 'firebase/firestore';
+import { contractCollectionWrite } from '../utils/contractCollection';
 import { canConfirmCash, canDecideApprovalItem, canEditSalesThreshold, canReadAllCommissions, canReadPayroll, listEntityScope, approvalListEquals, auditLogListEquals, loginLogListEquals } from '../utils/dutyRoles';
 import { headReviewBlocksApproval } from '../utils/rdHeadReview';
 import { commitFromApproval } from '../lib/attendanceApi';
@@ -1716,6 +1717,13 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   // Atomic & idempotent payment recording
+  const stageContractCollection = async (batch: ReturnType<typeof writeBatch>, contract: ERPContract) => {
+    const docId = sanitizeDocId(contract.id);
+    const ref = doc(db, 'erp_contracts', docId);
+    const stored = (await getDoc(ref)).data();
+    batch.set(ref, sanitizeErpPayload(contractCollectionWrite(contract, docId, stored)), { merge: true });
+  };
+
   const addPayment = async (payment: ERPPayment) => {
     if (inFlightPaymentIdsRef.current.has(payment.id)) {
       return;
@@ -1795,20 +1803,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               : undefined,
             updatedAt: new Date().toISOString()
           };
-          const ctDocId = sanitizeDocId(updatedContractForState.id);
-          const ctPayload = {
-            ...updatedContractForState,
-            id: ctDocId,
-            customerName: updatedContractForState.partnerName,
-            subtotal: updatedContractForState.subtotalValue ?? updatedContractForState.value,
-            totalValue: updatedContractForState.value,
-            remainingAmount: Math.max(0, updatedContractForState.value - newPaidAmount)
-          } as Record<string, unknown>;
-          delete ctPayload.signToken;
-
-          batch.set(doc(db, 'erp_contracts', ctDocId), sanitizeErpPayload(ctPayload), {
-            merge: true
-          });
+          await stageContractCollection(batch, updatedContractForState);
         }
       }
 
@@ -1933,20 +1928,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           updatedAt: new Date().toISOString()
         };
         updatedContract = nextContract;
-        const ctDocId = sanitizeDocId(nextContract.id);
-        const ctPayload = {
-          ...nextContract,
-          id: ctDocId,
-          customerName: nextContract.partnerName,
-          subtotal: nextContract.subtotalValue ?? nextContract.value,
-          totalValue: nextContract.value,
-          remainingAmount: Math.max(0, nextContract.value - newPaidAmount)
-        } as Record<string, unknown>;
-        delete ctPayload.signToken;
-
-        batch.set(doc(db, 'erp_contracts', ctDocId), sanitizeErpPayload(ctPayload), {
-          merge: true
-        });
+        await stageContractCollection(batch, nextContract);
       }
 
       await batch.commit();
@@ -2083,17 +2065,9 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ),
       updatedAt
     };
-    const ctDocId = sanitizeDocId(nextContract.id);
-    const ctPayload = {
-      ...nextContract,
-      id: ctDocId,
-      customerName: nextContract.partnerName,
-      subtotal: nextContract.subtotalValue ?? nextContract.value,
-      totalValue: nextContract.value,
-      remainingAmount: Math.max(0, nextContract.value - (nextContract.paidAmount || 0))
-    } as Record<string, unknown>;
-    delete ctPayload.signToken;
-    await setDoc(doc(db, 'erp_contracts', ctDocId), sanitizeErpPayload(ctPayload), { merge: true });
+    const batch = writeBatch(db);
+    await stageContractCollection(batch, nextContract);
+    await batch.commit();
     setContracts((prev) => prev.map((c) => (c.id === nextContract.id ? nextContract : c)));
   };
 
@@ -2494,7 +2468,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const [contractId, requestId] = sourceId.split('/');
       const contract = contracts.find((item) => item.id === contractId);
       if (contract) {
-        await upsertContract({
+        const nextContract: ERPContract = {
           ...contract,
           paymentRequests: (contract.paymentRequests || []).map((request) =>
             request.id === requestId
@@ -2502,7 +2476,12 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               : request
           ),
           updatedAt: new Date().toISOString()
-        });
+        };
+        // Chỉ ghi các trường thu tiền để kế toán có hồ sơ "Mọi công ty" duyệt được.
+        const batch = writeBatch(db);
+        await stageContractCollection(batch, nextContract);
+        await batch.commit();
+        setContracts((prev) => prev.map((item) => (item.id === nextContract.id ? nextContract : item)));
       }
     }
     if (target.sourceType === 'acceptance' && sourceId.includes('/')) {

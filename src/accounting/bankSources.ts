@@ -144,10 +144,11 @@ export function selectableBanks(banks: readonly BankSource[], currency: LedgerCu
 
 /** Tài khoản có sổ ở tab Sổ tiền gửi: đang dùng, hoặc đã ngừng nhưng còn số dư đầu kỳ hay chứng từ. */
 export function bankBookSources(entries: readonly LedgerEntry[], selected: CompanyEntity | 'ALL'): BankSource[] {
-  return collectBankSources(entries, selected).filter(
+  const banks = collectBankSources(entries, selected);
+  return banks.filter(
     (bank) =>
       bank.selectable !== false ||
       bank.openingBalance !== 0 ||
-      entries.some((entry) => (entry.entity || 'MIG') === bank.entity && bankSideOf(entry, bank) !== null)
+      entries.some((entry) => (entry.entity || 'MIG') === bank.entity && bankSideOf(entry, bank, banks) !== null)
   );
 }

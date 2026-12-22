@@ -156,8 +156,22 @@ export interface BankCurrencySummary {
   closing: number;
 }
 
+/** Một bên tiền gửi của chứng từ đã vào sổ cái nhưng chưa xác định được tài khoản ngân hàng. */
+export interface UnassignedBankLine {
+  date: string;
+  dateLabel: string;
+  entity: CompanyEntity;
+  voucherNo: string;
+  side: 'Nợ' | 'Có';
+  code: string;
+  /** VNĐ như trên sổ cái. */
+  amount: number;
+}
+
 export interface BankSummary {
   period: DateRange;
+  /** Tính đến cuối kỳ, vì chứng từ kỳ trước cũng làm lệch số dư. */
+  unassigned: UnassignedBankLine[];
   byCurrency: BankCurrencySummary[];
 }
 

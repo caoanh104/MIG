@@ -185,6 +185,49 @@ const handEntry = voucher({ id: 'exp-h', code: 'PC-H', voucherKind: 'PHIEU_CHI',
 const handBooks = buildBankSummary(bankBookSources([...both, handEntry], 'MIG'), [...both, handEntry], DECEMBER, 'MIG').byCurrency[0];
 assert.equal(handBooks.credit, M);
 
+// Chuyển nội bộ, bên nhận ghi ở mã gốc 1121
+const transfer = (patch: Partial<LedgerEntry>) =>
+  voucher({ id: 'exp-t', code: 'PC-T', voucherKind: 'PHIEU_CHI', amount: 4 * M, originalAmount: 4 * M, debitAccount: '1121', creditAccount: '11211', bankAccountId: 'ba-tcb', ...patch });
+const closingOf = (docs: LedgerEntry[], id: string) => {
+  const banks = bankBookSources(docs, 'MIG');
+  const book = buildBankDetail(banks.find((item) => item.id === id)!, docs, DECEMBER, banks);
+  return [book.periodDebit, book.periodCredit];
+};
+const unassignedOf = (docs: LedgerEntry[]) =>
+  buildBankSummary(bankBookSources(docs, 'MIG'), docs, DECEMBER, 'MIG').unassigned.map((line) => [line.voucherNo, line.side, line.code, line.amount]);
+const tcbChart = chartDoc('MIG', chartRows(['11211', TCB_NAME, '1121']));
+const oneRoot = [tcbChart, bankDoc('MIG', [tcb, mb]), transfer({})];
+assert.deepEqual(closingOf(oneRoot, 'ba-tcb'), [0, 4 * M]);
+assert.deepEqual(closingOf(oneRoot, 'ba-mb'), [4 * M, 0], 'chỉ MB ghi mã gốc thì MB nhận');
+assert.deepEqual(unassignedOf(oneRoot), []);
+
+const twoRoots = [tcbChart, bankDoc('MIG', [tcb, mb, record({ id: 'ba-acb', bank: 'ACB', accountNumber: '777888' })]), transfer({})];
+assert.deepEqual(closingOf(twoRoots, 'ba-tcb'), [0, 4 * M]);
+assert.deepEqual(closingOf(twoRoots, 'ba-mb'), [0, 0], 'hai tài khoản cùng ghi mã gốc thì không đoán');
+assert.deepEqual(closingOf(twoRoots, 'ba-acb'), [0, 0]);
+assert.deepEqual(unassignedOf(twoRoots), [['PC-T', 'Nợ', '1121', 4 * M]]);
+assert.deepEqual(unassignedOf([...twoRoots.slice(0, 2), transfer({ status: 'PENDING' })]), [], 'chưa duyệt thì chưa vào sổ cái');
+assert.deepEqual(unassignedOf([...twoRoots.slice(0, 2), transfer({ entryDate: '2026-11-30', date: '' })]).length, 1, 'kỳ trước vẫn báo');
+assert.deepEqual(unassignedOf([...twoRoots.slice(0, 2), transfer({ entryDate: '2027-01-02', date: '' })]), []);
+
+// Pháp nhân khác không làm rối, chuyển sang tài khoản USD thì báo vì phiếu không có số USD
+const mvnMb = record({ id: 'ba-mvn', entity: 'MVN' });
+assert.deepEqual(unassignedOf([...oneRoot, bankDoc('MVN', [mvnMb])]), []);
+const usd = record({ id: 'ba-usd', accountNumber: '555666', currency: 'USD', ledgerAccount: '1122' });
+assert.deepEqual(unassignedOf([bankDoc('MIG', [mb, usd]), transfer({ debitAccount: '1122', creditAccount: '1121', bankAccountId: 'ba-mb' })]), [
+  ['PC-T', 'Nợ', '1122', 4 * M]
+]);
+// Phiếu cũ không gắn ngân hàng: không gán bừa, chỉ báo
+assert.deepEqual(unassignedOf([bankDoc('MIG', [mb]), transfer({ debitAccount: '331', creditAccount: '1121', bankAccountId: '' })]), [['PC-T', 'Có', '1121', 4 * M]]);
+
+// Cả hai bên cùng một tài khoản: chuyển 1121 sang 11211 của chính nó không làm đổi số dư
+for (const [debitAccount, creditAccount] of [['11211', '1121'], ['1121', '11211']]) {
+  const own = [tcbChart, bankDoc('MIG', [tcb]), transfer({ debitAccount, creditAccount })];
+  assert.deepEqual(closingOf(own, 'ba-tcb'), [0, 0]);
+  assert.deepEqual(unassignedOf(own), []);
+}
+assert.deepEqual(closingOf([tcbChart, bankDoc('MIG', [tcb, mb]), transfer({ debitAccount: '11211', creditAccount: '1121' })], 'ba-tcb'), [0, 0]);
+
 // Tạm ứng chi bằng mã con
 const advance = buildAdvanceCashOut({
   state: { stage: 'CHO_CHI', payoutPending: 0, approvedAmount: M, advanceId: 'TU-1', request: { entity: 'MIG', requester: 'A' } } as never,

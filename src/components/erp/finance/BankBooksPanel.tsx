@@ -27,7 +27,7 @@ import {
   periodLabel
 } from '../../../accounting/bankLedger';
 import { ledgerAccountForCurrency } from '../../../accounting/posting';
-import type { BankAccountRecord, BankName, BankSource, CompanyEntity, LedgerCurrency, LedgerEntry, PeriodMode } from '../../../accounting/types';
+import type { UnassignedBankLine, BankAccountRecord, BankName, BankSource, CompanyEntity, LedgerCurrency, LedgerEntry, PeriodMode } from '../../../accounting/types';
 import type { LegalEntityId } from '../../../types/mig';
 
 interface BankBooksPanelProps {
@@ -85,7 +85,7 @@ export const BankBooksPanel: React.FC<BankBooksPanelProps> = ({
   }, [accounts, accountId]);
 
   const selectedAccount = accounts.find((account) => account.id === accountId) || null;
-  const detail = selectedAccount && range ? buildBankDetail(selectedAccount, entries, range) : null;
+  const detail = selectedAccount && range ? buildBankDetail(selectedAccount, entries, range, accounts) : null;
   const summary = range ? buildBankSummary(accounts, entries, range, scope) : null;
 
   const exportDetail = async () => {
@@ -177,6 +177,7 @@ export const BankBooksPanel: React.FC<BankBooksPanelProps> = ({
       {!range && screen !== 'catalogue' && (
         <p className="text-xs text-red-700">Kỳ báo cáo không hợp lệ. Chọn tháng, quý, năm hoặc khoảng ngày.</p>
       )}
+      {screen !== 'catalogue' && summary && <UnassignedNotice lines={summary.unassigned} />}
       {screen === 'detail' && (
         <DetailScreen accounts={accounts} accountId={accountId} onAccount={setAccountId} detail={detail} label={label} />
       )}
@@ -472,6 +473,30 @@ function SummaryScreen(props: {
           </div>
         </div>
       ))}
+    </div>
+  );
+}
+
+function UnassignedNotice({ lines }: { lines: readonly UnassignedBankLine[] }) {
+  if (lines.length === 0) return null;
+  const shown = lines.slice(0, 10);
+  return (
+    <div role="alert" className="space-y-1.5 rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900">
+      <p className="font-bold">
+        Có {lines.length} khoản tiền gửi chưa xác định được tài khoản ngân hàng nên chưa lên sổ nào. Số dư ở đây đang lệch với sổ cái.
+      </p>
+      <ul className="space-y-0.5">
+        {shown.map((line, index) => (
+          <li key={`${line.voucherNo}-${line.side}-${index}`}>
+            {line.dateLabel} · {line.entity} · {line.voucherNo} · {line.side} {line.code} · {formatMoney(line.amount, 'VND')}
+          </li>
+        ))}
+      </ul>
+      {lines.length > shown.length && <p>Còn {lines.length - shown.length} khoản khác, xem đủ trong tệp Excel của Bảng tổng hợp.</p>}
+      <p>
+        Mở Định khoản của phiếu, chọn đúng tài khoản ngân hàng. Với phiếu chuyển tiền giữa hai ngân hàng, ghi bên còn lại bằng tài
+        khoản con riêng của ngân hàng đó.
+      </p>
     </div>
   );
 }

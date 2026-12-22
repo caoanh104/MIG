@@ -137,6 +137,15 @@ export async function buildSummaryXlsx(summary: BankSummary, periodText: string,
     paintAmount(total.getCell(9), group.closing, group.currency);
     sheet.addRow([]);
   }
+  if (summary.unassigned.length) {
+    const title = sheet.addRow(['Chứng từ chưa xác định được tài khoản ngân hàng, chưa lên sổ nào (tính đến cuối kỳ)']);
+    title.font = { bold: true, size: 13 };
+    styleHeader(sheet.addRow(['Pháp nhân', 'Ngày', 'Số chứng từ', 'Bên', 'TK', 'Số tiền VNĐ']));
+    for (const item of summary.unassigned) {
+      const line = sheet.addRow([item.entity, item.dateLabel, item.voucherNo, item.side, item.code, item.amount]);
+      paintAmount(line.getCell(6), item.amount, 'VND');
+    }
+  }
   const buffer = await book.xlsx.writeBuffer();
   return new Uint8Array(buffer);
 }

@@ -90,7 +90,8 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
   const mayPrepareFinance = canPrepareFinance(currentUser);
   const mayEditChart = canEditChart(currentUser);
   const [activeTab, setActiveTab] = useState<'cashflow' | 'debts' | 'advances' | 'banks' | 'chart' | 'audited'>('cashflow');
-  const [bankSetupEntity, setBankSetupEntity] = useState<CompanyEntity | null>(null);
+  // Mở tab khai tài khoản từ một phiếu. `at` đổi mỗi lần bấm để tab mở lại đúng pháp nhân của phiếu.
+  const [bankSetup, setBankSetup] = useState<{ entity: CompanyEntity; at: number } | null>(null);
   const [labourOpen, setLabourOpen] = useState(false);
 
   // Modals for Phiếu thu & Phiếu chi
@@ -189,10 +190,13 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
     setIsReceiptOpen(false);
     setIsExpenseOpen(false);
     setPostingEdit(null);
-    setBankSetupEntity(target === 'banks' ? entity : null);
+    setBankSetup({ entity, at: Date.now() });
     setActiveTab(target);
   };
-  useEffect(() => setRDraftContractId(''), [selectedEntity]);
+  useEffect(() => {
+    setRDraftContractId('');
+    setBankSetup(null);
+  }, [selectedEntity]);
 
   const alignDraft = (
     draft: PostingDraft,
@@ -540,7 +544,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
               </button>
               <button
                 onClick={() => {
-                  setBankSetupEntity(null);
+                  setBankSetup(null);
                   setActiveTab('banks');
                 }}
                 className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap shrink-0 ${
@@ -552,7 +556,10 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
                 Sổ tiền gửi
               </button>
               <button
-                onClick={() => setActiveTab('chart')}
+                onClick={() => {
+                  setBankSetup(null);
+                  setActiveTab('chart');
+                }}
                 className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap shrink-0 ${
                   activeTab === 'chart'
                     ? 'bg-white text-slate-900 shadow-xs'
@@ -799,6 +806,8 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
         {activeTab === 'chart' && (
           <Suspense fallback={<div className="text-xs text-slate-500">Đang tải hệ thống tài khoản...</div>}>
             <ChartOfAccountsPanel
+              key={bankSetup?.at || 'chart'}
+              startEntity={bankSetup?.entity}
               selectedEntity={selectedEntity}
               entries={financeEntries}
               ledgerReady={financeLedgerReady}
@@ -815,9 +824,9 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
 
         {activeTab === 'banks' && (
           <BankBooksPanel
-            key={bankSetupEntity || 'books'}
-            openCatalogueFor={bankSetupEntity}
-            selectedEntity={selectedEntity}
+            key={bankSetup?.at || 'books'}
+            openCatalogueFor={bankSetup?.entity}
+            selectedEntity={bankSetup && selectedEntity !== 'ALL' ? bankSetup.entity : selectedEntity}
             ledgerReady={financeLedgerReady}
             ledgerFailed={financeLedgerFailed}
             entries={annotateReceiptJournals(financeEntries, payments)}

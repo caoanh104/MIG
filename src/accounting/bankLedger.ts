@@ -3,7 +3,7 @@ import { effectiveChartFor } from './chartCatalogue';
 import { isIsoDate, viFromIso } from './bankCatalogue';
 import { isConfirmedReceipt } from '../utils/financeReceipt';
 import { parseViDate } from '../utils/viDate';
-import { bankSideOf } from './bankSide';
+import { bankSideOf, unassignedBankSides } from './bankSide';
 import type {
   BankCurrencySummary,
   BankDetailLedger,
@@ -15,9 +15,10 @@ import type {
   LedgerCurrency,
   LedgerEntry,
   LedgerLine,
-  PeriodMode
+  PeriodMode,
+  UnassignedBankLine
 } from './types';
-import { isStoredCatalogue, receiptJournalId, roundMoney } from './posting';
+import { asCompanyEntity, isStoredCatalogue, receiptJournalId, roundMoney } from './posting';
 
 export function isoDate(year: number, month: number, day: number): string {
   const m = String(month).padStart(2, '0');
@@ -144,12 +145,13 @@ export function annotateReceiptJournals<T extends LedgerEntry>(
 export function movementForAccount(
   entry: LedgerEntry,
   account: BankSource,
-  chart?: readonly { code: string; name: string }[]
+  chart?: readonly { code: string; name: string }[],
+  banks?: readonly BankSource[]
 ): Movement | null {
   if (entry.voucherKind === 'PHIEU_THU' && entry.receiptConfirmed !== true) return null;
   if (!isPostedToBank(entry)) return null;
   if (isStoredCatalogue(entry)) return null;
-  const side = bankSideOf(entry, account);
+  const side = bankSideOf(entry, account, banks);
   if (!side) return null;
   if (entry.entity ? entry.entity !== account.entity : !entry.bankAccountId && account.entity !== 'MIG') return null;
   const currency = entry.currency === 'USD' ? 'USD' : entry.currency === 'VND' ? 'VND' : '';
@@ -172,7 +174,9 @@ export function movementForAccount(
 export function buildBankDetail(
   account: BankSource,
   entries: readonly LedgerEntry[],
-  period: DateRange
+  period: DateRange,
+  /** Mọi tài khoản đã khai, để nhận bên nhận của phiếu chuyển tiền nội bộ ghi ở 1121 / 1122. */
+  banks?: readonly BankSource[]
 ): BankDetailLedger {
   const currency = account.currency;
   if (period.to < account.openingDate) {
@@ -180,7 +184,7 @@ export function buildBankDetail(
   }
   const chart = effectiveChartFor(entries, account.entity);
   const movements = entries
-    .map((entry) => movementForAccount(entry, account, chart))
+    .map((entry) => movementForAccount(entry, account, chart, banks))
     .filter((item): item is Movement => item !== null)
     .sort((a, b) => a.date.localeCompare(b.date) || a.voucherNo.localeCompare(b.voucherNo, 'vi'));
 
@@ -240,6 +244,37 @@ export function buildBankDetail(
   };
 }
 
+/** Chứng từ đã vào sổ cái, có TK 1121 / 1122, mà không lên sổ của tài khoản ngân hàng nào. */
+export function unassignedBankLines(
+  accounts: readonly BankSource[],
+  entries: readonly LedgerEntry[],
+  period: DateRange,
+  entity: CompanyEntity | 'ALL'
+): UnassignedBankLine[] {
+  const lines: UnassignedBankLine[] = [];
+  for (const entry of entries) {
+    if (entry.voucherKind === 'PHIEU_THU' && entry.receiptConfirmed !== true) continue;
+    if (!isPostedToBank(entry) || isStoredCatalogue(entry)) continue;
+    const company = asCompanyEntity(entry.entity);
+    if (entity !== 'ALL' && company !== entity) continue;
+    const date = entryDateIso(entry);
+    const amount = Math.round(Number(entry.amount) || 0);
+    if (!date || date > period.to || !(amount > 0)) continue;
+    for (const side of unassignedBankSides(entry, accounts)) {
+      lines.push({
+        date,
+        dateLabel: viFromIso(date),
+        entity: company,
+        voucherNo: (entry.code || entry.entryCode || '').trim(),
+        side: side === 'debit' ? 'Nợ' : 'Có',
+        code: ((side === 'debit' ? entry.debitAccount : entry.creditAccount) || '').trim(),
+        amount
+      });
+    }
+  }
+  return lines.sort((a, b) => a.date.localeCompare(b.date) || a.voucherNo.localeCompare(b.voucherNo, 'vi'));
+}
+
 export function buildBankSummary(
   accounts: readonly BankSource[],
   entries: readonly LedgerEntry[],
@@ -248,7 +283,7 @@ export function buildBankSummary(
 ): BankSummary {
   const scoped = accounts.filter((account) => entity === 'ALL' || account.entity === entity);
   const rows = scoped.map((account) => {
-    const detail = buildBankDetail(account, entries, period);
+    const detail = buildBankDetail(account, entries, period, accounts);
     const row: BankSummaryRow = {
       account,
       opening: detail.opening,
@@ -273,7 +308,7 @@ export function buildBankSummary(
       };
     })
     .filter((group) => group.rows.length > 0);
-  return { period, byCurrency };
+  return { period, unassigned: unassignedBankLines(accounts, entries, period, entity), byCurrency };
 }
 
 export function formatMoney(value: number, currency: LedgerCurrency): string {
