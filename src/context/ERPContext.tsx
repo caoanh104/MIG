@@ -1,6 +1,7 @@
 import { onIdTokenChanged } from 'firebase/auth';
 import { officeAssetExtraSubsystems } from '../utils/officeAssetAccess';
 import { extraDeptSubsystems } from '../utils/extraDepartments';
+import { projectTasks } from '../utils/assignedTask';
 import { branch1ExtraSubsystems } from '../utils/branch1';
 import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import { isOperatingExpense } from '../accounting/posting';
@@ -785,7 +786,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             )
           ]
         : []),
-      syncCollection('erp_projects', INITIAL_TASKS, setTasks),
+      syncCollection('erp_projects', INITIAL_TASKS, (items) => setTasks(projectTasks(items))),
       syncCollection('erp_assets', INITIAL_ASSETS, setAssets),
       syncCollection('erp_login_logs', INITIAL_LOGIN_LOGS, setLoginLogs, false, true, loginLogListEquals(currentUser, auth.currentUser?.uid)),
       syncCollection('erp_approvals', [], (items) => {

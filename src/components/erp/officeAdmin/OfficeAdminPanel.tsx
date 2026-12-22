@@ -58,6 +58,7 @@ import {
 } from '../../../utils/officeAdmin';
 import { claimExcelRows, claimSheetHtml, minutesHtml, travelOrderHtml } from '../../../utils/officeAdminPrint';
 import { shiftAnchor, type CalSpan } from '../../../utils/myCalendar';
+import { adoptMeetingTasks } from '../../../lib/workAssignApi';
 import MyCalendar from './MyCalendar';
 
 interface Props {
@@ -423,12 +424,14 @@ const OfficeAdminPanel: React.FC<Props> = ({ selectedEntity, onShowToast, onOpen
     for (let index = 0; index < conclusions.length; index += 1) {
       const row = conclusions[index];
       if (!row.text.trim()) continue;
-      if (!tasks.some((task) => task.id === row.taskId) && !taskStatus[row.taskId]) {
+      // Kết luận đã giao từ lần lưu trước thì không tạo lại (việc do máy chủ quản lý, xem functions/src/workAssign.ts).
+      if (!draft.conclusions[index]?.taskId && !tasks.some((task) => task.id === row.taskId) && !taskStatus[row.taskId]) {
         await upsertTask(taskFromConclusion({ ...draft, conclusions }, row, index, stamp));
       }
     }
     const next = { ...draft, conclusions, status: 'MINUTED', updatedAt: stamp };
     await saveOffice(next);
+    if (actor) await adoptMeetingTasks(actor, next.id);
     await audit('BIEN_BAN', next, `Lưu biên bản ${next.title}`);
     setDraft(null);
     onShowToast('Đã lưu biên bản và giao việc phát sinh.', 'success');
@@ -608,7 +611,7 @@ const OfficeAdminPanel: React.FC<Props> = ({ selectedEntity, onShowToast, onOpen
       {tab === 'minutes' && (
         <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4">
           <h3 className="text-sm font-bold text-slate-900">Biên bản họp và việc phát sinh</h3>
-          <p className="text-xs text-slate-600">Mỗi kết luận tạo một việc ở Mục 19, giao người thực hiện và hạn. Trạng thái việc hiện lại trên cuộc họp.</p>
+          <p className="text-xs text-slate-600">Mỗi kết luận tạo một việc, giao người thực hiện và hạn. Theo dõi ở Mục 23, thẻ Giao việc; trạng thái việc hiện lại trên cuộc họp.</p>
           <ul className="space-y-2">
             {docs.filter((doc) => doc.kind === 'MEETING' && (manager || doc.ownerUid === uid || doc.participantUids.includes(uid) || doc.chairUid === uid)).length === 0 && (
               <li className="text-xs text-slate-500">Chưa có cuộc họp để ghi biên bản.</li>
