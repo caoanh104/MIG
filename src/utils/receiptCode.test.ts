@@ -3,6 +3,7 @@ import {
   alternateReceiptCode,
   isCertainlyNotSaved,
   mayRenameReceipt,
+  newAttemptId,
   nextCollectionCode,
   nextPaymentRequestCode,
   paymentRequestCodeOwner,
@@ -48,6 +49,9 @@ const loose = { id: 'pay-1', createKey: 'pay-1', code: 'DNTT-2027-201', contract
 const storedLoose = { ...loose, id: 'DNTT-2027-201' };
 assert.equal(receiptSlot('DNTT-2027-201', storedLoose, loose), 'OWN');
 assert.equal(receiptSlot('DNTT-2027-201', storedLoose, { ...loose, id: 'pay-2', createKey: 'pay-2' }), 'TAKEN');
+// Sửa cả hợp đồng rồi gửi lại trong cùng lần lập: vẫn là phiếu đó.
+assert.equal(receiptSlot('DNTT-2027-201', storedLoose, { ...loose, contractId: 'ct-b' }), 'OWN');
+assert.notEqual(newAttemptId('pay'), newAttemptId('pay'));
 assert.equal(mayRenameReceipt(loose), true);
 
 // Phiếu Kế toán lập nối định khoản theo mã: không tự đổi mã.

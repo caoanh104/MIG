@@ -1,10 +1,12 @@
 /** Giữ mã phiếu thu khi lập mới: đọc và ghi trong một giao dịch, không đè lên phiếu của hợp đồng khác. */
-import { doc, getDocFromServer, runTransaction } from 'firebase/firestore';
-import { db, sanitizeDocId } from './firebase';
+import { deleteField, doc, getDocFromServer, runTransaction } from 'firebase/firestore';
+import { db, sanitizeDocId, sanitizeErpPayload } from './firebase';
+import type { ContractPaymentRequest } from '../types/erp';
 import {
   alternateReceiptCode,
   mayRenameReceipt,
   receiptCodeCandidates,
+  receiptDocId,
   ReceiptError,
   receiptSlot,
   type ReceiptLike,
@@ -13,13 +15,14 @@ import {
 /**
  * Trả về mã dùng được. `saved` = phiếu đã được ghi luôn trong giao dịch (chỉ khi có `payloadFor`).
  * `warning` = đề nghị này đã có phiếu được Kế toán xác nhận, không ghi gì thêm.
- * Người không có quyền đọc phiếu ở mã đó thì dùng mã có hậu tố riêng của đề nghị.
+ * Người không có quyền đọc phiếu thu nào thì dùng mã có hậu tố riêng của đề nghị.
  */
 export async function claimReceiptCode(
   next: ReceiptLike,
   visible: readonly ReceiptLike[],
   payloadFor: ((code: string) => Record<string, unknown>) | null
 ): Promise<{ code: string; saved: boolean; warning?: string }> {
+  let anyRead = false;
   for (const code of receiptCodeCandidates(next, visible)) {
     const ref = doc(db, 'erp_payments', code);
     let read = false;
@@ -32,28 +35,62 @@ export async function claimReceiptCode(
         if (payloadFor && (found === 'FREE' || found === 'OWN')) tx.set(ref, payloadFor(code), { merge: true });
         return found;
       });
+      anyRead = true;
       if (slot === 'CONFIRMED') {
         return { code, saved: true, warning: `Đề nghị này đã có phiếu thu ${code} được Kế toán xác nhận, không lập lại.` };
       }
       if (slot !== 'TAKEN') return { code, saved: Boolean(payloadFor) };
     } catch (error) {
-      const hidden = !read && (error as { code?: string })?.code === 'permission-denied';
-      if (!hidden) throw error;
-      return { code: mayRenameReceipt(next) ? alternateReceiptCode(next) : code, saved: false };
+      // Không được đọc mã này (phiếu của pháp nhân khác): thử mã tiếp theo.
+      if (read || !isDenied(error)) throw error;
     }
   }
+  // Không đọc được mã nào: tài khoản không có quyền xem phiếu thu nhưng vẫn được lập.
+  if (!anyRead) return { code: mayRenameReceipt(next) ? alternateReceiptCode(next) : receiptDocId(next.code || ''), saved: false };
   throw new ReceiptError(`Mã phiếu thu ${next.code || ''} đã dùng cho hợp đồng khác. Phiếu chưa được lưu, hãy bấm lập lại.`);
 }
 
-/** Đọc thẳng máy chủ xem phiếu của lần lập này đã được ghi chưa. */
+function isDenied(error: unknown): boolean {
+  return (error as { code?: string })?.code === 'permission-denied';
+}
+
+/** Đọc thẳng máy chủ xem phiếu của lần lập này đã được ghi chưa. Không đọc được mã nào thì báo lỗi, không đoán. */
 export async function findSavedReceipt(payment: ReceiptLike, visible: readonly ReceiptLike[]): Promise<string | null> {
   const next = { ...payment, createKey: payment.createKey || payment.id };
+  let anyRead = false;
   for (const code of receiptCodeCandidates(next, visible)) {
-    const snap = await getDocFromServer(doc(db, 'erp_payments', code));
-    if (!snap.exists()) continue;
-    if (receiptSlot(code, snap.data() as ReceiptLike, next) !== 'TAKEN') return code;
+    try {
+      const snap = await getDocFromServer(doc(db, 'erp_payments', code));
+      anyRead = true;
+      if (snap.exists() && receiptSlot(code, snap.data() as ReceiptLike, next) !== 'TAKEN') return code;
+    } catch (error) {
+      if (!isDenied(error)) throw error;
+    }
   }
+  if (!anyRead) throw new ReceiptError('Tài khoản không có quyền xem phiếu thu.');
   return null;
+}
+
+/**
+ * Thêm một đề nghị vào hợp đồng trong giao dịch, chỉ đụng tới danh sách đề nghị.
+ * Đã có đề nghị cùng id thì không ghi gì và trả về bản trên máy chủ.
+ */
+export async function appendPaymentRequest(contractId: string, request: ContractPaymentRequest): Promise<ContractPaymentRequest> {
+  const ref = doc(db, 'erp_contracts', sanitizeDocId(contractId));
+  return runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists()) throw new ReceiptError('Không tìm thấy hợp đồng trên máy chủ.');
+    const stored = (snap.data().paymentRequests || []) as ContractPaymentRequest[];
+    const existing = stored.find((item) => item.id === request.id);
+    if (existing) return existing;
+    const clean = JSON.parse(JSON.stringify(sanitizeErpPayload(request))) as ContractPaymentRequest;
+    tx.update(ref, {
+      paymentRequests: [...stored, clean],
+      updatedAt: new Date().toISOString(),
+      signToken: deleteField(),
+    });
+    return clean;
+  });
 }
 
 /** Đọc thẳng máy chủ xem đề nghị thanh toán đã nằm trên hợp đồng chưa. */

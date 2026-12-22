@@ -16,7 +16,7 @@ import { PRODUCTS_LIST, SUBSYSTEMS, kd04CatalogFor } from '../../data/migData';
 import { bomIsComplete, bomLinesFromContractItems, bomTotal, ProjectBomLine } from '../../utils/projectBom';
 import { isGeneratedInvoiceNumber } from '../../utils/invoiceNumber';
 import { endOfYear, quarterLabel, startOfYear, vietnamDate, vietnamYear } from '../../utils/vietnamYear';
-import { isCertainlyNotSaved, nextCollectionCode, receiptErrorMessage } from '../../utils/receiptCode';
+import { isCertainlyNotSaved, newAttemptId, nextCollectionCode, receiptErrorMessage } from '../../utils/receiptCode';
 import { findSavedReceipt } from '../../lib/receiptClaim';
 import { UnconfirmedSaveNotice } from './UnconfirmedSaveNotice';
 import { todayVi } from '../../utils/csv';
@@ -634,6 +634,8 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
   const [payRequestId, setPayRequestId] = useState('');
   const paySavingRef = useRef(false);
   const [paySaving, setPaySaving] = useState(false);
+  // id và mã của lần lập, giữ tới khi lưu xong: lần gửi trước có tới máy chủ muộn thì vẫn là cùng một phiếu.
+  const payAttemptRef = useRef<{ id: string; code: string } | null>(null);
   // Lần lập báo lỗi mà chưa chắc đã lưu: form khóa, gửi lại đúng phiếu này hoặc đọc máy chủ để biết kết quả.
   const [unconfirmedPay, setUnconfirmedPay] = useState<{ payment: ERPPayment; message: string } | null>(null);
   const [invoiceDrafts, setInvoiceDrafts] = useState<
@@ -1863,6 +1865,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
   };
 
   const finishPayForm = (code: string, amount: number, warning?: string) => {
+    payAttemptRef.current = null;
     setUnconfirmedPay(null);
     setPayContractId('');
     setPayAmount('');
@@ -1924,9 +1927,10 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
     }
     const cust = customers.find((c) => c.name === ct.partnerName);
     const sourceContract = ct;
+    const attempt = (payAttemptRef.current ??= { id: newAttemptId('pay'), code: nextCollectionCode(payments) });
     const newPay: ERPPayment = {
-      id: requestOnSource ? `pay-${requestOnSource.id}` : `pay-${Date.now()}`,
-      code: requestOnSource ? `PT-${requestOnSource.code}`.slice(0, 64) : nextCollectionCode(payments),
+      id: requestOnSource ? `pay-${requestOnSource.id}` : attempt.id,
+      code: requestOnSource ? `PT-${requestOnSource.code}`.slice(0, 64) : attempt.code,
       contractId: sourceContract.id,
       contractCode: sourceContract.code,
       customerId: cust?.id || sourceContract.customerId,

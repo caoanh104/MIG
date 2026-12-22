@@ -35,11 +35,15 @@ function sameContract(a: ReceiptLike, b: ReceiptLike): boolean {
   return Boolean(a.contractCode) && a.contractCode === b.contractCode;
 }
 
+/** Mã riêng của một lần lập. Có phần ngẫu nhiên để hai người lập cùng lúc không trùng nhau. */
+export function newAttemptId(prefix: 'pay' | 'pr'): string {
+  return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
 /** Cùng một lần lập (bấm lại sau khi lỗi mạng), hoặc cùng một đề nghị của cùng hợp đồng. */
 export function sameReceipt(stored: ReceiptLike, next: ReceiptLike): boolean {
-  if (!sameContract(stored, next)) return false;
   if (next.createKey && stored.createKey === next.createKey) return true;
-  if (!next.paymentRequestId) return false;
+  if (!next.paymentRequestId || !sameContract(stored, next)) return false;
   if (stored.paymentRequestId) return stored.paymentRequestId === next.paymentRequestId;
   return Boolean(stored.paymentRequestCode) && stored.paymentRequestCode === next.paymentRequestCode;
 }

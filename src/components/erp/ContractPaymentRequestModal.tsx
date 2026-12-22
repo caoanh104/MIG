@@ -4,11 +4,12 @@ import { useERP } from '../../context/ERPContext';
 import { vietnamDate } from '../../utils/vietnamYear';
 import {
   isCertainlyNotSaved,
+  newAttemptId,
   nextPaymentRequestCode,
   paymentRequestCodeOwner,
   receiptErrorMessage
 } from '../../utils/receiptCode';
-import { paymentRequestIsSaved } from '../../lib/receiptClaim';
+import { appendPaymentRequest, paymentRequestIsSaved } from '../../lib/receiptClaim';
 import { UnconfirmedSaveNotice } from './UnconfirmedSaveNotice';
 import { buildApprovalRequest } from '../../utils/approvals';
 import { todayVi } from '../../utils/csv';
@@ -39,7 +40,6 @@ interface ContractPaymentRequestModalProps {
   isOpen: boolean;
   onClose: () => void;
   contract: ERPContract;
-  onSaveContract: (updated: ERPContract) => Promise<void>;
   onOpenOnlineSigning: (type: 'paymentRequest', contractId: string, subId: string) => void;
   getPublicSigningUrl: (type: 'paymentRequest', contractId: string, subId: string) => string;
 }
@@ -48,7 +48,6 @@ export const ContractPaymentRequestModal: React.FC<ContractPaymentRequestModalPr
   isOpen,
   onClose,
   contract,
-  onSaveContract,
   onOpenOnlineSigning,
   getPublicSigningUrl
 }) => {
@@ -66,6 +65,9 @@ export const ContractPaymentRequestModal: React.FC<ContractPaymentRequestModalPr
   const [typedCode, setTypedCode] = useState<string | null>(null);
   const code = typedCode ?? nextPaymentRequestCode(company.id, nextBatch, contracts, payments);
   const savingRef = useRef(false);
+  // id của lần lập, giữ tới khi lưu xong: lần gửi trước có tới máy chủ muộn thì vẫn là cùng một đề nghị.
+  const attemptIdRef = useRef<string | null>(null);
+  const [savedNotice, setSavedNotice] = useState('');
   const [formError, setFormError] = useState('');
   // Lần lập báo lỗi mà chưa chắc đã lưu: form khóa, gửi lại đúng đề nghị này hoặc đọc máy chủ để biết kết quả.
   const [unconfirmed, setUnconfirmed] = useState<{ pr: ContractPaymentRequest; message: string } | null>(null);
@@ -87,8 +89,11 @@ export const ContractPaymentRequestModal: React.FC<ContractPaymentRequestModalPr
 
   const autoWords = numberToVietnameseWords(requestedAmount);
 
-  /** Phiếu thu chờ xác nhận và tờ trình duyệt của một đề nghị đã lưu. Chạy lại không sinh phiếu thứ hai. */
-  const finishRequest = async (pr: ContractPaymentRequest) => {
+  /**
+   * Phiếu thu chờ xác nhận và tờ trình duyệt của một đề nghị đã lưu. Chạy lại không sinh phiếu thứ hai.
+   * Đề nghị đã có phiếu được xác nhận thì trả về câu báo và không trình duyệt nữa.
+   */
+  const finishRequest = async (pr: ContractPaymentRequest): Promise<string> => {
     const linkedReceipt: ERPPayment = {
       id: `pay-${pr.id}`,
       code: `PT-${pr.code}`.slice(0, 64),
@@ -109,7 +114,8 @@ export const ContractPaymentRequestModal: React.FC<ContractPaymentRequestModalPr
       accountingStatus: 'PENDING_ACCOUNTING',
       updatedAt: new Date().toISOString()
     };
-    await upsertPayment(linkedReceipt);
+    const { warning } = await upsertPayment(linkedReceipt);
+    if (warning) return warning;
     await upsertApproval(
       buildApprovalRequest({
         id: `apr-pr-${pr.id}`,
@@ -123,6 +129,7 @@ export const ContractPaymentRequestModal: React.FC<ContractPaymentRequestModalPr
         moduleCode: 'KD06'
       })
     );
+    return '';
   };
 
   const whileSaving = async (work: () => Promise<void>) => {
@@ -137,15 +144,15 @@ export const ContractPaymentRequestModal: React.FC<ContractPaymentRequestModalPr
     }
   };
 
-  /** Lưu đề nghị lên hợp đồng (bỏ qua nếu đã có) rồi lập phiếu thu và trình duyệt. Chạy lại không sinh bản thứ hai. */
-  const saveRequest = async (pr: ContractPaymentRequest, retry: boolean, alreadyOnContract = false) => {
-    let onContract = alreadyOnContract || list.some((item) => item.id === pr.id);
+  /** Thêm đề nghị vào hợp đồng trên máy chủ (đã có thì dùng bản đó) rồi lập phiếu thu và trình duyệt. Chạy lại không sinh bản thứ hai. */
+  const saveRequest = async (draft: ContractPaymentRequest, retry: boolean) => {
+    let pr = draft;
+    let onContract = false;
     try {
-      if (!onContract) {
-        await onSaveContract({ ...contract, paymentRequests: [...list, pr], updatedAt: new Date().toISOString() });
-        onContract = true;
-      }
-      await finishRequest(pr);
+      pr = await appendPaymentRequest(contract.id, draft);
+      onContract = true;
+      setSavedNotice(await finishRequest(pr));
+      attemptIdRef.current = null;
       setUnconfirmed(null);
       setTypedCode(null);
       setSelectedPR(pr);
@@ -166,9 +173,9 @@ export const ContractPaymentRequestModal: React.FC<ContractPaymentRequestModalPr
       setUnconfirmed({ pr, message: 'Chưa đọc được máy chủ để kiểm tra.' });
       return;
     }
-    if (onContract) return saveRequest(pr, true, true);
+    if (onContract) return saveRequest(pr, true);
     setUnconfirmed(null);
-    setTypedCode(null);
+    setTypedCode(pr.code);
     setFormError('Máy chủ chưa lưu đề nghị này. Có thể sửa rồi lập lại.');
   };
 
@@ -183,7 +190,7 @@ export const ContractPaymentRequestModal: React.FC<ContractPaymentRequestModalPr
       return;
     }
     const newPR: ContractPaymentRequest = {
-      id: `pr-${Date.now()}`,
+      id: (attemptIdRef.current ??= newAttemptId('pr')),
       code: requestCode,
       batchNumber: nextBatch,
       date,
@@ -231,6 +238,7 @@ export const ContractPaymentRequestModal: React.FC<ContractPaymentRequestModalPr
                 const n = list.length + 1;
                 setTypedCode(null);
                 setFormError('');
+                setSavedNotice('');
                 setMilestoneName(`Đề nghị thanh toán Đợt ${n} theo Hợp đồng số ${contract.code}`);
                 setIsCreating(true);
               }}
@@ -288,6 +296,7 @@ export const ContractPaymentRequestModal: React.FC<ContractPaymentRequestModalPr
                     key={pr.id}
                     onClick={() => {
                       if (locked) return;
+                      setSavedNotice('');
                       setSelectedPR(pr);
                       setIsCreating(false);
                     }}
@@ -436,6 +445,9 @@ export const ContractPaymentRequestModal: React.FC<ContractPaymentRequestModalPr
               </form>
             ) : selectedPR ? (
               <div className="space-y-4">
+                {savedNotice && (
+                  <p role="status" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs font-semibold text-amber-900">{savedNotice}</p>
+                )}
                 <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-100 p-3 rounded-xl border border-slate-200">
                   <div className="flex items-center gap-2">
                     <button
