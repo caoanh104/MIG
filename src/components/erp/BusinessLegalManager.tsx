@@ -1231,7 +1231,6 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
           isOpen={!!currentPaymentReqContract}
           onClose={() => setPaymentReqContract(null)}
           contract={currentPaymentReqContract}
-          onSaveContract={upsertContract}
           onOpenOnlineSigning={(type, cId, sId) => {
             setPaymentReqContract(null);
             openOnlineSigning(type, cId, sId);
