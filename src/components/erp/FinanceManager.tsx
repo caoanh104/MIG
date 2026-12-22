@@ -5,7 +5,7 @@ import React, { Suspense, lazy, useMemo, useState } from 'react';
 import { useERP } from '../../context/ERPContext';
 import { ERPPayment, ERPExpense } from '../../types/erp';
 import { LegalEntityId } from '../../types/mig';
-import { COMPANY_CONFIG, numberToVietnameseWords } from '../../config/company';
+import { getCompanyProfile, numberToVietnameseWords } from '../../config/company';
 import { buildApprovalRequest } from '../../utils/approvals';
 import { isBookedExpense, isConfirmedReceipt, isPendingAccountingReceipt } from '../../utils/financeReceipt';
 import { canEditChart, canPrepareFinance, listEntityScope, recordEntityFor } from '../../utils/dutyRoles';
@@ -235,7 +235,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
       method: rMethod,
       bankRef: rMethod === 'Chuyển khoản Ngân hàng' ? rBankRef : undefined,
       note: rNote,
-      collector: COMPANY_CONFIG.chiefAccountant,
+      collector: getCompanyProfile(ct.entity).chiefAccountant,
       entity: asCompanyEntity(ct.entity),
       updatedAt: new Date().toISOString()
     };
@@ -618,7 +618,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
             <div className="text-xl font-black text-blue-700 font-mono mt-1 tabular-nums">
               {netCashflow.toLocaleString('vi-VN')} đ
             </div>
-            <span className="text-[11px] text-blue-600">STK: {COMPANY_CONFIG.bankAccount}</span>
+            <span className="text-[11px] text-blue-600">STK: {getCompanyProfile(selectedEntity).bankAccount}</span>
           </div>
 
           <div className="p-4 bg-amber-50/70 rounded-xl border border-amber-200">

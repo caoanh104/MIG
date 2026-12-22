@@ -14,7 +14,7 @@ import {
   FileText,
 } from 'lucide-react';
 import { useERP } from '../../context/ERPContext';
-import { COMPANY_CONFIG } from '../../config/company';
+import { getCompanyProfile } from '../../config/company';
 import { printAssetHandoverA4, exportAssetHandoverToWord } from '../../utils/wordExportUtils';
 import { fetchErpDocumentById, fetchSigningCapabilityToken } from '../../lib/firebase';
 import { ERPAsset } from '../../types/erp';
@@ -166,7 +166,7 @@ export const AssetQRVerificationPortal: React.FC<AssetQRVerificationPortalProps>
                     VERIFIED
                   </span>
                 </div>
-                <p className="text-xs text-slate-400">{COMPANY_CONFIG.name}</p>
+                <p className="text-xs text-slate-400">{getCompanyProfile(asset.entity).name}</p>
               </div>
             </div>
           </div>
@@ -242,12 +242,12 @@ export const AssetQRVerificationPortal: React.FC<AssetQRVerificationPortalProps>
                   <p className="text-slate-400">Phòng ban: {asset.holderDept || asset.department}</p>
                   <p className="text-slate-400 flex items-center gap-1">
                     <MapPin className="w-3.5 h-3.5 text-slate-500" /> Vị trí:{' '}
-                    {asset.location || COMPANY_CONFIG.address}
+                    {asset.location || getCompanyProfile(asset.entity).address}
                   </p>
                 </>
               ) : (
                 <p className="text-sm font-bold text-white">
-                  Thiết bị chính hãng do {COMPANY_CONFIG.shortName} xác thực
+                  Thiết bị chính hãng do {getCompanyProfile(asset.entity).shortName} xác thực
                 </p>
               )}
             </div>

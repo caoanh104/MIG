@@ -16,7 +16,14 @@ import {
   AssetAssignmentRecord,
   DigitalSignatureInfo
 } from '../types/erp';
-import { getCompanyProfile, numberToVietnameseWords, escapeHtmlStrict } from '../config/company';
+import { getCompanyProfile, numberToVietnameseWords, escapeHtmlStrict, type CompanyLegalProfile } from '../config/company';
+import {
+  BLANK_LINE,
+  FILL_BY_HAND_NOTE,
+  inheritedPartyBSignature,
+  printedRepresentative,
+  wrongRepresentativeBanner
+} from './companyRepresentative';
 import { printHtmlDocument } from './printUtils';
 
 const e = escapeHtmlStrict;
@@ -114,10 +121,14 @@ function renderNationalHeaderHtml(entity: 'MIG' | 'MVN' | 'MSG', docCode: string
       <td class="no-border" style="width:54%; text-align:center; vertical-align:top; border:none;">
         <div style="font-weight:bold; font-size:12pt;">CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM</div>
         <div style="font-weight:bold; font-size:12pt; text-decoration:underline;">Độc lập - Tự do - Hạnh phúc</div>
-        <div style="font-style:italic; font-size:11pt; margin-top:6pt;">Hà Nội, ngày ${e(dateStr)}</div>
+        <div style="font-style:italic; font-size:11pt; margin-top:6pt;">${e(company.issuePlace)}, ngày ${e(dateStr)}</div>
       </td>
     </tr>
   </table>`;
+}
+
+function partyBLabel(company?: CompanyLegalProfile): string {
+  return !company || company.id === 'MIG' ? 'CÔNG TY MIG' : company.shortName;
 }
 
 function renderTwoPartySignaturesHtml(
@@ -126,7 +137,8 @@ function renderTwoPartySignaturesHtml(
   partyASig?: DigitalSignatureInfo,
   partyBTitle?: string,
   partyBRep?: string,
-  partyBSig?: DigitalSignatureInfo
+  partyBSig?: DigitalSignatureInfo,
+  company?: CompanyLegalProfile
 ): string {
   const safePartyASrc = sanitizeSignatureImgSrc(partyASig?.signatureDataUrl);
   const safePartyBSrc = sanitizeSignatureImgSrc(partyBSig?.signatureDataUrl);
@@ -145,14 +157,18 @@ function renderTwoPartySignaturesHtml(
         <div style="font-weight:bold; font-size:12pt;">${e(partyASig?.signerName || partyARep || '')}</div>
       </td>
       <td class="no-border" style="width:50%; text-align:center; vertical-align:top; border:none;">
-        <div style="font-weight:bold; font-size:12pt; text-transform:uppercase;">ĐẠI DIỆN BÊN B (CÔNG TY MIG)</div>
+        <div style="font-weight:bold; font-size:12pt; text-transform:uppercase;">ĐẠI DIỆN BÊN B (${e(partyBLabel(company))})</div>
         <div style="font-style:italic; font-size:11pt;">(${e(partyBTitle || 'Ký, ghi rõ họ tên và đóng dấu pháp nhân')})</div>
         <div style="min-height:95px; margin:10pt 0;">
           ${partyBSig?.signed && safePartyBSrc
             ? `<img src="${safePartyBSrc}" alt="Chữ ký Bên B MIG" style="max-height:105px;" />`
             : '<div style="height:80px;"></div>'}
         </div>
-        <div style="font-weight:bold; font-size:12pt;">${e(partyBSig?.signerName || partyBRep || '')}</div>
+        ${partyBSig?.signerName || partyBRep || !company
+          ? `<div style="font-weight:bold; font-size:12pt;">${e(partyBSig?.signerName || partyBRep || '')}</div>`
+          : `<div style="font-size:12pt;">Họ và tên: ${BLANK_LINE}</div>
+        <div style="font-size:12pt;">Chức danh: ${BLANK_LINE}</div>
+        <div style="font-size:10.5pt; font-style:italic;">${FILL_BY_HAND_NOTE}</div>`}
       </td>
     </tr>
   </table>`;
@@ -161,6 +177,8 @@ function renderTwoPartySignaturesHtml(
 // 1. BÁO GIÁ (QUOTE)
 export function buildQuoteHtml(quote: ERPQuote): string {
   const company = getCompanyProfile(quote.entity);
+  const partyB = quote.partyBSignature;
+  const rep = printedRepresentative(company, partyB);
   const rowsHtml = quote.items
     .map(
       (item, idx) => `
@@ -177,7 +195,7 @@ export function buildQuoteHtml(quote: ERPQuote): string {
     .join('');
 
   return `
-    ${renderNationalHeaderHtml(quote.entity, quote.code, quote.date)}
+    ${wrongRepresentativeBanner(company.id, partyB)}${renderNationalHeaderHtml(quote.entity, quote.code, quote.date)}
     <div style="text-align:center; margin:16pt 0;">
       <div style="font-size:16pt; font-weight:bold;">BẢNG BÁO GIÁ KỸ THUẬT &amp; THƯƠNG MẠI</div>
       <div style="font-size:12pt; font-style:italic;">V/v: ${e(quote.subject)}</div>
@@ -189,7 +207,7 @@ export function buildQuoteHtml(quote: ERPQuote): string {
       <div>Người đại diện / Liên hệ: <strong>${e(quote.customerRep)}</strong> (${e(quote.customerPosition)}) - ĐT: ${e(quote.customerPhone)}</div>
       <div style="margin-top:6pt;"><strong>Đơn vị chào giá (Bên B):</strong> <strong>${e(company.upperName)}</strong></div>
       <div>Mã số thuế: ${e(company.taxId)} | Địa chỉ: ${e(company.address)}</div>
-      <div>Đại diện pháp luật: <strong>${e(company.representativeName)}</strong> - Chức vụ: <strong>${e(company.representativeTitle)}</strong></div>
+      <div>Đại diện pháp luật: <strong>${rep.name}</strong> - Chức vụ: <strong>${rep.title}</strong>${rep.note}</div>
       <div>Tài khoản ngân hàng: ${e(company.bankAccount)} - ${e(company.bankName)} (${e(company.bankBranch)})</div>
     </div>
 
@@ -237,9 +255,10 @@ export function buildQuoteHtml(quote: ERPQuote): string {
       'Xác nhận đồng ý đặt hàng',
       quote.customerRep,
       quote.partyASignature,
-      company.representativeTitle,
-      company.representativeName,
-      quote.partyBSignature
+      rep.rawTitle,
+      rep.rawName,
+      partyB,
+      company
     )}
   `;
 }
@@ -255,6 +274,8 @@ export function printQuoteA4(quote: ERPQuote): void {
 // 2. HỢP ĐỒNG KINH TẾ (CONTRACT)
 export function buildContractHtml(contract: ERPContract): string {
   const company = getCompanyProfile(contract.entity);
+  const partyB = contract.partyBSignature;
+  const rep = printedRepresentative(company, partyB);
   const itemsRows = (contract.items || []).length > 0
     ? contract.items
         .map(
@@ -279,7 +300,7 @@ export function buildContractHtml(contract: ERPContract): string {
       </tr>`;
 
   return `
-    ${renderNationalHeaderHtml(contract.entity, contract.code, contract.signDate)}
+    ${wrongRepresentativeBanner(company.id, partyB)}${renderNationalHeaderHtml(contract.entity, contract.code, contract.signDate)}
     <div style="text-align:center; margin:16pt 0;">
       <div style="font-size:16pt; font-weight:bold;">HỢP ĐỒNG KINH TẾ</div>
       <div style="font-size:12pt; font-weight:bold;">Số: ${e(contract.code)}</div>
@@ -305,7 +326,7 @@ export function buildContractHtml(contract: ERPContract): string {
       <div>Mã số thuế: <strong>${e(company.taxId)}</strong></div>
       <div>Địa chỉ trụ sở: ${e(company.address)}</div>
       <div>Nhà máy sản xuất: ${e(company.factoryAddress)}</div>
-      <div>Đại diện pháp luật: <strong>${e(company.representativeName)}</strong> - Chức vụ: <strong>${e(company.representativeTitle)}</strong></div>
+      <div>Đại diện pháp luật: <strong>${rep.name}</strong> - Chức vụ: <strong>${rep.title}</strong>${rep.note}</div>
       <div>Điện thoại: ${e(company.phone)} | Email: ${e(company.email)} | Website: ${e(company.website)}</div>
       <div>Tài khoản ngân hàng: <strong>${e(company.bankAccount)}</strong> tại ${e(company.bankName)} (${e(company.bankBranch)})</div>
     </div>
@@ -350,9 +371,10 @@ export function buildContractHtml(contract: ERPContract): string {
       contract.partnerPosition,
       contract.partnerRep,
       contract.partyASignature,
-      company.representativeTitle,
-      company.representativeName,
-      contract.partyBSignature
+      rep.rawTitle,
+      rep.rawName,
+      partyB,
+      company
     )}
   `;
 }
@@ -368,8 +390,10 @@ export function printContractA4(contract: ERPContract): void {
 // 3. PHỤ LỤC HỢP ĐỒNG (ANNEX)
 export function buildAnnexHtml(contract: ERPContract, annex: ContractAnnex): string {
   const company = getCompanyProfile(contract.entity);
+  const partyB = annex.partyBSignature || inheritedPartyBSignature(contract);
+  const rep = printedRepresentative(company, partyB);
   return `
-    ${renderNationalHeaderHtml(contract.entity, annex.code, annex.signDate)}
+    ${wrongRepresentativeBanner(company.id, partyB)}${renderNationalHeaderHtml(contract.entity, annex.code, annex.signDate)}
     <div style="text-align:center; margin:16pt 0;">
       <div style="font-size:16pt; font-weight:bold;">PHỤ LỤC HỢP ĐỒNG KINH TẾ</div>
       <div style="font-size:12pt; font-weight:bold;">Số: ${e(annex.code)} (Kèm theo Hợp đồng số ${e(contract.code)})</div>
@@ -379,8 +403,8 @@ export function buildAnnexHtml(contract: ERPContract, annex: ContractAnnex): str
     <div style="margin-bottom:10pt;">
       <div><strong>BÊN A (KHÁCH HÀNG):</strong> <strong>${e(contract.partnerName)}</strong> (MST: ${e(contract.partnerTaxId)})</div>
       <div>Đại diện: <strong>${e(contract.partnerRep)}</strong> - Chức vụ: ${e(contract.partnerPosition)}</div>
-      <div style="margin-top:6pt;"><strong>BÊN B (CÔNG TY MIG):</strong> <strong>${e(company.upperName)}</strong> (MST: ${e(company.taxId)})</div>
-      <div>Đại diện: <strong>${e(company.representativeName)}</strong> - Chức vụ: ${e(company.representativeTitle)}</div>
+      <div style="margin-top:6pt;"><strong>BÊN B (${e(partyBLabel(company))}):</strong> <strong>${e(company.upperName)}</strong> (MST: ${e(company.taxId)})</div>
+      <div>Đại diện: <strong>${rep.name}</strong> - Chức vụ: ${rep.title}${rep.note}</div>
     </div>
 
     <div style="margin-top:10pt; text-align:justify;">
@@ -395,9 +419,10 @@ export function buildAnnexHtml(contract: ERPContract, annex: ContractAnnex): str
       contract.partnerPosition,
       contract.partnerRep,
       annex.partyASignature,
-      company.representativeTitle,
-      company.representativeName,
-      annex.partyBSignature || contract.partyBSignature
+      rep.rawTitle,
+      rep.rawName,
+      partyB,
+      company
     )}
   `;
 }
@@ -413,6 +438,8 @@ export function printAnnexA4(contract: ERPContract, annex: ContractAnnex): void 
 // 4. BIÊN BẢN NGHIỆM THU & BÀN GIAO (ACCEPTANCE & HANDOVER)
 export function buildAcceptanceHtml(contract: ERPContract, acc: ContractAcceptance): string {
   const company = getCompanyProfile(contract.entity);
+  const partyB = acc.partyBSignature;
+  const rep = printedRepresentative(company, partyB);
   const docHeading =
     acc.type === 'HANDOVER'
       ? 'BIÊN BẢN BÀN GIAO THIẾT BỊ &amp; HỒ SƠ KỸ THUẬT'
@@ -434,7 +461,7 @@ export function buildAcceptanceHtml(contract: ERPContract, acc: ContractAcceptan
     .join('');
 
   return `
-    ${renderNationalHeaderHtml(contract.entity, acc.code, acc.date)}
+    ${wrongRepresentativeBanner(company.id, partyB)}${renderNationalHeaderHtml(contract.entity, acc.code, acc.date)}
     <div style="text-align:center; margin:16pt 0;">
       <div style="font-size:15.5pt; font-weight:bold;">${docHeading}</div>
       <div style="font-size:12pt; font-weight:bold;">Số: ${e(acc.code)} (Đợt ${Number(acc.batchNumber || 1)} - Hợp đồng số ${e(contract.code)})</div>
@@ -447,7 +474,7 @@ export function buildAcceptanceHtml(contract: ERPContract, acc: ContractAcceptan
       <div style="margin-top:6pt;"><strong>BÊN A (BÊN NHẬN / NGHIỆM THU):</strong> <strong>${e(contract.partnerName)}</strong></div>
       <div>Đại diện: <strong>${e(contract.partnerRep)}</strong> - Chức vụ: ${e(contract.partnerPosition)}</div>
       <div style="margin-top:4pt;"><strong>BÊN B (BÊN GIAO / NHÀ THẦU):</strong> <strong>${e(company.upperName)}</strong></div>
-      <div>Đại diện: <strong>${e(company.representativeName)}</strong> - Chức vụ: ${e(company.representativeTitle)}</div>
+      <div>Đại diện: <strong>${rep.name}</strong> - Chức vụ: ${rep.title}${rep.note}</div>
     </div>
 
     <div style="font-weight:bold; margin-top:8pt;">I. KHỐI LƯỢNG, DẢI SỐ SERIAL &amp; KẾT QUẢ KIỂM ĐỊNH CHẤT LƯỢNG:</div>
@@ -472,16 +499,17 @@ export function buildAcceptanceHtml(contract: ERPContract, acc: ContractAcceptan
       <div><strong>Giá trị khối lượng nghiệm thu / bàn giao đợt này:</strong> <strong>${Number(acc.acceptedValue || 0).toLocaleString('vi-VN')} VNĐ</strong></div>
       <div style="font-style:italic;">(Bằng chữ: ${e(numberToVietnameseWords(acc.acceptedValue))})</div>
       <div style="margin-top:6pt;"><strong>II. KẾT LUẬN CỦA HAI BÊN:</strong></div>
-      <div>- ${e(acc.notes || 'Toàn bộ thiết bị được bàn giao mới 100%, đúng chủng loại, thông số kỹ thuật và đạt tiêu chuẩn xuất xưởng OQC của MIG. Biên bản này là căn cứ pháp lý để hai bên thực hiện thanh toán và bảo hành.')}</div>
+      <div>- ${e(acc.notes || `Toàn bộ thiết bị được bàn giao mới 100%, đúng chủng loại, thông số kỹ thuật và đạt tiêu chuẩn xuất xưởng OQC của ${company.id}. Biên bản này là căn cứ pháp lý để hai bên thực hiện thanh toán và bảo hành.`)}</div>
     </div>
 
     ${renderTwoPartySignaturesHtml(
       contract.partnerPosition,
       contract.partnerRep,
       acc.partyASignature,
-      company.representativeTitle,
-      company.representativeName,
-      acc.partyBSignature
+      rep.rawTitle,
+      rep.rawName,
+      partyB,
+      company
     )}
   `;
 }
@@ -498,10 +526,12 @@ export function printAcceptanceA4(contract: ERPContract, acc: ContractAcceptance
 // 5. GIẤY ĐỀ NGHỊ THANH TOÁN (PAYMENT REQUEST)
 export function buildPaymentRequestHtml(contract: ERPContract, pr: ContractPaymentRequest): string {
   const company = getCompanyProfile(contract.entity);
+  const partyB = pr.partyBSignature || inheritedPartyBSignature(contract);
+  const rep = printedRepresentative(company, partyB);
   const words = pr.amountInWords || numberToVietnameseWords(pr.requestedAmount);
 
   return `
-    ${renderNationalHeaderHtml(contract.entity, pr.code, pr.date)}
+    ${wrongRepresentativeBanner(company.id, partyB)}${renderNationalHeaderHtml(contract.entity, pr.code, pr.date)}
     <div style="text-align:center; margin:16pt 0;">
       <div style="font-size:16pt; font-weight:bold;">GIẤY ĐỀ NGHỊ THANH TOÁN</div>
       <div style="font-size:12pt; font-weight:bold;">Số: ${e(pr.code)} (Đợt ${Number(pr.batchNumber || 1)} - Hợp đồng số ${e(contract.code)})</div>
@@ -512,7 +542,7 @@ export function buildPaymentRequestHtml(contract: ERPContract, pr: ContractPayme
       <div>Địa chỉ: ${e(contract.partnerAddress)} | Mã số thuế: ${e(contract.partnerTaxId)}</div>
       <div style="margin-top:6pt;"><strong>Đơn vị đề nghị (Bên thụ hưởng):</strong> <strong>${e(company.upperName)}</strong></div>
       <div>Mã số thuế: ${e(company.taxId)} | Địa chỉ: ${e(company.address)}</div>
-      <div>Đại diện pháp luật: <strong>${e(company.representativeName)}</strong> (${e(company.representativeTitle)})</div>
+      <div>Đại diện pháp luật: <strong>${rep.name}</strong> (${rep.title})${rep.note}</div>
     </div>
 
     <div style="margin-bottom:10pt; text-align:justify;">
@@ -557,9 +587,10 @@ export function buildPaymentRequestHtml(contract: ERPContract, pr: ContractPayme
       'Xác nhận phê duyệt thanh toán',
       contract.partnerRep,
       pr.partyASignature,
-      company.representativeTitle,
-      company.representativeName,
-      pr.partyBSignature || contract.partyBSignature
+      rep.rawTitle,
+      rep.rawName,
+      partyB,
+      company
     )}
   `;
 }
@@ -575,8 +606,10 @@ export function printPaymentRequestA4(contract: ERPContract, pr: ContractPayment
 // 6. BIÊN BẢN THANH LÝ HỢP ĐỒNG (LIQUIDATION)
 export function buildLiquidationHtml(contract: ERPContract, liq: ContractLiquidation): string {
   const company = getCompanyProfile(contract.entity);
+  const partyB = liq.partyBSignature || inheritedPartyBSignature(contract);
+  const rep = printedRepresentative(company, partyB);
   return `
-    ${renderNationalHeaderHtml(contract.entity, liq.code, liq.date)}
+    ${wrongRepresentativeBanner(company.id, partyB)}${renderNationalHeaderHtml(contract.entity, liq.code, liq.date)}
     <div style="text-align:center; margin:16pt 0;">
       <div style="font-size:16pt; font-weight:bold;">BIÊN BẢN THANH LÝ HỢP ĐỒNG KINH TẾ</div>
       <div style="font-size:12pt; font-weight:bold;">Số: ${e(liq.code)} (Thanh lý Hợp đồng số ${e(contract.code)})</div>
@@ -589,7 +622,7 @@ export function buildLiquidationHtml(contract: ERPContract, liq: ContractLiquida
       <div>Đại diện: <strong>${e(contract.partnerRep)}</strong> - Chức vụ: ${e(contract.partnerPosition)}</div>
       <div style="margin-top:6pt;"><strong>BÊN B (NHÀ THẦU / ĐƠN VỊ CUNG CẤP):</strong> <strong>${e(company.upperName)}</strong></div>
       <div>Mã số thuế: ${e(company.taxId)} | Địa chỉ: ${e(company.address)}</div>
-      <div>Đại diện: <strong>${e(company.representativeName)}</strong> - Chức vụ: ${e(company.representativeTitle)}</div>
+      <div>Đại diện: <strong>${rep.name}</strong> - Chức vụ: ${rep.title}${rep.note}</div>
     </div>
 
     <div style="font-weight:bold; margin-top:10pt;">ĐIỀU 1. ĐÁNH GIÁ KẾT QUẢ THỰC HIỆN KHỐI LƯỢNG &amp; CHẤT LƯỢNG:</div>
@@ -649,9 +682,10 @@ export function buildLiquidationHtml(contract: ERPContract, liq: ContractLiquida
       contract.partnerPosition,
       contract.partnerRep,
       liq.partyASignature,
-      company.representativeTitle,
-      company.representativeName,
-      liq.partyBSignature || contract.partyBSignature
+      rep.rawTitle,
+      rep.rawName,
+      partyB,
+      company
     )}
   `;
 }
@@ -672,7 +706,7 @@ export function buildAssetHandoverHtml(asset: ERPAsset, record?: AssetAssignment
       id: 'ah-now',
       handoverCode: `BBBG-TS-${asset.assetCode}`,
       date: new Date().toLocaleDateString('vi-VN'),
-      fromPerson: 'Phòng Hành chính - Quản trị Thiết bị MIG',
+      fromPerson: `Phòng Hành chính - Quản trị Thiết bị ${company.id}`,
       toPerson: asset.holderName,
       toPosition: asset.holderPosition,
       toDepartment: asset.holderDept,
@@ -680,9 +714,11 @@ export function buildAssetHandoverHtml(asset: ERPAsset, record?: AssetAssignment
       condition: 'Hoạt động tốt 100%, đầy đủ phụ kiện & tem QR định danh',
       purpose: 'Cấp phát phục vụ công tác chuyên môn R&D / Sản xuất'
     };
+  const partyB = latestRecord.giverSignature;
+  const rep = printedRepresentative(company, partyB);
 
   return `
-    ${renderNationalHeaderHtml(asset.entity, latestRecord.handoverCode, latestRecord.date)}
+    ${wrongRepresentativeBanner(company.id, partyB)}${renderNationalHeaderHtml(asset.entity, latestRecord.handoverCode, latestRecord.date)}
     <div style="text-align:center; margin:16pt 0;">
       <div style="font-size:16pt; font-weight:bold;">BIÊN BẢN BÀN GIAO &amp; CẤP PHÁT TÀI SẢN THIẾT BỊ</div>
       <div style="font-size:12pt; font-weight:bold;">Số chứng từ: ${e(latestRecord.handoverCode)}</div>
@@ -692,7 +728,7 @@ export function buildAssetHandoverHtml(asset: ERPAsset, record?: AssetAssignment
       <div><strong>Đơn vị quản lý tài sản:</strong> <strong>${e(company.upperName)}</strong> (MST: ${e(company.taxId)})</div>
       <div>Địa chỉ: ${e(company.address)}</div>
       <div style="margin-top:6pt;"><strong>I. BÊN BÀN GIAO (BÊN GIAO):</strong> ${e(latestRecord.fromPerson)}</div>
-      <div>Đại diện phê duyệt: <strong>${e(company.representativeName)}</strong> - Chức vụ: ${e(company.representativeTitle)}</div>
+      <div>Đại diện phê duyệt: <strong>${rep.name}</strong> - Chức vụ: ${rep.title}${rep.note}</div>
       <div style="margin-top:6pt;"><strong>II. BÊN NHẬN BÀN GIAO (NHÂN SỰ SỬ DỤNG):</strong></div>
       <div>Họ và tên: <strong>${e(latestRecord.toPerson)}</strong> | Chức vụ: <strong>${e(latestRecord.toPosition)}</strong></div>
       <div>Bộ phận / Phòng ban: <strong>${e(latestRecord.toDepartment)}</strong> | Vị trí đặt thiết bị: ${e(latestRecord.location)}</div>
@@ -730,9 +766,10 @@ export function buildAssetHandoverHtml(asset: ERPAsset, record?: AssetAssignment
       'Người nhận bàn giao tài sản',
       latestRecord.toPerson,
       latestRecord.receiverSignature,
-      'Đại diện Bên giao / Quản trị Tài sản MIG',
-      company.representativeName,
-      latestRecord.giverSignature
+      `Đại diện Bên giao / Quản trị Tài sản ${company.id}`,
+      rep.rawName,
+      partyB,
+      company
     )}
   `;
 }

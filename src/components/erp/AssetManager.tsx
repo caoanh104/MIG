@@ -7,7 +7,8 @@ import { ERPAsset, AssetAssignmentRecord } from '../../types/erp';
 import { LegalEntityId } from '../../types/mig';
 import { RD_EQUIPMENT_BY_DEPT } from '../../data/migData';
 import { DemoDataBanner } from '../common/DemoDataBanner';
-import { COMPANY_CONFIG, generateAutoSignatureDataUrl } from '../../config/company';
+import { generateAutoSignatureDataUrl, getCompanyProfile } from '../../config/company';
+import { representativeSignature } from '../../utils/companyRepresentative';
 import { buildAssetQrLabelHtml } from '../../utils/assetQrLabel';
 import {
   buildAssetHandoverHtml
@@ -107,7 +108,7 @@ export const AssetManager: React.FC<AssetManagerProps> = ({
     const verifyUrl = getPublicAssetQrUrl(asset.assetCode);
     const qrSvg = await generateQrSvg(verifyUrl, 150);
     const labelHtml = buildAssetQrLabelHtml({
-      companyName: COMPANY_CONFIG.upperName,
+      companyName: getCompanyProfile(asset.entity).upperName,
       entity: asset.entity,
       assetCode: asset.assetCode,
       name: asset.name,
@@ -136,22 +137,7 @@ export const AssetManager: React.FC<AssetManagerProps> = ({
       condition,
       purpose,
       approvalStatus: 'PENDING',
-      giverSignature: canSignSeal
-        ? {
-            signed: true,
-            signerName: COMPANY_CONFIG.representativeName,
-            signerTitle: COMPANY_CONFIG.representativeTitle,
-            signedAt: new Date().toLocaleString('vi-VN'),
-            signatureDataUrl: generateAutoSignatureDataUrl(
-              COMPANY_CONFIG.representativeName,
-              COMPANY_CONFIG.representativeTitle,
-              true,
-              assignModalAsset.entity
-            ),
-            method: 'auto',
-            hasRedSeal: true
-          }
-        : undefined,
+      giverSignature: canSignSeal ? representativeSignature(assignModalAsset.entity) : undefined,
       receiverSignature: {
         signed: true,
         signerName: toPerson,
