@@ -164,7 +164,7 @@ async function main() {
   assert.equal(r.writes[0].data.assigneeUid, 'kiem', 'trưởng phòng kiêm nhiệm nhận việc của phòng');
 
   // ---- Biên bản họp ----
-  const meeting = (extra: Doc = {}): Doc => ({ id: 'oa-m1', kind: 'MEETING', status: 'MINUTED', entity: 'MIG', title: 'Giao ban', ownerUid: 'nv1', ownerName: 'Người nv1', chairUid: 'tgd', chairName: 'TGĐ', departmentCode: 'PHONG_KINH_DOANH', confidential: false, conclusions: [
+  const meeting = (extra: Doc = {}): Doc => ({ id: 'oa-m1', kind: 'MEETING', status: 'MINUTED', entity: 'MIG', title: 'Giao ban', ownerUid: 'tpkd', ownerName: 'Người tpkd', chairUid: 'tgd', chairName: 'TGĐ', departmentCode: 'PHONG_KINH_DOANH', confidential: false, conclusions: [
     { id: 'c1', text: 'Chốt giá', assigneeUid: 'nv2', assigneeName: 'Người nv2', deadline: '2026-12-25', taskId: 'tsk-oa-oa-m1-1' },
     { id: 'c2', text: 'Việc chưa rõ người', assigneeUid: '', assigneeName: '', deadline: '', taskId: 'tsk-oa-oa-m1-2' },
     { id: 'c3', text: '', assigneeUid: '', assigneeName: '', deadline: '', taskId: '' },
@@ -174,29 +174,41 @@ async function main() {
   no(await run('nv2', { action: 'adoptMeeting', meetingId: 'oa-m1' }), 'permission-denied', 'người dự họp không giao từ biên bản');
   // Việc đã ghi xong từ trước, lưu lại biên bản: để nguyên, không mở lại, không khóa.
   const before = structuredClone(db);
-  assert.deepEqual(ok(await run('nv1', { action: 'adoptMeeting', meetingId: 'oa-m1' })).writes.map((w) => w.id), ['tsk-oa-oa-m1-2']);
+  assert.deepEqual(ok(await run('tpkd', { action: 'adoptMeeting', meetingId: 'oa-m1' })).writes.map((w) => w.id), ['tsk-oa-oa-m1-2']);
   no(await run('nv2', { action: 'note', id: 'tsk-oa-oa-m1-1', note: 'x' }), 'failed-precondition', 'việc cũ đã xong');
   db.clear();
   before.forEach((v, k) => db.set(k, v));
   // Kết luận mới: nội dung lấy từ biên bản, không tin bản ghi trình duyệt tạo sẵn.
-  r = ok(await run('nv1', { action: 'adoptMeeting', meetingId: 'oa-m1', newTaskIds: ['tsk-oa-oa-m1-1'] }));
+  r = ok(await run('tpkd', { action: 'adoptMeeting', meetingId: 'oa-m1', newTaskIds: ['tsk-oa-oa-m1-1'] }));
   assert.equal(r.writes.length, 2);
   const m1 = task('tsk-oa-oa-m1-1');
   assert.deepEqual([m1.status, m1.progress, m1.title, m1.assigneeUid, m1.open], ['TODO', 0, 'Chốt giá', 'nv2', true], 'không tin trạng thái, tiến độ, người nhận do trình duyệt ghi');
-  assert.equal(m1.giverUid, 'nv1');
+  assert.equal(m1.giverUid, 'tpkd');
   assert.equal(m1.sourceText, 'Họp: Giao ban');
   assert.ok(r.notices.length === 1 && r.notices[0].uids[0] === 'nv2');
   assert.equal(ok(await run('tgd', { action: 'adoptMeeting', meetingId: 'oa-m1' })).writes.length, 0, 'lưu lại biên bản không ghi đè');
   no(await run('nv1', { action: 'reassign', id: 'tsk-oa-oa-m1-2', toUid: 'nv2' }), 'permission-denied', 'người ghi biên bản không phải lãnh đạo thì không phân lại');
   ok(await run('troly', { action: 'reassign', id: 'tsk-oa-oa-m1-2', toUid: 'kt' }));
   ok(await run('nv2', { action: 'complete', id: 'tsk-oa-oa-m1-1' }));
-  ok(await run('nv1', { action: 'confirm', id: 'tsk-oa-oa-m1-1' }));
+  ok(await run('tpkd', { action: 'confirm', id: 'tsk-oa-oa-m1-1' }));
   // Việc họp cũ chưa chuyển: thao tác đầu tiên đối chiếu biên bản.
   db.set('erp_office_admin/oa-m2', meeting({ id: 'oa-m2', confidential: true, conclusions: [{ id: 'c', text: 'Việc cũ', assigneeUid: 'nv2', deadline: '2026-12-01', taskId: 'tsk-oa-oa-m2-1' }] }));
   db.set('erp_projects/tsk-oa-oa-m2-1', { id: 'tsk-oa-oa-m2-1', title: 'Việc cũ', projectCode: 'oa-m2', status: 'TODO', progress: 0, entity: 'MIG' });
   ok(await run('nv2', { action: 'progress', id: 'tsk-oa-oa-m2-1', progress: 20, lateReason: 'Bận' }));
   assert.equal(task('tsk-oa-oa-m2-1').assigned, true);
   assert.equal(task('tsk-oa-oa-m2-1').sourceText, 'Họp nội bộ', 'họp mật không lộ tên');
+  // Nhân viên tự lập họp không giao chính thức được cho người khác; việc vẫn chờ người nhận như trước.
+  db.set('erp_office_admin/oa-m4', meeting({ id: 'oa-m4', ownerUid: 'nv1', chairUid: 'nv1', conclusions: [
+    { id: 'c', text: 'Nhờ kế toán', assigneeUid: 'kt', deadline: '', taskId: 'tsk-oa-oa-m4-1' },
+    { id: 'd', text: 'Tự làm', assigneeUid: 'nv1', deadline: '', taskId: 'tsk-oa-oa-m4-2' },
+  ] }));
+  db.set('erp_projects/tsk-oa-oa-m4-1', { id: 'tsk-oa-oa-m4-1', title: 'Nhờ kế toán', projectCode: 'oa-m4', status: 'IN_PROGRESS', progress: 35, entity: 'MIG' });
+  r = ok(await run('nv1', { action: 'adoptMeeting', meetingId: 'oa-m4', newTaskIds: ['tsk-oa-oa-m4-1', 'tsk-oa-oa-m4-2'] }));
+  assert.deepEqual(r.writes.map((w) => w.id), ['tsk-oa-oa-m4-2'], 'chỉ việc tự nhận');
+  no(await run('nv1', { action: 'note', id: 'tsk-oa-oa-m4-1', note: 'x' }), 'permission-denied', 'không lách qua trao đổi');
+  ok(await run('kt', { action: 'note', id: 'tsk-oa-oa-m4-1', note: 'Đã nhận' }));
+  assert.equal(task('tsk-oa-oa-m4-1').assigned, true);
+  assert.ok(JSON.stringify(task('tsk-oa-oa-m4-1').log).includes('Tiến độ ghi trước đó: 35%'), 'số cũ còn trong quá trình');
   // Biên bản không chiếm được việc của cuộc họp khác.
   db.set('erp_office_admin/oa-m3', meeting({ id: 'oa-m3', ownerUid: 'kt', conclusions: [{ id: 'c', text: 'Chiếm', assigneeUid: 'kt', deadline: '', taskId: 'tsk-oa-oa-m9-1' }] }));
   db.set('erp_projects/tsk-oa-oa-m9-1', { id: 'tsk-oa-oa-m9-1', title: 'Của họp khác', projectCode: 'oa-m9', status: 'TODO', progress: 0 });

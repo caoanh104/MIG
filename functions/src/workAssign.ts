@@ -368,15 +368,16 @@ function meetingRows(m: Doc): MeetingRow[] {
 
 /**
  * Đưa một kết luận họp vào danh sách giao việc. Mọi thứ lấy từ biên bản đã lưu (hàm máy chủ kiểm quyền ghi), không lấy từ
- * bản ghi việc cũ vì trình duyệt ghi được bản ghi đó; trạng thái và tiến độ bắt đầu lại từ đầu.
+ * bản ghi việc cũ vì trình duyệt ghi được bản ghi đó; trạng thái và tiến độ bắt đầu lại từ đầu, số cũ chỉ chép vào phần quá trình.
  */
-async function fromMeeting(store: AssignStore, me: Actor, m: Doc, row: MeetingRow, nowIso: string): Promise<Doc> {
+async function fromMeeting(store: AssignStore, me: Actor, m: Doc, row: MeetingRow, before: Doc | null, nowIso: string): Promise<Doc> {
   const profile = idOk(row.uid) ? await store.read(`erp_users/${row.uid}`) : null;
   const who = profile && isActiveStaff(profile) ? person(row.uid, profile) : null;
   const owner = await store.read(`erp_users/${s(m, 'ownerUid') || '-'}`);
   const entity = who && !canRead(who, s(m, 'entity')) ? who.entity : s(m, 'entity') || 'MIG';
   const due = isDay(row.deadline) ? row.deadline : '';
   const meetingName = m.confidential === true ? 'Họp nội bộ' : `Họp: ${s(m, 'title')}`.slice(0, 200);
+  const was = before && typeof before.progress === 'number' && before.progress > 0 ? Math.min(100, Math.round(before.progress)) : 0;
   const data: Doc = {
     id: row.taskId,
     code: `TSK-OA-${s(m, 'id').slice(-6)}-${row.taskId.slice(row.taskId.lastIndexOf('-') + 1)}`,
@@ -411,10 +412,22 @@ async function fromMeeting(store: AssignStore, me: Actor, m: Doc, row: MeetingRo
     open: true,
     createdAt: nowIso,
     updatedAt: nowIso,
-    log: [{ at: nowIso, by: s(m, 'ownerName') || 'Người ghi biên bản', byUid: s(m, 'ownerUid'), act: 'Giao từ biên bản họp', text: s(m, 'chairName') ? `Chủ trì: ${s(m, 'chairName')}` : '' }],
+    log: [{ at: nowIso, by: s(m, 'ownerName') || 'Người ghi biên bản', byUid: s(m, 'ownerUid'), act: 'Giao từ biên bản họp', text: [s(m, 'chairName') ? `Chủ trì: ${s(m, 'chairName')}` : '', was ? `Tiến độ ghi trước đó: ${was}%, người phụ trách cập nhật lại` : ''].filter(Boolean).join('. ') }],
   };
   data.members = membersOf(data);
   return data;
+}
+
+/**
+ * Người ghi biên bản được giao chính thức cho người này không: như giao việc trực tiếp, hoặc tự nhận việc.
+ * Người ghi biên bản không phải lãnh đạo: việc vẫn hiện trong danh sách như trước, thành việc chính thức khi người nhận
+ * cập nhật, hoặc khi chủ trì / Ban Tổng Giám đốc xử lý.
+ */
+async function mayAdopt(store: AssignStore, me: Actor, row: MeetingRow, nowMs: number): Promise<boolean> {
+  if (me.board) return true;
+  if (isMe(me, row.uid)) return true;
+  const p = idOk(row.uid) ? await store.read(`erp_users/${row.uid}`) : null;
+  return p ? canAssignTo(me, person(row.uid, p), nowMs) : me.heads.length > 0;
 }
 
 async function adoptMeeting(store: AssignStore, me: Actor, input: Doc, nowMs: number): Promise<AssignResult> {
@@ -431,8 +444,9 @@ async function adoptMeeting(store: AssignStore, me: Actor, input: Doc, nowMs: nu
     const before = await store.read(`${TASK_COLLECTION}/${row.taskId}`);
     if (before?.assigned === true) continue;
     // Biên bản cũ lưu lại: việc đang làm dở hoặc đã xong từ trước thì để nguyên, không mở lại. Kết luận mới thì luôn giao.
+    if (!(await mayAdopt(store, me, row, nowMs))) continue;
     if (before && !fresh.includes(row.taskId) && (before.status !== 'TODO' || (before.progress || 0) !== 0)) continue;
-    const data = await fromMeeting(store, me, { ...m, id: input.meetingId }, row, nowIso);
+    const data = await fromMeeting(store, me, { ...m, id: input.meetingId }, row, before, nowIso);
     writes.push({ id: row.taskId, data });
     notices.push(...assignedNotices(me, data));
   }
@@ -440,7 +454,7 @@ async function adoptMeeting(store: AssignStore, me: Actor, input: Doc, nowMs: nu
 }
 
 /** Đọc việc; việc họp cũ (chưa có dấu assigned) thì dựng lại từ biên bản. */
-async function loadTask(store: AssignStore, me: Actor, id: unknown, nowIso: string): Promise<Doc> {
+async function loadTask(store: AssignStore, me: Actor, id: unknown, nowMs: number, nowIso: string): Promise<Doc> {
   if (!idOk(id)) return bad('Thiếu mã việc.');
   const t = await store.read(`${TASK_COLLECTION}/${id}`);
   if (!t) throw new Stop('not-found', 'Không tìm thấy việc này.');
@@ -450,13 +464,14 @@ async function loadTask(store: AssignStore, me: Actor, id: unknown, nowIso: stri
   const row = m && m.kind === 'MEETING' ? meetingRows({ ...m, id: mid }).find((r) => r.taskId === id) : undefined;
   if (!m || !row) return wrong('Việc này thuộc dự án, cập nhật ở phân hệ 13.');
   if (t.status === 'DONE') return wrong('Việc này đã ghi xong từ trước.');
-  return fromMeeting(store, me, { ...m, id: mid }, row, nowIso);
+  if (!(await mayAdopt(store, me, row, nowMs))) return deny('Người nhận việc cập nhật trước, hoặc nhờ Ban Tổng Giám đốc xử lý việc này.');
+  return fromMeeting(store, me, { ...m, id: mid }, row, t, nowIso);
 }
 
 async function act(store: AssignStore, me: Actor, input: Doc, nowMs: number): Promise<AssignResult> {
   const nowIso = new Date(nowMs).toISOString();
   const today = vnDay(nowMs);
-  const t = await loadTask(store, me, input.id, nowIso);
+  const t = await loadTask(store, me, input.id, nowMs, nowIso);
   const title = s(t, 'title');
   const status = s(t, 'status');
   const cancelled = s(t, 'cancelledAt') !== '';
