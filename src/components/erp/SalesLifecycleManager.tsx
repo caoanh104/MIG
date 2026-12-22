@@ -15,6 +15,7 @@ import { LegalEntityId, SalesModuleCode, SubsystemCode } from '../../types/mig';
 import { PRODUCTS_LIST, SUBSYSTEMS, kd04CatalogFor } from '../../data/migData';
 import { bomIsComplete, bomLinesFromContractItems, bomTotal, ProjectBomLine } from '../../utils/projectBom';
 import { isGeneratedInvoiceNumber } from '../../utils/invoiceNumber';
+import { endOfYear, quarterLabel, startOfYear, vietnamDate, vietnamYear } from '../../utils/vietnamYear';
 import { todayVi } from '../../utils/csv';
 import { expandSerialRange } from '../../utils/serials';
 import { findSerialOwner } from '../../utils/serialOwner';
@@ -455,7 +456,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
   const [dupPhoneCheck, setDupPhoneCheck] = useState('');
   const [transferCustId, setTransferCustId] = useState('');
   const [transferToAssignee, setTransferToAssignee] = useState('Lê Thị Mai Hương (Giám đốc KD Dự án)');
-  const [transferReason, setTransferReason] = useState('Phân bổ lại danh mục khách hàng chiến lược Quý 4/2026');
+  const [transferReason, setTransferReason] = useState(`Phân bổ lại danh mục khách hàng chiến lược ${quarterLabel()}`);
 
   // --- KD02 State: New Sales Activity & Outcome Reporting ---
   const [actType, setActType] = useState<SalesActivityType>('MEETING');
@@ -463,10 +464,13 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
   const [actCustId, setActCustId] = useState('');
   const [actOpportunityId, setActOpportunityId] = useState('');
   const [actContactPerson, setActContactPerson] = useState('');
-  const [actDate, setActDate] = useState('28/10/2026 09:30');
+  // null = chưa ai sửa: luôn tính theo hôm nay, kể cả khi màn hình mở qua đêm.
+  const [actDateTyped, setActDate] = useState<string | null>(null);
+  const actDate = actDateTyped ?? `${vietnamDate()} 09:30`;
   const [actInitialOutcome, setActInitialOutcome] = useState('');
   const [actNextAction, setActNextAction] = useState('');
-  const [actNextDate, setActNextDate] = useState('02/11/2026');
+  const [actNextDateTyped, setActNextDate] = useState<string | null>(null);
+  const actNextDate = actNextDateTyped ?? vietnamDate(5);
   const [actNextStepModule, setActNextStepModule] = useState<'KD02' | 'KD03' | 'KD05' | 'KD06'>('KD05');
   const [actStatusFilter, setActStatusFilter] = useState<'ALL' | 'PLANNED' | 'OVERDUE' | 'DONE'>('ALL');
 
@@ -733,7 +737,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
     const hasInitialOutcome = Boolean(actInitialOutcome.trim());
     const newAct: ERPSalesActivity = {
       id: `act-${Date.now()}`,
-      code: `ACT-2026-${salesActivities.length + 101}`,
+      code: `ACT-${vietnamYear()}-${salesActivities.length + 101}`,
       type: actType,
       title: actTitle.trim(),
       customerId: cust.id,
@@ -757,6 +761,8 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
     setActTitle('');
     setActInitialOutcome('');
     setActNextAction('');
+    setActDate(null);
+    setActNextDate(null);
     onShowToast(
       hasInitialOutcome
         ? `Đã ghi nhận hoạt động & kết quả ${newAct.code} (Gắn kết ${actNextStepModule})!`
@@ -779,7 +785,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
     setReportNextAction(
       act.nextAction || 'Chuyển sang khảo sát kỹ thuật hiện trường & lập báo giá chính thức'
     );
-    setReportNextDate(act.nextActionDate || '05/11/2026');
+    setReportNextDate(act.nextActionDate || vietnamDate(7));
     if (act.nextStepModule === 'KD02') {
       setReportChainMode('FOLLOWUP_KD02');
     } else if (act.nextStepModule === 'KD03') {
@@ -821,7 +827,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
 
     // 1. Chain to Follow-up Activity in KD02
     if (reportChainMode === 'FOLLOWUP_KD02') {
-      const followupCode = `ACT-2026-${salesActivities.length + 102}`;
+      const followupCode = `ACT-${vietnamYear()}-${salesActivities.length + 102}`;
       const followupAct: ERPSalesActivity = {
         id: `act-${Date.now() + 1}`,
         code: followupCode,
@@ -880,7 +886,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
         linkedOpportunityCode = updatedLead.code;
         generatedRecordCode = updatedLead.code;
       } else {
-        const newLeadCode = `OPP-2026-${leads.length + 101}`;
+        const newLeadCode = `OPP-${vietnamYear()}-${leads.length + 101}`;
         const newLead: ERPLead = {
           id: `lead-${Date.now() + 2}`,
           code: newLeadCode,
@@ -920,7 +926,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
 
     // 3. Chain to Technical Site Survey & Solution/Quote in KD05
     if (reportChainMode === 'SURVEY_KD05') {
-      const newSurveyCode = `SRV-2026-${surveys.length + 101}`;
+      const newSurveyCode = `SRV-${vietnamYear()}-${surveys.length + 101}`;
       const newSurvey: ERPSiteSurvey = {
         id: `srv-${Date.now() + 3}`,
         code: newSurveyCode,
@@ -1260,7 +1266,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
 
     const newPol: ERPPricePolicy = {
       id: existingPol?.id || `pol-${Date.now()}`,
-      code: existingPol?.code || `BGIA-2026-${pricePolicies.length + 11}`,
+      code: existingPol?.code || `BGIA-${vietnamYear()}-${pricePolicies.length + 11}`,
       productId: prod ? prod.id : `custom-${finalCode}`,
       productCode: finalCode,
       productName: finalName,
@@ -1284,10 +1290,10 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
       minQuantity: existingPol?.minQuantity ?? 1,
       maxDiscountPercentWithoutApproval: committed.maxDiscountPercentWithoutApproval,
       maxAutoDiscountPercent: committed.maxAutoDiscountPercent,
-      effectiveFrom: existingPol?.effectiveFrom || '01/01/2026',
-      effectiveTo: existingPol?.effectiveTo || '31/12/2026',
-      validFrom: existingPol?.validFrom || '01/01/2026',
-      validTo: existingPol?.validTo || '31/12/2026',
+      effectiveFrom: existingPol?.effectiveFrom || startOfYear(),
+      effectiveTo: existingPol?.effectiveTo || endOfYear(),
+      validFrom: existingPol?.validFrom || startOfYear(),
+      validTo: existingPol?.validTo || endOfYear(),
       approvalStatus: 'ACTIVE',
       status: 'ACTIVE',
       priceHistory: updatedHistory,
@@ -1444,7 +1450,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
     if (!srvTitle.trim()) return;
     const newSrv: ERPSiteSurvey = {
       id: `srv-${Date.now()}`,
-      code: `KS-2026-${surveys.length + 101}`,
+      code: `KS-${vietnamYear()}-${surveys.length + 101}`,
       title: srvTitle.trim(),
       customerId: cust.id,
       customerName: cust.name,
@@ -1498,7 +1504,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
 
     return {
       id: `hd-${Date.now()}`,
-      code: `DA-2026-${nextIdx}`,
+      code: `DA-${vietnamYear()}-${nextIdx}`,
       projectCode: `PRJ-${ct.code.replace(/[^A-Z0-9]/gi, '').slice(0, 8).toUpperCase()}-${nextIdx}`,
       projectName:
         customProjectName?.trim() ||
@@ -1508,7 +1514,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
       customerId: cust?.id || ct.customerId || '',
       customerName: ct.partnerName,
       handoverDate: new Date().toLocaleDateString('vi-VN'),
-      deadlineDate: ct.period || '30/12/2026',
+      deadlineDate: ct.period || endOfYear(),
       salesOwner: salesName,
       techLead: pmName,
       techManager: pmName,
@@ -1595,21 +1601,21 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
         {
           id: `ms-1-${Date.now()}`,
           name: '1. Xuất kho thiết bị theo Serial & cấu hình OTA',
-          dueDate: '05/11/2026',
+          dueDate: vietnamDate(7),
           status: 'IN_PROGRESS',
           owner: 'Phòng Kho & Khối Firmware'
         },
         {
           id: `ms-2-${Date.now()}`,
           name: '2. Lắp đặt hiện trường & Tích hợp hệ thống',
-          dueDate: '20/11/2026',
+          dueDate: vietnamDate(21),
           status: 'PENDING',
           owner: 'Khối Triển khai Dự án (Phân hệ 13)'
         },
         {
           id: `ms-3-${Date.now()}`,
           name: '3. Nghiệm thu tổng thể & Kích hoạt bảo hành',
-          dueDate: '30/11/2026',
+          dueDate: vietnamDate(30),
           status: 'PENDING',
           owner: 'Kinh doanh + Kỹ thuật + Chủ đầu tư'
         }
@@ -1748,7 +1754,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
       title: '',
       assigneeName: defaultRole?.personName || hd.techLead || 'KS. Trần Đức Minh',
       roleLabel: defaultRole?.roleLabel || 'Quản lý Dự án (PM)',
-      dueDate: '25/11/2026',
+      dueDate: vietnamDate(14),
       kpiMetricName: '',
       kpiTargetValue: 'Đạt 100% khối lượng & đúng hạn',
       kpiActualValue: 'Đang triển khai thực hiện',
@@ -1766,7 +1772,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
       title: draft.title.trim(),
       assigneeName: draft.assigneeName.trim() || 'KS. Trần Đức Minh',
       roleLabel: draft.roleLabel.trim() || 'Chuyên viên Dự án',
-      dueDate: draft.dueDate.trim() || '30/11/2026',
+      dueDate: draft.dueDate.trim() || vietnamDate(14),
       status: 'IN_PROGRESS',
       progressPercent: 30,
       kpiMetricName: draft.kpiMetricName.trim() || 'Tỷ lệ hoàn thành nhiệm vụ hợp đồng đúng hạn & đạt chuẩn QC',
@@ -1787,7 +1793,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
         title: '',
         assigneeName: defaultRole?.personName || hd.techLead || 'KS. Trần Đức Minh',
         roleLabel: defaultRole?.roleLabel || 'Quản lý Dự án (PM)',
-        dueDate: '25/11/2026',
+        dueDate: vietnamDate(14),
         kpiMetricName: '',
         kpiTargetValue: 'Đạt 100% khối lượng & đúng hạn',
         kpiActualValue: 'Đang triển khai thực hiện',
@@ -1861,7 +1867,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
     const sourceContract = ct;
     const newPay: ERPPayment = {
       id: requestOnSource ? `pay-${requestOnSource.id}` : `pay-${Date.now()}`,
-      code: requestOnSource ? `PT-${requestOnSource.code}`.slice(0, 64) : `DNTT-2026-${payments.length + 201}`,
+      code: requestOnSource ? `PT-${requestOnSource.code}`.slice(0, 64) : `DNTT-${vietnamYear()}-${payments.length + 201}`,
       contractId: sourceContract.id,
       contractCode: sourceContract.code,
       customerId: cust?.id || sourceContract.customerId,
@@ -1971,7 +1977,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
     if (!careTitle.trim()) return;
     const newCare: ERPCustomerCareRecord = {
       id: `care-${Date.now()}`,
-      code: `CSKH-2026-${customerCareRecords.length + 101}`,
+      code: `CSKH-${vietnamYear()}-${customerCareRecords.length + 101}`,
       customerId: cust.id,
       customerName: cust.name,
       type: careType || 'PERIODIC_CARE',
@@ -1979,8 +1985,8 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
       careDate: new Date().toLocaleDateString('vi-VN'),
       csatScore: Number.isFinite(careCsat) ? careCsat : undefined,
       feedback: careActionPlan.trim() || 'Khách hàng hài lòng với độ ổn định của thiết bị và nền tảng MIG.',
-      actionPlan: 'Theo dõi định kỳ và đề xuất gói mở rộng dịch vụ năm 2027',
-      renewalDate: '31/12/2026',
+      actionPlan: `Theo dõi định kỳ và đề xuất gói mở rộng dịch vụ năm ${vietnamYear() + 1}`,
+      renewalDate: endOfYear(),
       status: 'IN_PROGRESS',
       assignedTo: currentUser?.fullName || 'Nguyễn Văn Hải (TP Kinh doanh)',
       entity: cust.entity === 'MVN' || cust.entity === 'MSG' || cust.entity === 'MIG' ? cust.entity : 'MIG',
@@ -2044,7 +2050,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
       productInterest: 'Gia hạn Thuê bao MIG Platform & Mở rộng thiết bị IoT Giai đoạn 2',
       estimatedValue: 1250000000,
       probability: 75,
-      expectedCloseDate: care.renewalDate || '31/12/2026',
+      expectedCloseDate: care.renewalDate || endOfYear(),
       stage: 'QUOTING',
       assignedTo: care.assignedTo,
       notes: renewalNote,
@@ -2098,7 +2104,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
 
     const newTicket: ERPWarrantyTicket = {
       id: `wt-${Date.now()}`,
-      code: `BH-2026-${warrantyTickets.length + 301}`,
+      code: `BH-${vietnamYear()}-${warrantyTickets.length + 301}`,
       serialNumber: serial,
       productCode: listed?.productCode || 'THEO-HOP-DONG',
       productName: owner?.productName || listed?.productName || 'Thiết bị theo hợp đồng / dải serial đã bàn giao',
@@ -5111,7 +5117,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
                   title: '',
                   assigneeName: roles[0]?.personName || hd.techLead || 'KS. Trần Đức Minh',
                   roleLabel: roles[0]?.roleLabel || 'Quản lý Dự án (PM)',
-                  dueDate: '25/11/2026',
+                  dueDate: vietnamDate(14),
                   kpiMetricName: '',
                   kpiTargetValue: 'Đạt 100% khối lượng & đúng hạn',
                   kpiActualValue: 'Đang triển khai thực hiện',
@@ -6258,7 +6264,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
                   <div key={t.id} className="p-4 bg-slate-50 rounded-xl border border-slate-200 space-y-2.5">
                     <div className="flex items-center justify-between">
                       <span className="font-mono font-bold text-indigo-700">
-                        {t.period || t.periodLabel || 'Năm 2026'}
+                        {t.period || t.periodLabel || 'Chưa ghi kỳ'}
                       </span>
                       <span className="px-2 py-0.5 rounded bg-blue-100 text-blue-800 font-mono text-[10px] font-bold">
                         {t.entity}

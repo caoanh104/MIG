@@ -1,18 +1,18 @@
 import assert from 'node:assert/strict';
 import { contractCodeForEntity, contractCodeFromQuote, suggestedContractCode } from './contractNumber';
 
-// MIG giữ nguyên như trước.
-assert.equal(suggestedContractCode('MIG'), '09/2026/HĐKT/MIG-B2B');
-assert.equal(suggestedContractCode(undefined), '09/2026/HĐKT/MIG-B2B');
-assert.equal(contractCodeFromQuote('MIG', 'Công ty Sao Việt', 123), '123/2026/HĐKT/MIG-SAOVIET');
-assert.equal(contractCodeFromQuote(undefined, 'Công ty Sao Việt', 123), '123/2026/HĐKT/MIG-SAOVIET');
+const last = new Date('2026-12-31T23:59:00+07:00');
+const first = new Date('2027-01-01T00:01:00+07:00');
 
-for (const entity of ['MVN', 'MSG']) {
-  assert.equal(suggestedContractCode(entity), `09/2026/HĐKT/${entity}-B2B`);
-  assert.equal(contractCodeFromQuote(entity, 'Công ty Sao Việt', 456), `456/2026/HĐKT/${entity}-SAOVIET`);
-  // Đổi pháp nhân thì số điền sẵn đổi theo, số tự gõ thì không.
-  assert.equal(contractCodeForEntity('09/2026/HĐKT/MIG-B2B', entity), `09/2026/HĐKT/${entity}-B2B`);
-  assert.equal(contractCodeForEntity('15/2026/HĐKT/MIG-ABC', entity), '15/2026/HĐKT/MIG-ABC');
+for (const [now, year] of [[last, 2026], [first, 2027]] as const) {
+  assert.equal(suggestedContractCode(undefined, now), `09/${year}/HĐKT/MIG-B2B`);
+  for (const entity of ['MIG', 'MVN', 'MSG']) {
+    assert.equal(suggestedContractCode(entity, now), `09/${year}/HĐKT/${entity}-B2B`);
+    assert.equal(contractCodeFromQuote(entity, 'Công ty Sao Việt', 456, now), `456/${year}/HĐKT/${entity}-SAOVIET`);
+    // Số điền sẵn đổi theo pháp nhân và năm, số tự gõ thì giữ nguyên.
+    assert.equal(contractCodeForEntity('09/2026/HĐKT/MIG-B2B', entity, now), `09/${year}/HĐKT/${entity}-B2B`);
+    assert.equal(contractCodeForEntity('15/2026/HĐKT/MIG-ABC', entity, now), '15/2026/HĐKT/MIG-ABC');
+  }
 }
 
 console.log('contractNumber.test.ts: all assertions passed');
