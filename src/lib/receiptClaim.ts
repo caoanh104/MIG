@@ -1,7 +1,7 @@
 /** Giữ mã phiếu thu khi lập mới: đọc và ghi trong một giao dịch, không đè lên phiếu của hợp đồng khác. */
 import { deleteField, doc, getDocFromServer, runTransaction } from 'firebase/firestore';
 import { db, sanitizeDocId, sanitizeErpPayload } from './firebase';
-import type { ContractPaymentRequest } from '../types/erp';
+import type { ContractPaymentRequest, ERPContract } from '../types/erp';
 import {
   alternateReceiptCode,
   mayRenameReceipt,
@@ -74,22 +74,21 @@ export async function findSavedReceipt(payment: ReceiptLike, visible: readonly R
 /**
  * Thêm một đề nghị vào hợp đồng trong giao dịch, chỉ đụng tới danh sách đề nghị.
  * Đã có đề nghị cùng id thì không ghi gì và trả về bản trên máy chủ.
+ * Trả kèm hợp đồng vừa đọc để làm mới bản ký gửi khách.
  */
-export async function appendPaymentRequest(contractId: string, request: ContractPaymentRequest): Promise<ContractPaymentRequest> {
+export async function appendPaymentRequest(contractId: string, request: ContractPaymentRequest): Promise<{ request: ContractPaymentRequest; contract: ERPContract }> {
   const ref = doc(db, 'erp_contracts', sanitizeDocId(contractId));
   return runTransaction(db, async (tx) => {
     const snap = await tx.get(ref);
     if (!snap.exists()) throw new ReceiptError('Không tìm thấy hợp đồng trên máy chủ.');
-    const stored = (snap.data().paymentRequests || []) as ContractPaymentRequest[];
+    const contract = { ...snap.data(), id: snap.id } as ERPContract;
+    const stored = contract.paymentRequests || [];
     const existing = stored.find((item) => item.id === request.id);
-    if (existing) return existing;
+    if (existing) return { request: existing, contract };
     const clean = JSON.parse(JSON.stringify(sanitizeErpPayload(request))) as ContractPaymentRequest;
-    tx.update(ref, {
-      paymentRequests: [...stored, clean],
-      updatedAt: new Date().toISOString(),
-      signToken: deleteField(),
-    });
-    return clean;
+    const changed = { paymentRequests: [...stored, clean], updatedAt: new Date().toISOString() };
+    tx.update(ref, { ...changed, signToken: deleteField() });
+    return { request: clean, contract: { ...contract, ...changed } };
   });
 }
 

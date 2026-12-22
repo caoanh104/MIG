@@ -1729,15 +1729,6 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (inFlightPaymentIdsRef.current.has(payment.id)) {
       return { code: payment.code };
     }
-    const existing = payments.find(
-      (p) =>
-        p.id === payment.id ||
-        (p.code === payment.code && p.contractId === payment.contractId && p.amount === payment.amount)
-    );
-    if (existing && existing.accountingStatus === 'CONFIRMED_BY_ACCOUNTING') {
-      return { code: existing.code };
-    }
-
     inFlightPaymentIdsRef.current.add(payment.id);
     try {
       const effectiveStatus =

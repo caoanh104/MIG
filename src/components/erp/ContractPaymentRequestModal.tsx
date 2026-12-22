@@ -9,6 +9,8 @@ import {
   paymentRequestCodeOwner,
   receiptErrorMessage
 } from '../../utils/receiptCode';
+import { getOrGenerateDocToken } from '../../context/ERPContext';
+import { saveSigningCapabilityToken } from '../../lib/firebase';
 import { appendPaymentRequest, paymentRequestIsSaved } from '../../lib/receiptClaim';
 import { UnconfirmedSaveNotice } from './UnconfirmedSaveNotice';
 import { buildApprovalRequest } from '../../utils/approvals';
@@ -149,9 +151,28 @@ export const ContractPaymentRequestModal: React.FC<ContractPaymentRequestModalPr
     let pr = draft;
     let onContract = false;
     try {
-      pr = await appendPaymentRequest(contract.id, draft);
+      const appended = await appendPaymentRequest(contract.id, draft);
+      pr = appended.request;
       onContract = true;
-      setSavedNotice(await finishRequest(pr));
+      const warning = await finishRequest(pr);
+      // Cổng ký công khai đọc bản chụp hợp đồng, nên phải chụp lại sau khi thêm đề nghị.
+      const refreshed = await saveSigningCapabilityToken({
+        token: getOrGenerateDocToken(contract.id),
+        docId: contract.id,
+        docType: 'contract',
+        payload: appended.contract
+      });
+      const replaced =
+        pr.code !== draft.code || pr.requestedAmount !== draft.requestedAmount || pr.dueDate !== draft.dueDate || pr.milestoneName !== draft.milestoneName;
+      setSavedNotice(
+        [
+          replaced
+            ? `Lần trước đã lưu đề nghị ${pr.code}, ${pr.requestedAmount.toLocaleString('vi-VN')} đ. Nội dung vừa sửa chưa được lưu. Hãy kiểm tra đề nghị đang mở bên dưới.`
+            : '',
+          warning,
+          refreshed ? '' : 'Bản ký gửi khách chưa cập nhật đề nghị này. Bấm "Sao chép liên kết ký trực tuyến" để cập nhật trước khi gửi.'
+        ].filter(Boolean).join(' ')
+      );
       attemptIdRef.current = null;
       setUnconfirmed(null);
       setTypedCode(null);
@@ -446,7 +467,7 @@ export const ContractPaymentRequestModal: React.FC<ContractPaymentRequestModalPr
             ) : selectedPR ? (
               <div className="space-y-4">
                 {savedNotice && (
-                  <p role="status" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs font-semibold text-amber-900">{savedNotice}</p>
+                  <p role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs font-semibold text-amber-900">{savedNotice}</p>
                 )}
                 <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-100 p-3 rounded-xl border border-slate-200">
                   <div className="flex items-center gap-2">
