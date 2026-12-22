@@ -57,7 +57,7 @@ import {
 } from '../../../utils/officeAdmin';
 import { claimExcelRows, claimSheetHtml, minutesHtml, travelOrderHtml } from '../../../utils/officeAdminPrint';
 import { shiftAnchor, type CalSpan } from '../../../utils/myCalendar';
-import { claimActorFor, emptyVehicleHint, OFFICE_LOADING, officeAccess, officeLoadMessage, vehicleCatalogState, type OfficeLoadState } from '../../../utils/officeAccess';
+import { claimActorFor, emptyVehicleHint, OFFICE_LOADING, officeAccess, officeLoadMessage, pendingSaved, vehicleCatalogState, withSaved, writeEntityWithin, type OfficeLoadState } from '../../../utils/officeAccess';
 import MyCalendar from './MyCalendar';
 import { useOfficeTokenAdmin } from './useOfficeTokenAdmin';
 
@@ -107,7 +107,8 @@ const OfficeAdminPanel: React.FC<Props> = ({ selectedEntity, onShowToast, onOpen
     accountKind: currentUser.accountKind,
   } : null;
   const entities = entitiesFor(actor?.entity || 'MIG', selectedEntity);
-  const [writeEntity, setWriteEntity] = useState<OfficeEntity>(recordEntityFor(currentUser, selectedEntity));
+  const [chosenEntity, setWriteEntity] = useState<OfficeEntity>(recordEntityFor(currentUser, selectedEntity));
+  const writeEntity = writeEntityWithin(chosenEntity, entities);
   const [docs, setDocs] = useState<OfficeDoc[]>([]);
   const [loadState, setLoadState] = useState<OfficeLoadState>(OFFICE_LOADING);
   const [tab, setTab] = useState<Tab>('calendar');
@@ -118,6 +119,8 @@ const OfficeAdminPanel: React.FC<Props> = ({ selectedEntity, onShowToast, onOpen
   const [draft, setDraft] = useState<OfficeDoc | null>(null);
   // Phiếu đăng ký xe đang nhập dở, cất lại khi mở form Thêm xe rồi trả về sau khi lưu hoặc đóng.
   const [heldRequest, setHeldRequest] = useState<OfficeDoc | null>(null);
+  // Xe vừa lưu, ghép vào danh mục cho tới khi máy chủ đẩy bản mới về.
+  const [savedVehicles, setSavedVehicles] = useState<OfficeDoc[]>([]);
   const draftRef = useRef<OfficeDoc | null>(null);
   draftRef.current = draft;
   const [busy, setBusy] = useState(false);
@@ -171,6 +174,13 @@ const OfficeAdminPanel: React.FC<Props> = ({ selectedEntity, onShowToast, onOpen
     return sub.stop;
   }, [uid, entities.join(','), accessReady, manager, boardViewer, accountant, claimDepartment]);
 
+  useEffect(() => {
+    setSavedVehicles((prev) => {
+      const next = pendingSaved(docs, prev);
+      return next.length === prev.length ? prev : next;
+    });
+  }, [docs]);
+
   const taskIds = docs.flatMap((doc) => (doc.kind === 'MEETING' ? doc.conclusions.map((row) => row.taskId) : [])).filter(Boolean).join('|');
   useEffect(() => {
     const ids = [...new Set(taskIds.split('|').filter(Boolean))].slice(0, 40);
@@ -210,7 +220,7 @@ const OfficeAdminPanel: React.FC<Props> = ({ selectedEntity, onShowToast, onOpen
     && (account.entity === 'ALL' || entities.includes(account.entity as OfficeEntity))
   )), [userAccounts, entities]);
   const rooms = docs.filter((doc) => doc.kind === 'ROOM' && doc.status !== 'CANCELLED' && entities.includes(doc.entity));
-  const vehicles = docs.filter((doc) => doc.kind === 'VEHICLE' && doc.status !== 'CANCELLED' && entities.includes(doc.entity));
+  const vehicles = withSaved(docs, savedVehicles).filter((doc) => doc.kind === 'VEHICLE' && doc.status !== 'CANCELLED' && entities.includes(doc.entity));
   const catalogState = vehicleCatalogState(loadState, entities);
   const requestCatalog = vehicleCatalogState(loadState, draft ? [draft.entity] : []);
   const requestVehicles = vehicles.filter((vehicle) => vehicle.entity === draft?.entity);
@@ -314,6 +324,7 @@ const OfficeAdminPanel: React.FC<Props> = ({ selectedEntity, onShowToast, onOpen
     const next = { ...draft, status: 'ACTIVE', updatedAt: new Date().toISOString() };
     await saveOffice(next);
     // Trả phiếu trước khi ghi nhật ký, để nhật ký lỗi cũng không làm mất phiếu đang nhập.
+    if (next.kind === 'VEHICLE') setSavedVehicles((prev) => [next, ...prev.filter((row) => row.id !== next.id)]);
     // Người dùng đã rời form trong lúc lưu thì giữ nguyên thứ đang mở.
     const stillOpen = draftRef.current?.id === next.id;
     const request = stillOpen && next.kind === 'VEHICLE' ? heldRequest : null;
@@ -339,10 +350,11 @@ const OfficeAdminPanel: React.FC<Props> = ({ selectedEntity, onShowToast, onOpen
     const near = await vehicleSlotsNear(draft.entity, draft.vehicleId, draft.startsAt, draft.endsAt);
     if (near.some((row) => row.bookingId !== draft.id)) throw new Error('Xe đã có lịch trùng giờ.');
     const vehicle = vehicles.find((row) => row.id === draft.vehicleId);
+    if (!vehicle) throw new Error('Không thấy xe đã chọn trong danh mục. Chọn lại xe rồi gửi.');
     const slotKey = keys[0];
     const slotIds = keys.map((key) => vehicleSlotId(draft.vehicleId, key));
     const prior = docs.find((row) => row.id === draft.id);
-    const next: OfficeDoc = { ...draft, title: draft.title.trim() || `Xe ${vehicle?.plate || ''}`.trim(), status: 'PENDING', plate: vehicle?.plate || draft.plate, slotKey, slotIds, updatedAt: new Date().toISOString() };
+    const next: OfficeDoc = { ...draft, title: draft.title.trim() || `Xe ${vehicle.plate}`.trim(), status: 'PENDING', plate: vehicle.plate, slotKey, slotIds, updatedAt: new Date().toISOString() };
     const approval = approvalFor(next, actor.departmentName, actor.name, prior?.status === 'REJECTED');
     next.approvalId = approval.id;
     if (prior) next.createdAt = prior.createdAt;

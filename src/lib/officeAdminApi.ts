@@ -17,7 +17,7 @@ import {
 } from 'firebase/firestore';
 import { db } from './firebase';
 import { writeOfficeDocs } from './officeAdminWriteApi';
-import { officeQueryPlans, type OfficeAccess, type OfficeFilter, type OfficeLoadState } from '../utils/officeAccess';
+import { OFFICE_LOADING, officeQueryPlans, type OfficeAccess, type OfficeFilter, type OfficeLoadState } from '../utils/officeAccess';
 import { OFFICE_COLLECTION, claimLimitVnd, hoursBefore, type OfficeDoc, type OfficeEntity } from '../utils/officeAdmin';
 
 type Unsub = () => void;
@@ -43,12 +43,14 @@ export function subscribeOffice(
   onData: (docs: OfficeDoc[]) => void,
   onState: (state: OfficeLoadState) => void,
 ): { stop: Unsub; loadMore: () => Promise<boolean> } {
-  onState({ issues: [], loaded: [] });
   if (!uid) {
+    onState(OFFICE_LOADING);
     onData([]);
     return { stop: () => undefined, loadMore: async () => false };
   }
   const plans = officeQueryPlans(uid, entities, scope);
+  const requested = plans.map((plan) => plan.key);
+  onState({ issues: [], requested, loaded: [] });
   const active = plans.map((plan) => toConstraints(plan.filters));
   const pages = plans.map(() => [] as OfficeDoc[]);
   const cursors = plans.map(() => null as QueryDocumentSnapshot | null);
@@ -71,6 +73,7 @@ export function subscribeOffice(
     loaded[index] = isLoaded;
     onState({
       issues: plans.filter((_, i) => failed[i]).map(({ key, label }) => ({ key, label })),
+      requested,
       loaded: plans.filter((_, i) => loaded[i]).map(({ key }) => key),
     });
   };

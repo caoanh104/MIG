@@ -3,7 +3,7 @@
  * Logic thuần, không gọi Firebase. Phải khớp oa() / listOk() trong firestore.rules và functions/src/officeAdminWrite.ts:
  * hồ sơ ghi SUPREME_ADMIN chỉ là quản trị khi token đăng nhập cũng có quyền quản trị; không có thì xét theo phòng ban.
  */
-import type { OfficeActor, OfficeEntity } from './officeAdmin';
+import type { OfficeActor, OfficeDoc, OfficeEntity } from './officeAdmin';
 
 export interface OfficeAccess {
   /** Quản trị thật: hồ sơ SUPREME_ADMIN và token có quyền quản trị. */
@@ -104,26 +104,49 @@ export function officeLoadMessage(issues: readonly OfficeLoadIssue[]): string {
 
 export interface OfficeLoadState {
   issues: OfficeLoadIssue[];
+  /** Khóa mọi phần đang được tải. Rỗng: chưa bắt đầu tải. */
+  requested: string[];
   /** Khóa các phần đã có kết quả từ máy chủ. */
   loaded: string[];
 }
 
-export const OFFICE_LOADING: OfficeLoadState = { issues: [], loaded: [] };
+export const OFFICE_LOADING: OfficeLoadState = { issues: [], requested: [], loaded: [] };
 
-export type CatalogState = 'loading' | 'failed' | 'ready';
+/** other: pháp nhân này không nằm trong phạm vi đang xem nên không có truy vấn nào cho nó. */
+export type CatalogState = 'loading' | 'failed' | 'ready' | 'other';
 
 /** Danh mục xe trống chỉ có nghĩa là "chưa có xe" khi đã tải xong. */
 export function vehicleCatalogState(state: OfficeLoadState, entities: readonly string[]): CatalogState {
   const keys = entities.map((entity) => `vehicles:${entity}`);
   if (state.issues.some((row) => keys.includes(row.key))) return 'failed';
+  if (state.requested.length && keys.some((key) => !state.requested.includes(key))) return 'other';
   return keys.every((key) => state.loaded.includes(key)) ? 'ready' : 'loading';
 }
 
 /** Câu hướng dẫn khi form đăng ký xe không có xe nào để chọn. */
 export function emptyVehicleHint(manager: boolean, state: CatalogState, entity: string): string {
   if (state === 'loading') return 'Đang tải danh mục xe.';
+  if (state === 'other') return `Màn hình đang xem pháp nhân khác nên chưa có danh mục xe của ${entity}. Đóng phiếu rồi đăng ký lại theo pháp nhân đang xem.`;
   if (state === 'failed') return 'Chưa tải được danh mục xe. Thử tải lại trang.';
   return manager
     ? `Danh mục chưa có xe nào của ${entity}. Bấm "Thêm xe", lưu xong sẽ quay lại phiếu này, thông tin đã nhập vẫn giữ nguyên.`
     : `Danh mục chưa có xe nào của ${entity}. Nhờ Văn phòng (Hành chính – Nhân sự) thêm xe, sau đó gửi lại phiếu.`;
+}
+
+/** Pháp nhân ghi mới phải nằm trong phạm vi đang tải, nếu không hồ sơ lưu xong không hiện và danh mục không có. */
+export function writeEntityWithin(preferred: OfficeEntity, entities: readonly OfficeEntity[]): OfficeEntity {
+  return entities.includes(preferred) ? preferred : entities[0] ?? preferred;
+}
+
+const isNewer = (saved: OfficeDoc, current: OfficeDoc | undefined) => !current || saved.updatedAt > current.updatedAt;
+
+/** Xe vừa lưu mà máy chủ chưa đẩy về: giữ lại cho tới khi danh sách có bản bằng hoặc mới hơn. */
+export function pendingSaved(docs: readonly OfficeDoc[], saved: readonly OfficeDoc[]): OfficeDoc[] {
+  return saved.filter((row) => isNewer(row, docs.find((item) => item.id === row.id)));
+}
+
+export function withSaved(docs: readonly OfficeDoc[], saved: readonly OfficeDoc[]): OfficeDoc[] {
+  const pending = pendingSaved(docs, saved);
+  if (!pending.length) return [...docs];
+  return [...pending, ...docs.filter((row) => !pending.some((item) => item.id === row.id))];
 }

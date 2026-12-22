@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { claimActorFor, emptyVehicleHint, officeAccess, officeLoadMessage, officeQueryPlans, tokenIsAdmin, vehicleCatalogState, type OfficeFilter } from './officeAccess';
-import { canAdvanceClaim, type OfficeActor } from './officeAdmin';
+import { claimActorFor, emptyVehicleHint, officeAccess, officeLoadMessage, officeQueryPlans, tokenIsAdmin, pendingSaved, vehicleCatalogState, withSaved, writeEntityWithin, type OfficeFilter } from './officeAccess';
+import { canAdvanceClaim, entitiesFor, newOffice, type OfficeActor } from './officeAdmin';
 
 const hcns = 'PHONG_HANH_CHINH_NHAN_SU';
 const user = (over: Partial<OfficeActor>) => ({ role: 'STAFF', departmentCode: 'PHONG_KINH_DOANH', status: 'ACTIVE', accountKind: 'STAFF', ...over });
@@ -61,13 +61,28 @@ const issues = [{ key: 'all:MIG', label: 'hồ sơ chung của đơn vị (MIG)'
 assert.ok(officeLoadMessage(issues).includes('hồ sơ chung của đơn vị (MIG)'));
 assert.ok(officeLoadMessage(issues).includes('Các phần khác vẫn dùng bình thường'));
 // Đang tải khác trống: chỉ 'ready' mới được nói là chưa có xe.
-assert.equal(vehicleCatalogState({ issues: [], loaded: [] }, ['MIG']), 'loading');
-assert.equal(vehicleCatalogState({ issues, loaded: ['vehicles:MIG'] }, ['MIG']), 'ready');
-assert.equal(vehicleCatalogState({ issues: [], loaded: ['vehicles:MIG'] }, ['MIG', 'MVN']), 'loading');
-assert.equal(vehicleCatalogState({ issues: [{ key: 'vehicles:MIG', label: 'x' }], loaded: [] }, ['MIG']), 'failed');
+assert.equal(vehicleCatalogState({ issues: [], requested: [], loaded: [] }, ['MIG']), 'loading');
+assert.equal(vehicleCatalogState({ issues: [], requested: ['vehicles:MIG'], loaded: [] }, ['MIG']), 'loading');
+// Pháp nhân không được truy vấn thì không kẹt ở "Đang tải".
+assert.equal(vehicleCatalogState({ issues: [], requested: ['vehicles:MVN'], loaded: ['vehicles:MVN'] }, ['MIG']), 'other');
+assert.ok(emptyVehicleHint(true, 'other', 'MIG').includes('pháp nhân khác'));
+assert.equal(writeEntityWithin('MIG', entitiesFor('MVN', 'ALL')), 'MVN');
+assert.equal(writeEntityWithin('MSG', entitiesFor('ALL', 'ALL')), 'MSG');
+assert.equal(vehicleCatalogState({ issues, requested: ['vehicles:MIG'], loaded: ['vehicles:MIG'] }, ['MIG']), 'ready');
+assert.equal(vehicleCatalogState({ issues: [], requested: ['vehicles:MIG', 'vehicles:MVN'], loaded: ['vehicles:MIG'] }, ['MIG', 'MVN']), 'loading');
+assert.equal(vehicleCatalogState({ issues: [{ key: 'vehicles:MIG', label: 'x' }], requested: ['vehicles:MIG'], loaded: [] }, ['MIG']), 'failed');
 assert.equal(emptyVehicleHint(true, 'loading', 'MIG'), 'Đang tải danh mục xe.');
 assert.ok(emptyVehicleHint(true, 'ready', 'MIG').includes('Bấm "Thêm xe"'));
 assert.ok(emptyVehicleHint(false, 'ready', 'MIG').includes('Nhờ Văn phòng'));
 assert.ok(emptyVehicleHint(false, 'failed', 'MIG').includes('Chưa tải được'));
+
+// Xe vừa lưu hiện ngay, bản sửa biển số thắng bản cũ, và nhường chỗ khi máy chủ đẩy bản mới về.
+const car = (id: string, plate: string, stamp: string) => newOffice('VEHICLE', actor, stamp, { id, title: id, plate });
+const t1 = '2026-12-22T01:00:00.000Z';
+const t2 = '2026-12-22T02:00:00.000Z';
+assert.deepEqual(withSaved([], [car('a', '1', t1)]).map((row) => row.plate), ['1']);
+assert.deepEqual(withSaved([car('a', '1', t1)], [car('a', '2', t2)]).map((row) => row.plate), ['2']);
+assert.deepEqual(withSaved([car('a', '3', t2)], [car('a', '2', t1)]).map((row) => row.plate), ['3']);
+assert.deepEqual(pendingSaved([car('a', '2', t2)], [car('a', '2', t2)]), []);
 
 console.log('officeAccess.test.ts: all assertions passed');
