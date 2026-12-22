@@ -4,6 +4,7 @@ import { useDraftAutosave } from '../../hooks/useDraftAutosave';
 import React, { useState } from 'react';
 import { useERP } from '../../context/ERPContext';
 import { ERPQuote, ERPContract, QuoteLineItem, ERPLead } from '../../types/erp';
+import { defaultContractPeriod, vietnamDate, vietnamYear } from '../../utils/vietnamYear';
 import { shouldAdvanceLeadStage } from '../../utils/pipeline';
 import { auth } from '../../lib/firebase';
 import { buildSalesApproval, priceSheetTotals, resolveSalesSettings } from '../../utils/salesProcess';
@@ -309,9 +310,9 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
 
     const newQuote: ERPQuote = {
       id: `qt-${Date.now()}`,
-      code: `BG-2026-${quotes.length + 105}/${entity}`,
+      code: `BG-${vietnamYear()}-${quotes.length + 105}/${entity}`,
       date: new Date().toLocaleDateString('vi-VN'),
-      validUntil: '30/11/2026',
+      validUntil: vietnamDate(30),
       customerId: cust.id,
       customerName: cust.name,
       customerTaxId: cust.taxId,
@@ -501,7 +502,7 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
       description: cDesc,
       value: Number(cValue) || 0,
       paidAmount: 0,
-      period: `${signDate} - 31/12/2026`,
+      period: defaultContractPeriod(signDate),
       status: 'pending',
       itemsSummary: cDesc,
       revenueRecognized: 0,

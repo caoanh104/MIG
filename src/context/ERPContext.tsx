@@ -74,6 +74,7 @@ import {
   INITIAL_CMS_POSTS,
   ALL_SUBSYSTEM_CODES
 } from '../data/rbacSeedData';
+import { defaultContractPeriod, quarterLabel, vietnamYear } from '../utils/vietnamYear';
 import { contractCodeFromQuote } from '../utils/contractNumber';
 import { emulatorLoginEnabled, provisionEmulatorLogin } from '../lib/provisionLogin';
 import { buildPortalAccount, findPortalCustomerByEmail } from '../lib/portalCustomer';
@@ -1616,7 +1617,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       taxAmount: quote.vatAmount,
       value: quote.totalAmount,
       paidAmount: 0,
-      period: `${today} - 31/12/2026`,
+      period: defaultContractPeriod(today),
       status: 'pending',
       itemsSummary: safeItems.map((i) => `${i.quantity} ${i.unit} ${i.itemCode}`).join(' + '),
       revenueRecognized: 0,
@@ -1964,8 +1965,8 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         let commBeneficiaryId: string | undefined;
         const commRecord: ERPCommissionRecord = {
           id: `com-auto-${updatedPayment.id}`,
-          code: `HH-2026-${commissions.length + 101}`,
-          periodLabel: 'Quý 4/2026',
+          code: `HH-${vietnamYear()}-${commissions.length + 101}`,
+          periodLabel: quarterLabel(),
           contractId: updatedPayment.contractId,
           contractCode: updatedPayment.contractCode,
           paymentId: updatedPayment.id,

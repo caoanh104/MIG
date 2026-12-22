@@ -4,6 +4,7 @@ import { useERP } from '../../context/ERPContext';
 import { Modal } from '../common/Modal';
 import type { ERPApprovalRequest, ERPContract, ERPLead, OrderType, PlanMilestone, PriceCostLine } from '../../types/erp';
 import type { LegalEntityId } from '../../types/mig';
+import { vietnamDate, vietnamYear } from '../../utils/vietnamYear';
 import { canDecideSalesProcess, canEditSalesThreshold } from '../../utils/dutyRoles';
 import { shouldAdvanceLeadStage } from '../../utils/pipeline';
 import {
@@ -963,9 +964,9 @@ export function OpportunityQuoteButton({
                 const quoteId = `qt-from-${lead.id}`;
                 const quote = {
                   id: quoteId,
-                  code: `BG-2026-${quotes.length + 101}/${entity}`,
+                  code: `BG-${vietnamYear()}-${quotes.length + 101}/${entity}`,
                   date: new Date().toLocaleDateString('vi-VN'),
-                  validUntil: '30/11/2026',
+                  validUntil: vietnamDate(30),
                   customerId: lead.customerId,
                   customerName: lead.customerName,
                   customerTaxId: cust?.taxId || '',

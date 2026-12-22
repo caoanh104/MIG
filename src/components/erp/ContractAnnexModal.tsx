@@ -1,6 +1,7 @@
 import { Modal } from '../common/Modal';
 import React, { useState } from 'react';
 import { ERPContract, ContractAnnex } from '../../types/erp';
+import { endOfYear } from '../../utils/vietnamYear';
 import { CONTRACT_REAPPROVAL_NOTE } from '../../utils/contractApprovalLock';
 import { representativeSignature } from '../../utils/companyRepresentative';
 import { RepresentativeNotice } from './RepresentativeNotice';
@@ -42,7 +43,7 @@ export const ContractAnnexModal: React.FC<ContractAnnexModalProps> = ({
     'Hai bên thống nhất bổ sung cấu hình kỹ thuật và điều chỉnh tiến độ bàn giao lô thiết bị theo thực tế triển khai hiện trường.'
   );
   const [adjustmentAmount, setAdjustmentAmount] = useState<number>(0);
-  const [newDeliveryDate, setNewDeliveryDate] = useState('31/12/2026');
+  const [newDeliveryDate, setNewDeliveryDate] = useState(() => endOfYear());
   const [saving, setSaving] = useState(false);
 
   if (!isOpen) return null;

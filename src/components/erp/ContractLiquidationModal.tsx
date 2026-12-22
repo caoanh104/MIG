@@ -5,6 +5,7 @@ import {
   getCompanyProfile,
   numberToVietnameseWords
 } from '../../config/company';
+import { vietnamYear } from '../../utils/vietnamYear';
 import { hasWrongRepresentative, representativeSignature } from '../../utils/companyRepresentative';
 import { RepresentativeNotice } from './RepresentativeNotice';
 import {
@@ -50,7 +51,7 @@ export const ContractLiquidationModal: React.FC<ContractLiquidationModalProps> =
   const [isEditing, setIsEditing] = useState(!existing);
   const [copiedLink, setCopiedLink] = useState(false);
 
-  const [code, setCode] = useState(existing?.code || `BBTL-2026/${contract.code.split('/').pop() || company.id}`);
+  const [code, setCode] = useState(existing?.code || `BBTL-${vietnamYear()}/${contract.code.split('/').pop() || company.id}`);
   const [date, setDate] = useState(existing?.date || new Date().toLocaleDateString('vi-VN'));
   const [paidAmount, setPaidAmount] = useState<number>(existing?.paidAmount ?? paidVal);
   const [paymentTerms, setPaymentTerms] = useState(

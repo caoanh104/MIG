@@ -8,6 +8,7 @@ import { LegalEntityId } from '../../types/mig';
 import { RD_EQUIPMENT_BY_DEPT } from '../../data/migData';
 import { DemoDataBanner } from '../common/DemoDataBanner';
 import { generateAutoSignatureDataUrl, getCompanyProfile } from '../../config/company';
+import { vietnamYear } from '../../utils/vietnamYear';
 import { representativeSignature } from '../../utils/companyRepresentative';
 import { buildAssetQrLabelHtml } from '../../utils/assetQrLabel';
 import {
@@ -124,7 +125,7 @@ export const AssetManager: React.FC<AssetManagerProps> = ({
     e.preventDefault();
     if (!assignModalAsset) return;
 
-    const handoverCode = `BBBG-TS-2026-0${(assignModalAsset.assignmentHistory?.length || 0) + 1}`;
+    const handoverCode = `BBBG-TS-${vietnamYear()}-0${(assignModalAsset.assignmentHistory?.length || 0) + 1}`;
     const newRecord: AssetAssignmentRecord = {
       id: `ah-${Date.now()}`,
       handoverCode,
@@ -201,7 +202,7 @@ export const AssetManager: React.FC<AssetManagerProps> = ({
       model: newModel || 'MIG Industrial Spec',
       value: Number(newValue) || 0,
       purchaseDate: new Date().toLocaleDateString('vi-VN'),
-      warrantyUntil: '31/12/2028',
+      warrantyUntil: `31/12/${vietnamYear() + 2}`,
       calibrationDate: new Date().toLocaleDateString('vi-VN'),
       status: 'IN_USE',
       holderName: handoverStaff[0]?.fullName || 'Chưa bàn giao',
