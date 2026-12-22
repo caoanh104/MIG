@@ -5,11 +5,11 @@ import { buildApprovalRequest } from '../../utils/approvals';
 import { todayVi } from '../../utils/csv';
 import { ERPContract, ContractPaymentRequest, ERPPayment } from '../../types/erp';
 import {
-  COMPANY_CONFIG,
   getCompanyProfile,
-  generateAutoSignatureDataUrl,
   numberToVietnameseWords
 } from '../../config/company';
+import { representativeSignature } from '../../utils/companyRepresentative';
+import { RepresentativeNotice } from './RepresentativeNotice';
 import {
   printPaymentRequestA4,
   exportPaymentRequestToWord,
@@ -52,7 +52,7 @@ export const ContractPaymentRequestModal: React.FC<ContractPaymentRequestModalPr
   const nextBatch = list.length + 1;
   const remainingDebt = Math.max(0, contract.value - (contract.paidAmount || 0));
 
-  const [code, setCode] = useState(`ĐNTT-0${nextBatch}/2026/MIG`);
+  const [code, setCode] = useState(`ĐNTT-0${nextBatch}/2026/${company.id}`);
   const [date, setDate] = useState(new Date().toLocaleDateString('vi-VN'));
   const [dueDate, setDueDate] = useState(todayVi());
   const [milestoneName, setMilestoneName] = useState(
@@ -87,20 +87,7 @@ export const ContractPaymentRequestModal: React.FC<ContractPaymentRequestModalPr
         supportingDocs,
         bankAccountInfo: `${company.bankAccount} - ${company.bankName} (${company.bankBranch})`,
         status: 'PENDING',
-        partyBSignature: {
-          signed: true,
-          signerName: company.representativeName,
-          signerTitle: company.representativeTitle,
-          signedAt: new Date().toLocaleString('vi-VN'),
-          signatureDataUrl: generateAutoSignatureDataUrl(
-            company.representativeName,
-            company.representativeTitle,
-            true,
-            contract.entity
-          ),
-          method: 'auto',
-          hasRedSeal: true
-        }
+        partyBSignature: representativeSignature(contract.entity)
       };
 
       const updatedContract: ERPContract = {
@@ -181,7 +168,7 @@ export const ContractPaymentRequestModal: React.FC<ContractPaymentRequestModalPr
             <button
               onClick={() => {
                 const n = list.length + 1;
-                setCode(`ĐNTT-0${n}/2026/MIG`);
+                setCode(`ĐNTT-0${n}/2026/${company.id}`);
                 setMilestoneName(`Đề nghị thanh toán Đợt ${n} theo Hợp đồng số ${contract.code}`);
                 setIsCreating(true);
               }}
@@ -348,6 +335,8 @@ export const ContractPaymentRequestModal: React.FC<ContractPaymentRequestModalPr
                 <div className="p-3 bg-blue-50 rounded-lg border border-blue-200 text-[11px] text-blue-900">
                   <strong>Tài khoản thụ hưởng tự động từ Cấu hình Pháp nhân ({company.id}):</strong> {company.upperName} • STK: <strong>{company.bankAccount}</strong> tại {company.bankName} ({company.bankBranch})
                 </div>
+
+                <RepresentativeNotice entity={contract.entity} />
 
                 <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-200">
                   {list.length > 0 && (

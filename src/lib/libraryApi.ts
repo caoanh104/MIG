@@ -52,7 +52,7 @@ type UploadGrant = { mode: 'upload'; url: string; method: 'PUT'; headers: Record
 type DownloadGrant = { mode: 'download'; url: string; path: string };
 type GrantRequest =
   | { mode: 'upload'; fileId: string; entity: string; ownerDept: string; rev: number; name: string; size: number; contentType: string }
-  | { mode: 'download'; fileId: string; path: string };
+  | { mode: 'download'; fileId: string; path: string; capabilityId?: string };
 
 let emulatorConnected = false;
 
@@ -104,11 +104,14 @@ export async function uploadLibraryFile(
   return { path: grant.path, contentType: grant.contentType };
 }
 
-/** Mở tệp ở thẻ mới. Gọi ngay trong sự kiện bấm để trình duyệt không chặn cửa sổ bật lên. */
-export async function openLibraryFile(fileId: string, path: string): Promise<void> {
+/**
+ * Mở tệp ở thẻ mới. Gọi ngay trong sự kiện bấm để trình duyệt không chặn cửa sổ bật lên.
+ * capabilityId: mở bản scan từ hồ sơ năng lực (phân hệ 18), máy chủ xét thêm người kiêm nhiệm Văn phòng.
+ */
+export async function openLibraryFile(fileId: string, path: string, capabilityId?: string): Promise<void> {
   const win = typeof window !== 'undefined' ? window.open('about:blank', '_blank') : null;
   try {
-    const grant = await callGrant<DownloadGrant>({ mode: 'download', fileId, path });
+    const grant = await callGrant<DownloadGrant>({ mode: 'download', fileId, path, ...(capabilityId ? { capabilityId } : {}) });
     if (win) {
       win.opener = null;
       win.location.href = grant.url;

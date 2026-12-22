@@ -84,6 +84,17 @@ async function main() {
   assert.equal(docsOf(await call('readCapability', kd, {})).length, 0, 'KD không thấy bản nháp');
   assert.equal(docsOf(await call('readCapability', tgd, {})).length, 1);
 
+  // Bản scan nháp: kiêm nhiệm Văn phòng mở được qua hồ sơ, không mở được nếu không nêu hồ sơ; KD không mở được.
+  const kiem = await person('cp-kiem', 'PHONG_QA_QC', { extraDeptUntil: { PHONG_HANH_CHINH_NHAN_SU: Date.now() + 86400000 } });
+  const openAs = async (token: string, withDoc: boolean) => {
+    const r = await call('grantLibraryFile', token, { mode: 'download', fileId: 'lib-cpemu0001', path, ...(withDoc ? { capabilityId: id } : {}) });
+    return r.error?.status || 'OK';
+  };
+  assert.equal(await openAs(kiem, false), 'PERMISSION_DENIED');
+  assert.equal(await openAs(kd, true), 'PERMISSION_DENIED');
+  // Không có khóa ký thật thì bước ký URL báo INTERNAL; điều cần kiểm là đã qua bước xét quyền.
+  assert.notEqual(await openAs(kiem, true), 'PERMISSION_DENIED');
+
   const decide = { action: 'decide', id, ifMatch: (await doc()).get('updatedAt'), decision: 'APPROVE', reason: '' };
   assert.equal((await call('writeCapability', vp, decide)).error?.status, 'PERMISSION_DENIED');
   assert.equal((await call('writeCapability', vpQt, decide)).error?.status, 'PERMISSION_DENIED', 'role SUPREME_ADMIN không claim thì không duyệt');

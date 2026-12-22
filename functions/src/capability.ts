@@ -15,7 +15,7 @@
  */
 import { isActiveStaff, resolveIdentity, type Caller, type Reader } from './attendanceWrite';
 import { isDeptMember } from './extraDepartments';
-import { canViewLibrary, LIBRARY_COLLECTION, toLibraryRecord, type LibraryActor } from './libraryFiles';
+import { canViewLibrary, LIBRARY_COLLECTION, toLibraryRecord, type LibraryActor, type LibraryRecord } from './libraryFiles';
 
 export const CAPABILITY_COLLECTION = 'erp_capability_docs';
 export const CAPABILITY_MODULE = '18_HO_SO_NANG_LUC';
@@ -222,11 +222,21 @@ const seesEntity = (w: CapabilityWho, entity: string) => w.board || w.entity ===
 /** Thêm, sửa, gửi bản cấp lại: P. Văn phòng đúng pháp nhân, hoặc quản trị tối cao. */
 export const canSubmitCapability = (w: CapabilityWho, entity: string): boolean => w.supreme || (w.office && seesEntity(w, entity));
 export const canSeeDraft = (w: CapabilityWho, d: CapabilityDoc): boolean => w.active && (w.board || (w.office && seesEntity(w, d.entity)));
+/** Bản scan mức Theo phòng ban của Văn phòng: người kiêm nhiệm Văn phòng cũng dùng được như người của phòng. */
+const officeScan = (w: CapabilityWho, record: LibraryRecord) =>
+  w.active && w.office && seesEntity(w, record.entity) && record.viewLevel === 'PHONG_BAN' && record.ownerDept === CAPABILITY_OFFICE_DEPT;
+
+/** Được mở tệp qua hồ sơ: tệp phải đang gắn với đúng hồ sơ mà người này xem được bản nháp. Không mở tệp Mật hay tệp phòng khác. */
+export function capabilityOpensFile(w: CapabilityWho, d: CapabilityDoc | null, fileId: string, path: string, record: LibraryRecord): boolean {
+  return !!d && canSeeDraft(w, d) && record.entity === d.entity && officeScan(w, record) &&
+    [d.current, d.draft, ...d.past].some((v) => v?.file?.fileId === fileId && v.file.path === path);
+}
 const isAuthor = (w: CapabilityWho, draft: CapabilityDraft) => draft.authorIds.includes(w.uid) || draft.authorIds.includes(w.profileId);
 
 // ---- Ghi ----
 
 const DOC_ID = /^cap-[a-z0-9-]{4,90}$/;
+export const isCapabilityId = (id: string): boolean => DOC_ID.test(id);
 const SEED_KEY = /^seed-[a-z0-9-]{1,60}$/;
 export const capabilitySeedDocId = (seedKey: string) => `cap-${seedKey}`;
 const slipId = (docId: string, n: number) => `apr-doc-${docId}-${n}`;
@@ -243,7 +253,7 @@ Promise<{ ok: true; file: CapabilityFile | null } | { ok: false; code: Code; mes
   if (!/^lib-[a-z0-9-]{6,40}$/.test(fileId)) return fail('invalid-argument', 'Tệp đính kèm không hợp lệ.');
   const data = await read(`${LIBRARY_COLLECTION}/${fileId}`);
   const record = toLibraryRecord(data || undefined);
-  if (!record.exists || !canViewLibrary(w.library, w.uid, record)) return fail('not-found', 'Không tìm thấy tệp đính kèm trong Thư viện.');
+  if (!record.exists || !(canViewLibrary(w.library, w.uid, record) || officeScan(w, record))) return fail('not-found', 'Không tìm thấy tệp đính kèm trong Thư viện.');
   if (record.entity !== entity) return fail('invalid-argument', 'Tệp đính kèm thuộc pháp nhân khác. Chọn lại tệp.');
   if (record.status !== 'ACTIVE') return fail('failed-precondition', 'Tệp đính kèm đã lưu trữ. Chọn tệp khác.');
   const hit = record.versions.find((v) => v.path === path && v.path.startsWith(`library/${entity}/${fileId}/`));

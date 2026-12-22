@@ -5,9 +5,10 @@
 import assert from 'node:assert/strict';
 import type { Caller } from './attendanceWrite';
 import {
-  CAPABILITY_COLLECTION, capabilityWho, fieldsIssue, planCapabilityWrite, readCapabilityView, readFields, validityOf, vnToday,
+  CAPABILITY_COLLECTION, capabilityOpensFile, capabilityWho, fieldsIssue, planCapabilityWrite, readCapabilityView, readFields, validityOf, vnToday,
   type CapabilityDoc,
 } from './capability';
+import { toLibraryRecord } from './libraryFiles';
 
 type Doc = Record<string, unknown>;
 let clock = Date.parse('2026-12-22T03:00:00.000Z');
@@ -153,6 +154,17 @@ async function main() {
   assert.equal(await seen('vpMvn'), undefined);
   assert.equal(await seen('khach'), undefined);
   assert.equal(await seen('vpKhoa'), undefined);
+
+  // Mở bản scan nháp qua hồ sơ: người kiêm nhiệm Văn phòng còn hạn được, người khác không.
+  const opens = async (uid: string, fileId = 'lib-iso0001', path = file1.path, over: Doc = {}) => capabilityOpensFile(
+    await capabilityWho(caller(uid), read, clock), get(id), fileId, path, toLibraryRecord({ ...store[`erp_library_files/${fileId}`], ...over }));
+  assert.equal(await opens('kiemVp'), true);
+  for (const uid of ['hetKiem', 'kd', 'kdAll', 'vpMvn', 'vpKhoa', 'khach']) assert.equal(await opens(uid), false, uid);
+  assert.equal(await opens('kiemVp', 'lib-iso0001', 'library/MIG/lib-iso0001/v2-b.pdf'), false, 'phiên bản khác');
+  assert.equal(await opens('kiemVp', 'lib-sai0001', 'library/MIG/lib-sai0001/v1-a.pdf'), false, 'tệp không gắn hồ sơ');
+  assert.equal(await opens('kiemVp', 'lib-iso0001', file1.path, { viewLevel: 'MAT' }), false, 'tệp Mật');
+  assert.equal(await opens('kiemVp', 'lib-iso0001', file1.path, { ownerDept: 'PHONG_KINH_DOANH' }), false, 'tệp phòng khác');
+  await ok('kiêm nhiệm gắn bản scan của Văn phòng', 'kiemVp', submit({}, { title: 'Kiêm nhiệm gắn tệp', file: lib('lib-kiem0001') }));
 
   const decide = (over: Doc = {}): Doc => ({ action: 'decide', id, ifMatch: get(id).updatedAt, decision: 'APPROVE', reason: '', ...over });
   await deny('VP tự duyệt', 'vp', decide(), 'permission-denied');

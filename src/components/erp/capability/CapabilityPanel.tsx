@@ -113,9 +113,9 @@ const CapabilityPanel: React.FC<Props> = ({ selectedEntity, onShowToast }) => {
   const seeds = visibleSeeds(data?.replacedSeeds || []);
   const canEdit = (d: CapabilityDoc) => !!data?.entities.includes(d.entity);
 
-  const openFile = async (file: CapabilityFile) => {
+  const openFile = async (d: CapabilityDoc, file: CapabilityFile) => {
     try {
-      await openLibraryFile(file.fileId, file.path);
+      await openLibraryFile(file.fileId, file.path, d.id);
     } catch (e) {
       onShowToast(e instanceof Error ? e.message : 'Không mở được tệp.', 'error');
     }
@@ -228,7 +228,7 @@ const CapabilityPanel: React.FC<Props> = ({ selectedEntity, onShowToast }) => {
                     <span className={`rounded px-2 py-0.5 text-[11px] font-bold ${v.state === 'PENDING' ? 'bg-amber-100 text-amber-900' : 'bg-red-100 text-red-800'}`}>{v.state === 'PENDING' ? 'Chờ duyệt' : 'Bị trả lại'}</span>
                     <span className="font-semibold text-slate-600">{KIND_LABELS[v.kind]} · {d.entity}</span>
                   </div>
-                  <Details v={v} before={d.current} onOpen={openFile} />
+                  <Details v={v} before={d.current} onOpen={(file) => void openFile(d, file)} />
                   {seed && !d.current && <p className="text-slate-600">Duyệt xong sẽ thay cho thẻ có sẵn: {seed.title}.</p>}
                   {v.changeNote && <p className="whitespace-pre-wrap text-slate-600">Ghi chú: {v.changeNote}</p>}
                   <p className="text-slate-500">{v.submittedBy} gửi lúc {when(v.submittedAt)}</p>
@@ -276,7 +276,7 @@ const CapabilityPanel: React.FC<Props> = ({ selectedEntity, onShowToast }) => {
                   <span className={`rounded px-2 py-0.5 text-[11px] font-bold ${VALIDITY_STYLE[validityOf(c, today).state]}`}>{validityLabel(c, today)}</span>
                   <span className="font-semibold text-slate-600">{d.entity}</span>
                 </div>
-                <Details v={c} onOpen={openFile} />
+                <Details v={c} onOpen={(file) => void openFile(d, file)} />
                 <p className="text-slate-500">{c.submittedBy ? `${c.submittedBy} gửi, ` : ''}{c.approvedBy} duyệt ngày {viDayOf(c.approvedAt)}</p>
                 <div className="flex flex-wrap gap-2">
                   {canEdit(d) && !d.draft && (
@@ -298,7 +298,7 @@ const CapabilityPanel: React.FC<Props> = ({ selectedEntity, onShowToast }) => {
                     {[...d.past].reverse().map((p) => (
                       <div key={p.rev} className="border-t border-slate-200 pt-2">
                         <p className="mb-1 font-bold text-slate-700">Bản {p.rev}, thay ngày {viDayOf(p.replacedAt || '')}</p>
-                        <Details v={p} onOpen={openFile} />
+                        <Details v={p} onOpen={(file) => void openFile(d, file)} />
                       </div>
                     ))}
                   </div>

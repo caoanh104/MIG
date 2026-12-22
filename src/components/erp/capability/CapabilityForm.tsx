@@ -203,7 +203,7 @@ export const CapabilityForm: React.FC<Props> = ({ target, entities, defaultEntit
           {source === 'UPLOAD' && (canUpload ? (
             <>
               <input type="file" aria-label="Tệp tải lên" className={input} onChange={(e) => { setPicked(e.target.files?.[0] || null); setIssue(''); }} />
-              <p className="text-slate-500">Tối đa 25 MB. Trước khi duyệt chỉ Văn phòng và Ban Tổng Giám đốc mở được tệp; duyệt xong thì nhân sự cùng pháp nhân mở được.</p>
+              <p className="text-slate-500">Tối đa 25 MB. Khi chờ duyệt, tệp để mức xem Theo phòng ban của Văn phòng; duyệt xong thì nhân sự cùng pháp nhân mở được.</p>
             </>
           ) : <p className="text-slate-500">Tài khoản này không tải tệp lên Thư viện được. Chọn tệp đã có, hoặc nhờ Phòng Hành chính - Văn phòng tải lên.</p>)}
           {source === 'LIBRARY' && (choices.length ? (
