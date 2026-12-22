@@ -35,6 +35,8 @@ export interface AssignedTask extends ERPTask {
   dueIso: string;
   createdAt: string;
   lateReason?: string;
+  /** Hạn mà lý do chậm đã ghi cho. */
+  lateFor?: string;
   returnReason?: string;
   doneNote?: string;
   reportedAt?: string;

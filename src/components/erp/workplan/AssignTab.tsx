@@ -53,6 +53,7 @@ export const AssignTab: React.FC<Props> = ({ user, authUid, accounts, tasks, ope
   const [openRows, setOpenRows] = useState<AssignedTask[] | null>(null);
   const [closedRows, setClosedRows] = useState<AssignedTask[] | null>(null);
   const [capped, setCapped] = useState(false);
+  const [closedCapped, setClosedCapped] = useState(false);
   const [error, setError] = useState('');
   const [scope, setScope] = useState<Scope>(() => (me?.board ? 'all' : me?.heads.length ? 'dept' : 'mine'));
   const [filter, setFilter] = useState<StatusFilter>('open');
@@ -75,7 +76,7 @@ export const AssignTab: React.FC<Props> = ({ user, authUid, accounts, tasks, ope
   const wantClosed = filter === 'closed' || !!openId;
   useEffect(() => {
     if (!me || !wantClosed) return undefined;
-    return subscribeAssigned(me, false, setClosedRows, (m) => { setError(m); setClosedRows([]); });
+    return subscribeAssigned(me, false, (rows, full) => { setClosedRows(rows); setClosedCapped(full); }, (m) => { setError(m); setClosedRows([]); });
   }, [key, wantClosed]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const old = useMemo(() => (me ? meetingTasks(tasks, accounts, me) : []), [tasks, accounts, me]);
@@ -140,6 +141,8 @@ export const AssignTab: React.FC<Props> = ({ user, authUid, accounts, tasks, ope
 
       {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700">{error}</p>}
       {capped && <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">Đang có rất nhiều việc mở nên danh sách chưa hiện hết. Xác nhận hoặc hủy bớt việc cũ.</p>}
+
+      {closedCapped && filter === 'closed' && <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">Có rất nhiều việc đã xong nên danh sách chưa hiện hết.</p>}
 
       {loading ? (
         <div className="flex items-center gap-2 p-6 text-xs text-slate-500"><Loader2 className="h-4 w-4 animate-spin" />Đang tải danh sách việc…</div>

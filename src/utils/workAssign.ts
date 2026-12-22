@@ -10,7 +10,6 @@ import {
   person,
   type Actor,
 } from '../../functions/src/workAssign';
-import { isDeptHead } from '../../functions/src/extraDepartments';
 import { isAssigned, isMeetingTask, type AssignedTask, type AssignSource } from './assignedTask';
 
 export { canDelegate, canManageTask, canWorkOn, viDay, vnDay, MAX_COORDS, MAX_TARGETS, type Actor } from '../../functions/src/workAssign';
@@ -98,6 +97,8 @@ export function meetingTasks(tasks: readonly ERPTask[], accounts: readonly ERPUs
     const row = normalizeTask({
       ...(task as unknown as Rec),
       id: task.id,
+      // Trạng thái chờ duyệt ghi từ bảng việc dự án chưa qua máy chủ: coi như đang làm.
+      status: task.status === 'REVIEW' ? 'IN_PROGRESS' : task.status,
       assigneeUid: who?.id || known,
       departmentCode: who?.departmentCode || '',
       department: who?.departmentName || task.department,
@@ -203,6 +204,8 @@ export interface Candidate {
   departmentName: string;
   entity: string;
   head: boolean;
+  /** Các phòng người này làm trưởng phòng, gồm phòng kiêm nhiệm. */
+  headDepts: string[];
 }
 
 /** Người mà `me` chọn được làm người phụ trách / phối hợp. */
@@ -211,9 +214,11 @@ export function candidates(me: Actor, accounts: readonly ERPUserAccount[], nowMs
     .filter((a) => a.status === 'ACTIVE' && (a.accountKind || 'STAFF') === 'STAFF')
     .map((a) => ({ a, p: person(a.id, a as unknown as Rec) }))
     .filter(({ p }) => canAssignTo(me, p, nowMs))
-    .map(({ a, p }) => ({
+    .map(({ a, p }) => ({ a, p, headDepts: makeActor(p.id, a as unknown as Rec, [], false, nowMs).heads }))
+    .map(({ p, headDepts }) => ({
       id: p.id, name: p.name, title: p.title, departmentCode: p.departmentCode, departmentName: p.departmentName, entity: p.entity,
-      head: isDeptHead(a as unknown as Rec, p.departmentCode, nowMs) || p.departmentCode === 'BAN_TONG_GIAM_DOC',
+      head: headDepts.length > 0 || p.departmentCode === 'BAN_TONG_GIAM_DOC',
+      headDepts,
     }))
     .sort((x, y) => x.departmentName.localeCompare(y.departmentName, 'vi') || Number(y.head) - Number(x.head) || x.name.localeCompare(y.name, 'vi'));
 }

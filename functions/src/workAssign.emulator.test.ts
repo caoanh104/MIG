@@ -47,11 +47,27 @@ async function main() {
   const troly = await person('wae-troly', 'BAN_TONG_GIAM_DOC');
   const tp = await person('wae-tp', 'PHONG_CSKH_BAO_HANH', { role: 'DEPT_HEAD' });
   const nv = await person('wae-nv', 'PHONG_CSKH_BAO_HANH');
-  await person('wae-kiem', 'PHONG_KINH_DOANH', { extraDeptHeadUntil: { TT_NC_PTSP: Date.UTC(9999, 11, 31) } });
+  await person('wae-kiem', 'PHONG_KINH_DOANH');
+  // Quyền trưởng phòng kiêm nhiệm do máy chủ tính từ hồ sơ nhân sự (ghi tay sẽ bị trigger xóa).
+  await db.collection('erp_employees').doc('wae-e-kiem').set({
+    fullName: 'wae-kiem', entity: 'MIG', profileId: 'wae-kiem',
+    secondments: [{
+      id: 'wae-s1', personName: 'wae-kiem', hostEntity: 'MIG', hostUnit: 'Trung tâm Nghiên cứu PTSP', hostTitle: 'Trưởng Trung tâm', kind: 'KIEM_NHIEM',
+      hostDepartmentCodes: ['TT_NC_PTSP'], effectiveFrom: '2026-01-01', status: 'ACTIVE', confirmed: true,
+    }],
+  });
+  const linh = await person('wae-linh', 'PHONG_HANH_CHINH_NHAN_SU', { role: 'SUPREME_ADMIN', entity: 'ALL' });
   const form = { action: 'create', title: 'Việc thử', dueIso: '2099-01-01', sourceKind: 'OTHER', coordUids: [] };
 
   assert.equal((await call(null, { ...form, batchId: 'waebatch00', targetUids: ['wae-nv'] })).error?.status, 'UNAUTHENTICATED');
   assert.equal((await call(nv, { ...form, batchId: 'waebatch01', targetUids: ['wae-tp'] })).error?.status, 'PERMISSION_DENIED');
+  // Ca thật: hồ sơ SUPREME_ADMIN, phòng Hành chính, pháp nhân ALL, token không có claim admin.
+  assert.equal((await call(linh, { ...form, batchId: 'waebatch04', targetUids: ['wae-tp', 'wae-nv'] })).result?.saved, 2);
+  // Tài khoản cũ nối qua email: thông báo gửi tới uid đăng nhập, không phải mã hồ sơ.
+  await auth.createUser({ uid: 'wae-cu-uid', email: 'wae-cu@mig.com.vn', emailVerified: true });
+  await db.collection('erp_users').doc('wae-cu-hoso').set({ id: 'wae-cu-hoso', email: 'wae-cu@mig.com.vn', fullName: 'Cũ', status: 'ACTIVE', accountKind: 'STAFF', role: 'STAFF', departmentCode: 'PHONG_CSKH_BAO_HANH', entity: 'ALL' });
+  const old = await call(linh, { ...form, batchId: 'waebatch05', targetUids: ['wae-cu-hoso'] });
+  assert.deepEqual((old.result?.notices as Array<{ uids: string[] }>)[0].uids, ['wae-cu-uid']);
   const dept = await call(troly, { ...form, batchId: 'waebatch02', targetDept: 'PHONG_CSKH_BAO_HANH', targetEntity: 'MIG' });
   assert.equal(dept.result?.saved, 1, JSON.stringify(dept));
   assert.equal(dept.result?.notices.length, 1);
@@ -63,6 +79,9 @@ async function main() {
   assert.equal((await call(troly, { action: 'confirm', id: ref.id })).result?.saved, 1);
   assert.equal((await ref.get()).get('status'), 'DONE');
   // Trưởng phòng kiêm nhiệm (extraDeptHeadUntil) nhận việc giao cho phòng.
+  for (let i = 0; i < 40 && !(await db.collection('erp_users').doc('wae-kiem').get()).get('extraDeptHeadUntil')?.TT_NC_PTSP; i += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
   await call(troly, { ...form, batchId: 'waebatch03', targetDept: 'TT_NC_PTSP', targetEntity: 'MIG' });
   assert.equal((await db.collection('erp_projects').doc('viec-waebatch03-1').get()).get('assigneeUid'), 'wae-kiem');
   console.log('workAssign.emulator: OK');

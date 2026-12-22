@@ -24,6 +24,7 @@ assert.equal(viewerActor(accounts[6], 'khach'), null);
 assert.deepEqual(candidates(by('tp'), accounts).map((c) => c.id).sort(), ['nv1', 'nv2', 'tp']);
 assert.deepEqual(candidates(by('troly'), accounts).map((c) => c.id).sort(), ['kt', 'nv1', 'nv2', 'tp', 'troly']);
 assert.deepEqual(candidates(by('nv1'), accounts), []);
+assert.deepEqual(candidates(by('troly'), [acc('kn', 'PHONG_KINH_DOANH', 'STAFF', { extraDeptHeadUntil: { TT_NC_PTSP: 253402214400000 } })])[0].headDepts, ['TT_NC_PTSP'], 'trưởng phòng kiêm nhiệm');
 
 // Truy vấn: nhân sự thường luôn kèm pháp nhân (rules mới chứng minh được)
 assert.equal(assignQueries(by('troly'), true).length, 1);

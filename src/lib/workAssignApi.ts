@@ -89,9 +89,9 @@ export async function writeAssign(actor: OfficeActor, payload: Record<string, un
 }
 
 /** Sau khi lưu biên bản: đưa các kết luận vào danh sách Giao việc và báo người nhận. Biên bản đã lưu nên lỗi chỉ ghi cảnh báo. */
-export async function adoptMeetingTasks(actor: OfficeActor, meetingId: string): Promise<void> {
+export async function adoptMeetingTasks(actor: OfficeActor, meetingId: string, newTaskIds: string[]): Promise<void> {
   try {
-    await writeAssign(actor, { action: 'adoptMeeting', meetingId });
+    await writeAssign(actor, { action: 'adoptMeeting', meetingId, newTaskIds });
   } catch (error) {
     console.warn('Chưa đưa được việc từ biên bản vào danh sách Giao việc', error);
   }

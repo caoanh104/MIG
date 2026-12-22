@@ -203,7 +203,7 @@ function entityFor(me: Actor, p: Person, fallback = ''): Entity {
   return 'MIG';
 }
 
-const canRead = (p: Person, entity: string) => p.entity === 'ALL' || p.entity === entity || p.departmentCode === BOARD_DEPT;
+const canRead = (p: Person, entity: string) => p.entity === 'ALL' || p.entity === entity || p.departmentCode === BOARD_DEPT || p.profile.role === 'SUPREME_ADMIN';
 
 async function getCoords(store: AssignStore, me: Actor, raw: unknown, nowMs: number, kept: string[] = []): Promise<Person[]> {
   const ids = [...new Set(strs(raw))];
@@ -240,11 +240,15 @@ function readContent(input: Doc, today: string, before?: string): Content {
 
 const contentFields = (c: Content): Doc => ({ ...c, name: c.title, dueDate: viDay(c.dueIso) });
 
-async function deptHead(store: AssignStore, dept: string, entity: string, nowMs: number): Promise<Person> {
+/**
+ * Người nhận việc giao cho phòng. Phần lớn tài khoản có pháp nhân ALL nên một phòng có thể có nhiều trưởng phòng:
+ * giao diện gửi kèm người được chọn (headUid); không gửi thì chọn theo pháp nhân, trưởng phòng trước phó phòng.
+ */
+async function deptHead(store: AssignStore, dept: string, entity: string, headUid: string, nowMs: number): Promise<Person> {
   const found = (await store.heads(dept))
     .filter((r) => r.data.status === 'ACTIVE' && isActiveStaff(r.data) && isDeptHead(r.data, dept, nowMs))
     .map((r) => person(r.id, r.data))
-    .filter((p) => p.entity === entity || p.entity === 'ALL');
+    .filter((p) => (headUid ? p.id === headUid : sameEntity(p.entity, entity)));
   const rank = (p: Person) =>
     (p.title.trim().normalize('NFC').toLowerCase().startsWith('phó') ? 4 : 0) + (p.entity === entity ? 0 : 2) + (p.departmentCode === dept ? 0 : 1);
   found.sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name, 'vi'));
@@ -270,8 +274,9 @@ async function create(store: AssignStore, me: Actor, input: Doc, nowMs: number):
   if (dept) {
     if (!me.board) deny('Trưởng phòng chọn từng người trong phòng mình để giao.');
     if (!(dept in DEPARTMENT_ROOM_NAMES)) bad('Chọn phòng trong danh sách.');
-    const entity = ENTITIES.includes(input.targetEntity as string) ? (input.targetEntity as Entity) : entityFor(me, me);
-    const who = await deptHead(store, dept, entity, nowMs);
+    const want = ENTITIES.includes(input.targetEntity as string) ? (input.targetEntity as Entity) : entityFor(me, me);
+    const who = await deptHead(store, dept, want, txt(input.targetHeadUid, 128), nowMs);
+    const entity = entityFor(me, who, want);
     targets = [{ who, entity, dept, deptName: DEPARTMENT_ROOM_NAMES[dept], kind: 'DEPT' }];
   } else {
     targets = [];
@@ -288,19 +293,30 @@ async function create(store: AssignStore, me: Actor, input: Doc, nowMs: number):
   }
   const coords = await getCoords(store, me, input.coordUids, nowMs);
 
+  // Mã lần giao đã có: người dùng gửi lại sau khi mất phản hồi. Giống hệt thì coi như xong, đã sửa thì báo để sửa trên việc đã lưu.
+  const olds: Doc[] = [];
+  for (let i = 0; i <= Math.min(targets.length, MAX_TARGETS - 1); i += 1) {
+    const old = await store.read(`${TASK_COLLECTION}/viec-${batchId}-${i + 1}`);
+    if (old) olds.push(old);
+  }
+  if (olds.length) {
+    if (olds.some((old) => !isMe(me, old.giverUid))) bad('Mã lần giao bị trùng. Tải lại trang rồi thử lại.');
+    const same = olds.length === targets.length && olds.every((old, i) => {
+      const rest = coords.filter((p) => p.id !== targets[i].who.id).map((p) => p.id);
+      return (['title', 'content', 'dueIso', 'priority'] as const).every((k) => old[k] === c[k]) &&
+        old.sourceKind === sourceKind && old.sourceText === sourceText && old.targetKind === targets[i].kind &&
+        (old.assigneeUid === targets[i].who.id || !!old.viaUid) && strs(old.coordUids).join() === rest.join();
+    });
+    if (!same) wrong('Lần giao trước đã được lưu. Đóng cửa sổ này, mở việc đó trong danh sách để sửa.');
+    return { ok: true, writes: [], notices: olds.flatMap((old) => assignedNotices(me, old)) };
+  }
+
   const writes: Array<{ id: string; data: Doc }> = [];
   const notices: AssignNotice[] = [];
   for (let i = 0; i < targets.length; i += 1) {
     const t = targets[i];
     // "viec-" xếp sau "tsk-" theo mã, để danh sách 500 việc dự án đang đồng bộ không bị việc giao chiếm chỗ.
     const id = `viec-${batchId}-${i + 1}`;
-    const old = await store.read(`${TASK_COLLECTION}/${id}`);
-    if (old) {
-      // Bấm gửi lại sau khi mạng chập chờn: lần trước đã lưu.
-      if (!isMe(me, old.giverUid)) bad('Mã lần giao bị trùng. Tải lại trang rồi thử lại.');
-      notices.push(...assignedNotices(me, old));
-      continue;
-    }
     const rest = coords.filter((p) => p.id !== t.who.id);
     checkCoords(rest, t.entity);
     const data: Doc = {
@@ -342,30 +358,33 @@ async function create(store: AssignStore, me: Actor, input: Doc, nowMs: number):
 
 interface MeetingRow { text: string; uid: string; name: string; deadline: string; taskId: string }
 
+/** Chỉ nhận mã đúng dạng tsk-oa-{mã họp}-{số} của chính cuộc họp này, để biên bản này không chiếm việc của cuộc họp khác. */
 function meetingRows(m: Doc): MeetingRow[] {
+  const prefix = `tsk-oa-${s(m, 'id')}-`;
   return (Array.isArray(m.conclusions) ? m.conclusions : []).filter(isMap).map((r) => ({
     text: txt(r.text, 300), uid: s(r, 'assigneeUid'), name: txt(r.assigneeName, 120), deadline: s(r, 'deadline'), taskId: s(r, 'taskId'),
-  })).filter((r) => r.text && idOk(r.taskId) && r.taskId.startsWith('tsk-oa-'));
+  })).filter((r) => r.text && idOk(r.taskId) && r.taskId.startsWith(prefix) && /^[1-9]\d{0,2}$/.test(r.taskId.slice(prefix.length)));
 }
 
-/** Đưa một kết luận họp vào danh sách giao việc. Người giao, người nhận lấy từ biên bản đã lưu, không lấy từ bản ghi việc. */
-async function fromMeeting(store: AssignStore, m: Doc, row: MeetingRow, before: Doc | null, nowIso: string): Promise<Doc> {
+/**
+ * Đưa một kết luận họp vào danh sách giao việc. Mọi thứ lấy từ biên bản đã lưu (hàm máy chủ kiểm quyền ghi), không lấy từ
+ * bản ghi việc cũ vì trình duyệt ghi được bản ghi đó; trạng thái và tiến độ bắt đầu lại từ đầu.
+ */
+async function fromMeeting(store: AssignStore, me: Actor, m: Doc, row: MeetingRow, nowIso: string): Promise<Doc> {
   const profile = idOk(row.uid) ? await store.read(`erp_users/${row.uid}`) : null;
   const who = profile && isActiveStaff(profile) ? person(row.uid, profile) : null;
   const owner = await store.read(`erp_users/${s(m, 'ownerUid') || '-'}`);
-  const own = before || {};
-  const status = ['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE'].includes(s(own, 'status')) ? s(own, 'status') : 'TODO';
   const entity = who && !canRead(who, s(m, 'entity')) ? who.entity : s(m, 'entity') || 'MIG';
   const due = isDay(row.deadline) ? row.deadline : '';
   const meetingName = m.confidential === true ? 'Họp nội bộ' : `Họp: ${s(m, 'title')}`.slice(0, 200);
   const data: Doc = {
     id: row.taskId,
-    code: s(own, 'code') || `TSK-OA-${s(m, 'id').slice(-6)}`,
+    code: `TSK-OA-${s(m, 'id').slice(-6)}-${row.taskId.slice(row.taskId.lastIndexOf('-') + 1)}`,
     budget: 0,
     title: row.text,
     name: row.text,
     content: '',
-    priority: PRIORITIES.includes(s(own, 'priority')) ? s(own, 'priority') : 'MEDIUM',
+    priority: 'MEDIUM',
     dueIso: due,
     dueDate: viDay(due),
     projectCode: s(m, 'id'),
@@ -380,16 +399,16 @@ async function fromMeeting(store: AssignStore, m: Doc, row: MeetingRow, before: 
     giverUid: s(m, 'ownerUid'),
     giverName: s(m, 'ownerName') || 'Người ghi biên bản',
     giverDept: s(m, 'departmentCode'),
-    giverBoard: s(owner || {}, 'departmentCode') === BOARD_DEPT || s(owner || {}, 'role') === 'SUPREME_ADMIN',
+    giverBoard: isMe(me, m.ownerUid) ? me.board : s(owner || {}, 'departmentCode') === BOARD_DEPT || s(owner || {}, 'role') === 'SUPREME_ADMIN',
     sourceKind: 'MEETING',
     sourceText: meetingName,
     meetingId: s(m, 'id'),
     batchId: '',
     entity,
-    status,
-    progress: typeof own.progress === 'number' ? own.progress : 0,
+    status: 'TODO',
+    progress: 0,
     assigned: true,
-    open: status !== 'DONE',
+    open: true,
     createdAt: nowIso,
     updatedAt: nowIso,
     log: [{ at: nowIso, by: s(m, 'ownerName') || 'Người ghi biên bản', byUid: s(m, 'ownerUid'), act: 'Giao từ biên bản họp', text: s(m, 'chairName') ? `Chủ trì: ${s(m, 'chairName')}` : '' }],
@@ -404,37 +423,40 @@ async function adoptMeeting(store: AssignStore, me: Actor, input: Doc, nowMs: nu
   if (!m || m.kind !== 'MEETING') throw new Stop('not-found', 'Không tìm thấy cuộc họp.');
   if (!isMe(me, m.ownerUid) && !isMe(me, m.chairUid)) deny('Chỉ người lập hoặc chủ trì cuộc họp được giao việc từ biên bản.');
   if (m.status !== 'MINUTED') wrong('Cuộc họp chưa có biên bản.');
+  const fresh = strs(input.newTaskIds);
   const nowIso = new Date(nowMs).toISOString();
   const writes: Array<{ id: string; data: Doc }> = [];
   const notices: AssignNotice[] = [];
   for (const row of meetingRows({ ...m, id: input.meetingId }).slice(0, 60)) {
     const before = await store.read(`${TASK_COLLECTION}/${row.taskId}`);
     if (before?.assigned === true) continue;
-    const data = await fromMeeting(store, { ...m, id: input.meetingId }, row, before, nowIso);
+    // Biên bản cũ lưu lại: việc đang làm dở hoặc đã xong từ trước thì để nguyên, không mở lại. Kết luận mới thì luôn giao.
+    if (before && !fresh.includes(row.taskId) && (before.status !== 'TODO' || (before.progress || 0) !== 0)) continue;
+    const data = await fromMeeting(store, me, { ...m, id: input.meetingId }, row, nowIso);
     writes.push({ id: row.taskId, data });
-    // Biên bản cũ lưu lại: việc đã có từ trước thì chỉ báo khi chưa xong.
-    if (data.status !== 'DONE') notices.push(...assignedNotices(me, data));
+    notices.push(...assignedNotices(me, data));
   }
   return { ok: true, writes, notices };
 }
 
 /** Đọc việc; việc họp cũ (chưa có dấu assigned) thì dựng lại từ biên bản. */
-async function loadTask(store: AssignStore, id: unknown, nowIso: string): Promise<Doc> {
+async function loadTask(store: AssignStore, me: Actor, id: unknown, nowIso: string): Promise<Doc> {
   if (!idOk(id)) return bad('Thiếu mã việc.');
   const t = await store.read(`${TASK_COLLECTION}/${id}`);
   if (!t) throw new Stop('not-found', 'Không tìm thấy việc này.');
   if (t.assigned === true) return { ...t, id };
   const mid = s(t, 'projectCode');
   const m = id.startsWith('tsk-oa-') && idOk(mid) ? await store.read(`erp_office_admin/${mid}`) : null;
-  const row = m && m.kind === 'MEETING' ? meetingRows(m).find((r) => r.taskId === id) : undefined;
+  const row = m && m.kind === 'MEETING' ? meetingRows({ ...m, id: mid }).find((r) => r.taskId === id) : undefined;
   if (!m || !row) return wrong('Việc này thuộc dự án, cập nhật ở phân hệ 13.');
-  return fromMeeting(store, { ...m, id: mid }, row, t, nowIso);
+  if (t.status === 'DONE') return wrong('Việc này đã ghi xong từ trước.');
+  return fromMeeting(store, me, { ...m, id: mid }, row, nowIso);
 }
 
 async function act(store: AssignStore, me: Actor, input: Doc, nowMs: number): Promise<AssignResult> {
   const nowIso = new Date(nowMs).toISOString();
   const today = vnDay(nowMs);
-  const t = await loadTask(store, input.id, nowIso);
+  const t = await loadTask(store, me, input.id, nowIso);
   const title = s(t, 'title');
   const status = s(t, 'status');
   const cancelled = s(t, 'cancelledAt') !== '';

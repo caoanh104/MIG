@@ -431,7 +431,7 @@ const OfficeAdminPanel: React.FC<Props> = ({ selectedEntity, onShowToast, onOpen
     }
     const next = { ...draft, conclusions, status: 'MINUTED', updatedAt: stamp };
     await saveOffice(next);
-    if (actor) await adoptMeetingTasks(actor, next.id);
+    if (actor) await adoptMeetingTasks(actor, next.id, conclusions.filter((row, index) => row.taskId && !draft.conclusions[index]?.taskId).map((row) => row.taskId));
     await audit('BIEN_BAN', next, `Lưu biên bản ${next.title}`);
     setDraft(null);
     onShowToast('Đã lưu biên bản và giao việc phát sinh.', 'success');

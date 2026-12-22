@@ -5,12 +5,40 @@
  */
 import { getAuth } from 'firebase-admin/auth';
 import { FieldPath, getFirestore } from 'firebase-admin/firestore';
+import { logger } from 'firebase-functions';
 import { HttpsError, onCall } from 'firebase-functions/v2/https';
 import { CHAT_SERVICE_ACCOUNT } from './chatFiles';
 import { EXTRA_DEPT_HEAD_FIELD } from './extraDepartments';
-import { planWorkAssign, TASK_COLLECTION } from './workAssign';
+import { planWorkAssign, TASK_COLLECTION, type AssignNotice } from './workAssign';
 
 const DATABASE_ID = 'ai-studio-migenterprisepla-81a490a9-3dae-4246-986a-7e31b2ea7156';
+
+/**
+ * Mã hồ sơ -> uid đăng nhập. Tài khoản cũ nối qua email có uid khác mã hồ sơ; thông báo và phòng chat xét theo uid đăng nhập.
+ * Không tra được thì giữ nguyên mã.
+ */
+async function withAuthUids(store: FirebaseFirestore.Firestore, notices: AssignNotice[]): Promise<AssignNotice[]> {
+  const ids = [...new Set(notices.flatMap((n) => n.uids))].slice(0, 100);
+  if (!ids.length) return notices;
+  try {
+    const known = await getAuth().getUsers(ids.map((uid) => ({ uid })));
+    const have = new Set(known.users.map((u) => u.uid));
+    const map = new Map<string, string>();
+    const missing = ids.filter((id) => !have.has(id));
+    if (missing.length) {
+      const snaps = await store.getAll(...missing.map((id) => store.collection('erp_users').doc(id)));
+      const mails = new Map(snaps.map((d) => [String(d.get('email') || '').trim().toLowerCase(), d.id] as const).filter(([mail]) => mail.includes('@')));
+      if (mails.size) {
+        const found = await getAuth().getUsers([...mails.keys()].map((email) => ({ email })));
+        for (const u of found.users) if (u.emailVerified && u.email) map.set(mails.get(u.email.toLowerCase()) || '', u.uid);
+      }
+    }
+    return notices.map((n) => ({ ...n, uids: [...new Set(n.uids.map((id) => map.get(id) || id))] }));
+  } catch (error) {
+    logger.warn('writeWorkAssign: không tra được uid đăng nhập của người nhận', { detail: String((error as Error)?.message || '').slice(0, 200) });
+    return notices;
+  }
+}
 
 export const writeWorkAssign = onCall({ region: 'asia-southeast1', serviceAccount: CHAT_SERVICE_ACCOUNT }, async (request) => {
   if (!request.auth?.uid) throw new HttpsError('unauthenticated', 'Cần đăng nhập.');
@@ -47,5 +75,5 @@ export const writeWorkAssign = onCall({ region: 'asia-southeast1', serviceAccoun
     return planned;
   });
   if (!result.ok) throw new HttpsError(result.code, result.message);
-  return { saved: result.writes.length, notices: result.notices };
+  return { saved: result.writes.length, notices: await withAuthUids(store, result.notices) };
 });

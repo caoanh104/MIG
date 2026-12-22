@@ -46,7 +46,7 @@ export const AssignDetail: React.FC<Props> = ({ me, task, accounts, today, busy,
   const work = canWorkOn(me, t);
   const delegate = canDelegate(me, t);
   const overdue = dueState(task, today) === 'overdue';
-  const needLate = overdue && !task.lateReason;
+  const needLate = overdue && !(task.lateReason && task.lateFor === task.dueIso);
   const people = useMemo(() => candidates(me, accounts).filter((p) => p.id !== task.assigneeUid), [me, accounts, task.assigneeUid]);
   const open = (next: Mode) => { setMode(next); setNote(''); setLate(''); setLocalError(''); setProgress(Math.min(task.progress, 99)); };
 

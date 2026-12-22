@@ -26,6 +26,9 @@ user('khach', 'PHONG_KINH_DOANH', 'STAFF', { accountKind: 'CUSTOMER' });
 user('mvn', 'PHONG_KINH_DOANH', 'STAFF', { entity: 'MVN' });
 user('kiem', 'KHOI_RD_CONG_NGHE', 'STAFF', { extraDeptHeadUntil: { PHONG_QA_QC: NO_END_MS }, extraDeptUntil: { PHONG_QA_QC: NO_END_MS } });
 user('qa', 'PHONG_QA_QC');
+user('linh', 'PHONG_HANH_CHINH_NHAN_SU', 'SUPREME_ADMIN', { entity: 'ALL' });
+user('tpall', 'KHOI_SAN_XUAT_MES', 'DEPT_HEAD', { entity: 'ALL' });
+user('nvall', 'KHOI_SAN_XUAT_MES', 'STAFF', { entity: 'ALL' });
 user('tudat', 'PHONG_KINH_DOANH', 'STAFF', { title: 'Trợ lý Ban Tổng Giám đốc' });
 
 async function run(uid: string, input: Doc, nowMs = NOW): Promise<AssignResult> {
@@ -72,6 +75,18 @@ async function main() {
   no(await run('khoa', form()), 'permission-denied', 'tài khoản khóa');
   no(await run('khach', form()), 'permission-denied', 'tài khoản khách');
   no(await run('la', form()), 'permission-denied', 'không có hồ sơ');
+  // Ca thật: hồ sơ SUPREME_ADMIN, phòng Hành chính, pháp nhân ALL, token không có claim admin (run luôn để claims rỗng).
+  ok(await run('linh', form({ targetUids: ['nv1', 'mvn', 'kt', 'tgd'] })));
+  ok(await run('linh', form({ targetUids: [], targetDept: 'PHONG_KINH_DOANH', targetHeadUid: 'tpkd' })));
+  // Phần lớn tài khoản thật có pháp nhân ALL.
+  ok(await run('tpall', form({ targetUids: ['nvall'] })));
+  no(await run('tpall', form({ targetUids: ['kt'] })), 'permission-denied', 'trưởng phòng ALL vẫn chỉ trong phòng mình');
+  let all = ok(await run('troly', form({ targetUids: [], targetDept: 'KHOI_SAN_XUAT_MES', targetEntity: 'MVN' })));
+  assert.equal(all.writes[0].data.assigneeUid, 'tpall', 'trưởng phòng ALL nhận việc phòng của MVN');
+  all = ok(await run('tpall', { action: 'reassign', id: all.writes[0].id, toUid: 'nvall' }));
+  assert.equal(all.writes[0].data.targetKind, 'DEPT');
+  no(await run('troly', form({ targetUids: [], targetDept: 'PHONG_KINH_DOANH', targetHeadUid: 'nv1' })), 'failed-precondition', 'chọn người không phải trưởng phòng');
+  assert.equal(ok(await run('troly', form({ targetUids: [], targetDept: 'PHONG_KINH_DOANH', targetHeadUid: 'ppkd' }))).writes[0].data.assigneeUid, 'ppkd', 'đúng người được chọn khi phòng có nhiều trưởng phòng');
   ok(await run('kiem', form({ targetUids: ['qa'] })));
   no(await run('kiem', form({ targetUids: ['nv1'] })), 'permission-denied', 'kiêm nhiệm chỉ trong phòng kiêm nhiệm');
 
@@ -90,6 +105,10 @@ async function main() {
   ok(await run('troly', twice));
   r = ok(await run('troly', twice));
   assert.equal(r.writes.length, 0, 'gửi lại không tạo trùng');
+  no(await run('troly', { ...twice, title: 'Tên khác' }), 'failed-precondition', 'gửi lại nhưng đã sửa nội dung');
+  no(await run('troly', { ...twice, coordUids: ['nv2'] }), 'failed-precondition', 'gửi lại nhưng đổi người phối hợp');
+  no(await run('troly', { ...twice, targetUids: ['nv1', 'nv2'] }), 'failed-precondition', 'gửi lại nhưng thêm người');
+  assert.equal(task(`viec-${twice.batchId}-2`), undefined);
   no(await run('tgd', twice), 'invalid-argument', 'mã lần giao của người khác');
 
   // ---- Tiến độ, quá hạn, xác nhận, trả lại ----
@@ -151,12 +170,19 @@ async function main() {
     { id: 'c3', text: '', assigneeUid: '', assigneeName: '', deadline: '', taskId: '' },
   ], ...extra });
   db.set('erp_office_admin/oa-m1', meeting());
-  db.set('erp_projects/tsk-oa-oa-m1-1', { id: 'tsk-oa-oa-m1-1', title: 'Chốt giá', assignee: 'Người nv2', projectCode: 'oa-m1', status: 'IN_PROGRESS', progress: 30, entity: 'MIG', code: 'TSK-OA-m1-1' });
+  db.set('erp_projects/tsk-oa-oa-m1-1', { id: 'tsk-oa-oa-m1-1', title: 'Tên giả', assignee: 'Người khác', assigneeUid: 'kt', projectCode: 'oa-m1', status: 'DONE', progress: 100, entity: 'MIG', code: 'TSK-OA-m1-1' });
   no(await run('nv2', { action: 'adoptMeeting', meetingId: 'oa-m1' }), 'permission-denied', 'người dự họp không giao từ biên bản');
-  r = ok(await run('nv1', { action: 'adoptMeeting', meetingId: 'oa-m1' }));
+  // Việc đã ghi xong từ trước, lưu lại biên bản: để nguyên, không mở lại, không khóa.
+  const before = structuredClone(db);
+  assert.deepEqual(ok(await run('nv1', { action: 'adoptMeeting', meetingId: 'oa-m1' })).writes.map((w) => w.id), ['tsk-oa-oa-m1-2']);
+  no(await run('nv2', { action: 'note', id: 'tsk-oa-oa-m1-1', note: 'x' }), 'failed-precondition', 'việc cũ đã xong');
+  db.clear();
+  before.forEach((v, k) => db.set(k, v));
+  // Kết luận mới: nội dung lấy từ biên bản, không tin bản ghi trình duyệt tạo sẵn.
+  r = ok(await run('nv1', { action: 'adoptMeeting', meetingId: 'oa-m1', newTaskIds: ['tsk-oa-oa-m1-1'] }));
   assert.equal(r.writes.length, 2);
   const m1 = task('tsk-oa-oa-m1-1');
-  assert.equal(m1.progress, 30, 'giữ tiến độ đang có');
+  assert.deepEqual([m1.status, m1.progress, m1.title, m1.assigneeUid, m1.open], ['TODO', 0, 'Chốt giá', 'nv2', true], 'không tin trạng thái, tiến độ, người nhận do trình duyệt ghi');
   assert.equal(m1.giverUid, 'nv1');
   assert.equal(m1.sourceText, 'Họp: Giao ban');
   assert.ok(r.notices.length === 1 && r.notices[0].uids[0] === 'nv2');
@@ -171,6 +197,15 @@ async function main() {
   ok(await run('nv2', { action: 'progress', id: 'tsk-oa-oa-m2-1', progress: 20, lateReason: 'Bận' }));
   assert.equal(task('tsk-oa-oa-m2-1').assigned, true);
   assert.equal(task('tsk-oa-oa-m2-1').sourceText, 'Họp nội bộ', 'họp mật không lộ tên');
+  // Biên bản không chiếm được việc của cuộc họp khác.
+  db.set('erp_office_admin/oa-m3', meeting({ id: 'oa-m3', ownerUid: 'kt', conclusions: [{ id: 'c', text: 'Chiếm', assigneeUid: 'kt', deadline: '', taskId: 'tsk-oa-oa-m9-1' }] }));
+  db.set('erp_projects/tsk-oa-oa-m9-1', { id: 'tsk-oa-oa-m9-1', title: 'Của họp khác', projectCode: 'oa-m9', status: 'TODO', progress: 0 });
+  assert.equal(ok(await run('kt', { action: 'adoptMeeting', meetingId: 'oa-m3', newTaskIds: ['tsk-oa-oa-m9-1'] })).writes.length, 0, 'mã việc của cuộc họp khác');
+  assert.equal(task('tsk-oa-oa-m9-1').title, 'Của họp khác');
+  for (const taskId of ['tsk-oa-oa-m3-1-1', 'tsk-oa-oa-m3-x', 'tsk-oa-oa-m3-', 'tsk-oa-oa-m3-0']) {
+    db.set('erp_office_admin/oa-m3', meeting({ id: 'oa-m3', ownerUid: 'kt', conclusions: [{ id: 'c', text: 'Chiếm', assigneeUid: 'kt', deadline: '', taskId }] }));
+    assert.equal(ok(await run('kt', { action: 'adoptMeeting', meetingId: 'oa-m3' })).writes.length, 0, `mã lạ ${taskId}`);
+  }
   // Bản ghi việc giả mạo (không có trong biên bản) không dùng được.
   db.set('erp_projects/tsk-oa-gia-1', { id: 'tsk-oa-gia-1', title: 'Giả', projectCode: 'oa-m1', assigneeUid: 'nv2', status: 'TODO' });
   no(await run('nv2', { action: 'progress', id: 'tsk-oa-gia-1', progress: 20 }), 'failed-precondition', 'việc không có trong biên bản');

@@ -52,17 +52,15 @@ export const AssignForm: React.FC<Props> = ({ me, authUid, accounts, today, edit
   // Người phối hợp đã có mà mình không tự chọn được (Ban TGĐ chọn từ trước) vẫn giữ lại khi sửa.
   const coordPeople = useMemo(() => {
     const extra = (editing?.coordUids || []).filter((id) => !people.some((p) => p.id === id))
-      .map((id) => ({ id, name: editing?.coordNames[editing.coordUids.indexOf(id)] || 'Nhân sự', title: '', departmentCode: '', departmentName: '', entity: 'ALL', head: false }));
+      .map((id) => ({ id, name: editing?.coordNames[editing.coordUids.indexOf(id)] || 'Nhân sự', title: '', departmentCode: '', departmentName: '', entity: 'ALL', head: false, headDepts: [] }));
     return [...people, ...extra].filter((p) => p.id !== editing?.assigneeUid && !(mode === 'people' && uids.length === 1 && uids[0] === p.id));
   }, [people, editing, uids, mode]);
   const bosses = people.filter((p) => p.departmentCode === 'BAN_TONG_GIAM_DOC').map((p) => p.name);
   const deptOptions = useMemo(() => {
     const rows: Array<{ key: string; text: string; head: string }> = [];
-    (['MIG', 'MVN', 'MSG'] as const).forEach((entity) => DEPARTMENT_CODES.forEach((code) => {
-      const heads = people.filter((p) => p.head && p.departmentCode === code && (p.entity === entity || p.entity === 'ALL'));
-      if (code !== 'BAN_TONG_GIAM_DOC' && heads.some((h) => h.entity === entity || entity === 'MIG')) {
-        rows.push({ key: `${code}|${entity}`, text: `${DEPARTMENT_LABELS[code]} (${entity})`, head: heads.length === 1 ? heads[0].name : 'trưởng phòng' });
-      }
+    // Một phòng có thể có nhiều trưởng phòng (theo công ty, kiêm nhiệm): mỗi người một dòng để chọn đúng người nhận.
+    DEPARTMENT_CODES.filter((code) => code !== 'BAN_TONG_GIAM_DOC').forEach((code) => people.filter((p) => p.headDepts.includes(code)).forEach((p) => {
+      rows.push({ key: `${code}|${p.id}`, text: `${DEPARTMENT_LABELS[code]}: ${[p.name, p.title, p.entity === 'ALL' ? '' : p.entity].filter(Boolean).join(', ')}`, head: p.name });
     }));
     return rows;
   }, [people]);
@@ -89,8 +87,8 @@ export const AssignForm: React.FC<Props> = ({ me, authUid, accounts, today, edit
       onSubmit({ action: 'edit', id: editing.id, ...base });
       return;
     }
-    const [targetDept, targetEntity] = mode === 'dept' ? dept.split('|') : ['', ''];
-    onSubmit({ action: 'create', batchId, ...base, sourceKind, sourceText: sourceText.trim(), targetUids: mode === 'people' ? uids : [], targetDept, targetEntity });
+    const [targetDept, targetHeadUid] = mode === 'dept' ? dept.split('|') : ['', ''];
+    onSubmit({ action: 'create', batchId, ...base, sourceKind, sourceText: sourceText.trim(), targetUids: mode === 'people' ? uids : [], targetDept, targetHeadUid });
   };
   const deptHead = deptOptions.find((d) => d.key === dept)?.head;
 

@@ -25,6 +25,8 @@ async function main() {
     'wa-troly': { departmentCode: 'BAN_TONG_GIAM_DOC', role: 'STAFF', entity: 'MIG' },
     'wa-tp': { departmentCode: 'PHONG_KINH_DOANH', role: 'DEPT_HEAD', entity: 'MIG' },
     'wa-nv': { departmentCode: 'PHONG_KINH_DOANH', role: 'STAFF', entity: 'MIG' },
+    'wa-linh': { departmentCode: 'PHONG_HANH_CHINH_NHAN_SU', role: 'SUPREME_ADMIN', entity: 'ALL' },
+    'wa-tpall': { departmentCode: 'PHONG_KINH_DOANH', role: 'DEPT_HEAD', entity: 'ALL' },
     'wa-mvn': { departmentCode: 'PHONG_KINH_DOANH', role: 'STAFF', entity: 'MVN' },
   } as Record<string, Partial<ERPUserAccount>>;
   const profile = (uid: string) => ({ id: uid, fullName: uid, title: '', email: `${uid}@mig.com.vn`, status: 'ACTIVE', accountKind: 'STAFF', updatedAt: '', ...users[uid] }) as ERPUserAccount;
@@ -64,6 +66,8 @@ async function main() {
       return [...ids].sort();
     };
     assert.deepEqual(await rowsOf('wa-troly'), ['viec-1', 'viec-mvn'], 'trợ lý Ban TGĐ thấy toàn công ty');
+    assert.deepEqual(await rowsOf('wa-linh'), ['viec-1', 'viec-mvn'], 'SUPREME_ADMIN phòng Hành chính, token không có claim admin');
+    assert.deepEqual(await rowsOf('wa-tpall'), ['viec-1', 'viec-mvn'], 'trưởng phòng pháp nhân ALL thấy việc phòng mình ở mọi công ty');
     assert.deepEqual(await rowsOf('wa-tp'), ['viec-1'], 'trưởng phòng thấy việc phòng mình');
     assert.deepEqual(await rowsOf('wa-nv'), ['viec-1']);
     assert.deepEqual(await rowsOf('wa-mvn'), ['viec-mvn']);
