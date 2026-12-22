@@ -75,7 +75,7 @@ import {
   INITIAL_CMS_POSTS,
   ALL_SUBSYSTEM_CODES
 } from '../data/rbacSeedData';
-import { customerCodeSlug } from '../utils/vietnamese';
+import { contractCodeFromQuote } from '../utils/contractNumber';
 import { emulatorLoginEnabled, provisionEmulatorLogin } from '../lib/provisionLogin';
 import { buildPortalAccount, findPortalCustomerByEmail } from '../lib/portalCustomer';
 import { BLOCKED_STAFF_MESSAGE, messageForDisabledAuth, UNREADABLE_STAFF_MESSAGE } from '../lib/staffProfile';
@@ -1585,7 +1585,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     const today = new Date().toLocaleDateString('vi-VN');
     const randomSuffix = Math.floor(100 + Math.random() * 900);
-    const contractCode = `${randomSuffix}/2026/HĐKT/MIG-${customerCodeSlug(quote.customerName)}`;
+    const contractCode = contractCodeFromQuote(quote.entity, quote.customerName, randomSuffix);
 
     const copyPartyBSeal = Boolean(canSignSeal && quote.partyBSignature?.signed && !hasWrongRepresentative(quote.entity, quote.partyBSignature));
     const linkedCustomer =
