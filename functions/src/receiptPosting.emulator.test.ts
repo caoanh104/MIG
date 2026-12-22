@@ -77,9 +77,7 @@ async function main() {
   const pay = (id: string, extra: Record<string, unknown> = {}) => paymentDoc(id).set({ id, code: id, receiptCode: id, contractId: 'rp-mvn', contractCode: 'HD-RP-MVN', amount: 100, entity: 'MVN', accountingStatus: 'PENDING_ACCOUNTING', ...extra });
   await pay('RP-1', { paymentRequestId: 'r1' });
   await pay('RP-2', { contractId: 'khong-co', contractCode: 'KHONG-CO' });
-  await pay('RP-3', { contractId: '', contractCode: 'HD-RP-CU', entity: undefined as never, amount: 500 }).catch(async () => {
-    await paymentDoc('RP-3').set({ id: 'RP-3', code: 'RP-3', contractCode: 'HD-RP-CU', amount: 500, status: 'REQUESTED' });
-  });
+  await paymentDoc('RP-3').set({ id: 'RP-3', code: 'RP-3', contractCode: 'HD-RP-CU', amount: 500, status: 'REQUESTED' });
   for (let i = 0; i < 5; i++) await pay(`RP-S${i}`, { amount: 10 });
 
   const ktt = await person('rp-ktt', { departmentCode: KT, role: 'DEPT_HEAD', financeDuty: 'KE_TOAN_TRUONG' });

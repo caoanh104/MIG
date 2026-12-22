@@ -210,7 +210,7 @@ interface ERPContextValue {
   upsertContract: (contract: ERPContract) => Promise<void>;
   /** Trả câu báo khi phiếu đã lưu ở trạng thái chờ nhưng máy chủ chưa cộng được tiền vào hợp đồng. */
   addPayment: (payment: ERPPayment) => Promise<string | void>;
-  upsertPayment: (payment: ERPPayment) => Promise<void>;
+  upsertPayment: (payment: ERPPayment) => Promise<string | void>;
   confirmPaymentByAccounting: (
     paymentOrId: string | ERPPayment,
     invoice?: string | { invoiceNumber?: string; invoiceDate?: string }
@@ -1749,11 +1749,13 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     inFlightPaymentIdsRef.current.add(payment.id);
     try {
-      const onServer = canConfirmAccountingCash && postsReceiptOnServer(currentUser);
-      const effectiveStatus =
-        canConfirmAccountingCash && !onServer
+      const wantedStatus =
+        canConfirmAccountingCash
           ? payment.accountingStatus || 'CONFIRMED_BY_ACCOUNTING'
           : 'PENDING_ACCOUNTING';
+      // Đề nghị thanh toán ghi sẵn trạng thái chờ thì vẫn chờ, không xác nhận hộ.
+      const onServer = wantedStatus === 'CONFIRMED_BY_ACCOUNTING' && postsReceiptOnServer(currentUser);
+      const effectiveStatus = onServer ? 'PENDING_ACCOUNTING' : wantedStatus;
 
       const normalizedPayment: ERPPayment = {
         ...payment,
