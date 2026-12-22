@@ -17,6 +17,7 @@ import { useProductionCosts } from '../../hooks/useProductionCosts';
 import { productionCostGate, quoteCostIssue } from '../../utils/productionCost';
 import { buildApprovalRequest } from '../../utils/approvals';
 import { recordEntityFor } from '../../utils/dutyRoles';
+import { contractCodeForEntity, suggestedContractCode } from '../../utils/contractNumber';
 import {
   CONTRACT_SIGNED_LOCK_NOTE,
   DUPLICATE_CONTRACT_CODE_MESSAGE,
@@ -59,7 +60,6 @@ import {
   CheckCircle2
 } from 'lucide-react';
 
-const NEW_CONTRACT_CODE = '09/2026/HĐKT/MIG-B2B';
 const NEW_CONTRACT_DESC =
   'Cung cấp Hệ thống Thiết bị Điện tử Chuyên dụng & Bản quyền Phần mềm Điều hành';
 const NEW_CONTRACT_VALUE = 3500000000;
@@ -134,7 +134,7 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
   // Create Contract Modal
   const [isNewContractOpen, setIsNewContractOpen] = useState(false);
   const [editingContractId, setEditingContractId] = useState<string | null>(null);
-  const [cCode, setCCode] = useState(NEW_CONTRACT_CODE);
+  const [cCode, setCCode] = useState(() => suggestedContractCode(recordEntityFor(currentUser, selectedEntity)));
   const [cSignDate, setCSignDate] = useState(() => new Date().toLocaleDateString('vi-VN'));
   const [cCustomerId, setCCustomerId] = useState(customers[0]?.id || '');
   const [cDesc, setCDesc] = useState(NEW_CONTRACT_DESC);
@@ -369,7 +369,7 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
 
   const resetContractForm = () => {
     setEditingContractId(null);
-    setCCode(NEW_CONTRACT_CODE);
+    setCCode(suggestedContractCode(recordEntityFor(currentUser, selectedEntity)));
     setCSignDate(new Date().toLocaleDateString('vi-VN'));
     setCCustomerId(customers[0]?.id || '');
     setCDesc(NEW_CONTRACT_DESC);
@@ -384,6 +384,7 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
 
   const openCreateContract = () => {
     if (editingContractId) resetContractForm();
+    else setCCode((code) => contractCodeForEntity(code, recordEntityFor(currentUser, selectedEntity)));
     setIsNewContractOpen(true);
   };
 
@@ -1486,7 +1487,7 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
                 onRestore={() => {
                   const saved = contractDraft.savedDraft;
                   if (!saved) return;
-                  if (typeof saved.cCode === 'string') setCCode(saved.cCode);
+                  if (typeof saved.cCode === 'string') setCCode(contractCodeForEntity(saved.cCode, recordEntityFor(currentUser, selectedEntity)));
                   if (typeof saved.cSignDate === 'string') setCSignDate(saved.cSignDate);
                   if (typeof saved.cCustomerId === 'string') setCCustomerId(saved.cCustomerId);
                   if (typeof saved.cDesc === 'string') setCDesc(saved.cDesc);
