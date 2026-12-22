@@ -51,9 +51,8 @@ import {
 } from '../../lib/supportStore';
 import {
   MAX_ATTACHMENTS,
-  MAX_ATTACHMENT_BYTES,
   captureDisplayFrame,
-  blobUrlFor,
+  openSupportAttachment,
   getSupportStorage,
   isAllowedAttachment,
   startDisplayRecording,
@@ -68,6 +67,7 @@ import {
   currentCaptureEnvironment,
   mapCaptureError,
 } from '../../support/captureSupport';
+import { SUPPORT_FILE_HINT, supportFileSizeIssue } from '../../support/documentFiles';
 import { supportFileLeaf, unthreadedTicketAttachments, visibleMessageAttachments } from '../../support/attachmentAccess';
 import { newReplyUploadId, replyDraftBody, replySendError } from '../../support/replyDraft';
 import { grantSupportUpload } from '../../lib/supportUploadGrant';
@@ -320,11 +320,12 @@ function Composer({ onCreated, onError }: { onCreated: (ticket: SupportTicket) =
     for (const file of list) {
       if (next.length >= MAX_ATTACHMENTS) break;
       if (!isAllowedAttachment(file)) {
-        onError('Chỉ nhận ảnh (png, jpg, webp, heic) và video (mp4, webm, mov).');
+        onError(SUPPORT_FILE_HINT);
         continue;
       }
-      if (file.size > MAX_ATTACHMENT_BYTES) {
-        onError('Mỗi video tối đa khoảng 100 MB.');
+      const sizeIssue = supportFileSizeIssue(file);
+      if (sizeIssue) {
+        onError(sizeIssue);
         continue;
       }
       next.push({ id: crypto.randomUUID().replace(/-/g, ''), file, progress: 0 });
@@ -376,7 +377,8 @@ function Composer({ onCreated, onError }: { onCreated: (ticket: SupportTicket) =
         const prepared = [];
         for (const item of files) {
           const file = await compressImageFile(item.file);
-          if (file.size > MAX_ATTACHMENT_BYTES) throw new Error('Tệp vượt quá 100 MB.');
+          const sizeIssue = supportFileSizeIssue(file);
+          if (sizeIssue) throw new Error(sizeIssue);
           prepared.push({ item, file, leaf: supportFileLeaf(item.id, file.name) });
         }
         await grantSupportUpload(
@@ -651,7 +653,7 @@ function AttachmentBox({
       {!offerCapture && (
         <p className="mt-2 text-[11px] font-semibold leading-relaxed text-slate-700">{MOBILE_CAPTURE_HINT}</p>
       )}
-      <p className="mt-2 text-[10px] text-slate-500">Kéo thả hoặc dán ảnh từ clipboard. Tối đa 10 tệp, mỗi video khoảng 100 MB. Ảnh lớn được nén trước khi tải lên. Ảnh HEIC và video MOV từ máy ảnh vẫn đính kèm được.</p>
+      <p className="mt-2 text-[10px] text-slate-500">Kéo thả tệp hoặc dán ảnh vào đây. Tối đa 10 tệp. Nhận ảnh và video (mỗi tệp tối đa 100 MB), Excel, Word, PDF, csv (mỗi tệp tối đa 20 MB). Không nhận tệp Excel, Word có macro (xlsm, docm).</p>
       <ul className="mt-2 space-y-1">
         {files.map((item) => (
           <li key={item.id} className="flex items-center justify-between gap-2 rounded-lg bg-white px-2 py-1">
@@ -764,11 +766,12 @@ function TicketThread({
     for (const file of list) {
       if (next.length >= MAX_ATTACHMENTS) break;
       if (!isAllowedAttachment(file)) {
-        setError('Chỉ nhận ảnh (png, jpg, webp, heic) và video (mp4, webm, mov).');
+        setError(SUPPORT_FILE_HINT);
         continue;
       }
-      if (file.size > MAX_ATTACHMENT_BYTES) {
-        setError('Mỗi video tối đa khoảng 100 MB.');
+      const sizeIssue = supportFileSizeIssue(file);
+      if (sizeIssue) {
+        setError(sizeIssue);
         continue;
       }
       next.push({ id: crypto.randomUUID().replace(/-/g, ''), file, progress: 0 });
@@ -823,7 +826,8 @@ function TicketThread({
         const prepared = [];
         for (const item of files) {
           const file = await compressImageFile(item.file);
-          if (file.size > MAX_ATTACHMENT_BYTES) throw new Error('Tệp vượt quá 100 MB.');
+          const sizeIssue = supportFileSizeIssue(file);
+          if (sizeIssue) throw new Error(sizeIssue);
           const uploadId = newReplyUploadId();
           prepared.push({ item, file, uploadId, leaf: supportFileLeaf(uploadId, file.name) });
         }
@@ -1049,19 +1053,10 @@ function AttachmentLink({ file }: { file: SupportAttachment }) {
       type="button"
       className="mt-1 block text-left font-semibold text-indigo-700 underline"
       onClick={() => {
-        const popup = window.open('', '_blank');
-        if (popup) popup.opener = null;
         setProblem('');
-        void blobUrlFor(file.storagePath)
-          .then((url) => {
-            if (popup) popup.location.href = url;
-            else window.location.assign(url);
-            window.setTimeout(() => URL.revokeObjectURL(url), 120000);
-          })
-          .catch((error: unknown) => {
-            popup?.close();
-            setProblem(error instanceof Error ? error.message : 'Không mở được tệp.');
-          });
+        void openSupportAttachment(file).catch((error: unknown) => {
+          setProblem(error instanceof Error ? error.message : 'Không mở được tệp.');
+        });
       }}
     >
       {problem || file.name}

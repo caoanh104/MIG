@@ -121,6 +121,30 @@ assert.equal(resolvedStaffStatus({ exists: true, accountKind: 'STAFF' }, null), 
 assert.equal(fileIntentIssue({ leaf: 'okfile123', contentType: 'video/quicktime', size: 5 }), null);
 assert.match(fileIntentIssue({ leaf: '../secret', contentType: 'image/png', size: 5 }) || '', /Tên tệp/);
 
+const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+const MB20 = 20 * 1024 * 1024;
+for (const [leaf, contentType] of [
+  ['tailieu01-so.xlsx', XLSX], ['tailieu01-so.xls', 'application/vnd.ms-excel'], ['tailieu01-cv.docx', DOCX],
+  ['tailieu01-qd.pdf', 'application/pdf'], ['tailieu01-ds.csv', 'text/csv'],
+]) {
+  assert.equal(fileIntentIssue({ leaf, contentType, size: MB20 }), null, leaf);
+  assert.match(fileIntentIssue({ leaf, contentType, size: MB20 + 1 }) || '', /20 MB/, leaf);
+  assert.match(fileIntentIssue({ leaf, contentType, size: 0 }) || '', /trống/, leaf);
+}
+assert.match(fileIntentIssue({ leaf: 'tailieu01-so.xlsx', contentType: 'application/pdf', size: 5 }) || '', /không khớp/);
+// Khai tài liệu là ảnh hay video để lách mức 20 MB: không nhận.
+assert.match(fileIntentIssue({ leaf: 'tailieu01-so.xlsx', contentType: 'image/png', size: 5 }) || '', /không khớp/);
+assert.match(fileIntentIssue({ leaf: 'tailieu01-so.PDF', contentType: 'video/mp4', size: 5 }) || '', /không khớp/);
+assert.match(fileIntentIssue({ leaf: 'tailieu01-so', contentType: XLSX, size: 5 }) || '', /không khớp/);
+for (const [leaf, contentType] of [
+  ['tailieu01-so.xlsm', XLSX], ['tailieu01-so.xlsm', 'application/vnd.ms-excel.sheet.macroEnabled.12'],
+  ['tailieu01-cv.docm', DOCX], ['tailieu01.html', 'text/html'], ['tailieu01.html', 'image/png'],
+  ['tailieu01.svg', 'image/svg+xml'], ['tailieu01.svg', 'image/png'], ['tailieu01.exe', 'application/pdf'],
+]) {
+  assert.match(fileIntentIssue({ leaf, contentType, size: 5 }) || '', /Chỉ nhận/, `${leaf} ${contentType}`);
+}
+
 const merged = mergeUploadGrant(
   { admin: true, role: 'SUPREME_ADMIN', migStaff: true, passwordResetRequired: true, support: false },
   'GY-0042',

@@ -5,6 +5,7 @@ import {
   applyChartImport,
   renameAccount,
   chartCataloguePayload,
+  chartTree,
   companyRowsFor,
   diffChartImport,
   effectiveChart,
@@ -428,5 +429,181 @@ assert.equal(fileDiff.rows.some((item) => item.code === '99999'), false);
 assert.equal(fileDiff.rows.find((item) => item.code === '13101')?.status, 'new');
 assert.equal(fileDiff.rows.find((item) => item.code === '13101')?.parent, '131');
 assert.equal(fileDiff.rows.find((item) => item.code === '13101')?.name, 'Phải thu nội bộ A');
+
+const mvnRejected = [
+  ['002', 'Tài khoản ngoài bảng'],
+  ['461', 'Nguồn kinh phí sự nghiệp'],
+  ['4611', 'Nguồn kinh phí sự nghiệp năm trước'],
+  ['4612', 'Nguồn kinh phí sự nghiệp năm nay'],
+  ['466', 'Nguồn kinh phí đã hình thành TSCĐ'],
+  ['6111', 'Mua nguyên liệu, vật liệu'],
+  ['6112', 'Mua hàng hóa'],
+  ['1521', 'Nguyên liệu chính'],
+  ['1522', 'Vật liệu phụ'],
+  ['1523', 'Nhiên liệu'],
+  ['1531', 'Công cụ, dụng cụ'],
+  ['1532', 'Bao bì luân chuyển'],
+  ['1533', 'Đồ dùng cho thuê'],
+  ['1534', 'Thiết bị, phụ tùng thay thế'],
+  ['1551', 'Thành phẩm nhập kho'],
+  ['1557', 'Thành phẩm bất động sản'],
+  ['1561', 'Giá mua hàng hóa'],
+  ['1562', 'Chi phí thu mua hàng hóa'],
+  ['1567', 'Hàng hóa bất động sản'],
+  ['2421', 'Chi phí trả trước ngắn hạn'],
+  ['2422', 'Chi phí trả trước dài hạn'],
+  ['3341', 'Phải trả công nhân viên'],
+  ['3348', 'Phải trả người lao động khác'],
+  ['3523', 'Dự phòng phải trả nội bộ'],
+  ['3561', 'Quỹ phát triển khoa học công nghệ'],
+  ['3562', 'Quỹ phát triển khoa học đã hình thành TSCĐ']
+] as const;
+
+const storedChildren = [
+  row({ code: '15211', name: 'NVL chính A', parent: '152', level: 3 }),
+  row({ code: '15219', name: 'NVL chính khác', parent: '152', level: 3 }),
+  row({ code: '15611', name: 'Hàng hóa A', parent: '156', level: 3 }),
+  row({ code: '15612', name: 'Hàng hóa B', parent: '156', level: 3 }),
+  row({ code: '33411', name: 'Lương phải trả', parent: '334', level: 3 })
+];
+assert.equal(normalizeCompanyChart(storedChildren).dropped, 0);
+assert.equal(normalizeCompanyChart(storedChildren).rows.find((item) => item.code === '15211')?.parent, '152');
+
+const mvnMatrix = [
+  ['Số tài khoản', 'Tên tài khoản', 'Tính chất', 'Tên tiếng Anh'],
+  ...mvnRejected.map(([code, name]) => [code, name, 'Dư Nợ', ''])
+];
+const mvnDiff = diffChartImport(mvnMatrix, storedChildren);
+for (const [code] of mvnRejected) {
+  const found = mvnDiff.rows.find((item) => item.code === code);
+  assert.equal(found?.status, 'new', code);
+  assert.equal(found?.name, mvnRejected.find((item) => item[0] === code)?.[1]);
+}
+assert.equal(mvnDiff.rows.find((item) => item.code === '002')?.level, 1);
+assert.equal(mvnDiff.rows.find((item) => item.code === '002')?.parent, '');
+assert.equal(mvnDiff.rows.find((item) => item.code === '461')?.level, 1);
+assert.equal(mvnDiff.rows.find((item) => item.code === '4611')?.status, 'new');
+assert.equal(mvnDiff.rows.find((item) => item.code === '4611')?.parent, '461');
+assert.equal(mvnDiff.rows.find((item) => item.code === '1521')?.parent, '152');
+assert.equal(mvnDiff.rows.find((item) => item.code === '6111')?.parent, '611');
+assert.equal(mvnDiff.rows.some((item) => item.status === 'invalid'), false);
+const shortNumeric = diffChartImport(
+  [
+    ['Số tài khoản', 'Tên tài khoản'],
+    ['2', 'Không phải mã 002'],
+    ['21', 'Không phải mã 0021']
+  ],
+  []
+);
+assert.equal(shortNumeric.rows.find((item) => item.line === 2)?.code, '2');
+assert.equal(shortNumeric.rows.find((item) => item.line === 2)?.status, 'invalid');
+assert.equal(shortNumeric.rows.find((item) => item.line === 3)?.code, '21');
+assert.equal(shortNumeric.rows.find((item) => item.line === 3)?.status, 'invalid');
+const summaryAfterShort = diffChartImport(
+  [
+    ['Số tài khoản', 'Tên tài khoản'],
+    ['12', 'Số dòng = 2']
+  ],
+  []
+);
+assert.equal(summaryAfterShort.ignored, 1);
+assert.equal(summaryAfterShort.rows.length, 0);
+
+const mvnImported = applyChartImport(storedChildren, mvnDiff, new Set(), audit);
+assert.equal(mvnImported.find((item) => item.code === '002')?.code, '002');
+assert.equal(mvnImported.find((item) => item.code === '002')?.level, 1);
+assert.equal(mvnImported.find((item) => item.code === '4611')?.parent, '461');
+assert.equal(mvnImported.find((item) => item.code === '15211')?.parent, '1521');
+assert.equal(mvnImported.find((item) => item.code === '15219')?.parent, '1521');
+assert.equal(mvnImported.find((item) => item.code === '15611')?.parent, '1561');
+assert.equal(mvnImported.find((item) => item.code === '15612')?.parent, '1561');
+assert.equal(mvnImported.find((item) => item.code === '33411')?.parent, '3341');
+assert.equal(validateCompanyChart(mvnImported), null);
+
+const mvnEffective = effectiveChart(mvnImported);
+assert.equal(mvnEffective.find((account) => account.code === '002')?.origin, 'COMPANY');
+assert.equal(mvnEffective.find((account) => account.code === '002')?.level, 1);
+assert.equal(mvnEffective.find((account) => account.code === '1521')?.level, 2);
+assert.equal(mvnEffective.find((account) => account.code === '15211')?.parent, '1521');
+assert.equal(mvnEffective.find((account) => account.code === '15611')?.parent, '1561');
+assert.equal(mvnEffective.find((account) => account.code === '33411')?.parent, '3341');
+const mvnTree = chartTree(mvnEffective);
+const node152 = mvnTree.find((node) => node.account.code === '152');
+assert.equal(node152?.children.some((child) => child.account.code === '1521'), true);
+assert.equal(node152?.children.some((child) => child.account.code === '15211'), false);
+assert.equal(
+  node152?.children.find((child) => child.account.code === '1521')?.children.some((child) => child.account.code === '15211'),
+  true
+);
+const node002 = mvnTree.find((node) => node.account.code === '002');
+assert.equal(node002?.account.name, 'Tài khoản ngoài bảng');
+
+const reread = companyRowsFor(
+  [{ id: 'chart-catalogue-MVN', entity: 'MVN', kind: 'CHART_CATALOGUE', chartAccounts: [...storedChildren, ...mvnImported.filter((item) => mvnRejected.some(([code]) => code === item.code))] }],
+  'MVN'
+);
+assert.equal(reread.find((item) => item.code === '15211')?.parent, '1521');
+assert.equal(reread.find((item) => item.code === '002')?.code, '002');
+
+const addedL1 = addSubAccount([], { code: '461', name: 'Nguồn kinh phí sự nghiệp', parent: '' }, audit);
+assert.equal(addedL1.ok, true);
+const addedL2 = addedL1.ok
+  ? addSubAccount(addedL1.rows, { code: '4611', name: 'Nguồn kinh phí năm trước', parent: '461' }, audit)
+  : addedL1;
+assert.equal(addedL2.ok, true);
+assert.equal(addSubAccount([], { code: '4611', name: 'Thiếu cấp 1', parent: '' }, audit).ok, false);
+assert.equal(addSubAccount([], { code: '152', name: 'Trùng Thông tư 200', parent: '' }, audit).ok, false);
+assert.equal(addSubAccount([], { code: '002', name: 'Ngoài bảng', parent: '' }, audit).ok, true);
+const added1521 = addSubAccount(storedChildren, { code: '1521', name: 'Nguyên liệu chính', parent: '152' }, audit);
+assert.equal(added1521.ok, true);
+if (added1521.ok) {
+  assert.equal(added1521.rows.find((item) => item.code === '15211')?.parent, '1521');
+}
+
+const missingParent = diffChartImport(
+  [
+    ['Số tài khoản', 'Tên tài khoản', 'Tính chất', 'Tên tiếng Anh'],
+    ['4611', 'Nguồn kinh phí năm trước', 'Dư Có', '']
+  ],
+  []
+);
+assert.equal(missingParent.rows.find((item) => item.code === '4611')?.status, 'invalid');
+assert.match(missingParent.rows.find((item) => item.code === '4611')?.reason || '', /cấp 1/);
+
+const leadingZeroFile = diffChartImport(
+  [
+    ['Số tài khoản', 'Tên tài khoản'],
+    ['002', 'Tài khoản ngoài bảng']
+  ],
+  []
+);
+assert.equal(leadingZeroFile.rows[0]?.code, '002');
+assert.equal(leadingZeroFile.rows[0]?.status, 'new');
+
+const oldDoc = normalizeCompanyChart(storedChildren);
+assert.equal(oldDoc.dropped, 0);
+assert.equal(oldDoc.rows.length, storedChildren.length);
+
+const fullChart = [
+  row({ code: '999', name: 'Nhóm tạm', parent: '', level: 1 }),
+  ...Array.from({ length: MAX_COMPANY_ACCOUNTS - 1 }, (_, index) =>
+    row({ code: `999${String(index).padStart(3, '0')}`, name: 'Đầy', parent: '999', level: 4 })
+  )
+];
+assert.equal(fullChart.length, MAX_COMPANY_ACCOUNTS);
+assert.equal(validateCompanyChart(fullChart), null);
+const overflowDiff = diffChartImport(
+  [
+    ['Số tài khoản', 'Tên tài khoản', 'Tính chất', 'Tên tiếng Anh'],
+    ['11211', 'Tiền mặt quỹ cửa hàng', 'Dư Nợ', '']
+  ],
+  fullChart
+);
+const overflowImport = applyChartImport(fullChart, overflowDiff, new Set(), audit);
+assert.equal(overflowImport.length, MAX_COMPANY_ACCOUNTS + 1);
+assert.match(validateCompanyChart(overflowImport) || '', new RegExp(String(MAX_COMPANY_ACCOUNTS)));
+assert.equal(overflowImport.some((item) => item.code === '11211'), true);
+assert.equal(overflowImport.some((item) => item.code === '999000'), true);
+assert.equal(normalizeCompanyChart(overflowImport).rows.length, MAX_COMPANY_ACCOUNTS);
 
 // Hệ thống tài khoản: đồng bộ lại AI Studio (15/12/2026)
