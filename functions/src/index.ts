@@ -634,3 +634,7 @@ export { writeOrderDept, readOrderDept } from './orderDeptCallables';
 // Rules chặn trình duyệt ghi partnerReceipts; cổng lập lô (writeOrderLots) chỉ tin trường này. Không triển khai trong PR này:
 //   firebase deploy --only functions:mig:confirmPartnerGoods,functions:mig:writeOrderLots --project leafy-summer-428518-c1
 export { confirmPartnerGoods } from './partnerGoodsCallables';
+// Giao việc (phân hệ 23, GY-0024): giao, phân lại, cập nhật tiến độ, xác nhận / trả lại; ghi erp_projects có assigned = true.
+// Phát hành hàm này TRƯỚC rules và web. Không triển khai trong PR này:
+//   firebase deploy --only functions:mig:writeWorkAssign --project leafy-summer-428518-c1
+export { writeWorkAssign } from './workAssignCallables';

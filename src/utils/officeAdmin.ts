@@ -495,7 +495,7 @@ export function followUp(
   return { total: rows.length, done, label: `${done}/${rows.length} việc đã xong` };
 }
 
-export function taskFromConclusion(meeting: OfficeDoc, row: Conclusion, index: number, nowIso: string): ERPTask & { entity: OfficeEntity } {
+export function taskFromConclusion(meeting: OfficeDoc, row: Conclusion, index: number, nowIso: string): ERPTask & { entity: OfficeEntity; assigneeUid: string } {
   const due = row.deadline && /^\d{4}-\d{2}-\d{2}$/.test(row.deadline)
     ? new Date(`${row.deadline}T12:00:00`).toLocaleDateString('vi-VN')
     : new Date().toLocaleDateString('vi-VN');
@@ -506,6 +506,7 @@ export function taskFromConclusion(meeting: OfficeDoc, row: Conclusion, index: n
     projectCode: meeting.id,
     projectName: `Họp: ${meeting.title}`.slice(0, 300),
     assignee: row.assigneeName || 'Chưa giao',
+    assigneeUid: row.assigneeUid || '',
     department: meeting.departmentName || meeting.departmentCode,
     dueDate: due,
     priority: 'MEDIUM',

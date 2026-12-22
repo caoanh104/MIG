@@ -363,10 +363,10 @@ export const SUBSYSTEMS: SubsystemMeta[] = [
   {
     code: '23_KE_HOACH_CV',
     number: '23',
-    title: 'Kế hoạch công việc',
+    title: 'Kế hoạch & Giao việc',
     leadDept: 'Từng nhân sự, trưởng phòng duyệt',
     group: 'operations',
-    description: 'Kế hoạch tuần, kế hoạch ngày 60–20–20, đánh giá cuối ngày, sổ nút thắt và báo cáo tuần theo hướng dẫn HD-HC-KHCV-01.',
+    description: 'Giao việc và theo dõi việc được giao; kế hoạch tuần, kế hoạch ngày 60–20–20, đánh giá cuối ngày, sổ nút thắt và báo cáo tuần theo hướng dẫn HD-HC-KHCV-01.',
     iconName: 'CheckSquare'
   },
   {
@@ -375,7 +375,7 @@ export const SUBSYSTEMS: SubsystemMeta[] = [
     title: 'Công việc & Phê duyệt',
     leadDept: 'Chủ quy trình',
     group: 'operations',
-    description: 'Giao việc, quy trình duyệt đa cấp theo hạn mức rủi ro, ủy quyền, nhắc việc hạn chót, nhật ký quyết định không ghi đè.',
+    description: 'Quy trình duyệt đa cấp theo hạn mức rủi ro, ủy quyền, nhắc việc hạn chót, nhật ký quyết định không ghi đè.',
     iconName: 'CheckSquare'
   },
   {

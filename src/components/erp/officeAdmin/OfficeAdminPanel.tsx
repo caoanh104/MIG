@@ -57,6 +57,9 @@ import {
 } from '../../../utils/officeAdmin';
 import { claimExcelRows, claimSheetHtml, minutesHtml, travelOrderHtml } from '../../../utils/officeAdminPrint';
 import { shiftAnchor, type CalSpan } from '../../../utils/myCalendar';
+import { adoptMeetingTasks, formalizeMeetingTask } from '../../../lib/workAssignApi';
+import { isAssigned } from '../../../utils/assignedTask';
+import { mayAssign, viewerActor } from '../../../utils/workAssign';
 import { claimActorFor, emptyVehicleHint, OFFICE_LOADING, officeAccess, officeLoadMessage, pendingSaved, vehicleCatalogState, withSaved, writeEntityWithin, type OfficeLoadState } from '../../../utils/officeAccess';
 import MyCalendar from './MyCalendar';
 import { useOfficeTokenAdmin } from './useOfficeTokenAdmin';
@@ -454,15 +457,23 @@ const OfficeAdminPanel: React.FC<Props> = ({ selectedEntity, onShowToast, onOpen
     for (let index = 0; index < conclusions.length; index += 1) {
       const row = conclusions[index];
       if (!row.text.trim()) continue;
-      if (!tasks.some((task) => task.id === row.taskId) && !taskStatus[row.taskId]) {
+      // Kết luận đã giao từ lần lưu trước thì không tạo lại (việc do máy chủ quản lý, xem functions/src/workAssign.ts).
+      if (!draft.conclusions[index]?.taskId && !tasks.some((task) => task.id === row.taskId) && !taskStatus[row.taskId]) {
         await upsertTask(taskFromConclusion({ ...draft, conclusions }, row, index, stamp));
       }
     }
     const next = { ...draft, conclusions, status: 'MINUTED', updatedAt: stamp };
     await saveOffice(next);
+    const pending = !actor ? '' : await adoptMeetingTasks(actor, next.id, conclusions.filter((row, index) => row.taskId && !draft.conclusions[index]?.taskId).map((row) => row.taskId));
     await audit('BIEN_BAN', next, `Lưu biên bản ${next.title}`);
     setDraft(null);
-    onShowToast('Đã lưu biên bản và giao việc phát sinh.', 'success');
+    onShowToast(pending || 'Đã lưu biên bản và giao việc phát sinh.', pending ? 'info' : 'success');
+  });
+
+  const formalize = (taskId: string) => run(async () => {
+    if (!actor) return;
+    await formalizeMeetingTask(actor, taskId);
+    onShowToast('Đã giao chính thức.', 'success');
   });
 
   const markDeptOk = (doc: OfficeDoc) => run(async () => {
@@ -651,7 +662,7 @@ const OfficeAdminPanel: React.FC<Props> = ({ selectedEntity, onShowToast, onOpen
       {tab === 'minutes' && (
         <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4">
           <h3 className="text-sm font-bold text-slate-900">Biên bản họp và việc phát sinh</h3>
-          <p className="text-xs text-slate-600">Mỗi kết luận tạo một việc ở Mục 19, giao người thực hiện và hạn. Trạng thái việc hiện lại trên cuộc họp.</p>
+          <p className="text-xs text-slate-600">Mỗi kết luận tạo một việc, giao người thực hiện và hạn. Theo dõi ở Mục 23, thẻ Giao việc; trạng thái việc hiện lại trên cuộc họp.</p>
           <ul className="space-y-2">
             {docs.filter((doc) => doc.kind === 'MEETING' && (manager || doc.ownerUid === uid || doc.participantUids.includes(uid) || doc.chairUid === uid)).length === 0 && (
               <li className="text-xs text-slate-500">Chưa có cuộc họp để ghi biên bản.</li>
@@ -677,7 +688,9 @@ const OfficeAdminPanel: React.FC<Props> = ({ selectedEntity, onShowToast, onOpen
             })}
           </ul>
           {draft?.kind === 'MEETING' && tab === 'minutes' && (
-            <MinutesForm draft={draft} people={people} tasks={Object.entries(taskStatus).map(([id, status]) => ({ id, status }))} busy={busy} onChange={patch} onSave={saveMinutes} onClose={() => setDraft(null)} />
+            <MinutesForm draft={draft} people={people} tasks={Object.entries(taskStatus).map(([id, status]) => ({ id, status }))} busy={busy} onChange={patch} onSave={saveMinutes} onClose={() => setDraft(null)}
+              informalIds={mayAssign(viewerActor(currentUser, uid)) ? tasks.filter((task) => !isAssigned(task)).map((task) => task.id) : []} onFormalize={formalize}
+              saved={docs.find((doc) => doc.id === draft.id)?.conclusions || []} />
           )}
         </section>
       )}
@@ -1010,7 +1023,12 @@ function MeetingForm({ draft, rooms, people, docs, manager, busy, onChange, onCl
   );
 }
 
-function MinutesForm({ draft, people, tasks, busy, onChange, onSave, onClose }: {
+function MinutesForm({ draft, people, tasks, busy, onChange, onSave, onClose, informalIds, onFormalize, saved }: {
+  /** Kết luận đang lưu trên máy chủ: giao chính thức theo bản này, nên sửa dở thì phải lưu trước. */
+  saved: Conclusion[];
+  /** Việc chưa giao chính thức mà người đang xem được thử giao; rỗng nếu không phải trưởng phòng / Ban TGĐ. */
+  informalIds: string[];
+  onFormalize: (taskId: string) => void;
   draft: OfficeDoc;
   people: Array<{ id: string; fullName: string }>;
   tasks: Array<{ id: string; status: string }>;
@@ -1030,6 +1048,8 @@ function MinutesForm({ draft, people, tasks, busy, onChange, onSave, onClose }: 
       <textarea className={field} rows={4} placeholder="Diễn biến cuộc họp" value={draft.minutes} onChange={(event) => onChange({ minutes: event.target.value })} />
       {draft.conclusions.map((row, index) => {
         const task = tasks.find((item) => item.id === row.taskId);
+        const stored = saved.find((item) => item.taskId === row.taskId);
+        const changed = !stored || stored.text !== row.text || stored.assigneeUid !== row.assigneeUid || stored.deadline !== row.deadline;
         return (
           <div key={row.id} className="grid gap-2 sm:grid-cols-4">
             <input className={field + ' sm:col-span-2'} placeholder="Kết luận / việc phát sinh" value={row.text} onChange={(event) => setRow(index, { text: event.target.value })} />
@@ -1041,7 +1061,13 @@ function MinutesForm({ draft, people, tasks, busy, onChange, onSave, onClose }: 
               {people.map((person) => <option key={person.id} value={person.id}>{person.fullName}</option>)}
             </select>
             <input className={field} type="date" value={row.deadline} onChange={(event) => setRow(index, { deadline: event.target.value })} />
-            {task && <p className="text-[11px] text-slate-500 sm:col-span-4">Việc giao: {taskLabel(task.status)}</p>}
+            {task && (
+              <p className="flex flex-wrap items-center gap-2 text-[11px] text-slate-500 sm:col-span-4">
+                {informalIds.includes(row.taskId) ? 'Chưa giao chính thức.' : `Việc giao: ${taskLabel(task.status)}`}
+                {informalIds.includes(row.taskId) && changed && 'Đã sửa kết luận: lưu biên bản trước rồi giao chính thức.'}
+                {informalIds.includes(row.taskId) && !changed && <button type="button" className={btnGhost} disabled={busy} onClick={() => onFormalize(row.taskId)}>Giao chính thức</button>}
+              </p>
+            )}
           </div>
         );
       })}

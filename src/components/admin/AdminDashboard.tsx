@@ -98,6 +98,7 @@ const Branch1Panel = lazy(() => import('../erp/branch1/Branch1Panel'));
 const LibraryPanel = lazy(() => import('../erp/vanthu/LibraryPanel'));
 const OfficeRegisterPanel = lazy(() => import('../erp/congvan/OfficeRegisterPanel'));
 const WorkPlanPanel = lazy(() => import('../erp/workplan/WorkPlanPanel'));
+const AssignShortcut = lazy(() => import('../erp/workplan/AssignShortcut'));
 const OfficeAdminPanel = lazy(() => import('../erp/officeAdmin/OfficeAdminPanel'));
 const AttendancePanel = lazy(() => import('../erp/attendance/AttendancePanel'));
 const HrOfficePanel = lazy(() => import('../erp/hrOffice/HrOfficePanel'));
@@ -649,6 +650,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       {/* RENDER DYNAMIC CONTENT BASED ON SELECTED SUBSYSTEM */}
 
       {/* 01: DIEU HANH TONG QUAN - MULTI-ANGLE 360 ENTERPRISE COMMAND CENTER */}
+      {activeSubsystem === '01_DIEU_HANH' && (
+        <Suspense fallback={null}><AssignShortcut onOpen={() => onSelectSubsystem('23_KE_HOACH_CV')} /></Suspense>
+      )}
       {activeSubsystem === '01_DIEU_HANH' && (
         <ExecutiveOverview360
           selectedEntity={selectedEntity}
