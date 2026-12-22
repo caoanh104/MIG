@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {
   alternateReceiptCode,
+  collectionDraft,
   mayRenameReceipt,
   nextCollectionCode,
   nextPaymentRequestCode,
@@ -74,6 +75,15 @@ assert.equal(paymentRequestCodeOwner('ĐNTT-77/2027/MVN', 'pr-moi', contracts, [
 assert.equal(nextCollectionCode([], now), 'DNTT-2027-201');
 assert.equal(nextCollectionCode([{ code: 'DNTT-2027-240' }, { code: 'DNTT-2026-900' }], now), 'DNTT-2027-241');
 assert.equal(nextCollectionCode([{ code: 'PT-1' }, { code: 'PT-2' }], now), 'DNTT-2027-203');
+
+// Bấm lại đúng nội dung: vẫn là phiếu đó dù danh sách đã đổi. Đổi nội dung hoặc đã lưu xong: phiếu mới.
+const draft = collectionDraft(null, 'ct-a|1000', [], now);
+const later = new Date(now.getTime() + 5000);
+assert.equal(collectionDraft(draft, 'ct-a|1000', [{ code: 'DNTT-2027-230' }], later), draft);
+const other = collectionDraft(draft, 'ct-a|2000', [{ code: 'DNTT-2027-230' }], later);
+assert.notEqual(other.id, draft.id);
+assert.equal(other.code, 'DNTT-2027-231');
+assert.notEqual(collectionDraft(null, 'ct-a|1000', [], later).id, draft.id);
 
 assert.equal(receiptErrorMessage(new ReceiptError('Câu rõ')), 'Câu rõ');
 assert.doesNotMatch(receiptErrorMessage(new Error('Missing or insufficient permissions.')), /permission/i);

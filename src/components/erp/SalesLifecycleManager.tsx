@@ -16,7 +16,7 @@ import { PRODUCTS_LIST, SUBSYSTEMS, kd04CatalogFor } from '../../data/migData';
 import { bomIsComplete, bomLinesFromContractItems, bomTotal, ProjectBomLine } from '../../utils/projectBom';
 import { isGeneratedInvoiceNumber } from '../../utils/invoiceNumber';
 import { endOfYear, quarterLabel, startOfYear, vietnamDate, vietnamYear } from '../../utils/vietnamYear';
-import { nextCollectionCode, receiptErrorMessage } from '../../utils/receiptCode';
+import { collectionDraft, receiptErrorMessage, type CollectionDraft } from '../../utils/receiptCode';
 import { todayVi } from '../../utils/csv';
 import { expandSerialRange } from '../../utils/serials';
 import { findSerialOwner } from '../../utils/serialOwner';
@@ -630,8 +630,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
   const [payMilestone, setPayMilestone] = useState('');
   const [payDueDate, setPayDueDate] = useState('');
   const [payRequestId, setPayRequestId] = useState('');
-  // Một lần lập giữ nguyên cả id lẫn mã cho tới khi lưu xong, để bấm lại sau lỗi mạng vẫn là một phiếu.
-  const payDraftRef = useRef({ id: `pay-${Date.now()}`, code: '' });
+  const payDraftRef = useRef<CollectionDraft | null>(null);
   const paySavingRef = useRef(false);
   const [invoiceDrafts, setInvoiceDrafts] = useState<
     Record<string, { number: string; date: string }>
@@ -1870,10 +1869,11 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
     }
     const cust = customers.find((c) => c.name === ct.partnerName);
     const sourceContract = ct;
-    if (!requestOnSource && !payDraftRef.current.code) payDraftRef.current.code = nextCollectionCode(payments);
+    const draft = collectionDraft(payDraftRef.current, JSON.stringify([ct.id, amount, milestone, dueDate]), payments);
+    if (!requestOnSource) payDraftRef.current = draft;
     const newPay: ERPPayment = {
-      id: requestOnSource ? `pay-${requestOnSource.id}` : payDraftRef.current.id,
-      code: requestOnSource ? `PT-${requestOnSource.code}`.slice(0, 64) : payDraftRef.current.code,
+      id: requestOnSource ? `pay-${requestOnSource.id}` : draft.id,
+      code: requestOnSource ? `PT-${requestOnSource.code}`.slice(0, 64) : draft.code,
       contractId: sourceContract.id,
       contractCode: sourceContract.code,
       customerId: cust?.id || sourceContract.customerId,
@@ -1896,7 +1896,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
     paySavingRef.current = true;
     try {
       const savedCode = await upsertPayment(newPay);
-      if (!requestOnSource) payDraftRef.current = { id: `pay-${Date.now()}`, code: '' };
+      payDraftRef.current = null;
       setPayContractId('');
       setPayAmount('');
       setPayMilestone('');

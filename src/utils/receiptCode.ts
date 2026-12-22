@@ -133,6 +133,26 @@ export function nextCollectionCode(payments: readonly ReceiptLike[], now: Date =
   return `DNTT-${year}-${Math.max(payments.length + 201, ...used.map((value) => value + 1))}`;
 }
 
+export interface CollectionDraft {
+  id: string;
+  code: string;
+  content: string;
+}
+
+/**
+ * Một lần lập đề nghị thu ở mục Thanh toán. Bấm lại đúng nội dung cũ sau lỗi mạng thì giữ nguyên id và mã.
+ * Đổi hợp đồng, số tiền, đợt hoặc hạn là phiếu khác nên lấy id và mã mới, không sửa đè phiếu có thể đã lưu.
+ */
+export function collectionDraft(
+  previous: CollectionDraft | null,
+  content: string,
+  payments: readonly ReceiptLike[],
+  now: Date = new Date()
+): CollectionDraft {
+  if (previous && previous.content === content) return previous;
+  return { id: `pay-${now.getTime()}`, code: nextCollectionCode(payments, now), content };
+}
+
 /** Lỗi có câu tiếng Việt để hiện thẳng cho người dùng. */
 export class ReceiptError extends Error {}
 

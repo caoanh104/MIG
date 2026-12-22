@@ -232,6 +232,7 @@ export const ContractPaymentRequestModal: React.FC<ContractPaymentRequestModalPr
             <button
               onClick={() => {
                 const n = list.length + 1;
+                draftIdRef.current = newRequestId();
                 setTypedCode(null);
                 setFormError('');
                 setMilestoneName(`Đề nghị thanh toán Đợt ${n} theo Hợp đồng số ${contract.code}`);
