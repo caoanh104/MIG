@@ -505,8 +505,11 @@ async function act(store: AssignStore, me: Actor, input: Doc, nowMs: number): Pr
   switch (input.action) {
     case 'adopt': {
       if (formal) wrong('Việc này đã giao chính thức rồi.');
-      // Người bấm giao đứng tên người giao để có người xác nhận khi xong.
-      const patch: Doc = chosen ? {} : { giverUid: me.id, giverName: me.name, giverDept: me.departmentCode, giverBoard: me.board };
+      // Dự họp chỉ đủ để nhận việc. Bấm giao thì phải là người ghi biên bản hoặc người có quyền giao cho người nhận.
+      const to = s(t, 'assigneeUid') ? await getPerson(store, t.assigneeUid) : null;
+      if (!chosen && !(to ? canAssignTo(me, to, nowMs) : me.board)) deny('Chỉ trưởng phòng hoặc Ban Tổng Giám đốc được giao chính thức việc này.');
+      // Người bấm giao đứng tên người giao để có người xác nhận khi xong; việc của chính mình thì giữ người giao trong biên bản.
+      const patch: Doc = chosen || isMe(me, t.assigneeUid) ? {} : { giverUid: me.id, giverName: me.name, giverDept: me.departmentCode, giverBoard: me.board };
       return save(patch, ['Giao chính thức'], assignedNotices(me, t));
     }
     case 'progress': {

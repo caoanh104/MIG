@@ -42,9 +42,10 @@ export const AssignDetail: React.FC<Props> = ({ me, task, accounts, today, busy,
   const [localError, setLocalError] = useState('');
 
   const t = task as unknown as Record<string, unknown>;
-  const closed = task.status === 'DONE' || !!task.cancelledAt;
-  const review = task.status === 'REVIEW';
   const informal = isInformal(task);
+  // Việc họp do trình duyệt ghi đã xong thì chưa tính là đóng: người phụ trách vẫn cập nhật, máy chủ đưa về đang làm.
+  const closed = (task.status === 'DONE' && !informal) || !!task.cancelledAt;
+  const review = task.status === 'REVIEW';
   const formalize = canFormalize(me, task, accounts);
   const manage = !informal && canManageTask(me, t);
   const work = canWorkOn(me, t);

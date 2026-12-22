@@ -226,6 +226,12 @@ async function main() {
   // Người dự họp tự cập nhật được dù trình duyệt đã ghi DONE; tiến độ cũ giữ lại.
   db.set('erp_office_admin/oa-m5', meeting({ id: 'oa-m5', ownerUid: 'nv1', chairUid: 'nv1', participantUids: ['kt'], conclusions: [{ id: 'c', text: 'Đang dở', assigneeUid: 'kt', deadline: '', taskId: 'tsk-oa-oa-m5-1' }] }));
   legacy('tsk-oa-oa-m5-1', { projectCode: 'oa-m5', status: 'IN_PROGRESS', progress: 35 });
+  no(await run('kt', { action: 'adopt', id: 'tsk-oa-oa-m5-1' }), 'permission-denied', 'người nhận không tự thành người giao');
+  db.set('erp_office_admin/oa-m6', meeting({ id: 'oa-m6', ownerUid: 'nv1', chairUid: 'nv1', participantUids: ['tpkd'], conclusions: [{ id: 'c', text: 'Của trưởng phòng', assigneeUid: 'tpkd', deadline: '', taskId: 'tsk-oa-oa-m6-1' }] }));
+  legacy('tsk-oa-oa-m6-1', { projectCode: 'oa-m6' });
+  ok(await run('tpkd', { action: 'adopt', id: 'tsk-oa-oa-m6-1' }));
+  assert.equal(task('tsk-oa-oa-m6-1').giverUid, 'nv1', 'trưởng phòng nhận việc của mình không tự thành người giao');
+  no(await run('tpkd', { action: 'confirm', id: 'tsk-oa-oa-m6-1' }), 'permission-denied', 'không tự xác nhận');
   ok(await run('kt', { action: 'note', id: 'tsk-oa-oa-m5-1', note: 'Vẫn đang làm' }));
   assert.deepEqual([task('tsk-oa-oa-m5-1').status, task('tsk-oa-oa-m5-1').progress], ['IN_PROGRESS', 35], 'không mất tiến độ thật');
   // Biên bản không chiếm được việc của cuộc họp khác.

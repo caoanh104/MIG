@@ -90,8 +90,8 @@ export async function writeAssign(actor: OfficeActor, payload: Record<string, un
 }
 
 /**
- * Sau khi lưu biên bản: đưa các kết luận vào danh sách Giao việc và báo người nhận. Biên bản đã lưu nên lỗi chỉ ghi cảnh báo.
- * Trả về câu nhắc khi có người chưa giao chính thức được, '' nếu mọi việc đã giao.
+ * Sau khi lưu biên bản: đưa các kết luận vào danh sách Giao việc và báo người nhận. Biên bản đã lưu nên lỗi không ném ra.
+ * Trả về câu nhắc khi chưa giao được hết, '' nếu mọi việc đã giao.
  */
 export async function adoptMeetingTasks(actor: OfficeActor, meetingId: string, newTaskIds: string[]): Promise<string> {
   try {
@@ -99,7 +99,7 @@ export async function adoptMeetingTasks(actor: OfficeActor, meetingId: string, n
     return skipped.length ? `Đã lưu biên bản. Chưa giao chính thức được cho: ${skipped.join(', ')}. Mời người này vào cuộc họp rồi lưu lại biên bản, hoặc nhờ trưởng phòng giao.` : '';
   } catch (error) {
     console.warn('Chưa đưa được việc từ biên bản vào danh sách Giao việc', error);
-    return '';
+    return 'Đã lưu biên bản, nhưng chưa giao chính thức và chưa báo được người nhận. Ít phút nữa mở lại biên bản và bấm lưu lần nữa.';
   }
 }
 
