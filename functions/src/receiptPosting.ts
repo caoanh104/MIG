@@ -88,6 +88,17 @@ function requestOf(contract: Doc | null, requestId: string): Doc | null {
   return (list.find((item) => isMap(item) && item.id === requestId) as Doc | undefined) || null;
 }
 
+/**
+ * Đợt thanh toán nhận số hóa đơn của phiếu. Phiếu đã cộng tiền thì theo hợp đồng và đợt ghi trong dấu lúc cộng,
+ * vì các trường này trên phiếu có thể đã bị đổi. '' là không chép vào đâu.
+ */
+function invoiceTarget(payment: Doc, contract: Doc | null, mark: Doc | null): string {
+  if (!contract) return '';
+  if (mark) return str(mark.contractId) === str(contract.id) ? str(mark.paymentRequestId) : '';
+  const own = str(payment.contractId) || str(contract.code) === str(payment.contractCode);
+  return own ? str(payment.paymentRequestId) : '';
+}
+
 function withInvoice(contract: Doc, requestId: string, patch: Doc): Doc[] | null {
   if (!requestOf(contract, requestId)) return null;
   return (contract.paymentRequests as unknown[]).map((item) => (isMap(item) && item.id === requestId ? { ...item, ...patch } : item)) as Doc[];
@@ -179,8 +190,8 @@ export function planReceipt(
   const requestId = str(payment.paymentRequestId);
 
   if (input.action === 'INVOICE') {
-    const ownContract = contract && (str(payment.contractId) || str(contract.code) === str(payment.contractCode));
-    const paymentRequests = contract && ownContract ? withInvoice(contract, requestId, { invoiceNumber: str(payment.invoiceNumber) }) : null;
+    const target = invoiceTarget(payment, contract, mark);
+    const paymentRequests = target && contract ? withInvoice(contract, target, { invoiceNumber: str(payment.invoiceNumber) }) : null;
     return {
       ok: true,
       already: false,
@@ -217,10 +228,9 @@ export function planReceipt(
     // Tiền đã cộng mà phiếu bị ghi lại thành chờ: trả phiếu về đã xác nhận, giữ người và giờ của lần cộng.
     const at = str(mark.at) || now;
     // Đợt thanh toán đang trống số hóa đơn thì chép sang; không đụng số tiền đã cộng.
-    // Chỉ theo hợp đồng và đợt ghi trong dấu lúc cộng tiền: các trường này trên phiếu chờ có thể đã bị đổi.
-    const paidRequest = str(mark.paymentRequestId);
-    const target = contract && str(mark.contractId) === str(contract.id) ? requestOf(contract, paidRequest) : null;
-    const paymentRequests = contract && target && invoiceNumber && !str(target.invoiceNumber) ? withInvoice(contract, paidRequest, { invoiceNumber }) : null;
+    const target = invoiceTarget(payment, contract, mark);
+    const empty = target && !str(requestOf(contract, target)?.invoiceNumber);
+    const paymentRequests = contract && target && empty && invoiceNumber ? withInvoice(contract, target, { invoiceNumber }) : null;
     return {
       ok: true,
       already: true,
