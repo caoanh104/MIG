@@ -5,7 +5,7 @@ interface ReceiptContract {
 }
 
 /**
- * Chế độ toàn tập đoàn hiện hết. Xem một pháp nhân thì chỉ hiện hợp đồng của pháp nhân đó,
+ * Hợp đồng cũ chưa ghi pháp nhân là của MIG. Chế độ toàn tập đoàn hiện hết. Xem một pháp nhân thì chỉ hiện hợp đồng của pháp nhân đó,
  * cộng hợp đồng `keepId` của bản nháp vừa khôi phục để không âm thầm đổi sang hợp đồng khác.
  */
 export function receiptContractChoices<T extends ReceiptContract>(
@@ -14,7 +14,7 @@ export function receiptContractChoices<T extends ReceiptContract>(
   keepId = ''
 ): T[] {
   if (selectedEntity === 'ALL') return [...contracts];
-  return contracts.filter((contract) => contract.entity === selectedEntity || (keepId !== '' && contract.id === keepId));
+  return contracts.filter((contract) => (contract.entity || 'MIG') === selectedEntity || (keepId !== '' && contract.id === keepId));
 }
 
 /** Hợp đồng đang chọn, hoặc hợp đồng đầu tiên trong danh sách đang hiện. */

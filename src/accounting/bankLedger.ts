@@ -279,11 +279,13 @@ export function buildBankSummary(
   accounts: readonly BankSource[],
   entries: readonly LedgerEntry[],
   period: DateRange,
-  entity: CompanyEntity | 'ALL'
+  entity: CompanyEntity | 'ALL',
+  /** Mọi tài khoản đã khai, kể cả đã ngừng và không hiện ở bảng, để xác định đúng chủ của 1121 / 1122. */
+  banks: readonly BankSource[] = accounts
 ): BankSummary {
   const scoped = accounts.filter((account) => entity === 'ALL' || account.entity === entity);
   const rows = scoped.map((account) => {
-    const detail = buildBankDetail(account, entries, period, accounts);
+    const detail = buildBankDetail(account, entries, period, banks);
     const row: BankSummaryRow = {
       account,
       opening: detail.opening,
@@ -308,7 +310,7 @@ export function buildBankSummary(
       };
     })
     .filter((group) => group.rows.length > 0);
-  return { period, unassigned: unassignedBankLines(accounts, entries, period, entity), byCurrency };
+  return { period, unassigned: unassignedBankLines(banks, entries, period, entity), byCurrency };
 }
 
 export function formatMoney(value: number, currency: LedgerCurrency): string {

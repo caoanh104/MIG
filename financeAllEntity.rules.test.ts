@@ -1,16 +1,16 @@
 /**
  * GY-0025: cả phòng Tài chính - Kế toán có hồ sơ pháp nhân ALL ("Mọi công ty").
- * Kiểm họ làm được việc thu, chi, xác nhận, duyệt, sổ cái, tạm ứng; và không vì thế mà sửa được nội dung hợp đồng, báo giá.
+ * Kiểm họ lập phiếu thu chờ, làm phiếu chi, duyệt, sổ cái, tạm ứng; và không ghi được hợp đồng, báo giá từ trình duyệt.
+ * Việc cộng tiền vào hợp đồng đi qua hàm postContractReceipt (functions/src/receiptPosting.emulator.test.ts).
  */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { initializeTestEnvironment } from '@firebase/rules-unit-testing';
-import { collection, deleteDoc, doc, getDoc, getDocs, setDoc, updateDoc, writeBatch } from 'firebase/firestore';
+import { collection, deleteDoc, doc, getDoc, getDocs, setDoc, updateDoc } from 'firebase/firestore';
 import { cataloguePayload } from './src/accounting/bankCatalogue';
 import { addSubAccount, chartCataloguePayload } from './src/accounting/chartCatalogue';
 import { advanceStates, buildAdvanceCashOut, buildAdvanceRequest, buildSettlement, buildSettlementEntries, type AdvanceApproval } from './src/utils/advances';
 import { buildApprovalRequest } from './src/utils/approvals';
-import { contractCollectionWrite } from './src/utils/contractCollection';
 
 const rules = readFileSync('firestore.rules', 'utf8');
 const NOW = '2026-12-22T03:00:00.000Z';
@@ -27,7 +27,7 @@ function staff(uid: string, departmentCode: string, entity: string, extra: Recor
   };
 }
 
-/** Hợp đồng thật có nhiều trường, đã duyệt và đang chạy: ca nặng nhất của rules. */
+/** Hợp đồng đã duyệt, đang chạy. */
 function contract(id: string, entity: string, extra: Record<string, unknown> = {}) {
   return {
     id, code: `HD-${id}`, customerId: 'cus-1', customerName: 'Khach A', partnerName: 'Khach A', partnerTaxId: '0101', partnerAddress: 'Ha Noi',
@@ -77,11 +77,7 @@ async function main() {
       await setDoc(doc(root, 'erp_user_by_email', 'fa-cu@mig.com.vn'), { profileId: 'fa-cu', email: 'fa-cu@mig.com.vn' });
       await setDoc(doc(root, 'erp_users', 'fa-tp'), staff('fa-tp', KT, 'ALL', { role: 'DEPT_HEAD', roleCode: 'DEPT_HEAD', financeDuty: 'KE_TOAN_VIEN' }));
       await setDoc(doc(root, 'erp_users', 'fa-kt'), staff('fa-kt', KT, 'ALL', { financeDuty: 'KE_TOAN_VIEN' }));
-      await setDoc(doc(root, 'erp_users', 'fa-khoa'), staff('fa-khoa', KT, 'ALL', { ...chief, status: 'LOCKED' }));
-      await setDoc(doc(root, 'erp_users', 'fa-kd'), staff('fa-kd', 'PHONG_KINH_DOANH', 'ALL', { role: 'DEPT_HEAD', financeDuty: 'KE_TOAN_TRUONG' }));
-      await setDoc(doc(root, 'erp_users', 'fa-mvn'), staff('fa-mvn', KT, 'MVN', chief));
       for (const entity of ['MIG', 'MVN', 'MSG']) await setDoc(doc(root, 'erp_contracts', `fa-${entity}`), contract(`fa-${entity}`, entity));
-      for (const id of ['fa-cu', 'fa-xn', 'fa-pr', 'fa-ko']) await setDoc(doc(root, 'erp_contracts', id), contract(id, 'MIG'));
       await setDoc(doc(root, 'erp_quotes', 'fa-q'), { id: 'fa-q', code: 'BG-1', customerName: 'Khach A', entity: 'MIG', status: 'DRAFT', subtotal: 1, taxAmount: 0, totalAmount: 1 });
       await setDoc(doc(root, 'erp_approvals', 'fa-apr'), plain(buildApprovalRequest({ id: 'fa-apr', title: 'Phieu chi', dept: 'Ke toan', requester: 'fa-kt', requesterUid: 'fa-kt', entity: 'MIG', sourceType: 'erp_finance_entries', sourceId: 'exp-fa-1', moduleCode: '15_TAI_CHINH' })));
     });
@@ -90,74 +86,33 @@ async function main() {
       id: code, code, receiptCode: code, date: '22/12/2026', contractId, contractCode: `HD-${contractId}`, partnerName: 'Khach A', amount: 400,
       method: 'Chuyển khoản Ngân hàng', note: 'Thu tien', collector: 'KTT', entity, updatedAt: NOW, ...extra
     });
-    const attested = { accountingStatus: 'CONFIRMED_BY_ACCOUNTING', confirmedByAccountant: 'KTT', confirmedAt: '22/12/2026' };
     const pending = { accountingStatus: 'PENDING_ACCOUNTING' };
-    /** Đúng những gì ERPContext ghi: phiếu thu và phần thu tiền của hợp đồng trong một lần. */
-    const collect = async (fs: Db, contractId: string, next: Record<string, unknown>, pay?: Record<string, unknown>) => {
-      const ref = doc(fs, 'erp_contracts', contractId);
-      const stored = (await getDoc(ref)).data()!;
-      const batch = writeBatch(fs);
-      if (pay) batch.set(doc(fs, 'erp_payments', String(pay.id)), pay, { merge: true });
-      batch.set(ref, plain(contractCollectionWrite({ ...stored, ...next, updatedAt: NOW } as never, contractId, stored)), { merge: true });
-      await batch.commit();
-    };
 
-    // 1. Lập phiếu thu đã xác nhận, ở cả ba pháp nhân
-    for (const entity of ['MIG', 'MVN', 'MSG']) {
-      await expectAllow(`KTT ALL lap phieu thu ${entity}`, collect(ktt, `fa-${entity}`, { paidAmount: 400 }, payment(`PT-fa-${entity}`, entity, `fa-${entity}`, attested)));
+    // 1. Lập phiếu thu chờ ở cả ba pháp nhân; hàm postContractReceipt xác nhận và cộng tiền
+    for (const [name, fs] of [['ktt', ktt], ['ktv', kt], ['tp', head], ['cu', legacy]] as const) {
+      for (const entity of ['MIG', 'MVN', 'MSG']) {
+        const code = `PT-fa-${name}-${entity}`;
+        await expectAllow(`${name} ALL lap phieu thu cho ${entity}`, setDoc(doc(fs, 'erp_payments', code), payment(code, entity, `fa-${entity}`, pending)));
+      }
     }
-    assert.equal((await getDoc(doc(ktt, 'erp_contracts', 'fa-MIG'))).data()?.remainingAmount, 600);
-    await expectAllow('KTT ALL ho so cu noi email', collect(legacy, 'fa-cu', { paidAmount: 1000, status: 'completed' }, payment('PT-fa-cu', 'MIG', 'fa-cu', attested)));
-
-    await expectAllow('KTT dung phap nhan van thu tien duoc', collect(db('fa-mvn'), 'fa-MVN', { paidAmount: 500 }, payment('PT-fa-mvn2', 'MVN', 'fa-MVN', attested)));
-
-    // 2. Kế toán viên, trưởng phòng chưa gắn chức danh: lập phiếu chờ, không tự xác nhận
-    for (const [name, fs] of [['ke toan vien', kt], ['truong phong', head]] as const) {
-      const code = `PT-fa-${name.replace(/ /g, '')}`;
-      await expectAllow(`${name} ALL lap phieu thu cho`, setDoc(doc(fs, 'erp_payments', code), payment(code, 'MIG', 'fa-xn', pending)));
-      await expectDeny(`${name} ALL khong tu xac nhan`, updateDoc(doc(fs, 'erp_payments', code), attested));
-      await expectDeny(`${name} ALL khong cong tien vao hop dong`, collect(fs, 'fa-xn', { paidAmount: 400 }));
-      await expectDeny(`${name} ALL khong doi trang thai hop dong`, collect(fs, 'fa-xn', { status: 'completed' }));
+    for (const fs of [kt, head]) {
+      await expectDeny('Chua la KTT khong tu xac nhan', updateDoc(doc(fs, 'erp_payments', 'PT-fa-ktv-MIG'), { accountingStatus: 'CONFIRMED_BY_ACCOUNTING', confirmedByAccountant: 'x' }));
     }
+    await expectAllow('KTT ALL nhap so hoa don', updateDoc(doc(ktt, 'erp_payments', 'PT-fa-ktv-MIG'), { invoiceNumber: 'HD2', updatedAt: NOW }));
+    await expectAllow('KTT ALL tu choi phieu cho', updateDoc(doc(ktt, 'erp_payments', 'PT-fa-tp-MIG'), { accountingStatus: 'REJECTED', status: 'REJECTED', rejectReason: 'Chua thay tien', updatedAt: NOW }));
 
-    // 3. Kế toán trưởng xác nhận phiếu chờ, nhập hóa đơn, từ chối
-    await expectAllow('KTT ALL xac nhan phieu cho', collect(ktt, 'fa-xn', { paidAmount: 400, paymentRequests: [{ id: 'pr1', status: 'PAID', requestedAmount: 300, invoiceNumber: 'HD1' }] },
-      { ...payment('PT-fa-ketoanvien', 'MIG', 'fa-xn'), ...attested, status: 'CONFIRMED', confirmedByAccounting: 'KTT', invoiceNumber: 'HD1', invoiceDate: '22/12/2026' }));
-    await expectAllow('KTT ALL sua so hoa don', updateDoc(doc(ktt, 'erp_payments', 'PT-fa-ketoanvien'), { invoiceNumber: 'HD2', updatedAt: NOW }));
-    await expectAllow('KTT ALL ghi hoa don vao dot thanh toan', collect(ktt, 'fa-xn', { paymentRequests: [{ id: 'pr1', status: 'PAID', requestedAmount: 300, invoiceNumber: 'HD2' }] }));
-    await expectAllow('KTT ALL tu choi phieu cho', updateDoc(doc(ktt, 'erp_payments', 'PT-fa-truongphong'), { accountingStatus: 'REJECTED', status: 'REJECTED', rejectReason: 'Chua thay tien', updatedAt: NOW }));
-    await expectAllow('KTT ALL duyet de nghi thanh toan', collect(ktt, 'fa-pr', { paymentRequests: [{ id: 'pr1', status: 'APPROVED', requestedAmount: 300 }] }));
-
-    // 4. Không mở thêm gì khác trên hợp đồng, báo giá
-    const target = (fs: Db) => doc(fs, 'erp_contracts', 'fa-ko');
-    for (const [name, patch] of Object.entries({
-      'gia tri': { value: 1, totalValue: 1 },
-      'gia tri kem thu tien': { paidAmount: 400, remainingAmount: 1, totalValue: 401 },
-      'khach hang': { customerName: 'Khac' },
-      'dieu khoan': { paymentTerms: '90 ngày' },
-      'ghi chu': { notes: 'x' },
-      'trang thai duyet': { approvalStatus: 'PENDING' },
-      'trang thai tuy y': { status: 'CANCELLED' },
-      'phap nhan': { entity: 'MVN' },
-      'con dau': { partyBSignature: { signed: false } },
-      'email khach': { viewerEmails: ['la@khach.vn'] },
-      'so am': { paidAmount: -1 },
-      'so chu': { paidAmount: '400' }
-    })) {
-      await expectDeny(`KTT ALL khong sua hop dong: ${name}`, updateDoc(target(ktt), { ...patch, updatedAt: NOW }));
+    // 2. Rules vẫn không cho kế toán ALL ghi hợp đồng, báo giá từ trình duyệt, kể cả tiền đã thu
+    const target = (fs: Db) => doc(fs, 'erp_contracts', 'fa-MIG');
+    for (const patch of [{ paidAmount: 400, remainingAmount: 600 }, { value: 1, totalValue: 1 }, { status: 'completed' }, { notes: 'x' }]) {
+      await expectDeny(`KTT ALL khong ghi hop dong ${Object.keys(patch)}`, updateDoc(target(ktt), { ...patch, updatedAt: NOW }));
     }
-    await expectDeny('KTT ALL khong lap hop dong', setDoc(doc(ktt, 'erp_contracts', 'fa-moi'), contract('fa-moi', 'MIG', { status: 'pending', approvalStatus: 'PENDING', partyBSignature: null })));
-    await expectDeny('KTT ALL khong xoa hop dong', deleteDoc(target(ktt)));
     await expectDeny('KTT ALL khong sua bao gia', updateDoc(doc(ktt, 'erp_quotes', 'fa-q'), { status: 'APPROVED', updatedAt: NOW }));
-    await expectDeny('KTT ALL khong cham bao gia du chi doi updatedAt', updateDoc(doc(ktt, 'erp_quotes', 'fa-q'), { updatedAt: NOW }));
-    const money = { paidAmount: 400, remainingAmount: 600, updatedAt: NOW };
-    await expectDeny('Phong khac ALL khong ghi thu tien', updateDoc(target(db('fa-kd')), money));
-    await expectDeny('Ke toan bi khoa khong ghi thu tien', updateDoc(target(db('fa-khoa')), money));
-    await expectDeny('KTT MVN khong ghi hop dong MIG', updateDoc(target(db('fa-mvn')), money));
-    await expectDeny('Khach hang khong ghi thu tien', updateDoc(target(db('fa-khach', 'fa-khach@khach.vn')), money));
-    await expectDeny('Nguoi la khong ghi thu tien', updateDoc(target(env.unauthenticatedContext().firestore() as unknown as Db), money));
+    // Dấu cộng tiền chỉ máy chủ đọc, ghi
+    await expectDeny('Khong doc dau cong tien', getDoc(doc(ktt, 'erp_receipt_postings', 'PT-fa-ktv-MIG')));
+    await expectDeny('Khong tao dau cong tien', setDoc(doc(ktt, 'erp_receipt_postings', 'PT-fa-ktv-MIG'), { amount: 1 }));
+    await expectDeny('Khong xoa dau cong tien', deleteDoc(doc(ktt, 'erp_receipt_postings', 'PT-fa-ktv-MIG')));
 
-    // 5. Phiếu chi, định khoản phiếu thu, sổ cái, danh mục
+    // 3. Phiếu chi, định khoản phiếu thu, sổ cái, danh mục
     const entry = (id: string, extra: Record<string, unknown> = {}) => ({
       id, code: id, entryCode: id, date: '22/12/2026', entryDate: '2026-12-22', amount: 100, status: 'PENDING', entity: 'MIG', voucherKind: 'PHIEU_CHI',
       method: 'Chuyển khoản Ngân hàng', debitAccount: '331', creditAccount: '11211', bankAccountId: 'coa-MIG-11211', currency: 'VND', exchangeRate: 1, originalAmount: 100, updatedAt: NOW, ...extra
@@ -191,7 +146,7 @@ async function main() {
     }
     await expectAllow('KTT ALL ghi hoa hong tu dong', setDoc(doc(ktt, 'erp_commissions', 'com-fa'), { id: 'com-fa', code: 'HH-1', commissionAmount: 1, beneficiaryUid: 'fa-ktt', status: 'PENDING_APPROVAL', entity: 'MIG' }));
 
-    // 6. Tạm ứng
+    // 4. Tạm ứng
     const request = buildAdvanceRequest({ amount: 2_000_000, purpose: 'Di lap dat', settleBy: '2026-12-31', entity: 'MIG', contract: { id: 'fa-MIG', code: 'HD-fa-MIG', entity: 'MIG', partnerName: 'Khach A' } as never, planId: '', requester: 'fa-kt', requesterUid: 'fa-kt', dept: 'KT', today: '2026-12-22' });
     assert.ok(request.ok);
     const adv = (fs: Db) => doc(fs, 'erp_approvals', request.value.id);

@@ -9,7 +9,7 @@ import {
   validateBankAccounts,
   vietnamToday
 } from '../../../accounting/bankCatalogue';
-import { bankBookSources } from '../../../accounting/bankSources';
+import { bankBookSources, collectBankSources } from '../../../accounting/bankSources';
 import {
   buildDetailXlsx,
   buildSummaryXlsx,
@@ -75,6 +75,7 @@ export const BankBooksPanel: React.FC<BankBooksPanelProps> = ({
 
   const scope = scopeEntity(selectedEntity);
   const accounts = useMemo(() => bankBookSources(entries, scope), [entries, scope]);
+  const allBanks = useMemo(() => collectBankSources(entries, scope), [entries, scope]);
   const range = periodBounds({ mode, year, month, quarter, customFrom, customTo });
   const label = range ? periodLabel(mode, range, month, quarter) : '';
 
@@ -85,8 +86,8 @@ export const BankBooksPanel: React.FC<BankBooksPanelProps> = ({
   }, [accounts, accountId]);
 
   const selectedAccount = accounts.find((account) => account.id === accountId) || null;
-  const detail = selectedAccount && range ? buildBankDetail(selectedAccount, entries, range, accounts) : null;
-  const summary = range ? buildBankSummary(accounts, entries, range, scope) : null;
+  const detail = selectedAccount && range ? buildBankDetail(selectedAccount, entries, range, allBanks) : null;
+  const summary = range ? buildBankSummary(accounts, entries, range, scope, allBanks) : null;
 
   const exportDetail = async () => {
     if (!detail) return;

@@ -537,7 +537,8 @@ service cloud.firestore {
       return request.auth == null &&
         hasMatchingPartyAProof(docId) &&
         !('signToken' in incoming()) &&
-        // hasOnly đã khóa mọi trường khác: mã, tên khách, giá trị, số đã thu.
+        incoming().code == existing().code &&
+        incoming().customerName == existing().customerName &&
         incoming().diff(existing()).affectedKeys().hasOnly(['partyASignature', 'status', 'updatedAt']) &&
         (!('partyBSignature' in incoming()) ||
           (('partyBSignature' in existing()) && incoming().partyBSignature == existing().partyBSignature));
@@ -1594,10 +1595,6 @@ service cloud.firestore {
 
 
 
-      function contractCollector(actor) {
-        return subsystemActiveStaff(actor) && cashProfile(actor) && profileSees(actor, existing());
-      }
-
       allow get: if commercialVerifiedStaffSees(resource == null ? {} : resource.data) ||
         (resource != null && portalOwns(resource.data));
       allow list: if commercialVerifiedStaffLists(resource.data);
@@ -1613,12 +1610,6 @@ service cloud.firestore {
         isValidNonNegNumber('totalValue') &&
         isValidNonNegNumber('paidAmount') &&
         isValidNonNegNumber('remainingAmount');
-      // Thu tiền: người xác nhận tiền, kể cả kế toán "Mọi công ty", chỉ ghi các trường của src/utils/contractCollection.ts.
-      // Đứng trước và tách riêng để không vượt trần 1000 biểu thức của nhánh sửa hợp đồng.
-      allow update: if incoming().diff(existing()).affectedKeys().hasOnly(['paidAmount', 'remainingAmount', 'status', 'liquidation', 'paymentRequests', 'updatedAt']) &&
-        contractCollector(subsystemActor()) &&
-        isValidNonNegNumber('paidAmount') && isValidNonNegNumber('remainingAmount') &&
-        incoming().status in [existing().status, 'completed'];
       // Lưu đồ V10.03 bước IV: chỉ Ban TGĐ / quản trị chuyển hợp đồng sang approvalStatus APPROVED.
       allow update: if hasValidId(docId) && idUnchanged() && contractEditOk() &&
         isValidBoundedString('code', 64) &&
@@ -1630,7 +1621,9 @@ service cloud.firestore {
         isValidNonNegNumber('remainingAmount') &&
         ((commercialQuoteContractWrite(existing(), true, true) &&
           !('signToken' in incoming())) ||
-         isValidExternalPartyASignUpdate(docId));
+         (isValidExternalPartyASignUpdate(docId) &&
+          incoming().totalValue == existing().totalValue &&
+          incoming().paidAmount == existing().paidAmount));
       allow delete: if subsystemCanonicalAdmin();
     }
 

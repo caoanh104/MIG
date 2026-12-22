@@ -1,0 +1,22 @@
+import { callableErrorMessage } from '../chat/callableError';
+import { isExecutiveUser } from './dutyRoles';
+
+/**
+ * Kế toán có hồ sơ "Mọi công ty" xác nhận tiền qua máy chủ. Người có pháp nhân cụ thể, Ban TGĐ và quản trị
+ * vẫn ghi trực tiếp như trước, vì rules đang cho họ ghi.
+ */
+export function postsReceiptOnServer(user: Parameters<typeof isExecutiveUser>[0]): boolean {
+  return Boolean(user) && user?.entity === 'ALL' && !isExecutiveUser(user);
+}
+
+/** Hàm chưa phát hành hoặc mất mạng trả mã chung; lỗi nghiệp vụ đã có câu tiếng Việt từ máy chủ. */
+export function receiptPostingError(error: unknown): string {
+  const code = String((error as { code?: string } | null)?.code || '');
+  const message = callableErrorMessage(error);
+  // Hàm chưa có trả not-found kèm chữ "NOT_FOUND"/"not-found", không phải câu tiếng Việt của máy chủ.
+  const generic = !message || /^[a-z_ -]+$/i.test(message);
+  if (/unavailable|internal|deadline-exceeded|unimplemented/.test(code) || generic) {
+    return 'Chưa kết nối được dịch vụ xác nhận tiền về. Thử lại sau ít phút, nếu vẫn lỗi thì báo quản trị.';
+  }
+  return message;
+}

@@ -1,0 +1,78 @@
+/**
+ * postContractReceipt: xác nhận tiền về của một phiếu thu và cộng vào hợp đồng, trong một giao dịch.
+ * Trình duyệt chỉ gửi mã phiếu (và số hóa đơn). Quyền và cách tính ở receiptPosting.ts.
+ * Dùng tài khoản dịch vụ mig-chat (đã có roles/datastore.user và firebaseauth.viewer), không cần cấp IAM mới.
+ */
+import { getAuth } from 'firebase-admin/auth';
+import { getFirestore } from 'firebase-admin/firestore';
+import { HttpsError, onCall } from 'firebase-functions/v2/https';
+import { CHAT_SERVICE_ACCOUNT } from './chatFiles';
+import { CONTRACT_COLLECTION, type Doc } from './orderFlow';
+import { whoFor } from './orderFlowWrite';
+import { entityOf, PAYMENT_COLLECTION, persistedWho, planReceipt, RECEIPT_POSTING_COLLECTION } from './receiptPosting';
+
+const DATABASE_ID = 'ai-studio-migenterprisepla-81a490a9-3dae-4246-986a-7e31b2ea7156';
+
+const idOk = (v: unknown): v is string =>
+  typeof v === 'string' && v.length >= 1 && v.length <= 128 && !v.includes('/') && v !== '.' && v !== '..';
+
+export const postContractReceipt = onCall({ region: 'asia-southeast1', serviceAccount: CHAT_SERVICE_ACCOUNT }, async (request) => {
+  if (!request.auth?.uid) throw new HttpsError('unauthenticated', 'Cần đăng nhập.');
+  const uid = request.auth.uid;
+  const token = request.auth.token as Record<string, unknown>;
+  const email = String(token.email || '').trim().toLowerCase();
+  // Auth dùng chung nhiều ứng dụng: kiểm tra trạng thái sống, không chỉ tin token.
+  const user = await getAuth().getUser(uid);
+  if (user.disabled || (user.email || '').trim().toLowerCase() !== email ||
+      user.customClaims?.locked === true || user.customClaims?.passwordResetRequired === true) {
+    throw new HttpsError('permission-denied', 'Tài khoản không còn hợp lệ.');
+  }
+  const input = (request.data && typeof request.data === 'object' ? request.data : {}) as Doc;
+  if (!idOk(input.paymentId)) throw new HttpsError('invalid-argument', 'Thiếu mã phiếu thu.');
+  const paymentId = input.paymentId;
+  const caller = { uid, email, emailVerified: token.email_verified === true, claims: token };
+
+  const store = getFirestore(DATABASE_ID);
+  const result = await store.runTransaction(async (tx) => {
+    const read = async (path: string) => {
+      const snap = await tx.get(store.doc(path));
+      return snap.exists ? (snap.data() as Doc) : null;
+    };
+    const w = persistedWho(await whoFor(caller, read), email);
+    const paymentRef = store.collection(PAYMENT_COLLECTION).doc(paymentId);
+    const markRef = store.collection(RECEIPT_POSTING_COLLECTION).doc(paymentId);
+    const paymentSnap = await tx.get(paymentRef);
+    const payment: Doc | null = paymentSnap.exists ? { ...(paymentSnap.data() as Doc), id: paymentId } : null;
+    const mark = await tx.get(markRef);
+
+    let contract: Doc | null = null;
+    if (payment && idOk(payment.contractId)) {
+      const snap = await tx.get(store.collection(CONTRACT_COLLECTION).doc(payment.contractId));
+      if (snap.exists) contract = { ...(snap.data() as Doc), id: snap.id };
+    }
+    if (payment && !contract && typeof payment.contractCode === 'string' && payment.contractCode) {
+      // Phiếu cũ chỉ ghi số hợp đồng. Trùng số trong cùng pháp nhân thì không đoán.
+      const found = await tx.get(store.collection(CONTRACT_COLLECTION).where('code', '==', payment.contractCode).limit(10));
+      const same = found.docs.filter((d) => entityOf(d.data() as Doc) === entityOf(payment));
+      if (same.length === 1) contract = { ...(same[0].data() as Doc), id: same[0].id };
+    }
+
+    const plan = planReceipt(
+      w,
+      { action: input.action, invoiceNumber: input.invoiceNumber, invoiceDate: input.invoiceDate },
+      payment,
+      contract,
+      mark.exists,
+      new Date().toISOString()
+    );
+    if (!plan.ok) return plan;
+    if (plan.payment) tx.update(paymentRef, plan.payment as FirebaseFirestore.UpdateData<Doc>);
+    if (plan.contract && contract) {
+      tx.update(store.collection(CONTRACT_COLLECTION).doc(String(contract.id)), plan.contract as FirebaseFirestore.UpdateData<Doc>);
+    }
+    if (plan.posting) tx.create(markRef, plan.posting);
+    return { ...plan, contractId: contract ? String(contract.id) : '' };
+  });
+  if (!result.ok) throw new HttpsError(result.code, result.message);
+  return { ok: true, already: result.already, contractId: result.contractId, payment: result.payment, contract: result.contract };
+});

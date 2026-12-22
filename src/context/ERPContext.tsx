@@ -6,7 +6,8 @@ import React, { createContext, useContext, useEffect, useMemo, useState } from '
 import { isOperatingExpense } from '../accounting/posting';
 import { flushSync } from 'react-dom';
 import { doc, getDoc, setDoc, updateDoc, writeBatch } from 'firebase/firestore';
-import { contractCollectionWrite } from '../utils/contractCollection';
+import { postContractReceipt, type ReceiptPostingInput } from '../lib/receiptPostingApi';
+import { postsReceiptOnServer } from '../utils/receiptPosting';
 import { canConfirmCash, canDecideApprovalItem, canEditSalesThreshold, canReadAllCommissions, canReadPayroll, listEntityScope, approvalListEquals, auditLogListEquals, loginLogListEquals } from '../utils/dutyRoles';
 import { headReviewBlocksApproval } from '../utils/rdHeadReview';
 import { commitFromApproval } from '../lib/attendanceApi';
@@ -207,7 +208,8 @@ interface ERPContextValue {
   upsertQuote: (quote: ERPQuote) => Promise<void>;
   convertQuoteToContract: (quote: ERPQuote) => Promise<{ contract: ERPContract; alreadyExisted: boolean }>;
   upsertContract: (contract: ERPContract) => Promise<void>;
-  addPayment: (payment: ERPPayment) => Promise<void>;
+  /** Trả câu báo khi phiếu đã lưu ở trạng thái chờ nhưng máy chủ chưa cộng được tiền vào hợp đồng. */
+  addPayment: (payment: ERPPayment) => Promise<string | void>;
   upsertPayment: (payment: ERPPayment) => Promise<void>;
   confirmPaymentByAccounting: (
     paymentOrId: string | ERPPayment,
@@ -1717,15 +1719,22 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return { contract: newContract, alreadyExisted: false };
   };
 
-  // Atomic & idempotent payment recording
-  const stageContractCollection = async (batch: ReturnType<typeof writeBatch>, contract: ERPContract) => {
-    const docId = sanitizeDocId(contract.id);
-    const ref = doc(db, 'erp_contracts', docId);
-    const stored = (await getDoc(ref)).data();
-    batch.set(ref, sanitizeErpPayload(contractCollectionWrite(contract, docId, stored)), { merge: true });
+  /** Máy chủ cộng tiền vào hợp đồng; ở đây chỉ chép kết quả vào danh sách đang mở. */
+  const postReceiptOnServer = async (input: ReceiptPostingInput) => {
+    const result = await postContractReceipt(input);
+    if (result.payment) {
+      const fields = result.payment as Partial<ERPPayment>;
+      setPayments((prev) => prev.map((item) => (item.id === input.paymentId ? { ...item, ...fields } : item)));
+    }
+    if (result.contract) {
+      const fields = result.contract as Partial<ERPContract>;
+      setContracts((prev) => prev.map((item) => (item.id === result.contractId ? { ...item, ...fields } : item)));
+    }
+    return result;
   };
 
-  const addPayment = async (payment: ERPPayment) => {
+  // Atomic & idempotent payment recording
+  const addPayment = async (payment: ERPPayment): Promise<string | void> => {
     if (inFlightPaymentIdsRef.current.has(payment.id)) {
       return;
     }
@@ -1740,8 +1749,9 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     inFlightPaymentIdsRef.current.add(payment.id);
     try {
+      const onServer = canConfirmAccountingCash && postsReceiptOnServer(currentUser);
       const effectiveStatus =
-        canConfirmAccountingCash
+        canConfirmAccountingCash && !onServer
           ? payment.accountingStatus || 'CONFIRMED_BY_ACCOUNTING'
           : 'PENDING_ACCOUNTING';
 
@@ -1804,7 +1814,20 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               : undefined,
             updatedAt: new Date().toISOString()
           };
-          await stageContractCollection(batch, updatedContractForState);
+          const ctDocId = sanitizeDocId(updatedContractForState.id);
+          const ctPayload = {
+            ...updatedContractForState,
+            id: ctDocId,
+            customerName: updatedContractForState.partnerName,
+            subtotal: updatedContractForState.subtotalValue ?? updatedContractForState.value,
+            totalValue: updatedContractForState.value,
+            remainingAmount: Math.max(0, updatedContractForState.value - newPaidAmount)
+          } as Record<string, unknown>;
+          delete ctPayload.signToken;
+
+          batch.set(doc(db, 'erp_contracts', ctDocId), sanitizeErpPayload(ctPayload), {
+            merge: true
+          });
         }
       }
 
@@ -1817,6 +1840,14 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (updatedContractForState) {
         const finalCt = updatedContractForState;
         setContracts((prev) => prev.map((c) => (c.id === finalCt.id ? finalCt : c)));
+      }
+      if (onServer) {
+        // Phiếu đã lưu ở trạng thái chờ. Máy chủ lỗi thì không báo hỏng cả phiếu, để người dùng không lập phiếu thứ hai.
+        try {
+          await postReceiptOnServer({ action: 'CONFIRM', paymentId: payDocId });
+        } catch (error) {
+          return error instanceof Error ? error.message : 'Chưa cộng được tiền vào hợp đồng.';
+        }
       }
     } finally {
       inFlightPaymentIdsRef.current.delete(payment.id);
@@ -1873,7 +1904,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const confirmedAt = new Date().toLocaleString('vi-VN');
       const confirmedBy = currentUser?.fullName || 'Kế toán trưởng MIG';
       const resolvedInvoice = resolveInvoiceWrite(invoice, targetPayment);
-      const updatedPayment: ERPPayment = {
+      let updatedPayment: ERPPayment = {
         ...targetPayment,
         accountingStatus: 'CONFIRMED_BY_ACCOUNTING',
         status: 'CONFIRMED',
@@ -1929,10 +1960,36 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           updatedAt: new Date().toISOString()
         };
         updatedContract = nextContract;
-        await stageContractCollection(batch, nextContract);
+        const ctDocId = sanitizeDocId(nextContract.id);
+        const ctPayload = {
+          ...nextContract,
+          id: ctDocId,
+          customerName: nextContract.partnerName,
+          subtotal: nextContract.subtotalValue ?? nextContract.value,
+          totalValue: nextContract.value,
+          remainingAmount: Math.max(0, nextContract.value - newPaidAmount)
+        } as Record<string, unknown>;
+        delete ctPayload.signToken;
+
+        batch.set(doc(db, 'erp_contracts', ctDocId), sanitizeErpPayload(ctPayload), {
+          merge: true
+        });
       }
 
-      await batch.commit();
+      if (postsReceiptOnServer(currentUser)) {
+        // Bỏ lô ghi ở trên: máy chủ tự đọc phiếu, hợp đồng và tự cộng.
+        const posted = await postReceiptOnServer({
+          action: 'CONFIRM',
+          paymentId: payDocId,
+          invoiceNumber: resolvedInvoice.invoiceNumber,
+          invoiceDate: resolvedInvoice.invoiceDate
+        });
+        if (posted.already) return false;
+        updatedPayment = { ...targetPayment, ...(posted.payment as Partial<ERPPayment>) };
+        updatedContract = null;
+      } else {
+        await batch.commit();
+      }
 
       setPayments((prev) => prev.map((p) => (p.id === paymentId ? updatedPayment : p)));
       if (updatedContract) {
@@ -2057,6 +2114,10 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       (c) => c.id === updatedPayment.contractId || c.code === updatedPayment.contractCode
     );
     if (!targetContract) return;
+    if (postsReceiptOnServer(currentUser)) {
+      await postReceiptOnServer({ action: 'INVOICE', paymentId: payDocId });
+      return;
+    }
     const nextContract: ERPContract = {
       ...targetContract,
       paymentRequests: (targetContract.paymentRequests || []).map((pr) =>
@@ -2066,9 +2127,17 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ),
       updatedAt
     };
-    const batch = writeBatch(db);
-    await stageContractCollection(batch, nextContract);
-    await batch.commit();
+    const ctDocId = sanitizeDocId(nextContract.id);
+    const ctPayload = {
+      ...nextContract,
+      id: ctDocId,
+      customerName: nextContract.partnerName,
+      subtotal: nextContract.subtotalValue ?? nextContract.value,
+      totalValue: nextContract.value,
+      remainingAmount: Math.max(0, nextContract.value - (nextContract.paidAmount || 0))
+    } as Record<string, unknown>;
+    delete ctPayload.signToken;
+    await setDoc(doc(db, 'erp_contracts', ctDocId), sanitizeErpPayload(ctPayload), { merge: true });
     setContracts((prev) => prev.map((c) => (c.id === nextContract.id ? nextContract : c)));
   };
 
@@ -2469,7 +2538,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const [contractId, requestId] = sourceId.split('/');
       const contract = contracts.find((item) => item.id === contractId);
       if (contract) {
-        const nextContract: ERPContract = {
+        await upsertContract({
           ...contract,
           paymentRequests: (contract.paymentRequests || []).map((request) =>
             request.id === requestId
@@ -2477,12 +2546,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               : request
           ),
           updatedAt: new Date().toISOString()
-        };
-        // Chỉ ghi các trường thu tiền để kế toán có hồ sơ "Mọi công ty" duyệt được.
-        const batch = writeBatch(db);
-        await stageContractCollection(batch, nextContract);
-        await batch.commit();
-        setContracts((prev) => prev.map((item) => (item.id === nextContract.id ? nextContract : item)));
+        });
       }
     }
     if (target.sourceType === 'acceptance' && sourceId.includes('/')) {

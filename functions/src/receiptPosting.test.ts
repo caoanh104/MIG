@@ -1,0 +1,84 @@
+import assert from 'node:assert/strict';
+import { canPostReceipt, persistedWho, planReceipt } from './receiptPosting';
+import type { Doc, Who } from './orderFlow';
+
+const NOW = '2026-12-22T03:00:00.000Z';
+const KT = 'PHONG_TAI_CHINH_KE_TOAN';
+const who = (extra: Doc = {}): Who => ({
+  uid: 'u1', admin: false,
+  actor: { email: 'ktt@mig.vn', fullName: 'KTT', role: 'DEPT_HEAD', departmentCode: KT, financeDuty: 'KE_TOAN_TRUONG', entity: 'ALL', status: 'ACTIVE', accountKind: 'STAFF', ...extra },
+});
+const payment = (extra: Doc = {}): Doc => ({ id: 'PT1', contractId: 'c1', amount: 400, entity: 'MVN', accountingStatus: 'PENDING_ACCOUNTING', ...extra });
+const contract = (extra: Doc = {}): Doc => ({ id: 'c1', entity: 'MVN', value: 1000, paidAmount: 100, status: 'ACTIVE', ...extra });
+const confirm = (w: Who, p: Doc | null, c: Doc | null, posted = false, input: Doc = {}) => planReceipt(w, { action: 'CONFIRM', ...input }, p, c, posted, NOW);
+const code = (plan: ReturnType<typeof planReceipt>) => (plan.ok ? 'ok' : plan.code);
+
+// Quyền
+assert.equal(canPostReceipt(who()), true);
+assert.equal(canPostReceipt(who({ role: 'STAFF', financeDuty: 'KE_TOAN_VIEN' })), false);
+assert.equal(canPostReceipt(who({ financeDuty: undefined })), false, 'trưởng phòng chưa gắn chức danh Kế toán trưởng');
+assert.equal(canPostReceipt(who({ financeDuty: undefined, canConfirmAccountingCash: true })), true);
+assert.equal(canPostReceipt(who({ departmentCode: 'PHONG_KINH_DOANH' })), false);
+assert.equal(canPostReceipt(who({ departmentCode: 'PHONG_KINH_DOANH', canConfirmAccountingCash: true })), false);
+assert.equal(canPostReceipt(who({ status: 'LOCKED' })), false);
+assert.equal(canPostReceipt(who({ accountKind: 'CUSTOMER' })), false);
+assert.equal(canPostReceipt(who({ accountKind: 'PARTNER' })), false);
+assert.equal(canPostReceipt(who({ departmentCode: 'BAN_TONG_GIAM_DOC', financeDuty: undefined })), true);
+assert.equal(canPostReceipt(who({ role: 'SUPREME_ADMIN', departmentCode: '' })), true);
+assert.equal(canPostReceipt({ uid: 'x', admin: false, actor: null }), false);
+// Claim quản trị của ứng dụng khác, hoặc hồ sơ của email khác: không tin
+assert.equal(canPostReceipt(persistedWho({ uid: 'x', admin: true, actor: null }, 'a@b.vn')), false);
+assert.equal(canPostReceipt(persistedWho(who(), 'khac@mig.vn')), false);
+assert.equal(canPostReceipt(persistedWho(who(), 'KTT@mig.vn')), true);
+
+// Pháp nhân
+assert.equal(code(confirm(who({ entity: 'MIG' }), payment(), contract())), 'permission-denied');
+assert.equal(code(confirm(who({ entity: 'MVN' }), payment(), contract())), 'ok');
+assert.equal(code(confirm(who(), payment(), contract({ entity: 'MIG' }))), 'failed-precondition', 'phiếu và hợp đồng khác pháp nhân');
+assert.equal(code(confirm(who(), payment({ entity: undefined }), contract({ entity: undefined }))), 'ok', 'bản ghi cũ thiếu pháp nhân là MIG');
+assert.equal(code(confirm(who(), payment({ entity: 'ALL' }), contract({ entity: 'ALL' }))), 'failed-precondition');
+
+// Cộng tiền: lấy số trên máy chủ, bỏ qua số trình duyệt gửi
+const done = confirm(who(), payment(), contract({ liquidation: { finalContractValue: 900, note: 'x' } }), false, { amount: 9999, paidAmount: 9999, invoiceNumber: ' HD1 ' });
+assert.ok(done.ok);
+assert.deepEqual(done.contract, { paidAmount: 500, remainingAmount: 500, updatedAt: NOW, liquidation: { finalContractValue: 900, note: 'x', paidAmount: 500, remainingAmount: 400 } });
+assert.equal(done.payment?.accountingStatus, 'CONFIRMED_BY_ACCOUNTING');
+assert.equal(done.payment?.confirmedByUid, 'u1');
+assert.equal(done.payment?.invoiceNumber, 'HD1');
+assert.equal('amount' in (done.payment || {}), false);
+assert.equal(done.posting?.amount, 400);
+
+const full = confirm(who(), payment({ amount: 900 }), contract());
+assert.equal(full.ok && full.contract?.status, 'completed');
+const refund = confirm(who(), payment({ paymentType: 'REFUND', amount: 300 }), contract());
+assert.equal(refund.ok && refund.contract?.paidAmount, 0, 'hoàn tiền không làm số đã thu âm');
+assert.equal(refund.ok && refund.posting?.amount, -300);
+
+// Hợp đồng cũ thiếu status, code, tên khách, paidAmount, value: chỉ thêm trường thu tiền
+const old = confirm(who(), payment(), { id: 'c1', entity: 'MVN', totalValue: 1000 });
+assert.ok(old.ok);
+assert.deepEqual(old.contract, { paidAmount: 400, remainingAmount: 600, updatedAt: NOW });
+
+// Đợt thanh toán
+const requests = [{ id: 'r1', status: 'APPROVED' }, { id: 'r2', status: 'PENDING' }];
+const pr = confirm(who(), payment({ paymentRequestId: 'r1' }), contract({ paymentRequests: requests }), false, { invoiceNumber: 'HD2' });
+assert.deepEqual(pr.ok && pr.contract?.paymentRequests, [{ id: 'r1', status: 'PAID', invoiceNumber: 'HD2' }, { id: 'r2', status: 'PENDING' }]);
+const invoice = planReceipt(who(), { action: 'INVOICE', invoiceNumber: 'GIA' }, payment({ paymentRequestId: 'r1', invoiceNumber: 'HD3' }), contract({ paymentRequests: requests }), true, NOW);
+assert.deepEqual(invoice.ok && invoice.contract, { paymentRequests: [{ id: 'r1', status: 'APPROVED', invoiceNumber: 'HD3' }, requests[1]], updatedAt: NOW }, 'lấy số hóa đơn trên phiếu, không đụng số đã thu');
+assert.equal(invoice.ok && invoice.payment, null);
+assert.equal(code(planReceipt(who({ role: 'STAFF', financeDuty: 'KE_TOAN_VIEN' }), { action: 'INVOICE' }, payment(), contract(), false, NOW)), 'permission-denied');
+
+// Một phiếu chỉ cộng một lần
+for (const again of [confirm(who(), payment(), contract(), true), confirm(who(), payment({ accountingStatus: 'CONFIRMED_BY_ACCOUNTING' }), contract()), confirm(who(), payment({ status: 'CONFIRMED' }), contract())]) {
+  assert.deepEqual(again, { ok: true, already: true, payment: null, contract: null, posting: null });
+}
+
+// Từ chối
+assert.equal(code(confirm(who(), null, null)), 'not-found');
+assert.equal(code(confirm(who(), payment(), null)), 'not-found');
+assert.equal(code(confirm(who(), payment({ contractId: '', contractCode: '' }), null)), 'ok', 'phiếu không gắn hợp đồng');
+assert.equal(code(confirm(who(), payment({ accountingStatus: 'REJECTED' }), contract())), 'failed-precondition');
+for (const amount of [0, -5, Number.NaN, 'abc', undefined]) assert.equal(code(confirm(who(), payment({ amount }), contract())), 'failed-precondition');
+assert.equal(code(planReceipt(who(), { action: 'XOA' }, payment(), contract(), false, NOW)), 'invalid-argument');
+assert.equal(code(confirm(who(), payment(), contract(), false, { invoiceNumber: 'x'.repeat(65) })), 'invalid-argument');
+console.log('receiptPosting.test.ts ok');
