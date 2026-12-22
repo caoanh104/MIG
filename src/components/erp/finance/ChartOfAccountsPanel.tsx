@@ -92,7 +92,9 @@ export default function ChartOfAccountsPanel({
   const persist = async (rows: CompanyChartAccount[], success: string, expectedUpdatedAt: string) => {
     const normalized = normalizeCompanyChart(rows);
     const error =
-      normalized.dropped > 0 || normalized.rows.length !== rows.length ? validateCompanyChart(rows) : null;
+      rows.length > normalized.rows.length || normalized.dropped > 0 || normalized.rows.length !== rows.length
+        ? validateCompanyChart(rows) || 'Có tài khoản không hợp lệ: mã phải là chữ số, không trùng, và tài khoản cha phải là tiền tố đang có.'
+        : null;
     if (error) {
       onShowToast(error, 'error');
       return false;

@@ -487,15 +487,27 @@ assert.equal(mvnDiff.rows.find((item) => item.code === '4611')?.parent, '461');
 assert.equal(mvnDiff.rows.find((item) => item.code === '1521')?.parent, '152');
 assert.equal(mvnDiff.rows.find((item) => item.code === '6111')?.parent, '611');
 assert.equal(mvnDiff.rows.some((item) => item.status === 'invalid'), false);
-const excelLostZero = diffChartImport(
+const shortNumeric = diffChartImport(
   [
     ['Số tài khoản', 'Tên tài khoản'],
-    ['2', 'Tài khoản ngoài bảng']
+    ['2', 'Không phải mã 002'],
+    ['21', 'Không phải mã 0021']
   ],
   []
 );
-assert.equal(excelLostZero.rows[0]?.code, '002');
-assert.equal(excelLostZero.rows[0]?.status, 'new');
+assert.equal(shortNumeric.rows.find((item) => item.line === 2)?.code, '2');
+assert.equal(shortNumeric.rows.find((item) => item.line === 2)?.status, 'invalid');
+assert.equal(shortNumeric.rows.find((item) => item.line === 3)?.code, '21');
+assert.equal(shortNumeric.rows.find((item) => item.line === 3)?.status, 'invalid');
+const summaryAfterShort = diffChartImport(
+  [
+    ['Số tài khoản', 'Tên tài khoản'],
+    ['12', 'Số dòng = 2']
+  ],
+  []
+);
+assert.equal(summaryAfterShort.ignored, 1);
+assert.equal(summaryAfterShort.rows.length, 0);
 
 const mvnImported = applyChartImport(storedChildren, mvnDiff, new Set(), audit);
 assert.equal(mvnImported.find((item) => item.code === '002')?.code, '002');
@@ -571,5 +583,27 @@ assert.equal(leadingZeroFile.rows[0]?.status, 'new');
 const oldDoc = normalizeCompanyChart(storedChildren);
 assert.equal(oldDoc.dropped, 0);
 assert.equal(oldDoc.rows.length, storedChildren.length);
+
+const fullChart = [
+  row({ code: '999', name: 'Nhóm tạm', parent: '', level: 1 }),
+  ...Array.from({ length: MAX_COMPANY_ACCOUNTS - 1 }, (_, index) =>
+    row({ code: `999${String(index).padStart(3, '0')}`, name: 'Đầy', parent: '999', level: 4 })
+  )
+];
+assert.equal(fullChart.length, MAX_COMPANY_ACCOUNTS);
+assert.equal(validateCompanyChart(fullChart), null);
+const overflowDiff = diffChartImport(
+  [
+    ['Số tài khoản', 'Tên tài khoản', 'Tính chất', 'Tên tiếng Anh'],
+    ['11211', 'Tiền mặt quỹ cửa hàng', 'Dư Nợ', '']
+  ],
+  fullChart
+);
+const overflowImport = applyChartImport(fullChart, overflowDiff, new Set(), audit);
+assert.equal(overflowImport.length, MAX_COMPANY_ACCOUNTS + 1);
+assert.match(validateCompanyChart(overflowImport) || '', new RegExp(String(MAX_COMPANY_ACCOUNTS)));
+assert.equal(overflowImport.some((item) => item.code === '11211'), true);
+assert.equal(overflowImport.some((item) => item.code === '999000'), true);
+assert.equal(normalizeCompanyChart(overflowImport).rows.length, MAX_COMPANY_ACCOUNTS);
 
 // Hệ thống tài khoản: đồng bộ lại AI Studio (15/12/2026)

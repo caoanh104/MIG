@@ -173,7 +173,10 @@ export function parseCompanyChartAccount(raw: unknown): CompanyChartAccount | nu
 }
 
 /** Bỏ dòng hỏng. Tài khoản cha phải là tiền tố dài nhất đã có (Thông tư 200 hoặc dòng hợp lệ đứng trước). Cấp 1 tự thêm đứng riêng. */
-export function normalizeCompanyChart(raw: unknown): { rows: CompanyChartAccount[]; dropped: number } {
+export function normalizeCompanyChart(
+  raw: unknown,
+  options: { cap?: boolean } = {}
+): { rows: CompanyChartAccount[]; dropped: number } {
   if (!Array.isArray(raw)) return { rows: [], dropped: 0 };
   const parsed: CompanyChartAccount[] = [];
   let dropped = 0;
@@ -215,7 +218,7 @@ export function normalizeCompanyChart(raw: unknown): { rows: CompanyChartAccount
     accepted.push({ ...row, parent, level });
     known.add(row.code);
   }
-  if (accepted.length > MAX_COMPANY_ACCOUNTS) {
+  if (options.cap !== false && accepted.length > MAX_COMPANY_ACCOUNTS) {
     dropped += accepted.length - MAX_COMPANY_ACCOUNTS;
     return { rows: accepted.slice(0, MAX_COMPANY_ACCOUNTS), dropped };
   }
@@ -473,11 +476,9 @@ function headerIndex(cells: readonly string[], aliases: readonly string[]): numb
   });
 }
 
-/** Giữ mã dạng chữ, kể cả số 0 đầu như 002. Ô Excel lưu số 2 được đưa về 002. */
+/** Giữ mã dạng chữ, kể cả số 0 đầu như 002. Không tự thêm số 0 cho ô 1–2 chữ số. */
 export function importedAccountCode(raw: string): string {
-  const trimmed = raw.replace(/\.0$/, '').trim();
-  if (/^\d{1,2}$/.test(trimmed)) return trimmed.padStart(3, '0');
-  return trimmed;
+  return raw.replace(/\.0$/, '').trim();
 }
 
 function isSummaryLine(cells: readonly string[], codeIndex: number): boolean {
@@ -749,7 +750,8 @@ export function applyChartImport(
       byCode.set(row.code, rowFromDiff(row, audit, byCode.get(row.code)));
     }
   }
-  return normalizeCompanyChart(sortRows([...byCode.values()])).rows;
+  // Gắn lại cha, nhưng không cắt bớt khi vượt trần: persist phải từ chối cả lần ghi.
+  return normalizeCompanyChart(sortRows([...byCode.values()]), { cap: false }).rows;
 }
 
 /** Rules chỉ cho id `chart-catalogue-{entity}`. Không tạo id khác. */
