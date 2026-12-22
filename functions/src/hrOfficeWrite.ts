@@ -159,7 +159,7 @@ export function hoU(x: HrActor, n: Doc, e: Doc, look: HrLookups): boolean {
         return f(target, 'status') === 'I';
       })())));
     const mgr = () => (k !== 'REV' || !ownE() ||
-        (a() === 'S' && b() === 'S' && eq(g(nb(), 'm', []), g(eb(), 'm', [])) && eq(g(nb(), 'g', ''), g(eb(), 'g', '')))) &&
+        (same() && a() === 'S' && b() === 'S' && eq(g(nb(), 'm', []), g(eb(), 'm', [])) && eq(g(nb(), 'g', ''), g(eb(), 'g', '')))) &&
       (x.ad || (x.live && hoM(x.p) && hoE(x.p, e))) && payOk() &&
       (eq(b(), a()) || !['A', 'I', 'X'].includes(b() as string) || x.ad || (x.live && hoA(x.p))) &&
       (a() !== 'I' || affectedKeys(n, e).every((key) => key === 'up'));

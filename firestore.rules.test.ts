@@ -4868,6 +4868,8 @@ async function main() {
   await expectAllow('HC-NS mở phiếu tự đánh giá của mình', hrW({ uid: 'hro-hc', email: 'hro-hc@mig.com.vn' }, [{ id: 'hro-rev-hc', data: { ...selfGraded, status: 'S', body: { ...selfGraded.body, m: [], g: '' } }, merge: false }]));
   await expectDeny('HC-NS không tự ghi điểm quản lý', hrW({ uid: 'hro-hc', email: 'hro-hc@mig.com.vn' }, [{ id: 'hro-rev-hc', data: { ...selfGraded, status: 'S', up: '2026-12-02T00:00:00.000Z', body: { ...selfGraded.body, m: [{ id: 'a', score: 90 }], g: '' } }, merge: false }]));
   await expectAllow('HC-NS lưu điểm tự đánh giá của mình', hrW({ uid: 'hro-hc', email: 'hro-hc@mig.com.vn' }, [{ id: 'hro-rev-hc', data: { ...selfGraded, status: 'S', up: '2026-12-02T00:00:00.000Z', body: { ...selfGraded.body, s: [{ id: 'a', score: 70 }], m: [], g: '' } }, merge: false }]));
+  await expectDeny('HC-NS không đổi phòng phiếu của mình', hrW({ uid: 'hro-hc', email: 'hro-hc@mig.com.vn' }, [{ id: 'hro-rev-hc', data: { ...selfGraded, status: 'S', dept: 'PHONG_KINH_DOANH', up: '2026-12-02T00:00:00.000Z', body: { ...selfGraded.body, s: [{ id: 'a', score: 70 }], m: [], g: '' } }, merge: false }]));
+  await expectDeny('HC-NS không đổi người xem phiếu của mình', hrW({ uid: 'hro-hc', email: 'hro-hc@mig.com.vn' }, [{ id: 'hro-rev-hc', data: { ...selfGraded, status: 'S', viewers: ['hro-kdh'], up: '2026-12-02T00:00:00.000Z', body: { ...selfGraded.body, s: [{ id: 'a', score: 70 }], m: [], g: '' } }, merge: false }]));
   const adminRev = {
     id: 'hro-rev-admin', kind: 'REV', entity: 'MIG', status: 'S', dept: 'BAN_TONG_GIAM_DOC', owner: 'boss-1', viewers: [],
     body: { title: 'Quản trị', note: '', s: [], m: [], g: '', hn: '' },
@@ -4875,7 +4877,18 @@ async function main() {
   };
   await expectAllow('quản trị mở phiếu tự đánh giá', hrW({ uid: 'boss-1', email: 'owner@mig.com.vn', admin: true }, [{ id: 'hro-rev-admin', data: adminRev, merge: false }]));
   await expectAllow('quản trị lưu điểm tự đánh giá', hrW({ uid: 'boss-1', email: 'owner@mig.com.vn', admin: true }, [{ id: 'hro-rev-admin', data: { ...adminRev, up: '2026-12-02T00:00:00.000Z', body: { ...adminRev.body, s: [{ id: 'a', score: 80 }] } }, merge: false }]));
+  await expectDeny('quản trị không đổi phòng phiếu của mình', hrW({ uid: 'boss-1', email: 'owner@mig.com.vn', admin: true }, [{ id: 'hro-rev-admin', data: { ...adminRev, dept: 'PHONG_KINH_DOANH', up: '2026-12-02T00:00:00.000Z', body: { ...adminRev.body, s: [{ id: 'a', score: 80 }] } }, merge: false }]));
+  await expectDeny('quản trị không đổi người xem phiếu của mình', hrW({ uid: 'boss-1', email: 'owner@mig.com.vn', admin: true }, [{ id: 'hro-rev-admin', data: { ...adminRev, viewers: ['hro-kdh'], up: '2026-12-02T00:00:00.000Z', body: { ...adminRev.body, s: [{ id: 'a', score: 80 }] } }, merge: false }]));
   await expectDeny('quản trị không tự xếp loại', hrW({ uid: 'boss-1', email: 'owner@mig.com.vn', admin: true }, [{ id: 'hro-rev-admin', data: { ...adminRev, status: 'H', up: '2026-12-03T00:00:00.000Z', body: { ...adminRev.body, g: 'Tốt' } }, merge: false }]));
+  const bgdRev = {
+    id: 'hro-rev-bgd', kind: 'REV', entity: 'MIG', status: 'S', dept: 'BAN_TONG_GIAM_DOC', owner: 'hro-bgm', viewers: [],
+    body: { title: 'Ban TGĐ', note: '', s: [], m: [], g: '', hn: '' },
+    by: 'hro-bgm', at: stamp, up: stamp
+  };
+  await expectAllow('Ban TGĐ mở phiếu tự đánh giá', hrW({ uid: 'hro-bgm', email: 'hro-bgm@mig.com.vn' }, [{ id: 'hro-rev-bgd', data: bgdRev, merge: false }]));
+  await expectAllow('Ban TGĐ lưu điểm tự đánh giá', hrW({ uid: 'hro-bgm', email: 'hro-bgm@mig.com.vn' }, [{ id: 'hro-rev-bgd', data: { ...bgdRev, up: '2026-12-02T00:00:00.000Z', body: { ...bgdRev.body, s: [{ id: 'a', score: 75 }] } }, merge: false }]));
+  await expectDeny('Ban TGĐ không đổi phòng phiếu của mình', hrW({ uid: 'hro-bgm', email: 'hro-bgm@mig.com.vn' }, [{ id: 'hro-rev-bgd', data: { ...bgdRev, dept: 'PHONG_KINH_DOANH', up: '2026-12-02T00:00:00.000Z', body: { ...bgdRev.body, s: [{ id: 'a', score: 75 }] } }, merge: false }]));
+  await expectDeny('Ban TGĐ không đổi người xem phiếu của mình', hrW({ uid: 'hro-bgm', email: 'hro-bgm@mig.com.vn' }, [{ id: 'hro-rev-bgd', data: { ...bgdRev, viewers: ['hro-kdh'], up: '2026-12-02T00:00:00.000Z', body: { ...bgdRev.body, s: [{ id: 'a', score: 75 }] } }, merge: false }]));
   await expectAllow('HC-NS xếp loại phiếu người khác', hrW({ uid: 'hro-hc', email: 'hro-hc@mig.com.vn' }, [{ id: 'hro-rev-1', data: { ...review, status: 'H', up: '2026-12-04T00:00:00.000Z', body: { ...review.body, m: [{ id: 'a', score: 80 }], g: 'Tốt' } }, merge: false }]));
 
   const kpiSet = {
