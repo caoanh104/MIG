@@ -56,7 +56,9 @@ export function subscribeOffice(
   const cursors = plans.map(() => null as QueryDocumentSnapshot | null);
   const more = plans.map(() => false);
   const older = plans.map(() => [] as OfficeDoc[]);
+  // Trang đầu và trang cũ hơn hỏng riêng nhau: tải lại được phần nào thì chỉ xóa lỗi phần đó.
   const failed = plans.map(() => false);
+  const olderFailed = plans.map(() => false);
   const loaded = plans.map(() => false);
   let stopped = false;
   const emit = () => {
@@ -67,15 +69,23 @@ export function subscribeOffice(
     });
     onData(Array.from(merged.values()));
   };
+  const publish = () => {
+    onState({
+      issues: plans.filter((_, i) => failed[i] || olderFailed[i]).map(({ key, label }) => ({ key, label })),
+      requested,
+      loaded: plans.filter((_, i) => loaded[i]).map(({ key }) => key),
+    });
+  };
   const mark = (index: number, isFailed: boolean, isLoaded: boolean) => {
     if (failed[index] === isFailed && loaded[index] === isLoaded) return;
     failed[index] = isFailed;
     loaded[index] = isLoaded;
-    onState({
-      issues: plans.filter((_, i) => failed[i]).map(({ key, label }) => ({ key, label })),
-      requested,
-      loaded: plans.filter((_, i) => loaded[i]).map(({ key }) => key),
-    });
+    publish();
+  };
+  const markOlder = (index: number, isFailed: boolean) => {
+    if (stopped || olderFailed[index] === isFailed) return;
+    olderFailed[index] = isFailed;
+    publish();
   };
   const listen = (index: number, canFallBack: boolean): Unsub => onSnapshot(
     pageQuery(active[index]),
@@ -117,9 +127,10 @@ export function subscribeOffice(
           cursors[i] = snap.docs[snap.docs.length - 1] ?? cursors[i];
           more[i] = snap.size === PAGE;
           any = true;
+          markOlder(i, false);
         } catch (error) {
           console.warn(`Hành chính: không tải thêm được phần "${plans[i].key}"`, error);
-          mark(i, true, loaded[i]);
+          markOlder(i, true);
         }
       }
       if (any) emit();
