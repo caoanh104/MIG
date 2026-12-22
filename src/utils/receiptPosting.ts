@@ -1,5 +1,6 @@
 import { callableErrorMessage } from '../chat/callableError';
 import { isExecutiveUser } from './dutyRoles';
+import { sameCodeContracts } from '../../functions/src/receiptPosting';
 
 /**
  * Kế toán có hồ sơ "Mọi công ty" xác nhận tiền qua máy chủ. Người có pháp nhân cụ thể, Ban TGĐ và quản trị
@@ -54,7 +55,6 @@ export function contractOfReceipt<T extends { id: string; code: string; entity?:
   payment: { contractId?: string; contractCode?: string; entity?: string }
 ): T | undefined {
   if (payment.contractId) return contracts.find((item) => item.id === payment.contractId);
-  if (!payment.contractCode) return undefined;
-  const own = contracts.filter((item) => item.code === payment.contractCode && (item.entity || 'MIG') === (payment.entity || 'MIG'));
+  const own = sameCodeContracts(contracts, payment);
   return own.length === 1 ? own[0] : undefined;
 }

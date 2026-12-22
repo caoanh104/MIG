@@ -31,6 +31,8 @@ export type ReceiptPlan =
       payment: Doc | null;
       contract: Doc | null;
       posting: Doc | null;
+      /** Việc phụ chưa làm được (số hóa đơn chưa chép sang hợp đồng); tiền không bị ảnh hưởng. */
+      warning?: string;
     }
   | { ok: false; code: ErrorCode; message: string };
 
@@ -112,6 +114,16 @@ export function receiptView(doc: Doc | null, patch: Doc | null, kind: 'payment' 
   return Object.fromEntries((kind === 'payment' ? PAYMENT_VIEW : CONTRACT_VIEW).filter((key) => now[key] !== undefined).map((key) => [key, now[key]]));
 }
 
+/** Hợp đồng cùng số, cùng pháp nhân với phiếu: bỏ khoảng trắng thừa, thiếu pháp nhân là MIG. Giao diện dùng chung hàm này. */
+export function sameCodeContracts<T extends { code?: unknown; entity?: unknown }>(
+  contracts: readonly T[],
+  payment: { contractCode?: unknown; entity?: unknown }
+): T[] {
+  const code = str(payment.contractCode);
+  const entity = str(payment.entity) || 'MIG';
+  return code ? contracts.filter((item) => str(item.code) === code && (str(item.entity) || 'MIG') === entity) : [];
+}
+
 /**
  * Phiếu cũ không có contractId, chỉ ghi số hợp đồng. `sameCode` là mọi hợp đồng cùng số máy chủ tra được.
  * Chỉ nhận khi trong pháp nhân của phiếu có đúng một hợp đồng mang số đó, và đó là hợp đồng người xác nhận đang xem.
@@ -119,7 +131,7 @@ export function receiptView(doc: Doc | null, patch: Doc | null, kind: 'payment' 
 export function legacyContract(payment: Doc, sameCode: readonly Doc[], shownId: unknown): { contract: Doc | null; issue: string } {
   const code = str(payment.contractCode);
   if (str(payment.contractId) || !code) return { contract: null, issue: '' };
-  const own = sameCode.filter((item) => str(item.code) === code && entityOf(item) === entityOf(payment));
+  const own = sameCodeContracts(sameCode, payment);
   if (own.length > 1) {
     return { contract: null, issue: `${entityOf(payment)} có ${own.length} hợp đồng cùng số ${code}. Gắn phiếu vào đúng hợp đồng trước rồi xác nhận.` };
   }
@@ -160,7 +172,8 @@ export function planReceipt(
   if (!ENTITIES.includes(entity)) return fail('failed-precondition', 'Phiếu thu chưa ghi đúng pháp nhân.');
   if (!entityOk(w, entity)) return fail('permission-denied', `Bạn không phụ trách phiếu thu của ${entity}.`);
   const linked = str(payment.contractId) || str(payment.contractCode);
-  if (contract && entityOf(contract) !== entity) {
+  // Phiếu đã cộng thì hợp đồng lấy theo dấu, không xét lại các trường có thể đã đổi trên phiếu.
+  if (!mark && contract && entityOf(contract) !== entity) {
     return fail('failed-precondition', `Phiếu thu của ${entity} nhưng hợp đồng của ${entityOf(contract)}. Kiểm tra lại hợp đồng trên phiếu.`);
   }
   const requestId = str(payment.paymentRequestId);
@@ -173,7 +186,10 @@ export function planReceipt(
       already: false,
       payment: null,
       contract: paymentRequests ? { paymentRequests, updatedAt: now } : null,
-      posting: null
+      posting: null,
+      ...(requestId && !paymentRequests
+        ? { warning: `Số hóa đơn đã lưu trên phiếu nhưng chưa chép sang đợt thanh toán của hợp đồng. ${input.contractIssue || 'Không thấy đợt thanh toán này trên hợp đồng.'}` }
+        : {})
     };
   }
 
@@ -201,9 +217,10 @@ export function planReceipt(
     // Tiền đã cộng mà phiếu bị ghi lại thành chờ: trả phiếu về đã xác nhận, giữ người và giờ của lần cộng.
     const at = str(mark.at) || now;
     // Đợt thanh toán đang trống số hóa đơn thì chép sang; không đụng số tiền đã cộng.
-    const sameContract = contract && str(mark.contractId) === str(contract.id) && payment.paymentType !== 'REFUND';
-    const target = sameContract ? requestOf(contract, requestId) : null;
-    const paymentRequests = contract && target && invoiceNumber && !str(target.invoiceNumber) ? withInvoice(contract, requestId, { invoiceNumber }) : null;
+    // Chỉ theo hợp đồng và đợt ghi trong dấu lúc cộng tiền: các trường này trên phiếu chờ có thể đã bị đổi.
+    const paidRequest = str(mark.paymentRequestId);
+    const target = contract && str(mark.contractId) === str(contract.id) ? requestOf(contract, paidRequest) : null;
+    const paymentRequests = contract && target && invoiceNumber && !str(target.invoiceNumber) ? withInvoice(contract, paidRequest, { invoiceNumber }) : null;
     return {
       ok: true,
       already: true,
@@ -266,6 +283,8 @@ export function planReceipt(
     posting: {
       paymentId: str(payment.id),
       contractId: contract ? str(contract.id) : '',
+      // Đợt đã đánh dấu thu; phiếu hoàn không đánh dấu đợt nào.
+      paymentRequestId: refund ? '' : requestId,
       entity,
       amount: delta,
       paidAmount: contractFields ? contractFields.paidAmount : null,

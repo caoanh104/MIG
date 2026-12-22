@@ -47,11 +47,14 @@ export const postContractReceipt = onCall({ region: 'asia-southeast1', serviceAc
 
     let contract: Doc | null = null;
     let contractIssue = '';
-    if (payment && idOk(payment.contractId)) {
-      const snap = await tx.get(store.collection(CONTRACT_COLLECTION).doc(payment.contractId));
+    // Đã cộng tiền thì xem đúng hợp đồng đã cộng; phiếu chờ có thể đã bị đổi số hợp đồng.
+    const markedId = mark.exists ? mark.get('contractId') : '';
+    const linkedId = idOk(markedId) ? markedId : payment?.contractId;
+    if (payment && idOk(linkedId)) {
+      const snap = await tx.get(store.collection(CONTRACT_COLLECTION).doc(linkedId));
       if (snap.exists) contract = { ...(snap.data() as Doc), id: snap.id };
     } else if (payment && !payment.contractId && typeof payment.contractCode === 'string' && payment.contractCode) {
-      const found = await tx.get(store.collection(CONTRACT_COLLECTION).where('code', '==', payment.contractCode));
+      const found = await tx.get(store.collection(CONTRACT_COLLECTION).where('code', 'in', [...new Set([payment.contractCode, payment.contractCode.trim()])]));
       const legacy = legacyContract(payment, found.docs.map((d) => ({ ...(d.data() as Doc), id: d.id })), input.contractId);
       contract = legacy.contract;
       contractIssue = legacy.issue;
@@ -74,6 +77,7 @@ export const postContractReceipt = onCall({ region: 'asia-southeast1', serviceAc
     return {
       ok: true as const,
       already: plan.already,
+      warning: plan.warning || '',
       contractId: contract ? String(contract.id) : '',
       payment: receiptView(payment, plan.payment, 'payment'),
       contract: receiptView(contract, plan.contract, 'contract')

@@ -2130,7 +2130,8 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!updatedPayment.paymentRequestId) return;
     if (postsReceiptOnServer(currentUser)) {
       const shown = contractOfReceipt(contracts, updatedPayment);
-      await postReceiptOnServer({ action: 'INVOICE', paymentId: payDocId, contractId: shown?.id });
+      const synced = await postReceiptOnServer({ action: 'INVOICE', paymentId: payDocId, contractId: shown?.id });
+      if (synced.warning) throw new Error(synced.warning);
       return;
     }
     const targetContract = contracts.find(

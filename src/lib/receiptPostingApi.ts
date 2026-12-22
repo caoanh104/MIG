@@ -20,6 +20,8 @@ export interface ReceiptPostingResult {
   /** Phiếu đã được cộng từ trước, lần này không cộng thêm. payment, contract vẫn là trạng thái thật hiện có. */
   already: boolean;
   contractId: string;
+  /** Việc phụ chưa làm được, ví dụ số hóa đơn chưa chép sang đợt thanh toán. */
+  warning?: string;
   payment: Record<string, unknown> | null;
   contract: Record<string, unknown> | null;
 }

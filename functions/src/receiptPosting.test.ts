@@ -49,6 +49,7 @@ assert.equal(done.payment?.confirmedByUid, 'u1');
 assert.equal(done.payment?.invoiceNumber, 'HD1');
 assert.equal('amount' in (done.payment || {}), false);
 assert.equal(done.posting?.amount, 400);
+assert.equal(done.posting?.contractId, 'c1');
 
 const full = confirm(who(), payment({ amount: 900 }), contract());
 assert.equal(full.ok && full.contract?.status, 'completed');
@@ -78,10 +79,14 @@ assert.deepEqual(old.contract, { paidAmount: 400, remainingAmount: 600, updatedA
 // Đợt thanh toán
 const requests = [{ id: 'r1', status: 'APPROVED' }, { id: 'r2', status: 'PENDING' }];
 const pr = confirm(who(), payment({ paymentRequestId: 'r1' }), contract({ paymentRequests: requests }), false, { invoiceNumber: 'HD2' });
+assert.equal(pr.ok && pr.posting?.paymentRequestId, 'r1', 'dấu lưu đợt đã thu');
 assert.deepEqual(pr.ok && pr.contract?.paymentRequests, [{ id: 'r1', status: 'PAID', invoiceNumber: 'HD2' }, { id: 'r2', status: 'PENDING' }]);
 const invoice = planReceipt(who(), { action: 'INVOICE', invoiceNumber: 'GIA' }, payment({ paymentRequestId: 'r1', invoiceNumber: 'HD3' }), contract({ paymentRequests: requests }), MARK, NOW);
 assert.deepEqual(invoice.ok && invoice.contract, { paymentRequests: [{ id: 'r1', status: 'APPROVED', invoiceNumber: 'HD3' }, requests[1]], updatedAt: NOW }, 'lấy số hóa đơn trên phiếu, không đụng số đã thu');
 assert.equal(invoice.ok && invoice.payment, null);
+assert.equal(invoice.ok && invoice.warning, undefined);
+const unsynced = planReceipt(who(), { action: 'INVOICE', contractIssue: 'MVN có 2 hợp đồng cùng số HD-A.' }, payment({ contractId: '', contractCode: 'HD-A', paymentRequestId: 'r1', invoiceNumber: 'HD3' }), null, null, NOW);
+assert.match((unsynced.ok && unsynced.warning) || '', /chưa chép sang đợt thanh toán.*2 hợp đồng cùng số/);
 assert.equal(code(planReceipt(who({ role: 'STAFF', financeDuty: 'KE_TOAN_VIEN' }), { action: 'INVOICE' }, payment(), contract(), null, NOW)), 'permission-denied');
 
 // Một phiếu chỉ cộng một lần
@@ -117,13 +122,16 @@ assert.equal(code(confirm(who(), payment({ contractCode: 'HD-A' }), contract({ c
 // Khôi phục: chép số hóa đơn sang đợt đang trống của đúng hợp đồng; số cũ quá dài không chặn
 const long = 'x'.repeat(70);
 const requestsOf = (invoiceNumber?: string) => contract({ paymentRequests: [{ id: 'r1', status: 'PAID', ...(invoiceNumber ? { invoiceNumber } : {}) }] });
-const heal = (p: Doc, c: Doc, mark: Doc, input: Doc = {}) => planReceipt(who(), { action: 'CONFIRM', ...input }, payment({ paymentRequestId: 'r1', ...p }), c, { ...MARK, contractId: 'c1', ...mark }, NOW);
+const heal = (p: Doc, c: Doc, mark: Doc, input: Doc = {}) => planReceipt(who(), { action: 'CONFIRM', ...input }, payment({ paymentRequestId: 'r1', ...p }), c, { ...MARK, contractId: 'c1', paymentRequestId: 'r1', ...mark }, NOW);
 const copied = heal({}, requestsOf(), {}, { invoiceNumber: 'HD9' });
 assert.deepEqual(copied.ok && copied.contract, { paymentRequests: [{ id: 'r1', status: 'PAID', invoiceNumber: 'HD9' }], updatedAt: NOW });
-for (const none of [heal({}, requestsOf('HD-CU'), {}, { invoiceNumber: 'HD9' }), heal({}, requestsOf(), { contractId: 'khac' }, { invoiceNumber: 'HD9' }), heal({ paymentType: 'REFUND' }, requestsOf(), {}, { invoiceNumber: 'HD9' }), heal({}, requestsOf(), {})]) {
+for (const none of [heal({}, requestsOf('HD-CU'), {}, { invoiceNumber: 'HD9' }), heal({}, requestsOf(), { contractId: 'khac' }, { invoiceNumber: 'HD9' }), heal({}, requestsOf(), { paymentRequestId: '' }, { invoiceNumber: 'HD9' }), heal({}, requestsOf(), { paymentRequestId: undefined }, { invoiceNumber: 'HD9' }), heal({}, requestsOf(), {})]) {
   assert.equal(none.ok, true);
   assert.equal(none.ok && none.contract, null);
 }
+const two = contract({ paymentRequests: [{ id: 'r1', status: 'PAID' }, { id: 'r2' }] });
+const moved = heal({ paymentRequestId: 'r2' }, two, {}, { invoiceNumber: 'HD9' });
+assert.deepEqual(moved.ok && moved.contract?.paymentRequests, [{ id: 'r1', status: 'PAID', invoiceNumber: 'HD9' }, { id: 'r2' }], 'theo đợt trong dấu, không theo đợt vừa đổi trên phiếu');
 const longKept = heal({ invoiceNumber: long, invoiceDate: long }, requestsOf('có rồi'), {}, { invoiceNumber: long, invoiceDate: long });
 assert.equal(longKept.ok && longKept.payment?.invoiceNumber, long);
 assert.equal(code(confirm(who(), payment({ invoiceNumber: long }), contract(), false, { invoiceNumber: long })), 'ok');

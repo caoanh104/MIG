@@ -22,4 +22,5 @@ assert.equal(contractOfReceipt(list, { contractCode: 'HD', entity: 'MVN' })?.id,
 assert.equal(contractOfReceipt(list, { contractCode: 'HD' })?.id, 'b', 'thiếu pháp nhân là MIG');
 assert.equal(contractOfReceipt(list, { contractCode: 'HD2', entity: 'MIG' }), undefined, 'trùng số thì không đoán');
 assert.equal(contractOfReceipt(list, { contractId: 'mat', contractCode: 'HD' }), undefined);
+assert.equal(contractOfReceipt([{ id: 'x', code: ' HD ', entity: ' ' }], { contractCode: 'HD ', entity: 'MIG' })?.id, 'x', 'khoảng trắng thừa, như máy chủ');
 console.log('receiptPosting.test.ts (web) ok');

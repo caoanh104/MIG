@@ -127,13 +127,15 @@ async function main() {
   assert.equal((await db.collection('erp_receipt_postings').doc('RP-1').get()).get('amount'), 100);
 
   // Phiếu bị đưa về chờ rồi xác nhận lại: dấu ghi trên máy chủ vẫn chặn
-  await paymentDoc('RP-1').update({ accountingStatus: 'PENDING_ACCOUNTING', status: 'REQUESTED' });
+  await paymentDoc('RP-1').update({ accountingStatus: 'PENDING_ACCOUNTING', status: 'REQUESTED', contractCode: 'HD-RP-CU', paymentRequestId: 'r2' });
   const healed = await call('postContractReceipt', ktt, body);
   assert.equal(healed.result?.already, true);
   assert.equal((healed.result?.payment as Record<string, unknown>).accountingStatus, 'CONFIRMED_BY_ACCOUNTING', 'trả về trạng thái thật');
   assert.equal((healed.result?.contract as Record<string, unknown>).paidAmount, 100);
   assert.equal('notes' in (healed.result?.contract as Record<string, unknown>), false, 'chỉ trả trường thu tiền');
   assert.equal((await paymentDoc('RP-1').get()).get('status'), 'CONFIRMED');
+  assert.equal((await db.collection('erp_receipt_postings').doc('RP-1').get()).get('paymentRequestId'), 'r1');
+  await paymentDoc('RP-1').update({ contractCode: 'HD-RP-MVN', paymentRequestId: 'r1' });
   assert.equal((await contractDoc('rp-mvn').get()).get('paidAmount'), 100);
 
   // Nhiều phiếu cùng lúc trên một hợp đồng: không mất khoản nào
