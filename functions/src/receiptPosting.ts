@@ -159,10 +159,15 @@ export function planReceipt(
   if (payment.accountingStatus === 'CONFIRMED_BY_ACCOUNTING' || (!mark && isPosted(payment))) {
     return { ok: true, already: true, payment: null, contract: null, posting: null };
   }
+  const invoiceNumber = input.invoiceNumber === undefined ? str(payment.invoiceNumber) : str(input.invoiceNumber);
+  const invoiceDate = input.invoiceDate === undefined ? str(payment.invoiceDate) : str(input.invoiceDate);
+  if (invoiceNumber.length > INVOICE_NUMBER_MAX || invoiceDate.length > INVOICE_DATE_MAX) {
+    return fail('invalid-argument', 'Số hoặc ngày hóa đơn quá dài.');
+  }
   if (mark) {
     // Tiền đã cộng mà phiếu bị ghi lại thành chờ: trả phiếu về đã xác nhận, giữ người và giờ của lần cộng.
     const at = str(mark.at) || now;
-    return { ok: true, already: true, payment: confirmedFields(str(mark.by), str(mark.byUid), at, now), contract: null, posting: null };
+    return { ok: true, already: true, payment: { ...confirmedFields(str(mark.by), str(mark.byUid), at, now), invoiceNumber, invoiceDate }, contract: null, posting: null };
   }
   const issue = seenIssue(input.seen, payment);
   if (issue) return issue;
@@ -173,11 +178,6 @@ export function planReceipt(
   }
   const amount = num(payment.amount);
   if (!(amount > 0)) return fail('failed-precondition', 'Số tiền trên phiếu thu phải lớn hơn 0.');
-  const invoiceNumber = input.invoiceNumber === undefined ? str(payment.invoiceNumber) : str(input.invoiceNumber);
-  const invoiceDate = input.invoiceDate === undefined ? str(payment.invoiceDate) : str(input.invoiceDate);
-  if (invoiceNumber.length > INVOICE_NUMBER_MAX || invoiceDate.length > INVOICE_DATE_MAX) {
-    return fail('invalid-argument', 'Số hoặc ngày hóa đơn quá dài.');
-  }
 
   const by = whoName(w);
   const delta = payment.paymentType === 'REFUND' ? -amount : amount;
