@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import type { ERPTask, ERPUserAccount } from '../types/erp';
 import {
-  assignQueries, candidates, countTasks, daysLate, dueState, inScope, isoOf, matchesFilter, mayAssign, meetingTasks, normalizeTask, scopesFor, searchTask, sortTasks, statusText, viewerActor,
+  assignQueries, candidates, canFormalize, countTasks, daysLate, dueState, inScope, isoOf, matchesFilter, mayAssign, meetingTasks, normalizeTask, scopesFor, searchTask, sortTasks, statusText, viewerActor,
 } from './workAssign';
 import { isAssigned, projectTasks } from './assignedTask';
 
@@ -68,6 +68,13 @@ assert.deepEqual(countTasks(by('troly'), [dept, t({ id: 'b', giverUid: 'troly', 
 const old = (id: string, assignee: string) => ({ id, title: 'Kết luận', assignee, projectName: 'Họp: A', status: 'TODO', progress: 0, dueDate: '1/12/2026', department: 'KD', priority: 'MEDIUM', code: '', projectCode: 'm', updatedAt: '' } as ERPTask);
 const olds = [old('tsk-oa-m-1', 'Người nv1'), old('tsk-oa-m-2', 'Người kt'), old('tsk-01', 'Người nv1'), { ...old('tsk-oa-m-3', 'Người nv1'), assigned: true } as ERPTask];
 assert.deepEqual(meetingTasks(olds, accounts, by('nv1')).map((x) => x.id), ['tsk-oa-m-1']);
+// Việc họp do trình duyệt ghi không bao giờ hiện như đã xác nhận.
+const done = meetingTasks([{ ...olds[0], status: 'DONE', progress: 100 } as ERPTask], accounts, by('troly'))[0];
+assert.equal(statusText(done), 'Chưa giao chính thức, có ghi đã làm xong');
+assert.equal(statusText(meetingTasks(olds, accounts, by('nv1'))[0]), 'Chưa giao chính thức');
+assert.equal(statusText(meetingTasks([{ ...olds[0], status: 'REVIEW' } as ERPTask], accounts, by('nv1'))[0]), 'Chưa giao chính thức');
+assert.deepEqual(['troly', 'tp', 'nv1'].map((id) => canFormalize(by(id), done, accounts)), [true, true, false]);
+assert.equal(canFormalize(by('troly'), dept, accounts), false, 'việc đã giao chính thức thì không giao lại');
 assert.deepEqual(meetingTasks(olds, accounts, by('tp')).map((x) => x.id), ['tsk-oa-m-1']);
 assert.deepEqual(meetingTasks(olds, accounts, by('troly')).map((x) => x.id), ['tsk-oa-m-1', 'tsk-oa-m-2']);
 

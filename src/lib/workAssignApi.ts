@@ -53,7 +53,7 @@ export async function recentMeetingNames(uid: string): Promise<string[]> {
 
 interface ServerNotice { uids: string[]; title: string; text: string }
 
-async function call(payload: Record<string, unknown>): Promise<ServerNotice[]> {
+async function call(payload: Record<string, unknown>): Promise<{ notices: ServerNotice[]; skipped: string[] }> {
   const { getFunctions, httpsCallable, connectFunctionsEmulator } = await import('firebase/functions');
   const functions = getFunctions(firebaseApp, 'asia-southeast1');
   if (import.meta.env.VITE_USE_FIREBASE_EMULATOR === 'true' && !emulatorConnected) {
@@ -65,8 +65,8 @@ async function call(payload: Record<string, unknown>): Promise<ServerNotice[]> {
     emulatorConnected = true;
   }
   try {
-    const result = await httpsCallable<Record<string, unknown>, { saved: number; notices: ServerNotice[] }>(functions, 'writeWorkAssign')(payload);
-    return result.data.notices || [];
+    const result = await httpsCallable<Record<string, unknown>, { saved: number; notices: ServerNotice[]; skipped?: string[] }>(functions, 'writeWorkAssign')(payload);
+    return { notices: result.data.notices || [], skipped: result.data.skipped || [] };
   } catch (error) {
     const code = String((error as { code?: string }).code || '');
     const known = ['permission-denied', 'invalid-argument', 'failed-precondition'].some((c) => code.endsWith(c));
@@ -78,22 +78,28 @@ async function call(payload: Record<string, unknown>): Promise<ServerNotice[]> {
 }
 
 /** Gửi thao tác lên máy chủ, xong thì báo cho người liên quan. Lỗi gửi tin không làm hỏng việc đã lưu. */
-export async function writeAssign(actor: OfficeActor, payload: Record<string, unknown>): Promise<void> {
-  const notices = await call(payload);
-  if (!notices.length) return;
+export async function writeAssign(actor: OfficeActor, payload: Record<string, unknown>): Promise<string[]> {
+  const { notices, skipped } = await call(payload);
+  if (!notices.length) return skipped;
   const entity = actor.entity === 'MVN' || actor.entity === 'MSG' ? actor.entity : 'MIG';
   void sendMeetingNotices(actor, { id: String(payload.id || payload.meetingId || payload.batchId || 'giao-viec'), entity, startsAt: '', endsAt: '' },
     // confidential: chỉ người nhận, người gửi và Ban TGĐ đọc được bản ghi thông báo.
     notices.map((n) => ({ kind: 'INVITE' as const, uids: n.uids, title: n.title, body: n.text, chat: n.text, confidential: true })),
   ).catch((error) => console.warn('Không gửi được thông báo giao việc', error));
+  return skipped;
 }
 
-/** Sau khi lưu biên bản: đưa các kết luận vào danh sách Giao việc và báo người nhận. Biên bản đã lưu nên lỗi chỉ ghi cảnh báo. */
-export async function adoptMeetingTasks(actor: OfficeActor, meetingId: string, newTaskIds: string[]): Promise<void> {
+/**
+ * Sau khi lưu biên bản: đưa các kết luận vào danh sách Giao việc và báo người nhận. Biên bản đã lưu nên lỗi chỉ ghi cảnh báo.
+ * Trả về câu nhắc khi có người chưa giao chính thức được, '' nếu mọi việc đã giao.
+ */
+export async function adoptMeetingTasks(actor: OfficeActor, meetingId: string, newTaskIds: string[]): Promise<string> {
   try {
-    await writeAssign(actor, { action: 'adoptMeeting', meetingId, newTaskIds });
+    const skipped = await writeAssign(actor, { action: 'adoptMeeting', meetingId, newTaskIds });
+    return skipped.length ? `Đã lưu biên bản. Chưa giao chính thức được cho: ${skipped.join(', ')}. Mời người này vào cuộc họp rồi lưu lại biên bản, hoặc nhờ trưởng phòng giao.` : '';
   } catch (error) {
     console.warn('Chưa đưa được việc từ biên bản vào danh sách Giao việc', error);
+    return '';
   }
 }
 

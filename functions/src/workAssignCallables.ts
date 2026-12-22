@@ -75,5 +75,5 @@ export const writeWorkAssign = onCall({ region: 'asia-southeast1', serviceAccoun
     return planned;
   });
   if (!result.ok) throw new HttpsError(result.code, result.message);
-  return { saved: result.writes.length, notices: await withAuthUids(store, result.notices) };
+  return { saved: result.writes.length, skipped: result.skipped || [], notices: await withAuthUids(store, result.notices) };
 });

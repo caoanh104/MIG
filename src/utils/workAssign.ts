@@ -174,7 +174,13 @@ export function matchesFilter(t: AssignedTask, filter: StatusFilter, today: stri
   return true;
 }
 
-export function statusText(t: Pick<AssignedTask, 'status' | 'cancelledAt' | 'returnReason'>): string {
+/** Việc từ biên bản họp chưa qua máy chủ: trạng thái do trình duyệt ghi, chưa ai có quyền xác nhận. */
+export function isInformal(t: Pick<AssignedTask, 'assigned'>): boolean {
+  return t.assigned !== true;
+}
+
+export function statusText(t: Pick<AssignedTask, 'status' | 'cancelledAt' | 'returnReason' | 'assigned'>): string {
+  if (isInformal(t)) return t.status === 'DONE' ? 'Chưa giao chính thức, có ghi đã làm xong' : 'Chưa giao chính thức';
   if (t.cancelledAt) return 'Đã hủy';
   if (t.status === 'DONE') return 'Hoàn thành';
   if (t.status === 'REVIEW') return 'Chờ xác nhận';
@@ -221,6 +227,13 @@ export function candidates(me: Actor, accounts: readonly ERPUserAccount[], nowMs
       headDepts,
     }))
     .sort((x, y) => x.departmentName.localeCompare(y.departmentName, 'vi') || Number(y.head) - Number(x.head) || x.name.localeCompare(y.name, 'vi'));
+}
+
+/** Hiện nút Giao chính thức: mình giao được cho người nhận (máy chủ xét lại). */
+export function canFormalize(me: Actor, t: AssignedTask, accounts: readonly ERPUserAccount[], nowMs = Date.now()): boolean {
+  if (!isInformal(t)) return false;
+  const who = accounts.find((a) => a.id === t.assigneeUid);
+  return me.board || (!!who && canAssignTo(me, person(who.id, who as unknown as Rec), nowMs));
 }
 
 export function searchCandidate(c: Candidate, q: string): boolean {

@@ -164,7 +164,7 @@ async function main() {
   assert.equal(r.writes[0].data.assigneeUid, 'kiem', 'trưởng phòng kiêm nhiệm nhận việc của phòng');
 
   // ---- Biên bản họp ----
-  const meeting = (extra: Doc = {}): Doc => ({ id: 'oa-m1', kind: 'MEETING', status: 'MINUTED', entity: 'MIG', title: 'Giao ban', ownerUid: 'tpkd', ownerName: 'Người tpkd', chairUid: 'tgd', chairName: 'TGĐ', departmentCode: 'PHONG_KINH_DOANH', confidential: false, conclusions: [
+  const meeting = (extra: Doc = {}): Doc => ({ id: 'oa-m1', kind: 'MEETING', status: 'MINUTED', entity: 'MIG', title: 'Giao ban', ownerUid: 'tpkd', ownerName: 'Người tpkd', chairUid: 'tgd', chairName: 'TGĐ', participantUids: ['nv1', 'nv2'], departmentCode: 'PHONG_KINH_DOANH', confidential: false, conclusions: [
     { id: 'c1', text: 'Chốt giá', assigneeUid: 'nv2', assigneeName: 'Người nv2', deadline: '2026-12-25', taskId: 'tsk-oa-oa-m1-1' },
     { id: 'c2', text: 'Việc chưa rõ người', assigneeUid: '', assigneeName: '', deadline: '', taskId: 'tsk-oa-oa-m1-2' },
     { id: 'c3', text: '', assigneeUid: '', assigneeName: '', deadline: '', taskId: '' },
@@ -175,7 +175,7 @@ async function main() {
   // Việc đã ghi xong từ trước, lưu lại biên bản: để nguyên, không mở lại, không khóa.
   const before = structuredClone(db);
   assert.deepEqual(ok(await run('tpkd', { action: 'adoptMeeting', meetingId: 'oa-m1' })).writes.map((w) => w.id), ['tsk-oa-oa-m1-2']);
-  no(await run('nv2', { action: 'note', id: 'tsk-oa-oa-m1-1', note: 'x' }), 'failed-precondition', 'việc cũ đã xong');
+  assert.equal(task('tsk-oa-oa-m1-1').status, 'DONE');
   db.clear();
   before.forEach((v, k) => db.set(k, v));
   // Kết luận mới: nội dung lấy từ biên bản, không tin bản ghi trình duyệt tạo sẵn.
@@ -197,18 +197,37 @@ async function main() {
   ok(await run('nv2', { action: 'progress', id: 'tsk-oa-oa-m2-1', progress: 20, lateReason: 'Bận' }));
   assert.equal(task('tsk-oa-oa-m2-1').assigned, true);
   assert.equal(task('tsk-oa-oa-m2-1').sourceText, 'Họp nội bộ', 'họp mật không lộ tên');
-  // Nhân viên tự lập họp không giao chính thức được cho người khác; việc vẫn chờ người nhận như trước.
-  db.set('erp_office_admin/oa-m4', meeting({ id: 'oa-m4', ownerUid: 'nv1', chairUid: 'nv1', conclusions: [
-    { id: 'c', text: 'Nhờ kế toán', assigneeUid: 'kt', deadline: '', taskId: 'tsk-oa-oa-m4-1' },
-    { id: 'd', text: 'Tự làm', assigneeUid: 'nv1', deadline: '', taskId: 'tsk-oa-oa-m4-2' },
+  // Nhân viên tự lập họp: chỉ giao chính thức cho người dự họp; tự ghi tên chủ trì là lãnh đạo cũng không giao ra ngoài được.
+  db.set('erp_office_admin/oa-m4', meeting({ id: 'oa-m4', ownerUid: 'nv1', chairUid: 'tgd', participantUids: ['nv1', 'nv2', 'mvn', 'khoa'], conclusions: [
+    { id: 'c', text: 'Nhờ kế toán', assigneeUid: 'kt', assigneeName: 'Người kt', deadline: '', taskId: 'tsk-oa-oa-m4-1' },
+    { id: 'd', text: 'Người dự họp', assigneeUid: 'nv2', assigneeName: 'Người nv2', deadline: '', taskId: 'tsk-oa-oa-m4-2' },
+    { id: 'e', text: 'Đã khóa', assigneeUid: 'khoa', assigneeName: 'Người khoa', deadline: '', taskId: 'tsk-oa-oa-m4-3' },
   ] }));
-  db.set('erp_projects/tsk-oa-oa-m4-1', { id: 'tsk-oa-oa-m4-1', title: 'Nhờ kế toán', projectCode: 'oa-m4', status: 'IN_PROGRESS', progress: 35, entity: 'MIG' });
-  r = ok(await run('nv1', { action: 'adoptMeeting', meetingId: 'oa-m4', newTaskIds: ['tsk-oa-oa-m4-1', 'tsk-oa-oa-m4-2'] }));
-  assert.deepEqual(r.writes.map((w) => w.id), ['tsk-oa-oa-m4-2'], 'chỉ việc tự nhận');
+  const legacy = (id: string, over: Doc) => db.set(`erp_projects/${id}`, { id, title: 'x', projectCode: 'oa-m4', status: 'TODO', progress: 0, entity: 'MIG', ...over });
+  legacy('tsk-oa-oa-m4-1', { status: 'IN_PROGRESS', progress: 35 });
+  r = ok(await run('nv1', { action: 'adoptMeeting', meetingId: 'oa-m4', newTaskIds: ['tsk-oa-oa-m4-1', 'tsk-oa-oa-m4-2'], participantUids: ['kt'] }));
+  assert.deepEqual(r.writes.map((w) => w.id), ['tsk-oa-oa-m4-2'], 'danh sách dự họp lấy từ máy chủ, không từ dữ liệu gửi lên');
+  assert.deepEqual(r.ok && r.skipped, ['Người kt', 'Người khoa'], 'báo tên người chưa giao được');
+  assert.equal(task('tsk-oa-oa-m4-1').assigned, undefined, 'giữ như cũ');
   no(await run('nv1', { action: 'note', id: 'tsk-oa-oa-m4-1', note: 'x' }), 'permission-denied', 'không lách qua trao đổi');
-  ok(await run('kt', { action: 'note', id: 'tsk-oa-oa-m4-1', note: 'Đã nhận' }));
-  assert.equal(task('tsk-oa-oa-m4-1').assigned, true);
-  assert.ok(JSON.stringify(task('tsk-oa-oa-m4-1').log).includes('Tiến độ ghi trước đó: 35%'), 'số cũ còn trong quá trình');
+  no(await run('nv1', { action: 'adopt', id: 'tsk-oa-oa-m4-1' }), 'permission-denied', 'không tự giao chính thức');
+  no(await run('kt', { action: 'progress', id: 'tsk-oa-oa-m4-1', progress: 40 }), 'permission-denied', 'chưa giao chính thức thì chưa cập nhật');
+  // Trình duyệt đã ghi DONE: vẫn giao được, về đang làm, giữ dấu vết, chưa ai xác nhận.
+  legacy('tsk-oa-oa-m4-1', { status: 'DONE', progress: 100 });
+  r = ok(await run('troly', { action: 'adopt', id: 'tsk-oa-oa-m4-1' }));
+  const f4 = task('tsk-oa-oa-m4-1');
+  assert.deepEqual([f4.assigned, f4.status, f4.progress, f4.open, f4.giverUid, f4.confirmedAt], [true, 'IN_PROGRESS', 99, true, 'troly', undefined]);
+  assert.ok(JSON.stringify(f4.log).includes('đã xong, 100%'), 'trạng thái cũ còn trong quá trình');
+  assert.ok(r.notices.some((x) => x.uids.includes('kt')));
+  no(await run('troly', { action: 'adopt', id: 'tsk-oa-oa-m4-1' }), 'failed-precondition', 'không giao hai lần');
+  no(await run('troly', { action: 'confirm', id: 'tsk-oa-oa-m4-1' }), 'failed-precondition', 'phải báo hoàn thành trước');
+  ok(await run('kt', { action: 'complete', id: 'tsk-oa-oa-m4-1' }));
+  ok(await run('troly', { action: 'confirm', id: 'tsk-oa-oa-m4-1' }));
+  // Người dự họp tự cập nhật được dù trình duyệt đã ghi DONE; tiến độ cũ giữ lại.
+  db.set('erp_office_admin/oa-m5', meeting({ id: 'oa-m5', ownerUid: 'nv1', chairUid: 'nv1', participantUids: ['kt'], conclusions: [{ id: 'c', text: 'Đang dở', assigneeUid: 'kt', deadline: '', taskId: 'tsk-oa-oa-m5-1' }] }));
+  legacy('tsk-oa-oa-m5-1', { projectCode: 'oa-m5', status: 'IN_PROGRESS', progress: 35 });
+  ok(await run('kt', { action: 'note', id: 'tsk-oa-oa-m5-1', note: 'Vẫn đang làm' }));
+  assert.deepEqual([task('tsk-oa-oa-m5-1').status, task('tsk-oa-oa-m5-1').progress], ['IN_PROGRESS', 35], 'không mất tiến độ thật');
   // Biên bản không chiếm được việc của cuộc họp khác.
   db.set('erp_office_admin/oa-m3', meeting({ id: 'oa-m3', ownerUid: 'kt', conclusions: [{ id: 'c', text: 'Chiếm', assigneeUid: 'kt', deadline: '', taskId: 'tsk-oa-oa-m9-1' }] }));
   db.set('erp_projects/tsk-oa-oa-m9-1', { id: 'tsk-oa-oa-m9-1', title: 'Của họp khác', projectCode: 'oa-m9', status: 'TODO', progress: 0 });

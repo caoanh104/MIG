@@ -3,10 +3,12 @@ import type { ERPUserAccount } from '../../../types/erp';
 import {
   candidates,
   canDelegate,
+  canFormalize,
   canManageTask,
   canWorkOn,
   daysLate,
   dueState,
+  isInformal,
   mayAssign,
   PRIORITY_TEXT,
   SOURCE_TEXT,
@@ -42,9 +44,11 @@ export const AssignDetail: React.FC<Props> = ({ me, task, accounts, today, busy,
   const t = task as unknown as Record<string, unknown>;
   const closed = task.status === 'DONE' || !!task.cancelledAt;
   const review = task.status === 'REVIEW';
-  const manage = canManageTask(me, t);
+  const informal = isInformal(task);
+  const formalize = canFormalize(me, task, accounts);
+  const manage = !informal && canManageTask(me, t);
   const work = canWorkOn(me, t);
-  const delegate = canDelegate(me, t);
+  const delegate = !informal && canDelegate(me, t);
   const overdue = dueState(task, today) === 'overdue';
   const needLate = overdue && !(task.lateReason && task.lateFor === task.dueIso);
   const people = useMemo(() => candidates(me, accounts).filter((p) => p.id !== task.assigneeUid), [me, accounts, task.assigneeUid]);
@@ -100,8 +104,14 @@ export const AssignDetail: React.FC<Props> = ({ me, task, accounts, today, busy,
       {task.doneNote && (review || task.status === 'DONE') && <p className="rounded-lg bg-emerald-50 px-3 py-2 text-emerald-900">Kết quả: {task.doneNote}</p>}
       {task.cancelReason && <p className="rounded-lg bg-slate-100 px-3 py-2 text-slate-700">Lý do hủy: {task.cancelReason}</p>}
 
+      {informal && (
+        <p className="rounded-lg bg-amber-50 px-3 py-2 text-amber-900">
+          Việc ghi trong biên bản họp, chưa giao chính thức. {formalize ? 'Bấm Giao chính thức để giao và theo dõi việc này.' : 'Người dự họp cập nhật được ngay; nếu không, nhờ trưởng phòng hoặc Ban Tổng Giám đốc giao chính thức.'}
+        </p>
+      )}
       {!mode && (
         <div className="flex flex-wrap gap-2">
+          {formalize && <button type="button" className={btnPrimary} disabled={busy} onClick={() => onAct({ action: 'adopt', id: task.id }, 'Đã giao chính thức.')}>Giao chính thức</button>}
           {!closed && review && manage && (
             <button type="button" className={btnPrimary} disabled={busy} onClick={() => onAct({ action: 'confirm', id: task.id }, 'Đã xác nhận hoàn thành.')}>Xác nhận hoàn thành</button>
           )}
@@ -117,7 +127,7 @@ export const AssignDetail: React.FC<Props> = ({ me, task, accounts, today, busy,
           {!closed && !review && (delegate || (manage && mayAssign(me))) && <button type="button" className={btnGhost} disabled={busy} onClick={() => open('reassign')}>{delegate ? 'Phân lại cho nhân viên' : 'Chuyển người khác'}</button>}
           {!closed && manage && <button type="button" className={btnGhost} disabled={busy} onClick={onEdit}>Sửa việc</button>}
           {!closed && manage && <button type="button" className={btnGhost} disabled={busy} onClick={() => open('cancel')}>Hủy việc</button>}
-          <button type="button" className={btnGhost} disabled={busy} onClick={() => open('note')}>Trao đổi</button>
+          {!informal && <button type="button" className={btnGhost} disabled={busy} onClick={() => open('note')}>Trao đổi</button>}
         </div>
       )}
       {mode && (
