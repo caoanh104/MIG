@@ -44,3 +44,17 @@ export function seenReceipt(payment: {
     paymentRequestId: payment.paymentRequestId || ''
   };
 }
+
+/**
+ * Hợp đồng của phiếu trên màn hình: theo contractId; phiếu cũ thì theo số hợp đồng trong đúng pháp nhân, và chỉ khi có một.
+ * Máy chủ tự tra lại và từ chối nếu khác.
+ */
+export function contractOfReceipt<T extends { id: string; code: string; entity?: string }>(
+  contracts: readonly T[],
+  payment: { contractId?: string; contractCode?: string; entity?: string }
+): T | undefined {
+  if (payment.contractId) return contracts.find((item) => item.id === payment.contractId);
+  if (!payment.contractCode) return undefined;
+  const own = contracts.filter((item) => item.code === payment.contractCode && (item.entity || 'MIG') === (payment.entity || 'MIG'));
+  return own.length === 1 ? own[0] : undefined;
+}

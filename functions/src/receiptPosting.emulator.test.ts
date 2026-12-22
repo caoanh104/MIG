@@ -143,7 +143,13 @@ async function main() {
 
   // Hợp đồng cũ thiếu trường, phiếu cũ chỉ ghi số hợp đồng
   const legacyInput = { action: 'CONFIRM', paymentId: 'RP-3', seen: { amount: 500, contractCode: 'HD-RP-CU' } };
-  assert.equal((await call('postContractReceipt', ktt, legacyInput)).error?.status, 'NOT_FOUND', 'không tự dò theo số hợp đồng');
+  assert.equal((await call('postContractReceipt', ktt, legacyInput)).error?.status, 'FAILED_PRECONDITION', 'thiếu hợp đồng đang xem');
+  await contractDoc('rp-cu-mvn').set({ code: 'HD-RP-CU', entity: 'MVN', value: 1 });
+  await contractDoc('rp-cu-2').set({ code: 'HD-RP-CU', entity: 'MIG', value: 1 });
+  const twin = await call('postContractReceipt', ktt, { ...legacyInput, contractId: 'rp-cu' });
+  assert.equal(twin.error?.status, 'FAILED_PRECONDITION');
+  assert.match(twin.error?.message || '', /2 hợp đồng cùng số/);
+  await contractDoc('rp-cu-2').delete();
   assert.equal((await call('postContractReceipt', ktt, { ...legacyInput, contractId: 'rp-mvn' })).error?.status, 'FAILED_PRECONDITION');
   const legacy = await call('postContractReceipt', ktt, { ...legacyInput, contractId: 'rp-cu' });
   assert.equal(legacy.result?.contractId, 'rp-cu', JSON.stringify(legacy));

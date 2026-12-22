@@ -7,7 +7,7 @@ import { isOperatingExpense } from '../accounting/posting';
 import { flushSync } from 'react-dom';
 import { doc, getDoc, setDoc, updateDoc, writeBatch } from 'firebase/firestore';
 import { postContractReceipt, type ReceiptPostingInput } from '../lib/receiptPostingApi';
-import { postsReceiptOnServer, seenReceipt } from '../utils/receiptPosting';
+import { contractOfReceipt, postsReceiptOnServer, seenReceipt } from '../utils/receiptPosting';
 import { canConfirmCash, canDecideApprovalItem, canEditSalesThreshold, canReadAllCommissions, canReadPayroll, listEntityScope, approvalListEquals, auditLogListEquals, loginLogListEquals } from '../utils/dutyRoles';
 import { headReviewBlocksApproval } from '../utils/rdHeadReview';
 import { commitFromApproval } from '../lib/attendanceApi';
@@ -1941,9 +1941,9 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         { merge: true }
       );
 
-      const targetContract = contracts.find(
-        (c) => c.id === updatedPayment.contractId || c.code === updatedPayment.contractCode
-      );
+      const targetContract = postsReceiptOnServer(currentUser)
+        ? contractOfReceipt(contracts, updatedPayment)
+        : contracts.find((c) => c.id === updatedPayment.contractId || c.code === updatedPayment.contractCode);
       let updatedContract: ERPContract | null = null;
       if (targetContract) {
         const delta =
@@ -2128,14 +2128,15 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setPayments((prev) => prev.map((p) => (p.id === paymentId ? updatedPayment : p)));
 
     if (!updatedPayment.paymentRequestId) return;
+    if (postsReceiptOnServer(currentUser)) {
+      const shown = contractOfReceipt(contracts, updatedPayment);
+      await postReceiptOnServer({ action: 'INVOICE', paymentId: payDocId, contractId: shown?.id });
+      return;
+    }
     const targetContract = contracts.find(
       (c) => c.id === updatedPayment.contractId || c.code === updatedPayment.contractCode
     );
     if (!targetContract) return;
-    if (postsReceiptOnServer(currentUser)) {
-      await postReceiptOnServer({ action: 'INVOICE', paymentId: payDocId, contractId: targetContract.id });
-      return;
-    }
     const nextContract: ERPContract = {
       ...targetContract,
       paymentRequests: (targetContract.paymentRequests || []).map((pr) =>

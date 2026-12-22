@@ -9,7 +9,7 @@ import { HttpsError, onCall } from 'firebase-functions/v2/https';
 import { CHAT_SERVICE_ACCOUNT } from './chatFiles';
 import { CONTRACT_COLLECTION, type Doc } from './orderFlow';
 import { whoFor } from './orderFlowWrite';
-import { PAYMENT_COLLECTION, persistedWho, planReceipt, receiptView, RECEIPT_POSTING_COLLECTION } from './receiptPosting';
+import { legacyContract, PAYMENT_COLLECTION, persistedWho, planReceipt, receiptView, RECEIPT_POSTING_COLLECTION } from './receiptPosting';
 
 const DATABASE_ID = 'ai-studio-migenterprisepla-81a490a9-3dae-4246-986a-7e31b2ea7156';
 
@@ -46,16 +46,20 @@ export const postContractReceipt = onCall({ region: 'asia-southeast1', serviceAc
     const mark = await tx.get(markRef);
 
     let contract: Doc | null = null;
-    // Phiếu cũ chỉ ghi số hợp đồng: dùng hợp đồng người xác nhận đang xem, planReceipt kiểm số hợp đồng có khớp.
-    const contractId = payment ? payment.contractId || input.contractId : '';
-    if (idOk(contractId)) {
-      const snap = await tx.get(store.collection(CONTRACT_COLLECTION).doc(contractId));
+    let contractIssue = '';
+    if (payment && idOk(payment.contractId)) {
+      const snap = await tx.get(store.collection(CONTRACT_COLLECTION).doc(payment.contractId));
       if (snap.exists) contract = { ...(snap.data() as Doc), id: snap.id };
+    } else if (payment && !payment.contractId && typeof payment.contractCode === 'string' && payment.contractCode) {
+      const found = await tx.get(store.collection(CONTRACT_COLLECTION).where('code', '==', payment.contractCode));
+      const legacy = legacyContract(payment, found.docs.map((d) => ({ ...(d.data() as Doc), id: d.id })), input.contractId);
+      contract = legacy.contract;
+      contractIssue = legacy.issue;
     }
 
     const plan = planReceipt(
       w,
-      { action: input.action, seen: input.seen, invoiceNumber: input.invoiceNumber, invoiceDate: input.invoiceDate },
+      { action: input.action, contractIssue, seen: input.seen, invoiceNumber: input.invoiceNumber, invoiceDate: input.invoiceDate },
       payment,
       contract,
       mark.exists ? (mark.data() as Doc) : null,

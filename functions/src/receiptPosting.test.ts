@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { canPostReceipt, persistedWho, planReceipt, receiptView } from './receiptPosting';
+import { canPostReceipt, legacyContract, persistedWho, planReceipt, receiptView } from './receiptPosting';
 import type { Doc, Who } from './orderFlow';
 
 const NOW = '2026-12-22T03:00:00.000Z';
@@ -113,6 +113,33 @@ for (const changed of [{ amount: 401 }, { contractId: 'c2' }, { contractCode: 'H
 assert.equal(code(confirm(who(), payment(), contract(), false, { seen: undefined })), 'invalid-argument');
 assert.equal(code(confirm(who(), payment({ contractCode: 'HD-B' }), contract({ code: 'HD-A' }))), 'failed-precondition', 'số hợp đồng trên phiếu khác hợp đồng được gắn');
 assert.equal(code(confirm(who(), payment({ contractCode: 'HD-A' }), contract({ code: 'HD-A' }))), 'ok');
+
+// Khôi phục: chép số hóa đơn sang đợt đang trống của đúng hợp đồng; số cũ quá dài không chặn
+const long = 'x'.repeat(70);
+const requestsOf = (invoiceNumber?: string) => contract({ paymentRequests: [{ id: 'r1', status: 'PAID', ...(invoiceNumber ? { invoiceNumber } : {}) }] });
+const heal = (p: Doc, c: Doc, mark: Doc, input: Doc = {}) => planReceipt(who(), { action: 'CONFIRM', ...input }, payment({ paymentRequestId: 'r1', ...p }), c, { ...MARK, contractId: 'c1', ...mark }, NOW);
+const copied = heal({}, requestsOf(), {}, { invoiceNumber: 'HD9' });
+assert.deepEqual(copied.ok && copied.contract, { paymentRequests: [{ id: 'r1', status: 'PAID', invoiceNumber: 'HD9' }], updatedAt: NOW });
+for (const none of [heal({}, requestsOf('HD-CU'), {}, { invoiceNumber: 'HD9' }), heal({}, requestsOf(), { contractId: 'khac' }, { invoiceNumber: 'HD9' }), heal({ paymentType: 'REFUND' }, requestsOf(), {}, { invoiceNumber: 'HD9' }), heal({}, requestsOf(), {})]) {
+  assert.equal(none.ok, true);
+  assert.equal(none.ok && none.contract, null);
+}
+const longKept = heal({ invoiceNumber: long, invoiceDate: long }, requestsOf('có rồi'), {}, { invoiceNumber: long, invoiceDate: long });
+assert.equal(longKept.ok && longKept.payment?.invoiceNumber, long);
+assert.equal(code(confirm(who(), payment({ invoiceNumber: long }), contract(), false, { invoiceNumber: long })), 'ok');
+assert.equal(code(heal({}, requestsOf(), {}, { invoiceNumber: long })), 'invalid-argument');
+
+// Phiếu cũ chỉ ghi số hợp đồng
+const oldPay = payment({ contractId: undefined, contractCode: 'HD-A' });
+const same = (id: string, entity?: string): Doc => ({ id, code: 'HD-A', ...(entity ? { entity } : {}) });
+assert.equal(legacyContract(oldPay, [same('a', 'MVN'), same('b', 'MIG')], 'a').contract?.id, 'a', 'cùng số ở pháp nhân khác không cản');
+assert.match(legacyContract(oldPay, [same('a', 'MVN'), same('b', 'MIG')], 'b').issue, /Tải lại trang/);
+assert.match(legacyContract(oldPay, [same('a', 'MVN')], undefined).issue, /Tải lại trang/);
+assert.match(legacyContract(oldPay, [same('a', 'MVN'), same('c', 'MVN')], 'a').issue, /có 2 hợp đồng cùng số HD-A.*Gắn phiếu/);
+assert.match(legacyContract(oldPay, [same('b', 'MIG')], 'b').issue, /Không tìm thấy hợp đồng HD-A của MVN/);
+assert.equal(legacyContract(payment({ entity: undefined, contractId: '', contractCode: 'HD-A' }), [same('b')], 'b').contract?.id, 'b');
+assert.deepEqual(legacyContract(payment({ contractCode: 'HD-A' }), [], 'x'), { contract: null, issue: '' }, 'phiếu có contractId không dùng đường này');
+assert.equal(code(confirm(who(), oldPay, null, false, { contractIssue: 'Gắn phiếu trước' })), 'failed-precondition');
 
 // Từ chối
 assert.equal(code(confirm(who(), null, null)), 'not-found');

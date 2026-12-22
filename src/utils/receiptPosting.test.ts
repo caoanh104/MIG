@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { postsReceiptOnServer, receiptPostingError } from './receiptPosting';
+import { contractOfReceipt, postsReceiptOnServer, receiptPostingError } from './receiptPosting';
 
 const user = { id: 'u', role: 'DEPT_HEAD' as const, departmentCode: 'PHONG_TAI_CHINH_KE_TOAN' as const, entity: 'ALL' as const, status: 'ACTIVE' as const, financeDuty: 'KE_TOAN_TRUONG' };
 assert.equal(postsReceiptOnServer(user), true);
@@ -16,4 +16,10 @@ assert.match(receiptPostingError(failure('functions/unavailable', 'x')), offline
 assert.match(receiptPostingError(null), offline);
 assert.equal(receiptPostingError(failure('functions/not-found', 'Không tìm thấy hợp đồng của phiếu thu. [404]')), 'Không tìm thấy hợp đồng của phiếu thu.');
 assert.equal(receiptPostingError(failure('functions/permission-denied', 'Bạn không phụ trách phiếu thu của MVN.')), 'Bạn không phụ trách phiếu thu của MVN.');
+const list = [{ id: 'a', code: 'HD', entity: 'MVN' }, { id: 'b', code: 'HD' }, { id: 'c', code: 'HD2', entity: 'MIG' }, { id: 'd', code: 'HD2', entity: 'MIG' }];
+assert.equal(contractOfReceipt(list, { contractId: 'a', contractCode: 'HD2' })?.id, 'a');
+assert.equal(contractOfReceipt(list, { contractCode: 'HD', entity: 'MVN' })?.id, 'a');
+assert.equal(contractOfReceipt(list, { contractCode: 'HD' })?.id, 'b', 'thiếu pháp nhân là MIG');
+assert.equal(contractOfReceipt(list, { contractCode: 'HD2', entity: 'MIG' }), undefined, 'trùng số thì không đoán');
+assert.equal(contractOfReceipt(list, { contractId: 'mat', contractCode: 'HD' }), undefined);
 console.log('receiptPosting.test.ts (web) ok');

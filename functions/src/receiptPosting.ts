@@ -80,10 +80,15 @@ function confirmedFields(by: string, byUid: string, at: string, now: string): Do
   };
 }
 
+function requestOf(contract: Doc | null, requestId: string): Doc | null {
+  const list = contract?.paymentRequests;
+  if (!requestId || !Array.isArray(list)) return null;
+  return (list.find((item) => isMap(item) && item.id === requestId) as Doc | undefined) || null;
+}
+
 function withInvoice(contract: Doc, requestId: string, patch: Doc): Doc[] | null {
-  const list = contract.paymentRequests;
-  if (!requestId || !Array.isArray(list) || !list.some((item) => isMap(item) && item.id === requestId)) return null;
-  return list.map((item) => (isMap(item) && item.id === requestId ? { ...item, ...patch } : item));
+  if (!requestOf(contract, requestId)) return null;
+  return (contract.paymentRequests as unknown[]).map((item) => (isMap(item) && item.id === requestId ? { ...item, ...patch } : item)) as Doc[];
 }
 
 /** Những gì người xác nhận đang thấy trên phiếu. Chỉ dùng để so, không dùng để tính. */
@@ -107,8 +112,28 @@ export function receiptView(doc: Doc | null, patch: Doc | null, kind: 'payment' 
   return Object.fromEntries((kind === 'payment' ? PAYMENT_VIEW : CONTRACT_VIEW).filter((key) => now[key] !== undefined).map((key) => [key, now[key]]));
 }
 
+/**
+ * Phiếu cũ không có contractId, chỉ ghi số hợp đồng. `sameCode` là mọi hợp đồng cùng số máy chủ tra được.
+ * Chỉ nhận khi trong pháp nhân của phiếu có đúng một hợp đồng mang số đó, và đó là hợp đồng người xác nhận đang xem.
+ */
+export function legacyContract(payment: Doc, sameCode: readonly Doc[], shownId: unknown): { contract: Doc | null; issue: string } {
+  const code = str(payment.contractCode);
+  if (str(payment.contractId) || !code) return { contract: null, issue: '' };
+  const own = sameCode.filter((item) => str(item.code) === code && entityOf(item) === entityOf(payment));
+  if (own.length > 1) {
+    return { contract: null, issue: `${entityOf(payment)} có ${own.length} hợp đồng cùng số ${code}. Gắn phiếu vào đúng hợp đồng trước rồi xác nhận.` };
+  }
+  if (own.length === 0) return { contract: null, issue: `Không tìm thấy hợp đồng ${code} của ${entityOf(payment)}. Gắn phiếu vào đúng hợp đồng trước rồi xác nhận.` };
+  if (str(own[0].id) !== str(shownId)) {
+    return { contract: null, issue: `Hợp đồng ${code} đang xem không phải hợp đồng trên máy chủ. Tải lại trang rồi thử lại.` };
+  }
+  return { contract: own[0], issue: '' };
+}
+
 export interface ReceiptInput {
   action: unknown;
+  /** Lý do không xác định được hợp đồng của phiếu cũ (legacyContract). */
+  contractIssue?: string;
   seen?: unknown;
   invoiceNumber?: unknown;
   invoiceDate?: unknown;
@@ -165,16 +190,31 @@ export function planReceipt(
   const pickInvoice = (typed: unknown, stored: string) => (typed === undefined || (mark && stored) ? stored : str(typed));
   const invoiceNumber = pickInvoice(input.invoiceNumber, storedInvoice.number);
   const invoiceDate = pickInvoice(input.invoiceDate, storedInvoice.date);
-  if (invoiceNumber.length > INVOICE_NUMBER_MAX || invoiceDate.length > INVOICE_DATE_MAX) {
+  // Chỉ kiểm số vừa nhập: số cũ quá dài không được chặn việc xác nhận hay khôi phục phiếu.
+  if (
+    (invoiceNumber !== storedInvoice.number && invoiceNumber.length > INVOICE_NUMBER_MAX) ||
+    (invoiceDate !== storedInvoice.date && invoiceDate.length > INVOICE_DATE_MAX)
+  ) {
     return fail('invalid-argument', 'Số hoặc ngày hóa đơn quá dài.');
   }
   if (mark) {
     // Tiền đã cộng mà phiếu bị ghi lại thành chờ: trả phiếu về đã xác nhận, giữ người và giờ của lần cộng.
     const at = str(mark.at) || now;
-    return { ok: true, already: true, payment: { ...confirmedFields(str(mark.by), str(mark.byUid), at, now), invoiceNumber, invoiceDate }, contract: null, posting: null };
+    // Đợt thanh toán đang trống số hóa đơn thì chép sang; không đụng số tiền đã cộng.
+    const sameContract = contract && str(mark.contractId) === str(contract.id) && payment.paymentType !== 'REFUND';
+    const target = sameContract ? requestOf(contract, requestId) : null;
+    const paymentRequests = contract && target && invoiceNumber && !str(target.invoiceNumber) ? withInvoice(contract, requestId, { invoiceNumber }) : null;
+    return {
+      ok: true,
+      already: true,
+      payment: { ...confirmedFields(str(mark.by), str(mark.byUid), at, now), invoiceNumber, invoiceDate },
+      contract: paymentRequests ? { paymentRequests, updatedAt: now } : null,
+      posting: null
+    };
   }
   const issue = seenIssue(input.seen, payment);
   if (issue) return issue;
+  if (input.contractIssue) return fail('failed-precondition', input.contractIssue);
   if (linked && !contract) return fail('not-found', 'Không tìm thấy hợp đồng của phiếu thu. Kiểm tra số hợp đồng trên phiếu.');
   const refund = payment.paymentType === 'REFUND';
   // Rules không khóa số hợp đồng, loại phiếu, đợt thanh toán trên phiếu chờ: tất cả phải đúng của hợp đồng sẽ được cộng tiền.
@@ -190,7 +230,7 @@ export function planReceipt(
     return fail('failed-precondition', 'Số tiền hoàn lớn hơn số đã thu của hợp đồng. Kiểm tra lại phiếu.');
   }
   // Màn hình hiện mã đề nghị, máy chủ đánh dấu theo id: hai thứ phải là cùng một đợt.
-  const request = Array.isArray(contract?.paymentRequests) ? contract.paymentRequests.find((item) => isMap(item) && item.id === requestId) : null;
+  const request = requestOf(contract, requestId);
   const requestCode = str(request?.code);
   if (requestId && (!request || (requestCode && str(payment.paymentRequestCode) && requestCode !== str(payment.paymentRequestCode)))) {
     return fail('failed-precondition', 'Đợt thanh toán trên phiếu không thuộc hợp đồng này. Kiểm tra lại phiếu thu.');
