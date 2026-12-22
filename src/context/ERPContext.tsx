@@ -76,6 +76,7 @@ import {
 } from '../data/rbacSeedData';
 import { defaultContractPeriod, quarterLabel, vietnamDate, vietnamYear } from '../utils/vietnamYear';
 import { contractCodeFromQuote } from '../utils/contractNumber';
+import { claimReceiptCode } from '../lib/receiptClaim';
 import { emulatorLoginEnabled, provisionEmulatorLogin } from '../lib/provisionLogin';
 import { buildPortalAccount, findPortalCustomerByEmail } from '../lib/portalCustomer';
 import { BLOCKED_STAFF_MESSAGE, messageForDisabledAuth, UNREADABLE_STAFF_MESSAGE } from '../lib/staffProfile';
@@ -207,8 +208,9 @@ interface ERPContextValue {
   upsertQuote: (quote: ERPQuote) => Promise<void>;
   convertQuoteToContract: (quote: ERPQuote) => Promise<{ contract: ERPContract; alreadyExisted: boolean }>;
   upsertContract: (contract: ERPContract) => Promise<void>;
-  addPayment: (payment: ERPPayment) => Promise<void>;
-  upsertPayment: (payment: ERPPayment) => Promise<void>;
+  /** Trả về mã phiếu thu đã lưu (có thể khác mã gợi ý khi mã đó thuộc hợp đồng khác). */
+  addPayment: (payment: ERPPayment) => Promise<string>;
+  upsertPayment: (payment: ERPPayment) => Promise<string>;
   confirmPaymentByAccounting: (
     paymentOrId: string | ERPPayment,
     invoice?: string | { invoiceNumber?: string; invoiceDate?: string }
@@ -1720,15 +1722,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // Atomic & idempotent payment recording
   const addPayment = async (payment: ERPPayment) => {
     if (inFlightPaymentIdsRef.current.has(payment.id)) {
-      return;
-    }
-    const existing = payments.find(
-      (p) =>
-        p.id === payment.id ||
-        (p.code === payment.code && p.contractId === payment.contractId && p.amount === payment.amount)
-    );
-    if (existing && existing.accountingStatus === 'CONFIRMED_BY_ACCOUNTING') {
-      return;
+      return payment.code;
     }
 
     inFlightPaymentIdsRef.current.add(payment.id);
@@ -1740,6 +1734,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       const normalizedPayment: ERPPayment = {
         ...payment,
+        createKey: payment.createKey || payment.id,
         accountingStatus: effectiveStatus,
         confirmedByAccountant:
           effectiveStatus === 'CONFIRMED_BY_ACCOUNTING'
@@ -1753,19 +1748,17 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       };
 
       const batch = writeBatch(db);
-      const receiptCode = sanitizeDocId(normalizedPayment.code).slice(0, 64);
-      normalizedPayment.code = receiptCode;
-      normalizedPayment.id = receiptCode;
-      const payDocId = receiptCode;
-      batch.set(
-        doc(db, 'erp_payments', payDocId),
-        sanitizeErpPayload({
-          ...normalizedPayment,
-          id: payDocId,
-          receiptCode: normalizedPayment.code
-        }),
-        { merge: true }
+      // Không đè phiếu của hợp đồng khác (src/lib/receiptClaim.ts). Phiếu chờ xác nhận ghi luôn trong giao dịch giữ mã.
+      const receiptPayload = (code: string) =>
+        sanitizeErpPayload({ ...normalizedPayment, id: code, code, receiptCode: code }) as Record<string, unknown>;
+      const claim = await claimReceiptCode(
+        normalizedPayment,
+        payments,
+        effectiveStatus === 'CONFIRMED_BY_ACCOUNTING' ? null : receiptPayload
       );
+      normalizedPayment.code = claim.code;
+      normalizedPayment.id = claim.code;
+      if (!claim.saved) batch.set(doc(db, 'erp_payments', claim.code), receiptPayload(claim.code), { merge: true });
 
       let updatedContractForState: ERPContract | null = null;
       if (effectiveStatus === 'CONFIRMED_BY_ACCOUNTING' && canConfirmAccountingCash) {
@@ -1824,6 +1817,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const finalCt = updatedContractForState;
         setContracts((prev) => prev.map((c) => (c.id === finalCt.id ? finalCt : c)));
       }
+      return claim.code;
     } finally {
       inFlightPaymentIdsRef.current.delete(payment.id);
     }

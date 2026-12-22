@@ -9,13 +9,14 @@ import {
 import { ConfirmDialog } from '../common/ConfirmDialog';
 import { DraftRestoreNotice } from '../common/DraftRestoreNotice';
 import { useDraftAutosave } from '../../hooks/useDraftAutosave';
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { useERP } from '../../context/ERPContext';
 import { LegalEntityId, SalesModuleCode, SubsystemCode } from '../../types/mig';
 import { PRODUCTS_LIST, SUBSYSTEMS, kd04CatalogFor } from '../../data/migData';
 import { bomIsComplete, bomLinesFromContractItems, bomTotal, ProjectBomLine } from '../../utils/projectBom';
 import { isGeneratedInvoiceNumber } from '../../utils/invoiceNumber';
 import { endOfYear, quarterLabel, startOfYear, vietnamDate, vietnamYear } from '../../utils/vietnamYear';
+import { nextCollectionCode, receiptErrorMessage } from '../../utils/receiptCode';
 import { todayVi } from '../../utils/csv';
 import { expandSerialRange } from '../../utils/serials';
 import { findSerialOwner } from '../../utils/serialOwner';
@@ -629,6 +630,8 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
   const [payMilestone, setPayMilestone] = useState('');
   const [payDueDate, setPayDueDate] = useState('');
   const [payRequestId, setPayRequestId] = useState('');
+  const payDraftIdRef = useRef(`pay-${Date.now()}`);
+  const paySavingRef = useRef(false);
   const [invoiceDrafts, setInvoiceDrafts] = useState<
     Record<string, { number: string; date: string }>
   >({});
@@ -1845,6 +1848,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
 
   const handleCreatePaymentRequestKD08 = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (paySavingRef.current) return;
     const linkedOwner = payRequestId
       ? contracts.find((c) => (c.paymentRequests || []).some((pr) => pr.id === payRequestId))
       : undefined;
@@ -1866,8 +1870,8 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
     const cust = customers.find((c) => c.name === ct.partnerName);
     const sourceContract = ct;
     const newPay: ERPPayment = {
-      id: requestOnSource ? `pay-${requestOnSource.id}` : `pay-${Date.now()}`,
-      code: requestOnSource ? `PT-${requestOnSource.code}`.slice(0, 64) : `DNTT-${vietnamYear()}-${payments.length + 201}`,
+      id: requestOnSource ? `pay-${requestOnSource.id}` : payDraftIdRef.current,
+      code: requestOnSource ? `PT-${requestOnSource.code}`.slice(0, 64) : nextCollectionCode(payments),
       contractId: sourceContract.id,
       contractCode: sourceContract.code,
       customerId: cust?.id || sourceContract.customerId,
@@ -1887,8 +1891,10 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
       status: 'REQUESTED',
       updatedAt: new Date().toISOString()
     };
+    paySavingRef.current = true;
     try {
-      await upsertPayment(newPay);
+      const savedCode = await upsertPayment(newPay);
+      payDraftIdRef.current = `pay-${Date.now()}`;
       setPayContractId('');
       setPayAmount('');
       setPayMilestone('');
@@ -1896,11 +1902,13 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
       setPayRequestId('');
       paymentDraft.clearSavedDraft();
       onShowToast(
-        `Đã tạo Đề nghị thanh toán ${newPay.code} (${newPay.amount.toLocaleString('vi-VN')} đ). Chờ Kế toán xác nhận tiền về!`,
+        `Đã tạo Đề nghị thanh toán ${savedCode} (${newPay.amount.toLocaleString('vi-VN')} đ). Chờ Kế toán xác nhận tiền về!`,
         'info'
       );
     } catch (err) {
-      onShowToast(err instanceof Error ? err.message : 'Không tạo được đề nghị thu tiền.', 'error');
+      onShowToast(receiptErrorMessage(err), 'error');
+    } finally {
+      paySavingRef.current = false;
     }
   };
 
