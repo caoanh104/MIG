@@ -14,7 +14,6 @@ import {
   calendarMeetings,
   canAdvanceClaim,
   canDecideOfficeApproval,
-  canManageOffice,
   canRejectClaim,
   CLAIM_LIMIT_DEFAULT,
   claimLimitVnd,
@@ -59,7 +58,9 @@ import {
 import { claimExcelRows, claimSheetHtml, minutesHtml, travelOrderHtml } from '../../../utils/officeAdminPrint';
 import { shiftAnchor, type CalSpan } from '../../../utils/myCalendar';
 import { adoptMeetingTasks } from '../../../lib/workAssignApi';
+import { claimActorFor, emptyVehicleHint, OFFICE_LOADING, officeAccess, officeLoadMessage, pendingSaved, vehicleCatalogState, withSaved, writeEntityWithin, type OfficeLoadState } from '../../../utils/officeAccess';
 import MyCalendar from './MyCalendar';
+import { useOfficeTokenAdmin } from './useOfficeTokenAdmin';
 
 interface Props {
   selectedEntity: LegalEntityId;
@@ -91,7 +92,11 @@ function clock(value: string): string {
 const OfficeAdminPanel: React.FC<Props> = ({ selectedEntity, onShowToast, onOpenWorkPlan }) => {
   const { currentUser, userAccounts, tasks, approvals, upsertTask, upsertApproval, decideApproval, recordAuditLog } = useERP();
   const uid = auth.currentUser?.uid || currentUser?.id || '';
-  const manager = canManageOffice(currentUser);
+  const tokenAdmin = useOfficeTokenAdmin();
+  const access = officeAccess(currentUser, tokenAdmin === true);
+  const { manager, board: boardViewer, accountant, claimDepartment } = access;
+  // Hồ sơ quản trị: chờ đọc token rồi mới chọn truy vấn, tránh tải hai lần.
+  const accessReady = currentUser?.role !== 'SUPREME_ADMIN' || tokenAdmin !== null;
   const actor: OfficeActor | null = currentUser && uid ? {
     uid,
     name: currentUser.fullName || 'Nhân sự',
@@ -103,15 +108,22 @@ const OfficeAdminPanel: React.FC<Props> = ({ selectedEntity, onShowToast, onOpen
     accountKind: currentUser.accountKind,
   } : null;
   const entities = entitiesFor(actor?.entity || 'MIG', selectedEntity);
-  const [writeEntity, setWriteEntity] = useState<OfficeEntity>(recordEntityFor(currentUser, selectedEntity));
+  const [chosenEntity, setWriteEntity] = useState<OfficeEntity>(recordEntityFor(currentUser, selectedEntity));
+  const writeEntity = writeEntityWithin(chosenEntity, entities);
   const [docs, setDocs] = useState<OfficeDoc[]>([]);
-  const [error, setError] = useState('');
+  const [loadState, setLoadState] = useState<OfficeLoadState>(OFFICE_LOADING);
   const [tab, setTab] = useState<Tab>('calendar');
   const [anchor, setAnchor] = useState(todayIso());
   const [mode, setMode] = useState<CalendarMode>('mine');
   const [span, setSpan] = useState<CalSpan>('week');
   const [deptFilter, setDeptFilter] = useState(currentUser?.departmentCode || '');
   const [draft, setDraft] = useState<OfficeDoc | null>(null);
+  // Phiếu đăng ký xe đang nhập dở, cất lại khi mở form Thêm xe rồi trả về sau khi lưu hoặc đóng.
+  const [heldRequest, setHeldRequest] = useState<OfficeDoc | null>(null);
+  // Xe vừa lưu, ghép vào danh mục cho tới khi máy chủ đẩy bản mới về.
+  const [savedVehicles, setSavedVehicles] = useState<OfficeDoc[]>([]);
+  const draftRef = useRef<OfficeDoc | null>(null);
+  draftRef.current = draft;
   const [busy, setBusy] = useState(false);
   const [rejectReason, setRejectReason] = useState('');
   const [taskStatus, setTaskStatus] = useState<Record<string, string>>({});
@@ -156,14 +168,19 @@ const OfficeAdminPanel: React.FC<Props> = ({ selectedEntity, onShowToast, onOpen
     return () => { stop = true; };
   }, [draft?.id, draft?.vehicleId, draft?.startsAt, draft?.endsAt, draft?.entity, draft?.kind]);
 
-  const boardViewer = currentUser?.role === 'SUPREME_ADMIN' || currentUser?.departmentCode === 'BAN_TONG_GIAM_DOC' || (currentUser?.role === 'DEPT_HEAD' && currentUser?.departmentCode === 'PHONG_HANH_CHINH_NHAN_SU');
-  const accountant = currentUser?.departmentCode === 'PHONG_TAI_CHINH_KE_TOAN';
-  const claimDepartment = currentUser?.role === 'DEPT_HEAD' ? currentUser.departmentCode || '' : '';
   useEffect(() => {
-    const sub = subscribeOffice(uid, entities, { manager, board: Boolean(boardViewer), accountant: Boolean(accountant), claimDepartment }, setDocs, setError);
+    if (!accessReady) return undefined;
+    const sub = subscribeOffice(uid, entities, { manager, board: boardViewer, accountant, claimDepartment }, setDocs, setLoadState);
     loadMoreRef.current = sub.loadMore;
     return sub.stop;
-  }, [uid, entities.join(','), manager, boardViewer, accountant, claimDepartment]);
+  }, [uid, entities.join(','), accessReady, manager, boardViewer, accountant, claimDepartment]);
+
+  useEffect(() => {
+    setSavedVehicles((prev) => {
+      const next = pendingSaved(docs, prev);
+      return next.length === prev.length ? prev : next;
+    });
+  }, [docs]);
 
   const taskIds = docs.flatMap((doc) => (doc.kind === 'MEETING' ? doc.conclusions.map((row) => row.taskId) : [])).filter(Boolean).join('|');
   useEffect(() => {
@@ -204,7 +221,10 @@ const OfficeAdminPanel: React.FC<Props> = ({ selectedEntity, onShowToast, onOpen
     && (account.entity === 'ALL' || entities.includes(account.entity as OfficeEntity))
   )), [userAccounts, entities]);
   const rooms = docs.filter((doc) => doc.kind === 'ROOM' && doc.status !== 'CANCELLED' && entities.includes(doc.entity));
-  const vehicles = docs.filter((doc) => doc.kind === 'VEHICLE' && doc.status !== 'CANCELLED' && entities.includes(doc.entity));
+  const vehicles = withSaved(docs, savedVehicles).filter((doc) => doc.kind === 'VEHICLE' && doc.status !== 'CANCELLED' && entities.includes(doc.entity));
+  const catalogState = vehicleCatalogState(loadState, entities);
+  const requestCatalog = vehicleCatalogState(loadState, draft ? [draft.entity] : []);
+  const requestVehicles = vehicles.filter((vehicle) => vehicle.entity === draft?.entity);
   const meetings = calendarMeetings(docs, uid, manager ? mode : 'mine', deptFilter).filter((meeting) => (
     !meeting.confidential || boardViewer || meeting.ownerUid === uid || meeting.participantUids.includes(uid) || meeting.chairUid === uid
   ));
@@ -301,18 +321,28 @@ const OfficeAdminPanel: React.FC<Props> = ({ selectedEntity, onShowToast, onOpen
   const saveCatalog = () => run(async () => {
     if (!draft || !actor) return;
     if (!draft.title.trim()) throw new Error(draft.kind === 'ROOM' ? 'Nhập tên phòng.' : 'Nhập tên xe.');
-    if (draft.kind === 'VEHICLE' && !draft.plate.trim()) throw new Error('Nhập biển số.');
+    if (draft.kind === 'VEHICLE' && !draft.plate.trim()) throw new Error('Nhập biển số xe, ví dụ 30A-123.45. Xe chưa có biển thì ghi "Chưa có biển".');
     const next = { ...draft, status: 'ACTIVE', updatedAt: new Date().toISOString() };
     await saveOffice(next);
+    // Trả phiếu trước khi ghi nhật ký, để nhật ký lỗi cũng không làm mất phiếu đang nhập.
+    if (next.kind === 'VEHICLE') setSavedVehicles((prev) => [next, ...prev.filter((row) => row.id !== next.id)]);
+    // Người dùng đã rời form trong lúc lưu thì giữ nguyên thứ đang mở.
+    const stillOpen = draftRef.current?.id === next.id;
+    const request = stillOpen && next.kind === 'VEHICLE' ? heldRequest : null;
+    const pick = request && next.entity === request.entity && (!request.vehicleId || !docs.some((row) => row.id === next.id));
+    if (stillOpen) {
+      setDraft(request && pick ? { ...request, vehicleId: next.id } : request);
+      setHeldRequest(null);
+    }
+    onShowToast(pick ? 'Đã lưu xe và chọn vào phiếu đăng ký.' : 'Đã lưu.', 'success');
     await audit(next.kind === 'ROOM' ? 'LUU_PHONG' : 'LUU_XE', next, `Lưu ${next.title}`);
-    setDraft(null);
-    onShowToast('Đã lưu.', 'success');
   });
 
   const saveVehicleRequest = () => run(async () => {
     if (!draft || !actor) return;
-    const issues = vehicleRequestIssues(draft);
-    if (issues.length) throw new Error(issues[0]);
+    if (!draft.vehicleId && !requestVehicles.length) throw new Error(emptyVehicleHint(manager, vehicleCatalogState(loadState, [draft.entity]), draft.entity));
+    const missing = vehicleRequestIssues(draft);
+    if (missing.length) throw new Error(missing[0]);
     const keys = hourKeys(draft.startsAt, draft.endsAt);
     if (!keys.length) throw new Error('Khung giờ đăng ký xe chưa hợp lệ.');
     const last = keys[keys.length - 1];
@@ -321,10 +351,11 @@ const OfficeAdminPanel: React.FC<Props> = ({ selectedEntity, onShowToast, onOpen
     const near = await vehicleSlotsNear(draft.entity, draft.vehicleId, draft.startsAt, draft.endsAt);
     if (near.some((row) => row.bookingId !== draft.id)) throw new Error('Xe đã có lịch trùng giờ.');
     const vehicle = vehicles.find((row) => row.id === draft.vehicleId);
+    if (!vehicle) throw new Error('Không thấy xe đã chọn trong danh mục. Chọn lại xe rồi gửi.');
     const slotKey = keys[0];
     const slotIds = keys.map((key) => vehicleSlotId(draft.vehicleId, key));
     const prior = docs.find((row) => row.id === draft.id);
-    const next: OfficeDoc = { ...draft, title: draft.title.trim() || `Xe ${vehicle?.plate || ''}`.trim(), status: 'PENDING', plate: vehicle?.plate || draft.plate, slotKey, slotIds, updatedAt: new Date().toISOString() };
+    const next: OfficeDoc = { ...draft, title: draft.title.trim() || `Xe ${vehicle.plate}`.trim(), status: 'PENDING', plate: vehicle.plate, slotKey, slotIds, updatedAt: new Date().toISOString() };
     const approval = approvalFor(next, actor.departmentName, actor.name, prior?.status === 'REJECTED');
     next.approvalId = approval.id;
     if (prior) next.createdAt = prior.createdAt;
@@ -443,9 +474,9 @@ const OfficeAdminPanel: React.FC<Props> = ({ selectedEntity, onShowToast, onOpen
   });
 
   const decide = (doc: OfficeDoc, decision: 'Đã phê duyệt' | 'Từ chối') => run(async () => {
-    const claimStep = doc.kind === 'TRIP_CLAIM' ? canAdvanceClaim(actor, doc) : '';
+    const claimStep = doc.kind === 'TRIP_CLAIM' ? canAdvanceClaim(claimActorFor(actor, access), doc) : '';
     const allowed = doc.kind === 'TRIP_CLAIM'
-      ? (decision === 'Từ chối' ? canRejectClaim(actor, doc) : claimStep === 'FINAL')
+      ? (decision === 'Từ chối' ? canRejectClaim(claimActorFor(actor, access), doc) : claimStep === 'FINAL')
       : canDecideOfficeApproval(actor, doc.ownerUid);
     if (!allowed) throw new Error('Bạn không có quyền duyệt phiếu này.');
     if (doc.kind === 'TRIP_CLAIM' && decision === 'Đã phê duyệt' && claimNeedsBoard(doc) && doc.status !== 'DEPT_OK') {
@@ -473,6 +504,18 @@ const OfficeAdminPanel: React.FC<Props> = ({ selectedEntity, onShowToast, onOpen
     const base = newOffice(kind, { ...actor, entity: writeEntity }, now, { entity: writeEntity, ...extra });
     setAllowRoomOverlap(false);
     setDraft(base);
+  };
+
+  const openVehicle = (vehicle?: OfficeDoc) => {
+    const request = draft?.kind === 'VEHICLE_REQ' ? draft : heldRequest;
+    setHeldRequest(request);
+    if (vehicle) setDraft(vehicle);
+    else openNew('VEHICLE', { status: 'ACTIVE', ...(request ? { entity: request.entity } : {}) });
+  };
+
+  const closeVehicle = () => {
+    setDraft(heldRequest);
+    setHeldRequest(null);
   };
 
   const canCancelMeeting = (meeting: OfficeDoc) => {
@@ -516,7 +559,7 @@ const OfficeAdminPanel: React.FC<Props> = ({ selectedEntity, onShowToast, onOpen
             const Icon = item.icon;
             const active = tab === item.key;
             return (
-              <button key={item.key} type="button" onClick={() => { setTab(item.key); setDraft(null); }} className={`${btn} ${active ? 'bg-sky-700 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}`}>
+              <button key={item.key} type="button" onClick={() => { setTab(item.key); setDraft(null); setHeldRequest(null); }} className={`${btn} ${active ? 'bg-sky-700 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}`}>
                 <Icon className="h-3.5 w-3.5" />
                 {item.label}
                 {item.key === 'notices' && notices.length > 0 && <span className="rounded-full bg-white/20 px-1.5">{notices.length}</span>}
@@ -524,7 +567,7 @@ const OfficeAdminPanel: React.FC<Props> = ({ selectedEntity, onShowToast, onOpen
             );
           })}
         </div>
-        {error && <p className="mt-2 text-xs text-red-700">{error}</p>}
+        {loadState.issues.length > 0 && <p className="mt-2 text-xs text-red-700">{officeLoadMessage(loadState.issues)}</p>}
         <button type="button" className={`${btnGhost} mt-2`} onClick={() => { void loadMoreRef.current().then(setMorePages); }}>Xem thêm</button>
       </div>
 
@@ -572,7 +615,7 @@ const OfficeAdminPanel: React.FC<Props> = ({ selectedEntity, onShowToast, onOpen
               roomHits={roomHits}
               allowOverlap={allowRoomOverlap}
               onAllowOverlap={() => { setAllowRoomOverlap(true); }}
-              canFlag={Boolean(boardViewer)}
+              canFlag={boardViewer}
             />
             </div>
           )}
@@ -650,8 +693,8 @@ const OfficeAdminPanel: React.FC<Props> = ({ selectedEntity, onShowToast, onOpen
               <p className="text-xs text-slate-600">Yêu cầu chờ trưởng phòng Hành chính hoặc Ban Giám đốc duyệt ở đây và ở Mục 19. Trùng giờ thì không gửi được.</p>
             </div>
             <div className="flex gap-1">
-              {manager && <button type="button" className={btnGhost} onClick={() => openNew('VEHICLE', { status: 'ACTIVE' })}>Thêm xe</button>}
-              <button type="button" className={btnPrimary} onClick={() => openNew('VEHICLE_REQ', { status: 'PENDING', startsAt: `${anchor}T08:00`, endsAt: `${anchor}T14:00` })}>Đăng ký xe</button>
+              {manager && <button type="button" className={btnGhost} disabled={busy} onClick={() => openVehicle()}>Thêm xe</button>}
+              <button type="button" className={btnPrimary} disabled={busy} onClick={() => { setHeldRequest(null); openNew('VEHICLE_REQ', { status: 'PENDING', startsAt: `${anchor}T08:00`, endsAt: `${anchor}T14:00` }); }}>Đăng ký xe</button>
             </div>
           </div>
           <ul className="grid gap-2 sm:grid-cols-2">
@@ -659,10 +702,14 @@ const OfficeAdminPanel: React.FC<Props> = ({ selectedEntity, onShowToast, onOpen
               <li key={vehicle.id} className="rounded-xl border border-slate-200 p-3 text-xs">
                 <p className="font-bold">{vehicle.title} · {vehicle.plate}</p>
                 <p className="text-slate-500">{vehicle.detail || 'Chưa ghi số chỗ'} · {vehicle.entity}</p>
-                {manager && <button type="button" className={`${btnGhost} mt-2`} onClick={() => setDraft(vehicle)}>Sửa</button>}
+                {manager && <button type="button" className={`${btnGhost} mt-2`} disabled={busy} onClick={() => openVehicle(vehicle)}>Sửa</button>}
               </li>
             ))}
-            {vehicles.length === 0 && <li className="text-xs text-slate-500">Chưa có xe. Hành chính thêm xe trước khi đăng ký.</li>}
+            {vehicles.length === 0 && (
+              <li className="text-xs text-slate-500">
+                {catalogState === 'loading' ? 'Đang tải danh mục xe.' : catalogState === 'failed' ? 'Chưa tải được danh mục xe. Thử tải lại trang.' : manager ? 'Chưa có xe. Bấm "Thêm xe" để lập danh mục trước khi đăng ký.' : 'Chưa có xe. Nhờ Văn phòng (Hành chính – Nhân sự) thêm xe trước khi đăng ký.'}
+              </li>
+            )}
           </ul>
           <RequestList
             rows={docs.filter((doc) => doc.kind === 'VEHICLE_REQ' && (manager || doc.ownerUid === uid))}
@@ -682,10 +729,11 @@ const OfficeAdminPanel: React.FC<Props> = ({ selectedEntity, onShowToast, onOpen
           />
           {draft?.kind === 'VEHICLE' && (
             <div className="grid gap-2 rounded-xl border border-slate-200 p-3 sm:grid-cols-2">
+              {heldRequest && <p className="text-xs text-sky-800 sm:col-span-2">Phiếu đăng ký xe đang nhập được giữ lại. Lưu xe hoặc đóng ô này là quay lại phiếu.</p>}
               <label className="text-xs">Tên xe<input className={field} value={draft.title} onChange={(event) => patch({ title: event.target.value })} /></label>
-              <label className="text-xs">Biển số<input className={field} value={draft.plate} onChange={(event) => patch({ plate: event.target.value })} /></label>
+              <label className="text-xs">Biển số (bắt buộc)<input className={field} placeholder="30A-123.45" value={draft.plate} onChange={(event) => patch({ plate: event.target.value })} /></label>
               <label className="text-xs sm:col-span-2">Số chỗ / ghi chú<input className={field} value={draft.detail} onChange={(event) => patch({ detail: event.target.value })} /></label>
-              <div className="flex gap-2 sm:col-span-2"><button type="button" className={btnPrimary} disabled={busy} onClick={saveCatalog}>Lưu xe</button><button type="button" className={btnGhost} onClick={() => setDraft(null)}>Đóng</button></div>
+              <div className="flex gap-2 sm:col-span-2"><button type="button" className={btnPrimary} disabled={busy} onClick={saveCatalog}>Lưu xe</button><button type="button" className={btnGhost} disabled={busy} onClick={closeVehicle}>{heldRequest ? 'Quay lại phiếu' : 'Đóng'}</button></div>
             </div>
           )}
           {draft?.kind === 'VEHICLE_REQ' && (
@@ -693,10 +741,16 @@ const OfficeAdminPanel: React.FC<Props> = ({ selectedEntity, onShowToast, onOpen
               <label className="text-xs">Xe
                 <select className={field} value={draft.vehicleId} onChange={(event) => patch({ vehicleId: event.target.value })}>
                   <option value="">Chọn xe</option>
-                  {vehicles.filter((vehicle) => vehicle.entity === draft.entity).map((vehicle) => <option key={vehicle.id} value={vehicle.id}>{vehicle.title} · {vehicle.plate}</option>)}
+                  {requestVehicles.map((vehicle) => <option key={vehicle.id} value={vehicle.id}>{vehicle.title} · {vehicle.plate}</option>)}
                 </select>
               </label>
               <label className="text-xs">Mục đích<input className={field} value={draft.purpose} onChange={(event) => patch({ purpose: event.target.value })} /></label>
+              {requestVehicles.length === 0 && (
+                <div className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 p-2 text-xs text-amber-900 sm:col-span-2">
+                  <p className="min-w-48 flex-1">{emptyVehicleHint(manager, requestCatalog, draft.entity)}</p>
+                  {manager && requestCatalog === 'ready' && <button type="button" className={btnPrimary} disabled={busy} onClick={() => openVehicle()}><Plus className="h-3.5 w-3.5" /> Thêm xe</button>}
+                </div>
+              )}
               <label className="text-xs">Từ<input className={field} type="datetime-local" value={draft.startsAt} onChange={(event) => patch({ startsAt: event.target.value })} /></label>
               <label className="text-xs">Đến<input className={field} type="datetime-local" value={draft.endsAt} onChange={(event) => patch({ endsAt: event.target.value })} /></label>
               <p className="text-xs text-amber-800 sm:col-span-2">{vehicleHits.length ? 'Xe đã có lịch trùng giờ. Chọn khung khác.' : 'Chưa thấy lịch trùng. Mỗi lần đăng ký tối đa 6 giờ.'}</p>
@@ -728,6 +782,7 @@ const OfficeAdminPanel: React.FC<Props> = ({ selectedEntity, onShowToast, onOpen
             trips={myTrips}
             claims={docs.filter((doc) => doc.kind === 'TRIP_CLAIM' && (manager || boardViewer || doc.ownerUid === uid || (accountant && doc.status === 'CHUYEN_KE_TOAN') || (claimDepartment !== '' && doc.departmentCode === claimDepartment)))}
             actor={actor}
+            claimActor={claimActorFor(actor, access)}
             manager={manager}
             rejectReason={rejectReason}
             onRejectReason={setRejectReason}
@@ -1094,10 +1149,11 @@ function RequestList({ rows, people, actor, manager, rejectReason, onRejectReaso
   );
 }
 
-function TravelTables({ trips, claims, actor, manager, rejectReason, onRejectReason, onDecide, onDept, onHand, onPrintTrip, onPrintClaim, onExcel }: {
+function TravelTables({ trips, claims, actor, claimActor, manager, rejectReason, onRejectReason, onDecide, onDept, onHand, onPrintTrip, onPrintClaim, onExcel }: {
   trips: OfficeDoc[];
   claims: OfficeDoc[];
   actor: OfficeActor;
+  claimActor: OfficeActor;
   manager: boolean;
   rejectReason: string;
   onRejectReason: (value: string) => void;
@@ -1140,15 +1196,15 @@ function TravelTables({ trips, claims, actor, manager, rejectReason, onRejectRea
               <button type="button" className={btnGhost} onClick={() => onPrintClaim(claim)}>In A4</button>
               <button type="button" className={btnGhost} onClick={() => onExcel(claim)}>Xuất Excel</button>
               {manager && claim.status === 'APPROVED' && <button type="button" className={btnPrimary} onClick={() => onHand(claim)}>Chuyển Kế toán</button>}
-              {canAdvanceClaim(actor, claim) === 'DEPT' && <button type="button" className={btnPrimary} onClick={() => onDept(claim)}>Phòng duyệt</button>}
-              {canAdvanceClaim(actor, claim) === 'FINAL' && <button type="button" className={btnPrimary} onClick={() => onDecide(claim, 'Đã phê duyệt')}>Duyệt</button>}
-              {canRejectClaim(actor, claim) && (
+              {canAdvanceClaim(claimActor, claim) === 'DEPT' && <button type="button" className={btnPrimary} onClick={() => onDept(claim)}>Phòng duyệt</button>}
+              {canAdvanceClaim(claimActor, claim) === 'FINAL' && <button type="button" className={btnPrimary} onClick={() => onDecide(claim, 'Đã phê duyệt')}>Duyệt</button>}
+              {canRejectClaim(claimActor, claim) && (
                 <>
                   <input className={field + ' max-w-xs'} placeholder="Lý do từ chối" value={rejectReason} onChange={(event) => onRejectReason(event.target.value)} />
                   <button type="button" className={btnGhost} onClick={() => onDecide(claim, 'Từ chối')}>Từ chối</button>
                 </>
               )}
-              {claim.status === 'PENDING' && claimNeedsBoard(claim) && (actor.role === 'SUPREME_ADMIN' || actor.departmentCode === 'BAN_TONG_GIAM_DOC') && (
+              {claim.status === 'PENDING' && claimNeedsBoard(claim) && (claimActor.role === 'SUPREME_ADMIN' || claimActor.departmentCode === 'BAN_TONG_GIAM_DOC') && (
                 <span className="text-slate-500">Chờ trưởng phòng của người đi duyệt trước.</span>
               )}
             </div>
