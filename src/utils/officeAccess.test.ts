@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { claimActorFor, emptyVehicleHint, officeAccess, officeLoadMessage, officeQueryPlans, tokenIsAdmin, vehiclesFailed, type OfficeFilter } from './officeAccess';
+import { claimActorFor, emptyVehicleHint, officeAccess, officeLoadMessage, officeQueryPlans, tokenIsAdmin, vehicleCatalogState, type OfficeFilter } from './officeAccess';
 import { canAdvanceClaim, type OfficeActor } from './officeAdmin';
 
 const hcns = 'PHONG_HANH_CHINH_NHAN_SU';
@@ -60,10 +60,14 @@ assert.equal(officeLoadMessage([]), '');
 const issues = [{ key: 'all:MIG', label: 'hồ sơ chung của đơn vị (MIG)' }];
 assert.ok(officeLoadMessage(issues).includes('hồ sơ chung của đơn vị (MIG)'));
 assert.ok(officeLoadMessage(issues).includes('Các phần khác vẫn dùng bình thường'));
-assert.equal(vehiclesFailed(issues, 'MIG'), false);
-assert.equal(vehiclesFailed([{ key: 'vehicles:MIG', label: 'x' }], 'MIG'), true);
-assert.ok(emptyVehicleHint(true, false, 'MIG').includes('Bấm "Thêm xe"'));
-assert.ok(emptyVehicleHint(false, false, 'MIG').includes('Nhờ Văn phòng'));
-assert.ok(emptyVehicleHint(false, true, 'MIG').includes('Chưa tải được'));
+// Đang tải khác trống: chỉ 'ready' mới được nói là chưa có xe.
+assert.equal(vehicleCatalogState({ issues: [], loaded: [] }, ['MIG']), 'loading');
+assert.equal(vehicleCatalogState({ issues, loaded: ['vehicles:MIG'] }, ['MIG']), 'ready');
+assert.equal(vehicleCatalogState({ issues: [], loaded: ['vehicles:MIG'] }, ['MIG', 'MVN']), 'loading');
+assert.equal(vehicleCatalogState({ issues: [{ key: 'vehicles:MIG', label: 'x' }], loaded: [] }, ['MIG']), 'failed');
+assert.equal(emptyVehicleHint(true, 'loading', 'MIG'), 'Đang tải danh mục xe.');
+assert.ok(emptyVehicleHint(true, 'ready', 'MIG').includes('Bấm "Thêm xe"'));
+assert.ok(emptyVehicleHint(false, 'ready', 'MIG').includes('Nhờ Văn phòng'));
+assert.ok(emptyVehicleHint(false, 'failed', 'MIG').includes('Chưa tải được'));
 
 console.log('officeAccess.test.ts: all assertions passed');

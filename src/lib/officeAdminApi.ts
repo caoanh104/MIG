@@ -17,7 +17,7 @@ import {
 } from 'firebase/firestore';
 import { db } from './firebase';
 import { writeOfficeDocs } from './officeAdminWriteApi';
-import { officeQueryPlans, type OfficeAccess, type OfficeFilter, type OfficeLoadIssue } from '../utils/officeAccess';
+import { officeQueryPlans, type OfficeAccess, type OfficeFilter, type OfficeLoadState } from '../utils/officeAccess';
 import { OFFICE_COLLECTION, claimLimitVnd, hoursBefore, type OfficeDoc, type OfficeEntity } from '../utils/officeAdmin';
 
 type Unsub = () => void;
@@ -34,16 +34,16 @@ const toConstraints = (filters: readonly OfficeFilter[]): QueryConstraint[] => f
 /**
  * Trang đầu cập nhật trực tiếp. "Xem thêm" lấy trang cũ hơn theo updatedAt.
  * Chỗ giữ phòng/xe không đi qua trang này: hàm range bên dưới lọc đúng khung giờ.
- * Mỗi phần tải riêng: phần nào hỏng thì onIssues nêu đúng phần đó, các phần khác vẫn chạy.
+ * Mỗi phần tải riêng: phần nào hỏng thì onState nêu đúng phần đó, các phần khác vẫn chạy.
  */
 export function subscribeOffice(
   uid: string,
   entities: readonly OfficeEntity[],
   scope: Pick<OfficeAccess, 'manager' | 'board' | 'accountant' | 'claimDepartment'>,
   onData: (docs: OfficeDoc[]) => void,
-  onIssues: (issues: OfficeLoadIssue[]) => void,
+  onState: (state: OfficeLoadState) => void,
 ): { stop: Unsub; loadMore: () => Promise<boolean> } {
-  onIssues([]);
+  onState({ issues: [], loaded: [] });
   if (!uid) {
     onData([]);
     return { stop: () => undefined, loadMore: async () => false };
@@ -55,6 +55,7 @@ export function subscribeOffice(
   const more = plans.map(() => false);
   const older = plans.map(() => [] as OfficeDoc[]);
   const failed = plans.map(() => false);
+  const loaded = plans.map(() => false);
   let stopped = false;
   const emit = () => {
     const merged = new Map<string, OfficeDoc>();
@@ -64,19 +65,25 @@ export function subscribeOffice(
     });
     onData(Array.from(merged.values()));
   };
-  const setFailed = (index: number, value: boolean) => {
-    if (failed[index] === value) return;
-    failed[index] = value;
-    onIssues(plans.filter((_, i) => failed[i]).map(({ key, label }) => ({ key, label })));
+  const mark = (index: number, isFailed: boolean, isLoaded: boolean) => {
+    if (failed[index] === isFailed && loaded[index] === isLoaded) return;
+    failed[index] = isFailed;
+    loaded[index] = isLoaded;
+    onState({
+      issues: plans.filter((_, i) => failed[i]).map(({ key, label }) => ({ key, label })),
+      loaded: plans.filter((_, i) => loaded[i]).map(({ key }) => key),
+    });
   };
   const listen = (index: number, canFallBack: boolean): Unsub => onSnapshot(
     pageQuery(active[index]),
+    // Danh mục xe: cần biết lúc nào kết quả là của máy chủ, để mất mạng không bị hiểu là chưa có xe.
+    { includeMetadataChanges: plans[index].key.startsWith('vehicles:') },
     (snap) => {
       pages[index] = snap.docs.map((row) => row.data() as OfficeDoc);
       cursors[index] = snap.docs[snap.docs.length - 1] ?? null;
       more[index] = snap.size === PAGE;
-      setFailed(index, false);
       emit();
+      mark(index, false, loaded[index] || !snap.empty || !snap.metadata.fromCache);
     },
     (error) => {
       const { key, fallback } = plans[index];
@@ -87,7 +94,7 @@ export function subscribeOffice(
         stops[index] = listen(index, false);
         return;
       }
-      setFailed(index, true);
+      mark(index, true, false);
     },
   );
   const stops: Unsub[] = [];
@@ -109,7 +116,7 @@ export function subscribeOffice(
           any = true;
         } catch (error) {
           console.warn(`Hành chính: không tải thêm được phần "${plans[i].key}"`, error);
-          setFailed(i, true);
+          mark(i, true, loaded[i]);
         }
       }
       if (any) emit();

@@ -8,14 +8,18 @@ export function useOfficeTokenAdmin(): boolean | null {
   const [value, setValue] = useState<boolean | null>(null);
   useEffect(() => {
     let live = true;
+    // Mỗi lần đọc một số thứ tự: kết quả của lần đọc cũ về muộn thì bỏ.
+    let latest = 0;
     const stop = onIdTokenChanged(auth, (user) => {
+      const turn = ++latest;
+      const apply = (next: boolean) => { if (live && turn === latest) setValue(next); };
       if (!user) {
-        setValue(false);
+        apply(false);
         return;
       }
       user.getIdTokenResult()
-        .then((token) => { if (live) setValue(tokenIsAdmin(token.claims as Record<string, unknown>)); })
-        .catch(() => { if (live) setValue(false); });
+        .then((token) => { apply(tokenIsAdmin(token.claims as Record<string, unknown>)); })
+        .catch(() => apply(false));
     });
     return () => { live = false; stop(); };
   }, []);

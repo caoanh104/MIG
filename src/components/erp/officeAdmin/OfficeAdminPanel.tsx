@@ -57,7 +57,7 @@ import {
 } from '../../../utils/officeAdmin';
 import { claimExcelRows, claimSheetHtml, minutesHtml, travelOrderHtml } from '../../../utils/officeAdminPrint';
 import { shiftAnchor, type CalSpan } from '../../../utils/myCalendar';
-import { claimActorFor, emptyVehicleHint, officeAccess, officeLoadMessage, vehiclesFailed, type OfficeLoadIssue } from '../../../utils/officeAccess';
+import { claimActorFor, emptyVehicleHint, OFFICE_LOADING, officeAccess, officeLoadMessage, vehicleCatalogState, type OfficeLoadState } from '../../../utils/officeAccess';
 import MyCalendar from './MyCalendar';
 import { useOfficeTokenAdmin } from './useOfficeTokenAdmin';
 
@@ -109,7 +109,7 @@ const OfficeAdminPanel: React.FC<Props> = ({ selectedEntity, onShowToast, onOpen
   const entities = entitiesFor(actor?.entity || 'MIG', selectedEntity);
   const [writeEntity, setWriteEntity] = useState<OfficeEntity>(recordEntityFor(currentUser, selectedEntity));
   const [docs, setDocs] = useState<OfficeDoc[]>([]);
-  const [issues, setIssues] = useState<OfficeLoadIssue[]>([]);
+  const [loadState, setLoadState] = useState<OfficeLoadState>(OFFICE_LOADING);
   const [tab, setTab] = useState<Tab>('calendar');
   const [anchor, setAnchor] = useState(todayIso());
   const [mode, setMode] = useState<CalendarMode>('mine');
@@ -118,6 +118,8 @@ const OfficeAdminPanel: React.FC<Props> = ({ selectedEntity, onShowToast, onOpen
   const [draft, setDraft] = useState<OfficeDoc | null>(null);
   // Phiếu đăng ký xe đang nhập dở, cất lại khi mở form Thêm xe rồi trả về sau khi lưu hoặc đóng.
   const [heldRequest, setHeldRequest] = useState<OfficeDoc | null>(null);
+  const draftRef = useRef<OfficeDoc | null>(null);
+  draftRef.current = draft;
   const [busy, setBusy] = useState(false);
   const [rejectReason, setRejectReason] = useState('');
   const [taskStatus, setTaskStatus] = useState<Record<string, string>>({});
@@ -164,7 +166,7 @@ const OfficeAdminPanel: React.FC<Props> = ({ selectedEntity, onShowToast, onOpen
 
   useEffect(() => {
     if (!accessReady) return undefined;
-    const sub = subscribeOffice(uid, entities, { manager, board: boardViewer, accountant, claimDepartment }, setDocs, setIssues);
+    const sub = subscribeOffice(uid, entities, { manager, board: boardViewer, accountant, claimDepartment }, setDocs, setLoadState);
     loadMoreRef.current = sub.loadMore;
     return sub.stop;
   }, [uid, entities.join(','), accessReady, manager, boardViewer, accountant, claimDepartment]);
@@ -209,6 +211,8 @@ const OfficeAdminPanel: React.FC<Props> = ({ selectedEntity, onShowToast, onOpen
   )), [userAccounts, entities]);
   const rooms = docs.filter((doc) => doc.kind === 'ROOM' && doc.status !== 'CANCELLED' && entities.includes(doc.entity));
   const vehicles = docs.filter((doc) => doc.kind === 'VEHICLE' && doc.status !== 'CANCELLED' && entities.includes(doc.entity));
+  const catalogState = vehicleCatalogState(loadState, entities);
+  const requestCatalog = vehicleCatalogState(loadState, draft ? [draft.entity] : []);
   const requestVehicles = vehicles.filter((vehicle) => vehicle.entity === draft?.entity);
   const meetings = calendarMeetings(docs, uid, manager ? mode : 'mine', deptFilter).filter((meeting) => (
     !meeting.confidential || boardViewer || meeting.ownerUid === uid || meeting.participantUids.includes(uid) || meeting.chairUid === uid
@@ -310,17 +314,21 @@ const OfficeAdminPanel: React.FC<Props> = ({ selectedEntity, onShowToast, onOpen
     const next = { ...draft, status: 'ACTIVE', updatedAt: new Date().toISOString() };
     await saveOffice(next);
     // Trả phiếu trước khi ghi nhật ký, để nhật ký lỗi cũng không làm mất phiếu đang nhập.
-    const request = next.kind === 'VEHICLE' ? heldRequest : null;
+    // Người dùng đã rời form trong lúc lưu thì giữ nguyên thứ đang mở.
+    const stillOpen = draftRef.current?.id === next.id;
+    const request = stillOpen && next.kind === 'VEHICLE' ? heldRequest : null;
     const pick = request && next.entity === request.entity && (!request.vehicleId || !docs.some((row) => row.id === next.id));
-    setDraft(request && pick ? { ...request, vehicleId: next.id } : request);
-    setHeldRequest(null);
+    if (stillOpen) {
+      setDraft(request && pick ? { ...request, vehicleId: next.id } : request);
+      setHeldRequest(null);
+    }
     onShowToast(pick ? 'Đã lưu xe và chọn vào phiếu đăng ký.' : 'Đã lưu.', 'success');
     await audit(next.kind === 'ROOM' ? 'LUU_PHONG' : 'LUU_XE', next, `Lưu ${next.title}`);
   });
 
   const saveVehicleRequest = () => run(async () => {
     if (!draft || !actor) return;
-    if (!draft.vehicleId && !requestVehicles.length) throw new Error(emptyVehicleHint(manager, vehiclesFailed(issues, draft.entity), draft.entity));
+    if (!draft.vehicleId && !requestVehicles.length) throw new Error(emptyVehicleHint(manager, vehicleCatalogState(loadState, [draft.entity]), draft.entity));
     const missing = vehicleRequestIssues(draft);
     if (missing.length) throw new Error(missing[0]);
     const keys = hourKeys(draft.startsAt, draft.endsAt);
@@ -544,7 +552,7 @@ const OfficeAdminPanel: React.FC<Props> = ({ selectedEntity, onShowToast, onOpen
             );
           })}
         </div>
-        {issues.length > 0 && <p className="mt-2 text-xs text-red-700">{officeLoadMessage(issues)}</p>}
+        {loadState.issues.length > 0 && <p className="mt-2 text-xs text-red-700">{officeLoadMessage(loadState.issues)}</p>}
         <button type="button" className={`${btnGhost} mt-2`} onClick={() => { void loadMoreRef.current().then(setMorePages); }}>Xem thêm</button>
       </div>
 
@@ -670,8 +678,8 @@ const OfficeAdminPanel: React.FC<Props> = ({ selectedEntity, onShowToast, onOpen
               <p className="text-xs text-slate-600">Yêu cầu chờ trưởng phòng Hành chính hoặc Ban Giám đốc duyệt ở đây và ở Mục 19. Trùng giờ thì không gửi được.</p>
             </div>
             <div className="flex gap-1">
-              {manager && <button type="button" className={btnGhost} onClick={() => openVehicle()}>Thêm xe</button>}
-              <button type="button" className={btnPrimary} onClick={() => { setHeldRequest(null); openNew('VEHICLE_REQ', { status: 'PENDING', startsAt: `${anchor}T08:00`, endsAt: `${anchor}T14:00` }); }}>Đăng ký xe</button>
+              {manager && <button type="button" className={btnGhost} disabled={busy} onClick={() => openVehicle()}>Thêm xe</button>}
+              <button type="button" className={btnPrimary} disabled={busy} onClick={() => { setHeldRequest(null); openNew('VEHICLE_REQ', { status: 'PENDING', startsAt: `${anchor}T08:00`, endsAt: `${anchor}T14:00` }); }}>Đăng ký xe</button>
             </div>
           </div>
           <ul className="grid gap-2 sm:grid-cols-2">
@@ -679,12 +687,12 @@ const OfficeAdminPanel: React.FC<Props> = ({ selectedEntity, onShowToast, onOpen
               <li key={vehicle.id} className="rounded-xl border border-slate-200 p-3 text-xs">
                 <p className="font-bold">{vehicle.title} · {vehicle.plate}</p>
                 <p className="text-slate-500">{vehicle.detail || 'Chưa ghi số chỗ'} · {vehicle.entity}</p>
-                {manager && <button type="button" className={`${btnGhost} mt-2`} onClick={() => openVehicle(vehicle)}>Sửa</button>}
+                {manager && <button type="button" className={`${btnGhost} mt-2`} disabled={busy} onClick={() => openVehicle(vehicle)}>Sửa</button>}
               </li>
             ))}
             {vehicles.length === 0 && (
               <li className="text-xs text-slate-500">
-                {entities.some((entity) => vehiclesFailed(issues, entity)) ? 'Chưa tải được danh mục xe. Thử tải lại trang.' : manager ? 'Chưa có xe. Bấm "Thêm xe" để lập danh mục trước khi đăng ký.' : 'Chưa có xe. Nhờ Văn phòng (Hành chính – Nhân sự) thêm xe trước khi đăng ký.'}
+                {catalogState === 'loading' ? 'Đang tải danh mục xe.' : catalogState === 'failed' ? 'Chưa tải được danh mục xe. Thử tải lại trang.' : manager ? 'Chưa có xe. Bấm "Thêm xe" để lập danh mục trước khi đăng ký.' : 'Chưa có xe. Nhờ Văn phòng (Hành chính – Nhân sự) thêm xe trước khi đăng ký.'}
               </li>
             )}
           </ul>
@@ -710,7 +718,7 @@ const OfficeAdminPanel: React.FC<Props> = ({ selectedEntity, onShowToast, onOpen
               <label className="text-xs">Tên xe<input className={field} value={draft.title} onChange={(event) => patch({ title: event.target.value })} /></label>
               <label className="text-xs">Biển số (bắt buộc)<input className={field} placeholder="30A-123.45" value={draft.plate} onChange={(event) => patch({ plate: event.target.value })} /></label>
               <label className="text-xs sm:col-span-2">Số chỗ / ghi chú<input className={field} value={draft.detail} onChange={(event) => patch({ detail: event.target.value })} /></label>
-              <div className="flex gap-2 sm:col-span-2"><button type="button" className={btnPrimary} disabled={busy} onClick={saveCatalog}>Lưu xe</button><button type="button" className={btnGhost} onClick={closeVehicle}>{heldRequest ? 'Quay lại phiếu' : 'Đóng'}</button></div>
+              <div className="flex gap-2 sm:col-span-2"><button type="button" className={btnPrimary} disabled={busy} onClick={saveCatalog}>Lưu xe</button><button type="button" className={btnGhost} disabled={busy} onClick={closeVehicle}>{heldRequest ? 'Quay lại phiếu' : 'Đóng'}</button></div>
             </div>
           )}
           {draft?.kind === 'VEHICLE_REQ' && (
@@ -724,8 +732,8 @@ const OfficeAdminPanel: React.FC<Props> = ({ selectedEntity, onShowToast, onOpen
               <label className="text-xs">Mục đích<input className={field} value={draft.purpose} onChange={(event) => patch({ purpose: event.target.value })} /></label>
               {requestVehicles.length === 0 && (
                 <div className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 p-2 text-xs text-amber-900 sm:col-span-2">
-                  <p className="min-w-48 flex-1">{emptyVehicleHint(manager, vehiclesFailed(issues, draft.entity), draft.entity)}</p>
-                  {manager && <button type="button" className={btnPrimary} onClick={() => openVehicle()}><Plus className="h-3.5 w-3.5" /> Thêm xe</button>}
+                  <p className="min-w-48 flex-1">{emptyVehicleHint(manager, requestCatalog, draft.entity)}</p>
+                  {manager && requestCatalog === 'ready' && <button type="button" className={btnPrimary} disabled={busy} onClick={() => openVehicle()}><Plus className="h-3.5 w-3.5" /> Thêm xe</button>}
                 </div>
               )}
               <label className="text-xs">Từ<input className={field} type="datetime-local" value={draft.startsAt} onChange={(event) => patch({ startsAt: event.target.value })} /></label>

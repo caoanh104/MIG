@@ -102,13 +102,27 @@ export function officeLoadMessage(issues: readonly OfficeLoadIssue[]): string {
   return `Chưa tải được: ${labels}. Các phần khác vẫn dùng bình thường. Thử tải lại trang, nếu vẫn vậy thì gửi Góp ý.`;
 }
 
-export function vehiclesFailed(issues: readonly OfficeLoadIssue[], entity: string): boolean {
-  return issues.some((row) => row.key === `vehicles:${entity}`);
+export interface OfficeLoadState {
+  issues: OfficeLoadIssue[];
+  /** Khóa các phần đã có kết quả từ máy chủ. */
+  loaded: string[];
+}
+
+export const OFFICE_LOADING: OfficeLoadState = { issues: [], loaded: [] };
+
+export type CatalogState = 'loading' | 'failed' | 'ready';
+
+/** Danh mục xe trống chỉ có nghĩa là "chưa có xe" khi đã tải xong. */
+export function vehicleCatalogState(state: OfficeLoadState, entities: readonly string[]): CatalogState {
+  const keys = entities.map((entity) => `vehicles:${entity}`);
+  if (state.issues.some((row) => keys.includes(row.key))) return 'failed';
+  return keys.every((key) => state.loaded.includes(key)) ? 'ready' : 'loading';
 }
 
 /** Câu hướng dẫn khi form đăng ký xe không có xe nào để chọn. */
-export function emptyVehicleHint(manager: boolean, failed: boolean, entity: string): string {
-  if (failed) return 'Chưa tải được danh mục xe. Thử tải lại trang.';
+export function emptyVehicleHint(manager: boolean, state: CatalogState, entity: string): string {
+  if (state === 'loading') return 'Đang tải danh mục xe.';
+  if (state === 'failed') return 'Chưa tải được danh mục xe. Thử tải lại trang.';
   return manager
     ? `Danh mục chưa có xe nào của ${entity}. Bấm "Thêm xe", lưu xong sẽ quay lại phiếu này, thông tin đã nhập vẫn giữ nguyên.`
     : `Danh mục chưa có xe nào của ${entity}. Nhờ Văn phòng (Hành chính – Nhân sự) thêm xe, sau đó gửi lại phiếu.`;
