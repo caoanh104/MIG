@@ -104,7 +104,8 @@ const CapabilityPanel: React.FC<Props> = ({ selectedEntity, onShowToast }) => {
   useEffect(() => { void reload(); }, [reload, uid]);
 
   const docs = (data?.docs || []).filter((d) => inEntity(d, selectedEntity));
-  const drafts = docs.filter((d) => d.draft).sort((a, b) => a.draft!.state.localeCompare(b.draft!.state) || a.draft!.submittedAt.localeCompare(b.draft!.submittedAt));
+  // Việc chờ duyệt không ẩn theo bộ lọc pháp nhân: Ban TGĐ mở từ phân hệ 19 phải thấy đúng hồ sơ. Thẻ có ghi pháp nhân.
+  const drafts = (data?.docs || []).filter((d) => d.draft).sort((a, b) => a.draft!.state.localeCompare(b.draft!.state) || a.draft!.submittedAt.localeCompare(b.draft!.submittedAt));
   const official = docs.filter((d) => d.current);
   const q = search.trim().toLowerCase();
   const shown = official
