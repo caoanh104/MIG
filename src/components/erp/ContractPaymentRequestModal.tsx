@@ -1,7 +1,7 @@
 import { Modal } from '../common/Modal';
 import React, { useState } from 'react';
 import { useERP } from '../../context/ERPContext';
-import { vietnamYear } from '../../utils/vietnamYear';
+import { vietnamDate, vietnamYear } from '../../utils/vietnamYear';
 import { buildApprovalRequest } from '../../utils/approvals';
 import { todayVi } from '../../utils/csv';
 import { ERPContract, ContractPaymentRequest, ERPPayment } from '../../types/erp';
@@ -54,7 +54,7 @@ export const ContractPaymentRequestModal: React.FC<ContractPaymentRequestModalPr
   const remainingDebt = Math.max(0, contract.value - (contract.paidAmount || 0));
 
   const [code, setCode] = useState(`ĐNTT-0${nextBatch}/${vietnamYear()}/${company.id}`);
-  const [date, setDate] = useState(new Date().toLocaleDateString('vi-VN'));
+  const [date, setDate] = useState(vietnamDate());
   const [dueDate, setDueDate] = useState(todayVi());
   const [milestoneName, setMilestoneName] = useState(
     `Đề nghị thanh toán Đợt ${nextBatch} theo tiến độ Hợp đồng số ${contract.code}`

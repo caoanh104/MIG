@@ -74,7 +74,7 @@ import {
   INITIAL_CMS_POSTS,
   ALL_SUBSYSTEM_CODES
 } from '../data/rbacSeedData';
-import { defaultContractPeriod, quarterLabel, vietnamYear } from '../utils/vietnamYear';
+import { defaultContractPeriod, quarterLabel, vietnamDate, vietnamYear } from '../utils/vietnamYear';
 import { contractCodeFromQuote } from '../utils/contractNumber';
 import { emulatorLoginEnabled, provisionEmulatorLogin } from '../lib/provisionLogin';
 import { buildPortalAccount, findPortalCustomerByEmail } from '../lib/portalCustomer';
@@ -1583,7 +1583,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return { contract: existingContract, alreadyExisted: true };
     }
 
-    const today = new Date().toLocaleDateString('vi-VN');
+    const today = vietnamDate();
     const randomSuffix = Math.floor(100 + Math.random() * 900);
     const contractCode = contractCodeFromQuote(quote.entity, quote.customerName, randomSuffix);
 

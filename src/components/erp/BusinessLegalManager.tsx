@@ -136,7 +136,9 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
   const [isNewContractOpen, setIsNewContractOpen] = useState(false);
   const [editingContractId, setEditingContractId] = useState<string | null>(null);
   const [cCode, setCCode] = useState(() => suggestedContractCode(recordEntityFor(currentUser, selectedEntity)));
-  const [cSignDate, setCSignDate] = useState(() => new Date().toLocaleDateString('vi-VN'));
+  // null = chưa ai sửa: luôn là hôm nay, kể cả khi màn hình mở qua đêm.
+  const [cSignDateTyped, setCSignDate] = useState<string | null>(null);
+  const cSignDate = cSignDateTyped ?? vietnamDate();
   const [cCustomerId, setCCustomerId] = useState(customers[0]?.id || '');
   const [cDesc, setCDesc] = useState(NEW_CONTRACT_DESC);
   const [cValue, setCValue] = useState<number>(NEW_CONTRACT_VALUE);
@@ -311,7 +313,7 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
     const newQuote: ERPQuote = {
       id: `qt-${Date.now()}`,
       code: `BG-${vietnamYear()}-${quotes.length + 105}/${entity}`,
-      date: new Date().toLocaleDateString('vi-VN'),
+      date: vietnamDate(),
       validUntil: vietnamDate(30),
       customerId: cust.id,
       customerName: cust.name,
@@ -371,7 +373,7 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
   const resetContractForm = () => {
     setEditingContractId(null);
     setCCode(suggestedContractCode(recordEntityFor(currentUser, selectedEntity)));
-    setCSignDate(new Date().toLocaleDateString('vi-VN'));
+    setCSignDate(null);
     setCCustomerId(customers[0]?.id || '');
     setCDesc(NEW_CONTRACT_DESC);
     setCValue(NEW_CONTRACT_VALUE);
@@ -393,7 +395,7 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
     if (!canCreateEdit || contractEditLocked(ct)) return;
     setEditingContractId(ct.id);
     setCCode(ct.code);
-    setCSignDate(ct.signDate || new Date().toLocaleDateString('vi-VN'));
+    setCSignDate(ct.signDate || vietnamDate());
     setCCustomerId(ct.customerId || customers.find((c) => c.name === ct.partnerName)?.id || '');
     setCDesc(ct.description || '');
     setCValue(ct.value || 0);
@@ -531,6 +533,7 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
       })
     );
     setIsNewContractOpen(false);
+    setCSignDate(null);
     contractDraft.clearSavedDraft();
     onShowToast(`Đã khởi tạo Hợp đồng kinh tế ${newContract.code} (Chờ ký số 2 bên)!`, 'success');
   };

@@ -8,7 +8,7 @@ import { LegalEntityId } from '../../types/mig';
 import { RD_EQUIPMENT_BY_DEPT } from '../../data/migData';
 import { DemoDataBanner } from '../common/DemoDataBanner';
 import { generateAutoSignatureDataUrl, getCompanyProfile } from '../../config/company';
-import { vietnamYear } from '../../utils/vietnamYear';
+import { vietnamDate, vietnamYear } from '../../utils/vietnamYear';
 import { representativeSignature } from '../../utils/companyRepresentative';
 import { buildAssetQrLabelHtml } from '../../utils/assetQrLabel';
 import {
@@ -129,7 +129,7 @@ export const AssetManager: React.FC<AssetManagerProps> = ({
     const newRecord: AssetAssignmentRecord = {
       id: `ah-${Date.now()}`,
       handoverCode,
-      date: new Date().toLocaleDateString('vi-VN'),
+      date: vietnamDate(),
       fromPerson: `Phòng Quản trị Thiết bị (${ assignModalAsset.holderName })`,
       toPerson,
       toPosition,
@@ -201,9 +201,9 @@ export const AssetManager: React.FC<AssetManagerProps> = ({
       serialNumber: newSerial || `SN-${Date.now().toString().slice(-6)}`,
       model: newModel || 'MIG Industrial Spec',
       value: Number(newValue) || 0,
-      purchaseDate: new Date().toLocaleDateString('vi-VN'),
+      purchaseDate: vietnamDate(),
       warrantyUntil: `31/12/${vietnamYear() + 2}`,
-      calibrationDate: new Date().toLocaleDateString('vi-VN'),
+      calibrationDate: vietnamDate(),
       status: 'IN_USE',
       holderName: handoverStaff[0]?.fullName || 'Chưa bàn giao',
       holderPosition: handoverStaff[0]?.title || '',

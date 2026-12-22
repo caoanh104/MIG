@@ -464,10 +464,13 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
   const [actCustId, setActCustId] = useState('');
   const [actOpportunityId, setActOpportunityId] = useState('');
   const [actContactPerson, setActContactPerson] = useState('');
-  const [actDate, setActDate] = useState(() => `${vietnamDate()} 09:30`);
+  // null = chưa ai sửa: luôn tính theo hôm nay, kể cả khi màn hình mở qua đêm.
+  const [actDateTyped, setActDate] = useState<string | null>(null);
+  const actDate = actDateTyped ?? `${vietnamDate()} 09:30`;
   const [actInitialOutcome, setActInitialOutcome] = useState('');
   const [actNextAction, setActNextAction] = useState('');
-  const [actNextDate, setActNextDate] = useState(() => vietnamDate(5));
+  const [actNextDateTyped, setActNextDate] = useState<string | null>(null);
+  const actNextDate = actNextDateTyped ?? vietnamDate(5);
   const [actNextStepModule, setActNextStepModule] = useState<'KD02' | 'KD03' | 'KD05' | 'KD06'>('KD05');
   const [actStatusFilter, setActStatusFilter] = useState<'ALL' | 'PLANNED' | 'OVERDUE' | 'DONE'>('ALL');
 
@@ -758,6 +761,8 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
     setActTitle('');
     setActInitialOutcome('');
     setActNextAction('');
+    setActDate(null);
+    setActNextDate(null);
     onShowToast(
       hasInitialOutcome
         ? `Đã ghi nhận hoạt động & kết quả ${newAct.code} (Gắn kết ${actNextStepModule})!`

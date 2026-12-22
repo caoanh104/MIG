@@ -1,7 +1,7 @@
 import { Modal } from '../common/Modal';
 import React, { useState } from 'react';
 import { ERPContract, ContractAnnex } from '../../types/erp';
-import { endOfYear } from '../../utils/vietnamYear';
+import { endOfYear, vietnamDate } from '../../utils/vietnamYear';
 import { CONTRACT_REAPPROVAL_NOTE } from '../../utils/contractApprovalLock';
 import { representativeSignature } from '../../utils/companyRepresentative';
 import { RepresentativeNotice } from './RepresentativeNotice';
@@ -37,7 +37,7 @@ export const ContractAnnexModal: React.FC<ContractAnnexModalProps> = ({
 
   const nextNum = contract.annexes.length + 1;
   const [code, setCode] = useState(`PL0${nextNum}/${contract.code}`);
-  const [signDate, setSignDate] = useState(new Date().toLocaleDateString('vi-VN'));
+  const [signDate, setSignDate] = useState(vietnamDate());
   const [title, setTitle] = useState('Bổ sung khối lượng thiết bị & hiệu chỉnh tiến độ bàn giao');
   const [contentSummary, setContentSummary] = useState(
     'Hai bên thống nhất bổ sung cấu hình kỹ thuật và điều chỉnh tiến độ bàn giao lô thiết bị theo thực tế triển khai hiện trường.'

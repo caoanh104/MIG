@@ -64,7 +64,9 @@ export const ProjectHRManager: React.FC<ProjectHRManagerProps> = ({
   const [tProjectName, setTProjectName] = useState(`Dự án R&D & Triển khai Thiết bị MIG ${vietnamYear()}`);
   const [tAssignee, setTAssignee] = useState(employees[0]?.fullName || 'KS. Trần Đức Minh');
   const [tDept, setTDept] = useState('Khối Phần cứng (Hardware R&D)');
-  const [tDueDate, setTDueDate] = useState(() => vietnamDate(14));
+  // null = chưa ai sửa: luôn tính theo hôm nay.
+  const [tDueDateTyped, setTDueDate] = useState<string | null>(null);
+  const tDueDate = tDueDateTyped ?? vietnamDate(14);
   const [tPriority, setTPriority] = useState<ERPTask['priority']>('HIGH');
 
   // Employee Form
@@ -106,6 +108,7 @@ export const ProjectHRManager: React.FC<ProjectHRManagerProps> = ({
       await upsertTask(newTask);
       setIsTaskModalOpen(false);
       setTTitle('');
+      setTDueDate(null);
       taskDraft.clearSavedDraft();
       onShowToast(`Đã giao việc "${newTask.title}" cho ${newTask.assignee}!`, 'success');
     } catch (err) {

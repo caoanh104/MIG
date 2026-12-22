@@ -965,7 +965,7 @@ export function OpportunityQuoteButton({
                 const quote = {
                   id: quoteId,
                   code: `BG-${vietnamYear()}-${quotes.length + 101}/${entity}`,
-                  date: new Date().toLocaleDateString('vi-VN'),
+                  date: vietnamDate(),
                   validUntil: vietnamDate(30),
                   customerId: lead.customerId,
                   customerName: lead.customerName,

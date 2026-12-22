@@ -1,7 +1,7 @@
 import { Modal } from '../common/Modal';
 import React, { useState } from 'react';
 import { useERP } from '../../context/ERPContext';
-import { vietnamYear } from '../../utils/vietnamYear';
+import { vietnamDate, vietnamYear } from '../../utils/vietnamYear';
 import { buildApprovalRequest } from '../../utils/approvals';
 import { ERPContract, ContractAcceptance } from '../../types/erp';
 import { getCompanyProfile } from '../../config/company';
@@ -50,7 +50,7 @@ export const ContractAcceptanceModal: React.FC<ContractAcceptanceModalProps> = (
   const nextBatch = list.length + 1;
   const [docType, setDocType] = useState<'ACCEPTANCE' | 'HANDOVER'>('ACCEPTANCE');
   const [code, setCode] = useState(`BBNT-0${nextBatch}/${vietnamYear()}/${contract.code.split('/').pop() || company.id}`);
-  const [date, setDate] = useState(new Date().toLocaleDateString('vi-VN'));
+  const [date, setDate] = useState(vietnamDate());
   const [title, setTitle] = useState(`Biên bản Nghiệm thu Kỹ thuật & Bàn giao Đợt ${nextBatch}`);
   const [location, setLocation] = useState(contract.deliveryLocation || contract.partnerAddress);
   const [itemName, setItemName] = useState(contract.description);
