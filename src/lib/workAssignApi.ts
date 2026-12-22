@@ -96,7 +96,7 @@ export async function writeAssign(actor: OfficeActor, payload: Record<string, un
 export async function adoptMeetingTasks(actor: OfficeActor, meetingId: string, newTaskIds: string[]): Promise<string> {
   try {
     const skipped = await writeAssign(actor, { action: 'adoptMeeting', meetingId, newTaskIds });
-    return skipped.length ? `Đã lưu biên bản. Chưa giao chính thức được cho: ${skipped.join(', ')}. Mời người này vào cuộc họp rồi lưu lại biên bản, hoặc nhờ trưởng phòng giao.` : '';
+    return skipped.length ? `Đã lưu biên bản. Chưa giao chính thức được cho: ${skipped.join(', ')}. Trưởng phòng của người nhận, chủ trì là trưởng phòng hoặc Ban Tổng Giám đốc vào Mục 23, thẻ Giao việc, bấm Giao chính thức.` : '';
   } catch (error) {
     console.warn('Chưa đưa được việc từ biên bản vào danh sách Giao việc', error);
     return 'Đã lưu biên bản, nhưng chưa giao chính thức và chưa báo được người nhận. Ít phút nữa mở lại biên bản và bấm lưu lần nữa.';

@@ -8,6 +8,7 @@ import {
   canWorkOn,
   daysLate,
   dueState,
+  formalizerNames,
   isInformal,
   mayAssign,
   PRIORITY_TEXT,
@@ -43,14 +44,14 @@ export const AssignDetail: React.FC<Props> = ({ me, task, accounts, today, busy,
 
   const t = task as unknown as Record<string, unknown>;
   const informal = isInformal(task);
-  // Việc họp do trình duyệt ghi đã xong thì chưa tính là đóng: người phụ trách vẫn cập nhật, máy chủ đưa về đang làm.
+  // Việc họp do trình duyệt ghi đã xong thì chưa tính là đóng: giao chính thức thì máy chủ đưa về đang làm.
   const closed = (task.status === 'DONE' && !informal) || !!task.cancelledAt;
   const review = task.status === 'REVIEW';
   const formalize = canFormalize(me, task, accounts);
   const manage = !informal && canManageTask(me, t);
-  const work = canWorkOn(me, t);
+  const work = !informal && canWorkOn(me, t);
   const delegate = !informal && canDelegate(me, t);
-  const overdue = dueState(informal ? { ...task, status: 'IN_PROGRESS' } : task, today) === 'overdue';
+  const overdue = dueState(task, today) === 'overdue';
   const needLate = overdue && !(task.lateReason && task.lateFor === task.dueIso);
   const people = useMemo(() => candidates(me, accounts).filter((p) => p.id !== task.assigneeUid), [me, accounts, task.assigneeUid]);
   const open = (next: Mode) => { setMode(next); setNote(''); setLate(''); setLocalError(''); setProgress(Math.min(task.progress, 99)); };
@@ -107,7 +108,7 @@ export const AssignDetail: React.FC<Props> = ({ me, task, accounts, today, busy,
 
       {informal && (
         <p className="rounded-lg bg-amber-50 px-3 py-2 text-amber-900">
-          Việc ghi trong biên bản họp, chưa giao chính thức. {formalize ? 'Bấm Giao chính thức để giao và theo dõi việc này.' : 'Người dự họp cập nhật được ngay; nếu không, nhờ trưởng phòng hoặc Ban Tổng Giám đốc giao chính thức.'}
+          Việc ghi trong biên bản họp, chưa giao chính thức. {formalize ? 'Bấm Giao chính thức để giao và theo dõi việc này.' : `Người giao chính thức được: ${formalizerNames(task, accounts)}.`}
         </p>
       )}
       {!mode && (

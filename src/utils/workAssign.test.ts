@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import type { ERPTask, ERPUserAccount } from '../types/erp';
 import {
-  assignQueries, candidates, canFormalize, countTasks, daysLate, dueState, inScope, isoOf, matchesFilter, mayAssign, meetingTasks, normalizeTask, scopesFor, searchTask, sortTasks, statusText, viewerActor,
+  assignQueries, candidates, canFormalize, countTasks, daysLate, dueState, formalizerNames, inScope, isoOf, matchesFilter, mayAssign, meetingTasks, normalizeTask, scopesFor, searchTask, sortTasks, statusText, viewerActor,
 } from './workAssign';
 import { isAssigned, projectTasks } from './assignedTask';
 
@@ -75,6 +75,13 @@ assert.deepEqual((['open', 'overdue', 'review', 'closed'] as const).map((k) => m
 assert.equal(statusText(meetingTasks(olds, accounts, by('nv1'))[0]), 'Chưa giao chính thức');
 assert.equal(statusText(meetingTasks([{ ...olds[0], status: 'REVIEW' } as ERPTask], accounts, by('nv1'))[0]), 'Chưa giao chính thức');
 assert.deepEqual(['troly', 'tp', 'nv1'].map((id) => canFormalize(by(id), done, accounts)), [true, true, false]);
+assert.equal(formalizerNames(done, accounts), 'Người tp, Ban Tổng Giám đốc');
+const kt = { ...old('tsk-oa-m-9', 'Người kt'), meetingUids: ['nv1', 'tp'], chairUid: 'tp' } as ERPTask;
+const [ktTp, ktNv] = ['tp', 'nv1'].map((id) => meetingTasks([kt], accounts, by(id))[0]);
+assert.equal(canFormalize(by('tp'), ktTp, accounts), true, 'chủ trì là trưởng phòng');
+assert.equal(canFormalize(by('nv1'), ktNv, accounts), false, 'người ghi biên bản thấy việc nhưng không giao được');
+assert.equal(inScope(by('nv1'), ktNv, 'given'), true);
+assert.equal(formalizerNames(ktNv, accounts), 'Người tp (chủ trì), Ban Tổng Giám đốc');
 assert.equal(canFormalize(by('troly'), dept, accounts), false, 'việc đã giao chính thức thì không giao lại');
 assert.deepEqual(meetingTasks(olds, accounts, by('tp')).map((x) => x.id), ['tsk-oa-m-1']);
 assert.deepEqual(meetingTasks(olds, accounts, by('troly')).map((x) => x.id), ['tsk-oa-m-1', 'tsk-oa-m-2']);

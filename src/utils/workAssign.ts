@@ -89,6 +89,8 @@ export function normalizeTask(raw: Rec & { id: string }): AssignedTask {
   };
 }
 
+const runsMeeting = (me: Actor, t: AssignedTask): boolean => isInformal(t) && (t.meetingUids || []).some((id) => me.ids.includes(id));
+
 /** Việc sinh từ biên bản họp trước khi có màn Giao việc: chỉ có tên người nhận, nối về tài khoản khi tên không trùng. */
 export function meetingTasks(tasks: readonly ERPTask[], accounts: readonly ERPUserAccount[], me: Actor): AssignedTask[] {
   const rows: AssignedTask[] = [];
@@ -110,7 +112,7 @@ export function meetingTasks(tasks: readonly ERPTask[], accounts: readonly ERPUs
       giverName: 'Biên bản họp',
       open: task.status !== 'DONE',
     });
-    if (me.board || me.ids.includes(row.assigneeUid) || headOfTask(me, row as unknown as Rec)) rows.push(row);
+    if (me.board || me.ids.includes(row.assigneeUid) || runsMeeting(me, row) || headOfTask(me, row as unknown as Rec)) rows.push(row);
   }
   return rows;
 }
@@ -127,7 +129,7 @@ export const SCOPE_TEXT: Record<Scope, string> = {
 export function inScope(me: Actor, t: AssignedTask, scope: Scope): boolean {
   switch (scope) {
     case 'mine': return me.ids.includes(t.assigneeUid);
-    case 'given': return me.ids.includes(t.giverUid);
+    case 'given': return me.ids.includes(t.giverUid) || runsMeeting(me, t);
     case 'coord': return t.coordUids.some((id) => me.ids.includes(id));
     case 'dept': return headOfTask(me, t as unknown as Rec);
     default: return me.board;
@@ -238,7 +240,17 @@ export function candidates(me: Actor, accounts: readonly ERPUserAccount[], nowMs
 export function canFormalize(me: Actor, t: AssignedTask, accounts: readonly ERPUserAccount[], nowMs = Date.now()): boolean {
   if (!isInformal(t)) return false;
   const who = accounts.find((a) => a.id === t.assigneeUid);
-  return me.board || (!!who && canAssignTo(me, person(who.id, who as unknown as Rec), nowMs));
+  return me.board || (me.heads.length > 0 && runsMeeting(me, t)) || (!!who && canAssignTo(me, person(who.id, who as unknown as Rec), nowMs));
+}
+
+/** Ai bấm được Giao chính thức cho việc này, để người ghi biên bản và người nhận biết cần nhờ ai. */
+export function formalizerNames(t: AssignedTask, accounts: readonly ERPUserAccount[], nowMs = Date.now()): string {
+  const who = accounts.find((a) => a.id === t.assigneeUid);
+  const names = accounts.filter((a) => working(a) && (a.accountKind || 'STAFF') === 'STAFF').filter((a) => {
+    const actor = makeActor(a.id, a as unknown as Rec, [a.id], false, nowMs);
+    return !actor.board && ((!!who && canAssignTo(actor, person(who.id, who as unknown as Rec), nowMs)) || (a.id === t.chairUid && actor.heads.length > 0));
+  }).map((a) => (a.id === t.chairUid ? `${a.fullName} (chủ trì)` : a.fullName));
+  return [...names.slice(0, 4), 'Ban Tổng Giám đốc'].join(', ');
 }
 
 export function searchCandidate(c: Candidate, q: string): boolean {
