@@ -245,7 +245,7 @@ async function main() {
     for (const [name, contentType] of [
       ['macro.xlsm', XLSX], ['macro.xlsm', 'application/vnd.ms-excel.sheet.macroEnabled.12'], ['macro.docm', DOCX],
       ['trang.html', 'text/html'], ['trang.html', 'image/png'], ['TRANG.HTML', 'image/png'],
-      ['hinh.svg', 'image/svg+xml'], ['hinh.svg', 'image/png'], ['cai.exe', 'application/pdf'], ['cai.exe', 'image/png'],
+      ['so.xlsx', 'image/png'], ['SO.PDF', 'video/mp4'], ['hinh.svg', 'image/svg+xml'], ['hinh.svg', 'image/png'], ['cai.exe', 'application/pdf'], ['cai.exe', 'image/png'],
     ]) {
       await expectDeny(
         `${name} as ${contentType} is denied`,

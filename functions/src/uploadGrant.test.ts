@@ -133,6 +133,9 @@ for (const [leaf, contentType] of [
   assert.match(fileIntentIssue({ leaf, contentType, size: 0 }) || '', /trống/, leaf);
 }
 assert.match(fileIntentIssue({ leaf: 'tailieu01-so.xlsx', contentType: 'application/pdf', size: 5 }) || '', /không khớp/);
+// Khai tài liệu là ảnh hay video để lách mức 20 MB: không nhận.
+assert.match(fileIntentIssue({ leaf: 'tailieu01-so.xlsx', contentType: 'image/png', size: 5 }) || '', /không khớp/);
+assert.match(fileIntentIssue({ leaf: 'tailieu01-so.PDF', contentType: 'video/mp4', size: 5 }) || '', /không khớp/);
 assert.match(fileIntentIssue({ leaf: 'tailieu01-so', contentType: XLSX, size: 5 }) || '', /không khớp/);
 for (const [leaf, contentType] of [
   ['tailieu01-so.xlsm', XLSX], ['tailieu01-so.xlsm', 'application/vnd.ms-excel.sheet.macroEnabled.12'],

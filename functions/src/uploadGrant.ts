@@ -84,9 +84,10 @@ export function fileIntentIssue(file: UploadFileIntent): string | null {
   if (BLOCKED_SUPPORT_FILE.test(file.leaf)) {
     return 'Chỉ nhận ảnh, video và tài liệu. Không nhận tệp web, tệp chạy được hoặc tệp có macro.';
   }
-  if (typeof file.contentType === 'string' && SUPPORT_DOCUMENTS.has(file.contentType)) {
-    const ext = file.leaf.slice(file.leaf.lastIndexOf('.') + 1);
-    if (!Object.prototype.hasOwnProperty.call(SUPPORT_DOCUMENT_TYPES, ext) || SUPPORT_DOCUMENT_TYPES[ext] !== file.contentType) {
+  const ext = file.leaf.slice(file.leaf.lastIndexOf('.') + 1).toLowerCase();
+  const documentName = Object.prototype.hasOwnProperty.call(SUPPORT_DOCUMENT_TYPES, ext);
+  if (documentName || (typeof file.contentType === 'string' && SUPPORT_DOCUMENTS.has(file.contentType))) {
+    if (!documentName || SUPPORT_DOCUMENT_TYPES[ext] !== file.contentType) {
       return 'Tên tệp không khớp loại tài liệu.';
     }
     if (!Number.isFinite(file.size) || file.size <= 0 || file.size > MAX_SUPPORT_DOCUMENT_BYTES) {

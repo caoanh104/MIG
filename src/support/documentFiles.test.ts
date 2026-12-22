@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import {
   MAX_SUPPORT_DOCUMENT_BYTES,
   SUPPORT_DOCUMENT_TYPES,
+  likelyInline,
   opensInline,
   supportDocumentType,
   supportDownloadName,
@@ -34,6 +35,13 @@ assert.equal(opensInline('video/mp4; codecs=avc1'), true);
 for (const type of [...Object.values(SUPPORT_DOCUMENT_TYPES), 'text/html', 'image/svg+xml', 'application/octet-stream', '']) {
   assert.equal(opensInline(type), false, type);
 }
+
+// Phiếu cũ lưu loại trống, image/jpg, video/mov: ảnh và video vẫn mở xem, tài liệu vẫn tải về.
+assert.equal(likelyInline('', 'mig-support/GY-1/u/abc12345-anh.heic'), true);
+assert.equal(likelyInline('image/jpg', 'mig-support/GY-1/u/abc12345-anh.jpg'), true);
+assert.equal(likelyInline('video/mov', 'mig-support/GY-1/u/abc12345-quay.mov'), true);
+assert.equal(likelyInline('image/png', 'mig-support/GY-1/u/abc12345-so.xlsx'), false);
+assert.equal(likelyInline('', 'mig-support/GY-1/u/abc12345-la'), false);
 
 const stored = 'mig-support/GY-0005/uid-1/abc12345-S_lao_ng.xlsx';
 assert.equal(supportDownloadName('Sổ lao động 2026.xlsx', stored), 'Sổ lao động 2026.xlsx');

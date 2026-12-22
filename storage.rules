@@ -94,7 +94,7 @@ service firebase.storage {
         fileIdOk(fileId) &&
         uid == request.auth.uid &&
         supportNameOk(fileId) &&
-        (allowedType() || supportDocOk(fileId)) &&
+        (fileId.lower().matches('.*[.](xlsx|xls|docx|pdf|csv)$') ? supportDocOk(fileId) : allowedType()) &&
         request.resource.size > 0 &&
         request.resource.size < 104857600 &&
         request.resource.metadata.get('uploaderUid', '') == request.auth.uid &&

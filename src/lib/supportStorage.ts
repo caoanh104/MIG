@@ -5,6 +5,7 @@ import { buildSupportStoragePath } from '../support/attachmentAccess';
 import { contentTypeForUpload, isAllowedSupportFile } from '../support/captureSupport';
 import {
   MAX_SUPPORT_MEDIA_BYTES,
+  likelyInline,
   opensInline,
   supportDocumentType,
   supportDownloadName,
@@ -138,7 +139,7 @@ export async function blobUrlFor(path: string): Promise<string> {
  * không bao giờ hiển thị trong trang.
  */
 export async function openSupportAttachment(file: { name: string; contentType: string; storagePath: string }): Promise<void> {
-  const inline = opensInline(file.contentType || '') && !supportDocumentType(file.storagePath);
+  const inline = likelyInline(file.contentType || '', file.storagePath);
   // Mở thẻ ngay trong lượt bấm, nếu chờ tải xong trình duyệt sẽ chặn.
   const popup = inline ? window.open('', '_blank') : null;
   if (popup) popup.opener = null;

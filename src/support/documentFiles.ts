@@ -52,6 +52,17 @@ export function opensInline(contentType: string): boolean {
   return INLINE_TYPES.has((contentType || '').toLowerCase().split(';')[0].trim());
 }
 
+const INLINE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'webp', 'heic', 'heif', 'mp4', 'webm', 'mov']);
+
+/**
+ * Đoán trước khi tải để kịp mở thẻ mới. Phiếu cũ lưu nguyên loại trình duyệt báo (trống, image/jpg,
+ * video/mov) nên xét cả đuôi tệp. Quyết định cuối vẫn theo loại thật của tệp tải về.
+ */
+export function likelyInline(contentType: string, storagePath: string): boolean {
+  if (supportDocumentType(storagePath)) return false;
+  return opensInline(contentType) || INLINE_EXTENSIONS.has(fileExtension(storagePath));
+}
+
 /**
  * Tên khi tải về: giữ tên gốc. Đuôi phải trùng đuôi đã được kho tệp kiểm,
  * để không ai đổi tên hiển thị trên phiếu thành tệp chạy được.
