@@ -42,6 +42,7 @@ export const AssignForm: React.FC<Props> = ({ me, authUid, accounts, today, edit
   const [mode, setMode] = useState<'people' | 'dept'>('people');
   const [uids, setUids] = useState<string[]>([]);
   const [dept, setDept] = useState('');
+  const [company, setCompany] = useState(me.entity === 'MVN' || me.entity === 'MSG' ? me.entity : 'MIG');
   const [coords, setCoords] = useState<string[]>(editing?.coordUids || []);
   const [sourceKind, setSourceKind] = useState<AssignSource>('OTHER');
   const [sourceText, setSourceText] = useState('');
@@ -72,6 +73,10 @@ export const AssignForm: React.FC<Props> = ({ me, authUid, accounts, today, edit
     return () => { stop = true; };
   }, [authUid, editing]);
 
+  // Người nhận dùng chung các công ty: hỏi việc thuộc công ty nào, để trưởng phòng và người phối hợp của công ty đó đọc được.
+  const chosenIds = mode === 'dept' ? [dept.split('|')[1]] : uids;
+  const askCompany = !editing && (me.board || me.entity === 'ALL') && people.some((p) => p.entity === 'ALL' && chosenIds.includes(p.id));
+
   const submit = (event: React.FormEvent) => {
     event.preventDefault();
     const issue = !title.trim() ? 'Nhập tên việc.'
@@ -87,8 +92,9 @@ export const AssignForm: React.FC<Props> = ({ me, authUid, accounts, today, edit
       onSubmit({ action: 'edit', id: editing.id, ...base });
       return;
     }
+    const targetEntity = askCompany ? company : '';
     const [targetDept, targetHeadUid] = mode === 'dept' ? dept.split('|') : ['', ''];
-    onSubmit({ action: 'create', batchId, ...base, sourceKind, sourceText: sourceText.trim(), targetUids: mode === 'people' ? uids : [], targetDept, targetHeadUid });
+    onSubmit({ action: 'create', batchId, ...base, sourceKind, sourceText: sourceText.trim(), targetUids: mode === 'people' ? uids : [], targetDept, targetHeadUid, targetEntity });
   };
   const deptHead = deptOptions.find((d) => d.key === dept)?.head;
 
@@ -139,6 +145,13 @@ export const AssignForm: React.FC<Props> = ({ me, authUid, accounts, today, edit
         </>
       )}
 
+      {askCompany && (
+        <label className={label}>Việc thuộc công ty
+          <select className={`${field} mt-1 font-normal`} value={company} onChange={(e) => setCompany(e.target.value)}>
+            {['MIG', 'MVN', 'MSG'].map((x) => <option key={x} value={x}>{x}</option>)}
+          </select>
+        </label>
+      )}
       <PeoplePick label="Người phối hợp (không bắt buộc)" people={coordPeople} selected={coords} max={MAX_COORDS} onChange={setCoords} />
 
       {!editing && (

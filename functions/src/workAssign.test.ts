@@ -31,12 +31,19 @@ user('tpall', 'KHOI_SAN_XUAT_MES', 'DEPT_HEAD', { entity: 'ALL' });
 user('nvall', 'KHOI_SAN_XUAT_MES', 'STAFF', { entity: 'ALL' });
 user('tudat', 'PHONG_KINH_DOANH', 'STAFF', { title: 'Trợ lý Ban Tổng Giám đốc' });
 
+// Tài khoản cũ: uid đăng nhập khác mã hồ sơ, nối qua email.
+user('hoso', 'PHONG_KINH_DOANH');
+db.set('erp_user_by_email/hoso@mig.com.vn', { profileId: 'hoso' });
+user('thieu', 'PHONG_KINH_DOANH');
+delete db.get('erp_users/thieu')!.status;
+
 async function run(uid: string, input: Doc, nowMs = NOW): Promise<AssignResult> {
   const r = await planWorkAssign(
-    { uid, email: `${uid}@mig.com.vn`, emailVerified: true, claims: {} },
+    { uid, email: uid === 'dangnhap' ? 'hoso@mig.com.vn' : `${uid}@mig.com.vn`, emailVerified: true, claims: {} },
     input,
     {
       read: async (path) => db.get(path) || null,
+      profileOf: async (id) => (id === 'dangnhap' ? 'hoso' : ''),
       heads: async (dept) => [...db].filter(([k, d]) => k.startsWith('erp_users/') &&
         ((d.role === 'DEPT_HEAD' && d.departmentCode === dept) || ((d.extraDeptHeadUntil as Doc | undefined)?.[dept] as number) > nowMs))
         .map(([k, data]) => ({ id: k.slice(10), data })),
@@ -105,6 +112,13 @@ async function main() {
   ok(await run('troly', twice));
   r = ok(await run('troly', twice));
   assert.equal(r.writes.length, 0, 'gửi lại không tạo trùng');
+  assert.equal(ok(await run('troly', twice, LATER)).writes.length, 0, 'gửi lại sau hạn vẫn nhận ra việc đã lưu');
+  no(await run('troly', form(), LATER), 'invalid-argument', 'giao mới với hạn đã qua');
+  ok(await run('tpkd', form({ targetUids: ['thieu'] })));
+  // Người giao và người nhận đều dùng chung các công ty: việc theo công ty được chọn.
+  assert.equal(ok(await run('linh', form({ targetUids: ['nvall'], targetEntity: 'MVN' }))).writes[0].data.entity, 'MVN');
+  assert.equal(ok(await run('linh', form({ targetUids: [], targetDept: 'KHOI_SAN_XUAT_MES', targetHeadUid: 'tpall', targetEntity: 'MSG' }))).writes[0].data.entity, 'MSG');
+  assert.equal(ok(await run('tpkd', form({ targetUids: ['nv1'], targetEntity: 'MVN' }))).writes[0].data.entity, 'MIG', 'trưởng phòng một công ty không giao sang công ty khác');
   no(await run('troly', { ...twice, title: 'Tên khác' }), 'failed-precondition', 'gửi lại nhưng đã sửa nội dung');
   no(await run('troly', { ...twice, coordUids: ['nv2'] }), 'failed-precondition', 'gửi lại nhưng đổi người phối hợp');
   no(await run('troly', { ...twice, targetUids: ['nv1', 'nv2'] }), 'failed-precondition', 'gửi lại nhưng thêm người');
@@ -229,6 +243,14 @@ async function main() {
   no(await run('kt', { action: 'adopt', id: 'tsk-oa-oa-m5-1' }), 'permission-denied', 'người nhận không tự thành người giao');
   db.set('erp_office_admin/oa-m6', meeting({ id: 'oa-m6', ownerUid: 'nv1', chairUid: 'nv1', participantUids: ['tpkd'], conclusions: [{ id: 'c', text: 'Của trưởng phòng', assigneeUid: 'tpkd', deadline: '', taskId: 'tsk-oa-oa-m6-1' }] }));
   legacy('tsk-oa-oa-m6-1', { projectCode: 'oa-m6' });
+  // Tài khoản cũ: biên bản ghi uid đăng nhập, người nhận ghi mã hồ sơ; vẫn nhận ra cùng một người, dù ai bấm lưu.
+  for (const [mid, who] of [['oa-m8', 'dangnhap'], ['oa-m10', 'nv2']]) {
+    db.set(`erp_office_admin/${mid}`, meeting({ id: mid, ownerUid: 'dangnhap', chairUid: 'nv2', participantUids: [], conclusions: [{ id: 'c', text: 'Tự nhận', assigneeUid: 'hoso', deadline: '', taskId: `tsk-oa-${mid}-1` }] }));
+    ok(await run(who, { action: 'adoptMeeting', meetingId: mid }));
+    assert.equal(task(`tsk-oa-${mid}-1`)?.giverUid, 'nv2', `người nhận không là người giao (${who})`);
+    ok(await run('dangnhap', { action: 'complete', id: `tsk-oa-${mid}-1` }));
+    no(await run('dangnhap', { action: 'confirm', id: `tsk-oa-${mid}-1` }), 'permission-denied', 'không tự xác nhận');
+  }
   // Người ghi biên bản tự nhận việc trong cuộc họp người khác chủ trì: chủ trì là người giao, không tự xác nhận được.
   db.set('erp_office_admin/oa-m7', meeting({ id: 'oa-m7', ownerUid: 'nv1', chairUid: 'nv2', chairName: 'Người nv2', conclusions: [{ id: 'c', text: 'Tự nhận', assigneeUid: 'nv1', deadline: '', taskId: 'tsk-oa-oa-m7-1' }] }));
   ok(await run('nv1', { action: 'adoptMeeting', meetingId: 'oa-m7' }));

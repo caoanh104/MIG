@@ -63,6 +63,12 @@ export const writeWorkAssign = onCall({ region: 'asia-southeast1', serviceAccoun
           const snap = await tx.get(store.doc(path));
           return snap.exists ? (snap.data() as Record<string, unknown>) : null;
         },
+        profileOf: async (id) => {
+          const mail = await getAuth().getUser(id).then((u) => (u.emailVerified ? (u.email || '').trim().toLowerCase() : ''), () => '');
+          const snap = mail ? await tx.get(store.collection('erp_user_by_email').doc(mail)) : null;
+          const profileId = snap?.exists ? snap.get('profileId') : '';
+          return typeof profileId === 'string' ? profileId : '';
+        },
         heads: async (dept) => {
           const main = await tx.get(users.where('departmentCode', '==', dept).where('role', '==', 'DEPT_HEAD').limit(30));
           const extra = await tx.get(users.where(new FieldPath(EXTRA_DEPT_HEAD_FIELD, dept), '>', nowMs).limit(30));

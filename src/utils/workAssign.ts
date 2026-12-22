@@ -25,8 +25,11 @@ export const SOURCE_TEXT: Record<AssignSource, string> = {
   OTHER: 'Việc khác',
 };
 
+/** Hồ sơ cũ thiếu trạng thái được coi là đang làm việc, như rules và máy chủ. */
+const working = (a: Pick<ERPUserAccount, 'status'>): boolean => (a.status || 'ACTIVE') === 'ACTIVE';
+
 export function viewerActor(user: ERPUserAccount | null | undefined, authUid: string, nowMs = Date.now()): Actor | null {
-  if (!user || user.status !== 'ACTIVE' || (user.accountKind || 'STAFF') !== 'STAFF') return null;
+  if (!user || !working(user) || (user.accountKind || 'STAFF') !== 'STAFF') return null;
   return makeActor(user.id, user as unknown as Rec, [authUid, user.id], user.role === 'SUPREME_ADMIN', nowMs);
 }
 
@@ -92,7 +95,7 @@ export function meetingTasks(tasks: readonly ERPTask[], accounts: readonly ERPUs
   for (const task of tasks) {
     if (!isMeetingTask(task) || isAssigned(task)) continue;
     const known = (task as Partial<AssignedTask>).assigneeUid || '';
-    const hits = accounts.filter((a) => a.accountKind !== 'CUSTOMER' && a.status === 'ACTIVE' && (known ? a.id === known : a.fullName === task.assignee));
+    const hits = accounts.filter((a) => a.accountKind !== 'CUSTOMER' && working(a) && (known ? a.id === known : a.fullName === task.assignee));
     const who = hits.length === 1 ? hits[0] : null;
     const row = normalizeTask({
       ...(task as unknown as Rec),
@@ -219,7 +222,7 @@ export interface Candidate {
 /** Người mà `me` chọn được làm người phụ trách / phối hợp. */
 export function candidates(me: Actor, accounts: readonly ERPUserAccount[], nowMs = Date.now()): Candidate[] {
   return accounts
-    .filter((a) => a.status === 'ACTIVE' && (a.accountKind || 'STAFF') === 'STAFF')
+    .filter((a) => working(a) && (a.accountKind || 'STAFF') === 'STAFF')
     .map((a) => ({ a, p: person(a.id, a as unknown as Rec) }))
     .filter(({ p }) => canAssignTo(me, p, nowMs))
     .map(({ a, p }) => ({ a, p, headDepts: makeActor(p.id, a as unknown as Rec, [], false, nowMs).heads }))
