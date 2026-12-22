@@ -374,7 +374,11 @@ function meetingRows(m: Doc): MeetingRow[] {
 async function fromMeeting(store: AssignStore, me: Actor, m: Doc, row: MeetingRow, before: Doc | null, nowIso: string): Promise<Doc> {
   const profile = idOk(row.uid) ? await store.read(`erp_users/${row.uid}`) : null;
   const who = profile && isActiveStaff(profile) ? person(row.uid, profile) : null;
-  const owner = await store.read(`erp_users/${s(m, 'ownerUid') || '-'}`);
+  // Người ghi biên bản tự nhận việc thì chủ trì đứng tên người giao, để không ai tự xác nhận việc của mình khi còn người khác phụ trách họp.
+  const chair = s(m, 'ownerUid') === row.uid && s(m, 'chairUid') !== '' && s(m, 'chairUid') !== row.uid;
+  const giverUid = chair ? s(m, 'chairUid') : s(m, 'ownerUid');
+  const giverName = (chair ? s(m, 'chairName') || 'Chủ trì cuộc họp' : s(m, 'ownerName')) || 'Người ghi biên bản';
+  const owner = await store.read(`erp_users/${giverUid || '-'}`);
   const entity = who && !canRead(who, s(m, 'entity')) ? who.entity : s(m, 'entity') || 'MIG';
   const due = isDay(row.deadline) ? row.deadline : '';
   const meetingName = m.confidential === true ? 'Họp nội bộ' : `Họp: ${s(m, 'title')}`.slice(0, 200);
@@ -399,10 +403,10 @@ async function fromMeeting(store: AssignStore, me: Actor, m: Doc, row: MeetingRo
     targetKind: 'PERSON',
     coordUids: [],
     coordNames: [],
-    giverUid: s(m, 'ownerUid'),
-    giverName: s(m, 'ownerName') || 'Người ghi biên bản',
+    giverUid,
+    giverName,
     giverDept: s(m, 'departmentCode'),
-    giverBoard: isMe(me, m.ownerUid) ? me.board : s(owner || {}, 'departmentCode') === BOARD_DEPT || s(owner || {}, 'role') === 'SUPREME_ADMIN',
+    giverBoard: isMe(me, giverUid) ? me.board : s(owner || {}, 'departmentCode') === BOARD_DEPT || s(owner || {}, 'role') === 'SUPREME_ADMIN',
     sourceKind: 'MEETING',
     sourceText: meetingName,
     meetingId: s(m, 'id'),
@@ -471,7 +475,7 @@ async function loadTask(store: AssignStore, me: Actor, id: unknown, nowMs: numbe
   const row = m && m.kind === 'MEETING' ? meetingRows({ ...m, id: mid }).find((r) => r.taskId === id) : undefined;
   if (!m || !row) return wrong('Việc này thuộc dự án, cập nhật ở phân hệ 13.');
   if (!(await mayAdopt(store, me, m, row, nowMs))) return deny('Việc này chưa giao chính thức. Nhờ trưởng phòng hoặc Ban Tổng Giám đốc bấm Giao chính thức.');
-  return { t: await fromMeeting(store, me, { ...m, id: mid }, row, t, nowIso), formal: false, chosen: isMe(me, m.ownerUid) };
+  return { t: await fromMeeting(store, me, { ...m, id: mid }, row, t, nowIso), formal: false, chosen: isMe(me, m.ownerUid) || isMe(me, m.chairUid) };
 }
 
 async function act(store: AssignStore, me: Actor, input: Doc, nowMs: number): Promise<AssignResult> {
@@ -505,9 +509,9 @@ async function act(store: AssignStore, me: Actor, input: Doc, nowMs: number): Pr
   switch (input.action) {
     case 'adopt': {
       if (formal) wrong('Việc này đã giao chính thức rồi.');
-      // Dự họp chỉ đủ để nhận việc. Bấm giao thì phải là người ghi biên bản hoặc người có quyền giao cho người nhận.
+      // Dự họp chỉ đủ để nhận việc. Bấm giao thì phải là người ghi biên bản, chủ trì hoặc người có quyền giao cho người nhận.
       const to = s(t, 'assigneeUid') ? await getPerson(store, t.assigneeUid) : null;
-      if (!chosen && !(to ? canAssignTo(me, to, nowMs) : me.board)) deny('Chỉ trưởng phòng hoặc Ban Tổng Giám đốc được giao chính thức việc này.');
+      if (!chosen && !(to ? canAssignTo(me, to, nowMs) : me.board)) deny('Chỉ người ghi biên bản, chủ trì, trưởng phòng hoặc Ban Tổng Giám đốc được giao chính thức việc này.');
       // Người bấm giao đứng tên người giao để có người xác nhận khi xong; việc của chính mình thì giữ người giao trong biên bản.
       const patch: Doc = chosen || isMe(me, t.assigneeUid) ? {} : { giverUid: me.id, giverName: me.name, giverDept: me.departmentCode, giverBoard: me.board };
       return save(patch, ['Giao chính thức'], assignedNotices(me, t));

@@ -165,12 +165,14 @@ export function daysLate(dueIso: string, today: string): number {
 export type StatusFilter = 'open' | 'overdue' | 'soon' | 'review' | 'closed';
 
 export function matchesFilter(t: AssignedTask, filter: StatusFilter, today: string): boolean {
-  const closed = t.status === 'DONE' || !!t.cancelledAt;
+  // Việc họp trình duyệt ghi đã xong nhưng chưa ai xác nhận: nằm ở Chờ xác nhận, không nằm ở Đã xong.
+  const claimed = isInformal(t) && t.status === 'DONE';
+  const closed = (t.status === 'DONE' && !claimed) || !!t.cancelledAt;
   if (filter === 'closed') return closed;
   if (closed) return false;
   if (filter === 'overdue') return dueState(t, today) === 'overdue';
   if (filter === 'soon') return dueState(t, today) === 'soon';
-  if (filter === 'review') return t.status === 'REVIEW';
+  if (filter === 'review') return t.status === 'REVIEW' || claimed;
   return true;
 }
 

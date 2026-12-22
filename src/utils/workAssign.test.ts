@@ -71,6 +71,7 @@ assert.deepEqual(meetingTasks(olds, accounts, by('nv1')).map((x) => x.id), ['tsk
 // Việc họp do trình duyệt ghi không bao giờ hiện như đã xác nhận.
 const done = meetingTasks([{ ...olds[0], status: 'DONE', progress: 100 } as ERPTask], accounts, by('troly'))[0];
 assert.equal(statusText(done), 'Chưa giao chính thức, có ghi đã làm xong');
+assert.deepEqual((['open', 'overdue', 'review', 'closed'] as const).map((k) => matchesFilter(done, k, TODAY)), [true, false, true, false]);
 assert.equal(statusText(meetingTasks(olds, accounts, by('nv1'))[0]), 'Chưa giao chính thức');
 assert.equal(statusText(meetingTasks([{ ...olds[0], status: 'REVIEW' } as ERPTask], accounts, by('nv1'))[0]), 'Chưa giao chính thức');
 assert.deepEqual(['troly', 'tp', 'nv1'].map((id) => canFormalize(by(id), done, accounts)), [true, true, false]);

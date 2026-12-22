@@ -229,6 +229,16 @@ async function main() {
   no(await run('kt', { action: 'adopt', id: 'tsk-oa-oa-m5-1' }), 'permission-denied', 'người nhận không tự thành người giao');
   db.set('erp_office_admin/oa-m6', meeting({ id: 'oa-m6', ownerUid: 'nv1', chairUid: 'nv1', participantUids: ['tpkd'], conclusions: [{ id: 'c', text: 'Của trưởng phòng', assigneeUid: 'tpkd', deadline: '', taskId: 'tsk-oa-oa-m6-1' }] }));
   legacy('tsk-oa-oa-m6-1', { projectCode: 'oa-m6' });
+  // Người ghi biên bản tự nhận việc trong cuộc họp người khác chủ trì: chủ trì là người giao, không tự xác nhận được.
+  db.set('erp_office_admin/oa-m7', meeting({ id: 'oa-m7', ownerUid: 'nv1', chairUid: 'nv2', chairName: 'Người nv2', conclusions: [{ id: 'c', text: 'Tự nhận', assigneeUid: 'nv1', deadline: '', taskId: 'tsk-oa-oa-m7-1' }] }));
+  ok(await run('nv1', { action: 'adoptMeeting', meetingId: 'oa-m7' }));
+  assert.equal(task('tsk-oa-oa-m7-1').giverUid, 'nv2');
+  ok(await run('nv1', { action: 'complete', id: 'tsk-oa-oa-m7-1' }));
+  assert.equal(task('tsk-oa-oa-m7-1').status, 'REVIEW');
+  for (const input of [{ action: 'confirm' }, { action: 'edit', title: 'x', dueIso: '2027-05-05' }, { action: 'cancel', note: 'x' }]) {
+    no(await run('nv1', { ...input, id: 'tsk-oa-oa-m7-1' }), 'permission-denied', `người nhận tự ${input.action}`);
+  }
+  ok(await run('nv2', { action: 'confirm', id: 'tsk-oa-oa-m7-1' }));
   ok(await run('tpkd', { action: 'adopt', id: 'tsk-oa-oa-m6-1' }));
   assert.equal(task('tsk-oa-oa-m6-1').giverUid, 'nv1', 'trưởng phòng nhận việc của mình không tự thành người giao');
   no(await run('tpkd', { action: 'confirm', id: 'tsk-oa-oa-m6-1' }), 'permission-denied', 'không tự xác nhận');
