@@ -15,7 +15,7 @@ async function main() {
     try {
       await promise;
     } catch (error) {
-      if (/permission|PERMISSION/.test(String((error as Error).message))) return;
+      if ((error as { code?: string }).code === 'permission-denied') return;
       throw error;
     }
     throw new Error(`EXPECTED DENY: ${name}`);

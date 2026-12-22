@@ -7,7 +7,7 @@ rules_version = '2';
 // còn MIG dùng CSDL có tên. Hàm grantSupportUpload đọc CSDL đó rồi ghi claim
 // migUploadTicket + migUploadExp (hết hạn sau 10 phút). Create chỉ khi claim còn hạn
 // khớp mã phiếu, đoạn uid đúng người gọi, email đã xác minh hoặc là support/admin,
-// tài khoản không khóa, đúng loại tệp và dưới 100 MB.
+// tài khoản không khóa, đúng loại tệp, ảnh và video dưới 100 MB, tài liệu tối đa 20 MB.
 service firebase.storage {
   match /b/{bucket}/o {
     function signedIn() {
@@ -37,6 +37,21 @@ service firebase.storage {
         'image/png', 'image/jpeg', 'image/webp', 'image/heic', 'image/heif',
         'video/mp4', 'video/webm', 'video/quicktime'
       ];
+    }
+    // Đuôi không nhận dù khai là ảnh: trang web, tệp chạy được, tệp có macro.
+    function supportNameOk(fileId) {
+      return !fileId.lower().matches('.*[.](html|htm|xhtml|mht|mhtml|svg|xml|js|mjs|vbs|ps1|bat|cmd|sh|hta|lnk|exe|msi|com|scr|dll|jar|apk|xlsm|xlsb|xltm|xlam|docm|dotm|pptm)$');
+    }
+    // Tài liệu trong phiếu góp ý: đuôi tệp phải đúng loại, tối đa 20 MB.
+    function supportDocOk(fileId) {
+      let contentType = request.resource.contentType;
+      return request.resource.size <= 20971520 && (
+        (fileId.matches('.*[.]xlsx$') && contentType == 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet') ||
+        (fileId.matches('.*[.]xls$') && contentType == 'application/vnd.ms-excel') ||
+        (fileId.matches('.*[.]docx$') && contentType == 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') ||
+        (fileId.matches('.*[.]pdf$') && contentType == 'application/pdf') ||
+        (fileId.matches('.*[.]csv$') && contentType == 'text/csv')
+      );
     }
     function ticketIdOk(ticketId) {
       return ticketId.matches('^GY-[0-9]{4,8}$');
@@ -78,7 +93,8 @@ service firebase.storage {
         ticketIdOk(ticketId) &&
         fileIdOk(fileId) &&
         uid == request.auth.uid &&
-        allowedType() &&
+        supportNameOk(fileId) &&
+        (fileId.lower().matches('.*[.](xlsx|xls|docx|pdf|csv)$') ? supportDocOk(fileId) : allowedType()) &&
         request.resource.size > 0 &&
         request.resource.size < 104857600 &&
         request.resource.metadata.get('uploaderUid', '') == request.auth.uid &&
