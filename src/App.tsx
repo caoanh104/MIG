@@ -119,7 +119,7 @@ function AppContent() {
           const updatedChain = item.approverChain.map(c => ({
             ...c,
             status: 'APPROVED' as const,
-            date: c.date || '16/09/2026 11:30'
+            date: c.date || new Date().toLocaleString('vi-VN')
           }));
           return {
             ...item,

@@ -6,6 +6,7 @@ import { useERP } from '../../context/ERPContext';
 import { ERPTask, ERPEmployee } from '../../types/erp';
 import { LegalEntityId } from '../../types/mig';
 import { PERSONNEL_STRUCTURE } from '../../data/migData';
+import { vietnamDate, vietnamYear } from '../../utils/vietnamYear';
 import { buildApprovalRequest } from '../../utils/approvals';
 import { isAssigned } from '../../utils/assignedTask';
 import { listEntityScope, recordEntityFor } from '../../utils/dutyRoles';
@@ -61,10 +62,12 @@ export const ProjectHRManager: React.FC<ProjectHRManagerProps> = ({
 
   // Task Form
   const [tTitle, setTTitle] = useState('');
-  const [tProjectName, setTProjectName] = useState('Dự án R&D & Triển khai Thiết bị MIG 2026');
+  const [tProjectName, setTProjectName] = useState(`Dự án R&D & Triển khai Thiết bị MIG ${vietnamYear()}`);
   const [tAssignee, setTAssignee] = useState(employees[0]?.fullName || 'KS. Trần Đức Minh');
   const [tDept, setTDept] = useState('Khối Phần cứng (Hardware R&D)');
-  const [tDueDate, setTDueDate] = useState('30/10/2026');
+  // null = chưa ai sửa: luôn tính theo hôm nay.
+  const [tDueDateTyped, setTDueDate] = useState<string | null>(null);
+  const tDueDate = tDueDateTyped ?? vietnamDate(14);
   const [tPriority, setTPriority] = useState<ERPTask['priority']>('HIGH');
 
   // Employee Form
@@ -89,9 +92,9 @@ export const ProjectHRManager: React.FC<ProjectHRManagerProps> = ({
     e.preventDefault();
     const newTask: ERPTask = {
       id: `tsk-${Date.now()}`,
-      code: `TSK-2026-${tasks.length + 105}`,
+      code: `TSK-${vietnamYear()}-${tasks.length + 105}`,
       title: tTitle,
-      projectCode: `PRJ-2026-${tasks.length + 1}`,
+      projectCode: `PRJ-${vietnamYear()}-${tasks.length + 1}`,
       projectName: tProjectName,
       assignee: tAssignee,
       department: tDept,
@@ -106,6 +109,7 @@ export const ProjectHRManager: React.FC<ProjectHRManagerProps> = ({
       await upsertTask(newTask);
       setIsTaskModalOpen(false);
       setTTitle('');
+      setTDueDate(null);
       taskDraft.clearSavedDraft();
       onShowToast(`Đã giao việc "${newTask.title}" cho ${newTask.assignee}!`, 'success');
     } catch (err) {
