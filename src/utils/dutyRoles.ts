@@ -250,6 +250,10 @@ export function canDecideApprovalItem(
   if (item.sourceType === 'erp_attendance' || item.moduleCode === '24_CHAM_CONG') {
     return canDecideAttendanceApproval(user, item);
   }
+  // Hồ sơ năng lực (18): chỉ Ban TGĐ, không tự duyệt trừ quản trị tối cao. Máy chủ (writeCapability) xét lại.
+  if (item.sourceType === 'erp_capability_docs') {
+    return user.role === 'SUPREME_ADMIN' || (user.departmentCode === 'BAN_TONG_GIAM_DOC' && user.id !== item.requesterUid && user.id !== item.createdByUid);
+  }
   if (item.requesterUid && item.requesterUid === user.id) return false;
   if (item.sourceType === 'erp_doc_revisions' || item.moduleCode === '21_KIEM_SOAT_TAI_LIEU') {
     if (item.createdByUid && item.createdByUid === user.id) return false;

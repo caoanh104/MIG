@@ -634,3 +634,7 @@ export { writeOrderDept, readOrderDept } from './orderDeptCallables';
 // Rules chặn trình duyệt ghi partnerReceipts; cổng lập lô (writeOrderLots) chỉ tin trường này. Không triển khai trong PR này:
 //   firebase deploy --only functions:mig:confirmPartnerGoods,functions:mig:writeOrderLots --project leafy-summer-428518-c1
 export { confirmPartnerGoods } from './partnerGoodsCallables';
+// Mục 18 Hồ sơ năng lực & Chứng nhận: Văn phòng trình, Ban TGĐ duyệt (collection erp_capability_docs, không thêm rules).
+// Dùng tài khoản dịch vụ mig-chat, không cần IAM mới. Không triển khai trong PR này:
+//   firebase deploy --only functions:mig:writeCapability,functions:mig:readCapability --project leafy-summer-428518-c1
+export { writeCapability, readCapability } from './capabilityCallables';
