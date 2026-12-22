@@ -962,7 +962,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
                   {receiptContracts.length === 0 && <option value="">{selectedEntity} chưa có hợp đồng</option>}
                   {receiptContracts.map((c) => (
                     <option key={c.id} value={c.id}>
-                      {selectedEntity !== 'ALL' && c.entity !== selectedEntity ? `[${c.entity}] ` : ''}
+                      {selectedEntity !== 'ALL' && asCompanyEntity(c.entity) !== selectedEntity ? `[${asCompanyEntity(c.entity)}] ` : ''}
                       {c.code} - {c.partnerName} (Còn nợ:{' '}
                       {Math.max(0, c.value - (c.paidAmount || 0)).toLocaleString('vi-VN')} đ)
                     </option>
