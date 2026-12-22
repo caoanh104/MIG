@@ -3,11 +3,13 @@ import React, { useRef, useState } from 'react';
 import { useERP } from '../../context/ERPContext';
 import { vietnamDate } from '../../utils/vietnamYear';
 import {
+  isCertainlyNotSaved,
   nextPaymentRequestCode,
   paymentRequestCodeOwner,
-  ReceiptError,
   receiptErrorMessage
 } from '../../utils/receiptCode';
+import { paymentRequestIsSaved } from '../../lib/receiptClaim';
+import { UnconfirmedSaveNotice } from './UnconfirmedSaveNotice';
 import { buildApprovalRequest } from '../../utils/approvals';
 import { todayVi } from '../../utils/csv';
 import { ERPContract, ContractPaymentRequest, ERPPayment } from '../../types/erp';
@@ -42,8 +44,6 @@ interface ContractPaymentRequestModalProps {
   getPublicSigningUrl: (type: 'paymentRequest', contractId: string, subId: string) => string;
 }
 
-const newRequestId = () => `pr-${Date.now()}`;
-
 export const ContractPaymentRequestModal: React.FC<ContractPaymentRequestModalProps> = ({
   isOpen,
   onClose,
@@ -65,11 +65,10 @@ export const ContractPaymentRequestModal: React.FC<ContractPaymentRequestModalPr
   // null = chưa ai sửa: luôn là số trống tiếp theo, kể cả khi người khác vừa lập đề nghị.
   const [typedCode, setTypedCode] = useState<string | null>(null);
   const code = typedCode ?? nextPaymentRequestCode(company.id, nextBatch, contracts, payments);
-  // Giữ nguyên qua các lần bấm lại nên một form chỉ sinh một đề nghị.
-  const draftIdRef = useRef(newRequestId());
   const savingRef = useRef(false);
   const [formError, setFormError] = useState('');
-  const [unfinished, setUnfinished] = useState<{ pr: ContractPaymentRequest; message: string } | null>(null);
+  // Lần lập báo lỗi mà chưa chắc đã lưu: form khóa, gửi lại đúng đề nghị này hoặc đọc máy chủ để biết kết quả.
+  const [unconfirmed, setUnconfirmed] = useState<{ pr: ContractPaymentRequest; message: string } | null>(null);
   const [date, setDate] = useState(vietnamDate());
   const [dueDate, setDueDate] = useState(todayVi());
   const [milestoneName, setMilestoneName] = useState(
@@ -82,6 +81,7 @@ export const ContractPaymentRequestModal: React.FC<ContractPaymentRequestModalPr
     `Hợp đồng kinh tế số ${contract.code}; Biên bản nghiệm thu bàn giao thiết bị; Hóa đơn GTGT điện tử.`
   );
   const [saving, setSaving] = useState(false);
+  const locked = saving || Boolean(unconfirmed);
 
   if (!isOpen) return null;
 
@@ -110,96 +110,93 @@ export const ContractPaymentRequestModal: React.FC<ContractPaymentRequestModalPr
       updatedAt: new Date().toISOString()
     };
     await upsertPayment(linkedReceipt);
-    try {
-      await upsertApproval(
-        buildApprovalRequest({
-          id: `apr-pr-${pr.id}`,
-          title: `Trình duyệt đề nghị thanh toán ${pr.code} — ${contract.partnerName}`,
-          dept: currentUser?.departmentName || 'Phòng Kinh doanh',
-          requester: currentUser?.fullName || 'Kinh doanh MIG',
-          requesterUid: currentUser?.id,
-          entity: contract.entity,
-          sourceType: 'payment_request',
-          sourceId: `${contract.id}/${pr.id}`,
-          moduleCode: 'KD06'
-        })
-      );
-    } catch {
-      throw new ReceiptError('Phiếu thu đã lập nhưng chưa trình duyệt được. Kiểm tra mạng rồi thử lại.');
-    }
+    await upsertApproval(
+      buildApprovalRequest({
+        id: `apr-pr-${pr.id}`,
+        title: `Trình duyệt đề nghị thanh toán ${pr.code} — ${contract.partnerName}`,
+        dept: currentUser?.departmentName || 'Phòng Kinh doanh',
+        requester: currentUser?.fullName || 'Kinh doanh MIG',
+        requesterUid: currentUser?.id,
+        entity: contract.entity,
+        sourceType: 'payment_request',
+        sourceId: `${contract.id}/${pr.id}`,
+        moduleCode: 'KD06'
+      })
+    );
   };
 
-  /** Đề nghị đã nằm trên hợp đồng. Lỗi từ đây chỉ được làm nốt, không lập đề nghị mới. */
-  const completeSavedRequest = async (pr: ContractPaymentRequest) => {
-    try {
-      await finishRequest(pr);
-      setUnfinished(null);
-    } catch (error) {
-      setUnfinished({ pr, message: receiptErrorMessage(error) });
-    }
-  };
-
-  const handleRetry = async () => {
-    if (!unfinished || savingRef.current) return;
+  const whileSaving = async (work: () => Promise<void>) => {
+    if (savingRef.current) return;
     savingRef.current = true;
     setSaving(true);
     try {
-      await completeSavedRequest(unfinished.pr);
+      await work();
     } finally {
       savingRef.current = false;
       setSaving(false);
     }
+  };
+
+  /** Lưu đề nghị lên hợp đồng (bỏ qua nếu đã có) rồi lập phiếu thu và trình duyệt. Chạy lại không sinh bản thứ hai. */
+  const saveRequest = async (pr: ContractPaymentRequest, retry: boolean, alreadyOnContract = false) => {
+    let onContract = alreadyOnContract || list.some((item) => item.id === pr.id);
+    try {
+      if (!onContract) {
+        await onSaveContract({ ...contract, paymentRequests: [...list, pr], updatedAt: new Date().toISOString() });
+        onContract = true;
+      }
+      await finishRequest(pr);
+      setUnconfirmed(null);
+      setTypedCode(null);
+      setSelectedPR(pr);
+      setIsCreating(false);
+    } catch (error) {
+      const message = receiptErrorMessage(error);
+      // Chỉ mở khóa khi chắc chắn chưa có gì được ghi: đề nghị đã nằm trên hợp đồng thì phải làm nốt.
+      if (!retry && !onContract && isCertainlyNotSaved(error)) setFormError(message);
+      else setUnconfirmed({ pr, message: onContract ? `Đề nghị ${pr.code} đã lưu, phiếu thu hoặc tờ trình chưa xong. ${message}` : message });
+    }
+  };
+
+  const checkRequest = async (pr: ContractPaymentRequest) => {
+    let onContract: boolean;
+    try {
+      onContract = await paymentRequestIsSaved(contract.id, pr.id);
+    } catch {
+      setUnconfirmed({ pr, message: 'Chưa đọc được máy chủ để kiểm tra.' });
+      return;
+    }
+    if (onContract) return saveRequest(pr, true, true);
+    setUnconfirmed(null);
+    setTypedCode(null);
+    setFormError('Máy chủ chưa lưu đề nghị này. Có thể sửa rồi lập lại.');
   };
 
   const handleCreatePR = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (savingRef.current) return;
+    if (locked) return;
     setFormError('');
     const requestCode = code.trim();
-    const owner = paymentRequestCodeOwner(requestCode, draftIdRef.current, contracts, payments);
+    const owner = paymentRequestCodeOwner(requestCode, '', contracts, payments);
     if (owner) {
       setFormError(`Số ${requestCode} đã dùng ở hợp đồng ${owner}. Hãy chọn số khác.`);
       return;
     }
-    savingRef.current = true;
-    setSaving(true);
-    try {
-      const newPR: ContractPaymentRequest = {
-        id: draftIdRef.current,
-        code: requestCode,
-        batchNumber: list.filter((item) => item.id !== draftIdRef.current).length + 1,
-        date,
-        dueDate,
-        milestoneName,
-        requestedAmount: Number(requestedAmount) || 0,
-        amountInWords: numberToVietnameseWords(Number(requestedAmount) || 0),
-        supportingDocs,
-        bankAccountInfo: `${company.bankAccount} - ${company.bankName} (${company.bankBranch})`,
-        status: 'PENDING',
-        partyBSignature: representativeSignature(contract.entity)
-      };
-
-      const updatedContract: ERPContract = {
-        ...contract,
-        paymentRequests: [...list.filter((item) => item.id !== newPR.id), newPR],
-        updatedAt: new Date().toISOString()
-      };
-
-      try {
-        await onSaveContract(updatedContract);
-      } catch {
-        setFormError('Chưa lưu được đề nghị thanh toán. Kiểm tra mạng hoặc quyền của tài khoản rồi thử lại.');
-        return;
-      }
-      draftIdRef.current = newRequestId();
-      setTypedCode(null);
-      setSelectedPR(newPR);
-      setIsCreating(false);
-      await completeSavedRequest(newPR);
-    } finally {
-      savingRef.current = false;
-      setSaving(false);
-    }
+    const newPR: ContractPaymentRequest = {
+      id: `pr-${Date.now()}`,
+      code: requestCode,
+      batchNumber: nextBatch,
+      date,
+      dueDate,
+      milestoneName,
+      requestedAmount: Number(requestedAmount) || 0,
+      amountInWords: numberToVietnameseWords(Number(requestedAmount) || 0),
+      supportingDocs,
+      bankAccountInfo: `${company.bankAccount} - ${company.bankName} (${company.bankBranch})`,
+      status: 'PENDING',
+      partyBSignature: representativeSignature(contract.entity)
+    };
+    await whileSaving(() => saveRequest(newPR, false));
   };
 
   const handleCopyLink = (pr: ContractPaymentRequest) => {
@@ -232,13 +229,12 @@ export const ContractPaymentRequestModal: React.FC<ContractPaymentRequestModalPr
             <button
               onClick={() => {
                 const n = list.length + 1;
-                draftIdRef.current = newRequestId();
                 setTypedCode(null);
                 setFormError('');
                 setMilestoneName(`Đề nghị thanh toán Đợt ${n} theo Hợp đồng số ${contract.code}`);
                 setIsCreating(true);
               }}
-              disabled={Boolean(unfinished)}
+              disabled={locked}
               className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors"
             >
               <Plus className="w-3.5 h-3.5" /> + Tạo Đợt Đề Nghị Thanh Toán Mới
@@ -291,6 +287,7 @@ export const ContractPaymentRequestModal: React.FC<ContractPaymentRequestModalPr
                   <div
                     key={pr.id}
                     onClick={() => {
+                      if (locked) return;
                       setSelectedPR(pr);
                       setIsCreating(false);
                     }}
@@ -325,8 +322,9 @@ export const ContractPaymentRequestModal: React.FC<ContractPaymentRequestModalPr
           <div className="lg:col-span-8">
             {isCreating ? (
               <form onSubmit={handleCreatePR} className="space-y-4 bg-slate-50 p-5 rounded-xl border border-slate-200 text-xs">
+                <fieldset disabled={locked} className="space-y-4">
                 <h4 className="text-sm font-bold text-slate-900 border-b border-slate-200 pb-2">
-                  Lập Giấy Đề Nghị Thanh Toán Đợt {nextBatch}
+                  Lập Giấy Đề Nghị Thanh Toán Đợt {unconfirmed?.pr.batchNumber ?? nextBatch}
                 </h4>
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -335,7 +333,7 @@ export const ContractPaymentRequestModal: React.FC<ContractPaymentRequestModalPr
                     <input
                       type="text"
                       required
-                      value={code}
+                      value={unconfirmed?.pr.code ?? code}
                       onChange={(e) => setTypedCode(e.target.value)}
                       className="w-full p-2.5 bg-white border border-slate-300 rounded-lg font-mono font-bold"
                     />
@@ -426,17 +424,18 @@ export const ContractPaymentRequestModal: React.FC<ContractPaymentRequestModalPr
                     {saving ? 'Đang lưu Firestore...' : 'Phát Hành Giấy Đề Nghị Thanh Toán'}
                   </button>
                 </div>
+                </fieldset>
+                {unconfirmed && (
+                  <UnconfirmedSaveNotice
+                    message={unconfirmed.message}
+                    busy={saving}
+                    onRetry={() => void whileSaving(() => saveRequest(unconfirmed.pr, true))}
+                    onCheck={() => void whileSaving(() => checkRequest(unconfirmed.pr))}
+                  />
+                )}
               </form>
             ) : selectedPR ? (
               <div className="space-y-4">
-                {unfinished && (
-                  <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-red-300 bg-red-50 p-3 text-xs font-semibold text-red-800">
-                    <span>Đề nghị {unfinished.pr.code} đã lưu trên hợp đồng, không cần lập lại. {unfinished.message} Nếu đóng cửa sổ này, vào mục Thanh toán, chọn đúng đề nghị rồi lập phiếu thu.</span>
-                    <button type="button" onClick={handleRetry} disabled={saving} className="rounded-lg bg-red-700 px-3 py-1.5 font-bold text-white hover:bg-red-800 disabled:opacity-60">
-                      {saving ? 'Đang lập phiếu thu...' : 'Lập tiếp phiếu thu'}
-                    </button>
-                  </div>
-                )}
                 <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-100 p-3 rounded-xl border border-slate-200">
                   <div className="flex items-center gap-2">
                     <button

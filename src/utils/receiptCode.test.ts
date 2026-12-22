@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {
   alternateReceiptCode,
-  collectionDraft,
+  isCertainlyNotSaved,
   mayRenameReceipt,
   nextCollectionCode,
   nextPaymentRequestCode,
@@ -76,16 +76,21 @@ assert.equal(nextCollectionCode([], now), 'DNTT-2027-201');
 assert.equal(nextCollectionCode([{ code: 'DNTT-2027-240' }, { code: 'DNTT-2026-900' }], now), 'DNTT-2027-241');
 assert.equal(nextCollectionCode([{ code: 'PT-1' }, { code: 'PT-2' }], now), 'DNTT-2027-203');
 
-// Bấm lại đúng nội dung: vẫn là phiếu đó dù danh sách đã đổi. Đổi nội dung hoặc đã lưu xong: phiếu mới.
-const draft = collectionDraft(null, 'ct-a|1000', [], now);
-const later = new Date(now.getTime() + 5000);
-assert.equal(collectionDraft(draft, 'ct-a|1000', [{ code: 'DNTT-2027-230' }], later), draft);
-const other = collectionDraft(draft, 'ct-a|2000', [{ code: 'DNTT-2027-230' }], later);
-assert.notEqual(other.id, draft.id);
-assert.equal(other.code, 'DNTT-2027-231');
-assert.notEqual(collectionDraft(null, 'ct-a|1000', [], later).id, draft.id);
+// Chỉ mở khóa form khi chắc chắn máy chủ chưa ghi. Không rõ thì coi là chưa chắc.
+for (const error of [
+  new ReceiptError('x'),
+  Object.assign(new Error('Missing or insufficient permissions.'), { code: 'permission-denied' }),
+  new Error('{"error":"PERMISSION_DENIED: evaluation error","path":"erp_contracts/a"}'),
+  Object.assign(new Error('bad'), { code: 'invalid-argument' }),
+]) assert.equal(isCertainlyNotSaved(error), true, String(error));
+for (const error of [
+  Object.assign(new Error('offline'), { code: 'unavailable' }),
+  Object.assign(new Error('timeout'), { code: 'deadline-exceeded' }),
+  new TypeError('Failed to fetch'), 'lỗi lạ', undefined,
+]) assert.equal(isCertainlyNotSaved(error), false, String(error));
 
 assert.equal(receiptErrorMessage(new ReceiptError('Câu rõ')), 'Câu rõ');
-assert.doesNotMatch(receiptErrorMessage(new Error('Missing or insufficient permissions.')), /permission/i);
+assert.match(receiptErrorMessage(new Error('Missing or insufficient permissions.')), /^Chưa lưu/);
+assert.match(receiptErrorMessage(new Error('Failed to fetch')), /^Chưa chắc/);
 
 console.log('receiptCode.test.ts: all assertions passed');

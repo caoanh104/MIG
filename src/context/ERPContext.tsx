@@ -131,6 +131,12 @@ export interface ActiveSigningTarget {
   token?: string;
 }
 
+/** Mã phiếu thu đã lưu, và câu báo khi phiếu còn chờ vì máy chủ chưa cộng được tiền vào hợp đồng. */
+export interface SavedPayment {
+  code: string;
+  warning?: string;
+}
+
 interface ERPContextValue {
   customers: ERPCustomer[];
   leads: ERPLead[];
@@ -208,9 +214,8 @@ interface ERPContextValue {
   upsertQuote: (quote: ERPQuote) => Promise<void>;
   convertQuoteToContract: (quote: ERPQuote) => Promise<{ contract: ERPContract; alreadyExisted: boolean }>;
   upsertContract: (contract: ERPContract) => Promise<void>;
-  /** Trả về mã phiếu thu đã lưu (có thể khác mã gợi ý khi mã đó thuộc hợp đồng khác). */
-  addPayment: (payment: ERPPayment) => Promise<string>;
-  upsertPayment: (payment: ERPPayment) => Promise<string>;
+  addPayment: (payment: ERPPayment) => Promise<SavedPayment>;
+  upsertPayment: (payment: ERPPayment) => Promise<SavedPayment>;
   confirmPaymentByAccounting: (
     paymentOrId: string | ERPPayment,
     invoice?: string | { invoiceNumber?: string; invoiceDate?: string }
@@ -1720,9 +1725,17 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   // Atomic & idempotent payment recording
-  const addPayment = async (payment: ERPPayment) => {
+  const addPayment = async (payment: ERPPayment): Promise<SavedPayment> => {
     if (inFlightPaymentIdsRef.current.has(payment.id)) {
-      return payment.code;
+      return { code: payment.code };
+    }
+    const existing = payments.find(
+      (p) =>
+        p.id === payment.id ||
+        (p.code === payment.code && p.contractId === payment.contractId && p.amount === payment.amount)
+    );
+    if (existing && existing.accountingStatus === 'CONFIRMED_BY_ACCOUNTING') {
+      return { code: existing.code };
     }
 
     inFlightPaymentIdsRef.current.add(payment.id);
@@ -1756,9 +1769,11 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         payments,
         effectiveStatus === 'CONFIRMED_BY_ACCOUNTING' ? null : receiptPayload
       );
+      if (claim.warning) return { code: claim.code, warning: claim.warning };
       normalizedPayment.code = claim.code;
       normalizedPayment.id = claim.code;
-      if (!claim.saved) batch.set(doc(db, 'erp_payments', claim.code), receiptPayload(claim.code), { merge: true });
+      const payDocId = claim.code;
+      if (!claim.saved) batch.set(doc(db, 'erp_payments', payDocId), receiptPayload(payDocId), { merge: true });
 
       let updatedContractForState: ERPContract | null = null;
       if (effectiveStatus === 'CONFIRMED_BY_ACCOUNTING' && canConfirmAccountingCash) {
@@ -1817,7 +1832,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const finalCt = updatedContractForState;
         setContracts((prev) => prev.map((c) => (c.id === finalCt.id ? finalCt : c)));
       }
-      return claim.code;
+      return { code: payDocId };
     } finally {
       inFlightPaymentIdsRef.current.delete(payment.id);
     }
