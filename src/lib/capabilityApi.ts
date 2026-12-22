@@ -1,7 +1,7 @@
 /** Mục 18 Hồ sơ năng lực: đọc và ghi qua hàm máy chủ readCapability / writeCapability (functions/src/capabilityCallables.ts). */
 import { firebaseApp } from './firebase';
 import { callableErrorMessage } from '../chat/callableError';
-import type { CapabilityEntity, CapabilityFields, CapabilityReadResult, SubmitKind } from '../../functions/src/capability';
+import type { CapabilityEntity, CapabilityFields, CapabilityFileRef, CapabilityReadResult, SubmitKind } from '../../functions/src/capability';
 
 let emulatorConnected = false;
 
@@ -13,7 +13,7 @@ export type CapabilityInput =
       seedKey?: string;
       entity: CapabilityEntity;
       kind: SubmitKind;
-      fields: CapabilityFields;
+      fields: Omit<CapabilityFields, 'file'> & { file: CapabilityFileRef | null };
       changeNote: string;
     }
   | { action: 'decide'; id: string; ifMatch: string; decision: 'APPROVE' | 'REJECT'; reason: string };

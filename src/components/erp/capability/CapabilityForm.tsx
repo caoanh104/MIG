@@ -9,6 +9,7 @@ import { CATEGORY_FOLDERS, type SeedCert } from '../../../utils/capabilityRecord
 import {
   CAPABILITY_CATEGORIES,
   CAPABILITY_OFFICE_DEPT,
+  CAPABILITY_UPLOAD_SOURCE,
   CATEGORY_LABELS,
   fieldsIssue,
   NUMBER_OPTIONAL,
@@ -18,7 +19,7 @@ import {
   type CapabilityDoc,
   type CapabilityEntity,
   type CapabilityFields,
-  type CapabilityFile,
+  type CapabilityFileRef,
   type SubmitKind,
 } from '../../../../functions/src/capability';
 import { Modal } from '../../common/Modal';
@@ -73,7 +74,7 @@ export const CapabilityForm: React.FC<Props> = ({ target, entities, defaultEntit
   const [issue, setIssue] = useState('');
   const [busy, setBusy] = useState(false);
   // Tệp đã tải lên nhưng lưu hồ sơ lỗi: lần bấm sau dùng lại, không tải thêm bản nữa.
-  const uploaded = useRef<{ file: File; entity: string; ref: CapabilityFile } | null>(null);
+  const uploaded = useRef<{ file: File; entity: string; ref: CapabilityFileRef } | null>(null);
 
   useEffect(
     () => subscribeLibrary(currentUser, uid, (all) => setLibrary(all.filter((f) => f.status === 'ACTIVE' && underRoot(f.folder, CAPABILITY_ROOT))), () => undefined),
@@ -84,17 +85,25 @@ export const CapabilityForm: React.FC<Props> = ({ target, entities, defaultEntit
     setIssue('');
     setFields((prev) => ({ ...prev, [key]: value }));
   };
+  // Tệp cũ nằm trong kho của pháp nhân cũ: đổi pháp nhân thì phải chọn lại tệp.
+  const keepable = !!start.file?.path.startsWith(`library/${entity}/`);
+  const changeEntity = (next: CapabilityEntity) => {
+    setEntity(next);
+    setLibraryId('');
+    setIssue('');
+    setSource((prev) => (prev === 'KEEP' && !start.file?.path.startsWith(`library/${next}/`) ? 'UPLOAD' : prev));
+  };
   const choices = library.filter((f) => f.entity === entity).sort((a, b) => a.title.localeCompare(b.title, 'vi'));
   const canUpload = canWriteLibrary(currentUser, entity, CAPABILITY_OFFICE_DEPT);
 
-  const attach = async (clean: Omit<CapabilityFields, 'file'>): Promise<CapabilityFile | null> => {
+  const attach = async (clean: Omit<CapabilityFields, 'file'>): Promise<CapabilityFileRef | null> => {
     if (source === 'NONE') return null;
     if (source === 'KEEP') return start.file;
     if (source === 'LIBRARY') {
       const file = choices.find((f) => f.id === libraryId);
       const version = file && currentVersion(file);
       if (!file || !version) throw new Error('Chọn tệp trong Thư viện, hoặc chọn Chưa đính kèm.');
-      return { fileId: file.id, path: version.path, name: version.name, size: version.size, openOnApprove: false };
+      return { fileId: file.id, path: version.path, name: version.name, size: version.size };
     }
     if (!picked) throw new Error('Chọn tệp cần tải lên, hoặc chọn Chưa đính kèm.');
     if (uploaded.current && uploaded.current.file === picked && uploaded.current.entity === entity) return uploaded.current.ref;
@@ -105,8 +114,8 @@ export const CapabilityForm: React.FC<Props> = ({ target, entities, defaultEntit
     const bad = newLibraryIssue(form, picked);
     if (bad) throw new Error(bad);
     const up = await uploadLibraryFile({ fileId: form.id, entity, ownerDept: form.ownerDept, rev: 1 }, picked);
-    await saveLibraryFile(buildLibraryFile(form, { path: up.path, name: picked.name, size: picked.size, contentType: up.contentType, note: '' }, currentUser?.fullName || 'Văn phòng', uid, new Date().toISOString()));
-    const ref: CapabilityFile = { fileId: form.id, path: up.path, name: picked.name, size: picked.size, openOnApprove: true };
+    await saveLibraryFile({ ...buildLibraryFile(form, { path: up.path, name: picked.name, size: picked.size, contentType: up.contentType, note: '' }, currentUser?.fullName || 'Văn phòng', uid, new Date().toISOString()), uploadSource: CAPABILITY_UPLOAD_SOURCE });
+    const ref: CapabilityFileRef = { fileId: form.id, path: up.path, name: picked.name, size: picked.size };
     uploaded.current = { file: picked, entity, ref };
     return ref;
   };
@@ -166,7 +175,7 @@ export const CapabilityForm: React.FC<Props> = ({ target, entities, defaultEntit
             </select>
           </label>
           <label className={label}>Pháp nhân
-            <select className={input} value={entity} disabled={!!doc?.current || entities.length < 2} onChange={(e) => { setEntity(e.target.value as CapabilityEntity); setLibraryId(''); setIssue(''); }}>
+            <select className={input} value={entity} disabled={!!doc?.current || entities.length < 2} onChange={(e) => { changeEntity(e.target.value as CapabilityEntity); }}>
               {(entities.includes(entity) ? entities : [entity, ...entities]).map((e) => <option key={e} value={e}>{e}</option>)}
             </select>
           </label>
@@ -195,7 +204,7 @@ export const CapabilityForm: React.FC<Props> = ({ target, entities, defaultEntit
         <fieldset className="space-y-2 rounded-xl border border-slate-200 p-3 text-xs">
           <legend className="px-1 text-[11px] font-bold text-slate-700">Bản scan đính kèm</legend>
           <div className="flex flex-wrap gap-x-4 gap-y-1">
-            {start.file && <label className="flex items-center gap-1.5"><input type="radio" name="cap-file" checked={source === 'KEEP'} onChange={() => setSource('KEEP')} /> Giữ tệp {start.file.name}</label>}
+            {keepable && <label className="flex items-center gap-1.5"><input type="radio" name="cap-file" checked={source === 'KEEP'} onChange={() => setSource('KEEP')} /> Giữ tệp {start.file?.name}</label>}
             <label className="flex items-center gap-1.5"><input type="radio" name="cap-file" checked={source === 'UPLOAD'} onChange={() => setSource('UPLOAD')} /> Tải tệp mới</label>
             <label className="flex items-center gap-1.5"><input type="radio" name="cap-file" checked={source === 'LIBRARY'} onChange={() => setSource('LIBRARY')} /> Chọn tệp đã có trong Thư viện</label>
             <label className="flex items-center gap-1.5"><input type="radio" name="cap-file" checked={source === 'NONE'} onChange={() => setSource('NONE')} /> Chưa đính kèm</label>

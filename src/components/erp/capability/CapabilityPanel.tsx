@@ -12,6 +12,8 @@ import {
   CAPABILITY_CATEGORIES,
   CATEGORY_LABELS,
   EXPIRY_WARN_DAYS,
+  REASON_MAX,
+  REASON_MIN,
   validityOf,
   vnToday,
   type CapabilityDoc,
@@ -172,6 +174,7 @@ const CapabilityPanel: React.FC<Props> = ({ selectedEntity, onShowToast }) => {
                 <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500">
                   <span>{s.detail}</span>
                   {pending ? <span className="font-semibold text-amber-800">{pending.draft!.state === 'PENDING' ? 'Bản cập nhật chờ duyệt' : 'Bản cập nhật bị trả lại'}</span>
+                    : data?.lockedSeeds.includes(s.key) ? <span>Pháp nhân khác đang cập nhật</span>
                     : data?.canSubmit && <button type="button" onClick={() => setForm({ mode: 'SEED', seed: s })} className={ghost}>Cập nhật</button>}
                 </div>
               </div>
@@ -220,7 +223,7 @@ const CapabilityPanel: React.FC<Props> = ({ selectedEntity, onShowToast }) => {
           <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
             {drafts.map((d) => {
               const v = d.draft!;
-              const own = v.authorIds.includes(uid);
+              const own = v.authorIds.some((id) => data?.myIds.includes(id));
               const seed = SEED_CERTS.find((s) => s.key === d.seedKey);
               return (
                 <article key={d.id} data-cap={d.id} className="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-4 text-xs">
@@ -345,7 +348,9 @@ const CapabilityPanel: React.FC<Props> = ({ selectedEntity, onShowToast }) => {
         open={!!rejecting}
         title="Trả lại hồ sơ năng lực"
         message={rejecting ? `"${rejecting.draft?.title}" sẽ trả về Phòng Hành chính - Văn phòng để sửa và trình lại.` : ''}
-        fieldLabel="Lý do trả lại"
+        fieldLabel={`Lý do trả lại (ít nhất ${REASON_MIN} ký tự)`}
+        minLength={REASON_MIN}
+        maxLength={REASON_MAX}
         confirmLabel="Trả lại"
         busy={busy}
         onClose={() => setRejecting(null)}

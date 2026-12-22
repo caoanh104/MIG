@@ -23,7 +23,8 @@ export const CAPABILITY_OFFICE_DEPT = 'PHONG_HANH_CHINH_NHAN_SU';
 export const EXPIRY_WARN_DAYS = 90;
 const PAST_MAX = 50;
 const HISTORY_MAX = 100;
-const REASON_MIN = 5;
+export const REASON_MIN = 5;
+export const REASON_MAX = 1000;
 
 export const CAPABILITY_CATEGORIES = ['ISO', 'HOP_CHUAN_HOP_QUY', 'BAN_QUYEN_PHAN_MEM', 'GIAY_PHEP', 'GIAI_THUONG', 'KHAC'] as const;
 export type CapabilityCategory = (typeof CAPABILITY_CATEGORIES)[number];
@@ -47,9 +48,18 @@ export interface CapabilityFile {
   path: string;
   name: string;
   size: number;
-  /** Tệp tải lên từ biểu mẫu này: khi duyệt thì mở cho nhân sự cùng pháp nhân. */
+  /**
+   * Khi duyệt thì mở cho nhân sự cùng pháp nhân. Máy chủ tự xác định, không nhận từ trình duyệt: chỉ tệp do chính
+   * người gửi tải lên từ biểu mẫu phân hệ 18 (bản ghi Thư viện có uploadSource).
+   */
   openOnApprove: boolean;
 }
+
+/** Phần trình duyệt gửi lên. */
+export type CapabilityFileRef = Omit<CapabilityFile, 'openOnApprove'>;
+
+/** Dấu trên bản ghi Thư viện do biểu mẫu phân hệ 18 tạo. Chỉ người có quyền ghi Thư viện đặt được. */
+export const CAPABILITY_UPLOAD_SOURCE = 'CAPABILITY_FORM';
 
 export interface CapabilityFields {
   title: string;
@@ -258,7 +268,9 @@ Promise<{ ok: true; file: CapabilityFile | null } | { ok: false; code: Code; mes
   if (record.status !== 'ACTIVE') return fail('failed-precondition', 'Tệp đính kèm đã lưu trữ. Chọn tệp khác.');
   const hit = record.versions.find((v) => v.path === path && v.path.startsWith(`library/${entity}/${fileId}/`));
   if (!hit) return fail('not-found', 'Không tìm thấy phiên bản tệp này trong Thư viện.');
-  return { ok: true, file: { fileId, path: hit.path, name: hit.name, size: hit.size, openOnApprove: input.openOnApprove === true } };
+  const openOnApprove = data?.uploadSource === CAPABILITY_UPLOAD_SOURCE && record.createdByUid === w.uid &&
+    record.viewLevel === 'PHONG_BAN' && record.ownerDept === CAPABILITY_OFFICE_DEPT;
+  return { ok: true, file: { fileId, path: hit.path, name: hit.name, size: hit.size, openOnApprove } };
 }
 
 const pushHistory = (d: CapabilityDoc | null, e: CapabilityEvent) => [...(d?.history || []), e].slice(-HISTORY_MAX);
@@ -351,7 +363,7 @@ async function planDecide(w: CapabilityWho, input: Raw, read: Reader, now: strin
   if (isAuthor(w, draft) && !w.supreme) return fail('permission-denied', 'Không tự duyệt hồ sơ do mình gửi.');
   const reason = text(input.reason).trim();
   if (!approve && reason.length < REASON_MIN) return fail('invalid-argument', 'Ghi lý do trả lại (ít nhất 5 ký tự).');
-  if (reason.length > 1000) return fail('invalid-argument', 'Lý do tối đa 1000 ký tự.');
+  if (reason.length > REASON_MAX) return fail('invalid-argument', 'Lý do tối đa 1000 ký tự.');
 
   const event: CapabilityEvent = { at: now, byUid: w.uid, by: w.name, action: approve ? 'APPROVE' : 'REJECT', rev: draft.rev, note: reason };
   const doc: CapabilityDoc = approve
@@ -401,6 +413,10 @@ export interface CapabilityReadResult {
   docs: CapabilityDoc[];
   /** Thẻ có sẵn đã có bản duyệt thay thế (kể cả ở pháp nhân người xem không thấy). */
   replacedSeeds: string[];
+  /** Thẻ có sẵn mà pháp nhân khác đang cập nhật: người này không cập nhật được. */
+  lockedSeeds: string[];
+  /** uid và mã hồ sơ của người xem, để nhận ra bản do chính mình gửi. */
+  myIds: string[];
   canSubmit: boolean;
   /** Pháp nhân được thêm hồ sơ. */
   entities: CapabilityEntity[];
@@ -420,6 +436,8 @@ export function readCapabilityView(w: CapabilityWho, all: CapabilityDoc[]): Capa
   return {
     docs: all.map((d) => viewFor(w, d)).filter((d): d is CapabilityDoc => !!d),
     replacedSeeds: all.filter((d) => d.seedKey && d.current).map((d) => d.seedKey),
+    lockedSeeds: entities.length ? all.filter((d) => d.seedKey && !d.current && !canSubmitCapability(w, d.entity)).map((d) => d.seedKey) : [],
+    myIds: [w.uid, w.profileId],
     canSubmit: entities.length > 0,
     entities,
     canDecide: w.board,

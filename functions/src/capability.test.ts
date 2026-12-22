@@ -46,6 +46,7 @@ const lib = (id: string, over: Doc = {}) => {
     id, kind: 'LIBRARY_FILE', entity, ownerDept: HC, folder: 'Hồ sơ năng lực', title: id, viewLevel: 'PHONG_BAN', deptCodes: [], viewerUids: [], createdByUid: 'vp',
     status: 'ACTIVE', currentRev: 1, versions: [{ rev: 1, path: `library/${entity}/${id}/v1-a.pdf`, name: 'a.pdf', size: 10, contentType: 'application/pdf' }], ...over,
   };
+  // Trình duyệt gửi cờ openOnApprove cũng vô ích: máy chủ tự xét uploadSource và người tải lên.
   return { fileId: id, path: `library/${entity}/${id}/v1-a.pdf`, name: 'giả.pdf', size: 1, openOnApprove: true };
 };
 
@@ -135,7 +136,7 @@ async function main() {
   await deny('sai phiên bản', 'vp', submit({}, { file: { ...lib('lib-sai0001'), path: 'library/MIG/lib-sai0001/v9-x.pdf' } }), 'not-found');
 
   // Vòng duyệt: thêm, chờ duyệt.
-  const file1 = lib('lib-iso0001');
+  const file1 = lib('lib-iso0001', { uploadSource: 'CAPABILITY_FORM' });
   const d1 = await ok('VP thêm', 'vp', submit({ changeNote: 'Cấp mới' }, { file: file1 }));
   const id = d1.id;
   assert.equal(d1.current, null);
@@ -203,6 +204,16 @@ async function main() {
   assert.deepEqual([kdView?.draft, kdView?.history, kdView?.past], [null, [], []]);
   assert.equal(await seen('kdMvn'), undefined, 'pháp nhân khác không thấy');
 
+  // Tệp có sẵn trong Thư viện (không do biểu mẫu tải lên, hoặc người khác tải lên) thì duyệt xong vẫn giữ mức xem.
+  for (const [fileId, over] of [['lib-cosan001', {}], ['lib-cosan002', { uploadSource: 'CAPABILITY_FORM', createdByUid: 'vp2' }]] as const) {
+    for (const who of ['vp', 'kiemVp']) {
+      const old = await ok('gắn tệp có sẵn', who, submit({}, { title: fileId, file: lib(fileId, over) }));
+      assert.equal(old.draft?.file?.openOnApprove, false);
+      await ok('duyệt', 'tgd', { action: 'decide', id: old.id, ifMatch: old.updatedAt, decision: 'APPROVE' });
+      assert.equal(store[`erp_library_files/${fileId}`].viewLevel, 'PHONG_BAN', `${who} ${fileId}`);
+    }
+  }
+
   // Sửa bản đã duyệt: bản đang dùng giữ nguyên, người khác không thấy bản nháp.
   await deny('đổi pháp nhân bản đã duyệt', 'vpAll', submit({ id, ifMatch: get(id).updatedAt, entity: 'MVN' }), 'failed-precondition');
   await deny('cấp lại ngày cũ', 'vp', submit({ id, ifMatch: get(id).updatedAt, kind: 'RENEW' }), 'invalid-argument', /ngày cấp sau/);
@@ -256,8 +267,12 @@ async function main() {
   await deny('cập nhật thẻ lần hai', 'vp2', submit({ seedKey: 'seed-iso-9001-14001' }), 'aborted');
   await deny('pháp nhân khác giành thẻ', 'vpMvn', submit({ seedKey: 'seed-iso-9001-14001', entity: 'MVN' }), 'permission-denied', /pháp nhân khác/);
   assert.deepEqual((await view('kd')).replacedSeeds, []);
+  assert.deepEqual((await view('vpMvn')).lockedSeeds, ['seed-iso-9001-14001']);
+  for (const uid of ['vp', 'vpAll', 'kd']) assert.deepEqual((await view(uid)).lockedSeeds, [], uid);
   await ok('duyệt thẻ', 'tgd', { action: 'decide', id: s1.id, ifMatch: s1.updatedAt, decision: 'APPROVE' });
   assert.deepEqual((await view('kdMvn')).replacedSeeds, ['seed-iso-9001-14001']);
+
+  assert.deepEqual(readCapabilityView(await capabilityWho(caller('uidGoogle', { email: 'lk@mig.com.vn' }), read, clock), []).myIds, ['uidGoogle', 'hsLienKet']);
 
   // Cờ hiển thị.
   const flags = async (uid: string) => { const r = await view(uid); return [r.canSubmit, r.canDecide, r.entities.join()]; };

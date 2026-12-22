@@ -66,9 +66,9 @@ async function main() {
   const path = 'library/MIG/lib-cpemu0001/v1-iso.pdf';
   await db.collection('erp_library_files').doc('lib-cpemu0001').set({
     id: 'lib-cpemu0001', kind: 'LIBRARY_FILE', entity: 'MIG', ownerDept: 'PHONG_HANH_CHINH_NHAN_SU', folder: 'Hồ sơ năng lực', title: 'ISO', viewLevel: 'PHONG_BAN',
-    deptCodes: [], viewerUids: [], createdByUid: 'cp-vp', status: 'ACTIVE', currentRev: 1, versions: [{ rev: 1, path, name: 'iso.pdf', size: 9, contentType: 'application/pdf' }],
+    deptCodes: [], viewerUids: [], createdByUid: 'cp-vp', uploadSource: 'CAPABILITY_FORM', status: 'ACTIVE', currentRev: 1, versions: [{ rev: 1, path, name: 'iso.pdf', size: 9, contentType: 'application/pdf' }],
   });
-  const fields = { title: 'ISO 9001', category: 'ISO', certNumber: 'EMU-1', issuer: 'QUACERT', issuedOn: '2025-01-10', expiresOn: '2028-01-09', noExpiry: false, scope: '', file: { fileId: 'lib-cpemu0001', path, openOnApprove: true } };
+  const fields = { title: 'ISO 9001', category: 'ISO', certNumber: 'EMU-1', issuer: 'QUACERT', issuedOn: '2025-01-10', expiresOn: '2028-01-09', noExpiry: false, scope: '', file: { fileId: 'lib-cpemu0001', path } };
   const submit = { action: 'submit', entity: 'MIG', kind: 'NEW', fields, changeNote: '' };
 
   assert.equal((await call('writeCapability', null, submit)).error?.status, 'UNAUTHENTICATED');
@@ -85,7 +85,16 @@ async function main() {
   assert.equal(docsOf(await call('readCapability', tgd, {})).length, 1);
 
   // Bản scan nháp: kiêm nhiệm Văn phòng mở được qua hồ sơ, không mở được nếu không nêu hồ sơ; KD không mở được.
-  const kiem = await person('cp-kiem', 'PHONG_QA_QC', { extraDeptUntil: { PHONG_HANH_CHINH_NHAN_SU: Date.now() + 86400000 } });
+  // Quyền kiêm nhiệm do máy chủ tính từ erp_employees (syncDeptChatRooms xóa giá trị ghi tay), nên tạo đúng nguồn rồi chờ.
+  const kiem = await person('cp-kiem', 'PHONG_QA_QC');
+  await db.collection('erp_employees').doc('cp-e-kiem').set({ fullName: 'cp-kiem', entity: 'MIG', profileId: 'cp-kiem', secondments: [{
+    id: 's1', personName: 'cp-kiem', hostEntity: 'MIG', hostUnit: 'Văn phòng', hostTitle: 'Kiêm nhiệm', kind: 'KIEM_NHIEM',
+    hostDepartmentCodes: ['PHONG_HANH_CHINH_NHAN_SU'], effectiveFrom: '2026-01-01', status: 'ACTIVE', confirmed: true,
+  }] });
+  for (let i = 0; !(await db.collection('erp_users').doc('cp-kiem').get()).get('extraDeptUntil.PHONG_HANH_CHINH_NHAN_SU'); i += 1) {
+    assert.ok(i < 75, 'hết giờ chờ đồng bộ kiêm nhiệm');
+    await new Promise((resolve) => setTimeout(resolve, 400));
+  }
   const openAs = async (token: string, withDoc: boolean) => {
     const r = await call('grantLibraryFile', token, { mode: 'download', fileId: 'lib-cpemu0001', path, ...(withDoc ? { capabilityId: id } : {}) });
     return r.error?.status || 'OK';
