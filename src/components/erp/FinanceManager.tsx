@@ -268,7 +268,8 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
 
     setSavingReceipt(true);
     try {
-      const pendingReason = await addPayment(newPayment);
+      const saved = await addPayment(newPayment);
+      newPayment.code = saved.code;
       try {
         await upsertFinanceEntry({
           id: receiptJournalId(newPayment.code),
@@ -297,9 +298,9 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
       }
       setIsReceiptOpen(false);
       receiptDraft.clearSavedDraft();
-      if (pendingReason) {
+      if (saved.warning) {
         onShowToast(
-          `Phiếu thu ${newPayment.code} đã lưu nhưng còn chờ xác nhận, chưa cộng vào hợp đồng: ${pendingReason} Không lập lại phiếu; vào Thanh toán & Công nợ bán hàng bấm xác nhận tiền về.`,
+          `Phiếu thu ${newPayment.code} đã lưu nhưng còn chờ xác nhận, chưa cộng vào hợp đồng: ${saved.warning} Không lập lại phiếu; vào Thanh toán & Công nợ bán hàng bấm xác nhận tiền về.`,
           'error'
         );
       } else if (canConfirmAccountingCash) {

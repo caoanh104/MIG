@@ -76,6 +76,7 @@ import {
   INITIAL_CMS_POSTS,
   ALL_SUBSYSTEM_CODES
 } from '../data/rbacSeedData';
+import { defaultContractPeriod, quarterLabel, vietnamDate, vietnamYear } from '../utils/vietnamYear';
 import { contractCodeFromQuote } from '../utils/contractNumber';
 import { emulatorLoginEnabled, provisionEmulatorLogin } from '../lib/provisionLogin';
 import { buildPortalAccount, findPortalCustomerByEmail } from '../lib/portalCustomer';
@@ -129,6 +130,12 @@ export interface ActiveSigningTarget {
   docId: string;
   subId?: string;
   token?: string;
+}
+
+/** Mã phiếu thu đã lưu, và câu báo khi phiếu còn chờ vì máy chủ chưa cộng được tiền vào hợp đồng. */
+export interface SavedPayment {
+  code: string;
+  warning?: string;
 }
 
 interface ERPContextValue {
@@ -208,9 +215,8 @@ interface ERPContextValue {
   upsertQuote: (quote: ERPQuote) => Promise<void>;
   convertQuoteToContract: (quote: ERPQuote) => Promise<{ contract: ERPContract; alreadyExisted: boolean }>;
   upsertContract: (contract: ERPContract) => Promise<void>;
-  /** Trả câu báo khi phiếu đã lưu ở trạng thái chờ nhưng máy chủ chưa cộng được tiền vào hợp đồng. */
-  addPayment: (payment: ERPPayment) => Promise<string | void>;
-  upsertPayment: (payment: ERPPayment) => Promise<string | void>;
+  addPayment: (payment: ERPPayment) => Promise<SavedPayment>;
+  upsertPayment: (payment: ERPPayment) => Promise<SavedPayment>;
   confirmPaymentByAccounting: (
     paymentOrId: string | ERPPayment,
     invoice?: string | { invoiceNumber?: string; invoiceDate?: string }
@@ -1585,7 +1591,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return { contract: existingContract, alreadyExisted: true };
     }
 
-    const today = new Date().toLocaleDateString('vi-VN');
+    const today = vietnamDate();
     const randomSuffix = Math.floor(100 + Math.random() * 900);
     const contractCode = contractCodeFromQuote(quote.entity, quote.customerName, randomSuffix);
 
@@ -1619,7 +1625,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       taxAmount: quote.vatAmount,
       value: quote.totalAmount,
       paidAmount: 0,
-      period: `${today} - 31/12/2026`,
+      period: defaultContractPeriod(today),
       status: 'pending',
       itemsSummary: safeItems.map((i) => `${i.quantity} ${i.unit} ${i.itemCode}`).join(' + '),
       revenueRecognized: 0,
@@ -1734,9 +1740,9 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   // Atomic & idempotent payment recording
-  const addPayment = async (payment: ERPPayment): Promise<string | void> => {
+  const addPayment = async (payment: ERPPayment): Promise<SavedPayment> => {
     if (inFlightPaymentIdsRef.current.has(payment.id)) {
-      return;
+      return { code: payment.code };
     }
     const existing = payments.find(
       (p) =>
@@ -1744,7 +1750,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         (p.code === payment.code && p.contractId === payment.contractId && p.amount === payment.amount)
     );
     if (existing && existing.accountingStatus === 'CONFIRMED_BY_ACCOUNTING') {
-      return;
+      return { code: existing.code };
     }
 
     inFlightPaymentIdsRef.current.add(payment.id);
@@ -1848,9 +1854,10 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         try {
           await postReceiptOnServer({ action: 'CONFIRM', paymentId: payDocId });
         } catch (error) {
-          return error instanceof Error ? error.message : 'Chưa cộng được tiền vào hợp đồng.';
+          return { code: payDocId, warning: error instanceof Error ? error.message : 'Chưa cộng được tiền vào hợp đồng.' };
         }
       }
+      return { code: payDocId };
     } finally {
       inFlightPaymentIdsRef.current.delete(payment.id);
     }
@@ -2005,8 +2012,8 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         let commBeneficiaryId: string | undefined;
         const commRecord: ERPCommissionRecord = {
           id: `com-auto-${updatedPayment.id}`,
-          code: `HH-2026-${commissions.length + 101}`,
-          periodLabel: 'Quý 4/2026',
+          code: `HH-${vietnamYear()}-${commissions.length + 101}`,
+          periodLabel: quarterLabel(),
           contractId: updatedPayment.contractId,
           contractCode: updatedPayment.contractCode,
           paymentId: updatedPayment.id,
