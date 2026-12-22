@@ -20,3 +20,27 @@ export function receiptPostingError(error: unknown): string {
   }
   return message;
 }
+
+export interface SeenReceipt {
+  amount: number;
+  contractId: string;
+  contractCode: string;
+  paymentType: string;
+  paymentRequestId: string;
+}
+
+export function seenReceipt(payment: {
+  amount: number;
+  contractId?: string;
+  contractCode?: string;
+  paymentType?: string;
+  paymentRequestId?: string;
+}): SeenReceipt {
+  return {
+    amount: payment.amount,
+    contractId: payment.contractId || '',
+    contractCode: payment.contractCode || '',
+    paymentType: payment.paymentType || '',
+    paymentRequestId: payment.paymentRequestId || ''
+  };
+}

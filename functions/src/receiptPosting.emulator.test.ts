@@ -68,6 +68,7 @@ async function person(uid: string, extra: Record<string, unknown>, claims?: Reco
 }
 
 const KT = 'PHONG_TAI_CHINH_KE_TOAN';
+const seen = (code: string, extra: Record<string, unknown> = {}) => ({ amount: 100, contractId: 'rp-mvn', contractCode: 'HD-RP-MVN', ...extra, code });
 const contractDoc = (id: string) => db.collection('erp_contracts').doc(id);
 const paymentDoc = (id: string) => db.collection('erp_payments').doc(id);
 
@@ -89,14 +90,16 @@ async function main() {
     ['khách hàng', await person('rp-khach', { departmentCode: KT, financeDuty: 'KE_TOAN_TRUONG', accountKind: 'CUSTOMER' })],
     ['quản trị của ứng dụng khác', await person('rp-la', {}, { admin: true, role: 'SUPREME_ADMIN' })],
   ];
-  const body = { action: 'CONFIRM', paymentId: 'RP-1', invoiceNumber: 'HD-7', amount: 999999, paidAmount: 999999 };
+  const body = { action: 'CONFIRM', paymentId: 'RP-1', invoiceNumber: 'HD-7', amount: 999999, paidAmount: 999999, seen: seen('RP-1', { paymentRequestId: 'r1' }) };
   assert.equal((await call('postContractReceipt', null, body)).error?.status, 'UNAUTHENTICATED');
   for (const [name, token] of denied) {
     assert.equal((await call('postContractReceipt', token, body)).error?.status, 'PERMISSION_DENIED', name);
   }
   assert.equal((await call('postContractReceipt', ktt, { ...body, paymentId: 'a/b' })).error?.status, 'INVALID_ARGUMENT');
   assert.equal((await call('postContractReceipt', ktt, { ...body, paymentId: 'KHONG-CO' })).error?.status, 'NOT_FOUND');
-  assert.equal((await call('postContractReceipt', ktt, { ...body, paymentId: 'RP-2' })).error?.status, 'NOT_FOUND');
+  assert.equal((await call('postContractReceipt', ktt, { ...body, paymentId: 'RP-2', seen: seen('RP-2', { contractId: 'khong-co', contractCode: 'KHONG-CO' }) })).error?.status, 'NOT_FOUND');
+  assert.equal((await call('postContractReceipt', ktt, { ...body, seen: undefined })).error?.status, 'INVALID_ARGUMENT');
+  assert.equal((await call('postContractReceipt', ktt, { ...body, seen: seen('RP-1') })).error?.status, 'FAILED_PRECONDITION', 'phiếu khác bản đang xem');
   assert.equal((await contractDoc('rp-mvn').get()).get('paidAmount'), 0, 'bị từ chối thì không ghi gì');
   assert.equal((await paymentDoc('RP-1').get()).get('accountingStatus'), 'PENDING_ACCOUNTING');
 
@@ -117,16 +120,21 @@ async function main() {
 
   // Phiếu bị đưa về chờ rồi xác nhận lại: dấu ghi trên máy chủ vẫn chặn
   await paymentDoc('RP-1').update({ accountingStatus: 'PENDING_ACCOUNTING', status: 'REQUESTED' });
-  assert.equal((await call('postContractReceipt', ktt, body)).result?.already, true);
+  const healed = await call('postContractReceipt', ktt, body);
+  assert.equal(healed.result?.already, true);
+  assert.equal((healed.result?.payment as Record<string, unknown>).accountingStatus, 'CONFIRMED_BY_ACCOUNTING', 'trả về trạng thái thật');
+  assert.equal((healed.result?.contract as Record<string, unknown>).paidAmount, 100);
+  assert.equal('notes' in (healed.result?.contract as Record<string, unknown>), false, 'chỉ trả trường thu tiền');
+  assert.equal((await paymentDoc('RP-1').get()).get('status'), 'CONFIRMED');
   assert.equal((await contractDoc('rp-mvn').get()).get('paidAmount'), 100);
 
   // Nhiều phiếu cùng lúc trên một hợp đồng: không mất khoản nào
-  const many = await Promise.all([0, 1, 2, 3, 4].map((i) => call('postContractReceipt', ktt, { action: 'CONFIRM', paymentId: `RP-S${i}` })));
+  const many = await Promise.all([0, 1, 2, 3, 4].map((i) => call('postContractReceipt', ktt, { action: 'CONFIRM', paymentId: `RP-S${i}`, seen: seen(`RP-S${i}`, { amount: 10 }) })));
   assert.ok(many.every((reply) => reply.result?.already === false), JSON.stringify(many));
   assert.equal((await contractDoc('rp-mvn').get()).get('paidAmount'), 150);
 
   // Hợp đồng cũ thiếu trường, phiếu cũ chỉ ghi số hợp đồng
-  const legacy = await call('postContractReceipt', ktt, { action: 'CONFIRM', paymentId: 'RP-3' });
+  const legacy = await call('postContractReceipt', ktt, { action: 'CONFIRM', paymentId: 'RP-3', seen: { amount: 500, contractCode: 'HD-RP-CU' } });
   assert.equal(legacy.result?.contractId, 'rp-cu', JSON.stringify(legacy));
   const old = (await contractDoc('rp-cu').get()).data() as Record<string, any>;
   assert.equal(old.paidAmount, 500);

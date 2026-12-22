@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { canPostReceipt, persistedWho, planReceipt } from './receiptPosting';
+import { canPostReceipt, persistedWho, planReceipt, receiptView } from './receiptPosting';
 import type { Doc, Who } from './orderFlow';
 
 const NOW = '2026-12-22T03:00:00.000Z';
@@ -10,7 +10,9 @@ const who = (extra: Doc = {}): Who => ({
 });
 const payment = (extra: Doc = {}): Doc => ({ id: 'PT1', contractId: 'c1', amount: 400, entity: 'MVN', accountingStatus: 'PENDING_ACCOUNTING', ...extra });
 const contract = (extra: Doc = {}): Doc => ({ id: 'c1', entity: 'MVN', value: 1000, paidAmount: 100, status: 'ACTIVE', ...extra });
-const confirm = (w: Who, p: Doc | null, c: Doc | null, posted = false, input: Doc = {}) => planReceipt(w, { action: 'CONFIRM', ...input }, p, c, posted, NOW);
+const MARK: Doc = { by: 'KTT cũ', byUid: 'u0', at: '2026-12-20T03:00:00.000Z' };
+const confirm = (w: Who, p: Doc | null, c: Doc | null, posted = false, input: Doc = {}) =>
+  planReceipt(w, { action: 'CONFIRM', seen: p || {}, ...input }, p, c, posted ? MARK : null, NOW);
 const code = (plan: ReturnType<typeof planReceipt>) => (plan.ok ? 'ok' : plan.code);
 
 // Quyền
@@ -63,15 +65,35 @@ assert.deepEqual(old.contract, { paidAmount: 400, remainingAmount: 600, updatedA
 const requests = [{ id: 'r1', status: 'APPROVED' }, { id: 'r2', status: 'PENDING' }];
 const pr = confirm(who(), payment({ paymentRequestId: 'r1' }), contract({ paymentRequests: requests }), false, { invoiceNumber: 'HD2' });
 assert.deepEqual(pr.ok && pr.contract?.paymentRequests, [{ id: 'r1', status: 'PAID', invoiceNumber: 'HD2' }, { id: 'r2', status: 'PENDING' }]);
-const invoice = planReceipt(who(), { action: 'INVOICE', invoiceNumber: 'GIA' }, payment({ paymentRequestId: 'r1', invoiceNumber: 'HD3' }), contract({ paymentRequests: requests }), true, NOW);
+const invoice = planReceipt(who(), { action: 'INVOICE', invoiceNumber: 'GIA' }, payment({ paymentRequestId: 'r1', invoiceNumber: 'HD3' }), contract({ paymentRequests: requests }), MARK, NOW);
 assert.deepEqual(invoice.ok && invoice.contract, { paymentRequests: [{ id: 'r1', status: 'APPROVED', invoiceNumber: 'HD3' }, requests[1]], updatedAt: NOW }, 'lấy số hóa đơn trên phiếu, không đụng số đã thu');
 assert.equal(invoice.ok && invoice.payment, null);
-assert.equal(code(planReceipt(who({ role: 'STAFF', financeDuty: 'KE_TOAN_VIEN' }), { action: 'INVOICE' }, payment(), contract(), false, NOW)), 'permission-denied');
+assert.equal(code(planReceipt(who({ role: 'STAFF', financeDuty: 'KE_TOAN_VIEN' }), { action: 'INVOICE' }, payment(), contract(), null, NOW)), 'permission-denied');
 
 // Một phiếu chỉ cộng một lần
-for (const again of [confirm(who(), payment(), contract(), true), confirm(who(), payment({ accountingStatus: 'CONFIRMED_BY_ACCOUNTING' }), contract()), confirm(who(), payment({ status: 'CONFIRMED' }), contract())]) {
+for (const again of [confirm(who(), payment({ accountingStatus: 'CONFIRMED_BY_ACCOUNTING' }), contract(), true), confirm(who(), payment({ accountingStatus: 'CONFIRMED_BY_ACCOUNTING' }), contract()), confirm(who(), payment({ status: 'CONFIRMED' }), contract())]) {
   assert.deepEqual(again, { ok: true, already: true, payment: null, contract: null, posting: null });
 }
+// Đã có dấu cộng mà phiếu bị ghi lại thành chờ: chỉ trả phiếu về đã xác nhận, giữ người và giờ cũ
+const healed = confirm(who(), payment({ status: 'REQUESTED' }), contract(), true, { seen: undefined });
+assert.ok(healed.ok && healed.already);
+assert.equal(healed.contract, null);
+assert.equal(healed.posting, null);
+assert.equal(healed.payment?.accountingStatus, 'CONFIRMED_BY_ACCOUNTING');
+assert.equal(healed.payment?.confirmedByUid, 'u0');
+assert.equal('invoiceNumber' in (healed.payment || {}), false);
+assert.equal(code(confirm(who(), payment({ accountingStatus: 'REJECTED' }), contract(), true)), 'failed-precondition');
+assert.deepEqual(receiptView(contract({ code: 'HD', notes: 'x' }), { paidAmount: 7 }, 'contract'), { paidAmount: 7, status: 'ACTIVE' });
+assert.deepEqual(receiptView(payment({ amount: 5 }), healed.payment, 'payment')?.status, 'CONFIRMED');
+assert.equal(receiptView(null, null, 'contract'), null);
+
+// Phiếu bị sửa sau khi người xác nhận mở màn hình: không cộng
+for (const changed of [{ amount: 401 }, { contractId: 'c2' }, { contractCode: 'HD-9' }, { paymentType: 'REFUND' }, { paymentRequestId: 'r1' }]) {
+  assert.equal(code(confirm(who(), payment(changed), contract(), false, { seen: payment() })), 'failed-precondition', JSON.stringify(changed));
+}
+assert.equal(code(confirm(who(), payment(), contract(), false, { seen: undefined })), 'invalid-argument');
+assert.equal(code(confirm(who(), payment({ contractCode: 'HD-B' }), contract({ code: 'HD-A' }))), 'failed-precondition', 'số hợp đồng trên phiếu khác hợp đồng được gắn');
+assert.equal(code(confirm(who(), payment({ contractCode: 'HD-A' }), contract({ code: 'HD-A' }))), 'ok');
 
 // Từ chối
 assert.equal(code(confirm(who(), null, null)), 'not-found');
@@ -79,6 +101,6 @@ assert.equal(code(confirm(who(), payment(), null)), 'not-found');
 assert.equal(code(confirm(who(), payment({ contractId: '', contractCode: '' }), null)), 'ok', 'phiếu không gắn hợp đồng');
 assert.equal(code(confirm(who(), payment({ accountingStatus: 'REJECTED' }), contract())), 'failed-precondition');
 for (const amount of [0, -5, Number.NaN, 'abc', undefined]) assert.equal(code(confirm(who(), payment({ amount }), contract())), 'failed-precondition');
-assert.equal(code(planReceipt(who(), { action: 'XOA' }, payment(), contract(), false, NOW)), 'invalid-argument');
+assert.equal(code(planReceipt(who(), { action: 'XOA' }, payment(), contract(), null, NOW)), 'invalid-argument');
 assert.equal(code(confirm(who(), payment(), contract(), false, { invoiceNumber: 'x'.repeat(65) })), 'invalid-argument');
 console.log('receiptPosting.test.ts ok');

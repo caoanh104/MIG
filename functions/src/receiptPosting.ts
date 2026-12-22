@@ -26,7 +26,7 @@ type ErrorCode = 'invalid-argument' | 'permission-denied' | 'failed-precondition
 export type ReceiptPlan =
   | {
       ok: true;
-      /** true: phiếu đã cộng từ trước, không ghi gì thêm. */
+      /** true: phiếu đã cộng từ trước, không cộng thêm. `payment` khác null khi phải đưa phiếu về đúng trạng thái đã xác nhận. */
       already: boolean;
       payment: Doc | null;
       contract: Doc | null;
@@ -68,20 +68,54 @@ export function isPosted(payment: Doc): boolean {
   return payment.accountingStatus === 'CONFIRMED_BY_ACCOUNTING' || payment.status === 'CONFIRMED';
 }
 
+function confirmedFields(by: string, byUid: string, at: string, now: string): Doc {
+  return {
+    accountingStatus: 'CONFIRMED_BY_ACCOUNTING',
+    status: 'CONFIRMED',
+    confirmedByAccountant: by,
+    confirmedByAccounting: by,
+    confirmedByUid: byUid,
+    confirmedAt: new Date(at).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' }),
+    updatedAt: now
+  };
+}
+
 function withInvoice(contract: Doc, requestId: string, patch: Doc): Doc[] | null {
   const list = contract.paymentRequests;
   if (!requestId || !Array.isArray(list) || !list.some((item) => isMap(item) && item.id === requestId)) return null;
   return list.map((item) => (isMap(item) && item.id === requestId ? { ...item, ...patch } : item));
 }
 
+/** Những gì người xác nhận đang thấy trên phiếu. Chỉ dùng để so, không dùng để tính. */
+export const SEEN_FIELDS = ['contractId', 'contractCode', 'paymentType', 'paymentRequestId'] as const;
+
+function seenIssue(seen: unknown, payment: Doc): ReceiptPlan | null {
+  if (!isMap(seen)) return fail('invalid-argument', 'Thiếu nội dung phiếu đang xem. Tải lại trang rồi thử lại.');
+  const changed = num(seen.amount) !== num(payment.amount) || SEEN_FIELDS.some((key) => str(seen[key]) !== str(payment[key]));
+  return changed
+    ? fail('failed-precondition', 'Phiếu thu vừa được sửa hợp đồng, số tiền hoặc loại phiếu. Tải lại trang, kiểm tra rồi xác nhận lại.')
+    : null;
+}
+
+const PAYMENT_VIEW = ['accountingStatus', 'status', 'confirmedByAccountant', 'confirmedByAccounting', 'confirmedAt', 'invoiceNumber', 'invoiceDate', 'updatedAt'];
+const CONTRACT_VIEW = ['paidAmount', 'remainingAmount', 'status', 'liquidation', 'paymentRequests', 'updatedAt'];
+
+/** Trạng thái thật sau giao dịch để màn hình chép lại: chỉ các trường thu tiền. */
+export function receiptView(doc: Doc | null, patch: Doc | null, kind: 'payment' | 'contract'): Doc | null {
+  if (!doc) return null;
+  const now: Doc = { ...doc, ...(patch || {}) };
+  return Object.fromEntries((kind === 'payment' ? PAYMENT_VIEW : CONTRACT_VIEW).filter((key) => now[key] !== undefined).map((key) => [key, now[key]]));
+}
+
 export interface ReceiptInput {
   action: unknown;
+  seen?: unknown;
   invoiceNumber?: unknown;
   invoiceDate?: unknown;
 }
 
 /**
- * `payment` có `id`. `contract` null khi không tìm thấy. `posted`: đã có dấu cộng tiền của phiếu này.
+ * `payment` có `id`. `contract` null khi không tìm thấy. `mark`: dấu đã cộng tiền của phiếu này, null nếu chưa cộng.
  * Kết quả chỉ gồm các trường cần cập nhật; hợp đồng cũ thiếu trường khác không ảnh hưởng.
  */
 export function planReceipt(
@@ -89,7 +123,7 @@ export function planReceipt(
   input: ReceiptInput,
   payment: Doc | null,
   contract: Doc | null,
-  posted: boolean,
+  mark: Doc | null,
   now: string
 ): ReceiptPlan {
   if (!(RECEIPT_ACTIONS as readonly unknown[]).includes(input.action)) return fail('invalid-argument', 'Thao tác không hợp lệ.');
@@ -117,11 +151,26 @@ export function planReceipt(
     };
   }
 
-  if (posted || isPosted(payment)) return { ok: true, already: true, payment: null, contract: null, posting: null };
-  if (payment.accountingStatus === 'REJECTED' || payment.status === 'REJECTED') {
-    return fail('failed-precondition', 'Phiếu thu đã bị từ chối, không xác nhận được.');
+  const rejected = payment.accountingStatus === 'REJECTED' || payment.status === 'REJECTED';
+  if (mark && rejected) {
+    return fail('failed-precondition', 'Phiếu này đã cộng tiền vào hợp đồng nhưng đang ở trạng thái từ chối. Báo quản trị kiểm tra.');
   }
+  if (rejected) return fail('failed-precondition', 'Phiếu thu đã bị từ chối, không xác nhận được.');
+  if (payment.accountingStatus === 'CONFIRMED_BY_ACCOUNTING' || (!mark && isPosted(payment))) {
+    return { ok: true, already: true, payment: null, contract: null, posting: null };
+  }
+  if (mark) {
+    // Tiền đã cộng mà phiếu bị ghi lại thành chờ: trả phiếu về đã xác nhận, giữ người và giờ của lần cộng.
+    const at = str(mark.at) || now;
+    return { ok: true, already: true, payment: confirmedFields(str(mark.by), str(mark.byUid), at, now), contract: null, posting: null };
+  }
+  const issue = seenIssue(input.seen, payment);
+  if (issue) return issue;
   if (linked && !contract) return fail('not-found', 'Không tìm thấy hợp đồng của phiếu thu.');
+  // Rules không khóa số hợp đồng trên phiếu chờ: số hiện trên phiếu phải đúng hợp đồng sẽ được cộng tiền.
+  if (contract && str(contract.code) && str(payment.contractCode) && str(contract.code) !== str(payment.contractCode)) {
+    return fail('failed-precondition', `Phiếu ghi hợp đồng ${str(payment.contractCode)} nhưng đang gắn với hợp đồng ${str(contract.code)}. Kiểm tra lại phiếu thu.`);
+  }
   const amount = num(payment.amount);
   if (!(amount > 0)) return fail('failed-precondition', 'Số tiền trên phiếu thu phải lớn hơn 0.');
   const invoiceNumber = input.invoiceNumber === undefined ? str(payment.invoiceNumber) : str(input.invoiceNumber);
@@ -152,15 +201,9 @@ export function planReceipt(
     ok: true,
     already: false,
     payment: {
-      accountingStatus: 'CONFIRMED_BY_ACCOUNTING',
-      status: 'CONFIRMED',
-      confirmedByAccountant: by,
-      confirmedByAccounting: by,
-      confirmedByUid: w.uid,
-      confirmedAt: new Date(now).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' }),
+      ...confirmedFields(by, w.uid, now, now),
       invoiceNumber,
-      invoiceDate,
-      updatedAt: now
+      invoiceDate
     },
     contract: contractFields,
     posting: {

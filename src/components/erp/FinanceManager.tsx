@@ -270,6 +270,9 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
     try {
       const saved = await addPayment(newPayment);
       newPayment.code = saved.code;
+      const waiting = saved.warning
+        ? `Phiếu thu ${newPayment.code} đã lưu nhưng còn chờ xác nhận, chưa cộng vào hợp đồng: ${saved.warning} Không lập lại phiếu; vào Thanh toán & Công nợ bán hàng bấm xác nhận tiền về.`
+        : '';
       try {
         await upsertFinanceEntry({
           id: receiptJournalId(newPayment.code),
@@ -287,22 +290,18 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
           ...postingFields(resolved.posting, today.iso)
         });
       } catch (journalError) {
-        onShowToast(
+        const unbooked =
           journalError instanceof Error
             ? `Phiếu thu đã lưu nhưng chưa ghi sổ tiền gửi: ${journalError.message}`
-            : 'Phiếu thu đã lưu nhưng chưa ghi sổ tiền gửi.',
-          'error'
-        );
+            : 'Phiếu thu đã lưu nhưng chưa ghi sổ tiền gửi.';
+        onShowToast([waiting, unbooked].filter(Boolean).join(' '), 'error');
         setIsReceiptOpen(false);
         return;
       }
       setIsReceiptOpen(false);
       receiptDraft.clearSavedDraft();
-      if (saved.warning) {
-        onShowToast(
-          `Phiếu thu ${newPayment.code} đã lưu nhưng còn chờ xác nhận, chưa cộng vào hợp đồng: ${saved.warning} Không lập lại phiếu; vào Thanh toán & Công nợ bán hàng bấm xác nhận tiền về.`,
-          'error'
-        );
+      if (waiting) {
+        onShowToast(waiting, 'error');
       } else if (canConfirmAccountingCash) {
         onShowToast(
           `Đã lập và xác nhận Phiếu thu ${newPayment.code} (+${newPayment.amount.toLocaleString('vi-VN')} đ), tự động trừ công nợ Hợp đồng ${ct.code}!`,

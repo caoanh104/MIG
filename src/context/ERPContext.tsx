@@ -7,7 +7,7 @@ import { isOperatingExpense } from '../accounting/posting';
 import { flushSync } from 'react-dom';
 import { doc, getDoc, setDoc, updateDoc, writeBatch } from 'firebase/firestore';
 import { postContractReceipt, type ReceiptPostingInput } from '../lib/receiptPostingApi';
-import { postsReceiptOnServer } from '../utils/receiptPosting';
+import { postsReceiptOnServer, seenReceipt } from '../utils/receiptPosting';
 import { canConfirmCash, canDecideApprovalItem, canEditSalesThreshold, canReadAllCommissions, canReadPayroll, listEntityScope, approvalListEquals, auditLogListEquals, loginLogListEquals } from '../utils/dutyRoles';
 import { headReviewBlocksApproval } from '../utils/rdHeadReview';
 import { commitFromApproval } from '../lib/attendanceApi';
@@ -1852,7 +1852,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (onServer) {
         // Phiếu đã lưu ở trạng thái chờ. Máy chủ lỗi thì không báo hỏng cả phiếu, để người dùng không lập phiếu thứ hai.
         try {
-          await postReceiptOnServer({ action: 'CONFIRM', paymentId: payDocId });
+          await postReceiptOnServer({ action: 'CONFIRM', paymentId: payDocId, seen: seenReceipt(normalizedPayment) });
         } catch (error) {
           return { code: payDocId, warning: error instanceof Error ? error.message : 'Chưa cộng được tiền vào hợp đồng.' };
         }
@@ -1913,6 +1913,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const confirmedAt = new Date().toLocaleString('vi-VN');
       const confirmedBy = currentUser?.fullName || 'Kế toán trưởng MIG';
       const resolvedInvoice = resolveInvoiceWrite(invoice, targetPayment);
+      let alreadyPosted = false;
       let updatedPayment: ERPPayment = {
         ...targetPayment,
         accountingStatus: 'CONFIRMED_BY_ACCOUNTING',
@@ -1990,10 +1991,11 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const posted = await postReceiptOnServer({
           action: 'CONFIRM',
           paymentId: payDocId,
+          seen: seenReceipt(targetPayment),
           invoiceNumber: resolvedInvoice.invoiceNumber,
           invoiceDate: resolvedInvoice.invoiceDate
         });
-        if (posted.already) return false;
+        alreadyPosted = posted.already;
         updatedPayment = { ...targetPayment, ...(posted.payment as Partial<ERPPayment>) };
         updatedContract = null;
       } else {
@@ -2006,7 +2008,10 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setContracts((prev) => prev.map((c) => (c.id === finalCt.id ? finalCt : c)));
       }
 
-      const existingComm = commissions.find((cm) => cm.paymentId === updatedPayment.id);
+      // Đã cộng từ trước (ví dụ mất phản hồi lần đầu): chỉ làm nốt phần còn thiếu, không ghi đè hoa hồng đã có.
+      const existingComm =
+        commissions.find((cm) => cm.paymentId === updatedPayment.id) ||
+        (alreadyPosted && (await getDoc(doc(db, 'erp_commissions', sanitizeDocId(`com-auto-${updatedPayment.id}`)))).exists());
       if (!existingComm && updatedPayment.paymentType !== 'REFUND' && updatedPayment.amount > 0) {
         const rate = 1.5;
         let commBeneficiaryId: string | undefined;
@@ -2052,19 +2057,21 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         await upsertCommissionRecord(commRecord);
       }
 
-      await recordAuditLog({
-        moduleCode: 'KD08',
-        actionType: 'ACCOUNTING_CASH_CONFIRM',
-        targetCode: updatedPayment.code,
-        summary: `Kế toán (${currentUser?.fullName}) xác nhận tiền thực thu ${updatedPayment.amount.toLocaleString('vi-VN')} đ theo phiếu ${updatedPayment.code} (HĐ ${updatedPayment.contractCode})`
-      });
+      if (!alreadyPosted) {
+        await recordAuditLog({
+          moduleCode: 'KD08',
+          actionType: 'ACCOUNTING_CASH_CONFIRM',
+          targetCode: updatedPayment.code,
+          summary: `Kế toán (${currentUser?.fullName}) xác nhận tiền thực thu ${updatedPayment.amount.toLocaleString('vi-VN')} đ theo phiếu ${updatedPayment.code} (HĐ ${updatedPayment.contractCode})`
+        });
+      }
       try {
         await bookReceiptJournal(updatedPayment.code, 'APPROVED');
       } catch (error) {
         console.warn('Không cập nhật được trạng thái định khoản phiếu thu. Sổ tiền gửi vẫn theo phiếu thu đã xác nhận.', error);
       }
 
-      return true;
+      return !alreadyPosted;
     } finally {
       inFlightPaymentIdsRef.current.delete(paymentId);
     }

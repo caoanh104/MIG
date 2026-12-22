@@ -9,7 +9,7 @@ import { HttpsError, onCall } from 'firebase-functions/v2/https';
 import { CHAT_SERVICE_ACCOUNT } from './chatFiles';
 import { CONTRACT_COLLECTION, type Doc } from './orderFlow';
 import { whoFor } from './orderFlowWrite';
-import { entityOf, PAYMENT_COLLECTION, persistedWho, planReceipt, RECEIPT_POSTING_COLLECTION } from './receiptPosting';
+import { entityOf, PAYMENT_COLLECTION, persistedWho, planReceipt, receiptView, RECEIPT_POSTING_COLLECTION } from './receiptPosting';
 
 const DATABASE_ID = 'ai-studio-migenterprisepla-81a490a9-3dae-4246-986a-7e31b2ea7156';
 
@@ -50,7 +50,7 @@ export const postContractReceipt = onCall({ region: 'asia-southeast1', serviceAc
       const snap = await tx.get(store.collection(CONTRACT_COLLECTION).doc(payment.contractId));
       if (snap.exists) contract = { ...(snap.data() as Doc), id: snap.id };
     }
-    if (payment && !contract && typeof payment.contractCode === 'string' && payment.contractCode) {
+    if (payment && !payment.contractId && typeof payment.contractCode === 'string' && payment.contractCode) {
       // Phiếu cũ chỉ ghi số hợp đồng. Trùng số trong cùng pháp nhân thì không đoán.
       const found = await tx.get(store.collection(CONTRACT_COLLECTION).where('code', '==', payment.contractCode).limit(10));
       const same = found.docs.filter((d) => entityOf(d.data() as Doc) === entityOf(payment));
@@ -59,10 +59,10 @@ export const postContractReceipt = onCall({ region: 'asia-southeast1', serviceAc
 
     const plan = planReceipt(
       w,
-      { action: input.action, invoiceNumber: input.invoiceNumber, invoiceDate: input.invoiceDate },
+      { action: input.action, seen: input.seen, invoiceNumber: input.invoiceNumber, invoiceDate: input.invoiceDate },
       payment,
       contract,
-      mark.exists,
+      mark.exists ? (mark.data() as Doc) : null,
       new Date().toISOString()
     );
     if (!plan.ok) return plan;
@@ -71,8 +71,14 @@ export const postContractReceipt = onCall({ region: 'asia-southeast1', serviceAc
       tx.update(store.collection(CONTRACT_COLLECTION).doc(String(contract.id)), plan.contract as FirebaseFirestore.UpdateData<Doc>);
     }
     if (plan.posting) tx.create(markRef, plan.posting);
-    return { ...plan, contractId: contract ? String(contract.id) : '' };
+    return {
+      ok: true as const,
+      already: plan.already,
+      contractId: contract ? String(contract.id) : '',
+      payment: receiptView(payment, plan.payment, 'payment'),
+      contract: receiptView(contract, plan.contract, 'contract')
+    };
   });
   if (!result.ok) throw new HttpsError(result.code, result.message);
-  return { ok: true, already: result.already, contractId: result.contractId, payment: result.payment, contract: result.contract };
+  return result;
 });

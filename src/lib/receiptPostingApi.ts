@@ -3,17 +3,19 @@
  * Dùng cho kế toán có hồ sơ "Mọi công ty": rules không cho họ ghi hợp đồng nên trình duyệt không tự cộng tiền được.
  */
 import { firebaseApp } from './firebase';
-import { receiptPostingError } from '../utils/receiptPosting';
+import { receiptPostingError, type SeenReceipt } from '../utils/receiptPosting';
 
 export interface ReceiptPostingInput {
   action: 'CONFIRM' | 'INVOICE';
   paymentId: string;
+  /** Phiếu đang hiện trên màn hình; máy chủ từ chối nếu phiếu đã bị sửa. Bắt buộc khi CONFIRM. */
+  seen?: SeenReceipt;
   invoiceNumber?: string;
   invoiceDate?: string;
 }
 
 export interface ReceiptPostingResult {
-  /** Phiếu đã được cộng từ trước, lần này không cộng thêm. */
+  /** Phiếu đã được cộng từ trước, lần này không cộng thêm. payment, contract vẫn là trạng thái thật hiện có. */
   already: boolean;
   contractId: string;
   payment: Record<string, unknown> | null;
