@@ -2,6 +2,7 @@ import { Modal } from '../common/Modal';
 import React, { useState } from 'react';
 import { X, Send, CheckCircle2, Building, Phone, Mail, FileText, AlertCircle } from 'lucide-react';
 import { PRODUCTS_LIST } from '../../data/migData';
+import { vietnamYear } from '../../utils/vietnamYear';
 import { useERP } from '../../context/ERPContext';
 import { ERPLead } from '../../types/erp';
 
@@ -47,7 +48,7 @@ export const QuoteRequestModal: React.FC<QuoteRequestModalProps> = ({
     try {
       const selectedProduct = PRODUCTS_LIST.find((p) => p.code === formData.productCode);
       const qty = Math.max(1, Number(formData.quantity) || 100);
-      const oppCode = `OPP-2026-MIG${Math.floor(Math.random() * 899 + 100)}`;
+      const oppCode = `OPP-${vietnamYear()}-MIG${Math.floor(Math.random() * 899 + 100)}`;
       const leadDoc: ERPLead = {
         id: `lead-web-${Date.now()}`,
         code: oppCode,

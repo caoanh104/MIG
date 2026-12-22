@@ -3,6 +3,7 @@ import { DraftRestoreNotice } from '../common/DraftRestoreNotice';
 import { useDraftAutosave } from '../../hooks/useDraftAutosave';
 import React, { useState, useRef } from 'react';
 import { useERP } from '../../context/ERPContext';
+import { vietnamYear } from '../../utils/vietnamYear';
 import { csvImportIssue, CSV_IMPORT_MAX_BYTES } from '../../utils/uploadLimits';
 import { downloadXlsx, readXlsxMatrix, xlsxFailureMessage } from '../../utils/xlsxExport';
 import { ERPCustomer, ERPLead, LeadStage, OrderType } from '../../types/erp';
@@ -689,7 +690,7 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
     const num = leads.length + 95;
     const newLead: ERPLead = {
       id: `lead-${Date.now()}`,
-      code: `OPP-2026-0${num}`,
+      code: `OPP-${vietnamYear()}-0${num}`,
       title: leadTitle,
       customerId: resolved.customerId,
       customerName: resolved.customerName,

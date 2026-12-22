@@ -1,6 +1,7 @@
 import { Modal } from '../common/Modal';
 import React, { useState } from 'react';
 import { useERP } from '../../context/ERPContext';
+import { vietnamDate, vietnamYear } from '../../utils/vietnamYear';
 import { buildApprovalRequest } from '../../utils/approvals';
 import { ERPContract, ContractAcceptance } from '../../types/erp';
 import { getCompanyProfile } from '../../config/company';
@@ -48,14 +49,14 @@ export const ContractAcceptanceModal: React.FC<ContractAcceptanceModalProps> = (
 
   const nextBatch = list.length + 1;
   const [docType, setDocType] = useState<'ACCEPTANCE' | 'HANDOVER'>('ACCEPTANCE');
-  const [code, setCode] = useState(`BBNT-0${nextBatch}/2026/${contract.code.split('/').pop() || company.id}`);
-  const [date, setDate] = useState(new Date().toLocaleDateString('vi-VN'));
+  const [code, setCode] = useState(`BBNT-0${nextBatch}/${vietnamYear()}/${contract.code.split('/').pop() || company.id}`);
+  const [date, setDate] = useState(vietnamDate());
   const [title, setTitle] = useState(`Biên bản Nghiệm thu Kỹ thuật & Bàn giao Đợt ${nextBatch}`);
   const [location, setLocation] = useState(contract.deliveryLocation || contract.partnerAddress);
   const [itemName, setItemName] = useState(contract.description);
   const [contractQty, setContractQty] = useState<number>(contract.items[0]?.quantity || 100);
   const [acceptedQty, setAcceptedQty] = useState<number>(contract.items[0]?.quantity || 100);
-  const [serialRange, setSerialRange] = useState(`MIG-SN-2026-0001 → MIG-SN-2026-0${contract.items[0]?.quantity || 100}`);
+  const [serialRange, setSerialRange] = useState(`MIG-SN-${vietnamYear()}-0001 → MIG-SN-${vietnamYear()}-0${contract.items[0]?.quantity || 100}`);
   const [acceptedValue, setAcceptedValue] = useState<number>(contract.value);
   const [notes, setNotes] = useState(
     `Thiết bị mới 100%, đã vượt qua 11 công đoạn kiểm định FCT/OQC của ${company.id} và kích hoạt bảo hành điện tử theo mã Serial.`
@@ -163,7 +164,7 @@ export const ContractAcceptanceModal: React.FC<ContractAcceptanceModalProps> = (
               onClick={() => {
                 const n = list.length + 1;
                 setDocType('ACCEPTANCE');
-                setCode(`BBNT-0${n}/2026/${company.id}`);
+                setCode(`BBNT-0${n}/${vietnamYear()}/${company.id}`);
                 setTitle(`Biên bản Nghiệm thu Kỹ thuật & Khối lượng Đợt ${n}`);
                 setIsCreating(true);
               }}
@@ -244,8 +245,8 @@ export const ContractAcceptanceModal: React.FC<ContractAcceptanceModalProps> = (
                         setDocType(val);
                         setCode(
                           val === 'HANDOVER'
-                            ? `BBBG-0${nextBatch}/2026/${company.id}`
-                            : `BBNT-0${nextBatch}/2026/${company.id}`
+                            ? `BBBG-0${nextBatch}/${vietnamYear()}/${company.id}`
+                            : `BBNT-0${nextBatch}/${vietnamYear()}/${company.id}`
                         );
                         setTitle(
                           val === 'HANDOVER'
