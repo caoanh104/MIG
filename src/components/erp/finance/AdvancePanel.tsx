@@ -3,7 +3,9 @@ import { useERP } from '../../../context/ERPContext';
 import type { ERPContract, ERPExpense } from '../../../types/erp';
 import { buildApprovalRequest } from '../../../utils/approvals';
 import { canDecideApprovalItem, canPrepareFinance, isExecutiveUser } from '../../../utils/dutyRoles';
-import { collectBankAccounts, vietnamToday } from '../../../accounting/bankCatalogue';
+import { bankAccountLabel, vietnamToday } from '../../../accounting/bankCatalogue';
+import { collectBankSources, selectableBanks } from '../../../accounting/bankSources';
+import { effectiveChartFor } from '../../../accounting/chartCatalogue';
 import { asCompanyEntity } from '../../../accounting/posting';
 import {
   ADVANCE_STAGE_LABELS,
@@ -78,7 +80,7 @@ export function AdvancePanel({
   }, [approvals, financeEntries, today.iso, contract, entity]);
 
   const banksFor = (state: AdvanceState) =>
-    collectBankAccounts(financeEntries, asCompanyEntity(state.request.entity)).filter((b) => b.currency === 'VND');
+    selectableBanks(collectBankSources(financeEntries, asCompanyEntity(state.request.entity)), 'VND');
 
   const run = async (work: () => Promise<void>, ok: string) => {
     setBusy(true);
@@ -134,6 +136,7 @@ export function AdvancePanel({
       method: pay.method,
       bankAccountId: pay.bankAccountId,
       banks: banksFor(state),
+      accounts: effectiveChartFor(financeEntries, asCompanyEntity(state.request.entity)),
       today: today.iso,
       todayVi: today.vi
     });
@@ -239,7 +242,7 @@ export function AdvancePanel({
           <option value="">— Tài khoản —</option>
           {banksFor(state).map((b) => (
             <option key={b.id} value={b.id}>
-              {b.bank} {b.accountNumber} ({b.ledgerAccount})
+              {bankAccountLabel(b)} · TK {b.ledgerAccount}
             </option>
           ))}
         </select>

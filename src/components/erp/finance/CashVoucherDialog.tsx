@@ -127,10 +127,10 @@ export const CashVoucherDialog: React.FC<CashVoucherDialogProps> = ({ voucher, l
                 </thead>
                 <tbody>
                   <tr>
-                    <td className="border border-slate-700 px-2 py-1 text-center whitespace-nowrap">
+                    <td className="border border-slate-700 px-2 py-1 text-center break-words">
                       {accountText(voucher.posting.debitAccount, voucher.posting.debitName)}
                     </td>
-                    <td className="border border-slate-700 px-2 py-1 text-center whitespace-nowrap">
+                    <td className="border border-slate-700 px-2 py-1 text-center break-words">
                       {accountText(voucher.posting.creditAccount, voucher.posting.creditName)}
                     </td>
                     <td className="border border-slate-700 px-2 py-1 text-right font-mono whitespace-nowrap">

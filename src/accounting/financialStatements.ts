@@ -52,7 +52,8 @@ const NEG_C = (...prefixes: string[]): LineSource => ({ side: '-C', prefixes });
 export const B01_ITEMS: readonly StatementItem[] = [
   { code: '100', label: 'A. TÀI SẢN NGẮN HẠN', sum: ['110', '120', '130', '140', '150'], bold: true },
   { code: '110', label: 'I. Tiền và các khoản tương đương tiền', sum: ['111', '112'], bold: true },
-  { code: '111', label: '1. Tiền', sources: [D('111', '112', '113')] },
+  // Lấy số dư thuần: số dư đầu kỳ ghi ở 1121 mà chi qua 11211 thì hai mã phải bù nhau, khớp mã 70 của B03.
+  { code: '111', label: '1. Tiền', sources: [{ side: 'ND', prefixes: ['111', '112', '113'] }] },
   { code: '112', label: '2. Các khoản tương đương tiền', sources: [] },
   { code: '120', label: 'II. Đầu tư tài chính ngắn hạn', sum: ['121', '122', '123'], bold: true },
   { code: '121', label: '1. Chứng khoán kinh doanh', sources: [D('121')] },

@@ -15,7 +15,8 @@
  */
 import type { ERPApprovalRequest, ERPExpense } from '../types/erp';
 import { expenseDebitAccount, resolvePosting, postingFields } from '../accounting/posting';
-import type { BankAccountRecord, ResolvedPosting } from '../accounting/types';
+import { findBankSource } from '../accounting/bankSide';
+import type { BankSource, ResolvedPosting } from '../accounting/types';
 import { ADVANCE_ACCOUNT } from './orderProfit';
 import { toIsoDay } from './receivables';
 
@@ -340,9 +341,10 @@ function cashPosting(input: {
   amount: number;
   method: 'Chuyển khoản Ngân hàng' | 'Tiền mặt';
   bankAccountId: string;
-  banks: readonly BankAccountRecord[];
+  banks: readonly BankSource[];
+  accounts?: readonly { code: string; active?: boolean }[];
 }): { ok: true; posting: ResolvedPosting } | { ok: false; error: string } {
-  const bank = input.banks.find((b) => b.id === input.bankAccountId);
+  const bank = findBankSource(input.banks, input.bankAccountId);
   const moneyAccount = input.method === 'Tiền mặt' ? '1111' : bank?.ledgerAccount || '1121';
   const receipt = input.role === 'REFUND';
   return resolvePosting({
@@ -359,6 +361,7 @@ function cashPosting(input: {
     vndAmount: input.amount,
     amountLocked: false,
     banks: input.banks,
+    accounts: input.accounts,
     voucherKind: receipt ? 'PHIEU_THU' : 'PHIEU_CHI'
   });
 }
@@ -372,7 +375,9 @@ export function buildAdvanceCashOut(input: {
   role: 'PAYOUT' | 'TOPUP';
   method: 'Chuyển khoản Ngân hàng' | 'Tiền mặt';
   bankAccountId: string;
-  banks: readonly BankAccountRecord[];
+  banks: readonly BankSource[];
+  /** Hệ thống tài khoản của pháp nhân, cần khi ngân hàng dùng mã con như 11211. */
+  accounts?: readonly { code: string; active?: boolean }[];
   today: string;
   todayVi: string;
   now?: number;
@@ -389,7 +394,7 @@ export function buildAdvanceCashOut(input: {
     amount = -state.difference - state.toppedUp;
   }
   if (!(amount > 0)) return { ok: false, message: 'Số tiền không hợp lệ.' };
-  const resolved = cashPosting({ role: input.role, amount, method: input.method, bankAccountId: input.bankAccountId, banks: input.banks });
+  const resolved = cashPosting({ role: input.role, amount, method: input.method, bankAccountId: input.bankAccountId, banks: input.banks, accounts: input.accounts });
   if (!resolved.ok) return { ok: false, message: resolved.error };
   const stamp = input.now ?? Date.now();
   const code = voucherCode('PC', input.today, stamp);

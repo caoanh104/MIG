@@ -24,6 +24,8 @@ import { Modal } from '../../common/Modal';
 
 interface ChartOfAccountsPanelProps {
   selectedEntity: LegalEntityId;
+  /** Mở từ phiếu thiếu tài khoản: bắt đầu ở pháp nhân của phiếu, không theo pháp nhân đang xem. */
+  startEntity?: CompanyEntity | null;
   entries: readonly LedgerEntry[];
   ledgerReady: boolean;
   ledgerFailed?: boolean;
@@ -50,6 +52,7 @@ function auditOf(actorName: string) {
 
 export default function ChartOfAccountsPanel({
   selectedEntity,
+  startEntity = null,
   entries,
   ledgerReady,
   ledgerFailed = false,
@@ -59,7 +62,7 @@ export default function ChartOfAccountsPanel({
   onShowToast
 }: ChartOfAccountsPanelProps) {
   const locked = asEntity(selectedEntity);
-  const [entity, setEntity] = useState<CompanyEntity>(locked || 'MIG');
+  const [entity, setEntity] = useState<CompanyEntity>(startEntity || locked || 'MIG');
   const [query, setQuery] = useState('');
   const [manualOpen, setManualOpen] = useState<Record<string, boolean>>({});
   const [editor, setEditor] = useState<EditorState | null>(null);
@@ -70,8 +73,8 @@ export default function ChartOfAccountsPanel({
   const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    if (locked) setEntity(locked);
-  }, [locked]);
+    if (locked && !startEntity) setEntity(locked);
+  }, [locked, startEntity]);
 
   useEffect(() => {
     setEditor(null);
