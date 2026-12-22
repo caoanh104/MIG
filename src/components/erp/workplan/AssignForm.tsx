@@ -56,6 +56,8 @@ export const AssignForm: React.FC<Props> = ({ me, authUid, accounts, today, edit
       .map((id) => ({ id, name: editing?.coordNames[editing.coordUids.indexOf(id)] || 'Nhân sự', title: '', departmentCode: '', departmentName: '', entity: 'ALL', head: false, headDepts: [] }));
     return [...people, ...extra].filter((p) => p.id !== editing?.assigneeUid && !(mode === 'people' && uids.length === 1 && uids[0] === p.id));
   }, [people, editing, uids, mode]);
+  // Người vừa được chọn phụ trách thì không còn là người phối hợp.
+  const activeCoords = coords.filter((id) => coordPeople.some((p) => p.id === id));
   const bosses = people.filter((p) => p.departmentCode === 'BAN_TONG_GIAM_DOC').map((p) => p.name);
   const deptOptions = useMemo(() => {
     const rows: Array<{ key: string; text: string; head: string }> = [];
@@ -87,7 +89,7 @@ export const AssignForm: React.FC<Props> = ({ me, authUid, accounts, today, edit
               : sourceKind !== 'OTHER' && !sourceText.trim() ? (sourceKind === 'MEETING' ? 'Ghi tên cuộc họp.' : 'Ghi tên người kết luận, chỉ đạo.') : '';
     setLocalError(issue);
     if (issue) return;
-    const base = { title: title.trim(), content: content.trim(), dueIso, priority, coordUids: coords };
+    const base = { title: title.trim(), content: content.trim(), dueIso, priority, coordUids: activeCoords };
     if (editing) {
       onSubmit({ action: 'edit', id: editing.id, ...base });
       return;
@@ -152,7 +154,7 @@ export const AssignForm: React.FC<Props> = ({ me, authUid, accounts, today, edit
           </select>
         </label>
       )}
-      <PeoplePick label="Người phối hợp (không bắt buộc)" people={coordPeople} selected={coords} max={MAX_COORDS} onChange={setCoords} />
+      <PeoplePick label="Người phối hợp (không bắt buộc)" people={coordPeople} selected={activeCoords} max={MAX_COORDS} onChange={setCoords} />
 
       {!editing && (
         <div className="grid gap-3 sm:grid-cols-2">

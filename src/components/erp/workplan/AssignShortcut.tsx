@@ -19,7 +19,7 @@ const AssignShortcut: React.FC<{ onOpen: () => void }> = ({ onOpen }) => {
   const go = (intent: AssignIntent) => { requestAssignTab(intent); onOpen(); };
   const parts = [
     `Việc của tôi: ${counts.mine}${counts.mineLate ? `, quá hạn ${counts.mineLate}` : ''}`,
-    ...(mayAssign(me) || counts.review ? [`Chờ tôi xác nhận: ${counts.review}`] : []),
+    ...(mayAssign(me) || counts.review ? [`Việc tôi giao chờ xác nhận: ${counts.review}`] : []),
     ...(me.board ? [`Toàn công ty: ${counts.all}, quá hạn ${counts.allLate}`] : []),
   ];
   return (
