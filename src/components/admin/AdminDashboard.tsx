@@ -69,7 +69,8 @@ import {
   KeyRound
 } from 'lucide-react';
 import { useERP } from '../../context/ERPContext';
-import { COMPANY_CONFIG, generateRedSealSvgString } from '../../config/company';
+import { getCompanyProfile, generateRedSealSvgString } from '../../config/company';
+import { representativeLabel } from '../../utils/companyRepresentative';
 import { getSubsystemTheme } from '../../config/subsystemColors';
 import { CRMManager } from '../erp/CRMManager';
 import { BusinessLegalManager } from '../erp/BusinessLegalManager';
@@ -138,6 +139,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   onShowToast,
   onOpenGoogleLogin
 }) => {
+  const legalProfile = getCompanyProfile(selectedEntity);
   const {
     contracts: erpContracts,
     quotes: erpQuotes,
@@ -954,20 +956,20 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-md bg-blue-50 text-blue-700 font-bold">
                 THÔNG TIN PHÁP NHÂN
               </div>
-              <h3 className="text-lg font-black text-slate-900">{COMPANY_CONFIG.name} ({COMPANY_CONFIG.shortName})</h3>
+              <h3 className="text-lg font-black text-slate-900">{legalProfile.name} ({legalProfile.shortName})</h3>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-1.5 text-slate-600 pt-1">
-                <div>• Mã số thuế: <strong className="font-mono text-slate-900">{COMPANY_CONFIG.taxId}</strong></div>
-                <div>• Đại diện pháp luật: <strong className="text-slate-900">{COMPANY_CONFIG.representativeName} ({COMPANY_CONFIG.representativeTitle})</strong></div>
-                <div>• Trụ sở chính: <strong className="text-slate-900">{COMPANY_CONFIG.address}</strong></div>
-                <div>• Tài khoản NH: <strong className="font-mono text-blue-700">{COMPANY_CONFIG.bankAccount}</strong> ({COMPANY_CONFIG.bankName})</div>
-                <div>• Điện thoại: <strong className="text-slate-900">{COMPANY_CONFIG.phone}</strong></div>
-                <div>• Email / Website: <strong className="text-slate-900">{COMPANY_CONFIG.email} • {COMPANY_CONFIG.website}</strong></div>
+                <div>• Mã số thuế: <strong className="font-mono text-slate-900">{legalProfile.taxId}</strong></div>
+                <div>• Đại diện pháp luật: <strong className="text-slate-900">{representativeLabel(legalProfile)}</strong></div>
+                <div>• Trụ sở chính: <strong className="text-slate-900">{legalProfile.address}</strong></div>
+                <div>• Tài khoản NH: <strong className="font-mono text-blue-700">{legalProfile.bankAccount}</strong> ({legalProfile.bankName})</div>
+                <div>• Điện thoại: <strong className="text-slate-900">{legalProfile.phone}</strong></div>
+                <div>• Email / Website: <strong className="text-slate-900">{legalProfile.email} • {legalProfile.website}</strong></div>
               </div>
             </div>
             <div className="flex items-center gap-4 bg-slate-50 p-4 rounded-xl border border-slate-200 shrink-0">
               <div
                 className="w-24 h-24 flex items-center justify-center"
-                dangerouslySetInnerHTML={{ __html: generateRedSealSvgString('MIG') }}
+                dangerouslySetInnerHTML={{ __html: generateRedSealSvgString(legalProfile.id) }}
               />
               <div className="text-xs space-y-1">
                 <div className="font-bold text-red-700 uppercase">Mẫu Con Dấu Pháp Nhân SVG</div>

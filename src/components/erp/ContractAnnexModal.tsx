@@ -2,7 +2,8 @@ import { Modal } from '../common/Modal';
 import React, { useState } from 'react';
 import { ERPContract, ContractAnnex } from '../../types/erp';
 import { CONTRACT_REAPPROVAL_NOTE } from '../../utils/contractApprovalLock';
-import { COMPANY_CONFIG, generateAutoSignatureDataUrl } from '../../config/company';
+import { representativeSignature } from '../../utils/companyRepresentative';
+import { RepresentativeNotice } from './RepresentativeNotice';
 import { printAnnexA4, exportAnnexToWord, buildAnnexHtml } from '../../utils/wordExportUtils';
 import {
   X,
@@ -50,6 +51,7 @@ export const ContractAnnexModal: React.FC<ContractAnnexModalProps> = ({
     e.preventDefault();
     setSaving(true);
     try {
+      const partyBSignature = representativeSignature(contract.entity);
       const newAnnex: ContractAnnex = {
         id: `anx-${Date.now()}`,
         code,
@@ -59,21 +61,8 @@ export const ContractAnnexModal: React.FC<ContractAnnexModalProps> = ({
         adjustmentAmount: Number(adjustmentAmount) || 0,
         newDeliveryDate,
         items: [],
-        status: 'SIGNED',
-        partyBSignature: {
-          signed: true,
-          signerName: COMPANY_CONFIG.representativeName,
-          signerTitle: COMPANY_CONFIG.representativeTitle,
-          signedAt: new Date().toLocaleString('vi-VN'),
-          signatureDataUrl: generateAutoSignatureDataUrl(
-            COMPANY_CONFIG.representativeName,
-            COMPANY_CONFIG.representativeTitle,
-            true,
-            contract.entity
-          ),
-          method: 'auto',
-          hasRedSeal: true
-        }
+        status: partyBSignature ? 'SIGNED' : 'DRAFT',
+        partyBSignature
       };
 
       const updatedContract: ERPContract = {
@@ -167,9 +156,13 @@ export const ContractAnnexModal: React.FC<ContractAnnexModalProps> = ({
                         Đ/c: {anx.adjustmentAmount >= 0 ? '+' : ''}
                         {anx.adjustmentAmount.toLocaleString('vi-VN')} đ
                       </span>
-                      <span className="text-emerald-700 font-semibold flex items-center gap-1">
-                        <CheckCircle2 className="w-3 h-3" /> Đã ký
-                      </span>
+                      {anx.status === 'DRAFT' ? (
+                        <span className="text-amber-700 font-semibold">Chưa ký</span>
+                      ) : (
+                        <span className="text-emerald-700 font-semibold flex items-center gap-1">
+                          <CheckCircle2 className="w-3 h-3" /> Đã ký
+                        </span>
+                      )}
                     </div>
                   </div>
                 ))}
@@ -257,6 +250,8 @@ export const ContractAnnexModal: React.FC<ContractAnnexModalProps> = ({
                     />
                   </div>
                 </div>
+
+                <RepresentativeNotice entity={contract.entity} />
 
                 <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-200">
                   {contract.annexes.length > 0 && (

@@ -29,11 +29,10 @@ import {
 import { CONTRACT_REAPPROVAL_DONE, CONTRACT_REAPPROVAL_NOTE, needsReapproval } from '../../utils/contractApprovalLock';
 import { LegalEntityId } from '../../types/mig';
 import {
-  COMPANY_CONFIG,
   getCompanyProfile,
-  generateAutoSignatureDataUrl,
   numberToVietnameseWords
 } from '../../config/company';
+import { representativeLabel } from '../../utils/companyRepresentative';
 import {
   printQuoteA4,
   exportQuoteToWord,
@@ -564,9 +563,9 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
               Phân Hệ 05: Quản Trị Báo Giá, Hợp Đồng Kinh Tế & Nghiệp Vụ Pháp Lý Khép Kín
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
-              Tự động lấy thông tin pháp nhân <strong>{COMPANY_CONFIG.name}</strong> (Đại diện:{' '}
-              <strong>{COMPANY_CONFIG.representativeName}</strong> - {COMPANY_CONFIG.representativeTitle}) từ thông tin
-              pháp nhân
+              Tự động lấy thông tin pháp nhân <strong>{getCompanyProfile(selectedEntity).name}</strong> (Đại diện:{' '}
+              <strong>{representativeLabel(getCompanyProfile(selectedEntity))}</strong>). Giấy tờ in theo pháp nhân của
+              từng hợp đồng, báo giá
             </p>
           </div>
 
@@ -880,7 +879,7 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
                       </td>
                       <td className="p-3 whitespace-nowrap">
                         <div className="text-[11px]">
-                          Bên B (MIG):{' '}
+                          Bên B ({qt.entity || 'MIG'}):{' '}
                           <strong className="text-emerald-700">
                             {qt.partyBSignature?.signed ? '✓ Đã ký & đóng dấu' : 'Chờ ký'}
                           </strong>
@@ -989,7 +988,7 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
                   Cổng Phê Duyệt & Ký Số Trực Tuyến 2 Bên (6 Loại Văn Bản Pháp Lý)
                 </div>
                 <p className="text-slate-600">
-                  Hỗ trợ Đại diện Bên A (Khách hàng) và Đại diện Bên B ({COMPANY_CONFIG.shortName} - {COMPANY_CONFIG.representativeName}) ký số trực tuyến, tự động đóng dấu đỏ pháp nhân SVG và đồng bộ thời gian thực lên Firestore.
+                  Hỗ trợ Đại diện Bên A (Khách hàng) và Đại diện Bên B (pháp nhân ký hợp đồng) ký số trực tuyến, tự động đóng dấu đỏ pháp nhân SVG và đồng bộ thời gian thực lên Firestore.
                 </p>
               </div>
               {filteredContracts[0] && (
@@ -1016,7 +1015,7 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
                   </div>
                   <h4 className="font-bold text-slate-900 text-sm">1. Báo Giá Kỹ Thuật & Thương Mại</h4>
                   <p className="text-slate-500 text-[11px] mt-1">
-                    Ký xác nhận báo giá trực tuyến giữa Chủ đầu tư (Bên A) và Đại diện MIG (Bên B).
+                    Ký xác nhận báo giá trực tuyến giữa Chủ đầu tư (Bên A) và đại diện pháp nhân chào giá (Bên B).
                   </p>
                 </div>
                 <div className="flex items-center gap-2 pt-2 border-t border-slate-200">
