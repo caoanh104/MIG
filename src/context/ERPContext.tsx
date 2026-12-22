@@ -1986,12 +1986,16 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         });
       }
 
+      let commissionStored = false;
       if (postsReceiptOnServer(currentUser)) {
+        // Đọc hoa hồng trước khi cộng tiền: đọc lỗi thì phiếu còn chờ và bấm lại được.
+        commissionStored = (await getDoc(doc(db, 'erp_commissions', sanitizeDocId(`com-auto-${updatedPayment.id}`)))).exists();
         // Bỏ lô ghi ở trên: máy chủ tự đọc phiếu, hợp đồng và tự cộng.
         const posted = await postReceiptOnServer({
           action: 'CONFIRM',
           paymentId: payDocId,
           seen: seenReceipt(targetPayment),
+          contractId: targetContract?.id,
           invoiceNumber: resolvedInvoice.invoiceNumber,
           invoiceDate: resolvedInvoice.invoiceDate
         });
@@ -2009,9 +2013,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
 
       // Đã cộng từ trước (ví dụ mất phản hồi lần đầu): chỉ làm nốt phần còn thiếu, không ghi đè hoa hồng đã có.
-      const existingComm =
-        commissions.find((cm) => cm.paymentId === updatedPayment.id) ||
-        (alreadyPosted && (await getDoc(doc(db, 'erp_commissions', sanitizeDocId(`com-auto-${updatedPayment.id}`)))).exists());
+      const existingComm = commissionStored || commissions.find((cm) => cm.paymentId === updatedPayment.id);
       if (!existingComm && updatedPayment.paymentType !== 'REFUND' && updatedPayment.amount > 0) {
         const rate = 1.5;
         let commBeneficiaryId: string | undefined;
@@ -2131,7 +2133,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     );
     if (!targetContract) return;
     if (postsReceiptOnServer(currentUser)) {
-      await postReceiptOnServer({ action: 'INVOICE', paymentId: payDocId });
+      await postReceiptOnServer({ action: 'INVOICE', paymentId: payDocId, contractId: targetContract.id });
       return;
     }
     const nextContract: ERPContract = {

@@ -6004,6 +6004,8 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
                         </div>
                       </td>
                       <td className="p-3 text-right font-mono font-bold text-slate-900 whitespace-nowrap">
+                        {pay.paymentType === 'REFUND' && <div className="font-sans text-[11px] text-red-700">Hoàn tiền cho khách</div>}
+                        {pay.paymentType === 'REFUND' ? '-' : ''}
                         {(pay.amount || 0).toLocaleString('vi-VN')} đ
                       </td>
                       <td className="p-3 font-mono text-[11px] align-top">

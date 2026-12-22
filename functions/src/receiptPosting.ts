@@ -141,7 +141,8 @@ export function planReceipt(
   const requestId = str(payment.paymentRequestId);
 
   if (input.action === 'INVOICE') {
-    const paymentRequests = contract ? withInvoice(contract, requestId, { invoiceNumber: str(payment.invoiceNumber) }) : null;
+    const ownContract = contract && (str(payment.contractId) || str(contract.code) === str(payment.contractCode));
+    const paymentRequests = contract && ownContract ? withInvoice(contract, requestId, { invoiceNumber: str(payment.invoiceNumber) }) : null;
     return {
       ok: true,
       already: false,
@@ -159,8 +160,11 @@ export function planReceipt(
   if (payment.accountingStatus === 'CONFIRMED_BY_ACCOUNTING' || (!mark && isPosted(payment))) {
     return { ok: true, already: true, payment: null, contract: null, posting: null };
   }
-  const invoiceNumber = input.invoiceNumber === undefined ? str(payment.invoiceNumber) : str(input.invoiceNumber);
-  const invoiceDate = input.invoiceDate === undefined ? str(payment.invoiceDate) : str(input.invoiceDate);
+  const storedInvoice = { number: str(payment.invoiceNumber), date: str(payment.invoiceDate) };
+  // Khôi phục phiếu đã cộng: chỉ điền chỗ đang thiếu, không ghi đè số hóa đơn đã có.
+  const pickInvoice = (typed: unknown, stored: string) => (typed === undefined || (mark && stored) ? stored : str(typed));
+  const invoiceNumber = pickInvoice(input.invoiceNumber, storedInvoice.number);
+  const invoiceDate = pickInvoice(input.invoiceDate, storedInvoice.date);
   if (invoiceNumber.length > INVOICE_NUMBER_MAX || invoiceDate.length > INVOICE_DATE_MAX) {
     return fail('invalid-argument', 'Số hoặc ngày hóa đơn quá dài.');
   }
@@ -171,16 +175,29 @@ export function planReceipt(
   }
   const issue = seenIssue(input.seen, payment);
   if (issue) return issue;
-  if (linked && !contract) return fail('not-found', 'Không tìm thấy hợp đồng của phiếu thu.');
-  // Rules không khóa số hợp đồng trên phiếu chờ: số hiện trên phiếu phải đúng hợp đồng sẽ được cộng tiền.
-  if (contract && str(contract.code) && str(payment.contractCode) && str(contract.code) !== str(payment.contractCode)) {
+  if (linked && !contract) return fail('not-found', 'Không tìm thấy hợp đồng của phiếu thu. Kiểm tra số hợp đồng trên phiếu.');
+  const refund = payment.paymentType === 'REFUND';
+  // Rules không khóa số hợp đồng, loại phiếu, đợt thanh toán trên phiếu chờ: tất cả phải đúng của hợp đồng sẽ được cộng tiền.
+  // Phiếu cũ không có contractId thì hợp đồng do người xác nhận chỉ ra, nên số hợp đồng bắt buộc phải khớp.
+  const codeMatches = str(contract?.code) === str(payment.contractCode);
+  if (contract && !codeMatches && (!str(payment.contractId) || (str(contract.code) && str(payment.contractCode)))) {
     return fail('failed-precondition', `Phiếu ghi hợp đồng ${str(payment.contractCode)} nhưng đang gắn với hợp đồng ${str(contract.code)}. Kiểm tra lại phiếu thu.`);
   }
   const amount = num(payment.amount);
   if (!(amount > 0)) return fail('failed-precondition', 'Số tiền trên phiếu thu phải lớn hơn 0.');
+  if (refund && !contract) return fail('failed-precondition', 'Phiếu hoàn tiền phải gắn với hợp đồng.');
+  if (refund && amount > num(contract?.paidAmount)) {
+    return fail('failed-precondition', 'Số tiền hoàn lớn hơn số đã thu của hợp đồng. Kiểm tra lại phiếu.');
+  }
+  // Màn hình hiện mã đề nghị, máy chủ đánh dấu theo id: hai thứ phải là cùng một đợt.
+  const request = Array.isArray(contract?.paymentRequests) ? contract.paymentRequests.find((item) => isMap(item) && item.id === requestId) : null;
+  const requestCode = str(request?.code);
+  if (requestId && (!request || (requestCode && str(payment.paymentRequestCode) && requestCode !== str(payment.paymentRequestCode)))) {
+    return fail('failed-precondition', 'Đợt thanh toán trên phiếu không thuộc hợp đồng này. Kiểm tra lại phiếu thu.');
+  }
 
   const by = whoName(w);
-  const delta = payment.paymentType === 'REFUND' ? -amount : amount;
+  const delta = refund ? -amount : amount;
   let contractFields: Doc | null = null;
   if (contract) {
     const value = num(contract.value) || num(contract.totalValue);
@@ -194,7 +211,7 @@ export function planReceipt(
         remainingAmount: Math.max(0, num(contract.liquidation.finalContractValue) - paidAmount)
       };
     }
-    const paymentRequests = withInvoice(contract, requestId, { status: 'PAID', ...(invoiceNumber ? { invoiceNumber } : {}) });
+    const paymentRequests = refund ? null : withInvoice(contract, requestId, { status: 'PAID', ...(invoiceNumber ? { invoiceNumber } : {}) });
     if (paymentRequests) contractFields.paymentRequests = paymentRequests;
   }
   return {

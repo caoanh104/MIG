@@ -9,7 +9,7 @@ import { HttpsError, onCall } from 'firebase-functions/v2/https';
 import { CHAT_SERVICE_ACCOUNT } from './chatFiles';
 import { CONTRACT_COLLECTION, type Doc } from './orderFlow';
 import { whoFor } from './orderFlowWrite';
-import { entityOf, PAYMENT_COLLECTION, persistedWho, planReceipt, receiptView, RECEIPT_POSTING_COLLECTION } from './receiptPosting';
+import { PAYMENT_COLLECTION, persistedWho, planReceipt, receiptView, RECEIPT_POSTING_COLLECTION } from './receiptPosting';
 
 const DATABASE_ID = 'ai-studio-migenterprisepla-81a490a9-3dae-4246-986a-7e31b2ea7156';
 
@@ -46,15 +46,11 @@ export const postContractReceipt = onCall({ region: 'asia-southeast1', serviceAc
     const mark = await tx.get(markRef);
 
     let contract: Doc | null = null;
-    if (payment && idOk(payment.contractId)) {
-      const snap = await tx.get(store.collection(CONTRACT_COLLECTION).doc(payment.contractId));
+    // Phiếu cũ chỉ ghi số hợp đồng: dùng hợp đồng người xác nhận đang xem, planReceipt kiểm số hợp đồng có khớp.
+    const contractId = payment ? payment.contractId || input.contractId : '';
+    if (idOk(contractId)) {
+      const snap = await tx.get(store.collection(CONTRACT_COLLECTION).doc(contractId));
       if (snap.exists) contract = { ...(snap.data() as Doc), id: snap.id };
-    }
-    if (payment && !payment.contractId && typeof payment.contractCode === 'string' && payment.contractCode) {
-      // Phiếu cũ chỉ ghi số hợp đồng. Trùng số trong cùng pháp nhân thì không đoán.
-      const found = await tx.get(store.collection(CONTRACT_COLLECTION).where('code', '==', payment.contractCode).limit(10));
-      const same = found.docs.filter((d) => entityOf(d.data() as Doc) === entityOf(payment));
-      if (same.length === 1) contract = { ...(same[0].data() as Doc), id: same[0].id };
     }
 
     const plan = planReceipt(

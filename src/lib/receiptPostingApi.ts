@@ -10,6 +10,8 @@ export interface ReceiptPostingInput {
   paymentId: string;
   /** Phiếu đang hiện trên màn hình; máy chủ từ chối nếu phiếu đã bị sửa. Bắt buộc khi CONFIRM. */
   seen?: SeenReceipt;
+  /** Hợp đồng đang gắn với phiếu trên màn hình, cần cho phiếu cũ chỉ ghi số hợp đồng. */
+  contractId?: string;
   invoiceNumber?: string;
   invoiceDate?: string;
 }

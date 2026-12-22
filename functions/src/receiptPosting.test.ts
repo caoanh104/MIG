@@ -52,9 +52,23 @@ assert.equal(done.posting?.amount, 400);
 
 const full = confirm(who(), payment({ amount: 900 }), contract());
 assert.equal(full.ok && full.contract?.status, 'completed');
-const refund = confirm(who(), payment({ paymentType: 'REFUND', amount: 300 }), contract());
-assert.equal(refund.ok && refund.contract?.paidAmount, 0, 'hoàn tiền không làm số đã thu âm');
-assert.equal(refund.ok && refund.posting?.amount, -300);
+const refund = confirm(who(), payment({ paymentType: 'REFUND', amount: 300, paymentRequestId: 'r1' }), contract({ paidAmount: 500, paymentRequests: [{ id: 'r1', status: 'APPROVED' }] }));
+assert.ok(refund.ok);
+assert.equal(refund.contract?.paidAmount, 200);
+assert.equal(refund.contract?.paymentRequests, undefined, 'hoàn tiền không đánh dấu đợt đã thu');
+assert.equal(refund.posting?.amount, -300);
+assert.equal(code(confirm(who(), payment({ paymentType: 'REFUND', amount: 300 }), contract())), 'failed-precondition', 'hoàn nhiều hơn số đã thu của hợp đồng');
+assert.equal(code(confirm(who(), payment({ paymentType: 'REFUND', contractId: '', contractCode: '' }), null)), 'failed-precondition');
+assert.equal(code(confirm(who(), payment({ paymentRequestId: 'r9' }), contract({ paymentRequests: [{ id: 'r1' }] }))), 'failed-precondition', 'đợt của hợp đồng khác');
+assert.equal(code(confirm(who(), payment({ paymentRequestId: 'r9' }), contract())), 'failed-precondition');
+const coded = contract({ paymentRequests: [{ id: 'r1', code: 'DN-1' }, { id: 'r2', code: 'DN-2' }] });
+assert.equal(code(confirm(who(), payment({ paymentRequestId: 'r2', paymentRequestCode: 'DN-1' }), coded)), 'failed-precondition', 'mã đợt hiện trên phiếu khác đợt sẽ đánh dấu');
+assert.equal(code(confirm(who(), payment({ paymentRequestId: 'r1', paymentRequestCode: 'DN-1' }), coded)), 'ok');
+// Phiếu cũ chỉ ghi số hợp đồng: hợp đồng do người xác nhận chỉ ra phải khớp số
+assert.equal(code(confirm(who(), payment({ contractId: '', contractCode: 'HD-A' }), contract({ code: 'HD-A' }))), 'ok');
+assert.equal(code(confirm(who(), payment({ contractId: '', contractCode: 'HD-A' }), contract({ code: 'HD-B' }))), 'failed-precondition');
+assert.equal(code(confirm(who(), payment({ contractId: '', contractCode: 'HD-A' }), contract())), 'failed-precondition');
+assert.equal(code(confirm(who(), payment({ contractId: '', contractCode: '' }), contract({ code: 'HD-B' }))), 'failed-precondition');
 
 // Hợp đồng cũ thiếu status, code, tên khách, paidAmount, value: chỉ thêm trường thu tiền
 const old = confirm(who(), payment(), { id: 'c1', entity: 'MVN', totalValue: 1000 });
@@ -83,7 +97,10 @@ assert.equal(healed.payment?.accountingStatus, 'CONFIRMED_BY_ACCOUNTING');
 assert.equal(healed.payment?.confirmedByUid, 'u0');
 assert.equal(healed.payment?.invoiceNumber, '');
 const healedInvoice = confirm(who(), payment(), contract(), true, { invoiceNumber: 'HD9' });
-assert.equal(healedInvoice.ok && healedInvoice.payment?.invoiceNumber, 'HD9', 'giữ số hóa đơn vừa nhập');
+assert.equal(healedInvoice.ok && healedInvoice.payment?.invoiceNumber, 'HD9', 'phiếu thiếu số thì nhận số vừa nhập');
+const kept = confirm(who(), payment({ invoiceNumber: 'HD-CU' }), contract(), true, { invoiceNumber: 'HD9', invoiceDate: '1/1/2027' });
+assert.equal(kept.ok && kept.payment?.invoiceNumber, 'HD-CU', 'không ghi đè số đã có');
+assert.equal(kept.ok && kept.payment?.invoiceDate, '1/1/2027');
 assert.equal(code(confirm(who(), payment({ accountingStatus: 'REJECTED' }), contract(), true)), 'failed-precondition');
 assert.deepEqual(receiptView(contract({ code: 'HD', notes: 'x' }), { paidAmount: 7 }, 'contract'), { paidAmount: 7, status: 'ACTIVE' });
 assert.deepEqual(receiptView(payment({ amount: 5 }), healed.payment, 'payment')?.status, 'CONFIRMED');
