@@ -1,7 +1,8 @@
 /**
- * CẤU HÌNH PHÁP NHÂN TRUNG TÂM - CÔNG TY CỔ PHẦN GIẢI PHÁP MIG
+ * CẤU HÌNH PHÁP NHÂN TRUNG TÂM - MIG, MVN, MSG
  * Mọi biểu mẫu Báo giá, Hợp đồng, Nghiệm thu, Bàn giao, Đề nghị thanh toán,
- * Thanh lý, Biên bản bàn giao tài sản và Con dấu đỏ đều tự động lấy từ cấu hình này.
+ * Thanh lý, Biên bản bàn giao tài sản và Con dấu đỏ đều lấy từ cấu hình này,
+ * theo pháp nhân của hợp đồng/hồ sơ (getCompanyProfile), không mặc định là MIG.
  */
 
 export interface CompanyLegalProfile {
@@ -20,12 +21,22 @@ export interface CompanyLegalProfile {
   bankAccount: string;
   bankName: string;
   bankBranch: string;
+  /**
+   * false = chủ dự án chưa xác nhận người đại diện. Khi đó để trống tên và chức danh:
+   * giấy tờ in dòng trống để điền tay, không tự gắn chữ ký và con dấu.
+   * Khi có xác nhận: sửa đúng ba dòng representative... của pháp nhân đó, không sửa nơi nào khác.
+   */
+  representativeConfirmed: boolean;
   representativeName: string;
   representativeTitle: string;
   chiefAccountant: string;
   sealTextTop: string;
   sealTextCenter: string;
   sealTextBottom: string;
+  /** Nơi lập giấy, ghi trước ngày tháng. */
+  issuePlace: string;
+  /** Dòng địa danh trên con dấu. */
+  sealPlace: string;
 }
 
 export const COMPANY_PROFILES: Record<'MIG' | 'MVN' | 'MSG', CompanyLegalProfile> = {
@@ -45,12 +56,15 @@ export const COMPANY_PROFILES: Record<'MIG' | 'MVN' | 'MSG', CompanyLegalProfile
     bankAccount: '19036859088888',
     bankName: 'Ngân hàng TMCP Kỹ thương Việt Nam (Techcombank)',
     bankBranch: 'Chi nhánh Hà Nội',
+    representativeConfirmed: true,
     representativeName: 'Ông Sử Từ Tân',
     representativeTitle: 'Tổng Giám đốc',
     chiefAccountant: 'Bà Hoàng Thị Hương',
     sealTextTop: 'CÔNG TY CỔ PHẦN',
     sealTextCenter: 'GIẢI PHÁP MIG',
-    sealTextBottom: 'M.S.D.N: 0109685908 • TP. HÀ NỘI'
+    sealTextBottom: 'M.S.D.N: 0109685908 • TP. HÀ NỘI',
+    issuePlace: 'Hà Nội',
+    sealPlace: 'TP. HÀ NỘI'
   },
   MVN: {
     id: 'MVN',
@@ -68,12 +82,15 @@ export const COMPANY_PROFILES: Record<'MIG' | 'MVN' | 'MSG', CompanyLegalProfile
     bankAccount: '19034182908888',
     bankName: 'Ngân hàng TMCP Ngoại thương Việt Nam (Vietcombank)',
     bankBranch: 'Chi nhánh Thành Công',
-    representativeName: 'Ông Sử Từ Tân',
-    representativeTitle: 'Tổng Giám đốc',
+    representativeConfirmed: false,
+    representativeName: '',
+    representativeTitle: '',
     chiefAccountant: 'Bà Nguyễn Thị Gấm',
     sealTextTop: 'CÔNG TY CỔ PHẦN',
     sealTextCenter: 'MERITRONICS VIỆT NAM',
-    sealTextBottom: 'M.S.D.N: 3603418290'
+    sealTextBottom: 'M.S.D.N: 3603418290',
+    issuePlace: 'Hà Nội',
+    sealPlace: 'TP. HÀ NỘI'
   },
   MSG: {
     id: 'MSG',
@@ -91,16 +108,19 @@ export const COMPANY_PROFILES: Record<'MIG' | 'MVN' | 'MSG', CompanyLegalProfile
     bankAccount: '19037291026868',
     bankName: 'Ngân hàng TMCP Đầu tư và Phát triển Việt Nam (BIDV)',
     bankBranch: 'Chi nhánh Đồng Nai',
-    representativeName: 'Ông Sử Từ Tân',
-    representativeTitle: 'Giám đốc Điều hành',
+    representativeConfirmed: false,
+    representativeName: '',
+    representativeTitle: '',
     chiefAccountant: 'Ông Nguyễn Quang Huy',
     sealTextTop: 'CÔNG TY CỔ PHẦN',
     sealTextCenter: 'MERITRONICS SÀI GÒN',
-    sealTextBottom: 'M.S.D.N: 3603729102 • ĐỒNG NAI'
+    sealTextBottom: 'M.S.D.N: 3603729102 • ĐỒNG NAI',
+    issuePlace: 'Đồng Nai',
+    sealPlace: 'ĐỒNG NAI'
   }
 };
 
-// Cấu hình mặc định của Công ty MIG
+// Riêng của MIG. Giấy tờ của hợp đồng/hồ sơ phải dùng getCompanyProfile(pháp nhân).
 export const COMPANY_CONFIG: CompanyLegalProfile = COMPANY_PROFILES.MIG;
 
 export function getCompanyProfile(entity?: string): CompanyLegalProfile {
@@ -163,11 +183,11 @@ export function generateAutoSignatureDataUrl(
   includeRedSeal: boolean = false,
   entity: 'MIG' | 'MVN' | 'MSG' = 'MIG'
 ): string {
-  const rawName = (signerName || COMPANY_CONFIG.representativeName).trim();
+  const profile = getCompanyProfile(entity);
+  const rawName = (signerName || profile.representativeName).trim();
   const cleanName = escapeHtmlStrict(rawName.replace(/^(Ông|Bà|TS\.|ThS\.)\s+/i, '').trim());
   const safeFullName = escapeHtmlStrict(rawName);
-  const safeTitle = escapeHtmlStrict(signerTitle || COMPANY_CONFIG.representativeTitle);
-  const profile = getCompanyProfile(entity);
+  const safeTitle = escapeHtmlStrict(signerTitle || profile.representativeTitle);
   const safeTop = escapeHtmlStrict(profile.sealTextTop);
   const safeCenter = escapeHtmlStrict(profile.sealTextCenter);
   const safeTax = escapeHtmlStrict(profile.taxId);
@@ -184,7 +204,7 @@ export function generateAutoSignatureDataUrl(
       <polygon points="110,64 114,74 124,74 116,80 119,90 110,84 101,90 104,80 96,74 106,74" fill="#dc2626" />
       <text x="110" y="112" text-anchor="middle" fill="#dc2626" font-family="Arial, sans-serif" font-size="13" font-weight="900">${safeCenter}</text>
       <text x="110" y="130" text-anchor="middle" fill="#dc2626" font-family="Arial, sans-serif" font-size="9.5" font-weight="bold">MST: ${safeTax}</text>
-      <text x="110" y="186" text-anchor="middle" fill="#dc2626" font-family="Arial, sans-serif" font-size="10" font-weight="bold">★ TP. HÀ NỘI ★</text>
+      <text x="110" y="186" text-anchor="middle" fill="#dc2626" font-family="Arial, sans-serif" font-size="10" font-weight="bold">★ ${escapeHtmlStrict(profile.sealPlace)} ★</text>
     </g>
     ` : ''}
     <g transform="translate(${includeRedSeal ? '135' : '30'}, 25)">

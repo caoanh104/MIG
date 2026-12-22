@@ -3,7 +3,9 @@ import React, { useState } from 'react';
 import { useERP } from '../../context/ERPContext';
 import { buildApprovalRequest } from '../../utils/approvals';
 import { ERPContract, ContractAcceptance } from '../../types/erp';
-import { COMPANY_CONFIG, generateAutoSignatureDataUrl } from '../../config/company';
+import { getCompanyProfile } from '../../config/company';
+import { representativeSignature } from '../../utils/companyRepresentative';
+import { RepresentativeNotice } from './RepresentativeNotice';
 import {
   printAcceptanceA4,
   exportAcceptanceToWord,
@@ -38,6 +40,7 @@ export const ContractAcceptanceModal: React.FC<ContractAcceptanceModalProps> = (
   onOpenOnlineSigning,
   getPublicSigningUrl
 }) => {
+  const company = getCompanyProfile(contract.entity);
   const list = contract.acceptances || [];
   const [selectedDoc, setSelectedDoc] = useState<ContractAcceptance | null>(list[0] || null);
   const [isCreating, setIsCreating] = useState(list.length === 0);
@@ -45,7 +48,7 @@ export const ContractAcceptanceModal: React.FC<ContractAcceptanceModalProps> = (
 
   const nextBatch = list.length + 1;
   const [docType, setDocType] = useState<'ACCEPTANCE' | 'HANDOVER'>('ACCEPTANCE');
-  const [code, setCode] = useState(`BBNT-0${nextBatch}/2026/${contract.code.split('/').pop() || 'MIG'}`);
+  const [code, setCode] = useState(`BBNT-0${nextBatch}/2026/${contract.code.split('/').pop() || company.id}`);
   const [date, setDate] = useState(new Date().toLocaleDateString('vi-VN'));
   const [title, setTitle] = useState(`Biên bản Nghiệm thu Kỹ thuật & Bàn giao Đợt ${nextBatch}`);
   const [location, setLocation] = useState(contract.deliveryLocation || contract.partnerAddress);
@@ -55,7 +58,7 @@ export const ContractAcceptanceModal: React.FC<ContractAcceptanceModalProps> = (
   const [serialRange, setSerialRange] = useState(`MIG-SN-2026-0001 → MIG-SN-2026-0${contract.items[0]?.quantity || 100}`);
   const [acceptedValue, setAcceptedValue] = useState<number>(contract.value);
   const [notes, setNotes] = useState(
-    'Thiết bị mới 100%, đã vượt qua 11 công đoạn kiểm định FCT/OQC của MIG và kích hoạt bảo hành điện tử theo mã Serial.'
+    `Thiết bị mới 100%, đã vượt qua 11 công đoạn kiểm định FCT/OQC của ${company.id} và kích hoạt bảo hành điện tử theo mã Serial.`
   );
   const [saving, setSaving] = useState(false);
   const { canSignSeal, currentUser, upsertApproval } = useERP();
@@ -98,22 +101,7 @@ export const ContractAcceptanceModal: React.FC<ContractAcceptanceModalProps> = (
         notes,
         status: 'PENDING',
         approvalStatus: 'PENDING',
-        partyBSignature: canSignSeal
-          ? {
-              signed: true,
-              signerName: COMPANY_CONFIG.representativeName,
-              signerTitle: COMPANY_CONFIG.representativeTitle,
-              signedAt: new Date().toLocaleString('vi-VN'),
-              signatureDataUrl: generateAutoSignatureDataUrl(
-                COMPANY_CONFIG.representativeName,
-                COMPANY_CONFIG.representativeTitle,
-                true,
-                contract.entity
-              ),
-              method: 'auto',
-              hasRedSeal: true
-            }
-          : undefined
+        partyBSignature: canSignSeal ? representativeSignature(contract.entity) : undefined
       };
 
       const updatedContract: ERPContract = {
@@ -175,7 +163,7 @@ export const ContractAcceptanceModal: React.FC<ContractAcceptanceModalProps> = (
               onClick={() => {
                 const n = list.length + 1;
                 setDocType('ACCEPTANCE');
-                setCode(`BBNT-0${n}/2026/MIG`);
+                setCode(`BBNT-0${n}/2026/${company.id}`);
                 setTitle(`Biên bản Nghiệm thu Kỹ thuật & Khối lượng Đợt ${n}`);
                 setIsCreating(true);
               }}
@@ -256,8 +244,8 @@ export const ContractAcceptanceModal: React.FC<ContractAcceptanceModalProps> = (
                         setDocType(val);
                         setCode(
                           val === 'HANDOVER'
-                            ? `BBBG-0${nextBatch}/2026/MIG`
-                            : `BBNT-0${nextBatch}/2026/MIG`
+                            ? `BBBG-0${nextBatch}/2026/${company.id}`
+                            : `BBNT-0${nextBatch}/2026/${company.id}`
                         );
                         setTitle(
                           val === 'HANDOVER'
@@ -382,6 +370,8 @@ export const ContractAcceptanceModal: React.FC<ContractAcceptanceModalProps> = (
                   />
                 </div>
 
+                <RepresentativeNotice entity={contract.entity} />
+
                 <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-200">
                   {list.length > 0 && (
                     <button
@@ -399,6 +389,8 @@ export const ContractAcceptanceModal: React.FC<ContractAcceptanceModalProps> = (
                   >
                     {saving
                       ? 'Đang lưu Firestore...'
+                      : canSignSeal && !company.representativeConfirmed
+                      ? 'Lưu, chưa ký Bên B'
                       : canSignSeal
                       ? 'Phát hành và ký số Bên B (TGĐ)'
                       : 'Lưu chưa ký và trình TGĐ ký'}

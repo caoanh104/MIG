@@ -26,6 +26,8 @@ import {
   generateAutoSignatureDataUrl,
   escapeHtmlStrict,
 } from '../../config/company';
+import { isWrongRepresentativeName, wrongRepresentativeWarning } from '../../utils/companyRepresentative';
+import { RepresentativeNotice } from './RepresentativeNotice';
 import {
   printQuoteA4,
   exportQuoteToWord,
@@ -232,9 +234,10 @@ export const OnlineSigningPortal: React.FC<OnlineSigningPortalProps> = ({
     } else {
       setSignerName(company.representativeName);
       setSignerTitle(company.representativeTitle);
-      setIncludeRedSeal(true);
+      setIncludeRedSeal(company.representativeConfirmed);
+      if (!company.representativeConfirmed && signMethod === 'auto') setSignMethod('draw');
     }
-  }, [selectedParty, rootDoc?.id, customerRep, customerPosition, company.representativeName, company.representativeTitle, canSignAsPartyB]);
+  }, [selectedParty, rootDoc?.id, customerRep, customerPosition, company.representativeName, company.representativeTitle, company.representativeConfirmed, canSignAsPartyB]);
 
   // Synchronize canvas internal pixel dimensions with clientWidth to prevent pointer offset (Finding #18)
   const initOrClearCanvas = () => {
@@ -425,6 +428,7 @@ export const OnlineSigningPortal: React.FC<OnlineSigningPortalProps> = ({
   };
 
   const { partyA: partyASig, partyB: partyBSig } = getActiveSignatures();
+  const wrongRepresentative = wrongRepresentativeWarning(entity, partyBSig);
   const partyADone = Boolean(partyASig?.signed);
   const partyBDone = Boolean(partyBSig?.signed);
   const isFullySigned = partyADone && partyBDone;
@@ -465,6 +469,22 @@ export const OnlineSigningPortal: React.FC<OnlineSigningPortalProps> = ({
     const effectiveTitle =
       signerTitle.trim() ||
       (selectedParty === 'PARTY_B' ? company.representativeTitle : customerPosition);
+
+    // Chưa xác nhận người đại diện: người ký tự ghi tên, tự ký tay, không có con dấu tự động.
+    if (selectedParty === 'PARTY_B' && !company.representativeConfirmed) {
+      const issue = !effectiveName || !effectiveTitle
+        ? 'Hãy ghi họ tên và chức danh người ký.'
+        : isWrongRepresentativeName(entity, effectiveName)
+        ? `${effectiveName} là người đại diện của MIG, chưa được xác nhận là người đại diện của ${company.name}.`
+        : signMethod === 'auto' || includeRedSeal
+        ? 'Chưa xác nhận người đại diện nên chỉ ký tay hoặc tải ảnh chữ ký, không đóng dấu tự động.'
+        : '';
+      if (issue) {
+        setSignError(issue);
+        if (onShowToast) onShowToast(issue, 'error');
+        return;
+      }
+    }
 
     let finalSignatureUrl = '';
 
@@ -890,6 +910,11 @@ export const OnlineSigningPortal: React.FC<OnlineSigningPortalProps> = ({
               </p>
             </div>
 
+            {wrongRepresentative && (
+              <p role="alert" className="mb-4 rounded-lg border border-amber-500 bg-amber-50 p-3 text-xs font-semibold leading-relaxed text-amber-900 font-sans">
+                {wrongRepresentative}
+              </p>
+            )}
             {/* Parties Info */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 bg-slate-50 p-4 rounded-xl border border-slate-200 text-xs font-sans mb-6">
               <div className="space-y-1">
@@ -915,8 +940,8 @@ export const OnlineSigningPortal: React.FC<OnlineSigningPortalProps> = ({
                   Tài khoản: {company.bankAccount} - {company.bankName}
                 </p>
                 <p className="text-slate-700">
-                  Đại diện: <strong>{partyBSig?.signerName || company.representativeName}</strong> (
-                  {partyBSig?.signerTitle || company.representativeTitle})
+                  Đại diện: <strong>{partyBSig?.signerName || company.representativeName || 'Chưa xác nhận'}</strong>
+                  {(partyBSig?.signerTitle || company.representativeTitle) && ` (${partyBSig?.signerTitle || company.representativeTitle})`}
                 </p>
               </div>
             </div>
@@ -1054,7 +1079,7 @@ export const OnlineSigningPortal: React.FC<OnlineSigningPortalProps> = ({
                 {partyBSig?.signed ? (
                   <div className="my-2 flex flex-col items-center">
                     <div className="px-2.5 py-0.5 rounded-full bg-red-100 text-red-800 text-[10px] font-bold mb-1 flex items-center gap-1">
-                      <ShieldCheck className="w-3 h-3" /> ĐÃ KÝ SỐ & ĐÓNG DẤU ĐỎ (BÊN B)
+                      <ShieldCheck className="w-3 h-3" /> {partyBSig.hasRedSeal === false ? 'ĐÃ KÝ (BÊN B)' : 'ĐÃ KÝ SỐ & ĐÓNG DẤU ĐỎ (BÊN B)'}
                     </div>
                     <img
                       src={partyBSig.signatureDataUrl}
@@ -1074,7 +1099,7 @@ export const OnlineSigningPortal: React.FC<OnlineSigningPortalProps> = ({
                     <span className="text-[11px] text-red-600 font-semibold not-italic">
                       {canSignAsPartyB
                         ? '→ Chọn "Ký & Đóng dấu Bên B" ở cột phải'
-                        : '(Chờ Ban Giám đốc MIG ký duyệt nội bộ)'}
+                        : '(Chờ Ban Giám đốc ký duyệt nội bộ)'}
                     </span>
                   </div>
                 )}
@@ -1183,14 +1208,14 @@ export const OnlineSigningPortal: React.FC<OnlineSigningPortalProps> = ({
                     )}
                   </div>
                   <span className="text-xs font-semibold truncate">
-                    {company.representativeName}
+                    {company.representativeName || 'Chưa xác nhận người đại diện'}
                   </span>
                   <span className="text-[10px] text-slate-400">
                     {!canSignAsPartyB
                       ? 'Yêu cầu quyền ký nội bộ'
                       : partyBSig?.signed
                       ? 'Đã đóng dấu đỏ (Ký lại)'
-                      : 'Ký & Đóng dấu đỏ MIG'}
+                      : `Ký & Đóng dấu đỏ ${company.id}`}
                   </span>
                 </button>
               </div>
@@ -1261,7 +1286,7 @@ export const OnlineSigningPortal: React.FC<OnlineSigningPortalProps> = ({
                     <Upload className="w-3 h-3" />
                     Tải ảnh chữ ký
                   </button>
-                  {canSignAsPartyB && (
+                  {canSignAsPartyB && (selectedParty === 'PARTY_A' || company.representativeConfirmed) && (
                     <button
                       type="button"
                       onClick={() => setSignMethod('auto')}
@@ -1365,7 +1390,8 @@ export const OnlineSigningPortal: React.FC<OnlineSigningPortalProps> = ({
             </div>
 
             {/* Option to include Red Corporate Seal for Party B */}
-            {selectedParty === 'PARTY_B' && canSignAsPartyB && (
+            {selectedParty === 'PARTY_B' && canSignAsPartyB && <RepresentativeNotice entity={entity} />}
+            {selectedParty === 'PARTY_B' && canSignAsPartyB && company.representativeConfirmed && (
               <label className="flex items-center justify-between p-3 rounded-xl bg-red-950/30 border border-red-500/30 cursor-pointer">
                 <div className="flex items-center gap-2.5">
                   <Stamp className="w-5 h-5 text-red-400" />
@@ -1417,6 +1443,8 @@ export const OnlineSigningPortal: React.FC<OnlineSigningPortalProps> = ({
               <FileSignature className="w-5 h-5" />
               {isSubmitting
                 ? 'ĐANG MÃ HÓA & ĐÓNG DẤU CHỮ KÝ SỐ...'
+                : selectedParty === 'PARTY_B' && !company.representativeConfirmed
+                ? `KÝ ĐẠI DIỆN BÊN B (${company.shortName})`
                 : selectedParty === 'PARTY_B'
                 ? `KÝ SỐ & ĐÓNG DẤU ĐỎ ĐẠI DIỆN BÊN B (${company.shortName})`
                 : 'XÁC NHẬN KÝ SỐ ĐẠI DIỆN BÊN A (KHÁCH HÀNG)'}
