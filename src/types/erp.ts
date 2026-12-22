@@ -662,6 +662,8 @@ export interface ERPPayment {
   entity: 'MIG' | 'MVN' | 'MSG';
   /** Trùng id tài liệu. Rules tạo phiếu thu bắt receiptCode == docId. */
   receiptCode?: string;
+  /** Mã của lần lập, để bấm lại sau lỗi mạng không sinh phiếu thứ hai. */
+  createKey?: string;
   updatedAt: string;
 }
 

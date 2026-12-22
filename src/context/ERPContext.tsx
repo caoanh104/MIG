@@ -1,6 +1,7 @@
 import { onIdTokenChanged } from 'firebase/auth';
 import { officeAssetExtraSubsystems } from '../utils/officeAssetAccess';
 import { extraDeptSubsystems } from '../utils/extraDepartments';
+import { projectTasks } from '../utils/assignedTask';
 import { branch1ExtraSubsystems } from '../utils/branch1';
 import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import { isOperatingExpense } from '../accounting/posting';
@@ -78,6 +79,7 @@ import {
 } from '../data/rbacSeedData';
 import { defaultContractPeriod, quarterLabel, vietnamDate, vietnamYear } from '../utils/vietnamYear';
 import { contractCodeFromQuote } from '../utils/contractNumber';
+import { claimReceiptCode } from '../lib/receiptClaim';
 import { emulatorLoginEnabled, provisionEmulatorLogin } from '../lib/provisionLogin';
 import { buildPortalAccount, findPortalCustomerByEmail } from '../lib/portalCustomer';
 import { BLOCKED_STAFF_MESSAGE, messageForDisabledAuth, UNREADABLE_STAFF_MESSAGE } from '../lib/staffProfile';
@@ -795,7 +797,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             )
           ]
         : []),
-      syncCollection('erp_projects', INITIAL_TASKS, setTasks),
+      syncCollection('erp_projects', INITIAL_TASKS, (items) => setTasks(projectTasks(items))),
       syncCollection('erp_assets', INITIAL_ASSETS, setAssets),
       syncCollection('erp_login_logs', INITIAL_LOGIN_LOGS, setLoginLogs, false, true, loginLogListEquals(currentUser, auth.currentUser?.uid)),
       syncCollection('erp_approvals', [], (items) => {
@@ -1744,15 +1746,6 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (inFlightPaymentIdsRef.current.has(payment.id)) {
       return { code: payment.code };
     }
-    const existing = payments.find(
-      (p) =>
-        p.id === payment.id ||
-        (p.code === payment.code && p.contractId === payment.contractId && p.amount === payment.amount)
-    );
-    if (existing && existing.accountingStatus === 'CONFIRMED_BY_ACCOUNTING') {
-      return { code: existing.code };
-    }
-
     inFlightPaymentIdsRef.current.add(payment.id);
     try {
       const wantedStatus =
@@ -1765,6 +1758,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       const normalizedPayment: ERPPayment = {
         ...payment,
+        createKey: payment.createKey || payment.id,
         accountingStatus: effectiveStatus,
         confirmedByAccountant:
           effectiveStatus === 'CONFIRMED_BY_ACCOUNTING'
@@ -1778,19 +1772,19 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       };
 
       const batch = writeBatch(db);
-      const receiptCode = sanitizeDocId(normalizedPayment.code).slice(0, 64);
-      normalizedPayment.code = receiptCode;
-      normalizedPayment.id = receiptCode;
-      const payDocId = receiptCode;
-      batch.set(
-        doc(db, 'erp_payments', payDocId),
-        sanitizeErpPayload({
-          ...normalizedPayment,
-          id: payDocId,
-          receiptCode: normalizedPayment.code
-        }),
-        { merge: true }
+      // Không đè phiếu của hợp đồng khác (src/lib/receiptClaim.ts). Phiếu chờ xác nhận ghi luôn trong giao dịch giữ mã.
+      const receiptPayload = (code: string) =>
+        sanitizeErpPayload({ ...normalizedPayment, id: code, code, receiptCode: code }) as Record<string, unknown>;
+      const claim = await claimReceiptCode(
+        normalizedPayment,
+        payments,
+        effectiveStatus === 'CONFIRMED_BY_ACCOUNTING' ? null : receiptPayload
       );
+      if (claim.warning) return { code: claim.code, warning: claim.warning };
+      normalizedPayment.code = claim.code;
+      normalizedPayment.id = claim.code;
+      const payDocId = claim.code;
+      if (!claim.saved) batch.set(doc(db, 'erp_payments', payDocId), receiptPayload(payDocId), { merge: true });
 
       let updatedContractForState: ERPContract | null = null;
       if (effectiveStatus === 'CONFIRMED_BY_ACCOUNTING' && canConfirmAccountingCash) {
@@ -1832,6 +1826,8 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             remainingAmount: Math.max(0, updatedContractForState.value - newPaidAmount)
           } as Record<string, unknown>;
           delete ctPayload.signToken;
+          // Phiếu mới không đổi đợt thanh toán: ghi lại danh sách đang mở có thể đè mất đề nghị người khác vừa thêm.
+          delete ctPayload.paymentRequests;
 
           batch.set(doc(db, 'erp_contracts', ctDocId), sanitizeErpPayload(ctPayload), {
             merge: true
@@ -1854,7 +1850,11 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         try {
           await postReceiptOnServer({ action: 'CONFIRM', paymentId: payDocId, seen: seenReceipt(normalizedPayment) });
         } catch (error) {
-          return { code: payDocId, warning: error instanceof Error ? error.message : 'Chưa cộng được tiền vào hợp đồng.' };
+          const reason = error instanceof Error ? error.message : 'Chưa cộng được tiền.';
+          return {
+            code: payDocId,
+            warning: `Phiếu thu ${payDocId} đã lưu nhưng còn chờ xác nhận, chưa cộng vào hợp đồng: ${reason} Không lập lại phiếu; vào Thanh toán & Công nợ bán hàng bấm xác nhận tiền về.`
+          };
         }
       }
       return { code: payDocId };
@@ -2337,6 +2337,8 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (decision === 'Từ chối' && !reason?.trim()) {
       throw new Error('Cần nhập lý do từ chối.');
     }
+    // Hồ sơ năng lực (18): phải xem nội dung tại phân hệ 18 rồi mới quyết định (hàm writeCapability).
+    if (target.sourceType === 'erp_capability_docs') throw new Error('Mở phân hệ 18 để xem nội dung rồi duyệt hoặc trả lại.');
     // Đề nghị mua (08): tờ trình apr-stk- do máy chủ sở hữu, duyệt qua writeStock.
     if (target.sourceType === 'erp_stock') {
       await (await import('../lib/stockApi')).decideStockApproval(target, decision, reason);

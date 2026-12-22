@@ -65,6 +65,8 @@ export interface LibraryFile {
   createdAt: string;
   updatedBy: string;
   updatedAt: string;
+  /** Màn hình đã tải tệp lên, nếu cần phân biệt (phân hệ 18: CAPABILITY_FORM). */
+  uploadSource?: string;
 }
 
 export interface LibraryUser {

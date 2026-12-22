@@ -638,3 +638,11 @@ export { confirmPartnerGoods } from './partnerGoodsCallables';
 // Cùng tài khoản dịch vụ mig-chat, không cần IAM mới. Không triển khai trong PR này:
 //   firebase deploy --only functions:mig:postContractReceipt --project leafy-summer-428518-c1
 export { postContractReceipt } from './receiptPostingCallables';
+// Mục 18 Hồ sơ năng lực & Chứng nhận: Văn phòng trình, Ban TGĐ duyệt (collection erp_capability_docs, không thêm rules).
+// Dùng tài khoản dịch vụ mig-chat, không cần IAM mới. Không triển khai trong PR này:
+//   firebase deploy --only functions:mig:writeCapability,functions:mig:readCapability,functions:mig:grantLibraryFile --project leafy-summer-428518-c1
+export { writeCapability, readCapability } from './capabilityCallables';
+// Giao việc (phân hệ 23, GY-0024): giao, phân lại, cập nhật tiến độ, xác nhận / trả lại; ghi erp_projects có assigned = true.
+// Phát hành hàm này TRƯỚC rules và web. Không triển khai trong PR này:
+//   firebase deploy --only functions:mig:writeWorkAssign --project leafy-summer-428518-c1
+export { writeWorkAssign } from './workAssignCallables';

@@ -9,13 +9,16 @@ import {
 import { ConfirmDialog } from '../common/ConfirmDialog';
 import { DraftRestoreNotice } from '../common/DraftRestoreNotice';
 import { useDraftAutosave } from '../../hooks/useDraftAutosave';
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { useERP } from '../../context/ERPContext';
 import { LegalEntityId, SalesModuleCode, SubsystemCode } from '../../types/mig';
 import { PRODUCTS_LIST, SUBSYSTEMS, kd04CatalogFor } from '../../data/migData';
 import { bomIsComplete, bomLinesFromContractItems, bomTotal, ProjectBomLine } from '../../utils/projectBom';
 import { isGeneratedInvoiceNumber } from '../../utils/invoiceNumber';
 import { endOfYear, quarterLabel, startOfYear, vietnamDate, vietnamYear } from '../../utils/vietnamYear';
+import { isCertainlyNotSaved, newAttemptId, nextCollectionCode, receiptErrorMessage } from '../../utils/receiptCode';
+import { findSavedReceipt } from '../../lib/receiptClaim';
+import { UnconfirmedSaveNotice } from './UnconfirmedSaveNotice';
 import { todayVi } from '../../utils/csv';
 import { expandSerialRange } from '../../utils/serials';
 import { findSerialOwner } from '../../utils/serialOwner';
@@ -629,6 +632,12 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
   const [payMilestone, setPayMilestone] = useState('');
   const [payDueDate, setPayDueDate] = useState('');
   const [payRequestId, setPayRequestId] = useState('');
+  const paySavingRef = useRef(false);
+  const [paySaving, setPaySaving] = useState(false);
+  // id và mã của lần lập, giữ tới khi lưu xong: lần gửi trước có tới máy chủ muộn thì vẫn là cùng một phiếu.
+  const payAttemptRef = useRef<{ id: string; code: string } | null>(null);
+  // Lần lập báo lỗi mà chưa chắc đã lưu: form khóa, gửi lại đúng phiếu này hoặc đọc máy chủ để biết kết quả.
+  const [unconfirmedPay, setUnconfirmedPay] = useState<{ payment: ERPPayment; message: string } | null>(null);
   const [invoiceDrafts, setInvoiceDrafts] = useState<
     Record<string, { number: string; date: string }>
   >({});
@@ -1843,8 +1852,61 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
     onShowToast(`Đã xóa nhiệm vụ khỏi dự án ${hd.code}!`, 'info');
   };
 
+  const whilePaySaving = async (work: () => Promise<void>) => {
+    if (paySavingRef.current) return;
+    paySavingRef.current = true;
+    setPaySaving(true);
+    try {
+      await work();
+    } finally {
+      paySavingRef.current = false;
+      setPaySaving(false);
+    }
+  };
+
+  const finishPayForm = (code: string, amount: number, warning?: string) => {
+    payAttemptRef.current = null;
+    setUnconfirmedPay(null);
+    setPayContractId('');
+    setPayAmount('');
+    setPayMilestone('');
+    setPayDueDate('');
+    setPayRequestId('');
+    paymentDraft.clearSavedDraft();
+    onShowToast(
+      warning || `Đã tạo Đề nghị thanh toán ${code} (${amount.toLocaleString('vi-VN')} đ). Chờ Kế toán xác nhận tiền về!`,
+      'info'
+    );
+  };
+
+  const savePay = (payment: ERPPayment, retry: boolean) =>
+    whilePaySaving(async () => {
+      try {
+        const saved = await upsertPayment(payment);
+        finishPayForm(saved.code, payment.amount, saved.warning);
+      } catch (error) {
+        const message = receiptErrorMessage(error);
+        // Lần thử lại bị từ chối vẫn chưa nói được lần trước đã ghi hay chưa.
+        if (!retry && isCertainlyNotSaved(error)) onShowToast(message, 'error');
+        else setUnconfirmedPay({ payment, message });
+      }
+    });
+
+  const checkPay = (payment: ERPPayment) =>
+    whilePaySaving(async () => {
+      try {
+        const code = await findSavedReceipt(payment, payments);
+        if (code) return finishPayForm(code, payment.amount);
+        setUnconfirmedPay(null);
+        onShowToast('Máy chủ chưa lưu phiếu này. Có thể sửa rồi lập lại.', 'info');
+      } catch {
+        setUnconfirmedPay({ payment, message: 'Chưa đọc được máy chủ để kiểm tra.' });
+      }
+    });
+
   const handleCreatePaymentRequestKD08 = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (paySavingRef.current || unconfirmedPay) return;
     const linkedOwner = payRequestId
       ? contracts.find((c) => (c.paymentRequests || []).some((pr) => pr.id === payRequestId))
       : undefined;
@@ -1865,9 +1927,10 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
     }
     const cust = customers.find((c) => c.name === ct.partnerName);
     const sourceContract = ct;
+    const attempt = (payAttemptRef.current ??= { id: newAttemptId('pay'), code: nextCollectionCode(payments) });
     const newPay: ERPPayment = {
-      id: requestOnSource ? `pay-${requestOnSource.id}` : `pay-${Date.now()}`,
-      code: requestOnSource ? `PT-${requestOnSource.code}`.slice(0, 64) : `DNTT-${vietnamYear()}-${payments.length + 201}`,
+      id: requestOnSource ? `pay-${requestOnSource.id}` : attempt.id,
+      code: requestOnSource ? `PT-${requestOnSource.code}`.slice(0, 64) : attempt.code,
       contractId: sourceContract.id,
       contractCode: sourceContract.code,
       customerId: cust?.id || sourceContract.customerId,
@@ -1887,21 +1950,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
       status: 'REQUESTED',
       updatedAt: new Date().toISOString()
     };
-    try {
-      await upsertPayment(newPay);
-      setPayContractId('');
-      setPayAmount('');
-      setPayMilestone('');
-      setPayDueDate('');
-      setPayRequestId('');
-      paymentDraft.clearSavedDraft();
-      onShowToast(
-        `Đã tạo Đề nghị thanh toán ${newPay.code} (${newPay.amount.toLocaleString('vi-VN')} đ). Chờ Kế toán xác nhận tiền về!`,
-        'info'
-      );
-    } catch (err) {
-      onShowToast(err instanceof Error ? err.message : 'Không tạo được đề nghị thu tiền.', 'error');
-    }
+    await savePay(newPay, false);
   };
 
   const invoiceDraftFor = (payment: ERPPayment) =>
@@ -5878,7 +5927,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
 
           {/* Create Payment Request Form */}
           <DraftRestoreNotice
-            visible={!!paymentDraft.savedDraft}
+            visible={!!paymentDraft.savedDraft && !unconfirmedPay && !paySaving}
             onDismiss={paymentDraft.dismissDraft}
             onRestore={() => {
               const saved = paymentDraft.savedDraft;
@@ -5894,6 +5943,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
             onSubmit={handleCreatePaymentRequestKD08}
             className="p-4 bg-slate-50 rounded-xl border border-slate-200 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3"
           >
+            <fieldset disabled={paySaving || Boolean(unconfirmedPay)} className="contents">
             <select
               value={payRequestId}
               onChange={(e) => {
@@ -5967,7 +6017,16 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
             >
               <Plus className="w-4 h-4" /> Tạo Đề Nghị Thu Tiền
             </button>
+            </fieldset>
           </form>
+          {unconfirmedPay && (
+            <UnconfirmedSaveNotice
+              message={unconfirmedPay.message}
+              busy={paySaving}
+              onRetry={() => void savePay(unconfirmedPay.payment, true)}
+              onCheck={() => void checkPay(unconfirmedPay.payment)}
+            />
+          )}
 
           {/* Payments & AR Table */}
           <div className="overflow-x-auto border border-slate-200 rounded-xl">

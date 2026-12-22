@@ -69,6 +69,8 @@ export interface LibraryGrantInput {
   contentType: string;
   /** download: đường dẫn một phiên bản trong hồ sơ. */
   path: string;
+  /** download: đã xét được mở tệp này qua hồ sơ năng lực (capability.ts, capabilityOpensFile). */
+  viaCapability?: boolean;
   record: LibraryRecord;
   nowMs: number;
 }
@@ -142,7 +144,7 @@ export function decideLibraryGrant(input: LibraryGrantInput): LibraryDecision {
 
   if (input.mode === 'download') {
     if (!record.exists) return deny('not-found', 'Không tìm thấy tài liệu.');
-    if (!canViewLibrary(input.actor, input.uid, record)) return deny('permission-denied', 'Bạn không có quyền xem tài liệu này.');
+    if (!canViewLibrary(input.actor, input.uid, record) && input.viaCapability !== true) return deny('permission-denied', 'Bạn không có quyền xem tài liệu này.');
     const hit = record.versions.find((v) => v.path === input.path);
     if (!hit || !hit.path.startsWith(`library/${record.entity}/${input.fileId}/`)) {
       return deny('not-found', 'Không tìm thấy phiên bản tệp này.');

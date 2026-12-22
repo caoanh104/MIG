@@ -270,9 +270,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
     try {
       const saved = await addPayment(newPayment);
       newPayment.code = saved.code;
-      const waiting = saved.warning
-        ? `Phiếu thu ${newPayment.code} đã lưu nhưng còn chờ xác nhận, chưa cộng vào hợp đồng: ${saved.warning} Không lập lại phiếu; vào Thanh toán & Công nợ bán hàng bấm xác nhận tiền về.`
-        : '';
+      const waiting = saved.warning || '';
       try {
         await upsertFinanceEntry({
           id: receiptJournalId(newPayment.code),
