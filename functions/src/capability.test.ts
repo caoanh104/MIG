@@ -214,6 +214,13 @@ async function main() {
     }
   }
 
+  // Văn phòng thêm phiên bản vào tệp sau khi gửi: duyệt hồ sơ không mở phiên bản chưa ai xem.
+  const late = await ok('gửi', 'vp', submit({}, { title: 'Thêm bản sau', file: lib('lib-themban1', { uploadSource: 'CAPABILITY_FORM' }) }));
+  assert.equal(late.draft?.file?.openOnApprove, true);
+  (store['erp_library_files/lib-themban1'].versions as Doc[]).push({ rev: 2, path: 'library/MIG/lib-themban1/v2-b.pdf', name: 'b.pdf', size: 1, contentType: 'application/pdf' });
+  await ok('duyệt', 'tgd', { action: 'decide', id: late.id, ifMatch: late.updatedAt, decision: 'APPROVE' });
+  assert.equal(store['erp_library_files/lib-themban1'].viewLevel, 'PHONG_BAN');
+
   // Sửa bản đã duyệt: bản đang dùng giữ nguyên, người khác không thấy bản nháp.
   await deny('đổi pháp nhân bản đã duyệt', 'vpAll', submit({ id, ifMatch: get(id).updatedAt, entity: 'MVN' }), 'failed-precondition');
   await deny('cấp lại ngày cũ', 'vp', submit({ id, ifMatch: get(id).updatedAt, kind: 'RENEW' }), 'invalid-argument', /ngày cấp sau/);

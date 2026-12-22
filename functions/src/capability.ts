@@ -391,7 +391,10 @@ async function planDecide(w: CapabilityWho, input: Raw, read: Reader, now: strin
     const path = `${LIBRARY_COLLECTION}/${draft.file.fileId}`;
     const lib = await read(path);
     // Chỉ mở tệp do biểu mẫu này tải lên cho P. Văn phòng; tệp Mật hoặc đã chuyển phòng khác thì giữ nguyên.
-    if (lib && lib.viewLevel === 'PHONG_BAN' && lib.ownerDept === CAPABILITY_OFFICE_DEPT && lib.entity === cur.entity) {
+    // Mức xem áp cho mọi phiên bản của tệp, nên có phiên bản khác ngoài bản vừa duyệt thì không tự mở.
+    const versions = toLibraryRecord(lib || undefined).versions;
+    const onlyReviewed = versions.length === 1 && versions[0].path === draft.file.path;
+    if (lib && onlyReviewed && lib.viewLevel === 'PHONG_BAN' && lib.ownerDept === CAPABILITY_OFFICE_DEPT && lib.entity === cur.entity) {
       writes.push({ path, data: { viewLevel: 'NOI_BO', deptCodes: [], updatedBy: w.name, updatedAt: now }, merge: true });
     }
   }

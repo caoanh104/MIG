@@ -58,6 +58,6 @@ export const readCapability = onCall(OPTIONS, async (request) => {
   };
   const w = await capabilityWho(caller, read, Date.now());
   if (!w.active) throw new HttpsError('permission-denied', 'Tài khoản không có quyền xem phân hệ này.');
-  const snap = await store.collection(CAPABILITY_COLLECTION).limit(1000).get();
+  const snap = await store.collection(CAPABILITY_COLLECTION).get();
   return readCapabilityView(w, snap.docs.map((d) => d.data() as CapabilityDoc));
 });
