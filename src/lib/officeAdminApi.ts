@@ -17,17 +17,11 @@ import {
 } from 'firebase/firestore';
 import { db } from './firebase';
 import { writeOfficeDocs } from './officeAdminWriteApi';
+import { OFFICE_LOADING, officeQueryPlans, type OfficeAccess, type OfficeFilter, type OfficeLoadState } from '../utils/officeAccess';
 import { OFFICE_COLLECTION, claimLimitVnd, hoursBefore, type OfficeDoc, type OfficeEntity } from '../utils/officeAdmin';
 
 type Unsub = () => void;
 const PAGE = 40;
-
-export interface OfficeScope {
-  manager: boolean;
-  board: boolean;
-  accountant: boolean;
-  claimDepartment?: string;
-}
 
 function pageQuery(parts: QueryConstraint[], cursor?: QueryDocumentSnapshot | null) {
   const constraints: QueryConstraint[] = [...parts, orderBy('updatedAt', 'desc'), limit(PAGE)];
@@ -35,40 +29,38 @@ function pageQuery(parts: QueryConstraint[], cursor?: QueryDocumentSnapshot | nu
   return query(collection(db, OFFICE_COLLECTION), ...constraints);
 }
 
+const toConstraints = (filters: readonly OfficeFilter[]): QueryConstraint[] => filters.map((row) => where(row.field, row.op, row.value));
+
 /**
  * Trang đầu cập nhật trực tiếp. "Xem thêm" lấy trang cũ hơn theo updatedAt.
  * Chỗ giữ phòng/xe không đi qua trang này: hàm range bên dưới lọc đúng khung giờ.
+ * Mỗi phần tải riêng: phần nào hỏng thì onState nêu đúng phần đó, các phần khác vẫn chạy.
  */
 export function subscribeOffice(
   uid: string,
   entities: readonly OfficeEntity[],
-  scope: OfficeScope,
+  scope: Pick<OfficeAccess, 'manager' | 'board' | 'accountant' | 'claimDepartment'>,
   onData: (docs: OfficeDoc[]) => void,
-  onError: (message: string) => void,
+  onState: (state: OfficeLoadState) => void,
 ): { stop: Unsub; loadMore: () => Promise<boolean> } {
   if (!uid) {
+    onState(OFFICE_LOADING);
     onData([]);
     return { stop: () => undefined, loadMore: async () => false };
   }
-  const plans: QueryConstraint[][] = [
-    [where('ownerUid', '==', uid)],
-    [where('participantUids', 'array-contains', uid)],
-  ];
-  entities.forEach((entity) => {
-    plans.push([where('kind', '==', 'THRESHOLD'), where('entity', '==', entity)]);
-    plans.push([where('kind', '==', 'ROOM'), where('entity', '==', entity)]);
-    plans.push([where('kind', '==', 'VEHICLE'), where('entity', '==', entity)]);
-    if (scope.board) plans.push([where('entity', '==', entity)]);
-    else if (scope.manager) plans.push([where('entity', '==', entity), where('confidential', '==', false)]);
-    if (scope.accountant) plans.push([where('entity', '==', entity), where('status', '==', 'CHUYEN_KE_TOAN')]);
-    if (scope.claimDepartment && !scope.manager && !scope.board) {
-      plans.push([where('kind', '==', 'TRIP_CLAIM'), where('departmentCode', '==', scope.claimDepartment), where('entity', '==', entity)]);
-    }
-  });
+  const plans = officeQueryPlans(uid, entities, scope);
+  const requested = plans.map((plan) => plan.key);
+  onState({ issues: [], requested, loaded: [] });
+  const active = plans.map((plan) => toConstraints(plan.filters));
   const pages = plans.map(() => [] as OfficeDoc[]);
   const cursors = plans.map(() => null as QueryDocumentSnapshot | null);
   const more = plans.map(() => false);
   const older = plans.map(() => [] as OfficeDoc[]);
+  // Trang đầu và trang cũ hơn hỏng riêng nhau: tải lại được phần nào thì chỉ xóa lỗi phần đó.
+  const failed = plans.map(() => false);
+  const olderFailed = plans.map(() => false);
+  const loaded = plans.map(() => false);
+  let stopped = false;
   const emit = () => {
     const merged = new Map<string, OfficeDoc>();
     pages.forEach((rows, i) => {
@@ -77,30 +69,69 @@ export function subscribeOffice(
     });
     onData(Array.from(merged.values()));
   };
-  const stops = plans.map((parts, index) => onSnapshot(
-    pageQuery(parts),
+  const publish = () => {
+    onState({
+      issues: plans.filter((_, i) => failed[i] || olderFailed[i]).map(({ key, label }) => ({ key, label })),
+      requested,
+      loaded: plans.filter((_, i) => loaded[i]).map(({ key }) => key),
+    });
+  };
+  const mark = (index: number, isFailed: boolean, isLoaded: boolean) => {
+    if (failed[index] === isFailed && loaded[index] === isLoaded) return;
+    failed[index] = isFailed;
+    loaded[index] = isLoaded;
+    publish();
+  };
+  const markOlder = (index: number, isFailed: boolean) => {
+    if (stopped || olderFailed[index] === isFailed) return;
+    olderFailed[index] = isFailed;
+    publish();
+  };
+  const listen = (index: number, canFallBack: boolean): Unsub => onSnapshot(
+    pageQuery(active[index]),
+    // Danh mục xe: cần biết lúc nào kết quả là của máy chủ, để mất mạng không bị hiểu là chưa có xe.
+    { includeMetadataChanges: plans[index].key.startsWith('vehicles:') },
     (snap) => {
       pages[index] = snap.docs.map((row) => row.data() as OfficeDoc);
       cursors[index] = snap.docs[snap.docs.length - 1] ?? null;
       more[index] = snap.size === PAGE;
       emit();
+      mark(index, false, loaded[index] || !snap.empty || !snap.metadata.fromCache);
     },
     (error) => {
-      console.warn('Hành chính: truy vấn bị từ chối', parts, error);
-      onError('Không tải được dữ liệu hành chính. Thử tải lại trang.');
+      const { key, fallback } = plans[index];
+      console.warn(`Hành chính: không tải được phần "${key}"`, error.code, error.message);
+      if (stopped) return;
+      if (canFallBack && fallback && error.code === 'permission-denied') {
+        active[index] = toConstraints(fallback);
+        stops[index] = listen(index, false);
+        return;
+      }
+      mark(index, true, false);
     },
-  ));
+  );
+  const stops: Unsub[] = [];
+  plans.forEach((_, index) => { stops[index] = listen(index, true); });
   return {
-    stop: () => stops.forEach((stop) => stop()),
+    stop: () => {
+      stopped = true;
+      stops.forEach((stop) => stop());
+    },
     loadMore: async () => {
       let any = false;
       for (let i = 0; i < plans.length; i += 1) {
         if (!more[i] || !cursors[i]) continue;
-        const snap = await getDocs(pageQuery(plans[i], cursors[i]));
-        older[i] = older[i].concat(snap.docs.map((row) => row.data() as OfficeDoc));
-        cursors[i] = snap.docs[snap.docs.length - 1] ?? cursors[i];
-        more[i] = snap.size === PAGE;
-        any = true;
+        try {
+          const snap = await getDocs(pageQuery(active[i], cursors[i]));
+          older[i] = older[i].concat(snap.docs.map((row) => row.data() as OfficeDoc));
+          cursors[i] = snap.docs[snap.docs.length - 1] ?? cursors[i];
+          more[i] = snap.size === PAGE;
+          any = true;
+          markOlder(i, false);
+        } catch (error) {
+          console.warn(`Hành chính: không tải thêm được phần "${plans[i].key}"`, error);
+          markOlder(i, true);
+        }
       }
       if (any) emit();
       return more.some(Boolean);
