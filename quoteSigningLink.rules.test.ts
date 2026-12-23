@@ -76,7 +76,7 @@ async function main() {
     // Đồng nghiệp không đọc được mã đang lưu. Rules vẫn cho ghi đè mã (cách cũ làm đúng việc này khi lưu, mở trang ký);
     // nay phần mềm dừng lại hỏi, không tự đổi.
     assert.equal(await claimQuoteLink(colleague, 'ql-dong-nghiep', 'ql-1', newToken), 'locked');
-    assert.equal(await refreshQuoteLink(colleague, 'ql-1'), 'unknown');
+    assert.equal(await refreshQuoteLink(colleague, 'ql-1'), 'locked');
     assert.equal((await secretOf('ql-1'))?.token, token, 'mã liên kết đã gửi khách còn nguyên');
     await proof(token);
 
@@ -120,6 +120,19 @@ async function main() {
     assert.equal((await linkOf(current))?.payload.warrantyTerms, 'Bảo hành 12 tháng');
     await assert.rejects(proof(token), 'liên kết cũ không ký được sau khi bị thay');
     await proof(current);
+
+    // Lỗi không phải do không được xem mã (ở đây: máy chủ từ chối ghi vì báo giá đã rút về chờ duyệt):
+    // không thay liên kết đã gửi, chỉ báo để sao chép lại.
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await updateDoc(doc(ctx.firestore(), 'erp_quotes', 'ql-1'), { status: 'PENDING_APPROVAL' });
+    });
+    assert.equal(await refreshQuoteLink(head, 'ql-1'), 'failed');
+    assert.equal(await syncQuoteLinkAfterSave(head, 'ql-truong-phong', 'ql-1', newToken, true), 'stale');
+    assert.equal(await syncQuoteLinkAfterSave(head, 'ql-truong-phong', 'ql-1', newToken, false), 'kept');
+    assert.equal((await secretOf('ql-1'))?.token, current, 'lỗi ghi không làm đổi mã liên kết');
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await updateDoc(doc(ctx.firestore(), 'erp_quotes', 'ql-1'), { status: 'SENT' });
+    });
 
     // Sao chép mà đồng ý lập liên kết mới: mã đổi.
     const replaced = await claimQuoteLink(author, 'ql-lap', 'ql-1', newToken, true);

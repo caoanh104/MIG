@@ -13,12 +13,18 @@ import { publicPayload, QUOTE_PUBLIC_KEYS } from '../../functions/src/publicPayl
 
 /** 'locked': đã có liên kết nhưng người này không được xem mã (rules). 'dead': đã có nhưng không còn dùng được. */
 export type QuoteLink = { token: string; created: boolean } | 'locked' | 'dead' | 'failed';
-/** 'none': báo giá chưa có liên kết. 'unknown': có thể có nhưng người này không đọc được mã, không cập nhật được. */
-export type QuoteLinkRefresh = 'fresh' | 'none' | 'unknown';
+/**
+ * 'none': báo giá chưa có liên kết. 'locked': đã có nhưng người này không được xem mã (rules), không cập nhật được.
+ * 'failed': lỗi khác (mất mạng, máy chủ từ chối ghi): chưa biết liên kết ra sao, không được coi như 'locked'.
+ */
+export type QuoteLinkRefresh = 'fresh' | 'none' | 'locked' | 'failed';
 
 const isDenied = (error: unknown) => (error as { code?: string } | null)?.code === 'permission-denied';
 
-/** Kết quả đồng bộ liên kết sau khi lưu: 'kept' = không cập nhật được nhưng nội dung khách xem không đổi; 'replaced' / 'stale' = phải gửi liên kết mới. */
+/**
+ * Kết quả đồng bộ liên kết sau khi lưu. 'kept': không cập nhật được nhưng nội dung khách xem không đổi.
+ * 'replaced': đã lập liên kết mới thay liên kết cũ. 'stale': liên kết cũ còn đó với nội dung cũ, chưa thay được.
+ */
 export type QuoteLinkSync = 'fresh' | 'none' | 'kept' | 'replaced' | 'stale';
 
 /** Trường không phải nội dung khách đọc để quyết định ký: đổi các trường này không cần gửi lại liên kết. */
@@ -94,19 +100,22 @@ export async function claimQuoteLink(
 
 /** Sau khi lưu báo giá: chép nội dung mới vào liên kết đang có. Không lập liên kết, không đổi mã. */
 export async function refreshQuoteLink(db: Firestore, quoteId: string): Promise<QuoteLinkRefresh> {
+  let reading = true;
   try {
     return await runTransaction(db, async (tx) => {
+      reading = true;
       const token = activeToken((await tx.get(doc(db, 'erp_signing_secrets', quoteId))).data());
       if (!token) return 'none';
       const quote = await tx.get(doc(db, 'erp_quotes', quoteId));
       const linkRef = doc(db, 'erp_signing_tokens', token);
       if (!quote.exists() || !isLinkOf((await tx.get(linkRef)).data(), quoteId)) return 'none';
+      reading = false;
       tx.update(linkRef, { payload: snapshotOf(quote.data(), quoteId), updatedAt: new Date().toISOString() });
       return 'fresh';
     });
   } catch (error) {
     console.warn('Could not refresh quote signing link:', error);
-    return 'unknown';
+    return reading && isDenied(error) ? 'locked' : 'failed';
   }
 }
 
@@ -123,8 +132,10 @@ export async function syncQuoteLinkAfterSave(
   contentChanged: boolean
 ): Promise<QuoteLinkSync> {
   const refreshed = await refreshQuoteLink(db, quoteId);
-  if (refreshed !== 'unknown') return refreshed;
+  if (refreshed === 'fresh' || refreshed === 'none') return refreshed;
   if (!contentChanged) return 'kept';
+  // Lỗi tạm thời (người lưu có thể vẫn đọc được mã): không thay liên kết đã gửi, chỉ báo để sao chép lại.
+  if (refreshed === 'failed') return 'stale';
   const replaced = await claimQuoteLink(db, uid, quoteId, newToken, true);
   return typeof replaced === 'string' ? 'stale' : 'replaced';
 }
