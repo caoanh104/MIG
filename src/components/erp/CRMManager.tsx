@@ -4,6 +4,7 @@ import { useDraftAutosave } from '../../hooks/useDraftAutosave';
 import React, { useState, useRef } from 'react';
 import { useERP } from '../../context/ERPContext';
 import { vietnamYear } from '../../utils/vietnamYear';
+import { nextSeriesCode, nextSeriesCodes } from '../../utils/seriesCode';
 import { csvImportIssue, CSV_IMPORT_MAX_BYTES } from '../../utils/uploadLimits';
 import { downloadXlsx, readXlsxMatrix, xlsxFailureMessage } from '../../utils/xlsxExport';
 import { ERPCustomer, ERPLead, LeadStage, OrderType } from '../../types/erp';
@@ -14,6 +15,7 @@ import { FeasibilityActions, OpportunityQuoteButton, OrderTypeSelect, SalesThres
 import { ProjectDossierButton } from './ProjectProfilePanel';
 import { orderTypeLabel, orderTypesForEntity } from '../../utils/salesProcess';
 import { recordEntityFor } from '../../utils/dutyRoles';
+import { blankTextFields, fillBlankFields, importedContactFields, mergeImportedCustomer } from '../../utils/customerImport';
 import {
   OTHER_LEAD_CUSTOMER_ID,
   customersForLeadSelect,
@@ -76,12 +78,16 @@ interface ParsedCustomerRow {
   existingCustomerId?: string;
   isValid: boolean;
   errorMsg?: string;
+  /** Cột để trống trong tệp và chưa ai gõ ở bảng xem trước: giá trị đang hiện lấy từ hồ sơ đang lưu hoặc mặc định. */
+  blank: string[];
 }
 
-const SAMPLE_EXCEL_CUSTOMERS: Omit<
+type RawCustomerRow = Omit<
   ParsedCustomerRow,
-  'tempId' | 'isDuplicateTaxId' | 'isValid' | 'existingCustomerId' | 'errorMsg'
->[] = [
+  'tempId' | 'isDuplicateTaxId' | 'isValid' | 'existingCustomerId' | 'errorMsg' | 'blank'
+> & { blank?: string[] };
+
+const SAMPLE_EXCEL_CUSTOMERS: RawCustomerRow[] = [
   {
     code: 'KH-EVNNPC',
     name: 'Tổng Công ty Điện lực Miền Bắc (EVNNPC)',
@@ -363,12 +369,27 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
   // ============================================================================
   // EXCEL UPLOAD PARSING & VALIDATION
   // ============================================================================
-  const buildValidatedRows = (
-    rawItems: Omit<
-      ParsedCustomerRow,
-      'tempId' | 'isDuplicateTaxId' | 'isValid' | 'existingCustomerId' | 'errorMsg'
-    >[]
-  ): ParsedCustomerRow[] => {
+  /** Giá trị cho ô để trống khi dòng không khớp khách nào đang có. */
+  const importDefaults = () => ({
+    code: '',
+    representative: 'Đại diện Pháp luật',
+    position: 'Giám đốc',
+    address: 'Việt Nam',
+    phone: '',
+    email: '',
+    bankAccount: '',
+    category: normalizeCategory(''),
+    entity: normalizeEntity('', currentUser, selectedEntity)
+  });
+
+  const buildValidatedRows = (rawItems: RawCustomerRow[]): ParsedCustomerRow[] => {
+    // Mã cấp sẵn cho các dòng để trống mã: nối tiếp mã đang có, không trùng nhau trong cùng tệp.
+    const spareCodes = nextSeriesCodes(
+      [...customers.map((c) => c.code), ...rawItems.map((item) => item.code)],
+      'KH-',
+      rawItems.length,
+      { floor: 1001 }
+    );
     return rawItems.map((item, index) => {
       const cleanName = (item.name || '').trim();
       const cleanTaxId = String(item.taxId || '').trim();
@@ -383,21 +404,17 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
         ? 'Thiếu Mã số thuế'
         : undefined;
 
+      // Khách đã có: ô trống trong tệp giữ giá trị đang lưu (kể cả mã, nhóm, pháp nhân).
+      const blank = [...blankTextFields(item), ...(item.blank || [])];
+      const filled = fillBlankFields(item, blank, existingByTax, importDefaults());
       return {
-        ...item,
+        ...filled,
         tempId: `row-${Date.now()}-${index}`,
-        code:
-          (item.code || '').trim() ||
-          existingByTax?.code ||
-          `KH-${Math.floor(1000 + Math.random() * 8999)}`,
+        code: String(filled.code || '').trim() || spareCodes[index],
         name: cleanName,
         taxId: cleanTaxId,
-        representative: (item.representative || '').trim() || 'Đại diện Pháp luật',
-        position: (item.position || '').trim() || 'Giám đốc',
-        address: (item.address || '').trim() || 'Việt Nam',
-        phone: String(item.phone || '').trim(),
-        email: (item.email || '').trim(),
-        bankAccount: (item.bankAccount || '').trim(),
+        ...importedContactFields(filled),
+        blank,
         isDuplicateTaxId: Boolean(existingByTax),
         existingCustomerId: existingByTax?.id,
         isValid,
@@ -462,11 +479,13 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
           category: normalizeCategory(rawCategory),
           address,
           representative,
-          position: position || 'Giám đốc',
+          position,
           phone,
           email,
           bankAccount,
-          entity: normalizeEntity(rawEntity, currentUser, selectedEntity)
+          entity: normalizeEntity(rawEntity, currentUser, selectedEntity),
+          // Nhóm, pháp nhân để trống trong tệp: khách đã có giữ giá trị đang lưu (buildValidatedRows).
+          blank: [...(rawCategory ? [] : ['category']), ...(rawEntity ? [] : ['entity'])]
         };
       })
       .filter((r) => r.name || r.taxId || r.phone || r.email);
@@ -592,12 +611,18 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
     setParsedRows((prev) =>
       prev.map((row) => {
         if (row.tempId !== tempId) return row;
-        const updated = { ...row, [field]: value };
+        // Ô vừa gõ không còn là ô trống của tệp.
+        const blank = field === 'taxId' ? row.blank : row.blank.filter((name) => name !== field);
+        let updated = { ...row, [field]: value, blank };
         const cleanName = updated.name.trim();
         const cleanTaxId = updated.taxId.trim();
         const existingByTax = cleanTaxId
           ? customers.find((c) => c.taxId.trim().toLowerCase() === cleanTaxId.toLowerCase())
           : undefined;
+        // Sửa mã số thuế làm dòng khớp sang khách khác: các ô trống lấy lại theo khách mới, không mang giá trị của khách cũ sang.
+        if (existingByTax?.id !== row.existingCustomerId) {
+          updated = { ...fillBlankFields(updated, blank, existingByTax, importDefaults()), blank };
+        }
         const isValid = Boolean(cleanName && cleanTaxId);
         const errorMsg = !cleanName
           ? 'Thiếu Tên doanh nghiệp'
@@ -632,24 +657,30 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
     try {
       let completed = 0;
       const nowIso = new Date().toISOString();
+      // Dòng bị xóa trắng mã ở bảng xem trước vẫn nhận mã riêng.
+      const spareCodes = nextSeriesCodes(
+        [...customers.map((c) => c.code), ...validRows.map((row) => row.code)],
+        'KH-',
+        validRows.length,
+        { floor: 1001 }
+      );
 
       await Promise.all(
         validRows.map(async (row, idx) => {
-          const customerPayload: ERPCustomer = {
+          // Khách đã có (trùng mã số thuế): giữ các phần tệp Excel không mang, nhất là danh sách người liên hệ.
+          // Thiếu danh sách này thì email của người liên hệ bị gỡ khỏi quyền xem cổng khách hàng.
+          const existing = row.existingCustomerId ? customers.find((c) => c.id === row.existingCustomerId) : undefined;
+          const customerPayload: ERPCustomer = mergeImportedCustomer(existing, {
             id: row.existingCustomerId || `cust-excel-${Date.now()}-${idx}`,
-            code: row.code || `KH-${Math.floor(1000 + Math.random() * 8999)}`,
+            code: row.code.trim() || spareCodes[idx],
             name: row.name.trim(),
             taxId: row.taxId.trim(),
-            address: row.address.trim() || 'Việt Nam',
-            representative: row.representative.trim() || 'Đại diện Pháp luật',
-            position: row.position.trim() || 'Giám đốc',
-            phone: row.phone.trim(),
-            email: row.email.trim(),
-            bankAccount: row.bankAccount.trim(),
+            // Bảng xem trước đã điền sẵn ô trống của tệp; ô còn trống lúc lưu là do người dùng tự xóa, không lấy lại giá trị cũ.
+            ...importedContactFields(row),
             category: row.category,
             entity: recordEntityFor(currentUser, row.entity),
             updatedAt: nowIso
-          };
+          });
           await upsertCustomer(customerPayload);
           completed += 1;
           setImportProgress({ current: completed, total: validRows.length });
@@ -661,12 +692,12 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
       setUploadedFileName('');
       setActiveTab('customers');
       onShowToast(
-        `Đã nhập hàng loạt thành công ${validRows.length} khách hàng B2B lên hệ thống Firestore!`,
+        `Đã nhập hàng loạt thành công ${validRows.length} khách hàng B2B!`,
         'success'
       );
     } catch (error) {
       console.error('Bulk import error:', error);
-      onShowToast('Có lỗi xảy ra khi lưu danh sách khách hàng lên Firestore.', 'error');
+      onShowToast('Chưa lưu xong danh sách khách hàng. Kiểm tra mạng và quyền của tài khoản rồi thử lại.', 'error');
     } finally {
       setIsImporting(false);
     }
@@ -687,10 +718,9 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
       onShowToast(resolved.error, 'error');
       return;
     }
-    const num = leads.length + 95;
     const newLead: ERPLead = {
       id: `lead-${Date.now()}`,
-      code: `OPP-${vietnamYear()}-0${num}`,
+      code: nextSeriesCode(leads.map((item) => item.code), `OPP-${vietnamYear()}-`, { floor: 101 }),
       title: leadTitle,
       customerId: resolved.customerId,
       customerName: resolved.customerName,
@@ -722,14 +752,14 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
     setLeadStage('NEW');
     setLeadAssignee(currentUser?.fullName || '');
     leadDraft.clearSavedDraft();
-    onShowToast(`Đã thêm cơ hội bán hàng ${newLead.code} vào Firestore!`, 'success');
+    onShowToast(`Đã thêm cơ hội bán hàng ${newLead.code}!`, 'success');
   };
 
   const handleCreateCustomer = async (e: React.FormEvent) => {
     e.preventDefault();
     const newCustomer: ERPCustomer = {
       id: `cust-${Date.now()}`,
-      code: `KH-${Math.floor(100 + Math.random() * 899)}`,
+      code: nextSeriesCode(customers.map((c) => c.code), 'KH-', { floor: 101 }),
       name: custName,
       taxId: custTaxId,
       address: custAddress,
@@ -756,7 +786,7 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
     setCustName('');
     setCustTaxId('');
     customerDraft.clearSavedDraft();
-    onShowToast(`Đã lưu hồ sơ khách hàng ${newCustomer.name} lên Firestore!`, 'success');
+    onShowToast(`Đã lưu hồ sơ khách hàng ${newCustomer.name}!`, 'success');
   };
 
   const editingCustomer =
@@ -1113,7 +1143,7 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
                     Nhập Hàng Loạt Danh Sách Khách Hàng Doanh Nghiệp (B2B) Từ Excel
                   </h4>
                   <p className="text-[11px] text-slate-400">
-                    Hỗ trợ định dạng <code>.xlsx</code>, <code>.csv</code> • Kiểm tra dữ liệu trực tiếp & đồng bộ toàn bộ lên Firestore trong 1 lần
+                    Hỗ trợ định dạng <code>.xlsx</code>, <code>.csv</code> • Kiểm tra dữ liệu trực tiếp & lưu toàn bộ trong 1 lần
                   </p>
                 </div>
               </div>
@@ -1418,7 +1448,7 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
                 {isImporting ? (
                   <span className="inline-flex items-center gap-2 font-bold text-emerald-700">
                     <RefreshCw className="w-4 h-4 animate-spin" />
-                    Đang đồng bộ lên Firestore ({importProgress.current}/{importProgress.total} khách hàng)...
+                    Đang lưu ({importProgress.current}/{importProgress.total} khách hàng)...
                   </span>
                 ) : (
                   <span>

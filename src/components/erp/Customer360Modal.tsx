@@ -684,7 +684,7 @@ export const Customer360Modal: React.FC<Customer360ModalProps> = ({
         <div className="bg-slate-50 px-6 py-3 border-t border-slate-200 flex items-center justify-between text-xs shrink-0">
           <span className="text-slate-500 flex items-center gap-1.5">
             <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-            Dữ liệu liên thông trực tiếp qua khóa <code>customerId = {customer.id}</code> trên Firestore
+            Dữ liệu các phân hệ được nối theo đúng hồ sơ khách hàng này
           </span>
           <button
             onClick={onClose}
