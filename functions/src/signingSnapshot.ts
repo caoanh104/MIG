@@ -52,26 +52,55 @@ export function currentToken(secret: Doc | null): string {
   return secret?.status === 'ACTIVE' && typeof secret.token === 'string' && /^[^/]{16,256}$/.test(secret.token) ? secret.token : '';
 }
 
+/** Khóa của chữ ký trên chính hợp đồng trong customerSignatures; khóa khác là id đề nghị thanh toán, biên bản thanh lý. */
+export const CONTRACT_KEY = '_contract';
+const SIGNATURE_FIELDS = ['signed', 'signerName', 'signerTitle', 'signedAt', 'signatureDataUrl', 'method', 'hasRedSeal', 'ipOrDevice'];
+const MAX_SIGNATURE = 200_000;
+
 /**
- * Khách ký đề nghị thanh toán, biên bản thanh lý thì trang ký vẫn phải ghi vào partyASignature của hợp đồng (rules), kèm signedFor.
- * Đưa chữ ký về đúng chứng từ. Cùng quy tắc với src/utils/customerSignature.ts.
+ * Rules chỉ cho khách ghi một ô partyASignature trên hợp đồng, ký chứng từ sau sẽ đè chứng từ trước.
+ * Máy chủ lấy từng chữ ký từ bằng chứng đã lưu (erp_party_a_proofs) và cất vào customerSignatures theo chứng từ.
+ * null: mã không phải liên kết hiện hành, chứng từ không có trên hợp đồng, hoặc chữ ký không hợp lệ.
+ */
+export function signatureToKeep(proof: Doc | null, secret: Doc | null, contract: Doc | null): { key: string; signature: Doc } | null {
+  const raw = proof?.partyASignature;
+  const token = currentToken(secret);
+  if (!proof || !contract || !isDoc(raw) || !signed(raw) || !token || proof.token !== token || secret?.docType !== 'contract') return null;
+  const signature: Doc = {};
+  for (const field of SIGNATURE_FIELDS) if (raw[field] !== undefined) signature[field] = raw[field];
+  if (JSON.stringify(signature).length > MAX_SIGNATURE) return null;
+  if (raw.signedFor === undefined) return { key: CONTRACT_KEY, signature };
+  const target = isDoc(raw.signedFor) ? raw.signedFor : {};
+  const papers = target.type === 'paymentRequest' ? rows(contract.paymentRequests)
+    : target.type === 'liquidation' && isDoc(contract.liquidation) ? [contract.liquidation] : [];
+  return typeof target.id === 'string' && target.id && papers.some((row) => row.id === target.id) ? { key: target.id, signature } : null;
+}
+
+/**
+ * Đưa chữ ký khách về đúng chứng từ, từ customerSignatures (máy chủ cất) hoặc từ signedFor của chữ ký vừa ghi.
+ * Cùng quy tắc với src/utils/customerSignature.ts.
  */
 function placeSignature(contract: Doc): Doc {
-  const sig = contract.partyASignature;
-  if (!isDoc(sig) || !isDoc(sig.signedFor)) return contract;
+  const sig = isDoc(contract.partyASignature) ? contract.partyASignature : {};
+  const kept = isDoc(contract.customerSignatures) ? contract.customerSignatures : {};
+  const marked = isDoc(sig.signedFor) ? sig.signedFor : null;
+  if (!marked && !isDoc(contract.customerSignatures)) return contract;
   const { contractSignature, ...own } = sig;
-  const target = sig.signedFor.id;
-  const put = (row: Doc): Doc => (row.id === target && !signed(row.partyASignature) ? { ...row, partyASignature: own } : row);
+  const put = (row: Doc): Doc => {
+    const found = kept[String(row.id)] || row.partyASignature || (marked?.id === row.id ? own : undefined);
+    return found ? { ...row, partyASignature: found } : row;
+  };
   const next: Doc = { ...contract, paymentRequests: rows(contract.paymentRequests).map(put) };
   if (isDoc(contract.liquidation)) next.liquidation = put(contract.liquidation);
-  if (isDoc(contractSignature)) next.partyASignature = contractSignature;
+  const top = kept[CONTRACT_KEY] || (marked ? contractSignature : contract.partyASignature);
+  if (top) next.partyASignature = top;
   else delete next.partyASignature;
   return next;
 }
 
 /** Phần khách đã ký giữ nội dung lúc ký (bản chụp là thứ khách đã thấy); chỉ theo hợp đồng về trạng thái và chữ ký Bên B. */
 function mergeSigned(old: Doc | undefined, next: Doc | undefined, signature?: unknown): Doc | undefined {
-  const sig = [old?.partyASignature, next?.partyASignature, signature].find(signed);
+  const sig = [next?.partyASignature, signature, old?.partyASignature].find(signed);
   if (!sig) return next;
   if (!old || !next) return { ...(next || old), partyASignature: sig };
   const merged: Doc = { ...old, partyASignature: sig };
@@ -80,7 +109,7 @@ function mergeSigned(old: Doc | undefined, next: Doc | undefined, signature?: un
 }
 
 export interface SignedSource {
-  /** erp_party_a_proofs/{contractId}: khách đã ký qua liên kết. */
+  /** erp_party_a_proofs/{contractId}: lần khách ký gần nhất qua liên kết. */
   proof: Doc | null;
   /** erp_acceptances của hợp đồng: chữ ký khách trên biên bản nằm ở đây, không nằm trên hợp đồng. */
   acceptances: Doc[];
@@ -93,9 +122,10 @@ export function refreshedPayload(oldPayload: unknown, stored: Doc, source: Signe
   // Hợp đồng lập từ báo giá mang sẵn chữ ký trên báo giá; chỉ khóa nội dung khi khách đã ký chính hợp đồng này qua liên kết.
   const proofSig = isDoc(source.proof?.partyASignature) ? source.proof?.partyASignature as Doc : {};
   const sig = contract.partyASignature;
+  const kept = isDoc(contract.customerSignatures) ? contract.customerSignatures : {};
   const signedHere = isDoc(sig) && signed(sig) &&
-    [proofSig, isDoc(proofSig.contractSignature) ? proofSig.contractSignature : {}].some((p) =>
-      !isDoc(p.signedFor) && signed(p) && p.signedAt === sig.signedAt && p.signatureDataUrl === sig.signatureDataUrl);
+    [kept[CONTRACT_KEY], proofSig, isDoc(proofSig.contractSignature) ? proofSig.contractSignature : {}].some((p) =>
+      isDoc(p) && !isDoc(p.signedFor) && signed(p) && p.signedAt === sig.signedAt && p.signatureDataUrl === sig.signatureDataUrl);
   // Chữ ký chỉ còn trên bản chụp (đã bị ghi đè trên hợp đồng) thì cũng giữ nguyên.
   const keepTerms = Array.isArray(old.items) && (signedHere || (!signed(sig) && signed(old.partyASignature)));
   for (const key of PUBLIC_KEYS) {

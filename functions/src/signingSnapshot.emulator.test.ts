@@ -167,6 +167,53 @@ async function main() {
   assert.deepEqual([kept.value, kept.partyASignature, kept.acceptances[0].acceptedValue, kept.acceptances[0].partyASignature], [700, sign, 50, sign]);
   assert.equal(await requestsOn('hien-hanh'), 'p1,p2');
 
+  // Khách ký A, B, thanh lý, hợp đồng liền nhau, không ai làm mới ở giữa. Ghi như trang ký: bằng chứng rồi hợp đồng, chịu rules.
+  const signedRef = db.collection('erp_contracts').doc('ss-ky');
+  await signedRef.set({ ...base, id: 'ss-ky', paymentRequests: [{ id: 'p1', requestedAmount: 100 }, { id: 'p2', requestedAmount: 5 }], liquidation: { id: 'l1' } });
+  await token('dang-ky', { docId: 'ss-ky' });
+  await db.collection('erp_signing_secrets').doc('ss-ky').set({ docId: 'ss-ky', docType: 'contract', token: T('dang-ky'), status: 'ACTIVE', createdByUid: 'ss-kd' });
+  const value = (v: unknown): unknown => (typeof v === 'string' ? { stringValue: v } : typeof v === 'boolean' ? { booleanValue: v }
+    : { mapValue: { fields: Object.fromEntries(Object.entries(v as object).map(([k, x]) => [k, value(x)])) } });
+  const guest = async (path: string, fields: Record<string, unknown>) => (await fetch(
+    `http://${process.env.FIRESTORE_EMULATOR_HOST}/v1/projects/${PROJECT}/databases/${DB}/documents/${path}?${Object.keys(fields).map((k) => `updateMask.fieldPaths=${k}`).join('&')}`,
+    { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fields: Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, value(v)])) }) }
+  )).status;
+  const signAs = async (name: string, signedFor?: { type: string; id: string }, key = T('dang-ky')) => {
+    const partyASignature = { signed: true, signerName: name, signedAt: name, signatureDataUrl: `anh-${name}`, ...(signedFor ? { signedFor } : {}) };
+    const first = await guest('erp_party_a_proofs/ss-ky', { token: key, docId: 'ss-ky', partyASignature, status: 'active', updatedAt: name });
+    return first === 200 ? guest('erp_contracts/ss-ky', { partyASignature, updatedAt: name }) : first;
+  };
+  const settled = async (count: number) => {
+    let seen = '';
+    for (let i = 0; i < 60; i++) {
+      const c = (await signedRef.get()).data() as Record<string, any>;
+      const p = (await tokenRef(T('dang-ky')).get()).get('payload') as Record<string, any>;
+      const onLink = [...p.paymentRequests, p.liquidation, p].filter((d) => d?.partyASignature?.signed).length;
+      if (Object.keys(c.customerSignatures || {}).length === count && onLink === count) return { c, p };
+      seen = JSON.stringify([c.customerSignatures, p.paymentRequests, p.liquidation, p.partyASignature]);
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+    throw new Error(`Chưa đủ ${count} chữ ký: ${seen}`);
+  };
+  assert.equal(await signAs('A', { type: 'paymentRequest', id: 'p1' }), 200);
+  assert.equal(await signAs('B', { type: 'paymentRequest', id: 'p2' }), 200);
+  assert.equal(await signAs('TL', { type: 'liquidation', id: 'l1' }), 200);
+  const three = await settled(3);
+  assert.equal(three.p.partyASignature, undefined, 'hợp đồng chưa ký thì liên kết không hiện đã ký');
+  assert.equal(await signAs('HD'), 200);
+  assert.equal(await signAs('A', { type: 'paymentRequest', id: 'p1' }), 200, 'ký lại A ngay sau khi ký hợp đồng');
+  const four = await settled(4);
+  assert.deepEqual(
+    Object.fromEntries(Object.entries(four.c.customerSignatures).map(([k, v]) => [k, (v as { signerName: string }).signerName])),
+    { p1: 'A', p2: 'B', l1: 'TL', _contract: 'HD' });
+  assert.deepEqual([...four.p.paymentRequests, four.p.liquidation, four.p].map((d) => d.partyASignature.signerName), ['A', 'B', 'TL', 'HD']);
+  assert.equal(four.p.paymentRequests[0].requestedAmount, 100);
+  assert.equal(await signAs('GIẢ', undefined, T('thay-roi')), 403, 'liên kết đã thay không ghi được');
+  assert.equal(await guest('erp_contracts/ss-ky', { customerSignatures: { _contract: sign } }), 403, 'khách không tự ghi được ô máy chủ cất');
+  await db.collection('erp_party_a_proofs').doc('ss-ky').set({ token: T('thay-roi'), docId: 'ss-ky', partyASignature: sign });
+  await new Promise((resolve) => setTimeout(resolve, 3000));
+  assert.equal((await signedRef.get()).get('customerSignatures')._contract.signerName, 'HD', 'bằng chứng sai mã không được nhận');
+
   console.log('signingSnapshot.emulator.test.ts: passed');
 }
 

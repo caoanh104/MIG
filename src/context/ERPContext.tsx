@@ -10,8 +10,8 @@ import { doc, getDoc, setDoc, updateDoc, writeBatch } from 'firebase/firestore';
 import { postContractReceipt, type ReceiptPostingInput } from '../lib/receiptPostingApi';
 import { decideContractPaper } from '../lib/contractPaperApi';
 import { confirmReceiptDirect, saveInstallmentInvoice } from '../lib/installmentStore';
-import { refreshContractLink } from '../lib/signingSnapshotApi';
-import { placeCustomerSignature } from '../utils/customerSignature';
+import { CONTRACT_LINK_STALE_NOTE, refreshContractLink } from '../lib/signingSnapshotApi';
+import { placeCustomerSignature, withoutKeptSignatures } from '../utils/customerSignature';
 import { contractOfReceipt, decidesPaperOnServer, postsReceiptOnServer, seenReceipt } from '../utils/receiptPosting';
 import { canConfirmCash, canDecideApprovalItem, canEditSalesThreshold, canReadAllCommissions, canReadPayroll, listEntityScope, approvalListEquals, auditLogListEquals, loginLogListEquals } from '../utils/dutyRoles';
 import { headReviewBlocksApproval } from '../utils/rdHeadReview';
@@ -1518,18 +1518,19 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (prepared.signedChanges.length > 0) throw new Error(CONTRACT_TERMS_SIGNED_NOTE);
     if (prepared.reapproval) withToken.approvalStatus = 'PENDING';
     const firestoreDoc: Record<string, unknown> & { id: string } = {
-      ...prepared.payload,
+      ...withoutKeptSignatures(prepared.payload),
       id: withToken.id
     };
     delete firestoreDoc.signToken;
 
     await saveErpDocument('erp_contracts', firestoreDoc);
-    await refreshContractLink(withToken.id);
+    const linkFresh = await refreshContractLink(withToken.id);
 
     setContracts((prev) => {
       const exists = prev.some((c) => c.id === withToken.id);
       return exists ? prev.map((c) => (c.id === withToken.id ? withToken : c)) : [withToken, ...prev];
     });
+    if (!linkFresh) window.alert(CONTRACT_LINK_STALE_NOTE);
   };
 
   // Validate required fields & APPROVED status before converting Quote to Contract & never auto-sign Party B without authorization

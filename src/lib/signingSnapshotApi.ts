@@ -11,7 +11,10 @@ import { placeCustomerSignature } from '../utils/customerSignature';
 import { auth, db, firebaseApp, generateCryptoSignToken, saveErpDocument, saveSigningSecretOnly, sanitizeDocId } from './firebase';
 
 type Refresh = 'fresh' | 'untrusted' | 'unavailable';
-type Claim = { token: string; created: boolean } | 'locked' | 'failed';
+type Claim = { token: string; created: boolean } | 'locked' | 'dead' | 'failed';
+
+export const CONTRACT_LINK_STALE_NOTE =
+  'Đã lưu hợp đồng. Liên kết ký đã gửi khách có thể còn nội dung cũ. Hãy sao chép lại liên kết hoặc gửi bản in.';
 
 let emulatorConnected = false;
 
@@ -41,11 +44,12 @@ const isDenied = (error: unknown) => (error as { code?: string } | null)?.code =
 function snapshotOf(data: Record<string, unknown>, id: string): Record<string, unknown> {
   const copy = { ...placeCustomerSignature(data as unknown as ERPContract), id } as unknown as Record<string, unknown>;
   delete copy.signToken;
+  delete copy.customerSignatures;
   delete copy.verifyToken;
   return copy;
 }
 
-/** Lấy liên kết hiện hành; chưa có thì lập. 'locked': đã có nhưng người này không được xem mã (rules). */
+/** Lấy liên kết hiện hành; chưa có thì lập. 'locked': đã có nhưng người này không được xem mã (rules). 'dead': đã có nhưng không còn dùng được. */
 async function claimContractLink(contractId: string, replace = false): Promise<Claim> {
   const id = sanitizeDocId(contractId);
   const uid = auth.currentUser?.uid;
@@ -64,6 +68,7 @@ async function claimContractLink(contractId: string, replace = false): Promise<C
           const link = await tx.get(doc(db, 'erp_signing_tokens', token));
           if (link.data()?.status === 'ACTIVE' && link.data()?.docId === id) return { token, created: false };
         }
+        if (secret.exists()) return 'dead';
       }
       reading = false;
       const token = generateCryptoSignToken();
@@ -111,6 +116,7 @@ export async function copyContractLink(contract: ERPContract, url: string, accep
   let link = await claimContractLink(contract.id);
   let question = '';
   if (link === 'locked') question = `Hợp đồng đã có liên kết do người khác lập. Có thể nhờ người đó hoặc trưởng phòng sao chép lại. ${REPLACE_NOTE}`;
+  else if (link === 'dead') question = 'Liên kết trước đây của hợp đồng không còn dùng được. Lập liên kết mới để gửi khách?';
   else if (link !== 'failed' && !link.created && (await callRefresh(contract.id)) === 'untrusted') {
     question = `Liên kết hiện có không cập nhật được nội dung mới. ${REPLACE_NOTE}`;
   }

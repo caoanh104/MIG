@@ -3,7 +3,8 @@
  * Trình duyệt chỉ gửi mã hợp đồng; quyền và cách chép ở signingSnapshot.ts. Không trả mã liên kết về trình duyệt.
  * Dùng tài khoản dịch vụ mig-chat như postContractReceipt, không cần cấp IAM mới.
  */
-import { getFirestore, type DocumentSnapshot, type Firestore } from 'firebase-admin/firestore';
+import { FieldPath, getFirestore, type DocumentSnapshot, type Firestore } from 'firebase-admin/firestore';
+import { onDocumentWritten } from 'firebase-functions/v2/firestore';
 import { HttpsError, onCall } from 'firebase-functions/v2/https';
 import { CHAT_SERVICE_ACCOUNT } from './chatFiles';
 import { CONTRACT_COLLECTION, isActive, type Doc } from './orderFlow';
@@ -11,7 +12,8 @@ import { whoFor } from './orderFlowWrite';
 import { persistedWho } from './receiptPosting';
 import { DATABASE_ID, idOk, liveCaller } from './receiptPostingCallables';
 import {
-  ACCEPTANCE_COLLECTION, canRefresh, currentToken, isCurrentLink, PROOF_COLLECTION, refreshedPayload, SECRET_COLLECTION, TOKEN_COLLECTION
+  ACCEPTANCE_COLLECTION, canRefresh, currentToken, isCurrentLink, PROOF_COLLECTION, refreshedPayload, SECRET_COLLECTION,
+  signatureToKeep, TOKEN_COLLECTION
 } from './signingSnapshot';
 
 const data = (snap: DocumentSnapshot) => (snap.exists ? (snap.data() as Doc) : null);
@@ -52,4 +54,28 @@ export const refreshSigningSnapshot = onCall({ region: 'asia-southeast1', servic
   const who = persistedWho(await whoFor(caller, async (path) => data(await store.doc(path).get())), caller.email || '');
   if (!isActive(who)) throw new HttpsError('permission-denied', 'Tài khoản không có quyền với hợp đồng này.');
   return refreshCurrentLink(store, contractId, (contract) => canRefresh(who, contract));
+});
+
+/**
+ * Khách vừa ký qua liên kết: cất chữ ký theo đúng chứng từ trên hợp đồng rồi làm mới liên kết, để mở lại vẫn thấy đã ký.
+ * Mỗi lần ghi bằng chứng là một sự kiện mang nội dung của chính lần đó, nên ký nhiều chứng từ liền nhau không mất chữ ký nào.
+ */
+export const keepCustomerSignature = onDocumentWritten({
+  document: `${PROOF_COLLECTION}/{docId}`,
+  database: DATABASE_ID,
+  region: 'asia-southeast1',
+  serviceAccount: CHAT_SERVICE_ACCOUNT
+}, async (event) => {
+  const contractId = String(event.params.docId || '');
+  const proof = event.data?.after?.exists ? (event.data.after.data() as Doc) : null;
+  if (!proof || !contractId) return;
+  const store = getFirestore(DATABASE_ID);
+  const contractRef = store.collection(CONTRACT_COLLECTION).doc(contractId);
+  const saved = await store.runTransaction(async (tx) => {
+    const [contractSnap, secretSnap] = await tx.getAll(contractRef, store.collection(SECRET_COLLECTION).doc(contractId));
+    const keep = signatureToKeep(proof, data(secretSnap), data(contractSnap));
+    if (keep) tx.update(contractRef, new FieldPath('customerSignatures', keep.key), keep.signature);
+    return !!keep;
+  });
+  if (saved) await refreshCurrentLink(store, contractId);
 });

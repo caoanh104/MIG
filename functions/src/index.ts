@@ -653,5 +653,6 @@ export { writeWorkAssign } from './workAssignCallables';
 // Liên kết ký gửi khách: chép nội dung hợp đồng mới nhất (đề nghị thanh toán, nghiệm thu...) vào liên kết hiện hành.
 // Không thêm rules, không cần index hay IAM mới. Phát hành trước web, cùng decideContractPaper (cũng làm mới liên kết sau khi duyệt).
 // Không triển khai trong PR này:
-//   firebase deploy --only functions:mig:refreshSigningSnapshot,functions:mig:decideContractPaper --project leafy-summer-428518-c1
-export { refreshSigningSnapshot } from './signingSnapshotCallables';
+//   firebase deploy --only functions:mig:refreshSigningSnapshot,functions:mig:keepCustomerSignature,functions:mig:decideContractPaper --project leafy-summer-428518-c1
+// keepCustomerSignature: khách ký xong thì cất chữ ký theo từng chứng từ (trigger erp_party_a_proofs, cùng kiểu syncDeptChatRooms).
+export { keepCustomerSignature, refreshSigningSnapshot } from './signingSnapshotCallables';

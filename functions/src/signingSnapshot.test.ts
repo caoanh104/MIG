@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import type { Doc, Who } from './orderFlow';
-import { canRefresh, currentToken, isCurrentLink, refreshedPayload as refresh, type SignedSource } from './signingSnapshot';
-import { placeCustomerSignature, signatureFor } from '../../src/utils/customerSignature';
+import { canRefresh, CONTRACT_KEY, currentToken, isCurrentLink, refreshedPayload as refresh, signatureToKeep, type SignedSource } from './signingSnapshot';
+import { placeCustomerSignature, signatureFor, withoutKeptSignatures } from '../../src/utils/customerSignature';
 
 const who = (extra: Doc = {}): Who => ({
   uid: 'u1', admin: false,
@@ -118,5 +118,53 @@ for (const [type, id] of [['paymentRequest', 'p1'], ['liquidation', 'l1']] as co
 assert.equal((placeCustomerSignature({ partyASignature: ky('cũ') } as never) as Doc).partyASignature !== undefined, true, 'chữ ký cũ giữ như trước');
 const lost = refreshedPayload({ ...seen, partyASignature: ky('A') }, contract({ value: 999 }));
 assert.deepEqual([lost.value, lost.partyASignature], [700, ky('A')], 'chữ ký chỉ còn trên bản chụp');
+
+// Máy chủ cất từng chữ ký theo chứng từ: ký A, B, thanh lý, hợp đồng theo thứ tự nào cũng còn đủ
+const proofOf = (sig: Doc, extra: Doc = {}): Doc => ({ token: T, docId: 'c1', partyASignature: sig, ...extra });
+const forDoc = (type: string, id: string, name: string) => ky(name, { signedFor: { type, id } });
+const all: Array<[string, Doc]> = [
+  ['p1', forDoc('paymentRequest', 'p1', 'A')], ['p2', forDoc('paymentRequest', 'p2', 'B')],
+  ['l1', forDoc('liquidation', 'l1', 'TL')], [CONTRACT_KEY, ky('HĐ')],
+];
+for (const order of [all, [...all].reverse(), [all[2], all[0], all[3], all[1]]]) {
+  const stored: Doc = { ...base, customerSignatures: {} };
+  for (const [key, sig] of order) {
+    const keep = signatureToKeep(proofOf(sig), secret(), stored);
+    assert.equal(keep?.key, key);
+    assert.equal('signedFor' in (keep?.signature || {}), false);
+    (stored.customerSignatures as Doc)[key] = keep?.signature;
+    stored.partyASignature = sig;
+    const top = (stored.customerSignatures as Doc)[CONTRACT_KEY];
+    for (const doc of [placeCustomerSignature(stored as never) as Doc, refreshedPayload(old, stored)]) {
+      assert.deepEqual(doc.partyASignature, top, 'hợp đồng chỉ hiện đã ký khi chính hợp đồng được ký');
+    }
+  }
+  const placed = placeCustomerSignature(stored as never) as Doc;
+  for (const doc of [placed, refreshedPayload(old, stored)]) {
+    const papers = [...(doc.paymentRequests as Doc[]), doc.liquidation as Doc];
+    assert.deepEqual(papers.map((p) => (p.partyASignature as Doc)?.signerName), ['A', 'B', 'TL']);
+    assert.equal((doc.partyASignature as Doc).signerName, 'HĐ');
+  }
+  assert.equal('customerSignatures' in refreshedPayload(old, stored), false);
+  // Nhân sự lưu lại hợp đồng: không gửi lại chữ ký đã cất, gửi xong đọc lại vẫn đủ
+  const sent = withoutKeptSignatures(placed) as Doc;
+  assert.equal('partyASignature' in sent || 'customerSignatures' in sent, false);
+  assert.equal([...(sent.paymentRequests as Doc[]), sent.liquidation as Doc].some((p) => 'partyASignature' in p), false);
+  assert.deepEqual(placeCustomerSignature({ ...sent, customerSignatures: stored.customerSignatures } as never), placed);
+}
+assert.equal(refreshedPayload(seen, contract({ value: 999, customerSignatures: { [CONTRACT_KEY]: ky('A') } })).value, 700, 'đã ký hợp đồng thì giữ nội dung');
+const plain = contract({ partyASignature: ky('báo giá') });
+assert.equal(withoutKeptSignatures(plain), plain, 'hợp đồng cũ giữ nguyên');
+for (const [name, proof, sec] of [
+  ['sai mã', proofOf(ky('A'), { token: 'st_khac_0123456789' }), secret()],
+  ['mã đã thu hồi', proofOf(ky('A')), secret({ status: 'REVOKED' })],
+  ['mã của loại khác', proofOf(ky('A')), secret({ docType: 'quote' })],
+  ['chưa ký', proofOf({ signed: false }), secret()],
+  ['đề nghị không có', proofOf(forDoc('paymentRequest', 'la', 'A')), secret()],
+  ['nhầm loại', proofOf(forDoc('liquidation', 'p1', 'A')), secret()],
+  ['signedFor hỏng', proofOf(ky('A', { signedFor: 'p1' })), secret()],
+  ['quá lớn', proofOf(ky('A', { signatureDataUrl: 'x'.repeat(200_001) })), secret()],
+] as Array<[string, Doc, Doc]>) assert.equal(signatureToKeep(proof, sec, base), null, name);
+assert.equal(signatureToKeep(proofOf(ky('A')), secret(), null), null);
 
 console.log('signingSnapshot tests passed');
