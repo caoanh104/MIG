@@ -489,7 +489,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
   >('SURVEY_KD05');
   const [reportFollowupType, setReportFollowupType] = useState<SalesActivityType>('DEMO');
   const [reportTargetLeadStage, setReportTargetLeadStage] = useState<LeadStage>('SOLUTION');
-  const [reportEstimatedValue, setReportEstimatedValue] = useState<number>(350000000);
+  const [reportEstimatedValue, setReportEstimatedValue] = useState<number>(0);
   const [reportSurveyAddress, setReportSurveyAddress] = useState('');
   const [reportSurveyBom, setReportSurveyBom] = useState('Thiết bị MIG-4G-C8i + Camera AI MVN-C2i + SIM M2M APN riêng');
   const [reportAutoNavigate, setReportAutoNavigate] = useState<boolean>(false);
@@ -818,7 +818,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
         ? 'QUOTING'
         : 'NEGOTIATION'
     );
-    setReportEstimatedValue(linkedLead?.estimatedValue || 380000000);
+    setReportEstimatedValue(linkedLead?.estimatedValue || 0);
     setReportSurveyAddress(cust?.address || 'Trụ sở / Hiện trường xe & trạm của khách hàng');
     setReportSurveyBom('Thiết bị MIG-4G-C8i + Camera AI MVN-C2i + SIM M2M APN riêng');
   };
@@ -910,7 +910,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
           contactPerson: act.contactPerson || cust?.representative || 'Ban Quản lý Dự án',
           phone: cust?.phone || '',
           productInterest: reportSurveyBom,
-          estimatedValue: Number(reportEstimatedValue) || 350000000,
+          estimatedValue: Number(reportEstimatedValue) || 0,
           stage: reportTargetLeadStage,
           probability: stageMeta.prob,
           expectedCloseDate: reportNextDate,
