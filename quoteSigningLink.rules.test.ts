@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { initializeTestEnvironment } from '@firebase/rules-unit-testing';
 import { doc, getDoc, setDoc, updateDoc, type Firestore } from 'firebase/firestore';
-import { claimQuoteLink, refreshQuoteLink } from './src/lib/quoteSigningLink';
+import { claimQuoteLink, quoteLinkTermsChanged, refreshQuoteLink } from './src/lib/quoteSigningLink';
 
 async function main() {
   const env = await initializeTestEnvironment({
@@ -106,6 +106,14 @@ async function main() {
     assert.equal((await secretOf('ql-1'))?.token, typeof replaced === 'string' ? '' : replaced.token);
     await assert.rejects(proof(token), 'liên kết cũ không ký được sau khi lập mới');
     await proof(typeof replaced === 'string' ? '' : replaced.token);
+
+    // Chỉ báo người lưu khi nội dung khách xem thật sự đổi.
+    const base = quote('ql-1', 'SENT');
+    assert.equal(quoteLinkTermsChanged(base, { ...base, status: 'ACCEPTED', updatedAt: 'x' }), false);
+    assert.equal(quoteLinkTermsChanged(base, { ...base, totalAmount: 1200 }), true);
+    assert.equal(quoteLinkTermsChanged(base, { ...base, items: [{ ...base.items[0], quantity: 2 }] }), true);
+    assert.equal(quoteLinkTermsChanged(base, { ...base, paymentTerms: 'Trả sau' }), true);
+    assert.equal(quoteLinkTermsChanged(undefined, base), false);
 
     console.log('quoteSigningLink.rules.test.ts: passed');
   } finally {

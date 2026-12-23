@@ -18,6 +18,16 @@ export type QuoteLinkRefresh = 'fresh' | 'none' | 'unknown';
 
 const isDenied = (error: unknown) => (error as { code?: string } | null)?.code === 'permission-denied';
 
+/** Các trường rules so giữa bản khách xem và báo giá. Lệch một trường là khách không mở được liên kết. */
+const LINK_TERMS = ['totalAmount', 'items', 'customerName', 'code', 'subtotal', 'paymentTerms'] as const;
+
+export function quoteLinkTermsChanged(before: object | null | undefined, after: object): boolean {
+  if (!before) return false;
+  const a = before as Record<string, unknown>;
+  const b = after as Record<string, unknown>;
+  return LINK_TERMS.some((key) => JSON.stringify(a[key] ?? null) !== JSON.stringify(b[key] ?? null));
+}
+
 /** Bản khách xem: chỉ các trường được gửi khách (functions/src/publicPayload.ts). */
 function snapshotOf(data: Record<string, unknown>, id: string): Record<string, unknown> {
   return { ...publicPayload('quote', data), id };

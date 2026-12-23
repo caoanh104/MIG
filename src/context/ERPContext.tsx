@@ -10,7 +10,7 @@ import { doc, getDoc, setDoc, updateDoc, writeBatch } from 'firebase/firestore';
 import { postContractReceipt, type ReceiptPostingInput } from '../lib/receiptPostingApi';
 import { decideContractPaper } from '../lib/contractPaperApi';
 import { confirmReceiptDirect, saveInstallmentInvoice } from '../lib/installmentStore';
-import { CONTRACT_LINK_STALE_NOTE, refreshContractLink, refreshQuoteLinkAfterSave } from '../lib/signingSnapshotApi';
+import { CONTRACT_LINK_STALE_NOTE, QUOTE_LINK_STALE_NOTE, refreshContractLink, refreshQuoteLinkAfterSave } from '../lib/signingSnapshotApi';
 import { placeCustomerSignature, withoutKeptSignatures } from '../utils/customerSignature';
 import { contractOfReceipt, decidesPaperOnServer, postsReceiptOnServer, seenReceipt } from '../utils/receiptPosting';
 import { receiptCommissionNote } from '../utils/receiptCommissionNote';
@@ -1470,12 +1470,15 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     await saveErpDocument('erp_quotes', firestoreDoc);
     // Chỉ chép nội dung mới vào liên kết đã gửi khách. Ghi lại mã ở đây từng làm liên kết đã gửi không ký được nữa.
-    if (quoteMayPublish(withToken)) await refreshQuoteLinkAfterSave(withToken.id);
+    const before = quotes.find((q) => q.id === withToken.id);
+    const linkStale = quoteMayPublish(withToken) &&
+      (await refreshQuoteLinkAfterSave(withToken, before, Boolean(before && quoteMayPublish(before))));
 
     setQuotes((prev) => {
       const exists = prev.some((q) => q.id === withToken.id);
       return exists ? prev.map((q) => (q.id === withToken.id ? withToken : q)) : [withToken, ...prev];
     });
+    if (linkStale) window.alert(QUOTE_LINK_STALE_NOTE);
   };
 
   const upsertContract = async (contract: ERPContract) => {
@@ -1694,7 +1697,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const contractToken = getOrGenerateDocToken(newContract.id);
     inMemoryTokenByDocId.set(sanitizeDocId(updatedQuote.id), quoteToken);
     inMemoryTokenByDocId.set(sanitizeDocId(newContract.id), contractToken);
-    await refreshQuoteLinkAfterSave(updatedQuote.id);
+    await refreshQuoteLinkAfterSave(updatedQuote, quote, true);
 
     setQuotes((prev) => {
       const exists = prev.some((q) => q.id === updatedQuote.id);
