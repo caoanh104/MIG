@@ -7,6 +7,7 @@ import { bankAccountLabel, vietnamToday } from '../../../accounting/bankCatalogu
 import { collectBankSources, selectableBanks } from '../../../accounting/bankSources';
 import { effectiveChartFor } from '../../../accounting/chartCatalogue';
 import { asCompanyEntity } from '../../../accounting/posting';
+import { saveErrorText } from '../../../utils/saveErrorText';
 import {
   ADVANCE_STAGE_LABELS,
   EXPENSE_CATEGORIES,
@@ -88,7 +89,7 @@ export function AdvancePanel({
       await work();
       onToast(ok, 'success');
     } catch (error) {
-      onToast(error instanceof Error ? error.message : 'Không lưu được.', 'error');
+      onToast(saveErrorText(error, 'Không lưu được.'), 'error');
     } finally {
       setBusy(false);
     }

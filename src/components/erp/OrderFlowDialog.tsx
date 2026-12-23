@@ -10,7 +10,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Modal } from '../common/Modal';
 import { useERP } from '../../context/ERPContext';
-import { subscribeErpCollection } from '../../lib/firebase';
+import { auth, subscribeErpCollection } from '../../lib/firebase';
 import { useOrderFlow, writeOrderFlow, type FlowWriteInput } from '../../lib/orderFlowApi';
 import type { ERPContract, ERPUserAccount, ExecutionPlan } from '../../types/erp';
 import { bomLinesFromContractItems } from '../../utils/projectBom';
@@ -91,7 +91,8 @@ export default function OrderFlowDialog({
   const flow = useOrderFlow(contract.id);
   const [lots, setLots] = useState<LotRow[]>([]);
   const [busy, setBusy] = useState(false);
-  const who = whoFromUser(currentUser, currentUser?.id || '');
+  // Mã đăng nhập, không phải mã hồ sơ: máy chủ so với người giao để chặn tự nhận phiếu của mình.
+  const who = whoFromUser(currentUser, auth.currentUser?.uid || currentUser?.id || '');
   const rd = isRdOrderType(plan.orderType || contract.orderType);
 
   useEffect(

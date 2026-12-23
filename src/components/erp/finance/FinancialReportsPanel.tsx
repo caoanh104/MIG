@@ -30,6 +30,7 @@ import type { CompanyEntity, PeriodMode } from '../../../accounting/types';
 import type { LegalEntityId } from '../../../types/mig';
 import CostingPanel from './CostingPanel';
 import InvoicePanel from './InvoicePanel';
+import { saveErrorText } from '../../../utils/saveErrorText';
 
 type SaveEntry = (entry: { id: string } & Record<string, unknown>) => Promise<void>;
 
@@ -415,7 +416,7 @@ function JournalsView({ entries, entity, todayIso, mayPrepare, mayApprove, actor
       onShowToast('Đã lập chứng từ, chờ Kế toán trưởng duyệt.', 'success');
       setDraft(null);
     } catch (err) {
-      onShowToast(err instanceof Error ? err.message : 'Không lưu được chứng từ.', 'error');
+      onShowToast(saveErrorText(err, 'Không lưu được chứng từ.'), 'error');
     } finally {
       setBusy(false);
     }
@@ -429,7 +430,7 @@ function JournalsView({ entries, entity, todayIso, mayPrepare, mayApprove, actor
       await onSave(next);
       onShowToast(status === 'APPROVED' ? 'Đã duyệt, chứng từ đã vào sổ.' : 'Đã từ chối chứng từ.', 'success');
     } catch (err) {
-      onShowToast(err instanceof Error ? err.message : 'Không lưu được.', 'error');
+      onShowToast(saveErrorText(err, 'Không lưu được.'), 'error');
     } finally {
       setBusy(false);
     }
@@ -648,7 +649,7 @@ function OpeningView({ entries, entity, todayIso, mayPrepare, mayApprove, actorN
       onShowToast('Đã lưu số dư đầu kỳ, chờ Kế toán trưởng duyệt.', 'success');
       setEditing(null);
     } catch (err) {
-      onShowToast(err instanceof Error ? err.message : 'Không lưu được.', 'error');
+      onShowToast(saveErrorText(err, 'Không lưu được.'), 'error');
     } finally {
       setBusy(false);
     }
@@ -661,7 +662,7 @@ function OpeningView({ entries, entity, todayIso, mayPrepare, mayApprove, actorN
       await onSave({ ...(stored as Record<string, unknown>), id: stored.id, status: 'APPROVED', approvedBy: actorName });
       onShowToast('Đã duyệt số dư đầu kỳ.', 'success');
     } catch (err) {
-      onShowToast(err instanceof Error ? err.message : 'Không lưu được.', 'error');
+      onShowToast(saveErrorText(err, 'Không lưu được.'), 'error');
     } finally {
       setBusy(false);
     }
