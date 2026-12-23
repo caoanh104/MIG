@@ -3,7 +3,7 @@
  *
  * - Chỉ chép PUBLIC_KEYS từ hợp đồng trên máy chủ. Trường khác giữ đúng như bản chụp cũ, nên không lộ thêm thông tin nội bộ.
  * - Phần nào trong bản chụp đã có chữ ký khách thì giữ nguyên phần đó.
- * - Rules cho mọi nhân sự tạo token với mã hợp đồng bất kỳ, nên token không chứng minh được nguồn thì không được chép dữ liệu vào.
+ * - Chỉ chép vào liên kết xác nhận được là do người có quyền với hợp đồng lập (isTrusted).
  */
 import { isActive, isBoard, type Doc, type Who } from './orderFlow';
 import { entityOf } from './receiptPosting';
