@@ -38,7 +38,9 @@ export const postContractReceipt = onCall({ region: 'asia-southeast1', serviceAc
   const paymentId = input.paymentId;
 
   const store = getFirestore(DATABASE_ID);
+  let contractChanged = false;
   const result = await store.runTransaction(async (tx) => {
+    contractChanged = false;
     const read = async (path: string) => {
       const snap = await tx.get(store.doc(path));
       return snap.exists ? (snap.data() as Doc) : null;
@@ -77,6 +79,7 @@ export const postContractReceipt = onCall({ region: 'asia-southeast1', serviceAc
     if (plan.payment) tx.update(paymentRef, plan.payment as FirebaseFirestore.UpdateData<Doc>);
     if (plan.contract && contract) {
       tx.update(store.collection(CONTRACT_COLLECTION).doc(String(contract.id)), plan.contract as FirebaseFirestore.UpdateData<Doc>);
+      contractChanged = true;
     }
     if (plan.posting) tx.create(markRef, plan.posting);
     return {
@@ -89,5 +92,11 @@ export const postContractReceipt = onCall({ region: 'asia-southeast1', serviceAc
     };
   });
   if (!result.ok) throw new HttpsError(result.code, result.message);
+  // Khách thấy số đã thu và trạng thái đợt thanh toán mới trên liên kết đã gửi. Tiền đã ghi xong nên lỗi ở đây không làm hỏng việc xác nhận.
+  // Nạp lúc gọi: signingSnapshotCallables đã dùng hằng của tệp này, nạp ở đầu tệp sẽ thành vòng.
+  if (contractChanged && result.contractId) {
+    const { refreshCurrentLink } = await import('./signingSnapshotCallables');
+    await refreshCurrentLink(store, result.contractId).catch((error) => console.warn('Chưa làm mới được liên kết ký:', error));
+  }
   return result;
 });
