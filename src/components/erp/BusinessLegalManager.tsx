@@ -20,6 +20,7 @@ import { productionCostGate, quoteCostIssue } from '../../utils/productionCost';
 import { buildApprovalRequest } from '../../utils/approvals';
 import { recordEntityFor } from '../../utils/dutyRoles';
 import { contractCodeForEntity, suggestedContractCode } from '../../utils/contractNumber';
+import { nextSeriesCode } from '../../utils/seriesCode';
 import {
   CONTRACT_SIGNED_LOCK_NOTE,
   DUPLICATE_CONTRACT_CODE_MESSAGE,
@@ -317,7 +318,7 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
 
     const newQuote: ERPQuote = {
       id: `qt-${Date.now()}`,
-      code: `BG-${vietnamYear()}-${quotes.length + 105}/${entity}`,
+      code: nextSeriesCode(quotes.map((item) => item.code), `BG-${vietnamYear()}-`, { suffix: `/${entity}`, floor: 101 }),
       date: vietnamDate(),
       validUntil: vietnamDate(30),
       customerId: cust.id,

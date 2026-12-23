@@ -4,6 +4,7 @@ import { useDraftAutosave } from '../../hooks/useDraftAutosave';
 import React, { useState, useRef } from 'react';
 import { useERP } from '../../context/ERPContext';
 import { vietnamYear } from '../../utils/vietnamYear';
+import { nextSeriesCode, nextSeriesCodes } from '../../utils/seriesCode';
 import { csvImportIssue, CSV_IMPORT_MAX_BYTES } from '../../utils/uploadLimits';
 import { downloadXlsx, readXlsxMatrix, xlsxFailureMessage } from '../../utils/xlsxExport';
 import { ERPCustomer, ERPLead, LeadStage, OrderType } from '../../types/erp';
@@ -369,6 +370,13 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
       'tempId' | 'isDuplicateTaxId' | 'isValid' | 'existingCustomerId' | 'errorMsg'
     >[]
   ): ParsedCustomerRow[] => {
+    // Mã cấp sẵn cho các dòng để trống mã: nối tiếp mã đang có, không trùng nhau trong cùng tệp.
+    const spareCodes = nextSeriesCodes(
+      [...customers.map((c) => c.code), ...rawItems.map((item) => item.code)],
+      'KH-',
+      rawItems.length,
+      { floor: 1001 }
+    );
     return rawItems.map((item, index) => {
       const cleanName = (item.name || '').trim();
       const cleanTaxId = String(item.taxId || '').trim();
@@ -389,7 +397,7 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
         code:
           (item.code || '').trim() ||
           existingByTax?.code ||
-          `KH-${Math.floor(1000 + Math.random() * 8999)}`,
+          spareCodes[index],
         name: cleanName,
         taxId: cleanTaxId,
         representative: (item.representative || '').trim() || 'Đại diện Pháp luật',
@@ -632,12 +640,19 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
     try {
       let completed = 0;
       const nowIso = new Date().toISOString();
+      // Dòng bị xóa trắng mã ở bảng xem trước vẫn nhận mã riêng.
+      const spareCodes = nextSeriesCodes(
+        [...customers.map((c) => c.code), ...validRows.map((row) => row.code)],
+        'KH-',
+        validRows.length,
+        { floor: 1001 }
+      );
 
       await Promise.all(
         validRows.map(async (row, idx) => {
           const customerPayload: ERPCustomer = {
             id: row.existingCustomerId || `cust-excel-${Date.now()}-${idx}`,
-            code: row.code || `KH-${Math.floor(1000 + Math.random() * 8999)}`,
+            code: row.code.trim() || spareCodes[idx],
             name: row.name.trim(),
             taxId: row.taxId.trim(),
             address: row.address.trim() || 'Việt Nam',
@@ -687,10 +702,9 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
       onShowToast(resolved.error, 'error');
       return;
     }
-    const num = leads.length + 95;
     const newLead: ERPLead = {
       id: `lead-${Date.now()}`,
-      code: `OPP-${vietnamYear()}-0${num}`,
+      code: nextSeriesCode(leads.map((item) => item.code), `OPP-${vietnamYear()}-`, { floor: 101 }),
       title: leadTitle,
       customerId: resolved.customerId,
       customerName: resolved.customerName,
@@ -729,7 +743,7 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
     e.preventDefault();
     const newCustomer: ERPCustomer = {
       id: `cust-${Date.now()}`,
-      code: `KH-${Math.floor(100 + Math.random() * 899)}`,
+      code: nextSeriesCode(customers.map((c) => c.code), 'KH-', { floor: 101 }),
       name: custName,
       taxId: custTaxId,
       address: custAddress,

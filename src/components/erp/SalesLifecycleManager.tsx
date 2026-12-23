@@ -17,6 +17,7 @@ import { bomIsComplete, bomLinesFromContractItems, bomTotal, ProjectBomLine } fr
 import { isGeneratedInvoiceNumber } from '../../utils/invoiceNumber';
 import { endOfYear, quarterLabel, startOfYear, vietnamDate, vietnamYear } from '../../utils/vietnamYear';
 import { isCertainlyNotSaved, newAttemptId, nextCollectionCode, receiptErrorMessage } from '../../utils/receiptCode';
+import { nextSeriesCode, nextSeriesNumber } from '../../utils/seriesCode';
 import { findSavedReceipt } from '../../lib/receiptClaim';
 import { UnconfirmedSaveNotice } from './UnconfirmedSaveNotice';
 import { todayVi } from '../../utils/csv';
@@ -746,7 +747,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
     const hasInitialOutcome = Boolean(actInitialOutcome.trim());
     const newAct: ERPSalesActivity = {
       id: `act-${Date.now()}`,
-      code: `ACT-${vietnamYear()}-${salesActivities.length + 101}`,
+      code: nextSeriesCode(salesActivities.map((item) => item.code), `ACT-${vietnamYear()}-`, { floor: 101 }),
       type: actType,
       title: actTitle.trim(),
       customerId: cust.id,
@@ -836,7 +837,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
 
     // 1. Chain to Follow-up Activity in KD02
     if (reportChainMode === 'FOLLOWUP_KD02') {
-      const followupCode = `ACT-${vietnamYear()}-${salesActivities.length + 102}`;
+      const followupCode = nextSeriesCode(salesActivities.map((item) => item.code), `ACT-${vietnamYear()}-`, { floor: 101 });
       const followupAct: ERPSalesActivity = {
         id: `act-${Date.now() + 1}`,
         code: followupCode,
@@ -895,7 +896,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
         linkedOpportunityCode = updatedLead.code;
         generatedRecordCode = updatedLead.code;
       } else {
-        const newLeadCode = `OPP-${vietnamYear()}-${leads.length + 101}`;
+        const newLeadCode = nextSeriesCode(leads.map((item) => item.code), `OPP-${vietnamYear()}-`, { floor: 101 });
         const newLead: ERPLead = {
           id: `lead-${Date.now() + 2}`,
           code: newLeadCode,
@@ -935,7 +936,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
 
     // 3. Chain to Technical Site Survey & Solution/Quote in KD05
     if (reportChainMode === 'SURVEY_KD05') {
-      const newSurveyCode = `SRV-${vietnamYear()}-${surveys.length + 101}`;
+      const newSurveyCode = nextSeriesCode(surveys.map((item) => item.code), `SRV-${vietnamYear()}-`, { floor: 101 });
       const newSurvey: ERPSiteSurvey = {
         id: `srv-${Date.now() + 3}`,
         code: newSurveyCode,
@@ -1459,7 +1460,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
     if (!srvTitle.trim()) return;
     const newSrv: ERPSiteSurvey = {
       id: `srv-${Date.now()}`,
-      code: `KS-${vietnamYear()}-${surveys.length + 101}`,
+      code: nextSeriesCode(surveys.map((item) => item.code), `KS-${vietnamYear()}-`, { floor: 101 }),
       title: srvTitle.trim(),
       customerId: cust.id,
       customerName: cust.name,
@@ -1502,7 +1503,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
     const paidVal = Number(ct.paidAmount) || 0;
     const pmName = customTechLead || hdTechLead || 'Chưa phân công';
     const salesName = currentUser?.fullName || 'Phòng Kinh doanh';
-    const nextIdx = deploymentHandovers.length + 101;
+    const nextIdx = nextSeriesNumber(deploymentHandovers.map((item) => item.code), `DA-${vietnamYear()}-`, { floor: 101 });
     const lineItems = Array.isArray(ct.items) ? ct.items : [];
     const bomLines = bomLinesFromContractItems(lineItems, pricePolicies);
     const bomReady = bomIsComplete(bomLines);
@@ -1777,7 +1778,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
     const existingTasks = hd.contractTasks || [];
     const newTask: ERPProjectContractTaskKpi = {
       id: `ctask-${Date.now()}`,
-      taskCode: `NV-${existingTasks.length + 101}`,
+      taskCode: nextSeriesCode(existingTasks.map((item) => item.taskCode), 'NV-', { floor: 101 }),
       title: draft.title.trim(),
       assigneeName: draft.assigneeName.trim() || 'KS. Trần Đức Minh',
       roleLabel: draft.roleLabel.trim() || 'Chuyên viên Dự án',
@@ -2026,7 +2027,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
     if (!careTitle.trim()) return;
     const newCare: ERPCustomerCareRecord = {
       id: `care-${Date.now()}`,
-      code: `CSKH-${vietnamYear()}-${customerCareRecords.length + 101}`,
+      code: nextSeriesCode(customerCareRecords.map((item) => item.code), `CSKH-${vietnamYear()}-`, { floor: 101 }),
       customerId: cust.id,
       customerName: cust.name,
       type: careType || 'PERIODIC_CARE',
@@ -2090,7 +2091,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
     }
     const newLead: ERPLead = {
       id: `lead-renew-${Date.now()}`,
-      code: `OPP-RENEW-${leads.length + 101}`,
+      code: nextSeriesCode(leads.map((item) => item.code), 'OPP-RENEW-', { floor: 101 }),
       title: `[Tái ký / Mở rộng] ${care.title}`,
       customerId: care.customerId,
       customerName: care.customerName,
@@ -2153,7 +2154,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
 
     const newTicket: ERPWarrantyTicket = {
       id: `wt-${Date.now()}`,
-      code: `BH-${vietnamYear()}-${warrantyTickets.length + 301}`,
+      code: nextSeriesCode(warrantyTickets.map((item) => item.code), `BH-${vietnamYear()}-`, { floor: 301 }),
       serialNumber: serial,
       productCode: listed?.productCode || 'THEO-HOP-DONG',
       productName: owner?.productName || listed?.productName || 'Thiết bị theo hợp đồng / dải serial đã bàn giao',

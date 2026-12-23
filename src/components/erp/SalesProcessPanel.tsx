@@ -5,6 +5,7 @@ import { Modal } from '../common/Modal';
 import type { ERPApprovalRequest, ERPContract, ERPLead, OrderType, PlanMilestone, PriceCostLine } from '../../types/erp';
 import type { LegalEntityId } from '../../types/mig';
 import { vietnamDate, vietnamYear } from '../../utils/vietnamYear';
+import { nextSeriesCode } from '../../utils/seriesCode';
 import { canDecideSalesProcess, canEditSalesThreshold } from '../../utils/dutyRoles';
 import { shouldAdvanceLeadStage } from '../../utils/pipeline';
 import {
@@ -964,7 +965,7 @@ export function OpportunityQuoteButton({
                 const quoteId = `qt-from-${lead.id}`;
                 const quote = {
                   id: quoteId,
-                  code: `BG-${vietnamYear()}-${quotes.length + 101}/${entity}`,
+                  code: nextSeriesCode(quotes.map((item) => item.code), `BG-${vietnamYear()}-`, { suffix: `/${entity}`, floor: 101 }),
                   date: vietnamDate(),
                   validUntil: vietnamDate(30),
                   customerId: lead.customerId,
