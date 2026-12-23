@@ -28,6 +28,7 @@ import {
   type PlanOwner,
   type WeekPlan,
 } from '../../../utils/workPlan';
+import { keepManagerReview } from '../../../utils/workPlanSave';
 import { AssignTab } from './AssignTab';
 import { BottleneckTab } from './BottleneckTab';
 import { DayTab } from './DayTab';
@@ -47,14 +48,17 @@ type SaveState = 'idle' | 'saving' | 'saved' | 'error';
  * Lưu tự động có chống ghi đè: ảnh chụp từ máy chủ chỉ thay bản nháp khi không còn sửa dở,
  * và lượt lưu xong chỉ xóa cờ "đang sửa" nếu người dùng không sửa thêm trong lúc lưu.
  */
-function useAutosave<T extends { id: string; updatedAt: string }>(remote: T | null, save: (doc: T) => Promise<void>, onError: () => void) {
+function useAutosave<T extends { id: string; updatedAt: string }>(remote: T | null, save: (doc: T) => Promise<void>, onError: () => void, keep?: (draft: T, remote: T | null) => T) {
   const [draft, setDraft] = useState<T | null>(remote);
   const [state, setState] = useState<SaveState>('idle');
   const version = useRef(0);
   const saved = useRef(0);
   const latestRemote = useRef<T | null>(remote);
+  // Bản mới nhất từ máy chủ theo từng tài liệu: lượt lưu của tuần cũ vẫn tìm đúng bản của tuần đó sau khi đã chuyển tuần.
+  const remoteById = useRef(new Map<string, T>());
   useEffect(() => {
     latestRemote.current = remote;
+    if (remote) remoteById.current.set(remote.id, remote);
     if (version.current === saved.current) setDraft(remote);
   }, [remote]);
   useEffect(() => {
@@ -63,11 +67,14 @@ function useAutosave<T extends { id: string; updatedAt: string }>(remote: T | nu
     const timer = window.setTimeout(async () => {
       setState('saving');
       try {
-        await save({ ...draft, updatedAt: new Date().toISOString() });
+        // keep: mang theo phần chỉ người khác ghi được (nhận xét của quản lý) từ bản mới nhất trên máy chủ.
+        await save({ ...(keep ? keep(draft, remoteById.current.get(draft.id) ?? null) : draft), updatedAt: new Date().toISOString() });
         if (version.current === v) {
           saved.current = v;
           // Đã chuyển sang tuần khác trong lúc chờ lưu: lấy lại bản của tuần đang xem.
           if (latestRemote.current && latestRemote.current.id !== draft.id) setDraft(latestRemote.current);
+          // Cùng tài liệu: đưa phần người khác vừa ghi (nhận xét của quản lý) lên màn hình.
+          else if (keep) setDraft((d) => (d && d.id === draft.id ? keep(d, remoteById.current.get(d.id) ?? null) : d));
         }
         setState('saved');
       } catch {
@@ -126,7 +133,7 @@ const WorkPlanPanel: React.FC<Props> = ({ onShowToast }) => {
   useEffect(() => subscribeMyBook(uid, setRemoteBook, setError), [uid]);
 
   const saveError = () => onShowToast('Chưa lưu được thay đổi. Kiểm tra mạng, thay đổi vẫn còn trên màn hình.', 'error');
-  const week = useAutosave<WeekPlan>(remotePlan, saveWeekPlan, saveError);
+  const week = useAutosave<WeekPlan>(remotePlan, saveWeekPlan, saveError, keepManagerReview);
   const book = useAutosave<BottleneckBook>(remoteBook, saveBottleneckBook, saveError);
   const plan = week.draft && week.draft.weekId === weekId ? week.draft : null;
 
