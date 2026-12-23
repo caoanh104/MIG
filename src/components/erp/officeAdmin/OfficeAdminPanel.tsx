@@ -166,7 +166,7 @@ const OfficeAdminPanel: React.FC<Props> = ({ selectedEntity, onShowToast, onOpen
     }
     let stop = false;
     void vehicleSlotsNear(draft.entity, draft.vehicleId, draft.startsAt, draft.endsAt).then((rows) => {
-      if (!stop) setVehicleHits(rows.filter((row) => row.bookingId !== draft.id));
+      if (!stop) setVehicleHits(clashingVehicleSlots(rows, draft.id, draft.startsAt, draft.endsAt));
     }).catch(() => { if (!stop) setVehicleHits([]); });
     return () => { stop = true; };
   }, [draft?.id, draft?.vehicleId, draft?.startsAt, draft?.endsAt, draft?.entity, draft?.kind]);
@@ -356,7 +356,7 @@ const OfficeAdminPanel: React.FC<Props> = ({ selectedEntity, onShowToast, onOpen
     const nextHour = hoursBefore(`${last.slice(0, 4)}-${last.slice(4, 6)}-${last.slice(6, 8)}T${last.slice(9, 11)}:00`, -1);
     if (keys.length === 6 && nextHour < draft.endsAt) throw new Error('Mỗi lần đăng ký xe tối đa 6 giờ.');
     const near = await vehicleSlotsNear(draft.entity, draft.vehicleId, draft.startsAt, draft.endsAt);
-    if (near.some((row) => row.bookingId !== draft.id)) throw new Error('Xe đã có lịch trùng giờ.');
+    if (clashingVehicleSlots(near, draft.id, draft.startsAt, draft.endsAt).length) throw new Error('Xe đã có lịch trùng giờ.');
     const vehicle = vehicles.find((row) => row.id === draft.vehicleId);
     if (!vehicle) throw new Error('Không thấy xe đã chọn trong danh mục. Chọn lại xe rồi gửi.');
     const slotKey = keys[0];
@@ -379,7 +379,14 @@ const OfficeAdminPanel: React.FC<Props> = ({ selectedEntity, onShowToast, onOpen
       startsAt: `${keys[index].slice(0, 4)}-${keys[index].slice(4, 6)}-${keys[index].slice(6, 8)}T${keys[index].slice(9, 11)}:00`,
       endsAt: next.endsAt, entity: next.entity, confidential: false, note: '',
     }));
-    await saveOfficeWithApproval([next, ...locks], approval);
+    try {
+      await saveOfficeWithApproval([next, ...locks], approval);
+    } catch (err) {
+      // Hai người gửi cùng lúc: ô giờ đã thuộc phiếu kia nên máy chủ từ chối. Báo đúng là trùng giờ, không báo thiếu quyền.
+      const again = await vehicleSlotsNear(next.entity, next.vehicleId, next.startsAt, next.endsAt).catch(() => []);
+      if (clashingVehicleSlots(again, next.id, next.startsAt, next.endsAt).length) throw new Error('Xe vừa có người khác đăng ký trùng giờ. Chọn khung giờ khác.');
+      throw err;
+    }
     await audit('TRINH_XE', next, `Trình đăng ký xe ${next.title}`);
     setDraft(null);
     onShowToast('Đã gửi đăng ký xe. Phiếu nằm ở Mục 19 để phê duyệt.', 'success');
