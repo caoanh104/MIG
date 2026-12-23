@@ -422,6 +422,10 @@ const OfficeAdminPanel: React.FC<Props> = ({ selectedEntity, onShowToast, onOpen
     if (trip.ownerUid !== uid && !trip.participantUids.includes(uid)) throw new Error('Chỉ người đi trong chuyến mới lập đề nghị.');
     const claimId = claimDocId(draft.tripId);
     const prior = docs.find((row) => row.id === claimId);
+    // Mỗi chuyến một đề nghị. Đề nghị đang chờ hoặc đã duyệt thì máy chủ không cho ghi đè.
+    if (prior && prior.status !== 'DRAFT' && prior.status !== 'REJECTED') {
+      throw new Error(`Chuyến này đã có đề nghị thanh toán (${statusLabel(prior.status)}). Mỗi chuyến chỉ lập một đề nghị.`);
+    }
     const threshold = docs.find((row) => row.kind === 'THRESHOLD' && row.entity === draft.entity);
     const limit = prior ? prior.limitVnd : (threshold ? claimLimitVnd(threshold.limitVnd) : CLAIM_LIMIT_DEFAULT);
     const lines = draft.lines.filter((line) => line.label.trim()).slice(0, 8).map((line) => ({
