@@ -1,0 +1,59 @@
+import assert from 'node:assert/strict';
+import {
+  contractStatusLabel,
+  contractValueText,
+  isUrgentPriority,
+  portalDevices,
+  ticketPriorityLabel,
+  ticketStatusLabel
+} from './portalView';
+
+// Khách không còn thấy mã tiếng Anh.
+assert.equal(ticketPriorityLabel('CRITICAL'), 'Khẩn cấp');
+assert.equal(ticketPriorityLabel('HIGH'), 'Cao');
+assert.equal(ticketPriorityLabel('MEDIUM'), 'Trung bình');
+assert.equal(ticketPriorityLabel('LOW'), 'Thấp');
+assert.equal(ticketPriorityLabel(undefined), '—');
+assert.equal(isUrgentPriority('HIGH'), true);
+assert.equal(isUrgentPriority('LOW'), false);
+
+assert.equal(ticketStatusLabel({}), 'Đã tiếp nhận');
+assert.equal(ticketStatusLabel({ step: 'PROCESSING', status: 'NEW' }), 'Đang xử lý');
+assert.equal(ticketStatusLabel({ status: 'WAITING_PART_OR_CUSTOMER' }), 'Chờ linh kiện hoặc phản hồi');
+assert.equal(ticketStatusLabel({ step: 'CLOSED' }), 'Đã đóng');
+for (const code of ['NEW', 'RECEIVED', 'CLASSIFIED', 'QUOTED', 'PROCESSING', 'ASSIGNED', 'IN_PROGRESS', 'WAITING_PART_OR_CUSTOMER', 'COMPLETED', 'DELIVERED', 'RESOLVED', 'CLOSED', 'REOPENED']) {
+  assert.notEqual(ticketStatusLabel({ status: code }), code, `trạng thái ${code} phải có nhãn tiếng Việt`);
+}
+
+assert.equal(contractStatusLabel('completed'), 'Đã hoàn thành');
+assert.equal(contractStatusLabel('terminated'), 'Đã chấm dứt', 'trước đây hiện nhầm là Đang thực hiện');
+assert.equal(contractStatusLabel('liquidated'), 'Đã thanh lý');
+assert.equal(contractStatusLabel(undefined), 'Đang thực hiện');
+
+assert.equal(contractValueText(1500000), (1500000).toLocaleString('vi-VN'));
+assert.equal(contractValueText(undefined), '0', 'hợp đồng cũ thiếu giá trị không làm vỡ cổng');
+
+// Hợp đồng cũ thiếu trường: không ném lỗi.
+assert.deepEqual(portalDevices([{ id: 'ct-0' }]), []);
+assert.deepEqual(portalDevices([{ id: 'ct-1', acceptances: null }]), []);
+assert.deepEqual(portalDevices([{ id: 'ct-2', acceptances: [{ id: 'a1', location: 'Hà Nội' }] }]), []);
+assert.deepEqual(portalDevices([{ id: 'ct-3', acceptances: [{ id: 'a1', items: null }] }]), []);
+
+const devices = portalDevices([
+  {
+    id: 'ct-4',
+    period: '01/2026 - 12/2026',
+    acceptances: [
+      { id: 'a1', location: 'Kho Hà Nội', items: [{ id: 'i1', name: 'Bộ định vị', serialRange: 'MIG-1 → MIG-10' }] },
+      { id: 'a2', location: '', items: [{ id: 'i1', name: '', serialRange: 'MIG-1 → MIG-10' }] }
+    ]
+  }
+]);
+assert.equal(devices.length, 2);
+assert.equal(devices[0].warrantyExpireDate, '12/2026');
+assert.equal(devices[0].installationSite, 'Kho Hà Nội');
+assert.equal(devices[1].productName, 'Thiết bị');
+assert.equal(devices[1].installationSite, 'Theo biên bản bàn giao');
+assert.notEqual(devices[0].key, devices[1].key, 'hai đợt bàn giao cùng dải serial vẫn có khóa riêng');
+
+console.log('portalView.test OK');

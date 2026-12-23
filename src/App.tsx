@@ -273,7 +273,8 @@ function AppContent() {
           <ErrorBoundary title="Không mở được cổng khách hàng">
           <PartnerPortal
             portalType="customer"
-            onOpenSerialTrace={() => handleOpenSerialTrace()}
+            onOpenSerialTrace={handleOpenSerialTrace}
+            onOpenLogin={() => setIsGoogleLoginOpen(true)}
           />
           </ErrorBoundary>
         )}
@@ -283,7 +284,8 @@ function AppContent() {
           <ErrorBoundary title="Không mở được cổng đối tác">
           <PartnerPortal
             portalType="partner"
-            onOpenSerialTrace={() => handleOpenSerialTrace()}
+            onOpenSerialTrace={handleOpenSerialTrace}
+            onOpenLogin={() => setIsGoogleLoginOpen(true)}
           />
           </ErrorBoundary>
         )}
