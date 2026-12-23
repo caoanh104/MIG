@@ -19,6 +19,7 @@ import {
   type IssueState,
   type IssueType
 } from '../../../utils/afterSale';
+import { saveErrorText } from '../../../utils/saveErrorText';
 
 /**
  * Lưu đồ V10.03 giai đoạn VIII.1 (đơn MIG) / IX.1 (đơn R&D): "Xử lý vấn đề phát sinh: giao thiếu hàng, hàng lỗi,...".
@@ -101,7 +102,7 @@ export function AfterSaleSection({
       onToast(ok, 'success');
       return true;
     } catch (error) {
-      onToast(error instanceof Error ? error.message : 'Không lưu được hồ sơ.', 'error');
+      onToast(saveErrorText(error, 'Không lưu được hồ sơ.'), 'error');
       return false;
     } finally {
       setBusy(false);
@@ -163,7 +164,7 @@ export function AfterSaleSection({
       });
       onToast('Đã trình giảm trừ công nợ cho Kế toán trưởng / Ban TGĐ.', 'success');
     } catch (error) {
-      onToast(error instanceof Error ? error.message : 'Không trình được giảm trừ.', 'error');
+      onToast(saveErrorText(error, 'Không trình được giảm trừ.'), 'error');
     } finally {
       setBusy(false);
     }

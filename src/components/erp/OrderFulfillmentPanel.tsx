@@ -44,6 +44,7 @@ import {
   canRecordQa,
   initialAcceptance,
   initialLot,
+  lotCodeTaken,
   initialPnl,
   initialShipment,
   lockOrderPnl,
@@ -558,6 +559,8 @@ function LotSection({
             const id = `lot-${Date.now().toString(36)}`;
             const ncr = ncrs.find((item) => item.id === ncrId);
             void onRun(async () => {
+              // Hai lô trùng mã trong một đơn thì phiếu kho, bàn giao và lô hàng không phân biệt được.
+              if (lotCodeTaken(lots, lotCode)) throw new Error(`Mã lô ${lotCode.trim()} đã có trong đơn này. Đặt mã khác.`);
               const next = initialLot({
                 id,
                 acceptance,

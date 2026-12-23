@@ -46,3 +46,43 @@ assert.equal(canDecideApprovalItem(otherHead, stk), false);
 assert.equal(canDecideApprovalItem(mhHead, { ...(stk as object), routeTo: 'BAN_TONG_GIAM_DOC' } as never), false);
 assert.equal(canDecideApprovalItem(mhHead, { ...(stk as object), createdByUid: 'h' } as never), false);
 console.log('stockView.test.ts (duyệt đề nghị mua): passed');
+
+// Mã hồ sơ nhân sự khác mã đăng nhập: nút "Duyệt", "Nhận bàn giao" phải ẩn với chính người lập, như máy chủ xét.
+import { whoOf } from './stockView';
+import { canDecidePr } from '../../functions/src/stockPurchase';
+import { canReceiveHandover } from '../../functions/src/orderFlow';
+{
+  const head = { id: 'usr-truong-mh', role: 'DEPT_HEAD', status: 'ACTIVE', accountKind: 'STAFF', departmentCode: 'PHONG_MUA_HANG_KHO', entity: 'MIG' };
+  const ownPr = { entity: 'MIG', routeTo: 'TRUONG_PHONG_MH', createdByUid: 'uid-dang-nhap' };
+  const now = Date.parse('2026-12-23T03:00:00Z');
+  assert.equal(whoOf(head, 'uid-dang-nhap').uid, 'uid-dang-nhap');
+  assert.equal(whoOf(head).uid, 'usr-truong-mh', 'không có mã đăng nhập thì lấy mã hồ sơ');
+  assert.equal(whoOf(head, '').uid, 'usr-truong-mh');
+  assert.equal(canDecidePr(whoOf(head, 'uid-dang-nhap'), ownPr, now), false, 'không tự duyệt đề nghị do mình lập');
+  assert.equal(canDecidePr(whoOf(head, 'uid-nguoi-khac'), ownPr, now), true);
+  const board = { id: 'usr-tgd', role: 'STAFF', status: 'ACTIVE', accountKind: 'STAFF', departmentCode: 'BAN_TONG_GIAM_DOC', entity: 'ALL' };
+  const sent = { kind: 'HANDOVER', type: 'SX_KD', entity: 'MIG', status: 'SENT', sentByUid: 'uid-tgd' };
+  assert.equal(canReceiveHandover(whoOf(board, 'uid-tgd'), sent, now), false, 'người giao không tự nhận phiếu của mình');
+  assert.equal(canReceiveHandover(whoOf(board, 'uid-khac'), sent, now), true);
+}
+console.log('stockView.test.ts (mã đăng nhập): passed');
+
+// Form lập phiếu kho: không tự chọn kho khi có nhiều kho, ô số bỏ trống không thành 0.
+import { voucherDraftIssue, voucherWarehouse } from './stockView';
+{
+  const line = (itemCode: string, qty: string) => ({ itemCode, qty, unitCost: '' });
+  const two = ['KHO-HN', 'KHO-DN'];
+  assert.equal(voucherDraftIssue({ type: 'XUAT', warehouseCode: '', activeWarehouseCodes: two, lines: [line('A', '1')] }), 'Chọn kho.');
+  assert.equal(voucherDraftIssue({ type: 'XUAT', warehouseCode: 'KHO-DN', activeWarehouseCodes: two, lines: [line('A', '1')] }), '');
+  assert.equal(voucherDraftIssue({ type: 'XUAT', warehouseCode: '', activeWarehouseCodes: ['KHO-HN'], lines: [line('A', '1')] }), '', 'một kho thì dùng luôn kho đó');
+  assert.match(voucherDraftIssue({ type: 'NHAP', warehouseCode: '', activeWarehouseCodes: [], lines: [line('A', '1')] }), /khai báo kho/);
+  assert.equal(voucherWarehouse('', two), '');
+  assert.equal(voucherWarehouse('', ['KHO-HN']), 'KHO-HN');
+  assert.equal(voucherWarehouse('KHO-DN', two), 'KHO-DN');
+  // Kiểm kê: bỏ trống số đếm không được gửi thành 0 (máy chủ sẽ ghi giảm hết tồn).
+  assert.match(voucherDraftIssue({ type: 'KIEM_KE', warehouseCode: 'KHO-HN', activeWarehouseCodes: two, lines: [line('A', '5'), line('B', ' ')] }), /số đếm thực tế của B/);
+  assert.equal(voucherDraftIssue({ type: 'KIEM_KE', warehouseCode: 'KHO-HN', activeWarehouseCodes: two, lines: [line('A', '0')] }), '', 'ghi 0 có chủ đích thì được');
+  assert.match(voucherDraftIssue({ type: 'XUAT', warehouseCode: 'KHO-HN', activeWarehouseCodes: two, lines: [line('A', '')] }), /số lượng của A/);
+  assert.equal(voucherDraftIssue({ type: 'XUAT', warehouseCode: 'KHO-HN', activeWarehouseCodes: two, lines: [line('', '')] }), 'Phiếu chưa có dòng vật tư nào.');
+}
+console.log('stockView.test.ts (form phiếu kho): passed');
