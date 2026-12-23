@@ -7,3 +7,5 @@ coverage/
 .env*
 !.env.example
 qa-test-results/
+__pycache__/
+*.pyc
