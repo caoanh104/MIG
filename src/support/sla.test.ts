@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { computePriority } from './model';
-import { addWorkingDays, addWorkingMinutes, computeSla, isTicketOverdue, nextWorkingInstant } from './sla';
+import { addWorkingDays, addWorkingMinutes, computeSla, isTicketOverdue, nextWorkingInstant, slaForPriority } from './sla';
 
 const ict = (isoLocal: string) => {
   const [date, time] = isoLocal.split(' ');
@@ -50,6 +50,19 @@ assert.equal(p4.fixDueAt, '');
   assert.equal(isTicketOverdue({ ...base, status: 'CLOSED', firstResponseAt: '' }, now), false);
   // Phiếu cũ thiếu trường hạn vẫn không vỡ.
   assert.equal(isTicketOverdue({ status: 'NEW', firstResponseAt: '', slaResponseDueAt: '', slaFixDueAt: '' }, now), false);
+}
+
+// Đổi mức ưu tiên: hạn tính lại theo mức mới, vẫn từ lúc tạo phiếu.
+{
+  const created = ict('2026-11-02 09:00').toISOString();
+  const p3 = computeSla('P3', new Date(created));
+  assert.equal(p3.fixDueAt, ict('2026-11-13 09:00').toISOString(), 'P3: 10 ngày làm việc');
+  const raised = slaForPriority('P1', created);
+  assert.deepEqual(raised, { slaResponseDueAt: ict('2026-11-02 10:00').toISOString(), slaFixDueAt: ict('2026-11-03 09:00').toISOString() });
+  const lowered = slaForPriority('P4', created);
+  assert.deepEqual(lowered, { slaResponseDueAt: ict('2026-11-04 09:00').toISOString(), slaFixDueAt: '' });
+  assert.equal(slaForPriority('P1', ''), null, 'phiếu cũ thiếu ngày tạo: giữ hạn cũ');
+  assert.equal(slaForPriority('P1', 'không phải ngày'), null);
 }
 
 console.log('sla.test.ts: all assertions passed');

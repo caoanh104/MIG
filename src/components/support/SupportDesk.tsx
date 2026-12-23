@@ -26,7 +26,7 @@ import {
   type TicketType,
   type Workaround,
 } from '../../support/model';
-import { isTicketOverdue } from '../../support/sla';
+import { isTicketOverdue, slaForPriority } from '../../support/sla';
 import { isDepartmentHead, isExecutive, isSupportOperator } from '../../support/access';
 import {
   getSupportRouteContext,
@@ -1085,6 +1085,7 @@ function SupportCenter({
   const [nextPriority, setNextPriority] = useState<Priority | ''>('');
   const [selected, setSelected] = useState('');
   const [exportError, setExportError] = useState('');
+  const [applyNote, setApplyNote] = useState<{ ok: boolean; text: string } | null>(null);
 
   const rows = tickets.filter((ticket) => {
     if (status && ticket.status !== status) return false;
@@ -1113,17 +1114,33 @@ function SupportCenter({
   const overdue = tickets.filter((ticket) => isTicketOverdue(ticket));
 
   const apply = async () => {
-    if (!selected) return;
+    const ticket = tickets.find((item) => item.id === selected);
+    if (!selected || !ticket) {
+      setApplyNote({ ok: false, text: 'Chọn phiếu cần cập nhật.' });
+      return;
+    }
     const patch: Parameters<typeof vendorUpdateTicket>[1] = {};
     if (nextStatus) patch.status = nextStatus;
     if (nextPriority) {
       patch.priority = nextPriority;
       patch.priorityOverridden = true;
+      // Đổi mức ưu tiên thì hạn phản hồi và hạn xử lý tính lại theo mức mới, vẫn tính từ lúc tạo phiếu.
+      if (nextPriority !== ticket.priority) Object.assign(patch, slaForPriority(nextPriority, ticket.createdAt) || {});
     }
     if (assignee.trim()) patch.assigneeName = assignee.trim();
     if (fixVersion.trim()) patch.fixVersion = fixVersion.trim();
     if (duplicateOf.trim()) patch.duplicateOf = duplicateOf.trim();
-    await vendorUpdateTicket(selected, patch);
+    if (!Object.keys(patch).length) {
+      setApplyNote({ ok: false, text: 'Chưa chọn thay đổi nào cho phiếu.' });
+      return;
+    }
+    setApplyNote(null);
+    try {
+      await vendorUpdateTicket(selected, patch);
+      setApplyNote({ ok: true, text: `Đã lưu cập nhật cho phiếu ${ticket.code}.` });
+    } catch {
+      setApplyNote({ ok: false, text: `Chưa lưu được cập nhật cho phiếu ${ticket.code}. Kiểm tra mạng rồi bấm lại.` });
+    }
   };
 
   const exportSheet = () => {
@@ -1241,7 +1258,8 @@ function SupportCenter({
           <input className={inputClass} placeholder="Người phụ trách" value={assignee} onChange={(e) => setAssignee(e.target.value)} />
           <input className={inputClass} placeholder="Phiên bản xử lý / PR / commit" value={fixVersion} onChange={(e) => setFixVersion(e.target.value)} />
           <input className={inputClass} placeholder="Trùng với mã GY-...." value={duplicateOf} onChange={(e) => setDuplicateOf(e.target.value)} />
-          <button type="button" onClick={() => apply().catch(() => undefined)} className="rounded-lg bg-slate-900 px-3 py-2 font-bold text-white">Lưu cập nhật</button>
+          <button type="button" onClick={() => void apply()} className="rounded-lg bg-slate-900 px-3 py-2 font-bold text-white">Lưu cập nhật</button>
+          {applyNote && <p role="status" className={`self-center font-semibold md:col-span-2 ${applyNote.ok ? 'text-emerald-700' : 'text-red-700'}`}>{applyNote.text}</p>}
         </div>
       )}
       {!operator && <p className="text-[11px] text-slate-500">Bạn xem phiếu của phạm vi được cấp. Chỉ đội hỗ trợ được đổi trạng thái và ghi chú nội bộ.</p>}

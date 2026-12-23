@@ -124,6 +124,17 @@ export function computeSla(priority: Priority, createdAt: Date): SlaDue {
   };
 }
 
+/**
+ * Hạn mới khi đội hỗ trợ đổi mức ưu tiên: tính lại theo mức mới, vẫn tính từ lúc tạo phiếu.
+ * Ngày tạo không đọc được (phiếu cũ) thì trả null để giữ nguyên hạn đang có.
+ */
+export function slaForPriority(priority: Priority, createdAt: string): { slaResponseDueAt: string; slaFixDueAt: string } | null {
+  const created = new Date(createdAt);
+  if (!createdAt || Number.isNaN(created.getTime())) return null;
+  const sla = computeSla(priority, created);
+  return { slaResponseDueAt: sla.responseDueAt, slaFixDueAt: sla.fixDueAt };
+}
+
 export function isPastDue(iso: string, now = new Date()): boolean {
   if (!iso) return false;
   const due = new Date(iso);
