@@ -23,3 +23,24 @@ export function contractCodeForEntity(current: string, entity: string | undefine
 export function contractCodeFromQuote(entity: string | undefined, customerName: string, suffix: number, now: Date = new Date()): string {
   return `${suffix}/${vietnamYear(now)}/HĐKT/${entityCode(entity)}-${customerCodeSlug(customerName)}`;
 }
+
+/**
+ * Số hợp đồng khi chuyển từ báo giá, không trùng số hợp đồng nào người lập đang thấy (so sau khi cắt khoảng trắng).
+ * Vẫn là ba chữ số ngẫu nhiên như trước; hết số ba chữ số thì lấy số kế tiếp.
+ */
+export function freeContractCodeFromQuote(
+  contracts: ReadonlyArray<{ code?: string }>,
+  entity: string | undefined,
+  customerName: string,
+  random: () => number = Math.random,
+  now: Date = new Date()
+): string {
+  const taken = new Set(contracts.map((item) => (item.code || '').trim()));
+  for (let attempt = 0; attempt < 30; attempt += 1) {
+    const code = contractCodeFromQuote(entity, customerName, Math.floor(100 + random() * 900), now);
+    if (!taken.has(code)) return code;
+  }
+  let suffix = 100;
+  while (taken.has(contractCodeFromQuote(entity, customerName, suffix, now))) suffix += 1;
+  return contractCodeFromQuote(entity, customerName, suffix, now);
+}

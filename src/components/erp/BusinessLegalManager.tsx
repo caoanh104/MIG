@@ -1,4 +1,4 @@
-import { copyContractLink } from '../../lib/signingSnapshotApi';
+import { copyContractLink, copyQuoteLink } from '../../lib/signingSnapshotApi';
 import { Modal } from '../common/Modal';
 import { DraftRestoreNotice } from '../common/DraftRestoreNotice';
 import { useDraftAutosave } from '../../hooks/useDraftAutosave';
@@ -20,6 +20,7 @@ import { productionCostGate, quoteCostIssue } from '../../utils/productionCost';
 import { buildApprovalRequest } from '../../utils/approvals';
 import { recordEntityFor } from '../../utils/dutyRoles';
 import { contractCodeForEntity, suggestedContractCode } from '../../utils/contractNumber';
+import { nextSeriesCode } from '../../utils/seriesCode';
 import {
   CONTRACT_SIGNED_LOCK_NOTE,
   DUPLICATE_CONTRACT_CODE_MESSAGE,
@@ -189,6 +190,8 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
     const contract = type === 'contract' ? contracts.find((item) => item.id === docId) : undefined;
     if (contract) {
       if (!(await copyContractLink(contract, url))) return;
+    } else if (type === 'quote') {
+      if (!(await copyQuoteLink(docId, url))) return;
     } else navigator.clipboard.writeText(url);
     onShowToast(`Đã sao chép đường link Ký số 2 bên của ${codeLabel}!`, 'info');
   };
@@ -317,7 +320,7 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
 
     const newQuote: ERPQuote = {
       id: `qt-${Date.now()}`,
-      code: `BG-${vietnamYear()}-${quotes.length + 105}/${entity}`,
+      code: nextSeriesCode(quotes.map((item) => item.code), `BG-${vietnamYear()}-`, { suffix: `/${entity}`, floor: 101 }),
       date: vietnamDate(),
       validUntil: vietnamDate(30),
       customerId: cust.id,
@@ -661,7 +664,7 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
               {totalCollected.toLocaleString('vi-VN')} đ
             </div>
             <span className="text-[11px] text-emerald-600">
-              Tự động cập nhật từ Phiếu thu
+              Tự động cập nhật từ phiếu thu
             </span>
           </div>
           <div className="p-4 bg-amber-50/70 rounded-xl border border-amber-200">
@@ -1008,7 +1011,7 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
                   Cổng Phê Duyệt & Ký Số Trực Tuyến 2 Bên (6 Loại Văn Bản Pháp Lý)
                 </div>
                 <p className="text-slate-600">
-                  Hỗ trợ Đại diện Bên A (Khách hàng) và Đại diện Bên B (pháp nhân ký hợp đồng) ký số trực tuyến, tự động đóng dấu đỏ pháp nhân và lưu ngay lên hệ thống.
+                  Hỗ trợ Đại diện Bên A (Khách hàng) và Đại diện Bên B (pháp nhân ký hợp đồng) ký số trực tuyến, tự động đóng dấu đỏ pháp nhân và cập nhật ngay cho các bên.
                 </p>
               </div>
               {filteredContracts[0] && (
@@ -1027,7 +1030,7 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
                 <div>
                   <div className="flex items-center justify-between mb-1.5">
                     <span className="px-2 py-0.5 rounded bg-blue-100 text-blue-800 font-mono font-bold text-[10px]">
-                      ?quoteSignId=...
+                      Ký qua liên kết
                     </span>
                     <span className="text-[11px] font-bold text-emerald-700">
                       {filteredQuotes.length} văn bản
@@ -1065,7 +1068,7 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
                 <div>
                   <div className="flex items-center justify-between mb-1.5">
                     <span className="px-2 py-0.5 rounded bg-indigo-100 text-indigo-800 font-mono font-bold text-[10px]">
-                      ?contractSignId=...
+                      Ký qua liên kết
                     </span>
                     <span className="text-[11px] font-bold text-emerald-700">
                       {filteredContracts.length} hợp đồng
@@ -1099,7 +1102,7 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
                 <div>
                   <div className="flex items-center justify-between mb-1.5">
                     <span className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-mono font-bold text-[10px]">
-                      ?acceptanceSignId=...
+                      Ký qua liên kết
                     </span>
                     <span className="text-[11px] font-bold text-emerald-700">Nghiệm thu kỹ thuật</span>
                   </div>
@@ -1129,7 +1132,7 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
                 <div>
                   <div className="flex items-center justify-between mb-1.5">
                     <span className="px-2 py-0.5 rounded bg-teal-100 text-teal-800 font-mono font-bold text-[10px]">
-                      ?handoverSignId=...
+                      Ký qua liên kết
                     </span>
                     <span className="text-[11px] font-bold text-teal-700">Bàn giao thiết bị</span>
                   </div>
@@ -1159,7 +1162,7 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
                 <div>
                   <div className="flex items-center justify-between mb-1.5">
                     <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-800 font-mono font-bold text-[10px]">
-                      ?paymentRequestSignId=...
+                      Ký qua liên kết
                     </span>
                     <span className="text-[11px] font-bold text-amber-700">Tự động đọc số tiền</span>
                   </div>
@@ -1189,7 +1192,7 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
                 <div>
                   <div className="flex items-center justify-between mb-1.5">
                     <span className="px-2 py-0.5 rounded bg-purple-100 text-purple-800 font-mono font-bold text-[10px]">
-                      ?liquidationSignId=...
+                      Ký qua liên kết
                     </span>
                     <span className="text-[11px] font-bold text-purple-700">Đối soát công nợ</span>
                   </div>

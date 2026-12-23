@@ -54,7 +54,7 @@ import {
   DigitalSignatureInfo,
 } from '../../types/erp';
 import { customerReleaseBlock, quoteMayPublish } from '../../utils/quoteIssue';
-import { copyContractLink } from '../../lib/signingSnapshotApi';
+import { copyContractLink, copyQuoteLink } from '../../lib/signingSnapshotApi';
 import { placeCustomerSignature, signatureFor } from '../../utils/customerSignature';
 
 interface OnlineSigningPortalProps {
@@ -779,6 +779,8 @@ export const OnlineSigningPortal: React.FC<OnlineSigningPortalProps> = ({
     if (isQuoteDoc && blockQuoteRelease()) return;
     if (!isQuoteDoc && contract) {
       if (!(await copyContractLink(contract, publicUrl, acceptanceSubDoc))) return;
+    } else if (isQuoteDoc && isStaff) {
+      if (!(await copyQuoteLink(rootDoc.id, publicUrl))) return;
     } else navigator.clipboard.writeText(publicUrl);
     setCopiedLink(true);
     if (onShowToast) {
