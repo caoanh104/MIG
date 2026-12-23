@@ -11,7 +11,7 @@ import OrderStockTab from './OrderStockTab';
 import { orderEntities } from '../../../../functions/src/stockOrders';
 import { listEntityScope } from '../../../utils/dutyRoles';
 import { downloadXlsx, xlsxFailureMessage } from '../../../utils/xlsxExport';
-import { cardRows, cardTotals, stockAbilities, stockRows, vnPeriod, vnToday } from '../../../utils/stockView';
+import { cardRows, cardTotals, stockAbilities, stockRows, vnPeriod, vnToday, voucherDraftIssue, voucherWarehouse } from '../../../utils/stockView';
 import {
   COST_METHODS,
   COUNTER_ACCOUNTS,
@@ -139,6 +139,12 @@ const StockModule: React.FC<Props> = ({ onShowToast }) => {
   };
 
   const submitVoucher = () => {
+    const whCodes = activeWh.map((w) => s(w.code));
+    const issue = voucherDraftIssue({ type: vType, warehouseCode: vWh, activeWarehouseCodes: whCodes, lines: vLines });
+    if (issue) {
+      onShowToast(issue, 'error');
+      return;
+    }
     const lines = vLines
       .filter((l) => l.itemCode)
       .map((l) => ({
@@ -150,7 +156,7 @@ const StockModule: React.FC<Props> = ({ onShowToast }) => {
       action: 'voucherPost',
       type: vType,
       date: vDate,
-      warehouseCode: vWh || s(activeWh[0]?.code),
+      warehouseCode: voucherWarehouse(vWh, whCodes),
       toWarehouseCode: vToWh,
       purpose: vPurpose,
       counterAccount: vCounter,

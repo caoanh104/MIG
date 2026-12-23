@@ -66,3 +66,23 @@ import { canReceiveHandover } from '../../functions/src/orderFlow';
   assert.equal(canReceiveHandover(whoOf(board, 'uid-khac'), sent, now), true);
 }
 console.log('stockView.test.ts (mã đăng nhập): passed');
+
+// Form lập phiếu kho: không tự chọn kho khi có nhiều kho, ô số bỏ trống không thành 0.
+import { voucherDraftIssue, voucherWarehouse } from './stockView';
+{
+  const line = (itemCode: string, qty: string) => ({ itemCode, qty, unitCost: '' });
+  const two = ['KHO-HN', 'KHO-DN'];
+  assert.equal(voucherDraftIssue({ type: 'XUAT', warehouseCode: '', activeWarehouseCodes: two, lines: [line('A', '1')] }), 'Chọn kho.');
+  assert.equal(voucherDraftIssue({ type: 'XUAT', warehouseCode: 'KHO-DN', activeWarehouseCodes: two, lines: [line('A', '1')] }), '');
+  assert.equal(voucherDraftIssue({ type: 'XUAT', warehouseCode: '', activeWarehouseCodes: ['KHO-HN'], lines: [line('A', '1')] }), '', 'một kho thì dùng luôn kho đó');
+  assert.match(voucherDraftIssue({ type: 'NHAP', warehouseCode: '', activeWarehouseCodes: [], lines: [line('A', '1')] }), /khai báo kho/);
+  assert.equal(voucherWarehouse('', two), '');
+  assert.equal(voucherWarehouse('', ['KHO-HN']), 'KHO-HN');
+  assert.equal(voucherWarehouse('KHO-DN', two), 'KHO-DN');
+  // Kiểm kê: bỏ trống số đếm không được gửi thành 0 (máy chủ sẽ ghi giảm hết tồn).
+  assert.match(voucherDraftIssue({ type: 'KIEM_KE', warehouseCode: 'KHO-HN', activeWarehouseCodes: two, lines: [line('A', '5'), line('B', ' ')] }), /số đếm thực tế của B/);
+  assert.equal(voucherDraftIssue({ type: 'KIEM_KE', warehouseCode: 'KHO-HN', activeWarehouseCodes: two, lines: [line('A', '0')] }), '', 'ghi 0 có chủ đích thì được');
+  assert.match(voucherDraftIssue({ type: 'XUAT', warehouseCode: 'KHO-HN', activeWarehouseCodes: two, lines: [line('A', '')] }), /số lượng của A/);
+  assert.equal(voucherDraftIssue({ type: 'XUAT', warehouseCode: 'KHO-HN', activeWarehouseCodes: two, lines: [line('', '')] }), 'Phiếu chưa có dòng vật tư nào.');
+}
+console.log('stockView.test.ts (form phiếu kho): passed');
