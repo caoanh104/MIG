@@ -26,6 +26,10 @@ const meeting = (id: string, extra: Partial<OfficeDoc> = {}): OfficeDoc => newOf
   // Máy chủ so mốc của bản mình đã mở; hồ sơ mới thì không gửi điều kiện.
   assert.equal(ifMatchOf(opened, opened), '2026-12-01T01:00:00.000Z');
   assert.equal(ifMatchOf(opened, null), undefined);
+  // Hồ sơ cũ thiếu mốc cập nhật: không gửi điều kiện (mốc rỗng nghĩa là "phải chưa tồn tại").
+  const legacy = { ...opened, updatedAt: '' };
+  assert.equal(ifMatchOf(legacy, legacy), undefined);
+  assert.equal(draftIsStale(legacy, legacy), false);
 }
 
 // 2. Sửa lịch không làm mất "Đã có biên bản" / "Đã hủy".

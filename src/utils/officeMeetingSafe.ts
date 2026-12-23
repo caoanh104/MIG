@@ -20,13 +20,14 @@ export function draftIsStale(
 
 /**
  * Điều kiện "chưa ai sửa" gửi kèm cho máy chủ: mốc cập nhật của bản mình đã mở.
- * Không có bản đang lưu thì không gửi (hồ sơ mới).
+ * Không có bản đang lưu thì không gửi (hồ sơ mới). Hồ sơ cũ thiếu mốc cập nhật cũng không gửi,
+ * vì máy chủ hiểu mốc rỗng là "hồ sơ phải chưa tồn tại".
  */
 export function ifMatchOf(
   draft: Pick<OfficeDoc, 'updatedAt'>,
   stored: Pick<OfficeDoc, 'updatedAt'> | null | undefined,
 ): string | undefined {
-  return stored ? draft.updatedAt : undefined;
+  return stored && draft.updatedAt ? draft.updatedAt : undefined;
 }
 
 /** Sửa lịch họp không làm mất trạng thái "Đã có biên bản" hay "Đã hủy". */
