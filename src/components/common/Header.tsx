@@ -2,6 +2,7 @@ import React from 'react';
 import { ViewMode, LegalEntityId } from '../../types/mig';
 import { useERP } from '../../context/ERPContext';
 import { pinnedOperatingEntity } from '../../utils/dutyRoles';
+import { homeViewFor, isStaffSession } from '../../utils/sessionView';
 import { ChatLauncher } from '../chat/ChatLauncher';
 import {
   Building2,
@@ -47,7 +48,8 @@ export const Header: React.FC<HeaderProps> = ({
   const pinnedEntity = pinnedOperatingEntity(currentUser);
   const [profileOpen, setProfileOpen] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(false);
-  const staffSession = !!currentUser && currentUser.accountKind !== 'CUSTOMER';
+  // Khách hàng/đối tác đăng nhập cổng: không hiện nút Quản trị, ô chọn pháp nhân hay tên hệ thống nội bộ.
+  const staffSession = isStaffSession(currentUser);
 
   return (
     <>
@@ -58,13 +60,13 @@ export const Header: React.FC<HeaderProps> = ({
       <div className="max-w-[1600px] mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-4 relative z-10">
         {/* Brand Identity: Ở ngoài chỉ hiển thị thương hiệu Website MIG, khi đăng nhập mới hiển thị MIG PLATFORM */}
         <div
-          onClick={() => onViewChange(currentUser ? 'internal_admin' : 'public_website')}
+          onClick={() => onViewChange(homeViewFor(currentUser))}
           className="flex items-center space-x-3.5 cursor-pointer"
         >
           <div className="relative w-11 h-11 rounded-xl bg-gradient-to-br from-blue-600 via-sky-500 to-indigo-700 flex items-center justify-center shadow-lg shadow-blue-500/30 overflow-hidden">
             <span className="font-black text-lg tracking-tighter text-white relative z-10">MIG</span>
           </div>
-          {currentUser ? (
+          {staffSession ? (
             <div>
               <div className="flex items-center space-x-2">
                 <span className="font-black text-lg tracking-tight bg-gradient-to-r from-slate-950 via-blue-700 to-indigo-700 bg-clip-text text-transparent">
@@ -95,8 +97,8 @@ export const Header: React.FC<HeaderProps> = ({
         {/* Navigation */}
         <div className="flex flex-wrap items-center gap-2.5">
           <div className="flex items-center bg-slate-100/90 p-1 rounded-xl border border-slate-200/80 overflow-x-auto max-w-full shadow-inner">
-            {/* Chỉ hiển thị nút Quản trị khi ĐÃ ĐĂNG NHẬP */}
-            {currentUser && (
+            {/* Nút Quản trị chỉ dành cho nhân sự đã đăng nhập */}
+            {staffSession && (
               <button
                 onClick={() => onViewChange('internal_admin')}
                 className={`flex items-center space-x-2 px-4 py-2 rounded-lg text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
@@ -109,7 +111,7 @@ export const Header: React.FC<HeaderProps> = ({
                 <span>Quản trị</span>
               </button>
             )}
-            {currentUser && onEntityChange && (
+            {staffSession && onEntityChange && (
               pinnedEntity ? (
                 <span
                   className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-white text-slate-700 border border-slate-200"
@@ -167,7 +169,7 @@ export const Header: React.FC<HeaderProps> = ({
           </button>
           )}
 
-          {currentUser && currentView === 'internal_admin' && <ChatLauncher />}
+          {staffSession && currentView === 'internal_admin' && <ChatLauncher />}
           {staffSession && (
             <button
               type="button"

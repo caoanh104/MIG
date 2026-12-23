@@ -15,6 +15,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { setSupportRouteContext } from './support/routeContext';
 import { CheckCircle2, AlertCircle, Info, X, LayoutGrid, ChevronDown, ChevronLeft } from 'lucide-react';
 import { pinnedOperatingEntity } from './utils/dutyRoles';
+import { allowedView, isStaffSession } from './utils/sessionView';
 
 // Tải theo nhu cầu: khách xem website công khai không phải tải mã của khu quản trị / cổng ký số
 const AdminDashboard = lazy(() =>
@@ -236,7 +237,8 @@ function AppContent() {
             setIsGoogleLoginOpen(true);
             return;
           }
-          setActiveView(view);
+          // Tài khoản khách hàng không có khu quản trị: đưa về cổng khách.
+          setActiveView(allowedView(currentUser, view));
           window.scrollTo({ top: 0, behavior: 'auto' });
         }}
         selectedEntity={selectedEntity}
@@ -287,7 +289,7 @@ function AppContent() {
         )}
 
         {/* 4. HỆ THỐNG QUẢN TRỊ PLATFORM BÊN TRONG (Chỉ hiển thị sau khi đã đăng nhập) */}
-        {activeView === 'internal_admin' && currentUser && (
+        {activeView === 'internal_admin' && isStaffSession(currentUser) && (
           <div className="max-w-[1720px] mx-auto flex flex-col md:flex-row relative">
             {/* Thanh Điều Khiển Phân Hệ Trên Điện Thoại (Nút sổ danh sách nằm bên phải để thao tác nhanh) */}
             <div className="md:hidden sticky top-[64px] z-30 bg-white/95 backdrop-blur-md border-b border-blue-200 px-3.5 py-2.5 shadow-sm flex items-center justify-between gap-2">

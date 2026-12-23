@@ -66,7 +66,9 @@ export const GoogleLoginModal: React.FC<GoogleLoginModalProps> = ({
     try {
       const acc = await loginWithCredentials(usernameOrEmail, password);
       onShowToast(
-        `Đăng nhập quản trị thành công: ${acc.fullName} (${acc.departmentName})`,
+        acc.accountKind === 'CUSTOMER'
+          ? `Đăng nhập cổng khách hàng thành công: ${acc.fullName}`
+          : `Đăng nhập quản trị thành công: ${acc.fullName} (${acc.departmentName})`,
         'success'
       );
       setUsernameOrEmail('');
@@ -90,7 +92,9 @@ export const GoogleLoginModal: React.FC<GoogleLoginModalProps> = ({
     try {
       const acc = await loginWithGoogle();
       onShowToast(
-        `Xác thực Google OAuth 2.0 thành công: ${acc.fullName} (${acc.departmentName})`,
+        acc.accountKind === 'CUSTOMER'
+          ? `Đăng nhập cổng khách hàng thành công: ${acc.fullName}`
+          : `Đăng nhập bằng Google thành công: ${acc.fullName} (${acc.departmentName})`,
         'success'
       );
       onLoginSuccess?.();
