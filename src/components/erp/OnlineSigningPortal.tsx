@@ -96,6 +96,8 @@ export const OnlineSigningPortal: React.FC<OnlineSigningPortalProps> = ({
   const [fetchedContract, setFetchedContract] = useState<ERPContract | null>(null);
   /** Hợp đồng đọc thẳng từ máy chủ khi nhân sự mở trang ký. */
   const [liveContract, setLiveContract] = useState<ERPContract | null>(null);
+  /** Báo giá thật khi nhân sự mở trang ký mà danh sách trong máy chưa có. */
+  const [liveQuote, setLiveQuote] = useState<ERPQuote | null>(null);
   const [tokenVerifiedFromFirestore, setTokenVerifiedFromFirestore] = useState(false);
   const [isLoadingDoc, setIsLoadingDoc] = useState(false);
 
@@ -120,6 +122,15 @@ export const OnlineSigningPortal: React.FC<OnlineSigningPortalProps> = ({
           const remote = await fetchErpDocumentById<ERPContract>('erp_contracts', localContract?.id || docId);
           if (remote) {
             if (!cancelled) setLiveContract(placeCustomerSignature({ ...remote, id: localContract?.id || docId }));
+            return;
+          }
+        }
+        // Bản trên liên kết không có phần nội bộ của báo giá: nhân sự luôn dùng báo giá thật.
+        if (isStaff && isQuoteDoc) {
+          if (localQuote) return;
+          const remote = await fetchErpDocumentById<ERPQuote>('erp_quotes', docId);
+          if (remote) {
+            if (!cancelled) setLiveQuote(remote);
             return;
           }
         }
@@ -162,7 +173,8 @@ export const OnlineSigningPortal: React.FC<OnlineSigningPortalProps> = ({
     };
   }, [isQuoteDoc, isStaff, docId, effectiveToken, currentUser, localQuote, localContract]);
 
-  const quote = fetchedQuote || localQuote || undefined;
+  const staffQuote = isStaff ? localQuote || liveQuote : null;
+  const quote = staffQuote || fetchedQuote || localQuote || undefined;
   const contract = (isStaff && liveContract) || fetchedContract || localContract || undefined;
   const rootDoc = isQuoteDoc ? quote : contract;
 
@@ -206,7 +218,7 @@ export const OnlineSigningPortal: React.FC<OnlineSigningPortalProps> = ({
   // External visitors are strictly locked to PARTY_A; PARTY_B requires authenticated internal user with canSignSeal
   const isInternalStaffUser = isStaff;
   const canSignAsPartyA = !isInternalStaffUser;
-  const canSignAsPartyB = Boolean(isInternalStaffUser && canSignSeal && (isQuoteDoc || liveContract));
+  const canSignAsPartyB = Boolean(isInternalStaffUser && canSignSeal && (isQuoteDoc ? staffQuote : liveContract));
 
   const [selectedParty, setSelectedParty] = useState<'PARTY_A' | 'PARTY_B'>('PARTY_A');
   const [signerName, setSignerName] = useState('');
@@ -629,6 +641,7 @@ export const OnlineSigningPortal: React.FC<OnlineSigningPortalProps> = ({
         } else {
           await upsertQuote(updatedQuote);
         }
+        if (liveQuote) setLiveQuote(updatedQuote);
         if (fetchedQuote) setFetchedQuote(updatedQuote);
       } else if (contract) {
         let updatedContract: ERPContract = { ...contract, updatedAt: nowIso };
