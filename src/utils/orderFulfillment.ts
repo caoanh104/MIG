@@ -507,6 +507,13 @@ export function initialLot(input: {
   };
 }
 
+/** Mã lô đã dùng trong đơn này chưa (không phân biệt hoa thường, bỏ khoảng trắng hai đầu). */
+export function lotCodeTaken(lots: ReadonlyArray<{ lotCode?: string }>, lotCode: string): boolean {
+  const wanted = lotCode.trim().toLowerCase();
+  if (!wanted) return false;
+  return lots.some((lot) => (lot.lotCode || '').trim().toLowerCase() === wanted);
+}
+
 export function releaseLotReservation(lot: OrderLot, uid: string, now?: string): Gate<OrderLot> {
   if (!lot.linkedShipmentId) return fail('Lô chưa gắn lô hàng.');
   if (!validId(uid)) return fail('Phiên đăng nhập không hợp lệ.');

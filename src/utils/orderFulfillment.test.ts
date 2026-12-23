@@ -17,6 +17,7 @@ import {
   confirmSampleCustomer,
   initialAcceptance,
   initialLot,
+  lotCodeTaken,
   initialPnl,
   initialShipment,
   lockOrderPnl,
@@ -444,5 +445,11 @@ assert.equal(canEditOrderPnl(accountant, 'MIG'), true);
 assert.equal(canLockOrderPnl(accountant, 'MIG'), false);
 assert.equal(canLockOrderPnl(chief, 'MIG'), true);
 assert.equal(canEditOrderPnl(accountant, 'MVN'), false);
+
+// Mã lô không trùng trong một đơn.
+assert.equal(lotCodeTaken([{ lotCode: 'LO-01' }, { lotCode: 'LO-02' }], ' lo-01 '), true);
+assert.equal(lotCodeTaken([{ lotCode: 'LO-01' }], 'LO-03'), false);
+assert.equal(lotCodeTaken([{ lotCode: 'LO-01' }, {}], ''), false, 'mã trống để initialLot báo thiếu mã');
+assert.equal(lotCodeTaken([], 'LO-01'), false);
 
 console.log('orderFulfillment.test.ts: passed');
