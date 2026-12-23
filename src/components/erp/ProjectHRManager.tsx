@@ -156,7 +156,7 @@ export const ProjectHRManager: React.FC<ProjectHRManagerProps> = ({
       setIsEmpModalOpen(false);
       setEFullName('');
       employeeDraft.clearSavedDraft();
-      onShowToast(`Đã lưu hồ sơ nhân sự ${newEmp.fullName} vào Firestore!`, 'success');
+      onShowToast(`Đã lưu hồ sơ nhân sự ${newEmp.fullName}!`, 'success');
     } catch (err) {
       onShowToast(err instanceof Error ? err.message : 'Không lưu được hồ sơ nhân sự.', 'error');
     } finally {

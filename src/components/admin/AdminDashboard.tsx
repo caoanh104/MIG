@@ -396,7 +396,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         >
           <div className="flex items-center justify-between gap-2 mb-2">
             <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider leading-tight">
-              Hồ Sơ Chờ Duyệt (Pending)
+              Hồ Sơ Chờ Duyệt
             </span>
             <div className="w-8 h-8 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
               <Clock className="w-4 h-4" />
@@ -438,7 +438,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         >
           <div className="flex items-center justify-between gap-2 mb-2">
             <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider leading-tight">
-              Dự Án & Hợp Đồng (Active)
+              Dự Án & Hợp Đồng
             </span>
             <div className="w-8 h-8 rounded-xl bg-blue-100 text-blue-700 flex items-center justify-center shrink-0">
               <FileText className="w-4 h-4" />
@@ -480,7 +480,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         >
           <div className="flex items-center justify-between gap-2 mb-2">
             <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider leading-tight">
-              Yêu Cầu CSKH / SLA (Tickets)
+              Yêu Cầu Chăm Sóc Khách Hàng
             </span>
             <div className="w-8 h-8 rounded-xl bg-purple-100 text-purple-700 flex items-center justify-center shrink-0">
               <Headphones className="w-4 h-4" />
@@ -616,8 +616,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             Tài khoản chưa được cấp hồ sơ trên hệ thống
           </div>
           <p className="text-red-800 leading-relaxed">
-            Email <strong>{currentUser?.email}</strong> đã đăng nhập Firebase nhưng chưa được Quản trị viên liên kết
-            hồ sơ nhân sự (erp_users). Dữ liệu nội bộ sẽ không tải được và số liệu đang hiển thị chỉ là dữ liệu mẫu.
+            Email <strong>{currentUser?.email}</strong> đã đăng nhập nhưng chưa được Quản trị viên liên kết
+            hồ sơ nhân sự. Dữ liệu nội bộ sẽ không tải được và số liệu đang hiển thị chỉ là dữ liệu mẫu.
             Vui lòng liên hệ Quản trị viên (Phân hệ 20) để được cấp quyền.
           </p>
         </div>
@@ -794,7 +794,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           <div className="pt-4 border-t border-slate-200 space-y-4 text-xs">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <h4 className="font-bold text-slate-900 text-sm">
-                Danh Sách Bài Viết & Thông Cáo Xuất Bản (Đồng bộ Firestore <code>erp_cms_posts</code>)
+                Danh Sách Bài Viết & Thông Cáo Xuất Bản
               </h4>
               {canCreateEdit && (
                 <form
@@ -811,7 +811,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         updatedAt: new Date().toISOString()
                       });
                       setNewCmsTitle('');
-                      handleToast('Đã tạo bài viết CMS mới trên Firestore!', 'success');
+                      handleToast('Đã tạo bài viết mới ở trạng thái nháp.', 'success');
                     } catch (error) {
                       handleToast(friendlyError(error, 'Không lưu được bài viết. Thử lại sau.'), 'error');
                     }
@@ -976,7 +976,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 dangerouslySetInnerHTML={{ __html: generateRedSealSvgString(legalProfile.id) }}
               />
               <div className="text-xs space-y-1">
-                <div className="font-bold text-red-700 uppercase">Mẫu Con Dấu Pháp Nhân SVG</div>
+                <div className="font-bold text-red-700 uppercase">Mẫu Con Dấu Pháp Nhân</div>
                 <p className="text-[11px] text-slate-500 max-w-[200px]">
                   Tự động nhúng vào Báo giá, Hợp đồng, Nghiệm thu, Đề nghị thanh toán và Thanh lý khi Đại diện Bên B ký số.
                 </p>
@@ -1026,7 +1026,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   </div>
 
                   <div className="pt-3 border-t border-slate-200/80 text-[11px] text-slate-500 flex justify-between items-center">
-                    <span>Dữ liệu: Cô lập theo Tenant</span>
+                    <span>Dữ liệu: Tách riêng theo pháp nhân</span>
                     <span className="text-emerald-600 font-semibold">Đã xác minh</span>
                   </div>
                 </div>
@@ -1905,7 +1905,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 Tờ trình nội bộ
               </h4>
               {erpApprovals.length === 0 && (
-                <p className="text-slate-500">Chưa có tờ trình nào trên Firestore. Tạo báo giá, biên bản nghiệm thu hoặc bài CMS sẽ sinh tờ trình tại đây.</p>
+                <p className="text-slate-500">Chưa có tờ trình nào. Tạo báo giá, biên bản nghiệm thu hoặc bài CMS sẽ sinh tờ trình tại đây.</p>
               )}
               {[
                 { key: 'primary', items: primaryApprovals },

@@ -176,7 +176,7 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
   const handleSaveUser = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!uEmail.trim() || !uUsername.trim() || !uFullName.trim()) {
-      onShowToast('Vui lòng nhập đầy đủ Email, Username và Họ tên!', 'error');
+      onShowToast('Vui lòng nhập đầy đủ email, tên đăng nhập và họ tên!', 'error');
       return;
     }
 
@@ -405,13 +405,13 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
           <div className="space-y-1">
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-500/20 border border-amber-400/40 text-amber-300 text-[11px] font-bold">
               <Crown className="w-3.5 h-3.5 text-amber-400" />
-              BAN TỔNG GIÁM ĐỐC ĐIỀU HÀNH & PHÂN QUYỀN RBAC ZERO-TRUST
+              BAN TỔNG GIÁM ĐỐC ĐIỀU HÀNH & PHÂN QUYỀN
             </div>
             <h3 className="text-lg sm:text-xl font-black tracking-tight text-white">
-              Hệ Thống Quản Trị Định Danh (Firebase Auth) & Ma Trận Phân Quyền Phòng Ban
+              Quản Trị Tài Khoản Đăng Nhập & Phân Quyền Phòng Ban
             </h3>
             <p className="text-xs text-slate-300 max-w-3xl">
-              Mọi nhân sự vào làm việc xác thực trực tiếp qua Firebase Authentication (Google OAuth 2.0 & Email). Tuyệt đối không lưu mật khẩu thô trên cơ sở dữ liệu.
+              Nhân sự đăng nhập bằng tài khoản Google hoặc email và mật khẩu. Hệ thống không lưu mật khẩu trong hồ sơ.
             </p>
           </div>
 
@@ -594,7 +594,7 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Tìm theo username, email công vụ, họ tên, phòng ban..."
+                  placeholder="Tìm theo tên đăng nhập, email, họ tên, phòng ban..."
                   className="w-full pl-9 pr-4 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-blue-500"
                 />
               </div>
@@ -664,12 +664,12 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
                               {user.email}
                             </span>
                           </div>
-                          <div className="text-[10px] text-slate-500 font-mono pl-5 mt-0.5" title="Đăng nhập qua Firebase Auth, không lưu mật khẩu thô">
-                            ID: <span className="font-bold text-slate-800">{displayUsername}</span>
+                          <div className="text-[10px] text-slate-500 font-mono pl-5 mt-0.5" title="Tên đăng nhập">
+                            Tên đăng nhập: <span className="font-bold text-slate-800">{displayUsername}</span>
                           </div>
                           {user.alternateEmails && user.alternateEmails.length > 0 && (
                             <div className="text-[10px] text-slate-400 font-mono pl-5 mt-0.5">
-                              Alias: {user.alternateEmails.join(', ')}
+                              Email phụ: {user.alternateEmails.join(', ')}
                             </div>
                           )}
                         </td>
@@ -748,7 +748,7 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
                         </td>
 
                         <td className="p-3 font-mono font-bold text-slate-700 whitespace-nowrap">
-                          {user.entity === 'ALL' ? 'Tất cả (ALL)' : user.entity}
+                          {user.entity === 'ALL' ? 'Tất cả' : user.entity}
                         </td>
 
                         <td className="p-3 text-slate-600 whitespace-nowrap">
@@ -918,9 +918,6 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
               <div className="lg:col-span-2 bg-slate-50 p-5 rounded-2xl border border-slate-200 space-y-5">
                 <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 pb-4">
                   <div>
-                    <span className="px-2.5 py-0.5 rounded bg-indigo-100 text-indigo-800 font-mono text-[10px] font-bold">
-                      MÃ PHÒNG BAN: {activeDeptPerm.deptCode}
-                    </span>
                     <h4 className="text-base font-black text-slate-900 mt-1">
                       {permissionGroupLabel(activeDeptPerm.deptCode)}
                     </h4>
@@ -1073,10 +1070,10 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
             <div className="flex items-center justify-between">
               <div>
                 <h4 className="text-sm font-bold text-slate-900">
-                  Nhật Ký Xác Thực Firebase Auth & Phiên Làm Việc Thực Tế
+                  Nhật Ký Đăng Nhập
                 </h4>
                 <p className="text-xs text-slate-500">
-                  Mọi lượt đăng nhập (bao gồm cả Quản trị viên tối cao) đều được ghi vết bất biến trên Firestore (<code>erp_login_logs</code>).
+                  Mọi lượt đăng nhập (bao gồm cả Quản trị viên tối cao) đều được ghi lại và không sửa được.
                 </p>
               </div>
             </div>
@@ -1189,7 +1186,7 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
                 </div>
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">
-                    Mã Định Danh (Username) *
+                    Tên đăng nhập *
                   </label>
                   <input
                     type="text"
@@ -1204,7 +1201,7 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
 
               <div>
                 <label className="block font-bold text-slate-700 mb-1">
-                  Email Phụ / Alias (Cách nhau bằng dấu phẩy nếu có)
+                  Email phụ (cách nhau bằng dấu phẩy nếu có)
                 </label>
                 <input
                   type="text"

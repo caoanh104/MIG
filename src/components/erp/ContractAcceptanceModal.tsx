@@ -389,7 +389,7 @@ export const ContractAcceptanceModal: React.FC<ContractAcceptanceModalProps> = (
                     className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-bold shadow-xs"
                   >
                     {saving
-                      ? 'Đang lưu Firestore...'
+                      ? 'Đang lưu...'
                       : canSignSeal && !company.representativeConfirmed
                       ? 'Lưu, chưa ký Bên B'
                       : canSignSeal

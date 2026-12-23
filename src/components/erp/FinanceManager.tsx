@@ -500,7 +500,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
               Phân Hệ 15: Tài Chính Quản Trị, Phiếu Thu - Phiếu Chi & Đối Soát Công Nợ Tự Động
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
-              Khi lập Phiếu thu (<code>erp_payments</code>), hệ thống tự động cộng dồn vào số tiền đã thu và giảm công nợ trên Hợp đồng kinh tế (<code>erp_contracts</code>).
+              Khi lập Phiếu thu, hệ thống tự động cộng dồn vào số tiền đã thu và giảm công nợ trên Hợp đồng kinh tế.
             </p>
           </div>
 
@@ -673,7 +673,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
             {/* Incoming Receipts */}
             <div className="space-y-3">
               <h4 className="text-xs font-bold uppercase text-emerald-800 tracking-wider">
-                Sổ Phiếu Thu Tiền Hợp Đồng (erp_payments)
+                Sổ Phiếu Thu Tiền Hợp Đồng
               </h4>
               <div className="overflow-x-auto border border-slate-200 rounded-xl">
                 <table className="w-full text-xs text-left">
@@ -739,7 +739,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
             {/* Outgoing Expenses */}
             <div className="space-y-3">
               <h4 className="text-xs font-bold uppercase text-red-800 tracking-wider">
-                Sổ Phiếu Chi Mua Hàng, R&D & Vận Hành (erp_expenses)
+                Sổ Phiếu Chi Mua Hàng, R&D & Vận Hành
               </h4>
               <div className="overflow-x-auto border border-slate-200 rounded-xl">
                 <table className="w-full text-xs text-left">
@@ -1039,7 +1039,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
         <Modal open onClose={() => setIsExpenseOpen(false)} className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-xl max-h-[92vh] overflow-y-auto">
             <div className="bg-slate-900 text-white px-5 py-3.5 flex items-center justify-between">
-              <h4 className="text-sm font-bold">Lập Phiếu Chi Ngân Sách (erp_finance_entries)</h4>
+              <h4 className="text-sm font-bold">Lập Phiếu Chi Ngân Sách</h4>
               <button onClick={() => setIsExpenseOpen(false)} className="text-slate-400 hover:text-white">
                 <X className="w-4 h-4" />
               </button>

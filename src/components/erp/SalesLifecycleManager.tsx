@@ -1476,7 +1476,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
     await upsertSurvey(newSrv);
     setSrvTitle('');
     setSrvSolution('');
-    onShowToast(`Đã lưu Hồ sơ khảo sát kỹ thuật ${newSrv.code} lên Firestore!`, 'success');
+    onShowToast(`Đã lưu Hồ sơ khảo sát kỹ thuật ${newSrv.code}!`, 'success');
   };
 
   const ROLE_TITLE_LABELS: Record<ERPProjectRoleTitle, string> = {
@@ -3673,7 +3673,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
                     {editingPolicyId ? 'CHẾ ĐỘ CHỈNH SỬA / BỔ SUNG TÍNH NĂNG & HỆ THỐNG' : 'KHỞI TẠO / BỔ SUNG SẢN PHẨM & CHÍNH SÁCH GIÁ'}
                   </span>
                   <span className="text-slate-600 font-medium">
-                    Đồng bộ thời gian thực lên Firestore (`erp_price_policies`) &amp; dùng chung cho Báo giá KD05 / Hợp đồng KD06
+                    Lưu ngay lên hệ thống &amp; dùng chung cho Báo giá KD05 / Hợp đồng KD06
                   </span>
                 </div>
                 <div className="flex items-center gap-2">
@@ -6265,7 +6265,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
                       </span>
                     )}
                     <span className="px-2 py-0.5 rounded bg-blue-100 text-blue-800 text-[10px] font-bold">
-                      {String(c.type || c.careType || '')}
+                      {viLabel(c.type || c.careType || '')}
                     </span>
                   </div>
                 </div>
@@ -6714,7 +6714,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
                 <div>
                   <h4 className="text-sm font-bold">Nhật Ký Kiểm Toán Nghiệp Vụ Kinh Doanh (Audit Trail)</h4>
                   <p className="text-[11px] text-slate-400">
-                    Lưu vết bất biến trên Firestore (<code>erp_audit_logs</code>) cho các thao tác duyệt giá, ký hợp đồng, xác nhận tiền về và chuyển giao khách hàng
+                    Lưu vết không sửa được cho các thao tác duyệt giá, ký hợp đồng, xác nhận tiền về và chuyển giao khách hàng
                   </p>
                 </div>
               </div>

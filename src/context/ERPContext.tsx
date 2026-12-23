@@ -1058,7 +1058,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (loginRateLimitRef.current.lockedUntil > now) {
       const waitSec = Math.ceil((loginRateLimitRef.current.lockedUntil - now) / 1000);
       throw new Error(
-        `Hệ thống tạm khóa đăng nhập trong ${waitSec} giây để chống dò mật khẩu (Brute-Force Protection). Vui lòng thử lại sau!`
+        `Hệ thống tạm khóa đăng nhập trong ${waitSec} giây để chống dò mật khẩu. Vui lòng thử lại sau!`
       );
     }
   };
@@ -1194,7 +1194,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (disabled) throw new Error(disabled);
     recordFailedLoginAttempt();
     throw new Error(
-      'Thông tin xác thực Firebase Auth (Email / Mật khẩu) không chính xác! Tài khoản chỉ do Quản trị viên cấp phát — vui lòng dùng chức năng Quên mật khẩu nếu cần đặt lại.'
+      'Email hoặc mật khẩu không đúng. Tài khoản do Quản trị viên cấp; nếu quên mật khẩu, bấm Quên mật khẩu để đặt lại.'
     );
   };
 
@@ -1209,7 +1209,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const nowStr = new Date().toLocaleString('vi-VN');
 
     if (!cleanInput || !pass) {
-      throw new Error('Vui lòng nhập đầy đủ Email/Username và Mật khẩu xác thực Firebase Auth!');
+      throw new Error('Vui lòng nhập đầy đủ email và mật khẩu.');
     }
 
     const existing = resolveAccountByIdentifier(cleanInput, userAccounts);
@@ -1304,7 +1304,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!email) {
       await signOutFirebase().catch(() => {});
       recordFailedLoginAttempt();
-      throw new Error('Không đọc được địa chỉ Email từ phiên xác thực Google OAuth!');
+      throw new Error('Không đọc được địa chỉ email từ tài khoản Google vừa chọn.');
     }
 
     const matched = resolveAccountByIdentifier(email, userAccounts);

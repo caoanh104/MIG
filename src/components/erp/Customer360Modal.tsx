@@ -482,7 +482,7 @@ export const Customer360Modal: React.FC<Customer360ModalProps> = ({
                 <div key={q.id} className="p-3.5 bg-slate-50 rounded-xl border border-slate-200 flex justify-between items-center gap-4">
                   <div>
                     <div className="font-bold text-slate-900">{q.code} — {q.subject}</div>
-                    <div className="text-slate-600 mt-0.5">Ngày lập: {q.date} • Hiệu lực: {q.validUntil} • Trạng thái: <strong>{q.status}</strong></div>
+                    <div className="text-slate-600 mt-0.5">Ngày lập: {q.date} • Hiệu lực: {q.validUntil} • Trạng thái: <strong>{viLabel(q.status)}</strong></div>
                   </div>
                   <div className="font-mono font-black text-blue-700 shrink-0">{q.totalAmount.toLocaleString('vi-VN')} đ</div>
                 </div>
@@ -684,7 +684,7 @@ export const Customer360Modal: React.FC<Customer360ModalProps> = ({
         <div className="bg-slate-50 px-6 py-3 border-t border-slate-200 flex items-center justify-between text-xs shrink-0">
           <span className="text-slate-500 flex items-center gap-1.5">
             <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-            Dữ liệu liên thông trực tiếp qua khóa <code>customerId = {customer.id}</code> trên Firestore
+            Dữ liệu các phân hệ gắn với cùng một hồ sơ khách hàng
           </span>
           <button
             onClick={onClose}
