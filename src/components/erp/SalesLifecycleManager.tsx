@@ -459,7 +459,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
   const [dupTaxCheck, setDupTaxCheck] = useState('');
   const [dupPhoneCheck, setDupPhoneCheck] = useState('');
   const [transferCustId, setTransferCustId] = useState('');
-  const [transferToAssignee, setTransferToAssignee] = useState('Lê Thị Mai Hương (Giám đốc KD Dự án)');
+  const [transferToAssignee, setTransferToAssignee] = useState('');
   const [transferReason, setTransferReason] = useState(`Phân bổ lại danh mục khách hàng chiến lược ${quarterLabel()}`);
 
   // --- KD02 State: New Sales Activity & Outcome Reporting ---
@@ -707,6 +707,10 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
       onShowToast(ACTIVITY_CUSTOMER_REQUIRED_TOAST, 'error');
       return;
     }
+    if (!transferToAssignee.trim()) {
+      onShowToast('Nhập tên người nhận bàn giao.', 'error');
+      return;
+    }
     const prevAssignee = (cust.assignedTo || '').trim();
     const updated: ERPCustomer = {
       ...cust,
@@ -904,7 +908,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
           customerId: act.customerId,
           customerName: act.customerName,
           contactPerson: act.contactPerson || cust?.representative || 'Ban Quản lý Dự án',
-          phone: cust?.phone || '0901234567',
+          phone: cust?.phone || '',
           productInterest: reportSurveyBom,
           estimatedValue: Number(reportEstimatedValue) || 350000000,
           stage: reportTargetLeadStage,
@@ -2096,9 +2100,9 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
       customerId: care.customerId,
       customerName: care.customerName,
       contactPerson: cust?.representative || 'Ban Giám đốc',
-      phone: cust?.phone || '0912.482.119',
+      phone: cust?.phone || '',
       productInterest: 'Gia hạn Thuê bao MIG Platform & Mở rộng thiết bị IoT Giai đoạn 2',
-      estimatedValue: 1250000000,
+      estimatedValue: 0,
       probability: 75,
       expectedCloseDate: care.renewalDate || endOfYear(),
       stage: 'QUOTING',
@@ -2531,6 +2535,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
                 </select>
                 <input
                   type="text"
+                  required
                   value={transferToAssignee}
                   onChange={(e) => setTransferToAssignee(e.target.value)}
                   placeholder="Người nhận bàn giao..."
