@@ -477,6 +477,9 @@ const OfficeAdminPanel: React.FC<Props> = ({ selectedEntity, onShowToast, onOpen
     // Người lập và chủ trì cùng ghi biên bản: ai mở trước mà lưu sau thì không được ghi đè bản mới hơn.
     const stored = docs.find((row) => row.id === draft.id && row.kind === 'MEETING');
     if (draftIsStale(draft, stored)) throw new Error(STALE_MEETING_MESSAGE);
+    // Đọc lại từ máy chủ ngay trước khi tạo việc: danh sách trên màn hình có thể chậm vài giây,
+    // và việc phát sinh được tạo trước khi lưu biên bản nên phải chắc bản đang mở còn mới.
+    if (stored && draftIsStale(draft, await readOfficeDoc(draft.id))) throw new Error(STALE_MEETING_MESSAGE);
     const stamp = new Date().toISOString();
     const conclusions = draft.conclusions.map((row, index) => (
       row.text.trim() ? { ...row, taskId: row.taskId || `tsk-oa-${draft.id}-${index + 1}` } : row
