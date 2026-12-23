@@ -10,7 +10,7 @@ import type { ContractAcceptance, ERPContract } from '../types/erp';
 import { publicPayload } from '../../functions/src/publicPayload';
 import { placeCustomerSignature } from '../utils/customerSignature';
 import { auth, db, firebaseApp, generateCryptoSignToken, saveErpDocument, saveSigningSecretOnly, sanitizeDocId } from './firebase';
-import { claimQuoteLink, quoteLinkTermsChanged, refreshQuoteLink } from './quoteSigningLink';
+import { claimQuoteLink, quoteLinkContentChanged, syncQuoteLinkAfterSave } from './quoteSigningLink';
 
 type Refresh = 'fresh' | 'untrusted' | 'unavailable';
 type Claim = { token: string; created: boolean } | 'locked' | 'dead' | 'failed';
@@ -165,18 +165,20 @@ export async function copyQuoteLink(quoteId: string, url: string): Promise<boole
 }
 
 export const QUOTE_LINK_STALE_NOTE =
-  'Đã lưu báo giá. Liên kết ký đã gửi khách do người khác lập nên chưa nhận được nội dung mới, khách có thể không mở được. ' +
-  'Nhờ người đã gửi liên kết hoặc trưởng phòng sao chép lại liên kết, hoặc sao chép liên kết mới để gửi khách.';
+  'Đã lưu báo giá. Nội dung khách xem đã đổi mà liên kết ký đã gửi (do người khác lập) không nhận được nội dung mới, ' +
+  'nên liên kết đó không dùng để ký nữa. Hãy sao chép liên kết mới để gửi khách.';
 
 /**
  * Sau khi lưu báo giá đã phát hành: chép nội dung mới vào liên kết đang có, không đổi mã liên kết.
- * Trả true khi liên kết đã gửi có thể không mở được nữa: người lưu không đọc được mã liên kết, mà nội dung khách xem
- * vừa đổi hoặc báo giá vừa phát hành lại (`wasPublished` = bản trước khi lưu đã ở trạng thái phát hành).
+ * Trả true khi phải gửi khách liên kết mới: người lưu không đọc được mã liên kết, mà nội dung khách xem vừa đổi
+ * hoặc báo giá vừa phát hành lại (`wasPublished` = bản trước khi lưu đã ở trạng thái phát hành).
  */
 export async function refreshQuoteLinkAfterSave(saved: { id: string }, before: object | undefined, wasPublished: boolean): Promise<boolean> {
-  if (!auth.currentUser) return false;
-  const result = await refreshQuoteLink(db, sanitizeDocId(saved.id));
-  return result === 'unknown' && Boolean(before) && (!wasPublished || quoteLinkTermsChanged(before, saved));
+  const uid = auth.currentUser?.uid;
+  if (!uid) return false;
+  const changed = Boolean(before) && (!wasPublished || quoteLinkContentChanged(before, saved));
+  const result = await syncQuoteLinkAfterSave(db, uid, sanitizeDocId(saved.id), generateCryptoSignToken, changed);
+  return result === 'replaced' || result === 'stale';
 }
 
 /** Biên bản nghiệm thu, bàn giao: khách ký trên erp_acceptances, cần mã ký riêng cùng liên kết. */

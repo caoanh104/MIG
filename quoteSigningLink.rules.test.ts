@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { initializeTestEnvironment } from '@firebase/rules-unit-testing';
 import { doc, getDoc, setDoc, updateDoc, type Firestore } from 'firebase/firestore';
-import { claimQuoteLink, quoteLinkTermsChanged, refreshQuoteLink } from './src/lib/quoteSigningLink';
+import { claimQuoteLink, quoteLinkContentChanged, refreshQuoteLink, syncQuoteLinkAfterSave } from './src/lib/quoteSigningLink';
 
 async function main() {
   const env = await initializeTestEnvironment({
@@ -100,20 +100,42 @@ async function main() {
     assert.equal(await secretOf('ql-nhap'), undefined);
     assert.equal(await claimQuoteLink(author, 'ql-lap', 'ql-khong-co', newToken), 'failed');
 
-    // Đồng ý lập liên kết mới: mã đổi, liên kết cũ không ký được nữa.
-    const replaced = await claimQuoteLink(colleague, 'ql-dong-nghiep', 'ql-1', newToken, true);
-    assert.ok(typeof replaced !== 'string' && replaced.created && replaced.token !== token, JSON.stringify(replaced));
-    assert.equal((await secretOf('ql-1'))?.token, typeof replaced === 'string' ? '' : replaced.token);
-    await assert.rejects(proof(token), 'liên kết cũ không ký được sau khi lập mới');
-    await proof(typeof replaced === 'string' ? '' : replaced.token);
+    // Đồng nghiệp lưu báo giá mà nội dung khách xem không đổi (ví dụ chỉ đổi trạng thái): liên kết đã gửi còn nguyên.
+    assert.equal(await syncQuoteLinkAfterSave(colleague, 'ql-dong-nghiep', 'ql-1', newToken, false), 'kept');
+    assert.equal((await secretOf('ql-1'))?.token, token);
+    // Người đọc được mã thì luôn chép nội dung mới vào liên kết đang có, không lập mới.
+    assert.equal(await syncQuoteLinkAfterSave(head, 'ql-truong-phong', 'ql-1', newToken, true), 'fresh');
+    assert.equal((await secretOf('ql-1'))?.token, token);
+    assert.equal(await syncQuoteLinkAfterSave(author, 'ql-lap', 'ql-nhap', newToken, true), 'none');
 
-    // Chỉ báo người lưu khi nội dung khách xem thật sự đổi.
+    // Đồng nghiệp sửa điều khoản bảo hành (rules không so trường này nên liên kết cũ vẫn mở được với nội dung cũ):
+    // không cập nhật được liên kết của người khác thì thay liên kết, khách không ký được trên nội dung cũ.
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await updateDoc(doc(ctx.firestore(), 'erp_quotes', 'ql-1'), { warrantyTerms: 'Bảo hành 12 tháng' });
+    });
+    assert.ok((await getDoc(doc(guest, 'erp_signing_tokens', token))).exists(), 'rules vẫn cho khách mở bản cũ');
+    assert.equal(await syncQuoteLinkAfterSave(colleague, 'ql-dong-nghiep', 'ql-1', newToken, true), 'replaced');
+    const current = String((await secretOf('ql-1'))?.token || '');
+    assert.notEqual(current, token);
+    assert.equal((await linkOf(current))?.payload.warrantyTerms, 'Bảo hành 12 tháng');
+    await assert.rejects(proof(token), 'liên kết cũ không ký được sau khi bị thay');
+    await proof(current);
+
+    // Sao chép mà đồng ý lập liên kết mới: mã đổi.
+    const replaced = await claimQuoteLink(author, 'ql-lap', 'ql-1', newToken, true);
+    assert.ok(typeof replaced !== 'string' && replaced.created && replaced.token !== current, JSON.stringify(replaced));
+    assert.equal((await secretOf('ql-1'))?.token, typeof replaced === 'string' ? '' : replaced.token);
+
+    // Nội dung khách xem có đổi hay không: trạng thái, chữ ký, phần nội bộ (giá vốn) không tính.
     const base = quote('ql-1', 'SENT');
-    assert.equal(quoteLinkTermsChanged(base, { ...base, status: 'ACCEPTED', updatedAt: 'x' }), false);
-    assert.equal(quoteLinkTermsChanged(base, { ...base, totalAmount: 1200 }), true);
-    assert.equal(quoteLinkTermsChanged(base, { ...base, items: [{ ...base.items[0], quantity: 2 }] }), true);
-    assert.equal(quoteLinkTermsChanged(base, { ...base, paymentTerms: 'Trả sau' }), true);
-    assert.equal(quoteLinkTermsChanged(undefined, base), false);
+    assert.equal(quoteLinkContentChanged(base, { ...base, status: 'ACCEPTED', updatedAt: 'x', partyBSignature: { signed: true } }), false);
+    assert.equal(quoteLinkContentChanged(base, { ...base, costTotal: 1, marginPercent: 2 }), false);
+    assert.equal(quoteLinkContentChanged(base, { ...base, totalAmount: 1200 }), true);
+    assert.equal(quoteLinkContentChanged(base, { ...base, items: [{ ...base.items[0], quantity: 2 }] }), true);
+    assert.equal(quoteLinkContentChanged(base, { ...base, paymentTerms: 'Trả sau' }), true);
+    assert.equal(quoteLinkContentChanged(base, { ...base, warrantyTerms: 'Bảo hành 12 tháng' }), true);
+    assert.equal(quoteLinkContentChanged(base, { ...base, customerAddress: 'Địa chỉ mới' }), true);
+    assert.equal(quoteLinkContentChanged(undefined, base), false);
 
     console.log('quoteSigningLink.rules.test.ts: passed');
   } finally {

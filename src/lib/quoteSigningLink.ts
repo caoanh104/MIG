@@ -9,7 +9,7 @@
  * Tệp này chỉ có phần đọc ghi Firestore, nhận sẵn `db` để thử được trên emulator.
  */
 import { doc, runTransaction, type Firestore } from 'firebase/firestore';
-import { publicPayload } from '../../functions/src/publicPayload';
+import { publicPayload, QUOTE_PUBLIC_KEYS } from '../../functions/src/publicPayload';
 
 /** 'locked': đã có liên kết nhưng người này không được xem mã (rules). 'dead': đã có nhưng không còn dùng được. */
 export type QuoteLink = { token: string; created: boolean } | 'locked' | 'dead' | 'failed';
@@ -18,14 +18,18 @@ export type QuoteLinkRefresh = 'fresh' | 'none' | 'unknown';
 
 const isDenied = (error: unknown) => (error as { code?: string } | null)?.code === 'permission-denied';
 
-/** Các trường rules so giữa bản khách xem và báo giá. Lệch một trường là khách không mở được liên kết. */
-const LINK_TERMS = ['totalAmount', 'items', 'customerName', 'code', 'subtotal', 'paymentTerms'] as const;
+/** Kết quả đồng bộ liên kết sau khi lưu: 'kept' = không cập nhật được nhưng nội dung khách xem không đổi; 'replaced' / 'stale' = phải gửi liên kết mới. */
+export type QuoteLinkSync = 'fresh' | 'none' | 'kept' | 'replaced' | 'stale';
 
-export function quoteLinkTermsChanged(before: object | null | undefined, after: object): boolean {
+/** Trường không phải nội dung khách đọc để quyết định ký: đổi các trường này không cần gửi lại liên kết. */
+const NOT_CONTENT = new Set(['status', 'version', 'partyASignature', 'partyBSignature', 'updatedAt']);
+
+/** Nội dung khách xem trên liên kết (functions/src/publicPayload.ts) có đổi giữa hai bản báo giá hay không. */
+export function quoteLinkContentChanged(before: object | null | undefined, after: object): boolean {
   if (!before) return false;
   const a = before as Record<string, unknown>;
   const b = after as Record<string, unknown>;
-  return LINK_TERMS.some((key) => JSON.stringify(a[key] ?? null) !== JSON.stringify(b[key] ?? null));
+  return QUOTE_PUBLIC_KEYS.some((key) => !NOT_CONTENT.has(key) && JSON.stringify(a[key] ?? null) !== JSON.stringify(b[key] ?? null));
 }
 
 /** Bản khách xem: chỉ các trường được gửi khách (functions/src/publicPayload.ts). */
@@ -104,4 +108,23 @@ export async function refreshQuoteLink(db: Firestore, quoteId: string): Promise<
     console.warn('Could not refresh quote signing link:', error);
     return 'unknown';
   }
+}
+
+/**
+ * Sau khi lưu báo giá đã phát hành. Người lưu đọc được mã liên kết thì chép nội dung mới vào liên kết đang có.
+ * Không đọc được (liên kết do người khác lập) mà nội dung khách xem đã đổi thì lập liên kết mới thay liên kết cũ:
+ * khách không ký được trên bản nội dung cũ nữa, và người lưu được báo để gửi liên kết mới.
+ */
+export async function syncQuoteLinkAfterSave(
+  db: Firestore,
+  uid: string,
+  quoteId: string,
+  newToken: () => string,
+  contentChanged: boolean
+): Promise<QuoteLinkSync> {
+  const refreshed = await refreshQuoteLink(db, quoteId);
+  if (refreshed !== 'unknown') return refreshed;
+  if (!contentChanged) return 'kept';
+  const replaced = await claimQuoteLink(db, uid, quoteId, newToken, true);
+  return typeof replaced === 'string' ? 'stale' : 'replaced';
 }
