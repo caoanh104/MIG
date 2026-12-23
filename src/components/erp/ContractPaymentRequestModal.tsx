@@ -444,7 +444,7 @@ export const ContractPaymentRequestModal: React.FC<ContractPaymentRequestModalPr
                     disabled={saving}
                     className="px-5 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-lg font-bold shadow-xs"
                   >
-                    {saving ? 'Đang lưu Firestore...' : 'Phát Hành Giấy Đề Nghị Thanh Toán'}
+                    {saving ? 'Đang lưu...' : 'Phát Hành Giấy Đề Nghị Thanh Toán'}
                   </button>
                 </div>
                 </fieldset>

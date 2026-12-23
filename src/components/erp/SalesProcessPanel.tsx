@@ -1,10 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { auth, commitErpWrites } from '../../lib/firebase';
+import { auth, commitErpWrites, fetchErpDocumentById } from '../../lib/firebase';
 import { useERP } from '../../context/ERPContext';
 import { Modal } from '../common/Modal';
 import type { ERPApprovalRequest, ERPContract, ERPLead, OrderType, PlanMilestone, PriceCostLine } from '../../types/erp';
 import type { LegalEntityId } from '../../types/mig';
 import { vietnamDate, vietnamYear } from '../../utils/vietnamYear';
+import { nextSeriesCode } from '../../utils/seriesCode';
 import { canDecideSalesProcess, canEditSalesThreshold } from '../../utils/dutyRoles';
 import { shouldAdvanceLeadStage } from '../../utils/pipeline';
 import {
@@ -37,6 +38,7 @@ import { productionCostFor, productionCostGate } from '../../utils/productionCos
 import { rdContractModelIssue } from '../../utils/rdOrder';
 import { buildPriceConfirm, buildPriceRejection, canConfirmPrice, canRejectPrice, priceConfirmIssue, priceRejectIssue } from '../../utils/priceConfirm';
 import { applyPriceRevision, priceRevisionMessage, quoteIssueLabel, quoteIssueStep, sellingTotals } from '../../utils/quoteIssue';
+import { leadQuoteBlock, leadQuoteId } from '../../utils/leadQuoteGuard';
 import { headReviewBlocksApproval, headReviewReturned, isRdOrderType, rdTechGateIssue } from '../../utils/rdHeadReview';
 import { HeadReviewBlock } from './HeadReviewBlock';
 import { PhaseTag, PlanLoadPreview, ProductionMilestoneFields, RdTemplateButton } from './ProductionPlanFields';
@@ -914,7 +916,18 @@ export function OpportunityQuoteButton({
   const settings = resolveSalesSettings(salesSettings, lead.entity);
   const costGate = productionCostGate(lead, useProductionCosts(currentUser));
 
+  /** Báo giá đã lập từ nút này cho cơ hội: xem danh sách đang mở, chưa thấy thì hỏi máy chủ. */
+  const storedQuote = async () =>
+    quotes.find((item) => item.id === leadQuoteId(lead.id)) ??
+    (await fetchErpDocumentById<{ code?: string }>('erp_quotes', leadQuoteId(lead.id)));
+
   const start = async () => {
+    const taken = leadQuoteBlock(lead, await storedQuote());
+    if (taken) {
+      onToast(taken, 'info');
+      onDone();
+      return;
+    }
     // Lưu đồ bước III: chỉ lập báo giá trên cơ hội Ban TGĐ đã duyệt nhận làm đơn (rules kiểm lại khi tạo).
     const listed = approvals.find((item) => item.id === feasibilityIdForQuote(lead));
     const resolved: { status?: string } | null | undefined =
@@ -961,10 +974,17 @@ export function OpportunityQuoteButton({
                 const entity = legalEntityOf(lead.entity);
                 const totals = sellingTotals(lines, 10);
                 const cust = customers.find((item) => item.id === lead.customerId);
-                const quoteId = `qt-from-${lead.id}`;
+                // Người khác (hoặc thẻ khác) vừa lập trong lúc form đang mở: không ghi đè.
+                const taken = leadQuoteBlock(lead, await storedQuote());
+                if (taken) {
+                  setOpen(false);
+                  onToast(taken, 'info');
+                  return;
+                }
+                const quoteId = leadQuoteId(lead.id);
                 const quote = {
                   id: quoteId,
-                  code: `BG-${vietnamYear()}-${quotes.length + 101}/${entity}`,
+                  code: nextSeriesCode(quotes.map((item) => item.code), `BG-${vietnamYear()}-`, { suffix: `/${entity}`, floor: 101 }),
                   date: vietnamDate(),
                   validUntil: vietnamDate(30),
                   customerId: lead.customerId,
