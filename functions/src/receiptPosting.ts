@@ -95,7 +95,7 @@ function requestOf(contract: Doc | null, requestId: string): Doc | null {
 function invoiceTarget(payment: Doc, contract: Doc | null, mark: Doc | null): string {
   if (!contract) return '';
   if (mark) return str(mark.contractId) === str(contract.id) ? str(mark.paymentRequestId) : '';
-  const own = str(payment.contractId) || str(contract.code) === str(payment.contractCode);
+  const own = str(payment.contractId) || contractCodeKey(contract.code) === contractCodeKey(payment.contractCode);
   return own ? str(payment.paymentRequestId) : '';
 }
 
@@ -125,14 +125,27 @@ export function receiptView(doc: Doc | null, patch: Doc | null, kind: 'payment' 
   return Object.fromEntries((kind === 'payment' ? PAYMENT_VIEW : CONTRACT_VIEW).filter((key) => now[key] !== undefined).map((key) => [key, now[key]]));
 }
 
+/** Số hợp đồng để so: bỏ khoảng trắng đầu cuối, gộp khoảng trắng liền nhau. Số cũ gõ thừa dấu cách vẫn là cùng một số. */
+export function contractCodeKey(code: unknown): string {
+  return str(code).replace(/\s+/g, ' ');
+}
+
 /** Hợp đồng cùng số, cùng pháp nhân với phiếu: bỏ khoảng trắng thừa, thiếu pháp nhân là MIG. Giao diện dùng chung hàm này. */
 export function sameCodeContracts<T extends { code?: unknown; entity?: unknown }>(
   contracts: readonly T[],
   payment: { contractCode?: unknown; entity?: unknown }
 ): T[] {
-  const code = str(payment.contractCode);
+  const code = contractCodeKey(payment.contractCode);
   const entity = str(payment.entity) || 'MIG';
-  return code ? contracts.filter((item) => str(item.code) === code && (str(item.entity) || 'MIG') === entity) : [];
+  return code ? contracts.filter((item) => contractCodeKey(item.code) === code && (str(item.entity) || 'MIG') === entity) : [];
+}
+
+/**
+ * Các cách viết của số hợp đồng để tra bằng truy vấn khớp chính xác. Hợp đồng lưu số theo cách viết khác
+ * (thừa dấu cách ở chỗ khác) thì truy vấn không thấy; khi đó máy chủ đọc thêm hợp đồng người xác nhận đang xem.
+ */
+export function contractCodeVariants(code: string): string[] {
+  return [...new Set([code, code.trim(), contractCodeKey(code)])].filter(Boolean);
 }
 
 /**
@@ -247,7 +260,7 @@ export function planReceipt(
   const refund = payment.paymentType === 'REFUND';
   // Rules không khóa số hợp đồng, loại phiếu, đợt thanh toán trên phiếu chờ: tất cả phải đúng của hợp đồng sẽ được cộng tiền.
   // Phiếu cũ không có contractId thì hợp đồng do người xác nhận chỉ ra, nên số hợp đồng bắt buộc phải khớp.
-  const codeMatches = str(contract?.code) === str(payment.contractCode);
+  const codeMatches = contractCodeKey(contract?.code) === contractCodeKey(payment.contractCode);
   if (contract && !codeMatches && (!str(payment.contractId) || (str(contract.code) && str(payment.contractCode)))) {
     return fail('failed-precondition', `Phiếu ghi hợp đồng ${str(payment.contractCode)} nhưng đang gắn với hợp đồng ${str(contract.code)}. Kiểm tra lại phiếu thu.`);
   }
