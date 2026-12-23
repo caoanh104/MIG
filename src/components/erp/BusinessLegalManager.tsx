@@ -204,7 +204,7 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
         );
       } else {
         onShowToast(
-          `Chuyển đổi 1 chạm thành công! Đã khởi tạo Hợp đồng kinh tế số ${contract.code} trên Firestore.`,
+          `Chuyển đổi 1 chạm thành công! Đã khởi tạo Hợp đồng kinh tế số ${contract.code}.`,
           'success'
         );
       }
@@ -662,7 +662,7 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
               {totalCollected.toLocaleString('vi-VN')} đ
             </div>
             <span className="text-[11px] text-emerald-600">
-              Tự động đồng bộ từ Phiếu thu Firestore
+              Tự động cập nhật từ phiếu thu
             </span>
           </div>
           <div className="p-4 bg-amber-50/70 rounded-xl border border-amber-200">
@@ -1009,7 +1009,7 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
                   Cổng Phê Duyệt & Ký Số Trực Tuyến 2 Bên (6 Loại Văn Bản Pháp Lý)
                 </div>
                 <p className="text-slate-600">
-                  Hỗ trợ Đại diện Bên A (Khách hàng) và Đại diện Bên B (pháp nhân ký hợp đồng) ký số trực tuyến, tự động đóng dấu đỏ pháp nhân SVG và đồng bộ thời gian thực lên Firestore.
+                  Hỗ trợ Đại diện Bên A (Khách hàng) và Đại diện Bên B (pháp nhân ký hợp đồng) ký số trực tuyến, tự động đóng dấu đỏ pháp nhân và cập nhật ngay cho các bên.
                 </p>
               </div>
               {filteredContracts[0] && (

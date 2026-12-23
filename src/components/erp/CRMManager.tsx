@@ -671,12 +671,12 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
       setUploadedFileName('');
       setActiveTab('customers');
       onShowToast(
-        `Đã nhập hàng loạt thành công ${validRows.length} khách hàng B2B lên hệ thống Firestore!`,
+        `Đã nhập hàng loạt thành công ${validRows.length} khách hàng B2B!`,
         'success'
       );
     } catch (error) {
       console.error('Bulk import error:', error);
-      onShowToast('Có lỗi xảy ra khi lưu danh sách khách hàng lên Firestore.', 'error');
+      onShowToast('Chưa lưu xong danh sách khách hàng. Kiểm tra mạng và quyền của tài khoản rồi thử lại.', 'error');
     } finally {
       setIsImporting(false);
     }
@@ -731,7 +731,7 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
     setLeadStage('NEW');
     setLeadAssignee(currentUser?.fullName || '');
     leadDraft.clearSavedDraft();
-    onShowToast(`Đã thêm cơ hội bán hàng ${newLead.code} vào Firestore!`, 'success');
+    onShowToast(`Đã thêm cơ hội bán hàng ${newLead.code}!`, 'success');
   };
 
   const handleCreateCustomer = async (e: React.FormEvent) => {
@@ -765,7 +765,7 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
     setCustName('');
     setCustTaxId('');
     customerDraft.clearSavedDraft();
-    onShowToast(`Đã lưu hồ sơ khách hàng ${newCustomer.name} lên Firestore!`, 'success');
+    onShowToast(`Đã lưu hồ sơ khách hàng ${newCustomer.name}!`, 'success');
   };
 
   const editingCustomer =
@@ -1122,7 +1122,7 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
                     Nhập Hàng Loạt Danh Sách Khách Hàng Doanh Nghiệp (B2B) Từ Excel
                   </h4>
                   <p className="text-[11px] text-slate-400">
-                    Hỗ trợ định dạng <code>.xlsx</code>, <code>.csv</code> • Kiểm tra dữ liệu trực tiếp & đồng bộ toàn bộ lên Firestore trong 1 lần
+                    Hỗ trợ định dạng <code>.xlsx</code>, <code>.csv</code> • Kiểm tra dữ liệu trực tiếp & lưu toàn bộ trong 1 lần
                   </p>
                 </div>
               </div>
@@ -1427,7 +1427,7 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
                 {isImporting ? (
                   <span className="inline-flex items-center gap-2 font-bold text-emerald-700">
                     <RefreshCw className="w-4 h-4 animate-spin" />
-                    Đang đồng bộ lên Firestore ({importProgress.current}/{importProgress.total} khách hàng)...
+                    Đang lưu ({importProgress.current}/{importProgress.total} khách hàng)...
                   </span>
                 ) : (
                   <span>

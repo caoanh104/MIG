@@ -1481,7 +1481,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
     await upsertSurvey(newSrv);
     setSrvTitle('');
     setSrvSolution('');
-    onShowToast(`Đã lưu Hồ sơ khảo sát kỹ thuật ${newSrv.code} lên Firestore!`, 'success');
+    onShowToast(`Đã lưu Hồ sơ khảo sát kỹ thuật ${newSrv.code}!`, 'success');
   };
 
   const ROLE_TITLE_LABELS: Record<ERPProjectRoleTitle, string> = {
@@ -6720,7 +6720,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
                 <div>
                   <h4 className="text-sm font-bold">Nhật Ký Kiểm Toán Nghiệp Vụ Kinh Doanh (Audit Trail)</h4>
                   <p className="text-[11px] text-slate-400">
-                    Lưu vết bất biến trên Firestore (<code>erp_audit_logs</code>) cho các thao tác duyệt giá, ký hợp đồng, xác nhận tiền về và chuyển giao khách hàng
+                    Lưu vết không sửa, không xóa được cho các thao tác duyệt giá, ký hợp đồng, xác nhận tiền về và chuyển giao khách hàng
                   </p>
                 </div>
               </div>

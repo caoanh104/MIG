@@ -269,7 +269,7 @@ export const ContractAnnexModal: React.FC<ContractAnnexModalProps> = ({
                     disabled={saving}
                     className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-bold shadow-xs"
                   >
-                    {saving ? 'Đang lưu Firestore...' : 'Lưu & Phát Hành Phụ Lục'}
+                    {saving ? 'Đang lưu...' : 'Lưu & Phát Hành Phụ Lục'}
                   </button>
                 </div>
               </form>
