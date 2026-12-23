@@ -10,6 +10,7 @@ import { CONTRACT_COLLECTION, type Doc } from './orderFlow';
 import { whoFor } from './orderFlowWrite';
 import { persistedWho } from './receiptPosting';
 import { DATABASE_ID, idOk, liveCaller } from './receiptPostingCallables';
+import { refreshCurrentLink } from './signingSnapshotCallables';
 
 export const decideContractPaper = onCall({ region: 'asia-southeast1', serviceAccount: CHAT_SERVICE_ACCOUNT }, async (request) => {
   const caller = await liveCaller(request);
@@ -40,5 +41,9 @@ export const decideContractPaper = onCall({ region: 'asia-southeast1', serviceAc
     };
   });
   if (!result.ok) throw new HttpsError(result.code, result.message);
+  // Khách thấy trạng thái mới trên liên kết đã gửi. Quyết định đã lưu xong nên lỗi ở đây không làm hỏng việc duyệt.
+  if ('contractId' in result) {
+    await refreshCurrentLink(store, result.contractId).catch((error) => console.warn('Chưa làm mới được liên kết ký:', error));
+  }
   return result;
 });

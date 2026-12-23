@@ -8,6 +8,7 @@ import {
 import { vietnamDate, vietnamYear } from '../../utils/vietnamYear';
 import { hasWrongRepresentative, representativeSignature } from '../../utils/companyRepresentative';
 import { RepresentativeNotice } from './RepresentativeNotice';
+import { copyContractLink } from '../../lib/signingSnapshotApi';
 import {
   printLiquidationA4,
   exportLiquidationToWord,
@@ -116,9 +117,8 @@ export const ContractLiquidationModal: React.FC<ContractLiquidationModalProps> =
     }
   };
 
-  const handleCopySigningLink = () => {
-    const url = getPublicSigningUrl('liquidation', contract.id, currentLiquidation.id);
-    navigator.clipboard.writeText(url);
+  const handleCopySigningLink = async () => {
+    if (!(await copyContractLink(contract, getPublicSigningUrl('liquidation', contract.id, currentLiquidation.id)))) return;
     setCopiedLink(true);
     setTimeout(() => setCopiedLink(false), 3000);
   };

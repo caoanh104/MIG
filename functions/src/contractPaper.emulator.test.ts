@@ -85,6 +85,15 @@ async function main() {
   await slip('cp-hd', 'erp_contracts', 'cp-mvn');
   await slip('cp-minh', 'payment_request', 'cp-mvn/r1', { requesterUid: 'cp-ktt' });
 
+  // Liên kết ký đã gửi khách: của người đúng pháp nhân lập (cp-mvn), và của người không có quyền với hợp đồng (cp-cu)
+  await person('cpl-kd', { departmentCode: 'PHONG_KINH_DOANH', entity: 'MVN' });
+  const link = (id: string) => db.collection('erp_signing_tokens').doc(`st_0123456789_${id}`);
+  for (const id of ['cp-mvn', 'cp-cu']) {
+    await link(id).set({ docId: id, docType: 'contract', status: 'ACTIVE', payload: { id, paymentRequests: [] } });
+    await db.collection('erp_signing_secrets').doc(id).set({ docId: id, docType: 'contract', status: 'ACTIVE', token: link(id).id, createdByUid: 'cpl-kd' });
+  }
+  const onLink = async (id: string) => (await link(id).get()).get('payload').paymentRequests.map((r: { status: string }) => r.status).join();
+
   const ktt = await person('cp-ktt', { departmentCode: KT, role: 'DEPT_HEAD', financeDuty: 'KE_TOAN_TRUONG' });
   const ktt2 = await person('cp-ktt2', { departmentCode: KT, role: 'DEPT_HEAD', financeDuty: 'KE_TOAN_TRUONG' });
   const denied: Array<[string, string | null]> = [
@@ -112,6 +121,7 @@ async function main() {
   const saved = (await contractDoc('cp-mvn').get()).data()!;
   assert.deepEqual(saved.paymentRequests, [{ id: 'r1', status: 'APPROVED', requestedAmount: 100 }, { id: 'r2', status: 'REJECTED' }]);
   assert.deepEqual(saved.acceptances, [{ id: 'a1', status: 'PENDING', approvalStatus: 'APPROVED' }]);
+  assert.equal(await onLink('cp-mvn'), 'APPROVED,REJECTED', 'liên kết đã gửi khách theo kịp');
   const { paymentRequests: _p, acceptances: _a, updatedAt: _u, ...rest } = saved;
   const { paymentRequests: _p0, acceptances: _a0, ...rest0 } = before;
   assert.deepEqual(rest, rest0, 'các trường khác giữ nguyên');
@@ -129,6 +139,7 @@ async function main() {
   // Hợp đồng cũ thiếu pháp nhân, trạng thái
   assert.equal((await decide(ktt, 'cp-4')).result?.ok, true);
   assert.equal((await contractDoc('cp-cu').get()).get('paymentRequests')[0].status, 'APPROVED');
+  assert.equal(await onLink('cp-cu'), '', 'duyệt vẫn xong, liên kết không rõ nguồn không nhận dữ liệu');
 
   console.log('contractPaper.emulator.test.ts: passed');
 }

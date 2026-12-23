@@ -10,6 +10,8 @@ import { doc, getDoc, setDoc, updateDoc, writeBatch } from 'firebase/firestore';
 import { postContractReceipt, type ReceiptPostingInput } from '../lib/receiptPostingApi';
 import { decideContractPaper } from '../lib/contractPaperApi';
 import { confirmReceiptDirect, saveInstallmentInvoice } from '../lib/installmentStore';
+import { CONTRACT_LINK_STALE_NOTE, refreshContractLink } from '../lib/signingSnapshotApi';
+import { placeCustomerSignature, withoutKeptSignatures } from '../utils/customerSignature';
 import { contractOfReceipt, decidesPaperOnServer, postsReceiptOnServer, seenReceipt } from '../utils/receiptPosting';
 import { canConfirmCash, canDecideApprovalItem, canEditSalesThreshold, canReadAllCommissions, canReadPayroll, listEntityScope, approvalListEquals, auditLogListEquals, loginLogListEquals } from '../utils/dutyRoles';
 import { headReviewBlocksApproval } from '../utils/rdHeadReview';
@@ -120,7 +122,6 @@ import {
   sanitizeDocId,
   generateCryptoSignToken,
   saveSigningCapabilityToken,
-  saveSigningSecretOnly,
   fetchErpDocumentById,
   SigningSecretRecord,
   signInWithGooglePopup,
@@ -319,6 +320,13 @@ function normalizeCollectionItemInMemory<T>(colName: string, item: T): T {
     }
     if (!copy.fullName && typeof copy.name === 'string') {
       copy.fullName = copy.name;
+    }
+  }
+  if (colName === 'erp_contracts') {
+    const placed = placeCustomerSignature(copy as Partial<ERPContract>);
+    if (placed !== copy) {
+      delete copy.partyASignature;
+      Object.assign(copy, placed);
     }
   }
   if (colName === 'erp_quotes' || colName === 'erp_contracts') {
@@ -1510,23 +1518,19 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (prepared.signedChanges.length > 0) throw new Error(CONTRACT_TERMS_SIGNED_NOTE);
     if (prepared.reapproval) withToken.approvalStatus = 'PENDING';
     const firestoreDoc: Record<string, unknown> & { id: string } = {
-      ...prepared.payload,
+      ...withoutKeptSignatures(prepared.payload),
       id: withToken.id
     };
     delete firestoreDoc.signToken;
 
     await saveErpDocument('erp_contracts', firestoreDoc);
-    await saveSigningCapabilityToken({
-      token,
-      docId: withToken.id,
-      docType: 'contract',
-      payload: withToken
-    });
+    const linkFresh = await refreshContractLink(withToken.id);
 
     setContracts((prev) => {
       const exists = prev.some((c) => c.id === withToken.id);
       return exists ? prev.map((c) => (c.id === withToken.id ? withToken : c)) : [withToken, ...prev];
     });
+    if (!linkFresh) window.alert(CONTRACT_LINK_STALE_NOTE);
   };
 
   // Validate required fields & APPROVED status before converting Quote to Contract & never auto-sign Party B without authorization
@@ -1701,12 +1705,6 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       docId: updatedQuote.id,
       docType: 'quote',
       payload: { ...updatedQuote, signToken: quoteToken }
-    });
-    await saveSigningCapabilityToken({
-      token: contractToken,
-      docId: newContract.id,
-      docType: 'contract',
-      payload: { ...newContract, signToken: contractToken }
     });
 
     setQuotes((prev) => {
@@ -2760,18 +2758,8 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             payload: q
           });
         }
-      } else {
-        const c = contracts.find((x) => x.id === docId || x.code === docId);
-        resolvedToken = c?.signToken || (c ? getOrGenerateDocToken(c.id) : undefined);
-        if (c && resolvedToken) {
-          saveSigningCapabilityToken({
-            token: resolvedToken,
-            docId: c.id,
-            docType: 'contract',
-            payload: c
-          });
-        }
       }
+      // Hợp đồng: người trong công ty ký trên hợp đồng thật, không cần lập liên kết.
     }
     setActiveSigningTarget({ type, docId, subId, token: resolvedToken });
   };
@@ -2830,32 +2818,8 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     } else {
       const c = contracts.find((x) => x.id === docId || x.code === docId);
-      token = c?.signToken || (c ? getOrGenerateDocToken(c.id) : '');
-      if (c && token) {
-        saveSigningCapabilityToken({
-          token,
-          docId: c.id,
-          docType: 'contract',
-          payload: c
-        });
-      }
-    }
-
-    if (subId && (type === 'acceptance' || type === 'handover') && token) {
-      const contract = contracts.find((item) => item.id === docId || item.code === docId);
-      const acceptance = contract?.acceptances?.find((item) => item.id === subId);
-      if (contract && acceptance) {
-        void saveSigningSecretOnly(acceptance.id, type, token);
-        saveErpDocument('erp_acceptances', {
-          ...acceptance,
-          id: acceptance.id,
-          contractId: contract.id,
-          customerName: contract.partnerName,
-          customerEmail: contract.customerEmail || '',
-          viewerEmails: contract.viewerEmails || [],
-          updatedAt: new Date().toISOString()
-        }).catch(() => {});
-      }
+      // Chỉ dựng địa chỉ. Mã liên kết hiện hành do copyContractLink lấy lúc sao chép.
+      token = c ? getOrGenerateDocToken(c.id) : '';
     }
 
     const params = new URLSearchParams();

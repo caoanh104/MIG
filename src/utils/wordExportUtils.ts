@@ -5,6 +5,7 @@
  * Tất cả các trường dữ liệu người dùng đều được escape qua escapeHtmlStrict chống XSS.
  */
 
+import { placeCustomerSignature } from './customerSignature';
 import {
   ERPQuote,
   ERPContract,
@@ -370,7 +371,7 @@ export function buildContractHtml(contract: ERPContract): string {
     ${renderTwoPartySignaturesHtml(
       contract.partnerPosition,
       contract.partnerRep,
-      contract.partyASignature,
+      placeCustomerSignature(contract).partyASignature,
       rep.rawTitle,
       rep.rawName,
       partyB,
