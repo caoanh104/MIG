@@ -198,7 +198,8 @@ export function planReceipt(
       payment: null,
       contract: paymentRequests ? { paymentRequests, updatedAt: now } : null,
       posting: null,
-      ...(requestId && !paymentRequests
+      // Phiếu đã cộng tiền thì xét theo đợt ghi trong dấu; dấu không có đợt nào thì không có gì để chép.
+      ...((mark ? str(mark.paymentRequestId) : requestId) && !paymentRequests
         ? { warning: `Số hóa đơn đã lưu trên phiếu nhưng chưa chép sang đợt thanh toán của hợp đồng. ${input.contractIssue || 'Không thấy đợt thanh toán này trên hợp đồng.'}` }
         : {})
     };

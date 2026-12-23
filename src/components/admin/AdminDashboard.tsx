@@ -2015,7 +2015,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                   await decideApproval(ap.id, 'Đã phê duyệt');
                                   handleToast(`Đã phê duyệt: ${ap.title || 'tờ trình'}.`, 'success');
                                 } catch (err) {
-                                  handleToast(err instanceof Error ? err.message : 'Không phê duyệt được.', 'error');
+                                  handleToast(err instanceof Error && !err.message.startsWith('{') ? err.message : 'Không phê duyệt được: hệ thống chưa cho phép ghi. Thử lại hoặc báo quản trị.', 'error');
                                 }
                               }}
                               className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-bold"
@@ -2144,7 +2144,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             handleToast(`Đã phê duyệt: ${erpApprovals.find((a) => a.id === approveCommentId)?.title || 'tờ trình'}.`, 'success');
             setApproveCommentId(null);
           } catch (err) {
-            handleToast(err instanceof Error ? err.message : 'Không phê duyệt được.', 'error');
+            handleToast(err instanceof Error && !err.message.startsWith('{') ? err.message : 'Không phê duyệt được: hệ thống chưa cho phép ghi. Thử lại hoặc báo quản trị.', 'error');
           }
         }}
       />

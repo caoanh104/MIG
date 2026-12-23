@@ -41,6 +41,7 @@ import {
   printContractA4,
   exportContractToWord
 } from '../../utils/wordExportUtils';
+import { contractPaperSaveError } from '../../utils/installmentWrite';
 import { ContractAnnexModal } from './ContractAnnexModal';
 import { ContractAcceptanceModal } from './ContractAcceptanceModal';
 import { ContractPaymentRequestModal } from './ContractPaymentRequestModal';
@@ -556,6 +557,16 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
   const currentLiquidationContract = liquidationContract
     ? contracts.find((c) => c.id === liquidationContract.id) || liquidationContract
     : null;
+
+  // Nghiệm thu, phụ lục, thanh lý: lưu không được thì phải báo, cửa sổ giữ nguyên nội dung đã nhập.
+  const saveContractPaper = async (contract: ERPContract) => {
+    try {
+      await upsertContract(contract);
+    } catch (error) {
+      onShowToast(contractPaperSaveError(error), 'error');
+      throw error;
+    }
+  };
 
   return (
     <div className="space-y-6">
@@ -1208,7 +1219,7 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
           isOpen={!!currentAnnexContract}
           onClose={() => setAnnexContract(null)}
           contract={currentAnnexContract}
-          onSaveContract={upsertContract}
+          onSaveContract={saveContractPaper}
         />
       )}
 
@@ -1217,7 +1228,7 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
           isOpen={!!currentAcceptanceContract}
           onClose={() => setAcceptanceContract(null)}
           contract={currentAcceptanceContract}
-          onSaveContract={upsertContract}
+          onSaveContract={saveContractPaper}
           onOpenOnlineSigning={(type, cId, sId) => {
             setAcceptanceContract(null);
             openOnlineSigning(type, cId, sId);
@@ -1244,7 +1255,7 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
           isOpen={!!currentLiquidationContract}
           onClose={() => setLiquidationContract(null)}
           contract={currentLiquidationContract}
-          onSaveContract={upsertContract}
+          onSaveContract={saveContractPaper}
           onOpenOnlineSigning={(type, cId, sId) => {
             setLiquidationContract(null);
             openOnlineSigning(type, cId, sId);

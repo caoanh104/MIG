@@ -8,7 +8,9 @@ import { isOperatingExpense } from '../accounting/posting';
 import { flushSync } from 'react-dom';
 import { doc, getDoc, setDoc, updateDoc, writeBatch } from 'firebase/firestore';
 import { postContractReceipt, type ReceiptPostingInput } from '../lib/receiptPostingApi';
-import { contractOfReceipt, postsReceiptOnServer, seenReceipt } from '../utils/receiptPosting';
+import { decideContractPaper } from '../lib/contractPaperApi';
+import { confirmReceiptDirect, saveInstallmentInvoice } from '../lib/installmentStore';
+import { contractOfReceipt, decidesPaperOnServer, postsReceiptOnServer, seenReceipt } from '../utils/receiptPosting';
 import { canConfirmCash, canDecideApprovalItem, canEditSalesThreshold, canReadAllCommissions, canReadPayroll, listEntityScope, approvalListEquals, auditLogListEquals, loginLogListEquals } from '../utils/dutyRoles';
 import { headReviewBlocksApproval } from '../utils/rdHeadReview';
 import { commitFromApproval } from '../lib/attendanceApi';
@@ -1927,73 +1929,19 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         updatedAt: new Date().toISOString()
       };
 
-      const batch = writeBatch(db);
-      const payDocId = sanitizeDocId(updatedPayment.id);
-      batch.set(
-        doc(db, 'erp_payments', payDocId),
-        sanitizeErpPayload({
-          ...updatedPayment,
-          id: payDocId,
-          receiptCode: updatedPayment.code,
-          invoiceNumber: resolvedInvoice.invoiceNumber,
-          invoiceDate: resolvedInvoice.invoiceDate
-        }),
-        { merge: true }
-      );
-
       const targetContract = postsReceiptOnServer(currentUser)
         ? contractOfReceipt(contracts, updatedPayment)
         : contracts.find((c) => c.id === updatedPayment.contractId || c.code === updatedPayment.contractCode);
       let updatedContract: ERPContract | null = null;
-      if (targetContract) {
-        const delta =
-          updatedPayment.paymentType === 'REFUND'
-            ? -Math.abs(updatedPayment.amount)
-            : updatedPayment.amount;
-        const newPaidAmount = Math.max(0, (targetContract.paidAmount || 0) + delta);
-        const nextContract: ERPContract = {
-          ...targetContract,
-          paidAmount: newPaidAmount,
-          status:
-            newPaidAmount >= targetContract.value && targetContract.value > 0
-              ? 'completed'
-              : targetContract.status,
-          paymentRequests: (targetContract.paymentRequests || []).map((pr) =>
-            updatedPayment.paymentRequestId && pr.id === updatedPayment.paymentRequestId
-              ? {
-                  ...pr,
-                  status: 'PAID' as const,
-                  invoiceNumber: resolvedInvoice.invoiceNumber || undefined
-                }
-              : pr
-          ),
-          updatedAt: new Date().toISOString()
-        };
-        updatedContract = nextContract;
-        const ctDocId = sanitizeDocId(nextContract.id);
-        const ctPayload = {
-          ...nextContract,
-          id: ctDocId,
-          customerName: nextContract.partnerName,
-          subtotal: nextContract.subtotalValue ?? nextContract.value,
-          totalValue: nextContract.value,
-          remainingAmount: Math.max(0, nextContract.value - newPaidAmount)
-        } as Record<string, unknown>;
-        delete ctPayload.signToken;
-
-        batch.set(doc(db, 'erp_contracts', ctDocId), sanitizeErpPayload(ctPayload), {
-          merge: true
-        });
-      }
-
       let commissionStored = false;
+      const commissionExists = async () =>
+        (await getDoc(doc(db, 'erp_commissions', sanitizeDocId(`com-auto-${updatedPayment.id}`)))).exists();
       if (postsReceiptOnServer(currentUser)) {
         // Đọc hoa hồng trước khi cộng tiền: đọc lỗi thì phiếu còn chờ và bấm lại được.
-        commissionStored = (await getDoc(doc(db, 'erp_commissions', sanitizeDocId(`com-auto-${updatedPayment.id}`)))).exists();
-        // Bỏ lô ghi ở trên: máy chủ tự đọc phiếu, hợp đồng và tự cộng.
+        commissionStored = await commissionExists();
         const posted = await postReceiptOnServer({
           action: 'CONFIRM',
-          paymentId: payDocId,
+          paymentId: sanitizeDocId(updatedPayment.id),
           seen: seenReceipt(targetPayment),
           contractId: targetContract?.id,
           invoiceNumber: resolvedInvoice.invoiceNumber,
@@ -2001,9 +1949,17 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         });
         alreadyPosted = posted.already;
         updatedPayment = { ...targetPayment, ...(posted.payment as Partial<ERPPayment>) };
-        updatedContract = null;
       } else {
-        await batch.commit();
+        // Đọc lại phiếu và hợp đồng trong giao dịch, chỉ đổi đúng đợt của phiếu (src/lib/installmentStore.ts).
+        const { accountingStatus, status, confirmedByAccountant, confirmedByAccounting, note, updatedAt } = updatedPayment;
+        const posted = await confirmReceiptDirect(targetPayment, targetContract?.id, (live) => ({
+          accountingStatus, status, confirmedByAccountant, confirmedByAccounting, confirmedAt, note, updatedAt,
+          ...resolveInvoiceWrite(invoice, live)
+        }));
+        alreadyPosted = posted.already;
+        if (alreadyPosted) commissionStored = await commissionExists();
+        updatedPayment = { ...targetPayment, ...posted.payment, id: targetPayment.id };
+        if (targetContract && posted.contract) updatedContract = { ...targetContract, ...posted.contract, id: targetContract.id };
       }
 
       setPayments((prev) => prev.map((p) => (p.id === paymentId ? updatedPayment : p)));
@@ -2138,27 +2094,8 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       (c) => c.id === updatedPayment.contractId || c.code === updatedPayment.contractCode
     );
     if (!targetContract) return;
-    const nextContract: ERPContract = {
-      ...targetContract,
-      paymentRequests: (targetContract.paymentRequests || []).map((pr) =>
-        pr.id === updatedPayment.paymentRequestId
-          ? { ...pr, invoiceNumber: resolvedInvoice.invoiceNumber || undefined }
-          : pr
-      ),
-      updatedAt
-    };
-    const ctDocId = sanitizeDocId(nextContract.id);
-    const ctPayload = {
-      ...nextContract,
-      id: ctDocId,
-      customerName: nextContract.partnerName,
-      subtotal: nextContract.subtotalValue ?? nextContract.value,
-      totalValue: nextContract.value,
-      remainingAmount: Math.max(0, nextContract.value - (nextContract.paidAmount || 0))
-    } as Record<string, unknown>;
-    delete ctPayload.signToken;
-    await setDoc(doc(db, 'erp_contracts', ctDocId), sanitizeErpPayload(ctPayload), { merge: true });
-    setContracts((prev) => prev.map((c) => (c.id === nextContract.id ? nextContract : c)));
+    const fields = await saveInstallmentInvoice(targetContract.id, updatedPayment.paymentRequestId, resolvedInvoice.invoiceNumber);
+    if (fields) setContracts((prev) => prev.map((c) => (c.id === targetContract.id ? { ...c, ...fields, id: c.id } : c)));
   };
 
   const rejectPaymentByAccounting = async (paymentOrId: string | ERPPayment, reason: string) => {
@@ -2342,6 +2279,13 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     // Đề nghị mua (08): tờ trình apr-stk- do máy chủ sở hữu, duyệt qua writeStock.
     if (target.sourceType === 'erp_stock') {
       await (await import('../lib/stockApi')).decideStockApproval(target, decision, reason);
+      return;
+    }
+    // Đề nghị thanh toán, nghiệm thu: hồ sơ "Mọi công ty" không ghi được hợp đồng, máy chủ chốt cả hai cùng lúc.
+    if (decidesPaperOnServer(currentUser, target)) {
+      const done = await decideContractPaper({ approvalId: sanitizeDocId(id), decision, reason: reason?.trim() || '' });
+      setApprovals((prev) => prev.map((a) => (a.id === id ? { ...a, status: decision, ...(done.approval as Partial<ERPApprovalRequest> | null) } : a)));
+      setContracts((prev) => prev.map((c) => (c.id === done.contractId ? { ...c, ...(done.contract as Partial<ERPContract>) } : c)));
       return;
     }
     if (isSalesProcessKind(target.kind) && !reason?.trim()) {
