@@ -85,9 +85,13 @@ export function cardTotals(rows: D[], allWarehouses: boolean): { inQty: number; 
 /** Người dùng giao diện → Who cho các hàm quyền dùng chung với máy chủ (chỉ để ẩn/hiện nút). */
 type UserLike = object | null | undefined;
 
-export function whoOf(user: UserLike): Who {
+/**
+ * `uid`: mã đăng nhập (Firebase Auth) của phiên. Máy chủ so mã này với người lập phiếu ("không tự duyệt đề nghị
+ * do mình lập"); mã hồ sơ nhân sự có thể khác mã đăng nhập nên không dùng thay được. Bỏ trống thì lấy mã hồ sơ.
+ */
+export function whoOf(user: UserLike, uid?: string | null): Who {
   const u = (user || null) as D | null;
-  return { uid: t(u?.id), admin: u?.role === 'SUPREME_ADMIN', actor: u };
+  return { uid: uid || t(u?.id), admin: u?.role === 'SUPREME_ADMIN', actor: u };
 }
 
 export function stockAbilities(user: UserLike, entity: string) {
@@ -99,6 +103,42 @@ export function stockAbilities(user: UserLike, entity: string) {
     close: canCloseStock(w, entity, now),
     reopen: canReopenStock(w, entity, now),
   };
+}
+
+export interface VoucherDraftLine {
+  itemCode: string;
+  qty: string;
+  unitCost: string;
+}
+
+/**
+ * Lỗi nhập trên form lập phiếu kho, xét trước khi gửi máy chủ ('' khi gửi được). Phiếu đã ghi không sửa được, nên:
+ * - Có từ hai kho trở lên thì phải chọn kho, không tự lấy kho đầu danh sách.
+ * - Ô số lượng / số đếm bỏ trống không được hiểu là 0: kiểm kê ghi 0 sẽ xóa hết tồn của vật tư đó.
+ */
+export function voucherDraftIssue(input: {
+  type: string;
+  warehouseCode: string;
+  activeWarehouseCodes: readonly string[];
+  lines: readonly VoucherDraftLine[];
+}): string {
+  if (!input.warehouseCode && input.activeWarehouseCodes.length !== 1) {
+    return input.activeWarehouseCodes.length ? 'Chọn kho.' : 'Chưa có kho đang dùng. Vào tab Danh mục để khai báo kho.';
+  }
+  const lines = input.lines.filter((l) => l.itemCode);
+  if (lines.length === 0) return 'Phiếu chưa có dòng vật tư nào.';
+  for (const l of lines) {
+    if (l.qty.trim() !== '') continue;
+    return input.type === 'KIEM_KE'
+      ? `Nhập số đếm thực tế của ${l.itemCode}. Đếm không còn thì ghi 0.`
+      : `Nhập số lượng của ${l.itemCode}.`;
+  }
+  return '';
+}
+
+/** Kho ghi phiếu: kho đã chọn, hoặc kho duy nhất đang dùng. */
+export function voucherWarehouse(picked: string, activeWarehouseCodes: readonly string[]): string {
+  return picked || (activeWarehouseCodes.length === 1 ? activeWarehouseCodes[0] : '');
 }
 
 /** Tháng hiện tại theo giờ Việt Nam, dạng yyyy-mm. */

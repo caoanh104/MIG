@@ -6,6 +6,7 @@ import React, { useMemo, useState } from 'react';
 import { ClipboardCheck, Download, PackageCheck, Plus, ShoppingCart } from 'lucide-react';
 import { useERP } from '../../../context/ERPContext';
 import { useStockDocs, writeStock } from '../../../lib/stockApi';
+import { auth } from '../../../lib/firebase';
 import { useSuppliers } from '../../../hooks/useSuppliers';
 import { listEntityScope } from '../../../utils/dutyRoles';
 import { downloadXlsx, xlsxFailureMessage } from '../../../utils/xlsxExport';
@@ -65,7 +66,7 @@ const PurchaseModule: React.FC<Props> = ({ onShowToast }) => {
   const scope = listEntityScope(currentUser);
   const [entityPick, setEntityPick] = useState<'MIG' | 'MVN' | 'MSG'>(scope || 'MIG');
   const entity = scope || entityPick;
-  const who = whoOf(currentUser);
+  const who = whoOf(currentUser, auth.currentUser?.uid);
   const now = Date.now();
   const may = { request: canRequestPurchase(who, entity, now), buy: canBuy(who, entity, now), receive: canKeepStock(who, entity, now) };
   const [busy, setBusy] = useState(false);

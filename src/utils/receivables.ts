@@ -754,6 +754,88 @@ export function agingXlsxRows(report: AgingReport): XlsxRow[] {
   return rows;
 }
 
+/** Hạn của một khoản trên lịch thu, bằng chữ. */
+export function agedItemDueText(item: Pick<AgedItem, 'dueDate' | 'daysPastDue'>): string {
+  if (!item.dueDate) return 'chưa ghi hạn';
+  if (item.daysPastDue > 0) return `quá hạn ${item.daysPastDue} ngày`;
+  if (item.daysPastDue === 0) return 'đến hạn hôm nay';
+  return `còn ${-item.daysPastDue} ngày`;
+}
+
+export interface OpenReceivableLine {
+  key: string;
+  contractCode: string;
+  label: string;
+  /** YYYY-MM-DD hoặc rỗng. */
+  dueDate: string;
+  amount: number;
+  remaining: number;
+  dueText: string;
+  overdue: boolean;
+  bucket: AgingBucket;
+}
+
+/**
+ * Từng khoản chưa thu của các hợp đồng: đề nghị thanh toán còn mở và phần chưa lập đề nghị.
+ * Cộng cột `remaining` ra đúng "Còn phải thu" của các hợp đồng đó.
+ */
+export function openReceivableLines(contracts: readonly ContractAging[]): OpenReceivableLine[] {
+  const lines: OpenReceivableLine[] = [];
+  for (const row of contracts) {
+    for (const item of row.items) {
+      lines.push({
+        key: `${row.contractId}:${item.id}`,
+        contractCode: row.contractCode,
+        label: item.label,
+        dueDate: item.dueDate,
+        amount: item.amount,
+        remaining: item.remaining,
+        dueText: agedItemDueText(item),
+        overdue: item.daysPastDue > 0,
+        bucket: item.bucket
+      });
+    }
+    if (row.unscheduled > 0) {
+      lines.push({
+        key: `${row.contractId}:chua-lap`,
+        contractCode: row.contractCode,
+        label: 'Chưa lập đề nghị thanh toán',
+        dueDate: '',
+        amount: row.unscheduled,
+        remaining: row.unscheduled,
+        dueText: 'chưa có hạn',
+        overdue: false,
+        bucket: 'CURRENT'
+      });
+    }
+  }
+  return lines;
+}
+
+/** Bảng chi tiết từng khoản chưa thu, đặt dưới bảng tuổi nợ trong file Excel. */
+export function agingDetailXlsxRows(report: AgingReport): XlsxRow[] {
+  const rows: XlsxRow[] = [
+    ['Chi tiết các khoản chưa thu'],
+    ['Khách hàng', 'Hợp đồng', 'Khoản phải thu', 'Hạn thanh toán', 'Số đề nghị', 'Còn phải thu', 'Tình trạng', 'Nhóm tuổi nợ']
+  ];
+  for (const row of report.contracts) {
+    for (const line of openReceivableLines([row])) {
+      rows.push([
+        row.customerName,
+        row.contractCode,
+        line.label,
+        line.dueDate ? isoToVi(line.dueDate) : '',
+        line.amount,
+        line.remaining,
+        line.dueText,
+        AGING_LABELS[line.bucket]
+      ]);
+    }
+  }
+  rows.push(['Tổng cộng', '', '', '', '', report.totals.outstanding, '', '']);
+  return rows;
+}
+
 // ---------------------------------------------------------------------------
 // Ghi nhận xác nhận đối chiếu (lưu trong erp_ecn, recordKind AR_RECONCILIATION — rules hiện có cho
 // nhân sự nội bộ cùng pháp nhân tạo/sửa bản nháp; không sửa firestore.rules).

@@ -13,6 +13,8 @@ import {
 } from './advances';
 import { bookedContractCosts } from './orderProfit';
 import { isOperatingExpense } from '../accounting/posting';
+import { annotateReceiptJournals } from '../accounting/bankLedger';
+import { buildGeneralLedger, computeBalances } from '../accounting/generalLedger';
 
 const today = '2026-12-17';
 const contract = { id: 'ct-1', code: 'HD-001', entity: 'MIG' };
@@ -212,5 +214,25 @@ assert.equal(buildSettlementEntries({ state: st, today, todayVi: '', approver: '
 
 // Từ chối
 assert.equal(advanceStates([{ ...request, status: 'Từ chối' }], [], today)[0].stage, 'TU_CHOI');
+
+// Sổ cái: phiếu thu hoàn ứng phải vào sổ, tạm ứng (141) về 0 khi đã quyết toán và thu lại tiền thừa.
+{
+  const voucherDate = (e: AdvanceEntry) => ({ ...e, date: '17/12/2026' });
+  const books = annotateReceiptJournals([paidOut, ...posted.value].map(voucherDate) as never[], []);
+  const ledger = buildGeneralLedger(books as never[], 'MIG');
+  const balances = computeBalances(ledger, { from: '2026-12-01', to: '2026-12-31' });
+  assert.equal(balances.leaves.get('141')?.closing, 0, 'TK 141 hết số dư sau khi hoàn ứng');
+  assert.equal(balances.leaves.get('1111')?.debit, 800_000, 'tiền hoàn ứng vào quỹ tiền mặt');
+  assert.equal(ledger.issues.some((i) => i.code === 'PENDING'), false, 'không còn chứng từ treo');
+
+  // Phiếu hoàn ứng chưa duyệt, bị từ chối hoặc thiếu trạng thái thì chưa vào sổ.
+  for (const status of ['PENDING', 'REJECTED', undefined]) {
+    const draft = annotateReceiptJournals([{ ...voucherDate(refund), status }] as never[], []);
+    assert.equal(buildGeneralLedger(draft as never[], 'MIG').lines.length, 0, `hoàn ứng ${status} chưa vào sổ`);
+  }
+  // Phiếu thu khác không mang mã phiếu thanh toán vẫn bị chặn như cũ.
+  const stray = annotateReceiptJournals([{ ...voucherDate(refund), id: 'exp-khac', kind: undefined }] as never[], []);
+  assert.equal(buildGeneralLedger(stray as never[], 'MIG').lines.length, 0);
+}
 
 console.log('advances tests passed');

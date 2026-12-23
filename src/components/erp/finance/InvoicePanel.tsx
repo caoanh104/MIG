@@ -36,6 +36,7 @@ import { journalPayload } from '../../../accounting/journalDocs';
 import { referencedIssueIds } from '../../../accounting/materialIssues';
 import type { StoredJournalDoc } from '../../../accounting/generalLedger';
 import type { CompanyEntity, PeriodMode } from '../../../accounting/types';
+import { saveErrorText } from '../../../utils/saveErrorText';
 
 interface InvoicePanelProps {
   entries: readonly StoredJournalDoc[];
@@ -93,7 +94,7 @@ export default function InvoicePanel({ entries, entity, todayIso, mayPrepare, ma
       await work();
       onShowToast(ok, 'success');
     } catch (error) {
-      onShowToast(error instanceof Error ? error.message : 'Không lưu được.', 'error');
+      onShowToast(saveErrorText(error, 'Không lưu được.'), 'error');
     } finally {
       setBusy(false);
     }
