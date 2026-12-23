@@ -56,6 +56,17 @@ def destination_service(trigger):
     return (dest.get('cloudRun') or {}).get('service', '') or (dest.get('cloudFunction') or '').split('/')[-1]
 
 
+def recent_status(service):
+    """Kết quả gọi 7 ngày gần đây, chỉ để tham khảo: không đọc được nhật ký thì vẫn kiểm quyền tiếp."""
+    try:
+        logs = read_json('gcloud', 'logging', 'read',
+                         f'resource.type="cloud_run_revision" AND resource.labels.service_name="{service}" AND httpRequest.requestMethod="POST"',
+                         '--project', PROJECT, '--freshness=7d', '--limit=400', '--format=json') or []
+    except CloudReadError:
+        return 'không đọc được nhật ký'
+    return dict(collections.Counter((e.get('httpRequest') or {}).get('status') for e in logs))
+
+
 def main():
     wanted = {name.lower(): name for name in declared_functions()}
     if not wanted:
@@ -78,10 +89,7 @@ def main():
             policy = read_json('gcloud', 'run', 'services', 'get-iam-policy', service, '--project', PROJECT, '--region', REGION, '--format=json') or {}
             invokers = [m for b in policy.get('bindings', []) if b.get('role') == 'roles/run.invoker' for m in b.get('members', [])]
             ok = bool(account) and f'serviceAccount:{account}' in invokers
-            logs = read_json('gcloud', 'logging', 'read',
-                             f'resource.type="cloud_run_revision" AND resource.labels.service_name="{service}" AND httpRequest.requestMethod="POST"',
-                             '--project', PROJECT, '--freshness=7d', '--limit=400', '--format=json') or []
-            status = dict(collections.Counter((e.get('httpRequest') or {}).get('status') for e in logs))
+            status = recent_status(service)
             print(('DUOC ' if ok else 'THIEU'), wanted[service], '| trigger gọi bằng:', account.split('@')[0] or '(không rõ)', '| kết quả 7 ngày:', status)
             if not ok:
                 missing += 1
