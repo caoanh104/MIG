@@ -61,6 +61,15 @@ export function traceSerialFor(serialOrRange: unknown): string {
   return text.split(/\s*(?:→|->|đến)\s*/i)[0].trim();
 }
 
+/**
+ * Giá trị của một hợp đồng trên cổng. Hợp đồng được lưu cả `value` và `totalValue`;
+ * hồ sơ cũ hoặc nhập từ nguồn khác có thể chỉ có `totalValue`.
+ */
+export function portalContractValueText(contract: { value?: unknown; totalValue?: unknown }): string {
+  const hasValue = contract.value !== null && contract.value !== undefined && contract.value !== '';
+  return contractValueText(hasValue ? contract.value : contract.totalValue);
+}
+
 export interface PortalDevice {
   key: string;
   serialNumber: string;

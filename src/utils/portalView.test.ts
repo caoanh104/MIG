@@ -3,6 +3,7 @@ import {
   contractStatusLabel,
   contractValueText,
   isUrgentPriority,
+  portalContractValueText,
   portalDevices,
   ticketPriorityLabel,
   ticketStatusLabel,
@@ -36,6 +37,11 @@ assert.equal(contractValueText(0), '0 VNĐ');
 assert.equal(contractValueText(undefined), 'Chưa ghi giá trị', 'hợp đồng cũ thiếu giá trị: không vỡ cổng, không hiện 0 VNĐ');
 assert.equal(contractValueText(null), 'Chưa ghi giá trị');
 assert.equal(contractValueText('abc'), 'Chưa ghi giá trị');
+// Hồ sơ cũ chỉ lưu totalValue: vẫn hiện đúng số đã ghi.
+assert.equal(portalContractValueText({ totalValue: 2500000 }), `${(2500000).toLocaleString('vi-VN')} VNĐ`);
+assert.equal(portalContractValueText({ value: 1000, totalValue: 2500000 }), `${(1000).toLocaleString('vi-VN')} VNĐ`);
+assert.equal(portalContractValueText({ value: 0, totalValue: 2500000 }), '0 VNĐ');
+assert.equal(portalContractValueText({}), 'Chưa ghi giá trị');
 
 // Hợp đồng cũ thiếu trường: không ném lỗi.
 assert.deepEqual(portalDevices([{ id: 'ct-0' }]), []);
