@@ -83,9 +83,10 @@ assert.equal(meetingStatusOnSave(''), 'SCHEDULED');
   assert.deepEqual(taskIdsToRead([meeting('x', { conclusions: [row('')] }), { kind: 'NOTICE', conclusions: [row('n1')] } as OfficeDoc, { kind: 'MEETING' } as OfficeDoc], null), []);
 
   // Danh sách: cuộc họp chưa đọc trạng thái việc thì không báo "0 việc đã xong".
-  assert.equal(followUpLabel(old.conclusions, {}, plain), '2 việc phát sinh');
-  assert.equal(followUpLabel(old.conclusions, { 't29-1': 'DONE', 't29-2': 'TODO' }, withOpen), '1/2 việc đã xong');
-  assert.equal(followUpLabel([], {}, plain), 'Chưa có việc phát sinh');
+  assert.equal(followUpLabel(old.conclusions, {}), '2 việc phát sinh');
+  assert.equal(followUpLabel(old.conclusions, { 't29-1': 'DONE' }), '2 việc phát sinh', 'một việc đọc lỗi: chưa đủ để đếm');
+  assert.equal(followUpLabel(old.conclusions, { 't29-1': 'DONE', 't29-2': 'TODO' }), '1/2 việc đã xong');
+  assert.equal(followUpLabel([], {}), 'Chưa có việc phát sinh');
 }
 
 // 6. Thông báo: chỉ đếm tin gửi tới mình, tin mình gửi để riêng.

@@ -19,17 +19,21 @@ export function olderStart<C>(firstPage: PageMark<C>, older: PageMark<C> | null)
 }
 
 /**
- * Hồ sơ bị đẩy khỏi trang đầu khi có hồ sơ mới hơn chen vào. Nếu đã tải trang cũ thì giữ lại các hồ sơ này,
+ * Hồ sơ bị đẩy khỏi trang đầu khi có hồ sơ mới hơn chen vào. Nếu đã bắt đầu tải trang cũ thì giữ lại các hồ sơ này,
  * vì chúng nằm giữa trang đầu mới và phần cũ đã tải, không lần tải nào lấy lại được.
+ * Chỉ giữ hồ sơ rời trang vì giới hạn số dòng: trang mới vẫn đầy và hồ sơ đó cũ hơn (hoặc bằng) dòng cuối trang mới.
+ * Hồ sơ rời trang vì không còn khớp truy vấn (vừa bị sửa, bị xóa, mình bị bỏ khỏi danh sách mời) thì không giữ.
  */
-export function droppedFromFirstPage<T extends { id: string }>(
+export function droppedFromFirstPage<T extends { id: string; updatedAt?: string }>(
   previous: readonly T[],
   next: readonly T[],
-  olderLoaded: boolean,
+  olderStarted: boolean,
+  pageSize: number,
 ): T[] {
-  if (!olderLoaded) return [];
+  if (!olderStarted || next.length < pageSize || !next.length) return [];
+  const tail = next[next.length - 1].updatedAt || '';
   const kept = new Set(next.map((row) => row.id));
-  return previous.filter((row) => !kept.has(row.id));
+  return previous.filter((row) => !kept.has(row.id) && (row.updatedAt || '') <= tail);
 }
 
 /**

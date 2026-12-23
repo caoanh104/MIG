@@ -294,18 +294,19 @@ const OfficeAdminPanel: React.FC<Props> = ({ selectedEntity, onShowToast, onOpen
     if (next.roomId && next.status !== 'CANCELLED' && clashes.length && !allowRoomOverlap) {
       throw new Error('Phòng đang trùng giờ. Xem danh sách bên dưới, hoặc bấm "Vẫn lưu dù trùng phòng".');
     }
-    // Chỗ giữ phòng của cuộc họp cũ có thể nằm ngoài trang đang tải: đọc thẳng, để giữ đúng ngày tạo (máy chủ so trường này).
-    const existingHold = docs.find((row) => row.id === `hold-${next.id}`) || (before ? await readOfficeDoc(`hold-${next.id}`) : null);
+    // Chỗ giữ phòng của cuộc họp đã lưu: đọc thẳng từ máy chủ (có thể nằm ngoài trang đang tải), để giữ đúng ngày tạo mà máy chủ so.
+    const existingHold = before ? await readOfficeDoc(`hold-${next.id}`) : null;
     const guard = ifMatchOf(draft, before);
+    const match = typeof guard === 'string' ? { [next.id]: guard } : {};
     if (next.roomId && next.status !== 'CANCELLED') {
       const hold = holdFrom(next, 'room', next.updatedAt);
       if (existingHold) hold.createdAt = existingHold.createdAt;
-      await saveOfficeBatch([next, hold], typeof guard === 'string' ? { [next.id]: guard } : {});
+      await saveOfficeBatch([next, hold], match);
+    } else if (existingHold && existingHold.status !== 'CANCELLED') {
+      // Bỏ phòng: trả chỗ giữ trong cùng một lần ghi với lịch họp, không để lịch đã đổi mà phòng còn bị giữ.
+      await saveOfficeBatch([next, { ...existingHold, status: 'CANCELLED', updatedAt: next.updatedAt }], match);
     } else {
       await saveOffice(next, guard);
-      if (existingHold && existingHold.status !== 'CANCELLED') {
-        await saveOffice({ ...existingHold, status: 'CANCELLED', updatedAt: next.updatedAt });
-      }
     }
     const notices = meetingSaveNotices(before, next, uid, roomName);
     const sent = await notifyMeeting(next, notices);
@@ -320,11 +321,12 @@ const OfficeAdminPanel: React.FC<Props> = ({ selectedEntity, onShowToast, onOpen
     if (!draft) return;
     const stored = docs.find((row) => row.id === draft.id && row.kind === 'MEETING');
     if (!stored) throw new Error('Không thấy cuộc họp để hủy.');
+    // Đọc chỗ giữ phòng trước rồi hủy cả hai trong một lần ghi: không còn cảnh họp đã hủy mà phòng vẫn bị giữ.
+    const hold = await readOfficeDoc(`hold-${stored.id}`);
     const stamp = new Date().toISOString();
     const next = { ...stored, status: 'CANCELLED', updatedAt: stamp };
-    await saveOffice(next);
-    const hold = docs.find((row) => row.id === `hold-${stored.id}`) || await readOfficeDoc(`hold-${stored.id}`);
-    if (hold && hold.status !== 'CANCELLED') await saveOffice({ ...hold, status: 'CANCELLED', updatedAt: stamp });
+    if (hold && hold.status !== 'CANCELLED') await saveOfficeBatch([next, { ...hold, status: 'CANCELLED', updatedAt: stamp }]);
+    else await saveOffice(next);
     const sent = stored.status === 'CANCELLED' ? true : await notifyMeeting(next, meetingCancelNotices(stored, uid, reason));
     await audit('LUU_LICH_HOP', next, `Hủy cuộc họp ${next.title}${reason.trim() ? `. Lý do: ${reason.trim().slice(0, 200)}` : ''}`);
     closeDraft();
@@ -423,7 +425,7 @@ const OfficeAdminPanel: React.FC<Props> = ({ selectedEntity, onShowToast, onOpen
     if (!trip || trip.status !== 'APPROVED') throw new Error('Chỉ quyết toán chuyến đã được duyệt.');
     if (trip.ownerUid !== uid && !trip.participantUids.includes(uid)) throw new Error('Chỉ người đi trong chuyến mới lập đề nghị.');
     const claimId = claimDocId(draft.tripId);
-    const prior = docs.find((row) => row.id === claimId);
+    const prior = docs.find((row) => row.id === claimId) || await readOfficeDoc(claimId);
     // Mỗi chuyến một đề nghị. Đề nghị đang chờ hoặc đã duyệt thì máy chủ không cho ghi đè.
     if (prior && prior.status !== 'DRAFT' && prior.status !== 'REJECTED') {
       throw new Error(`Chuyến này đã có đề nghị thanh toán (${statusLabel(prior.status)}). Mỗi chuyến chỉ lập một đề nghị.`);
@@ -699,7 +701,7 @@ const OfficeAdminPanel: React.FC<Props> = ({ selectedEntity, onShowToast, onOpen
               <li className="text-xs text-slate-500">Chưa có cuộc họp để ghi biên bản.</li>
             )}
             {docs.filter((doc) => doc.kind === 'MEETING' && (manager || doc.ownerUid === uid || doc.participantUids.includes(uid) || doc.chairUid === uid)).map((meeting) => {
-              const progressLabel = followUpLabel(meeting.conclusions, taskStatus, taskIds.split('|'));
+              const progressLabel = followUpLabel(meeting.conclusions, taskStatus);
               return (
                 <li key={meeting.id} className="rounded-xl border border-slate-200 p-3 text-xs">
                   <div className="flex flex-wrap items-center justify-between gap-2">

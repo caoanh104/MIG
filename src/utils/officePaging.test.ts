@@ -8,13 +8,20 @@ assert.deepEqual(olderStart({ cursor: 'd39', more: true }, { cursor: 'd80', more
 // Đã tải hết phần cũ: hết, dù trang đầu vẫn đầy.
 assert.equal(olderStart({ cursor: 'd39', more: true }, { cursor: 'd95', more: false }).more, false);
 
-// Hồ sơ mới chen vào trang đầu đẩy d40 ra ngoài. Đã tải trang cũ thì giữ d40, chưa tải thì thôi (lần Xem thêm sẽ lấy).
-const row = (id: string) => ({ id });
-const before = ['d1', 'd2', 'd40'].map(row);
-const after = ['new', 'd1', 'd2'].map(row);
-assert.deepEqual(droppedFromFirstPage(before, after, true), [row('d40')]);
-assert.deepEqual(droppedFromFirstPage(before, after, false), []);
-assert.deepEqual(droppedFromFirstPage(before, before, true), []);
+// Trang 3 dòng. Hồ sơ mới chen vào đẩy d3 ra ngoài: đã bắt đầu tải trang cũ thì giữ d3, chưa thì thôi (lần Xem thêm sẽ lấy).
+{
+  const row = (id: string, updatedAt: string) => ({ id, updatedAt });
+  const before = [row('d1', '2026-12-03'), row('d2', '2026-12-02'), row('d3', '2026-12-01')];
+  const pushed = [row('new', '2026-12-04'), row('d1', '2026-12-03'), row('d2', '2026-12-02')];
+  assert.deepEqual(droppedFromFirstPage(before, pushed, true, 3), [row('d3', '2026-12-01')]);
+  assert.deepEqual(droppedFromFirstPage(before, pushed, false, 3), []);
+  assert.deepEqual(droppedFromFirstPage(before, before, true, 3), []);
+  // d2 vừa bị sửa nên không còn khớp truy vấn (ví dụ mình bị bỏ khỏi danh sách mời): trang lấp bằng hồ sơ cũ hơn, không giữ d2.
+  const left = [row('d1', '2026-12-03'), row('d3', '2026-12-01'), row('d0', '2026-11-30')];
+  assert.deepEqual(droppedFromFirstPage(before, left, true, 3), []);
+  // Trang chưa đầy thì không có chuyện bị đẩy ra vì giới hạn.
+  assert.deepEqual(droppedFromFirstPage(before, [row('d1', '2026-12-03')], true, 3), []);
+}
 
 // Gộp trang: cuộc họp cũ (tải bằng Xem thêm) vừa được lưu biên bản thì hiện bản mới, không hiện lại bản cũ.
 {

@@ -65,6 +65,8 @@ export function subscribeOffice(
   const older = plans.map(() => [] as OfficeDoc[]);
   // Mốc của các trang cũ đã tải. Trang đầu cập nhật trực tiếp không được kéo mốc này về lại cuối trang đầu.
   const olderMarks = plans.map(() => null as PageMark<QueryDocumentSnapshot> | null);
+  // Đã bấm Xem thêm cho phần này (kể cả khi lần tải còn đang chạy): từ đó hồ sơ bị đẩy khỏi trang đầu phải được giữ lại.
+  const olderStarted = plans.map(() => false);
   // Trang đầu và trang cũ hơn hỏng riêng nhau: tải lại được phần nào thì chỉ xóa lỗi phần đó.
   const failed = plans.map(() => false);
   const olderFailed = plans.map(() => false);
@@ -95,7 +97,7 @@ export function subscribeOffice(
     { includeMetadataChanges: plans[index].key.startsWith('vehicles:') },
     (snap) => {
       const rows = snap.docs.map((row) => row.data() as OfficeDoc);
-      older[index] = older[index].concat(droppedFromFirstPage(pages[index], rows, olderMarks[index] !== null));
+      older[index] = older[index].concat(droppedFromFirstPage(pages[index], rows, olderStarted[index], PAGE));
       pages[index] = rows;
       cursors[index] = snap.docs[snap.docs.length - 1] ?? null;
       more[index] = snap.size === PAGE;
@@ -127,6 +129,7 @@ export function subscribeOffice(
       for (let i = 0; i < plans.length; i += 1) {
         const from = olderStart({ cursor: cursors[i], more: more[i] }, olderMarks[i]);
         if (!from.more || !from.cursor) continue;
+        olderStarted[i] = true;
         try {
           const snap = await getDocs(pageQuery(active[i], from.cursor));
           older[i] = older[i].concat(snap.docs.map((row) => row.data() as OfficeDoc));
@@ -159,14 +162,16 @@ export async function saveOfficeBatch(rows: readonly OfficeDoc[], ifMatch: Reado
 
 /**
  * Đọc thẳng một hồ sơ theo mã, cho hồ sơ không nằm trong trang đầu đang tải (ví dụ chỗ giữ phòng của cuộc họp cũ).
- * Không có hoặc không được đọc thì trả null.
+ * Không có thì trả null: rules từ chối đọc hồ sơ chưa tồn tại, nên lỗi thiếu quyền cũng là "không có".
+ * Lỗi khác (mất mạng) thì ném ra, để người gọi không hiểu nhầm là hồ sơ không tồn tại.
  */
 export async function readOfficeDoc(id: string): Promise<OfficeDoc | null> {
   try {
     const snap = await getDoc(doc(db, OFFICE_COLLECTION, id));
     return snap.exists() ? (snap.data() as OfficeDoc) : null;
-  } catch {
-    return null;
+  } catch (error) {
+    if (String((error as { code?: string })?.code || '').endsWith('permission-denied')) return null;
+    throw new Error('Chưa đọc được dữ liệu từ máy chủ. Kiểm tra mạng rồi thử lại.');
   }
 }
 

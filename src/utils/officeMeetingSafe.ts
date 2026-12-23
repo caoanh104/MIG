@@ -100,16 +100,12 @@ export function splitNotices<T extends NoticeLike>(docs: readonly T[], uid: stri
 }
 
 /**
- * Nhãn theo dõi việc của một cuộc họp trong danh sách. Cuộc họp có việc chưa được đọc trạng thái
- * (nằm ngoài phần đã tải) thì chỉ nêu số việc, không báo sai là "0 việc đã xong".
+ * Nhãn theo dõi việc của một cuộc họp trong danh sách. Cuộc họp có việc chưa đọc được trạng thái
+ * (nằm ngoài phần đã tải, hoặc đọc lỗi) thì chỉ nêu số việc, không báo sai là "0 việc đã xong".
  */
-export function followUpLabel(
-  conclusions: readonly Conclusion[],
-  statuses: Readonly<Record<string, string>>,
-  readIds: readonly string[],
-): string {
+export function followUpLabel(conclusions: readonly Conclusion[], statuses: Readonly<Record<string, string>>): string {
   const rows = (Array.isArray(conclusions) ? conclusions : []).filter((row) => row.text.trim());
-  const unread = rows.some((row) => row.taskId && !readIds.includes(row.taskId));
+  const unread = rows.some((row) => row.taskId && !statuses[row.taskId]);
   if (rows.length && unread) return `${rows.length} việc phát sinh`;
   return followUp(rows, Object.entries(statuses).map(([id, status]) => ({ id, status }))).label;
 }

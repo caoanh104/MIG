@@ -54,8 +54,11 @@ function useAutosave<T extends { id: string; updatedAt: string }>(remote: T | nu
   const version = useRef(0);
   const saved = useRef(0);
   const latestRemote = useRef<T | null>(remote);
+  // Bản mới nhất từ máy chủ theo từng tài liệu: lượt lưu của tuần cũ vẫn tìm đúng bản của tuần đó sau khi đã chuyển tuần.
+  const remoteById = useRef(new Map<string, T>());
   useEffect(() => {
     latestRemote.current = remote;
+    if (remote) remoteById.current.set(remote.id, remote);
     if (version.current === saved.current) setDraft(remote);
   }, [remote]);
   useEffect(() => {
@@ -65,11 +68,13 @@ function useAutosave<T extends { id: string; updatedAt: string }>(remote: T | nu
       setState('saving');
       try {
         // keep: mang theo phần chỉ người khác ghi được (nhận xét của quản lý) từ bản mới nhất trên máy chủ.
-        await save({ ...(keep ? keep(draft, latestRemote.current) : draft), updatedAt: new Date().toISOString() });
+        await save({ ...(keep ? keep(draft, remoteById.current.get(draft.id) ?? null) : draft), updatedAt: new Date().toISOString() });
         if (version.current === v) {
           saved.current = v;
           // Đã chuyển sang tuần khác trong lúc chờ lưu: lấy lại bản của tuần đang xem.
           if (latestRemote.current && latestRemote.current.id !== draft.id) setDraft(latestRemote.current);
+          // Cùng tài liệu: đưa phần người khác vừa ghi (nhận xét của quản lý) lên màn hình.
+          else if (keep) setDraft((d) => (d && d.id === draft.id ? keep(d, remoteById.current.get(d.id) ?? null) : d));
         }
         setState('saved');
       } catch {
