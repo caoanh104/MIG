@@ -23,4 +23,6 @@ assert.equal(contractOfReceipt(list, { contractCode: 'HD' })?.id, 'b', 'thiếu 
 assert.equal(contractOfReceipt(list, { contractCode: 'HD2', entity: 'MIG' }), undefined, 'trùng số thì không đoán');
 assert.equal(contractOfReceipt(list, { contractId: 'mat', contractCode: 'HD' }), undefined);
 assert.equal(contractOfReceipt([{ id: 'x', code: ' HD ', entity: ' ' }], { contractCode: 'HD ', entity: 'MIG' })?.id, 'x', 'khoảng trắng thừa, như máy chủ');
+assert.equal(contractOfReceipt([{ id: 'y', code: 'HD  01 /2026', entity: 'MVN' }], { contractCode: ' HD 01 /2026', entity: 'MVN' })?.id, 'y', 'thừa dấu cách ở giữa');
+assert.equal(contractOfReceipt([{ id: 'y', code: 'HD 01', entity: 'MVN' }], { contractCode: 'HD 011', entity: 'MVN' }), undefined);
 console.log('receiptPosting.test.ts (web) ok');

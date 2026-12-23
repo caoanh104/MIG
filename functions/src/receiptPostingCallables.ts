@@ -10,7 +10,9 @@ import { CHAT_SERVICE_ACCOUNT } from './chatFiles';
 import { CONTRACT_COLLECTION, type Doc } from './orderFlow';
 import type { Caller } from './attendanceWrite';
 import { whoFor } from './orderFlowWrite';
-import { legacyContract, PAYMENT_COLLECTION, persistedWho, planReceipt, receiptView, RECEIPT_POSTING_COLLECTION } from './receiptPosting';
+import {
+  contractCodeVariants, legacyContract, PAYMENT_COLLECTION, persistedWho, planReceipt, receiptView, RECEIPT_POSTING_COLLECTION
+} from './receiptPosting';
 
 export const DATABASE_ID = 'ai-studio-migenterprisepla-81a490a9-3dae-4246-986a-7e31b2ea7156';
 
@@ -61,8 +63,15 @@ export const postContractReceipt = onCall({ region: 'asia-southeast1', serviceAc
       const snap = await tx.get(store.collection(CONTRACT_COLLECTION).doc(linkedId));
       if (snap.exists) contract = { ...(snap.data() as Doc), id: snap.id };
     } else if (payment && !payment.contractId && typeof payment.contractCode === 'string' && payment.contractCode) {
-      const found = await tx.get(store.collection(CONTRACT_COLLECTION).where('code', 'in', [...new Set([payment.contractCode, payment.contractCode.trim()])]));
-      const legacy = legacyContract(payment, found.docs.map((d) => ({ ...(d.data() as Doc), id: d.id })), input.contractId);
+      const found = await tx.get(store.collection(CONTRACT_COLLECTION).where('code', 'in', contractCodeVariants(payment.contractCode)));
+      const sameCode = found.docs.map((d) => ({ ...(d.data() as Doc), id: d.id }));
+      // Hợp đồng cũ lưu số thừa dấu cách thì truy vấn trên không thấy: đọc thêm hợp đồng người xác nhận đang xem.
+      // legacyContract vẫn so số (đã bỏ dấu cách thừa) và pháp nhân, nên không gắn nhầm sang hợp đồng khác.
+      if (idOk(input.contractId) && !sameCode.some((item) => item.id === input.contractId)) {
+        const shown = await tx.get(store.collection(CONTRACT_COLLECTION).doc(input.contractId));
+        if (shown.exists) sameCode.push({ ...(shown.data() as Doc), id: shown.id });
+      }
+      const legacy = legacyContract(payment, sameCode, input.contractId);
       contract = legacy.contract;
       contractIssue = legacy.issue;
     }
