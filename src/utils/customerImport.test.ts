@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { importedContactFields, mergeImportedCustomer } from './customerImport';
+import { importedContactFields, keepWhenBlank, mergeImportedCustomer } from './customerImport';
 import { viewerEmailsForCustomer } from './portalAccess';
 
 const stored = {
@@ -48,6 +48,13 @@ assert.equal(merged.assignedTo, 'Nguyễn An');
 assert.deepEqual(viewerEmailsForCustomer(merged), ['ketoan@saoviet.vn', 'binh@saoviet.vn']);
 // Cách cũ: ghi riêng dòng Excel thì quyền xem cổng chỉ còn email trên dòng (ở đây là trống).
 assert.deepEqual(viewerEmailsForCustomer({ email: '', contacts: undefined }), []);
+
+// Ô nhóm khách hàng, pháp nhân để trống: khách đã có giữ nguyên, không bị xếp lại về nhóm mặc định hay pháp nhân đang xem.
+assert.equal(keepWhenBlank('', 'Cơ quan Nhà nước / An ninh', () => 'Doanh nghiệp B2B Nội địa'), 'Cơ quan Nhà nước / An ninh');
+assert.equal(keepWhenBlank('  ', 'MVN', () => 'MIG'), 'MVN');
+assert.equal(keepWhenBlank('fdi', 'Cơ quan Nhà nước / An ninh', () => 'Đối tác Quốc tế (FDI / Xuất khẩu)'), 'Đối tác Quốc tế (FDI / Xuất khẩu)');
+assert.equal(keepWhenBlank('', undefined, () => 'Doanh nghiệp B2B Nội địa'), 'Doanh nghiệp B2B Nội địa', 'khách mới');
+assert.equal(keepWhenBlank('', '', () => 'MIG'), 'MIG', 'hồ sơ cũ thiếu trường');
 
 // Khách mới không có hồ sơ cũ.
 assert.deepEqual(mergeImportedCustomer(undefined, { id: 'cust-2', name: 'Mới' }), { id: 'cust-2', name: 'Mới' });

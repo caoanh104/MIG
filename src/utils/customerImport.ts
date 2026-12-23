@@ -32,6 +32,11 @@ export function importedContactFields(
   };
 }
 
+/** Ô nhóm khách hàng, pháp nhân để trống: khách đã có giữ giá trị đang lưu, khách mới lấy giá trị mặc định. */
+export function keepWhenBlank<T>(raw: Text, stored: T | null | undefined, fallback: () => T): T {
+  return !clean(raw) && stored !== undefined && stored !== null && (stored as unknown) !== '' ? stored : fallback();
+}
+
 /** Hồ sơ ghi lên máy chủ: phần có trong Excel đè lên, phần còn lại của hồ sơ đang có giữ nguyên. */
 export function mergeImportedCustomer<T extends { id: string }, E extends { id: string }>(existing: E | undefined, imported: T): E & T {
   return { ...(existing || ({} as E)), ...imported };

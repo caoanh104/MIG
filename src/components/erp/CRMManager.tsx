@@ -15,7 +15,7 @@ import { FeasibilityActions, OpportunityQuoteButton, OrderTypeSelect, SalesThres
 import { ProjectDossierButton } from './ProjectProfilePanel';
 import { orderTypeLabel, orderTypesForEntity } from '../../utils/salesProcess';
 import { recordEntityFor } from '../../utils/dutyRoles';
-import { importedContactFields, mergeImportedCustomer } from '../../utils/customerImport';
+import { importedContactFields, keepWhenBlank, mergeImportedCustomer } from '../../utils/customerImport';
 import {
   OTHER_LEAD_CUSTOMER_ID,
   customersForLeadSelect,
@@ -460,18 +460,22 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
         const bankAccount = getField(['ngân hàng', 'tài khoản', 'bank', 'stk']);
         const rawEntity = getField(['pháp nhân phụ trách', 'entity', 'chi nhánh']);
 
+        // Khách đã có (trùng mã số thuế): ô để trống không đổi nhóm, chức vụ, pháp nhân đang lưu.
+        const stored = taxId
+          ? customers.find((c) => (c.taxId || '').trim().toLowerCase() === taxId.toLowerCase())
+          : undefined;
         return {
           code,
           name,
           taxId,
-          category: normalizeCategory(rawCategory),
+          category: keepWhenBlank(rawCategory, stored?.category, () => normalizeCategory(rawCategory)),
           address,
           representative,
-          position: position || 'Giám đốc',
+          position,
           phone,
           email,
           bankAccount,
-          entity: normalizeEntity(rawEntity, currentUser, selectedEntity)
+          entity: keepWhenBlank<LegalEntityId>(rawEntity, stored?.entity, () => normalizeEntity(rawEntity, currentUser, selectedEntity))
         };
       })
       .filter((r) => r.name || r.taxId || r.phone || r.email);
