@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import type { Doc, Who } from './orderFlow';
-import { canRefresh, CONTRACT_KEY, currentToken, isCurrentLink, refreshedPayload as refresh, signatureToKeep, type SignedSource } from './signingSnapshot';
+import { canRefresh, CONTRACT_KEY, currentToken, isCurrentLink, isNewerSignature, refreshedPayload as refresh, signatureToKeep, type SignedSource } from './signingSnapshot';
 import { placeCustomerSignature, signatureFor, withoutKeptSignatures } from '../../src/utils/customerSignature';
 
 const who = (extra: Doc = {}): Who => ({
@@ -132,9 +132,9 @@ for (const order of [all, [...all].reverse(), [all[2], all[0], all[3], all[1]]])
     const keep = signatureToKeep(proofOf(sig), secret(), stored);
     assert.equal(keep?.key, key);
     assert.equal('signedFor' in (keep?.signature || {}), false);
-    (stored.customerSignatures as Doc)[key] = keep?.signature;
+    (stored.customerSignatures as Doc)[key] = { ...keep?.signature, keptAt: '2026-12-23T01:00:00.000Z' };
     stored.partyASignature = sig;
-    const top = (stored.customerSignatures as Doc)[CONTRACT_KEY];
+    const top = (stored.customerSignatures as Doc)[CONTRACT_KEY] ? ky('HĐ') : undefined;
     for (const doc of [placeCustomerSignature(stored as never) as Doc, refreshedPayload(old, stored)]) {
       assert.deepEqual(doc.partyASignature, top, 'hợp đồng chỉ hiện đã ký khi chính hợp đồng được ký');
     }
@@ -166,5 +166,10 @@ for (const [name, proof, sec] of [
   ['quá lớn', proofOf(ky('A', { signatureDataUrl: 'x'.repeat(200_001) })), secret()],
 ] as Array<[string, Doc, Doc]>) assert.equal(signatureToKeep(proof, sec, base), null, name);
 assert.equal(signatureToKeep(proofOf(ky('A')), secret(), null), null);
+assert.ok(signatureToKeep(proofOf(ky('A', { signatureDataUrl: 'x'.repeat(137_000) })), secret(), base), 'ảnh lớn nhất trang ký cho phép');
+const keptOnce = { ...base, customerSignatures: { p1: { ...ky('A'), keptAt: '2026-12-23T01:00:00.123456Z' } } };
+assert.equal(isNewerSignature(keptOnce, 'p1', '2026-12-23T00:59:59.000Z'), false, 'sự kiện cũ tới sau');
+assert.equal(isNewerSignature(keptOnce, 'p1', '2026-12-23T01:00:01.000Z'), true);
+assert.equal(isNewerSignature(keptOnce, 'p2', '2026-12-23T00:00:00.000Z'), true);
 
 console.log('signingSnapshot tests passed');

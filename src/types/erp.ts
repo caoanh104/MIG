@@ -501,7 +501,7 @@ export interface ERPContract {
   partyASignature?: DigitalSignatureInfo;
   partyBSignature?: DigitalSignatureInfo;
   /** Chữ ký khách theo từng chứng từ, chỉ máy chủ ghi (functions/src/signingSnapshot.ts). */
-  customerSignatures?: Record<string, DigitalSignatureInfo>;
+  customerSignatures?: Record<string, DigitalSignatureInfo & { keptAt?: string }>;
   /** Lưu đồ V10.03 bước IV: yêu cầu đặt cọc do Kinh doanh ghi. Xem src/utils/contractGates.ts. */
   depositRequirement?: ContractDepositRequirement | null;
   /** Ban TGĐ cho phép bắt đầu sản xuất / mua NVL khi chưa nhận đủ cọc. */

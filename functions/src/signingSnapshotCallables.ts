@@ -12,7 +12,7 @@ import { whoFor } from './orderFlowWrite';
 import { persistedWho } from './receiptPosting';
 import { DATABASE_ID, idOk, liveCaller } from './receiptPostingCallables';
 import {
-  ACCEPTANCE_COLLECTION, canRefresh, currentToken, isCurrentLink, PROOF_COLLECTION, refreshedPayload, SECRET_COLLECTION,
+  ACCEPTANCE_COLLECTION, canRefresh, currentToken, isCurrentLink, isNewerSignature, PROOF_COLLECTION, refreshedPayload, SECRET_COLLECTION,
   signatureToKeep, TOKEN_COLLECTION
 } from './signingSnapshot';
 
@@ -64,18 +64,28 @@ export const keepCustomerSignature = onDocumentWritten({
   document: `${PROOF_COLLECTION}/{docId}`,
   database: DATABASE_ID,
   region: 'asia-southeast1',
-  serviceAccount: CHAT_SERVICE_ACCOUNT
+  serviceAccount: CHAT_SERVICE_ACCOUNT,
+  retry: true
 }, async (event) => {
   const contractId = String(event.params.docId || '');
   const proof = event.data?.after?.exists ? (event.data.after.data() as Doc) : null;
   if (!proof || !contractId) return;
+  // Lỗi tạm thời thì hệ thống gọi lại. Quá một giờ vẫn lỗi thì dừng, không gọi lại mãi.
+  if (Date.now() - Date.parse(event.time) > 3_600_000) {
+    console.error('Chưa cất được chữ ký khách, đã quá hạn thử lại:', contractId);
+    return;
+  }
   const store = getFirestore(DATABASE_ID);
   const contractRef = store.collection(CONTRACT_COLLECTION).doc(contractId);
   const saved = await store.runTransaction(async (tx) => {
     const [contractSnap, secretSnap] = await tx.getAll(contractRef, store.collection(SECRET_COLLECTION).doc(contractId));
-    const keep = signatureToKeep(proof, data(secretSnap), data(contractSnap));
-    if (keep) tx.update(contractRef, new FieldPath('customerSignatures', keep.key), keep.signature);
+    const contract = data(contractSnap);
+    const keep = signatureToKeep(proof, data(secretSnap), contract);
+    if (keep && contract && isNewerSignature(contract, keep.key, event.time)) {
+      tx.update(contractRef, new FieldPath('customerSignatures', keep.key), { ...keep.signature, keptAt: event.time });
+    }
     return !!keep;
   });
   if (saved) await refreshCurrentLink(store, contractId);
+  else console.warn('Không cất chữ ký khách: không khớp liên kết hiện hành hoặc chứng từ của hợp đồng.', contractId);
 });

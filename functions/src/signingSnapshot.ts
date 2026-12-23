@@ -55,6 +55,7 @@ export function currentToken(secret: Doc | null): string {
 /** Khóa của chữ ký trên chính hợp đồng trong customerSignatures; khóa khác là id đề nghị thanh toán, biên bản thanh lý. */
 export const CONTRACT_KEY = '_contract';
 const SIGNATURE_FIELDS = ['signed', 'signerName', 'signerTitle', 'signedAt', 'signatureDataUrl', 'method', 'hasRedSeal', 'ipOrDevice'];
+/** Trang ký chỉ nhận ảnh dưới 100 KB (khoảng 137.000 ký tự). */
 const MAX_SIGNATURE = 200_000;
 
 /**
@@ -76,6 +77,12 @@ export function signatureToKeep(proof: Doc | null, secret: Doc | null, contract:
   return typeof target.id === 'string' && target.id && papers.some((row) => row.id === target.id) ? { key: target.id, signature } : null;
 }
 
+/** Khách ký lại cùng chứng từ: sự kiện có thể tới lộn thứ tự, chỉ giữ lần ghi sau cùng (`at` là giờ máy chủ của sự kiện). */
+export function isNewerSignature(contract: Doc, key: string, at: string): boolean {
+  const had = isDoc(contract.customerSignatures) ? contract.customerSignatures[key] : null;
+  return !isDoc(had) || typeof had.keptAt !== 'string' || Date.parse(had.keptAt) < Date.parse(at);
+}
+
 /**
  * Đưa chữ ký khách về đúng chứng từ, từ customerSignatures (máy chủ cất) hoặc từ signedFor của chữ ký vừa ghi.
  * Cùng quy tắc với src/utils/customerSignature.ts.
@@ -86,13 +93,18 @@ function placeSignature(contract: Doc): Doc {
   const marked = isDoc(sig.signedFor) ? sig.signedFor : null;
   if (!marked && !isDoc(contract.customerSignatures)) return contract;
   const { contractSignature, ...own } = sig;
+  const saved = (key: string): Doc | undefined => {
+    if (!isDoc(kept[key])) return undefined;
+    const { keptAt: _keptAt, ...signature } = kept[key] as Doc;
+    return signature;
+  };
   const put = (row: Doc): Doc => {
-    const found = kept[String(row.id)] || row.partyASignature || (marked?.id === row.id ? own : undefined);
+    const found = saved(String(row.id)) || row.partyASignature || (marked?.id === row.id ? own : undefined);
     return found ? { ...row, partyASignature: found } : row;
   };
   const next: Doc = { ...contract, paymentRequests: rows(contract.paymentRequests).map(put) };
   if (isDoc(contract.liquidation)) next.liquidation = put(contract.liquidation);
-  const top = kept[CONTRACT_KEY] || (marked ? contractSignature : contract.partyASignature);
+  const top = saved(CONTRACT_KEY) || (marked ? contractSignature : contract.partyASignature);
   if (top) next.partyASignature = top;
   else delete next.partyASignature;
   return next;

@@ -10,7 +10,7 @@ import type { ContractLiquidation, ContractPaymentRequest, DigitalSignatureInfo 
 const CONTRACT_KEY = '_contract';
 
 interface SignedContract {
-  customerSignatures?: Record<string, DigitalSignatureInfo>;
+  customerSignatures?: Record<string, DigitalSignatureInfo & { keptAt?: string }>;
   partyASignature?: DigitalSignatureInfo;
   paymentRequests?: ContractPaymentRequest[];
   liquidation?: ContractLiquidation;
@@ -21,13 +21,18 @@ export function placeCustomerSignature<T extends SignedContract>(contract: T): T
   const marked = contract.partyASignature?.signedFor;
   if (!marked && !kept) return contract;
   const { contractSignature, ...own } = contract.partyASignature || ({} as DigitalSignatureInfo);
+  const saved = (key: string): DigitalSignatureInfo | undefined => {
+    if (!kept?.[key]) return undefined;
+    const { keptAt: _keptAt, ...signature } = kept[key];
+    return signature;
+  };
   const put = <R extends { id: string; partyASignature?: DigitalSignatureInfo }>(row: R): R => {
-    const found = kept?.[row.id] || row.partyASignature || (marked?.id === row.id ? own : undefined);
+    const found = saved(row.id) || row.partyASignature || (marked?.id === row.id ? own : undefined);
     return found ? { ...row, partyASignature: found } : row;
   };
   const next: T = { ...contract, paymentRequests: (contract.paymentRequests || []).map(put) };
   if (contract.liquidation) next.liquidation = put(contract.liquidation);
-  const top = kept?.[CONTRACT_KEY] || (marked ? contractSignature : contract.partyASignature);
+  const top = saved(CONTRACT_KEY) || (marked ? contractSignature : contract.partyASignature);
   if (top) next.partyASignature = top;
   else delete next.partyASignature;
   return next;
