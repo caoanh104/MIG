@@ -87,6 +87,7 @@ import { claimReceiptCode } from '../lib/receiptClaim';
 import { emulatorLoginEnabled, provisionEmulatorLogin } from '../lib/provisionLogin';
 import { buildPortalAccount, findPortalCustomerByEmail } from '../lib/portalCustomer';
 import { BLOCKED_STAFF_MESSAGE, messageForDisabledAuth, UNREADABLE_STAFF_MESSAGE } from '../lib/staffProfile';
+import { signInOutageMessage } from '../utils/friendlyError';
 import { resolveSignedInStaffProfile } from '../lib/staffSession';
 import { generateAutoSignatureDataUrl } from '../config/company';
 import { hasWrongRepresentative, mayAutoSignFor } from '../utils/companyRepresentative';
@@ -1192,6 +1193,9 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const code = (error as { code?: string }).code || '';
     const disabled = messageForDisabledAuth(code);
     if (disabled) throw new Error(disabled);
+    // Mất mạng hoặc bị giới hạn tạm thời: không phải sai mật khẩu, không tính vào số lần thử sai.
+    const outage = signInOutageMessage(code);
+    if (outage) throw new Error(outage);
     recordFailedLoginAttempt();
     throw new Error(
       'Email hoặc mật khẩu không đúng. Tài khoản do Quản trị viên cấp; nếu quên mật khẩu, bấm Quên mật khẩu để đặt lại.'
@@ -1254,6 +1258,8 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (!seedCustomer) {
           const disabled = messageForDisabledAuth((error as { code?: string }).code || '');
           if (disabled) throw new Error(disabled);
+          const outage = signInOutageMessage((error as { code?: string }).code);
+          if (outage) throw new Error(outage);
           recordFailedLoginAttempt();
           throw new Error('Tài khoản chưa được Quản trị viên cấp quyền hoặc mật khẩu không đúng.');
         }

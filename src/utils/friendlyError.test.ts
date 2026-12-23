@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { BUSY_TEXT, NETWORK_TEXT, NO_PERMISSION_TEXT, SIGNED_OUT_TEXT, friendlyError } from './friendlyError';
+import { BUSY_TEXT, NETWORK_TEXT, NO_PERMISSION_TEXT, SIGNED_OUT_TEXT, friendlyError, signInOutageMessage } from './friendlyError';
 
 const FALLBACK = 'Không lưu được. Thử lại sau.';
 
@@ -48,6 +48,13 @@ const serverSide = Object.assign(new Error('Email này đã là tài khoản nh�
 assert.equal(friendlyError(serverSide, FALLBACK), 'Email này đã là tài khoản nhân sự MIG.');
 const serverDenied = Object.assign(new Error('Chỉ quản trị viên MIG mới được quản lý tài khoản đăng nhập.'), { code: 'functions/permission-denied' });
 assert.equal(friendlyError(serverDenied, FALLBACK), 'Chỉ quản trị viên MIG mới được quản lý tài khoản đăng nhập.');
+
+// Đăng nhập lúc mất mạng không được báo là sai mật khẩu.
+assert.equal(signInOutageMessage('auth/network-request-failed'), NETWORK_TEXT);
+assert.match(String(signInOutageMessage('auth/too-many-requests')), /quá nhiều lần/);
+assert.equal(signInOutageMessage('auth/invalid-credential'), null);
+assert.equal(signInOutageMessage('auth/wrong-password'), null);
+assert.equal(signInOutageMessage(undefined), null);
 
 // Không phải Error.
 assert.equal(friendlyError(undefined, FALLBACK), FALLBACK);

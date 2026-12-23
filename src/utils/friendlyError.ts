@@ -49,6 +49,17 @@ function classify(text: string): string | null {
   return null;
 }
 
+/**
+ * Đăng nhập thất bại không phải do sai mật khẩu: mất mạng hoặc bị giới hạn vì thử quá nhiều lần.
+ * Trả về câu báo đúng nguyên nhân; null nếu là lỗi khác (sai mật khẩu, tài khoản không có...).
+ */
+export function signInOutageMessage(code: unknown): string | null {
+  const text = String(code || '').toLowerCase();
+  if (text.includes('network-request-failed')) return NETWORK_TEXT;
+  if (text.includes('too-many-requests')) return 'Bạn đã thử quá nhiều lần. Chờ vài phút rồi thử lại.';
+  return null;
+}
+
 /** Phần lỗi gốc nằm trong chuỗi JSON của handleFirestoreError, hoặc chuỗi rỗng nếu không phải dạng đó. */
 function innerFirestoreError(raw: string): string | null {
   if (!raw.trimStart().startsWith('{')) return null;
