@@ -10,7 +10,10 @@ import { CHAT_SERVICE_ACCOUNT } from './chatFiles';
 import { CONTRACT_COLLECTION, type Doc } from './orderFlow';
 import type { Caller } from './attendanceWrite';
 import { whoFor } from './orderFlowWrite';
-import { legacyContract, PAYMENT_COLLECTION, persistedWho, planReceipt, receiptView, RECEIPT_POSTING_COLLECTION } from './receiptPosting';
+import {
+  canPostReceipt, contractCodeVariants, legacyContract, PAYMENT_COLLECTION, persistedWho, planReceipt, receiptView, RECEIPT_POSTING_COLLECTION,
+  sameCodeContracts
+} from './receiptPosting';
 
 export const DATABASE_ID = 'ai-studio-migenterprisepla-81a490a9-3dae-4246-986a-7e31b2ea7156';
 
@@ -59,8 +62,24 @@ export const postContractReceipt = onCall({ region: 'asia-southeast1', serviceAc
       const snap = await tx.get(store.collection(CONTRACT_COLLECTION).doc(linkedId));
       if (snap.exists) contract = { ...(snap.data() as Doc), id: snap.id };
     } else if (payment && !payment.contractId && typeof payment.contractCode === 'string' && payment.contractCode) {
-      const found = await tx.get(store.collection(CONTRACT_COLLECTION).where('code', 'in', [...new Set([payment.contractCode, payment.contractCode.trim()])]));
-      const legacy = legacyContract(payment, found.docs.map((d) => ({ ...(d.data() as Doc), id: d.id })), input.contractId);
+      const found = await tx.get(store.collection(CONTRACT_COLLECTION).where('code', 'in', contractCodeVariants(payment.contractCode)));
+      let sameCode: Doc[] = found.docs.map((d) => ({ ...(d.data() as Doc), id: d.id }));
+      // Hợp đồng cũ lưu số thừa dấu cách thì truy vấn trên không thấy hợp đồng người xác nhận đang xem.
+      // Khi đó đọc số và pháp nhân của mọi hợp đồng, so sau khi bỏ dấu cách thừa: hợp đồng khác viết số theo kiểu khác
+      // cũng được tính, nên vẫn chỉ nhận khi có đúng một hợp đồng mang số này.
+      // Đọc ngoài giao dịch: đọc trong giao dịch sẽ khóa cả sổ hợp đồng, chặn người khác ghi hợp đồng trong lúc xác nhận.
+      // Đổi lại, hợp đồng trùng số vừa lập trong đúng khoảnh khắc này không được tính; hợp đồng đang xem vẫn đọc trong giao dịch.
+      // Chỉ đọc cả sổ cho người được xác nhận tiền; người khác bị planReceipt từ chối ở dưới.
+      if (canPostReceipt(w) && idOk(input.contractId) && !sameCode.some((item) => item.id === input.contractId)) {
+        const every = await store.collection(CONTRACT_COLLECTION).select('code', 'entity').get();
+        const listed: Doc[] = every.docs.map((d) => ({ ...(d.data() as Doc), id: d.id }));
+        const twins = sameCodeContracts(listed, payment);
+        const shown = twins.length === 1 && twins[0].id === input.contractId
+          ? await tx.get(store.collection(CONTRACT_COLLECTION).doc(input.contractId))
+          : null;
+        sameCode = shown?.exists ? [{ ...(shown.data() as Doc), id: shown.id }] : twins;
+      }
+      const legacy = legacyContract(payment, sameCode, input.contractId);
       contract = legacy.contract;
       contractIssue = legacy.issue;
     }
@@ -89,5 +108,12 @@ export const postContractReceipt = onCall({ region: 'asia-southeast1', serviceAc
     };
   });
   if (!result.ok) throw new HttpsError(result.code, result.message);
+  // Khách thấy số đã thu và trạng thái đợt thanh toán mới trên liên kết đã gửi. Tiền đã ghi xong nên lỗi ở đây không làm hỏng việc xác nhận.
+  // Làm cả khi phiếu đã cộng từ trước: lần gọi trước có thể đã ghi tiền rồi hỏng trước khi kịp làm mới liên kết.
+  // Nạp lúc gọi: signingSnapshotCallables đã dùng hằng của tệp này, nạp ở đầu tệp sẽ thành vòng.
+  if (result.contractId) {
+    const { refreshCurrentLink } = await import('./signingSnapshotCallables');
+    await refreshCurrentLink(store, result.contractId).catch((error) => console.warn('Chưa làm mới được liên kết ký:', error));
+  }
   return result;
 });

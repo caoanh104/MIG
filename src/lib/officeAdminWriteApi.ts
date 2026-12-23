@@ -7,8 +7,11 @@ import { callableErrorMessage } from '../chat/callableError';
 
 let emulatorConnected = false;
 
-/** Ghi đè cả tài liệu (như setDoc / batch.set), cả lô nguyên tử, tối đa 20 hồ sơ. */
-export async function writeOfficeDocs<T extends { id: string }>(rows: readonly T[]): Promise<void> {
+/**
+ * Ghi đè cả tài liệu (như setDoc / batch.set), cả lô nguyên tử, tối đa 20 hồ sơ.
+ * ifMatch: mã hồ sơ -> mốc updatedAt của bản mình đã mở. Máy chủ từ chối nếu bản đang lưu đã khác mốc này.
+ */
+export async function writeOfficeDocs<T extends { id: string }>(rows: readonly T[], ifMatch: Readonly<Record<string, string>> = {}): Promise<void> {
   if (!rows.length) return;
   const { getFunctions, httpsCallable, connectFunctionsEmulator } = await import('firebase/functions');
   const functions = getFunctions(firebaseApp, 'asia-southeast1');
@@ -20,7 +23,7 @@ export async function writeOfficeDocs<T extends { id: string }>(rows: readonly T
     }
     emulatorConnected = true;
   }
-  const call = httpsCallable<{ writes: Array<{ id: string; data: Record<string, unknown>; merge: boolean }> }, { saved: number }>(
+  const call = httpsCallable<{ writes: Array<{ id: string; data: Record<string, unknown>; merge: boolean; ifMatch?: string }> }, { saved: number }>(
     functions,
     'writeOfficeAdmin'
   );
@@ -28,6 +31,7 @@ export async function writeOfficeDocs<T extends { id: string }>(rows: readonly T
     id: row.id,
     data: JSON.parse(JSON.stringify(row)) as Record<string, unknown>,
     merge: false,
+    ...(typeof ifMatch[row.id] === 'string' ? { ifMatch: ifMatch[row.id] } : {}),
   }));
   try {
     await call({ writes });
@@ -37,6 +41,7 @@ export async function writeOfficeDocs<T extends { id: string }>(rows: readonly T
       throw new Error('Chưa kết nối được dịch vụ hành chính. Thử lại sau.');
     }
     if (code.endsWith('permission-denied')) throw new Error('Không có quyền thực hiện thao tác này.');
+    if (code.endsWith('aborted')) throw new Error('Hồ sơ vừa được người khác cập nhật. Đóng rồi mở lại để xem bản mới, sau đó thử lại.');
     throw new Error(callableErrorMessage(error) || 'Không lưu được. Thử lại sau.');
   }
 }

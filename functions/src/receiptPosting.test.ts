@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { canPostReceipt, legacyContract, persistedWho, planReceipt, receiptView } from './receiptPosting';
+import { canPostReceipt, contractCodeKey, contractCodeVariants, legacyContract, persistedWho, planReceipt, receiptView } from './receiptPosting';
 import type { Doc, Who } from './orderFlow';
 
 const NOW = '2026-12-22T03:00:00.000Z';
@@ -155,6 +155,29 @@ assert.match(legacyContract(oldPay, [same('b', 'MIG')], 'b').issue, /Không tìm
 assert.equal(legacyContract(payment({ entity: undefined, contractId: '', contractCode: 'HD-A' }), [same('b')], 'b').contract?.id, 'b');
 assert.deepEqual(legacyContract(payment({ contractCode: 'HD-A' }), [], 'x'), { contract: null, issue: '' }, 'phiếu có contractId không dùng đường này');
 assert.equal(code(confirm(who(), oldPay, null, false, { contractIssue: 'Gắn phiếu trước' })), 'failed-precondition');
+
+// Số hợp đồng cũ gõ thừa dấu cách (đầu, cuối, giữa) vẫn là cùng một số
+assert.equal(contractCodeKey('  09 /2026/HĐKT /MIG  '), '09 /2026/HĐKT /MIG');
+assert.equal(contractCodeKey('HD  A\u00a0 1'), 'HD A 1');
+assert.equal(contractCodeKey(undefined), '');
+assert.deepEqual(contractCodeVariants(' HD  A '), [' HD  A ', 'HD  A', 'HD A']);
+assert.deepEqual(contractCodeVariants('HD-A'), ['HD-A']);
+const spaced = (id: string, text: string): Doc => ({ id, code: text, entity: 'MVN' });
+assert.equal(legacyContract(oldPay, [spaced('a', ' HD-A ')], 'a').contract?.id, 'a', 'hợp đồng lưu số có dấu cách đầu cuối');
+assert.equal(legacyContract(payment({ contractId: undefined, contractCode: 'HD  A' }), [spaced('a', 'HD A')], 'a').contract?.id, 'a', 'thừa dấu cách ở giữa');
+assert.match(legacyContract(oldPay, [spaced('a', 'HD-A'), spaced('c', 'HD-A ')], 'a').issue, /có 2 hợp đồng cùng số HD-A/, 'hai cách viết của cùng một số vẫn là trùng số');
+assert.match(legacyContract(oldPay, [spaced('a', 'HD-AB')], 'a').issue, /Không tìm thấy hợp đồng HD-A của MVN/, 'số khác thì không nhận');
+// Phiếu có contractId: số trên phiếu và trên hợp đồng chỉ lệch dấu cách thì không coi là gắn nhầm
+assert.equal(code(confirm(who(), payment({ contractCode: 'HD  A' }), contract({ code: ' HD A ' }))), 'ok');
+assert.equal(code(confirm(who(), payment({ contractCode: 'HD A' }), contract({ code: 'HD B' }))), 'failed-precondition');
+// Số hóa đơn nhập sau của phiếu cũ: số hợp đồng lệch dấu cách vẫn chép sang đúng đợt thanh toán
+const spacedInvoice = planReceipt(
+  who(), { action: 'INVOICE' },
+  payment({ contractId: undefined, contractCode: 'HD  A', paymentRequestId: 'r1', invoiceNumber: 'HD9' }),
+  contract({ code: ' HD A ', paymentRequests: [{ id: 'r1', status: 'PAID' }] }), null, NOW
+);
+assert.deepEqual(spacedInvoice.ok && spacedInvoice.contract?.paymentRequests, [{ id: 'r1', status: 'PAID', invoiceNumber: 'HD9' }]);
+assert.equal(spacedInvoice.ok && spacedInvoice.warning, undefined);
 
 // Từ chối
 assert.equal(code(confirm(who(), null, null)), 'not-found');

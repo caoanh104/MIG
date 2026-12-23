@@ -1928,7 +1928,9 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       const targetContract = postsReceiptOnServer(currentUser)
         ? contractOfReceipt(contracts, updatedPayment)
-        : contracts.find((c) => c.id === updatedPayment.contractId || c.code === updatedPayment.contractCode);
+        : contracts.find((c) => c.id === updatedPayment.contractId || c.code === updatedPayment.contractCode) ||
+          // Phiếu cũ chỉ ghi số hợp đồng, số lệch dấu cách: vẫn cộng tiền vào đúng hợp đồng, không xác nhận suông.
+          contractOfReceipt(contracts, updatedPayment);
       let updatedContract: ERPContract | null = null;
       let commissionStored = false;
       let commissionFailed = false;
