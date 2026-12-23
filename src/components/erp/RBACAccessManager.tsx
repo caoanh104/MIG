@@ -274,6 +274,15 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
     await changeLoginState(user, user.status === 'LOCKED' ? 'enable' : 'disable');
   };
 
+  // Trước đây lỗi lưu quyền phòng ban bị nuốt: ô không đổi mà cũng không có thông báo nào.
+  const reportPermissionSaveFailure = (perm: ERPDepartmentPermission, err: unknown) => {
+    console.error('Lưu quyền phòng ban thất bại', err);
+    onShowToast(
+      `Chưa lưu được quyền của ${permissionGroupLabel(perm.deptCode)}. ${friendlyError(err, 'Thử lại sau ít phút.')}`,
+      'error'
+    );
+  };
+
   const handleToggleSubsystemForDept = async (
     perm: ERPDepartmentPermission,
     subCode: string
@@ -291,12 +300,16 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
       ? perm.allowedSubsystems.filter((c) => c !== subCode)
       : [...perm.allowedSubsystems, subCode];
 
-    await upsertDeptPermission({
-      ...perm,
-      allowedSubsystems: updatedList,
-      updatedAt: new Date().toISOString()
-    });
-    onShowToast(`Đã cập nhật quyền truy cập phân hệ cho ${permissionGroupLabel(perm.deptCode)}!`, 'success');
+    try {
+      await upsertDeptPermission({
+        ...perm,
+        allowedSubsystems: updatedList,
+        updatedAt: new Date().toISOString()
+      });
+      onShowToast(`Đã cập nhật quyền truy cập phân hệ cho ${permissionGroupLabel(perm.deptCode)}!`, 'success');
+    } catch (err) {
+      reportPermissionSaveFailure(perm, err);
+    }
   };
 
   const handleToggleDeptActionFlag = async (
@@ -307,12 +320,16 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
       onShowToast('Chỉ Quản trị viên Hệ thống mới có quyền thay đổi quyền hạn thao tác của Phòng ban!', 'error');
       return;
     }
-    await upsertDeptPermission({
-      ...perm,
-      [field]: !perm[field],
-      updatedAt: new Date().toISOString()
-    });
-    onShowToast(`Đã lưu cấu hình quyền thao tác của ${permissionGroupLabel(perm.deptCode)}!`, 'success');
+    try {
+      await upsertDeptPermission({
+        ...perm,
+        [field]: !perm[field],
+        updatedAt: new Date().toISOString()
+      });
+      onShowToast(`Đã lưu cấu hình quyền thao tác của ${permissionGroupLabel(perm.deptCode)}!`, 'success');
+    } catch (err) {
+      reportPermissionSaveFailure(perm, err);
+    }
   };
 
   const clearRow = (userId: string) =>
@@ -357,7 +374,7 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
       clearRow(user.id);
     } catch (error) {
       console.error('Lưu phân quyền thất bại', error);
-      onShowToast(`Chưa lưu được thay đổi của ${user.fullName}. Kiểm tra mạng rồi thử lại.`, 'error');
+      onShowToast(`Chưa lưu được thay đổi của ${user.fullName}. ${friendlyError(error, 'Thử lại sau ít phút.')}`, 'error');
     } finally {
       setSavingRowId(null);
     }
@@ -483,11 +500,12 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
                   {!isCurrent && isSupremeAdmin ? (
                     <button
                       onClick={async () => {
-                        const acc = await loginWithEmailQuick(director.email);
-                        onShowToast(
-                          `Đã chuyển phiên làm việc sang: ${acc.fullName}`,
-                          'success'
-                        );
+                        try {
+                          const acc = await loginWithEmailQuick(director.email);
+                          onShowToast(`Đã chuyển phiên làm việc sang: ${acc.fullName}`, 'success');
+                        } catch (err) {
+                          onShowToast(friendlyError(err, 'Không chuyển được phiên xem thử.'), 'error');
+                        }
                       }}
                       className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-[11px] font-extrabold flex items-center gap-1 shadow-xs"
                     >
@@ -765,11 +783,15 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
                             {isSupremeAdmin && !isActiveSession && user.status === 'ACTIVE' && (
                               <button
                                 onClick={async () => {
-                                  const acc = await loginWithEmailQuick(user.email);
-                                  onShowToast(
-                                    `Đã chuyển phiên kiểm tra phân quyền sang: ${acc.fullName} (${acc.email})`,
-                                    'info'
-                                  );
+                                  try {
+                                    const acc = await loginWithEmailQuick(user.email);
+                                    onShowToast(
+                                      `Đã chuyển phiên kiểm tra phân quyền sang: ${acc.fullName} (${acc.email})`,
+                                      'info'
+                                    );
+                                  } catch (err) {
+                                    onShowToast(friendlyError(err, 'Không chuyển được phiên xem thử.'), 'error');
+                                  }
                                 }}
                                 title="Kiểm tra phân quyền dưới góc nhìn tài khoản này"
                                 className="px-2.5 py-1 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-lg font-bold text-[11px] flex items-center gap-1"
@@ -966,15 +988,19 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
                       <div className="flex items-center gap-2 text-[11px]">
                         <button
                           onClick={async () => {
-                            await upsertDeptPermission({
-                              ...activeDeptPerm,
-                              allowedSubsystems: ALL_SUBSYSTEM_CODES,
-                              updatedAt: new Date().toISOString()
-                            });
-                            onShowToast(
-                              `Đã cấp toàn bộ ${ALL_SUBSYSTEM_CODES.length} phân hệ cho ${permissionGroupLabel(activeDeptPerm.deptCode)}`,
-                              'success'
-                            );
+                            try {
+                              await upsertDeptPermission({
+                                ...activeDeptPerm,
+                                allowedSubsystems: ALL_SUBSYSTEM_CODES,
+                                updatedAt: new Date().toISOString()
+                              });
+                              onShowToast(
+                                `Đã cấp toàn bộ ${ALL_SUBSYSTEM_CODES.length} phân hệ cho ${permissionGroupLabel(activeDeptPerm.deptCode)}`,
+                                'success'
+                              );
+                            } catch (err) {
+                              reportPermissionSaveFailure(activeDeptPerm, err);
+                            }
                           }}
                           className="text-indigo-600 hover:underline font-bold"
                         >
