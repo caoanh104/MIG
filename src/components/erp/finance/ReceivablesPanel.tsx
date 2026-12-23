@@ -24,6 +24,7 @@ import {
   type ReconciliationRecord
 } from '../../../utils/receivables';
 import { ReceivableReminderBanner } from './ReceivableReminderBanner';
+import { saveErrorText } from '../../../utils/saveErrorText';
 
 /**
  * Công nợ phải thu: tuổi nợ theo hợp đồng / khách, nhắc nợ, biên bản đối chiếu công nợ có ghi nhận xác nhận của khách.
@@ -132,7 +133,7 @@ export default function ReceivablesPanel({
       await saveErpDocument('erp_ecn', built.value);
       onToast(`Đã ghi nhận gửi biên bản ${built.value.code} cho khách.`, 'success');
     } catch (error) {
-      onToast(error instanceof Error ? error.message : 'Không lưu được biên bản.', 'error');
+      onToast(saveErrorText(error, 'Không lưu được biên bản.'), 'error');
     } finally {
       setBusy(false);
     }
@@ -163,7 +164,7 @@ export default function ReceivablesPanel({
         return copy;
       });
     } catch (error) {
-      onToast(error instanceof Error ? error.message : 'Không lưu được xác nhận.', 'error');
+      onToast(saveErrorText(error, 'Không lưu được xác nhận.'), 'error');
     } finally {
       setBusy(false);
     }

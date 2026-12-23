@@ -52,6 +52,7 @@ import {
   CheckCircle2
 } from 'lucide-react';
 import { purchaseBomBlock } from '../../lib/orderFlowApi';
+import { saveErrorText } from '../../utils/saveErrorText';
 
 function uniqueVoucherCode(prefix: 'PT' | 'PC'): string {
   const year = vietnamToday().iso.slice(0, 4);
@@ -288,10 +289,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
           ...postingFields(resolved.posting, today.iso)
         });
       } catch (journalError) {
-        const unbooked =
-          journalError instanceof Error
-            ? `Phiếu thu đã lưu nhưng chưa ghi sổ tiền gửi: ${journalError.message}`
-            : 'Phiếu thu đã lưu nhưng chưa ghi sổ tiền gửi.';
+        const unbooked = `Phiếu thu đã lưu nhưng chưa ghi sổ tiền gửi. ${saveErrorText(journalError, 'Mở lại phiếu và bấm Định khoản để ghi sổ.')}`;
         onShowToast([waiting, unbooked].filter(Boolean).join(' '), 'error');
         setIsReceiptOpen(false);
         return;
@@ -312,7 +310,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
         );
       }
     } catch (err) {
-      onShowToast(err instanceof Error ? err.message : 'Không lưu được phiếu thu.', 'error');
+      onShowToast(saveErrorText(err, 'Không lưu được phiếu thu.'), 'error');
     } finally {
       setSavingReceipt(false);
     }
@@ -385,7 +383,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
         'success'
       );
     } catch (err) {
-      onShowToast(err instanceof Error ? err.message : 'Không lưu được phiếu chi.', 'error');
+      onShowToast(saveErrorText(err, 'Không lưu được phiếu chi.'), 'error');
     } finally {
       setSavingExpense(false);
     }
@@ -429,7 +427,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
         setPostingEdit(null);
         onShowToast(`Đã định khoản phiếu chi ${expense.code}.`, 'success');
       } catch (error) {
-        onShowToast(error instanceof Error ? error.message : 'Không lưu được định khoản.', 'error');
+        onShowToast(saveErrorText(error, 'Không lưu được định khoản.'), 'error');
       } finally {
         setSavingPosting(false);
       }
@@ -484,7 +482,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
       setPostingEdit(null);
       onShowToast(`Đã định khoản phiếu thu ${payment.code}.`, 'success');
     } catch (error) {
-      onShowToast(error instanceof Error ? error.message : 'Không lưu được định khoản.', 'error');
+      onShowToast(saveErrorText(error, 'Không lưu được định khoản.'), 'error');
     } finally {
       setSavingPosting(false);
     }
