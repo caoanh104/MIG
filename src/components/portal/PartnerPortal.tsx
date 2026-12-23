@@ -285,7 +285,7 @@ export const PartnerPortal: React.FC<PartnerPortalProps> = ({
                       <div>
                         <span className="text-slate-500 block">Giá trị hợp đồng:</span>
                         <span className="text-sm font-bold text-slate-900 font-mono">
-                          {contractValueText(ct.value)} VNĐ
+                          {contractValueText(ct.value)}
                         </span>
                       </div>
 

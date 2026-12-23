@@ -31,8 +31,11 @@ assert.equal(contractStatusLabel('terminated'), 'Đã chấm dứt', 'trước �
 assert.equal(contractStatusLabel('liquidated'), 'Đã thanh lý');
 assert.equal(contractStatusLabel(undefined), 'Đang thực hiện');
 
-assert.equal(contractValueText(1500000), (1500000).toLocaleString('vi-VN'));
-assert.equal(contractValueText(undefined), '0', 'hợp đồng cũ thiếu giá trị không làm vỡ cổng');
+assert.equal(contractValueText(1500000), `${(1500000).toLocaleString('vi-VN')} VNĐ`);
+assert.equal(contractValueText(0), '0 VNĐ');
+assert.equal(contractValueText(undefined), 'Chưa ghi giá trị', 'hợp đồng cũ thiếu giá trị: không vỡ cổng, không hiện 0 VNĐ');
+assert.equal(contractValueText(null), 'Chưa ghi giá trị');
+assert.equal(contractValueText('abc'), 'Chưa ghi giá trị');
 
 // Hợp đồng cũ thiếu trường: không ném lỗi.
 assert.deepEqual(portalDevices([{ id: 'ct-0' }]), []);

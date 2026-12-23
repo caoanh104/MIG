@@ -45,9 +45,11 @@ export function contractStatusLabel(status: unknown): string {
   return CONTRACT_STATUS_LABELS[String(status ?? '')] || 'Đang thực hiện';
 }
 
+/** Giá trị hợp đồng kèm đơn vị. Hợp đồng cũ chưa ghi giá trị thì nói rõ, không hiện 0 VNĐ. */
 export function contractValueText(value: unknown): string {
+  if (value === null || value === undefined || value === '') return 'Chưa ghi giá trị';
   const amount = Number(value);
-  return Number.isFinite(amount) ? amount.toLocaleString('vi-VN') : '0';
+  return Number.isFinite(amount) ? `${amount.toLocaleString('vi-VN')} VNĐ` : 'Chưa ghi giá trị';
 }
 
 /**
