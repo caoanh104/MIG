@@ -121,3 +121,11 @@ export function vnDateTime(iso: string): string {
   const local = new Date(at + 7 * 3600_000).toISOString();
   return `${local.slice(11, 16)} ${local.slice(8, 10)}/${local.slice(5, 7)}/${local.slice(0, 4)}`;
 }
+
+/**
+ * Người có tên trong phiếu (người lập hoặc người đi cùng). Máy chủ không cho người này tự duyệt,
+ * tự chuyển Kế toán phiếu của mình (notParty trong functions/src/officeAdminWrite.ts).
+ */
+export function isPartyOf(doc: Pick<OfficeDoc, 'ownerUid' | 'participantUids'>, uid: string): boolean {
+  return Boolean(uid) && (doc.ownerUid === uid || (Array.isArray(doc.participantUids) && doc.participantUids.includes(uid)));
+}

@@ -7,6 +7,7 @@ import {
   draftIsStale,
   followUpLabel,
   ifMatchOf,
+  isPartyOf,
   meetingStatusOnSave,
   splitNotices,
   taskIdsToRead,
@@ -101,5 +102,15 @@ assert.equal(vnDateTime('2026-12-23T08:04:00.000Z'), '15:04 23/12/2026');
 assert.equal(vnDateTime('2026-12-31T18:30:00.000Z'), '01:30 01/01/2027');
 assert.equal(vnDateTime(''), '');
 assert.equal(vnDateTime('không phải ngày'), '');
+
+// 8. Người có tên trong phiếu không tự duyệt, không tự chuyển Kế toán (máy chủ từ chối).
+{
+  const trip = { ownerUid: 'u1', participantUids: ['u1', 'u-hc-head'] };
+  assert.equal(isPartyOf(trip, 'u1'), true);
+  assert.equal(isPartyOf(trip, 'u-hc-head'), true, 'trưởng phòng Hành chính đi cùng chuyến');
+  assert.equal(isPartyOf(trip, 'u-bgd'), false);
+  assert.equal(isPartyOf(trip, ''), false);
+  assert.equal(isPartyOf({ ownerUid: 'u1' } as unknown as OfficeDoc, 'u2'), false, 'phiếu cũ thiếu danh sách người đi');
+}
 
 console.log('officeMeetingSafe.test.ts: all assertions passed');

@@ -61,7 +61,7 @@ import { adoptMeetingTasks, formalizeMeetingTask } from '../../../lib/workAssign
 import { isAssigned } from '../../../utils/assignedTask';
 import { mayAssign, viewerActor } from '../../../utils/workAssign';
 import { claimActorFor, emptyVehicleHint, OFFICE_LOADING, officeAccess, officeLoadMessage, pendingSaved, vehicleCatalogState, withSaved, writeEntityWithin, type OfficeLoadState } from '../../../utils/officeAccess';
-import { canCancelMeetingAs, canEditMeeting, clashingVehicleSlots, draftIsStale, followUpLabel, ifMatchOf, meetingStatusOnSave, splitNotices, STALE_MEETING_MESSAGE, taskIdsToRead, vnDateTime } from '../../../utils/officeMeetingSafe';
+import { canCancelMeetingAs, canEditMeeting, clashingVehicleSlots, draftIsStale, followUpLabel, ifMatchOf, isPartyOf, meetingStatusOnSave, splitNotices, STALE_MEETING_MESSAGE, taskIdsToRead, vnDateTime } from '../../../utils/officeMeetingSafe';
 import MyCalendar from './MyCalendar';
 import { useOfficeTokenAdmin } from './useOfficeTokenAdmin';
 
@@ -87,6 +87,8 @@ const TABS: Array<{ key: Tab; label: string; icon: React.ElementType }> = [
   { key: 'guests', label: 'Đón tiếp', icon: Building2 },
   { key: 'notices', label: 'Thông báo', icon: Bell },
 ];
+
+const PARTY_HINT = 'Bạn có tên trong phiếu này nên không tự duyệt hay chuyển Kế toán được. Nhờ người khác trong Văn phòng hoặc Ban Giám đốc.';
 
 function clock(value: string): string {
   return value.includes('T') ? value.slice(11, 16) : value;
@@ -511,6 +513,7 @@ const OfficeAdminPanel: React.FC<Props> = ({ selectedEntity, onShowToast, onOpen
       ? (decision === 'Từ chối' ? canRejectClaim(claimActorFor(actor, access), doc) : claimStep === 'FINAL')
       : canDecideOfficeApproval(actor, doc.ownerUid);
     if (!allowed) throw new Error('Bạn không có quyền duyệt phiếu này.');
+    if (isPartyOf(doc, uid)) throw new Error(PARTY_HINT);
     if (doc.kind === 'TRIP_CLAIM' && decision === 'Đã phê duyệt' && claimNeedsBoard(doc) && doc.status !== 'DEPT_OK') {
       throw new Error('Đề nghị vượt ngưỡng cần trưởng phòng duyệt trước, rồi mới đến Ban Giám đốc.');
     }
@@ -524,6 +527,7 @@ const OfficeAdminPanel: React.FC<Props> = ({ selectedEntity, onShowToast, onOpen
 
   const handToAccounting = (doc: OfficeDoc) => run(async () => {
     if (doc.status !== 'APPROVED') throw new Error('Chỉ chuyển kế toán sau khi phiếu đã được duyệt.');
+    if (isPartyOf(doc, uid)) throw new Error(PARTY_HINT);
     const next = { ...doc, status: 'CHUYEN_KE_TOAN', updatedAt: new Date().toISOString() };
     await saveOffice(next);
     await audit('CHUYEN_KE_TOAN', next, `Chuyển kế toán ${next.title}. Không ghi sổ.`);
@@ -1191,7 +1195,8 @@ function RequestList({ rows, people, actor, manager, rejectReason, onRejectReaso
         <li key={doc.id} className="rounded-xl border border-slate-200 p-3 text-xs">
           <p className="font-bold">{labelFor(doc)}</p>
           <p className="text-slate-500">{doc.startsAt.replace('T', ' ')} – {doc.endsAt.replace('T', ' ')} · {doc.purpose} · {statusLabel(doc.status)}{doc.driverName ? ` · Lái xe: ${doc.driverName}` : ''}</p>
-          {manager && doc.status === 'PENDING' && canDecideOfficeApproval(actor, doc.ownerUid) && (
+          {manager && doc.status === 'PENDING' && canDecideOfficeApproval(actor, doc.ownerUid) && isPartyOf(doc, actor.uid) && <p className="mt-2 text-slate-500">{PARTY_HINT}</p>}
+          {manager && doc.status === 'PENDING' && canDecideOfficeApproval(actor, doc.ownerUid) && !isPartyOf(doc, actor.uid) && (
             <div className="mt-2 flex flex-wrap items-center gap-2">
               <button type="button" className={btnPrimary} onClick={() => onDecide(doc, 'Đã phê duyệt')}>Duyệt</button>
               <input className={field + ' max-w-xs'} placeholder="Lý do từ chối" value={rejectReason} onChange={(event) => onRejectReason(event.target.value)} />
@@ -1231,7 +1236,9 @@ function TravelTables({ trips, claims, actor, claimActor, manager, rejectReason,
   onExcel: (doc: OfficeDoc) => void;
 }) {
   const renderActions = (doc: OfficeDoc) => (
-    manager && doc.status === 'PENDING' && canDecideOfficeApproval(actor, doc.ownerUid) ? (
+    manager && doc.status === 'PENDING' && canDecideOfficeApproval(actor, doc.ownerUid) && isPartyOf(doc, actor.uid) ? (
+      <p className="mt-2 text-slate-500">{PARTY_HINT}</p>
+    ) : manager && doc.status === 'PENDING' && canDecideOfficeApproval(actor, doc.ownerUid) ? (
       <div className="mt-2 flex flex-wrap items-center gap-2">
         <button type="button" className={btnPrimary} onClick={() => onDecide(doc, 'Đã phê duyệt')}>Duyệt</button>
         <input className={field + ' max-w-xs'} placeholder="Lý do từ chối" value={rejectReason} onChange={(event) => onRejectReason(event.target.value)} />
@@ -1261,7 +1268,8 @@ function TravelTables({ trips, claims, actor, claimActor, manager, rejectReason,
             <div className="mt-2 flex flex-wrap gap-1">
               <button type="button" className={btnGhost} onClick={() => onPrintClaim(claim)}>In A4</button>
               <button type="button" className={btnGhost} onClick={() => onExcel(claim)}>Xuất Excel</button>
-              {manager && claim.status === 'APPROVED' && <button type="button" className={btnPrimary} onClick={() => onHand(claim)}>Chuyển Kế toán</button>}
+              {manager && claim.status === 'APPROVED' && !isPartyOf(claim, actor.uid) && <button type="button" className={btnPrimary} onClick={() => onHand(claim)}>Chuyển Kế toán</button>}
+              {manager && claim.status === 'APPROVED' && isPartyOf(claim, actor.uid) && <span className="self-center text-slate-500">Đề nghị của chính bạn: nhờ người khác trong Văn phòng bấm Chuyển Kế toán.</span>}
               {canAdvanceClaim(claimActor, claim) === 'DEPT' && <button type="button" className={btnPrimary} onClick={() => onDept(claim)}>Phòng duyệt</button>}
               {canAdvanceClaim(claimActor, claim) === 'FINAL' && <button type="button" className={btnPrimary} onClick={() => onDecide(claim, 'Đã phê duyệt')}>Duyệt</button>}
               {canRejectClaim(claimActor, claim) && (
