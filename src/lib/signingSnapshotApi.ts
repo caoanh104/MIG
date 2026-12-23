@@ -10,6 +10,7 @@ import type { ContractAcceptance, ERPContract } from '../types/erp';
 import { publicPayload } from '../../functions/src/publicPayload';
 import { placeCustomerSignature } from '../utils/customerSignature';
 import { auth, db, firebaseApp, generateCryptoSignToken, saveErpDocument, saveSigningSecretOnly, sanitizeDocId } from './firebase';
+import { claimQuoteLink, refreshQuoteLink } from './quoteSigningLink';
 
 type Refresh = 'fresh' | 'untrusted' | 'unavailable';
 type Claim = { token: string; created: boolean } | 'locked' | 'dead' | 'failed';
@@ -126,14 +127,46 @@ export async function copyContractLink(contract: ERPContract, url: string, accep
     return false;
   }
   if (acceptance) await shareAcceptance(contract, acceptance, link.token);
+  await putLinkOnClipboard(url, link.token);
+  return true;
+}
+
+async function putLinkOnClipboard(url: string, token: string): Promise<void> {
   const target = new URL(url);
-  target.searchParams.set('token', link.token);
+  target.searchParams.set('token', token);
   try {
     await navigator.clipboard.writeText(target.toString());
   } catch {
     window.prompt('Sao chép liên kết này để gửi khách:', target.toString());
   }
+}
+
+/**
+ * Sao chép liên kết ký của báo giá. `url` dựng sẵn, mã liên kết được thay bằng mã hiện hành (src/lib/quoteSigningLink.ts).
+ * Trả true khi đã có liên kết trong bộ nhớ tạm.
+ */
+export async function copyQuoteLink(quoteId: string, url: string): Promise<boolean> {
+  const id = sanitizeDocId(quoteId);
+  const uid = auth.currentUser?.uid;
+  let link = uid ? await claimQuoteLink(db, uid, id, generateCryptoSignToken) : 'failed';
+  let question = '';
+  if (link === 'locked') question = `Báo giá đã có liên kết do người khác lập. Có thể nhờ người đó hoặc trưởng phòng sao chép lại. ${REPLACE_NOTE}`;
+  else if (link === 'dead') question = 'Liên kết trước đây của báo giá không còn dùng được. Lập liên kết mới để gửi khách?';
+  if (question && uid) {
+    if (!window.confirm(question)) return false;
+    link = await claimQuoteLink(db, uid, id, generateCryptoSignToken, true);
+  }
+  if (typeof link === 'string') {
+    window.alert('Chưa lấy được liên kết ký. Kiểm tra kết nối rồi thử lại.');
+    return false;
+  }
+  await putLinkOnClipboard(url, link.token);
   return true;
+}
+
+/** Sau khi lưu báo giá đã phát hành: chép nội dung mới vào liên kết đang có, không đổi mã liên kết. */
+export async function refreshQuoteLinkAfterSave(quoteId: string): Promise<void> {
+  if (auth.currentUser) await refreshQuoteLink(db, sanitizeDocId(quoteId));
 }
 
 /** Biên bản nghiệm thu, bàn giao: khách ký trên erp_acceptances, cần mã ký riêng cùng liên kết. */

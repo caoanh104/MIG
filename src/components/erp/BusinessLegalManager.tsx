@@ -1,4 +1,4 @@
-import { copyContractLink } from '../../lib/signingSnapshotApi';
+import { copyContractLink, copyQuoteLink } from '../../lib/signingSnapshotApi';
 import { Modal } from '../common/Modal';
 import { DraftRestoreNotice } from '../common/DraftRestoreNotice';
 import { useDraftAutosave } from '../../hooks/useDraftAutosave';
@@ -190,6 +190,8 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
     const contract = type === 'contract' ? contracts.find((item) => item.id === docId) : undefined;
     if (contract) {
       if (!(await copyContractLink(contract, url))) return;
+    } else if (type === 'quote') {
+      if (!(await copyQuoteLink(docId, url))) return;
     } else navigator.clipboard.writeText(url);
     onShowToast(`Đã sao chép đường link Ký số 2 bên của ${codeLabel}!`, 'info');
   };
