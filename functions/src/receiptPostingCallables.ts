@@ -11,7 +11,8 @@ import { CONTRACT_COLLECTION, type Doc } from './orderFlow';
 import type { Caller } from './attendanceWrite';
 import { whoFor } from './orderFlowWrite';
 import {
-  contractCodeVariants, legacyContract, PAYMENT_COLLECTION, persistedWho, planReceipt, receiptView, RECEIPT_POSTING_COLLECTION, sameCodeContracts
+  canPostReceipt, contractCodeVariants, legacyContract, PAYMENT_COLLECTION, persistedWho, planReceipt, receiptView, RECEIPT_POSTING_COLLECTION,
+  sameCodeContracts
 } from './receiptPosting';
 
 export const DATABASE_ID = 'ai-studio-migenterprisepla-81a490a9-3dae-4246-986a-7e31b2ea7156';
@@ -68,7 +69,8 @@ export const postContractReceipt = onCall({ region: 'asia-southeast1', serviceAc
       // Hợp đồng cũ lưu số thừa dấu cách thì truy vấn trên không thấy hợp đồng người xác nhận đang xem.
       // Khi đó đọc số và pháp nhân của mọi hợp đồng (đọc ngoài giao dịch để không khóa cả sổ hợp đồng), so sau khi bỏ dấu cách thừa:
       // hợp đồng khác viết số theo kiểu khác cũng được tính, nên vẫn chỉ nhận khi có đúng một hợp đồng mang số này.
-      if (idOk(input.contractId) && !sameCode.some((item) => item.id === input.contractId)) {
+      // Chỉ đọc cả sổ cho người được xác nhận tiền; người khác bị planReceipt từ chối ở dưới.
+      if (canPostReceipt(w) && idOk(input.contractId) && !sameCode.some((item) => item.id === input.contractId)) {
         const every = await store.collection(CONTRACT_COLLECTION).select('code', 'entity').get();
         const listed: Doc[] = every.docs.map((d) => ({ ...(d.data() as Doc), id: d.id }));
         const twins = sameCodeContracts(listed, payment);
