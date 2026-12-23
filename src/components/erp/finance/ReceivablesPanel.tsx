@@ -11,15 +11,18 @@ import {
   AGING_LABELS,
   AR_RECON_KIND,
   RECON_RESULT_LABELS,
+  agingDetailXlsxRows,
   agingReport,
   agingXlsxRows,
   buildReconciliationHtml,
   buildReconciliationStatement,
   isoToVi,
   newReconciliationRecord,
+  openReceivableLines,
   reconciliationXlsxRows,
   recordReconciliationResult,
   vietnamTodayIso,
+  type ContractAging,
   type CustomerAging,
   type ReconciliationRecord
 } from '../../../utils/receivables';
@@ -33,6 +36,24 @@ import { saveErrorText } from '../../../utils/saveErrorText';
  */
 function money(value: number): string {
   return Math.round(value || 0).toLocaleString('vi-VN');
+}
+
+/** Từng khoản chưa thu của các hợp đồng: đề nghị thanh toán còn mở, hạn, số còn lại. */
+function OpenItems({ contracts, showContract }: { contracts: readonly ContractAging[]; showContract: boolean }) {
+  const lines = openReceivableLines(contracts);
+  if (lines.length === 0) return null;
+  return (
+    <ul className="mt-1 space-y-0.5 text-[11px] text-slate-600">
+      {lines.map((line) => (
+        <li key={line.key}>
+          {showContract ? `${line.contractCode} · ` : ''}
+          {line.label}
+          {line.dueDate ? ` · hạn ${isoToVi(line.dueDate)}` : ''} · còn {money(line.remaining)} đ ·{' '}
+          <span className={line.overdue ? 'font-bold text-rose-700' : ''}>{line.dueText}</span>
+        </li>
+      ))}
+    </ul>
+  );
 }
 
 export default function ReceivablesPanel({
@@ -73,7 +94,7 @@ export default function ReceivablesPanel({
 
   const exportAging = async () => {
     try {
-      await downloadXlsx(`tuoi-no-phai-thu-${asOf}`, agingXlsxRows(report), { sheetName: 'Tuổi nợ' });
+      await downloadXlsx(`tuoi-no-phai-thu-${asOf}`, [...agingXlsxRows(report), [], ...agingDetailXlsxRows(report)], { sheetName: 'Tuổi nợ' });
     } catch (error) {
       onToast(xlsxFailureMessage(error), 'error');
     }
@@ -182,6 +203,7 @@ export default function ReceivablesPanel({
           <h4 className="text-sm font-bold text-slate-900">Tuổi nợ phải thu</h4>
           <p className="text-slate-500">
             Theo đề nghị thanh toán từng đợt. Tiền đã thu (Kế toán trưởng xác nhận) và giảm trừ công nợ đã duyệt trừ vào đợt hạn sớm trước.
+            Dưới mỗi khách, mỗi hợp đồng là từng khoản chưa thu.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -240,6 +262,7 @@ export default function ReceivablesPanel({
                     <div className="font-mono font-bold">{row.contractCode}</div>
                     <div className="text-slate-500">{row.customerName}</div>
                     {row.credits > 0 && <div className="text-amber-700">Đã giảm trừ {money(row.credits)} đ</div>}
+                    <OpenItems contracts={[row]} showContract={false} />
                   </td>
                   <td className="p-2">{row.salesOwner || '—'}</td>
                   <td className="p-2 text-right font-mono font-bold">{money(row.outstanding)}</td>
@@ -262,6 +285,7 @@ export default function ReceivablesPanel({
                       <td className="p-2">
                         <div className="font-bold">{cust.customerName}</div>
                         <div className="text-slate-500">{cust.contracts.map((c) => c.contractCode).join(', ')}</div>
+                        <OpenItems contracts={cust.contracts} showContract={cust.contracts.length > 1} />
                       </td>
                       <td className="p-2">{cust.salesOwners.join(', ') || '—'}</td>
                       <td className="p-2 text-right font-mono font-bold">{money(cust.outstanding)}</td>
