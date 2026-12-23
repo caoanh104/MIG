@@ -283,7 +283,8 @@ const OfficeAdminPanel: React.FC<Props> = ({ selectedEntity, onShowToast, onOpen
     if (!draft || !actor) return;
     const issues = meetingIssues(draft);
     if (issues.length) throw new Error(issues[0]);
-    const before = docs.find((row) => row.id === draft.id && row.kind === 'MEETING') || null;
+    // Cuộc họp đã lưu mà trôi khỏi phần đang tải thì đọc thẳng từ máy chủ; cuộc họp mới thì không có bản nào.
+    const before = docs.find((row) => row.id === draft.id && row.kind === 'MEETING') || await readOfficeDoc(draft.id);
     if (!canEditMeeting(before, uid)) throw new Error('Chỉ người lập cuộc họp sửa được lịch này.');
     if (draftIsStale(draft, before)) throw new Error(STALE_MEETING_MESSAGE);
     const editingOwn = draft.ownerUid === uid || !docs.some((row) => row.id === draft.id);
@@ -475,11 +476,12 @@ const OfficeAdminPanel: React.FC<Props> = ({ selectedEntity, onShowToast, onOpen
     if (!draft) return;
     if (!draft.minutes.trim() && draft.conclusions.every((row) => !row.text.trim())) throw new Error('Nhập diễn biến hoặc ít nhất một kết luận.');
     // Người lập và chủ trì cùng ghi biên bản: ai mở trước mà lưu sau thì không được ghi đè bản mới hơn.
-    const stored = docs.find((row) => row.id === draft.id && row.kind === 'MEETING');
+    if (draftIsStale(draft, docs.find((row) => row.id === draft.id && row.kind === 'MEETING'))) throw new Error(STALE_MEETING_MESSAGE);
+    // Việc phát sinh được tạo trước khi lưu biên bản, nên đọc lại bản đang lưu từ máy chủ rồi mới làm tiếp:
+    // danh sách trên màn hình có thể chậm vài giây, hoặc cuộc họp đã trôi khỏi phần đang tải.
+    const stored = await readOfficeDoc(draft.id);
+    if (!stored) throw new Error('Không đọc được cuộc họp này trên máy chủ. Bấm Đóng rồi mở lại cuộc họp.');
     if (draftIsStale(draft, stored)) throw new Error(STALE_MEETING_MESSAGE);
-    // Đọc lại từ máy chủ ngay trước khi tạo việc: danh sách trên màn hình có thể chậm vài giây,
-    // và việc phát sinh được tạo trước khi lưu biên bản nên phải chắc bản đang mở còn mới.
-    if (stored && draftIsStale(draft, await readOfficeDoc(draft.id))) throw new Error(STALE_MEETING_MESSAGE);
     const stamp = new Date().toISOString();
     const conclusions = draft.conclusions.map((row, index) => (
       row.text.trim() ? { ...row, taskId: row.taskId || `tsk-oa-${draft.id}-${index + 1}` } : row
