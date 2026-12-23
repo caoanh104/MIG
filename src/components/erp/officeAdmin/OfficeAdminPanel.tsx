@@ -138,7 +138,7 @@ const OfficeAdminPanel: React.FC<Props> = ({ selectedEntity, onShowToast, onOpen
   const [morePages, setMorePages] = useState(false);
   const synced = useRef(new Set<string>());
   const formRef = useRef<HTMLDivElement>(null);
-  const loadMoreRef = useRef<() => Promise<boolean>>(async () => false);
+  const loadMoreRef = useRef<() => Promise<{ more: boolean; failed: boolean }>>(async () => ({ more: false, failed: false }));
 
   useEffect(() => {
     setWriteEntity(recordEntityFor(currentUser, selectedEntity));
@@ -597,9 +597,10 @@ const OfficeAdminPanel: React.FC<Props> = ({ selectedEntity, onShowToast, onOpen
         </div>
         {loadState.issues.length > 0 && <p className="mt-2 text-xs text-red-700">{officeLoadMessage(loadState.issues)}</p>}
         <button type="button" className={`${btnGhost} mt-2`} onClick={() => {
-          void loadMoreRef.current().then((more) => {
+          void loadMoreRef.current().then(({ more, failed }) => {
             setMorePages(more);
-            onShowToast(more ? 'Đã tải thêm hồ sơ cũ hơn. Bấm lần nữa để tải tiếp.' : 'Đã tải hết hồ sơ cũ hơn.', 'info');
+            if (failed) onShowToast('Chưa tải thêm được hồ sơ cũ hơn. Thử lại sau.', 'error');
+            else onShowToast(more ? 'Đã tải thêm hồ sơ cũ hơn. Bấm lần nữa để tải tiếp.' : 'Đã tải hết hồ sơ cũ hơn.', 'info');
           });
         }}>Xem thêm</button>
       </div>

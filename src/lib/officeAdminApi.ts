@@ -19,6 +19,13 @@ import { db } from './firebase';
 import { writeOfficeDocs } from './officeAdminWriteApi';
 import { OFFICE_LOADING, officeQueryPlans, type OfficeAccess, type OfficeFilter, type OfficeLoadState } from '../utils/officeAccess';
 import { OFFICE_COLLECTION, claimLimitVnd, hoursBefore, type OfficeDoc, type OfficeEntity } from '../utils/officeAdmin';
+import { droppedFromFirstPage, mergeOfficePages, olderStart, type PageMark } from '../utils/officePaging';
+
+/** Kết quả một lần "Xem thêm": còn trang cũ hơn không, và có phần nào tải lỗi không. */
+export interface OfficeMoreResult {
+  more: boolean;
+  failed: boolean;
+}
 
 type Unsub = () => void;
 const PAGE = 40;
@@ -42,11 +49,11 @@ export function subscribeOffice(
   scope: Pick<OfficeAccess, 'manager' | 'board' | 'accountant' | 'claimDepartment'>,
   onData: (docs: OfficeDoc[]) => void,
   onState: (state: OfficeLoadState) => void,
-): { stop: Unsub; loadMore: () => Promise<boolean> } {
+): { stop: Unsub; loadMore: () => Promise<OfficeMoreResult> } {
   if (!uid) {
     onState(OFFICE_LOADING);
     onData([]);
-    return { stop: () => undefined, loadMore: async () => false };
+    return { stop: () => undefined, loadMore: async () => ({ more: false, failed: false }) };
   }
   const plans = officeQueryPlans(uid, entities, scope);
   const requested = plans.map((plan) => plan.key);
@@ -56,19 +63,14 @@ export function subscribeOffice(
   const cursors = plans.map(() => null as QueryDocumentSnapshot | null);
   const more = plans.map(() => false);
   const older = plans.map(() => [] as OfficeDoc[]);
+  // Mốc của các trang cũ đã tải. Trang đầu cập nhật trực tiếp không được kéo mốc này về lại cuối trang đầu.
+  const olderMarks = plans.map(() => null as PageMark<QueryDocumentSnapshot> | null);
   // Trang đầu và trang cũ hơn hỏng riêng nhau: tải lại được phần nào thì chỉ xóa lỗi phần đó.
   const failed = plans.map(() => false);
   const olderFailed = plans.map(() => false);
   const loaded = plans.map(() => false);
   let stopped = false;
-  const emit = () => {
-    const merged = new Map<string, OfficeDoc>();
-    pages.forEach((rows, i) => {
-      rows.forEach((row) => merged.set(row.id, row));
-      older[i].forEach((row) => merged.set(row.id, row));
-    });
-    onData(Array.from(merged.values()));
-  };
+  const emit = () => onData(mergeOfficePages(pages, older));
   const publish = () => {
     onState({
       issues: plans.filter((_, i) => failed[i] || olderFailed[i]).map(({ key, label }) => ({ key, label })),
@@ -92,7 +94,9 @@ export function subscribeOffice(
     // Danh mục xe: cần biết lúc nào kết quả là của máy chủ, để mất mạng không bị hiểu là chưa có xe.
     { includeMetadataChanges: plans[index].key.startsWith('vehicles:') },
     (snap) => {
-      pages[index] = snap.docs.map((row) => row.data() as OfficeDoc);
+      const rows = snap.docs.map((row) => row.data() as OfficeDoc);
+      older[index] = older[index].concat(droppedFromFirstPage(pages[index], rows, olderMarks[index] !== null));
+      pages[index] = rows;
       cursors[index] = snap.docs[snap.docs.length - 1] ?? null;
       more[index] = snap.size === PAGE;
       emit();
@@ -119,22 +123,27 @@ export function subscribeOffice(
     },
     loadMore: async () => {
       let any = false;
+      let anyFailed = false;
       for (let i = 0; i < plans.length; i += 1) {
-        if (!more[i] || !cursors[i]) continue;
+        const from = olderStart({ cursor: cursors[i], more: more[i] }, olderMarks[i]);
+        if (!from.more || !from.cursor) continue;
         try {
-          const snap = await getDocs(pageQuery(active[i], cursors[i]));
+          const snap = await getDocs(pageQuery(active[i], from.cursor));
           older[i] = older[i].concat(snap.docs.map((row) => row.data() as OfficeDoc));
-          cursors[i] = snap.docs[snap.docs.length - 1] ?? cursors[i];
-          more[i] = snap.size === PAGE;
+          olderMarks[i] = { cursor: snap.docs[snap.docs.length - 1] ?? from.cursor, more: snap.size === PAGE };
           any = true;
           markOlder(i, false);
         } catch (error) {
           console.warn(`Hành chính: không tải thêm được phần "${plans[i].key}"`, error);
+          anyFailed = true;
           markOlder(i, true);
         }
       }
       if (any) emit();
-      return more.some(Boolean);
+      return {
+        more: plans.some((_, i) => olderStart({ cursor: cursors[i], more: more[i] }, olderMarks[i]).more),
+        failed: anyFailed,
+      };
     },
   };
 }
