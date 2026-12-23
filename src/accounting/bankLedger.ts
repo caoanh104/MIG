@@ -112,6 +112,11 @@ export function isPostedToBank(entry: { status?: string }): boolean {
   return entry.status !== 'PENDING' && entry.status !== 'REJECTED';
 }
 
+/** Phiếu thu hoàn tạm ứng thừa do Kế toán trưởng / Ban TGĐ ghi khi quyết toán (Nợ 1111 / Có 141). */
+export function isAdvanceRefundEntry(entry: { id?: string; kind?: string; voucherKind?: string }): boolean {
+  return entry.voucherKind === 'PHIEU_THU' && entry.kind === 'ADVANCE_REFUND' && (entry.id || '').startsWith('exp-advht-');
+}
+
 /**
  * Phiếu thu trên sổ lấy trạng thái từ phiếu thanh toán, không chỉ từ dòng định khoản.
  * Dòng có thể còn PENDING khi tiền đã được xác nhận, hoặc khi người xác nhận chỉ có claim
@@ -127,6 +132,11 @@ export function annotateReceiptJournals<T extends LedgerEntry>(
   }
   return entries.map((entry) => {
     if (entry.voucherKind !== 'PHIEU_THU') return entry;
+    // Phiếu thu hoàn tạm ứng (advances.ts) nằm ngay trong erp_finance_entries, không có phiếu erp_payments đi kèm:
+    // vào sổ theo trạng thái duyệt của chính nó. Rules chỉ cho người được xác nhận tiền ghi APPROVED / PAID.
+    if (isAdvanceRefundEntry(entry)) {
+      return { ...entry, receiptConfirmed: entry.status === 'APPROVED' || entry.status === 'PAID' };
+    }
     const code = entry.code || entry.entryCode || '';
     // Chỉ dòng ptj-{mã phiếu} được vào sổ. Dòng trùng mã do setDoc thêm không được kế thừa trạng thái đã thu.
     if (!code || entry.id !== receiptJournalId(code)) {
