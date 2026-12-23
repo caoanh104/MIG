@@ -675,7 +675,8 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
             code: row.code.trim() || spareCodes[idx],
             name: row.name.trim(),
             taxId: row.taxId.trim(),
-            ...importedContactFields(row, existing),
+            // Bảng xem trước đã điền sẵn ô trống của tệp; ô còn trống lúc lưu là do người dùng tự xóa, không lấy lại giá trị cũ.
+            ...importedContactFields(row),
             category: row.category,
             entity: recordEntityFor(currentUser, row.entity),
             updatedAt: nowIso
