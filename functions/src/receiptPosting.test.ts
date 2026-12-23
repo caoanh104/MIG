@@ -170,6 +170,14 @@ assert.match(legacyContract(oldPay, [spaced('a', 'HD-AB')], 'a').issue, /Không 
 // Phiếu có contractId: số trên phiếu và trên hợp đồng chỉ lệch dấu cách thì không coi là gắn nhầm
 assert.equal(code(confirm(who(), payment({ contractCode: 'HD  A' }), contract({ code: ' HD A ' }))), 'ok');
 assert.equal(code(confirm(who(), payment({ contractCode: 'HD A' }), contract({ code: 'HD B' }))), 'failed-precondition');
+// Số hóa đơn nhập sau của phiếu cũ: số hợp đồng lệch dấu cách vẫn chép sang đúng đợt thanh toán
+const spacedInvoice = planReceipt(
+  who(), { action: 'INVOICE' },
+  payment({ contractId: undefined, contractCode: 'HD  A', paymentRequestId: 'r1', invoiceNumber: 'HD9' }),
+  contract({ code: ' HD A ', paymentRequests: [{ id: 'r1', status: 'PAID' }] }), null, NOW
+);
+assert.deepEqual(spacedInvoice.ok && spacedInvoice.contract?.paymentRequests, [{ id: 'r1', status: 'PAID', invoiceNumber: 'HD9' }]);
+assert.equal(spacedInvoice.ok && spacedInvoice.warning, undefined);
 
 // Từ chối
 assert.equal(code(confirm(who(), null, null)), 'not-found');

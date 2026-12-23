@@ -150,6 +150,10 @@ async function main() {
   assert.equal('notes' in (healed.result?.contract as Record<string, unknown>), false, 'chỉ trả trường thu tiền');
   assert.equal((await paymentDoc('RP-1').get()).get('status'), 'CONFIRMED');
   assert.equal((await db.collection('erp_receipt_postings').doc('RP-1').get()).get('paymentRequestId'), 'r1');
+  // Lần gọi trước đã ghi tiền mà chưa kịp làm mới liên kết: bấm lại thì liên kết vẫn được làm mới
+  await linkDoc.update({ 'payload.paidAmount': 0 });
+  assert.equal((await call('postContractReceipt', ktt, body)).result?.already, true);
+  assert.equal((await linkDoc.get()).get('payload').paidAmount, 100, 'bấm lại vẫn làm mới liên kết');
   await paymentDoc('RP-1').update({ contractCode: 'HD-RP-MVN', paymentRequestId: 'r1' });
   assert.equal((await contractDoc('rp-mvn').get()).get('paidAmount'), 100);
 

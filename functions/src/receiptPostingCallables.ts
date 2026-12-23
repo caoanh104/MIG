@@ -41,9 +41,7 @@ export const postContractReceipt = onCall({ region: 'asia-southeast1', serviceAc
   const paymentId = input.paymentId;
 
   const store = getFirestore(DATABASE_ID);
-  let contractChanged = false;
   const result = await store.runTransaction(async (tx) => {
-    contractChanged = false;
     const read = async (path: string) => {
       const snap = await tx.get(store.doc(path));
       return snap.exists ? (snap.data() as Doc) : null;
@@ -67,11 +65,11 @@ export const postContractReceipt = onCall({ region: 'asia-southeast1', serviceAc
       const found = await tx.get(store.collection(CONTRACT_COLLECTION).where('code', 'in', contractCodeVariants(payment.contractCode)));
       let sameCode: Doc[] = found.docs.map((d) => ({ ...(d.data() as Doc), id: d.id }));
       // Hợp đồng cũ lưu số thừa dấu cách thì truy vấn trên không thấy hợp đồng người xác nhận đang xem.
-      // Khi đó đọc số và pháp nhân của mọi hợp đồng (đọc ngoài giao dịch để không khóa cả sổ hợp đồng), so sau khi bỏ dấu cách thừa:
+      // Khi đó đọc số và pháp nhân của mọi hợp đồng trong cùng giao dịch, so sau khi bỏ dấu cách thừa:
       // hợp đồng khác viết số theo kiểu khác cũng được tính, nên vẫn chỉ nhận khi có đúng một hợp đồng mang số này.
       // Chỉ đọc cả sổ cho người được xác nhận tiền; người khác bị planReceipt từ chối ở dưới.
       if (canPostReceipt(w) && idOk(input.contractId) && !sameCode.some((item) => item.id === input.contractId)) {
-        const every = await store.collection(CONTRACT_COLLECTION).select('code', 'entity').get();
+        const every = await tx.get(store.collection(CONTRACT_COLLECTION).select('code', 'entity'));
         const listed: Doc[] = every.docs.map((d) => ({ ...(d.data() as Doc), id: d.id }));
         const twins = sameCodeContracts(listed, payment);
         const shown = twins.length === 1 && twins[0].id === input.contractId
@@ -96,7 +94,6 @@ export const postContractReceipt = onCall({ region: 'asia-southeast1', serviceAc
     if (plan.payment) tx.update(paymentRef, plan.payment as FirebaseFirestore.UpdateData<Doc>);
     if (plan.contract && contract) {
       tx.update(store.collection(CONTRACT_COLLECTION).doc(String(contract.id)), plan.contract as FirebaseFirestore.UpdateData<Doc>);
-      contractChanged = true;
     }
     if (plan.posting) tx.create(markRef, plan.posting);
     return {
@@ -110,8 +107,9 @@ export const postContractReceipt = onCall({ region: 'asia-southeast1', serviceAc
   });
   if (!result.ok) throw new HttpsError(result.code, result.message);
   // Khách thấy số đã thu và trạng thái đợt thanh toán mới trên liên kết đã gửi. Tiền đã ghi xong nên lỗi ở đây không làm hỏng việc xác nhận.
+  // Làm cả khi phiếu đã cộng từ trước: lần gọi trước có thể đã ghi tiền rồi hỏng trước khi kịp làm mới liên kết.
   // Nạp lúc gọi: signingSnapshotCallables đã dùng hằng của tệp này, nạp ở đầu tệp sẽ thành vòng.
-  if (contractChanged && result.contractId) {
+  if (result.contractId) {
     const { refreshCurrentLink } = await import('./signingSnapshotCallables');
     await refreshCurrentLink(store, result.contractId).catch((error) => console.warn('Chưa làm mới được liên kết ký:', error));
   }

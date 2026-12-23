@@ -95,7 +95,7 @@ function requestOf(contract: Doc | null, requestId: string): Doc | null {
 function invoiceTarget(payment: Doc, contract: Doc | null, mark: Doc | null): string {
   if (!contract) return '';
   if (mark) return str(mark.contractId) === str(contract.id) ? str(mark.paymentRequestId) : '';
-  const own = str(payment.contractId) || str(contract.code) === str(payment.contractCode);
+  const own = str(payment.contractId) || contractCodeKey(contract.code) === contractCodeKey(payment.contractCode);
   return own ? str(payment.paymentRequestId) : '';
 }
 
