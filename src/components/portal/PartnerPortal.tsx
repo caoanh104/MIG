@@ -347,7 +347,7 @@ export const PartnerPortal: React.FC<PartnerPortalProps> = ({
                   <div className="space-y-1">
                     <div className="flex items-center gap-2">
                       <span className="font-mono text-sm font-bold text-slate-900 bg-slate-100 px-2 py-0.5 rounded border border-slate-200">
-                        {dev.serialNumber}
+                        {dev.serialNumber || 'Chưa ghi số serial'}
                       </span>
                       <span className="px-2 py-0.5 bg-emerald-100 text-emerald-800 rounded text-xs font-semibold">
                         Bảo hành: Đang hiệu lực
@@ -361,12 +361,15 @@ export const PartnerPortal: React.FC<PartnerPortalProps> = ({
                   </div>
 
                   <div className="flex items-center gap-2">
-                    <button
-                      onClick={() => onOpenSerialTrace(traceSerialFor(dev.serialNumber))}
-                      className="px-3 py-1.5 bg-blue-50 text-blue-700 hover:bg-blue-100 rounded-lg text-xs font-semibold"
-                    >
-                      Truy xuất nguồn gốc
-                    </button>
+                    {/* Không có số serial thì không mở màn hình truy xuất: màn hình đó sẽ hiện một thiết bị mẫu. */}
+                    {traceSerialFor(dev.serialNumber) && (
+                      <button
+                        onClick={() => onOpenSerialTrace(traceSerialFor(dev.serialNumber))}
+                        className="px-3 py-1.5 bg-blue-50 text-blue-700 hover:bg-blue-100 rounded-lg text-xs font-semibold"
+                      >
+                        Truy xuất nguồn gốc
+                      </button>
+                    )}
                     <span className="px-3 py-1.5 bg-slate-100 text-slate-500 rounded-lg text-xs font-semibold">
                       Chỉ xem
                     </span>
