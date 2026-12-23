@@ -817,7 +817,7 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
               Phân hệ 04: Quản trị khách hàng doanh nghiệp (CRM) và phễu cơ hội bán hàng
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
-              Cập nhật tức thời • Hỗ trợ tải File Mẫu Excel & Upload hàng loạt danh sách khách hàng B2B trong 1 lần
+              Cập nhật tức thời • Hỗ trợ tải tệp mẫu Excel & tải lên hàng loạt danh sách khách hàng B2B trong 1 lần
             </p>
           </div>
 
@@ -899,7 +899,7 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
                   </span>
                 </div>
                 <p className="text-[11px] text-slate-600 mt-0.5">
-                  Bước 1: Tải file mẫu Excel chuẩn của MIG • Bước 2: Điền danh sách khách hàng B2B • Bước 3: Upload file lên để nhập toàn bộ trong 1 lần duy nhất.
+                  Bước 1: Tải file mẫu Excel chuẩn của MIG • Bước 2: Điền danh sách khách hàng B2B • Bước 3: Tải tệp lên để nhập toàn bộ trong 1 lần duy nhất.
                 </p>
               </div>
             </div>

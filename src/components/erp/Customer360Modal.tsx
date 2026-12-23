@@ -482,7 +482,7 @@ export const Customer360Modal: React.FC<Customer360ModalProps> = ({
                 <div key={q.id} className="p-3.5 bg-slate-50 rounded-xl border border-slate-200 flex justify-between items-center gap-4">
                   <div>
                     <div className="font-bold text-slate-900">{q.code} — {q.subject}</div>
-                    <div className="text-slate-600 mt-0.5">Ngày lập: {q.date} • Hiệu lực: {q.validUntil} • Trạng thái: <strong>{q.status}</strong></div>
+                    <div className="text-slate-600 mt-0.5">Ngày lập: {q.date} • Hiệu lực: {q.validUntil} • Trạng thái: <strong>{viLabel(q.status)}</strong></div>
                   </div>
                   <div className="font-mono font-black text-blue-700 shrink-0">{q.totalAmount.toLocaleString('vi-VN')} đ</div>
                 </div>

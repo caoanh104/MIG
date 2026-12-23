@@ -88,6 +88,7 @@ import { claimReceiptCode } from '../lib/receiptClaim';
 import { emulatorLoginEnabled, provisionEmulatorLogin } from '../lib/provisionLogin';
 import { buildPortalAccount, findPortalCustomerByEmail } from '../lib/portalCustomer';
 import { BLOCKED_STAFF_MESSAGE, messageForDisabledAuth, UNREADABLE_STAFF_MESSAGE } from '../lib/staffProfile';
+import { signInOutageMessage } from '../utils/friendlyError';
 import { resolveSignedInStaffProfile } from '../lib/staffSession';
 import { generateAutoSignatureDataUrl } from '../config/company';
 import { hasWrongRepresentative, mayAutoSignFor } from '../utils/companyRepresentative';
@@ -1059,7 +1060,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (loginRateLimitRef.current.lockedUntil > now) {
       const waitSec = Math.ceil((loginRateLimitRef.current.lockedUntil - now) / 1000);
       throw new Error(
-        `Hệ thống tạm khóa đăng nhập trong ${waitSec} giây để chống dò mật khẩu (Brute-Force Protection). Vui lòng thử lại sau!`
+        `Hệ thống tạm khóa đăng nhập trong ${waitSec} giây để chống dò mật khẩu. Vui lòng thử lại sau!`
       );
     }
   };
@@ -1193,9 +1194,12 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const code = (error as { code?: string }).code || '';
     const disabled = messageForDisabledAuth(code);
     if (disabled) throw new Error(disabled);
+    // Mất mạng hoặc bị giới hạn tạm thời: không phải sai mật khẩu, không tính vào số lần thử sai.
+    const outage = signInOutageMessage(code);
+    if (outage) throw new Error(outage);
     recordFailedLoginAttempt();
     throw new Error(
-      'Thông tin xác thực Firebase Auth (Email / Mật khẩu) không chính xác! Tài khoản chỉ do Quản trị viên cấp phát — vui lòng dùng chức năng Quên mật khẩu nếu cần đặt lại.'
+      'Email hoặc mật khẩu không đúng. Tài khoản do Quản trị viên cấp; nếu quên mật khẩu, bấm Quên mật khẩu để đặt lại.'
     );
   };
 
@@ -1210,7 +1214,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const nowStr = new Date().toLocaleString('vi-VN');
 
     if (!cleanInput || !pass) {
-      throw new Error('Vui lòng nhập đầy đủ Email/Username và Mật khẩu xác thực Firebase Auth!');
+      throw new Error('Vui lòng nhập đầy đủ email và mật khẩu.');
     }
 
     const existing = resolveAccountByIdentifier(cleanInput, userAccounts);
@@ -1255,6 +1259,8 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (!seedCustomer) {
           const disabled = messageForDisabledAuth((error as { code?: string }).code || '');
           if (disabled) throw new Error(disabled);
+          const outage = signInOutageMessage((error as { code?: string }).code);
+          if (outage) throw new Error(outage);
           recordFailedLoginAttempt();
           throw new Error('Tài khoản chưa được Quản trị viên cấp quyền hoặc mật khẩu không đúng.');
         }
@@ -1305,7 +1311,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!email) {
       await signOutFirebase().catch(() => {});
       recordFailedLoginAttempt();
-      throw new Error('Không đọc được địa chỉ Email từ phiên xác thực Google OAuth!');
+      throw new Error('Không đọc được địa chỉ email từ tài khoản Google vừa chọn.');
     }
 
     const matched = resolveAccountByIdentifier(email, userAccounts);

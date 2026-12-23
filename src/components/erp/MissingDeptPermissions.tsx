@@ -2,6 +2,13 @@ import React, { useState } from 'react';
 import type { ERPDepartmentPermission } from '../../types/erp';
 import { INITIAL_DEPT_PERMISSIONS } from '../../data/rbacSeedData';
 import { missingDeptPermissions } from '../../utils/deptPermissionSetup';
+import { friendlyError } from '../../utils/friendlyError';
+import { SUBSYSTEMS } from '../../data/migData';
+
+/** Số phân hệ người dùng quen nhìn (01, KD04, 20...) thay cho mã nội bộ. */
+function subsystemNumber(code: string): string {
+  return SUBSYSTEMS.find((item) => item.code === code)?.number || code;
+}
 
 interface Props {
   deptPermissions: ERPDepartmentPermission[];
@@ -24,7 +31,7 @@ export const MissingDeptPermissions: React.FC<Props> = ({ deptPermissions, isSup
       {missing.map((perm) => (
         <div key={perm.id} className="flex flex-wrap items-center justify-between gap-2">
           <span>
-            {perm.deptName} ({perm.deptCode}): mặc định {perm.allowedSubsystems.length} phân hệ — {perm.allowedSubsystems.join(', ')}
+            {perm.deptName}: mặc định {perm.allowedSubsystems.length} phân hệ — {perm.allowedSubsystems.map(subsystemNumber).join(', ')}
           </span>
           {isSupremeAdmin ? (
             <button
@@ -36,7 +43,7 @@ export const MissingDeptPermissions: React.FC<Props> = ({ deptPermissions, isSup
                   await upsertDeptPermission({ ...perm, updatedAt: new Date().toISOString() });
                   onShowToast(`Đã tạo cấu hình quyền cho ${perm.deptName}.`, 'success');
                 } catch (error) {
-                  onShowToast(error instanceof Error ? error.message : 'Không tạo được cấu hình quyền.', 'error');
+                  onShowToast(friendlyError(error, 'Không tạo được cấu hình quyền. Thử lại sau.'), 'error');
                 } finally {
                   setBusy('');
                 }

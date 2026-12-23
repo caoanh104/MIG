@@ -3679,7 +3679,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
                     {editingPolicyId ? 'CHẾ ĐỘ CHỈNH SỬA / BỔ SUNG TÍNH NĂNG & HỆ THỐNG' : 'KHỞI TẠO / BỔ SUNG SẢN PHẨM & CHÍNH SÁCH GIÁ'}
                   </span>
                   <span className="text-slate-600 font-medium">
-                    Đồng bộ thời gian thực lên Firestore (`erp_price_policies`) &amp; dùng chung cho Báo giá KD05 / Hợp đồng KD06
+                    Lưu ngay lên hệ thống &amp; dùng chung cho Báo giá KD05 / Hợp đồng KD06
                   </span>
                 </div>
                 <div className="flex items-center gap-2">
@@ -6271,7 +6271,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
                       </span>
                     )}
                     <span className="px-2 py-0.5 rounded bg-blue-100 text-blue-800 text-[10px] font-bold">
-                      {String(c.type || c.careType || '')}
+                      {viLabel(c.type || c.careType || '')}
                     </span>
                   </div>
                 </div>
