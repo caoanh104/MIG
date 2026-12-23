@@ -130,6 +130,8 @@ const OfficeAdminPanel: React.FC<Props> = ({ selectedEntity, onShowToast, onOpen
   const [busy, setBusy] = useState(false);
   const [rejectReason, setRejectReason] = useState('');
   const [taskStatus, setTaskStatus] = useState<Record<string, string>>({});
+  // Việc đọc thẳng từ máy chủ mà chưa giao chính thức (việc của cuộc họp cũ có thể không nằm trong danh sách việc đang đồng bộ).
+  const [looseTaskIds, setLooseTaskIds] = useState<string[]>([]);
   const [roomHits, setRoomHits] = useState<OfficeDoc[]>([]);
   const [vehicleHits, setVehicleHits] = useState<OfficeDoc[]>([]);
   const [allowRoomOverlap, setAllowRoomOverlap] = useState(false);
@@ -185,9 +187,10 @@ const OfficeAdminPanel: React.FC<Props> = ({ selectedEntity, onShowToast, onOpen
     });
   }, [docs]);
 
-  const taskIds = docs.flatMap((doc) => (doc.kind === 'MEETING' ? doc.conclusions.map((row) => row.taskId) : [])).filter(Boolean).join('|');
+  // Việc của biên bản đang mở luôn được đọc trạng thái, kể cả cuộc họp cũ nằm cuối danh sách.
+  const taskIds = taskIdsToRead(docs, tab === 'minutes' && draft?.kind === 'MEETING' ? draft : null).join('|');
   useEffect(() => {
-    const ids = [...new Set(taskIds.split('|').filter(Boolean))].slice(0, 40);
+    const ids = taskIds.split('|').filter(Boolean);
     if (!ids.length) return undefined;
     let stop = false;
     void Promise.all(ids.map(async (id) => ({ id, info: await readTaskInfo(id) }))).then((rows) => {
@@ -196,6 +199,7 @@ const OfficeAdminPanel: React.FC<Props> = ({ selectedEntity, onShowToast, onOpen
       rows.forEach((row) => { if (row.info?.status) next[row.id] = row.info.status; });
       tasks.forEach((task) => { if (ids.includes(task.id)) next[task.id] = task.status; });
       setTaskStatus(next);
+      setLooseTaskIds(rows.filter((row) => row.info && !row.info.assigned).map((row) => row.id));
     });
     return () => { stop = true; };
   }, [taskIds, tasks]);
@@ -488,6 +492,7 @@ const OfficeAdminPanel: React.FC<Props> = ({ selectedEntity, onShowToast, onOpen
   const formalize = (taskId: string) => run(async () => {
     if (!actor) return;
     await formalizeMeetingTask(actor, taskId);
+    setLooseTaskIds((prev) => prev.filter((id) => id !== taskId));
     onShowToast('Đã giao chính thức.', 'success');
   });
 
@@ -683,13 +688,13 @@ const OfficeAdminPanel: React.FC<Props> = ({ selectedEntity, onShowToast, onOpen
               <li className="text-xs text-slate-500">Chưa có cuộc họp để ghi biên bản.</li>
             )}
             {docs.filter((doc) => doc.kind === 'MEETING' && (manager || doc.ownerUid === uid || doc.participantUids.includes(uid) || doc.chairUid === uid)).map((meeting) => {
-              const progress = followUp(meeting.conclusions, Object.entries(taskStatus).map(([id, status]) => ({ id, status })));
+              const progressLabel = followUpLabel(meeting.conclusions, taskStatus, taskIds.split('|'));
               return (
                 <li key={meeting.id} className="rounded-xl border border-slate-200 p-3 text-xs">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <p className="font-bold text-slate-900">{meeting.title}</p>
-                      <p className="text-slate-500">{meeting.startsAt.replace('T', ' ')} · {statusLabel(meeting.status)} · {progress.label}</p>
+                      <p className="text-slate-500">{meeting.startsAt.replace('T', ' ')} · {statusLabel(meeting.status)} · {progressLabel}</p>
                     </div>
                     <div className="flex gap-1">
                       {(meeting.ownerUid === uid || meeting.chairUid === uid) && (
@@ -704,7 +709,7 @@ const OfficeAdminPanel: React.FC<Props> = ({ selectedEntity, onShowToast, onOpen
           </ul>
           {draft?.kind === 'MEETING' && tab === 'minutes' && (
             <MinutesForm draft={draft} people={people} tasks={Object.entries(taskStatus).map(([id, status]) => ({ id, status }))} busy={busy} onChange={patch} onSave={saveMinutes} onClose={() => setDraft(null)}
-              informalIds={mayAssign(viewerActor(currentUser, uid)) ? tasks.filter((task) => !isAssigned(task)).map((task) => task.id) : []} onFormalize={formalize}
+              informalIds={mayAssign(viewerActor(currentUser, uid)) ? [...new Set([...tasks.filter((task) => !isAssigned(task)).map((task) => task.id), ...looseTaskIds])] : []} onFormalize={formalize}
               saved={docs.find((doc) => doc.id === draft.id)?.conclusions || []} />
           )}
         </section>
