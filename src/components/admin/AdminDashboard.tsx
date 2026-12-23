@@ -1449,7 +1449,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     })),
                     ...erpContracts.flatMap((contract) =>
                       (contract.acceptances || []).flatMap((acceptance) =>
-                        acceptance.items.flatMap((item) =>
+                        (acceptance.items || []).flatMap((item) =>
                           expandSerialRange(item.serialRange).map((serialNumber) => ({
                             serialNumber,
                             productName: item.name,
