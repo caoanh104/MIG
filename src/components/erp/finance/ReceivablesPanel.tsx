@@ -233,6 +233,12 @@ export default function ReceivablesPanel({
           </div>
         ))}
       </div>
+      {asOf < vietnamTodayIso() && (
+        <p role="note" className="rounded-lg border border-amber-200 bg-amber-50 p-2 text-amber-900">
+          Đang xem theo một ngày đã qua. Số đã thu và còn phải thu vẫn là số đến hôm nay, chỉ số ngày quá hạn tính theo ngày đã chọn.
+          Biên bản đối chiếu gửi khách nên lập theo ngày hôm nay để tổng đã thanh toán khớp danh sách phiếu thu.
+        </p>
+      )}
       {t.unscheduled > 0 && (
         <p className="text-slate-500">
           Trong "Trong hạn" có {money(t.unscheduled)} đ chưa lập đề nghị thanh toán (chưa có hạn thu).
