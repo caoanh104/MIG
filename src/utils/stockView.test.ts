@@ -46,3 +46,23 @@ assert.equal(canDecideApprovalItem(otherHead, stk), false);
 assert.equal(canDecideApprovalItem(mhHead, { ...(stk as object), routeTo: 'BAN_TONG_GIAM_DOC' } as never), false);
 assert.equal(canDecideApprovalItem(mhHead, { ...(stk as object), createdByUid: 'h' } as never), false);
 console.log('stockView.test.ts (duyệt đề nghị mua): passed');
+
+// Mã hồ sơ nhân sự khác mã đăng nhập: nút "Duyệt", "Nhận bàn giao" phải ẩn với chính người lập, như máy chủ xét.
+import { whoOf } from './stockView';
+import { canDecidePr } from '../../functions/src/stockPurchase';
+import { canReceiveHandover } from '../../functions/src/orderFlow';
+{
+  const head = { id: 'usr-truong-mh', role: 'DEPT_HEAD', status: 'ACTIVE', accountKind: 'STAFF', departmentCode: 'PHONG_MUA_HANG_KHO', entity: 'MIG' };
+  const ownPr = { entity: 'MIG', routeTo: 'TRUONG_PHONG_MH', createdByUid: 'uid-dang-nhap' };
+  const now = Date.parse('2026-12-23T03:00:00Z');
+  assert.equal(whoOf(head, 'uid-dang-nhap').uid, 'uid-dang-nhap');
+  assert.equal(whoOf(head).uid, 'usr-truong-mh', 'không có mã đăng nhập thì lấy mã hồ sơ');
+  assert.equal(whoOf(head, '').uid, 'usr-truong-mh');
+  assert.equal(canDecidePr(whoOf(head, 'uid-dang-nhap'), ownPr, now), false, 'không tự duyệt đề nghị do mình lập');
+  assert.equal(canDecidePr(whoOf(head, 'uid-nguoi-khac'), ownPr, now), true);
+  const board = { id: 'usr-tgd', role: 'STAFF', status: 'ACTIVE', accountKind: 'STAFF', departmentCode: 'BAN_TONG_GIAM_DOC', entity: 'ALL' };
+  const sent = { kind: 'HANDOVER', type: 'SX_KD', entity: 'MIG', status: 'SENT', sentByUid: 'uid-tgd' };
+  assert.equal(canReceiveHandover(whoOf(board, 'uid-tgd'), sent, now), false, 'người giao không tự nhận phiếu của mình');
+  assert.equal(canReceiveHandover(whoOf(board, 'uid-khac'), sent, now), true);
+}
+console.log('stockView.test.ts (mã đăng nhập): passed');

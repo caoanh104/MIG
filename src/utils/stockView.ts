@@ -85,9 +85,13 @@ export function cardTotals(rows: D[], allWarehouses: boolean): { inQty: number; 
 /** Người dùng giao diện → Who cho các hàm quyền dùng chung với máy chủ (chỉ để ẩn/hiện nút). */
 type UserLike = object | null | undefined;
 
-export function whoOf(user: UserLike): Who {
+/**
+ * `uid`: mã đăng nhập (Firebase Auth) của phiên. Máy chủ so mã này với người lập phiếu ("không tự duyệt đề nghị
+ * do mình lập"); mã hồ sơ nhân sự có thể khác mã đăng nhập nên không dùng thay được. Bỏ trống thì lấy mã hồ sơ.
+ */
+export function whoOf(user: UserLike, uid?: string | null): Who {
   const u = (user || null) as D | null;
-  return { uid: t(u?.id), admin: u?.role === 'SUPREME_ADMIN', actor: u };
+  return { uid: uid || t(u?.id), admin: u?.role === 'SUPREME_ADMIN', actor: u };
 }
 
 export function stockAbilities(user: UserLike, entity: string) {
