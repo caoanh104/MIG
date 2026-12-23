@@ -11,6 +11,10 @@ export interface DigitalSignatureInfo {
   method: 'draw' | 'auto' | 'upload';
   hasRedSeal?: boolean;
   ipOrDevice?: string;
+  /** Khách ký một chứng từ của hợp đồng: chữ ký này thuộc chứng từ đó, không phải hợp đồng (src/utils/customerSignature.ts). */
+  signedFor?: { type: 'paymentRequest' | 'liquidation'; id: string };
+  /** Chữ ký khách trên chính hợp đồng đã có trước khi ký chứng từ. */
+  contractSignature?: DigitalSignatureInfo;
 }
 
 export type DecisionRoleType =

@@ -1,5 +1,5 @@
 /**
- * refreshSigningSnapshot: đưa nội dung hợp đồng mới nhất vào các liên kết ký đã gửi khách.
+ * refreshSigningSnapshot: đưa nội dung hợp đồng mới nhất vào liên kết ký hiện hành đã gửi khách.
  * Trình duyệt chỉ gửi mã hợp đồng; quyền và cách chép ở signingSnapshot.ts. Không trả mã liên kết về trình duyệt.
  * Dùng tài khoản dịch vụ mig-chat như postContractReceipt, không cần cấp IAM mới.
  */
@@ -10,7 +10,9 @@ import { CHAT_SERVICE_ACCOUNT } from './chatFiles';
 import { CONTRACT_COLLECTION, isActive, type Doc } from './orderFlow';
 import { whoFor } from './orderFlowWrite';
 import { persistedWho } from './receiptPosting';
-import { canRefresh, isLive, isTrusted, refreshedPayload, SECRET_COLLECTION, TOKEN_COLLECTION } from './signingSnapshot';
+import {
+  ACCEPTANCE_COLLECTION, canRefresh, currentToken, isCurrentLink, PROOF_COLLECTION, refreshedPayload, SECRET_COLLECTION, TOKEN_COLLECTION
+} from './signingSnapshot';
 
 const DATABASE_ID = 'ai-studio-migenterprisepla-81a490a9-3dae-4246-986a-7e31b2ea7156';
 
@@ -45,26 +47,24 @@ export const refreshSigningSnapshot = onCall({ region: 'asia-southeast1', servic
   }
   if (!first.exists) throw new HttpsError('not-found', 'Không tìm thấy hợp đồng.');
 
-  // Một giao dịch cho mỗi liên kết: bản chụp có thể lớn, và luôn chép từ hợp đồng tại đúng thời điểm ghi.
-  const found = await store.collection(TOKEN_COLLECTION).where('docId', '==', contractId).select('docId', 'docType', 'status').get();
-  let updated = 0;
-  let skipped = 0;
-  for (const { ref } of found.docs.filter((d) => isLive(d.data(), contractId))) {
-    const done = await store.runTransaction(async (tx) => {
-      const [tokenSnap, contractSnap, secretSnap] = await tx.getAll(ref, contractRef, store.collection(SECRET_COLLECTION).doc(contractId));
-      const token = tokenSnap.data() as Doc | undefined;
-      if (!contractSnap.exists || !isLive(token, contractId)) return null;
-      const contract: Doc = { ...(contractSnap.data() as Doc), id: contractId };
-      if (!canRefresh(who, contract)) return null;
-      const secret = secretSnap.exists ? (secretSnap.data() as Doc) : null;
-      const authorId = secret?.token === ref.id ? secret.createdByUid : '';
-      const author = idOk(authorId) ? await tx.get(store.collection('erp_users').doc(authorId)) : null;
-      if (!isTrusted(ref.id, token.payload, contract, secret, author?.exists ? (author.data() as Doc) : null)) return false;
-      tx.update(ref, { payload: refreshedPayload(token.payload, contract), updatedAt: new Date().toISOString() });
-      return true;
-    });
-    if (done === true) updated += 1;
-    if (done === false) skipped += 1;
-  }
-  return { updated, skipped };
+  return store.runTransaction(async (tx) => {
+    const data = (snap: FirebaseFirestore.DocumentSnapshot) => (snap.exists ? (snap.data() as Doc) : null);
+    const [contractSnap, secretSnap, proofSnap] = await tx.getAll(
+      contractRef, store.collection(SECRET_COLLECTION).doc(contractId), store.collection(PROOF_COLLECTION).doc(contractId));
+    const contract: Doc = { ...(data(contractSnap) || {}), id: contractId };
+    const secret = data(secretSnap);
+    const tokenId = currentToken(secret);
+    if (!contractSnap.exists || !tokenId) return { updated: 0, skipped: 0 };
+    if (!canRefresh(who, contract)) throw new HttpsError('permission-denied', 'Tài khoản không có quyền với hợp đồng này.');
+    const tokenRef = store.collection(TOKEN_COLLECTION).doc(tokenId);
+    const authorId = secret?.createdByUid;
+    const token = data(await tx.get(tokenRef));
+    const author = idOk(authorId) ? data(await tx.get(store.collection('erp_users').doc(authorId))) : null;
+    if (!token || !isCurrentLink(token, secret, author, contract)) return { updated: 0, skipped: 1 };
+    const ids = (Array.isArray(contract.acceptances) ? contract.acceptances as Doc[] : []).map((a) => a?.id).filter(idOk);
+    const found = ids.length ? await tx.getAll(...ids.map((id) => store.collection(ACCEPTANCE_COLLECTION).doc(id))) : [];
+    const acceptances = found.filter((d) => d.exists).map((d) => ({ ...(d.data() as Doc), id: d.id }));
+    tx.update(tokenRef, { payload: refreshedPayload(token.payload, contract, { proof: data(proofSnap), acceptances }), updatedAt: new Date().toISOString() });
+    return { updated: 1, skipped: 0 };
+  });
 });

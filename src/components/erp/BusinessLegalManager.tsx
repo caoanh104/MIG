@@ -1,3 +1,4 @@
+import { copyContractLink } from '../../lib/signingSnapshotApi';
 import { Modal } from '../common/Modal';
 import { DraftRestoreNotice } from '../common/DraftRestoreNotice';
 import { useDraftAutosave } from '../../hooks/useDraftAutosave';
@@ -170,7 +171,7 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
     return true;
   };
 
-  const handleCopySignLink = (
+  const handleCopySignLink = async (
     type: 'quote' | 'contract',
     docId: string,
     codeLabel: string
@@ -184,7 +185,10 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
       if (quote && releaseBlocked(quote)) return;
     }
     const url = getPublicSigningUrl(type, docId);
-    navigator.clipboard.writeText(url);
+    const contract = type === 'contract' ? contracts.find((item) => item.id === docId) : undefined;
+    if (contract) {
+      if (!(await copyContractLink(contract, url))) return;
+    } else navigator.clipboard.writeText(url);
     onShowToast(`Đã sao chép đường link Ký số 2 bên của ${codeLabel}!`, 'info');
   };
 

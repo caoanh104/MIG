@@ -7,6 +7,7 @@ import { ERPContract, ContractAcceptance } from '../../types/erp';
 import { getCompanyProfile } from '../../config/company';
 import { representativeSignature } from '../../utils/companyRepresentative';
 import { RepresentativeNotice } from './RepresentativeNotice';
+import { copyContractLink } from '../../lib/signingSnapshotApi';
 import {
   printAcceptanceA4,
   exportAcceptanceToWord,
@@ -132,10 +133,9 @@ export const ContractAcceptanceModal: React.FC<ContractAcceptanceModalProps> = (
     }
   };
 
-  const handleCopySigningLink = (doc: ContractAcceptance) => {
+  const handleCopySigningLink = async (doc: ContractAcceptance) => {
     const typeKey = doc.type === 'HANDOVER' ? 'handover' : 'acceptance';
-    const url = getPublicSigningUrl(typeKey, contract.id, doc.id);
-    navigator.clipboard.writeText(url);
+    if (!(await copyContractLink(contract, getPublicSigningUrl(typeKey, contract.id, doc.id), doc))) return;
     setCopiedLink(true);
     setTimeout(() => setCopiedLink(false), 3000);
   };

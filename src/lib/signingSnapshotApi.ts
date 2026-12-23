@@ -1,21 +1,21 @@
 /**
- * Liên kết ký gửi khách đọc bản chụp hợp đồng. Hàm máy chủ refreshSigningSnapshot (functions/src/signingSnapshot.ts)
- * chép nội dung mới nhất vào mọi liên kết còn hiệu lực, kể cả liên kết đã gửi trước đó.
- * Trình duyệt chỉ gửi mã hợp đồng. Máy chủ chưa có hàm này thì chạy như trước: tự lưu bản chụp cho liên kết của phiên này.
+ * Liên kết ký gửi khách của hợp đồng.
+ * - Mỗi hợp đồng có một liên kết hiện hành, mã ghi ở erp_signing_secrets. Đổi mã thì liên kết đã gửi khách không ký được nữa,
+ *   nên chỉ lập liên kết khi hợp đồng chưa có, hoặc khi người dùng đồng ý lập mới.
+ * - Liên kết đọc bản chụp hợp đồng. Hàm máy chủ refreshSigningSnapshot (functions/src/signingSnapshot.ts) chép nội dung mới nhất vào.
+ *   Máy chủ chưa có hàm này thì chỉ quản trị tự cập nhật được bản chụp.
  */
-import type { ERPContract } from '../types/erp';
-import { firebaseApp, saveSigningCapabilityToken } from './firebase';
+import { doc, runTransaction, updateDoc } from 'firebase/firestore';
+import type { ContractAcceptance, ERPContract } from '../types/erp';
+import { placeCustomerSignature } from '../utils/customerSignature';
+import { auth, db, firebaseApp, generateCryptoSignToken, saveErpDocument, saveSigningSecretOnly, sanitizeDocId } from './firebase';
 
-interface RefreshResult {
-  updated: number;
-  /** Liên kết còn hiệu lực nhưng máy chủ không xác nhận được nguồn nên không chép. */
-  skipped: number;
-}
+type Refresh = 'fresh' | 'untrusted' | 'unavailable';
+type Claim = { token: string; created: boolean } | 'locked' | 'failed';
 
 let emulatorConnected = false;
 
-/** null: chưa làm mới được (máy chủ chưa có hàm, mất mạng, không có quyền). */
-async function refreshSigningSnapshot(contractId: string): Promise<RefreshResult | null> {
+async function callRefresh(contractId: string): Promise<Refresh> {
   try {
     const { getFunctions, httpsCallable, connectFunctionsEmulator } = await import('firebase/functions');
     const functions = getFunctions(firebaseApp, 'asia-southeast1');
@@ -27,37 +27,122 @@ async function refreshSigningSnapshot(contractId: string): Promise<RefreshResult
       }
       emulatorConnected = true;
     }
-    const call = httpsCallable<{ contractId: string }, RefreshResult>(functions, 'refreshSigningSnapshot', { timeout: 15000 });
-    return (await call({ contractId })).data;
+    const call = httpsCallable<{ contractId: string }, { updated: number; skipped: number }>(functions, 'refreshSigningSnapshot', { timeout: 15000 });
+    return (await call({ contractId })).data.skipped ? 'untrusted' : 'fresh';
   } catch (error) {
-    console.warn('Could not refresh signing links:', error);
-    return null;
+    console.warn('Could not refresh signing link:', error);
+    return 'unavailable';
   }
 }
 
-const saveOwnLink = (token: string, contract: ERPContract) =>
-  saveSigningCapabilityToken({ token, docId: contract.id, docType: 'contract', payload: contract });
+const isDenied = (error: unknown) => (error as { code?: string } | null)?.code === 'permission-denied';
 
-/**
- * Sau khi lưu hợp đồng. Chỉ lập liên kết mới khi hợp đồng chưa có liên kết nào làm mới được,
- * vì lập mới sẽ thay mã ký và liên kết đã gửi khách không ký được nữa.
- * Trả false khi khách mở liên kết có thể chưa thấy nội dung vừa lưu.
- */
-export async function refreshContractLinks(token: string, contract: ERPContract): Promise<boolean> {
-  const result = await refreshSigningSnapshot(contract.id);
-  if (result && result.updated > 0) return result.skipped === 0;
-  const saved = await saveOwnLink(token, contract);
-  return saved && !result?.skipped;
+/** Bản chụp do trình duyệt lập: cả hợp đồng trên máy chủ, bỏ mã liên kết, như trước nay. */
+function snapshotOf(data: Record<string, unknown>, id: string): Record<string, unknown> {
+  const copy = { ...placeCustomerSignature(data as unknown as ERPContract), id } as unknown as Record<string, unknown>;
+  delete copy.signToken;
+  delete copy.verifyToken;
+  return copy;
 }
 
-const shared = new Map<string, string>();
+/** Lấy liên kết hiện hành; chưa có thì lập. 'locked': đã có nhưng người này không được xem mã (rules). */
+async function claimContractLink(contractId: string, replace = false): Promise<Claim> {
+  const id = sanitizeDocId(contractId);
+  const uid = auth.currentUser?.uid;
+  if (!uid) return 'failed';
+  const secretRef = doc(db, 'erp_signing_secrets', id);
+  let reading = true;
+  try {
+    return await runTransaction(db, async (tx) => {
+      reading = true;
+      const contract = await tx.get(doc(db, 'erp_contracts', id));
+      if (!contract.exists()) return 'failed';
+      if (!replace) {
+        const secret = await tx.get(secretRef);
+        const token = String(secret.data()?.token || '');
+        if (secret.data()?.status === 'ACTIVE' && token.length >= 16) {
+          const link = await tx.get(doc(db, 'erp_signing_tokens', token));
+          if (link.data()?.status === 'ACTIVE' && link.data()?.docId === id) return { token, created: false };
+        }
+      }
+      reading = false;
+      const token = generateCryptoSignToken();
+      const base = { docId: id, docType: 'contract', token, status: 'ACTIVE', updatedAt: new Date().toISOString() };
+      tx.set(doc(db, 'erp_signing_tokens', token), { ...base, id: token, payload: snapshotOf(contract.data(), id) });
+      tx.set(secretRef, { ...base, id, createdByUid: uid });
+      return { token, created: true };
+    });
+  } catch (error) {
+    console.warn('Could not open signing link:', error);
+    return reading && !replace && isDenied(error) ? 'locked' : 'failed';
+  }
+}
 
-/** Khi lấy liên kết gửi khách: lưu liên kết của phiên này rồi làm mới. Trang ký gọi mỗi lần vẽ lại nên chỉ làm mới khi hợp đồng đổi. */
-export async function shareContractLink(token: string, contract: ERPContract): Promise<void> {
-  await saveOwnLink(token, contract);
-  const version = String(contract.updatedAt || '');
-  if (shared.get(contract.id) === version) return;
-  shared.set(contract.id, version);
-  // Chưa làm mới được thì lần lấy liên kết sau 30 giây sẽ thử lại.
-  if (!(await refreshSigningSnapshot(contract.id))) setTimeout(() => shared.delete(contract.id), 30000);
+/** Quản trị tự cập nhật bản chụp khi máy chủ chưa có hàm. Hợp đồng chưa có liên kết thì không có gì phải cập nhật. */
+async function refreshAsAdmin(contractId: string): Promise<boolean> {
+  const id = sanitizeDocId(contractId);
+  try {
+    const found = await runTransaction(db, async (tx) => {
+      const secret = await tx.get(doc(db, 'erp_signing_secrets', id));
+      const contract = await tx.get(doc(db, 'erp_contracts', id));
+      const token = String(secret.data()?.token || '');
+      return secret.data()?.status === 'ACTIVE' && token.length >= 16 && contract.exists() ? { token, payload: snapshotOf(contract.data(), id) } : null;
+    });
+    if (found) await updateDoc(doc(db, 'erp_signing_tokens', found.token), { payload: found.payload, updatedAt: new Date().toISOString() });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Sau khi lưu hợp đồng. false: khách mở liên kết đã gửi có thể chưa thấy nội dung vừa lưu. */
+export async function refreshContractLink(contractId: string): Promise<boolean> {
+  const result = await callRefresh(contractId);
+  return result === 'unavailable' ? refreshAsAdmin(contractId) : result === 'fresh';
+}
+
+const REPLACE_NOTE = 'Lập liên kết mới thì liên kết cũ không ký được nữa. Lập liên kết mới?';
+
+/**
+ * Sao chép liên kết ký của hợp đồng (hoặc một chứng từ của hợp đồng). `url` dựng sẵn, mã liên kết được thay bằng mã hiện hành.
+ * Trả true khi đã có liên kết trong bộ nhớ tạm.
+ */
+export async function copyContractLink(contract: ERPContract, url: string, acceptance?: ContractAcceptance): Promise<boolean> {
+  let link = await claimContractLink(contract.id);
+  let question = '';
+  if (link === 'locked') question = `Hợp đồng đã có liên kết do người khác lập. Có thể nhờ người đó hoặc trưởng phòng sao chép lại. ${REPLACE_NOTE}`;
+  else if (link !== 'failed' && !link.created && (await callRefresh(contract.id)) === 'untrusted') {
+    question = `Liên kết hiện có không cập nhật được nội dung mới. ${REPLACE_NOTE}`;
+  }
+  if (question) {
+    if (!window.confirm(question)) return false;
+    link = await claimContractLink(contract.id, true);
+  }
+  if (typeof link === 'string') {
+    window.alert('Chưa lấy được liên kết ký. Kiểm tra kết nối rồi thử lại.');
+    return false;
+  }
+  if (acceptance) await shareAcceptance(contract, acceptance, link.token);
+  const target = new URL(url);
+  target.searchParams.set('token', link.token);
+  try {
+    await navigator.clipboard.writeText(target.toString());
+  } catch {
+    window.prompt('Sao chép liên kết này để gửi khách:', target.toString());
+  }
+  return true;
+}
+
+/** Biên bản nghiệm thu, bàn giao: khách ký trên erp_acceptances, cần mã ký riêng cùng liên kết. */
+async function shareAcceptance(contract: ERPContract, acceptance: ContractAcceptance, token: string): Promise<void> {
+  await saveSigningSecretOnly(acceptance.id, acceptance.type === 'HANDOVER' ? 'handover' : 'acceptance', token);
+  // Người không có quyền ghi biên bản vẫn sao chép được liên kết, như trước.
+  await saveErpDocument('erp_acceptances', {
+    ...acceptance,
+    contractId: contract.id,
+    entity: contract.entity,
+    customerName: contract.partnerName,
+    customerEmail: contract.customerEmail || '',
+    viewerEmails: contract.viewerEmails || []
+  }).catch(() => {});
 }

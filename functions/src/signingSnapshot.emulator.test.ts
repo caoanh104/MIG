@@ -93,18 +93,21 @@ async function main() {
   await contractRef.set({ ...base, paymentRequests: [{ id: 'p1', code: 'DNTT-1', requestedAmount: 100, status: 'PENDING' }], callOffs: [{ id: 'o1', floorPriceVnd: 500 }] });
   const token = (name: string, extra: Record<string, unknown> = {}) =>
     tokenRef(T(name)).set({ id: T(name), token: T(name), docId: 'ss-hd', docType: 'contract', status: 'ACTIVE', payload: base, updatedAt: 'cu', ...extra });
-  const sign = { signed: true, signerName: 'Khách' };
-  await token('cu');
-  await token('moi');
-  await token('khach-ky', { payload: { ...base, value: 600, partyASignature: sign } });
+  const sign = { signed: true, signerName: 'Khách', signedAt: 'x', signatureDataUrl: 'anh' };
+  const secretFor = (name: string, uid: string, extra: Record<string, unknown> = {}) =>
+    secretRef.set({ id: 'ss-hd', docId: 'ss-hd', docType: 'contract', token: T(name), status: 'ACTIVE', createdByUid: uid, ...extra });
+  await token('hien-hanh');
+  await token('thay-roi');
   await token('da-ky', { status: 'SIGNED' });
   await token('thu-hoi', { status: 'REVOKED' });
   await token('het-han', { status: 'EXPIRED' });
   await token('bao-gia', { docType: 'quote' });
   await token('hd-khac', { docId: 'ss-khac' });
-  await token('tu-tao', { payload: { id: 'ss-hd' } });
-  const untouched = ['da-ky', 'thu-hoi', 'het-han', 'bao-gia', 'hd-khac', 'tu-tao'];
-  const before = await Promise.all(untouched.map(async (n) => (await tokenRef(T(n)).get()).data()));
+  await token('tu-tao');
+  const untouched = ['thay-roi', 'da-ky', 'thu-hoi', 'het-han', 'bao-gia', 'hd-khac', 'tu-tao'];
+  const others = () => Promise.all(untouched.map(async (n) => (await tokenRef(T(n)).get()).data()));
+  const before = await others();
+  await secretFor('hien-hanh', 'ss-kd');
 
   const kd = await person('ss-kd', { departmentCode: 'PHONG_KINH_DOANH' });
   const outsider = await person('ss-mig', { departmentCode: 'PHONG_KINH_DOANH', entity: 'MIG' });
@@ -125,31 +128,44 @@ async function main() {
     if (allowed) continue;
     assert.equal((await refresh(who)).error?.status, 'PERMISSION_DENIED', name);
   }
-  assert.equal(await requestsOn('cu'), '', 'người bị từ chối không làm đổi liên kết');
+  assert.equal(await requestsOn('hien-hanh'), '', 'người bị từ chối không làm đổi liên kết');
   assert.equal((await refresh(kd, { contractId: 'a/b' })).error?.status, 'INVALID_ARGUMENT');
   assert.equal((await refresh(kd, { contractId: 'khong-co' })).error?.status, 'NOT_FOUND');
 
   // Nội dung trình duyệt gửi kèm bị bỏ qua; không trả mã liên kết
   const total = (await db.collection('erp_signing_tokens').get()).size;
   const done = await refresh(kd, { payload: { value: 1 }, tokenId: T('thu-hoi') });
-  assert.deepEqual(done.result, { updated: 3, skipped: 1 }, JSON.stringify(done));
-  for (const name of ['cu', 'moi', 'khach-ky']) assert.equal(await requestsOn(name), 'p1', name);
-  const fresh = (await tokenRef(T('cu')).get()).data() as Record<string, any>;
-  assert.equal(fresh.payload.value, 700);
-  assert.equal('callOffs' in fresh.payload, false, 'giá sàn không vào liên kết');
-  assert.equal(fresh.status, 'ACTIVE');
-  const signed = (await tokenRef(T('khach-ky')).get()).get('payload');
-  assert.deepEqual([signed.value, signed.partyASignature], [600, sign], 'phần khách đã ký giữ nguyên');
-  assert.deepEqual(await Promise.all(untouched.map(async (n) => (await tokenRef(T(n)).get()).data())), before);
+  assert.deepEqual(done.result, { updated: 1, skipped: 0 }, JSON.stringify(done));
+  assert.equal(await requestsOn('hien-hanh'), 'p1');
+  const fresh = (await tokenRef(T('hien-hanh')).get()).data() as Record<string, any>;
+  assert.deepEqual([fresh.payload.value, fresh.status, 'callOffs' in fresh.payload], [700, 'ACTIVE', false]);
+  for (const [name, who, allowed] of people) if (allowed) assert.equal((await refresh(who)).result?.updated, 1, name);
+
+  // Mã ký trỏ tới liên kết không còn hiệu lực, không phải của hợp đồng này, hoặc do người không có quyền lập
+  for (const name of ['da-ky', 'thu-hoi', 'het-han', 'bao-gia', 'hd-khac']) {
+    await secretFor(name, 'ss-kd');
+    assert.deepEqual((await refresh(kd)).result, { updated: 0, skipped: 1 }, name);
+  }
+  for (const uid of ['ss-mig', 'ss-khoa', 'ss-khach', 'khong-ro']) {
+    await secretFor('tu-tao', uid);
+    assert.deepEqual((await refresh(kd)).result, { updated: 0, skipped: 1 }, `người lập ${uid}`);
+  }
+  await secretFor('hien-hanh', 'ss-kd', { status: 'REVOKED' });
+  assert.deepEqual((await refresh(kd)).result, { updated: 0, skipped: 0 });
+  assert.deepEqual(await others(), before);
   assert.equal((await db.collection('erp_signing_tokens').get()).size, total, 'không tạo liên kết mới');
 
-  // Mã ký hiện hành: tin theo người lập
-  await secretRef.set({ id: 'ss-hd', docId: 'ss-hd', docType: 'contract', token: T('tu-tao'), status: 'ACTIVE', createdByUid: 'ss-mig' });
-  assert.equal((await refresh(kd)).result?.skipped, 1, 'người khác pháp nhân tự lập');
-  await secretRef.update({ createdByUid: 'ss-kd' });
-  assert.deepEqual((await refresh(kd)).result, { updated: 4, skipped: 0 });
-
-  for (const [name, who, allowed] of people) if (allowed) assert.equal((await refresh(who)).result?.skipped, 0, name);
+  // Khách đã ký hợp đồng và biên bản qua liên kết: nội dung lúc ký giữ nguyên, đề nghị mới vẫn vào
+  await secretFor('hien-hanh', 'ss-kd');
+  await tokenRef(T('hien-hanh')).update({ 'payload.acceptances': [{ id: 'ss-a1', acceptedValue: 50, status: 'PENDING' }] });
+  await db.collection('erp_party_a_proofs').doc('ss-hd').set({ docId: 'ss-hd', token: T('hien-hanh'), partyASignature: sign });
+  await db.collection('erp_acceptances').doc('ss-a1').set({ id: 'ss-a1', contractId: 'ss-hd', partyASignature: sign });
+  await contractRef.update({ value: 999, partyASignature: sign, acceptances: [{ id: 'ss-a1', acceptedValue: 60, status: 'PENDING' }],
+    paymentRequests: [{ id: 'p1', requestedAmount: 100 }, { id: 'p2', requestedAmount: 5 }] });
+  assert.equal((await refresh(kd)).result?.updated, 1);
+  const kept = (await tokenRef(T('hien-hanh')).get()).get('payload');
+  assert.deepEqual([kept.value, kept.partyASignature, kept.acceptances[0].acceptedValue, kept.acceptances[0].partyASignature], [700, sign, 50, sign]);
+  assert.equal(await requestsOn('hien-hanh'), 'p1,p2');
 
   console.log('signingSnapshot.emulator.test.ts: passed');
 }

@@ -2,14 +2,16 @@
  * Làm mới bản chụp hợp đồng mà liên kết ký gửi khách đang đọc (erp_signing_tokens). Lõi thuần, không phụ thuộc firebase-admin.
  *
  * - Chỉ chép PUBLIC_KEYS từ hợp đồng trên máy chủ. Trường khác giữ đúng như bản chụp cũ, nên không lộ thêm thông tin nội bộ.
- * - Phần nào trong bản chụp đã có chữ ký khách thì giữ nguyên phần đó.
- * - Chỉ chép vào liên kết xác nhận được là do người có quyền với hợp đồng lập (isTrusted).
+ * - Phần khách đã ký giữ nguyên nội dung lúc ký.
+ * - Chỉ chép vào liên kết hiện hành, do người có quyền với hợp đồng lập (isCurrentLink).
  */
 import { isActive, isBoard, type Doc, type Who } from './orderFlow';
 import { entityOf } from './receiptPosting';
 
 export const TOKEN_COLLECTION = 'erp_signing_tokens';
 export const SECRET_COLLECTION = 'erp_signing_secrets';
+export const PROOF_COLLECTION = 'erp_party_a_proofs';
+export const ACCEPTANCE_COLLECTION = 'erp_acceptances';
 
 /** Nội dung hợp đồng khách ký. */
 const TERM_KEYS = [
@@ -36,57 +38,86 @@ export function canRefresh(w: Who, contract: Doc): boolean {
     ['MIG', 'MVN', 'MSG'].includes(entity) && (isBoard(w) || entityOf(p) === entity);
 }
 
-/** Bản chụp có cùng một dòng (mã và số tiền) với hợp đồng: người tạo token đã đọc được hợp đồng này. */
-function sharesRow(payload: Doc, contract: Doc): boolean {
-  return [['items', 'unitPrice'], ['paymentRequests', 'requestedAmount'], ['acceptances', 'acceptedValue']].some(([list, money]) => {
-    const known = rows(contract[list]);
-    return rows(payload[list]).some((a) =>
-      typeof a[money] === 'number' && (a[money] as number) > 0 && known.some((b) => b.id === a.id && b[money] === a[money]));
-  });
+/**
+ * Liên kết hiện hành: đúng mã ký đang ghi ở erp_signing_secrets/{contractId}, và do người có quyền với hợp đồng lập
+ * (rules bắt createdByUid là chính người ghi). Token không ghi người lập nên không tin gì khác trên token.
+ */
+export function isCurrentLink(token: Doc | null, secret: Doc | null, author: Doc | null, contract: Doc): boolean {
+  return !!token && !!secret && token.docType === 'contract' && token.status === 'ACTIVE' && token.docId === contract.id &&
+    secret.docType === 'contract' && !!author && canRefresh({ uid: '', admin: false, actor: author }, contract);
 }
 
-/** Token do người có quyền với hợp đồng lập: hoặc là mã ký hiện hành của người đó, hoặc bản chụp khớp hợp đồng. */
-export function isTrusted(tokenId: string, payload: unknown, contract: Doc, secret: Doc | null, secretAuthor: Doc | null): boolean {
-  if (secret?.token === tokenId && secretAuthor && canRefresh({ uid: '', admin: false, actor: secretAuthor }, contract)) return true;
-  return isDoc(payload) && sharesRow(payload, contract);
+/** Mã liên kết đang còn dùng để ký, '' khi hợp đồng chưa có hoặc đã thu hồi. */
+export function currentToken(secret: Doc | null): string {
+  return secret?.status === 'ACTIVE' && typeof secret.token === 'string' && /^[^/]{16,256}$/.test(secret.token) ? secret.token : '';
 }
 
-/** Chứng từ con khách đã ký trên bản chụp: chỉ theo hợp đồng về trạng thái và chữ ký Bên B. */
-function mergeSigned(old: Doc | undefined, next: Doc | undefined): Doc | undefined {
-  if (!old || !signed(old.partyASignature)) return next;
-  if (!next) return old;
-  const merged: Doc = { ...old };
+/**
+ * Khách ký đề nghị thanh toán, biên bản thanh lý thì trang ký vẫn phải ghi vào partyASignature của hợp đồng (rules), kèm signedFor.
+ * Đưa chữ ký về đúng chứng từ. Cùng quy tắc với src/utils/customerSignature.ts.
+ */
+function placeSignature(contract: Doc): Doc {
+  const sig = contract.partyASignature;
+  if (!isDoc(sig) || !isDoc(sig.signedFor)) return contract;
+  const { contractSignature, ...own } = sig;
+  const target = sig.signedFor.id;
+  const put = (row: Doc): Doc => (row.id === target && !signed(row.partyASignature) ? { ...row, partyASignature: own } : row);
+  const next: Doc = { ...contract, paymentRequests: rows(contract.paymentRequests).map(put) };
+  if (isDoc(contract.liquidation)) next.liquidation = put(contract.liquidation);
+  if (isDoc(contractSignature)) next.partyASignature = contractSignature;
+  else delete next.partyASignature;
+  return next;
+}
+
+/** Phần khách đã ký giữ nội dung lúc ký (bản chụp là thứ khách đã thấy); chỉ theo hợp đồng về trạng thái và chữ ký Bên B. */
+function mergeSigned(old: Doc | undefined, next: Doc | undefined, signature?: unknown): Doc | undefined {
+  const sig = [old?.partyASignature, next?.partyASignature, signature].find(signed);
+  if (!sig) return next;
+  if (!old || !next) return { ...(next || old), partyASignature: sig };
+  const merged: Doc = { ...old, partyASignature: sig };
   for (const key of ['status', 'partyBSignature']) if (next[key] !== undefined) merged[key] = next[key];
   return merged;
 }
 
-export function refreshedPayload(oldPayload: unknown, contract: Doc): Doc {
+export interface SignedSource {
+  /** erp_party_a_proofs/{contractId}: khách đã ký qua liên kết. */
+  proof: Doc | null;
+  /** erp_acceptances của hợp đồng: chữ ký khách trên biên bản nằm ở đây, không nằm trên hợp đồng. */
+  acceptances: Doc[];
+}
+
+export function refreshedPayload(oldPayload: unknown, stored: Doc, source: SignedSource): Doc {
   const old = isDoc(oldPayload) ? oldPayload : {};
+  const contract = placeSignature(stored);
   const next: Doc = { ...old, id: contract.id, entity: entityOf(contract) };
-  const keepTerms = signed(old.partyASignature);
+  // Hợp đồng lập từ báo giá mang sẵn chữ ký trên báo giá; chỉ khóa nội dung khi khách đã ký chính hợp đồng này qua liên kết.
+  const proofSig = isDoc(source.proof?.partyASignature) ? source.proof?.partyASignature as Doc : {};
+  const sig = contract.partyASignature;
+  const signedHere = isDoc(sig) && signed(sig) &&
+    [proofSig, isDoc(proofSig.contractSignature) ? proofSig.contractSignature : {}].some((p) =>
+      !isDoc(p.signedFor) && signed(p) && p.signedAt === sig.signedAt && p.signatureDataUrl === sig.signatureDataUrl);
+  // Chữ ký chỉ còn trên bản chụp (đã bị ghi đè trên hợp đồng) thì cũng giữ nguyên.
+  const keepTerms = Array.isArray(old.items) && (signedHere || (!signed(sig) && signed(old.partyASignature)));
   for (const key of PUBLIC_KEYS) {
-    if (keepTerms && (key === 'partyASignature' || TERM_KEYS.includes(key))) continue;
+    if (keepTerms && TERM_KEYS.includes(key)) continue;
     if (LIST_KEYS.includes(key)) {
       const before = rows(old[key]);
       const now = rows(contract[key]);
+      const outside = (id: unknown) => (key === 'acceptances'
+        ? source.acceptances.find((a) => a.id === id && a.contractId === contract.id)?.partyASignature : undefined);
       next[key] = [
-        ...now.map((row) => mergeSigned(before.find((b) => b.id === row.id), row)),
+        ...now.map((row) => mergeSigned(before.find((b) => b.id === row.id), row, outside(row.id))),
         ...before.filter((b) => signed(b.partyASignature) && !now.some((row) => row.id === b.id))
       ];
-    } else {
-      const value = key === 'liquidation'
-        ? mergeSigned(isDoc(old[key]) ? old[key] as Doc : undefined, isDoc(contract[key]) ? contract[key] as Doc : undefined)
-        : contract[key];
-      if (value === undefined) delete next[key];
-      else next[key] = value;
+      continue;
     }
+    const value = key === 'liquidation'
+      ? mergeSigned(isDoc(old[key]) ? old[key] as Doc : undefined, isDoc(contract[key]) ? contract[key] as Doc : undefined)
+      : key === 'partyASignature' && !signed(sig) && signed(old[key]) ? old[key] : contract[key];
+    if (value === undefined) delete next[key];
+    else next[key] = value;
   }
   delete next.signToken;
   delete next.verifyToken;
   return next;
-}
-
-/** Chỉ liên kết hợp đồng còn hiệu lực. Đã ký xong, thu hồi, hết hạn thì không đụng tới. */
-export function isLive(token: Doc | null | undefined, contractId: string): token is Doc {
-  return !!token && token.docType === 'contract' && token.status === 'ACTIVE' && token.docId === contractId;
 }
