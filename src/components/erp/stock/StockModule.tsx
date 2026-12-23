@@ -11,6 +11,7 @@ import OrderStockTab from './OrderStockTab';
 import { orderEntities } from '../../../../functions/src/stockOrders';
 import { listEntityScope } from '../../../utils/dutyRoles';
 import { downloadXlsx, xlsxFailureMessage } from '../../../utils/xlsxExport';
+import { STOCK_LIST_CAP, listCapWarning } from '../../../utils/listCap';
 import { cardRows, cardTotals, stockAbilities, stockRows, vnPeriod, vnToday, voucherDraftIssue, voucherWarehouse } from '../../../utils/stockView';
 import {
   COST_METHODS,
@@ -73,6 +74,15 @@ const StockModule: React.FC<Props> = ({ onShowToast }) => {
   const activeWh = warehouses.filter((w) => w.active !== false);
   const settings = setQ.docs[0] || null;
   const failed = itemsQ.failed || whQ.failed;
+  const capWarning = listCapWarning(
+    [
+      { label: 'Danh mục vật tư', count: itemsQ.docs.length },
+      { label: 'Tồn theo kho', count: balQ.docs.length },
+      { label: 'Phiếu kho của tháng đang xem', count: vchQ.docs.length },
+      { label: 'Thẻ kho của vật tư đang xem', count: movesQ.docs.length }
+    ],
+    STOCK_LIST_CAP
+  );
 
   const [search, setSearch] = useState('');
   const [onlyLow, setOnlyLow] = useState(false);
@@ -219,6 +229,10 @@ const StockModule: React.FC<Props> = ({ onShowToast }) => {
         <div className="p-3 rounded-lg border border-red-200 bg-red-50 text-xs text-red-800">
           Không tải được dữ liệu kho. Phòng của bạn có thể chưa được xem kho, hoặc mạng đang lỗi.
         </div>
+      )}
+
+      {capWarning && (
+        <div role="alert" className="p-3 rounded-lg border border-amber-300 bg-amber-50 text-xs font-semibold text-amber-900">{capWarning}</div>
       )}
 
       <div className="flex flex-wrap gap-2">
