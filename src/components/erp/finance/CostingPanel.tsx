@@ -20,6 +20,7 @@ import {
 } from '../../../accounting/productCosting';
 import { buildCostingXlsx } from '../../../accounting/productCostingExport';
 import type { CompanyEntity, PeriodMode } from '../../../accounting/types';
+import { saveErrorText } from '../../../utils/saveErrorText';
 
 interface CostingPanelProps {
   entries: readonly StoredJournalDoc[];
@@ -83,7 +84,7 @@ export default function CostingPanel({ entries, entity, todayIso, mayPrepare, ac
       await onSave({ ...journalPayload({ entity, date: range.to, note, lines, purpose, preparedBy: actorName }), ...more });
       onShowToast('Đã lập chứng từ, chờ Kế toán trưởng duyệt rồi mới vào sổ.', 'success');
     } catch (error) {
-      onShowToast(error instanceof Error ? error.message : 'Không lưu được chứng từ.', 'error');
+      onShowToast(saveErrorText(error, 'Không lưu được chứng từ.'), 'error');
     } finally {
       setBusy(false);
     }
@@ -155,6 +156,11 @@ export default function CostingPanel({ entries, entity, todayIso, mayPrepare, ac
       </div>
 
       <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-slate-700">
+        {stock.capped && !materialIssues && (
+          <p role="alert" className="mb-1 font-semibold text-amber-900">
+            Thẻ kho đã chạm mức 1.000 dòng mà phần mềm tải một lần: có thể còn dòng xuất kho chưa hiện ở đây và chưa được ghi sổ. Báo quản trị trước khi kết chuyển giá thành.
+          </p>
+        )}
         {stock.failed ? (
           <>Không đọc được thẻ kho (cần quyền xem Kho). Vẫn tính được giá thành từ chứng từ đã ghi Nợ 621.</>
         ) : stock.loading && !materialIssues ? (

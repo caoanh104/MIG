@@ -29,6 +29,7 @@ import {
 import { ledgerAccountForCurrency } from '../../../accounting/posting';
 import type { UnassignedBankLine, BankAccountRecord, BankName, BankSource, CompanyEntity, LedgerCurrency, LedgerEntry, PeriodMode } from '../../../accounting/types';
 import type { LegalEntityId } from '../../../types/mig';
+import { saveErrorText } from '../../../utils/saveErrorText';
 
 interface BankBooksPanelProps {
   selectedEntity: LegalEntityId;
@@ -579,7 +580,7 @@ function CatalogueEditor(props: {
       setDirty(false);
       props.onShowToast('Đã lưu danh mục tài khoản ngân hàng.', 'success');
     } catch (error) {
-      props.onShowToast(error instanceof Error ? error.message : 'Không lưu được danh mục.', 'error');
+      props.onShowToast(saveErrorText(error, 'Không lưu được danh mục.'), 'error');
     }
   };
 
