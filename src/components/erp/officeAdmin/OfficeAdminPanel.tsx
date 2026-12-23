@@ -1042,7 +1042,7 @@ function MeetingForm({ draft, rooms, people, docs, manager, busy, onChange, onCl
       {clashes.length > 0 && (
         <div className="sm:col-span-2 rounded-lg border border-red-300 bg-red-50 p-2 text-xs text-red-800">
           <p className="font-bold">Phòng đang trùng {clashes.length} lịch:</p>
-          <ul>{clashes.map((row) => <li key={row.id}>{row.startsAt.replace('T', ' ')} – {row.endsAt.replace('T', ' ')} · {row.departmentCode || 'phòng khác'}</li>)}</ul>
+          <ul>{clashes.map((row) => <li key={row.id}>{row.startsAt.replace('T', ' ')} – {row.endsAt.replace('T', ' ')} · {[row.ownerName, row.departmentName].filter(Boolean).join(', ') || 'phòng khác'}</li>)}</ul>
           {!allowOverlap && !readOnly && <button type="button" className={`${btnGhost} mt-2`} onClick={onAllowOverlap}>Vẫn lưu dù trùng phòng</button>}
         </div>
       )}
