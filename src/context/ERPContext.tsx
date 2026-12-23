@@ -13,6 +13,7 @@ import { confirmReceiptDirect, saveInstallmentInvoice } from '../lib/installment
 import { CONTRACT_LINK_STALE_NOTE, refreshContractLink } from '../lib/signingSnapshotApi';
 import { placeCustomerSignature, withoutKeptSignatures } from '../utils/customerSignature';
 import { contractOfReceipt, decidesPaperOnServer, postsReceiptOnServer, seenReceipt } from '../utils/receiptPosting';
+import { receiptCommissionNote } from '../utils/receiptCommissionNote';
 import { canConfirmCash, canDecideApprovalItem, canEditSalesThreshold, canReadAllCommissions, canReadPayroll, listEntityScope, approvalListEquals, auditLogListEquals, loginLogListEquals } from '../utils/dutyRoles';
 import { headReviewBlocksApproval } from '../utils/rdHeadReview';
 import { commitFromApproval } from '../lib/attendanceApi';
@@ -1931,6 +1932,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         : contracts.find((c) => c.id === updatedPayment.contractId || c.code === updatedPayment.contractCode);
       let updatedContract: ERPContract | null = null;
       let commissionStored = false;
+      let commissionFailed = false;
       const commissionExists = async () =>
         (await getDoc(doc(db, 'erp_commissions', sanitizeDocId(`com-auto-${updatedPayment.id}`)))).exists();
       if (postsReceiptOnServer(currentUser)) {
@@ -2009,7 +2011,14 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           entity: updatedPayment.entity || 'MIG',
           updatedAt: new Date().toISOString()
         };
-        await upsertCommissionRecord(commRecord);
+        try {
+          await upsertCommissionRecord(commRecord);
+        } catch (error) {
+          // Tiền đã cộng vào hợp đồng: lỗi hoa hồng không được chặn nhật ký và định khoản bên dưới.
+          console.warn('Không lưu được hoa hồng của phiếu thu đã xác nhận.', error);
+          setCommissions((prev) => prev.filter((item) => item.id !== commRecord.id));
+          commissionFailed = true;
+        }
       }
 
       if (!alreadyPosted) {
@@ -2026,6 +2035,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         console.warn('Không cập nhật được trạng thái định khoản phiếu thu. Sổ tiền gửi vẫn theo phiếu thu đã xác nhận.', error);
       }
 
+      if (commissionFailed) throw new Error(receiptCommissionNote(updatedPayment.code));
       return !alreadyPosted;
     } finally {
       inFlightPaymentIdsRef.current.delete(paymentId);
