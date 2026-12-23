@@ -7,6 +7,7 @@
  */
 import { doc, runTransaction, updateDoc } from 'firebase/firestore';
 import type { ContractAcceptance, ERPContract } from '../types/erp';
+import { publicPayload } from '../../functions/src/publicPayload';
 import { placeCustomerSignature } from '../utils/customerSignature';
 import { auth, db, firebaseApp, generateCryptoSignToken, saveErpDocument, saveSigningSecretOnly, sanitizeDocId } from './firebase';
 
@@ -40,13 +41,9 @@ async function callRefresh(contractId: string): Promise<Refresh> {
 
 const isDenied = (error: unknown) => (error as { code?: string } | null)?.code === 'permission-denied';
 
-/** Bản chụp do trình duyệt lập: cả hợp đồng trên máy chủ, bỏ mã liên kết, như trước nay. */
+/** Bản chụp do trình duyệt lập: chỉ các trường khách được xem. */
 function snapshotOf(data: Record<string, unknown>, id: string): Record<string, unknown> {
-  const copy = { ...placeCustomerSignature(data as unknown as ERPContract), id } as unknown as Record<string, unknown>;
-  delete copy.signToken;
-  delete copy.customerSignatures;
-  delete copy.verifyToken;
-  return copy;
+  return { ...publicPayload('contract', placeCustomerSignature(data as unknown as ERPContract) as unknown as Record<string, unknown>), id };
 }
 
 /** Lấy liên kết hiện hành; chưa có thì lập. 'locked': đã có nhưng người này không được xem mã (rules). 'dead': đã có nhưng không còn dùng được. */

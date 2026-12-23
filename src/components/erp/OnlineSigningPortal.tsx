@@ -162,7 +162,8 @@ export const OnlineSigningPortal: React.FC<OnlineSigningPortalProps> = ({
     };
   }, [isQuoteDoc, isStaff, docId, effectiveToken, currentUser, localQuote, localContract]);
 
-  const quote = fetchedQuote || localQuote || undefined;
+  // Bản trên liên kết không có phần nội bộ của báo giá: nhân sự luôn dùng báo giá thật.
+  const quote = (isStaff && localQuote) || fetchedQuote || localQuote || undefined;
   const contract = (isStaff && liveContract) || fetchedContract || localContract || undefined;
   const rootDoc = isQuoteDoc ? quote : contract;
 

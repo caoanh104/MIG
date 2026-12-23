@@ -1,30 +1,18 @@
 /**
  * Làm mới bản chụp hợp đồng mà liên kết ký gửi khách đang đọc (erp_signing_tokens). Lõi thuần, không phụ thuộc firebase-admin.
  *
- * - Chỉ chép PUBLIC_KEYS từ hợp đồng trên máy chủ. Trường khác giữ đúng như bản chụp cũ, nên không lộ thêm thông tin nội bộ.
+ * - Chỉ chép các trường ở publicPayload.ts. Trường khác còn sót trên bản chụp cũ thì bỏ.
  * - Phần khách đã ký giữ nguyên nội dung lúc ký.
  * - Chỉ chép vào liên kết hiện hành, do người có quyền với hợp đồng lập (isCurrentLink).
  */
 import { isActive, isBoard, type Doc, type Who } from './orderFlow';
+import { LIST_KEYS, PUBLIC_KEYS, publicPayload, TERM_KEYS } from './publicPayload';
 import { entityOf } from './receiptPosting';
 
 export const TOKEN_COLLECTION = 'erp_signing_tokens';
 export const SECRET_COLLECTION = 'erp_signing_secrets';
 export const PROOF_COLLECTION = 'erp_party_a_proofs';
 export const ACCEPTANCE_COLLECTION = 'erp_acceptances';
-
-/** Nội dung hợp đồng khách ký. */
-const TERM_KEYS = [
-  'code', 'signDate', 'period', 'partnerName', 'customerName', 'partnerTaxId', 'partnerAddress', 'partnerRep', 'partnerPosition',
-  'partnerPhone', 'partnerBank', 'description', 'items', 'itemsSummary', 'subtotalValue', 'subtotal', 'taxAmount', 'value',
-  'totalValue', 'paymentTerms', 'deliveryLocation', 'warrantyMonths'
-];
-/** Danh sách chứng từ con có chữ ký khách riêng. */
-const LIST_KEYS = ['annexes', 'acceptances', 'paymentRequests'];
-/** Các trường trang ký và bản in của trang ký đọc. */
-export const PUBLIC_KEYS: readonly string[] = [
-  ...TERM_KEYS, ...LIST_KEYS, 'liquidation', 'partyASignature', 'partyBSignature', 'status', 'paidAmount', 'remainingAmount', 'updatedAt'
-];
 
 const isDoc = (v: unknown): v is Doc => typeof v === 'object' && v !== null && !Array.isArray(v);
 const rows = (v: unknown): Doc[] => (Array.isArray(v) ? v.filter(isDoc) : []);
@@ -130,7 +118,7 @@ export interface SignedSource {
 export function refreshedPayload(oldPayload: unknown, stored: Doc, source: SignedSource): Doc {
   const old = isDoc(oldPayload) ? oldPayload : {};
   const contract = placeSignature(stored);
-  const next: Doc = { ...old, id: contract.id, entity: entityOf(contract) };
+  const next: Doc = { ...publicPayload('contract', old), id: contract.id, entity: entityOf(contract) };
   // Hợp đồng lập từ báo giá mang sẵn chữ ký trên báo giá; chỉ khóa nội dung khi khách đã ký chính hợp đồng này qua liên kết.
   const proofSig = isDoc(source.proof?.partyASignature) ? source.proof?.partyASignature as Doc : {};
   const sig = contract.partyASignature;
@@ -159,7 +147,5 @@ export function refreshedPayload(oldPayload: unknown, stored: Doc, source: Signe
     if (value === undefined) delete next[key];
     else next[key] = value;
   }
-  delete next.signToken;
-  delete next.verifyToken;
   return next;
 }

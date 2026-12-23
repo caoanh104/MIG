@@ -46,15 +46,13 @@ assert.equal(isCurrentLink(null, secret(), mine, contract()), false);
 
 const refreshedPayload = (oldPayload: unknown, c: Doc, source: Partial<SignedSource> = {}) => refresh(oldPayload, c, { proof: null, acceptances: [], ...source });
 
-// Đề nghị mới vào bản chụp; trường nội bộ mới không vào, trường nội bộ cũ giữ nguyên
-const old: Doc = { id: 'c1', entity: 'MVN', code: 'HD-1', items: [item], paymentRequests: [], versionHistory: ['cũ'], notes: 'ghi chú khách đã thấy' };
+// Đề nghị mới vào bản chụp; trường nội bộ không vào, trường nội bộ còn sót trên bản cũ thì bỏ
+const old: Doc = { id: 'c1', entity: 'MVN', code: 'HD-1', items: [item], paymentRequests: [], versionHistory: ['cũ'], notes: 'nội bộ' };
 const fresh = refreshedPayload(old, contract({
   versionHistory: ['cũ', 'nội bộ mới'], callOffs: [{ floorPriceVnd: 1 }], depositWaiver: { note: 'nội bộ' }, viewerEmails: ['a@b.vn'], signToken: 'bi-mat', verifyToken: 'bi-mat',
 }));
 assert.deepEqual((fresh.paymentRequests as Doc[]).map((p) => p.id), ['p1']);
-assert.deepEqual(fresh.versionHistory, ['cũ']);
-assert.equal(fresh.notes, 'ghi chú khách đã thấy');
-for (const key of ['callOffs', 'depositWaiver', 'viewerEmails', 'signToken', 'verifyToken']) assert.equal(key in fresh, false, key);
+for (const key of ['versionHistory', 'notes', 'callOffs', 'depositWaiver', 'viewerEmails', 'signToken', 'verifyToken']) assert.equal(key in fresh, false, key);
 assert.equal('signToken' in refreshedPayload({ signToken: 'x' }, contract()), false);
 assert.equal('liquidation' in refreshedPayload({ liquidation: { id: 'l' } }, contract()), false, 'biên bản thanh lý đã bỏ');
 assert.deepEqual(refreshedPayload(null, contract()).acceptances, [], 'bản chụp hỏng vẫn dựng được');

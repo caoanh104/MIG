@@ -1396,6 +1396,19 @@ async function main() {
       updatedAt: '2026-12-02T00:00:00.000Z',
     })
   );
+  // Gửi lại báo giá thì thay hẳn payload (src/lib/firebase.ts saveSigningCapabilityToken).
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await updateDoc(doc(ctx.firestore(), 'erp_signing_tokens', 'st_staff_token_0001'), { 'payload.costTotal': 60, 'payload.marginPercent': 45 });
+  });
+  const resend = {
+    id: 'st_staff_token_0001', docId: 'q-1', docType: 'quote', status: 'ACTIVE', payload: { totalAmount: 110, items: [] }, updatedAt: '2026-12-03T00:00:00.000Z',
+  };
+  await expectAllow(
+    'sales resends the quote link without internal cost',
+    setDoc(doc(staff, 'erp_signing_tokens', 'st_staff_token_0001'), resend, { mergeFields: Object.keys(resend) })
+  );
+  const resent = await getDoc(doc(staff, 'erp_signing_tokens', 'st_staff_token_0001'));
+  if ('costTotal' in (resent.data()?.payload || {})) throw new Error('quote link still carries internal cost');
   await expectDeny(
     'sales cannot put different payment terms on a quote signing token',
     updateDoc(doc(staff, 'erp_signing_tokens', 'st_staff_token_0001'), {
