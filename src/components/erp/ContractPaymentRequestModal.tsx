@@ -9,7 +9,7 @@ import {
   paymentRequestCodeOwner,
   receiptErrorMessage
 } from '../../utils/receiptCode';
-import { saveSigningCapabilityToken } from '../../lib/firebase';
+import { refreshContractLinks } from '../../lib/signingSnapshotApi';
 import { appendPaymentRequest, paymentRequestIsSaved } from '../../lib/receiptClaim';
 import { UnconfirmedSaveNotice } from './UnconfirmedSaveNotice';
 import { buildApprovalRequest } from '../../utils/approvals';
@@ -155,12 +155,7 @@ export const ContractPaymentRequestModal: React.FC<ContractPaymentRequestModalPr
       onContract = true;
       const warning = await finishRequest(pr);
       // Cổng ký công khai đọc bản chụp hợp đồng, nên phải chụp lại sau khi thêm đề nghị.
-      const refreshed = await saveSigningCapabilityToken({
-        token: getOrGenerateDocToken(contract.id),
-        docId: contract.id,
-        docType: 'contract',
-        payload: appended.contract
-      });
+      const refreshed = await refreshContractLinks(getOrGenerateDocToken(contract.id), appended.contract);
       const replaced =
         pr.code !== draft.code || pr.requestedAmount !== draft.requestedAmount || pr.dueDate !== draft.dueDate || pr.milestoneName !== draft.milestoneName;
       setSavedNotice(

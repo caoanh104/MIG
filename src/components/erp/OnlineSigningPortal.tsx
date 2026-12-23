@@ -150,7 +150,9 @@ export const OnlineSigningPortal: React.FC<OnlineSigningPortalProps> = ({
   }, [isQuoteDoc, docId, effectiveToken, currentUser, localQuote, localContract]);
 
   const quote = fetchedQuote || localQuote || undefined;
-  const contract = fetchedContract || localContract || undefined;
+  // Nhân sự xem hợp đồng đang mở trong phần mềm, không xem bản chụp: ký trên bản chụp cũ sẽ ghi đè hợp đồng.
+  const staffContract = currentUser && currentUser.accountKind !== 'CUSTOMER' ? localContract : undefined;
+  const contract = staffContract || fetchedContract || localContract || undefined;
   const rootDoc = isQuoteDoc ? quote : contract;
 
   const entity = (rootDoc?.entity || 'MIG') as 'MIG' | 'MVN' | 'MSG';
@@ -163,10 +165,25 @@ export const OnlineSigningPortal: React.FC<OnlineSigningPortalProps> = ({
       : undefined;
   const paymentReqSubDoc =
     docType === 'paymentRequest' && contract
-      ? contract.paymentRequests.find((p) => p.id === subId) || contract.paymentRequests[0]
+      ? (contract.paymentRequests || []).find((p) => p.id === subId) ||
+        (!subId ? contract.paymentRequests?.[0] : undefined)
       : undefined;
   const liquidationSubDoc =
     docType === 'liquidation' && contract ? contract.liquidation : undefined;
+
+  // Liên kết trỏ tới một chứng từ chưa có trên bản khách đang xem: báo rõ, không hiện chứng từ khác thay vào.
+  const missingSubDoc =
+    !contract
+      ? ''
+      : docType === 'paymentRequest' && !paymentReqSubDoc
+      ? 'đề nghị thanh toán'
+      : docType === 'acceptance' && !acceptanceSubDoc
+      ? 'biên bản nghiệm thu'
+      : docType === 'handover' && !acceptanceSubDoc
+      ? 'biên bản bàn giao'
+      : docType === 'liquidation' && !liquidationSubDoc
+      ? 'biên bản thanh lý'
+      : '';
 
   const isInternalAuthorized = Boolean(currentUser);
   const isTokenValid = Boolean(
@@ -401,6 +418,29 @@ export const OnlineSigningPortal: React.FC<OnlineSigningPortalProps> = ({
               className="px-5 py-2.5 bg-slate-800 hover:bg-slate-700 text-white rounded-xl font-semibold text-sm"
             >
               Đóng cửa sổ
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  if (missingSubDoc) {
+    return (
+      <div className="min-h-screen bg-slate-950 text-white flex items-center justify-center p-6">
+        <div className="max-w-md w-full bg-slate-900 border border-slate-800 rounded-2xl p-8 text-center">
+          <FileSignature className="w-14 h-14 text-amber-400 mx-auto mb-4" />
+          <h2 className="text-xl font-bold mb-2">Liên kết chưa có {missingSubDoc} này</h2>
+          <p className="text-sm text-slate-400 mb-6">
+            Hợp đồng <span className="text-white font-mono">{contract?.code}</span> trên liên kết này chưa được cập nhật hoặc chứng từ đã bị
+            hủy. {isInternalAuthorized ? 'Hãy mở lại hợp đồng để kiểm tra.' : `Vui lòng liên hệ ${company.shortName} để nhận bản mới.`}
+          </p>
+          {onClose && isInternalAuthorized && (
+            <button
+              onClick={onClose}
+              className="px-5 py-2.5 bg-blue-600 hover:bg-blue-500 text-white rounded-xl font-semibold text-sm"
+            >
+              Quay lại ERP
             </button>
           )}
         </div>

@@ -646,3 +646,7 @@ export { writeCapability, readCapability } from './capabilityCallables';
 // Phát hành hàm này TRƯỚC rules và web. Không triển khai trong PR này:
 //   firebase deploy --only functions:mig:writeWorkAssign --project leafy-summer-428518-c1
 export { writeWorkAssign } from './workAssignCallables';
+// Liên kết ký gửi khách: chép nội dung hợp đồng mới nhất (đề nghị thanh toán, nghiệm thu...) vào các liên kết còn hiệu lực.
+// Không thêm rules, không cần index hay IAM mới. Phát hành trước hoặc sau web đều được. Không triển khai trong PR này:
+//   firebase deploy --only functions:mig:refreshSigningSnapshot --project leafy-summer-428518-c1
+export { refreshSigningSnapshot } from './signingSnapshotCallables';

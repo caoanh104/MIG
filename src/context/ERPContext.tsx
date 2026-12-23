@@ -8,6 +8,7 @@ import { isOperatingExpense } from '../accounting/posting';
 import { flushSync } from 'react-dom';
 import { doc, getDoc, setDoc, updateDoc, writeBatch } from 'firebase/firestore';
 import { postContractReceipt, type ReceiptPostingInput } from '../lib/receiptPostingApi';
+import { refreshContractLinks, shareContractLink } from '../lib/signingSnapshotApi';
 import { contractOfReceipt, postsReceiptOnServer, seenReceipt } from '../utils/receiptPosting';
 import { canConfirmCash, canDecideApprovalItem, canEditSalesThreshold, canReadAllCommissions, canReadPayroll, listEntityScope, approvalListEquals, auditLogListEquals, loginLogListEquals } from '../utils/dutyRoles';
 import { headReviewBlocksApproval } from '../utils/rdHeadReview';
@@ -1514,12 +1515,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     delete firestoreDoc.signToken;
 
     await saveErpDocument('erp_contracts', firestoreDoc);
-    await saveSigningCapabilityToken({
-      token,
-      docId: withToken.id,
-      docType: 'contract',
-      payload: withToken
-    });
+    await refreshContractLinks(token, withToken);
 
     setContracts((prev) => {
       const exists = prev.some((c) => c.id === withToken.id);
@@ -2820,12 +2816,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const c = contracts.find((x) => x.id === docId || x.code === docId);
         resolvedToken = c?.signToken || (c ? getOrGenerateDocToken(c.id) : undefined);
         if (c && resolvedToken) {
-          saveSigningCapabilityToken({
-            token: resolvedToken,
-            docId: c.id,
-            docType: 'contract',
-            payload: c
-          });
+          void shareContractLink(resolvedToken, c);
         }
       }
     }
@@ -2888,12 +2879,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const c = contracts.find((x) => x.id === docId || x.code === docId);
       token = c?.signToken || (c ? getOrGenerateDocToken(c.id) : '');
       if (c && token) {
-        saveSigningCapabilityToken({
-          token,
-          docId: c.id,
-          docType: 'contract',
-          payload: c
-        });
+        void shareContractLink(token, c);
       }
     }
 
