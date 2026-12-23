@@ -15,6 +15,7 @@ import { FeasibilityActions, OpportunityQuoteButton, OrderTypeSelect, SalesThres
 import { ProjectDossierButton } from './ProjectProfilePanel';
 import { orderTypeLabel, orderTypesForEntity } from '../../utils/salesProcess';
 import { recordEntityFor } from '../../utils/dutyRoles';
+import { importedContactFields, mergeImportedCustomer } from '../../utils/customerImport';
 import {
   OTHER_LEAD_CUSTOMER_ID,
   customersForLeadSelect,
@@ -400,12 +401,8 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
           spareCodes[index],
         name: cleanName,
         taxId: cleanTaxId,
-        representative: (item.representative || '').trim() || 'Đại diện Pháp luật',
-        position: (item.position || '').trim() || 'Giám đốc',
-        address: (item.address || '').trim() || 'Việt Nam',
-        phone: String(item.phone || '').trim(),
-        email: (item.email || '').trim(),
-        bankAccount: (item.bankAccount || '').trim(),
+        // Khách đã có: ô trống trong tệp giữ giá trị đang lưu.
+        ...importedContactFields(item, existingByTax),
         isDuplicateTaxId: Boolean(existingByTax),
         existingCustomerId: existingByTax?.id,
         isValid,
@@ -650,17 +647,15 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
 
       await Promise.all(
         validRows.map(async (row, idx) => {
-          const customerPayload: ERPCustomer = {
+          // Khách đã có (trùng mã số thuế): giữ các phần tệp Excel không mang, nhất là danh sách người liên hệ.
+          // Thiếu danh sách này thì email của người liên hệ bị gỡ khỏi quyền xem cổng khách hàng.
+          const existing = row.existingCustomerId ? customers.find((c) => c.id === row.existingCustomerId) : undefined;
+          const customerPayload: ERPCustomer = mergeImportedCustomer(existing, {
             id: row.existingCustomerId || `cust-excel-${Date.now()}-${idx}`,
             code: row.code.trim() || spareCodes[idx],
             name: row.name.trim(),
             taxId: row.taxId.trim(),
-            address: row.address.trim() || 'Việt Nam',
-            representative: row.representative.trim() || 'Đại diện Pháp luật',
-            position: row.position.trim() || 'Giám đốc',
-            phone: row.phone.trim(),
-            email: row.email.trim(),
-            bankAccount: row.bankAccount.trim(),
+            ...importedContactFields(row, existing),
             category: row.category,
             entity: recordEntityFor(currentUser, row.entity),
             updatedAt: nowIso
