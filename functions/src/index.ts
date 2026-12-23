@@ -638,6 +638,10 @@ export { confirmPartnerGoods } from './partnerGoodsCallables';
 // Cùng tài khoản dịch vụ mig-chat, không cần IAM mới. Không triển khai trong PR này:
 //   firebase deploy --only functions:mig:postContractReceipt --project leafy-summer-428518-c1
 export { postContractReceipt } from './receiptPostingCallables';
+// Đề nghị thanh toán, biên bản nghiệm thu (KD06): duyệt / từ chối cho kế toán trưởng có hồ sơ "Mọi công ty".
+// Cùng tài khoản dịch vụ mig-chat, không cần IAM hay rules mới. Phát hành TRƯỚC web. Không triển khai trong PR này:
+//   firebase deploy --only functions:mig:decideContractPaper,functions:mig:postContractReceipt --project leafy-summer-428518-c1
+export { decideContractPaper } from './contractPaperCallables';
 // Mục 18 Hồ sơ năng lực & Chứng nhận: Văn phòng trình, Ban TGĐ duyệt (collection erp_capability_docs, không thêm rules).
 // Dùng tài khoản dịch vụ mig-chat, không cần IAM mới. Không triển khai trong PR này:
 //   firebase deploy --only functions:mig:writeCapability,functions:mig:readCapability,functions:mig:grantLibraryFile --project leafy-summer-428518-c1
@@ -646,7 +650,8 @@ export { writeCapability, readCapability } from './capabilityCallables';
 // Phát hành hàm này TRƯỚC rules và web. Không triển khai trong PR này:
 //   firebase deploy --only functions:mig:writeWorkAssign --project leafy-summer-428518-c1
 export { writeWorkAssign } from './workAssignCallables';
-// Liên kết ký gửi khách: chép nội dung hợp đồng mới nhất (đề nghị thanh toán, nghiệm thu...) vào các liên kết còn hiệu lực.
-// Không thêm rules, không cần index hay IAM mới. Phát hành trước hoặc sau web đều được. Không triển khai trong PR này:
-//   firebase deploy --only functions:mig:refreshSigningSnapshot --project leafy-summer-428518-c1
+// Liên kết ký gửi khách: chép nội dung hợp đồng mới nhất (đề nghị thanh toán, nghiệm thu...) vào liên kết hiện hành.
+// Không thêm rules, không cần index hay IAM mới. Phát hành trước web, cùng decideContractPaper (cũng làm mới liên kết sau khi duyệt).
+// Không triển khai trong PR này:
+//   firebase deploy --only functions:mig:refreshSigningSnapshot,functions:mig:decideContractPaper --project leafy-summer-428518-c1
 export { refreshSigningSnapshot } from './signingSnapshotCallables';

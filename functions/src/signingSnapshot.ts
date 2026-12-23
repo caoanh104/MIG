@@ -75,7 +75,7 @@ function mergeSigned(old: Doc | undefined, next: Doc | undefined, signature?: un
   if (!sig) return next;
   if (!old || !next) return { ...(next || old), partyASignature: sig };
   const merged: Doc = { ...old, partyASignature: sig };
-  for (const key of ['status', 'partyBSignature']) if (next[key] !== undefined) merged[key] = next[key];
+  for (const key of ['status', 'approvalStatus', 'partyBSignature']) if (next[key] !== undefined) merged[key] = next[key];
   return merged;
 }
 
