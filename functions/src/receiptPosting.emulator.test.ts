@@ -182,7 +182,15 @@ async function main() {
   const spacedInput = { action: 'CONFIRM', paymentId: 'RP-4', seen: { amount: 120, contractCode: 'HD-RP CACH' } };
   const wrong = await call('postContractReceipt', ktt, { ...spacedInput, contractId: 'rp-cach-khac' });
   assert.equal(wrong.error?.status, 'FAILED_PRECONDITION', 'hợp đồng khác số không được nhận');
-  assert.match(wrong.error?.message || '', /Không tìm thấy hợp đồng HD-RP CACH/);
+  assert.match(wrong.error?.message || '', /HD-RP CACH đang xem không phải hợp đồng trên máy chủ/);
+  // Hợp đồng thứ hai viết cùng số theo kiểu khác (truy vấn theo số cũng không thấy): trùng số, không đoán
+  await contractDoc('rp-cach-2').set({ code: 'HD-RP   CACH', entity: 'MVN', value: 300 });
+  const twins = await call('postContractReceipt', ktt, { ...spacedInput, contractId: 'rp-cach' });
+  assert.equal(twins.error?.status, 'FAILED_PRECONDITION');
+  assert.match(twins.error?.message || '', /2 hợp đồng cùng số/);
+  assert.equal((await contractDoc('rp-cach').get()).get('paidAmount'), undefined);
+  // Cùng số nhưng của pháp nhân khác thì không cản
+  await contractDoc('rp-cach-2').update({ entity: 'MSG' });
   const spaced = await call('postContractReceipt', ktt, { ...spacedInput, contractId: 'rp-cach' });
   assert.equal(spaced.result?.contractId, 'rp-cach', JSON.stringify(spaced));
   assert.equal((await contractDoc('rp-cach').get()).get('paidAmount'), 120);

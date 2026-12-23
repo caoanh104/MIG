@@ -11,7 +11,7 @@ import { CONTRACT_COLLECTION, type Doc } from './orderFlow';
 import type { Caller } from './attendanceWrite';
 import { whoFor } from './orderFlowWrite';
 import {
-  contractCodeVariants, legacyContract, PAYMENT_COLLECTION, persistedWho, planReceipt, receiptView, RECEIPT_POSTING_COLLECTION
+  contractCodeVariants, legacyContract, PAYMENT_COLLECTION, persistedWho, planReceipt, receiptView, RECEIPT_POSTING_COLLECTION, sameCodeContracts
 } from './receiptPosting';
 
 export const DATABASE_ID = 'ai-studio-migenterprisepla-81a490a9-3dae-4246-986a-7e31b2ea7156';
@@ -64,12 +64,18 @@ export const postContractReceipt = onCall({ region: 'asia-southeast1', serviceAc
       if (snap.exists) contract = { ...(snap.data() as Doc), id: snap.id };
     } else if (payment && !payment.contractId && typeof payment.contractCode === 'string' && payment.contractCode) {
       const found = await tx.get(store.collection(CONTRACT_COLLECTION).where('code', 'in', contractCodeVariants(payment.contractCode)));
-      const sameCode = found.docs.map((d) => ({ ...(d.data() as Doc), id: d.id }));
-      // Hợp đồng cũ lưu số thừa dấu cách thì truy vấn trên không thấy: đọc thêm hợp đồng người xác nhận đang xem.
-      // legacyContract vẫn so số (đã bỏ dấu cách thừa) và pháp nhân, nên không gắn nhầm sang hợp đồng khác.
+      let sameCode: Doc[] = found.docs.map((d) => ({ ...(d.data() as Doc), id: d.id }));
+      // Hợp đồng cũ lưu số thừa dấu cách thì truy vấn trên không thấy hợp đồng người xác nhận đang xem.
+      // Khi đó đọc số và pháp nhân của mọi hợp đồng (đọc ngoài giao dịch để không khóa cả sổ hợp đồng), so sau khi bỏ dấu cách thừa:
+      // hợp đồng khác viết số theo kiểu khác cũng được tính, nên vẫn chỉ nhận khi có đúng một hợp đồng mang số này.
       if (idOk(input.contractId) && !sameCode.some((item) => item.id === input.contractId)) {
-        const shown = await tx.get(store.collection(CONTRACT_COLLECTION).doc(input.contractId));
-        if (shown.exists) sameCode.push({ ...(shown.data() as Doc), id: shown.id });
+        const every = await store.collection(CONTRACT_COLLECTION).select('code', 'entity').get();
+        const listed: Doc[] = every.docs.map((d) => ({ ...(d.data() as Doc), id: d.id }));
+        const twins = sameCodeContracts(listed, payment);
+        const shown = twins.length === 1 && twins[0].id === input.contractId
+          ? await tx.get(store.collection(CONTRACT_COLLECTION).doc(input.contractId))
+          : null;
+        sameCode = shown?.exists ? [{ ...(shown.data() as Doc), id: shown.id }] : twins;
       }
       const legacy = legacyContract(payment, sameCode, input.contractId);
       contract = legacy.contract;
