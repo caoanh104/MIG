@@ -235,7 +235,7 @@ const OfficeAdminPanel: React.FC<Props> = ({ selectedEntity, onShowToast, onOpen
   const meetings = calendarMeetings(docs, uid, manager ? mode : 'mine', deptFilter).filter((meeting) => (
     !meeting.confidential || boardViewer || meeting.ownerUid === uid || meeting.participantUids.includes(uid) || meeting.chairUid === uid
   ));
-  const notices = docs.filter((doc) => doc.kind === 'NOTICE' && (doc.ownerUid === uid || doc.participantUids.includes(uid)));
+  const { received: notices, sent: sentNotices } = splitNotices(docs, uid);
   const myTrips = docs.filter((doc) => doc.kind === 'TRIP' && (doc.ownerUid === uid || doc.participantUids.includes(uid) || manager || boardViewer || (accountant && doc.status === 'CHUYEN_KE_TOAN')));
   const approvedTrips = myTrips.filter((doc) => doc.status === 'APPROVED' || doc.status === 'CHUYEN_KE_TOAN');
 
@@ -592,7 +592,12 @@ const OfficeAdminPanel: React.FC<Props> = ({ selectedEntity, onShowToast, onOpen
           })}
         </div>
         {loadState.issues.length > 0 && <p className="mt-2 text-xs text-red-700">{officeLoadMessage(loadState.issues)}</p>}
-        <button type="button" className={`${btnGhost} mt-2`} onClick={() => { void loadMoreRef.current().then(setMorePages); }}>Xem thêm</button>
+        <button type="button" className={`${btnGhost} mt-2`} onClick={() => {
+          void loadMoreRef.current().then((more) => {
+            setMorePages(more);
+            onShowToast(more ? 'Đã tải thêm hồ sơ cũ hơn. Bấm lần nữa để tải tiếp.' : 'Đã tải hết hồ sơ cũ hơn.', 'info');
+          });
+        }}>Xem thêm</button>
       </div>
 
       {tab === 'calendar' && (
@@ -911,12 +916,19 @@ const OfficeAdminPanel: React.FC<Props> = ({ selectedEntity, onShowToast, onOpen
         <section className="space-y-2 rounded-2xl border border-slate-200 bg-white p-4">
           <h3 className="text-sm font-bold text-slate-900">Thông báo trong phân hệ</h3>
           <p className="text-xs text-slate-600">Lời mời họp cũng được gửi vào khung chat nội bộ nếu phòng nhắn riêng mở được.</p>
-          {notices.length === 0 && <p className="text-xs text-slate-500">Chưa có thông báo.</p>}
+          {notices.length === 0 && <p className="text-xs text-slate-500">Chưa có thông báo gửi tới bạn.</p>}
           {notices.map((notice) => (
             <article key={notice.id} className="rounded-xl border border-slate-200 p-3 text-xs">
               <p className="font-bold">{notice.title}</p>
               <p className="mt-1 whitespace-pre-wrap text-slate-700">{notice.body}</p>
-              <p className="mt-1 text-slate-400">{notice.createdAt.slice(0, 16).replace('T', ' ')}</p>
+              <p className="mt-1 text-slate-400">{vnDateTime(notice.createdAt)}</p>
+            </article>
+          ))}
+          {sentNotices.length > 0 && <h4 className="pt-2 text-xs font-bold uppercase tracking-wide text-slate-500">Bạn đã gửi</h4>}
+          {sentNotices.map((notice) => (
+            <article key={notice.id} className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs">
+              <p className="font-bold">{notice.title}</p>
+              <p className="mt-1 text-slate-500">Gửi cho {notice.participantUids.length} người · {vnDateTime(notice.createdAt)}</p>
             </article>
           ))}
         </section>
