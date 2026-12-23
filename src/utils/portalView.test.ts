@@ -5,7 +5,8 @@ import {
   isUrgentPriority,
   portalDevices,
   ticketPriorityLabel,
-  ticketStatusLabel
+  ticketStatusLabel,
+  traceSerialFor
 } from './portalView';
 
 // Khách không còn thấy mã tiếng Anh.
@@ -55,5 +56,12 @@ assert.equal(devices[0].installationSite, 'Kho Hà Nội');
 assert.equal(devices[1].productName, 'Thiết bị');
 assert.equal(devices[1].installationSite, 'Theo biên bản bàn giao');
 assert.notEqual(devices[0].key, devices[1].key, 'hai đợt bàn giao cùng dải serial vẫn có khóa riêng');
+
+// Dòng thiết bị là cả dải serial: tra theo serial đầu dải, không gửi nguyên dải.
+assert.equal(traceSerialFor('MIG-1 → MIG-10'), 'MIG-1');
+assert.equal(traceSerialFor('DX1-2611-0001 -> DX1-2611-0300'), 'DX1-2611-0001');
+assert.equal(traceSerialFor('MIG-0001 đến MIG-0500'), 'MIG-0001');
+assert.equal(traceSerialFor('  MIG-C8I-2025-0892 '), 'MIG-C8I-2025-0892');
+assert.equal(traceSerialFor(undefined), '');
 
 console.log('portalView.test OK');

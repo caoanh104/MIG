@@ -50,6 +50,15 @@ export function contractValueText(value: unknown): string {
   return Number.isFinite(amount) ? amount.toLocaleString('vi-VN') : '0';
 }
 
+/**
+ * Một dòng thiết bị có thể là cả dải serial ("MIG-0001 → MIG-0100"). Màn hình truy xuất tra từng serial,
+ * nên lấy serial đầu của dải; serial đơn thì giữ nguyên.
+ */
+export function traceSerialFor(serialOrRange: unknown): string {
+  const text = String(serialOrRange ?? '').trim();
+  return text.split(/\s*(?:→|->|đến)\s*/i)[0].trim();
+}
+
 export interface PortalDevice {
   key: string;
   serialNumber: string;

@@ -24,7 +24,8 @@ import {
   isUrgentPriority,
   portalDevices,
   ticketPriorityLabel,
-  ticketStatusLabel
+  ticketStatusLabel,
+  traceSerialFor
 } from '../../utils/portalView';
 
 // Cổng chưa có kho tệp cho khách tải. Nói thật để khách không chờ một tệp không bao giờ tới.
@@ -60,6 +61,7 @@ export const PartnerPortal: React.FC<PartnerPortalProps> = ({
   };
 
   const loginEmail = (currentUser?.email || '').trim().toLowerCase();
+  const signedIn = !!currentUser;
 
   useEffect(() => {
     if (!loginEmail) {
@@ -178,7 +180,8 @@ export const PartnerPortal: React.FC<PartnerPortalProps> = ({
         </div>
       </div>
 
-      {/* Tabs */}
+      {/* Tabs: chỉ khi đã đăng nhập. Chưa đăng nhập mà hiện "chưa có hợp đồng" là nói sai. */}
+      {signedIn && (
       <div className="flex items-center gap-2 border-b border-slate-200 overflow-x-auto">
         <button
           onClick={() => setActiveTab('contracts')}
@@ -229,8 +232,10 @@ export const PartnerPortal: React.FC<PartnerPortalProps> = ({
         </button>
       </div>
 
+      )}
+
       {/* Tab 1: Contracts */}
-      {activeTab === 'contracts' && (
+      {signedIn && activeTab === 'contracts' && (
         <div className="space-y-4">
           <div className="flex items-center justify-between">
             <h3 className="text-sm font-bold text-slate-900">
@@ -324,7 +329,7 @@ export const PartnerPortal: React.FC<PartnerPortalProps> = ({
       )}
 
       {/* Tab 2: Devices & Warranty */}
-      {activeTab === 'devices' && (
+      {signedIn && activeTab === 'devices' && (
         <div className="space-y-4">
           <div className="flex items-center justify-between">
             <h3 className="text-sm font-bold text-slate-900">
@@ -357,7 +362,7 @@ export const PartnerPortal: React.FC<PartnerPortalProps> = ({
 
                   <div className="flex items-center gap-2">
                     <button
-                      onClick={() => onOpenSerialTrace(dev.serialNumber)}
+                      onClick={() => onOpenSerialTrace(traceSerialFor(dev.serialNumber))}
                       className="px-3 py-1.5 bg-blue-50 text-blue-700 hover:bg-blue-100 rounded-lg text-xs font-semibold"
                     >
                       Truy xuất nguồn gốc
@@ -380,7 +385,7 @@ export const PartnerPortal: React.FC<PartnerPortalProps> = ({
       )}
 
       {/* Tab 3: Tickets & SLA */}
-      {activeTab === 'tickets' && (
+      {signedIn && activeTab === 'tickets' && (
         <div className="space-y-4">
           <div className="flex items-center justify-between">
             <div>
@@ -459,7 +464,7 @@ export const PartnerPortal: React.FC<PartnerPortalProps> = ({
       )}
 
       {/* Tab 4: Shared Documents */}
-      {activeTab === 'shared_docs' && (
+      {signedIn && activeTab === 'shared_docs' && (
         <div className="space-y-4">
           <div className="flex items-center justify-between">
             <h3 className="text-sm font-bold text-slate-900">
