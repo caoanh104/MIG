@@ -32,9 +32,30 @@ export function importedContactFields(
   };
 }
 
-/** Ô nhóm khách hàng, pháp nhân để trống: khách đã có giữ giá trị đang lưu, khách mới lấy giá trị mặc định. */
-export function keepWhenBlank<T>(raw: Text, stored: T | null | undefined, fallback: () => T): T {
-  return !clean(raw) && stored !== undefined && stored !== null && (stored as unknown) !== '' ? stored : fallback();
+/** Các cột được điền thay khi ô trong tệp để trống. */
+export const IMPORT_FILL_FIELDS = ['code', 'representative', 'position', 'address', 'phone', 'email', 'bankAccount', 'category', 'entity'] as const;
+
+/** Cột để trống trong dòng vừa đọc từ tệp (chỉ xét các cột chữ; nhóm và pháp nhân do nơi đọc tệp báo riêng). */
+export function blankTextFields(row: Record<string, unknown>): string[] {
+  return ['code', 'representative', 'position', 'address', 'phone', 'email', 'bankAccount'].filter((field) => !clean(row[field] as Text));
+}
+
+/**
+ * Điền các ô để trống theo khách đang khớp (trùng mã số thuế); không khớp ai thì lấy mặc định.
+ * Sửa mã số thuế ở bảng xem trước làm dòng khớp sang khách khác thì gọi lại: ô trống không mang giá trị của khách cũ sang khách mới.
+ */
+export function fillBlankFields<T extends object>(
+  row: T,
+  blank: readonly string[],
+  stored: object | undefined,
+  defaults: Record<string, unknown>
+): T {
+  const next = { ...row } as Record<string, unknown>;
+  const kept = (stored || {}) as Record<string, unknown>;
+  for (const field of blank) {
+    next[field] = clean(kept[field] as Text) ? kept[field] : defaults[field] ?? '';
+  }
+  return next as T;
 }
 
 /** Hồ sơ ghi lên máy chủ: phần có trong Excel đè lên, phần còn lại của hồ sơ đang có giữ nguyên. */
