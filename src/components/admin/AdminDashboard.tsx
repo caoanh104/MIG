@@ -21,6 +21,7 @@ import { ConfirmDialog } from '../common/ConfirmDialog';
 import { expandSerialRange } from '../../utils/serials';
 import { addMonthsToViDate } from '../../utils/viDate';
 import { viLabel } from '../../lib/viLabels';
+import { friendlyError } from '../../utils/friendlyError';
 import { WarrantySerialLookup } from '../erp/WarrantySerialLookup';
 import {
   LayoutDashboard,
@@ -739,7 +740,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     setCmsDraftStatus('Chờ duyệt');
                     handleToast('Đã lưu bản nháp và trình duyệt banner.', 'success');
                   } catch (error) {
-                    handleToast(error instanceof Error ? error.message : 'Không lưu được bài CMS.', 'error');
+                    handleToast(friendlyError(error, 'Không lưu được bài viết. Thử lại sau.'), 'error');
                   }
                 }}
                 className="w-full py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-semibold transition-colors"
@@ -811,7 +812,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       setNewCmsTitle('');
                       handleToast('Đã tạo bài viết CMS mới trên Firestore!', 'success');
                     } catch (error) {
-                      handleToast(error instanceof Error ? error.message : 'Không lưu được bài CMS.', 'error');
+                      handleToast(friendlyError(error, 'Không lưu được bài viết. Thử lại sau.'), 'error');
                     }
                   }}
                   className="flex flex-wrap items-center gap-2"
@@ -898,7 +899,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                               setCmsDraftStatus('Chờ duyệt');
                               handleToast(`Đã trình duyệt bài ${post.id}.`, 'success');
                             } catch (error) {
-                              handleToast(error instanceof Error ? error.message : 'Không trình duyệt được.', 'error');
+                              handleToast(friendlyError(error, 'Không trình duyệt được. Thử lại sau.'), 'error');
                             }
                           }}
                           className="px-2.5 py-1 bg-white hover:bg-blue-50 text-blue-700 border border-blue-200 rounded-lg font-semibold text-[11px]"
@@ -920,7 +921,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                               setCmsDraftStatus(nextStatus);
                               handleToast(`Đã chuyển bài viết ${post.id} sang "${nextStatus}"!`, 'info');
                             } catch (error) {
-                              handleToast(error instanceof Error ? error.message : 'Không cập nhật được bài CMS.', 'error');
+                              handleToast(friendlyError(error, 'Không cập nhật được bài viết. Thử lại sau.'), 'error');
                             }
                           }}
                           className="px-2.5 py-1 bg-white hover:bg-blue-50 text-blue-700 border border-blue-200 rounded-lg font-semibold text-[11px]"
@@ -2178,7 +2179,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             handleToast(`Đã xóa bài viết ${cmsToDelete}!`, 'info');
             setCmsToDelete(null);
           } catch (err) {
-            handleToast(err instanceof Error ? err.message : 'Không xóa được bài viết.', 'error');
+            handleToast(friendlyError(err, 'Không xóa được bài viết. Thử lại sau.'), 'error');
           } finally {
             setDeletingCms(false);
           }

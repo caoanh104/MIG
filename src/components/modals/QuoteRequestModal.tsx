@@ -5,6 +5,7 @@ import { PRODUCTS_LIST } from '../../data/migData';
 import { vietnamYear } from '../../utils/vietnamYear';
 import { useERP } from '../../context/ERPContext';
 import { ERPLead } from '../../types/erp';
+import { friendlyError } from '../../utils/friendlyError';
 
 interface QuoteRequestModalProps {
   isOpen: boolean;
@@ -78,9 +79,9 @@ export const QuoteRequestModal: React.FC<QuoteRequestModalProps> = ({
       setSubmitted(true);
       if (onSuccessSubmit) onSuccessSubmit(formData);
       if (onSuccess) onSuccess();
-    } catch (err: any) {
+    } catch (err: unknown) {
       setSubmitError(
-        err?.message || 'Không thể gửi yêu cầu lúc này. Vui lòng kiểm tra thông tin và thử lại.'
+        friendlyError(err, 'Chưa gửi được yêu cầu lúc này. Vui lòng thử lại sau ít phút hoặc gọi số điện thoại của MIG.')
       );
     } finally {
       setIsSaving(false);

@@ -2,6 +2,7 @@ import { Modal } from '../common/Modal';
 import React, { useState } from 'react';
 import { useERP } from '../../context/ERPContext';
 import { MyLabourProfile } from './labour/MyLabourProfile';
+import { friendlyError } from '../../utils/friendlyError';
 import {
   ShieldCheck,
   Lock,
@@ -76,11 +77,7 @@ export const GoogleLoginModal: React.FC<GoogleLoginModalProps> = ({
       onLoginSuccess?.();
       onClose();
     } catch (err: unknown) {
-      const msg =
-        err instanceof Error
-          ? err.message
-          : 'Không thể xác thực tài khoản qua Firebase Auth!';
-      setErrorMsg(msg);
+      setErrorMsg(friendlyError(err, 'Chưa đăng nhập được. Kiểm tra email, mật khẩu rồi thử lại.'));
     } finally {
       setLoading(false);
     }
@@ -100,11 +97,7 @@ export const GoogleLoginModal: React.FC<GoogleLoginModalProps> = ({
       onLoginSuccess?.();
       onClose();
     } catch (err: unknown) {
-      const msg =
-        err instanceof Error
-          ? err.message
-          : 'Không thể xác thực Google OAuth 2.0. Vui lòng kiểm tra quyền truy cập của Email!';
-      setErrorMsg(msg);
+      setErrorMsg(friendlyError(err, 'Chưa đăng nhập được bằng Google. Thử lại hoặc dùng email và mật khẩu.'));
     } finally {
       setLoading(false);
     }
@@ -128,9 +121,7 @@ export const GoogleLoginModal: React.FC<GoogleLoginModalProps> = ({
       setResetEmail('');
       setLoginMode('email_auth');
     } catch (err: unknown) {
-      const msg =
-        err instanceof Error ? err.message : 'Không thể gửi email đặt lại mật khẩu!';
-      setErrorMsg(msg);
+      setErrorMsg(friendlyError(err, 'Chưa gửi được email đặt lại mật khẩu. Thử lại sau ít phút.'));
     } finally {
       setLoading(false);
     }

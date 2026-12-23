@@ -5,6 +5,7 @@ import { passwordIssue } from '../../../functions/src/policy';
 import React, { useState } from 'react';
 import { useERP } from '../../context/ERPContext';
 import { viLabel } from '../../lib/viLabels';
+import { friendlyError } from '../../utils/friendlyError';
 import {
   ERPUserAccount,
   ERPUserRole,
@@ -246,7 +247,7 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
       setIsUserModalOpen(false);
       onShowToast(`Đã cập nhật phân quyền cho ${userPayload.fullName} (${userPayload.email})!`, 'success');
     } catch (err: unknown) {
-      onShowToast(err instanceof Error ? err.message : 'Không thể lưu tài khoản!', 'error');
+      onShowToast(friendlyError(err, 'Chưa lưu được tài khoản. Thử lại sau.'), 'error');
     } finally {
       setAccountBusy(false);
     }
@@ -263,7 +264,7 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
       if (result.temporaryPassword) setRevealedPassword(result.temporaryPassword);
       onShowToast(result.message, 'success');
     } catch (err) {
-      onShowToast(err instanceof Error ? err.message : 'Không thực hiện được thao tác.', 'error');
+      onShowToast(friendlyError(err, 'Không thực hiện được thao tác. Thử lại sau.'), 'error');
     } finally {
       setAccountBusy(false);
     }
@@ -1324,7 +1325,7 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
             onShowToast(result.message, 'info');
             setUserToDelete(null);
           } catch (err) {
-            onShowToast(err instanceof Error ? err.message : 'Không xóa được tài khoản.', 'error');
+            onShowToast(friendlyError(err, 'Không xóa được tài khoản. Thử lại sau.'), 'error');
           } finally {
             setDeletingUser(false);
           }
