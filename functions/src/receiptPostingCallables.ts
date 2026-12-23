@@ -65,11 +65,13 @@ export const postContractReceipt = onCall({ region: 'asia-southeast1', serviceAc
       const found = await tx.get(store.collection(CONTRACT_COLLECTION).where('code', 'in', contractCodeVariants(payment.contractCode)));
       let sameCode: Doc[] = found.docs.map((d) => ({ ...(d.data() as Doc), id: d.id }));
       // Hợp đồng cũ lưu số thừa dấu cách thì truy vấn trên không thấy hợp đồng người xác nhận đang xem.
-      // Khi đó đọc số và pháp nhân của mọi hợp đồng trong cùng giao dịch, so sau khi bỏ dấu cách thừa:
-      // hợp đồng khác viết số theo kiểu khác cũng được tính, nên vẫn chỉ nhận khi có đúng một hợp đồng mang số này.
+      // Khi đó đọc số và pháp nhân của mọi hợp đồng, so sau khi bỏ dấu cách thừa: hợp đồng khác viết số theo kiểu khác
+      // cũng được tính, nên vẫn chỉ nhận khi có đúng một hợp đồng mang số này.
+      // Đọc ngoài giao dịch: đọc trong giao dịch sẽ khóa cả sổ hợp đồng, chặn người khác ghi hợp đồng trong lúc xác nhận.
+      // Đổi lại, hợp đồng trùng số vừa lập trong đúng khoảnh khắc này không được tính; hợp đồng đang xem vẫn đọc trong giao dịch.
       // Chỉ đọc cả sổ cho người được xác nhận tiền; người khác bị planReceipt từ chối ở dưới.
       if (canPostReceipt(w) && idOk(input.contractId) && !sameCode.some((item) => item.id === input.contractId)) {
-        const every = await tx.get(store.collection(CONTRACT_COLLECTION).select('code', 'entity'));
+        const every = await store.collection(CONTRACT_COLLECTION).select('code', 'entity').get();
         const listed: Doc[] = every.docs.map((d) => ({ ...(d.data() as Doc), id: d.id }));
         const twins = sameCodeContracts(listed, payment);
         const shown = twins.length === 1 && twins[0].id === input.contractId
