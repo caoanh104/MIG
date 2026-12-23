@@ -178,3 +178,11 @@ walk('src');
 assert.deepEqual(offenders.sort(), ['src/config/company.ts', 'src/data/erpSeedData.ts']);
 
 console.log('companyRepresentative.test.ts: all assertions passed');
+
+// Kế toán trưởng không trùng người đại diện; chưa có tên thì phiếu thu để trống.
+for (const entity of ['MIG', 'MVN', 'MSG'] as const) {
+  const profile = getCompanyProfile(entity);
+  assert.notEqual(profile.chiefAccountant, profile.representativeName, entity);
+}
+const msgReceipt = buildReceiptVoucher({ id: 'p', code: 'PT-01', date: '02/12/2026', amount: 1, entity: 'MSG' } as never, undefined, []);
+assert.equal(msgReceipt.signatures.find((s) => s.title === 'Kế toán trưởng')?.name, '');

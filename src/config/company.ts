@@ -111,7 +111,8 @@ export const COMPANY_PROFILES: Record<'MIG' | 'MVN' | 'MSG', CompanyLegalProfile
     representativeConfirmed: true,
     representativeName: 'Ông Nguyễn Quang Huy',
     representativeTitle: 'Giám đốc',
-    chiefAccountant: 'Ông Nguyễn Quang Huy',
+    // Chưa có tên đúng: để trống trên giấy in, không ghi trùng giám đốc.
+    chiefAccountant: '',
     sealTextTop: 'CÔNG TY CỔ PHẦN',
     sealTextCenter: 'MERITRONICS SÀI GÒN',
     sealTextBottom: 'M.S.D.N: 3603729102 • ĐỒNG NAI',
