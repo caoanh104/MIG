@@ -140,12 +140,25 @@ export function subscribeOffice(
 }
 
 // Tạo / sửa hồ sơ đi qua hàm máy chủ writeOfficeAdmin (xem officeAdminWriteApi.ts).
-export async function saveOffice(docRow: OfficeDoc): Promise<void> {
-  await writeOfficeDocs([docRow]);
+export async function saveOffice(docRow: OfficeDoc, ifMatch?: string): Promise<void> {
+  await writeOfficeDocs([docRow], typeof ifMatch === 'string' ? { [docRow.id]: ifMatch } : {});
 }
 
-export async function saveOfficeBatch(rows: readonly OfficeDoc[]): Promise<void> {
-  await writeOfficeDocs(rows);
+export async function saveOfficeBatch(rows: readonly OfficeDoc[], ifMatch: Readonly<Record<string, string>> = {}): Promise<void> {
+  await writeOfficeDocs(rows, ifMatch);
+}
+
+/**
+ * Đọc thẳng một hồ sơ theo mã, cho hồ sơ không nằm trong trang đầu đang tải (ví dụ chỗ giữ phòng của cuộc họp cũ).
+ * Không có hoặc không được đọc thì trả null.
+ */
+export async function readOfficeDoc(id: string): Promise<OfficeDoc | null> {
+  try {
+    const snap = await getDoc(doc(db, OFFICE_COLLECTION, id));
+    return snap.exists() ? (snap.data() as OfficeDoc) : null;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -189,16 +202,18 @@ export async function vehicleSlotsNear(entity: OfficeEntity, vehicleId: string, 
   ]);
 }
 
-export async function readTaskStatus(taskId: string): Promise<string | null> {
+/** Trạng thái việc và việc đã giao chính thức chưa (assigned). Không đọc được thì null. */
+export async function readTaskInfo(taskId: string): Promise<{ status: string; assigned: boolean } | null> {
   try {
     const snap = await getDoc(doc(db, 'erp_projects', taskId));
     if (!snap.exists()) return null;
-    const status = snap.data().status;
-    return typeof status === 'string' ? status : null;
+    const data = snap.data();
+    return typeof data.status === 'string' ? { status: data.status, assigned: data.assigned === true } : null;
   } catch {
     return null;
   }
 }
+
 
 /** Sau khi Mục 19 chốt, ghi trạng thái sang hồ sơ hành chính. Rules từ chối nếu người duyệt không đúng vai. */
 export async function syncOfficeFromApproval(sourceId: string, status: 'APPROVED' | 'REJECTED'): Promise<void> {

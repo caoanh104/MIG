@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Bell, Building2, CalendarDays, Car, ClipboardList, DoorOpen, Plane, Plus } from 'lucide-react';
 import { useERP } from '../../../context/ERPContext';
 import { auth } from '../../../lib/firebase';
-import { deleteOfficeDocs, readTaskStatus, roomHoldsNear, saveOffice, saveOfficeBatch, saveOfficeWithApproval, subscribeOffice, vehicleSlotsNear } from '../../../lib/officeAdminApi';
+import { deleteOfficeDocs, readOfficeDoc, readTaskInfo, roomHoldsNear, saveOffice, saveOfficeBatch, saveOfficeWithApproval, subscribeOffice, vehicleSlotsNear } from '../../../lib/officeAdminApi';
 import { sendMeetingNotices } from '../../../lib/meetingNotifySend';
 import MeetingInvitePicker from './MeetingInvitePicker';
 import { MAX_MEETING_PARTICIPANTS, meetingCancelNotices, meetingSaveNotices, type MeetingNotice } from '../../../utils/meetingNotify';
@@ -61,6 +61,7 @@ import { adoptMeetingTasks, formalizeMeetingTask } from '../../../lib/workAssign
 import { isAssigned } from '../../../utils/assignedTask';
 import { mayAssign, viewerActor } from '../../../utils/workAssign';
 import { claimActorFor, emptyVehicleHint, OFFICE_LOADING, officeAccess, officeLoadMessage, pendingSaved, vehicleCatalogState, withSaved, writeEntityWithin, type OfficeLoadState } from '../../../utils/officeAccess';
+import { canCancelMeetingAs, canEditMeeting, clashingVehicleSlots, draftIsStale, followUpLabel, ifMatchOf, meetingStatusOnSave, splitNotices, STALE_MEETING_MESSAGE, taskIdsToRead, vnDateTime } from '../../../utils/officeMeetingSafe';
 import MyCalendar from './MyCalendar';
 import { useOfficeTokenAdmin } from './useOfficeTokenAdmin';
 
@@ -189,10 +190,10 @@ const OfficeAdminPanel: React.FC<Props> = ({ selectedEntity, onShowToast, onOpen
     const ids = [...new Set(taskIds.split('|').filter(Boolean))].slice(0, 40);
     if (!ids.length) return undefined;
     let stop = false;
-    void Promise.all(ids.map(async (id) => ({ id, status: await readTaskStatus(id) }))).then((rows) => {
+    void Promise.all(ids.map(async (id) => ({ id, info: await readTaskInfo(id) }))).then((rows) => {
       if (stop) return;
       const next: Record<string, string> = {};
-      rows.forEach((row) => { if (row.status) next[row.id] = row.status; });
+      rows.forEach((row) => { if (row.info?.status) next[row.id] = row.info.status; });
       tasks.forEach((task) => { if (ids.includes(task.id)) next[task.id] = task.status; });
       setTaskStatus(next);
     });
@@ -276,22 +277,26 @@ const OfficeAdminPanel: React.FC<Props> = ({ selectedEntity, onShowToast, onOpen
     if (!draft || !actor) return;
     const issues = meetingIssues(draft);
     if (issues.length) throw new Error(issues[0]);
+    const before = docs.find((row) => row.id === draft.id && row.kind === 'MEETING') || null;
+    if (!canEditMeeting(before, uid)) throw new Error('Chỉ người lập cuộc họp sửa được lịch này.');
+    if (draftIsStale(draft, before)) throw new Error(STALE_MEETING_MESSAGE);
     const editingOwn = draft.ownerUid === uid || !docs.some((row) => row.id === draft.id);
     const participants = [...new Set([...(editingOwn ? [uid] : [draft.ownerUid]), draft.chairUid, ...draft.participantUids].filter(Boolean))];
     if (participants.length > MAX_MEETING_PARTICIPANTS) throw new Error(`Mỗi cuộc họp mời tối đa ${MAX_MEETING_PARTICIPANTS} người (đang chọn ${participants.length}). Bỏ bớt người hoặc tách cuộc họp.`);
-    const before = docs.find((row) => row.id === draft.id && row.kind === 'MEETING') || null;
-    const next: OfficeDoc = { ...draft, participantUids: participants, status: draft.status === 'CANCELLED' ? 'CANCELLED' : 'SCHEDULED', updatedAt: new Date().toISOString() };
+    const next: OfficeDoc = { ...draft, participantUids: participants, status: meetingStatusOnSave(draft.status), updatedAt: new Date().toISOString() };
     const clashes = roomHits.filter((row) => rangesOverlap(row.startsAt, row.endsAt, next.startsAt, next.endsAt) && row.status !== 'CANCELLED');
     if (next.roomId && next.status !== 'CANCELLED' && clashes.length && !allowRoomOverlap) {
       throw new Error('Phòng đang trùng giờ. Xem danh sách bên dưới, hoặc bấm "Vẫn lưu dù trùng phòng".');
     }
-    const existingHold = docs.find((row) => row.id === `hold-${next.id}`);
+    // Chỗ giữ phòng của cuộc họp cũ có thể nằm ngoài trang đang tải: đọc thẳng, để giữ đúng ngày tạo (máy chủ so trường này).
+    const existingHold = docs.find((row) => row.id === `hold-${next.id}`) || (before ? await readOfficeDoc(`hold-${next.id}`) : null);
+    const guard = ifMatchOf(draft, before);
     if (next.roomId && next.status !== 'CANCELLED') {
       const hold = holdFrom(next, 'room', next.updatedAt);
       if (existingHold) hold.createdAt = existingHold.createdAt;
-      await saveOfficeBatch([next, hold]);
+      await saveOfficeBatch([next, hold], typeof guard === 'string' ? { [next.id]: guard } : {});
     } else {
-      await saveOffice(next);
+      await saveOffice(next, guard);
       if (existingHold && existingHold.status !== 'CANCELLED') {
         await saveOffice({ ...existingHold, status: 'CANCELLED', updatedAt: next.updatedAt });
       }
@@ -312,7 +317,7 @@ const OfficeAdminPanel: React.FC<Props> = ({ selectedEntity, onShowToast, onOpen
     const stamp = new Date().toISOString();
     const next = { ...stored, status: 'CANCELLED', updatedAt: stamp };
     await saveOffice(next);
-    const hold = docs.find((row) => row.id === `hold-${stored.id}`);
+    const hold = docs.find((row) => row.id === `hold-${stored.id}`) || await readOfficeDoc(`hold-${stored.id}`);
     if (hold && hold.status !== 'CANCELLED') await saveOffice({ ...hold, status: 'CANCELLED', updatedAt: stamp });
     const sent = stored.status === 'CANCELLED' ? true : await notifyMeeting(next, meetingCancelNotices(stored, uid, reason));
     await audit('LUU_LICH_HOP', next, `Hủy cuộc họp ${next.title}${reason.trim() ? `. Lý do: ${reason.trim().slice(0, 200)}` : ''}`);
@@ -450,6 +455,9 @@ const OfficeAdminPanel: React.FC<Props> = ({ selectedEntity, onShowToast, onOpen
   const saveMinutes = () => run(async () => {
     if (!draft) return;
     if (!draft.minutes.trim() && draft.conclusions.every((row) => !row.text.trim())) throw new Error('Nhập diễn biến hoặc ít nhất một kết luận.');
+    // Người lập và chủ trì cùng ghi biên bản: ai mở trước mà lưu sau thì không được ghi đè bản mới hơn.
+    const stored = docs.find((row) => row.id === draft.id && row.kind === 'MEETING');
+    if (draftIsStale(draft, stored)) throw new Error(STALE_MEETING_MESSAGE);
     const stamp = new Date().toISOString();
     const conclusions = draft.conclusions.map((row, index) => (
       row.text.trim() ? { ...row, taskId: row.taskId || `tsk-oa-${draft.id}-${index + 1}` } : row
@@ -463,7 +471,7 @@ const OfficeAdminPanel: React.FC<Props> = ({ selectedEntity, onShowToast, onOpen
       }
     }
     const next = { ...draft, conclusions, status: 'MINUTED', updatedAt: stamp };
-    await saveOffice(next);
+    await saveOffice(next, ifMatchOf(draft, stored));
     const pending = !actor ? '' : await adoptMeetingTasks(actor, next.id, conclusions.filter((row, index) => row.taskId && !draft.conclusions[index]?.taskId).map((row) => row.taskId));
     await audit('BIEN_BAN', next, `Lưu biên bản ${next.title}`);
     setDraft(null);
