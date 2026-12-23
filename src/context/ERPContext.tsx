@@ -82,7 +82,7 @@ import {
   ALL_SUBSYSTEM_CODES
 } from '../data/rbacSeedData';
 import { defaultContractPeriod, quarterLabel, vietnamDate, vietnamYear } from '../utils/vietnamYear';
-import { contractCodeFromQuote } from '../utils/contractNumber';
+import { freeContractCodeFromQuote } from '../utils/contractNumber';
 import { claimReceiptCode } from '../lib/receiptClaim';
 import { emulatorLoginEnabled, provisionEmulatorLogin } from '../lib/provisionLogin';
 import { buildPortalAccount, findPortalCustomerByEmail } from '../lib/portalCustomer';
@@ -1600,8 +1600,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
 
     const today = vietnamDate();
-    const randomSuffix = Math.floor(100 + Math.random() * 900);
-    const contractCode = contractCodeFromQuote(quote.entity, quote.customerName, randomSuffix);
+    const contractCode = freeContractCodeFromQuote(contracts, quote.entity, quote.customerName);
 
     const copyPartyBSeal = Boolean(canSignSeal && quote.partyBSignature?.signed && !hasWrongRepresentative(quote.entity, quote.partyBSignature));
     const linkedCustomer =
