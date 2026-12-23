@@ -659,7 +659,7 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
             category: row.category,
             entity: recordEntityFor(currentUser, row.entity),
             updatedAt: nowIso
-          };
+          });
           await upsertCustomer(customerPayload);
           completed += 1;
           setImportProgress({ current: completed, total: validRows.length });
