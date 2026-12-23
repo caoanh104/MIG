@@ -73,7 +73,7 @@ interface Props {
 
 type Tab = 'calendar' | 'rooms' | 'minutes' | 'vehicles' | 'travel' | 'guests' | 'notices';
 
-const field = 'w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs focus:border-sky-600 focus:outline-none';
+const field = 'w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs focus:border-sky-600 focus:outline-none disabled:bg-slate-100 disabled:text-slate-600';
 const btn = 'inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-semibold disabled:opacity-50';
 const btnPrimary = `${btn} bg-sky-700 text-white hover:bg-sky-800`;
 const btnGhost = `${btn} border border-slate-300 bg-white text-slate-700 hover:bg-slate-50`;
@@ -546,11 +546,7 @@ const OfficeAdminPanel: React.FC<Props> = ({ selectedEntity, onShowToast, onOpen
     setHeldRequest(null);
   };
 
-  const canCancelMeeting = (meeting: OfficeDoc) => {
-    if (meeting.ownerUid === uid) return true;
-    if (meeting.confidential && !boardViewer && meeting.chairUid !== uid) return false;
-    return manager;
-  };
+  const canCancelMeeting = (meeting: OfficeDoc) => canCancelMeetingAs(meeting, uid, { manager, board: boardViewer });
 
   const roomName = (id: string) => rooms.find((room) => room.id === id)?.title || '';
   const vehicleName = (id: string) => {
@@ -640,6 +636,7 @@ const OfficeAdminPanel: React.FC<Props> = ({ selectedEntity, onShowToast, onOpen
               onSave={saveMeeting}
               onCancel={cancelMeeting}
               canCancel={docs.some((row) => row.id === draft.id) && canCancelMeeting(draft)}
+              readOnly={!canEditMeeting(docs.find((row) => row.id === draft.id), uid)}
               roomHits={roomHits}
               allowOverlap={allowRoomOverlap}
               onAllowOverlap={() => { setAllowRoomOverlap(true); }}
@@ -958,7 +955,9 @@ function PeoplePicker({ people, selected, onChange }: { people: Array<{ id: stri
   );
 }
 
-function MeetingForm({ draft, rooms, people, docs, manager, busy, onChange, onClose, onSave, onCancel, canCancel, roomHits, allowOverlap, onAllowOverlap, canFlag }: {
+function MeetingForm({ draft, rooms, people, docs, manager, busy, onChange, onClose, onSave, onCancel, canCancel, readOnly, roomHits, allowOverlap, onAllowOverlap, canFlag }: {
+  /** Người đang xem không phải người lập: máy chủ không cho sửa lịch, chỉ để xem (và hủy nếu có quyền). */
+  readOnly: boolean;
   draft: OfficeDoc;
   rooms: OfficeDoc[];
   people: Array<{ id: string; fullName: string; departmentName: string; departmentCode?: string; entity?: string; status?: string; accountKind?: string }>;
@@ -981,7 +980,13 @@ function MeetingForm({ draft, rooms, people, docs, manager, busy, onChange, onCl
   useEffect(() => { setCancelAsk(false); setCancelReason(''); }, [draft.id]);
   const clashes = roomHits.filter((row) => rangesOverlap(row.startsAt, row.endsAt, draft.startsAt, draft.endsAt));
   return (
-    <div className="grid gap-2 rounded-xl border border-sky-200 bg-sky-50/40 p-3 sm:grid-cols-2">
+    <div className="space-y-2 rounded-xl border border-sky-200 bg-sky-50/40 p-3">
+      {readOnly && (
+        <p className="rounded-lg border border-slate-200 bg-white p-2 text-xs text-slate-700">
+          Bạn đang xem lịch họp do {draft.ownerName || 'người khác'} lập. Chỉ người lập sửa được lịch; cần đổi thì nhắn người lập.
+        </p>
+      )}
+      <fieldset disabled={readOnly} className="grid min-w-0 gap-2 sm:grid-cols-2">
       <label className="text-xs sm:col-span-2">Tiêu đề<input className={field} value={draft.title} onChange={(event) => onChange({ title: event.target.value })} /></label>
       <label className="text-xs">Bắt đầu<input className={field} type="datetime-local" value={draft.startsAt} onChange={(event) => onChange({ startsAt: event.target.value })} /></label>
       <label className="text-xs">Kết thúc<input className={field} type="datetime-local" value={draft.endsAt} onChange={(event) => onChange({ endsAt: event.target.value })} /></label>
@@ -1022,16 +1027,17 @@ function MeetingForm({ draft, rooms, people, docs, manager, busy, onChange, onCl
         <div className="sm:col-span-2 rounded-lg border border-red-300 bg-red-50 p-2 text-xs text-red-800">
           <p className="font-bold">Phòng đang trùng {clashes.length} lịch:</p>
           <ul>{clashes.map((row) => <li key={row.id}>{row.startsAt.replace('T', ' ')} – {row.endsAt.replace('T', ' ')} · {row.departmentCode || 'phòng khác'}</li>)}</ul>
-          {!allowOverlap && <button type="button" className={`${btnGhost} mt-2`} onClick={onAllowOverlap}>Vẫn lưu dù trùng phòng</button>}
+          {!allowOverlap && !readOnly && <button type="button" className={`${btnGhost} mt-2`} onClick={onAllowOverlap}>Vẫn lưu dù trùng phòng</button>}
         </div>
       )}
-      <div className="flex flex-wrap gap-2 sm:col-span-2">
-        <button type="button" className={btnPrimary} disabled={busy} onClick={onSave}>Lưu và mời</button>
+      </fieldset>
+      <div className="flex flex-wrap gap-2">
+        {!readOnly && <button type="button" className={btnPrimary} disabled={busy} onClick={onSave}>Lưu và mời</button>}
         {canCancel && draft.status !== 'CANCELLED' && draft.createdAt && !cancelAsk && <button type="button" className={btnGhost} disabled={busy} onClick={() => setCancelAsk(true)}>Hủy cuộc họp</button>}
         <button type="button" className={btnGhost} onClick={onClose}>Đóng</button>
       </div>
       {cancelAsk && canCancel && draft.status !== 'CANCELLED' && (
-        <div className="flex flex-wrap items-end gap-2 rounded-lg border border-amber-300 bg-amber-50 p-2 text-xs sm:col-span-2">
+        <div className="flex flex-wrap items-end gap-2 rounded-lg border border-amber-300 bg-amber-50 p-2 text-xs">
           <label className="min-w-48 flex-1">Lý do hủy (không bắt buộc, gửi kèm thông báo cho người được mời)
             <input className={field} maxLength={300} value={cancelReason} onChange={(event) => setCancelReason(event.target.value)} />
           </label>
