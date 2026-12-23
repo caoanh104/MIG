@@ -294,7 +294,7 @@ function AppContent() {
         {activeView === 'internal_admin' && isStaffSession(currentUser) && (
           <div className="max-w-[1720px] mx-auto flex flex-col md:flex-row relative">
             {/* Thanh Điều Khiển Phân Hệ Trên Điện Thoại (Nút sổ danh sách nằm bên phải để thao tác nhanh) */}
-            <div className="md:hidden sticky top-[64px] z-30 bg-white/95 backdrop-blur-md border-b border-blue-200 px-3.5 py-2.5 shadow-sm flex items-center justify-between gap-2">
+            <div className="md:hidden sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-blue-200 px-3.5 py-2.5 shadow-sm flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
                 <span className="px-2 py-0.5 rounded-md bg-blue-600 text-white font-mono text-[11px] font-black shrink-0">
                   {currentSubsystemMeta.number}

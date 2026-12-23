@@ -53,7 +53,8 @@ export const Header: React.FC<HeaderProps> = ({
 
   return (
     <>
-    <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-xl text-slate-900 border-b border-blue-100 shadow-[0_8px_30px_rgb(37,99,235,0.08)] relative">
+    {/* Trên điện thoại thanh này cao gần 200px nên không ghim: ghim sẽ che một phần tư màn hình và che thanh chọn phân hệ. */}
+    <header className="relative md:sticky top-0 z-40 bg-white/95 backdrop-blur-xl text-slate-900 border-b border-blue-100 shadow-[0_8px_30px_rgb(37,99,235,0.08)]">
       {/* Top Luminous Accent Line */}
       <div className="h-1 w-full bg-gradient-to-r from-blue-600 via-cyan-400 to-indigo-600" />
 
@@ -94,8 +95,8 @@ export const Header: React.FC<HeaderProps> = ({
           )}
         </div>
 
-        {/* Navigation */}
-        <div className="flex flex-wrap items-center gap-2.5">
+        {/* Navigation: min-w-0 để dải nút tự cuộn ngang trong khung, không đẩy cả trang rộng hơn màn hình điện thoại */}
+        <div className="flex flex-wrap items-center gap-2.5 min-w-0 max-w-full">
           <div className="flex items-center bg-slate-100/90 p-1 rounded-xl border border-slate-200/80 overflow-x-auto max-w-full shadow-inner">
             {/* Nút Quản trị chỉ dành cho nhân sự đã đăng nhập */}
             {staffSession && (
