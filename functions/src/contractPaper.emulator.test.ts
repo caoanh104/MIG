@@ -86,11 +86,11 @@ async function main() {
   await slip('cp-minh', 'payment_request', 'cp-mvn/r1', { requesterUid: 'cp-ktt' });
 
   // Liên kết ký đã gửi khách: của người đúng pháp nhân lập (cp-mvn), và của người không có quyền với hợp đồng (cp-cu)
-  await person('cp-kd', { departmentCode: 'PHONG_KINH_DOANH', entity: 'MVN' });
+  await person('cpl-kd', { departmentCode: 'PHONG_KINH_DOANH', entity: 'MVN' });
   const link = (id: string) => db.collection('erp_signing_tokens').doc(`st_0123456789_${id}`);
   for (const id of ['cp-mvn', 'cp-cu']) {
     await link(id).set({ docId: id, docType: 'contract', status: 'ACTIVE', payload: { id, paymentRequests: [] } });
-    await db.collection('erp_signing_secrets').doc(id).set({ docId: id, docType: 'contract', status: 'ACTIVE', token: link(id).id, createdByUid: 'cp-kd' });
+    await db.collection('erp_signing_secrets').doc(id).set({ docId: id, docType: 'contract', status: 'ACTIVE', token: link(id).id, createdByUid: 'cpl-kd' });
   }
   const onLink = async (id: string) => (await link(id).get()).get('payload').paymentRequests.map((r: { status: string }) => r.status).join();
 
