@@ -1,4 +1,4 @@
-import type { Priority } from './model';
+import type { Priority, SupportTicket } from './model';
 
 const TZ = 'Asia/Ho_Chi_Minh';
 const OPEN_MIN = 8 * 60;
@@ -128,4 +128,17 @@ export function isPastDue(iso: string, now = new Date()): boolean {
   if (!iso) return false;
   const due = new Date(iso);
   return !Number.isNaN(due.getTime()) && due.getTime() < now.getTime();
+}
+
+type OverdueTicket = Pick<SupportTicket, 'status' | 'firstResponseAt' | 'slaResponseDueAt' | 'slaFixDueAt'>;
+
+/**
+ * Phiếu còn việc đội hỗ trợ phải làm mà đã quá hạn. Dùng chung cho ô đỏ "Quá hạn", bộ lọc và tệp Excel.
+ * Phiếu đã đóng, hoặc đang chờ người gửi xác nhận (đội hỗ trợ đã xử lý xong), không tính là quá hạn.
+ */
+export function isTicketOverdue(ticket: OverdueTicket, now = new Date()): boolean {
+  if (ticket.status === 'CLOSED' || ticket.status === 'WAITING_CONFIRM') return false;
+  const waitingReply = !ticket.firstResponseAt && isPastDue(ticket.slaResponseDueAt, now);
+  const waitingFix = Boolean(ticket.slaFixDueAt) && isPastDue(ticket.slaFixDueAt, now);
+  return waitingReply || waitingFix;
 }

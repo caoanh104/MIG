@@ -26,7 +26,7 @@ import {
   type TicketType,
   type Workaround,
 } from '../../support/model';
-import { isPastDue } from '../../support/sla';
+import { isTicketOverdue } from '../../support/sla';
 import { isDepartmentHead, isExecutive, isSupportOperator } from '../../support/access';
 import {
   getSupportRouteContext,
@@ -1091,10 +1091,7 @@ function SupportCenter({
     if (priority && ticket.priority !== priority) return false;
     if (type && ticket.type !== type) return false;
     if (moduleCode && ticket.moduleCode !== moduleCode) return false;
-    if (!overdueOnly) return true;
-    const waitingReply = !ticket.firstResponseAt && isPastDue(ticket.slaResponseDueAt);
-    const waitingFix = Boolean(ticket.slaFixDueAt) && ticket.status !== 'CLOSED' && isPastDue(ticket.slaFixDueAt);
-    return waitingReply || waitingFix;
+    return !overdueOnly || isTicketOverdue(ticket);
   });
 
   const counts = useMemo(() => {
@@ -1113,11 +1110,7 @@ function SupportCenter({
     return { byStatus, byPriority, avgHours: responseCount ? responseTotal / responseCount / 36e5 : 0 };
   }, [tickets]);
 
-  const overdue = tickets.filter((ticket) => {
-    const waitingReply = !ticket.firstResponseAt && isPastDue(ticket.slaResponseDueAt);
-    const waitingFix = Boolean(ticket.slaFixDueAt) && ticket.status !== 'CLOSED' && isPastDue(ticket.slaFixDueAt);
-    return waitingReply || waitingFix;
-  });
+  const overdue = tickets.filter((ticket) => isTicketOverdue(ticket));
 
   const apply = async () => {
     if (!selected) return;
