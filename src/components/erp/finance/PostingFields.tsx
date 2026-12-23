@@ -137,7 +137,7 @@ export const PostingFields: React.FC<PostingFieldsProps> = ({
                 type="number"
                 min={0}
                 required
-                value={vndAmount}
+                value={vndAmount || ''}
                 onChange={(event) => onVndAmount(Number(event.target.value))}
                 className="w-full p-2.5 bg-white border border-slate-300 rounded-lg font-mono font-bold"
               />

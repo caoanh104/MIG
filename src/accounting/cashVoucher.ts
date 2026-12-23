@@ -187,7 +187,8 @@ function bankText(
   return `${[bank.bank, bank.accountNumber, bank.currency].filter(Boolean).join(' · ')} · TK ${code}${mismatch}`;
 }
 
-function receiptStatusText(payment: ReceiptVoucherSource): string {
+/** Trạng thái phiếu thu bằng chữ, dùng trên phiếu in và trên sổ phiếu thu. */
+export function receiptStatusText(payment: ReceiptVoucherSource): string {
   const reason = firstText(payment.rejectReason);
   if (payment.accountingStatus === 'REJECTED' || payment.status === 'REJECTED') {
     return reason ? `Đã từ chối — ${reason}` : 'Đã từ chối';
