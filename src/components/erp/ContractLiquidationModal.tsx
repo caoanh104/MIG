@@ -270,7 +270,7 @@ export const ContractLiquidationModal: React.FC<ContractLiquidationModalProps> =
                   className="px-5 py-2.5 bg-purple-600 hover:bg-purple-700 text-white rounded-lg font-bold flex items-center gap-1.5 shadow-xs"
                 >
                   <Save className="w-4 h-4" />
-                  {saving ? 'Đang lưu Firestore...' : 'Lưu Biên Bản Thanh Lý & Xem Bản In A4'}
+                  {saving ? 'Đang lưu...' : 'Lưu Biên Bản Thanh Lý & Xem Bản In A4'}
                 </button>
               </div>
             </form>
