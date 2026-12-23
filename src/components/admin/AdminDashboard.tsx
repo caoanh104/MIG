@@ -22,6 +22,7 @@ import { expandSerialRange } from '../../utils/serials';
 import { addMonthsToViDate } from '../../utils/viDate';
 import { viLabel } from '../../lib/viLabels';
 import { friendlyError } from '../../utils/friendlyError';
+import { canPublishCmsPost, isPublishedCmsStatus } from '../../utils/cmsAccess';
 import { WarrantySerialLookup } from '../erp/WarrantySerialLookup';
 import {
   LayoutDashboard,
@@ -907,7 +908,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           Trình duyệt
                         </button>
                       )}
-                      {canApprove && (post.status === 'Chờ duyệt' || post.status === 'Đã xuất bản' || post.status === 'PUBLISHED') && (
+                      {/* Xuất bản: chỉ người máy chủ cho phép (quản trị, Ban TGĐ, trưởng phòng Kinh doanh). Gỡ về nháp giữ như cũ. */}
+                      {(isPublishedCmsStatus(post.status)
+                        ? canApprove
+                        : post.status === 'Chờ duyệt' && canPublishCmsPost(currentUser)) && (
                         <button
                           type="button"
                           onClick={async () => {
