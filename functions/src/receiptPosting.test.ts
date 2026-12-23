@@ -136,7 +136,9 @@ const late = planReceipt(who(), { action: 'INVOICE' }, payment({ paymentRequestI
 assert.deepEqual(late.ok && late.contract?.paymentRequests, [{ id: 'r1', status: 'PAID', invoiceNumber: 'HD8' }, { id: 'r2' }], 'nhập hóa đơn sau cũng theo dấu');
 const unmarked = planReceipt(who(), { action: 'INVOICE' }, payment({ paymentRequestId: 'r2', invoiceNumber: 'HD8' }), two, { ...MARK, contractId: 'c1', paymentRequestId: '' }, NOW);
 assert.equal(unmarked.ok && unmarked.contract, null);
-assert.match((unmarked.ok && unmarked.warning) || '', /chưa chép sang đợt thanh toán/);
+assert.equal(unmarked.ok && unmarked.warning, undefined, 'lúc cộng tiền không gắn đợt nào thì không báo');
+const lost = planReceipt(who(), { action: 'INVOICE' }, payment({ paymentRequestId: '', invoiceNumber: 'HD8' }), two, { ...MARK, contractId: 'c1', paymentRequestId: 'r9' }, NOW);
+assert.match((lost.ok && lost.warning) || '', /chưa chép sang đợt thanh toán/, 'đợt trong dấu không còn trên hợp đồng');
 const longKept = heal({ invoiceNumber: long, invoiceDate: long }, requestsOf('có rồi'), {}, { invoiceNumber: long, invoiceDate: long });
 assert.equal(longKept.ok && longKept.payment?.invoiceNumber, long);
 assert.equal(code(confirm(who(), payment({ invoiceNumber: long }), contract(), false, { invoiceNumber: long })), 'ok');

@@ -5,32 +5,37 @@
  */
 import { getAuth } from 'firebase-admin/auth';
 import { getFirestore } from 'firebase-admin/firestore';
-import { HttpsError, onCall } from 'firebase-functions/v2/https';
+import { HttpsError, onCall, type CallableRequest } from 'firebase-functions/v2/https';
 import { CHAT_SERVICE_ACCOUNT } from './chatFiles';
 import { CONTRACT_COLLECTION, type Doc } from './orderFlow';
+import type { Caller } from './attendanceWrite';
 import { whoFor } from './orderFlowWrite';
 import { legacyContract, PAYMENT_COLLECTION, persistedWho, planReceipt, receiptView, RECEIPT_POSTING_COLLECTION } from './receiptPosting';
 
-const DATABASE_ID = 'ai-studio-migenterprisepla-81a490a9-3dae-4246-986a-7e31b2ea7156';
+export const DATABASE_ID = 'ai-studio-migenterprisepla-81a490a9-3dae-4246-986a-7e31b2ea7156';
 
-const idOk = (v: unknown): v is string =>
+export const idOk = (v: unknown): v is string =>
   typeof v === 'string' && v.length >= 1 && v.length <= 128 && !v.includes('/') && v !== '.' && v !== '..';
 
-export const postContractReceipt = onCall({ region: 'asia-southeast1', serviceAccount: CHAT_SERVICE_ACCOUNT }, async (request) => {
+/** Người gọi còn hiệu lực. Auth dùng chung nhiều ứng dụng: kiểm tra trạng thái sống, không chỉ tin token. */
+export async function liveCaller(request: CallableRequest): Promise<Caller> {
   if (!request.auth?.uid) throw new HttpsError('unauthenticated', 'Cần đăng nhập.');
   const uid = request.auth.uid;
   const token = request.auth.token as Record<string, unknown>;
   const email = String(token.email || '').trim().toLowerCase();
-  // Auth dùng chung nhiều ứng dụng: kiểm tra trạng thái sống, không chỉ tin token.
   const user = await getAuth().getUser(uid);
   if (user.disabled || (user.email || '').trim().toLowerCase() !== email ||
       user.customClaims?.locked === true || user.customClaims?.passwordResetRequired === true) {
     throw new HttpsError('permission-denied', 'Tài khoản không còn hợp lệ.');
   }
+  return { uid, email, emailVerified: token.email_verified === true, claims: token };
+}
+
+export const postContractReceipt = onCall({ region: 'asia-southeast1', serviceAccount: CHAT_SERVICE_ACCOUNT }, async (request) => {
+  const caller = await liveCaller(request);
   const input = (request.data && typeof request.data === 'object' ? request.data : {}) as Doc;
   if (!idOk(input.paymentId)) throw new HttpsError('invalid-argument', 'Thiếu mã phiếu thu.');
   const paymentId = input.paymentId;
-  const caller = { uid, email, emailVerified: token.email_verified === true, claims: token };
 
   const store = getFirestore(DATABASE_ID);
   const result = await store.runTransaction(async (tx) => {
@@ -38,7 +43,7 @@ export const postContractReceipt = onCall({ region: 'asia-southeast1', serviceAc
       const snap = await tx.get(store.doc(path));
       return snap.exists ? (snap.data() as Doc) : null;
     };
-    const w = persistedWho(await whoFor(caller, read), email);
+    const w = persistedWho(await whoFor(caller, read), caller.email);
     const paymentRef = store.collection(PAYMENT_COLLECTION).doc(paymentId);
     const markRef = store.collection(RECEIPT_POSTING_COLLECTION).doc(paymentId);
     const paymentSnap = await tx.get(paymentRef);
