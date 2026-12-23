@@ -372,7 +372,7 @@ function AppContent() {
 
             {/* Subsystem Content Area */}
             <div className="flex-1 p-3.5 sm:p-6 lg:p-8 min-w-0 overflow-x-hidden">
-              <ErrorBoundary title="Không mở được phân hệ quản trị">
+              <ErrorBoundary title="Không mở được phân hệ quản trị" resetKey={activeSubsystem}>
               <AdminDashboard
                 activeSubsystem={activeSubsystem}
                 onSelectSubsystem={(code) => {
