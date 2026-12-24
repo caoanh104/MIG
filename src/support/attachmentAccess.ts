@@ -1,11 +1,16 @@
 import type { SupportAttachment } from './model';
+import { fileExtension } from './documentFiles';
 
 const TICKET_ID = /^GY-[0-9]{4,8}$/;
 const LEAF = /^[A-Za-z0-9_.-]{8,160}$/;
 export const MAX_TICKET_ATTACHMENTS = 40;
 
 export function supportFileLeaf(fileId: string, fileName: string): string {
-  const safeName = fileName.replace(/[^A-Za-z0-9._-]+/g, '_').slice(0, 80);
+  // Giữ đuôi tệp khi tên quá dài: kho tệp đối chiếu đuôi với loại tệp.
+  const ext = fileExtension(fileName);
+  const suffix = ext ? `.${ext}` : '';
+  const stem = suffix ? fileName.trim().slice(0, -suffix.length) : fileName;
+  const safeName = stem.replace(/[^A-Za-z0-9._-]+/g, '_').slice(0, Math.max(1, 80 - suffix.length)) + suffix;
   return `${fileId}-${safeName}`;
 }
 

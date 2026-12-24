@@ -1,7 +1,10 @@
 import { Modal } from '../common/Modal';
 import React, { useState } from 'react';
 import { ERPContract, ContractAnnex } from '../../types/erp';
-import { COMPANY_CONFIG, generateAutoSignatureDataUrl } from '../../config/company';
+import { endOfYear, vietnamDate } from '../../utils/vietnamYear';
+import { CONTRACT_REAPPROVAL_NOTE } from '../../utils/contractApprovalLock';
+import { representativeSignature } from '../../utils/companyRepresentative';
+import { RepresentativeNotice } from './RepresentativeNotice';
 import { printAnnexA4, exportAnnexToWord, buildAnnexHtml } from '../../utils/wordExportUtils';
 import {
   X,
@@ -34,13 +37,13 @@ export const ContractAnnexModal: React.FC<ContractAnnexModalProps> = ({
 
   const nextNum = contract.annexes.length + 1;
   const [code, setCode] = useState(`PL0${nextNum}/${contract.code}`);
-  const [signDate, setSignDate] = useState(new Date().toLocaleDateString('vi-VN'));
+  const [signDate, setSignDate] = useState(vietnamDate());
   const [title, setTitle] = useState('Bổ sung khối lượng thiết bị & hiệu chỉnh tiến độ bàn giao');
   const [contentSummary, setContentSummary] = useState(
     'Hai bên thống nhất bổ sung cấu hình kỹ thuật và điều chỉnh tiến độ bàn giao lô thiết bị theo thực tế triển khai hiện trường.'
   );
   const [adjustmentAmount, setAdjustmentAmount] = useState<number>(0);
-  const [newDeliveryDate, setNewDeliveryDate] = useState('31/12/2026');
+  const [newDeliveryDate, setNewDeliveryDate] = useState(() => endOfYear());
   const [saving, setSaving] = useState(false);
 
   if (!isOpen) return null;
@@ -49,6 +52,7 @@ export const ContractAnnexModal: React.FC<ContractAnnexModalProps> = ({
     e.preventDefault();
     setSaving(true);
     try {
+      const partyBSignature = representativeSignature(contract.entity);
       const newAnnex: ContractAnnex = {
         id: `anx-${Date.now()}`,
         code,
@@ -58,21 +62,8 @@ export const ContractAnnexModal: React.FC<ContractAnnexModalProps> = ({
         adjustmentAmount: Number(adjustmentAmount) || 0,
         newDeliveryDate,
         items: [],
-        status: 'SIGNED',
-        partyBSignature: {
-          signed: true,
-          signerName: COMPANY_CONFIG.representativeName,
-          signerTitle: COMPANY_CONFIG.representativeTitle,
-          signedAt: new Date().toLocaleString('vi-VN'),
-          signatureDataUrl: generateAutoSignatureDataUrl(
-            COMPANY_CONFIG.representativeName,
-            COMPANY_CONFIG.representativeTitle,
-            true,
-            contract.entity
-          ),
-          method: 'auto',
-          hasRedSeal: true
-        }
+        status: partyBSignature ? 'SIGNED' : 'DRAFT',
+        partyBSignature
       };
 
       const updatedContract: ERPContract = {
@@ -166,9 +157,13 @@ export const ContractAnnexModal: React.FC<ContractAnnexModalProps> = ({
                         Đ/c: {anx.adjustmentAmount >= 0 ? '+' : ''}
                         {anx.adjustmentAmount.toLocaleString('vi-VN')} đ
                       </span>
-                      <span className="text-emerald-700 font-semibold flex items-center gap-1">
-                        <CheckCircle2 className="w-3 h-3" /> Đã ký
-                      </span>
+                      {anx.status === 'DRAFT' ? (
+                        <span className="text-amber-700 font-semibold">Chưa ký</span>
+                      ) : (
+                        <span className="text-emerald-700 font-semibold flex items-center gap-1">
+                          <CheckCircle2 className="w-3 h-3" /> Đã ký
+                        </span>
+                      )}
                     </div>
                   </div>
                 ))}
@@ -240,6 +235,9 @@ export const ContractAnnexModal: React.FC<ContractAnnexModalProps> = ({
                       onChange={(e) => setAdjustmentAmount(Number(e.target.value))}
                       className="w-full p-2.5 bg-white border border-slate-300 rounded-lg font-mono font-bold"
                     />
+                    {contract.approvalStatus === 'APPROVED' && adjustmentAmount !== 0 && (
+                      <p role="alert" className="mt-1 text-[11px] font-semibold text-amber-800">{CONTRACT_REAPPROVAL_NOTE}</p>
+                    )}
                   </div>
                   <div>
                     <label className="block font-semibold text-slate-700 mb-1">
@@ -253,6 +251,8 @@ export const ContractAnnexModal: React.FC<ContractAnnexModalProps> = ({
                     />
                   </div>
                 </div>
+
+                <RepresentativeNotice entity={contract.entity} />
 
                 <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-200">
                   {contract.annexes.length > 0 && (
@@ -269,7 +269,7 @@ export const ContractAnnexModal: React.FC<ContractAnnexModalProps> = ({
                     disabled={saving}
                     className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-bold shadow-xs"
                   >
-                    {saving ? 'Đang lưu Firestore...' : 'Lưu & Phát Hành Phụ Lục'}
+                    {saving ? 'Đang lưu...' : 'Lưu & Phát Hành Phụ Lục'}
                   </button>
                 </div>
               </form>

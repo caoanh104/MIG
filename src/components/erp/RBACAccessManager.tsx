@@ -5,6 +5,7 @@ import { passwordIssue } from '../../../functions/src/policy';
 import React, { useState } from 'react';
 import { useERP } from '../../context/ERPContext';
 import { viLabel } from '../../lib/viLabels';
+import { friendlyError } from '../../utils/friendlyError';
 import {
   ERPUserAccount,
   ERPUserRole,
@@ -12,6 +13,7 @@ import {
   ERPDepartmentPermission
 } from '../../types/erp';
 import { DEPARTMENT_DIRECTORY, ALL_SUBSYSTEM_CODES } from '../../data/rbacSeedData';
+import { MissingDeptPermissions } from './MissingDeptPermissions';
 import {
   assignableOrgUnits,
   defaultOrgUnit,
@@ -174,7 +176,7 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
   const handleSaveUser = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!uEmail.trim() || !uUsername.trim() || !uFullName.trim()) {
-      onShowToast('Vui lòng nhập đầy đủ Email, Username và Họ tên!', 'error');
+      onShowToast('Vui lòng nhập đầy đủ email, tên đăng nhập và họ tên!', 'error');
       return;
     }
 
@@ -245,7 +247,7 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
       setIsUserModalOpen(false);
       onShowToast(`Đã cập nhật phân quyền cho ${userPayload.fullName} (${userPayload.email})!`, 'success');
     } catch (err: unknown) {
-      onShowToast(err instanceof Error ? err.message : 'Không thể lưu tài khoản!', 'error');
+      onShowToast(friendlyError(err, 'Chưa lưu được tài khoản. Thử lại sau.'), 'error');
     } finally {
       setAccountBusy(false);
     }
@@ -262,7 +264,7 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
       if (result.temporaryPassword) setRevealedPassword(result.temporaryPassword);
       onShowToast(result.message, 'success');
     } catch (err) {
-      onShowToast(err instanceof Error ? err.message : 'Không thực hiện được thao tác.', 'error');
+      onShowToast(friendlyError(err, 'Không thực hiện được thao tác. Thử lại sau.'), 'error');
     } finally {
       setAccountBusy(false);
     }
@@ -270,6 +272,15 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
 
   const handleToggleLock = async (user: ERPUserAccount) => {
     await changeLoginState(user, user.status === 'LOCKED' ? 'enable' : 'disable');
+  };
+
+  // Trước đây lỗi lưu quyền phòng ban bị nuốt: ô không đổi mà cũng không có thông báo nào.
+  const reportPermissionSaveFailure = (perm: ERPDepartmentPermission, err: unknown) => {
+    console.error('Lưu quyền phòng ban thất bại', err);
+    onShowToast(
+      `Chưa lưu được quyền của ${permissionGroupLabel(perm.deptCode)}. ${friendlyError(err, 'Thử lại sau ít phút.')}`,
+      'error'
+    );
   };
 
   const handleToggleSubsystemForDept = async (
@@ -289,12 +300,16 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
       ? perm.allowedSubsystems.filter((c) => c !== subCode)
       : [...perm.allowedSubsystems, subCode];
 
-    await upsertDeptPermission({
-      ...perm,
-      allowedSubsystems: updatedList,
-      updatedAt: new Date().toISOString()
-    });
-    onShowToast(`Đã cập nhật quyền truy cập phân hệ cho ${permissionGroupLabel(perm.deptCode)}!`, 'success');
+    try {
+      await upsertDeptPermission({
+        ...perm,
+        allowedSubsystems: updatedList,
+        updatedAt: new Date().toISOString()
+      });
+      onShowToast(`Đã cập nhật quyền truy cập phân hệ cho ${permissionGroupLabel(perm.deptCode)}!`, 'success');
+    } catch (err) {
+      reportPermissionSaveFailure(perm, err);
+    }
   };
 
   const handleToggleDeptActionFlag = async (
@@ -305,12 +320,16 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
       onShowToast('Chỉ Quản trị viên Hệ thống mới có quyền thay đổi quyền hạn thao tác của Phòng ban!', 'error');
       return;
     }
-    await upsertDeptPermission({
-      ...perm,
-      [field]: !perm[field],
-      updatedAt: new Date().toISOString()
-    });
-    onShowToast(`Đã lưu cấu hình quyền thao tác của ${permissionGroupLabel(perm.deptCode)}!`, 'success');
+    try {
+      await upsertDeptPermission({
+        ...perm,
+        [field]: !perm[field],
+        updatedAt: new Date().toISOString()
+      });
+      onShowToast(`Đã lưu cấu hình quyền thao tác của ${permissionGroupLabel(perm.deptCode)}!`, 'success');
+    } catch (err) {
+      reportPermissionSaveFailure(perm, err);
+    }
   };
 
   const clearRow = (userId: string) =>
@@ -355,7 +374,7 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
       clearRow(user.id);
     } catch (error) {
       console.error('Lưu phân quyền thất bại', error);
-      onShowToast(`Chưa lưu được thay đổi của ${user.fullName}. Kiểm tra mạng rồi thử lại.`, 'error');
+      onShowToast(`Chưa lưu được thay đổi của ${user.fullName}. ${friendlyError(error, 'Thử lại sau ít phút.')}`, 'error');
     } finally {
       setSavingRowId(null);
     }
@@ -386,13 +405,13 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
           <div className="space-y-1">
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-500/20 border border-amber-400/40 text-amber-300 text-[11px] font-bold">
               <Crown className="w-3.5 h-3.5 text-amber-400" />
-              BAN TỔNG GIÁM ĐỐC ĐIỀU HÀNH & PHÂN QUYỀN RBAC ZERO-TRUST
+              BAN TỔNG GIÁM ĐỐC ĐIỀU HÀNH & PHÂN QUYỀN
             </div>
             <h3 className="text-lg sm:text-xl font-black tracking-tight text-white">
-              Hệ Thống Quản Trị Định Danh (Firebase Auth) & Ma Trận Phân Quyền Phòng Ban
+              Quản Trị Tài Khoản Đăng Nhập & Phân Quyền Phòng Ban
             </h3>
             <p className="text-xs text-slate-300 max-w-3xl">
-              Mọi nhân sự vào làm việc xác thực trực tiếp qua Firebase Authentication (Google OAuth 2.0 & Email). Tuyệt đối không lưu mật khẩu thô trên cơ sở dữ liệu.
+              Nhân sự đăng nhập bằng tài khoản Google hoặc email và mật khẩu. Hệ thống không lưu mật khẩu trong hồ sơ.
             </p>
           </div>
 
@@ -481,11 +500,12 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
                   {!isCurrent && isSupremeAdmin ? (
                     <button
                       onClick={async () => {
-                        const acc = await loginWithEmailQuick(director.email);
-                        onShowToast(
-                          `Đã chuyển phiên làm việc sang: ${acc.fullName}`,
-                          'success'
-                        );
+                        try {
+                          const acc = await loginWithEmailQuick(director.email);
+                          onShowToast(`Đã chuyển phiên làm việc sang: ${acc.fullName}`, 'success');
+                        } catch (err) {
+                          onShowToast(friendlyError(err, 'Không chuyển được phiên xem thử.'), 'error');
+                        }
                       }}
                       className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-[11px] font-extrabold flex items-center gap-1 shadow-xs"
                     >
@@ -574,7 +594,7 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Tìm theo username, email công vụ, họ tên, phòng ban..."
+                  placeholder="Tìm theo tên đăng nhập, email, họ tên, phòng ban..."
                   className="w-full pl-9 pr-4 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-blue-500"
                 />
               </div>
@@ -644,12 +664,12 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
                               {user.email}
                             </span>
                           </div>
-                          <div className="text-[10px] text-slate-500 font-mono pl-5 mt-0.5" title="Đăng nhập qua Firebase Auth, không lưu mật khẩu thô">
-                            ID: <span className="font-bold text-slate-800">{displayUsername}</span>
+                          <div className="text-[10px] text-slate-500 font-mono pl-5 mt-0.5" title="Tên đăng nhập">
+                            Tên đăng nhập: <span className="font-bold text-slate-800">{displayUsername}</span>
                           </div>
                           {user.alternateEmails && user.alternateEmails.length > 0 && (
                             <div className="text-[10px] text-slate-400 font-mono pl-5 mt-0.5">
-                              Alias: {user.alternateEmails.join(', ')}
+                              Email phụ: {user.alternateEmails.join(', ')}
                             </div>
                           )}
                         </td>
@@ -728,7 +748,7 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
                         </td>
 
                         <td className="p-3 font-mono font-bold text-slate-700 whitespace-nowrap">
-                          {user.entity === 'ALL' ? 'Tất cả (ALL)' : user.entity}
+                          {user.entity === 'ALL' ? 'Tất cả' : user.entity}
                         </td>
 
                         <td className="p-3 text-slate-600 whitespace-nowrap">
@@ -763,11 +783,15 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
                             {isSupremeAdmin && !isActiveSession && user.status === 'ACTIVE' && (
                               <button
                                 onClick={async () => {
-                                  const acc = await loginWithEmailQuick(user.email);
-                                  onShowToast(
-                                    `Đã chuyển phiên kiểm tra phân quyền sang: ${acc.fullName} (${acc.email})`,
-                                    'info'
-                                  );
+                                  try {
+                                    const acc = await loginWithEmailQuick(user.email);
+                                    onShowToast(
+                                      `Đã chuyển phiên kiểm tra phân quyền sang: ${acc.fullName} (${acc.email})`,
+                                      'info'
+                                    );
+                                  } catch (err) {
+                                    onShowToast(friendlyError(err, 'Không chuyển được phiên xem thử.'), 'error');
+                                  }
                                 }}
                                 title="Kiểm tra phân quyền dưới góc nhìn tài khoản này"
                                 className="px-2.5 py-1 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-lg font-bold text-[11px] flex items-center gap-1"
@@ -836,6 +860,14 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
         )}
 
         {/* TAB 2: MA TRẬN CẤP QUYỀN THEO PHÒNG BAN */}
+        {activeTab === 'departments' && (
+          <MissingDeptPermissions
+            deptPermissions={deptPermissions}
+            isSupremeAdmin={isSupremeAdmin}
+            upsertDeptPermission={upsertDeptPermission}
+            onShowToast={onShowToast}
+          />
+        )}
         {activeTab === 'departments' && activeDeptPerm && (
           <div className="p-6 space-y-6">
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
@@ -886,9 +918,6 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
               <div className="lg:col-span-2 bg-slate-50 p-5 rounded-2xl border border-slate-200 space-y-5">
                 <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 pb-4">
                   <div>
-                    <span className="px-2.5 py-0.5 rounded bg-indigo-100 text-indigo-800 font-mono text-[10px] font-bold">
-                      MÃ PHÒNG BAN: {activeDeptPerm.deptCode}
-                    </span>
                     <h4 className="text-base font-black text-slate-900 mt-1">
                       {permissionGroupLabel(activeDeptPerm.deptCode)}
                     </h4>
@@ -956,15 +985,19 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
                       <div className="flex items-center gap-2 text-[11px]">
                         <button
                           onClick={async () => {
-                            await upsertDeptPermission({
-                              ...activeDeptPerm,
-                              allowedSubsystems: ALL_SUBSYSTEM_CODES,
-                              updatedAt: new Date().toISOString()
-                            });
-                            onShowToast(
-                              `Đã cấp toàn bộ ${ALL_SUBSYSTEM_CODES.length} phân hệ cho ${permissionGroupLabel(activeDeptPerm.deptCode)}`,
-                              'success'
-                            );
+                            try {
+                              await upsertDeptPermission({
+                                ...activeDeptPerm,
+                                allowedSubsystems: ALL_SUBSYSTEM_CODES,
+                                updatedAt: new Date().toISOString()
+                              });
+                              onShowToast(
+                                `Đã cấp toàn bộ ${ALL_SUBSYSTEM_CODES.length} phân hệ cho ${permissionGroupLabel(activeDeptPerm.deptCode)}`,
+                                'success'
+                              );
+                            } catch (err) {
+                              reportPermissionSaveFailure(activeDeptPerm, err);
+                            }
                           }}
                           className="text-indigo-600 hover:underline font-bold"
                         >
@@ -1037,10 +1070,10 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
             <div className="flex items-center justify-between">
               <div>
                 <h4 className="text-sm font-bold text-slate-900">
-                  Nhật Ký Xác Thực Firebase Auth & Phiên Làm Việc Thực Tế
+                  Nhật Ký Đăng Nhập
                 </h4>
                 <p className="text-xs text-slate-500">
-                  Mọi lượt đăng nhập (bao gồm cả Quản trị viên tối cao) đều được ghi vết bất biến trên Firestore (<code>erp_login_logs</code>).
+                  Mọi lượt đăng nhập (bao gồm cả Quản trị viên tối cao) đều được ghi lại và không sửa được.
                 </p>
               </div>
             </div>
@@ -1153,7 +1186,7 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
                 </div>
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">
-                    Mã Định Danh (Username) *
+                    Tên đăng nhập *
                   </label>
                   <input
                     type="text"
@@ -1168,7 +1201,7 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
 
               <div>
                 <label className="block font-bold text-slate-700 mb-1">
-                  Email Phụ / Alias (Cách nhau bằng dấu phẩy nếu có)
+                  Email phụ (cách nhau bằng dấu phẩy nếu có)
                 </label>
                 <input
                   type="text"
@@ -1315,7 +1348,7 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
             onShowToast(result.message, 'info');
             setUserToDelete(null);
           } catch (err) {
-            onShowToast(err instanceof Error ? err.message : 'Không xóa được tài khoản.', 'error');
+            onShowToast(friendlyError(err, 'Không xóa được tài khoản. Thử lại sau.'), 'error');
           } finally {
             setDeletingUser(false);
           }

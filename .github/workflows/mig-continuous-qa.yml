@@ -1,3 +1,8 @@
+# Bộ kiểm tra tự động duy nhất của kho. Thay cho 26 workflow riêng (bảng đối chiếu: docs/qa/ci-gop-20261223.md).
+# Kho riêng tư tính tiền theo phút chạy, nên:
+#  - Một máy chạy hết, không dựng lại từng máy cho từng bộ.
+#  - Các bộ bảo mật Rules chạy đủ khi đổi Rules, test bảo mật, thư viện hoặc workflow; PR khác chạy các bộ cốt lõi.
+#  - Bản gộp vào main giống hệt bản PR đã kiểm tra xanh thì không chạy lại. Đẩy thẳng lên main thì chạy đủ.
 name: MIG Continuous QA
 
 on:
@@ -9,6 +14,7 @@ on:
 
 permissions:
   contents: read
+  checks: read
 
 concurrency:
   group: mig-ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
@@ -19,53 +25,127 @@ jobs:
     name: TypeScript, build, rules and callable regression
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    env:
+      CI: 'true'
+      # Năm bộ này còn bị soát lỗi evaluator của Rules, nên chạy riêng một lượt.
+      GAP3_SUITES: 'mig-gap3-subsystem-access|gap3-customer-kind|mig-gap3-shared-auth-admin|gap3-uid-email-binding|gap3-nonstaff-kind'
+      CORE_SUITES: 'mig-gap3-subsystem-access|staff-auth-security|doc-control-security'
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Decide what has to run
+        id: plan
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          set -uo pipefail
+          run=true; security=full
+          if [ "$EVENT" = push ]; then
+            title=$(printf '%s\n' "$MESSAGE" | head -n 1)
+            if [[ "$title" =~ \(#([0-9]+)\)$ ]]; then
+              pr="${BASH_REMATCH[1]}"
+              if git fetch -q origin "refs/pull/$pr/head" && [ "$(git rev-parse 'FETCH_HEAD^{tree}')" = "$(git rev-parse 'HEAD^{tree}')" ]; then
+                head=$(git rev-parse FETCH_HEAD)
+                ok=$(gh api "repos/$GITHUB_REPOSITORY/commits/$head/check-runs?check_name=TypeScript%2C%20build%2C%20rules%20and%20callable%20regression" \
+                  --jq '[.check_runs[] | select(.app.slug == "github-actions")] | sort_by(.started_at) | last | .conclusion' 2>/dev/null || true)
+                if [ "$ok" = success ]; then run=false; echo "Nội dung giống hệt PR #$pr đã kiểm tra xanh ($head)."; fi
+              fi
+            fi
+          elif [ "$EVENT" = pull_request ]; then
+            changed=$(git diff --name-only "$BASE_SHA...HEAD") || changed='firestore.rules'
+            if ! printf '%s\n' "$changed" | grep -qE '^((firestore|storage)\.rules|firestore\.indexes\.json|firebase\.json|bun\.lock|docs/qa/tests/.*|scripts/(run-security-suites\.sh|rules-.*)|\.github/workflows/.*)$'; then
+              security=core
+            fi
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          echo "security=$security" >> "$GITHUB_OUTPUT"
+          echo "run=$run security=$security" | tee -a "$GITHUB_STEP_SUMMARY"
+
       - name: Install Node 24
+        if: steps.plan.outputs.run == 'true'
         uses: actions/setup-node@v4
         with:
           node-version: '24'
+
       - name: Install Bun 1.4.4
+        if: steps.plan.outputs.run == 'true'
         uses: oven-sh/setup-bun@v2
         with:
           bun-version: '1.4.4'
+
       - name: Install Java 21 for Firebase emulators
+        if: steps.plan.outputs.run == 'true'
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '21'
-      - name: Install reproducible frontend dependencies
-        run: bun install --frozen-lockfile
-      - name: Install Cloud Functions dependencies
-        run: npm --prefix functions ci
-      - name: Typecheck frontend
-        run: bun run lint
-      - name: Build frontend
-        run: bun run build
-      - name: Build Cloud Functions
-        run: npm --prefix functions run build
+
+      - name: Install reproducible dependencies
+        if: steps.plan.outputs.run == 'true'
+        run: |
+          bun install --frozen-lockfile
+          npm --prefix functions ci
+
+      - name: Typecheck and build
+        if: steps.plan.outputs.run == 'true'
+        run: |
+          bun run lint
+          bun run build
+          npm --prefix functions run build
+
       - name: Unit, Firestore and Storage emulator tests
+        if: steps.plan.outputs.run == 'true'
         shell: bash
-        env:
-          CI: 'true'
         run: |
           set -o pipefail
           bun run test:rules 2>&1 | tee mig-rules-tests.log
-      - name: Named Firestore and callable grant integration
+
+      - name: Named Firestore, callable grant and account security
+        if: ${{ !cancelled() && steps.plan.outputs.run == 'true' }}
         shell: bash
-        env:
-          CI: 'true'
         run: |
           set -o pipefail
           bun run test:grant 2>&1 | tee mig-grant-tests.log
-      - name: Save QA evidence
-        if: always()
+
+      - name: Core security suites
+        if: ${{ !cancelled() && steps.plan.outputs.run == 'true' && steps.plan.outputs.security == 'core' }}
+        env:
+          SECURITY_SUITE_LOG: security-core.log
+        run: SECURITY_SUITE_ONLY="$CORE_SUITES" bun run test:security
+
+      - name: All security suites
+        if: ${{ !cancelled() && steps.plan.outputs.run == 'true' && steps.plan.outputs.security == 'full' }}
+        env:
+          SECURITY_SUITE_LOG: security-suites.log
+        run: SECURITY_SUITE_SKIP="$GAP3_SUITES" bun run test:security
+
+      - name: Subsystem access suites, no evaluator error on permitted requests
+        if: ${{ !cancelled() && steps.plan.outputs.run == 'true' && steps.plan.outputs.security == 'full' }}
+        env:
+          SECURITY_SUITE_LOG: security-gap3.log
+        # Lỗi evaluator trên request bị từ chối vẫn là từ chối an toàn. Lỗi gắn với request được phép thì chặn.
+        # Chủ dự án duyệt tiêu chí này ngày 06/11/2026 (docs/qa/rules-evaluator-errors-20261106.md).
+        run: |
+          rm -f firestore-debug.log
+          SECURITY_SUITE_ONLY="$GAP3_SUITES" bun run test:security
+          python3 scripts/rules-evaluator-errors.py firestore-debug.log
+
+      - name: Save QA evidence when something fails
+        if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: mig-qa-${{ github.run_id }}-${{ github.run_attempt }}
+          retention-days: 7
           path: |
             mig-rules-tests.log
             mig-grant-tests.log
+            security-*.log
             qa-test-results/*.json
           if-no-files-found: warn

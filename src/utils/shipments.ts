@@ -110,6 +110,7 @@ export interface Shipment {
   currentLocation: string;
   declarationNo: string;
   taxVnd: number;
+  vatNkVnd: number;
   freightVnd: number;
   otherCostVnd: number;
   warehouse: string;
@@ -267,6 +268,7 @@ export function buildShipment(input: NewShipmentInput, by: string, byUid: string
     currentLocation: '',
     declarationNo: '',
     taxVnd: 0,
+    vatNkVnd: 0,
     freightVnd: 0,
     otherCostVnd: 0,
     ...commercial,
@@ -288,6 +290,7 @@ export interface StageUpdateInput {
   billNo?: string;
   declarationNo?: string;
   taxVnd?: number | string;
+  vatNkVnd?: number | string;
   warehouse?: string;
 }
 
@@ -313,6 +316,7 @@ export function applyStageUpdate(shipment: Shipment, input: StageUpdateInput, by
   const location = clean(input.location, 200);
   const note = clean(input.note, 500);
   const tax = input.taxVnd === undefined || input.taxVnd === '' ? shipment.taxVnd : money(input.taxVnd);
+  const vat = input.vatNkVnd === undefined || input.vatNkVnd === '' ? (shipment.vatNkVnd || 0) : money(input.vatNkVnd);
   const entry: ShipmentLogEntry = { at: nowIso, stage: input.stage, location, note, by };
   const customsOpenDate = input.stage === 'DA_MO_TK' && !dateOrEmpty(shipment.customsOpenDate)
     ? dateOrEmpty(nowIso.slice(0, 10))
@@ -324,6 +328,7 @@ export function applyStageUpdate(shipment: Shipment, input: StageUpdateInput, by
     billNo: clean(input.billNo, 80) || shipment.billNo,
     declarationNo: clean(input.declarationNo, 80) || shipment.declarationNo,
     taxVnd: tax,
+    vatNkVnd: vat,
     warehouse: clean(input.warehouse, 120) || shipment.warehouse,
     customsOpenDate,
     log: [...(shipment.log || []), entry].slice(-MAX_LOG),
@@ -442,6 +447,118 @@ export function applyCommercialUpdate(shipment: Shipment, input: CommercialInput
   };
 }
 
+export interface OriginInput {
+  title: string;
+  partner: string;
+  poRefs: string;
+  carrier: string;
+  mode: ShipmentMode;
+  etd: string;
+  eta: string;
+  owner: string;
+}
+
+interface NormalizedOrigin {
+  title: string;
+  partner: string;
+  poRefs: string;
+  carrier: string;
+  mode: ShipmentMode | '';
+  etd: string;
+  eta: string;
+  owner: string;
+  etdInvalid: boolean;
+  etaInvalid: boolean;
+}
+
+function enteredDate(value: unknown): string {
+  return typeof value === 'string' ? value.trim() : '';
+}
+
+/** Cùng giới hạn chuỗi với buildShipment. Ngày rỗng hoặc YYYY-MM-DD. Owner rỗng giữ người cũ. */
+function normalizeOrigin(shipment: Shipment, input: OriginInput): NormalizedOrigin {
+  const etdEntered = enteredDate(input.etd);
+  const etaEntered = enteredDate(input.eta);
+  const etd = dateOrEmpty(input.etd);
+  const eta = dateOrEmpty(input.eta);
+  return {
+    title: clean(input.title, 300),
+    partner: clean(input.partner, 200),
+    poRefs: clean(input.poRefs, 300),
+    carrier: clean(input.carrier, 120),
+    mode: input.mode && MODE_LABELS[input.mode] ? input.mode : '',
+    etd,
+    eta,
+    owner: clean(input.owner, 120) || shipment.owner,
+    etdInvalid: etdEntered !== '' && etd === '',
+    etaInvalid: etaEntered !== '' && eta === ''
+  };
+}
+
+function clipOriginValue(value: string): string {
+  const shown = value.trim() ? value.trim() : '(trống)';
+  return shown.length > 40 ? `${shown.slice(0, 40)}…` : shown;
+}
+
+function showOriginDate(value: string): string {
+  return /^\d{4}-\d{2}-\d{2}$/.test(value) ? value.split('-').reverse().join('/') : value;
+}
+
+function originChanges(shipment: Shipment, next: NormalizedOrigin): string[] {
+  const partnerLabel = shipment.direction === 'XUAT' ? 'Khách hàng' : 'Nhà cung cấp';
+  const modeLabel = next.mode ? MODE_LABELS[next.mode] : '';
+  const rows: Array<[boolean, string]> = [
+    [next.title !== shipment.title, `Mô tả hàng hóa: ${clipOriginValue(shipment.title)} → ${clipOriginValue(next.title)}`],
+    [next.partner !== shipment.partner, `${partnerLabel}: ${clipOriginValue(shipment.partner)} → ${clipOriginValue(next.partner)}`],
+    [next.poRefs !== shipment.poRefs, `Số PO: ${clipOriginValue(shipment.poRefs)} → ${clipOriginValue(next.poRefs)}`],
+    [next.carrier !== shipment.carrier, `Hãng vận chuyển: ${clipOriginValue(shipment.carrier)} → ${clipOriginValue(next.carrier)}`],
+    [next.mode !== shipment.mode, `Hình thức: ${clipOriginValue(MODE_LABELS[shipment.mode] || shipment.mode || '')} → ${clipOriginValue(modeLabel)}`],
+    [next.etd !== shipment.etd, `Ngày đi: ${clipOriginValue(showOriginDate(shipment.etd))} → ${clipOriginValue(showOriginDate(next.etd))}`],
+    [next.eta !== shipment.eta, `Ngày dự kiến về: ${clipOriginValue(showOriginDate(shipment.eta))} → ${clipOriginValue(showOriginDate(next.eta))}`],
+    [next.owner !== shipment.owner, `Người phụ trách: ${clipOriginValue(shipment.owner)} → ${clipOriginValue(next.owner)}`]
+  ];
+  return rows.filter((row) => row[0]).map((row) => row[1]);
+}
+
+/** '' nếu được sửa thông tin gốc. Owner để trống không tính là xóa người phụ trách. */
+export function originUpdateIssue(shipment: Shipment, input: OriginInput): string {
+  const next = normalizeOrigin(shipment, input);
+  if (!next.title) return 'Nhập mô tả hàng hóa.';
+  if (!next.partner) return shipment.direction === 'XUAT' ? 'Nhập tên khách hàng.' : 'Nhập tên nhà cung cấp.';
+  if (!next.mode) return 'Chọn hình thức vận chuyển.';
+  if (next.etdInvalid) return 'Ngày đi không đúng dạng.';
+  if (next.etaInvalid) return 'Ngày về dự kiến không đúng dạng.';
+  if (next.etd && next.eta && next.eta < next.etd) return 'Ngày về dự kiến không thể trước ngày đi.';
+  if (!originChanges(shipment, next).length) return 'Chưa có thông tin nào thay đổi.';
+  return '';
+}
+
+/** Sửa 8 trường gốc và thêm một dòng nhật ký. Không đổi mã, chiều, pháp nhân, bill, bước, chứng từ, thương mại, chi phí. */
+export function applyOriginUpdate(shipment: Shipment, input: OriginInput, by: string, nowIso: string): Shipment {
+  const next = normalizeOrigin(shipment, input);
+  const mode = next.mode || shipment.mode;
+  const entry: ShipmentLogEntry = {
+    at: nowIso,
+    stage: shipment.stage,
+    location: '',
+    note: clean(`Sửa thông tin lô: ${originChanges(shipment, { ...next, mode }).join('; ')}`, 500),
+    by
+  };
+  return {
+    ...shipment,
+    title: next.title,
+    partner: next.partner,
+    poRefs: next.poRefs,
+    carrier: next.carrier,
+    mode,
+    etd: next.etd,
+    eta: next.eta,
+    owner: next.owner,
+    log: [...(shipment.log || []), entry].slice(-MAX_LOG),
+    updatedAt: nowIso
+  };
+}
+
 /** Hạn thanh toán gợi ý = ngày đi + N ngày. Trả '' nếu ngày đi hoặc số ngày không dùng được. */
 export function suggestDueDate(etd: string, days: number): string {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(etd || '')) return '';
@@ -488,6 +605,7 @@ export function readShipment<T extends Partial<Shipment> & { id: string }>(raw: 
     docs: { invoice: false, packingList: false, bill: false, co: false, other: false, ...(raw.docs || {}) },
     issues: Array.isArray(raw.issues) ? raw.issues : [],
     log: Array.isArray(raw.log) ? raw.log : [],
+    vatNkVnd: money(raw.vatNkVnd),
     ...commercial
   } as T & Shipment;
 }
@@ -505,7 +623,7 @@ export function shipmentProjectSuggestions(rows: Array<{ project?: string }>): s
   return Array.from(new Set<string>([...SHIPMENT_PROJECT_SUGGESTIONS, ...usedShipmentProjects(rows)]));
 }
 
-const SHIPMENT_CSV_BASE = ['Mã lô', 'Pháp nhân', 'Hàng hóa', 'Số PO', 'Hãng vận chuyển', 'Số bill', 'ETD', 'ETA', 'Bước', 'Vị trí', 'Số tờ khai', 'Thuế (đ)', 'Cước (đ)', 'Kho nhận', 'Vấn đề mở', 'Phụ trách'] as const;
+const SHIPMENT_CSV_BASE = ['Mã lô', 'Pháp nhân', 'Hàng hóa', 'Số PO', 'Hãng vận chuyển', 'Số bill', 'ETD', 'ETA', 'Bước', 'Vị trí', 'Số tờ khai', 'Thuế NK (đ)', 'Thuế VAT NK (đ)', 'Cước (đ)', 'Kho nhận', 'Vấn đề mở', 'Phụ trách'] as const;
 
 export function shipmentCsvHeaders(direction: ShipmentDirection): string[] {
   const partner = direction === 'XUAT' ? 'Khách hàng' : 'Nhà cung cấp';
@@ -519,7 +637,7 @@ export function shipmentCsvValues(shipment: Shipment): Array<string | number> {
   const row = readShipment(shipment);
   return [
     row.code, row.entity, row.title, row.partner, row.poRefs, row.carrier, row.billNo, row.etd, row.eta,
-    STAGE_LABELS[row.stage], row.currentLocation, row.declarationNo, row.taxVnd, row.freightVnd, row.warehouse,
+    STAGE_LABELS[row.stage], row.currentLocation, row.declarationNo, row.taxVnd, row.vatNkVnd, row.freightVnd, row.warehouse,
     openIssues(row), row.owner,
     row.project, row.goodsValue, row.goodsCurrency, row.incoterm, row.incotermPlace,
     PAYMENT_STATUS_LABELS[row.paymentStatus], row.paymentTermDays, row.depositAmount, row.paymentDueDate, row.paidDate,

@@ -6,7 +6,7 @@ import {
   ShieldCheck,
   Wrench,
   Download,
-  CheckCircle2,
+  Info,
   Layers,
   FileCheck,
   PenTool,
@@ -16,15 +16,33 @@ import { db } from '../../lib/firebase';
 import { ERPContract, ERPWarrantyTicket } from '../../types/erp';
 import { printContractA4 } from '../../utils/wordExportUtils';
 import { openSupportDesk } from '../../support/routeContext';
+import { PortalOrderProgress } from './PortalOrderProgress';
+import { getCompanyProfile } from '../../config/company';
+import {
+  contractStatusLabel,
+  portalContractValueText,
+  isUrgentPriority,
+  portalDevices,
+  ticketPriorityLabel,
+  ticketStatusLabel,
+  traceSerialFor
+} from '../../utils/portalView';
+
+// Cổng chưa có kho tệp cho khách tải. Nói thật để khách không chờ một tệp không bao giờ tới.
+const DOC_NOT_READY_TEXT =
+  'Tài liệu này chưa tải trực tiếp được từ cổng. Vui lòng bấm Góp ý hoặc liên hệ bộ phận Kinh doanh MIG để nhận tệp.';
 
 interface PartnerPortalProps {
   onOpenSerialTrace: (serial?: string) => void;
   portalType?: 'customer' | 'partner';
+  /** Mở hộp đăng nhập khi khách chưa đăng nhập mà vào cổng. */
+  onOpenLogin?: () => void;
 }
 
 export const PartnerPortal: React.FC<PartnerPortalProps> = ({
   onOpenSerialTrace,
   portalType = 'customer',
+  onOpenLogin,
 }) => {
   const {
     currentUser,
@@ -43,6 +61,7 @@ export const PartnerPortal: React.FC<PartnerPortalProps> = ({
   };
 
   const loginEmail = (currentUser?.email || '').trim().toLowerCase();
+  const signedIn = !!currentUser;
 
   useEffect(() => {
     if (!loginEmail) {
@@ -83,30 +102,37 @@ export const PartnerPortal: React.FC<PartnerPortalProps> = ({
 
   const myContracts = scopedContracts;
   const portalLabel = myContracts[0]?.partnerName || loginEmail;
-  const myDevices = myContracts.flatMap((contract) =>
-    (contract.acceptances || []).flatMap((acceptance) =>
-      acceptance.items.map((item) => ({
-        serialNumber: item.serialRange,
-        productName: item.name,
-        installationSite: acceptance.location,
-        warrantyExpireDate: contract.period?.split('-').pop()?.trim() || 'Theo hợp đồng',
-        warrantyStatus: 'ACTIVE' as const
-      }))
-    )
-  );
+  // Hợp đồng cũ có thể thiếu danh sách nghiệm thu hoặc hạng mục: đọc an toàn để cổng không vỡ.
+  const myDevices = portalDevices(myContracts);
   const filteredTickets = scopedTickets;
 
   return (
     <div className="max-w-7xl mx-auto px-4 py-8 space-y-8">
       {portalError && (
         <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs">
-          {portalError} Nếu hồ sơ được tạo trước khi có email trên chứng từ, cần chạy script gắn email một lần.
+          {portalError} Nếu anh/chị đã có hợp đồng với MIG mà chưa thấy ở đây, vui lòng liên hệ bộ phận Kinh doanh MIG để được gắn email vào hồ sơ.
         </div>
       )}
       {portalNotice && (
-        <div className="p-4 rounded-xl bg-emerald-900 text-white text-xs font-semibold flex items-center gap-2 shadow-lg">
-          <CheckCircle2 className="w-4 h-4 text-emerald-300 shrink-0" />
+        <div role="status" className="p-4 rounded-xl bg-slate-900 text-white text-xs font-semibold flex items-center gap-2 shadow-lg">
+          <Info className="w-4 h-4 text-sky-300 shrink-0" />
           <span>{portalNotice}</span>
+        </div>
+      )}
+      {!currentUser && (
+        <div className="p-5 rounded-2xl bg-white border border-blue-200 shadow-sm flex flex-wrap items-center justify-between gap-3 text-sm">
+          <p className="text-slate-700 max-w-2xl">
+            Anh/chị cần đăng nhập bằng email đã đăng ký với MIG để xem hợp đồng, thiết bị đã bàn giao và phiếu bảo hành của mình.
+          </p>
+          {onOpenLogin && (
+            <button
+              type="button"
+              onClick={onOpenLogin}
+              className="rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white hover:bg-blue-700"
+            >
+              Đăng nhập
+            </button>
+          )}
         </div>
       )}
 
@@ -154,7 +180,8 @@ export const PartnerPortal: React.FC<PartnerPortalProps> = ({
         </div>
       </div>
 
-      {/* Tabs */}
+      {/* Tabs: chỉ khi đã đăng nhập. Chưa đăng nhập mà hiện "chưa có hợp đồng" là nói sai. */}
+      {signedIn && (
       <div className="flex items-center gap-2 border-b border-slate-200 overflow-x-auto">
         <button
           onClick={() => setActiveTab('contracts')}
@@ -205,8 +232,10 @@ export const PartnerPortal: React.FC<PartnerPortalProps> = ({
         </button>
       </div>
 
+      )}
+
       {/* Tab 1: Contracts */}
-      {activeTab === 'contracts' && (
+      {signedIn && activeTab === 'contracts' && (
         <div className="space-y-4">
           <div className="flex items-center justify-between">
             <h3 className="text-sm font-bold text-slate-900">
@@ -236,7 +265,7 @@ export const PartnerPortal: React.FC<PartnerPortalProps> = ({
                         </h4>
                       </div>
                       <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800">
-                        {ct.status === 'completed' ? 'Đã hoàn thành' : 'Đang thực hiện'}
+                        {contractStatusLabel(ct.status)}
                       </span>
                     </div>
 
@@ -248,7 +277,7 @@ export const PartnerPortal: React.FC<PartnerPortalProps> = ({
                         Thời hạn thực hiện: <strong>{ct.period}</strong>
                       </div>
                       <div>
-                        Pháp nhân ký kết: <strong>{ct.entity}</strong>
+                        Pháp nhân ký kết: <strong>{getCompanyProfile(ct.entity).name}</strong>
                       </div>
                     </div>
 
@@ -256,7 +285,7 @@ export const PartnerPortal: React.FC<PartnerPortalProps> = ({
                       <div>
                         <span className="text-slate-500 block">Giá trị hợp đồng:</span>
                         <span className="text-sm font-bold text-slate-900 font-mono">
-                          {ct.value.toLocaleString('vi-VN')} VNĐ
+                          {portalContractValueText(ct as { value?: unknown; totalValue?: unknown })}
                         </span>
                       </div>
 
@@ -286,6 +315,7 @@ export const PartnerPortal: React.FC<PartnerPortalProps> = ({
                         )}
                       </div>
                     </div>
+                    <PortalOrderProgress contract={ct} />
                   </div>
                 );
               })}
@@ -299,7 +329,7 @@ export const PartnerPortal: React.FC<PartnerPortalProps> = ({
       )}
 
       {/* Tab 2: Devices & Warranty */}
-      {activeTab === 'devices' && (
+      {signedIn && activeTab === 'devices' && (
         <div className="space-y-4">
           <div className="flex items-center justify-between">
             <h3 className="text-sm font-bold text-slate-900">
@@ -311,16 +341,16 @@ export const PartnerPortal: React.FC<PartnerPortalProps> = ({
             <div className="space-y-3">
               {myDevices.map((dev) => (
                 <div
-                  key={dev.serialNumber}
+                  key={dev.key}
                   className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm flex flex-wrap items-center justify-between gap-4"
                 >
                   <div className="space-y-1">
                     <div className="flex items-center gap-2">
                       <span className="font-mono text-sm font-bold text-slate-900 bg-slate-100 px-2 py-0.5 rounded border border-slate-200">
-                        {dev.serialNumber}
+                        {dev.serialNumber || 'Chưa ghi số serial'}
                       </span>
                       <span className="px-2 py-0.5 bg-emerald-100 text-emerald-800 rounded text-xs font-semibold">
-                        Bảo hành: {dev.warrantyStatus === 'ACTIVE' ? 'Đang hiệu lực' : 'Hết hạn'}
+                        Bảo hành: Đang hiệu lực
                       </span>
                     </div>
                     <div className="text-xs font-bold text-slate-800">{dev.productName}</div>
@@ -331,12 +361,15 @@ export const PartnerPortal: React.FC<PartnerPortalProps> = ({
                   </div>
 
                   <div className="flex items-center gap-2">
-                    <button
-                      onClick={() => onOpenSerialTrace(dev.serialNumber)}
-                      className="px-3 py-1.5 bg-blue-50 text-blue-700 hover:bg-blue-100 rounded-lg text-xs font-semibold"
-                    >
-                      Truy xuất nguồn gốc
-                    </button>
+                    {/* Không có số serial thì không mở màn hình truy xuất: màn hình đó sẽ hiện một thiết bị mẫu. */}
+                    {traceSerialFor(dev.serialNumber) && (
+                      <button
+                        onClick={() => onOpenSerialTrace(traceSerialFor(dev.serialNumber))}
+                        className="px-3 py-1.5 bg-blue-50 text-blue-700 hover:bg-blue-100 rounded-lg text-xs font-semibold"
+                      >
+                        Truy xuất nguồn gốc
+                      </button>
+                    )}
                     <span className="px-3 py-1.5 bg-slate-100 text-slate-500 rounded-lg text-xs font-semibold">
                       Chỉ xem
                     </span>
@@ -355,12 +388,12 @@ export const PartnerPortal: React.FC<PartnerPortalProps> = ({
       )}
 
       {/* Tab 3: Tickets & SLA */}
-      {activeTab === 'tickets' && (
+      {signedIn && activeTab === 'tickets' && (
         <div className="space-y-4">
           <div className="flex items-center justify-between">
             <div>
               <h3 className="text-sm font-bold text-slate-900">
-                Yêu cầu Hỗ trợ Kỹ thuật & Cam kết SLA (Đồng bộ Phân hệ Bảo hành KD11)
+                Yêu cầu hỗ trợ kỹ thuật và cam kết thời gian xử lý
               </h3>
               <p className="text-xs text-slate-500">
                 Thời gian phản hồi ≤ 02 giờ, giải quyết sự cố ≤ 24 giờ
@@ -378,8 +411,8 @@ export const PartnerPortal: React.FC<PartnerPortalProps> = ({
               <table className="w-full text-xs text-left">
                 <thead className="bg-slate-100 text-slate-700 font-semibold uppercase text-[11px]">
                   <tr>
-                    <th className="p-3">Mã Ticket</th>
-                    <th className="p-3">Serial Thiết Bị</th>
+                    <th className="p-3">Mã phiếu</th>
+                    <th className="p-3">Số serial thiết bị</th>
                     <th className="p-3">Nội dung hỗ trợ</th>
                     <th className="p-3">Ngày gửi</th>
                     <th className="p-3">Ưu tiên</th>
@@ -397,12 +430,12 @@ export const PartnerPortal: React.FC<PartnerPortalProps> = ({
                       <td className="p-3">
                         <span
                           className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                            t.priority === 'CRITICAL' || t.priority === 'HIGH'
+                            isUrgentPriority(t.priority)
                               ? 'bg-red-100 text-red-700'
                               : 'bg-amber-100 text-amber-800'
                           }`}
                         >
-                          {t.priority}
+                          {ticketPriorityLabel(t.priority)}
                         </span>
                       </td>
                       <td className="p-3 text-slate-700 font-medium">{t.assignedEngineer}</td>
@@ -414,7 +447,7 @@ export const PartnerPortal: React.FC<PartnerPortalProps> = ({
                               : 'bg-blue-100 text-blue-800'
                           }`}
                         >
-                          {t.step || t.status || 'RECEIVED'}
+                          {ticketStatusLabel(t)}
                         </span>
                       </td>
                     </tr>
@@ -434,7 +467,7 @@ export const PartnerPortal: React.FC<PartnerPortalProps> = ({
       )}
 
       {/* Tab 4: Shared Documents */}
-      {activeTab === 'shared_docs' && (
+      {signedIn && activeTab === 'shared_docs' && (
         <div className="space-y-4">
           <div className="flex items-center justify-between">
             <h3 className="text-sm font-bold text-slate-900">
@@ -455,9 +488,7 @@ export const PartnerPortal: React.FC<PartnerPortalProps> = ({
                 Đặc tả giao thức bản tin TCP/UDP, mã hóa đường truyền APN riêng cho thiết bị C8i & M8i.
               </p>
               <button
-                onClick={() =>
-                  notify('Đã gửi yêu cầu trích xuất tài liệu MIG-Protocols-2026.pdf theo quyền B2B.')
-                }
+                onClick={() => notify(DOC_NOT_READY_TEXT)}
                 className="w-full py-2 bg-slate-50 hover:bg-slate-100 text-blue-700 rounded-lg text-xs font-semibold border border-slate-200 flex items-center justify-center gap-1.5"
               >
                 <Download className="w-3.5 h-3.5" /> Tải tài liệu (PDF)
@@ -473,7 +504,7 @@ export const PartnerPortal: React.FC<PartnerPortalProps> = ({
                 Giấy chứng nhận QCVN 31:2014/BGTVT và QCVN 12:2015/BTTTT phục vụ hồ sơ đăng kiểm phương tiện.
               </p>
               <button
-                onClick={() => notify('Đã chuẩn bị bộ hồ sơ chứng nhận hợp quy QCVN (PDF).')}
+                onClick={() => notify(DOC_NOT_READY_TEXT)}
                 className="w-full py-2 bg-slate-50 hover:bg-slate-100 text-indigo-700 rounded-lg text-xs font-semibold border border-slate-200 flex items-center justify-center gap-1.5"
               >
                 <Download className="w-3.5 h-3.5" /> Tải Chứng chỉ (PDF)
@@ -489,7 +520,7 @@ export const PartnerPortal: React.FC<PartnerPortalProps> = ({
                 Bản vẽ 2D/3D kích thước lắp ráp hộp bảo vệ, tiêu chuẩn ép keo UV dành cho đối tác gia công.
               </p>
               <button
-                onClick={() => notify('Đã kiểm tra quyền truy cập gói bản vẽ kỹ thuật CAD đối tác.')}
+                onClick={() => notify(DOC_NOT_READY_TEXT)}
                 className="w-full py-2 bg-slate-50 hover:bg-slate-100 text-emerald-700 rounded-lg text-xs font-semibold border border-slate-200 flex items-center justify-center gap-1.5"
               >
                 <Download className="w-3.5 h-3.5" /> Tải Bản vẽ (ZIP)

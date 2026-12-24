@@ -52,8 +52,9 @@ const mig = { id: 'q1', entity: 'MIG', status: 'PENDING_APPROVAL', totalAmount: 
 
 assert.equal(quoteUsesMigPriceGate({ entity: 'MIG' }), true);
 assert.equal(quoteUsesMigPriceGate({}), true);
-assert.equal(quoteUsesMigPriceGate({ entity: 'MVN' }), false);
-assert.equal(quoteUsesMigPriceGate({ entity: 'MSG' }), false);
+// Ban TGĐ duyệt mọi đơn: cổng duyệt giá áp cả MVN và MSG.
+assert.equal(quoteUsesMigPriceGate({ entity: 'MVN' }), true);
+assert.equal(quoteUsesMigPriceGate({ entity: 'MSG' }), true);
 assert.equal(priceSheetIdForQuote('q1'), 'apr-quote-q1');
 
 assert.equal(quoteIssueStep(mig, undefined), 'WAIT_TCKT');
@@ -91,7 +92,17 @@ assert.equal(priceRevisionMessage({ status: 'CONVERTED' }), 'Báo giá đã chuy
 assert.equal(quoteIssueStep({ ...mig, status: 'SENT' }, undefined), 'GRANDFATHERED');
 assert.equal(quoteIssueStep({ ...mig, status: 'APPROVED' }, undefined), 'GRANDFATHERED');
 assert.equal(quoteIssueLabel('GRANDFATHERED', 'SENT'), 'Đã gửi khách');
-assert.equal(quoteIssueStep({ id: 'm', entity: 'MVN', status: 'PENDING_APPROVAL' }, undefined), 'UNGOVERNED');
+assert.equal(quoteIssueStep({ id: 'm', entity: 'MVN', status: 'PENDING_APPROVAL' }, undefined), 'WAIT_TCKT');
+assert.equal(quoteIssueStep({ id: 'm', entity: 'MSG', status: 'PENDING_APPROVAL' }, sheet({ entity: 'MSG', financeConfirm: finance })), 'WAIT_BGD');
+// Khách đề nghị chỉnh giá: không gửi lại được cho tới khi sửa giá và duyệt lại, kể cả khi tờ trình cũ đã duyệt.
+assert.equal(
+  quoteIssueStep({ ...mig, status: 'NEGOTIATING' }, sheet({ status: 'Đã phê duyệt', financeConfirm: finance, amountVnd: 220_000_000 })),
+  'NEGOTIATING'
+);
+assert.equal(canMarkQuoteSent('NEGOTIATING', 'NEGOTIATING'), false);
+assert.equal(quoteMayPublish({ entity: 'MIG', status: 'NEGOTIATING' }), false);
+assert.match(customerReleaseBlock({ ...mig, status: 'NEGOTIATING' }, []), /Khách đề nghị chỉnh giá/);
+assert.equal(applyPriceRevision({ ...mig, status: 'NEGOTIATING' }, [{ id: 'a', description: 'X', quantity: 1, costUnit: 1, sellUnit: 2 }]).status, 'PENDING_APPROVAL');
 
 assert.equal(customerReleaseBlock(mig, [sheet()]), 'Chờ TCKT xác nhận giá. Chưa gửi báo giá cho khách.');
 assert.equal(
@@ -101,11 +112,12 @@ assert.equal(
   ),
   ''
 );
-assert.equal(customerReleaseBlock({ id: 'm', entity: 'MVN', status: 'DRAFT' }, []), '');
+assert.equal(customerReleaseBlock({ id: 'm', entity: 'MVN', status: 'DRAFT' }, []), 'Chờ TCKT xác nhận giá. Chưa gửi báo giá cho khách.');
 assert.equal(customerReleaseBlock({ ...mig, status: 'SENT' }, []), '');
 assert.equal(quoteMayPublish({ entity: 'MIG', status: 'PENDING_APPROVAL' }), false);
 assert.equal(quoteMayPublish({ entity: 'MIG', status: 'SENT' }), true);
-assert.equal(quoteMayPublish({ entity: 'MVN', status: 'DRAFT' }), true);
+assert.equal(quoteMayPublish({ entity: 'MVN', status: 'DRAFT' }), false);
+assert.equal(quoteMayPublish({ entity: 'MSG', status: 'SENT' }), true);
 assert.equal(canMarkQuoteSent('READY', 'PENDING_APPROVAL'), true);
 assert.equal(canMarkQuoteSent('WAIT_BGD', 'PENDING_APPROVAL'), false);
 assert.equal(canMarkQuoteSent('GRANDFATHERED', 'SENT'), false);
@@ -184,7 +196,9 @@ assert.equal(Number.isInteger(fractional.totalAmount), true);
 
 const tckt = { id: 'acc-1', departmentCode: 'PHONG_TAI_CHINH_KE_TOAN', entity: 'MIG', status: 'ACTIVE' };
 assert.equal(canRejectPrice(tckt, sheet({ financeConfirm: finance }), 'other'), true);
-assert.equal(canRejectPrice(tckt, sheet({ entity: 'MVN' }), 'other'), false);
+assert.equal(canRejectPrice(tckt, sheet({ entity: 'MVN' }), 'other'), false, 'TCKT MIG không trả tờ trình MVN');
+assert.equal(canRejectPrice({ ...tckt, entity: 'MVN' }, sheet({ entity: 'MVN' }), 'other'), true, 'TCKT MVN trả tờ trình MVN');
+assert.equal(canRejectPrice({ ...tckt, entity: 'ALL' }, sheet({ entity: 'MSG' }), 'other'), true);
 assert.equal(canRejectPrice({ ...tckt, id: 'kd-1' }, sheet(), 'kd-1'), false);
 const rejected = buildPriceRejection(sheet({ financeConfirm: finance }), '  Biên thấp  ');
 assert.equal(rejected.status, 'Từ chối');

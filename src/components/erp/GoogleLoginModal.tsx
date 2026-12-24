@@ -1,6 +1,8 @@
 import { Modal } from '../common/Modal';
 import React, { useState } from 'react';
 import { useERP } from '../../context/ERPContext';
+import { MyLabourProfile } from './labour/MyLabourProfile';
+import { friendlyError } from '../../utils/friendlyError';
 import {
   ShieldCheck,
   Lock,
@@ -45,6 +47,7 @@ export const GoogleLoginModal: React.FC<GoogleLoginModalProps> = ({
   const [loginMode, setLoginMode] = useState<'google_sso' | 'email_auth' | 'reset_pass'>('google_sso');
   const [usernameOrEmail, setUsernameOrEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [myProfileOpen, setMyProfileOpen] = useState(false);
   const [resetEmail, setResetEmail] = useState('');
   const [showPass, setShowPass] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -56,7 +59,7 @@ export const GoogleLoginModal: React.FC<GoogleLoginModalProps> = ({
     e.preventDefault();
     setErrorMsg(null);
     if (!usernameOrEmail.trim() || !password.trim()) {
-      setErrorMsg('Vui lòng nhập đầy đủ Email công vụ và Mật khẩu xác thực Firebase Auth!');
+      setErrorMsg('Vui lòng nhập đầy đủ email và mật khẩu.');
       return;
     }
 
@@ -64,7 +67,9 @@ export const GoogleLoginModal: React.FC<GoogleLoginModalProps> = ({
     try {
       const acc = await loginWithCredentials(usernameOrEmail, password);
       onShowToast(
-        `Đăng nhập quản trị thành công: ${acc.fullName} (${acc.departmentName})`,
+        acc.accountKind === 'CUSTOMER'
+          ? `Đăng nhập cổng khách hàng thành công: ${acc.fullName}`
+          : `Đăng nhập quản trị thành công: ${acc.fullName} (${acc.departmentName})`,
         'success'
       );
       setUsernameOrEmail('');
@@ -72,11 +77,7 @@ export const GoogleLoginModal: React.FC<GoogleLoginModalProps> = ({
       onLoginSuccess?.();
       onClose();
     } catch (err: unknown) {
-      const msg =
-        err instanceof Error
-          ? err.message
-          : 'Không thể xác thực tài khoản qua Firebase Auth!';
-      setErrorMsg(msg);
+      setErrorMsg(friendlyError(err, 'Chưa đăng nhập được. Kiểm tra email, mật khẩu rồi thử lại.'));
     } finally {
       setLoading(false);
     }
@@ -88,17 +89,15 @@ export const GoogleLoginModal: React.FC<GoogleLoginModalProps> = ({
     try {
       const acc = await loginWithGoogle();
       onShowToast(
-        `Xác thực Google OAuth 2.0 thành công: ${acc.fullName} (${acc.departmentName})`,
+        acc.accountKind === 'CUSTOMER'
+          ? `Đăng nhập cổng khách hàng thành công: ${acc.fullName}`
+          : `Đăng nhập bằng Google thành công: ${acc.fullName} (${acc.departmentName})`,
         'success'
       );
       onLoginSuccess?.();
       onClose();
     } catch (err: unknown) {
-      const msg =
-        err instanceof Error
-          ? err.message
-          : 'Không thể xác thực Google OAuth 2.0. Vui lòng kiểm tra quyền truy cập của Email!';
-      setErrorMsg(msg);
+      setErrorMsg(friendlyError(err, 'Chưa đăng nhập được bằng Google. Thử lại hoặc dùng email và mật khẩu.'));
     } finally {
       setLoading(false);
     }
@@ -116,21 +115,20 @@ export const GoogleLoginModal: React.FC<GoogleLoginModalProps> = ({
     try {
       await sendPasswordReset(resetEmail);
       onShowToast(
-        `Đã gửi email đặt lại mật khẩu Firebase Auth tới ${resetEmail.trim()}!`,
+        `Đã gửi email đặt lại mật khẩu tới ${resetEmail.trim()}!`,
         'success'
       );
       setResetEmail('');
       setLoginMode('email_auth');
     } catch (err: unknown) {
-      const msg =
-        err instanceof Error ? err.message : 'Không thể gửi email đặt lại mật khẩu!';
-      setErrorMsg(msg);
+      setErrorMsg(friendlyError(err, 'Chưa gửi được email đặt lại mật khẩu. Thử lại sau ít phút.'));
     } finally {
       setLoading(false);
     }
   };
 
   return (
+    <>
     <Modal open onClose={onClose} className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
       <div className="bg-white rounded-3xl max-w-md w-full border border-slate-200 shadow-2xl overflow-hidden my-6">
         {/* Header */}
@@ -138,13 +136,13 @@ export const GoogleLoginModal: React.FC<GoogleLoginModalProps> = ({
           <div className="space-y-1.5">
             <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-blue-500/20 border border-blue-400/40 text-blue-300 text-[10px] font-extrabold uppercase tracking-wider">
               <Lock className="w-3 h-3 text-amber-400" />
-              XÁC THỰC FIREBASE AUTH • ZERO-TRUST RBAC
+              ĐĂNG NHẬP BẢO MẬT
             </div>
             <h2 className="text-lg font-black tracking-tight">
-              Đăng Nhập Quản Trị Hệ Thống
+              Đăng Nhập Hệ Thống MIG
             </h2>
             <p className="text-xs text-slate-300">
-              Xác thực bảo mật qua Google OAuth 2.0 hoặc Email công vụ đã được cấp quyền trên MIG Platform.
+              Dành cho nhân sự, khách hàng và đối tác đã được MIG cấp tài khoản. Đăng nhập bằng tài khoản Google hoặc email và mật khẩu.
             </p>
           </div>
           <button
@@ -162,7 +160,7 @@ export const GoogleLoginModal: React.FC<GoogleLoginModalProps> = ({
             <div className="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center justify-between gap-3">
               <div className="space-y-0.5">
                 <div className="text-[10px] font-extrabold uppercase text-emerald-700 flex items-center gap-1">
-                  <CheckCircle2 className="w-3.5 h-3.5" /> Đang trong phiên quản trị
+                  <CheckCircle2 className="w-3.5 h-3.5" /> Đang đăng nhập
                 </div>
                 <div className="text-xs font-black text-slate-900">
                   {currentUser.fullName}
@@ -183,6 +181,15 @@ export const GoogleLoginModal: React.FC<GoogleLoginModalProps> = ({
                 >
                   <RefreshCw className="w-3 h-3" /> Đặt lại MK
                 </button>
+                {currentUser.accountKind !== 'CUSTOMER' && (
+                  <button
+                    type="button"
+                    onClick={() => setMyProfileOpen(true)}
+                    className="px-2.5 py-1 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-[11px] font-bold"
+                  >
+                    Hồ sơ của tôi
+                  </button>
+                )}
                 {isSupremeAdmin && (
                   <button
                     type="button"
@@ -192,7 +199,7 @@ export const GoogleLoginModal: React.FC<GoogleLoginModalProps> = ({
                     }}
                     className="px-2.5 py-1 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-[11px] font-bold"
                   >
-                    Cấp quyền User
+                    Cấp quyền tài khoản
                   </button>
                 )}
                 <button
@@ -225,7 +232,7 @@ export const GoogleLoginModal: React.FC<GoogleLoginModalProps> = ({
               }`}
             >
               <Mail className="w-3.5 h-3.5 text-red-400" />
-              <span>Google OAuth 2.0</span>
+              <span>Tài khoản Google</span>
             </button>
             <button
               type="button"
@@ -254,19 +261,19 @@ export const GoogleLoginModal: React.FC<GoogleLoginModalProps> = ({
           {loginMode === 'reset_pass' ? (
             <form onSubmit={handlePasswordResetSubmit} className="space-y-4">
               <div className="p-3 rounded-xl bg-blue-50 border border-blue-200 text-xs text-blue-900 font-semibold">
-                Hệ thống Firebase Authentication sẽ gửi liên kết đặt lại mật khẩu bảo mật trực tiếp tới hộp thư của bạn.
+                Hệ thống sẽ gửi liên kết đặt lại mật khẩu tới hộp thư của bạn.
               </div>
 
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                  Địa chỉ Email công vụ *
+                  Địa chỉ email *
                 </label>
                 <input
                   type="email"
                   required
                   value={resetEmail}
                   onChange={(e) => setResetEmail(e.target.value)}
-                  placeholder="Nhập email công vụ (@mig.com.vn)..."
+                  placeholder="Nhập email đã đăng ký..."
                   className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs font-medium focus:outline-none focus:ring-2 focus:ring-blue-600"
                 />
               </div>
@@ -292,10 +299,10 @@ export const GoogleLoginModal: React.FC<GoogleLoginModalProps> = ({
             <div className="space-y-4">
               <div className="p-3.5 rounded-xl bg-blue-50 border border-blue-200 text-[11px] text-blue-950 space-y-1">
                 <div className="font-extrabold uppercase text-blue-800">
-                  Đăng Nhập Một Chạm Qua Google (Firebase Auth)
+                  Đăng nhập bằng Google
                 </div>
                 <p>
-                  Sử dụng tài khoản Google công vụ đã được Ban Tổng Giám Đốc / Quản trị viên cấp quyền trong danh mục RBAC để truy cập.
+                  Dùng tài khoản Google có email đã được Quản trị viên cấp quyền.
                 </p>
               </div>
 
@@ -308,7 +315,7 @@ export const GoogleLoginModal: React.FC<GoogleLoginModalProps> = ({
                 <Mail className="w-4 h-4 text-red-400" />
                 <span>
                   {loading
-                    ? 'Đang kết nối Google OAuth 2.0...'
+                    ? 'Đang kết nối Google...'
                     : 'Đăng Nhập Bằng Tài Khoản Google'}
                 </span>
               </button>
@@ -317,7 +324,7 @@ export const GoogleLoginModal: React.FC<GoogleLoginModalProps> = ({
             <form onSubmit={handleEmailAuthSubmit} className="space-y-4">
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                  Email công vụ hoặc Username *
+                  Email hoặc tên đăng nhập *
                 </label>
                 <div className="relative">
                   <UserCheck className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -336,7 +343,7 @@ export const GoogleLoginModal: React.FC<GoogleLoginModalProps> = ({
               <div>
                 <div className="flex items-center justify-between mb-1.5">
                   <label className="block text-xs font-bold text-slate-700">
-                    Mật khẩu xác thực Firebase *
+                    Mật khẩu *
                   </label>
                   <button
                     type="button"
@@ -376,16 +383,20 @@ export const GoogleLoginModal: React.FC<GoogleLoginModalProps> = ({
                 className="w-full py-3 px-4 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white rounded-xl text-xs font-extrabold flex items-center justify-center gap-2 shadow-md transition-colors disabled:opacity-60 cursor-pointer"
               >
                 <ShieldCheck className="w-4 h-4" />
-                <span>{loading ? 'Đang xác thực Firebase...' : 'Đăng Nhập Quản Trị'}</span>
+                <span>{loading ? 'Đang đăng nhập...' : 'Đăng Nhập'}</span>
               </button>
             </form>
           )}
 
           <div className="pt-3 border-t border-slate-100 text-[11px] text-slate-500 text-center">
-            Hệ thống Quản trị Điều hành MIG Platform — Xác thực tập trung qua Firebase Authentication.
+            Chưa có tài khoản: liên hệ Quản trị viên MIG để được cấp.
           </div>
         </div>
       </div>
     </Modal>
+    {currentUser?.accountKind !== 'CUSTOMER' && (
+      <MyLabourProfile open={myProfileOpen} onClose={() => setMyProfileOpen(false)} />
+    )}
+    </>
   );
 };

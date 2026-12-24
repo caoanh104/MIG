@@ -79,6 +79,7 @@ export function subsystemDepartmentId(code: string): string {
     PHONG_QA_QC: 'dept-perm-qaqc',
     PHONG_HANH_CHINH_NHAN_SU: 'dept-perm-hcns',
     PHONG_CSKH_BAO_HANH: 'dept-perm-cskh',
+    TT_NC_PTSP: 'dept-perm-ttptsp',
   };
   return map[code] || '';
 }

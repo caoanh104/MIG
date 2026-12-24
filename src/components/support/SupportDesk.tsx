@@ -5,7 +5,7 @@ import { MessageSquarePlus, X, Paperclip, Camera, Video, Send, LifeBuoy } from '
 import { useERP } from '../../context/ERPContext';
 import { auth } from '../../lib/firebase';
 import { SUBSYSTEMS } from '../../data/migData';
-import { downloadCsv } from '../../utils/csv';
+import { downloadXlsx, xlsxFailureMessage } from '../../utils/xlsxExport';
 import {
   IMPACT_LABELS,
   IMPACTS,
@@ -26,7 +26,7 @@ import {
   type TicketType,
   type Workaround,
 } from '../../support/model';
-import { isPastDue } from '../../support/sla';
+import { isTicketOverdue, slaForPriority } from '../../support/sla';
 import { isDepartmentHead, isExecutive, isSupportOperator } from '../../support/access';
 import {
   getSupportRouteContext,
@@ -51,9 +51,8 @@ import {
 } from '../../lib/supportStore';
 import {
   MAX_ATTACHMENTS,
-  MAX_ATTACHMENT_BYTES,
   captureDisplayFrame,
-  blobUrlFor,
+  openSupportAttachment,
   getSupportStorage,
   isAllowedAttachment,
   startDisplayRecording,
@@ -68,6 +67,7 @@ import {
   currentCaptureEnvironment,
   mapCaptureError,
 } from '../../support/captureSupport';
+import { SUPPORT_FILE_HINT, supportFileSizeIssue } from '../../support/documentFiles';
 import { supportFileLeaf, unthreadedTicketAttachments, visibleMessageAttachments } from '../../support/attachmentAccess';
 import { newReplyUploadId, replyDraftBody, replySendError } from '../../support/replyDraft';
 import { grantSupportUpload } from '../../lib/supportUploadGrant';
@@ -320,11 +320,12 @@ function Composer({ onCreated, onError }: { onCreated: (ticket: SupportTicket) =
     for (const file of list) {
       if (next.length >= MAX_ATTACHMENTS) break;
       if (!isAllowedAttachment(file)) {
-        onError('Chỉ nhận ảnh (png, jpg, webp, heic) và video (mp4, webm, mov).');
+        onError(SUPPORT_FILE_HINT);
         continue;
       }
-      if (file.size > MAX_ATTACHMENT_BYTES) {
-        onError('Mỗi video tối đa khoảng 100 MB.');
+      const sizeIssue = supportFileSizeIssue(file);
+      if (sizeIssue) {
+        onError(sizeIssue);
         continue;
       }
       next.push({ id: crypto.randomUUID().replace(/-/g, ''), file, progress: 0 });
@@ -376,7 +377,8 @@ function Composer({ onCreated, onError }: { onCreated: (ticket: SupportTicket) =
         const prepared = [];
         for (const item of files) {
           const file = await compressImageFile(item.file);
-          if (file.size > MAX_ATTACHMENT_BYTES) throw new Error('Tệp vượt quá 100 MB.');
+          const sizeIssue = supportFileSizeIssue(file);
+          if (sizeIssue) throw new Error(sizeIssue);
           prepared.push({ item, file, leaf: supportFileLeaf(item.id, file.name) });
         }
         await grantSupportUpload(
@@ -651,7 +653,7 @@ function AttachmentBox({
       {!offerCapture && (
         <p className="mt-2 text-[11px] font-semibold leading-relaxed text-slate-700">{MOBILE_CAPTURE_HINT}</p>
       )}
-      <p className="mt-2 text-[10px] text-slate-500">Kéo thả hoặc dán ảnh từ clipboard. Tối đa 10 tệp, mỗi video khoảng 100 MB. Ảnh lớn được nén trước khi tải lên. Ảnh HEIC và video MOV từ máy ảnh vẫn đính kèm được.</p>
+      <p className="mt-2 text-[10px] text-slate-500">Kéo thả tệp hoặc dán ảnh vào đây. Tối đa 10 tệp. Nhận ảnh và video (mỗi tệp tối đa 100 MB), Excel, Word, PDF, csv (mỗi tệp tối đa 20 MB). Không nhận tệp Excel, Word có macro (xlsm, docm).</p>
       <ul className="mt-2 space-y-1">
         {files.map((item) => (
           <li key={item.id} className="flex items-center justify-between gap-2 rounded-lg bg-white px-2 py-1">
@@ -764,11 +766,12 @@ function TicketThread({
     for (const file of list) {
       if (next.length >= MAX_ATTACHMENTS) break;
       if (!isAllowedAttachment(file)) {
-        setError('Chỉ nhận ảnh (png, jpg, webp, heic) và video (mp4, webm, mov).');
+        setError(SUPPORT_FILE_HINT);
         continue;
       }
-      if (file.size > MAX_ATTACHMENT_BYTES) {
-        setError('Mỗi video tối đa khoảng 100 MB.');
+      const sizeIssue = supportFileSizeIssue(file);
+      if (sizeIssue) {
+        setError(sizeIssue);
         continue;
       }
       next.push({ id: crypto.randomUUID().replace(/-/g, ''), file, progress: 0 });
@@ -823,7 +826,8 @@ function TicketThread({
         const prepared = [];
         for (const item of files) {
           const file = await compressImageFile(item.file);
-          if (file.size > MAX_ATTACHMENT_BYTES) throw new Error('Tệp vượt quá 100 MB.');
+          const sizeIssue = supportFileSizeIssue(file);
+          if (sizeIssue) throw new Error(sizeIssue);
           const uploadId = newReplyUploadId();
           prepared.push({ item, file, uploadId, leaf: supportFileLeaf(uploadId, file.name) });
         }
@@ -1049,19 +1053,10 @@ function AttachmentLink({ file }: { file: SupportAttachment }) {
       type="button"
       className="mt-1 block text-left font-semibold text-indigo-700 underline"
       onClick={() => {
-        const popup = window.open('', '_blank');
-        if (popup) popup.opener = null;
         setProblem('');
-        void blobUrlFor(file.storagePath)
-          .then((url) => {
-            if (popup) popup.location.href = url;
-            else window.location.assign(url);
-            window.setTimeout(() => URL.revokeObjectURL(url), 120000);
-          })
-          .catch((error: unknown) => {
-            popup?.close();
-            setProblem(error instanceof Error ? error.message : 'Không mở được tệp.');
-          });
+        void openSupportAttachment(file).catch((error: unknown) => {
+          setProblem(error instanceof Error ? error.message : 'Không mở được tệp.');
+        });
       }}
     >
       {problem || file.name}
@@ -1089,16 +1084,15 @@ function SupportCenter({
   const [nextStatus, setNextStatus] = useState<TicketStatus | ''>('');
   const [nextPriority, setNextPriority] = useState<Priority | ''>('');
   const [selected, setSelected] = useState('');
+  const [exportError, setExportError] = useState('');
+  const [applyNote, setApplyNote] = useState<{ ok: boolean; text: string } | null>(null);
 
   const rows = tickets.filter((ticket) => {
     if (status && ticket.status !== status) return false;
     if (priority && ticket.priority !== priority) return false;
     if (type && ticket.type !== type) return false;
     if (moduleCode && ticket.moduleCode !== moduleCode) return false;
-    if (!overdueOnly) return true;
-    const waitingReply = !ticket.firstResponseAt && isPastDue(ticket.slaResponseDueAt);
-    const waitingFix = Boolean(ticket.slaFixDueAt) && ticket.status !== 'CLOSED' && isPastDue(ticket.slaFixDueAt);
-    return waitingReply || waitingFix;
+    return !overdueOnly || isTicketOverdue(ticket);
   });
 
   const counts = useMemo(() => {
@@ -1117,28 +1111,41 @@ function SupportCenter({
     return { byStatus, byPriority, avgHours: responseCount ? responseTotal / responseCount / 36e5 : 0 };
   }, [tickets]);
 
-  const overdue = tickets.filter((ticket) => {
-    const waitingReply = !ticket.firstResponseAt && isPastDue(ticket.slaResponseDueAt);
-    const waitingFix = Boolean(ticket.slaFixDueAt) && ticket.status !== 'CLOSED' && isPastDue(ticket.slaFixDueAt);
-    return waitingReply || waitingFix;
-  });
+  const overdue = tickets.filter((ticket) => isTicketOverdue(ticket));
 
   const apply = async () => {
-    if (!selected) return;
+    const ticket = tickets.find((item) => item.id === selected);
+    if (!selected || !ticket) {
+      setApplyNote({ ok: false, text: 'Chọn phiếu cần cập nhật.' });
+      return;
+    }
     const patch: Parameters<typeof vendorUpdateTicket>[1] = {};
     if (nextStatus) patch.status = nextStatus;
     if (nextPriority) {
       patch.priority = nextPriority;
       patch.priorityOverridden = true;
+      // Đổi mức ưu tiên thì hạn phản hồi và hạn xử lý tính lại theo mức mới, vẫn tính từ lúc tạo phiếu.
+      if (nextPriority !== ticket.priority) Object.assign(patch, slaForPriority(nextPriority, ticket.createdAt) || {});
     }
     if (assignee.trim()) patch.assigneeName = assignee.trim();
     if (fixVersion.trim()) patch.fixVersion = fixVersion.trim();
     if (duplicateOf.trim()) patch.duplicateOf = duplicateOf.trim();
-    await vendorUpdateTicket(selected, patch);
+    if (!Object.keys(patch).length) {
+      setApplyNote({ ok: false, text: 'Chưa chọn thay đổi nào cho phiếu.' });
+      return;
+    }
+    setApplyNote(null);
+    try {
+      await vendorUpdateTicket(selected, patch);
+      setApplyNote({ ok: true, text: `Đã lưu cập nhật cho phiếu ${ticket.code}.` });
+    } catch {
+      setApplyNote({ ok: false, text: `Chưa lưu được cập nhật cho phiếu ${ticket.code}. Kiểm tra mạng rồi bấm lại.` });
+    }
   };
 
-  const exportCsv = () => {
-    downloadCsv('trung-tam-ho-tro.csv', [
+  const exportSheet = () => {
+    setExportError('');
+    void downloadXlsx('trung-tam-ho-tro.xlsx', [
       ['Mã', 'Loại', 'Tiêu đề', 'Trạng thái', 'Ưu tiên', 'Phân hệ', 'Người gửi', 'Phòng ban', 'Tạo lúc', 'Hạn phản hồi', 'Hạn xử lý', 'Phụ trách', 'Phiên bản xử lý', 'Trùng với'],
       ...rows.map((ticket) => [
         ticket.code,
@@ -1156,7 +1163,7 @@ function SupportCenter({
         ticket.fixVersion,
         ticket.duplicateOf,
       ]),
-    ]);
+    ], { sheetName: 'Hỗ trợ' }).catch((error: unknown) => setExportError(xlsxFailureMessage(error)));
   };
 
   return (
@@ -1207,7 +1214,8 @@ function SupportCenter({
         </label>
       </div>
       <div className="flex justify-end">
-        <button type="button" onClick={exportCsv} className="rounded-lg border border-slate-300 px-2 py-1 font-bold">Xuất CSV / Excel</button>
+        <button type="button" onClick={exportSheet} className="rounded-lg border border-slate-300 px-2 py-1 font-bold">Xuất Excel</button>
+        {exportError && <span className="self-center font-semibold text-red-700">{exportError}</span>}
       </div>
       <div className="overflow-x-auto rounded-xl border border-slate-200">
         <table className="w-full text-left text-[11px]">
@@ -1250,7 +1258,8 @@ function SupportCenter({
           <input className={inputClass} placeholder="Người phụ trách" value={assignee} onChange={(e) => setAssignee(e.target.value)} />
           <input className={inputClass} placeholder="Phiên bản xử lý / PR / commit" value={fixVersion} onChange={(e) => setFixVersion(e.target.value)} />
           <input className={inputClass} placeholder="Trùng với mã GY-...." value={duplicateOf} onChange={(e) => setDuplicateOf(e.target.value)} />
-          <button type="button" onClick={() => apply().catch(() => undefined)} className="rounded-lg bg-slate-900 px-3 py-2 font-bold text-white">Lưu cập nhật</button>
+          <button type="button" onClick={() => void apply()} className="rounded-lg bg-slate-900 px-3 py-2 font-bold text-white">Lưu cập nhật</button>
+          {applyNote && <p role="status" className={`self-center font-semibold md:col-span-2 ${applyNote.ok ? 'text-emerald-700' : 'text-red-700'}`}>{applyNote.text}</p>}
         </div>
       )}
       {!operator && <p className="text-[11px] text-slate-500">Bạn xem phiếu của phạm vi được cấp. Chỉ đội hỗ trợ được đổi trạng thái và ghi chú nội bộ.</p>}

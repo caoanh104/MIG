@@ -31,11 +31,62 @@ export const ROUTE_LABELS: Record<SalesApprovalRoute, string> = {
 };
 
 export const FEASIBILITY_LABELS: Record<string, string> = {
-  NONE: 'Chưa trình nhận đơn',
+  NONE: 'Chưa trình duyệt nhận làm đơn',
   PENDING: 'Chờ duyệt nhận làm đơn',
   APPROVED: 'Đã duyệt nhận làm đơn',
-  REJECTED: 'Trả lại — sửa rồi trình lại'
+  REJECTED: 'Trả lại — sửa rồi trình lại',
+  HEAD_RETURNED: 'Trưởng phòng KD không đồng ý — sửa rồi trình lại'
 };
+
+type FeasibilityTicket = { status?: string; headReview?: { agree?: boolean } | null };
+
+/** Đơn R&D: Trưởng phòng KD không đồng ý, phiếu còn chờ nhưng về lại Kinh doanh. */
+function returnedByHead(approval: FeasibilityTicket | null | undefined): boolean {
+  return Boolean(approval && approval.status === 'Chờ phê duyệt' && approval.headReview?.agree === false);
+}
+
+/**
+ * Nhãn trên CRM.
+ * `null`: đã đọc và phiếu không tồn tại → chưa trình.
+ * `undefined`: danh sách chưa về, hoặc bị từ chối đọc → giữ trạng thái cơ hội, không kết luận chưa trình.
+ */
+export function feasibilityStatusLabel(
+  status: string | undefined,
+  approval?: FeasibilityTicket | null
+): string {
+  if (status === 'APPROVED' || approval?.status === 'Đã phê duyệt') return FEASIBILITY_LABELS.APPROVED;
+  if (returnedByHead(approval)) return FEASIBILITY_LABELS.HEAD_RETURNED;
+  if (approval?.status === 'Từ chối' || (status === 'REJECTED' && approval !== null)) return FEASIBILITY_LABELS.REJECTED;
+  if (approval?.status === 'Chờ phê duyệt' || (status === 'PENDING' && approval !== null)) return FEASIBILITY_LABELS.PENDING;
+  return FEASIBILITY_LABELS.NONE;
+}
+
+/** Nút trình lại chỉ hiện khi phiếu thật sự không còn, hoặc phiếu đã bị trả lại. */
+export function canFileFeasibility(
+  status: string | undefined,
+  approval?: FeasibilityTicket | null
+): boolean {
+  if (returnedByHead(approval)) return true;
+  if (status === 'APPROVED' || approval?.status === 'Đã phê duyệt' || approval?.status === 'Chờ phê duyệt') return false;
+  if (approval === undefined && (status === 'PENDING' || status === 'REJECTED')) return false;
+  return true;
+}
+
+/**
+ * Phiếu đang hiện trên dòng CRM. Chỉ hai nguồn:
+ * `live` — snapshot hiện tại: object = tài liệu, null = đã đọc và không còn, undefined = chưa có snapshot vòng này.
+ * `pendingSubmit` — phiếu vừa ghi thành công, hiện ngay là chờ duyệt.
+ * Tài liệu sống luôn thắng. Phiếu vừa trình thắng snapshot "không còn" cũ. Khi không còn cả hai thì là chưa trình.
+ */
+export function displayedFeasibilityApproval<T extends { status?: string }>(input: {
+  live: T | null | undefined;
+  pendingSubmit?: T | null;
+}): T | null | undefined {
+  if (input.live) return input.live;
+  if (input.pendingSubmit) return input.pendingSubmit;
+  if (input.live === null) return null;
+  return undefined;
+}
 
 export const PLAN_STATUS_LABELS: Record<string, string> = {
   DRAFT: 'Kế hoạch nháp',
@@ -105,16 +156,44 @@ export function routeForAmount(
   return 'BAN_TONG_GIAM_DOC';
 }
 
+/**
+ * Duyệt nhận làm đơn (lưu đồ v4), chỉ theo giá trị và pháp nhân.
+ * MVN dưới ngưỡng: Trưởng phòng KH-SX-KD. Từ ngưỡng: Ban TGĐ.
+ * MIG và MSG không có Trưởng phòng KD nên Ban TGĐ duyệt mọi giá trị.
+ */
+export function feasibilityRoute(
+  entity: string | undefined,
+  amountVnd: number,
+  thresholdVnd: number
+): SalesApprovalRoute {
+  if (entity === 'MVN') return routeForAmount(amountVnd, undefined, thresholdVnd);
+  return 'BAN_TONG_GIAM_DOC';
+}
+
+export function feasibilityRouteLabel(route: SalesApprovalRoute | undefined, entity?: string): string {
+  if (route === 'TRUONG_PHONG_KD' && entity === 'MVN') return 'Trưởng phòng KH-SX-KD';
+  if (route && route in ROUTE_LABELS) return ROUTE_LABELS[route];
+  return '';
+}
+
 export type QuotationGate =
   | { ok: true; bypass: boolean }
   | { ok: false; bypass: false; message: string };
 
 export function quotationGate(
   lead: { feasibilityStatus?: string; orderType?: string; estimatedValue?: number },
-  thresholdVnd: number
+  thresholdVnd: number,
+  approval?: { status?: string } | null
 ): QuotationGate {
   if (lead.feasibilityStatus === 'APPROVED') return { ok: true, bypass: false };
   if (lead.feasibilityStatus === 'PENDING') {
+    if (approval === null || (approval && approval.status !== 'Chờ phê duyệt' && approval.status !== 'Đã phê duyệt')) {
+      return {
+        ok: false,
+        bypass: false,
+        message: 'Chưa trình duyệt nhận làm đơn. Trình duyệt trước khi lập báo giá.'
+      };
+    }
     return { ok: false, bypass: false, message: 'Đơn đang chờ duyệt nhận làm đơn.' };
   }
   if (lead.feasibilityStatus === 'REJECTED') {
@@ -193,18 +272,16 @@ export function planTitleForEntity(entity: string | undefined): string {
   return entity === 'MVN' ? 'Duyệt kế hoạch sản xuất' : 'Duyệt kế hoạch thực hiện';
 }
 
+/**
+ * Lưu đồ V10.03 bước IV → V: chỉ hợp đồng Ban TGĐ đã duyệt (approvalStatus APPROVED) mới lập/trình kế hoạch.
+ * Chữ ký Bên B hay trạng thái hiệu lực không thay được bước duyệt. Xem src/utils/contractGates.ts.
+ */
 export function contractReadyForPlan(contract: {
   status?: string;
   approvalStatus?: string;
   partyBSignature?: { signed?: boolean };
 }): boolean {
-  return (
-    contract.status === 'active' ||
-    contract.status === 'completed' ||
-    contract.status === 'extended' ||
-    contract.approvalStatus === 'APPROVED' ||
-    contract.partyBSignature?.signed === true
-  );
+  return contract.approvalStatus === 'APPROVED';
 }
 
 export function buildSalesApproval(params: {
@@ -248,7 +325,10 @@ export function buildSalesApproval(params: {
     kind: params.kind,
     amountVnd: Math.max(0, Math.round(params.amountVnd || 0)),
     orderType: params.orderType,
-    routeTo: routeForAmount(params.amountVnd || 0, params.orderType, params.thresholdVnd),
+    routeTo:
+      params.kind === 'FEASIBILITY'
+        ? feasibilityRoute(params.entity, params.amountVnd || 0, params.thresholdVnd)
+        : routeForAmount(params.amountVnd || 0, params.orderType, params.thresholdVnd),
     dueAt,
     reworkCount: params.reworkCount ?? 0,
     brief: params.brief?.trim() || undefined,
@@ -260,6 +340,8 @@ export function buildSalesApproval(params: {
     milestones: params.milestones,
     // Tờ trình mới chưa có xác nhận của Kế toán (ghi đè xác nhận cũ nếu trùng mã phiếu).
     financeConfirm: null,
+    // Duyệt nhận làm đơn: chưa có đánh giá của Trưởng phòng KD (đơn R&D). Ghi null vì lưu kiểu merge.
+    ...(params.kind === 'FEASIBILITY' ? { headReview: null } : {}),
     updatedAt: new Date().toISOString()
   };
 }
@@ -278,6 +360,8 @@ export function resubmitSalesApproval(
     ...patch,
     // Trình lại: Kế toán phải xác nhận giá bán lại. Ghi null vì lưu kiểu merge (firestore.rules buộc null).
     financeConfirm: null,
+    // Trình lại: Trưởng phòng KD đánh giá lại (đơn R&D).
+    ...(existing.kind === 'FEASIBILITY' ? { headReview: null } : {}),
     orderType,
     priceLines,
     milestones: patch.milestones || existing.milestones,
@@ -286,7 +370,10 @@ export function resubmitSalesApproval(
     costTotal: totals ? Math.round(totals.costTotal) : existing.costTotal,
     sellingTotal: totals?.sellingTotal ?? existing.sellingTotal,
     status: 'Chờ phê duyệt',
-    routeTo: routeForAmount(patch.amountVnd || 0, orderType, settings.amountThresholdVnd),
+    routeTo:
+      existing.kind === 'FEASIBILITY'
+        ? feasibilityRoute(existing.entity, patch.amountVnd || 0, settings.amountThresholdVnd)
+        : routeForAmount(patch.amountVnd || 0, orderType, settings.amountThresholdVnd),
     dueAt: addWorkingDays(now, settings.slaWorkingDays).toISOString(),
     reworkCount: (existing.reworkCount || 0) + 1,
     updatedAt: now.toISOString()

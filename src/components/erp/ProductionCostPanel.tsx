@@ -27,7 +27,7 @@ import {
 
 interface ProductionCostPanelProps {
   onShowToast: (message: string, type?: 'success' | 'info' | 'error') => void;
-  /** CONG_NGHE: Ban Công nghệ đánh giá khả thi và chi phí đầu vào (phân hệ 06, bắt buộc).
+  /** CONG_NGHE: Ban Công nghệ đánh giá khả thi và chi phí đầu vào (phân hệ 06, tham khảo).
    *  SAN_XUAT: Quản lý sản xuất gửi báo giá sản xuất (phân hệ 10, không bắt buộc). */
   source?: CostSource;
 }
@@ -39,7 +39,7 @@ const TEXT: Record<CostSource, {
   CONG_NGHE: {
     title: 'Đánh giá khả thi và chi phí đầu vào dự kiến',
     intro:
-      'Bước I của lưu đồ đơn hàng: Ban Công nghệ / Trung tâm nghiên cứu PTSP đánh giá khả thi, chi phí đầu vào dự kiến và thời gian thực hiện cho từng cơ hội. Có đánh giá rồi Kinh doanh mới trình Ban TGĐ duyệt dự án và lập báo giá.',
+      'Ban Công nghệ / Trung tâm nghiên cứu PTSP có thể ghi đánh giá khả thi, chi phí đầu vào dự kiến và thời gian thực hiện. Kinh doanh vẫn trình duyệt nhận làm đơn khi chưa có đánh giá. Nếu đã có, phiếu phê duyệt kèm theo để tham khảo. Lập báo giá vẫn cần đánh giá này.',
     waiting: 'Cơ hội chờ đánh giá',
     none: 'Không có cơ hội nào đang chờ đánh giá.',
     enter: 'Đánh giá',
@@ -77,8 +77,8 @@ const inputClass = 'w-full rounded-lg border border-slate-300 bg-white p-2 text-
 const legalOf = (entity: string | undefined): 'MIG' | 'MVN' | 'MSG' => (entity === 'MVN' || entity === 'MSG' ? entity : 'MIG');
 
 /**
- * Chi phí đầu vào cho báo giá. Ban Công nghệ đánh giá ở phân hệ 06 (bắt buộc trước khi trình duyệt dự án);
- * Quản lý sản xuất gửi báo giá sản xuất ở phân hệ 10 (không bắt buộc).
+ * Chi phí đầu vào cho báo giá. Ban Công nghệ đánh giá ở phân hệ 06 (tham khảo khi duyệt nhận làm đơn,
+ * bắt buộc trước khi lập báo giá). Quản lý sản xuất gửi báo giá sản xuất ở phân hệ 10 (không bắt buộc).
  */
 const ProductionCostPanel: React.FC<ProductionCostPanelProps> = ({ onShowToast, source = 'SAN_XUAT' }) => {
   const { leads, currentUser } = useERP();

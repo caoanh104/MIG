@@ -123,6 +123,24 @@ def remove_def(src, f):
     if src[end:end+1] == '\n': end += 1
     return src[:start] + src[end:]
 
+def defined_twice(src, name):
+    return len([m for m in re.finditer(r'\bfunction\s+' + re.escape(name) + r'\s*\(', src) if not is_comment(src, m.start())]) > 1
+
+def bound_names(f):
+    """Tham số và biến let của một hàm."""
+    return set(f['params']) | set(re.findall(r'\blet\s+(\w+)\s*=', strip_comments(f['body'])))
+
+def captures(src, funcs, f, expr, sites):
+    """Nhúng thân hàm vào hàm khác mà tên tự do trong thân (vd. biến đường dẫn docId) trùng tham số/let
+    của hàm chứa chỗ gọi thì tên đó sẽ trỏ sang biến khác. Gặp trường hợp này thì không nhúng."""
+    body = re.sub(r"'(?:[^'\\]|\\.)*'", "''", expr)
+    free = set(re.findall(r'(?<![\w.$])([A-Za-z_]\w*)', body)) - set(f['params'])
+    for st in sites:
+        for g in funcs.values():
+            if g is not f and g['start'] <= st.start() < g['end'] and free & bound_names(g):
+                return True
+    return False
+
 def slim(src, log):
     changed = True
     while changed:
@@ -136,6 +154,8 @@ def slim(src, log):
                 expr = simple_return(f['body'])
                 if expr is None: continue
                 if any(f['start'] <= s.start() < f['end'] for s in sites): continue  # đệ quy
+                if defined_twice(src, name): continue  # trùng tên ở hai khối match: không biết chỗ gọi dùng bản nào
+                if captures(src, funcs, f, expr, sites): continue
                 # Rules nhớ kết quả mỗi lời gọi hàm trong một yêu cầu. Nhúng hàm được gọi nhiều chỗ
                 # chỉ an toàn khi các chỗ gọi nằm ở các câu allow khác nhau (không cùng chạy một lượt),
                 # không nằm trong thân hàm khác và mỗi câu allow chỉ chứa một lời gọi.
@@ -155,10 +175,33 @@ def slim(src, log):
                 log.append(('nhung', name, len(sites))); changed = True; break
     return src
 
+def drop_comment_lines(src):
+    """Bỏ dòng chỉ có chú thích và dòng trống thừa. Không đụng chú thích cuối dòng hay chuỗi.
+    Google giới hạn mã nguồn rules 256 KiB; chú thích chiếm gần 30 KB nên bản phát hành bỏ đi."""
+    lines = [l for l in src.split('\n') if not l.lstrip().startswith('//')]
+    out, blank = [], False
+    for l in lines:
+        if not l.strip():
+            if blank: continue
+            blank = True
+        else:
+            blank = False
+        out.append(l.rstrip())
+    return '\n'.join(out)
+
+# Trần kích thước bản phát hành (byte UTF-8): chừa 4% dưới giới hạn 256 KiB của Google.
+RELEASE_MAX_BYTES = 251_000
+
 if __name__ == '__main__':
     src = open(sys.argv[1]).read()
     log = []
     out = slim(src, log)
+    if os.environ.get('SLIM_KEEP_COMMENTS') != '1':
+        out = drop_comment_lines(out)
+    size = len(out.encode('utf-8'))
+    if size > RELEASE_MAX_BYTES:
+        print(f'LOI: ban phat hanh {size} byte vuot tran {RELEASE_MAX_BYTES}', file=sys.stderr)
+        sys.exit(1)
     open(sys.argv[2], 'w').write(out)
     print(len(src), '->', len(out), 'bytes;', sum(1 for l in log if l[0]=='xoa'), 'xoa,', sum(1 for l in log if l[0]=='nhung'), 'nhung', file=sys.stderr)
     for l in log: print(*l, file=sys.stderr)

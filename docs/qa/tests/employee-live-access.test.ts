@@ -25,7 +25,7 @@ const HR = 'PHONG_HANH_CHINH_NHAN_SU';
 const FINANCE = 'PHONG_TAI_CHINH_KE_TOAN';
 const SALES = 'PHONG_KINH_DOANH';
 const BOARD = 'BAN_TONG_GIAM_DOC';
-const employee = (id: string, entity = 'MIG') => ({ id, code: `QA-${id}`, fullName: 'Synthetic employee', baseSalary: 100, entity });
+const employee = (id: string, entity = 'MIG') => ({ id, code: `QA-${id}`, fullName: 'Synthetic employee', baseSalary: 0, entity });
 
 async function main() {
   if (!process.env.FIRESTORE_EMULATOR_HOST || !/^(127\.0\.0\.1|localhost):\d+$/.test(process.env.FIRESTORE_EMULATOR_HOST)) {
@@ -82,7 +82,7 @@ async function main() {
       await check(`${uid}: LIST ${entity} salaries`, expected, () => getDocs(query(collection(db, 'erp_employees'), where('entity', '==', entity))));
       const id = `created-${++serial}`;
       await check(`${uid}: CREATE ${entity} employee`, expected, () => setDoc(doc(db, 'erp_employees', id), employee(id, entity)));
-      await check(`${uid}: UPDATE ${entity} salary`, expected, () => updateDoc(doc(db, 'erp_employees', `employee-${entity}`), { baseSalary: 200 + serial }));
+      await check(`${uid}: UPDATE ${entity} salary`, expected, () => updateDoc(doc(db, 'erp_employees', `employee-${entity}`), { fullName: `Synthetic ${serial}`, baseSalary: 0 }));
     };
     for (const uid of ['emp-stale-finance', 'emp-stale-hr', 'emp-legacy-stale']) await exercise(uid, 'DENY');
     await exercise('emp-stale-admin', 'DENY');

@@ -4,9 +4,11 @@
  */
 import assert from 'node:assert/strict';
 import { customerCodeSlug } from './src/utils/vietnamese';
+import { planOfficeWrites, type OfficeWrite } from './functions/src/officeAdminWrite';
+import { planHrWrites, type HrWrite } from './functions/src/hrOfficeWrite';
 import { readFileSync } from 'node:fs';
 import { initializeTestEnvironment, type RulesTestEnvironment } from '@firebase/rules-unit-testing';
-import { doc, getDoc, setDoc, updateDoc, deleteDoc, collection, getDocs, query, limit, where, serverTimestamp } from 'firebase/firestore';
+import { doc, getDoc, setDoc, updateDoc, deleteDoc, collection, getDocs, query, limit, where, serverTimestamp, writeBatch } from 'firebase/firestore';
 
 const TOKEN = 'st_0123456789abcdef0123456789abcdef0123456789abcdef';
 
@@ -95,6 +97,9 @@ async function main() {
 
   await testEnv.withSecurityRulesDisabled(async (ctx) => {
     const db = ctx.firestore();
+    // Lưu đồ V10.03 bước IV → V: kế hoạch chỉ trình / duyệt khi Ban TGĐ đã duyệt hợp đồng.
+    await setDoc(doc(db, 'erp_contracts', 'ct-plan-ok'), { id: 'ct-plan-ok', code: 'HD-OK', entity: 'MIG', approvalStatus: 'APPROVED' });
+    await setDoc(doc(db, 'erp_contracts', 'ct-plan-wait'), { id: 'ct-plan-wait', code: 'HD-CHO', entity: 'MIG', approvalStatus: 'PENDING' });
     // Canonical ACL fixtures (admin-managed real documents; never rely on menu hiding).
     await setDoc(doc(db, 'erp_departments', 'dept-perm-kd'), {
       id:'dept-perm-kd',code:'PHONG_KINH_DOANH',name:'Kinh doanh',
@@ -181,6 +186,56 @@ async function main() {
     await setDoc(doc(db, 'erp_user_by_email', 'giamdoc@mig.com.vn'), {
       profileId: 'usr-seal',
       email: 'giamdoc@mig.com.vn',
+    });
+    // Cơ hội đã được Ban TGĐ duyệt nhận làm đơn: báo giá mới phải gắn cơ hội này (lưu đồ bước III).
+    await setDoc(doc(db, 'erp_approvals', 'apr-feas-lead-ok'), {
+      id: 'apr-feas-lead-ok',
+      title: 'Duyet nhan lam don',
+      kind: 'FEASIBILITY',
+      status: 'Đã phê duyệt',
+      sourceType: 'erp_leads',
+      sourceId: 'lead-ok',
+      entity: 'MIG',
+    });
+    // Cơ hội của báo giá: rules so customerId của cơ hội với báo giá (không mượn cơ hội của khách khác).
+    await setDoc(doc(db, 'erp_leads', 'lead-ok'), { id: 'lead-ok', entity: 'MIG' });
+    await setDoc(doc(db, 'erp_leads', 'lead-wait'), { id: 'lead-wait', entity: 'MIG' });
+    await setDoc(doc(db, 'erp_leads', 'lead-cus-a'), { id: 'lead-cus-a', entity: 'MIG', customerId: 'cus-a' });
+    await setDoc(doc(db, 'erp_approvals', 'apr-feas-lead-cus-a'), {
+      id: 'apr-feas-lead-cus-a',
+      title: 'Duyet nhan lam don khach A',
+      kind: 'FEASIBILITY',
+      status: 'Đã phê duyệt',
+      sourceType: 'erp_leads',
+      sourceId: 'lead-cus-a',
+      entity: 'MIG',
+    });
+    // Phiếu duyệt đặt sai id: tên apr-feas-lead-swap nhưng duyệt cơ hội khác.
+    await setDoc(doc(db, 'erp_leads', 'lead-swap'), { id: 'lead-swap', entity: 'MIG' });
+    await setDoc(doc(db, 'erp_approvals', 'apr-feas-lead-swap'), {
+      id: 'apr-feas-lead-swap',
+      title: 'Duyet nhan lam don',
+      kind: 'FEASIBILITY',
+      status: 'Đã phê duyệt',
+      sourceType: 'erp_leads',
+      sourceId: 'lead-ok',
+      entity: 'MIG',
+    });
+    await setDoc(doc(db, 'erp_approvals', 'apr-feas-lead-wait'), {
+      id: 'apr-feas-lead-wait',
+      title: 'Duyet nhan lam don',
+      kind: 'FEASIBILITY',
+      status: 'Chờ phê duyệt',
+      sourceType: 'erp_leads',
+      sourceId: 'lead-wait',
+      entity: 'MIG',
+    });
+    await setDoc(doc(db, 'erp_approvals', 'apr-feas-lead-fake'), {
+      id: 'apr-feas-lead-fake',
+      title: 'Phieu khac',
+      kind: 'DOC_REVISION',
+      status: 'Đã phê duyệt',
+      entity: 'MIG',
     });
     await setDoc(doc(db, 'erp_quotes', 'q-1'), {
       id: 'q-1',
@@ -1286,7 +1341,7 @@ async function main() {
 
   const staffCreates: Array<[string, string, Record<string, unknown>]> = [
     ['erp_customers', 'cus-new', { id: 'cus-new', code: 'KH-9', name: 'Moi', taxId: '0109' }],
-    ['erp_quotes', 'q-new', { id: 'q-new', code: 'BG-9', customerName: 'Moi' }],
+    ['erp_quotes', 'q-new', { id: 'q-new', code: 'BG-9', customerName: 'Moi', opportunityId: 'lead-ok' }],
     ['erp_contracts', 'ct-new', { id: 'ct-new', code: 'HD-9', customerName: 'Moi', paidAmount: 0, totalValue: 10 }],
     ['erp_annexes', 'anx-new', { id: 'anx-new', code: 'PL-9', parentContractId: 'ct-1' }],
     ['erp_acceptances', 'acc-new', { id: 'acc-new', code: 'BB-9', acceptedValue: 10 }],
@@ -1341,6 +1396,19 @@ async function main() {
       updatedAt: '2026-12-02T00:00:00.000Z',
     })
   );
+  // Gửi lại báo giá thì thay hẳn payload (src/lib/firebase.ts saveSigningCapabilityToken).
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await updateDoc(doc(ctx.firestore(), 'erp_signing_tokens', 'st_staff_token_0001'), { 'payload.costTotal': 60, 'payload.marginPercent': 45 });
+  });
+  const resend = {
+    id: 'st_staff_token_0001', docId: 'q-1', docType: 'quote', status: 'ACTIVE', payload: { totalAmount: 110, items: [] }, updatedAt: '2026-12-03T00:00:00.000Z',
+  };
+  await expectAllow(
+    'sales resends the quote link without internal cost',
+    setDoc(doc(staff, 'erp_signing_tokens', 'st_staff_token_0001'), resend, { mergeFields: Object.keys(resend) })
+  );
+  const resent = await getDoc(doc(staff, 'erp_signing_tokens', 'st_staff_token_0001'));
+  if ('costTotal' in (resent.data()?.payload || {})) throw new Error('quote link still carries internal cost');
   await expectDeny(
     'sales cannot put different payment terms on a quote signing token',
     updateDoc(doc(staff, 'erp_signing_tokens', 'st_staff_token_0001'), {
@@ -1451,9 +1519,13 @@ async function main() {
     'sales cannot create payroll record',
     setDoc(doc(staff, 'erp_employees', 'emp-new'), { id: 'emp-new', code: 'NV-9', fullName: 'An', baseSalary: 10, entity: 'MIG' })
   );
+  await expectDeny(
+    'finance clerk cannot store salary on the employee profile',
+    setDoc(doc(accounting, 'erp_employees', 'emp-salary'), { id: 'emp-salary', code: 'NV-8', fullName: 'An', baseSalary: 10, entity: 'MIG' })
+  );
   await expectAllow(
-    'finance clerk creates payroll record',
-    setDoc(doc(accounting, 'erp_employees', 'emp-new'), { id: 'emp-new', code: 'NV-9', fullName: 'An', baseSalary: 10, entity: 'MIG' })
+    'finance clerk creates an employee profile with salary held at zero',
+    setDoc(doc(accounting, 'erp_employees', 'emp-new'), { id: 'emp-new', code: 'NV-9', fullName: 'An', baseSalary: 0, entity: 'MIG' })
   );
   await expectDeny(
     'sales cannot create a commission',
@@ -1881,6 +1953,18 @@ async function main() {
     email: 'khsx@meritronics.vn',
     email_verified: true,
   }).firestore();
+  const mvnSales = testEnv.authenticatedContext('mvn-kd', {
+    email: 'kd@meritronics.vn',
+    email_verified: true,
+  }).firestore();
+  const mvnHead = testEnv.authenticatedContext('mvn-kh-sx-kd', {
+    email: 'tp.khsxkd@meritronics.vn',
+    email_verified: true,
+  }).firestore();
+  const msgSales = testEnv.authenticatedContext('msg-kd', {
+    email: 'kd@msg.example',
+    email_verified: true,
+  }).firestore();
   const rdTech = testEnv.authenticatedContext('rd-tech-1', {
     email: 'congnghe@mig.com.vn',
     email_verified: true,
@@ -1896,7 +1980,7 @@ async function main() {
       entity: 'MIG',
       status: 'ACTIVE',
     });
-    // Lưu đồ V10.03 bước I: đánh giá khả thi của Ban Công nghệ cho các cơ hội dùng trong test bên dưới.
+    // Đánh giá phân hệ 06 giữ lại như dữ liệu tham khảo. Duyệt nhận làm đơn không còn bắt buộc có bản này.
     await setDoc(doc(setup, 'erp_ecn', 'ptech-lead-mvn-other'), {
       id: 'ptech-lead-mvn-other',
       recordKind: 'PRODUCTION_COST',
@@ -1930,11 +2014,38 @@ async function main() {
     });
     await setDoc(doc(setup, 'erp_users', 'mes-mvn'), {
       id: 'mes-mvn',
-      fullName: 'KH-SX-KD MVN',
+      fullName: 'Khoi san xuat MVN',
       email: 'khsx@meritronics.vn',
       departmentCode: 'KHOI_SAN_XUAT_MES',
       role: 'DEPT_HEAD',
       entity: 'MVN',
+      status: 'ACTIVE',
+    });
+    await setDoc(doc(setup, 'erp_users', 'mvn-kd'), {
+      id: 'mvn-kd',
+      fullName: 'Kinh doanh MVN',
+      email: 'kd@meritronics.vn',
+      departmentCode: 'PHONG_KINH_DOANH',
+      role: 'STAFF',
+      entity: 'MVN',
+      status: 'ACTIVE',
+    });
+    await setDoc(doc(setup, 'erp_users', 'mvn-kh-sx-kd'), {
+      id: 'mvn-kh-sx-kd',
+      fullName: 'Truong phong KH-SX-KD',
+      email: 'tp.khsxkd@meritronics.vn',
+      departmentCode: 'PHONG_KINH_DOANH',
+      role: 'DEPT_HEAD',
+      entity: 'MVN',
+      status: 'ACTIVE',
+    });
+    await setDoc(doc(setup, 'erp_users', 'msg-kd'), {
+      id: 'msg-kd',
+      fullName: 'Kinh doanh MSG',
+      email: 'kd@msg.example',
+      departmentCode: 'PHONG_KINH_DOANH',
+      role: 'STAFF',
+      entity: 'MSG',
       status: 'ACTIVE',
     });
     await setDoc(doc(setup, 'erp_approvals', 'apr-mvn-low'), {
@@ -1957,7 +2068,7 @@ async function main() {
     status: 'Chờ phê duyệt',
     entity: 'MIG',
     kind: 'FEASIBILITY',
-    routeTo: 'TRUONG_PHONG_KD',
+    routeTo: 'BAN_TONG_GIAM_DOC',
     amountVnd: 1000000,
     orderType: 'SAN_PHAM_MOI',
     requesterUid: 'staff-1',
@@ -1968,17 +2079,25 @@ async function main() {
     sourceType: 'erp_leads',
     sourceId: 'lead-flow',
   };
-  await expectDeny(
-    'feasibility cannot be filed before Ban Cong nghe assesses the lead',
+  await expectAllow(
+    'sales files a feasibility approval without a tech assessment',
     setDoc(doc(staff, 'erp_approvals', 'apr-feas-noassess'), { ...lowFeas, id: 'apr-feas-noassess', sourceId: 'lead-none' })
   );
-  await expectDeny(
-    'a MIG feasibility cannot borrow an assessment recorded under another legal entity',
+  await expectAllow(
+    'a feasibility approval does not need an assessment from another legal entity',
     setDoc(doc(staff, 'erp_approvals', 'apr-feas-other-entity'), { ...lowFeas, id: 'apr-feas-other-entity', sourceId: 'lead-mvn-other' })
   );
-  await expectDeny(
-    'feasibility cannot be filed when Ban Cong nghe found the lead infeasible',
+  await expectAllow(
+    'an infeasible tech note does not block filing',
     setDoc(doc(staff, 'erp_approvals', 'apr-feas-infeasible'), { ...lowFeas, id: 'apr-feas-infeasible', sourceId: 'lead-infeasible' })
+  );
+  await expectDeny(
+    'a stranger cannot file a feasibility approval',
+    setDoc(doc(stranger, 'erp_approvals', 'apr-feas-stranger'), { ...lowFeas, id: 'apr-feas-stranger' })
+  );
+  await expectDeny(
+    'a portal customer cannot file a feasibility approval',
+    setDoc(doc(customerA, 'erp_approvals', 'apr-feas-customer'), { ...lowFeas, id: 'apr-feas-customer' })
   );
   const techCost = {
     recordKind: 'PRODUCTION_COST',
@@ -2016,14 +2135,14 @@ async function main() {
     })
   );
   await expectDeny(
-    'sales cannot file a low-value order on the board route',
+    'MIG feasibility below the threshold cannot use the department route',
     setDoc(doc(staff, 'erp_approvals', 'apr-feas-bad-route'), {
       ...lowFeas,
       id: 'apr-feas-bad-route',
-      routeTo: 'BAN_TONG_GIAM_DOC',
+      routeTo: 'TRUONG_PHONG_KD',
     })
   );
-  await expectAllow('sales files feasibility below threshold', setDoc(doc(staff, 'erp_approvals', 'apr-feas-low'), lowFeas));
+  await expectAllow('sales files a MIG feasibility on the board route', setDoc(doc(staff, 'erp_approvals', 'apr-feas-low'), lowFeas));
   await expectDeny(
     'finance cannot decide a sales feasibility gate',
     updateDoc(doc(chief, 'erp_approvals', 'apr-feas-low'), {
@@ -2032,8 +2151,76 @@ async function main() {
     })
   );
   await expectAllow(
-    'sales files a second department gate for the board to cover',
-    setDoc(doc(staff, 'erp_approvals', 'apr-cover'), { ...lowFeas, id: 'apr-cover' })
+    'MVN sales files a below-threshold feasibility to KH-SX-KD',
+    setDoc(doc(mvnSales, 'erp_approvals', 'apr-cover'), {
+      ...lowFeas,
+      id: 'apr-cover',
+      entity: 'MVN',
+      routeTo: 'TRUONG_PHONG_KD',
+      orderType: 'GIA_CONG_MOI',
+      requesterUid: 'mvn-kd',
+      createdByUid: 'mvn-kd',
+    })
+  );
+  await expectDeny(
+    'MVN feasibility below the threshold cannot go straight to the board',
+    setDoc(doc(mvnSales, 'erp_approvals', 'apr-mvn-board-low'), {
+      ...lowFeas,
+      id: 'apr-mvn-board-low',
+      entity: 'MVN',
+      routeTo: 'BAN_TONG_GIAM_DOC',
+      orderType: 'GIA_CONG_MOI',
+      requesterUid: 'mvn-kd',
+      createdByUid: 'mvn-kd',
+    })
+  );
+  await expectAllow(
+    'MVN feasibility at the threshold goes to the board',
+    setDoc(doc(mvnSales, 'erp_approvals', 'apr-mvn-high'), {
+      ...lowFeas,
+      id: 'apr-mvn-high',
+      entity: 'MVN',
+      amountVnd: 200000000,
+      routeTo: 'BAN_TONG_GIAM_DOC',
+      orderType: 'GIA_CONG_MOI',
+      requesterUid: 'mvn-kd',
+      createdByUid: 'mvn-kd',
+    })
+  );
+  await expectDeny(
+    'MVN feasibility at the threshold cannot use the department route',
+    setDoc(doc(mvnSales, 'erp_approvals', 'apr-mvn-high-dept'), {
+      ...lowFeas,
+      id: 'apr-mvn-high-dept',
+      entity: 'MVN',
+      amountVnd: 200000000,
+      routeTo: 'TRUONG_PHONG_KD',
+      orderType: 'GIA_CONG_MOI',
+      requesterUid: 'mvn-kd',
+      createdByUid: 'mvn-kd',
+    })
+  );
+  await expectDeny(
+    'MSG feasibility cannot use the department route',
+    setDoc(doc(msgSales, 'erp_approvals', 'apr-msg-dept'), {
+      ...lowFeas,
+      id: 'apr-msg-dept',
+      entity: 'MSG',
+      routeTo: 'TRUONG_PHONG_KD',
+      requesterUid: 'msg-kd',
+      createdByUid: 'msg-kd',
+    })
+  );
+  await expectAllow(
+    'MSG feasibility goes to the board',
+    setDoc(doc(msgSales, 'erp_approvals', 'apr-msg-board'), {
+      ...lowFeas,
+      id: 'apr-msg-board',
+      entity: 'MSG',
+      routeTo: 'BAN_TONG_GIAM_DOC',
+      requesterUid: 'msg-kd',
+      createdByUid: 'msg-kd',
+    })
   );
   await expectAllow(
     'board may cover a department-routed gate',
@@ -2043,7 +2230,7 @@ async function main() {
     })
   );
   await expectAllow(
-    'board files their own department gate',
+    'board files their own feasibility gate',
     setDoc(doc(executive, 'erp_approvals', 'apr-bgd-self'), {
       ...lowFeas,
       id: 'apr-bgd-self',
@@ -2080,12 +2267,131 @@ async function main() {
       decisionComment: 'Tu duyet',
     })
   );
-  await expectAllow(
-    'sales head approves feasibility with a comment',
+  await expectDeny(
+    'MIG sales head cannot approve a board-routed feasibility',
     updateDoc(doc(salesHead, 'erp_approvals', 'apr-feas-low'), {
+      status: 'Đã phê duyệt',
+      decisionComment: 'Vuot tham quyen',
+    })
+  );
+  await expectAllow(
+    'board approves a MIG feasibility with a comment',
+    updateDoc(doc(executive, 'erp_approvals', 'apr-feas-low'), {
       status: 'Đã phê duyệt',
       decisionComment: 'Don kha thi',
     })
+  );
+
+  // Lưu đồ V10.03 bước II, đơn R&D: Ban Công nghệ đánh giá → Trưởng phòng KD đánh giá khả thi/rủi ro → Ban TGĐ.
+  const rdFeas = { ...lowFeas, orderType: 'NGHIEN_CUU_PHAT_TRIEN', sourceId: 'lead-flow', headReview: null };
+  const headAgree = (byUid: string, agree = true) => ({
+    headReview: { by: 'Truong KD', byUid, at: '2026-12-17T03:00:00.000Z', agree, note: 'Rui ro thap, kha thi', role: 'TRUONG_PHONG_KD' },
+    updatedAt: '2026-12-17T03:00:00.000Z',
+  });
+  await expectDeny(
+    'R&D feasibility cannot be filed before Ban Cong nghe assesses it',
+    setDoc(doc(staff, 'erp_approvals', 'apr-rd-noassess'), { ...rdFeas, id: 'apr-rd-noassess', sourceId: 'lead-none' })
+  );
+  await expectDeny(
+    'R&D feasibility cannot be filed with a forged head review',
+    setDoc(doc(staff, 'erp_approvals', 'apr-rd-forged'), { ...rdFeas, id: 'apr-rd-forged', ...headAgree('sales-head-mig') })
+  );
+  await expectAllow(
+    'sales files an R&D feasibility after Ban Cong nghe assessed it',
+    setDoc(doc(staff, 'erp_approvals', 'apr-rd-1'), { ...rdFeas, id: 'apr-rd-1' })
+  );
+  await expectDeny(
+    'board cannot approve an R&D feasibility before the sales head reviews it',
+    updateDoc(doc(executive, 'erp_approvals', 'apr-rd-1'), { status: 'Đã phê duyệt', decisionComment: 'Duyet som' })
+  );
+  await expectDeny(
+    'the requester (not a sales head) cannot record the head review',
+    updateDoc(doc(staff, 'erp_approvals', 'apr-rd-1'), headAgree('staff-1'))
+  );
+  await expectDeny(
+    'a sales head of another legal entity cannot record the head review',
+    updateDoc(doc(mvnHead, 'erp_approvals', 'apr-rd-1'), headAgree('mvn-kh-sx-kd'))
+  );
+  await expectDeny(
+    'the head review must carry the reviewer uid',
+    updateDoc(doc(salesHead, 'erp_approvals', 'apr-rd-1'), headAgree('staff-1'))
+  );
+  await expectDeny(
+    'the head review cannot change the amount',
+    updateDoc(doc(salesHead, 'erp_approvals', 'apr-rd-1'), { ...headAgree('sales-head-mig'), amountVnd: 5 })
+  );
+  await expectDeny(
+    'an agreeing head review keeps the ticket pending',
+    updateDoc(doc(salesHead, 'erp_approvals', 'apr-rd-1'), { ...headAgree('sales-head-mig'), status: 'Từ chối', rejectReason: 'x' })
+  );
+  await expectAllow(
+    'MIG sales head records agreement and risk notes',
+    updateDoc(doc(salesHead, 'erp_approvals', 'apr-rd-1'), headAgree('sales-head-mig'))
+  );
+  await expectDeny(
+    'board cannot rewrite the head review while approving',
+    updateDoc(doc(executive, 'erp_approvals', 'apr-rd-1'), {
+      status: 'Đã phê duyệt',
+      decisionComment: 'Dong y',
+      headReview: { by: 'BGD', byUid: 'exec-bgd', at: 'x', agree: true, note: 'sua', role: 'BAN_TGD' },
+    })
+  );
+  await expectAllow(
+    'board approves an R&D feasibility after the sales head agreed',
+    updateDoc(doc(executive, 'erp_approvals', 'apr-rd-1'), { status: 'Đã phê duyệt', decisionComment: 'Dong y nhan don' })
+  );
+  await expectAllow('sales files a second R&D feasibility', setDoc(doc(staff, 'erp_approvals', 'apr-rd-2'), { ...rdFeas, id: 'apr-rd-2' }));
+  await expectDeny(
+    'the head review cannot close the ticket itself',
+    updateDoc(doc(salesHead, 'erp_approvals', 'apr-rd-2'), {
+      ...headAgree('sales-head-mig', false),
+      status: 'Từ chối',
+      rejectReason: 'Rui ro cao',
+    })
+  );
+  await expectAllow(
+    'sales head disagrees; the ticket waits for sales to revise',
+    updateDoc(doc(salesHead, 'erp_approvals', 'apr-rd-2'), headAgree('sales-head-mig', false))
+  );
+  await expectDeny(
+    'the head cannot overwrite a recorded review',
+    updateDoc(doc(salesHead, 'erp_approvals', 'apr-rd-2'), headAgree('sales-head-mig', true))
+  );
+  await expectDeny(
+    'board cannot approve after the sales head disagreed',
+    updateDoc(doc(executive, 'erp_approvals', 'apr-rd-2'), { status: 'Đã phê duyệt', decisionComment: 'Van duyet' })
+  );
+  await expectDeny(
+    'sales cannot re-file while keeping the old head review',
+    updateDoc(doc(staff, 'erp_approvals', 'apr-rd-2'), { brief: 'Da sua', reworkCount: 1 })
+  );
+  await expectAllow(
+    'sales revises and re-files; the head review starts over',
+    updateDoc(doc(staff, 'erp_approvals', 'apr-rd-2'), { brief: 'Da sua', reworkCount: 1, headReview: null })
+  );
+  await expectAllow(
+    'sales head files their own R&D feasibility',
+    setDoc(doc(salesHead, 'erp_approvals', 'apr-rd-self'), {
+      ...rdFeas,
+      id: 'apr-rd-self',
+      requesterUid: 'sales-head-mig',
+      createdByUid: 'sales-head-mig',
+    })
+  );
+  await expectAllow(
+    'a sales head who filed the ticket still records the head review step',
+    updateDoc(doc(salesHead, 'erp_approvals', 'apr-rd-self'), headAgree('sales-head-mig'))
+  );
+  await expectAllow(
+    'board records the head review step themselves when covering',
+    updateDoc(doc(executive, 'erp_approvals', 'apr-rd-2'), {
+      ...headAgree('exec-bgd'),
+      headReview: { ...headAgree('exec-bgd').headReview, by: 'Ban TGD', role: 'BAN_TGD' },
+    })
+  );
+  await expectDeny(
+    'a non-R&D feasibility has no head review step',
+    updateDoc(doc(salesHead, 'erp_approvals', 'apr-feas-noassess'), headAgree('sales-head-mig'))
   );
 
   await expectDeny(
@@ -2133,6 +2439,7 @@ async function main() {
   );
   const legacyPlan = {
     id: 'plan-old-dept',
+    contractId: 'ct-plan-ok',
     code: 'KH-CU',
     title: 'Ke hoach don cu',
     entity: 'MIG',
@@ -2287,6 +2594,7 @@ async function main() {
   const issuedQuote = (id: string, total: number, status: string, entity = 'MIG') => ({
     id,
     code: id,
+    opportunityId: 'lead-ok',
     customerName: 'Khach gia',
     entity,
     status,
@@ -2463,9 +2771,70 @@ async function main() {
     updateDoc(doc(staff, 'erp_quotes', 'q-issue'), { status: 'SENT', totalAmount: 210000000 })
   );
 
-  await expectAllow(
-    'MVN quote can be created already sent',
+  await expectDeny(
+    'MVN quote can no longer be created already sent (gate applies to every legal entity)',
     setDoc(doc(executive, 'erp_quotes', 'q-mvn-sent'), issuedQuote('q-mvn-sent', 1000, 'SENT', 'MVN'))
+  );
+  await expectDeny(
+    'MSG quote can no longer be created already sent',
+    setDoc(doc(executive, 'erp_quotes', 'q-msg-sent'), issuedQuote('q-msg-sent', 1000, 'SENT', 'MSG'))
+  );
+  await expectDeny(
+    'a new quote without an opportunity is refused',
+    setDoc(doc(staff, 'erp_quotes', 'q-no-opp'), (() => {
+      const quote = issuedQuote('q-no-opp', 1000, 'PENDING_APPROVAL');
+      delete (quote as { opportunityId?: string }).opportunityId;
+      return quote;
+    })())
+  );
+  await expectDeny(
+    'a new quote on an opportunity still waiting for acceptance is refused',
+    setDoc(doc(staff, 'erp_quotes', 'q-opp-wait'), { ...issuedQuote('q-opp-wait', 1000, 'PENDING_APPROVAL'), opportunityId: 'lead-wait' })
+  );
+  await expectDeny(
+    'a new quote cannot point at a non-feasibility approval',
+    setDoc(doc(staff, 'erp_quotes', 'q-opp-fake'), { ...issuedQuote('q-opp-fake', 1000, 'PENDING_APPROVAL'), opportunityId: 'lead-fake' })
+  );
+  // Lưu đồ bước III, chặn ở máy chủ: phiếu duyệt phải đúng cơ hội, cơ hội phải cùng khách với báo giá.
+  await expectDeny(
+    'a new quote cannot borrow an accepted opportunity of another customer',
+    setDoc(doc(staff, 'erp_quotes', 'q-opp-other-cus'), { ...issuedQuote('q-opp-other-cus', 1000, 'PENDING_APPROVAL'), opportunityId: 'lead-cus-a', customerId: 'cus-b' })
+  );
+  await expectAllow(
+    'a new quote on the accepted opportunity of the same customer',
+    setDoc(doc(staff, 'erp_quotes', 'q-opp-cus-a'), { ...issuedQuote('q-opp-cus-a', 1000, 'PENDING_APPROVAL'), opportunityId: 'lead-cus-a', customerId: 'cus-a' })
+  );
+  await expectDeny(
+    'a new quote cannot use an approval whose id names another opportunity',
+    setDoc(doc(staff, 'erp_quotes', 'q-opp-swap'), { ...issuedQuote('q-opp-swap', 1000, 'PENDING_APPROVAL'), opportunityId: 'lead-swap' })
+  );
+  await expectDeny(
+    'an existing quote cannot be moved to an opportunity still waiting for acceptance',
+    updateDoc(doc(staff, 'erp_quotes', 'q-opp-cus-a'), { opportunityId: 'lead-wait', customerId: '' })
+  );
+  await expectDeny(
+    'an existing quote cannot be moved to another customer',
+    updateDoc(doc(staff, 'erp_quotes', 'q-opp-cus-a'), { customerId: 'cus-b' })
+  );
+  await expectAllow(
+    'an existing quote can still be edited when opportunity and customer stay the same',
+    updateDoc(doc(staff, 'erp_quotes', 'q-opp-cus-a'), { subject: 'Sua tieu de' })
+  );
+  await expectAllow(
+    'an existing quote may move to another accepted opportunity of the same customer',
+    updateDoc(doc(staff, 'erp_quotes', 'q-opp-cus-a'), { opportunityId: 'lead-ok', customerId: '' })
+  );
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    // Báo giá cũ trên production không có cơ hội: vẫn sửa được (không bị cổng mới làm hỏng).
+    await setDoc(doc(ctx.firestore(), 'erp_quotes', 'q-old-no-opp'), (() => {
+      const quote = issuedQuote('q-old-no-opp', 1000, 'DRAFT');
+      delete (quote as { opportunityId?: string }).opportunityId;
+      return quote;
+    })());
+  });
+  await expectAllow(
+    'a legacy quote without an opportunity stays editable',
+    updateDoc(doc(staff, 'erp_quotes', 'q-old-no-opp'), { subject: 'Sua bao gia cu' })
   );
   await expectAllow(
     'a legacy approved MIG quote with no price sheet can still be marked sent',
@@ -2507,6 +2876,28 @@ async function main() {
   await expectAllow(
     'sales sends the under-threshold quote after the department approval',
     updateDoc(doc(staff, 'erp_quotes', 'q-low-issue'), { status: 'APPROVED' })
+  );
+  // Lưu đồ III→IV: báo giá có tờ trình, hai bên đã ký, khách chấp thuận, Kinh doanh chuyển sang hợp đồng.
+  // Trước đây nhánh báo giá cũ không tờ trình đứng trước làm phép ghi vượt trần 1000 biểu thức.
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const signature = (who: string) => ({
+      signed: true, signerName: who, signerTitle: 'Giam doc', signedAt: '17/12/2026',
+      signatureDataUrl: 'data:image/svg+xml;utf8,' + 'x'.repeat(4000), method: 'DRAW', hasRedSeal: who === 'B', ipOrDevice: 'test',
+    });
+    const fs = ctx.firestore();
+    const base = (await getDoc(doc(fs, 'erp_quotes', 'q-low-issue'))).data() || {};
+    const sheet = (await getDoc(doc(fs, 'erp_approvals', 'apr-quote-q-low-issue'))).data() || {};
+    await setDoc(doc(fs, 'erp_approvals', 'apr-quote-q-conv'), { ...sheet, id: 'apr-quote-q-conv', sourceId: 'q-conv' });
+    await setDoc(doc(fs, 'erp_quotes', 'q-conv'), {
+      ...base, id: 'q-conv', code: 'q-conv',
+      status: 'ACCEPTED', customerId: 'cust-ok', customerTaxId: '0101', customerAddress: 'Ha Noi', customerRep: 'Ong A',
+      paymentTerms: 'Thanh toan 2 dot', deliveryTerms: 'Giao tai kho', warrantyTerms: '24 thang', subject: 'Bao gia',
+      partyASignature: signature('A'), partyBSignature: signature('B'),
+    });
+  });
+  await expectAllow(
+    'sales converts an accepted, price-sheet-backed quote into a contract',
+    updateDoc(doc(staff, 'erp_quotes', 'q-conv'), { status: 'CONVERTED', convertedContractId: 'ct-from-q-conv' })
   );
   await expectDeny(
     'sales cannot jump a pending MIG quote to accepted and skip the price sheet',
@@ -2639,6 +3030,154 @@ async function main() {
     'finance with entity ALL can return a pending MIG quote',
     updateDoc(doc(tcktAll, 'erp_quotes', 'q-issue'), { status: 'REJECTED', updatedAt: '2026-12-02T03:00:00.000Z' })
   );
+  // Danh bạ nhà cung cấp (bước II): nhân sự nội bộ đọc, ghi; khách vãng lai không đọc được.
+  await expectAllow(
+    'sales adds a supplier to the directory',
+    setDoc(doc(staff, 'erp_suppliers', 'sup-1'), {
+      id: 'sup-1',
+      name: 'Linh kien ABC',
+      items: 'IC, tu dien',
+      contact: 'Anh B 0900',
+      entity: 'MIG',
+    })
+  );
+  await expectAllow('sales reads the supplier', getDoc(doc(staff, 'erp_suppliers', 'sup-1')));
+  await expectDeny('guest cannot read suppliers', getDoc(doc(guest, 'erp_suppliers', 'sup-1')));
+  await expectDeny(
+    'supplier id must match the document',
+    setDoc(doc(staff, 'erp_suppliers', 'sup-2'), { id: 'sup-x', name: 'Sai ma' })
+  );
+  await expectDeny('guest cannot add a supplier', setDoc(doc(guest, 'erp_suppliers', 'sup-3'), { id: 'sup-3', name: 'Khach' }));
+  await expectDeny('sales cannot delete a supplier', deleteDoc(doc(staff, 'erp_suppliers', 'sup-1')));
+
+  // Cổng duyệt giá trước khi gửi khách áp cho cả MVN và MSG (Ban TGĐ duyệt mọi đơn).
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), 'erp_approvals', 'apr-feas-lead-mvn'), {
+      id: 'apr-feas-lead-mvn',
+      title: 'Duyet nhan lam don MVN',
+      kind: 'FEASIBILITY',
+      status: 'Đã phê duyệt',
+      sourceType: 'erp_leads',
+      sourceId: 'lead-mvn',
+      entity: 'MVN',
+    });
+    await setDoc(doc(ctx.firestore(), 'erp_leads', 'lead-mvn'), { id: 'lead-mvn', entity: 'MVN' });
+  });
+  const mvnQuote = { ...issuedQuote('q-mvn-gate', 1000, 'PENDING_APPROVAL', 'MVN'), opportunityId: 'lead-mvn' };
+  await expectAllow(
+    'MVN sales prepares a quote on an accepted opportunity',
+    setDoc(doc(mvnClose, 'erp_quotes', 'q-mvn-gate'), mvnQuote)
+  );
+  await expectDeny(
+    'MVN sales cannot send the quote before the price sheet is approved',
+    updateDoc(doc(mvnClose, 'erp_quotes', 'q-mvn-gate'), { status: 'SENT' })
+  );
+  const mvnSheet = {
+    ...issueSheet('apr-quote-q-mvn-gate', 1000, 'TRUONG_PHONG_KD'),
+    entity: 'MVN',
+    requesterUid: 'mvn-close',
+    createdByUid: 'mvn-close',
+  };
+  await expectAllow(
+    'MVN sales files the price sheet',
+    setDoc(doc(mvnClose, 'erp_approvals', 'apr-quote-q-mvn-gate'), mvnSheet)
+  );
+  await expectAllow(
+    'finance returns the MVN price sheet to sales',
+    updateDoc(doc(tcktAll, 'erp_approvals', 'apr-quote-q-mvn-gate'), {
+      status: 'Từ chối',
+      rejectReason: 'Bien thap',
+      decisionComment: 'Bien thap',
+      updatedAt: '2026-12-03T00:00:00.000Z',
+    })
+  );
+  await expectAllow(
+    'MVN sales resubmits the returned price sheet',
+    updateDoc(doc(mvnClose, 'erp_approvals', 'apr-quote-q-mvn-gate'), {
+      status: 'Chờ phê duyệt',
+      reworkCount: 1,
+      financeConfirm: null,
+    })
+  );
+  await expectAllow(
+    'finance confirms the MVN selling price',
+    updateDoc(doc(tcktAll, 'erp_approvals', 'apr-quote-q-mvn-gate'), {
+      financeConfirm: { by: 'TCKT', byUid: 'tckt-all', at: '2026-12-03T01:00:00.000Z', note: 'Dat' },
+      updatedAt: '2026-12-03T01:00:00.000Z',
+    })
+  );
+  await expectDeny(
+    'MVN sales still cannot send before the board approves',
+    updateDoc(doc(mvnClose, 'erp_quotes', 'q-mvn-gate'), { status: 'SENT' })
+  );
+  await expectAllow(
+    'board approves the MVN price',
+    updateDoc(doc(executive, 'erp_approvals', 'apr-quote-q-mvn-gate'), {
+      status: 'Đã phê duyệt',
+      decisionComment: 'Dong y',
+    })
+  );
+  await expectAllow(
+    'MVN sales sends the quote after finance and the board',
+    updateDoc(doc(mvnClose, 'erp_quotes', 'q-mvn-gate'), { status: 'SENT' })
+  );
+  // Bước III, nhánh khách không đồng ý giá: ghi đề nghị của khách, giữ giá thì gửi lại, đổi giá thì trình lại.
+  const round1 = { round: 1, requestedAt: '2026-12-04T00:00:00.000Z', requestedBy: 'KD MVN', customerRequest: 'Giam 5%', previousTotal: 1000 };
+  await expectAllow(
+    'sales records the customer asking for a price change',
+    updateDoc(doc(mvnClose, 'erp_quotes', 'q-mvn-gate'), { status: 'NEGOTIATING', negotiationRounds: [round1] })
+  );
+  await expectDeny(
+    'the customer request cannot change the price while keeping the quote sent',
+    updateDoc(doc(mvnClose, 'erp_quotes', 'q-mvn-gate'), { status: 'SENT', totalAmount: 950, subtotal: 950 })
+  );
+  await expectAllow(
+    'customer keeps the approved price: sales sends the same quote again',
+    updateDoc(doc(mvnClose, 'erp_quotes', 'q-mvn-gate'), { status: 'SENT' })
+  );
+  await expectAllow(
+    'customer asks again',
+    updateDoc(doc(mvnClose, 'erp_quotes', 'q-mvn-gate'), {
+      status: 'NEGOTIATING',
+      negotiationRounds: [round1, { ...round1, round: 2, customerRequest: 'Giam 3%' }],
+    })
+  );
+  await expectAllow(
+    'sales lowers the price: the quote goes back to pending',
+    updateDoc(doc(mvnClose, 'erp_quotes', 'q-mvn-gate'), { status: 'PENDING_APPROVAL', totalAmount: 970, subtotal: 970 })
+  );
+  await expectAllow(
+    'sales reopens the approved MVN price sheet with the new price',
+    updateDoc(doc(mvnClose, 'erp_approvals', 'apr-quote-q-mvn-gate'), {
+      status: 'Chờ phê duyệt',
+      financeConfirm: null,
+      reworkCount: 2,
+      amountVnd: 970,
+      sellingTotal: 970,
+      priceLines: [{ id: '1', description: 'Hang', quantity: 1, costUnit: 10, sellUnit: 970 }],
+    })
+  );
+  await expectDeny(
+    'the lowered price cannot go out before finance and the board approve again',
+    updateDoc(doc(mvnClose, 'erp_quotes', 'q-mvn-gate'), { status: 'SENT' })
+  );
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const setup = ctx.firestore();
+    await setDoc(doc(setup, 'erp_quotes', 'q-msg-draft'), { ...issuedQuote('q-msg-draft', 2000, 'DRAFT', 'MSG'), opportunityId: 'lead-ok' });
+    await setDoc(doc(setup, 'erp_signing_tokens', 'tok-msg-draft-0000000000000001'), {
+      id: 'tok-msg-draft-0000000000000001',
+      token: 'tok-msg-draft-0000000000000001',
+      docId: 'q-msg-draft',
+      docType: 'quote',
+      status: 'ACTIVE',
+      payload: { id: 'q-msg-draft', customerName: 'Khach gia' },
+    });
+  });
+  await expectDeny(
+    'guest cannot open the signing link of an MSG quote that was never sent',
+    getDoc(doc(guest, 'erp_signing_tokens', 'tok-msg-draft-0000000000000001'))
+  );
+
   await expectDeny(
     'admin cannot mark a quote sent on update without a price sheet',
     updateDoc(doc(claimAdmin, 'erp_quotes', 'q-issue'), { status: 'SENT' })
@@ -2766,9 +3305,17 @@ async function main() {
     'sales files a gate that will be returned',
     setDoc(doc(staff, 'erp_approvals', 'apr-rework'), { ...lowFeas, id: 'apr-rework' })
   );
-  await expectAllow(
-    'sales head returns the gate with a comment',
+  await expectDeny(
+    'sales head cannot return a board-routed feasibility',
     updateDoc(doc(salesHead, 'erp_approvals', 'apr-rework'), {
+      status: 'Từ chối',
+      decisionComment: 'Thieu spec',
+      rejectReason: 'Thieu spec',
+    })
+  );
+  await expectAllow(
+    'board returns a MIG feasibility with a comment',
+    updateDoc(doc(executive, 'erp_approvals', 'apr-rework'), {
       status: 'Từ chối',
       decisionComment: 'Thieu spec',
       rejectReason: 'Thieu spec',
@@ -2800,9 +3347,16 @@ async function main() {
       decisionComment: 'Sai phap nhan',
     })
   );
-  await expectAllow(
-    'MVN planning head approves an MVN department gate',
+  await expectDeny(
+    'MVN production head cannot approve a feasibility gate',
     updateDoc(doc(mesMvn, 'erp_approvals', 'apr-mvn-low'), {
+      status: 'Đã phê duyệt',
+      decisionComment: 'Khong dung phong',
+    })
+  );
+  await expectAllow(
+    'MVN KH-SX-KD head approves an MVN department feasibility',
+    updateDoc(doc(mvnHead, 'erp_approvals', 'apr-mvn-low'), {
       status: 'Đã phê duyệt',
       decisionComment: 'Nhan don gia cong',
     })
@@ -2821,6 +3375,73 @@ async function main() {
     'sales head cannot write the approval threshold',
     setDoc(doc(salesHead, 'erp_settings', 'sales-approval-MIG'), setting)
   );
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const setup = ctx.firestore();
+    await setDoc(doc(setup, 'erp_settings', 'sales-approval-MVN'), {
+      id: 'sales-approval-MVN',
+      entity: 'MVN',
+      kind: 'SALES_APPROVAL',
+      amountThresholdVnd: 0,
+      slaWorkingDays: 2
+    });
+    await setDoc(doc(setup, 'erp_leads', 'lead-dangling'), {
+      id: 'lead-dangling',
+      companyName: 'Khach treo',
+      contactPerson: 'An',
+      phone: '0901',
+      email: 'a@khach.vn',
+      estimatedValue: 1000000,
+      entity: 'MIG',
+      feasibilityStatus: 'PENDING',
+      feasibilityApprovalId: 'apr-feas-lead-dangling'
+    });
+  });
+  await expectDeny(
+    'MVN feasibility with a production threshold of 0 cannot use the department route',
+    setDoc(doc(mvnSales, 'erp_approvals', 'apr-mvn-zero-dept'), {
+      ...lowFeas,
+      id: 'apr-mvn-zero-dept',
+      entity: 'MVN',
+      amountVnd: 1000,
+      routeTo: 'TRUONG_PHONG_KD',
+      orderType: 'GIA_CONG_MOI',
+      requesterUid: 'mvn-kd',
+      createdByUid: 'mvn-kd'
+    })
+  );
+  await expectAllow(
+    'MVN feasibility with a production threshold of 0 goes to the board',
+    setDoc(doc(mvnSales, 'erp_approvals', 'apr-mvn-zero-board'), {
+      ...lowFeas,
+      id: 'apr-mvn-zero-board',
+      entity: 'MVN',
+      amountVnd: 1000,
+      routeTo: 'BAN_TONG_GIAM_DOC',
+      orderType: 'GIA_CONG_MOI',
+      requesterUid: 'mvn-kd',
+      createdByUid: 'mvn-kd'
+    })
+  );
+  const resubmit = writeBatch(staff);
+  resubmit.set(doc(staff, 'erp_approvals', 'apr-feas-lead-dangling'), {
+    ...lowFeas,
+    id: 'apr-feas-lead-dangling',
+    sourceId: 'lead-dangling'
+  });
+  resubmit.update(doc(staff, 'erp_leads', 'lead-dangling'), {
+    feasibilityStatus: 'PENDING',
+    feasibilityApprovalId: 'apr-feas-lead-dangling',
+    estimatedValue: 1000000,
+    orderType: 'SAN_PHAM_MOI',
+    updatedAt: '2026-12-02T00:00:00.000Z'
+  });
+  await expectAllow(
+    'a pending lead whose feasibility ticket is missing can be resubmitted in one batch',
+    resubmit.commit()
+  );
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await deleteDoc(doc(ctx.firestore(), 'erp_settings', 'sales-approval-MVN'));
+  });
   await expectAllow('board writes the MIG threshold', setDoc(doc(executive, 'erp_settings', 'sales-approval-MIG'), setting));
   await expectAllow(
     'admin writes the MVN threshold',
@@ -2841,6 +3462,7 @@ async function main() {
 
   const plan = {
     id: 'plan-mig-1',
+    contractId: 'ct-plan-ok',
     code: 'KH-001',
     title: 'Ke hoach thuc hien',
     entity: 'MIG',
@@ -2856,6 +3478,37 @@ async function main() {
     setDoc(doc(staff, 'erp_execution_plans', 'plan-self'), { ...plan, id: 'plan-self', status: 'APPROVED' })
   );
   await expectAllow('sales submits an execution plan', setDoc(doc(staff, 'erp_execution_plans', 'plan-mig-1'), plan));
+  await expectDeny(
+    'sales cannot submit a plan before the board approves the contract',
+    setDoc(doc(staff, 'erp_execution_plans', 'plan-ct-wait'), { ...plan, id: 'plan-ct-wait', contractId: 'ct-plan-wait' })
+  );
+  await expectDeny(
+    'sales cannot submit a plan without a contract',
+    setDoc(doc(staff, 'erp_execution_plans', 'plan-no-ct'), { ...plan, id: 'plan-no-ct', contractId: '' })
+  );
+  await expectAllow(
+    'sales may keep a draft plan while the contract waits for the board',
+    setDoc(doc(staff, 'erp_execution_plans', 'plan-ct-wait'), { ...plan, id: 'plan-ct-wait', contractId: 'ct-plan-wait', status: 'DRAFT' })
+  );
+  await expectDeny(
+    'sales cannot move the draft to pending while the contract waits',
+    updateDoc(doc(staff, 'erp_execution_plans', 'plan-ct-wait'), { status: 'PENDING' })
+  );
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), 'erp_execution_plans', 'plan-ct-old'), {
+      ...plan,
+      id: 'plan-ct-old',
+      contractId: 'ct-plan-wait',
+    });
+  });
+  await expectDeny(
+    'sales head cannot approve a pending plan whose contract is not board approved',
+    updateDoc(doc(salesHead, 'erp_execution_plans', 'plan-ct-old'), { status: 'APPROVED' })
+  );
+  await expectAllow(
+    'sales head may still return that plan',
+    updateDoc(doc(salesHead, 'erp_execution_plans', 'plan-ct-old'), { status: 'REJECTED', rejectReason: 'Cho duyet hop dong' })
+  );
   await expectDeny(
     'sales cannot mark the plan approved',
     updateDoc(doc(staff, 'erp_execution_plans', 'plan-mig-1'), { status: 'APPROVED' })
@@ -2876,6 +3529,10 @@ async function main() {
   });
   await expectDeny('MIG staff cannot read an MVN production plan', getDoc(doc(staff, 'erp_execution_plans', 'plan-mvn-1')));
   await expectAllow('MVN planning head reads the production plan', getDoc(doc(mesMvn, 'erp_execution_plans', 'plan-mvn-1')));
+  await expectAllow(
+    'MVN production head still approves a department production plan',
+    updateDoc(doc(mesMvn, 'erp_execution_plans', 'plan-mvn-1'), { status: 'APPROVED' })
+  );
   await expectDeny(
     'cannot reject a plan that is already approved',
     updateDoc(doc(salesHead, 'erp_execution_plans', 'plan-mig-1'), {
@@ -2916,6 +3573,57 @@ async function main() {
     )
   );
 
+  // Lưu đồ bước IV → V, chặn ở máy chủ: tờ trình kế hoạch (erp_approvals EXECUTION_PLAN) chỉ trình / duyệt
+  // khi Ban TGĐ đã duyệt hợp đồng của kế hoạch.
+  const planSheet = {
+    id: 'apr-plan-plan-mig-1',
+    title: 'Ke hoach thuc hien HD',
+    status: 'Chờ phê duyệt',
+    entity: 'MIG',
+    kind: 'EXECUTION_PLAN',
+    routeTo: 'TRUONG_PHONG_KD',
+    amountVnd: 1000,
+    requesterUid: 'staff-1',
+    createdByUid: 'staff-1',
+    dueAt: '2026-12-01T00:00:00.000Z',
+    dept: 'Kinh doanh',
+    requester: 'Nhan vien',
+    moduleCode: 'KD07',
+    sourceType: 'erp_execution_plans',
+    sourceId: 'plan-mig-1',
+    milestones: plan.milestones,
+  };
+  await expectDeny(
+    'sales cannot file a plan sheet while the contract waits for the board',
+    setDoc(doc(staff, 'erp_approvals', 'apr-plan-plan-ct-wait'), { ...planSheet, id: 'apr-plan-plan-ct-wait', sourceId: 'plan-ct-wait' })
+  );
+  await expectDeny(
+    'sales cannot file a plan sheet for a plan that does not exist',
+    setDoc(doc(staff, 'erp_approvals', 'apr-plan-plan-none'), { ...planSheet, id: 'apr-plan-plan-none', sourceId: 'plan-none' })
+  );
+  await expectAllow(
+    'sales files a plan sheet once the board approved the contract',
+    setDoc(doc(staff, 'erp_approvals', 'apr-plan-plan-mig-1'), planSheet)
+  );
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    // Tờ trình cũ (trước cổng này) của kế hoạch có hợp đồng chưa được Ban TGĐ duyệt.
+    await setDoc(doc(ctx.firestore(), 'erp_approvals', 'apr-plan-plan-ct-old'), { ...planSheet, id: 'apr-plan-plan-ct-old', sourceId: 'plan-ct-old' });
+  });
+  await expectDeny(
+    'sales head cannot approve a plan sheet whose contract is not board approved',
+    updateDoc(doc(salesHead, 'erp_approvals', 'apr-plan-plan-ct-old'), { status: 'Đã phê duyệt', decisionComment: 'Dong y' })
+  );
+  await expectAllow(
+    'sales head may still return that plan sheet',
+    updateDoc(doc(salesHead, 'erp_approvals', 'apr-plan-plan-ct-old'), {
+      status: 'Từ chối', decisionComment: 'Cho duyet hop dong', rejectReason: 'Cho duyet hop dong'
+    })
+  );
+  await expectAllow(
+    'sales head approves a plan sheet whose contract is board approved',
+    updateDoc(doc(salesHead, 'erp_approvals', 'apr-plan-plan-mig-1'), { status: 'Đã phê duyệt', decisionComment: 'Dong y' })
+  );
+
   const price150 = {
     ...lowFeas,
     kind: 'PRICE_SHEET',
@@ -2946,6 +3654,10 @@ async function main() {
   }).firestore();
   const salesMail = testEnv.authenticatedContext('sales-mail', {
     email: 'truong.mail@mig.com.vn',
+    email_verified: true,
+  }).firestore();
+  const khMail = testEnv.authenticatedContext('kh-mail', {
+    email: 'tp.mail@meritronics.vn',
     email_verified: true,
   }).firestore();
   const mesMail = testEnv.authenticatedContext('mes-mail', {
@@ -2982,12 +3694,25 @@ async function main() {
     });
     await setDoc(doc(setup, 'erp_users', 'usr-mes-mail'), {
       id: 'usr-mes-mail',
-      fullName: 'KH-SX-KD email',
+      fullName: 'Khoi san xuat email',
       email: 'khsx.mail@meritronics.vn',
       departmentCode: 'KHOI_SAN_XUAT_MES',
       role: 'DEPT_HEAD',
       entity: 'MVN',
       status: 'ACTIVE',
+    });
+    await setDoc(doc(setup, 'erp_users', 'usr-kh-mail'), {
+      id: 'usr-kh-mail',
+      fullName: 'Truong phong KH-SX-KD email',
+      email: 'tp.mail@meritronics.vn',
+      departmentCode: 'PHONG_KINH_DOANH',
+      role: 'DEPT_HEAD',
+      entity: 'MVN',
+      status: 'ACTIVE',
+    });
+    await setDoc(doc(setup, 'erp_user_by_email', 'tp.mail@meritronics.vn'), {
+      profileId: 'usr-kh-mail',
+      email: 'tp.mail@meritronics.vn',
     });
     await setDoc(doc(setup, 'erp_user_by_email', 'khsx.mail@meritronics.vn'), {
       profileId: 'usr-mes-mail',
@@ -3002,6 +3727,7 @@ async function main() {
       ...lowFeas,
       id: 'apr-mail-dept',
       amountVnd: 150000000,
+      routeTo: 'TRUONG_PHONG_KD',
     });
     await setDoc(doc(setup, 'erp_approvals', 'apr-mail-price'), {
       ...price150,
@@ -3025,7 +3751,8 @@ async function main() {
       ...lowFeas,
       id: 'apr-mail-mvn',
       entity: 'MVN',
-      amountVnd: 150000000,
+      amountVnd: 1000000,
+      routeTo: 'TRUONG_PHONG_KD',
       orderType: 'GIA_CONG_MOI',
     });
     await setDoc(doc(setup, 'erp_execution_plans', 'plan-mail'), {
@@ -3080,9 +3807,16 @@ async function main() {
       decisionComment: 'Vuot tuyen',
     })
   );
-  await expectAllow(
-    'email-linked MVN planning head approves an MVN department gate',
+  await expectDeny(
+    'email-linked MVN production head cannot approve a feasibility gate',
     updateDoc(doc(mesMail, 'erp_approvals', 'apr-mail-mvn'), {
+      status: 'Đã phê duyệt',
+      decisionComment: 'Khong dung phong',
+    })
+  );
+  await expectAllow(
+    'email-linked MVN KH-SX-KD head approves an MVN department feasibility',
+    updateDoc(doc(khMail, 'erp_approvals', 'apr-mail-mvn'), {
       status: 'Đã phê duyệt',
       decisionComment: 'Nhan don MVN',
     })
@@ -3166,11 +3900,32 @@ async function main() {
       routeTo: 'TRUONG_PHONG_KD',
     })
   );
+  await expectDeny(
+    'MIG feasibility cannot use the department route even under the threshold',
+    setDoc(doc(staff, 'erp_approvals', 'apr-feas-dept-low'), {
+      ...lowFeas,
+      id: 'apr-feas-dept-low',
+      amountVnd: 90000000,
+      orderType: 'SAN_PHAM_MOI',
+      routeTo: 'TRUONG_PHONG_KD',
+    })
+  );
   await expectAllow(
-    '90M create on the department route stays allowed under a 100M threshold',
+    'MIG feasibility uses the board route under the threshold',
+    setDoc(doc(staff, 'erp_approvals', 'apr-feas-board-low'), {
+      ...lowFeas,
+      id: 'apr-feas-board-low',
+      amountVnd: 90000000,
+      orderType: 'SAN_PHAM_MOI',
+      routeTo: 'BAN_TONG_GIAM_DOC',
+    })
+  );
+  await expectAllow(
+    '90M price sheet on the department route stays allowed under a 100M threshold',
     setDoc(doc(staff, 'erp_approvals', 'apr-under-lowered'), {
       ...lowFeas,
       id: 'apr-under-lowered',
+      kind: 'PRICE_SHEET',
       amountVnd: 90000000,
       orderType: 'SAN_PHAM_MOI',
       routeTo: 'TRUONG_PHONG_KD',
@@ -3222,13 +3977,25 @@ async function main() {
       priceLines: [{ id: '1', description: 'Linh kien', quantity: 1, costUnit: 100000000, sellUnit: 200000000 }],
     })
   );
-  await expectDeny(
-    '250M cannot use the board route when the saved threshold is 300M',
+  await expectAllow(
+    'MIG feasibility uses the board route even when the saved threshold is higher',
     setDoc(doc(staff, 'erp_approvals', 'apr-250-board'), {
       ...lowFeas,
       id: 'apr-250-board',
       amountVnd: 250000000,
       routeTo: 'BAN_TONG_GIAM_DOC',
+    })
+  );
+  await expectDeny(
+    'a price sheet cannot use the board route when the saved threshold is 300M',
+    setDoc(doc(staff, 'erp_approvals', 'apr-250-price-board'), {
+      ...lowFeas,
+      id: 'apr-250-price-board',
+      kind: 'PRICE_SHEET',
+      amountVnd: 250000000,
+      sellingTotal: 200000000,
+      routeTo: 'BAN_TONG_GIAM_DOC',
+      priceLines: [{ id: '1', description: 'Linh kien', quantity: 1, costUnit: 100000000, sellUnit: 200000000 }],
     })
   );
 
@@ -3620,6 +4387,28 @@ async function main() {
   await expectDeny('không đổi pháp nhân', updateDoc(libRef(vtMig, 'lib-noibo0001'), { entity: 'MVN' }));
   await expectDeny('nhân viên không sửa tài liệu', updateDoc(libRef(kdMig, 'lib-noibo0001'), { title: 'Sửa' }));
   await expectDeny('trưởng phòng không chuyển tài liệu sang phòng mình', updateDoc(libRef(kdHead, 'lib-noibo0001'), { ownerDept: 'PHONG_KINH_DOANH' }));
+  // Sắp xếp thư mục: chuyển tài liệu / đổi tên thư mục chỉ đổi trường folder.
+  const libMove = (folder: string) => ({ folder, updatedBy: 'x', updatedAt: '2026-12-17T00:00:00Z' });
+  await expectAllow('văn thư chuyển tài liệu sang thư mục khác', updateDoc(libRef(vtMig, 'lib-noibo0001'), libMove('Hành chính tổng hợp / Mẫu biểu')));
+  await expectDeny('nhân viên không chuyển thư mục tài liệu', updateDoc(libRef(kdMig, 'lib-noibo0001'), libMove('Linh tinh')));
+  await expectAllow('trưởng phòng chuyển thư mục tài liệu phòng mình', updateDoc(libRef(kdHead, 'lib-kdh00001'), libMove('Kinh doanh / Biểu mẫu')));
+  await expectDeny('trưởng phòng không chuyển thư mục tài liệu phòng khác', updateDoc(libRef(kdHead, 'lib-noibo0001'), libMove('Kinh doanh / Biểu mẫu')));
+  await expectDeny('thư mục rỗng bị chặn', updateDoc(libRef(vtMig, 'lib-noibo0001'), libMove('')));
+  await expectDeny('thư mục dài quá 200 ký tự bị chặn', updateDoc(libRef(vtMig, 'lib-noibo0001'), libMove('x'.repeat(201))));
+  {
+    // Đổi tên thư mục theo lô: một tài liệu không có quyền thì cả lô không ghi.
+    const mixed = writeBatch(kdHead);
+    mixed.update(libRef(kdHead, 'lib-kdh00001'), libMove('Kinh doanh / Lô'));
+    mixed.update(libRef(kdHead, 'lib-noibo0001'), libMove('Kinh doanh / Lô'));
+    await expectDeny('lô đổi thư mục có tài liệu không có quyền bị chặn cả lô', mixed.commit());
+    let afterFolder: unknown = null;
+    await testEnv.withSecurityRulesDisabled(async (ctx) => { afterFolder = (await getDoc(doc(ctx.firestore(), 'erp_library_files', 'lib-kdh00001'))).data()?.folder; });
+    assert.equal(afterFolder, 'Kinh doanh / Biểu mẫu', 'lô bị chặn không được ghi nửa chừng');
+    const ok = writeBatch(vtMig);
+    ok.update(libRef(vtMig, 'lib-noibo0001'), libMove('Văn thư / Lô'));
+    ok.update(libRef(vtMig, 'lib-phong0001'), libMove('Văn thư / Lô / Con'));
+    await expectAllow('văn thư đổi thư mục theo lô', ok.commit());
+  }
   await expectAllow('văn thư chuyển vào lưu trữ', updateDoc(libRef(vtMig, 'lib-noibo0001'), { status: 'ARCHIVED' }));
   await expectDeny('văn thư không xóa hẳn', deleteDoc(libRef(vtMig, 'lib-noibo0001')));
   await expectAllow('quản trị xóa được', deleteDoc(libRef(claimAdmin, 'lib-noibo0001')));
@@ -3708,6 +4497,607 @@ async function main() {
   await expectDeny('tài khoản bị khóa không đọc kế hoạch', getDoc(wpRef(wpEng, 'wp-wp-eng-2026-W49')));
   await expectDeny('tài khoản bị khóa không sửa kế hoạch', updateDoc(wpRef(wpEng, 'wp-wp-eng-2026-W49'), { updatedAt: '2026-12-06T00:00:00Z' }));
   await expectAllow('quản trị xóa kế hoạch', deleteDoc(wpRef(claimAdmin, 'wp-wp-eng-2026-W49')));
+
+  // --- erp_office_admin: họp, phòng, xe, công tác (phân hệ 24) ---
+  const oaStaffDb = libUser('oa-staff');
+  const oaPeerDb = libUser('oa-peer');
+  const oaHcnsDb = libUser('oa-hcns');
+  const oaClerkDb = libUser('oa-hcns-nv');
+  const oaMvnDb = libUser('oa-mvn');
+  const oaBgdDb = libUser('oa-bgd');
+  const oaKdDb = libUser('oa-kd-head');
+  const oaRdDb = libUser('oa-rd-head');
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    const person = (id: string, departmentCode: string, entity: string, role = 'STAFF') =>
+      setDoc(doc(db, 'erp_users', id), { id, email: `${id}@mig.com.vn`, fullName: 'An Thu', role, roleCode: role, accountKind: 'STAFF', departmentCode, entity, status: 'ACTIVE' });
+    await person('oa-staff', 'PHONG_KINH_DOANH', 'MIG');
+    await person('oa-peer', 'PHONG_KINH_DOANH', 'MIG');
+    await person('oa-hcns', 'PHONG_HANH_CHINH_NHAN_SU', 'MIG', 'DEPT_HEAD');
+    await person('oa-hcns-nv', 'PHONG_HANH_CHINH_NHAN_SU', 'MIG');
+    await person('oa-mvn', 'KHOI_RD_CONG_NGHE', 'MVN');
+    await person('oa-bgd', 'BAN_TONG_GIAM_DOC', 'ALL', 'DEPT_HEAD');
+    await person('oa-kd-head', 'PHONG_KINH_DOANH', 'MIG', 'DEPT_HEAD');
+    await person('oa-rd-head', 'KHOI_RD_CONG_NGHE', 'MIG', 'DEPT_HEAD');
+  });
+  const oaRef = (db: ReturnType<typeof libUser>, id: string) => doc(db, 'erp_office_admin', id);
+  const oaDoc = (id: string, uid: string, over: Record<string, unknown> = {}) => ({
+    id, kind: 'MEETING', entity: 'MIG', ownerUid: uid, title: 'Hop giao ban', status: 'SCHEDULED',
+    departmentCode: 'PHONG_KINH_DOANH', participantUids: [uid], totalVnd: 0, confidential: false,
+    createdAt: '2026-12-15T01:00:00.000Z', updatedAt: '2026-12-15T01:00:00.000Z', ...over,
+  });
+  // Ghi erp_office_admin đi qua đúng lõi xét quyền của hàm writeOfficeAdmin, rồi ghi bằng quyền máy chủ.
+  const oaW = (uid: string, writes: OfficeWrite[]) =>
+    testEnv.withSecurityRulesDisabled(async (ctx) => {
+      const fs = ctx.firestore();
+      const read = async (path: string) => {
+        const snap = await getDoc(doc(fs, path));
+        return snap.exists() ? (snap.data() as Record<string, unknown>) : null;
+      };
+      const email = `${uid}@mig.com.vn`;
+      const planned = await planOfficeWrites({ uid, email, emailVerified: true, claims: { email, email_verified: true } }, writes, read);
+      if (!planned.ok) throw new Error(`${planned.code}: ${planned.message}`);
+      const batch = writeBatch(fs);
+      for (const w of planned.plan) batch.set(doc(fs, 'erp_office_admin', w.id), w.data, { merge: w.merge });
+      await batch.commit();
+    });
+  await expectDeny('trình duyệt không ghi thẳng hồ sơ hành chính', setDoc(oaRef(oaStaffDb, 'oa-direct'), oaDoc('oa-direct', 'oa-staff')));
+  await expectAllow('nhân sự tạo cuộc họp của mình', oaW('oa-staff', [{ id: 'oa-meet-1', data: oaDoc('oa-meet-1', 'oa-staff', { participantUids: ['oa-staff', 'oa-peer'] }), merge: false }]));
+  await expectDeny('không tạo cuộc họp cho người khác', oaW('oa-staff', [{ id: 'oa-meet-x', data: oaDoc('oa-meet-x', 'oa-peer'), merge: false }]));
+  await expectDeny('không tạo họp sang pháp nhân khác', oaW('oa-staff', [{ id: 'oa-meet-mvn', data: oaDoc('oa-meet-mvn', 'oa-staff', { entity: 'MVN' }), merge: false }]));
+  await expectDeny('không tự ghi phòng họp', oaW('oa-staff', [{ id: 'oa-room-x', data: oaDoc('oa-room-x', 'oa-staff', { kind: 'ROOM', title: 'Phong A', status: 'ACTIVE' }), merge: false }]));
+  await expectDeny('không tạo phiếu đã duyệt', oaW('oa-staff', [{ id: 'oa-req-hot', data: oaDoc('oa-req-hot', 'oa-staff', { kind: 'VEHICLE_REQ', status: 'APPROVED', title: 'Xe sang' }), merge: false }]));
+  await expectAllow('hành chính thêm phòng', oaW('oa-hcns', [{ id: 'oa-room-1', data: oaDoc('oa-room-1', 'oa-hcns', { kind: 'ROOM', title: 'Phong giao ban', status: 'ACTIVE', departmentCode: 'PHONG_HANH_CHINH_NHAN_SU' }), merge: false }]));
+  await expectAllow('nhân viên hành chính thêm xe', oaW('oa-hcns-nv', [{ id: 'oa-car-1', data: oaDoc('oa-car-1', 'oa-hcns-nv', { kind: 'VEHICLE', title: 'Xe 16 cho', status: 'ACTIVE', departmentCode: 'PHONG_HANH_CHINH_NHAN_SU', plate: '30A-0001' }), merge: false }]));
+  {
+    await expectAllow('đăng ký xe cùng ô giờ trong một batch', oaW('oa-staff', [
+      { id: 'vs-oa-car-1-20261215T0800', data: oaDoc('vs-oa-car-1-20261215T0800', 'oa-staff', {
+        kind: 'VSLOT', title: 'Giữ xe', status: 'HELD', vehicleId: 'oa-car-1', slotKey: '20261215T0800', bookingId: 'oa-req-1', note: '',
+      }), merge: false },
+      { id: 'oa-req-1', data: oaDoc('oa-req-1', 'oa-staff', {
+        kind: 'VEHICLE_REQ', status: 'PENDING', title: 'Xe di cong tac', approvalId: 'apr-oa-req-1', vehicleId: 'oa-car-1', slotKey: '20261215T0800', slotIds: ['vs-oa-car-1-20261215T0800'],
+      }), merge: false },
+    ]));
+  }
+  {
+    await expectDeny('ô giờ đã giữ thì xe không đặt trùng', oaW('oa-staff', [{ id: 'vs-oa-car-1-20261215T0800', data: oaDoc('vs-oa-car-1-20261215T0800', 'oa-peer', {
+      kind: 'VSLOT', title: 'Giữ xe', status: 'HELD', vehicleId: 'oa-car-1', slotKey: '20261215T0800', bookingId: 'oa-req-2', note: '', departmentCode: 'PHONG_KINH_DOANH',
+    }), merge: false }]));
+  }
+  await expectDeny('không giữ giờ xe khi không có phiếu', oaW('oa-staff', [{ id: 'vs-oa-car-1-20261215T0900', data: oaDoc('vs-oa-car-1-20261215T0900', 'oa-staff', {
+    kind: 'VSLOT', title: 'Giữ xe', status: 'HELD', vehicleId: 'oa-car-1', slotKey: '20261215T0900', bookingId: 'oa-req-missing', note: '',
+  }), merge: false }]));
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), 'erp_office_admin', 'oa-req-rej'), oaDoc('oa-req-rej', 'oa-staff', {
+      kind: 'VEHICLE_REQ', status: 'REJECTED', title: 'Xe bi tu choi', vehicleId: 'oa-car-1', slotKey: '20261215T1100', slotIds: ['vs-oa-car-1-20261215T1100'],
+    }));
+  });
+  await expectDeny('không trình lại xe khi thiếu ô giờ', oaW('oa-staff', [{ id: 'oa-req-rej', data: { status: 'PENDING' }, merge: true }]));
+  await expectDeny('không đăng ký xe khi thiếu ô giờ', oaW('oa-staff', [{ id: 'oa-req-noslot', data: oaDoc('oa-req-noslot', 'oa-staff', {
+    kind: 'VEHICLE_REQ', status: 'PENDING', title: 'Xe thieu gio', vehicleId: 'oa-car-1', slotKey: '20261215T1000', slotIds: ['vs-oa-car-1-20261215T1000'],
+  }), merge: false }]));
+  await expectAllow('chủ đọc cuộc họp', getDoc(oaRef(oaStaffDb, 'oa-meet-1')));
+  await expectAllow('người được mời đọc cuộc họp', getDoc(oaRef(oaPeerDb, 'oa-meet-1')));
+  await expectDeny('đồng nghiệp không được mời không đọc', getDoc(oaRef(oaMvnDb, 'oa-meet-1')));
+  await expectDeny('khách chưa đăng nhập không đọc', getDoc(oaRef(guest, 'oa-meet-1')));
+  await expectAllow('nhân sự đọc phòng trong pháp nhân', getDoc(oaRef(oaStaffDb, 'oa-room-1')));
+  await expectAllow('nhân sự list chỗ giữ trong pháp nhân', getDocs(query(collection(oaStaffDb, 'erp_office_admin'), where('kind', '==', 'ROOM'), where('entity', '==', 'MIG'))));
+  await expectDeny('nhân sự list cả pháp nhân bị chặn', getDocs(query(collection(oaStaffDb, 'erp_office_admin'), where('entity', '==', 'MIG'))));
+  await expectAllow('chủ list hồ sơ của mình', getDocs(query(collection(oaStaffDb, 'erp_office_admin'), where('ownerUid', '==', 'oa-staff'))));
+  await expectAllow('người được mời list theo thành phần', getDocs(query(collection(oaPeerDb, 'erp_office_admin'), where('participantUids', 'array-contains', 'oa-peer'))));
+  await expectDeny('không list thành phần của người khác', getDocs(query(collection(oaStaffDb, 'erp_office_admin'), where('participantUids', 'array-contains', 'oa-peer'))));
+  await expectAllow('hành chính list theo pháp nhân', getDocs(query(collection(oaHcnsDb, 'erp_office_admin'), where('entity', '==', 'MIG'))));
+  await expectAllow('Ban giám đốc list pháp nhân khác', getDocs(query(collection(oaBgdDb, 'erp_office_admin'), where('entity', '==', 'MIG'))));
+  await expectDeny('nhân sự không tự duyệt', oaW('oa-staff', [{ id: 'oa-req-1', data: { status: 'APPROVED' }, merge: true }]));
+  await expectDeny('hành chính không duyệt khi Mục 19 chưa chốt', oaW('oa-hcns', [{ id: 'oa-req-1', data: { status: 'APPROVED' }, merge: true }]));
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), 'erp_approvals', 'apr-oa-req-1'), { id: 'apr-oa-req-1', status: 'Đã phê duyệt', entity: 'MSG', title: 'Xe', requesterUid: 'oa-peer', sourceId: 'khac', sourceType: 'erp_office_admin', kind: 'VEHICLE_REQ' });
+  });
+  await expectDeny('không duyệt bằng phiếu của hồ sơ khác', oaW('oa-hcns', [{ id: 'oa-req-1', data: { status: 'APPROVED' }, merge: true }]));
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), 'erp_approvals', 'apr-oa-req-1'), { id: 'apr-oa-req-1', status: 'Đã phê duyệt', entity: 'MIG', title: 'Xe', requesterUid: 'oa-staff', sourceId: 'oa-req-1', sourceType: 'erp_office_admin', kind: 'VEHICLE_REQ' });
+  });
+  await expectAllow('hành chính duyệt khi phiếu khớp hồ sơ', oaW('oa-hcns', [{ id: 'oa-req-1', data: { status: 'APPROVED' }, merge: true }]));
+  await expectDeny('chủ không sửa nội dung sau khi duyệt', oaW('oa-staff', [{ id: 'oa-req-1', data: { totalVnd: 9, status: 'APPROVED' }, merge: true }]));
+  await expectDeny('chủ không kéo trạng thái đã duyệt về chờ', oaW('oa-staff', [{ id: 'oa-req-1', data: { status: 'PENDING' }, merge: true }]));
+  await expectDeny('không đổi chủ hồ sơ', oaW('oa-staff', [{ id: 'oa-meet-1', data: { ownerUid: 'oa-peer' }, merge: true }]));
+  await expectDeny('không đổi pháp nhân', oaW('oa-staff', [{ id: 'oa-meet-1', data: { entity: 'MSG' }, merge: true }]));
+  await expectDeny('nhân sự không xóa', deleteDoc(oaRef(oaStaffDb, 'oa-meet-1')));
+  await expectAllow('quản trị xóa hồ sơ hành chính', deleteDoc(oaRef(claimAdmin, 'oa-meet-1')));
+  await expectAllow('chủ giữ phòng', oaW('oa-staff', [{ id: 'hold-oa-meet-1', data: oaDoc('hold-oa-meet-1', 'oa-staff', {
+    kind: 'HOLD', title: 'Đặt phòng', status: 'BOOKED', note: '', sourceId: 'oa-meet-1', roomId: 'oa-room-1',
+    startsAt: '2026-12-15T08:00', endsAt: '2026-12-15T09:00',
+  }), merge: false }]));
+  await expectAllow('chủ dời giờ giữ phòng', oaW('oa-staff', [{ id: 'hold-oa-meet-1', data: { startsAt: '2026-12-15T10:00', endsAt: '2026-12-15T11:00' }, merge: true }]));
+  await expectAllow('chủ hủy chỗ giữ', oaW('oa-staff', [{ id: 'hold-oa-meet-1', data: { status: 'CANCELLED' }, merge: true }]));
+  await expectAllow('chủ giữ lại phòng đã hủy', oaW('oa-staff', [{ id: 'hold-oa-meet-1', data: { status: 'BOOKED', startsAt: '2026-12-15T13:00', endsAt: '2026-12-15T14:00' }, merge: true }]));
+  await expectDeny('không ghi tiêu đề cuộc họp vào chỗ giữ', oaW('oa-staff', [{ id: 'hold-oa-meet-1', data: { title: 'Hop giao ban' }, merge: true }]));
+  await expectAllow('chủ tạo chuyến nháp', oaW('oa-staff', [{ id: 'oa-trip-draft', data: oaDoc('oa-trip-draft', 'oa-staff', { kind: 'TRIP', status: 'DRAFT', title: 'Di Nha Trang', departmentCode: 'PHONG_KINH_DOANH' }), merge: false }]));
+  await expectDeny('không đổi phòng khi sửa nháp', oaW('oa-staff', [{ id: 'oa-trip-draft', data: { departmentCode: 'PHONG_HANH_CHINH_NHAN_SU' }, merge: true }]));
+  await expectAllow('chủ tạo cuộc họp để hủy', oaW('oa-staff', [{ id: 'oa-meet-2', data: oaDoc('oa-meet-2', 'oa-staff', { participantUids: ['oa-staff'] }), merge: false }]));
+  await expectAllow('hành chính hủy cuộc họp của người khác', oaW('oa-hcns', [{ id: 'oa-meet-2', data: { status: 'CANCELLED' }, merge: true }]));
+  await expectAllow('hành chính gán lái xe', oaW('oa-hcns-nv', [{ id: 'oa-req-1', data: { driverUid: 'oa-hcns-nv', driverName: 'An Thu' }, merge: true }]));
+  await expectDeny('chủ không gán lái xe sau khi duyệt', oaW('oa-staff', [{ id: 'oa-req-1', data: { driverUid: 'oa-staff', driverName: 'An Thu' }, merge: true }]));
+  await expectAllow('hành chính xóa ô giờ', deleteDoc(oaRef(oaHcnsDb, 'vs-oa-car-1-20261215T0800')));
+  await expectAllow('chủ tạo thông báo nội bộ', oaW('oa-staff', [{ id: 'oa-note-1', data: oaDoc('oa-note-1', 'oa-staff', {
+    kind: 'NOTICE', status: 'NEW', title: 'Lịch họp nội bộ', confidential: true, participantUids: ['oa-peer'],
+  }), merge: false }]));
+  await expectDeny('nhân viên hành chính không đọc thông báo nội bộ', getDoc(oaRef(oaClerkDb, 'oa-note-1')));
+  await expectAllow('người được mời đọc thông báo nội bộ', getDoc(oaRef(oaPeerDb, 'oa-note-1')));
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await setDoc(doc(db, 'erp_office_admin', 'oa-trip-1'), oaDoc('oa-trip-1', 'oa-staff', { kind: 'TRIP', status: 'APPROVED', title: 'Di Da Nang', departmentCode: 'PHONG_KINH_DOANH', participantUids: ['oa-staff'] }));
+    await setDoc(doc(db, 'erp_office_admin', 'oa-trip-2'), oaDoc('oa-trip-2', 'oa-staff', { kind: 'TRIP', status: 'APPROVED', title: 'Di Hue', departmentCode: 'PHONG_KINH_DOANH', participantUids: ['oa-staff'] }));
+    await setDoc(doc(db, 'erp_approvals', 'apr-oa-slip'), {
+      id: 'apr-oa-slip', status: 'Chờ phê duyệt', entity: 'MIG', title: 'Xe', requesterUid: 'oa-staff',
+      sourceId: 'oa-req-1', sourceType: 'erp_office_admin', moduleCode: '27_HANH_CHINH', kind: 'VEHICLE_REQ', brief: '', departmentCode: 'PHONG_KINH_DOANH',
+    });
+  });
+  await expectDeny('trưởng phòng kinh doanh không chốt phiếu xe', updateDoc(doc(oaKdDb, 'erp_approvals', 'apr-oa-slip'), { status: 'Đã phê duyệt' }));
+  await expectAllow('trưởng phòng hành chính chốt phiếu xe', updateDoc(doc(oaHcnsDb, 'erp_approvals', 'apr-oa-slip'), { status: 'Đã phê duyệt' }));
+  await expectAllow('trưởng phòng hành chính đặt ngưỡng', oaW('oa-hcns', [{ id: 'oa-limit-MIG', data: oaDoc('oa-limit-MIG', 'oa-hcns', {
+    kind: 'THRESHOLD', status: 'ACTIVE', title: 'Nguong MIG', departmentCode: 'PHONG_HANH_CHINH_NHAN_SU', limitVnd: 8000000, confidential: false,
+  }), merge: false }]));
+  await expectAllow('nhân sự đọc ngưỡng của pháp nhân', getDoc(oaRef(oaStaffDb, 'oa-limit-MIG')));
+  await expectDeny('không gắn phiếu xe thành công tác phí', setDoc(doc(oaStaffDb, 'erp_approvals', 'apr-oa-spoof'), {
+    id: 'apr-oa-spoof', status: 'Chờ phê duyệt', entity: 'MIG', title: 'Xe', requesterUid: 'oa-staff',
+    sourceId: 'oa-req-1', sourceType: 'erp_office_admin', moduleCode: '27_HANH_CHINH', kind: 'VEHICLE_REQ', brief: 'CLAIM', departmentCode: 'PHONG_KINH_DOANH',
+  }));
+  await expectAllow('chủ lập đề nghị dưới ngưỡng', oaW('oa-staff', [{ id: 'claim-oa-trip-1', data: oaDoc('claim-oa-trip-1', 'oa-staff', {
+    kind: 'TRIP_CLAIM', status: 'PENDING', title: 'Cong tac phi', departmentCode: 'PHONG_KINH_DOANH', tripId: 'oa-trip-1', limitVnd: 8000000,
+    approvalId: 'apr-oa-claim-1', lines: [{ id: 'l1', label: 'Ve', amountVnd: 1000000 }], totalVnd: 1000000, participantUids: ['oa-staff'],
+  }), merge: false }]));
+  await expectAllow('trưởng phòng đọc đề nghị của phòng mình', getDoc(oaRef(oaKdDb, 'claim-oa-trip-1')));
+  await expectDeny('trưởng phòng khác không đọc đề nghị', getDoc(oaRef(oaRdDb, 'claim-oa-trip-1')));
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), 'erp_approvals', 'apr-oa-claim-1'), {
+      id: 'apr-oa-claim-1', status: 'Đã phê duyệt', entity: 'MIG', title: 'Phi', requesterUid: 'oa-staff',
+      sourceId: 'claim-oa-trip-1', sourceType: 'erp_office_admin', kind: 'TRIP_CLAIM', brief: 'CLAIM', departmentCode: 'PHONG_KINH_DOANH',
+    });
+  });
+  await expectDeny('hành chính không duyệt đề nghị của phòng khác', oaW('oa-hcns', [{ id: 'claim-oa-trip-1', data: { status: 'APPROVED' }, merge: true }]));
+  await expectAllow('trưởng phòng duyệt đề nghị dưới ngưỡng', oaW('oa-kd-head', [{ id: 'claim-oa-trip-1', data: { status: 'APPROVED' }, merge: true }]));
+  await expectAllow('chủ lập đề nghị vượt ngưỡng', oaW('oa-staff', [{ id: 'claim-oa-trip-2', data: oaDoc('claim-oa-trip-2', 'oa-staff', {
+    kind: 'TRIP_CLAIM', status: 'PENDING', title: 'Cong tac phi lon', departmentCode: 'PHONG_KINH_DOANH', tripId: 'oa-trip-2', limitVnd: 8000000,
+    approvalId: 'apr-oa-claim-2', lines: [{ id: 'l1', label: 'Ve', amountVnd: 9000000 }], totalVnd: 9000000, participantUids: ['oa-staff'],
+  }), merge: false }]));
+  await expectDeny('Ban giám đốc không duyệt vượt ngưỡng khi phòng chưa duyệt', oaW('oa-bgd', [{ id: 'claim-oa-trip-2', data: { status: 'APPROVED' }, merge: true }]));
+  await expectAllow('trưởng phòng xác nhận đề nghị vượt ngưỡng', oaW('oa-kd-head', [{ id: 'claim-oa-trip-2', data: { status: 'DEPT_OK' }, merge: true }]));
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), 'erp_approvals', 'apr-oa-claim-2'), {
+      id: 'apr-oa-claim-2', status: 'Đã phê duyệt', entity: 'MIG', title: 'Phi lon', requesterUid: 'oa-staff',
+      sourceId: 'claim-oa-trip-2', sourceType: 'erp_office_admin', kind: 'TRIP_CLAIM', brief: 'BOARD', departmentCode: 'PHONG_KINH_DOANH',
+    });
+  });
+  await expectAllow('Ban giám đốc duyệt sau bước phòng', oaW('oa-bgd', [{ id: 'claim-oa-trip-2', data: { status: 'APPROVED' }, merge: true }]));
+
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await updateDoc(doc(ctx.firestore(), 'erp_users', 'oa-staff'), { status: 'LOCKED' });
+  });
+  await expectDeny('tài khoản khóa không đọc phòng', getDoc(oaRef(oaStaffDb, 'oa-room-1')));
+
+  // --- erp_hr_office: tuyển dụng, quyết định, đào tạo, KPI ---
+  const hro = (uid: string) => testEnv.authenticatedContext(uid, { email: `${uid}@mig.com.vn`, email_verified: true }).firestore();
+  const hroHc = hro('hro-hc');
+  const hroHead = hro('hro-hch');
+  const hroMvn = hro('hro-mvn');
+  const hroKdHead = hro('hro-kdh');
+  const hroQa = hro('hro-qa');
+  const hroKt = hro('hro-kt');
+  const hroBgd = hro('hro-bgd');
+  const hroBgm = hro('hro-bgm');
+  const officeKinds = ['REQ', 'CAN', 'INT', 'DEC', 'CAS', 'PLN', 'CRS', 'ENR', 'ONB', 'SET', 'REV'];
+  const ownKinds = ['REQ', 'ENR', 'ONB', 'REV', 'PLN', 'SET'];
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    const person = (id: string, departmentCode: string, entity: string, role = 'STAFF') =>
+      setDoc(doc(db, 'erp_users', id), { id, email: `${id}@mig.com.vn`, fullName: id, role, roleCode: role, accountKind: 'STAFF', departmentCode, entity, status: 'ACTIVE' });
+    await person('hro-hc', 'PHONG_HANH_CHINH_NHAN_SU', 'MIG');
+    await person('hro-hch', 'PHONG_HANH_CHINH_NHAN_SU', 'MIG', 'DEPT_HEAD');
+    await person('hro-mvn', 'PHONG_KINH_DOANH', 'MVN');
+    await person('hro-kdh', 'PHONG_KINH_DOANH', 'MIG', 'DEPT_HEAD');
+    await person('hro-qa', 'PHONG_QA_QC', 'MIG', 'DEPT_HEAD');
+    await person('hro-kt', 'PHONG_TAI_CHINH_KE_TOAN', 'MIG');
+    await person('hro-bgd', 'BAN_TONG_GIAM_DOC', 'ALL');
+    await person('hro-bgm', 'BAN_TONG_GIAM_DOC', 'MIG');
+  });
+  const hroRef = (db: ReturnType<typeof hro>, id: string) => doc(db, 'erp_hr_office', id);
+  const stamp = '2026-12-01T00:00:00.000Z';
+  const req = (id: string, over: Record<string, unknown> = {}) => ({
+    id, kind: 'REQ', entity: 'MIG', status: 'D', dept: 'PHONG_KINH_DOANH', owner: 'staff-1', viewers: [],
+    body: { title: 'Kỹ sư thử nghiệm', note: 'Mô tả vị trí', qty: 1, reason: 'Thiếu người' },
+    by: 'staff-1', at: stamp, up: stamp, ...over
+  });
+  // Ghi erp_hr_office đi qua đúng lõi xét quyền của hàm writeHrOffice, rồi ghi bằng quyền máy chủ.
+  const hrW = (who: { uid: string; email: string; admin?: boolean }, writes: HrWrite[]) =>
+    testEnv.withSecurityRulesDisabled(async (ctx) => {
+      const fs = ctx.firestore();
+      const read = async (path: string) => {
+        const snap = await getDoc(doc(fs, path));
+        return snap.exists() ? (snap.data() as Record<string, unknown>) : null;
+      };
+      const claims = { email: who.email, email_verified: true, ...(who.admin ? { admin: true } : {}) };
+      const planned = await planHrWrites({ uid: who.uid, email: who.email, emailVerified: true, claims }, writes, read);
+      if (!planned.ok) throw new Error(`${planned.code}: ${planned.message}`);
+      const batch = writeBatch(fs);
+      for (const w of planned.plan) batch.set(doc(fs, 'erp_hr_office', w.id), w.data, { merge: w.merge });
+      await batch.commit();
+    });
+  await expectDeny('trình duyệt không ghi thẳng hồ sơ nhân sự', setDoc(hroRef(staff, 'hro-direct'), req('hro-direct')));
+  await expectAllow('phòng ban tạo yêu cầu tuyển của mình', hrW({ uid: 'staff-1', email: 'staff@mig.com.vn' }, [{ id: 'hro-req-1', data: req('hro-req-1'), merge: false }]));
+  await expectDeny('không tạo yêu cầu cho phòng khác', hrW({ uid: 'staff-1', email: 'staff@mig.com.vn' }, [{ id: 'hro-req-x', data: req('hro-req-x', { dept: 'PHONG_QA_QC' }), merge: false }]));
+  await expectDeny('nhân viên không tạo hồ sơ ứng viên', hrW({ uid: 'staff-1', email: 'staff@mig.com.vn' }, [{ id: 'hro-can-x', data: req('hro-can-x', { kind: 'CAN', owner: '', status: 'N' }), merge: false }]));
+  await expectDeny('yêu cầu mới phải là nháp', hrW({ uid: 'staff-1', email: 'staff@mig.com.vn' }, [{ id: 'hro-req-p', data: req('hro-req-p', { status: 'P' }), merge: false }]));
+  await expectDeny('khách chưa đăng nhập không đọc yêu cầu', getDoc(hroRef(guest, 'hro-req-1')));
+  await expectDeny('nhân sự MVN không đọc yêu cầu MIG', getDoc(hroRef(hroMvn, 'hro-req-1')));
+  await expectAllow('HC-NS đọc yêu cầu cùng pháp nhân', getDoc(hroRef(hroHc, 'hro-req-1')));
+  await expectAllow('chủ list yêu cầu của mình', getDocs(query(collection(staff, 'erp_hr_office'), where('owner', '==', 'staff-1'), where('kind', 'in', ownKinds))));
+  await expectDeny('nhân viên không list cả pháp nhân', getDocs(query(collection(staff, 'erp_hr_office'), where('entity', '==', 'MIG'))));
+  await expectAllow('HC-NS list hồ sơ pháp nhân mình', getDocs(query(collection(hroHc, 'erp_hr_office'), where('entity', '==', 'MIG'), where('kind', 'in', officeKinds))));
+  await expectDeny('HC-NS MIG không list MVN', getDocs(query(collection(hroHc, 'erp_hr_office'), where('entity', '==', 'MVN'))));
+
+  const candidate = {
+    id: 'hro-can-1', kind: 'CAN', entity: 'MIG', status: 'N', dept: 'PHONG_KINH_DOANH', owner: '', viewers: ['staff-1'],
+    body: { title: 'Nguyễn Thử', note: '', contact: '0900000001', cvLink: 'https://files.example.test/cv.pdf' },
+    by: 'hro-hc', at: stamp, up: stamp
+  };
+  await expectAllow('HC-NS tạo hồ sơ ứng viên', hrW({ uid: 'hro-hc', email: 'hro-hc@mig.com.vn' }, [{ id: 'hro-can-1', data: candidate, merge: false }]));
+  await expectDeny('liên kết CV phải là http', hrW({ uid: 'hro-hc', email: 'hro-hc@mig.com.vn' }, [{ id: 'hro-can-js', data: { ...candidate, id: 'hro-can-js', body: { ...candidate.body, cvLink: 'javascript:alert(1)' } }, merge: false }]));
+  await expectDeny('đồng nghiệp không được gán thì không đọc ứng viên', getDoc(hroRef(hroKdHead, 'hro-can-1')));
+  await expectAllow('người phỏng vấn đọc hồ sơ ứng viên', getDoc(hroRef(staff, 'hro-can-1')));
+  await expectAllow('người phỏng vấn list hồ sơ được gán', getDocs(query(collection(staff, 'erp_hr_office'), where('viewers', 'array-contains', 'staff-1'))));
+  await expectDeny('nhân viên không sửa hồ sơ ứng viên', hrW({ uid: 'staff-1', email: 'staff@mig.com.vn' }, [{ id: 'hro-can-1', data: { ...candidate, body: { ...candidate.body, contact: '099' } }, merge: false }]));
+
+  const interview = {
+    id: 'hro-int-1', kind: 'INT', entity: 'MIG', status: 'O', dept: 'PHONG_KINH_DOANH', owner: '', viewers: ['staff-1'],
+    body: { title: 'Phỏng vấn Nguyễn Thử', note: '', ref: 'hro-can-1', score: 0, comment: '' },
+    by: 'hro-hc', at: stamp, up: stamp
+  };
+  await expectAllow('HC-NS tạo lịch phỏng vấn', hrW({ uid: 'hro-hc', email: 'hro-hc@mig.com.vn' }, [{ id: 'hro-int-1', data: interview, merge: false }]));
+  await expectAllow('người phỏng vấn ghi điểm', hrW({ uid: 'staff-1', email: 'staff@mig.com.vn' }, [{ id: 'hro-int-1', data: { ...interview, up: '2026-12-02T00:00:00.000Z', body: { ...interview.body, score: 8, comment: 'Đạt' } }, merge: false }]));
+  await expectDeny('người phỏng vấn không đổi phòng', hrW({ uid: 'staff-1', email: 'staff@mig.com.vn' }, [{ id: 'hro-int-1', data: { ...interview, dept: 'PHONG_QA_QC' }, merge: false }]));
+
+  const pay = {
+    id: 'pay-hro-dec-1', kind: 'PAY', entity: 'MIG', status: 'D', dept: 'PHONG_KINH_DOANH', owner: '', viewers: [],
+    ref: 'hro-dec-1', body: { amount: 1500000, subject: 'staff-1' }, by: 'hro-hc', at: stamp, up: stamp
+  };
+  const payMvn = { ...pay, id: 'pay-mvn-1', entity: 'MVN', owner: '', ref: 'hro-dec-mvn', by: 'boss-1', body: { amount: 900000, subject: 'hro-mvn' } };
+  await expectDeny('nhân viên không ghi mức lương', hrW({ uid: 'staff-1', email: 'staff@mig.com.vn' }, [{ id: 'pay-hro-dec-1', data: { ...pay, by: 'staff-1' }, merge: false }]));
+  await expectDeny('kế toán không ghi lương', hrW({ uid: 'hro-kt', email: 'hro-kt@mig.com.vn' }, [{ id: 'pay-hro-dec-1', data: { ...pay, by: 'hro-kt' }, merge: false }]));
+  await expectAllow('HC-NS ghi mức lương nháp', hrW({ uid: 'hro-hc', email: 'hro-hc@mig.com.vn' }, [{ id: 'pay-hro-dec-1', data: pay, merge: false }]));
+  await expectAllow('quản trị ghi lương pháp nhân khác', hrW({ uid: 'boss-1', email: 'owner@mig.com.vn', admin: true }, [{ id: 'pay-mvn-1', data: payMvn, merge: false }]));
+  await expectDeny('nhân viên không đọc mức lương nháp', getDoc(hroRef(staff, 'pay-hro-dec-1')));
+  await expectDeny('trưởng phòng chuyên môn không đọc mức lương', getDoc(hroRef(hroKdHead, 'pay-hro-dec-1')));
+  await expectAllow('trưởng phòng HC-NS đọc mức lương', getDoc(hroRef(hroHead, 'pay-hro-dec-1')));
+  await expectAllow('kế toán MIG đọc lương MIG', getDoc(hroRef(hroKt, 'pay-hro-dec-1')));
+  await expectDeny('kế toán MIG không đọc lương MVN', getDoc(hroRef(hroKt, 'pay-mvn-1')));
+  await expectDeny('HC-NS MIG không đọc lương MVN', getDoc(hroRef(hroHc, 'pay-mvn-1')));
+  await expectDeny('Ban TGĐ MIG không đọc lương MVN', getDoc(hroRef(hroBgm, 'pay-mvn-1')));
+  await expectAllow('Ban TGĐ pháp nhân ALL đọc lương MVN', getDoc(hroRef(hroBgd, 'pay-mvn-1')));
+  await expectAllow('kế toán list lương pháp nhân mình', getDocs(query(collection(hroKt, 'erp_hr_office'), where('kind', '==', 'PAY'), where('entity', '==', 'MIG'))));
+  await expectDeny('trưởng phòng không list lương', getDocs(query(collection(hroKdHead, 'erp_hr_office'), where('kind', '==', 'PAY'), where('entity', '==', 'MIG'))));
+  await expectDeny('mức lương không kèm ghi chú', hrW({ uid: 'hro-hc', email: 'hro-hc@mig.com.vn' }, [{ id: 'pay-hro-bad', data: { ...pay, id: 'pay-hro-bad', body: { amount: 1, subject: 'staff-1', note: 'lộ' } }, merge: false }]));
+
+  const decision = {
+    id: 'hro-dec-1', kind: 'DEC', entity: 'MIG', status: 'D', dept: 'PHONG_KINH_DOANH', owner: 'staff-1', viewers: [],
+    body: { title: 'Điều chuyển Trần Mẫu', note: 'Nội dung', code: 'QĐ-MIG-2026-001', seq: 1, year: 2026, decisionType: 'DIEU_CHUYEN' },
+    by: 'hro-hc', at: stamp, up: stamp
+  };
+  await expectAllow('HC-NS lập quyết định nháp', hrW({ uid: 'hro-hc', email: 'hro-hc@mig.com.vn' }, [{ id: 'hro-dec-1', data: decision, merge: false }]));
+  await hrW({ uid: 'hro-hc', email: 'hro-hc@mig.com.vn' }, [{ id: 'hro-dec-1', data: decision, merge: false, ifMatch: '' }]).then(
+    () => { throw new Error('EXPECTED DENY: số quyết định đã dùng thì không tạo lại'); },
+    (error: Error) => { if (!String(error.message).startsWith('aborted:')) throw error; }
+  );
+  await expectDeny('nhân sự không đọc quyết định nháp', getDoc(hroRef(staff, 'hro-dec-1')));
+  await expectDeny('chuyên viên HC-NS không tự ban hành', hrW({ uid: 'hro-hc', email: 'hro-hc@mig.com.vn' }, [{ id: 'hro-dec-1', data: { ...decision, status: 'I', up: '2026-12-02T00:00:00.000Z' }, merge: false }]));
+  await expectAllow('trưởng phòng HC-NS ban hành', hrW({ uid: 'hro-hch', email: 'hro-hch@mig.com.vn' }, [{ id: 'hro-dec-1', data: { ...decision, status: 'I', up: '2026-12-02T00:00:00.000Z' }, merge: false }]));
+  await expectDeny('không sửa quyết định đã ban hành', hrW({ uid: 'hro-hch', email: 'hro-hch@mig.com.vn' }, [{ id: 'hro-dec-1', data: { ...decision, status: 'I', up: '2026-12-03T00:00:00.000Z', body: { ...decision.body, note: 'Sửa' } }, merge: false }]));
+  await expectDeny('nội dung quyết định không chứa số tiền', hrW({ uid: 'hro-hc', email: 'hro-hc@mig.com.vn' }, [{ id: 'hro-dec-leak', data: { ...decision, id: 'hro-dec-leak', body: { ...decision.body, note: 'Lương 1500000' } }, merge: false }]));
+  await expectDeny('quyết định không có khóa lương', hrW({ uid: 'hro-hc', email: 'hro-hc@mig.com.vn' }, [{ id: 'hro-dec-amt', data: { ...decision, id: 'hro-dec-amt', body: { ...decision.body, amount: 1500000 } }, merge: false }]));
+  await expectAllow('nhân sự đọc quyết định của mình', getDoc(hroRef(staff, 'hro-dec-1')));
+  await expectDeny('nhân sự không đọc mức lương khi quyết định chưa công bố', getDoc(hroRef(staff, 'pay-hro-dec-1')));
+  const issuedPay = { ...pay, status: 'I', up: '2026-12-02T00:00:00.000Z' };
+  await expectDeny('chuyên viên không tự công bố lương', hrW({ uid: 'hro-hc', email: 'hro-hc@mig.com.vn' }, [{ id: 'pay-hro-dec-1', data: issuedPay, merge: false }]));
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), 'erp_hr_office', 'hro-dec-mvn'), { ...decision, id: 'hro-dec-mvn', entity: 'MVN', owner: 'hro-mvn', status: 'D' });
+  });
+  await expectDeny('không công bố lương khi chưa có quyết định ban hành', hrW({ uid: 'boss-1', email: 'owner@mig.com.vn', admin: true }, [{ id: 'pay-mvn-1', data: { ...payMvn, status: 'I', up: '2026-12-02T00:00:00.000Z' }, merge: false }]));
+  await expectAllow('trưởng phòng công bố lương khi quyết định đã ban hành', hrW({ uid: 'hro-hch', email: 'hro-hch@mig.com.vn' }, [{ id: 'pay-hro-dec-1', data: issuedPay, merge: false }]));
+  await expectAllow('nhân sự đọc mức lương đã ban hành của mình', getDoc(hroRef(staff, 'pay-hro-dec-1')));
+  await expectDeny('nhân sự không đọc lương người khác', getDoc(hroRef(staff, 'pay-mvn-1')));
+  await expectDeny('không sửa mức lương sau khi ban hành', hrW({ uid: 'hro-hch', email: 'hro-hch@mig.com.vn' }, [{ id: 'pay-hro-dec-1', data: { ...issuedPay, up: '2026-12-04T00:00:00.000Z', body: { ...issuedPay.body, amount: 9 } }, merge: false }]));
+  await expectAllow('nhân sự list lương đã ban hành của mình', getDocs(query(collection(staff, 'erp_hr_office'), where('kind', '==', 'PAY'), where('status', '==', 'I'), where('body.subject', '==', 'staff-1'))));
+  // Kế toán cần thấy quyết định ĐÃ BAN HÀNH có lương để chi trả; nhân viên thường và người ngoài thì không.
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const fs = ctx.firestore();
+    const base = { ...decision, owner: 'hro-hc', status: 'I', body: { ...decision.body, hasPay: true } };
+    await setDoc(doc(fs, 'erp_hr_office', 'hro-dec-kt1'), { ...base, id: 'hro-dec-kt1' });
+    await setDoc(doc(fs, 'erp_hr_office', 'hro-dec-kt-mvn'), { ...base, id: 'hro-dec-kt-mvn', entity: 'MVN' });
+    await setDoc(doc(fs, 'erp_hr_office', 'hro-dec-kt-nopay'), { ...base, id: 'hro-dec-kt-nopay', body: { ...decision.body, hasPay: false } });
+    await setDoc(doc(fs, 'erp_hr_office', 'hro-dec-kt-draft'), { ...base, id: 'hro-dec-kt-draft', status: 'D' });
+  });
+  const ktDec = [where('kind', '==', 'DEC'), where('status', '==', 'I'), where('entity', '==', 'MIG'), where('body.hasPay', '==', true)];
+  await expectAllow('kế toán đọc quyết định có lương đã ban hành', getDoc(hroRef(hroKt, 'hro-dec-kt1')));
+  await expectAllow('kế toán list quyết định có lương đã ban hành', getDocs(query(collection(hroKt, 'erp_hr_office'), ...ktDec)));
+  await expectDeny('kế toán không đọc quyết định không có lương', getDoc(hroRef(hroKt, 'hro-dec-kt-nopay')));
+  await expectDeny('kế toán không đọc quyết định nháp', getDoc(hroRef(hroKt, 'hro-dec-kt-draft')));
+  await expectDeny('kế toán MIG không đọc quyết định có lương của MVN', getDoc(hroRef(hroKt, 'hro-dec-kt-mvn')));
+  await expectDeny('kế toán không list quyết định thiếu điều kiện có lương', getDocs(query(collection(hroKt, 'erp_hr_office'), where('kind', '==', 'DEC'), where('entity', '==', 'MIG'))));
+  await expectDeny('nhân viên thường không đọc quyết định có lương của người khác', getDoc(hroRef(hroKdHead, 'hro-dec-kt1')));
+  await expectDeny('nhân viên thường không list quyết định có lương', getDocs(query(collection(hroKdHead, 'erp_hr_office'), ...ktDec)));
+  await expectDeny('khách chưa đăng nhập không đọc quyết định có lương', getDoc(hroRef(guest, 'hro-dec-kt1')));
+  await expectDeny('kế toán không ghi quyết định', setDoc(hroRef(hroKt, 'hro-dec-kt1'), { ...decision, id: 'hro-dec-kt1' }));
+  const caseFile = {
+    id: 'hro-cas-1', kind: 'CAS', entity: 'MIG', status: 'O', dept: 'PHONG_KINH_DOANH', owner: 'staff-1', viewers: [],
+    body: { title: 'Khiếu nại Trần Mẫu', note: 'Đang xem xét', caseKind: 'KHIEU_NAI', minutes: 'Biên bản thử', conclusion: '' },
+    by: 'hro-hc', at: stamp, up: stamp
+  };
+  await expectAllow('HC-NS mở vụ việc', hrW({ uid: 'hro-hc', email: 'hro-hc@mig.com.vn' }, [{ id: 'hro-cas-1', data: caseFile, merge: false }]));
+  await expectDeny('nhân sự không đọc vụ việc đang mở', getDoc(hroRef(staff, 'hro-cas-1')));
+  await expectAllow('HC-NS đóng vụ việc', hrW({ uid: 'hro-hc', email: 'hro-hc@mig.com.vn' }, [{ id: 'hro-cas-1', data: { ...caseFile, status: 'C', up: '2026-12-02T00:00:00.000Z' }, merge: false }]));
+  await expectAllow('nhân sự đọc vụ việc đã đóng', getDoc(hroRef(staff, 'hro-cas-1')));
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), 'erp_approvals', 'apr-hro-gate'), {
+      id: 'apr-hro-gate', title: 'Trình quyết định thử', status: 'Chờ phê duyệt', brief: '',
+      sourceType: 'erp_hr_office', moduleCode: '25_TUYEN_DUNG_KPI', sourceId: 'hro-dec-1',
+      requesterUid: 'hro-hc', entity: 'MIG'
+    });
+  });
+  const hroApproval = (db: ReturnType<typeof hro>) => doc(db, 'erp_approvals', 'apr-hro-gate');
+  await expectDeny('trưởng phòng khác không duyệt tờ trình nhân sự', updateDoc(hroApproval(hroKdHead), { status: 'Đã phê duyệt' }));
+  await expectDeny('chuyên viên HC-NS không duyệt tờ trình nhân sự', updateDoc(hroApproval(hroHc), { status: 'Đã phê duyệt' }));
+  await expectAllow('trưởng phòng HC-NS duyệt tờ trình nhân sự', updateDoc(hroApproval(hroHead), { status: 'Đã phê duyệt' }));
+  // Quyết định không lương (Tiếp nhận) không có pay-<id>: đọc thử bị từ chối, nên decideApproval không được đọc
+  // phiếu lương khi body.hasPay khác true (src/utils/hrDecisionPay.ts), nếu không tờ trình kẹt "Chờ phê duyệt".
+  await expectDeny('Ban TGĐ đọc phiếu lương không tồn tại bị từ chối', getDoc(hroRef(hroBgm, 'pay-hro-dec-khong-luong')));
+  await expectAllow('Ban TGĐ đọc quyết định cần duyệt', getDoc(hroRef(hroBgm, 'hro-dec-1')));
+  await expectAllow('Ban TGĐ đọc phiếu lương có thật của quyết định Tăng lương', getDoc(hroRef(hroBgm, 'pay-hro-dec-1')));
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), 'erp_approvals', 'apr-hro-tgd'), {
+      id: 'apr-hro-tgd', title: 'Trình quyết định tiếp nhận', status: 'Chờ phê duyệt', brief: '',
+      sourceType: 'erp_hr_office', moduleCode: '25_TUYEN_DUNG_KPI', sourceId: 'hro-dec-1',
+      requesterUid: 'hro-hc', entity: 'MIG'
+    });
+  });
+  await expectAllow('Ban TGĐ chốt tờ trình quyết định nhân sự', updateDoc(doc(hroBgm, 'erp_approvals', 'apr-hro-tgd'), { status: 'Đã phê duyệt' }));
+
+  const review = {
+    id: 'hro-rev-1', kind: 'REV', entity: 'MIG', status: 'S', dept: 'PHONG_KINH_DOANH', owner: 'staff-1', viewers: ['hro-kdh'],
+    body: { title: 'Trần Mẫu', note: '', s: [], m: [], g: '' },
+    by: 'staff-1', at: stamp, up: stamp
+  };
+  await expectDeny('không tự ghi sẵn xếp loại', hrW({ uid: 'staff-1', email: 'staff@mig.com.vn' }, [{ id: 'hro-rev-x', data: { ...review, id: 'hro-rev-x', body: { ...review.body, g: 'Tốt' } }, merge: false }]));
+  await expectAllow('nhân viên mở phiếu tự đánh giá', hrW({ uid: 'staff-1', email: 'staff@mig.com.vn' }, [{ id: 'hro-rev-1', data: review, merge: false }]));
+  await expectDeny('nhân viên không tự ghi điểm quản lý', hrW({ uid: 'staff-1', email: 'staff@mig.com.vn' }, [{ id: 'hro-rev-1', data: { ...review, body: { ...review.body, m: [{ id: 'a', score: 100 }] } }, merge: false }]));
+  await expectAllow('trưởng phòng ghi đánh giá', hrW({ uid: 'hro-kdh', email: 'hro-kdh@mig.com.vn' }, [{ id: 'hro-rev-1', data: { ...review, status: 'M', up: '2026-12-02T00:00:00.000Z', body: { ...review.body, m: [{ id: 'a', score: 80 }] } }, merge: false }]));
+  await expectDeny('trưởng phòng không sửa điểm tự đánh giá', hrW({ uid: 'hro-kdh', email: 'hro-kdh@mig.com.vn' }, [{ id: 'hro-rev-1', data: { ...review, status: 'M', body: { ...review.body, s: [{ id: 'a', score: 100 }], m: [{ id: 'a', score: 80 }] } }, merge: false }]));
+  await expectDeny('trưởng phòng khác không đánh giá', hrW({ uid: 'hro-qa', email: 'hro-qa@mig.com.vn' }, [{ id: 'hro-rev-1', data: { ...review, status: 'M', up: '2026-12-03T00:00:00.000Z', body: { ...review.body, m: [{ id: 'a', score: 10 }] } }, merge: false }]));
+  const selfGraded = {
+    id: 'hro-rev-hc', kind: 'REV', entity: 'MIG', status: 'H', dept: 'PHONG_HANH_CHINH_NHAN_SU', owner: 'hro-hc', viewers: [],
+    body: { title: 'Nguyễn Thử HC', note: '', s: [], m: [{ id: 'a', score: 100 }], g: 'Tốt', hn: '' },
+    by: 'hro-hc', at: stamp, up: stamp
+  };
+  await expectDeny('HC-NS không tự tạo phiếu đã xếp loại', hrW({ uid: 'hro-hc', email: 'hro-hc@mig.com.vn' }, [{ id: 'hro-rev-hc', data: selfGraded, merge: false }]));
+  await expectAllow('HC-NS mở phiếu tự đánh giá của mình', hrW({ uid: 'hro-hc', email: 'hro-hc@mig.com.vn' }, [{ id: 'hro-rev-hc', data: { ...selfGraded, status: 'S', body: { ...selfGraded.body, m: [], g: '' } }, merge: false }]));
+  await expectDeny('HC-NS không tự ghi điểm quản lý', hrW({ uid: 'hro-hc', email: 'hro-hc@mig.com.vn' }, [{ id: 'hro-rev-hc', data: { ...selfGraded, status: 'S', up: '2026-12-02T00:00:00.000Z', body: { ...selfGraded.body, m: [{ id: 'a', score: 90 }], g: '' } }, merge: false }]));
+  await expectAllow('HC-NS lưu điểm tự đánh giá của mình', hrW({ uid: 'hro-hc', email: 'hro-hc@mig.com.vn' }, [{ id: 'hro-rev-hc', data: { ...selfGraded, status: 'S', up: '2026-12-02T00:00:00.000Z', body: { ...selfGraded.body, s: [{ id: 'a', score: 70 }], m: [], g: '' } }, merge: false }]));
+  const adminRev = {
+    id: 'hro-rev-admin', kind: 'REV', entity: 'MIG', status: 'S', dept: 'BAN_TONG_GIAM_DOC', owner: 'boss-1', viewers: [],
+    body: { title: 'Quản trị', note: '', s: [], m: [], g: '', hn: '' },
+    by: 'boss-1', at: stamp, up: stamp
+  };
+  await expectAllow('quản trị mở phiếu tự đánh giá', hrW({ uid: 'boss-1', email: 'owner@mig.com.vn', admin: true }, [{ id: 'hro-rev-admin', data: adminRev, merge: false }]));
+  await expectAllow('quản trị lưu điểm tự đánh giá', hrW({ uid: 'boss-1', email: 'owner@mig.com.vn', admin: true }, [{ id: 'hro-rev-admin', data: { ...adminRev, up: '2026-12-02T00:00:00.000Z', body: { ...adminRev.body, s: [{ id: 'a', score: 80 }] } }, merge: false }]));
+  await expectDeny('quản trị không tự xếp loại', hrW({ uid: 'boss-1', email: 'owner@mig.com.vn', admin: true }, [{ id: 'hro-rev-admin', data: { ...adminRev, status: 'H', up: '2026-12-03T00:00:00.000Z', body: { ...adminRev.body, g: 'Tốt' } }, merge: false }]));
+  await expectAllow('HC-NS xếp loại phiếu người khác', hrW({ uid: 'hro-hc', email: 'hro-hc@mig.com.vn' }, [{ id: 'hro-rev-1', data: { ...review, status: 'H', up: '2026-12-04T00:00:00.000Z', body: { ...review.body, m: [{ id: 'a', score: 80 }], g: 'Tốt' } }, merge: false }]));
+
+  const kpiSet = {
+    id: 'hro-set-1', kind: 'SET', entity: 'MIG', status: 'Y', dept: 'PHONG_KINH_DOANH', owner: 'hro-hc', viewers: [],
+    body: { title: 'KPI kinh doanh', note: '', criteria: [{ id: 'a', name: 'Tiến độ', weight: 100, target: 'Đúng hạn' }] },
+    by: 'hro-hc', at: stamp, up: stamp
+  };
+  await expectAllow('HC-NS tạo bộ KPI', hrW({ uid: 'hro-hc', email: 'hro-hc@mig.com.vn' }, [{ id: 'hro-set-1', data: kpiSet, merge: false }]));
+  await expectAllow('nhân viên phòng đọc bộ KPI', getDocs(query(collection(staff, 'erp_hr_office'), where('kind', '==', 'SET'), where('dept', '==', 'PHONG_KINH_DOANH'), where('entity', '==', 'MIG'))));
+  await expectDeny('phòng khác không đọc bộ KPI', getDocs(query(collection(hroMvn, 'erp_hr_office'), where('kind', '==', 'SET'), where('dept', '==', 'PHONG_KINH_DOANH'), where('entity', '==', 'MIG'))));
+  await expectDeny('nhân viên không xóa hồ sơ', deleteDoc(hroRef(staff, 'hro-req-1')));
+  await expectAllow('quản trị xóa hồ sơ nhân sự', deleteDoc(hroRef(claimAdmin, 'hro-req-1')));
+
+  // Phân hệ 19 duyệt phiếu 26_CONG_VAN: Từ chối từng vượt trần 1000 biểu thức (Duyệt thì vừa lọt).
+  const cvPerson = (id: string, email: string, departmentCode: string, role = 'STAFF') => ({
+    id, fullName: 'Người thử', email, departmentCode, role, roleCode: role, accountKind: 'STAFF', entity: 'MIG', status: 'ACTIVE', customSubsystems: []
+  });
+  const cvTicket = (id: string) => ({
+    id, title: 'Công văn đi: Trích yếu thử (2026-03-02)', dept: 'Phòng Kinh doanh', requester: 'Kinh doanh thử',
+    requesterUid: 'cv-kd', createdByUid: 'cv-kd', entity: 'MIG', status: 'Chờ phê duyệt', createdAt: '15/12/2026',
+    sourceType: 'erp_office_registers', sourceId: 'cvout-x', moduleCode: '26_CONG_VAN', kind: 'OUT', updatedAt: '2026-12-15T01:00:00.000Z'
+  });
+  const cvIds = ['apr-cv-ok', 'apr-cv-no', 'apr-cv-mail', 'apr-cv-deny', 'apr-cv-self', 'apr-cv-empty', 'apr-cv-swap', 'apr-cv-seal'];
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const root = ctx.firestore();
+    await setDoc(doc(root, 'erp_users', 'cv-kd'), cvPerson('cv-kd', 'cv-kd@mig.com.vn', 'PHONG_KINH_DOANH'));
+    await setDoc(doc(root, 'erp_users', 'cv-kd2'), cvPerson('cv-kd2', 'cv-kd2@mig.com.vn', 'PHONG_KINH_DOANH'));
+    await setDoc(doc(root, 'erp_users', 'cv-tgd'), cvPerson('cv-tgd', 'cv-tgd@mig.com.vn', 'BAN_TONG_GIAM_DOC', 'SUPREME_ADMIN'));
+    // Tổng GĐ chỉ gắn hồ sơ qua email (mã hồ sơ khác uid).
+    await setDoc(doc(root, 'erp_users', 'prof-cv-tgd2'), cvPerson('prof-cv-tgd2', 'cv-tgd2@mig.com.vn', 'BAN_TONG_GIAM_DOC', 'SUPREME_ADMIN'));
+    await setDoc(doc(root, 'erp_user_by_email', 'cv-tgd2@mig.com.vn'), { profileId: 'prof-cv-tgd2', email: 'cv-tgd2@mig.com.vn' });
+    for (const id of cvIds) await setDoc(doc(root, 'erp_approvals', id), id === 'apr-cv-seal' ? { ...cvTicket(id), kind: 'REQ', title: 'Đề nghị đóng dấu thử' } : cvTicket(id));
+  });
+  const cvDb = (uid: string, email: string) => testEnv.authenticatedContext(uid, { email, email_verified: true }).firestore();
+  const cvBoard = cvDb('cv-tgd', 'cv-tgd@mig.com.vn');
+  const cvBoardMail = cvDb('uid-cv-tgd2', 'cv-tgd2@mig.com.vn');
+  // Đúng dạng ghi của decideApproval (ERPContext): setDoc merge cả phiếu.
+  const cvDecide = (fs: ReturnType<typeof cvDb>, id: string, uid: string, decision: string, reason: string, extra: Record<string, unknown> = {}) =>
+    setDoc(doc(fs, 'erp_approvals', id), {
+      ...cvTicket(id), ...extra, status: decision,
+      ...(decision === 'Từ chối' ? { rejectReason: reason } : {}),
+      decisionComment: reason, approvedBy: 'Tổng Giám đốc', approvedByUid: uid, approverEntity: 'MIG', approverDept: 'BAN_TONG_GIAM_DOC',
+      approvedAt: '16/12/2026', decidedByUid: uid, updatedAt: '2026-12-16T01:00:00.000Z'
+    }, { merge: true });
+  await expectAllow('Tổng GĐ duyệt công văn đi', cvDecide(cvBoard, 'apr-cv-ok', 'cv-tgd', 'Đã phê duyệt', ''));
+  await expectAllow('Tổng GĐ từ chối công văn đi có lý do', cvDecide(cvBoard, 'apr-cv-no', 'cv-tgd', 'Từ chối', 'Sai số liệu ở mục 2'));
+  await expectAllow('Tổng GĐ từ chối đề nghị đóng dấu', cvDecide(cvBoard, 'apr-cv-seal', 'cv-tgd', 'Từ chối', 'Chưa đủ hồ sơ', { kind: 'REQ', title: 'Đề nghị đóng dấu thử' }));
+  await expectAllow('Tổng GĐ gắn hồ sơ qua email từ chối công văn đi', cvDecide(cvBoardMail, 'apr-cv-mail', 'uid-cv-tgd2', 'Từ chối', 'Trả lại'));
+  await expectDeny('nhân viên không liên quan không từ chối được', cvDecide(cvDb('cv-kd2', 'cv-kd2@mig.com.vn'), 'apr-cv-deny', 'cv-kd2', 'Từ chối', 'Không đồng ý'));
+  await expectDeny('nhân viên không liên quan không duyệt được', cvDecide(cvDb('cv-kd2', 'cv-kd2@mig.com.vn'), 'apr-cv-deny', 'cv-kd2', 'Đã phê duyệt', ''));
+  await expectDeny('người trình không tự từ chối phiếu', cvDecide(cvDb('cv-kd', 'cv-kd@mig.com.vn'), 'apr-cv-self', 'cv-kd', 'Từ chối', 'Rút lại'));
+  await expectDeny('từ chối thiếu lý do bị chặn', cvDecide(cvBoard, 'apr-cv-empty', 'cv-tgd', 'Từ chối', ''));
+  await expectDeny('không đổi nguồn phiếu khi từ chối', cvDecide(cvBoard, 'apr-cv-swap', 'cv-tgd', 'Từ chối', 'Lý do', { sourceType: 'erp_contracts' }));
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const root = ctx.firestore();
+    assert.equal((await getDoc(doc(root, 'erp_approvals', 'apr-cv-no'))).get('status'), 'Từ chối');
+    assert.equal((await getDoc(doc(root, 'erp_approvals', 'apr-cv-no'))).get('rejectReason'), 'Sai số liệu ở mục 2');
+    assert.equal((await getDoc(doc(root, 'erp_approvals', 'apr-cv-ok'))).get('status'), 'Đã phê duyệt');
+    assert.equal((await getDoc(doc(root, 'erp_approvals', 'apr-cv-deny'))).get('status'), 'Chờ phê duyệt');
+  });
+
+  // Kiêm nhiệm có quyền thao tác: erp_users.extraDeptUntil = { mã phòng: hạn (ms) } do máy chủ ghi (functions/src/extraDepartments.ts).
+  {
+    const FAR = Date.UTC(9999, 11, 31);
+    const PAST = Date.now() - 60 * 1000;
+    const secUser = (id: string, extra: Record<string, unknown>) => ({
+      id, fullName: id, email: `${id}@mig.com.vn`, role: 'STAFF', roleCode: 'STAFF', accountKind: 'STAFF',
+      departmentCode: 'PHONG_CSKH_BAO_HANH', entity: 'MIG', status: 'ACTIVE', ...extra,
+    });
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      const db = ctx.firestore();
+      await setDoc(doc(db, 'erp_users', 'sec-tung'), secUser('sec-tung', { extraDeptUntil: { PHONG_MUA_HANG_KHO: FAR, KHOI_RD_CONG_NGHE: FAR } }));
+      await setDoc(doc(db, 'erp_users', 'sec-old'), secUser('sec-old', { extraDeptUntil: { PHONG_MUA_HANG_KHO: PAST, KHOI_RD_CONG_NGHE: PAST } }));
+      await setDoc(doc(db, 'erp_users', 'sec-plain'), secUser('sec-plain', {}));
+      await setDoc(doc(db, 'erp_users', 'sec-head'), secUser('sec-head', { role: 'DEPT_HEAD', roleCode: 'DEPT_HEAD', departmentCode: 'PHONG_QA_QC', extraDeptUntil: { PHONG_KINH_DOANH: FAR } }));
+      await setDoc(doc(db, 'erp_users', 'sec-kdhead'), secUser('sec-kdhead', { role: 'DEPT_HEAD', roleCode: 'DEPT_HEAD', departmentCode: 'PHONG_KINH_DOANH' }));
+      await setDoc(doc(db, 'erp_users', 'sec-admin'), secUser('sec-admin', { role: 'SUPREME_ADMIN', roleCode: 'SUPREME_ADMIN', departmentCode: 'BAN_TONG_GIAM_DOC', entity: 'ALL' }));
+      // Trưởng phòng kiêm nhiệm (extraDeptHeadUntil do máy chủ ghi): còn hạn / hết hạn.
+      await setDoc(doc(db, 'erp_users', 'sec-kdhead-kn'), secUser('sec-kdhead-kn', { extraDeptUntil: { PHONG_KINH_DOANH: FAR }, extraDeptHeadUntil: { PHONG_KINH_DOANH: FAR } }));
+      await setDoc(doc(db, 'erp_users', 'sec-kdhead-old'), secUser('sec-kdhead-old', { extraDeptUntil: { PHONG_KINH_DOANH: PAST }, extraDeptHeadUntil: { PHONG_KINH_DOANH: PAST } }));
+      await setDoc(doc(db, 'erp_users', 'sec-kdhead-locked'), secUser('sec-kdhead-locked', { status: 'LOCKED', extraDeptHeadUntil: { PHONG_KINH_DOANH: FAR } }));
+    });
+    const as = (uid: string, extra: Record<string, unknown> = {}) =>
+      testEnv.authenticatedContext(uid, { email: `${uid}@mig.com.vn`, email_verified: true, ...extra }).firestore();
+    const tung = as('sec-tung');
+    const old = as('sec-old');
+    const plain = as('sec-plain');
+    const secAdmin = as('sec-admin', { admin: true });
+    const inv = (id: string, entity = 'MIG') => ({ id, sku: 'SKU-K', name: 'Linh kien', stockQty: 1, unitPrice: 10, entity });
+
+    // Thao tác thật ở phòng kiêm nhiệm (Mua hàng – Kho: kho hàng)
+    await expectAllow('kiêm nhiệm Mua hàng – Kho ghi kho', setDoc(doc(tung, 'erp_inventory', 'inv-sec-1'), inv('inv-sec-1')));
+    await expectAllow('kiêm nhiệm Mua hàng – Kho sửa kho', updateDoc(doc(tung, 'erp_inventory', 'inv-sec-1'), { stockQty: 5 }));
+    await expectDeny('không kiêm nhiệm thì không ghi kho', setDoc(doc(plain, 'erp_inventory', 'inv-sec-2'), inv('inv-sec-2')));
+    await expectDeny('kiêm nhiệm vẫn đúng pháp nhân', setDoc(doc(tung, 'erp_inventory', 'inv-sec-3'), inv('inv-sec-3', 'MVN')));
+    await expectDeny('kiêm nhiệm hết hạn thì mất quyền', setDoc(doc(old, 'erp_inventory', 'inv-sec-4'), inv('inv-sec-4')));
+    await expectDeny('kiêm nhiệm hết hạn không sửa kho', updateDoc(doc(old, 'erp_inventory', 'inv-sec-1'), { stockQty: 7 }));
+    // Ban Công nghệ: người kiêm nhiệm ghi phiếu đánh giá khả thi
+    const tech = (uid: string, id: string) => ({
+      recordKind: 'PRODUCTION_COST', costSource: 'CONG_NGHE', feasible: true, costVnd: 5000, leadId: id, entity: 'MIG',
+      status: 'DRAFT', code: 'KT-K', title: 'Danh gia kha thi', description: 'Mo ta', id: `ptech-${id}`,
+      history: [{ at: '2026-12-17', by: 'x', byUid: uid, from: '', to: 'DRAFT', comment: 'x' }], requestedByUid: uid,
+    });
+    await expectAllow('kiêm nhiệm Ban Công nghệ ghi phiếu đánh giá', setDoc(doc(tung, 'erp_ecn', 'ptech-lead-sec'), tech('sec-tung', 'lead-sec')));
+    await expectDeny('hết hạn kiêm nhiệm Ban Công nghệ thì không ghi', setDoc(doc(old, 'erp_ecn', 'ptech-lead-old'), tech('sec-old', 'lead-old')));
+    await expectDeny('không kiêm nhiệm Ban Công nghệ thì không ghi', setDoc(doc(plain, 'erp_ecn', 'ptech-lead-plain'), tech('sec-plain', 'lead-plain')));
+
+    // Không thành trưởng phòng qua kiêm nhiệm: trưởng QA kiêm Kinh doanh không làm được việc của Trưởng phòng KD
+    const pol = (id: string) => ({ id, code: 'GIA-K', productName: 'C8i', basePrice: 10, entity: 'MIG' });
+    await expectAllow('đối chứng: Trưởng phòng KD tạo chính sách giá', setDoc(doc(as('sec-kdhead'), 'erp_price_policies', 'pol-sec-1'), pol('pol-sec-1')));
+    await expectDeny('trưởng phòng khác kiêm KD không thành Trưởng phòng KD', setDoc(doc(as('sec-head'), 'erp_price_policies', 'pol-sec-2'), pol('pol-sec-2')));
+    // Chức danh trưởng phòng ở phòng kiêm nhiệm (extraDeptHeadUntil): có quyền trưởng phòng ở phòng đó
+    await expectAllow('trưởng phòng KD kiêm nhiệm tạo chính sách giá', setDoc(doc(as('sec-kdhead-kn'), 'erp_price_policies', 'pol-sec-3'), pol('pol-sec-3')));
+    await expectAllow('trưởng phòng KD kiêm nhiệm sửa chính sách giá', updateDoc(doc(as('sec-kdhead-kn'), 'erp_price_policies', 'pol-sec-3'), { basePrice: 12 }));
+    await expectDeny('trưởng phòng kiêm nhiệm vẫn không sửa giá vốn', setDoc(doc(as('sec-kdhead-kn'), 'erp_price_policies', 'pol-sec-6'), { ...pol('pol-sec-6'), costPrice: 1 }));
+    await expectDeny('hết hạn trưởng phòng kiêm nhiệm thì mất quyền', setDoc(doc(as('sec-kdhead-old'), 'erp_price_policies', 'pol-sec-4'), pol('pol-sec-4')));
+    await expectDeny('tài khoản khóa không dùng quyền trưởng phòng kiêm nhiệm', setDoc(doc(as('sec-kdhead-locked'), 'erp_price_policies', 'pol-sec-5'), pol('pol-sec-5')));
+
+    // Không ai ghi extraDeptUntil từ ứng dụng
+    await expectDeny('tự thêm phòng kiêm nhiệm', updateDoc(doc(plain, 'erp_users', 'sec-plain'), { extraDeptUntil: { PHONG_TAI_CHINH_KE_TOAN: FAR } }));
+    await expectDeny('tự gia hạn phòng kiêm nhiệm', updateDoc(doc(old, 'erp_users', 'sec-old'), { extraDeptUntil: { PHONG_MUA_HANG_KHO: FAR } }));
+    await expectDeny('tự xóa rồi đặt lại phòng kiêm nhiệm', updateDoc(doc(tung, 'erp_users', 'sec-tung'), { extraDeptUntil: { PHONG_KINH_DOANH: FAR } }));
+    await expectDeny('tự cấp quyền trưởng phòng kiêm nhiệm', updateDoc(doc(plain, 'erp_users', 'sec-plain'), { extraDeptHeadUntil: { PHONG_KINH_DOANH: FAR } }));
+    await expectDeny('tự gia hạn trưởng phòng kiêm nhiệm', updateDoc(doc(as('sec-kdhead-old'), 'erp_users', 'sec-kdhead-old'), { extraDeptHeadUntil: { PHONG_KINH_DOANH: FAR } }));
+    await expectAllow('trưởng phòng kiêm nhiệm tự đổi tên vẫn được', updateDoc(doc(as('sec-kdhead-kn'), 'erp_users', 'sec-kdhead-kn'), { fullName: 'Trang' }));
+    await expectDeny('admin ứng dụng không cấp trưởng phòng kiêm nhiệm', updateDoc(doc(secAdmin, 'erp_users', 'sec-plain'), { extraDeptHeadUntil: { PHONG_QA_QC: FAR } }));
+    await expectDeny('admin không tạo hồ sơ kèm trưởng phòng kiêm nhiệm', setDoc(doc(secAdmin, 'erp_users', 'sec-new2'), { ...secUser('sec-new2', {}), extraDeptHeadUntil: { PHONG_QA_QC: FAR } }));
+    await expectAllow('tự đổi tên vẫn được khi có phòng kiêm nhiệm', updateDoc(doc(tung, 'erp_users', 'sec-tung'), { fullName: 'Tùng' }));
+    await expectAllow('ghi gộp giữ nguyên phòng kiêm nhiệm vẫn được', setDoc(doc(tung, 'erp_users', 'sec-tung'), { id: 'sec-tung', fullName: 'Tùng 2' }, { merge: true }));
+    await expectDeny('admin ứng dụng cũng không sửa phòng kiêm nhiệm', updateDoc(doc(secAdmin, 'erp_users', 'sec-plain'), { extraDeptUntil: { PHONG_QA_QC: FAR } }));
+    await expectAllow('đối chứng: admin sửa trường khác của hồ sơ có phòng kiêm nhiệm', updateDoc(doc(secAdmin, 'erp_users', 'sec-tung'), { title: 'Nhân viên' }));
+    await expectDeny('admin không tạo hồ sơ kèm phòng kiêm nhiệm', setDoc(doc(secAdmin, 'erp_users', 'sec-new'), { ...secUser('sec-new', {}), extraDeptUntil: { PHONG_QA_QC: FAR } }));
+    await expectAllow('đối chứng: admin tạo hồ sơ thường', setDoc(doc(secAdmin, 'erp_users', 'sec-new'), secUser('sec-new', {})));
+
+    // Máy chủ cập nhật hết hạn (trường bị xóa): mất quyền
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await updateDoc(doc(ctx.firestore(), 'erp_users', 'sec-tung'), { extraDeptUntil: {} });
+    });
+    await expectDeny('máy chủ gỡ phòng kiêm nhiệm thì mất quyền', setDoc(doc(tung, 'erp_inventory', 'inv-sec-5'), inv('inv-sec-5')));
+  }
+
+  // ---- Trung tâm Nghiên cứu PTSP: nhóm quyền riêng TT_NC_PTSP (12/2026)
+  {
+    const FAR = Date.UTC(9999, 11, 31);
+    const ttUser = (id: string, extra: Record<string, unknown>) => ({
+      id, fullName: id, email: `${id}@mig.com.vn`, role: 'STAFF', roleCode: 'STAFF', accountKind: 'STAFF',
+      departmentCode: 'TT_NC_PTSP', departmentName: 'Trung tâm nghiên cứu phát triển sản phẩm', entity: 'MIG', status: 'ACTIVE', ...extra,
+    });
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      const db = ctx.firestore();
+      await setDoc(doc(db, 'erp_users', 'tt-staff'), ttUser('tt-staff', {}));
+      await setDoc(doc(db, 'erp_users', 'tt-head'), ttUser('tt-head', { role: 'DEPT_HEAD', roleCode: 'DEPT_HEAD' }));
+      await setDoc(doc(db, 'erp_users', 'tt-kn'), ttUser('tt-kn', { departmentCode: 'PHONG_CSKH_BAO_HANH', extraDeptUntil: { TT_NC_PTSP: FAR } }));
+      await setDoc(doc(db, 'erp_users', 'tt-board'), ttUser('tt-board', { departmentCode: 'BAN_TONG_GIAM_DOC', role: 'DEPT_HEAD', roleCode: 'DEPT_HEAD' }));
+      await setDoc(doc(db, 'erp_payments', 'pay-tt'), { id: 'pay-tt', receiptCode: 'pay-tt', entity: 'MIG', amount: 1 });
+    });
+    const as = (uid: string) =>
+      testEnv.authenticatedContext(uid, { email: `${uid}@mig.com.vn`, email_verified: true }).firestore();
+    const ttStaff = as('tt-staff');
+    const ttHead = as('tt-head');
+    // Ban TGĐ có claim departmentCode như tài khoản cấp bằng provision-login (không có claim thì duyệt erp_ecn
+    // chạm trần 1000 biểu thức, có từ trước, xem branch1.rules.test.ts).
+    const ttBoard = testEnv.authenticatedContext('tt-board', { email: 'tt-board@mig.com.vn', email_verified: true, departmentCode: 'BAN_TONG_GIAM_DOC' }).firestore();
+
+    // Quyền phân hệ đọc từ erp_departments/dept-perm-ttptsp; chưa có bản ghi thì đóng.
+    await expectDeny('TT PTSP chưa có cấu hình quyền phòng: không đọc phân hệ KD08', getDoc(doc(ttStaff, 'erp_payments', 'pay-tt')));
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'erp_departments', 'dept-perm-ttptsp'), {
+        id: 'dept-perm-ttptsp', code: 'TT_NC_PTSP', name: 'Trung tâm nghiên cứu phát triển sản phẩm', allowedSubsystems: ['KD08'],
+      });
+    });
+    await expectAllow('TT PTSP đọc phân hệ có trong cấu hình phòng', getDoc(doc(ttStaff, 'erp_payments', 'pay-tt')));
+
+    // Đánh giá khả thi kỹ thuật (ptech-*): Trung tâm vẫn ghi được như khi còn chung nhóm quyền Ban Công nghệ.
+    const tech = (uid: string, id: string, entity = 'MIG') => ({
+      recordKind: 'PRODUCTION_COST', costSource: 'CONG_NGHE', feasible: true, costVnd: 5000, leadId: id, entity,
+      status: 'DRAFT', code: 'KT-TT', title: 'Danh gia kha thi', description: 'Mo ta', id: `ptech-${id}`,
+      history: [{ at: '2026-12-18', by: 'x', byUid: uid, from: '', to: 'DRAFT', comment: 'x' }], requestedByUid: uid,
+    });
+    await expectAllow('TT PTSP ghi phiếu đánh giá khả thi', setDoc(doc(ttStaff, 'erp_ecn', 'ptech-lead-tt'), tech('tt-staff', 'lead-tt')));
+    await expectAllow('kiêm nhiệm TT PTSP ghi phiếu đánh giá khả thi', setDoc(doc(as('tt-kn'), 'erp_ecn', 'ptech-lead-ttkn'), tech('tt-kn', 'lead-ttkn')));
+    await expectDeny('TT PTSP không ghi phiếu khác pháp nhân', setDoc(doc(ttStaff, 'erp_ecn', 'ptech-lead-ttmvn'), tech('tt-staff', 'lead-ttmvn', 'MVN')));
+
+    // Đợt đánh giá quý (erp_ecn, PRODUCT_REVIEW_ROUND): TT lập và trình; chỉ Ban TGĐ chốt.
+    const hist = (uid: string, from: string, to: string) => ({ at: '2027-01-05', by: uid, byUid: uid, from, to, comment: '' });
+    const round = {
+      id: 'prr-MIG-2027-Q1', code: 'DGSP-2027-Q1', recordKind: 'PRODUCT_REVIEW_ROUND', title: 'Đợt đánh giá đề xuất sản phẩm Q1/2027',
+      description: '', productCode: '', status: 'DRAFT', entity: 'MIG', quarter: '2027-Q1', criteria: [], items: [],
+      requestedBy: 'tt-head', requestedByUid: 'tt-head', history: [hist('tt-head', '', 'DRAFT')],
+    };
+    await expectAllow('TT PTSP lập đợt đánh giá quý', setDoc(doc(ttHead, 'erp_ecn', round.id), round));
+    const submitted = { ...round, status: 'PENDING_APPROVAL', history: [...round.history, hist('tt-head', 'DRAFT', 'PENDING_APPROVAL')] };
+    await expectAllow('Trưởng TT trình đợt', setDoc(doc(ttHead, 'erp_ecn', round.id), submitted));
+    const closed = (uid: string) => ({ ...submitted, status: 'APPROVED', history: [...submitted.history, hist(uid, 'PENDING_APPROVAL', 'APPROVED')] });
+    await expectDeny('Trưởng TT không tự chốt đợt', setDoc(doc(ttHead, 'erp_ecn', round.id), closed('tt-head')));
+    await expectAllow('Ban TGĐ chốt đợt', setDoc(doc(ttBoard, 'erp_ecn', round.id), closed('tt-board')));
+
+    // Ý tưởng sản phẩm: Trưởng TT không quyết định chủ trương (không phải Trưởng Ban Công nghệ).
+    const idea = {
+      id: 'idea-tt-1', code: 'YT-TT-1', recordKind: 'PRODUCT_IDEA', title: 'Y tuong', description: 'Mo ta', productCode: '',
+      status: 'DRAFT', entity: 'MIG', requestedByUid: 'tt-staff', history: [hist('tt-staff', '', 'DRAFT')],
+    };
+    await expectAllow('TT PTSP ghi nhận ý tưởng', setDoc(doc(ttStaff, 'erp_ecn', idea.id), idea));
+    const pendingIdea = { ...idea, status: 'PENDING_APPROVAL', reviewRoundId: round.id, history: [...idea.history, hist('tt-staff', 'DRAFT', 'PENDING_APPROVAL')] };
+    await expectAllow('TT PTSP trình ý tưởng trong đợt', setDoc(doc(ttStaff, 'erp_ecn', idea.id), pendingIdea));
+    const goIdea = (uid: string) => ({ ...pendingIdea, status: 'APPROVED', history: [...pendingIdea.history, hist(uid, 'PENDING_APPROVAL', 'APPROVED')] });
+    await expectDeny('Trưởng TT không duyệt Go', setDoc(doc(ttHead, 'erp_ecn', idea.id), goIdea('tt-head')));
+    await expectAllow('Ban TGĐ duyệt Go', setDoc(doc(ttBoard, 'erp_ecn', idea.id), goIdea('tt-board')));
+  }
 
   await testEnv.cleanup();
   console.log('firestore.rules.test.ts: all assertions passed');

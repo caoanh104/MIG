@@ -7,12 +7,15 @@ import { ERPAsset, AssetAssignmentRecord } from '../../types/erp';
 import { LegalEntityId } from '../../types/mig';
 import { RD_EQUIPMENT_BY_DEPT } from '../../data/migData';
 import { DemoDataBanner } from '../common/DemoDataBanner';
-import { COMPANY_CONFIG, generateAutoSignatureDataUrl } from '../../config/company';
+import { generateAutoSignatureDataUrl, getCompanyProfile } from '../../config/company';
+import { vietnamDate, vietnamYear } from '../../utils/vietnamYear';
+import { representativeSignature } from '../../utils/companyRepresentative';
+import { buildAssetQrLabelHtml } from '../../utils/assetQrLabel';
 import {
-  printAssetHandoverA4,
-  exportAssetHandoverToWord,
   buildAssetHandoverHtml
 } from '../../utils/wordExportUtils';
+import { buildMovementHtml, downloadMovementWord, printMovementA4 } from './officeAssets/officePrint';
+import { isOfficeAsset, movementLabel } from '../../utils/officeAssets';
 import { printHtmlDocument } from '../../utils/printUtils';
 import { generateQrSvg } from '../../utils/qrCode';
 import { buildApprovalRequest } from '../../utils/approvals';
@@ -96,7 +99,7 @@ export const AssetManager: React.FC<AssetManagerProps> = ({
   const assetDraft = useDraftAutosave('asset-create', { newCode, newName, newModel, newSerial, newValue, newSpecs });
 
   const filteredAssets = assets.filter(
-    (a) => selectedEntity === 'ALL' || a.entity === selectedEntity
+    (a) => (selectedEntity === 'ALL' || a.entity === selectedEntity) && !isOfficeAsset(a)
   );
 
   /**
@@ -105,31 +108,13 @@ export const AssetManager: React.FC<AssetManagerProps> = ({
   const handlePrintQrLabel = async (asset: ERPAsset) => {
     const verifyUrl = getPublicAssetQrUrl(asset.assetCode);
     const qrSvg = await generateQrSvg(verifyUrl, 150);
-    const labelHtml = `
-      <div style="border:2px solid #0f172a; border-radius:10px; padding:16px; max-width:440px; margin:20px auto; font-family:Arial, sans-serif;">
-        <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:2px solid #0f172a; padding-bottom:8px; margin-bottom:12px;">
-          <div>
-            <div style="font-weight:900; font-size:13pt; color:#1e3a8a;">${COMPANY_CONFIG.upperName}</div>
-            <div style="font-size:9.5pt; color:#334155;">TEM ĐỊNH DANH & TRUY XUẤT TÀI SẢN MÃ QR</div>
-          </div>
-          <div style="font-family:monospace; font-weight:bold; font-size:11pt; background:#0f172a; color:#fff; padding:4px 8px; border-radius:4px;">
-            ${asset.entity}
-          </div>
-        </div>
-        <table class="no-border" style="width:100%; border:none; margin:0;">
-          <tr class="no-border">
-            <td class="no-border" style="width:160px; text-align:center; vertical-align:middle; border:none;">
-              ${qrSvg}
-              <div style="font-family:monospace; font-size:9pt; font-weight:bold; margin-top:4px;">Quét QR Kiểm Tra</div>
-            </td>
-            <td class="no-border" style="vertical-align:top; padding-left:12px; border:none; font-size:10.5pt;">
-              <div style="margin-bottom:6px;">Mã tài sản: <strong style="font-family:monospace; font-size:12pt;">${asset.assetCode}</strong></div>
-              <div style="margin-bottom:6px;">Tên thiết bị: <strong>${asset.name}</strong></div>
-            </td>
-          </tr>
-        </table>
-      </div>
-    `;
+    const labelHtml = buildAssetQrLabelHtml({
+      companyName: getCompanyProfile(asset.entity).upperName,
+      entity: asset.entity,
+      assetCode: asset.assetCode,
+      name: asset.name,
+      qrSvg
+    });
     printHtmlDocument(`Tem_QR_${asset.assetCode}`, labelHtml);
   };
 
@@ -140,11 +125,11 @@ export const AssetManager: React.FC<AssetManagerProps> = ({
     e.preventDefault();
     if (!assignModalAsset) return;
 
-    const handoverCode = `BBBG-TS-2026-0${(assignModalAsset.assignmentHistory?.length || 0) + 1}`;
+    const handoverCode = `BBBG-TS-${vietnamYear()}-0${(assignModalAsset.assignmentHistory?.length || 0) + 1}`;
     const newRecord: AssetAssignmentRecord = {
       id: `ah-${Date.now()}`,
       handoverCode,
-      date: new Date().toLocaleDateString('vi-VN'),
+      date: vietnamDate(),
       fromPerson: `Phòng Quản trị Thiết bị (${ assignModalAsset.holderName })`,
       toPerson,
       toPosition,
@@ -153,22 +138,7 @@ export const AssetManager: React.FC<AssetManagerProps> = ({
       condition,
       purpose,
       approvalStatus: 'PENDING',
-      giverSignature: canSignSeal
-        ? {
-            signed: true,
-            signerName: COMPANY_CONFIG.representativeName,
-            signerTitle: COMPANY_CONFIG.representativeTitle,
-            signedAt: new Date().toLocaleString('vi-VN'),
-            signatureDataUrl: generateAutoSignatureDataUrl(
-              COMPANY_CONFIG.representativeName,
-              COMPANY_CONFIG.representativeTitle,
-              true,
-              assignModalAsset.entity
-            ),
-            method: 'auto',
-            hasRedSeal: true
-          }
-        : undefined,
+      giverSignature: canSignSeal ? representativeSignature(assignModalAsset.entity) : undefined,
       receiverSignature: {
         signed: true,
         signerName: toPerson,
@@ -231,9 +201,9 @@ export const AssetManager: React.FC<AssetManagerProps> = ({
       serialNumber: newSerial || `SN-${Date.now().toString().slice(-6)}`,
       model: newModel || 'MIG Industrial Spec',
       value: Number(newValue) || 0,
-      purchaseDate: new Date().toLocaleDateString('vi-VN'),
-      warrantyUntil: '31/12/2028',
-      calibrationDate: new Date().toLocaleDateString('vi-VN'),
+      purchaseDate: vietnamDate(),
+      warrantyUntil: `31/12/${vietnamYear() + 2}`,
+      calibrationDate: vietnamDate(),
       status: 'IN_USE',
       holderName: handoverStaff[0]?.fullName || 'Chưa bàn giao',
       holderPosition: handoverStaff[0]?.title || '',
@@ -284,6 +254,11 @@ export const AssetManager: React.FC<AssetManagerProps> = ({
         </div>
 
         {/* Asset Cards with QR Code, Handover & Print Controls */}
+        {filteredAssets.length === 0 && (
+          <p className="text-xs text-slate-500">
+            Chưa có thẻ thiết bị kỹ thuật trong phạm vi đang xem. Bảng 159 danh mục bên dưới là số liệu minh họa. Tài sản văn phòng nằm ở tab Danh mục.
+          </p>
+        )}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
           {filteredAssets.map((asset) => {
             const verifyUrl = getPublicAssetQrUrl(asset.assetCode);
@@ -563,13 +538,13 @@ export const AssetManager: React.FC<AssetManagerProps> = ({
               </div>
               <div className="flex items-center gap-2">
                 <button
-                  onClick={() => printAssetHandoverA4(historyModalAsset)}
+                  onClick={() => printMovementA4(historyModalAsset)}
                   className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold flex items-center gap-1.5"
                 >
                   <Printer className="w-3.5 h-3.5" /> In Biên Bản Bàn Giao A4
                 </button>
                 <button
-                  onClick={() => exportAssetHandoverToWord(historyModalAsset)}
+                  onClick={() => downloadMovementWord(historyModalAsset)}
                   className="px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-bold flex items-center gap-1.5"
                 >
                   <FileDown className="w-3.5 h-3.5" /> Xuất Word (.doc)
@@ -600,7 +575,7 @@ export const AssetManager: React.FC<AssetManagerProps> = ({
                         <span className="text-slate-500">{rec.date}</span>
                       </div>
                       <div>
-                        Người nhận: <strong>{rec.toPerson}</strong> ({rec.toPosition})
+                        {movementLabel(rec.movementKind)} · Người nhận: <strong>{rec.toPerson}</strong> ({rec.toPosition})
                       </div>
                       <div className="text-slate-600">Bộ phận: {rec.toDepartment}</div>
                       <div className="text-[11px] text-slate-500">Mục đích: {rec.purpose}</div>
@@ -612,7 +587,15 @@ export const AssetManager: React.FC<AssetManagerProps> = ({
               {/* A4 Preview */}
               <div
                 className="bg-white p-6 rounded-xl border border-slate-300 shadow-inner overflow-x-auto text-slate-900"
-                dangerouslySetInnerHTML={{ __html: buildAssetHandoverHtml(historyModalAsset) }}
+                dangerouslySetInnerHTML={{
+                  __html: (() => {
+                    const latest = historyModalAsset.assignmentHistory?.[0];
+                    if (latest && (latest.movementKind === 'THU_HOI' || latest.movementKind === 'DIEU_CHUYEN')) {
+                      return buildMovementHtml(historyModalAsset, latest);
+                    }
+                    return buildAssetHandoverHtml(historyModalAsset);
+                  })()
+                }}
               />
             </div>
           </div>

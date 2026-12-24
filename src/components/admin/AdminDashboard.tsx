@@ -13,13 +13,16 @@ import {
   PERSONNEL_STRUCTURE,
   CORE_PLATFORMS
 } from '../../data/migData';
-import { downloadCsv } from '../../utils/csv';
+import { downloadXlsx, xlsxFailureMessage } from '../../utils/xlsxExport';
 import { buildExportRows, sectionsFromDomTables, type ExportSection } from '../../utils/subsystemExport';
 import { DemoDataBanner } from '../common/DemoDataBanner';
+import { NPI_DEMO_NOTICE } from '../../utils/rdOrder';
 import { ConfirmDialog } from '../common/ConfirmDialog';
 import { expandSerialRange } from '../../utils/serials';
 import { addMonthsToViDate } from '../../utils/viDate';
 import { viLabel } from '../../lib/viLabels';
+import { friendlyError } from '../../utils/friendlyError';
+import { canPublishCmsPost, isPublishedCmsStatus } from '../../utils/cmsAccess';
 import { WarrantySerialLookup } from '../erp/WarrantySerialLookup';
 import {
   LayoutDashboard,
@@ -38,7 +41,6 @@ import {
   DollarSign,
   UserCheck,
   Wrench,
-  Award,
   CheckSquare,
   Sliders,
   Globe,
@@ -49,7 +51,6 @@ import {
   ExternalLink,
   Plus,
   Filter,
-  Download,
   Eye,
   FileSpreadsheet,
   QrCode,
@@ -68,35 +69,53 @@ import {
   KeyRound
 } from 'lucide-react';
 import { useERP } from '../../context/ERPContext';
-import { COMPANY_CONFIG, generateRedSealSvgString } from '../../config/company';
+import { getCompanyProfile, generateRedSealSvgString } from '../../config/company';
+import { representativeLabel } from '../../utils/companyRepresentative';
 import { getSubsystemTheme } from '../../config/subsystemColors';
 import { CRMManager } from '../erp/CRMManager';
 import { BusinessLegalManager } from '../erp/BusinessLegalManager';
 import { SalesLifecycleManager } from '../erp/SalesLifecycleManager';
 import { FinanceManager } from '../erp/FinanceManager';
 import { ProjectHRManager } from '../erp/ProjectHRManager';
-import { AssetManager } from '../erp/AssetManager';
 import { RBACAccessManager } from '../erp/RBACAccessManager';
 import { ExecutiveOverview360 } from '../erp/ExecutiveOverview360';
 import { selectPendingApprovals } from '../../utils/pendingApprovals';
 import { MIG_BLOCKS, approvalInLedBlock, ledBlockOfAccount } from '../../utils/orgStructure';
 import { QualityWorkflowPanel } from '../erp/QualityWorkflowPanel';
 const ProductIdeaPanel = lazy(() => import('../erp/ProductIdeaPanel'));
+const TtptspWorkspace = lazy(() => import('../erp/ttptsp/TtptspWorkspace'));
 const GateReviewPanel = lazy(() => import('../erp/GateReviewPanel'));
+const ProductDevChainPanel = lazy(() => import('../erp/ProductDevChainPanel'));
 const ProductionCostPanel = lazy(() => import('../erp/ProductionCostPanel'));
 const PartnerGoodsPanel = lazy(() => import('../erp/PartnerGoodsPanel'));
 const ShipmentTrackerPanel = lazy(() => import('../erp/ShipmentTrackerPanel'));
+const StockModule = lazy(() => import('../erp/stock/StockModule'));
+const PurchaseModule = lazy(() => import('../erp/stock/PurchaseModule'));
+const SupplierDirectoryPanel = lazy(() => import('../erp/SupplierQuotesPanel').then((m) => ({ default: m.SupplierDirectoryPanel })));
+const RdOrderDeskPanel = lazy(() => import('../erp/RdOrderDeskPanel'));
+const OrderDeptDesk = lazy(() => import('../erp/orderDept/OrderDeptDesk'));
+const Branch1Panel = lazy(() => import('../erp/branch1/Branch1Panel'));
+const CapabilityPanel = lazy(() => import('../erp/capability/CapabilityPanel'));
 const LibraryPanel = lazy(() => import('../erp/vanthu/LibraryPanel'));
+const OfficeRegisterPanel = lazy(() => import('../erp/congvan/OfficeRegisterPanel'));
 const WorkPlanPanel = lazy(() => import('../erp/workplan/WorkPlanPanel'));
+const AssignShortcut = lazy(() => import('../erp/workplan/AssignShortcut'));
+const OfficeAdminPanel = lazy(() => import('../erp/officeAdmin/OfficeAdminPanel'));
+const AttendancePanel = lazy(() => import('../erp/attendance/AttendancePanel'));
+const HrOfficePanel = lazy(() => import('../erp/hrOffice/HrOfficePanel'));
+const OfficeAssetModule = lazy(() => import('../erp/officeAssets/OfficeAssetModule'));
 const DocRegisterPage = lazy(() => import('../erp/docControl/DocRegisterPage').then((mod) => ({ default: mod.DocRegisterPage })));
 import { RejectReasonDialog } from '../erp/RejectReasonDialog';
 import { canDecideApprovalItem, isSalesCoverItem, seesSalesCoverQueue } from '../../utils/dutyRoles';
 import { canConfirmPrice, needsPriceConfirm } from '../../utils/priceConfirm';
+import { canRecordHeadReview, headReviewBlocksApproval } from '../../utils/rdHeadReview';
 import { auth } from '../../lib/firebase';
 import { isSalesProcessKind } from '../../utils/salesProcess';
 import { ApprovalSalesBody, OverdueBadge, PlanStatusStrip, SalesThresholdBar } from '../erp/SalesProcessPanel';
 import { HrEmployeeProfileDialog } from '../erp/HrEmployeeProfileDialog';
 import { isHrEmployeeApproval } from '../../utils/hrEmployeeProfile';
+import { CAPABILITY_FOLDERS, CAPABILITY_ROOT } from '../../utils/capabilityLibrary';
+import { DEPARTMENT_LABELS, isDepartmentCode } from '../../utils/secondmentDept';
 
 interface AdminDashboardProps {
   activeSubsystem: SubsystemCode;
@@ -121,6 +140,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   onShowToast,
   onOpenGoogleLogin
 }) => {
+  const legalProfile = getCompanyProfile(selectedEntity);
   const {
     contracts: erpContracts,
     quotes: erpQuotes,
@@ -210,7 +230,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       (ap) =>
         !approvalMineOnly ||
         (ap.status === 'Chờ phê duyệt' && canDecideApprovalItem(currentUser, ap, canConfirmAccountingCash)) ||
-        canConfirmPrice(currentUser, ap, auth.currentUser?.uid)
+        canConfirmPrice(currentUser, ap, auth.currentUser?.uid) ||
+        canRecordHeadReview(currentUser, ap)
     )
     .filter((ap) => !approvalMyBlockOnly || !myLedBlock || inMyBlock(ap));
   const showCoverQueue = seesSalesCoverQueue(currentUser);
@@ -304,7 +325,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       case '17_TAI_SAN':
         return [{ title: 'Tài sản', items: erpAssets }];
       case '18_HO_SO_NANG_LUC':
-        return [{ title: 'Nền tảng & Chứng nhận', items: CORE_PLATFORMS }];
+        return [{ title: 'Nền tảng có sẵn (chưa qua duyệt trên hệ thống)', items: CORE_PLATFORMS }];
       case '19_CONG_VIEC_PHE_DUYET':
         return [
           { title: 'Phê duyệt', items: erpApprovals },
@@ -313,6 +334,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       case '21_KIEM_SOAT_TAI_LIEU':
       case '22_VAN_THU':
       case '23_KE_HOACH_CV':
+      case '27_HANH_CHINH':
+      case '24_CHAM_CONG':
+      case '26_CONG_VAN':
         return [];
       case '20_QUAN_TRI_HE_THONG':
         return isSupremeAdmin
@@ -331,7 +355,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   // để nút Xuất Excel không vượt qua phân quyền phân hệ (RBAC) trên giao diện.
   const canExportCurrentSubsystem = canExportPrint && hasPermissionForCurrentSubsystem;
 
-  const handleExportCsv = () => {
+  const handleExportXlsx = () => {
     if (!canExportCurrentSubsystem) {
       handleToast('Tài khoản của bạn không có quyền xuất dữ liệu của phân hệ này.', 'error');
       return;
@@ -348,8 +372,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       handleToast(`Phân hệ ${currentMeta.number} chưa có dữ liệu dạng bảng để xuất.`, 'info');
       return;
     }
-    downloadCsv(`phan-he-${currentMeta.number}-${new Date().toISOString().slice(0, 10)}.csv`, rows);
-    handleToast(`Đã tải file CSV dữ liệu phân hệ ${currentMeta.number}.`, 'success');
+    void downloadXlsx(
+      `phan-he-${currentMeta.number}-${new Date().toISOString().slice(0, 10)}.xlsx`,
+      rows,
+      { sheetName: `Phân hệ ${currentMeta.number}` }
+    )
+      .then(() => handleToast(`Đã tải file Excel dữ liệu phân hệ ${currentMeta.number}.`, 'success'))
+      .catch((error: unknown) => handleToast(xlsxFailureMessage(error), 'error'));
   };
 
   return (
@@ -367,7 +396,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         >
           <div className="flex items-center justify-between gap-2 mb-2">
             <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider leading-tight">
-              Hồ Sơ Chờ Duyệt (Pending)
+              Hồ Sơ Chờ Duyệt
             </span>
             <div className="w-8 h-8 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
               <Clock className="w-4 h-4" />
@@ -409,7 +438,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         >
           <div className="flex items-center justify-between gap-2 mb-2">
             <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider leading-tight">
-              Dự Án & Hợp Đồng (Active)
+              Dự Án & Hợp Đồng
             </span>
             <div className="w-8 h-8 rounded-xl bg-blue-100 text-blue-700 flex items-center justify-center shrink-0">
               <FileText className="w-4 h-4" />
@@ -451,7 +480,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         >
           <div className="flex items-center justify-between gap-2 mb-2">
             <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider leading-tight">
-              Yêu Cầu CSKH / SLA (Tickets)
+              Yêu Cầu Chăm Sóc Khách Hàng
             </span>
             <div className="w-8 h-8 rounded-xl bg-purple-100 text-purple-700 flex items-center justify-center shrink-0">
               <Headphones className="w-4 h-4" />
@@ -564,7 +593,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             )}
             {canExportCurrentSubsystem && (
               <button
-                onClick={handleExportCsv}
+                onClick={handleExportXlsx}
                 className="px-3.5 py-2 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 rounded-xl font-semibold flex items-center gap-1.5 transition-colors shadow-2xs"
               >
                 <FileSpreadsheet className="w-4 h-4 text-emerald-600" />
@@ -587,8 +616,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             Tài khoản chưa được cấp hồ sơ trên hệ thống
           </div>
           <p className="text-red-800 leading-relaxed">
-            Email <strong>{currentUser?.email}</strong> đã đăng nhập Firebase nhưng chưa được Quản trị viên liên kết
-            hồ sơ nhân sự (erp_users). Dữ liệu nội bộ sẽ không tải được và số liệu đang hiển thị chỉ là dữ liệu mẫu.
+            Email <strong>{currentUser?.email}</strong> đã đăng nhập nhưng chưa được Quản trị viên liên kết
+            hồ sơ nhân sự. Dữ liệu nội bộ sẽ không tải được và số liệu đang hiển thị chỉ là dữ liệu mẫu.
             Vui lòng liên hệ Quản trị viên (Phân hệ 20) để được cấp quyền.
           </p>
         </div>
@@ -622,6 +651,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       {/* RENDER DYNAMIC CONTENT BASED ON SELECTED SUBSYSTEM */}
 
       {/* 01: DIEU HANH TONG QUAN - MULTI-ANGLE 360 ENTERPRISE COMMAND CENTER */}
+      {activeSubsystem === '01_DIEU_HANH' && (
+        <Suspense fallback={null}><AssignShortcut onOpen={() => onSelectSubsystem('23_KE_HOACH_CV')} /></Suspense>
+      )}
       {activeSubsystem === '01_DIEU_HANH' && (
         <ExecutiveOverview360
           selectedEntity={selectedEntity}
@@ -709,7 +741,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     setCmsDraftStatus('Chờ duyệt');
                     handleToast('Đã lưu bản nháp và trình duyệt banner.', 'success');
                   } catch (error) {
-                    handleToast(error instanceof Error ? error.message : 'Không lưu được bài CMS.', 'error');
+                    handleToast(friendlyError(error, 'Không lưu được bài viết. Thử lại sau.'), 'error');
                   }
                 }}
                 className="w-full py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-semibold transition-colors"
@@ -762,7 +794,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           <div className="pt-4 border-t border-slate-200 space-y-4 text-xs">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <h4 className="font-bold text-slate-900 text-sm">
-                Danh Sách Bài Viết & Thông Cáo Xuất Bản (Đồng bộ Firestore <code>erp_cms_posts</code>)
+                Danh Sách Bài Viết & Thông Cáo Xuất Bản
               </h4>
               {canCreateEdit && (
                 <form
@@ -779,9 +811,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         updatedAt: new Date().toISOString()
                       });
                       setNewCmsTitle('');
-                      handleToast('Đã tạo bài viết CMS mới trên Firestore!', 'success');
+                      handleToast('Đã tạo bài viết mới ở trạng thái nháp.', 'success');
                     } catch (error) {
-                      handleToast(error instanceof Error ? error.message : 'Không lưu được bài CMS.', 'error');
+                      handleToast(friendlyError(error, 'Không lưu được bài viết. Thử lại sau.'), 'error');
                     }
                   }}
                   className="flex flex-wrap items-center gap-2"
@@ -868,7 +900,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                               setCmsDraftStatus('Chờ duyệt');
                               handleToast(`Đã trình duyệt bài ${post.id}.`, 'success');
                             } catch (error) {
-                              handleToast(error instanceof Error ? error.message : 'Không trình duyệt được.', 'error');
+                              handleToast(friendlyError(error, 'Không trình duyệt được. Thử lại sau.'), 'error');
                             }
                           }}
                           className="px-2.5 py-1 bg-white hover:bg-blue-50 text-blue-700 border border-blue-200 rounded-lg font-semibold text-[11px]"
@@ -876,7 +908,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           Trình duyệt
                         </button>
                       )}
-                      {canApprove && (post.status === 'Chờ duyệt' || post.status === 'Đã xuất bản' || post.status === 'PUBLISHED') && (
+                      {/* Xuất bản: chỉ người máy chủ cho phép (quản trị, Ban TGĐ, trưởng phòng Kinh doanh). Gỡ về nháp giữ như cũ. */}
+                      {(isPublishedCmsStatus(post.status)
+                        ? canApprove
+                        : post.status === 'Chờ duyệt' && canPublishCmsPost(currentUser)) && (
                         <button
                           type="button"
                           onClick={async () => {
@@ -890,7 +925,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                               setCmsDraftStatus(nextStatus);
                               handleToast(`Đã chuyển bài viết ${post.id} sang "${nextStatus}"!`, 'info');
                             } catch (error) {
-                              handleToast(error instanceof Error ? error.message : 'Không cập nhật được bài CMS.', 'error');
+                              handleToast(friendlyError(error, 'Không cập nhật được bài viết. Thử lại sau.'), 'error');
                             }
                           }}
                           className="px-2.5 py-1 bg-white hover:bg-blue-50 text-blue-700 border border-blue-200 rounded-lg font-semibold text-[11px]"
@@ -923,25 +958,25 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm flex flex-col lg:flex-row items-start lg:items-center justify-between gap-6">
             <div className="space-y-2 max-w-3xl text-xs">
               <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-md bg-blue-50 text-blue-700 font-bold">
-                CẤU HÌNH PHÁP NHÂN TRUNG TÂM (src/config/company.ts)
+                THÔNG TIN PHÁP NHÂN
               </div>
-              <h3 className="text-lg font-black text-slate-900">{COMPANY_CONFIG.name} ({COMPANY_CONFIG.shortName})</h3>
+              <h3 className="text-lg font-black text-slate-900">{legalProfile.name} ({legalProfile.shortName})</h3>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-1.5 text-slate-600 pt-1">
-                <div>• Mã số thuế: <strong className="font-mono text-slate-900">{COMPANY_CONFIG.taxId}</strong></div>
-                <div>• Đại diện pháp luật: <strong className="text-slate-900">{COMPANY_CONFIG.representativeName} ({COMPANY_CONFIG.representativeTitle})</strong></div>
-                <div>• Trụ sở chính: <strong className="text-slate-900">{COMPANY_CONFIG.address}</strong></div>
-                <div>• Tài khoản NH: <strong className="font-mono text-blue-700">{COMPANY_CONFIG.bankAccount}</strong> ({COMPANY_CONFIG.bankName})</div>
-                <div>• Điện thoại: <strong className="text-slate-900">{COMPANY_CONFIG.phone}</strong></div>
-                <div>• Email / Website: <strong className="text-slate-900">{COMPANY_CONFIG.email} • {COMPANY_CONFIG.website}</strong></div>
+                <div>• Mã số thuế: <strong className="font-mono text-slate-900">{legalProfile.taxId}</strong></div>
+                <div>• Đại diện pháp luật: <strong className="text-slate-900">{representativeLabel(legalProfile)}</strong></div>
+                <div>• Trụ sở chính: <strong className="text-slate-900">{legalProfile.address}</strong></div>
+                <div>• Tài khoản NH: <strong className="font-mono text-blue-700">{legalProfile.bankAccount}</strong> ({legalProfile.bankName})</div>
+                <div>• Điện thoại: <strong className="text-slate-900">{legalProfile.phone}</strong></div>
+                <div>• Email / Website: <strong className="text-slate-900">{legalProfile.email} • {legalProfile.website}</strong></div>
               </div>
             </div>
             <div className="flex items-center gap-4 bg-slate-50 p-4 rounded-xl border border-slate-200 shrink-0">
               <div
                 className="w-24 h-24 flex items-center justify-center"
-                dangerouslySetInnerHTML={{ __html: generateRedSealSvgString('MIG') }}
+                dangerouslySetInnerHTML={{ __html: generateRedSealSvgString(legalProfile.id) }}
               />
               <div className="text-xs space-y-1">
-                <div className="font-bold text-red-700 uppercase">Mẫu Con Dấu Pháp Nhân SVG</div>
+                <div className="font-bold text-red-700 uppercase">Mẫu Con Dấu Pháp Nhân</div>
                 <p className="text-[11px] text-slate-500 max-w-[200px]">
                   Tự động nhúng vào Báo giá, Hợp đồng, Nghiệm thu, Đề nghị thanh toán và Thanh lý khi Đại diện Bên B ký số.
                 </p>
@@ -991,7 +1026,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   </div>
 
                   <div className="pt-3 border-t border-slate-200/80 text-[11px] text-slate-500 flex justify-between items-center">
-                    <span>Dữ liệu: Cô lập theo Tenant</span>
+                    <span>Dữ liệu: Tách riêng theo pháp nhân</span>
                     <span className="text-emerald-600 font-semibold">Đã xác minh</span>
                   </div>
                 </div>
@@ -1020,9 +1055,24 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         />
       )}
 
-      {/* Danh mục ý tưởng sản phẩm: Kinh doanh ghi nhận (KD04), khối kỹ thuật phối hợp (06) */}
+      {/* Lưu đồ VIII.2: Chi nhánh 1 bán sản phẩm rộng rãi ra thị trường trong nước */}
+      {activeSubsystem === 'CN1' && (
+        <Suspense fallback={null}>
+          <Branch1Panel onShowToast={handleToast} />
+        </Suspense>
+      )}
+
+      {/* Luồng sản phẩm tự phát triển: ý tưởng → dự án → các mốc → sẵn sàng → chuyển giao → bán */}
+      {(activeSubsystem === '06_RD_NPI' || activeSubsystem === 'KD04' || activeSubsystem === 'CN1') && (
+        <Suspense fallback={null}>
+          <ProductDevChainPanel subsystem={activeSubsystem} onShowToast={handleToast} />
+        </Suspense>
+      )}
+
+      {/* Trung tâm Nghiên cứu PTSP (đợt đánh giá quý) và danh mục ý tưởng sản phẩm: TT chủ trì, Kinh doanh / CN1 / Ban CN ghi nhận */}
       {(activeSubsystem === 'KD04' || activeSubsystem === '06_RD_NPI') && (
         <Suspense fallback={null}>
+          <TtptspWorkspace onShowToast={handleToast} />
           <ProductIdeaPanel onShowToast={handleToast} />
         </Suspense>
       )}
@@ -1041,9 +1091,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         </Suspense>
       )}
 
+      {/* Đơn hàng cần phối hợp (phần KD06 của Ban Công nghệ, QA, Sản xuất) */}
+      {(activeSubsystem === '06_RD_NPI' || activeSubsystem === '11_THUC_HIEN_SX' || activeSubsystem === '12_CHAT_LUONG') && (
+        <Suspense fallback={null}>
+          <RdOrderDeskPanel subsystem={activeSubsystem} onShowToast={handleToast} />
+        </Suspense>
+      )}
+
       {/* 06: R&D VA NPI (QUY TRINH 8 GIAI DOAN) */}
       {activeSubsystem === '06_RD_NPI' && (
         <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-6">
+          <DemoDataBanner message={NPI_DEMO_NOTICE} />
           <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-slate-200">
             <div>
               <h3 className="text-base font-bold text-slate-900">Quy Trình Nghiên Cứu & Phát Triển NPI (8 Giai Đoạn Đưa SP Mới Ra Thị Trường)</h3>
@@ -1184,9 +1242,40 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         </Suspense>
       )}
 
+      {activeSubsystem === '24_CHAM_CONG' && (
+        <Suspense fallback={<div className="p-6 text-sm text-slate-500">Đang mở chấm công và nghỉ phép…</div>}>
+          <AttendancePanel selectedEntity={selectedEntity} onShowToast={handleToast} />
+        </Suspense>
+      )}
+
+      {activeSubsystem === '25_TUYEN_DUNG_KPI' && (
+        <Suspense fallback={<div className="p-6 text-sm text-slate-500">Đang mở tuyển dụng và nhân sự…</div>}>
+          <HrOfficePanel selectedEntity={selectedEntity} onShowToast={handleToast} />
+        </Suspense>
+      )}
+
       {activeSubsystem === '22_VAN_THU' && (
         <Suspense fallback={<div className="p-6 text-sm text-slate-500">Đang mở thư viện tài liệu…</div>}>
           <LibraryPanel onShowToast={handleToast} />
+        </Suspense>
+      )}
+
+      {activeSubsystem === '27_HANH_CHINH' && (
+        <Suspense fallback={<div className="p-6 text-sm text-slate-500">Đang mở lịch họp và công tác…</div>}>
+          <OfficeAdminPanel selectedEntity={selectedEntity} onShowToast={handleToast} onOpenWorkPlan={() => onSelectSubsystem('23_KE_HOACH_CV')} />
+        </Suspense>
+      )}
+
+      {/* Lưu đồ đơn hàng: việc theo đơn của P. Văn phòng (Mục 26) và đề xuất đầu tư (Mục 19) */}
+      {(activeSubsystem === '26_CONG_VAN' || activeSubsystem === '19_CONG_VIEC_PHE_DUYET') && (
+        <Suspense fallback={null}>
+          <OrderDeptDesk scope={activeSubsystem === '26_CONG_VAN' ? 'OFFICE' : 'INVEST'} onShowToast={handleToast} />
+        </Suspense>
+      )}
+
+      {activeSubsystem === '26_CONG_VAN' && (
+        <Suspense fallback={<div className="p-6 text-sm text-slate-500">Đang mở sổ công văn…</div>}>
+          <OfficeRegisterPanel onShowToast={handleToast} />
         </Suspense>
       )}
 
@@ -1237,11 +1326,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   <span className="text-slate-500 text-[11px]">BOM: Cấu trúc 4 cấp (SMT, DIP, Cơ khí, Đóng gói)</span>
                   <button
                     onClick={() => {
-                      downloadCsv(`BOM-${prod.code}.csv`, [
+                      void downloadXlsx(`BOM-${prod.code}.xlsx`, [
                         ['Mã', 'Tên', 'Thông số', 'Giá trị'],
                         ...Object.entries(prod.specs || {}).map(([key, value]) => [prod.code, prod.name, key, String(value)])
-                      ]);
-                      handleToast(`Đã tải cây BOM của ${prod.code}.`, 'success');
+                      ], { sheetName: prod.code })
+                        .then(() => handleToast(`Đã tải cây BOM của ${prod.code}.`, 'success'))
+                        .catch((error: unknown) => handleToast(xlsxFailureMessage(error), 'error'));
                     }}
                     className="text-blue-600 hover:underline font-semibold"
                   >
@@ -1258,51 +1348,23 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       {/* Hàng đối tác cấp cho hợp đồng hợp tác làm sản phẩm: Mua hàng xác nhận đã nhận */}
       {activeSubsystem === '08_MUA_HANG_GIA_CONG' && (
         <Suspense fallback={null}>
+          <PurchaseModule onShowToast={handleToast} />
           <ShipmentTrackerPanel onShowToast={handleToast} />
           <PartnerGoodsPanel onShowToast={handleToast} />
+          <SupplierDirectoryPanel onToast={handleToast} />
         </Suspense>
       )}
 
       {activeSubsystem === '08_MUA_HANG_GIA_CONG' && (
         <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-6">
-          <DemoDataBanner />
+          <DemoDataBanner message="Dữ liệu minh họa: hợp đồng gia công ngoài dưới đây chưa nối dữ liệu thật." />
           <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-slate-200">
             <div>
-              <h3 className="text-base font-bold text-slate-900">Mua Hàng, Báo Giá Nhà Cung Cấp & Quản Lý Gia Công Ngoài</h3>
-              <p className="text-xs text-slate-500">
-                Luồng chuẩn: Yêu cầu mua → Duyệt → Hỏi giá RFQ → So sánh → PO Đơn mua → Nhận hàng → IQC → Nhập kho dùng được.
-              </p>
+              <h3 className="text-base font-bold text-slate-900">Quản Lý Gia Công Ngoài</h3>
             </div>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            <div className="p-5 bg-slate-50 rounded-xl border border-slate-200 space-y-3 text-xs">
-              <h4 className="font-bold text-slate-900 text-sm flex items-center gap-2">
-                <ShoppingBag className="w-4 h-4 text-blue-600" />
-                Đơn Mua Hàng Nguyên Vật Liệu (PO) Đang Chờ Về
-              </h4>
-              <div className="space-y-2">
-                <div className="p-3 bg-white rounded-lg border border-slate-200 flex justify-between items-center">
-                  <div>
-                    <div className="font-mono font-bold text-blue-700">PO-2026-041 (DigiKey)</div>
-                    <div className="text-slate-600">5.000 IC Vi điều khiển STM32 Cortex-M4</div>
-                  </div>
-                  <span className="px-2 py-0.5 bg-blue-100 text-blue-800 rounded font-semibold text-[10px]">
-                    Dự kiến về: 22/09/2026
-                  </span>
-                </div>
-                <div className="p-3 bg-white rounded-lg border border-slate-200 flex justify-between items-center">
-                  <div>
-                    <div className="font-mono font-bold text-blue-700">PO-2026-043 (Quectel)</div>
-                    <div className="text-slate-600">3.000 Module 4G LTE Cat-1 EC200U</div>
-                  </div>
-                  <span className="px-2 py-0.5 bg-emerald-100 text-emerald-800 rounded font-semibold text-[10px]">
-                    Đã cập cảng Hải Phòng
-                  </span>
-                </div>
-              </div>
-            </div>
-
             <div className="p-5 bg-slate-50 rounded-xl border border-slate-200 space-y-3 text-xs">
               <h4 className="font-bold text-slate-900 text-sm flex items-center gap-2">
                 <Layers className="w-4 h-4 text-indigo-600" />
@@ -1335,13 +1397,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
       {/* 09: KHO VA TRUY XUAT */}
       {activeSubsystem === '09_KHO_TRUY_XUAT' && (
+        <Suspense fallback={null}>
+          <StockModule onShowToast={handleToast} />
+        </Suspense>
+      )}
+      {activeSubsystem === '09_KHO_TRUY_XUAT' && (
         <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-6">
-          <DemoDataBanner />
+          <DemoDataBanner message="Dữ liệu minh họa: các serial mẫu trong bảng dưới. Serial lấy từ biên bản nghiệm thu hợp đồng là dữ liệu thật." />
           <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-slate-200">
             <div>
-              <h3 className="text-base font-bold text-slate-900">Hệ Thống Kho & Truy Xuất Nguồn Gốc Serial / Lot / Date Code</h3>
+              <h3 className="text-base font-bold text-slate-900">Truy Xuất Nguồn Gốc Serial / Lot / Date Code</h3>
               <p className="text-xs text-slate-500">
-                Quản lý kho đa địa điểm: Kho Hà Nội, Kho Nhà máy Đồng Nai. Phân tách tồn dùng được, hàng giữ riêng theo lệnh, cách ly lỗi.
+                Tra serial thiết bị đã bàn giao: lệnh sản xuất, firmware, khách hàng, hạn bảo hành.
               </p>
             </div>
             <button
@@ -1350,24 +1417,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             >
               <QrCode className="w-4 h-4" /> Mở Máy Quét Mã & Tra Cứu Serial
             </button>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 text-xs space-y-1">
-              <span className="text-slate-500 font-medium">Kho Thành Phẩm C8i / M8i (Hà Nội)</span>
-              <div className="text-xl font-bold text-slate-900 font-mono">1.850 Bộ</div>
-              <span className="text-[11px] text-emerald-600">Đã kiểm OQC, sẵn sàng xuất kho</span>
-            </div>
-            <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 text-xs space-y-1">
-              <span className="text-slate-500 font-medium">Kho NVL & Linh Kiện SMT (Đồng Nai)</span>
-              <div className="text-xl font-bold text-slate-900 font-mono">104,05 Tỷ đ</div>
-              <span className="text-[11px] text-blue-600">Đang giữ theo các Lệnh MO Quý 3</span>
-            </div>
-            <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 text-xs space-y-1">
-              <span className="text-slate-500 font-medium">Khu Vực Cách Ly Chất Lượng (IQC/NC)</span>
-              <div className="text-xl font-bold text-amber-600 font-mono">24 Reel</div>
-              <span className="text-[11px] text-amber-700">Chờ kết luận trả lại nhà cung ứng</span>
-            </div>
           </div>
 
           {/* Sample Serial Traceable Records Table */}
@@ -1400,7 +1449,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     })),
                     ...erpContracts.flatMap((contract) =>
                       (contract.acceptances || []).flatMap((acceptance) =>
-                        acceptance.items.flatMap((item) =>
+                        (acceptance.items || []).flatMap((item) =>
                           expandSerialRange(item.serialRange).map((serialNumber) => ({
                             serialNumber,
                             productName: item.name,
@@ -1682,90 +1731,34 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         />
       )}
 
-      {/* 17: TAI SAN MA QR, TEM NHAN & BIEN BAN BAN GIAO A4 (FIRESTORE SYNCED) */}
+      {/* 17: TAI SAN QR, VONG DOI VAN PHONG, BIEN BAN A4 */}
       {activeSubsystem === '17_TAI_SAN' && (
-        <AssetManager
-          selectedEntity={selectedEntity}
-          onShowToast={handleToast}
-        />
+        <Suspense fallback={<div className="p-6 text-sm text-slate-500">Đang mở tài sản…</div>}>
+          <OfficeAssetModule
+            selectedEntity={selectedEntity}
+            onShowToast={handleToast}
+          />
+        </Suspense>
       )}
 
       {/* 18: HO SO NANG LUC & CHUNG NHAN */}
       {activeSubsystem === '18_HO_SO_NANG_LUC' && (
-        <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-6">
-          <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-slate-200">
-            <div>
-              <h3 className="text-base font-bold text-slate-900">Hồ Sơ Năng Lực, Bản Quyền & Chứng Nhận Hợp Chuẩn - Hợp Quy</h3>
-              <p className="text-xs text-slate-500">
-                Xuất bộ hồ sơ thầu tự động theo từng pháp nhân, khách hàng mục tiêu và thời điểm chốt.
-              </p>
-            </div>
-            <button
-              onClick={() => {
-                downloadCsv('ho-so-thau.csv', [
-                  ['Hạng mục', 'Chi tiết'],
-                  ...CORE_PLATFORMS.map((item) => [item.name, item.certNumber])
-                ]);
-                handleToast('Đã tải hồ sơ thầu dạng CSV.', 'success');
-              }}
-              className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors"
-            >
-              <Download className="w-4 h-4" /> Xuất Hồ Sơ Thầu (PDF)
-            </button>
-          </div>
+        <Suspense fallback={<div className="p-6 text-sm text-slate-500">Đang mở hồ sơ năng lực…</div>}>
+          <CapabilityPanel selectedEntity={selectedEntity} onShowToast={handleToast} />
+        </Suspense>
+      )}
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            <div className="p-5 bg-slate-50 rounded-xl border border-slate-200 space-y-3 text-xs">
-              <h4 className="font-bold text-slate-900 text-sm flex items-center gap-2">
-                <Award className="w-4 h-4 text-purple-600" />
-                Văn Bằng Bảo Hộ Quyền Tác Giả Phần Mềm
-              </h4>
-              <div className="space-y-2">
-                {CORE_PLATFORMS.map((cp, i) => (
-                  <div key={i} className="p-3 bg-white rounded-lg border border-slate-200 space-y-0.5">
-                    <div className="flex justify-between items-center">
-                      <strong className="text-slate-900">{cp.name}</strong>
-                      <span className="font-mono text-blue-700 font-bold">{cp.certNumber}</span>
-                    </div>
-                    <div className="text-slate-500 text-[11px]">Cấp năm {cp.certYear} bởi Cục Bản Quyền Tác Giả</div>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            <div className="p-5 bg-slate-50 rounded-xl border border-slate-200 space-y-3 text-xs">
-              <h4 className="font-bold text-slate-900 text-sm flex items-center gap-2">
-                <ShieldCheck className="w-4 h-4 text-emerald-600" />
-                Chứng Nhận Hợp Chuẩn & Hợp Quy Thiết Bị
-              </h4>
-              <div className="space-y-2">
-                <div className="p-3 bg-white rounded-lg border border-slate-200 space-y-0.5">
-                  <div className="flex justify-between items-center">
-                    <strong className="text-slate-900">Hợp quy QCVN 31:2014/BGTVT (MIG 4G C8i)</strong>
-                    <span className="font-mono text-emerald-700 font-bold">05/SXLR/2023/CĐBVN</span>
-                  </div>
-                  <div className="text-slate-500 text-[11px]">Cục Đường bộ Việt Nam cấp ngày 20/04/2023</div>
-                </div>
-
-                <div className="p-3 bg-white rounded-lg border border-slate-200 space-y-0.5">
-                  <div className="flex justify-between items-center">
-                    <strong className="text-slate-900">Hợp quy QCVN 12:2015/BTTTT (C8i, C6i, M8i, M6i)</strong>
-                    <span className="font-mono text-blue-700 font-bold">Bộ TTTT</span>
-                  </div>
-                  <div className="text-slate-500 text-[11px]">Chứng nhận thiết bị đầu cuối vô tuyến và di động</div>
-                </div>
-
-                <div className="p-3 bg-white rounded-lg border border-slate-200 space-y-0.5">
-                  <div className="flex justify-between items-center">
-                    <strong className="text-slate-900">Chứng nhận ISO 9001:2015 & ISO 14001:2015</strong>
-                    <span className="font-mono text-indigo-700 font-bold">Meritronics VN</span>
-                  </div>
-                  <div className="text-slate-500 text-[11px]">Sản xuất bảng mạch điện tử bo mạch PCB</div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
+      {activeSubsystem === '18_HO_SO_NANG_LUC' && (
+        <Suspense fallback={<div className="p-6 text-sm text-slate-500">Đang mở tệp hồ sơ năng lực…</div>}>
+          <LibraryPanel
+            onShowToast={handleToast}
+            root={CAPABILITY_ROOT}
+            rootFolders={CAPABILITY_FOLDERS}
+            moduleCode="18_HO_SO_NANG_LUC"
+            title="Tệp hồ sơ năng lực"
+            description="Bản scan chứng nhận ISO, hợp chuẩn hợp quy, văn bằng bản quyền, hồ sơ dự thầu. Tệp lưu chung kho Thư viện (Mục 22), thư mục Hồ sơ năng lực."
+          />
+        </Suspense>
       )}
 
       {/* 19: CONG VIEC VA PHE DUYET (APPROVAL WORKFLOW ENGINE) */}
@@ -1909,10 +1902,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           {true && (
             <div className="pt-4 border-t border-slate-200 space-y-3 text-xs">
               <h4 className="font-bold text-slate-900 text-sm">
-                Tờ Trình Nội Bộ Đồng Bộ Thời Gian Thực (<code>erp_approvals</code>)
+                Tờ trình nội bộ
               </h4>
               {erpApprovals.length === 0 && (
-                <p className="text-slate-500">Chưa có tờ trình nào trên Firestore. Tạo báo giá, biên bản nghiệm thu hoặc bài CMS sẽ sinh tờ trình tại đây.</p>
+                <p className="text-slate-500">Chưa có tờ trình nào. Tạo báo giá, biên bản nghiệm thu hoặc bài CMS sẽ sinh tờ trình tại đây.</p>
               )}
               {[
                 { key: 'primary', items: primaryApprovals },
@@ -1942,7 +1935,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         <span className="font-mono font-bold text-blue-700 bg-white px-2 py-0.5 rounded border border-slate-200">
                           {ap.id}
                         </span>
-                        <span className="text-slate-600 font-semibold">{ap.dept}</span>
+                        <span className="text-slate-600 font-semibold">{isDepartmentCode(ap.dept) ? DEPARTMENT_LABELS[ap.dept] : ap.dept}</span>
                         <span
                           className={`px-2 py-0.5 rounded text-[10px] font-bold ${
                             ap.status === 'Đã phê duyệt'
@@ -1970,10 +1963,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       ) : (
                         <div className="font-bold text-slate-900 mt-1">{ap.title}</div>
                       )}
+                      {ap.brief && ap.sourceType === 'erp_asset_office' && (
+                        <p className="mt-1 text-[11px] text-slate-600 whitespace-pre-wrap">{ap.brief}</p>
+                      )}
                       <ApprovalSalesBody item={ap} />
                       <div className="text-[11px] text-slate-500 mt-0.5">
                         Người trình: <strong>{ap.requester}</strong> • Ngày: {ap.createdAt}
-                        {!hrProfile && ap.sourceId ? ` • Hồ sơ ${ap.moduleCode || ''} ${ap.sourceType || ''} ${ap.sourceId}` : ''}
+                        {!hrProfile && ap.sourceId && ap.moduleCode ? ` • Phân hệ ${ap.moduleCode.split('_')[0]}` : ''}
                       </div>
                     </div>
                     {(hrProfile || ap.status === 'Chờ phê duyệt') && (
@@ -1987,7 +1983,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             Xem hồ sơ
                           </button>
                         )}
-                        {ap.status === 'Chờ phê duyệt' && canDecideApprovalItem(currentUser, ap, canConfirmAccountingCash) && (
+                        {ap.status === 'Chờ phê duyệt' && ap.sourceType === 'erp_capability_docs' && canDecideApprovalItem(currentUser, ap) && (
+                          <button
+                            type="button"
+                            onClick={() => onSelectSubsystem('18_HO_SO_NANG_LUC')}
+                            className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-bold"
+                          >
+                            Xem nội dung và duyệt
+                          </button>
+                        )}
+                        {ap.status === 'Chờ phê duyệt' && ap.sourceType !== 'erp_capability_docs' && canDecideApprovalItem(currentUser, ap, canConfirmAccountingCash) && (
                           <div className="flex items-center gap-2">
                             <button
                               type="button"
@@ -2003,15 +2008,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                   handleToast('Chờ TCKT xác nhận giá rồi mới duyệt giá bán.', 'error');
                                   return;
                                 }
+                                if (headReviewBlocksApproval(ap)) {
+                                  handleToast('Đơn R&D: chờ Trưởng phòng KD đồng ý rồi mới duyệt.', 'error');
+                                  return;
+                                }
                                 if (isSalesProcessKind(ap.kind)) {
                                   setApproveCommentId(ap.id);
                                   return;
                                 }
                                 try {
                                   await decideApproval(ap.id, 'Đã phê duyệt');
-                                  handleToast(`Đã phê duyệt tờ trình ${ap.id} trên Firestore!`, 'success');
+                                  handleToast(`Đã phê duyệt: ${ap.title || 'tờ trình'}.`, 'success');
                                 } catch (err) {
-                                  handleToast(err instanceof Error ? err.message : 'Không phê duyệt được.', 'error');
+                                  handleToast(err instanceof Error && !err.message.startsWith('{') ? err.message : 'Không phê duyệt được: hệ thống chưa cho phép ghi. Thử lại hoặc báo quản trị.', 'error');
                                 }
                               }}
                               className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-bold"
@@ -2137,10 +2146,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           if (!approveCommentId) return;
           try {
             await decideApproval(approveCommentId, 'Đã phê duyệt', reason);
-            handleToast(`Đã phê duyệt tờ trình ${approveCommentId}.`, 'success');
+            handleToast(`Đã phê duyệt: ${erpApprovals.find((a) => a.id === approveCommentId)?.title || 'tờ trình'}.`, 'success');
             setApproveCommentId(null);
           } catch (err) {
-            handleToast(err instanceof Error ? err.message : 'Không phê duyệt được.', 'error');
+            handleToast(err instanceof Error && !err.message.startsWith('{') ? err.message : 'Không phê duyệt được: hệ thống chưa cho phép ghi. Thử lại hoặc báo quản trị.', 'error');
           }
         }}
       />
@@ -2153,10 +2162,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           if (!rejectApprovalId) return;
           try {
             await decideApproval(rejectApprovalId, 'Từ chối', reason);
-            handleToast(`Đã từ chối tờ trình ${rejectApprovalId}.`, 'info');
+            handleToast(`Đã từ chối: ${erpApprovals.find((a) => a.id === rejectApprovalId)?.title || 'tờ trình'}.`, 'info');
             setRejectApprovalId(null);
           } catch (err) {
-            handleToast(err instanceof Error ? err.message : 'Không từ chối được.', 'error');
+            handleToast(err instanceof Error && !err.message.startsWith('{') ? err.message : 'Không từ chối được: hệ thống chưa cho phép ghi. Thử lại hoặc báo quản trị.', 'error');
           }
         }}
       />
@@ -2174,7 +2183,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             handleToast(`Đã xóa bài viết ${cmsToDelete}!`, 'info');
             setCmsToDelete(null);
           } catch (err) {
-            handleToast(err instanceof Error ? err.message : 'Không xóa được bài viết.', 'error');
+            handleToast(friendlyError(err, 'Không xóa được bài viết. Thử lại sau.'), 'error');
           } finally {
             setDeletingCms(false);
           }

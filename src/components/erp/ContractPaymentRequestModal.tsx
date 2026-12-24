@@ -1,15 +1,26 @@
 import { Modal } from '../common/Modal';
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { useERP } from '../../context/ERPContext';
+import { vietnamDate } from '../../utils/vietnamYear';
+import {
+  isCertainlyNotSaved,
+  newAttemptId,
+  nextPaymentRequestCode,
+  paymentRequestCodeOwner,
+  receiptErrorMessage
+} from '../../utils/receiptCode';
+import { copyContractLink, refreshContractLink } from '../../lib/signingSnapshotApi';
+import { appendPaymentRequest, paymentRequestIsSaved } from '../../lib/receiptClaim';
+import { UnconfirmedSaveNotice } from './UnconfirmedSaveNotice';
 import { buildApprovalRequest } from '../../utils/approvals';
 import { todayVi } from '../../utils/csv';
 import { ERPContract, ContractPaymentRequest, ERPPayment } from '../../types/erp';
 import {
-  COMPANY_CONFIG,
   getCompanyProfile,
-  generateAutoSignatureDataUrl,
   numberToVietnameseWords
 } from '../../config/company';
+import { representativeSignature } from '../../utils/companyRepresentative';
+import { RepresentativeNotice } from './RepresentativeNotice';
 import {
   printPaymentRequestA4,
   exportPaymentRequestToWord,
@@ -30,7 +41,6 @@ interface ContractPaymentRequestModalProps {
   isOpen: boolean;
   onClose: () => void;
   contract: ERPContract;
-  onSaveContract: (updated: ERPContract) => Promise<void>;
   onOpenOnlineSigning: (type: 'paymentRequest', contractId: string, subId: string) => void;
   getPublicSigningUrl: (type: 'paymentRequest', contractId: string, subId: string) => string;
 }
@@ -39,7 +49,6 @@ export const ContractPaymentRequestModal: React.FC<ContractPaymentRequestModalPr
   isOpen,
   onClose,
   contract,
-  onSaveContract,
   onOpenOnlineSigning,
   getPublicSigningUrl
 }) => {
@@ -52,8 +61,18 @@ export const ContractPaymentRequestModal: React.FC<ContractPaymentRequestModalPr
   const nextBatch = list.length + 1;
   const remainingDebt = Math.max(0, contract.value - (contract.paidAmount || 0));
 
-  const [code, setCode] = useState(`ĐNTT-0${nextBatch}/2026/MIG`);
-  const [date, setDate] = useState(new Date().toLocaleDateString('vi-VN'));
+  const { upsertPayment, upsertApproval, currentUser, contracts, payments } = useERP();
+  // null = chưa ai sửa: luôn là số trống tiếp theo, kể cả khi người khác vừa lập đề nghị.
+  const [typedCode, setTypedCode] = useState<string | null>(null);
+  const code = typedCode ?? nextPaymentRequestCode(company.id, nextBatch, contracts, payments);
+  const savingRef = useRef(false);
+  // id của lần lập, giữ tới khi lưu xong: lần gửi trước có tới máy chủ muộn thì vẫn là cùng một đề nghị.
+  const attemptIdRef = useRef<string | null>(null);
+  const [savedNotice, setSavedNotice] = useState('');
+  const [formError, setFormError] = useState('');
+  // Lần lập báo lỗi mà chưa chắc đã lưu: form khóa, gửi lại đúng đề nghị này hoặc đọc máy chủ để biết kết quả.
+  const [unconfirmed, setUnconfirmed] = useState<{ pr: ContractPaymentRequest; message: string } | null>(null);
+  const [date, setDate] = useState(vietnamDate());
   const [dueDate, setDueDate] = useState(todayVi());
   const [milestoneName, setMilestoneName] = useState(
     `Đề nghị thanh toán Đợt ${nextBatch} theo tiến độ Hợp đồng số ${contract.code}`
@@ -65,95 +84,145 @@ export const ContractPaymentRequestModal: React.FC<ContractPaymentRequestModalPr
     `Hợp đồng kinh tế số ${contract.code}; Biên bản nghiệm thu bàn giao thiết bị; Hóa đơn GTGT điện tử.`
   );
   const [saving, setSaving] = useState(false);
-  const { upsertPayment, upsertApproval, currentUser } = useERP();
+  const locked = saving || Boolean(unconfirmed);
 
   if (!isOpen) return null;
 
   const autoWords = numberToVietnameseWords(requestedAmount);
 
-  const handleCreatePR = async (e: React.FormEvent) => {
-    e.preventDefault();
+  /**
+   * Phiếu thu chờ xác nhận và tờ trình duyệt của một đề nghị đã lưu. Chạy lại không sinh phiếu thứ hai.
+   * Đề nghị đã có phiếu được xác nhận thì trả về câu báo và không trình duyệt nữa.
+   */
+  const finishRequest = async (pr: ContractPaymentRequest): Promise<string> => {
+    const linkedReceipt: ERPPayment = {
+      id: `pay-${pr.id}`,
+      code: `PT-${pr.code}`.slice(0, 64),
+      date: pr.date,
+      dueDate: pr.dueDate,
+      contractId: contract.id,
+      contractCode: contract.code,
+      customerId: contract.customerId,
+      partnerName: contract.partnerName,
+      amount: pr.requestedAmount,
+      method: 'Chuyển khoản Ngân hàng',
+      milestone: pr.milestoneName,
+      paymentRequestId: pr.id,
+      paymentRequestCode: pr.code,
+      note: `Phiếu thu gắn đề nghị ${pr.code} (Chờ Kế toán xác nhận thực thu)`,
+      entity: contract.entity,
+      status: 'REQUESTED',
+      accountingStatus: 'PENDING_ACCOUNTING',
+      updatedAt: new Date().toISOString()
+    };
+    const { warning } = await upsertPayment(linkedReceipt);
+    if (warning) return warning;
+    await upsertApproval(
+      buildApprovalRequest({
+        id: `apr-pr-${pr.id}`,
+        title: `Trình duyệt đề nghị thanh toán ${pr.code} — ${contract.partnerName}`,
+        dept: currentUser?.departmentName || 'Phòng Kinh doanh',
+        requester: currentUser?.fullName || 'Kinh doanh MIG',
+        requesterUid: currentUser?.id,
+        entity: contract.entity,
+        sourceType: 'payment_request',
+        sourceId: `${contract.id}/${pr.id}`,
+        moduleCode: 'KD06'
+      })
+    );
+    return '';
+  };
+
+  const whileSaving = async (work: () => Promise<void>) => {
+    if (savingRef.current) return;
+    savingRef.current = true;
     setSaving(true);
     try {
-      const newPR: ContractPaymentRequest = {
-        id: `pr-${Date.now()}`,
-        code,
-        batchNumber: nextBatch,
-        date,
-        dueDate,
-        milestoneName,
-        requestedAmount: Number(requestedAmount) || 0,
-        amountInWords: numberToVietnameseWords(Number(requestedAmount) || 0),
-        supportingDocs,
-        bankAccountInfo: `${company.bankAccount} - ${company.bankName} (${company.bankBranch})`,
-        status: 'PENDING',
-        partyBSignature: {
-          signed: true,
-          signerName: company.representativeName,
-          signerTitle: company.representativeTitle,
-          signedAt: new Date().toLocaleString('vi-VN'),
-          signatureDataUrl: generateAutoSignatureDataUrl(
-            company.representativeName,
-            company.representativeTitle,
-            true,
-            contract.entity
-          ),
-          method: 'auto',
-          hasRedSeal: true
-        }
-      };
-
-      const updatedContract: ERPContract = {
-        ...contract,
-        paymentRequests: [...list, newPR],
-        updatedAt: new Date().toISOString()
-      };
-
-      await onSaveContract(updatedContract);
-      const linkedReceipt: ERPPayment = {
-        id: `pay-${newPR.id}`,
-        code: `PT-${newPR.code}`.slice(0, 64),
-        date: newPR.date,
-        dueDate: newPR.dueDate,
-        contractId: contract.id,
-        contractCode: contract.code,
-        customerId: contract.customerId,
-        partnerName: contract.partnerName,
-        amount: newPR.requestedAmount,
-        method: 'Chuyển khoản Ngân hàng',
-        milestone: newPR.milestoneName,
-        paymentRequestId: newPR.id,
-        paymentRequestCode: newPR.code,
-        note: `Phiếu thu gắn đề nghị ${newPR.code} (Chờ Kế toán xác nhận thực thu)`,
-        entity: contract.entity,
-        status: 'REQUESTED',
-        accountingStatus: 'PENDING_ACCOUNTING',
-        updatedAt: new Date().toISOString()
-      };
-      await upsertPayment(linkedReceipt);
-      await upsertApproval(
-        buildApprovalRequest({
-          id: `apr-pr-${newPR.id}`,
-          title: `Trình duyệt đề nghị thanh toán ${newPR.code} — ${contract.partnerName}`,
-          dept: currentUser?.departmentName || 'Phòng Kinh doanh',
-          requester: currentUser?.fullName || 'Kinh doanh MIG',
-          requesterUid: currentUser?.id,
-          entity: contract.entity,
-          sourceType: 'payment_request',
-          sourceId: `${contract.id}/${newPR.id}`,
-          moduleCode: 'KD06'
-        })
-      );
-      setSelectedPR(newPR);
-      setIsCreating(false);
+      await work();
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   };
 
-  const handleCopyLink = (pr: ContractPaymentRequest) => {
-    const url = getPublicSigningUrl('paymentRequest', contract.id, pr.id);
-    navigator.clipboard.writeText(url);
+  /** Thêm đề nghị vào hợp đồng trên máy chủ (đã có thì dùng bản đó) rồi lập phiếu thu và trình duyệt. Chạy lại không sinh bản thứ hai. */
+  const saveRequest = async (draft: ContractPaymentRequest, retry: boolean) => {
+    let pr = draft;
+    let onContract = false;
+    try {
+      const appended = await appendPaymentRequest(contract.id, draft);
+      pr = appended.request;
+      onContract = true;
+      const warning = await finishRequest(pr);
+      // Cổng ký công khai đọc bản chụp hợp đồng, nên phải chụp lại sau khi thêm đề nghị.
+      const refreshed = await refreshContractLink(contract.id);
+      const replaced =
+        pr.code !== draft.code || pr.requestedAmount !== draft.requestedAmount || pr.dueDate !== draft.dueDate || pr.milestoneName !== draft.milestoneName;
+      setSavedNotice(
+        [
+          replaced
+            ? `Lần trước đã lưu đề nghị ${pr.code}, ${pr.requestedAmount.toLocaleString('vi-VN')} đ. Nội dung vừa sửa chưa được lưu. Hãy kiểm tra đề nghị đang mở bên dưới.`
+            : '',
+          warning,
+          refreshed ? '' : 'Liên kết ký gửi khách chưa có đề nghị này. Chưa gửi liên kết, hãy gửi bản in.'
+        ].filter(Boolean).join(' ')
+      );
+      attemptIdRef.current = null;
+      setUnconfirmed(null);
+      setTypedCode(null);
+      setSelectedPR(pr);
+      setIsCreating(false);
+    } catch (error) {
+      const message = receiptErrorMessage(error);
+      // Chỉ mở khóa khi chắc chắn chưa có gì được ghi: đề nghị đã nằm trên hợp đồng thì phải làm nốt.
+      if (!retry && !onContract && isCertainlyNotSaved(error)) setFormError(message);
+      else setUnconfirmed({ pr, message: onContract ? `Đề nghị ${pr.code} đã lưu, phiếu thu hoặc tờ trình chưa xong. ${message}` : message });
+    }
+  };
+
+  const checkRequest = async (pr: ContractPaymentRequest) => {
+    let onContract: boolean;
+    try {
+      onContract = await paymentRequestIsSaved(contract.id, pr.id);
+    } catch {
+      setUnconfirmed({ pr, message: 'Chưa đọc được máy chủ để kiểm tra.' });
+      return;
+    }
+    if (onContract) return saveRequest(pr, true);
+    setUnconfirmed(null);
+    setTypedCode(pr.code);
+    setFormError('Máy chủ chưa lưu đề nghị này. Có thể sửa rồi lập lại.');
+  };
+
+  const handleCreatePR = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (locked) return;
+    setFormError('');
+    const requestCode = code.trim();
+    const owner = paymentRequestCodeOwner(requestCode, '', contracts, payments);
+    if (owner) {
+      setFormError(`Số ${requestCode} đã dùng ở hợp đồng ${owner}. Hãy chọn số khác.`);
+      return;
+    }
+    const newPR: ContractPaymentRequest = {
+      id: (attemptIdRef.current ??= newAttemptId('pr')),
+      code: requestCode,
+      batchNumber: nextBatch,
+      date,
+      dueDate,
+      milestoneName,
+      requestedAmount: Number(requestedAmount) || 0,
+      amountInWords: numberToVietnameseWords(Number(requestedAmount) || 0),
+      supportingDocs,
+      bankAccountInfo: `${company.bankAccount} - ${company.bankName} (${company.bankBranch})`,
+      status: 'PENDING',
+      partyBSignature: representativeSignature(contract.entity)
+    };
+    await whileSaving(() => saveRequest(newPR, false));
+  };
+
+  const handleCopyLink = async (pr: ContractPaymentRequest) => {
+    if (!(await copyContractLink(contract, getPublicSigningUrl('paymentRequest', contract.id, pr.id)))) return;
     setCopiedLink(true);
     setTimeout(() => setCopiedLink(false), 3000);
   };
@@ -181,11 +250,14 @@ export const ContractPaymentRequestModal: React.FC<ContractPaymentRequestModalPr
             <button
               onClick={() => {
                 const n = list.length + 1;
-                setCode(`ĐNTT-0${n}/2026/MIG`);
+                setTypedCode(null);
+                setFormError('');
+                setSavedNotice('');
                 setMilestoneName(`Đề nghị thanh toán Đợt ${n} theo Hợp đồng số ${contract.code}`);
                 setIsCreating(true);
               }}
-              className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors"
+              disabled={locked}
+              className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors"
             >
               <Plus className="w-3.5 h-3.5" /> + Tạo Đợt Đề Nghị Thanh Toán Mới
             </button>
@@ -237,6 +309,8 @@ export const ContractPaymentRequestModal: React.FC<ContractPaymentRequestModalPr
                   <div
                     key={pr.id}
                     onClick={() => {
+                      if (locked) return;
+                      setSavedNotice('');
                       setSelectedPR(pr);
                       setIsCreating(false);
                     }}
@@ -271,8 +345,9 @@ export const ContractPaymentRequestModal: React.FC<ContractPaymentRequestModalPr
           <div className="lg:col-span-8">
             {isCreating ? (
               <form onSubmit={handleCreatePR} className="space-y-4 bg-slate-50 p-5 rounded-xl border border-slate-200 text-xs">
+                <fieldset disabled={locked} className="space-y-4">
                 <h4 className="text-sm font-bold text-slate-900 border-b border-slate-200 pb-2">
-                  Lập Giấy Đề Nghị Thanh Toán Đợt {nextBatch}
+                  Lập Giấy Đề Nghị Thanh Toán Đợt {unconfirmed?.pr.batchNumber ?? nextBatch}
                 </h4>
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -281,8 +356,8 @@ export const ContractPaymentRequestModal: React.FC<ContractPaymentRequestModalPr
                     <input
                       type="text"
                       required
-                      value={code}
-                      onChange={(e) => setCode(e.target.value)}
+                      value={unconfirmed?.pr.code ?? code}
+                      onChange={(e) => setTypedCode(e.target.value)}
                       className="w-full p-2.5 bg-white border border-slate-300 rounded-lg font-mono font-bold"
                     />
                   </div>
@@ -349,6 +424,11 @@ export const ContractPaymentRequestModal: React.FC<ContractPaymentRequestModalPr
                   <strong>Tài khoản thụ hưởng tự động từ Cấu hình Pháp nhân ({company.id}):</strong> {company.upperName} • STK: <strong>{company.bankAccount}</strong> tại {company.bankName} ({company.bankBranch})
                 </div>
 
+                <RepresentativeNotice entity={contract.entity} />
+                {formError && (
+                  <p role="alert" className="rounded-lg border border-red-300 bg-red-50 p-3 text-xs font-semibold text-red-800">{formError}</p>
+                )}
+
                 <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-200">
                   {list.length > 0 && (
                     <button
@@ -364,12 +444,24 @@ export const ContractPaymentRequestModal: React.FC<ContractPaymentRequestModalPr
                     disabled={saving}
                     className="px-5 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-lg font-bold shadow-xs"
                   >
-                    {saving ? 'Đang lưu Firestore...' : 'Phát Hành Giấy Đề Nghị Thanh Toán'}
+                    {saving ? 'Đang lưu...' : 'Phát Hành Giấy Đề Nghị Thanh Toán'}
                   </button>
                 </div>
+                </fieldset>
+                {unconfirmed && (
+                  <UnconfirmedSaveNotice
+                    message={unconfirmed.message}
+                    busy={saving}
+                    onRetry={() => void whileSaving(() => saveRequest(unconfirmed.pr, true))}
+                    onCheck={() => void whileSaving(() => checkRequest(unconfirmed.pr))}
+                  />
+                )}
               </form>
             ) : selectedPR ? (
               <div className="space-y-4">
+                {savedNotice && (
+                  <p role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs font-semibold text-amber-900">{savedNotice}</p>
+                )}
                 <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-100 p-3 rounded-xl border border-slate-200">
                   <div className="flex items-center gap-2">
                     <button

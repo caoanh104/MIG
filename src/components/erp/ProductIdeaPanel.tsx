@@ -3,10 +3,13 @@ import { Lightbulb, Plus } from 'lucide-react';
 import { useERP } from '../../context/ERPContext';
 import { auth, saveErpDocument, subscribeErpCollection } from '../../lib/firebase';
 import { buildApprovalRequest } from '../../utils/approvals';
-import { downloadCsv } from '../../utils/csv';
+import { downloadXlsx, xlsxFailureMessage } from '../../utils/xlsxExport';
 import { isExecutiveUser, listEntityScope } from '../../utils/dutyRoles';
 import { findOrgUnitById, orgUnitOfAccount } from '../../utils/orgStructure';
 import { RejectReasonDialog } from './RejectReasonDialog';
+import { IdeaPlanInputs, IdeaPlanMissing, IdeaPlanSummary } from './ttptsp/IdeaPlanInputs';
+import { ideaLeadUnitId, readIdeaPlanForm } from '../../utils/productIdeaPlan';
+import { TTPTSP_SHORT, TTPTSP_UNIT_ID, canProcessIdea } from '../../utils/ttptsp';
 import {
   IDEA_STAGES,
   PRODUCT_IDEA_KIND,
@@ -59,13 +62,15 @@ function timeline(idea: ProductIdea): Array<{ at: string; by: string; text: stri
 }
 
 const ProductIdeaPanel: React.FC<ProductIdeaPanelProps> = ({ onShowToast }) => {
-  const { currentUser, approvals, upsertApproval, recordAuditLog } = useERP();
+  const { currentUser, approvals, upsertApproval, recordAuditLog, userAccounts } = useERP();
   const [ideas, setIdeas] = useState<ProductIdea[]>([]);
   const [form, setForm] = useState(EMPTY);
   const [filter, setFilter] = useState<IdeaStage | 'ALL' | 'OPEN'>('OPEN');
   const [busy, setBusy] = useState(false);
   const [ask, setAsk] = useState<{ id: string; to: 'BO_SUNG' | 'DUNG' } | null>(null);
   const canDecide = isExecutiveUser(currentUser);
+  // Ý tưởng do TT Nghiên cứu PTSP chủ trì: đơn vị khác ghi nhận, TT làm các bước sau (chỉ ở giao diện).
+  const canProcess = canProcessIdea(currentUser, userAccounts);
 
   useEffect(() => {
     const scope = listEntityScope(currentUser);
@@ -138,6 +143,7 @@ const ProductIdeaPanel: React.FC<ProductIdeaPanelProps> = ({ onShowToast }) => {
       ...(currentUser && orgUnitOfAccount(currentUser) ? { ownerUnitId: orgUnitOfAccount(currentUser)?.id } : {}),
       stage: 'GHI_NHAN',
       screeningNote: '',
+      leadUnitId: TTPTSP_UNIT_ID,
       history: [{ at: now.toISOString(), by: actor, byUid: uid(), from: '', to: 'DRAFT', comment: 'Ghi nhận ý tưởng' }],
       stageLog: [],
       updatedAt: now.toISOString()
@@ -155,7 +161,8 @@ const ProductIdeaPanel: React.FC<ProductIdeaPanelProps> = ({ onShowToast }) => {
       buyerGroup: text('buyerGroup', 1000),
       targetMarket: text('targetMarket', 1000),
       reason: text('reason', 1000),
-      screeningNote: text('screeningNote', 2000)
+      screeningNote: text('screeningNote', 2000),
+      ...readIdeaPlanForm(data, idea)
     };
   };
 
@@ -205,8 +212,8 @@ const ProductIdeaPanel: React.FC<ProductIdeaPanelProps> = ({ onShowToast }) => {
     }
   };
 
-  const exportCsv = () =>
-    downloadCsv('danh-muc-y-tuong-san-pham.csv', [
+  const exportSheet = () =>
+    void downloadXlsx('danh-muc-y-tuong-san-pham.xlsx', [
       ['Mã', 'Tên/nhóm sản phẩm', 'Vấn đề khách hàng', 'Nhóm người mua', 'Thị trường', 'Nguồn đề xuất', 'Lý do xem xét', 'Ngày nhận', 'Người tiếp nhận', 'Đơn vị', 'Trạng thái', 'Bước tiếp theo', 'Kết luận sàng lọc'],
       ...sorted.map((i) => [
         i.code,
@@ -223,7 +230,7 @@ const ProductIdeaPanel: React.FC<ProductIdeaPanelProps> = ({ onShowToast }) => {
         ideaStageLabel(nextIdeaStage(ideaStageOf(i)) || '') || '',
         i.screeningNote || ''
       ])
-    ]);
+    ], { sheetName: 'Ý tưởng' }).catch((error: unknown) => onShowToast(xlsxFailureMessage(error), 'error'));
 
   const field = (key: keyof typeof EMPTY, placeholder: string, required = false) => (
     <input
@@ -247,8 +254,8 @@ const ProductIdeaPanel: React.FC<ProductIdeaPanelProps> = ({ onShowToast }) => {
             Ghi nhận → Sàng lọc → Nghiên cứu thị trường → Phương án kinh doanh → Ban Tổng Giám đốc quyết định (Go / Bổ sung / Dừng).
           </p>
         </div>
-        <button type="button" onClick={exportCsv} className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50">
-          Xuất Excel (CSV)
+        <button type="button" onClick={exportSheet} className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50">
+          Xuất Excel
         </button>
       </div>
 
@@ -311,7 +318,10 @@ const ProductIdeaPanel: React.FC<ProductIdeaPanelProps> = ({ onShowToast }) => {
                     Nguồn: {idea.source || '—'} · Người mua: {idea.buyerGroup || '—'} · Thị trường: {idea.targetMarket || '—'} · Tiếp nhận: {idea.requestedBy}
                     {findOrgUnitById(idea.ownerUnitId || '') ? ` (${findOrgUnitById(idea.ownerUnitId || '')?.name})` : ''}
                     {idea.receivedAt ? ` · ${new Date(idea.receivedAt).toLocaleDateString('vi-VN')}` : ''}
+                    {` · Chủ trì: ${ideaLeadUnitId(idea) === TTPTSP_UNIT_ID ? TTPTSP_SHORT : findOrgUnitById(ideaLeadUnitId(idea))?.name || TTPTSP_SHORT}`}
                   </p>
+                  {idea.status !== 'DRAFT' && <IdeaPlanSummary idea={idea} />}
+                  {stage === 'PHUONG_AN' && <IdeaPlanMissing idea={idea} />}
                   {missing.length > 0 && <p className="text-[11px] font-semibold text-amber-700">Còn thiếu: {missing.join(', ')}</p>}
                   {idea.status !== 'DRAFT' && (idea.reason || idea.screeningNote) && (
                     <p className="text-[11px] text-slate-600">
@@ -354,18 +364,19 @@ const ProductIdeaPanel: React.FC<ProductIdeaPanelProps> = ({ onShowToast }) => {
                       <input name="screeningNote" defaultValue={idea.screeningNote} placeholder="Kết luận sàng lọc: điều kiện cần đạt, dữ liệu còn thiếu" maxLength={2000} className="rounded-lg border border-slate-300 p-1.5 md:col-span-2" />
                     </div>
                   )}
+                  {idea.status === 'DRAFT' && stage !== 'DUNG' && <IdeaPlanInputs idea={idea} stage={idea.stage} />}
                   <div className="flex flex-wrap gap-2">
                     {idea.status === 'DRAFT' && (
                       <button name="action" value="save" disabled={busy} className="rounded-lg bg-slate-800 px-2.5 py-1 font-bold text-white disabled:opacity-60">
                         Lưu
                       </button>
                     )}
-                    {next && idea.status === 'DRAFT' && (
+                    {next && idea.status === 'DRAFT' && canProcess && (
                       <button name="action" value="next" disabled={busy} className="rounded-lg bg-blue-600 px-2.5 py-1 font-bold text-white disabled:opacity-60">
                         Chuyển: {ideaStageLabel(next)}
                       </button>
                     )}
-                    {next && stage === 'BO_SUNG' && (
+                    {next && stage === 'BO_SUNG' && canProcess && (
                       <button type="button" disabled={busy} onClick={() => move(idea, next)} className="rounded-lg bg-blue-600 px-2.5 py-1 font-bold text-white disabled:opacity-60">
                         Mở lại để bổ sung
                       </button>
@@ -383,7 +394,10 @@ const ProductIdeaPanel: React.FC<ProductIdeaPanelProps> = ({ onShowToast }) => {
                     {stage === 'CHO_QUYET_DINH' && !canDecide && (
                       <span className="rounded bg-slate-100 px-2 py-1 text-[10px] font-semibold text-slate-500">Chờ Ban Tổng Giám đốc quyết định</span>
                     )}
-                    {(stage !== 'CHO_QUYET_DINH' || canDecide) && (
+                    {next && idea.status === 'DRAFT' && !canProcess && (
+                      <span className="rounded bg-slate-100 px-2 py-1 text-[10px] font-semibold text-slate-500">{TTPTSP_SHORT} chủ trì các bước tiếp theo</span>
+                    )}
+                    {(stage === 'CHO_QUYET_DINH' ? canDecide : canProcess) && (
                       <button type="button" disabled={busy} onClick={() => setAsk({ id: idea.id, to: 'DUNG' })} className="rounded-lg bg-slate-200 px-2.5 py-1 font-semibold text-slate-700 disabled:opacity-60">
                         Dừng
                       </button>

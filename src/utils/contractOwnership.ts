@@ -2,14 +2,15 @@
  * Phòng phụ trách hợp đồng và việc nhận hàng đối tác cấp, theo cơ cấu phòng ban mới.
  *
  * Kinh doanh và Chi nhánh 1 dùng chung nhóm quyền nên hợp đồng ghi rõ phòng nào phụ trách.
- * Hàng đối tác cấp (hợp đồng hợp tác làm sản phẩm) do Mua hàng xác nhận đã nhận, vì kiểm tra
- * đầu vào thuộc Mua hàng. Cả hai chỉ để phân việc và kiểm ở giao diện; quyền ghi vẫn theo firestore.rules.
+ * Hàng đối tác cấp (hợp đồng hợp tác làm sản phẩm) do Mua hàng – Kho hoặc QA xác nhận đã nhận qua hàm máy chủ
+ * confirmPartnerGoods. Ở đây chỉ để phân việc và hiện nút; quyền ghi xét ở máy chủ và firestore.rules.
  */
 import type { ContractCollaboration, ERPContract } from '../types/erp';
 import { isAccountActive, isExecutiveUser } from './dutyRoles';
 import { orgUnitOfAccount, type OrgUnit } from './orgStructure';
 import { pendingPartnerItems } from './contractModel';
 import { warrantyOwnerUnits } from './serviceOwnership';
+import { isDeptMember } from './extraDepartments';
 
 type Actor = Parameters<typeof isExecutiveUser>[0];
 type AccountLike = Parameters<typeof orgUnitOfAccount>[0];
@@ -36,19 +37,25 @@ export const contractOwnedByAccount = (
   return Boolean(unit) && contractOwnerOf(contract)?.id === unit?.id;
 };
 
-/** Mua hàng của đúng pháp nhân, hoặc Ban Tổng Giám đốc, xác nhận đã nhận hàng đối tác cấp. */
+/**
+ * Xác nhận đã nhận hàng đối tác cấp: P. Mua hàng – Kho, P. QA/QC của đúng pháp nhân (MVN thêm P. KH-SX-KD giữ kho),
+ * hoặc Ban Tổng Giám đốc. Chỉ để hiện nút; máy chủ xét lại (functions/src/partnerGoods.ts canConfirmPartnerGoods).
+ */
 export function canReceivePartnerGoods(user: Actor, entity: string): boolean {
   if (!isAccountActive(user) || !user) return false;
   if (isExecutiveUser(user)) return true;
   const actor = user as { departmentCode?: string; entity?: string };
-  return actor.departmentCode === 'PHONG_MUA_HANG_KHO' && (actor.entity === 'ALL' || actor.entity === entity);
+  if (actor.entity !== 'ALL' && actor.entity !== entity) return false;
+  const depts = ['PHONG_MUA_HANG_KHO', 'PHONG_QA_QC', ...(entity === 'MVN' ? ['PHONG_KINH_DOANH'] : [])];
+  return depts.some((dept) => isDeptMember(user, dept));
 }
 
-/** Hợp đồng hợp tác còn hàng đối tác chưa nhận, để Mua hàng theo dõi. */
-export function partnerGoodsQueue<T extends Pick<ERPContract, 'contractModel' | 'collaboration'>>(contracts: T[]): T[] {
+/** Hợp đồng hợp tác còn hàng đối tác chưa có biên nhận máy chủ, để Mua hàng – Kho theo dõi. */
+export function partnerGoodsQueue<T extends Pick<ERPContract, 'contractModel' | 'collaboration' | 'partnerReceipts'>>(contracts: T[]): T[] {
   return contracts.filter(
     (contract) =>
-      contract.contractModel === 'HOP_TAC_SAN_PHAM' && pendingPartnerItems(contract.collaboration?.items) > 0
+      contract.contractModel === 'HOP_TAC_SAN_PHAM' &&
+      pendingPartnerItems(contract.collaboration?.items, contract.partnerReceipts) > 0
   );
 }
 

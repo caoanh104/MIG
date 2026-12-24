@@ -4,6 +4,7 @@ import { auth } from '../../lib/firebase';
 import { passwordChangeIssue } from '../../lib/staffProfile';
 import { changeStaffPassword } from '../../lib/staffSession';
 import { useERP } from '../../context/ERPContext';
+import { friendlyError } from '../../utils/friendlyError';
 
 /** Màn hình chặn khi hồ sơ có mustChangePassword. Không đóng được cho đến khi đổi xong. */
 export const MustChangePasswordScreen: React.FC = () => {
@@ -44,7 +45,7 @@ export const MustChangePasswordScreen: React.FC = () => {
       await changeStaffPassword(currentUser.id, currentPassword, nextPassword);
       notePasswordChanged(currentUser.id);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Không đổi được mật khẩu.');
+      setError(friendlyError(err, 'Không đổi được mật khẩu. Thử lại sau ít phút.'));
     } finally {
       setBusy(false);
     }

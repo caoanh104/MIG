@@ -1,12 +1,17 @@
+import { copyContractLink, copyQuoteLink } from '../../lib/signingSnapshotApi';
 import { Modal } from '../common/Modal';
 import { DraftRestoreNotice } from '../common/DraftRestoreNotice';
 import { useDraftAutosave } from '../../hooks/useDraftAutosave';
 import React, { useState } from 'react';
 import { useERP } from '../../context/ERPContext';
 import { ERPQuote, ERPContract, QuoteLineItem, ERPLead } from '../../types/erp';
+import { defaultContractPeriod, vietnamDate, vietnamYear } from '../../utils/vietnamYear';
 import { shouldAdvanceLeadStage } from '../../utils/pipeline';
 import { auth } from '../../lib/firebase';
-import { buildSalesApproval, priceSheetTotals, quotationGate, resolveSalesSettings } from '../../utils/salesProcess';
+import { buildSalesApproval, priceSheetTotals, resolveSalesSettings } from '../../utils/salesProcess';
+import { gateApprovalFromRead, readFeasibilityApproval } from '../../utils/feasibilityTicket';
+import { feasibilityIdForQuote, quoteCandidateLeads, quoteOpportunityGate } from '../../utils/quoteOpportunity';
+import { FEASIBILITY_LABELS } from '../../utils/salesProcess';
 import { OrderTypeBadge } from './SalesProcessPanel';
 import { QuoteIssueBar } from './QuoteIssueBar';
 import { customerReleaseBlock, quoteMayPublish, sellingTotals } from '../../utils/quoteIssue';
@@ -14,19 +19,31 @@ import { useProductionCosts } from '../../hooks/useProductionCosts';
 import { productionCostGate, quoteCostIssue } from '../../utils/productionCost';
 import { buildApprovalRequest } from '../../utils/approvals';
 import { recordEntityFor } from '../../utils/dutyRoles';
+import { contractCodeForEntity, suggestedContractCode } from '../../utils/contractNumber';
+import { nextSeriesCode } from '../../utils/seriesCode';
+import {
+  CONTRACT_SIGNED_LOCK_NOTE,
+  DUPLICATE_CONTRACT_CODE_MESSAGE,
+  applyContractForm,
+  contractCodeTaken,
+  contractEditLocked,
+  contractSignDateValue,
+  isContractSignDate
+} from '../../utils/contractEdit';
+import { CONTRACT_REAPPROVAL_DONE, CONTRACT_REAPPROVAL_NOTE, needsReapproval } from '../../utils/contractApprovalLock';
 import { LegalEntityId } from '../../types/mig';
 import {
-  COMPANY_CONFIG,
   getCompanyProfile,
-  generateAutoSignatureDataUrl,
   numberToVietnameseWords
 } from '../../config/company';
+import { representativeLabel } from '../../utils/companyRepresentative';
 import {
   printQuoteA4,
   exportQuoteToWord,
   printContractA4,
   exportContractToWord
 } from '../../utils/wordExportUtils';
+import { contractPaperSaveError } from '../../utils/installmentWrite';
 import { ContractAnnexModal } from './ContractAnnexModal';
 import { ContractAcceptanceModal } from './ContractAcceptanceModal';
 import { ContractPaymentRequestModal } from './ContractPaymentRequestModal';
@@ -46,6 +63,12 @@ import {
   X,
   CheckCircle2
 } from 'lucide-react';
+
+const NEW_CONTRACT_DESC =
+  'Cung cấp Hệ thống Thiết bị Điện tử Chuyên dụng & Bản quyền Phần mềm Điều hành';
+const NEW_CONTRACT_VALUE = 3500000000;
+const NEW_CONTRACT_PAYMENT_TERMS =
+  'Thanh toán chuyển khoản 03 đợt: Tạm ứng 30% khi ký HĐ; 50% khi bàn giao thiết bị; 20% sau khi ký Biên bản nghiệm thu tổng thể.';
 
 interface BusinessLegalManagerProps {
   selectedEntity: LegalEntityId;
@@ -71,6 +94,7 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
     upsertContract,
     upsertApproval,
     convertQuoteToContract,
+    canCreateEdit,
     openOnlineSigning,
     getPublicSigningUrl,
     salesSettings,
@@ -93,6 +117,8 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
   // Create Quote Modal
   const [isNewQuoteOpen, setIsNewQuoteOpen] = useState(false);
   const [qCustomerId, setQCustomerId] = useState(customers[0]?.id || '');
+  // Lưu đồ bước III: báo giá tay cũng phải gắn cơ hội đã được duyệt nhận làm đơn.
+  const [qLeadId, setQLeadId] = useState('');
   const [qSubject, setQSubject] = useState(
     'Cung cấp Thiết bị Giám sát Hành trình MIG-4G-C8i & Tích hợp Nền tảng MIG Smartcar'
   );
@@ -111,17 +137,21 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
 
   // Create Contract Modal
   const [isNewContractOpen, setIsNewContractOpen] = useState(false);
-  const [cCode, setCCode] = useState(`09/2026/HĐKT/MIG-B2B`);
+  const [editingContractId, setEditingContractId] = useState<string | null>(null);
+  const [cCode, setCCode] = useState(() => suggestedContractCode(recordEntityFor(currentUser, selectedEntity)));
+  // null = chưa ai sửa: luôn là hôm nay, kể cả khi màn hình mở qua đêm.
+  const [cSignDateTyped, setCSignDate] = useState<string | null>(null);
+  const cSignDate = cSignDateTyped ?? vietnamDate();
   const [cCustomerId, setCCustomerId] = useState(customers[0]?.id || '');
-  const [cDesc, setCDesc] = useState(
-    'Cung cấp Hệ thống Thiết bị Điện tử Chuyên dụng & Bản quyền Phần mềm Điều hành'
-  );
-  const [cValue, setCValue] = useState<number>(3500000000);
-  const [cPaymentTerms, setCPaymentTerms] = useState(
-    'Thanh toán chuyển khoản 03 đợt: Tạm ứng 30% khi ký HĐ; 50% khi bàn giao thiết bị; 20% sau khi ký Biên bản nghiệm thu tổng thể.'
-  );
+  const [cDesc, setCDesc] = useState(NEW_CONTRACT_DESC);
+  const [cValue, setCValue] = useState<number>(NEW_CONTRACT_VALUE);
+  const [cPaymentTerms, setCPaymentTerms] = useState(NEW_CONTRACT_PAYMENT_TERMS);
   const quoteDraft = useDraftAutosave('quote-create', { qCustomerId, qSubject, quoteLines });
-  const contractDraft = useDraftAutosave('contract-create', { cCode, cCustomerId, cDesc, cValue, cPaymentTerms });
+  const contractDraft = useDraftAutosave(
+    'contract-create',
+    { cCode, cSignDate, cCustomerId, cDesc, cValue, cPaymentTerms },
+    isNewContractOpen && !editingContractId
+  );
 
   const filteredContracts = contracts.filter(
     (c) => selectedEntity === 'ALL' || c.entity === selectedEntity
@@ -143,7 +173,7 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
     return true;
   };
 
-  const handleCopySignLink = (
+  const handleCopySignLink = async (
     type: 'quote' | 'contract',
     docId: string,
     codeLabel: string
@@ -157,7 +187,12 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
       if (quote && releaseBlocked(quote)) return;
     }
     const url = getPublicSigningUrl(type, docId);
-    navigator.clipboard.writeText(url);
+    const contract = type === 'contract' ? contracts.find((item) => item.id === docId) : undefined;
+    if (contract) {
+      if (!(await copyContractLink(contract, url))) return;
+    } else if (type === 'quote') {
+      if (!(await copyQuoteLink(docId, url))) return;
+    } else navigator.clipboard.writeText(url);
     onShowToast(`Đã sao chép đường link Ký số 2 bên của ${codeLabel}!`, 'info');
   };
 
@@ -171,7 +206,7 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
         );
       } else {
         onShowToast(
-          `Chuyển đổi 1 chạm thành công! Đã khởi tạo Hợp đồng kinh tế số ${contract.code} trên Firestore.`,
+          `Chuyển đổi 1 chạm thành công! Đã khởi tạo Hợp đồng kinh tế số ${contract.code}.`,
           'success'
         );
       }
@@ -241,14 +276,18 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
       return;
     }
     const entity = recordEntityFor(currentUser, selectedEntity);
-    const linkedLead =
-      leads.find((item) => item.customerId === cust.id && item.stage !== 'LOST' && item.stage !== 'WON' && item.stage !== 'ON_HOLD');
+    const candidates = quoteCandidateLeads(leads, cust.id);
+    const linkedLead = candidates.find((item) => item.id === qLeadId) || candidates[0];
     const settings = resolveSalesSettings(salesSettings, entity);
     let productionCostVnd = 0;
-    if (linkedLead) {
-      const gate = quotationGate(linkedLead, settings.amountThresholdVnd);
-      if (!gate.ok) {
-        onShowToast(`${gate.message} (${linkedLead.code})`, 'error');
+    {
+      const listed = linkedLead ? approvals.find((item) => item.id === feasibilityIdForQuote(linkedLead)) : undefined;
+      const gateApproval = linkedLead
+        ? listed ?? gateApprovalFromRead(await readFeasibilityApproval(feasibilityIdForQuote(linkedLead)))
+        : null;
+      const gate = quoteOpportunityGate(linkedLead, gateApproval);
+      if (!gate.ok || !linkedLead) {
+        onShowToast(gate.ok ? 'Chọn cơ hội cho báo giá.' : gate.message, 'error');
         return;
       }
       const costGate = productionCostGate(linkedLead, productionCosts);
@@ -281,9 +320,9 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
 
     const newQuote: ERPQuote = {
       id: `qt-${Date.now()}`,
-      code: `BG-2026-${quotes.length + 105}/${entity}`,
-      date: new Date().toLocaleDateString('vi-VN'),
-      validUntil: '30/11/2026',
+      code: nextSeriesCode(quotes.map((item) => item.code), `BG-${vietnamYear()}-`, { suffix: `/${entity}`, floor: 101 }),
+      date: vietnamDate(),
+      validUntil: vietnamDate(30),
       customerId: cust.id,
       customerName: cust.name,
       customerTaxId: cust.taxId,
@@ -303,19 +342,16 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
       warrantyTerms: 'Bảo hành chính hãng 24 tháng theo mã Serial điện tử. SLA <= 2 giờ.',
       status: 'PENDING_APPROVAL',
       entity,
-      orderType: linkedLead?.orderType,
+      opportunityId: linkedLead.id,
+      orderType: linkedLead.orderType,
       costLines,
       costTotal: sheet.costTotal,
       marginPercent: sheet.marginPercent,
       updatedAt: new Date().toISOString()
     };
 
-    const linked = await advanceLeadForQuote(cust.id);
-    if (linked) {
-      newQuote.opportunityId = linked.id;
-      newQuote.orderType = linked.orderType || newQuote.orderType;
-    }
     await upsertQuote(newQuote);
+    await advanceLeadForQuote(cust.id, linkedLead.id);
     await upsertApproval(
       buildSalesApproval({
         id: `apr-quote-${newQuote.id}`,
@@ -342,39 +378,146 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
     onShowToast(`Đã trình tờ trình giá ${newQuote.code} (giá vốn, biên và giá bán trên một phiếu).`, 'success');
   };
 
+  const resetContractForm = () => {
+    setEditingContractId(null);
+    setCCode(suggestedContractCode(recordEntityFor(currentUser, selectedEntity)));
+    setCSignDate(null);
+    setCCustomerId(customers[0]?.id || '');
+    setCDesc(NEW_CONTRACT_DESC);
+    setCValue(NEW_CONTRACT_VALUE);
+    setCPaymentTerms(NEW_CONTRACT_PAYMENT_TERMS);
+  };
+
+  const closeContractForm = () => {
+    setIsNewContractOpen(false);
+    if (editingContractId) resetContractForm();
+  };
+
+  const openCreateContract = () => {
+    if (editingContractId) resetContractForm();
+    else setCCode((code) => contractCodeForEntity(code, recordEntityFor(currentUser, selectedEntity)));
+    setIsNewContractOpen(true);
+  };
+
+  const openEditContract = (ct: ERPContract) => {
+    if (!canCreateEdit || contractEditLocked(ct)) return;
+    setEditingContractId(ct.id);
+    setCCode(ct.code);
+    setCSignDate(ct.signDate || vietnamDate());
+    setCCustomerId(ct.customerId || customers.find((c) => c.name === ct.partnerName)?.id || '');
+    setCDesc(ct.description || '');
+    setCValue(ct.value || 0);
+    setCPaymentTerms(ct.paymentTerms || '');
+    setIsNewContractOpen(true);
+  };
+
   const handleCreateContract = async (e: React.FormEvent) => {
     e.preventDefault();
-    const cust = customers.find((c) => c.id === cCustomerId) || customers[0];
-    if (!cust) {
+    if (!canCreateEdit) {
+      onShowToast('Bạn không có quyền tạo hoặc sửa hợp đồng kinh tế!', 'error');
+      return;
+    }
+    const signDate = contractSignDateValue(cSignDate);
+    const editing = editingContractId
+      ? contracts.find((c) => c.id === editingContractId) || null
+      : null;
+    if (editingContractId && !editing) {
+      onShowToast('Không tìm thấy hợp đồng để cập nhật.', 'error');
+      return;
+    }
+    if (editing && contractEditLocked(editing)) {
+      onShowToast(CONTRACT_SIGNED_LOCK_NOTE, 'error');
+      return;
+    }
+    if (!isContractSignDate(signDate)) {
+      onShowToast('Ngày ký không hợp lệ. Vui lòng nhập theo dạng d/m/yyyy.', 'error');
+      return;
+    }
+    const code = cCode.trim();
+    if (contractCodeTaken(contracts, code, editing?.id)) {
+      onShowToast(DUPLICATE_CONTRACT_CODE_MESSAGE, 'error');
+      return;
+    }
+
+    const cust = customers.find((c) => c.id === cCustomerId);
+    if (!cust && !editing) {
       onShowToast('Vui lòng tạo hồ sơ Khách hàng trong phân hệ CRM trước khi lập Hợp đồng!', 'error');
       return;
     }
-    const entity = recordEntityFor(currentUser, selectedEntity);
+    const customer = cust
+      ? {
+          id: cust.id,
+          name: cust.name,
+          taxId: cust.taxId,
+          address: cust.address,
+          representative: cust.representative,
+          position: cust.position,
+          phone: cust.phone,
+          email: cust.email,
+          bankAccount: cust.bankAccount
+        }
+      : {
+          id: editing?.customerId || '',
+          name: editing?.partnerName || '',
+          taxId: editing?.partnerTaxId || '',
+          address: editing?.partnerAddress || '',
+          representative: editing?.partnerRep || '',
+          position: editing?.partnerPosition || '',
+          phone: editing?.partnerPhone || '',
+          email: editing?.customerEmail,
+          bankAccount: editing?.partnerBank
+        };
 
+    if (editing) {
+      const next = applyContractForm(editing, {
+        code: cCode,
+        signDate,
+        description: cDesc,
+        value: Number(cValue) || 0,
+        paymentTerms: cPaymentTerms,
+        customer
+      });
+      // Đã duyệt mà sửa nội dung thì upsertContract chuyển về chờ duyệt (src/utils/contractApprovalLock.ts).
+      const reapproval = needsReapproval(editing as unknown as Record<string, unknown>, next as unknown as Record<string, unknown>);
+      try {
+        await upsertContract(next);
+      } catch (error) {
+        onShowToast(error instanceof Error && error.message && !error.message.startsWith('{') ? error.message : 'Không lưu được. Kiểm tra quyền của tài khoản.', 'error');
+        return;
+      }
+      closeContractForm();
+      onShowToast(
+        `Đã cập nhật Hợp đồng kinh tế ${code || editing.code}.${reapproval ? ` ${CONTRACT_REAPPROVAL_DONE}` : ''}`,
+        reapproval ? 'info' : 'success'
+      );
+      return;
+    }
+
+    const entity = recordEntityFor(currentUser, selectedEntity);
     const newContract: ERPContract = {
       id: `ct-${Date.now()}`,
-      code: cCode,
-      signDate: new Date().toLocaleDateString('vi-VN'),
-      partnerName: cust.name,
-      partnerTaxId: cust.taxId,
-      partnerAddress: cust.address,
-      partnerRep: cust.representative,
-      partnerPosition: cust.position,
-      partnerPhone: cust.phone,
-      partnerBank: cust.bankAccount || 'Tài khoản Ngân hàng Bên A',
-      customerId: cust.id,
-      customerEmail: cust.email,
+      code,
+      signDate,
+      partnerName: customer.name,
+      partnerTaxId: customer.taxId,
+      partnerAddress: customer.address,
+      partnerRep: customer.representative,
+      partnerPosition: customer.position,
+      partnerPhone: customer.phone,
+      partnerBank: customer.bankAccount || 'Tài khoản Ngân hàng Bên A',
+      customerId: customer.id,
+      customerEmail: customer.email,
       approvalStatus: 'PENDING',
       entity,
       description: cDesc,
       value: Number(cValue) || 0,
       paidAmount: 0,
-      period: `${new Date().toLocaleDateString('vi-VN')} - 31/12/2026`,
+      period: defaultContractPeriod(signDate),
       status: 'pending',
       itemsSummary: cDesc,
       revenueRecognized: 0,
       paymentTerms: cPaymentTerms,
-      deliveryLocation: cust.address,
+      deliveryLocation: customer.address,
       warrantyMonths: 24,
       items: [],
       annexes: [],
@@ -398,9 +541,15 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
       })
     );
     setIsNewContractOpen(false);
+    setCSignDate(null);
     contractDraft.clearSavedDraft();
     onShowToast(`Đã khởi tạo Hợp đồng kinh tế ${newContract.code} (Chờ ký số 2 bên)!`, 'success');
   };
+
+  const editingContract = editingContractId
+    ? contracts.find((c) => c.id === editingContractId) || null
+    : null;
+  const editingLocked = Boolean(editingContract && contractEditLocked(editingContract));
 
   // Keep open modal contract synced with real-time updates
   const currentAnnexContract = annexContract
@@ -416,6 +565,16 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
     ? contracts.find((c) => c.id === liquidationContract.id) || liquidationContract
     : null;
 
+  // Nghiệm thu, phụ lục, thanh lý: lưu không được thì phải báo, cửa sổ giữ nguyên nội dung đã nhập.
+  const saveContractPaper = async (contract: ERPContract) => {
+    try {
+      await upsertContract(contract);
+    } catch (error) {
+      onShowToast(contractPaperSaveError(error), 'error');
+      throw error;
+    }
+  };
+
   return (
     <div className="space-y-6">
       {/* Main Container */}
@@ -427,9 +586,9 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
               Phân Hệ 05: Quản Trị Báo Giá, Hợp Đồng Kinh Tế & Nghiệp Vụ Pháp Lý Khép Kín
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
-              Tự động lấy thông tin pháp nhân <strong>{COMPANY_CONFIG.name}</strong> (Đại diện:{' '}
-              <strong>{COMPANY_CONFIG.representativeName}</strong> - {COMPANY_CONFIG.representativeTitle}) từ{' '}
-              <code>src/config/company.ts</code>
+              Tự động lấy thông tin pháp nhân <strong>{getCompanyProfile(selectedEntity).name}</strong> (Đại diện:{' '}
+              <strong>{representativeLabel(getCompanyProfile(selectedEntity))}</strong>). Giấy tờ in theo pháp nhân của
+              từng hợp đồng, báo giá
             </p>
           </div>
 
@@ -473,12 +632,14 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
             >
               <Plus className="w-3.5 h-3.5" /> + Lập Báo Giá
             </button>
-            <button
-              onClick={() => setIsNewContractOpen(true)}
-              className="px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0"
-            >
-              <Plus className="w-3.5 h-3.5" /> + Tạo Hợp Đồng
-            </button>
+            {canCreateEdit && (
+              <button
+                onClick={openCreateContract}
+                className="px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0"
+              >
+                <Plus className="w-3.5 h-3.5" /> + Tạo Hợp Đồng
+              </button>
+            )}
           </div>
         </div>
 
@@ -503,7 +664,7 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
               {totalCollected.toLocaleString('vi-VN')} đ
             </div>
             <span className="text-[11px] text-emerald-600">
-              Tự động đồng bộ từ Phiếu thu Firestore
+              Tự động cập nhật từ phiếu thu
             </span>
           </div>
           <div className="p-4 bg-amber-50/70 rounded-xl border border-amber-200">
@@ -524,8 +685,8 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
           <div className="space-y-3">
             <div className="flex items-center justify-between text-xs text-slate-500">
               <span>
-                Bấm trực tiếp vào các nút nghiệp vụ trên từng dòng Hợp đồng để mở{' '}
-                <strong>Phụ lục</strong>, <strong>Nghiệm thu & Bàn giao</strong>,{' '}
+                Bấm trực tiếp vào các nút nghiệp vụ trên từng dòng Hợp đồng để{' '}
+                <strong>Sửa</strong>, mở <strong>Phụ lục</strong>, <strong>Nghiệm thu & Bàn giao</strong>,{' '}
                 <strong>Giấy Đề nghị thanh toán</strong>, <strong>Biên bản Thanh lý</strong> hoặc{' '}
                 <strong>Cổng Ký số 2 bên</strong>:
               </span>
@@ -550,14 +711,20 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
                     const prCount = (ct.paymentRequests || []).length;
                     const hasLiq = !!ct.liquidation;
                     const remain = Math.max(0, ct.value - (ct.paidAmount || 0));
+                    const signedLock = contractEditLocked(ct);
 
                     return (
                       <tr key={ct.id} className="hover:bg-slate-50/90 transition-colors">
-                        <td className="p-3 align-top whitespace-nowrap">
-                          <div className="font-mono font-bold text-blue-700">{ct.code}</div>
-                          <div className="text-[11px] text-slate-500 mt-0.5">
+                        <td className="p-3 align-top">
+                          <div className="font-mono font-bold text-blue-700 whitespace-nowrap">{ct.code}</div>
+                          <div className="text-[11px] text-slate-500 mt-0.5 whitespace-nowrap">
                             Ký: {ct.signDate} • {ct.entity}
                           </div>
+                          {signedLock && (
+                            <p className="text-[10px] font-semibold text-amber-800 mt-1 max-w-[16rem]">
+                              {CONTRACT_SIGNED_LOCK_NOTE}
+                            </p>
+                          )}
                         </td>
 
                         <td className="p-3 align-top max-w-xs">
@@ -651,6 +818,16 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
                         {/* Online Signing, Print A4, Word Export */}
                         <td className="p-3 align-top text-right whitespace-nowrap">
                           <div className="inline-flex items-center gap-1">
+                            {!signedLock && canCreateEdit && (
+                              <button
+                                type="button"
+                                onClick={() => openEditContract(ct)}
+                                title="Sửa hợp đồng trước khi ký số"
+                                className="px-2.5 py-1.5 bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 rounded-lg font-bold text-[11px]"
+                              >
+                                Sửa
+                              </button>
+                            )}
                             <button
                               onClick={() => openOnlineSigning('contract', ct.id)}
                               title="Mở Cổng Ký số 2 Bên"
@@ -725,7 +902,7 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
                       </td>
                       <td className="p-3 whitespace-nowrap">
                         <div className="text-[11px]">
-                          Bên B (MIG):{' '}
+                          Bên B ({qt.entity || 'MIG'}):{' '}
                           <strong className="text-emerald-700">
                             {qt.partyBSignature?.signed ? '✓ Đã ký & đóng dấu' : 'Chờ ký'}
                           </strong>
@@ -765,7 +942,14 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
                             title="Chỉ chuyển khi báo giá đã duyệt và cả hai bên đã ký."
                             className="px-3 py-1.5 bg-slate-100 text-slate-400 rounded-lg font-bold text-[11px] inline-flex items-center gap-1.5 cursor-not-allowed"
                           >
-                            <Zap className="w-3.5 h-3.5" /> Chờ phê duyệt báo giá
+                            <Zap className="w-3.5 h-3.5" />{' '}
+                            {qt.status === 'APPROVED' || qt.status === 'SENT' || qt.status === 'ACCEPTED'
+                              ? !qt.partyBSignature?.signed
+                                ? 'Chờ MIG ký (Bên B)'
+                                : !qt.partyASignature?.signed
+                                  ? 'Chờ khách ký (Bên A)'
+                                  : 'Chờ khách chấp thuận'
+                              : 'Chờ phê duyệt báo giá'}
                           </button>
                         )}
                       </td>
@@ -827,7 +1011,7 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
                   Cổng Phê Duyệt & Ký Số Trực Tuyến 2 Bên (6 Loại Văn Bản Pháp Lý)
                 </div>
                 <p className="text-slate-600">
-                  Hỗ trợ Đại diện Bên A (Khách hàng) và Đại diện Bên B ({COMPANY_CONFIG.shortName} - {COMPANY_CONFIG.representativeName}) ký số trực tuyến, tự động đóng dấu đỏ pháp nhân SVG và đồng bộ thời gian thực lên Firestore.
+                  Hỗ trợ Đại diện Bên A (Khách hàng) và Đại diện Bên B (pháp nhân ký hợp đồng) ký số trực tuyến, tự động đóng dấu đỏ pháp nhân và cập nhật ngay cho các bên.
                 </p>
               </div>
               {filteredContracts[0] && (
@@ -846,7 +1030,7 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
                 <div>
                   <div className="flex items-center justify-between mb-1.5">
                     <span className="px-2 py-0.5 rounded bg-blue-100 text-blue-800 font-mono font-bold text-[10px]">
-                      ?quoteSignId=...
+                      Ký qua liên kết
                     </span>
                     <span className="text-[11px] font-bold text-emerald-700">
                       {filteredQuotes.length} văn bản
@@ -854,7 +1038,7 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
                   </div>
                   <h4 className="font-bold text-slate-900 text-sm">1. Báo Giá Kỹ Thuật & Thương Mại</h4>
                   <p className="text-slate-500 text-[11px] mt-1">
-                    Ký xác nhận báo giá trực tuyến giữa Chủ đầu tư (Bên A) và Đại diện MIG (Bên B).
+                    Ký xác nhận báo giá trực tuyến giữa Chủ đầu tư (Bên A) và đại diện pháp nhân chào giá (Bên B).
                   </p>
                 </div>
                 <div className="flex items-center gap-2 pt-2 border-t border-slate-200">
@@ -884,7 +1068,7 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
                 <div>
                   <div className="flex items-center justify-between mb-1.5">
                     <span className="px-2 py-0.5 rounded bg-indigo-100 text-indigo-800 font-mono font-bold text-[10px]">
-                      ?contractSignId=...
+                      Ký qua liên kết
                     </span>
                     <span className="text-[11px] font-bold text-emerald-700">
                       {filteredContracts.length} hợp đồng
@@ -918,7 +1102,7 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
                 <div>
                   <div className="flex items-center justify-between mb-1.5">
                     <span className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-mono font-bold text-[10px]">
-                      ?acceptanceSignId=...
+                      Ký qua liên kết
                     </span>
                     <span className="text-[11px] font-bold text-emerald-700">Nghiệm thu kỹ thuật</span>
                   </div>
@@ -948,7 +1132,7 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
                 <div>
                   <div className="flex items-center justify-between mb-1.5">
                     <span className="px-2 py-0.5 rounded bg-teal-100 text-teal-800 font-mono font-bold text-[10px]">
-                      ?handoverSignId=...
+                      Ký qua liên kết
                     </span>
                     <span className="text-[11px] font-bold text-teal-700">Bàn giao thiết bị</span>
                   </div>
@@ -978,7 +1162,7 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
                 <div>
                   <div className="flex items-center justify-between mb-1.5">
                     <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-800 font-mono font-bold text-[10px]">
-                      ?paymentRequestSignId=...
+                      Ký qua liên kết
                     </span>
                     <span className="text-[11px] font-bold text-amber-700">Tự động đọc số tiền</span>
                   </div>
@@ -1008,7 +1192,7 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
                 <div>
                   <div className="flex items-center justify-between mb-1.5">
                     <span className="px-2 py-0.5 rounded bg-purple-100 text-purple-800 font-mono font-bold text-[10px]">
-                      ?liquidationSignId=...
+                      Ký qua liên kết
                     </span>
                     <span className="text-[11px] font-bold text-purple-700">Đối soát công nợ</span>
                   </div>
@@ -1042,7 +1226,7 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
           isOpen={!!currentAnnexContract}
           onClose={() => setAnnexContract(null)}
           contract={currentAnnexContract}
-          onSaveContract={upsertContract}
+          onSaveContract={saveContractPaper}
         />
       )}
 
@@ -1051,7 +1235,7 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
           isOpen={!!currentAcceptanceContract}
           onClose={() => setAcceptanceContract(null)}
           contract={currentAcceptanceContract}
-          onSaveContract={upsertContract}
+          onSaveContract={saveContractPaper}
           onOpenOnlineSigning={(type, cId, sId) => {
             setAcceptanceContract(null);
             openOnlineSigning(type, cId, sId);
@@ -1065,7 +1249,6 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
           isOpen={!!currentPaymentReqContract}
           onClose={() => setPaymentReqContract(null)}
           contract={currentPaymentReqContract}
-          onSaveContract={upsertContract}
           onOpenOnlineSigning={(type, cId, sId) => {
             setPaymentReqContract(null);
             openOnlineSigning(type, cId, sId);
@@ -1079,7 +1262,7 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
           isOpen={!!currentLiquidationContract}
           onClose={() => setLiquidationContract(null)}
           contract={currentLiquidationContract}
-          onSaveContract={upsertContract}
+          onSaveContract={saveContractPaper}
           onOpenOnlineSigning={(type, cId, sId) => {
             setLiquidationContract(null);
             openOnlineSigning(type, cId, sId);
@@ -1115,7 +1298,10 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
                 <label className="block font-semibold text-slate-700 mb-1">Khách hàng (Bên A):</label>
                 <select
                   value={qCustomerId}
-                  onChange={(e) => setQCustomerId(e.target.value)}
+                  onChange={(e) => {
+                    setQCustomerId(e.target.value);
+                    setQLeadId('');
+                  }}
                   className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg font-semibold"
                 >
                   {customers.map((c) => (
@@ -1124,6 +1310,32 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
                     </option>
                   ))}
                 </select>
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Cơ hội bán hàng (đã duyệt nhận làm đơn):</label>
+                {(() => {
+                  const candidates = quoteCandidateLeads(leads, qCustomerId || customers[0]?.id || '');
+                  if (candidates.length === 0) {
+                    return (
+                      <p className="rounded-lg bg-amber-50 p-2 text-amber-900">
+                        Khách này chưa có cơ hội đang mở. Tạo cơ hội ở CRM, lập hồ sơ dự án và trình duyệt nhận làm đơn trước khi báo giá.
+                      </p>
+                    );
+                  }
+                  return (
+                    <select
+                      value={candidates.some((item) => item.id === qLeadId) ? qLeadId : candidates[0].id}
+                      onChange={(e) => setQLeadId(e.target.value)}
+                      className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg"
+                    >
+                      {candidates.map((lead) => (
+                        <option key={lead.id} value={lead.id}>
+                          {lead.code} — {lead.title} ({FEASIBILITY_LABELS[lead.feasibilityStatus || 'NONE'] || FEASIBILITY_LABELS.NONE})
+                        </option>
+                      ))}
+                    </select>
+                  );
+                })()}
               </div>
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">Tiêu đề Báo giá:</label>
@@ -1278,22 +1490,26 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
 
       {/* Modal: Create New Contract */}
       {isNewContractOpen && (
-        <Modal open onClose={() => setIsNewContractOpen(false)} className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4">
+        <Modal open onClose={closeContractForm} className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-lg overflow-hidden">
             <div className="bg-slate-900 text-white px-5 py-3.5 flex items-center justify-between">
-              <h4 className="text-sm font-bold">Tạo Hợp Đồng Kinh Tế Mới</h4>
-              <button onClick={() => setIsNewContractOpen(false)} className="text-slate-400 hover:text-white">
+              <h4 className="text-sm font-bold">
+                {editingContractId ? 'Sửa Hợp Đồng Kinh Tế' : 'Tạo Hợp Đồng Kinh Tế Mới'}
+              </h4>
+              <button type="button" onClick={closeContractForm} className="text-slate-400 hover:text-white">
                 <X className="w-4 h-4" />
               </button>
             </div>
             <form onSubmit={handleCreateContract} className="p-5 space-y-3.5 text-xs">
+              {!editingContractId && (
               <DraftRestoreNotice
                 visible={!!contractDraft.savedDraft}
                 onDismiss={contractDraft.dismissDraft}
                 onRestore={() => {
                   const saved = contractDraft.savedDraft;
                   if (!saved) return;
-                  if (typeof saved.cCode === 'string') setCCode(saved.cCode);
+                  if (typeof saved.cCode === 'string') setCCode(contractCodeForEntity(saved.cCode, recordEntityFor(currentUser, selectedEntity)));
+                  if (typeof saved.cSignDate === 'string') setCSignDate(saved.cSignDate);
                   if (typeof saved.cCustomerId === 'string') setCCustomerId(saved.cCustomerId);
                   if (typeof saved.cDesc === 'string') setCDesc(saved.cDesc);
                   if (typeof saved.cValue === 'number') setCValue(saved.cValue);
@@ -1301,15 +1517,25 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
                   contractDraft.dismissDraft();
                 }}
               />
+              )}
+              {editingLocked && (
+                <p className="text-[11px] font-semibold text-amber-800">{CONTRACT_SIGNED_LOCK_NOTE}</p>
+              )}
+              {!editingLocked && editingContract?.approvalStatus === 'APPROVED' && (
+                <p role="alert" className="rounded-lg bg-amber-50 px-3 py-2 text-[11px] font-semibold text-amber-800">
+                  {CONTRACT_REAPPROVAL_NOTE}
+                </p>
+              )}
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">Số Hợp đồng:</label>
                   <input
                     type="text"
                     required
+                    disabled={editingLocked}
                     value={cCode}
                     onChange={(e) => setCCode(e.target.value)}
-                    className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg font-mono font-bold"
+                    className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg font-mono font-bold disabled:text-slate-400"
                   />
                 </div>
                 <div>
@@ -1317,18 +1543,32 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
                   <input
                     type="number"
                     required
+                    disabled={editingLocked}
                     value={cValue}
                     onChange={(e) => setCValue(Number(e.target.value))}
-                    className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg font-mono font-bold"
+                    className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg font-mono font-bold disabled:text-slate-400"
                   />
                 </div>
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Ngày ký hợp đồng:</label>
+                <input
+                  type="text"
+                  required
+                  disabled={editingLocked}
+                  value={cSignDate}
+                  onChange={(e) => setCSignDate(e.target.value)}
+                  placeholder="d/m/yyyy"
+                  className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg disabled:text-slate-400"
+                />
               </div>
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">Đối tác / Khách hàng (Bên A):</label>
                 <select
                   value={cCustomerId}
+                  disabled={editingLocked}
                   onChange={(e) => setCCustomerId(e.target.value)}
-                  className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg font-semibold"
+                  className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg font-semibold disabled:text-slate-400"
                 >
                   {customers.map((c) => (
                     <option key={c.id} value={c.id}>
@@ -1342,33 +1582,40 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
                 <input
                   type="text"
                   required
+                  disabled={editingLocked}
                   value={cDesc}
                   onChange={(e) => setCDesc(e.target.value)}
-                  className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg"
+                  className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg disabled:text-slate-400"
                 />
               </div>
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">Điều khoản thanh toán:</label>
                 <textarea
                   rows={2}
+                  disabled={editingLocked}
                   value={cPaymentTerms}
                   onChange={(e) => setCPaymentTerms(e.target.value)}
-                  className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg"
+                  className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg disabled:text-slate-400"
                 />
               </div>
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
-                  onClick={() => setIsNewContractOpen(false)}
+                  onClick={closeContractForm}
                   className="px-4 py-2 bg-slate-200 text-slate-700 rounded-lg font-semibold"
                 >
                   Hủy
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-bold"
+                  disabled={editingLocked}
+                  className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-bold disabled:bg-slate-300 disabled:text-slate-500"
                 >
-                  Lưu Hợp Đồng
+                  {editingContractId
+                    ? editingContract?.approvalStatus === 'APPROVED'
+                      ? 'Lưu (phải trình duyệt lại)'
+                      : 'Lưu thay đổi'
+                    : 'Lưu Hợp Đồng'}
                 </button>
               </div>
             </form>

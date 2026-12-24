@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { approvalListEquals, auditLogListEquals, canConfirmCash, canDecideApprovalItem, canDecideSalesProcess, canEditSalesThreshold, financeDutyOf, isApprovalQueueReader, isSecurityLogReader, listEntityScope, loginLogListEquals, nextFinanceDuty, pinnedOperatingEntity, recordEntityFor } from './dutyRoles';
+import { approvalListEquals, auditLogListEquals, canConfirmCash, canDecideApprovalItem, canDecideSalesProcess, canEditChart, canEditSalesThreshold, financeDutyOf, isApprovalQueueReader, isSecurityLogReader, listEntityScope, loginLogListEquals, nextFinanceDuty, pinnedOperatingEntity, recordEntityFor } from './dutyRoles';
 
 const clerk = {
   id: 'clerk',
@@ -26,6 +26,11 @@ const sales = {
 
 assert.equal(financeDutyOf(clerk), 'KE_TOAN_VIEN');
 assert.equal(financeDutyOf(chief), 'KE_TOAN_TRUONG');
+assert.equal(canEditChart(clerk), false);
+assert.equal(canEditChart(chief), true);
+assert.equal(canEditChart(bgd), true);
+assert.equal(canEditChart({ ...clerk, id: 'admin', role: 'SUPREME_ADMIN' }), true);
+assert.equal(canEditChart({ ...chief, status: 'LOCKED' }), false);
 assert.equal(canConfirmCash(clerk), false);
 assert.equal(canConfirmCash(clerk, true), true);
 assert.equal(canConfirmCash(chief), true);
@@ -119,8 +124,12 @@ assert.equal(canDecideSalesProcess({ ...bgd, id: 'sales' }, low), false);
 assert.equal(canDecideSalesProcess(chief, low), false);
 assert.equal(canDecideSalesProcess(sales, low), false);
 assert.equal(canDecideSalesProcess(salesHead, { ...low, requesterUid: 'tpkd' }), false);
-assert.equal(canDecideSalesProcess(mvnMesHead, { ...low, entity: 'MVN' }), true);
+assert.equal(canDecideSalesProcess(mvnMesHead, { ...low, entity: 'MVN' }), false);
+assert.equal(canDecideSalesProcess(mvnMesHead, { ...low, kind: 'PRICE_SHEET', entity: 'MVN' }), true);
 assert.equal(canDecideSalesProcess(mvnMesHead, low), false);
+const mvnKhSxKd = { ...mvnMesHead, id: 'tp-kh', departmentCode: 'PHONG_KINH_DOANH' as const };
+assert.equal(canDecideSalesProcess(mvnKhSxKd, { ...low, entity: 'MVN' }), true);
+assert.equal(canDecideSalesProcess(mvnKhSxKd, high), false);
 assert.equal(canDecideSalesProcess({ ...bgd, role: 'SUPREME_ADMIN' }, low), true);
 assert.equal(canEditSalesThreshold(bgd), true);
 assert.equal(canEditSalesThreshold(salesHead), false);
@@ -136,4 +145,31 @@ assert.equal(canDecideApprovalItem(rdHead, { sourceType: 'erp_ecn', moduleCode: 
 assert.equal(canDecideApprovalItem(bgd, { sourceType: 'erp_ecn', moduleCode: 'KD04', status: 'Chờ phê duyệt' }), true);
 assert.equal(canDecideApprovalItem(bgd, { sourceType: 'erp_ecn', moduleCode: 'KD04', status: 'Chờ phê duyệt', requesterUid: 'bgd' }), false);
 
+const hcnsHead = { ...sales, id: 'hcns', role: 'DEPT_HEAD' as const, departmentCode: 'PHONG_HANH_CHINH_NHAN_SU' as const };
+const officeSlip = { sourceType: 'erp_office_admin', moduleCode: '27_HANH_CHINH', status: 'Chờ phê duyệt' as const, requesterUid: 'sales' };
+assert.equal(canDecideApprovalItem(hcnsHead, officeSlip), true);
+assert.equal(canDecideApprovalItem(bgd, officeSlip), true);
+assert.equal(canDecideApprovalItem(salesHead, officeSlip), false);
+assert.equal(canDecideApprovalItem(sales, officeSlip), false);
+assert.equal(canDecideApprovalItem({ ...hcnsHead, id: 'sales' }, officeSlip), false);
+const claimLow = { ...officeSlip, brief: 'CLAIM', departmentCode: 'PHONG_KINH_DOANH', amountVnd: 1000000, requesterUid: 'sales' };
+const claimHigh = { ...claimLow, amountVnd: 6000000, brief: 'BOARD' };
+assert.equal(canDecideApprovalItem(salesHead, claimLow), true);
+assert.equal(canDecideApprovalItem(hcnsHead, claimLow), false);
+assert.equal(canDecideApprovalItem(salesHead, claimHigh), false);
+assert.equal(canDecideApprovalItem(bgd, claimHigh), true);
+const claimCustom = { ...claimLow, amountVnd: 6000000, brief: 'CLAIM' };
+assert.equal(canDecideApprovalItem(salesHead, claimCustom), true);
+assert.equal(canDecideApprovalItem(bgd, claimCustom), false);
+assert.equal(canDecideApprovalItem({ ...salesHead, id: 'sales' }, claimLow), false);
+const hcHead = { ...sales, id: 'hc-head', role: 'DEPT_HEAD' as const, departmentCode: 'PHONG_HANH_CHINH_NHAN_SU' as const };
+const hcStaff = { ...sales, id: 'hc-staff', departmentCode: 'PHONG_HANH_CHINH_NHAN_SU' as const };
+assert.equal(canDecideApprovalItem(hcHead, { sourceType: 'erp_hr_office', moduleCode: '25_TUYEN_DUNG_KPI', status: 'Chờ phê duyệt' }), true);
+assert.equal(canDecideApprovalItem(bgd, { sourceType: 'erp_hr_office', moduleCode: '25_TUYEN_DUNG_KPI', status: 'Chờ phê duyệt' }), true);
+assert.equal(canDecideApprovalItem(hcStaff, { sourceType: 'erp_hr_office', moduleCode: '25_TUYEN_DUNG_KPI', status: 'Chờ phê duyệt' }), false);
+assert.equal(canDecideApprovalItem(salesHead, { sourceType: 'erp_hr_office', moduleCode: '25_TUYEN_DUNG_KPI', status: 'Chờ phê duyệt' }), false);
+assert.equal(canDecideApprovalItem({ ...hcHead, id: 'self' }, { sourceType: 'erp_hr_office', moduleCode: '25_TUYEN_DUNG_KPI', status: 'Chờ phê duyệt', requesterUid: 'self' }), false);
+
 console.log('dutyRoles.test.ts: all assertions passed');
+
+// Hệ thống tài khoản: đồng bộ lại AI Studio (15/12/2026)

@@ -8,6 +8,9 @@ interface RejectReasonDialogProps {
   busy?: boolean;
   fieldLabel?: string;
   confirmLabel?: string;
+  /** Độ dài lý do theo máy chủ của từng nghiệp vụ. */
+  minLength?: number;
+  maxLength?: number;
   onClose: () => void;
   onConfirm: (reason: string) => void;
 }
@@ -19,6 +22,8 @@ export const RejectReasonDialog: React.FC<RejectReasonDialogProps> = ({
   busy = false,
   fieldLabel = 'Lý do từ chối',
   confirmLabel = 'Từ chối',
+  minLength = 1,
+  maxLength = 2000,
   onClose,
   onConfirm
 }) => {
@@ -34,7 +39,7 @@ export const RejectReasonDialog: React.FC<RejectReasonDialogProps> = ({
         onSubmit={(event) => {
           event.preventDefault();
           const text = reason.trim();
-          if (!text) return;
+          if (text.length < minLength) return;
           onConfirm(text);
           setReason('');
         }}
@@ -48,7 +53,7 @@ export const RejectReasonDialog: React.FC<RejectReasonDialogProps> = ({
             value={reason}
             onChange={(event) => setReason(event.target.value)}
             rows={3}
-            maxLength={2000}
+            maxLength={maxLength}
             className="mt-1 w-full rounded-xl border border-slate-300 bg-slate-50 p-2 text-xs"
             placeholder="Ghi rõ lý do để người lập phiếu chỉnh lại"
           />
@@ -64,7 +69,7 @@ export const RejectReasonDialog: React.FC<RejectReasonDialogProps> = ({
           </button>
           <button
             type="submit"
-            disabled={busy || !reason.trim()}
+            disabled={busy || reason.trim().length < minLength}
             className="rounded-lg bg-rose-600 px-4 py-2 text-xs font-bold text-white hover:bg-rose-700 disabled:opacity-60"
           >
             {busy ? 'Đang lưu...' : confirmLabel}
