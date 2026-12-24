@@ -316,7 +316,10 @@ export function ncrDueApplies(record: { stage?: string; status?: string }): bool
   return ncrIsIqc(record.stage) && ncrTracksDeadline(record.status);
 }
 
-/** Biên bản IPQC/OQC cũ đã lưu trường bổ sung hoặc tệp: vẫn hiện chỉ đọc. issuedOn tự điền không tính. */
+/**
+ * Biên bản IPQC/OQC cũ đã lưu trường bổ sung hoặc tệp: vẫn hiện chỉ đọc.
+ * issuedOn, purchasingHeads và productionManagers do form tự ghi thì không tính.
+ */
 export function ncrHasSavedSupplement(record: NcrSupplementFields | null | undefined): boolean {
   if (!record) return false;
   if ((record.productCode || '').trim()) return true;
@@ -325,8 +328,6 @@ export function ncrHasSavedSupplement(record: NcrSupplementFields | null | undef
   if (isIsoDate(record.processDueOn)) return true;
   if (typeof record.processDays === 'number' && Number.isInteger(record.processDays) && record.processDays >= 0) return true;
   if ((record.defectFiles || []).length > 0) return true;
-  if ((record.purchasingHeads || []).some((head) => head?.uid && head?.name)) return true;
-  if ((record.productionManagers || []).some((person) => person?.uid && person?.name)) return true;
   return false;
 }
 

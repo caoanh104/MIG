@@ -154,6 +154,8 @@ assert.equal(
   null
 );
 assert.equal(ncrHasSavedSupplement({ issuedOn: '2026-12-01' }), false);
+assert.equal(ncrHasSavedSupplement({ purchasingHeads: [{ uid: 'head', name: 'Phạm Thị Lan' }] }), false);
+assert.equal(ncrHasSavedSupplement({ productionManagers: [{ uid: 'sx', name: 'Nguyễn Thị Thu Hằng' }] }), false);
 assert.equal(ncrHasSavedSupplement({ productCode: 'MIG-4G-C8i' }), true);
 assert.equal(ncrHasSavedSupplement({ defectFiles: [{ id: 'f1', name: 'a.png', storagePath: 'x', contentType: 'image/png', size: 1, kind: 'image', uploadedAt: '' }] }), true);
 assert.deepEqual(
