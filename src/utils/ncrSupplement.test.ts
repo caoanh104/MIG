@@ -13,12 +13,19 @@ import {
   ncrDueState,
   ncrImageReminder,
   ncrDisplayedHeads,
+  ncrDisplayedProduction,
+  ncrDueApplies,
+  ncrHasSavedSupplement,
+  ncrIsIqc,
   ncrNoticeLine,
+  ncrSalesQualitySubsystems,
   ncrTracksDeadline,
+  productionManagersOf,
   purchasingHeadsOf,
   supplementFromDraft,
   supplementIssue
 } from './ncrSupplement';
+import { INITIAL_DEPT_PERMISSIONS } from '../data/rbacSeedData';
 
 const mig = catalogProducts('MIG', [
   { productCode: 'MIG-4G-C8i', productName: 'Trùng danh mục', entity: 'MIG' },
@@ -38,10 +45,20 @@ const accounts = [
   { id: 'mvn-head', fullName: 'Trưởng MVN', departmentCode: 'PHONG_MUA_HANG_KHO', role: 'DEPT_HEAD', entity: 'MVN', status: 'ACTIVE' },
   { id: 'locked', fullName: 'Đã khóa', departmentCode: 'PHONG_MUA_HANG_KHO', role: 'DEPT_HEAD', entity: 'MIG', status: 'LOCKED' },
   { id: 'customer', fullName: 'Khách', departmentCode: 'PHONG_MUA_HANG_KHO', role: 'DEPT_HEAD', entity: 'MIG', status: 'ACTIVE', accountKind: 'CUSTOMER' },
-  { id: 'qa', fullName: 'QA', departmentCode: 'PHONG_QA_QC', role: 'STAFF', entity: 'MIG', status: 'ACTIVE' }
+  { id: 'qa', fullName: 'QA', departmentCode: 'PHONG_QA_QC', role: 'STAFF', entity: 'MIG', status: 'ACTIVE' },
+  { id: 'sx', fullName: 'Nguyễn Thị Thu Hằng', departmentCode: 'KHOI_SAN_XUAT_MES', departmentName: 'Quản lý sản xuất', role: 'STAFF', entity: 'MIG', status: 'ACTIVE' },
+  { id: 'sx-head', fullName: 'Lê Quang Hùng', departmentCode: 'KHOI_SAN_XUAT_MES', role: 'DEPT_HEAD', entity: 'MIG', status: 'ACTIVE' },
+  { id: 'sx-all', fullName: 'Sản xuất tập đoàn', departmentCode: 'KHOI_SAN_XUAT_MES', role: 'STAFF', entity: 'ALL', status: 'ACTIVE' },
+  { id: 'sx-mvn', fullName: 'CN Đồng Nai', departmentCode: 'KHOI_SAN_XUAT_MES', role: 'STAFF', entity: 'MVN', status: 'ACTIVE' },
+  { id: 'sx-locked', fullName: 'Sản xuất khóa', departmentCode: 'KHOI_SAN_XUAT_MES', role: 'STAFF', entity: 'MIG', status: 'LOCKED' },
+  { id: 'tgd', fullName: 'Sử Từ Tân', departmentCode: 'BAN_TONG_GIAM_DOC', role: 'DEPT_HEAD', entity: 'ALL', status: 'ACTIVE' }
 ];
 assert.deepEqual(purchasingHeadsOf(accounts, 'MIG').map((item) => item.uid), ['head', 'head-all']);
 assert.equal(purchasingHeadsOf(accounts, 'MSG').map((item) => item.uid).join(), 'head-all');
+assert.deepEqual(productionManagersOf(accounts, 'MIG').map((item) => item.uid), ['sx-head', 'sx', 'sx-all']);
+assert.equal(productionManagersOf(accounts, 'MIG').some((item) => item.uid === 'tgd'), false);
+assert.equal(productionManagersOf(accounts, 'MIG').some((item) => item.uid === 'sx-locked'), false);
+assert.equal(productionManagersOf(accounts, 'MVN').map((item) => item.uid).join(), 'sx-mvn,sx-all');
 assert.ok(buyerOptions(accounts, 'MIG').some((item) => item.uid === 'qa'));
 assert.equal(buyerOptions(accounts, 'MIG').some((item) => item.uid === 'customer'), false);
 assert.equal(buyerOptions(accounts, 'MIG').some((item) => item.uid === 'mvn-head'), false);
@@ -98,25 +115,62 @@ assert.equal(ncrAttachmentIssue({ name: 'a.png', type: 'image/png', size: 100 },
 assert.equal(ncrAttachmentIssue({ name: 'a.pdf', type: 'application/pdf', size: 100 }, { images: 0, pdfs: 2 }), 'Mỗi mã tối đa 2 PDF.');
 
 const notice = ncrNoticeLine(
-  { code: 'NCR-1', entity: 'MIG', buyerName: 'Nguyễn Mua', issuedOn: '2026-12-01', processDueOn: '2026-12-02' },
+  { code: 'NCR-1', stage: 'IQC', entity: 'MIG', buyerName: 'Nguyễn Mua', issuedOn: '2026-12-01', processDueOn: '2026-12-02' },
   accounts,
   '2026-12-02'
 );
 assert.ok(notice && notice.includes('Sắp đến hạn') && notice.includes('Nguyễn Mua') && notice.includes('Phạm Thị Lan'));
-assert.equal(ncrNoticeLine({ code: 'NCR-2', issuedOn: '2026-12-01' }, accounts, '2026-12-02'), null);
+assert.ok(notice && notice.includes('Nguyễn Thị Thu Hằng') && notice.includes('Lê Quang Hùng'));
+assert.equal(ncrNoticeLine({ code: 'NCR-2', stage: 'IQC', issuedOn: '2026-12-01' }, accounts, '2026-12-02'), null);
 assert.equal(ncrTracksDeadline('CLOSED'), false);
 assert.equal(ncrTracksDeadline('OPEN'), true);
+assert.equal(ncrIsIqc('IQC'), true);
+assert.equal(ncrIsIqc('IPQC'), false);
+assert.equal(ncrDueApplies({ stage: 'IQC', status: 'OPEN' }), true);
+assert.equal(ncrDueApplies({ stage: 'IPQC', status: 'OPEN' }), false);
+assert.equal(ncrDueApplies({ stage: 'OQC', status: 'OPEN' }), false);
 assert.equal(
   ncrNoticeLine(
-    { code: 'NCR-DONG', status: 'CLOSED', entity: 'MIG', buyerName: 'Nguyễn Mua', issuedOn: '2026-12-01', processDueOn: '2026-12-02' },
+    { code: 'NCR-DONG', stage: 'IQC', status: 'CLOSED', entity: 'MIG', buyerName: 'Nguyễn Mua', issuedOn: '2026-12-01', processDueOn: '2026-12-02' },
     accounts,
     '2026-12-04'
   ),
   null
 );
+assert.equal(
+  ncrNoticeLine(
+    { code: 'NCR-IPQC', stage: 'IPQC', status: 'OPEN', entity: 'MIG', buyerName: 'Nguyễn Mua', issuedOn: '2026-12-01', processDueOn: '2026-12-02' },
+    accounts,
+    '2026-12-02'
+  ),
+  null
+);
+assert.equal(
+  ncrNoticeLine(
+    { code: 'NCR-OQC', stage: 'OQC', status: 'OPEN', entity: 'MIG', buyerName: 'Nguyễn Mua', issuedOn: '2026-12-01', processDueOn: '2026-12-01' },
+    accounts,
+    '2026-12-04'
+  ),
+  null
+);
+assert.equal(ncrHasSavedSupplement({ issuedOn: '2026-12-01' }), false);
+assert.equal(ncrHasSavedSupplement({ productCode: 'MIG-4G-C8i' }), true);
+assert.equal(ncrHasSavedSupplement({ defectFiles: [{ id: 'f1', name: 'a.png', storagePath: 'x', contentType: 'image/png', size: 1, kind: 'image', uploadedAt: '' }] }), true);
 assert.deepEqual(
   ncrDisplayedHeads({ purchasingHeads: [{ uid: 'old-head', name: 'Lan đã lưu' }] }, [], 'MIG'),
   [{ uid: 'old-head', name: 'Lan đã lưu' }]
 );
+assert.deepEqual(
+  ncrDisplayedProduction({ productionManagers: [{ uid: 'old-sx', name: 'Hằng đã lưu' }] }, [], 'MIG'),
+  [{ uid: 'old-sx', name: 'Hằng đã lưu' }]
+);
+
+const salesPerm = INITIAL_DEPT_PERMISSIONS.find((item) => item.deptCode === 'PHONG_KINH_DOANH');
+assert.ok(salesPerm?.allowedSubsystems.includes('12_CHAT_LUONG'));
+assert.deepEqual(ncrSalesQualitySubsystems({ departmentCode: 'PHONG_KINH_DOANH', accountKind: 'STAFF', status: 'ACTIVE' }), ['12_CHAT_LUONG']);
+assert.deepEqual(ncrSalesQualitySubsystems({ departmentCode: 'PHONG_KINH_DOANH' }), ['12_CHAT_LUONG']);
+assert.deepEqual(ncrSalesQualitySubsystems({ departmentCode: 'PHONG_MUA_HANG_KHO' }), []);
+assert.deepEqual(ncrSalesQualitySubsystems({ departmentCode: 'PHONG_KINH_DOANH', accountKind: 'CUSTOMER' }), []);
+assert.deepEqual(ncrSalesQualitySubsystems({ departmentCode: 'PHONG_KINH_DOANH', status: 'LOCKED' }), []);
 
 console.log('ncrSupplement.test.ts: passed');

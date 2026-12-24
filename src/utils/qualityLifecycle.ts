@@ -63,6 +63,7 @@ export interface NcrRecord {
   buyerUid?: string;
   buyerName?: string;
   purchasingHeads?: Array<{ uid: string; name: string }>;
+  productionManagers?: Array<{ uid: string; name: string }>;
   defectFiles?: Array<{
     id: string;
     name: string;
