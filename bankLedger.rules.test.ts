@@ -327,6 +327,39 @@ async function main() {
         entryCode: 'PC-CLERK'
       })
     );
+    // Chứng từ tổng hợp (sổ cái): kế toán viên lập chờ duyệt, Kế toán trưởng duyệt; đã duyệt thì kế toán viên không sửa dòng.
+    const gj = {
+      id: 'gj-test-1',
+      kind: 'GENERAL_JOURNAL',
+      code: 'TH-2026-1',
+      entryCode: 'TH-2026-1',
+      entity: 'MIG',
+      entryDate: '2026-12-10',
+      amount: 500,
+      status: 'PENDING',
+      purpose: 'MANUAL',
+      lines: [{ debitAccount: '131', creditAccount: '511', amount: 500 }]
+    };
+    await expectAllow('ke toan vien lap chung tu tong hop cho duyet', setDoc(doc(clerk, 'erp_finance_entries', gj.id), gj));
+    await expectDeny('ke toan vien khong tu duyet', updateDoc(doc(clerk, 'erp_finance_entries', gj.id), { status: 'APPROVED' }));
+    await expectDeny(
+      'ke toan vien khong lap chung tu da duyet',
+      setDoc(doc(clerk, 'erp_finance_entries', 'gj-test-2'), { ...gj, id: 'gj-test-2', status: 'APPROVED' })
+    );
+    await expectAllow(
+      'ke toan vien sua dong khi con cho duyet',
+      updateDoc(doc(clerk, 'erp_finance_entries', gj.id), { lines: [{ debitAccount: '131', creditAccount: '5113', amount: 500 }] })
+    );
+    await expectAllow('ke toan truong duyet chung tu tong hop', updateDoc(doc(chiefDb, 'erp_finance_entries', gj.id), { status: 'APPROVED', approvedBy: 'kt-chief' }));
+    await expectDeny(
+      'da duyet: ke toan vien khong doi dong',
+      updateDoc(doc(clerk, 'erp_finance_entries', gj.id), { lines: [{ debitAccount: '642', creditAccount: '511', amount: 500 }] })
+    );
+    await expectAllow('da duyet: ke toan vien van sua ghi chu', updateDoc(doc(clerk, 'erp_finance_entries', gj.id), { note: 'bo sung dien giai' }));
+    await expectAllow(
+      'ke toan truong sua dong chung tu da duyet',
+      updateDoc(doc(chiefDb, 'erp_finance_entries', gj.id), { lines: [{ debitAccount: '131', creditAccount: '511', amount: 500 }] })
+    );
     console.log('bankLedger.rules.test.ts ok');
   } finally {
     await env.cleanup();

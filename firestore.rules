@@ -130,7 +130,8 @@ service cloud.firestore {
         code == 'PHONG_MUA_HANG_KHO' ? 'dept-perm-mh' :
         code == 'PHONG_QA_QC' ? 'dept-perm-qaqc' :
         code == 'PHONG_HANH_CHINH_NHAN_SU' ? 'dept-perm-hcns' :
-        code == 'PHONG_CSKH_BAO_HANH' ? 'dept-perm-cskh' : '';
+        code == 'PHONG_CSKH_BAO_HANH' ? 'dept-perm-cskh' :
+        code == 'TT_NC_PTSP' ? 'dept-perm-ttptsp' : '';
     }
 
     function subsystemActor() {
@@ -239,10 +240,11 @@ service cloud.firestore {
       return isAdmin() || !incoming().diff(existing()).affectedKeys().hasAny(['entity']);
     }
 
+    // Trưởng phòng kiêm nhiệm: extraDeptHeadUntil = {mã phòng: hạn (ms)} do máy chủ ghi (functions/src/extraDepartments.ts).
     function activeDeptHead(profile, dept) {
-      return profileIsActive(profile) &&
-        profile.get('role', '') == 'DEPT_HEAD' &&
-        profile.get('departmentCode', '') == dept;
+      return profileIsActive(profile) && (
+        (profile.get('role', '') == 'DEPT_HEAD' && profile.get('departmentCode', '') == dept) ||
+        profile.get('extraDeptHeadUntil', {}).get(dept, 0) > request.time.toMillis());
     }
 
     function isDeptHeadOf(dept) {
@@ -345,7 +347,7 @@ service cloud.firestore {
 
     function rejectReasonOk() {
       return incoming().get('status', '') != 'REJECTED' ||
-        (incoming().rejectReason is string && incoming().rejectReason.size() > 0 && incoming().rejectReason.size() <= 2000);
+        (incoming().rejectReason is string && incoming().rejectReason != '' && incoming().rejectReason.size() <= 2000);
     }
 
     function historyOnCreate() {
@@ -444,7 +446,7 @@ service cloud.firestore {
 
     function fulfillmentTouchOk() {
       return incoming().updatedAt is string &&
-        incoming().updatedAt.size() > 0 &&
+        incoming().updatedAt != '' &&
         incoming().updatedAt.size() <= 40 &&
         incoming().updatedByUid == request.auth.uid;
     }
@@ -481,8 +483,7 @@ service cloud.firestore {
 
     function securityLogProfile(profile) {
       return profile.get('role', '') == 'SUPREME_ADMIN' ||
-        profile.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC' ||
-        profile.get('departmentCode', '') == 'PHONG_HANH_CHINH_NHAN_SU';
+        profile.get('departmentCode', '') in ['BAN_TONG_GIAM_DOC', 'PHONG_HANH_CHINH_NHAN_SU'];
     }
 
 
@@ -556,12 +557,14 @@ service cloud.firestore {
 
 
 
+    // Hợp đồng đã ký: không sửa nội dung (src/utils/contractApprovalLock.ts), làm phụ lục hợp đồng.
+    // Còn lại tiền (remainingAmount) chỉ Kế toán. Xét ở đây để không gọi contractIsExecuted lần nữa (giới hạn 1000 biểu thức).
     function contractValueLocked(accounting) {
       return !contractIsExecuted() || (
-        incoming().get('totalValue', 0) == existing().get('totalValue', 0) &&
-        incoming().get('subtotal', 0) == existing().get('subtotal', 0) &&
-        incoming().get('taxAmount', 0) == existing().get('taxAmount', 0) &&
-        incoming().get('customerName', '') == existing().get('customerName', '') &&
+        !incoming().diff(existing()).affectedKeys().hasAny(['code', 'value', 'totalValue', 'subtotal', 'subtotalValue', 'taxAmount', 'items',
+        'itemsSummary', 'description', 'paymentTerms', 'deliveryLocation', 'warrantyMonths', 'orderType',
+        'customerId', 'customerName', 'partnerName', 'partnerTaxId', 'partnerAddress', 'partnerRep',
+        'partnerPosition', 'partnerPhone', 'partnerBank', 'signDate', 'period']) &&
         (
           incoming().get('remainingAmount', 0) == existing().get('remainingAmount', 0) ||
           accounting
@@ -569,13 +572,31 @@ service cloud.firestore {
       );
     }
 
-
-
+    // Hợp đồng: nhận hàng đối tác (partnerReceipts) chỉ máy chủ ghi (confirmPartnerGoods).
+    // Ban TGĐ duyệt (sang APPROVED) chỉ đổi trạng thái duyệt. Đã duyệt: sửa nội dung thì về chờ duyệt.
+    // Danh sách chỉ xét khi giữ đã duyệt (giới hạn 1000 biểu thức cho chuyển pháp nhân, đóng dấu, Kế toán).
+    function contractEditOk() {
+      let ch = incoming().diff(existing()).affectedKeys();
+      let up = incoming().get('approvalStatus', '') == 'APPROVED';
+      let was = existing().get('approvalStatus', '') == 'APPROVED';
+      return ch.hasOnly(['approvalStatus', 'updatedAt', 'signToken'])
+        ? (!up || was || isBoardWriter())
+        : !('partnerReceipts' in ch) && (!up || (was && !ch.hasAny(['code', 'value', 'totalValue', 'subtotal', 'subtotalValue', 'taxAmount', 'items',
+        'itemsSummary', 'description', 'paymentTerms', 'deliveryLocation', 'warrantyMonths', 'orderType',
+        'customerId', 'customerName', 'partnerName', 'partnerTaxId', 'partnerAddress', 'partnerRep',
+        'partnerPosition', 'partnerPhone', 'partnerBank', 'contractModel', 'collaboration', 'developmentFeeVnd',
+        'executingEntities'])));
+    }
 
     // Privileged quote/contract writes must use persisted MIG employee
     // privileges, NOT the shared-project Auth canSignSeal/cash JWT. Resolve
     // the actor just ONCE so legacy email-link remains within <=7 uncached
     // lookups even for entity transfer + signed/paid updates.
+    // Gọi trong nhánh cần (hàm chỉ tính khi tới), không đặt let: let tính ngay, tốn biểu thức trên mọi lần ghi.
+    function accountingActor(actor) {
+      return cashProfile(actor) || actor.get('canConfirmAccountingCash', false) == true;
+    }
+
     function commercialQuoteContractWrite(data, updating, isContract) {
       let actor = subsystemActor();
       let verified = isSignedIn() && emailIsVerified() && authEmail() is string &&
@@ -589,14 +610,11 @@ service cloud.firestore {
       let entityLocked = !updating ||
         incoming().get('entity', 'MIG') == existing().get('entity', 'MIG') ||
         subsystemCanonicalAdmin();
-      let signer = sealProfile(actor);
-      let accounting = cashProfile(actor) ||
-        actor.get('canConfirmAccountingCash', false) == true;
       // Both new signatures and updates to Party B's seal require a LIVE
       // persisted grant, not an obsolete JWT. Unchanged seal stays unchanged.
       let signatureOk = updating
         ? (!incoming().diff(existing()).affectedKeys().hasAny(['partyBSignature']) ||
-          signer ||
+          sealProfile(actor) ||
           (('partyBSignature' in existing()) &&
             ('partyBSignature' in incoming()) &&
             incoming().partyBSignature == existing().partyBSignature))
@@ -604,13 +622,13 @@ service cloud.firestore {
           incoming().partyBSignature == null ||
           !(incoming().partyBSignature is map) ||
           incoming().partyBSignature.get('signed', false) != true ||
-          signer);
+          sealProfile(actor));
       let paymentOk = !isContract ||
         (updating
           ? (!incoming().diff(existing()).affectedKeys().hasAny(['paidAmount']) ||
-            incoming().paidAmount == existing().paidAmount || accounting)
-          : (!('paidAmount' in incoming()) || incoming().paidAmount == 0 || accounting));
-      let valueLocked = !isContract || !updating || contractValueLocked(accounting);
+            incoming().paidAmount == existing().paidAmount || accountingActor(actor))
+          : (!('paidAmount' in incoming()) || incoming().paidAmount == 0 || accountingActor(actor)));
+      let valueLocked = !isContract || !updating || contractValueLocked(accountingActor(actor));
       return verified && targetEntity in ['MIG', 'MVN', 'MSG'] &&
         scoped && entityLocked && signatureOk && paymentOk && valueLocked;
     }
@@ -670,12 +688,21 @@ service cloud.firestore {
 
 
 
+    // Thành viên phòng: phòng chính, hoặc phòng kiêm nhiệm còn hạn. extraDeptUntil = {mã phòng: hạn (ms)} do máy chủ
+    // ghi (functions/src/extraDepartments.ts), chỉ kiêm nhiệm cùng pháp nhân, không gồm Ban TGĐ. Không cấp quyền trưởng phòng.
     function deptIs(profile, dept) {
-      return profile.get('departmentCode', '') == dept;
+      return profile.get('departmentCode', '') == dept || profile.get('extraDeptUntil', {}).get(dept, 0) > request.time.toMillis();
     }
 
 
 
+
+    function stockSees(p, data) {
+      return subsystemActiveStaff(p) && (broadProfile(p) || p.get('entity', 'MIG') == data.entity) &&
+        (deptIs(p, 'BAN_TONG_GIAM_DOC') || deptIs(p, 'PHONG_MUA_HANG_KHO') || deptIs(p, 'KHOI_SAN_XUAT_MES') ||
+          deptIs(p, 'PHONG_TAI_CHINH_KE_TOAN') || deptIs(p, 'PHONG_KINH_DOANH') || deptIs(p, 'KHOI_RD_CONG_NGHE') ||
+          deptIs(p, 'PHONG_QA_QC'));
+    }
 
     function inventoryProfile(profile) {
       return profileIsActive(profile) && (
@@ -810,7 +837,7 @@ service cloud.firestore {
       let indexed = ready && exists(path);
       let profileId = indexed ? get(path).data.get('profileId', '') : '';
       let profilePath = /databases/$(database)/documents/erp_users/$(profileId);
-      let linked = indexed && profileId is string && profileId.size() > 0 && profileId.size() <= 128 &&
+      let linked = indexed && profileId is string && profileId != '' && profileId.size() <= 128 &&
         exists(profilePath);
       let pdata = linked ? get(profilePath).data : {};
       let emailBlocked = linked && pdata.get('status', 'ACTIVE') != 'ACTIVE';
@@ -828,7 +855,7 @@ service cloud.firestore {
       let path = /databases/$(database)/documents/erp_user_by_email/$(normalizedAuthEmail());
       let indexed = ready && exists(path);
       let profileId = indexed ? get(path).data.get('profileId', '') : '';
-      let linked = indexed && profileId is string && profileId.size() > 0 && profileId.size() <= 128 &&
+      let linked = indexed && profileId is string && profileId != '' && profileId.size() <= 128 &&
         exists(/databases/$(database)/documents/erp_users/$(profileId));
       return linked &&
         get(/databases/$(database)/documents/erp_users/$(profileId)).data.get('status', 'ACTIVE') == 'ACTIVE' &&
@@ -913,7 +940,7 @@ service cloud.firestore {
         bq.keys().hasOnly(['by', 'byUid', 'at', 'note']) &&
         bq.get('byUid', '') == request.auth.uid &&
         bq.get('by', '') is string && bq.get('by', '').size() <= 120 &&
-        bq.get('at', '') is string && bq.get('at', '').size() > 0 && bq.get('at', '').size() <= 40 &&
+        bq.get('at', '') is string && bq.get('at', '') != '' && bq.get('at', '').size() <= 40 &&
         bq.get('note', '') is string && bq.get('note', '').size() <= 2000;
     }
 
@@ -937,8 +964,7 @@ service cloud.firestore {
 
 
     function logisticsActor(data) {
-      let dept = actorDept(data);
-      return actorBoard(data) || dept == 'PHONG_MUA_HANG_KHO' || dept == 'PHONG_KINH_DOANH';
+      return actorBoard(data) || deptIs(data, 'PHONG_MUA_HANG_KHO') || deptIs(data, 'PHONG_KINH_DOANH');
     }
 
 
@@ -1026,17 +1052,88 @@ service cloud.firestore {
       allow delete: if subsystemCanonicalAdmin();
     }
 
+    // Báo giá, docType trống, hoặc payload có giá/dòng hàng mà không phải chứng từ khác
+    // (hợp đồng, nghiệm thu, thanh toán, thanh lý, tài sản) đều phải trỏ tới báo giá đã phát hành.
+    function quotePayloadNeedsIssuedQuote(kind, payload) {
+      return kind == 'quote' || kind == '' ||
+        (payload is map && (
+          payload.keys().hasAny(['totalAmount']) ||
+          (!(kind == 'contract' || kind == 'acceptance' || kind == 'handover' ||
+             kind == 'paymentRequest' || kind == 'liquidation' || kind == 'asset') &&
+            payload.keys().hasAny(['items', 'subtotal']))
+        ));
+    }
+
+    // Token docType quote phải trỏ tới báo giá đã có. Mọi token có docId trùng báo giá
+    // chưa phát hành (MIG, MVN, MSG) đều bị chặn, kể cả khi đổi docType. Payload không được lệch tổng và dòng hàng.
+    function quoteSigningTokenOk() {
+      let kind = incoming().get('docType', '');
+      let payload = incoming().get('payload', {});
+      let quoteId = incoming().get('docId', '');
+      let path = /databases/$(database)/documents/erp_quotes/$(quoteId);
+      let look = quotePayloadNeedsIssuedQuote(kind, payload);
+      let present = look &&
+        quoteId is string && quoteId != '' && quoteId.size() <= 128 && exists(path);
+      let data = present ? get(path).data : {};
+      let issued = data.get('status', '') in ['SENT', 'APPROVED', 'ACCEPTED', 'CONVERTED', 'EXPIRED'];
+      let payloadOk = !(payload is map) || (
+        (!payload.keys().hasAny(['totalAmount']) || payload.get('totalAmount', -1) == data.get('totalAmount', -2)) &&
+        (!payload.keys().hasAny(['items']) || payload.get('items', []) == data.get('items', [])) &&
+        (!payload.keys().hasAny(['customerName']) || payload.get('customerName', '') == data.get('customerName', '')) &&
+        (!payload.keys().hasAny(['code']) || payload.get('code', '') == data.get('code', '')) &&
+        (!payload.keys().hasAny(['subtotal']) || payload.get('subtotal', -1) == data.get('subtotal', -2)) &&
+        (!payload.keys().hasAny(['paymentTerms']) || payload.get('paymentTerms', '') == data.get('paymentTerms', ''))
+      );
+      return !look || (present && issued && payloadOk);
+    }
+
+
     // Collection: erp_signing_tokens (guests may get one active token; they cannot update payload or list)
+    // Khách chỉ đọc token báo giá khi báo giá đang phát hành và payload không lệch giá hoặc dòng hàng.
+    // Token cũ còn ACTIVE sau khi sửa giá thì không đọc được.
+    function quoteTokenReadOk() {
+      let kind = resource.data.get('docType', '');
+      let payload = resource.data.get('payload', {});
+      let quoteId = resource.data.get('docId', '');
+      let path = /databases/$(database)/documents/erp_quotes/$(quoteId);
+      let look = quotePayloadNeedsIssuedQuote(kind, payload);
+      let present = look &&
+        quoteId is string && quoteId != '' && quoteId.size() <= 128 && exists(path);
+      let data = present ? get(path).data : {};
+      let issued = data.get('status', '') in ['SENT', 'APPROVED', 'ACCEPTED', 'CONVERTED', 'EXPIRED'];
+      let payloadOk = !(payload is map) || (
+        (!payload.keys().hasAny(['totalAmount']) || payload.get('totalAmount', -1) == data.get('totalAmount', -2)) &&
+        (!payload.keys().hasAny(['items']) || payload.get('items', []) == data.get('items', [])) &&
+        (!payload.keys().hasAny(['customerName']) || payload.get('customerName', '') == data.get('customerName', '')) &&
+        (!payload.keys().hasAny(['code']) || payload.get('code', '') == data.get('code', '')) &&
+        (!payload.keys().hasAny(['subtotal']) || payload.get('subtotal', -1) == data.get('subtotal', -2)) &&
+        (!payload.keys().hasAny(['paymentTerms']) || payload.get('paymentTerms', '') == data.get('paymentTerms', ''))
+      );
+      return !look || (present && issued && payloadOk);
+    }
+
     match /erp_signing_tokens/{tokenId} {
 
 
-      allow get: if resource.data.status == 'ACTIVE' || signingActiveStaff();
+      allow get: if signingActiveStaff() || (resource.data.status == 'ACTIVE' && quoteTokenReadOk());
       allow list: if subsystemCanonicalAdmin();
       allow create: if signingActiveStaff() && hasValidId(tokenId) &&
         tokenId.size() >= 16 &&
         isValidBoundedString('docId', 128) &&
         isValidBoundedString('docType', 64) &&
-        isValidBoundedString('status', 32);
+        isValidBoundedString('status', 32) &&
+        quoteSigningTokenOk();
+      // Kinh doanh gửi lại báo giá thì ghi đè payload cho khớp báo giá đang phát hành. Không đổi docId.
+      allow update: if signingActiveStaff() && hasValidId(tokenId) &&
+        existing().get('docType', '') == 'quote' &&
+        incoming().get('docType', '') == 'quote' &&
+        incoming().get('docId', '') == existing().get('docId', '') &&
+        incoming().get('status', '') == 'ACTIVE' &&
+        existing().get('status', '') == 'ACTIVE' &&
+        incoming().get('payload', {}) is map &&
+        incoming().payload.keys().hasAll(['totalAmount', 'items']) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['payload', 'updatedAt']) &&
+        quoteSigningTokenOk();
       allow update: if subsystemCanonicalAdmin()
         || (signingActiveStaff()
           && officeDesk(subsystemActor(), incoming().payload.get('entity', subsystemActor().get('entity', 'MIG')))
@@ -1179,7 +1276,7 @@ service cloud.firestore {
       allow get: if isOwnStaffProfile(docId) || directoryCanGet();
       allow list: if directoryCanList();
       allow create: if subsystemCanonicalAdmin() && hasValidId(docId) &&
-        !('password' in incoming()) &&
+        !('password' in incoming()) && !('extraDeptUntil' in incoming()) && !('extraDeptHeadUntil' in incoming()) &&
         isValidBoundedString('fullName', 200) &&
         isValidBoundedString('email', 200) &&
         isValidBoundedString('departmentCode', 64) &&
@@ -1190,6 +1287,7 @@ service cloud.firestore {
         isValidBoundedString('email', 200) &&
         isValidBoundedString('departmentCode', 64) &&
         isValidBoundedString('roleCode', 64) &&
+        fieldLocked('extraDeptUntil') && fieldLocked('extraDeptHeadUntil') &&
         (subsystemCanonicalAdmin() || isSelfUserProfileUpdate(docId));
       // Forced-password state is cleared only by the authenticated server rotation flow.
       allow delete: if subsystemCanonicalAdmin();
@@ -1232,7 +1330,7 @@ service cloud.firestore {
           exists(/databases/$(database)/documents/erp_customers/$(incoming().customerId)) &&
           portalOwns(get(/databases/$(database)/documents/erp_customers/$(incoming().customerId)).data) &&
           incoming().email is string &&
-          incoming().email.size() > 0 &&
+          incoming().email != '' &&
           incoming().email.size() <= 200 &&
           incoming().email.lower() == authEmail().lower() &&
           incoming().keys().hasOnly([
@@ -1241,7 +1339,7 @@ service cloud.firestore {
           ]) &&
           (!('entity' in incoming()) || incoming().entity in ['MIG', 'MVN', 'MSG']) &&
           incoming().fullName is string &&
-          incoming().fullName.size() > 0 &&
+          incoming().fullName != '' &&
           incoming().fullName.size() <= 200 &&
           incoming().userName is string &&
           incoming().userName.size() <= 200 &&
@@ -1294,6 +1392,157 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
+    // Lưu đồ bước III: báo giá mọi pháp nhân (MIG, MVN, MSG) chỉ vào SENT/APPROVED/
+    // ACCEPTED/CONVERTED khi tờ trình apr-quote-<id> đã có TCKT xác nhận và đã duyệt, đúng tổng tiền.
+    // Không được nhảy qua EXPIRED/ACCEPTED rồi mới SENT. Báo giá APPROVED cũ không có tờ trình vẫn gửi được.
+    // Giữ trạng thái đã phát hành thì không đổi giá bán, giá vốn, dòng giá hay biên.
+
+    // SENT, APPROVED, ACCEPTED, CONVERTED, EXPIRED đều là trạng thái đã phát hành.
+    // Lần chuyển sang trạng thái đó phải khớp amountVnd, giá vốn, biên, costLines với priceLines,
+    // và items với quoteItems nếu phiếu đã lưu ảnh dòng hàng. Phiếu cũ không có quoteItems vẫn chỉ khóa tổng.
+    function migIssuedStatus(status) {
+      return status == 'SENT' || status == 'APPROVED' || status == 'ACCEPTED' || status == 'CONVERTED' || status == 'EXPIRED';
+    }
+
+    function migSellingChanged() {
+      return (
+        incoming().get('totalAmount', 0) != existing().get('totalAmount', 0) ||
+        incoming().get('subtotal', 0) != existing().get('subtotal', 0) ||
+        incoming().get('vatAmount', 0) != existing().get('vatAmount', 0) ||
+        incoming().get('items', []) != existing().get('items', []) ||
+        incoming().get('costTotal', 0) != existing().get('costTotal', 0) ||
+        incoming().get('costLines', []) != existing().get('costLines', []) ||
+        incoming().get('marginPercent', 0) != existing().get('marginPercent', 0)
+      );
+    }
+
+    function migPriceLockedStatus(status) {
+      return migIssuedStatus(status) || status == 'EXPIRED';
+    }
+
+    // Khóa giá khi báo giá giữ trạng thái đã phát hành hoặc hết hạn.
+    // Lúc chuyển từ chờ sang đã duyệt, Kinh doanh/phiếu duyệt được ghi giá vốn khớp tờ trình.
+    function migPriceHoldOk() {
+      return !migSellingChanged() || !(migPriceLockedStatus(incoming().get('status', '')) && migPriceLockedStatus(existing().get('status', '')));
+    }
+
+    // Mọi lần đổi sang trạng thái đã phát hành đều cần tờ trình. Ngoại lệ duy nhất: báo giá
+    // đã APPROVED từ trước và không có apr-quote-<id> thì được SENT. Không tạo được APPROVED
+    // mới nếu thiếu tờ trình, nên không đi vòng EXPIRED → APPROVED → SENT.
+    // SENT/ACCEPTED → CONVERTED không thêm được ngoại lệ: nhánh update đã sát trần 1000 biểu thức.
+    // Báo giá cũ không tờ trình vẫn SENT được; chuyển hợp đồng cần tờ trình hoặc quản trị nạp lại.
+    function migNeedsIssueProof() {
+      let next = incoming().get('status', '');
+      let prev = existing().get('status', '');
+      return next != prev && migIssuedStatus(next);
+    }
+
+    function issuedSheetOk(docId) {
+      let path = /databases/$(database)/documents/erp_approvals/$('apr-quote-' + docId);
+      let present = exists(path);
+      let sheet = present ? get(path).data : {};
+      return present &&
+        sheet.get('kind', '') == 'PRICE_SHEET' &&
+        sheet.get('status', '') == 'Đã phê duyệt' &&
+        sheet.get('financeConfirm', null) != null &&
+        sheet.get('sourceId', '') == docId &&
+        sheet.get('entity', '') == incoming().get('entity', 'MIG') &&
+        // sourceType và marginPercent không nhét thêm được: trần 1000 biểu thức.
+        sheet.get('amountVnd', -1) == incoming().get('totalAmount', -2) &&
+        sheet.get('costTotal', 0) == incoming().get('costTotal', 0) &&
+        sheet.get('priceLines', []) == incoming().get('costLines', []) &&
+        // Phiếu tạo trước khi có quoteItems vẫn phát hành được (chỉ khóa tổng và dòng vốn).
+        // Phiếu mới bắt buộc có quoteItems lúc tạo; nếu có thì dòng hàng khách thấy phải khớp.
+        // Nhánh sửa phiếu đang chờ đã sát trần 1000 biểu thức nên không cấm xóa trường đó bằng ghi trực tiếp.
+        (!('quoteItems' in sheet) || sheet.get('quoteItems', []) == incoming().get('items', []));
+    }
+
+    function legacyApprovedSend(docId) {
+      return incoming().get('status', '') == 'SENT' &&
+        existing().get('status', '') == 'APPROVED' &&
+        !exists(/databases/$(database)/documents/erp_approvals/$('apr-quote-' + docId));
+    }
+
+    // Báo giá đã gửi / đã duyệt / khách đã chấp thuận, không có apr-quote-<id>: sang hợp đồng hoặc hết hạn.
+    // Không mở EXPIRED → SENT/APPROVED. Có tờ trình thì không đi nhánh này.
+    function legacyNoSheetClose(docId) {
+      let next = incoming().get('status', '');
+      let prev = existing().get('status', '');
+      return (next == 'CONVERTED' || next == 'EXPIRED') &&
+        (prev == 'SENT' || prev == 'ACCEPTED' || prev == 'APPROVED') &&
+        incoming().get('totalAmount', 0) == existing().get('totalAmount', 0) &&
+        incoming().get('subtotal', 0) == existing().get('subtotal', 0) &&
+        incoming().get('vatAmount', 0) == existing().get('vatAmount', 0) &&
+        incoming().get('costTotal', 0) == existing().get('costTotal', 0) &&
+        incoming().get('marginPercent', 0) == existing().get('marginPercent', 0) &&
+        (incoming().get('taxAmount', 0) == existing().get('taxAmount', 0) ||
+          incoming().get('taxAmount', 0) == existing().get('vatAmount', 0)) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt', 'convertedContractId', 'taxAmount']) &&
+        !exists(/databases/$(database)/documents/erp_approvals/$('apr-quote-' + docId));
+    }
+
+    // Tạo mới ở trạng thái đã phát hành chỉ quản trị (nạp báo giá cũ).
+    // Cập nhật không lặp ngoại lệ này: nhánh update đã sát trần 1000 biểu thức, thêm kiểm tra quản trị
+    // trên mọi ghi làm phép cập nhật không đánh giá được. Báo giá APPROVED cũ không tờ trình vẫn SENT được.
+    // Lưu đồ bước III: báo giá mới phải gắn cơ hội đã được duyệt nhận làm đơn (apr-feas-<opportunityId>),
+    // phiếu duyệt đúng cơ hội đó, và cơ hội cùng khách với báo giá (không mượn cơ hội đã duyệt của khách khác).
+    function quoteFeasOk() {
+      let o = incoming().get('opportunityId', '');
+      let p = /databases/$(database)/documents/erp_approvals/$('apr-feas-' + o);
+      let f = exists(p) ? get(p).data : {};
+      let l = /databases/$(database)/documents/erp_leads/$(o == '' ? '-' : o);
+      return f.get('kind', '') == 'FEASIBILITY' && f.get('status', '') == 'Đã phê duyệt' && f.get('sourceId', '') == o &&
+        exists(l) && get(l).data.get('customerId', '') == incoming().get('customerId', '');
+    }
+
+    function quoteIssueCreateOk(docId) {
+      return docId.size() > 0 && ((!migIssuedStatus(incoming().get('status', '')) && quoteFeasOk()) || subsystemCanonicalAdmin());
+    }
+
+    // Báo giá đã lập không được chuyển sang cơ hội hay khách khác, trừ khi cơ hội mới cũng đạt quoteFeasOk.
+    function quoteOppKept() {
+      return (incoming().get('opportunityId', '') == existing().get('opportunityId', '') &&
+        incoming().get('customerId', '') == existing().get('customerId', '')) || subsystemCanonicalAdmin() || quoteFeasOk();
+    }
+
+    // Lần phát hành đã sát trần 1000 biểu thức nên quoteOppKept chỉ xét ở các lần sửa không phát hành.
+    // Các nhánh cập nhật khác (đóng báo giá cũ, ký Bên A, TCKT trả lại) đã khóa danh sách trường đổi.
+    function quoteIssueUpdateOk(docId) {
+      return migPriceHoldOk() && (migNeedsIssueProof() ? (issuedSheetOk(docId) || legacyApprovedSend(docId)) : quoteOppKept());
+    }
+
+    // Khách không được đổi trạng thái đã phát hành, trừ SENT → ACCEPTED.
+    // DRAFT → SIGNED (chứng từ thử) không đụng các trạng thái này nên vẫn được.
+    function quoteExternalStatusOk() {
+      let next = incoming().get('status', '');
+      let prev = existing().get('status', '');
+      let touchesIssued = migIssuedStatus(next) || migIssuedStatus(prev);
+      return !touchesIssued || next == prev || (prev == 'SENT' && next == 'ACCEPTED');
+    }
+
+    // TCKT pháp nhân ALL không ghi được báo giá qua commercialQuoteContractWrite.
+    // Chỉ trả báo giá về REJECTED khi đang có tờ trình apr-quote-<id> còn chờ, không đổi tiền.
+    function quoteFinanceReturnOk(docId) {
+      let next = incoming().get('status', '');
+      let prev = existing().get('status', '');
+      let returning = next == 'REJECTED' &&
+        (prev == 'DRAFT' || prev == 'PENDING_APPROVAL' || prev == 'APPROVED') &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+      let path = /databases/$(database)/documents/erp_approvals/$('apr-quote-' + docId);
+      let present = returning && exists(path);
+      let sheet = present ? get(path).data : {};
+      let actor = returning ? subsystemActor() : {};
+      return returning && present &&
+        sheet.get('kind', '') == 'PRICE_SHEET' &&
+        sheet.get('status', '') == 'Chờ phê duyệt' &&
+        sheet.get('sourceType', '') == 'erp_quotes' &&
+        sheet.get('sourceId', '') == docId &&
+        subsystemActiveStaff(actor) &&
+        actor.get('departmentCode', '') == 'PHONG_TAI_CHINH_KE_TOAN' &&
+        (actor.get('entity', '') == 'ALL' || actor.get('entity', '') == existing().get('entity', 'MIG'));
+    }
+
+
     // Collection: erp_quotes (No public get; external signing validated via erp_signing_tokens; Party B requires canUserSignSeal)
     match /erp_quotes/{docId} {
 
@@ -1311,15 +1560,24 @@ service cloud.firestore {
         isValidBoundedString('customerName', 300) &&
         isValidNonNegNumber('subtotal') &&
         isValidNonNegNumber('taxAmount') &&
-        isValidNonNegNumber('totalAmount');
+        isValidNonNegNumber('totalAmount') &&
+        quoteIssueCreateOk(docId);
       allow update: if hasValidId(docId) && idUnchanged() &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('customerName', 300) &&
         isValidNonNegNumber('subtotal') &&
         isValidNonNegNumber('taxAmount') &&
         isValidNonNegNumber('totalAmount') &&
-        ((commercialQuoteContractWrite(existing(), true, false) && !('signToken' in incoming())) ||
-         (isValidExternalPartyASignUpdate(docId) && incoming().totalAmount == existing().totalAmount));
+        (
+          // commercialQuoteContractWrite chỉ tính một lần cho cả hai nhánh: báo giá có tờ trình
+          // (quoteIssueUpdateOk) và báo giá cũ không tờ trình đóng lại (legacyNoSheetClose). Tính hai lần
+          // thì báo giá có tờ trình không sang được hợp đồng vì vượt trần 1000 biểu thức.
+          ((commercialQuoteContractWrite(existing(), true, false) && !('signToken' in incoming()) &&
+            (quoteIssueUpdateOk(docId) ||
+              ((incoming().get('status', '') in ['CONVERTED', 'EXPIRED']) && legacyNoSheetClose(docId)))) ||
+           (isValidExternalPartyASignUpdate(docId) && incoming().totalAmount == existing().totalAmount && quoteExternalStatusOk()) ||
+           quoteFinanceReturnOk(docId))
+        );
       allow delete: if subsystemCanonicalAdmin();
     }
 
@@ -1344,7 +1602,7 @@ service cloud.firestore {
       // Bước IV: tạo hợp đồng ở trạng thái APPROVED cũng chỉ Ban TGĐ / quản trị.
       allow create: if (incoming().get('approvalStatus', '') != 'APPROVED' || isBoardWriter()) &&
         commercialQuoteContractWrite(incoming(), false, true) && hasValidId(docId) &&
-        !('signToken' in incoming()) &&
+        !('signToken' in incoming()) && !('partnerReceipts' in incoming()) &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('customerName', 300) &&
         isValidNonNegNumber('subtotal') &&
@@ -1353,10 +1611,7 @@ service cloud.firestore {
         isValidNonNegNumber('paidAmount') &&
         isValidNonNegNumber('remainingAmount');
       // Lưu đồ V10.03 bước IV: chỉ Ban TGĐ / quản trị chuyển hợp đồng sang approvalStatus APPROVED.
-      allow update: if hasValidId(docId) && idUnchanged() &&
-        (incoming().get('approvalStatus', '') != 'APPROVED' ||
-          existing().get('approvalStatus', '') == 'APPROVED' ||
-          isBoardWriter()) &&
+      allow update: if hasValidId(docId) && idUnchanged() && contractEditOk() &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('customerName', 300) &&
         isValidNonNegNumber('subtotal') &&
@@ -1573,7 +1828,7 @@ service cloud.firestore {
           ]) || (accounting && (
             incoming().get('accountingStatus', '') != 'REJECTED' ||
             (incoming().get('rejectReason', '') is string &&
-              incoming().get('rejectReason', '').size() > 0 &&
+              incoming().get('rejectReason', '') != '' &&
               incoming().get('rejectReason', '').size() <= 2000)
           ));
         // Protect the invoice-only UI workflow at the server boundary, including
@@ -1643,7 +1898,7 @@ service cloud.firestore {
           incoming().leadSource == 'Website Công Khai MIG' &&
           incoming().entity == 'MIG' &&
           incoming().customerName is string &&
-          incoming().customerName.size() > 0 &&
+          incoming().customerName != '' &&
           incoming().customerName.size() <= 300 &&
           incoming().contactPerson is string &&
           incoming().contactPerson.size() <= 200 &&
@@ -1680,6 +1935,12 @@ service cloud.firestore {
         isValidBoundedString('contactPerson', 200) &&
         isValidNonNegNumber('estimatedValue');
       allow delete: if isAdmin();
+    }
+
+    // Danh bạ nhà cung cấp (lưu đồ bước II). Đọc và ghi như erp_leads: nhân sự nội bộ.
+    match /erp_suppliers/{docId} {
+      allow read: if mayRead();
+      allow create, update: if isInternalStaff() && hasValidId(docId) && isValidBoundedString('name', 300);
     }
 
     // Collection: erp_sales_activities
@@ -1826,7 +2087,7 @@ service cloud.firestore {
         let indexPath = /databases/$(database)/documents/erp_user_by_email/$(normalizedAuthEmail());
         let index = exists(indexPath) ? get(indexPath).data : {};
         let profileId = index.get('profileId', '');
-        let hit = profileId is string && profileId.size() > 0 &&
+        let hit = profileId is string && profileId != '' &&
           exists(/databases/$(database)/documents/erp_users/$(profileId));
         return hit ? {
           'profile': get(/databases/$(database)/documents/erp_users/$(profileId)).data,
@@ -1944,7 +2205,7 @@ function mailAct() {
   let index = exists(indexPath) ? get(indexPath).data : {};
   let profileId = index.get('profileId','');
   let userPath = /databases/$(database)/documents/erp_users/$(profileId);
-  let hit = profileId is string&&profileId.size() > 0&&exists(userPath);
+  let hit = profileId is string&&profileId != ''&&exists(userPath);
   return hit ? get(userPath).data : {};
 }
 function entOk(value) {
@@ -2204,7 +2465,7 @@ match /erp_employee_change_logs/{docId} {
   function logEntity() {
     let empId = incoming().get('employeeId','');
     let path = /databases/$(database)/documents/erp_employees/$(empId);
-    let hit = empId is string&&empId.size() > 0&&exists(path);
+    let hit = empId is string&&empId != ''&&exists(path);
     let emp = hit ? get(path).data : {};
     let actor = liveAct();
     let id = actor.get('id','');
@@ -2228,11 +2489,12 @@ match /erp_employee_change_logs/{docId} {
     match /erp_projects/{docId} {
       allow get: if mayRead() && (resource == null || staffCanReadDoc(resource.data));
       allow list: if isCrossEntityReader() || (mayRead() && resource.data.entity == staffEntityValue());
-      allow create: if isInternalStaff() && hasValidId(docId) && staffCanReadDoc(incoming()) &&
+      // Việc được giao (assigned) chỉ hàm writeWorkAssign ghi (functions/src/workAssign.ts).
+      allow create: if !('assigned' in incoming()) && isInternalStaff() && hasValidId(docId) && staffCanReadDoc(incoming()) &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('name', 300) &&
         isValidNonNegNumber('budget');
-      allow update: if isInternalStaff() && hasValidId(docId) && idUnchanged() &&
+      allow update: if !('assigned' in existing()) && !('assigned' in incoming()) && isInternalStaff() && hasValidId(docId) && idUnchanged() &&
         staffCanReadDoc(existing()) && entityUnchanged() &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('name', 300) &&
@@ -2262,6 +2524,12 @@ match /erp_employee_change_logs/{docId} {
         isValidNonNegNumber('stockQty') &&
         isValidNonNegNumber('unitPrice');
       allow delete: if subsystemCanonicalAdmin();
+    }
+
+    // Kho & mua hàng (functions/src/stock.ts): mọi ghi qua hàm writeStock. Đọc theo phòng, đúng pháp nhân.
+    // List phải có where('entity', '==', pháp nhân) trừ Ban TGĐ / hồ sơ toàn tập đoàn.
+    match /erp_stock/{docId} {
+      allow get, list: if subsystemCanonicalAdmin() || stockSees(subsystemActor(), resource.data);
     }
 
     // Collection: erp_shipments (theo dõi lô hàng xuất nhập khẩu)
@@ -2537,7 +2805,9 @@ match /erp_employee_change_logs/{docId} {
           scoped && (admin ||
           incoming().get('entity', 'MIG') == existing().get('entity', 'MIG')) && (
           (actor.get('departmentCode', '') == 'PHONG_TAI_CHINH_KE_TOAN' &&
-            amountLocked && statusLocked) ||
+            amountLocked && statusLocked &&
+            // Chứng từ tổng hợp / số dư đầu kỳ đã duyệt: kế toán viên không sửa dòng.
+            (data.get('status', '') != 'APPROVED' || incoming().get('lines', 0) == data.get('lines', 0))) ||
           (cashier && (admin || amountLocked) && rejectReasonOk())
         );
       }
@@ -2583,10 +2853,8 @@ match /erp_employee_change_logs/{docId} {
 
 
       function approvalQueueProfile(profile) {
-        return profile.get('role', '') == 'SUPREME_ADMIN' ||
-          profile.get('role', '') == 'DEPT_HEAD' ||
-          profile.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC' ||
-          profile.get('departmentCode', '') == 'PHONG_TAI_CHINH_KE_TOAN';
+        return profile.get('role', '') in ['SUPREME_ADMIN', 'DEPT_HEAD'] ||
+          profile.get('departmentCode', '') in ['BAN_TONG_GIAM_DOC', 'PHONG_TAI_CHINH_KE_TOAN'];
       }
 
 
@@ -2649,9 +2917,7 @@ match /erp_employee_change_logs/{docId} {
 
 
       function isSalesKind(data) {
-        return data.get('kind', '') == 'FEASIBILITY' ||
-          data.get('kind', '') == 'PRICE_SHEET' ||
-          data.get('kind', '') == 'EXECUTION_PLAN';
+        return data.get('kind', '') in ['FEASIBILITY', 'PRICE_SHEET', 'EXECUTION_PLAN'];
       }
 
 
@@ -2685,9 +2951,9 @@ match /erp_employee_change_logs/{docId} {
       function salesApprovalMutationOk() {
         return existing().status == 'Chờ phê duyệt' &&
           (incoming().status == 'Đã phê duyệt' || incoming().status == 'Từ chối') &&
-          (incoming().decisionComment is string && incoming().decisionComment.size() > 0 && incoming().decisionComment.size() <= 2000) &&
+          (incoming().decisionComment is string && incoming().decisionComment != '' && incoming().decisionComment.size() <= 2000) &&
           (incoming().status != 'Từ chối' ||
-            (incoming().rejectReason is string && incoming().rejectReason.size() > 0 && incoming().rejectReason.size() <= 2000)) &&
+            (incoming().rejectReason is string && incoming().rejectReason != '' && incoming().rejectReason.size() <= 2000)) &&
           salesActorMayDecide();
       }
 
@@ -2698,6 +2964,23 @@ match /erp_employee_change_logs/{docId} {
           (existing().status == 'Từ chối' && incoming().status == 'Chờ phê duyệt' &&
             incoming().get('reworkCount', 0) == existing().get('reworkCount', 0) + 1);
         return partyShape && requesterIsActiveParty() && salesRouteMatchesAmount();
+      }
+
+      // Sau khi TCKT đã xác nhận hoặc BGĐ đã duyệt, Kinh doanh đổi giá thì mở lại phiếu và xóa xác nhận.
+      function migPriceReopenOk() {
+        return existing().get('kind', '') == 'PRICE_SHEET' &&
+          existing().status == 'Đã phê duyệt' &&
+          incoming().status == 'Chờ phê duyệt' &&
+          incoming().get('financeConfirm', null) == null &&
+          incoming().get('reworkCount', 0) == existing().get('reworkCount', 0) + 1 &&
+          requesterIsActiveParty() &&
+          salesRouteMatchesAmount() &&
+          (
+            incoming().get('amountVnd', 0) != existing().get('amountVnd', 0) ||
+            incoming().get('sellingTotal', 0) != existing().get('sellingTotal', 0) ||
+            incoming().get('costTotal', 0) != existing().get('costTotal', 0) ||
+            incoming().get('priceLines', []) != existing().get('priceLines', [])
+          );
       }
 
 
@@ -2751,9 +3034,38 @@ match /erp_employee_change_logs/{docId} {
           incoming().get('costTotal', 0) == existing().get('costTotal', 0) &&
           incoming().get('priceLines', []) == existing().get('priceLines', []) &&
           incoming().get('financeConfirm', null) == existing().get('financeConfirm', null) &&
-          (existing().get('kind', '') != 'PRICE_SHEET' ||
-            incoming().status != 'Đã phê duyệt' ||
-            existing().get('financeConfirm', null) != null);
+          (existing().get('kind', '') == 'PRICE_SHEET'
+            ? incoming().status != 'Đã phê duyệt' || existing().get('financeConfirm', null) != null
+            // Đơn R&D: chỉ duyệt khi Trưởng phòng KD đã ghi đồng ý; người duyệt không sửa đánh giá.
+            : !rdFeas(existing()) ||
+              incoming().get('headReview', null) == existing().get('headReview', null) &&
+              (incoming().status != 'Đã phê duyệt' || existing().headReview.agree == true));
+      }
+
+      function noHead() {
+        return incoming().get('headReview', null) == null;
+      }
+
+      // Lưu đồ bước IV → V: tờ trình kế hoạch (EXECUTION_PLAN) chỉ trình / duyệt khi Ban TGĐ đã duyệt hợp đồng của kế hoạch.
+      function aprPlanCtOk() {
+        let pl = getAfter(/databases/$(database)/documents/erp_execution_plans/$(incoming().get('sourceId', '-'))).data;
+        return get(/databases/$(database)/documents/erp_contracts/$(pl.get('contractId', '-'))).data.get('approvalStatus', '') == 'APPROVED';
+      }
+
+      function rdFeas(d) {
+        return d.get('orderType', '') in ['NGHIEN_CUU_PHAT_TRIEN', 'DON_PHAT_TRIEN'] && d.get('kind', '') == 'FEASIBILITY';
+      }
+
+      // Lưu đồ V10.03 bước II, đơn R&D: Trưởng phòng KD (Ban TGĐ ghi thay được) ghi đánh giá khả thi/rủi ro.
+      // Phiếu giữ chờ; Ban TGĐ chỉ duyệt khi agree. Không đồng ý: Kinh doanh sửa và trình lại (xóa đánh giá).
+      // Người trình là Trưởng phòng KD vẫn ghi được.
+      function headReviewOk() {
+        let h = incoming().headReview;
+        let p = subsystemActor();
+        return rdFeas(existing()) && existing().status == 'Chờ phê duyệt' &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['headReview', 'updatedAt']) &&
+          h.agree is bool && h.byUid == request.auth.uid && h.note is string && h.note != '' && actorActive(p) &&
+          (actorBoard(p) || p.get('role', '') == 'DEPT_HEAD' && actorDept(p) == 'PHONG_KINH_DOANH' && actorEntityOk(p));
       }
 
 
@@ -2809,7 +3121,7 @@ match /erp_employee_change_logs/{docId} {
         let path = /databases/$(database)/documents/erp_user_by_email/$(normalizedAuthEmail());
         let indexed = ready && exists(path);
         let profileId = indexed ? get(path).data.get('profileId', '') : '';
-        let linked = indexed && profileId is string && profileId.size() > 0 && profileId.size() <= 128 &&
+        let linked = indexed && profileId is string && profileId != '' && profileId.size() <= 128 &&
           exists(/databases/$(database)/documents/erp_users/$(profileId));
         return linked && uidDataMayFile(get(/databases/$(database)/documents/erp_users/$(profileId)).data);
       }
@@ -2832,8 +3144,8 @@ match /erp_employee_change_logs/{docId} {
         let title = incoming().get('title', '');
         let dueAt = incoming().get('dueAt', '');
         return incoming().get('id', '') == docId &&
-          title is string && title.size() > 0 && title.size() <= 300 &&
-          dueAt is string && dueAt.size() > 0 && dueAt.size() <= 40 &&
+          title is string && title != '' && title.size() <= 300 &&
+          dueAt is string && dueAt != '' && dueAt.size() <= 40 &&
           (!('brief' in incoming()) || (incoming().brief is string && incoming().brief.size() <= 2000)) &&
           (!('priceLines' in incoming()) || (incoming().priceLines is list && incoming().priceLines.size() <= 80)) &&
           (!('milestones' in incoming()) || (incoming().milestones is list && incoming().milestones.size() <= 40)) &&
@@ -2854,7 +3166,7 @@ match /erp_employee_change_logs/{docId} {
         let routeOk = deptRoute
           ? incoming().get('routeTo', '') == 'TRUONG_PHONG_KD'
           : incoming().get('routeTo', '') == 'BAN_TONG_GIAM_DOC';
-        return (incoming().get('entity', '') == 'MIG' || incoming().get('entity', '') == 'MVN' || incoming().get('entity', '') == 'MSG') &&
+        return (incoming().get('entity', '') in ['MIG', 'MVN', 'MSG']) &&
           amount > 0 &&
           (selling == 0 || amount >= selling) &&
           routeOk &&
@@ -2872,14 +3184,15 @@ match /erp_employee_change_logs/{docId} {
 
 
       // Server-owned approval namespace and routing fields: 0 additional lookups.
+      // apr-stk-: đề nghị mua (functions/src/stockPurchase.ts), duyệt qua hàm writeStock.
       function docApprovalCreateOk(docId) {
-        return !docId.matches('^apr-doc-.*') && !isDocApprovalData(incoming());
+        return !docId.matches('^apr-(doc|stk)-.*') && !isDocApprovalData(incoming());
       }
 
 
 
       function docApprovalUpdateOk(docId) {
-        return !docId.matches('^apr-doc-.*') &&
+        return !docId.matches('^apr-(doc|stk)-.*') &&
           !isDocApprovalData(existing()) && !isDocApprovalData(incoming());
       }
 
@@ -2891,12 +3204,29 @@ match /erp_employee_change_logs/{docId} {
 
 
 
+      function attMirror() {
+        let p = hasUidProfile() ? uidProfile() : {};
+        let dept = p.get('departmentCode','');
+        let step = existing().get('attStep','');
+        let board = dept == 'BAN_TONG_GIAM_DOC' || p.get('role','') == 'SUPREME_ADMIN';
+        let self = existing().get('requesterUid','') == request.auth.uid || existing().get('createdByUid','') == request.auth.uid;
+        let mgrBlock = step == 'HCNS' && existing().get('managerUid','') == request.auth.uid;
+        return profileIsActive(p) && !self && !mgrBlock && (
+          (step == 'QUAN_LY' && (board || (p.get('role','') == 'DEPT_HEAD' && dept != '' && dept == existing().get('deptCode','')))) ||
+          (step == 'HCNS' && (board || dept == 'PHONG_HANH_CHINH_NHAN_SU')));
+      }
+
       function canDecideThisApproval() {
+        let st = existing().get('sourceType', '');
         return isDocApproval()
           ? false
           : isSalesKind(existing())
           ? false
-          : isPaymentSlipApproval()
+          : st == 'erp_attendance'
+            ? attMirror()
+            : st == 'erp_office_admin'
+            ? officeSlipDecider()
+            : isPaymentSlipApproval()
             ? canConfirmCash()
             : isEcnApproval()
               ? canApproveEcn()
@@ -2904,24 +3234,54 @@ match /erp_employee_change_logs/{docId} {
                 ? canApproveNcr()
                 : isScanApproval()
                   ? canConfirmScan()
-                  : existing().get('sourceType', '') == 'erp_contracts'
+                  : st == 'erp_contracts'
                     ? isBoardWriter()
                     : existing().get('sourceType', '') == 'erp_hr_office' || existing().get('moduleCode', '') == '25_TUYEN_DUNG_KPI'
                       ? canDecideHrOfficeApproval()
                       : canDecideApproval();
       }
 
+      function officeProfileOk(profile) {
+        let brief = existing().get('brief', '');
+        let dept = existing().get('departmentCode', '');
+        let role = profile.get('role', '');
+        let pdept = profile.get('departmentCode', '');
+        let live = profileIsActive(profile) && profile.get('accountKind', '') in ['', 'STAFF'];
+        let board = role == 'SUPREME_ADMIN' || pdept == 'BAN_TONG_GIAM_DOC';
+        let hc = role == 'DEPT_HEAD' && pdept == 'PHONG_HANH_CHINH_NHAN_SU';
+        return live && ((brief == 'BOARD' && board) || (brief == 'CLAIM' && role == 'DEPT_HEAD' && pdept == dept && dept != '') || (brief == '' && (board || hc)));
+      }
+
+      function officeSlipMatches() {
+        let src = getAfter(/databases/$(database)/documents/erp_office_admin/$(incoming().get('sourceId', 'x'))).data;
+        let path = /databases/$(database)/documents/erp_office_admin/$('oa-limit-' + src.entity);
+        let live = exists(path) && get(path).data.limitVnd is int ? get(path).data.limitVnd : 5000000;
+        let limit = src.limitVnd is int ? src.limitVnd : live;
+        let brief = incoming().get('brief', '');
+        return src.kind == incoming().get('kind', '') && src.ownerUid == incoming().get('requesterUid', '') &&
+          src.entity == incoming().get('entity', '') && src.departmentCode == incoming().get('departmentCode', '') &&
+          ((src.kind in ['VEHICLE_REQ', 'TRIP'] && brief == '') ||
+            (src.kind == 'TRIP_CLAIM' && brief == (src.totalVnd > limit ? 'BOARD' : 'CLAIM')));
+      }
+
+      function officeSlipDecider() {
+        return isAdmin() ||
+          (hasUidProfile() && officeProfileOk(uidProfile())) ||
+          (hasLinkedProfile() && officeProfileOk(linkedProfile()));
+      }
+
 
 
       function approvalDecisionOk() {
         return incoming().status == existing().status ||
+          (existing().get('sourceType','') == 'erp_attendance' && existing().status == 'Chờ phê duyệt' && incoming().status == 'Từ chối' && (existing().get('createdByUid','') == request.auth.uid || existing().get('requesterUid','') == request.auth.uid) && incoming().rejectReason is string && incoming().rejectReason != '' && incoming().rejectReason.size() <= 2000 && get(/databases/$(database)/documents/erp_attendance/$(existing().get('sourceId',''))).data.status == 'TU_CHOI') ||
           (
             canDecideThisApproval() &&
             notSelfApproval() &&
             (
               incoming().status != 'Từ chối' ||
               (incoming().rejectReason is string &&
-                incoming().rejectReason.size() > 0 &&
+                incoming().rejectReason != '' &&
                 incoming().rejectReason.size() <= 2000)
             )
           );
@@ -2939,8 +3299,7 @@ match /erp_employee_change_logs/{docId} {
 
       function decideProfile(profile) {
         return profileIsActive(profile) && (
-          profile.get('role', '') == 'SUPREME_ADMIN' ||
-          profile.get('role', '') == 'DEPT_HEAD' ||
+          profile.get('role', '') in ['SUPREME_ADMIN', 'DEPT_HEAD'] ||
           profile.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC'
         );
       }
@@ -2961,10 +3320,41 @@ match /erp_employee_change_logs/{docId} {
           (!hasUidProfile() && hasLinkedProfile() && hrOfficeApprovalDecider(linkedProfile()));
       }
 
+      // Phiếu 26_CONG_VAN (công văn đi OUT, đề nghị đóng dấu REQ) rơi vào canDecideApproval. Xét nguồn trước để phiếu khác thoát sớm.
+      function quickDecisionShape(docId) {
+        let e = existing();
+        let n = incoming();
+        let reason = n.get('rejectReason', '');
+        return e.get('sourceType', '') == 'erp_office_registers' &&
+          e.get('kind', '') in ['OUT', 'REQ'] &&
+          e.status == 'Chờ phê duyệt' &&
+          n.status in ['Đã phê duyệt', 'Từ chối'] &&
+          n.get('kind', '') == e.kind && n.get('sourceType', '') == e.sourceType &&
+          n.get('moduleCode', '') == e.moduleCode && n.get('sourceId', '') == e.get('sourceId', '') &&
+          n.get('financeConfirm', null) == e.get('financeConfirm', null) &&
+          !docId.matches('^apr-doc-.*') && hasValidId(docId) && n.id == e.id &&
+          isValidBoundedString('title', 300) && isValidBoundedString('brief', 2000) &&
+          e.get('requesterUid', '') != request.auth.uid && e.get('createdByUid', '') != request.auth.uid &&
+          (n.status != 'Từ chối' || (reason is string && reason != '' && reason.size() <= 2000));
+      }
+
+      // Cùng kết quả với isInternalStaff() && canDecideApproval() trên các trường hợp nó cho qua
+      // (claim admin không có hồ sơ uid, hoặc hồ sơ uid / hồ sơ email ACTIVE có claim phòng hay vai trò duyệt).
+      // Trường hợp khác (vd. admins/{uid}) vẫn đi nhánh đầy đủ bên dưới.
+      function quickApprovalDecider() {
+        let path = /databases/$(database)/documents/erp_users/$(request.auth.uid);
+        let uidHit = exists(path);
+        let tokenAdmin = request.auth.token.get('admin', false) == true || request.auth.token.get('role', '') == 'SUPREME_ADMIN';
+        let deptClaim = request.auth.token.get('departmentCode', '') in ['BAN_TONG_GIAM_DOC', 'PHONG_TAI_CHINH_KE_TOAN'];
+        let linked = !uidHit && !tokenAdmin && hasLinkedProfile();
+        let p = uidHit ? get(path).data : (linked ? linkedProfile() : {});
+        let live = (uidHit || linked) && emailIsVerified() && profileIsActive(p);
+        return isSignedIn() && ((!uidHit && tokenAdmin) || (live && (deptClaim || decideProfile(p))));
+      }
+
       function canDecideApproval() {
         return isAdmin() ||
-          ((request.auth.token.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC' ||
-            request.auth.token.get('departmentCode', '') == 'PHONG_TAI_CHINH_KE_TOAN') && claimLive()) ||
+          ((request.auth.token.get('departmentCode', '') in ['BAN_TONG_GIAM_DOC', 'PHONG_TAI_CHINH_KE_TOAN']) && claimLive()) ||
           (hasUidProfile() && decideProfile(uidProfile())) ||
           (hasLinkedProfile() && decideProfile(linkedProfile()));
       }
@@ -2981,22 +3371,50 @@ match /erp_employee_change_logs/{docId} {
       );
       allow create: if docApprovalCreateOk(docId) && !isSalesKind(incoming()) && isInternalStaff() && hasValidId(docId) &&
         isValidBoundedString('title', 300) &&
-        incoming().status == 'Chờ phê duyệt';
+        incoming().status == 'Chờ phê duyệt' &&
+        (incoming().get('sourceType', '') != 'erp_office_admin' || officeSlipMatches());
       allow create: if docApprovalCreateOk(docId) && isSalesKind(incoming()) &&
         incoming().status == 'Chờ phê duyệt' &&
         incoming().get('financeConfirm', null) == null &&
+        noHead() &&
+        (incoming().kind != 'EXECUTION_PLAN' || aprPlanCtOk()) &&
+        // Đơn R&D: Ban Công nghệ phải đánh giá khả thi (ptech-) trước khi trình.
+        (!rdFeas(incoming()) || exists(/databases/$(database)/documents/erp_ecn/$('ptech-' + incoming().sourceId))) &&
         // Bước II tách người lập / người xác nhận: tờ trình giá ghi đúng người lập là người đang đăng nhập.
         (incoming().kind != 'PRICE_SHEET' || incoming().get('createdByUid', '') == request.auth.uid) &&
+        (incoming().kind != 'PRICE_SHEET' || incoming().get('sourceType', '') != 'erp_quotes' ||
+          ('quoteItems' in incoming() && incoming().quoteItems is list)) &&
         salesCreateFieldsOk(docId) &&
         migSalesCreateOk();
+      // TCKT trả tờ trình giá về Kinh doanh khi phiếu còn chờ. Không sửa giá.
+      // Xét trạng thái trước để phiếu khác thoát sau một phép so (trần 1000 biểu thức mỗi lần ghi).
+      allow update: if incoming().status == 'Từ chối' &&
+        existing().get('kind', '') == 'PRICE_SHEET' &&
+        existing().status == 'Chờ phê duyệt' &&
+        incoming().get('financeConfirm', null) == existing().get('financeConfirm', null) &&
+        incoming().get('amountVnd', 0) == existing().get('amountVnd', 0) &&
+        incoming().get('sellingTotal', 0) == existing().get('sellingTotal', 0) &&
+        incoming().get('costTotal', 0) == existing().get('costTotal', 0) &&
+        incoming().get('priceLines', []) == existing().get('priceLines', []) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'rejectReason', 'decisionComment', 'updatedAt']) &&
+        incoming().rejectReason is string &&
+        incoming().rejectReason != '' &&
+        incoming().rejectReason.size() <= 2000 &&
+        incoming().get('decisionComment', '') == incoming().rejectReason &&
+        financeConfirmerOk() &&
+        docApprovalUpdateOk(docId) && hasValidId(docId) && idUnchanged();
       // Kế toán xác nhận giá bán trên tờ trình giá đang chờ (chỉ thêm financeConfirm). Đặt trước các nhánh
       // khác: nhánh người trình / quyết định tiêu hết ngân sách 1000 biểu thức với người không phải bên trình.
       // Điều kiện rẻ đứng trước để phiếu khác thoát ngay (ngân sách 1000 biểu thức mỗi lần ghi).
-      allow update: if existing().get('kind', '') == 'PRICE_SHEET' &&
+      allow update: if incoming().get('financeConfirm', null) != null &&
+        existing().get('kind', '') == 'PRICE_SHEET' &&
         incoming().status == 'Chờ phê duyệt' &&
-        incoming().get('financeConfirm', null) != null &&
         priceConfirmUpdateOk() &&
         docApprovalUpdateOk(docId) && hasValidId(docId) && idUnchanged();
+      // Lối nhanh duyệt/từ chối phiếu 26_CONG_VAN đang chờ.
+      // Là tập con của nhánh dưới, chỉ nạp hồ sơ một lần. Nhánh dưới gọi isInternalStaff + canDecideApproval
+      // (isAdmin, claimLive, hồ sơ uid, hồ sơ email) nên Từ chối vượt trần 1000 biểu thức.
+      allow update: if resource.data.get('moduleCode', '') == '26_CONG_VAN' && quickDecisionShape(docId) && quickApprovalDecider();
       // Không đổi nguồn và loại của phiếu (sourceType/moduleCode/sourceId/kind), không gắn financeConfirm,
       // để né người duyệt đúng vai trò (phiếu hợp đồng chỉ Ban TGĐ duyệt) hay biến phiếu thường thành
       // phiếu bán hàng đã qua bước I/II.
@@ -3005,6 +3423,10 @@ match /erp_employee_change_logs/{docId} {
         incoming().get('moduleCode', '') == existing().get('moduleCode', '') &&
         incoming().get('sourceId', '') == existing().get('sourceId', '') &&
         incoming().get('kind', '') == existing().get('kind', '') &&
+        (existing().get('sourceType', '') != 'erp_office_admin' || (
+          incoming().get('brief', '') == existing().get('brief', '') &&
+          incoming().get('departmentCode', '') == existing().get('departmentCode', '')
+        )) &&
         incoming().get('financeConfirm', null) == existing().get('financeConfirm', null) &&
         isInternalStaff() && hasValidId(docId) && idUnchanged() &&
         isValidBoundedString('title', 300) &&
@@ -3022,6 +3444,7 @@ match /erp_employee_change_logs/{docId} {
         salesAmountOk() &&
         incoming().get('entity', '') == existing().get('entity', '') &&
         priceDecisionOk() &&
+        (incoming().status != 'Đã phê duyệt' || existing().kind != 'EXECUTION_PLAN' || aprPlanCtOk()) &&
         salesApprovalMutationOk();
       // Người trình sửa phiếu đang chờ hoặc trình lại. Mới đọc một tài liệu ngưỡng.
       allow update: if docApprovalUpdateOk(docId) && isSalesKind(existing()) &&
@@ -3033,8 +3456,11 @@ match /erp_employee_change_logs/{docId} {
         salesAmountOk() &&
         incoming().get('entity', '') == existing().get('entity', '') &&
         incoming().get('financeConfirm', null) == null &&
+        noHead() &&
         incoming().get('createdByUid', '') == existing().get('createdByUid', '') &&
-        salesApprovalPartyOk();
+        (salesApprovalPartyOk() || migPriceReopenOk());
+      // Trưởng phòng KD ghi đánh giá đơn R&D. Đặt cuối: nhánh duyệt/người trình đã sát trần 1000 biểu thức.
+      allow update: if incoming().get('headReview', null) != null && existing().get('headReview', null) == null && headReviewOk();
       allow delete: if !docId.matches('^apr-doc-.*') && !isDocApprovalData(existing()) && subsystemCanonicalAdmin();
     }
 
@@ -3149,7 +3575,8 @@ match /erp_employee_change_logs/{docId} {
         let deciding = existing().status == 'PENDING' &&
           (incoming().status == 'APPROVED' || incoming().status == 'REJECTED') &&
           (incoming().status != 'REJECTED' ||
-            (incoming().rejectReason is string && incoming().rejectReason.size() > 0 && incoming().rejectReason.size() <= 2000)) &&
+            (incoming().rejectReason is string && incoming().rejectReason != '' && incoming().rejectReason.size() <= 2000)) &&
+          (incoming().status != 'APPROVED' || planCtOk()) &&
           salesActorMayDecide();
         let partyShape = existing().status in ['DRAFT', 'REJECTED', 'PENDING'] &&
           incoming().status in ['DRAFT', 'PENDING'];
@@ -3169,9 +3596,13 @@ match /erp_employee_change_logs/{docId} {
 
 
 
+      // Lưu đồ V10.03 bước IV → V: trình / duyệt kế hoạch chỉ khi Ban TGĐ đã duyệt hợp đồng.
+      function planCtOk() {
+        return get(/databases/$(database)/documents/erp_contracts/$(incoming().get('contractId', '-'))).data.get('approvalStatus', '') == 'APPROVED';
+      }
       function planRouteMatches() {
         return incoming().status != 'PENDING' ||
-          (
+          planCtOk() && (
             (incoming().get('amountVnd', 0) < salesThresholdOf(incoming()))
               ? incoming().get('routeTo', '') == 'TRUONG_PHONG_KD'
               : incoming().get('routeTo', '') == 'BAN_TONG_GIAM_DOC'
@@ -3269,7 +3700,7 @@ match /erp_employee_change_logs/{docId} {
       // Trung tâm nghiên cứu PTSP đúng pháp nhân hoặc Ban TGĐ ghi. Bản khác không được mang costSource này.
       function techProfileOk(data) {
         return data.get('status', 'ACTIVE') == 'ACTIVE' &&
-          data.get('departmentCode', '') == 'KHOI_RD_CONG_NGHE' &&
+          (deptIs(data, 'KHOI_RD_CONG_NGHE') || deptIs(data, 'TT_NC_PTSP')) &&
           (data.get('entity', '') == 'ALL' || data.get('entity', '') == incoming().get('entity', 'MIG'));
       }
 
@@ -3288,11 +3719,34 @@ match /erp_employee_change_logs/{docId} {
         );
       }
 
+      // Chuỗi sản phẩm tự phát triển (utils/productDevChain.ts). Hồ sơ mã pd*-<ý tưởng> chỉ tạo được khi bước
+      // trước đã xong, cùng pháp nhân: dự án từ ý tưởng đã Go; mốc thiết kế khi đã có dự án; mốc sau khi mốc
+      // trước đã Go; họp sẵn sàng sau mốc hàng loạt; phiếu chuyển giao sau họp sẵn sàng Go.
+      function devPrevOk(id, kind) {
+        let d = get(/databases/$(database)/documents/erp_ecn/$(id)).data;
+        return d.get('recordKind', '') == kind && d.entity == incoming().entity &&
+          (kind == 'PRODUCT_DEV_PROJECT' || d.status == 'APPROVED');
+      }
+
+      function devChainOk(docId) {
+        let i = incoming().get('ideaId', '');
+        let k = incoming().get('recordKind', '');
+        let m = incoming().get('milestone', '');
+        let g = 'pdg-' + i + '-';
+        let prev = docId == 'pdp-' + i && k == 'PRODUCT_DEV_PROJECT' ? [i, 'PRODUCT_IDEA']
+          : docId == g + m && k == 'GATE_REVIEW'
+            ? [{'THIET_KE': 'pdp-' + i, 'MAU': g + 'THIET_KE', 'TRIAL': g + 'MAU', 'HANG_LOAT': g + 'TRIAL'}.get(m, 'x'),
+              m == 'THIET_KE' ? 'PRODUCT_DEV_PROJECT' : 'GATE_REVIEW']
+          : docId == 'pdr-' + i && k == 'LAUNCH_READINESS' ? [g + 'HANG_LOAT', 'GATE_REVIEW']
+          : docId == 'pdh-' + i && k == 'CN1_HANDOVER' ? ['pdr-' + i, 'LAUNCH_READINESS'] : [];
+        return !docId.matches('^pd[pgrh]-.*') || (prev.size() == 2 && devPrevOk(prev[0], prev[1]));
+      }
+
       allow get: if mayRead() && (resource == null || staffCanReadDoc(resource.data));
       allow list: if isCrossEntityReader() || (mayRead() && resource.data.entity == staffEntityValue());
       allow create: if qualityCreateOk(docId) && incoming().status == 'DRAFT' &&
         isValidBoundedString('code', 64) && isValidBoundedString('title', 300) && isValidBoundedString('description', 4000) &&
-        techCostWriteOk(docId);
+        techCostWriteOk(docId) && devChainOk(docId);
       allow update: if isInternalStaff() && hasValidId(docId) && idUnchanged() && historyOk() &&
         staffCanReadDoc(existing()) && entityUnchanged() &&
         isValidBoundedString('title', 300) && isValidBoundedString('description', 4000) &&
@@ -3331,9 +3785,9 @@ match /erp_employee_change_logs/{docId} {
           (existing().get('status', 'OPEN') == 'OPEN' && incoming().status == 'IN_PROGRESS') ||
           (existing().status == 'REJECTED' && incoming().status == 'IN_PROGRESS') ||
           (existing().status == 'IN_PROGRESS' && incoming().status == 'PENDING_CLOSE' &&
-            incoming().ownerName is string && incoming().ownerName.size() > 0 &&
-            incoming().rootCause is string && incoming().rootCause.size() > 0 &&
-            incoming().correctiveAction is string && incoming().correctiveAction.size() > 0) ||
+            incoming().ownerName is string && incoming().ownerName != '' &&
+            incoming().rootCause is string && incoming().rootCause != '' &&
+            incoming().correctiveAction is string && incoming().correctiveAction != '') ||
           (existing().status == 'PENDING_CLOSE' && incoming().status == 'CLOSED' && canApproveNcr()) ||
           (existing().status == 'PENDING_CLOSE' && incoming().status == 'REJECTED' && canApproveNcr() && rejectReasonOk()) ||
           (incoming().status == existing().get('status', 'OPEN') && existing().get('status', 'OPEN') != 'CLOSED')
@@ -3384,7 +3838,7 @@ match /erp_employee_change_logs/{docId} {
         return incoming().keys().hasOnly([
           'id', 'planId', 'entity', 'contractId', 'contractCode', 'orderType',
           'sampleRequired', 'sampleStatus', 'massOpen', 'sampleMadeNote', 'qaResult', 'qaNote',
-          'customerDecision', 'customerNote', 'attachments', 'boardQuality', 'updatedAt', 'updatedByUid'
+          'customerDecision', 'customerNote', 'customerConfirm', 'attachments', 'boardQuality', 'updatedAt', 'updatedByUid'
         ]);
       }
 
@@ -3437,7 +3891,7 @@ match /erp_employee_change_logs/{docId} {
           incoming().customerDecision == '' &&
           incoming().customerNote == '' &&
           incoming().sampleMadeNote is string &&
-          incoming().sampleMadeNote.size() > 0 &&
+          incoming().sampleMadeNote != '' &&
           incoming().sampleMadeNote.size() <= 2000 &&
           noBoardQuality() &&
           incoming().diff(existing()).affectedKeys().hasOnly([
@@ -3456,7 +3910,7 @@ match /erp_employee_change_logs/{docId} {
           incoming().customerNote == '' &&
           incoming().qaResult in ['PASS', 'FAIL', 'REDO'] &&
           incoming().qaNote is string &&
-          incoming().qaNote.size() > 0 &&
+          incoming().qaNote != '' &&
           incoming().qaNote.size() <= 2000 &&
           (
             (incoming().qaResult == 'PASS' && incoming().sampleStatus == 'QA_PASS') ||
@@ -3476,15 +3930,27 @@ match /erp_employee_change_logs/{docId} {
         return existing().sampleStatus == 'QA_PASS' &&
           existing().get('boardQuality', null) != null &&
           incoming().customerNote is string &&
-          incoming().customerNote.size() > 0 &&
+          incoming().customerNote != '' &&
           incoming().customerNote.size() <= 2000 &&
           (
             (incoming().customerDecision == 'APPROVED' && incoming().sampleStatus == 'PASSED') ||
             (incoming().customerDecision == 'REJECTED' && incoming().sampleStatus == 'FAILED')
           ) &&
+          onBehalfOk() &&
           incoming().diff(existing()).affectedKeys().hasOnly([
-            'sampleStatus', 'customerDecision', 'customerNote', 'massOpen', 'attachments', 'updatedAt', 'updatedByUid'
+            'sampleStatus', 'customerDecision', 'customerNote', 'customerConfirm', 'massOpen', 'attachments', 'updatedAt', 'updatedByUid'
           ]);
+      }
+
+      // Khách tự xác nhận mẫu qua hàm confirmPortalSample (máy chủ). Nhân sự ghi thay khách thì phải ghi rõ
+      // "ghi thay" (mode ON_BEHALF), đúng người đang đăng nhập, cùng quyết định, và lý do ghi thay.
+      function onBehalfOk() {
+        let c = incoming().get('customerConfirm', {});
+        let r = c.get('reason', '');
+        return c is map && c.keys().hasOnly(['mode', 'by', 'byUid', 'at', 'decision', 'note', 'reason']) &&
+          c.get('mode', '') == 'ON_BEHALF' && c.get('byUid', '') == request.auth.uid &&
+          c.get('decision', '') == incoming().customerDecision && c.get('at', '') is string &&
+          r is string && r.size() > 0 && r.size() <= 2000;
       }
 
 
@@ -3496,7 +3962,7 @@ match /erp_employee_change_logs/{docId} {
           incoming().customerDecision == '' &&
           incoming().customerNote == '' &&
           incoming().qaNote is string &&
-          incoming().qaNote.size() > 0 &&
+          incoming().qaNote != '' &&
           incoming().qaNote.size() <= 2000 &&
           noBoardQuality() &&
           incoming().diff(existing()).affectedKeys().hasOnly([
@@ -3516,12 +3982,11 @@ match /erp_employee_change_logs/{docId} {
       function acceptanceCreateOk(docId) {
         let admin = orderIsTokenAdmin();
         let data = admin ? {} : orderActor();
-        let dept = actorDept(data);
         let opener = actorBoard(data) ||
-          dept == 'PHONG_KINH_DOANH' ||
-          dept == 'PHONG_QA_QC' ||
-          dept == 'KHOI_SAN_XUAT_MES' ||
-          dept == 'PHONG_MUA_HANG_KHO';
+          deptIs(data, 'PHONG_KINH_DOANH') ||
+          deptIs(data, 'PHONG_QA_QC') ||
+          deptIs(data, 'KHOI_SAN_XUAT_MES') ||
+          deptIs(data, 'PHONG_MUA_HANG_KHO');
         let allowed = admin || (actorActive(data) && actorEntityOk(data) && opener);
         let required = !legacyOrderType(incoming().orderType);
         return allowed &&
@@ -3533,7 +3998,7 @@ match /erp_employee_change_logs/{docId} {
           incoming().contractId.size() >= 4 &&
           incoming().contractId.size() <= 128 &&
           incoming().contractCode is string &&
-          incoming().contractCode.size() > 0 &&
+          incoming().contractCode != '' &&
           incoming().contractCode.size() <= 64 &&
           orderTypeValueOk(incoming().orderType) &&
           incoming().sampleRequired == required &&
@@ -3570,12 +4035,12 @@ match /erp_employee_change_logs/{docId} {
         let dept = actorDept(data);
         let role = data.get('role', '');
         let board = admin || actorBoard(data);
-        let qa = board || dept == 'PHONG_QA_QC';
-        let maker = board || dept == 'KHOI_SAN_XUAT_MES' || dept == 'PHONG_QA_QC';
+        let qa = board || deptIs(data, 'PHONG_QA_QC');
+        let maker = qa || deptIs(data, 'KHOI_SAN_XUAT_MES');
         let salesHead = board ||
           (role == 'DEPT_HEAD' && dept == 'PHONG_KINH_DOANH') ||
           (incoming().entity == 'MVN' && role == 'DEPT_HEAD' && dept == 'KHOI_SAN_XUAT_MES');
-        let filer = maker || dept == 'PHONG_KINH_DOANH' || dept == 'PHONG_MUA_HANG_KHO';
+        let filer = maker || deptIs(data, 'PHONG_KINH_DOANH') || deptIs(data, 'PHONG_MUA_HANG_KHO');
         return active &&
           acceptanceKeysOk() &&
           acceptanceIdentityOk() &&
@@ -3599,212 +4064,9 @@ match /erp_employee_change_logs/{docId} {
     }
 
     match /erp_order_lots/{docId} {
-
-
-
-
-
-
-
-
-
-      function lotShapeOk(docId) {
-        return incoming().keys().hasOnly([
-            'id', 'planId', 'entity', 'contractId', 'lotCode',
-            'quantityAccepted', 'quantityRejected', 'ncrId', 'note',
-            'linkedShipmentId', 'acceptedFloor', 'boardQuality', 'updatedAt', 'updatedByUid'
-          ]) &&
-          incoming().id == docId &&
-          incoming().planId is string &&
-          incoming().planId.size() >= 4 &&
-          incoming().planId.size() <= 128 &&
-          incoming().entity in ['MIG', 'MVN', 'MSG'] &&
-          incoming().contractId is string &&
-          incoming().contractId.size() >= 4 &&
-          incoming().contractId.size() <= 128 &&
-          incoming().lotCode is string &&
-          incoming().lotCode.size() > 0 &&
-          incoming().lotCode.size() <= 64 &&
-          qtyField('quantityAccepted') &&
-          qtyField('quantityRejected') &&
-          incoming().quantityAccepted + incoming().quantityRejected > 0 &&
-          incoming().ncrId is string &&
-          incoming().ncrId.size() <= 128 &&
-          incoming().note is string &&
-          incoming().note.size() <= 2000 &&
-          incoming().linkedShipmentId is string &&
-          incoming().linkedShipmentId.size() <= 128 &&
-          qtyField('acceptedFloor') &&
-          fulfillmentTouchOk();
-      }
-
-
-
-      function lotNcrOk() {
-        return incoming().ncrId == '' || lotNcrMatches();
-      }
-
-
-
-      function lotNcrMatches() {
-        let ncr = get(/databases/$(database)/documents/erp_ncr/$(incoming().ncrId)).data;
-        return incoming().ncrId.size() >= 4 &&
-          ncr.get('entity', '') == incoming().entity &&
-          (
-            ncr.get('planId', '') == incoming().planId ||
-            ncr.get('contractId', '') == incoming().contractId
-          );
-      }
-
-
-
-      function lotCreateOk(docId) {
-        let admin = orderIsTokenAdmin();
-        let data = admin ? {} : orderActor();
-        let qa = admin || (
-          actorActive(data) && actorEntityOk(data) && (actorBoard(data) || actorDept(data) == 'PHONG_QA_QC')
-        );
-        return qa &&
-          lotShapeOk(docId) &&
-          incoming().linkedShipmentId == '' &&
-          incoming().acceptedFloor == 0 &&
-          noBoardQuality() &&
-          lotGateOk() &&
-          lotNcrOk();
-      }
-
-
-
-      function lotGateOk() {
-        let gate = get(/databases/$(database)/documents/erp_order_acceptance/$(incoming().planId)).data;
-        return gate.massOpen == true &&
-          gate.entity == incoming().entity &&
-          gate.contractId == incoming().contractId &&
-          gate.planId == incoming().planId;
-      }
-
-
-
-      function lotUpdateOk(docId) {
-        let admin = orderIsTokenAdmin();
-        let data = admin ? {} : orderActor();
-        let active = admin || (actorActive(data) && actorEntityOk(data));
-        let qa = active && (admin || actorBoard(data) || actorDept(data) == 'PHONG_QA_QC');
-        let shipper = active && (admin || logisticsActor(data));
-        let board = active && (admin || actorBoard(data));
-        return lotShapeOk(docId) &&
-          incoming().planId == existing().planId &&
-          incoming().entity == existing().entity &&
-          incoming().contractId == existing().contractId &&
-          (
-            // Nhánh Ban TGĐ duyệt chất lượng lô đứng đầu, điều kiện rẻ trước (ngân sách 1000 biểu thức).
-            (existing().get('boardQuality', null) == null && incoming().get('boardQuality', null) != null &&
-              board && lotBoardQualityOk()) ||
-            (qa && lotQuantityLockOk() && lotBoardQualityKeptOk() && (incoming().ncrId == existing().get('ncrId', '') || lotNcrOk())) ||
-            (shipper && lotLinkOnlyOk())
-          );
-      }
-
-
-
-      // Bước VII: Ban TGĐ duyệt chất lượng lô có số lượng đạt, chưa giữ cho lô hàng.
-      function lotBoardQualityOk() {
-        return existing().get('boardQuality', null) == null &&
-          existing().quantityAccepted > 0 &&
-          existing().get('linkedShipmentId', '') == '' &&
-          boardStampOk(incoming().get('boardQuality', null)) &&
-          incoming().diff(existing()).affectedKeys().hasOnly(['boardQuality', 'updatedAt', 'updatedByUid']);
-      }
-
-
-
-      // QA sửa lô: giữ dấu duyệt khi số lượng không đổi, đổi số lượng thì xóa dấu (duyệt lại).
-      function lotBoardQualityKeptOk() {
-        let same = incoming().quantityAccepted == existing().quantityAccepted &&
-          incoming().quantityRejected == existing().quantityRejected;
-        return same
-          ? incoming().get('boardQuality', null) == existing().get('boardQuality', null)
-          : noBoardQuality();
-      }
-
-
-
-      // Giữ số lượng khi lô đã trỏ tới một lô hàng.
-      // Nhả giữ khi lô hàng chưa tồn tại hoặc đã hủy. exists + get chỉ chạy ở nhánh nhả.
-      // Hồ sơ email nhả giữ và đồng thời đổi NCR: 3 (hồ sơ) + exists + get lô hàng + get NCR = 6.
-      function lotQuantityLockOk() {
-        let linked = existing().get('linkedShipmentId', '');
-        let nextLink = incoming().linkedShipmentId;
-        let open = linked == '' && nextLink == '' && incoming().acceptedFloor == 0;
-        let locking = linked == '' &&
-          nextLink != '' &&
-          existing().get('boardQuality', null) != null &&
-          incoming().acceptedFloor == incoming().quantityAccepted &&
-          incoming().quantityAccepted == existing().quantityAccepted &&
-          incoming().quantityRejected == existing().quantityRejected;
-        let frozen = linked != '' &&
-          nextLink == linked &&
-          incoming().acceptedFloor == existing().get('acceptedFloor', 0) &&
-          incoming().quantityAccepted == existing().quantityAccepted &&
-          incoming().quantityRejected == existing().quantityRejected;
-        let release = linked != '' &&
-          nextLink == '' &&
-          incoming().acceptedFloor == 0 &&
-          incoming().quantityAccepted == existing().quantityAccepted &&
-          incoming().quantityRejected == existing().quantityRejected &&
-          shipmentGoneOrCancelled(linked);
-        return open || locking || frozen || release;
-      }
-
-
-
-      // Kho vận và kinh doanh chỉ được giữ hoặc nhả liên kết lô hàng. Mọi trường khác giữ nguyên.
-      // Giữ: chưa có lô hàng (tạo ngay sau đó). Nhả: lô hàng chưa có hoặc đã hủy, cùng pháp nhân và cùng kế hoạch.
-      function lotLinkOnlyOk() {
-        let linked = existing().get('linkedShipmentId', '');
-        let nextLink = incoming().linkedShipmentId;
-        let sameLot = incoming().quantityAccepted == existing().quantityAccepted &&
-          incoming().quantityRejected == existing().quantityRejected &&
-          incoming().lotCode == existing().lotCode &&
-          incoming().ncrId == existing().get('ncrId', '') &&
-          incoming().note == existing().get('note', '') &&
-          incoming().diff(existing()).affectedKeys().hasOnly(['linkedShipmentId', 'acceptedFloor', 'updatedAt', 'updatedByUid']);
-        let reserve = linked == '' &&
-          existing().get('boardQuality', null) != null &&
-          nextLink.size() >= 4 &&
-          nextLink.size() <= 128 &&
-          incoming().acceptedFloor == incoming().quantityAccepted &&
-          sameLot;
-        let release = linked != '' &&
-          nextLink == '' &&
-          incoming().acceptedFloor == 0 &&
-          sameLot &&
-          shipmentGoneOrCancelled(linked);
-        return reserve || release;
-      }
-
-
-
-      function shipmentGoneOrCancelled(shipmentId) {
-        let path = /databases/$(database)/documents/erp_order_shipments/$(shipmentId);
-        let present = exists(path);
-        return !present || cancelledOnThisLot(path);
-      }
-
-
-
-      function cancelledOnThisLot(path) {
-        let ship = get(path).data;
-        return ship.status == 'CANCELLED' &&
-          ship.entity == existing().entity &&
-          ship.planId == existing().planId &&
-          ship.lotId == existing().id;
-      }
-
-
+      // Tạo/sửa lô qua hàm writeOrderLots (functions/src/orderLotsWrite.ts); rules chỉ còn đọc/xoá.
       allow get, list: if fulfillmentReadOk();
-      allow create: if lotCreateOk(docId);
-      allow update: if lotUpdateOk(docId);
+      allow create, update: if false;
       allow delete: if orderIsTokenAdmin();
     }
 
@@ -3816,7 +4078,7 @@ match /erp_employee_change_logs/{docId} {
       function shipmentKeysOk() {
         return incoming().keys().hasOnly([
           'id', 'planId', 'entity', 'contractId', 'lotId', 'packingList', 'invoiceNumber', 'incoterm',
-          'bookingNo', 'customsDeclarationNo', 'customsStatus', 'status', 'shipDate', 'deliveredDate',
+          'bookingNo', 'customsDeclarationNo', 'customsStatus', 'shipmentKind', 'needsIncotermBooking', 'status', 'shipDate', 'deliveredDate',
           'attachments', 'updatedAt', 'updatedByUid'
         ]);
       }
@@ -3834,7 +4096,10 @@ match /erp_employee_change_logs/{docId} {
 
       function shipmentFieldsOk() {
         let loose = incoming().status == 'DRAFT' || incoming().status == 'CANCELLED';
+        let exp = incoming().get('shipmentKind', 'EXPORT') == 'EXPORT';
         let declared = incoming().status == 'DECLARED' || incoming().status == 'SHIPPED' || incoming().status == 'DELIVERED';
+        // Lô trong nước chỉ đòi Incoterm + booking khi tích ô; lô cũ thiếu trường coi như đã tích.
+        let terms = incoming().get('needsIncotermBooking', true);
         return incoming().packingList is string && incoming().packingList.size() <= 2000 &&
           incoming().invoiceNumber is string && incoming().invoiceNumber.size() <= 64 &&
           incoming().bookingNo is string && incoming().bookingNo.size() <= 64 &&
@@ -3849,10 +4114,14 @@ match /erp_employee_change_logs/{docId} {
           (loose || (
             incoming().packingList.size() > 0 &&
             incoming().invoiceNumber.size() > 0 &&
-            incoming().bookingNo.size() > 0 &&
-            incoming().incoterm in ['EXW', 'FCA', 'FAS', 'FOB', 'CFR', 'CIF', 'CPT', 'CIP', 'DAP', 'DPU', 'DDP']
+            ((!exp && terms == false) || (
+              incoming().bookingNo.size() > 0 &&
+              incoming().incoterm in ['EXW', 'FCA', 'FAS', 'FOB', 'CFR', 'CIF', 'CPT', 'CIP', 'DAP', 'DPU', 'DDP']
+            ))
           )) &&
-          (!declared || (
+          terms is bool &&
+          incoming().get('shipmentKind', 'EXPORT') in ['DOMESTIC', 'EXPORT'] &&
+          (!declared || !exp || (
             incoming().customsDeclarationNo.size() > 0 &&
             incoming().customsStatus in ['SUBMITTED', 'CLEARED', 'HELD']
           )) &&
@@ -3867,7 +4136,7 @@ match /erp_employee_change_logs/{docId} {
         let next = incoming().status;
         return next == prev ||
           (prev == 'DRAFT' && (next == 'BOOKED' || next == 'CANCELLED')) ||
-          (prev == 'BOOKED' && (next == 'DECLARED' || next == 'CANCELLED')) ||
+          (prev == 'BOOKED' && (next == 'DECLARED' || next == 'CANCELLED' || (next == 'SHIPPED' && incoming().get('shipmentKind', 'EXPORT') == 'DOMESTIC'))) ||
           (prev == 'DECLARED' && (next == 'SHIPPED' || next == 'CANCELLED')) ||
           (prev == 'SHIPPED' && next == 'DELIVERED');
       }
@@ -4074,7 +4343,7 @@ match /erp_employee_change_logs/{docId} {
           chief &&
           incoming().lockedByUid == request.auth.uid &&
           incoming().lockedAt is string &&
-          incoming().lockedAt.size() > 0 &&
+          incoming().lockedAt != '' &&
           incoming().lockedAt.size() <= 40;
         return pnlKeysOk() &&
           incoming().id == docId &&
@@ -4236,7 +4505,7 @@ match /erp_employee_change_logs/{docId} {
           incoming().folderGroup is string &&
           incoming().folderGroup.matches('^[0-9]{2}$') &&
           incoming().lifecycleClass in ['CONTROLLED', 'RECORD', 'LIVING', 'REPORT'] &&
-          incoming().title is string && incoming().title.size() > 0 && incoming().title.size() <= 300 &&
+          incoming().title is string && incoming().title != '' && incoming().title.size() <= 300 &&
           incoming().docType is string && incoming().docType.size() <= 80 &&
           incoming().purpose is string && incoming().purpose.size() <= 4000 &&
           incoming().requiredContent is string && incoming().requiredContent.size() <= 4000 &&
@@ -4277,7 +4546,7 @@ match /erp_employee_change_logs/{docId} {
           incoming().get('nextReviewAt', '') == existing().get('nextReviewAt', '') &&
           incoming().get('archived', false) == existing().get('archived', false) &&
           incoming().updatedByUid == request.auth.uid &&
-          incoming().title is string && incoming().title.size() > 0 && incoming().title.size() <= 300 &&
+          incoming().title is string && incoming().title != '' && incoming().title.size() <= 300 &&
           incoming().fileReaderDepartments is list && incoming().fileReaderDepartments.size() <= 10 &&
           incoming().linkKeys is list && incoming().linkKeys.size() <= 40 &&
           incoming().inputCodes is list && incoming().inputCodes.size() <= 30 &&
@@ -4350,8 +4619,8 @@ match /erp_employee_change_logs/{docId} {
         return file.storagePath is string &&
           file.storagePath.matches('^mig-docs/' + existing().entity + '/' + existing().docId + '/' + revId + '/' + request.auth.uid + '/.+$') &&
           file.size is int && file.size > 0 && file.size < 104857600 &&
-          file.contentType is string && file.contentType.size() > 0 && file.contentType.size() <= 160 &&
-          file.name is string && file.name.size() > 0 && file.name.size() <= 200 &&
+          file.contentType is string && file.contentType != '' && file.contentType.size() <= 160 &&
+          file.name is string && file.name != '' && file.name.size() <= 200 &&
           file.uploaderUid == request.auth.uid &&
           file.uploadedAt is string && file.uploadedAt.size() <= 40 &&
           (!('sha256Client' in file) || (file.sha256Client is string && file.sha256Client.size() <= 64));
@@ -4494,8 +4763,7 @@ match /erp_employee_change_logs/{docId} {
           ((request.auth.token.get('support', false) == true ||
             request.auth.token.get('role', '') == 'SUPPORT' ||
             (emailIsVerified() && authEmail() is string && (
-              authEmail().lower() == 'admin@mig.com.vn' ||
-              authEmail().lower() == 'caoanh104@gmail.com'
+              authEmail().lower() in ['admin@mig.com.vn', 'caoanh104@gmail.com']
             ))) && claimLive())
         );
       }
@@ -4518,7 +4786,7 @@ match /erp_employee_change_logs/{docId} {
 
       function headDepartment() {
         let tokenHead = request.auth.token.get('role', '') == 'DEPT_HEAD' &&
-          callerDepartment() is string && callerDepartment().size() > 0 && claimLive();
+          callerDepartment() is string && callerDepartment() != '' && claimLive();
         let linked = tokenHead ? {} : (hasLinkedProfile() ? linkedProfile() : {});
         return tokenHead
           ? callerDepartment()
@@ -4569,7 +4837,7 @@ match /erp_employee_change_logs/{docId} {
           incoming().keys().size() <= 60 &&
           incoming().type in ['BUG', 'QUESTION', 'IDEA', 'DATA'] &&
           incoming().title is string &&
-          incoming().title.size() > 0 &&
+          incoming().title != '' &&
           incoming().title.size() <= 200 &&
           isValidBoundedString('moduleCode', 80) &&
           isValidBoundedString('moduleLabel', 160) &&
@@ -4722,7 +4990,7 @@ match /erp_employee_change_logs/{docId} {
               incoming().status == 'REOPENED' &&
               incoming().reopenCount == existing().reopenCount + 1 &&
               incoming().reopenReason is string &&
-              incoming().reopenReason.size() > 0 &&
+              incoming().reopenReason != '' &&
               incoming().reopenReason.size() <= 2000 &&
               incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reopenCount', 'reopenReason', 'updatedAt', 'unreadForVendor']))
           );
@@ -4764,7 +5032,7 @@ match /erp_employee_change_logs/{docId} {
           incoming().ticketId == docId &&
           incoming().authorName == 'Đội ngũ triển khai MIG' &&
           incoming().body is string &&
-          incoming().body.size() > 0 &&
+          incoming().body != '' &&
           incoming().body.size() <= 8000;
         allow update: if false;
         allow delete: if isAdmin();
@@ -4887,7 +5155,7 @@ match /erp_employee_change_logs/{docId} {
       function chatGroupShapeOk(d) {
         let m = d.get('memberUids', []);
         let a = d.get('adminUids', []);
-        return d.name is string && d.name.size() > 0 && d.name.size() <= 120 &&
+        return d.name is string && d.name != '' && d.name.size() <= 120 &&
           m is list && m.size() > 0 && m.size() <= 300 &&
           a is list && a.size() > 0 && m.hasAll(a);
       }
@@ -4985,8 +5253,8 @@ match /erp_employee_change_logs/{docId} {
         return r is map &&
           r.keys().hasAll(['collection', 'id', 'label']) &&
           r.keys().hasOnly(['collection', 'id', 'label']) &&
-          r.collection is string && r.collection.size() > 0 && r.collection.size() <= 64 &&
-          r.id is string && r.id.size() > 0 && r.id.size() <= 200 &&
+          r.collection is string && r.collection != '' && r.collection.size() <= 64 &&
+          r.id is string && r.id != '' && r.id.size() <= 200 &&
           r.label is string && r.label.size() <= 200;
       }
 
@@ -5045,7 +5313,7 @@ match /erp_employee_change_logs/{docId} {
         let d = incoming();
         return !('taskId' in existing()) &&
           d.diff(existing()).affectedKeys().hasOnly(['taskId']) &&
-          d.taskId is string && d.taskId.size() > 0 && d.taskId.size() <= 128;
+          d.taskId is string && d.taskId != '' && d.taskId.size() <= 128;
       }
 
 
@@ -5100,24 +5368,66 @@ match /erp_employee_change_logs/{docId} {
       }
     }
 
+    // Phân hệ 27 — erp_office_admin.
+    match /erp_office_admin/{docId} {
+      function oa() {
+        let admin = subsystemCanonicalAdmin();
+        let p = admin ? {} : subsystemActor();
+        let staff = admin || subsystemActiveStaff(p);
+        let dept = p.get('departmentCode', '');
+        let role = p.get('role', '');
+        return {'a': admin, 's': staff,
+          'm': admin || (staff && dept in ['PHONG_HANH_CHINH_NHAN_SU', 'BAN_TONG_GIAM_DOC']),
+          'bgd': admin || (staff && dept == 'BAN_TONG_GIAM_DOC'),
+          'hcHead': staff && role == 'DEPT_HEAD' && dept == 'PHONG_HANH_CHINH_NHAN_SU',
+          'acc': staff && dept == 'PHONG_TAI_CHINH_KE_TOAN',
+          'e': p.get('entity', ''), 'd': dept, 'r': role};
+      }
+      function ent(x, data) { return x.a || x.e == 'ALL' || data.entity == x.e; }
+      function see(data) {
+        let x = oa();
+        let uid = request.auth.uid;
+        let mine = data.ownerUid == uid || data.get('participantUids', []).hasAny([uid]) || data.get('chairUid', '') == uid;
+        let hidden = data.get('confidential', false) == true && data.kind in ['MEETING', 'NOTICE'];
+        let mgr = ent(x, data) && (x.a || x.bgd || x.hcHead || (x.m && !hidden));
+        let catalog = ent(x, data) && data.kind in ['ROOM','VEHICLE','HOLD','VSLOT'];
+        let pay = ent(x, data) && x.acc && data.status == 'CHUYEN_KE_TOAN';
+        let deptClaim = data.kind == 'TRIP_CLAIM' && ent(x, data) && x.r == 'DEPT_HEAD' && x.d != '' && data.departmentCode == x.d;
+        let threshold = ent(x, data) && data.kind == 'THRESHOLD';
+        return x.s && (mine || mgr || catalog || pay || deptClaim || threshold);
+      }
+      function listOk() {
+        let x = oa();
+        let uid = request.auth.uid;
+        let mine = resource.data.get('ownerUid', '') == uid || resource.data.get('participantUids', []).hasAny([uid]) || resource.data.get('chairUid', '') == uid;
+        let catalog = ent(x, resource.data) && resource.data.kind in ['ROOM','VEHICLE','HOLD','VSLOT'];
+        let shared = ent(x, resource.data) && x.m && resource.data.confidential == false;
+        let board = ent(x, resource.data) && (x.a || x.bgd || x.hcHead);
+        let pay = ent(x, resource.data) && x.acc && resource.data.status == 'CHUYEN_KE_TOAN';
+        let deptClaim = resource.data.kind == 'TRIP_CLAIM' && ent(x, resource.data) && x.r == 'DEPT_HEAD' && x.d != '' && resource.data.departmentCode == x.d;
+        let threshold = ent(x, resource.data) && resource.data.kind == 'THRESHOLD';
+        return x.s && (mine || catalog || shared || board || pay || deptClaim || threshold);
+      }
+      allow get: if resource != null && see(resource.data);
+      allow list: if listOk();
+      // Tạo / sửa qua hàm máy chủ writeOfficeAdmin (functions/src/officeAdminWrite.ts): rules gốc làm tổng
+      // kích thước sau biên dịch vượt 256.000 byte. Quyền giữ nguyên, chỉ chuyển chỗ xét. Xóa ô giờ xe vẫn ở đây.
+      allow create, update: if false;
+      allow delete: if resource.data.kind == 'VSLOT' && oa().s &&
+        (resource.data.ownerUid == request.auth.uid || (oa().m && ent(oa(), resource.data)));
+      allow delete: if subsystemCanonicalAdmin();
+    }
     match /erp_hr_office/{docId} {
       function dp(p){return p.get('departmentCode','');}
       function ro(p){return p.get('role','');}
       function hoE(p,d){return ro(p)=='SUPREME_ADMIN'||dp(p)=='BAN_TONG_GIAM_DOC'||p.get('entity','')=='ALL'||d.entity==p.get('entity','');}
       function hoM(p){return ro(p)=='SUPREME_ADMIN'||dp(p) in ['BAN_TONG_GIAM_DOC','PHONG_HANH_CHINH_NHAN_SU'];}
-      function hoA(p){return dp(p)=='BAN_TONG_GIAM_DOC'||ro(p)=='SUPREME_ADMIN'||(ro(p)=='DEPT_HEAD'&&dp(p)=='PHONG_HANH_CHINH_NHAN_SU');}
-      function hoFree(v){return !(v is string)||!v.matches('.*[0-9]{5,}.*');}
-      function hoLink(v){return !(v is string)||v.size()==0||(v.size()<501&&v.matches('https?://.+'));}
-      function hoS(){let d=incoming();return d.keys().hasOnly(['id','kind','entity','status','dept','owner','viewers','body','by','at','up','ref'])&&d.kind in ['REQ','CAN','INT','DEC','PAY','CAS','PLN','CRS','ENR','ONB','SET','REV']&&d.entity in ['MIG','MVN','MSG']&&d.viewers.size()<31&&d.body.size()<41&&(d.kind in ['CAN','INT','CRS','REQ','REV']||d.viewers.size()==0)&&(d.kind in ['CAN','INT','PAY','CRS']?d.owner=='':d.owner.size()>0)&&(d.kind=='PAY'?d.body.keys().hasOnly(['amount','subject'])&&d.body.amount is number&&d.body.amount>=0&&d.body.subject is string&&d.body.subject.size()>0&&d.body.subject.size()<=128&&d.get('ref','').size()>0&&d.get('ref','').size()<121:(d.body.note.size()<4001&&d.body.title.size()<301&&!d.body.keys().hasAny(['amount','salary','salaryAmount','luong'])&&hoFree(d.body.note)&&hoFree(d.body.title)&&hoFree(d.body.get('comment',''))&&hoFree(d.body.get('minutes',''))&&hoFree(d.body.get('conclusion',''))&&hoFree(d.body.get('reason',''))&&hoFree(d.body.get('description',''))&&hoLink(d.body.get('cvLink',''))&&(d.kind!='DEC'||d.body.keys().hasOnly(['title','note','code','seq','year','decisionType','employeeName','employeeEmail','employeeRecordId','fromDept','toDept','fromTitle','toTitle','effectiveDate','hasPay']))));}
-      function hoK(){return incoming().kind==existing().kind&&incoming().entity==existing().entity&&incoming().by==existing().by&&incoming().at==existing().at&&incoming().owner==existing().owner&&incoming().get('ref','')==existing().get('ref','');}
-      function hoR(data){let ad=subsystemCanonicalAdmin();let p=ad?{}:subsystemActor();let u=request.auth.uid;return ad||(subsystemActiveStaff(p)&&((hoM(p)&&hoE(p,data)&&data.kind in ['REQ','CAN','INT','DEC','CAS','PLN','CRS','ENR','ONB','SET','REV'])||((data.owner==u||data.owner==p.get('id',''))&&data.kind in ['REQ','ENR','ONB','REV','PLN','SET'])||((data.owner==u||data.owner==p.get('id',''))&&data.kind=='DEC'&&data.status=='I')||((data.owner==u||data.owner==p.get('id',''))&&data.kind=='CAS'&&data.status=='C')||u in data.viewers||p.get('id','') in data.viewers||(data.kind=='SET'&&data.dept==dp(p)&&hoE(p,data))));}
-      function hoPay(data){let ad=subsystemCanonicalAdmin();let p=ad?{}:subsystemActor();let u=request.auth.uid;return data.kind=='PAY'&&(ad||(subsystemActiveStaff(p)&&(canReadSalary(p,data.entity)||(data.status=='I'&&(data.body.subject==u||data.body.subject==p.get('id',''))))));}
-      function hoC(){let ad=subsystemCanonicalAdmin();let p=ad?{}:subsystemActor();let d=incoming();let u=request.auth.uid;let base=!ad&&subsystemActiveStaff(p)&&hoE(p,d)&&(d.owner==u||d.owner==p.get('id',''))&&d.dept==dp(p);return hoS()&&(d.by==u||d.by==p.get('id',''))&&(((ad||(subsystemActiveStaff(p)&&hoM(p)&&hoE(p,d)))&&(d.kind!='DEC'||d.status=='D')&&(d.kind!='PAY'||d.status=='D')&&(d.kind!='REV'||(d.owner!=u&&d.owner!=p.get('id',''))||(d.status=='S'&&d.body.get('m',[]).size()==0&&d.body.get('g','')==''&&d.body.get('hn','')=='')))||(base&&(d.kind=='REQ'&&d.status=='D'&&d.viewers.size()<8||d.kind=='ONB'&&d.status=='O'&&d.viewers.size()==0||d.kind=='REV'&&d.status=='S'&&d.viewers.size()<8&&d.body.get('m',[]).size()==0&&d.body.get('g','')=='')));}
-      function hoU(){let ad=subsystemCanonicalAdmin();let p=ad?{}:subsystemActor();let u=request.auth.uid;let a=existing().status;let b=incoming().status;let k=existing().kind;let same=incoming().viewers==existing().viewers&&incoming().dept==existing().dept;let payOk=k!='PAY'||(a=='D'&&(b=='D'||(b=='I'&&incoming().body.amount==existing().body.amount&&incoming().body.subject==existing().body.subject&&get(/databases/$(database)/documents/erp_hr_office/$(existing().get('ref',''))).data.status=='I')));let mgr=(k!='REV'||(existing().owner!=u&&existing().owner!=p.get('id',''))||(a=='S'&&b=='S'&&incoming().body.get('m',[])==existing().body.get('m',[])&&incoming().body.get('g','')==existing().body.get('g','')))&&(ad||(subsystemActiveStaff(p)&&hoM(p)&&hoE(p,existing())))&&payOk&&(b==a||!(b in ['A','I','X'])||ad||(subsystemActiveStaff(p)&&hoA(p)))&&(a!='I'||incoming().diff(existing()).affectedKeys().hasOnly(['up']));let narrow=!ad&&subsystemActiveStaff(p)&&same&&((k=='REQ'&&(existing().owner==u||existing().owner==p.get('id',''))&&a=='D'&&(b=='D'||b=='P'))||(k=='ONB'&&(existing().owner==u||existing().owner==p.get('id',''))&&(b=='O'||b=='N'))||(k=='REV'&&(existing().owner==u||existing().owner==p.get('id',''))&&a=='S'&&b=='S'&&incoming().body.get('m',[])==existing().body.get('m',[])&&incoming().body.get('g','')==existing().body.get('g',''))||(k=='REV'&&ro(p)=='DEPT_HEAD'&&existing().dept==dp(p)&&(existing().owner!=u&&existing().owner!=p.get('id',''))&&hoE(p,existing())&&(a=='S'||a=='M')&&b=='M'&&incoming().body.get('s',[])==existing().body.get('s',[])&&incoming().body.get('g','')==existing().body.get('g',''))||(k=='INT'&&(u in existing().viewers||p.get('id','') in existing().viewers)&&b==a));return hoS()&&hoK()&&(mgr||narrow);}
+      function hoR(data){let ad=subsystemCanonicalAdmin();let p=ad?{}:subsystemActor();let u=request.auth.uid;let own=data.owner==u||data.owner==p.get('id','');return ad||(subsystemActiveStaff(p)&&((hoM(p)&&hoE(p,data)&&data.kind in ['REQ','CAN','INT','DEC','CAS','PLN','CRS','ENR','ONB','SET','REV'])||(own&&data.kind in ['REQ','ENR','ONB','REV','PLN','SET'])||(own&&data.kind=='DEC'&&data.status=='I')||(own&&data.kind=='CAS'&&data.status=='C')||data.viewers.hasAny([u,p.get('id','')])||(data.kind=='SET'&&data.dept==dp(p)&&hoE(p,data))));}
+      function hoPay(data){let ad=subsystemCanonicalAdmin();let p=ad?{}:subsystemActor();let u=request.auth.uid;return ad||subsystemActiveStaff(p)&&(data.kind=='PAY'&&(canReadSalary(p,data.entity)||data.status=='I'&&(data.body.subject in [u,p.get('id','')]))||data.kind=='DEC'&&data.status=='I'&&data.body.hasPay==true&&canReadSalary(p,data.entity));}
       allow read: if resource!=null&&hoR(resource.data);
       allow read: if resource!=null&&hoPay(resource.data);
-      allow create: if hoC()&&hasValidId(docId);
-      allow update: if hoU()&&hasValidId(docId)&&idUnchanged();
+      // Tạo/sửa đi qua hàm writeHrOffice (functions/src/hrOfficeWrite.ts): rules vượt 256.000 byte sau biên dịch.
+      allow create, update: if false;
       allow delete: if subsystemCanonicalAdmin();
     }
 
@@ -5130,143 +5440,64 @@ match /erp_employee_change_logs/{docId} {
       function cvOff(p){return p.get('role','')=='SUPREME_ADMIN'||p.get('departmentCode','') in ['BAN_TONG_GIAM_DOC','PHONG_HANH_CHINH_NHAN_SU'];}
       function cvEnt(p,data,list){return broadProfile(p)||(list?p.get('entity','MIG')==data.entity:profileSees(p,data));}
       function cvRead(data,list){let a=subsystemCanonicalAdmin();let p=a?{}:subsystemActor();return a||(subsystemActiveStaff(p)&&cvEnt(p,data,list)&&(cvOff(p)||request.auth.uid in data.get('uids',[])||data.kind=='SEAL'));}
-      function cvDay(n){let v=incoming().get(n,'');return v==''||(v is string&&v.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'));}
-      function cvSt(){let d=incoming();return (d.kind=='IN'&&d.status in ['W','P','X','L'])||(d.kind=='OUT'&&d.status in ['N','C','A','R','H'])||(d.kind=='SEAL'&&d.status in ['G','M','S'])||(d.kind=='REQ'&&d.status in ['C','A','R','K','M','T'])||(d.kind=='LEGAL'&&d.status in ['V','L'])||(d.kind=='COUNTER'&&d.status=='OPEN');}
-      function cvOk(){let d=incoming();return cvSt()&&d.kind in ['COUNTER','IN','OUT','SEAL','REQ','LEGAL']&&d.entity in ['MIG','MVN','MSG']&&d.year.size()==4&&d.summary.size()<1001&&d.note.size()<2001&&d.uids.size()<13&&d.get('sender','').size()<201&&d.get('recipient','').size()<201&&d.get('docNo','').size()<81&&d.get('reason','').size()<1001&&d.get('signerName','').size()<121&&d.get('assigneeName','').size()<121&&d.get('keeperName','').size()<121&&d.get('sealName','').size()<201&&d.get('issuer','').size()<201&&d.get('lastId','').size()<81&&cvDay('receivedOn')&&cvDay('dueOn')&&cvDay('expiresOn')&&cvDay('docDate')&&(d.kind!='IN'||d.receivedOn.matches('^'+d.year+'-[0-9]{2}-[0-9]{2}$'))&&(d.kind!='OUT'||(d.docDate.matches('^'+d.year+'-[0-9]{2}-[0-9]{2}$')&&((d.status!='H'&&d.seq==0&&d.regNo==''&&d.symbol=='')||(d.status=='H'&&d.seq>0))))&&(d.kind!='LEGAL'||d.expiresOn.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'))&&(d.kind!='COUNTER'||(d.book in ['IN','OUT']&&d.seq is int&&d.seq>=0&&d.prefix.size()>1&&d.prefix.size()<17&&d.uids.size()==0))&&(d.kind=='COUNTER'||(d.summary.size()>0&&d.createdByUid in d.uids))&&((d.kind!='SEAL'&&d.kind!='REQ')||d.keeperUid in d.uids);}
-      function cvKeep(){let d=incoming();let s=get(/databases/$(database)/documents/erp_office_registers/$(d.sealId)).data;return d.kind!='REQ'||(s.kind=='SEAL'&&s.entity==d.entity&&s.get('keeperUid','')==d.keeperUid);}
-      function cvNew(){let a=subsystemCanonicalAdmin();let p=a?{}:subsystemActor();let d=incoming();let live=subsystemActiveStaff(p);let off=a||(live&&cvOff(p)&&profileSees(p,d));let own=live&&profileSees(p,d)&&d.createdByUid==request.auth.uid;let start=(d.kind=='IN'&&d.status=='W')||(d.kind=='OUT'&&d.status=='N'&&d.get('approvalId','')==''&&d.seq==0)||(d.kind=='SEAL'&&d.status=='G')||(d.kind=='REQ'&&d.status=='C'&&d.get('approvalId','')=='')||(d.kind=='LEGAL'&&d.status=='V');let slot=d.entity+'-'+d.year+'-';return d.createdByUid==request.auth.uid&&((d.kind=='COUNTER'&&d.seq in [0,1]&&docId==slot+d.book&&off)||(start&&docId!=slot+'IN'&&docId!=slot+'OUT'&&(off||(own&&d.kind in ['OUT','REQ']))));}
-      function cvApr(){let d=incoming();let x=get(/databases/$(database)/documents/erp_approvals/$(d.approvalId)).data;let who=x.get('approvedByUid','');let scope=x.get('approverEntity','');return x.status=='Đã phê duyệt'&&x.sourceId==d.id&&x.get('sourceType','')=='erp_office_registers'&&x.get('entity','')==d.entity&&x.get('createdByUid','')==d.createdByUid&&x.get('kind','')==d.kind&&who.size()>0&&who!=d.createdByUid&&who!=x.get('requesterUid','')&&(scope==d.entity||scope=='ALL'||x.get('approverDept','')=='BAN_TONG_GIAM_DOC');}
-      function cvGate(){let d=incoming();let e=existing();return (d.status!='H'||e.status=='A')&&(d.status!='K'||e.status=='A')&&(d.status!='T'||e.status=='M')&&((d.status!='A'&&!(d.kind=='REQ'&&d.status=='M'&&d.status!=e.status))||cvApr());}
-      function cvNum(){let d=incoming();let go=request.method=='update'&&d.kind=='OUT'&&existing().status=='A'&&d.status=='H';let inn=request.method=='create'&&d.kind=='IN';let book=inn?'IN':'OUT';let path=/databases/$(database)/documents/erp_office_registers/$(d.entity+'-'+d.year+'-'+book);let c=getAfter(path).data;let step=exists(path)?c.seq==get(path).data.seq+1:c.seq==1;return (!go&&!inn)||(d.seq==c.seq&&c.get('lastId','')==d.id&&step&&d.regNo.matches('^0*'+string(d.seq)+'/'+d.year+'$')&&(inn||d.symbol==d.regNo+'/'+c.prefix));}
-      function cvFwd(){let e=existing();let d=incoming();return (e.kind!='OUT'&&e.kind!='REQ')||(e.kind=='OUT'&&((e.status=='N'&&d.status in ['N','C'])||(e.status=='R'&&d.status in ['R','N','C'])||(e.status=='C'&&d.status in ['C','A','R'])||(e.status=='A'&&d.status in ['A','H'])||(e.status=='H'&&d.status=='H')))||(e.kind=='REQ'&&((e.status=='C'&&d.status in ['C','A','R','M'])||(e.status=='R'&&d.status in ['R','C'])||(e.status=='A'&&d.status in ['A','K'])||(e.status=='M'&&d.status in ['M','T'])||((e.status=='K'||e.status=='T')&&d.status==e.status)));}
-      function cvLock(){let e=existing();let d=incoming();let k=incoming().diff(e).affectedKeys();let soft=(e.kind!='OUT'&&e.kind!='REQ')||(e.kind=='OUT'&&e.status in ['N','R']&&d.status in ['N','R','C'])||(e.kind=='REQ'&&e.status=='R'&&d.status in ['R','C']);return soft||k.hasOnly(['status','seq','regNo','symbol','updatedAt','updatedBy','borrowedAt','returnedAt','stampedAt','approvalId']);}
-      function cvUp(){let a=subsystemCanonicalAdmin();let p=a?{}:subsystemActor();let d=incoming();let e=existing();let live=subsystemActiveStaff(p);let off=a||(live&&cvOff(p)&&profileSees(p,d));let k=incoming().diff(e).affectedKeys();let hold=d.entity==e.entity&&d.kind==e.kind&&d.createdByUid==e.createdByUid&&d.createdAt==e.createdAt&&d.year==e.year;let sameNo=d.get('seq',0)==e.get('seq',0)&&d.get('regNo','')==e.get('regNo','')&&d.get('symbol','')==e.get('symbol','');let issuing=d.kind=='OUT'&&e.status=='A'&&d.status=='H';return (d.kind=='COUNTER'&&d.entity==e.entity&&d.book==e.book&&d.year==e.year&&off&&((k.hasOnly(['seq','lastId','updatedAt','updatedBy'])&&d.seq==e.seq+1&&d.prefix==e.prefix&&d.get('lastId','').size()>0)||(k.hasOnly(['prefix','updatedAt','updatedBy'])&&d.seq==e.seq)))||(d.kind!='COUNTER'&&hold&&cvFwd()&&(sameNo||issuing)&&cvGate()&&(!issuing||cvNum())&&cvLock()&&(off||(!off&&live&&profileSees(p,e)&&request.auth.uid in e.uids&&k.hasOnly(['status','approvalId','updatedAt','updatedBy','borrowedAt','returnedAt','stampedAt'])&&!(d.status in ['H','L','S'])&&(d.kind!='REQ'||d.keeperUid==e.keeperUid)&&((d.status!='K'&&d.status!='T'&&d.kind!='SEAL')||e.get('keeperUid','')==request.auth.uid))));}
       allow get: if resource==null&&isSignedIn()||resource!=null&&cvRead(resource.data,false);
       allow list: if cvRead(resource.data,true);
-      allow create: if cvNew()&&cvOk()&&cvNum()&&cvKeep()&&hasValidId(docId);
-      allow update: if cvUp()&&cvSt()&&hasValidId(docId)&&idUnchanged();
+      // Tạo/sửa đi qua hàm writeOfficeRegister (functions/src/officeRegisterWrite.ts): rules vượt 256.000 byte sau biên dịch.
+      allow create, update: if false;
       allow delete: if subsystemCanonicalAdmin();
     }
     match /erp_asset_office/{docId} {
-      function aoShape() {
-        let d = incoming();
-        return d.keys().size() <= 32
-          && d.kind in ['PURCHASE','USAGE','PLAN','REPAIR','STOCKTAKE','DISPOSAL','COUNTER']
-          && d.entity in ['MIG','MVN','MSG']
-          && d.ownerUid is string && d.ownerUid.size()>=1 && d.ownerUid.size()<=128
-          && d.title is string && d.title.size()>=1 && d.title.size()<=300
-          && d.status is string && d.status.size()>=1 && d.status.size()<=32
-          && d.departmentCode is string && d.departmentCode.size()<=64
-          && isValidBoundedString('note',2000) && isValidBoundedString('reason',2000)
-          && isValidBoundedString('result',2000) && isValidBoundedString('got',2000)
-          && isValidBoundedString('approvalId',128) && isValidBoundedString('assetId',128)
-          && isValidNonNegNumber('estimate') && isValidNonNegNumber('cost')
-          && (!('photo' in d) || (d.photo is string && d.photo.size()<=160000))
-          && (!('lines' in d) || (d.lines is list && d.lines.size()<=400))
-          && (!('items' in d) || (d.items is list && d.items.size()<=40))
-          && (!('rev' in d) || (d.rev is int && d.rev>=0 && d.rev<=100000));
-      }
-      function aoRow(row, status) {
-        return row.status==status && row.sourceId==incoming().id
-          && row.sourceType=='erp_asset_office' && row.entity==incoming().entity
-          && row.get('officeKind','')==incoming().kind
-          && row.get('requesterUid','')==incoming().ownerUid;
-      }
-      function aoLinked(status) {
-        let id = incoming().get('approvalId','');
-        return id.size()>=1 && aoRow(get(/databases/$(database)/documents/erp_approvals/$(id)).data, status);
-      }
-      function aoStaffNew(p) {
-        let d = incoming();
-        return subsystemActiveStaff(p) && d.ownerUid==request.auth.uid
-          && (p.get('entity','MIG')=='ALL' || d.entity==p.get('entity','MIG'))
-          && (d.kind=='USAGE' && d.status=='LOGGED' || d.kind=='REPAIR' && d.status=='OPEN'
-            || d.kind in ['PURCHASE','DISPOSAL'] && d.status in ['DRAFT','SUBMITTED']);
-      }
-      function aoOwnUpdate(p) {
-        let e = existing();
-        let n = incoming().status;
-        return subsystemActiveStaff(p) && e.ownerUid==request.auth.uid && (
-          (e.kind in ['PURCHASE','DISPOSAL'] && e.status=='DRAFT' && n in ['DRAFT','SUBMITTED'])
-          || (e.kind in ['PURCHASE','DISPOSAL'] && e.status=='SUBMITTED' && n=='DRAFT')
-          || (e.kind=='REPAIR' && e.status=='OPEN' && n=='OPEN'));
-      }
       function aoRead() {
         let p = subsystemActor();
         return resource != null && (officeDesk(p, resource.data.entity)
           || (subsystemActiveStaff(p) && resource.data.ownerUid == request.auth.uid));
       }
-      function aoCreate() {
-        let p = subsystemActor();
-        let d = incoming();
-        let gate = !(d.kind in ['PURCHASE','DISPOSAL']) || d.status=='DRAFT'
-          || (d.status=='SUBMITTED' && aoLinked('Chờ phê duyệt'));
-        let counter = d.kind!='COUNTER' || (d.rev is int && d.rev>=0 && d.rev<=10000);
-        return aoShape() && gate && counter && (officeDesk(p, d.entity) || aoStaffNew(p));
-      }
-      function aoKeys() {
-        return incoming().diff(existing()).affectedKeys();
-      }
-      function aoFrozen() {
-        return existing().status=='DRAFT' || !(existing().kind in ['PURCHASE','DISPOSAL'])
-          || (existing().status=='SUBMITTED' && incoming().status=='DRAFT'
-            && incoming().get('approvalId','')=='' && incoming().get('approvalState','')==''
-            && aoKeys().hasOnly(['status','approvalId','approvalState','updatedAt']))
-          || (incoming().status!='DRAFT' && aoKeys().hasOnly(['status','result','updatedAt','supplier','got']));
-      }
-      function aoStampRow(id) {
-        let want = incoming().approvalState=='APPROVED' ? 'Đã phê duyệt' : 'Từ chối';
-        let row = get(/databases/$(database)/documents/erp_approvals/$(id)).data;
-        return aoRow(row, want) && row.get('decidedByUid','')==request.auth.uid;
-      }
-      function aoStamp() {
-        let id = existing().get('approvalId','');
-        return aoKeys().hasOnly(['approvalState','updatedAt'])
-          && incoming().approvalState in ['APPROVED','REJECTED']
-          && id.size()>=1 && request.auth.uid!=existing().ownerUid && aoStampRow(id);
-      }
-      function aoStateOk() {
-        return !aoKeys().hasAny(['approvalState'])
-          || (existing().status=='SUBMITTED' && incoming().status=='DRAFT' && incoming().get('approvalState','')=='');
-      }
-      function aoSubmitOk() {
-        return incoming().status!='SUBMITTED' || existing().status=='SUBMITTED'
-          || (aoLinked('Chờ phê duyệt') && aoKeys().hasOnly(['status','approvalId','updatedAt']));
-      }
-      function aoGranted() {
-        let buy = incoming().kind=='PURCHASE' && incoming().status=='PURCHASED' && existing().status!='PURCHASED';
-        let end = incoming().kind=='DISPOSAL' && incoming().status=='DONE' && existing().status!='DONE';
-        return (!buy && !end) || (existing().status=='SUBMITTED'
-          && incoming().get('approvalId','')==existing().get('approvalId','')
-          && aoLinked('Đã phê duyệt'));
-      }
-      function aoFlow() {
-        let e = existing().status;
-        let n = incoming().status;
-        return (incoming().kind!='PURCHASE' || n!='RECEIVED' || e=='PURCHASED' || e=='RECEIVED')
-          && (!(e in ['PURCHASED','RECEIVED','DONE']) || e==n || (e=='PURCHASED' && n=='RECEIVED'));
-      }
-      function aoCode() {
-        return existing().kind!='COUNTER' || (
-          incoming().rev is int && existing().rev is int
-          && incoming().rev>existing().rev && incoming().rev<=10000
-          && aoKeys().hasOnly(['rev','updatedAt']));
-      }
-      function aoUpdate() {
-        let p = subsystemActor();
-        return !aoKeys().hasOnly(['approvalState','updatedAt'])
-          && aoShape() && incoming().kind==existing().kind
-          && incoming().ownerUid==existing().ownerUid && incoming().entity==existing().entity
-          && aoFrozen() && aoSubmitOk() && aoGranted() && aoFlow() && aoStateOk() && aoCode()
-          && !(existing().kind=='STOCKTAKE' && existing().status=='CLOSED')
-          && (officeDesk(p, existing().entity) || aoOwnUpdate(p));
-      }
       allow get: if aoRead();
       allow list: if aoRead();
-      allow create: if aoCreate() && hasValidId(docId);
-      allow update: if aoStamp() && hasValidId(docId) && idUnchanged();
-      allow update: if aoUpdate() && hasValidId(docId) && idUnchanged();
+      // Tạo/sửa đi qua hàm writeAssetOffice (functions/src/assetOfficeWrite.ts): rules vượt 256.000 byte sau biên dịch.
+      allow create, update: if false;
       allow delete: if false;
+    }
+
+    // erp_attendance
+    match /erp_attendance/{docId} {
+      function who() {
+        let admin = subsystemCanonicalAdmin();
+        let u = admin ? {} : subsystemActor();
+        let ex = admin || u.get('role','') == 'SUPREME_ADMIN' || u.get('departmentCode','') == 'BAN_TONG_GIAM_DOC';
+        return {
+          'on': admin || subsystemActiveStaff(u),
+          'ex': ex,
+          'hr': ex || u.get('departmentCode','') == 'PHONG_HANH_CHINH_NHAN_SU',
+          'dept': u.get('departmentCode',''),
+          'role': u.get('role',''),
+          'ent': u.get('entity','MIG')
+        };
+      }
+      function see(w, d) { return w.ex || w.ent == 'ALL' || w.ent == d.entity; }
+      function own(d) {
+        return d.get('ownerUid','') == request.auth.uid || d.get('profileId','') == request.auth.uid || d.get('personKey','') == request.auth.uid;
+      }
+      function head(w, d) { return w.role == 'DEPT_HEAD' && w.dept != '' && w.dept == d.get('departmentCode',''); }
+      function legacy(d) {
+        return hasLinkedProfile() && (
+          d.get('profileId','') == get(/databases/$(database)/documents/erp_user_by_email/$(normalizedAuthEmail())).data.profileId ||
+          d.get('ownerUid','') == get(/databases/$(database)/documents/erp_user_by_email/$(normalizedAuthEmail())).data.profileId ||
+          d.get('personKey','') == get(/databases/$(database)/documents/erp_user_by_email/$(normalizedAuthEmail())).data.profileId);
+      }
+      function readOk() {
+        let w = who();
+        let d = resource.data;
+        return w.on && (own(d) || (see(w, d) && (w.hr || head(w, d) || d.kind == 'LOCK' || d.kind == 'CAL')));
+      }
+      allow get: if resource == null
+        ? (request.auth != null && docId.matches('^qt-.*') && (isAdmin() || hasUidProfile()))
+        : readOk() || (request.auth != null && legacy(resource.data));
+      allow list: if readOk();
+      // Ghi qua hàm máy chủ writeAttendance (functions/src/attendanceWrite.ts): rules gốc làm tổng
+      // kích thước sau biên dịch vượt 256.000 byte. Quyền ghi giữ nguyên, chỉ chuyển chỗ xét.
+      allow create, update: if false;
+      allow delete: if subsystemCanonicalAdmin();
     }
   }
 }

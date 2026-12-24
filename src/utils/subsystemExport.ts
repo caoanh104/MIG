@@ -96,6 +96,16 @@ export function buildExportRows(sections: ExportSection[], options: ExportOption
   return out;
 }
 
+/**
+ * Chữ của một ô khi xuất Excel. Nhãn phụ chỉ để nhìn (ví dụ mã pháp nhân MIG cạnh tên người)
+ * gắn `data-export-skip` thì bỏ ra, nếu không sẽ dính liền vào nội dung ô ("Nguyễn Văn AMIG").
+ */
+export function cellExportText(cell: Element): string {
+  const clone = cell.cloneNode(true) as Element;
+  clone.querySelectorAll('[data-export-skip]').forEach((node) => node.remove());
+  return (clone.textContent || '').replace(/\s+/g, ' ').trim();
+}
+
 /** Đọc các bảng HTML đang hiển thị (dùng cho phân hệ có nội dung tĩnh, không gắn collection) */
 export function sectionsFromDomTables(root: ParentNode | null): ExportRow[] {
   if (!root) return [];
@@ -103,9 +113,7 @@ export function sectionsFromDomTables(root: ParentNode | null): ExportRow[] {
   root.querySelectorAll('table').forEach((table) => {
     const rows: ExportRow[] = [];
     table.querySelectorAll('tr').forEach((tr) => {
-      const cells = Array.from(tr.querySelectorAll('th, td')).map((cell) =>
-        (cell.textContent || '').replace(/\s+/g, ' ').trim()
-      );
+      const cells = Array.from(tr.querySelectorAll('th, td')).map((cell) => cellExportText(cell));
       if (cells.some(Boolean)) rows.push(cells);
     });
     if (rows.length > 1) {

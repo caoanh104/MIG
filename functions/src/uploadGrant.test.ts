@@ -121,6 +121,30 @@ assert.equal(resolvedStaffStatus({ exists: true, accountKind: 'STAFF' }, null), 
 assert.equal(fileIntentIssue({ leaf: 'okfile123', contentType: 'video/quicktime', size: 5 }), null);
 assert.match(fileIntentIssue({ leaf: '../secret', contentType: 'image/png', size: 5 }) || '', /Tên tệp/);
 
+const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+const MB20 = 20 * 1024 * 1024;
+for (const [leaf, contentType] of [
+  ['tailieu01-so.xlsx', XLSX], ['tailieu01-so.xls', 'application/vnd.ms-excel'], ['tailieu01-cv.docx', DOCX],
+  ['tailieu01-qd.pdf', 'application/pdf'], ['tailieu01-ds.csv', 'text/csv'],
+]) {
+  assert.equal(fileIntentIssue({ leaf, contentType, size: MB20 }), null, leaf);
+  assert.match(fileIntentIssue({ leaf, contentType, size: MB20 + 1 }) || '', /20 MB/, leaf);
+  assert.match(fileIntentIssue({ leaf, contentType, size: 0 }) || '', /trống/, leaf);
+}
+assert.match(fileIntentIssue({ leaf: 'tailieu01-so.xlsx', contentType: 'application/pdf', size: 5 }) || '', /không khớp/);
+// Khai tài liệu là ảnh hay video để lách mức 20 MB: không nhận.
+assert.match(fileIntentIssue({ leaf: 'tailieu01-so.xlsx', contentType: 'image/png', size: 5 }) || '', /không khớp/);
+assert.match(fileIntentIssue({ leaf: 'tailieu01-so.PDF', contentType: 'video/mp4', size: 5 }) || '', /không khớp/);
+assert.match(fileIntentIssue({ leaf: 'tailieu01-so', contentType: XLSX, size: 5 }) || '', /không khớp/);
+for (const [leaf, contentType] of [
+  ['tailieu01-so.xlsm', XLSX], ['tailieu01-so.xlsm', 'application/vnd.ms-excel.sheet.macroEnabled.12'],
+  ['tailieu01-cv.docm', DOCX], ['tailieu01.html', 'text/html'], ['tailieu01.html', 'image/png'],
+  ['tailieu01.svg', 'image/svg+xml'], ['tailieu01.svg', 'image/png'], ['tailieu01.exe', 'application/pdf'],
+]) {
+  assert.match(fileIntentIssue({ leaf, contentType, size: 5 }) || '', /Chỉ nhận/, `${leaf} ${contentType}`);
+}
+
 const merged = mergeUploadGrant(
   { admin: true, role: 'SUPREME_ADMIN', migStaff: true, passwordResetRequired: true, support: false },
   'GY-0042',
@@ -222,6 +246,14 @@ orderDeny({ collectionName: 'erp_order_shipments', departmentCode: 'PHONG_QA_QC'
 orderDeny({ collectionName: 'erp_order_shipments', departmentCode: 'KHOI_SAN_XUAT_MES' }, 'permission-denied');
 orderDeny({ collectionName: 'erp_order_lots', departmentCode: 'PHONG_KINH_DOANH' }, 'permission-denied');
 orderDeny({ collectionName: 'erp_payments' }, 'invalid-argument');
+// Lưu đồ V10.03 bước IV: Kinh doanh lưu PO của khách / hợp đồng đã ký; Kế toán, Ban TGĐ mở được; phòng khác không tải.
+orderAllow({ collectionName: 'erp_contracts', departmentCode: 'PHONG_KINH_DOANH', role: 'STAFF' });
+orderAllow({ collectionName: 'erp_contracts', departmentCode: 'BAN_TONG_GIAM_DOC', role: 'STAFF', entity: 'MIG', recordEntity: 'MVN' });
+orderDeny({ collectionName: 'erp_contracts', departmentCode: 'PHONG_MUA_HANG_KHO' }, 'permission-denied');
+orderDeny({ collectionName: 'erp_contracts', departmentCode: 'PHONG_TAI_CHINH_KE_TOAN' }, 'permission-denied');
+orderDeny({ collectionName: 'erp_contracts', departmentCode: 'PHONG_KINH_DOANH', entity: 'MVN', recordEntity: 'MIG' }, 'permission-denied');
+orderAllow({ collectionName: 'erp_contracts', departmentCode: 'PHONG_TAI_CHINH_KE_TOAN', mode: 'read', files: [] });
+orderDeny({ collectionName: 'erp_contracts', departmentCode: 'KHOI_SAN_XUAT_MES', mode: 'read', files: [] }, 'permission-denied');
 orderDeny({ entity: 'MVN', recordEntity: 'MIG' }, 'permission-denied');
 orderDeny({ profileStatus: 'PENDING' }, 'permission-denied');
 orderDeny({ files: [{ leaf: 'bienban01', contentType: 'text/plain', size: 20 }] }, 'invalid-argument');

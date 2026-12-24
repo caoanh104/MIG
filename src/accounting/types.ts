@@ -4,7 +4,17 @@ export type LedgerCurrency = 'VND' | 'USD';
 export type CompanyEntity = 'MIG' | 'MVN' | 'MSG';
 export type VoucherKind = 'PHIEU_THU' | 'PHIEU_CHI';
 export type PayMethod = 'Chuyển khoản Ngân hàng' | 'Tiền mặt' | 'Bù trừ công nợ';
-export type BankName = 'MB' | 'TCB';
+export type BankName =
+  | 'MB'
+  | 'TCB'
+  | 'VCB'
+  | 'BIDV'
+  | 'VIETINBANK'
+  | 'AGRIBANK'
+  | 'ACB'
+  | 'VPBANK'
+  | 'TPBANK'
+  | 'SACOMBANK';
 export type BankLedgerAccount = '1121' | '1122';
 export type PeriodMode = 'month' | 'quarter' | 'year' | 'custom';
 
@@ -34,6 +44,23 @@ export interface BankAccountRecord {
   /** YYYY-MM-DD. Số dư đầu kỳ là số dư đầu ngày này, trước phát sinh trong ngày. */
   openingDate: string;
   entity: CompanyEntity;
+}
+
+/**
+ * Tài khoản ngân hàng để chọn trên phiếu và dựng sổ tiền gửi, ghép từ danh mục Sổ tiền gửi
+ * và tài khoản con 1121x / 1122x trong hệ thống tài khoản. Xem bankSources.ts.
+ */
+export interface BankSource extends Omit<BankAccountRecord, 'bank' | 'ledgerAccount'> {
+  bank: string;
+  /** Mã tự điền trên phiếu: 1121, 1122 hoặc mã con. */
+  ledgerAccount: string;
+  origin?: 'CATALOGUE' | 'CHART';
+  /** false: đã ngừng theo dõi hoặc còn tài khoản con, chỉ đọc phiếu cũ. */
+  selectable?: boolean;
+  /** Mã con trong hệ thống tài khoản của đúng tài khoản này. */
+  chartCodes?: readonly string[];
+  /** Id khác của cùng tài khoản có thể đã lưu trên phiếu. */
+  aliasIds?: readonly string[];
 }
 
 export interface PostingDraft {
@@ -103,7 +130,7 @@ export interface LedgerLine {
 }
 
 export interface BankDetailLedger {
-  account: BankAccountRecord;
+  account: BankSource;
   period: DateRange;
   opening: number;
   lines: LedgerLine[];
@@ -113,7 +140,7 @@ export interface BankDetailLedger {
 }
 
 export interface BankSummaryRow {
-  account: BankAccountRecord;
+  account: BankSource;
   opening: number;
   debit: number;
   credit: number;
@@ -129,8 +156,22 @@ export interface BankCurrencySummary {
   closing: number;
 }
 
+/** Một bên tiền gửi của chứng từ đã vào sổ cái nhưng chưa xác định được tài khoản ngân hàng. */
+export interface UnassignedBankLine {
+  date: string;
+  dateLabel: string;
+  entity: CompanyEntity;
+  voucherNo: string;
+  side: 'Nợ' | 'Có';
+  code: string;
+  /** VNĐ như trên sổ cái. */
+  amount: number;
+}
+
 export interface BankSummary {
   period: DateRange;
+  /** Tính đến cuối kỳ, vì chứng từ kỳ trước cũng làm lệch số dư. */
+  unassigned: UnassignedBankLine[];
   byCurrency: BankCurrencySummary[];
 }
 

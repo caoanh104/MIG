@@ -6,7 +6,8 @@ import {
   milestoneSummary,
   buildCollabItem,
   buildSharing,
-  markCollabReceived,
+  buildPartnerReceiptInput,
+  partnerItemReceived,
   pendingPartnerItems,
   buildContractSetup,
   callOffTotal,
@@ -94,20 +95,25 @@ assert.ok(plastic.ok && board.ok);
 if (plastic.ok && board.ok) {
   const items = [plastic.value, board.value];
   const collaboration = { sharingMethod: 'MOI_BEN_BAN_PHAN_MINH' as const, companySharePercent: 0, items };
-  assert.equal(pendingPartnerItems(items), 1);
+  assert.equal(pendingPartnerItems(items, undefined), 1);
   assert.equal(contractMassProductionGate({ contractModel: 'HOP_TAC_SAN_PHAM', collaboration }).ok, false);
-  assert.equal(markCollabReceived(items, 'b', 'u2', 'n').ok, false);
-  assert.equal(markCollabReceived(items, 'z', 'u2', 'n').ok, false);
-  const received = markCollabReceived(items, 'a', 'u2', 'n');
-  assert.ok(received.ok);
-  if (received.ok) {
-    assert.equal(received.value[0].receivedByUid, 'u2');
-    assert.equal(markCollabReceived(received.value, 'a', 'u2', 'n').ok, false);
-    assert.equal(
-      contractMassProductionGate({ contractModel: 'HOP_TAC_SAN_PHAM', collaboration: { ...collaboration, items: received.value } }).ok,
-      true
-    );
-  }
+  // DA_NHAN do trình duyệt ghi lên phần việc không đủ: phải có biên nhận máy chủ (partnerReceipts).
+  const forged = items.map((item) => (item.id === 'a' ? { ...item, status: 'DA_NHAN' as const, receivedByUid: 'u2', receivedAt: 'n' } : item));
+  assert.equal(pendingPartnerItems(forged, undefined), 1);
+  assert.equal(contractMassProductionGate({ contractModel: 'HOP_TAC_SAN_PHAM', collaboration: { ...collaboration, items: forged } }).ok, false);
+  const receipt = { itemId: 'a', scope: 'Vỏ nhựa', qty: 10, unit: 'cái', note: '', by: 'Kho', byUid: 'u2', at: 'n', stockVoucherId: '', stockVoucherCode: '' };
+  assert.equal(partnerItemReceived({ id: 'a' }, { a: receipt }), true);
+  assert.equal(partnerItemReceived({ id: 'a' }, { a: { ...receipt, byUid: '' } }), false);
+  assert.equal(pendingPartnerItems(items, { a: receipt }), 0);
+  assert.equal(
+    contractMassProductionGate({ contractModel: 'HOP_TAC_SAN_PHAM', collaboration, partnerReceipts: { a: receipt } }).ok,
+    true
+  );
+  assert.equal(buildPartnerReceiptInput({ qty: 0, unit: '', note: '', stockVoucherCode: '' }).ok, false);
+assert.equal(buildPartnerReceiptInput({ qty: Number.NaN, unit: '', note: '', stockVoucherCode: '' }).ok, false);
+assert.equal(buildPartnerReceiptInput({ qty: 5, unit: 'x'.repeat(21), note: '', stockVoucherCode: '' }).ok, false);
+const partnerInput = buildPartnerReceiptInput({ qty: 5, unit: ' cái ', note: ' đủ ', stockVoucherCode: ' PN-1 ' });
+assert.ok(partnerInput.ok && partnerInput.value.unit === 'cái' && partnerInput.value.stockVoucherCode === 'PN-1');
 }
 assert.equal(contractMassProductionGate({ contractModel: 'HOP_TAC_SAN_PHAM' }).ok, true);
 

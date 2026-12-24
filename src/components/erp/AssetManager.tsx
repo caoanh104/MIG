@@ -7,7 +7,9 @@ import { ERPAsset, AssetAssignmentRecord } from '../../types/erp';
 import { LegalEntityId } from '../../types/mig';
 import { RD_EQUIPMENT_BY_DEPT } from '../../data/migData';
 import { DemoDataBanner } from '../common/DemoDataBanner';
-import { COMPANY_CONFIG, generateAutoSignatureDataUrl } from '../../config/company';
+import { generateAutoSignatureDataUrl, getCompanyProfile } from '../../config/company';
+import { vietnamDate, vietnamYear } from '../../utils/vietnamYear';
+import { representativeSignature } from '../../utils/companyRepresentative';
 import { buildAssetQrLabelHtml } from '../../utils/assetQrLabel';
 import {
   buildAssetHandoverHtml
@@ -107,7 +109,7 @@ export const AssetManager: React.FC<AssetManagerProps> = ({
     const verifyUrl = getPublicAssetQrUrl(asset.assetCode);
     const qrSvg = await generateQrSvg(verifyUrl, 150);
     const labelHtml = buildAssetQrLabelHtml({
-      companyName: COMPANY_CONFIG.upperName,
+      companyName: getCompanyProfile(asset.entity).upperName,
       entity: asset.entity,
       assetCode: asset.assetCode,
       name: asset.name,
@@ -123,11 +125,11 @@ export const AssetManager: React.FC<AssetManagerProps> = ({
     e.preventDefault();
     if (!assignModalAsset) return;
 
-    const handoverCode = `BBBG-TS-2026-0${(assignModalAsset.assignmentHistory?.length || 0) + 1}`;
+    const handoverCode = `BBBG-TS-${vietnamYear()}-0${(assignModalAsset.assignmentHistory?.length || 0) + 1}`;
     const newRecord: AssetAssignmentRecord = {
       id: `ah-${Date.now()}`,
       handoverCode,
-      date: new Date().toLocaleDateString('vi-VN'),
+      date: vietnamDate(),
       fromPerson: `Phòng Quản trị Thiết bị (${ assignModalAsset.holderName })`,
       toPerson,
       toPosition,
@@ -136,22 +138,7 @@ export const AssetManager: React.FC<AssetManagerProps> = ({
       condition,
       purpose,
       approvalStatus: 'PENDING',
-      giverSignature: canSignSeal
-        ? {
-            signed: true,
-            signerName: COMPANY_CONFIG.representativeName,
-            signerTitle: COMPANY_CONFIG.representativeTitle,
-            signedAt: new Date().toLocaleString('vi-VN'),
-            signatureDataUrl: generateAutoSignatureDataUrl(
-              COMPANY_CONFIG.representativeName,
-              COMPANY_CONFIG.representativeTitle,
-              true,
-              assignModalAsset.entity
-            ),
-            method: 'auto',
-            hasRedSeal: true
-          }
-        : undefined,
+      giverSignature: canSignSeal ? representativeSignature(assignModalAsset.entity) : undefined,
       receiverSignature: {
         signed: true,
         signerName: toPerson,
@@ -214,9 +201,9 @@ export const AssetManager: React.FC<AssetManagerProps> = ({
       serialNumber: newSerial || `SN-${Date.now().toString().slice(-6)}`,
       model: newModel || 'MIG Industrial Spec',
       value: Number(newValue) || 0,
-      purchaseDate: new Date().toLocaleDateString('vi-VN'),
-      warrantyUntil: '31/12/2028',
-      calibrationDate: new Date().toLocaleDateString('vi-VN'),
+      purchaseDate: vietnamDate(),
+      warrantyUntil: `31/12/${vietnamYear() + 2}`,
+      calibrationDate: vietnamDate(),
       status: 'IN_USE',
       holderName: handoverStaff[0]?.fullName || 'Chưa bàn giao',
       holderPosition: handoverStaff[0]?.title || '',

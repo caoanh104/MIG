@@ -4,6 +4,7 @@ import {
   isLegacySupportPath,
   mergeSupportAttachments,
   orphanSupportPaths,
+  supportFileLeaf,
   unthreadedTicketAttachments,
   visibleMessageAttachments,
 } from './attachmentAccess';
@@ -65,5 +66,11 @@ assert.equal(messageForGrantError('functions/not-found', 'not found'), GRANT_SER
 assert.equal(messageForGrantError('functions/unavailable', ''), GRANT_SERVICE_MISSING);
 assert.equal(messageForGrantError('functions/permission-denied', 'Email chưa được xác minh.'), 'Email chưa được xác minh.');
 assert.match(messageForGrantError('functions/internal', 'internal'), /thử lại/);
+
+const longName = `Sổ lao động ${'phòng hành chính nhân sự '.repeat(6)}.XLSX`;
+const longLeaf = supportFileLeaf('a'.repeat(32), longName);
+assert.match(longLeaf, /\.xlsx$/);
+assert.ok(longLeaf.length <= 160);
+assert.match(buildSupportStoragePath('GY-0005', 'uid-1', 'a'.repeat(32), longName), /\.xlsx$/);
 
 console.log('attachmentAccess.test.ts: passed');

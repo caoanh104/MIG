@@ -26,6 +26,8 @@ import {
   generateAutoSignatureDataUrl,
   escapeHtmlStrict,
 } from '../../config/company';
+import { isWrongRepresentativeName, wrongRepresentativeWarning } from '../../utils/companyRepresentative';
+import { RepresentativeNotice } from './RepresentativeNotice';
 import {
   printQuoteA4,
   exportQuoteToWord,
@@ -51,6 +53,9 @@ import {
   SigningDocumentType,
   DigitalSignatureInfo,
 } from '../../types/erp';
+import { customerReleaseBlock, quoteMayPublish } from '../../utils/quoteIssue';
+import { copyContractLink, copyQuoteLink } from '../../lib/signingSnapshotApi';
+import { placeCustomerSignature, signatureFor } from '../../utils/customerSignature';
 
 interface OnlineSigningPortalProps {
   docType: SigningDocumentType;
@@ -89,6 +94,10 @@ export const OnlineSigningPortal: React.FC<OnlineSigningPortalProps> = ({
 
   const [fetchedQuote, setFetchedQuote] = useState<ERPQuote | null>(null);
   const [fetchedContract, setFetchedContract] = useState<ERPContract | null>(null);
+  /** Hợp đồng đọc thẳng từ máy chủ khi nhân sự mở trang ký. */
+  const [liveContract, setLiveContract] = useState<ERPContract | null>(null);
+  /** Báo giá thật khi nhân sự mở trang ký mà danh sách trong máy chưa có. */
+  const [liveQuote, setLiveQuote] = useState<ERPQuote | null>(null);
   const [tokenVerifiedFromFirestore, setTokenVerifiedFromFirestore] = useState(false);
   const [isLoadingDoc, setIsLoadingDoc] = useState(false);
 
@@ -99,6 +108,7 @@ export const OnlineSigningPortal: React.FC<OnlineSigningPortalProps> = ({
       : undefined);
 
   const isQuoteDoc = docType === 'quote';
+  const isStaff = Boolean(currentUser && currentUser.accountKind !== 'CUSTOMER');
   const localQuote = isQuoteDoc ? quotes.find((q) => q.id === docId || q.code === docId) : undefined;
   const localContract = !isQuoteDoc ? contracts.find((c) => c.id === docId || c.code === docId) : undefined;
 
@@ -107,10 +117,27 @@ export const OnlineSigningPortal: React.FC<OnlineSigningPortalProps> = ({
     const loadTargetDoc = async () => {
       setIsLoadingDoc(true);
       try {
+        // Nhân sự ký trên hợp đồng thật: bản chụp có thể cũ, lưu lại sẽ ghi đè hợp đồng.
+        if (isStaff && !isQuoteDoc) {
+          const remote = await fetchErpDocumentById<ERPContract>('erp_contracts', localContract?.id || docId);
+          if (remote) {
+            if (!cancelled) setLiveContract(placeCustomerSignature({ ...remote, id: localContract?.id || docId }));
+            return;
+          }
+        }
+        // Bản trên liên kết không có phần nội bộ của báo giá: nhân sự luôn dùng báo giá thật.
+        if (isStaff && isQuoteDoc) {
+          if (localQuote) return;
+          const remote = await fetchErpDocumentById<ERPQuote>('erp_quotes', docId);
+          if (remote) {
+            if (!cancelled) setLiveQuote(remote);
+            return;
+          }
+        }
         if (effectiveToken) {
           const cap = await fetchSigningCapabilityToken<ERPQuote | ERPContract>(effectiveToken);
           if (!cancelled && cap && cap.status === 'ACTIVE' && cap.payload) {
-            if (isQuoteDoc && (cap.docId === docId || (cap.payload as ERPQuote).code === docId)) {
+            if (isQuoteDoc && cap.docType === 'quote' && (cap.docId === docId || (cap.payload as ERPQuote).code === docId)) {
               setFetchedQuote(cap.payload as ERPQuote);
               setTokenVerifiedFromFirestore(true);
               setIsLoadingDoc(false);
@@ -144,10 +171,11 @@ export const OnlineSigningPortal: React.FC<OnlineSigningPortalProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [isQuoteDoc, docId, effectiveToken, currentUser, localQuote, localContract]);
+  }, [isQuoteDoc, isStaff, docId, effectiveToken, currentUser, localQuote, localContract]);
 
-  const quote = fetchedQuote || localQuote || undefined;
-  const contract = fetchedContract || localContract || undefined;
+  const staffQuote = isStaff ? localQuote || liveQuote : null;
+  const quote = staffQuote || fetchedQuote || localQuote || undefined;
+  const contract = (isStaff && liveContract) || fetchedContract || localContract || undefined;
   const rootDoc = isQuoteDoc ? quote : contract;
 
   const entity = (rootDoc?.entity || 'MIG') as 'MIG' | 'MVN' | 'MSG';
@@ -160,10 +188,25 @@ export const OnlineSigningPortal: React.FC<OnlineSigningPortalProps> = ({
       : undefined;
   const paymentReqSubDoc =
     docType === 'paymentRequest' && contract
-      ? contract.paymentRequests.find((p) => p.id === subId) || contract.paymentRequests[0]
+      ? (contract.paymentRequests || []).find((p) => p.id === subId) ||
+        (!subId ? contract.paymentRequests?.[0] : undefined)
       : undefined;
   const liquidationSubDoc =
     docType === 'liquidation' && contract ? contract.liquidation : undefined;
+
+  // Liên kết trỏ tới một chứng từ chưa có trên bản khách đang xem: báo rõ, không hiện chứng từ khác thay vào.
+  const missingSubDoc =
+    !contract
+      ? ''
+      : docType === 'paymentRequest' && !paymentReqSubDoc
+      ? 'đề nghị thanh toán'
+      : docType === 'acceptance' && !acceptanceSubDoc
+      ? 'biên bản nghiệm thu'
+      : docType === 'handover' && !acceptanceSubDoc
+      ? 'biên bản bàn giao'
+      : docType === 'liquidation' && !liquidationSubDoc
+      ? 'biên bản thanh lý'
+      : '';
 
   const isInternalAuthorized = Boolean(currentUser);
   const isTokenValid = Boolean(
@@ -173,9 +216,9 @@ export const OnlineSigningPortal: React.FC<OnlineSigningPortalProps> = ({
   );
 
   // External visitors are strictly locked to PARTY_A; PARTY_B requires authenticated internal user with canSignSeal
-  const isInternalStaffUser = Boolean(currentUser && currentUser.accountKind !== 'CUSTOMER');
+  const isInternalStaffUser = isStaff;
   const canSignAsPartyA = !isInternalStaffUser;
-  const canSignAsPartyB = Boolean(isInternalStaffUser && canSignSeal);
+  const canSignAsPartyB = Boolean(isInternalStaffUser && canSignSeal && (isQuoteDoc ? staffQuote : liveContract));
 
   const [selectedParty, setSelectedParty] = useState<'PARTY_A' | 'PARTY_B'>('PARTY_A');
   const [signerName, setSignerName] = useState('');
@@ -231,9 +274,10 @@ export const OnlineSigningPortal: React.FC<OnlineSigningPortalProps> = ({
     } else {
       setSignerName(company.representativeName);
       setSignerTitle(company.representativeTitle);
-      setIncludeRedSeal(true);
+      setIncludeRedSeal(company.representativeConfirmed);
+      if (!company.representativeConfirmed && signMethod === 'auto') setSignMethod('draw');
     }
-  }, [selectedParty, rootDoc?.id, customerRep, customerPosition, company.representativeName, company.representativeTitle, canSignAsPartyB]);
+  }, [selectedParty, rootDoc?.id, customerRep, customerPosition, company.representativeName, company.representativeTitle, company.representativeConfirmed, canSignAsPartyB]);
 
   // Synchronize canvas internal pixel dimensions with clientWidth to prevent pointer offset (Finding #18)
   const initOrClearCanvas = () => {
@@ -404,6 +448,29 @@ export const OnlineSigningPortal: React.FC<OnlineSigningPortalProps> = ({
     );
   }
 
+  if (missingSubDoc) {
+    return (
+      <div className="min-h-screen bg-slate-950 text-white flex items-center justify-center p-6">
+        <div className="max-w-md w-full bg-slate-900 border border-slate-800 rounded-2xl p-8 text-center">
+          <FileSignature className="w-14 h-14 text-amber-400 mx-auto mb-4" />
+          <h2 className="text-xl font-bold mb-2">Liên kết chưa có {missingSubDoc} này</h2>
+          <p className="text-sm text-slate-400 mb-6">
+            Hợp đồng <span className="text-white font-mono">{contract?.code}</span> trên liên kết này chưa được cập nhật hoặc chứng từ đã bị
+            hủy. {isInternalAuthorized ? 'Hãy mở lại hợp đồng để kiểm tra.' : `Vui lòng liên hệ ${company.shortName} để nhận bản mới.`}
+          </p>
+          {onClose && isInternalAuthorized && (
+            <button
+              onClick={onClose}
+              className="px-5 py-2.5 bg-blue-600 hover:bg-blue-500 text-white rounded-xl font-semibold text-sm"
+            >
+              Quay lại ERP
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  }
+
   const getActiveSignatures = (): {
     partyA?: DigitalSignatureInfo;
     partyB?: DigitalSignatureInfo;
@@ -424,6 +491,7 @@ export const OnlineSigningPortal: React.FC<OnlineSigningPortalProps> = ({
   };
 
   const { partyA: partyASig, partyB: partyBSig } = getActiveSignatures();
+  const wrongRepresentative = wrongRepresentativeWarning(entity, partyBSig);
   const partyADone = Boolean(partyASig?.signed);
   const partyBDone = Boolean(partyBSig?.signed);
   const isFullySigned = partyADone && partyBDone;
@@ -464,6 +532,22 @@ export const OnlineSigningPortal: React.FC<OnlineSigningPortalProps> = ({
     const effectiveTitle =
       signerTitle.trim() ||
       (selectedParty === 'PARTY_B' ? company.representativeTitle : customerPosition);
+
+    // Chưa xác nhận người đại diện: người ký tự ghi tên, tự ký tay, không có con dấu tự động.
+    if (selectedParty === 'PARTY_B' && !company.representativeConfirmed) {
+      const issue = !effectiveName || !effectiveTitle
+        ? 'Hãy ghi họ tên và chức danh người ký.'
+        : isWrongRepresentativeName(entity, effectiveName)
+        ? `${effectiveName} là người đại diện của MIG, chưa được xác nhận là người đại diện của ${company.name}.`
+        : signMethod === 'auto' || includeRedSeal
+        ? 'Chưa xác nhận người đại diện nên chỉ ký tay hoặc tải ảnh chữ ký, không đóng dấu tự động.'
+        : '';
+      if (issue) {
+        setSignError(issue);
+        if (onShowToast) onShowToast(issue, 'error');
+        return;
+      }
+    }
 
     let finalSignatureUrl = '';
 
@@ -557,6 +641,7 @@ export const OnlineSigningPortal: React.FC<OnlineSigningPortalProps> = ({
         } else {
           await upsertQuote(updatedQuote);
         }
+        if (liveQuote) setLiveQuote(updatedQuote);
         if (fetchedQuote) setFetchedQuote(updatedQuote);
       } else if (contract) {
         let updatedContract: ERPContract = { ...contract, updatedAt: nowIso };
@@ -622,14 +707,20 @@ export const OnlineSigningPortal: React.FC<OnlineSigningPortalProps> = ({
             updatedAt: nowIso,
           });
         } else if (!isInternalAuthorized && selectedParty === 'PARTY_A' && effectiveToken) {
+          // Ký đề nghị hoặc thanh lý thì ghi rõ chứng từ, để hợp đồng không hiện là đã ký.
+          const subDoc = paymentReqSubDoc || liquidationSubDoc;
+          const signature =
+            subDoc && (docType === 'paymentRequest' || docType === 'liquidation')
+              ? signatureFor(sigObj, docType, subDoc.id, contract)
+              : sigObj;
           await submitPartyAProof({
             docId: contract.id,
             token: effectiveToken,
-            partyASignature: sigObj,
+            partyASignature: signature,
             status: String(updatedContract.status || 'pending'),
           });
           await updateErpDocumentFields('erp_contracts', contract.id, {
-            partyASignature: sigObj,
+            partyASignature: signature,
             status: updatedContract.status,
             updatedAt: nowIso,
           });
@@ -647,6 +738,7 @@ export const OnlineSigningPortal: React.FC<OnlineSigningPortalProps> = ({
             });
           }
         }
+        if (liveContract) setLiveContract(updatedContract);
         if (fetchedContract) setFetchedContract(updatedContract);
       }
 
@@ -659,7 +751,9 @@ export const OnlineSigningPortal: React.FC<OnlineSigningPortalProps> = ({
       }
     } catch (err: any) {
       const msg =
-        err?.message ||
+        (!isInternalAuthorized && /permission/i.test(`${err?.code} ${err?.message}`)
+          ? `Liên kết này đã được thay bằng liên kết khác hoặc đã bị thu hồi. Vui lòng liên hệ ${company.shortName} để nhận liên kết mới.`
+          : err?.message) ||
         'Không thể lưu chữ ký điện tử lên hệ thống. Vui lòng kiểm tra kết nối hoặc quyền truy cập.';
       setSignError(msg);
       if (onShowToast) onShowToast(msg, 'error');
@@ -670,8 +764,24 @@ export const OnlineSigningPortal: React.FC<OnlineSigningPortalProps> = ({
 
   const publicUrl = getPublicSigningUrl(docType, rootDoc.id, subId);
 
-  const handleCopyPublicLink = () => {
-    navigator.clipboard.writeText(publicUrl);
+  const quoteReleaseBlock = isQuoteDoc && quote
+    ? (!quoteMayPublish(quote)
+      ? 'Gửi báo giá cho khách trước khi in, xuất Word hoặc sao chép link ký.'
+      : customerReleaseBlock(quote, erp.approvals || []))
+    : '';
+  const blockQuoteRelease = () => {
+    if (!quoteReleaseBlock) return false;
+    if (onShowToast) onShowToast(quoteReleaseBlock, 'error');
+    return true;
+  };
+
+  const handleCopyPublicLink = async () => {
+    if (isQuoteDoc && blockQuoteRelease()) return;
+    if (!isQuoteDoc && contract) {
+      if (!(await copyContractLink(contract, publicUrl, acceptanceSubDoc))) return;
+    } else if (isQuoteDoc && isStaff) {
+      if (!(await copyQuoteLink(rootDoc.id, publicUrl))) return;
+    } else navigator.clipboard.writeText(publicUrl);
     setCopiedLink(true);
     if (onShowToast) {
       onShowToast('Đã sao chép đường link Ký số Online bảo mật để gửi cho Khách hàng!', 'info');
@@ -680,7 +790,10 @@ export const OnlineSigningPortal: React.FC<OnlineSigningPortalProps> = ({
   };
 
   const handlePrintCurrentDoc = () => {
-    if (isQuoteDoc && quote) return printQuoteA4(quote);
+    if (isQuoteDoc && quote) {
+      if (blockQuoteRelease()) return;
+      return printQuoteA4(quote);
+    }
     if (!contract) return;
     if ((docType === 'acceptance' || docType === 'handover') && acceptanceSubDoc) {
       return printAcceptanceA4(contract, acceptanceSubDoc);
@@ -695,7 +808,10 @@ export const OnlineSigningPortal: React.FC<OnlineSigningPortalProps> = ({
   };
 
   const handleExportWordCurrentDoc = () => {
-    if (isQuoteDoc && quote) return exportQuoteToWord(quote);
+    if (isQuoteDoc && quote) {
+      if (blockQuoteRelease()) return;
+      return exportQuoteToWord(quote);
+    }
     if (!contract) return;
     if ((docType === 'acceptance' || docType === 'handover') && acceptanceSubDoc) {
       return exportAcceptanceToWord(contract, acceptanceSubDoc);
@@ -871,6 +987,11 @@ export const OnlineSigningPortal: React.FC<OnlineSigningPortalProps> = ({
               </p>
             </div>
 
+            {wrongRepresentative && (
+              <p role="alert" className="mb-4 rounded-lg border border-amber-500 bg-amber-50 p-3 text-xs font-semibold leading-relaxed text-amber-900 font-sans">
+                {wrongRepresentative}
+              </p>
+            )}
             {/* Parties Info */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 bg-slate-50 p-4 rounded-xl border border-slate-200 text-xs font-sans mb-6">
               <div className="space-y-1">
@@ -896,8 +1017,8 @@ export const OnlineSigningPortal: React.FC<OnlineSigningPortalProps> = ({
                   Tài khoản: {company.bankAccount} - {company.bankName}
                 </p>
                 <p className="text-slate-700">
-                  Đại diện: <strong>{partyBSig?.signerName || company.representativeName}</strong> (
-                  {partyBSig?.signerTitle || company.representativeTitle})
+                  Đại diện: <strong>{partyBSig?.signerName || company.representativeName || 'Chưa xác nhận'}</strong>
+                  {(partyBSig?.signerTitle || company.representativeTitle) && ` (${partyBSig?.signerTitle || company.representativeTitle})`}
                 </p>
               </div>
             </div>
@@ -1035,7 +1156,7 @@ export const OnlineSigningPortal: React.FC<OnlineSigningPortalProps> = ({
                 {partyBSig?.signed ? (
                   <div className="my-2 flex flex-col items-center">
                     <div className="px-2.5 py-0.5 rounded-full bg-red-100 text-red-800 text-[10px] font-bold mb-1 flex items-center gap-1">
-                      <ShieldCheck className="w-3 h-3" /> ĐÃ KÝ SỐ & ĐÓNG DẤU ĐỎ (BÊN B)
+                      <ShieldCheck className="w-3 h-3" /> {partyBSig.hasRedSeal === false ? 'ĐÃ KÝ (BÊN B)' : 'ĐÃ KÝ SỐ & ĐÓNG DẤU ĐỎ (BÊN B)'}
                     </div>
                     <img
                       src={partyBSig.signatureDataUrl}
@@ -1055,7 +1176,7 @@ export const OnlineSigningPortal: React.FC<OnlineSigningPortalProps> = ({
                     <span className="text-[11px] text-red-600 font-semibold not-italic">
                       {canSignAsPartyB
                         ? '→ Chọn "Ký & Đóng dấu Bên B" ở cột phải'
-                        : '(Chờ Ban Giám đốc MIG ký duyệt nội bộ)'}
+                        : '(Chờ Ban Giám đốc ký duyệt nội bộ)'}
                     </span>
                   </div>
                 )}
@@ -1164,14 +1285,14 @@ export const OnlineSigningPortal: React.FC<OnlineSigningPortalProps> = ({
                     )}
                   </div>
                   <span className="text-xs font-semibold truncate">
-                    {company.representativeName}
+                    {company.representativeName || 'Chưa xác nhận người đại diện'}
                   </span>
                   <span className="text-[10px] text-slate-400">
                     {!canSignAsPartyB
                       ? 'Yêu cầu quyền ký nội bộ'
                       : partyBSig?.signed
                       ? 'Đã đóng dấu đỏ (Ký lại)'
-                      : 'Ký & Đóng dấu đỏ MIG'}
+                      : `Ký & Đóng dấu đỏ ${company.id}`}
                   </span>
                 </button>
               </div>
@@ -1242,7 +1363,7 @@ export const OnlineSigningPortal: React.FC<OnlineSigningPortalProps> = ({
                     <Upload className="w-3 h-3" />
                     Tải ảnh chữ ký
                   </button>
-                  {canSignAsPartyB && (
+                  {canSignAsPartyB && (selectedParty === 'PARTY_A' || company.representativeConfirmed) && (
                     <button
                       type="button"
                       onClick={() => setSignMethod('auto')}
@@ -1346,7 +1467,8 @@ export const OnlineSigningPortal: React.FC<OnlineSigningPortalProps> = ({
             </div>
 
             {/* Option to include Red Corporate Seal for Party B */}
-            {selectedParty === 'PARTY_B' && canSignAsPartyB && (
+            {selectedParty === 'PARTY_B' && canSignAsPartyB && <RepresentativeNotice entity={entity} />}
+            {selectedParty === 'PARTY_B' && canSignAsPartyB && company.representativeConfirmed && (
               <label className="flex items-center justify-between p-3 rounded-xl bg-red-950/30 border border-red-500/30 cursor-pointer">
                 <div className="flex items-center gap-2.5">
                   <Stamp className="w-5 h-5 text-red-400" />
@@ -1398,6 +1520,8 @@ export const OnlineSigningPortal: React.FC<OnlineSigningPortalProps> = ({
               <FileSignature className="w-5 h-5" />
               {isSubmitting
                 ? 'ĐANG MÃ HÓA & ĐÓNG DẤU CHỮ KÝ SỐ...'
+                : selectedParty === 'PARTY_B' && !company.representativeConfirmed
+                ? `KÝ ĐẠI DIỆN BÊN B (${company.shortName})`
                 : selectedParty === 'PARTY_B'
                 ? `KÝ SỐ & ĐÓNG DẤU ĐỎ ĐẠI DIỆN BÊN B (${company.shortName})`
                 : 'XÁC NHẬN KÝ SỐ ĐẠI DIỆN BÊN A (KHÁCH HÀNG)'}

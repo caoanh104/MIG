@@ -38,6 +38,7 @@ import {
   type QcStage
 } from '../../utils/qualityOwnership';
 import { isPlainEcn } from '../../utils/ecnKinds';
+import { scanPlanBlock, scanPlanOptions } from '../../utils/productionPlan';
 import {
   NcrCreateFields,
   NcrDueBanner,
@@ -99,7 +100,14 @@ export const QualityWorkflowPanel: React.FC<QualityWorkflowPanelProps> = ({
   requestStep,
   onRequestHandled
 }) => {
-  const { currentUser, upsertApproval, recordAuditLog, userAccounts, pricePolicies } = useERP();
+  const { currentUser, upsertApproval, recordAuditLog, userAccounts, pricePolicies, executionPlans } = useERP();
+  // Lưu đồ VI: chỉ ghi nhận quét sản xuất theo một kế hoạch sản xuất / thực hiện đã duyệt.
+  const [scanPlanId, setScanPlanId] = useState('');
+  const scanEntity = currentUser?.entity === 'ALL' || currentUser?.role === 'SUPREME_ADMIN' || currentUser?.departmentCode === 'BAN_TONG_GIAM_DOC'
+    ? 'ALL'
+    : entityOf(currentUser);
+  const scanPlans = kind === 'scan' ? scanPlanOptions(executionPlans, scanEntity) : [];
+  const scanBlock = kind === 'scan' ? scanPlanBlock(executionPlans, scanEntity, scanPlanId) : '';
   const [rows, setRows] = useState<Array<EcnRecord | NcrRecord | ScanRecord>>([]);
   const [mineOnly, setMineOnly] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -375,6 +383,11 @@ export const QualityWorkflowPanel: React.FC<QualityWorkflowPanelProps> = ({
 
   const createScan = async (event: React.FormEvent) => {
     event.preventDefault();
+    if (scanBlock) {
+      onShowToast(scanBlock, 'error');
+      return;
+    }
+    const scanPlan = scanPlans.find((plan) => plan.id === scanPlanId);
     const uid = auth.currentUser?.uid || currentUser?.id || '';
     const code = `MES-${Date.now()}`;
     const record: ScanRecord = {
@@ -385,7 +398,9 @@ export const QualityWorkflowPanel: React.FC<QualityWorkflowPanelProps> = ({
       decision,
       note: note.trim(),
       status: 'PENDING_CONFIRM',
-      entity: entityOf(currentUser),
+      entity: scanPlan?.entity || entityOf(currentUser),
+      planId: scanPlan?.id,
+      contractCode: scanPlan?.contractCode,
       requestedBy: actorName(currentUser?.fullName),
       requestedByUid: uid,
       history: appendHistory([], {
@@ -646,6 +661,20 @@ export const QualityWorkflowPanel: React.FC<QualityWorkflowPanelProps> = ({
       )}
       {kind === 'scan' && (
         <form onSubmit={createScan} className="grid grid-cols-1 gap-2 md:grid-cols-5">
+          <select
+            aria-label="Kế hoạch sản xuất đã duyệt"
+            value={scanPlanId}
+            onChange={(e) => setScanPlanId(e.target.value)}
+            className="rounded-lg border border-slate-300 bg-white p-2 text-xs md:col-span-5"
+          >
+            <option value="">Chọn kế hoạch sản xuất / thực hiện đã duyệt</option>
+            {scanPlans.map((plan) => (
+              <option key={plan.id} value={plan.id}>
+                {plan.contractCode || plan.code} — {plan.title} ({plan.entity})
+              </option>
+            ))}
+          </select>
+          {scanBlock && <p className="text-xs font-semibold text-amber-800 md:col-span-5">{scanBlock}</p>}
           <input required value={stepName} onChange={(e) => setStepName(e.target.value)} placeholder="Công đoạn" className="rounded-lg border border-slate-300 bg-white p-2 text-xs" />
           <input required value={serial} onChange={(e) => setSerial(e.target.value)} placeholder="Serial / mã quét" className="rounded-lg border border-slate-300 bg-white p-2 text-xs" />
           <select value={decision} onChange={(e) => setDecision(e.target.value as ScanDecision)} className="rounded-lg border border-slate-300 bg-white p-2 text-xs font-semibold">
@@ -654,7 +683,7 @@ export const QualityWorkflowPanel: React.FC<QualityWorkflowPanelProps> = ({
             <option value="HANDOFF">Bàn giao công đoạn</option>
           </select>
           <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Ghi chú" className="rounded-lg border border-slate-300 bg-white p-2 text-xs" />
-          <button disabled={busy} className="rounded-lg bg-slate-800 px-3 py-2 text-xs font-bold text-white hover:bg-slate-900 disabled:opacity-60">
+          <button disabled={busy || Boolean(scanBlock)} className="rounded-lg bg-slate-800 px-3 py-2 text-xs font-bold text-white hover:bg-slate-900 disabled:opacity-60">
             Ghi nhận chờ xác nhận
           </button>
         </form>

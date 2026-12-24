@@ -1,9 +1,14 @@
 import { Modal } from '../common/Modal';
 import React, { useState } from 'react';
 import { useERP } from '../../context/ERPContext';
+import { vietnamDate, vietnamYear } from '../../utils/vietnamYear';
+import { acceptanceCodeOwner, nextAcceptanceCode } from '../../utils/seriesCode';
 import { buildApprovalRequest } from '../../utils/approvals';
 import { ERPContract, ContractAcceptance } from '../../types/erp';
-import { COMPANY_CONFIG, generateAutoSignatureDataUrl } from '../../config/company';
+import { getCompanyProfile } from '../../config/company';
+import { representativeSignature } from '../../utils/companyRepresentative';
+import { RepresentativeNotice } from './RepresentativeNotice';
+import { copyContractLink } from '../../lib/signingSnapshotApi';
 import {
   printAcceptanceA4,
   exportAcceptanceToWord,
@@ -38,6 +43,7 @@ export const ContractAcceptanceModal: React.FC<ContractAcceptanceModalProps> = (
   onOpenOnlineSigning,
   getPublicSigningUrl
 }) => {
+  const company = getCompanyProfile(contract.entity);
   const list = contract.acceptances || [];
   const [selectedDoc, setSelectedDoc] = useState<ContractAcceptance | null>(list[0] || null);
   const [isCreating, setIsCreating] = useState(list.length === 0);
@@ -45,20 +51,25 @@ export const ContractAcceptanceModal: React.FC<ContractAcceptanceModalProps> = (
 
   const nextBatch = list.length + 1;
   const [docType, setDocType] = useState<'ACCEPTANCE' | 'HANDOVER'>('ACCEPTANCE');
-  const [code, setCode] = useState(`BBNT-0${nextBatch}/2026/${contract.code.split('/').pop() || 'MIG'}`);
-  const [date, setDate] = useState(new Date().toLocaleDateString('vi-VN'));
+  // null = chưa ai sửa: luôn là số trống tiếp theo của pháp nhân, tính trên mọi hợp đồng.
+  const [typedCode, setTypedCode] = useState<string | null>(null);
+  const [codeError, setCodeError] = useState('');
+  const [date, setDate] = useState(vietnamDate());
   const [title, setTitle] = useState(`Biên bản Nghiệm thu Kỹ thuật & Bàn giao Đợt ${nextBatch}`);
   const [location, setLocation] = useState(contract.deliveryLocation || contract.partnerAddress);
   const [itemName, setItemName] = useState(contract.description);
   const [contractQty, setContractQty] = useState<number>(contract.items[0]?.quantity || 100);
   const [acceptedQty, setAcceptedQty] = useState<number>(contract.items[0]?.quantity || 100);
-  const [serialRange, setSerialRange] = useState(`MIG-SN-2026-0001 → MIG-SN-2026-0${contract.items[0]?.quantity || 100}`);
+  const [serialRange, setSerialRange] = useState(`MIG-SN-${vietnamYear()}-0001 → MIG-SN-${vietnamYear()}-0${contract.items[0]?.quantity || 100}`);
   const [acceptedValue, setAcceptedValue] = useState<number>(contract.value);
   const [notes, setNotes] = useState(
-    'Thiết bị mới 100%, đã vượt qua 11 công đoạn kiểm định FCT/OQC của MIG và kích hoạt bảo hành điện tử theo mã Serial.'
+    `Thiết bị mới 100%, đã vượt qua 11 công đoạn kiểm định FCT/OQC của ${company.id} và kích hoạt bảo hành điện tử theo mã Serial.`
   );
   const [saving, setSaving] = useState(false);
-  const { canSignSeal, currentUser, upsertApproval } = useERP();
+  const { canSignSeal, currentUser, upsertApproval, contracts } = useERP();
+  // Hợp đồng đang mở có thể mới hơn bản trong danh sách chung.
+  const knownContracts = [...contracts.filter((item) => item.id !== contract.id), contract];
+  const code = typedCode ?? nextAcceptanceCode(docType, company.id, knownContracts);
 
   if (!isOpen) return null;
 
@@ -73,11 +84,18 @@ export const ContractAcceptanceModal: React.FC<ContractAcceptanceModalProps> = (
 
   const handleCreateBatch = async (e: React.FormEvent) => {
     e.preventDefault();
+    const docCode = code.trim();
+    const owner = acceptanceCodeOwner(docCode, '', knownContracts);
+    if (owner) {
+      setCodeError(`Số ${docCode} đã dùng ở hợp đồng ${owner}. Hãy chọn số khác.`);
+      return;
+    }
+    setCodeError('');
     setSaving(true);
     try {
       const newAcc: ContractAcceptance = {
         id: `acc-${Date.now()}`,
-        code,
+        code: docCode,
         type: docType,
         batchNumber: nextBatch,
         date,
@@ -98,22 +116,7 @@ export const ContractAcceptanceModal: React.FC<ContractAcceptanceModalProps> = (
         notes,
         status: 'PENDING',
         approvalStatus: 'PENDING',
-        partyBSignature: canSignSeal
-          ? {
-              signed: true,
-              signerName: COMPANY_CONFIG.representativeName,
-              signerTitle: COMPANY_CONFIG.representativeTitle,
-              signedAt: new Date().toLocaleString('vi-VN'),
-              signatureDataUrl: generateAutoSignatureDataUrl(
-                COMPANY_CONFIG.representativeName,
-                COMPANY_CONFIG.representativeTitle,
-                true,
-                contract.entity
-              ),
-              method: 'auto',
-              hasRedSeal: true
-            }
-          : undefined
+        partyBSignature: canSignSeal ? representativeSignature(contract.entity) : undefined
       };
 
       const updatedContract: ERPContract = {
@@ -138,15 +141,15 @@ export const ContractAcceptanceModal: React.FC<ContractAcceptanceModalProps> = (
       );
       setSelectedDoc(newAcc);
       setIsCreating(false);
+      setTypedCode(null);
     } finally {
       setSaving(false);
     }
   };
 
-  const handleCopySigningLink = (doc: ContractAcceptance) => {
+  const handleCopySigningLink = async (doc: ContractAcceptance) => {
     const typeKey = doc.type === 'HANDOVER' ? 'handover' : 'acceptance';
-    const url = getPublicSigningUrl(typeKey, contract.id, doc.id);
-    navigator.clipboard.writeText(url);
+    if (!(await copyContractLink(contract, getPublicSigningUrl(typeKey, contract.id, doc.id), doc))) return;
     setCopiedLink(true);
     setTimeout(() => setCopiedLink(false), 3000);
   };
@@ -175,7 +178,8 @@ export const ContractAcceptanceModal: React.FC<ContractAcceptanceModalProps> = (
               onClick={() => {
                 const n = list.length + 1;
                 setDocType('ACCEPTANCE');
-                setCode(`BBNT-0${n}/2026/MIG`);
+                setTypedCode(null);
+                setCodeError('');
                 setTitle(`Biên bản Nghiệm thu Kỹ thuật & Khối lượng Đợt ${n}`);
                 setIsCreating(true);
               }}
@@ -254,11 +258,8 @@ export const ContractAcceptanceModal: React.FC<ContractAcceptanceModalProps> = (
                       onChange={(e) => {
                         const val = e.target.value as 'ACCEPTANCE' | 'HANDOVER';
                         setDocType(val);
-                        setCode(
-                          val === 'HANDOVER'
-                            ? `BBBG-0${nextBatch}/2026/MIG`
-                            : `BBNT-0${nextBatch}/2026/MIG`
-                        );
+                        setTypedCode(null);
+                        setCodeError('');
                         setTitle(
                           val === 'HANDOVER'
                             ? `Biên bản Bàn giao Thiết bị & Hồ sơ Bảo hành Đợt ${nextBatch}`
@@ -277,9 +278,13 @@ export const ContractAcceptanceModal: React.FC<ContractAcceptanceModalProps> = (
                       type="text"
                       required
                       value={code}
-                      onChange={(e) => setCode(e.target.value)}
+                      onChange={(e) => {
+                        setTypedCode(e.target.value);
+                        setCodeError('');
+                      }}
                       className="w-full p-2.5 bg-white border border-slate-300 rounded-lg font-mono font-bold"
                     />
+                    {codeError && <p role="alert" className="mt-1 font-semibold text-rose-700">{codeError}</p>}
                   </div>
                   <div>
                     <label className="block font-semibold text-slate-700 mb-1">Ngày lập:</label>
@@ -382,6 +387,8 @@ export const ContractAcceptanceModal: React.FC<ContractAcceptanceModalProps> = (
                   />
                 </div>
 
+                <RepresentativeNotice entity={contract.entity} />
+
                 <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-200">
                   {list.length > 0 && (
                     <button
@@ -398,7 +405,9 @@ export const ContractAcceptanceModal: React.FC<ContractAcceptanceModalProps> = (
                     className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-bold shadow-xs"
                   >
                     {saving
-                      ? 'Đang lưu Firestore...'
+                      ? 'Đang lưu...'
+                      : canSignSeal && !company.representativeConfirmed
+                      ? 'Lưu, chưa ký Bên B'
                       : canSignSeal
                       ? 'Phát hành và ký số Bên B (TGĐ)'
                       : 'Lưu chưa ký và trình TGĐ ký'}

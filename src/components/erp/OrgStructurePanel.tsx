@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { Suspense, lazy, useState } from 'react';
 import type { ERPUserAccount } from '../../types/erp';
 import {
   MIG_BLOCKS,
@@ -15,6 +15,8 @@ import {
   leadersOfUnit,
   teamsOfUnit
 } from '../../utils/orgTeams';
+
+const PersonnelSecondmentPanel = lazy(() => import('./PersonnelSecondmentPanel'));
 
 const ENTITY_LABEL: Record<OrgEntity, string> = {
   MIG: 'MIG (cơ cấu giai đoạn 1)',
@@ -52,6 +54,7 @@ export const OrgStructurePanel: React.FC<{ accounts: ERPUserAccount[] }> = ({ ac
           <p key={l.title + l.person} className="text-[11px] text-slate-700">
             {l.title}: {l.person}
             {l.note ? ` (${l.note})` : ''}
+            {l.reportsTo ? ` · báo cáo ${l.reportsTo}` : ''}
           </p>
         ))}
         {unit.note && <p className="text-[11px] text-amber-700">{unit.note}</p>}
@@ -124,6 +127,10 @@ export const OrgStructurePanel: React.FC<{ accounts: ERPUserAccount[] }> = ({ ac
           {units.filter((u) => !u.legacy).map(unitCard)}
         </div>
       )}
+
+      <Suspense fallback={null}>
+        <PersonnelSecondmentPanel />
+      </Suspense>
 
       {legacy.length > 0 && (
         <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 space-y-2">

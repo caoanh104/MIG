@@ -28,6 +28,7 @@ import {
   serverTimestamp,
   runTransaction
 } from 'firebase/firestore';
+import { publicPayload } from '../../functions/src/publicPayload';
 import { CHART_STALE_MESSAGE, chartRevisionStale } from '../accounting/chartRevision';
 import firebaseConfig from '../../firebase-applet-config.json';
 
@@ -278,6 +279,8 @@ export async function saveErpDocument<T extends { id: string }>(
         if (collectionName === 'erp_assets') {
           cleanData.verifyToken = deleteField();
         }
+        // Phòng kiêm nhiệm chỉ máy chủ ghi (rules chặn). Ghi gộp không gửi trường này để giữ nguyên giá trị đang lưu.
+        if (collectionName === 'erp_users') { delete cleanData.extraDeptUntil; delete cleanData.extraDeptHeadUntil; }
         await withFirestoreRetry(() =>
           setDoc(doc(db, collectionName, docId), cleanData, { merge: true })
         );
@@ -395,7 +398,11 @@ export async function saveSigningCapabilityToken<T extends { id: string }>(param
   const cleanDocId = sanitizeDocId(params.docId);
   if (cleanToken.length < 16) return false;
 
-  const cleanPayload = { ...(params.payload as Record<string, unknown>) };
+  // Báo giá, hợp đồng: chỉ gửi các trường khách được xem (functions/src/publicPayload.ts).
+  const forCustomer = params.docType === 'quote' || params.docType === 'contract';
+  const cleanPayload = forCustomer
+    ? publicPayload(params.docType as 'quote' | 'contract', params.payload as unknown as Record<string, unknown>)
+    : { ...(params.payload as Record<string, unknown>) };
   delete cleanPayload.signToken;
   delete cleanPayload.verifyToken;
   if (params.docType === 'asset') {
@@ -435,7 +442,11 @@ export async function saveSigningCapabilityToken<T extends { id: string }>(param
   };
 
   try {
-    await saveErpDocument('erp_signing_tokens', capRecord);
+    if (forCustomer) {
+      // Thay hẳn payload: ghi gộp sẽ giữ lại trường cũ không còn trong danh sách.
+      const record = JSON.parse(JSON.stringify(sanitizeErpPayload(capRecord))) as Record<string, unknown>;
+      await setDoc(doc(db, 'erp_signing_tokens', cleanToken), record, { mergeFields: Object.keys(record) });
+    } else await saveErpDocument('erp_signing_tokens', capRecord);
     await saveErpDocument('erp_signing_secrets', secretRecord);
     return true;
   } catch (err) {
@@ -536,6 +547,7 @@ export async function saveErpDocumentsBatch<T extends { id: string }>(
           if (collectionName === 'erp_assets') {
             cleanData.verifyToken = deleteField();
           }
+          if (collectionName === 'erp_users') { delete cleanData.extraDeptUntil; delete cleanData.extraDeptHeadUntil; }
           batch.set(doc(db, collectionName, docId), cleanData, { merge: true });
         }
         await batch.commit();

@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
+import { effectiveShipmentKind } from './shipmentKind';
+import { incotermBookingRequired, needsIncotermBooking } from './shipmentTradeTerms';
 import {
   actualRevenueFromPayments,
+  revenueShareOfReceipts,
   addAcceptanceAttachment,
   applyPnlActuals,
   canAdvanceShipment,
@@ -14,6 +17,7 @@ import {
   confirmSampleCustomer,
   initialAcceptance,
   initialLot,
+  lotCodeTaken,
   initialPnl,
   initialShipment,
   lockOrderPnl,
@@ -239,9 +243,25 @@ const booked = saveShipment(
 );
 assert.equal(booked.ok, true);
 if (!booked.ok) throw new Error('booked');
+// Lô cũ không có trường loại và chưa có tờ khai: suy ra trong nước, đi thẳng được, và lưu loại rõ ràng.
+assert.equal(booked.value.shipmentKind, 'DOMESTIC');
+const domesticShipped = saveShipment(booked.value, { status: 'SHIPPED', shipDate: '2026-11-06' }, uid, NOW);
+assert.equal(domesticShipped.ok, true);
+// Lô xuất khẩu phải có tờ khai, thông báo tiếng Việt.
+const exportBooked = saveShipment(booked.value, { status: 'BOOKED', shipmentKind: 'EXPORT' }, uid, NOW);
+assert.equal(exportBooked.ok, true);
+if (!exportBooked.ok) throw new Error('exportBooked');
+assert.equal(saveShipment(exportBooked.value, { status: 'SHIPPED', shipDate: '2026-11-06' }, uid, NOW).ok, false);
+const noTk = saveShipment(exportBooked.value, { status: 'DECLARED' }, uid, NOW);
+assert.equal(noTk.ok, false);
+if (!noTk.ok) assert.match(noTk.message, /tờ khai/);
+// Lô cũ đã có số tờ khai thì suy ra xuất khẩu.
+assert.equal(effectiveShipmentKind({ customsDeclarationNo: 'TK-1', status: 'BOOKED' }), 'EXPORT');
+assert.equal(effectiveShipmentKind({ customsDeclarationNo: '', customsStatus: 'NONE', status: 'BOOKED' }), 'DOMESTIC');
+assert.equal(effectiveShipmentKind({ status: 'SHIPPED' }), 'EXPORT');
 const declared = saveShipment(
   booked.value,
-  { status: 'DECLARED', customsDeclarationNo: 'TK-2026-1', customsStatus: 'CLEARED' },
+  { status: 'DECLARED', shipmentKind: 'EXPORT', customsDeclarationNo: 'TK-2026-1', customsStatus: 'CLEARED' },
   uid,
   NOW
 );
@@ -266,6 +286,31 @@ assert.equal(
   }, uid, NOW).ok,
   true
 );
+// Lô trong nước: mặc định không bắt buộc Incoterm/booking; tích ô thì bắt buộc. Lô xuất khẩu luôn bắt buộc.
+const docsOnly = { packingList: 'Thùng 1-2', invoiceNumber: 'INV-10' };
+const domNoTerms = saveShipment(shipment.value, { status: 'BOOKED', shipmentKind: 'DOMESTIC', ...docsOnly }, uid, NOW);
+assert.equal(domNoTerms.ok, true);
+if (!domNoTerms.ok) throw new Error('domNoTerms');
+assert.equal(domNoTerms.value.needsIncotermBooking, false);
+assert.equal(saveShipment(domNoTerms.value, { status: 'SHIPPED', shipDate: '2026-11-06' }, uid, NOW).ok, true);
+const domTicked = saveShipment(shipment.value, { status: 'BOOKED', shipmentKind: 'DOMESTIC', needsIncotermBooking: true, ...docsOnly }, uid, NOW);
+assert.equal(domTicked.ok, false);
+if (!domTicked.ok) assert.match(domTicked.message, /Incoterm/);
+assert.equal(
+  saveShipment(shipment.value, { status: 'BOOKED', shipmentKind: 'DOMESTIC', needsIncotermBooking: true, ...docsOnly, incoterm: 'DAP', bookingNo: 'VD-1' }, uid, NOW).ok,
+  true
+);
+const expNoTerms = saveShipment(shipment.value, { status: 'BOOKED', shipmentKind: 'EXPORT', needsIncotermBooking: false, ...docsOnly }, uid, NOW);
+assert.equal(expNoTerms.ok, false);
+if (!expNoTerms.ok) assert.match(expNoTerms.message, /xuất khẩu/);
+assert.equal(saveShipment(shipment.value, { status: 'BOOKED', shipmentKind: 'DOMESTIC', incoterm: 'DAP', bookingNo: 'VD-1' }, uid, NOW).ok, false);
+// Lô cũ thiếu trường: nháp chưa điền thì bỏ tích; đã rời nháp, đã điền, hoặc xuất khẩu thì coi như đã tích.
+assert.equal(needsIncotermBooking({ status: 'DRAFT', shipmentKind: 'DOMESTIC', incoterm: '', bookingNo: '' }), false);
+assert.equal(needsIncotermBooking({ status: 'BOOKED', shipmentKind: 'DOMESTIC', incoterm: '', bookingNo: '' }), true);
+assert.equal(needsIncotermBooking({ status: 'DRAFT', shipmentKind: 'DOMESTIC', incoterm: 'FOB', bookingNo: '' }), true);
+assert.equal(needsIncotermBooking({ status: 'DRAFT', shipmentKind: 'EXPORT' }), true);
+assert.equal(incotermBookingRequired({ status: 'BOOKED', shipmentKind: 'EXPORT', needsIncotermBooking: false }), true);
+assert.equal(incotermBookingRequired({ status: 'BOOKED', shipmentKind: 'DOMESTIC', needsIncotermBooking: false }), false);
 const corrected = updateLot(lot.value, { quantityAccepted: 79, quantityRejected: 3, ncrId: '', note: 'Đếm lại' }, uid, NOW);
 assert.equal(corrected.ok, true);
 
@@ -310,6 +355,19 @@ const revenue = actualRevenueFromPayments(
 assert.equal(revenue.actualRevenue, 5_500_000);
 assert.deepEqual(revenue.paymentIds, ['pay-1', 'pay-3']);
 assert.deepEqual(revenue.invoiceNumbers, ['INV-9']);
+// Phiếu thu gồm cả thuế GTGT: doanh thu thực tế lấy phần chưa thuế theo hợp đồng (150 tr + 10% = 165 tr).
+assert.equal(revenueShareOfReceipts({ value: 165_000_000, subtotalValue: 150_000_000, taxAmount: 15_000_000 }), 150 / 165);
+assert.equal(revenueShareOfReceipts({ value: 165_000_000, taxAmount: 15_000_000 }), 150 / 165);
+assert.equal(revenueShareOfReceipts({ value: 0 }), 1);
+assert.equal(revenueShareOfReceipts(null), 1);
+assert.equal(
+  actualRevenueFromPayments(
+    [{ id: 'p', contractId: 'ct-vat', amount: 165_000_000, accountingStatus: 'CONFIRMED_BY_ACCOUNTING' }],
+    'ct-vat',
+    revenueShareOfReceipts({ value: 165_000_000, subtotalValue: 150_000_000 })
+  ).actualRevenue,
+  150_000_000
+);
 const actual = applyPnlActuals(
   pnl.value,
   {
@@ -387,5 +445,11 @@ assert.equal(canEditOrderPnl(accountant, 'MIG'), true);
 assert.equal(canLockOrderPnl(accountant, 'MIG'), false);
 assert.equal(canLockOrderPnl(chief, 'MIG'), true);
 assert.equal(canEditOrderPnl(accountant, 'MVN'), false);
+
+// Mã lô không trùng trong một đơn.
+assert.equal(lotCodeTaken([{ lotCode: 'LO-01' }, { lotCode: 'LO-02' }], ' lo-01 '), true);
+assert.equal(lotCodeTaken([{ lotCode: 'LO-01' }], 'LO-03'), false);
+assert.equal(lotCodeTaken([{ lotCode: 'LO-01' }, {}], ''), false, 'mã trống để initialLot báo thiếu mã');
+assert.equal(lotCodeTaken([], 'LO-01'), false);
 
 console.log('orderFulfillment.test.ts: passed');

@@ -50,6 +50,7 @@ export type SubsystemCode =
   | 'KD09'
   | 'KD10'
   | 'KD11'
+  | 'CN1'
   | '06_RD_NPI'
   | '07_SAN_PHAM_CAU_HINH'
   | '08_MUA_HANG_GIA_CONG'
@@ -68,8 +69,10 @@ export type SubsystemCode =
   | '21_KIEM_SOAT_TAI_LIEU'
   | '22_VAN_THU'
   | '23_KE_HOACH_CV'
+  | '24_CHAM_CONG'
   | '25_TUYEN_DUNG_KPI'
-  | '26_CONG_VAN';
+  | '26_CONG_VAN'
+  | '27_HANH_CHINH';
 
 export interface SubsystemMeta {
   code: SubsystemCode;

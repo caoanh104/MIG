@@ -1,6 +1,7 @@
-// Sổ công văn, con dấu và giấy tờ pháp lý. Quyền thật ở firestore.rules.
-import { collection, doc, getDoc, limit, onSnapshot, orderBy, query, runTransaction, setDoc, updateDoc, where, type Transaction } from 'firebase/firestore';
+// Sổ công văn, con dấu và giấy tờ pháp lý. Đọc theo firestore.rules; ghi qua hàm writeOfficeRegister.
+import { collection, doc, getDoc, limit, onSnapshot, orderBy, query, where, type DocumentSnapshot } from 'firebase/firestore';
 import { db } from './firebase';
+import { isRegisterConflict, writeRegisterDocs, type RegisterWriteItem } from './officeRegisterWriteApi';
 import {
   OFFICE_COLLECTION,
   applyOutgoingNumber,
@@ -75,7 +76,7 @@ function listen(
 }
 
 export async function saveOfficeDoc(row: OfficeDoc): Promise<void> {
-  await setDoc(doc(db, OFFICE_COLLECTION, row.id), row);
+  await writeRegisterDocs([{ id: row.id, data: row as unknown as Record<string, unknown>, merge: false }]);
 }
 
 export interface NumberedDraft {
@@ -88,61 +89,82 @@ export interface NumberedDraft {
   prefix?: string;
 }
 
-/** Đọc và tăng sổ số trong giao dịch đang mở. Chỉ văn thư gọi lúc vào sổ đến hoặc phát hành. */
-async function reserveInTransaction(tx: Transaction, draft: NumberedDraft, claimId: string): Promise<{ seq: number; prefix: string }> {
+/** updatedAt đang thấy để máy chủ so khi ghi; '' nếu tài liệu chưa có. */
+function matchOf(snap: DocumentSnapshot): string | undefined {
+  if (!snap.exists()) return '';
+  const at = snap.get('updatedAt');
+  return typeof at === 'string' && at ? at : undefined;
+}
+
+/**
+ * Đọc sổ số rồi gửi số mới cùng hồ sơ trong một lô. Máy chủ đọc lại sổ trong giao dịch:
+ * nếu người khác vừa lấy số thì báo 'aborted' và ta đọc lại, tối đa 3 lần.
+ */
+async function withNumber<T extends { id: string }>(
+  draft: NumberedDraft,
+  claimId: string,
+  build: (numbered: { seq: number; prefix: string }) => { row: T; ifMatch?: string },
+): Promise<T> {
   const id = counterDocId(draft.entity, draft.year, draft.book);
-  const ref = doc(db, OFFICE_COLLECTION, id);
-  const snap = await tx.get(ref);
-  const seq = nextCounterSeq(snap.exists() ? Number(snap.data()?.seq) : 0);
-  const currentPrefix = snap.exists() ? String(snap.data()?.prefix || '') : '';
-  const prefix = (currentPrefix || draft.prefix || defaultPrefix(draft.entity)).toUpperCase();
-  const actorName = draft.actorName.slice(0, 120);
-  if (!snap.exists()) {
-    const created: OfficeCounter = {
-      ...blankCounter(draft.entity, draft.year, draft.book, { uid: draft.actorUid, name: draft.actorName }, draft.now, prefix),
-      seq,
-      prefix,
-      lastId: claimId,
-    };
-    tx.set(ref, created);
-  } else {
-    tx.update(ref, { seq, lastId: claimId, updatedAt: draft.now, updatedBy: actorName });
+  for (let attempt = 0; ; attempt += 1) {
+    const snap = await getDoc(doc(db, OFFICE_COLLECTION, id));
+    const seq = nextCounterSeq(snap.exists() ? Number(snap.data()?.seq) : 0);
+    const currentPrefix = snap.exists() ? String(snap.data()?.prefix || '') : '';
+    const prefix = (currentPrefix || draft.prefix || defaultPrefix(draft.entity)).toUpperCase();
+    const actorName = draft.actorName.slice(0, 120);
+    const counter: RegisterWriteItem = snap.exists()
+      ? { id, data: { seq, lastId: claimId, updatedAt: draft.now, updatedBy: actorName }, merge: true, ifMatch: matchOf(snap) }
+      : {
+          id,
+          data: {
+            ...blankCounter(draft.entity, draft.year, draft.book, { uid: draft.actorUid, name: draft.actorName }, draft.now, prefix),
+            seq,
+            prefix,
+            lastId: claimId,
+          } as OfficeCounter as unknown as Record<string, unknown>,
+          merge: false,
+          ifMatch: '',
+        };
+    const built = build({ seq, prefix });
+    try {
+      await writeRegisterDocs([
+        counter,
+        { id: built.row.id, data: built.row as unknown as Record<string, unknown>, merge: false, ifMatch: built.ifMatch },
+      ]);
+      return built.row;
+    } catch (error) {
+      if (!isRegisterConflict(error) || attempt >= 2) throw error;
+    }
   }
-  return { seq, prefix };
 }
 
-/** Vào sổ đến: cấp số và ghi hồ sơ trong cùng một giao dịch. */
-export async function registerIncoming(input: IncomingInput, actor: { uid: string; name: string }, now: string): Promise<IncomingDoc> {
-  return runTransaction(db, async (tx) => {
-    const numbered = await reserveInTransaction(tx, {
-      entity: input.entity,
-      year: input.year,
-      book: 'IN',
-      actorUid: actor.uid,
-      actorName: actor.name,
-      now,
-    }, input.id);
-    const row = buildIncoming({ ...input, seq: numbered.seq }, actor, now);
-    tx.set(doc(db, OFFICE_COLLECTION, row.id), row);
-    return row;
-  });
+/** Vào sổ đến: cấp số và ghi hồ sơ trong cùng một lô. `link`: trường gắn thêm (vd. số hợp đồng của đơn). */
+export async function registerIncoming(
+  input: IncomingInput,
+  actor: { uid: string; name: string },
+  now: string,
+  link?: Record<string, string>,
+): Promise<IncomingDoc> {
+  return withNumber({
+    entity: input.entity,
+    year: input.year,
+    book: 'IN',
+    actorUid: actor.uid,
+    actorName: actor.name,
+    now,
+  }, input.id, (numbered) => ({ row: { ...buildIncoming({ ...input, seq: numbered.seq }, actor, now), ...(link || {}) }, ifMatch: '' }));
 }
 
-/** Phát hành công văn đi: cấp số đi đúng năm trên văn bản, trong cùng giao dịch với hồ sơ. */
+/** Phát hành công văn đi: cấp số đi đúng năm trên văn bản, cùng lô với hồ sơ. */
 export async function issueOutgoing(row: OutgoingDoc, actor: { uid: string; name: string }, now: string): Promise<OutgoingDoc> {
-  return runTransaction(db, async (tx) => {
-    const numbered = await reserveInTransaction(tx, {
-      entity: row.entity,
-      year: row.year,
-      book: 'OUT',
-      actorUid: actor.uid,
-      actorName: actor.name,
-      now,
-    }, row.id);
-    const next = applyOutgoingNumber(row, numbered.seq, numbered.prefix, actor.name, now);
-    tx.set(doc(db, OFFICE_COLLECTION, next.id), next);
-    return next;
-  });
+  return withNumber({
+    entity: row.entity,
+    year: row.year,
+    book: 'OUT',
+    actorUid: actor.uid,
+    actorName: actor.name,
+    now,
+  }, row.id, (numbered) => ({ row: applyOutgoingNumber(row, numbered.seq, numbered.prefix, actor.name, now) }));
 }
 
 /** Đặt ký hiệu cho năm đang chọn. Chưa có sổ thì mở sổ với số 0, chưa cấp số nào. */
@@ -157,16 +179,15 @@ export async function saveSymbolPrefix(args: {
   const prefix = args.prefix.trim().toUpperCase();
   const actorName = args.actorName.slice(0, 120);
   const id = counterDocId(args.entity, args.year, 'OUT');
-  const ref = doc(db, OFFICE_COLLECTION, id);
-  const snap = await getDoc(ref);
+  const snap = await getDoc(doc(db, OFFICE_COLLECTION, id));
   if (snap.exists()) {
-    await updateDoc(ref, { prefix, updatedAt: args.now, updatedBy: actorName });
+    await writeRegisterDocs([{ id, data: { prefix, updatedAt: args.now, updatedBy: actorName }, merge: true, ifMatch: matchOf(snap) }]);
     return;
   }
   const created = blankCounter(args.entity, args.year, 'OUT', { uid: args.actorUid, name: args.actorName }, args.now, prefix);
   created.seq = 0;
   created.prefix = prefix;
-  await setDoc(ref, created);
+  await writeRegisterDocs([{ id, data: created as unknown as Record<string, unknown>, merge: false, ifMatch: '' }]);
 }
 
 const DUE_LIMIT = 200;

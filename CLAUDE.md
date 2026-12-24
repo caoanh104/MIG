@@ -29,9 +29,13 @@ npx vite build              # build production
 npm run test:rules          # test SLA + Firestore rules + Storage rules (cần Java; tự bật emulator)
 ```
 
+Kiểm tra tự động trên GitHub nằm trong **một** workflow `mig-continuous-qa.yml` (bảng đối chiếu: `docs/qa/ci-gop-20261223.md`). Test bảo mật mới thì đặt vào `docs/qa/tests` hoặc nối vào `test:rules`, `test:grant`, **không tạo workflow riêng**: kho riêng tư tính tiền theo phút chạy.
+
 `npm run test:rules` dùng các cổng 8080, 9099, 9199. Nếu đã có emulator chạy sẵn thì phải tắt trước.
 
 Rules production **không** phát hành bằng Firebase CLI. `firebase deploy`, `firebase deploy --only storage` và `firebase deploy --only firestore` / `firestore:rules` đều bị cấm nếu không chủ đích: project dùng chung với ứng dụng khác. `.firebaserc` không có project mặc định — mọi lệnh CLI phải có `--project`. `firebase.json` trỏ Firestore tới CSDL có tên `ai-studio-migenterprisepla-81a490a9-3dae-4246-986a-7e31b2ea7156` và Storage tới bucket `mig-enterprise-support` (target `mig-support`) để emulator nạp đúng rules. Người vận hành vẫn phát hành bằng script riêng.
+
+Hàm chạy theo sự kiện (`onDocumentWritten`: `syncDeptChatRooms`, `syncDeptChatRoomsOnEmployee`, `keepCustomerSignature`, `syncErpUserAccess`) cần tài khoản dịch vụ của trigger có `roles/run.invoker` trên dịch vụ Cloud Run của chính hàm đó. `firebase deploy` không tự cấp cho tài khoản dịch vụ riêng: thiếu thì hàm bị 403 và không bao giờ chạy, dù deploy báo thành công. Sau khi phát hành hàm loại này, chạy `python3 scripts/check-event-triggers.py` (chỉ đọc) và cấp quyền theo lệnh nó in ra.
 
 `getBlob` (mở tệp hỗ trợ và chứng từ đơn) cần CORS trên bucket `mig-enterprise-support` cho `https://mig-enterprise-platform-249132769799.asia-southeast1.run.app` và `https://mig-enterprise-platform.ai.studio`. Đặt CORS lúc deploy. Nếu trình duyệt chặn, giao diện báo lỗi tiếng Việt, không có link tải vĩnh viễn.
 

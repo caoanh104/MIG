@@ -24,6 +24,8 @@ import { Modal } from '../../common/Modal';
 
 interface ChartOfAccountsPanelProps {
   selectedEntity: LegalEntityId;
+  /** Mở từ phiếu thiếu tài khoản: bắt đầu ở pháp nhân của phiếu, không theo pháp nhân đang xem. */
+  startEntity?: CompanyEntity | null;
   entries: readonly LedgerEntry[];
   ledgerReady: boolean;
   ledgerFailed?: boolean;
@@ -50,6 +52,7 @@ function auditOf(actorName: string) {
 
 export default function ChartOfAccountsPanel({
   selectedEntity,
+  startEntity = null,
   entries,
   ledgerReady,
   ledgerFailed = false,
@@ -59,7 +62,7 @@ export default function ChartOfAccountsPanel({
   onShowToast
 }: ChartOfAccountsPanelProps) {
   const locked = asEntity(selectedEntity);
-  const [entity, setEntity] = useState<CompanyEntity>(locked || 'MIG');
+  const [entity, setEntity] = useState<CompanyEntity>(startEntity || locked || 'MIG');
   const [query, setQuery] = useState('');
   const [manualOpen, setManualOpen] = useState<Record<string, boolean>>({});
   const [editor, setEditor] = useState<EditorState | null>(null);
@@ -70,8 +73,8 @@ export default function ChartOfAccountsPanel({
   const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    if (locked) setEntity(locked);
-  }, [locked]);
+    if (locked && !startEntity) setEntity(locked);
+  }, [locked, startEntity]);
 
   useEffect(() => {
     setEditor(null);
@@ -92,7 +95,9 @@ export default function ChartOfAccountsPanel({
   const persist = async (rows: CompanyChartAccount[], success: string, expectedUpdatedAt: string) => {
     const normalized = normalizeCompanyChart(rows);
     const error =
-      normalized.dropped > 0 || normalized.rows.length !== rows.length ? validateCompanyChart(rows) : null;
+      rows.length > normalized.rows.length || normalized.dropped > 0 || normalized.rows.length !== rows.length
+        ? validateCompanyChart(rows) || 'Có tài khoản không hợp lệ: mã phải là chữ số, không trùng, và tài khoản cha phải là tiền tố đang có.'
+        : null;
     if (error) {
       onShowToast(error, 'error');
       return false;
@@ -129,6 +134,7 @@ export default function ChartOfAccountsPanel({
       editor.revision
     );
     if (ok && parentCode) setManualOpen((current) => ({ ...current, [parentCode]: true }));
+    if (ok && editor.kind === 'add' && !parentCode) setManualOpen((current) => ({ ...current, [editor.code]: true }));
   };
 
   const toggleActive = async (account: ChartAccount) => {
@@ -209,8 +215,8 @@ export default function ChartOfAccountsPanel({
         <div>
           <h4 className="text-sm font-bold text-slate-900">Hệ thống tài khoản</h4>
           <p className="text-[11px] text-slate-500 mt-0.5 max-w-2xl">
-            Danh mục Thông tư 200 là gốc. Pháp nhân {entity} thêm tài khoản cấp 3 (5 số) và cấp 4 (6 số), hoặc đổi tên tài khoản có sẵn.
-            Tài khoản ngừng theo dõi không hiện khi định khoản, chứng từ cũ vẫn đọc được tên.
+            Danh mục Thông tư 200 là gốc. Pháp nhân {entity} thêm tài khoản cấp 1 (3 số), cấp 2 (4 số), cấp 3 (5 số) và cấp 4 (6 số) chưa có trong Thông tư 200, hoặc đổi tên tài khoản có sẵn.
+            Tài khoản cấp 2 phải có cấp 1 tương ứng. Tài khoản ngừng theo dõi không hiện khi định khoản, chứng từ cũ vẫn đọc được tên.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -245,6 +251,26 @@ export default function ChartOfAccountsPanel({
               >
                 <FileSpreadsheet className="w-3.5 h-3.5" />
                 {reading ? 'Đang đọc...' : 'Nhập từ Excel'}
+              </button>
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() =>
+                  setEditor({
+                    kind: 'add',
+                    parent: '',
+                    parentName: '',
+                    code: '',
+                    name: '',
+                    nameEn: '',
+                    nature: '',
+                    revision: catalogueStamp()
+                  })
+                }
+                className="px-3 py-1.5 rounded-lg text-xs font-bold bg-white border border-slate-300 text-slate-800 inline-flex items-center gap-1.5 disabled:opacity-60"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                Thêm cấp 1
               </button>
             </>
           )}
@@ -295,17 +321,27 @@ export default function ChartOfAccountsPanel({
           }}
         >
           <div className="sm:col-span-2 font-bold text-slate-800">
-            {editor.kind === 'add' ? `Thêm tài khoản con của ${editor.parent} — ${editor.parentName}` : `Đổi tên ${editor.code}`}
+            {editor.kind === 'add'
+              ? editor.parent
+                ? `Thêm tài khoản con của ${editor.parent} — ${editor.parentName}`
+                : 'Thêm tài khoản cấp 1'
+              : `Đổi tên ${editor.code}`}
           </div>
           {editor.kind === 'add' && (
             <label className="block">
               <span className="font-semibold text-slate-700">Số tài khoản</span>
               <input
                 required
+                inputMode="numeric"
                 value={editor.code}
                 onChange={(event) => setEditor({ ...editor, code: event.target.value.replace(/\D/g, '').slice(0, 6) })}
                 className="mt-1 w-full p-2 bg-white border border-slate-300 rounded-lg font-mono"
               />
+              <span className="block mt-1 text-[10px] text-slate-500">
+                {editor.parent
+                  ? 'Mã 4 đến 6 số, bắt đầu bằng tài khoản cha. Giữ số 0 đầu nếu có.'
+                  : 'Mã cấp 1 gồm 3 số, chưa có trong Thông tư 200. Giữ số 0 đầu, ví dụ 002.'}
+              </span>
             </label>
           )}
           <label className="block">

@@ -88,6 +88,9 @@ export interface ScanRecord {
   requestedByUid: string;
   history: StatusEvent[];
   rejectReason?: string;
+  /** Kế hoạch sản xuất / thực hiện đã duyệt mà lần quét thuộc về (lưu đồ VI). Bản cũ không có. */
+  planId?: string;
+  contractCode?: string;
   updatedAt: string;
 }
 

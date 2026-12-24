@@ -112,6 +112,20 @@ export const SUBSYSTEM_THEMES: Record<SubsystemCode, SubsystemColorTheme> = {
     softBadge: 'bg-emerald-100 text-emerald-800 border-emerald-200'
   },
   'KD09': INDIGO_SALES_THEME,
+  'CN1': {
+    name: 'Teal Branch',
+    activeBg: 'bg-gradient-to-r from-teal-600 to-cyan-700 text-white',
+    activeBorder: 'border-teal-600',
+    activeShadow: 'shadow-teal-600/25',
+    iconBoxBg: 'bg-teal-100 group-hover:bg-teal-200',
+    iconText: 'text-teal-700',
+    numBadge: 'text-teal-800 bg-teal-50 border-teal-200',
+    headerBarGradient: 'from-teal-600 via-cyan-600 to-sky-700',
+    headerTintBg: 'bg-gradient-to-br from-white via-white to-teal-50/70',
+    headerBorder: 'border-teal-200/80',
+    primaryBtn: 'bg-teal-600 hover:bg-teal-700 text-white',
+    softBadge: 'bg-teal-100 text-teal-800 border-teal-200'
+  },
   'KD10': ROYAL_LEGAL_THEME,
   'KD11': {
     name: 'Purple SLA Care',
@@ -350,6 +364,34 @@ export const SUBSYSTEM_THEMES: Record<SubsystemCode, SubsystemColorTheme> = {
     headerBorder: 'border-amber-200/80',
     primaryBtn: 'bg-amber-600 hover:bg-amber-700 text-white',
     softBadge: 'bg-amber-100 text-amber-900 border-amber-200'
+  },
+  '27_HANH_CHINH': {
+    name: 'Sky Office',
+    activeBg: 'bg-gradient-to-r from-sky-700 to-cyan-800 text-white',
+    activeBorder: 'border-sky-700',
+    activeShadow: 'shadow-sky-700/25',
+    iconBoxBg: 'bg-sky-100 group-hover:bg-sky-200',
+    iconText: 'text-sky-800',
+    numBadge: 'text-sky-800 bg-sky-50 border-sky-200',
+    headerBarGradient: 'from-sky-700 via-cyan-700 to-slate-800',
+    headerTintBg: 'bg-gradient-to-br from-white via-white to-sky-50/70',
+    headerBorder: 'border-sky-200/80',
+    primaryBtn: 'bg-sky-700 hover:bg-sky-800 text-white',
+    softBadge: 'bg-sky-100 text-sky-900 border-sky-200'
+  },
+  '24_CHAM_CONG': {
+    name: 'Sky Attendance',
+    activeBg: 'bg-gradient-to-r from-sky-700 to-cyan-700 text-white',
+    activeBorder: 'border-sky-700',
+    activeShadow: 'shadow-sky-700/25',
+    iconBoxBg: 'bg-sky-100 group-hover:bg-sky-200',
+    iconText: 'text-sky-800',
+    numBadge: 'text-sky-800 bg-sky-50 border-sky-200',
+    headerBarGradient: 'from-sky-700 via-cyan-700 to-slate-700',
+    headerTintBg: 'bg-gradient-to-br from-white via-white to-sky-50/70',
+    headerBorder: 'border-sky-200/80',
+    primaryBtn: 'bg-sky-700 hover:bg-sky-800 text-white',
+    softBadge: 'bg-sky-100 text-sky-900 border-sky-200'
   },
   '25_TUYEN_DUNG_KPI': {
     name: 'Rose People',

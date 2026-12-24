@@ -7,6 +7,7 @@ import {
   ERPCmsPost
 } from '../types/erp';
 import { SUBSYSTEMS } from './migData';
+import { TTPTSP_DEPT_PERMISSION } from '../utils/ttptsp';
 
 export const ALL_SUBSYSTEM_CODES: string[] = SUBSYSTEMS.map((s) => s.code);
 
@@ -16,7 +17,7 @@ export const DEPARTMENT_DIRECTORY: Record<
 > = {
   BAN_TONG_GIAM_DOC: {
     name: 'Ban Tổng Giám đốc',
-    lead: 'TS. Hà Trần Minh (Chủ tịch HĐ Cố vấn) • ThS. Sử Từ Tân (Tổng Giám đốc)',
+    lead: 'ThS. Sử Từ Tân (Tổng Giám đốc) • Nguyễn Quang Huy, Lê Ngọc Hà, Lê Minh Khánh (Phó Tổng Giám đốc 1, 2, 3)',
     badgeColor: 'bg-red-100 text-red-800 border-red-200'
   },
   PHONG_KINH_DOANH: {
@@ -25,13 +26,13 @@ export const DEPARTMENT_DIRECTORY: Record<
     badgeColor: 'bg-indigo-100 text-indigo-800 border-indigo-200'
   },
   KHOI_RD_CONG_NGHE: {
-    name: 'Ban Công nghệ • Trung tâm nghiên cứu phát triển sản phẩm',
+    name: 'Ban Công nghệ',
     lead: 'KS. Trần Đức Minh (Trưởng khối R&D)',
     badgeColor: 'bg-violet-100 text-violet-800 border-violet-200'
   },
   PHONG_TAI_CHINH_KE_TOAN: {
     name: 'Tài chính – Kế toán',
-    lead: 'ThS. Nguyễn Quang Huy (Kế toán trưởng)',
+    lead: 'Hoàng Thị Hương (Kế toán trưởng); Nguyễn Quang Huy (Phó TGĐ 1 phụ trách tài chính)',
     badgeColor: 'bg-emerald-100 text-emerald-800 border-emerald-200'
   },
   KHOI_SAN_XUAT_MES: {
@@ -58,6 +59,12 @@ export const DEPARTMENT_DIRECTORY: Record<
     name: 'Bảo hành & CSKH (cơ cấu cũ)',
     lead: 'KS. Lê Đức Thắng (Trưởng bộ phận Triển khai)',
     badgeColor: 'bg-purple-100 text-purple-800 border-purple-200'
+  },
+  TT_NC_PTSP: {
+    name: 'Trung tâm nghiên cứu phát triển sản phẩm',
+    // Không ghi tên người: Trưởng Trung tâm là tài khoản có vai trò Trưởng phòng trong nhóm quyền này.
+    lead: 'Trưởng Trung tâm (gán ở phân hệ 20)',
+    badgeColor: 'bg-cyan-100 text-cyan-800 border-cyan-200'
   }
 };
 
@@ -91,7 +98,7 @@ export const INITIAL_USERS: ERPUserAccount[] = [
     username: 'hatranminh',
     alternateEmails: ['hatranminh@gmail.com', 'minh.hatran@mig.com.vn'],
     fullName: 'TS. Hà Trần Minh',
-    title: 'Chủ Tịch Hội Đồng Cố Vấn / Ban Giám Đốc MIG',
+    title: 'Giám đốc MVN kiêm Trưởng phòng Phòng đầu tư',
     departmentCode: 'BAN_TONG_GIAM_DOC',
     departmentName: 'Ban Tổng Giám Đốc & Hội Đồng Cố Vấn',
     role: 'DEPT_HEAD',
@@ -129,7 +136,7 @@ export const INITIAL_USERS: ERPUserAccount[] = [
     username: 'nguyenquanghuy',
     alternateEmails: ['nguyenquanghuy.mig@gmail.com'],
     fullName: 'ThS. Nguyễn Quang Huy',
-    title: 'Kế Toán Trưởng / Giám Đốc Tài Chính',
+    title: 'Phó Tổng Giám đốc 1 phụ trách tài chính, kiêm Trưởng phòng Mua hàng',
     departmentCode: 'PHONG_TAI_CHINH_KE_TOAN',
     departmentName: 'Phòng Tài Chính - Kế Toán',
     role: 'DEPT_HEAD',
@@ -254,6 +261,7 @@ export const INITIAL_DEPT_PERMISSIONS: ERPDepartmentPermission[] = [
       'KD11',
       '13_TRIEN_KHAI_DA',
       '14_DICH_VU_BAO_HANH',
+      '17_TAI_SAN',
       '18_HO_SO_NANG_LUC',
       '19_CONG_VIEC_PHE_DUYET',
       '21_KIEM_SOAT_TAI_LIEU'
@@ -309,6 +317,8 @@ export const INITIAL_DEPT_PERMISSIONS: ERPDepartmentPermission[] = [
       'KD08',
       'KD10',
       '08_MUA_HANG_GIA_CONG',
+      // Kế toán khóa sổ kho tháng (máy chủ chỉ cho TC-KT / Ban TGĐ) để chốt giá xuất cho giá thành 154.
+      '09_KHO_TRUY_XUAT',
       '15_TAI_CHINH',
       '17_TAI_SAN',
       '19_CONG_VIEC_PHE_DUYET',
@@ -399,6 +409,7 @@ export const INITIAL_DEPT_PERMISSIONS: ERPDepartmentPermission[] = [
       '01_DIEU_HANH',
       '03_TO_CHUC',
       '16_NHAN_SU',
+      '24_CHAM_CONG',
       '25_TUYEN_DUNG_KPI',
       '17_TAI_SAN',
       '18_HO_SO_NANG_LUC',
@@ -432,7 +443,8 @@ export const INITIAL_DEPT_PERMISSIONS: ERPDepartmentPermission[] = [
     canSignSeal: false,
     canExportPrint: true,
     updatedAt: '2026-10-29T08:00:00.000Z'
-  }
+  },
+  TTPTSP_DEPT_PERMISSION
 ];
 
 export const INITIAL_LOGIN_LOGS: ERPLoginLog[] = [

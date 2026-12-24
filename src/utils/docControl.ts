@@ -154,6 +154,7 @@ export const DOC_DEPARTMENTS: Array<{ code: string; label: string }> = [
   { code: 'PHONG_HANH_CHINH_NHAN_SU', label: 'Phòng hành chính nhân sự' },
   { code: 'PHONG_CSKH_BAO_HANH', label: 'Phòng CSKH bảo hành' },
   { code: 'PHONG_TAI_CHINH_KE_TOAN', label: 'Phòng tài chính kế toán' },
+  { code: 'TT_NC_PTSP', label: 'Trung tâm nghiên cứu PTSP' },
 ];
 
 const LINK_VALUE = /^[A-Za-z0-9_.:-]{1,140}$/;

@@ -1,4 +1,5 @@
 import { LegalEntityId, SubsystemCode } from './mig';
+import type { BankName } from '../accounting/types';
 import type { ProjectBomLine } from '../utils/projectBom';
 
 export interface DigitalSignatureInfo {
@@ -10,6 +11,10 @@ export interface DigitalSignatureInfo {
   method: 'draw' | 'auto' | 'upload';
   hasRedSeal?: boolean;
   ipOrDevice?: string;
+  /** Khách ký một chứng từ của hợp đồng: chữ ký này thuộc chứng từ đó, không phải hợp đồng (src/utils/customerSignature.ts). */
+  signedFor?: { type: 'paymentRequest' | 'liquidation'; id: string };
+  /** Chữ ký khách trên chính hợp đồng đã có trước khi ký chứng từ. */
+  contractSignature?: DigitalSignatureInfo;
 }
 
 export type DecisionRoleType =
@@ -148,6 +153,10 @@ export interface ERPLead {
   feasibilityStatus?: FeasibilityStatus;
   feasibilityApprovalId?: string;
   feasibilityComment?: string;
+  /** Lưu đồ bước I: hồ sơ dự án có cấu trúc (thay cho một ô chữ). Thiếu trường: cơ hội cũ. */
+  projectProfile?: ProjectProfile;
+  /** Lưu đồ bước II: báo giá đầu vào của nhà cung cấp cho cơ hội này. */
+  inputQuotes?: SupplierInputQuote[];
   updatedAt: string;
 }
 
@@ -327,7 +336,11 @@ export interface ERPQuote {
     | 'ACCEPTED'
     | 'REJECTED'
     | 'EXPIRED'
-    | 'CONVERTED';
+    | 'CONVERTED'
+    /** Lưu đồ bước III: khách đề nghị chỉnh giá, Kinh doanh sửa giá và trình lại tờ trình. */
+    | 'NEGOTIATING';
+  /** Các vòng thương lượng giá với khách (mới nhất ở cuối). */
+  negotiationRounds?: QuoteNegotiationRound[];
   convertedContractId?: string;
   opportunityId?: string;
   orderType?: OrderType;
@@ -439,6 +452,8 @@ export interface ERPContract {
   ownerUnitId?: string;
   callOffs?: ContractCallOff[];
   collaboration?: ContractCollaboration;
+  /** Đã nhận hàng đối tác cấp, theo id phần việc. Chỉ máy chủ ghi. */
+  partnerReceipts?: Record<string, ContractPartnerReceipt>;
   researchMilestones?: ContractResearchMilestone[];
   signDate: string;
   quoteId?: string;
@@ -485,7 +500,48 @@ export interface ERPContract {
   signToken?: string;
   partyASignature?: DigitalSignatureInfo;
   partyBSignature?: DigitalSignatureInfo;
+  /** Chữ ký khách theo từng chứng từ, chỉ máy chủ ghi (functions/src/signingSnapshot.ts). */
+  customerSignatures?: Record<string, DigitalSignatureInfo & { keptAt?: string }>;
+  /** Lưu đồ V10.03 bước IV: yêu cầu đặt cọc do Kinh doanh ghi. Xem src/utils/contractGates.ts. */
+  depositRequirement?: ContractDepositRequirement | null;
+  /** Ban TGĐ cho phép bắt đầu sản xuất / mua NVL khi chưa nhận đủ cọc. */
+  depositWaiver?: ContractGateStamp | null;
+  /** PO của khách và bản hợp đồng đã ký (Storage mig-orders/<pháp nhân>/<id hợp đồng>/...). */
+  contractFiles?: ContractFile[];
   updatedAt: string;
+}
+
+export interface ContractDepositRequirement {
+  /** AMOUNT: số tiền cố định; PERCENT: % giá trị hợp đồng. */
+  mode: 'AMOUNT' | 'PERCENT';
+  value: number;
+  /** Số tiền cọc đã quy ra đồng tại lúc ghi. */
+  amountVnd: number;
+  /** Hạn nộp cọc YYYY-MM-DD. */
+  dueDate: string;
+  /** true: chưa nhận cọc thì chưa cho bắt đầu sản xuất / mua NVL (chặn mềm, Ban TGĐ cho phép được). */
+  blockStart: boolean;
+  note: string;
+  by: string;
+  byUid: string;
+  at: string;
+}
+
+export interface ContractGateStamp {
+  by: string;
+  byUid: string;
+  at: string;
+  note: string;
+}
+
+export interface ContractFile {
+  kind: 'PO' | 'SIGNED';
+  name: string;
+  storagePath: string;
+  contentType: string;
+  size: number;
+  at: string;
+  byUid: string;
 }
 
 // KD07 — QUẢN LÝ DỰ ÁN, THEO DÕI LỢI NHUẬN, PHÂN CÔNG VAI TRÒ & NHIỆM VỤ THEO HỢP ĐỒNG GẮN VỚI KPI
@@ -612,6 +668,8 @@ export interface ERPPayment {
   entity: 'MIG' | 'MVN' | 'MSG';
   /** Trùng id tài liệu. Rules tạo phiếu thu bắt receiptCode == docId. */
   receiptCode?: string;
+  /** Mã của lần lập, để bấm lại sau lỗi mạng không sinh phiếu thứ hai. */
+  createKey?: string;
   updatedAt: string;
 }
 
@@ -877,7 +935,7 @@ export interface ERPExpense {
   kind?: string;
   bankAccounts?: Array<{
     id: string;
-    bank: 'MB' | 'TCB';
+    bank: BankName;
     accountNumber: string;
     currency: 'VND' | 'USD';
     ledgerAccount: '1121' | '1122';
@@ -926,6 +984,11 @@ export interface ERPEmployee {
   qualification?: string;
   /** Bậc trình độ kỹ năng nghề. */
   skillLevel?: string;
+  /**
+   * Kiêm nhiệm / điều chuyển / biệt phái sang đơn vị khác (utils/personnelSecondment.ts).
+   * Không đổi hợp đồng lao động hay lương. Chỉ Hành chính – Nhân sự, Ban TGĐ, quản trị được sửa.
+   */
+  secondments?: Array<Record<string, unknown>>;
 }
 
 export interface AssetAssignmentRecord {
@@ -1012,7 +1075,9 @@ export type ERPDepartmentCode =
   | 'PHONG_MUA_HANG_KHO'
   | 'PHONG_QA_QC'
   | 'PHONG_HANH_CHINH_NHAN_SU'
-  | 'PHONG_CSKH_BAO_HANH';
+  | 'PHONG_CSKH_BAO_HANH'
+  /** Trung tâm Nghiên cứu phát triển sản phẩm (MIG, khối Phó TGĐ 3). */
+  | 'TT_NC_PTSP';
 
 export interface ERPUserAccount {
   id: string;
@@ -1037,6 +1102,13 @@ export interface ERPUserAccount {
   accountKind?: 'STAFF' | 'CUSTOMER';
   /** true: chặn ứng dụng cho đến khi nhân sự tự đổi mật khẩu và tắt cờ này. */
   mustChangePassword?: boolean;
+  /**
+   * Phòng kiêm nhiệm có quyền thao tác: { mã phòng: hạn (ms) }. Chỉ máy chủ ghi (functions/src/extraDepartments.ts),
+   * rules chặn mọi lần ghi từ ứng dụng. Xem src/utils/extraDepartments.ts.
+   */
+  extraDeptUntil?: Record<string, number>;
+  /** Phòng kiêm nhiệm có quyền trưởng phòng: { mã phòng: hạn (ms) }. Chỉ máy chủ ghi. */
+  extraDeptHeadUntil?: Record<string, number>;
   updatedAt: string;
 }
 
@@ -1101,6 +1173,15 @@ export interface ContractCallOff {
   deliveryDate: string;
   createdAt: string;
   createdByUid: string;
+  /** Hợp đồng sản phẩm tự phát triển: mã sản phẩm đã duyệt phân phối (trùng mã thành phẩm trong kho). */
+  productCode?: string;
+  /** Phiếu chuyển giao sản phẩm sang Chi nhánh 1 đã chốt (erp_ecn). */
+  handoverId?: string;
+  /** Giá sàn lúc thêm đợt và nơi lấy giá (kế hoạch kinh doanh đã duyệt hoặc bảng giá KD04). */
+  floorPriceVnd?: number;
+  floorSource?: string;
+  /** Bắt buộc khi đơn giá thấp hơn giá sàn. */
+  priceReason?: string;
 }
 
 /** Hợp đồng hợp tác làm sản phẩm: bên nào làm phần nào và tiền chia ra sao. */
@@ -1113,6 +1194,23 @@ export interface ContractCollabItem {
   createdByUid: string;
   receivedAt?: string;
   receivedByUid?: string;
+  /** Bản hiển thị do máy chủ ghi cùng partnerReceipts; cổng lập lô chỉ tin partnerReceipts. */
+  receivedQty?: number;
+}
+
+/** Biên nhận hàng đối tác cấp, chỉ hàm máy chủ confirmPartnerGoods ghi (rules chặn trình duyệt). */
+export interface ContractPartnerReceipt {
+  itemId: string;
+  scope: string;
+  qty: number;
+  unit: string;
+  note: string;
+  by: string;
+  byUid: string;
+  at: string;
+  /** Phiếu nhập kho (erp_stock) đã lập ở phân hệ Kho, nếu có. */
+  stockVoucherId: string;
+  stockVoucherCode: string;
 }
 
 export interface ContractCollaboration {
@@ -1134,6 +1232,12 @@ export interface ContractResearchMilestone {
   createdByUid: string;
   acceptedAt?: string;
   acceptedByUid?: string;
+  /** Nhận xét tiến độ / kết quả của mốc (Ban Công nghệ, Kinh doanh). */
+  reviewNote?: string;
+  /** Bằng chứng: đường link tài liệu, ảnh, biên bản (Drive, tài liệu kỹ thuật...). */
+  evidenceLinks?: string[];
+  reviewedAt?: string;
+  reviewedByUid?: string;
 }
 
 export type FeasibilityStatus = 'NONE' | 'PENDING' | 'APPROVED' | 'REJECTED';
@@ -1150,6 +1254,92 @@ export interface PriceCostLine {
   quantity: number;
   costUnit: number;
   sellUnit: number;
+  /** Giá vốn lấy từ báo giá đầu vào này (SupplierInputQuote.id). Không có: gõ tay. */
+  supplierQuoteId?: string;
+  /** Tên nhà cung cấp lúc chọn, để tờ trình đọc được mà không cần mở cơ hội. */
+  supplierName?: string;
+}
+
+/** Mô hình hợp tác trao đổi với khách ở bước I (thiết kế theo yêu cầu, sản phẩm có sẵn, ...). */
+export type CooperationModel =
+  | 'SAN_PHAM_CO_SAN'
+  | 'SAN_XUAT_THEO_THIET_KE_KHACH'
+  | 'LAM_MAU'
+  | 'THIET_KE_THEO_YEU_CAU'
+  | 'HOP_TAC_PHAT_TRIEN'
+  | 'DE_TAI_GIAI_PHAP';
+
+export interface ProjectProfile {
+  /** Yêu cầu, mong muốn của khách: tính năng, yêu cầu kỹ thuật đặc biệt. */
+  requirements: string;
+  expectedQuantity: number;
+  /** Giá mục tiêu (target price) trên một đơn vị, đồng. 0: khách chưa đưa. */
+  targetUnitPriceVnd: number;
+  /** Thời hạn khách mong muốn, yyyy-mm-dd. */
+  desiredDeadline: string;
+  cooperationModel: CooperationModel | '';
+  /** Mô hình hợp đồng gợi ý theo loại đơn và mô hình hợp tác. */
+  suggestedContractModel?: ContractModel | '';
+  /** Phân tích thị trường, tiềm năng sản phẩm (không bắt buộc). */
+  marketNote?: string;
+  updatedAt?: string;
+  updatedBy?: string;
+}
+
+/** Nhà cung cấp (erp_suppliers). */
+export interface ERPSupplier {
+  id: string;
+  code?: string;
+  name: string;
+  /** Mặt hàng cung cấp, ghi ngắn. */
+  items: string;
+  /** Người liên hệ, điện thoại, email. */
+  contact: string;
+  entity: 'MIG' | 'MVN' | 'MSG';
+  createdBy?: string;
+  updatedAt: string;
+}
+
+export interface SupplierQuoteFile {
+  path: string;
+  name: string;
+  size: number;
+  contentType: string;
+  uploadedAt: string;
+  uploadedByUid: string;
+}
+
+/** Một dòng báo giá đầu vào: NCC – mặt hàng – đơn giá – leadtime – tệp báo giá. */
+export interface SupplierInputQuote {
+  id: string;
+  supplierId?: string;
+  supplierName: string;
+  item: string;
+  quantity: number;
+  unitPriceVnd: number;
+  leadTimeDays: number;
+  validUntil?: string;
+  note?: string;
+  file?: SupplierQuoteFile | null;
+  createdAt: string;
+  createdBy?: string;
+}
+
+/** Một vòng khách đề nghị chỉnh giá. */
+export interface QuoteNegotiationRound {
+  round: number;
+  requestedAt: string;
+  requestedBy: string;
+  customerRequest: string;
+  /** Tổng tiền (gồm VAT) khách đề nghị. 0: khách không nêu số. */
+  customerTargetTotal?: number;
+  /** Tổng tiền báo giá lúc khách đề nghị. */
+  previousTotal: number;
+  /** Kết quả: REVISED = sửa giá trình lại, KEPT = khách giữ giá cũ. */
+  outcome?: 'REVISED' | 'KEPT';
+  revisedTotal?: number;
+  closedAt?: string;
+  closedBy?: string;
 }
 
 export interface PlanMilestone {
@@ -1158,6 +1348,16 @@ export interface PlanMilestone {
   owner: string;
   startDate: string;
   dueDate: string;
+  /** Kế hoạch sản xuất (MVN): số lượng cần làm trong mốc. Xem utils/productionPlan.ts. */
+  plannedQty?: number;
+  /** Công suất chuyền (sản phẩm / ngày làm việc). */
+  capacityPerDay?: number;
+  /** Số người cần cho mốc. */
+  headcount?: number;
+  /** Thiết bị, chuyền dùng cho mốc. */
+  equipment?: string;
+  /** Mẫu kế hoạch đơn R&D: giai đoạn của mốc (THIET_KE, MAU, THU_NGHIEM, HOAN_THIEN, CHUYEN_GIAO). */
+  phase?: string;
 }
 
 export interface SalesApprovalSettings {
@@ -1176,6 +1376,8 @@ export interface ExecutionPlan {
   entity: 'MIG' | 'MVN' | 'MSG';
   title: string;
   planKind: 'THUC_HIEN' | 'SAN_XUAT';
+  /** Kế hoạch sản xuất: số người có thể bố trí cùng lúc (để cảnh báo quá tải nhân lực). */
+  availableHeadcount?: number;
   opportunityId?: string;
   contractId?: string;
   contractCode?: string;
@@ -1189,7 +1391,39 @@ export interface ExecutionPlan {
   requesterUid?: string;
   createdByUid?: string;
   rejectReason?: string;
+  /** Lưu đồ V10.03 bước V: khách đã đồng ý tiến độ (Kinh doanh ghi trước khi trình). */
+  customerAgreement?: PlanCustomerAgreement | null;
+  /** Tổng dự toán chi phí lấy từ tờ trình giá đã duyệt của hợp đồng. */
+  costEstimate?: PlanCostEstimate | null;
+  /** Leadtime Kinh doanh thu thập từ Mua hàng, Công nghệ, nhà cung cấp (ngày). */
+  leadtimes?: PlanLeadtimes | null;
   updatedAt: string;
+}
+
+export interface PlanCustomerAgreement {
+  /** Ngày khách đồng ý, YYYY-MM-DD. */
+  agreedOn: string;
+  /** Cách khách xác nhận, ghi chú. */
+  note: string;
+  /** Bằng chứng: số email, biên bản, đường link tài liệu. */
+  evidence: string;
+  by: string;
+  byUid: string;
+  at: string;
+}
+
+export interface PlanCostEstimate {
+  costVnd: number;
+  sellingVnd: number;
+  /** Mã tờ trình giá làm nguồn. */
+  sheetId: string;
+}
+
+export interface PlanLeadtimes {
+  purchaseDays: number;
+  techDays: number;
+  supplierDays: number;
+  note: string;
 }
 
 export interface ERPApprovalRequest {
@@ -1234,6 +1468,16 @@ export interface ERPApprovalRequest {
   milestones?: PlanMilestone[];
   /** Tờ trình giá: Phòng Tài chính - Kế toán xác nhận giá bán trước khi Ban TGĐ duyệt (lưu đồ V10.03). */
   financeConfirm?: PriceFinanceConfirm | null;
+  /** Duyệt nhận làm đơn R&D: Trưởng phòng KD (hoặc Ban TGĐ ghi thay) đánh giá khả thi/rủi ro trước Ban TGĐ. */
+  headReview?: FeasibilityHeadReview | null;
+  /** Duyệt nhận làm đơn: bản chụp hồ sơ dự án lúc trình (lưu đồ bước I). */
+  projectProfile?: ProjectProfile;
+  /** Đơn chấm công / nghỉ phép / làm thêm: bước quản lý trực tiếp rồi Hành chính – Nhân sự. */
+  attStep?: 'QUAN_LY' | 'HCNS';
+  deptCode?: string;
+  managerUid?: string;
+  /** Dòng hàng khách thấy, khóa cùng phiếu giá khi phát hành báo giá. */
+  quoteItems?: QuoteLineItem[];
   updatedAt: string;
 }
 
@@ -1242,6 +1486,18 @@ export interface PriceFinanceConfirm {
   byUid: string;
   at: string;
   note: string;
+}
+
+export interface FeasibilityHeadReview {
+  by: string;
+  byUid: string;
+  at: string;
+  /** true: đồng ý, phiếu chờ Ban TGĐ duyệt. false: không đồng ý, Kinh doanh sửa và trình lại. */
+  agree: boolean;
+  /** Nhận xét khả thi và rủi ro. */
+  note: string;
+  /** Tư cách người ghi: Trưởng phòng KD, hoặc Ban TGĐ ghi thay. */
+  role: 'TRUONG_PHONG_KD' | 'BAN_TGD';
 }
 
 export interface ERPCmsPost {

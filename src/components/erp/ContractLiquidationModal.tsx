@@ -3,9 +3,12 @@ import React, { useState } from 'react';
 import { ERPContract, ContractLiquidation } from '../../types/erp';
 import {
   getCompanyProfile,
-  generateAutoSignatureDataUrl,
   numberToVietnameseWords
 } from '../../config/company';
+import { vietnamDate, vietnamYear } from '../../utils/vietnamYear';
+import { hasWrongRepresentative, representativeSignature } from '../../utils/companyRepresentative';
+import { RepresentativeNotice } from './RepresentativeNotice';
+import { copyContractLink } from '../../lib/signingSnapshotApi';
 import {
   printLiquidationA4,
   exportLiquidationToWord,
@@ -49,8 +52,8 @@ export const ContractLiquidationModal: React.FC<ContractLiquidationModalProps> =
   const [isEditing, setIsEditing] = useState(!existing);
   const [copiedLink, setCopiedLink] = useState(false);
 
-  const [code, setCode] = useState(existing?.code || `BBTL-2026/${contract.code.split('/').pop() || 'MIG'}`);
-  const [date, setDate] = useState(existing?.date || new Date().toLocaleDateString('vi-VN'));
+  const [code, setCode] = useState(existing?.code || `BBTL-${vietnamYear()}/${contract.code.split('/').pop() || company.id}`);
+  const [date, setDate] = useState(existing?.date || vietnamDate());
   const [paidAmount, setPaidAmount] = useState<number>(existing?.paidAmount ?? paidVal);
   const [paymentTerms, setPaymentTerms] = useState(
     existing?.paymentTerms ||
@@ -86,20 +89,7 @@ export const ContractLiquidationModal: React.FC<ContractLiquidationModalProps> =
     warrantyCommitment,
     status: computedRemaining === 0 ? 'LIQUIDATED' : 'DRAFT',
     partyASignature: existing?.partyASignature,
-    partyBSignature: existing?.partyBSignature || {
-      signed: true,
-      signerName: company.representativeName,
-      signerTitle: company.representativeTitle,
-      signedAt: new Date().toLocaleString('vi-VN'),
-      signatureDataUrl: generateAutoSignatureDataUrl(
-        company.representativeName,
-        company.representativeTitle,
-        true,
-        contract.entity
-      ),
-      method: 'auto',
-      hasRedSeal: true
-    }
+    partyBSignature: existing?.partyBSignature || representativeSignature(contract.entity)
   };
 
   const handleSaveLiquidation = async (e: React.FormEvent) => {
@@ -110,7 +100,14 @@ export const ContractLiquidationModal: React.FC<ContractLiquidationModalProps> =
         ...contract,
         paidAmount: Number(paidAmount) || 0,
         status: computedRemaining === 0 ? 'liquidated' : contract.status,
-        liquidation: currentLiquidation,
+        // Lưu lại = lập lại: bỏ chữ ký ghi nhầm người đại diện của MIG trên giấy MVN/MSG.
+        liquidation: hasWrongRepresentative(contract.entity, currentLiquidation.partyBSignature)
+          ? {
+              ...currentLiquidation,
+              // Hợp đồng được ghi gộp nên phải ghi null; bỏ trống thì chữ ký cũ vẫn còn trên máy chủ.
+              partyBSignature: representativeSignature(contract.entity) ?? (null as unknown as undefined)
+            }
+          : currentLiquidation,
         updatedAt: new Date().toISOString()
       };
       await onSaveContract(updatedContract);
@@ -120,9 +117,8 @@ export const ContractLiquidationModal: React.FC<ContractLiquidationModalProps> =
     }
   };
 
-  const handleCopySigningLink = () => {
-    const url = getPublicSigningUrl('liquidation', contract.id, currentLiquidation.id);
-    navigator.clipboard.writeText(url);
+  const handleCopySigningLink = async () => {
+    if (!(await copyContractLink(contract, getPublicSigningUrl('liquidation', contract.id, currentLiquidation.id)))) return;
     setCopiedLink(true);
     setTimeout(() => setCopiedLink(false), 3000);
   };
@@ -265,6 +261,8 @@ export const ContractLiquidationModal: React.FC<ContractLiquidationModalProps> =
                 />
               </div>
 
+              <RepresentativeNotice entity={contract.entity} />
+
               <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-200">
                 <button
                   type="submit"
@@ -272,7 +270,7 @@ export const ContractLiquidationModal: React.FC<ContractLiquidationModalProps> =
                   className="px-5 py-2.5 bg-purple-600 hover:bg-purple-700 text-white rounded-lg font-bold flex items-center gap-1.5 shadow-xs"
                 >
                   <Save className="w-4 h-4" />
-                  {saving ? 'Đang lưu Firestore...' : 'Lưu Biên Bản Thanh Lý & Xem Bản In A4'}
+                  {saving ? 'Đang lưu...' : 'Lưu Biên Bản Thanh Lý & Xem Bản In A4'}
                 </button>
               </div>
             </form>

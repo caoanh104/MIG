@@ -3,10 +3,11 @@ import { effectiveChartFor } from './chartCatalogue';
 import { isIsoDate, viFromIso } from './bankCatalogue';
 import { isConfirmedReceipt } from '../utils/financeReceipt';
 import { parseViDate } from '../utils/viDate';
+import { bankSideOf, unassignedBankSides } from './bankSide';
 import type {
-  BankAccountRecord,
   BankCurrencySummary,
   BankDetailLedger,
+  BankSource,
   BankSummary,
   BankSummaryRow,
   CompanyEntity,
@@ -14,9 +15,10 @@ import type {
   LedgerCurrency,
   LedgerEntry,
   LedgerLine,
-  PeriodMode
+  PeriodMode,
+  UnassignedBankLine
 } from './types';
-import { isStoredCatalogue, receiptJournalId, roundMoney } from './posting';
+import { asCompanyEntity, isStoredCatalogue, receiptJournalId, roundMoney } from './posting';
 
 export function isoDate(year: number, month: number, day: number): string {
   const m = String(month).padStart(2, '0');
@@ -110,6 +112,11 @@ export function isPostedToBank(entry: { status?: string }): boolean {
   return entry.status !== 'PENDING' && entry.status !== 'REJECTED';
 }
 
+/** Phiếu thu hoàn tạm ứng thừa do Kế toán trưởng / Ban TGĐ ghi khi quyết toán (Nợ 1111 / Có 141). */
+export function isAdvanceRefundEntry(entry: { id?: string; kind?: string; voucherKind?: string }): boolean {
+  return entry.voucherKind === 'PHIEU_THU' && entry.kind === 'ADVANCE_REFUND' && (entry.id || '').startsWith('exp-advht-');
+}
+
 /**
  * Phiếu thu trên sổ lấy trạng thái từ phiếu thanh toán, không chỉ từ dòng định khoản.
  * Dòng có thể còn PENDING khi tiền đã được xác nhận, hoặc khi người xác nhận chỉ có claim
@@ -125,6 +132,11 @@ export function annotateReceiptJournals<T extends LedgerEntry>(
   }
   return entries.map((entry) => {
     if (entry.voucherKind !== 'PHIEU_THU') return entry;
+    // Phiếu thu hoàn tạm ứng (advances.ts) nằm ngay trong erp_finance_entries, không có phiếu erp_payments đi kèm:
+    // vào sổ theo trạng thái duyệt của chính nó. Rules chỉ cho người được xác nhận tiền ghi APPROVED / PAID.
+    if (isAdvanceRefundEntry(entry)) {
+      return { ...entry, receiptConfirmed: entry.status === 'APPROVED' || entry.status === 'PAID' };
+    }
     const code = entry.code || entry.entryCode || '';
     // Chỉ dòng ptj-{mã phiếu} được vào sổ. Dòng trùng mã do setDoc thêm không được kế thừa trạng thái đã thu.
     if (!code || entry.id !== receiptJournalId(code)) {
@@ -142,37 +154,39 @@ export function annotateReceiptJournals<T extends LedgerEntry>(
 
 export function movementForAccount(
   entry: LedgerEntry,
-  account: BankAccountRecord,
-  chart?: readonly { code: string; name: string }[]
+  account: BankSource,
+  chart?: readonly { code: string; name: string }[],
+  banks?: readonly BankSource[]
 ): Movement | null {
   if (entry.voucherKind === 'PHIEU_THU' && entry.receiptConfirmed !== true) return null;
   if (!isPostedToBank(entry)) return null;
   if (isStoredCatalogue(entry)) return null;
-  if (!entry.bankAccountId || entry.bankAccountId !== account.id) return null;
-  if (entry.entity && entry.entity !== account.entity) return null;
+  const side = bankSideOf(entry, account, banks);
+  if (!side) return null;
+  if (entry.entity ? entry.entity !== account.entity : !entry.bankAccountId && account.entity !== 'MIG') return null;
   const currency = entry.currency === 'USD' ? 'USD' : entry.currency === 'VND' ? 'VND' : '';
   if (currency !== account.currency) return null;
   const date = entryDateIso(entry);
   if (!date || date < account.openingDate) return null;
   const amount = movementAmount(entry, account.currency);
   if (!(amount > 0)) return null;
-  const debitHit = entry.debitAccount === account.ledgerAccount;
-  const creditHit = entry.creditAccount === account.ledgerAccount;
-  if (debitHit === creditHit) return null;
+  const debitHit = side === 'debit';
   return {
     date,
     voucherNo: (entry.code || entry.entryCode || '').trim(),
     description: descriptionOf(entry),
     contraAccount: chartLabel(debitHit ? entry.creditAccount : entry.debitAccount, chart),
     debit: debitHit ? amount : 0,
-    credit: creditHit ? amount : 0
+    credit: debitHit ? 0 : amount
   };
 }
 
 export function buildBankDetail(
-  account: BankAccountRecord,
+  account: BankSource,
   entries: readonly LedgerEntry[],
-  period: DateRange
+  period: DateRange,
+  /** Mọi tài khoản đã khai, để nhận bên nhận của phiếu chuyển tiền nội bộ ghi ở 1121 / 1122. */
+  banks?: readonly BankSource[]
 ): BankDetailLedger {
   const currency = account.currency;
   if (period.to < account.openingDate) {
@@ -180,7 +194,7 @@ export function buildBankDetail(
   }
   const chart = effectiveChartFor(entries, account.entity);
   const movements = entries
-    .map((entry) => movementForAccount(entry, account, chart))
+    .map((entry) => movementForAccount(entry, account, chart, banks))
     .filter((item): item is Movement => item !== null)
     .sort((a, b) => a.date.localeCompare(b.date) || a.voucherNo.localeCompare(b.voucherNo, 'vi'));
 
@@ -240,15 +254,48 @@ export function buildBankDetail(
   };
 }
 
-export function buildBankSummary(
-  accounts: readonly BankAccountRecord[],
+/** Chứng từ đã vào sổ cái, có TK 1121 / 1122, mà không lên sổ của tài khoản ngân hàng nào. */
+export function unassignedBankLines(
+  accounts: readonly BankSource[],
   entries: readonly LedgerEntry[],
   period: DateRange,
   entity: CompanyEntity | 'ALL'
+): UnassignedBankLine[] {
+  const lines: UnassignedBankLine[] = [];
+  for (const entry of entries) {
+    if (entry.voucherKind === 'PHIEU_THU' && entry.receiptConfirmed !== true) continue;
+    if (!isPostedToBank(entry) || isStoredCatalogue(entry)) continue;
+    const company = asCompanyEntity(entry.entity);
+    if (entity !== 'ALL' && company !== entity) continue;
+    const date = entryDateIso(entry);
+    const amount = Math.round(Number(entry.amount) || 0);
+    if (!date || date > period.to || !(amount > 0)) continue;
+    for (const side of unassignedBankSides(entry, accounts)) {
+      lines.push({
+        date,
+        dateLabel: viFromIso(date),
+        entity: company,
+        voucherNo: (entry.code || entry.entryCode || '').trim(),
+        side: side === 'debit' ? 'Nợ' : 'Có',
+        code: ((side === 'debit' ? entry.debitAccount : entry.creditAccount) || '').trim(),
+        amount
+      });
+    }
+  }
+  return lines.sort((a, b) => a.date.localeCompare(b.date) || a.voucherNo.localeCompare(b.voucherNo, 'vi'));
+}
+
+export function buildBankSummary(
+  accounts: readonly BankSource[],
+  entries: readonly LedgerEntry[],
+  period: DateRange,
+  entity: CompanyEntity | 'ALL',
+  /** Mọi tài khoản đã khai, kể cả đã ngừng và không hiện ở bảng, để xác định đúng chủ của 1121 / 1122. */
+  banks: readonly BankSource[] = accounts
 ): BankSummary {
   const scoped = accounts.filter((account) => entity === 'ALL' || account.entity === entity);
   const rows = scoped.map((account) => {
-    const detail = buildBankDetail(account, entries, period);
+    const detail = buildBankDetail(account, entries, period, banks);
     const row: BankSummaryRow = {
       account,
       opening: detail.opening,
@@ -273,7 +320,7 @@ export function buildBankSummary(
       };
     })
     .filter((group) => group.rows.length > 0);
-  return { period, byCurrency };
+  return { period, unassigned: unassignedBankLines(banks, entries, period, entity), byCurrency };
 }
 
 export function formatMoney(value: number, currency: LedgerCurrency): string {

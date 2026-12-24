@@ -9,6 +9,7 @@ import type {
   ERPUserAccount
 } from '../types/erp';
 import { isAccountActive, isDeptHeadOf, isExecutiveUser } from './dutyRoles';
+import { isDeptMember } from './extraDepartments';
 
 type Gate<T> = { ok: true; value: T } | { ok: false; message: string };
 type Actor = Pick<ERPUserAccount, 'role' | 'departmentCode' | 'entity' | 'status'>;
@@ -29,7 +30,7 @@ export const CONTRACT_MODEL_ORDER: ContractModel[] = [
 
 export const CONTRACT_MODEL_LABELS: Record<ContractModel, string> = {
   SAN_XUAT_ON_DINH: 'Sản xuất ổn định',
-  PROTO_HANG_MAU: 'Proto, hàng mẫu',
+  PROTO_HANG_MAU: 'Prototype',
   THIET_KE_THEO_DAC_TA: 'Thiết kế theo đặc tả',
   SAN_PHAM_TU_PHAT_TRIEN: 'Sản phẩm tự phát triển, phân phối',
   HOP_TAC_SAN_PHAM: 'Hợp tác làm sản phẩm',
@@ -49,8 +50,11 @@ export interface ContractModelProfile {
   designGate: boolean;
   collaboration: boolean;
   milestones: boolean;
-  /** Dạng chưa có luồng riêng: hiện chỉ phân loại để báo cáo. */
-  labelOnly: boolean;
+  /**
+   * Bán sản phẩm MIG đã duyệt phân phối: đợt đặt hàng chọn sản phẩm trong danh mục, giao từ kho thành phẩm.
+   * Xem src/utils/selfDevCallOff.ts và functions/src/selfDevProduct.ts.
+   */
+  distribution: boolean;
 }
 
 export const CONTRACT_MODEL_PROFILES: Record<ContractModel, ContractModelProfile> = {
@@ -61,7 +65,7 @@ export const CONTRACT_MODEL_PROFILES: Record<ContractModel, ContractModelProfile
     designGate: false,
     collaboration: false,
     milestones: false,
-    labelOnly: false
+    distribution: false
   },
   PROTO_HANG_MAU: {
     hint: 'Số lượng nhỏ, nhiều chủng loại. Đơn kết thúc khi khách nhận mẫu, không mở sản xuất loạt.',
@@ -70,7 +74,7 @@ export const CONTRACT_MODEL_PROFILES: Record<ContractModel, ContractModelProfile
     designGate: false,
     collaboration: false,
     milestones: false,
-    labelOnly: false
+    distribution: false
   },
   THIET_KE_THEO_DAC_TA: {
     hint: 'Công ty thiết kế và phát triển theo đặc tả. Phải chốt thiết kế rồi mới sản xuất loạt.',
@@ -79,16 +83,16 @@ export const CONTRACT_MODEL_PROFILES: Record<ContractModel, ContractModelProfile
     designGate: true,
     collaboration: false,
     milestones: false,
-    labelOnly: false
+    distribution: false
   },
   SAN_PHAM_TU_PHAT_TRIEN: {
-    hint: 'Chưa có luồng riêng, hiện chỉ dùng để phân loại.',
-    callOffs: false,
+    hint: 'Bán sản phẩm MIG đã duyệt phân phối cho đại lý, nhà phân phối hoặc khách. Đặt theo đợt, giao từ kho thành phẩm, không làm mẫu.',
+    callOffs: true,
     endsAfterSample: false,
     designGate: false,
     collaboration: false,
     milestones: false,
-    labelOnly: true
+    distribution: true
   },
   HOP_TAC_SAN_PHAM: {
     hint: 'Mỗi bên làm một phần sản phẩm. Ghi phần việc từng bên, hàng đối tác giao và cách chia tiền.',
@@ -97,7 +101,7 @@ export const CONTRACT_MODEL_PROFILES: Record<ContractModel, ContractModelProfile
     designGate: false,
     collaboration: true,
     milestones: false,
-    labelOnly: false
+    distribution: false
   },
   GIAI_PHAP_DE_TAI: {
     hint: 'Cùng khách hàng nghiên cứu ứng dụng. Theo dõi kinh phí, sản phẩm bàn giao và nghiệm thu từng mốc, không sản xuất loạt.',
@@ -106,7 +110,7 @@ export const CONTRACT_MODEL_PROFILES: Record<ContractModel, ContractModelProfile
     designGate: false,
     collaboration: false,
     milestones: true,
-    labelOnly: false
+    distribution: false
   }
 };
 
@@ -135,13 +139,13 @@ export function executingEntitiesOf(contract: Pick<ERPContract, 'entity' | 'exec
 export function canEditContractSetup(user: Actor | null | undefined, entity: string): boolean {
   if (!isAccountActive(user) || !user) return false;
   if (isExecutiveUser(user)) return true;
-  return user.departmentCode === 'PHONG_KINH_DOANH' && (user.entity === 'ALL' || user.entity === entity);
+  return isDeptMember(user, 'PHONG_KINH_DOANH') && (user.entity === 'ALL' || user.entity === entity);
 }
 
 export function canFreezeDesign(user: Actor | null | undefined, entity: string): boolean {
   if (isExecutiveUser(user)) return true;
   if (!user || (user.entity !== 'ALL' && user.entity !== entity)) return false;
-  return isDeptHeadOf(user, 'KHOI_RD_CONG_NGHE');
+  return isDeptHeadOf(user, 'KHOI_RD_CONG_NGHE') || isDeptHeadOf(user, 'TT_NC_PTSP');
 }
 
 export interface ContractSetupInput {
@@ -180,9 +184,13 @@ export function nextDesignPhase(phase: ContractDesignPhase): ContractDesignPhase
   return null;
 }
 
-/** Cổng theo loại hình, áp dụng thêm vào cổng nghiệm thu hàng mẫu sẵn có. Chỉ kiểm ở giao diện. */
+/**
+ * Cổng theo loại hình, áp dụng thêm vào cổng nghiệm thu hàng mẫu sẵn có.
+ * Máy chủ chặn lại khi lập lô mới: functions/src/orderLotsContractGate.ts (writeOrderLots), gồm cả hàng đối tác cấp.
+ * Sản phẩm tự phát triển: sản phẩm phải đã duyệt phân phối (cần danh mục Chi nhánh 1), máy chủ xét khi lập lô và khi xuất kho.
+ */
 export function contractMassProductionGate(
-  contract: Pick<ERPContract, 'contractModel' | 'designPhase' | 'collaboration'>
+  contract: Pick<ERPContract, 'contractModel' | 'designPhase' | 'collaboration' | 'partnerReceipts'>
 ): Gate<true> {
   if (!isContractModel(contract.contractModel)) return { ok: true, value: true };
   const profile = CONTRACT_MODEL_PROFILES[contract.contractModel];
@@ -190,7 +198,7 @@ export function contractMassProductionGate(
     return fail(
       contract.contractModel === 'GIAI_PHAP_DE_TAI'
         ? 'Hợp đồng giải pháp, đề tài không sản xuất loạt. Muốn sản xuất thì lập hợp đồng riêng.'
-        : 'Hợp đồng proto, hàng mẫu kết thúc khi khách nhận mẫu, không sản xuất loạt.'
+        : 'Hợp đồng prototype kết thúc khi khách nhận mẫu, không sản xuất loạt.'
     );
   }
   if (profile.designGate && currentDesignPhase(contract) !== 'SAN_XUAT') {
@@ -284,35 +292,44 @@ export function buildCollabItem(input: {
   };
 }
 
-/** Chỉ phần đối tác cấp mới cần xác nhận đã nhận hàng. */
-export function markCollabReceived(
-  items: ContractCollabItem[],
-  id: string,
-  uid: string,
-  now: string
-): Gate<ContractCollabItem[]> {
-  const target = items.find((item) => item.id === id);
-  if (!target) return fail('Không tìm thấy phần việc.');
-  if (target.owner !== 'DOI_TAC') return fail('Chỉ xác nhận nhận hàng với phần đối tác cấp.');
-  if (target.status === 'DA_NHAN') return fail('Phần này đã được xác nhận.');
-  return {
-    ok: true,
-    value: items.map((item) =>
-      item.id === id ? { ...item, status: 'DA_NHAN' as const, receivedAt: now, receivedByUid: uid } : item
-    )
-  };
+type PartnerReceipts = ERPContract['partnerReceipts'];
+
+/**
+ * Đã nhận hàng đối tác: có biên nhận máy chủ ghi (partnerReceipts, người và giờ nhận).
+ * status DA_NHAN trên phần việc không đủ, vì trình duyệt ghi được. Khớp functions/src/partnerGoods.ts (receiptOf).
+ */
+export function partnerItemReceived(item: Pick<ContractCollabItem, 'id'>, receipts: PartnerReceipts): boolean {
+  const r = receipts?.[item.id];
+  return Boolean(r && typeof r.byUid === 'string' && r.byUid && typeof r.at === 'string' && r.at);
 }
 
-export function pendingPartnerItems(items: ContractCollabItem[] | undefined): number {
-  return (items || []).filter((item) => item.owner === 'DOI_TAC' && item.status !== 'DA_NHAN').length;
+export function pendingPartnerItems(items: ContractCollabItem[] | undefined, receipts: PartnerReceipts): number {
+  return (items || []).filter((item) => item.owner === 'DOI_TAC' && !partnerItemReceived(item, receipts)).length;
+}
+
+/** Kiểm số lượng, đơn vị, ghi chú trước khi gọi confirmPartnerGoods. */
+export function buildPartnerReceiptInput(input: {
+  qty: number;
+  unit: string;
+  note: string;
+  stockVoucherCode: string;
+}): Gate<{ qty: number; unit: string; note: string; stockVoucherCode: string }> {
+  if (!Number.isFinite(input.qty) || input.qty <= 0 || input.qty > 1e9) return fail('Nhập số lượng đã nhận, lớn hơn 0.');
+  const unit = input.unit.trim();
+  if (unit.length > 20) return fail('Đơn vị tối đa 20 ký tự.');
+  const note = input.note.trim();
+  if (note.length > 500) return fail('Ghi chú tối đa 500 ký tự.');
+  const stockVoucherCode = input.stockVoucherCode.trim();
+  if (stockVoucherCode.length > 40) return fail('Số phiếu nhập kho không hợp lệ.');
+  return { ok: true, value: { qty: input.qty, unit, note, stockVoucherCode } };
 }
 
 /** Hàng đối tác chưa về đủ thì chưa sản xuất loạt. Hợp đồng chưa khai phần việc nào thì không chặn. */
 export function collaborationMassGate(
-  contract: Pick<ERPContract, 'contractModel' | 'collaboration'>
+  contract: Pick<ERPContract, 'contractModel' | 'collaboration' | 'partnerReceipts'>
 ): Gate<true> {
   if (contract.contractModel !== 'HOP_TAC_SAN_PHAM') return { ok: true, value: true };
-  const pending = pendingPartnerItems(contract.collaboration?.items);
+  const pending = pendingPartnerItems(contract.collaboration?.items, contract.partnerReceipts);
   if (pending > 0) return fail(`Còn ${pending} phần đối tác cấp chưa nhận, chưa sản xuất loạt được.`);
   return { ok: true, value: true };
 }
