@@ -54,6 +54,8 @@ import {
   DigitalSignatureInfo,
 } from '../../types/erp';
 import { customerReleaseBlock, quoteMayPublish } from '../../utils/quoteIssue';
+import { copyContractLink, copyQuoteLink } from '../../lib/signingSnapshotApi';
+import { placeCustomerSignature, signatureFor } from '../../utils/customerSignature';
 
 interface OnlineSigningPortalProps {
   docType: SigningDocumentType;
@@ -92,6 +94,10 @@ export const OnlineSigningPortal: React.FC<OnlineSigningPortalProps> = ({
 
   const [fetchedQuote, setFetchedQuote] = useState<ERPQuote | null>(null);
   const [fetchedContract, setFetchedContract] = useState<ERPContract | null>(null);
+  /** Hợp đồng đọc thẳng từ máy chủ khi nhân sự mở trang ký. */
+  const [liveContract, setLiveContract] = useState<ERPContract | null>(null);
+  /** Báo giá thật khi nhân sự mở trang ký mà danh sách trong máy chưa có. */
+  const [liveQuote, setLiveQuote] = useState<ERPQuote | null>(null);
   const [tokenVerifiedFromFirestore, setTokenVerifiedFromFirestore] = useState(false);
   const [isLoadingDoc, setIsLoadingDoc] = useState(false);
 
@@ -102,6 +108,7 @@ export const OnlineSigningPortal: React.FC<OnlineSigningPortalProps> = ({
       : undefined);
 
   const isQuoteDoc = docType === 'quote';
+  const isStaff = Boolean(currentUser && currentUser.accountKind !== 'CUSTOMER');
   const localQuote = isQuoteDoc ? quotes.find((q) => q.id === docId || q.code === docId) : undefined;
   const localContract = !isQuoteDoc ? contracts.find((c) => c.id === docId || c.code === docId) : undefined;
 
@@ -110,6 +117,23 @@ export const OnlineSigningPortal: React.FC<OnlineSigningPortalProps> = ({
     const loadTargetDoc = async () => {
       setIsLoadingDoc(true);
       try {
+        // Nhân sự ký trên hợp đồng thật: bản chụp có thể cũ, lưu lại sẽ ghi đè hợp đồng.
+        if (isStaff && !isQuoteDoc) {
+          const remote = await fetchErpDocumentById<ERPContract>('erp_contracts', localContract?.id || docId);
+          if (remote) {
+            if (!cancelled) setLiveContract(placeCustomerSignature({ ...remote, id: localContract?.id || docId }));
+            return;
+          }
+        }
+        // Bản trên liên kết không có phần nội bộ của báo giá: nhân sự luôn dùng báo giá thật.
+        if (isStaff && isQuoteDoc) {
+          if (localQuote) return;
+          const remote = await fetchErpDocumentById<ERPQuote>('erp_quotes', docId);
+          if (remote) {
+            if (!cancelled) setLiveQuote(remote);
+            return;
+          }
+        }
         if (effectiveToken) {
           const cap = await fetchSigningCapabilityToken<ERPQuote | ERPContract>(effectiveToken);
           if (!cancelled && cap && cap.status === 'ACTIVE' && cap.payload) {
@@ -147,10 +171,11 @@ export const OnlineSigningPortal: React.FC<OnlineSigningPortalProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [isQuoteDoc, docId, effectiveToken, currentUser, localQuote, localContract]);
+  }, [isQuoteDoc, isStaff, docId, effectiveToken, currentUser, localQuote, localContract]);
 
-  const quote = fetchedQuote || localQuote || undefined;
-  const contract = fetchedContract || localContract || undefined;
+  const staffQuote = isStaff ? localQuote || liveQuote : null;
+  const quote = staffQuote || fetchedQuote || localQuote || undefined;
+  const contract = (isStaff && liveContract) || fetchedContract || localContract || undefined;
   const rootDoc = isQuoteDoc ? quote : contract;
 
   const entity = (rootDoc?.entity || 'MIG') as 'MIG' | 'MVN' | 'MSG';
@@ -163,10 +188,25 @@ export const OnlineSigningPortal: React.FC<OnlineSigningPortalProps> = ({
       : undefined;
   const paymentReqSubDoc =
     docType === 'paymentRequest' && contract
-      ? contract.paymentRequests.find((p) => p.id === subId) || contract.paymentRequests[0]
+      ? (contract.paymentRequests || []).find((p) => p.id === subId) ||
+        (!subId ? contract.paymentRequests?.[0] : undefined)
       : undefined;
   const liquidationSubDoc =
     docType === 'liquidation' && contract ? contract.liquidation : undefined;
+
+  // Liên kết trỏ tới một chứng từ chưa có trên bản khách đang xem: báo rõ, không hiện chứng từ khác thay vào.
+  const missingSubDoc =
+    !contract
+      ? ''
+      : docType === 'paymentRequest' && !paymentReqSubDoc
+      ? 'đề nghị thanh toán'
+      : docType === 'acceptance' && !acceptanceSubDoc
+      ? 'biên bản nghiệm thu'
+      : docType === 'handover' && !acceptanceSubDoc
+      ? 'biên bản bàn giao'
+      : docType === 'liquidation' && !liquidationSubDoc
+      ? 'biên bản thanh lý'
+      : '';
 
   const isInternalAuthorized = Boolean(currentUser);
   const isTokenValid = Boolean(
@@ -176,9 +216,9 @@ export const OnlineSigningPortal: React.FC<OnlineSigningPortalProps> = ({
   );
 
   // External visitors are strictly locked to PARTY_A; PARTY_B requires authenticated internal user with canSignSeal
-  const isInternalStaffUser = Boolean(currentUser && currentUser.accountKind !== 'CUSTOMER');
+  const isInternalStaffUser = isStaff;
   const canSignAsPartyA = !isInternalStaffUser;
-  const canSignAsPartyB = Boolean(isInternalStaffUser && canSignSeal);
+  const canSignAsPartyB = Boolean(isInternalStaffUser && canSignSeal && (isQuoteDoc ? staffQuote : liveContract));
 
   const [selectedParty, setSelectedParty] = useState<'PARTY_A' | 'PARTY_B'>('PARTY_A');
   const [signerName, setSignerName] = useState('');
@@ -408,6 +448,29 @@ export const OnlineSigningPortal: React.FC<OnlineSigningPortalProps> = ({
     );
   }
 
+  if (missingSubDoc) {
+    return (
+      <div className="min-h-screen bg-slate-950 text-white flex items-center justify-center p-6">
+        <div className="max-w-md w-full bg-slate-900 border border-slate-800 rounded-2xl p-8 text-center">
+          <FileSignature className="w-14 h-14 text-amber-400 mx-auto mb-4" />
+          <h2 className="text-xl font-bold mb-2">Liên kết chưa có {missingSubDoc} này</h2>
+          <p className="text-sm text-slate-400 mb-6">
+            Hợp đồng <span className="text-white font-mono">{contract?.code}</span> trên liên kết này chưa được cập nhật hoặc chứng từ đã bị
+            hủy. {isInternalAuthorized ? 'Hãy mở lại hợp đồng để kiểm tra.' : `Vui lòng liên hệ ${company.shortName} để nhận bản mới.`}
+          </p>
+          {onClose && isInternalAuthorized && (
+            <button
+              onClick={onClose}
+              className="px-5 py-2.5 bg-blue-600 hover:bg-blue-500 text-white rounded-xl font-semibold text-sm"
+            >
+              Quay lại ERP
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  }
+
   const getActiveSignatures = (): {
     partyA?: DigitalSignatureInfo;
     partyB?: DigitalSignatureInfo;
@@ -578,6 +641,7 @@ export const OnlineSigningPortal: React.FC<OnlineSigningPortalProps> = ({
         } else {
           await upsertQuote(updatedQuote);
         }
+        if (liveQuote) setLiveQuote(updatedQuote);
         if (fetchedQuote) setFetchedQuote(updatedQuote);
       } else if (contract) {
         let updatedContract: ERPContract = { ...contract, updatedAt: nowIso };
@@ -643,14 +707,20 @@ export const OnlineSigningPortal: React.FC<OnlineSigningPortalProps> = ({
             updatedAt: nowIso,
           });
         } else if (!isInternalAuthorized && selectedParty === 'PARTY_A' && effectiveToken) {
+          // Ký đề nghị hoặc thanh lý thì ghi rõ chứng từ, để hợp đồng không hiện là đã ký.
+          const subDoc = paymentReqSubDoc || liquidationSubDoc;
+          const signature =
+            subDoc && (docType === 'paymentRequest' || docType === 'liquidation')
+              ? signatureFor(sigObj, docType, subDoc.id, contract)
+              : sigObj;
           await submitPartyAProof({
             docId: contract.id,
             token: effectiveToken,
-            partyASignature: sigObj,
+            partyASignature: signature,
             status: String(updatedContract.status || 'pending'),
           });
           await updateErpDocumentFields('erp_contracts', contract.id, {
-            partyASignature: sigObj,
+            partyASignature: signature,
             status: updatedContract.status,
             updatedAt: nowIso,
           });
@@ -668,6 +738,7 @@ export const OnlineSigningPortal: React.FC<OnlineSigningPortalProps> = ({
             });
           }
         }
+        if (liveContract) setLiveContract(updatedContract);
         if (fetchedContract) setFetchedContract(updatedContract);
       }
 
@@ -680,7 +751,9 @@ export const OnlineSigningPortal: React.FC<OnlineSigningPortalProps> = ({
       }
     } catch (err: any) {
       const msg =
-        err?.message ||
+        (!isInternalAuthorized && /permission/i.test(`${err?.code} ${err?.message}`)
+          ? `Liên kết này đã được thay bằng liên kết khác hoặc đã bị thu hồi. Vui lòng liên hệ ${company.shortName} để nhận liên kết mới.`
+          : err?.message) ||
         'Không thể lưu chữ ký điện tử lên hệ thống. Vui lòng kiểm tra kết nối hoặc quyền truy cập.';
       setSignError(msg);
       if (onShowToast) onShowToast(msg, 'error');
@@ -702,9 +775,13 @@ export const OnlineSigningPortal: React.FC<OnlineSigningPortalProps> = ({
     return true;
   };
 
-  const handleCopyPublicLink = () => {
+  const handleCopyPublicLink = async () => {
     if (isQuoteDoc && blockQuoteRelease()) return;
-    navigator.clipboard.writeText(publicUrl);
+    if (!isQuoteDoc && contract) {
+      if (!(await copyContractLink(contract, publicUrl, acceptanceSubDoc))) return;
+    } else if (isQuoteDoc && isStaff) {
+      if (!(await copyQuoteLink(rootDoc.id, publicUrl))) return;
+    } else navigator.clipboard.writeText(publicUrl);
     setCopiedLink(true);
     if (onShowToast) {
       onShowToast('Đã sao chép đường link Ký số Online bảo mật để gửi cho Khách hàng!', 'info');

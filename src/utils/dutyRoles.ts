@@ -291,6 +291,10 @@ export function canDecideApprovalItem(
   if (item.sourceType === 'erp_hr_office' || item.moduleCode === '25_TUYEN_DUNG_KPI') {
     return isExecutiveUser(user) || isDeptHeadOf(user, 'PHONG_HANH_CHINH_NHAN_SU');
   }
+  // Đề nghị thanh toán, biên bản nghiệm thu (KD06): Kế toán viên không duyệt thay Kế toán trưởng.
+  if (item.sourceType === 'payment_request' || item.sourceType === 'acceptance') {
+    return user.role === 'DEPT_HEAD' || canConfirmCash(user, tokenCanConfirmCash);
+  }
   return isExecutiveUser(user) || user.role === 'DEPT_HEAD' || user.departmentCode === 'PHONG_TAI_CHINH_KE_TOAN';
 }
 

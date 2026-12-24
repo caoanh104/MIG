@@ -33,7 +33,7 @@ import {
   resolvePosting
 } from '../../accounting/posting';
 import type { ChartAccount, CompanyEntity, PayMethod, PostingDraft } from '../../accounting/types';
-import { cashVoucherForExpense, cashVoucherForReceipt } from '../../accounting/cashVoucher';
+import { cashVoucherForExpense, cashVoucherForReceipt, receiptStatusText } from '../../accounting/cashVoucher';
 import { BankBooksPanel } from './finance/BankBooksPanel';
 const ChartOfAccountsPanel = lazy(() => import('./finance/ChartOfAccountsPanel'));
 const ReceivablesPanel = lazy(() => import('./finance/ReceivablesPanel'));
@@ -52,6 +52,8 @@ import {
   CheckCircle2
 } from 'lucide-react';
 import { purchaseBomBlock } from '../../lib/orderFlowApi';
+import { saveErrorText } from '../../utils/saveErrorText';
+import { CONTEXT_LIST_CAP, listCapWarning } from '../../utils/listCap';
 
 function uniqueVoucherCode(prefix: 'PT' | 'PC'): string {
   const year = vietnamToday().iso.slice(0, 4);
@@ -106,17 +108,18 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
   const [rDraftContractId, setRDraftContractId] = useState('');
   const receiptContracts = receiptContractChoices(contracts, selectedEntity, rDraftContractId);
   const receiptContract = pickReceiptContract(receiptContracts, rContractId);
-  const [rAmount, setRAmount] = useState<number>(500000000);
+  const [rAmount, setRAmount] = useState<number>(0);
   const [rMethod, setRMethod] = useState<ERPPayment['method']>('Chuyển khoản Ngân hàng');
-  const [rBankRef, setRBankRef] = useState(`TCB-FT${Math.floor(100000 + Math.random() * 900000)}`);
+  // Số tham chiếu giao dịch do người lập phiếu nhập theo sao kê. Không tự sinh số.
+  const [rBankRef, setRBankRef] = useState('');
   const [rNote, setRNote] = useState('Thu tiền thanh toán theo đợt nghiệm thu hợp đồng');
   const receiptDraft = useDraftAutosave('finance-receipt', { rContractId: receiptContract?.id || '', rAmount, rMethod, rNote });
 
   // Expense Form
   const [eCategory, setECategory] = useState<ERPExpense['category']>('Mua linh kiện & BOM');
-  const [eRecipient, setERecipient] = useState('Nhà cung cấp Linh kiện / Đối tác gia công');
+  const [eRecipient, setERecipient] = useState('');
   const [eContractCode, setEContractCode] = useState('');
-  const [eAmount, setEAmount] = useState<number>(250000000);
+  const [eAmount, setEAmount] = useState<number>(0);
   const [eMethod, setEMethod] = useState<ERPExpense['method']>('Chuyển khoản Ngân hàng');
   const [eNote, setENote] = useState('Thanh toán chi phí mua vật tư phục vụ sản xuất');
   const expenseDraft = useDraftAutosave('finance-expense', { eCategory, eRecipient, eContractCode, eAmount, eNote });
@@ -175,7 +178,8 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
 
   const confirmedReceipts = filteredPayments.filter(isConfirmedReceipt);
   const pendingReceipts = filteredPayments.filter(isPendingAccountingReceipt);
-  const totalReceipts = confirmedReceipts.reduce((s, p) => s + (p.amount || 0), 0);
+  // Phiếu hoàn tiền cho khách là tiền ra: trừ khỏi tổng thu.
+  const totalReceipts = confirmedReceipts.reduce((s, p) => s + (p.paymentType === 'REFUND' ? -Math.abs(p.amount || 0) : p.amount || 0), 0);
   const pendingReceiptTotal = pendingReceipts.reduce((s, p) => s + (p.amount || 0), 0);
   const bookedExpenses = filteredExpenses.filter(isBookedExpense);
   const totalOutflows = bookedExpenses.reduce((s, e) => s + (e.amount || 0), 0);
@@ -186,6 +190,14 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
   );
 
   const ledgerState = financeLedgerFailed ? 'failed' : financeLedgerReady ? 'ready' : 'loading';
+  const capWarning = listCapWarning(
+    [
+      { label: 'Sổ chứng từ kế toán', count: financeEntries.length },
+      { label: 'Sổ phiếu thu', count: payments.length },
+      { label: 'Danh sách hợp đồng', count: contracts.length }
+    ],
+    CONTEXT_LIST_CAP
+  );
   const openBankSetup = (target: BankSetupTarget, entity: CompanyEntity) => {
     setIsReceiptOpen(false);
     setIsExpenseOpen(false);
@@ -259,7 +271,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
       partnerName: ct.partnerName,
       amount: resolved.posting.amountVnd,
       method: rMethod,
-      bankRef: rMethod === 'Chuyển khoản Ngân hàng' ? rBankRef : undefined,
+      bankRef: rMethod === 'Chuyển khoản Ngân hàng' && rBankRef.trim() ? rBankRef.trim().slice(0, 64) : undefined,
       note: rNote,
       collector: getCompanyProfile(ct.entity).chiefAccountant,
       entity: asCompanyEntity(ct.entity),
@@ -288,16 +300,15 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
           ...postingFields(resolved.posting, today.iso)
         });
       } catch (journalError) {
-        const unbooked =
-          journalError instanceof Error
-            ? `Phiếu thu đã lưu nhưng chưa ghi sổ tiền gửi: ${journalError.message}`
-            : 'Phiếu thu đã lưu nhưng chưa ghi sổ tiền gửi.';
+        const unbooked = `Phiếu thu đã lưu nhưng chưa ghi sổ tiền gửi. ${saveErrorText(journalError, 'Mở lại phiếu và bấm Định khoản để ghi sổ.')}`;
         onShowToast([waiting, unbooked].filter(Boolean).join(' '), 'error');
         setIsReceiptOpen(false);
         return;
       }
       setIsReceiptOpen(false);
       receiptDraft.clearSavedDraft();
+      setRAmount(0);
+      setRBankRef('');
       if (waiting) {
         onShowToast(waiting, 'error');
       } else if (canConfirmAccountingCash) {
@@ -312,7 +323,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
         );
       }
     } catch (err) {
-      onShowToast(err instanceof Error ? err.message : 'Không lưu được phiếu thu.', 'error');
+      onShowToast(saveErrorText(err, 'Không lưu được phiếu thu.'), 'error');
     } finally {
       setSavingReceipt(false);
     }
@@ -380,12 +391,13 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
       );
       setIsExpenseOpen(false);
       expenseDraft.clearSavedDraft();
+      setEAmount(0);
       onShowToast(
         `Đã lập Phiếu chi ${newExpense.code} và trình duyệt (-${newExpense.amount.toLocaleString('vi-VN')} đ).`,
         'success'
       );
     } catch (err) {
-      onShowToast(err instanceof Error ? err.message : 'Không lưu được phiếu chi.', 'error');
+      onShowToast(saveErrorText(err, 'Không lưu được phiếu chi.'), 'error');
     } finally {
       setSavingExpense(false);
     }
@@ -429,7 +441,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
         setPostingEdit(null);
         onShowToast(`Đã định khoản phiếu chi ${expense.code}.`, 'success');
       } catch (error) {
-        onShowToast(error instanceof Error ? error.message : 'Không lưu được định khoản.', 'error');
+        onShowToast(saveErrorText(error, 'Không lưu được định khoản.'), 'error');
       } finally {
         setSavingPosting(false);
       }
@@ -484,7 +496,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
       setPostingEdit(null);
       onShowToast(`Đã định khoản phiếu thu ${payment.code}.`, 'success');
     } catch (error) {
-      onShowToast(error instanceof Error ? error.message : 'Không lưu được định khoản.', 'error');
+      onShowToast(saveErrorText(error, 'Không lưu được định khoản.'), 'error');
     } finally {
       setSavingPosting(false);
     }
@@ -500,7 +512,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
               Phân Hệ 15: Tài Chính Quản Trị, Phiếu Thu - Phiếu Chi & Đối Soát Công Nợ Tự Động
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
-              Khi lập Phiếu thu (<code>erp_payments</code>), hệ thống tự động cộng dồn vào số tiền đã thu và giảm công nợ trên Hợp đồng kinh tế (<code>erp_contracts</code>).
+              Phiếu thu được Kế toán trưởng xác nhận thì hệ thống tự cộng vào số tiền đã thu và giảm công nợ của hợp đồng.
             </p>
           </div>
 
@@ -615,6 +627,12 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
           </div>
         </div>
 
+        {capWarning && (
+          <div role="alert" className="p-3 rounded-xl border border-amber-300 bg-amber-50 text-xs font-semibold text-amber-900">
+            {capWarning}
+          </div>
+        )}
+
         {/* Summary KPI Strip */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <div className="p-4 bg-emerald-50/70 rounded-xl border border-emerald-200">
@@ -673,7 +691,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
             {/* Incoming Receipts */}
             <div className="space-y-3">
               <h4 className="text-xs font-bold uppercase text-emerald-800 tracking-wider">
-                Sổ Phiếu Thu Tiền Hợp Đồng (erp_payments)
+                Sổ Phiếu Thu Tiền Hợp Đồng
               </h4>
               <div className="overflow-x-auto border border-slate-200 rounded-xl">
                 <table className="w-full text-xs text-left">
@@ -695,11 +713,13 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
                           <div className="font-bold text-slate-900">{p.partnerName}</div>
                           <div className="text-[11px] text-blue-700 font-mono">{p.contractCode}</div>
                           <div className="text-[10px] text-slate-500 line-clamp-1">{p.note}</div>
+                          <div className={`text-[10px] font-semibold ${isConfirmedReceipt(p) ? 'text-emerald-700' : 'text-amber-700'}`}>{receiptStatusText(p)}</div>
                           <PostingLine entry={findReceiptJournal(financeEntries, p.code)} accounts={chartFor(p.entity)} />
                         </td>
                         <td className="p-2.5 text-right whitespace-nowrap">
-                          <div className="font-mono font-bold text-emerald-700 tabular-nums">
-                            +{p.amount.toLocaleString('vi-VN')} đ
+                          <div className={`font-mono font-bold tabular-nums ${isConfirmedReceipt(p) ? (p.paymentType === 'REFUND' ? 'text-red-600' : 'text-emerald-700') : 'text-slate-500'}`}>
+                            {isConfirmedReceipt(p) ? (p.paymentType === 'REFUND' ? '-' : '+') : ''}
+                            {(p.amount || 0).toLocaleString('vi-VN')} đ
                           </div>
                           <div className="mt-1 flex flex-col items-end gap-0.5">
                             <button
@@ -739,7 +759,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
             {/* Outgoing Expenses */}
             <div className="space-y-3">
               <h4 className="text-xs font-bold uppercase text-red-800 tracking-wider">
-                Sổ Phiếu Chi Mua Hàng, R&D & Vận Hành (erp_expenses)
+                Sổ Phiếu Chi Mua Hàng, R&D & Vận Hành
               </h4>
               <div className="overflow-x-auto border border-slate-200 rounded-xl">
                 <table className="w-full text-xs text-left">
@@ -766,7 +786,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
                         </td>
                         <td className="p-2.5 text-right whitespace-nowrap">
                           <div className="font-mono font-bold text-red-600 tabular-nums">
-                            -{ex.amount.toLocaleString('vi-VN')} đ
+                            -{(ex.amount || 0).toLocaleString('vi-VN')} đ
                           </div>
                           <div className="mt-1 flex flex-col items-end gap-0.5">
                             <button
@@ -1003,6 +1023,21 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
               <div className="p-2.5 bg-emerald-50 rounded-lg border border-emerald-200 text-emerald-900">
                 Bằng chữ: <em>{numberToVietnameseWords(rAmount)}</em>
               </div>
+              {rMethod === 'Chuyển khoản Ngân hàng' && (
+                <div>
+                  <label htmlFor="receipt-bank-ref" className="block font-semibold text-slate-700 mb-1">
+                    Số tham chiếu giao dịch ngân hàng (theo sao kê, nếu có):
+                  </label>
+                  <input
+                    id="receipt-bank-ref"
+                    type="text"
+                    maxLength={64}
+                    value={rBankRef}
+                    onChange={(e) => setRBankRef(e.target.value)}
+                    className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg font-mono"
+                  />
+                </div>
+              )}
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">Nội dung phiếu thu:</label>
                 <input
@@ -1039,7 +1074,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
         <Modal open onClose={() => setIsExpenseOpen(false)} className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-xl max-h-[92vh] overflow-y-auto">
             <div className="bg-slate-900 text-white px-5 py-3.5 flex items-center justify-between">
-              <h4 className="text-sm font-bold">Lập Phiếu Chi Ngân Sách (erp_finance_entries)</h4>
+              <h4 className="text-sm font-bold">Lập Phiếu Chi</h4>
               <button onClick={() => setIsExpenseOpen(false)} className="text-slate-400 hover:text-white">
                 <X className="w-4 h-4" />
               </button>
@@ -1116,6 +1151,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
                   type="text"
                   required
                   value={eRecipient}
+                  placeholder="Tên nhà cung cấp hoặc người nhận tiền"
                   onChange={(e) => setERecipient(e.target.value)}
                   className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg"
                 />

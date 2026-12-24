@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import {
+  agedItemDueText,
+  agingDetailXlsxRows,
   agingReport,
+  openReceivableLines,
   bucketFor,
   buildReconciliationHtml,
   buildReconciliationStatement,
@@ -255,6 +258,34 @@ if (created.ok) {
     const again = recordReconciliationResult(disputed.value, { result: 'AGREED', customerSigner: 'x', note: '', by: 'A', byUid: 'u' });
     assert.equal(again.ok, false);
   }
+}
+
+// Từng khoản chưa thu hiện rõ: đề nghị thanh toán chưa có phiếu thu, hạn, số còn lại; cộng lại đúng "Còn phải thu".
+{
+  const partly = { ...base, id: 'ct-2', code: 'HD-002', value: 900, paidAmount: 100, paymentRequests: [base.paymentRequests![0]] };
+  const report = agingReport({ asOf: '2026-12-17', contracts: [base, partly] });
+  const lines = openReceivableLines(report.contracts);
+  assert.equal(lines.reduce((sum, l) => sum + l.remaining, 0), report.totals.outstanding);
+  const first = lines.find((l) => l.contractCode === 'HD-001' && l.label.includes('DNTT-1'))!;
+  assert.equal(first.remaining, 300);
+  assert.equal(first.dueText, 'quá hạn 77 ngày');
+  assert.equal(first.overdue, true);
+  assert.equal(lines.find((l) => l.label.includes('DNTT-3'))!.dueText, 'còn 46 ngày');
+  // HD-002: đợt 1 còn 200 sau khi trừ 100 đã thu, 600 còn lại chưa lập đề nghị.
+  const second = lines.filter((l) => l.contractCode === 'HD-002');
+  assert.deepEqual(second.map((l) => [l.label.includes('DNTT-1') ? 'DNTT-1' : l.label, l.remaining, l.dueText]), [
+    ['DNTT-1', 200, 'quá hạn 77 ngày'],
+    ['Chưa lập đề nghị thanh toán', 600, 'chưa có hạn']
+  ]);
+  assert.equal(agedItemDueText({ dueDate: '2026-12-17', daysPastDue: 0 }), 'đến hạn hôm nay');
+  assert.equal(agedItemDueText({ dueDate: '', daysPastDue: 0 }), 'chưa ghi hạn');
+
+  const sheet = agingDetailXlsxRows(report);
+  assert.equal(sheet[1].length, 8);
+  assert.ok(sheet.slice(2).every((r) => r.length === 8), 'mọi dòng đủ 8 cột như tiêu đề');
+  assert.equal(sheet.length, 2 + lines.length + 1);
+  assert.equal(sheet[sheet.length - 1][5], report.totals.outstanding);
+  assert.equal(sheet.slice(2, -1).reduce((sum, r) => sum + Number(r[5]), 0), report.totals.outstanding);
 }
 
 console.log('receivables tests passed');

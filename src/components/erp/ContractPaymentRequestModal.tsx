@@ -1,6 +1,6 @@
 import { Modal } from '../common/Modal';
 import React, { useRef, useState } from 'react';
-import { getOrGenerateDocToken, useERP } from '../../context/ERPContext';
+import { useERP } from '../../context/ERPContext';
 import { vietnamDate } from '../../utils/vietnamYear';
 import {
   isCertainlyNotSaved,
@@ -9,7 +9,7 @@ import {
   paymentRequestCodeOwner,
   receiptErrorMessage
 } from '../../utils/receiptCode';
-import { saveSigningCapabilityToken } from '../../lib/firebase';
+import { copyContractLink, refreshContractLink } from '../../lib/signingSnapshotApi';
 import { appendPaymentRequest, paymentRequestIsSaved } from '../../lib/receiptClaim';
 import { UnconfirmedSaveNotice } from './UnconfirmedSaveNotice';
 import { buildApprovalRequest } from '../../utils/approvals';
@@ -155,12 +155,7 @@ export const ContractPaymentRequestModal: React.FC<ContractPaymentRequestModalPr
       onContract = true;
       const warning = await finishRequest(pr);
       // Cổng ký công khai đọc bản chụp hợp đồng, nên phải chụp lại sau khi thêm đề nghị.
-      const refreshed = await saveSigningCapabilityToken({
-        token: getOrGenerateDocToken(contract.id),
-        docId: contract.id,
-        docType: 'contract',
-        payload: appended.contract
-      });
+      const refreshed = await refreshContractLink(contract.id);
       const replaced =
         pr.code !== draft.code || pr.requestedAmount !== draft.requestedAmount || pr.dueDate !== draft.dueDate || pr.milestoneName !== draft.milestoneName;
       setSavedNotice(
@@ -226,9 +221,8 @@ export const ContractPaymentRequestModal: React.FC<ContractPaymentRequestModalPr
     await whileSaving(() => saveRequest(newPR, false));
   };
 
-  const handleCopyLink = (pr: ContractPaymentRequest) => {
-    const url = getPublicSigningUrl('paymentRequest', contract.id, pr.id);
-    navigator.clipboard.writeText(url);
+  const handleCopyLink = async (pr: ContractPaymentRequest) => {
+    if (!(await copyContractLink(contract, getPublicSigningUrl('paymentRequest', contract.id, pr.id)))) return;
     setCopiedLink(true);
     setTimeout(() => setCopiedLink(false), 3000);
   };
@@ -450,7 +444,7 @@ export const ContractPaymentRequestModal: React.FC<ContractPaymentRequestModalPr
                     disabled={saving}
                     className="px-5 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-lg font-bold shadow-xs"
                   >
-                    {saving ? 'Đang lưu Firestore...' : 'Phát Hành Giấy Đề Nghị Thanh Toán'}
+                    {saving ? 'Đang lưu...' : 'Phát Hành Giấy Đề Nghị Thanh Toán'}
                   </button>
                 </div>
                 </fieldset>

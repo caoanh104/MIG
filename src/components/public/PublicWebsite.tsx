@@ -716,11 +716,14 @@ export const PublicWebsite: React.FC<PublicWebsiteProps> = ({ onOpenQuoteModal }
             <h5 className="font-bold text-white uppercase tracking-wider text-xs">Ban Giám Đốc & Liên Hệ</h5>
             <div className="flex items-center gap-2 text-[11px]">
               <Phone className="w-3.5 h-3.5 text-cyan-400" />
-              <span>0913 222 303 (TGĐ ThS. Sử Từ Tân)</span>
+              <span>
+                <a href="tel:0913222303" className="text-slate-200 underline underline-offset-2 hover:text-white">0913 222 303</a>{' '}
+                (TGĐ ThS. Sử Từ Tân)
+              </span>
             </div>
             <div className="flex items-center gap-2 text-[11px]">
               <Mail className="w-3.5 h-3.5 text-cyan-400" />
-              <span>sututan@mig.com.vn</span>
+              <a href="mailto:sututan@mig.com.vn" className="text-slate-200 underline underline-offset-2 hover:text-white">sututan@mig.com.vn</a>
             </div>
             <div className="flex items-center gap-2 text-[11px]">
               <Globe className="w-3.5 h-3.5 text-cyan-400" />

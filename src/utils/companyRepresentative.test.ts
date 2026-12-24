@@ -70,6 +70,8 @@ function papers(entity: Entity, signature?: DigitalSignatureInfo, contractSignat
 assert.equal(COMPANY_PROFILES.MIG.representativeConfirmed, true);
 assert.equal(COMPANY_PROFILES.MIG.representativeName, 'Ông Sử Từ Tân');
 assert.equal(COMPANY_PROFILES.MIG.representativeTitle, 'Tổng Giám đốc');
+// Anh Thắng xác nhận ngày 23/12/2026.
+const CONFIRMED = { MVN: 'Ông Hà Trần Minh', MSG: 'Ông Nguyễn Quang Huy' } as const;
 for (const profile of Object.values(COMPANY_PROFILES)) {
   assert.equal(Boolean(profile.representativeName && profile.representativeTitle), profile.representativeConfirmed, profile.id);
 }
@@ -89,6 +91,18 @@ for (const [name, html] of Object.entries(papers('MIG', representativeSignature(
 
 for (const entity of ['MVN', 'MSG'] as const) {
   const profile = getCompanyProfile(entity);
+  const real = { ...profile };
+  assert.equal(representativeLabel(profile), `${CONFIRMED[entity]} (Giám đốc)`);
+  for (const [name, html] of Object.entries(papers(entity, representativeSignature(entity), oldSignature))) {
+    assert.ok(html.includes(CONFIRMED[entity]) && html.includes('Giám đốc') && !html.includes('Tổng Giám đốc'), `${entity} ${name}`);
+    assert.ok(!html.includes(OLD_NAME) && !html.includes(BLANK_LINE) && !html.includes('Cảnh báo'), `${entity} ${name}`);
+  }
+  assert.ok(papers(entity, oldSignature).payment.includes('Hãy lập lại giấy mới'));
+  assert.equal(mayAutoSignFor(entity, CONFIRMED[entity]), true);
+  assert.equal(mayAutoSignFor(entity, 'Sử Từ Tân'), false);
+
+  // Các mục 3 đến 5 giữ cho trường hợp một pháp nhân chưa có người đại diện được xác nhận.
+  Object.assign(profile, { representativeConfirmed: false, representativeName: '', representativeTitle: '' });
   // 3. Giấy mới: đúng pháp nhân, không có tên và chữ ký của người đại diện MIG, có chỗ điền tay.
   assert.equal(representativeSignature(entity), undefined);
   assert.equal(representativeLabel(profile), 'Chưa xác nhận');
@@ -140,6 +154,7 @@ for (const entity of ['MVN', 'MSG'] as const) {
   } finally {
     Object.assign(profile, before);
   }
+  Object.assign(profile, real);
 }
 
 // 7. Phiếu thu cũng theo pháp nhân.
@@ -147,7 +162,8 @@ const director = (entity: Entity) =>
   buildReceiptVoucher({ code: 'PT-1', date: '02/12/2026', amount: 1, entity } as never, undefined, [])
     .signatures.find((item) => item.title === 'Giám đốc')?.name;
 assert.equal(director('MIG'), 'Ông Sử Từ Tân');
-assert.equal(director('MVN'), '');
+assert.equal(director('MVN'), 'Ông Hà Trần Minh');
+assert.equal(director('MSG'), 'Ông Nguyễn Quang Huy');
 
 // 8. Không màn hình nào dùng lại cấu hình cố định của MIG.
 const offenders: string[] = [];
@@ -162,3 +178,11 @@ walk('src');
 assert.deepEqual(offenders.sort(), ['src/config/company.ts', 'src/data/erpSeedData.ts']);
 
 console.log('companyRepresentative.test.ts: all assertions passed');
+
+// Kế toán trưởng không trùng người đại diện; chưa có tên thì phiếu thu để trống.
+for (const entity of ['MIG', 'MVN', 'MSG'] as const) {
+  const profile = getCompanyProfile(entity);
+  assert.notEqual(profile.chiefAccountant, profile.representativeName, entity);
+}
+const msgReceipt = buildReceiptVoucher({ id: 'p', code: 'PT-01', date: '02/12/2026', amount: 1, entity: 'MSG' } as never, undefined, []);
+assert.equal(msgReceipt.signatures.find((s) => s.title === 'Kế toán trưởng')?.name, '');

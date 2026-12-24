@@ -11,6 +11,10 @@ export interface DigitalSignatureInfo {
   method: 'draw' | 'auto' | 'upload';
   hasRedSeal?: boolean;
   ipOrDevice?: string;
+  /** Khách ký một chứng từ của hợp đồng: chữ ký này thuộc chứng từ đó, không phải hợp đồng (src/utils/customerSignature.ts). */
+  signedFor?: { type: 'paymentRequest' | 'liquidation'; id: string };
+  /** Chữ ký khách trên chính hợp đồng đã có trước khi ký chứng từ. */
+  contractSignature?: DigitalSignatureInfo;
 }
 
 export type DecisionRoleType =
@@ -496,6 +500,8 @@ export interface ERPContract {
   signToken?: string;
   partyASignature?: DigitalSignatureInfo;
   partyBSignature?: DigitalSignatureInfo;
+  /** Chữ ký khách theo từng chứng từ, chỉ máy chủ ghi (functions/src/signingSnapshot.ts). */
+  customerSignatures?: Record<string, DigitalSignatureInfo & { keptAt?: string }>;
   /** Lưu đồ V10.03 bước IV: yêu cầu đặt cọc do Kinh doanh ghi. Xem src/utils/contractGates.ts. */
   depositRequirement?: ContractDepositRequirement | null;
   /** Ban TGĐ cho phép bắt đầu sản xuất / mua NVL khi chưa nhận đủ cọc. */

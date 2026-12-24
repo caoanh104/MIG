@@ -5,6 +5,7 @@ import { PRODUCTS_LIST } from '../../data/migData';
 import { vietnamYear } from '../../utils/vietnamYear';
 import { useERP } from '../../context/ERPContext';
 import { ERPLead } from '../../types/erp';
+import { friendlyError } from '../../utils/friendlyError';
 
 interface QuoteRequestModalProps {
   isOpen: boolean;
@@ -78,9 +79,9 @@ export const QuoteRequestModal: React.FC<QuoteRequestModalProps> = ({
       setSubmitted(true);
       if (onSuccessSubmit) onSuccessSubmit(formData);
       if (onSuccess) onSuccess();
-    } catch (err: any) {
+    } catch (err: unknown) {
       setSubmitError(
-        err?.message || 'Không thể gửi yêu cầu lúc này. Vui lòng kiểm tra thông tin và thử lại.'
+        friendlyError(err, 'Chưa gửi được yêu cầu lúc này. Vui lòng thử lại sau ít phút hoặc gọi số điện thoại của MIG.')
       );
     } finally {
       setIsSaving(false);
@@ -104,7 +105,7 @@ export const QuoteRequestModal: React.FC<QuoteRequestModalProps> = ({
             <div>
               <h3 className="text-base font-bold">Yêu Cầu Báo Giá & Tư Vấn Kỹ Thuật MIG</h3>
               <p className="text-xs text-blue-200">
-                Hệ thống tự động liên thông tạo Cơ hội bán hàng trên Firestore (CRM Phân hệ 04)
+                Bộ phận Kinh doanh MIG sẽ liên hệ lại theo thông tin anh/chị để lại
               </p>
             </div>
           </div>
@@ -123,10 +124,9 @@ export const QuoteRequestModal: React.FC<QuoteRequestModalProps> = ({
             </div>
             <h4 className="text-lg font-bold text-slate-900">Gửi Yêu Cầu Báo Giá Thành Công!</h4>
             <p className="text-sm text-slate-600 max-w-md mx-auto">
-              Thông tin đã được lưu trực tiếp vào hệ thống CRM nội bộ MIG với mã cơ hội{' '}
-              <strong className="font-mono text-blue-700">{createdCode}</strong>. Trưởng bộ phận
-              Kinh doanh đã phân công chuyên viên liên hệ giải pháp kỹ thuật và gửi hồ sơ báo giá
-              trong vòng 04 giờ làm việc.
+              MIG đã nhận yêu cầu, mã tiếp nhận{' '}
+              <strong className="font-mono text-blue-700">{createdCode}</strong>. Bộ phận Kinh doanh
+              sẽ liên hệ tư vấn giải pháp kỹ thuật và gửi báo giá trong thời gian sớm nhất.
             </p>
             <div className="pt-4">
               <button
@@ -290,7 +290,7 @@ export const QuoteRequestModal: React.FC<QuoteRequestModalProps> = ({
                 className="px-5 py-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white font-semibold rounded-lg shadow-sm flex items-center gap-1.5 transition-colors"
               >
                 <Send className="w-4 h-4" />
-                {isSaving ? 'Đang lưu lên CRM...' : 'Gửi Yêu Cầu Báo Giá'}
+                {isSaving ? 'Đang gửi...' : 'Gửi Yêu Cầu Báo Giá'}
               </button>
             </div>
           </form>

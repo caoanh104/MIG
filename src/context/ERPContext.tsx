@@ -8,7 +8,12 @@ import { isOperatingExpense } from '../accounting/posting';
 import { flushSync } from 'react-dom';
 import { doc, getDoc, setDoc, updateDoc, writeBatch } from 'firebase/firestore';
 import { postContractReceipt, type ReceiptPostingInput } from '../lib/receiptPostingApi';
-import { contractOfReceipt, postsReceiptOnServer, seenReceipt } from '../utils/receiptPosting';
+import { decideContractPaper } from '../lib/contractPaperApi';
+import { confirmReceiptDirect, saveInstallmentInvoice } from '../lib/installmentStore';
+import { CONTRACT_LINK_STALE_NOTE, refreshContractLink, refreshQuoteLinkAfterSave } from '../lib/signingSnapshotApi';
+import { placeCustomerSignature, withoutKeptSignatures } from '../utils/customerSignature';
+import { contractOfReceipt, decidesPaperOnServer, postsReceiptOnServer, seenReceipt } from '../utils/receiptPosting';
+import { receiptCommissionNote } from '../utils/receiptCommissionNote';
 import { canConfirmCash, canDecideApprovalItem, canEditSalesThreshold, canReadAllCommissions, canReadPayroll, listEntityScope, approvalListEquals, auditLogListEquals, loginLogListEquals } from '../utils/dutyRoles';
 import { headReviewBlocksApproval } from '../utils/rdHeadReview';
 import { commitFromApproval } from '../lib/attendanceApi';
@@ -78,11 +83,12 @@ import {
   ALL_SUBSYSTEM_CODES
 } from '../data/rbacSeedData';
 import { defaultContractPeriod, quarterLabel, vietnamDate, vietnamYear } from '../utils/vietnamYear';
-import { contractCodeFromQuote } from '../utils/contractNumber';
+import { freeContractCodeFromQuote } from '../utils/contractNumber';
 import { claimReceiptCode } from '../lib/receiptClaim';
 import { emulatorLoginEnabled, provisionEmulatorLogin } from '../lib/provisionLogin';
 import { buildPortalAccount, findPortalCustomerByEmail } from '../lib/portalCustomer';
 import { BLOCKED_STAFF_MESSAGE, messageForDisabledAuth, UNREADABLE_STAFF_MESSAGE } from '../lib/staffProfile';
+import { signInOutageMessage } from '../utils/friendlyError';
 import { resolveSignedInStaffProfile } from '../lib/staffSession';
 import { generateAutoSignatureDataUrl } from '../config/company';
 import { hasWrongRepresentative, mayAutoSignFor } from '../utils/companyRepresentative';
@@ -118,7 +124,6 @@ import {
   sanitizeDocId,
   generateCryptoSignToken,
   saveSigningCapabilityToken,
-  saveSigningSecretOnly,
   fetchErpDocumentById,
   SigningSecretRecord,
   signInWithGooglePopup,
@@ -317,6 +322,13 @@ function normalizeCollectionItemInMemory<T>(colName: string, item: T): T {
     }
     if (!copy.fullName && typeof copy.name === 'string') {
       copy.fullName = copy.name;
+    }
+  }
+  if (colName === 'erp_contracts') {
+    const placed = placeCustomerSignature(copy as Partial<ERPContract>);
+    if (placed !== copy) {
+      delete copy.partyASignature;
+      Object.assign(copy, placed);
     }
   }
   if (colName === 'erp_quotes' || colName === 'erp_contracts') {
@@ -1048,7 +1060,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (loginRateLimitRef.current.lockedUntil > now) {
       const waitSec = Math.ceil((loginRateLimitRef.current.lockedUntil - now) / 1000);
       throw new Error(
-        `Hệ thống tạm khóa đăng nhập trong ${waitSec} giây để chống dò mật khẩu (Brute-Force Protection). Vui lòng thử lại sau!`
+        `Hệ thống tạm khóa đăng nhập trong ${waitSec} giây để chống dò mật khẩu. Vui lòng thử lại sau!`
       );
     }
   };
@@ -1182,9 +1194,12 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const code = (error as { code?: string }).code || '';
     const disabled = messageForDisabledAuth(code);
     if (disabled) throw new Error(disabled);
+    // Mất mạng hoặc bị giới hạn tạm thời: không phải sai mật khẩu, không tính vào số lần thử sai.
+    const outage = signInOutageMessage(code);
+    if (outage) throw new Error(outage);
     recordFailedLoginAttempt();
     throw new Error(
-      'Thông tin xác thực Firebase Auth (Email / Mật khẩu) không chính xác! Tài khoản chỉ do Quản trị viên cấp phát — vui lòng dùng chức năng Quên mật khẩu nếu cần đặt lại.'
+      'Email hoặc mật khẩu không đúng. Tài khoản do Quản trị viên cấp; nếu quên mật khẩu, bấm Quên mật khẩu để đặt lại.'
     );
   };
 
@@ -1199,7 +1214,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const nowStr = new Date().toLocaleString('vi-VN');
 
     if (!cleanInput || !pass) {
-      throw new Error('Vui lòng nhập đầy đủ Email/Username và Mật khẩu xác thực Firebase Auth!');
+      throw new Error('Vui lòng nhập đầy đủ email và mật khẩu.');
     }
 
     const existing = resolveAccountByIdentifier(cleanInput, userAccounts);
@@ -1244,6 +1259,8 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (!seedCustomer) {
           const disabled = messageForDisabledAuth((error as { code?: string }).code || '');
           if (disabled) throw new Error(disabled);
+          const outage = signInOutageMessage((error as { code?: string }).code);
+          if (outage) throw new Error(outage);
           recordFailedLoginAttempt();
           throw new Error('Tài khoản chưa được Quản trị viên cấp quyền hoặc mật khẩu không đúng.');
         }
@@ -1294,7 +1311,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!email) {
       await signOutFirebase().catch(() => {});
       recordFailedLoginAttempt();
-      throw new Error('Không đọc được địa chỉ Email từ phiên xác thực Google OAuth!');
+      throw new Error('Không đọc được địa chỉ email từ tài khoản Google vừa chọn.');
     }
 
     const matched = resolveAccountByIdentifier(email, userAccounts);
@@ -1458,19 +1475,17 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     delete firestoreDoc.signToken;
 
     await saveErpDocument('erp_quotes', firestoreDoc);
-    if (quoteMayPublish(withToken)) {
-      await saveSigningCapabilityToken({
-        token,
-        docId: withToken.id,
-        docType: 'quote',
-        payload: withToken
-      });
-    }
+    // Chỉ chép nội dung mới vào liên kết đã gửi khách. Ghi lại mã ở đây từng làm liên kết đã gửi không ký được nữa.
+    const before = quotes.find((q) => q.id === withToken.id);
+    const linkNote = quoteMayPublish(withToken)
+      ? await refreshQuoteLinkAfterSave(withToken, before, Boolean(before && quoteMayPublish(before)))
+      : '';
 
     setQuotes((prev) => {
       const exists = prev.some((q) => q.id === withToken.id);
       return exists ? prev.map((q) => (q.id === withToken.id ? withToken : q)) : [withToken, ...prev];
     });
+    if (linkNote) window.alert(linkNote);
   };
 
   const upsertContract = async (contract: ERPContract) => {
@@ -1508,23 +1523,19 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (prepared.signedChanges.length > 0) throw new Error(CONTRACT_TERMS_SIGNED_NOTE);
     if (prepared.reapproval) withToken.approvalStatus = 'PENDING';
     const firestoreDoc: Record<string, unknown> & { id: string } = {
-      ...prepared.payload,
+      ...withoutKeptSignatures(prepared.payload),
       id: withToken.id
     };
     delete firestoreDoc.signToken;
 
     await saveErpDocument('erp_contracts', firestoreDoc);
-    await saveSigningCapabilityToken({
-      token,
-      docId: withToken.id,
-      docType: 'contract',
-      payload: withToken
-    });
+    const linkFresh = await refreshContractLink(withToken.id);
 
     setContracts((prev) => {
       const exists = prev.some((c) => c.id === withToken.id);
       return exists ? prev.map((c) => (c.id === withToken.id ? withToken : c)) : [withToken, ...prev];
     });
+    if (!linkFresh) window.alert(CONTRACT_LINK_STALE_NOTE);
   };
 
   // Validate required fields & APPROVED status before converting Quote to Contract & never auto-sign Party B without authorization
@@ -1594,8 +1605,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
 
     const today = vietnamDate();
-    const randomSuffix = Math.floor(100 + Math.random() * 900);
-    const contractCode = contractCodeFromQuote(quote.entity, quote.customerName, randomSuffix);
+    const contractCode = freeContractCodeFromQuote(contracts, quote.entity, quote.customerName);
 
     const copyPartyBSeal = Boolean(canSignSeal && quote.partyBSignature?.signed && !hasWrongRepresentative(quote.entity, quote.partyBSignature));
     const linkedCustomer =
@@ -1694,18 +1704,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const contractToken = getOrGenerateDocToken(newContract.id);
     inMemoryTokenByDocId.set(sanitizeDocId(updatedQuote.id), quoteToken);
     inMemoryTokenByDocId.set(sanitizeDocId(newContract.id), contractToken);
-    await saveSigningCapabilityToken({
-      token: quoteToken,
-      docId: updatedQuote.id,
-      docType: 'quote',
-      payload: { ...updatedQuote, signToken: quoteToken }
-    });
-    await saveSigningCapabilityToken({
-      token: contractToken,
-      docId: newContract.id,
-      docType: 'contract',
-      payload: { ...newContract, signToken: contractToken }
-    });
+    await refreshQuoteLinkAfterSave(updatedQuote, quote, true);
 
     setQuotes((prev) => {
       const exists = prev.some((q) => q.id === updatedQuote.id);
@@ -1927,73 +1926,22 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         updatedAt: new Date().toISOString()
       };
 
-      const batch = writeBatch(db);
-      const payDocId = sanitizeDocId(updatedPayment.id);
-      batch.set(
-        doc(db, 'erp_payments', payDocId),
-        sanitizeErpPayload({
-          ...updatedPayment,
-          id: payDocId,
-          receiptCode: updatedPayment.code,
-          invoiceNumber: resolvedInvoice.invoiceNumber,
-          invoiceDate: resolvedInvoice.invoiceDate
-        }),
-        { merge: true }
-      );
-
       const targetContract = postsReceiptOnServer(currentUser)
         ? contractOfReceipt(contracts, updatedPayment)
-        : contracts.find((c) => c.id === updatedPayment.contractId || c.code === updatedPayment.contractCode);
+        : contracts.find((c) => c.id === updatedPayment.contractId || c.code === updatedPayment.contractCode) ||
+          // Phiếu cũ chỉ ghi số hợp đồng, số lệch dấu cách: vẫn cộng tiền vào đúng hợp đồng, không xác nhận suông.
+          contractOfReceipt(contracts, updatedPayment);
       let updatedContract: ERPContract | null = null;
-      if (targetContract) {
-        const delta =
-          updatedPayment.paymentType === 'REFUND'
-            ? -Math.abs(updatedPayment.amount)
-            : updatedPayment.amount;
-        const newPaidAmount = Math.max(0, (targetContract.paidAmount || 0) + delta);
-        const nextContract: ERPContract = {
-          ...targetContract,
-          paidAmount: newPaidAmount,
-          status:
-            newPaidAmount >= targetContract.value && targetContract.value > 0
-              ? 'completed'
-              : targetContract.status,
-          paymentRequests: (targetContract.paymentRequests || []).map((pr) =>
-            updatedPayment.paymentRequestId && pr.id === updatedPayment.paymentRequestId
-              ? {
-                  ...pr,
-                  status: 'PAID' as const,
-                  invoiceNumber: resolvedInvoice.invoiceNumber || undefined
-                }
-              : pr
-          ),
-          updatedAt: new Date().toISOString()
-        };
-        updatedContract = nextContract;
-        const ctDocId = sanitizeDocId(nextContract.id);
-        const ctPayload = {
-          ...nextContract,
-          id: ctDocId,
-          customerName: nextContract.partnerName,
-          subtotal: nextContract.subtotalValue ?? nextContract.value,
-          totalValue: nextContract.value,
-          remainingAmount: Math.max(0, nextContract.value - newPaidAmount)
-        } as Record<string, unknown>;
-        delete ctPayload.signToken;
-
-        batch.set(doc(db, 'erp_contracts', ctDocId), sanitizeErpPayload(ctPayload), {
-          merge: true
-        });
-      }
-
       let commissionStored = false;
+      let commissionFailed = false;
+      const commissionExists = async () =>
+        (await getDoc(doc(db, 'erp_commissions', sanitizeDocId(`com-auto-${updatedPayment.id}`)))).exists();
       if (postsReceiptOnServer(currentUser)) {
         // Đọc hoa hồng trước khi cộng tiền: đọc lỗi thì phiếu còn chờ và bấm lại được.
-        commissionStored = (await getDoc(doc(db, 'erp_commissions', sanitizeDocId(`com-auto-${updatedPayment.id}`)))).exists();
-        // Bỏ lô ghi ở trên: máy chủ tự đọc phiếu, hợp đồng và tự cộng.
+        commissionStored = await commissionExists();
         const posted = await postReceiptOnServer({
           action: 'CONFIRM',
-          paymentId: payDocId,
+          paymentId: sanitizeDocId(updatedPayment.id),
           seen: seenReceipt(targetPayment),
           contractId: targetContract?.id,
           invoiceNumber: resolvedInvoice.invoiceNumber,
@@ -2001,9 +1949,17 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         });
         alreadyPosted = posted.already;
         updatedPayment = { ...targetPayment, ...(posted.payment as Partial<ERPPayment>) };
-        updatedContract = null;
       } else {
-        await batch.commit();
+        // Đọc lại phiếu và hợp đồng trong giao dịch, chỉ đổi đúng đợt của phiếu (src/lib/installmentStore.ts).
+        const { accountingStatus, status, confirmedByAccountant, confirmedByAccounting, note, updatedAt } = updatedPayment;
+        const posted = await confirmReceiptDirect(targetPayment, targetContract?.id, (live) => ({
+          accountingStatus, status, confirmedByAccountant, confirmedByAccounting, confirmedAt, note, updatedAt,
+          ...resolveInvoiceWrite(invoice, live)
+        }));
+        alreadyPosted = posted.already;
+        if (alreadyPosted) commissionStored = await commissionExists();
+        updatedPayment = { ...targetPayment, ...posted.payment, id: targetPayment.id };
+        if (targetContract && posted.contract) updatedContract = { ...targetContract, ...posted.contract, id: targetContract.id };
       }
 
       setPayments((prev) => prev.map((p) => (p.id === paymentId ? updatedPayment : p)));
@@ -2056,7 +2012,14 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           entity: updatedPayment.entity || 'MIG',
           updatedAt: new Date().toISOString()
         };
-        await upsertCommissionRecord(commRecord);
+        try {
+          await upsertCommissionRecord(commRecord);
+        } catch (error) {
+          // Tiền đã cộng vào hợp đồng: lỗi hoa hồng không được chặn nhật ký và định khoản bên dưới.
+          console.warn('Không lưu được hoa hồng của phiếu thu đã xác nhận.', error);
+          setCommissions((prev) => prev.filter((item) => item.id !== commRecord.id));
+          commissionFailed = true;
+        }
       }
 
       if (!alreadyPosted) {
@@ -2073,6 +2036,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         console.warn('Không cập nhật được trạng thái định khoản phiếu thu. Sổ tiền gửi vẫn theo phiếu thu đã xác nhận.', error);
       }
 
+      if (commissionFailed) throw new Error(receiptCommissionNote(updatedPayment.code));
       return !alreadyPosted;
     } finally {
       inFlightPaymentIdsRef.current.delete(paymentId);
@@ -2138,27 +2102,8 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       (c) => c.id === updatedPayment.contractId || c.code === updatedPayment.contractCode
     );
     if (!targetContract) return;
-    const nextContract: ERPContract = {
-      ...targetContract,
-      paymentRequests: (targetContract.paymentRequests || []).map((pr) =>
-        pr.id === updatedPayment.paymentRequestId
-          ? { ...pr, invoiceNumber: resolvedInvoice.invoiceNumber || undefined }
-          : pr
-      ),
-      updatedAt
-    };
-    const ctDocId = sanitizeDocId(nextContract.id);
-    const ctPayload = {
-      ...nextContract,
-      id: ctDocId,
-      customerName: nextContract.partnerName,
-      subtotal: nextContract.subtotalValue ?? nextContract.value,
-      totalValue: nextContract.value,
-      remainingAmount: Math.max(0, nextContract.value - (nextContract.paidAmount || 0))
-    } as Record<string, unknown>;
-    delete ctPayload.signToken;
-    await setDoc(doc(db, 'erp_contracts', ctDocId), sanitizeErpPayload(ctPayload), { merge: true });
-    setContracts((prev) => prev.map((c) => (c.id === nextContract.id ? nextContract : c)));
+    const fields = await saveInstallmentInvoice(targetContract.id, updatedPayment.paymentRequestId, resolvedInvoice.invoiceNumber);
+    if (fields) setContracts((prev) => prev.map((c) => (c.id === targetContract.id ? { ...c, ...fields, id: c.id } : c)));
   };
 
   const rejectPaymentByAccounting = async (paymentOrId: string | ERPPayment, reason: string) => {
@@ -2342,6 +2287,13 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     // Đề nghị mua (08): tờ trình apr-stk- do máy chủ sở hữu, duyệt qua writeStock.
     if (target.sourceType === 'erp_stock') {
       await (await import('../lib/stockApi')).decideStockApproval(target, decision, reason);
+      return;
+    }
+    // Đề nghị thanh toán, nghiệm thu: hồ sơ "Mọi công ty" không ghi được hợp đồng, máy chủ chốt cả hai cùng lúc.
+    if (decidesPaperOnServer(currentUser, target)) {
+      const done = await decideContractPaper({ approvalId: sanitizeDocId(id), decision, reason: reason?.trim() || '' });
+      setApprovals((prev) => prev.map((a) => (a.id === id ? { ...a, status: decision, ...(done.approval as Partial<ERPApprovalRequest> | null) } : a)));
+      setContracts((prev) => prev.map((c) => (c.id === done.contractId ? { ...c, ...(done.contract as Partial<ERPContract>) } : c)));
       return;
     }
     if (isSalesProcessKind(target.kind) && !reason?.trim()) {
@@ -2807,27 +2759,10 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!resolvedToken) {
       if (type === 'quote') {
         const q = quotes.find((x) => x.id === docId || x.code === docId);
+        // Nhân sự ký trên báo giá thật, không cần lập liên kết. Liên kết gửi khách do copyQuoteLink lập lúc sao chép.
         resolvedToken = q?.signToken || (q ? getOrGenerateDocToken(q.id) : undefined);
-        if (q && resolvedToken && quoteMayPublish(q)) {
-          saveSigningCapabilityToken({
-            token: resolvedToken,
-            docId: q.id,
-            docType: 'quote',
-            payload: q
-          });
-        }
-      } else {
-        const c = contracts.find((x) => x.id === docId || x.code === docId);
-        resolvedToken = c?.signToken || (c ? getOrGenerateDocToken(c.id) : undefined);
-        if (c && resolvedToken) {
-          saveSigningCapabilityToken({
-            token: resolvedToken,
-            docId: c.id,
-            docType: 'contract',
-            payload: c
-          });
-        }
       }
+      // Hợp đồng: người trong công ty ký trên hợp đồng thật, không cần lập liên kết.
     }
     setActiveSigningTarget({ type, docId, subId, token: resolvedToken });
   };
@@ -2875,43 +2810,12 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     let token = '';
     if (type === 'quote') {
       const q = quotes.find((x) => x.id === docId || x.code === docId);
+      // Chỉ dựng địa chỉ. Mã liên kết hiện hành do copyQuoteLink lấy lúc sao chép.
       token = q?.signToken || (q ? getOrGenerateDocToken(q.id) : '');
-      if (q && token && quoteMayPublish(q)) {
-        saveSigningCapabilityToken({
-          token,
-          docId: q.id,
-          docType: 'quote',
-          payload: q
-        });
-      }
     } else {
       const c = contracts.find((x) => x.id === docId || x.code === docId);
-      token = c?.signToken || (c ? getOrGenerateDocToken(c.id) : '');
-      if (c && token) {
-        saveSigningCapabilityToken({
-          token,
-          docId: c.id,
-          docType: 'contract',
-          payload: c
-        });
-      }
-    }
-
-    if (subId && (type === 'acceptance' || type === 'handover') && token) {
-      const contract = contracts.find((item) => item.id === docId || item.code === docId);
-      const acceptance = contract?.acceptances?.find((item) => item.id === subId);
-      if (contract && acceptance) {
-        void saveSigningSecretOnly(acceptance.id, type, token);
-        saveErpDocument('erp_acceptances', {
-          ...acceptance,
-          id: acceptance.id,
-          contractId: contract.id,
-          customerName: contract.partnerName,
-          customerEmail: contract.customerEmail || '',
-          viewerEmails: contract.viewerEmails || [],
-          updatedAt: new Date().toISOString()
-        }).catch(() => {});
-      }
+      // Chỉ dựng địa chỉ. Mã liên kết hiện hành do copyContractLink lấy lúc sao chép.
+      token = c ? getOrGenerateDocToken(c.id) : '';
     }
 
     const params = new URLSearchParams();

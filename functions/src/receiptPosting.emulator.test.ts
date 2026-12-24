@@ -80,6 +80,14 @@ async function main() {
   await pay('RP-2', { contractId: 'khong-co', contractCode: 'KHONG-CO' });
   await paymentDoc('RP-3').set({ id: 'RP-3', code: 'RP-3', contractCode: 'HD-RP-CU', amount: 500, status: 'REQUESTED' });
   for (let i = 0; i < 5; i++) await pay(`RP-S${i}`, { amount: 10 });
+  // Liên kết ký đã gửi khách của hợp đồng rp-mvn, do nhân viên Kinh doanh MVN lập
+  const LINK = 'rp-lien-ket-0123456789abcdef';
+  const linkDoc = db.collection('erp_signing_tokens').doc(LINK);
+  await db.collection('erp_users').doc('rp-kd-mvn').set({
+    id: 'rp-kd-mvn', email: 'rp-kd-mvn@qa.invalid', fullName: 'KD MVN', status: 'ACTIVE', accountKind: 'STAFF', role: 'STAFF', departmentCode: 'PHONG_KINH_DOANH', entity: 'MVN',
+  });
+  await db.collection('erp_signing_secrets').doc('rp-mvn').set({ id: 'rp-mvn', docId: 'rp-mvn', docType: 'contract', token: LINK, status: 'ACTIVE', createdByUid: 'rp-kd-mvn' });
+  await linkDoc.set({ id: LINK, token: LINK, docId: 'rp-mvn', docType: 'contract', status: 'ACTIVE', payload: { id: 'rp-mvn', code: 'HD-RP-MVN', paidAmount: 0, paymentRequests: [{ id: 'r1', status: 'APPROVED' }] } });
 
   const ktt = await person('rp-ktt', { departmentCode: KT, role: 'DEPT_HEAD', financeDuty: 'KE_TOAN_TRUONG' });
   const denied: Array<[string, string | null]> = [
@@ -109,6 +117,7 @@ async function main() {
   }
   // Gửi contractId khác không đổi được hợp đồng đã gắn trên phiếu: xem số đã thu ở dưới
   assert.equal((await contractDoc('rp-mvn').get()).get('paidAmount'), 0, 'bị từ chối thì không ghi gì');
+  assert.equal((await linkDoc.get()).get('payload').paidAmount, 0, 'bị từ chối thì liên kết giữ nguyên');
   assert.equal((await paymentDoc('RP-1').get()).get('accountingStatus'), 'PENDING_ACCOUNTING');
 
   // Bấm hai lần cùng lúc: chỉ cộng một lần
@@ -125,6 +134,12 @@ async function main() {
   assert.equal(paid.amount, 100);
   assert.equal(paid.confirmedByUid, 'rp-ktt');
   assert.equal((await db.collection('erp_receipt_postings').doc('RP-1').get()).get('amount'), 100);
+  // Khách mở lại liên kết đã gửi thấy số đã thu và đợt thanh toán đã thu, không còn "chờ thanh toán"
+  const shown = (await linkDoc.get()).get('payload') as Record<string, any>;
+  assert.equal(shown.paidAmount, 100, JSON.stringify(shown));
+  assert.equal(shown.remainingAmount, 900);
+  assert.equal(shown.paymentRequests[0].status, 'PAID');
+  assert.equal('notes' in shown, false, 'liên kết chỉ mang trường khách được xem');
 
   // Phiếu bị đưa về chờ rồi xác nhận lại: dấu ghi trên máy chủ vẫn chặn
   await paymentDoc('RP-1').update({ accountingStatus: 'PENDING_ACCOUNTING', status: 'REQUESTED', contractCode: 'HD-RP-CU', paymentRequestId: 'r2' });
@@ -135,6 +150,10 @@ async function main() {
   assert.equal('notes' in (healed.result?.contract as Record<string, unknown>), false, 'chỉ trả trường thu tiền');
   assert.equal((await paymentDoc('RP-1').get()).get('status'), 'CONFIRMED');
   assert.equal((await db.collection('erp_receipt_postings').doc('RP-1').get()).get('paymentRequestId'), 'r1');
+  // Lần gọi trước đã ghi tiền mà chưa kịp làm mới liên kết: bấm lại thì liên kết vẫn được làm mới
+  await linkDoc.update({ 'payload.paidAmount': 0 });
+  assert.equal((await call('postContractReceipt', ktt, body)).result?.already, true);
+  assert.equal((await linkDoc.get()).get('payload').paidAmount, 100, 'bấm lại vẫn làm mới liên kết');
   await paymentDoc('RP-1').update({ contractCode: 'HD-RP-MVN', paymentRequestId: 'r1' });
   assert.equal((await contractDoc('rp-mvn').get()).get('paidAmount'), 100);
 
@@ -142,6 +161,7 @@ async function main() {
   const many = await Promise.all([0, 1, 2, 3, 4].map((i) => call('postContractReceipt', ktt, { action: 'CONFIRM', paymentId: `RP-S${i}`, seen: seen(`RP-S${i}`, { amount: 10 }) })));
   assert.ok(many.every((reply) => reply.result?.already === false), JSON.stringify(many));
   assert.equal((await contractDoc('rp-mvn').get()).get('paidAmount'), 150);
+  assert.equal((await linkDoc.get()).get('payload').paidAmount, 150, 'liên kết theo kịp khi nhiều phiếu được xác nhận');
 
   // Hợp đồng cũ thiếu trường, phiếu cũ chỉ ghi số hợp đồng
   const legacyInput = { action: 'CONFIRM', paymentId: 'RP-3', seen: { amount: 500, contractCode: 'HD-RP-CU' } };
@@ -158,6 +178,27 @@ async function main() {
   const old = (await contractDoc('rp-cu').get()).data() as Record<string, any>;
   assert.equal(old.paidAmount, 500);
   assert.equal(old.status, 'completed');
+
+  // Hợp đồng cũ lưu số có dấu cách thừa: truy vấn theo số không thấy, vẫn nhận đúng hợp đồng đang xem
+  await contractDoc('rp-cach').set({ code: ' HD-RP  CACH ', entity: 'MVN', value: 300 });
+  await contractDoc('rp-cach-khac').set({ code: 'HD-RP-KHAC', entity: 'MVN', value: 300 });
+  await paymentDoc('RP-4').set({ id: 'RP-4', code: 'RP-4', contractCode: 'HD-RP CACH', amount: 120, entity: 'MVN', status: 'REQUESTED' });
+  const spacedInput = { action: 'CONFIRM', paymentId: 'RP-4', seen: { amount: 120, contractCode: 'HD-RP CACH' } };
+  const wrong = await call('postContractReceipt', ktt, { ...spacedInput, contractId: 'rp-cach-khac' });
+  assert.equal(wrong.error?.status, 'FAILED_PRECONDITION', 'hợp đồng khác số không được nhận');
+  assert.match(wrong.error?.message || '', /HD-RP CACH đang xem không phải hợp đồng trên máy chủ/);
+  // Hợp đồng thứ hai viết cùng số theo kiểu khác (truy vấn theo số cũng không thấy): trùng số, không đoán
+  await contractDoc('rp-cach-2').set({ code: 'HD-RP   CACH', entity: 'MVN', value: 300 });
+  const twins = await call('postContractReceipt', ktt, { ...spacedInput, contractId: 'rp-cach' });
+  assert.equal(twins.error?.status, 'FAILED_PRECONDITION');
+  assert.match(twins.error?.message || '', /2 hợp đồng cùng số/);
+  assert.equal((await contractDoc('rp-cach').get()).get('paidAmount'), undefined);
+  // Cùng số nhưng của pháp nhân khác thì không cản
+  await contractDoc('rp-cach-2').update({ entity: 'MSG' });
+  const spaced = await call('postContractReceipt', ktt, { ...spacedInput, contractId: 'rp-cach' });
+  assert.equal(spaced.result?.contractId, 'rp-cach', JSON.stringify(spaced));
+  assert.equal((await contractDoc('rp-cach').get()).get('paidAmount'), 120);
+  assert.equal((await contractDoc('rp-cach-khac').get()).get('paidAmount'), undefined);
 
   // Số hóa đơn nhập sau: lấy từ phiếu
   await paymentDoc('RP-1').update({ invoiceNumber: 'HD-8' });

@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react';
 import { firebaseApp, subscribeErpCollection } from './firebase';
 import { callableErrorMessage } from '../chat/callableError';
 import { STOCK_COLLECTION } from '../../functions/src/stock';
+import { STOCK_LIST_CAP } from '../utils/listCap';
 
 let emulatorConnected = false;
 
@@ -44,7 +45,7 @@ export async function writeStock(input: StockWriteInput): Promise<{ id: string }
 export type StockDoc = Record<string, unknown> & { id: string; kind: string; entity: string };
 
 /** Theo dõi tài liệu erp_stock của một pháp nhân, một loại (và điều kiện bằng nhau thêm nếu có). */
-export function useStockDocs(entity: string, kind: string, extra: Record<string, string> = {}, enabled = true): { docs: StockDoc[]; failed: boolean; loading: boolean } {
+export function useStockDocs(entity: string, kind: string, extra: Record<string, string> = {}, enabled = true): { docs: StockDoc[]; failed: boolean; loading: boolean; capped: boolean } {
   const [docs, setDocs] = useState<StockDoc[]>([]);
   const [failed, setFailed] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -64,7 +65,7 @@ export function useStockDocs(entity: string, kind: string, extra: Record<string,
         setDocs(items);
         setLoading(false);
       },
-      1000,
+      STOCK_LIST_CAP,
       () => {
         setFailed(true);
         setLoading(false);
@@ -72,7 +73,8 @@ export function useStockDocs(entity: string, kind: string, extra: Record<string,
       equals
     );
   }, [entity, kind, extraKey, enabled]);
-  return { docs, failed, loading };
+  // Chạm mức tải: có thể còn tài liệu chưa về máy, màn hình phải báo.
+  return { docs, failed, loading, capped: docs.length >= STOCK_LIST_CAP };
 }
 
 /** Duyệt / từ chối tờ trình đề nghị mua (apr-stk-) từ màn Phê duyệt: đi qua hàm máy chủ, không ghi thẳng tờ trình. */
