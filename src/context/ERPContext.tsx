@@ -1,5 +1,6 @@
 import { onIdTokenChanged } from 'firebase/auth';
 import { officeAssetExtraSubsystems } from '../utils/officeAssetAccess';
+import { ncrSalesQualitySubsystems } from '../utils/ncrSupplement';
 import { extraDeptSubsystems } from '../utils/extraDepartments';
 import { projectTasks } from '../utils/assignedTask';
 import { branch1ExtraSubsystems } from '../utils/branch1';
@@ -890,6 +891,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ...(currentUser.accountKind === 'CUSTOMER' ? [] : ['22_VAN_THU', '23_KE_HOACH_CV', '24_CHAM_CONG', '25_TUYEN_DUNG_KPI', '27_HANH_CHINH']),
       ...(deskKind === 'STAFF' ? ['26_CONG_VAN'] : []),
       ...officeAssetExtraSubsystems(currentUser),
+      ...ncrSalesQualitySubsystems(currentUser),
       ...extraDeptSubsystems(currentUser, deptPermissions),
       ...branch1ExtraSubsystems(currentUser),
     ]);

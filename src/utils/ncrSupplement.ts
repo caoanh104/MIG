@@ -1,12 +1,16 @@
 /**
  * Bổ sung biên bản NCR (GY-0011): mã sản phẩm, nhà cung cấp, tệp hàng lỗi, hạn xử lý,
- * người mua và trưởng phòng Mua hàng.
- * Một biên bản một mã. Không có số ngày xử lý mặc định.
+ * người mua, trưởng phòng Mua hàng và Quản lý Sản xuất.
+ * Chỉ áp dụng cho biên bản khâu IQC. Một biên bản một mã. Không có số ngày xử lý mặc định.
  * "Sắp đến hạn" chỉ là cách hiện trên danh sách: hạn trong hôm nay hoặc 3 ngày tới.
  */
 import { PRODUCTS_LIST } from '../data/migData';
 
 export const PURCHASING_DEPARTMENT = 'PHONG_MUA_HANG_KHO';
+/** Nhóm quyền của đơn vị Quản lý sản xuất (MIG), CN. Đồng Nai (MVN) và Sản xuất (MSG). */
+export const PRODUCTION_DEPARTMENT = 'KHOI_SAN_XUAT_MES';
+export const SALES_DEPARTMENT = 'PHONG_KINH_DOANH';
+export const QUALITY_SUBSYSTEM = '12_CHAT_LUONG';
 export const NCR_MAX_FILE_BYTES = 10 * 1024 * 1024;
 export const NCR_MAX_IMAGES = 6;
 export const NCR_MAX_PDFS = 2;
@@ -53,6 +57,7 @@ export interface NcrSupplementFields {
   buyerUid?: string;
   buyerName?: string;
   purchasingHeads?: NcrNamedPerson[];
+  productionManagers?: NcrNamedPerson[];
   defectFiles?: NcrDefectFile[];
   createdAt?: string;
 }
@@ -266,6 +271,22 @@ export function purchasingHeadsOf(accounts: AccountLike[], entity: string): Staf
   return picks(accounts, entity, true);
 }
 
+/**
+ * Quản lý Sản xuất: nhân sự nhóm quyền KHOI_SAN_XUAT_MES cùng pháp nhân hoặc ALL.
+ * orgStructure gắn đơn vị "Quản lý sản xuất" (MIG), "CN. Đồng Nai" (MVN) và "Sản xuất" (MSG)
+ * vào nhóm quyền này. Không chỉ lấy DEPT_HEAD vì MIG giao trưởng phòng cho Tổng Giám đốc
+ * (hồ sơ BAN_TONG_GIAM_DOC).
+ */
+export function productionManagersOf(accounts: AccountLike[], entity: string): StaffPick[] {
+  const rows: StaffPick[] = [];
+  for (const account of accounts) {
+    if (!usableAccount(account) || !coversEntity(account, entity)) continue;
+    if (account.departmentCode !== PRODUCTION_DEPARTMENT) continue;
+    rows.push(toPick(account));
+  }
+  return rows.sort((a, b) => a.name.localeCompare(b.name, 'vi'));
+}
+
 export function ncrDisplayedHeads(
   record: { purchasingHeads?: NcrNamedPerson[] } | null | undefined,
   accounts: AccountLike[],
@@ -274,6 +295,53 @@ export function ncrDisplayedHeads(
   const live = purchasingHeadsOf(accounts, entity).map((head) => ({ uid: head.uid, name: head.name }));
   if (live.length) return live;
   return (record?.purchasingHeads || []).filter((head) => head?.uid && head?.name);
+}
+
+export function ncrDisplayedProduction(
+  record: { productionManagers?: NcrNamedPerson[] } | null | undefined,
+  accounts: AccountLike[],
+  entity: string
+): NcrNamedPerson[] {
+  const live = productionManagersOf(accounts, entity).map((person) => ({ uid: person.uid, name: person.name }));
+  if (live.length) return live;
+  return (record?.productionManagers || []).filter((person) => person?.uid && person?.name);
+}
+
+/** Bổ sung GY-0011 (mã, NCC, ảnh, hạn, người mua) chỉ dùng cho khâu IQC. */
+export function ncrIsIqc(stage: unknown): boolean {
+  return stage === 'IQC';
+}
+
+export function ncrDueApplies(record: { stage?: string; status?: string }): boolean {
+  return ncrIsIqc(record.stage) && ncrTracksDeadline(record.status);
+}
+
+/**
+ * Biên bản IPQC/OQC cũ đã lưu trường bổ sung hoặc tệp: vẫn hiện chỉ đọc.
+ * issuedOn, purchasingHeads và productionManagers do form tự ghi thì không tính.
+ */
+export function ncrHasSavedSupplement(record: NcrSupplementFields | null | undefined): boolean {
+  if (!record) return false;
+  if ((record.productCode || '').trim()) return true;
+  if ((record.supplierName || '').trim()) return true;
+  if ((record.buyerUid || '').trim() || (record.buyerName || '').trim()) return true;
+  if (isIsoDate(record.processDueOn)) return true;
+  if (typeof record.processDays === 'number' && Number.isInteger(record.processDays) && record.processDays >= 0) return true;
+  if ((record.defectFiles || []).length > 0) return true;
+  return false;
+}
+
+/**
+ * Phòng Kinh doanh xem phân hệ 12 và biên bản NCR IQC, kể cả khi erp_departments trên máy thật
+ * chưa kịp thêm 12_CHAT_LUONG. Cùng cách Mục 17 mở cho Kinh doanh khi seed đổi mà dữ liệu quyền cũ còn.
+ */
+export function ncrSalesQualitySubsystems(
+  user: { departmentCode?: string; accountKind?: string; status?: string } | null | undefined
+): string[] {
+  if (!user || user.departmentCode !== SALES_DEPARTMENT) return [];
+  if (user.accountKind && user.accountKind !== 'STAFF') return [];
+  if (user.status && user.status !== 'ACTIVE') return [];
+  return [QUALITY_SUBSYSTEM];
 }
 
 export function applyNcrDraftChange(draft: NcrDraft, patch: Partial<NcrDraft>, issuedFallback: string): NcrDraft {
@@ -350,7 +418,8 @@ export function supplementFromDraft(
   buyers: StaffPick[],
   heads: NcrNamedPerson[],
   legacyProductName = '',
-  issuedFallback = ''
+  issuedFallback = '',
+  productionManagers: NcrNamedPerson[] = []
 ): NcrSupplementFields {
   const issuedOn = draft.issuedOn || issuedFallback;
   const code = draft.productCode.trim();
@@ -363,7 +432,8 @@ export function supplementFromDraft(
     supplierName: draft.supplierName.trim(),
     buyerUid: buyer?.uid || '',
     buyerName: buyer?.name || '',
-    purchasingHeads: heads.map((head) => ({ uid: head.uid, name: head.name }))
+    purchasingHeads: heads.map((head) => ({ uid: head.uid, name: head.name })),
+    productionManagers: productionManagers.map((person) => ({ uid: person.uid, name: person.name }))
   };
   if (draft.processDays.trim() && isIsoDate(draft.processDueOn)) {
     fields.processDays = Number(draft.processDays);
@@ -437,8 +507,10 @@ export function ncrNoticeLine(
   record: {
     code?: string;
     status?: string;
+    stage?: string;
     buyerName?: string;
     purchasingHeads?: NcrNamedPerson[];
+    productionManagers?: NcrNamedPerson[];
     issuedOn?: string;
     createdAt?: string;
     history?: Array<{ at?: string }>;
@@ -449,14 +521,18 @@ export function ncrNoticeLine(
   accounts: AccountLike[],
   today: string
 ): string | null {
-  if (!ncrTracksDeadline(record.status)) return null;
+  if (!ncrDueApplies(record)) return null;
   const deadline = ncrDeadline(record);
   const state = ncrDueState(deadline.due, today);
   if (state !== 'DUE_SOON' && state !== 'OVERDUE') return null;
   const heads = ncrDisplayedHeads(record, accounts, record.entity || '');
+  const production = ncrDisplayedProduction(record, accounts, record.entity || '');
   const buyer = (record.buyerName || '').trim() || 'chưa chọn người mua';
   const headText = heads.length ? heads.map((head) => head.name).join(', ') : 'chưa có trưởng phòng Mua hàng';
-  return `${record.code || 'NCR'}: ${ncrDueLabel(state)} ${formatVnDate(deadline.due)}. Báo ${buyer} và ${headText}.`;
+  const productionText = production.length
+    ? production.map((person) => person.name).join(', ')
+    : 'chưa có Quản lý Sản xuất';
+  return `${record.code || 'NCR'}: ${ncrDueLabel(state)} ${formatVnDate(deadline.due)}. Báo ${buyer}, ${headText} và ${productionText}.`;
 }
 
 export function ncrStoragePathOk(entity: string, ncrId: string, storagePath: string): boolean {
