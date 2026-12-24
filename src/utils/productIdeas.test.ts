@@ -31,6 +31,21 @@ const full: ProductIdea = {
   receivedAt: '2026-11-09T00:00:00Z',
   stage: 'GHI_NHAN',
   screeningNote: '',
+  // Hồ sơ giai đoạn I–III (utils/productIdeaPlan.ts) đã đủ.
+  productLine: 'Nhóm 3: Smarthome – xuất khẩu, TMĐT quốc tế (đèn LED pin cảm ứng)',
+  researchBrief: 'Có nên làm đèn tủ bếp cảm ứng cho Amazon US, giá 15–25 USD',
+  researchConclusion: 'GO',
+  researchBasis: '40 ASIN mẫu, nhóm từ khóa under-cabinet tăng',
+  businessPlan: {
+    targetCostVnd: 120000,
+    proposedPriceVnd: 450000,
+    channelMargins: [{ channel: 'Amazon US', marginPct: 22 }],
+    volumeLow: 2000,
+    volumeBase: 5000,
+    volumeHigh: 9000,
+    researchBudgetVnd: 80000000,
+    channels: 'Amazon US (đang bán); Walmart Marketplace (đang đánh giá)'
+  },
   history: [{ at: 't0', by: 'Lan', byUid: 'u-lan', from: '', to: 'DRAFT', comment: 'Ghi nhận ý tưởng' }],
   stageLog: [],
   updatedAt: 't0'
@@ -71,6 +86,20 @@ assert.equal(checkIdeaMove(at('SANG_LOC'), 'NGHIEN_CUU', staff).ok, false); // c
 assert.equal(checkIdeaMove(at('SANG_LOC', { screeningNote: 'Cần xác minh nguồn pin' }), 'NGHIEN_CUU', staff).ok, true);
 assert.equal(checkIdeaMove(at('PHUONG_AN', { targetMarket: '' }), 'CHO_QUYET_DINH', staff).ok, false); // thiếu trường
 assert.equal(checkIdeaMove(at('PHUONG_AN'), 'CHO_QUYET_DINH', staff).ok, true);
+// Giai đoạn I–III: thiếu ngành hàng / phạm vi nghiên cứu thì chưa nghiên cứu; kết luận nghiên cứu phải Go; thiếu phương án thì chưa trình.
+const screenedOk = at("SANG_LOC", { screeningNote: "Đạt sơ bộ" });
+assert.match(String((checkIdeaMove({ ...screenedOk, productLine: '' }, 'NGHIEN_CUU', staff) as { reason: string }).reason), /ngành hàng/);
+assert.match(String((checkIdeaMove({ ...screenedOk, researchBrief: ' ' }, 'NGHIEN_CUU', staff) as { reason: string }).reason), /phạm vi nghiên cứu/);
+assert.equal(checkIdeaMove(at('NGHIEN_CUU', { researchConclusion: 'BO_SUNG' }), 'PHUONG_AN', staff).ok, false);
+assert.equal(checkIdeaMove(at('NGHIEN_CUU', { researchConclusion: 'DUNG' }), 'PHUONG_AN', staff).ok, false);
+assert.equal(checkIdeaMove(at('NGHIEN_CUU', { researchBasis: '' }), 'PHUONG_AN', staff).ok, false);
+assert.equal(checkIdeaMove(at('NGHIEN_CUU'), 'PHUONG_AN', staff).ok, true);
+const noPrice = at('PHUONG_AN', { businessPlan: { ...full.businessPlan, proposedPriceVnd: null } });
+assert.match(String((checkIdeaMove(noPrice, 'CHO_QUYET_DINH', staff) as { reason: string }).reason), /giá bán đề xuất/);
+// Ý tưởng cũ chưa có hồ sơ I–III: vẫn ghi nhận, sàng lọc được nhưng không trình được.
+const legacy = { ...full, productLine: undefined, researchBrief: undefined, researchConclusion: undefined, researchBasis: undefined, businessPlan: undefined };
+assert.equal(checkIdeaMove({ ...legacy, stage: 'GHI_NHAN' }, 'SANG_LOC', staff).ok, true);
+assert.equal(checkIdeaMove({ ...legacy, stage: 'PHUONG_AN' }, 'CHO_QUYET_DINH', staff).ok, false);
 
 // Quyết định chủ trương: chỉ người có thẩm quyền, chỉ khi đang chờ quyết định.
 assert.equal(checkIdeaMove(pending, 'GO', staff).ok, false);

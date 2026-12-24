@@ -18,6 +18,15 @@ assert.equal(viLabel('RECORD'), 'Hồ sơ/biên bản');
 assert.equal(viLabel('LIVING'), 'Danh mục dữ liệu sống');
 assert.equal(viLabel('REPORT'), 'Báo cáo theo kỳ');
 assert.equal(viLabel('DRAFT'), 'Nháp');
+// Loại phiếu chăm sóc ở KD09 và cách đăng nhập trong nhật ký không còn hiện mã.
+assert.equal(viLabel('RENEWAL_ALERT'), 'Nhắc tái ký');
+assert.equal(viLabel('UPSELL_CROSS_SELL'), 'Đề xuất bán thêm');
+assert.equal(viLabel('CSAT_SURVEY'), 'Khảo sát hài lòng');
+assert.equal(viLabel('PERIODIC_CARE'), 'Chăm sóc định kỳ');
+assert.equal(viLabel('COMPLAINT'), 'Xử lý khiếu nại');
+assert.equal(viLabel('Firebase Auth (Google OAuth 2.0)'), 'Tài khoản Google');
+assert.equal(viLabel('Firebase Auth (Email & Password)'), 'Email và mật khẩu');
+assert.equal(viLabel('Admin Role Switch Inspection'), 'Quản trị xem thử quyền');
 
 assert.equal(normalizeViDueDate('15/11/2026'), '15/11/2026');
 assert.equal(normalizeViDueDate('5.11.2026'), '05/11/2026');

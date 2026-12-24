@@ -1,9 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { auth, commitErpWrites } from '../../lib/firebase';
+import { auth, commitErpWrites, fetchErpDocumentById } from '../../lib/firebase';
 import { useERP } from '../../context/ERPContext';
 import { Modal } from '../common/Modal';
 import type { ERPApprovalRequest, ERPContract, ERPLead, OrderType, PlanMilestone, PriceCostLine } from '../../types/erp';
 import type { LegalEntityId } from '../../types/mig';
+import { vietnamDate, vietnamYear } from '../../utils/vietnamYear';
+import { nextSeriesCode } from '../../utils/seriesCode';
 import { canDecideSalesProcess, canEditSalesThreshold } from '../../utils/dutyRoles';
 import { shouldAdvanceLeadStage } from '../../utils/pipeline';
 import {
@@ -25,7 +27,6 @@ import {
   orderTypesForEntity,
   planTitleForEntity,
   priceSheetTotals,
-  quotationGate,
   resubmitSalesApproval,
   resolveSalesSettings,
   routeForAmount,
@@ -34,7 +35,23 @@ import {
 import { useProductionCosts } from '../../hooks/useProductionCosts';
 import { feasibilityApprovalIdOf, gateApprovalFromRead, readFeasibilityApproval, watchFeasibilityApproval } from '../../utils/feasibilityTicket';
 import { productionCostFor, productionCostGate } from '../../utils/productionCost';
-import { buildPriceConfirm, canConfirmPrice, priceConfirmIssue } from '../../utils/priceConfirm';
+import { rdContractModelIssue } from '../../utils/rdOrder';
+import { buildPriceConfirm, buildPriceRejection, canConfirmPrice, canRejectPrice, priceConfirmIssue, priceRejectIssue } from '../../utils/priceConfirm';
+import { applyPriceRevision, priceRevisionMessage, quoteIssueLabel, quoteIssueStep, sellingTotals } from '../../utils/quoteIssue';
+import { leadQuoteBlock, leadQuoteId } from '../../utils/leadQuoteGuard';
+import { headReviewBlocksApproval, headReviewReturned, isRdOrderType, rdTechGateIssue } from '../../utils/rdHeadReview';
+import { HeadReviewBlock } from './HeadReviewBlock';
+import { PhaseTag, PlanLoadPreview, ProductionMilestoneFields, RdTemplateButton } from './ProductionPlanFields';
+import { contractOrderQuantity, planLoadSummary, productionPlanIssue } from '../../utils/productionPlan';
+import type { ProjectProfile, SupplierInputQuote } from '../../types/erp';
+import { emptyProjectProfile, normalizeProjectProfile, profileEstimatedValue, projectProfileBrief, projectProfileIssues } from '../../utils/projectProfile';
+import { feasibilityIdForQuote, quoteOpportunityGate } from '../../utils/quoteOpportunity';
+import { costSourceLabel } from '../../utils/supplierQuotes';
+import { ProjectProfileFields, ProjectProfileSummary } from './ProjectProfilePanel';
+import { InputQuotesSummary, SupplierCostSelect, useLeadInputQuotes } from './SupplierQuotesPanel';
+import { PlanFactsBlock, PlanKickoffFields, agreementUnchanged, kickoffDraftFrom } from './PlanKickoffFields';
+import { buildCustomerAgreement, costEstimateLine, normalizeLeadtimes, planContractIssue, planCostEstimate, planSubmitIssue } from '../../utils/contractGates';
+import { selectApprovedPriceSheet } from '../../utils/orderFulfillment';
 
 function legalEntityOf(value: string | undefined): 'MIG' | 'MVN' | 'MSG' {
   if (value === 'MVN' || value === 'MSG') return value;
@@ -165,16 +182,24 @@ export function SalesThresholdBar({ entity }: { entity: LegalEntityId }) {
 
 function PriceLinesEditor({
   lines,
-  onChange
+  onChange,
+  inputQuotes = []
 }: {
   lines: PriceCostLine[];
   onChange: (next: PriceCostLine[]) => void;
+  /** Báo giá đầu vào của cơ hội (bước II): chọn NCC cho từng dòng giá vốn. */
+  inputQuotes?: SupplierInputQuote[];
 }) {
   const totals = priceSheetTotals(lines);
   return (
     <div className="space-y-2">
       {lines.map((line) => (
         <div key={line.id} className="grid grid-cols-12 gap-2">
+          <SupplierCostSelect
+            line={line}
+            quotes={inputQuotes}
+            onChange={(next) => onChange(lines.map((item) => (item.id === line.id ? next : item)))}
+          />
           <input
             className="col-span-4 rounded-lg border border-slate-300 bg-slate-50 p-2"
             value={line.description}
@@ -224,7 +249,8 @@ function PriceConfirmBlock({ item }: { item: ERPApprovalRequest }) {
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  if (item.financeConfirm) {
+  const waiting = quoteIssueLabel(quoteIssueStep({ id: item.sourceId || item.id, entity: item.entity, status: 'PENDING_APPROVAL', totalAmount: item.amountVnd }, item));
+  if (item.financeConfirm && item.status !== 'Chờ phê duyệt') {
     return (
       <p className="rounded bg-emerald-50 px-2 py-1 font-semibold text-emerald-800">
         Kế toán đã xác nhận giá bán: {item.financeConfirm.by} · {formatDueVi(item.financeConfirm.at)}
@@ -234,11 +260,11 @@ function PriceConfirmBlock({ item }: { item: ERPApprovalRequest }) {
   }
   if (item.status !== 'Chờ phê duyệt') return null;
   const allowed = canConfirmPrice(currentUser, item, auth.currentUser?.uid);
+  const canReject = canRejectPrice(currentUser, item, auth.currentUser?.uid);
   return (
     <div className="space-y-1 rounded bg-amber-50 px-2 py-1">
       <p className="font-semibold text-amber-800">
-        Chờ Phòng Tài chính - Kế toán xác nhận giá bán (giá thành, biên lợi nhuận, điều khoản thanh toán). Có xác nhận rồi
-        Ban TGĐ mới duyệt được.
+        {waiting || 'Chờ TCKT xác nhận giá'}. TCKT xác nhận giá thành, biên lợi nhuận và điều khoản thanh toán trước khi duyệt giá.
       </p>
       {allowed && (
         <form
@@ -281,12 +307,67 @@ function PriceConfirmBlock({ item }: { item: ERPApprovalRequest }) {
           {error && <span className="text-rose-700">{error}</span>}
         </form>
       )}
+      {canReject && (
+        <RejectPriceForm
+          item={item}
+          onSave={async (text) => {
+            await upsertApproval(buildPriceRejection(item, text));
+          }}
+        />
+      )}
     </div>
   );
 }
 
+function RejectPriceForm({
+  item,
+  onSave
+}: {
+  item: ERPApprovalRequest;
+  onSave: (reason: string) => Promise<void>;
+}) {
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  return (
+    <form
+      className="flex flex-wrap items-center gap-2"
+      onSubmit={async (event) => {
+        event.preventDefault();
+        const issue = priceRejectIssue(reason);
+        if (issue) {
+          setError(issue);
+          return;
+        }
+        setBusy(true);
+        setError('');
+        try {
+          await onSave(reason);
+          setReason('');
+        } catch (err) {
+          setError(err instanceof Error ? err.message : 'Không trả lại được.');
+        } finally {
+          setBusy(false);
+        }
+      }}
+    >
+      <input
+        aria-label={`Lý do trả lại tờ trình ${item.id}`}
+        value={reason}
+        onChange={(event) => setReason(event.target.value)}
+        placeholder="Lý do trả lại cho Kinh doanh"
+        className="min-w-[220px] flex-1 rounded-lg border border-slate-300 bg-white p-1.5"
+      />
+      <button disabled={busy} className="rounded-lg bg-rose-600 px-3 py-1.5 font-bold text-white disabled:opacity-60">
+        Trả lại
+      </button>
+      {error && <span className="text-rose-700">{error}</span>}
+    </form>
+  );
+}
+
 export function ApprovalSalesBody({ item }: { item: ERPApprovalRequest }) {
-  const { currentUser, upsertApproval, upsertQuote, upsertExecutionPlan, quotes, executionPlans, salesSettings } = useERP();
+  const { currentUser, upsertApproval, upsertQuote, upsertExecutionPlan, quotes, executionPlans, salesSettings, contracts } = useERP();
   const [open, setOpen] = useState(false);
   const [brief, setBrief] = useState(item.brief || '');
   const [amount, setAmount] = useState(item.amountVnd || 0);
@@ -295,6 +376,7 @@ export function ApprovalSalesBody({ item }: { item: ERPApprovalRequest }) {
   const [formError, setFormError] = useState('');
   const mine = Boolean(item.requesterUid && item.requesterUid === currentUser?.id);
   const settings = resolveSalesSettings(salesSettings, item.entity);
+  const sourcing = useLeadInputQuotes({ quoteId: item.kind === 'PRICE_SHEET' ? item.sourceId : undefined });
 
   if (!isSalesProcessKind(item.kind)) return null;
   const totals = item.priceLines ? priceSheetTotals(item.priceLines) : null;
@@ -319,7 +401,16 @@ export function ApprovalSalesBody({ item }: { item: ERPApprovalRequest }) {
         {item.orderType && <span>• {orderTypeLabel(item.orderType)}</span>}
       </div>
       {item.kind === 'FEASIBILITY' && <FeasibilityTechReference sourceId={item.sourceId} />}
-      {item.brief && <p className="text-slate-700">{item.brief}</p>}
+      {item.kind === 'FEASIBILITY' && item.projectProfile && <ProjectProfileSummary profile={item.projectProfile} />}
+      {item.brief && (item.kind === 'FEASIBILITY' && item.projectProfile ? (
+        <details>
+          <summary className="cursor-pointer text-slate-500">Toàn văn nội dung trình</summary>
+          <p className="whitespace-pre-line text-slate-700">{item.brief}</p>
+        </details>
+      ) : (
+        <p className="whitespace-pre-line text-slate-700">{item.brief}</p>
+      ))}
+      {item.kind === 'FEASIBILITY' && <HeadReviewBlock item={item} />}
       {totals && (
         <p className="font-semibold text-slate-800">
           Giá vốn {money(totals.costTotal)} • Biên {totals.marginPercent}% • Giá bán {money(totals.sellingTotal)}
@@ -329,7 +420,7 @@ export function ApprovalSalesBody({ item }: { item: ERPApprovalRequest }) {
         <ul className="space-y-0.5">
           {item.priceLines.map((line) => (
             <li key={line.id}>
-              {line.description}: SL {line.quantity} • vốn {money(line.costUnit)} • bán {money(line.sellUnit)}
+              {line.description}: SL {line.quantity} • vốn {money(line.costUnit)} ({costSourceLabel(line, sourcing.lead ? sourcing.rows : undefined)}) • bán {money(line.sellUnit)}
             </li>
           ))}
         </ul>
@@ -339,11 +430,28 @@ export function ApprovalSalesBody({ item }: { item: ERPApprovalRequest }) {
           {item.milestones.map((step) => (
             <li key={step.id}>
               {step.title} — {step.owner} ({step.startDate} → {step.dueDate})
+              {step.plannedQty ? ` · ${step.plannedQty.toLocaleString('vi-VN')} sp, ${step.capacityPerDay || 0} sp/ngày, ${step.headcount || 0} người${step.equipment ? `, ${step.equipment}` : ''}` : ''}
             </li>
           ))}
         </ul>
       )}
+      {item.kind === 'EXECUTION_PLAN' && item.entity === 'MVN' &&
+        planLoadSummary(item.milestones || []).warnings.map((warning) => (
+          <p key={warning} className="font-semibold text-rose-700">
+            {warning}
+          </p>
+        ))}
+      {item.kind === 'PRICE_SHEET' && (
+        <InputQuotesSummary
+          quoteId={item.sourceId}
+          lines={item.priceLines}
+          onToast={(message, type) => {
+            if (type === 'error') window.alert(message);
+          }}
+        />
+      )}
       {item.kind === 'PRICE_SHEET' && <PriceConfirmBlock item={item} />}
+      {item.kind === 'EXECUTION_PLAN' && <PlanFactsBlock planId={item.sourceId} />}
       {item.decisionComment && <p>Ý kiến: {item.decisionComment}</p>}
       {item.status === 'Từ chối' && mine && (
         <div>
@@ -355,37 +463,46 @@ export function ApprovalSalesBody({ item }: { item: ERPApprovalRequest }) {
               className="mt-2 space-y-2 rounded-lg border border-slate-200 bg-white p-2"
               onSubmit={async (event) => {
                 event.preventDefault();
+                if (item.kind === 'EXECUTION_PLAN') {
+                  const planRow = executionPlans.find((row) => row.id === item.sourceId);
+                  const contractIssue = planContractIssue(contracts.find((row) => row.id === planRow?.contractId));
+                  if (contractIssue) {
+                    setFormError(contractIssue);
+                    return;
+                  }
+                }
                 if (item.kind === 'EXECUTION_PLAN' && !milestones.some((step) => step.title.trim() && step.owner.trim() && step.dueDate)) {
                   setFormError('Cần ít nhất một mốc có tên, người phụ trách và ngày xong.');
                   return;
                 }
+                const productionIssue = item.kind === 'EXECUTION_PLAN' ? productionPlanIssue(item.entity, milestones) : '';
+                if (productionIssue) {
+                  setFormError(productionIssue);
+                  return;
+                }
                 setFormError('');
+                const quote = item.kind === 'PRICE_SHEET' && item.sourceId ? quotes.find((row) => row.id === item.sourceId) : undefined;
+                const blocked = quote ? priceRevisionMessage(quote) : '';
+                if (blocked) {
+                  setFormError(blocked);
+                  return;
+                }
+                const revised = quote && item.kind === 'PRICE_SHEET' ? applyPriceRevision(quote, lines) : undefined;
                 const next = resubmitSalesApproval(
                   item,
                   {
-                    amountVnd: amount,
+                    amountVnd: revised ? revised.totalAmount : amount,
                     orderType: item.orderType,
                     brief,
                     priceLines: item.kind === 'PRICE_SHEET' ? lines : item.priceLines,
+                    quoteItems: item.kind === 'PRICE_SHEET' ? (revised?.items ?? item.quoteItems) : item.quoteItems,
                     milestones: item.kind === 'EXECUTION_PLAN' ? milestones : item.milestones,
                     title: item.title
                   },
                   settings
                 );
+                if (revised) await upsertQuote(revised);
                 await upsertApproval(next);
-                if (item.kind === 'PRICE_SHEET' && item.sourceId) {
-                  const quote = quotes.find((row) => row.id === item.sourceId);
-                  if (quote) {
-                    await upsertQuote({
-                      ...quote,
-                      status: 'PENDING_APPROVAL',
-                      costLines: lines,
-                      costTotal: next.costTotal,
-                      marginPercent: next.marginPercent,
-                      updatedAt: new Date().toISOString()
-                    });
-                  }
-                }
                 if (item.kind === 'EXECUTION_PLAN' && item.sourceId) {
                   const plan = executionPlans.find((row) => row.id === item.sourceId);
                   if (plan) {
@@ -411,13 +528,15 @@ export function ApprovalSalesBody({ item }: { item: ERPApprovalRequest }) {
               />
               <input
                 type="number"
-                value={amount}
+                value={item.kind === 'PRICE_SHEET' ? sellingTotals(lines, 10).totalAmount : amount}
+                readOnly={item.kind === 'PRICE_SHEET'}
                 onChange={(event) => setAmount(Number(event.target.value))}
                 className="w-40 rounded-lg border border-slate-300 p-2 font-mono"
+                aria-label={item.kind === 'PRICE_SHEET' ? 'Giá bán gồm VAT theo các dòng' : 'Số tiền trình duyệt'}
               />
-              {item.kind === 'PRICE_SHEET' && <PriceLinesEditor lines={lines} onChange={setLines} />}
+              {item.kind === 'PRICE_SHEET' && <PriceLinesEditor lines={lines} onChange={setLines} inputQuotes={sourcing.rows} />}
               {item.kind === 'EXECUTION_PLAN' && (
-                <MilestoneEditor milestones={milestones} onChange={setMilestones} />
+                <MilestoneEditor milestones={milestones} onChange={setMilestones} production={item.entity === 'MVN'} />
               )}
               {formError && <p className="text-rose-700">{formError}</p>}
               <button type="submit" className="rounded-lg bg-indigo-600 px-3 py-1.5 font-bold text-white">
@@ -433,15 +552,19 @@ export function ApprovalSalesBody({ item }: { item: ERPApprovalRequest }) {
 
 function MilestoneEditor({
   milestones,
-  onChange
+  onChange,
+  production = false
 }: {
   milestones: PlanMilestone[];
   onChange: (next: PlanMilestone[]) => void;
+  /** Kế hoạch sản xuất MVN: thêm số lượng, công suất, nhân lực, thiết bị cho từng mốc. */
+  production?: boolean;
 }) {
   return (
     <div className="space-y-2">
       {milestones.map((step) => (
         <div key={step.id} className="grid grid-cols-2 gap-2">
+          <PhaseTag phase={step.phase} />
           <input
             className="rounded-lg border border-slate-300 p-2"
             value={step.title}
@@ -474,6 +597,12 @@ function MilestoneEditor({
               onChange(milestones.map((item) => (item.id === step.id ? { ...item, dueDate: event.target.value } : item)))
             }
           />
+          {production && (
+            <ProductionMilestoneFields
+              step={step}
+              onChange={(next) => onChange(milestones.map((item) => (item.id === step.id ? next : item)))}
+            />
+          )}
         </div>
       ))}
       <button
@@ -516,12 +645,14 @@ export function FeasibilityActions({
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [brief, setBrief] = useState('');
+  const [profile, setProfile] = useState<ProjectProfile>(() => emptyProjectProfile(lead));
   const [amount, setAmount] = useState(lead.estimatedValue || 0);
   const [orderType, setOrderType] = useState<OrderType | ''>(lead.orderType || '');
   const [pendingSubmit, setPendingSubmit] = useState<{ leadId: string; approval: ERPApprovalRequest } | null>(null);
   const pendingSubmitRef = React.useRef(pendingSubmit);
   pendingSubmitRef.current = pendingSubmit;
   const settings = resolveSalesSettings(salesSettings, lead.entity);
+  const techAssessment = productionCostFor(lead.id, useProductionCosts(currentUser), 'CONG_NGHE');
   const approvalId = feasibilityApprovalIdOf(lead);
   const pending = pendingSubmit?.leadId === lead.id ? pendingSubmit.approval : null;
   const [live, setLive] = useState<{ leadId: string; approval: ERPApprovalRequest | null } | undefined>(undefined);
@@ -559,6 +690,8 @@ export function FeasibilityActions({
   const approval = ticket && ticket.id ? ticket : undefined;
   const route = feasibilityRoute(lead.entity, amount || 0, settings.amountThresholdVnd);
   const canDecide = approval ? canDecideSalesProcess(currentUser, approval) && approval.status === 'Chờ phê duyệt' : false;
+  // Đơn R&D: Ban TGĐ chỉ duyệt sau khi Trưởng phòng KD đồng ý; trả lại thì vẫn được.
+  const approveBlocked = approval ? headReviewBlocksApproval(approval) : false;
   const canFile = canFileFeasibility(lead.feasibilityStatus, ticket);
 
   const submit = async () => {
@@ -570,9 +703,23 @@ export function FeasibilityActions({
       onToast('Giá trị đơn phải lớn hơn 0 trước khi trình duyệt nhận làm đơn.', 'error');
       return;
     }
+    const techIssue = rdTechGateIssue(orderType, techAssessment);
+    if (techIssue) {
+      onToast(techIssue, 'error');
+      return;
+    }
+    // Lưu đồ bước I: hồ sơ dự án có cấu trúc thay cho một ô chữ.
+    const profileIssues = projectProfileIssues(profile);
+    if (profileIssues.length) {
+      onToast(`Hồ sơ dự án: ${profileIssues[0]}`, 'error');
+      return;
+    }
     if (!currentUser) return;
+    const savedProfile = normalizeProjectProfile(profile, orderType, currentUser.fullName || 'Kinh doanh');
+    const fullBrief = projectProfileBrief(savedProfile, orderType, brief);
     const nextLead: ERPLead = {
       ...lead,
+      projectProfile: savedProfile,
       orderType,
       estimatedValue: amount,
       feasibilityStatus: 'PENDING',
@@ -595,12 +742,14 @@ export function FeasibilityActions({
       orderType,
       thresholdVnd: settings.amountThresholdVnd,
       slaWorkingDays: settings.slaWorkingDays,
-      brief
+      brief: fullBrief
     };
-    const request =
-      approval && approval.status === 'Từ chối'
-        ? resubmitSalesApproval(approval, { amountVnd: amount, orderType, brief, title: base.title }, settings)
-        : buildSalesApproval(base);
+    const request = {
+      ...(approval && (approval.status === 'Từ chối' || headReviewReturned(approval))
+        ? resubmitSalesApproval(approval, { amountVnd: amount, orderType, brief: fullBrief, title: base.title }, settings)
+        : buildSalesApproval(base)),
+      projectProfile: savedProfile
+    };
     setBusy(true);
     try {
       await commitErpWrites([
@@ -629,14 +778,19 @@ export function FeasibilityActions({
       {canFile && (
         <button
           type="button"
-          onClick={() => setOpen(true)}
+          onClick={() => {
+            setProfile(emptyProjectProfile(lead));
+            setOpen(true);
+          }}
           className="text-[11px] font-bold text-indigo-700"
         >
           Duyệt nhận làm đơn
         </button>
       )}
+      {approval && approval.kind === 'FEASIBILITY' && <HeadReviewBlock item={approval} />}
       {canDecide && approval && (
         <DecisionButtons
+          approveBlocked={approveBlocked}
           onApprove={async (comment) => {
             await decideApproval(approval.id, 'Đã phê duyệt', comment);
             onToast('Đã duyệt nhận làm đơn.', 'success');
@@ -650,7 +804,7 @@ export function FeasibilityActions({
       {open && (
         <Modal open onClose={() => setOpen(false)} className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4">
           <form
-            className="w-full max-w-lg space-y-3 overflow-hidden rounded-2xl bg-white p-5 text-xs"
+            className="max-h-[90vh] w-full max-w-2xl space-y-3 overflow-y-auto rounded-2xl bg-white p-5 text-xs"
             onSubmit={(event) => {
               event.preventDefault();
               submit().catch((error) => {
@@ -661,21 +815,36 @@ export function FeasibilityActions({
           >
             <h4 className="text-sm font-bold text-slate-900">Duyệt nhận làm đơn {lead.code}</h4>
             <OrderTypeSelect entity={lead.entity} value={orderType} onChange={setOrderType} className="w-full rounded-lg border border-slate-300 p-2" />
-            <input
-              type="number"
-              value={amount}
-              onChange={(event) => setAmount(Number(event.target.value))}
-              className="w-full rounded-lg border border-slate-300 p-2 font-mono"
-            />
+            <label className="block">
+              <span className="text-[11px] font-semibold text-slate-600">Giá trị đơn dự kiến (đ)</span>
+              <input
+                type="number"
+                value={amount}
+                onChange={(event) => setAmount(Number(event.target.value))}
+                className="mt-0.5 w-full rounded-lg border border-slate-300 p-2 font-mono"
+              />
+            </label>
+            {!(amount > 0) && profileEstimatedValue(profile) > 0 && (
+              <button type="button" className="text-[11px] font-bold text-indigo-700" onClick={() => setAmount(profileEstimatedValue(profile))}>
+                Lấy theo giá mục tiêu: {profileEstimatedValue(profile).toLocaleString('vi-VN')} đ
+              </button>
+            )}
+            <ProjectProfileFields value={profile} orderType={orderType || undefined} onChange={setProfile} />
             <textarea
-              required
-              rows={3}
+              rows={2}
               value={brief}
               onChange={(event) => setBrief(event.target.value)}
-              placeholder="Nhu cầu, spec, số lượng, giá mong muốn, tính khả thi"
+              placeholder="Ghi chú thêm cho người duyệt: tính khả thi, rủi ro (không bắt buộc)"
               className="w-full rounded-lg border border-slate-300 p-2"
             />
             <FeasibilityTechReference sourceId={lead.id} />
+            {isRdOrderType(orderType || undefined) && (
+              <p className={techAssessment ? 'text-slate-600' : 'font-semibold text-rose-700'}>
+                {techAssessment
+                  ? 'Đơn R&D: sau khi trình, Trưởng phòng KD đánh giá khả thi và rủi ro rồi phiếu mới lên Ban TGĐ duyệt.'
+                  : rdTechGateIssue(orderType || undefined, techAssessment)}
+              </p>
+            )}
             <p className="text-slate-500">Trình tới {feasibilityRouteLabel(route, lead.entity)}. Hạn {settings.slaWorkingDays} ngày làm việc.</p>
             <div className="flex justify-end gap-2">
               <button type="button" onClick={() => setOpen(false)} className="rounded-lg bg-slate-100 px-3 py-1.5 font-semibold">
@@ -694,10 +863,12 @@ export function FeasibilityActions({
 
 function DecisionButtons({
   onApprove,
-  onReject
+  onReject,
+  approveBlocked = false
 }: {
   onApprove: (comment: string) => Promise<void>;
   onReject: (comment: string) => Promise<void>;
+  approveBlocked?: boolean;
 }) {
   const [comment, setComment] = useState('');
   return (
@@ -711,7 +882,9 @@ function DecisionButtons({
       <div className="flex gap-1">
         <button
           type="button"
-          className="rounded bg-emerald-600 px-2 py-1 font-bold text-white"
+          disabled={approveBlocked}
+          title={approveBlocked ? 'Chờ Trưởng phòng KD đồng ý (đơn R&D)' : undefined}
+          className="rounded bg-emerald-600 px-2 py-1 font-bold text-white disabled:opacity-50"
           onClick={() => comment.trim() && onApprove(comment.trim())}
         >
           Duyệt
@@ -741,17 +914,25 @@ export function OpportunityQuoteButton({
   const [open, setOpen] = useState(false);
   const [lines, setLines] = useState<PriceCostLine[]>([]);
   const settings = resolveSalesSettings(salesSettings, lead.entity);
-  const feasibilityApproval = approvals.find((item) => item.id === feasibilityApprovalIdOf(lead));
-  const gateApproval =
-    lead.feasibilityStatus === 'PENDING' ? feasibilityApproval ?? undefined : undefined;
   const costGate = productionCostGate(lead, useProductionCosts(currentUser));
 
+  /** Báo giá đã lập từ nút này cho cơ hội: xem danh sách đang mở, chưa thấy thì hỏi máy chủ. */
+  const storedQuote = async () =>
+    quotes.find((item) => item.id === leadQuoteId(lead.id)) ??
+    (await fetchErpDocumentById<{ code?: string }>('erp_quotes', leadQuoteId(lead.id)));
+
   const start = async () => {
-    let resolved: { status?: string } | null | undefined = gateApproval;
-    if (lead.feasibilityStatus === 'PENDING' && !feasibilityApproval) {
-      resolved = gateApprovalFromRead(await readFeasibilityApproval(feasibilityApprovalIdOf(lead)));
+    const taken = leadQuoteBlock(lead, await storedQuote());
+    if (taken) {
+      onToast(taken, 'info');
+      onDone();
+      return;
     }
-    const gate = quotationGate(lead, settings.amountThresholdVnd, resolved);
+    // Lưu đồ bước III: chỉ lập báo giá trên cơ hội Ban TGĐ đã duyệt nhận làm đơn (rules kiểm lại khi tạo).
+    const listed = approvals.find((item) => item.id === feasibilityIdForQuote(lead));
+    const resolved: { status?: string } | null | undefined =
+      listed ?? gateApprovalFromRead(await readFeasibilityApproval(feasibilityIdForQuote(lead)));
+    const gate = quoteOpportunityGate(lead, resolved);
     if (!gate.ok) {
       onToast(`${gate.message} (${lead.code})`, 'error');
       return;
@@ -790,19 +971,22 @@ export function OpportunityQuoteButton({
               event.preventDefault();
               try {
                 if (!currentUser) return;
-                const priced = quotationGate(lead, settings.amountThresholdVnd);
-                const bypass = priced.ok && priced.bypass;
                 const entity = legalEntityOf(lead.entity);
-                const totals = priceSheetTotals(lines);
+                const totals = sellingTotals(lines, 10);
                 const cust = customers.find((item) => item.id === lead.customerId);
-                const subtotal = totals.sellingTotal;
-                const vatAmount = Math.round(subtotal * 0.1);
-                const quoteId = `qt-from-${lead.id}`;
+                // Người khác (hoặc thẻ khác) vừa lập trong lúc form đang mở: không ghi đè.
+                const taken = leadQuoteBlock(lead, await storedQuote());
+                if (taken) {
+                  setOpen(false);
+                  onToast(taken, 'info');
+                  return;
+                }
+                const quoteId = leadQuoteId(lead.id);
                 const quote = {
                   id: quoteId,
-                  code: `BG-2026-${quotes.length + 101}/${entity}`,
-                  date: new Date().toLocaleDateString('vi-VN'),
-                  validUntil: '30/11/2026',
+                  code: nextSeriesCode(quotes.map((item) => item.code), `BG-${vietnamYear()}-`, { suffix: `/${entity}`, floor: 101 }),
+                  date: vietnamDate(),
+                  validUntil: vietnamDate(30),
                   customerId: lead.customerId,
                   customerName: lead.customerName,
                   customerTaxId: cust?.taxId || '',
@@ -822,10 +1006,10 @@ export function OpportunityQuoteButton({
                     amount: line.quantity * line.sellUnit,
                     warrantyMonths: 24
                   })),
-                  subtotal,
+                  subtotal: totals.subtotal,
                   vatRate: 10,
-                  vatAmount,
-                  totalAmount: subtotal + vatAmount,
+                  vatAmount: totals.vatAmount,
+                  totalAmount: totals.totalAmount,
                   deliveryTerms: 'Theo thỏa thuận trên hợp đồng.',
                   paymentTerms: 'Theo thỏa thuận trên hợp đồng.',
                   warrantyTerms: 'Theo chính sách bảo hành sản phẩm.',
@@ -857,19 +1041,14 @@ export function OpportunityQuoteButton({
                     thresholdVnd: settings.amountThresholdVnd,
                     slaWorkingDays: settings.slaWorkingDays,
                     priceLines: lines,
-                    brief: bypass ? 'Bỏ qua cổng nhận đơn vì sản phẩm cũ dưới ngưỡng.' : undefined
+                    quoteItems: quote.items
                   })
                 );
                 if (shouldAdvanceLeadStage(lead.stage, 'QUOTING')) {
                   await upsertLead({ ...lead, stage: 'QUOTING', updatedAt: new Date().toISOString() });
                 }
                 setOpen(false);
-                onToast(
-                  bypass
-                    ? `Đã lập tờ trình giá ${quote.code}. Đơn cũ dưới ngưỡng, không cần duyệt nhận làm đơn.`
-                    : `Đã lập tờ trình giá ${quote.code}.`,
-                  'success'
-                );
+                onToast(`Đã lập tờ trình giá ${quote.code}.`, 'success');
                 onDone();
               } catch (error) {
                 onToast(error instanceof Error ? error.message : 'Không lập được báo giá.', 'error');
@@ -884,7 +1063,14 @@ export function OpportunityQuoteButton({
               <span className="col-span-3">Giá vốn</span>
               <span className="col-span-3">Giá bán</span>
             </div>
-            <PriceLinesEditor lines={lines} onChange={setLines} />
+            <PriceLinesEditor lines={lines} onChange={setLines} inputQuotes={lead.inputQuotes || []} />
+            {(lead.inputQuotes || []).length === 0 ? (
+              <p className="text-amber-800">
+                Chưa có báo giá đầu vào của nhà cung cấp. Nên nhập ở nút "Hồ sơ dự án" để giá vốn lấy theo báo giá NCC (vẫn gõ tay được).
+              </p>
+            ) : (
+              <p className="text-slate-500">Chọn nhà cung cấp ở từng dòng để giá vốn lấy theo báo giá đầu vào.</p>
+            )}
             <div className="flex justify-end gap-2">
               <button type="button" onClick={() => setOpen(false)} className="rounded-lg bg-slate-100 px-3 py-1.5">
                 Đóng
@@ -907,17 +1093,25 @@ export function ContractPlanControl({
   contract: ERPContract;
   onToast: (message: string, type?: 'success' | 'info' | 'error') => void;
 }) {
-  const { currentUser, executionPlans, approvals, salesSettings, leads, upsertExecutionPlan, upsertApproval } = useERP();
+  const { currentUser, executionPlans, approvals, salesSettings, leads, quotes, upsertExecutionPlan, upsertApproval } = useERP();
   const [open, setOpen] = useState(false);
   const plan = executionPlans.find((item) => item.contractId === contract.id);
+  const [kickoff, setKickoff] = useState(() => kickoffDraftFrom(plan));
+  const costEstimate = useMemo(
+    () => planCostEstimate(selectApprovedPriceSheet(approvals, contract, quotes)),
+    [approvals, contract, quotes]
+  );
   const [title, setTitle] = useState(plan?.title || planTitleForEntity(contract.entity));
   const [milestones, setMilestones] = useState<PlanMilestone[]>(
     plan?.milestones?.length
       ? plan.milestones
       : [{ id: 'ms-1', title: '', owner: currentUser?.fullName || '', startDate: '', dueDate: '' }]
   );
+  const [availableHeadcount, setAvailableHeadcount] = useState<number | undefined>(plan?.availableHeadcount);
   const ready = contractReadyForPlan(contract);
   const lead = leads.find((item) => item.id === contract.opportunityId);
+  const production = contract.entity === 'MVN';
+  const rdOrder = isRdOrderType(contract.orderType || lead?.orderType);
   const settings = resolveSalesSettings(salesSettings, contract.entity);
   const label = PLAN_STATUS_LABELS[plan?.status || ''] || 'Chưa có kế hoạch';
 
@@ -931,9 +1125,13 @@ export function ContractPlanControl({
       <div className="text-[11px] font-bold text-amber-200">
         {planTitleForEntity(contract.entity)}: {label}
       </div>
+      {!ready && !plan && <div className="text-[10px] text-rose-300">Chờ Ban TGĐ duyệt hợp đồng rồi mới trình kế hoạch.</div>}
       <button
         type="button"
-        onClick={() => setOpen(true)}
+        onClick={() => {
+          setKickoff(kickoffDraftFrom(plan));
+          setOpen(true);
+        }}
         className="w-full rounded-lg border border-amber-300/40 px-2 py-1.5 text-[11px] font-bold text-amber-100"
       >
         {plan ? 'Xem / trình lại kế hoạch' : 'Lập kế hoạch'}
@@ -945,8 +1143,38 @@ export function ContractPlanControl({
             onSubmit={async (event) => {
               event.preventDefault();
               try {
-                if (!ready) {
-                  onToast('Lập kế hoạch sau khi đã chốt PO hoặc hợp đồng.', 'error');
+                const keepAgreement = agreementUnchanged(plan, kickoff);
+                const agreementGate = keepAgreement
+                  ? null
+                  : kickoff.agreedOn || kickoff.note.trim() || kickoff.evidence.trim()
+                    ? buildCustomerAgreement(
+                        { agreedOn: kickoff.agreedOn, note: kickoff.note, evidence: kickoff.evidence },
+                        { uid: auth.currentUser?.uid || '', name: currentUser?.fullName || '' }
+                      )
+                    : null;
+                if (agreementGate && !agreementGate.ok) {
+                  onToast(agreementGate.message, 'error');
+                  return;
+                }
+                const customerAgreement = keepAgreement ? plan?.customerAgreement || null : agreementGate?.ok ? agreementGate.value : null;
+                const submitIssue = planSubmitIssue({ contract, agreement: customerAgreement });
+                if (!ready || submitIssue) {
+                  onToast(submitIssue || 'Hợp đồng chưa được Ban Tổng Giám đốc duyệt.', 'error');
+                  return;
+                }
+                const leadGate = normalizeLeadtimes({
+                  purchaseDays: kickoff.purchaseDays,
+                  techDays: kickoff.techDays,
+                  supplierDays: kickoff.supplierDays,
+                  note: kickoff.leadNote
+                });
+                if (!leadGate.ok) {
+                  onToast(leadGate.message, 'error');
+                  return;
+                }
+                const modelIssue = rdContractModelIssue(contract, lead?.orderType);
+                if (modelIssue) {
+                  onToast(modelIssue, 'error');
                   return;
                 }
                 const uid = auth.currentUser?.uid;
@@ -959,9 +1187,14 @@ export function ContractPlanControl({
                   onToast('Cần ít nhất một mốc có tên, người phụ trách và ngày xong.', 'error');
                   return;
                 }
+                const productionIssue = productionPlanIssue(contract.entity, filled);
+                if (productionIssue) {
+                  onToast(productionIssue, 'error');
+                  return;
+                }
                 const entity = legalEntityOf(contract.entity);
                 const planId = plan?.id || `plan-${contract.id}`;
-                const nextPlan = buildExecutionPlan({
+                const basePlan = buildExecutionPlan({
                   id: planId,
                   code: (plan?.code || `KH-${contract.code}`).slice(0, 64),
                   entity,
@@ -978,6 +1211,7 @@ export function ContractPlanControl({
                   createdByUid: plan?.createdByUid || uid,
                   approvalId: `apr-plan-${planId}`
                 });
+                const nextPlan = { ...basePlan, customerAgreement, costEstimate, leadtimes: leadGate.value };
                 const approvalBase = {
                   id: `apr-plan-${planId}`,
                   title: `${planTitleForEntity(entity)} ${contract.code}`,
@@ -1016,7 +1250,9 @@ export function ContractPlanControl({
                   onToast('Kế hoạch đã được duyệt.', 'info');
                   return;
                 }
-                await upsertExecutionPlan(nextPlan);
+                await upsertExecutionPlan(
+                  production && availableHeadcount ? { ...nextPlan, availableHeadcount } : nextPlan
+                );
                 await upsertApproval(request);
                 setOpen(false);
                 onToast(`Đã trình ${planTitleForEntity(entity)} tới ${ROUTE_LABELS[preview]}.`, 'success');
@@ -1026,15 +1262,38 @@ export function ContractPlanControl({
             }}
           >
             <h4 className="text-sm font-bold text-slate-900">{planTitleForEntity(contract.entity)}</h4>
-            {!ready && <p className="text-rose-700">Hợp đồng chưa chốt. Có thể soạn nháp nhưng chưa trình duyệt.</p>}
+            {!ready && <p className="font-bold text-rose-700">{planContractIssue(contract)}</p>}
             <input value={title} onChange={(event) => setTitle(event.target.value)} className="w-full rounded-lg border border-slate-300 p-2" />
-            <MilestoneEditor milestones={milestones} onChange={setMilestones} />
+            {rdOrder && (
+              <RdTemplateButton
+                owner={currentUser?.fullName || ''}
+                onApply={(next) => {
+                  const typed = milestones.some((step) => step.title.trim());
+                  if (!typed || window.confirm('Thay các mốc đang soạn bằng mẫu kế hoạch R&D?')) setMilestones(next);
+                }}
+              />
+            )}
+            <MilestoneEditor milestones={milestones} onChange={setMilestones} production={production} />
+            {production && (
+              <PlanLoadPreview
+                milestones={milestones}
+                availableHeadcount={availableHeadcount}
+                onHeadcount={setAvailableHeadcount}
+                orderQuantity={contractOrderQuantity(contract.items)}
+              />
+            )}
+            <PlanKickoffFields
+              draft={kickoff}
+              onChange={setKickoff}
+              costLine={costEstimateLine(costEstimate)}
+              recordedBy={plan?.customerAgreement?.by}
+            />
             <p className="text-slate-500">Tuyến dự kiến: {ROUTE_LABELS[preview]}.</p>
             <div className="flex justify-end gap-2">
               <button type="button" onClick={() => setOpen(false)} className="rounded-lg bg-slate-100 px-3 py-1.5">
                 Đóng
               </button>
-              <button type="submit" className="rounded-lg bg-indigo-600 px-3 py-1.5 font-bold text-white">
+              <button type="submit" disabled={!ready} className="rounded-lg bg-indigo-600 px-3 py-1.5 font-bold text-white disabled:cursor-not-allowed disabled:opacity-50">
                 Trình duyệt
               </button>
             </div>

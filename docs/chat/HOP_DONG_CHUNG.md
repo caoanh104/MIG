@@ -21,7 +21,7 @@ Tất cả các gói (A–E) xây theo đúng file này. Muốn đổi tên trư
 |---|---|---|
 | `type` | `'DM' \| 'GROUP' \| 'DEPT' \| 'COMPANY' \| 'AI'` | Không đổi sau khi tạo |
 | `name` | string ≤ 120 | DM để rỗng, giao diện tự hiện tên người kia |
-| `memberUids` | string[] ≤ 300 | Mọi loại trừ `COMPANY`. `DEPT` do Cloud Function đồng bộ, client không ghi |
+| `memberUids` | string[] ≤ 300 | Mọi loại trừ `COMPANY`. `DEPT` do Cloud Function đồng bộ (phòng chính + phòng nhận của mục kiêm nhiệm đã xác nhận, đang hiệu lực), client không ghi |
 | `adminUids` | string[] | Người được thêm/bớt thành viên, đổi tên (GROUP) |
 | `dmKey` | string | Chỉ DM: hai uid sắp xếp, nối bằng `_`. `roomId` của DM = `dm_` + `dmKey` |
 | `departmentCode` | string | Chỉ DEPT. `roomId` = `dept_` + mã phòng |

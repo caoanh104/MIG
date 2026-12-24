@@ -290,7 +290,7 @@ export async function confirmTicketNotOk(ticketId: string, reason: string, reope
 
 export async function vendorUpdateTicket(
   ticketId: string,
-  patch: Partial<Pick<SupportTicket, 'status' | 'priority' | 'assigneeName' | 'assigneeUid' | 'duplicateOf' | 'fixVersion' | 'unreadForVendor'>> & {
+  patch: Partial<Pick<SupportTicket, 'status' | 'priority' | 'assigneeName' | 'assigneeUid' | 'duplicateOf' | 'fixVersion' | 'unreadForVendor' | 'slaResponseDueAt' | 'slaFixDueAt'>> & {
     priorityOverridden?: boolean;
   }
 ) {

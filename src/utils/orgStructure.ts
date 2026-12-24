@@ -5,7 +5,8 @@
  * (ERPDepartmentCode). Nhóm quyền là thứ firestore.rules kiểm tra, nên đợt 1 không
  * thêm mã mới: tên đơn vị được lưu vào `departmentName` của tài khoản, còn
  * `departmentCode` vẫn là nhóm quyền. Đơn vị chưa có nhóm quyền phù hợp
- * (Đầu tư) chưa gán được tài khoản.
+ * (Đầu tư) chưa gán được tài khoản. Trung tâm nghiên cứu PTSP có nhóm quyền riêng
+ * TT_NC_PTSP từ 12/2026 (utils/ttptsp.ts).
  *
  * Nội dung khối, chức năng các đơn vị theo bảng "Chức năng - Nhiệm vụ phòng ban MVN - MIG"
  * bản V10.03 (11/2026). Các tổ của Phòng Kinh doanh và Chi nhánh 1 ở utils/orgTeams.ts.
@@ -38,6 +39,8 @@ export interface OrgUnit {
   aliases?: string[];
   /** Đơn vị của cơ cấu cũ, chỉ giữ để hiển thị tài khoản chưa chuyển phòng. */
   legacy?: boolean;
+  /** Đơn vị cũ đã được thay bằng đơn vị này (id): suy phòng nhận theo đơn vị mới. */
+  replacedBy?: string;
   note?: string;
 }
 
@@ -47,13 +50,13 @@ export const MIG_BLOCKS: OrgBlock[] = [
     id: 'TGD',
     title: 'Tổng Giám đốc',
     lead: 'ThS. Sử Từ Tân',
-    scope: 'Phát triển chính sách, chiến lược và danh mục sản phẩm; điều hành chung và phụ trách 3 Phó Tổng Giám đốc.'
+    scope: 'Phát triển chính sách, chiến lược và danh mục sản phẩm; điều hành chung và phụ trách 3 Phó Tổng Giám đốc. Kiêm Trưởng phòng Quản lý sản xuất; cùng Phó Tổng Giám đốc 3 duyệt hồ sơ Quản lý sản xuất và Phòng Đầu tư.'
   },
   {
     id: 'PTGD_1',
     title: 'Phó Tổng Giám đốc 1 (Hành chính – Tài chính)',
     lead: 'Nguyễn Quang Huy',
-    scope: 'Phụ trách Hành chính – Tài chính – Mua hàng: Văn phòng, Tài chính – Kế toán, Mua hàng.'
+    scope: 'Phụ trách Hành chính – Tài chính – Mua hàng: Văn phòng, Tài chính – Kế toán, Mua hàng (kiêm Trưởng phòng Mua hàng; đồng thời Phó Giám đốc MVN).'
   },
   {
     id: 'PTGD_2',
@@ -64,8 +67,8 @@ export const MIG_BLOCKS: OrgBlock[] = [
   {
     id: 'PTGD_3',
     title: 'Phó Tổng Giám đốc 3 (Kỹ thuật)',
-    lead: 'TS. Hà Trần Minh',
-    scope: 'Phụ trách kỹ thuật, quản lý sản xuất, phát triển sản phẩm và đầu tư: Ban Công nghệ, Quản lý sản xuất, Đầu tư, Trung tâm nghiên cứu phát triển sản phẩm.'
+    lead: 'Lê Minh Khánh',
+    scope: 'Phụ trách kỹ thuật, quản lý sản xuất, phát triển sản phẩm và đầu tư: Ban Công nghệ (kiêm Trưởng Ban), Trung tâm nghiên cứu phát triển sản phẩm, Quản lý sản xuất, Đầu tư. Hồ sơ Quản lý sản xuất và Đầu tư: Tổng Giám đốc cũng duyệt được.'
   }
 ];
 
@@ -145,15 +148,17 @@ const MIG_UNITS: OrgUnit[] = [
   },
   {
     id: 'mig-kinh-doanh',
-    aliases: ['Phòng Kinh Doanh & Dự Án B2B', 'Phòng Kinh doanh', 'P. Kinh doanh'],
+    aliases: ['Phòng Kinh Doanh & Dự Án B2B', 'Phòng Kinh doanh', 'P. Kinh doanh', 'Phòng Sales and Marketing', 'Sales and Marketing'],
     entity: 'MIG',
     name: 'Kinh doanh',
     permissionDept: 'PHONG_KINH_DOANH',
     block: 'PTGD_2',
-    duties: 'Phát triển kinh doanh, phát triển khách hàng, tham mưu; truyền thông – marketing chung cho Công ty; xuất nhập khẩu và vận chuyển cho toàn Công ty. Báo giá, hợp đồng, kênh phân phối; bảo hành và CSKH theo sản phẩm. Gồm 8 tổ.'
+    duties: 'Phát triển kinh doanh, phát triển khách hàng, tham mưu; truyền thông – marketing chung cho Công ty; xuất nhập khẩu và vận chuyển cho toàn Công ty. Báo giá, hợp đồng, kênh phân phối; bảo hành và CSKH theo sản phẩm. Gồm 8 tổ.',
+    note: 'Chuyển đổi từ Phòng Sales and Marketing (danh sách nhân sự mới có hiệu lực từ 12/2026).'
   },
   {
     id: 'mig-chi-nhanh-1',
+    aliases: ['Chi nhánh số 1'],
     entity: 'MIG',
     name: 'Chi nhánh 1',
     permissionDept: 'PHONG_KINH_DOANH',
@@ -186,6 +191,7 @@ const MIG_UNITS: OrgUnit[] = [
     name: 'Quản lý sản xuất',
     permissionDept: 'KHOI_SAN_XUAT_MES',
     block: 'PTGD_3',
+    note: 'Phó TGĐ 3 và Tổng Giám đốc (kiêm Trưởng phòng) đều duyệt được hồ sơ của phòng (chủ repo chốt 18/12/2026).',
     duties: 'Quản lý sản xuất hàng loạt; quy hoạch nhà máy cho từng loại sản phẩm; báo giá sản xuất gửi Kinh doanh; kế hoạch và điều hành sản xuất (tiến độ, nhân lực, thiết bị); xử lý phát sinh; kiểm soát tồn kho NVL, bán thành phẩm, thành phẩm; đồng bộ kế hoạch xuất của các nhà máy.'
   },
   {
@@ -193,10 +199,24 @@ const MIG_UNITS: OrgUnit[] = [
     entity: 'MIG',
     name: 'Trung tâm nghiên cứu phát triển sản phẩm',
     aliases: ['Trung tâm R&D sản phẩm', 'Phòng PTSP', 'Trung tâm Nghiên cứu PTSP'],
+    permissionDept: 'TT_NC_PTSP',
+    block: 'PTGD_3',
+    duties: 'Định hướng nghiên cứu, phát triển sản phẩm, dịch vụ mới và cải tiến sản phẩm hiện có; chủ trì ý tưởng sản phẩm và đợt đánh giá đề xuất sản phẩm hằng quý; kế hoạch đề tài; thiết kế, chế tạo và thử nghiệm mẫu; quản lý thay đổi thiết kế; bàn giao Ban Công nghệ chuẩn hóa hồ sơ sản xuất; bảo mật và sở hữu trí tuệ kết quả nghiên cứu.',
+    note: 'Nhóm quyền riêng TT_NC_PTSP (12/2026). Chức năng, nhiệm vụ: utils/ttptsp.ts.'
+  },
+  {
+    // Tài khoản TT PTSP gán trước 12/2026 (nhóm quyền Ban Công nghệ). Giữ để vẫn hiện đúng tên đơn vị
+    // cho tới khi quản trị chuyển sang nhóm quyền riêng ở phân hệ 20.
+    id: 'mig-trung-tam-rd-cu',
+    entity: 'MIG',
+    name: 'Trung tâm nghiên cứu phát triển sản phẩm (nhóm quyền cũ)',
+    aliases: ['Trung tâm nghiên cứu phát triển sản phẩm', 'Trung tâm R&D sản phẩm', 'Phòng PTSP', 'Trung tâm Nghiên cứu PTSP'],
     permissionDept: 'KHOI_RD_CONG_NGHE',
     block: 'PTGD_3',
-    duties: 'Định hướng nghiên cứu, phát triển sản phẩm, dịch vụ mới và cải tiến sản phẩm hiện có; kế hoạch đề tài; thiết kế, chế tạo và thử nghiệm mẫu; quản lý thay đổi thiết kế; bàn giao Ban Công nghệ chuẩn hóa hồ sơ sản xuất; bảo mật và sở hữu trí tuệ kết quả nghiên cứu.',
-    note: 'Đợt 1 dùng chung nhóm quyền với Ban Công nghệ.'
+    legacy: true,
+    replacedBy: 'mig-trung-tam-rd',
+    duties: 'Tài khoản Trung tâm gán khi còn dùng chung nhóm quyền Ban Công nghệ.',
+    note: 'Chuyển tài khoản sang đơn vị "Trung tâm nghiên cứu phát triển sản phẩm" ở phân hệ 20.'
   },
   {
     id: 'mig-dau-tu',
@@ -206,7 +226,7 @@ const MIG_UNITS: OrgUnit[] = [
     permissionDept: null,
     block: 'PTGD_3',
     duties: 'Chiến lược, kế hoạch và danh mục đầu tư; lập, thẩm định, triển khai dự án đầu tư (nhà máy, mở rộng sản xuất, công nghệ); góp vốn, liên doanh, M&A, đầu tư tài chính; theo dõi hiệu quả, thoái vốn.',
-    note: 'Phần mềm chưa có phân hệ Đầu tư nên chưa gán tài khoản vào đơn vị này.'
+    note: 'Phần mềm chưa có phân hệ Đầu tư nên chưa gán tài khoản vào đơn vị này. Phó TGĐ 3 và Tổng Giám đốc đều duyệt được hồ sơ của phòng (chủ repo chốt 18/12/2026).'
   },
   {
     id: 'mig-cskh-cu',
@@ -353,14 +373,15 @@ export const orgUnitLabel = (account: {
 
 /** Tên nhóm quyền theo cơ cấu MIG mới, liệt kê mọi đơn vị dùng chung nhóm quyền. */
 export const permissionGroupLabel = (dept: ERPDepartmentCode, entity: string = 'MIG'): string => {
-  const names = orgUnitsFor(entity)
-    .filter((u) => u.permissionDept === dept)
-    .map((u) => u.name);
+  const group = orgUnitsFor(entity).filter((u) => u.permissionDept === dept);
+  // Đơn vị cũ chỉ dùng khi nhóm quyền không còn đơn vị hiện hành nào (như Bảo hành & CSKH).
+  const current = group.filter((u) => !u.legacy);
+  const names = (current.length > 0 ? current : group).map((u) => u.name);
   return names.length > 0 ? names.join(' • ') : dept;
 };
 
 export const unitsOfBlock = (block: OrgBlockId): OrgUnit[] =>
-  MIG_UNITS.filter((u) => u.block === block);
+  MIG_UNITS.filter((u) => u.block === block && !u.legacy);
 
 export const blockOfAccount = (account: {
   entity?: string;

@@ -23,9 +23,19 @@ import {
   type LibraryFile,
   type LibraryViewLevel,
 } from '../../../utils/library';
+import { rootFolderIssue, underRoot } from '../../../utils/capabilityLibrary';
+import { folderInputIssue } from '../../../utils/libraryFolders';
+import { FolderLookalikeHint, folderHasFiles, MoveToFolderButton, RenameFolderButton } from './FolderTools';
 
 interface Props {
   onShowToast: (message: string, type?: 'success' | 'info' | 'error') => void;
+  /** Chỉ hiện và tải vào thư mục này (vd. Mục 18: "Hồ sơ năng lực"). Bỏ trống = cả thư viện. */
+  root?: string;
+  /** Thư mục gợi ý khi có root. */
+  rootFolders?: string[];
+  title?: string;
+  description?: string;
+  moduleCode?: string;
 }
 
 const input = 'w-full rounded-lg border border-slate-300 bg-white p-2 text-xs';
@@ -33,7 +43,7 @@ const deptLabel = (code: string) => DOC_DEPARTMENTS.find((d) => d.code === code)
 const when = (iso: string) => (iso ? new Date(iso).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit', year: 'numeric' }) : '');
 
 /** Thư viện tài liệu chung: cây thư mục, tải lên, thay bản mới, xem theo mức xem. */
-const LibraryPanel: React.FC<Props> = ({ onShowToast }) => {
+const LibraryPanel: React.FC<Props> = ({ onShowToast, root = '', rootFolders, title, description, moduleCode = '22_VAN_THU' }) => {
   const { currentUser, recordAuditLog, userAccounts } = useERP();
   const uid = auth.currentUser?.uid || '';
   const [files, setFiles] = useState<LibraryFile[]>([]);
@@ -49,10 +59,13 @@ const LibraryPanel: React.FC<Props> = ({ onShowToast }) => {
 
   useEffect(() => {
     setError('');
-    return subscribeLibrary(currentUser, uid, setFiles, setError);
-  }, [currentUser, uid]);
+    return subscribeLibrary(currentUser, uid, (all) => setFiles(root ? all.filter((f) => underRoot(f.folder, root)) : all), setError);
+  }, [currentUser, uid, root]);
 
-  const tree = useMemo(() => folderTree([...DEFAULT_FOLDERS, ...files.map((f) => f.folder)]), [files]);
+  const tree = useMemo(
+    () => folderTree([...(root ? rootFolders || [root] : DEFAULT_FOLDERS), ...files.map((f) => f.folder)]).filter((t) => underRoot(t.path, root)),
+    [files, root, rootFolders]
+  );
   const shown = files
     .filter((f) => (showArchived ? f.status === 'ARCHIVED' : f.status !== 'ARCHIVED'))
     .filter((f) => inFolder(f, folder))
@@ -65,7 +78,7 @@ const LibraryPanel: React.FC<Props> = ({ onShowToast }) => {
 
   const audit = async (file: LibraryFile, action: string, summary: string) => {
     try {
-      await recordAuditLog({ moduleCode: '22_VAN_THU', action, targetId: file.id, targetCode: file.title.slice(0, 60), summary, entity: file.entity });
+      await recordAuditLog({ moduleCode, action, targetId: file.id, targetCode: file.title.slice(0, 60), summary, entity: file.entity });
     } catch {
       // Nhật ký lỗi không chặn thao tác chính.
     }
@@ -85,10 +98,10 @@ const LibraryPanel: React.FC<Props> = ({ onShowToast }) => {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h3 className="flex items-center gap-2 text-base font-bold text-slate-900">
-            <FolderOpen className="h-4 w-4 text-amber-600" /> Thư viện tài liệu chung
+            <FolderOpen className="h-4 w-4 text-amber-600" /> {title || 'Thư viện tài liệu chung'}
           </h3>
           <p className="text-xs text-slate-500">
-            Biểu mẫu, quy chế, hồ sơ pháp lý và tài liệu họp của công ty. Thay bản mới thì bản cũ vẫn được giữ để xem lại.
+            {description || 'Biểu mẫu, quy chế, hồ sơ pháp lý và tài liệu họp của công ty. Thay bản mới thì bản cũ vẫn được giữ để xem lại.'}
           </p>
         </div>
         {canUploadAnything(currentUser) && (
@@ -104,7 +117,7 @@ const LibraryPanel: React.FC<Props> = ({ onShowToast }) => {
         <CreateForm
           busy={busy}
           folders={tree.map((t) => t.path)}
-          defaultFolder={folder}
+          defaultFolder={folder || (root ? (rootFolders || [root])[0] : '')}
           defaultEntity={(currentUser.entity === 'MVN' || currentUser.entity === 'MSG' ? currentUser.entity : 'MIG') as LibraryEntity}
           allowEntity={board || currentUser.entity === 'ALL'}
           defaultDept={currentUser.departmentCode === 'BAN_TONG_GIAM_DOC' || !currentUser.departmentCode ? 'PHONG_HANH_CHINH_NHAN_SU' : currentUser.departmentCode}
@@ -114,7 +127,7 @@ const LibraryPanel: React.FC<Props> = ({ onShowToast }) => {
             .map((u) => ({ uid: u.id, name: u.fullName || u.email || u.id }))}
           onCancel={() => setCreating(false)}
           onSubmit={async (form, picked) => {
-            const issue = newLibraryIssue(form, picked);
+            const issue = newLibraryIssue(form, picked) || folderInputIssue(form.folder) || rootFolderIssue(form.folder, root);
             if (issue) { onShowToast(issue, 'error'); return; }
             if (!picked) return;
             setBusy(true);
@@ -149,6 +162,10 @@ const LibraryPanel: React.FC<Props> = ({ onShowToast }) => {
               </button>
             );
           })}
+          {folder && canUploadAnything(currentUser) && folderHasFiles(files, folder) && (
+            <RenameFolderButton folder={folder} files={files} folders={tree.map((t) => t.path)} root={root} actor={actor}
+              canWrite={(f) => canWriteLibrary(currentUser, f.entity, f.ownerDept)} onShowToast={onShowToast} onAudit={audit} onRenamed={setFolder} />
+          )}
           <label className="mt-2 flex items-center gap-1.5 px-2 pt-2 text-slate-500">
             <input type="checkbox" checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} /> Xem tài liệu đã lưu trữ
           </label>
@@ -175,7 +192,8 @@ const LibraryPanel: React.FC<Props> = ({ onShowToast }) => {
                     {cur && <div className="text-slate-400">Bản {cur.rev} · {cur.name} · {formatBytes(cur.size)} · {cur.by} · {when(cur.at)}</div>}
                     {f.note && <div className="mt-1 text-slate-600">{f.note}</div>}
                   </div>
-                  <div className="flex shrink-0 gap-1.5">
+                  <div className="flex shrink-0 flex-wrap gap-1.5">
+                    {writable && <MoveToFolderButton file={f} folders={tree.map((t) => t.path)} root={root} actor={actor} onShowToast={onShowToast} onAudit={audit} />}
                     {cur && <button type="button" onClick={() => open(f, cur.path)} className="rounded-lg bg-slate-900 px-3 py-1.5 font-bold text-white">Mở / tải về</button>}
                     <button type="button" onClick={() => setOpenId(openId === f.id ? null : f.id)} className="flex items-center gap-1 rounded-lg border border-slate-300 px-2 py-1.5">
                       <History className="h-3.5 w-3.5" /> Bản cũ ({Math.max(0, f.versions.length - 1)})
@@ -279,6 +297,7 @@ function CreateForm({ busy, folders, defaultFolder, defaultEntity, allowEntity, 
       <label>Thư mục (phân cấp bằng dấu /)
         <input aria-label="Thư mục" list="lib-folders" value={f.folder} onChange={(e) => setF({ ...f, folder: e.target.value })} className={input} />
         <datalist id="lib-folders">{folders.map((p) => <option key={p} value={p} />)}</datalist>
+        <FolderLookalikeHint value={f.folder} folders={folders} onUse={(path) => setF({ ...f, folder: path })} />
       </label>
       {allowEntity && (
         <label>Pháp nhân<select aria-label="Pháp nhân" value={f.entity} onChange={(e) => setF({ ...f, entity: e.target.value as LibraryEntity })} className={input}>

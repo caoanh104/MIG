@@ -90,7 +90,7 @@ export const TeamTab: React.FC<Props> = ({ viewer, uid, weekId, today, accounts,
               <tbody>
                 {rows.map((r) => (
                   <tr key={r.ownerUid} className="cursor-pointer border-b border-slate-100 hover:bg-indigo-50/50" onClick={() => setOpenUid(r.ownerUid)}>
-                    <td className="py-2 pr-2 font-semibold text-slate-800">{r.ownerName}<span className="ml-1 text-[10px] font-normal text-slate-400">{r.entity}</span></td>
+                    <td className="py-2 pr-2 font-semibold text-slate-800">{r.ownerName}<span data-export-skip className="ml-1 text-[10px] font-normal text-slate-400">{r.entity}</span></td>
                     {board && <td className="pr-2">{deptLabel(r.departmentCode)}</td>}
                     <td className="pr-2">{r.plan ? `${r.tasks} (${r.stars})` : '—'}</td>
                     <td className={`pr-2 ${r.capacity && r.hours > r.capacity * 0.8 ? 'text-red-600' : ''}`}>{r.plan ? `${fmtHours(r.hours)} / ${fmtHours(r.capacity)}` : '—'}</td>

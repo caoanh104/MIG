@@ -4,6 +4,7 @@ import type {
   OrderType,
   PlanMilestone,
   PriceCostLine,
+  QuoteLineItem,
   SalesApprovalKind,
   SalesApprovalRoute,
   SalesApprovalSettings
@@ -33,8 +34,16 @@ export const FEASIBILITY_LABELS: Record<string, string> = {
   NONE: 'Chưa trình duyệt nhận làm đơn',
   PENDING: 'Chờ duyệt nhận làm đơn',
   APPROVED: 'Đã duyệt nhận làm đơn',
-  REJECTED: 'Trả lại — sửa rồi trình lại'
+  REJECTED: 'Trả lại — sửa rồi trình lại',
+  HEAD_RETURNED: 'Trưởng phòng KD không đồng ý — sửa rồi trình lại'
 };
+
+type FeasibilityTicket = { status?: string; headReview?: { agree?: boolean } | null };
+
+/** Đơn R&D: Trưởng phòng KD không đồng ý, phiếu còn chờ nhưng về lại Kinh doanh. */
+function returnedByHead(approval: FeasibilityTicket | null | undefined): boolean {
+  return Boolean(approval && approval.status === 'Chờ phê duyệt' && approval.headReview?.agree === false);
+}
 
 /**
  * Nhãn trên CRM.
@@ -43,9 +52,10 @@ export const FEASIBILITY_LABELS: Record<string, string> = {
  */
 export function feasibilityStatusLabel(
   status: string | undefined,
-  approval?: { status?: string } | null
+  approval?: FeasibilityTicket | null
 ): string {
   if (status === 'APPROVED' || approval?.status === 'Đã phê duyệt') return FEASIBILITY_LABELS.APPROVED;
+  if (returnedByHead(approval)) return FEASIBILITY_LABELS.HEAD_RETURNED;
   if (approval?.status === 'Từ chối' || (status === 'REJECTED' && approval !== null)) return FEASIBILITY_LABELS.REJECTED;
   if (approval?.status === 'Chờ phê duyệt' || (status === 'PENDING' && approval !== null)) return FEASIBILITY_LABELS.PENDING;
   return FEASIBILITY_LABELS.NONE;
@@ -54,8 +64,9 @@ export function feasibilityStatusLabel(
 /** Nút trình lại chỉ hiện khi phiếu thật sự không còn, hoặc phiếu đã bị trả lại. */
 export function canFileFeasibility(
   status: string | undefined,
-  approval?: { status?: string } | null
+  approval?: FeasibilityTicket | null
 ): boolean {
+  if (returnedByHead(approval)) return true;
   if (status === 'APPROVED' || approval?.status === 'Đã phê duyệt' || approval?.status === 'Chờ phê duyệt') return false;
   if (approval === undefined && (status === 'PENDING' || status === 'REJECTED')) return false;
   return true;
@@ -261,18 +272,16 @@ export function planTitleForEntity(entity: string | undefined): string {
   return entity === 'MVN' ? 'Duyệt kế hoạch sản xuất' : 'Duyệt kế hoạch thực hiện';
 }
 
+/**
+ * Lưu đồ V10.03 bước IV → V: chỉ hợp đồng Ban TGĐ đã duyệt (approvalStatus APPROVED) mới lập/trình kế hoạch.
+ * Chữ ký Bên B hay trạng thái hiệu lực không thay được bước duyệt. Xem src/utils/contractGates.ts.
+ */
 export function contractReadyForPlan(contract: {
   status?: string;
   approvalStatus?: string;
   partyBSignature?: { signed?: boolean };
 }): boolean {
-  return (
-    contract.status === 'active' ||
-    contract.status === 'completed' ||
-    contract.status === 'extended' ||
-    contract.approvalStatus === 'APPROVED' ||
-    contract.partyBSignature?.signed === true
-  );
+  return contract.approvalStatus === 'APPROVED';
 }
 
 export function buildSalesApproval(params: {
@@ -293,6 +302,7 @@ export function buildSalesApproval(params: {
   slaWorkingDays: number;
   brief?: string;
   priceLines?: PriceCostLine[];
+  quoteItems?: QuoteLineItem[];
   milestones?: PlanMilestone[];
   reworkCount?: number;
   now?: Date;
@@ -323,12 +333,15 @@ export function buildSalesApproval(params: {
     reworkCount: params.reworkCount ?? 0,
     brief: params.brief?.trim() || undefined,
     priceLines: params.priceLines,
+    quoteItems: params.quoteItems,
     marginPercent: totals?.marginPercent,
-    costTotal: totals?.costTotal,
+    costTotal: totals ? Math.round(totals.costTotal) : undefined,
     sellingTotal: totals?.sellingTotal,
     milestones: params.milestones,
     // Tờ trình mới chưa có xác nhận của Kế toán (ghi đè xác nhận cũ nếu trùng mã phiếu).
     financeConfirm: null,
+    // Duyệt nhận làm đơn: chưa có đánh giá của Trưởng phòng KD (đơn R&D). Ghi null vì lưu kiểu merge.
+    ...(params.kind === 'FEASIBILITY' ? { headReview: null } : {}),
     updatedAt: new Date().toISOString()
   };
 }
@@ -347,12 +360,14 @@ export function resubmitSalesApproval(
     ...patch,
     // Trình lại: Kế toán phải xác nhận giá bán lại. Ghi null vì lưu kiểu merge (firestore.rules buộc null).
     financeConfirm: null,
+    // Trình lại: Trưởng phòng KD đánh giá lại (đơn R&D).
+    ...(existing.kind === 'FEASIBILITY' ? { headReview: null } : {}),
     orderType,
     priceLines,
     milestones: patch.milestones || existing.milestones,
     amountVnd: Math.max(0, Math.round(patch.amountVnd || 0)),
     marginPercent: totals?.marginPercent ?? existing.marginPercent,
-    costTotal: totals?.costTotal ?? existing.costTotal,
+    costTotal: totals ? Math.round(totals.costTotal) : existing.costTotal,
     sellingTotal: totals?.sellingTotal ?? existing.sellingTotal,
     status: 'Chờ phê duyệt',
     routeTo:

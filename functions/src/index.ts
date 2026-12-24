@@ -30,6 +30,7 @@ import {
   PCOST_RECORD_ID,
   productionCostUploaderUids,
 } from './productionCostGrant';
+import { activeExtraDepartmentCodes } from './extraDepartments';
 import {
   decideOrderUploadGrant,
   decideSupportUploadGrant,
@@ -186,6 +187,7 @@ async function resolveOrderActor(uid: string, email: string) {
       departmentCode: field('departmentCode'),
       entity: field('entity'),
       role: field('role'),
+      extraDeptUntil: snap.get('extraDeptUntil') as unknown,
     };
   };
   const verifiedEmail = email.trim().toLowerCase();
@@ -215,9 +217,11 @@ async function readOrderRecord(
   if (!snap.exists) return { exists: false, entity: '', actorUid: '' };
   const entity = snap.get('entity');
   const actorUid = snap.get('updatedByUid');
+  // Hợp đồng cũ thiếu entity được rules coi là MIG (contract.get('entity', 'MIG')).
+  const fallback = collectionName === 'erp_contracts' ? 'MIG' : '';
   return {
     exists: true,
-    entity: typeof entity === 'string' ? entity : '',
+    entity: typeof entity === 'string' && entity ? entity : fallback,
     actorUid: typeof actorUid === 'string' ? actorUid : '',
   };
 }
@@ -238,7 +242,8 @@ export const grantOrderUpload = onCall({
   const files = asFiles(request.data?.files);
   const actor = await resolveOrderActor(uid, email);
   const knownCollection = collectionName === 'erp_order_acceptance' ||
-    collectionName === 'erp_order_lots' || collectionName === 'erp_order_shipments';
+    collectionName === 'erp_order_lots' || collectionName === 'erp_order_shipments' ||
+    collectionName === 'erp_contracts';
   const record = knownCollection && ORDER_ID_OK(recordId)
     ? await readOrderRecord(collectionName, recordId)
     : { exists: false, entity: '', actorUid: '' };
@@ -380,6 +385,7 @@ export const grantProductionCostFile = onCall({
     departmentCode: profile?.departmentCode || '',
     entity: profile?.entity || '',
     role: profile?.role || '',
+    extraDepartmentCodes: activeExtraDepartmentCodes(profile?.extraDeptUntil, Date.now()),
     recordId,
     recordExists: quote.exists,
     recordEntity: quote.entity,
@@ -555,6 +561,10 @@ export { manageStaffAccount, clearPasswordReset } from './staffAccountCallables'
  *   firebase deploy --only functions:mig:grantChatFile --project leafy-summer-428518-c1
  */
 export { syncDeptChatRooms, grantChatFile } from './chatCallables';
+// Nhóm chat phòng ban có cả người kiêm nhiệm: trigger erp_employees (mục kiêm nhiệm đã xác nhận).
+// Cùng tài khoản dịch vụ mig-chat, không cần IAM mới. Deploy cùng syncDeptChatRooms:
+//   firebase deploy --only functions:mig:syncDeptChatRooms,functions:mig:syncDeptChatRoomsOnEmployee --project leafy-summer-428518-c1
+export { syncDeptChatRoomsOnEmployee } from './chatDeptSync';
 export {
   activateDueDocRevisions,
   decideDocApproval,
@@ -570,7 +580,79 @@ export { getCallToken, endCall } from './chatCallCallables';
 // Văn thư & Lưu trữ, đợt 1: thư viện tài liệu chung. Dùng tài khoản dịch vụ mig-chat (không cần cấp IAM mới).
 //   firebase deploy --only functions:mig:grantLibraryFile --project leafy-summer-428518-c1
 export { grantLibraryFile } from './libraryCallables';
+// Chấm công (Mục 24): ghi qua máy chủ vì rules vượt giới hạn 256.000 byte sau biên dịch.
+//   firebase deploy --only functions:mig:writeAttendance --project leafy-summer-428518-c1
+export { writeAttendance } from './attendanceCallables';
+// Họp, phòng, xe, công tác (Mục 27): ghi qua máy chủ, cùng lý do.
+//   firebase deploy --only functions:mig:writeOfficeAdmin --project leafy-summer-428518-c1
+export { writeOfficeAdmin } from './officeAdminCallables';
 // Ảnh và PDF hàng lỗi trên biên bản NCR. Path mig-ncr/{entity}/{ncrId}/{uid}/{fileId}
 // trên bucket mig-enterprise-support. Không triển khai trong PR này:
 //   firebase deploy --only functions:mig:grantNcrFile --project leafy-summer-428518-c1
 export { grantNcrFile } from './ncrFileCallables';
+
+// Mục 26 Công văn & Con dấu: ghi qua máy chủ (rules chỉ còn quyền đọc/xoá).
+//   firebase deploy --only functions:mig:writeOfficeRegister --project leafy-summer-428518-c1
+export { writeOfficeRegister } from './officeRegisterCallables';
+
+// Mục 25 Tuyển dụng, quyết định, đào tạo, KPI: ghi qua máy chủ (rules chỉ còn quyền đọc/xoá).
+//   firebase deploy --only functions:mig:writeHrOffice --project leafy-summer-428518-c1
+export { writeHrOffice } from './hrOfficeCallables';
+
+// Lô nghiệm thu hàng loạt (erp_order_lots): tạo/sửa qua máy chủ vì rules sát giới hạn 256.000 byte sau biên dịch
+// (rules chỉ còn quyền đọc/xoá). Không triển khai trong PR này:
+//   firebase deploy --only functions:mig:writeOrderLots --project leafy-summer-428518-c1
+export { writeOrderLots } from './orderLotsCallables';
+
+// Chốt BOM, phiếu bàn giao nội bộ, chuyển giao thiết kế R&D, tiến độ mốc R&D (collection erp_order_flow):
+//   firebase deploy --only functions:mig:writeOrderFlow,functions:mig:readOrderFlow --project leafy-summer-428518-c1
+export { writeOrderFlow, readOrderFlow } from './orderFlowCallables';
+// Mục 17 Tài sản văn phòng: tạo/sửa erp_asset_office qua máy chủ (rules chỉ còn quyền đọc/xoá).
+//   firebase deploy --only functions:mig:writeAssetOffice --project leafy-summer-428518-c1
+export { writeAssetOffice } from './assetOfficeCallables';
+// Cổng khách hàng: tiến độ đơn (mốc kế hoạch, nghiệm thu mẫu, lô, lô hàng), chỉ đọc, theo viewerEmails của hợp đồng.
+// Không triển khai trong PR này:
+//   firebase deploy --only functions:mig:getPortalOrderProgress --project leafy-summer-428518-c1
+export { getPortalOrderProgress } from './portalProgressCallables';
+// Cổng khách hàng: khách tự xác nhận hàng mẫu (đồng ý / không đồng ý + lý do), một lần mỗi lượt mẫu, theo viewerEmails.
+// Cùng tài khoản dịch vụ mig-chat, không cần IAM mới. Không triển khai trong PR này:
+//   firebase deploy --only functions:mig:confirmPortalSample,functions:mig:getPortalOrderProgress,functions:mig:writeOrderLots --project leafy-summer-428518-c1
+export { confirmPortalSample } from './portalSampleCallables';
+// Lưu đồ bước II: tệp báo giá nhà cung cấp gắn với cơ hội (squote/{entity}/{leadId}/...).
+// Dùng tài khoản dịch vụ mig-chat như grantLibraryFile (không cần IAM mới):
+//   firebase deploy --only functions:mig:grantSupplierQuoteFile --project leafy-summer-428518-c1
+export { grantSupplierQuoteFile } from './supplierQuoteCallables';
+// Kho (phân hệ 09) và mua hàng (08): danh mục vật tư, kho, phiếu nhập/xuất/điều chuyển/kiểm kê, thẻ kho, khóa sổ
+// (collection erp_stock; rules chỉ cho đọc theo phòng). Không triển khai trong PR này:
+//   firebase deploy --only functions:mig:writeStock --project leafy-summer-428518-c1
+export { writeStock } from './stockCallables';
+// Lưu đồ đơn hàng MIG, làn P. Văn phòng (pháp chế rà soát hợp đồng, lưu trữ hồ sơ đơn) và P. Đầu tư
+// (đề xuất đầu tư gắn với đơn): collection erp_order_flow, không thêm rules. Không triển khai trong PR này:
+//   firebase deploy --only functions:mig:writeOrderDept,functions:mig:readOrderDept --project leafy-summer-428518-c1
+export { writeOrderDept, readOrderDept } from './orderDeptCallables';
+// Hợp đồng hợp tác làm sản phẩm: xác nhận đã nhận hàng đối tác cấp (người, giờ, số lượng, phiếu nhập kho nếu có).
+// Rules chặn trình duyệt ghi partnerReceipts; cổng lập lô (writeOrderLots) chỉ tin trường này. Không triển khai trong PR này:
+//   firebase deploy --only functions:mig:confirmPartnerGoods,functions:mig:writeOrderLots --project leafy-summer-428518-c1
+export { confirmPartnerGoods } from './partnerGoodsCallables';
+// Phiếu thu: xác nhận tiền về và cộng vào hợp đồng cho kế toán có hồ sơ "Mọi công ty" (rules không cho họ ghi hợp đồng).
+// Cùng tài khoản dịch vụ mig-chat, không cần IAM mới. Không triển khai trong PR này:
+//   firebase deploy --only functions:mig:postContractReceipt --project leafy-summer-428518-c1
+export { postContractReceipt } from './receiptPostingCallables';
+// Đề nghị thanh toán, biên bản nghiệm thu (KD06): duyệt / từ chối cho kế toán trưởng có hồ sơ "Mọi công ty".
+// Cùng tài khoản dịch vụ mig-chat, không cần IAM hay rules mới. Phát hành TRƯỚC web. Không triển khai trong PR này:
+//   firebase deploy --only functions:mig:decideContractPaper,functions:mig:postContractReceipt --project leafy-summer-428518-c1
+export { decideContractPaper } from './contractPaperCallables';
+// Mục 18 Hồ sơ năng lực & Chứng nhận: Văn phòng trình, Ban TGĐ duyệt (collection erp_capability_docs, không thêm rules).
+// Dùng tài khoản dịch vụ mig-chat, không cần IAM mới. Không triển khai trong PR này:
+//   firebase deploy --only functions:mig:writeCapability,functions:mig:readCapability,functions:mig:grantLibraryFile --project leafy-summer-428518-c1
+export { writeCapability, readCapability } from './capabilityCallables';
+// Giao việc (phân hệ 23, GY-0024): giao, phân lại, cập nhật tiến độ, xác nhận / trả lại; ghi erp_projects có assigned = true.
+// Phát hành hàm này TRƯỚC rules và web. Không triển khai trong PR này:
+//   firebase deploy --only functions:mig:writeWorkAssign --project leafy-summer-428518-c1
+export { writeWorkAssign } from './workAssignCallables';
+// Liên kết ký gửi khách: chép nội dung hợp đồng mới nhất (đề nghị thanh toán, nghiệm thu...) vào liên kết hiện hành.
+// Không thêm rules, không cần index hay IAM mới. Phát hành trước web, cùng decideContractPaper (cũng làm mới liên kết sau khi duyệt).
+// Không triển khai trong PR này:
+//   firebase deploy --only functions:mig:refreshSigningSnapshot,functions:mig:keepCustomerSignature,functions:mig:decideContractPaper --project leafy-summer-428518-c1
+// keepCustomerSignature: khách ký xong thì cất chữ ký theo từng chứng từ (trigger erp_party_a_proofs, cùng kiểu syncDeptChatRooms).
+export { keepCustomerSignature, refreshSigningSnapshot } from './signingSnapshotCallables';

@@ -1,5 +1,7 @@
 import type { ERPApprovalRequest, ERPUserAccount } from '../types/erp';
+import { canDecideAttendanceApproval } from './attendance';
 import { isSalesProcessKind } from './salesProcess';
+import { isExtraDeptHead } from './extraDepartments';
 
 export type FinanceDuty = 'KE_TOAN_VIEN' | 'KE_TOAN_TRUONG';
 
@@ -25,9 +27,19 @@ export function isExecutiveUser(user: DutyUser | null | undefined): boolean {
   return user.role === 'SUPREME_ADMIN' || user.departmentCode === 'BAN_TONG_GIAM_DOC';
 }
 
+/** Trưởng phòng chính (rules so role/departmentCode trực tiếp). */
 export function isDeptHeadOf(user: DutyUser | null | undefined, departmentCode: string): boolean {
   if (!isAccountActive(user) || !user) return false;
   return user.role === 'DEPT_HEAD' && user.departmentCode === departmentCode;
+}
+
+/**
+ * Như isDeptHeadOf của firestore.rules (activeDeptHead): trưởng phòng chính hoặc trưởng phòng kiêm nhiệm còn hạn
+ * (extraDeptHeadUntil). Chỉ dùng ở chỗ rules gọi isDeptHeadOf: duyệt ECN, NCR, xác nhận quét, chính sách giá KD.
+ */
+export function isRulesDeptHeadOf(user: DutyUser | null | undefined, departmentCode: string): boolean {
+  if (!isAccountActive(user) || !user) return false;
+  return isDeptHeadOf(user, departmentCode) || isExtraDeptHead(user as { extraDeptHeadUntil?: unknown }, departmentCode);
 }
 
 /** Sửa hệ thống tài khoản: Kế toán trưởng, Ban Giám đốc, quản trị viên. */
@@ -64,18 +76,18 @@ export function canPrepareFinance(user: DutyUser | null | undefined): boolean {
 }
 
 export function canApproveEcn(user: DutyUser | null | undefined): boolean {
-  return isExecutiveUser(user) || isDeptHeadOf(user, 'KHOI_RD_CONG_NGHE');
+  return isExecutiveUser(user) || isRulesDeptHeadOf(user, 'KHOI_RD_CONG_NGHE');
 }
 
 export function canApproveNcr(user: DutyUser | null | undefined): boolean {
-  return isExecutiveUser(user) || isDeptHeadOf(user, 'PHONG_QA_QC');
+  return isExecutiveUser(user) || isRulesDeptHeadOf(user, 'PHONG_QA_QC');
 }
 
 export function canConfirmScan(user: DutyUser | null | undefined): boolean {
   return (
     isExecutiveUser(user) ||
-    isDeptHeadOf(user, 'KHOI_SAN_XUAT_MES') ||
-    isDeptHeadOf(user, 'PHONG_QA_QC')
+    isRulesDeptHeadOf(user, 'KHOI_SAN_XUAT_MES') ||
+    isRulesDeptHeadOf(user, 'PHONG_QA_QC')
   );
 }
 
@@ -231,10 +243,19 @@ export function isSalesCoverItem(item: Pick<ERPApprovalRequest, 'kind' | 'routeT
 
 export function canDecideApprovalItem(
   user: DutyUser | null | undefined,
-  item: Pick<ERPApprovalRequest, 'sourceType' | 'moduleCode' | 'requesterUid' | 'createdByUid' | 'status' | 'kind' | 'routeTo' | 'entity' | 'approverUids'>,
+  item: Pick<ERPApprovalRequest, 'sourceType' | 'moduleCode' | 'requesterUid' | 'createdByUid' | 'status' | 'kind' | 'routeTo' | 'entity' | 'approverUids' | 'attStep' | 'deptCode' | 'managerUid'>,
   tokenCanConfirmCash?: boolean
 ): boolean {
   if (!isAccountActive(user) || !user) return false;
+  if (item.sourceType === 'erp_attendance' || item.moduleCode === '24_CHAM_CONG') {
+    return canDecideAttendanceApproval(user, item);
+  }
+  // Hồ sơ năng lực (18): chỉ Ban TGĐ, không tự duyệt trừ quản trị tối cao. Máy chủ (writeCapability) xét lại.
+  if (item.sourceType === 'erp_capability_docs') {
+    // Người Văn phòng mang role SUPREME_ADMIN là bên trình, không phải bên duyệt.
+    if (user.role === 'SUPREME_ADMIN') return user.departmentCode !== 'PHONG_HANH_CHINH_NHAN_SU';
+    return user.departmentCode === 'BAN_TONG_GIAM_DOC' && user.id !== item.requesterUid && user.id !== item.createdByUid;
+  }
   if (item.requesterUid && item.requesterUid === user.id) return false;
   if (item.sourceType === 'erp_doc_revisions' || item.moduleCode === '21_KIEM_SOAT_TAI_LIEU') {
     if (item.createdByUid && item.createdByUid === user.id) return false;
@@ -242,6 +263,11 @@ export function canDecideApprovalItem(
     return board || Boolean(user.id && (item.approverUids || []).includes(user.id));
   }
   if (isSalesProcessKind(item.kind)) return canDecideSalesProcess(user, item);
+  // Đề nghị mua (08): dưới ngưỡng Trưởng P. Mua hàng, từ ngưỡng Ban TGĐ. Máy chủ (writeStock prDecide) xét lại.
+  if (item.sourceType === 'erp_stock') {
+    if (item.createdByUid && item.createdByUid === user.id) return false;
+    return isExecutiveUser(user) || (String(item.routeTo) === 'TRUONG_PHONG_MH' && isDeptHeadOf(user, 'PHONG_MUA_HANG_KHO'));
+  }
   // Lưu đồ đơn hàng V10.03 bước IV: hợp đồng do Ban TGĐ duyệt.
   if (item.sourceType === 'erp_contracts') return isExecutiveUser(user);
   if (approvalNeedsChiefAccountant(item)) return canConfirmCash(user, tokenCanConfirmCash);
@@ -250,9 +276,25 @@ export function canDecideApprovalItem(
   if (item.sourceType === 'erp_ecn' && item.moduleCode === '06_RD_NPI') return false;
   // Ý tưởng sản phẩm (KD04) đi nhờ luồng erp_ecn nhưng chủ trương do Ban Tổng Giám đốc quyết định.
   if (item.sourceType === 'erp_ecn' && item.moduleCode === 'KD04') return isExecutiveUser(user);
+  // Kế hoạch kinh doanh của Chi nhánh 1 (lưu đồ VIII.2) cũng đi nhờ erp_ecn, Ban Tổng Giám đốc duyệt.
+  if (item.sourceType === 'erp_ecn' && item.moduleCode === 'CN1') return isExecutiveUser(user);
   if (item.sourceType === 'erp_ecn' || item.moduleCode === '07_SAN_PHAM_CAU_HINH') return canApproveEcn(user);
   if (item.sourceType === 'erp_ncr' || item.moduleCode === '12_CHAT_LUONG') return canApproveNcr(user);
   if (item.sourceType === 'erp_scan_events' || item.moduleCode === '11_THUC_HIEN_SX') return canConfirmScan(user);
+  if (item.moduleCode === '27_HANH_CHINH' || item.sourceType === 'erp_office_admin') {
+    const office = item as typeof item & { departmentCode?: string; brief?: string; amountVnd?: number };
+    if (item.requesterUid && item.requesterUid === user.id) return false;
+    if (office.brief === 'BOARD') return isExecutiveUser(user);
+    if (office.brief === 'CLAIM') return isDeptHeadOf(user, office.departmentCode || '');
+    return isExecutiveUser(user) || isDeptHeadOf(user, 'PHONG_HANH_CHINH_NHAN_SU');
+  }
+  if (item.sourceType === 'erp_hr_office' || item.moduleCode === '25_TUYEN_DUNG_KPI') {
+    return isExecutiveUser(user) || isDeptHeadOf(user, 'PHONG_HANH_CHINH_NHAN_SU');
+  }
+  // Đề nghị thanh toán, biên bản nghiệm thu (KD06): Kế toán viên không duyệt thay Kế toán trưởng.
+  if (item.sourceType === 'payment_request' || item.sourceType === 'acceptance') {
+    return user.role === 'DEPT_HEAD' || canConfirmCash(user, tokenCanConfirmCash);
+  }
   return isExecutiveUser(user) || user.role === 'DEPT_HEAD' || user.departmentCode === 'PHONG_TAI_CHINH_KE_TOAN';
 }
 

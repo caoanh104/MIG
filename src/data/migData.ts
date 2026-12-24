@@ -165,6 +165,15 @@ export const SUBSYSTEMS: SubsystemMeta[] = [
     description: 'Hồ sơ thiết bị theo Serial & phần mềm, phiếu hỗ trợ 7 bước, kiểm tra điều kiện bảo hành miễn phí/có phí, đổi trả/cho mượn, lịch bảo trì định kỳ và cam kết SLA.',
     iconName: 'Headphones'
   },
+  {
+    code: 'CN1',
+    number: 'CN1',
+    title: 'Chi nhánh 1: Bán trong nước',
+    leadDept: 'Chi nhánh 1 (Tổ GPS Smart, Tổ SmartHome)',
+    group: 'business',
+    description: 'Lưu đồ VIII.2: tiếp nhận sản phẩm từ Ban Công nghệ, kế hoạch kinh doanh B2C/B2B trình Ban TGĐ duyệt, đại lý / nhà phân phối, chiến dịch quảng bá, phản hồi khách đưa vào lộ trình sản phẩm.',
+    iconName: 'Building2'
+  },
   // Nhóm Phát triển sản phẩm
   {
     code: '06_RD_NPI',
@@ -288,6 +297,15 @@ export const SUBSYSTEMS: SubsystemMeta[] = [
     iconName: 'UserCheck'
   },
   {
+    code: '24_CHAM_CONG',
+    number: '24',
+    title: 'Chấm công & Nghỉ phép',
+    leadDept: 'P. Hành chính – Nhân sự',
+    group: 'finance_hr',
+    description: 'Bảng công tháng theo pháp nhân, đơn nghỉ phép, quỹ phép năm, làm thêm giờ và báo cáo cho lương.',
+    iconName: 'CalendarClock'
+  },
+  {
     code: '17_TAI_SAN',
     number: '17',
     title: 'Tài sản & Bảo trì',
@@ -315,6 +333,24 @@ export const SUBSYSTEMS: SubsystemMeta[] = [
     iconName: 'FileText'
   },
   {
+    code: '27_HANH_CHINH',
+    number: '27',
+    title: 'Họp, Phòng họp, Xe & Công tác',
+    leadDept: 'P. Hành chính - Nhân sự',
+    group: 'finance_hr',
+    description: 'Lịch họp, đặt phòng, biên bản và việc phát sinh, đăng ký xe, giấy đi đường, thanh toán công tác phí (chuyển Kế toán, không ghi sổ) và sổ đón khách.',
+    iconName: 'CalendarClock'
+  },
+  {
+    code: '25_TUYEN_DUNG_KPI',
+    number: '25',
+    title: 'Tuyển dụng, Quyết định, Đào tạo & KPI',
+    leadDept: 'Phòng Hành chính - Nhân sự',
+    group: 'finance_hr',
+    description: 'Yêu cầu tuyển dụng, hồ sơ ứng viên, quyết định nhân sự, đào tạo hội nhập và đánh giá KPI theo pháp nhân.',
+    iconName: 'Users'
+  },
+  {
     code: '26_CONG_VAN',
     number: '26',
     title: 'Công văn & Con dấu',
@@ -327,10 +363,10 @@ export const SUBSYSTEMS: SubsystemMeta[] = [
   {
     code: '23_KE_HOACH_CV',
     number: '23',
-    title: 'Kế hoạch công việc',
+    title: 'Kế hoạch & Giao việc',
     leadDept: 'Từng nhân sự, trưởng phòng duyệt',
     group: 'operations',
-    description: 'Kế hoạch tuần, kế hoạch ngày 60–20–20, đánh giá cuối ngày, sổ nút thắt và báo cáo tuần theo hướng dẫn HD-HC-KHCV-01.',
+    description: 'Giao việc và theo dõi việc được giao; kế hoạch tuần, kế hoạch ngày 60–20–20, đánh giá cuối ngày, sổ nút thắt và báo cáo tuần theo hướng dẫn HD-HC-KHCV-01.',
     iconName: 'CheckSquare'
   },
   {
@@ -339,7 +375,7 @@ export const SUBSYSTEMS: SubsystemMeta[] = [
     title: 'Công việc & Phê duyệt',
     leadDept: 'Chủ quy trình',
     group: 'operations',
-    description: 'Giao việc, quy trình duyệt đa cấp theo hạn mức rủi ro, ủy quyền, nhắc việc hạn chót, nhật ký quyết định không ghi đè.',
+    description: 'Quy trình duyệt đa cấp theo hạn mức rủi ro, ủy quyền, nhắc việc hạn chót, nhật ký quyết định không ghi đè.',
     iconName: 'CheckSquare'
   },
   {

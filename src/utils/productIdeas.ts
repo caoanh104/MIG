@@ -11,6 +11,7 @@
  * phương án) và việc dừng sớm chỉ là trường `stage` trên bản nháp, mới kiểm ở giao diện.
  */
 import type { EcnStatus, StatusEvent } from './qualityLifecycle';
+import { ideaPlanMoveIssue, type IdeaPlanFields } from './productIdeaPlan';
 
 export const PRODUCT_IDEA_KIND = 'PRODUCT_IDEA';
 
@@ -19,7 +20,8 @@ export type IdeaWorkStage = 'GHI_NHAN' | 'SANG_LOC' | 'NGHIEN_CUU' | 'PHUONG_AN'
 /** Trạng thái hiển thị, suy ra từ status + stage. */
 export type IdeaStage = IdeaWorkStage | 'CHO_QUYET_DINH' | 'GO' | 'BO_SUNG' | 'DUNG';
 
-export interface ProductIdea {
+/** Trường giai đoạn I–III và đơn vị chủ trì (TT Nghiên cứu PTSP): utils/productIdeaPlan.ts. */
+export interface ProductIdea extends IdeaPlanFields {
   id: string;
   code: string;
   recordKind: typeof PRODUCT_IDEA_KIND;
@@ -153,6 +155,8 @@ export function checkIdeaMove(
     const missing = missingIdeaFields(idea);
     if (missing.length > 0) return { ok: false, reason: `Còn thiếu: ${missing.join(', ')}.` };
   }
+  const planIssue = ideaPlanMoveIssue(idea, from, to);
+  if (planIssue) return { ok: false, reason: planIssue };
   return { ok: true };
 }
 

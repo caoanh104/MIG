@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Printer, QrCode } from 'lucide-react';
-import { COMPANY_CONFIG } from '../../../config/company';
+import { getCompanyProfile } from '../../../config/company';
 import { buildAssetQrLabelHtml } from '../../../utils/assetQrLabel';
 import { printHtmlDocument } from '../../../utils/printUtils';
 import { generateQrSvg } from '../../../utils/qrCode';
@@ -307,7 +307,7 @@ function Catalog(props: PanelProps) {
     try {
       const qrSvg = await generateQrSvg(props.getPublicAssetQrUrl(asset.assetCode), 150);
       printHtmlDocument(`Tem QR ${asset.assetCode}`, buildAssetQrLabelHtml({
-        companyName: COMPANY_CONFIG.upperName,
+        companyName: getCompanyProfile(asset.entity).upperName,
         entity: asset.entity,
         assetCode: asset.assetCode,
         name: asset.name,
@@ -1155,8 +1155,10 @@ function Stocktake(props: PanelProps) {
   };
 
   const updateLines = async (doc: OfficeDoc, lines: OfficeDoc['lines'], message: string) => {
-    if (doc.status === 'CLOSED') return false;
-    const latest = sessions.find((item) => item.id === doc.id) || doc;
+    // Xét trạng thái đã lưu, không xét bản truyền vào: nút "Chốt phiên" truyền { ...current, status: 'CLOSED' }.
+    const stored = sessions.find((item) => item.id === doc.id);
+    if (stored?.status === 'CLOSED') return false;
+    const latest = stored || doc;
     const merged = latest.updatedAt !== doc.updatedAt
       ? mergeStockLines(doc.lines || [], lines || [], latest.lines || [])
       : lines;

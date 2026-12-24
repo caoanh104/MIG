@@ -1,4 +1,4 @@
-import type { BankAccountRecord, BankName, CompanyEntity, LedgerCurrency, LedgerEntry } from './types';
+import type { BankAccountRecord, BankName, BankSource, CompanyEntity, LedgerCurrency, LedgerEntry } from './types';
 import { ledgerAccountForCurrency } from './posting';
 
 /** Một chứng từ cấu hình trong `erp_finance_entries`, không phải collection mới. */
@@ -6,7 +6,15 @@ export const BANK_CATALOGUE_KIND = 'BANK_CATALOGUE';
 
 export const BANK_OPTIONS: readonly { id: BankName; label: string }[] = [
   { id: 'MB', label: 'MB Bank' },
-  { id: 'TCB', label: 'Techcombank (TCB)' }
+  { id: 'TCB', label: 'Techcombank (TCB)' },
+  { id: 'VCB', label: 'Vietcombank (VCB)' },
+  { id: 'BIDV', label: 'BIDV' },
+  { id: 'VIETINBANK', label: 'VietinBank' },
+  { id: 'AGRIBANK', label: 'Agribank' },
+  { id: 'ACB', label: 'ACB' },
+  { id: 'VPBANK', label: 'VPBank' },
+  { id: 'TPBANK', label: 'TPBank' },
+  { id: 'SACOMBANK', label: 'Sacombank' }
 ];
 
 const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
@@ -43,7 +51,7 @@ export function vietnamToday(now = new Date()): { iso: string; vi: string } {
 }
 
 function asBank(value: unknown): BankName | null {
-  return value === 'MB' || value === 'TCB' ? value : null;
+  return BANK_OPTIONS.find((option) => option.id === value)?.id ?? null;
 }
 
 function asCurrency(value: unknown): LedgerCurrency | null {
@@ -183,7 +191,7 @@ export function validateBankAccounts(accounts: readonly BankAccountRecord[]): st
   const ids = new Set<string>();
   for (const account of accounts) {
     const parsed = parseBankAccount(account, account.entity);
-    if (!parsed) return 'Mỗi dòng cần ngân hàng MB hoặc TCB, số tài khoản, loại tiền, số dư và ngày đầu kỳ.';
+    if (!parsed) return 'Mỗi dòng cần ngân hàng, số tài khoản, loại tiền, số dư và ngày đầu kỳ.';
     if (ids.has(parsed.id)) return 'Danh mục có tài khoản trùng mã.';
     ids.add(parsed.id);
     const key = `${parsed.entity}|${parsed.bank}|${parsed.currency}|${parsed.accountNumber}`;
@@ -243,8 +251,8 @@ export function cataloguePayload(entity: CompanyEntity, accounts: readonly BankA
   };
 }
 
-export function bankAccountLabel(account: Pick<BankAccountRecord, 'entity' | 'bank' | 'accountNumber' | 'currency'>): string {
-  return `${account.entity} · ${account.bank} · ${account.accountNumber} · ${account.currency}`;
+export function bankAccountLabel(account: Pick<BankSource, 'entity' | 'bank' | 'accountNumber' | 'currency'>): string {
+  return [account.entity, account.bank, account.accountNumber, account.currency].filter(Boolean).join(' · ');
 }
 
 export function newBankAccountId(): string {

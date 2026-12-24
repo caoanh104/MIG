@@ -14,7 +14,6 @@ import {
 import { useERP } from '../../context/ERPContext';
 import { selectPendingApprovals } from '../../utils/pendingApprovals';
 import { isBookedExpense, isConfirmedReceipt } from '../../utils/financeReceipt';
-import { COMPANY_CONFIG } from '../../config/company';
 import { DemoDataBanner } from '../common/DemoDataBanner';
 import { getSubsystemTheme } from '../../config/subsystemColors';
 import {
@@ -1353,7 +1352,7 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
                                       : 'bg-amber-100 text-amber-800'
                                   }`}
                                 >
-                                  Bên B (MIG): {signedB ? 'Đã đóng dấu' : 'Chờ ký'}
+                                  Bên B ({ct.entity || 'MIG'}): {signedB ? 'Đã đóng dấu' : 'Chờ ký'}
                                 </span>
                               </div>
                             </div>

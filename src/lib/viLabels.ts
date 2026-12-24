@@ -48,10 +48,14 @@ const LABELS: Record<string, string> = {
   RECEIVED: 'Đã tiếp nhận',
   CLASSIFIED: 'Đã phân loại',
   QUOTED: 'Đã báo giá',
+  SOLUTION_APPROVED: 'Đã duyệt giải pháp',
+  SURVEYING: 'Đang khảo sát',
+  PROPOSED: 'Đã đề xuất',
   PROCESSING: 'Đang xử lý',
   DELIVERED: 'Đã trả khách',
   ELIGIBLE: 'Đủ điều kiện',
   PENDING_APPROVAL: 'Chờ duyệt',
+  NEGOTIATING: 'Khách đề nghị chỉnh giá',
   PERIOD_LOCKED: 'Đã khóa kỳ',
   CLAWBACK_REFUND: 'Hoàn hoa hồng',
   PROVISIONAL: 'Tạm tính',
@@ -81,7 +85,21 @@ const LABELS: Record<string, string> = {
   CONFIRMED_BY_ACCOUNTING: 'Đã xác nhận tiền về',
   QC_PASS: 'QC đạt',
   QC_FAIL: 'QC không đạt',
-  HANDOFF: 'Bàn giao công đoạn'
+  HANDOFF: 'Bàn giao công đoạn',
+  // Loại phiếu chăm sóc khách hàng (KD09)
+  RENEWAL: 'Nhắc tái ký',
+  RENEWAL_ALERT: 'Nhắc tái ký',
+  UPSELL: 'Đề xuất bán thêm',
+  UPSELL_CROSS_SELL: 'Đề xuất bán thêm',
+  CSAT_SURVEY: 'Khảo sát hài lòng',
+  PERIODIC_CARE: 'Chăm sóc định kỳ',
+  CARE_PLAN: 'Kế hoạch chăm sóc',
+  COMPLAINT: 'Xử lý khiếu nại',
+  REFERRAL: 'Khách giới thiệu',
+  // Cách đăng nhập ghi trong nhật ký (phân hệ 20)
+  'Firebase Auth (Email & Password)': 'Email và mật khẩu',
+  'Firebase Auth (Google OAuth 2.0)': 'Tài khoản Google',
+  'Admin Role Switch Inspection': 'Quản trị xem thử quyền'
 };
 
 export function viLabel(value: unknown): string {

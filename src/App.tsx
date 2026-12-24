@@ -15,6 +15,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { setSupportRouteContext } from './support/routeContext';
 import { CheckCircle2, AlertCircle, Info, X, LayoutGrid, ChevronDown, ChevronLeft } from 'lucide-react';
 import { pinnedOperatingEntity } from './utils/dutyRoles';
+import { allowedView, isStaffSession } from './utils/sessionView';
 
 // Tải theo nhu cầu: khách xem website công khai không phải tải mã của khu quản trị / cổng ký số
 const AdminDashboard = lazy(() =>
@@ -119,7 +120,7 @@ function AppContent() {
           const updatedChain = item.approverChain.map(c => ({
             ...c,
             status: 'APPROVED' as const,
-            date: c.date || '16/09/2026 11:30'
+            date: c.date || new Date().toLocaleString('vi-VN')
           }));
           return {
             ...item,
@@ -236,7 +237,8 @@ function AppContent() {
             setIsGoogleLoginOpen(true);
             return;
           }
-          setActiveView(view);
+          // Tài khoản khách hàng không có khu quản trị: đưa về cổng khách.
+          setActiveView(allowedView(currentUser, view));
           window.scrollTo({ top: 0, behavior: 'auto' });
         }}
         selectedEntity={selectedEntity}
@@ -271,7 +273,8 @@ function AppContent() {
           <ErrorBoundary title="Không mở được cổng khách hàng">
           <PartnerPortal
             portalType="customer"
-            onOpenSerialTrace={() => handleOpenSerialTrace()}
+            onOpenSerialTrace={handleOpenSerialTrace}
+            onOpenLogin={() => setIsGoogleLoginOpen(true)}
           />
           </ErrorBoundary>
         )}
@@ -281,16 +284,17 @@ function AppContent() {
           <ErrorBoundary title="Không mở được cổng đối tác">
           <PartnerPortal
             portalType="partner"
-            onOpenSerialTrace={() => handleOpenSerialTrace()}
+            onOpenSerialTrace={handleOpenSerialTrace}
+            onOpenLogin={() => setIsGoogleLoginOpen(true)}
           />
           </ErrorBoundary>
         )}
 
         {/* 4. HỆ THỐNG QUẢN TRỊ PLATFORM BÊN TRONG (Chỉ hiển thị sau khi đã đăng nhập) */}
-        {activeView === 'internal_admin' && currentUser && (
+        {activeView === 'internal_admin' && isStaffSession(currentUser) && (
           <div className="max-w-[1720px] mx-auto flex flex-col md:flex-row relative">
             {/* Thanh Điều Khiển Phân Hệ Trên Điện Thoại (Nút sổ danh sách nằm bên phải để thao tác nhanh) */}
-            <div className="md:hidden sticky top-[64px] z-30 bg-white/95 backdrop-blur-md border-b border-blue-200 px-3.5 py-2.5 shadow-sm flex items-center justify-between gap-2">
+            <div className="md:hidden sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-blue-200 px-3.5 py-2.5 shadow-sm flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
                 <span className="px-2 py-0.5 rounded-md bg-blue-600 text-white font-mono text-[11px] font-black shrink-0">
                   {currentSubsystemMeta.number}
@@ -370,7 +374,7 @@ function AppContent() {
 
             {/* Subsystem Content Area */}
             <div className="flex-1 p-3.5 sm:p-6 lg:p-8 min-w-0 overflow-x-hidden">
-              <ErrorBoundary title="Không mở được phân hệ quản trị">
+              <ErrorBoundary title="Không mở được phân hệ quản trị" resetKey={activeSubsystem}>
               <AdminDashboard
                 activeSubsystem={activeSubsystem}
                 onSelectSubsystem={(code) => {

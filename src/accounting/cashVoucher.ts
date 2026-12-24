@@ -1,8 +1,9 @@
 import { voucherAmountInWords } from './amountInWords';
-import { collectBankAccounts } from './bankCatalogue';
+import { findBankSource, isUnderBankRoot } from './bankSide';
+import { collectBankSources } from './bankSources';
 import { accountNameInChart, effectiveChartFor } from './chartCatalogue';
 import { asCompanyEntity, findReceiptJournal, roundMoney } from './posting';
-import type { BankAccountRecord, ChartAccount, LedgerCurrency, LedgerEntry, VoucherKind } from './types';
+import type { BankSource, ChartAccount, LedgerCurrency, LedgerEntry, VoucherKind } from './types';
 import { getCompanyProfile } from '../config/company';
 import { isConfirmedReceipt, isPendingAccountingReceipt } from '../utils/financeReceipt';
 import { viLabel } from '../lib/viLabels';
@@ -169,16 +170,25 @@ function accountParts(code: string | undefined, accounts?: readonly ChartAccount
   return { code: trimmed, name: accountNameInChart(trimmed, accounts) };
 }
 
-function bankText(method: string, bankAccountId: string, banks: readonly BankAccountRecord[], currency: LedgerCurrency): string {
+function bankText(
+  method: string,
+  bankAccountId: string,
+  banks: readonly BankSource[],
+  currency: LedgerCurrency,
+  postedCode: string
+): string {
   if (method !== 'Chuyển khoản Ngân hàng') return 'Không áp dụng';
   if (!bankAccountId) return 'Chưa chọn tài khoản ngân hàng';
-  const bank = banks.find((item) => item.id === bankAccountId);
+  const bank = findBankSource(banks, bankAccountId);
   if (!bank) return 'Không thấy trong danh mục ngân hàng';
   const mismatch = bank.currency !== currency ? ' · lệch loại tiền với phiếu' : '';
-  return `${bank.bank} · ${bank.accountNumber} · ${bank.currency} · TK ${bank.ledgerAccount}${mismatch}`;
+  // In đúng TK đã ghi trên phiếu: phiếu cũ có thể ghi 1121 trước khi mở tài khoản con.
+  const code = isUnderBankRoot(postedCode, bank.currency) ? postedCode : bank.ledgerAccount;
+  return `${[bank.bank, bank.accountNumber, bank.currency].filter(Boolean).join(' · ')} · TK ${code}${mismatch}`;
 }
 
-function receiptStatusText(payment: ReceiptVoucherSource): string {
+/** Trạng thái phiếu thu bằng chữ, dùng trên phiếu in và trên sổ phiếu thu. */
+export function receiptStatusText(payment: ReceiptVoucherSource): string {
   const reason = firstText(payment.rejectReason);
   if (payment.accountingStatus === 'REJECTED' || payment.status === 'REJECTED') {
     return reason ? `Đã từ chối — ${reason}` : 'Đã từ chối';
@@ -213,7 +223,7 @@ interface VoucherDraft {
   approverName: string;
   amountVnd: number;
   posting?: VoucherPosting;
-  banks: readonly BankAccountRecord[];
+  banks: readonly BankSource[];
   accounts?: readonly ChartAccount[];
 }
 
@@ -261,7 +271,7 @@ function toVoucher(draft: VoucherDraft): CashVoucher {
   }
   lines.push(
     { label: methodLabel, value: method },
-    { label: 'Tài khoản ngân hàng', value: bankText(method, bankAccountId, draft.banks, currency) },
+    { label: 'Tài khoản ngân hàng', value: bankText(method, bankAccountId, draft.banks, currency, draft.kind === 'PHIEU_THU' ? debit.code : credit.code) },
     { label: 'Hợp đồng liên quan', value: draft.contractCode || 'Không gắn hợp đồng' }
   );
   if (draft.reference) lines.push({ label: 'Tham chiếu ngân hàng', value: draft.reference });
@@ -308,7 +318,7 @@ function toVoucher(draft: VoucherDraft): CashVoucher {
 export function buildReceiptVoucher(
   payment: ReceiptVoucherSource,
   journal: VoucherPosting | undefined,
-  banks: readonly BankAccountRecord[],
+  banks: readonly BankSource[],
   party?: VoucherParty,
   accounts?: readonly ChartAccount[]
 ): CashVoucher {
@@ -338,7 +348,7 @@ export function buildReceiptVoucher(
 
 export function buildExpenseVoucher(
   expense: ExpenseVoucherSource,
-  banks: readonly BankAccountRecord[],
+  banks: readonly BankSource[],
   accounts?: readonly ChartAccount[]
 ): CashVoucher {
   const contractCode = firstText(expense.contractCode);
@@ -377,7 +387,7 @@ export function cashVoucherForReceipt(
   return buildReceiptVoucher(
     payment,
     findReceiptJournal(entries, payment.code || ''),
-    collectBankAccounts(entries, entity),
+    collectBankSources(entries, entity),
     {
       name: contract?.partnerRep,
       unit: firstText(payment.partnerName, contract?.partnerName),
@@ -389,7 +399,7 @@ export function cashVoucherForReceipt(
 
 export function cashVoucherForExpense(expense: ExpenseVoucherSource, entries: readonly LedgerEntry[]): CashVoucher {
   const entity = asCompanyEntity(expense.entity);
-  return buildExpenseVoucher(expense, collectBankAccounts(entries, entity), effectiveChartFor(entries, entity));
+  return buildExpenseVoucher(expense, collectBankSources(entries, entity), effectiveChartFor(entries, entity));
 }
 
 // Hệ thống tài khoản: đồng bộ lại AI Studio (15/12/2026)

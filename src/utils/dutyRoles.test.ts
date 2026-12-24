@@ -145,6 +145,31 @@ assert.equal(canDecideApprovalItem(rdHead, { sourceType: 'erp_ecn', moduleCode: 
 assert.equal(canDecideApprovalItem(bgd, { sourceType: 'erp_ecn', moduleCode: 'KD04', status: 'Chờ phê duyệt' }), true);
 assert.equal(canDecideApprovalItem(bgd, { sourceType: 'erp_ecn', moduleCode: 'KD04', status: 'Chờ phê duyệt', requesterUid: 'bgd' }), false);
 
+const hcnsHead = { ...sales, id: 'hcns', role: 'DEPT_HEAD' as const, departmentCode: 'PHONG_HANH_CHINH_NHAN_SU' as const };
+const officeSlip = { sourceType: 'erp_office_admin', moduleCode: '27_HANH_CHINH', status: 'Chờ phê duyệt' as const, requesterUid: 'sales' };
+assert.equal(canDecideApprovalItem(hcnsHead, officeSlip), true);
+assert.equal(canDecideApprovalItem(bgd, officeSlip), true);
+assert.equal(canDecideApprovalItem(salesHead, officeSlip), false);
+assert.equal(canDecideApprovalItem(sales, officeSlip), false);
+assert.equal(canDecideApprovalItem({ ...hcnsHead, id: 'sales' }, officeSlip), false);
+const claimLow = { ...officeSlip, brief: 'CLAIM', departmentCode: 'PHONG_KINH_DOANH', amountVnd: 1000000, requesterUid: 'sales' };
+const claimHigh = { ...claimLow, amountVnd: 6000000, brief: 'BOARD' };
+assert.equal(canDecideApprovalItem(salesHead, claimLow), true);
+assert.equal(canDecideApprovalItem(hcnsHead, claimLow), false);
+assert.equal(canDecideApprovalItem(salesHead, claimHigh), false);
+assert.equal(canDecideApprovalItem(bgd, claimHigh), true);
+const claimCustom = { ...claimLow, amountVnd: 6000000, brief: 'CLAIM' };
+assert.equal(canDecideApprovalItem(salesHead, claimCustom), true);
+assert.equal(canDecideApprovalItem(bgd, claimCustom), false);
+assert.equal(canDecideApprovalItem({ ...salesHead, id: 'sales' }, claimLow), false);
+const hcHead = { ...sales, id: 'hc-head', role: 'DEPT_HEAD' as const, departmentCode: 'PHONG_HANH_CHINH_NHAN_SU' as const };
+const hcStaff = { ...sales, id: 'hc-staff', departmentCode: 'PHONG_HANH_CHINH_NHAN_SU' as const };
+assert.equal(canDecideApprovalItem(hcHead, { sourceType: 'erp_hr_office', moduleCode: '25_TUYEN_DUNG_KPI', status: 'Chờ phê duyệt' }), true);
+assert.equal(canDecideApprovalItem(bgd, { sourceType: 'erp_hr_office', moduleCode: '25_TUYEN_DUNG_KPI', status: 'Chờ phê duyệt' }), true);
+assert.equal(canDecideApprovalItem(hcStaff, { sourceType: 'erp_hr_office', moduleCode: '25_TUYEN_DUNG_KPI', status: 'Chờ phê duyệt' }), false);
+assert.equal(canDecideApprovalItem(salesHead, { sourceType: 'erp_hr_office', moduleCode: '25_TUYEN_DUNG_KPI', status: 'Chờ phê duyệt' }), false);
+assert.equal(canDecideApprovalItem({ ...hcHead, id: 'self' }, { sourceType: 'erp_hr_office', moduleCode: '25_TUYEN_DUNG_KPI', status: 'Chờ phê duyệt', requesterUid: 'self' }), false);
+
 console.log('dutyRoles.test.ts: all assertions passed');
 
 // Hệ thống tài khoản: đồng bộ lại AI Studio (15/12/2026)

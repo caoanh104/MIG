@@ -191,6 +191,40 @@ async function main() {
   await auth.updateUser('ord-deverify', { emailVerified: false });
   await deny('ord-deverify', deverify, 'upload');
 
+  // Lưu đồ V10.03 bước IV: PO của khách / hợp đồng đã ký lưu theo hợp đồng (erp_contracts).
+  // Hợp đồng cũ thiếu entity được coi là MIG như rules.
+  const contractId = 'ct-order-grant-p0';
+  await db.collection('erp_contracts').doc(contractId).set({ id: contractId, code: 'HD-P0' });
+  const contractCall = async (token: string) => {
+    const url = `http://127.0.0.1:5001/${PROJECT}/${REGION}/grantOrderUpload`;
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ data: {
+        collectionName: 'erp_contracts', recordId: contractId, mode: 'upload',
+        files: [{ leaf: 'hopdongky01', contentType: 'application/pdf', size: 2048 }],
+      } }),
+    });
+    return { status: response.status, body: JSON.parse(await response.text()) as Result['body'] };
+  };
+  const sales = await person('ord-sales', 'ord-sales@qa.invalid', { role: 'STAFF' },
+    { role: 'STAFF', dept: 'PHONG_KINH_DOANH', entity: 'MIG' });
+  let salesClaims: Record<string, unknown> = {};
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const result = await contractCall(sales);
+    assert.equal(result.status, 200, JSON.stringify(result));
+    assert.equal(result.body.result?.storagePrefix, `mig-orders/MIG/${contractId}/ord-sales/`);
+    salesClaims = (await auth.getUser('ord-sales')).customClaims || {};
+    if (salesClaims.migUploadOrder === contractId) break;
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+  }
+  assert.equal(salesClaims.migUploadOrderCollection, 'erp_contracts');
+  assert.equal(salesClaims.migUploadOrderEntity, 'MIG');
+  const buyer = await person('ord-buyer-ct', 'ord-buyer-ct@qa.invalid', {},
+    { role: 'STAFF', dept: 'PHONG_MUA_HANG_KHO', entity: 'MIG' });
+  const buyerResult = await contractCall(buyer);
+  assert.equal(buyerResult.body.error?.status, 'PERMISSION_DENIED', JSON.stringify(buyerResult));
+
   console.log('orderGrant.security.emulator.test.ts: passed (Auth + named Firestore + Functions Emulator)');
 }
 

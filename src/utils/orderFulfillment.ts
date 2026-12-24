@@ -2,6 +2,10 @@ import type { ERPUserAccount, OrderType } from '../types/erp';
 import { financeDutyOf, isAccountActive, isDeptHeadOf, isExecutiveUser } from './dutyRoles';
 import { isConfirmedReceipt, type ReceiptStatus } from './financeReceipt';
 import { isLegacyProduct } from './salesProcess';
+import { effectiveShipmentKind, isShipmentKind, type ShipmentKind } from './shipmentKind';
+import { incotermBookingRequired, needsIncotermBooking } from './shipmentTradeTerms';
+import { isDeptMember } from './extraDepartments';
+import type { SampleCustomerConfirm } from './sampleConfirm';
 
 export const ORDER_ATTACHMENT_LIMIT = 12;
 export const ORDER_MAX_ATTACHMENT_BYTES = 30 * 1024 * 1024;
@@ -64,6 +68,8 @@ export interface OrderAcceptance {
   attachments: OrderAttachment[];
   /** Lưu đồ V10.03 bước VI: Ban TGĐ duyệt chất lượng mẫu sau QA/KCS đạt, trước khi khách xác nhận. */
   boardQuality?: BoardQualityStamp | null;
+  /** Ai xác nhận ý khách: khách tự xác nhận trên cổng hay nhân sự ghi thay (src/utils/sampleConfirm.ts). */
+  customerConfirm?: SampleCustomerConfirm | null;
   updatedAt: string;
   updatedByUid: string;
 }
@@ -106,6 +112,10 @@ export interface OrderShipment {
   bookingNo: string;
   customsDeclarationNo: string;
   customsStatus: CustomsStatus;
+  /** Tự chọn: lô cũ không có. Xem shipmentKind.ts. */
+  shipmentKind?: ShipmentKind;
+  /** Tự chọn: lô trong nước có cần Incoterm và booking/BL/AWB không. Xem shipmentTradeTerms.ts. */
+  needsIncotermBooking?: boolean;
   status: ShipmentStatus;
   shipDate: string;
   deliveredDate: string;
@@ -201,12 +211,12 @@ export function sameFulfillmentEntity(user: Actor | null | undefined, entity: st
 
 function qaUser(user: Actor | null | undefined, entity: string): boolean {
   if (!sameFulfillmentEntity(user, entity) || !user) return false;
-  return isExecutiveUser(user) || user.departmentCode === 'PHONG_QA_QC';
+  return isExecutiveUser(user) || isDeptMember(user, 'PHONG_QA_QC');
 }
 
 function productionUser(user: Actor | null | undefined, entity: string): boolean {
   if (!sameFulfillmentEntity(user, entity) || !user) return false;
-  return isExecutiveUser(user) || user.departmentCode === 'KHOI_SAN_XUAT_MES' || user.departmentCode === 'PHONG_QA_QC';
+  return isExecutiveUser(user) || isDeptMember(user, 'KHOI_SAN_XUAT_MES') || isDeptMember(user, 'PHONG_QA_QC');
 }
 
 export function canMarkSampleMade(user: Actor | null | undefined, entity: string): boolean {
@@ -231,7 +241,7 @@ export function canConfirmCustomerApproval(user: Actor | null | undefined, entit
 export function canEditShipment(user: Actor | null | undefined, entity: string): boolean {
   if (!sameFulfillmentEntity(user, entity) || !user) return false;
   if (isExecutiveUser(user)) return true;
-  return user.departmentCode === 'PHONG_MUA_HANG_KHO' || user.departmentCode === 'PHONG_KINH_DOANH';
+  return isDeptMember(user, 'PHONG_MUA_HANG_KHO') || isDeptMember(user, 'PHONG_KINH_DOANH');
 }
 
 export function canReadOrderPnl(user: Actor | null | undefined, entity: string): boolean {
@@ -497,6 +507,13 @@ export function initialLot(input: {
   };
 }
 
+/** Mã lô đã dùng trong đơn này chưa (không phân biệt hoa thường, bỏ khoảng trắng hai đầu). */
+export function lotCodeTaken(lots: ReadonlyArray<{ lotCode?: string }>, lotCode: string): boolean {
+  const wanted = lotCode.trim().toLowerCase();
+  if (!wanted) return false;
+  return lots.some((lot) => (lot.lotCode || '').trim().toLowerCase() === wanted);
+}
+
 export function releaseLotReservation(lot: OrderLot, uid: string, now?: string): Gate<OrderLot> {
   if (!lot.linkedShipmentId) return fail('Lô chưa gắn lô hàng.');
   if (!validId(uid)) return fail('Phiên đăng nhập không hợp lệ.');
@@ -578,7 +595,8 @@ const SHIP_EDGE: Record<ShipmentStatus, ShipmentStatus[]> = {
   CANCELLED: []
 };
 
-export function canAdvanceShipment(from: ShipmentStatus, to: ShipmentStatus): boolean {
+export function canAdvanceShipment(from: ShipmentStatus, to: ShipmentStatus, kind: ShipmentKind = 'EXPORT'): boolean {
+  if (kind === 'DOMESTIC' && from === 'BOOKED' && to === 'SHIPPED') return true;
   return from === to || SHIP_EDGE[from].includes(to);
 }
 
@@ -626,7 +644,7 @@ export function initialShipment(input: {
 
 export function saveShipment(
   current: OrderShipment,
-  patch: Partial<Pick<OrderShipment, 'packingList' | 'invoiceNumber' | 'incoterm' | 'bookingNo' | 'customsDeclarationNo' | 'customsStatus' | 'status' | 'shipDate' | 'deliveredDate' | 'attachments'>> & {
+  patch: Partial<Pick<OrderShipment, 'shipmentKind' | 'needsIncotermBooking' | 'packingList' | 'invoiceNumber' | 'incoterm' | 'bookingNo' | 'customsDeclarationNo' | 'customsStatus' | 'status' | 'shipDate' | 'deliveredDate' | 'attachments'>> & {
     status: ShipmentStatus;
   },
   uid: string,
@@ -644,7 +662,13 @@ export function saveShipment(
       (patch.shipDate ?? current.shipDate).trim() === current.shipDate &&
       (patch.deliveredDate ?? current.deliveredDate).trim() === current.deliveredDate;
     if (!same) return fail('Lô hàng đã kết thúc. Chỉ được thêm chứng từ.');
-  } else if (!canAdvanceShipment(current.status, patch.status)) {
+  } else if (
+    !canAdvanceShipment(
+      current.status,
+      patch.status,
+      effectiveShipmentKind({ ...current, shipmentKind: patch.shipmentKind ?? current.shipmentKind })
+    )
+  ) {
     return fail('Không nhảy cóc trạng thái xuất hàng.');
   }
   const next: OrderShipment = stamp(
@@ -664,6 +688,21 @@ export function saveShipment(
     uid,
     now
   );
+  // Lô còn mở luôn ghi loại rõ ràng (rules coi lô thiếu trường là xuất khẩu). Lô đã kết thúc giữ nguyên
+  // vì rules chỉ cho thêm chứng từ.
+  const chosenKind = patch.shipmentKind ?? current.shipmentKind;
+  if (chosenKind !== undefined && !isShipmentKind(chosenKind)) return fail('Loại lô giao không hợp lệ.');
+  if (current.status === 'DELIVERED' || current.status === 'CANCELLED') {
+    if (current.shipmentKind === undefined) delete next.shipmentKind;
+    if (current.needsIncotermBooking === undefined) delete next.needsIncotermBooking;
+  } else {
+    next.shipmentKind = chosenKind ?? effectiveShipmentKind(current);
+    // Ô tích "cần Incoterm / vận đơn" cũng ghi rõ (rules coi lô thiếu trường là đã tích).
+    const chosenTerms = patch.needsIncotermBooking ?? current.needsIncotermBooking;
+    if (chosenTerms !== undefined && typeof chosenTerms !== 'boolean') return fail('Ô "cần Incoterm / vận đơn" không hợp lệ.');
+    next.needsIncotermBooking = chosenTerms ?? needsIncotermBooking(current);
+  }
+  const kind = effectiveShipmentKind(next);
   if (next.packingList.length > 2000 || next.invoiceNumber.length > 64 || next.bookingNo.length > 64) {
     return fail('Packing list, số hóa đơn hoặc số vận đơn quá dài.');
   }
@@ -676,14 +715,21 @@ export function saveShipment(
   if (next.deliveredDate && !DAY_RE.test(next.deliveredDate)) return fail('Ngày giao hàng dùng dạng YYYY-MM-DD.');
   const moving = next.status !== 'DRAFT' && next.status !== 'CANCELLED';
   if (moving) {
-    if (!next.packingList || !next.invoiceNumber || !next.bookingNo || !next.incoterm) {
-      return fail('Cần packing list, số hóa đơn, Incoterm và số booking/BL/AWB trước khi rời nháp.');
+    if (!next.packingList || !next.invoiceNumber) {
+      return fail('Cần packing list và số hóa đơn trước khi rời nháp.');
+    }
+    if (incotermBookingRequired(next) && (!next.bookingNo || !next.incoterm)) {
+      return fail(
+        kind === 'EXPORT'
+          ? 'Lô xuất khẩu cần Incoterm và số booking/BL/AWB trước khi rời nháp.'
+          : 'Lô này đã tích "cần Incoterm / vận đơn" nên phải có Incoterm và số booking/BL/AWB trước khi rời nháp. Bỏ tích nếu lô trong nước không cần.'
+      );
     }
   }
-  if (next.status === 'DECLARED' || next.status === 'SHIPPED' || next.status === 'DELIVERED') {
-    if (!next.customsDeclarationNo) return fail('Cần số tờ khai hải quan.');
+  if (kind === 'EXPORT' && (next.status === 'DECLARED' || next.status === 'SHIPPED' || next.status === 'DELIVERED')) {
+    if (!next.customsDeclarationNo) return fail('Lô xuất khẩu cần số tờ khai hải quan. Nếu đây là lô giao trong nước, hãy đổi "Loại lô giao" sang giao trong nước.');
     if (!['SUBMITTED', 'CLEARED', 'HELD'].includes(next.customsStatus)) {
-      return fail('Tờ khai phải ở trạng thái đã nộp, thông quan hoặc đang giữ.');
+      return fail('Lô xuất khẩu cần tờ khai ở trạng thái đã nộp, thông quan hoặc đang giữ. Nếu đây là lô giao trong nước, hãy đổi "Loại lô giao" sang giao trong nước.');
     }
   }
   if ((next.status === 'SHIPPED' || next.status === 'DELIVERED') && !next.shipDate) {
@@ -753,9 +799,24 @@ export function pnlView(pnl: Pick<OrderPnl, 'plannedRevenue' | 'plannedCost' | '
   };
 }
 
+/**
+ * Phần doanh thu (chưa thuế GTGT) trong một đồng khách trả, theo hợp đồng: giá trước thuế ÷ tổng thanh toán.
+ * Kế hoạch lãi lỗ lấy giá bán chưa thuế từ tờ trình giá, nên doanh thu thực tế cũng phải bỏ thuế GTGT.
+ * Hợp đồng thiếu số liệu thì coi như không có thuế (1).
+ */
+export function revenueShareOfReceipts(contract: { value?: number; subtotalValue?: number; taxAmount?: number } | null | undefined): number {
+  const total = Number(contract?.value) || 0;
+  const subtotal = Number(contract?.subtotalValue);
+  if (total > 0 && Number.isFinite(subtotal) && subtotal > 0 && subtotal <= total) return subtotal / total;
+  const tax = Number(contract?.taxAmount);
+  if (total > 0 && Number.isFinite(tax) && tax > 0 && tax < total) return (total - tax) / total;
+  return 1;
+}
+
 export function actualRevenueFromPayments(
   payments: Array<{ id?: string; contractId?: string; amount?: number; paymentType?: string; invoiceNumber?: string } & ReceiptStatus>,
-  contractId: string
+  contractId: string,
+  revenueShare = 1
 ): { actualRevenue: number; paymentIds: string[]; invoiceNumbers: string[] } {
   let sum = 0;
   const paymentIds: string[] = [];
@@ -767,7 +828,8 @@ export function actualRevenueFromPayments(
     if (payment.id && paymentIds.length < 40) paymentIds.push(payment.id);
     if (payment.invoiceNumber && !invoiceNumbers.includes(payment.invoiceNumber)) invoiceNumbers.push(payment.invoiceNumber);
   }
-  return { actualRevenue: Math.max(0, Math.round(sum)), paymentIds, invoiceNumbers };
+  const share = Number.isFinite(revenueShare) && revenueShare > 0 && revenueShare <= 1 ? revenueShare : 1;
+  return { actualRevenue: Math.max(0, Math.round(sum * share)), paymentIds, invoiceNumbers };
 }
 
 export function initialPnl(input: {
