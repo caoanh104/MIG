@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { concurrentLabel, concurrentLinks, deptMembers, normPersonName, resolveSecondmentAccount, type MemberAccount } from './deptMembership';
+import { concurrentLabel, concurrentLinks, deptMembers, isOwnPrimaryUnit, normPersonName, resolveSecondmentAccount, type MemberAccount } from './deptMembership';
 import { SECONDMENT_SEED, blankSecondment, collectSecondments, type Secondment } from './personnelSecondment';
 import {
   DEPARTMENT_CODES,
@@ -177,6 +177,9 @@ assert.equal(deptMembers({ accounts: realLike, departmentCode: 'PHONG_KINH_DOANH
 
 assert.equal(concurrentLabel('KIEM_NHIEM'), 'kiêm nhiệm');
 assert.equal(concurrentLabel('BIET_PHAI'), 'biệt phái');
+assert.equal(isOwnPrimaryUnit({ entity: 'ALL', departmentCode: 'BAN_TONG_GIAM_DOC', departmentName: 'Ban Tổng Giám đốc' }, { entity: 'MVN', hostUnit: 'Ban Giám đốc' }), false);
+assert.equal(isOwnPrimaryUnit({ entity: 'MIG', departmentCode: 'PHONG_KINH_DOANH', departmentName: 'Kinh doanh' }, { entity: 'MIG', hostUnit: 'Chi nhánh 1' }), false);
+assert.equal(isOwnPrimaryUnit({ entity: 'MIG', departmentCode: 'PHONG_KINH_DOANH', departmentName: 'Kinh doanh' }, { entity: 'MIG', hostUnit: 'Kinh doanh' }), true);
 
 
 // ---- Một mục tính vào nhiều phòng (Việc B)

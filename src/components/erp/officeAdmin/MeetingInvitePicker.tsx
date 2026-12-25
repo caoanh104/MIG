@@ -1,6 +1,6 @@
 import React, { useMemo } from 'react';
 import { useERP } from '../../../context/ERPContext';
-import { concurrentLinks, concurrentLabel } from '../../../utils/deptMembership';
+import { concurrentLinks, concurrentLabel, isOwnPrimaryUnit } from '../../../utils/deptMembership';
 import { collectSecondments } from '../../../utils/personnelSecondment';
 import { DEPARTMENT_LABELS, isDepartmentCode } from '../../../utils/secondmentDept';
 import {
@@ -35,7 +35,7 @@ const MeetingInvitePicker: React.FC<Props> = ({ people, entity, selected, onChan
     const seen = new Set<string>();
     links.filter((link) => !entity || link.entity === entity).forEach((link) => {
       const person = people.find((p) => p.id === link.uid);
-      if (person?.departmentCode === link.departmentCode && (!person.entity || person.entity === 'ALL' || person.entity === link.entity)) return;
+      if (person && isOwnPrimaryUnit(person, link)) return;
       const key = `${link.uid}|${link.secondmentId}`;
       if (seen.has(key)) return;
       seen.add(key);

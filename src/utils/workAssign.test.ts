@@ -44,6 +44,11 @@ assert.deepEqual(
   assert.ok(row.concurrentNotes.some((n) => n.includes('MVN') && n.includes('60%')));
   assert.ok(!row.concurrentNotes.some((n) => /Sản xuất/.test(n) && !n.includes('MVN')), 'không ghi kiêm nhiệm đúng phòng chính');
 }
+{
+  const huy = acc('huy', 'BAN_TONG_GIAM_DOC', 'DEPT_HEAD', { fullName: 'Nguyễn Quang Huy', entity: 'ALL', departmentName: 'Ban Tổng Giám đốc' });
+  const row = candidates(by('troly'), [huy], Date.parse('2026-12-20T03:00:00Z'), [])[0];
+  assert.ok(row.concurrentNotes.some((n) => n.includes('MVN') && n.includes('Ban Giám đốc')), 'tài khoản ALL vẫn hiện kiêm nhiệm Ban Giám đốc MVN');
+}
 
 // Truy vấn: nhân sự thường luôn kèm pháp nhân (rules mới chứng minh được)
 assert.equal(assignQueries(by('troly'), true).length, 1);

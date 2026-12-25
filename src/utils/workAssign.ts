@@ -12,7 +12,7 @@ import {
 } from '../../functions/src/workAssign';
 import { isAssigned, isMeetingTask, type AssignedTask, type AssignSource } from './assignedTask';
 import { activeExtraDepartments } from './extraDepartments';
-import { concurrentLabel, concurrentLinks } from './deptMembership';
+import { concurrentLabel, concurrentLinks, isOwnPrimaryUnit } from './deptMembership';
 import { collectSecondments } from './personnelSecondment';
 
 export { canDelegate, canManageTask, canWorkOn, viDay, vnDay, MAX_COORDS, MAX_TARGETS, type Actor } from '../../functions/src/workAssign';
@@ -244,8 +244,7 @@ export function candidates(
       const mine = links.filter((l) => l.uid === p.id);
       const notes = new Map<string, string>();
       for (const l of mine) {
-        // Cùng phòng chính và cùng công ty thì không ghi là kiêm nhiệm.
-        if (l.departmentCode === p.departmentCode && (p.entity === 'ALL' || p.entity === l.entity)) continue;
+        if (isOwnPrimaryUnit(p, l)) continue;
         if (notes.has(l.secondmentId)) continue;
         const pct = l.allocationPct ? ` ${l.allocationPct}%` : '';
         notes.set(l.secondmentId, `${concurrentLabel(l.kind)} ${l.hostUnit} (${l.entity})${pct}`);

@@ -11,6 +11,8 @@
 import type { ERPEmployee } from '../types/erp';
 import { isSecondmentActive, type Secondment, type SecondmentEntity } from './personnelSecondment';
 import { effectiveHostDepartmentCodes } from './secondmentDept';
+import { orgUnitFilterKey, orgUnitOfAccount } from './orgStructure';
+import type { ERPDepartmentCode } from '../types/erp';
 
 export interface MemberAccount {
   id: string;
@@ -164,6 +166,30 @@ export function deptMembers<A extends MemberAccount>(opts: {
     out.push({ account, concurrent: true, link });
   }
   return out;
+}
+
+/**
+ * Mục kiêm nhiệm trùng đúng đơn vị chính của tài khoản thì không ghi chú thêm.
+ * Tài khoản ALL thuộc cơ cấu MIG: kiêm nhiệm sang công ty khác vẫn phải hiện.
+ * Kinh doanh và Chi nhánh 1 dùng chung mã phòng nhưng là hai đơn vị khác nhau.
+ */
+export function isOwnPrimaryUnit(
+  person: { entity?: string; departmentCode?: string; departmentName?: string },
+  link: { entity: string; hostUnit: string }
+): boolean {
+  const home = person.entity === 'MVN' || person.entity === 'MSG' ? person.entity : 'MIG';
+  if (person.entity === 'ALL') {
+    if (link.entity !== 'MIG') return false;
+  } else if (home !== link.entity) {
+    return false;
+  }
+  if (!person.departmentCode) return false;
+  const own = orgUnitOfAccount({
+    entity: home,
+    departmentCode: person.departmentCode as ERPDepartmentCode,
+    departmentName: person.departmentName
+  });
+  return !!own && orgUnitFilterKey(link.entity, link.hostUnit) === own.id;
 }
 
 /** Nhãn ngắn cho giao diện: "kiêm nhiệm", "biệt phái", "điều chuyển". */
