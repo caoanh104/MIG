@@ -449,19 +449,27 @@ export const ProjectHRManager: React.FC<ProjectHRManagerProps> = ({
     secondmentsOfPerson(secondmentRows, emp.fullName)
       .filter((s) => isSecondmentActive(s, todayHr))
       .map((s) => `${s.hostUnit} (${s.hostEntity}${s.allocationPct ? `, ${s.allocationPct}%` : ''})`);
-  const deptChoices = [...new Set([
-    ...employees.map((emp) => orgUnitFilterLabel(emp.entity, emp.department)).filter(Boolean),
-    ...secondmentRows.filter((s) => isSecondmentActive(s, todayHr)).map((s) => orgUnitFilterLabel(s.hostEntity, s.hostUnit))
-  ])].sort((a, b) => a.localeCompare(b, 'vi'));
+  const deptChoiceKey = (entity: string | undefined, label: string | undefined) =>
+    `${entity === 'MVN' || entity === 'MSG' ? entity : 'MIG'}|${orgUnitFilterKey(entity, label)}`;
+  const deptChoices = [...new Map([
+    ...employees.filter((emp) => emp.department).map((emp) => {
+      const key = deptChoiceKey(emp.entity, emp.department);
+      const entity = emp.entity === 'MVN' || emp.entity === 'MSG' ? emp.entity : 'MIG';
+      return [key, `${orgUnitFilterLabel(emp.entity, emp.department)} (${entity})`] as const;
+    }),
+    ...secondmentRows.filter((s) => isSecondmentActive(s, todayHr)).map((s) => {
+      const key = deptChoiceKey(s.hostEntity, s.hostUnit);
+      return [key, `${orgUnitFilterLabel(s.hostEntity, s.hostUnit)} (${s.hostEntity})`] as const;
+    })
+  ]).entries()].sort((a, b) => a[1].localeCompare(b[1], 'vi'));
   const visibleEmployees = (empStatusFilter === 'PENDING_APPROVAL'
     ? employees.filter((emp) => emp.status === 'PENDING_APPROVAL')
     : employees
   ).filter((emp) => {
     if (!empDeptFilter) return true;
-    const want = orgUnitFilterKey(emp.entity, empDeptFilter);
-    if (orgUnitFilterKey(emp.entity, emp.department) === want) return true;
+    if (deptChoiceKey(emp.entity, emp.department) === empDeptFilter) return true;
     return secondmentsOfPerson(secondmentRows, emp.fullName).some((s) =>
-      isSecondmentActive(s, todayHr) && orgUnitFilterKey(s.hostEntity, s.hostUnit) === orgUnitFilterKey(s.hostEntity, empDeptFilter)
+      isSecondmentActive(s, todayHr) && deptChoiceKey(s.hostEntity, s.hostUnit) === empDeptFilter
     );
   });
 
@@ -616,7 +624,7 @@ export const ProjectHRManager: React.FC<ProjectHRManagerProps> = ({
               onChange={(e) => setEmpDeptFilter(e.target.value)}
             >
               <option value="">Tất cả phòng</option>
-              {deptChoices.map((d) => <option key={d} value={d}>{d}</option>)}
+              {deptChoices.map(([key, text]) => <option key={key} value={key}>{text}</option>)}
             </select>
           </label>
         </div>

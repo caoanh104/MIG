@@ -244,6 +244,7 @@ const MVN_UNITS: OrgUnit[] = [
     id: 'mvn-ban-giam-doc',
     entity: 'MVN',
     name: 'Ban Giám đốc MVN',
+    aliases: ['Ban Giám đốc', 'BGĐ'],
     permissionDept: 'BAN_TONG_GIAM_DOC',
     duties: 'Điều hành MVN.'
   },
@@ -308,7 +309,7 @@ const MVN_UNITS: OrgUnit[] = [
 
 /** MSG chưa có cơ cấu riêng được duyệt: dùng tên nhóm quyền chung. */
 const MSG_UNITS: OrgUnit[] = [
-  { id: 'msg-ban-giam-doc', entity: 'MSG', name: 'Ban Giám đốc MSG', permissionDept: 'BAN_TONG_GIAM_DOC', duties: 'Điều hành MSG.' },
+  { id: 'msg-ban-giam-doc', entity: 'MSG', name: 'Ban Giám đốc MSG', aliases: ['Ban Giám đốc'], permissionDept: 'BAN_TONG_GIAM_DOC', duties: 'Điều hành MSG.' },
   { id: 'msg-hanh-chinh-nhan-su', entity: 'MSG', name: 'Hành chính – Nhân sự', permissionDept: 'PHONG_HANH_CHINH_NHAN_SU', duties: 'Hành chính, nhân sự.' },
   { id: 'msg-tai-chinh-ke-toan', entity: 'MSG', name: 'Tài chính – Kế toán', permissionDept: 'PHONG_TAI_CHINH_KE_TOAN', duties: 'Tài chính, kế toán.' },
   { id: 'msg-kinh-doanh', entity: 'MSG', name: 'Kinh doanh', permissionDept: 'PHONG_KINH_DOANH', duties: 'Kinh doanh.' },
