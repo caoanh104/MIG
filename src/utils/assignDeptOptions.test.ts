@@ -61,6 +61,13 @@ assert.ok(mig.some((r) => r.unitName === 'Ban Tổng Giám đốc' && r.selectab
 assert.ok(mig.some((r) => r.unitName === 'Chi nhánh 1' && r.headUid === 'cn1' && r.selectable));
 assert.ok(!mig.some((r) => r.unitName === 'Chi nhánh 1' && r.headUid === 'kd'), 'Chi nhánh 1 có trưởng riêng thì không lấy trưởng Kinh doanh');
 assert.ok(mig.some((r) => r.unitName === 'Kinh doanh' && r.headUid === 'kd'));
+assert.ok(!mig.some((r) => r.unitName === 'Kinh doanh' && r.headUid === 'cn1'), 'Giám đốc Chi nhánh 1 không nhận việc Phòng Kinh doanh');
+const boardLead = person('ha', 'BAN_TONG_GIAM_DOC', 'Phó Tổng Giám đốc 2 (Kinh doanh)', { headDepts: ['BAN_TONG_GIAM_DOC', 'PHONG_KINH_DOANH'] });
+const withoutKdHead = people.filter((p) => p.id !== 'kd');
+assert.ok(assignDeptOptions('MIG', [...withoutKdHead, boardLead]).some((r) => r.unitName === 'Kinh doanh' && r.headUid === 'ha'), 'Phó TGĐ kiêm trưởng phòng vẫn nhận việc Kinh doanh khi chưa có trưởng phòng ghi đúng tên đơn vị');
+assert.ok(!assignDeptOptions('MIG', [...people, boardLead]).some((r) => r.unitName === 'Chi nhánh 1' && r.headUid === 'ha'), 'Chi nhánh 1 đã có giám đốc thì không lấy thêm trưởng Kinh doanh');
+assert.ok(assignDeptOptions('MIG', [...people, boardLead]).some((r) => r.unitName === 'Ban Tổng Giám đốc' && r.headUid === 'bgd'));
+assert.ok(assignDeptOptions('MIG', [boardLead]).some((r) => r.unitName === 'Ban Tổng Giám đốc' && r.headUid === 'ha'), 'Phó TGĐ vẫn là trưởng Ban Tổng Giám đốc');
 const dauTu = mig.find((r) => r.unitName === 'Đầu tư')!;
 assert.equal(dauTu.selectable, false);
 assert.match(dauTu.reason, /nhóm quyền|phân hệ Đầu tư|Giao cho từng người/);

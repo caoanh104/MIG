@@ -51,14 +51,25 @@ const unitOfHead = (p: AssignDeptPerson) =>
 
 /**
  * Một đơn vị có thể có nhiều trưởng phòng: mỗi người một dòng.
- * Ưu tiên trưởng phòng mà tài khoản đang ghi đúng tên đơn vị (Chi nhánh 1 khác Kinh doanh).
- * Không có ai khớp tên thì dùng trưởng phòng của nhóm quyền dùng chung.
+ * Người mà tài khoản ghi đúng tên đơn vị được ưu tiên (Chi nhánh 1 khác Kinh doanh).
+ * Trưởng phòng kiêm nhiệm mà đơn vị chính không phải đơn vị anh em cùng nhóm quyền
+ * (ví dụ Phó TGĐ kiêm Trưởng phòng Kinh doanh) vẫn nhận việc của đơn vị đó.
+ * Không lấy trưởng của đơn vị anh em: Giám đốc Chi nhánh 1 không nhận việc Phòng Kinh doanh.
  */
 export function headsForUnit(unit: OrgUnit, people: readonly AssignDeptPerson[], entity: string): AssignDeptPerson[] {
   if (!unit.permissionDept) return [];
   const pool = people.filter((p) => p.headDepts.includes(unit.permissionDept!) && sameEntity(p.entity, entity));
+  const siblingIds = new Set(
+    assignableOrgUnitsForWork(unit.entity)
+      .filter((u) => u.permissionDept === unit.permissionDept && u.id !== unit.id)
+      .map((u) => u.id)
+  );
   const named = pool.filter((p) => unitOfHead(p)?.id === unit.id);
-  return named.length > 0 ? named : pool;
+  if (named.length > 0) return named;
+  return pool.filter((p) => {
+    const own = unitOfHead(p);
+    return !own || !siblingIds.has(own.id);
+  });
 }
 
 export function assignDeptOptions(
