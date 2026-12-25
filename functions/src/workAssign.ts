@@ -11,6 +11,7 @@
 import { isActiveStaff, resolveIdentity, type Caller, type Reader } from './attendanceWrite';
 import { activeExtraDepartmentCodes, isDeptHead, isDeptMember } from './extraDepartments';
 import { DEPARTMENT_ROOM_NAMES } from './chatRooms';
+import { ASSIGN_FILES_PER_TASK, readIncomingFiles, taskFiles, type AssignFile } from './workAssignFiles';
 
 /** Tên đơn vị theo cơ cấu (src/utils/orgStructure.ts) được ghi lên việc giao cho phòng. */
 const ASSIGN_UNIT_NAMES: Readonly<Record<string, readonly string[]>> = {
@@ -85,6 +86,8 @@ export interface AssignStore {
   heads: (dept: string) => Promise<Array<{ id: string; data: Doc }>>;
   /** uid đăng nhập -> mã hồ sơ của tài khoản cũ nối qua email; '' nếu không có. */
   profileOf?: (uid: string) => Promise<string>;
+  /** Tệp đã nằm trên Storage; null nếu chưa tải lên. */
+  fileInfo?: (path: string) => Promise<{ size: number; contentType: string } | null>;
 }
 
 class Stop extends Error {
@@ -144,6 +147,22 @@ export function makeActor(pid: string, profile: Doc, ids: string[], admin: boole
   };
 }
 
+/** Chức danh đứng đầu đơn vị; trợ lý, thư ký không tính. */
+const LEAD_TITLE = /(^|[^\p{L}])(trưởng|giám đốc|pgđ|tgđ|chủ tịch|quản lý)([^\p{L}]|$)/u;
+const NOT_LEAD_TITLE = /trợ lý|thư ký|trưởng nhóm|tổ trưởng/u;
+
+/**
+ * Người đứng ra nhận việc giao cho cả phòng: trưởng phòng, hoặc lãnh đạo phòng đó đang giữ quyền Admin tối cao.
+ * Tài khoản lên Admin tối cao thì vai trò DEPT_HEAD không còn, nên trước đây Tổng Giám đốc và Trưởng Ban Công nghệ
+ * biến mất khỏi danh sách. Chức danh chỉ quyết định có đứng tên nhận việc phòng hay không, không cho thêm quyền nào.
+ */
+export function leadsDept(profile: Doc, dept: string, nowMs: number): boolean {
+  if (isDeptHead(profile, dept, nowMs)) return true;
+  if (profile.role !== 'SUPREME_ADMIN' || s(profile, 'departmentCode') !== dept) return false;
+  const title = s(profile, 'title').normalize('NFC').toLowerCase();
+  return LEAD_TITLE.test(title) && !NOT_LEAD_TITLE.test(title);
+}
+
 const sameEntity = (a: string, b: string) => a === 'ALL' || b === 'ALL' || a === b;
 
 /** Phòng mà trưởng phòng `me` được giao việc cho người `p`; '' nếu không được. */
@@ -171,12 +190,12 @@ export function canWorkOn(me: Actor, t: Doc): boolean {
   return isMe(me, t.assigneeUid) || (t.targetKind === 'DEPT' && headOfTask(me, t));
 }
 
-/** Trưởng phòng phân lại: việc giao cho phòng, hoặc việc giao cho chính trưởng phòng. */
+/** Trưởng phòng, Ban TGĐ phân lại: việc giao cho phòng, hoặc việc giao cho chính mình. */
 export function canDelegate(me: Actor, t: Doc): boolean {
-  return me.heads.length > 0 && ((t.targetKind === 'DEPT' && headOfTask(me, t)) || isMe(me, t.assigneeUid));
+  return (me.board || me.heads.length > 0) && ((t.targetKind === 'DEPT' && headOfTask(me, t)) || isMe(me, t.assigneeUid));
 }
 
-function involved(me: Actor, t: Doc): boolean {
+export function involved(me: Actor, t: Doc): boolean {
   const members = isMap(t.members) ? t.members : {};
   return me.board || headOfTask(me, t) || me.ids.some((id) => members[id] === true);
 }
@@ -243,7 +262,7 @@ function checkCoords(coords: Person[], entity: string): void {
   if (far) wrong(`${far.name} thuộc công ty khác với người phụ trách nên không xem được việc này. Giao riêng cho ${far.name} một việc.`);
 }
 
-interface Content { title: string; content: string; priority: string; dueIso: string }
+interface Content { title: string; content: string; priority: string; dueIso: string; workProject: string }
 
 function readContent(input: Doc, today: string, before?: string): Content {
   const title = txt(input.title, 300);
@@ -256,6 +275,7 @@ function readContent(input: Doc, today: string, before?: string): Content {
     content: txt(input.content, 4000),
     priority: PRIORITIES.includes(input.priority as string) ? (input.priority as string) : 'MEDIUM',
     dueIso,
+    workProject: txt(input.workProject, 200).replace(/\s+/g, ' '),
   };
 }
 
@@ -267,7 +287,7 @@ const contentFields = (c: Content): Doc => ({ ...c, name: c.title, dueDate: viDa
  */
 async function deptHead(store: AssignStore, dept: string, entity: string, headUid: string, nowMs: number): Promise<Person> {
   const found = (await store.heads(dept))
-    .filter((r) => isActiveStaff(r.data) && isDeptHead(r.data, dept, nowMs))
+    .filter((r) => isActiveStaff(r.data) && leadsDept(r.data, dept, nowMs))
     .map((r) => person(r.id, r.data))
     .filter((p) => (headUid ? p.id === headUid : sameEntity(p.entity, entity)));
   const rank = (p: Person) =>
@@ -326,7 +346,7 @@ async function create(store: AssignStore, me: Actor, input: Doc, nowMs: number):
     if (olds.some((old) => !isMe(me, old.giverUid))) bad('Mã lần giao bị trùng. Tải lại trang rồi thử lại.');
     const same = olds.length === targets.length && olds.every((old, i) => {
       const rest = coords.filter((p) => p.id !== targets[i].who.id).map((p) => p.id);
-      return (['title', 'content', 'dueIso', 'priority'] as const).every((k) => old[k] === c[k]) &&
+      return (['title', 'content', 'dueIso', 'priority', 'workProject'] as const).every((k) => (old[k] || '') === c[k]) &&
         old.sourceKind === sourceKind && old.sourceText === sourceText && old.targetKind === targets[i].kind &&
         ((old.assigneeUid === targets[i].who.id && old.entity === targets[i].entity) || !!old.viaUid) && strs(old.coordUids).join() === rest.join();
     });
@@ -474,7 +494,7 @@ async function whyNot(store: AssignStore, me: Actor, row: MeetingRow, adopting: 
   const p = idOk(row.uid) ? await store.read(`erp_users/${row.uid}`) : null;
   const who = p && isActiveStaff(p) ? person(row.uid, p) : null;
   const heads = who
-    ? (await store.heads(who.departmentCode)).filter((r) => isActiveStaff(r.data) && isDeptHead(r.data, who.departmentCode, nowMs))
+    ? (await store.heads(who.departmentCode)).filter((r) => isActiveStaff(r.data) && leadsDept(r.data, who.departmentCode, nowMs))
       .map((r) => person(r.id, r.data)).filter((h) => sameEntity(h.entity, who.entity)).map((h) => h.name)
     : [];
   const ask = `Người giao được: ${[...new Set(heads)].slice(0, 4).concat('Ban Tổng Giám đốc').join(', ')}.`;
@@ -540,6 +560,26 @@ async function loadTask(store: AssignStore, me: Actor, id: unknown, action: unkn
   return { t: await fromMeeting(store, me, m, row, t, nowIso), formal: false };
 }
 
+const FILE_ACTS: Readonly<Record<string, string>> = { progress: 'Cập nhật tiến độ', complete: 'Báo hoàn thành', note: 'Trao đổi' };
+const FILE_ACTIONS = Object.keys(FILE_ACTS);
+
+/** Tệp gửi kèm thao tác: đúng việc, đúng người, đã có thật trên Storage. */
+async function newFiles(store: AssignStore, me: Actor, t: Doc, raw: unknown, nowIso: string, label: string): Promise<AssignFile[]> {
+  const list = readIncomingFiles(raw, s(t, 'id'), me.ids);
+  if (typeof list === 'string') return bad(list);
+  if (list.length && s(t, 'cancelledAt')) wrong('Việc này đã hủy.');
+  const have = taskFiles(t.files);
+  const fresh = list.filter((f) => !have.some((x) => x.path === f.path));
+  if (have.length + fresh.length > ASSIGN_FILES_PER_TASK) wrong(`Mỗi việc tối đa ${ASSIGN_FILES_PER_TASK} tệp.`);
+  const out: AssignFile[] = [];
+  for (const f of fresh) {
+    const info = store.fileInfo ? await store.fileInfo(f.path) : null;
+    if (!info) return wrong(`Tệp "${f.name}" chưa tải lên xong. Chọn lại tệp rồi gửi.`);
+    out.push({ ...f, size: info.size, contentType: info.contentType, at: nowIso, by: me.name, byUid: me.id, act: label });
+  }
+  return out;
+}
+
 async function act(store: AssignStore, me: Actor, input: Doc, nowMs: number): Promise<AssignResult> {
   const nowIso = new Date(nowMs).toISOString();
   const today = vnDay(nowMs);
@@ -549,8 +589,13 @@ async function act(store: AssignStore, me: Actor, input: Doc, nowMs: number): Pr
   const cancelled = s(t, 'cancelledAt') !== '';
   const note = txt(input.note, 1000);
   if (!involved(me, t)) deny('Việc này không liên quan đến bạn.');
+  const files = FILE_ACTIONS.includes(input.action as string) ? await newFiles(store, me, t, input.files, nowIso, FILE_ACTS[input.action as string]) : [];
+  const fileText = files.length ? `Tệp: ${files.map((f) => f.name).join(', ')}` : '';
   const save = (patch: Doc, log: [string, string?], notices: AssignNotice[] = []): AssignResult => {
-    const next: Doc = { ...t, ...patch, updatedAt: nowIso, log: withLog(t, me, nowIso, log[0], log[1]) };
+    const next: Doc = {
+      ...t, ...patch, updatedAt: nowIso, log: withLog(t, me, nowIso, log[0], [log[1] || '', fileText].filter(Boolean).join('. ').slice(0, 2000)),
+      ...(files.length ? { files: [...taskFiles(t.files), ...files] } : {}),
+    };
     next.members = membersOf(next);
     next.open = next.status !== 'DONE' && !s(next, 'cancelledAt');
     return { ok: true, writes: [{ id: s(t, 'id'), data: next }], notices };
@@ -594,7 +639,7 @@ async function act(store: AssignStore, me: Actor, input: Doc, nowMs: number): Pr
       const base: Doc = { ...patch, progress: 100, doneNote: note, reportedAt: nowIso, returnReason: '' };
       if (isMe(me, t.giverUid)) return save({ ...base, status: 'DONE', confirmedAt: nowIso, confirmedBy: me.name }, ['Hoàn thành', text]);
       return save({ ...base, status: 'REVIEW' }, ['Báo hoàn thành', text],
-        notice(me, [s(t, 'giverUid'), s(t, 'viaUid')], `Chờ xác nhận: ${title}`, `${me.name} báo đã làm xong việc "${title}". Bạn xem rồi xác nhận hoặc trả lại.`));
+        notice(me, [s(t, 'giverUid'), s(t, 'viaUid')], `Chờ xác nhận: ${title}`, `${me.name} báo đã làm xong việc "${title}"${files.length ? `, gửi kèm ${files.length} tệp` : ''}. Bạn xem rồi xác nhận hoặc trả lại.`));
     }
     case 'confirm': {
       live();
@@ -646,7 +691,8 @@ async function act(store: AssignStore, me: Actor, input: Doc, nowMs: number): Pr
     case 'edit': {
       live();
       manage();
-      const c = readContent(input, today, s(t, 'dueIso'));
+      // Trang mở từ trước bản có ô Dự án không gửi trường này: giữ nguyên dự án đang ghi.
+      const c = readContent('workProject' in input ? input : { ...input, workProject: s(t, 'workProject') }, today, s(t, 'dueIso'));
       const kept = strs(t.coordUids);
       const coords = (await getCoords(store, me, input.coordUids, nowMs, kept)).filter((p) => p.id !== t.assigneeUid);
       checkCoords(coords, s(t, 'entity'));
@@ -656,6 +702,7 @@ async function act(store: AssignStore, me: Actor, input: Doc, nowMs: number): Pr
         c.title !== title ? 'tên việc' : '',
         c.content !== s(t, 'content') ? 'nội dung' : '',
         c.priority !== t.priority ? 'mức ưu tiên' : '',
+        c.workProject !== s(t, 'workProject') ? 'dự án' : '',
       ].filter(Boolean).join(', ');
       const added = coords.filter((p) => !kept.includes(p.id));
       return save({ ...contentFields(c), coordUids: coords.map((p) => p.id), coordNames: coords.map((p) => p.name) },
@@ -672,9 +719,22 @@ async function act(store: AssignStore, me: Actor, input: Doc, nowMs: number): Pr
         notice(me, [s(t, 'assigneeUid'), s(t, 'viaUid'), ...strs(t.coordUids)], `Đã hủy việc: ${title}`, `${me.name} hủy việc "${title}". Lý do: ${note}.`));
     }
     case 'note': {
-      if (!note) bad('Nhập nội dung trao đổi.');
+      if (!note && !files.length) bad('Nhập nội dung trao đổi hoặc chọn tệp.');
       return save({}, ['Trao đổi', note],
-        notice(me, [s(t, 'giverUid'), s(t, 'assigneeUid')], `Trao đổi: ${title}`, `${me.name} ghi về việc "${title}": ${note}.`));
+        notice(me, [s(t, 'giverUid'), s(t, 'assigneeUid')], `Trao đổi: ${title}`, note
+          ? `${me.name} ghi về việc "${title}": ${note}.${files.length ? ` Gửi kèm ${files.length} tệp.` : ''}`
+          : `${me.name} gửi ${files.length} tệp cho việc "${title}".`));
+    }
+    case 'removeFile': {
+      live();
+      const list = taskFiles(t.files);
+      const file = list.find((f) => f.path === input.path);
+      if (!file) return wrong('Tệp không còn trong việc này.');
+      if (!canManageTask(me, t)) {
+        if (!me.ids.includes(file.byUid)) deny('Chỉ người tải lên hoặc người giao việc bỏ được tệp.');
+        if (status === 'REVIEW') wrong('Việc đang chờ xác nhận nên không bỏ tệp được. Gửi thêm tệp đúng bằng nút Trao đổi.');
+      }
+      return save({ files: list.filter((f) => f.path !== file.path) }, ['Bỏ tệp', file.name]);
     }
     default:
       return bad('Thao tác không hợp lệ.');

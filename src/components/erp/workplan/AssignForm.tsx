@@ -25,6 +25,8 @@ interface Props {
   today: string;
   /** Có thì sửa việc này; không thì giao việc mới. */
   editing?: AssignedTask;
+  /** Gợi ý tên dự án, hợp đồng. */
+  projects?: string[];
   busy: boolean;
   error: string;
   onSubmit: (payload: Record<string, unknown>) => void;
@@ -34,11 +36,12 @@ interface Props {
 const newBatchId = () => (Date.now().toString(36) + Math.random().toString(36).slice(2, 10)).slice(0, 24);
 const label = 'block text-xs font-semibold text-slate-700';
 
-export const AssignForm: React.FC<Props> = ({ me, authUid, accounts, employees = [], today, editing, busy, error, onSubmit, onClose }) => {
+export const AssignForm: React.FC<Props> = ({ me, authUid, accounts, employees = [], today, editing, projects = [], busy, error, onSubmit, onClose }) => {
   const [batchId] = useState(newBatchId);
   const [title, setTitle] = useState(editing?.title || '');
   const [content, setContent] = useState(editing?.content || '');
   const [dueIso, setDueIso] = useState(editing ? editing.dueIso : plusDays(today, 7));
+  const [workProject, setWorkProject] = useState(editing?.workProject || '');
   const [priority, setPriority] = useState<ERPTask['priority']>(editing?.priority || 'MEDIUM');
   const [mode, setMode] = useState<'people' | 'dept'>('people');
   const [uids, setUids] = useState<string[]>([]);
@@ -83,7 +86,7 @@ export const AssignForm: React.FC<Props> = ({ me, authUid, accounts, employees =
               : sourceKind !== 'OTHER' && !sourceText.trim() ? (sourceKind === 'MEETING' ? 'Ghi tên cuộc họp.' : 'Ghi tên người kết luận, chỉ đạo.') : '';
     setLocalError(issue);
     if (issue) return;
-    const base = { title: title.trim(), content: content.trim(), dueIso, priority, coordUids: activeCoords };
+    const base = { title: title.trim(), content: content.trim(), dueIso, priority, workProject: workProject.trim(), coordUids: activeCoords };
     if (editing) {
       onSubmit({ action: 'edit', id: editing.id, ...base });
       return;
@@ -102,6 +105,10 @@ export const AssignForm: React.FC<Props> = ({ me, authUid, accounts, employees =
       </label>
       <label className={label}>Nội dung, yêu cầu kết quả
         <textarea className={`${field} mt-1 font-normal`} rows={3} maxLength={4000} value={content} onChange={(e) => setContent(e.target.value)} />
+      </label>
+      <label className={label}>Dự án, hợp đồng (không bắt buộc)
+        <input className={`${field} mt-1 font-normal`} maxLength={200} list="assign-project" placeholder="Chọn hoặc gõ tên dự án" value={workProject} onChange={(e) => setWorkProject(e.target.value)} />
+        <datalist id="assign-project">{projects.map((x) => <option key={x} value={x} />)}</datalist>
       </label>
       <div className="grid gap-3 sm:grid-cols-2">
         <label className={label}>Hạn hoàn thành
