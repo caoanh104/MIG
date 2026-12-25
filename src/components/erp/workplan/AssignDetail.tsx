@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import type { ERPUserAccount } from '../../../types/erp';
 import {
   candidates,
@@ -17,6 +17,8 @@ import {
   type Actor,
   type AssignedTask,
 } from '../../../utils/workAssign';
+import { uploadAssignFile, type SentFile } from '../../../lib/workAssignFiles';
+import { FilePick, TaskFiles } from './AssignFiles';
 import { btnGhost, btnPrimary, field, fmtDate, fmtTime } from './parts';
 
 type Mode = '' | 'progress' | 'complete' | 'return' | 'reassign' | 'cancel' | 'note';
@@ -34,13 +36,18 @@ interface Props {
 
 const label = 'block text-xs font-semibold text-slate-700';
 
-export const AssignDetail: React.FC<Props> = ({ me, task, accounts, today, busy, error, onAct, onEdit }) => {
+export const AssignDetail: React.FC<Props> = ({ me, task, accounts, today, busy: saving, error, onAct, onEdit }) => {
   const [mode, setMode] = useState<Mode>('');
   const [note, setNote] = useState('');
   const [late, setLate] = useState('');
   const [progress, setProgress] = useState(Math.min(task.progress, 99));
   const [toUid, setToUid] = useState('');
   const [localError, setLocalError] = useState('');
+  const [files, setFiles] = useState<File[]>([]);
+  const [uploading, setUploading] = useState('');
+  // Tệp đã lên rồi thì lần bấm gửi lại không tải lại.
+  const sent = useRef(new Map<File, SentFile>());
+  const busy = saving || !!uploading;
 
   const t = task as unknown as Record<string, unknown>;
   const informal = isInformal(task);
@@ -54,12 +61,13 @@ export const AssignDetail: React.FC<Props> = ({ me, task, accounts, today, busy,
   const overdue = dueState(task, today) === 'overdue';
   const needLate = overdue && !(task.lateReason && task.lateFor === task.dueIso);
   const people = useMemo(() => candidates(me, accounts).filter((p) => p.id !== task.assigneeUid), [me, accounts, task.assigneeUid]);
-  const open = (next: Mode) => { setMode(next); setNote(''); setLate(''); setLocalError(''); setProgress(Math.min(task.progress, 99)); };
+  const open = (next: Mode) => { setMode(next); setNote(''); setLate(''); setLocalError(''); setFiles([]); setProgress(Math.min(task.progress, 99)); };
 
-  const send = () => {
+  const withFiles = mode === 'progress' || mode === 'complete' || mode === 'note';
+  const send = async () => {
     const need = mode === 'return' && !note.trim() ? 'Ghi rõ cần làm lại phần nào.'
       : mode === 'cancel' && !note.trim() ? 'Ghi lý do hủy việc.'
-        : mode === 'note' && !note.trim() ? 'Nhập nội dung trao đổi.'
+        : mode === 'note' && !note.trim() && !files.length ? 'Nhập nội dung trao đổi hoặc chọn tệp.'
           : mode === 'reassign' && !toUid ? 'Chọn người nhận việc.'
             : (mode === 'progress' || mode === 'complete') && needLate && !late.trim() ? 'Việc đã quá hạn. Ghi lý do chậm.' : '';
     setLocalError(need);
@@ -68,11 +76,26 @@ export const AssignDetail: React.FC<Props> = ({ me, task, accounts, today, busy,
       progress: 'Đã cập nhật tiến độ.', complete: 'Đã báo hoàn thành.', return: 'Đã trả lại việc.',
       reassign: 'Đã phân lại việc.', cancel: 'Đã hủy việc.', note: 'Đã gửi trao đổi.',
     }[mode];
+    const attached: SentFile[] = [];
+    try {
+      for (const [i, file] of (withFiles ? files : []).entries()) {
+        setUploading(`Đang tải tệp ${i + 1}/${files.length}…`);
+        const up = sent.current.get(file) || await uploadAssignFile(task.id, file);
+        sent.current.set(file, up);
+        attached.push(up);
+      }
+    } catch (err) {
+      setLocalError(err instanceof Error ? err.message : 'Không tải được tệp lên.');
+      return;
+    } finally {
+      setUploading('');
+    }
     onAct({
       action: mode, id: task.id, note: note.trim(),
       ...(mode === 'progress' ? { progress } : {}),
       ...(mode === 'progress' || mode === 'complete' ? { lateReason: late.trim() } : {}),
       ...(mode === 'reassign' ? { toUid } : {}),
+      ...(attached.length ? { files: attached } : {}),
     }, done);
   };
 
@@ -82,6 +105,7 @@ export const AssignDetail: React.FC<Props> = ({ me, task, accounts, today, busy,
     ['Người phối hợp', task.coordNames.join(', ') || 'Không có'],
     ['Người giao', task.giverName || '—'],
     ['Nguồn', task.sourceKind === 'MEETING' ? task.sourceText || SOURCE_TEXT.MEETING : task.sourceKind === 'DIRECTIVE' ? `Kết luận của ${task.sourceText}` : task.sourceText || SOURCE_TEXT.OTHER],
+    ...(task.workProject ? [['Dự án', task.workProject] as [string, string]] : []),
     ['Hạn hoàn thành', task.dueIso ? `${fmtDate(task.dueIso)}${overdue ? ` (quá hạn ${daysLate(task.dueIso, today)} ngày)` : ''}` : 'Chưa đặt hạn'],
     ['Mức ưu tiên', PRIORITY_TEXT[task.priority]],
     ['Trạng thái', `${statusText(task)}${closed ? '' : `, ${task.progress}%`}`],
@@ -129,7 +153,7 @@ export const AssignDetail: React.FC<Props> = ({ me, task, accounts, today, busy,
           {!closed && !review && (delegate || (manage && mayAssign(me))) && <button type="button" className={btnGhost} disabled={busy} onClick={() => open('reassign')}>{delegate ? 'Phân lại cho nhân viên' : 'Chuyển người khác'}</button>}
           {!closed && manage && <button type="button" className={btnGhost} disabled={busy} onClick={onEdit}>Sửa việc</button>}
           {!closed && manage && <button type="button" className={btnGhost} disabled={busy} onClick={() => open('cancel')}>Hủy việc</button>}
-          {!informal && <button type="button" className={btnGhost} disabled={busy} onClick={() => open('note')}>Trao đổi</button>}
+          {!informal && <button type="button" className={btnGhost} disabled={busy} onClick={() => open('note')}>Trao đổi, gửi tệp</button>}
         </div>
       )}
       {mode && (
@@ -153,16 +177,21 @@ export const AssignDetail: React.FC<Props> = ({ me, task, accounts, today, busy,
             </label>
           )}
           <label className={label}>
-            {{ progress: 'Đã làm được gì (không bắt buộc)', complete: 'Kết quả, đường dẫn tài liệu (không bắt buộc)', return: 'Cần làm lại phần nào', reassign: 'Dặn thêm (không bắt buộc)', cancel: 'Lý do hủy', note: 'Nội dung trao đổi' }[mode]}
+            {{ progress: 'Đã làm được gì (không bắt buộc)', complete: 'Kết quả công việc (không bắt buộc)', return: 'Cần làm lại phần nào', reassign: 'Dặn thêm (không bắt buộc)', cancel: 'Lý do hủy', note: 'Nội dung trao đổi (bỏ trống được nếu gửi tệp)' }[mode]}
             <textarea className={`${field} mt-1 font-normal`} rows={2} maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} />
           </label>
+          {withFiles && <FilePick label={mode === 'note' ? 'Tệp gửi kèm' : 'Tệp kết quả'} files={files} disabled={busy} onChange={(next) => { setFiles(next); setLocalError(''); }} onIssue={setLocalError} />}
           <div className="flex gap-2">
-            <button type="button" className={btnPrimary} disabled={busy} onClick={send}>{busy ? 'Đang lưu…' : submitText[mode]}</button>
+            <button type="button" className={btnPrimary} disabled={busy} onClick={() => void send()}>{uploading || (saving ? 'Đang lưu…' : submitText[mode])}</button>
             <button type="button" className={btnGhost} disabled={busy} onClick={() => open('')}>Quay lại</button>
           </div>
         </div>
       )}
       {(localError || error) && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-red-700">{localError || error}</p>}
+
+      <TaskFiles taskId={task.id} files={task.files} busy={busy}
+        canRemove={(f) => !closed && !informal && (manage || (me.ids.includes(f.byUid) && !review))}
+        onRemove={(f) => onAct({ action: 'removeFile', id: task.id, path: f.path }, 'Đã bỏ tệp.')} />
 
       {task.log.length > 0 && (
         <div>

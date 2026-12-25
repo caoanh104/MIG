@@ -1,11 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Loader2, Plus, X } from 'lucide-react';
-import type { ERPEmployee, ERPTask, ERPUserAccount } from '../../../types/erp';
+import type { ERPContract, ERPEmployee, ERPTask, ERPUserAccount } from '../../../types/erp';
 import { clearAssignIntent, subscribeAssigned, writeAssign } from '../../../lib/workAssignApi';
 import type { OfficeActor } from '../../../utils/officeAdmin';
 import {
-  daysLate,
-  dueState,
   inScope,
   matchesFilter,
   mayAssign,
@@ -14,17 +12,18 @@ import {
   scopesFor,
   searchTask,
   sortTasks,
-  statusText,
   viewerActor,
   vnDay,
   type AssignedTask,
   type Scope,
   type StatusFilter,
 } from '../../../utils/workAssign';
+import { GROUP_TEXT, groupOptions, inGroup, projectSuggestions, type GroupBy } from '../../../utils/assignGroups';
 import { Modal } from '../../common/Modal';
 import { AssignDetail } from './AssignDetail';
 import { AssignForm } from './AssignForm';
-import { btnPrimary, field, fmtDate } from './parts';
+import { AssignRows } from './AssignRows';
+import { btnPrimary, field } from './parts';
 
 interface Props {
   user: ERPUserAccount;
@@ -32,6 +31,7 @@ interface Props {
   accounts: ERPUserAccount[];
   employees?: ERPEmployee[];
   tasks: ERPTask[];
+  contracts?: ERPContract[];
   openForm: boolean;
   onShowToast: (message: string, type?: 'success' | 'info' | 'error') => void;
 }
@@ -44,7 +44,7 @@ const FILTERS: Array<{ key: StatusFilter; label: string }> = [
   { key: 'closed', label: 'Đã xong' },
 ];
 
-export const AssignTab: React.FC<Props> = ({ user, authUid, accounts, employees = [], tasks, openForm, onShowToast }) => {
+export const AssignTab: React.FC<Props> = ({ user, authUid, accounts, employees = [], tasks, contracts = [], openForm, onShowToast }) => {
   const me = useMemo(() => viewerActor(user, authUid), [user, authUid]);
   const actor: OfficeActor = useMemo(() => ({
     uid: authUid, name: user.fullName || 'Nhân sự', departmentCode: user.departmentCode || '', departmentName: user.departmentName || '',
@@ -59,6 +59,9 @@ export const AssignTab: React.FC<Props> = ({ user, authUid, accounts, employees 
   const [scope, setScope] = useState<Scope>(() => (me?.board ? 'all' : me?.heads.length ? 'dept' : 'mine'));
   const [filter, setFilter] = useState<StatusFilter>('open');
   const [q, setQ] = useState('');
+  const [groupBy, setGroupBy] = useState<GroupBy>(() => (me?.board ? 'dept' : ''));
+  const [dept, setDept] = useState('');
+  const [project, setProject] = useState('');
   const [creating, setCreating] = useState(openForm);
   const [openId, setOpenId] = useState('');
   const [editing, setEditing] = useState(false);
@@ -89,7 +92,14 @@ export const AssignTab: React.FC<Props> = ({ user, authUid, accounts, employees 
 
   if (!me) return null;
   const scopes = scopesFor(me, rows);
-  const scoped = rows.filter((t) => inScope(me, t, scope));
+  const inScopeRows = rows.filter((t) => inScope(me, t, scope));
+  const depts = groupOptions(inScopeRows, 'dept', today);
+  const projects = groupOptions(inScopeRows, 'project', today);
+  // Phòng, dự án đang lọc không có trong phạm vi mới thì coi như không lọc.
+  const deptKey = depts.some((d) => d.key === dept) ? dept : '';
+  const projectKey = projects.some((d) => d.key === project) ? project : '';
+  const scoped = inScopeRows.filter((t) => inGroup(t, 'dept', deptKey) && inGroup(t, 'project', projectKey));
+  const projectNames = projectSuggestions(rows, contracts);
   const shown = sortTasks(scoped.filter((t) => matchesFilter(t, filter, today) && searchTask(t, q)), filter === 'closed');
   const current = rows.find((t) => t.id === openId) || null;
   const loading = openRows === null || (filter === 'closed' && closedRows === null);
@@ -140,6 +150,24 @@ export const AssignTab: React.FC<Props> = ({ user, authUid, accounts, employees 
         <input className={`${field} ml-auto max-w-60`} aria-label="Tìm việc" placeholder="Tìm việc, người, cuộc họp" value={q} onChange={(e) => setQ(e.target.value)} />
       </div>
 
+      <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
+        <span className="font-semibold">Chia danh sách theo</span>
+        <div className="flex gap-1" role="group" aria-label="Chia danh sách theo">
+          {(['dept', 'project', ''] as const).map((k) => (
+            <button key={k || 'none'} type="button" aria-pressed={groupBy === k} onClick={() => setGroupBy(k)}
+              className={`rounded-lg px-2.5 py-1 font-semibold ${groupBy === k ? 'bg-slate-800 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}`}>{GROUP_TEXT[k]}</button>
+          ))}
+        </div>
+        <select className={`${field} max-w-56`} aria-label="Lọc theo phòng ban" value={deptKey} onChange={(e) => setDept(e.target.value)}>
+          <option value="">Mọi phòng ban</option>
+          {depts.map((d) => <option key={d.key} value={d.key}>{d.name} ({d.open})</option>)}
+        </select>
+        <select className={`${field} max-w-56`} aria-label="Lọc theo dự án" value={projectKey} onChange={(e) => setProject(e.target.value)}>
+          <option value="">Mọi dự án</option>
+          {projects.map((d) => <option key={d.key} value={d.key}>{d.name} ({d.open})</option>)}
+        </select>
+      </div>
+
       {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700">{error}</p>}
       {capped && <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">Đang có rất nhiều việc mở nên danh sách chưa hiện hết. Xác nhận hoặc hủy bớt việc cũ.</p>}
 
@@ -149,54 +177,22 @@ export const AssignTab: React.FC<Props> = ({ user, authUid, accounts, employees 
         <div className="flex items-center gap-2 p-6 text-xs text-slate-500"><Loader2 className="h-4 w-4 animate-spin" />Đang tải danh sách việc…</div>
       ) : shown.length === 0 ? (
         <p className="rounded-xl border border-slate-200 bg-white p-6 text-center text-xs text-slate-500">
-          {q || filter !== 'open' ? 'Không có việc nào khớp.' : scope === 'mine' ? 'Bạn chưa có việc nào được giao.' : 'Chưa có việc nào đang thực hiện.'}
+          {q || filter !== 'open' || deptKey || projectKey ? 'Không có việc nào khớp.' : scope === 'mine' ? 'Bạn chưa có việc nào được giao.' : 'Chưa có việc nào đang thực hiện.'}
         </p>
       ) : (
-        <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
-          <table className="w-full min-w-[760px] text-xs">
-            <thead>
-              <tr className="border-b border-slate-200 text-left text-[11px] text-slate-500">
-                <th className="px-3 py-2 font-semibold">Việc</th><th className="px-3 font-semibold">Người phụ trách</th><th className="px-3 font-semibold">Người giao</th>
-                <th className="px-3 font-semibold">Hạn</th><th className="px-3 font-semibold">Tiến độ</th><th className="px-3 font-semibold">Trạng thái</th>
-              </tr>
-            </thead>
-            <tbody>
-              {shown.map((t) => {
-                const due = dueState(t, today);
-                return (
-                  <tr key={t.id} className="cursor-pointer border-b border-slate-100 align-top hover:bg-indigo-50/50" onClick={() => setOpenId(t.id)}>
-                    <td className="max-w-md px-3 py-2">
-                      <button type="button" className="text-left font-semibold text-slate-800 hover:underline">{t.title}</button>
-                      <div className="text-[11px] text-slate-500">
-                        {t.priority === 'HIGH' && <span className="font-semibold text-red-700">Ưu tiên cao. </span>}
-                        {t.sourceKind === 'DIRECTIVE' ? `Kết luận của ${t.sourceText}` : t.sourceText}
-                      </div>
-                    </td>
-                    <td className="px-3 py-2">{t.assignee}<div className="text-[11px] text-slate-500">{t.targetKind === 'DEPT' ? `Giao cho ${t.department}` : t.department}</div></td>
-                    <td className="px-3 py-2">{t.giverName || '—'}</td>
-                    <td className={`whitespace-nowrap px-3 py-2 ${due === 'overdue' ? 'font-semibold text-red-700' : due === 'soon' ? 'font-semibold text-amber-700' : ''}`}>
-                      {fmtDate(t.dueIso) || 'Chưa đặt'}{due === 'overdue' && <div className="text-[11px]">Quá {daysLate(t.dueIso, today)} ngày</div>}
-                    </td>
-                    <td className="px-3 py-2">{t.progress}%</td>
-                    <td className="px-3 py-2">{statusText(t)}{t.lateReason && t.status !== 'DONE' && <div className="max-w-52 text-[11px] text-amber-800">Chậm: {t.lateReason}</div>}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+        <AssignRows tasks={shown} groupBy={groupBy} today={today} onOpen={setOpenId} />
       )}
 
       {creating && mayAssign(me) && (
         <Sheet title="Giao việc mới" onClose={() => setCreating(false)}>
-          <AssignForm me={me} authUid={authUid} accounts={accounts} employees={employees} today={today} busy={busy} error={actError} onClose={() => setCreating(false)}
-            onSubmit={(payload) => void act(payload, 'Đã giao việc và báo cho người nhận.', () => { setCreating(false); setScope('given'); setFilter('open'); setQ(''); })} />
+          <AssignForm me={me} authUid={authUid} accounts={accounts} employees={employees} today={today} projects={projectNames} busy={busy} error={actError} onClose={() => setCreating(false)}
+            onSubmit={(payload) => void act(payload, 'Đã giao việc và báo cho người nhận.', () => { setCreating(false); setScope('given'); setFilter('open'); setQ(''); setDept(''); setProject(''); })} />
         </Sheet>
       )}
       {current && (
         <Sheet title={current.title} onClose={closeDetail}>
           {editing ? (
-            <AssignForm me={me} authUid={authUid} accounts={accounts} employees={employees} today={today} editing={current} busy={busy} error={actError} onClose={() => { setEditing(false); setActError(''); }}
+            <AssignForm me={me} authUid={authUid} accounts={accounts} employees={employees} today={today} editing={current} projects={projectNames} busy={busy} error={actError} onClose={() => { setEditing(false); setActError(''); }}
               onSubmit={(payload) => void act(payload, 'Đã lưu thay đổi.', () => setEditing(false))} />
           ) : (
             <AssignDetail key={`${current.id}-${current.updatedAt}`} me={me} task={current} accounts={accounts} today={today} busy={busy} error={actError}

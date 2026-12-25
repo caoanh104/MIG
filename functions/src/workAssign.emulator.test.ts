@@ -78,6 +78,11 @@ async function main() {
   assert.equal((await call(nv, { action: 'confirm', id: ref.id })).error?.status, 'PERMISSION_DENIED');
   assert.equal((await call(troly, { action: 'confirm', id: ref.id })).result?.saved, 1);
   assert.equal((await ref.get()).get('status'), 'DONE');
+  // Trưởng Ban đang giữ quyền Admin tối cao (không còn vai trò DEPT_HEAD) vẫn nhận được việc giao cho phòng.
+  await person('wae-khanh', 'KHOI_RD_CONG_NGHE', { role: 'SUPREME_ADMIN', title: 'Trưởng Ban Công nghệ' });
+  const ban = await call(troly, { ...form, batchId: 'waebatch06', targetDept: 'KHOI_RD_CONG_NGHE', targetHeadUid: 'wae-khanh', targetEntity: 'MIG' });
+  assert.equal(ban.result?.saved, 1, JSON.stringify(ban));
+  assert.equal((await db.collection('erp_projects').doc('viec-waebatch06-1').get()).get('assigneeUid'), 'wae-khanh');
   // Trưởng phòng kiêm nhiệm (extraDeptHeadUntil) nhận việc giao cho phòng.
   for (let i = 0; i < 40 && !(await db.collection('erp_users').doc('wae-kiem').get()).get('extraDeptHeadUntil')?.TT_NC_PTSP; i += 1) {
     await new Promise((resolve) => setTimeout(resolve, 500));

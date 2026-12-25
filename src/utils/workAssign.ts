@@ -6,10 +6,12 @@ import type { ERPEmployee, ERPTask, ERPUserAccount } from '../types/erp';
 import {
   canAssignTo,
   headOfTask,
+  leadsDept,
   makeActor,
   person,
   type Actor,
 } from '../../functions/src/workAssign';
+import { taskFiles } from '../../functions/src/workAssignFiles';
 import { isAssigned, isMeetingTask, type AssignedTask, type AssignSource } from './assignedTask';
 import { activeExtraDepartments } from './extraDepartments';
 import { concurrentLabel, concurrentLinks, isOwnPrimaryUnit } from './deptMembership';
@@ -81,6 +83,8 @@ export function normalizeTask(raw: Rec & { id: string }): AssignedTask {
     giverBoard: t.giverBoard === true,
     sourceKind: t.sourceKind || 'OTHER',
     sourceText: t.sourceText || '',
+    workProject: typeof t.workProject === 'string' ? t.workProject : '',
+    files: taskFiles(t.files),
     dueIso: typeof t.dueIso === 'string' ? t.dueIso : isoOf(t.dueDate || ''),
     priority: t.priority && t.priority in PRIORITY_TEXT ? t.priority : 'MEDIUM',
     status: t.status || 'TODO',
@@ -207,7 +211,7 @@ const fold = (v: string) => v.normalize('NFD').replace(/[\u0300-\u036f]/g, '').r
 
 export function searchTask(t: AssignedTask, q: string): boolean {
   const key = fold(q.trim());
-  return !key || fold([t.title, t.assignee, t.department, t.sourceText, t.giverName, t.code].join(' ')).includes(key);
+  return !key || fold([t.title, t.assignee, t.department, t.sourceText, t.giverName, t.code, t.workProject].join(' ')).includes(key);
 }
 
 export interface Candidate {
@@ -239,7 +243,11 @@ export function candidates(
     .filter((a) => working(a) && (a.accountKind || 'STAFF') === 'STAFF')
     .map((a) => ({ a, p: person(a.id, a as unknown as Rec) }))
     .filter(({ p }) => canAssignTo(me, p, nowMs))
-    .map(({ a, p }) => ({ a, p, headDepts: makeActor(p.id, a as unknown as Rec, [], false, nowMs).heads }))
+    .map(({ a, p }) => ({ a, p, headDepts: [...new Set([
+      ...makeActor(p.id, a as unknown as Rec, [], false, nowMs).heads,
+      // Lãnh đạo phòng đang giữ quyền Admin tối cao vẫn đứng ra nhận việc của phòng.
+      ...(p.departmentCode && leadsDept(a as unknown as Rec, p.departmentCode, nowMs) ? [p.departmentCode] : []),
+    ])] }))
     .map(({ a, p, headDepts }) => {
       const mine = links.filter((l) => l.uid === p.id);
       const notes = new Map<string, string>();

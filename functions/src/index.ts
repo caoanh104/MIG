@@ -649,7 +649,8 @@ export { writeCapability, readCapability } from './capabilityCallables';
 // Giao việc (phân hệ 23, GY-0024): giao, phân lại, cập nhật tiến độ, xác nhận / trả lại; ghi erp_projects có assigned = true.
 // Phát hành hàm này TRƯỚC rules và web. Không triển khai trong PR này:
 //   firebase deploy --only functions:mig:writeWorkAssign --project leafy-summer-428518-c1
-export { writeWorkAssign } from './workAssignCallables';
+//   functions:mig:grantAssignFile (tệp đính kèm của việc) deploy cùng lượt, TRƯỚC web. Không cần IAM hay rules mới.
+export { grantAssignFile, writeWorkAssign } from './workAssignCallables';
 // Liên kết ký gửi khách: chép nội dung hợp đồng mới nhất (đề nghị thanh toán, nghiệm thu...) vào liên kết hiện hành.
 // Không thêm rules, không cần index hay IAM mới. Phát hành trước web, cùng decideContractPaper (cũng làm mới liên kết sau khi duyệt).
 // Không triển khai trong PR này:

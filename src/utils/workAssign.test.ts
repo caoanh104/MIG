@@ -109,3 +109,10 @@ const mixed = [{ id: 'tsk-01' }, { id: 'viec-a-1', assigned: true }, { id: 'tsk-
 assert.deepEqual(projectTasks(mixed).map((x) => x.id), ['tsk-01', 'tsk-oa-m-3']);
 assert.equal(isAssigned(mixed[1]), true);
 console.log('workAssign (giao diện): OK');
+
+// Lãnh đạo đang giữ quyền Admin tối cao vẫn có trong danh sách nhận việc phòng (GY-0024).
+{
+  const heads = (a: ERPUserAccount) => candidates(by('troly'), [a])[0].headDepts;
+  assert.deepEqual(heads(acc('tan', 'BAN_TONG_GIAM_DOC', 'SUPREME_ADMIN', { title: 'Tổng Giám đốc' })), ['BAN_TONG_GIAM_DOC']);
+  assert.deepEqual(heads(acc('qt', 'BAN_TONG_GIAM_DOC', 'SUPREME_ADMIN', { title: 'Quản Trị Hệ Thống' })), []);
+}
