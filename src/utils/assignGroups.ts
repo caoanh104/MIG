@@ -40,19 +40,21 @@ const nameOf = (t: AssignedTask, by: Exclude<GroupBy, ''>) => (by === 'dept' ? t
 
 /** Giữ nguyên thứ tự việc trong nhóm. Ban Tổng Giám đốc đứng đầu, nhóm chưa ghi đứng cuối. */
 export function groupTasks(tasks: readonly AssignedTask[], by: Exclude<GroupBy, ''>, today: string): TaskGroup[] {
-  const map = new Map<string, TaskGroup & { rank: number }>();
+  // Cùng một dự án mà gõ hoa thường khác nhau: lấy cách viết của việc giao sớm nhất.
+  const map = new Map<string, TaskGroup & { rank: number; first: string }>();
   for (const t of tasks) {
     const name = nameOf(t, by);
     const key = fold(name);
     const rank = name === NO_DEPT || name === NO_PROJECT ? 2 : by === 'dept' && t.departmentCode === BOARD ? 0 : 1;
-    const g = map.get(key) || { key, name, tasks: [], overdue: 0, rank };
+    const g = map.get(key) || { key, name, tasks: [], overdue: 0, rank, first: t.createdAt };
+    if (t.createdAt < g.first) { g.first = t.createdAt; g.name = name; }
     g.tasks.push(t);
     if (dueState(t, today) === 'overdue') g.overdue += 1;
     map.set(key, g);
   }
   return [...map.values()]
     .sort((a, b) => a.rank - b.rank || a.name.localeCompare(b.name, 'vi'))
-    .map(({ rank: _rank, ...g }) => g);
+    .map(({ rank: _rank, first: _first, ...g }) => g);
 }
 
 /** Lựa chọn lọc: tên và số việc đang mở. */

@@ -5,9 +5,9 @@ import { normalizeTask } from './workAssign';
 const TODAY = '2026-12-25';
 const t = (id: string, extra: Record<string, unknown>) => normalizeTask({ id, title: id, assigned: true, open: true, entity: 'MIG', dueIso: '2026-12-31', status: 'TODO', ...extra });
 const rows = [
-  t('a', { departmentCode: 'PHONG_KINH_DOANH', department: 'Phòng Kinh Doanh & Dự Án B2B', workProject: 'Camera 4G' }),
+  t('a', { departmentCode: 'PHONG_KINH_DOANH', department: 'Phòng Kinh Doanh & Dự Án B2B', workProject: 'camera 4g', createdAt: '2026-12-25' }),
   t('b', { departmentCode: 'BAN_TONG_GIAM_DOC', department: 'Phó Tổng Giám đốc 1 (Hành chính – Tài chính)', dueIso: '2026-12-01' }),
-  t('c', { departmentCode: 'BAN_TONG_GIAM_DOC', department: 'Ban Tổng Giám đốc', workProject: ' camera  4g ' }),
+  t('c', { departmentCode: 'BAN_TONG_GIAM_DOC', department: 'Ban Tổng Giám đốc', workProject: ' Camera  4G ', createdAt: '2026-12-24' }),
   t('d', { departmentCode: 'PHONG_KINH_DOANH', department: 'P. KH-SX-KD', entity: 'MVN', status: 'DONE' }),
 ];
 const byDept = groupTasks(rows, 'dept', TODAY);
@@ -21,5 +21,5 @@ const byProject = groupTasks(rows, 'project', TODAY);
 assert.deepEqual(byProject.map((g) => [g.name, g.tasks.length]), [['Camera 4G', 2], [NO_PROJECT, 2]], 'gõ khác hoa thường, thừa dấu cách vẫn là một dự án; chưa ghi thì đứng cuối');
 assert.equal(groupOptions(rows, 'dept', TODAY).find((g) => g.name.includes('MVN'))!.open, 0, 'chỉ đếm việc đang mở');
 assert.ok(inGroup(rows[2], 'project', byProject[0].key) && !inGroup(rows[1], 'project', byProject[0].key) && inGroup(rows[1], 'project', ''));
-assert.deepEqual(projectSuggestions(rows, [{ code: 'HD-01', partnerName: 'AVIC' }]), ['Camera 4G', 'HD-01 – AVIC']);
+assert.deepEqual(projectSuggestions(rows, [{ code: 'HD-01', partnerName: 'AVIC' }]), ['camera 4g', 'HD-01 – AVIC']);
 console.log('assignGroups: OK');
