@@ -64,7 +64,11 @@ export function headsForUnit(unit: OrgUnit, people: readonly AssignDeptPerson[],
       .filter((u) => u.permissionDept === unit.permissionDept && u.id !== unit.id)
       .map((u) => u.id)
   );
-  const named = pool.filter((p) => unitOfHead(p)?.id === unit.id);
+  // Tổng Giám đốc, Phó Tổng Giám đốc có đơn vị riêng theo chức danh nhưng đều thuộc Ban Tổng Giám đốc.
+  const named = pool.filter((p) => {
+    const own = unitOfHead(p);
+    return own?.id === unit.id || (!!own?.leaderOf && own.entity === unit.entity && own.permissionDept === unit.permissionDept);
+  });
   if (named.length > 0) return named;
   return pool.filter((p) => {
     const own = unitOfHead(p);
