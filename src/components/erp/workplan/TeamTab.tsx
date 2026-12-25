@@ -13,6 +13,7 @@ import {
   type WeekPlan,
 } from '../../../utils/workPlan';
 import type { ERPUserAccount } from '../../../types/erp';
+import { activeExtraDepartments } from '../../../utils/extraDepartments';
 import { BottleneckTab } from './BottleneckTab';
 import { DayTab } from './DayTab';
 import { btnGhost, btnPrimary, Card, field, fmtHours, fmtTime } from './parts';
@@ -50,7 +51,7 @@ export const TeamTab: React.FC<Props> = ({ viewer, uid, weekId, today, accounts,
   const missing = useMemo(() => {
     const emails = new Set(plans.map((p) => (p.ownerEmail || '').toLowerCase()));
     return accounts.filter((a) => a.status === 'ACTIVE' && (a.accountKind || 'STAFF') === 'STAFF' &&
-      (board || (a.departmentCode === viewer.departmentCode && (viewer.entity === 'ALL' || a.entity === viewer.entity))) &&
+      (board || ((a.departmentCode === viewer.departmentCode || activeExtraDepartments(a).includes(viewer.departmentCode || '')) && (viewer.entity === 'ALL' || a.entity === viewer.entity || a.entity === 'ALL'))) &&
       !emails.has((a.email || '').toLowerCase()));
   }, [accounts, plans, board, viewer]);
 

@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { X } from 'lucide-react';
 import { searchCandidate, type Candidate } from '../../../utils/workAssign';
+import { orgUnitLabel } from '../../../utils/orgStructure';
 import { btnGhost, field } from './parts';
 
 interface Props {
@@ -19,10 +20,16 @@ export const PeoplePick: React.FC<Props> = ({ label, people, selected, max, onCh
   const [group, setGroup] = useState('');
   const depts = useMemo(() => {
     const map = new Map<string, string>();
-    people.forEach((p) => { if (p.departmentCode && !map.has(p.departmentCode)) map.set(p.departmentCode, p.departmentName); });
-    return [...map];
+    people.forEach((p) => {
+      const codes = p.memberDepts?.length ? p.memberDepts : (p.departmentCode ? [p.departmentCode] : []);
+      codes.forEach((code) => {
+        if (!code || map.has(code)) return;
+        map.set(code, orgUnitLabel({ entity: p.entity, departmentCode: code as never, departmentName: code === p.departmentCode ? p.departmentName : '' }) || p.departmentName || code);
+      });
+    });
+    return [...map].sort((a, b) => a[1].localeCompare(b[1], 'vi'));
   }, [people]);
-  const shown = people.filter((p) => searchCandidate(p, q) && (!group || (group === 'HEAD' ? p.head : p.departmentCode === group)));
+  const shown = people.filter((p) => searchCandidate(p, q) && (!group || (group === 'HEAD' ? p.head : (p.memberDepts || [p.departmentCode]).includes(group))));
   const chosen = selected.map((id) => people.find((p) => p.id === id)).filter((p): p is Candidate => !!p);
   const toggle = (id: string) => onChange(selected.includes(id) ? selected.filter((x) => x !== id) : [...selected, id].slice(0, max));
   return (

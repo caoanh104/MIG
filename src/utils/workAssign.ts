@@ -11,6 +11,7 @@ import {
   type Actor,
 } from '../../functions/src/workAssign';
 import { isAssigned, isMeetingTask, type AssignedTask, type AssignSource } from './assignedTask';
+import { activeExtraDepartments } from './extraDepartments';
 
 export { canDelegate, canManageTask, canWorkOn, viDay, vnDay, MAX_COORDS, MAX_TARGETS, type Actor } from '../../functions/src/workAssign';
 export type { AssignedTask, AssignSource } from './assignedTask';
@@ -217,6 +218,8 @@ export interface Candidate {
   head: boolean;
   /** Các phòng người này làm trưởng phòng, gồm phòng kiêm nhiệm. */
   headDepts: string[];
+  /** Phòng chính và phòng kiêm nhiệm còn hạn, để lọc danh sách theo phòng. */
+  memberDepts: string[];
 }
 
 /** Người mà `me` chọn được làm người phụ trách / phối hợp. */
@@ -226,10 +229,11 @@ export function candidates(me: Actor, accounts: readonly ERPUserAccount[], nowMs
     .map((a) => ({ a, p: person(a.id, a as unknown as Rec) }))
     .filter(({ p }) => canAssignTo(me, p, nowMs))
     .map(({ a, p }) => ({ a, p, headDepts: makeActor(p.id, a as unknown as Rec, [], false, nowMs).heads }))
-    .map(({ p, headDepts }) => ({
+    .map(({ a, p, headDepts }) => ({
       id: p.id, name: p.name, title: p.title, departmentCode: p.departmentCode, departmentName: p.departmentName, entity: p.entity,
       head: headDepts.length > 0 || p.departmentCode === 'BAN_TONG_GIAM_DOC',
       headDepts,
+      memberDepts: [...new Set([p.departmentCode, ...activeExtraDepartments(a, nowMs)].filter(Boolean))],
     }))
     .sort((x, y) => x.departmentName.localeCompare(y.departmentName, 'vi') || Number(y.head) - Number(x.head) || x.name.localeCompare(y.name, 'vi'));
 }

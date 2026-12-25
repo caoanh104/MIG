@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import type { ERPUserAccount } from '../../../types/erp';
 import { recentMeetingNames } from '../../../lib/workAssignApi';
-import { DEPARTMENT_CODES, DEPARTMENT_LABELS } from '../../../utils/secondmentDept';
+import { assignDeptOptions, parseAssignDeptKey } from '../../../utils/assignDeptOptions';
 import {
   candidates,
   MAX_COORDS,
@@ -53,20 +53,13 @@ export const AssignForm: React.FC<Props> = ({ me, authUid, accounts, today, edit
   // Người phối hợp đã có mà mình không tự chọn được (Ban TGĐ chọn từ trước) vẫn giữ lại khi sửa.
   const coordPeople = useMemo(() => {
     const extra = (editing?.coordUids || []).filter((id) => !people.some((p) => p.id === id))
-      .map((id) => ({ id, name: editing?.coordNames[editing.coordUids.indexOf(id)] || 'Nhân sự', title: '', departmentCode: '', departmentName: '', entity: 'ALL', head: false, headDepts: [] }));
+      .map((id) => ({ id, name: editing?.coordNames[editing.coordUids.indexOf(id)] || 'Nhân sự', title: '', departmentCode: '', departmentName: '', entity: 'ALL', head: false, headDepts: [], memberDepts: [] }));
     return [...people, ...extra].filter((p) => p.id !== editing?.assigneeUid && !(mode === 'people' && uids.length === 1 && uids[0] === p.id));
   }, [people, editing, uids, mode]);
   // Người vừa được chọn phụ trách thì không còn là người phối hợp.
   const activeCoords = coords.filter((id) => coordPeople.some((p) => p.id === id));
   const bosses = people.filter((p) => p.departmentCode === 'BAN_TONG_GIAM_DOC').map((p) => p.name);
-  const deptOptions = useMemo(() => {
-    const rows: Array<{ key: string; text: string; head: string }> = [];
-    // Một phòng có thể có nhiều trưởng phòng (theo công ty, kiêm nhiệm): mỗi người một dòng để chọn đúng người nhận.
-    DEPARTMENT_CODES.filter((code) => code !== 'BAN_TONG_GIAM_DOC').forEach((code) => people.filter((p) => p.headDepts.includes(code)).forEach((p) => {
-      rows.push({ key: `${code}|${p.id}`, text: `${DEPARTMENT_LABELS[code]}: ${[p.name, p.title, p.entity === 'ALL' ? '' : p.entity].filter(Boolean).join(', ')}`, head: p.name });
-    }));
-    return rows;
-  }, [people]);
+  const deptOptions = useMemo(() => assignDeptOptions(company, people), [company, people]);
 
   useEffect(() => {
     if (editing) return undefined;
@@ -76,8 +69,8 @@ export const AssignForm: React.FC<Props> = ({ me, authUid, accounts, today, edit
   }, [authUid, editing]);
 
   // Người nhận dùng chung các công ty: hỏi việc thuộc công ty nào, để trưởng phòng và người phối hợp của công ty đó đọc được.
-  const chosenIds = mode === 'dept' ? [dept.split('|')[1]] : uids;
-  const askCompany = !editing && (me.board || me.entity === 'ALL') && people.some((p) => p.entity === 'ALL' && chosenIds.includes(p.id));
+  const chosenIds = mode === 'dept' ? [parseAssignDeptKey(dept).headUid] : uids;
+  const askCompany = !editing && (me.board || me.entity === 'ALL') && (mode === 'dept' || people.some((p) => p.entity === 'ALL' && chosenIds.includes(p.id)));
 
   const submit = (event: React.FormEvent) => {
     event.preventDefault();
@@ -85,7 +78,7 @@ export const AssignForm: React.FC<Props> = ({ me, authUid, accounts, today, edit
       : !dueIso ? 'Chọn hạn hoàn thành.'
         : editing ? ''
           : mode === 'people' && !uids.length ? 'Chọn ít nhất một người phụ trách.'
-            : mode === 'dept' && !dept ? 'Chọn phòng nhận việc.'
+            : mode === 'dept' && (!dept || !deptOptions.find((d) => d.key === dept)?.selectable) ? 'Chọn phòng nhận việc.'
               : sourceKind !== 'OTHER' && !sourceText.trim() ? (sourceKind === 'MEETING' ? 'Ghi tên cuộc họp.' : 'Ghi tên người kết luận, chỉ đạo.') : '';
     setLocalError(issue);
     if (issue) return;
@@ -95,10 +88,11 @@ export const AssignForm: React.FC<Props> = ({ me, authUid, accounts, today, edit
       return;
     }
     const targetEntity = askCompany ? company : '';
-    const [targetDept, targetHeadUid] = mode === 'dept' ? dept.split('|') : ['', ''];
-    onSubmit({ action: 'create', batchId, ...base, sourceKind, sourceText: sourceText.trim(), targetUids: mode === 'people' ? uids : [], targetDept, targetHeadUid, targetEntity });
+    const picked = mode === 'dept' ? parseAssignDeptKey(dept) : { permissionDept: '', headUid: '', unitName: '' };
+    onSubmit({ action: 'create', batchId, ...base, sourceKind, sourceText: sourceText.trim(), targetUids: mode === 'people' ? uids : [], targetDept: picked.permissionDept, targetHeadUid: picked.headUid, targetUnitName: picked.unitName, targetEntity: company });
   };
-  const deptHead = deptOptions.find((d) => d.key === dept)?.head;
+  const deptHead = deptOptions.find((d) => d.key === dept)?.headName;
+  const blockedUnits = deptOptions.filter((d) => !d.selectable);
 
   return (
     <form onSubmit={submit} onChange={() => setLocalError('')} noValidate className="space-y-3">
@@ -134,20 +128,34 @@ export const AssignForm: React.FC<Props> = ({ me, authUid, accounts, today, edit
               {uids.length > 1 && <p className="mt-1 text-[11px] text-slate-500">Mỗi người nhận một việc riêng, theo dõi và xác nhận riêng.</p>}
             </div>
           ) : (
+            <>
+            {askCompany && (
+              <label className={label}>Việc thuộc công ty
+                <select className={`${field} mt-1 font-normal`} value={company} onChange={(e) => { setCompany(e.target.value); setDept(''); }}>
+                  {['MIG', 'MVN', 'MSG'].map((x) => <option key={x} value={x}>{x}</option>)}
+                </select>
+              </label>
+            )}
             <label className={label}>Phòng nhận việc
               <select className={`${field} mt-1 font-normal`} value={dept} onChange={(e) => setDept(e.target.value)}>
                 <option value="">Chọn phòng</option>
-                {deptOptions.map((d) => <option key={d.key} value={d.key}>{d.text}</option>)}
+                {deptOptions.map((d) => <option key={d.key} value={d.key} disabled={!d.selectable}>{d.text}</option>)}
               </select>
               <span className="mt-1 block text-[11px] font-normal text-slate-500">
-                {deptHead ? `Việc chuyển tới ${deptHead}, người này phân lại cho nhân viên trong phòng.` : 'Trưởng phòng nhận việc rồi phân lại cho nhân viên. Chỉ hiện các phòng đã có tài khoản trưởng phòng.'}
+                {deptHead ? `Việc chuyển tới ${deptHead}, người này phân lại cho nhân viên trong phòng.` : 'Danh sách theo cơ cấu của công ty đã chọn, gồm Ban Tổng Giám đốc. Trưởng phòng nhận việc rồi phân lại cho nhân viên.'}
               </span>
+              {blockedUnits.length > 0 && (
+                <span className="mt-1 block text-[11px] font-normal text-amber-800">
+                  {blockedUnits.map((d) => d.reason).filter((v, i, a) => a.indexOf(v) === i).join(' ')}
+                </span>
+              )}
             </label>
+            </>
           )}
         </>
       )}
 
-      {askCompany && (
+      {askCompany && mode === 'people' && (
         <label className={label}>Việc thuộc công ty
           <select className={`${field} mt-1 font-normal`} value={company} onChange={(e) => setCompany(e.target.value)}>
             {['MIG', 'MVN', 'MSG'].map((x) => <option key={x} value={x}>{x}</option>)}

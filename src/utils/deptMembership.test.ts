@@ -207,8 +207,9 @@ assert.deepEqual(tungSeedMembers('KHOI_SAN_XUAT_MES', 'MVN'), [['tung', true]]);
 // Kiêm nhiệm ở MVN không thêm vào phòng tại MIG (Tùng ở Sản xuất MIG theo phòng chính, không phải kiêm nhiệm)
 assert.deepEqual(tungSeedMembers('PHONG_KINH_DOANH', 'MIG'), []);
 assert.deepEqual(tungSeedMembers('KHOI_SAN_XUAT_MES', 'MIG'), [['tung', false]]);
+assert.deepEqual(tungSeedMembers('TT_NC_PTSP', 'MIG'), [['tung', true]]);
 const tungLinks = concurrentLinks(tungAccounts, collectSecondments([]), [], ON).filter((l) => l.uid === 'tung');
-assert.deepEqual(tungLinks.map((l) => [l.departmentCode, l.entity]), [['PHONG_KINH_DOANH', 'MVN'], ['KHOI_SAN_XUAT_MES', 'MVN']]);
+assert.deepEqual(tungLinks.map((l) => [l.departmentCode, l.entity]), [['PHONG_KINH_DOANH', 'MVN'], ['KHOI_SAN_XUAT_MES', 'MVN'], ['TT_NC_PTSP', 'MIG']]);
 // Mời họp MVN: Tùng có trong nhóm Kinh doanh và nhóm Sản xuất, đánh dấu kiêm nhiệm ở cả hai
 const tungGroups = departmentGroups(
   tungAccounts.map((a) => ({ id: a.id, fullName: a.fullName, departmentCode: a.departmentCode, departmentName: a.departmentCode, entity: a.entity, status: a.status })),

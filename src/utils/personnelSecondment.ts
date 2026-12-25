@@ -243,12 +243,12 @@ function normName(v: string): string {
 }
 
 /**
- * Dữ liệu cấu hình mẫu cho các trường hợp thấy trong danh sách nhân sự MIG – MVN (12/2026).
- * Chỉ tên, chức danh, đơn vị. Công ty gốc (ký hợp đồng, trả lương) của cả 5 người kiêm nhiệm
- * tại MVN là MIG, đã chốt ngày 17/12/2026. Thêm 4 trường hợp kiêm nhiệm ngay trong MIG
- * (lãnh đạo Ban TGĐ kiêm trưởng phòng / phụ trách ban) theo cùng danh sách.
+ * Dữ liệu cấu hình mẫu cho các trường hợp thấy trong danh sách nhân sự MIG – MVN (12/2026)
+ * và sheet Phân công nhân sự do Văn phòng gửi. Chỉ tên, chức danh, đơn vị, tỷ trọng.
+ * Công ty gốc (ký hợp đồng, trả lương) của người kiêm nhiệm tại MVN là MIG, đã chốt ngày 17/12/2026.
  * Hành chính – Nhân sự còn xác nhận tỷ lệ phân bổ và thời hạn. Ngày bắt đầu lấy theo ngày
- * danh sách có hiệu lực.
+ * danh sách có hiệu lực. Mục mẫu chưa xác nhận chỉ dùng cho danh sách hiển thị; nhóm chat,
+ * extraDeptUntil và quyền giao việc chỉ nhận mục đã xác nhận trên hồ sơ nhân sự.
  */
 const SEED_FROM = '2026-12-16';
 const seed = (
@@ -257,10 +257,11 @@ const seed = (
   homeEntity: SecondmentEntity | '',
   hostEntity: SecondmentEntity,
   hostUnit: string,
-  hostDepartmentCode: ERPDepartmentCode,
+  hostDepartmentCode: ERPDepartmentCode | '',
   hostTitle: string,
   note: string,
-  hostDepartmentCodes?: ERPDepartmentCode[]
+  hostDepartmentCodes?: ERPDepartmentCode[],
+  allocationPct?: number
 ): Secondment => ({
   id: `seed-${key}`,
   personName,
@@ -271,6 +272,7 @@ const seed = (
   ...(hostDepartmentCodes ? { hostDepartmentCodes } : {}),
   hostTitle,
   kind: 'KIEM_NHIEM',
+  ...(allocationPct !== undefined ? { allocationPct } : {}),
   effectiveFrom: SEED_FROM,
   note: `${note} Công ty gốc MIG (đã chốt 17/12/2026). Cần Hành chính – Nhân sự xác nhận tỷ lệ phân bổ và thời hạn.`,
   status: 'ACTIVE',
@@ -283,7 +285,7 @@ export const SECONDMENT_SEED: readonly Secondment[] = [
     'MIG: Phó Tổng Giám đốc 1 phụ trách tài chính kiêm Trưởng phòng Mua hàng.'),
   // KH-SX-KD: tính vào cả Kinh doanh và Sản xuất (chủ repo chốt 17/12/2026).
   seed('hoang-khanh-tung-mvn', 'Hoàng Khánh Tùng', 'MIG', 'MVN', 'KH-SX-KD', 'PHONG_KINH_DOANH', 'Nhân viên',
-    'MIG: Nhân viên Quản lý sản xuất.', ['PHONG_KINH_DOANH', 'KHOI_SAN_XUAT_MES']),
+    'MIG: Nhân viên Quản lý sản xuất. Tỷ trọng sheet Phân công nhân sự: 60% tại MVN.', ['PHONG_KINH_DOANH', 'KHOI_SAN_XUAT_MES'], 60),
   seed('huong-mvn', 'Hoàng Thị Hương', 'MIG', 'MVN', 'Tài chính – Kế toán', 'PHONG_TAI_CHINH_KE_TOAN', 'Trưởng phòng',
     'MIG: Kế toán trưởng.'),
   seed('ha-tran-minh-mvn', 'Hà Trần Minh', 'MIG', 'MVN', 'Ban Giám đốc', 'BAN_TONG_GIAM_DOC', 'Giám đốc',
@@ -297,14 +299,36 @@ export const SECONDMENT_SEED: readonly Secondment[] = [
     'MIG: Tổng Giám đốc, kiêm Trưởng phòng Quản lý sản xuất.'),
   seed('huy-mig-mua-hang', 'Nguyễn Quang Huy', 'MIG', 'MIG', 'Mua hàng', 'PHONG_MUA_HANG_KHO', 'Trưởng phòng Mua hàng',
     'MIG: Phó Tổng Giám đốc 1 phụ trách tài chính, văn phòng, mua hàng, kiêm Trưởng phòng Mua hàng.'),
-  seed('le-minh-khanh-mig-cong-nghe', 'Lê Minh Khánh', 'MIG', 'MIG', 'Ban Công nghệ', 'KHOI_RD_CONG_NGHE', 'Phó Tổng Giám đốc Kỹ thuật, phụ trách Ban Công nghệ',
-    'MIG: Phó Tổng Giám đốc 3 phụ trách kỹ thuật, phụ trách Ban Công nghệ.')
+  seed('le-minh-khanh-mig-cong-nghe', 'Lê Minh Khánh', 'MIG', 'MIG', 'Ban Công nghệ', 'KHOI_RD_CONG_NGHE', 'Trưởng Ban Công nghệ',
+    'MIG: Phó Tổng Giám đốc 3 phụ trách kỹ thuật, kiêm Trưởng Ban Công nghệ.'),
+  // Sheet Phân công nhân sự (Linh, 12/2026): người có tỷ trọng ở đơn vị thứ hai. Phòng chính giữ trên tài khoản;
+  // mục dưới đây là đơn vị kiêm nhiệm. Phòng Đầu tư chưa có nhóm quyền nên hostDepartmentCode để trống.
+  seed('ha-tran-minh-mig-dau-tu', 'Hà Trần Minh', 'MIG', 'MIG', 'Đầu tư', '', 'Trưởng phòng Đầu tư',
+    'MIG: Chủ tịch HĐQT / Giám đốc MVN, đứng đầu Phòng Đầu tư. Phần mềm chưa có nhóm quyền Đầu tư.'),
+  seed('nguyen-duy-thanh-mig-dau-tu', 'Nguyễn Duy Thành', 'MIG', 'MIG', 'Đầu tư', '', 'Phó trưởng phòng Đầu tư',
+    'MIG: Phó Chánh văn phòng (tỷ trọng Văn phòng 80%). Phòng Đầu tư chưa có nhóm quyền.', undefined, 20),
+  seed('dao-thi-linh-mig-kd', 'Đào Thị Linh', 'MIG', 'MIG', 'Kinh doanh', 'PHONG_KINH_DOANH', 'Nhân viên',
+    'MIG: Nhân viên Mua hàng (tỷ trọng Mua hàng 70%).', undefined, 30),
+  seed('vo-quoc-tuan-mig-mh', 'Võ Quốc Tuấn', 'MIG', 'MIG', 'Mua hàng', 'PHONG_MUA_HANG_KHO', 'Nhân viên',
+    'MIG: Nhân viên Ban Công nghệ (tỷ trọng Ban Công nghệ 70%).', undefined, 30),
+  seed('nguyen-manh-tien-mig-mh', 'Nguyễn Mạnh Tiến', 'MIG', 'MIG', 'Mua hàng', 'PHONG_MUA_HANG_KHO', 'Nhân viên',
+    'MIG: Nhân viên Ban Công nghệ (tỷ trọng Ban Công nghệ 80%).', undefined, 20),
+  seed('tru-ngoc-an-mig-mh', 'Trừ Ngọc An', 'MIG', 'MIG', 'Mua hàng', 'PHONG_MUA_HANG_KHO', 'Nhân viên',
+    'MIG: Nhân viên Quản lý sản xuất (tỷ trọng Quản lý sản xuất 80%).', undefined, 20),
+  seed('mai-chi-thanh-mig-mh', 'Mai Chí Thanh', 'MIG', 'MIG', 'Mua hàng', 'PHONG_MUA_HANG_KHO', 'Nhân viên',
+    'MIG: Nhân viên Quản lý sản xuất (tỷ trọng Quản lý sản xuất 80%).', undefined, 20),
+  seed('nguyen-van-manh-mig-cn', 'Nguyễn Văn Mạnh', 'MIG', 'MIG', 'Ban Công nghệ', 'KHOI_RD_CONG_NGHE', 'Nhân viên',
+    'MIG: Phó phòng Quản lý sản xuất (tỷ trọng Quản lý sản xuất 70%).', undefined, 30),
+  seed('ha-minh-tung-mig-kd', 'Hà Minh Tùng', 'MIG', 'MIG', 'Kinh doanh', 'PHONG_KINH_DOANH', 'Phó phòng Kinh doanh',
+    'MIG: Giám đốc Trung tâm nghiên cứu PTSP. Tỷ trọng Kinh doanh 30%.', undefined, 30),
+  seed('hoang-khanh-tung-mig-tt', 'Hoàng Khánh Tùng', 'MIG', 'MIG', 'Trung tâm nghiên cứu phát triển sản phẩm', 'TT_NC_PTSP', 'Nhân viên',
+    'MIG: Nhân viên Quản lý sản xuất (tỷ trọng 20%) kiêm Trung tâm nghiên cứu PTSP (20%).', undefined, 20)
 ];
 
 /**
- * Gộp mục thật trên hồ sơ nhân sự với dữ liệu mẫu. Người nào đã có mục thật tại một công ty thì bỏ
- * mục mẫu của người đó tại công ty ấy (Hành chính – Nhân sự đã nhập, không hiện trùng). Mục mẫu tại
- * công ty khác vẫn giữ (ví dụ Nguyễn Quang Huy: kiêm nhiệm ở MVN và kiêm Trưởng phòng Mua hàng ở MIG).
+ * Gộp mục thật trên hồ sơ nhân sự với dữ liệu mẫu. Người nào đã có mục thật tại một đơn vị thì bỏ
+ * mục mẫu của người đó tại đúng đơn vị ấy (Hành chính – Nhân sự đã nhập, không hiện trùng). Mục mẫu
+ * tại đơn vị khác vẫn giữ (ví dụ Hoàng Khánh Tùng: MVN KH-SX-KD và Trung tâm nghiên cứu PTSP ở MIG).
  */
 export function collectSecondments(employees: ReadonlyArray<Pick<ERPEmployee, 'id' | 'fullName' | 'entity' | 'secondments'>>): SecondmentRow[] {
   const real: SecondmentRow[] = [];
@@ -313,7 +337,8 @@ export function collectSecondments(employees: ReadonlyArray<Pick<ERPEmployee, 'i
       real.push({ ...s, employeeId: emp.id, homeEntity: s.homeEntity || emp.entity, seed: false });
     }
   }
-  const key = (s: Pick<Secondment, 'personName' | 'hostEntity'>) => `${normName(s.personName)}|${s.hostEntity}`;
+  const key = (s: Pick<Secondment, 'personName' | 'hostEntity' | 'hostUnit'>) =>
+    `${normName(s.personName)}|${s.hostEntity}|${normName(s.hostUnit)}`;
   const covered = new Set(real.map(key));
   const seeds: SecondmentRow[] = SECONDMENT_SEED.filter((s) => !covered.has(key(s))).map((s) => ({ ...s, seed: true }));
   return [...real, ...seeds];
