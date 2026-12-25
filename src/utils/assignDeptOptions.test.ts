@@ -68,6 +68,18 @@ assert.ok(assignDeptOptions('MIG', [...withoutKdHead, boardLead]).some((r) => r.
 assert.ok(!assignDeptOptions('MIG', [...people, boardLead]).some((r) => r.unitName === 'Chi nhánh 1' && r.headUid === 'ha'), 'Chi nhánh 1 đã có giám đốc thì không lấy thêm trưởng Kinh doanh');
 assert.ok(assignDeptOptions('MIG', [...people, boardLead]).some((r) => r.unitName === 'Ban Tổng Giám đốc' && r.headUid === 'bgd'));
 assert.ok(assignDeptOptions('MIG', [boardLead]).some((r) => r.unitName === 'Ban Tổng Giám đốc' && r.headUid === 'ha'), 'Phó TGĐ vẫn là trưởng Ban Tổng Giám đốc');
+// Ca thật 25/12: tài khoản ghi "Ban Tổng Giám đốc" và tài khoản ghi theo chức danh Phó Tổng Giám đốc phải cùng có mặt.
+const board = [
+  person('tan', 'BAN_TONG_GIAM_DOC', 'Ban Tổng Giám đốc', { entity: 'ALL' }),
+  person('minh', 'BAN_TONG_GIAM_DOC', 'Ban Tổng Giám Đốc & Hội Đồng Cố Vấn', { entity: 'ALL' }),
+  person('huy', 'BAN_TONG_GIAM_DOC', 'Phó Tổng Giám đốc 1 (Hành chính – Tài chính)', { entity: 'ALL' }),
+  person('leha', 'BAN_TONG_GIAM_DOC', 'Phó Tổng Giám đốc 2 (Kinh doanh)', { headDepts: ['BAN_TONG_GIAM_DOC', 'PHONG_KINH_DOANH'] })
+];
+assert.deepEqual(
+  assignDeptOptions('MIG', [...people.filter((p) => p.id !== 'bgd'), ...board]).filter((r) => r.unitName === 'Ban Tổng Giám đốc').map((r) => r.headUid).sort(),
+  ['huy', 'leha', 'minh', 'tan']
+);
+assert.ok(!assignDeptOptions('MIG', [...people, ...board]).some((r) => r.unitName === 'Kinh doanh' && r.headUid === 'leha'), 'Phòng Kinh doanh đã có trưởng phòng riêng thì không đổi');
 const dauTu = mig.find((r) => r.unitName === 'Đầu tư')!;
 assert.equal(dauTu.selectable, false);
 assert.match(dauTu.reason, /nhóm quyền|phân hệ Đầu tư|Giao cho từng người/);
