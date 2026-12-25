@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Loader2, Plus, X } from 'lucide-react';
-import type { ERPTask, ERPUserAccount } from '../../../types/erp';
+import type { ERPEmployee, ERPTask, ERPUserAccount } from '../../../types/erp';
 import { clearAssignIntent, subscribeAssigned, writeAssign } from '../../../lib/workAssignApi';
 import type { OfficeActor } from '../../../utils/officeAdmin';
 import {
@@ -30,6 +30,7 @@ interface Props {
   user: ERPUserAccount;
   authUid: string;
   accounts: ERPUserAccount[];
+  employees?: ERPEmployee[];
   tasks: ERPTask[];
   openForm: boolean;
   onShowToast: (message: string, type?: 'success' | 'info' | 'error') => void;
@@ -43,7 +44,7 @@ const FILTERS: Array<{ key: StatusFilter; label: string }> = [
   { key: 'closed', label: 'Đã xong' },
 ];
 
-export const AssignTab: React.FC<Props> = ({ user, authUid, accounts, tasks, openForm, onShowToast }) => {
+export const AssignTab: React.FC<Props> = ({ user, authUid, accounts, employees = [], tasks, openForm, onShowToast }) => {
   const me = useMemo(() => viewerActor(user, authUid), [user, authUid]);
   const actor: OfficeActor = useMemo(() => ({
     uid: authUid, name: user.fullName || 'Nhân sự', departmentCode: user.departmentCode || '', departmentName: user.departmentName || '',
@@ -188,14 +189,14 @@ export const AssignTab: React.FC<Props> = ({ user, authUid, accounts, tasks, ope
 
       {creating && mayAssign(me) && (
         <Sheet title="Giao việc mới" onClose={() => setCreating(false)}>
-          <AssignForm me={me} authUid={authUid} accounts={accounts} today={today} busy={busy} error={actError} onClose={() => setCreating(false)}
+          <AssignForm me={me} authUid={authUid} accounts={accounts} employees={employees} today={today} busy={busy} error={actError} onClose={() => setCreating(false)}
             onSubmit={(payload) => void act(payload, 'Đã giao việc và báo cho người nhận.', () => { setCreating(false); setScope('given'); setFilter('open'); setQ(''); })} />
         </Sheet>
       )}
       {current && (
         <Sheet title={current.title} onClose={closeDetail}>
           {editing ? (
-            <AssignForm me={me} authUid={authUid} accounts={accounts} today={today} editing={current} busy={busy} error={actError} onClose={() => { setEditing(false); setActError(''); }}
+            <AssignForm me={me} authUid={authUid} accounts={accounts} employees={employees} today={today} editing={current} busy={busy} error={actError} onClose={() => { setEditing(false); setActError(''); }}
               onSubmit={(payload) => void act(payload, 'Đã lưu thay đổi.', () => setEditing(false))} />
           ) : (
             <AssignDetail key={`${current.id}-${current.updatedAt}`} me={me} task={current} accounts={accounts} today={today} busy={busy} error={actError}

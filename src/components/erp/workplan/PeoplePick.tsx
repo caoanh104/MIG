@@ -58,7 +58,7 @@ export const PeoplePick: React.FC<Props> = ({ label, people, selected, max, onCh
           <li key={p.id}>
             <label className="flex cursor-pointer items-center gap-2 px-2 py-1.5 text-xs hover:bg-slate-50">
               <input type="checkbox" checked={selected.includes(p.id)} disabled={!selected.includes(p.id) && selected.length >= max} onChange={() => toggle(p.id)} />
-              <span className="min-w-0"><b className="font-semibold text-slate-800">{p.name}</b> <span className="text-slate-500">{[p.title, p.departmentName, p.entity === 'ALL' ? '' : p.entity].filter(Boolean).join(' · ')}</span></span>
+              <span className="min-w-0"><b className="font-semibold text-slate-800">{p.name}</b> <span className="text-slate-500">{[p.title, p.departmentName, p.entity === 'ALL' ? '' : p.entity, ...(p.concurrentNotes || [])].filter(Boolean).join(' · ')}</span></span>
             </label>
           </li>
         ))}

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import type { ERPUserAccount } from '../../../types/erp';
+import type { ERPEmployee, ERPUserAccount } from '../../../types/erp';
 import { recentMeetingNames } from '../../../lib/workAssignApi';
 import { assignDeptOptions, parseAssignDeptKey } from '../../../utils/assignDeptOptions';
 import {
@@ -21,6 +21,7 @@ interface Props {
   me: Actor;
   authUid: string;
   accounts: ERPUserAccount[];
+  employees?: ERPEmployee[];
   today: string;
   /** Có thì sửa việc này; không thì giao việc mới. */
   editing?: AssignedTask;
@@ -33,7 +34,7 @@ interface Props {
 const newBatchId = () => (Date.now().toString(36) + Math.random().toString(36).slice(2, 10)).slice(0, 24);
 const label = 'block text-xs font-semibold text-slate-700';
 
-export const AssignForm: React.FC<Props> = ({ me, authUid, accounts, today, editing, busy, error, onSubmit, onClose }) => {
+export const AssignForm: React.FC<Props> = ({ me, authUid, accounts, employees = [], today, editing, busy, error, onSubmit, onClose }) => {
   const [batchId] = useState(newBatchId);
   const [title, setTitle] = useState(editing?.title || '');
   const [content, setContent] = useState(editing?.content || '');
@@ -49,11 +50,11 @@ export const AssignForm: React.FC<Props> = ({ me, authUid, accounts, today, edit
   const [meetings, setMeetings] = useState<string[]>([]);
   const [localError, setLocalError] = useState('');
 
-  const people = useMemo(() => candidates(me, accounts), [me, accounts]);
+  const people = useMemo(() => candidates(me, accounts, Date.now(), employees), [me, accounts, employees]);
   // Người phối hợp đã có mà mình không tự chọn được (Ban TGĐ chọn từ trước) vẫn giữ lại khi sửa.
   const coordPeople = useMemo(() => {
     const extra = (editing?.coordUids || []).filter((id) => !people.some((p) => p.id === id))
-      .map((id) => ({ id, name: editing?.coordNames[editing.coordUids.indexOf(id)] || 'Nhân sự', title: '', departmentCode: '', departmentName: '', entity: 'ALL', head: false, headDepts: [], memberDepts: [] }));
+      .map((id) => ({ id, name: editing?.coordNames[editing.coordUids.indexOf(id)] || 'Nhân sự', title: '', departmentCode: '', departmentName: '', entity: 'ALL', head: false, headDepts: [], memberDepts: [], concurrentNotes: [] }));
     return [...people, ...extra].filter((p) => p.id !== editing?.assigneeUid && !(mode === 'people' && uids.length === 1 && uids[0] === p.id));
   }, [people, editing, uids, mode]);
   // Người vừa được chọn phụ trách thì không còn là người phối hợp.

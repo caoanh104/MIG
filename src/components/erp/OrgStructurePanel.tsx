@@ -44,11 +44,16 @@ export const OrgStructurePanel: React.FC<{ accounts: ERPUserAccount[] }> = ({ ac
   const concurrentOf = (unit: OrgUnit) => {
     const primaryNames = new Set(membersOf(unit).map((m) => m.fullName));
     // Khớp đúng tên đơn vị nhận. Không gom theo nhóm quyền: Kinh doanh và Chi nhánh 1 dùng chung mã.
-    return [...new Set(secondments.filter((s) =>
-      s.hostEntity === unit.entity && isSecondmentActive(s, today) &&
-      [unit.name, ...(unit.aliases || [])].some((n) => unitKey(n) === unitKey(s.hostUnit)) &&
-      !primaryNames.has(s.personName)
-    ).map((s) => s.personName))];
+    const seen = new Set<string>();
+    const rows: string[] = [];
+    for (const s of secondments) {
+      if (s.hostEntity !== unit.entity || !isSecondmentActive(s, today)) continue;
+      if (![unit.name, ...(unit.aliases || [])].some((n) => unitKey(n) === unitKey(s.hostUnit))) continue;
+      if (primaryNames.has(s.personName) || seen.has(s.personName)) continue;
+      seen.add(s.personName);
+      rows.push(s.allocationPct ? `${s.personName} ${s.allocationPct}%` : s.personName);
+    }
+    return rows;
   };
 
   const unitCard = (unit: OrgUnit) => {

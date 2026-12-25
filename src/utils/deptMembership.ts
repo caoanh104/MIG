@@ -35,6 +35,8 @@ export interface ConcurrentLink {
   kind: Secondment['kind'];
   confirmed: boolean;
   secondmentId: string;
+  /** Tỷ trọng tại đơn vị nhận, nếu mục kiêm nhiệm có ghi. */
+  allocationPct?: number;
 }
 
 export interface DeptMember<A extends MemberAccount = MemberAccount> {
@@ -115,7 +117,8 @@ export function concurrentLinks(
         hostTitle: s.hostTitle,
         kind: s.kind,
         confirmed: s.confirmed,
-        secondmentId: s.id
+        secondmentId: s.id,
+        ...(s.allocationPct ? { allocationPct: s.allocationPct } : {})
       });
     }
   }

@@ -30,6 +30,12 @@ assert.deepEqual(
   ['PHONG_KINH_DOANH', 'PHONG_MUA_HANG_KHO'],
   'người kiêm nhiệm hiện ở cả phòng chính và phòng nhận'
 );
+{
+  const dao = acc('dao', 'PHONG_MUA_HANG_KHO', 'STAFF', { fullName: 'Đào Thị Linh' });
+  const row = candidates(by('troly'), [dao], Date.parse('2026-12-20T03:00:00Z'), [])[0];
+  assert.ok(row.memberDepts.includes('PHONG_KINH_DOANH'), 'không cần hồ sơ nhân sự vẫn lọc được phòng kiêm nhiệm từ dữ liệu mẫu');
+  assert.ok(row.concurrentNotes.some((n) => n.includes('30%')), 'hiện tỷ trọng kiêm nhiệm');
+}
 
 // Truy vấn: nhân sự thường luôn kèm pháp nhân (rules mới chứng minh được)
 assert.equal(assignQueries(by('troly'), true).length, 1);

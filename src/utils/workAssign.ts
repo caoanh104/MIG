@@ -2,7 +2,7 @@
  * Giao việc: phần hiển thị (lọc, đếm, xếp hạn, danh sách người chọn được). Quyền dùng chung mã với máy chủ
  * (functions/src/workAssign.ts); ở đây chỉ để ẩn/hiện nút, máy chủ xét lại mọi thao tác.
  */
-import type { ERPTask, ERPUserAccount } from '../types/erp';
+import type { ERPEmployee, ERPTask, ERPUserAccount } from '../types/erp';
 import {
   canAssignTo,
   headOfTask,
@@ -12,6 +12,9 @@ import {
 } from '../../functions/src/workAssign';
 import { isAssigned, isMeetingTask, type AssignedTask, type AssignSource } from './assignedTask';
 import { activeExtraDepartments } from './extraDepartments';
+import { concurrentLinks } from './deptMembership';
+import { collectSecondments } from './personnelSecondment';
+import { DEPARTMENT_LABELS, isDepartmentCode } from './secondmentDept';
 
 export { canDelegate, canManageTask, canWorkOn, viDay, vnDay, MAX_COORDS, MAX_TARGETS, type Actor } from '../../functions/src/workAssign';
 export type { AssignedTask, AssignSource } from './assignedTask';
@@ -220,21 +223,37 @@ export interface Candidate {
   headDepts: string[];
   /** Phòng chính và phòng kiêm nhiệm còn hạn, để lọc danh sách theo phòng. */
   memberDepts: string[];
+  /** Ghi chú kiêm nhiệm, kèm tỷ trọng nếu dữ liệu có. */
+  concurrentNotes: string[];
 }
 
 /** Người mà `me` chọn được làm người phụ trách / phối hợp. */
-export function candidates(me: Actor, accounts: readonly ERPUserAccount[], nowMs = Date.now()): Candidate[] {
+export function candidates(
+  me: Actor,
+  accounts: readonly ERPUserAccount[],
+  nowMs = Date.now(),
+  employees: ReadonlyArray<Pick<ERPEmployee, 'id' | 'fullName' | 'entity' | 'secondments' | 'profileId' | 'email'>> = []
+): Candidate[] {
+  const on = new Date(nowMs + 7 * 3600_000).toISOString().slice(0, 10);
+  const links = concurrentLinks(accounts, collectSecondments(employees), employees, on);
   return accounts
     .filter((a) => working(a) && (a.accountKind || 'STAFF') === 'STAFF')
     .map((a) => ({ a, p: person(a.id, a as unknown as Rec) }))
     .filter(({ p }) => canAssignTo(me, p, nowMs))
     .map(({ a, p }) => ({ a, p, headDepts: makeActor(p.id, a as unknown as Rec, [], false, nowMs).heads }))
-    .map(({ a, p, headDepts }) => ({
-      id: p.id, name: p.name, title: p.title, departmentCode: p.departmentCode, departmentName: p.departmentName, entity: p.entity,
-      head: headDepts.length > 0 || p.departmentCode === 'BAN_TONG_GIAM_DOC',
-      headDepts,
-      memberDepts: [...new Set([p.departmentCode, ...activeExtraDepartments(a, nowMs)].filter(Boolean))],
-    }))
+    .map(({ a, p, headDepts }) => {
+      const mine = links.filter((l) => l.uid === p.id);
+      return {
+        id: p.id, name: p.name, title: p.title, departmentCode: p.departmentCode, departmentName: p.departmentName, entity: p.entity,
+        head: headDepts.length > 0 || p.departmentCode === 'BAN_TONG_GIAM_DOC',
+        headDepts,
+        memberDepts: [...new Set([p.departmentCode, ...activeExtraDepartments(a, nowMs), ...mine.map((l) => l.departmentCode)].filter(Boolean))],
+        concurrentNotes: mine.map((l) => {
+          const dept = isDepartmentCode(l.departmentCode) ? DEPARTMENT_LABELS[l.departmentCode] : l.departmentCode;
+          return l.allocationPct ? `kiêm nhiệm ${dept} ${l.allocationPct}%` : `kiêm nhiệm ${dept}`;
+        }),
+      };
+    })
     .sort((x, y) => x.departmentName.localeCompare(y.departmentName, 'vi') || Number(y.head) - Number(x.head) || x.name.localeCompare(y.name, 'vi'));
 }
 

@@ -33,7 +33,7 @@ const MeetingInvitePicker: React.FC<Props> = ({ people, entity, selected, onChan
   const concurrentNote = useMemo(() => {
     const notes = new Map<string, string[]>();
     links.filter((link) => !entity || link.entity === entity).forEach((link) => {
-      notes.set(link.uid, [...(notes.get(link.uid) || []), `${concurrentLabel(link.kind)} ${deptLabel(link.departmentCode)}`]);
+      notes.set(link.uid, [...(notes.get(link.uid) || []), `${concurrentLabel(link.kind)} ${deptLabel(link.departmentCode)}${link.allocationPct ? ` ${link.allocationPct}%` : ''}`]);
     });
     return notes;
   }, [links, entity]);
