@@ -12,6 +12,25 @@ import { isActiveStaff, resolveIdentity, type Caller, type Reader } from './atte
 import { activeExtraDepartmentCodes, isDeptHead, isDeptMember } from './extraDepartments';
 import { DEPARTMENT_ROOM_NAMES } from './chatRooms';
 
+/** Tên đơn vị theo cơ cấu (src/utils/orgStructure.ts) được ghi lên việc giao cho phòng. */
+const ASSIGN_UNIT_NAMES: Readonly<Record<string, readonly string[]>> = {
+  BAN_TONG_GIAM_DOC: ['Ban Tổng Giám đốc', 'Ban Giám đốc MVN', 'Ban Giám đốc MSG'],
+  PHONG_HANH_CHINH_NHAN_SU: ['Văn phòng – Nhân sự', 'P. Hành chính – Tổng hợp', 'Hành chính – Nhân sự'],
+  PHONG_TAI_CHINH_KE_TOAN: ['Tài chính – Kế toán', 'P. Tài chính – Kế toán'],
+  PHONG_MUA_HANG_KHO: ['Mua hàng', 'P. Mua hàng – XNK', 'Mua hàng & Kho'],
+  PHONG_KINH_DOANH: ['Kinh doanh', 'Chi nhánh 1', 'P. KH-SX-KD'],
+  KHOI_RD_CONG_NGHE: ['Ban Công nghệ', 'P. Kỹ thuật', 'Kỹ thuật – R&D'],
+  PHONG_QA_QC: ['Ban Công nghệ – Kiểm tra chất lượng', 'P. Kỹ thuật – Chất lượng', 'Chất lượng (QA/QC)'],
+  KHOI_SAN_XUAT_MES: ['Quản lý sản xuất', 'CN. Đồng Nai', 'Sản xuất'],
+  TT_NC_PTSP: ['Trung tâm nghiên cứu phát triển sản phẩm', 'Trung tâm Nghiên cứu PTSP'],
+  PHONG_CSKH_BAO_HANH: ['Bảo hành & CSKH', 'Bảo hành & CSKH (cơ cấu cũ)'],
+};
+
+function deptDisplayName(dept: string, unitName: string): string {
+  const allowed = ASSIGN_UNIT_NAMES[dept] || [];
+  return unitName && allowed.includes(unitName) ? unitName : (DEPARTMENT_ROOM_NAMES[dept] || dept);
+}
+
 export const TASK_COLLECTION = 'erp_projects';
 export const BOARD_DEPT = 'BAN_TONG_GIAM_DOC';
 export const MAX_TARGETS = 20;
@@ -281,7 +300,7 @@ async function create(store: AssignStore, me: Actor, input: Doc, nowMs: number):
     if (!(dept in DEPARTMENT_ROOM_NAMES)) bad('Chọn phòng trong danh sách.');
     const who = await deptHead(store, dept, want, txt(input.targetHeadUid, 128), nowMs);
     const entity = entityFor(me, who, want);
-    targets = [{ who, entity, dept, deptName: DEPARTMENT_ROOM_NAMES[dept], kind: 'DEPT' }];
+    targets = [{ who, entity, dept, deptName: deptDisplayName(dept, txt(input.targetUnitName, 120)), kind: 'DEPT' }];
   } else {
     targets = [];
     for (const uid of uids) {

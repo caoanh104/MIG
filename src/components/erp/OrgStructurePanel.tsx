@@ -1,5 +1,6 @@
-import React, { Suspense, lazy, useState } from 'react';
+import React, { Suspense, lazy, useMemo, useState } from 'react';
 import type { ERPUserAccount } from '../../types/erp';
+import { useERP } from '../../context/ERPContext';
 import {
   MIG_BLOCKS,
   orgUnitOfAccount,
@@ -15,6 +16,8 @@ import {
   leadersOfUnit,
   teamsOfUnit
 } from '../../utils/orgTeams';
+import { collectSecondments, isSecondmentActive } from '../../utils/personnelSecondment';
+import { foldVi } from '../../utils/secondmentDept';
 
 const PersonnelSecondmentPanel = lazy(() => import('./PersonnelSecondmentPanel'));
 
@@ -27,26 +30,48 @@ const ENTITY_LABEL: Record<OrgEntity, string> = {
 /** Sơ đồ tổ chức theo pháp nhân, kèm số tài khoản đang thuộc từng đơn vị. */
 export const OrgStructurePanel: React.FC<{ accounts: ERPUserAccount[] }> = ({ accounts }) => {
   const [entity, setEntity] = useState<OrgEntity>('MIG');
+  const { employees } = useERP();
+  const today = new Date().toISOString().slice(0, 10);
+  const secondments = useMemo(() => collectSecondments(employees), [employees]);
 
   const live = accounts.filter((a) => a.status !== 'DELETED' && a.accountKind !== 'CUSTOMER');
+  const unitKey = (name: string) => foldVi(name).replace(/^(p|phong)\s+/, '');
   const membersOf = (unit: OrgUnit) =>
     live.filter((a) => {
       const own = a.entity === 'MVN' || a.entity === 'MSG' ? a.entity : 'MIG';
       return own === unit.entity && orgUnitOfAccount(a)?.id === unit.id;
     });
+  const concurrentOf = (unit: OrgUnit) => {
+    const primaryNames = new Set(membersOf(unit).map((m) => m.fullName));
+    // Khớp đúng tên đơn vị nhận. Không gom theo nhóm quyền: Kinh doanh và Chi nhánh 1 dùng chung mã.
+    const seen = new Set<string>();
+    const rows: string[] = [];
+    for (const s of secondments) {
+      if (s.hostEntity !== unit.entity || !isSecondmentActive(s, today)) continue;
+      if (![unit.name, ...(unit.aliases || [])].some((n) => unitKey(n) === unitKey(s.hostUnit))) continue;
+      if (primaryNames.has(s.personName) || seen.has(s.personName)) continue;
+      seen.add(s.personName);
+      rows.push(s.allocationPct ? `${s.personName} ${s.allocationPct}%` : s.personName);
+    }
+    return rows;
+  };
 
   const unitCard = (unit: OrgUnit) => {
     const members = membersOf(unit);
+    const concurrent = concurrentOf(unit);
     const heads = members.filter((m) => m.role === 'DEPT_HEAD').map((m) => m.fullName);
     return (
       <div key={unit.id} className="p-3 rounded-xl border border-slate-200 bg-white space-y-1">
         <div className="flex items-center justify-between gap-2">
           <span className="font-bold text-xs text-slate-900">{unit.name}</span>
           <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-[10px] font-bold shrink-0">
-            {members.length} tài khoản
+            {members.length + concurrent.length} tài khoản
           </span>
         </div>
         <p className="text-[11px] text-slate-600">{unit.duties}</p>
+        {concurrent.length > 0 && (
+          <p className="text-[11px] text-indigo-700">Kiêm nhiệm: {concurrent.join(', ')}</p>
+        )}
         {heads.length > 0 && (
           <p className="text-[11px] text-slate-700">Trưởng đơn vị: {heads.join(', ')}</p>
         )}

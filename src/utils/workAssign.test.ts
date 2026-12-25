@@ -25,6 +25,30 @@ assert.deepEqual(candidates(by('tp'), accounts).map((c) => c.id).sort(), ['nv1',
 assert.deepEqual(candidates(by('troly'), accounts).map((c) => c.id).sort(), ['kt', 'nv1', 'nv2', 'tp', 'troly']);
 assert.deepEqual(candidates(by('nv1'), accounts), []);
 assert.deepEqual(candidates(by('troly'), [acc('kn', 'PHONG_KINH_DOANH', 'STAFF', { extraDeptHeadUntil: { TT_NC_PTSP: 253402214400000 } })])[0].headDepts, ['TT_NC_PTSP'], 'trưởng phòng kiêm nhiệm');
+assert.deepEqual(
+  candidates(by('troly'), [acc('kn2', 'PHONG_MUA_HANG_KHO', 'STAFF', { extraDeptUntil: { PHONG_KINH_DOANH: 253402214400000 } })])[0].memberDepts.sort(),
+  ['PHONG_KINH_DOANH', 'PHONG_MUA_HANG_KHO'],
+  'người kiêm nhiệm hiện ở cả phòng chính và phòng nhận'
+);
+{
+  const dao = acc('dao', 'PHONG_MUA_HANG_KHO', 'STAFF', { fullName: 'Đào Thị Linh' });
+  const row = candidates(by('troly'), [dao], Date.parse('2026-12-20T03:00:00Z'), [])[0];
+  assert.ok(row.memberDepts.includes('PHONG_KINH_DOANH'), 'không cần hồ sơ nhân sự vẫn lọc được phòng kiêm nhiệm từ dữ liệu mẫu');
+  assert.ok(row.concurrentNotes.some((n) => n.includes('30%') && n.includes('MIG')), 'hiện tỷ trọng và công ty kiêm nhiệm');
+  assert.equal(row.concurrentNotes.filter((n) => n.includes('30%')).length, 1);
+}
+{
+  const tung = acc('tung', 'KHOI_SAN_XUAT_MES', 'STAFF', { fullName: 'Hoàng Khánh Tùng' });
+  const row = candidates(by('troly'), [tung], Date.parse('2026-12-20T03:00:00Z'), [])[0];
+  assert.equal(row.concurrentNotes.filter((n) => n.includes('60%')).length, 1, 'KH-SX-KD 60% chỉ ghi một lần');
+  assert.ok(row.concurrentNotes.some((n) => n.includes('MVN') && n.includes('60%')));
+  assert.ok(!row.concurrentNotes.some((n) => /Sản xuất/.test(n) && !n.includes('MVN')), 'không ghi kiêm nhiệm đúng phòng chính');
+}
+{
+  const huy = acc('huy', 'BAN_TONG_GIAM_DOC', 'DEPT_HEAD', { fullName: 'Nguyễn Quang Huy', entity: 'ALL', departmentName: 'Ban Tổng Giám đốc' });
+  const row = candidates(by('troly'), [huy], Date.parse('2026-12-20T03:00:00Z'), [])[0];
+  assert.ok(row.concurrentNotes.some((n) => n.includes('MVN') && n.includes('Ban Giám đốc')), 'tài khoản ALL vẫn hiện kiêm nhiệm Ban Giám đốc MVN');
+}
 
 // Truy vấn: nhân sự thường luôn kèm pháp nhân (rules mới chứng minh được)
 assert.equal(assignQueries(by('troly'), true).length, 1);

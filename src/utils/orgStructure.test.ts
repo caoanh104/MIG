@@ -12,7 +12,9 @@ import {
   blockOfDeptName,
   ledBlockOfAccount,
   permissionGroupLabel,
-  unitsOfBlock
+  unitsOfBlock,
+  orgUnitFilterKey,
+  orgUnitFilterLabel
 } from './orgStructure';
 
 // Mỗi khối lãnh đạo MIG phụ trách đúng các đơn vị trong sơ đồ giai đoạn 1.
@@ -144,5 +146,13 @@ assert.equal(approvalInLedBlock(khanh, { dept: 'P. QL Sản xuất' }, []), true
 assert.equal(approvalInLedBlock(khanh, { dept: 'P. Đầu tư' }, []), true);
 assert.equal(approvalInLedBlock(tgd, { dept: 'P. QL Sản xuất' }, everyone), true);
 assert.equal(approvalInLedBlock(tgd, { dept: 'P. Đầu tư' }, everyone), true);
+
+assert.equal(orgUnitFilterKey('MIG', 'Phòng Kinh Doanh & Dự Án B2B'), orgUnitFilterKey('MIG', 'Kinh doanh'));
+assert.equal(orgUnitFilterLabel('MIG', 'P. Kinh doanh'), 'Kinh doanh');
+assert.notEqual(orgUnitFilterKey('MIG', 'Kinh doanh'), orgUnitFilterKey('MIG', 'Chi nhánh 1'));
+assert.equal(orgUnitFilterKey('MVN', 'KH-SX-KD'), orgUnitFilterKey('MVN', 'P. KH-SX-KD'));
+assert.equal(orgUnitFilterKey('MVN', 'Ban Giám đốc'), 'mvn-ban-giam-doc');
+assert.equal(orgUnitFilterLabel('MVN', 'Ban Giám đốc'), 'Ban Giám đốc MVN');
+assert.notEqual(orgUnitFilterKey('MIG', 'Tài chính – Kế toán'), orgUnitFilterKey('MVN', 'P. Tài chính – Kế toán'));
 
 console.log('orgStructure: OK');

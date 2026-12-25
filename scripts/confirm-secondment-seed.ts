@@ -4,7 +4,8 @@
  * syncDeptChatRoomsOnEmployee tính lại nhóm chat và quyền kiêm nhiệm (extraDeptUntil / extraDeptHeadUntil).
  *
  * Chọn người: --person <khóa mẫu>=<email chính>, ví dụ --person huong-mvn=ten@mig.com.vn. Khóa mẫu là phần sau
- * "seed-" trong id mục mẫu (huy-mvn, hoang-khanh-tung-mvn, huong-mvn, ha-tran-minh-mvn, luc-thi-trang-mvn...).
+ * "seed-" trong id mục mẫu (huy-mvn, dao-thi-linh-mig-kd, ha-minh-tung-mig-kd, hoang-khanh-tung-mig-tt...).
+ * Phòng Đầu tư chưa có nhóm quyền: xác nhận mục đó chỉ để hiện danh sách, không cấp extraDeptUntil.
  * Email trùng nhiều hồ sơ erp_users: thêm --profile <khóa mẫu>=<id hồ sơ>.
  * Bắt buộc --by "<tên người xác nhận>" (ghi vào confirmedBy / updatedBy).
  *

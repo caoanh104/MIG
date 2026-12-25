@@ -101,7 +101,7 @@ const TABS: Array<{ key: Tab; label: string; icon: React.ElementType; form: stri
 
 /** Kế hoạch công việc cá nhân theo HD-HC-KHCV-01: tuần, ngày, nhật ký, sổ nút thắt, báo cáo tuần. */
 const WorkPlanPanel: React.FC<Props> = ({ onShowToast }) => {
-  const { currentUser, userAccounts, tasks } = useERP();
+  const { currentUser, userAccounts, tasks, employees } = useERP();
   const [assignIntent] = useState(peekAssignIntent);
   const uid = auth.currentUser?.uid || '';
   const today = localDate();
@@ -219,7 +219,7 @@ const WorkPlanPanel: React.FC<Props> = ({ onShowToast }) => {
       {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700">{error}</p>}
 
       {tab === 'assign' ? (
-        <AssignTab user={currentUser!} authUid={uid} accounts={userAccounts} tasks={tasks} openForm={assignIntent === 'new'} onShowToast={onShowToast} />
+        <AssignTab user={currentUser!} authUid={uid} accounts={userAccounts} employees={employees} tasks={tasks} openForm={assignIntent === 'new'} onShowToast={onShowToast} />
       ) : tab === 'team' ? (
         <TeamTab viewer={currentUser!} uid={uid} weekId={weekId} today={today} accounts={userAccounts} onShowToast={onShowToast} />
       ) : tab === 'bottleneck' ? (
