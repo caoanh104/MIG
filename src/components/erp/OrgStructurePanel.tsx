@@ -16,7 +16,6 @@ import {
   leadersOfUnit,
   teamsOfUnit
 } from '../../utils/orgTeams';
-import { concurrentLinks } from '../../utils/deptMembership';
 import { collectSecondments, isSecondmentActive } from '../../utils/personnelSecondment';
 import { foldVi } from '../../utils/secondmentDept';
 
@@ -34,10 +33,6 @@ export const OrgStructurePanel: React.FC<{ accounts: ERPUserAccount[] }> = ({ ac
   const { employees } = useERP();
   const today = new Date().toISOString().slice(0, 10);
   const secondments = useMemo(() => collectSecondments(employees), [employees]);
-  const links = useMemo(
-    () => concurrentLinks(accounts, secondments, employees, today),
-    [accounts, secondments, employees, today]
-  );
 
   const live = accounts.filter((a) => a.status !== 'DELETED' && a.accountKind !== 'CUSTOMER');
   const unitKey = (name: string) => foldVi(name).replace(/^(p|phong)\s+/, '');
@@ -47,19 +42,13 @@ export const OrgStructurePanel: React.FC<{ accounts: ERPUserAccount[] }> = ({ ac
       return own === unit.entity && orgUnitOfAccount(a)?.id === unit.id;
     });
   const concurrentOf = (unit: OrgUnit) => {
-    const ids = new Set(membersOf(unit).map((m) => m.id));
-    const fromLinks = unit.permissionDept
-      ? links.filter((l) => l.departmentCode === unit.permissionDept && l.entity === unit.entity && !ids.has(l.uid))
-      : [];
-    const fromUnit = secondments.filter((s) =>
+    const primaryNames = new Set(membersOf(unit).map((m) => m.fullName));
+    // Khớp đúng tên đơn vị nhận. Không gom theo nhóm quyền: Kinh doanh và Chi nhánh 1 dùng chung mã.
+    return [...new Set(secondments.filter((s) =>
       s.hostEntity === unit.entity && isSecondmentActive(s, today) &&
-      [unit.name, ...(unit.aliases || [])].some((n) => unitKey(n) === unitKey(s.hostUnit))
-    );
-    const names = [
-      ...fromLinks.map((l) => live.find((a) => a.id === l.uid)?.fullName).filter((n): n is string => !!n),
-      ...fromUnit.map((s) => s.personName)
-    ];
-    return [...new Set(names)];
+      [unit.name, ...(unit.aliases || [])].some((n) => unitKey(n) === unitKey(s.hostUnit)) &&
+      !primaryNames.has(s.personName)
+    ).map((s) => s.personName))];
   };
 
   const unitCard = (unit: OrgUnit) => {

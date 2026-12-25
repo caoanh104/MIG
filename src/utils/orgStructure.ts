@@ -364,6 +364,25 @@ export const orgUnitOfAccount = (account: {
   );
 };
 
+/**
+ * Khóa lọc phòng: tên mới, tên cũ và tên gọi khác của cùng một đơn vị về một mã.
+ * Không khớp đơn vị nào thì giữ chuỗi đã chuẩn hóa, để hồ sơ cũ vẫn lọc được.
+ */
+export const orgUnitFilterKey = (entity: string | undefined, label: string | undefined): string => {
+  const loose = (s: string | undefined) => norm(s).replace(/^(p|phong)\.?\s+/, '');
+  const wanted = loose(label);
+  if (!wanted) return '';
+  const hit = orgUnitsFor(entity).find(
+    (u) => loose(u.name) === wanted || (u.aliases || []).some((a) => loose(a) === wanted)
+  );
+  return hit?.id || wanted;
+};
+
+export const orgUnitFilterLabel = (entity: string | undefined, label: string | undefined): string => {
+  const key = orgUnitFilterKey(entity, label);
+  return findOrgUnitById(key)?.name || (label || '').trim();
+};
+
 /** Tên phòng ban hiển thị theo cơ cấu hiện hành của pháp nhân. */
 export const orgUnitLabel = (account: {
   entity?: string;

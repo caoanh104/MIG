@@ -13,6 +13,7 @@ import { listEntityScope, recordEntityFor } from '../../utils/dutyRoles';
 import { canExportEmployeeHr, canReadEmployeeHrData, canWriteEmployeeHrData } from '../../utils/hrAccess';
 import { employeeStatusClass, employeeStatusLabel } from '../../utils/hrEmployeeProfile';
 import { collectSecondments, isSecondmentActive, secondmentsOfPerson } from '../../utils/personnelSecondment';
+import { orgUnitFilterKey, orgUnitFilterLabel } from '../../utils/orgStructure';
 import { EmployeeHr, EmployeePrivate, blankHr, blankPrivate, isRecentSelfEdit, isTerminated, labourBookOccurrenceCount, salaryListEntity, withPay } from '../../utils/labourBook';
 import { buildLabourBookWorkbook, downloadWorkbook } from '../../utils/labourBookExport';
 import { LabourBookStaleError, linkLabourAccount, publishLabourPay, readHr, readPay, readPayStrict, readPrivate, saveLabourBookBatch, sideById, watchLabourSides } from '../../utils/labourBookStore';
@@ -449,16 +450,19 @@ export const ProjectHRManager: React.FC<ProjectHRManagerProps> = ({
       .filter((s) => isSecondmentActive(s, todayHr))
       .map((s) => `${s.hostUnit} (${s.hostEntity}${s.allocationPct ? `, ${s.allocationPct}%` : ''})`);
   const deptChoices = [...new Set([
-    ...employees.map((emp) => emp.department).filter(Boolean),
-    ...secondmentRows.filter((s) => isSecondmentActive(s, todayHr)).map((s) => s.hostUnit)
+    ...employees.map((emp) => orgUnitFilterLabel(emp.entity, emp.department)).filter(Boolean),
+    ...secondmentRows.filter((s) => isSecondmentActive(s, todayHr)).map((s) => orgUnitFilterLabel(s.hostEntity, s.hostUnit))
   ])].sort((a, b) => a.localeCompare(b, 'vi'));
   const visibleEmployees = (empStatusFilter === 'PENDING_APPROVAL'
     ? employees.filter((emp) => emp.status === 'PENDING_APPROVAL')
     : employees
   ).filter((emp) => {
     if (!empDeptFilter) return true;
-    if (emp.department === empDeptFilter) return true;
-    return secondmentsOfPerson(secondmentRows, emp.fullName).some((s) => isSecondmentActive(s, todayHr) && s.hostUnit === empDeptFilter);
+    const want = orgUnitFilterKey(emp.entity, empDeptFilter);
+    if (orgUnitFilterKey(emp.entity, emp.department) === want) return true;
+    return secondmentsOfPerson(secondmentRows, emp.fullName).some((s) =>
+      isSecondmentActive(s, todayHr) && orgUnitFilterKey(s.hostEntity, s.hostUnit) === orgUnitFilterKey(s.hostEntity, empDeptFilter)
+    );
   });
 
   return (
