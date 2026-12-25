@@ -35,6 +35,8 @@ export interface ConcurrentLink {
   kind: Secondment['kind'];
   confirmed: boolean;
   secondmentId: string;
+  /** Tên đơn vị nhận, để ghi chú một lần cho cả mục kiêm nhiệm. */
+  hostUnit: string;
   /** Tỷ trọng tại đơn vị nhận, nếu mục kiêm nhiệm có ghi. */
   allocationPct?: number;
 }
@@ -118,6 +120,7 @@ export function concurrentLinks(
         kind: s.kind,
         confirmed: s.confirmed,
         secondmentId: s.id,
+        hostUnit: s.hostUnit,
         ...(s.allocationPct ? { allocationPct: s.allocationPct } : {})
       });
     }

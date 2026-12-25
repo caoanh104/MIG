@@ -12,9 +12,8 @@ import {
 } from '../../functions/src/workAssign';
 import { isAssigned, isMeetingTask, type AssignedTask, type AssignSource } from './assignedTask';
 import { activeExtraDepartments } from './extraDepartments';
-import { concurrentLinks } from './deptMembership';
+import { concurrentLabel, concurrentLinks } from './deptMembership';
 import { collectSecondments } from './personnelSecondment';
-import { DEPARTMENT_LABELS, isDepartmentCode } from './secondmentDept';
 
 export { canDelegate, canManageTask, canWorkOn, viDay, vnDay, MAX_COORDS, MAX_TARGETS, type Actor } from '../../functions/src/workAssign';
 export type { AssignedTask, AssignSource } from './assignedTask';
@@ -243,15 +242,20 @@ export function candidates(
     .map(({ a, p }) => ({ a, p, headDepts: makeActor(p.id, a as unknown as Rec, [], false, nowMs).heads }))
     .map(({ a, p, headDepts }) => {
       const mine = links.filter((l) => l.uid === p.id);
+      const notes = new Map<string, string>();
+      for (const l of mine) {
+        // Cùng phòng chính và cùng công ty thì không ghi là kiêm nhiệm.
+        if (l.departmentCode === p.departmentCode && (p.entity === 'ALL' || p.entity === l.entity)) continue;
+        if (notes.has(l.secondmentId)) continue;
+        const pct = l.allocationPct ? ` ${l.allocationPct}%` : '';
+        notes.set(l.secondmentId, `${concurrentLabel(l.kind)} ${l.hostUnit} (${l.entity})${pct}`);
+      }
       return {
         id: p.id, name: p.name, title: p.title, departmentCode: p.departmentCode, departmentName: p.departmentName, entity: p.entity,
         head: headDepts.length > 0 || p.departmentCode === 'BAN_TONG_GIAM_DOC',
         headDepts,
         memberDepts: [...new Set([p.departmentCode, ...activeExtraDepartments(a, nowMs), ...mine.map((l) => l.departmentCode)].filter(Boolean))],
-        concurrentNotes: mine.map((l) => {
-          const dept = isDepartmentCode(l.departmentCode) ? DEPARTMENT_LABELS[l.departmentCode] : l.departmentCode;
-          return l.allocationPct ? `kiêm nhiệm ${dept} ${l.allocationPct}%` : `kiêm nhiệm ${dept}`;
-        }),
+        concurrentNotes: [...notes.values()],
       };
     })
     .sort((x, y) => x.departmentName.localeCompare(y.departmentName, 'vi') || Number(y.head) - Number(x.head) || x.name.localeCompare(y.name, 'vi'));

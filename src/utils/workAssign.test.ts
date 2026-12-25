@@ -34,7 +34,15 @@ assert.deepEqual(
   const dao = acc('dao', 'PHONG_MUA_HANG_KHO', 'STAFF', { fullName: 'Đào Thị Linh' });
   const row = candidates(by('troly'), [dao], Date.parse('2026-12-20T03:00:00Z'), [])[0];
   assert.ok(row.memberDepts.includes('PHONG_KINH_DOANH'), 'không cần hồ sơ nhân sự vẫn lọc được phòng kiêm nhiệm từ dữ liệu mẫu');
-  assert.ok(row.concurrentNotes.some((n) => n.includes('30%')), 'hiện tỷ trọng kiêm nhiệm');
+  assert.ok(row.concurrentNotes.some((n) => n.includes('30%') && n.includes('MIG')), 'hiện tỷ trọng và công ty kiêm nhiệm');
+  assert.equal(row.concurrentNotes.filter((n) => n.includes('30%')).length, 1);
+}
+{
+  const tung = acc('tung', 'KHOI_SAN_XUAT_MES', 'STAFF', { fullName: 'Hoàng Khánh Tùng' });
+  const row = candidates(by('troly'), [tung], Date.parse('2026-12-20T03:00:00Z'), [])[0];
+  assert.equal(row.concurrentNotes.filter((n) => n.includes('60%')).length, 1, 'KH-SX-KD 60% chỉ ghi một lần');
+  assert.ok(row.concurrentNotes.some((n) => n.includes('MVN') && n.includes('60%')));
+  assert.ok(!row.concurrentNotes.some((n) => /Sản xuất/.test(n) && !n.includes('MVN')), 'không ghi kiêm nhiệm đúng phòng chính');
 }
 
 // Truy vấn: nhân sự thường luôn kèm pháp nhân (rules mới chứng minh được)
