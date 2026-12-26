@@ -52,7 +52,8 @@ export interface DeptMember<A extends MemberAccount = MemberAccount> {
 
 /** Họ tên để so: NFC, bỏ dấu cách thừa, không phân biệt hoa thường. */
 export function normPersonName(v: string | undefined): string {
-  return (v || '').normalize('NFC').replace(/\s+/g, ' ').trim().toLocaleLowerCase('vi');
+  // Bỏ học hàm, học vị đứng đầu: tài khoản ghi "TS. Hà Trần Minh", danh sách kiêm nhiệm ghi "Hà Trần Minh".
+  return (v || '').normalize('NFC').replace(/\s+/g, ' ').trim().toLocaleLowerCase('vi').replace(/^(?:(?:pgs|gs|ts|ths|ks|cn)\.\s*)+/, '');
 }
 
 const normEmail = (v: string | undefined) => (v || '').trim().toLowerCase();

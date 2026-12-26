@@ -239,8 +239,10 @@ export function candidates(
   employees: ReadonlyArray<Pick<ERPEmployee, 'id' | 'fullName' | 'entity' | 'secondments' | 'profileId' | 'email'>> = []
 ): Candidate[] {
   const on = new Date(nowMs + 7 * 3600_000).toISOString().slice(0, 10);
-  const links = concurrentLinks(accounts, collectSecondments(employees), employees, on);
-  return withoutLegacyTwins(accounts)
+  // Lọc hồ sơ trùng trước khi nối kiêm nhiệm: hai hồ sơ cùng tên thì không nối được, nối vào hồ sơ cũ thì mất ghi chú.
+  const people = withoutLegacyTwins(accounts);
+  const links = concurrentLinks(people, collectSecondments(employees), employees, on);
+  return people
     .filter((a) => working(a) && (a.accountKind || 'STAFF') === 'STAFF')
     .map((a) => ({ a, p: person(a.id, a as unknown as Rec) }))
     .filter(({ p }) => canAssignTo(me, p, nowMs))
