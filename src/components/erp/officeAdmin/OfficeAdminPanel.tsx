@@ -60,6 +60,7 @@ import { shiftAnchor, type CalSpan } from '../../../utils/myCalendar';
 import { adoptMeetingTasks, formalizeMeetingTask } from '../../../lib/workAssignApi';
 import { isAssigned } from '../../../utils/assignedTask';
 import { mayAssign, viewerActor } from '../../../utils/workAssign';
+import { officeDocUids, withoutLegacyTwins } from '../../../utils/loginProfiles';
 import { claimActorFor, emptyVehicleHint, OFFICE_LOADING, officeAccess, officeLoadMessage, pendingSaved, vehicleCatalogState, withSaved, writeEntityWithin, type OfficeLoadState } from '../../../utils/officeAccess';
 import { canCancelMeetingAs, canEditMeeting, clashingVehicleSlots, draftIsStale, followUpLabel, ifMatchOf, isPartyOf, meetingStatusOnSave, splitNotices, STALE_MEETING_MESSAGE, taskIdsToRead, vnDateTime } from '../../../utils/officeMeetingSafe';
 import MyCalendar from './MyCalendar';
@@ -225,10 +226,11 @@ const OfficeAdminPanel: React.FC<Props> = ({ selectedEntity, onShowToast, onOpen
     });
   }, [approvals, docs, manager, claimDepartment, boardViewer]);
 
-  const people = useMemo(() => userAccounts.filter((account) => (
+  // Một người còn hồ sơ cũ trùng email: chỉ hiện hồ sơ đăng nhập, trừ khi bản ghi đang mở (hoặc lái xe đã gán) dùng hồ sơ cũ.
+  const people = useMemo(() => withoutLegacyTwins(userAccounts, [...officeDocUids(draft), ...docs.map((doc) => doc.driverUid)]).filter((account) => (
     account.status === 'ACTIVE' && account.accountKind !== 'CUSTOMER'
     && (account.entity === 'ALL' || entities.includes(account.entity as OfficeEntity))
-  )), [userAccounts, entities]);
+  )), [userAccounts, entities, draft, docs]);
   const rooms = docs.filter((doc) => doc.kind === 'ROOM' && doc.status !== 'CANCELLED' && entities.includes(doc.entity));
   const vehicles = withSaved(docs, savedVehicles).filter((doc) => doc.kind === 'VEHICLE' && doc.status !== 'CANCELLED' && entities.includes(doc.entity));
   const catalogState = vehicleCatalogState(loadState, entities);
