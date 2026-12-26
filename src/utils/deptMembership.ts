@@ -9,7 +9,8 @@
  * và firestore.rules vẫn chỉ xét departmentCode + role của tài khoản.
  */
 import type { ERPEmployee } from '../types/erp';
-import { isSecondmentActive, type Secondment, type SecondmentEntity } from './personnelSecondment';
+import { isSecondmentActive, normPersonName, type Secondment, type SecondmentEntity } from './personnelSecondment';
+export { normPersonName } from './personnelSecondment';
 import { effectiveHostDepartmentCodes } from './secondmentDept';
 import { orgUnitFilterKey, orgUnitOfAccount } from './orgStructure';
 import type { ERPDepartmentCode } from '../types/erp';
@@ -48,12 +49,6 @@ export interface DeptMember<A extends MemberAccount = MemberAccount> {
   /** true: không thuộc phòng theo tài khoản, được thêm vì kiêm nhiệm / biệt phái / điều chuyển. */
   concurrent: boolean;
   link?: ConcurrentLink;
-}
-
-/** Họ tên để so: NFC, bỏ dấu cách thừa, không phân biệt hoa thường. */
-export function normPersonName(v: string | undefined): string {
-  // Bỏ học hàm, học vị đứng đầu: tài khoản ghi "TS. Hà Trần Minh", danh sách kiêm nhiệm ghi "Hà Trần Minh".
-  return (v || '').normalize('NFC').replace(/\s+/g, ' ').trim().toLocaleLowerCase('vi').replace(/^(?:(?:pgs|gs|ts|ths|ks|cn)\.\s*)+/, '');
 }
 
 const normEmail = (v: string | undefined) => (v || '').trim().toLowerCase();

@@ -242,6 +242,11 @@ function normName(v: string): string {
   return v.normalize('NFC').toLowerCase().replace(/\s+/g, ' ').trim();
 }
 
+/** Họ tên để so: bỏ học hàm, học vị đứng đầu (tài khoản ghi "TS. Hà Trần Minh", danh sách kiêm nhiệm ghi "Hà Trần Minh"). */
+export function normPersonName(v: string | undefined): string {
+  return normName(v || '').replace(/^(?:(?:pgs|gs|ts|ths|ks|cn)\.\s*)+/, '');
+}
+
 /**
  * Dữ liệu cấu hình mẫu cho các trường hợp thấy trong danh sách nhân sự MIG – MVN (12/2026)
  * và sheet Phân công nhân sự do Văn phòng gửi. Chỉ tên, chức danh, đơn vị, tỷ trọng.
@@ -338,15 +343,15 @@ export function collectSecondments(employees: ReadonlyArray<Pick<ERPEmployee, 'i
     }
   }
   const key = (s: Pick<Secondment, 'personName' | 'hostEntity' | 'hostUnit'>) =>
-    `${normName(s.personName)}|${s.hostEntity}|${normName(s.hostUnit)}`;
+    `${normPersonName(s.personName)}|${s.hostEntity}|${normName(s.hostUnit)}`;
   const covered = new Set(real.map(key));
   const seeds: SecondmentRow[] = SECONDMENT_SEED.filter((s) => !covered.has(key(s))).map((s) => ({ ...s, seed: true }));
   return [...real, ...seeds];
 }
 
 export function secondmentsOfPerson(rows: readonly SecondmentRow[], personName: string): SecondmentRow[] {
-  const n = normName(personName);
-  return rows.filter((r) => normName(r.personName) === n);
+  const n = normPersonName(personName);
+  return rows.filter((r) => normPersonName(r.personName) === n);
 }
 
 /** Mục đang hiệu lực làm việc tại một đơn vị (theo tên, không phân biệt hoa thường). */

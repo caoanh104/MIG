@@ -3,6 +3,7 @@ import type { ERPTask, ERPUserAccount } from '../types/erp';
 import {
   assignQueries, candidates, canFormalize, countTasks, daysLate, dueState, formalizerNames, inScope, isoOf, matchesFilter, mayAssign, meetingTasks, normalizeTask, scopesFor, searchTask, sortTasks, statusText, viewerActor,
 } from './workAssign';
+import { SECONDMENT_SEED } from './personnelSecondment';
 import { isAssigned, projectTasks } from './assignedTask';
 
 const acc = (id: string, departmentCode: string, role = 'STAFF', extra: Partial<ERPUserAccount> = {}) => ({
@@ -145,4 +146,14 @@ console.log('workAssign (giao diện): OK');
   const tan = acc('tan', 'BAN_TONG_GIAM_DOC', 'SUPREME_ADMIN', { fullName: 'ThS. Sử Từ Tân', entity: 'ALL', departmentName: 'Ban Tổng Giám đốc' });
   const row = candidates(by('troly'), [tan], Date.parse('2026-12-20T03:00:00Z'), [])[0];
   assert.ok(row.concurrentNotes.some((n) => n.includes('Quản lý sản xuất')), 'học vị trước tên không làm mất ghi chú kiêm nhiệm');
+}
+
+// Nhân sự đã kết thúc kiêm nhiệm trên hồ sơ có học vị thì mục mẫu cùng đơn vị không hiện lại.
+{
+  const uid = 'cUl4gAbCdEfGhIjKlMnOpQrStUv1';
+  const minh = acc(uid, 'BAN_TONG_GIAM_DOC', 'SUPREME_ADMIN', { fullName: 'TS. Hà Trần Minh', email: 'minh@mig.com.vn', entity: 'ALL', departmentName: 'Ban Tổng Giám đốc' });
+  const ended = { ...SECONDMENT_SEED.find((x) => x.id.includes('ha-tran-minh-mvn'))!, id: 'that-1', personName: 'TS. Hà Trần Minh', status: 'ENDED' as const, endDate: '2026-12-01' };
+  const emp = { id: 'emp-minh', fullName: 'TS. Hà Trần Minh', entity: 'MIG' as const, email: 'minh@mig.com.vn', secondments: [ended] };
+  const row = candidates(by('troly'), [minh], Date.parse('2026-12-20T03:00:00Z'), [emp])[0];
+  assert.ok(!row.concurrentNotes.some((n) => n.includes('MVN')), JSON.stringify(row.concurrentNotes));
 }
