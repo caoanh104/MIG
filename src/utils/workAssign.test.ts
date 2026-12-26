@@ -116,3 +116,16 @@ console.log('workAssign (giao diện): OK');
   assert.deepEqual(heads(acc('tan', 'BAN_TONG_GIAM_DOC', 'SUPREME_ADMIN', { title: 'Tổng Giám đốc' })), ['BAN_TONG_GIAM_DOC']);
   assert.deepEqual(heads(acc('qt', 'BAN_TONG_GIAM_DOC', 'SUPREME_ADMIN', { title: 'Quản Trị Hệ Thống' })), []);
 }
+
+// Hai hồ sơ cùng email: chỉ hiện hồ sơ gắn với tài khoản đăng nhập.
+{
+  const uid = 'cUl4gAbCdEfGhIjKlMnOpQrStUv1';
+  const old = acc('usr-supreme-minh', 'BAN_TONG_GIAM_DOC', 'SUPREME_ADMIN', { email: 'Minh@mig.com.vn', title: 'Giám đốc' });
+  const live = acc(uid, 'BAN_TONG_GIAM_DOC', 'SUPREME_ADMIN', { email: 'minh@mig.com.vn', title: 'Giám đốc' });
+  const ids = (list: ERPUserAccount[]) => candidates(by('troly'), list).map((c) => c.id);
+  assert.deepEqual(ids([old, live]), [uid]);
+  assert.deepEqual(ids([live, old]), [uid]);
+  assert.deepEqual(ids([old]), ['usr-supreme-minh'], 'chưa có hồ sơ đăng nhập thì vẫn hiện hồ sơ cũ');
+  assert.deepEqual(ids([old, { ...live, status: 'LOCKED' } as ERPUserAccount]), [], 'tài khoản bị khóa thì hồ sơ cũ cũng không nhận việc');
+  assert.equal(ids([acc('usr-a', 'PHONG_KINH_DOANH', 'STAFF', { email: '' }), acc('usr-b', 'PHONG_KINH_DOANH', 'STAFF', { email: '' })]).length, 2, 'thiếu email thì không gộp');
+}
