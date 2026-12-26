@@ -60,7 +60,7 @@ import { shiftAnchor, type CalSpan } from '../../../utils/myCalendar';
 import { adoptMeetingTasks, formalizeMeetingTask } from '../../../lib/workAssignApi';
 import { isAssigned } from '../../../utils/assignedTask';
 import { mayAssign, viewerActor } from '../../../utils/workAssign';
-import { officeDocUids, withoutLegacyTwins } from '../../../utils/loginProfiles';
+import { legacyPicks, withoutLegacyTwins } from '../../../utils/loginProfiles';
 import { claimActorFor, emptyVehicleHint, OFFICE_LOADING, officeAccess, officeLoadMessage, pendingSaved, vehicleCatalogState, withSaved, writeEntityWithin, type OfficeLoadState } from '../../../utils/officeAccess';
 import { canCancelMeetingAs, canEditMeeting, clashingVehicleSlots, draftIsStale, followUpLabel, ifMatchOf, isPartyOf, meetingStatusOnSave, splitNotices, STALE_MEETING_MESSAGE, taskIdsToRead, vnDateTime } from '../../../utils/officeMeetingSafe';
 import MyCalendar from './MyCalendar';
@@ -226,11 +226,11 @@ const OfficeAdminPanel: React.FC<Props> = ({ selectedEntity, onShowToast, onOpen
     });
   }, [approvals, docs, manager, claimDepartment, boardViewer]);
 
-  // Một người còn hồ sơ cũ trùng email: chỉ hiện hồ sơ đăng nhập, trừ khi bản ghi đang mở (hoặc lái xe đã gán) dùng hồ sơ cũ.
-  const people = useMemo(() => withoutLegacyTwins(userAccounts, [...officeDocUids(draft), ...docs.map((doc) => doc.driverUid)]).filter((account) => (
+  // Một người còn hồ sơ cũ trùng email: chỉ chọn được hồ sơ đăng nhập. Bản ghi cũ dùng hồ sơ cũ thì từng ô tự hiện riêng.
+  const people = useMemo(() => withoutLegacyTwins(userAccounts).filter((account) => (
     account.status === 'ACTIVE' && account.accountKind !== 'CUSTOMER'
     && (account.entity === 'ALL' || entities.includes(account.entity as OfficeEntity))
-  )), [userAccounts, entities, draft, docs]);
+  )), [userAccounts, entities]);
   const rooms = docs.filter((doc) => doc.kind === 'ROOM' && doc.status !== 'CANCELLED' && entities.includes(doc.entity));
   const vehicles = withSaved(docs, savedVehicles).filter((doc) => doc.kind === 'VEHICLE' && doc.status !== 'CANCELLED' && entities.includes(doc.entity));
   const catalogState = vehicleCatalogState(loadState, entities);
@@ -407,7 +407,7 @@ const OfficeAdminPanel: React.FC<Props> = ({ selectedEntity, onShowToast, onOpen
     if (!draft || !actor) return;
     const issues = tripIssues(draft);
     if (issues.length) throw new Error(issues[0]);
-    const names = people.filter((person) => draft.participantUids.includes(person.id)).map((person) => person.fullName);
+    const names = [...people, ...legacyPicks(userAccounts, draft.participantUids)].filter((person) => draft.participantUids.includes(person.id)).map((person) => person.fullName);
     const prior = docs.find((row) => row.id === draft.id);
     const next: OfficeDoc = { ...draft, title: names.join(', ') || draft.title || actor.name, status: 'PENDING', totalVnd: Math.max(0, Math.round(draft.totalVnd)), updatedAt: new Date().toISOString() };
     const approval = approvalFor(next, actor.departmentName, actor.name, prior?.status === 'REJECTED');
@@ -849,7 +849,7 @@ const OfficeAdminPanel: React.FC<Props> = ({ selectedEntity, onShowToast, onOpen
           />
           {draft?.kind === 'TRIP' && (
             <div className="grid gap-2 rounded-xl border border-slate-200 p-3 sm:grid-cols-2">
-              <PeoplePicker people={people} selected={draft.participantUids} onChange={(participantUids) => patch({ participantUids })} />
+              <PeoplePicker people={[...people, ...legacyPicks(userAccounts, draft.participantUids)]} selected={draft.participantUids} onChange={(participantUids) => patch({ participantUids })} />
               <label className="text-xs">Nơi đến<input className={field} value={draft.destination} onChange={(event) => patch({ destination: event.target.value })} /></label>
               <label className="text-xs">Mục đích<input className={field} value={draft.purpose} onChange={(event) => patch({ purpose: event.target.value })} /></label>
               <label className="text-xs">Phương tiện<input className={field} value={draft.transport} onChange={(event) => patch({ transport: event.target.value })} /></label>
@@ -1114,6 +1114,7 @@ function MinutesForm({ draft, people, tasks, busy, onChange, onSave, onClose, in
               setRow(index, { assigneeUid: event.target.value, assigneeName: person?.fullName || '' });
             }}>
               <option value="">Người thực hiện</option>
+              {row.assigneeUid && !people.some((person) => person.id === row.assigneeUid) && <option value={row.assigneeUid}>{row.assigneeName || 'Người đã ghi trước đây'}</option>}
               {people.map((person) => <option key={person.id} value={person.id}>{person.fullName}</option>)}
             </select>
             <input className={field} type="date" value={row.deadline} onChange={(event) => setRow(index, { deadline: event.target.value })} />
@@ -1219,6 +1220,7 @@ function RequestList({ rows, people, actor, manager, rejectReason, onRejectReaso
                 if (driver) onAssignDriver(doc, driver);
               }}>
                 <option value="">Chưa gán</option>
+                {doc.driverUid && !people.some((person) => person.id === doc.driverUid) && <option value={doc.driverUid}>{doc.driverName || 'Lái xe đã gán trước đây'}</option>}
                 {people.map((person) => <option key={person.id} value={person.id}>{person.fullName}</option>)}
               </select>
             </label>

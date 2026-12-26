@@ -6,17 +6,14 @@
 const LOGIN_UID = /^[A-Za-z0-9]{20,}$/;
 const mail = (a: { email?: string }) => (a.email || '').trim().toLowerCase();
 
-/**
- * Bỏ hồ sơ cũ nếu cùng email đã có hồ sơ đăng nhập, kể cả khi hồ sơ đăng nhập đang bị khóa.
- * `keep`: mã đã ghi trong bản ghi đang mở; vẫn hiện để người dùng thấy và bỏ ra được.
- */
-export function withoutLegacyTwins<T extends { id: string; email?: string }>(accounts: readonly T[], keep: readonly string[] = []): T[] {
+/** Bỏ hồ sơ cũ nếu cùng email đã có hồ sơ đăng nhập, kể cả khi hồ sơ đăng nhập đang bị khóa. */
+export function withoutLegacyTwins<T extends { id: string; email?: string }>(accounts: readonly T[]): T[] {
   const live = new Set(accounts.filter((a) => LOGIN_UID.test(a.id)).map(mail).filter(Boolean));
-  return accounts.filter((a) => LOGIN_UID.test(a.id) || !live.has(mail(a)) || keep.includes(a.id));
+  return accounts.filter((a) => LOGIN_UID.test(a.id) || !live.has(mail(a)));
 }
 
-/** Người đã ghi trong một lịch họp, công tác, yêu cầu xe. */
-export function officeDocUids(doc: { participantUids?: string[]; chairUid?: string; driverUid?: string; conclusions?: Array<{ assigneeUid?: string }> } | null | undefined): string[] {
-  if (!doc) return [];
-  return [...(doc.participantUids || []), doc.chairUid || '', doc.driverUid || '', ...(doc.conclusions || []).map((c) => c.assigneeUid || '')].filter(Boolean);
+/** Hồ sơ cũ (đã ẩn khỏi danh sách chọn) mà bản ghi lưu từ trước đang dùng: hiện riêng để người dùng bỏ ra được. */
+export function legacyPicks<T extends { id: string; email?: string }>(accounts: readonly T[], selected: readonly string[]): T[] {
+  const shown = new Set(withoutLegacyTwins(accounts).map((a) => a.id));
+  return accounts.filter((a) => selected.includes(a.id) && !shown.has(a.id));
 }
