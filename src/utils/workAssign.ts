@@ -12,6 +12,7 @@ import {
   type Actor,
 } from '../../functions/src/workAssign';
 import { taskFiles } from '../../functions/src/workAssignFiles';
+import { withoutLegacyTwins } from './loginProfiles';
 import { isAssigned, isMeetingTask, type AssignedTask, type AssignSource } from './assignedTask';
 import { activeExtraDepartments } from './extraDepartments';
 import { concurrentLabel, concurrentLinks, isOwnPrimaryUnit } from './deptMembership';
@@ -239,7 +240,7 @@ export function candidates(
 ): Candidate[] {
   const on = new Date(nowMs + 7 * 3600_000).toISOString().slice(0, 10);
   const links = concurrentLinks(accounts, collectSecondments(employees), employees, on);
-  return accounts
+  return withoutLegacyTwins(accounts)
     .filter((a) => working(a) && (a.accountKind || 'STAFF') === 'STAFF')
     .map((a) => ({ a, p: person(a.id, a as unknown as Rec) }))
     .filter(({ p }) => canAssignTo(me, p, nowMs))
