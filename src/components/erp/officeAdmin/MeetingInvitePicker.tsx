@@ -1,4 +1,5 @@
 import React, { useMemo } from 'react';
+import { legacyPicks } from '../../../utils/loginProfiles';
 import { useERP } from '../../../context/ERPContext';
 import { concurrentLinks, concurrentLabel, isOwnPrimaryUnit } from '../../../utils/deptMembership';
 import { collectSecondments } from '../../../utils/personnelSecondment';
@@ -27,7 +28,9 @@ const deptLabel = (code: string) => (isDepartmentCode(code) ? DEPARTMENT_LABELS[
  * Người kiêm nhiệm vào phòng (Cơ cấu tổ chức → Nhân sự kiêm nhiệm) cũng được tính vào phòng đó.
  */
 const MeetingInvitePicker: React.FC<Props> = ({ people, entity, selected, onChange }) => {
-  const { employees } = useERP();
+  const { employees, userAccounts } = useERP();
+  // Lịch họp lưu từ trước có thể ghi hồ sơ cũ: hiện thêm dòng đó để bỏ ra, không tính khi mời cả phòng.
+  const former = legacyPicks(userAccounts, selected);
   const links = useMemo(() => concurrentLinks(people, collectSecondments(employees || []), employees || [], todayIso()), [people, employees]);
   const groups = useMemo(() => departmentGroups(people, entity, links, deptLabel), [people, entity, links]);
   const concurrentNote = useMemo(() => {
@@ -68,10 +71,10 @@ const MeetingInvitePicker: React.FC<Props> = ({ people, entity, selected, onChan
         </div>
       )}
       <div className="max-h-36 overflow-auto">
-        {people.map((person) => (
+        {[...people, ...former].map((person) => (
           <label key={person.id} className="mr-3 inline-flex items-center gap-1 py-0.5">
             <input type="checkbox" checked={selected.includes(person.id)} onChange={(event) => onChange(event.target.checked ? [...selected, person.id] : selected.filter((id) => id !== person.id))} />
-            {person.fullName} <span className="text-slate-400">({[person.departmentName, ...(concurrentNote.get(person.id) || [])].filter(Boolean).join('; ')})</span>
+            {person.fullName} <span className="text-slate-400">({[former.some((x) => x.id === person.id) ? 'hồ sơ cũ, nên bỏ chọn' : person.departmentName, ...(concurrentNote.get(person.id) || [])].filter(Boolean).join('; ')})</span>
           </label>
         ))}
       </div>
