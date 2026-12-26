@@ -3,6 +3,7 @@ import type { ERPTask, ERPUserAccount } from '../types/erp';
 import {
   assignQueries, candidates, canFormalize, countTasks, daysLate, dueState, formalizerNames, inScope, isoOf, matchesFilter, mayAssign, meetingTasks, normalizeTask, scopesFor, searchTask, sortTasks, statusText, viewerActor,
 } from './workAssign';
+import { SECONDMENT_SEED } from './personnelSecondment';
 import { isAssigned, projectTasks } from './assignedTask';
 
 const acc = (id: string, departmentCode: string, role = 'STAFF', extra: Partial<ERPUserAccount> = {}) => ({
@@ -128,4 +129,31 @@ console.log('workAssign (giao diện): OK');
   assert.deepEqual(ids([old]), ['usr-supreme-minh'], 'chưa có hồ sơ đăng nhập thì vẫn hiện hồ sơ cũ');
   assert.deepEqual(ids([old, { ...live, status: 'LOCKED' } as ERPUserAccount]), [], 'tài khoản bị khóa thì hồ sơ cũ cũng không nhận việc');
   assert.equal(ids([acc('usr-a', 'PHONG_KINH_DOANH', 'STAFF', { email: '' }), acc('usr-b', 'PHONG_KINH_DOANH', 'STAFF', { email: '' })]).length, 2, 'thiếu email thì không gộp');
+}
+
+// Người có hồ sơ cũ trùng email vẫn giữ ghi chú kiêm nhiệm ở hồ sơ đăng nhập, kể cả khi hồ sơ nhân sự còn trỏ tới hồ sơ cũ.
+{
+  const uid = 'cUl4gAbCdEfGhIjKlMnOpQrStUv1';
+  const base = { fullName: 'TS. Hà Trần Minh', email: 'minh@mig.com.vn', entity: 'ALL' as const, departmentName: 'Ban Tổng Giám đốc' };
+  const pair = [acc('usr-supreme-minh', 'BAN_TONG_GIAM_DOC', 'SUPREME_ADMIN', base), acc(uid, 'BAN_TONG_GIAM_DOC', 'SUPREME_ADMIN', base)];
+  const on = Date.parse('2026-12-20T03:00:00Z');
+  const hasMvn = (rows: ReturnType<typeof candidates>) => rows.length === 1 && rows[0].id === uid && rows[0].concurrentNotes.some((n) => n.includes('MVN'));
+  assert.ok(hasMvn(candidates(by('troly'), pair, on, [])));
+  const emp = { id: 'emp-minh', fullName: 'Hà Trần Minh', entity: 'MIG' as const, email: 'minh@mig.com.vn', profileId: 'usr-supreme-minh', secondments: [] };
+  assert.ok(hasMvn(candidates(by('troly'), pair, on, [emp])));
+}
+{
+  const tan = acc('tan', 'BAN_TONG_GIAM_DOC', 'SUPREME_ADMIN', { fullName: 'ThS. Sử Từ Tân', entity: 'ALL', departmentName: 'Ban Tổng Giám đốc' });
+  const row = candidates(by('troly'), [tan], Date.parse('2026-12-20T03:00:00Z'), [])[0];
+  assert.ok(row.concurrentNotes.some((n) => n.includes('Quản lý sản xuất')), 'học vị trước tên không làm mất ghi chú kiêm nhiệm');
+}
+
+// Nhân sự đã kết thúc kiêm nhiệm trên hồ sơ có học vị thì mục mẫu cùng đơn vị không hiện lại.
+{
+  const uid = 'cUl4gAbCdEfGhIjKlMnOpQrStUv1';
+  const minh = acc(uid, 'BAN_TONG_GIAM_DOC', 'SUPREME_ADMIN', { fullName: 'TS. Hà Trần Minh', email: 'minh@mig.com.vn', entity: 'ALL', departmentName: 'Ban Tổng Giám đốc' });
+  const ended = { ...SECONDMENT_SEED.find((x) => x.id.includes('ha-tran-minh-mvn'))!, id: 'that-1', personName: 'TS. Hà Trần Minh', status: 'ENDED' as const, endDate: '2026-12-01' };
+  const emp = { id: 'emp-minh', fullName: 'TS. Hà Trần Minh', entity: 'MIG' as const, email: 'minh@mig.com.vn', secondments: [ended] };
+  const row = candidates(by('troly'), [minh], Date.parse('2026-12-20T03:00:00Z'), [emp])[0];
+  assert.ok(!row.concurrentNotes.some((n) => n.includes('MVN')), JSON.stringify(row.concurrentNotes));
 }
