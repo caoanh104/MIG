@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import type { ERPAsset } from '../types/erp';
 import { applyHandoverDecision, handoverApprovalIssue } from './assetHandoverApproval';
-import { buildMovementHtml, buildStocktakeHtml } from '../components/erp/officeAssets/officePrint';
+import { buildMovementHtml, buildStocktakeHtml, officePrintRecord } from '../components/erp/officeAssets/officePrint';
+import { buildAssetHandoverHtml } from './wordExportUtils';
 import {
   addCycle,
   applyLiquidation,
@@ -344,6 +345,27 @@ assert.equal(messy.items?.length, 2);
 const hostile: ERPAsset = { ...card, name: '<img src=x onerror=alert(1)>', assetCode: 'MIG-VP-0001' };
 const html = buildMovementHtml(hostile, { ...recall, purpose: 'Thu <script> hồi' });
 assert.match(html, /BIÊN BẢN THU HỒI TÀI SẢN/);
+assert.match(html, /Phòng hành chính nhân sự/);
+const officeRecallHtml = buildMovementHtml(hostile, officePrintRecord({ ...recall, purpose: 'Thu hồi' }));
+assert.match(officeRecallHtml, /Văn phòng/);
+assert.equal(officeRecallHtml.includes('Phòng hành chính nhân sự'), false);
+const legacyRecall = { ...recall, fromDepartment: undefined, purpose: 'Thu hồi cũ' };
+const legacyHtml = buildMovementHtml({ ...hostile, holderDept: 'Phòng hành chính nhân sự' }, officePrintRecord(legacyRecall, 'Phòng hành chính nhân sự'));
+assert.match(legacyHtml, /Văn phòng/);
+assert.equal(legacyHtml.includes('Phòng hành chính nhân sự'), false);
+const capPhatPrint = buildAssetHandoverHtml(card, officePrintRecord({
+  ...recall,
+  movementKind: 'CAP_PHAT',
+  toDepartment: 'Phòng hành chính nhân sự',
+}));
+assert.match(capPhatPrint, /Văn phòng/);
+assert.equal(capPhatPrint.includes('Phòng hành chính nhân sự'), false);
+const technicalPrint = buildAssetHandoverHtml(card, {
+  ...recall,
+  movementKind: 'CAP_PHAT',
+  toDepartment: 'Văn phòng – Nhân sự',
+});
+assert.match(technicalPrint, /Văn phòng – Nhân sự/);
 assert.equal(html.includes('<img'), false);
 assert.equal(html.includes('<script'), false);
 assert.match(html, /&lt;img/);

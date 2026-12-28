@@ -51,6 +51,10 @@ const claims = {
   migPcostRdEnt: 'MIG',
   migPcostRdExp: 14,
   migPcostRdScope: 'record',
+  migHrUp: 'MIG/emp-mig',
+  migHrUpExp: 1710000000000,
+  migHrRd: 'MIG/emp-mig',
+  migHrRdExp: 1710000000000,
   migStaff: true,
   passwordResetRequired: true,
   support: true,
@@ -133,6 +137,7 @@ for (const key of [
   'migNcrUp', 'migNcrUpExp', 'migNcrRd', 'migNcrRdExp',
   'migPcostUp', 'migPcostUpEnt', 'migPcostUpExp',
   'migPcostRd', 'migPcostRdEnt', 'migPcostRdExp', 'migPcostRdScope',
+  'migHrUp', 'migHrUpExp', 'migHrRd', 'migHrRdExp',
 ]) {
   assert.equal(demoted[key as keyof typeof demoted], undefined, 'demote must revoke ' + key);
 }

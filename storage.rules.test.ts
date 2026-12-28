@@ -46,6 +46,9 @@ async function main() {
   assert.match(rulesSource, /mig-pcost/);
   assert.match(rulesSource, /migPcostUp/);
   assert.match(rulesSource, /migPcostRdScope/);
+  assert.match(rulesSource, /mig-hr/);
+  assert.match(rulesSource, /migHrUp/);
+  assert.match(rulesSource, /migHrRd/);
   assert.match(rulesSource, /email_verified/);
   assert.match(rulesSource, /uid == request\.auth\.uid/);
 
@@ -788,6 +791,48 @@ async function main() {
       .put(new Uint8Array([1]), { contentType: 'application/pdf' }));
     await expectDeny('chat admin delete', chatAdmin.ref(chatPath).delete());
     await expectDeny('chat admin list', chatAdmin.ref('chat/dept_PHONG_KINH_DOANH').listAll());
+
+    const hrEmp = 'emp-mig';
+    const hrPath = (uid: string, fileId: string) => `mig-hr/MIG/${hrEmp}/${uid}/${fileId}`;
+    const hrFuture = Date.now() + 10 * 60 * 1000;
+    const hrMeta = (uid: string, contentType: string) => ({
+      contentType,
+      customMetadata: { uploaderUid: uid, entity: 'MIG', employeeId: hrEmp },
+    });
+    const hrUser = testEnv.authenticatedContext('hr-user', {
+      email: 'hr-user@mig.com.vn',
+      email_verified: true,
+      migHrUp: `MIG/${hrEmp}`,
+      migHrUpExp: hrFuture,
+    }).storage(BUCKET);
+    const hrReader = testEnv.authenticatedContext('hr-reader', {
+      email: 'hr-reader@mig.com.vn',
+      email_verified: true,
+      migHrRd: `MIG/${hrEmp}`,
+      migHrRdExp: hrFuture,
+    }).storage(BUCKET);
+    await expectAllow('hr upload png', hrUser.ref(hrPath('hr-user', 'hrfile001')).put(new Uint8Array([1, 2, 3]), hrMeta('hr-user', 'image/png')));
+    await expectAllow(
+      'hr upload docx',
+      hrUser.ref(hrPath('hr-user', 'hrdocx001')).put(new Uint8Array([1, 2, 3]), hrMeta('hr-user', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document')),
+    );
+    await expectDeny('hr upload without claim', testEnv.authenticatedContext('hr-noclaim', {
+      email: 'hr-noclaim@mig.com.vn', email_verified: true,
+    }).storage(BUCKET).ref(hrPath('hr-noclaim', 'noclaim01')).put(new Uint8Array([1]), hrMeta('hr-noclaim', 'image/png')));
+    await expectDeny('hr upload expired claim', testEnv.authenticatedContext('hr-expired', {
+      email: 'hr-expired@mig.com.vn', email_verified: true,
+      migHrUp: `MIG/${hrEmp}`, migHrUpExp: Date.now() - 1000,
+    }).storage(BUCKET).ref(hrPath('hr-expired', 'expired001')).put(new Uint8Array([1]), hrMeta('hr-expired', 'image/png')));
+    await expectDeny('hr claim for another employee', testEnv.authenticatedContext('hr-other', {
+      email: 'hr-other@mig.com.vn', email_verified: true,
+      migHrUp: 'MIG/emp-other', migHrUpExp: hrFuture,
+    }).storage(BUCKET).ref(hrPath('hr-other', 'otheremp1')).put(new Uint8Array([1]), hrMeta('hr-other', 'image/png')));
+    await expectDeny('hr zip denied', hrUser.ref(hrPath('hr-user', 'hrzip0001')).put(new Uint8Array([1]), hrMeta('hr-user', 'application/zip')));
+    await expectDeny('hr uploader cannot get without read claim', hrUser.ref(hrPath('hr-user', 'hrfile001')).getMetadata());
+    await expectAllow('hr read claim can get', hrReader.ref(hrPath('hr-user', 'hrfile001')).getMetadata());
+    await expectDeny('hr list denied', hrReader.ref(`mig-hr/MIG/${hrEmp}/hr-user`).listAll());
+    await expectDeny('anonymous cannot read hr file', guest.ref(hrPath('hr-user', 'hrfile001')).getMetadata());
+    await expectDeny('hr uploader cannot delete', hrUser.ref(hrPath('hr-user', 'hrfile001')).delete());
 
     console.log('storage.rules.test.ts: passed');
   } finally {

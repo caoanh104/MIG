@@ -455,6 +455,9 @@ async function main() {
   await expectDeny('bad date is rejected', updateDoc(doc(hrDb, 'erp_employee_private', 'emp-mig'), { dateOfBirth: '11/12/1990', updatedByUid: 'hr-mig' }));
   await expectAllow('ISO date is accepted', updateDoc(doc(hrDb, 'erp_employee_private', 'emp-mig'), { dateOfBirth: '1990-01-02', updatedByUid: 'hr-mig' }));
   await expectDeny('tax code shorter than 10 digits is rejected', updateDoc(doc(hrDb, 'erp_employee_private', 'emp-mig'), { taxCode: '123456789', updatedByUid: 'hr-mig' }));
+  await expectAllow('10-digit tax code is accepted', updateDoc(doc(hrDb, 'erp_employee_private', 'emp-mig'), { taxCode: '0123456789', updatedByUid: 'hr-mig' }));
+  await expectAllow('12-digit personal tax code is accepted', updateDoc(doc(hrDb, 'erp_employee_private', 'emp-mig'), { taxCode: '040189001186', updatedByUid: 'hr-mig' }));
+  await expectAllow('13-digit tax code is accepted', updateDoc(doc(hrDb, 'erp_employee_private', 'emp-mig'), { taxCode: '0123456789012', updatedByUid: 'hr-mig' }));
   await expectDeny('31 annexes are rejected', setDoc(doc(hrDb, 'erp_employee_hr', 'emp-rows'), hr('emp-rows', 'MIG', '', 'hr-mig', 31)));
   await expectAllow('30 annexes are accepted', setDoc(doc(hrDb, 'erp_employee_hr', 'emp-rows'), hr('emp-rows', 'MIG', '', 'hr-mig', 30)));
   await expectDeny(

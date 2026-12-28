@@ -3,6 +3,7 @@ import { printHtmlDocument } from '../../../utils/printUtils';
 import { exportAssetHandoverToWord, printAssetHandoverA4 } from '../../../utils/wordExportUtils';
 import type { AssetAssignmentRecord, ERPAsset } from '../../../types/erp';
 import { movementLabel, stockResultLabel, stockSummary, type OfficeDoc } from '../../../utils/officeAssets';
+import { officeAssetVisibleDeptName } from '../../../utils/officeAssetDept';
 
 const e = escapeHtmlStrict;
 
@@ -79,6 +80,16 @@ export function buildStocktakeHtml(doc: OfficeDoc, companyName: string, printedO
       </tr>
     </table>
   `;
+}
+
+/** Bản in cấp phát văn phòng hiện Văn phòng thay cho tên phòng cũ. Không đổi bản ghi đã lưu. */
+export function officePrintRecord(record: AssetAssignmentRecord, holderDept = ''): AssetAssignmentRecord {
+  const fromDepartment = record.fromDepartment || holderDept;
+  return {
+    ...record,
+    fromDepartment: fromDepartment ? officeAssetVisibleDeptName('', fromDepartment) : record.fromDepartment,
+    toDepartment: officeAssetVisibleDeptName('', record.toDepartment),
+  };
 }
 
 export function printMovementA4(asset: ERPAsset, record?: AssetAssignmentRecord): void {

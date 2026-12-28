@@ -45,6 +45,11 @@ export const GRANT_CLAIM_KEYS = [
   'migPcostRdEnt',
   'migPcostRdExp',
   'migPcostRdScope',
+  // Tệp hồ sơ nhân viên, hết hạn 10 phút. Gỡ khi khóa hoặc hạ quyền.
+  'migHrUp',
+  'migHrUpExp',
+  'migHrRd',
+  'migHrRdExp',
 ] as const;
 
 export interface AccessProfile {

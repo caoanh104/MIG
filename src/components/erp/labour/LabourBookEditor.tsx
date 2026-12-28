@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Modal } from '../../common/Modal';
 import { X } from 'lucide-react';
 import type { ERPEmployee } from '../../../types/erp';
+import { EmployeeDossierPanel } from './EmployeeDossierPanel';
 import {
   EmployeeHr,
   EmployeePrivate,
@@ -28,11 +29,12 @@ export interface LabourDraft {
   hr: EmployeeHr;
 }
 
-type Tab = 'personal' | 'papers' | 'contracts' | 'pay' | 'end';
+type Tab = 'personal' | 'papers' | 'files' | 'contracts' | 'pay' | 'end';
 
 const TABS: Array<{ id: Tab; label: string }> = [
   { id: 'personal', label: 'Cá nhân' },
   { id: 'papers', label: 'CCCD & thuế' },
+  { id: 'files', label: 'Hồ sơ' },
   { id: 'contracts', label: 'Hợp đồng' },
   { id: 'pay', label: 'Lương & bảo hiểm' },
   { id: 'end', label: 'Chấm dứt' }
@@ -202,7 +204,8 @@ export const LabourBookEditor: React.FC<{
                 <input disabled={lock} className={INPUT} value={priv.cccdIssuePlace} onChange={(e) => setPrivField({ cccdIssuePlace: e.target.value })} maxLength={200} />
               </Field>
               <Field label="Mã số thuế">
-                <input disabled={lock} className={INPUT} value={priv.taxCode} onChange={(e) => setPrivField({ taxCode: e.target.value })} />
+                <input disabled={lock} className={INPUT} inputMode="numeric" value={priv.taxCode} onChange={(e) => setPrivField({ taxCode: e.target.value })} />
+                <span className="mt-1 block text-[11px] text-slate-500">Nhận 10, 12 hoặc 13 chữ số. Mã số thuế cá nhân hiện nay thường trùng số CCCD 12 số.</span>
               </Field>
               <Field label="Ngày đăng ký thuế">
                 <input disabled={lock} type="date" className={INPUT} value={priv.taxRegDate} onChange={(e) => setPrivField({ taxRegDate: e.target.value })} />
@@ -211,6 +214,17 @@ export const LabourBookEditor: React.FC<{
                 <input disabled={lock} className={INPUT} value={priv.taxRegPlace} onChange={(e) => setPrivField({ taxRegPlace: e.target.value })} maxLength={200} />
               </Field>
             </div>
+          )}
+          {tab === 'files' && (
+            employee.id ? (
+              <EmployeeDossierPanel
+                employeeId={employee.id}
+                entity={employee.entity}
+                canWrite={!lock}
+              />
+            ) : (
+              <p className="text-xs text-slate-500">Hãy lưu hồ sơ nhân viên trước khi tải giấy tờ.</p>
+            )
           )}
           {tab === 'contracts' && (
             <div className="space-y-4">
