@@ -327,6 +327,48 @@ service firebase.storage {
       allow delete: if signedIn() && notLocked() && request.auth.token.get('admin', false) == true;
     }
 
+    // Tệp hồ sơ nhân viên. Storage không đọc Firestore.
+    // Create cần claim migHrUp còn hạn. Get chỉ bằng claim migHrRd còn hạn.
+    function hrEntityOk(entity) {
+      return entity == 'MIG' || entity == 'MVN' || entity == 'MSG';
+    }
+    function hrEmpOk(employeeId) {
+      return employeeId.matches('^[A-Za-z0-9_-]{1,128}$');
+    }
+    function hrFileOk(fileId) {
+      return fileId.matches('^[A-Za-z0-9_.-]{8,160}$');
+    }
+    function hrUpOk(entity, employeeId) {
+      return request.auth.token.get('migHrUp', '') == entity + '/' + employeeId &&
+        request.auth.token.get('migHrUpExp', 0) > request.time.toMillis();
+    }
+    function hrRdOk(entity, employeeId) {
+      return request.auth.token.get('migHrRd', '') == entity + '/' + employeeId &&
+        request.auth.token.get('migHrRdExp', 0) > request.time.toMillis();
+    }
+    function hrTypeSizeOk() {
+      return request.resource.size > 0 &&
+        request.resource.size <= 10485760 &&
+        request.resource.contentType in [
+          'image/png', 'image/jpeg', 'image/webp', 'image/heic', 'image/heif',
+          'application/pdf',
+          'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+        ];
+    }
+    match /mig-hr/{entity}/{employeeId}/{uid}/{fileId} {
+      allow get: if hrEntityOk(entity) && hrEmpOk(employeeId) &&
+        signedIn() && notLocked() && emailVerified() && hrRdOk(entity, employeeId);
+      allow create: if signedIn() && notLocked() && emailVerified() &&
+        hrEntityOk(entity) && hrEmpOk(employeeId) && hrFileOk(fileId) &&
+        uid == request.auth.uid && hrUpOk(entity, employeeId) && hrTypeSizeOk() &&
+        request.resource.metadata.get('uploaderUid', '') == request.auth.uid &&
+        request.resource.metadata.get('entity', '') == entity &&
+        request.resource.metadata.get('employeeId', '') == employeeId;
+      allow list: if false;
+      allow update: if false;
+      allow delete: if signedIn() && notLocked() && request.auth.token.get('admin', false) == true;
+    }
+
     // Tệp nhắn tin: client không đọc/ghi trực tiếp. Hàm grantChatFile kiểm tra thành viên
     // phòng trong CSDL có tên rồi trả URL ký sẵn v4 10 phút (URL ký không đi qua rules).
     match /chat/{allPaths=**} {

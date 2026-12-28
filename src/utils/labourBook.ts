@@ -563,7 +563,10 @@ export function personalFieldIssues(
   const cccd = digitsOnly(priv.cccdNo);
   if (cccd && (cccd.length < 9 || cccd.length > 12)) issues.push('Số CCCD phải từ 9 đến 12 chữ số.');
   const tax = digitsOnly(priv.taxCode);
-  if (tax && tax.length !== 10 && tax.length !== 13) issues.push('Mã số thuế phải có 10 hoặc 13 chữ số.');
+  // MST cá nhân cũ 10 số, MST phụ thuộc 13 số, và từ 01/07/2025 mã số thuế cá nhân là số CCCD 12 số.
+  if (tax && tax.length !== 10 && tax.length !== 12 && tax.length !== 13) {
+    issues.push('Mã số thuế phải có 10, 12 hoặc 13 chữ số.');
+  }
   for (const issue of [
     dateIssue('Ngày sinh', priv.dateOfBirth, today, true),
     dateIssue('Ngày cấp CCCD', priv.cccdIssueDate, today, true),

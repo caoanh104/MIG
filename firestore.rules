@@ -2388,6 +2388,28 @@ match /erp_employee_private/{docId} {
     );
   allow delete: if subsystemCanonicalAdmin();
 }
+match /erp_employee_files/{docId} {
+  function fShape() {
+    return incoming().keys().hasOnly(['id','employeeId','entity','kind','name','storagePath','contentType','size','uploadedAt','uploadedByUid']) &&
+      incoming().id == docId &&
+      incoming().employeeId is string && incoming().employeeId.size() > 0 && incoming().employeeId.size() <= 128 &&
+      entOk(incoming().entity) &&
+      incoming().kind in ['CCCD','BANG_CAP','HOP_DONG','ANH_CA_NHAN','KHAC'] &&
+      incoming().name is string && incoming().name.size() > 0 && incoming().name.size() <= 200 &&
+      incoming().storagePath is string && incoming().storagePath.size() <= 400 &&
+      incoming().storagePath.matches('^mig-hr/(MIG|MVN|MSG)/[A-Za-z0-9_-]+/[A-Za-z0-9_-]+/[A-Za-z0-9_.-]{8,160}$') &&
+      incoming().contentType is string && incoming().contentType.size() <= 120 &&
+      incoming().size is int && incoming().size > 0 && incoming().size <= 10485760 &&
+      incoming().uploadedAt is string && incoming().uploadedAt.size() <= 40 &&
+      incoming().uploadedByUid == request.auth.uid;
+  }
+  allow get: if gateRead();
+  allow list: if gate('list',{},false);
+  allow create: if hasValidId(docId) && fShape() && gate('write',incoming(),true) &&
+    exists(/databases/$(database)/documents/erp_employees/$(incoming().employeeId));
+  allow update: if false;
+  allow delete: if gate('write',existing(),true);
+}
 match /erp_employee_hr/{docId} {
   function monthOk(f) {
     return !(f in incoming())||(incoming()[f] is string &&

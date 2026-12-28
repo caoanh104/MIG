@@ -331,6 +331,14 @@
         { "fieldPath": "status", "order": "ASCENDING" },
         { "fieldPath": "body.subject", "order": "ASCENDING" }
       ]
+    },
+    {
+      "collectionGroup": "erp_employee_files",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "employeeId", "order": "ASCENDING" },
+        { "fieldPath": "entity", "order": "ASCENDING" }
+      ]
     }
   ],
   "fieldOverrides": []

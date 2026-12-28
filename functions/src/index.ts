@@ -590,6 +590,9 @@ export { writeOfficeAdmin } from './officeAdminCallables';
 // trên bucket mig-enterprise-support. Không triển khai trong PR này:
 //   firebase deploy --only functions:mig:grantNcrFile --project leafy-summer-428518-c1
 export { grantNcrFile } from './ncrFileCallables';
+// Tệp hồ sơ nhân viên (CCCD, bằng cấp, hợp đồng, ảnh). Không triển khai trong PR này:
+//   firebase deploy --only functions:mig:grantHrFile --project leafy-summer-428518-c1
+export { grantHrFile } from './hrFileCallables';
 
 // Mục 26 Công văn & Con dấu: ghi qua máy chủ (rules chỉ còn quyền đọc/xoá).
 //   firebase deploy --only functions:mig:writeOfficeRegister --project leafy-summer-428518-c1
