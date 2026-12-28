@@ -22,8 +22,8 @@ export function buildMovementHtml(asset: ERPAsset, record: AssetAssignmentRecord
       <h1 class="font-bold" style="font-size:16pt;margin:14pt 0 4pt;">${heading}</h1>
       <div>Số: ${e(record.handoverCode)} · Ngày: ${e(record.date)} · Pháp nhân: ${e(asset.entity)}</div>
     </div>
-    <p><strong>Bên giao:</strong> ${e(record.fromPerson)} — ${e(officeAssetVisibleDeptName('', record.fromDepartment || asset.holderDept || ''))}</p>
-    <p><strong>Bên nhận:</strong> ${e(record.toPerson)} ${record.toPosition ? `(${e(record.toPosition)})` : ''} — ${e(officeAssetVisibleDeptName('', record.toDepartment))}</p>
+    <p><strong>Bên giao:</strong> ${e(record.fromPerson)} — ${e(record.fromDepartment || asset.holderDept || '')}</p>
+    <p><strong>Bên nhận:</strong> ${e(record.toPerson)} ${record.toPosition ? `(${e(record.toPosition)})` : ''} — ${e(record.toDepartment)}</p>
     <p><strong>Vị trí mới:</strong> ${e(record.location)}${record.room ? ` · Phòng: ${e(record.room)}` : ''}</p>
     <table>
       <thead>
@@ -93,33 +93,31 @@ export function officePrintRecord(record: AssetAssignmentRecord): AssetAssignmen
 
 export function printMovementA4(asset: ERPAsset, record?: AssetAssignmentRecord): void {
   const chosen = record || asset.assignmentHistory?.[0];
-  const shown = chosen ? officePrintRecord(chosen) : chosen;
-  if (shown?.movementKind === 'THU_HOI' || shown?.movementKind === 'DIEU_CHUYEN') {
+  if (chosen?.movementKind === 'THU_HOI' || chosen?.movementKind === 'DIEU_CHUYEN') {
     printHtmlDocument(
-      `Biên bản ${movementLabel(shown.movementKind)} ${asset.assetCode}`,
-      buildMovementHtml(asset, shown),
+      `Biên bản ${movementLabel(chosen.movementKind)} ${asset.assetCode}`,
+      buildMovementHtml(asset, chosen),
     );
     return;
   }
-  printAssetHandoverA4(asset, shown);
+  printAssetHandoverA4(asset, chosen);
 }
 
 export function downloadMovementWord(asset: ERPAsset, record?: AssetAssignmentRecord): void {
   const chosen = record || asset.assignmentHistory?.[0];
-  const shown = chosen ? officePrintRecord(chosen) : chosen;
-  if (shown?.movementKind === 'THU_HOI' || shown?.movementKind === 'DIEU_CHUYEN') {
-    const html = `<!DOCTYPE html><html><head><meta charset="utf-8"></head><body>${buildMovementHtml(asset, shown)}</body></html>`;
+  if (chosen?.movementKind === 'THU_HOI' || chosen?.movementKind === 'DIEU_CHUYEN') {
+    const html = `<!DOCTYPE html><html><head><meta charset="utf-8"></head><body>${buildMovementHtml(asset, chosen)}</body></html>`;
     const url = URL.createObjectURL(new Blob([html], { type: 'application/msword' }));
     const link = document.createElement('a');
     link.href = url;
-    link.download = `Bien_ban_${shown.movementKind}_${asset.assetCode}.doc`;
+    link.download = `Bien_ban_${chosen.movementKind}_${asset.assetCode}.doc`;
     document.body.appendChild(link);
     link.click();
     link.remove();
     window.setTimeout(() => URL.revokeObjectURL(url), 1500);
     return;
   }
-  exportAssetHandoverToWord(asset, shown);
+  exportAssetHandoverToWord(asset, chosen);
 }
 
 export function printStocktakeA4(doc: OfficeDoc): void {

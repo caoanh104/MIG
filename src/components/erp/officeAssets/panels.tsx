@@ -62,7 +62,7 @@ import {
 } from '../../../utils/officeAssets';
 import { markAssetQrLiquidated } from '../../../lib/firebase';
 import { allocateOfficeCodes, commitDisposal, commitReceipt } from '../../../lib/officeAssetApi';
-import { printMovementA4, printStocktakeA4 } from './officePrint';
+import { officePrintRecord, printMovementA4, printStocktakeA4 } from './officePrint';
 import { compressPhoto } from './photo';
 
 const input = 'w-full rounded-lg border border-slate-300 bg-white p-2 text-xs';
@@ -734,12 +734,12 @@ function Movement(props: PanelProps) {
         await props.fileMovementApproval(next, record.id, `${movementLabel(kind)} ${next.assetCode} cho ${record.toPerson}`);
       } catch {
         props.onShowToast('Đã ghi biên bản và đổi người giữ. Tờ trình chưa gửi được — không bấm lưu lại.', 'info');
-        printMovementA4(next, record);
+        printMovementA4(next, officePrintRecord(record));
         return;
       }
       props.audit(kind, next.id, next.assetCode, record.purpose, next.entity);
       props.onShowToast(`Đã ghi ${movementLabel(kind).toLowerCase()} và trình biên bản.`, 'success');
-      printMovementA4(next, record);
+      printMovementA4(next, officePrintRecord(record));
     } catch (error) {
       props.onShowToast(officeSaveError(error), 'error');
     } finally {
@@ -795,7 +795,7 @@ function Movement(props: PanelProps) {
                 <span className="font-bold text-blue-700">{movementLabel(record.movementKind)} · {record.handoverCode}</span>
                 <span className="text-slate-500"> · {record.date} · {record.toPerson} · {officeAssetVisibleDeptName('', record.toDepartment)}</span>
               </div>
-              <button type="button" className={ghost} onClick={() => printMovementA4(asset, record)}><Printer className="mr-1 inline h-3.5 w-3.5" />In A4</button>
+              <button type="button" className={ghost} onClick={() => printMovementA4(asset, officePrintRecord(record))}><Printer className="mr-1 inline h-3.5 w-3.5" />In A4</button>
             </div>
           ))}
           {(asset.assignmentHistory || []).length === 0 && <p className="text-xs text-slate-500">Chưa có lần bàn giao nào.</p>}
