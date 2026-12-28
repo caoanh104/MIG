@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import type { ERPAsset } from '../types/erp';
 import { applyHandoverDecision, handoverApprovalIssue } from './assetHandoverApproval';
-import { buildMovementHtml, buildStocktakeHtml } from '../components/erp/officeAssets/officePrint';
+import { buildMovementHtml, buildStocktakeHtml, officePrintRecord } from '../components/erp/officeAssets/officePrint';
+import { buildAssetHandoverHtml } from './wordExportUtils';
 import {
   addCycle,
   applyLiquidation,
@@ -346,6 +347,13 @@ const html = buildMovementHtml(hostile, { ...recall, purpose: 'Thu <script> hồ
 assert.match(html, /BIÊN BẢN THU HỒI TÀI SẢN/);
 assert.match(html, /Văn phòng/);
 assert.equal(html.includes('Phòng hành chính nhân sự'), false);
+const capPhatPrint = buildAssetHandoverHtml(card, officePrintRecord({
+  ...recall,
+  movementKind: 'CAP_PHAT',
+  toDepartment: 'Phòng hành chính nhân sự',
+}));
+assert.match(capPhatPrint, /Văn phòng/);
+assert.equal(capPhatPrint.includes('Phòng hành chính nhân sự'), false);
 assert.equal(html.includes('<img'), false);
 assert.equal(html.includes('<script'), false);
 assert.match(html, /&lt;img/);

@@ -82,33 +82,44 @@ export function buildStocktakeHtml(doc: OfficeDoc, companyName: string, printedO
   `;
 }
 
+/** Bản in cấp phát văn phòng hiện Văn phòng thay cho tên phòng cũ. Không đổi bản ghi đã lưu. */
+export function officePrintRecord(record: AssetAssignmentRecord): AssetAssignmentRecord {
+  return {
+    ...record,
+    fromDepartment: record.fromDepartment ? officeAssetVisibleDeptName('', record.fromDepartment) : record.fromDepartment,
+    toDepartment: officeAssetVisibleDeptName('', record.toDepartment),
+  };
+}
+
 export function printMovementA4(asset: ERPAsset, record?: AssetAssignmentRecord): void {
   const chosen = record || asset.assignmentHistory?.[0];
-  if (chosen?.movementKind === 'THU_HOI' || chosen?.movementKind === 'DIEU_CHUYEN') {
+  const shown = chosen ? officePrintRecord(chosen) : chosen;
+  if (shown?.movementKind === 'THU_HOI' || shown?.movementKind === 'DIEU_CHUYEN') {
     printHtmlDocument(
-      `Biên bản ${movementLabel(chosen.movementKind)} ${asset.assetCode}`,
-      buildMovementHtml(asset, chosen),
+      `Biên bản ${movementLabel(shown.movementKind)} ${asset.assetCode}`,
+      buildMovementHtml(asset, shown),
     );
     return;
   }
-  printAssetHandoverA4(asset, chosen);
+  printAssetHandoverA4(asset, shown);
 }
 
 export function downloadMovementWord(asset: ERPAsset, record?: AssetAssignmentRecord): void {
   const chosen = record || asset.assignmentHistory?.[0];
-  if (chosen?.movementKind === 'THU_HOI' || chosen?.movementKind === 'DIEU_CHUYEN') {
-    const html = `<!DOCTYPE html><html><head><meta charset="utf-8"></head><body>${buildMovementHtml(asset, chosen)}</body></html>`;
+  const shown = chosen ? officePrintRecord(chosen) : chosen;
+  if (shown?.movementKind === 'THU_HOI' || shown?.movementKind === 'DIEU_CHUYEN') {
+    const html = `<!DOCTYPE html><html><head><meta charset="utf-8"></head><body>${buildMovementHtml(asset, shown)}</body></html>`;
     const url = URL.createObjectURL(new Blob([html], { type: 'application/msword' }));
     const link = document.createElement('a');
     link.href = url;
-    link.download = `Bien_ban_${chosen.movementKind}_${asset.assetCode}.doc`;
+    link.download = `Bien_ban_${shown.movementKind}_${asset.assetCode}.doc`;
     document.body.appendChild(link);
     link.click();
     link.remove();
     window.setTimeout(() => URL.revokeObjectURL(url), 1500);
     return;
   }
-  exportAssetHandoverToWord(asset, chosen);
+  exportAssetHandoverToWord(asset, shown);
 }
 
 export function printStocktakeA4(doc: OfficeDoc): void {

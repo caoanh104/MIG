@@ -98,45 +98,33 @@ export async function uploadHrEmployeeFiles(
     files: planned.map((item) => ({ leaf: item.leaf, contentType: item.contentType, size: item.file.size })),
   });
   const uploaded: HrEmployeeFile[] = [];
-  const failed: string[] = [];
   for (const item of planned) {
-    try {
-      const storagePath = `${grant.storagePrefix}${item.leaf}`;
-      if (!hrStoragePathOk(grant.entity, employeeId, storagePath)) {
-        throw new Error('Đường dẫn lưu tệp không thuộc hồ sơ này.');
-      }
-      const fileRef = ref(storage, storagePath);
-      await new Promise<void>((resolve, reject) => {
-        const task = uploadBytesResumable(fileRef, item.file, {
-          contentType: item.contentType,
-          customMetadata: { uploaderUid: uid, entity: grant.entity, employeeId },
-        });
-        task.on('state_changed', () => undefined, reject, () => resolve());
-      });
-      const record: HrEmployeeFile = {
-        id: sanitizeDocId(item.leaf),
-        employeeId,
-        entity,
-        kind,
-        name: item.file.name.slice(0, 200),
-        storagePath,
-        contentType: item.contentType,
-        size: item.file.size,
-        uploadedAt: new Date().toISOString(),
-        uploadedByUid: uid,
-      };
-      await setDoc(doc(db, HR_FILE_COLLECTION, record.id), record);
-      uploaded.push(record);
-    } catch (error) {
-      failed.push(item.file.name || item.leaf);
-      if (uploaded.length === 0 && failed.length === planned.length && planned.length === 1) {
-        throw error instanceof Error ? error : new Error('Không tải được tệp lên.');
-      }
+    const storagePath = `${grant.storagePrefix}${item.leaf}`;
+    if (!hrStoragePathOk(grant.entity, employeeId, storagePath)) {
+      throw new Error('Đường dẫn lưu tệp không thuộc hồ sơ này.');
     }
-  }
-  if (failed.length > 0) {
-    const saved = uploaded.length > 0 ? ` Đã lưu ${uploaded.length} tệp trước đó.` : '';
-    throw new Error(`Không tải được: ${failed.join(', ')}.${saved}`);
+    const fileRef = ref(storage, storagePath);
+    await new Promise<void>((resolve, reject) => {
+      const task = uploadBytesResumable(fileRef, item.file, {
+        contentType: item.contentType,
+        customMetadata: { uploaderUid: uid, entity: grant.entity, employeeId },
+      });
+      task.on('state_changed', () => undefined, reject, () => resolve());
+    });
+    const record: HrEmployeeFile = {
+      id: sanitizeDocId(item.leaf),
+      employeeId,
+      entity,
+      kind,
+      name: item.file.name.slice(0, 200),
+      storagePath,
+      contentType: item.contentType,
+      size: item.file.size,
+      uploadedAt: new Date().toISOString(),
+      uploadedByUid: uid,
+    };
+    await setDoc(doc(db, HR_FILE_COLLECTION, record.id), record);
+    uploaded.push(record);
   }
   return uploaded;
 }
