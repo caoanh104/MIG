@@ -349,6 +349,10 @@ assert.match(html, /Phòng hành chính nhân sự/);
 const officeRecallHtml = buildMovementHtml(hostile, officePrintRecord({ ...recall, purpose: 'Thu hồi' }));
 assert.match(officeRecallHtml, /Văn phòng/);
 assert.equal(officeRecallHtml.includes('Phòng hành chính nhân sự'), false);
+const legacyRecall = { ...recall, fromDepartment: undefined, purpose: 'Thu hồi cũ' };
+const legacyHtml = buildMovementHtml({ ...hostile, holderDept: 'Phòng hành chính nhân sự' }, officePrintRecord(legacyRecall, 'Phòng hành chính nhân sự'));
+assert.match(legacyHtml, /Văn phòng/);
+assert.equal(legacyHtml.includes('Phòng hành chính nhân sự'), false);
 const capPhatPrint = buildAssetHandoverHtml(card, officePrintRecord({
   ...recall,
   movementKind: 'CAP_PHAT',

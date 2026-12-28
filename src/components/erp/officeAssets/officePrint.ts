@@ -83,10 +83,11 @@ export function buildStocktakeHtml(doc: OfficeDoc, companyName: string, printedO
 }
 
 /** Bản in cấp phát văn phòng hiện Văn phòng thay cho tên phòng cũ. Không đổi bản ghi đã lưu. */
-export function officePrintRecord(record: AssetAssignmentRecord): AssetAssignmentRecord {
+export function officePrintRecord(record: AssetAssignmentRecord, holderDept = ''): AssetAssignmentRecord {
+  const fromDepartment = record.fromDepartment || holderDept;
   return {
     ...record,
-    fromDepartment: record.fromDepartment ? officeAssetVisibleDeptName('', record.fromDepartment) : record.fromDepartment,
+    fromDepartment: fromDepartment ? officeAssetVisibleDeptName('', fromDepartment) : record.fromDepartment,
     toDepartment: officeAssetVisibleDeptName('', record.toDepartment),
   };
 }
