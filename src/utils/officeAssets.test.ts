@@ -344,6 +344,8 @@ assert.equal(messy.items?.length, 2);
 const hostile: ERPAsset = { ...card, name: '<img src=x onerror=alert(1)>', assetCode: 'MIG-VP-0001' };
 const html = buildMovementHtml(hostile, { ...recall, purpose: 'Thu <script> hồi' });
 assert.match(html, /BIÊN BẢN THU HỒI TÀI SẢN/);
+assert.match(html, /Văn phòng/);
+assert.equal(html.includes('Phòng hành chính nhân sự'), false);
 assert.equal(html.includes('<img'), false);
 assert.equal(html.includes('<script'), false);
 assert.match(html, /&lt;img/);

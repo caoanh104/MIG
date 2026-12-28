@@ -49,10 +49,14 @@ export const EmployeeDossierPanel: React.FC<{
     setMessage('');
     try {
       await uploadHrEmployeeFiles(employeeId, entity, kind, Array.from(list), files.length);
-      await reload();
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'Không tải được tệp lên.');
     } finally {
+      try {
+        await reload();
+      } catch (error) {
+        setMessage((current) => current || (error instanceof Error ? error.message : 'Không tải lại được danh sách hồ sơ.'));
+      }
       setBusy(false);
     }
   };

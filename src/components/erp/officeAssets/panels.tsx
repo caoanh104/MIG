@@ -793,7 +793,7 @@ function Movement(props: PanelProps) {
             <div key={record.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 p-2 text-xs">
               <div>
                 <span className="font-bold text-blue-700">{movementLabel(record.movementKind)} · {record.handoverCode}</span>
-                <span className="text-slate-500"> · {record.date} · {record.toPerson} · {record.toDepartment}</span>
+                <span className="text-slate-500"> · {record.date} · {record.toPerson} · {officeAssetVisibleDeptName('', record.toDepartment)}</span>
               </div>
               <button type="button" className={ghost} onClick={() => printMovementA4(asset, record)}><Printer className="mr-1 inline h-3.5 w-3.5" />In A4</button>
             </div>

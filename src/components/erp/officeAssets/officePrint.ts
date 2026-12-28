@@ -3,6 +3,7 @@ import { printHtmlDocument } from '../../../utils/printUtils';
 import { exportAssetHandoverToWord, printAssetHandoverA4 } from '../../../utils/wordExportUtils';
 import type { AssetAssignmentRecord, ERPAsset } from '../../../types/erp';
 import { movementLabel, stockResultLabel, stockSummary, type OfficeDoc } from '../../../utils/officeAssets';
+import { officeAssetVisibleDeptName } from '../../../utils/officeAssetDept';
 
 const e = escapeHtmlStrict;
 
@@ -21,8 +22,8 @@ export function buildMovementHtml(asset: ERPAsset, record: AssetAssignmentRecord
       <h1 class="font-bold" style="font-size:16pt;margin:14pt 0 4pt;">${heading}</h1>
       <div>Số: ${e(record.handoverCode)} · Ngày: ${e(record.date)} · Pháp nhân: ${e(asset.entity)}</div>
     </div>
-    <p><strong>Bên giao:</strong> ${e(record.fromPerson)} — ${e(record.fromDepartment || asset.holderDept || '')}</p>
-    <p><strong>Bên nhận:</strong> ${e(record.toPerson)} ${record.toPosition ? `(${e(record.toPosition)})` : ''} — ${e(record.toDepartment)}</p>
+    <p><strong>Bên giao:</strong> ${e(record.fromPerson)} — ${e(officeAssetVisibleDeptName('', record.fromDepartment || asset.holderDept || ''))}</p>
+    <p><strong>Bên nhận:</strong> ${e(record.toPerson)} ${record.toPosition ? `(${e(record.toPosition)})` : ''} — ${e(officeAssetVisibleDeptName('', record.toDepartment))}</p>
     <p><strong>Vị trí mới:</strong> ${e(record.location)}${record.room ? ` · Phòng: ${e(record.room)}` : ''}</p>
     <table>
       <thead>
