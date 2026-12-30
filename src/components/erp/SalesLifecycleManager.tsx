@@ -886,32 +886,39 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
       }
 
       if (existingLead) {
-        if (!clamped.held) {
-          const updatedLead: ERPLead = {
-            ...existingLead,
-            stage: appliedStage,
-            probability: stageMeta.prob,
-            estimatedValue: Number(reportEstimatedValue) || existingLead.estimatedValue,
-            notes: `[Báo cáo từ ${act.code}]: ${reportOutcome.trim()} → Bước tiếp: ${reportNextAction.trim()}`,
-            stageHistory: [
-              ...(existingLead.stageHistory || []),
-              {
-                id: `stg-${Date.now()}`,
-                fromStage: existingLead.stage,
-                toStage: appliedStage,
-                changedAt: new Date().toLocaleDateString('vi-VN'),
-                changedBy: actorName,
-                durationDays: 2,
-                note: `Chuyển bước từ kết quả hoạt động ${act.code}: ${reportOutcome.trim()}`
-              }
-            ],
-            updatedAt: new Date().toISOString()
-          };
-          await upsertLead(updatedLead);
-        }
-        linkedOpportunityId = existingLead.id;
-        linkedOpportunityCode = existingLead.code;
-        generatedRecordCode = existingLead.code;
+        const reportNote = `[Báo cáo từ ${act.code}]: ${reportOutcome.trim()} → Bước tiếp: ${reportNextAction.trim()}`;
+        const nextValue = Number(reportEstimatedValue) || existingLead.estimatedValue;
+        const updatedLead: ERPLead = clamped.held
+          ? {
+              ...existingLead,
+              estimatedValue: nextValue,
+              notes: reportNote,
+              updatedAt: new Date().toISOString()
+            }
+          : {
+              ...existingLead,
+              stage: appliedStage,
+              probability: stageMeta.prob,
+              estimatedValue: nextValue,
+              notes: reportNote,
+              stageHistory: [
+                ...(existingLead.stageHistory || []),
+                {
+                  id: `stg-${Date.now()}`,
+                  fromStage: existingLead.stage,
+                  toStage: appliedStage,
+                  changedAt: new Date().toLocaleDateString('vi-VN'),
+                  changedBy: actorName,
+                  durationDays: 2,
+                  note: `Chuyển bước từ kết quả hoạt động ${act.code}: ${reportOutcome.trim()}`
+                }
+              ],
+              updatedAt: new Date().toISOString()
+            };
+        await upsertLead(updatedLead);
+        linkedOpportunityId = updatedLead.id;
+        linkedOpportunityCode = updatedLead.code;
+        generatedRecordCode = updatedLead.code;
       } else {
         const newLeadCode = nextSeriesCode(leads.map((item) => item.code), `OPP-${vietnamYear()}-`, { floor: 101 });
         const newLead: ERPLead = {
