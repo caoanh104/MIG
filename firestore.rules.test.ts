@@ -5236,6 +5236,28 @@ async function main() {
         costPrice: 40, maxDiscountPercentWithoutApproval: 5, maxAutoDiscountPercent: 5, entity: 'MIG',
       })
     );
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'erp_users', 'kd04-rd-stale'), kd04User('kd04-rd-stale', {
+        departmentCode: 'KHOI_RD_CONG_NGHE', entity: 'MIG',
+      }));
+    });
+    const staleBoard = testEnv.authenticatedContext('kd04-rd-stale', {
+      email: 'kd04-rd-stale@mig.com.vn',
+      email_verified: true,
+      departmentCode: 'BAN_TONG_GIAM_DOC',
+    }).firestore();
+    await expectAllow(
+      'R&D MIG có claim Ban TGĐ cũ vẫn tạo được chính sách MIG',
+      setDoc(doc(staleBoard, 'erp_price_policies', 'pol-stale-mig'), {
+        id: 'pol-stale-mig', code: 'GIA-STALE', productName: 'RD', basePrice: 100, listPrice: 100, entity: 'MIG',
+      })
+    );
+    await expectDeny(
+      'claim Ban TGĐ cũ không cho hồ sơ R&D MIG tạo chính sách MVN',
+      setDoc(doc(staleBoard, 'erp_price_policies', 'pol-stale-mvn'), {
+        id: 'pol-stale-mvn', code: 'GIA-STALE2', productName: 'RD', basePrice: 100, listPrice: 100, entity: 'MVN',
+      })
+    );
   }
 
   await testEnv.cleanup();

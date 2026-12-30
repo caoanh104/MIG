@@ -2040,7 +2040,10 @@ service cloud.firestore {
         let list = admin || ((uidHit || linked) ? kd04ProfileList(actor) : kd04ClaimList());
         let cost = admin || ((uidHit || linked) ? kd04ProfileCost(actor) : kd04ClaimCost());
         let cap = admin || ((uidHit || linked) ? kd04ProfileCap(actor) : kd04ClaimCap());
-        let sees = admin || kd04ClaimBoard() || ((uidHit || linked) && activeSees(actor, incoming()));
+        // Claim Ban TGĐ chỉ mở tạo khi chưa có hồ sơ. Có hồ sơ thì xem theo pháp nhân của hồ sơ.
+        let sees = admin ||
+          (!(uidHit || linked) && kd04ClaimBoard()) ||
+          ((uidHit || linked) && activeSees(actor, incoming()));
         return sees &&
           (list || cost || cap) &&
           (cost || !('costPrice' in incoming())) &&
