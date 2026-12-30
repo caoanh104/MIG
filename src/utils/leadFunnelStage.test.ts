@@ -35,6 +35,7 @@ assert.equal(quoteStageBlock({ ...lead, stage: 'SOLUTION' }, 'QUOTING', [linked]
 assert.equal(quoteStageBlock(lead, 'QUOTING', []), '');
 assert.equal(quoteStageBlock({ ...lead, stage: 'NEW' }, 'SOLUTION', []), '');
 assert.match(createLeadStageBlock('QUOTING'), /Không tạo cơ hội/);
+assert.match(createLeadStageBlock('WON'), /Không tạo cơ hội/);
 assert.equal(createLeadStageBlock('NEW'), '');
 
 console.log('leadFunnelStage.test.ts: ok');

@@ -59,8 +59,8 @@ export function quoteStageBlock(
 }
 
 export function createLeadStageBlock(stage: string): string {
-  if (stage === 'QUOTING' || stage === 'NEGOTIATION') {
-    return 'Không tạo cơ hội thẳng ở bước báo giá hoặc đàm phán. Lập báo giá sau khi đủ điều kiện.';
+  if (stage === 'QUOTING' || stage === 'NEGOTIATION' || stage === 'WON') {
+    return 'Không tạo cơ hội thẳng ở bước báo giá, đàm phán hoặc thắng thầu. Lập báo giá sau khi đủ điều kiện.';
   }
   return '';
 }

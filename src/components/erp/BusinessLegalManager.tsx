@@ -615,7 +615,7 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                Báo Giá Kỹ Thuật ({filteredQuotes.length})
+                Báo giá ({filteredQuotes.length})
               </button>
               <button
                 onClick={() => setActiveTab('signing_portal')}
@@ -1044,7 +1044,7 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
                       {filteredQuotes.length} văn bản
                     </span>
                   </div>
-                  <h4 className="font-bold text-slate-900 text-sm">1. Báo Giá Kỹ Thuật & Thương Mại</h4>
+                  <h4 className="font-bold text-slate-900 text-sm">1. Báo giá gửi khách</h4>
                   <p className="text-slate-500 text-[11px] mt-1">
                     Ký xác nhận báo giá trực tuyến giữa Chủ đầu tư (Bên A) và đại diện pháp nhân chào giá (Bên B).
                   </p>

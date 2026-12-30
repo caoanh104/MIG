@@ -1614,7 +1614,7 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
                     className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg"
                   >
                     {(Object.keys(STAGE_META) as LeadStage[])
-                      .filter((st) => st !== 'QUOTING' && st !== 'NEGOTIATION')
+                      .filter((st) => st !== 'QUOTING' && st !== 'NEGOTIATION' && st !== 'WON')
                       .map((st) => (
                       <option key={st} value={st}>
                         {STAGE_META[st].label}
