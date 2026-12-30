@@ -31,7 +31,7 @@ import {
   pickActivityCustomer
 } from '../../utils/activityCustomer';
 import { customerAssigneeLabel } from '../../utils/customerProfile';
-import { createLeadStageBlock, funnelDisplayStage, quoteStageBlock } from '../../utils/leadFunnelStage';
+import { clampLeadStageForQuoteGate, funnelDisplayStage, leadHasRealQuote } from '../../utils/leadFunnelStage';
 import { isConfirmedReceipt } from '../../utils/financeReceipt';
 import { financeDutyOf, recordEntityFor } from '../../utils/dutyRoles';
 import { kd04CommittedPrices } from '../../utils/kd04PricePolicy';
@@ -811,12 +811,16 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
       setReportChainMode('SURVEY_KD05');
     }
     setReportTargetLeadStage(
-      linkedLead?.stage === 'NEW'
-        ? 'QUALIFIED'
-        : linkedLead?.stage === 'QUALIFIED'
+      !linkedLead
         ? 'SOLUTION'
-        : linkedLead?.stage === 'SOLUTION'
-        ? 'QUOTING'
+        : linkedLead.stage === 'NEW'
+        ? 'QUALIFIED'
+        : linkedLead.stage === 'QUALIFIED'
+        ? 'SOLUTION'
+        : linkedLead.stage === 'SOLUTION'
+        ? leadHasRealQuote(linkedLead, quotes)
+          ? 'QUOTING'
+          : 'SOLUTION'
         : 'NEGOTIATION'
     );
     setReportEstimatedValue(linkedLead?.estimatedValue || 0);
@@ -872,20 +876,18 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
       const existingLead =
         leads.find((l) => l.id === act.opportunityId) ||
         leads.find((l) => l.customerId === act.customerId);
+      const clamped = clampLeadStageForQuoteGate(existingLead, reportTargetLeadStage, quotes);
+      const appliedStage = clamped.stage as LeadStage;
       const stageMeta =
-        PIPELINE_6_STAGES.find((s) => s.stage === reportTargetLeadStage) || PIPELINE_6_STAGES[2];
-      const stageIssue = existingLead
-        ? quoteStageBlock(existingLead, reportTargetLeadStage, quotes)
-        : createLeadStageBlock(reportTargetLeadStage);
-      if (stageIssue) {
-        onShowToast(stageIssue, 'error');
-        return;
+        PIPELINE_6_STAGES.find((s) => s.stage === appliedStage) || PIPELINE_6_STAGES[2];
+      if (clamped.held) {
+        onShowToast(`${clamped.held} Báo cáo vẫn được lưu, bước phễu giữ nguyên.`, 'info');
       }
 
       if (existingLead) {
         const updatedLead: ERPLead = {
           ...existingLead,
-          stage: reportTargetLeadStage,
+          stage: appliedStage,
           probability: stageMeta.prob,
           estimatedValue: Number(reportEstimatedValue) || existingLead.estimatedValue,
           notes: `[Báo cáo từ ${act.code}]: ${reportOutcome.trim()} → Bước tiếp: ${reportNextAction.trim()}`,
@@ -894,7 +896,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
             {
               id: `stg-${Date.now()}`,
               fromStage: existingLead.stage,
-              toStage: reportTargetLeadStage,
+              toStage: appliedStage,
               changedAt: new Date().toLocaleDateString('vi-VN'),
               changedBy: actorName,
               durationDays: 2,
@@ -919,7 +921,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
           phone: cust?.phone || '',
           productInterest: reportSurveyBom,
           estimatedValue: Number(reportEstimatedValue) || 0,
-          stage: reportTargetLeadStage,
+          stage: appliedStage,
           probability: stageMeta.prob,
           expectedCloseDate: reportNextDate,
           assignedTo: act.assignedTo || actorName,
@@ -929,7 +931,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
             {
               id: `stg-${Date.now()}`,
               fromStage: 'NEW',
-              toStage: reportTargetLeadStage,
+              toStage: appliedStage,
               changedAt: new Date().toLocaleDateString('vi-VN'),
               changedBy: actorName,
               durationDays: 1,

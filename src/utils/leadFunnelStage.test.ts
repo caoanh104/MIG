@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {
+  clampLeadStageForQuoteGate,
   createLeadStageBlock,
   funnelDisplayStage,
   leadHasRealQuote,
@@ -34,6 +35,22 @@ assert.match(quoteStageBlock({ ...lead, stage: 'SOLUTION' }, 'QUOTING', []), /Ch
 assert.equal(quoteStageBlock({ ...lead, stage: 'SOLUTION' }, 'QUOTING', [linked]), '');
 assert.equal(quoteStageBlock(lead, 'QUOTING', []), '');
 assert.equal(quoteStageBlock({ ...lead, stage: 'NEW' }, 'SOLUTION', []), '');
+// Báo giá cũ cùng khách: nhảy từ SOLUTION sang QUOTING hoặc NEGOTIATION vẫn được.
+assert.equal(quoteStageBlock({ ...lead, stage: 'SOLUTION' }, 'QUOTING', [legacy]), '');
+assert.equal(quoteStageBlock({ ...lead, stage: 'SOLUTION' }, 'NEGOTIATION', [legacy]), '');
+assert.match(quoteStageBlock({ ...lead, stage: 'SOLUTION' }, 'NEGOTIATION', []), /Chưa có báo giá/);
+assert.deepEqual(clampLeadStageForQuoteGate(null, 'NEGOTIATION', []), {
+  stage: 'SOLUTION',
+  held: 'Không tạo cơ hội thẳng ở bước báo giá, đàm phán hoặc thắng thầu. Lập báo giá sau khi đủ điều kiện.'
+});
+assert.deepEqual(clampLeadStageForQuoteGate({ ...lead, stage: 'SOLUTION' }, 'QUOTING', []), {
+  stage: 'SOLUTION',
+  held: 'Chưa có báo giá cho cơ hội này. Lập báo giá trước khi chuyển sang bước đã gửi báo giá hoặc đàm phán.'
+});
+assert.deepEqual(clampLeadStageForQuoteGate({ ...lead, stage: 'SOLUTION' }, 'QUOTING', [linked]), {
+  stage: 'QUOTING',
+  held: ''
+});
 assert.match(createLeadStageBlock('QUOTING'), /Không tạo cơ hội/);
 assert.match(createLeadStageBlock('WON'), /Không tạo cơ hội/);
 assert.equal(createLeadStageBlock('NEW'), '');

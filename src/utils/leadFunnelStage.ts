@@ -54,8 +54,27 @@ export function quoteStageBlock(
   if (!QUOTE_STAGES.has(nextStage)) return '';
   if (lead.stage === nextStage) return '';
   if (leadHasRealQuote(lead, quotes)) return '';
-  if (nextStage === 'QUOTING' && leadHasRealQuote({ ...lead, stage: 'QUOTING' }, quotes)) return '';
+  // Báo giá cũ chưa gắn opportunityId chỉ khớp khi cơ hội đã ở bước báo giá trở đi.
+  // Khi nhảy từ bước trước, xét lại như thể cơ hội đã vào bước đích.
+  if (leadHasRealQuote({ ...lead, stage: nextStage }, quotes)) return '';
   return 'Chưa có báo giá cho cơ hội này. Lập báo giá trước khi chuyển sang bước đã gửi báo giá hoặc đàm phán.';
+}
+
+/**
+ * Báo cáo hoạt động KD03: nếu bước đích bị cổng báo giá chặn thì giữ bước hiện tại
+ * (cơ hội mới thì về tư vấn / giải pháp), không hủy cả lần lưu báo cáo.
+ */
+export function clampLeadStageForQuoteGate(
+  lead: FunnelLead | null | undefined,
+  requested: string,
+  quotes: FunnelQuote[]
+): { stage: string; held: string } {
+  if (!lead) {
+    const held = createLeadStageBlock(requested);
+    return held ? { stage: 'SOLUTION', held } : { stage: requested, held: '' };
+  }
+  const held = quoteStageBlock(lead, requested, quotes);
+  return held ? { stage: String(lead.stage), held } : { stage: requested, held: '' };
 }
 
 export function createLeadStageBlock(stage: string): string {
