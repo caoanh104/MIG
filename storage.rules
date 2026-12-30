@@ -327,6 +327,56 @@ service firebase.storage {
       allow delete: if signedIn() && notLocked() && request.auth.token.get('admin', false) == true;
     }
 
+    // Tài liệu yêu cầu báo giá Kinh doanh gửi sản xuất. Storage không đọc Firestore.
+    // Create cần claim migRfqUp còn hạn. Get chỉ bằng claim migRfqRd còn hạn.
+    function rfqEntityOk(entity) {
+      return entity == 'MIG' || entity == 'MVN' || entity == 'MSG';
+    }
+    function rfqLeadOk(leadId) {
+      return leadId.matches('^[A-Za-z0-9_-]{1,128}$');
+    }
+    function rfqFileOk(fileId) {
+      return fileId.matches('^[A-Za-z0-9_-]{8,80}[.](png|jpg|jpeg|pdf|dwg|dxf|step|stp|xlsx|xls|zip)$');
+    }
+    function rfqTypeSizeOk(fileId) {
+      let contentType = request.resource.contentType;
+      let bytes = request.resource.size;
+      return bytes > 0 && bytes <= 52428800 && (
+        (fileId.matches('.*[.]png$') && contentType == 'image/png') ||
+        (fileId.matches('.*[.](jpg|jpeg)$') && contentType == 'image/jpeg') ||
+        (fileId.matches('.*[.]pdf$') && contentType == 'application/pdf') ||
+        (fileId.matches('.*[.]dwg$') && contentType == 'application/acad') ||
+        (fileId.matches('.*[.]dxf$') && contentType == 'image/vnd.dxf') ||
+        (fileId.matches('.*[.](step|stp)$') && contentType == 'model/step') ||
+        (fileId.matches('.*[.]xlsx$') && contentType == 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet') ||
+        (fileId.matches('.*[.]xls$') && contentType == 'application/vnd.ms-excel') ||
+        (fileId.matches('.*[.]zip$') && contentType == 'application/zip')
+      );
+    }
+    function rfqUpOk(entity, leadId) {
+      return request.auth.token.get('migRfqUp', '') == leadId &&
+        request.auth.token.get('migRfqUpEnt', '') == entity &&
+        request.auth.token.get('migRfqUpExp', 0) > request.time.toMillis();
+    }
+    function rfqRdOk(entity, leadId) {
+      return request.auth.token.get('migRfqRd', '') == leadId &&
+        request.auth.token.get('migRfqRdEnt', '') == entity &&
+        request.auth.token.get('migRfqRdExp', 0) > request.time.toMillis();
+    }
+    match /mig-rfq/{entity}/{leadId}/{uid}/{fileId} {
+      allow get: if rfqEntityOk(entity) && rfqLeadOk(leadId) &&
+        signedIn() && notLocked() && emailVerified() && rfqRdOk(entity, leadId);
+      allow create: if signedIn() && notLocked() && emailVerified() &&
+        rfqEntityOk(entity) && rfqLeadOk(leadId) && rfqFileOk(fileId) &&
+        uid == request.auth.uid && rfqUpOk(entity, leadId) && rfqTypeSizeOk(fileId) &&
+        request.resource.metadata.get('uploaderUid', '') == request.auth.uid &&
+        request.resource.metadata.get('leadId', '') == leadId &&
+        request.resource.metadata.get('entity', '') == entity;
+      allow list: if false;
+      allow update: if false;
+      allow delete: if signedIn() && notLocked() && request.auth.token.get('admin', false) == true;
+    }
+
     // Tệp hồ sơ nhân viên. Storage không đọc Firestore.
     // Create cần claim migHrUp còn hạn. Get chỉ bằng claim migHrRd còn hạn.
     function hrEntityOk(entity) {

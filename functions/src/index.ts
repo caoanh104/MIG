@@ -660,3 +660,7 @@ export { grantAssignFile, writeWorkAssign } from './workAssignCallables';
 //   firebase deploy --only functions:mig:refreshSigningSnapshot,functions:mig:keepCustomerSignature,functions:mig:decideContractPaper --project leafy-summer-428518-c1
 // keepCustomerSignature: khách ký xong thì cất chữ ký theo từng chứng từ (trigger erp_party_a_proofs, cùng kiểu syncDeptChatRooms).
 export { keepCustomerSignature, refreshSigningSnapshot } from './signingSnapshotCallables';
+// GY-0012: tài liệu yêu cầu báo giá Kinh doanh gửi sản xuất. Path mig-rfq/{entity}/{leadId}/{uid}/{fileId}.
+// Không triển khai trong PR này:
+//   firebase deploy --only functions:mig:grantProductionRfqFile --project leafy-summer-428518-c1
+export { grantProductionRfqFile } from './productionRfqCallables';

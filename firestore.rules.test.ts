@@ -5327,7 +5327,127 @@ async function main() {
       'Ban TGĐ sửa được chính sách giá pháp nhân ALL',
       updateDoc(doc(board, 'erp_price_policies', 'pol-all'), { basePrice: 140, listPrice: 140 })
     );
+    await expectDeny(
+      'TCKT không ghi giá vốn âm',
+      updateDoc(doc(chief, 'erp_price_policies', 'pol-costed'), { costPrice: -1 })
+    );
+    await expectDeny(
+      'TCKT không ghi giá vốn không phải số',
+      updateDoc(doc(chief, 'erp_price_policies', 'pol-costed'), { costPrice: 're' })
+    );
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      const db = ctx.firestore();
+      await setDoc(doc(db, 'erp_users', 'kd04-unverified'), kd04User('kd04-unverified', { departmentCode: 'KHOI_RD_CONG_NGHE' }));
+      await setDoc(doc(db, 'erp_users', 'kd04-customer'), kd04User('kd04-customer', {
+        accountKind: 'CUSTOMER', departmentCode: 'PHONG_TAI_CHINH_KE_TOAN', role: 'SUPREME_ADMIN', roleCode: 'SUPREME_ADMIN', entity: 'ALL',
+      }));
+      await setDoc(doc(db, 'erp_price_policies', 'pol-list-legacy'), {
+        id: 'pol-list-legacy', code: 'GIA-LIST', productName: 'Gia cu', basePrice: 100, listPrice: -5, entity: 'MIG',
+      });
+    });
+    const unverified = testEnv.authenticatedContext('kd04-unverified', {
+      email: 'kd04-unverified@mig.com.vn',
+      email_verified: false,
+      departmentCode: 'BAN_TONG_GIAM_DOC',
+    }).firestore();
+    await expectDeny(
+      'email chưa xác minh không dùng claim Ban TGĐ để sửa giá vốn',
+      updateDoc(doc(unverified, 'erp_price_policies', 'pol-costed'), { costPrice: 12 })
+    );
+    const leftoverCustomer = testEnv.authenticatedContext('kd04-customer', {
+      email: 'kd04-customer@mig.com.vn',
+      email_verified: true,
+    }).firestore();
+    await expectDeny(
+      'hồ sơ khách còn metadata TCKT không ghi chính sách giá',
+      setDoc(doc(leftoverCustomer, 'erp_price_policies', 'pol-customer'), {
+        id: 'pol-customer', code: 'GIA-KH', productName: 'KH', basePrice: 0, costPrice: 1, entity: 'MIG',
+      })
+    );
+    await expectAllow(
+      'TCKT sửa giá vốn khi listPrice cũ âm vẫn giữ nguyên',
+      updateDoc(doc(chief, 'erp_price_policies', 'pol-list-legacy'), { costPrice: 15, listPrice: -5 })
+    );
+    await expectDeny(
+      'không đổi listPrice sang số âm',
+      updateDoc(doc(rd, 'erp_price_policies', 'pol-list-legacy'), { listPrice: -8 })
+    );
   }
+
+  const rfqFile = {
+    name: 'ban-ve.png',
+    storagePath: 'mig-rfq/MIG/lead-rfq-1/staff-1/bangve001.png',
+    contentType: 'image/png',
+    size: 1200,
+    uploaderUid: 'staff-1',
+  };
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), 'erp_leads', 'lead-rfq-1'), {
+      id: 'lead-rfq-1',
+      companyName: 'Khach RFQ',
+      contactPerson: 'An',
+      estimatedValue: 10,
+      entity: 'MIG',
+    });
+    await setDoc(doc(ctx.firestore(), 'erp_users', 'sx-rfq'), {
+      id: 'sx-rfq',
+      email: 'sx-rfq@mig.com.vn',
+      role: 'STAFF',
+      departmentCode: 'KHOI_SAN_XUAT_MES',
+      entity: 'MIG',
+      status: 'ACTIVE',
+    });
+    await setDoc(doc(ctx.firestore(), 'erp_users', 'kd-mvn-rfq'), {
+      id: 'kd-mvn-rfq',
+      email: 'kd-mvn-rfq@mig.com.vn',
+      role: 'STAFF',
+      departmentCode: 'PHONG_KINH_DOANH',
+      entity: 'MVN',
+      status: 'ACTIVE',
+    });
+  });
+  const productionRfq = testEnv.authenticatedContext('sx-rfq', {
+    email: 'sx-rfq@mig.com.vn',
+    email_verified: true,
+  }).firestore();
+  const salesMvnRfq = testEnv.authenticatedContext('kd-mvn-rfq', {
+    email: 'kd-mvn-rfq@mig.com.vn',
+    email_verified: true,
+  }).firestore();
+  await expectAllow(
+    'sales can attach production rfq files on a lead',
+    updateDoc(doc(staff, 'erp_leads', 'lead-rfq-1'), { productionRfqFiles: [rfqFile] })
+  );
+  await expectDeny(
+    'production cannot change production rfq files',
+    updateDoc(doc(productionRfq, 'erp_leads', 'lead-rfq-1'), { productionRfqFiles: [] })
+  );
+  await expectDeny(
+    'accounting cannot change production rfq files',
+    updateDoc(doc(accounting, 'erp_leads', 'lead-rfq-1'), { productionRfqFiles: [] })
+  );
+  await expectAllow(
+    'production can still update other lead fields',
+    updateDoc(doc(productionRfq, 'erp_leads', 'lead-rfq-1'), { notes: 'Da xem ban ve' })
+  );
+  await expectDeny(
+    'more than 10 rfq files are denied',
+    updateDoc(doc(staff, 'erp_leads', 'lead-rfq-1'), {
+      productionRfqFiles: Array.from({ length: 11 }, (_, i) => ({ ...rfqFile, name: `f${i}.png` })),
+    })
+  );
+  await expectAllow(
+    'board can replace production rfq files',
+    updateDoc(doc(claimAdmin, 'erp_leads', 'lead-rfq-1'), { productionRfqFiles: [rfqFile] })
+  );
+  await expectDeny(
+    'sales of another entity cannot move the lead and replace rfq files',
+    updateDoc(doc(salesMvnRfq, 'erp_leads', 'lead-rfq-1'), { entity: 'MVN', productionRfqFiles: [] })
+  );
+  await expectDeny(
+    'sales of another entity cannot replace rfq files on a MIG lead',
+    updateDoc(doc(salesMvnRfq, 'erp_leads', 'lead-rfq-1'), { productionRfqFiles: [] })
+  );
 
   await testEnv.cleanup();
   console.log('firestore.rules.test.ts: all assertions passed');
