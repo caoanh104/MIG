@@ -137,6 +137,23 @@ assert.equal(financeLegacy.maxDiscountPercentWithoutApproval, 8);
 const keptCost = kd04PersistedPrices(capOnly, { listPrice: 1, costPrice: 0, discountCap: 9 }, stored);
 assert.equal(keptCost.costPrice, 1180000);
 
+const siblingList = kd04PersistedPrices(
+  capOnly,
+  { listPrice: 1, costPrice: 0, discountCap: 7 },
+  { listPrice: 1500000, maxDiscountPercentWithoutApproval: 8 }
+);
+assert.equal(siblingList.basePrice, undefined);
+assert.equal(siblingList.listPrice, 1500000);
+assert.equal(siblingList.costPrice, undefined);
+
+const siblingCap = kd04PersistedPrices(
+  listOnly,
+  { listPrice: 1600000, costPrice: 0, discountCap: 0 },
+  { basePrice: 1500000, listPrice: 1500000, maxDiscountPercentWithoutApproval: 8 }
+);
+assert.equal(siblingCap.maxDiscountPercentWithoutApproval, 8);
+assert.equal(siblingCap.maxAutoDiscountPercent, undefined);
+
 assert.equal(kd04DiscountCapIssue(0), null);
 assert.equal(kd04DiscountCapIssue(100), null);
 assert.equal(kd04DiscountCapIssue(-1), 'Trần chiết khấu phải từ 0 đến 100%.');

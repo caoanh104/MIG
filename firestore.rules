@@ -1984,44 +1984,73 @@ service cloud.firestore {
         return canWriteFinanceLedger();
       }
 
-      // Một lần nạp hồ sơ: admin / Ban TGĐ sửa cả ba; R&D sửa đơn giá; TCKT sửa giá vốn; Trưởng phòng KD sửa trần.
-      function kd04Role(profile) {
-        return !profileIsActive(profile) ? '' :
-          (profile.get('role', '') == 'SUPREME_ADMIN' || profile.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC') ? 'ALL' :
-          profile.get('departmentCode', '') == 'KHOI_RD_CONG_NGHE' ? 'LIST' :
-          profile.get('departmentCode', '') == 'PHONG_TAI_CHINH_KE_TOAN' ? 'COST' :
-          ((profile.get('role', '') == 'DEPT_HEAD' && profile.get('departmentCode', '') == 'PHONG_KINH_DOANH') ||
-            profile.get('extraDeptHeadUntil', {}).get('PHONG_KINH_DOANH', 0) > request.time.toMillis()) ? 'CAP' :
-          '';
+      // Admin / Ban TGĐ sửa cả ba. R&D sửa đơn giá. TCKT sửa giá vốn.
+      // Trưởng phòng KD, kể cả kiêm nhiệm còn hạn, sửa trần. Một người có thể giữ nhiều quyền.
+      function kd04Board(profile) {
+        return profileIsActive(profile) &&
+          (profile.get('role', '') == 'SUPREME_ADMIN' || profile.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC');
       }
 
-      function kd04ClaimRole() {
-        return !claimLive() ? '' :
-          (request.auth.token.get('role', '') == 'SUPREME_ADMIN' ||
-            request.auth.token.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC') ? 'ALL' :
-          request.auth.token.get('departmentCode', '') == 'KHOI_RD_CONG_NGHE' ? 'LIST' :
-          request.auth.token.get('departmentCode', '') == 'PHONG_TAI_CHINH_KE_TOAN' ? 'COST' :
-          (request.auth.token.get('role', '') == 'DEPT_HEAD' &&
-            request.auth.token.get('departmentCode', '') == 'PHONG_KINH_DOANH') ? 'CAP' :
-          '';
+      function kd04ProfileList(profile) {
+        return kd04Board(profile) ||
+          (profileIsActive(profile) && profile.get('departmentCode', '') == 'KHOI_RD_CONG_NGHE');
       }
 
-      function kd04ProfileOrClaimRole() {
-        return hasUidProfile() ? kd04Role(uidProfile()) :
-          hasLinkedProfile() ? kd04Role(linkedProfile()) :
-          kd04ClaimRole();
+      function kd04ProfileCost(profile) {
+        return kd04Board(profile) ||
+          (profileIsActive(profile) && profile.get('departmentCode', '') == 'PHONG_TAI_CHINH_KE_TOAN');
       }
 
-      function kd04ActorRole() {
-        return isAdmin() ? 'ALL' : kd04ProfileOrClaimRole();
+      function kd04ProfileCap(profile) {
+        return kd04Board(profile) || (profileIsActive(profile) && (
+          (profile.get('role', '') == 'DEPT_HEAD' && profile.get('departmentCode', '') == 'PHONG_KINH_DOANH') ||
+          profile.get('extraDeptHeadUntil', {}).get('PHONG_KINH_DOANH', 0) > request.time.toMillis()
+        ));
+      }
+
+      function kd04ClaimBoard() {
+        return claimLive() && (
+          request.auth.token.get('role', '') == 'SUPREME_ADMIN' ||
+          request.auth.token.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC'
+        );
+      }
+
+      function kd04ClaimList() {
+        return kd04ClaimBoard() ||
+          (claimLive() && request.auth.token.get('departmentCode', '') == 'KHOI_RD_CONG_NGHE');
+      }
+
+      function kd04ClaimCost() {
+        return kd04ClaimBoard() ||
+          (claimLive() && request.auth.token.get('departmentCode', '') == 'PHONG_TAI_CHINH_KE_TOAN');
+      }
+
+      function kd04ClaimCap() {
+        return kd04ClaimBoard() || (claimLive() &&
+          request.auth.token.get('role', '') == 'DEPT_HEAD' &&
+          request.auth.token.get('departmentCode', '') == 'PHONG_KINH_DOANH');
       }
 
       function kd04CreateOk() {
-        let role = kd04ActorRole();
-        return role in ['ALL', 'LIST', 'COST', 'CAP'] &&
-          (role in ['ALL', 'COST'] || !('costPrice' in incoming())) &&
-          (role in ['ALL', 'LIST'] || listCreateOk()) &&
-          (role in ['ALL', 'CAP'] || capCreateOk());
+        let path = /databases/$(database)/documents/erp_users/$(request.auth.uid);
+        let uidHit = isSignedIn() && emailIsVerified() && exists(path);
+        let linked = !uidHit && hasLinkedProfile();
+        let actor = uidHit ? get(path).data : (linked ? linkedProfile() : {});
+        let admin = isAdmin();
+        let list = admin || ((uidHit || linked) ? kd04ProfileList(actor) : kd04ClaimList());
+        let cost = admin || ((uidHit || linked) ? kd04ProfileCost(actor) : kd04ClaimCost());
+        let cap = admin || ((uidHit || linked) ? kd04ProfileCap(actor) : kd04ClaimCap());
+        let sees = admin || ((uidHit || linked) && activeSees(actor, incoming()));
+        return sees &&
+          (list || cost || cap) &&
+          (cost || !('costPrice' in incoming())) &&
+          (list || listCreateOk()) &&
+          (cap || capCreateOk()) &&
+          isValidBoundedString('code', 64) &&
+          isValidBoundedString('productName', 300) &&
+          isValidNonNegNumber('basePrice') &&
+          isValidNonNegNumber('listPrice') &&
+          discountBoundsOk();
       }
 
       function kd04UpdateOk() {
@@ -2029,17 +2058,20 @@ service cloud.firestore {
         let uidHit = isSignedIn() && emailIsVerified() && exists(path);
         let linked = !uidHit && hasLinkedProfile();
         let actor = uidHit ? get(path).data : (linked ? linkedProfile() : {});
-        let role0 = (uidHit || linked) ? kd04Role(actor) : kd04ClaimRole();
-        let role = role0 != '' ? role0 : (isAdmin() ? 'ALL' : '');
-        let sees = role == 'ALL' || ((uidHit || linked) && activeSees(actor, existing()));
+        let admin = isAdmin();
+        let board = admin || ((uidHit || linked) ? kd04Board(actor) : kd04ClaimBoard());
+        let list = board || ((uidHit || linked) ? kd04ProfileList(actor) : kd04ClaimList());
+        let cost = board || ((uidHit || linked) ? kd04ProfileCost(actor) : kd04ClaimCost());
+        let cap = board || ((uidHit || linked) ? kd04ProfileCap(actor) : kd04ClaimCap());
+        let sees = board || ((uidHit || linked) && activeSees(actor, existing()));
         let changed = incoming().diff(existing()).affectedKeys();
         return sees &&
-          role in ['ALL', 'LIST', 'COST', 'CAP'] &&
+          (list || cost || cap) &&
           incoming().id == existing().id &&
           incoming().get('entity', 'MIG') == existing().get('entity', 'MIG') &&
-          (role in ['ALL', 'COST'] || !changed.hasAny(['costPrice'])) &&
-          (role in ['ALL', 'LIST'] || !changed.hasAny(['basePrice', 'listPrice'])) &&
-          (role in ['ALL', 'CAP'] || !changed.hasAny(['maxDiscountPercentWithoutApproval', 'maxAutoDiscountPercent'])) &&
+          (cost || !changed.hasAny(['costPrice'])) &&
+          (list || !changed.hasAny(['basePrice', 'listPrice'])) &&
+          (cap || !changed.hasAny(['maxDiscountPercentWithoutApproval', 'maxAutoDiscountPercent'])) &&
           isValidBoundedString('code', 64) &&
           isValidBoundedString('productName', 300) &&
           isValidNonNegNumber('basePrice') &&
@@ -2083,13 +2115,7 @@ service cloud.firestore {
 
       allow get: if mayRead() && (resource == null || staffCanReadDoc(resource.data));
       allow list: if isCrossEntityReader() || (mayRead() && resource.data.entity == staffEntityValue());
-      allow create: if kd04CreateOk() && hasValidId(docId) &&
-        staffCanReadDoc(incoming()) &&
-        isValidBoundedString('code', 64) &&
-        isValidBoundedString('productName', 300) &&
-        isValidNonNegNumber('basePrice') &&
-        isValidNonNegNumber('listPrice') &&
-        discountBoundsOk();
+      allow create: if hasValidId(docId) && kd04CreateOk();
       allow update: if hasValidId(docId) && kd04UpdateOk();
       allow delete: if isAdmin();
     }

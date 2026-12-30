@@ -102,9 +102,6 @@ export function kd04CommittedPrices(
   };
 }
 
-const storedOrMissing = (primary: unknown, alternate: unknown): number | undefined =>
-  finiteNumber(primary) ?? finiteNumber(alternate);
-
 /**
  * Số gửi lên Firestore. Người không sửa giá vốn không được ghi thêm costPrice: 0
  * vào bản ghi cũ chưa có trường đó — rules coi đó là đổi giá vốn và từ chối.
@@ -116,20 +113,24 @@ export function kd04PersistedPrices(
 ): Kd04PersistedPrices {
   const committed = kd04CommittedPrices(edits, typed, existing);
   const creating = existing == null;
-  const storedList = storedOrMissing(existing?.basePrice, existing?.listPrice);
   const storedCost = finiteNumber(existing?.costPrice);
-  const storedCap = storedOrMissing(existing?.maxDiscountPercentWithoutApproval, existing?.maxAutoDiscountPercent);
   const persisted: Kd04PersistedPrices = {};
 
-  if (edits.canEditListPrice || creating || storedList !== undefined) {
+  // Chỉ ghi đúng khóa đã có. Bản ghi cũ thiếu basePrice hoặc một trần chiết khấu
+  // không được nhận thêm khóa anh em, vì rules coi đó là đổi trường người lưu không được sửa.
+  if (edits.canEditListPrice || creating || finiteNumber(existing?.basePrice) !== undefined) {
     persisted.basePrice = committed.basePrice;
+  }
+  if (edits.canEditListPrice || creating || finiteNumber(existing?.listPrice) !== undefined) {
     persisted.listPrice = committed.listPrice;
   }
   if (edits.canEditCostPrice || storedCost !== undefined) {
     persisted.costPrice = committed.costPrice;
   }
-  if (edits.canEditDiscountCap || creating || storedCap !== undefined) {
+  if (edits.canEditDiscountCap || creating || finiteNumber(existing?.maxDiscountPercentWithoutApproval) !== undefined) {
     persisted.maxDiscountPercentWithoutApproval = committed.maxDiscountPercentWithoutApproval;
+  }
+  if (edits.canEditDiscountCap || creating || finiteNumber(existing?.maxAutoDiscountPercent) !== undefined) {
     persisted.maxAutoDiscountPercent = committed.maxAutoDiscountPercent;
   }
   return persisted;

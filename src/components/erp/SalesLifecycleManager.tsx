@@ -1335,15 +1335,15 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
       ),
       updatedAt: new Date().toISOString()
     };
-    if (persisted.basePrice === undefined) {
-      delete newPol.basePrice;
-      delete newPol.listPrice;
-    }
+    if (persisted.basePrice === undefined) delete newPol.basePrice;
+    if (persisted.listPrice === undefined) delete newPol.listPrice;
     if (persisted.costPrice === undefined) {
       delete (newPol as { costPrice?: number }).costPrice;
     }
     if (persisted.maxDiscountPercentWithoutApproval === undefined) {
       delete newPol.maxDiscountPercentWithoutApproval;
+    }
+    if (persisted.maxAutoDiscountPercent === undefined) {
       delete newPol.maxAutoDiscountPercent;
     }
 
