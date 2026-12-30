@@ -17,6 +17,15 @@ import { isBookedExpense, isConfirmedReceipt } from '../../utils/financeReceipt'
 import { DemoDataBanner } from '../common/DemoDataBanner';
 import { getSubsystemTheme } from '../../config/subsystemColors';
 import {
+  UI_BRAND,
+  UI_BRAND_SOFT,
+  UI_DANGER,
+  UI_SERIES,
+  UI_SLATE,
+  UI_SUCCESS,
+  UI_WARNING
+} from '../../config/uiPalette';
+import {
   ResponsiveContainer,
   ComposedChart,
   AreaChart,
@@ -115,6 +124,7 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
 
   const [activeAngle, setActiveAngle] = useState<ExecutiveAngle>('ALL_360');
   const [chartEntityFilter, setChartEntityFilter] = useState<'ALL' | 'MIG' | 'MVN' | 'MSG'>('ALL');
+  const [chartsOpen, setChartsOpen] = useState(false);
 
   const deptCode = currentUser?.departmentCode;
   const seeGroupFinance = Boolean(
@@ -328,7 +338,7 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
   ];
 
   // R&D 6 Specialized Divisions Investment & Equipment Distribution
-  const rdPieColors = ['#2563eb', '#0891b2', '#7c3aed', '#10b981', '#f59e0b', '#e11d48'];
+  const rdPieColors = [...UI_SERIES];
   const rdEquipmentChartData = RD_EQUIPMENT_BY_DEPT.map((item, idx) => ({
     name: item.dept.split(' (')[0],
     fullName: item.dept,
@@ -344,103 +354,96 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
     badge: string;
     colorClass: string;
     activeClass: string;
-    icon: React.ReactNode;
+    icon: React.ReactNode | null;
   }[] = [
     {
       id: 'ALL_360',
       label: 'Toàn Cảnh 360° (Đa Góc Độ)',
       shortDesc: 'Nhìn tổng thể 6 trụ cột chiến lược trên 1 màn hình',
       badge: `${SUBSYSTEMS.length} Phân hệ`,
-      colorClass: 'text-blue-700 bg-blue-50 border-blue-200 hover:bg-blue-100',
-      activeClass: 'bg-gradient-to-r from-blue-700 to-indigo-700 text-white border-transparent shadow-md shadow-blue-600/20',
-      icon: <Compass className="w-4 h-4" />
+      colorClass: 'text-slate-700 bg-white border-slate-200 hover:bg-slate-50',
+      activeClass: 'bg-blue-700 text-white border-transparent',
+      icon: null
     },
     {
       id: 'FINANCE_ENTITIES',
       label: '1. Tài Chính & 3 Pháp Nhân',
       shortDesc: 'Doanh thu, dòng tiền, công nợ & MIG-MVN-MSG',
       badge: '290,88 Tỷ',
-      colorClass: 'text-emerald-700 bg-emerald-50 border-emerald-200 hover:bg-emerald-100',
-      activeClass: 'bg-gradient-to-r from-emerald-600 to-teal-700 text-white border-transparent shadow-md shadow-emerald-600/20',
-      icon: <DollarSign className="w-4 h-4" />
+      colorClass: 'text-slate-700 bg-white border-slate-200 hover:bg-slate-50',
+      activeClass: 'bg-blue-700 text-white border-transparent',
+      icon: null
     },
     {
       id: 'BUSINESS_LEGAL',
       label: '2. Kinh Doanh & Pháp Lý Ký Số',
       shortDesc: 'Phễu CRM → Báo giá → Hợp đồng → Nghiệm thu → Thanh lý',
       badge: `${contracts.length} HĐKT`,
-      colorClass: 'text-indigo-700 bg-indigo-50 border-indigo-200 hover:bg-indigo-100',
-      activeClass: 'bg-gradient-to-r from-indigo-600 to-violet-700 text-white border-transparent shadow-md shadow-indigo-600/20',
-      icon: <Scale className="w-4 h-4" />
+      colorClass: 'text-slate-700 bg-white border-slate-200 hover:bg-slate-50',
+      activeClass: 'bg-blue-700 text-white border-transparent',
+      icon: null
     },
     {
       id: 'RD_MANUFACTURING',
       label: '3. R&D, NPI & Sản Xuất MES',
       shortDesc: '6 Khối R&D, 8 bước NPI, 23 Line SMT & FPY 99,61%',
       badge: '99,61% FPY',
-      colorClass: 'text-cyan-800 bg-cyan-50 border-cyan-200 hover:bg-cyan-100',
-      activeClass: 'bg-gradient-to-r from-cyan-600 to-blue-700 text-white border-transparent shadow-md shadow-cyan-600/20',
-      icon: <Cpu className="w-4 h-4" />
+      colorClass: 'text-slate-700 bg-white border-slate-200 hover:bg-slate-50',
+      activeClass: 'bg-blue-700 text-white border-transparent',
+      icon: null
     },
     {
       id: 'SUPPLY_QR_ASSETS',
       label: '4. Chuỗi Cung Ứng & Tài Sản QR',
       shortDesc: 'Mua hàng, Kho 124.282 Serial & Thiết bị định danh QR',
       badge: `${assets.length} Mã QR`,
-      colorClass: 'text-purple-700 bg-purple-50 border-purple-200 hover:bg-purple-100',
-      activeClass: 'bg-gradient-to-r from-purple-600 to-fuchsia-700 text-white border-transparent shadow-md shadow-purple-600/20',
-      icon: <QrCode className="w-4 h-4" />
+      colorClass: 'text-slate-700 bg-white border-slate-200 hover:bg-slate-50',
+      activeClass: 'bg-blue-700 text-white border-transparent',
+      icon: null
     },
     {
       id: 'PROJECTS_HR_APPROVALS',
       label: '5. Dự Án, Nhân Sự & Phê Duyệt',
       shortDesc: '109 Nhân sự, tiến độ dự án, SLA bảo hành & Duyệt đa cấp',
       badge: `${pendingApprovals.length} Chờ duyệt`,
-      colorClass: 'text-rose-700 bg-rose-50 border-rose-200 hover:bg-rose-100',
-      activeClass: 'bg-gradient-to-r from-rose-600 to-orange-600 text-white border-transparent shadow-md shadow-rose-600/20',
-      icon: <Users className="w-4 h-4" />
+      colorClass: 'text-slate-700 bg-white border-slate-200 hover:bg-slate-50',
+      activeClass: 'bg-blue-700 text-white border-transparent',
+      icon: null
     },
     {
       id: 'SUPREME_RBAC',
       label: '6. Quản Trị Tối Cao & RBAC',
       shortDesc: '3 Admin Tối Cao, 9 Phòng ban & Nhật ký Google OAuth',
       badge: `${userAccounts.length} Tài khoản`,
-      colorClass: 'text-amber-800 bg-amber-50 border-amber-300 hover:bg-amber-100',
-      activeClass: 'bg-gradient-to-r from-amber-500 to-orange-600 text-slate-950 border-transparent shadow-md shadow-amber-500/20',
-      icon: <Crown className="w-4 h-4" />
+      colorClass: 'text-slate-700 bg-white border-slate-200 hover:bg-slate-50',
+      activeClass: 'bg-blue-700 text-white border-transparent',
+      icon: null
     }
   ];
 
-  const showSection = (angle: ExecutiveAngle) =>
-    activeAngle === 'ALL_360' || activeAngle === angle;
+  const showSection = (angle: ExecutiveAngle) => activeAngle === angle;
+  const [matrixOpen, setMatrixOpen] = useState(false);
 
   return (
     <div className="space-y-6">
       <DemoDataBanner />
       {/* 1. 6-PILLAR PULSE STRIP WITH REAL-TIME TELEMETRY SPARKLINES */}
-      <div className="bg-gradient-to-br from-slate-900 via-slate-900 to-indigo-950 text-white rounded-3xl border border-slate-800 shadow-lg overflow-hidden">
+      <div className="bg-slate-900 text-white rounded-2xl border border-slate-800 overflow-hidden">
         <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 divide-y md:divide-y-0 md:divide-x divide-slate-800/90 bg-slate-900/60">
           {/* Pillar 1: Consolidated Finance */}
           <div
             onClick={() => setActiveAngle('FINANCE_ENTITIES')}
             className="p-4 hover:bg-slate-800/60 cursor-pointer transition-colors group"
           >
-            <div className="flex items-center justify-between text-[11px] font-bold text-emerald-400 uppercase tracking-wider mb-1">
-              <span>1. Tài Chính Hợp Nhất</span>
-              <DollarSign className="w-4 h-4" />
+            <div className="text-[11px] font-bold text-slate-300 uppercase tracking-wider mb-1">
+              1. Tài chính
             </div>
-            <div className="flex items-end justify-between gap-2">
-              <div className="text-xl font-black font-mono text-white">
-                {seeGroupFinance ? formatBillion(consolidatedRevenue2025) : '—'}
-              </div>
-              <svg className="w-14 h-6 text-emerald-400 shrink-0" viewBox="0 0 56 24" fill="none">
-                <path d="M2 20L14 16L26 12L38 8L54 2" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-                <path d="M2 20L14 16L26 12L38 8L54 2V23H2V20Z" fill="currentColor" fillOpacity="0.18" />
-              </svg>
+            <div className="text-xl font-black font-mono text-white">
+              {seeGroupFinance ? formatBillion(consolidatedRevenue2025) : '—'}
             </div>
             <div className="mt-1.5 flex items-center justify-between text-[11px] text-slate-400">
               <span>{seeGroupFinance ? `LN Ròng: ${formatBillion(consolidatedNetProfit2025)}` : 'Ngoài phạm vi phòng ban'}</span>
-              <span className="text-emerald-400 font-bold">+77,7%</span>
+              <span className="text-slate-200 font-bold">+77,7%</span>
             </div>
           </div>
 
@@ -449,22 +452,15 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
             onClick={() => setActiveAngle('BUSINESS_LEGAL')}
             className="p-4 hover:bg-slate-800/60 cursor-pointer transition-colors group"
           >
-            <div className="flex items-center justify-between text-[11px] font-bold text-indigo-400 uppercase tracking-wider mb-1">
-              <span>2. Kinh Doanh & HĐKT</span>
-              <Briefcase className="w-4 h-4" />
+            <div className="text-[11px] font-bold text-slate-300 uppercase tracking-wider mb-1">
+              2. Kinh doanh
             </div>
-            <div className="flex items-end justify-between gap-2">
-              <div className="text-xl font-black font-mono text-white">
-                {seeCommercial ? formatBillion(totalContractValue) : '—'}
-              </div>
-              <svg className="w-14 h-6 text-indigo-400 shrink-0" viewBox="0 0 56 24" fill="none">
-                <path d="M2 19L15 14L28 15L41 7L54 3" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-                <path d="M2 19L15 14L28 15L41 7L54 3V23H2V19Z" fill="currentColor" fillOpacity="0.18" />
-              </svg>
+            <div className="text-xl font-black font-mono text-white">
+              {seeCommercial ? formatBillion(totalContractValue) : '—'}
             </div>
             <div className="mt-1.5 flex items-center justify-between text-[11px] text-slate-400">
               <span>{seeCommercial ? `${scopedContracts.length} HĐ • ${scopedQuotes.length} Báo giá` : 'Không hiện doanh số'}</span>
-              <span className="text-indigo-300 font-bold">{seeCommercial ? `${scopedLeads.length} Cơ hội` : ''}</span>
+              <span className="text-slate-200 font-bold">{seeCommercial ? `${scopedLeads.length} Cơ hội` : ''}</span>
             </div>
           </div>
 
@@ -473,22 +469,15 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
             onClick={() => setActiveAngle('RD_MANUFACTURING')}
             className="p-4 hover:bg-slate-800/60 cursor-pointer transition-colors group"
           >
-            <div className="flex items-center justify-between text-[11px] font-bold text-cyan-400 uppercase tracking-wider mb-1">
-              <span>3. R&D & Sản Xuất MES</span>
-              <Cpu className="w-4 h-4" />
+            <div className="text-[11px] font-bold text-slate-300 uppercase tracking-wider mb-1">
+              3. Sản xuất
             </div>
-            <div className="flex items-end justify-between gap-2">
-              <div className="text-xl font-black font-mono text-white">
-                99,61% <span className="text-xs font-bold text-cyan-300">FPY</span>
-              </div>
-              <svg className="w-14 h-6 text-cyan-400 shrink-0" viewBox="0 0 56 24" fill="none">
-                <path d="M2 16L14 13L26 10L38 6L54 3" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-                <path d="M2 16L14 13L26 10L38 6L54 3V23H2V16Z" fill="currentColor" fillOpacity="0.18" />
-              </svg>
+            <div className="text-xl font-black font-mono text-white">
+              99,61% <span className="text-xs font-bold text-slate-300">FPY</span>
             </div>
             <div className="mt-1.5 flex items-center justify-between text-[11px] text-slate-400">
               <span>23 Line SMT • 8 Sản phẩm</span>
-              <span className="text-cyan-300 font-bold">124.282 SP</span>
+              <span className="text-slate-200 font-bold">124.282 SP</span>
             </div>
           </div>
 
@@ -497,22 +486,15 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
             onClick={() => setActiveAngle('SUPPLY_QR_ASSETS')}
             className="p-4 hover:bg-slate-800/60 cursor-pointer transition-colors group"
           >
-            <div className="flex items-center justify-between text-[11px] font-bold text-purple-400 uppercase tracking-wider mb-1">
-              <span>4. Kho & Tài Sản QR</span>
-              <QrCode className="w-4 h-4" />
+            <div className="text-[11px] font-bold text-slate-300 uppercase tracking-wider mb-1">
+              4. Kho & QR
             </div>
-            <div className="flex items-end justify-between gap-2">
-              <div className="text-xl font-black font-mono text-white">
-                2.376 <span className="text-xs font-bold text-purple-300">Tài sản</span>
-              </div>
-              <svg className="w-14 h-6 text-purple-400 shrink-0" viewBox="0 0 56 24" fill="none">
-                <path d="M2 20L15 17L28 11L41 9L54 4" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-                <path d="M2 20L15 17L28 11L41 9L54 4V23H2V20Z" fill="currentColor" fillOpacity="0.18" />
-              </svg>
+            <div className="text-xl font-black font-mono text-white">
+              2.376 <span className="text-xs font-bold text-slate-300">Tài sản</span>
             </div>
             <div className="mt-1.5 flex items-center justify-between text-[11px] text-slate-400">
               <span>159 Thiết bị Lab R&D</span>
-              <span className="text-purple-300 font-bold">{assets.length} Tem QR</span>
+              <span className="text-slate-200 font-bold">{assets.length} Tem QR</span>
             </div>
           </div>
 
@@ -521,22 +503,15 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
             onClick={() => setActiveAngle('PROJECTS_HR_APPROVALS')}
             className="p-4 hover:bg-slate-800/60 cursor-pointer transition-colors group"
           >
-            <div className="flex items-center justify-between text-[11px] font-bold text-rose-400 uppercase tracking-wider mb-1">
-              <span>5. Nhân Sự & Phê Duyệt</span>
-              <Users className="w-4 h-4" />
+            <div className="text-[11px] font-bold text-slate-300 uppercase tracking-wider mb-1">
+              5. Nhân sự
             </div>
-            <div className="flex items-end justify-between gap-2">
-              <div className="text-xl font-black font-mono text-white">
-                {PERSONNEL_STRUCTURE.total} <span className="text-xs font-bold text-rose-300">Nhân sự</span>
-              </div>
-              <svg className="w-14 h-6 text-rose-400 shrink-0" viewBox="0 0 56 24" fill="none">
-                <path d="M2 18L14 15L28 12L40 8L54 4" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-                <path d="M2 18L14 15L28 12L40 8L54 4V23H2V18Z" fill="currentColor" fillOpacity="0.18" />
-              </svg>
+            <div className="text-xl font-black font-mono text-white">
+              {PERSONNEL_STRUCTURE.total} <span className="text-xs font-bold text-slate-300">Nhân sự</span>
             </div>
             <div className="mt-1.5 flex items-center justify-between text-[11px] text-slate-400">
               <span>{tasks.length} Công việc dự án</span>
-              <span className="text-amber-400 font-bold">{pendingApprovals.length} Chờ duyệt</span>
+              <span className="text-amber-300 font-bold">{pendingApprovals.length} Chờ duyệt</span>
             </div>
           </div>
 
@@ -545,22 +520,15 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
             onClick={() => setActiveAngle('SUPREME_RBAC')}
             className="p-4 hover:bg-slate-800/60 cursor-pointer transition-colors group"
           >
-            <div className="flex items-center justify-between text-[11px] font-bold text-amber-400 uppercase tracking-wider mb-1">
-              <span>6. An Ninh & Phân Quyền</span>
-              <Crown className="w-4 h-4" />
+            <div className="text-[11px] font-bold text-slate-300 uppercase tracking-wider mb-1">
+              6. Phân quyền
             </div>
-            <div className="flex items-end justify-between gap-2">
-              <div className="text-xl font-black font-mono text-white">
-                {supremeAdmins.length} <span className="text-xs font-bold text-amber-300">Tối Cao</span>
-              </div>
-              <svg className="w-14 h-6 text-amber-400 shrink-0" viewBox="0 0 56 24" fill="none">
-                <path d="M2 17L16 14L30 9L42 6L54 3" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-                <path d="M2 17L16 14L30 9L42 6L54 3V23H2V17Z" fill="currentColor" fillOpacity="0.18" />
-              </svg>
+            <div className="text-xl font-black font-mono text-white">
+              {supremeAdmins.length} <span className="text-xs font-bold text-slate-300">Tối Cao</span>
             </div>
             <div className="mt-1.5 flex items-center justify-between text-[11px] text-slate-400">
               <span>{deptPermissions.length} Phòng ban</span>
-              <span className="text-emerald-400 font-bold">{userAccounts.length} Email Google</span>
+              <span className="text-slate-200 font-bold">{userAccounts.length} Email Google</span>
             </div>
           </div>
         </div>
@@ -570,15 +538,14 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
       <div className="bg-white p-3 rounded-2xl border border-slate-200 shadow-xs">
         <div className="flex items-center justify-between mb-2 px-1">
           <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
-            <Eye className="w-3.5 h-3.5 text-blue-600" />
-            Chuyển Đổi Góc Nhìn Quản Trị Doanh Nghiệp (Chọn từng góc độ hoặc xem Toàn cảnh 360°):
+            Góc nhìn quản trị
           </span>
           {activeAngle !== 'ALL_360' && (
             <button
               onClick={() => setActiveAngle('ALL_360')}
               className="text-xs font-bold text-blue-600 hover:underline flex items-center gap-1"
             >
-              Hiển thị lại tất cả góc độ (360°) <ChevronRight className="w-3.5 h-3.5" />
+              Về tổng quan <ChevronRight className="w-3.5 h-3.5" />
             </button>
           )}
         </div>
@@ -593,7 +560,6 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
                   isActive ? angle.activeClass : angle.colorClass
                 }`}
               >
-                {angle.icon}
                 <span>{angle.label}</span>
                 <span
                   className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-extrabold ${
@@ -611,27 +577,21 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
       {/* =====================================================================
           2.5 TRUNG TÂM BIỂU ĐỒ & ĐỒ THỊ PHÂN TÍCH ĐIỀU HÀNH THỜI GIAN THỰC (BI CHARTS DECK)
          ===================================================================== */}
-      <div className="bg-white rounded-3xl border border-slate-200/90 shadow-sm overflow-hidden">
-        <div className="bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 px-5 py-4 text-white flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-blue-500/20 border border-blue-400/30 flex items-center justify-center text-blue-400 shrink-0">
-              <BarChart3 className="w-5 h-5" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-400/30">
-                  Điều hành • Biểu đồ thời gian thực
-                </span>
-                <span className="text-[11px] text-slate-400 font-mono hidden sm:inline">
-                  Hợp nhất 3 Pháp nhân: MIG • MVN • MSG
-                </span>
-              </div>
-              <h3 className="text-sm sm:text-base font-black text-white mt-0.5">
-                Trung Tâm Đồ Thị & Biểu Đồ Phân Tích Điều Hành Doanh Nghiệp Đa Chiều
-              </h3>
-            </div>
+      <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
+        <div className="bg-slate-900 px-5 py-3 text-white flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 className="text-sm font-bold text-white">Biểu đồ phân tích điều hành</h3>
+            <p className="text-[11px] text-slate-400">Hợp nhất 3 pháp nhân: MIG, MVN, MSG</p>
           </div>
+          <button
+            type="button"
+            onClick={() => setChartsOpen((open) => !open)}
+            className="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 text-xs font-bold"
+          >
+            {chartsOpen ? 'Thu gọn biểu đồ' : 'Hiện biểu đồ'}
+          </button>
 
+          {chartsOpen && (
           <div className="flex items-center gap-1.5 bg-slate-800/90 p-1 rounded-xl border border-slate-700 text-xs">
             {(['ALL', 'MIG', 'MVN', 'MSG'] as const).map(ent => (
               <button
@@ -647,9 +607,11 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
               </button>
             ))}
           </div>
+          )}
         </div>
 
         {/* 4 Interactive Charts Grid */}
+        {chartsOpen && (
         <div className="p-5 grid grid-cols-1 xl:grid-cols-12 gap-5 bg-slate-50/50">
           {/* CHART 1: 3-ENTITY REVENUE & PROFIT GROWTH (2023 - 2026F) */}
           <div className="xl:col-span-6 bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/90 shadow-2xs flex flex-col justify-between">
@@ -675,8 +637,8 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
                 <ComposedChart data={financialChartData} margin={{ top: 10, right: 10, left: -10, bottom: 0 }}>
                   <defs>
                     <linearGradient id="grossProfitGrad" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#10b981" stopOpacity={0.28} />
-                      <stop offset="95%" stopColor="#10b981" stopOpacity={0.02} />
+                      <stop offset="5%" stopColor={UI_SUCCESS} stopOpacity={0.28} />
+                      <stop offset="95%" stopColor={UI_SUCCESS} stopOpacity={0.02} />
                     </linearGradient>
                   </defs>
                   <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
@@ -694,29 +656,29 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
                   />
                   <Legend wrapperStyle={{ fontSize: '11px', paddingTop: '6px' }} />
                   {(chartEntityFilter === 'ALL' || chartEntityFilter === 'MVN') && (
-                    <Bar isAnimationActive={false} dataKey="MVN" name="Meritronics VN (MVN)" stackId="rev" fill="#3b82f6" radius={[0, 0, 0, 0]} barSize={32} />
+                    <Bar isAnimationActive={false} dataKey="MVN" name="Meritronics VN (MVN)" stackId="rev" fill={UI_BRAND} radius={[0, 0, 0, 0]} barSize={32} />
                   )}
                   {(chartEntityFilter === 'ALL' || chartEntityFilter === 'MSG') && (
-                    <Bar isAnimationActive={false} dataKey="MSG" name="Meritronics SG (MSG)" stackId="rev" fill="#14b8a6" radius={[0, 0, 0, 0]} barSize={32} />
+                    <Bar isAnimationActive={false} dataKey="MSG" name="Meritronics SG (MSG)" stackId="rev" fill={UI_SLATE} radius={[0, 0, 0, 0]} barSize={32} />
                   )}
                   {(chartEntityFilter === 'ALL' || chartEntityFilter === 'MIG') && (
-                    <Bar isAnimationActive={false} dataKey="MIG" name="MIG Solutions (Mẹ)" stackId="rev" fill="#6366f1" radius={[6, 6, 0, 0]} barSize={32} />
+                    <Bar isAnimationActive={false} dataKey="MIG" name="MIG Solutions (Mẹ)" stackId="rev" fill={UI_BRAND_SOFT} radius={[6, 6, 0, 0]} barSize={32} />
                   )}
                   <Area isAnimationActive={false}
                     type="monotone"
                     dataKey="grossProfit"
                     name="Lợi nhuận gộp Hợp nhất"
                     fill="url(#grossProfitGrad)"
-                    stroke="#10b981"
+                    stroke={UI_SUCCESS}
                     strokeWidth={2.5}
                   />
                   <Line isAnimationActive={false}
                     type="monotone"
                     dataKey="netProfit"
                     name="LN Sau thuế (Ròng)"
-                    stroke="#f59e0b"
+                    stroke={UI_WARNING}
                     strokeWidth={3}
-                    dot={{ r: 4, fill: '#f59e0b', strokeWidth: 2, stroke: '#fff' }}
+                    dot={{ r: 4, fill: UI_WARNING, strokeWidth: 2, stroke: '#fff' }}
                   />
                 </ComposedChart>
               </ResponsiveContainer>
@@ -764,16 +726,16 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
                 <AreaChart data={cashflowTrendData} margin={{ top: 10, right: 10, left: -10, bottom: 0 }}>
                   <defs>
                     <linearGradient id="colorKyMoi" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#6366f1" stopOpacity={0.35} />
-                      <stop offset="95%" stopColor="#6366f1" stopOpacity={0.02} />
+                      <stop offset="5%" stopColor={UI_BRAND} stopOpacity={0.35} />
+                      <stop offset="95%" stopColor={UI_BRAND} stopOpacity={0.02} />
                     </linearGradient>
                     <linearGradient id="colorThucThu" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#10b981" stopOpacity={0.35} />
-                      <stop offset="95%" stopColor="#10b981" stopOpacity={0.02} />
+                      <stop offset="5%" stopColor={UI_SUCCESS} stopOpacity={0.35} />
+                      <stop offset="95%" stopColor={UI_SUCCESS} stopOpacity={0.02} />
                     </linearGradient>
                     <linearGradient id="colorChiPhi" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#f43f5e" stopOpacity={0.22} />
-                      <stop offset="95%" stopColor="#f43f5e" stopOpacity={0.02} />
+                      <stop offset="5%" stopColor={UI_DANGER} stopOpacity={0.22} />
+                      <stop offset="95%" stopColor={UI_DANGER} stopOpacity={0.02} />
                     </linearGradient>
                   </defs>
                   <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
@@ -794,7 +756,7 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
                     type="monotone"
                     dataKey="kyMoi"
                     name="Giá trị HĐ Ký mới"
-                    stroke="#6366f1"
+                    stroke={UI_BRAND}
                     strokeWidth={2.5}
                     fillOpacity={1}
                     fill="url(#colorKyMoi)"
@@ -803,7 +765,7 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
                     type="monotone"
                     dataKey="thucThu"
                     name="Dòng tiền Thực thu"
-                    stroke="#10b981"
+                    stroke={UI_SUCCESS}
                     strokeWidth={2.5}
                     fillOpacity={1}
                     fill="url(#colorThucThu)"
@@ -812,7 +774,7 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
                     type="monotone"
                     dataKey="chiPhi"
                     name="Chi phí Vận hành & Giá vốn"
-                    stroke="#f43f5e"
+                    stroke={UI_DANGER}
                     strokeWidth={2}
                     fillOpacity={1}
                     fill="url(#colorChiPhi)"
@@ -864,14 +826,14 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
                   <YAxis
                     yAxisId="left"
                     domain={[120, 128]}
-                    tick={{ fontSize: 10, fill: '#0891b2' }}
+                    tick={{ fontSize: 10, fill: UI_BRAND }}
                     unit="k"
                   />
                   <YAxis
                     yAxisId="right"
                     orientation="right"
                     domain={[99.0, 100]}
-                    tick={{ fontSize: 10, fill: '#10b981' }}
+                    tick={{ fontSize: 10, fill: UI_SUCCESS }}
                     unit="%"
                   />
                   <Tooltip isAnimationActive={false}
@@ -888,7 +850,7 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
                     yAxisId="left"
                     dataKey="sanLuong"
                     name="Sản lượng qua trạm (Nghìn SP)"
-                    fill="#06b6d4"
+                    fill={UI_BRAND}
                     radius={[5, 5, 0, 0]}
                     barSize={24}
                   />
@@ -897,9 +859,9 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
                     type="monotone"
                     dataKey="fpy"
                     name="Tỷ lệ đạt lần đầu FPY (%)"
-                    stroke="#10b981"
+                    stroke={UI_SUCCESS}
                     strokeWidth={3}
-                    dot={{ r: 3.5, fill: '#10b981', stroke: '#fff', strokeWidth: 1.5 }}
+                    dot={{ r: 3.5, fill: UI_SUCCESS, stroke: '#fff', strokeWidth: 1.5 }}
                   />
                 </ComposedChart>
               </ResponsiveContainer>
@@ -1004,6 +966,7 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
             </div>
           </div>
         </div>
+        )}
       </div>
 
       {/* =====================================================================
@@ -1022,7 +985,7 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
                 activeAngle === 'ALL_360' ? 'xl:col-span-6' : ''
               } bg-white rounded-2xl border border-emerald-200/90 shadow-xs overflow-hidden flex flex-col`}
             >
-              <div className="h-1.5 w-full bg-gradient-to-r from-emerald-600 via-teal-600 to-green-600" />
+              <div className="h-1 w-full bg-blue-700" />
               <div className="p-5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2 bg-emerald-50/40">
                 <div>
                   <span className="text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-200">
@@ -1212,7 +1175,7 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
                 activeAngle === 'ALL_360' ? 'xl:col-span-6' : ''
               } bg-white rounded-2xl border border-indigo-200/90 shadow-xs overflow-hidden flex flex-col`}
             >
-              <div className="h-1.5 w-full bg-gradient-to-r from-indigo-600 via-blue-600 to-violet-600" />
+              <div className="h-1 w-full bg-blue-700" />
               <div className="p-5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2 bg-indigo-50/40">
                 <div>
                   <span className="text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded bg-indigo-100 text-indigo-800 border border-indigo-200">
@@ -1392,7 +1355,7 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
                 activeAngle === 'ALL_360' ? 'xl:col-span-7' : ''
               } bg-white rounded-2xl border border-cyan-200/90 shadow-xs overflow-hidden flex flex-col`}
             >
-              <div className="h-1.5 w-full bg-gradient-to-r from-cyan-600 via-sky-600 to-blue-700" />
+              <div className="h-1 w-full bg-blue-700" />
               <div className="p-5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2 bg-cyan-50/40">
                 <div>
                   <span className="text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded bg-cyan-100 text-cyan-900 border border-cyan-200">
@@ -1511,7 +1474,7 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
                 activeAngle === 'ALL_360' ? 'xl:col-span-5' : ''
               } bg-white rounded-2xl border border-purple-200/90 shadow-xs overflow-hidden flex flex-col`}
             >
-              <div className="h-1.5 w-full bg-gradient-to-r from-purple-600 via-violet-600 to-fuchsia-600" />
+              <div className="h-1 w-full bg-blue-700" />
               <div className="p-5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2 bg-purple-50/40">
                 <div>
                   <span className="text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded bg-purple-100 text-purple-900 border border-purple-200">
@@ -1639,7 +1602,7 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
                 activeAngle === 'ALL_360' ? 'xl:col-span-6' : ''
               } bg-white rounded-2xl border border-rose-200/90 shadow-xs overflow-hidden flex flex-col`}
             >
-              <div className="h-1.5 w-full bg-gradient-to-r from-rose-600 via-orange-600 to-amber-500" />
+              <div className="h-1 w-full bg-blue-700" />
               <div className="p-5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2 bg-rose-50/40">
                 <div>
                   <span className="text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded bg-rose-100 text-rose-900 border border-rose-200">
@@ -1758,7 +1721,7 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
                 activeAngle === 'ALL_360' ? 'xl:col-span-6' : ''
               } bg-white rounded-2xl border border-amber-300/90 shadow-xs overflow-hidden flex flex-col`}
             >
-              <div className="h-1.5 w-full bg-gradient-to-r from-amber-500 via-orange-500 to-yellow-500" />
+              <div className="h-1 w-full bg-blue-700" />
               <div className="p-5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2 bg-amber-50/50">
                 <div>
                   <span className="text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded bg-amber-200/80 text-amber-950 border border-amber-300">
@@ -1884,21 +1847,24 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
       )}
 
       {/* Command matrix of every subsystem */}
-      <div className="bg-white rounded-3xl border border-slate-200 shadow-xs p-5 sm:p-6 space-y-4">
+      <div className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
           <div>
-            <span className="text-[10px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-slate-900 text-amber-300">
-              Ma Trận Điều Hành {SUBSYSTEMS.length} Phân Hệ Chuyên Biệt
-            </span>
-            <h3 className="text-base sm:text-lg font-black text-slate-900 mt-1">
-              Bản Đồ Nhiệt Toàn Bộ {SUBSYSTEMS.length} Phân Hệ Nghiệp Vụ Doanh Nghiệp MIG (Bấm Để Đi Tới Phân Hệ)
+            <h3 className="text-base font-bold text-slate-900">
+              {SUBSYSTEMS.length} phân hệ nghiệp vụ
             </h3>
+            <p className="text-xs text-slate-500 mt-0.5">Mở khi cần đi tới từng phân hệ. Sidebar vẫn dùng được.</p>
           </div>
-          <span className="text-xs text-slate-500">
-            Mỗi phân hệ mang mã màu nhận diện chuyên biệt theo khối chức năng
-          </span>
+          <button
+            type="button"
+            onClick={() => setMatrixOpen((open) => !open)}
+            className="px-3 py-1.5 rounded-lg border border-slate-300 text-xs font-bold text-slate-700 hover:bg-slate-50"
+          >
+            {matrixOpen ? 'Thu gọn danh sách' : 'Hiện danh sách phân hệ'}
+          </button>
         </div>
 
+        {matrixOpen && (
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 xl:grid-cols-5 gap-3">
           {SUBSYSTEMS.map(sub => {
             const theme = getSubsystemTheme(sub.code);
@@ -1915,7 +1881,6 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
                     >
                       PHÂN HỆ {sub.number}
                     </span>
-                    <ArrowUpRight className="w-4 h-4 text-slate-400 group-hover:text-slate-900" />
                   </div>
                   <div className="font-black text-slate-900 text-xs sm:text-sm leading-snug">
                     {sub.title}
@@ -1929,14 +1894,13 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
                   <span className="font-semibold text-slate-500 truncate">
                     Đầu mối: <strong className="text-slate-700">{sub.leadDept}</strong>
                   </span>
-                  <span className={`px-1.5 py-0.5 rounded font-bold ${theme.softBadge}`}>
-                    Mở →
-                  </span>
+                  <span className="text-slate-500">Mở</span>
                 </div>
               </button>
             );
           })}
         </div>
+        )}
       </div>
     </div>
   );

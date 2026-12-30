@@ -384,6 +384,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   return (
     <div ref={contentRootRef} className="space-y-6 pb-12">
       {/* High-Level Operational Summary Metrics Row with Mini Telemetry Sparklines */}
+      {activeSubsystem !== '01_DIEU_HANH' && activeSubsystem !== '21_KIEM_SOAT_TAI_LIEU' && (
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
         {/* Metric 1: Pending Approvals */}
         <button
@@ -553,11 +554,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           </div>
         </button>
       </div>
+      )}
 
       {/* Dynamic Color-Coded Subsystem Header (Hidden on 01_DIEU_HANH where ExecutiveOverview360 Command Deck is active) */}
-      {activeSubsystem !== '01_DIEU_HANH' && (
+      {activeSubsystem !== '01_DIEU_HANH' && activeSubsystem !== '21_KIEM_SOAT_TAI_LIEU' && (
       <div className={`rounded-2xl border ${currentTheme.headerBorder} ${currentTheme.headerTintBg} shadow-sm overflow-hidden transition-colors`}>
-        <div className={`h-1.5 w-full bg-gradient-to-r ${currentTheme.headerBarGradient}`} />
+        <div className={`h-1.5 w-full bg-blue-700`} />
         <div className="p-6 flex flex-wrap items-start justify-between gap-4">
           <div className="space-y-1.5 max-w-3xl">
             <div className="flex flex-wrap items-center gap-2">
@@ -1281,7 +1283,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
       {activeSubsystem === '21_KIEM_SOAT_TAI_LIEU' && (
         <Suspense fallback={<div className="p-6 text-sm text-slate-500">Đang mở sổ tài liệu…</div>}>
-          <DocRegisterPage selectedEntity={selectedEntity} onShowToast={handleToast} />
+          <DocRegisterPage
+            selectedEntity={selectedEntity}
+            onShowToast={handleToast}
+            onExportSubsystem={canExportCurrentSubsystem ? handleExportXlsx : undefined}
+          />
         </Suspense>
       )}
 
