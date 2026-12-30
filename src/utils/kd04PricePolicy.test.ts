@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { PRODUCTS_LIST, kd04CatalogFor } from '../data/migData';
-import { kd04CommittedPrices, kd04PriceEdits, type Kd04PriceEdits } from './kd04PricePolicy';
+import { kd04CommittedPrices, kd04DiscountCapIssue, kd04PersistedPrices, kd04PriceEdits, type Kd04PriceEdits } from './kd04PricePolicy';
 
 const actor = (
   role: string,
@@ -112,6 +112,36 @@ const nanTyped = kd04CommittedPrices(all, { listPrice: Number.NaN, costPrice: Nu
 assert.equal(nanTyped.basePrice, 1850000);
 assert.equal(nanTyped.costPrice, 1180000);
 assert.equal(nanTyped.maxDiscountPercentWithoutApproval, 8);
+
+const legacyNoCost = { basePrice: 1850000, listPrice: 1850000, maxDiscountPercentWithoutApproval: 8, maxAutoDiscountPercent: 8 };
+const headLegacy = kd04PersistedPrices(capOnly, { listPrice: 1, costPrice: 0, discountCap: 12 }, legacyNoCost);
+assert.equal(headLegacy.costPrice, undefined);
+assert.equal(headLegacy.basePrice, 1850000);
+assert.equal(headLegacy.maxDiscountPercentWithoutApproval, 12);
+
+const headCreate = kd04PersistedPrices(capOnly, { listPrice: 0, costPrice: 0, discountCap: 5 }, undefined);
+assert.equal(headCreate.costPrice, undefined);
+assert.equal(headCreate.basePrice, 0);
+assert.equal(headCreate.maxDiscountPercentWithoutApproval, 5);
+
+const rdCreate = kd04PersistedPrices(listOnly, { listPrice: 500000, costPrice: 0, discountCap: 0 }, undefined);
+assert.equal(rdCreate.listPrice, 500000);
+assert.equal(rdCreate.costPrice, undefined);
+assert.equal(rdCreate.maxDiscountPercentWithoutApproval, 0);
+
+const financeLegacy = kd04PersistedPrices(costOnly, { listPrice: 0, costPrice: 900000, discountCap: 0 }, legacyNoCost);
+assert.equal(financeLegacy.costPrice, 900000);
+assert.equal(financeLegacy.basePrice, 1850000);
+assert.equal(financeLegacy.maxDiscountPercentWithoutApproval, 8);
+
+const keptCost = kd04PersistedPrices(capOnly, { listPrice: 1, costPrice: 0, discountCap: 9 }, stored);
+assert.equal(keptCost.costPrice, 1180000);
+
+assert.equal(kd04DiscountCapIssue(0), null);
+assert.equal(kd04DiscountCapIssue(100), null);
+assert.equal(kd04DiscountCapIssue(-1), 'Trần chiết khấu phải từ 0 đến 100%.');
+assert.equal(kd04DiscountCapIssue(101), 'Trần chiết khấu phải từ 0 đến 100%.');
+assert.equal(kd04DiscountCapIssue(Number.NaN), 'Trần chiết khấu phải từ 0 đến 100%.');
 
 assert.equal(kd04CatalogFor('MIG'), PRODUCTS_LIST);
 assert.equal(kd04CatalogFor('ALL'), PRODUCTS_LIST);

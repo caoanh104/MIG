@@ -1984,20 +1984,113 @@ service cloud.firestore {
         return canWriteFinanceLedger();
       }
 
+      // Một lần nạp hồ sơ: admin / Ban TGĐ sửa cả ba; R&D sửa đơn giá; TCKT sửa giá vốn; Trưởng phòng KD sửa trần.
+      function kd04Role(profile) {
+        return !profileIsActive(profile) ? '' :
+          (profile.get('role', '') == 'SUPREME_ADMIN' || profile.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC') ? 'ALL' :
+          profile.get('departmentCode', '') == 'KHOI_RD_CONG_NGHE' ? 'LIST' :
+          profile.get('departmentCode', '') == 'PHONG_TAI_CHINH_KE_TOAN' ? 'COST' :
+          ((profile.get('role', '') == 'DEPT_HEAD' && profile.get('departmentCode', '') == 'PHONG_KINH_DOANH') ||
+            profile.get('extraDeptHeadUntil', {}).get('PHONG_KINH_DOANH', 0) > request.time.toMillis()) ? 'CAP' :
+          '';
+      }
+
+      function kd04ClaimRole() {
+        return !claimLive() ? '' :
+          (request.auth.token.get('role', '') == 'SUPREME_ADMIN' ||
+            request.auth.token.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC') ? 'ALL' :
+          request.auth.token.get('departmentCode', '') == 'KHOI_RD_CONG_NGHE' ? 'LIST' :
+          request.auth.token.get('departmentCode', '') == 'PHONG_TAI_CHINH_KE_TOAN' ? 'COST' :
+          (request.auth.token.get('role', '') == 'DEPT_HEAD' &&
+            request.auth.token.get('departmentCode', '') == 'PHONG_KINH_DOANH') ? 'CAP' :
+          '';
+      }
+
+      function kd04ProfileOrClaimRole() {
+        return hasUidProfile() ? kd04Role(uidProfile()) :
+          hasLinkedProfile() ? kd04Role(linkedProfile()) :
+          kd04ClaimRole();
+      }
+
+      function kd04ActorRole() {
+        return isAdmin() ? 'ALL' : kd04ProfileOrClaimRole();
+      }
+
+      function kd04CreateOk() {
+        let role = kd04ActorRole();
+        return role in ['ALL', 'LIST', 'COST', 'CAP'] &&
+          (role in ['ALL', 'COST'] || !('costPrice' in incoming())) &&
+          (role in ['ALL', 'LIST'] || listCreateOk()) &&
+          (role in ['ALL', 'CAP'] || capCreateOk());
+      }
+
+      function kd04UpdateOk() {
+        let path = /databases/$(database)/documents/erp_users/$(request.auth.uid);
+        let uidHit = isSignedIn() && emailIsVerified() && exists(path);
+        let linked = !uidHit && hasLinkedProfile();
+        let actor = uidHit ? get(path).data : (linked ? linkedProfile() : {});
+        let role0 = (uidHit || linked) ? kd04Role(actor) : kd04ClaimRole();
+        let role = role0 != '' ? role0 : (isAdmin() ? 'ALL' : '');
+        let sees = role == 'ALL' || ((uidHit || linked) && activeSees(actor, existing()));
+        let changed = incoming().diff(existing()).affectedKeys();
+        return sees &&
+          role in ['ALL', 'LIST', 'COST', 'CAP'] &&
+          incoming().id == existing().id &&
+          incoming().get('entity', 'MIG') == existing().get('entity', 'MIG') &&
+          (role in ['ALL', 'COST'] || !changed.hasAny(['costPrice'])) &&
+          (role in ['ALL', 'LIST'] || !changed.hasAny(['basePrice', 'listPrice'])) &&
+          (role in ['ALL', 'CAP'] || !changed.hasAny(['maxDiscountPercentWithoutApproval', 'maxAutoDiscountPercent'])) &&
+          isValidBoundedString('code', 64) &&
+          isValidBoundedString('productName', 300) &&
+          isValidNonNegNumber('basePrice') &&
+          isValidNonNegNumber('listPrice') &&
+          discountBoundsOk();
+      }
+
+      function isValidPercent(field) {
+        return !(field in incoming()) ||
+          ((incoming()[field] is int || incoming()[field] is float) &&
+           incoming()[field] >= 0 &&
+           incoming()[field] <= 100);
+      }
+
+      function discountBoundsOk() {
+        return isValidPercent('maxDiscountPercentWithoutApproval') &&
+          isValidPercent('maxAutoDiscountPercent');
+      }
+
+      function listCreateOk() {
+        return (!('basePrice' in incoming()) || incoming().basePrice == 0) &&
+          (!('listPrice' in incoming()) || incoming().listPrice == 0);
+      }
+
+      function capCreateOk() {
+        return (!('maxDiscountPercentWithoutApproval' in incoming()) || incoming().maxDiscountPercentWithoutApproval == 0) &&
+          (!('maxAutoDiscountPercent' in incoming()) || incoming().maxAutoDiscountPercent == 0);
+      }
+
+      function priceKeysUnchanged() {
+        return !incoming().diff(existing()).affectedKeys().hasAny(['basePrice', 'listPrice']);
+      }
+
+      function costKeyUnchanged() {
+        return !incoming().diff(existing()).affectedKeys().hasAny(['costPrice']);
+      }
+
+      function capKeysUnchanged() {
+        return !incoming().diff(existing()).affectedKeys().hasAny(['maxDiscountPercentWithoutApproval', 'maxAutoDiscountPercent']);
+      }
+
       allow get: if mayRead() && (resource == null || staffCanReadDoc(resource.data));
       allow list: if isCrossEntityReader() || (mayRead() && resource.data.entity == staffEntityValue());
-      allow create: if (canWritePriceCost() || isDeptHeadOf('PHONG_KINH_DOANH')) && hasValidId(docId) &&
+      allow create: if kd04CreateOk() && hasValidId(docId) &&
         staffCanReadDoc(incoming()) &&
-        (!('costPrice' in incoming()) || canWritePriceCost()) &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('productName', 300) &&
-        isValidNonNegNumber('basePrice');
-      allow update: if (canWritePriceCost() || isDeptHeadOf('PHONG_KINH_DOANH')) && hasValidId(docId) && idUnchanged() &&
-        staffCanReadDoc(existing()) && entityUnchanged() &&
-        (canWritePriceCost() || !incoming().diff(existing()).affectedKeys().hasAny(['costPrice'])) &&
-        isValidBoundedString('code', 64) &&
-        isValidBoundedString('productName', 300) &&
-        isValidNonNegNumber('basePrice');
+        isValidNonNegNumber('basePrice') &&
+        isValidNonNegNumber('listPrice') &&
+        discountBoundsOk();
+      allow update: if hasValidId(docId) && kd04UpdateOk();
       allow delete: if isAdmin();
     }
 
