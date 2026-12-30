@@ -166,7 +166,7 @@ export default function IncomingCallBanner({ uid: uidProp }: IncomingCallBannerP
                 aria-label={incomingText(call, room?.name)}
                 className="pointer-events-auto flex w-full max-w-md items-center gap-3 rounded-xl border border-slate-200 bg-white p-3 shadow-xl"
               >
-                <span className="flex h-10 w-10 shrink-0 animate-pulse items-center justify-center rounded-full bg-emerald-100 text-emerald-700">
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-emerald-700">
                   <Icon className="h-5 w-5" />
                 </span>
                 <p className="min-w-0 flex-1 text-sm font-medium text-slate-800">{incomingText(call, room?.name)}</p>

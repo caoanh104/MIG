@@ -11,3 +11,231 @@
     scroll-behavior: auto !important;
   }
 }
+
+/* GY-0001 bước 1 còn sót: tắt nhấp nháy / nảy trang trí. Giữ vòng xoay khi đang tải. */
+.animate-pulse,
+.animate-bounce,
+.animate-ping {
+  animation: none !important;
+}
+
+/*
+ * GY-0001 bước 3: bảng màu đơn sắc toàn hệ thống.
+ * Một màu nhận diện (blue), còn lại xám (slate).
+ * Đỏ / hổ phách / lục giữ nghĩa trạng thái nhưng dịu hơn.
+ * Không đụng bản in: printHtmlDocument dùng iframe riêng, không nạp CSS này.
+ */
+@theme {
+  /* Nhận diện: indigo / sky / cyan / teal đi theo xanh dương công ty */
+  --color-indigo-50: #eff6ff;
+  --color-indigo-100: #dbeafe;
+  --color-indigo-200: #bfdbfe;
+  --color-indigo-300: #93c5fd;
+  --color-indigo-400: #60a5fa;
+  --color-indigo-500: #3b82f6;
+  --color-indigo-600: #2563eb;
+  --color-indigo-700: #1d4ed8;
+  --color-indigo-800: #1e40af;
+  --color-indigo-900: #1e3a8a;
+  --color-indigo-950: #172554;
+
+  --color-sky-50: #eff6ff;
+  --color-sky-100: #dbeafe;
+  --color-sky-200: #bfdbfe;
+  --color-sky-300: #93c5fd;
+  --color-sky-400: #60a5fa;
+  --color-sky-500: #3b82f6;
+  --color-sky-600: #2563eb;
+  --color-sky-700: #1d4ed8;
+  --color-sky-800: #1e40af;
+  --color-sky-900: #1e3a8a;
+  --color-sky-950: #172554;
+
+  --color-cyan-50: #eff6ff;
+  --color-cyan-100: #dbeafe;
+  --color-cyan-200: #bfdbfe;
+  --color-cyan-300: #93c5fd;
+  --color-cyan-400: #60a5fa;
+  --color-cyan-500: #3b82f6;
+  --color-cyan-600: #2563eb;
+  --color-cyan-700: #1d4ed8;
+  --color-cyan-800: #1e40af;
+  --color-cyan-900: #1e3a8a;
+  --color-cyan-950: #172554;
+
+  --color-teal-50: #eff6ff;
+  --color-teal-100: #dbeafe;
+  --color-teal-200: #bfdbfe;
+  --color-teal-300: #93c5fd;
+  --color-teal-400: #60a5fa;
+  --color-teal-500: #3b82f6;
+  --color-teal-600: #2563eb;
+  --color-teal-700: #1d4ed8;
+  --color-teal-800: #1e40af;
+  --color-teal-900: #1e3a8a;
+  --color-teal-950: #172554;
+
+  /* Màu trang trí còn lại về xám trung tính */
+  --color-violet-50: #f8fafc;
+  --color-violet-100: #f1f5f9;
+  --color-violet-200: #e2e8f0;
+  --color-violet-300: #cbd5e1;
+  --color-violet-400: #94a3b8;
+  --color-violet-500: #64748b;
+  --color-violet-600: #475569;
+  --color-violet-700: #334155;
+  --color-violet-800: #1e293b;
+  --color-violet-900: #0f172a;
+  --color-violet-950: #020617;
+
+  --color-purple-50: #f8fafc;
+  --color-purple-100: #f1f5f9;
+  --color-purple-200: #e2e8f0;
+  --color-purple-300: #cbd5e1;
+  --color-purple-400: #94a3b8;
+  --color-purple-500: #64748b;
+  --color-purple-600: #475569;
+  --color-purple-700: #334155;
+  --color-purple-800: #1e293b;
+  --color-purple-900: #0f172a;
+  --color-purple-950: #020617;
+
+  --color-fuchsia-50: #f8fafc;
+  --color-fuchsia-100: #f1f5f9;
+  --color-fuchsia-200: #e2e8f0;
+  --color-fuchsia-300: #cbd5e1;
+  --color-fuchsia-400: #94a3b8;
+  --color-fuchsia-500: #64748b;
+  --color-fuchsia-600: #475569;
+  --color-fuchsia-700: #334155;
+  --color-fuchsia-800: #1e293b;
+  --color-fuchsia-900: #0f172a;
+  --color-fuchsia-950: #020617;
+
+  --color-pink-50: #f8fafc;
+  --color-pink-100: #f1f5f9;
+  --color-pink-200: #e2e8f0;
+  --color-pink-300: #cbd5e1;
+  --color-pink-400: #94a3b8;
+  --color-pink-500: #64748b;
+  --color-pink-600: #475569;
+  --color-pink-700: #334155;
+  --color-pink-800: #1e293b;
+  --color-pink-900: #0f172a;
+  --color-pink-950: #020617;
+
+  --color-orange-50: #f8fafc;
+  --color-orange-100: #f1f5f9;
+  --color-orange-200: #e2e8f0;
+  --color-orange-300: #cbd5e1;
+  --color-orange-400: #94a3b8;
+  --color-orange-500: #64748b;
+  --color-orange-600: #475569;
+  --color-orange-700: #334155;
+  --color-orange-800: #1e293b;
+  --color-orange-900: #0f172a;
+  --color-orange-950: #020617;
+
+  /* Trạng thái dịu, nhất quán */
+  --color-red-50: #faf6f5;
+  --color-red-100: #f3e8e6;
+  --color-red-200: #e4cdc9;
+  --color-red-300: #d0a8a2;
+  --color-red-400: #b87a72;
+  --color-red-500: #a33b32;
+  --color-red-600: #b42318;
+  --color-red-700: #912018;
+  --color-red-800: #7a1a14;
+  --color-red-900: #641610;
+  --color-red-950: #3f0e0a;
+
+  --color-rose-50: #faf6f5;
+  --color-rose-100: #f3e8e6;
+  --color-rose-200: #e4cdc9;
+  --color-rose-300: #d0a8a2;
+  --color-rose-400: #b87a72;
+  --color-rose-500: #a33b32;
+  --color-rose-600: #b42318;
+  --color-rose-700: #912018;
+  --color-rose-800: #7a1a14;
+  --color-rose-900: #641610;
+  --color-rose-950: #3f0e0a;
+
+  --color-amber-50: #fbf8f1;
+  --color-amber-100: #f4ead3;
+  --color-amber-200: #e6d3a3;
+  --color-amber-300: #d4b56e;
+  --color-amber-400: #c49a3c;
+  --color-amber-500: #b45309;
+  --color-amber-600: #a16207;
+  --color-amber-700: #854d0e;
+  --color-amber-800: #713f12;
+  --color-amber-900: #5c3410;
+  --color-amber-950: #3b220c;
+
+  --color-yellow-50: #fbf8f1;
+  --color-yellow-100: #f4ead3;
+  --color-yellow-200: #e6d3a3;
+  --color-yellow-300: #d4b56e;
+  --color-yellow-400: #c49a3c;
+  --color-yellow-500: #b45309;
+  --color-yellow-600: #a16207;
+  --color-yellow-700: #854d0e;
+  --color-yellow-800: #713f12;
+  --color-yellow-900: #5c3410;
+  --color-yellow-950: #3b220c;
+
+  --color-emerald-50: #f3f7f4;
+  --color-emerald-100: #e3eee7;
+  --color-emerald-200: #c5d9cc;
+  --color-emerald-300: #9bbba8;
+  --color-emerald-400: #6d947c;
+  --color-emerald-500: #4d7a5e;
+  --color-emerald-600: #3f6f54;
+  --color-emerald-700: #345c46;
+  --color-emerald-800: #2b4b3a;
+  --color-emerald-900: #243e31;
+  --color-emerald-950: #14241c;
+
+  --color-green-50: #f3f7f4;
+  --color-green-100: #e3eee7;
+  --color-green-200: #c5d9cc;
+  --color-green-300: #9bbba8;
+  --color-green-400: #6d947c;
+  --color-green-500: #4d7a5e;
+  --color-green-600: #3f6f54;
+  --color-green-700: #345c46;
+  --color-green-800: #2b4b3a;
+  --color-green-900: #243e31;
+  --color-green-950: #14241c;
+
+  --color-lime-50: #f3f7f4;
+  --color-lime-100: #e3eee7;
+  --color-lime-200: #c5d9cc;
+  --color-lime-300: #9bbba8;
+  --color-lime-400: #6d947c;
+  --color-lime-500: #4d7a5e;
+  --color-lime-600: #3f6f54;
+  --color-lime-700: #345c46;
+  --color-lime-800: #2b4b3a;
+  --color-lime-900: #243e31;
+  --color-lime-950: #14241c;
+}
+
+/* Dashboard điều hành: hộp trang trí về xám; giữ banner cảnh báo role=status. */
+.mig-exec-overview [class*="bg-emerald-50"]:not([role="status"]),
+.mig-exec-overview [class*="bg-emerald-100"]:not([role="status"]),
+.mig-exec-overview [class*="bg-amber-50"]:not([role="status"]),
+.mig-exec-overview [class*="bg-amber-100"]:not([role="status"]),
+.mig-exec-overview [class*="bg-rose-50"]:not([role="status"]),
+.mig-exec-overview [class*="bg-rose-100"]:not([role="status"]),
+.mig-exec-overview [class*="bg-red-50"]:not([role="status"]),
+.mig-exec-overview [class*="bg-teal-50"]:not([role="status"]),
+.mig-exec-overview [class*="bg-cyan-50"]:not([role="status"]),
+.mig-exec-overview [class*="bg-indigo-50"]:not([role="status"]),
+.mig-exec-overview [class*="bg-purple-50"]:not([role="status"]),
+.mig-exec-overview [class*="bg-orange-50"]:not([role="status"]) {
+  background-color: #f8fafc !important;
+  border-color: #e2e8f0 !important;
+}
+
