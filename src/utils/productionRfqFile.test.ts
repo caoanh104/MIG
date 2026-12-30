@@ -39,6 +39,8 @@ assert.equal(canAttachProductionRfq(user('STAFF', 'PHONG_KINH_DOANH'), 'MIG'), t
 assert.equal(canAttachProductionRfq(user('STAFF', 'KHOI_SAN_XUAT_MES'), 'MIG'), false);
 assert.equal(canViewProductionRfq(user('STAFF', 'KHOI_SAN_XUAT_MES'), 'MIG'), true);
 assert.equal(canViewProductionRfq(user('STAFF', 'PHONG_QA_QC'), 'MIG'), false);
+assert.equal(canViewProductionRfq(user('STAFF', 'PHONG_QA_QC', 'ALL'), 'MIG'), false);
+assert.equal(canViewProductionRfq(user('STAFF', 'KHOI_SAN_XUAT_MES', 'ALL'), 'MIG'), true);
 assert.equal(canViewProductionRfq(user('STAFF', 'KHOI_SAN_XUAT_MES', 'MVN'), 'MIG'), false);
 assert.equal(canAttachProductionRfq(user('SUPREME_ADMIN', 'BAN_TONG_GIAM_DOC', 'ALL'), 'MSG'), true);
 

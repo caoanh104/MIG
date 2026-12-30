@@ -1927,18 +1927,21 @@ service cloud.firestore {
         let files = incoming().get('productionRfqFiles', []);
         return files is list && files.size() <= 10;
       }
-      function rfqSalesProfile(data) {
+      function rfqSalesProfile(data, entity) {
         return data.get('status', 'ACTIVE') == 'ACTIVE' &&
           deptIs(data, 'PHONG_KINH_DOANH') &&
-          (data.get('entity', '') == 'ALL' || data.get('entity', '') == incoming().get('entity', 'MIG'));
+          (data.get('entity', '') == 'ALL' || data.get('entity', '') == entity);
       }
-      function rfqWriter() {
+      function rfqWriter(entity) {
         return isBoardWriter() ||
-          (hasUidProfile() && rfqSalesProfile(uidProfile())) ||
-          (!hasUidProfile() && hasLinkedProfile() && rfqSalesProfile(linkedProfile()));
+          (hasUidProfile() && rfqSalesProfile(uidProfile(), entity)) ||
+          (!hasUidProfile() && hasLinkedProfile() && rfqSalesProfile(linkedProfile(), entity));
       }
       function rfqUnchanged() {
         return incoming().get('productionRfqFiles', []) == existing().get('productionRfqFiles', []);
+      }
+      function rfqEntityUnchanged() {
+        return incoming().get('entity', 'MIG') == existing().get('entity', 'MIG');
       }
 
       allow read: if mayRead();
@@ -1950,13 +1953,13 @@ service cloud.firestore {
           isValidBoundedString('email', 200) &&
           isValidNonNegNumber('estimatedValue') &&
           rfqFilesOk() &&
-          (incoming().get('productionRfqFiles', []).size() == 0 || rfqWriter()));
+          (incoming().get('productionRfqFiles', []).size() == 0 || rfqWriter(incoming().get('entity', 'MIG'))));
       allow update: if isInternalStaff() && hasValidId(docId) && idUnchanged() &&
         isValidBoundedString('companyName', 300) &&
         isValidBoundedString('contactPerson', 200) &&
         isValidNonNegNumber('estimatedValue') &&
         rfqFilesOk() &&
-        (rfqUnchanged() || rfqWriter());
+        (rfqUnchanged() || (rfqEntityUnchanged() && rfqWriter(existing().get('entity', 'MIG'))));
       allow delete: if isAdmin();
     }
 

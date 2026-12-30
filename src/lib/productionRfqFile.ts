@@ -106,6 +106,7 @@ export async function openProductionRfqFile(
   await callGrant({ leadId, mode: 'read', files: [] });
   const url = await blobUrlFor(found.storagePath);
   if (download || !productionRfqOpensInline(found.contentType)) {
+    popup?.close();
     const anchor = document.createElement('a');
     anchor.href = url;
     anchor.download = found.name;

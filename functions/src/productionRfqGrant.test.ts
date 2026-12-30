@@ -74,7 +74,9 @@ allow({ mode: 'read', files: [], departmentCode: 'KHOI_SAN_XUAT_MES' });
 allow({ mode: 'read', files: [] });
 deny({ mode: 'read', files: [], departmentCode: 'PHONG_QA_QC' }, 'permission-denied', 'xem');
 deny({ mode: 'read', files: [], entity: 'MVN', departmentCode: 'KHOI_SAN_XUAT_MES' }, 'permission-denied');
-allow({ mode: 'read', files: [], entity: 'ALL', departmentCode: 'PHONG_QA_QC' });
+deny({ mode: 'read', files: [], entity: 'ALL', departmentCode: 'PHONG_QA_QC' }, 'permission-denied', 'xem');
+allow({ mode: 'read', files: [], entity: 'ALL', departmentCode: 'KHOI_SAN_XUAT_MES' });
+allow({ mode: 'read', files: [], entity: 'ALL', departmentCode: 'PHONG_KINH_DOANH' });
 
 const path = 'mig-rfq/MIG/lead-081/kd-1/bangve001.png';
 assert.equal(productionRfqExistingCount('lead-081', 'MIG', [{ storagePath: path }]), 1);

@@ -76,7 +76,7 @@ function canUpload(input: ProductionRfqFileGrantInput): boolean {
 }
 
 function canRead(input: ProductionRfqFileGrantInput): boolean {
-  if (board(input) || input.entity === 'ALL') return true;
+  if (board(input)) return true;
   if (!entityCovers(input)) return false;
   return inDept(input, 'PHONG_KINH_DOANH') || inDept(input, 'KHOI_SAN_XUAT_MES');
 }

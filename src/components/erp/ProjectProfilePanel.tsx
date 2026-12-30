@@ -159,7 +159,7 @@ export function ProjectProfileSummary({ profile }: { profile: ProjectProfile | u
 
 /** Nút trên bảng cơ hội: mở hồ sơ dự án (bước I) và báo giá đầu vào (bước II). */
 export function ProjectDossierButton({ lead, onToast }: { lead: ERPLead; onToast: Toast }) {
-  const { currentUser, upsertLead } = useERP();
+  const { currentUser, upsertLead, leads } = useERP();
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<'profile' | 'inputs' | 'rfq'>('profile');
   const [draft, setDraft] = useState<ProjectProfile>(() => emptyProjectProfile(lead));
@@ -231,7 +231,8 @@ export function ProjectDossierButton({ lead, onToast }: { lead: ERPLead; onToast
                   setBusy(true);
                   try {
                     const profile = normalizeProjectProfile(draft, lead.orderType, currentUser?.fullName || 'Kinh doanh');
-                    await upsertLead({ ...lead, projectProfile: profile, updatedAt: new Date().toISOString() });
+                    const latest = leads.find((item) => item.id === lead.id) || lead;
+                    await upsertLead({ ...latest, projectProfile: profile, updatedAt: new Date().toISOString() });
                     onToast(`Đã lưu hồ sơ dự án ${lead.code}.`, 'success');
                   } catch (error) {
                     onToast(error instanceof Error ? error.message : 'Không lưu được hồ sơ dự án.', 'error');

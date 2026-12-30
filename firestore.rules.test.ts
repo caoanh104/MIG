@@ -5122,9 +5122,21 @@ async function main() {
       entity: 'MIG',
       status: 'ACTIVE',
     });
+    await setDoc(doc(ctx.firestore(), 'erp_users', 'kd-mvn-rfq'), {
+      id: 'kd-mvn-rfq',
+      email: 'kd-mvn-rfq@mig.com.vn',
+      role: 'STAFF',
+      departmentCode: 'PHONG_KINH_DOANH',
+      entity: 'MVN',
+      status: 'ACTIVE',
+    });
   });
   const productionRfq = testEnv.authenticatedContext('sx-rfq', {
     email: 'sx-rfq@mig.com.vn',
+    email_verified: true,
+  }).firestore();
+  const salesMvnRfq = testEnv.authenticatedContext('kd-mvn-rfq', {
+    email: 'kd-mvn-rfq@mig.com.vn',
     email_verified: true,
   }).firestore();
   await expectAllow(
@@ -5152,6 +5164,14 @@ async function main() {
   await expectAllow(
     'board can replace production rfq files',
     updateDoc(doc(claimAdmin, 'erp_leads', 'lead-rfq-1'), { productionRfqFiles: [rfqFile] })
+  );
+  await expectDeny(
+    'sales of another entity cannot move the lead and replace rfq files',
+    updateDoc(doc(salesMvnRfq, 'erp_leads', 'lead-rfq-1'), { entity: 'MVN', productionRfqFiles: [] })
+  );
+  await expectDeny(
+    'sales of another entity cannot replace rfq files on a MIG lead',
+    updateDoc(doc(salesMvnRfq, 'erp_leads', 'lead-rfq-1'), { productionRfqFiles: [] })
   );
 
   await testEnv.cleanup();
