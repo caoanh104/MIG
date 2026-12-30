@@ -467,7 +467,7 @@ export const Customer360Modal: React.FC<Customer360ModalProps> = ({
           {activeTab === 'quotes' && (
             <div className="space-y-3">
               <div className="flex justify-between items-center">
-                <h4 className="font-bold text-slate-900">Hồ Sơ Báo Giá Kỹ Thuật & Thương Mại ({custQuotes.length})</h4>
+                <h4 className="font-bold text-slate-900">Hồ sơ báo giá ({custQuotes.length})</h4>
                 <button
                   onClick={() => {
                     onClose();

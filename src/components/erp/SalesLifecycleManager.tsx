@@ -31,6 +31,7 @@ import {
   pickActivityCustomer
 } from '../../utils/activityCustomer';
 import { customerAssigneeLabel } from '../../utils/customerProfile';
+import { clampLeadStageForQuoteGate, funnelDisplayStage, quoteStageBlock } from '../../utils/leadFunnelStage';
 import { isConfirmedReceipt } from '../../utils/financeReceipt';
 import { financeDutyOf, recordEntityFor } from '../../utils/dutyRoles';
 import { kd04CommittedPrices, kd04DiscountCapIssue, kd04PersistedPrices } from '../../utils/kd04PricePolicy';
@@ -810,12 +811,16 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
       setReportChainMode('SURVEY_KD05');
     }
     setReportTargetLeadStage(
-      linkedLead?.stage === 'NEW'
-        ? 'QUALIFIED'
-        : linkedLead?.stage === 'QUALIFIED'
+      !linkedLead
         ? 'SOLUTION'
-        : linkedLead?.stage === 'SOLUTION'
-        ? 'QUOTING'
+        : linkedLead.stage === 'NEW'
+        ? 'QUALIFIED'
+        : linkedLead.stage === 'QUALIFIED'
+        ? 'SOLUTION'
+        : linkedLead.stage === 'SOLUTION'
+        ? quoteStageBlock(linkedLead, 'QUOTING', quotes)
+          ? 'SOLUTION'
+          : 'QUOTING'
         : 'NEGOTIATION'
     );
     setReportEstimatedValue(linkedLead?.estimatedValue || 0);
@@ -838,6 +843,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
     let generatedRecordCode: string | undefined = act.nextStepRecordCode;
     let linkedOpportunityId = act.opportunityId;
     let linkedOpportunityCode = act.opportunityCode;
+    let heldStageNote = '';
 
     // 1. Chain to Follow-up Activity in KD02
     if (reportChainMode === 'FOLLOWUP_KD02') {
@@ -871,30 +877,44 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
       const existingLead =
         leads.find((l) => l.id === act.opportunityId) ||
         leads.find((l) => l.customerId === act.customerId);
+      const clamped = clampLeadStageForQuoteGate(existingLead, reportTargetLeadStage, quotes);
+      const appliedStage = clamped.stage as LeadStage;
       const stageMeta =
-        PIPELINE_6_STAGES.find((s) => s.stage === reportTargetLeadStage) || PIPELINE_6_STAGES[2];
+        PIPELINE_6_STAGES.find((s) => s.stage === appliedStage) || PIPELINE_6_STAGES[2];
+      if (clamped.held) {
+        heldStageNote = `${clamped.held} Bước phễu giữ nguyên.`;
+      }
 
       if (existingLead) {
-        const updatedLead: ERPLead = {
-          ...existingLead,
-          stage: reportTargetLeadStage,
-          probability: stageMeta.prob,
-          estimatedValue: Number(reportEstimatedValue) || existingLead.estimatedValue,
-          notes: `[Báo cáo từ ${act.code}]: ${reportOutcome.trim()} → Bước tiếp: ${reportNextAction.trim()}`,
-          stageHistory: [
-            ...(existingLead.stageHistory || []),
-            {
-              id: `stg-${Date.now()}`,
-              fromStage: existingLead.stage,
-              toStage: reportTargetLeadStage,
-              changedAt: new Date().toLocaleDateString('vi-VN'),
-              changedBy: actorName,
-              durationDays: 2,
-              note: `Chuyển bước từ kết quả hoạt động ${act.code}: ${reportOutcome.trim()}`
+        const reportNote = `[Báo cáo từ ${act.code}]: ${reportOutcome.trim()} → Bước tiếp: ${reportNextAction.trim()}`;
+        const nextValue = Number(reportEstimatedValue) || existingLead.estimatedValue;
+        const updatedLead: ERPLead = clamped.held
+          ? {
+              ...existingLead,
+              estimatedValue: nextValue,
+              notes: reportNote,
+              updatedAt: new Date().toISOString()
             }
-          ],
-          updatedAt: new Date().toISOString()
-        };
+          : {
+              ...existingLead,
+              stage: appliedStage,
+              probability: stageMeta.prob,
+              estimatedValue: nextValue,
+              notes: reportNote,
+              stageHistory: [
+                ...(existingLead.stageHistory || []),
+                {
+                  id: `stg-${Date.now()}`,
+                  fromStage: existingLead.stage,
+                  toStage: appliedStage,
+                  changedAt: new Date().toLocaleDateString('vi-VN'),
+                  changedBy: actorName,
+                  durationDays: 2,
+                  note: `Chuyển bước từ kết quả hoạt động ${act.code}: ${reportOutcome.trim()}`
+                }
+              ],
+              updatedAt: new Date().toISOString()
+            };
         await upsertLead(updatedLead);
         linkedOpportunityId = updatedLead.id;
         linkedOpportunityCode = updatedLead.code;
@@ -911,7 +931,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
           phone: cust?.phone || '',
           productInterest: reportSurveyBom,
           estimatedValue: Number(reportEstimatedValue) || 0,
-          stage: reportTargetLeadStage,
+          stage: appliedStage,
           probability: stageMeta.prob,
           expectedCloseDate: reportNextDate,
           assignedTo: act.assignedTo || actorName,
@@ -921,7 +941,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
             {
               id: `stg-${Date.now()}`,
               fromStage: 'NEW',
-              toStage: reportTargetLeadStage,
+              toStage: appliedStage,
               changedAt: new Date().toLocaleDateString('vi-VN'),
               changedBy: actorName,
               durationDays: 1,
@@ -1006,8 +1026,8 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
     onShowToast(
       `Đã lưu báo cáo kết quả ${act.code}${
         generatedRecordCode ? ` và khởi tạo hồ sơ bước tiếp theo ${generatedRecordCode} tại ${generatedNextStepModule}` : ''
-      }!`,
-      'success'
+      }!${heldStageNote ? ` ${heldStageNote}` : ''}`,
+      heldStageNote ? 'info' : 'success'
     );
 
     if (reportAutoNavigate && generatedNextStepModule) {
@@ -2132,9 +2152,9 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
       phone: cust?.phone || '',
       productInterest: 'Gia hạn Thuê bao MIG Platform & Mở rộng thiết bị IoT Giai đoạn 2',
       estimatedValue: 0,
-      probability: 75,
+      probability: 60,
       expectedCloseDate: care.renewalDate || endOfYear(),
-      stage: 'QUOTING',
+      stage: 'SOLUTION',
       assignedTo: care.assignedTo,
       notes: renewalNote,
       entity: recordEntityFor(currentUser, care.entity),
@@ -3581,9 +3601,10 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
             <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-6 gap-3">
               {PIPELINE_6_STAGES.map((col) => {
                 const colLeads = entLeads.filter((l) => {
-                  if (col.stage === 'QUALIFIED') return l.stage === 'QUALIFIED' || l.stage === 'SURVEY';
-                  if (col.stage === 'SOLUTION') return l.stage === 'SOLUTION' || l.stage === 'DEMO_SAMPLE';
-                  return l.stage === col.stage;
+                  const stage = funnelDisplayStage(l, quotes);
+                  if (col.stage === 'QUALIFIED') return stage === 'QUALIFIED' || stage === 'SURVEY';
+                  if (col.stage === 'SOLUTION') return stage === 'SOLUTION' || stage === 'DEMO_SAMPLE';
+                  return stage === col.stage;
                 });
                 return (
                   <div
