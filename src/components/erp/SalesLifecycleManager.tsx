@@ -31,7 +31,7 @@ import {
   pickActivityCustomer
 } from '../../utils/activityCustomer';
 import { customerAssigneeLabel } from '../../utils/customerProfile';
-import { clampLeadStageForQuoteGate, funnelDisplayStage, quoteStageBlock } from '../../utils/leadFunnelStage';
+import { clampLeadStageForQuoteGate, funnelDisplayStage } from '../../utils/leadFunnelStage';
 import { isConfirmedReceipt } from '../../utils/financeReceipt';
 import { financeDutyOf, recordEntityFor } from '../../utils/dutyRoles';
 import { kd04CommittedPrices, kd04DiscountCapIssue, kd04PersistedPrices } from '../../utils/kd04PricePolicy';
@@ -818,9 +818,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
         : linkedLead.stage === 'QUALIFIED'
         ? 'SOLUTION'
         : linkedLead.stage === 'SOLUTION'
-        ? quoteStageBlock(linkedLead, 'QUOTING', quotes)
-          ? 'SOLUTION'
-          : 'QUOTING'
+        ? 'QUOTING'
         : 'NEGOTIATION'
     );
     setReportEstimatedValue(linkedLead?.estimatedValue || 0);
@@ -888,7 +886,11 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
       if (existingLead) {
         const reportNote = `[Báo cáo từ ${act.code}]: ${reportOutcome.trim()} → Bước tiếp: ${reportNextAction.trim()}`;
         const nextValue = Number(reportEstimatedValue) || existingLead.estimatedValue;
-        const updatedLead: ERPLead = clamped.held
+        const stageUnchanged = clamped.held || appliedStage === existingLead.stage;
+        if (stageUnchanged && !heldStageNote) {
+          heldStageNote = 'Bước phễu giữ nguyên.';
+        }
+        const updatedLead: ERPLead = stageUnchanged
           ? {
               ...existingLead,
               estimatedValue: nextValue,

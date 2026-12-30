@@ -4,6 +4,12 @@
  */
 import type { LeadStage } from '../types/erp';
 import { leadQuoteId } from './leadQuoteGuard';
+import { CONTEXT_LIST_CAP } from './listCap';
+
+/** Sổ báo giá trên máy đã chạm mức tải: chưa kết luận là cơ hội không có báo giá. */
+export function quoteListComplete(quotes: readonly unknown[]): boolean {
+  return quotes.length < CONTEXT_LIST_CAP;
+}
 
 export type FunnelLead = {
   id: string;
@@ -41,7 +47,7 @@ export function leadHasRealQuote(lead: FunnelLead, quotes: FunnelQuote[]): boole
  */
 export function funnelDisplayStage(lead: FunnelLead, quotes: FunnelQuote[]): LeadStage {
   const stage = lead.stage as LeadStage;
-  if (stage === 'QUOTING' && !leadHasRealQuote(lead, quotes)) return 'SOLUTION';
+  if (stage === 'QUOTING' && !leadHasRealQuote(lead, quotes) && quoteListComplete(quotes)) return 'SOLUTION';
   return stage;
 }
 
@@ -57,6 +63,7 @@ export function quoteStageBlock(
   // Báo giá cũ chưa gắn opportunityId chỉ khớp khi cơ hội đã ở bước báo giá trở đi.
   // Khi nhảy từ bước trước, xét lại như thể cơ hội đã vào bước đích.
   if (leadHasRealQuote({ ...lead, stage: nextStage }, quotes)) return '';
+  if (!quoteListComplete(quotes)) return '';
   return 'Chưa có báo giá cho cơ hội này. Lập báo giá trước khi chuyển sang bước đã gửi báo giá hoặc đàm phán.';
 }
 
