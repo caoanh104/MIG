@@ -30,6 +30,10 @@ assert.equal(funnelDisplayStage({ ...lead, stage: 'WON' }, [legacy]), 'WON');
 
 // Báo giá cũ cùng khách giữ cơ hội QUOTING trên cột đã gửi.
 assert.equal(funnelDisplayStage(lead, [legacy]), 'QUOTING');
+// Sổ báo giá chạm mức tải: không đẩy cơ hội QUOTING ra khỏi cột khi chưa thấy báo giá.
+const capped = Array.from({ length: 500 }, (_, index) => ({ id: `qt-cap-${index}`, opportunityId: `other-${index}` }));
+assert.equal(funnelDisplayStage(lead, capped), 'QUOTING');
+assert.equal(quoteStageBlock({ ...lead, stage: 'SOLUTION' }, 'QUOTING', capped), '');
 
 assert.match(quoteStageBlock({ ...lead, stage: 'SOLUTION' }, 'QUOTING', []), /Chưa có báo giá/);
 assert.equal(quoteStageBlock({ ...lead, stage: 'SOLUTION' }, 'QUOTING', [linked]), '');
