@@ -1499,6 +1499,11 @@ service cloud.firestore {
       return docId.size() > 0 && ((!migIssuedStatus(incoming().get('status', '')) && quoteFeasOk()) || subsystemCanonicalAdmin());
     }
 
+    // Loại báo giá mới. Thiếu trường: bản ghi cũ, vẫn đọc được. Có trường thì phải thuộc ba loại đang dùng.
+    function quoteTypeOk() {
+      return !('quoteType' in incoming()) || incoming().quoteType in ['KY_THUAT', 'GIA_CONG', 'FTK'];
+    }
+
     // Báo giá đã lập không được chuyển sang cơ hội hay khách khác, trừ khi cơ hội mới cũng đạt quoteFeasOk.
     function quoteOppKept() {
       return (incoming().get('opportunityId', '') == existing().get('opportunityId', '') &&
@@ -1561,6 +1566,7 @@ service cloud.firestore {
         isValidNonNegNumber('subtotal') &&
         isValidNonNegNumber('taxAmount') &&
         isValidNonNegNumber('totalAmount') &&
+        quoteTypeOk() &&
         quoteIssueCreateOk(docId);
       allow update: if hasValidId(docId) && idUnchanged() &&
         isValidBoundedString('code', 64) &&
@@ -1568,6 +1574,7 @@ service cloud.firestore {
         isValidNonNegNumber('subtotal') &&
         isValidNonNegNumber('taxAmount') &&
         isValidNonNegNumber('totalAmount') &&
+        quoteTypeOk() &&
         (
           // commercialQuoteContractWrite chỉ tính một lần cho cả hai nhánh: báo giá có tờ trình
           // (quoteIssueUpdateOk) và báo giá cũ không tờ trình đóng lại (legacyNoSheetClose). Tính hai lần

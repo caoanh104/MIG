@@ -2804,6 +2804,34 @@ async function main() {
     'a new quote on the accepted opportunity of the same customer',
     setDoc(doc(staff, 'erp_quotes', 'q-opp-cus-a'), { ...issuedQuote('q-opp-cus-a', 1000, 'PENDING_APPROVAL'), opportunityId: 'lead-cus-a', customerId: 'cus-a' })
   );
+  await expectAllow(
+    'a new quote may be typed as gia cong',
+    setDoc(doc(staff, 'erp_quotes', 'q-type-gc'), { ...issuedQuote('q-type-gc', 1000, 'PENDING_APPROVAL'), opportunityId: 'lead-cus-a', customerId: 'cus-a', quoteType: 'GIA_CONG' })
+  );
+  await expectAllow(
+    'a new quote may be typed as FTK',
+    setDoc(doc(staff, 'erp_quotes', 'q-type-ftk'), { ...issuedQuote('q-type-ftk', 1000, 'PENDING_APPROVAL'), opportunityId: 'lead-cus-a', customerId: 'cus-a', quoteType: 'FTK' })
+  );
+  await expectAllow(
+    'a new quote may keep the old technical type',
+    setDoc(doc(staff, 'erp_quotes', 'q-type-kt'), { ...issuedQuote('q-type-kt', 1000, 'PENDING_APPROVAL'), opportunityId: 'lead-cus-a', customerId: 'cus-a', quoteType: 'KY_THUAT' })
+  );
+  await expectDeny(
+    'a new quote cannot use an unknown quote type',
+    setDoc(doc(staff, 'erp_quotes', 'q-type-bad'), { ...issuedQuote('q-type-bad', 1000, 'PENDING_APPROVAL'), opportunityId: 'lead-cus-a', customerId: 'cus-a', quoteType: 'KY_THUAT_MOI' })
+  );
+  await expectAllow(
+    'an old quote without quoteType can still be edited',
+    updateDoc(doc(staff, 'erp_quotes', 'q-opp-cus-a'), { subject: 'Sua bao gia cu khong loai' })
+  );
+  await expectAllow(
+    'an old quote can receive a new quote type',
+    updateDoc(doc(staff, 'erp_quotes', 'q-opp-cus-a'), { quoteType: 'GIA_CONG' })
+  );
+  await expectDeny(
+    'an existing quote cannot be saved with an unknown quote type',
+    updateDoc(doc(staff, 'erp_quotes', 'q-opp-cus-a'), { quoteType: 'NOPE' })
+  );
   await expectDeny(
     'a new quote cannot use an approval whose id names another opportunity',
     setDoc(doc(staff, 'erp_quotes', 'q-opp-swap'), { ...issuedQuote('q-opp-swap', 1000, 'PENDING_APPROVAL'), opportunityId: 'lead-swap' })
