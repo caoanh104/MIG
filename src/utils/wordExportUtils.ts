@@ -26,6 +26,7 @@ import {
   wrongRepresentativeBanner
 } from './companyRepresentative';
 import { printHtmlDocument } from './printUtils';
+import { quotePrintTitle } from './quoteType';
 
 const e = escapeHtmlStrict;
 
@@ -198,7 +199,7 @@ export function buildQuoteHtml(quote: ERPQuote): string {
   return `
     ${wrongRepresentativeBanner(company.id, partyB)}${renderNationalHeaderHtml(quote.entity, quote.code, quote.date)}
     <div style="text-align:center; margin:16pt 0;">
-      <div style="font-size:16pt; font-weight:bold;">BẢNG BÁO GIÁ KỸ THUẬT &amp; THƯƠNG MẠI</div>
+      <div style="font-size:16pt; font-weight:bold;">${e(quotePrintTitle(quote.quoteType))}</div>
       <div style="font-size:12pt; font-style:italic;">V/v: ${e(quote.subject)}</div>
     </div>
 

@@ -17,6 +17,7 @@ import { QuoteIssueBar } from './QuoteIssueBar';
 import { customerReleaseBlock, quoteMayPublish, sellingTotals } from '../../utils/quoteIssue';
 import { useProductionCosts } from '../../hooks/useProductionCosts';
 import { productionCostGate, quoteCostIssue } from '../../utils/productionCost';
+import { defaultQuoteType, QUOTE_TYPE_LABELS, QUOTE_TYPES, quoteTypeLabel, type QuoteType } from '../../utils/quoteType';
 import { buildApprovalRequest } from '../../utils/approvals';
 import { recordEntityFor } from '../../utils/dutyRoles';
 import { contractCodeForEntity, suggestedContractCode } from '../../utils/contractNumber';
@@ -122,6 +123,7 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
   const [qSubject, setQSubject] = useState(
     'Cung cấp Thiết bị Giám sát Hành trình MIG-4G-C8i & Tích hợp Nền tảng MIG Smartcar'
   );
+  const [qQuoteType, setQQuoteType] = useState<QuoteType>('KY_THUAT');
   const [quoteLines, setQuoteLines] = useState<
     Array<{ id: string; itemCode: string; description: string; quantity: number; unitPrice: number; costUnit: number }>
   >([
@@ -146,7 +148,7 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
   const [cDesc, setCDesc] = useState(NEW_CONTRACT_DESC);
   const [cValue, setCValue] = useState<number>(NEW_CONTRACT_VALUE);
   const [cPaymentTerms, setCPaymentTerms] = useState(NEW_CONTRACT_PAYMENT_TERMS);
-  const quoteDraft = useDraftAutosave('quote-create', { qCustomerId, qSubject, quoteLines });
+  const quoteDraft = useDraftAutosave('quote-create', { qCustomerId, qSubject, qQuoteType, quoteLines });
   const contractDraft = useDraftAutosave(
     'contract-create',
     { cCode, cSignDate, cCustomerId, cDesc, cValue, cPaymentTerms },
@@ -331,6 +333,7 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
       customerPosition: cust.position,
       customerPhone: cust.phone,
       subject: qSubject,
+      quoteType: qQuoteType,
       items,
       subtotal: money.subtotal,
       vatRate: 10,
@@ -612,7 +615,7 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                Báo Giá Kỹ Thuật ({filteredQuotes.length})
+                Báo giá ({filteredQuotes.length})
               </button>
               <button
                 onClick={() => setActiveTab('signing_portal')}
@@ -627,7 +630,11 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
             </div>
 
             <button
-              onClick={() => setIsNewQuoteOpen(true)}
+              onClick={() => {
+                const first = quoteCandidateLeads(leads, qCustomerId || customers[0]?.id || '')[0];
+                setQQuoteType(defaultQuoteType(first?.orderType));
+                setIsNewQuoteOpen(true);
+              }}
               className="px-3.5 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0"
             >
               <Plus className="w-3.5 h-3.5" /> + Lập Báo Giá
@@ -894,6 +901,7 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
                       <td className="p-3 max-w-md">
                         <div className="font-bold text-slate-900">{qt.customerName}</div>
                         <div className="text-[11px] text-slate-600 mt-0.5">{qt.subject}</div>
+                        <div className="text-[11px] font-semibold text-indigo-800 mt-0.5">{quoteTypeLabel(qt.quoteType)}</div>
                         <OrderTypeBadge value={qt.orderType} />
                         <QuoteIssueBar quote={qt} onToast={onShowToast} />
                       </td>
@@ -1036,7 +1044,7 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
                       {filteredQuotes.length} văn bản
                     </span>
                   </div>
-                  <h4 className="font-bold text-slate-900 text-sm">1. Báo Giá Kỹ Thuật & Thương Mại</h4>
+                  <h4 className="font-bold text-slate-900 text-sm">1. Báo giá gửi khách</h4>
                   <p className="text-slate-500 text-[11px] mt-1">
                     Ký xác nhận báo giá trực tuyến giữa Chủ đầu tư (Bên A) và đại diện pháp nhân chào giá (Bên B).
                   </p>
@@ -1276,7 +1284,7 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
         <Modal open onClose={() => setIsNewQuoteOpen(false)} className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-3xl max-h-[92vh] overflow-hidden flex flex-col">
             <div className="bg-slate-900 text-white px-5 py-3.5 flex items-center justify-between shrink-0">
-              <h4 className="text-sm font-bold">Lập Báo Giá Kỹ Thuật & Thương Mại Mới</h4>
+              <h4 className="text-sm font-bold">Lập Báo Giá Mới</h4>
               <button onClick={() => setIsNewQuoteOpen(false)} className="text-slate-400 hover:text-white">
                 <X className="w-4 h-4" />
               </button>
@@ -1290,6 +1298,9 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
                   if (!saved) return;
                   if (typeof saved.qCustomerId === 'string') setQCustomerId(saved.qCustomerId);
                   if (typeof saved.qSubject === 'string') setQSubject(saved.qSubject);
+                  if (saved.qQuoteType === 'KY_THUAT' || saved.qQuoteType === 'GIA_CONG' || saved.qQuoteType === 'FTK') {
+                    setQQuoteType(saved.qQuoteType);
+                  }
                   if (Array.isArray(saved.quoteLines)) setQuoteLines(saved.quoteLines as typeof quoteLines);
                   quoteDraft.dismissDraft();
                 }}
@@ -1325,7 +1336,12 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
                   return (
                     <select
                       value={candidates.some((item) => item.id === qLeadId) ? qLeadId : candidates[0].id}
-                      onChange={(e) => setQLeadId(e.target.value)}
+                      onChange={(e) => {
+                        const nextId = e.target.value;
+                        setQLeadId(nextId);
+                        const nextLead = candidates.find((item) => item.id === nextId);
+                        setQQuoteType(defaultQuoteType(nextLead?.orderType));
+                      }}
                       className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg"
                     >
                       {candidates.map((lead) => (
@@ -1336,6 +1352,20 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
                     </select>
                   );
                 })()}
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Loại báo giá:</label>
+                <select
+                  value={qQuoteType}
+                  onChange={(e) => setQQuoteType(e.target.value as QuoteType)}
+                  className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg"
+                >
+                  {QUOTE_TYPES.map((type) => (
+                    <option key={type} value={type}>
+                      {QUOTE_TYPE_LABELS[type]}
+                    </option>
+                  ))}
+                </select>
               </div>
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">Tiêu đề Báo giá:</label>
