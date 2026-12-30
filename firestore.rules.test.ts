@@ -5308,6 +5308,25 @@ async function main() {
         maxDiscountPercentWithoutApproval: 12, maxAutoDiscountPercent: 12,
       })
     );
+    await expectDeny(
+      'R&D MIG không tạo chính sách giá pháp nhân ALL',
+      setDoc(doc(rd, 'erp_price_policies', 'pol-rd-all'), {
+        id: 'pol-rd-all', code: 'GIA-ALL', productName: 'RD', basePrice: 100, listPrice: 100, entity: 'ALL',
+      })
+    );
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'erp_price_policies', 'pol-all'), {
+        id: 'pol-all', code: 'GIA-ALL2', productName: 'Chung', basePrice: 100, listPrice: 100, entity: 'ALL',
+      });
+    });
+    await expectDeny(
+      'R&D MIG không sửa chính sách giá pháp nhân ALL',
+      updateDoc(doc(rd, 'erp_price_policies', 'pol-all'), { basePrice: 130, listPrice: 130 })
+    );
+    await expectAllow(
+      'Ban TGĐ sửa được chính sách giá pháp nhân ALL',
+      updateDoc(doc(board, 'erp_price_policies', 'pol-all'), { basePrice: 140, listPrice: 140 })
+    );
   }
 
   await testEnv.cleanup();

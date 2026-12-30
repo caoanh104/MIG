@@ -2038,6 +2038,16 @@ service cloud.firestore {
           request.auth.token.get('departmentCode', '') == 'PHONG_KINH_DOANH');
       }
 
+      // Ghi chính sách giá: pháp nhân ALL chỉ admin, Ban TGĐ, hoặc hồ sơ entity ALL.
+      // Đọc vẫn dùng activeSees, nơi bản ghi ALL hiện với mọi nhân sự đang hoạt động.
+      function kd04WriteSees(profile, data) {
+        return profileIsActive(profile) && (
+          broadProfile(profile) ||
+          (data.get('entity', 'MIG') != 'ALL' &&
+            profile.get('entity', 'MIG') == data.get('entity', 'MIG'))
+        );
+      }
+
       function kd04CreateOk() {
         let path = /databases/$(database)/documents/erp_users/$(request.auth.uid);
         let uidHit = isSignedIn() && emailIsVerified() && exists(path);
@@ -2050,7 +2060,7 @@ service cloud.firestore {
         // Claim Ban TGĐ chỉ mở tạo khi chưa có hồ sơ. Có hồ sơ thì xem theo pháp nhân của hồ sơ.
         let sees = admin ||
           (!(uidHit || linked) && kd04ClaimBoard()) ||
-          ((uidHit || linked) && activeSees(actor, incoming()));
+          ((uidHit || linked) && kd04WriteSees(actor, incoming()));
         return sees &&
           (list || cost || cap) &&
           (cost || !('costPrice' in incoming())) &&
@@ -2073,7 +2083,7 @@ service cloud.firestore {
         let list = board || ((uidHit || linked) ? kd04ProfileList(actor) : kd04ClaimList());
         let cost = board || ((uidHit || linked) ? kd04ProfileCost(actor) : kd04ClaimCost());
         let cap = board || ((uidHit || linked) ? kd04ProfileCap(actor) : kd04ClaimCap());
-        let sees = board || ((uidHit || linked) && activeSees(actor, existing()));
+        let sees = board || ((uidHit || linked) && kd04WriteSees(actor, existing()));
         let changed = incoming().diff(existing()).affectedKeys();
         return sees &&
           (list || cost || cap) &&
