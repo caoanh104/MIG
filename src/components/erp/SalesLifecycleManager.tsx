@@ -31,7 +31,7 @@ import {
   pickActivityCustomer
 } from '../../utils/activityCustomer';
 import { customerAssigneeLabel } from '../../utils/customerProfile';
-import { clampLeadStageForQuoteGate, funnelDisplayStage, leadHasRealQuote } from '../../utils/leadFunnelStage';
+import { clampLeadStageForQuoteGate, funnelDisplayStage, quoteStageBlock } from '../../utils/leadFunnelStage';
 import { isConfirmedReceipt } from '../../utils/financeReceipt';
 import { financeDutyOf, recordEntityFor } from '../../utils/dutyRoles';
 import { kd04CommittedPrices } from '../../utils/kd04PricePolicy';
@@ -818,9 +818,9 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
         : linkedLead.stage === 'QUALIFIED'
         ? 'SOLUTION'
         : linkedLead.stage === 'SOLUTION'
-        ? leadHasRealQuote(linkedLead, quotes)
-          ? 'QUOTING'
-          : 'SOLUTION'
+        ? quoteStageBlock(linkedLead, 'QUOTING', quotes)
+          ? 'SOLUTION'
+          : 'QUOTING'
         : 'NEGOTIATION'
     );
     setReportEstimatedValue(linkedLead?.estimatedValue || 0);
@@ -843,6 +843,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
     let generatedRecordCode: string | undefined = act.nextStepRecordCode;
     let linkedOpportunityId = act.opportunityId;
     let linkedOpportunityCode = act.opportunityCode;
+    let heldStageNote = '';
 
     // 1. Chain to Follow-up Activity in KD02
     if (reportChainMode === 'FOLLOWUP_KD02') {
@@ -881,34 +882,36 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
       const stageMeta =
         PIPELINE_6_STAGES.find((s) => s.stage === appliedStage) || PIPELINE_6_STAGES[2];
       if (clamped.held) {
-        onShowToast(`${clamped.held} Báo cáo vẫn được lưu, bước phễu giữ nguyên.`, 'info');
+        heldStageNote = `${clamped.held} Bước phễu giữ nguyên.`;
       }
 
       if (existingLead) {
-        const updatedLead: ERPLead = {
-          ...existingLead,
-          stage: appliedStage,
-          probability: stageMeta.prob,
-          estimatedValue: Number(reportEstimatedValue) || existingLead.estimatedValue,
-          notes: `[Báo cáo từ ${act.code}]: ${reportOutcome.trim()} → Bước tiếp: ${reportNextAction.trim()}`,
-          stageHistory: [
-            ...(existingLead.stageHistory || []),
-            {
-              id: `stg-${Date.now()}`,
-              fromStage: existingLead.stage,
-              toStage: appliedStage,
-              changedAt: new Date().toLocaleDateString('vi-VN'),
-              changedBy: actorName,
-              durationDays: 2,
-              note: `Chuyển bước từ kết quả hoạt động ${act.code}: ${reportOutcome.trim()}`
-            }
-          ],
-          updatedAt: new Date().toISOString()
-        };
-        await upsertLead(updatedLead);
-        linkedOpportunityId = updatedLead.id;
-        linkedOpportunityCode = updatedLead.code;
-        generatedRecordCode = updatedLead.code;
+        if (!clamped.held) {
+          const updatedLead: ERPLead = {
+            ...existingLead,
+            stage: appliedStage,
+            probability: stageMeta.prob,
+            estimatedValue: Number(reportEstimatedValue) || existingLead.estimatedValue,
+            notes: `[Báo cáo từ ${act.code}]: ${reportOutcome.trim()} → Bước tiếp: ${reportNextAction.trim()}`,
+            stageHistory: [
+              ...(existingLead.stageHistory || []),
+              {
+                id: `stg-${Date.now()}`,
+                fromStage: existingLead.stage,
+                toStage: appliedStage,
+                changedAt: new Date().toLocaleDateString('vi-VN'),
+                changedBy: actorName,
+                durationDays: 2,
+                note: `Chuyển bước từ kết quả hoạt động ${act.code}: ${reportOutcome.trim()}`
+              }
+            ],
+            updatedAt: new Date().toISOString()
+          };
+          await upsertLead(updatedLead);
+        }
+        linkedOpportunityId = existingLead.id;
+        linkedOpportunityCode = existingLead.code;
+        generatedRecordCode = existingLead.code;
       } else {
         const newLeadCode = nextSeriesCode(leads.map((item) => item.code), `OPP-${vietnamYear()}-`, { floor: 101 });
         const newLead: ERPLead = {
@@ -1016,8 +1019,8 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
     onShowToast(
       `Đã lưu báo cáo kết quả ${act.code}${
         generatedRecordCode ? ` và khởi tạo hồ sơ bước tiếp theo ${generatedRecordCode} tại ${generatedNextStepModule}` : ''
-      }!`,
-      'success'
+      }!${heldStageNote ? ` ${heldStageNote}` : ''}`,
+      heldStageNote ? 'info' : 'success'
     );
 
     if (reportAutoNavigate && generatedNextStepModule) {
