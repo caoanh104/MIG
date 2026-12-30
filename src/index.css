@@ -222,20 +222,3 @@
   --color-lime-950: #14241c;
 }
 
-/* Dashboard điều hành: hộp trang trí về xám; giữ banner cảnh báo role=status. */
-.mig-exec-overview [class*="bg-emerald-50"]:not([role="status"]),
-.mig-exec-overview [class*="bg-emerald-100"]:not([role="status"]),
-.mig-exec-overview [class*="bg-amber-50"]:not([role="status"]),
-.mig-exec-overview [class*="bg-amber-100"]:not([role="status"]),
-.mig-exec-overview [class*="bg-rose-50"]:not([role="status"]),
-.mig-exec-overview [class*="bg-rose-100"]:not([role="status"]),
-.mig-exec-overview [class*="bg-red-50"]:not([role="status"]),
-.mig-exec-overview [class*="bg-teal-50"]:not([role="status"]),
-.mig-exec-overview [class*="bg-cyan-50"]:not([role="status"]),
-.mig-exec-overview [class*="bg-indigo-50"]:not([role="status"]),
-.mig-exec-overview [class*="bg-purple-50"]:not([role="status"]),
-.mig-exec-overview [class*="bg-orange-50"]:not([role="status"]) {
-  background-color: #f8fafc !important;
-  border-color: #e2e8f0 !important;
-}
-

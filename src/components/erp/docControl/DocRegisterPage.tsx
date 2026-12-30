@@ -63,6 +63,7 @@ export function DocRegisterPage({
   const [revisions, setRevisions] = useState<DocRevisionRecord[]>([]);
   const [settings, setSettings] = useState<DocControlSettings | null>(null);
   const [ready, setReady] = useState(false);
+  const [extraOpen, setExtraOpen] = useState(() => Boolean(initial.get('life') || initial.get('proposed') === '1' || initial.get('review') === '1'));
 
   useEffect(() => {
     setReady(false);
@@ -112,6 +113,7 @@ export function DocRegisterPage({
     window.history.replaceState(null, '', next);
   }, [entity, query, folder, status, life, proposedOnly, reviewDue, openCode, tab]);
 
+  const extraFilterCount = [life, proposedOnly, reviewDue, broad && entity !== preferred].filter(Boolean).length;
   const today = hoChiMinhToday();
   const folders = useMemo(() => {
     const set = new Set<string>();
@@ -209,8 +211,14 @@ export function DocRegisterPage({
             </select>
             <button type="button" onClick={exportSheet} className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold">Xuất Excel</button>
           </div>
-          <details className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
-            <summary className="cursor-pointer text-xs font-semibold text-slate-700">Bộ lọc thêm</summary>
+          <details
+            className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2"
+            open={extraOpen || extraFilterCount > 0}
+            onToggle={(event) => setExtraOpen(event.currentTarget.open)}
+          >
+            <summary className="cursor-pointer text-xs font-semibold text-slate-700">
+              Bộ lọc thêm{extraFilterCount > 0 ? ` (${extraFilterCount} đang bật)` : ''}
+            </summary>
             <div className="mt-2 flex flex-wrap gap-2">
               <select value={life} onChange={(event) => setLife(event.target.value)} className="rounded-lg border border-slate-300 px-2 py-2 text-sm">
                 <option value="">Mọi loại vòng đời</option>

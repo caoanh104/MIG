@@ -425,7 +425,7 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
   const [matrixOpen, setMatrixOpen] = useState(false);
 
   return (
-    <div className="mig-exec-overview space-y-6">
+    <div className="space-y-6">
       <DemoDataBanner />
       {/* 1. 6-PILLAR PULSE STRIP WITH REAL-TIME TELEMETRY SPARKLINES */}
       <div className="bg-slate-900 text-white rounded-2xl border border-slate-800 overflow-hidden">
@@ -545,7 +545,7 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
               onClick={() => setActiveAngle('ALL_360')}
               className="text-xs font-bold text-blue-600 hover:underline flex items-center gap-1"
             >
-              Hiển thị lại tất cả góc độ (360°) <ChevronRight className="w-3.5 h-3.5" />
+              Về tổng quan <ChevronRight className="w-3.5 h-3.5" />
             </button>
           )}
         </div>
