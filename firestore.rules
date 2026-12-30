@@ -2086,7 +2086,7 @@ service cloud.firestore {
           isValidBoundedString('productName', 300) &&
           isValidNonNegNumber('basePrice') &&
           isValidNonNegNumber('listPrice') &&
-          discountBoundsOk();
+          discountUpdateOk();
       }
 
       function isValidPercent(field) {
@@ -2099,6 +2099,13 @@ service cloud.firestore {
       function discountBoundsOk() {
         return isValidPercent('maxDiscountPercentWithoutApproval') &&
           isValidPercent('maxAutoDiscountPercent');
+      }
+
+      // Trần cũ ngoài 0..100 được giữ nguyên. Chỉ lần đổi trần mới phải nằm trong khoảng.
+      function discountUpdateOk() {
+        let changed = incoming().diff(existing()).affectedKeys();
+        return (!changed.hasAny(['maxDiscountPercentWithoutApproval']) || isValidPercent('maxDiscountPercentWithoutApproval')) &&
+          (!changed.hasAny(['maxAutoDiscountPercent']) || isValidPercent('maxAutoDiscountPercent'));
       }
 
       function listCreateOk() {

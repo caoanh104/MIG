@@ -5286,6 +5286,28 @@ async function main() {
         id: 'pol-stale-mvn', code: 'GIA-STALE2', productName: 'RD', basePrice: 100, listPrice: 100, entity: 'MVN',
       })
     );
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'erp_price_policies', 'pol-cap-legacy'), {
+        id: 'pol-cap-legacy', code: 'GIA-CAP', productName: 'Tran cu', basePrice: 100, listPrice: 100,
+        maxDiscountPercentWithoutApproval: 150, maxAutoDiscountPercent: 150, entity: 'MIG',
+      });
+    });
+    await expectAllow(
+      'R&D sửa đơn giá khi trần cũ ngoài 0..100 vẫn giữ nguyên',
+      updateDoc(doc(rd, 'erp_price_policies', 'pol-cap-legacy'), {
+        basePrice: 110, listPrice: 110, maxDiscountPercentWithoutApproval: 150, maxAutoDiscountPercent: 150,
+      })
+    );
+    await expectDeny(
+      'Trưởng phòng KD không đổi trần sang giá trị ngoài 0..100',
+      updateDoc(doc(kdHead, 'erp_price_policies', 'pol-cap-legacy'), { maxDiscountPercentWithoutApproval: 120 })
+    );
+    await expectAllow(
+      'Trưởng phòng KD đưa trần cũ về trong 0..100',
+      updateDoc(doc(kdHead, 'erp_price_policies', 'pol-cap-legacy'), {
+        maxDiscountPercentWithoutApproval: 12, maxAutoDiscountPercent: 12,
+      })
+    );
   }
 
   await testEnv.cleanup();
