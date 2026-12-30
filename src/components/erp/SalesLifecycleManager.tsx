@@ -31,6 +31,7 @@ import {
   pickActivityCustomer
 } from '../../utils/activityCustomer';
 import { customerAssigneeLabel } from '../../utils/customerProfile';
+import { createLeadStageBlock, funnelDisplayStage, quoteStageBlock } from '../../utils/leadFunnelStage';
 import { isConfirmedReceipt } from '../../utils/financeReceipt';
 import { financeDutyOf, recordEntityFor } from '../../utils/dutyRoles';
 import { kd04CommittedPrices } from '../../utils/kd04PricePolicy';
@@ -873,6 +874,13 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
         leads.find((l) => l.customerId === act.customerId);
       const stageMeta =
         PIPELINE_6_STAGES.find((s) => s.stage === reportTargetLeadStage) || PIPELINE_6_STAGES[2];
+      const stageIssue = existingLead
+        ? quoteStageBlock(existingLead, reportTargetLeadStage, quotes)
+        : createLeadStageBlock(reportTargetLeadStage);
+      if (stageIssue) {
+        onShowToast(stageIssue, 'error');
+        return;
+      }
 
       if (existingLead) {
         const updatedLead: ERPLead = {
@@ -2103,9 +2111,9 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
       phone: cust?.phone || '',
       productInterest: 'Gia hạn Thuê bao MIG Platform & Mở rộng thiết bị IoT Giai đoạn 2',
       estimatedValue: 0,
-      probability: 75,
+      probability: 60,
       expectedCloseDate: care.renewalDate || endOfYear(),
-      stage: 'QUOTING',
+      stage: 'SOLUTION',
       assignedTo: care.assignedTo,
       notes: renewalNote,
       entity: recordEntityFor(currentUser, care.entity),
@@ -3552,9 +3560,10 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
             <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-6 gap-3">
               {PIPELINE_6_STAGES.map((col) => {
                 const colLeads = entLeads.filter((l) => {
-                  if (col.stage === 'QUALIFIED') return l.stage === 'QUALIFIED' || l.stage === 'SURVEY';
-                  if (col.stage === 'SOLUTION') return l.stage === 'SOLUTION' || l.stage === 'DEMO_SAMPLE';
-                  return l.stage === col.stage;
+                  const stage = funnelDisplayStage(l, quotes);
+                  if (col.stage === 'QUALIFIED') return stage === 'QUALIFIED' || stage === 'SURVEY';
+                  if (col.stage === 'SOLUTION') return stage === 'SOLUTION' || stage === 'DEMO_SAMPLE';
+                  return stage === col.stage;
                 });
                 return (
                   <div

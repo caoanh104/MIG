@@ -1,0 +1,66 @@
+/**
+ * Phễu KD03: cột "Đã gửi Báo giá" chỉ nhận cơ hội đã có báo giá thật.
+ * Chọn giai đoạn 04 lúc tạo cơ hội không được hiện như đã gửi. Không ghi đè dữ liệu cũ.
+ */
+import type { LeadStage } from '../types/erp';
+import { leadQuoteId } from './leadQuoteGuard';
+
+export type FunnelLead = {
+  id: string;
+  customerId?: string;
+  stage: LeadStage | string;
+};
+
+export type FunnelQuote = {
+  id: string;
+  opportunityId?: string;
+  customerId?: string;
+};
+
+const QUOTE_STAGES = new Set(['QUOTING', 'NEGOTIATION']);
+
+/** Báo giá gắn cơ hội, hoặc báo giá cũ chưa có opportunityId nhưng cùng khách với cơ hội đang ở bước báo giá. */
+export function quoteBelongsToLead(quote: FunnelQuote, lead: FunnelLead): boolean {
+  if (quote.opportunityId) return quote.opportunityId === lead.id;
+  if (quote.id === leadQuoteId(lead.id)) return true;
+  return Boolean(
+    quote.customerId &&
+      lead.customerId &&
+      quote.customerId === lead.customerId &&
+      (lead.stage === 'QUOTING' || lead.stage === 'NEGOTIATION' || lead.stage === 'WON')
+  );
+}
+
+export function leadHasRealQuote(lead: FunnelLead, quotes: FunnelQuote[]): boolean {
+  return quotes.some((quote) => quoteBelongsToLead(quote, lead));
+}
+
+/**
+ * Cột phễu. Cơ hội lưu QUOTING mà chưa có báo giá hiện ở cột tư vấn / giải pháp,
+ * không vào "Đã gửi Báo giá". Các giai đoạn khác giữ nguyên.
+ */
+export function funnelDisplayStage(lead: FunnelLead, quotes: FunnelQuote[]): LeadStage {
+  const stage = lead.stage as LeadStage;
+  if (stage === 'QUOTING' && !leadHasRealQuote(lead, quotes)) return 'SOLUTION';
+  return stage;
+}
+
+/** Câu chặn khi nhảy sang bước báo giá / đàm phán mà chưa lập báo giá. Rỗng khi được chuyển. */
+export function quoteStageBlock(
+  lead: FunnelLead,
+  nextStage: string,
+  quotes: FunnelQuote[]
+): string {
+  if (!QUOTE_STAGES.has(nextStage)) return '';
+  if (lead.stage === nextStage) return '';
+  if (leadHasRealQuote(lead, quotes)) return '';
+  if (nextStage === 'QUOTING' && leadHasRealQuote({ ...lead, stage: 'QUOTING' }, quotes)) return '';
+  return 'Chưa có báo giá cho cơ hội này. Lập báo giá trước khi chuyển sang bước đã gửi báo giá hoặc đàm phán.';
+}
+
+export function createLeadStageBlock(stage: string): string {
+  if (stage === 'QUOTING' || stage === 'NEGOTIATION') {
+    return 'Không tạo cơ hội thẳng ở bước báo giá hoặc đàm phán. Lập báo giá sau khi đủ điều kiện.';
+  }
+  return '';
+}

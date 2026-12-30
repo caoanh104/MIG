@@ -21,7 +21,8 @@ export const PUBLIC_KEYS: readonly string[] = [
 export const QUOTE_PUBLIC_KEYS: readonly string[] = [
   'code', 'date', 'validUntil', 'customerName', 'customerTaxId', 'customerAddress', 'customerRep', 'customerPosition', 'customerPhone',
   'subject', 'items', 'subtotal', 'totalDiscount', 'vatRate', 'vatAmount', 'totalAmount', 'deliveryTerms', 'paymentTerms',
-  'warrantyTerms', 'maintenanceTerms', 'status', 'version', 'partyASignature', 'partyBSignature', 'updatedAt'
+  'warrantyTerms', 'maintenanceTerms', 'status', 'version', 'partyASignature', 'partyBSignature', 'updatedAt',
+  'quoteType'
 ];
 
 export function publicPayload(docType: 'quote' | 'contract', source: Doc): Doc {

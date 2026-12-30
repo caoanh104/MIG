@@ -16,6 +16,7 @@ import { ProjectDossierButton } from './ProjectProfilePanel';
 import { orderTypeLabel, orderTypesForEntity } from '../../utils/salesProcess';
 import { recordEntityFor } from '../../utils/dutyRoles';
 import { blankTextFields, fillBlankFields, importedContactFields, mergeImportedCustomer } from '../../utils/customerImport';
+import { createLeadStageBlock, quoteStageBlock } from '../../utils/leadFunnelStage';
 import {
   OTHER_LEAD_CUSTOMER_ID,
   customersForLeadSelect,
@@ -54,7 +55,7 @@ const STAGE_META: Record<LeadStage, { label: string; colorClass: string }> = {
   SURVEY: { label: '02b. Khảo sát kỹ thuật', colorClass: 'text-amber-800 bg-amber-100' },
   SOLUTION: { label: '03. Tư vấn & Giải pháp', colorClass: 'text-indigo-800 bg-indigo-100' },
   DEMO_SAMPLE: { label: '03b. Gửi mẫu EVT/DVT', colorClass: 'text-blue-800 bg-blue-100' },
-  QUOTING: { label: '04. Báo giá kỹ thuật', colorClass: 'text-purple-800 bg-purple-100' },
+  QUOTING: { label: '04. Báo giá', colorClass: 'text-purple-800 bg-purple-100' },
   NEGOTIATION: { label: '05. Đàm phán thương mại', colorClass: 'text-orange-800 bg-orange-100' },
   WON: { label: '06. Thắng thầu / Đã ký HĐ', colorClass: 'text-emerald-800 bg-emerald-100' },
   LOST: { label: '07. Thất bại / Đóng', colorClass: 'text-rose-800 bg-rose-100' },
@@ -189,7 +190,7 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
   initialTab = 'customers',
   onOpenCustomer360
 }) => {
-  const { customers, leads, upsertCustomer, upsertLead, canCreateEdit, currentUser } = useERP();
+  const { customers, leads, quotes, upsertCustomer, upsertLead, canCreateEdit, currentUser } = useERP();
   const [activeTab, setActiveTab] = useState<'pipeline' | 'customers'>(initialTab);
   const [searchQuery, setSearchQuery] = useState('');
   const [stageFilter, setStageFilter] = useState<string>('ALL');
@@ -718,6 +719,11 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
       onShowToast(resolved.error, 'error');
       return;
     }
+    const stageIssue = createLeadStageBlock(leadStage);
+    if (stageIssue) {
+      onShowToast(stageIssue, 'error');
+      return;
+    }
     const newLead: ERPLead = {
       id: `lead-${Date.now()}`,
       code: nextSeriesCode(leads.map((item) => item.code), `OPP-${vietnamYear()}-`, { floor: 101 }),
@@ -1035,9 +1041,15 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
                     <td className="p-3 whitespace-nowrap">
                       <select
                         value={lead.stage}
-                        onChange={(e) =>
-                          upsertLead({ ...lead, stage: e.target.value as LeadStage })
-                        }
+                        onChange={(e) => {
+                          const next = e.target.value as LeadStage;
+                          const blocked = quoteStageBlock(lead, next, quotes);
+                          if (blocked) {
+                            onShowToast(blocked, 'error');
+                            return;
+                          }
+                          upsertLead({ ...lead, stage: next, updatedAt: new Date().toISOString() });
+                        }}
                         className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border border-slate-200 ${
                           STAGE_META[lead.stage]?.colorClass || 'bg-slate-100 text-slate-800'
                         }`}
@@ -1048,6 +1060,9 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
                           </option>
                         ))}
                       </select>
+                      {lead.stage === 'QUOTING' && quoteStageBlock({ ...lead, stage: 'SOLUTION' }, 'QUOTING', quotes) && (
+                        <div className="text-[10px] text-amber-700 mt-0.5">Chưa có báo giá — phễu chưa tính đã gửi</div>
+                      )}
                     </td>
                     <td className="p-3 text-right whitespace-nowrap">
                       <ProjectDossierButton lead={lead} onToast={onShowToast} />
@@ -1598,7 +1613,9 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
                     onChange={(e) => setLeadStage(e.target.value as LeadStage)}
                     className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg"
                   >
-                    {(Object.keys(STAGE_META) as LeadStage[]).map((st) => (
+                    {(Object.keys(STAGE_META) as LeadStage[])
+                      .filter((st) => st !== 'QUOTING' && st !== 'NEGOTIATION')
+                      .map((st) => (
                       <option key={st} value={st}>
                         {STAGE_META[st].label}
                       </option>
