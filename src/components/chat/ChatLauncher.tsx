@@ -28,7 +28,7 @@ function LauncherInner() {
       <button
         type="button"
         onClick={() => { setStartRoom(undefined); setOpen(true); }}
-        className="relative px-3 py-2.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer"
+        className="relative px-3 py-2.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
         title="Tin nhắn nội bộ"
         aria-label={label ? `Tin nhắn, ${label} tin chưa đọc` : 'Tin nhắn'}
       >
@@ -44,7 +44,7 @@ function LauncherInner() {
         <button
           type="button"
           onClick={() => { setStartRoom(aiRoomId(uid)); setOpen(true); }}
-          className="fixed bottom-20 right-5 z-40 inline-flex items-center gap-2 rounded-full bg-violet-600 px-4 py-3 text-sm font-bold text-white shadow-lg shadow-violet-600/30 hover:bg-violet-700"
+          className="fixed bottom-20 right-5 z-40 inline-flex items-center gap-2 rounded-full bg-blue-700 px-4 py-3 text-sm font-bold text-white shadow-lg hover:bg-blue-800"
           title="Hỏi Trợ lý MIG"
         >
           <Bot className="h-4 w-4" aria-hidden />
