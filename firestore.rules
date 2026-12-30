@@ -2017,20 +2017,151 @@ service cloud.firestore {
         return canWriteFinanceLedger();
       }
 
+      // Admin / Ban TGĐ sửa cả ba. R&D sửa đơn giá. TCKT sửa giá vốn.
+      // Trưởng phòng KD, kể cả kiêm nhiệm còn hạn, sửa trần. Một người có thể giữ nhiều quyền.
+      function kd04StaffProfile(profile) {
+        return profileIsActive(profile) && profile.get('accountKind', '') in ['', 'STAFF'];
+      }
+
+      function kd04Board(profile) {
+        return kd04StaffProfile(profile) &&
+          (profile.get('role', '') == 'SUPREME_ADMIN' || profile.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC');
+      }
+
+      function kd04ProfileList(profile) {
+        return kd04Board(profile) ||
+          (kd04StaffProfile(profile) && profile.get('departmentCode', '') == 'KHOI_RD_CONG_NGHE');
+      }
+
+      function kd04ProfileCost(profile) {
+        return kd04Board(profile) ||
+          (kd04StaffProfile(profile) && profile.get('departmentCode', '') == 'PHONG_TAI_CHINH_KE_TOAN');
+      }
+
+      function kd04ProfileCap(profile) {
+        return kd04Board(profile) || (kd04StaffProfile(profile) && (
+          (profile.get('role', '') == 'DEPT_HEAD' && profile.get('departmentCode', '') == 'PHONG_KINH_DOANH') ||
+          profile.get('extraDeptHeadUntil', {}).get('PHONG_KINH_DOANH', 0) > request.time.toMillis()
+        ));
+      }
+
+      function kd04ClaimBoard() {
+        return claimLive() && (
+          request.auth.token.get('role', '') == 'SUPREME_ADMIN' ||
+          request.auth.token.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC'
+        );
+      }
+
+      function kd04ClaimList() {
+        return kd04ClaimBoard() ||
+          (claimLive() && request.auth.token.get('departmentCode', '') == 'KHOI_RD_CONG_NGHE');
+      }
+
+      function kd04ClaimCost() {
+        return kd04ClaimBoard() ||
+          (claimLive() && request.auth.token.get('departmentCode', '') == 'PHONG_TAI_CHINH_KE_TOAN');
+      }
+
+      function kd04ClaimCap() {
+        return kd04ClaimBoard() || (claimLive() &&
+          request.auth.token.get('role', '') == 'DEPT_HEAD' &&
+          request.auth.token.get('departmentCode', '') == 'PHONG_KINH_DOANH');
+      }
+
+      // Ghi chính sách giá: pháp nhân ALL chỉ admin, Ban TGĐ, hoặc hồ sơ entity ALL.
+      // Đọc vẫn dùng activeSees, nơi bản ghi ALL hiện với mọi nhân sự đang hoạt động.
+      function kd04WriteSees(profile, data) {
+        return kd04StaffProfile(profile) && (
+          broadProfile(profile) ||
+          (data.get('entity', 'MIG') != 'ALL' &&
+            profile.get('entity', 'MIG') == data.get('entity', 'MIG'))
+        );
+      }
+
+      function kd04CreateOk() {
+        let path = /databases/$(database)/documents/erp_users/$(request.auth.uid);
+        let uidExists = isSignedIn() && exists(path);
+        let uidHit = uidExists && emailIsVerified();
+        let linked = !uidExists && hasLinkedProfile();
+        let actor = uidHit ? get(path).data : (linked ? linkedProfile() : {});
+        let admin = isAdmin();
+        let list = admin || ((uidHit || linked) ? kd04ProfileList(actor) : (!uidExists && kd04ClaimList()));
+        let cost = admin || ((uidHit || linked) ? kd04ProfileCost(actor) : (!uidExists && kd04ClaimCost()));
+        let cap = admin || ((uidHit || linked) ? kd04ProfileCap(actor) : (!uidExists && kd04ClaimCap()));
+        return (!uidExists || get(path).data.get('accountKind', '') in ['', 'STAFF']) &&
+          (admin || (!uidExists && !linked && kd04ClaimBoard()) || ((uidHit || linked) && kd04WriteSees(actor, incoming()))) &&
+          (list || cost || cap) &&
+          (cost || !('costPrice' in incoming())) &&
+          (list || listCreateOk()) &&
+          (cap || capCreateOk()) &&
+          isValidBoundedString('code', 64) &&
+          isValidBoundedString('productName', 300) &&
+          isValidNonNegNumber('basePrice') &&
+          isValidNonNegNumber('listPrice') &&
+          isValidNonNegNumber('costPrice') &&
+          discountBoundsOk();
+      }
+
+      function kd04UpdateOk() {
+        let path = /databases/$(database)/documents/erp_users/$(request.auth.uid);
+        let uidExists = isSignedIn() && exists(path);
+        let uidHit = uidExists && emailIsVerified();
+        let linked = !uidExists && hasLinkedProfile();
+        let actor = uidHit ? get(path).data : (linked ? linkedProfile() : {});
+        let board = isAdmin() || ((uidHit || linked) ? kd04Board(actor) : (!uidExists && kd04ClaimBoard()));
+        let list = board || ((uidHit || linked) ? kd04ProfileList(actor) : (!uidExists && kd04ClaimList()));
+        let cost = board || ((uidHit || linked) ? kd04ProfileCost(actor) : (!uidExists && kd04ClaimCost()));
+        let cap = board || ((uidHit || linked) ? kd04ProfileCap(actor) : (!uidExists && kd04ClaimCap()));
+        let changed = incoming().diff(existing()).affectedKeys();
+        return (!uidExists || get(path).data.get('accountKind', '') in ['', 'STAFF']) &&
+          (board || ((uidHit || linked) && kd04WriteSees(actor, existing()))) &&
+          (list || cost || cap) &&
+          incoming().id == existing().id &&
+          incoming().get('entity', 'MIG') == existing().get('entity', 'MIG') &&
+          (cost || !changed.hasAny(['costPrice'])) &&
+          (list || !changed.hasAny(['basePrice', 'listPrice'])) &&
+          (cap || !changed.hasAny(['maxDiscountPercentWithoutApproval', 'maxAutoDiscountPercent'])) &&
+          isValidBoundedString('code', 64) &&
+          isValidBoundedString('productName', 300) &&
+          (!changed.hasAny(['basePrice']) || isValidNonNegNumber('basePrice')) &&
+          (!changed.hasAny(['listPrice']) || isValidNonNegNumber('listPrice')) &&
+          (!changed.hasAny(['costPrice']) || isValidNonNegNumber('costPrice')) &&
+          discountUpdateOk();
+      }
+
+      function isValidPercent(field) {
+        return !(field in incoming()) ||
+          ((incoming()[field] is int || incoming()[field] is float) &&
+           incoming()[field] >= 0 &&
+           incoming()[field] <= 100);
+      }
+
+      function discountBoundsOk() {
+        return isValidPercent('maxDiscountPercentWithoutApproval') &&
+          isValidPercent('maxAutoDiscountPercent');
+      }
+
+      // Trần cũ ngoài 0..100 được giữ nguyên. Chỉ lần đổi trần mới phải nằm trong khoảng.
+      function discountUpdateOk() {
+        let changed = incoming().diff(existing()).affectedKeys();
+        return (!changed.hasAny(['maxDiscountPercentWithoutApproval']) || isValidPercent('maxDiscountPercentWithoutApproval')) &&
+          (!changed.hasAny(['maxAutoDiscountPercent']) || isValidPercent('maxAutoDiscountPercent'));
+      }
+
+      function listCreateOk() {
+        return (!('basePrice' in incoming()) || incoming().basePrice == 0) &&
+          (!('listPrice' in incoming()) || incoming().listPrice == 0);
+      }
+
+      function capCreateOk() {
+        return (!('maxDiscountPercentWithoutApproval' in incoming()) || incoming().maxDiscountPercentWithoutApproval == 0) &&
+          (!('maxAutoDiscountPercent' in incoming()) || incoming().maxAutoDiscountPercent == 0);
+      }
+
       allow get: if mayRead() && (resource == null || staffCanReadDoc(resource.data));
       allow list: if isCrossEntityReader() || (mayRead() && resource.data.entity == staffEntityValue());
-      allow create: if (canWritePriceCost() || isDeptHeadOf('PHONG_KINH_DOANH')) && hasValidId(docId) &&
-        staffCanReadDoc(incoming()) &&
-        (!('costPrice' in incoming()) || canWritePriceCost()) &&
-        isValidBoundedString('code', 64) &&
-        isValidBoundedString('productName', 300) &&
-        isValidNonNegNumber('basePrice');
-      allow update: if (canWritePriceCost() || isDeptHeadOf('PHONG_KINH_DOANH')) && hasValidId(docId) && idUnchanged() &&
-        staffCanReadDoc(existing()) && entityUnchanged() &&
-        (canWritePriceCost() || !incoming().diff(existing()).affectedKeys().hasAny(['costPrice'])) &&
-        isValidBoundedString('code', 64) &&
-        isValidBoundedString('productName', 300) &&
-        isValidNonNegNumber('basePrice');
+      allow create: if hasValidId(docId) && kd04CreateOk();
+      allow update: if hasValidId(docId) && kd04UpdateOk();
       allow delete: if isAdmin();
     }
 

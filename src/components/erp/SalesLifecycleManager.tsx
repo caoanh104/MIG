@@ -34,7 +34,7 @@ import { customerAssigneeLabel } from '../../utils/customerProfile';
 import { clampLeadStageForQuoteGate, funnelDisplayStage } from '../../utils/leadFunnelStage';
 import { isConfirmedReceipt } from '../../utils/financeReceipt';
 import { financeDutyOf, recordEntityFor } from '../../utils/dutyRoles';
-import { kd04CommittedPrices } from '../../utils/kd04PricePolicy';
+import { kd04CommittedPrices, kd04DiscountCapIssue, kd04PersistedPrices } from '../../utils/kd04PricePolicy';
 import { RejectReasonDialog } from './RejectReasonDialog';
 import { ContractPlanControl } from './SalesProcessPanel';
 import { OrderFulfillmentPanel } from './OrderFulfillmentPanel';
@@ -1142,6 +1142,8 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
     setPolCostPrice(0);
     setPolMaxDiscount(0);
     setPolWarrantyMonths(24);
+    setPolCustCat('Doanh nghiệp B2B Nội địa');
+    setPolCustomCode('');
     if (kd04Catalog.length === 0) {
       setIsCustomProductMode(true);
       setPolProductCode('');
@@ -1266,6 +1268,8 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
     setPolCostPrice(0);
     setPolMaxDiscount(0);
     setPolWarrantyMonths(24);
+    setPolCustCat('Doanh nghiệp B2B Nội địa');
+    setPolCustomCode('');
   };
 
   const handleCreatePricePolicy = async (e: React.FormEvent) => {
@@ -1281,11 +1285,25 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
       return;
     }
     const existingPol = editingPolicyId ? pricePolicies.find((p) => p.id === editingPolicyId) : undefined;
-    const committed = kd04CommittedPrices(
-      { canEditListPrice, canEditCostPrice, canEditDiscountCap },
-      { listPrice: Number(polBasePrice), costPrice: Number(polCostPrice), discountCap: Number(polMaxDiscount) },
-      existingPol
-    );
+    const priceEdits = { canEditListPrice, canEditCostPrice, canEditDiscountCap };
+    const typedPrices = { listPrice: Number(polBasePrice), costPrice: Number(polCostPrice), discountCap: Number(polMaxDiscount) };
+    if (canEditDiscountCap) {
+      const capIssue = kd04DiscountCapIssue(typedPrices.discountCap);
+      if (capIssue) {
+        onShowToast(capIssue, 'error');
+        return;
+      }
+    }
+    if (canEditListPrice && (!Number.isFinite(typedPrices.listPrice) || typedPrices.listPrice < 0)) {
+      onShowToast('Đơn giá niêm yết không được âm.', 'error');
+      return;
+    }
+    if (canEditCostPrice && (!Number.isFinite(typedPrices.costPrice) || typedPrices.costPrice < 0)) {
+      onShowToast('Giá vốn không được âm.', 'error');
+      return;
+    }
+    const committed = kd04CommittedPrices(priceEdits, typedPrices, existingPol);
+    const persisted = kd04PersistedPrices(priceEdits, typedPrices, existingPol);
     const priceVal = committed.basePrice;
 
     const prevPrice = existingPol ? existingPol.basePrice ?? existingPol.listPrice ?? priceVal : priceVal;
@@ -1339,6 +1357,17 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
       ),
       updatedAt: new Date().toISOString()
     };
+    if (persisted.basePrice === undefined) delete newPol.basePrice;
+    if (persisted.listPrice === undefined) delete newPol.listPrice;
+    if (persisted.costPrice === undefined) {
+      delete (newPol as { costPrice?: number }).costPrice;
+    }
+    if (persisted.maxDiscountPercentWithoutApproval === undefined) {
+      delete newPol.maxDiscountPercentWithoutApproval;
+    }
+    if (persisted.maxAutoDiscountPercent === undefined) {
+      delete newPol.maxAutoDiscountPercent;
+    }
 
     await upsertPricePolicy(newPol);
     await recordAuditLog({
@@ -3860,6 +3889,8 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
                   </label>
                   <input
                     type="number"
+                    min={0}
+                    max={100}
                     value={polMaxDiscount}
                     onChange={(e) => setPolMaxDiscount(Number(e.target.value))}
                     disabled={!canEditDiscountCap}

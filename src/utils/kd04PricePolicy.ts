@@ -62,6 +62,15 @@ export interface Kd04CommittedPrices {
   maxAutoDiscountPercent: number;
 }
 
+/** Trường giá ghi lên Firestore. Bỏ trống khi bản ghi cũ chưa có số và người lưu không được sửa trường đó. */
+export interface Kd04PersistedPrices {
+  basePrice?: number;
+  listPrice?: number;
+  costPrice?: number;
+  maxDiscountPercentWithoutApproval?: number;
+  maxAutoDiscountPercent?: number;
+}
+
 const finiteNumber = (value: unknown): number | undefined =>
   typeof value === 'number' && Number.isFinite(value) ? value : undefined;
 
@@ -91,4 +100,45 @@ export function kd04CommittedPrices(
       ? typedCap
       : keepNumber(existing?.maxAutoDiscountPercent, existing?.maxDiscountPercentWithoutApproval)
   };
+}
+
+/**
+ * Số gửi lên Firestore. Người không sửa giá vốn không được ghi thêm costPrice: 0
+ * vào bản ghi cũ chưa có trường đó — rules coi đó là đổi giá vốn và từ chối.
+ */
+export function kd04PersistedPrices(
+  edits: Kd04PriceEdits,
+  typed: Kd04TypedPrices,
+  existing?: Kd04StoredPrices | null
+): Kd04PersistedPrices {
+  const committed = kd04CommittedPrices(edits, typed, existing);
+  const creating = existing == null;
+  const storedCost = finiteNumber(existing?.costPrice);
+  const persisted: Kd04PersistedPrices = {};
+
+  // Chỉ ghi đúng khóa đã có. Bản ghi cũ thiếu basePrice hoặc một trần chiết khấu
+  // không được nhận thêm khóa anh em, vì rules coi đó là đổi trường người lưu không được sửa.
+  if (edits.canEditListPrice || creating || finiteNumber(existing?.basePrice) !== undefined) {
+    persisted.basePrice = committed.basePrice;
+  }
+  if (edits.canEditListPrice || creating || finiteNumber(existing?.listPrice) !== undefined) {
+    persisted.listPrice = committed.listPrice;
+  }
+  if (edits.canEditCostPrice || storedCost !== undefined) {
+    persisted.costPrice = committed.costPrice;
+  }
+  if (edits.canEditDiscountCap || creating || finiteNumber(existing?.maxDiscountPercentWithoutApproval) !== undefined) {
+    persisted.maxDiscountPercentWithoutApproval = committed.maxDiscountPercentWithoutApproval;
+  }
+  if (edits.canEditDiscountCap || creating || finiteNumber(existing?.maxAutoDiscountPercent) !== undefined) {
+    persisted.maxAutoDiscountPercent = committed.maxAutoDiscountPercent;
+  }
+  return persisted;
+}
+
+export function kd04DiscountCapIssue(value: number): string | null {
+  if (!Number.isFinite(value) || value < 0 || value > 100) {
+    return 'Trần chiết khấu phải từ 0 đến 100%.';
+  }
+  return null;
 }

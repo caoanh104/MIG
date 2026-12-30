@@ -1545,7 +1545,11 @@ async function main() {
   );
   await expectAllow(
     'chief writes cost price',
-    setDoc(doc(chief, 'erp_price_policies', 'pol-new'), { id: 'pol-new', code: 'GIA-9', productName: 'C8i', basePrice: 10, costPrice: 4, entity: 'MIG' })
+    setDoc(doc(chief, 'erp_price_policies', 'pol-new'), { id: 'pol-new', code: 'GIA-9', productName: 'C8i', basePrice: 0, costPrice: 4, entity: 'MIG' })
+  );
+  await expectDeny(
+    'chief cannot set list price',
+    setDoc(doc(chief, 'erp_price_policies', 'pol-chief-list'), { id: 'pol-chief-list', code: 'GIA-9', productName: 'C8i', basePrice: 10, costPrice: 4, entity: 'MIG' })
   );
   await expectDeny(
     'sales cannot create an already approved payment request',
@@ -5025,12 +5029,13 @@ async function main() {
     await expectDeny('không kiêm nhiệm Ban Công nghệ thì không ghi', setDoc(doc(plain, 'erp_ecn', 'ptech-lead-plain'), tech('sec-plain', 'lead-plain')));
 
     // Không thành trưởng phòng qua kiêm nhiệm: trưởng QA kiêm Kinh doanh không làm được việc của Trưởng phòng KD
-    const pol = (id: string) => ({ id, code: 'GIA-K', productName: 'C8i', basePrice: 10, entity: 'MIG' });
+    const pol = (id: string) => ({ id, code: 'GIA-K', productName: 'C8i', basePrice: 0, entity: 'MIG' });
     await expectAllow('đối chứng: Trưởng phòng KD tạo chính sách giá', setDoc(doc(as('sec-kdhead'), 'erp_price_policies', 'pol-sec-1'), pol('pol-sec-1')));
     await expectDeny('trưởng phòng khác kiêm KD không thành Trưởng phòng KD', setDoc(doc(as('sec-head'), 'erp_price_policies', 'pol-sec-2'), pol('pol-sec-2')));
     // Chức danh trưởng phòng ở phòng kiêm nhiệm (extraDeptHeadUntil): có quyền trưởng phòng ở phòng đó
     await expectAllow('trưởng phòng KD kiêm nhiệm tạo chính sách giá', setDoc(doc(as('sec-kdhead-kn'), 'erp_price_policies', 'pol-sec-3'), pol('pol-sec-3')));
-    await expectAllow('trưởng phòng KD kiêm nhiệm sửa chính sách giá', updateDoc(doc(as('sec-kdhead-kn'), 'erp_price_policies', 'pol-sec-3'), { basePrice: 12 }));
+    await expectAllow('trưởng phòng KD kiêm nhiệm sửa trần chiết khấu', updateDoc(doc(as('sec-kdhead-kn'), 'erp_price_policies', 'pol-sec-3'), { maxDiscountPercentWithoutApproval: 12, maxAutoDiscountPercent: 12 }));
+    await expectDeny('trưởng phòng KD kiêm nhiệm không sửa đơn giá', updateDoc(doc(as('sec-kdhead-kn'), 'erp_price_policies', 'pol-sec-3'), { basePrice: 12 }));
     await expectDeny('trưởng phòng kiêm nhiệm vẫn không sửa giá vốn', setDoc(doc(as('sec-kdhead-kn'), 'erp_price_policies', 'pol-sec-6'), { ...pol('pol-sec-6'), costPrice: 1 }));
     await expectDeny('hết hạn trưởng phòng kiêm nhiệm thì mất quyền', setDoc(doc(as('sec-kdhead-old'), 'erp_price_policies', 'pol-sec-4'), pol('pol-sec-4')));
     await expectDeny('tài khoản khóa không dùng quyền trưởng phòng kiêm nhiệm', setDoc(doc(as('sec-kdhead-locked'), 'erp_price_policies', 'pol-sec-5'), pol('pol-sec-5')));
@@ -5125,6 +5130,248 @@ async function main() {
     const goIdea = (uid: string) => ({ ...pendingIdea, status: 'APPROVED', history: [...pendingIdea.history, hist(uid, 'PENDING_APPROVAL', 'APPROVED')] });
     await expectDeny('Trưởng TT không duyệt Go', setDoc(doc(ttHead, 'erp_ecn', idea.id), goIdea('tt-head')));
     await expectAllow('Ban TGĐ duyệt Go', setDoc(doc(ttBoard, 'erp_ecn', idea.id), goIdea('tt-board')));
+  }
+
+  // KD04 B2: R&D ghi đơn giá, TCKT chỉ ghi giá vốn, Trưởng phòng KD không đổi giá vốn.
+  {
+    const kd04User = (id: string, extra: Record<string, unknown>) => ({
+      id, fullName: id, email: `${id}@mig.com.vn`, role: 'STAFF', roleCode: 'STAFF', accountKind: 'STAFF',
+      entity: 'MIG', status: 'ACTIVE', ...extra,
+    });
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      const db = ctx.firestore();
+      await setDoc(doc(db, 'erp_users', 'kd04-rd'), kd04User('kd04-rd', { departmentCode: 'KHOI_RD_CONG_NGHE' }));
+      await setDoc(doc(db, 'erp_users', 'kd04-head'), kd04User('kd04-head', { role: 'DEPT_HEAD', roleCode: 'DEPT_HEAD', departmentCode: 'PHONG_KINH_DOANH' }));
+      await setDoc(doc(db, 'erp_users', 'kd04-board'), kd04User('kd04-board', { departmentCode: 'BAN_TONG_GIAM_DOC', entity: 'ALL' }));
+      await setDoc(doc(db, 'erp_price_policies', 'pol-legacy'), {
+        id: 'pol-legacy', code: 'GIA-CU', productName: 'Ban cu', basePrice: 100, listPrice: 100,
+        maxDiscountPercentWithoutApproval: 8, maxAutoDiscountPercent: 8, entity: 'MIG',
+      });
+      await setDoc(doc(db, 'erp_price_policies', 'pol-costed'), {
+        id: 'pol-costed', code: 'GIA-VON', productName: 'Co gia von', basePrice: 100, listPrice: 100, costPrice: 40,
+        maxDiscountPercentWithoutApproval: 8, maxAutoDiscountPercent: 8, entity: 'MIG',
+      });
+    });
+    const asKd04 = (uid: string) =>
+      testEnv.authenticatedContext(uid, { email: `${uid}@mig.com.vn`, email_verified: true }).firestore();
+    const rd = asKd04('kd04-rd');
+    const kdHead = asKd04('kd04-head');
+    const board = asKd04('kd04-board');
+
+    await expectAllow(
+      'R&D tạo chính sách với đơn giá niêm yết',
+      setDoc(doc(rd, 'erp_price_policies', 'pol-rd'), {
+        id: 'pol-rd', code: 'GIA-RD', productName: 'RD', basePrice: 200, listPrice: 200,
+        maxDiscountPercentWithoutApproval: 0, maxAutoDiscountPercent: 0, entity: 'MIG',
+      })
+    );
+    await expectAllow('R&D sửa đơn giá niêm yết', updateDoc(doc(rd, 'erp_price_policies', 'pol-rd'), { basePrice: 250, listPrice: 250 }));
+    await expectDeny('R&D không ghi giá vốn', updateDoc(doc(rd, 'erp_price_policies', 'pol-rd'), { costPrice: 10 }));
+    await expectDeny('R&D không sửa trần chiết khấu', updateDoc(doc(rd, 'erp_price_policies', 'pol-rd'), { maxDiscountPercentWithoutApproval: 9 }));
+    await expectDeny(
+      'R&D không tạo kèm giá vốn',
+      setDoc(doc(rd, 'erp_price_policies', 'pol-rd-cost'), {
+        id: 'pol-rd-cost', code: 'GIA-RD2', productName: 'RD', basePrice: 200, costPrice: 1, entity: 'MIG',
+      })
+    );
+
+    await expectAllow('TCKT sửa giá vốn', updateDoc(doc(chief, 'erp_price_policies', 'pol-costed'), { costPrice: 55 }));
+    await expectDeny('TCKT không sửa đơn giá', updateDoc(doc(chief, 'erp_price_policies', 'pol-costed'), { basePrice: 180 }));
+    await expectDeny('TCKT không sửa trần chiết khấu', updateDoc(doc(chief, 'erp_price_policies', 'pol-costed'), { maxDiscountPercentWithoutApproval: 3 }));
+
+    await expectAllow(
+      'Trưởng phòng KD tạo chính sách khi không gửi giá vốn',
+      setDoc(doc(kdHead, 'erp_price_policies', 'pol-kd-create'), {
+        id: 'pol-kd-create', code: 'GIA-KD', productName: 'KD', basePrice: 0, listPrice: 0,
+        maxDiscountPercentWithoutApproval: 6, maxAutoDiscountPercent: 6, entity: 'MIG',
+      })
+    );
+    await expectDeny(
+      'Trưởng phòng KD tạo kèm giá vốn bị chặn',
+      setDoc(doc(kdHead, 'erp_price_policies', 'pol-kd-cost'), {
+        id: 'pol-kd-cost', code: 'GIA-KD2', productName: 'KD', basePrice: 0, costPrice: 0, entity: 'MIG',
+      })
+    );
+    await expectAllow(
+      'Trưởng phòng KD cập nhật bản ghi cũ không có giá vốn',
+      updateDoc(doc(kdHead, 'erp_price_policies', 'pol-legacy'), {
+        productName: 'Ban cu da sua', maxDiscountPercentWithoutApproval: 10, maxAutoDiscountPercent: 10,
+      })
+    );
+    await expectDeny(
+      'Trưởng phòng KD không được gắn giá vốn 0 vào bản ghi cũ',
+      updateDoc(doc(kdHead, 'erp_price_policies', 'pol-legacy'), { costPrice: 0 })
+    );
+    await expectAllow(
+      'Trưởng phòng KD sửa trần chiết khấu khi giữ nguyên giá vốn',
+      updateDoc(doc(kdHead, 'erp_price_policies', 'pol-costed'), { maxDiscountPercentWithoutApproval: 11, maxAutoDiscountPercent: 11 })
+    );
+    await expectDeny('trần chiết khấu trên 100 bị chặn', updateDoc(doc(kdHead, 'erp_price_policies', 'pol-costed'), { maxDiscountPercentWithoutApproval: 101 }));
+    await expectDeny('trần chiết khấu âm bị chặn', updateDoc(doc(kdHead, 'erp_price_policies', 'pol-costed'), { maxAutoDiscountPercent: -1 }));
+    await expectAllow('trần chiết khấu 100 được chấp nhận', updateDoc(doc(kdHead, 'erp_price_policies', 'pol-costed'), { maxDiscountPercentWithoutApproval: 100, maxAutoDiscountPercent: 100 }));
+
+    await expectAllow(
+      'Ban TGĐ sửa cả đơn giá, giá vốn và trần chiết khấu',
+      updateDoc(doc(board, 'erp_price_policies', 'pol-costed'), {
+        basePrice: 300, listPrice: 300, costPrice: 90, maxDiscountPercentWithoutApproval: 4, maxAutoDiscountPercent: 4,
+      })
+    );
+    await expectDeny('nhân viên KD không ghi chính sách giá', updateDoc(doc(staff, 'erp_price_policies', 'pol-costed'), { productName: 'KD thuong' }));
+
+    const FUTURE = Date.UTC(9999, 11, 31);
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      const db = ctx.firestore();
+      await setDoc(doc(db, 'erp_users', 'kd04-rd-cap'), kd04User('kd04-rd-cap', {
+        departmentCode: 'KHOI_RD_CONG_NGHE',
+        extraDeptHeadUntil: { PHONG_KINH_DOANH: FUTURE },
+      }));
+      await setDoc(doc(db, 'erp_users', 'kd04-rd-admin'), kd04User('kd04-rd-admin', { departmentCode: 'KHOI_RD_CONG_NGHE' }));
+      await setDoc(doc(db, 'admins', 'kd04-rd-admin'), { id: 'kd04-rd-admin', role: 'SUPREME_ADMIN' });
+      await setDoc(doc(db, 'erp_price_policies', 'pol-sibling'), {
+        id: 'pol-sibling', code: 'GIA-SIB', productName: 'Thieu khoa', listPrice: 1500000,
+        maxDiscountPercentWithoutApproval: 8, entity: 'MIG',
+      });
+    });
+    const rdCap = asKd04('kd04-rd-cap');
+    const rdAdmin = asKd04('kd04-rd-admin');
+    await expectAllow(
+      'R&D kiêm trưởng phòng KD sửa cả đơn giá và trần',
+      updateDoc(doc(rdCap, 'erp_price_policies', 'pol-rd'), {
+        basePrice: 260, listPrice: 260, maxDiscountPercentWithoutApproval: 5, maxAutoDiscountPercent: 5,
+      })
+    );
+    await expectAllow(
+      'Trưởng phòng KD cập nhật bản ghi chỉ có listPrice, không thêm basePrice',
+      updateDoc(doc(kdHead, 'erp_price_policies', 'pol-sibling'), { productName: 'Thieu khoa da sua' })
+    );
+    await expectDeny(
+      'Trưởng phòng KD không thêm basePrice vào bản ghi chỉ có listPrice',
+      updateDoc(doc(kdHead, 'erp_price_policies', 'pol-sibling'), { basePrice: 1500000 })
+    );
+    await expectAllow(
+      'tài khoản admins có hồ sơ R&D vẫn sửa được giá vốn',
+      updateDoc(doc(rdAdmin, 'erp_price_policies', 'pol-costed'), { costPrice: 77 })
+    );
+    const boardClaim = testEnv.authenticatedContext('kd04-board-claim', {
+      email: 'kd04-board-claim@mig.com.vn',
+      email_verified: true,
+      departmentCode: 'BAN_TONG_GIAM_DOC',
+    }).firestore();
+    await expectAllow(
+      'Ban TGĐ chỉ có claim vẫn tạo được chính sách giá',
+      setDoc(doc(boardClaim, 'erp_price_policies', 'pol-board-claim'), {
+        id: 'pol-board-claim', code: 'GIA-BTGD', productName: 'Claim', basePrice: 120, listPrice: 120,
+        costPrice: 40, maxDiscountPercentWithoutApproval: 5, maxAutoDiscountPercent: 5, entity: 'MIG',
+      })
+    );
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'erp_users', 'kd04-rd-stale'), kd04User('kd04-rd-stale', {
+        departmentCode: 'KHOI_RD_CONG_NGHE', entity: 'MIG',
+      }));
+    });
+    const staleBoard = testEnv.authenticatedContext('kd04-rd-stale', {
+      email: 'kd04-rd-stale@mig.com.vn',
+      email_verified: true,
+      departmentCode: 'BAN_TONG_GIAM_DOC',
+    }).firestore();
+    await expectAllow(
+      'R&D MIG có claim Ban TGĐ cũ vẫn tạo được chính sách MIG',
+      setDoc(doc(staleBoard, 'erp_price_policies', 'pol-stale-mig'), {
+        id: 'pol-stale-mig', code: 'GIA-STALE', productName: 'RD', basePrice: 100, listPrice: 100, entity: 'MIG',
+      })
+    );
+    await expectDeny(
+      'claim Ban TGĐ cũ không cho hồ sơ R&D MIG tạo chính sách MVN',
+      setDoc(doc(staleBoard, 'erp_price_policies', 'pol-stale-mvn'), {
+        id: 'pol-stale-mvn', code: 'GIA-STALE2', productName: 'RD', basePrice: 100, listPrice: 100, entity: 'MVN',
+      })
+    );
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'erp_price_policies', 'pol-cap-legacy'), {
+        id: 'pol-cap-legacy', code: 'GIA-CAP', productName: 'Tran cu', basePrice: 100, listPrice: 100,
+        maxDiscountPercentWithoutApproval: 150, maxAutoDiscountPercent: 150, entity: 'MIG',
+      });
+    });
+    await expectAllow(
+      'R&D sửa đơn giá khi trần cũ ngoài 0..100 vẫn giữ nguyên',
+      updateDoc(doc(rd, 'erp_price_policies', 'pol-cap-legacy'), {
+        basePrice: 110, listPrice: 110, maxDiscountPercentWithoutApproval: 150, maxAutoDiscountPercent: 150,
+      })
+    );
+    await expectDeny(
+      'Trưởng phòng KD không đổi trần sang giá trị ngoài 0..100',
+      updateDoc(doc(kdHead, 'erp_price_policies', 'pol-cap-legacy'), { maxDiscountPercentWithoutApproval: 120 })
+    );
+    await expectAllow(
+      'Trưởng phòng KD đưa trần cũ về trong 0..100',
+      updateDoc(doc(kdHead, 'erp_price_policies', 'pol-cap-legacy'), {
+        maxDiscountPercentWithoutApproval: 12, maxAutoDiscountPercent: 12,
+      })
+    );
+    await expectDeny(
+      'R&D MIG không tạo chính sách giá pháp nhân ALL',
+      setDoc(doc(rd, 'erp_price_policies', 'pol-rd-all'), {
+        id: 'pol-rd-all', code: 'GIA-ALL', productName: 'RD', basePrice: 100, listPrice: 100, entity: 'ALL',
+      })
+    );
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'erp_price_policies', 'pol-all'), {
+        id: 'pol-all', code: 'GIA-ALL2', productName: 'Chung', basePrice: 100, listPrice: 100, entity: 'ALL',
+      });
+    });
+    await expectDeny(
+      'R&D MIG không sửa chính sách giá pháp nhân ALL',
+      updateDoc(doc(rd, 'erp_price_policies', 'pol-all'), { basePrice: 130, listPrice: 130 })
+    );
+    await expectAllow(
+      'Ban TGĐ sửa được chính sách giá pháp nhân ALL',
+      updateDoc(doc(board, 'erp_price_policies', 'pol-all'), { basePrice: 140, listPrice: 140 })
+    );
+    await expectDeny(
+      'TCKT không ghi giá vốn âm',
+      updateDoc(doc(chief, 'erp_price_policies', 'pol-costed'), { costPrice: -1 })
+    );
+    await expectDeny(
+      'TCKT không ghi giá vốn không phải số',
+      updateDoc(doc(chief, 'erp_price_policies', 'pol-costed'), { costPrice: 're' })
+    );
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      const db = ctx.firestore();
+      await setDoc(doc(db, 'erp_users', 'kd04-unverified'), kd04User('kd04-unverified', { departmentCode: 'KHOI_RD_CONG_NGHE' }));
+      await setDoc(doc(db, 'erp_users', 'kd04-customer'), kd04User('kd04-customer', {
+        accountKind: 'CUSTOMER', departmentCode: 'PHONG_TAI_CHINH_KE_TOAN', role: 'SUPREME_ADMIN', roleCode: 'SUPREME_ADMIN', entity: 'ALL',
+      }));
+      await setDoc(doc(db, 'erp_price_policies', 'pol-list-legacy'), {
+        id: 'pol-list-legacy', code: 'GIA-LIST', productName: 'Gia cu', basePrice: 100, listPrice: -5, entity: 'MIG',
+      });
+    });
+    const unverified = testEnv.authenticatedContext('kd04-unverified', {
+      email: 'kd04-unverified@mig.com.vn',
+      email_verified: false,
+      departmentCode: 'BAN_TONG_GIAM_DOC',
+    }).firestore();
+    await expectDeny(
+      'email chưa xác minh không dùng claim Ban TGĐ để sửa giá vốn',
+      updateDoc(doc(unverified, 'erp_price_policies', 'pol-costed'), { costPrice: 12 })
+    );
+    const leftoverCustomer = testEnv.authenticatedContext('kd04-customer', {
+      email: 'kd04-customer@mig.com.vn',
+      email_verified: true,
+    }).firestore();
+    await expectDeny(
+      'hồ sơ khách còn metadata TCKT không ghi chính sách giá',
+      setDoc(doc(leftoverCustomer, 'erp_price_policies', 'pol-customer'), {
+        id: 'pol-customer', code: 'GIA-KH', productName: 'KH', basePrice: 0, costPrice: 1, entity: 'MIG',
+      })
+    );
+    await expectAllow(
+      'TCKT sửa giá vốn khi listPrice cũ âm vẫn giữ nguyên',
+      updateDoc(doc(chief, 'erp_price_policies', 'pol-list-legacy'), { costPrice: 15, listPrice: -5 })
+    );
+    await expectDeny(
+      'không đổi listPrice sang số âm',
+      updateDoc(doc(rd, 'erp_price_policies', 'pol-list-legacy'), { listPrice: -8 })
+    );
   }
 
   const rfqFile = {
