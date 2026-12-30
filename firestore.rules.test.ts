@@ -5224,6 +5224,18 @@ async function main() {
       'tài khoản admins có hồ sơ R&D vẫn sửa được giá vốn',
       updateDoc(doc(rdAdmin, 'erp_price_policies', 'pol-costed'), { costPrice: 77 })
     );
+    const boardClaim = testEnv.authenticatedContext('kd04-board-claim', {
+      email: 'kd04-board-claim@mig.com.vn',
+      email_verified: true,
+      departmentCode: 'BAN_TONG_GIAM_DOC',
+    }).firestore();
+    await expectAllow(
+      'Ban TGĐ chỉ có claim vẫn tạo được chính sách giá',
+      setDoc(doc(boardClaim, 'erp_price_policies', 'pol-board-claim'), {
+        id: 'pol-board-claim', code: 'GIA-BTGD', productName: 'Claim', basePrice: 120, listPrice: 120,
+        costPrice: 40, maxDiscountPercentWithoutApproval: 5, maxAutoDiscountPercent: 5, entity: 'MIG',
+      })
+    );
   }
 
   await testEnv.cleanup();
