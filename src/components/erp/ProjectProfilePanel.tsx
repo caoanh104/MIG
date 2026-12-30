@@ -19,6 +19,8 @@ import {
 } from '../../utils/projectProfile';
 import { canEditSourcing } from '../../utils/supplierQuotes';
 import { InputQuotesEditor } from './SupplierQuotesPanel';
+import { ProductionRfqEditor } from './ProductionRfqFiles';
+import { productionRfqFiles } from '../../utils/productionRfqFile';
 
 type Toast = (message: string, type?: 'success' | 'info' | 'error') => void;
 
@@ -159,12 +161,13 @@ export function ProjectProfileSummary({ profile }: { profile: ProjectProfile | u
 export function ProjectDossierButton({ lead, onToast }: { lead: ERPLead; onToast: Toast }) {
   const { currentUser, upsertLead } = useERP();
   const [open, setOpen] = useState(false);
-  const [tab, setTab] = useState<'profile' | 'inputs'>('profile');
+  const [tab, setTab] = useState<'profile' | 'inputs' | 'rfq'>('profile');
   const [draft, setDraft] = useState<ProjectProfile>(() => emptyProjectProfile(lead));
   const [busy, setBusy] = useState(false);
   const editable = canEditSourcing(currentUser, lead.entity);
   const missing = projectProfileIssues(lead.projectProfile).length > 0;
   const inputs = lead.inputQuotes?.length || 0;
+  const rfqCount = productionRfqFiles(lead).length;
 
   return (
     <>
@@ -181,6 +184,7 @@ export function ProjectDossierButton({ lead, onToast }: { lead: ERPLead; onToast
         Hồ sơ dự án
         {missing ? <span className="ml-1 text-amber-600">•</span> : null}
         {inputs > 0 ? <span className="ml-1 rounded bg-slate-100 px-1 text-[10px]">{inputs} BG NCC</span> : null}
+        {rfqCount > 0 ? <span className="ml-1 rounded bg-slate-100 px-1 text-[10px]">{rfqCount} SX</span> : null}
       </button>
       {open && (
         <Modal open onClose={() => setOpen(false)} className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4">
@@ -190,7 +194,7 @@ export function ProjectDossierButton({ lead, onToast }: { lead: ERPLead; onToast
                 <h4 className="text-sm font-bold text-slate-900">
                   {lead.code} — {lead.customerName}
                 </h4>
-                <p className="text-slate-500">Bước I: hồ sơ dự án. Bước II: báo giá đầu vào của nhà cung cấp cho tờ trình giá.</p>
+                <p className="text-slate-500">Bước I: hồ sơ dự án. Bước II: báo giá đầu vào. Tài liệu gửi sản xuất để Quản lý sản xuất xem trước khi nhập giá thành.</p>
               </div>
               <button type="button" onClick={() => setOpen(false)} className="rounded-lg bg-slate-100 px-3 py-1.5 font-semibold">
                 Đóng
@@ -200,7 +204,8 @@ export function ProjectDossierButton({ lead, onToast }: { lead: ERPLead; onToast
               {(
                 [
                   ['profile', 'Hồ sơ dự án'],
-                  ['inputs', `Báo giá đầu vào (${inputs})`]
+                  ['inputs', `Báo giá đầu vào (${inputs})`],
+                  ['rfq', `Gửi sản xuất (${rfqCount})`]
                 ] as const
               ).map(([key, label]) => (
                 <button
@@ -246,6 +251,7 @@ export function ProjectDossierButton({ lead, onToast }: { lead: ERPLead; onToast
               </form>
             )}
             {tab === 'inputs' && <InputQuotesEditor lead={lead} onToast={onToast} />}
+            {tab === 'rfq' && <ProductionRfqEditor lead={lead} onToast={onToast} />}
           </div>
         </Modal>
       )}

@@ -1922,6 +1922,25 @@ service cloud.firestore {
           isValidNonNegNumber('estimatedValue');
       }
 
+      // GY-0012: tài liệu yêu cầu báo giá gửi sản xuất. Tối đa 10 tệp. Chỉ Kinh doanh đúng pháp nhân hoặc Ban TGĐ đổi danh sách.
+      function rfqFilesOk() {
+        let files = incoming().get('productionRfqFiles', []);
+        return files is list && files.size() <= 10;
+      }
+      function rfqSalesProfile(data) {
+        return data.get('status', 'ACTIVE') == 'ACTIVE' &&
+          deptIs(data, 'PHONG_KINH_DOANH') &&
+          (data.get('entity', '') == 'ALL' || data.get('entity', '') == incoming().get('entity', 'MIG'));
+      }
+      function rfqWriter() {
+        return isBoardWriter() ||
+          (hasUidProfile() && rfqSalesProfile(uidProfile())) ||
+          (!hasUidProfile() && hasLinkedProfile() && rfqSalesProfile(linkedProfile()));
+      }
+      function rfqUnchanged() {
+        return incoming().get('productionRfqFiles', []) == existing().get('productionRfqFiles', []);
+      }
+
       allow read: if mayRead();
       allow create: if isPublicWebsiteLead(docId) ||
         (isInternalStaff() && hasValidId(docId) &&
@@ -1929,11 +1948,15 @@ service cloud.firestore {
           isValidBoundedString('contactPerson', 200) &&
           isValidBoundedString('phone', 50) &&
           isValidBoundedString('email', 200) &&
-          isValidNonNegNumber('estimatedValue'));
+          isValidNonNegNumber('estimatedValue') &&
+          rfqFilesOk() &&
+          (incoming().get('productionRfqFiles', []).size() == 0 || rfqWriter()));
       allow update: if isInternalStaff() && hasValidId(docId) && idUnchanged() &&
         isValidBoundedString('companyName', 300) &&
         isValidBoundedString('contactPerson', 200) &&
-        isValidNonNegNumber('estimatedValue');
+        isValidNonNegNumber('estimatedValue') &&
+        rfqFilesOk() &&
+        (rfqUnchanged() || rfqWriter());
       allow delete: if isAdmin();
     }
 
