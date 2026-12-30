@@ -35,9 +35,11 @@ function asEntity(value: string | null, fallback: DocEntity): DocEntity {
 export function DocRegisterPage({
   selectedEntity,
   onShowToast,
+  onExportSubsystem,
 }: {
   selectedEntity: LegalEntityId;
   onShowToast?: (message: string, type?: 'success' | 'info' | 'error') => void;
+  onExportSubsystem?: () => void;
 }) {
   const { currentUser } = useERP();
   const broad = isBroadUser(currentUser);
@@ -61,6 +63,12 @@ export function DocRegisterPage({
   const [revisions, setRevisions] = useState<DocRevisionRecord[]>([]);
   const [settings, setSettings] = useState<DocControlSettings | null>(null);
   const [ready, setReady] = useState(false);
+  const [extraOpen, setExtraOpen] = useState(() => Boolean(
+    initial.get('life') ||
+    initial.get('proposed') === '1' ||
+    initial.get('review') === '1' ||
+    (initial.get('entity') && initial.get('entity') !== preferred)
+  ));
 
   useEffect(() => {
     setReady(false);
@@ -110,6 +118,7 @@ export function DocRegisterPage({
     window.history.replaceState(null, '', next);
   }, [entity, query, folder, status, life, proposedOnly, reviewDue, openCode, tab]);
 
+  const extraFilterCount = [life, proposedOnly, reviewDue, broad && entity !== preferred].filter(Boolean).length;
   const today = hoChiMinhToday();
   const folders = useMemo(() => {
     const set = new Set<string>();
@@ -158,7 +167,7 @@ export function DocRegisterPage({
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h2 className="text-lg font-bold text-slate-900">Kiểm soát tài liệu kỹ thuật</h2>
-          <p className="text-xs text-slate-500">Sổ đăng ký, phiên bản và tệp kỹ thuật theo pháp nhân. Đội ngũ triển khai MIG.</p>
+          <p className="text-xs text-slate-500">Sổ đăng ký, phiên bản và tệp kỹ thuật theo pháp nhân.</p>
         </div>
         <div className="flex flex-wrap gap-2 text-sm">
           <button type="button" className={tabBtn(tab === 'list')} onClick={() => { setTab('list'); setOpenCode(''); }}>Danh mục</button>
@@ -205,25 +214,41 @@ export function DocRegisterPage({
             <select value={status} onChange={(event) => setStatus(event.target.value)} className="rounded-lg border border-slate-300 px-2 py-2 text-sm">
               {STATUS_FILTERS.map((item) => <option key={item || 'all'} value={item}>{item ? viLabel(item) : 'Mọi trạng thái'}</option>)}
             </select>
-            <select value={life} onChange={(event) => setLife(event.target.value)} className="rounded-lg border border-slate-300 px-2 py-2 text-sm">
-              <option value="">Mọi loại vòng đời</option>
-              {['CONTROLLED', 'RECORD', 'LIVING', 'REPORT'].map((item) => <option key={item} value={item}>{viLabel(item)}</option>)}
-            </select>
-            {broad && (
-              <select value={entity} onChange={(event) => setEntity(event.target.value as DocEntity)} className="rounded-lg border border-slate-300 px-2 py-2 text-sm">
-                {ENTITIES.map((item) => <option key={item} value={item}>{item}</option>)}
-              </select>
-            )}
-            <label className="flex items-center gap-1 text-xs text-slate-600">
-              <input type="checkbox" checked={proposedOnly} onChange={(event) => setProposedOnly(event.target.checked)} />
-              Đề xuất bổ sung
-            </label>
-            <label className="flex items-center gap-1 text-xs text-slate-600">
-              <input type="checkbox" checked={reviewDue} onChange={(event) => setReviewDue(event.target.checked)} />
-              Đến hạn rà soát
-            </label>
             <button type="button" onClick={exportSheet} className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold">Xuất Excel</button>
           </div>
+          <details
+            className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2"
+            open={extraOpen}
+            onToggle={(event) => setExtraOpen(event.currentTarget.open)}
+          >
+            <summary className="cursor-pointer text-xs font-semibold text-slate-700">
+              Bộ lọc thêm{extraFilterCount > 0 ? ` (${extraFilterCount} đang bật)` : ''}
+            </summary>
+            <div className="mt-2 flex flex-wrap gap-2">
+              <select value={life} onChange={(event) => setLife(event.target.value)} className="rounded-lg border border-slate-300 px-2 py-2 text-sm">
+                <option value="">Mọi loại vòng đời</option>
+                {['CONTROLLED', 'RECORD', 'LIVING', 'REPORT'].map((item) => <option key={item} value={item}>{viLabel(item)}</option>)}
+              </select>
+              {broad && (
+                <select value={entity} onChange={(event) => setEntity(event.target.value as DocEntity)} className="rounded-lg border border-slate-300 px-2 py-2 text-sm">
+                  {ENTITIES.map((item) => <option key={item} value={item}>{item}</option>)}
+                </select>
+              )}
+              <label className="flex items-center gap-1 text-xs text-slate-600">
+                <input type="checkbox" checked={proposedOnly} onChange={(event) => setProposedOnly(event.target.checked)} />
+                Đề xuất bổ sung
+              </label>
+              <label className="flex items-center gap-1 text-xs text-slate-600">
+                <input type="checkbox" checked={reviewDue} onChange={(event) => setReviewDue(event.target.checked)} />
+                Đến hạn rà soát
+              </label>
+              {onExportSubsystem && (
+                <button type="button" onClick={onExportSubsystem} className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold">
+                  Xuất Excel phân hệ
+                </button>
+              )}
+            </div>
+          </details>
           {!ready ? <p className="text-sm text-slate-500">Đang tải sổ đăng ký…</p> : filtered.length === 0 ? (
             <p className="text-sm text-slate-600">Chưa có danh mục tài liệu. Người vận hành cần chạy script nạp danh mục.</p>
           ) : (
@@ -243,7 +268,7 @@ export function DocRegisterPage({
                     return (
                       <tr key={row.id} className="border-t border-slate-100 hover:bg-slate-50">
                         <td className="px-2 py-2">
-                          <button type="button" className="font-mono font-bold text-teal-800" onClick={() => setOpenCode(row.code)}>{row.code}</button>
+                          <button type="button" className="font-mono font-bold text-blue-800" onClick={() => setOpenCode(row.code)}>{row.code}</button>
                         </td>
                         <td className="px-2 py-2">{row.title}</td>
                         <td className="px-2 py-2 font-mono text-xs">{row.folderCode}</td>
@@ -266,12 +291,12 @@ export function DocRegisterPage({
 }
 
 function tabBtn(active: boolean): string {
-  return `rounded-full px-3 py-1.5 ${active ? 'bg-teal-700 text-white' : 'border border-slate-300 text-slate-700'}`;
+  return `rounded-lg px-3 py-1.5 ${active ? 'bg-blue-700 text-white' : 'border border-slate-300 text-slate-700'}`;
 }
 
 function badge(status: string): string {
   const tone = status === 'RELEASED' ? 'bg-emerald-100 text-emerald-800' :
-    status === 'TRIAL' ? 'bg-sky-100 text-sky-800' :
+    status === 'TRIAL' ? 'bg-blue-100 text-blue-800' :
     status === 'DRAFT' ? 'bg-slate-100 text-slate-700' :
     status === 'OBSOLETE' ? 'bg-rose-100 text-rose-800' :
     status === 'PENDING_EFFECTIVE' ? 'bg-amber-100 text-amber-900' :
