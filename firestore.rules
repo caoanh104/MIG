@@ -1929,6 +1929,28 @@ service cloud.firestore {
           isValidNonNegNumber('estimatedValue');
       }
 
+      // GY-0012: tài liệu yêu cầu báo giá gửi sản xuất. Tối đa 10 tệp. Chỉ Kinh doanh đúng pháp nhân hoặc Ban TGĐ đổi danh sách.
+      function rfqFilesOk() {
+        let files = incoming().get('productionRfqFiles', []);
+        return files is list && files.size() <= 10;
+      }
+      function rfqSalesProfile(data, entity) {
+        return data.get('status', 'ACTIVE') == 'ACTIVE' &&
+          deptIs(data, 'PHONG_KINH_DOANH') &&
+          (data.get('entity', '') == 'ALL' || data.get('entity', '') == entity);
+      }
+      function rfqWriter(entity) {
+        return isBoardWriter() ||
+          (hasUidProfile() && rfqSalesProfile(uidProfile(), entity)) ||
+          (!hasUidProfile() && hasLinkedProfile() && rfqSalesProfile(linkedProfile(), entity));
+      }
+      function rfqUnchanged() {
+        return incoming().get('productionRfqFiles', []) == existing().get('productionRfqFiles', []);
+      }
+      function rfqEntityUnchanged() {
+        return incoming().get('entity', 'MIG') == existing().get('entity', 'MIG');
+      }
+
       allow read: if mayRead();
       allow create: if isPublicWebsiteLead(docId) ||
         (isInternalStaff() && hasValidId(docId) &&
@@ -1936,11 +1958,15 @@ service cloud.firestore {
           isValidBoundedString('contactPerson', 200) &&
           isValidBoundedString('phone', 50) &&
           isValidBoundedString('email', 200) &&
-          isValidNonNegNumber('estimatedValue'));
+          isValidNonNegNumber('estimatedValue') &&
+          rfqFilesOk() &&
+          (incoming().get('productionRfqFiles', []).size() == 0 || rfqWriter(incoming().get('entity', 'MIG'))));
       allow update: if isInternalStaff() && hasValidId(docId) && idUnchanged() &&
         isValidBoundedString('companyName', 300) &&
         isValidBoundedString('contactPerson', 200) &&
-        isValidNonNegNumber('estimatedValue');
+        isValidNonNegNumber('estimatedValue') &&
+        rfqFilesOk() &&
+        (rfqUnchanged() || (rfqEntityUnchanged() && rfqWriter(existing().get('entity', 'MIG'))));
       allow delete: if isAdmin();
     }
 

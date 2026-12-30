@@ -157,6 +157,8 @@ export interface ERPLead {
   projectProfile?: ProjectProfile;
   /** Lưu đồ bước II: báo giá đầu vào của nhà cung cấp cho cơ hội này. */
   inputQuotes?: SupplierInputQuote[];
+  /** GY-0012: tài liệu yêu cầu báo giá Kinh doanh gửi sản xuất (ảnh, bản vẽ, file 3D). */
+  productionRfqFiles?: import('../utils/productionRfqFile').ProductionRfqAttachment[];
   updatedAt: string;
 }
 

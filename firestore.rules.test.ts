@@ -5127,6 +5127,81 @@ async function main() {
     await expectAllow('Ban TGĐ duyệt Go', setDoc(doc(ttBoard, 'erp_ecn', idea.id), goIdea('tt-board')));
   }
 
+  const rfqFile = {
+    name: 'ban-ve.png',
+    storagePath: 'mig-rfq/MIG/lead-rfq-1/staff-1/bangve001.png',
+    contentType: 'image/png',
+    size: 1200,
+    uploaderUid: 'staff-1',
+  };
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), 'erp_leads', 'lead-rfq-1'), {
+      id: 'lead-rfq-1',
+      companyName: 'Khach RFQ',
+      contactPerson: 'An',
+      estimatedValue: 10,
+      entity: 'MIG',
+    });
+    await setDoc(doc(ctx.firestore(), 'erp_users', 'sx-rfq'), {
+      id: 'sx-rfq',
+      email: 'sx-rfq@mig.com.vn',
+      role: 'STAFF',
+      departmentCode: 'KHOI_SAN_XUAT_MES',
+      entity: 'MIG',
+      status: 'ACTIVE',
+    });
+    await setDoc(doc(ctx.firestore(), 'erp_users', 'kd-mvn-rfq'), {
+      id: 'kd-mvn-rfq',
+      email: 'kd-mvn-rfq@mig.com.vn',
+      role: 'STAFF',
+      departmentCode: 'PHONG_KINH_DOANH',
+      entity: 'MVN',
+      status: 'ACTIVE',
+    });
+  });
+  const productionRfq = testEnv.authenticatedContext('sx-rfq', {
+    email: 'sx-rfq@mig.com.vn',
+    email_verified: true,
+  }).firestore();
+  const salesMvnRfq = testEnv.authenticatedContext('kd-mvn-rfq', {
+    email: 'kd-mvn-rfq@mig.com.vn',
+    email_verified: true,
+  }).firestore();
+  await expectAllow(
+    'sales can attach production rfq files on a lead',
+    updateDoc(doc(staff, 'erp_leads', 'lead-rfq-1'), { productionRfqFiles: [rfqFile] })
+  );
+  await expectDeny(
+    'production cannot change production rfq files',
+    updateDoc(doc(productionRfq, 'erp_leads', 'lead-rfq-1'), { productionRfqFiles: [] })
+  );
+  await expectDeny(
+    'accounting cannot change production rfq files',
+    updateDoc(doc(accounting, 'erp_leads', 'lead-rfq-1'), { productionRfqFiles: [] })
+  );
+  await expectAllow(
+    'production can still update other lead fields',
+    updateDoc(doc(productionRfq, 'erp_leads', 'lead-rfq-1'), { notes: 'Da xem ban ve' })
+  );
+  await expectDeny(
+    'more than 10 rfq files are denied',
+    updateDoc(doc(staff, 'erp_leads', 'lead-rfq-1'), {
+      productionRfqFiles: Array.from({ length: 11 }, (_, i) => ({ ...rfqFile, name: `f${i}.png` })),
+    })
+  );
+  await expectAllow(
+    'board can replace production rfq files',
+    updateDoc(doc(claimAdmin, 'erp_leads', 'lead-rfq-1'), { productionRfqFiles: [rfqFile] })
+  );
+  await expectDeny(
+    'sales of another entity cannot move the lead and replace rfq files',
+    updateDoc(doc(salesMvnRfq, 'erp_leads', 'lead-rfq-1'), { entity: 'MVN', productionRfqFiles: [] })
+  );
+  await expectDeny(
+    'sales of another entity cannot replace rfq files on a MIG lead',
+    updateDoc(doc(salesMvnRfq, 'erp_leads', 'lead-rfq-1'), { productionRfqFiles: [] })
+  );
+
   await testEnv.cleanup();
   console.log('firestore.rules.test.ts: all assertions passed');
 }

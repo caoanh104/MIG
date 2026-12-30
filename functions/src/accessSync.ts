@@ -50,6 +50,13 @@ export const GRANT_CLAIM_KEYS = [
   'migHrUpExp',
   'migHrRd',
   'migHrRdExp',
+  // Tài liệu yêu cầu báo giá gửi sản xuất, hết hạn 10 phút. Gỡ khi khóa hoặc hạ quyền.
+  'migRfqUp',
+  'migRfqUpEnt',
+  'migRfqUpExp',
+  'migRfqRd',
+  'migRfqRdEnt',
+  'migRfqRdExp',
 ] as const;
 
 export interface AccessProfile {
