@@ -63,7 +63,12 @@ export function DocRegisterPage({
   const [revisions, setRevisions] = useState<DocRevisionRecord[]>([]);
   const [settings, setSettings] = useState<DocControlSettings | null>(null);
   const [ready, setReady] = useState(false);
-  const [extraOpen, setExtraOpen] = useState(() => Boolean(initial.get('life') || initial.get('proposed') === '1' || initial.get('review') === '1'));
+  const [extraOpen, setExtraOpen] = useState(() => Boolean(
+    initial.get('life') ||
+    initial.get('proposed') === '1' ||
+    initial.get('review') === '1' ||
+    (initial.get('entity') && initial.get('entity') !== preferred)
+  ));
 
   useEffect(() => {
     setReady(false);
@@ -213,7 +218,7 @@ export function DocRegisterPage({
           </div>
           <details
             className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2"
-            open={extraOpen || extraFilterCount > 0}
+            open={extraOpen}
             onToggle={(event) => setExtraOpen(event.currentTarget.open)}
           >
             <summary className="cursor-pointer text-xs font-semibold text-slate-700">
