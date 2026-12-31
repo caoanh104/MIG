@@ -9,8 +9,11 @@
  * và firestore.rules vẫn chỉ xét departmentCode + role của tài khoản.
  */
 import type { ERPEmployee } from '../types/erp';
-import { isSecondmentActive, type Secondment, type SecondmentEntity } from './personnelSecondment';
+import { isSecondmentActive, normPersonName, type Secondment, type SecondmentEntity } from './personnelSecondment';
+export { normPersonName } from './personnelSecondment';
 import { effectiveHostDepartmentCodes } from './secondmentDept';
+import { orgUnitFilterKey, orgUnitOfAccount } from './orgStructure';
+import type { ERPDepartmentCode } from '../types/erp';
 
 export interface MemberAccount {
   id: string;
@@ -35,6 +38,10 @@ export interface ConcurrentLink {
   kind: Secondment['kind'];
   confirmed: boolean;
   secondmentId: string;
+  /** Tên đơn vị nhận, để ghi chú một lần cho cả mục kiêm nhiệm. */
+  hostUnit: string;
+  /** Tỷ trọng tại đơn vị nhận, nếu mục kiêm nhiệm có ghi. */
+  allocationPct?: number;
 }
 
 export interface DeptMember<A extends MemberAccount = MemberAccount> {
@@ -42,11 +49,6 @@ export interface DeptMember<A extends MemberAccount = MemberAccount> {
   /** true: không thuộc phòng theo tài khoản, được thêm vì kiêm nhiệm / biệt phái / điều chuyển. */
   concurrent: boolean;
   link?: ConcurrentLink;
-}
-
-/** Họ tên để so: NFC, bỏ dấu cách thừa, không phân biệt hoa thường. */
-export function normPersonName(v: string | undefined): string {
-  return (v || '').normalize('NFC').replace(/\s+/g, ' ').trim().toLocaleLowerCase('vi');
 }
 
 const normEmail = (v: string | undefined) => (v || '').trim().toLowerCase();
@@ -115,7 +117,9 @@ export function concurrentLinks(
         hostTitle: s.hostTitle,
         kind: s.kind,
         confirmed: s.confirmed,
-        secondmentId: s.id
+        secondmentId: s.id,
+        hostUnit: s.hostUnit,
+        ...(s.allocationPct ? { allocationPct: s.allocationPct } : {})
       });
     }
   }
@@ -158,6 +162,30 @@ export function deptMembers<A extends MemberAccount>(opts: {
     out.push({ account, concurrent: true, link });
   }
   return out;
+}
+
+/**
+ * Mục kiêm nhiệm trùng đúng đơn vị chính của tài khoản thì không ghi chú thêm.
+ * Tài khoản ALL thuộc cơ cấu MIG: kiêm nhiệm sang công ty khác vẫn phải hiện.
+ * Kinh doanh và Chi nhánh 1 dùng chung mã phòng nhưng là hai đơn vị khác nhau.
+ */
+export function isOwnPrimaryUnit(
+  person: { entity?: string; departmentCode?: string; departmentName?: string },
+  link: { entity: string; hostUnit: string }
+): boolean {
+  const home = person.entity === 'MVN' || person.entity === 'MSG' ? person.entity : 'MIG';
+  if (person.entity === 'ALL') {
+    if (link.entity !== 'MIG') return false;
+  } else if (home !== link.entity) {
+    return false;
+  }
+  if (!person.departmentCode) return false;
+  const own = orgUnitOfAccount({
+    entity: home,
+    departmentCode: person.departmentCode as ERPDepartmentCode,
+    departmentName: person.departmentName
+  });
+  return !!own && orgUnitFilterKey(link.entity, link.hostUnit) === own.id;
 }
 
 /** Nhãn ngắn cho giao diện: "kiêm nhiệm", "biệt phái", "điều chuyển". */

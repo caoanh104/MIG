@@ -15,9 +15,10 @@ import {
   ncrContentType,
   ncrDeadline,
   ncrDisplayedHeads,
+  ncrDisplayedProduction,
+  ncrDueApplies,
   ncrDueLabel,
   ncrDueState,
-  ncrTracksDeadline,
   ncrFileKind,
   supplementFromDraft,
   supplementIssue,
@@ -39,7 +40,7 @@ export function NcrDueBanner({ lines }: { lines: string[] }) {
     <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-[11px] text-amber-950">
       <div className="font-bold">Sắp đến hạn và quá hạn ({lines.length})</div>
       <p className="mt-1">
-        Hiện trên màn hình này để người trực tiếp mua hàng và Trưởng phòng Mua hàng theo dõi. Không gửi email hay tin nhắn ra ngoài ứng dụng.
+        Hiện trên màn hình này để người trực tiếp mua hàng, Trưởng phòng Mua hàng và Quản lý Sản xuất theo dõi biên bản IQC. Không gửi email hay tin nhắn ra ngoài ứng dụng.
       </p>
       <ul className="mt-2 space-y-1">
         {lines.map((line) => (
@@ -60,8 +61,9 @@ export function NcrSummary({
   today: string;
 }) {
   const deadline = ncrDeadline(row);
-  const state = ncrTracksDeadline(row.status) ? ncrDueState(deadline.due, today) : 'NONE';
+  const state = ncrDueApplies(row) ? ncrDueState(deadline.due, today) : 'NONE';
   const heads = ncrDisplayedHeads(row, accounts, row.entity);
+  const production = ncrDisplayedProduction(row, accounts, row.entity);
   const files = row.defectFiles || [];
   const counts = countNcrFiles(files);
   return (
@@ -98,6 +100,12 @@ export function NcrSummary({
         <span className="font-semibold">
           {heads.length ? heads.map((head) => head.name).join(', ') : 'Chưa có trên hồ sơ nhân sự của pháp nhân này'}
         </span>
+        {' · '}Quản lý Sản xuất:{' '}
+        <span className="font-semibold">
+          {production.length
+            ? production.map((person) => person.name).join(', ')
+            : 'Chưa có trên hồ sơ nhân sự của pháp nhân này'}
+        </span>
       </p>
       {files.length > 0 && (
         <p>
@@ -130,6 +138,10 @@ function ProductSupplierDeadline({
   const catalog = useMemo(() => catalogProducts(entity, policies), [entity, policies]);
   const buyers = useMemo(() => buyerOptions(accounts, entity), [accounts, entity]);
   const heads = useMemo(() => ncrDisplayedHeads({ purchasingHeads: [] }, accounts, entity), [accounts, entity]);
+  const production = useMemo(
+    () => ncrDisplayedProduction({ productionManagers: [] }, accounts, entity),
+    [accounts, entity]
+  );
   const issued = draft.issuedOn || issuedFallback;
   const set = (patch: Partial<NcrDraft>) => onChange(applyNcrDraftChange(draft, patch, issuedFallback));
   return (
@@ -222,6 +234,14 @@ function ProductSupplierDeadline({
           {heads.length
             ? heads.map((head) => head.name).join(', ')
             : 'Chưa có nhân sự vai trò Trưởng phòng thuộc phòng Mua hàng của pháp nhân này.'}
+        </span>
+      </p>
+      <p className="md:col-span-2 text-[11px] text-slate-600">
+        Quản lý Sản xuất:{' '}
+        <span className="font-semibold text-slate-800">
+          {production.length
+            ? production.map((person) => person.name).join(', ')
+            : 'Chưa có nhân sự nhóm Quản lý sản xuất của pháp nhân này.'}
         </span>
       </p>
       <p className="md:col-span-2 text-[11px] text-slate-500">
@@ -370,6 +390,7 @@ export function fieldsForDraft(
     buyerUid?: string;
     buyerName?: string;
     purchasingHeads?: Array<{ uid: string; name: string }>;
+    productionManagers?: Array<{ uid: string; name: string }>;
   },
   issuedFallback = todayIso()
 ): { ok: true; fields: NcrSupplementFields } | { ok: false; message: string } {
@@ -383,8 +404,9 @@ export function fieldsForDraft(
   const issue = supplementIssue(draft, issuedFallback, catalog, buyerList, legacyCode);
   if (issue) return { ok: false, message: issue };
   const heads = ncrDisplayedHeads({ purchasingHeads: legacy?.purchasingHeads }, accounts, entity);
+  const production = ncrDisplayedProduction({ productionManagers: legacy?.productionManagers }, accounts, entity);
   const keepName = draft.productCode.trim() && draft.productCode.trim() === legacyCode ? legacy?.productName || '' : '';
-  return { ok: true, fields: supplementFromDraft(draft, catalog, buyerList, heads, keepName, issuedFallback) };
+  return { ok: true, fields: supplementFromDraft(draft, catalog, buyerList, heads, keepName, issuedFallback, production) };
 }
 
 export function NcrEditForm({
@@ -392,6 +414,7 @@ export function NcrEditForm({
   accounts,
   policies,
   busy,
+  iqcSupplement = true,
   onSave,
   onOpenFile
 }: {
@@ -399,6 +422,8 @@ export function NcrEditForm({
   accounts: ERPUserAccount[];
   policies: ERPPricePolicy[];
   busy: boolean;
+  /** Chỉ biên bản IQC mới sửa mã, nhà cung cấp, hạn, người mua và tệp hàng lỗi. */
+  iqcSupplement?: boolean;
   onSave: (patch: Partial<NcrRecord>, files: File[]) => void;
   onOpenFile: (file: NcrDefectFile) => void;
 }) {
@@ -425,6 +450,19 @@ export function NcrEditForm({
       className="mt-2 space-y-2"
       onSubmit={(event) => {
         event.preventDefault();
+        if (!iqcSupplement) {
+          setFileError('');
+          onSave(
+            {
+              ownerName,
+              ownerUid: row.ownerUid,
+              rootCause,
+              correctiveAction: action
+            },
+            []
+          );
+          return;
+        }
         const built = fieldsForDraft(
           draft,
           row.entity,
@@ -433,10 +471,11 @@ export function NcrEditForm({
           {
             productCode: row.productCode,
             productName: row.productName,
-          buyerUid: row.buyerUid,
-          buyerName: row.buyerName,
-          purchasingHeads: row.purchasingHeads
-        },
+            buyerUid: row.buyerUid,
+            buyerName: row.buyerName,
+            purchasingHeads: row.purchasingHeads,
+            productionManagers: row.productionManagers
+          },
           ncrAnchorDate(row)
         );
         if (!built.ok) {
@@ -465,40 +504,44 @@ export function NcrEditForm({
           Lưu xử lý
         </button>
       </div>
-      <ProductSupplierDeadline
-        entity={row.entity}
-        accounts={accounts}
-        policies={policies}
-        draft={draft}
-        onChange={setDraft}
-        legacyBuyerUid={row.buyerUid}
-        legacyBuyerName={row.buyerName}
-        issuedFallback={ncrAnchorDate(row)}
-      />
-      <FieldLabel>
-        Thêm ảnh hoặc PDF
-        <input
-          aria-label="Thêm ảnh hoặc PDF hàng lỗi"
-          type="file"
-          accept="image/png,image/jpeg,image/webp,image/heic,image/heif,.heic,.heif,application/pdf,.pdf"
-          multiple
-          className="block text-[11px] font-normal"
-          onChange={(event) => {
-            const picked = takeNcrFiles(event.target.files, kept, pending);
-            setPending(picked.next);
-            setFileError(picked.error || '');
-            event.target.value = '';
-          }}
-        />
-      </FieldLabel>
-      <FileList
-        saved={kept}
-        pending={pending}
-        editable
-        onOpen={onOpenFile}
-        onRemoveSaved={(id) => setKept((files) => files.filter((file) => file.id !== id))}
-        onRemovePending={(index) => setPending((files) => files.filter((_, i) => i !== index))}
-      />
+      {iqcSupplement && (
+        <>
+          <ProductSupplierDeadline
+            entity={row.entity}
+            accounts={accounts}
+            policies={policies}
+            draft={draft}
+            onChange={setDraft}
+            legacyBuyerUid={row.buyerUid}
+            legacyBuyerName={row.buyerName}
+            issuedFallback={ncrAnchorDate(row)}
+          />
+          <FieldLabel>
+            Thêm ảnh hoặc PDF
+            <input
+              aria-label="Thêm ảnh hoặc PDF hàng lỗi"
+              type="file"
+              accept="image/png,image/jpeg,image/webp,image/heic,image/heif,.heic,.heif,application/pdf,.pdf"
+              multiple
+              className="block text-[11px] font-normal"
+              onChange={(event) => {
+                const picked = takeNcrFiles(event.target.files, kept, pending);
+                setPending(picked.next);
+                setFileError(picked.error || '');
+                event.target.value = '';
+              }}
+            />
+          </FieldLabel>
+          <FileList
+            saved={kept}
+            pending={pending}
+            editable
+            onOpen={onOpenFile}
+            onRemoveSaved={(id) => setKept((files) => files.filter((file) => file.id !== id))}
+            onRemovePending={(index) => setPending((files) => files.filter((_, i) => i !== index))}
+          />
+        </>
+      )}
       {fileError && <p className="text-[11px] font-semibold text-rose-700">{fileError}</p>}
     </form>
   );

@@ -176,6 +176,13 @@ async function main() {
   ok(await run('troly', { action: 'confirm', id: d }));
   r = ok(await run('troly', form({ targetUids: [], targetDept: 'PHONG_QA_QC', targetEntity: 'MIG' })));
   assert.equal(r.writes[0].data.assigneeUid, 'kiem', 'trưởng phòng kiêm nhiệm nhận việc của phòng');
+  r = ok(await run('troly', form({ targetUids: [], targetDept: 'BAN_TONG_GIAM_DOC', targetHeadUid: 'tgd', targetUnitName: 'Ban Tổng Giám đốc' })));
+  assert.equal(r.writes[0].data.department, 'Ban Tổng Giám đốc');
+  assert.equal(r.writes[0].data.departmentCode, 'BAN_TONG_GIAM_DOC');
+  r = ok(await run('troly', form({ targetUids: [], targetDept: 'PHONG_KINH_DOANH', targetHeadUid: 'tpkd', targetUnitName: 'Chi nhánh 1' })));
+  assert.equal(r.writes[0].data.department, 'Chi nhánh 1', 'ghi tên đơn vị theo cơ cấu');
+  r = ok(await run('troly', form({ targetUids: [], targetDept: 'PHONG_KINH_DOANH', targetHeadUid: 'tpkd', targetUnitName: 'Phòng lạ' })));
+  assert.equal(r.writes[0].data.department, 'Phòng Kinh doanh', 'tên đơn vị lạ thì giữ tên nhóm quyền');
 
   // ---- Biên bản họp ----
   const meeting = (extra: Doc = {}): Doc => ({ id: 'oa-m1', kind: 'MEETING', status: 'MINUTED', entity: 'MIG', title: 'Giao ban', ownerUid: 'tpkd', ownerName: 'Người tpkd', chairUid: 'tgd', chairName: 'TGĐ', participantUids: ['nv1', 'nv2'], departmentCode: 'PHONG_KINH_DOANH', confidential: false, conclusions: [

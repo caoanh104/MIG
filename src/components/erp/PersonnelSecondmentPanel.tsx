@@ -153,6 +153,7 @@ export const PersonnelSecondmentPanel: React.FC = () => {
                   <td className="pr-2 py-1">
                     {r.hostEntity} • {r.hostUnit}
                     {effectiveHostDepartmentCodes(r).length > 0 && <span className="block text-slate-500">Tính vào phòng: {effectiveHostDepartmentCodes(r).map((c) => DEPARTMENT_LABELS[c]).join(', ')}</span>}
+                    {effectiveHostDepartmentCodes(r).length === 0 && <span className="block text-amber-700">Chưa có nhóm quyền trên phần mềm: hiện ở danh sách đơn vị, chưa vào nhóm chat hay giao việc theo phòng.</span>}
                   </td>
                   <td className="pr-2 py-1">
                     {r.hostTitle}

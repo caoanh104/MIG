@@ -12,6 +12,8 @@ import { isAssigned } from '../../utils/assignedTask';
 import { listEntityScope, recordEntityFor } from '../../utils/dutyRoles';
 import { canExportEmployeeHr, canReadEmployeeHrData, canWriteEmployeeHrData } from '../../utils/hrAccess';
 import { employeeStatusClass, employeeStatusLabel } from '../../utils/hrEmployeeProfile';
+import { collectSecondments, isSecondmentActive, secondmentsOfPerson } from '../../utils/personnelSecondment';
+import { orgUnitFilterKey, orgUnitFilterLabel } from '../../utils/orgStructure';
 import { EmployeeHr, EmployeePrivate, blankHr, blankPrivate, isRecentSelfEdit, isTerminated, labourBookOccurrenceCount, salaryListEntity, withPay } from '../../utils/labourBook';
 import { buildLabourBookWorkbook, downloadWorkbook } from '../../utils/labourBookExport';
 import { LabourBookStaleError, linkLabourAccount, publishLabourPay, readHr, readPay, readPayStrict, readPrivate, saveLabourBookBatch, sideById, watchLabourSides } from '../../utils/labourBookStore';
@@ -48,6 +50,7 @@ export const ProjectHRManager: React.FC<ProjectHRManagerProps> = ({
   const [savingTask, setSavingTask] = useState(false);
   const [savingEmployee, setSavingEmployee] = useState(false);
   const [empStatusFilter, setEmpStatusFilter] = useState<'ALL' | 'PENDING_APPROVAL'>('ALL');
+  const [empDeptFilter, setEmpDeptFilter] = useState('');
   const [hrTab, setHrTab] = useState<'list' | 'expiry' | 'link'>('list');
   const [includeEnded, setIncludeEnded] = useState(false);
   const [bookDraft, setBookDraft] = useState<LabourDraft | null>(null);
@@ -440,10 +443,35 @@ export const ProjectHRManager: React.FC<ProjectHRManagerProps> = ({
 
   // HR Mode
   const pendingEmployeeCount = employees.filter((emp) => emp.status === 'PENDING_APPROVAL').length;
-  const visibleEmployees =
-    empStatusFilter === 'PENDING_APPROVAL'
-      ? employees.filter((emp) => emp.status === 'PENDING_APPROVAL')
-      : employees;
+  const secondmentRows = collectSecondments(employees);
+  const todayHr = new Date().toISOString().slice(0, 10);
+  const concurrentUnits = (emp: ERPEmployee) =>
+    secondmentsOfPerson(secondmentRows, emp.fullName)
+      .filter((s) => isSecondmentActive(s, todayHr))
+      .map((s) => `${s.hostUnit} (${s.hostEntity}${s.allocationPct ? `, ${s.allocationPct}%` : ''})`);
+  const deptChoiceKey = (entity: string | undefined, label: string | undefined) =>
+    `${entity === 'MVN' || entity === 'MSG' ? entity : 'MIG'}|${orgUnitFilterKey(entity, label)}`;
+  const deptChoices = [...new Map([
+    ...employees.filter((emp) => emp.department).map((emp) => {
+      const key = deptChoiceKey(emp.entity, emp.department);
+      const entity = emp.entity === 'MVN' || emp.entity === 'MSG' ? emp.entity : 'MIG';
+      return [key, `${orgUnitFilterLabel(emp.entity, emp.department)} (${entity})`] as const;
+    }),
+    ...secondmentRows.filter((s) => isSecondmentActive(s, todayHr)).map((s) => {
+      const key = deptChoiceKey(s.hostEntity, s.hostUnit);
+      return [key, `${orgUnitFilterLabel(s.hostEntity, s.hostUnit)} (${s.hostEntity})`] as const;
+    })
+  ]).entries()].sort((a, b) => a[1].localeCompare(b[1], 'vi'));
+  const visibleEmployees = (empStatusFilter === 'PENDING_APPROVAL'
+    ? employees.filter((emp) => emp.status === 'PENDING_APPROVAL')
+    : employees
+  ).filter((emp) => {
+    if (!empDeptFilter) return true;
+    if (deptChoiceKey(emp.entity, emp.department) === empDeptFilter) return true;
+    return secondmentsOfPerson(secondmentRows, emp.fullName).some((s) =>
+      isSecondmentActive(s, todayHr) && deptChoiceKey(s.hostEntity, s.hostUnit) === empDeptFilter
+    );
+  });
 
   return (
     <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs space-y-6">
@@ -588,7 +616,21 @@ export const ProjectHRManager: React.FC<ProjectHRManagerProps> = ({
           >
             Chờ duyệt ({pendingEmployeeCount})
           </button>
+          <label className="flex items-center gap-1 text-[11px] font-semibold text-slate-600">
+            Phòng
+            <select
+              className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-[11px] font-normal"
+              value={empDeptFilter}
+              onChange={(e) => setEmpDeptFilter(e.target.value)}
+            >
+              <option value="">Tất cả phòng</option>
+              {deptChoices.map(([key, text]) => <option key={key} value={key}>{text}</option>)}
+            </select>
+          </label>
         </div>
+        <p className="text-[11px] text-slate-500">
+          Người kiêm nhiệm hiện ở phòng chính và phòng nhận. Tỷ trọng chỉ để phân công việc; lương vẫn do công ty gốc trả, không tự chia theo phòng.
+        </p>
       <div className="overflow-x-auto border border-slate-200 rounded-xl">
         <table className="w-full text-xs text-left">
           <thead className="bg-slate-100 text-slate-700 font-bold uppercase text-[11px]">
@@ -623,6 +665,9 @@ export const ProjectHRManager: React.FC<ProjectHRManagerProps> = ({
                 <td className="p-3">
                   <div className="font-semibold text-slate-900">{emp.position}</div>
                   <div className="text-[11px] text-slate-500">{emp.department}</div>
+                  {concurrentUnits(emp).length > 0 && (
+                    <div className="text-[11px] text-indigo-700">Kiêm nhiệm: {concurrentUnits(emp).join(' · ')}</div>
+                  )}
                 </td>
                 <td className="p-3 font-mono font-bold text-slate-700">{emp.entity}</td>
                 <td className="p-3 text-[11px] text-slate-600">

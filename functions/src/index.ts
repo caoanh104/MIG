@@ -590,6 +590,9 @@ export { writeOfficeAdmin } from './officeAdminCallables';
 // trên bucket mig-enterprise-support. Không triển khai trong PR này:
 //   firebase deploy --only functions:mig:grantNcrFile --project leafy-summer-428518-c1
 export { grantNcrFile } from './ncrFileCallables';
+// Tệp hồ sơ nhân viên (CCCD, bằng cấp, hợp đồng, ảnh). Không triển khai trong PR này:
+//   firebase deploy --only functions:mig:grantHrFile --project leafy-summer-428518-c1
+export { grantHrFile } from './hrFileCallables';
 
 // Mục 26 Công văn & Con dấu: ghi qua máy chủ (rules chỉ còn quyền đọc/xoá).
 //   firebase deploy --only functions:mig:writeOfficeRegister --project leafy-summer-428518-c1
@@ -649,10 +652,15 @@ export { writeCapability, readCapability } from './capabilityCallables';
 // Giao việc (phân hệ 23, GY-0024): giao, phân lại, cập nhật tiến độ, xác nhận / trả lại; ghi erp_projects có assigned = true.
 // Phát hành hàm này TRƯỚC rules và web. Không triển khai trong PR này:
 //   firebase deploy --only functions:mig:writeWorkAssign --project leafy-summer-428518-c1
-export { writeWorkAssign } from './workAssignCallables';
+//   functions:mig:grantAssignFile (tệp đính kèm của việc) deploy cùng lượt, TRƯỚC web. Không cần IAM hay rules mới.
+export { grantAssignFile, writeWorkAssign } from './workAssignCallables';
 // Liên kết ký gửi khách: chép nội dung hợp đồng mới nhất (đề nghị thanh toán, nghiệm thu...) vào liên kết hiện hành.
 // Không thêm rules, không cần index hay IAM mới. Phát hành trước web, cùng decideContractPaper (cũng làm mới liên kết sau khi duyệt).
 // Không triển khai trong PR này:
 //   firebase deploy --only functions:mig:refreshSigningSnapshot,functions:mig:keepCustomerSignature,functions:mig:decideContractPaper --project leafy-summer-428518-c1
 // keepCustomerSignature: khách ký xong thì cất chữ ký theo từng chứng từ (trigger erp_party_a_proofs, cùng kiểu syncDeptChatRooms).
 export { keepCustomerSignature, refreshSigningSnapshot } from './signingSnapshotCallables';
+// GY-0012: tài liệu yêu cầu báo giá Kinh doanh gửi sản xuất. Path mig-rfq/{entity}/{leadId}/{uid}/{fileId}.
+// Không triển khai trong PR này:
+//   firebase deploy --only functions:mig:grantProductionRfqFile --project leafy-summer-428518-c1
+export { grantProductionRfqFile } from './productionRfqCallables';

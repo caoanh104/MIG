@@ -48,6 +48,30 @@ assert.equal(decideNcrFileGrant(input({ recordStatus: '' })).ok, true);
 assert.equal(decideNcrFileGrant(input({ mode: 'read', recordStatus: 'CLOSED', files: [] })).ok, true);
 assert.equal(decideNcrFileGrant(input({ role: 'SUPREME_ADMIN', entity: 'MIG', departmentCode: 'BAN_TONG_GIAM_DOC' })).ok, true);
 assert.equal(decideNcrFileGrant(input({ entity: 'ALL', departmentCode: 'PHONG_HANH_CHINH_NHAN_SU' })).ok, true);
+// Phòng Kinh doanh cùng pháp nhân được đọc tệp NCR; pháp nhân khác thì không.
+assert.equal(decideNcrFileGrant(input({
+  uid: 'kd-1',
+  departmentCode: 'PHONG_KINH_DOANH',
+  role: 'STAFF',
+  mode: 'read',
+  files: []
+})).ok, true);
+assert.equal(decideNcrFileGrant(input({
+  uid: 'kd-head',
+  departmentCode: 'PHONG_KINH_DOANH',
+  role: 'DEPT_HEAD',
+  mode: 'read',
+  recordStatus: 'CLOSED',
+  files: []
+})).ok, true);
+assert.equal(decideNcrFileGrant(input({
+  uid: 'kd-other',
+  departmentCode: 'PHONG_KINH_DOANH',
+  entity: 'MIG',
+  recordEntity: 'MSG',
+  mode: 'read',
+  files: []
+})).ok, false);
 
 const excel = decideNcrFileGrant(input({
   files: [{ leaf: 'sheet0001', contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', size: 100 }]

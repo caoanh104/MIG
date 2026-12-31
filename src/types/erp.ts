@@ -157,6 +157,8 @@ export interface ERPLead {
   projectProfile?: ProjectProfile;
   /** Lưu đồ bước II: báo giá đầu vào của nhà cung cấp cho cơ hội này. */
   inputQuotes?: SupplierInputQuote[];
+  /** GY-0012: tài liệu yêu cầu báo giá Kinh doanh gửi sản xuất (ảnh, bản vẽ, file 3D). */
+  productionRfqFiles?: import('../utils/productionRfqFile').ProductionRfqAttachment[];
   updatedAt: string;
 }
 
@@ -344,6 +346,8 @@ export interface ERPQuote {
   convertedContractId?: string;
   opportunityId?: string;
   orderType?: OrderType;
+  /** Loại báo giá. Thiếu trường: báo giá cũ, đọc là báo giá kỹ thuật. */
+  quoteType?: 'KY_THUAT' | 'GIA_CONG' | 'FTK';
   /** Giá vốn / giá mua đầu vào trên tờ trình giá gộp. */
   costLines?: PriceCostLine[];
   costTotal?: number;

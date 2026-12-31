@@ -287,8 +287,12 @@ assert.equal(changes.find((change) => change.field === 'cccdNo')?.oldValue, '');
 assert.equal(changes.find((change) => change.field === 'cccdNo')?.newValue, '012345678901');
 
 assert.equal(personalFieldIssues(employee(), { ...beforePriv, cccdNo: '123' }).some((item) => item.includes('CCCD')), true);
+assert.equal(personalFieldIssues(employee(), { ...beforePriv, cccdNo: '040189001186' }, today).some((item) => item.includes('CCCD')), false);
 assert.equal(personalFieldIssues(employee(), { ...beforePriv, taxCode: '1234567890' }, today).length, 0);
-assert.equal(personalFieldIssues(employee(), { ...beforePriv, taxCode: '123456789012' }, today).some((item) => item.includes('thuế')), true);
+assert.equal(personalFieldIssues(employee(), { ...beforePriv, taxCode: '040189001186' }, today).length, 0);
+assert.equal(personalFieldIssues(employee(), { ...beforePriv, taxCode: '1234567890123' }, today).length, 0);
+assert.equal(personalFieldIssues(employee(), { ...beforePriv, taxCode: '12345678901' }, today).some((item) => item.includes('thuế')), true);
+assert.equal(personalFieldIssues(employee(), { ...beforePriv, taxCode: '12345678901234' }, today).some((item) => item.includes('thuế')), true);
 assert.equal(personalFieldIssues(employee(), { ...beforePriv, dateOfBirth: '2026-12-12' }, '2026-12-11').some((item) => item.includes('tương lai')), true);
 assert.equal(hrFieldIssues(hrOf({ annexes: Array.from({ length: 31 }, () => ({ no: 'PL', signDate: '', content: '' })) })).some((item) => item.includes('30')), true);
 assert.equal(hrFieldIssues(hrOf({ insuranceStartMonth: '2026-13' })).some((item) => item.includes('bảo hiểm')), true);

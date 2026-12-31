@@ -5,6 +5,7 @@ import { buildAssetQrLabelHtml } from '../../../utils/assetQrLabel';
 import { printHtmlDocument } from '../../../utils/printUtils';
 import { generateQrSvg } from '../../../utils/qrCode';
 import { DOC_DEPARTMENTS } from '../../../utils/docControl';
+import { officeAssetVisibleDeptName } from '../../../utils/officeAssetDept';
 import { downloadXlsx, xlsxFailureMessage } from '../../../utils/xlsxExport';
 import type { ERPApprovalRequest, ERPAsset } from '../../../types/erp';
 import {
@@ -61,7 +62,7 @@ import {
 } from '../../../utils/officeAssets';
 import { markAssetQrLiquidated } from '../../../lib/firebase';
 import { allocateOfficeCodes, commitDisposal, commitReceipt } from '../../../lib/officeAssetApi';
-import { printMovementA4, printStocktakeA4 } from './officePrint';
+import { officePrintRecord, printMovementA4, printStocktakeA4 } from './officePrint';
 import { compressPhoto } from './photo';
 
 const input = 'w-full rounded-lg border border-slate-300 bg-white p-2 text-xs';
@@ -424,7 +425,7 @@ function Catalog(props: PanelProps) {
 }
 
 function deptLabel(code: string): string {
-  return DOC_DEPARTMENTS.find((item) => item.code === code)?.label || code;
+  return officeAssetVisibleDeptName(code, DOC_DEPARTMENTS.find((item) => item.code === code)?.label || code);
 }
 
 function Purchase(props: PanelProps) {
@@ -544,7 +545,7 @@ function Purchase(props: PanelProps) {
         warrantyUntil,
         location,
         room,
-        department: doc.departmentName,
+        department: officeAssetVisibleDeptName(doc.departmentCode, doc.departmentName),
         holderName: 'Kho hành chính',
         holderPosition: '',
         conditionNote: 'Mới nhận',
@@ -587,7 +588,7 @@ function Purchase(props: PanelProps) {
             <Field label="Tên đề xuất"><input className={input} value={title} onChange={(event) => setTitle(event.target.value)} required /></Field>
             <Field label="Phòng đề xuất">
               <select className={input} value={departmentCode} disabled={!props.manager} onChange={(event) => setDepartmentCode(event.target.value)}>
-                {DOC_DEPARTMENTS.map((item) => <option key={item.code} value={item.code}>{item.label}</option>)}
+                {DOC_DEPARTMENTS.map((item) => <option key={item.code} value={item.code}>{deptLabel(item.code)}</option>)}
               </select>
             </Field>
             <Field label="Lý do"><input className={input} value={reason} onChange={(event) => setReason(event.target.value)} /></Field>
@@ -612,7 +613,7 @@ function Purchase(props: PanelProps) {
           </div>
         </form>
       )}
-      <DocTable docs={docs} approvals={props.approvals} extra={(doc) => {
+      <DocTable docs={docs} approvals={props.approvals} deptName={(doc) => officeAssetVisibleDeptName(doc.departmentCode, doc.departmentName)} extra={(doc) => {
         const approval = approvalFor(doc, props.approvals);
         const own = doc.ownerUid === props.uid;
         return (
@@ -662,7 +663,7 @@ function Purchase(props: PanelProps) {
   );
 }
 
-function DocTable({ docs, approvals, extra }: { docs: OfficeDoc[]; approvals: ERPApprovalRequest[]; extra?: (doc: OfficeDoc) => React.ReactNode }) {
+function DocTable({ docs, approvals, extra, deptName }: { docs: OfficeDoc[]; approvals: ERPApprovalRequest[]; extra?: (doc: OfficeDoc) => React.ReactNode; deptName?: (doc: OfficeDoc) => string }) {
   return (
     <div className="overflow-x-auto">
       <table className="w-full text-left text-xs">
@@ -675,7 +676,7 @@ function DocTable({ docs, approvals, extra }: { docs: OfficeDoc[]; approvals: ER
             return (
               <tr key={doc.id} className="align-top">
                 <td className="p-2"><div className="font-semibold">{doc.title}</div><div className="text-slate-500">{doc.ownerName} · {doc.entity}</div></td>
-                <td className="p-2">{doc.departmentName}</td>
+                <td className="p-2">{deptName ? deptName(doc) : doc.departmentName}</td>
                 <td className="p-2">{officeStatusLabel(doc, approval?.status)}</td>
                 <td className="p-2 text-slate-600">{doc.reason || doc.note || doc.result || ''}</td>
                 <td className="p-2">{extra?.(doc)}</td>
@@ -693,7 +694,7 @@ function Movement(props: PanelProps) {
   const [assetId, setAssetId] = useState('');
   const [kind, setKind] = useState<'CAP_PHAT' | 'THU_HOI' | 'DIEU_CHUYEN'>('CAP_PHAT');
   const [personId, setPersonId] = useState(props.people[0]?.id || '');
-  const [toDepartment, setToDepartment] = useState(props.departmentName);
+  const [toDepartment, setToDepartment] = useState(officeAssetVisibleDeptName(props.departmentCode, props.departmentName));
   const [location, setLocation] = useState('Kho hành chính');
   const [room, setRoom] = useState('');
   const [condition, setCondition] = useState('Còn sử dụng được');
@@ -717,7 +718,7 @@ function Movement(props: PanelProps) {
       fromDepartment: giver.fromDepartment,
       toPerson,
       toPosition: kind === 'THU_HOI' ? '' : (person?.title || ''),
-      toDepartment: kind === 'THU_HOI' ? 'Phòng hành chính nhân sự' : toDepartment,
+      toDepartment: kind === 'THU_HOI' ? 'Văn phòng' : officeAssetVisibleDeptName('', toDepartment),
       location,
       room,
       condition,
@@ -733,12 +734,12 @@ function Movement(props: PanelProps) {
         await props.fileMovementApproval(next, record.id, `${movementLabel(kind)} ${next.assetCode} cho ${record.toPerson}`);
       } catch {
         props.onShowToast('Đã ghi biên bản và đổi người giữ. Tờ trình chưa gửi được — không bấm lưu lại.', 'info');
-        printMovementA4(next, record);
+        printMovementA4(next, officePrintRecord(record, next.holderDept));
         return;
       }
       props.audit(kind, next.id, next.assetCode, record.purpose, next.entity);
       props.onShowToast(`Đã ghi ${movementLabel(kind).toLowerCase()} và trình biên bản.`, 'success');
-      printMovementA4(next, record);
+      printMovementA4(next, officePrintRecord(record, next.holderDept));
     } catch (error) {
       props.onShowToast(officeSaveError(error), 'error');
     } finally {
@@ -771,7 +772,7 @@ function Movement(props: PanelProps) {
               <select className={input} value={personId} onChange={(event) => {
                 setPersonId(event.target.value);
                 const picked = props.people.find((item) => item.id === event.target.value);
-                if (picked) setToDepartment(picked.departmentName);
+                if (picked) setToDepartment(officeAssetVisibleDeptName('', picked.departmentName));
               }}>
                 {props.people.map((item) => <option key={item.id} value={item.id}>{item.fullName}</option>)}
               </select>
@@ -792,9 +793,9 @@ function Movement(props: PanelProps) {
             <div key={record.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 p-2 text-xs">
               <div>
                 <span className="font-bold text-blue-700">{movementLabel(record.movementKind)} · {record.handoverCode}</span>
-                <span className="text-slate-500"> · {record.date} · {record.toPerson} · {record.toDepartment}</span>
+                <span className="text-slate-500"> · {record.date} · {record.toPerson} · {officeAssetVisibleDeptName('', record.toDepartment)}</span>
               </div>
-              <button type="button" className={ghost} onClick={() => printMovementA4(asset, record)}><Printer className="mr-1 inline h-3.5 w-3.5" />In A4</button>
+              <button type="button" className={ghost} onClick={() => printMovementA4(asset, officePrintRecord(record, asset.holderDept))}><Printer className="mr-1 inline h-3.5 w-3.5" />In A4</button>
             </div>
           ))}
           {(asset.assignmentHistory || []).length === 0 && <p className="text-xs text-slate-500">Chưa có lần bàn giao nào.</p>}

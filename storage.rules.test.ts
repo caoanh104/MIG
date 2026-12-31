@@ -46,6 +46,12 @@ async function main() {
   assert.match(rulesSource, /mig-pcost/);
   assert.match(rulesSource, /migPcostUp/);
   assert.match(rulesSource, /migPcostRdScope/);
+  assert.match(rulesSource, /mig-rfq/);
+  assert.match(rulesSource, /migRfqUp/);
+  assert.match(rulesSource, /migRfqRd/);
+  assert.match(rulesSource, /mig-hr/);
+  assert.match(rulesSource, /migHrUp/);
+  assert.match(rulesSource, /migHrRd/);
   assert.match(rulesSource, /email_verified/);
   assert.match(rulesSource, /uid == request\.auth\.uid/);
 
@@ -788,6 +794,122 @@ async function main() {
       .put(new Uint8Array([1]), { contentType: 'application/pdf' }));
     await expectDeny('chat admin delete', chatAdmin.ref(chatPath).delete());
     await expectDeny('chat admin list', chatAdmin.ref('chat/dept_PHONG_KINH_DOANH').listAll());
+
+    const hrEmp = 'emp-mig';
+    const hrPath = (uid: string, fileId: string) => `mig-hr/MIG/${hrEmp}/${uid}/${fileId}`;
+    const hrFuture = Date.now() + 10 * 60 * 1000;
+    const hrMeta = (uid: string, contentType: string) => ({
+      contentType,
+      customMetadata: { uploaderUid: uid, entity: 'MIG', employeeId: hrEmp },
+    });
+    const hrUser = testEnv.authenticatedContext('hr-user', {
+      email: 'hr-user@mig.com.vn',
+      email_verified: true,
+      migHrUp: `MIG/${hrEmp}`,
+      migHrUpExp: hrFuture,
+    }).storage(BUCKET);
+    const hrReader = testEnv.authenticatedContext('hr-reader', {
+      email: 'hr-reader@mig.com.vn',
+      email_verified: true,
+      migHrRd: `MIG/${hrEmp}`,
+      migHrRdExp: hrFuture,
+    }).storage(BUCKET);
+    await expectAllow('hr upload png', hrUser.ref(hrPath('hr-user', 'hrfile001')).put(new Uint8Array([1, 2, 3]), hrMeta('hr-user', 'image/png')));
+    await expectAllow(
+      'hr upload docx',
+      hrUser.ref(hrPath('hr-user', 'hrdocx001')).put(new Uint8Array([1, 2, 3]), hrMeta('hr-user', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document')),
+    );
+    await expectDeny('hr upload without claim', testEnv.authenticatedContext('hr-noclaim', {
+      email: 'hr-noclaim@mig.com.vn', email_verified: true,
+    }).storage(BUCKET).ref(hrPath('hr-noclaim', 'noclaim01')).put(new Uint8Array([1]), hrMeta('hr-noclaim', 'image/png')));
+    await expectDeny('hr upload expired claim', testEnv.authenticatedContext('hr-expired', {
+      email: 'hr-expired@mig.com.vn', email_verified: true,
+      migHrUp: `MIG/${hrEmp}`, migHrUpExp: Date.now() - 1000,
+    }).storage(BUCKET).ref(hrPath('hr-expired', 'expired001')).put(new Uint8Array([1]), hrMeta('hr-expired', 'image/png')));
+    await expectDeny('hr claim for another employee', testEnv.authenticatedContext('hr-other', {
+      email: 'hr-other@mig.com.vn', email_verified: true,
+      migHrUp: 'MIG/emp-other', migHrUpExp: hrFuture,
+    }).storage(BUCKET).ref(hrPath('hr-other', 'otheremp1')).put(new Uint8Array([1]), hrMeta('hr-other', 'image/png')));
+    await expectDeny('hr zip denied', hrUser.ref(hrPath('hr-user', 'hrzip0001')).put(new Uint8Array([1]), hrMeta('hr-user', 'application/zip')));
+    await expectDeny('hr uploader cannot get without read claim', hrUser.ref(hrPath('hr-user', 'hrfile001')).getMetadata());
+    await expectAllow('hr read claim can get', hrReader.ref(hrPath('hr-user', 'hrfile001')).getMetadata());
+    await expectDeny('hr list denied', hrReader.ref(`mig-hr/MIG/${hrEmp}/hr-user`).listAll());
+    await expectDeny('anonymous cannot read hr file', guest.ref(hrPath('hr-user', 'hrfile001')).getMetadata());
+    await expectDeny('hr uploader cannot delete', hrUser.ref(hrPath('hr-user', 'hrfile001')).delete());
+
+    const rfqAt = (entity: string, uid: string, leadId: string, fileId: string) =>
+      `mig-rfq/${entity}/${leadId}/${uid}/${fileId}`;
+    const rfqMeta = (uid: string, leadId: string, entity = 'MIG', contentType = 'image/png') => ({
+      contentType,
+      customMetadata: { uploaderUid: uid, leadId, entity },
+    });
+    const rfqUser = (uid: string, leadId: string, entity = 'MIG', claims: Record<string, unknown> = {}) =>
+      testEnv.authenticatedContext(uid, {
+        email: `${uid}@qa.invalid`,
+        email_verified: true,
+        migRfqUp: leadId,
+        migRfqUpEnt: entity,
+        migRfqUpExp: Date.now() + 10 * 60 * 1000,
+        ...claims,
+      }).storage(BUCKET);
+    const rfqRead = (entity: string, leadId: string, exp: number) => ({
+      migRfqRd: leadId,
+      migRfqRdEnt: entity,
+      migRfqRdExp: exp,
+    });
+    const rfqFile = rfqAt('MIG', 'rfq-user', 'lead-081', 'bangve001.png');
+    await expectDeny(
+      'rfq upload without grant is denied',
+      testEnv.authenticatedContext('rfq-nogrant', { email: 'rfq-nogrant@qa.invalid', email_verified: true })
+        .storage(BUCKET)
+        .ref(rfqAt('MIG', 'rfq-nogrant', 'lead-081', 'bangve001.png'))
+        .put(new Uint8Array([1]), rfqMeta('rfq-nogrant', 'lead-081'))
+    );
+    await expectDeny(
+      'rfq upload of docx is denied',
+      rfqUser('rfq-user', 'lead-081').ref(rfqAt('MIG', 'rfq-user', 'lead-081', 'notes1234.docx'))
+        .put(new Uint8Array([1]), rfqMeta('rfq-user', 'lead-081', 'MIG', 'application/pdf'))
+    );
+    await expectDeny(
+      'rfq file over 50MB is denied',
+      rfqUser('rfq-user', 'lead-081').ref(rfqAt('MIG', 'rfq-user', 'lead-081', 'toobig001.png'))
+        .put(new Uint8Array(52428801), rfqMeta('rfq-user', 'lead-081'))
+    );
+    await expectAllow(
+      'sales can upload a png drawing request',
+      rfqUser('rfq-user', 'lead-081').ref(rfqFile).put(new Uint8Array([1]), rfqMeta('rfq-user', 'lead-081'))
+    );
+    await expectAllow(
+      'sales can upload a step model',
+      rfqUser('rfq-user', 'lead-081').ref(rfqAt('MIG', 'rfq-user', 'lead-081', 'mohinh001.step'))
+        .put(new Uint8Array([1]), rfqMeta('rfq-user', 'lead-081', 'MIG', 'model/step'))
+    );
+    await expectDeny(
+      'uploader cannot read an rfq file without a read grant',
+      rfqUser('rfq-user', 'lead-081').ref(rfqFile).getMetadata()
+    );
+    await expectAllow(
+      'read grant can open the rfq drawing',
+      rfqUser('rfq-sx', 'other', 'MVN', rfqRead('MIG', 'lead-081', Date.now() + 10 * 60 * 1000)).ref(rfqFile).getMetadata()
+    );
+    await expectDeny(
+      'a read grant for another lead cannot open this drawing',
+      rfqUser('rfq-sx', 'other', 'MIG', rfqRead('MIG', 'lead-other', Date.now() + 10 * 60 * 1000)).ref(rfqFile).getMetadata()
+    );
+    await expectDeny(
+      'an expired rfq read grant is denied',
+      rfqUser('rfq-old', 'lead-081', 'MIG', rfqRead('MIG', 'lead-081', Date.now() - 1000)).ref(rfqFile).getMetadata()
+    );
+    await expectDeny(
+      'anonymous cannot read rfq file',
+      guest.ref(rfqFile).getMetadata()
+    );
+    await expectDeny(
+      'rfq list is denied',
+      rfqUser('rfq-sx', 'lead-081', 'MIG', rfqRead('MIG', 'lead-081', Date.now() + 10 * 60 * 1000))
+        .ref('mig-rfq/MIG/lead-081/rfq-user')
+        .listAll()
+    );
 
     console.log('storage.rules.test.ts: passed');
   } finally {

@@ -54,9 +54,8 @@ export const Header: React.FC<HeaderProps> = ({
   return (
     <>
     {/* Trên điện thoại thanh này cao gần 200px nên không ghim: ghim sẽ che một phần tư màn hình và che thanh chọn phân hệ. */}
-    <header className="relative md:sticky top-0 z-40 bg-white/95 backdrop-blur-xl text-slate-900 border-b border-blue-100 shadow-[0_8px_30px_rgb(37,99,235,0.08)]">
-      {/* Top Luminous Accent Line */}
-      <div className="h-1 w-full bg-gradient-to-r from-blue-600 via-cyan-400 to-indigo-600" />
+    <header className="relative md:sticky top-0 z-40 bg-white text-slate-900 border-b border-slate-200">
+      <div className="h-1 w-full bg-blue-700" />
 
       <div className="max-w-[1600px] mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-4 relative z-10">
         {/* Brand Identity: Ở ngoài chỉ hiển thị thương hiệu Website MIG, khi đăng nhập mới hiển thị MIG PLATFORM */}
@@ -64,13 +63,13 @@ export const Header: React.FC<HeaderProps> = ({
           onClick={() => onViewChange(homeViewFor(currentUser))}
           className="flex items-center space-x-3.5 cursor-pointer"
         >
-          <div className="relative w-11 h-11 rounded-xl bg-gradient-to-br from-blue-600 via-sky-500 to-indigo-700 flex items-center justify-center shadow-lg shadow-blue-500/30 overflow-hidden">
+          <div className="relative w-11 h-11 rounded-xl bg-blue-700 flex items-center justify-center overflow-hidden">
             <span className="font-black text-lg tracking-tighter text-white relative z-10">MIG</span>
           </div>
           {staffSession ? (
             <div>
               <div className="flex items-center space-x-2">
-                <span className="font-black text-lg tracking-tight bg-gradient-to-r from-slate-950 via-blue-700 to-indigo-700 bg-clip-text text-transparent">
+                <span className="font-black text-lg tracking-tight text-slate-900">
                   MIG PLATFORM
                 </span>
                 <span className="text-[10px] font-mono uppercase px-2 py-0.5 rounded bg-blue-600 text-white font-bold shadow-xs">
@@ -84,7 +83,7 @@ export const Header: React.FC<HeaderProps> = ({
           ) : (
             <div>
               <div className="flex items-center space-x-2">
-                <span className="font-black text-base sm:text-lg tracking-tight bg-gradient-to-r from-blue-900 via-blue-600 to-cyan-600 bg-clip-text text-transparent">
+                <span className="font-black text-base sm:text-lg tracking-tight text-slate-900">
                   CÔNG TY CỔ PHẦN GIẢI PHÁP MIG
                 </span>
               </div>
@@ -104,7 +103,7 @@ export const Header: React.FC<HeaderProps> = ({
                 onClick={() => onViewChange('internal_admin')}
                 className={`flex items-center space-x-2 px-4 py-2 rounded-lg text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
                   currentView === 'internal_admin'
-                    ? 'bg-gradient-to-r from-indigo-600 to-blue-600 text-white shadow-md shadow-indigo-500/25'
+                    ? 'bg-blue-700 text-white'
                     : 'text-slate-700 hover:text-blue-700 hover:bg-white'
                 }`}
               >
@@ -139,7 +138,7 @@ export const Header: React.FC<HeaderProps> = ({
               onClick={() => onViewChange('customer_portal')}
               className={`flex items-center space-x-2 px-4 py-2 rounded-lg text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
                 currentView === 'customer_portal'
-                  ? 'bg-gradient-to-r from-blue-600 to-cyan-600 text-white shadow-md shadow-blue-500/25'
+                  ? 'bg-blue-700 text-white'
                   : 'text-slate-700 hover:text-blue-700 hover:bg-white'
               }`}
             >
@@ -151,8 +150,8 @@ export const Header: React.FC<HeaderProps> = ({
               onClick={() => onViewChange('partner_portal')}
               className={`flex items-center space-x-2 px-4 py-2 rounded-lg text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
                 currentView === 'partner_portal'
-                  ? 'bg-gradient-to-r from-emerald-600 to-teal-600 text-white shadow-md shadow-emerald-500/25'
-                  : 'text-slate-700 hover:text-emerald-700 hover:bg-white'
+                  ? 'bg-blue-700 text-white'
+                  : 'text-slate-700 hover:text-blue-700 hover:bg-white'
               }`}
             >
               <Handshake className="w-4 h-4" />
@@ -163,9 +162,9 @@ export const Header: React.FC<HeaderProps> = ({
           {!currentUser && (
           <button
             onClick={onOpenGoogleLogin}
-            className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-blue-600 via-indigo-600 to-cyan-600 hover:from-blue-500 hover:to-indigo-500 text-white text-xs font-extrabold flex items-center gap-1.5 shadow-md shadow-blue-500/25 transition-colors cursor-pointer"
+            className="px-4 py-2.5 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-xs font-extrabold flex items-center gap-1.5 transition-colors cursor-pointer"
           >
-            <Lock className="w-3.5 h-3.5 text-amber-300" />
+            <Lock className="w-3.5 h-3.5" />
             <span>Đăng nhập</span>
           </button>
           )}

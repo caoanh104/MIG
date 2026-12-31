@@ -53,12 +53,14 @@ import {
   countNcrFiles,
   ncrContentType,
   ncrDeadline,
+  ncrDueApplies,
   ncrDueState,
   ncrFieldsEditable,
   ncrFileKind,
+  ncrHasSavedSupplement,
   ncrImageReminder,
+  ncrIsIqc,
   ncrNoticeLine,
-  ncrTracksDeadline,
   todayIso,
   type NcrDefectFile,
   type NcrDraft
@@ -206,7 +208,7 @@ export const QualityWorkflowPanel: React.FC<QualityWorkflowPanelProps> = ({
     if (unitOnly && kind === 'ncr' && !qcRecordOfAccountUnit(row as NcrRecord, currentUser)) return false;
     if (kind === 'ncr' && dueFilter !== 'ALL') {
       const ncr = row as NcrRecord;
-      if (!ncrTracksDeadline(ncr.status)) return false;
+      if (!ncrDueApplies(ncr)) return false;
       return ncrDueState(ncrDeadline(ncr).due, today) === dueFilter;
     }
     return true;
@@ -314,20 +316,26 @@ export const QualityWorkflowPanel: React.FC<QualityWorkflowPanelProps> = ({
       }),
       updatedAt: new Date().toISOString()
     };
-    const built = fieldsForDraft(ncrDraft, record.entity, userAccounts, pricePolicies);
-    if (!built.ok) {
-      onShowToast(built.message, 'error');
-      return;
+    const iqc = ncrStage === 'IQC';
+    let withFields: NcrRecord = { ...record, createdAt: record.updatedAt };
+    let pending: File[] = [];
+    let reminder: string | null = null;
+    if (iqc) {
+      const built = fieldsForDraft(ncrDraft, record.entity, userAccounts, pricePolicies);
+      if (!built.ok) {
+        onShowToast(built.message, 'error');
+        return;
+      }
+      const imageCount = ncrPending.filter((file) => ncrFileKind(ncrContentType(file)) === 'image').length;
+      reminder = ncrImageReminder(built.fields.productCode || '', imageCount);
+      withFields = {
+        ...record,
+        ...built.fields,
+        createdAt: record.updatedAt,
+        defectFiles: []
+      };
+      pending = ncrPending;
     }
-    const imageCount = ncrPending.filter((file) => ncrFileKind(ncrContentType(file)) === 'image').length;
-    const reminder = ncrImageReminder(built.fields.productCode || '', imageCount);
-    const withFields: NcrRecord = {
-      ...record,
-      ...built.fields,
-      createdAt: record.updatedAt,
-      defectFiles: []
-    };
-    const pending = ncrPending;
     // Giữ khóa đến khi tệp ghi xong, để nút chuyển trạng thái không ghi đè biên bản vừa lưu.
     setBusy(true);
     try {
@@ -338,7 +346,7 @@ export const QualityWorkflowPanel: React.FC<QualityWorkflowPanelProps> = ({
       );
       if (!opened) return;
       void downloadXlsx(`${code}.xlsx`, [
-        ['Mã NCR', 'Khâu kiểm tra', 'Phòng phụ trách', 'Mã sản phẩm', 'Nhà cung cấp', 'Ngày lập', 'Hạn xử lý', 'Người mua', 'Trưởng phòng Mua hàng', 'Mô tả', 'Trạng thái'],
+        ['Mã NCR', 'Khâu kiểm tra', 'Phòng phụ trách', 'Mã sản phẩm', 'Nhà cung cấp', 'Ngày lập', 'Hạn xử lý', 'Người mua', 'Trưởng phòng Mua hàng', 'Quản lý Sản xuất', 'Mô tả', 'Trạng thái'],
         [
           code,
           qcStageLabel(ncrStage),
@@ -349,6 +357,7 @@ export const QualityWorkflowPanel: React.FC<QualityWorkflowPanelProps> = ({
           withFields.processDueOn || '',
           withFields.buyerName || '',
           (withFields.purchasingHeads || []).map((head) => head.name).join('; '),
+          (withFields.productionManagers || []).map((person) => person.name).join('; '),
           withFields.description,
           'Mở'
         ]
@@ -477,7 +486,7 @@ export const QualityWorkflowPanel: React.FC<QualityWorkflowPanelProps> = ({
     };
     const keptImages = countNcrFiles(next.defectFiles || []).images;
     const pendingImages = files.filter((file) => ncrFileKind(ncrContentType(file)) === 'image').length;
-    const reminder = ncrImageReminder(next.productCode || '', keptImages + pendingImages);
+    const reminder = ncrIsIqc(row.stage) ? ncrImageReminder(next.productCode || '', keptImages + pendingImages) : null;
     setBusy(true);
     try {
       const saved = await save(
@@ -617,8 +626,13 @@ export const QualityWorkflowPanel: React.FC<QualityWorkflowPanelProps> = ({
           <select
             value={ncrStage}
             onChange={(e) => {
-              setNcrStage(e.target.value as QcStage);
+              const next = e.target.value as QcStage;
+              setNcrStage(next);
               setNcrOwnerUnitId('');
+              if (next !== 'IQC') {
+                setNcrDraft(emptyNcrDraft());
+                setNcrPending([]);
+              }
             }}
             aria-label="Khâu kiểm tra"
             className="rounded-lg border border-slate-300 bg-white p-2 text-xs font-semibold"
@@ -647,16 +661,18 @@ export const QualityWorkflowPanel: React.FC<QualityWorkflowPanelProps> = ({
             Lập biên bản NCR
           </button>
           </div>
-          <NcrCreateFields
-            entity={entityOf(currentUser)}
-            accounts={userAccounts}
-            policies={pricePolicies}
-            draft={ncrDraft}
-            pending={ncrPending}
-            onChange={setNcrDraft}
-            onPending={setNcrPending}
-            onFileError={(message) => onShowToast(message, 'error')}
-          />
+          {ncrStage === 'IQC' && (
+            <NcrCreateFields
+              entity={entityOf(currentUser)}
+              accounts={userAccounts}
+              policies={pricePolicies}
+              draft={ncrDraft}
+              pending={ncrPending}
+              onChange={setNcrDraft}
+              onPending={setNcrPending}
+              onFileError={(message) => onShowToast(message, 'error')}
+            />
+          )}
         </form>
       )}
       {kind === 'scan' && (
@@ -707,7 +723,7 @@ export const QualityWorkflowPanel: React.FC<QualityWorkflowPanelProps> = ({
                       {qcStageLabel((row as NcrRecord).stage)} · Phòng phụ trách: {qcOwnerOf(row as NcrRecord)?.name}
                     </p>
                   )}
-                  {kind === 'ncr' && (
+                  {kind === 'ncr' && (ncrIsIqc((row as NcrRecord).stage) || ncrHasSavedSupplement(row as NcrRecord)) && (
                     <NcrSummary row={row as NcrRecord} accounts={userAccounts} today={today} />
                   )}
                 </div>
@@ -719,11 +735,14 @@ export const QualityWorkflowPanel: React.FC<QualityWorkflowPanelProps> = ({
                   accounts={userAccounts}
                   policies={pricePolicies}
                   busy={busy}
+                  iqcSupplement={ncrIsIqc((row as NcrRecord).stage)}
                   onSave={(patch, files) => void saveNcrEdits(row as NcrRecord, patch, files)}
                   onOpenFile={(file) => void openNcrFile(row as NcrRecord, file)}
                 />
               )}
-              {kind === 'ncr' && !ncrFieldsEditable(status) && ((row as NcrRecord).defectFiles || []).length > 0 && (
+              {kind === 'ncr' &&
+                ((row as NcrRecord).defectFiles || []).length > 0 &&
+                (!ncrFieldsEditable(status) || !ncrIsIqc((row as NcrRecord).stage)) && (
                 <div className="mt-2">
                   <NcrReadOnlyFiles
                     files={(row as NcrRecord).defectFiles || []}

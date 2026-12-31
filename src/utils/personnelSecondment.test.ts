@@ -84,19 +84,29 @@ assert.equal(canManageSecondments({ role: 'DEPT_HEAD', departmentCode: 'PHONG_TA
 assert.equal(canManageSecondments({ role: 'STAFF', departmentCode: 'PHONG_HANH_CHINH_NHAN_SU', status: 'LOCKED' } as never), false);
 assert.equal(canManageSecondments(null), false);
 
-// Dữ liệu mẫu: 5 mục kiêm nhiệm tại MVN + 4 mục kiêm nhiệm trong MIG, đều chưa xác nhận, không có email/số điện thoại
-assert.equal(SECONDMENT_SEED.length, 9);
-assert.equal(new Set(SECONDMENT_SEED.map((x) => x.id)).size, 9);
+// Dữ liệu mẫu: 5 mục tại MVN + lãnh đạo kiêm nhiệm MIG + người có tỷ trọng ở đơn vị thứ hai (sheet Phân công nhân sự)
+assert.equal(SECONDMENT_SEED.length, 19);
+assert.equal(new Set(SECONDMENT_SEED.map((x) => x.id)).size, 19);
 const mvnSeeds = SECONDMENT_SEED.filter((x) => x.hostEntity === 'MVN');
 const migSeeds = SECONDMENT_SEED.filter((x) => x.hostEntity === 'MIG');
 assert.deepEqual(mvnSeeds.map((x) => x.personName).sort(), ['Hoàng Khánh Tùng', 'Hoàng Thị Hương', 'Hà Trần Minh', 'Lục Thị Trang', 'Nguyễn Quang Huy'].sort());
 assert.deepEqual(
-  migSeeds.map((x) => [x.personName, x.hostDepartmentCode]).sort(),
+  migSeeds.map((x) => [x.personName, x.hostDepartmentCode || '']).sort(),
   [
+    ['Hà Minh Tùng', 'PHONG_KINH_DOANH'],
+    ['Hà Trần Minh', ''],
+    ['Hoàng Khánh Tùng', 'TT_NC_PTSP'],
     ['Lê Minh Khánh', 'KHOI_RD_CONG_NGHE'],
     ['Lê Ngọc Hà', 'PHONG_KINH_DOANH'],
+    ['Mai Chí Thanh', 'PHONG_MUA_HANG_KHO'],
+    ['Nguyễn Duy Thành', ''],
+    ['Nguyễn Mạnh Tiến', 'PHONG_MUA_HANG_KHO'],
     ['Nguyễn Quang Huy', 'PHONG_MUA_HANG_KHO'],
-    ['Sử Từ Tân', 'KHOI_SAN_XUAT_MES']
+    ['Nguyễn Văn Mạnh', 'KHOI_RD_CONG_NGHE'],
+    ['Sử Từ Tân', 'KHOI_SAN_XUAT_MES'],
+    ['Trừ Ngọc An', 'PHONG_MUA_HANG_KHO'],
+    ['Võ Quốc Tuấn', 'PHONG_MUA_HANG_KHO'],
+    ['Đào Thị Linh', 'PHONG_KINH_DOANH']
   ].sort()
 );
 for (const x of SECONDMENT_SEED) {
@@ -107,15 +117,18 @@ for (const x of SECONDMENT_SEED) {
   assert.deepEqual(validateSecondment(x), [], x.id);
   // Công ty gốc của mọi người trong mẫu là MIG (chốt 17/12/2026)
   assert.equal(x.homeEntity, 'MIG', x.id);
-  assert.ok(x.hostDepartmentCode, x.id);
   // Mã phòng ghi sẵn khớp với cách suy từ tên phòng (mục cũ không có mã vẫn ra cùng kết quả)
-  assert.equal(inferHostDepartmentCode(x.hostUnit, x.hostEntity), x.hostDepartmentCode, x.id);
+  assert.equal(inferHostDepartmentCode(x.hostUnit, x.hostEntity), x.hostDepartmentCode || '', x.id);
 }
+assert.equal(SECONDMENT_SEED.find((x) => x.id === 'seed-le-minh-khanh-mig-cong-nghe')!.hostTitle, 'Trưởng Ban Công nghệ');
+assert.equal(SECONDMENT_SEED.find((x) => x.id === 'seed-dao-thi-linh-mig-kd')!.allocationPct, 30);
+assert.equal(SECONDMENT_SEED.find((x) => x.id === 'seed-ha-tran-minh-mig-dau-tu')!.hostDepartmentCode, '');
 // Hoàng Khánh Tùng (KH-SX-KD tại MVN) tính vào cả Kinh doanh và Sản xuất; mã đơn giữ Kinh doanh cho bản cũ
 {
-  const tung = SECONDMENT_SEED.find((x) => x.personName === 'Hoàng Khánh Tùng')!;
+  const tung = SECONDMENT_SEED.find((x) => x.id === 'seed-hoang-khanh-tung-mvn')!;
   assert.deepEqual(tung.hostDepartmentCodes, ['PHONG_KINH_DOANH', 'KHOI_SAN_XUAT_MES']);
   assert.equal(tung.hostDepartmentCode, 'PHONG_KINH_DOANH');
+  assert.equal(tung.allocationPct, 60);
   assert.equal(SECONDMENT_SEED.filter((x) => x.hostDepartmentCodes).length, 1);
 }
 // normalize / validate mảng nhiều phòng
@@ -142,10 +155,16 @@ const huy = secondmentsOfPerson(rows, 'nguyễn quang huy');
 assert.equal(huy.length, 2);
 assert.deepEqual(huy.map((r) => [r.hostEntity, r.seed]).sort(), [['MIG', true], ['MVN', false]]);
 assert.equal(huy.find((r) => !r.seed)!.employeeId, 'e1');
-assert.equal(rows.filter((r) => r.seed).length, 8);
+assert.equal(rows.filter((r) => r.seed).length, 18);
+// Mục thật tại một đơn vị không che mục mẫu ở đơn vị khác cùng công ty
+const tungRows = collectSecondments([
+  { id: 'e-tung', fullName: 'Hoàng Khánh Tùng', entity: 'MIG', secondments: [{ ...SECONDMENT_SEED.find((x) => x.id === 'seed-hoang-khanh-tung-mvn')!, id: 'real-tung', confirmed: true }] as never }
+]);
+assert.ok(secondmentsOfPerson(tungRows, 'Hoàng Khánh Tùng').some((r) => r.hostUnit === 'Trung tâm nghiên cứu phát triển sản phẩm' && r.seed));
+assert.ok(secondmentsOfPerson(tungRows, 'Hoàng Khánh Tùng').some((r) => r.id === 'real-tung' && !r.seed));
 // Ai đang làm ở MVN / MIG vào một ngày
 assert.equal(secondedInto(rows, 'MVN', '2026-12-20').length, 5);
-assert.equal(secondedInto(rows, 'MIG', '2026-12-20').length, 4);
+assert.equal(secondedInto(rows, 'MIG', '2026-12-20').length, 14);
 assert.equal(secondedInto(rows, 'MSG', '2026-12-20').length, 0);
 
 console.log('personnelSecondment: OK');

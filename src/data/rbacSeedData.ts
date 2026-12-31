@@ -259,6 +259,7 @@ export const INITIAL_DEPT_PERMISSIONS: ERPDepartmentPermission[] = [
       'KD09',
       'KD10',
       'KD11',
+      '12_CHAT_LUONG',
       '13_TRIEN_KHAI_DA',
       '14_DICH_VU_BAO_HANH',
       '17_TAI_SAN',

@@ -105,7 +105,7 @@ service cloud.firestore {
       let dept = profile.get('departmentCode', '');
       let role = profile.get('role', '');
       let ent = profile.get('entity', '');
-      return (role == 'SUPREME_ADMIN' || dept == 'PHONG_HANH_CHINH_NHAN_SU' || dept == 'PHONG_TAI_CHINH_KE_TOAN' || dept == 'BAN_TONG_GIAM_DOC') &&
+      return (role == 'SUPREME_ADMIN' || dept in ['PHONG_HANH_CHINH_NHAN_SU', 'PHONG_TAI_CHINH_KE_TOAN', 'BAN_TONG_GIAM_DOC']) &&
         (role == 'SUPREME_ADMIN' || ent == 'ALL' || ent == entity);
     }
 
@@ -237,7 +237,7 @@ service cloud.firestore {
     }
 
     function entityUnchanged() {
-      return isAdmin() || !incoming().diff(existing()).affectedKeys().hasAny(['entity']);
+      return isAdmin() || !changedKeys().hasAny(['entity']);
     }
 
     // Trưởng phòng kiêm nhiệm: extraDeptHeadUntil = {mã phòng: hạn (ms)} do máy chủ ghi (functions/src/extraDepartments.ts).
@@ -275,6 +275,16 @@ service cloud.firestore {
         emailIsVerified() &&
         authEmail() is string &&
         data.viewerEmails.hasAny([normalizedAuthEmail()]);
+    }
+
+    // Cùng điều kiện get/list đang lặp trên nhiều collection.
+    // List giữ resource.data.entity, không get mặc định, để truy vấn vẫn chứng minh được.
+    function staffDocGet() {
+      return mayRead() && (resource == null || staffCanReadDoc(resource.data));
+    }
+
+    function staffEntityList() {
+      return isCrossEntityReader() || (mayRead() && resource.data.entity == staffEntityValue());
     }
 
     function hasEmailIndex() {
@@ -317,6 +327,12 @@ service cloud.firestore {
       return incoming().id == existing().id;
     }
 
+    // Cùng phép diff đang viết lại ở nhiều luật update. Không dùng trong contractValueLocked
+    // để bài kiểm tra khóa hợp đồng vẫn đọc được danh sách trường ngay tại hàm đó.
+    function changedKeys() {
+      return incoming().diff(existing()).affectedKeys();
+    }
+
     function isValidNonNegNumber(field) {
       return !(field in incoming()) ||
         ((incoming()[field] is int || incoming()[field] is float) &&
@@ -327,6 +343,20 @@ service cloud.firestore {
     function isValidBoundedString(field, maxLen) {
       return !(field in incoming()) ||
         (incoming()[field] is string && incoming()[field].size() <= maxLen);
+    }
+
+    // Cùng phép kiểm tra chuỗi/danh sách đang lặp. Đối số được tính trước khi gọi,
+    // nên thiếu trường vẫn bị từ chối như khi truy cập trực tiếp.
+    function textAtMost(value, maxLen) {
+      return value is string && value.size() <= maxLen;
+    }
+
+    function nonEmptyTextAtMost(value, maxLen) {
+      return value is string && value != '' && value.size() <= maxLen;
+    }
+
+    function listAtMost(value, maxLen) {
+      return value is list && value.size() <= maxLen;
     }
 
     // Claim Ban TGĐ chỉ khi không có hồ sơ uid, hoặc hồ sơ vừa nạp đúng là Ban TGĐ.
@@ -347,7 +377,7 @@ service cloud.firestore {
 
     function rejectReasonOk() {
       return incoming().get('status', '') != 'REJECTED' ||
-        (incoming().rejectReason is string && incoming().rejectReason != '' && incoming().rejectReason.size() <= 2000);
+        (nonEmptyTextAtMost(incoming().rejectReason, 2000));
     }
 
     function historyOnCreate() {
@@ -445,9 +475,7 @@ service cloud.firestore {
     }
 
     function fulfillmentTouchOk() {
-      return incoming().updatedAt is string &&
-        incoming().updatedAt != '' &&
-        incoming().updatedAt.size() <= 40 &&
+      return nonEmptyTextAtMost(incoming().updatedAt, 40) &&
         incoming().updatedByUid == request.auth.uid;
     }
 
@@ -837,7 +865,7 @@ service cloud.firestore {
       let indexed = ready && exists(path);
       let profileId = indexed ? get(path).data.get('profileId', '') : '';
       let profilePath = /databases/$(database)/documents/erp_users/$(profileId);
-      let linked = indexed && profileId is string && profileId != '' && profileId.size() <= 128 &&
+      let linked = indexed && nonEmptyTextAtMost(profileId, 128) &&
         exists(profilePath);
       let pdata = linked ? get(profilePath).data : {};
       let emailBlocked = linked && pdata.get('status', 'ACTIVE') != 'ACTIVE';
@@ -855,7 +883,7 @@ service cloud.firestore {
       let path = /databases/$(database)/documents/erp_user_by_email/$(normalizedAuthEmail());
       let indexed = ready && exists(path);
       let profileId = indexed ? get(path).data.get('profileId', '') : '';
-      let linked = indexed && profileId is string && profileId != '' && profileId.size() <= 128 &&
+      let linked = indexed && nonEmptyTextAtMost(profileId, 128) &&
         exists(/databases/$(database)/documents/erp_users/$(profileId));
       return linked &&
         get(/databases/$(database)/documents/erp_users/$(profileId)).data.get('status', 'ACTIVE') == 'ACTIVE' &&
@@ -939,9 +967,9 @@ service cloud.firestore {
       return bq is map &&
         bq.keys().hasOnly(['by', 'byUid', 'at', 'note']) &&
         bq.get('byUid', '') == request.auth.uid &&
-        bq.get('by', '') is string && bq.get('by', '').size() <= 120 &&
-        bq.get('at', '') is string && bq.get('at', '') != '' && bq.get('at', '').size() <= 40 &&
-        bq.get('note', '') is string && bq.get('note', '').size() <= 2000;
+        textAtMost(bq.get('by', ''), 120) &&
+        nonEmptyTextAtMost(bq.get('at', ''), 40) &&
+        textAtMost(bq.get('note', ''), 2000);
     }
 
 
@@ -1055,11 +1083,10 @@ service cloud.firestore {
     // Báo giá, docType trống, hoặc payload có giá/dòng hàng mà không phải chứng từ khác
     // (hợp đồng, nghiệm thu, thanh toán, thanh lý, tài sản) đều phải trỏ tới báo giá đã phát hành.
     function quotePayloadNeedsIssuedQuote(kind, payload) {
-      return kind == 'quote' || kind == '' ||
+      return kind in ['quote', ''] ||
         (payload is map && (
           payload.keys().hasAny(['totalAmount']) ||
-          (!(kind == 'contract' || kind == 'acceptance' || kind == 'handover' ||
-             kind == 'paymentRequest' || kind == 'liquidation' || kind == 'asset') &&
+          (!(kind in ['contract', 'acceptance', 'handover', 'paymentRequest', 'liquidation', 'asset']) &&
             payload.keys().hasAny(['items', 'subtotal']))
         ));
     }
@@ -1073,7 +1100,7 @@ service cloud.firestore {
       let path = /databases/$(database)/documents/erp_quotes/$(quoteId);
       let look = quotePayloadNeedsIssuedQuote(kind, payload);
       let present = look &&
-        quoteId is string && quoteId != '' && quoteId.size() <= 128 && exists(path);
+        nonEmptyTextAtMost(quoteId, 128) && exists(path);
       let data = present ? get(path).data : {};
       let issued = data.get('status', '') in ['SENT', 'APPROVED', 'ACCEPTED', 'CONVERTED', 'EXPIRED'];
       let payloadOk = !(payload is map) || (
@@ -1098,7 +1125,7 @@ service cloud.firestore {
       let path = /databases/$(database)/documents/erp_quotes/$(quoteId);
       let look = quotePayloadNeedsIssuedQuote(kind, payload);
       let present = look &&
-        quoteId is string && quoteId != '' && quoteId.size() <= 128 && exists(path);
+        nonEmptyTextAtMost(quoteId, 128) && exists(path);
       let data = present ? get(path).data : {};
       let issued = data.get('status', '') in ['SENT', 'APPROVED', 'ACCEPTED', 'CONVERTED', 'EXPIRED'];
       let payloadOk = !(payload is map) || (
@@ -1329,30 +1356,21 @@ service cloud.firestore {
           incoming().customerId.size() <= 128 &&
           exists(/databases/$(database)/documents/erp_customers/$(incoming().customerId)) &&
           portalOwns(get(/databases/$(database)/documents/erp_customers/$(incoming().customerId)).data) &&
-          incoming().email is string &&
-          incoming().email != '' &&
-          incoming().email.size() <= 200 &&
+          nonEmptyTextAtMost(incoming().email, 200) &&
           incoming().email.lower() == authEmail().lower() &&
           incoming().keys().hasOnly([
             'id', 'uid', 'customerId', 'email', 'fullName', 'userName', 'role',
             'departmentName', 'authMethod', 'timestamp', 'status', 'updatedAt', 'entity'
           ]) &&
           (!('entity' in incoming()) || incoming().entity in ['MIG', 'MVN', 'MSG']) &&
-          incoming().fullName is string &&
-          incoming().fullName != '' &&
-          incoming().fullName.size() <= 200 &&
-          incoming().userName is string &&
-          incoming().userName.size() <= 200 &&
+          nonEmptyTextAtMost(incoming().fullName, 200) &&
+          textAtMost(incoming().userName, 200) &&
           incoming().role == 'STAFF' &&
-          incoming().departmentName is string &&
-          incoming().departmentName.size() <= 200 &&
-          incoming().authMethod is string &&
-          incoming().authMethod.size() <= 80 &&
-          incoming().timestamp is string &&
-          incoming().timestamp.size() <= 80 &&
+          textAtMost(incoming().departmentName, 200) &&
+          textAtMost(incoming().authMethod, 80) &&
+          textAtMost(incoming().timestamp, 80) &&
           incoming().status == 'SUCCESS' &&
-          incoming().updatedAt is string &&
-          incoming().updatedAt.size() <= 40;
+          textAtMost(incoming().updatedAt, 40);
       }
 
       allow get: if mayRead() && (resource == null ||
@@ -1378,7 +1396,7 @@ service cloud.firestore {
       allow get: if (mayRead() && resource == null) ||
         (mayRead() && staffCanReadDoc(resource.data)) ||
         portalOwns(resource.data);
-      allow list: if isCrossEntityReader() || (mayRead() && resource.data.entity == staffEntityValue());
+      allow list: if staffEntityList();
       allow list: if portalOwns(resource.data);
       allow create: if isInternalStaff() && hasValidId(docId) && staffCanReadDoc(incoming()) &&
         isValidBoundedString('code', 64) &&
@@ -1401,7 +1419,7 @@ service cloud.firestore {
     // Lần chuyển sang trạng thái đó phải khớp amountVnd, giá vốn, biên, costLines với priceLines,
     // và items với quoteItems nếu phiếu đã lưu ảnh dòng hàng. Phiếu cũ không có quoteItems vẫn chỉ khóa tổng.
     function migIssuedStatus(status) {
-      return status == 'SENT' || status == 'APPROVED' || status == 'ACCEPTED' || status == 'CONVERTED' || status == 'EXPIRED';
+      return status in ['SENT', 'APPROVED', 'ACCEPTED', 'CONVERTED', 'EXPIRED'];
     }
 
     function migSellingChanged() {
@@ -1417,7 +1435,7 @@ service cloud.firestore {
     }
 
     function migPriceLockedStatus(status) {
-      return migIssuedStatus(status) || status == 'EXPIRED';
+      return migIssuedStatus(status);
     }
 
     // Khóa giá khi báo giá giữ trạng thái đã phát hành hoặc hết hạn.
@@ -1468,8 +1486,8 @@ service cloud.firestore {
     function legacyNoSheetClose(docId) {
       let next = incoming().get('status', '');
       let prev = existing().get('status', '');
-      return (next == 'CONVERTED' || next == 'EXPIRED') &&
-        (prev == 'SENT' || prev == 'ACCEPTED' || prev == 'APPROVED') &&
+      return next in ['CONVERTED', 'EXPIRED'] &&
+        prev in ['SENT', 'ACCEPTED', 'APPROVED'] &&
         incoming().get('totalAmount', 0) == existing().get('totalAmount', 0) &&
         incoming().get('subtotal', 0) == existing().get('subtotal', 0) &&
         incoming().get('vatAmount', 0) == existing().get('vatAmount', 0) &&
@@ -1499,6 +1517,11 @@ service cloud.firestore {
       return docId.size() > 0 && ((!migIssuedStatus(incoming().get('status', '')) && quoteFeasOk()) || subsystemCanonicalAdmin());
     }
 
+    // Loại báo giá mới. Thiếu trường: bản ghi cũ, vẫn đọc được. Có trường thì phải thuộc ba loại đang dùng.
+    function quoteTypeOk() {
+      return !('quoteType' in incoming()) || incoming().quoteType in ['KY_THUAT', 'GIA_CONG', 'FTK'];
+    }
+
     // Báo giá đã lập không được chuyển sang cơ hội hay khách khác, trừ khi cơ hội mới cũng đạt quoteFeasOk.
     function quoteOppKept() {
       return (incoming().get('opportunityId', '') == existing().get('opportunityId', '') &&
@@ -1526,7 +1549,7 @@ service cloud.firestore {
       let next = incoming().get('status', '');
       let prev = existing().get('status', '');
       let returning = next == 'REJECTED' &&
-        (prev == 'DRAFT' || prev == 'PENDING_APPROVAL' || prev == 'APPROVED') &&
+        prev in ['DRAFT', 'PENDING_APPROVAL', 'APPROVED'] &&
         incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
       let path = /databases/$(database)/documents/erp_approvals/$('apr-quote-' + docId);
       let present = returning && exists(path);
@@ -1561,6 +1584,7 @@ service cloud.firestore {
         isValidNonNegNumber('subtotal') &&
         isValidNonNegNumber('taxAmount') &&
         isValidNonNegNumber('totalAmount') &&
+        quoteTypeOk() &&
         quoteIssueCreateOk(docId);
       allow update: if hasValidId(docId) && idUnchanged() &&
         isValidBoundedString('code', 64) &&
@@ -1568,6 +1592,7 @@ service cloud.firestore {
         isValidNonNegNumber('subtotal') &&
         isValidNonNegNumber('taxAmount') &&
         isValidNonNegNumber('totalAmount') &&
+        quoteTypeOk() &&
         (
           // commercialQuoteContractWrite chỉ tính một lần cho cả hai nhánh: báo giá có tờ trình
           // (quoteIssueUpdateOk) và báo giá cũ không tờ trình đóng lại (legacyNoSheetClose). Tính hai lần
@@ -1822,20 +1847,18 @@ service cloud.firestore {
         );
         let accounting = paymentCanConfirmWithActor(admin, actor);
         let confirmationSafe =
-          !incoming().diff(existing()).affectedKeys().hasAny([
+          !changedKeys().hasAny([
             'accountingStatus', 'status', 'confirmedByAccountant',
             'confirmedByAccounting', 'confirmedAt', 'rejectReason'
           ]) || (accounting && (
             incoming().get('accountingStatus', '') != 'REJECTED' ||
-            (incoming().get('rejectReason', '') is string &&
-              incoming().get('rejectReason', '') != '' &&
-              incoming().get('rejectReason', '').size() <= 2000)
+            (nonEmptyTextAtMost(incoming().get('rejectReason', ''), 2000))
           ));
         // Protect the invoice-only UI workflow at the server boundary, including
         // clearing an already-issued invoice. Unrelated pending-payment edits
         // remain allowed; no get()/exists() calls are added.
         let invoiceSafe = accounting ||
-          !incoming().diff(existing()).affectedKeys().hasAny(['invoiceNumber', 'invoiceDate']);
+          !changedKeys().hasAny(['invoiceNumber', 'invoiceDate']);
         return scoped && entityFrozen && identityFrozen && confirmationSafe && invoiceSafe;
       }
 
@@ -1853,8 +1876,8 @@ service cloud.firestore {
 
     // Collection: erp_assets (No public get; QR verification served via erp_signing_tokens)
     match /erp_assets/{docId} {
-      allow get: if mayRead() && (resource == null || staffCanReadDoc(resource.data));
-      allow list: if isCrossEntityReader() || (mayRead() && resource.data.entity == staffEntityValue());
+      allow get: if staffDocGet();
+      allow list: if staffEntityList();
       function assetOfficeCard(data) {
         return officeCategory(data);
       }
@@ -1897,29 +1920,40 @@ service cloud.firestore {
           incoming().stage == 'NEW' &&
           incoming().leadSource == 'Website Công Khai MIG' &&
           incoming().entity == 'MIG' &&
-          incoming().customerName is string &&
-          incoming().customerName != '' &&
-          incoming().customerName.size() <= 300 &&
-          incoming().contactPerson is string &&
-          incoming().contactPerson.size() <= 200 &&
-          incoming().phone is string &&
-          incoming().phone.size() <= 50 &&
-          incoming().email is string &&
-          incoming().email.size() <= 200 &&
-          incoming().title is string &&
-          incoming().title.size() <= 500 &&
-          incoming().notes is string &&
-          incoming().notes.size() <= 2000 &&
-          incoming().productInterest is string &&
-          incoming().productInterest.size() <= 300 &&
-          incoming().taxId is string &&
-          incoming().taxId.size() <= 64 &&
-          incoming().code is string &&
-          incoming().code.size() <= 64 &&
-          incoming().companyName is string &&
-          incoming().companyName.size() <= 300 &&
+          nonEmptyTextAtMost(incoming().customerName, 300) &&
+          textAtMost(incoming().contactPerson, 200) &&
+          textAtMost(incoming().phone, 50) &&
+          textAtMost(incoming().email, 200) &&
+          textAtMost(incoming().title, 500) &&
+          textAtMost(incoming().notes, 2000) &&
+          textAtMost(incoming().productInterest, 300) &&
+          textAtMost(incoming().taxId, 64) &&
+          textAtMost(incoming().code, 64) &&
+          textAtMost(incoming().companyName, 300) &&
           'estimatedValue' in incoming() &&
           isValidNonNegNumber('estimatedValue');
+      }
+
+      // GY-0012: tài liệu yêu cầu báo giá gửi sản xuất. Tối đa 10 tệp. Chỉ Kinh doanh đúng pháp nhân hoặc Ban TGĐ đổi danh sách.
+      function rfqFilesOk() {
+        let files = incoming().get('productionRfqFiles', []);
+        return listAtMost(files, 10);
+      }
+      function rfqSalesProfile(data, entity) {
+        return data.get('status', 'ACTIVE') == 'ACTIVE' &&
+          deptIs(data, 'PHONG_KINH_DOANH') &&
+          (data.get('entity', '') == 'ALL' || data.get('entity', '') == entity);
+      }
+      function rfqWriter(entity) {
+        return isBoardWriter() ||
+          (hasUidProfile() && rfqSalesProfile(uidProfile(), entity)) ||
+          (!hasUidProfile() && hasLinkedProfile() && rfqSalesProfile(linkedProfile(), entity));
+      }
+      function rfqUnchanged() {
+        return incoming().get('productionRfqFiles', []) == existing().get('productionRfqFiles', []);
+      }
+      function rfqEntityUnchanged() {
+        return incoming().get('entity', 'MIG') == existing().get('entity', 'MIG');
       }
 
       allow read: if mayRead();
@@ -1929,11 +1963,15 @@ service cloud.firestore {
           isValidBoundedString('contactPerson', 200) &&
           isValidBoundedString('phone', 50) &&
           isValidBoundedString('email', 200) &&
-          isValidNonNegNumber('estimatedValue'));
+          isValidNonNegNumber('estimatedValue') &&
+          rfqFilesOk() &&
+          (incoming().get('productionRfqFiles', []).size() == 0 || rfqWriter(incoming().get('entity', 'MIG'))));
       allow update: if isInternalStaff() && hasValidId(docId) && idUnchanged() &&
         isValidBoundedString('companyName', 300) &&
         isValidBoundedString('contactPerson', 200) &&
-        isValidNonNegNumber('estimatedValue');
+        isValidNonNegNumber('estimatedValue') &&
+        rfqFilesOk() &&
+        (rfqUnchanged() || (rfqEntityUnchanged() && rfqWriter(existing().get('entity', 'MIG'))));
       allow delete: if isAdmin();
     }
 
@@ -1959,45 +1997,150 @@ service cloud.firestore {
     match /erp_price_policies/{docId} {
 
 
-      function activeFinance(profile) {
-        return profileIsActive(profile) && profile.get('departmentCode', '') == 'PHONG_TAI_CHINH_KE_TOAN';
+      // Admin / Ban TGĐ sửa cả ba. R&D sửa đơn giá. TCKT sửa giá vốn.
+      // Trưởng phòng KD, kể cả kiêm nhiệm còn hạn, sửa trần. Một người có thể giữ nhiều quyền.
+      // Các hàm dưới giữ nguyên điều kiện cũ; boardProfile và activeDeptHead đã có cùng phép kiểm tra hồ sơ.
+      function kd04StaffProfile(profile) {
+        return profileIsActive(profile) && profile.get('accountKind', '') in ['', 'STAFF'];
       }
 
-
-
-      function isFinanceDept() {
-        return (request.auth.token.get('departmentCode', '') == 'PHONG_TAI_CHINH_KE_TOAN' && claimLive()) ||
-          (hasUidProfile() && activeFinance(uidProfile())) ||
-          (hasLinkedProfile() && activeFinance(linkedProfile()));
+      function kd04Board(profile) {
+        return boardProfile(profile) && profile.get('accountKind', '') in ['', 'STAFF'];
       }
 
-
-
-      function canWriteFinanceLedger() {
-        return isAdmin() || isFinanceDept() ||
-          (request.auth.token.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC' && claimLive());
+      function kd04ProfileList(profile) {
+        return kd04Board(profile) ||
+          (kd04StaffProfile(profile) && profile.get('departmentCode', '') == 'KHOI_RD_CONG_NGHE');
       }
 
-
-
-      function canWritePriceCost() {
-        return canWriteFinanceLedger();
+      function kd04ProfileCost(profile) {
+        return kd04Board(profile) ||
+          (kd04StaffProfile(profile) && profile.get('departmentCode', '') == 'PHONG_TAI_CHINH_KE_TOAN');
       }
 
-      allow get: if mayRead() && (resource == null || staffCanReadDoc(resource.data));
-      allow list: if isCrossEntityReader() || (mayRead() && resource.data.entity == staffEntityValue());
-      allow create: if (canWritePriceCost() || isDeptHeadOf('PHONG_KINH_DOANH')) && hasValidId(docId) &&
-        staffCanReadDoc(incoming()) &&
-        (!('costPrice' in incoming()) || canWritePriceCost()) &&
-        isValidBoundedString('code', 64) &&
-        isValidBoundedString('productName', 300) &&
-        isValidNonNegNumber('basePrice');
-      allow update: if (canWritePriceCost() || isDeptHeadOf('PHONG_KINH_DOANH')) && hasValidId(docId) && idUnchanged() &&
-        staffCanReadDoc(existing()) && entityUnchanged() &&
-        (canWritePriceCost() || !incoming().diff(existing()).affectedKeys().hasAny(['costPrice'])) &&
-        isValidBoundedString('code', 64) &&
-        isValidBoundedString('productName', 300) &&
-        isValidNonNegNumber('basePrice');
+      function kd04ProfileCap(profile) {
+        return kd04Board(profile) ||
+          (profile.get('accountKind', '') in ['', 'STAFF'] && activeDeptHead(profile, 'PHONG_KINH_DOANH'));
+      }
+
+      function kd04ClaimBoard() {
+        return claimLive() && (
+          request.auth.token.get('role', '') == 'SUPREME_ADMIN' ||
+          request.auth.token.get('departmentCode', '') == 'BAN_TONG_GIAM_DOC'
+        );
+      }
+
+      function kd04ClaimDept(dept) {
+        return claimLive() && request.auth.token.get('departmentCode', '') == dept;
+      }
+
+      function kd04ClaimList() {
+        return kd04ClaimBoard() || kd04ClaimDept('KHOI_RD_CONG_NGHE');
+      }
+
+      function kd04ClaimCost() {
+        return kd04ClaimBoard() || kd04ClaimDept('PHONG_TAI_CHINH_KE_TOAN');
+      }
+
+      function kd04ClaimCap() {
+        return kd04ClaimBoard() || (claimLive() &&
+          request.auth.token.get('role', '') == 'DEPT_HEAD' &&
+          request.auth.token.get('departmentCode', '') == 'PHONG_KINH_DOANH');
+      }
+
+      // Ghi chính sách giá: pháp nhân ALL chỉ admin, Ban TGĐ, hoặc hồ sơ entity ALL.
+      // Đọc vẫn dùng activeSees, nơi bản ghi ALL hiện với mọi nhân sự đang hoạt động.
+      function kd04WriteSees(profile, data) {
+        return kd04StaffProfile(profile) && (
+          broadProfile(profile) ||
+          (data.get('entity', 'MIG') != 'ALL' &&
+            profile.get('entity', 'MIG') == data.get('entity', 'MIG'))
+        );
+      }
+
+      function kd04CreateOk() {
+        let path = /databases/$(database)/documents/erp_users/$(request.auth.uid);
+        let uidExists = isSignedIn() && exists(path);
+        let uidHit = uidExists && emailIsVerified();
+        let linked = !uidExists && hasLinkedProfile();
+        let actor = uidHit ? get(path).data : (linked ? linkedProfile() : {});
+        let admin = isAdmin();
+        let list = admin || ((uidHit || linked) ? kd04ProfileList(actor) : (!uidExists && kd04ClaimList()));
+        let cost = admin || ((uidHit || linked) ? kd04ProfileCost(actor) : (!uidExists && kd04ClaimCost()));
+        let cap = admin || ((uidHit || linked) ? kd04ProfileCap(actor) : (!uidExists && kd04ClaimCap()));
+        return (!uidExists || get(path).data.get('accountKind', '') in ['', 'STAFF']) &&
+          (admin || (!uidExists && !linked && kd04ClaimBoard()) || ((uidHit || linked) && kd04WriteSees(actor, incoming()))) &&
+          (list || cost || cap) &&
+          (cost || !('costPrice' in incoming())) &&
+          (list || listCreateOk()) &&
+          (cap || capCreateOk()) &&
+          isValidBoundedString('code', 64) &&
+          isValidBoundedString('productName', 300) &&
+          isValidNonNegNumber('basePrice') &&
+          isValidNonNegNumber('listPrice') &&
+          isValidNonNegNumber('costPrice') &&
+          discountBoundsOk();
+      }
+
+      function kd04UpdateOk() {
+        let path = /databases/$(database)/documents/erp_users/$(request.auth.uid);
+        let uidExists = isSignedIn() && exists(path);
+        let uidHit = uidExists && emailIsVerified();
+        let linked = !uidExists && hasLinkedProfile();
+        let actor = uidHit ? get(path).data : (linked ? linkedProfile() : {});
+        let board = isAdmin() || ((uidHit || linked) ? kd04Board(actor) : (!uidExists && kd04ClaimBoard()));
+        let list = board || ((uidHit || linked) ? kd04ProfileList(actor) : (!uidExists && kd04ClaimList()));
+        let cost = board || ((uidHit || linked) ? kd04ProfileCost(actor) : (!uidExists && kd04ClaimCost()));
+        let cap = board || ((uidHit || linked) ? kd04ProfileCap(actor) : (!uidExists && kd04ClaimCap()));
+        let changed = incoming().diff(existing()).affectedKeys();
+        return (!uidExists || get(path).data.get('accountKind', '') in ['', 'STAFF']) &&
+          (board || ((uidHit || linked) && kd04WriteSees(actor, existing()))) &&
+          (list || cost || cap) &&
+          incoming().id == existing().id &&
+          incoming().get('entity', 'MIG') == existing().get('entity', 'MIG') &&
+          (cost || !changed.hasAny(['costPrice'])) &&
+          (list || !changed.hasAny(['basePrice', 'listPrice'])) &&
+          (cap || !changed.hasAny(['maxDiscountPercentWithoutApproval', 'maxAutoDiscountPercent'])) &&
+          isValidBoundedString('code', 64) &&
+          isValidBoundedString('productName', 300) &&
+          (!changed.hasAny(['basePrice']) || isValidNonNegNumber('basePrice')) &&
+          (!changed.hasAny(['listPrice']) || isValidNonNegNumber('listPrice')) &&
+          (!changed.hasAny(['costPrice']) || isValidNonNegNumber('costPrice')) &&
+          discountUpdateOk(changed);
+      }
+
+      function isValidPercent(field) {
+        return !(field in incoming()) ||
+          ((incoming()[field] is int || incoming()[field] is float) &&
+           incoming()[field] >= 0 &&
+           incoming()[field] <= 100);
+      }
+
+      function discountBoundsOk() {
+        return isValidPercent('maxDiscountPercentWithoutApproval') &&
+          isValidPercent('maxAutoDiscountPercent');
+      }
+
+      // Trần cũ ngoài 0..100 được giữ nguyên. Chỉ lần đổi trần mới phải nằm trong khoảng.
+      function discountUpdateOk(changed) {
+        return (!changed.hasAny(['maxDiscountPercentWithoutApproval']) || isValidPercent('maxDiscountPercentWithoutApproval')) &&
+          (!changed.hasAny(['maxAutoDiscountPercent']) || isValidPercent('maxAutoDiscountPercent'));
+      }
+
+      function listCreateOk() {
+        return (!('basePrice' in incoming()) || incoming().basePrice == 0) &&
+          (!('listPrice' in incoming()) || incoming().listPrice == 0);
+      }
+
+      function capCreateOk() {
+        return (!('maxDiscountPercentWithoutApproval' in incoming()) || incoming().maxDiscountPercentWithoutApproval == 0) &&
+          (!('maxAutoDiscountPercent' in incoming()) || incoming().maxAutoDiscountPercent == 0);
+      }
+
+      allow get: if staffDocGet();
+      allow list: if staffEntityList();
+      allow create: if hasValidId(docId) && kd04CreateOk();
+      allow update: if hasValidId(docId) && kd04UpdateOk();
       allow delete: if isAdmin();
     }
 
@@ -2025,8 +2168,8 @@ service cloud.firestore {
             incoming().financials.hardwareBomCost >= 0);
       }
 
-      allow get: if mayRead() && (resource == null || staffCanReadDoc(resource.data));
-      allow list: if isCrossEntityReader() || (mayRead() && resource.data.entity == staffEntityValue());
+      allow get: if staffDocGet();
+      allow list: if staffEntityList();
       allow create: if isInternalStaff() && hasValidId(docId) && staffCanReadDoc(incoming()) && bomCostOk() &&
         isValidBoundedString('code', 64) &&
         isValidBoundedString('customerName', 300);
@@ -2129,7 +2272,7 @@ service cloud.firestore {
         return admin || (actorActive(profile) &&
           actorDept(profile) in ['PHONG_TAI_CHINH_KE_TOAN', 'BAN_TONG_GIAM_DOC'] &&
           profileSees(profile, data) && (!updating || (
-            !incoming().diff(existing()).affectedKeys().hasAny(['entity']) &&
+            !changedKeys().hasAny(['entity']) &&
             incoming().get('commissionAmount', 0) == existing().get('commissionAmount', 0)
           )));
       }
@@ -2311,14 +2454,14 @@ match /erp_employees/{docId} {
     return ((admin||(empRole(actor)&&profileSees(actor,existing()) &&
         incoming().get('entity','MIG') == existing().get('entity','MIG'))) &&
       entOk(incoming().get('entity','MIG')) &&
-      (same||(hr&&incoming().diff(existing()).affectedKeys().hasOnly(['profileId','updatedAt']) &&
+      (same||(hr&&changedKeys().hasOnly(['profileId','updatedAt']) &&
         (unlinking||(targetHit&&target.get('accountKind','') != 'CUSTOMER' &&
           target.get('role','') != ''&&profileIsActive(target)))))) ||
       selfEdit(actor);
   }
   function selfEdit(actor) {
     let id = actor.get('id','');
-    let keys = incoming().diff(existing()).affectedKeys();
+    let keys = changedKeys();
     return id.size() > 0&&existing().get('profileId','') == id &&
       profileIsActive(actor)&&actor.get('accountKind','') != 'CUSTOMER'&&actor.get('role','') != '' &&
       fieldOk(keys)&&logged(docId,incoming().get('selfLogId',''));
@@ -2356,7 +2499,7 @@ match /erp_employee_private/{docId} {
       incoming().get('updatedByUid','') == request.auth.uid;
   }
   function selfTouch() {
-    return incoming().diff(existing()).affectedKeys().hasOnly(['dateOfBirth','permanentAddress',
+    return changedKeys().hasOnly(['dateOfBirth','permanentAddress',
         'currentAddress','cccdNo','cccdIssueDate','cccdIssuePlace','taxCode','taxRegDate',
         'taxRegPlace','updatedAt','updatedByUid','selfLogId']) &&
       incoming().get('employeeId','') == existing().get('employeeId','') &&
@@ -2387,6 +2530,28 @@ match /erp_employee_private/{docId} {
       gate('write',existing(),true)
     );
   allow delete: if subsystemCanonicalAdmin();
+}
+match /erp_employee_files/{docId} {
+  function fShape() {
+    return incoming().keys().hasOnly(['id','employeeId','entity','kind','name','storagePath','contentType','size','uploadedAt','uploadedByUid']) &&
+      incoming().id == docId &&
+      nonEmptyTextAtMost(incoming().employeeId, 128) &&
+      entOk(incoming().entity) &&
+      incoming().kind in ['CCCD','BANG_CAP','HOP_DONG','ANH_CA_NHAN','KHAC'] &&
+      nonEmptyTextAtMost(incoming().name, 200) &&
+      textAtMost(incoming().storagePath, 400) &&
+      incoming().storagePath.matches('^mig-hr/(MIG|MVN|MSG)/[A-Za-z0-9_-]+/[A-Za-z0-9_-]+/[A-Za-z0-9_.-]{8,160}$') &&
+      textAtMost(incoming().contentType, 120) &&
+      incoming().size is int && incoming().size > 0 && incoming().size <= 10485760 &&
+      textAtMost(incoming().uploadedAt, 40) &&
+      incoming().uploadedByUid == request.auth.uid;
+  }
+  allow get: if gateRead();
+  allow list: if gate('list',{},false);
+  allow create: if hasValidId(docId) && fShape() && gate('write',incoming(),true) &&
+    exists(/databases/$(database)/documents/erp_employees/$(incoming().employeeId));
+  allow update: if false;
+  allow delete: if gate('write',existing(),true);
 }
 match /erp_employee_hr/{docId} {
   function monthOk(f) {
@@ -2422,7 +2587,7 @@ match /erp_employee_pay/{docId} {
     let live = actor.keys().size() > 0 && profileIsActive(actor) && actor.get('accountKind', '') != 'CUSTOMER' && actor.get('role', '') != '';
     let role = actor.get('role','');
     let dept = actor.get('departmentCode','');
-    let reader = role == 'SUPREME_ADMIN' || dept == 'PHONG_HANH_CHINH_NHAN_SU' || dept == 'PHONG_TAI_CHINH_KE_TOAN' || dept == 'BAN_TONG_GIAM_DOC';
+    let reader = role == 'SUPREME_ADMIN' || dept in ['PHONG_HANH_CHINH_NHAN_SU', 'PHONG_TAI_CHINH_KE_TOAN', 'BAN_TONG_GIAM_DOC'];
     let broad = role == 'SUPREME_ADMIN' || actor.get('entity','') == 'ALL';
     let linked = resource.data.get('profileId','');
     return live&&((reader&&(broad || canReadSalary(actor, listing ? resource.data.entity : resource.data.get('entity','MIG')))) ||
@@ -2445,14 +2610,14 @@ match /erp_employee_pay/{docId} {
     return existing().issued == false&&incoming().issued == true&&incoming().issuedBy == request.auth.uid &&
       incoming().baseSalary == existing().baseSalary&&incoming().insuranceSalary == existing().insuranceSalary &&
       incoming().insuranceFee == existing().insuranceFee&&incoming().raises == existing().raises &&
-      incoming().diff(existing()).affectedKeys().hasOnly(['issued','issuedAt','issuedBy','updatedAt','updatedByUid']);
+      changedKeys().hasOnly(['issued','issuedAt','issuedBy','updatedAt','updatedByUid']);
   }
   function payLink() {
     return incoming().issued == existing().issued&&incoming().issuedAt == existing().issuedAt &&
       incoming().issuedBy == existing().issuedBy&&incoming().baseSalary == existing().baseSalary &&
       incoming().insuranceSalary == existing().insuranceSalary&&incoming().insuranceFee == existing().insuranceFee &&
       incoming().raises == existing().raises &&
-      incoming().diff(existing()).affectedKeys().hasOnly(['profileId','updatedAt','updatedByUid']);
+      changedKeys().hasOnly(['profileId','updatedAt','updatedByUid']);
   }
   allow get: if resource == null || paySee(false);
   allow list: if paySee(true);
@@ -2487,8 +2652,8 @@ match /erp_employee_change_logs/{docId} {
 }
     // Collection: erp_projects
     match /erp_projects/{docId} {
-      allow get: if mayRead() && (resource == null || staffCanReadDoc(resource.data));
-      allow list: if isCrossEntityReader() || (mayRead() && resource.data.entity == staffEntityValue());
+      allow get: if staffDocGet();
+      allow list: if staffEntityList();
       // Việc được giao (assigned) chỉ hàm writeWorkAssign ghi (functions/src/workAssign.ts).
       allow create: if !('assigned' in incoming()) && isInternalStaff() && hasValidId(docId) && staffCanReadDoc(incoming()) &&
         isValidBoundedString('code', 64) &&
@@ -2566,14 +2731,14 @@ match /erp_employee_change_logs/{docId} {
           d.get('entity', '') in ['MIG', 'MVN', 'MSG'] &&
           d.get('stage', '') in ['CHO_SHIP', 'DA_SHIP', 'DANG_VAN_CHUYEN', 'DA_VE_VN', 'DA_MO_TK',
             'DA_THONG_QUAN', 'DA_GIAO_KHO', 'HOAN_TAT', 'CHUAN_BI', 'DA_BOOKING', 'DA_GIAO_HANG'] &&
-          d.get('code', '') is string && d.get('code', '').size() <= 32 &&
+          textAtMost(d.get('code', ''), 32) &&
           d.get('title', '') is string && d.get('title', '').size() >= 1 && d.get('title', '').size() <= 300 &&
           isValidBoundedString('partner', 300) && isValidBoundedString('poRefs', 300) &&
           isValidBoundedString('billNo', 100) && isValidBoundedString('currentLocation', 300) &&
           isValidBoundedString('declarationNo', 100) && isValidBoundedString('warehouse', 200) &&
           isValidNonNegNumber('taxVnd') && isValidNonNegNumber('freightVnd') && isValidNonNegNumber('otherCostVnd') &&
-          d.get('log', []) is list && d.get('log', []).size() <= 200 &&
-          d.get('issues', []) is list && d.get('issues', []).size() <= 50;
+          listAtMost(d.get('log', []), 200) &&
+          listAtMost(d.get('issues', []), 50);
       }
 
 
@@ -2705,7 +2870,7 @@ match /erp_employee_change_logs/{docId} {
           d.get('departmentCode', '') == p.get('departmentCode', '') &&
           d.get('entity', '') == p.get('entity', 'MIG') &&
           d.get('entity', '') in ['MIG', 'MVN', 'MSG', 'ALL'] &&
-          d.get('ownerName', '') is string && d.get('ownerName', '').size() <= 120 &&
+          textAtMost(d.get('ownerName', ''), 120) &&
           ((d.get('kind', '') == 'WEEK' &&
             d.get('weekId', '') is string && d.get('weekId', '').matches('^[0-9]{4}-W[0-9]{2}$') &&
             docId == 'wp-' + request.auth.uid + '-' + d.get('weekId', '') &&
@@ -2724,11 +2889,11 @@ match /erp_employee_change_logs/{docId} {
       function wpReviewOk() {
         let r = incoming().get('review', {});
         return existing().get('kind', '') == 'WEEK' &&
-          incoming().diff(existing()).affectedKeys().hasOnly(['review']) &&
+          changedKeys().hasOnly(['review']) &&
           r is map && r.keys().hasOnly(['note', 'by', 'byUid', 'at']) &&
           r.get('byUid', '') == request.auth.uid &&
-          r.get('note', '') is string && r.get('note', '').size() <= 2000 &&
-          r.get('by', '') is string && r.get('by', '').size() <= 120 &&
+          textAtMost(r.get('note', ''), 2000) &&
+          textAtMost(r.get('by', ''), 120) &&
           wpTeamReader(existing());
       }
 
@@ -2749,7 +2914,7 @@ match /erp_employee_change_logs/{docId} {
     // Collection: erp_warranty_tickets
     match /erp_warranty_tickets/{docId} {
       allow get: if (mayRead() && (resource == null || staffCanReadDoc(resource.data))) || portalOwns(resource.data);
-      allow list: if isCrossEntityReader() || (mayRead() && resource.data.entity == staffEntityValue());
+      allow list: if staffEntityList();
       allow list: if portalOwns(resource.data);
       allow create: if isInternalStaff() && hasValidId(docId) &&
         isValidBoundedString('ticketCode', 64) &&
@@ -2950,10 +3115,10 @@ match /erp_employee_change_logs/{docId} {
 
       function salesApprovalMutationOk() {
         return existing().status == 'Chờ phê duyệt' &&
-          (incoming().status == 'Đã phê duyệt' || incoming().status == 'Từ chối') &&
-          (incoming().decisionComment is string && incoming().decisionComment != '' && incoming().decisionComment.size() <= 2000) &&
+          incoming().status in ['Đã phê duyệt', 'Từ chối'] &&
+          (nonEmptyTextAtMost(incoming().decisionComment, 2000)) &&
           (incoming().status != 'Từ chối' ||
-            (incoming().rejectReason is string && incoming().rejectReason != '' && incoming().rejectReason.size() <= 2000)) &&
+            (nonEmptyTextAtMost(incoming().rejectReason, 2000))) &&
           salesActorMayDecide();
       }
 
@@ -3018,9 +3183,9 @@ match /erp_employee_change_logs/{docId} {
           fc is map &&
           fc.keys().hasOnly(['by', 'byUid', 'at', 'note']) &&
           fc.get('byUid', '') == request.auth.uid &&
-          fc.get('by', '') is string && fc.get('by', '').size() <= 120 &&
-          fc.get('at', '') is string && fc.get('at', '').size() <= 40 &&
-          fc.get('note', '') is string && fc.get('note', '').size() <= 2000 &&
+          textAtMost(fc.get('by', ''), 120) &&
+          textAtMost(fc.get('at', ''), 40) &&
+          textAtMost(fc.get('note', ''), 2000) &&
           financeConfirmerOk();
       }
 
@@ -3121,7 +3286,7 @@ match /erp_employee_change_logs/{docId} {
         let path = /databases/$(database)/documents/erp_user_by_email/$(normalizedAuthEmail());
         let indexed = ready && exists(path);
         let profileId = indexed ? get(path).data.get('profileId', '') : '';
-        let linked = indexed && profileId is string && profileId != '' && profileId.size() <= 128 &&
+        let linked = indexed && nonEmptyTextAtMost(profileId, 128) &&
           exists(/databases/$(database)/documents/erp_users/$(profileId));
         return linked && uidDataMayFile(get(/databases/$(database)/documents/erp_users/$(profileId)).data);
       }
@@ -3144,11 +3309,11 @@ match /erp_employee_change_logs/{docId} {
         let title = incoming().get('title', '');
         let dueAt = incoming().get('dueAt', '');
         return incoming().get('id', '') == docId &&
-          title is string && title != '' && title.size() <= 300 &&
-          dueAt is string && dueAt != '' && dueAt.size() <= 40 &&
-          (!('brief' in incoming()) || (incoming().brief is string && incoming().brief.size() <= 2000)) &&
-          (!('priceLines' in incoming()) || (incoming().priceLines is list && incoming().priceLines.size() <= 80)) &&
-          (!('milestones' in incoming()) || (incoming().milestones is list && incoming().milestones.size() <= 40)) &&
+          nonEmptyTextAtMost(title, 300) &&
+          nonEmptyTextAtMost(dueAt, 40) &&
+          (!('brief' in incoming()) || textAtMost(incoming().brief, 2000)) &&
+          (!('priceLines' in incoming()) || (listAtMost(incoming().priceLines, 80))) &&
+          (!('milestones' in incoming()) || (listAtMost(incoming().milestones, 40))) &&
           incoming().keys().size() <= 80;
       }
 
@@ -3274,15 +3439,13 @@ match /erp_employee_change_logs/{docId} {
 
       function approvalDecisionOk() {
         return incoming().status == existing().status ||
-          (existing().get('sourceType','') == 'erp_attendance' && existing().status == 'Chờ phê duyệt' && incoming().status == 'Từ chối' && (existing().get('createdByUid','') == request.auth.uid || existing().get('requesterUid','') == request.auth.uid) && incoming().rejectReason is string && incoming().rejectReason != '' && incoming().rejectReason.size() <= 2000 && get(/databases/$(database)/documents/erp_attendance/$(existing().get('sourceId',''))).data.status == 'TU_CHOI') ||
+          (existing().get('sourceType','') == 'erp_attendance' && existing().status == 'Chờ phê duyệt' && incoming().status == 'Từ chối' && (existing().get('createdByUid','') == request.auth.uid || existing().get('requesterUid','') == request.auth.uid) && nonEmptyTextAtMost(incoming().rejectReason, 2000) && get(/databases/$(database)/documents/erp_attendance/$(existing().get('sourceId',''))).data.status == 'TU_CHOI') ||
           (
             canDecideThisApproval() &&
             notSelfApproval() &&
             (
               incoming().status != 'Từ chối' ||
-              (incoming().rejectReason is string &&
-                incoming().rejectReason != '' &&
-                incoming().rejectReason.size() <= 2000)
+              (nonEmptyTextAtMost(incoming().rejectReason, 2000))
             )
           );
       }
@@ -3335,7 +3498,7 @@ match /erp_employee_change_logs/{docId} {
           !docId.matches('^apr-doc-.*') && hasValidId(docId) && n.id == e.id &&
           isValidBoundedString('title', 300) && isValidBoundedString('brief', 2000) &&
           e.get('requesterUid', '') != request.auth.uid && e.get('createdByUid', '') != request.auth.uid &&
-          (n.status != 'Từ chối' || (reason is string && reason != '' && reason.size() <= 2000));
+          (n.status != 'Từ chối' || (nonEmptyTextAtMost(reason, 2000)));
       }
 
       // Cùng kết quả với isInternalStaff() && canDecideApproval() trên các trường hợp nó cho qua
@@ -3397,9 +3560,7 @@ match /erp_employee_change_logs/{docId} {
         incoming().get('costTotal', 0) == existing().get('costTotal', 0) &&
         incoming().get('priceLines', []) == existing().get('priceLines', []) &&
         incoming().diff(existing()).affectedKeys().hasOnly(['status', 'rejectReason', 'decisionComment', 'updatedAt']) &&
-        incoming().rejectReason is string &&
-        incoming().rejectReason != '' &&
-        incoming().rejectReason.size() <= 2000 &&
+        nonEmptyTextAtMost(incoming().rejectReason, 2000) &&
         incoming().get('decisionComment', '') == incoming().rejectReason &&
         financeConfirmerOk() &&
         docApprovalUpdateOk(docId) && hasValidId(docId) && idUnchanged();
@@ -3491,8 +3652,7 @@ match /erp_employee_change_logs/{docId} {
           incoming().reviewIntervalMonths is int &&
           incoming().reviewIntervalMonths >= 1 &&
           incoming().reviewIntervalMonths <= 36 &&
-          incoming().controllerProfileIds is list &&
-          incoming().controllerProfileIds.size() <= 20 &&
+          listAtMost(incoming().controllerProfileIds, 20) &&
           incoming().authorDepartments is map &&
           incoming().authorDepartments.size() <= 20 &&
           incoming().approverProfileIds is map &&
@@ -3505,8 +3665,7 @@ match /erp_employee_change_logs/{docId} {
           incoming().roles.size() <= 40 &&
           incoming().defaultFileReaders is map &&
           incoming().defaultFileReaders.size() <= 20 &&
-          incoming().ownerEntityNote is string &&
-          incoming().ownerEntityNote.size() <= 2000 &&
+          textAtMost(incoming().ownerEntityNote, 2000) &&
           incoming().keys().size() <= 80;
       }
 
@@ -3525,8 +3684,8 @@ match /erp_employee_change_logs/{docId} {
           incoming().entity == existing().entity;
       }
 
-      allow get: if mayRead() && (resource == null || staffCanReadDoc(resource.data));
-      allow list: if isCrossEntityReader() || (mayRead() && resource.data.entity == staffEntityValue());
+      allow get: if staffDocGet();
+      allow list: if staffEntityList();
       allow create: if isBoardWriter() && hasValidId(docId) && (
         (salesSettingsIdOk(docId) &&
           staffCanReadDoc(incoming()) &&
@@ -3573,9 +3732,9 @@ match /erp_employee_change_logs/{docId} {
 
       function salesPlanMutationOk() {
         let deciding = existing().status == 'PENDING' &&
-          (incoming().status == 'APPROVED' || incoming().status == 'REJECTED') &&
+          incoming().status in ['APPROVED', 'REJECTED'] &&
           (incoming().status != 'REJECTED' ||
-            (incoming().rejectReason is string && incoming().rejectReason != '' && incoming().rejectReason.size() <= 2000)) &&
+            (nonEmptyTextAtMost(incoming().rejectReason, 2000))) &&
           (incoming().status != 'APPROVED' || planCtOk()) &&
           salesActorMayDecide();
         let partyShape = existing().status in ['DRAFT', 'REJECTED', 'PENDING'] &&
@@ -3589,8 +3748,7 @@ match /erp_employee_change_logs/{docId} {
 
 
       function planMilestoneOk() {
-        return incoming().milestones is list &&
-          incoming().milestones.size() <= 40 &&
+        return listAtMost(incoming().milestones, 40) &&
           (incoming().status != 'PENDING' || incoming().milestones.size() >= 1);
       }
 
@@ -3620,8 +3778,8 @@ match /erp_employee_change_logs/{docId} {
           );
       }
 
-      allow get: if mayRead() && (resource == null || staffCanReadDoc(resource.data));
-      allow list: if isCrossEntityReader() || (mayRead() && resource.data.entity == staffEntityValue());
+      allow get: if staffDocGet();
+      allow list: if staffEntityList();
       allow create: if isInternalStaff() && hasValidId(docId) &&
         staffCanReadDoc(incoming()) &&
         incoming().entity in ['MIG', 'MVN', 'MSG'] &&
@@ -3648,7 +3806,7 @@ match /erp_employee_change_logs/{docId} {
 
 
       function cmsIsPublished(data) {
-        return data.status == 'Đã xuất bản' || data.status == 'PUBLISHED';
+        return data.status in ['Đã xuất bản', 'PUBLISHED'];
       }
 
 
@@ -3742,8 +3900,8 @@ match /erp_employee_change_logs/{docId} {
         return !docId.matches('^pd[pgrh]-.*') || (prev.size() == 2 && devPrevOk(prev[0], prev[1]));
       }
 
-      allow get: if mayRead() && (resource == null || staffCanReadDoc(resource.data));
-      allow list: if isCrossEntityReader() || (mayRead() && resource.data.entity == staffEntityValue());
+      allow get: if staffDocGet();
+      allow list: if staffEntityList();
       allow create: if qualityCreateOk(docId) && incoming().status == 'DRAFT' &&
         isValidBoundedString('code', 64) && isValidBoundedString('title', 300) && isValidBoundedString('description', 4000) &&
         techCostWriteOk(docId) && devChainOk(docId);
@@ -3774,8 +3932,8 @@ match /erp_employee_change_logs/{docId} {
 
 
 
-      allow get: if mayRead() && (resource == null || staffCanReadDoc(resource.data));
-      allow list: if isCrossEntityReader() || (mayRead() && resource.data.entity == staffEntityValue());
+      allow get: if staffDocGet();
+      allow list: if staffEntityList();
       allow create: if qualityCreateOk(docId) && incoming().status == 'OPEN' &&
         isValidBoundedString('code', 64) && isValidBoundedString('title', 300);
       allow update: if isInternalStaff() && hasValidId(docId) && idUnchanged() && historyOk() &&
@@ -3802,15 +3960,15 @@ match /erp_employee_change_logs/{docId} {
 
 
 
-      allow get: if mayRead() && (resource == null || staffCanReadDoc(resource.data));
-      allow list: if isCrossEntityReader() || (mayRead() && resource.data.entity == staffEntityValue());
+      allow get: if staffDocGet();
+      allow list: if staffEntityList();
       allow create: if qualityCreateOk(docId) && incoming().status == 'PENDING_CONFIRM' &&
         isValidBoundedString('code', 64) && isValidBoundedString('stepName', 200);
       allow update: if isInternalStaff() && hasValidId(docId) && idUnchanged() && historyOk() &&
         staffCanReadDoc(existing()) && entityUnchanged() &&
         (
           (existing().get('status', 'PENDING_CONFIRM') == 'PENDING_CONFIRM' &&
-            (incoming().status == 'CONFIRMED' || incoming().status == 'REJECTED') &&
+            incoming().status in ['CONFIRMED', 'REJECTED'] &&
             canConfirmScan() && rejectReasonOk()) ||
           (incoming().status == 'PENDING_CONFIRM' && existing().get('status', 'PENDING_CONFIRM') == 'PENDING_CONFIRM')
         ) &&
@@ -3828,7 +3986,7 @@ match /erp_employee_change_logs/{docId} {
 
 
       function legacyOrderType(value) {
-        return value == 'SAN_PHAM_CU' || value == 'GIA_CONG_CU';
+        return value in ['SAN_PHAM_CU', 'GIA_CONG_CU'];
       }
 
 
@@ -3853,7 +4011,7 @@ match /erp_employee_change_logs/{docId} {
           existing().get('boardQuality', null) == null &&
           existing().get('customerDecision', '') == '' &&
           boardStampOk(incoming().get('boardQuality', null)) &&
-          incoming().diff(existing()).affectedKeys().hasOnly(['boardQuality', 'updatedAt', 'updatedByUid']);
+          changedKeys().hasOnly(['boardQuality', 'updatedAt', 'updatedByUid']);
       }
 
 
@@ -3877,7 +4035,7 @@ match /erp_employee_change_logs/{docId} {
 
 
       function acceptanceListOk() {
-        return incoming().attachments is list && incoming().attachments.size() <= 12;
+        return listAtMost(incoming().attachments, 12);
       }
 
 
@@ -3890,11 +4048,9 @@ match /erp_employee_change_logs/{docId} {
           incoming().qaNote == '' &&
           incoming().customerDecision == '' &&
           incoming().customerNote == '' &&
-          incoming().sampleMadeNote is string &&
-          incoming().sampleMadeNote != '' &&
-          incoming().sampleMadeNote.size() <= 2000 &&
+          nonEmptyTextAtMost(incoming().sampleMadeNote, 2000) &&
           noBoardQuality() &&
-          incoming().diff(existing()).affectedKeys().hasOnly([
+          changedKeys().hasOnly([
             'sampleStatus', 'sampleMadeNote', 'qaResult', 'qaNote', 'customerDecision', 'customerNote',
             'attachments', 'boardQuality', 'updatedAt', 'updatedByUid'
           ]);
@@ -3909,16 +4065,14 @@ match /erp_employee_change_logs/{docId} {
           incoming().customerDecision == '' &&
           incoming().customerNote == '' &&
           incoming().qaResult in ['PASS', 'FAIL', 'REDO'] &&
-          incoming().qaNote is string &&
-          incoming().qaNote != '' &&
-          incoming().qaNote.size() <= 2000 &&
+          nonEmptyTextAtMost(incoming().qaNote, 2000) &&
           (
             (incoming().qaResult == 'PASS' && incoming().sampleStatus == 'QA_PASS') ||
             (incoming().qaResult == 'FAIL' && incoming().sampleStatus == 'FAILED') ||
             (incoming().qaResult == 'REDO' && incoming().sampleStatus == 'REDO')
           ) &&
           noBoardQuality() &&
-          incoming().diff(existing()).affectedKeys().hasOnly([
+          changedKeys().hasOnly([
             'sampleStatus', 'qaResult', 'qaNote', 'customerDecision', 'customerNote', 'massOpen',
             'attachments', 'boardQuality', 'updatedAt', 'updatedByUid'
           ]);
@@ -3929,15 +4083,13 @@ match /erp_employee_change_logs/{docId} {
       function confirmCustomerOk() {
         return existing().sampleStatus == 'QA_PASS' &&
           existing().get('boardQuality', null) != null &&
-          incoming().customerNote is string &&
-          incoming().customerNote != '' &&
-          incoming().customerNote.size() <= 2000 &&
+          nonEmptyTextAtMost(incoming().customerNote, 2000) &&
           (
             (incoming().customerDecision == 'APPROVED' && incoming().sampleStatus == 'PASSED') ||
             (incoming().customerDecision == 'REJECTED' && incoming().sampleStatus == 'FAILED')
           ) &&
           onBehalfOk() &&
-          incoming().diff(existing()).affectedKeys().hasOnly([
+          changedKeys().hasOnly([
             'sampleStatus', 'customerDecision', 'customerNote', 'customerConfirm', 'massOpen', 'attachments', 'updatedAt', 'updatedByUid'
           ]);
       }
@@ -3950,7 +4102,7 @@ match /erp_employee_change_logs/{docId} {
         return c is map && c.keys().hasOnly(['mode', 'by', 'byUid', 'at', 'decision', 'note', 'reason']) &&
           c.get('mode', '') == 'ON_BEHALF' && c.get('byUid', '') == request.auth.uid &&
           c.get('decision', '') == incoming().customerDecision && c.get('at', '') is string &&
-          r is string && r.size() > 0 && r.size() <= 2000;
+          nonEmptyTextAtMost(r, 2000);
       }
 
 
@@ -3961,11 +4113,9 @@ match /erp_employee_change_logs/{docId} {
           incoming().qaResult == 'REDO' &&
           incoming().customerDecision == '' &&
           incoming().customerNote == '' &&
-          incoming().qaNote is string &&
-          incoming().qaNote != '' &&
-          incoming().qaNote.size() <= 2000 &&
+          nonEmptyTextAtMost(incoming().qaNote, 2000) &&
           noBoardQuality() &&
-          incoming().diff(existing()).affectedKeys().hasOnly([
+          changedKeys().hasOnly([
             'sampleStatus', 'qaResult', 'qaNote', 'customerDecision', 'customerNote', 'massOpen',
             'attachments', 'boardQuality', 'updatedAt', 'updatedByUid'
           ]);
@@ -3974,7 +4124,7 @@ match /erp_employee_change_logs/{docId} {
 
 
       function acceptanceFilesOnlyOk() {
-        return incoming().diff(existing()).affectedKeys().hasOnly(['attachments', 'updatedAt', 'updatedByUid']);
+        return changedKeys().hasOnly(['attachments', 'updatedAt', 'updatedByUid']);
       }
 
 
@@ -3997,9 +4147,7 @@ match /erp_employee_change_logs/{docId} {
           incoming().contractId is string &&
           incoming().contractId.size() >= 4 &&
           incoming().contractId.size() <= 128 &&
-          incoming().contractCode is string &&
-          incoming().contractCode != '' &&
-          incoming().contractCode.size() <= 64 &&
+          nonEmptyTextAtMost(incoming().contractCode, 64) &&
           orderTypeValueOk(incoming().orderType) &&
           incoming().sampleRequired == required &&
           incoming().sampleStatus == (required ? 'OPEN' : 'SKIPPED') &&
@@ -4095,22 +4243,21 @@ match /erp_employee_change_logs/{docId} {
 
 
       function shipmentFieldsOk() {
-        let loose = incoming().status == 'DRAFT' || incoming().status == 'CANCELLED';
+        let loose = incoming().status in ['DRAFT', 'CANCELLED'];
         let exp = incoming().get('shipmentKind', 'EXPORT') == 'EXPORT';
-        let declared = incoming().status == 'DECLARED' || incoming().status == 'SHIPPED' || incoming().status == 'DELIVERED';
+        let declared = incoming().status in ['DECLARED', 'SHIPPED', 'DELIVERED'];
         // Lô trong nước chỉ đòi Incoterm + booking khi tích ô; lô cũ thiếu trường coi như đã tích.
         let terms = incoming().get('needsIncotermBooking', true);
-        return incoming().packingList is string && incoming().packingList.size() <= 2000 &&
-          incoming().invoiceNumber is string && incoming().invoiceNumber.size() <= 64 &&
-          incoming().bookingNo is string && incoming().bookingNo.size() <= 64 &&
-          incoming().customsDeclarationNo is string && incoming().customsDeclarationNo.size() <= 64 &&
-          incoming().incoterm is string && incoming().incoterm.size() <= 3 &&
+        return textAtMost(incoming().packingList, 2000) &&
+          textAtMost(incoming().invoiceNumber, 64) &&
+          textAtMost(incoming().bookingNo, 64) &&
+          textAtMost(incoming().customsDeclarationNo, 64) &&
+          textAtMost(incoming().incoterm, 3) &&
           incoming().customsStatus in ['NONE', 'DRAFT', 'SUBMITTED', 'CLEARED', 'HELD'] &&
           incoming().status in ['DRAFT', 'BOOKED', 'DECLARED', 'SHIPPED', 'DELIVERED', 'CANCELLED'] &&
           dayFieldOk('shipDate') &&
           dayFieldOk('deliveredDate') &&
-          incoming().attachments is list &&
-          incoming().attachments.size() <= 12 &&
+          listAtMost(incoming().attachments, 12) &&
           (loose || (
             incoming().packingList.size() > 0 &&
             incoming().invoiceNumber.size() > 0 &&
@@ -4135,9 +4282,9 @@ match /erp_employee_change_logs/{docId} {
         let prev = existing().status;
         let next = incoming().status;
         return next == prev ||
-          (prev == 'DRAFT' && (next == 'BOOKED' || next == 'CANCELLED')) ||
-          (prev == 'BOOKED' && (next == 'DECLARED' || next == 'CANCELLED' || (next == 'SHIPPED' && incoming().get('shipmentKind', 'EXPORT') == 'DOMESTIC'))) ||
-          (prev == 'DECLARED' && (next == 'SHIPPED' || next == 'CANCELLED')) ||
+          (prev == 'DRAFT' && next in ['BOOKED', 'CANCELLED']) ||
+          (prev == 'BOOKED' && (next in ['DECLARED', 'CANCELLED'] || (next == 'SHIPPED' && incoming().get('shipmentKind', 'EXPORT') == 'DOMESTIC'))) ||
+          (prev == 'DECLARED' && next in ['SHIPPED', 'CANCELLED']) ||
           (prev == 'SHIPPED' && next == 'DELIVERED');
       }
 
@@ -4211,7 +4358,7 @@ match /erp_employee_change_logs/{docId} {
       function shipmentAttachmentOnly() {
         return existing().status in ['DELIVERED', 'CANCELLED'] &&
           incoming().status == existing().status &&
-          incoming().diff(existing()).affectedKeys().hasOnly(['attachments', 'updatedAt', 'updatedByUid']);
+          changedKeys().hasOnly(['attachments', 'updatedAt', 'updatedByUid']);
       }
 
       allow get, list: if fulfillmentReadOk();
@@ -4242,8 +4389,8 @@ match /erp_employee_change_logs/{docId} {
         return qtyField('plannedRevenue') && incoming().plannedRevenue > 0 &&
           qtyField('plannedCost') && qtyField('actualRevenue') && qtyField('materials') &&
           qtyField('labour') && qtyField('overhead') && qtyField('logistics') && qtyField('customsFees') &&
-          incoming().paymentIds is list && incoming().paymentIds.size() <= 40 &&
-          incoming().note is string && incoming().note.size() <= 2000;
+          listAtMost(incoming().paymentIds, 40) &&
+          textAtMost(incoming().note, 2000);
       }
 
 
@@ -4342,9 +4489,7 @@ match /erp_employee_change_logs/{docId} {
           incoming().locked == true &&
           chief &&
           incoming().lockedByUid == request.auth.uid &&
-          incoming().lockedAt is string &&
-          incoming().lockedAt != '' &&
-          incoming().lockedAt.size() <= 40;
+          nonEmptyTextAtMost(incoming().lockedAt, 40);
         return pnlKeysOk() &&
           incoming().id == docId &&
           incoming().id == existing().id &&
@@ -4505,15 +4650,15 @@ match /erp_employee_change_logs/{docId} {
           incoming().folderGroup is string &&
           incoming().folderGroup.matches('^[0-9]{2}$') &&
           incoming().lifecycleClass in ['CONTROLLED', 'RECORD', 'LIVING', 'REPORT'] &&
-          incoming().title is string && incoming().title != '' && incoming().title.size() <= 300 &&
-          incoming().docType is string && incoming().docType.size() <= 80 &&
-          incoming().purpose is string && incoming().purpose.size() <= 4000 &&
-          incoming().requiredContent is string && incoming().requiredContent.size() <= 4000 &&
-          incoming().controlNotes is string && incoming().controlNotes.size() <= 4000 &&
+          nonEmptyTextAtMost(incoming().title, 300) &&
+          textAtMost(incoming().docType, 80) &&
+          textAtMost(incoming().purpose, 4000) &&
+          textAtMost(incoming().requiredContent, 4000) &&
+          textAtMost(incoming().controlNotes, 4000) &&
           incoming().raci is map && incoming().raci.size() <= 30 &&
-          incoming().inputCodes is list && incoming().inputCodes.size() <= 30 &&
-          incoming().fileReaderDepartments is list && incoming().fileReaderDepartments.size() <= 10 &&
-          incoming().linkKeys is list && incoming().linkKeys.size() <= 40 &&
+          listAtMost(incoming().inputCodes, 30) &&
+          listAtMost(incoming().fileReaderDepartments, 10) &&
+          listAtMost(incoming().linkKeys, 40) &&
           incoming().proposed is bool &&
           incoming().originalOwnerKey in ['', 'PHONG', 'GIANG'] &&
           incoming().updatedByUid == request.auth.uid &&
@@ -4532,7 +4677,7 @@ match /erp_employee_change_logs/{docId} {
         return docStaffOk(actor) && allowed &&
           hasValidId(docId) && idUnchanged() &&
           docEntitySees(actor, existing()) &&
-          incoming().diff(existing()).affectedKeys().hasOnly([
+          changedKeys().hasOnly([
             'title', 'docType', 'purpose', 'requiredContent', 'controlNotes', 'formatHint', 'cycleHint',
             'scope', 'raci', 'inputCodes', 'fileReaderDepartments', 'linkKeys', 'revScheme', 'updatedAt', 'updatedByUid'
           ]) &&
@@ -4546,10 +4691,10 @@ match /erp_employee_change_logs/{docId} {
           incoming().get('nextReviewAt', '') == existing().get('nextReviewAt', '') &&
           incoming().get('archived', false) == existing().get('archived', false) &&
           incoming().updatedByUid == request.auth.uid &&
-          incoming().title is string && incoming().title != '' && incoming().title.size() <= 300 &&
-          incoming().fileReaderDepartments is list && incoming().fileReaderDepartments.size() <= 10 &&
-          incoming().linkKeys is list && incoming().linkKeys.size() <= 40 &&
-          incoming().inputCodes is list && incoming().inputCodes.size() <= 30 &&
+          nonEmptyTextAtMost(incoming().title, 300) &&
+          listAtMost(incoming().fileReaderDepartments, 10) &&
+          listAtMost(incoming().linkKeys, 40) &&
+          listAtMost(incoming().inputCodes, 30) &&
           (!('revScheme' in incoming()) || incoming().revScheme in ['ALPHA', 'NUMERIC']);
       }
 
@@ -4619,11 +4764,11 @@ match /erp_employee_change_logs/{docId} {
         return file.storagePath is string &&
           file.storagePath.matches('^mig-docs/' + existing().entity + '/' + existing().docId + '/' + revId + '/' + request.auth.uid + '/.+$') &&
           file.size is int && file.size > 0 && file.size < 104857600 &&
-          file.contentType is string && file.contentType != '' && file.contentType.size() <= 160 &&
-          file.name is string && file.name != '' && file.name.size() <= 200 &&
+          nonEmptyTextAtMost(file.contentType, 160) &&
+          nonEmptyTextAtMost(file.name, 200) &&
           file.uploaderUid == request.auth.uid &&
-          file.uploadedAt is string && file.uploadedAt.size() <= 40 &&
-          (!('sha256Client' in file) || (file.sha256Client is string && file.sha256Client.size() <= 64));
+          textAtMost(file.uploadedAt, 40) &&
+          (!('sha256Client' in file) || (textAtMost(file.sha256Client, 64)));
       }
 
 
@@ -4631,8 +4776,8 @@ match /erp_employee_change_logs/{docId} {
       function docFilesChangeOk(revId) {
         let before = existing().get('files', []);
         let after = incoming().get('files', []);
-        return !incoming().diff(existing()).affectedKeys().hasAny(['files']) || (
-          before is list && after is list && after.size() <= 20 && (
+        return !changedKeys().hasAny(['files']) || (
+          before is list && listAtMost(after, 20) && (
             after.size() < before.size() ||
             (after.size() == before.size() && after == before) ||
             (after.size() == before.size() + 1 && docNewFileOk(revId, after[after.size() - 1]))
@@ -4671,18 +4816,18 @@ match /erp_employee_change_logs/{docId} {
           historyOnCreate() &&
           data.label is string && data.label.size() >= 1 && data.label.size() <= 12 &&
           data.changeSummary is string && data.changeSummary.size() >= 1 && data.changeSummary.size() <= 2000 &&
-          data.get('ecnId', '') is string && data.get('ecnId', '').size() <= 128 &&
-          data.get('effectiveFrom', '') is string && data.get('effectiveFrom', '').size() <= 10 &&
-          data.get('trialScope', '') is string && data.get('trialScope', '').size() <= 500 &&
-          data.get('externalRef', '') is string && data.get('externalRef', '').size() <= 500 &&
+          textAtMost(data.get('ecnId', ''), 128) &&
+          textAtMost(data.get('effectiveFrom', ''), 10) &&
+          textAtMost(data.get('trialScope', ''), 500) &&
+          textAtMost(data.get('externalRef', ''), 500) &&
           data.get('submittedAt', '') == '' &&
           data.get('decidedAt', '') == '' &&
           data.get('releasedAt', '') == '' &&
           data.get('obsoletedAt', '') == '' &&
           data.get('rejectReason', '') == '' &&
           docLinksOk() &&
-          data.linkKeys is list && data.linkKeys.size() <= 60 &&
-          data.authorName is string && data.authorName.size() <= 200 &&
+          listAtMost(data.linkKeys, 60) &&
+          textAtMost(data.authorName, 200) &&
           data.keys().size() <= 40;
       }
 
@@ -4705,18 +4850,18 @@ match /erp_employee_change_logs/{docId} {
           incoming().code == existing().code &&
           incoming().folderGroup == existing().folderGroup &&
           incoming().label == existing().label &&
-          incoming().diff(existing()).affectedKeys().hasOnly([
+          changedKeys().hasOnly([
             'changeSummary', 'ecnId', 'effectiveFrom', 'trialScope', 'links', 'linkKeys', 'files',
             'externalRef', 'updatedAt', 'updatedByUid'
           ]) &&
           incoming().updatedByUid == request.auth.uid &&
           incoming().changeSummary is string && incoming().changeSummary.size() >= 1 && incoming().changeSummary.size() <= 2000 &&
-          incoming().get('ecnId', '') is string && incoming().get('ecnId', '').size() <= 128 &&
-          incoming().get('effectiveFrom', '') is string && incoming().get('effectiveFrom', '').size() <= 10 &&
-          incoming().get('trialScope', '') is string && incoming().get('trialScope', '').size() <= 500 &&
-          incoming().get('externalRef', '') is string && incoming().get('externalRef', '').size() <= 500 &&
+          textAtMost(incoming().get('ecnId', ''), 128) &&
+          textAtMost(incoming().get('effectiveFrom', ''), 10) &&
+          textAtMost(incoming().get('trialScope', ''), 500) &&
+          textAtMost(incoming().get('externalRef', ''), 500) &&
           docLinksOk() &&
-          incoming().linkKeys is list && incoming().linkKeys.size() <= 60 &&
+          listAtMost(incoming().linkKeys, 60) &&
           docFilesChangeOk(revId);
       }
 
@@ -4836,9 +4981,7 @@ match /erp_employee_change_logs/{docId} {
           docId.matches('^GY-[0-9]{4,8}$') &&
           incoming().keys().size() <= 60 &&
           incoming().type in ['BUG', 'QUESTION', 'IDEA', 'DATA'] &&
-          incoming().title is string &&
-          incoming().title != '' &&
-          incoming().title.size() <= 200 &&
+          nonEmptyTextAtMost(incoming().title, 200) &&
           isValidBoundedString('moduleCode', 80) &&
           isValidBoundedString('moduleLabel', 160) &&
           isValidBoundedString('documentCode', 80) &&
@@ -4864,8 +5007,7 @@ match /erp_employee_change_logs/{docId} {
 
 
       function supportStoragePathOwned(path, ticketId) {
-        return path is string &&
-          path.size() <= 240 &&
+        return textAtMost(path, 240) &&
           path.split('/').size() == 4 &&
           path.split('/')[0] == 'mig-support' &&
           path.split('/')[1] == ticketId &&
@@ -4882,8 +5024,7 @@ match /erp_employee_change_logs/{docId} {
 
 
       function attachmentListOwned(items, ticketId) {
-        return items is list &&
-          items.size() <= 10 &&
+        return listAtMost(items, 10) &&
           (items.size() < 1 || attachmentPathOwned(items[0], ticketId)) &&
           (items.size() < 2 || attachmentPathOwned(items[1], ticketId)) &&
           (items.size() < 3 || attachmentPathOwned(items[2], ticketId)) &&
@@ -4921,7 +5062,7 @@ match /erp_employee_change_logs/{docId} {
 
 
       function attachmentChangeOk(ticketId) {
-        return !incoming().diff(existing()).affectedKeys().hasAny(['attachments']) ||
+        return !changedKeys().hasAny(['attachments']) ||
           (mayLinkSupportAttachment() && newAttachmentsAccepted(ticketId));
       }
 
@@ -4932,7 +5073,7 @@ match /erp_employee_change_logs/{docId} {
           emailIsVerified() &&
           existing().get('assigneeUid', '') == request.auth.uid &&
           existing().get('assigneeUid', '') != '' &&
-          incoming().diff(existing()).affectedKeys().hasOnly(['attachments', 'updatedAt']);
+          changedKeys().hasOnly(['attachments', 'updatedAt']);
       }
 
 
@@ -4943,10 +5084,8 @@ match /erp_employee_change_logs/{docId} {
         return isSignedIn() && claimLive() &&
           incoming().id == messageId &&
           incoming().ticketId == docId &&
-          incoming().body is string &&
-          incoming().body.size() <= 8000 &&
-          incoming().attachments is list &&
-          incoming().attachments.size() <= 10 &&
+          textAtMost(incoming().body, 8000) &&
+          listAtMost(incoming().attachments, 10) &&
           (incoming().attachments.size() == 0 ||
             ((emailIsVerified() || vendor) && attachmentListOwned(incoming().attachments, docId))) &&
           incoming().reporterUid == ticket.reporterUid &&
@@ -4973,26 +5112,24 @@ match /erp_employee_change_logs/{docId} {
           incoming().priority == existing().priority &&
           incoming().id == existing().id &&
           (
-            incoming().diff(existing()).affectedKeys().hasOnly(['unreadForReporter', 'updatedAt']) ||
-            incoming().diff(existing()).affectedKeys().hasOnly(['unreadForVendor', 'lastMessageAt', 'lastMessageFrom', 'updatedAt']) ||
-            incoming().diff(existing()).affectedKeys().hasOnly(['unreadForVendor', 'lastMessageAt', 'lastMessageFrom', 'updatedAt', 'attachments']) ||
-            incoming().diff(existing()).affectedKeys().hasOnly(['attachments', 'updatedAt']) ||
+            changedKeys().hasOnly(['unreadForReporter', 'updatedAt']) ||
+            changedKeys().hasOnly(['unreadForVendor', 'lastMessageAt', 'lastMessageFrom', 'updatedAt']) ||
+            changedKeys().hasOnly(['unreadForVendor', 'lastMessageAt', 'lastMessageFrom', 'updatedAt', 'attachments']) ||
+            changedKeys().hasOnly(['attachments', 'updatedAt']) ||
             (existing().status == 'WAITING_CONFIRM' &&
               incoming().status == 'CLOSED' &&
-              incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt', 'closedAt'])) ||
+              changedKeys().hasOnly(['status', 'updatedAt', 'closedAt'])) ||
             (existing().status == 'WAITING_CONFIRM' &&
               incoming().status == 'CLOSED' &&
               incoming().satisfaction is int &&
               incoming().satisfaction >= 1 &&
               incoming().satisfaction <= 5 &&
-              incoming().diff(existing()).affectedKeys().hasOnly(['status', 'satisfaction', 'updatedAt', 'closedAt'])) ||
+              changedKeys().hasOnly(['status', 'satisfaction', 'updatedAt', 'closedAt'])) ||
             (existing().status == 'WAITING_CONFIRM' &&
               incoming().status == 'REOPENED' &&
               incoming().reopenCount == existing().reopenCount + 1 &&
-              incoming().reopenReason is string &&
-              incoming().reopenReason != '' &&
-              incoming().reopenReason.size() <= 2000 &&
-              incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reopenCount', 'reopenReason', 'updatedAt', 'unreadForVendor']))
+              nonEmptyTextAtMost(incoming().reopenReason, 2000) &&
+              changedKeys().hasOnly(['status', 'reopenCount', 'reopenReason', 'updatedAt', 'unreadForVendor']))
           );
       }
 
@@ -5031,9 +5168,7 @@ match /erp_employee_change_logs/{docId} {
           incoming().id == noteId &&
           incoming().ticketId == docId &&
           incoming().authorName == 'Đội ngũ triển khai MIG' &&
-          incoming().body is string &&
-          incoming().body != '' &&
-          incoming().body.size() <= 8000;
+          nonEmptyTextAtMost(incoming().body, 8000);
         allow update: if false;
         allow delete: if isAdmin();
       }
@@ -5155,7 +5290,7 @@ match /erp_employee_change_logs/{docId} {
       function chatGroupShapeOk(d) {
         let m = d.get('memberUids', []);
         let a = d.get('adminUids', []);
-        return d.name is string && d.name != '' && d.name.size() <= 120 &&
+        return nonEmptyTextAtMost(d.name, 120) &&
           m is list && m.size() > 0 && m.size() <= 300 &&
           a is list && a.size() > 0 && m.hasAll(a);
       }
@@ -5206,8 +5341,7 @@ match /erp_employee_change_logs/{docId} {
 
       // path = chat/{roomId}/{messageId}/{tên}
       function chatPathOk(path, roomId, messageId) {
-        return path is string &&
-          path.size() <= 512 &&
+        return textAtMost(path, 512) &&
           path.split('/').size() == 4 &&
           path.split('/')[0] == 'chat' &&
           path.split('/')[1] == roomId &&
@@ -5223,9 +5357,9 @@ match /erp_employee_change_logs/{docId} {
           list[i].keys().hasAll(['path', 'name', 'size', 'contentType']) &&
           list[i].keys().hasOnly(['path', 'name', 'size', 'contentType']) &&
           chatPathOk(list[i].path, roomId, messageId) &&
-          list[i].name is string && list[i].name.size() > 0 && list[i].name.size() <= 255 &&
+          nonEmptyTextAtMost(list[i].name, 255) &&
           list[i].size is int && list[i].size >= 0 &&
-          list[i].contentType is string && list[i].contentType.size() <= 200
+          textAtMost(list[i].contentType, 200)
         );
       }
 
@@ -5233,7 +5367,7 @@ match /erp_employee_change_logs/{docId} {
 
       // Rules không có vòng lặp: kiểm tra lần lượt tối đa LIMITS.attachments = 10 phần tử.
       function chatAttachmentsOk(list, roomId, messageId) {
-        return list is list && list.size() <= 10 &&
+        return listAtMost(list, 10) &&
           chatAttachmentOk(list, 0, roomId, messageId) &&
           chatAttachmentOk(list, 1, roomId, messageId) &&
           chatAttachmentOk(list, 2, roomId, messageId) &&
@@ -5253,9 +5387,9 @@ match /erp_employee_change_logs/{docId} {
         return r is map &&
           r.keys().hasAll(['collection', 'id', 'label']) &&
           r.keys().hasOnly(['collection', 'id', 'label']) &&
-          r.collection is string && r.collection != '' && r.collection.size() <= 64 &&
-          r.id is string && r.id != '' && r.id.size() <= 200 &&
-          r.label is string && r.label.size() <= 200;
+          nonEmptyTextAtMost(r.collection, 64) &&
+          nonEmptyTextAtMost(r.id, 200) &&
+          textAtMost(r.label, 200);
       }
 
 
@@ -5265,7 +5399,7 @@ match /erp_employee_change_logs/{docId} {
         return d.keys().hasOnly(['senderUid', 'senderName', 'kind', 'text', 'createdAt',
             'attachments', 'record', 'mentions', 'replyTo']) &&
           d.senderUid == request.auth.uid &&
-          d.senderName is string && d.senderName.size() <= 120 &&
+          textAtMost(d.senderName, 120) &&
           d.kind in ['TEXT', 'FILE', 'RECORD'] &&
           d.createdAt == request.time &&
           chatOptString(d, 'text', 4000) &&
@@ -5302,7 +5436,7 @@ match /erp_employee_change_logs/{docId} {
         return !('recalledAt' in existing()) &&
           d.diff(existing()).affectedKeys().hasOnly(['text', 'editedAt']) &&
           d.editedAt == request.time &&
-          d.text is string && d.text.size() <= 4000 &&
+          textAtMost(d.text, 4000) &&
           chatInRecallWindow();
       }
 
@@ -5313,7 +5447,7 @@ match /erp_employee_change_logs/{docId} {
         let d = incoming();
         return !('taskId' in existing()) &&
           d.diff(existing()).affectedKeys().hasOnly(['taskId']) &&
-          d.taskId is string && d.taskId != '' && d.taskId.size() <= 128;
+          nonEmptyTextAtMost(d.taskId, 128);
       }
 
 
@@ -5488,7 +5622,7 @@ match /erp_employee_change_logs/{docId} {
       function readOk() {
         let w = who();
         let d = resource.data;
-        return w.on && (own(d) || (see(w, d) && (w.hr || head(w, d) || d.kind == 'LOCK' || d.kind == 'CAL')));
+        return w.on && (own(d) || (see(w, d) && (w.hr || head(w, d) || d.kind in ['LOCK', 'CAL'])));
       }
       allow get: if resource == null
         ? (request.auth != null && docId.matches('^qt-.*') && (isAdmin() || hasUidProfile()))

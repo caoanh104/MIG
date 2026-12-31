@@ -3,6 +3,8 @@ import { Calculator } from 'lucide-react';
 import { useERP } from '../../context/ERPContext';
 import { auth, saveErpDocument } from '../../lib/firebase';
 import { openProductionCostExcel, uploadProductionCostFile } from '../../lib/productionCostFile';
+import { ProductionRfqViewer } from './ProductionRfqFiles';
+import { productionRfqFiles } from '../../utils/productionRfqFile';
 import { useProductionCosts } from '../../hooks/useProductionCosts';
 import type { ERPLead } from '../../types/erp';
 import { orderTypeLabel } from '../../utils/salesProcess';
@@ -56,7 +58,7 @@ const TEXT: Record<CostSource, {
   SAN_XUAT: {
     title: 'Báo giá sản xuất gửi Kinh doanh',
     intro:
-      'Quản lý sản xuất gửi giá thành và thời gian sản xuất cho Kinh doanh khi đơn có sản xuất. Không bắt buộc: Kinh doanh lập báo giá sau khi có đánh giá của Ban Công nghệ (phân hệ 06).',
+      'Quản lý sản xuất gửi giá thành và thời gian sản xuất cho Kinh doanh khi đơn có sản xuất. Xem tài liệu yêu cầu báo giá do Kinh doanh gửi trên cơ hội. Không bắt buộc đủ tài liệu mới nhập giá. Kinh doanh lập báo giá sau khi có đánh giá của Ban Công nghệ (phân hệ 06).',
     waiting: 'Cơ hội chưa có báo giá sản xuất',
     none: 'Không có cơ hội nào chưa có báo giá sản xuất.',
     enter: 'Nhập giá thành',
@@ -253,6 +255,7 @@ const ProductionCostPanel: React.FC<ProductionCostPanelProps> = ({ onShowToast, 
                   <strong>{lead.code}</strong> · {lead.customerName} · {lead.productInterest || lead.title}
                   <span className="ml-2 text-slate-500">
                     {orderTypeLabel(lead.orderType)} · dự kiến {vnd(lead.estimatedValue || 0)}
+                    {!tech && productionRfqFiles(lead).length > 0 ? ` · ${productionRfqFiles(lead).length} tài liệu` : ''}
                   </span>
                 </span>
                 {allowed(lead) && (
@@ -286,6 +289,7 @@ const ProductionCostPanel: React.FC<ProductionCostPanelProps> = ({ onShowToast, 
           <button disabled={busy} className="rounded-lg bg-slate-900 px-3 py-2 text-xs font-bold text-white disabled:opacity-60">
             Gửi Kinh doanh
           </button>
+          {!tech && selected && <ProductionRfqViewer lead={selected} onToast={onShowToast} />}
           {!tech && (
             <label className="text-xs text-slate-700 md:col-span-4">
               Tệp Excel tính giá (không bắt buộc, một file .xlsx, tối đa 10 MB). Khi sửa, để trống thì giữ tệp đã gửi.

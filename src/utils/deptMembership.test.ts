@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { concurrentLabel, concurrentLinks, deptMembers, normPersonName, resolveSecondmentAccount, type MemberAccount } from './deptMembership';
+import { concurrentLabel, concurrentLinks, deptMembers, isOwnPrimaryUnit, normPersonName, resolveSecondmentAccount, type MemberAccount } from './deptMembership';
 import { SECONDMENT_SEED, blankSecondment, collectSecondments, type Secondment } from './personnelSecondment';
 import {
   DEPARTMENT_CODES,
@@ -177,6 +177,9 @@ assert.equal(deptMembers({ accounts: realLike, departmentCode: 'PHONG_KINH_DOANH
 
 assert.equal(concurrentLabel('KIEM_NHIEM'), 'kiêm nhiệm');
 assert.equal(concurrentLabel('BIET_PHAI'), 'biệt phái');
+assert.equal(isOwnPrimaryUnit({ entity: 'ALL', departmentCode: 'BAN_TONG_GIAM_DOC', departmentName: 'Ban Tổng Giám đốc' }, { entity: 'MVN', hostUnit: 'Ban Giám đốc' }), false);
+assert.equal(isOwnPrimaryUnit({ entity: 'MIG', departmentCode: 'PHONG_KINH_DOANH', departmentName: 'Kinh doanh' }, { entity: 'MIG', hostUnit: 'Chi nhánh 1' }), false);
+assert.equal(isOwnPrimaryUnit({ entity: 'MIG', departmentCode: 'PHONG_KINH_DOANH', departmentName: 'Kinh doanh' }, { entity: 'MIG', hostUnit: 'Kinh doanh' }), true);
 
 
 // ---- Một mục tính vào nhiều phòng (Việc B)
@@ -207,8 +210,9 @@ assert.deepEqual(tungSeedMembers('KHOI_SAN_XUAT_MES', 'MVN'), [['tung', true]]);
 // Kiêm nhiệm ở MVN không thêm vào phòng tại MIG (Tùng ở Sản xuất MIG theo phòng chính, không phải kiêm nhiệm)
 assert.deepEqual(tungSeedMembers('PHONG_KINH_DOANH', 'MIG'), []);
 assert.deepEqual(tungSeedMembers('KHOI_SAN_XUAT_MES', 'MIG'), [['tung', false]]);
+assert.deepEqual(tungSeedMembers('TT_NC_PTSP', 'MIG'), [['tung', true]]);
 const tungLinks = concurrentLinks(tungAccounts, collectSecondments([]), [], ON).filter((l) => l.uid === 'tung');
-assert.deepEqual(tungLinks.map((l) => [l.departmentCode, l.entity]), [['PHONG_KINH_DOANH', 'MVN'], ['KHOI_SAN_XUAT_MES', 'MVN']]);
+assert.deepEqual(tungLinks.map((l) => [l.departmentCode, l.entity]), [['PHONG_KINH_DOANH', 'MVN'], ['KHOI_SAN_XUAT_MES', 'MVN'], ['TT_NC_PTSP', 'MIG']]);
 // Mời họp MVN: Tùng có trong nhóm Kinh doanh và nhóm Sản xuất, đánh dấu kiêm nhiệm ở cả hai
 const tungGroups = departmentGroups(
   tungAccounts.map((a) => ({ id: a.id, fullName: a.fullName, departmentCode: a.departmentCode, departmentName: a.departmentCode, entity: a.entity, status: a.status })),

@@ -3,6 +3,7 @@ import type { ERPTask, ERPUserAccount } from '../types/erp';
 import {
   assignQueries, candidates, canFormalize, countTasks, daysLate, dueState, formalizerNames, inScope, isoOf, matchesFilter, mayAssign, meetingTasks, normalizeTask, scopesFor, searchTask, sortTasks, statusText, viewerActor,
 } from './workAssign';
+import { SECONDMENT_SEED } from './personnelSecondment';
 import { isAssigned, projectTasks } from './assignedTask';
 
 const acc = (id: string, departmentCode: string, role = 'STAFF', extra: Partial<ERPUserAccount> = {}) => ({
@@ -25,6 +26,30 @@ assert.deepEqual(candidates(by('tp'), accounts).map((c) => c.id).sort(), ['nv1',
 assert.deepEqual(candidates(by('troly'), accounts).map((c) => c.id).sort(), ['kt', 'nv1', 'nv2', 'tp', 'troly']);
 assert.deepEqual(candidates(by('nv1'), accounts), []);
 assert.deepEqual(candidates(by('troly'), [acc('kn', 'PHONG_KINH_DOANH', 'STAFF', { extraDeptHeadUntil: { TT_NC_PTSP: 253402214400000 } })])[0].headDepts, ['TT_NC_PTSP'], 'trưởng phòng kiêm nhiệm');
+assert.deepEqual(
+  candidates(by('troly'), [acc('kn2', 'PHONG_MUA_HANG_KHO', 'STAFF', { extraDeptUntil: { PHONG_KINH_DOANH: 253402214400000 } })])[0].memberDepts.sort(),
+  ['PHONG_KINH_DOANH', 'PHONG_MUA_HANG_KHO'],
+  'người kiêm nhiệm hiện ở cả phòng chính và phòng nhận'
+);
+{
+  const dao = acc('dao', 'PHONG_MUA_HANG_KHO', 'STAFF', { fullName: 'Đào Thị Linh' });
+  const row = candidates(by('troly'), [dao], Date.parse('2026-12-20T03:00:00Z'), [])[0];
+  assert.ok(row.memberDepts.includes('PHONG_KINH_DOANH'), 'không cần hồ sơ nhân sự vẫn lọc được phòng kiêm nhiệm từ dữ liệu mẫu');
+  assert.ok(row.concurrentNotes.some((n) => n.includes('30%') && n.includes('MIG')), 'hiện tỷ trọng và công ty kiêm nhiệm');
+  assert.equal(row.concurrentNotes.filter((n) => n.includes('30%')).length, 1);
+}
+{
+  const tung = acc('tung', 'KHOI_SAN_XUAT_MES', 'STAFF', { fullName: 'Hoàng Khánh Tùng' });
+  const row = candidates(by('troly'), [tung], Date.parse('2026-12-20T03:00:00Z'), [])[0];
+  assert.equal(row.concurrentNotes.filter((n) => n.includes('60%')).length, 1, 'KH-SX-KD 60% chỉ ghi một lần');
+  assert.ok(row.concurrentNotes.some((n) => n.includes('MVN') && n.includes('60%')));
+  assert.ok(!row.concurrentNotes.some((n) => /Sản xuất/.test(n) && !n.includes('MVN')), 'không ghi kiêm nhiệm đúng phòng chính');
+}
+{
+  const huy = acc('huy', 'BAN_TONG_GIAM_DOC', 'DEPT_HEAD', { fullName: 'Nguyễn Quang Huy', entity: 'ALL', departmentName: 'Ban Tổng Giám đốc' });
+  const row = candidates(by('troly'), [huy], Date.parse('2026-12-20T03:00:00Z'), [])[0];
+  assert.ok(row.concurrentNotes.some((n) => n.includes('MVN') && n.includes('Ban Giám đốc')), 'tài khoản ALL vẫn hiện kiêm nhiệm Ban Giám đốc MVN');
+}
 
 // Truy vấn: nhân sự thường luôn kèm pháp nhân (rules mới chứng minh được)
 assert.equal(assignQueries(by('troly'), true).length, 1);
@@ -85,3 +110,50 @@ const mixed = [{ id: 'tsk-01' }, { id: 'viec-a-1', assigned: true }, { id: 'tsk-
 assert.deepEqual(projectTasks(mixed).map((x) => x.id), ['tsk-01', 'tsk-oa-m-3']);
 assert.equal(isAssigned(mixed[1]), true);
 console.log('workAssign (giao diện): OK');
+
+// Lãnh đạo đang giữ quyền Admin tối cao vẫn có trong danh sách nhận việc phòng (GY-0024).
+{
+  const heads = (a: ERPUserAccount) => candidates(by('troly'), [a])[0].headDepts;
+  assert.deepEqual(heads(acc('tan', 'BAN_TONG_GIAM_DOC', 'SUPREME_ADMIN', { title: 'Tổng Giám đốc' })), ['BAN_TONG_GIAM_DOC']);
+  assert.deepEqual(heads(acc('qt', 'BAN_TONG_GIAM_DOC', 'SUPREME_ADMIN', { title: 'Quản Trị Hệ Thống' })), []);
+}
+
+// Hai hồ sơ cùng email: chỉ hiện hồ sơ gắn với tài khoản đăng nhập.
+{
+  const uid = 'cUl4gAbCdEfGhIjKlMnOpQrStUv1';
+  const old = acc('usr-supreme-minh', 'BAN_TONG_GIAM_DOC', 'SUPREME_ADMIN', { email: 'Minh@mig.com.vn', title: 'Giám đốc' });
+  const live = acc(uid, 'BAN_TONG_GIAM_DOC', 'SUPREME_ADMIN', { email: 'minh@mig.com.vn', title: 'Giám đốc' });
+  const ids = (list: ERPUserAccount[]) => candidates(by('troly'), list).map((c) => c.id);
+  assert.deepEqual(ids([old, live]), [uid]);
+  assert.deepEqual(ids([live, old]), [uid]);
+  assert.deepEqual(ids([old]), ['usr-supreme-minh'], 'chưa có hồ sơ đăng nhập thì vẫn hiện hồ sơ cũ');
+  assert.deepEqual(ids([old, { ...live, status: 'LOCKED' } as ERPUserAccount]), [], 'tài khoản bị khóa thì hồ sơ cũ cũng không nhận việc');
+  assert.equal(ids([acc('usr-a', 'PHONG_KINH_DOANH', 'STAFF', { email: '' }), acc('usr-b', 'PHONG_KINH_DOANH', 'STAFF', { email: '' })]).length, 2, 'thiếu email thì không gộp');
+}
+
+// Người có hồ sơ cũ trùng email vẫn giữ ghi chú kiêm nhiệm ở hồ sơ đăng nhập, kể cả khi hồ sơ nhân sự còn trỏ tới hồ sơ cũ.
+{
+  const uid = 'cUl4gAbCdEfGhIjKlMnOpQrStUv1';
+  const base = { fullName: 'TS. Hà Trần Minh', email: 'minh@mig.com.vn', entity: 'ALL' as const, departmentName: 'Ban Tổng Giám đốc' };
+  const pair = [acc('usr-supreme-minh', 'BAN_TONG_GIAM_DOC', 'SUPREME_ADMIN', base), acc(uid, 'BAN_TONG_GIAM_DOC', 'SUPREME_ADMIN', base)];
+  const on = Date.parse('2026-12-20T03:00:00Z');
+  const hasMvn = (rows: ReturnType<typeof candidates>) => rows.length === 1 && rows[0].id === uid && rows[0].concurrentNotes.some((n) => n.includes('MVN'));
+  assert.ok(hasMvn(candidates(by('troly'), pair, on, [])));
+  const emp = { id: 'emp-minh', fullName: 'Hà Trần Minh', entity: 'MIG' as const, email: 'minh@mig.com.vn', profileId: 'usr-supreme-minh', secondments: [] };
+  assert.ok(hasMvn(candidates(by('troly'), pair, on, [emp])));
+}
+{
+  const tan = acc('tan', 'BAN_TONG_GIAM_DOC', 'SUPREME_ADMIN', { fullName: 'ThS. Sử Từ Tân', entity: 'ALL', departmentName: 'Ban Tổng Giám đốc' });
+  const row = candidates(by('troly'), [tan], Date.parse('2026-12-20T03:00:00Z'), [])[0];
+  assert.ok(row.concurrentNotes.some((n) => n.includes('Quản lý sản xuất')), 'học vị trước tên không làm mất ghi chú kiêm nhiệm');
+}
+
+// Nhân sự đã kết thúc kiêm nhiệm trên hồ sơ có học vị thì mục mẫu cùng đơn vị không hiện lại.
+{
+  const uid = 'cUl4gAbCdEfGhIjKlMnOpQrStUv1';
+  const minh = acc(uid, 'BAN_TONG_GIAM_DOC', 'SUPREME_ADMIN', { fullName: 'TS. Hà Trần Minh', email: 'minh@mig.com.vn', entity: 'ALL', departmentName: 'Ban Tổng Giám đốc' });
+  const ended = { ...SECONDMENT_SEED.find((x) => x.id.includes('ha-tran-minh-mvn'))!, id: 'that-1', personName: 'TS. Hà Trần Minh', status: 'ENDED' as const, endDate: '2026-12-01' };
+  const emp = { id: 'emp-minh', fullName: 'TS. Hà Trần Minh', entity: 'MIG' as const, email: 'minh@mig.com.vn', secondments: [ended] };
+  const row = candidates(by('troly'), [minh], Date.parse('2026-12-20T03:00:00Z'), [emp])[0];
+  assert.ok(!row.concurrentNotes.some((n) => n.includes('MVN')), JSON.stringify(row.concurrentNotes));
+}

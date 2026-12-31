@@ -39,6 +39,7 @@ import { rdContractModelIssue } from '../../utils/rdOrder';
 import { buildPriceConfirm, buildPriceRejection, canConfirmPrice, canRejectPrice, priceConfirmIssue, priceRejectIssue } from '../../utils/priceConfirm';
 import { applyPriceRevision, priceRevisionMessage, quoteIssueLabel, quoteIssueStep, sellingTotals } from '../../utils/quoteIssue';
 import { leadQuoteBlock, leadQuoteId } from '../../utils/leadQuoteGuard';
+import { defaultQuoteType, QUOTE_TYPE_LABELS, QUOTE_TYPES, type QuoteType } from '../../utils/quoteType';
 import { headReviewBlocksApproval, headReviewReturned, isRdOrderType, rdTechGateIssue } from '../../utils/rdHeadReview';
 import { HeadReviewBlock } from './HeadReviewBlock';
 import { PhaseTag, PlanLoadPreview, ProductionMilestoneFields, RdTemplateButton } from './ProductionPlanFields';
@@ -913,6 +914,7 @@ export function OpportunityQuoteButton({
   const { customers, quotes, approvals, currentUser, salesSettings, upsertQuote, upsertLead, upsertApproval } = useERP();
   const [open, setOpen] = useState(false);
   const [lines, setLines] = useState<PriceCostLine[]>([]);
+  const [quoteType, setQuoteType] = useState<QuoteType>(() => defaultQuoteType(lead.orderType));
   const settings = resolveSalesSettings(salesSettings, lead.entity);
   const costGate = productionCostGate(lead, useProductionCosts(currentUser));
 
@@ -951,6 +953,7 @@ export function OpportunityQuoteButton({
         sellUnit: subtotal
       }
     ]);
+    setQuoteType(defaultQuoteType(lead.orderType));
     setOpen(true);
   };
 
@@ -995,6 +998,7 @@ export function OpportunityQuoteButton({
                   customerPosition: cust?.position || 'Giám đốc',
                   customerPhone: cust?.phone || lead.phone,
                   subject: lead.title,
+                  quoteType,
                   items: lines.map((line) => ({
                     id: line.id,
                     itemCode: 'HANG-MUC',
@@ -1057,6 +1061,20 @@ export function OpportunityQuoteButton({
           >
             <h4 className="text-sm font-bold">Tờ trình giá — {lead.code}</h4>
             <p className="text-slate-500">Một tờ trình gồm giá vốn, biên lợi nhuận và giá bán.</p>
+            <label className="block font-semibold text-slate-700">
+              Loại báo giá
+              <select
+                value={quoteType}
+                onChange={(e) => setQuoteType(e.target.value as QuoteType)}
+                className="mt-1 w-full rounded-lg border border-slate-300 p-2 font-normal"
+              >
+                {QUOTE_TYPES.map((type) => (
+                  <option key={type} value={type}>
+                    {QUOTE_TYPE_LABELS[type]}
+                  </option>
+                ))}
+              </select>
+            </label>
             <div className="grid grid-cols-12 gap-2 text-[10px] font-bold uppercase text-slate-400">
               <span className="col-span-4">Hạng mục</span>
               <span className="col-span-2">SL</span>

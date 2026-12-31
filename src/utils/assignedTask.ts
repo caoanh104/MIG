@@ -3,6 +3,7 @@
  * File nhỏ, không phụ thuộc gì, để ERPContext và phân hệ 13 dùng được.
  */
 import type { ERPTask } from '../types/erp';
+import type { AssignFile } from '../../functions/src/workAssignFiles';
 
 export type AssignSource = 'MEETING' | 'DIRECTIVE' | 'OTHER';
 
@@ -31,6 +32,10 @@ export interface AssignedTask extends ERPTask {
   viaName?: string;
   sourceKind: AssignSource;
   sourceText: string;
+  /** Dự án, hợp đồng của việc do người giao ghi; '' = chưa ghi. */
+  workProject: string;
+  /** Tệp kết quả, tệp trao đổi. */
+  files: AssignFile[];
   /** YYYY-MM-DD; '' = chưa đặt hạn (kết luận họp cũ). */
   dueIso: string;
   createdAt: string;

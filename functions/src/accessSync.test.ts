@@ -51,6 +51,16 @@ const claims = {
   migPcostRdEnt: 'MIG',
   migPcostRdExp: 14,
   migPcostRdScope: 'record',
+  migHrUp: 'MIG/emp-mig',
+  migHrUpExp: 1710000000000,
+  migHrRd: 'MIG/emp-mig',
+  migHrRdExp: 1710000000000,
+  migRfqUp: 'lead-081',
+  migRfqUpEnt: 'MIG',
+  migRfqUpExp: 15,
+  migRfqRd: 'lead-081',
+  migRfqRdEnt: 'MIG',
+  migRfqRdExp: 16,
   migStaff: true,
   passwordResetRequired: true,
   support: true,
@@ -133,6 +143,9 @@ for (const key of [
   'migNcrUp', 'migNcrUpExp', 'migNcrRd', 'migNcrRdExp',
   'migPcostUp', 'migPcostUpEnt', 'migPcostUpExp',
   'migPcostRd', 'migPcostRdEnt', 'migPcostRdExp', 'migPcostRdScope',
+  'migHrUp', 'migHrUpExp', 'migHrRd', 'migHrRdExp',
+  'migRfqUp', 'migRfqUpEnt', 'migRfqUpExp',
+  'migRfqRd', 'migRfqRdEnt', 'migRfqRdExp',
 ]) {
   assert.equal(demoted[key as keyof typeof demoted], undefined, 'demote must revoke ' + key);
 }
@@ -189,12 +202,14 @@ const unchangedDocClaim = alignClaims({
   migDocRd: 'MIG/doc-mig-kh-04/doc-mig-kh-04-r-a', migDocRdExp: 1710000000000,
   migNcrRd: 'MIG/ncr-1', migNcrRdExp: 1710000000000,
   migPcostRd: 'pcost-lead-01', migPcostRdEnt: 'MIG', migPcostRdExp: 14, migPcostRdScope: 'record',
+  migRfqRd: 'lead-081', migRfqRdEnt: 'MIG', migRfqRdExp: 16,
 }, base());
 assert.equal(unchangedDocClaim.changed, false, 'unchanged staff privileges must not trigger grant revocation');
 assert.equal(unchangedDocClaim.claims.migDocRd, 'MIG/doc-mig-kh-04/doc-mig-kh-04-r-a');
 assert.equal(unchangedDocClaim.claims.migNcrRd, 'MIG/ncr-1');
 assert.equal(unchangedDocClaim.claims.migPcostRd, 'pcost-lead-01');
 assert.equal(unchangedDocClaim.claims.migPcostRdScope, 'record');
+assert.equal(unchangedDocClaim.claims.migRfqRd, 'lead-081');
 
 assert.equal(emailFallbackAllowed({
   profileId: 'usr-1',
