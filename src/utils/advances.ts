@@ -332,8 +332,16 @@ export function advanceStates(
 // Chứng từ kế toán
 // ---------------------------------------------------------------------------
 
-function voucherCode(prefix: 'PC' | 'PT' | 'QT', today: string, stamp: number): string {
+function voucherCode(prefix: 'PC', today: string, stamp: number): string {
   return `${prefix}-${today.slice(0, 4)}-${stamp.toString(36)}${Math.random().toString(36).slice(2, 5)}`.slice(0, 64);
+}
+
+/**
+ * Số chứng từ quyết toán / hoàn ứng suy từ mã tạm ứng, không theo giờ bấm. Ghi nhiều chứng từ mà mất mạng giữa chừng,
+ * hoặc hai người cùng bấm ghi sổ, thì lần sau ghi đè đúng chứng từ cũ, không ghi Có 141 hai lần.
+ */
+function fixedCode(prefix: 'PT' | 'QT', today: string, advanceId: string, suffix: string): string {
+  return `${prefix}-${today.slice(0, 4)}-${advanceId.replace(/^adv-/, '')}${suffix}`.slice(0, 64);
 }
 
 function cashPosting(input: {
@@ -451,8 +459,8 @@ export function buildSettlementEntries(input: {
     if (!(amount > 0)) continue;
     i += 1;
     entries.push({
-      id: `exp-advqt-${stamp.toString(36)}-${i}`,
-      code: voucherCode('QT', input.today, stamp + i),
+      id: `exp-advqt-${state.advanceId}-${i}`,
+      code: fixedCode('QT', input.today, state.advanceId, `-${i}`),
       date: input.todayVi,
       category,
       recipient: req.requester,
@@ -506,8 +514,8 @@ function refundEntry(input: {
     ok: true,
     value: {
       // Không dùng tiền tố ptj-{mã}: đó là dòng định khoản của phiếu thu khách hàng (erp_payments).
-      id: `exp-advht-${input.stamp.toString(36)}`,
-      code: voucherCode('PT', input.today, input.stamp),
+      id: `exp-advht-${state.advanceId}`,
+      code: fixedCode('PT', input.today, state.advanceId, '-hu'),
       date: input.todayVi,
       partnerName: req.requester,
       recipient: req.requester,

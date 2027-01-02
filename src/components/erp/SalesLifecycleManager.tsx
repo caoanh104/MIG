@@ -16,6 +16,7 @@ import { PRODUCTS_LIST, SUBSYSTEMS, kd04CatalogFor } from '../../data/migData';
 import { bomIsComplete, bomLinesFromContractItems, bomTotal, ProjectBomLine } from '../../utils/projectBom';
 import { isGeneratedInvoiceNumber } from '../../utils/invoiceNumber';
 import { endOfYear, quarterLabel, startOfYear, vietnamDate, vietnamYear } from '../../utils/vietnamYear';
+import { vatPercentOn, vietnamIsoDay } from '../../../functions/src/vatRate';
 import { isCertainlyNotSaved, newAttemptId, nextCollectionCode, receiptErrorMessage } from '../../utils/receiptCode';
 import { nextSeriesCode, nextSeriesNumber } from '../../utils/seriesCode';
 import { findSavedReceipt } from '../../lib/receiptClaim';
@@ -1339,7 +1340,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
       basePrice: committed.basePrice,
       listPrice: committed.listPrice,
       costPrice: committed.costPrice,
-      vatRate: polServiceType === 'SUBSCRIPTION' || polServiceType === 'SOFTWARE_LICENSE' ? 8 : 10,
+      vatRate: vatPercentOn(polServiceType === 'SUBSCRIPTION' || polServiceType === 'SOFTWARE_LICENSE' ? 8 : 10, vietnamIsoDay(Date.now())),
       customerCategory: polCustCat,
       minQuantity: existingPol?.minQuantity ?? 1,
       maxDiscountPercentWithoutApproval: committed.maxDiscountPercentWithoutApproval,

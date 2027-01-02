@@ -10,6 +10,7 @@
  * Lưu trong `erp_finance_entries` (collection sẵn có) với `kind: E_INVOICE`, id `einv-…`; không phải chứng từ ghi sổ.
  * `status` giữ PENDING cho đến khi phát hành (APPROVED): rules hiện có chỉ cho Kế toán trưởng / Ban TGĐ đổi status.
  */
+import { reducedVatAllowed } from '../../functions/src/vatRate';
 import { voucherAmountInWords } from './amountInWords';
 import type { CompanyEntity, DateRange } from './types';
 
@@ -105,6 +106,18 @@ export interface EInvoice {
   note: string;
   exportedAt: string;
   revenueJournalId: string;
+  /** Hóa đơn cũ (ký hiệu, số, ngày) mà hóa đơn này điều chỉnh hoặc thay thế. Trống: hóa đơn thường. */
+  originalInvoice?: string;
+  /**
+   * YYYY-MM-DD: ngày giao hàng / hoàn thành dịch vụ, kế toán tự ghi khi khác ngày lập. Trống: theo ngày lập.
+   * Thuế suất theo thời điểm phải lập hóa đơn, nên hàng giao tới hết 31/12/2026 mà lập muộn vẫn được 8%.
+   */
+  deliveryDate?: string;
+  /**
+   * Chênh lệch làm tròn cộng vào tiền thuế (-1, 0 hoặc 1 đồng) để tổng thanh toán khớp đúng đề nghị thanh toán đã gồm thuế.
+   * Sửa dòng hàng thì tính lại (withLines).
+   */
+  taxRounding?: number;
 }
 
 export interface RateTotal {
@@ -141,8 +154,13 @@ export function lineAmount(line: Pick<InvoiceLine, 'quantity' | 'unitPrice' | 'd
   return line.nature === 3 ? -Math.abs(value) : line.nature === 2 ? 0 : value;
 }
 
-/** Tổng theo từng thuế suất; thuế tính trên tổng thành tiền của nhóm, làm tròn đồng. */
-export function invoiceTotals(lines: readonly InvoiceLine[]): InvoiceTotals {
+function roundingOf(value: unknown): number {
+  const x = Math.round(Number(value) || 0);
+  return Math.abs(x) === 1 ? x : 0;
+}
+
+/** Tổng theo từng thuế suất; thuế tính trên tổng thành tiền của nhóm, làm tròn đồng. `taxRounding`: xem EInvoice. */
+export function invoiceTotals(lines: readonly InvoiceLine[], taxRounding = 0): InvoiceTotals {
   const groups = new Map<TaxRate, number>();
   let discount = 0;
   for (const line of lines) {
@@ -154,10 +172,62 @@ export function invoiceTotals(lines: readonly InvoiceLine[]): InvoiceTotals {
     const net = groups.get(rate) || 0;
     return { rate, net, tax: Math.round(net * RATE_VALUE[rate]) };
   });
+  const taxed = byRate.find((r) => r.tax > 0);
+  if (taxed) taxed.tax += roundingOf(taxRounding);
   const net = byRate.reduce((s, r) => s + r.net, 0);
   const tax = byRate.reduce((s, r) => s + r.tax, 0);
   const total = net + tax;
   return { byRate, net, tax, discount, total, totalInWords: voucherAmountInWords(total, 'VND') };
+}
+
+/** Thuế suất theo ngày lập: 8% đã hết hiệu lực thì về 10%. */
+export function taxRateOn(rate: TaxRate, issueDate: string): TaxRate {
+  return rate === '8%' && !reducedVatAllowed(issueDate) ? '10%' : rate;
+}
+
+type RateBasis = Pick<EInvoice, 'issueDate' | 'originalInvoice' | 'deliveryDate'>;
+
+/**
+ * Được dùng 8%: lập hoặc giao hàng, hoàn thành tới hết 31/12/2026; hoặc điều chỉnh, thay thế cho hóa đơn cũ
+ * (giữ thuế suất của hóa đơn cũ).
+ */
+export function mayUseReducedRate(invoice: RateBasis): boolean {
+  return reducedVatAllowed(invoice.issueDate) || reducedVatAllowed(invoice.deliveryDate || '') || Boolean(invoice.originalInvoice?.trim());
+}
+
+/** Lời nhắc khi hóa đơn lập sau ngày giao hàng / hoàn thành. Chỉ nhắc, không chặn. */
+export function lateInvoiceNotice(invoice: Pick<EInvoice, 'issueDate' | 'deliveryDate'>): string {
+  return invoice.deliveryDate && invoice.deliveryDate < invoice.issueDate
+    ? 'Hóa đơn lập muộn hơn ngày giao, hỏi kế toán trưởng trước khi phát hành.'
+    : '';
+}
+
+/** Hóa đơn có dòng 8% mà ngày lập đã quá hạn áp dụng. */
+export function hasExpiredRate(invoice: RateBasis & Pick<EInvoice, 'lines'>): boolean {
+  return !mayUseReducedRate(invoice) && invoice.lines.some((line) => line.nature !== 4 && line.taxRate === '8%');
+}
+
+/**
+ * Đổi ngày lập. Ký hiệu chứa năm lập nên sang năm khác thì ký hiệu đổi theo và số phải đánh lại,
+ * nếu không hóa đơn không xuất được file mà màn hình không có chỗ sửa ký hiệu.
+ */
+export function withIssueDate(invoice: EInvoice, issueDate: string): EInvoice {
+  const next = { ...invoice, issueDate };
+  if (!/^20\d{2}-\d{2}-\d{2}$/.test(issueDate) || !SERIES.test(invoice.series)) return next;
+  const series = `${invoice.series.charAt(0)}${issueDate.slice(2, 4)}${invoice.series.slice(3)}`;
+  return series === invoice.series ? next : { ...next, series, number: 0 };
+}
+
+/**
+ * Sửa dòng hàng. Phần làm tròn tính lại theo số đề nghị thanh toán đã gồm thuế (`requested`): lệch đúng 1 đồng thì bù,
+ * ví dụ khi kế toán chọn lại 8% cho hàng đã giao trong năm 2026; lệch hơn là số khác hẳn thì không bù.
+ */
+export function withLines(invoice: EInvoice, lines: InvoiceLine[], requested = 0): EInvoice {
+  return { ...invoice, lines, taxRounding: requested > 0 ? roundingOf(Math.round(requested) - invoiceTotals(lines).total) : 0 };
+}
+
+export function withCurrentRates(invoice: EInvoice, requested = 0): EInvoice {
+  return withLines(invoice, invoice.lines.map((line) => ({ ...line, taxRate: taxRateOn(line.taxRate, invoice.issueDate) })), requested);
 }
 
 const TAX_ID = /^\d{10}(-\d{3})?$/;
@@ -185,9 +255,15 @@ export function validateInvoice(invoice: EInvoice): string | null {
     if (!line.unit.trim()) return `Dòng ${i + 1}: nhập đơn vị tính.`;
     if (!(line.quantity > 0)) return `Dòng ${i + 1}: số lượng phải lớn hơn 0.`;
     if (!(line.unitPrice >= 0) || !Number.isFinite(line.unitPrice)) return `Dòng ${i + 1}: đơn giá không hợp lệ.`;
+    if (!(line.discount >= 0) || line.discount > Math.round(line.quantity * line.unitPrice)) {
+      return `Dòng ${i + 1}: chiết khấu không được âm hoặc lớn hơn tiền hàng của dòng.`;
+    }
     if (!TAX_RATES.includes(line.taxRate)) return `Dòng ${i + 1}: chọn thuế suất.`;
+    if (line.taxRate === '8%' && !mayUseReducedRate(invoice)) {
+      return `Dòng ${i + 1}: thuế suất 8% chỉ dùng cho hóa đơn lập đến hết ngày 31/12/2026. Đổi sang 10%, hoặc ghi ngày giao hàng nếu đã giao trong năm 2026, hoặc ghi hóa đơn cũ nếu đây là hóa đơn điều chỉnh, thay thế.`;
+    }
   }
-  if (!(invoiceTotals(invoice.lines).total > 0)) return 'Tổng tiền thanh toán phải lớn hơn 0.';
+  if (!(invoiceTotals(invoice.lines, invoice.taxRounding).total > 0)) return 'Tổng tiền thanh toán phải lớn hơn 0.';
   return null;
 }
 
@@ -257,7 +333,7 @@ function party(name: 'NBan' | 'NMua', p: InvoiceParty): string {
 
 /** Dữ liệu hóa đơn dạng XML để nạp vào phần mềm hóa đơn. Chưa ký số, chưa có mã CQT. */
 export function invoiceXml(invoice: EInvoice, settings: Pick<InvoiceSettings, 'formatVersion' | 'providerTaxId'>): string {
-  const totals = invoiceTotals(invoice.lines);
+  const totals = invoiceTotals(invoice.lines, invoice.taxRounding);
   let stt = 0;
   const items = invoice.lines
     .map((line) => {
@@ -402,7 +478,10 @@ export function readInvoice(raw: Record<string, unknown>): EInvoice | null {
     paymentRequestId: str(raw.paymentRequestId, 120),
     note: str(raw.note, 2000),
     exportedAt: str(raw.exportedAt, 40),
-    revenueJournalId: str(raw.revenueJournalId, 120)
+    revenueJournalId: str(raw.revenueJournalId, 120),
+    originalInvoice: str(raw.originalInvoice, 200),
+    deliveryDate: /^\d{4}-\d{2}-\d{2}$/.test(str(raw.deliveryDate, 10)) ? str(raw.deliveryDate, 10) : '',
+    taxRounding: roundingOf(raw.taxRounding)
   };
 }
 
@@ -415,7 +494,7 @@ export function readInvoices(entries: readonly Record<string, unknown>[]): EInvo
 
 /** Bản ghi lưu vào erp_finance_entries. `amount` = 0: hóa đơn không phải chứng từ ghi sổ. */
 export function invoicePayload(invoice: EInvoice, extra: { preparedBy?: string; status?: string } = {}): { id: string } & Record<string, unknown> {
-  const totals = invoiceTotals(invoice.lines);
+  const totals = invoiceTotals(invoice.lines, invoice.taxRounding);
   return {
     id: invoice.id,
     kind: E_INVOICE_KIND,
@@ -448,6 +527,9 @@ export function invoicePayload(invoice: EInvoice, extra: { preparedBy?: string; 
     note: invoice.note,
     exportedAt: invoice.exportedAt,
     revenueJournalId: invoice.revenueJournalId,
+    originalInvoice: (invoice.originalInvoice || '').trim(),
+    deliveryDate: invoice.deliveryDate || '',
+    taxRounding: roundingOf(invoice.taxRounding),
     ...(extra.preparedBy ? { preparedBy: extra.preparedBy } : {})
   };
 }
@@ -491,6 +573,14 @@ export function contractRate(contract: ContractLike): TaxRate {
   return '10%';
 }
 
+/** Lời nhắc khi hợp đồng tính thuế 8% mà hóa đơn phải lập 10%. Rỗng nếu không đổi thuế suất. */
+export function raisedRateNotice(contract: ContractLike, issueDate: string, paymentRequestId?: string): string {
+  // Lập theo đợt thì cả đợt dùng thuế suất chung của hợp đồng; lập theo dòng hàng thì xét từng dòng.
+  const reduced = contractRate(contract) === '8%' || (!paymentRequestId && (contract.items || []).some((item) => item.taxRate === 8));
+  if (!reduced || reducedVatAllowed(issueDate)) return '';
+  return 'Hợp đồng này tính thuế 8%. Hóa đơn lập từ 01/01/2027 phải tính 10%, nên giá chưa thuế giữ nguyên và tổng tiền cao hơn số đã báo khách. Báo lại khách trước khi phát hành. Nếu hàng đã giao hoặc nghiệm thu trong năm 2026, ghi ngày giao để chọn lại 8%.';
+}
+
 export function blankInvoice(entity: CompanyEntity, settings: InvoiceSettings, seller: InvoiceParty, issueDate: string, now = Date.now()): EInvoice {
   return {
     id: `einv-${now.toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
@@ -514,13 +604,17 @@ export function blankInvoice(entity: CompanyEntity, settings: InvoiceSettings, s
     paymentRequestId: '',
     note: '',
     exportedAt: '',
-    revenueJournalId: ''
+    revenueJournalId: '',
+    originalInvoice: '',
+    deliveryDate: '',
+    taxRounding: 0
   };
 }
 
 /**
  * Hóa đơn nháp từ hợp đồng. Có đề nghị thanh toán: một dòng theo đợt, số đề nghị coi là ĐÃ GỒM thuế (tách ngược theo
  * thuế suất của hợp đồng). Không có: lấy các dòng hàng của hợp đồng.
+ * Thuế suất trên hóa đơn theo NGÀY LẬP: hợp đồng tính 8% mà lập hóa đơn từ 01/01/2027 thì giữ giá chưa thuế, tính thuế 10%.
  */
 export function invoiceFromContract(
   contract: ContractLike,
@@ -538,6 +632,7 @@ export function invoiceFromContract(
   };
   const request = paymentRequestId ? (contract.paymentRequests || []).find((r) => r.id === paymentRequestId) : undefined;
   let lines: InvoiceLine[];
+  let taxRounding = 0;
   if (request) {
     const gross = Math.round(Number(request.requestedAmount) || 0);
     const net = Math.round(gross / (1 + RATE_VALUE[rate]));
@@ -553,6 +648,8 @@ export function invoiceFromContract(
         taxRate: rate
       }
     ];
+    // Tách ngược rồi làm tròn có thể lệch 1 đồng so với số khách phải trả; đổi thuế suất theo ngày lập thì tổng đã khác hẳn.
+    if (taxRateOn(rate, base.issueDate) === rate) taxRounding = roundingOf(gross - invoiceTotals(lines).total);
   } else {
     lines = (contract.items || []).map((item) => ({
       nature: 1 as LineNature,
@@ -569,7 +666,8 @@ export function invoiceFromContract(
     ...base,
     entity: contract.entity,
     buyer,
-    lines,
+    lines: lines.map((line) => ({ ...line, taxRate: taxRateOn(line.taxRate, base.issueDate) })),
+    taxRounding,
     contractId: contract.id,
     contractCode: contract.code,
     paymentRequestId: request?.id || '',
@@ -583,7 +681,7 @@ export function invoiceFromContract(
 
 /** Nợ 131 / Có 5111..5113 (giá chưa thuế) và Nợ 131 / Có 3331 (thuế), gắn người mua, mã hợp đồng, tham chiếu hóa đơn. */
 export function revenueLines(invoice: EInvoice, revenueAccount = '511', outputVatAccount = '3331') {
-  const totals = invoiceTotals(invoice.lines);
+  const totals = invoiceTotals(invoice.lines, invoice.taxRounding);
   const partner = invoice.buyer.name || invoice.buyer.buyerName || '';
   const ref = `HD:${invoice.series}-${invoice.number}`;
   const label = `HĐ ${invoice.series} số ${invoice.number}`;
@@ -597,6 +695,67 @@ export function revenueLines(invoice: EInvoice, revenueAccount = '511', outputVa
     lines.push({ debitAccount: '131', creditAccount: outputVatAccount, amount: totals.tax, partner, contractCode: invoice.contractCode, note: `Thuế GTGT đầu ra ${label}`, ref });
   }
   return lines;
+}
+
+/**
+ * Hóa đơn đã có bút toán doanh thu chưa. Bút toán bị Kế toán trưởng từ chối thì coi như chưa có, để lập lại được.
+ * Không thấy chứng từ trong danh sách đang tải thì coi là đã có, tránh ghi doanh thu hai lần.
+ */
+export function revenuePosted(
+  invoice: Pick<EInvoice, 'series' | 'number' | 'revenueJournalId'>,
+  entries: readonly { id?: string; status?: string }[],
+  usedRefs: ReadonlySet<string>
+): boolean {
+  if (usedRefs.has(`HD:${invoice.series}-${invoice.number}`)) return true;
+  if (!invoice.revenueJournalId) return false;
+  return !entries.some((entry) => entry.id === invoice.revenueJournalId && entry.status === 'REJECTED');
+}
+
+/**
+ * Các hóa đơn khác của cùng hợp đồng: tổng đã lập và có trùng đợt thanh toán không.
+ * Bỏ bản đã hủy, và hóa đơn điều chỉnh / thay thế vì hóa đơn cũ đã được tính.
+ */
+export function contractInvoiced(
+  invoices: readonly EInvoice[],
+  current: Pick<EInvoice, 'id' | 'contractId' | 'paymentRequestId'>
+): { total: number; net: number; sameRequest: boolean } {
+  const others = current.contractId
+    ? invoices.filter((inv) => inv.contractId === current.contractId && inv.id !== current.id && inv.state !== 'CANCELLED' && !inv.originalInvoice?.trim())
+    : [];
+  return {
+    total: others.reduce((sum, inv) => sum + invoiceTotals(inv.lines, inv.taxRounding).total, 0),
+    net: others.reduce((sum, inv) => sum + invoiceTotals(inv.lines).net, 0),
+    sameRequest: Boolean(current.paymentRequestId) && others.some((inv) => inv.paymentRequestId === current.paymentRequestId)
+  };
+}
+
+/**
+ * Nhắc khi hóa đơn đang lập trùng đợt thanh toán hoặc làm tổng hóa đơn vượt giá trị hợp đồng. Chỉ nhắc, không chặn.
+ * So giá chưa thuế (hợp đồng có ghi, hoặc tách được theo thuế suất của các dòng hàng), để hợp đồng 8% lập hóa đơn 10%
+ * không bị báo vượt chỉ vì thuế suất đổi. Hợp đồng không ghi thuế suất thì so tổng đã gồm thuế.
+ */
+export function overInvoicedNotice(
+  invoice: EInvoice,
+  invoices: readonly EInvoice[],
+  contract: Pick<ContractLike, 'value'> & Partial<Pick<ContractLike, 'code' | 'subtotalValue' | 'taxAmount' | 'items'>> | undefined
+): string {
+  if (!contract || invoice.originalInvoice?.trim()) return '';
+  const others = contractInvoiced(invoices, invoice);
+  if (others.sameRequest) return 'Đợt thanh toán này đã có hóa đơn khác. Kiểm tra danh sách hóa đơn trước khi lập thêm.';
+  const own = invoiceTotals(invoice.lines, invoice.taxRounding);
+  const value = Number(contract.value) || 0;
+  const rated = new Set((contract.items || []).map((item) => item.taxRate).filter((rate) => typeof rate === 'number'));
+  const net = Number(contract.subtotalValue) > 0
+    ? Number(contract.subtotalValue)
+    : rated.size === 1 ? Math.round(value / (1 + RATE_VALUE[rateFromPercent([...rated][0])])) : 0;
+  const beforeTax = net > 0;
+  const limit = beforeTax ? net : value;
+  const before = beforeTax ? others.net : others.total;
+  const total = before + (beforeTax ? own.net : own.total);
+  // Cho lệch vài đồng do làm tròn từng đợt.
+  if (!(limit > 0) || total <= limit + 10) return '';
+  const vnd = (value: number) => `${Math.round(value).toLocaleString('vi-VN')} đ`;
+  return `Hợp đồng ${contract.code || invoice.contractCode} trị giá ${vnd(limit)}${beforeTax ? ' chưa thuế' : ''}, đã lập hóa đơn ${vnd(before)}. Thêm hóa đơn này là ${vnd(total)}, vượt giá trị hợp đồng.`;
 }
 
 export interface OutputVatRow {
@@ -628,7 +787,7 @@ export function outputVatLedger(invoices: readonly EInvoice[], entity: CompanyEn
       notIssued.push(invoice);
       continue;
     }
-    for (const part of invoiceTotals(invoice.lines).byRate) {
+    for (const part of invoiceTotals(invoice.lines, invoice.taxRounding).byRate) {
       rows.push({ invoice, rate: part.rate, net: part.net, tax: part.tax });
       const g = groups.get(part.rate) || { rate: part.rate, net: 0, tax: 0 };
       g.net += part.net;
