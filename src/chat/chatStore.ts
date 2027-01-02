@@ -235,11 +235,24 @@ export function sendRecord(
 
 /** Thu hồi trong 15 phút: đặt `recalledAt`, xoá `text` và `attachments`. */
 export async function recallMessage(roomId: string, messageId: string): Promise<void> {
-  await updateDoc(doc(messagesCol(roomId), messageId), {
+  const ref = doc(messagesCol(roomId), messageId);
+  const before = (await getDoc(ref)).data() as ChatMessage | undefined;
+  await updateDoc(ref, {
     recalledAt: serverTimestamp(),
     text: deleteField(),
     attachments: deleteField(),
   });
+  // Danh sách phòng chép sẵn nội dung tin cuối: tin vừa thu hồi là tin cuối thì thay luôn dòng đó.
+  if (!before) return;
+  try {
+    const roomRef = doc(db, CHAT_ROOMS, roomId);
+    const shown = (await getDoc(roomRef)).data()?.lastMessagePreview;
+    if (shown && shown === messagePreview(before, true)) {
+      await updateDoc(roomRef, { lastMessagePreview: messagePreview({ ...before, recalledAt: before.createdAt }, true) });
+    }
+  } catch (err) {
+    warn('cập nhật dòng xem trước sau khi thu hồi')(err);
+  }
 }
 
 /** Ghim / bỏ ghim (tối đa 20, kiểm tra ở giao diện bằng togglePin). */
