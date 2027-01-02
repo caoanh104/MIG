@@ -19,6 +19,12 @@
   animation: none !important;
 }
 
+/* Cửa sổ cao hơn màn hình (điện thoại, máy tính xách tay) phải cuộn được tới nút Lưu ở cuối. */
+[role='dialog'].items-center > :is(div, form):first-child:not([class*='max-h-']) {
+  max-height: calc(100dvh - 2rem);
+  overflow-y: auto;
+}
+
 /*
  * GY-0001 bước 3: bảng màu đơn sắc toàn hệ thống.
  * Một màu nhận diện (blue), còn lại xám (slate).

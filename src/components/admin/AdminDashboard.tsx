@@ -686,6 +686,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             </div>
           </div>
 
+          <DemoDataBanner message="Trang web công khai chưa lấy bài viết và banner từ đây: xuất bản xong chỉ đổi trạng thái trong danh sách, khách chưa thấy." />
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
             <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 space-y-3 text-xs">
               <h4 className="font-bold text-slate-900 flex items-center gap-2">
@@ -702,11 +703,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 />
               </div>
               <div>
-                <label className="block text-slate-600 mb-1 font-medium">Khẩu hiệu định vị:</label>
+                <label className="block text-slate-600 mb-1 font-medium">Khẩu hiệu định vị (chỉ xem):</label>
                 <input
                   type="text"
-                  defaultValue="Doanh nghiệp Khoa học & Công nghệ Make in Vietnam"
-                  className="w-full p-2 bg-white border border-slate-300 rounded-lg text-xs"
+                  readOnly
+                  value="Doanh nghiệp Khoa học & Công nghệ Make in Vietnam"
+                  className="w-full p-2 bg-slate-100 border border-slate-200 rounded-lg text-xs text-slate-600"
                 />
               </div>
               <button
@@ -760,11 +762,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               </h4>
               <p className="text-slate-600">
                 Chỉ các sản phẩm đã hoàn tất chứng nhận hợp chuẩn/hợp quy và được duyệt mới hiển thị trên website công khai.
+                Danh sách này chỉ để xem, chưa đổi được ở đây.
               </p>
               <div className="space-y-1.5 max-h-48 overflow-y-auto">
                 {PRODUCTS_LIST.map((p) => (
                   <label key={p.id} className="flex items-center gap-2 p-2 bg-white rounded-lg border border-slate-200">
-                    <input type="checkbox" checked={Boolean(p.publishedOnWebsite)} disabled className="rounded text-blue-600" />
+                    <input type="checkbox" checked={p.publishedOnWebsite} disabled readOnly className="rounded text-blue-600" />
                     <span className="font-semibold text-slate-800">{p.code}</span>
                     <span className="text-[10px] text-slate-500 truncate">- {p.name}</span>
                   </label>

@@ -85,6 +85,7 @@ import { defaultContractPeriod, quarterLabel, vietnamDate, vietnamYear } from '.
 import { nextSeriesCode } from '../utils/seriesCode';
 import { freeContractCodeFromQuote } from '../utils/contractNumber';
 import { claimReceiptCode } from '../lib/receiptClaim';
+import { receiptContractFields } from '../utils/installmentWrite';
 import { emulatorLoginEnabled, provisionEmulatorLogin } from '../lib/provisionLogin';
 import { buildPortalAccount, findPortalCustomerByEmail } from '../lib/portalCustomer';
 import { BLOCKED_STAFF_MESSAGE, messageForDisabledAuth, UNREADABLE_STAFF_MESSAGE } from '../lib/staffProfile';
@@ -1817,17 +1818,18 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             updatedAt: new Date().toISOString()
           };
           const ctDocId = sanitizeDocId(updatedContractForState.id);
-          const ctPayload = {
-            ...updatedContractForState,
+          // Chỉ ghi phần tiền. Gửi cả hợp đồng thì hợp đồng đã ký mà thiếu trường tổng tiền bị từ chối (khóa nội dung),
+          // kéo theo không lưu được phiếu thu; đồng thời đè mất phần người khác vừa sửa, gồm đợt thanh toán vừa thêm.
+          const ctPayload: Record<string, unknown> = {
             id: ctDocId,
-            customerName: updatedContractForState.partnerName,
-            subtotal: updatedContractForState.subtotalValue ?? updatedContractForState.value,
-            totalValue: updatedContractForState.value,
-            remainingAmount: Math.max(0, updatedContractForState.value - newPaidAmount)
-          } as Record<string, unknown>;
-          delete ctPayload.signToken;
-          // Phiếu mới không đổi đợt thanh toán: ghi lại danh sách đang mở có thể đè mất đề nghị người khác vừa thêm.
-          delete ctPayload.paymentRequests;
+            ...receiptContractFields(
+              targetContract as Partial<ERPContract> & Record<string, unknown>,
+              { ...normalizedPayment, paymentRequestId: undefined },
+              '',
+              updatedContractForState.updatedAt || new Date().toISOString()
+            ),
+            ...(updatedContractForState.liquidation ? { liquidation: updatedContractForState.liquidation } : {})
+          };
 
           batch.set(doc(db, 'erp_contracts', ctDocId), sanitizeErpPayload(ctPayload), {
             merge: true

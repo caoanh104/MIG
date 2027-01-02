@@ -623,7 +623,7 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <div className="flex items-center bg-slate-100 p-1 rounded-xl">
+            <div className="flex flex-wrap items-center bg-slate-100 p-1 rounded-xl">
               <button
                 onClick={() => setActiveTab('contracts')}
                 className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap shrink-0 ${
