@@ -226,7 +226,7 @@ const cashExpense = buildExpenseVoucher(
 );
 assert.equal(voucherLine(cashExpense, 'Tài khoản ngân hàng'), 'Không áp dụng');
 assert.equal(voucherLine(cashExpense, 'Trạng thái'), 'Từ chối — Sai định khoản');
-assert.equal(cashExpense.posting.debitName, 'Ngoài danh mục Thông tư 200');
+assert.equal(cashExpense.posting.debitName, 'Ngoài hệ thống tài khoản');
 assert.equal(cashExpense.posting.creditName, 'Tiền Việt Nam');
 
 const linked = cashVoucherForReceipt(

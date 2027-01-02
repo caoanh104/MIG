@@ -35,7 +35,7 @@ export const PARTNER_DETAIL_PREFIXES: readonly string[] = ['131', '331', '136', 
  * doanh thu chưa thực hiện. Trích bảo hiểm không ghi đối tượng, nộp bảo hiểm ghi tên cơ quan nhận tiền: tách theo
  * đối tượng thì khoản đã nộp đủ vẫn hiện ở cả phải thu lẫn phải trả.
  */
-export const NOT_PARTNER_DETAIL: readonly string[] = ['1381', '3381', '3382', '3383', '3384', '3386', '3387'];
+export const NOT_PARTNER_DETAIL: readonly string[] = ['1381', '1383', '3381', '3382', '3383', '3384', '3386', '3387'];
 
 /** Cùng một đối tượng dù khác hoa thường, dấu cách thừa hay kiểu gõ dấu. */
 export function partnerKey(name: string): string {
@@ -501,17 +501,76 @@ export function computeBalances(
   return { period, leaves };
 }
 
-function splitSides(net: number, partners: Map<string, number> | undefined): { debit: number; credit: number } {
-  if (partners && partners.size) {
-    let debit = 0;
-    let credit = 0;
-    for (const value of partners.values()) {
-      if (value > 0) debit += value;
-      else if (value < 0) credit += -value;
+/** TK có số dư hai bên theo từng TK cấp 2 (từng loại thuế, từng khoản phải thu, phải trả): không bù trừ giữa các TK cấp 2. */
+export const SPLIT_BY_LEVEL_2: readonly string[] = ['333', '334', '136', '336', '138', '338'];
+
+/**
+ * Nhóm các mã của cùng một tài khoản: số dư đầu kỳ ghi ở 152 mà xuất ở 1521, đầu kỳ ghi 3331 mà nộp ở 33311
+ * thì phải bù nhau trước khi xét dư Nợ hay dư Có.
+ */
+export function accountGroup(code: string, prefix: string): string {
+  const length = SPLIT_BY_LEVEL_2.includes(code.slice(0, 3)) ? Math.max(4, prefix.length) : prefix.length;
+  return code.slice(0, length);
+}
+
+/**
+ * Phần ghi thẳng vào TK cấp 1 (333, 338…) chưa rõ TK cấp 2: bù với TK con ngược dấu của cùng đối tượng,
+ * hoặc TK con không theo dõi đối tượng (3383…). Không bù với 3387 vì doanh thu chưa thực hiện có chỉ tiêu riêng.
+ */
+function offsetParent(groups: Map<string, Map<string, number>>) {
+  for (const head of SPLIT_BY_LEVEL_2) {
+    const parent = groups.get(head);
+    if (!parent) continue;
+    const children = [...groups].filter(([key]) => key !== head && key.startsWith(head) && !key.startsWith('3387')).sort(([a], [b]) => a.localeCompare(b));
+    // Cùng tên đối tượng bù trước, phần không ghi tên bù sau; xếp theo mã để kết quả không phụ thuộc thứ tự ghi sổ.
+    for (const named of [true, false]) {
+      for (const [, group] of children) {
+        for (const partner of [...group.keys()].filter((name) => Boolean(name) === named).sort()) {
+          for (const from of named ? [partner] : [...parent.keys()].sort()) {
+            const value = group.get(partner) || 0;
+            const rest = parent.get(from) || 0;
+            if (rest * value >= 0) continue;
+            const moved = Math.sign(rest) * Math.min(Math.abs(rest), Math.abs(value));
+            parent.set(from, rest - moved);
+            group.set(partner, value + moved);
+          }
+        }
+      }
     }
-    return { debit, credit };
   }
-  return net >= 0 ? { debit: net, credit: 0 } : { debit: 0, credit: -net };
+}
+
+/** Số dư của một TK đã ghi, kèm nhóm mà nó được bù trừ bên trong. */
+export interface SidePart {
+  group: string;
+  net: number;
+  partners?: Map<string, number>;
+}
+
+/**
+ * Tổng dư Nợ và tổng dư Có. Chỉ bù trừ trong cùng nhóm và cùng đối tượng; TK không theo dõi đối tượng là một phần riêng
+ * của nhóm. B01 và bảng cân đối số phát sinh cùng dùng hàm này nên hai bảng luôn tách hai bên như nhau.
+ */
+export function splitSides(parts: Iterable<SidePart>): { debit: number; credit: number } {
+  const groups = new Map<string, Map<string, number>>();
+  for (const part of parts) {
+    const group = groups.get(part.group) || new Map<string, number>();
+    groups.set(part.group, group);
+    // Phần số dư không gắn đối tượng nằm trong khóa ''.
+    for (const [partner, value] of part.partners && part.partners.size ? part.partners : new Map([['', part.net]])) {
+      group.set(partner, (group.get(partner) || 0) + value);
+    }
+  }
+  offsetParent(groups);
+  let debit = 0;
+  let credit = 0;
+  for (const group of groups.values()) {
+    for (const value of group.values()) {
+      if (value > 0) debit += value;
+      else credit -= value;
+    }
+  }
+  return { debit, credit };
 }
 
 export interface TrialRow {
@@ -535,49 +594,35 @@ export interface TrialBalance {
 
 /**
  * Bảng cân đối số phát sinh (mẫu S06-DN): TK cấp 1 và các TK chi tiết đã có phát sinh.
- * TK theo dõi đối tượng trình bày dư Nợ và dư Có theo tổng từng đối tượng.
+ * TK theo dõi đối tượng trình bày dư Nợ và dư Có theo tổng từng đối tượng; 333, 334, 136, 138, 336, 338 theo từng TK cấp 2.
  */
 export function buildTrialBalance(
   balances: Balances,
   nameOf: (code: string) => string = (code) => chartAccount(code)?.name || ''
 ): TrialBalance {
-  type Agg = { opening: number; debit: number; credit: number; closing: number; po?: Map<string, number>; pc?: Map<string, number> };
-  const groups = new Map<string, Agg>();
-  const add = (code: string, n: NodeTotals) => {
-    let g = groups.get(code);
-    if (!g) {
-      g = { opening: 0, debit: 0, credit: 0, closing: 0 };
-      groups.set(code, g);
-    }
-    g.opening += n.opening;
-    g.debit += n.debit;
-    g.credit += n.credit;
-    g.closing += n.closing;
-    if (n.partnerOpening && n.partnerClosing) {
-      g.po = g.po || new Map();
-      g.pc = g.pc || new Map();
-      for (const [k, v] of n.partnerOpening) g.po.set(k, (g.po.get(k) || 0) + v);
-      for (const [k, v] of n.partnerClosing) g.pc.set(k, (g.pc.get(k) || 0) + v);
-    }
-  };
+  const groups = new Map<string, NodeTotals[]>();
   for (const n of balances.leaves.values()) {
-    for (let len = 3; len <= n.code.length; len += 1) add(n.code.slice(0, len), n);
+    for (let len = 3; len <= n.code.length; len += 1) {
+      const code = n.code.slice(0, len);
+      groups.set(code, [...(groups.get(code) || []), n]);
+    }
   }
   const rows: TrialRow[] = [];
-  const codes = [...groups.keys()].sort((a, b) => a.localeCompare(b));
-  for (const code of codes) {
-    const g = groups.get(code)!;
-    if (!g.opening && !g.debit && !g.credit && !g.closing && !(g.po && [...g.po.values()].some(Boolean))) continue;
-    const open = splitSides(g.opening, g.po);
-    const close = splitSides(g.closing, g.pc);
+  for (const code of [...groups.keys()].sort((a, b) => a.localeCompare(b))) {
+    const leaves = groups.get(code)!;
+    const debit = leaves.reduce((s, n) => s + n.debit, 0);
+    const credit = leaves.reduce((s, n) => s + n.credit, 0);
+    const open = splitSides(leaves.map((n) => ({ group: accountGroup(n.code, code), net: n.opening, partners: n.partnerOpening })));
+    const close = splitSides(leaves.map((n) => ({ group: accountGroup(n.code, code), net: n.closing, partners: n.partnerClosing })));
+    if (![open.debit, open.credit, debit, credit, close.debit, close.credit].some(Boolean)) continue;
     rows.push({
       code,
       name: nameOf(code),
       level: code.length === 3 ? 1 : code.length - 2,
       openingDebit: open.debit,
       openingCredit: open.credit,
-      debit: g.debit,
-      credit: g.credit,
+      debit,
+      credit,
       closingDebit: close.debit,
       closingCredit: close.credit
     });

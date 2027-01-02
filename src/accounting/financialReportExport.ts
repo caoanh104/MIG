@@ -1,7 +1,7 @@
 /**
  * Gom số liệu báo cáo tài chính của một pháp nhân và xuất Excel (5 sheet: B01, B02, B03, cân đối phát sinh, kiểm tra).
  */
-import { effectiveChartFor, foldAccountText } from './chartCatalogue';
+import { effectiveChartFor } from './chartCatalogue';
 import { viFromIso } from './bankCatalogue';
 import {
   buildGeneralLedger,
@@ -18,14 +18,16 @@ import {
   buildIncomeStatement,
   comparePeriod,
   DEFAULT_REPORT_CONFIG,
-  FORM_CITATION,
+  fiscalYearStart,
   reportIssues,
   type BalanceSheet,
   type ReportConfig,
   type StatementRow
 } from './financialStatements';
 import { periodIssues, sourceIssues } from './periodEnd';
-import type { ChartAccount, CompanyEntity, DateRange } from './types';
+import { FORM_CITATIONS, REGIME_NAMES, regimeOfDay, type Regime } from './regime';
+import { disposalIssue, reportConfigFor, reportNotes } from './reportSetup';
+import type { CompanyEntity, DateRange } from './types';
 import { getCompanyProfile } from '../config/company';
 import { createXlsxWorkbook } from '../utils/xlsxExport';
 
@@ -40,23 +42,12 @@ export interface FinancialReport {
   cashFlow: StatementRow[];
   /** Tên cột so sánh của B02, B03: "Năm trước" khi báo cáo cả năm, còn lại "Lũy kế từ đầu năm". */
   compareLabel: string;
+  /** Chế độ kế toán của năm tài chính đang báo cáo. */
+  regime: Regime;
+  b01Title: string;
+  /** Chú thích dưới từng báo cáo: số liệu đang xếp vào đâu. */
+  notes: { b01: string[]; b02: string[]; b03: string[] };
   issues: LedgerIssue[];
-}
-
-/** TK con của 635 dành cho lãi vay, nhận theo tên trong hệ thống tài khoản của pháp nhân. Dùng cho mã 23 của B02. */
-export function interestAccounts(chart: readonly ChartAccount[]): string[] {
-  return chart
-    .filter((a) => a.code.startsWith('635') && a.code.length > 3 && /lai (tien )?vay|di vay/.test(foldAccountText(a.name)))
-    .map((a) => a.code);
-}
-
-/** Tách lãi vay khỏi chi phí tài chính khác khi pháp nhân đã mở TK con cho lãi vay. */
-function withInterest(config: ReportConfig, chart: readonly ChartAccount[]): ReportConfig {
-  if (config.interestExpensePrefixes.length) return config;
-  const found = interestAccounts(chart);
-  if (!found.length) return config;
-  const outflow = { ...config.cashFlow.outflow, '635': '07', ...Object.fromEntries(found.map((code) => [code, '04'])) };
-  return { ...config, interestExpensePrefixes: found, cashFlow: { ...config.cashFlow, outflow } };
 }
 
 export interface ReportSource {
@@ -71,12 +62,15 @@ export function buildFinancialReport(
   entity: CompanyEntity,
   period: DateRange,
   periodText: string,
-  baseConfig: ReportConfig = DEFAULT_REPORT_CONFIG,
+  /** Bỏ trống: mẫu theo năm tài chính của kỳ. */
+  baseConfig?: ReportConfig,
   source?: ReportSource
 ): FinancialReport {
   const ledger = buildGeneralLedger(entries, entity);
-  const chart = effectiveChartFor(entries, entity);
-  const config = withInterest(baseConfig, chart);
+  const regime = baseConfig?.regime || regimeOfDay(fiscalYearStart(period.to, DEFAULT_REPORT_CONFIG.fiscalYearStartMonth));
+  const chart = effectiveChartFor(entries, entity, regime);
+  const setup = reportConfigFor(period, chart, baseConfig);
+  const { config } = setup;
   const names = new Map(chart.map((a) => [a.code, a.name]));
   const trial = buildTrialBalance(computeBalances(ledger, period), (code) => names.get(code) || '');
   const balanceSheet = buildBalanceSheet(ledger, period, config);
@@ -85,34 +79,63 @@ export function buildFinancialReport(
   const issues = [
     ...(source ? sourceIssues({ entries, entity, period, openingDate: ledger.opening?.date, ...source }) : []),
     ...ledger.issues,
-    ...reportIssues(balanceSheet, income, cash.current),
-    ...periodIssues(ledger, period, config.fiscalYearStartMonth)
+    ...reportIssues(balanceSheet, income, cash.current, config),
+    ...periodIssues(ledger, period, config.fiscalYearStartMonth, config.codes)
   ];
-  if (!config.interestExpensePrefixes.length && income.some((row) => row.code === '22' && row.current)) {
+  const disposal = disposalIssue(ledger, period, cash.current.values.get('22') || 0);
+  if (disposal) issues.push(disposal);
+  if (!config.interestExpensePrefixes.length && income.some((row) => row.code === config.codes.financeCost && row.current)) {
     issues.push({
       level: 'info',
       code: 'INTEREST_SPLIT',
-      message: 'Mã 23 (chi phí lãi vay) chưa tách được vì TK 635 chưa có tài khoản con cho lãi vay. Mở tài khoản con của 635 tên "Chi phí lãi vay" ở Hệ thống tài khoản rồi định khoản lãi vay vào đó.'
+      message: `Mã ${config.codes.interest} (chi phí lãi vay) chưa tách được vì TK 635 chưa có tài khoản con cho lãi vay. Mở tài khoản con của 635 tên "Chi phí lãi vay" ở Hệ thống tài khoản rồi định khoản lãi vay vào đó.`
     });
   }
   if (!trial.balanced.turnover) {
     issues.push({ level: 'error', code: 'TB_TURNOVER', message: 'Tổng phát sinh Nợ khác tổng phát sinh Có.' });
   }
+  const t = trial.totals;
+  for (const [ok, when, debit, credit] of [
+    [trial.balanced.opening, 'đầu kỳ', t.openingDebit, t.openingCredit],
+    [trial.balanced.closing, 'cuối kỳ', t.closingDebit, t.closingCredit]
+  ] as const) {
+    if (ok) continue;
+    issues.push({
+      level: 'error',
+      code: 'TB_BALANCE',
+      message: `Bảng cân đối số phát sinh: tổng dư Nợ ${when} ${debit.toLocaleString('vi-VN')} đ khác tổng dư Có ${credit.toLocaleString('vi-VN')} đ. Kiểm tra số dư đầu kỳ.`,
+      amount: debit - credit
+    });
+  }
   const compareLabel = comparePeriod(period, config.fiscalYearStartMonth).label;
-  return { entity, period, periodText, ledger, trial, balanceSheet, income, cashFlow: cash.rows, compareLabel, issues };
+  return {
+    entity,
+    period,
+    periodText,
+    ledger,
+    trial,
+    balanceSheet,
+    income,
+    cashFlow: cash.rows,
+    compareLabel,
+    regime: config.regime,
+    b01Title: config.b01Title,
+    notes: reportNotes(ledger, period, setup),
+    issues
+  };
 }
 
 type Sheet = import('exceljs').Worksheet;
 const MONEY = '#,##0;(#,##0);"-"';
 
-function heading(sheet: Sheet, report: FinancialReport, form: string, title: string, columns: number) {
+function heading(sheet: Sheet, report: FinancialReport, form: string, title: string, columns: number, citation = FORM_CITATIONS[report.regime]) {
   const profile = getCompanyProfile(report.entity);
   sheet.addRow([`Đơn vị báo cáo: ${profile.name}`]);
   sheet.addRow([`Địa chỉ: ${profile.address}`]);
   sheet.addRow([`Mã số thuế: ${profile.taxId}`]);
   const formRow = sheet.addRow([`Mẫu số ${form}`]);
   formRow.getCell(1).font = { bold: true };
-  sheet.addRow([FORM_CITATION]);
+  sheet.addRow([citation]);
   const titleRow = sheet.addRow([title]);
   titleRow.font = { bold: true, size: 14 };
   sheet.addRow([`${report.periodText} (${viFromIso(report.period.from)} – ${viFromIso(report.period.to)})`]);
@@ -155,7 +178,7 @@ export async function buildFinancialReportXlsx(report: FinancialReport): Promise
   book.creator = 'MIG Enterprise Platform';
 
   const b01 = book.addWorksheet('B01-DN');
-  heading(b01, report, 'B01 - DN', 'BẢNG CÂN ĐỐI KẾ TOÁN', 4);
+  heading(b01, report, 'B01 - DN', report.b01Title, 4);
   statement(b01, report.balanceSheet.rows, 'Số đầu năm', 'Số cuối kỳ');
   signatures(b01, report);
 
@@ -170,7 +193,8 @@ export async function buildFinancialReportXlsx(report: FinancialReport): Promise
   signatures(b03, report);
 
   const tb = book.addWorksheet('Cân đối phát sinh');
-  heading(tb, report, 'S06 - DN', 'BẢNG CÂN ĐỐI SỐ PHÁT SINH', 8);
+  // Chưa có nguồn nói Thông tư 99 giữ số hiệu S06-DN, nên từ 2026 không ghi căn cứ trên bảng dùng nội bộ này.
+  heading(tb, report, 'S06 - DN', 'BẢNG CÂN ĐỐI SỐ PHÁT SINH', 8, report.regime === 'TT200' ? FORM_CITATIONS.TT200 : '');
   tb.columns = [{ width: 10 }, { width: 44 }, { width: 18 }, { width: 18 }, { width: 18 }, { width: 18 }, { width: 18 }, { width: 18 }];
   header(tb, ['Số hiệu TK', 'Tên tài khoản', 'Dư Nợ đầu kỳ', 'Dư Có đầu kỳ', 'Phát sinh Nợ', 'Phát sinh Có', 'Dư Nợ cuối kỳ', 'Dư Có cuối kỳ']);
   const money = (row: import('exceljs').Row) => {
@@ -190,6 +214,8 @@ export async function buildFinancialReportXlsx(report: FinancialReport): Promise
   check.columns = [{ width: 12 }, { width: 100 }, { width: 18 }];
   header(check, ['Mức', 'Nội dung', 'Số tiền']);
   const level = { error: 'Lỗi', warning: 'Cần xem', info: 'Ghi chú' } as const;
+  check.addRow(['Ghi chú', `Mẫu biểu theo ${REGIME_NAMES[report.regime]}.`, null]);
+  for (const note of [...report.notes.b01, ...report.notes.b02, ...report.notes.b03]) check.addRow(['Ghi chú', note, null]);
   if (!report.issues.length) check.addRow(['', 'Không có cảnh báo.', null]);
   for (const issue of report.issues) {
     const row = check.addRow([level[issue.level], issue.message, issue.amount ?? null]);

@@ -1,5 +1,5 @@
 import { escapeHtmlStrict } from '../config/company';
-import { formatExchangeRate, formatVoucherAmount, VOUCHER_FORM_CITATION, type CashVoucher } from './cashVoucher';
+import { formatExchangeRate, formatVoucherAmount, type CashVoucher } from './cashVoucher';
 
 const e = escapeHtmlStrict;
 
@@ -46,7 +46,7 @@ export function buildCashVoucherHtml(voucher: CashVoucher): string {
       </td>
       <td style="width:38%;text-align:right;">
         <div style="font-weight:bold;">Mẫu số: ${e(voucher.formCode)}</div>
-        <div style="font-style:italic;font-size:10.5pt;">${e(VOUCHER_FORM_CITATION)}</div>
+        <div style="font-style:italic;font-size:10.5pt;">${e(voucher.citation)}</div>
       </td>
     </tr>
   </table>

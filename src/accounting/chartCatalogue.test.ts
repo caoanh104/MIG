@@ -60,10 +60,10 @@ assert.equal(merged.find((account) => account.code === '1121')?.origin, 'TT200')
 assert.equal(merged.find((account) => account.code === '1121')?.name, 'Tiền Việt Nam');
 
 const renamed = effectiveChart([
-  row({ code: '3431', name: 'Trái phiếu thường', parent: '343', level: 2, nature: 'Dư Có' })
+  row({ code: '3431', name: 'Trái phiếu doanh nghiệp', parent: '343', level: 2, nature: 'Dư Có' })
 ]);
-assert.equal(renamed.find((account) => account.code === '3431')?.name, 'Trái phiếu thường');
-assert.equal(renamed.find((account) => account.code === '3431')?.baseName, 'Mệnh giá trái phiếu');
+assert.equal(renamed.find((account) => account.code === '3431')?.name, 'Trái phiếu doanh nghiệp');
+assert.equal(renamed.find((account) => account.code === '3431')?.baseName, 'Trái phiếu thường');
 assert.equal(renamed.find((account) => account.code === '3431')?.origin, 'TT200');
 
 const hidden = effectiveChart([{ ...cashShop, active: false }]);
@@ -118,14 +118,14 @@ if (bridged.ok) {
 
 const stoppedBase = row({
   code: '3431',
-  name: 'Mệnh giá trái phiếu',
+  name: 'Trái phiếu thường',
   parent: '343',
   level: 2,
   nature: '',
   nameEn: '',
   active: false
 });
-const stillStopped = renameAccount([stoppedBase], { code: '3431', name: 'Mệnh giá trái phiếu' }, audit);
+const stillStopped = renameAccount([stoppedBase], { code: '3431', name: 'Trái phiếu thường' }, audit);
 assert.equal(stillStopped.ok, true);
 if (stillStopped.ok) {
   assert.equal(stillStopped.rows.find((item) => item.code === '3431')?.active, false);
@@ -138,6 +138,7 @@ const matrix = [
   ['112111', 'Tiền mặt két', 'Dư Nợ', 'Drawer'],
   ['3431', 'Trái phiếu thường', 'Dư Có', 'Straight bond'],
   ['3432', 'Trái phiếu chuyển đổi', 'Dư Có', 'Convertible bond'],
+  ['152', 'Vật tư chính', 'Dư Nợ', ''],
   ['55555', 'Không có cha', 'Dư Nợ', ''],
   ['11A1', 'Mã sai', 'Dư Nợ', ''],
   ['Số dòng = 326']
@@ -151,27 +152,24 @@ assert.equal(byCode('11211')?.status, 'new');
 assert.equal(byCode('11211')?.parent, '1121');
 assert.equal(byCode('112111')?.status, 'new');
 assert.equal(byCode('112111')?.parent, '11211');
-assert.equal(byCode('3431')?.status, 'rename');
-assert.equal(byCode('3431')?.baseName, 'Mệnh giá trái phiếu');
-assert.match(byCode('3431')?.notable || '', /Trái phiếu thường/);
-assert.match(byCode('3431')?.notable || '', /Mệnh giá trái phiếu/);
-assert.equal(byCode('3432')?.status, 'rename');
-assert.match(byCode('3432')?.notable || '', /Trái phiếu chuyển đổi/);
-assert.match(byCode('3432')?.notable || '', /Chiết khấu trái phiếu/);
+// Tên 3431, 3432 của MVN đúng với cả hai thông tư: không báo khác nghĩa, không đề nghị đổi tên.
+assert.equal(byCode('3431')?.status, 'present');
+assert.equal(byCode('3432')?.status, 'present');
+assert.equal(byCode('152')?.status, 'rename');
+assert.equal(byCode('152')?.baseName, 'Nguyên liệu, vật liệu');
 assert.equal(byCode('55555')?.status, 'invalid');
 assert.match(byCode('55555')?.reason || '', /cha/);
 assert.equal(byCode('11A1')?.status, 'invalid');
 assert.equal(diff.rows.some((item) => item.name.includes('Số dòng')), false);
 
 const kept = applyChartImport([], diff, new Set(), audit);
-assert.equal(kept.some((item) => item.code === '3431'), false);
+assert.equal(kept.some((item) => item.code === '152'), false);
 assert.equal(kept.some((item) => item.code === '11211'), true);
-assert.equal(effectiveChart(kept).find((account) => account.code === '3431')?.name, 'Mệnh giá trái phiếu');
+assert.equal(effectiveChart(kept).find((account) => account.code === '152')?.name, 'Nguyên liệu, vật liệu');
 
-const applied = applyChartImport([], diff, new Set(['3431', '3432']), audit);
-assert.equal(effectiveChart(applied).find((account) => account.code === '3431')?.name, 'Trái phiếu thường');
-assert.equal(effectiveChart(applied).find((account) => account.code === '3432')?.name, 'Trái phiếu chuyển đổi');
-assert.equal(chartAccount('3431')?.name, 'Mệnh giá trái phiếu');
+const applied = applyChartImport([], diff, new Set(['152']), audit);
+assert.equal(effectiveChart(applied).find((account) => account.code === '152')?.name, 'Vật tư chính');
+assert.deepEqual(['3431', '3432', '34311', '34312', '34313'].map((code) => chartAccount(code)?.name), ['Trái phiếu thường', 'Trái phiếu chuyển đổi', 'Mệnh giá trái phiếu', 'Chiết khấu trái phiếu', 'Phụ trội trái phiếu']);
 
 const again = diffChartImport(
   [
@@ -374,7 +372,7 @@ const voucher = cashVoucherForExpense(
   [catalogue]
 );
 assert.equal(voucher.posting.debitName, 'Tiền mặt quỹ cửa hàng');
-assert.equal(voucher.posting.creditName, 'Ngoài danh mục Thông tư 200');
+assert.equal(voucher.posting.creditName, 'Ngoài hệ thống tài khoản');
 
 assert.equal(resolveChartCatalogueId('MIG'), 'chart-catalogue-MIG');
 const canonical = { ...chartCataloguePayload('MIG', [cashShop]), updatedAt: '2020-01-01T00:00:00.000Z' };

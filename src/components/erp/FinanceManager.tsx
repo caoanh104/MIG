@@ -35,6 +35,7 @@ import {
   receiptJournalId,
   resolvePosting
 } from '../../accounting/posting';
+import { regimeOfDay, type Regime } from '../../accounting/regime';
 import type { ChartAccount, CompanyEntity, PayMethod, PostingDraft } from '../../accounting/types';
 import { cashVoucherForExpense, cashVoucherForReceipt, receiptStatusText } from '../../accounting/cashVoucher';
 import { BankBooksPanel } from './finance/BankBooksPanel';
@@ -160,14 +161,18 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
   const receiptBanks = useMemo(() => collectBankSources(financeEntries, receiptEntity), [financeEntries, receiptEntity]);
   const expenseBanks = useMemo(() => collectBankSources(financeEntries, expenseEntity), [financeEntries, expenseEntity]);
   const charts = useMemo(
-    () => ({
-      MIG: effectiveChartFor(financeEntries, 'MIG'),
-      MVN: effectiveChartFor(financeEntries, 'MVN'),
-      MSG: effectiveChartFor(financeEntries, 'MSG')
-    }),
+    () => {
+      const of = (regime: Regime) => ({
+        MIG: effectiveChartFor(financeEntries, 'MIG', regime),
+        MVN: effectiveChartFor(financeEntries, 'MVN', regime),
+        MSG: effectiveChartFor(financeEntries, 'MSG', regime)
+      });
+      return { TT200: of('TT200'), TT99: of('TT99') };
+    },
     [financeEntries]
   );
-  const chartFor = (entity: string | undefined) => charts[asCompanyEntity(entity)];
+  /** `day`: ngày hạch toán, quyết định tài khoản theo Thông tư 200 hay Thông tư 99. Trống là hiện hành. */
+  const chartFor = (entity: string | undefined, day?: string | null) => charts[regimeOfDay(day)][asCompanyEntity(entity)];
   const viewing = useMemo(() => {
     if (!openVoucher) return null;
     if (openVoucher.kind === 'PHIEU_THU') {
@@ -263,7 +268,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
       amountLocked: false,
       banks: receiptBanks,
       voucherKind: 'PHIEU_THU',
-      accounts: chartFor(receiptEntity)
+      accounts: chartFor(receiptEntity, receiptPosting.entryDate)
     });
     if (!resolved.ok) {
       onShowToast(resolved.error, 'error');
@@ -347,7 +352,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
       amountLocked: false,
       banks: expenseBanks,
       voucherKind: 'PHIEU_CHI',
-      accounts: chartFor(entity)
+      accounts: chartFor(entity, expensePosting.entryDate)
     });
     if (!resolved.ok) {
       onShowToast(resolved.error, 'error');
@@ -429,7 +434,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
         lockedMoney: moneySnapshot(expense, expense.amount),
         banks,
         voucherKind: 'PHIEU_CHI',
-        accounts: chartFor(expense.entity)
+        accounts: chartFor(expense.entity, postingEdit.draft.entryDate || entryDateIso({ date: expense.date }))
       });
       if (!resolved.ok) {
         onShowToast(resolved.error, 'error');
@@ -470,7 +475,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
       ...(existing ? { lockedMoney: moneySnapshot(existing, payment.amount) } : {}),
       banks,
       voucherKind: 'PHIEU_THU',
-      accounts: chartFor(payment.entity)
+      accounts: chartFor(payment.entity, postingEdit.draft.entryDate || entryDateIso({ date: existing?.date || payment.date }))
     });
     if (!resolved.ok) {
       onShowToast(resolved.error, 'error');
@@ -735,7 +740,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
                           <div className="text-[11px] text-blue-700 font-mono">{p.contractCode}</div>
                           <div className="text-[10px] text-slate-500 line-clamp-1">{p.note}</div>
                           <div className={`text-[10px] font-semibold ${isConfirmedReceipt(p) ? 'text-emerald-700' : 'text-amber-700'}`}>{receiptStatusText(p)}</div>
-                          <PostingLine entry={findReceiptJournal(financeEntries, p.code)} accounts={chartFor(p.entity)} />
+                          <PostingLine entry={findReceiptJournal(financeEntries, p.code)} accounts={chartFor(p.entity, entryDateIso(p))} />
                         </td>
                         <td className="p-2.5 text-right whitespace-nowrap">
                           <div className={`font-mono font-bold tabular-nums ${isConfirmedReceipt(p) ? (p.paymentType === 'REFUND' ? 'text-red-600' : 'text-emerald-700') : 'text-slate-500'}`}>
@@ -803,7 +808,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
                           <div className="text-[11px] text-slate-600 font-semibold">{ex.category}</div>
                           <div className="text-[10px] text-slate-500 line-clamp-1">{ex.note}</div>
                           <div className="text-[10px] font-semibold text-slate-600">{viLabel(ex.status)}{ex.rejectReason ? ` — ${ex.rejectReason}` : ''}</div>
-                          <PostingLine entry={ex} accounts={chartFor(ex.entity)} />
+                          <PostingLine entry={ex} accounts={chartFor(ex.entity, entryDateIso(ex))} />
                         </td>
                         <td className="p-2.5 text-right whitespace-nowrap">
                           <div className="font-mono font-bold text-red-600 tabular-nums">
@@ -1032,7 +1037,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
                 voucherKind="PHIEU_THU"
                 method={rMethod}
                 banks={receiptBanks}
-                accounts={chartFor(receiptEntity)}
+                accounts={chartFor(receiptEntity, receiptPosting.entryDate)}
                 entity={receiptEntity}
                 ledger={ledgerState}
                 onOpenBankSetup={(target) => openBankSetup(target, receiptEntity)}
@@ -1186,7 +1191,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
                 method={eMethod}
                 category={eCategory}
                 banks={expenseBanks}
-                accounts={chartFor(expenseEntity)}
+                accounts={chartFor(expenseEntity, expensePosting.entryDate)}
                 entity={expenseEntity}
                 ledger={ledgerState}
                 onOpenBankSetup={(target) => openBankSetup(target, expenseEntity)}
@@ -1246,7 +1251,10 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
             financeEntries,
             asCompanyEntity(postingEdit.kind === 'PHIEU_THU' ? postingEdit.payment.entity : postingEdit.expense.entity)
           )}
-          accounts={chartFor(postingEdit.kind === 'PHIEU_THU' ? postingEdit.payment.entity : postingEdit.expense.entity)}
+          accounts={chartFor(
+            postingEdit.kind === 'PHIEU_THU' ? postingEdit.payment.entity : postingEdit.expense.entity,
+            postingEdit.draft.entryDate || entryDateIso({ date: (postingEdit.kind === 'PHIEU_THU' ? postingEdit.payment : postingEdit.expense).date })
+          )}
           entity={asCompanyEntity(postingEdit.kind === 'PHIEU_THU' ? postingEdit.payment.entity : postingEdit.expense.entity)}
           ledger={ledgerState}
           onOpenBankSetup={(target) =>

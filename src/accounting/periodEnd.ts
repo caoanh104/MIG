@@ -16,7 +16,7 @@ import {
   type StoredJournalDoc,
   type StoredJournalLine
 } from './generalLedger';
-import { CLOSING_PURPOSE, comparePeriod, fiscalYearStart, unclosedResult } from './financialStatements';
+import { CLOSING_PURPOSE, comparePeriod, DEFAULT_REPORT_CONFIG, fiscalYearStart, unclosedResult, type StatementCodes } from './financialStatements';
 import { asCompanyEntity, receiptJournalId } from './posting';
 import type { CompanyEntity, DateRange, LedgerEntry } from './types';
 import { isConfirmedReceipt } from '../utils/financeReceipt';
@@ -140,7 +140,12 @@ export function firstNegativeCash(ledger: GeneralLedger, period: DateRange): Arr
 }
 
 /** Cảnh báo theo kỳ, ghép vào danh sách kiểm tra của báo cáo. */
-export function periodIssues(ledger: GeneralLedger, period: DateRange, startMonth = 1): LedgerIssue[] {
+export function periodIssues(
+  ledger: GeneralLedger,
+  period: DateRange,
+  startMonth = 1,
+  codes: Pick<StatementCodes, 'retainedPrior' | 'retainedCurrent'> = DEFAULT_REPORT_CONFIG.codes
+): LedgerIssue[] {
   const issues: LedgerIssue[] = [];
   const yearStart = fiscalYearStart(period.to, startMonth);
   const unclosed = priorYearUnclosed(ledger, period, startMonth);
@@ -148,7 +153,7 @@ export function periodIssues(ledger: GeneralLedger, period: DateRange, startMont
     issues.push({
       level: 'warning',
       code: 'PRIOR_YEAR_OPEN',
-      message: `Năm trước còn ${fmt(unclosed)} đ lãi lỗ chưa kết chuyển, đang tính gộp vào mã 421b (lợi nhuận kỳ này). Lập bút toán kết chuyển cuối kỳ cho năm trước.`,
+      message: `Năm trước còn ${fmt(unclosed)} đ lãi lỗ chưa kết chuyển, đang tính gộp vào mã ${codes.retainedCurrent} (lợi nhuận kỳ này). Lập bút toán kết chuyển cuối kỳ cho năm trước.`,
       amount: unclosed
     });
   }
@@ -157,7 +162,7 @@ export function periodIssues(ledger: GeneralLedger, period: DateRange, startMont
     issues.push({
       level: 'warning',
       code: 'RETAINED_OPEN',
-      message: `Lợi nhuận năm trước ${fmt(retained)} đ còn ở TK 4212 nên đang hiện ở mã 421b thay vì 421a. Vào Chứng từ tổng hợp, bấm Kết chuyển lợi nhuận năm trước.`,
+      message: `Lợi nhuận năm trước ${fmt(retained)} đ còn ở TK 4212 nên đang hiện ở mã ${codes.retainedCurrent} thay vì ${codes.retainedPrior}. Vào Chứng từ tổng hợp, bấm Kết chuyển lợi nhuận năm trước.`,
       amount: retained
     });
   }

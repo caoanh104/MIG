@@ -1,15 +1,20 @@
 import { voucherAmountInWords } from './amountInWords';
+import { entryDateIso } from './bankLedger';
 import { findBankSource, isUnderBankRoot } from './bankSide';
 import { collectBankSources } from './bankSources';
 import { accountNameInChart, effectiveChartFor } from './chartCatalogue';
 import { asCompanyEntity, findReceiptJournal, roundMoney } from './posting';
+import { FORM_CITATIONS, regimeOfDay, type Regime } from './regime';
 import type { BankSource, ChartAccount, LedgerCurrency, LedgerEntry, VoucherKind } from './types';
 import { getCompanyProfile } from '../config/company';
 import { isConfirmedReceipt, isPendingAccountingReceipt } from '../utils/financeReceipt';
 import { viLabel } from '../lib/viLabels';
 
-export const VOUCHER_FORM_CITATION =
-  '(Ban hành theo Thông tư số 200/2014/TT-BTC ngày 22/12/2014 của Bộ Tài chính)';
+/** Chế độ kế toán theo ngày trên phiếu. Số hiệu mẫu 01-TT, 02-TT giống nhau, chỉ khác dòng căn cứ. */
+export function voucherRegime(date: string | undefined): Regime {
+  const raw = String(date ?? '').trim();
+  return regimeOfDay(/^\d{4}-\d{2}-\d{2}/.test(raw) ? raw.slice(0, 10) : entryDateIso({ date: raw }));
+}
 
 export interface VoucherLine {
   label: string;
@@ -37,6 +42,8 @@ export interface CashVoucher {
   kind: VoucherKind;
   title: 'PHIẾU THU' | 'PHIẾU CHI';
   formCode: '01-TT' | '02-TT';
+  /** Dòng căn cứ dưới số hiệu mẫu, theo ngày trên phiếu. */
+  citation: string;
   companyName: string;
   companyAddress: string;
   taxId: string;
@@ -294,6 +301,7 @@ function toVoucher(draft: VoucherDraft): CashVoucher {
     kind: draft.kind,
     title: draft.kind === 'PHIEU_THU' ? 'PHIẾU THU' : 'PHIẾU CHI',
     formCode: draft.kind === 'PHIEU_THU' ? '01-TT' : '02-TT',
+    citation: FORM_CITATIONS[voucherRegime(draft.date)],
     companyName: profile.upperName,
     companyAddress: profile.address,
     taxId: profile.taxId,
@@ -393,13 +401,13 @@ export function cashVoucherForReceipt(
       unit: firstText(payment.partnerName, contract?.partnerName),
       address: contract?.partnerAddress
     },
-    effectiveChartFor(entries, entity)
+    effectiveChartFor(entries, entity, voucherRegime(payment.date))
   );
 }
 
 export function cashVoucherForExpense(expense: ExpenseVoucherSource, entries: readonly LedgerEntry[]): CashVoucher {
   const entity = asCompanyEntity(expense.entity);
-  return buildExpenseVoucher(expense, collectBankSources(entries, entity), effectiveChartFor(entries, entity));
+  return buildExpenseVoucher(expense, collectBankSources(entries, entity), effectiveChartFor(entries, entity, voucherRegime(expense.date)));
 }
 
 // Hệ thống tài khoản: đồng bộ lại AI Studio (15/12/2026)

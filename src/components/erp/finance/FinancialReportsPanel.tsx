@@ -7,7 +7,8 @@ import { chartLabel } from '../../../accounting/chartOfAccounts';
 import {
   buildFinancialReport,
   buildFinancialReportXlsx,
-  financialReportFileName
+  financialReportFileName,
+  type FinancialReport
 } from '../../../accounting/financialReportExport';
 import { buildClosingLines, CLOSING_PURPOSE, type StatementRow } from '../../../accounting/financialStatements';
 import { buildRetainedLines, closingOverrun, pendingPeriodEnd, priorYearUnclosed, RETAINED_PURPOSE, retainedOverrun } from '../../../accounting/periodEnd';
@@ -28,8 +29,9 @@ import {
 } from '../../../accounting/generalLedger';
 import { journalPayload, journalTotal, openingPayload, validateOpening } from '../../../accounting/journalDocs';
 import { downloadXlsx } from '../../../accounting/bankLedgerExport';
-import { asCompanyEntity } from '../../../accounting/posting';
-import type { CompanyEntity, PeriodMode } from '../../../accounting/types';
+import { asCompanyEntity, outsideAccountMessage } from '../../../accounting/posting';
+import { FORM_CITATIONS, REGIME_NAMES, regimeOfDay, TT133_REMINDER } from '../../../accounting/regime';
+import type { ChartAccount, CompanyEntity, PeriodMode } from '../../../accounting/types';
 import type { LegalEntityId } from '../../../types/mig';
 import CostingPanel from './CostingPanel';
 import InvoicePanel from './InvoicePanel';
@@ -112,6 +114,21 @@ function StatementTable({ rows, currentLabel, compareLabel }: { rows: StatementR
           ))}
         </tbody>
       </table>
+    </div>
+  );
+}
+
+const STATEMENT_TITLES = { b02: 'BÁO CÁO KẾT QUẢ HOẠT ĐỘNG KINH DOANH', b03: 'BÁO CÁO LƯU CHUYỂN TIỀN TỆ' } as const;
+
+/** Tên, số hiệu mẫu và căn cứ của báo cáo, giống dòng đầu trong file Excel. */
+function StatementHeading({ report, tab }: { report: FinancialReport; tab: 'b01' | 'b02' | 'b03' }) {
+  return (
+    <div className="flex flex-wrap items-start justify-between gap-2">
+      <h4 className="text-sm font-bold text-slate-900">{tab === 'b01' ? report.b01Title : STATEMENT_TITLES[tab]}</h4>
+      <div className="text-right text-[11px] text-slate-600">
+        <div className="font-bold">Mẫu số {tab.toUpperCase()} - DN</div>
+        <div className="italic">{FORM_CITATIONS[report.regime]}</div>
+      </div>
     </div>
   );
 }
@@ -291,14 +308,14 @@ function ReportsView({ entries, payments, entity, todayIso, onShowToast }: ViewP
       ) : (
         <>
           <p className="text-[11px] text-slate-500">
-            Số liệu lấy từ chứng từ đã duyệt trên hệ thống (phiếu thu đã xác nhận tiền, phiếu chi, chứng từ tổng hợp, số dư đầu kỳ). Mẫu biểu theo Thông
-            tư 200/2014/TT-BTC.
+            Số liệu lấy từ chứng từ đã duyệt trên hệ thống (phiếu thu đã xác nhận tiền, phiếu chi, chứng từ tổng hợp, số dư đầu kỳ). Mẫu biểu theo{' '}
+            {REGIME_NAMES[report.regime]}. {TT133_REMINDER}
           </p>
           <IssueList issues={report.issues} />
           <div className="flex flex-wrap items-center bg-slate-100 p-1 rounded-xl w-fit" role="tablist">
             {(
               [
-                ['b01', 'B01-DN Cân đối kế toán'],
+                ['b01', report.regime === 'TT99' ? 'B01-DN Tình hình tài chính' : 'B01-DN Cân đối kế toán'],
                 ['b02', 'B02-DN Kết quả kinh doanh'],
                 ['b03', 'B03-DN Lưu chuyển tiền tệ'],
                 ['tb', 'Cân đối số phát sinh']
@@ -316,6 +333,7 @@ function ReportsView({ entries, payments, entity, todayIso, onShowToast }: ViewP
               </button>
             ))}
           </div>
+          {tab !== 'tb' && <StatementHeading report={report} tab={tab} />}
           {tab === 'b01' && <StatementTable rows={report.balanceSheet.rows} currentLabel="Số cuối kỳ" compareLabel="Số đầu năm" />}
           {tab === 'b02' && <StatementTable rows={report.income} currentLabel={label} compareLabel={report.compareLabel} />}
           {tab === 'b03' && (
@@ -324,6 +342,11 @@ function ReportsView({ entries, payments, entity, todayIso, onShowToast }: ViewP
               <StatementTable rows={report.cashFlow} currentLabel={label} compareLabel={report.compareLabel} />
             </>
           )}
+          {tab !== 'tb' && report.notes[tab].map((note) => (
+            <p key={note} className="text-[11px] text-slate-600">
+              {note}
+            </p>
+          ))}
           {tab === 'tb' && (
             <div className="overflow-x-auto border border-slate-200 rounded-xl">
               <table className="w-full text-xs">
@@ -379,10 +402,19 @@ function ReportsView({ entries, payments, entity, todayIso, onShowToast }: ViewP
   );
 }
 
+/** Mã đầu tiên không thuộc chế độ kế toán của ngày chứng từ và pháp nhân chưa tự mở. */
+function outsideCode(chart: readonly ChartAccount[], codes: readonly string[]): string {
+  return codes.find((code) => code && chart.some((a) => a.code === code && a.outside && a.active === false)) || '';
+}
+
 const EMPTY_LINE: StoredJournalLine = { debitAccount: '', creditAccount: '', amount: 0, partner: '', note: '' };
 
 function JournalsView({ entries, entity, todayIso, mayPrepare, mayApprove, actorName, onSave, onShowToast }: ViewProps) {
-  const chart = useMemo(() => openAccounts(effectiveChartFor(entries, entity)), [entries, entity]);
+  const [draft, setDraft] = useState<{ date: string; note: string; lines: StoredJournalLine[]; purpose: string } | null>(null);
+  // Tài khoản theo ngày chứng từ đang lập: trước 2026 theo Thông tư 200, từ 2026 theo Thông tư 99.
+  const regime = regimeOfDay(draft?.date || todayIso);
+  const fullChart = useMemo(() => effectiveChartFor(entries, entity, regime), [entries, entity, regime]);
+  const chart = useMemo(() => openAccounts(fullChart), [fullChart]);
   const known = useMemo(() => new Set(chart.map((a) => a.code)), [chart]);
   // Tiền mặt, tiền gửi chỉ ghi bằng phiếu thu, phiếu chi: không cho chọn rồi mới báo lỗi lúc lưu.
   const choices = useMemo(() => chart.filter((a) => !isCashAccount(a.code)), [chart]);
@@ -394,7 +426,6 @@ function JournalsView({ entries, entity, todayIso, mayPrepare, mayApprove, actor
     [entries, entity]
   );
   const { range, label, controls } = usePeriod(todayIso);
-  const [draft, setDraft] = useState<{ date: string; note: string; lines: StoredJournalLine[]; purpose: string } | null>(null);
   const [busy, setBusy] = useState(false);
 
   const waitingPeriodEnd = (purpose: string) => {
@@ -442,7 +473,8 @@ function JournalsView({ entries, entity, todayIso, mayPrepare, mayApprove, actor
 
   const save = async () => {
     if (!draft) return;
-    const error = validateJournalLines(draft.lines, (code) => known.has(code));
+    const outside = outsideCode(fullChart, draft.lines.flatMap((line) => [line.debitAccount || '', line.creditAccount || '']));
+    const error = outside ? outsideAccountMessage(outside) : validateJournalLines(draft.lines, (code) => known.has(code));
     if (error) {
       onShowToast(error, 'error');
       return;
@@ -552,6 +584,7 @@ function JournalsView({ entries, entity, todayIso, mayPrepare, mayApprove, actor
                           className={`${inputCls} font-mono w-36`}
                         >
                           <option value="">Chọn</option>
+                          {line[field] && !known.has(line[field] || '') && <option value={line[field]}>{line[field]} không dùng cho ngày này</option>}
                           {choices.map((a) => (
                             <option key={a.code} value={a.code}>
                               {a.code} {a.name}
@@ -676,10 +709,12 @@ function JournalsView({ entries, entity, todayIso, mayPrepare, mayApprove, actor
 }
 
 function OpeningView({ entries, entity, todayIso, mayPrepare, mayApprove, actorName, onSave, onShowToast }: ViewProps) {
-  const chart = useMemo(() => openAccounts(effectiveChartFor(entries, entity)), [entries, entity]);
-  const known = useMemo(() => new Set(chart.map((a) => a.code)), [chart]);
   const stored = entries.find((e) => isOpeningBalance(e) && e.id === openingDocId(entity));
   const [editing, setEditing] = useState<{ date: string; lines: OpeningLine[] } | null>(null);
+  const regime = regimeOfDay(editing?.date || stored?.entryDate || todayIso);
+  const fullChart = useMemo(() => effectiveChartFor(entries, entity, regime), [entries, entity, regime]);
+  const chart = useMemo(() => openAccounts(fullChart), [fullChart]);
+  const known = useMemo(() => new Set(chart.map((a) => a.code)), [chart]);
   const [busy, setBusy] = useState(false);
   const approved = stored?.status === 'APPROVED';
   const storedLines = stored ? parseOpeningLines(stored.lines) : [];
@@ -688,7 +723,8 @@ function OpeningView({ entries, entity, todayIso, mayPrepare, mayApprove, actorN
 
   const save = async () => {
     if (!editing) return;
-    const error = validateOpening(editing.lines, (code) => known.has(code));
+    const outside = outsideCode(fullChart, editing.lines.map((line) => line.account));
+    const error = outside ? outsideAccountMessage(outside) : validateOpening(editing.lines, (code) => known.has(code));
     if (error) {
       onShowToast(error, 'error');
       return;
@@ -789,6 +825,7 @@ function OpeningView({ entries, entity, todayIso, mayPrepare, mayApprove, actorN
                   <td className="p-1">
                     <select aria-label={`Tài khoản dòng ${index + 1}`} value={line.account} onChange={(e) => setLine(index, { account: e.target.value })} className={`${inputCls} font-mono w-48`}>
                       <option value="">Chọn</option>
+                      {line.account && !known.has(line.account) && <option value={line.account}>{line.account} không dùng cho ngày này</option>}
                       {chart.map((a) => (
                         <option key={a.code} value={a.code}>
                           {a.code} {a.name}
@@ -813,7 +850,7 @@ function OpeningView({ entries, entity, todayIso, mayPrepare, mayApprove, actorN
                 </tr>
               ) : (
                 <tr key={index}>
-                  <td className="p-2 font-mono">{chartLabel(line.account, chart)}</td>
+                  <td className="p-2 font-mono">{chartLabel(line.account, fullChart)}</td>
                   <td className="p-2">{line.partner}</td>
                   <td className="p-2 text-right font-mono">{vnd(line.debit)}</td>
                   <td className="p-2 text-right font-mono">{vnd(line.credit)}</td>

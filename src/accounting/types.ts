@@ -28,10 +28,12 @@ export interface ChartAccount {
   nature?: string;
   /** false: ẩn khỏi ô chọn, chứng từ cũ vẫn đọc được tên. */
   active?: boolean;
-  /** TT200 là danh mục cố định. COMPANY là mã pháp nhân tự thêm. */
+  /** TT200: danh mục của chế độ kế toán, gồm cả phần Thông tư 99 (giữ giá trị cũ). COMPANY: mã pháp nhân tự thêm. */
   origin?: 'TT200' | 'COMPANY';
-  /** Tên Thông tư 200 khi pháp nhân đổi tên một mã có sẵn. */
+  /** Tên theo chế độ kế toán khi pháp nhân đổi tên một mã có sẵn. */
   baseName?: string;
+  /** Mã không thuộc chế độ kế toán của ngày đang xét: Thông tư 99 đã bỏ, hoặc chưa có ở Thông tư 200. */
+  outside?: boolean;
 }
 
 export interface BankAccountRecord {
