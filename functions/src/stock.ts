@@ -28,7 +28,7 @@ export interface StockWrite {
 }
 
 export type StockResult =
-  | { ok: true; id: string; writes: StockWrite[] }
+  | { ok: true; id: string; writes: StockWrite[]; /** Câu báo kết quả để giao diện hiện lại. */ info?: string }
   | { ok: false; code: 'invalid-argument' | 'permission-denied' | 'failed-precondition' | 'not-found' | 'aborted'; message: string };
 
 const deny = (message = 'Không có quyền thực hiện thao tác này.'): StockResult => ({ ok: false, code: 'permission-denied', message });
@@ -907,6 +907,69 @@ interface ItemSum {
   avgCost: number;
 }
 
+export interface MonthCost {
+  inQty: number;
+  inValue: number;
+  outQty: number;
+  outValue: number;
+  closeQty: number;
+  closeValue: number;
+  avgCost: number;
+  /** Tiền mới của từng dòng xuất và hai chân điều chuyển, theo id dòng thẻ kho. Dòng nhập giữ nguyên nên không có ở đây. */
+  amounts: Record<string, number>;
+}
+
+/**
+ * Giá xuất của một vật tư trong một tháng; `moves` là mọi dòng thẻ kho của vật tư trong tháng, xếp theo thứ tự ghi sổ.
+ * Dùng chung cho khóa sổ (closePeriod) và cập nhật giá nhập kho thành phẩm (stockFinishedCost.ts), nên khóa lại kỳ
+ * sau khi cập nhật vẫn ra đúng số cũ.
+ */
+export function costItemMonth(open: { qty: number; value: number }, moves: Doc[], method: CostMethod): MonthCost {
+  let inQty = 0;
+  let inValue = 0;
+  let outQty = 0;
+  for (const m of moves) {
+    if (m.leg === 'TRANSFER') continue;
+    if (m.direction === 'IN') {
+      inQty = r3(inQty + n0(m.qty));
+      inValue += n0(m.amount);
+    } else {
+      outQty = r3(outQty + n0(m.qty));
+    }
+  }
+  const baseQty = r3(open.qty + inQty);
+  const baseValue = open.value + inValue;
+  const avgCost = baseQty > 0 ? baseValue / baseQty : 0;
+  const closeQty = r3(baseQty - outQty);
+  const amounts: Record<string, number> = {};
+  const outs = moves.filter((m) => m.direction === 'OUT');
+  const normalOuts = outs.filter((m) => m.leg !== 'TRANSFER');
+  let outValue = 0;
+  for (const m of outs) {
+    const amt = method === 'BQ_THANG' && baseQty > 0 ? money(n0(m.qty) * avgCost) : n0(m.amount);
+    amounts[text(m.id)] = amt;
+    if (m.leg !== 'TRANSFER') outValue += amt;
+  }
+  // Tồn cuối bằng 0: dồn chênh lệch làm tròn vào dòng xuất cuối để giá trị tồn cuối về 0.
+  if (method === 'BQ_THANG' && Math.abs(closeQty) < 1e-9 && normalOuts.length > 0) {
+    const fix = baseValue - outValue;
+    amounts[text(normalOuts[normalOuts.length - 1].id)] += fix;
+    outValue += fix;
+  }
+  // Chân nhập của điều chuyển lấy đúng giá chân xuất.
+  for (const m of moves) {
+    if (m.leg !== 'TRANSFER' || m.direction !== 'IN') continue;
+    const outId = text(m.id).replace(/i$/, 'o');
+    amounts[text(m.id)] = outId in amounts ? amounts[outId] : n0(m.amount);
+  }
+  return { inQty, inValue, outQty, outValue, closeQty, closeValue: baseValue - outValue, avgCost, amounts };
+}
+
+/** Thứ tự ghi sổ của dòng thẻ kho. */
+export function postingOrder(a: Doc, b: Doc): number {
+  return text(a.createdAt).localeCompare(text(b.createdAt)) || text(a.id).localeCompare(text(b.id));
+}
+
 /**
  * Khóa sổ kho một kỳ (yyyy-mm). Kỳ phải là kỳ đầu tiên có phát sinh hoặc ngay sau kỳ đã khóa gần nhất.
  * BQ_THANG: đơn giá xuất = (giá trị tồn đầu + giá trị nhập trong kỳ) / (lượng tồn đầu + lượng nhập trong kỳ),
@@ -938,7 +1001,7 @@ export function closePeriod(w: Who, input: { entity: unknown; period: unknown },
   // Thứ tự ghi sổ trong kỳ.
   const moves = [...look.moves]
     .filter((m) => m.entity === entity && m.period === period)
-    .sort((a, b) => text(a.createdAt).localeCompare(text(b.createdAt)) || text(a.id).localeCompare(text(b.id)));
+    .sort(postingOrder);
 
   const sums: Record<string, ItemSum> = {};
   const itemByKey: Record<string, Doc> = {};
@@ -980,38 +1043,15 @@ export function closePeriod(w: Who, input: { entity: unknown; period: unknown },
 
   // Giá mới cho từng dòng xuất / điều chuyển.
   const newAmount: Record<string, number> = {};
+  const movesOf: Record<string, Doc[]> = {};
+  for (const m of moves) (movesOf[text(m.itemKey)] ||= []).push(m);
   for (const s of Object.values(sums)) {
-    const baseQty = r3(s.openQty + s.inQty);
-    const baseValue = s.openValue + s.inValue;
-    s.avgCost = baseQty > 0 ? baseValue / baseQty : 0;
-    const outs = moves.filter((m) => text(m.itemKey) === s.key && m.direction === 'OUT');
-    let outValue = 0;
-    const closeQty = r3(baseQty - s.outQty);
-    const normalOuts = outs.filter((m) => m.leg !== 'TRANSFER');
-    for (const m of outs) {
-      let amt: number;
-      if (method === 'BQ_THANG' && baseQty > 0) amt = money(n0(m.qty) * s.avgCost);
-      else amt = n0(m.amount);
-      newAmount[text(m.id)] = amt;
-      if (m.leg !== 'TRANSFER') outValue += amt;
-    }
-    // Tồn cuối bằng 0: dồn chênh lệch làm tròn vào dòng xuất cuối để giá trị tồn cuối về 0.
-    if (method === 'BQ_THANG' && Math.abs(closeQty) < 1e-9 && normalOuts.length > 0) {
-      const lastOut = normalOuts[normalOuts.length - 1];
-      const fix = baseValue - outValue;
-      newAmount[text(lastOut.id)] += fix;
-      outValue += fix;
-    }
-    s.outValue = outValue;
-    s.closeQty = closeQty;
-    s.closeValue = baseValue - outValue;
-  }
-  // Chân nhập của điều chuyển lấy đúng giá chân xuất.
-  for (const m of moves) {
-    if (m.leg === 'TRANSFER' && m.direction === 'IN') {
-      const outId = text(m.id).replace(/i$/, 'o');
-      newAmount[text(m.id)] = outId in newAmount ? newAmount[outId] : n0(m.amount);
-    }
+    const cost = costItemMonth({ qty: s.openQty, value: s.openValue }, movesOf[s.key] || [], method);
+    Object.assign(newAmount, cost.amounts);
+    s.avgCost = cost.avgCost;
+    s.outValue = cost.outValue;
+    s.closeQty = cost.closeQty;
+    s.closeValue = cost.closeValue;
   }
 
   const writes: StockWrite[] = [];

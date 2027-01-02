@@ -144,6 +144,34 @@ async function main() {
   const early = await call('writeStock', mh, { ...out, date: yesterday, lines: [{ itemCode: 'EM-1', qty: 1 }] });
   assert.equal(early.error?.status, 'FAILED_PRECONDITION', JSON.stringify(early));
 
+  // Cập nhật giá nhập kho thành phẩm: máy chủ tự đọc chứng từ giá thành đã duyệt trong sổ kế toán (truy vấn trong giao dịch).
+  const kt = await person('stk-kt', 'PHONG_TAI_CHINH_KE_TOAN');
+  await call('writeStock', mh, { action: 'itemSave', entity: 'MIG', code: 'EM-TP', name: 'Thành phẩm', unit: 'Cái', group: 'TP', ifMatch: '' });
+  const made = await call('writeStock', mh, { action: 'voucherPost', entity: 'MIG', type: 'NHAP', purpose: 'SX_HOAN_THANH', date, warehouseCode: 'EM-KHO', contractId: 'stk-ct', lines: [{ itemCode: 'EM-TP', qty: 3, unitCost: 1 }] });
+  const sold = await call('writeStock', mh, { action: 'voucherPost', entity: 'MIG', type: 'XUAT', purpose: 'BAN_HANG', date, warehouseCode: 'EM-KHO', lines: [{ itemCode: 'EM-TP', qty: 1 }] });
+  assert.ok(made.result?.id && sold.result?.id, JSON.stringify([made, sold]));
+  const applyCost = { action: 'finishedCostApply', entity: 'MIG', period: date.slice(0, 7) };
+  const costing = {
+    id: 'gj-stk-gt', kind: 'GENERAL_JOURNAL', code: 'GT-STK', entity: 'MIG', entryDate: date, status: 'PENDING', purpose: 'COSTING_154', amount: 200000,
+    lines: [{ debitAccount: '154', creditAccount: '621', amount: 100000, contractCode: 'HD-STK' }, { debitAccount: '155', creditAccount: '154', amount: 100000, contractCode: 'HD-STK' }],
+  };
+  await db.collection('erp_finance_entries').doc('gj-stk-gt').set(costing);
+  const notApproved = await call('writeStock', kt, applyCost);
+  assert.equal(notApproved.error?.status, 'FAILED_PRECONDITION', JSON.stringify(notApproved));
+  await db.collection('erp_finance_entries').doc('gj-stk-gt').update({ status: 'APPROVED' });
+  assert.equal((await call('writeStock', mh, applyCost)).error?.status, 'PERMISSION_DENIED');
+  // Hai người cùng bấm, rồi bấm lại: 100.000 cho 3 cái, xuất bán 1 cái 33.333, còn 2 cái 66.667. Không cộng dồn.
+  const applied = await Promise.all([call('writeStock', kt, applyCost), call('writeStock', kt, applyCost)]);
+  applied.push(await call('writeStock', kt, applyCost));
+  assert.ok(applied.every((r) => r.result), JSON.stringify(applied));
+  assert.match(String(applied[2].result?.info), /không có gì thay đổi/);
+  const stockDoc = async (id: string) => (await db.collection('erp_stock').doc(id).get()).data() as Record<string, unknown>;
+  assert.equal((await stockDoc(String(made.result.id))).totalAmount, 100000);
+  assert.equal((await stockDoc(String(sold.result.id))).totalAmount, 33333);
+  assert.equal((await stockDoc('it-MIG-EM-TP')).value, 66667);
+  assert.equal((await stockDoc('bal-MIG-EM-KHO-EM-TP')).value, 66667);
+  assert.equal(((await stockDoc(`fgc-MIG-${date.slice(0, 7)}`)).history as unknown[]).length, 1);
+
   console.log('stock.emulator.test.ts: passed');
 }
 
