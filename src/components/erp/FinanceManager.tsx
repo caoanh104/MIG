@@ -305,7 +305,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
           partnerName: ct.partnerName,
           contractCode: ct.code,
           entity: newPayment.entity,
-          ...postingFields(resolved.posting, today.iso)
+          ...postingFields(resolved.posting, receiptPosting.entryDate || today.iso)
         });
       } catch (journalError) {
         const unbooked = `Phiếu thu đã lưu nhưng chưa ghi sổ tiền gửi. ${saveErrorText(journalError, 'Mở lại phiếu và bấm Định khoản để ghi sổ.')}`;
@@ -369,7 +369,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
       entity,
       voucherKind: 'PHIEU_CHI',
       updatedAt: new Date().toISOString(),
-      ...postingFields(resolved.posting, today.iso)
+      ...postingFields(resolved.posting, expensePosting.entryDate || today.iso)
     };
 
     // Lưu đồ VI: chưa chốt BOM thì không mua nguyên vật liệu cho hợp đồng.
@@ -435,7 +435,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
         onShowToast(resolved.error, 'error');
         return;
       }
-      const entryDate = expense.entryDate || entryDateIso(expense) || vietnamToday().iso;
+      const entryDate = postingEdit.draft.entryDate || entryDateIso({ date: expense.date }) || expense.entryDate || vietnamToday().iso;
       setSavingPosting(true);
       try {
         await upsertFinanceEntry({
@@ -476,7 +476,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
       onShowToast(resolved.error, 'error');
       return;
     }
-    const entryDate = existing?.entryDate || entryDateIso(payment) || vietnamToday().iso;
+    const entryDate = postingEdit.draft.entryDate || entryDateIso({ date: existing?.date || payment.date }) || existing?.entryDate || vietnamToday().iso;
     const journalStatus =
       existing?.status === 'APPROVED' || existing?.status === 'PAID' || existing?.status === 'REJECTED' || existing?.status === 'PENDING'
         ? existing.status
@@ -946,6 +946,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
             <FinancialReportsPanel
               selectedEntity={selectedEntity}
               entries={annotateReceiptJournals(financeEntries, payments)}
+              payments={payments}
               ledgerReady={financeLedgerReady}
               ledgerFailed={financeLedgerFailed}
               mayPrepare={mayPrepareFinance}
@@ -995,7 +996,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
                     const next = contracts.find((c) => c.id === e.target.value);
                     setRContractId(e.target.value);
                     if (asCompanyEntity(next?.entity) !== receiptEntity) {
-                      setReceiptPosting(createPostingDraft({ voucherKind: 'PHIEU_THU', method: rMethod, currency: receiptPosting.currency }));
+                      setReceiptPosting({ ...createPostingDraft({ voucherKind: 'PHIEU_THU', method: rMethod, currency: receiptPosting.currency }), entryDate: receiptPosting.entryDate });
                     }
                   }}
                   className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg font-semibold"
