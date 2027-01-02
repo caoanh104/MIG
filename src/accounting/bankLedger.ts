@@ -107,6 +107,19 @@ interface Movement {
   bringForward?: boolean;
 }
 
+/**
+ * Thứ tự dòng trên sổ: theo ngày; cùng ngày thì số dư đầu kỳ, rồi tiền vào, rồi tiền ra, cuối cùng theo số chứng từ.
+ * Phiếu không ghi giờ, nên xếp tiền ra trước (PC đứng trước PT theo chữ cái) làm số dư âm giả trong ngày.
+ */
+function byLedgerOrder(a: Movement, b: Movement): number {
+  return (
+    a.date.localeCompare(b.date) ||
+    Number(Boolean(b.bringForward)) - Number(Boolean(a.bringForward)) ||
+    Number(b.debit > 0) - Number(a.debit > 0) ||
+    a.voucherNo.localeCompare(b.voucherNo, 'vi')
+  );
+}
+
 /** Phiếu chờ hoặc bị từ chối chưa vào sổ tiền gửi. Phiếu cũ không có trạng thái vẫn được tính. */
 export function isPostedToBank(entry: { status?: string }): boolean {
   return entry.status !== 'PENDING' && entry.status !== 'REJECTED';
@@ -196,7 +209,7 @@ export function buildBankDetail(
   const movements = entries
     .map((entry) => movementForAccount(entry, account, chart, banks))
     .filter((item): item is Movement => item !== null)
-    .sort((a, b) => a.date.localeCompare(b.date) || a.voucherNo.localeCompare(b.voucherNo, 'vi'));
+    .sort(byLedgerOrder);
 
   const openedDuringPeriod = period.from < account.openingDate;
   let priorNet = 0;
@@ -220,7 +233,7 @@ export function buildBankDetail(
       credit: openingAmount < 0 ? roundMoney(Math.abs(openingAmount), currency) : 0,
       bringForward: true
     });
-    inPeriod.sort((a, b) => a.date.localeCompare(b.date) || Number(Boolean(b.bringForward)) - Number(Boolean(a.bringForward)) || a.voucherNo.localeCompare(b.voucherNo, 'vi'));
+    inPeriod.sort(byLedgerOrder);
   }
   const opening = openedDuringPeriod ? 0 : roundMoney(account.openingBalance + priorNet, currency);
   let balance = opening;
@@ -252,6 +265,13 @@ export function buildBankDetail(
     periodCredit,
     closing: balance
   };
+}
+
+/** Chỗ đầu tiên trong kỳ số dư tiền gửi bị âm. null: không âm lúc nào. */
+export function firstNegativeBalance(detail: BankDetailLedger): { dateLabel: string; voucherNo: string; balance: number } | null {
+  if (detail.opening < 0) return { dateLabel: viFromIso(detail.period.from), voucherNo: '', balance: detail.opening };
+  const line = detail.lines.find((item) => item.balance < 0);
+  return line ? { dateLabel: line.dateLabel, voucherNo: line.voucherNo, balance: line.balance } : null;
 }
 
 /** Chứng từ đã vào sổ cái, có TK 1121 / 1122, mà không lên sổ của tài khoản ngân hàng nào. */
