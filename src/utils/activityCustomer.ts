@@ -2,6 +2,7 @@
  * Chọn khách hàng cho form hoạt động bán hàng.
  * Chỉ nhận khách đang có trong danh sách đã lọc theo pháp nhân đang xem.
  */
+import { toIsoDay } from './receivables';
 
 export const ACTIVITY_CUSTOMER_REQUIRED_TOAST =
   'Chọn khách hàng / đơn vị làm việc trước khi lưu.';
@@ -30,4 +31,14 @@ export function pickActivityCustomer<T extends { id: string }>(
   const id = customerId.trim();
   if (!id) return null;
   return entCustomers.find((customer) => customer.id === id) ?? null;
+}
+
+/** Trạng thái để hiện và để đếm: lịch đã qua ngày mà chưa báo cáo là quá hạn (không có việc nền nào ghi OVERDUE). */
+export function activityStatus<S extends string>(
+  activity: { status: S; scheduledAt?: string; dueDate?: string },
+  todayIso: string
+): S | 'OVERDUE' {
+  if (activity.status !== 'PLANNED' && activity.status !== 'IN_PROGRESS') return activity.status;
+  const day = toIsoDay(activity.scheduledAt || activity.dueDate);
+  return day && day < todayIso ? 'OVERDUE' : activity.status;
 }

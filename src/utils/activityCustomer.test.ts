@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {
   ACTIVITY_CUSTOMER_REQUIRED_TOAST,
+  activityStatus,
   emptyEntityCustomerNote,
   operatingEntityLabel,
   pickActivityCustomer
@@ -30,3 +31,10 @@ assert.equal(
   ACTIVITY_CUSTOMER_REQUIRED_TOAST,
   'Chọn khách hàng / đơn vị làm việc trước khi lưu.'
 );
+
+// Lịch đã qua ngày mà chưa báo cáo thì đếm là quá hạn.
+assert.equal(activityStatus({ status: 'PLANNED', scheduledAt: '1/1/2027 09:30' }, '2027-01-02'), 'OVERDUE');
+assert.equal(activityStatus({ status: 'PLANNED', scheduledAt: '2/1/2027 09:30' }, '2027-01-02'), 'PLANNED');
+assert.equal(activityStatus({ status: 'PLANNED', dueDate: '2026-12-30 09:00' }, '2027-01-02'), 'OVERDUE');
+assert.equal(activityStatus({ status: 'DONE', scheduledAt: '1/1/2026' }, '2027-01-02'), 'DONE');
+assert.equal(activityStatus({ status: 'PLANNED' }, '2027-01-02'), 'PLANNED', 'bản cũ không có ngày');

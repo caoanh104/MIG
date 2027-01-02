@@ -25,13 +25,16 @@ import { expandSerialRange } from '../../utils/serials';
 import { findSerialOwner } from '../../utils/serialOwner';
 import { normalizeViDueDate, paymentRequestIssues } from '../../utils/paymentRequestForm';
 import { viLabel } from '../../lib/viLabels';
+import { vietnamTodayIso } from '../../utils/receivables';
 import {
   ACTIVITY_CUSTOMER_REQUIRED_TOAST,
+  activityStatus,
   emptyEntityCustomerNote,
   pickActivityCustomer
 } from '../../utils/activityCustomer';
 import { customerAssigneeLabel } from '../../utils/customerProfile';
 import { clampLeadStageForQuoteGate, funnelDisplayStage } from '../../utils/leadFunnelStage';
+import { saveErrorText } from '../../utils/saveErrorText';
 import { averageTaskScore, projectFinancials, projectNetRevenue } from '../../utils/projectFinance';
 import { leadForReport, pipelineTotals, suggestedReportStage, withLeadStage } from '../../utils/leadStageChange';
 import { isConfirmedReceipt } from '../../utils/financeReceipt';
@@ -696,9 +699,9 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
   const normalizedTax = dupTaxCheck.trim().replace(/\s+/g, '').toLowerCase();
   const normalizedPhone = dupPhoneCheck.trim().replace(/[\s.\-]/g, '');
   const duplicateMatches = entCustomers.filter((c) => {
-    const matchTax = normalizedTax && c.taxId.trim().toLowerCase().includes(normalizedTax);
+    const matchTax = normalizedTax && (c.taxId || '').replace(/\s+/g, '').toLowerCase().includes(normalizedTax);
     const matchPhone =
-      normalizedPhone && c.phone.replace(/[\s.\-]/g, '').includes(normalizedPhone);
+      normalizedPhone && (c.phone || '').replace(/[\s.\-]/g, '').includes(normalizedPhone);
     return Boolean(matchTax || matchPhone);
   });
 
@@ -1287,7 +1290,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
 
     const newPol: ERPPricePolicy = {
       id: existingPol?.id || `pol-${Date.now()}`,
-      code: existingPol?.code || `BGIA-${vietnamYear()}-${pricePolicies.length + 11}`,
+      code: existingPol?.code || nextSeriesCode(pricePolicies.map((item) => item.code), `BGIA-${vietnamYear()}-`, { floor: 11 }),
       productId: prod ? prod.id : `custom-${finalCode}`,
       productCode: finalCode,
       productName: finalName,
@@ -1318,10 +1321,10 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
       approvalStatus: 'ACTIVE',
       status: 'ACTIVE',
       priceHistory: updatedHistory,
-      entity: recordEntityFor(
-        currentUser,
-        selectedEntity === 'ALL' ? existingPol?.entity || prod?.entity || 'MIG' : selectedEntity
-      ),
+      // Sửa thì giữ nguyên pháp nhân của bản ghi (kể cả "Mọi công ty"): rules không cho đổi.
+      entity: existingPol
+        ? existingPol.entity || 'MIG'
+        : recordEntityFor(currentUser, selectedEntity === 'ALL' ? prod?.entity || 'MIG' : selectedEntity),
       updatedAt: new Date().toISOString()
     };
     if (persisted.basePrice === undefined) delete newPol.basePrice;
@@ -1336,7 +1339,12 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
       delete newPol.maxAutoDiscountPercent;
     }
 
-    await upsertPricePolicy(newPol);
+    try {
+      await upsertPricePolicy(newPol);
+    } catch (error) {
+      onShowToast(saveErrorText(error, 'Chưa lưu được chính sách giá. Kiểm tra mạng rồi thử lại.'), 'error');
+      return;
+    }
     await recordAuditLog({
       subsystem: 'KD04',
       action: existingPol ? 'CAP_NHAT_SAN_PHAM_VA_GIA' : 'THEM_SAN_PHAM_VA_CHINH_SACH_GIA',
@@ -2620,10 +2628,9 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
           KD09: { name: 'KD09 • CSKH & Tái ký', color: 'bg-teal-100 text-teal-800 border-teal-300' }
         };
 
-        const filteredActivities = entActivities.filter((a) => {
-          if (actStatusFilter === 'ALL') return true;
-          return a.status === actStatusFilter;
-        });
+        const activityDay = vietnamTodayIso();
+        const statusOf = (a: ERPSalesActivity) => activityStatus(a, activityDay);
+        const filteredActivities = entActivities.filter((a) => actStatusFilter === 'ALL' || statusOf(a) === actStatusFilter);
 
         const reportingAct = entActivities.find((a) => a.id === reportingActId) || null;
 
@@ -2709,7 +2716,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
                     <AlertTriangle className="w-3.5 h-3.5" />
                   </div>
                   <div className="text-xl font-black mt-1">
-                    {entActivities.filter((a) => a.status === 'OVERDUE').length} hoạt động
+                    {entActivities.filter((a) => statusOf(a) === 'OVERDUE').length} hoạt động
                   </div>
                   <div className="text-[10px] opacity-80 mt-0.5">Cần cập nhật kết quả & bước tiếp theo</div>
                 </button>
@@ -2728,7 +2735,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
                     <Clock className="w-3.5 h-3.5" />
                   </div>
                   <div className="text-xl font-black mt-1">
-                    {entActivities.filter((a) => a.status === 'PLANNED').length} hoạt động
+                    {entActivities.filter((a) => statusOf(a) === 'PLANNED').length} hoạt động
                   </div>
                   <div className="text-[10px] opacity-80 mt-0.5">Đã lên lịch & gắn mục tiêu làm việc</div>
                 </button>
@@ -3346,16 +3353,16 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
                             <div className="mt-2">
                               <span
                                 className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                                  act.status === 'DONE'
+                                  statusOf(act) === 'DONE'
                                     ? 'bg-emerald-100 text-emerald-800'
-                                    : act.status === 'OVERDUE'
+                                    : statusOf(act) === 'OVERDUE'
                                     ? 'bg-red-100 text-red-800'
                                     : 'bg-amber-100 text-amber-800'
                                 }`}
                               >
-                                {act.status === 'DONE'
+                                {statusOf(act) === 'DONE'
                                   ? 'Đã báo cáo KQ'
-                                  : act.status === 'OVERDUE'
+                                  : statusOf(act) === 'OVERDUE'
                                   ? 'Quá hạn báo cáo'
                                   : 'Theo kế hoạch'}
                               </span>
