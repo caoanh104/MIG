@@ -57,7 +57,7 @@ import {
 } from 'lucide-react';
 import { purchaseBomBlock } from '../../lib/orderFlowApi';
 import { saveErrorText } from '../../utils/saveErrorText';
-import { CONTEXT_LIST_CAP, listCapWarning } from '../../utils/listCap';
+import { CONTEXT_LIST_CAP, LEDGER_LIST_CAP, listCapWarning } from '../../utils/listCap';
 
 function uniqueVoucherCode(prefix: 'PT' | 'PC'): string {
   const year = vietnamToday().iso.slice(0, 4);
@@ -203,14 +203,18 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
   const totalReceivable = debts.totals.outstanding;
 
   const ledgerState = financeLedgerFailed ? 'failed' : financeLedgerReady ? 'ready' : 'loading';
-  const capWarning = listCapWarning(
-    [
-      { label: 'Sổ chứng từ kế toán', count: financeEntries.length },
-      { label: 'Sổ phiếu thu', count: payments.length },
-      { label: 'Danh sách hợp đồng', count: contracts.length }
-    ],
-    CONTEXT_LIST_CAP
-  );
+  const capWarning = [
+    listCapWarning(
+      [
+        { label: 'Sổ chứng từ kế toán', count: financeEntries.length },
+        { label: 'Sổ phiếu thu', count: payments.length }
+      ],
+      LEDGER_LIST_CAP
+    ),
+    listCapWarning([{ label: 'Danh sách hợp đồng', count: contracts.length }], CONTEXT_LIST_CAP)
+  ]
+    .filter(Boolean)
+    .join(' ');
   const openBankSetup = (target: BankSetupTarget, entity: CompanyEntity) => {
     setIsReceiptOpen(false);
     setIsExpenseOpen(false);

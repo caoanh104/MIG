@@ -6,6 +6,9 @@
  */
 export const CONTEXT_LIST_CAP = 500;
 export const STOCK_LIST_CAP = 1000;
+/** Sổ kế toán và phiếu thu tải đủ theo từng trang (src/lib/fullCollection.ts); quá mức này mới báo thiếu. */
+export const LEDGER_PAGE = 1000;
+export const LEDGER_LIST_CAP = 30_000;
 
 export function cappedLists(lists: ReadonlyArray<{ label: string; count: number }>, cap: number): string[] {
   return lists.filter((list) => list.count >= cap).map((list) => list.label);
