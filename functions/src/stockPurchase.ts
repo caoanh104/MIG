@@ -15,6 +15,7 @@
  * Lõi thuần, không phụ thuộc firebase-admin.
  */
 import { headOf, isBoard, memberOf, whoName, type Who } from './orderFlow';
+import { REDUCED_VAT_ENDED, vatPercentOn, vietnamIsoDay } from './vatRate';
 import {
   canKeepStock,
   dateIssue,
@@ -480,6 +481,7 @@ export function createPo(
   if (expectedDate && !/^\d{4}-\d{2}-\d{2}$/.test(expectedDate)) return bad('Ngày giao dự kiến không hợp lệ.');
   const vat = input.vatRate === undefined || input.vatRate === null || input.vatRate === '' ? 10 : input.vatRate;
   if (!num(vat) || ![0, 5, 8, 10].includes(vat)) return bad('Thuế GTGT chỉ nhận 0, 5, 8 hoặc 10%.');
+  if (vatPercentOn(vat, vietnamIsoDay(now)) !== vat) return bad(REDUCED_VAT_ENDED);
   if (!Array.isArray(input.lines) || input.lines.length === 0) return bad('PO chưa có dòng nào.');
   if (input.lines.length > PR_LINES_MAX) return bad(`Một PO tối đa ${PR_LINES_MAX} dòng.`);
 

@@ -26,6 +26,7 @@ import {
   type Route
 } from '../../../../functions/src/stockPurchase';
 import { canKeepStock } from '../../../../functions/src/stock';
+import { REDUCED_VAT_ENDED, reducedVatAllowed, vatPercentChoices } from '../../../../functions/src/vatRate';
 
 interface Props {
   onShowToast: (message: string, type?: 'success' | 'info' | 'error') => void;
@@ -325,10 +326,11 @@ const PurchaseModule: React.FC<Props> = ({ onShowToast }) => {
               </select>
               <label className="flex items-center gap-1">Giao dự kiến <input type="date" className={input} value={poForm.expectedDate} onChange={(e) => setPoForm({ ...poForm, expectedDate: e.target.value })} /></label>
               <select className={input} value={poForm.vatRate} onChange={(e) => setPoForm({ ...poForm, vatRate: e.target.value })}>
-                {['0', '5', '8', '10'].map((v) => <option key={v} value={v}>VAT {v}%</option>)}
+                {vatPercentChoices(vnToday()).map((v) => <option key={v} value={String(v)}>VAT {v}%</option>)}
               </select>
               <input className={input} placeholder="Điều khoản thanh toán, giao hàng" value={poForm.terms} onChange={(e) => setPoForm({ ...poForm, terms: e.target.value })} />
             </div>
+            {!reducedVatAllowed(vnToday()) && <p className="text-slate-500">{REDUCED_VAT_ENDED}</p>}
             {entitySuppliers.length === 0 && <p className="text-amber-700">Chưa có nhà cung cấp của {entity} trong danh bạ (mục Nhà cung cấp bên dưới).</p>}
             <table className="w-full text-left">
               <thead className="bg-white"><tr><th className="p-1" /><th className="p-1">Đề nghị</th><th className="p-1">Mã</th><th className="p-1 text-right">Còn chưa đặt</th><th className="p-1">Số đặt</th><th className="p-1">Báo giá đầu vào</th><th className="p-1">Đơn giá (chưa VAT)</th></tr></thead>

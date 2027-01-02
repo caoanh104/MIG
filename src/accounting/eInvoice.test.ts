@@ -5,6 +5,7 @@ import {
   DEFAULT_SETTINGS,
   duplicateNumbers,
   escapeXml,
+  hasExpiredRate,
   invoiceFileName,
   invoiceFromContract,
   invoicePayload,
@@ -12,12 +13,14 @@ import {
   invoiceXml,
   nextInvoiceNumber,
   outputVatLedger,
+  raisedRateNotice,
   readInvoice,
   readInvoices,
   readSettings,
   revenueLines,
   settingsPayload,
   validateInvoice,
+  withCurrentRates,
   type EInvoice,
   type InvoiceLine
 } from './eInvoice';
@@ -166,6 +169,34 @@ assert.equal(fromRequest.paymentRequestId, 'pr-1');
 assert.equal(fromRequest.lines[0].name, 'Thanh toán đợt 1: Tạm ứng 30% theo hợp đồng HD-2026-01');
 assert.equal(invoiceTotals(fromRequest.lines).net, 30_000_000);
 assert.equal(invoiceTotals(fromRequest.lines).total, 32_400_000);
+
+// --- Thuế 8% theo ngày lập hóa đơn: tới 31/12/2026 giữ 8%, từ 01/01/2027 về 10% ---
+const lastDay = invoiceFromContract(contract, blankInvoice('MVN', settings, seller, '2026-12-31'));
+assert.equal(lastDay.lines[0].taxRate, '8%');
+assert.equal(validateInvoice(lastDay), null);
+assert.equal(raisedRateNotice(contract, '2026-12-31'), '');
+const settings27 = DEFAULT_SETTINGS('MVN', 2027);
+const newYear = invoiceFromContract(contract, blankInvoice('MVN', settings27, seller, '2027-01-01'));
+assert.equal(newYear.lines[0].taxRate, '10%');
+assert.equal(invoiceTotals(newYear.lines).net, 100_000_000, 'giữ giá chưa thuế của hợp đồng');
+assert.equal(invoiceTotals(newYear.lines).total, 110_000_000);
+assert.equal(validateInvoice(newYear), null);
+const newYearRequest = invoiceFromContract(contract, blankInvoice('MVN', settings27, seller, '2027-01-01'), 'pr-1');
+assert.equal(invoiceTotals(newYearRequest.lines).net, 30_000_000);
+assert.equal(invoiceTotals(newYearRequest.lines).total, 33_000_000);
+assert.match(raisedRateNotice(contract, '2027-01-01'), /phải tính 10%/);
+// Nháp 8% đổi ngày lập sang 2027: bị nhắc, đổi được bằng một nút; hóa đơn điều chỉnh, thay thế hóa đơn cũ vẫn giữ 8%.
+const moved: EInvoice = { ...lastDay, issueDate: '2027-01-05', series: 'C27TMV' };
+assert.equal(hasExpiredRate(moved), true);
+assert.match(validateInvoice(moved) || '', /8% chỉ dùng cho hóa đơn lập đến hết ngày 31\/12\/2026/);
+assert.equal(validateInvoice(withCurrentRates(moved)), null);
+const replacement: EInvoice = { ...moved, originalInvoice: 'C26TMV số 12 ngày 20/12/2026' };
+assert.equal(hasExpiredRate(replacement), false);
+assert.equal(validateInvoice(replacement), null);
+assert.equal(readInvoice(JSON.parse(JSON.stringify(invoicePayload(replacement))))?.originalInvoice, 'C26TMV số 12 ngày 20/12/2026');
+// Bản lưu cũ chưa có ô hóa đơn cũ vẫn mở được.
+const { originalInvoice: _none, ...legacy } = invoicePayload(lastDay) as Record<string, unknown>;
+assert.equal(readInvoice(legacy)?.originalInvoice, '');
 
 // --- Bút toán doanh thu ---
 const rev = revenueLines({ ...fromRequest, number: 3, series: 'C26TMV' });

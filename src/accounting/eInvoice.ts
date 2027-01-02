@@ -10,6 +10,7 @@
  * Lưu trong `erp_finance_entries` (collection sẵn có) với `kind: E_INVOICE`, id `einv-…`; không phải chứng từ ghi sổ.
  * `status` giữ PENDING cho đến khi phát hành (APPROVED): rules hiện có chỉ cho Kế toán trưởng / Ban TGĐ đổi status.
  */
+import { reducedVatAllowed } from '../../functions/src/vatRate';
 import { voucherAmountInWords } from './amountInWords';
 import type { CompanyEntity, DateRange } from './types';
 
@@ -105,6 +106,8 @@ export interface EInvoice {
   note: string;
   exportedAt: string;
   revenueJournalId: string;
+  /** Hóa đơn cũ (ký hiệu, số, ngày) mà hóa đơn này điều chỉnh hoặc thay thế. Trống: hóa đơn thường. */
+  originalInvoice?: string;
 }
 
 export interface RateTotal {
@@ -160,6 +163,25 @@ export function invoiceTotals(lines: readonly InvoiceLine[]): InvoiceTotals {
   return { byRate, net, tax, discount, total, totalInWords: voucherAmountInWords(total, 'VND') };
 }
 
+/** Thuế suất theo ngày lập: 8% đã hết hiệu lực thì về 10%. */
+export function taxRateOn(rate: TaxRate, issueDate: string): TaxRate {
+  return rate === '8%' && !reducedVatAllowed(issueDate) ? '10%' : rate;
+}
+
+/** Hóa đơn điều chỉnh, thay thế cho hóa đơn cũ được giữ thuế suất của hóa đơn cũ. */
+export function mayUseReducedRate(invoice: Pick<EInvoice, 'issueDate' | 'originalInvoice'>): boolean {
+  return reducedVatAllowed(invoice.issueDate) || Boolean(invoice.originalInvoice?.trim());
+}
+
+/** Hóa đơn có dòng 8% mà ngày lập đã quá hạn áp dụng. */
+export function hasExpiredRate(invoice: Pick<EInvoice, 'issueDate' | 'originalInvoice' | 'lines'>): boolean {
+  return !mayUseReducedRate(invoice) && invoice.lines.some((line) => line.nature !== 4 && line.taxRate === '8%');
+}
+
+export function withCurrentRates(invoice: EInvoice): EInvoice {
+  return { ...invoice, lines: invoice.lines.map((line) => ({ ...line, taxRate: taxRateOn(line.taxRate, invoice.issueDate) })) };
+}
+
 const TAX_ID = /^\d{10}(-\d{3})?$/;
 const SERIES = /^[CK]\d{2}[TDLMNBGHKCX][A-Z0-9]{2}$/;
 
@@ -186,6 +208,9 @@ export function validateInvoice(invoice: EInvoice): string | null {
     if (!(line.quantity > 0)) return `Dòng ${i + 1}: số lượng phải lớn hơn 0.`;
     if (!(line.unitPrice >= 0) || !Number.isFinite(line.unitPrice)) return `Dòng ${i + 1}: đơn giá không hợp lệ.`;
     if (!TAX_RATES.includes(line.taxRate)) return `Dòng ${i + 1}: chọn thuế suất.`;
+    if (line.taxRate === '8%' && !mayUseReducedRate(invoice)) {
+      return `Dòng ${i + 1}: thuế suất 8% chỉ dùng cho hóa đơn lập đến hết ngày 31/12/2026. Đổi sang 10%, hoặc ghi hóa đơn cũ nếu đây là hóa đơn điều chỉnh, thay thế.`;
+    }
   }
   if (!(invoiceTotals(invoice.lines).total > 0)) return 'Tổng tiền thanh toán phải lớn hơn 0.';
   return null;
@@ -402,7 +427,8 @@ export function readInvoice(raw: Record<string, unknown>): EInvoice | null {
     paymentRequestId: str(raw.paymentRequestId, 120),
     note: str(raw.note, 2000),
     exportedAt: str(raw.exportedAt, 40),
-    revenueJournalId: str(raw.revenueJournalId, 120)
+    revenueJournalId: str(raw.revenueJournalId, 120),
+    originalInvoice: str(raw.originalInvoice, 200)
   };
 }
 
@@ -448,6 +474,7 @@ export function invoicePayload(invoice: EInvoice, extra: { preparedBy?: string; 
     note: invoice.note,
     exportedAt: invoice.exportedAt,
     revenueJournalId: invoice.revenueJournalId,
+    originalInvoice: (invoice.originalInvoice || '').trim(),
     ...(extra.preparedBy ? { preparedBy: extra.preparedBy } : {})
   };
 }
@@ -491,6 +518,13 @@ export function contractRate(contract: ContractLike): TaxRate {
   return '10%';
 }
 
+/** Lời nhắc khi hợp đồng tính thuế 8% mà hóa đơn phải lập 10%. Rỗng nếu không đổi thuế suất. */
+export function raisedRateNotice(contract: ContractLike, issueDate: string): string {
+  const reduced = contractRate(contract) === '8%' || (contract.items || []).some((item) => item.taxRate === 8);
+  if (!reduced || reducedVatAllowed(issueDate)) return '';
+  return 'Hợp đồng này tính thuế 8%. Hóa đơn lập từ 01/01/2027 phải tính 10%, nên giá chưa thuế giữ nguyên và tổng tiền cao hơn số đã báo khách. Báo lại khách trước khi phát hành.';
+}
+
 export function blankInvoice(entity: CompanyEntity, settings: InvoiceSettings, seller: InvoiceParty, issueDate: string, now = Date.now()): EInvoice {
   return {
     id: `einv-${now.toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
@@ -514,13 +548,15 @@ export function blankInvoice(entity: CompanyEntity, settings: InvoiceSettings, s
     paymentRequestId: '',
     note: '',
     exportedAt: '',
-    revenueJournalId: ''
+    revenueJournalId: '',
+    originalInvoice: ''
   };
 }
 
 /**
  * Hóa đơn nháp từ hợp đồng. Có đề nghị thanh toán: một dòng theo đợt, số đề nghị coi là ĐÃ GỒM thuế (tách ngược theo
  * thuế suất của hợp đồng). Không có: lấy các dòng hàng của hợp đồng.
+ * Thuế suất trên hóa đơn theo NGÀY LẬP: hợp đồng tính 8% mà lập hóa đơn từ 01/01/2027 thì giữ giá chưa thuế, tính thuế 10%.
  */
 export function invoiceFromContract(
   contract: ContractLike,
@@ -569,7 +605,7 @@ export function invoiceFromContract(
     ...base,
     entity: contract.entity,
     buyer,
-    lines,
+    lines: lines.map((line) => ({ ...line, taxRate: taxRateOn(line.taxRate, base.issueDate) })),
     contractId: contract.id,
     contractCode: contract.code,
     paymentRequestId: request?.id || '',

@@ -8,13 +8,16 @@ import { viFromIso } from '../../../accounting/bankCatalogue';
 import {
   blankInvoice,
   duplicateNumbers,
+  hasExpiredRate,
   invoiceFileName,
   invoiceFromContract,
   invoicePayload,
   invoiceTotals,
   invoiceXml,
+  mayUseReducedRate,
   nextInvoiceNumber,
   outputVatLedger,
+  raisedRateNotice,
   readInvoices,
   readSettings,
   REVENUE_PURPOSE,
@@ -25,6 +28,7 @@ import {
   TAX_RATE_LABELS,
   TAX_RATES,
   validateInvoice,
+  withCurrentRates,
   type EInvoice,
   type InvoiceLine,
   type InvoiceSettings,
@@ -37,6 +41,7 @@ import { referencedIssueIds } from '../../../accounting/materialIssues';
 import type { StoredJournalDoc } from '../../../accounting/generalLedger';
 import type { CompanyEntity, PeriodMode } from '../../../accounting/types';
 import { saveErrorText } from '../../../utils/saveErrorText';
+import { REDUCED_VAT_ENDED } from '../../../../functions/src/vatRate';
 
 interface InvoicePanelProps {
   entries: readonly StoredJournalDoc[];
@@ -104,6 +109,8 @@ export default function InvoicePanel({ entries, entity, todayIso, mayPrepare, ma
     const base = blankInvoice(entity, settings, sellerOf(entity), todayIso);
     const next = contract ? invoiceFromContract(contract, base, source.requestId || undefined) : base;
     setEditing({ ...next, entity, seller: sellerOf(entity), lines: next.lines.length ? next.lines : [emptyLine()] });
+    const notice = contract ? raisedRateNotice(contract, todayIso) : '';
+    if (notice) onShowToast(notice, 'info');
   };
 
   const saveDraft = (invoice: EInvoice) =>
@@ -385,7 +392,16 @@ function InvoiceEditor({ invoice, onChange, onCancel, onSave, busy }: { invoice:
         {field('CCCD (người mua cá nhân)', invoice.buyer.idNumber || '', (v) => setBuyer({ idNumber: v }), 'w-40')}
         {field('Địa chỉ', invoice.buyer.address, (v) => setBuyer({ address: v }), 'w-96')}
         {field('Email nhận hóa đơn', invoice.buyer.email || '', (v) => setBuyer({ email: v }))}
+        {field('Điều chỉnh, thay thế cho hóa đơn cũ (ký hiệu, số, ngày)', invoice.originalInvoice || '', (v) => onChange({ ...invoice, originalInvoice: v }), 'w-96')}
       </div>
+      {hasExpiredRate(invoice) && (
+        <div role="alert" className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-amber-950">
+          <span>{REDUCED_VAT_ENDED} Nếu đây là hóa đơn điều chỉnh, thay thế cho hóa đơn cũ thì ghi hóa đơn cũ vào ô phía trên để giữ 8%.</span>
+          <button type="button" onClick={() => onChange(withCurrentRates(invoice))} className="rounded-lg bg-amber-700 px-2 py-1 font-bold text-white">
+            Đổi các dòng 8% sang 10%
+          </button>
+        </div>
+      )}
       <div className="overflow-x-auto">
         <table className="w-full">
           <thead className="text-slate-600">
@@ -432,7 +448,7 @@ function InvoiceEditor({ invoice, onChange, onCancel, onSave, busy }: { invoice:
                 </td>
                 <td className="p-1">
                   <select aria-label={`Thuế suất dòng ${index + 1}`} value={line.taxRate} onChange={(e) => setLine(index, { taxRate: e.target.value as TaxRate })} className={cls}>
-                    {TAX_RATES.map((r) => (
+                    {TAX_RATES.filter((r) => r !== '8%' || line.taxRate === r || mayUseReducedRate(invoice)).map((r) => (
                       <option key={r} value={r}>
                         {TAX_RATE_LABELS[r]}
                       </option>
