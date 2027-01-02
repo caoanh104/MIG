@@ -13,6 +13,8 @@ import { withoutLegacyTwins } from '../../utils/loginProfiles';
 import { nextEmployeeCode, projectTaskIssue } from '../../utils/projectTaskForm';
 import { saveErrorText } from '../../utils/saveErrorText';
 import { nextSeriesCode } from '../../utils/seriesCode';
+import { freeCode } from '../../utils/freeCode';
+import { codeLookup } from '../../lib/codeLookup';
 import { listEntityScope, recordEntityFor } from '../../utils/dutyRoles';
 import { canExportEmployeeHr, canReadEmployeeHrData, canWriteEmployeeHrData } from '../../utils/hrAccess';
 import { employeeStatusClass, employeeStatusLabel } from '../../utils/hrEmployeeProfile';
@@ -109,12 +111,24 @@ export const ProjectHRManager: React.FC<ProjectHRManagerProps> = ({
       return;
     }
     // Ghi pháp nhân: thiếu trường này thì nhân sự một công ty giao xong không còn thấy việc (danh sách lọc theo pháp nhân).
+    const entity = recordEntityFor(currentUser, selectedEntity);
+    setSavingTask(true);
+    let code = '';
+    let projectCode = '';
+    try {
+      code = await freeCode(tasks.map((item) => item.code), (codes) => nextSeriesCode(codes, `TSK-${vietnamYear()}-`, { floor: 101 }), codeLookup('erp_projects', 'code', entity));
+      projectCode = await freeCode(tasks.map((item) => item.projectCode), (codes) => nextSeriesCode(codes, `PRJ-${vietnamYear()}-`), codeLookup('erp_projects', 'projectCode', entity));
+    } catch (err) {
+      setSavingTask(false);
+      onShowToast(saveErrorText(err, 'Không giao được việc.'), 'error');
+      return;
+    }
     const newTask: ERPTask & { entity: string } = {
       id: `tsk-${Date.now()}`,
-      entity: recordEntityFor(currentUser, selectedEntity),
-      code: nextSeriesCode(tasks.map((item) => item.code), `TSK-${vietnamYear()}-`, { floor: 101 }),
+      entity,
+      code,
       title: tTitle,
-      projectCode: nextSeriesCode(tasks.map((item) => item.projectCode), `PRJ-${vietnamYear()}-`),
+      projectCode,
       projectName: tProjectName,
       assignee: tAssignee,
       department: tDept,
@@ -124,7 +138,6 @@ export const ProjectHRManager: React.FC<ProjectHRManagerProps> = ({
       progress: 25,
       updatedAt: new Date().toISOString()
     };
-    setSavingTask(true);
     try {
       await upsertTask(newTask);
       setIsTaskModalOpen(false);
@@ -146,9 +159,18 @@ export const ProjectHRManager: React.FC<ProjectHRManagerProps> = ({
   const handleCreateEmployee = async (e: React.FormEvent) => {
     e.preventDefault();
     const entity = recordEntityFor(currentUser, selectedEntity);
+    setSavingEmployee(true);
+    let code = '';
+    try {
+      code = await freeCode(employees.map((item) => item.code), (codes) => nextEmployeeCode(codes.map((item) => ({ code: item })), entity), codeLookup('erp_employees', 'code', entity));
+    } catch (err) {
+      setSavingEmployee(false);
+      onShowToast(saveErrorText(err, 'Không lưu được hồ sơ.'), 'error');
+      return;
+    }
     const newEmp: ERPEmployee = {
       id: `emp-${Date.now()}`,
-      code: nextEmployeeCode(employees, entity),
+      code,
       fullName: eFullName,
       degree: eDegree,
       position: ePosition,
@@ -161,7 +183,6 @@ export const ProjectHRManager: React.FC<ProjectHRManagerProps> = ({
       status: 'PENDING_APPROVAL',
       updatedAt: new Date().toISOString()
     };
-    setSavingEmployee(true);
     try {
       await upsertEmployee(newEmp);
       await upsertApproval(
