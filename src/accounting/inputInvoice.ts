@@ -339,13 +339,18 @@ export function receiptCoverage(invoices: readonly StoredInputInvoice[], exceptI
   return covered;
 }
 
-/** Tiền hàng của phiếu nhập đã nằm trên sổ cái chưa (chứng từ kho tự sinh, hoặc chứng từ thật có tham chiếu dòng thẻ kho). */
-export function receiptOnBooks(entries: readonly StoredJournalDoc[], receiptId: string): boolean {
-  return entries.some(
-    (entry) =>
-      entry.status === 'APPROVED' &&
-      (entry.id === `stk-${receiptId}` || (entry.kind === 'GENERAL_JOURNAL' && parseJournalLines(entry.lines).some((line) => line.ref?.startsWith(`mv-${receiptId}-`))))
-  );
+/** Id các phiếu kho đã nằm trên sổ cái: chứng từ kho tự sinh, hoặc chứng từ thật có tham chiếu dòng thẻ kho. */
+export function bookedReceiptIds(entries: readonly StoredJournalDoc[]): Set<string> {
+  const ids = new Set<string>();
+  for (const entry of entries) {
+    if (entry.status !== 'APPROVED' || entry.kind !== 'GENERAL_JOURNAL') continue;
+    if (entry.id?.startsWith('stk-')) ids.add(entry.id.slice(4));
+    for (const line of parseJournalLines(entry.lines)) {
+      const move = /^mv-(.+)-\d+[a-z]*$/i.exec(line.ref || '');
+      if (move) ids.add(move[1]);
+    }
+  }
+  return ids;
 }
 
 /** Chênh lệch tiền hàng đã ghi sổ của hóa đơn: trên chính hóa đơn và ở chứng từ ghi sau. Dương: hóa đơn cao hơn phiếu nhập. */
@@ -604,7 +609,8 @@ export function planInputInvoice(draft: InputInvoiceDraft, ctx: PlanContext): In
     }
     if (receiptName) supplier = receiptName;
     if (chosen.some((r) => !r.supplier)) notices.push('Phiếu nhập chưa ghi nhà cung cấp nên tiền hàng đang nằm ở công nợ chưa rõ tên.');
-    const missing = chosen.filter((r) => !receiptOnBooks(ctx.entries, r.id));
+    const booked = chosen.length ? bookedReceiptIds(ctx.entries) : new Set<string>();
+    const missing = chosen.filter((r) => !booked.has(r.id));
     if (missing.length) notices.push(`Tiền hàng của phiếu nhập ${missing.map((r) => r.code).join(', ')} chưa có trên sổ cái. Kiểm tra mục kho lên sổ.`);
   }
 

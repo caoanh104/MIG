@@ -154,7 +154,7 @@ export default function InputInvoiceList(props: Props) {
                   {inv.receipts.length ? `Còn ${vnd(open)} đ tiền hàng chưa có phiếu nhập.` : 'Chưa có phiếu nhập kho.'} Tiền hàng chỉ lên sổ khi có phiếu nhập.
                 </div>
               )}
-              <div className="mt-2 flex flex-wrap items-start gap-2">
+              <div className="mt-2 flex flex-wrap items-start gap-2 empty:hidden">
                 {pending && mayApprove && (
                   <button type="button" disabled={busy} onClick={() => approve(item)} className="rounded-lg bg-emerald-600 px-2 py-1 font-bold text-white disabled:opacity-50">
                     Duyệt

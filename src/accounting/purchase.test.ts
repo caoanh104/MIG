@@ -9,7 +9,7 @@ import { buildFinancialReport } from './financialReportExport';
 import { buildGeneralLedger, computeBalances, netOf, type StoredJournalDoc, type StoredJournalLine } from './generalLedger';
 import {
   blankDraft, draftFromInvoice, findDuplicate, inputInvoicePayload, nameUsedForTaxId, normalizeNumber, normalizeSeries, normalizeTaxId, openGoods, planAttach, planInputInvoice,
-  purchaseReceipts, readInputInvoices, receiptOnBooks, type InputInvoiceDraft, type PlanContext
+  purchaseReceipts, readInputInvoices, bookedReceiptIds, type InputInvoiceDraft, type PlanContext
 } from './inputInvoice';
 import { buildInputVat, buildVatOffset, VAT_OFFSET_PURPOSE, vatOffsetBlocked, vatOffsetOverrun, vatOffsetPayload } from './inputVat';
 import { journalPayload, openingPayload } from './journalDocs';
@@ -191,7 +191,9 @@ assert.equal(nameUsedForTaxId(readInputInvoices(entries), '0101234567', A_CHAU.t
 // Phiếu nhập chưa lên sổ thì nhắc, không chặn.
 const loose = voucherDoc('v8', 'PN-2026-0008', '2026-12-22', A_CHAU, [M]);
 assert.match(plan({ ...goods1, number: '303', taxes: [{ rate: '10%', net: M, tax: 100 * K }], receiptIds: ['v8'] }, context([...stock, loose])).notices.join(), /PN-2026-0008 chưa có trên sổ cái/);
-assert.deepEqual([receiptOnBooks(entries, 'v1'), receiptOnBooks(entries, 'v8')], [true, false]);
+assert.deepEqual([...bookedReceiptIds(entries)].sort(), ['v1', 'v2', 'v3']);
+// Chứng từ thật ghi tay có tham chiếu dòng thẻ kho cũng là đã lên sổ.
+assert.deepEqual([...bookedReceiptIds([journal('2026-12-22', '', [{ debitAccount: '152', creditAccount: '331', amount: M, ref: 'mv-vc-abc-12-1' }])])], ['vc-abc-12']);
 
 // --- Hóa đơn không có thuế, tiền hàng khớp: không bút toán, chỉ theo dõi; sổ cái không báo chứng từ hỏng ---
 {

@@ -1,7 +1,7 @@
 import React, { useMemo } from 'react';
 import { viFromIso } from '../../../../accounting/bankCatalogue';
 import type { GeneralLedger } from '../../../../accounting/generalLedger';
-import { blankDraft, computedTax, invoiceLabel, isLiveInvoice, paidByAdvance, receiptOnBooks, type InputInvoiceDraft, type PurchaseReceipt, type StoredInputInvoice } from '../../../../accounting/inputInvoice';
+import { blankDraft, computedTax, invoiceLabel, isLiveInvoice, paidByAdvance, bookedReceiptIds, type InputInvoiceDraft, type PurchaseReceipt, type StoredInputInvoice } from '../../../../accounting/inputInvoice';
 import { cashPaidInvoices, invoiceGaps, paidWithoutInvoice, receiptGaps } from '../../../../accounting/purchaseChecks';
 import type { DateRange } from '../../../../accounting/types';
 import { Notice, vnd, type PurchaseProps } from './shared';
@@ -38,7 +38,10 @@ export default function PurchaseTodoView({ entries, entity, todayIso, mayPrepare
   const paid = useMemo(() => paidWithoutInvoice(ledger, invoices, range.to), [ledger, invoices, range.to]);
   const cash = useMemo(() => cashPaidInvoices(ledger, invoices, range.to), [ledger, invoices, range.to]);
   const waiting = invoices.filter((i) => isLiveInvoice(i) && i.invoice.waiting);
-  const unbooked = receipts.filter((r) => r.date >= from && r.date <= range.to && r.total > 0 && !receiptOnBooks(entries, r.id));
+  const unbooked = useMemo(() => {
+    const booked = bookedReceiptIds(entries);
+    return receipts.filter((r) => r.date >= from && r.date <= range.to && r.total > 0 && !booked.has(r.id));
+  }, [entries, receipts, from, range.to]);
 
   const start = (receipt: PurchaseReceipt, remaining: number) => {
     const base = blankDraft(todayIso);
