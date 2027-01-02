@@ -369,7 +369,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       rows = sectionsFromDomTables(contentRootRef.current);
     }
     if (rows.length === 0) {
-      handleToast(`Phân hệ ${currentMeta.number} chưa có dữ liệu dạng bảng để xuất.`, 'info');
+      handleToast(
+        sections.length === 0
+          ? `Phân hệ ${currentMeta.number} chưa có dữ liệu dạng bảng để xuất.`
+          : `Danh sách chính của phân hệ ${currentMeta.number} (${sections.map((section) => section.title).join(', ')}) chưa có dữ liệu để xuất. Bảng khác trên màn hình không nằm trong file này.`,
+        'info'
+      );
       return;
     }
     void downloadXlsx(
