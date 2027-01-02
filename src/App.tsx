@@ -1,5 +1,5 @@
 import { Modal } from './components/common/Modal';
-import React, { Suspense, lazy, useState } from 'react';
+import React, { Suspense, lazy, useRef, useState } from 'react';
 import { ViewMode, SubsystemCode, LegalEntityId, ApprovalRequest } from './types/mig';
 import { APPROVAL_REQUESTS, SUBSYSTEMS } from './data/migData';
 import { Header } from './components/common/Header';
@@ -102,9 +102,12 @@ function AppContent() {
   const [approvals, setApprovals] = useState<ApprovalRequest[]>(APPROVAL_REQUESTS);
   const [toastMessage, setToastMessage] = useState<{ text: string; type: 'success' | 'info' | 'error' } | null>(null);
 
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const showToast = (text: string, type: 'success' | 'info' | 'error' = 'success') => {
     setToastMessage({ text, type });
-    setTimeout(() => {
+    // Thông báo sau thay thông báo trước thì tính lại 4 giây, không để hẹn giờ cũ tắt mất.
+    clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => {
       setToastMessage(null);
     }, 4000);
   };

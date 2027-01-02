@@ -44,7 +44,7 @@ import { StockFeedNotice } from './StockFeedNotice';
 import { isStockJournal, mergeStockJournals, monthNames, provisionalMonths } from '../../../accounting/stockLedger';
 import { useStockLedger, type StockFeed } from '../../../lib/stockLedgerFeed';
 import { saveErrorText } from '../../../utils/saveErrorText';
-import { CONTEXT_LIST_CAP } from '../../../utils/listCap';
+import { LEDGER_LIST_CAP } from '../../../utils/listCap';
 import type { ERPPayment } from '../../../types/erp';
 
 type SaveEntry = (entry: { id: string } & Record<string, unknown>) => Promise<void>;
@@ -315,7 +315,7 @@ function ReportsView({ entries, payments, stock, entity, todayIso, onShowToast }
   const [tab, setTab] = useState<'b01' | 'b02' | 'b03' | 'tb'>('b01');
   const [exporting, setExporting] = useState(false);
   const report = useMemo(
-    () => (range ? buildFinancialReport(entries, entity, range, label, undefined, { payments, cap: CONTEXT_LIST_CAP, stock }) : null),
+    () => (range ? buildFinancialReport(entries, entity, range, label, undefined, { payments, cap: LEDGER_LIST_CAP, stock }) : null),
     [entries, payments, stock.status, stock.truncated, stock.settings, stock.lines, entity, range?.from, range?.to, label]
   );
 
