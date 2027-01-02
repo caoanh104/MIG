@@ -83,6 +83,7 @@ export function draftFromEntry(
     debitAccount?: string;
     creditAccount?: string;
     bankAccountId?: string;
+    entryDate?: string;
   } | undefined,
   input: {
     voucherKind: VoucherKind;
@@ -102,7 +103,8 @@ export function draftFromEntry(
     debitAccount: entry?.debitAccount || defaults.debitAccount,
     creditAccount: entry?.creditAccount || defaults.creditAccount,
     bankAccountId: entry?.bankAccountId || '',
-    manualAccounts: hasAccounts
+    manualAccounts: hasAccounts,
+    entryDate: entry?.entryDate || ''
   };
 }
 

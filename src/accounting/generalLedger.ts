@@ -30,6 +30,18 @@ export const CASH_PREFIXES: readonly string[] = ['111', '112', '113'];
  */
 export const PARTNER_DETAIL_PREFIXES: readonly string[] = ['131', '331', '136', '336', '138', '338', '141', '244', '344'];
 
+/**
+ * TK con của 138, 338 không theo dõi theo đối tượng: tài sản thiếu / thừa, kinh phí công đoàn, BHXH, BHYT, BHTN,
+ * doanh thu chưa thực hiện. Trích bảo hiểm không ghi đối tượng, nộp bảo hiểm ghi tên cơ quan nhận tiền: tách theo
+ * đối tượng thì khoản đã nộp đủ vẫn hiện ở cả phải thu lẫn phải trả.
+ */
+export const NOT_PARTNER_DETAIL: readonly string[] = ['1381', '3381', '3382', '3383', '3384', '3386', '3387'];
+
+/** Cùng một đối tượng dù khác hoa thường, dấu cách thừa hay kiểu gõ dấu. */
+export function partnerKey(name: string): string {
+  return name.normalize('NFC').trim().replace(/\s+/g, ' ').toLocaleLowerCase('vi');
+}
+
 export type JournalSource = 'VOUCHER' | 'GENERAL';
 
 export interface JournalLine {
@@ -132,7 +144,7 @@ export function isCashAccount(code: string): boolean {
 }
 
 export function isPartnerDetail(code: string, prefixes: readonly string[] = PARTNER_DETAIL_PREFIXES): boolean {
-  return prefixes.some((prefix) => code.startsWith(prefix));
+  return prefixes.some((prefix) => code.startsWith(prefix)) && !NOT_PARTNER_DETAIL.some((prefix) => code.startsWith(prefix));
 }
 
 /** Đọc `lines[]` của chứng từ tổng hợp, bỏ dòng hỏng. */
@@ -379,6 +391,18 @@ export function buildGeneralLedger(entries: readonly StoredJournalDoc[], entity:
   if (badJournal) {
     issues.push({ level: 'error', code: 'BAD_JOURNAL', message: `${badJournal} chứng từ tổng hợp có dòng sai, chưa vào sổ.`, count: badJournal });
   }
+  const needsPartner = (code: string) => code.startsWith('131') || code.startsWith('331');
+  const unnamed =
+    lines.filter((line) => !line.partner && (needsPartner(line.debitAccount) || needsPartner(line.creditAccount))).length +
+    (opening?.approved ? opening.lines.filter((line) => !line.partner && needsPartner(line.account)).length : 0);
+  if (unnamed) {
+    issues.push({
+      level: 'warning',
+      code: 'NO_PARTNER',
+      message: `${unnamed} dòng công nợ 131, 331 chưa ghi đối tượng. Phần này không bù trừ được với đúng khách hàng, nhà cung cấp nên phải thu và phải trả trên B01 có thể cùng bị đội lên.`,
+      count: unnamed
+    });
+  }
   return { entity, lines, opening: opening && opening.approved ? opening : null, issues };
 }
 
@@ -441,7 +465,7 @@ export function computeBalances(
       const n = node(leaves, line.account, detail);
       const delta = line.debit - line.credit;
       n.opening += delta;
-      bump(n.partnerOpening, line.partner, delta);
+      bump(n.partnerOpening, partnerKey(line.partner), delta);
     }
   }
   for (const line of ledger.lines) {
@@ -458,10 +482,10 @@ export function computeBalances(
       const delta = sign * line.amount;
       if (before) {
         n.opening += delta;
-        bump(n.partnerOpening, line.partner, delta);
+        bump(n.partnerOpening, partnerKey(line.partner), delta);
       } else if (sign > 0) n.debit += line.amount;
       else n.credit += line.amount;
-      if (!before) bump(n.partnerClosing, line.partner, delta);
+      if (!before) bump(n.partnerClosing, partnerKey(line.partner), delta);
     }
   }
   for (const n of leaves.values()) {
