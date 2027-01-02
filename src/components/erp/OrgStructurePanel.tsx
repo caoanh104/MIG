@@ -1,6 +1,7 @@
 import React, { Suspense, lazy, useMemo, useState } from 'react';
 import type { ERPUserAccount } from '../../types/erp';
 import { useERP } from '../../context/ERPContext';
+import { vietnamIso } from '../../utils/vietnamYear';
 import {
   MIG_BLOCKS,
   orgUnitOfAccount,
@@ -31,7 +32,7 @@ const ENTITY_LABEL: Record<OrgEntity, string> = {
 export const OrgStructurePanel: React.FC<{ accounts: ERPUserAccount[] }> = ({ accounts }) => {
   const [entity, setEntity] = useState<OrgEntity>('MIG');
   const { employees } = useERP();
-  const today = new Date().toISOString().slice(0, 10);
+  const today = vietnamIso();
   const secondments = useMemo(() => collectSecondments(employees), [employees]);
 
   const live = accounts.filter((a) => a.status !== 'DELETED' && a.accountKind !== 'CUSTOMER');

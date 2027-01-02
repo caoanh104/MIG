@@ -1,14 +1,18 @@
 import { Modal } from '../common/Modal';
 import { DraftRestoreNotice } from '../common/DraftRestoreNotice';
 import { useDraftAutosave } from '../../hooks/useDraftAutosave';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useERP } from '../../context/ERPContext';
 import { ERPTask, ERPEmployee } from '../../types/erp';
 import { LegalEntityId } from '../../types/mig';
-import { PERSONNEL_STRUCTURE } from '../../data/migData';
-import { vietnamDate, vietnamYear } from '../../utils/vietnamYear';
+import { DemoDataBanner } from '../common/DemoDataBanner';
+import { vietnamDate, vietnamIso, vietnamYear } from '../../utils/vietnamYear';
 import { buildApprovalRequest } from '../../utils/approvals';
 import { isAssigned } from '../../utils/assignedTask';
+import { withoutLegacyTwins } from '../../utils/loginProfiles';
+import { nextEmployeeCode, projectTaskIssue } from '../../utils/projectTaskForm';
+import { saveErrorText } from '../../utils/saveErrorText';
+import { nextSeriesCode } from '../../utils/seriesCode';
 import { listEntityScope, recordEntityFor } from '../../utils/dutyRoles';
 import { canExportEmployeeHr, canReadEmployeeHrData, canWriteEmployeeHrData } from '../../utils/hrAccess';
 import { employeeStatusClass, employeeStatusLabel } from '../../utils/hrEmployeeProfile';
@@ -66,7 +70,7 @@ export const ProjectHRManager: React.FC<ProjectHRManagerProps> = ({
   // Task Form
   const [tTitle, setTTitle] = useState('');
   const [tProjectName, setTProjectName] = useState(`Dự án R&D & Triển khai Thiết bị MIG ${vietnamYear()}`);
-  const [tAssignee, setTAssignee] = useState(employees[0]?.fullName || 'KS. Trần Đức Minh');
+  const [tAssignee, setTAssignee] = useState('');
   const [tDept, setTDept] = useState('Khối Phần cứng (Hardware R&D)');
   // null = chưa ai sửa: luôn tính theo hôm nay.
   const [tDueDateTyped, setTDueDate] = useState<string | null>(null);
@@ -83,6 +87,12 @@ export const ProjectHRManager: React.FC<ProjectHRManagerProps> = ({
   const taskDraft = useDraftAutosave('project-task', { tTitle, tProjectName, tAssignee, tDept, tDueDate, tPriority });
   const employeeDraft = useDraftAutosave('hr-employee', { eFullName, eDegree, ePosition, eDept, ePhone, eEmail });
 
+  // Một người còn hồ sơ cũ trùng email chỉ hiện hồ sơ đang đăng nhập; tài khoản khách không nhận việc nội bộ.
+  const assignees = useMemo(
+    () => withoutLegacyTwins(userAccounts).filter((user) => user.status === 'ACTIVE' && user.accountKind !== 'CUSTOMER'),
+    [userAccounts]
+  );
+
   useEffect(() => {
     if (mode !== 'hr' || !canReadBook) return;
     return watchLabourSides(listEntityScope(currentUser), (privRows, hrRows) => {
@@ -93,11 +103,18 @@ export const ProjectHRManager: React.FC<ProjectHRManagerProps> = ({
 
   const handleCreateTask = async (e: React.FormEvent) => {
     e.preventDefault();
-    const newTask: ERPTask = {
+    const issue = projectTaskIssue(tAssignee, tDueDate, assignees.map((user) => user.fullName));
+    if (issue) {
+      onShowToast(issue, 'error');
+      return;
+    }
+    // Ghi pháp nhân: thiếu trường này thì nhân sự một công ty giao xong không còn thấy việc (danh sách lọc theo pháp nhân).
+    const newTask: ERPTask & { entity: string } = {
       id: `tsk-${Date.now()}`,
-      code: `TSK-${vietnamYear()}-${tasks.length + 105}`,
+      entity: recordEntityFor(currentUser, selectedEntity),
+      code: nextSeriesCode(tasks.map((item) => item.code), `TSK-${vietnamYear()}-`, { floor: 101 }),
       title: tTitle,
-      projectCode: `PRJ-${vietnamYear()}-${tasks.length + 1}`,
+      projectCode: nextSeriesCode(tasks.map((item) => item.projectCode), `PRJ-${vietnamYear()}-`),
       projectName: tProjectName,
       assignee: tAssignee,
       department: tDept,
@@ -116,10 +133,14 @@ export const ProjectHRManager: React.FC<ProjectHRManagerProps> = ({
       taskDraft.clearSavedDraft();
       onShowToast(`Đã giao việc "${newTask.title}" cho ${newTask.assignee}!`, 'success');
     } catch (err) {
-      onShowToast(err instanceof Error ? err.message : 'Không giao được việc.', 'error');
+      onShowToast(saveErrorText(err, 'Không giao được việc.'), 'error');
     } finally {
       setSavingTask(false);
     }
+  };
+
+  const updateTask = (task: ERPTask) => {
+    upsertTask(task).catch((err: unknown) => onShowToast(saveErrorText(err, 'Chưa lưu được tiến độ. Thử lại sau.'), 'error'));
   };
 
   const handleCreateEmployee = async (e: React.FormEvent) => {
@@ -127,7 +148,7 @@ export const ProjectHRManager: React.FC<ProjectHRManagerProps> = ({
     const entity = recordEntityFor(currentUser, selectedEntity);
     const newEmp: ERPEmployee = {
       id: `emp-${Date.now()}`,
-      code: `MIG-HR-${employees.length + 110}`,
+      code: nextEmployeeCode(employees, entity),
       fullName: eFullName,
       degree: eDegree,
       position: ePosition,
@@ -136,7 +157,7 @@ export const ProjectHRManager: React.FC<ProjectHRManagerProps> = ({
       phone: ePhone,
       email: eEmail,
       joinDate: new Date().toLocaleDateString('vi-VN'),
-      skills: ['R&D Điện tử', 'ISO 9001:2015'],
+      skills: [],
       status: 'PENDING_APPROVAL',
       updatedAt: new Date().toISOString()
     };
@@ -161,7 +182,7 @@ export const ProjectHRManager: React.FC<ProjectHRManagerProps> = ({
       employeeDraft.clearSavedDraft();
       onShowToast(`Đã lưu hồ sơ nhân sự ${newEmp.fullName}!`, 'success');
     } catch (err) {
-      onShowToast(err instanceof Error ? err.message : 'Không lưu được hồ sơ nhân sự.', 'error');
+      onShowToast(saveErrorText(err, 'Không lưu được hồ sơ nhân sự.'), 'error');
     } finally {
       setSavingEmployee(false);
     }
@@ -264,7 +285,7 @@ export const ProjectHRManager: React.FC<ProjectHRManagerProps> = ({
             onClick={() => setIsTaskModalOpen(true)}
             className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5"
           >
-            <Plus className="w-4 h-4" /> + Giao Việc Mới (Task)
+            <Plus className="w-4 h-4" /> Giao Việc Mới (Task)
           </button>
         </div>
 
@@ -305,7 +326,7 @@ export const ProjectHRManager: React.FC<ProjectHRManagerProps> = ({
                         disabled={isAssigned(tsk)}
                         title={isAssigned(tsk) ? 'Cập nhật ở phân hệ 23, thẻ Giao việc' : undefined}
                         onChange={(e) =>
-                          upsertTask({
+                          updateTask({
                             ...tsk,
                             progress: Number(e.target.value),
                             status: Number(e.target.value) === 100 ? 'DONE' : 'IN_PROGRESS'
@@ -324,7 +345,7 @@ export const ProjectHRManager: React.FC<ProjectHRManagerProps> = ({
                       disabled={isAssigned(tsk)}
                       title={isAssigned(tsk) ? 'Cập nhật ở phân hệ 23, thẻ Giao việc' : undefined}
                       onChange={(e) =>
-                        upsertTask({
+                        updateTask({
                           ...tsk,
                           status: e.target.value as ERPTask['status'],
                           progress: e.target.value === 'DONE' ? 100 : tsk.progress
@@ -397,13 +418,12 @@ export const ProjectHRManager: React.FC<ProjectHRManagerProps> = ({
                       onChange={(e) => setTAssignee(e.target.value)}
                       className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg font-semibold"
                     >
-                      {userAccounts
-                        .filter((user) => user.status === 'ACTIVE')
-                        .map((user) => (
-                          <option key={user.id} value={user.fullName}>
-                            {user.fullName} — {user.departmentName}
-                          </option>
-                        ))}
+                      <option value="">Chọn người thực hiện</option>
+                      {assignees.map((user) => (
+                        <option key={user.id} value={user.fullName}>
+                          {user.fullName} — {user.departmentName}
+                        </option>
+                      ))}
                     </select>
                   </div>
                   <div>
@@ -444,7 +464,7 @@ export const ProjectHRManager: React.FC<ProjectHRManagerProps> = ({
   // HR Mode
   const pendingEmployeeCount = employees.filter((emp) => emp.status === 'PENDING_APPROVAL').length;
   const secondmentRows = collectSecondments(employees);
-  const todayHr = new Date().toISOString().slice(0, 10);
+  const todayHr = vietnamIso();
   const concurrentUnits = (emp: ERPEmployee) =>
     secondmentsOfPerson(secondmentRows, emp.fullName)
       .filter((s) => isSecondmentActive(s, todayHr))
@@ -478,7 +498,7 @@ export const ProjectHRManager: React.FC<ProjectHRManagerProps> = ({
       <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-slate-200">
         <div>
           <h3 className="text-base font-bold text-slate-900">
-            Phân Hệ 16: Quản Trị Hồ Sơ Nhân Sự, Phòng Ban & Năng Lực Chuyên Môn ({PERSONNEL_STRUCTURE.total} Nhân sự)
+            Phân Hệ 16: Quản Trị Hồ Sơ Nhân Sự, Phòng Ban & Năng Lực Chuyên Môn ({employees.length} hồ sơ)
           </h3>
           <p className="text-xs text-slate-500 mt-0.5">
             Đội ngũ lãnh đạo & chuyên gia nòng cốt: TS. Hà Trần Minh, ThS. Sử Từ Tân (Tổng Giám đốc), ThS. Nguyễn Quang Huy cùng 6 Khối R&D và Nhà máy.
@@ -508,7 +528,7 @@ export const ProjectHRManager: React.FC<ProjectHRManagerProps> = ({
               onClick={() => setIsEmpModalOpen(true)}
               className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5"
             >
-              <Plus className="w-4 h-4" /> + Thêm Hồ Sơ Nhân Sự
+              <Plus className="w-4 h-4" /> Thêm Hồ Sơ Nhân Sự
             </button>
           )}
         </div>
@@ -552,6 +572,7 @@ export const ProjectHRManager: React.FC<ProjectHRManagerProps> = ({
 
       {(hrTab === 'list' || !canReadBook) && <>
       {/* 3 Structure Cards */}
+      <DemoDataBanner message="Số liệu minh họa: ba ô cơ cấu dưới đây (15, 34, 60 người) gõ sẵn, chưa đếm từ danh sách nhân sự." />
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 space-y-2 text-xs">
           <h4 className="font-bold text-slate-900 text-sm">Nhân Sự Cấp Cao (15 Người)</h4>

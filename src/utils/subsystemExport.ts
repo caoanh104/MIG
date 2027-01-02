@@ -1,3 +1,5 @@
+import { columnLabel, exportValue, hasColumnLabel, isInternalColumn } from './exportLabels';
+
 export type ExportCell = string | number;
 export type ExportRow = ExportCell[];
 
@@ -31,7 +33,7 @@ function toCell(value: unknown): ExportCell | undefined {
   if (typeof value === 'string') {
     // Ảnh nhúng (chữ ký, QR, con dấu) không có ý nghĩa trong bảng tính
     if (value.startsWith('data:')) return undefined;
-    return value;
+    return exportValue(value);
   }
   if (Array.isArray(value)) {
     if (value.every(isPrimitive)) return value.map(String).join('; ');
@@ -41,7 +43,7 @@ function toCell(value: unknown): ExportCell | undefined {
 }
 
 function keepKey(key: string, options: ExportOptions): boolean {
-  if (SECRET_KEY_PATTERN.test(key)) return false;
+  if (SECRET_KEY_PATTERN.test(key) || isInternalColumn(key)) return false;
   if (!options.includeCost && COST_KEY_PATTERN.test(key)) return false;
   if (!options.includeCommission && COMMISSION_KEY_PATTERN.test(key)) return false;
   return true;
@@ -74,8 +76,12 @@ export function recordsToRows(items: ReadonlyArray<unknown>, options: ExportOpti
   }
   if (columns.length === 0) return [];
 
+  // Cột đã có tên tiếng Việt đứng trước; cột chưa có tên vẫn giữ, xếp sau.
+  const named = columns.filter(hasColumnLabel);
+  columns.splice(0, columns.length, ...named, ...columns.filter((key) => !hasColumnLabel(key)));
+
   return [
-    columns,
+    columns.map(columnLabel),
     ...records.map((record) => columns.map((key) => toCell(record[key]) ?? ''))
   ];
 }

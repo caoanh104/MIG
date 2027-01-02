@@ -14,6 +14,16 @@ export function vietnamYear(now: Date = new Date()): number {
   return vietnamParts(now).year;
 }
 
+/**
+ * Ngày hôm nay theo giờ Việt Nam, dạng YYYY-MM-DD.
+ * `new Date().toISOString()` là giờ quốc tế: từ 0 giờ đến 7 giờ sáng ở Việt Nam nó vẫn ra ngày hôm trước,
+ * sáng 01/01 thì ra cả năm trước.
+ */
+export function vietnamIso(now: Date = new Date()): string {
+  const { day, month, year } = vietnamParts(now);
+  return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+}
+
 /** Hôm nay cộng thêm số ngày, dạng DD/MM/YYYY. */
 export function vietnamDate(addDays = 0, now: Date = new Date()): string {
   const { day, month, year } = vietnamParts(new Date(now.getTime() + addDays * DAY_MS));

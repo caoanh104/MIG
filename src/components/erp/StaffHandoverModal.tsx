@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { deleteDoc, doc } from 'firebase/firestore';
 import { Modal } from '../common/Modal';
 import { db } from '../../lib/firebase';
+import { vietnamIso } from '../../utils/vietnamYear';
 import { manageStaffAccountRaw } from '../../lib/staffAccounts';
 import type { ERPUserAccount } from '../../types/erp';
 import {
@@ -24,7 +25,7 @@ interface StaffHandoverModalProps {
 }
 
 function handoverFileName(): string {
-  return `MIG-ban-giao-tai-khoan-${new Date().toISOString().slice(0, 10)}.xlsx`;
+  return `MIG-ban-giao-tai-khoan-${vietnamIso()}.xlsx`;
 }
 
 /** Cấp mật khẩu tạm hàng loạt và tải file bàn giao về máy quản trị viên. Mật khẩu không hiện trên màn hình. */

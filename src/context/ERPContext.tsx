@@ -61,9 +61,7 @@ import {
   INITIAL_EXPENSES,
   INITIAL_TASKS,
   INITIAL_EMPLOYEES,
-  INITIAL_ASSETS
-} from '../data/erpSeedData';
-import {
+  INITIAL_ASSETS,
   INITIAL_SALES_ACTIVITIES,
   INITIAL_PRICE_POLICIES,
   INITIAL_SURVEYS,
@@ -73,14 +71,14 @@ import {
   INITIAL_COMMISSIONS,
   INITIAL_WARRANTY_TICKETS,
   INITIAL_MAINTENANCE_SCHEDULES,
-  INITIAL_AUDIT_LOGS
-} from '../data/salesLifecycleSeedData';
+  INITIAL_AUDIT_LOGS,
+  INITIAL_LOGIN_LOGS,
+  INITIAL_CMS_POSTS
+} from '../data/visibleSeeds';
 import {
   INITIAL_USERS,
   INITIAL_DEPT_PERMISSIONS,
-  INITIAL_LOGIN_LOGS,
   INITIAL_APPROVALS,
-  INITIAL_CMS_POSTS,
   ALL_SUBSYSTEM_CODES
 } from '../data/rbacSeedData';
 import { defaultContractPeriod, quarterLabel, vietnamDate, vietnamYear } from '../utils/vietnamYear';
@@ -2628,20 +2626,21 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   // Extended KD01 - KD11 Upsert Helpers (Persisted to Firestore)
+  // Ghi máy chủ trước, xong mới đưa vào danh sách: bị từ chối thì màn hình không hiện dòng chưa lưu như đã lưu.
   const upsertSalesActivity = async (item: ERPSalesActivity) => {
+    await saveErpDocument('erp_sales_activities', item);
     setSalesActivities((prev) => {
       const exists = prev.some((x) => x.id === item.id);
       return exists ? prev.map((x) => (x.id === item.id ? item : x)) : [item, ...prev];
     });
-    await saveErpDocument('erp_sales_activities', item);
   };
 
   const upsertPricePolicy = async (item: ERPPricePolicy) => {
+    await saveErpDocument('erp_price_policies', item);
     setPricePolicies((prev) => {
       const exists = prev.some((x) => x.id === item.id);
       return exists ? prev.map((x) => (x.id === item.id ? item : x)) : [item, ...prev];
     });
-    await saveErpDocument('erp_price_policies', item);
   };
 
   const deletePricePolicy = async (id: string) => {
@@ -2653,11 +2652,11 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const upsertSiteSurvey = async (item: ERPSiteSurvey) => {
+    await saveErpDocument('erp_site_surveys', item);
     setSiteSurveys((prev) => {
       const exists = prev.some((x) => x.id === item.id);
       return exists ? prev.map((x) => (x.id === item.id ? item : x)) : [item, ...prev];
     });
-    await saveErpDocument('erp_site_surveys', item);
   };
 
   const upsertDeploymentHandover = async (item: ERPDeploymentHandover) => {
@@ -2668,30 +2667,31 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if ((item.financials?.hardwareBomCost || 0) < 0) {
       throw new Error('Giá thành BOM không được âm.');
     }
+    await saveErpDocument('erp_deployment_handovers', item);
     setDeploymentHandovers((prev) => {
       const exists = prev.some((x) => x.id === item.id);
       return exists ? prev.map((x) => (x.id === item.id ? item : x)) : [item, ...prev];
     });
-    await saveErpDocument('erp_deployment_handovers', item);
   };
 
   const upsertCustomerCareRecord = async (item: ERPCustomerCareRecord) => {
+    await saveErpDocument('erp_customer_care', item);
     setCustomerCareRecords((prev) => {
       const exists = prev.some((x) => x.id === item.id);
       return exists ? prev.map((x) => (x.id === item.id ? item : x)) : [item, ...prev];
     });
-    await saveErpDocument('erp_customer_care', item);
   };
 
   const upsertSalesTarget = async (item: ERPSalesTarget) => {
+    await saveErpDocument('erp_sales_targets', item);
     setSalesTargets((prev) => {
       const exists = prev.some((x) => x.id === item.id);
       return exists ? prev.map((x) => (x.id === item.id ? item : x)) : [item, ...prev];
     });
-    await saveErpDocument('erp_sales_targets', item);
   };
 
   const upsertCommissionRecord = async (item: ERPCommissionRecord) => {
+    await saveErpDocument('erp_commissions', item);
     setCommissions((prev) => {
       const exists = prev.some(
         (x) =>
@@ -2707,7 +2707,6 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           )
         : [item, ...prev];
     });
-    await saveErpDocument('erp_commissions', item);
   };
 
   const upsertWarrantyTicket = async (item: ERPWarrantyTicket) => {
@@ -2738,11 +2737,11 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const upsertMaintenanceSchedule = async (item: ERPMaintenanceSchedule) => {
+    await saveErpDocument('erp_maintenance_schedules', item);
     setMaintenanceSchedules((prev) => {
       const exists = prev.some((x) => x.id === item.id);
       return exists ? prev.map((x) => (x.id === item.id ? item : x)) : [item, ...prev];
     });
-    await saveErpDocument('erp_maintenance_schedules', item);
   };
 
   const deleteDocById = async (collectionName: string, id: string) => {
