@@ -189,6 +189,53 @@ async function main() {
   assert.equal(get(itemDocId('MIG', 'R-10K')).qty, cur.qty);
   assert.equal(get(itemDocId('MIG', 'R-10K')).value, cur.value);
 
+  // ---- Phiếu ghi lùi ngày: xét tồn tại ngày chứng từ ----
+  ok(await run('mh', { action: 'itemSave', entity: 'MIG', code: 'LUI', name: 'Vật tư lùi ngày', unit: 'Cái', group: 'NVL', ifMatch: '' }));
+  const lui = (type: string, date: string, line: Doc, extra: Doc = {}) => run('mhHead', {
+    action: 'voucherPost', entity: 'MIG', type, date, warehouseCode: 'KHO-HN',
+    purpose: type === 'NHAP' ? 'MUA_HANG' : type === 'XUAT' ? 'SX_CHUNG' : '', reason: 'kiểm tra lùi ngày', lines: [{ itemCode: 'LUI', ...line }], ...extra,
+  });
+  const luiQty = () => get(balanceDocId('MIG', 'KHO-HN', 'LUI')).qty;
+  ok(await lui('NHAP', '2026-12-05', { qty: 100, unitCost: 10 }));
+  ok(await lui('NHAP', '2026-12-10', { qty: 50, unitCost: 10 }));
+  // Hàng nhập ngày 05 và 10: không xuất được cho ngày 03; ngày 06 xuất tối đa 100.
+  fail(await lui('XUAT', '2026-12-03', { qty: 1 }), 'failed-precondition');
+  fail(await lui('XUAT', '2026-12-06', { qty: 120 }), 'failed-precondition');
+  ok(await lui('XUAT', '2026-12-12', { qty: 120 }));
+  // Ngày 12 còn 30, nên lùi về ngày 06 cũng chỉ xuất được 30 (nếu không tồn cuối ngày 12 sẽ âm).
+  fail(await lui('XUAT', '2026-12-06', { qty: 31 }), 'failed-precondition');
+  ok(await lui('XUAT', '2026-12-06', { qty: 30 }));
+  assert.equal(luiQty(), 0);
+  // Kiểm kê ngày 08 ghi muộn: sổ cuối ngày 08 là 100 − 30 = 70, không phải 0; đếm 72 thì thừa 2.
+  const lateCount = ok(await lui('KIEM_KE', '2026-12-08', { countedQty: 72 }));
+  const kkLine = (get(lateCount.id).lines as Doc[])[0];
+  assert.deepEqual([kkLine.bookQty, kkLine.diff], [70, 2]);
+  assert.equal(luiQty(), 2);
+  // Đếm ngày 08 chỉ 60 nhưng sau đó đã xuất hơn số đó: báo, không ghi âm kho.
+  fail(await lui('KIEM_KE', '2026-12-08', { countedQty: 60 }), 'failed-precondition');
+  ok(await lui('NHAP', '2026-12-16', { qty: 50, unitCost: 10 }));
+  // Đếm đúng sổ cuối ngày 15 (2 cái): hàng nhập ngày 16 còn nguyên.
+  const same = ok(await lui('KIEM_KE', '2026-12-15', { countedQty: 2 }));
+  assert.equal((get(same.id).lines as Doc[])[0].diff, 0);
+  assert.equal(luiQty(), 52);
+  // Điều chuyển lùi ngày cũng theo tồn ngày đó.
+  ok(await run('mh', { action: 'warehouseSave', entity: 'MIG', code: 'KHO-LUI', name: 'Kho phụ', ifMatch: '' }));
+  fail(await lui('DIEU_CHUYEN', '2026-12-15', { qty: 10 }, { toWarehouseCode: 'KHO-LUI' }), 'failed-precondition');
+  ok(await lui('DIEU_CHUYEN', '2026-12-16', { qty: 10 }, { toWarehouseCode: 'KHO-LUI' }));
+
+  // Người không giữ kho và ngày lùi quá xa: từ chối trước khi đọc thẻ kho.
+  fail(await run('kd', { action: 'voucherPost', entity: 'MIG', type: 'XUAT', purpose: 'SX_CHUNG', date: '2026-12-10', warehouseCode: 'KHO-HN', lines: [{ itemCode: 'LUI', qty: 1 }] }), 'permission-denied');
+  fail(await lui('XUAT', '2020-01-01', { qty: 1 }), 'invalid-argument');
+
+  // ---- Mất mạng rồi bấm ghi lại: cùng khóa lần gửi chỉ có một phiếu ----
+  const requestKey = '0b8f2f5e-1111-4222-8333-444455556666';
+  const first = ok(await lui('NHAP', '2026-12-17', { qty: 5, unitCost: 10 }, { requestKey }));
+  const again = ok(await lui('NHAP', '2026-12-17', { qty: 5, unitCost: 10 }, { requestKey }));
+  assert.equal(again.id, first.id);
+  assert.equal(again.writes.length, 0);
+  assert.equal(luiQty(), 47);
+  fail(await run('mh', { action: 'voucherPost', entity: 'MIG', type: 'NHAP', date: '2026-12-17', warehouseCode: 'KHO-HN', purpose: 'MUA_HANG', lines: [{ itemCode: 'LUI', qty: 5, unitCost: 10 }], requestKey }), 'invalid-argument');
+
   console.log('stock.test.ts: passed');
 }
 

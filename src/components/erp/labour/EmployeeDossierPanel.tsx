@@ -81,6 +81,7 @@ export const EmployeeDossierPanel: React.FC<{
 
   const remove = async (file: HrEmployeeFile) => {
     if (!canWrite) return;
+    if (!window.confirm(`Gỡ "${file.name || file.id}" khỏi hồ sơ? Gỡ rồi không lấy lại được từ màn này.`)) return;
     setBusy(true);
     setMessage('');
     try {
