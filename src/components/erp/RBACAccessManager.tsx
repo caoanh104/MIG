@@ -603,7 +603,7 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
                 <select
                   value={deptFilter}
                   onChange={(e) => setDeptFilter(e.target.value)}
-                  className="max-w-full p-2 bg-slate-50 border border-slate-300 rounded-xl font-semibold text-xs"
+                  className="max-w-[calc(100vw-5rem)] p-2 bg-slate-50 border border-slate-300 rounded-xl font-semibold text-xs"
                 >
                   <option value="ALL">Tất cả Phòng ban ({userAccounts.length})</option>
                   {(Object.keys(DEPARTMENT_DIRECTORY) as ERPDepartmentCode[]).map((code) => (
