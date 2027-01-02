@@ -5,6 +5,7 @@
  *  - TK 242 (chi phí trả trước) mặc định trình bày dài hạn (mã 261) vì chi phí R&D / khuôn mẫu phân bổ trên 12 tháng.
  *  - TK 341 (vay) mặc định ngắn hạn (mã 320). TK 1281/1282/1288 mặc định ngắn hạn (mã 123).
  *  - Chưa kết chuyển 911 cuối kỳ: B01 tạm tính lãi lỗ kỳ này vào mã 421b để bảng cân đối khớp, có cảnh báo.
+ *  - Chi phí sản xuất còn nằm ở 621, 622, 623, 627 (chưa chuyển sang 154) tạm trình bày ở hàng tồn kho mã 141, không tính là lỗ.
  *  - B03 trực tiếp: phân loại theo TK đối ứng với tiền (111, 112, 113), khớp tiền tố dài nhất.
  */
 import { chartAccount } from './chartOfAccounts';
@@ -17,6 +18,7 @@ import {
   type GeneralLedger,
   type JournalLine,
   type LedgerIssue,
+  type NodeTotals,
   type StoredJournalLine
 } from './generalLedger';
 import type { DateRange } from './types';
@@ -30,6 +32,8 @@ export interface LineSource {
   side: SourceSide;
   prefixes: readonly string[];
   exclude?: readonly string[];
+  /** Ghi thẳng vào TK cấp 1 khi đáng lẽ ghi TK chi tiết: nhận đúng mã này, không nhận các TK con. */
+  exact?: readonly string[];
 }
 
 export interface StatementItem {
@@ -41,6 +45,8 @@ export interface StatementItem {
   bold?: boolean;
   /** Mã 421b: cộng lãi lỗ tạm tính khi chưa kết chuyển 911. */
   provisionalResult?: boolean;
+  /** Mã 141: cộng chi phí sản xuất chưa kết chuyển sang 154. */
+  provisionalWip?: boolean;
 }
 
 const D = (...prefixes: string[]): LineSource => ({ side: 'D', prefixes });
@@ -58,18 +64,18 @@ export const B01_ITEMS: readonly StatementItem[] = [
   { code: '120', label: 'II. Đầu tư tài chính ngắn hạn', sum: ['121', '122', '123'], bold: true },
   { code: '121', label: '1. Chứng khoán kinh doanh', sources: [D('121')] },
   { code: '122', label: '2. Dự phòng giảm giá chứng khoán kinh doanh', sources: [NEG_C('2291')] },
-  { code: '123', label: '3. Đầu tư nắm giữ đến ngày đáo hạn', sources: [D('1281', '1282', '1288')] },
+  { code: '123', label: '3. Đầu tư nắm giữ đến ngày đáo hạn', sources: [{ ...D('1281', '1282', '1288'), exact: ['128'] }] },
   { code: '130', label: 'III. Các khoản phải thu ngắn hạn', sum: ['131', '132', '133', '134', '135', '136', '137', '139'], bold: true },
   { code: '131', label: '1. Phải thu ngắn hạn của khách hàng', sources: [D('131')] },
   { code: '132', label: '2. Trả trước cho người bán ngắn hạn', sources: [D('331')] },
-  { code: '133', label: '3. Phải thu nội bộ ngắn hạn', sources: [D('1362', '1363', '1368')] },
+  { code: '133', label: '3. Phải thu nội bộ ngắn hạn', sources: [{ ...D('1362', '1363', '1368'), exact: ['136'] }] },
   { code: '134', label: '4. Phải thu theo tiến độ kế hoạch hợp đồng xây dựng', sources: [D('337')] },
   { code: '135', label: '5. Phải thu về cho vay ngắn hạn', sources: [D('1283')] },
-  { code: '136', label: '6. Phải thu ngắn hạn khác', sources: [D('1385', '1388', '334', '338', '141', '244')] },
+  { code: '136', label: '6. Phải thu ngắn hạn khác', sources: [{ ...D('1385', '1388', '334', '338', '141', '244'), exact: ['138'] }] },
   { code: '137', label: '7. Dự phòng phải thu ngắn hạn khó đòi', sources: [NEG_C('2293')] },
   { code: '139', label: '8. Tài sản thiếu chờ xử lý', sources: [D('1381')] },
   { code: '140', label: 'IV. Hàng tồn kho', sum: ['141', '149'], bold: true },
-  { code: '141', label: '1. Hàng tồn kho', sources: [D('151', '152', '153', '154', '155', '156', '157', '158')] },
+  { code: '141', label: '1. Hàng tồn kho', sources: [D('151', '152', '153', '154', '155', '156', '157', '158')], provisionalWip: true },
   { code: '149', label: '2. Dự phòng giảm giá hàng tồn kho', sources: [NEG_C('2294')] },
   { code: '150', label: 'V. Tài sản ngắn hạn khác', sum: ['151', '152', '153', '154', '155'], bold: true },
   { code: '151', label: '1. Chi phí trả trước ngắn hạn', sources: [] },
@@ -89,7 +95,7 @@ export const B01_ITEMS: readonly StatementItem[] = [
   { code: '220', label: 'II. Tài sản cố định', sum: ['221', '224', '227'], bold: true },
   { code: '221', label: '1. Tài sản cố định hữu hình', sum: ['222', '223'] },
   { code: '222', label: '- Nguyên giá', sources: [D('211')] },
-  { code: '223', label: '- Giá trị hao mòn lũy kế', sources: [NEG_C('2141')] },
+  { code: '223', label: '- Giá trị hao mòn lũy kế', sources: [{ ...NEG_C('2141'), exact: ['214'] }] },
   { code: '224', label: '2. Tài sản cố định thuê tài chính', sum: ['225', '226'] },
   { code: '225', label: '- Nguyên giá', sources: [D('212')] },
   { code: '226', label: '- Giá trị hao mòn lũy kế', sources: [NEG_C('2142')] },
@@ -121,13 +127,13 @@ export const B01_ITEMS: readonly StatementItem[] = [
   { code: '313', label: '3. Thuế và các khoản phải nộp Nhà nước', sources: [C('333')] },
   { code: '314', label: '4. Phải trả người lao động', sources: [C('334')] },
   { code: '315', label: '5. Chi phí phải trả ngắn hạn', sources: [C('335')] },
-  { code: '316', label: '6. Phải trả nội bộ ngắn hạn', sources: [C('3362', '3363', '3368')] },
+  { code: '316', label: '6. Phải trả nội bộ ngắn hạn', sources: [{ ...C('3362', '3363', '3368'), exact: ['336'] }] },
   { code: '317', label: '7. Phải trả theo tiến độ kế hoạch hợp đồng xây dựng', sources: [C('337')] },
   { code: '318', label: '8. Doanh thu chưa thực hiện ngắn hạn', sources: [C('3387')] },
   {
     code: '319',
     label: '9. Phải trả ngắn hạn khác',
-    sources: [{ side: 'C', prefixes: ['338', '138', '344'], exclude: ['3387'] }]
+    sources: [{ side: 'C', prefixes: ['338', '138', '141', '344'], exclude: ['3387'] }]
   },
   { code: '320', label: '10. Vay và nợ thuê tài chính ngắn hạn', sources: [C('341')] },
   { code: '321', label: '11. Dự phòng phải trả ngắn hạn', sources: [C('352')] },
@@ -173,6 +179,9 @@ export const B01_ITEMS: readonly StatementItem[] = [
 /** Nhóm TK kết quả (đầu 5–9): cuối kỳ phải kết chuyển hết về 911 → 421. */
 export const RESULT_CLASS_DIGITS: readonly string[] = ['5', '6', '7', '8', '9'];
 
+/** Chi phí sản xuất: kết chuyển về 154 khi tính giá thành, không kết chuyển thẳng về 911. */
+export const PRODUCTION_PREFIXES: readonly string[] = ['621', '622', '623', '627'];
+
 export interface ReportConfig {
   b01: readonly StatementItem[];
   /** Năm tài chính bắt đầu tháng mấy (cột "Số đầu năm" của B01, "Lũy kế" của B02/B03). */
@@ -190,20 +199,43 @@ export interface StatementRow {
   compare: number;
 }
 
-function sideValue(balances: Balances, source: LineSource): number {
+/** TK có số dư hai bên theo từng TK cấp 2 (từng loại thuế, từng khoản phải thu, phải trả): không bù trừ giữa các TK cấp 2. */
+const SPLIT_BY_LEVEL_2: readonly string[] = ['333', '334', '136', '336', '138', '338'];
+
+/**
+ * Nhóm các mã của cùng một tài khoản: số dư đầu kỳ ghi ở 152 mà xuất ở 1521, đầu kỳ ghi 3331 mà nộp ở 33311
+ * thì phải bù nhau trước khi xét dư Nợ hay dư Có.
+ */
+function accountGroup(code: string, prefix: string): string {
+  const length = SPLIT_BY_LEVEL_2.includes(code.slice(0, 3)) ? Math.max(4, prefix.length) : prefix.length;
+  return code.slice(0, length);
+}
+
+function matchedPrefix(code: string, source: LineSource): string {
+  if (source.exact?.includes(code)) return code;
+  if (source.exclude?.some((p) => code.startsWith(p))) return '';
+  return source.prefixes.filter((p) => code.startsWith(p)).sort((a, b) => b.length - a.length)[0] || '';
+}
+
+function sideValue(leaves: Iterable<NodeTotals>, source: LineSource): number {
+  const groups = new Map<string, Map<string, number>>();
+  for (const n of leaves) {
+    const prefix = matchedPrefix(n.code, source);
+    if (!prefix) continue;
+    const key = accountGroup(n.code, prefix);
+    const group = groups.get(key) || new Map<string, number>();
+    groups.set(key, group);
+    // Phần số dư không gắn đối tượng nằm trong khóa ''.
+    const parts = n.partnerClosing && n.partnerClosing.size ? n.partnerClosing : new Map([['', n.closing]]);
+    for (const [partner, value] of parts) group.set(partner, (group.get(partner) || 0) + value);
+  }
   let debit = 0;
   let credit = 0;
-  for (const n of balances.leaves.values()) {
-    if (!source.prefixes.some((p) => n.code.startsWith(p))) continue;
-    if (source.exclude && source.exclude.some((p) => n.code.startsWith(p))) continue;
-    if (n.partnerClosing && n.partnerClosing.size) {
-      for (const value of n.partnerClosing.values()) {
-        if (value > 0) debit += value;
-        else credit -= value;
-      }
-      // Phần số dư không gắn đối tượng (từ số dư đầu kỳ không ghi đối tượng) đã nằm trong khóa ''.
-    } else if (n.closing > 0) debit += n.closing;
-    else credit -= n.closing;
+  for (const group of groups.values()) {
+    for (const value of group.values()) {
+      if (value > 0) debit += value;
+      else credit -= value;
+    }
   }
   switch (source.side) {
     case 'D':
@@ -215,16 +247,17 @@ function sideValue(balances: Balances, source: LineSource): number {
     case 'ND':
       return debit - credit;
     case '-C':
-      return -credit;
+      return -credit || 0;
     case '-D':
-      return -debit;
+      return -debit || 0;
   }
 }
 
-/** Lãi (+) / lỗ (−) còn nằm trên các TK đầu 5–9 chưa kết chuyển, tính đến cuối kỳ. */
+/** Lãi (+) / lỗ (−) còn nằm trên các TK đầu 5–9 chưa kết chuyển, tính đến cuối kỳ. Không gồm chi phí sản xuất. */
 export function unclosedResult(balances: Balances): number {
   let net = 0;
   for (const n of balances.leaves.values()) {
+    if (PRODUCTION_PREFIXES.some((p) => n.code.startsWith(p))) continue;
     if (RESULT_CLASS_DIGITS.includes(n.code.charAt(0))) net += n.closing;
   }
   return -net || 0;
@@ -252,17 +285,44 @@ export interface BalanceSheet {
   rows: StatementRow[];
   /** Lãi lỗ tạm tính đưa vào 421b (cuối kỳ / đầu năm). */
   provisional: { current: number; compare: number };
+  /** Chi phí sản xuất (621, 622, 623, 627) chưa kết chuyển, tạm đưa vào mã 141. */
+  production: { current: number; compare: number };
   difference: { current: number; compare: number };
   unmapped: Array<{ code: string; balance: number }>;
+  /** TK có phần số dư ngược tính chất, không lên chỉ tiêu nào (ví dụ 152 dư Có). `balance` có dấu: âm là dư Có. */
+  reversed: Array<{ code: string; balance: number }>;
 }
 
-function balanceValues(balances: Balances, items: readonly StatementItem[], provisional: number): Map<string, number> {
+function balanceValues(balances: Balances, items: readonly StatementItem[], provisional: number, production: number): Map<string, number> {
   return evaluate(items, (item) => {
     let value = 0;
-    for (const source of item.sources || []) value += sideValue(balances, source);
+    for (const source of item.sources || []) value += sideValue(balances.leaves.values(), source);
     if (item.provisionalResult) value += provisional;
+    if (item.provisionalWip) value += production;
     return value;
   });
+}
+
+/** Số dư cuối kỳ không lên chỉ tiêu nào của B01: TK chưa có chỉ tiêu, hoặc dư ngược tính chất. */
+function uncovered(balances: Balances, items: readonly StatementItem[]): Pick<BalanceSheet, 'unmapped' | 'reversed'> {
+  const sources = items.flatMap((item) => (item.sources || []).map((source) => ({ source, sign: Number(item.code.charAt(0)) <= 2 ? 1 : -1 })));
+  const groups = new Map<string, { mapped: boolean; leaves: NodeTotals[] }>();
+  for (const n of balances.leaves.values()) {
+    if (RESULT_CLASS_DIGITS.includes(n.code.charAt(0))) continue;
+    const prefix = sources.map(({ source }) => matchedPrefix(n.code, source)).sort((a, b) => b.length - a.length)[0] || '';
+    const key = prefix ? accountGroup(n.code, prefix) : n.code;
+    const group = groups.get(key) || { mapped: Boolean(prefix), leaves: [] };
+    group.leaves.push(n);
+    groups.set(key, group);
+  }
+  const unmapped: BalanceSheet['unmapped'] = [];
+  const reversed: BalanceSheet['reversed'] = [];
+  for (const [code, group] of groups) {
+    const shown = sources.reduce((sum, { source, sign }) => sum + sign * sideValue(group.leaves, source), 0);
+    const missing = group.leaves.reduce((sum, n) => sum + n.closing, 0) - shown;
+    if (missing) (group.mapped ? reversed : unmapped).push({ code, balance: missing });
+  }
+  return { unmapped, reversed };
 }
 
 /** B01-DN tại cuối kỳ và đầu năm tài chính. */
@@ -278,8 +338,9 @@ export function buildBalanceSheet(ledger: GeneralLedger, period: DateRange, conf
     )
   };
   const provisional = { current: unclosedResult(closing), compare: unclosedResult(openingAsClosing) };
-  const current = balanceValues(closing, config.b01, provisional.current);
-  const compare = balanceValues(openingAsClosing, config.b01, provisional.compare);
+  const production = { current: netOf(closing, PRODUCTION_PREFIXES), compare: netOf(openingAsClosing, PRODUCTION_PREFIXES) };
+  const current = balanceValues(closing, config.b01, provisional.current, production.current);
+  const compare = balanceValues(openingAsClosing, config.b01, provisional.compare, production.compare);
   const rows = config.b01.map((item) => ({
     code: item.code,
     label: item.label,
@@ -287,21 +348,15 @@ export function buildBalanceSheet(ledger: GeneralLedger, period: DateRange, conf
     current: current.get(item.code) || 0,
     compare: compare.get(item.code) || 0
   }));
-  const mapped = config.b01.flatMap((item) => item.sources || []).flatMap((s) => s.prefixes);
-  const unmapped: Array<{ code: string; balance: number }> = [];
-  for (const n of closing.leaves.values()) {
-    if (RESULT_CLASS_DIGITS.includes(n.code.charAt(0))) continue;
-    if (!n.closing && !(n.partnerClosing && [...n.partnerClosing.values()].some(Boolean))) continue;
-    if (!mapped.some((p) => n.code.startsWith(p))) unmapped.push({ code: n.code, balance: n.closing });
-  }
   return {
     rows,
     provisional,
+    production,
     difference: {
       current: (current.get('270') || 0) - (current.get('440') || 0),
       compare: (compare.get('270') || 0) - (compare.get('440') || 0)
     },
-    unmapped
+    ...uncovered(closing, config.b01)
   };
 }
 
@@ -311,6 +366,23 @@ export function fiscalYearStart(isoDay: string, startMonth: number): string {
   const m = Math.min(12, Math.max(1, Math.round(startMonth) || 1));
   const startYear = month >= m ? year : year - 1;
   return `${startYear}-${String(m).padStart(2, '0')}-01`;
+}
+
+/** Ngày liền trước (YYYY-MM-DD). */
+function dayBefore(iso: string): string {
+  return new Date(Date.parse(`${iso}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+}
+
+/**
+ * Cột so sánh của B02, B03. Báo cáo năm so với năm trước (mẫu B02-DN, B03-DN); báo cáo tháng, quý lấy lũy kế từ đầu năm.
+ */
+export function comparePeriod(period: DateRange, startMonth: number): { range: DateRange; label: string } {
+  const start = fiscalYearStart(period.to, startMonth);
+  const shift = (iso: string, years: number) => `${Number(iso.slice(0, 4)) + years}${iso.slice(4)}`;
+  if (period.from === start && period.to === dayBefore(shift(start, 1))) {
+    return { range: { from: shift(start, -1), to: dayBefore(start) }, label: 'Năm trước' };
+  }
+  return { range: { from: start, to: period.to }, label: 'Lũy kế từ đầu năm' };
 }
 
 // ---------------------------------------------------------------------------
@@ -382,8 +454,8 @@ export const B02_LABELS: ReadonlyArray<readonly [string, string, boolean]> = [
 
 export function buildIncomeStatement(ledger: GeneralLedger, period: DateRange, config: ReportConfig = DEFAULT_REPORT_CONFIG): StatementRow[] {
   const current = buildIncomeValues(ledger, period, config);
-  const ytd = buildIncomeValues(ledger, { from: fiscalYearStart(period.to, config.fiscalYearStartMonth), to: period.to }, config);
-  return B02_LABELS.map(([code, label, bold]) => ({ code, label, bold, current: current.get(code) || 0, compare: ytd.get(code) || 0 }));
+  const compare = buildIncomeValues(ledger, comparePeriod(period, config.fiscalYearStartMonth).range, config);
+  return B02_LABELS.map(([code, label, bold]) => ({ code, label, bold, current: current.get(code) || 0, compare: compare.get(code) || 0 }));
 }
 
 // ---------------------------------------------------------------------------
@@ -520,13 +592,13 @@ export function buildCashFlowStatement(
   config: ReportConfig = DEFAULT_REPORT_CONFIG
 ): { rows: StatementRow[]; current: CashFlowResult } {
   const current = buildCashFlowValues(ledger, period, config.cashFlow);
-  const ytd = buildCashFlowValues(ledger, { from: fiscalYearStart(period.to, config.fiscalYearStartMonth), to: period.to }, config.cashFlow);
+  const compare = buildCashFlowValues(ledger, comparePeriod(period, config.fiscalYearStartMonth).range, config.cashFlow);
   const rows = B03_LABELS.map(([code, label, bold]) => ({
     code: /^[IV]+$/.test(code) ? '' : code,
     label,
     bold,
     current: current.values.get(code) || 0,
-    compare: ytd.values.get(code) || 0
+    compare: compare.values.get(code) || 0
   }));
   return { rows, current };
 }
@@ -556,7 +628,6 @@ export function buildClosingLines(ledger: GeneralLedger, period: DateRange, reta
 } {
   const balances = computeBalances(ledger, period);
   const lines: StoredJournalLine[] = [];
-  const production = ['621', '622', '623', '627'];
   const skippedProduction: Array<{ code: string; balance: number }> = [];
   const leaves = [...balances.leaves.values()].sort((a, b) => a.code.localeCompare(b.code));
   const balance = new Map(leaves.map((n) => [n.code, n.closing]));
@@ -574,7 +645,7 @@ export function buildClosingLines(ledger: GeneralLedger, period: DateRange, reta
   for (const code of codes) {
     if (!['5', '6', '7', '8'].includes(code.charAt(0))) continue;
     const value = balance.get(code) || 0;
-    if (production.some((p) => code.startsWith(p))) {
+    if (PRODUCTION_PREFIXES.some((p) => code.startsWith(p))) {
       if (value) skippedProduction.push({ code, balance: value });
       continue;
     }
@@ -599,7 +670,9 @@ export function reportIssues(
   const issues: LedgerIssue[] = [];
   const fmt = (n: number) => n.toLocaleString('vi-VN');
   if (sheet.difference.current) {
-    issues.push({ level: 'error', code: 'B01_DIFF', message: `Tổng tài sản lệch tổng nguồn vốn ${fmt(sheet.difference.current)} đ. Kiểm tra số dư đầu kỳ.`, amount: sheet.difference.current });
+    issues.push({ level: 'error', code: 'B01_DIFF', message: `Tổng tài sản lệch tổng nguồn vốn ${fmt(sheet.difference.current)} đ. ${
+        sheet.reversed.length || sheet.unmapped.length ? 'Xem các tài khoản nêu ngay dưới đây.' : 'Kiểm tra số dư đầu kỳ.'
+      }`, amount: sheet.difference.current });
   }
   if (sheet.provisional.current) {
     issues.push({
@@ -610,7 +683,29 @@ export function reportIssues(
     });
   }
   for (const item of sheet.unmapped) {
-    issues.push({ level: 'warning', code: 'UNMAPPED', message: `TK ${item.code} có số dư ${fmt(item.balance)} nhưng chưa thuộc chỉ tiêu nào của B01.` });
+    issues.push({
+      level: 'error',
+      code: 'UNMAPPED',
+      message: `TK ${item.code} có số dư ${fmt(item.balance)} đ nhưng chưa thuộc chỉ tiêu nào của B01. Nếu đang ghi vào tài khoản tổng hợp thì chuyển sang tài khoản chi tiết của nó.`,
+      amount: item.balance
+    });
+  }
+  for (const item of sheet.reversed) {
+    const credit = item.balance < 0;
+    issues.push({
+      level: 'error',
+      code: 'REVERSED',
+      message: `TK ${item.code} dư ${credit ? 'Có' : 'Nợ'} ${fmt(Math.abs(item.balance))} đ, ngược tính chất nên không lên B01. Kiểm tra chứng từ còn thiếu (ví dụ nhập kho, nhận tiền vay chưa ghi sổ) hoặc ghi ngược bên.`,
+      amount: item.balance
+    });
+  }
+  if (sheet.production.current) {
+    issues.push({
+      level: 'warning',
+      code: 'PRODUCTION_OPEN',
+      message: `Chi phí sản xuất (TK 621, 622, 623, 627) còn ${fmt(sheet.production.current)} đ chưa kết chuyển sang 154, tạm trình bày ở hàng tồn kho mã 141. Vào màn Giá thành (TK 154) để kết chuyển.`,
+      amount: sheet.production.current
+    });
   }
   if (cash.unclassified.length) {
     issues.push({
