@@ -427,7 +427,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
         onShowToast(resolved.error, 'error');
         return;
       }
-      const entryDate = postingEdit.draft.entryDate || expense.entryDate || entryDateIso(expense) || vietnamToday().iso;
+      const entryDate = postingEdit.draft.entryDate || entryDateIso({ date: expense.date }) || expense.entryDate || vietnamToday().iso;
       setSavingPosting(true);
       try {
         await upsertFinanceEntry({
@@ -468,7 +468,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
       onShowToast(resolved.error, 'error');
       return;
     }
-    const entryDate = postingEdit.draft.entryDate || existing?.entryDate || entryDateIso(payment) || vietnamToday().iso;
+    const entryDate = postingEdit.draft.entryDate || entryDateIso({ date: existing?.date || payment.date }) || existing?.entryDate || vietnamToday().iso;
     const journalStatus =
       existing?.status === 'APPROVED' || existing?.status === 'PAID' || existing?.status === 'REJECTED' || existing?.status === 'PENDING'
         ? existing.status

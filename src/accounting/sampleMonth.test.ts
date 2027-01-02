@@ -11,7 +11,7 @@ import { buildFinancialReport, buildFinancialReportXlsx, type FinancialReport } 
 import { buildClosingLines, CLOSING_PURPOSE } from './financialStatements';
 import { type StoredJournalDoc, type StoredJournalLine } from './generalLedger';
 import { journalPayload, openingPayload, validateOpening } from './journalDocs';
-import { buildRetainedLines, closingOverrun, pendingPeriodEnd, priorYearUnclosed, RETAINED_PURPOSE } from './periodEnd';
+import { buildRetainedLines, closingOverrun, firstNegativeCash, pendingPeriodEnd, priorYearUnclosed, RETAINED_PURPOSE, retainedOverrun, retainedToMove } from './periodEnd';
 import { draftFromEntry, receiptJournalId } from './posting';
 import { isChartAccount } from './chartOfAccounts';
 import type { CompanyEntity } from './types';
@@ -249,6 +249,8 @@ assert.equal(pendingPeriodEnd([...entries, closingDoc], 'MIG', CLOSING_PURPOSE),
 assert.equal(pendingPeriodEnd([{ ...closingDoc, status: 'PENDING', entity: 'MVN' }], 'MIG', CLOSING_PURPOSE), undefined);
 assert.equal(closingOverrun(report.ledger, closingDoc), '');
 assert.notEqual(closingOverrun(closed.ledger, closingDoc), '');
+// Lùi ngày bản trùng về trước bản đã duyệt vẫn bị chặn.
+assert.notEqual(closingOverrun(closed.ledger, { ...closingDoc, entryDate: '2026-01-30' }), '');
 
 // --- Sang năm 2027: 4212 năm trước phải chuyển sang 4211 ---
 const Q1_27 = { from: '2027-01-01', to: '2027-03-31' };
@@ -269,6 +271,12 @@ assert.equal(at(after, '421b'), 50 * M);
 assert.equal(after.balanceSheet.difference.current, 0);
 assert.ok(!after.issues.some((i) => i.code === 'RETAINED_OPEN'));
 assert.deepEqual(buildRetainedLines(after.ledger, Q1_27).lines, []);
+const retainedDoc = journal(retained.date, '', retained.lines, RETAINED_PURPOSE);
+assert.equal(retainedOverrun(before.ledger, retainedDoc), false);
+assert.equal(retainedOverrun(after.ledger, retainedDoc), true);
+// Đã chuyển ở tháng 3 thì đứng ở tháng 1 bấm lại cũng không đề nghị chuyển nữa.
+const movedInMarch = buildFinancialReport([...next, { ...retainedDoc, entryDate: '2027-03-01' }], 'MIG', Q1_27, '').ledger;
+assert.deepEqual(buildRetainedLines(movedInMarch, { from: '2027-01-01', to: '2027-01-31' }).lines, []);
 
 // Báo cáo năm: cột so sánh là năm trước, không lặp lại số năm nay.
 const year27 = buildFinancialReport(next, 'MIG', { from: '2027-01-01', to: '2027-12-31' }, 'Năm 2027');
@@ -299,6 +307,13 @@ const subAccount = small([
   journal('2026-01-05', '', [line('632', '1521', 60 * M), line('33311', '711', 10 * M)])
 ]);
 assert.deepEqual([at(subAccount, '141'), at(subAccount, '153'), at(subAccount, '313'), subAccount.balanceSheet.difference.current], [20 * M, 0, 0, 0]);
+// Đầu kỳ ghi thẳng 333, 334, 338 mà nộp, trả ở TK con: cũng bù nhau.
+const level1 = small([journal('2026-01-05', '', [line('642', '333', 10 * M), line('3331', '711', 10 * M), line('642', '334', 45 * M), line('3341', '711', 45 * M), line('642', '338', 9 * M), line('3383', '711', 9 * M)])]);
+assert.deepEqual(['153', '136', '313', '314', '319'].map((code) => at(level1, code)), [0, 0, 0, 0, 0]);
+assert.deepEqual([level1.balanceSheet.difference.current, level1.balanceSheet.reversed], [0, []]);
+// Hai loại thuế khác nhau thì không bù: nộp thừa TNDN là phải thu, còn nợ GTGT là phải trả.
+const twoTaxes = small([journal('2026-01-05', '', [line('131', '3331', 10 * M, AN_PHAT), line('3334', '711', 3 * M)])]);
+assert.deepEqual([at(twoTaxes, '153'), at(twoTaxes, '313')], [3 * M, 10 * M]);
 // Xuất kho mà chưa ghi nhập kho: nói rõ tài khoản nào dư ngược.
 const reversed = small([journal('2026-01-05', '', [line('632', '152', 60 * M)])]);
 assert.deepEqual(reversed.balanceSheet.reversed, [{ code: '152', balance: -60 * M }]);
@@ -334,5 +349,11 @@ const dip = small([
   voucher('2026-01-20', '1111', '1121', 20 * M, 'Rút tiền gửi')
 ]);
 assert.match(dip.issues.find((i) => i.code === 'CASH_NEGATIVE')?.message || '', /TK 111\) âm 3\.000\.000 đ trên sổ từ ngày 10\/01\/2026/);
+// Đã âm từ đầu kỳ thì báo ngay, dù trong kỳ không có phát sinh.
+assert.deepEqual(firstNegativeCash({ ...dip.ledger, lines: dip.ledger.lines.slice(0, 1) }, { from: '2026-02-01', to: '2026-02-28' }), [{ code: '111', date: '2026-02-01', balance: -3 * M }]);
+// Số dư đầu kỳ nhập giữa năm: 4212 là lãi của chính năm đó, không đề nghị chuyển.
+const midYear = small([{ ...openingPayload({ entity: 'MIG', date: '2026-07-01', preparedBy: '', lines: [{ account: '1121', partner: '', debit: 9 * M, credit: 0 }, { account: '4212', partner: '', debit: 0, credit: 9 * M }] }), status: 'APPROVED' } as StoredJournalDoc], { from: '2026-07-01', to: '2026-09-30' });
+assert.equal(retainedToMove(midYear.ledger, midYear.period), 0);
+assert.ok(codes(midYear).includes('OPENING_MID_YEAR'));
 
 console.log('sampleMonth.test: ok');

@@ -200,7 +200,7 @@ export interface StatementRow {
 }
 
 /** TK có số dư hai bên theo từng TK cấp 2 (từng loại thuế, từng khoản phải thu, phải trả): không bù trừ giữa các TK cấp 2. */
-const SPLIT_BY_LEVEL_2: readonly string[] = ['333', '334', '136', '336', '138', '338'];
+const SPLIT_BY_LEVEL_2: readonly string[] = ['333', '136', '336', '138', '338'];
 
 /**
  * Nhóm các mã của cùng một tài khoản: số dư đầu kỳ ghi ở 152 mà xuất ở 1521, đầu kỳ ghi 3331 mà nộp ở 33311
@@ -209,6 +209,24 @@ const SPLIT_BY_LEVEL_2: readonly string[] = ['333', '334', '136', '336', '138', 
 function accountGroup(code: string, prefix: string): string {
   const length = SPLIT_BY_LEVEL_2.includes(code.slice(0, 3)) ? Math.max(4, prefix.length) : prefix.length;
   return code.slice(0, length);
+}
+
+/** Phần ghi thẳng vào TK cấp 1 (333, 338…) chưa rõ TK cấp 2: bù với TK con ngược dấu của cùng đối tượng. */
+function offsetParent(groups: Map<string, Map<string, number>>) {
+  for (const head of SPLIT_BY_LEVEL_2) {
+    const parent = groups.get(head);
+    if (!parent) continue;
+    for (const [key, group] of groups) {
+      if (key === head || !key.startsWith(head)) continue;
+      for (const [partner, value] of group) {
+        const rest = parent.get(partner) || 0;
+        if (rest * value >= 0) continue;
+        const moved = Math.sign(rest) * Math.min(Math.abs(rest), Math.abs(value));
+        parent.set(partner, rest - moved);
+        group.set(partner, value + moved);
+      }
+    }
+  }
 }
 
 function matchedPrefix(code: string, source: LineSource): string {
@@ -229,6 +247,7 @@ function sideValue(leaves: Iterable<NodeTotals>, source: LineSource): number {
     const parts = n.partnerClosing && n.partnerClosing.size ? n.partnerClosing : new Map([['', n.closing]]);
     for (const [partner, value] of parts) group.set(partner, (group.get(partner) || 0) + value);
   }
+  offsetParent(groups);
   let debit = 0;
   let credit = 0;
   for (const group of groups.values()) {
@@ -310,7 +329,8 @@ function uncovered(balances: Balances, items: readonly StatementItem[]): Pick<Ba
   for (const n of balances.leaves.values()) {
     if (RESULT_CLASS_DIGITS.includes(n.code.charAt(0))) continue;
     const prefix = sources.map(({ source }) => matchedPrefix(n.code, source)).sort((a, b) => b.length - a.length)[0] || '';
-    const key = prefix ? accountGroup(n.code, prefix) : n.code;
+    const head = n.code.slice(0, 3);
+    const key = !prefix ? n.code : SPLIT_BY_LEVEL_2.includes(head) ? head : accountGroup(n.code, prefix);
     const group = groups.get(key) || { mapped: Boolean(prefix), leaves: [] };
     group.leaves.push(n);
     groups.set(key, group);

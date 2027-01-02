@@ -10,7 +10,7 @@ import {
   financialReportFileName
 } from '../../../accounting/financialReportExport';
 import { buildClosingLines, CLOSING_PURPOSE, type StatementRow } from '../../../accounting/financialStatements';
-import { buildRetainedLines, closingOverrun, pendingPeriodEnd, priorYearUnclosed, RETAINED_PURPOSE } from '../../../accounting/periodEnd';
+import { buildRetainedLines, closingOverrun, pendingPeriodEnd, priorYearUnclosed, RETAINED_PURPOSE, retainedOverrun } from '../../../accounting/periodEnd';
 import {
   buildGeneralLedger,
   isCashAccount,
@@ -430,6 +430,10 @@ function JournalsView({ entries, entity, todayIso, mayPrepare, mayApprove, actor
       onShowToast('Các tài khoản doanh thu, chi phí đã kết chuyển hết, không cần bút toán mới.', 'info');
       return;
     }
+    if (closingOverrun(ledger, { entryDate: range.to, lines: closing.lines })) {
+      onShowToast('Doanh thu, chi phí của kỳ này đã nằm trong bút toán kết chuyển của kỳ sau, không lập thêm.', 'error');
+      return;
+    }
     if (closing.skippedProduction.length) {
       onShowToast(`TK ${closing.skippedProduction.map((x) => x.code).join(', ')} còn số dư, cần kết chuyển vào 154 trước.`, 'info');
     }
@@ -466,6 +470,10 @@ function JournalsView({ entries, entity, todayIso, mayPrepare, mayApprove, actor
         onShowToast(`Không duyệt được: TK ${code} đã kết chuyển hoặc số dư đã đổi từ lúc lập bút toán này. Từ chối rồi lập lại.`, 'error');
         return;
       }
+    }
+    if (status === 'APPROVED' && doc.purpose === RETAINED_PURPOSE && retainedOverrun(buildGeneralLedger(entries, entity), doc)) {
+      onShowToast('Không duyệt được: lợi nhuận năm trước ở TK 4212 đã chuyển hoặc đã đổi từ lúc lập bút toán này. Từ chối rồi lập lại.', 'error');
+      return;
     }
     setBusy(true);
     try {

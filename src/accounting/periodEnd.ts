@@ -16,7 +16,7 @@ import {
   type StoredJournalDoc,
   type StoredJournalLine
 } from './generalLedger';
-import { comparePeriod, fiscalYearStart, unclosedResult } from './financialStatements';
+import { CLOSING_PURPOSE, comparePeriod, fiscalYearStart, unclosedResult } from './financialStatements';
 import { asCompanyEntity, receiptJournalId } from './posting';
 import type { CompanyEntity, DateRange, LedgerEntry } from './types';
 import { isConfirmedReceipt } from '../utils/financeReceipt';
@@ -44,12 +44,14 @@ export function priorYearUnclosed(ledger: GeneralLedger, period: DateRange, star
 
 /**
  * Duyệt bút toán kết chuyển này thì TK nào bị kết chuyển quá số dư còn lại? Trả mã TK đầu tiên, '' nếu không có.
- * Xảy ra khi bấm lập hai lần, hoặc chứng từ trong kỳ đã đổi sau khi lập bút toán.
+ * Xảy ra khi bấm lập hai lần, hoặc chứng từ trong kỳ đã đổi sau khi lập bút toán. Xét cả các lần kết chuyển
+ * đã duyệt từ ngày này trở đi, để lùi ngày bản trùng vẫn bị phát hiện.
  */
-export function closingOverrun(ledger: GeneralLedger, doc: StoredJournalDoc): string {
+export function closingOverrun(ledger: GeneralLedger, doc: Pick<StoredJournalDoc, 'entryDate' | 'date' | 'lines'>): string {
   const date = entryDateIso(doc);
   if (!date) return '';
-  const balances = computeBalances(ledger, { from: date, to: date });
+  const later = ledger.lines.filter((line) => line.purpose === CLOSING_PURPOSE && line.date > date).map((line) => line.date);
+  const days = [...new Set([date, ...later])].map((day) => computeBalances(ledger, { from: day, to: day }));
   const effect = new Map<string, number>();
   for (const line of parseJournalLines(doc.lines)) {
     const amount = Number(line.amount) || 0;
@@ -59,15 +61,27 @@ export function closingOverrun(ledger: GeneralLedger, doc: StoredJournalDoc): st
   }
   for (const [code, delta] of effect) {
     if (!['5', '6', '7', '8'].includes(code.charAt(0)) || !delta) continue;
-    const before = balances.leaves.get(code)?.closing || 0;
-    const after = before + delta;
-    if (after && Math.sign(after) === Math.sign(delta)) return code;
+    for (const balances of days) {
+      const after = (balances.leaves.get(code)?.closing || 0) + delta;
+      if (after && Math.sign(after) === Math.sign(delta)) return code;
+    }
   }
   return '';
 }
 
-/** Lợi nhuận các năm trước còn nằm ở 4212 (dương = lãi), tính đến cuối kỳ báo cáo. */
+/** Cả năm tài chính chứa ngày `day`. */
+function fiscalYear(day: string, startMonth: number): DateRange {
+  const from = fiscalYearStart(day, startMonth);
+  const next = `${Number(from.slice(0, 4)) + 1}${from.slice(4)}`;
+  return { from, to: new Date(Date.parse(`${next}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10) };
+}
+
+/**
+ * Lợi nhuận các năm trước còn nằm ở 4212 (dương = lãi), tính đến cuối kỳ báo cáo.
+ * Số dư đầu kỳ nhập giữa năm thì 4212 là lãi lỗ của chính năm đó, không phải năm trước.
+ */
 export function retainedToMove(ledger: GeneralLedger, period: DateRange, startMonth = 1): number {
+  if (ledger.opening && ledger.opening.date > fiscalYearStart(period.to, startMonth)) return 0;
   const range = { from: fiscalYearStart(period.to, startMonth), to: period.to };
   const opening = -netOf(computeBalances(ledger, range), ['4212'], 'opening');
   const moved = turnover(ledger, range, ['4212'], { excludeContra: ['911'] });
@@ -75,12 +89,25 @@ export function retainedToMove(ledger: GeneralLedger, period: DateRange, startMo
 }
 
 export function buildRetainedLines(ledger: GeneralLedger, period: DateRange, startMonth = 1): { date: string; amount: number; lines: StoredJournalLine[] } {
-  const amount = retainedToMove(ledger, period, startMonth);
+  // Xét cả năm: bút toán đã duyệt ở tháng sau cũng tính là đã chuyển.
+  const amount = retainedToMove(ledger, fiscalYear(period.to, startMonth), startMonth);
   const note = 'Kết chuyển lợi nhuận chưa phân phối năm trước';
   const lines: StoredJournalLine[] = [];
   if (amount > 0) lines.push({ debitAccount: '4212', creditAccount: '4211', amount, note });
   else if (amount < 0) lines.push({ debitAccount: '4211', creditAccount: '4212', amount: -amount, note });
   return { date: fiscalYearStart(period.to, startMonth), amount, lines };
+}
+
+/** Duyệt bút toán 4212 sang 4211 này có chuyển quá số lợi nhuận năm trước còn lại không. */
+export function retainedOverrun(ledger: GeneralLedger, doc: Pick<StoredJournalDoc, 'entryDate' | 'date' | 'lines'>, startMonth = 1): boolean {
+  const date = entryDateIso(doc);
+  if (!date) return false;
+  const left = retainedToMove(ledger, fiscalYear(date, startMonth), startMonth);
+  const moving = parseJournalLines(doc.lines).reduce(
+    (sum, line) => sum + (line.debitAccount?.startsWith('4212') ? line.amount || 0 : 0) - (line.creditAccount?.startsWith('4212') ? line.amount || 0 : 0),
+    0
+  );
+  return Boolean(moving) && (Math.sign(moving) !== Math.sign(left) || Math.abs(moving) > Math.abs(left));
 }
 
 /** Ngày đầu tiên trong kỳ mà quỹ tiền mặt hoặc tiền gửi âm trên sổ. Chỉ xét khi đã có số dư đầu kỳ. */
@@ -91,6 +118,10 @@ export function firstNegativeCash(ledger: GeneralLedger, period: DateRange): Arr
   const start = computeBalances(ledger, { from, to: period.to });
   for (const code of ['111', '112']) {
     let balance = netOf(start, [code], 'opening');
+    if (balance < 0) {
+      out.push({ code, date: from, balance });
+      continue;
+    }
     const days = new Map<string, number>();
     for (const line of ledger.lines) {
       if (line.date < from || line.date > period.to) continue;
