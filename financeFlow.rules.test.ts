@@ -249,9 +249,16 @@ async function main() {
     await expectAllow('Ke toan vien lap phieu chi', setDoc(ledger(kt, voucher.id), voucher));
     await expectAllow('Ke toan truong duyet phieu chi', updateDoc(ledger(ktt, voucher.id), { status: 'APPROVED' }));
     await expectAllow('Da duyet, chua dinh khoan: ke toan vien dinh khoan duoc', updateDoc(ledger(kt, voucher.id), { debitAccount: '6428', creditAccount: '1111', entryDate: '2026-12-17' }));
-    for (const patch of [{ voucherKind: 'FIXED_ASSET' }, { kind: 'FIXED_ASSET' }, { kind: 'E_INVOICE' }, { kind: 'INPUT_INVOICE' }]) {
+    for (const patch of [{ voucherKind: 'FIXED_ASSET' }, { kind: 'FIXED_ASSET' }, { kind: 'E_INVOICE' }, { kind: 'INPUT_INVOICE' }, { voucherKind: 'PHIEU_THU' }]) {
       await expectDeny(`Phieu chi da duyet khong doi loai thanh ${Object.values(patch)[0]}`, updateDoc(ledger(kt, voucher.id), patch));
     }
+
+    await env.withSecurityRulesDisabled(async (setup) => {
+      await setDoc(doc(setup.firestore(), 'erp_finance_entries', 'exp-cu'), { id: 'exp-cu', code: 'PC-0', entryCode: 'PC-0', entity: 'MIG', amount: 300_000, status: 'PAID' });
+    });
+    await expectDeny('Phieu da chi khong doi loai', updateDoc(ledger(kt, 'exp-cu'), { kind: 'E_INVOICE' }));
+    await expectDeny('Phieu da chi khong thanh danh muc', updateDoc(ledger(kt, 'exp-cu'), { voucherKind: 'BANK_CATALOGUE' }));
+    await expectAllow('Phieu cu chua ghi loai: dinh khoan duoc', updateDoc(ledger(kt, 'exp-cu'), { voucherKind: 'PHIEU_CHI', debitAccount: '6428', creditAccount: '1111' }));
 
     console.log('financeFlow.rules.test.ts: passed');
   } finally {

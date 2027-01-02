@@ -2962,7 +2962,11 @@ match /erp_employee_change_logs/{docId} {
 
       // Đã vào sổ: không đổi loại chứng từ, ngày của chứng từ tổng hợp; hóa đơn đầu vào chỉ được gắn thêm phiếu nhập.
       function postedHeadKept(data) {
+        let type = data.get('voucherKind', '');
+        let nextType = incoming().get('voucherKind', '');
+        // Phiếu cũ chưa ghi loại thu hay chi thì được ghi thêm khi định khoản.
         return incoming().get('kind', '') == data.get('kind', '') &&
+          (nextType == type || (type == '' && nextType in ['PHIEU_THU', 'PHIEU_CHI'])) &&
           (data.get('kind', '') != 'GENERAL_JOURNAL' ||
             !incoming().diff(data).affectedKeys().hasAny(['purpose', 'entryDate', 'sourceRef'])) &&
           incoming().get('inputInvoice', {}).diff(data.get('inputInvoice', {})).affectedKeys().hasOnly(['receipts']);
@@ -2987,7 +2991,8 @@ match /erp_employee_change_logs/{docId} {
           (actor.get('departmentCode', '') == 'PHONG_TAI_CHINH_KE_TOAN' &&
             (amountLocked || openingEdit) && statusLocked &&
             // Chứng từ tổng hợp / số dư đầu kỳ đã duyệt: kế toán viên không sửa dòng.
-            (data.get('status', '') != 'APPROVED' || (incoming().get('lines', 0) == data.get('lines', 0) && postedHeadKept(data)))) ||
+            (data.get('status', '') != 'APPROVED' || incoming().get('lines', 0) == data.get('lines', 0)) &&
+            (!(data.get('status', '') in ['APPROVED', 'PAID']) || postedHeadKept(data))) ||
           (cashier && (admin || amountLocked || openingEdit) && rejectReasonOk())
         );
       }
