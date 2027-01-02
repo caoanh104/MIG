@@ -1339,6 +1339,8 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
                   onChange={(e) => {
                     setQCustomerId(e.target.value);
                     setQLeadId('');
+                    // Đổi khách thì cơ hội đổi theo: gợi ý lại loại báo giá, không giữ loại của khách trước.
+                    setQQuoteType(defaultQuoteType(quoteCandidateLeads(leads, e.target.value)[0]?.orderType));
                   }}
                   className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg font-semibold"
                 >
