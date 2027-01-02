@@ -84,6 +84,7 @@ import {
   ALL_SUBSYSTEM_CODES
 } from '../data/rbacSeedData';
 import { defaultContractPeriod, quarterLabel, vietnamDate, vietnamYear } from '../utils/vietnamYear';
+import { nextSeriesCode } from '../utils/seriesCode';
 import { freeContractCodeFromQuote } from '../utils/contractNumber';
 import { claimReceiptCode } from '../lib/receiptClaim';
 import { receiptContractFields } from '../utils/installmentWrite';
@@ -1979,7 +1980,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         let commBeneficiaryId: string | undefined;
         const commRecord: ERPCommissionRecord = {
           id: `com-auto-${updatedPayment.id}`,
-          code: `HH-${vietnamYear()}-${commissions.length + 101}`,
+          code: nextSeriesCode(commissions.map((item) => item.code), `HH-${vietnamYear()}-`, { floor: 101 }),
           periodLabel: quarterLabel(),
           contractId: updatedPayment.contractId,
           contractCode: updatedPayment.contractCode,
@@ -2007,8 +2008,9 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             const named = userAccounts.find(
               (account) => account.fullName && personName && (account.fullName === personName || personName.includes(account.fullName))
             );
-            commBeneficiaryId = named?.id || currentUser?.id;
-            return personName || currentUser?.fullName || 'Chưa gán account manager';
+            // Không tìm được người phụ trách thì để trống, không ghi hoa hồng cho kế toán đang xác nhận tiền.
+            commBeneficiaryId = named?.id;
+            return personName || 'Chưa gán người phụ trách';
           })(),
           roleInDeal: 'Chủ trì hợp đồng',
           beneficiaryUid: commBeneficiaryId,

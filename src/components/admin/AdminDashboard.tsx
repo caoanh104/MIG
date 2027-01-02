@@ -4,7 +4,6 @@ import {
   LEGAL_ENTITIES,
   SUBSYSTEMS,
   PRODUCTS_LIST,
-  CONTRACTS_LIST,
   FINANCIAL_DATA,
   PRODUCTION_11_STEPS,
   NPI_PHASES,
@@ -237,12 +236,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const showCoverQueue = seesSalesCoverQueue(currentUser);
   const coverApprovals = showCoverQueue ? approvalQueue.filter((ap) => isSalesCoverItem(ap)) : [];
   const primaryApprovals = showCoverQueue ? approvalQueue.filter((ap) => !isSalesCoverItem(ap)) : approvalQueue;
-  const filteredContracts = erpContracts.length > 0 ? filterByEntity(erpContracts) : filterByEntity(CONTRACTS_LIST);
+  const filteredContracts = filterByEntity(erpContracts);
   const activeProjectsCount = filteredContracts.length;
-  const activeCustomerTickets = 6; // Active tickets across B2B partners (Sao Mộc, AVIC, C08, EVN)
+  const activeCustomerTickets = filterByEntity(erpWarrantyTickets).filter(
+    (ticket) => ticket.step !== 'CLOSED' && ticket.step !== 'DELIVERED' && ticket.status !== 'CLOSED'
+  ).length;
 
   const getExportSections = (code: SubsystemCode): ExportSection[] => {
-    const contractsSource = erpContracts.length > 0 ? erpContracts : CONTRACTS_LIST;
+    const contractsSource = erpContracts;
     switch (code) {
       case '01_DIEU_HANH':
         return [
@@ -451,7 +452,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 {activeProjectsCount}
               </span>
               <span className="text-[11px] font-semibold text-blue-600">
-                Đang triển khai
+                hợp đồng
               </span>
             </div>
             <svg className="w-16 h-7 text-blue-600 shrink-0" viewBox="0 0 64 28" fill="none">
@@ -493,7 +494,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 {activeCustomerTickets}
               </span>
               <span className="text-[11px] font-semibold text-purple-600">
-                100% SLA &le; 2h
+                phiếu đang mở
               </span>
             </div>
             <svg className="w-16 h-7 text-purple-600 shrink-0" viewBox="0 0 64 28" fill="none">

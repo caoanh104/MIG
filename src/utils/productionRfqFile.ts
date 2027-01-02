@@ -130,3 +130,21 @@ export function productionRfqFiles(
 export function productionRfqOpensInline(contentType: string): boolean {
   return contentType === 'image/png' || contentType === 'image/jpeg' || contentType === 'application/pdf';
 }
+
+export interface RfqFileChange {
+  add?: readonly ProductionRfqAttachment[];
+  removePath?: string;
+}
+
+/** Áp thay đổi lên danh sách mới nhất của cơ hội: giữ tệp người khác vừa đính, không thêm trùng, không quá giới hạn. */
+export function changeRfqFiles(
+  lead: { id?: string; productionRfqFiles?: unknown },
+  change: RfqFileChange
+): ProductionRfqAttachment[] {
+  const kept = productionRfqFiles(lead).filter((file) => file.storagePath !== change.removePath);
+  const added = (change.add || []).filter((file) => !kept.some((item) => item.storagePath === file.storagePath));
+  if (added.length > 0 && kept.length + added.length > RFQ_MAX_FILES) {
+    throw new Error(`Mỗi yêu cầu tối đa ${RFQ_MAX_FILES} tệp. Người khác vừa đính thêm tệp, hãy gỡ bớt rồi gửi lại.`);
+  }
+  return [...kept, ...added];
+}

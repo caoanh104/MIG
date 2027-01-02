@@ -14,6 +14,9 @@ import {
 import { useERP } from '../../context/ERPContext';
 import { selectPendingApprovals } from '../../utils/pendingApprovals';
 import { isBookedExpense, isConfirmedReceipt } from '../../utils/financeReceipt';
+import { approvedCredits } from '../../utils/afterSale';
+import { pipelineTotals } from '../../utils/leadStageChange';
+import { agingReport, vietnamTodayIso } from '../../utils/receivables';
 import { DemoDataBanner } from '../common/DemoDataBanner';
 import { getSubsystemTheme } from '../../config/subsystemColors';
 import {
@@ -149,9 +152,7 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
   const scopedPayments = inScope(payments);
 
   // --- Computed Real-Time Enterprise Metrics ---
-  const totalPipelineValue = seeCommercial
-    ? scopedLeads.reduce((sum, l) => sum + (l.estimatedValue || 0), 0)
-    : 0;
+  const totalPipelineValue = seeCommercial ? pipelineTotals(scopedLeads).value : 0;
   const totalQuoteValue = seeCommercial
     ? scopedQuotes.reduce((sum, q) => sum + (q.totalAmount || 0), 0)
     : 0;
@@ -161,13 +162,16 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
   const totalPaidValue = seeCommercial
     ? scopedContracts.reduce((sum, c) => sum + (c.paidAmount || 0), 0)
     : 0;
+  // Cùng cách tính với báo cáo công nợ: chỉ hợp đồng đã ký, đã trừ giảm trừ được duyệt.
   const totalReceivableValue = seeCommercial
-    ? scopedContracts.reduce(
-        (sum, c) => sum + Math.max(0, (c.value || 0) - (c.paidAmount || 0)),
-        0
-      )
+    ? agingReport({
+        asOf: vietnamTodayIso(),
+        contracts: scopedContracts,
+        credits: approvedCredits(approvals as unknown as Array<Record<string, unknown>>)
+      }).totals.outstanding
     : 0;
-  const totalExpenseValue = expenses.filter(isBookedExpense).reduce((sum, e) => sum + (e.amount || 0), 0);
+  const bookedExpenses = inScope(expenses).filter(isBookedExpense);
+  const totalExpenseValue = bookedExpenses.reduce((sum, e) => sum + (e.amount || 0), 0);
   const totalReceiptsCount = seeCommercial ? scopedPayments.filter(isConfirmedReceipt).length : 0;
 
   // Closed-loop legal document counts across the caller's scope
@@ -315,8 +319,9 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
     { quarter: 'Q1/2026', kyMoi: 86.0, thucThu: 78.4, chiPhi: 58.2, luyKeLN: 34.8 },
     {
       quarter: 'Quý 2/2026 (đang chạy)',
-      kyMoi: Number(Math.max(94.5, totalContractValue / 1e9 + 88).toFixed(2)),
-      thucThu: Number(Math.max(85.2, totalPaidValue / 1e9 + 82).toFixed(2)),
+      // Số minh họa như các quý trước. Không trộn số hợp đồng thật vào đây.
+      kyMoi: 94.5,
+      thucThu: 85.2,
       chiPhi: 62.4,
       luyKeLN: 41.6
     }
@@ -613,6 +618,7 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
         {/* 4 Interactive Charts Grid */}
         {chartsOpen && (
         <div className="p-5 grid grid-cols-1 xl:grid-cols-12 gap-5 bg-slate-50/50">
+          <DemoDataBanner className="xl:col-span-12" message="Bốn biểu đồ dưới đây là số minh họa. Số hợp đồng, thực thu, phải thu và phễu ghi cạnh biểu đồ 02 lấy từ dữ liệu đang có." />
           {/* CHART 1: 3-ENTITY REVENUE & PROFIT GROWTH (2023 - 2026F) */}
           <div className="xl:col-span-6 bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/90 shadow-2xs flex flex-col justify-between">
             <div className="flex flex-wrap items-start justify-between gap-2 mb-3">
@@ -794,7 +800,7 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
               </div>
               <div className="px-2.5 py-1.5 rounded-lg bg-amber-50/70 border border-amber-100 flex items-center justify-between">
                 <span className="text-slate-600 font-semibold">Đã ký số 2 bên:</span>
-                <span className="font-mono font-bold text-amber-800">{fullySignedContracts}/{contracts.length} HĐ</span>
+                <span className="font-mono font-bold text-amber-800">{fullySignedContracts}/{scopedContracts.length} HĐ</span>
               </div>
             </div>
           </div>
@@ -1020,7 +1026,7 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
                     <div className="text-sm font-black font-mono text-emerald-950 mt-0.5">
                       {formatBillion(totalContractValue)}
                     </div>
-                    <div className="text-[10px] text-emerald-700 mt-0.5">{contracts.length} hợp đồng kinh tế</div>
+                    <div className="text-[10px] text-emerald-700 mt-0.5">{scopedContracts.length} hợp đồng kinh tế</div>
                   </div>
                   <div className="p-3 rounded-xl bg-teal-50/70 border border-teal-200/80">
                     <div className="text-[10px] font-bold text-teal-800 uppercase">Thực Thu ({totalReceiptsCount} đợt)</div>
@@ -1045,7 +1051,7 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
                     <div className="text-sm font-black font-mono text-rose-950 mt-0.5">
                       {formatCurrency(totalExpenseValue)}
                     </div>
-                    <div className="text-[10px] text-rose-700 mt-0.5">{expenses.length} phiếu chi đã duyệt</div>
+                    <div className="text-[10px] text-rose-700 mt-0.5">{bookedExpenses.length} phiếu chi đã duyệt</div>
                   </div>
                 </div>
 
