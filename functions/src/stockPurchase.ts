@@ -661,20 +661,32 @@ export function planPoReceipt(
   for (const raw of input.lines) {
     const r = (raw && typeof raw === 'object' ? raw : {}) as Doc;
     const key = itemKey(text(r.itemCode));
-    const pl = poLines.find((l) => l.itemKey === key);
+    // Một mã có thể nằm trên nhiều dòng PO (gom từ nhiều đề nghị mua): cộng số còn phải giao của mọi dòng cùng mã.
+    const same = poLines.filter((l) => l.itemKey === key);
+    const pl = same[0];
     if (!pl) return fail(bad(`${text(r.itemCode)} không có trong PO.`));
     if (docQty[key] !== undefined) return fail(bad(`${text(r.itemCode)} bị lặp.`));
     if (!num(r.qty) || r.qty < 0) return fail(bad(`Số thực nhận của ${text(pl.itemCode)} không hợp lệ.`));
     const qty = r3(r.qty);
-    const remain = Math.max(0, r3(n0(pl.qty) - n0(pl.receivedQty)));
+    const openOf = (l: Doc) => Math.max(0, r3(n0(l.qty) - n0(l.receivedQty)));
+    const remain = r3(same.reduce((s, l) => s + openOf(l), 0));
     // Số trên chứng từ (PO) còn phải giao; thực nhận khác thì ghi lệch.
     docQty[key] = remain;
     if (qty > remain + 1e-9 && reason.length < 5) {
       return fail(bad(`${text(pl.itemCode)}: nhận ${qty}, PO còn ${remain}. Nhận thừa phải ghi lý do (ít nhất 5 ký tự).`));
     }
     if (qty === 0) continue;
-    pl.receivedQty = r3(n0(pl.receivedQty) + qty);
-    vLines.push({ itemCode: pl.itemCode, qty, unitCost: n0(pl.unitPrice) });
+    // Chia số nhận lần lượt cho các dòng cùng mã; phần thừa ghi vào dòng cuối.
+    let left = qty;
+    let amount = 0;
+    same.forEach((l, i) => {
+      const take = i === same.length - 1 ? left : Math.min(left, openOf(l));
+      if (take <= 0) return;
+      l.receivedQty = r3(n0(l.receivedQty) + take);
+      left = r3(left - take);
+      amount += take * n0(l.unitPrice);
+    });
+    vLines.push({ itemCode: pl.itemCode, qty, unitCost: same.length === 1 ? n0(pl.unitPrice) : amount / qty });
   }
   if (vLines.length === 0) return fail(bad('Chưa có dòng nào thực nhận lớn hơn 0.'));
   const full = poLines.every((l) => n0(l.receivedQty) >= n0(l.qty) - 1e-9);

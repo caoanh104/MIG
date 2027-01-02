@@ -5,6 +5,7 @@ import { downloadXlsx } from '../../../accounting/bankLedgerExport';
 import { buildGeneralLedger, MAX_JOURNAL_LINES, type StoredJournalDoc } from '../../../accounting/generalLedger';
 import { journalPayload } from '../../../accounting/journalDocs';
 import { adaptStockIssues, issueJournalLines, MATERIAL_ISSUE_PURPOSE, unpostedIssues, type MaterialIssue } from '../../../accounting/materialIssues';
+import { pendingCosting, repricedIssues, repricedLines } from '../../../accounting/costingGuards';
 import { useStockDocs } from '../../../lib/stockApi';
 import {
   BASIS_LABELS,
@@ -69,6 +70,8 @@ export default function CostingPanel({ entries, entity, todayIso, mayPrepare, ac
   const unposted = useMemo(() => unpostedIssues(issuesSource, entries, entity, range?.to), [issuesSource, entries, entity, range?.to]);
   const pendingIssues = unposted.filter((i) => i.costFinal);
   const waitingIssues = unposted.filter((i) => !i.costFinal);
+  const repriced = useMemo(() => repricedIssues(issuesSource, entries, entity, range?.to), [issuesSource, entries, entity, range?.to]);
+  const waitingCosting = useMemo(() => pendingCosting(entries, entity), [entries, entity]);
 
   const patch = (code: string, next: Partial<OrderCostInput>) =>
     setInputs((prev) => ({ ...prev, [code]: { ...(prev[code] || { contractCode: code, status: 'WIP', finishedAccount: '632' }), ...next } }));
@@ -187,6 +190,32 @@ export default function CostingPanel({ entries, entity, todayIso, mayPrepare, ac
         )}
       </div>
 
+      {repriced.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-amber-950">
+          <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden />
+          <span>
+            {repriced.length} dòng kho đã ghi sổ nhưng giá xuất đã đổi sau khi kho khóa lại kỳ. Sổ kế toán lệch thẻ kho{' '}
+            {repriced.reduce((s, r) => s + (r.issue.outbound ? r.diff : -r.diff), 0).toLocaleString('vi-VN')} đ.
+          </span>
+          {mayPrepare && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => saveJournal(repricedLines(repriced.slice(0, MAX_JOURNAL_LINES)), `Điều chỉnh giá xuất kho theo kỳ khóa lại ${label}`, MATERIAL_ISSUE_PURPOSE)}
+              className="px-2 py-1 rounded-lg bg-emerald-600 text-white font-bold"
+            >
+              Lập chứng từ điều chỉnh
+            </button>
+          )}
+        </div>
+      )}
+      {waitingCosting.length > 0 && (
+        <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-amber-950">
+          <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden />
+          Chứng từ giá thành {waitingCosting.map((e) => e.code || e.id).join(', ')} đang chờ duyệt. Duyệt hoặc từ chối xong mới lập tiếp, để không kết chuyển hai lần.
+        </div>
+      )}
+
       {result?.issues.map((issue, i) => (
         <div key={i} className={`flex items-start gap-2 rounded-lg border px-3 py-2 ${issue.level === 'error' ? 'border-red-200 bg-red-50 text-red-900' : 'border-amber-200 bg-amber-50 text-amber-950'}`}>
           <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden /> {issue.message}
@@ -284,7 +313,7 @@ export default function CostingPanel({ entries, entity, todayIso, mayPrepare, ac
         {mayPrepare && result && (
           <button
             type="button"
-            disabled={busy || !result.lines.length || result.issues.some((i) => i.level === 'error')}
+            disabled={busy || waitingCosting.length > 0 || !result.lines.length || result.issues.some((i) => i.level === 'error')}
             onClick={() =>
               saveJournal(result.lines, `Kết chuyển chi phí, tính giá thành ${label}`, COSTING_PURPOSE, {
                 costing: costingRecord(result.orders),
