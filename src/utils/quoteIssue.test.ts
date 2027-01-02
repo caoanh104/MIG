@@ -169,6 +169,13 @@ assert.notEqual(
 );
 assert.notEqual(sellingFingerprint({ id: 'q1', totalAmount: 50, subtotal: 40, items: [{ id: 'a', quantity: 1, unitPrice: 40 }] }), sellingFingerprint(revised));
 
+// Báo giá cũ tính 8%: trình lại giá tới 31/12/2026 giữ 8%, từ 01/01/2027 về 10%; khách đã chấp thuận thì giữ nguyên.
+const reduced = { id: 'q8', entity: 'MIG', status: 'NEGOTIATING', vatRate: 8, items: [] };
+const million = [{ id: 'l1', description: 'X', quantity: 1, costUnit: 0, sellUnit: 1_000_000 }];
+assert.equal(applyPriceRevision(reduced, million, '2026-12-31').totalAmount, 1_080_000);
+assert.equal(applyPriceRevision(reduced, million, '2027-01-01').totalAmount, 1_100_000);
+assert.equal(applyPriceRevision({ ...reduced, status: 'ACCEPTED' }, million, '2027-01-01').totalAmount, 1_080_000);
+
 const kept = applyPriceRevision({ id: 'q1', entity: 'MIG', status: 'CONVERTED', vatRate: 10, items: [] }, lines);
 assert.equal(kept.status, 'CONVERTED');
 

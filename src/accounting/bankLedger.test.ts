@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { CHART_OF_ACCOUNTS, chartAccount, isChartAccount } from './chartOfAccounts';
 import { cataloguePayload, changedCatalogueEntities, collectBankAccounts, parseBankAccounts, resolveCatalogueId, validateBankAccounts } from './bankCatalogue';
-import { annotateReceiptJournals, buildBankDetail, buildBankSummary, periodBounds } from './bankLedger';
+import { annotateReceiptJournals, buildBankDetail, buildBankSummary, firstNegativeBalance, periodBounds } from './bankLedger';
 import { buildDetailXlsx, buildSummaryXlsx } from './bankLedgerExport';
 import { canRevisePostedLines, defaultAccounts, isOperatingExpense, moneySnapshot, resolvePosting } from './posting';
 import { operatingCostTotal } from '../utils/financeReceipt';
@@ -636,5 +636,24 @@ summarySheet.eachRow((row) => {
   if (label.startsWith('Loại tiền')) currencyTitles.push(label);
 });
 assert.deepEqual(currencyTitles, ['Loại tiền VND', 'Loại tiền USD']);
+
+// Cùng ngày: tiền vào đứng trước tiền ra, không tạo số dư âm giả; chi quá số dư thì báo đúng chứng từ.
+{
+  const account: BankAccountRecord = {
+    id: 'ba-order', bank: 'VCB', accountNumber: '9990001', currency: 'VND', ledgerAccount: '1121', openingBalance: 100, openingDate: '2027-01-01', entity: 'MIG'
+  };
+  const entry = (code: string, amount: number, entryDate: string, thu: boolean): LedgerEntry => ({
+    id: code, code, entity: 'MIG', voucherKind: thu ? 'PHIEU_THU' : 'PHIEU_CHI', status: 'APPROVED', receiptConfirmed: thu ? true : undefined,
+    currency: 'VND', amount, originalAmount: amount, entryDate, bankAccountId: 'ba-order', debitAccount: thu ? '1121' : '331', creditAccount: thu ? '131' : '1121'
+  });
+  const month = { from: '2027-01-01', to: '2027-01-31' };
+  const sameDay = buildBankDetail(account, [entry('PC-1', 300, '2027-01-05', false), entry('PT-1', 500, '2027-01-05', true)], month);
+  assert.deepEqual(sameDay.lines.map((l) => [l.voucherNo, l.balance]), [['PT-1', 600], ['PC-1', 300]]);
+  assert.equal(firstNegativeBalance(sameDay), null);
+  const over = buildBankDetail(account, [entry('PC-1', 300, '2027-01-05', false), entry('PT-1', 500, '2027-01-06', true)], month);
+  assert.deepEqual(firstNegativeBalance(over), { dateLabel: '05/01/2027', voucherNo: 'PC-1', balance: -200 });
+  const carried = buildBankDetail({ ...account, openingBalance: -50 }, [], { from: '2027-02-01', to: '2027-02-28' });
+  assert.deepEqual(firstNegativeBalance(carried), { dateLabel: '01/02/2027', voucherNo: '', balance: -50 });
+}
 
 console.log('bankLedger.test.ts ok');

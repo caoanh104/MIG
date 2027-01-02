@@ -1,23 +1,32 @@
 import assert from 'node:assert/strict';
 import {
   blankInvoice,
+  contractInvoiced,
   contractRate,
   DEFAULT_SETTINGS,
   duplicateNumbers,
   escapeXml,
+  hasExpiredRate,
   invoiceFileName,
   invoiceFromContract,
   invoicePayload,
   invoiceTotals,
   invoiceXml,
+  lateInvoiceNotice,
   nextInvoiceNumber,
   outputVatLedger,
+  overInvoicedNotice,
+  raisedRateNotice,
   readInvoice,
   readInvoices,
   readSettings,
   revenueLines,
+  revenuePosted,
   settingsPayload,
   validateInvoice,
+  withCurrentRates,
+  withIssueDate,
+  withLines,
   type EInvoice,
   type InvoiceLine
 } from './eInvoice';
@@ -167,6 +176,61 @@ assert.equal(fromRequest.lines[0].name, 'Thanh toán đợt 1: Tạm ứng 30% t
 assert.equal(invoiceTotals(fromRequest.lines).net, 30_000_000);
 assert.equal(invoiceTotals(fromRequest.lines).total, 32_400_000);
 
+// --- Thuế 8% theo ngày lập hóa đơn: tới 31/12/2026 giữ 8%, từ 01/01/2027 về 10% ---
+const lastDay = invoiceFromContract(contract, blankInvoice('MVN', settings, seller, '2026-12-31'));
+assert.equal(lastDay.lines[0].taxRate, '8%');
+assert.equal(validateInvoice(lastDay), null);
+assert.equal(raisedRateNotice(contract, '2026-12-31'), '');
+const settings27 = DEFAULT_SETTINGS('MVN', 2027);
+const newYear = invoiceFromContract(contract, blankInvoice('MVN', settings27, seller, '2027-01-01'));
+assert.equal(newYear.lines[0].taxRate, '10%');
+assert.equal(invoiceTotals(newYear.lines).net, 100_000_000, 'giữ giá chưa thuế của hợp đồng');
+assert.equal(invoiceTotals(newYear.lines).total, 110_000_000);
+assert.equal(validateInvoice(newYear), null);
+const newYearRequest = invoiceFromContract(contract, blankInvoice('MVN', settings27, seller, '2027-01-01'), 'pr-1');
+assert.equal(invoiceTotals(newYearRequest.lines).net, 30_000_000);
+assert.equal(invoiceTotals(newYearRequest.lines).total, 33_000_000);
+assert.match(raisedRateNotice(contract, '2027-01-01'), /phải tính 10%/);
+// Nháp 8% đổi ngày lập sang 2027: bị nhắc, đổi được bằng một nút; hóa đơn điều chỉnh, thay thế hóa đơn cũ vẫn giữ 8%.
+const moved: EInvoice = { ...lastDay, issueDate: '2027-01-05', series: 'C27TMV' };
+assert.equal(hasExpiredRate(moved), true);
+assert.match(validateInvoice(moved) || '', /8% chỉ dùng cho hóa đơn lập đến hết ngày 31\/12\/2026/);
+assert.equal(validateInvoice(withCurrentRates(moved)), null);
+const replacement: EInvoice = { ...moved, originalInvoice: 'C26TMV số 12 ngày 20/12/2026' };
+assert.equal(hasExpiredRate(replacement), false);
+assert.equal(validateInvoice(replacement), null);
+assert.equal(readInvoice(JSON.parse(JSON.stringify(invoicePayload(replacement))))?.originalInvoice, 'C26TMV số 12 ngày 20/12/2026');
+// Hàng giao tới hết 31/12/2026, tháng 1/2027 mới lập hóa đơn: vẫn 8% khi kế toán ghi ngày giao; giao từ 01/01/2027 thì không.
+const late2026: EInvoice = { ...moved, deliveryDate: '2026-12-31' };
+assert.equal(hasExpiredRate(late2026), false);
+assert.equal(validateInvoice(late2026), null);
+assert.equal(invoiceTotals(late2026.lines).total, 108_000_000);
+assert.match(lateInvoiceNotice(late2026), /lập muộn hơn ngày giao, hỏi kế toán trưởng/);
+const delivered2027: EInvoice = { ...moved, deliveryDate: '2027-01-01' };
+assert.equal(hasExpiredRate(delivered2027), true);
+assert.match(validateInvoice(delivered2027) || '', /ghi ngày giao hàng/);
+assert.equal(hasExpiredRate({ ...moved, deliveryDate: '' }), true, 'trống thì theo ngày lập');
+assert.equal(lateInvoiceNotice({ ...moved, deliveryDate: '' }), '');
+assert.equal(lateInvoiceNotice({ ...moved, deliveryDate: moved.issueDate }), '');
+assert.equal(newYear.deliveryDate, '', 'hóa đơn tạo từ hợp đồng không tự điền ngày giao');
+assert.equal(newYearRequest.deliveryDate, '');
+assert.equal(readInvoice(JSON.parse(JSON.stringify(invoicePayload(late2026))))?.deliveryDate, '2026-12-31');
+assert.equal(readInvoice({ ...invoicePayload(lastDay), deliveryDate: undefined })?.deliveryDate, '', 'bản lưu cũ thiếu ô này');
+// Bản lưu cũ chưa có ô hóa đơn cũ vẫn mở được.
+const { originalInvoice: _none, ...legacy } = invoicePayload(lastDay) as Record<string, unknown>;
+assert.equal(readInvoice(legacy)?.originalInvoice, '');
+
+// --- Đổi ngày lập qua năm khác: ký hiệu theo năm mới, đánh lại số ---
+const january: EInvoice = { ...newYear, number: 5 };
+const back31 = withIssueDate(january, '2026-12-31');
+assert.equal(back31.series, 'C26TMV');
+assert.equal(back31.number, 0);
+assert.equal(validateInvoice(back31), null);
+assert.equal(withIssueDate({ ...lastDay, series: 'C26TMV', number: 9 }, '2027-01-02').series, 'C27TMV');
+const sameYear = withIssueDate(january, '2027-02-01');
+assert.deepEqual([sameYear.series, sameYear.number], ['C27TMV', 5], 'cùng năm thì giữ ký hiệu và số');
+assert.equal(withIssueDate(january, '').series, 'C27TMV', 'đang xóa ngày thì chưa đổi ký hiệu');
+
 // --- Bút toán doanh thu ---
 const rev = revenueLines({ ...fromRequest, number: 3, series: 'C26TMV' });
 assert.deepEqual(rev.map((l) => [l.debitAccount, l.creditAccount, l.amount, l.ref]), [
@@ -174,6 +238,69 @@ assert.deepEqual(rev.map((l) => [l.debitAccount, l.creditAccount, l.amount, l.re
   ['131', '3331', 2_400_000, 'HD:C26TMV-3']
 ]);
 assert.equal(validateJournalLines(rev), null);
+
+// --- Đề nghị thanh toán đã gồm thuế: tổng hóa đơn khớp đúng từng đồng ---
+const ten = { ...contract, subtotalValue: 100_000_000, taxAmount: 10_000_000, value: 110_000_000, items: [] };
+for (let gross = 1_000_000; gross < 1_002_000; gross += 1) {
+  const draft = invoiceFromContract(
+    { ...ten, paymentRequests: [{ id: 'pr-x', requestedAmount: gross }] },
+    blankInvoice('MVN', settings27, seller, '2027-01-02'),
+    'pr-x'
+  );
+  assert.equal(invoiceTotals(draft.lines, draft.taxRounding).total, gross, `đề nghị ${gross}`);
+}
+const odd = {
+  ...invoiceFromContract({ ...ten, paymentRequests: [{ id: 'pr-x', requestedAmount: 1_000_070 }] }, blankInvoice('MVN', settings27, seller, '2027-01-02'), 'pr-x'),
+  number: 8
+};
+assert.deepEqual(revenueLines(odd).map((l) => l.amount), [909_155, 90_915], 'bút toán, XML, sổ thuế cùng một số');
+assert.ok(invoiceXml(odd, settings27).includes('<TgTTTBSo>1000070</TgTTTBSo>'));
+assert.equal(readInvoice(JSON.parse(JSON.stringify(invoicePayload(odd))))?.taxRounding, -1);
+assert.equal(invoicePayload(odd).totalAmount, 1_000_070);
+assert.equal(withLines(odd, odd.lines).taxRounding, 0);
+assert.equal(withLines(odd, odd.lines, 1_000_070).taxRounding, -1, 'sửa dòng mà số không đổi thì vẫn khớp đề nghị');
+assert.equal(withLines(odd, [line({ unitPrice: 500_000 })], 1_000_070).taxRounding, 0, 'số khác hẳn thì không bù');
+// Hợp đồng 8%, hàng giao trong 2026, lập hóa đơn 2027: chọn lại 8% thì tổng vẫn khớp từng đồng với đề nghị.
+for (let gross = 1_000_000; gross < 1_000_500; gross += 1) {
+  const raised = invoiceFromContract({ ...contract, paymentRequests: [{ id: 'pr-x', requestedAmount: gross }] }, blankInvoice('MVN', settings27, seller, '2027-01-02'), 'pr-x');
+  const restored = withLines({ ...raised, deliveryDate: '2026-12-20' }, raised.lines.map((l) => ({ ...l, taxRate: '8%' as const })), gross);
+  assert.equal(invoiceTotals(restored.lines, restored.taxRounding).total, gross, `chọn lại 8% cho ${gross}`);
+}
+
+// --- Chiết khấu dòng không được lớn hơn tiền hàng ---
+assert.match(validateInvoice({ ...newYear, lines: [line({ unitPrice: 100, discount: 500 }), line({ unitPrice: 10_000 })] }) || '', /Dòng 1: chiết khấu/);
+assert.equal(validateInvoice({ ...newYear, lines: [line({ unitPrice: 100, discount: 100 }), line({ unitPrice: 10_000 })] }), null);
+
+// --- Bút toán doanh thu bị từ chối thì lập lại được ---
+const posted = { ...odd, revenueJournalId: 'gj-1' };
+assert.equal(revenuePosted({ ...odd, revenueJournalId: '' }, [], new Set()), false);
+assert.equal(revenuePosted(posted, [{ id: 'gj-1', status: 'PENDING' }], new Set()), true);
+assert.equal(revenuePosted(posted, [{ id: 'gj-1', status: 'REJECTED' }], new Set()), false);
+assert.equal(revenuePosted(posted, [], new Set()), true, 'chưa tải được chứng từ thì không cho ghi lần hai');
+assert.equal(revenuePosted(posted, [{ id: 'gj-1', status: 'REJECTED' }], new Set(['HD:C27TMV-8'])), true);
+
+// --- Hóa đơn đã lập của hợp đồng ---
+const first = { ...fromRequest, id: 'einv-a' };
+assert.deepEqual(contractInvoiced([first, { ...fromItems, id: 'einv-b', state: 'CANCELLED' }], { ...fromItems, id: 'einv-c' }), { total: 32_400_000, net: 30_000_000, sameRequest: false });
+assert.equal(contractInvoiced([first], { ...fromRequest, id: 'einv-d' }).sameRequest, true);
+assert.deepEqual(contractInvoiced([first], first), { total: 0, net: 0, sameRequest: false }, 'không tính chính nó');
+
+assert.equal(overInvoicedNotice(newYear, [], contract), '', 'hợp đồng 8% lập hóa đơn 10%: không báo vượt vì thuế suất đổi');
+const tooMany: EInvoice = { ...newYear, lines: [line({ quantity: 11, unitPrice: 10_000_000 })] };
+assert.match(overInvoicedNotice(tooMany, [], contract), /vượt giá trị hợp đồng/, 'hóa đơn đầu tiên cũng được nhắc');
+assert.match(overInvoicedNotice(newYear, [first], contract), /đã lập hóa đơn 30\.000\.000 đ.*130\.000\.000 đ/);
+assert.match(overInvoicedNotice({ ...fromRequest, id: 'einv-d' }, [first], contract), /đã có hóa đơn khác/);
+assert.match(overInvoicedNotice(newYear, [], { code: 'HD', value: 50_000_000 }), /vượt/);
+assert.equal(overInvoicedNotice(newYear, [], undefined), '');
+const swap: EInvoice = { ...fromRequest, id: 'einv-e', originalInvoice: 'C26TMV số 3' };
+assert.equal(overInvoicedNotice(swap, [first], contract), '', 'hóa đơn thay thế không bị báo trùng đợt');
+assert.equal(contractInvoiced([first, swap], newYear).net, 30_000_000, 'hóa đơn thay thế không cộng thêm');
+const mixed = { ...contract, subtotalValue: 200_000_000, taxAmount: 18_000_000, items: [{ taxRate: 8 }, { taxRate: 10 }] };
+assert.equal(raisedRateNotice(mixed, '2027-01-02', 'pr-1'), '');
+assert.match(raisedRateNotice(mixed, '2027-01-02'), /phải tính 10%/);
+const noSubtotal = { ...contract, subtotalValue: undefined, taxAmount: undefined };
+assert.equal(overInvoicedNotice(newYear, [], noSubtotal), '', 'hợp đồng cũ thiếu giá chưa thuế: không báo vượt vì thuế suất đổi');
+assert.match(overInvoicedNotice(tooMany, [], noSubtotal), /vượt giá trị hợp đồng/);
 
 // --- Sổ thuế GTGT đầu ra ---
 const invoices = readInvoices([

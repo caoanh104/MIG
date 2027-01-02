@@ -160,6 +160,17 @@ assert.equal(costs.rd242, 1_200_000);
 states = advanceStates([approved, settlementOk], [paidOut, ...posted.value], today);
 assert.equal(states[0].stage, 'HOAN_TAT');
 
+// Mất mạng sau chứng từ đầu rồi bấm lại (hoặc hai người cùng bấm): ghi đè đúng chứng từ cũ, không ghi Có 141 hai lần.
+const halfDone = advanceStates([approved, settlementOk], [paidOut, posted.value[0]], today)[0];
+assert.equal(halfDone.stage, 'CHO_GHI_SO');
+const retry = buildSettlementEntries({ state: halfDone, today, todayVi: '17/12/2026', approver: 'KTT', refundNow: true, now: 9000 });
+assert.ok(retry.ok);
+if (retry.ok) {
+  assert.deepEqual(retry.value.map((e) => [e.id, e.code, e.amount]), posted.value.map((e) => [e.id, e.code, e.amount]));
+  assert.equal(new Set(retry.value.map((e) => e.id)).size, 3);
+  assert.ok(retry.value.every((e) => String(e.id).startsWith('exp-')));
+}
+
 // Ghi sổ không thu ngay: chờ hoàn ứng, rồi lập phiếu thu riêng.
 const noRefund = buildSettlementEntries({ state: advanceStates([approved, settlementOk], [paidOut], today)[0], today, todayVi: '', approver: 'KTT', refundNow: false, now: 3000 });
 assert.ok(noRefund.ok);
