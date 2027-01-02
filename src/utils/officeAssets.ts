@@ -288,6 +288,18 @@ export function compactOfficeDoc(doc: OfficeDoc): OfficeDoc {
   return copy;
 }
 
+/** Hai bản hồ sơ có cùng nội dung hay không, không tính giờ cập nhật và thứ tự trường. */
+export function sameOfficeDoc(a: OfficeDoc, b: OfficeDoc): boolean {
+  const plain = (value: unknown): unknown => {
+    if (Array.isArray(value)) return value.map(plain);
+    if (!value || typeof value !== 'object') return value;
+    const row = value as Record<string, unknown>;
+    return Object.keys(row).sort().filter((key) => row[key] !== undefined).map((key) => [key, plain(row[key])]);
+  };
+  const text = (doc: OfficeDoc) => JSON.stringify(plain({ ...compactOfficeDoc(doc), updatedAt: '' }));
+  return text(a) === text(b);
+}
+
 export function purchaseIssue(doc: Pick<OfficeDoc, 'title' | 'reason' | 'departmentCode' | 'items'>): string {
   const title = doc.title.trim();
   if (!title || title.length > 300) return 'Cần tên đề xuất, tối đa 300 ký tự.';

@@ -84,6 +84,14 @@ function useAutosave<T extends { id: string; updatedAt: string }>(remote: T | nu
     }, 900);
     return () => window.clearTimeout(timer);
   }, [draft]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Rời màn hình khi lượt lưu còn đang chờ 0,9 giây: lưu ngay, không bỏ phần vừa gõ hoặc báo cáo vừa gửi.
+  const leave = useRef<() => void>(() => undefined);
+  leave.current = () => {
+    if (!draft || version.current === saved.current) return;
+    saved.current = version.current;
+    save({ ...(keep ? keep(draft, remoteById.current.get(draft.id) ?? null) : draft), updatedAt: new Date().toISOString() }).catch(onError);
+  };
+  useEffect(() => () => leave.current(), []);
   const update = useCallback((fn: (d: T) => T, seed?: T) => {
     version.current += 1;
     setDraft((d) => (d ? fn(d) : seed ? fn(seed) : d));

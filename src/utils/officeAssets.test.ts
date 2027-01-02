@@ -40,6 +40,7 @@ import {
   officeStatusLabel,
   purchaseIssue,
   purchaseTotal,
+  sameOfficeDoc,
   seedStockLines,
   stockSummary,
   todayIso,
@@ -341,6 +342,13 @@ const messy = compactOfficeDoc({ ...request, photo: '', note: '', supplier: '', 
 assert.equal('photo' in messy, false);
 assert.equal('note' in messy, false);
 assert.equal(messy.items?.length, 2);
+
+// Mở nháp mua sắm rồi bấm Trình duyệt mà không sửa gì: bản mới chỉ khác giờ nên không ghi lại nháp.
+const draftDoc: OfficeDoc = { ...request, status: 'DRAFT', approvalId: '', items };
+const reopened: OfficeDoc = { ...draftDoc, approvalId: '', updatedAt: '2027-01-02T00:00:00.000Z', items: items.map(({ id, ...rest }) => ({ ...rest, id })) };
+assert.equal(sameOfficeDoc(draftDoc, reopened), true);
+assert.equal(sameOfficeDoc(draftDoc, { ...reopened, reason: 'Lý do khác' }), false);
+assert.equal(sameOfficeDoc(draftDoc, { ...reopened, items: [{ ...items[0], qty: items[0].qty + 1 }, ...items.slice(1)] }), false);
 
 const hostile: ERPAsset = { ...card, name: '<img src=x onerror=alert(1)>', assetCode: 'MIG-VP-0001' };
 const html = buildMovementHtml(hostile, { ...recall, purpose: 'Thu <script> hồi' });

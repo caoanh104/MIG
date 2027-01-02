@@ -603,7 +603,7 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
                 <select
                   value={deptFilter}
                   onChange={(e) => setDeptFilter(e.target.value)}
-                  className="p-2 bg-slate-50 border border-slate-300 rounded-xl font-semibold text-xs"
+                  className="max-w-[calc(100vw-5rem)] p-2 bg-slate-50 border border-slate-300 rounded-xl font-semibold text-xs"
                 >
                   <option value="ALL">Tất cả Phòng ban ({userAccounts.length})</option>
                   {(Object.keys(DEPARTMENT_DIRECTORY) as ERPDepartmentCode[]).map((code) => (
@@ -635,7 +635,7 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
                     <th className="p-3">Pháp Nhân</th>
                     <th className="p-3">Đăng Nhập Gần Nhất</th>
                     <th className="p-3">Trạng Thái</th>
-                    <th className="p-3 text-right sticky right-0 bg-slate-100 shadow-[-6px_0_8px_-6px_rgba(15,23,42,0.18)]">Thao Tác Quản Trị</th>
+                    <th className="p-3 text-right md:sticky md:right-0 bg-slate-100 md:shadow-[-6px_0_8px_-6px_rgba(15,23,42,0.18)]">Thao Tác Quản Trị</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200">
@@ -778,7 +778,7 @@ export const RBACAccessManager: React.FC<RBACAccessManagerProps> = ({
                           </span>
                         </td>
 
-                        <td className={`p-3 text-right sticky right-0 shadow-[-6px_0_8px_-6px_rgba(15,23,42,0.18)] ${isActiveSession ? 'bg-blue-50' : 'bg-white'}`}>
+                        <td className={`p-3 text-right md:sticky md:right-0 md:shadow-[-6px_0_8px_-6px_rgba(15,23,42,0.18)] ${isActiveSession ? 'bg-blue-50' : 'bg-white'}`}>
                           <div className="flex flex-wrap items-center justify-end gap-1.5 min-w-[150px] max-w-[230px] ml-auto">
                             {isSupremeAdmin && !isActiveSession && user.status === 'ACTIVE' && (
                               <button

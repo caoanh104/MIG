@@ -45,6 +45,7 @@ import {
   planIssue,
   parseVnd,
   purchaseIssue,
+  sameOfficeDoc,
   purchaseTotal,
   receiptDone,
   remainingQty,
@@ -500,7 +501,8 @@ function Purchase(props: PanelProps) {
     };
     try {
       if (stored?.status === 'SUBMITTED') await props.saveDoc(draftCopy(stored));
-      await props.saveDoc(draftCopy(doc));
+      // Nháp không đổi gì thì không ghi lại: máy chủ từ chối lượt ghi chỉ đổi giờ, và việc trình duyệt dừng theo.
+      if (!stored || !sameOfficeDoc(draftCopy(stored), draftCopy(doc))) await props.saveDoc(draftCopy(doc));
       if (!approval) {
         props.onShowToast(message, 'success');
         props.audit('LUU_DE_XUAT_MUA', doc.id, doc.title, doc.reason || '', doc.entity);

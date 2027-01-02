@@ -3,12 +3,17 @@
  * tính trên bản hợp đồng vừa đọc từ máy chủ, chỉ đổi đúng một đợt thanh toán. Hàm thuần.
  */
 import type { ERPContract, ERPPayment } from '../types/erp';
+import { contractTermsLocked } from './contractApprovalLock';
 
 type Live = Partial<ERPContract> & Record<string, unknown>;
 type Fields = Record<string, unknown>;
 
-/** Hợp đồng cũ có thể thiếu các trường này mà rules bắt buộc khi ghi: chỉ điền chỗ thiếu, không ghi lại chỗ đã có. */
+/**
+ * Hợp đồng cũ có thể thiếu các trường này: chỉ điền chỗ thiếu, không ghi lại chỗ đã có.
+ * Hợp đồng đã ký thì không điền: rules coi thêm trường nội dung là sửa hợp đồng đã ký và từ chối cả lượt thu tiền.
+ */
 function missingMirrors(live: Live): Fields {
+  if (contractTermsLocked(live)) return {};
   const value = live.value ?? live.totalValue;
   const wanted: Fields = { customerName: live.partnerName, subtotal: live.subtotalValue ?? value, totalValue: value };
   return Object.fromEntries(Object.entries(wanted).filter(([key, item]) => live[key] === undefined && item !== undefined));

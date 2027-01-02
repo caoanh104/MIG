@@ -23,6 +23,12 @@ assert.equal(receiptContractFields(live, pay({ amount: 50, paymentType: 'REFUND'
 assert.deepEqual(receiptContractFields({ partnerName: 'B', value: 10 } as Live, pay({ amount: 1, paymentRequestId: '' }), '', NOW), {
   customerName: 'B', subtotal: 10, totalValue: 10, paidAmount: 1, remainingAmount: 9, updatedAt: NOW
 }, 'hợp đồng cũ: điền trường rules cần');
+// Hợp đồng đã ký mà thiếu trường tổng tiền: không gửi trường nội dung, nếu không rules từ chối cả phiếu thu.
+for (const signed of [{ status: 'SIGNED' }, { partyBSignature: { signed: true } }]) {
+  assert.deepEqual(receiptContractFields({ partnerName: 'B', value: 10, ...signed } as Live, pay({ amount: 1, paymentRequestId: '' }), '', NOW), {
+    paidAmount: 1, remainingAmount: 9, updatedAt: NOW
+  }, 'hợp đồng đã ký: chỉ ghi phần tiền');
+}
 assert.deepEqual(invoiceContractFields(live, 'r2', 'HD2', NOW), {
   paymentRequests: [{ id: 'r1', status: 'APPROVED', invoiceNumber: 'HD-CU' }, { id: 'r2', status: 'PENDING', invoiceNumber: 'HD2' }], updatedAt: NOW
 }, 'không đụng số đã thu');

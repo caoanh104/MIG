@@ -534,7 +534,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
               Sổ lao động
             </button>
             )}
-            <div className="flex items-center bg-slate-100 p-1 rounded-xl">
+            <div className="flex flex-wrap items-center bg-slate-100 p-1 rounded-xl">
               <button
                 onClick={() => setActiveTab('cashflow')}
                 className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap shrink-0 ${
