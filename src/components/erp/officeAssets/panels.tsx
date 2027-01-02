@@ -63,7 +63,7 @@ import {
   type StockResult,
 } from '../../../utils/officeAssets';
 import { markAssetQrLiquidated } from '../../../lib/firebase';
-import { allocateOfficeCodes, commitDisposal, commitReceipt } from '../../../lib/officeAssetApi';
+import { allocateOfficeCodes, commitDisposal, commitReceipt, saveStocktakeDoc } from '../../../lib/officeAssetApi';
 import { officePrintRecord, printMovementA4, printStocktakeA4 } from './officePrint';
 import { compressPhoto } from './photo';
 
@@ -1175,7 +1175,7 @@ function Stocktake(props: PanelProps) {
     setLocalLines(merged);
     setBusy(true);
     try {
-      await props.saveDoc({ ...latest, ...doc, lines: merged, rev: (latest.rev || 0) + 1, status: doc.status });
+      await saveStocktakeDoc(latest, { ...latest, ...doc, lines: merged, rev: (latest.rev || 0) + 1, status: doc.status });
       if (message) props.onShowToast(message, 'success');
       return true;
     } catch (error) {

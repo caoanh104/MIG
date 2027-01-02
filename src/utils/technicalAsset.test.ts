@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { handoverCodeFor, nextTechnicalCode } from './technicalAsset';
-import { movementFrom, parseVnd, seedStockLines, stockDepartmentNames } from './officeAssets';
+import { closeStockLines, mergeStocktake, movementFrom, parseVnd, seedStockLines, stockDepartmentNames, type OfficeDoc, type StockResult } from './officeAssets';
 
 assert.equal(nextTechnicalCode('MIG', []), 'MIG-AST-RD-001');
 assert.equal(nextTechnicalCode('MIG', ['MIG-AST-RD-001', 'MIG-AST-RD-0012', 'MVN-AST-RD-090', 'MIG-VP-0400', 'MIG-AST-RD-CU']), 'MIG-AST-RD-013');
@@ -31,5 +31,17 @@ assert.equal(parseVnd('250000'), 250_000);
 assert.equal(parseVnd(''), 0);
 assert.equal(parseVnd('1.5'), null);
 assert.equal(parseVnd('một triệu'), null);
+
+// Hai người cùng kiểm kê: người kia vừa tick B, mình tick A thì giữ cả hai; mình chốt thì B vẫn "đủ", chỉ C thành thiếu.
+const sheet = (a: StockResult, b: StockResult, c: StockResult, extra: Partial<OfficeDoc> = {}) => ({
+  status: 'OPEN', rev: 1, lines: [['A', a], ['B', b], ['C', c]].map(([code, result]) => ({ assetId: code, assetCode: code, name: code, result, note: '' })), ...extra
+}) as unknown as OfficeDoc;
+const results = (d: OfficeDoc) => (d.lines || []).map((l) => l.result);
+const opened = sheet('CHUA', 'CHUA', 'CHUA');
+const theirs = sheet('CHUA', 'DU', 'CHUA', { rev: 4 });
+const both = mergeStocktake(opened, sheet('DU', 'CHUA', 'CHUA'), theirs);
+assert.deepEqual([results(both), both.rev], [['DU', 'DU', 'CHUA'], 5]);
+const closing = { ...opened, status: 'CLOSED', lines: closeStockLines(sheet('DU', 'CHUA', 'CHUA').lines || []) };
+assert.deepEqual(results(mergeStocktake(opened, closing, theirs)), ['DU', 'DU', 'THIEU']);
 
 console.log('technicalAsset.test.ts: passed');

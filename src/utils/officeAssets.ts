@@ -803,6 +803,20 @@ export function closeStockLines(lines: readonly StockLine[]): StockLine[] {
   return lines.map((line) => (line.result === 'CHUA' ? { ...line, result: 'THIEU' as const } : line));
 }
 
+/**
+ * Người khác vừa ghi phiên kiểm kê: ghép phần mình đổi vào bản mới nhất. Khi chốt phiên, dòng mình chưa kiểm
+ * (thành "thiếu" lúc chốt) không được đè lên kết quả người kia vừa tick.
+ */
+export function mergeStocktake(base: OfficeDoc, next: OfficeDoc, remote: OfficeDoc): OfficeDoc {
+  const closing = next.status === 'CLOSED';
+  const before = new Map((base.lines || []).map((line) => [line.assetCode, line.result]));
+  const mine = closing
+    ? (next.lines || []).map((line) => (line.result === 'THIEU' && before.get(line.assetCode) === 'CHUA' ? { ...line, result: 'CHUA' as const } : line))
+    : next.lines || [];
+  const merged = mergeStockLines(base.lines || [], mine, remote.lines || []);
+  return { ...next, lines: closing ? closeStockLines(merged) : merged, rev: (remote.rev || 0) + 1 };
+}
+
 export function stockSummary(lines: readonly StockLine[]): Record<StockResult, number> {
   const summary: Record<StockResult, number> = { DU: 0, THUA: 0, THIEU: 0, HONG: 0, CHUA: 0 };
   for (const line of lines) summary[line.result] += 1;
