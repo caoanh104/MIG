@@ -1,5 +1,5 @@
 import React from 'react';
-import { bankAccountLabel } from '../../../accounting/bankCatalogue';
+import { bankAccountLabel, vietnamToday } from '../../../accounting/bankCatalogue';
 import { bankCodeIssue, findBankSource } from '../../../accounting/bankSide';
 import { selectableBanks } from '../../../accounting/bankSources';
 import { chartLabel } from '../../../accounting/chartOfAccounts';
@@ -111,6 +111,20 @@ export const PostingFields: React.FC<PostingFieldsProps> = ({
         >
           Dùng định khoản mặc định
         </button>
+      </div>
+      <div>
+        <label htmlFor={`${voucherKind}-entry-date`} className="block font-semibold text-slate-700 mb-1">Ngày hạch toán</label>
+        <input
+          id={`${voucherKind}-entry-date`}
+          type="date"
+          max={vietnamToday().iso}
+          value={draft.entryDate || ''}
+          onChange={(event) => onChange({ entryDate: event.target.value })}
+          className="w-full p-2.5 bg-white border border-slate-300 rounded-lg"
+        />
+        <p className="mt-1 text-[11px] text-slate-500">
+          Ngày {voucherKind === 'PHIEU_THU' ? 'tiền về' : 'chi tiền'} thực tế, quyết định phiếu vào báo cáo tháng nào. Để trống thì lấy ngày trên phiếu.
+        </p>
       </div>
       <div className="grid grid-cols-2 gap-3">
         <div>
