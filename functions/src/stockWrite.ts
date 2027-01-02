@@ -32,6 +32,8 @@ import {
 import { itemKey } from './stock';
 import { planSaleDelivery } from './selfDevDelivery';
 import {
+  BACKDATE_MONTHS_MAX,
+  canKeepStock,
   cleanVoucher,
   closePeriod,
   counterDocId,
@@ -80,6 +82,9 @@ export function stockPath(id: string): string {
   return `${STOCK_COLLECTION}/${id}`;
 }
 
+/** Mức đọc thẻ kho của một kỳ. */
+const PERIOD_READ_MAX = 6000;
+
 /** Đọc phần tài liệu một phiếu cần (kho, vật tư, tồn, số chứng từ, cài đặt; phiếu lùi ngày thì thêm phát sinh sau ngày đó). */
 export async function loadVoucherLook(v: ReturnType<typeof cleanVoucher> & object, read: Reader, query: StockQuery, now: string): Promise<VoucherLook> {
   const ids = voucherReads(v);
@@ -92,7 +97,7 @@ export async function loadVoucherLook(v: ReturnType<typeof cleanVoucher> & objec
     read(stockPath(counterDocId(v.entity, prefix, v.date.slice(0, 4)))),
     Promise.all(ids.items.map((id) => read(stockPath(id)))),
     Promise.all(ids.balances.map((id) => read(stockPath(id)))),
-    Promise.all(periods.map((period) => query(STOCK_COLLECTION, { entity: v.entity, kind: 'MOVE', period }, 6000))),
+    Promise.all(periods.map((period) => query(STOCK_COLLECTION, { entity: v.entity, kind: 'MOVE', period }, PERIOD_READ_MAX))),
   ]);
   const items: Record<string, Doc | null> = {};
   v.lines.forEach((l, i) => {
@@ -103,7 +108,8 @@ export async function loadVoucherLook(v: ReturnType<typeof cleanVoucher> & objec
     balances[id] = balDocs[i];
   });
   const later = periods.length ? laterStock(moveDocs.flat(), v.warehouseCode, v.date) : undefined;
-  return { settings, warehouse, toWarehouse, items, balances, counter, later };
+  const laterCapped = moveDocs.some((docs) => docs.length >= PERIOD_READ_MAX);
+  return { settings, warehouse, toWarehouse, items, balances, counter, later, laterCapped };
 }
 
 export async function planStockWrite(
@@ -140,6 +146,12 @@ export async function planStockWrite(
   if (action === 'voucherPost') {
     const v = cleanVoucher(input as unknown as VoucherInput, now);
     if (typeof v === 'string') return bad(v);
+    // Phiếu lùi ngày đọc thẻ kho nhiều kỳ: xét quyền và giới hạn số tháng trước khi đọc.
+    const back = laterPeriods(v, now).length;
+    if (back > 0 && !canKeepStock(w, v.entity, Date.parse(now))) {
+      return { ok: false, code: 'permission-denied', message: 'Chỉ P. Mua hàng, khối Sản xuất, P. TC-KT hoặc Ban TGĐ ghi phiếu kho.' };
+    }
+    if (back > BACKDATE_MONTHS_MAX) return bad(`Chỉ ghi phiếu lùi tối đa ${BACKDATE_MONTHS_MAX} tháng.`);
     // Khóa lần gửi do giao diện đặt: mất mạng rồi bấm ghi lại thì trả phiếu đã ghi, không ghi phiếu thứ hai.
     const requestKey = typeof input.requestKey === 'string' && /^[A-Za-z0-9-]{8,64}$/.test(input.requestKey) ? input.requestKey : '';
     const voucherId = requestKey ? `vc-${entity}-${requestKey}` : newId('vc');
@@ -222,7 +234,7 @@ export async function planStockWrite(
     return reopenPeriod(w, { entity, period, reason: input.reason }, { settings, current }, now);
   }
   // periodClose: đọc toàn bộ phát sinh của kỳ, danh mục, tồn, phiếu.
-  const MAX = 6000;
+  const MAX = PERIOD_READ_MAX;
   const [settings, previous, current, moves, items, balances, vouchers] = await Promise.all([
     read(stockPath(settingsDocId(entity))),
     read(stockPath(periodDocId(entity, prevPeriod(period)))),

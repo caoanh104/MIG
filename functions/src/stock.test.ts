@@ -223,6 +223,10 @@ async function main() {
   fail(await lui('DIEU_CHUYEN', '2026-12-15', { qty: 10 }, { toWarehouseCode: 'KHO-LUI' }), 'failed-precondition');
   ok(await lui('DIEU_CHUYEN', '2026-12-16', { qty: 10 }, { toWarehouseCode: 'KHO-LUI' }));
 
+  // Người không giữ kho và ngày lùi quá xa: từ chối trước khi đọc thẻ kho.
+  fail(await run('kd', { action: 'voucherPost', entity: 'MIG', type: 'XUAT', purpose: 'SX_CHUNG', date: '2026-12-10', warehouseCode: 'KHO-HN', lines: [{ itemCode: 'LUI', qty: 1 }] }), 'permission-denied');
+  fail(await lui('XUAT', '2020-01-01', { qty: 1 }), 'invalid-argument');
+
   // ---- Mất mạng rồi bấm ghi lại: cùng khóa lần gửi chỉ có một phiếu ----
   const requestKey = '0b8f2f5e-1111-4222-8333-444455556666';
   const first = ok(await lui('NHAP', '2026-12-17', { qty: 5, unitCost: 10 }, { requestKey }));

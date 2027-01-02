@@ -440,7 +440,12 @@ export interface VoucherLook {
   counter: Doc | null;
   /** Chỉ có khi phiếu xuất / điều chuyển / kiểm kê ghi lùi ngày: phát sinh sau ngày chứng từ (laterStock). */
   later?: Record<string, LaterStock>;
+  /** Một kỳ có nhiều dòng thẻ kho hơn mức đọc được: không tính chắc được tồn tại ngày chứng từ. */
+  laterCapped?: boolean;
 }
+
+/** Phiếu xuất, điều chuyển, kiểm kê ghi lùi tối đa bấy nhiêu tháng (mỗi tháng phải đọc thẻ kho một lần). */
+export const BACKDATE_MONTHS_MAX = 24;
 
 /** Phát sinh của một vật tư tại kho ghi phiếu, tính từ sau ngày chứng từ đến nay. */
 export interface LaterStock {
@@ -639,6 +644,9 @@ export function postVoucher(
     if (v.type === 'KIEM_KE' && !canAdjustStock(w, v.entity, nowMs)) {
       return deny('Kiểm kê điều chỉnh do Trưởng P. Mua hàng / Trưởng khối Sản xuất, P. TC-KT hoặc Ban TGĐ ghi.');
     }
+  }
+  if (look.laterCapped) {
+    return pre('Kho có quá nhiều phát sinh từ ngày chứng từ đến nay để kiểm tra tồn lùi ngày. Chọn ngày gần hơn hoặc liên hệ quản trị.');
   }
   if (periodLocked(look.settings, v.period)) {
     return pre(`Kỳ ${v.period} đã khóa sổ kho. Chọn ngày sau kỳ đã khóa hoặc nhờ Kế toán trưởng mở lại kỳ.`);
