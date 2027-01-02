@@ -1511,6 +1511,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       {/* 10: KE HOACH SAN XUAT (MRP & 23 LINES) */}
       {activeSubsystem === '10_KE_HOACH_SX' && (
         <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-6">
+          <DemoDataBanner message="Số liệu minh họa: lệnh sản xuất, dây chuyền và cảnh báo thiếu hàng dưới đây chưa nối dữ liệu thật." />
           <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-slate-200">
             <div>
               <h3 className="text-base font-bold text-slate-900">Hoạch Định Nhu Cầu Vật Tư (MRP) & Lịch Trình 23 Dây Chuyền</h3>
@@ -1578,7 +1579,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               </div>
             </div>
             <span className="px-3 py-1 bg-emerald-100 text-emerald-800 rounded-full font-mono text-xs font-bold">
-              Tỷ lệ đạt lần đầu (FPY): 99,61%
+              Tỷ lệ đạt lần đầu (FPY): 99,61% (số minh họa)
             </span>
           </div>
 
@@ -1634,6 +1635,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           </div>
           <QualityWorkflowPanel kind="ncr" onShowToast={handleToast} />
 
+          <DemoDataBanner message="Số liệu minh họa: tỷ lệ lỗi, tỷ lệ đạt và số lô OQC dưới đây chưa nối dữ liệu thật." />
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
             <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 space-y-2 text-xs">
               <span className="text-slate-500 font-semibold block">Tỷ lệ lỗi (NG Rate)</span>

@@ -184,6 +184,26 @@ async function main() {
   assert.equal(get(pr.id).status, 'DA_DUYET');
   fail(await run('mh', { ...recv, reason: 'x lý do dài' }), 'failed-precondition');
 
+  // Một mã gom từ hai đề nghị mua trên cùng PO: nhận gộp, chia đủ cho cả hai dòng, giá nhập bình quân theo số nhận.
+  const twoPrs: string[] = [];
+  for (const qty of [100, 20]) {
+    const r = ok(await run('kd', { action: 'prSave', entity: 'MIG', reason: 'Mua thêm', lines: [{ itemCode: 'R', qty, estUnitPrice: 900 }] }));
+    ok(await run('kd', { action: 'prSubmit', entity: 'MIG', id: r.id }));
+    ok(await run('mhHead', { action: 'prDecide', entity: 'MIG', id: r.id, decision: 'approve', note: 'Đồng ý' }));
+    twoPrs.push(r.id);
+  }
+  const po2 = ok(await run('mh', { ...poIn, lines: [{ prId: twoPrs[0], itemCode: 'R', qty: 100, unitPrice: 900 }, { prId: twoPrs[1], itemCode: 'R', qty: 20, unitPrice: 960 }] }));
+  const recv2 = (qty: number) => run('mh', { action: 'poReceive', entity: 'MIG', id: po2.id, date: TODAY, lines: [{ itemCode: 'R', qty }] });
+  ok(await recv2(60));
+  assert.deepEqual((get(po2.id).lines as Doc[]).map((l) => l.receivedQty), [60, 0]);
+  fail(await recv2(61), 'invalid-argument');
+  const full2 = ok(await recv2(60));
+  assert.deepEqual((get(po2.id).lines as Doc[]).map((l) => l.receivedQty), [100, 20]);
+  assert.equal(get(po2.id).status, 'DA_NHAN_DU');
+  const line2 = (get(full2.id).lines as Doc[])[0];
+  assert.equal(line2.docQty, 60);
+  assert.equal(line2.amount, 40 * 900 + 20 * 960);
+
   console.log('stockPurchase.test.ts: passed');
 }
 

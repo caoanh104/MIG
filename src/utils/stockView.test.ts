@@ -1,6 +1,6 @@
 /** Chạy: tsx src/utils/stockView.test.ts */
 import assert from 'node:assert/strict';
-import { cardRows, cardTotals, reserveRows, stockAbilities, stockRows, vnPeriod } from './stockView';
+import { cardRows, cardTotals, receiveDefaults, reserveRows, sendAttempt, stockAbilities, stockRows, vnPeriod } from './stockView';
 
 const rows = stockRows([
   { id: 'a', code: 'B', key: 'B', qty: 10, reservedQty: 4, minQty: 5, value: 1000 },
@@ -86,3 +86,18 @@ import { voucherDraftIssue, voucherWarehouse } from './stockView';
   assert.equal(voucherDraftIssue({ type: 'XUAT', warehouseCode: 'KHO-HN', activeWarehouseCodes: two, lines: [line('', '')] }), 'Phiếu chưa có dòng vật tư nào.');
 }
 console.log('stockView.test.ts (form phiếu kho): passed');
+
+// Nhận hàng theo PO: một mã trên hai dòng thì gợi ý tổng còn phải giao, không lấy dòng cuối.
+assert.deepEqual(receiveDefaults([
+  { itemKey: 'R', qty: 100, receivedQty: 60 }, { itemKey: 'R', qty: 20 }, { itemKey: 'IC', qty: 5, receivedQty: 7 },
+]), { R: '60', IC: '0' });
+
+// Khóa lần gửi: gửi lại đúng nội dung thì giữ khóa, đổi nội dung thì khóa mới.
+{
+  let count = 0;
+  const key = () => `k${++count}`;
+  const one = sendAttempt(null, { qty: 1 }, key);
+  assert.equal(sendAttempt(one, { qty: 1 }, key).key, 'k1');
+  assert.equal(sendAttempt(one, { qty: 2 }, key).key, 'k2');
+}
+console.log('stockView.test.ts (nhận hàng, gửi lại): passed');

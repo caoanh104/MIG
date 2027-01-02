@@ -150,7 +150,7 @@ const ShipmentTrackerPanel: React.FC<Props> = ({ onShowToast }) => {
     const kind = direction === 'XUAT' ? 'xuat' : 'nhap';
     void downloadXlsx(`lo-hang-${kind}-khau.xlsx`, [
       shipmentCsvHeaders(direction),
-      ...ofDirection.map((r) => shipmentCsvValues(r))
+      ...shown.map((r) => shipmentCsvValues(r))
     ], { sheetName: direction === 'XUAT' ? 'Xuất khẩu' : 'Nhập khẩu' }).catch((error: unknown) => {
       onShowToast(xlsxFailureMessage(error), 'error');
     });
