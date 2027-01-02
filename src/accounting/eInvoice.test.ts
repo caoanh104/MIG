@@ -258,6 +258,14 @@ assert.ok(invoiceXml(odd, settings27).includes('<TgTTTBSo>1000070</TgTTTBSo>'));
 assert.equal(readInvoice(JSON.parse(JSON.stringify(invoicePayload(odd))))?.taxRounding, -1);
 assert.equal(invoicePayload(odd).totalAmount, 1_000_070);
 assert.equal(withLines(odd, odd.lines).taxRounding, 0);
+assert.equal(withLines(odd, odd.lines, 1_000_070).taxRounding, -1, 'sửa dòng mà số không đổi thì vẫn khớp đề nghị');
+assert.equal(withLines(odd, [line({ unitPrice: 500_000 })], 1_000_070).taxRounding, 0, 'số khác hẳn thì không bù');
+// Hợp đồng 8%, hàng giao trong 2026, lập hóa đơn 2027: chọn lại 8% thì tổng vẫn khớp từng đồng với đề nghị.
+for (let gross = 1_000_000; gross < 1_000_500; gross += 1) {
+  const raised = invoiceFromContract({ ...contract, paymentRequests: [{ id: 'pr-x', requestedAmount: gross }] }, blankInvoice('MVN', settings27, seller, '2027-01-02'), 'pr-x');
+  const restored = withLines({ ...raised, deliveryDate: '2026-12-20' }, raised.lines.map((l) => ({ ...l, taxRate: '8%' as const })), gross);
+  assert.equal(invoiceTotals(restored.lines, restored.taxRounding).total, gross, `chọn lại 8% cho ${gross}`);
+}
 
 // --- Chiết khấu dòng không được lớn hơn tiền hàng ---
 assert.match(validateInvoice({ ...newYear, lines: [line({ unitPrice: 100, discount: 500 }), line({ unitPrice: 10_000 })] }) || '', /Dòng 1: chiết khấu/);
@@ -284,6 +292,9 @@ assert.match(overInvoicedNotice(newYear, [first], contract), /đã lập hóa đ
 assert.match(overInvoicedNotice({ ...fromRequest, id: 'einv-d' }, [first], contract), /đã có hóa đơn khác/);
 assert.match(overInvoicedNotice(newYear, [], { code: 'HD', value: 50_000_000 }), /vượt/);
 assert.equal(overInvoicedNotice(newYear, [], undefined), '');
+const noSubtotal = { ...contract, subtotalValue: undefined, taxAmount: undefined };
+assert.equal(overInvoicedNotice(newYear, [], noSubtotal), '', 'hợp đồng cũ thiếu giá chưa thuế: không báo vượt vì thuế suất đổi');
+assert.match(overInvoicedNotice(tooMany, [], noSubtotal), /vượt giá trị hợp đồng/);
 
 // --- Sổ thuế GTGT đầu ra ---
 const invoices = readInvoices([

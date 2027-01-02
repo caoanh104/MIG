@@ -115,7 +115,7 @@ export interface EInvoice {
   deliveryDate?: string;
   /**
    * Chênh lệch làm tròn cộng vào tiền thuế (-1, 0 hoặc 1 đồng) để tổng thanh toán khớp đúng đề nghị thanh toán đã gồm thuế.
-   * Sửa dòng hàng thì về 0.
+   * Sửa dòng hàng thì tính lại (withLines).
    */
   taxRounding?: number;
 }
@@ -218,13 +218,16 @@ export function withIssueDate(invoice: EInvoice, issueDate: string): EInvoice {
   return series === invoice.series ? next : { ...next, series, number: 0 };
 }
 
-/** Sửa dòng hàng: bỏ phần chênh lệch làm tròn của đề nghị thanh toán cũ. */
-export function withLines(invoice: EInvoice, lines: InvoiceLine[]): EInvoice {
-  return { ...invoice, lines, taxRounding: 0 };
+/**
+ * Sửa dòng hàng. Phần làm tròn tính lại theo số đề nghị thanh toán đã gồm thuế (`requested`): lệch đúng 1 đồng thì bù,
+ * ví dụ khi kế toán chọn lại 8% cho hàng đã giao trong năm 2026; lệch hơn là số khác hẳn thì không bù.
+ */
+export function withLines(invoice: EInvoice, lines: InvoiceLine[], requested = 0): EInvoice {
+  return { ...invoice, lines, taxRounding: requested > 0 ? roundingOf(Math.round(requested) - invoiceTotals(lines).total) : 0 };
 }
 
-export function withCurrentRates(invoice: EInvoice): EInvoice {
-  return withLines(invoice, invoice.lines.map((line) => ({ ...line, taxRate: taxRateOn(line.taxRate, invoice.issueDate) })));
+export function withCurrentRates(invoice: EInvoice, requested = 0): EInvoice {
+  return withLines(invoice, invoice.lines.map((line) => ({ ...line, taxRate: taxRateOn(line.taxRate, invoice.issueDate) })), requested);
 }
 
 const TAX_ID = /^\d{10}(-\d{3})?$/;
@@ -724,19 +727,25 @@ export function contractInvoiced(
 
 /**
  * Nhắc khi hóa đơn đang lập trùng đợt thanh toán hoặc làm tổng hóa đơn vượt giá trị hợp đồng. Chỉ nhắc, không chặn.
- * So giá chưa thuế khi hợp đồng có ghi, để hợp đồng 8% lập hóa đơn 10% không bị báo vượt chỉ vì thuế suất đổi.
+ * So giá chưa thuế (hợp đồng có ghi, hoặc tách được theo thuế suất của các dòng hàng), để hợp đồng 8% lập hóa đơn 10%
+ * không bị báo vượt chỉ vì thuế suất đổi. Hợp đồng không ghi thuế suất thì so tổng đã gồm thuế.
  */
 export function overInvoicedNotice(
   invoice: EInvoice,
   invoices: readonly EInvoice[],
-  contract: { code?: string; value?: number; subtotalValue?: number } | undefined
+  contract: Pick<ContractLike, 'value'> & Partial<Pick<ContractLike, 'code' | 'subtotalValue' | 'taxAmount' | 'items'>> | undefined
 ): string {
   if (!contract) return '';
   const others = contractInvoiced(invoices, invoice);
   if (others.sameRequest) return 'Đợt thanh toán này đã có hóa đơn khác. Kiểm tra danh sách hóa đơn trước khi lập thêm.';
   const own = invoiceTotals(invoice.lines, invoice.taxRounding);
-  const beforeTax = Number(contract.subtotalValue) > 0;
-  const limit = beforeTax ? Number(contract.subtotalValue) : Number(contract.value) || 0;
+  const value = Number(contract.value) || 0;
+  const rated = new Set((contract.items || []).map((item) => item.taxRate).filter((rate) => typeof rate === 'number'));
+  const net = Number(contract.subtotalValue) > 0
+    ? Number(contract.subtotalValue)
+    : rated.size === 1 ? Math.round(value / (1 + RATE_VALUE[rateFromPercent([...rated][0])])) : 0;
+  const beforeTax = net > 0;
+  const limit = beforeTax ? net : value;
   const before = beforeTax ? others.net : others.total;
   const total = before + (beforeTax ? own.net : own.total);
   // Cho lệch vài đồng do làm tròn từng đợt.
