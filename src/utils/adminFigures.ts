@@ -3,7 +3,8 @@ import type { ERPContract, ERPWarrantyTicket } from '../types/erp';
 import { expandSerialRange } from './serials';
 import { addMonthsToViDate } from './viDate';
 
-const DONE: readonly string[] = ['COMPLETED', 'DELIVERED', 'RESOLVED', 'CLOSED'];
+/** Sửa xong mà chưa trả khách thì vẫn còn việc. */
+const DONE: readonly string[] = ['DELIVERED', 'RESOLVED', 'CLOSED'];
 
 /** Phiếu còn phải làm. Phiếu có bước xử lý thì tính theo bước, phiếu cũ thì theo trạng thái. */
 export function isOpenWarrantyTicket(ticket: Pick<ERPWarrantyTicket, 'step' | 'status'>): boolean {

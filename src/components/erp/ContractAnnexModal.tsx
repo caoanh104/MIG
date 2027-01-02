@@ -2,7 +2,7 @@ import { Modal } from '../common/Modal';
 import React, { useState } from 'react';
 import { ERPContract, ContractAnnex } from '../../types/erp';
 import { endOfYear, vietnamDate } from '../../utils/vietnamYear';
-import { CONTRACT_REAPPROVAL_NOTE } from '../../utils/contractApprovalLock';
+import { CONTRACT_REAPPROVAL_NOTE, contractTermsLocked } from '../../utils/contractApprovalLock';
 import { representativeSignature } from '../../utils/companyRepresentative';
 import { RepresentativeNotice } from './RepresentativeNotice';
 import { printAnnexA4, exportAnnexToWord, buildAnnexHtml } from '../../utils/wordExportUtils';
@@ -235,7 +235,12 @@ export const ContractAnnexModal: React.FC<ContractAnnexModalProps> = ({
                       onChange={(e) => setAdjustmentAmount(Number(e.target.value))}
                       className="w-full p-2.5 bg-white border border-slate-300 rounded-lg font-mono font-bold"
                     />
-                    {contract.approvalStatus === 'APPROVED' && adjustmentAmount !== 0 && (
+                    {contractTermsLocked(contract) && adjustmentAmount !== 0 && (
+                      <p role="alert" className="mt-1 text-[11px] font-semibold text-rose-700">
+                        Hợp đồng đã ký nên phần mềm chưa lưu được phụ lục có tăng, giảm giá trị. Để 0 nếu chỉ ghi nội dung, tiến độ; phần tiền báo quản trị xử lý.
+                      </p>
+                    )}
+                    {!contractTermsLocked(contract) && contract.approvalStatus === 'APPROVED' && adjustmentAmount !== 0 && (
                       <p role="alert" className="mt-1 text-[11px] font-semibold text-amber-800">{CONTRACT_REAPPROVAL_NOTE}</p>
                     )}
                   </div>
@@ -266,8 +271,8 @@ export const ContractAnnexModal: React.FC<ContractAnnexModalProps> = ({
                   )}
                   <button
                     type="submit"
-                    disabled={saving}
-                    className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-bold shadow-xs"
+                    disabled={saving || (contractTermsLocked(contract) && adjustmentAmount !== 0)}
+                    className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-bold shadow-xs disabled:opacity-60"
                   >
                     {saving ? 'Đang lưu...' : 'Lưu & Phát Hành Phụ Lục'}
                   </button>

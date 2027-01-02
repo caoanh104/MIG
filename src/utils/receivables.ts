@@ -10,6 +10,7 @@
  * - Giảm trừ công nợ: tờ trình giảm trừ (sau giao hàng) đã được Kế toán trưởng / Ban TGĐ duyệt, xem afterSale.ts.
  */
 import { escapeHtmlStrict } from '../config/company';
+import { contractInForce, type InForceContract } from './contractInForce';
 import { isConfirmedReceipt } from './financeReceipt';
 import type { XlsxRow } from './xlsxExport';
 
@@ -45,6 +46,10 @@ export interface ReceivableContract {
     requestedAmount?: number;
     status?: string;
   }>;
+  partyASignature?: InForceContract['partyASignature'];
+  partyBSignature?: InForceContract['partyBSignature'];
+  signedCopyAttachment?: string;
+  contractFiles?: InForceContract['contractFiles'];
 }
 
 export interface ReceivablePayment {
@@ -175,10 +180,9 @@ export function isoToVi(iso: string): string {
   return m ? `${m[3]}/${m[2]}/${m[1]}` : iso;
 }
 
-/** Hợp đồng chưa ký (pending) hoặc bị từ chối chưa phát sinh công nợ. */
-export function isReceivableContract(contract: Pick<ReceivableContract, 'status' | 'approvalStatus'>): boolean {
-  if (contract.approvalStatus === 'REJECTED') return false;
-  return contract.status !== 'pending';
+/** Hợp đồng chưa ký hoặc bị từ chối chưa phát sinh công nợ (src/utils/contractInForce.ts). */
+export function isReceivableContract(contract: InForceContract): boolean {
+  return contractInForce(contract);
 }
 
 function isRejected(payment: ReceivablePayment): boolean {

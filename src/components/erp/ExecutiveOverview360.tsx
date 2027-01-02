@@ -15,6 +15,9 @@ import { useERP } from '../../context/ERPContext';
 import { selectPendingApprovals } from '../../utils/pendingApprovals';
 import { isBookedExpense, isConfirmedReceipt } from '../../utils/financeReceipt';
 import { quarterlyCashflow } from '../../utils/executiveCashflow';
+import { approvedCredits } from '../../utils/afterSale';
+import { pipelineTotals } from '../../utils/leadStageChange';
+import { agingReport, vietnamTodayIso } from '../../utils/receivables';
 import { DemoDataBanner } from '../common/DemoDataBanner';
 import { getSubsystemTheme } from '../../config/subsystemColors';
 import {
@@ -150,9 +153,7 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
   const scopedPayments = inScope(payments);
 
   // --- Computed Real-Time Enterprise Metrics ---
-  const totalPipelineValue = seeCommercial
-    ? scopedLeads.reduce((sum, l) => sum + (l.estimatedValue || 0), 0)
-    : 0;
+  const totalPipelineValue = seeCommercial ? pipelineTotals(scopedLeads).value : 0;
   const totalQuoteValue = seeCommercial
     ? scopedQuotes.reduce((sum, q) => sum + (q.totalAmount || 0), 0)
     : 0;
@@ -162,11 +163,13 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
   const totalPaidValue = seeCommercial
     ? scopedContracts.reduce((sum, c) => sum + (c.paidAmount || 0), 0)
     : 0;
+  // Cùng cách tính với báo cáo công nợ: chỉ hợp đồng đã ký, đã trừ giảm trừ được duyệt.
   const totalReceivableValue = seeCommercial
-    ? scopedContracts.reduce(
-        (sum, c) => sum + Math.max(0, (c.value || 0) - (c.paidAmount || 0)),
-        0
-      )
+    ? agingReport({
+        asOf: vietnamTodayIso(),
+        contracts: scopedContracts,
+        credits: approvedCredits(approvals as unknown as Array<Record<string, unknown>>)
+      }).totals.outstanding
     : 0;
   const bookedExpenses = inScope(expenses).filter(isBookedExpense);
   const totalExpenseValue = bookedExpenses.reduce((sum, e) => sum + (e.amount || 0), 0);
@@ -606,6 +609,7 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
         {/* 4 Interactive Charts Grid */}
         {chartsOpen && (
         <div className="p-5 grid grid-cols-1 xl:grid-cols-12 gap-5 bg-slate-50/50">
+          <DemoDataBanner className="xl:col-span-12" message="Bốn biểu đồ dưới đây là số minh họa. Số hợp đồng, thực thu, phải thu và phễu ghi cạnh biểu đồ 02 lấy từ dữ liệu đang có." />
           {/* CHART 1: 3-ENTITY REVENUE & PROFIT GROWTH (2023 - 2026F) */}
           <div className="xl:col-span-6 bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/90 shadow-2xs flex flex-col justify-between">
             <div className="flex flex-wrap items-start justify-between gap-2 mb-3">

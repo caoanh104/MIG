@@ -18,6 +18,7 @@ import { orderTypeLabel, orderTypesForEntity } from '../../utils/salesProcess';
 import { recordEntityFor } from '../../utils/dutyRoles';
 import { blankTextFields, fillBlankFields, importedContactFields, mergeImportedCustomer } from '../../utils/customerImport';
 import { createLeadStageBlock, quoteStageBlock } from '../../utils/leadFunnelStage';
+import { pipelineTotals, STAGE_PROBABILITY, withLeadStage } from '../../utils/leadStageChange';
 import {
   OTHER_LEAD_CUSTOMER_ID,
   customersForLeadSelect,
@@ -287,7 +288,7 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
     return matchEntity && matchSearch;
   });
 
-  const totalPipelineValue = filteredLeads.reduce((sum, l) => sum + (l.estimatedValue || 0), 0);
+  const totalPipelineValue = pipelineTotals(filteredLeads).value;
 
   // ============================================================================
   // EXCEL TEMPLATE DOWNLOAD & EXPORT
@@ -741,6 +742,7 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
       productInterest: leadProduct,
       estimatedValue: Number(leadValue) || 0,
       stage: leadStage,
+      probability: STAGE_PROBABILITY[leadStage],
       assignedTo: leadAssignee,
       notes: leadNotes,
       orderType: leadOrderType || undefined,
@@ -1041,7 +1043,7 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
                       <FeasibilityActions lead={lead} onToast={onShowToast} />
                     </td>
                     <td className="p-3 text-right font-mono font-bold text-slate-900 tabular-nums whitespace-nowrap">
-                      {lead.estimatedValue.toLocaleString('vi-VN')} đ
+                      {(lead.estimatedValue || 0).toLocaleString('vi-VN')} đ
                     </td>
                     <td className="p-3 text-slate-700 whitespace-nowrap">{lead.assignedTo}</td>
                     <td className="p-3 whitespace-nowrap">
@@ -1054,7 +1056,9 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
                             onShowToast(blocked, 'error');
                             return;
                           }
-                          saveLeadChange({ ...lead, stage: next, updatedAt: new Date().toISOString() });
+                          void upsertLead(withLeadStage(lead, next, currentUser?.fullName || 'Kinh doanh', 'Đổi bước ở bảng cơ hội')).catch(() =>
+                            onShowToast(`Chưa đổi được bước của ${lead.code}. Kiểm tra mạng và quyền của tài khoản rồi thử lại.`, 'error')
+                          );
                         }}
                         className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border border-slate-200 ${
                           STAGE_META[lead.stage]?.colorClass || 'bg-slate-100 text-slate-800'
