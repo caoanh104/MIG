@@ -14,9 +14,11 @@ import {
   onSnapshot,
   orderBy,
   query,
+  runTransaction,
   serverTimestamp,
   setDoc,
   startAfter,
+  Timestamp,
   updateDoc,
   where,
   type DocumentData,
@@ -236,23 +238,36 @@ export function sendRecord(
 /** Thu hồi trong 15 phút: đặt `recalledAt`, xoá `text` và `attachments`. */
 export async function recallMessage(roomId: string, messageId: string): Promise<void> {
   const ref = doc(messagesCol(roomId), messageId);
-  const before = (await getDoc(ref)).data() as ChatMessage | undefined;
+  const before = await getMessage(roomId, messageId);
   await updateDoc(ref, {
     recalledAt: serverTimestamp(),
     text: deleteField(),
     attachments: deleteField(),
   });
-  // Danh sách phòng chép sẵn nội dung tin cuối: tin vừa thu hồi là tin cuối thì thay luôn dòng đó.
   if (!before) return;
   try {
-    const roomRef = doc(db, CHAT_ROOMS, roomId);
-    const shown = (await getDoc(roomRef)).data()?.lastMessagePreview;
-    if (shown && shown === messagePreview(before, true)) {
-      await updateDoc(roomRef, { lastMessagePreview: messagePreview({ ...before, recalledAt: before.createdAt }, true) });
-    }
+    await hideRecalledPreview(roomId, before);
   } catch (err) {
     warn('cập nhật dòng xem trước sau khi thu hồi')(err);
   }
+}
+
+/**
+ * Danh sách phòng chép sẵn nội dung tin cuối, nên thu hồi tin cuối thì phải thay luôn dòng đó.
+ * Đọc phòng TRƯỚC rồi mới hỏi tin mới nhất: có ai gửi tin xen giữa thì hoặc tin mới nhất đã khác,
+ * hoặc `lastMessageAt` đã đổi khi giao dịch đọc lại, và dòng của tin mới được giữ nguyên.
+ */
+async function hideRecalledPreview(roomId: string, recalled: ChatMessage): Promise<void> {
+  const roomRef = doc(db, CHAT_ROOMS, roomId);
+  const seenAt = (await getDoc(roomRef)).data()?.lastMessageAt?.toMillis?.();
+  const newest = await getDocs(query(messagesCol(roomId), orderBy('createdAt', 'desc'), limit(1)));
+  if (newest.docs[0]?.id !== recalled.id) return;
+  const oldPreview = messagePreview(recalled, true);
+  await runTransaction(db, async (tx) => {
+    const room = (await tx.get(roomRef)).data();
+    if (!room || room.lastMessagePreview !== oldPreview || room.lastMessageAt?.toMillis?.() !== seenAt) return;
+    tx.update(roomRef, { lastMessagePreview: messagePreview({ ...recalled, recalledAt: Timestamp.now() }, true) });
+  });
 }
 
 /** Ghim / bỏ ghim (tối đa 20, kiểm tra ở giao diện bằng togglePin). */
