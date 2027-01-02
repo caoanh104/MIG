@@ -32,6 +32,7 @@ import {
 } from '../../utils/activityCustomer';
 import { customerAssigneeLabel } from '../../utils/customerProfile';
 import { clampLeadStageForQuoteGate, funnelDisplayStage } from '../../utils/leadFunnelStage';
+import { averageTaskScore, projectFinancials, projectNetRevenue } from '../../utils/projectFinance';
 import { leadForReport, pipelineTotals, suggestedReportStage, withLeadStage } from '../../utils/leadStageChange';
 import { isConfirmedReceipt } from '../../utils/financeReceipt';
 import { financeDutyOf, recordEntityFor } from '../../utils/dutyRoles';
@@ -1693,15 +1694,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
   };
 
   const handleOpenEditProjectFinance = (hd: ERPDeploymentHandover) => {
-    const fin = hd.financials || {
-      contractValue: 1850000000,
-      collectedAmount: 925000000,
-      hardwareBomCost: 1020000000,
-      softwareCloudCost: 110000000,
-      deploymentLaborCost: 145000000,
-      commissionAndBonusCost: 65000000,
-      warrantyReserveCost: 35000000
-    };
+    const fin = projectFinancials(hd.financials, contracts.find((c) => c.id === hd.contractId || c.code === hd.contractCode));
     setEditingFinanceProjectId(hd.id);
     setFinEditDraft({ ...fin });
   };
@@ -4906,47 +4899,31 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
         const portfolioStats = entHandovers.reduce(
           (acc, hd) => {
             const linkedCt = contracts.find((c) => c.id === hd.contractId || c.code === hd.contractCode);
-            const storedFin = hd.financials;
-            const isTemplateFin =
-              storedFin?.contractValue === 1850000000 && storedFin?.hardwareBomCost === 1020000000;
-            const fin = !storedFin || isTemplateFin
-              ? {
-                  contractValue: linkedCt?.value || storedFin?.contractValue || 0,
-                  collectedAmount: linkedCt?.paidAmount || 0,
-                  hardwareBomCost: 0,
-                  softwareCloudCost: 0,
-                  deploymentLaborCost: 0,
-                  commissionAndBonusCost: 0,
-                  warrantyReserveCost: 0
-                }
-              : storedFin;
+            const fin = projectFinancials(hd.financials, linkedCt);
+            const netRevenue = projectNetRevenue(fin, linkedCt);
             // Cùng một cách tính với thẻ dự án bên dưới (utils/orderProfit.ts).
             const portfolioProfit = canonicalProfit({
               pnl: pnlForContract(orderPnls, linkedCt?.id || hd.contractId),
               confirmedRevenue: actualRevenueFromPayments(payments, linkedCt?.id || hd.contractId, revenueShareOfReceipts(linkedCt)).actualRevenue,
               estimate: projectEstimate({
-                fin,
+                fin: { ...fin, contractValue: netRevenue },
                 explicitBom: hd.bomLines || [],
                 catalogBom: bomLinesFromContractItems(linkedCt?.items || [], pricePolicies),
                 booked: bookedContractCosts(expenses, hd.contractCode)
               }),
-              contractValue: fin.contractValue
+              contractValue: netRevenue
             });
             const totalCost = portfolioProfit.cost;
             const netProfit = portfolioProfit.margin;
             const tasks = hd.contractTasks || [];
-            const kpiAvg =
-              tasks.length > 0
-                ? tasks.reduce((s, t) => s + (t.kpiScorePercent || 0), 0) / tasks.length
-                : 90;
 
             acc.totalRevenue += fin.contractValue;
             acc.totalCollected += fin.collectedAmount;
             acc.totalCost += totalCost;
             acc.totalProfit += netProfit;
+            if (portfolioProfit.basis !== 'NOT_READY') acc.profitRevenue += portfolioProfit.revenue;
             acc.totalRoles += (hd.roleAssignments || []).length;
             acc.totalTasks += tasks.length;
-            acc.kpiSum += kpiAvg;
             return acc;
           },
           {
@@ -4956,18 +4933,15 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
             totalProfit: 0,
             totalRoles: 0,
             totalTasks: 0,
-            kpiSum: 0
+            profitRevenue: 0
           }
         );
 
         const portfolioMarginPercent =
-          portfolioStats.totalRevenue > 0
-            ? ((portfolioStats.totalProfit / portfolioStats.totalRevenue) * 100).toFixed(1)
+          portfolioStats.profitRevenue > 0
+            ? ((portfolioStats.totalProfit / portfolioStats.profitRevenue) * 100).toFixed(1)
             : '0.0';
-        const portfolioAvgKpi =
-          entHandovers.length > 0
-            ? Math.round(portfolioStats.kpiSum / entHandovers.length)
-            : 95;
+        const portfolioAvgKpi = averageTaskScore(entHandovers);
 
         return (
           <div className="space-y-6 text-xs">
@@ -5027,7 +5001,8 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
                   {canViewCostAndProfit ? (
                     <>
                       <div className="text-lg font-mono font-black text-emerald-900">
-                        +{portfolioStats.totalProfit.toLocaleString('vi-VN')} đ
+                        {portfolioStats.totalProfit > 0 ? '+' : ''}
+                        {portfolioStats.totalProfit.toLocaleString('vi-VN')} đ
                       </div>
                       <div className="text-[11px] text-emerald-700 font-bold">
                         Biên lợi nhuận ròng TB: {portfolioMarginPercent}% (Tổng chi phí: {portfolioStats.totalCost.toLocaleString('vi-VN')} đ)
@@ -5062,7 +5037,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
                     Nhiệm Vụ Hợp Đồng &amp; Chỉ Số KPI
                   </span>
                   <div className="text-lg font-mono font-black text-amber-950">
-                    {portfolioStats.totalTasks} nhiệm vụ • KPI TB: {portfolioAvgKpi}%
+                    {portfolioStats.totalTasks} nhiệm vụ • KPI TB: {portfolioAvgKpi === null ? 'chưa có' : `${portfolioAvgKpi}%`}
                   </div>
                   <div className="text-[11px] text-amber-800 font-semibold">
                     Mỗi nhiệm vụ hợp đồng đều gắn Trọng số % &amp; Điểm hoàn thành KPI cá nhân
@@ -5126,22 +5101,10 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
             <div className="space-y-6">
               {entHandovers.map((hd) => {
                 const linkedCt = contracts.find((c) => c.id === hd.contractId || c.code === hd.contractCode);
-                const storedFin = hd.financials;
-                const isTemplateFin =
-                  storedFin?.contractValue === 1850000000 && storedFin?.hardwareBomCost === 1020000000;
-                const fin = !storedFin || isTemplateFin
-                  ? {
-                      contractValue: linkedCt?.value || storedFin?.contractValue || 0,
-                      collectedAmount: linkedCt?.paidAmount || 0,
-                      hardwareBomCost: 0,
-                      softwareCloudCost: 0,
-                      deploymentLaborCost: 0,
-                      commissionAndBonusCost: 0,
-                      warrantyReserveCost: 0
-                    }
-                  : storedFin;
+                const fin = projectFinancials(hd.financials, linkedCt);
+                const netRevenue = projectNetRevenue(fin, linkedCt);
                 const projectEst = projectEstimate({
-                  fin,
+                  fin: { ...fin, contractValue: netRevenue },
                   explicitBom: hd.bomLines || [],
                   catalogBom: bomLinesFromContractItems(linkedCt?.items || [], pricePolicies),
                   booked: bookedContractCosts(expenses, hd.contractCode)
@@ -5151,7 +5114,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
                   pnl: pnlForContract(orderPnls, linkedCt?.id || hd.contractId),
                   confirmedRevenue: actualRevenueFromPayments(payments, linkedCt?.id || hd.contractId, revenueShareOfReceipts(linkedCt)).actualRevenue,
                   estimate: projectEst,
-                  contractValue: fin.contractValue
+                  contractValue: netRevenue
                 });
                 const profitReady = profit.basis !== 'NOT_READY';
                 const netProfit = profit.margin;
@@ -5213,7 +5176,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
                             {viLabel(hd.status)}
                           </span>
                           <span className="px-2.5 py-1 rounded-full bg-amber-100 text-amber-900 text-[11px] font-bold">
-                            Điểm KPI Dự án: {weightedKpiScore}%
+                            Điểm KPI Dự án: {tasks.length > 0 ? `${weightedKpiScore}%` : 'chưa có nhiệm vụ'}
                           </span>
                         </div>
                         <h4 className="font-extrabold text-slate-900 text-base pt-1">
@@ -5313,6 +5276,9 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
                               <div className="font-mono font-bold text-sm text-white mt-0.5">
                                 {fin.contractValue.toLocaleString('vi-VN')} đ
                               </div>
+                              {netRevenue !== fin.contractValue && (
+                                <div className="text-[10px] text-slate-400 mt-0.5">Chưa thuế: {netRevenue.toLocaleString('vi-VN')} đ</div>
+                              )}
                             </div>
                             <div className="p-3 rounded-xl bg-slate-800/90 border border-slate-700">
                               <div className="text-[10px] text-slate-400">Giá vốn Phần cứng (BOM)</div>
@@ -5408,6 +5374,8 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
                                   <input
                                     type="number"
                                     value={finEditDraft.contractValue}
+                                    disabled={Boolean(linkedCt)}
+                                    title={linkedCt ? 'Lấy từ hợp đồng' : undefined}
                                     onChange={(e) =>
                                       setFinEditDraft((p) => ({ ...p, contractValue: Number(e.target.value) }))
                                     }
@@ -5419,6 +5387,8 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
                                   <input
                                     type="number"
                                     value={finEditDraft.collectedAmount}
+                                    disabled={Boolean(linkedCt)}
+                                    title={linkedCt ? 'Lấy từ phiếu thu đã xác nhận của hợp đồng' : undefined}
                                     onChange={(e) =>
                                       setFinEditDraft((p) => ({ ...p, collectedAmount: Number(e.target.value) }))
                                     }
