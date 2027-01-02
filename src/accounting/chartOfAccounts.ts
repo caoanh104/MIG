@@ -1,7 +1,9 @@
+import { TT99_ADDED, TT99_DROPPED, TT99_RENAMED } from './chartTt99';
+import type { Regime } from './regime';
 import type { ChartAccount } from './types';
 
 /**
- * Hệ thống tài khoản cấp 1 và cấp 2 theo Thông tư 200/2014/TT-BTC.
+ * Hệ thống tài khoản cấp 1 và cấp 2 theo Thông tư 200/2014/TT-BTC. Phần Thông tư 99 đổi nằm ở chartTt99.ts.
  * Mã và tên tài khoản là danh mục chế độ kế toán, không phải số liệu nghiệp vụ.
  */
 const ROWS: readonly (readonly [string, string])[] = [
@@ -217,13 +219,36 @@ const ROWS: readonly (readonly [string, string])[] = [
 ];
 
 function toAccount(code: string, name: string): ChartAccount {
-  const level = code.length === 3 ? 1 : 2;
-  return level === 1 ? { code, name, level } : { code, name, level, parent: code.slice(0, 3) };
+  const level = code.length === 3 ? 1 : code.length === 4 ? 2 : 3;
+  return level === 1 ? { code, name, level } : { code, name, level, parent: code.slice(0, code.length - 1) };
 }
 
 export const CHART_OF_ACCOUNTS: readonly ChartAccount[] = ROWS.map(([code, name]) => toAccount(code, name));
 
-const BY_CODE = new Map(CHART_OF_ACCOUNTS.map((account) => [account.code, account]));
+/**
+ * Danh mục của chế độ kế toán, gồm cả tài khoản chỉ có ở Thông tư 200 và chỉ có ở Thông tư 99 để chứng từ năm nào
+ * cũng đọc được. `regime` chọn tên và đánh dấu mã không thuộc chế độ đó (`outside`).
+ */
+export function standardAccounts(regime: Regime = 'TT99'): readonly ChartAccount[] {
+  return STANDARD[regime];
+}
+
+const ADDED_CODES = new Set(TT99_ADDED.map(([code]) => code));
+
+function standardFor(regime: Regime): readonly ChartAccount[] {
+  const added = TT99_ADDED.map(([code, name]) => toAccount(code, name));
+  return [...CHART_OF_ACCOUNTS, ...added]
+    .map((account) => {
+      const name = regime === 'TT99' ? TT99_RENAMED[account.code] || account.name : account.name;
+      const outside = regime === 'TT99' ? TT99_DROPPED.has(account.code) : ADDED_CODES.has(account.code);
+      return outside ? { ...account, name, outside } : { ...account, name };
+    })
+    .sort((a, b) => a.code.localeCompare(b.code));
+}
+
+const STANDARD: Readonly<Record<Regime, readonly ChartAccount[]>> = { TT200: standardFor('TT200'), TT99: standardFor('TT99') };
+
+const BY_CODE = new Map(STANDARD.TT99.map((account) => [account.code, account]));
 
 export const ACCOUNT_CLASSES: Readonly<Record<string, string>> = {
   '1': 'Tài sản ngắn hạn',

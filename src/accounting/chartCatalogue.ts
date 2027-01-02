@@ -1,4 +1,5 @@
-import { CHART_OF_ACCOUNTS, chartAccount } from './chartOfAccounts';
+import { chartAccount, standardAccounts } from './chartOfAccounts';
+import type { Regime } from './regime';
 import type { ChartAccount, CompanyEntity } from './types';
 
 /** Một chứng từ cấu hình trong `erp_finance_entries`, cùng kiểu với danh mục ngân hàng. */
@@ -172,7 +173,7 @@ export function parseCompanyChartAccount(raw: unknown): CompanyChartAccount | nu
   };
 }
 
-/** Bỏ dòng hỏng. Tài khoản cha phải là tiền tố dài nhất đã có (Thông tư 200 hoặc dòng hợp lệ đứng trước). Cấp 1 tự thêm đứng riêng. */
+/** Bỏ dòng hỏng. Tài khoản cha phải là tiền tố dài nhất đã có (danh mục chế độ kế toán hoặc dòng hợp lệ đứng trước). Cấp 1 tự thêm đứng riêng. */
 export function normalizeCompanyChart(
   raw: unknown,
   options: { cap?: boolean } = {}
@@ -191,7 +192,7 @@ export function normalizeCompanyChart(
     parsed.push(row);
   }
   parsed.sort((a, b) => a.code.length - b.code.length || a.code.localeCompare(b.code));
-  const known = new Set(CHART_OF_ACCOUNTS.map((account) => account.code));
+  const known = new Set(standardAccounts().map((account) => account.code));
   const accepted: CompanyChartAccount[] = [];
   for (const row of parsed) {
     if (chartAccount(row.code)) {
@@ -231,18 +232,23 @@ export function companyRowsFor(entries: readonly ChartDoc[], entity: CompanyEnti
   return normalizeCompanyChart(newest.chartAccounts).rows;
 }
 
-/** Danh mục hiệu lực = Thông tư 200 + phần thêm/đổi tên/ngừng của pháp nhân. Cha của mã tự thêm tính lại theo tiền tố dài nhất đang có. */
-export function effectiveChart(rows: readonly CompanyChartAccount[]): ChartAccount[] {
+/**
+ * Danh mục hiệu lực = danh mục của chế độ kế toán + phần thêm/đổi tên/ngừng của pháp nhân. Cha của mã tự thêm tính lại
+ * theo tiền tố dài nhất đang có. Mã không thuộc chế độ (`outside`) vẫn nằm trong danh mục để đọc chứng từ cũ nhưng
+ * không chọn được, trừ khi pháp nhân đã lưu dòng riêng cho mã đó.
+ */
+export function effectiveChart(rows: readonly CompanyChartAccount[], regime: Regime = 'TT99'): ChartAccount[] {
   const byCode = new Map<string, ChartAccount>();
-  for (const account of CHART_OF_ACCOUNTS) {
+  for (const account of standardAccounts(regime)) {
     byCode.set(account.code, {
       code: account.code,
       name: account.name,
       level: account.level,
       parent: account.parent,
-      active: true,
+      active: !account.outside,
       origin: 'TT200',
-      baseName: account.name
+      baseName: account.name,
+      ...(account.outside ? { outside: true } : {})
     });
   }
   for (const row of rows) {
@@ -279,8 +285,9 @@ export function effectiveChart(rows: readonly CompanyChartAccount[]): ChartAccou
   return [...byCode.values()].sort((a, b) => a.code.localeCompare(b.code));
 }
 
-export function effectiveChartFor(entries: readonly ChartDoc[], entity: CompanyEntity): ChartAccount[] {
-  return effectiveChart(companyRowsFor(entries, entity));
+/** `regime` theo ngày chứng từ hoặc kỳ báo cáo; mặc định là chế độ hiện hành. */
+export function effectiveChartFor(entries: readonly ChartDoc[], entity: CompanyEntity, regime: Regime = 'TT99'): ChartAccount[] {
+  return effectiveChart(companyRowsFor(entries, entity), regime);
 }
 
 export function openAccounts(accounts: readonly ChartAccount[]): ChartAccount[] {
@@ -288,7 +295,7 @@ export function openAccounts(accounts: readonly ChartAccount[]): ChartAccount[] 
 }
 
 export function knownCodes(rows: readonly CompanyChartAccount[]): Set<string> {
-  const codes = new Set(CHART_OF_ACCOUNTS.map((account) => account.code));
+  const codes = new Set(standardAccounts().map((account) => account.code));
   for (const row of rows) codes.add(row.code);
   return codes;
 }
@@ -382,7 +389,7 @@ export function renameAccount(
   if (!name) return { ok: false, error: 'Nhập tên tài khoản.' };
   const nameEn = cleanText(input.nameEn, 200);
   const nature = cleanText(input.nature, 80);
-  if (base && sameAccountName(name, base.name) && !nameEn && !nature && previous?.active !== false) {
+  if (base && !base.outside && sameAccountName(name, base.name) && !nameEn && !nature && previous?.active !== false) {
     return { ok: true, rows: sortRows(current.filter((row) => row.code !== code)) };
   }
   const row = withAudit(
@@ -393,7 +400,7 @@ export function renameAccount(
       nature,
       parent: base?.parent || previous?.parent || '',
       level: (base?.level || previous?.level || accountLevelOf(code) || 1) as AccountLevel,
-      active: previous ? previous.active : true,
+      active: previous ? previous.active : !base?.outside,
       createdAt: '',
       createdBy: '',
       updatedAt: '',
@@ -421,7 +428,8 @@ export function setAccountActive(
   const name = previous?.name || base?.name || '';
   const nameEn = previous?.nameEn || '';
   const nature = previous?.nature || '';
-  if (base && active && sameAccountName(name, base.name) && !nameEn && !nature) {
+  // Mã chế độ đã bỏ mà pháp nhân mở lại thì phải lưu dòng riêng, không thì quay về trạng thái đã bỏ.
+  if (base && !base.outside && active && sameAccountName(name, base.name) && !nameEn && !nature) {
     return { ok: true, rows: sortRows(current.filter((row) => row.code !== trimmed)) };
   }
   const row = withAudit(
@@ -620,7 +628,7 @@ export function diffChartImport(matrix: readonly (readonly string[])[], current:
       if (base && !sameAccountName(row.name, base.name)) {
         const keep = stored
           ? `Đang dùng «${currentName}». Không chọn thì giữ tên đang dùng, không ghi đè.`
-          : 'Không chọn thì giữ tên Thông tư 200.';
+          : 'Không chọn thì giữ tên theo chế độ kế toán.';
         rows.push(
           blankDiff({
             ...row,
@@ -630,7 +638,7 @@ export function diffChartImport(matrix: readonly (readonly string[])[], current:
             baseName,
             currentName,
             notable,
-            reason: `Tên trong file khác tên Thông tư 200 «${baseName}». ${keep}`
+            reason: `Tên trong file khác tên theo chế độ kế toán «${baseName}». ${keep}`
           })
         );
         continue;
@@ -701,7 +709,7 @@ function rowFromDiff(row: ChartDiffRow, audit: ChartAudit, previous?: CompanyCha
       nature: row.nature || previous?.nature || '',
       parent: base ? base.parent || '' : row.parent,
       level: (base ? base.level : row.level || accountLevelOf(row.code) || 1) as AccountLevel,
-      active: previous ? previous.active : true,
+      active: previous ? previous.active : !base?.outside,
       createdAt: '',
       createdBy: '',
       updatedAt: '',
@@ -794,7 +802,7 @@ export function accountNameInChart(code: string | undefined | null, accounts?: r
   const trimmed = String(code ?? '').trim();
   if (!trimmed) return '';
   const found = accounts ? accounts.find((account) => account.code === trimmed) : chartAccount(trimmed);
-  return found ? found.name : 'Ngoài danh mục Thông tư 200';
+  return found ? found.name : 'Ngoài hệ thống tài khoản';
 }
 
 // Hệ thống tài khoản: đồng bộ lại AI Studio (15/12/2026)

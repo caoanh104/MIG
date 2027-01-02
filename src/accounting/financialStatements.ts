@@ -1,13 +1,15 @@
 /**
- * Báo cáo tài chính theo Thông tư 200/2014/TT-BTC (Phụ lục 2): B01-DN, B02-DN, B03-DN (phương pháp trực tiếp).
+ * Báo cáo tài chính B01-DN, B02-DN, B03-DN (phương pháp trực tiếp). Chỉ tiêu trong tệp này theo Thông tư 200/2014/TT-BTC;
+ * chỉ tiêu Thông tư 99/2025/TT-BTC (năm tài chính từ 2026) ở statementsTt99.ts, chọn chế độ ở reportSetup.ts.
  *
  * Mọi lựa chọn chưa được Kế toán trưởng chốt nằm trong `ReportConfig` (đổi được, không sửa công thức):
  *  - TK 242 (chi phí trả trước) mặc định trình bày dài hạn (mã 261) vì chi phí R&D / khuôn mẫu phân bổ trên 12 tháng.
- *  - TK 341 (vay) mặc định ngắn hạn (mã 320). TK 1281/1282/1288 mặc định ngắn hạn (mã 123).
+ *  - TK 341 (vay) mặc định ngắn hạn (mã 320). Tài khoản con có chữ ngắn hạn / dài hạn trong tên thì tách (reportSetup.ts). TK 1281/1282/1288 mặc định ngắn hạn (mã 123).
  *  - Chưa kết chuyển 911 cuối kỳ: B01 tạm tính lãi lỗ kỳ này vào mã 421b để bảng cân đối khớp, có cảnh báo.
  *  - Chi phí sản xuất còn nằm ở 621, 622, 623, 627 (chưa chuyển sang 154) tạm trình bày ở hàng tồn kho mã 141, không tính là lỗ.
  *  - B03 trực tiếp: phân loại theo TK đối ứng với tiền (111, 112, 113), khớp tiền tố dài nhất.
  */
+import { splitSupplierPayments, type SupplierPaymentDoubt } from './cashFlowCapital';
 import { chartAccount } from './chartOfAccounts';
 import {
   computeBalances,
@@ -21,9 +23,9 @@ import {
   type NodeTotals,
   type StoredJournalLine
 } from './generalLedger';
+import { TT99_DROPPED } from './chartTt99';
+import type { Regime } from './regime';
 import type { DateRange } from './types';
-
-export const FORM_CITATION = '(Ban hành theo Thông tư số 200/2014/TT-BTC ngày 22/12/2014 của Bộ Tài chính)';
 
 /** D: dư Nợ; C: dư Có; NC: dư Có trừ dư Nợ (có thể âm); ND: dư Nợ trừ dư Có; -C / -D: trình bày số âm. */
 export type SourceSide = 'D' | 'C' | 'NC' | 'ND' | '-C' | '-D';
@@ -49,10 +51,10 @@ export interface StatementItem {
   provisionalWip?: boolean;
 }
 
-const D = (...prefixes: string[]): LineSource => ({ side: 'D', prefixes });
-const C = (...prefixes: string[]): LineSource => ({ side: 'C', prefixes });
-const NC = (prefixes: string[], exclude?: string[]): LineSource => ({ side: 'NC', prefixes, exclude });
-const NEG_C = (...prefixes: string[]): LineSource => ({ side: '-C', prefixes });
+export const D = (...prefixes: string[]): LineSource => ({ side: 'D', prefixes });
+export const C = (...prefixes: string[]): LineSource => ({ side: 'C', prefixes });
+export const NC = (prefixes: string[], exclude?: string[]): LineSource => ({ side: 'NC', prefixes, exclude });
+export const NEG_C = (...prefixes: string[]): LineSource => ({ side: '-C', prefixes });
 
 /** B01-DN: chỉ tiêu và nguồn số liệu. Thứ tự là thứ tự trình bày. */
 export const B01_ITEMS: readonly StatementItem[] = [
@@ -182,8 +184,32 @@ export const RESULT_CLASS_DIGITS: readonly string[] = ['5', '6', '7', '8', '9'];
 /** Chi phí sản xuất: kết chuyển về 154 khi tính giá thành, không kết chuyển thẳng về 911. */
 export const PRODUCTION_PREFIXES: readonly string[] = ['621', '622', '623', '627'];
 
+/** Mã chỉ tiêu khác nhau giữa hai chế độ kế toán. */
+export interface StatementCodes {
+  totalAssets: string;
+  /** Lợi nhuận lũy kế đến cuối kỳ trước / kỳ này. */
+  retainedPrior: string;
+  retainedCurrent: string;
+  prepaidShort: string;
+  prepaidLong: string;
+  loanShort: string;
+  loanLong: string;
+  /** B02: chi phí tài chính và phần lãi vay trong đó. */
+  financeCost: string;
+  interest: string;
+}
+
+export type StatementLabels = ReadonlyArray<readonly [string, string, boolean]>;
+
 export interface ReportConfig {
+  regime: Regime;
+  b01Title: string;
   b01: readonly StatementItem[];
+  b02: StatementLabels;
+  b03: StatementLabels;
+  codes: StatementCodes;
+  /** Thông tư 99, mã 21 của B02: TK con ghi doanh thu và giá vốn bán, thanh lý bất động sản đầu tư. Trống: mã 21 bằng 0. */
+  propertySale: { revenue: readonly string[]; cost: readonly string[] };
   /** Năm tài chính bắt đầu tháng mấy (cột "Số đầu năm" của B01, "Lũy kế" của B02/B03). */
   fiscalYearStartMonth: number;
   cashFlow: CashFlowConfig;
@@ -382,8 +408,8 @@ export function buildBalanceSheet(ledger: GeneralLedger, period: DateRange, conf
     provisional,
     production,
     difference: {
-      current: (current.get('270') || 0) - (current.get('440') || 0),
-      compare: (compare.get('270') || 0) - (compare.get('440') || 0)
+      current: (current.get(config.codes.totalAssets) || 0) - (current.get('440') || 0),
+      compare: (compare.get(config.codes.totalAssets) || 0) - (compare.get('440') || 0)
     },
     ...uncovered(closing, config.b01)
   };
@@ -435,18 +461,33 @@ export function buildIncomeValues(ledger: GeneralLedger, period: DateRange, conf
   const sales = t(['511'], { excludeContra: CLOSE });
   const directDeductions = t(['511'], { excludeContra: ['911', '521'] });
   const d521 = t(['521'], { excludeContra: ['911', '511'] });
-  v.set('01', sales.credit);
-  v.set('02', directDeductions.debit + d521.debit - d521.credit);
+  const tt99 = config.regime === 'TT99';
+  // Bán, thanh lý bất động sản đầu tư trình bày số thuần ở mã 21 (Thông tư 99), không nằm trong 01, 02, 11.
+  const property = tt99 ? t([...config.propertySale.revenue], { excludeContra: ['911', '521'] }) : { debit: 0, credit: 0 };
+  const propertyCost = tt99 ? netDebit([...config.propertySale.cost]) : 0;
+  v.set('01', sales.credit - property.credit);
+  v.set('02', directDeductions.debit - property.debit + d521.debit - d521.credit);
   v.set('10', v.get('01')! - v.get('02')!);
-  v.set('11', netDebit(['632']));
+  v.set('11', netDebit(['632']) - propertyCost);
   v.set('20', v.get('10')! - v.get('11')!);
-  v.set('21', netCredit(['515']));
-  v.set('22', netDebit(['635']));
-  v.set('23', config.interestExpensePrefixes.length ? netDebit([...config.interestExpensePrefixes]) : 0);
-  v.set('24', 0);
+  const financeIncome = netCredit(['515']);
+  const financeCost = netDebit(['635']);
+  const interest = config.interestExpensePrefixes.length ? netDebit([...config.interestExpensePrefixes]) : 0;
   v.set('25', netDebit(['641']));
   v.set('26', netDebit(['642']));
-  v.set('30', v.get('20')! + v.get('21')! - v.get('22')! + v.get('24')! - v.get('25')! - v.get('26')!);
+  if (tt99) {
+    v.set('21', property.credit - property.debit - propertyCost);
+    v.set('22', financeIncome);
+    v.set('23', financeCost);
+    v.set('24', interest);
+    v.set('30', v.get('20')! + v.get('21')! + v.get('22')! - (v.get('23')! + v.get('25')! + v.get('26')!));
+  } else {
+    v.set('21', financeIncome);
+    v.set('22', financeCost);
+    v.set('23', interest);
+    v.set('24', 0);
+    v.set('30', v.get('20')! + v.get('21')! - v.get('22')! + v.get('24')! - v.get('25')! - v.get('26')!);
+  }
   v.set('31', netCredit(['711']));
   v.set('32', netDebit(['811']));
   v.set('40', v.get('31')! - v.get('32')!);
@@ -459,7 +500,7 @@ export function buildIncomeValues(ledger: GeneralLedger, period: DateRange, conf
   return v;
 }
 
-export const B02_LABELS: ReadonlyArray<readonly [string, string, boolean]> = [
+export const B02_LABELS: StatementLabels = [
   ['01', '1. Doanh thu bán hàng và cung cấp dịch vụ', false],
   ['02', '2. Các khoản giảm trừ doanh thu', false],
   ['10', '3. Doanh thu thuần về bán hàng và cung cấp dịch vụ (10 = 01 - 02)', true],
@@ -484,7 +525,7 @@ export const B02_LABELS: ReadonlyArray<readonly [string, string, boolean]> = [
 export function buildIncomeStatement(ledger: GeneralLedger, period: DateRange, config: ReportConfig = DEFAULT_REPORT_CONFIG): StatementRow[] {
   const current = buildIncomeValues(ledger, period, config);
   const compare = buildIncomeValues(ledger, comparePeriod(period, config.fiscalYearStartMonth).range, config);
-  return B02_LABELS.map(([code, label, bold]) => ({ code, label, bold, current: current.get(code) || 0, compare: compare.get(code) || 0 }));
+  return config.b02.map(([code, label, bold]) => ({ code, label, bold, current: current.get(code) || 0, compare: compare.get(code) || 0 }));
 }
 
 // ---------------------------------------------------------------------------
@@ -522,14 +563,14 @@ export const DEFAULT_CASH_FLOW: CashFlowConfig = {
     '221': '25', '222': '25', '228': '25',
     '411': '32', '419': '32',
     '341': '34', '3411': '34', '3412': '35',
-    '421': '36',
+    '421': '36', '332': '36',
     '413': '61'
   },
   defaultInflow: '06',
   defaultOutflow: '07'
 };
 
-export const B03_LABELS: ReadonlyArray<readonly [string, string, boolean]> = [
+export const B03_LABELS: StatementLabels = [
   ['I', 'I. Lưu chuyển tiền từ hoạt động kinh doanh', true],
   ['01', '1. Tiền thu từ bán hàng, cung cấp dịch vụ và doanh thu khác', false],
   ['02', '2. Tiền chi trả cho người cung cấp hàng hóa và dịch vụ', false],
@@ -578,6 +619,8 @@ export interface CashFlowResult {
   values: Map<string, number>;
   /** Dòng tiền không khớp quy tắc nào, đã đưa vào mã 06 / 07. */
   unclassified: JournalLine[];
+  /** Tiền trả nhà cung cấp có bán TSCĐ nhưng chưa chắc trả cho khoản nào: còn để ở mã 02. */
+  supplierDoubts: SupplierPaymentDoubt[];
   /** Tiền cuối kỳ theo B03 khác số dư TK tiền cuối kỳ. */
   difference: number;
 }
@@ -587,6 +630,7 @@ export function buildCashFlowValues(ledger: GeneralLedger, period: DateRange, co
   const add = (code: string, amount: number) => values.set(code, (values.get(code) || 0) + amount);
   const unclassified: JournalLine[] = [];
   const start = ledger.opening?.date || '';
+  const suppliers = splitSupplierPayments(ledger, period);
   for (const line of ledger.lines) {
     if (line.date < period.from || line.date > period.to) continue;
     if (start && line.date < start) continue;
@@ -600,7 +644,10 @@ export function buildCashFlowValues(ledger: GeneralLedger, period: DateRange, co
     } else {
       const code = longestMatch(config.outflow, line.debitAccount);
       if (!code) unclassified.push(line);
-      add(code || config.defaultOutflow, -line.amount);
+      // Phần trả tiền mua TSCĐ đi qua 331 là tiền chi đầu tư, không phải trả nhà cung cấp hàng hóa.
+      const capital = suppliers.capital.get(line) || 0;
+      if (capital) add('21', -capital);
+      if (line.amount - capital) add(code || config.defaultOutflow, -(line.amount - capital));
     }
   }
   const v = (code: string) => values.get(code) || 0;
@@ -612,7 +659,7 @@ export function buildCashFlowValues(ledger: GeneralLedger, period: DateRange, co
   const cash = ['111', '112', '113'];
   values.set('60', netOf(balances, cash, 'opening'));
   values.set('70', v('50') + v('60') + v('61'));
-  return { values, unclassified, difference: v('70') - netOf(balances, cash, 'closing') };
+  return { values, unclassified, supplierDoubts: suppliers.doubts, difference: v('70') - netOf(balances, cash, 'closing') };
 }
 
 export function buildCashFlowStatement(
@@ -622,7 +669,7 @@ export function buildCashFlowStatement(
 ): { rows: StatementRow[]; current: CashFlowResult } {
   const current = buildCashFlowValues(ledger, period, config.cashFlow);
   const compare = buildCashFlowValues(ledger, comparePeriod(period, config.fiscalYearStartMonth).range, config.cashFlow);
-  const rows = B03_LABELS.map(([code, label, bold]) => ({
+  const rows = config.b03.map(([code, label, bold]) => ({
     code: /^[IV]+$/.test(code) ? '' : code,
     label,
     bold,
@@ -632,8 +679,25 @@ export function buildCashFlowStatement(
   return { rows, current };
 }
 
+/** Mẫu theo Thông tư 200. Báo cáo cho người dùng lấy cấu hình từ `reportConfigFor` (reportSetup.ts). */
 export const DEFAULT_REPORT_CONFIG: ReportConfig = {
+  regime: 'TT200',
+  b01Title: 'BẢNG CÂN ĐỐI KẾ TOÁN',
   b01: B01_ITEMS,
+  b02: B02_LABELS,
+  b03: B03_LABELS,
+  codes: {
+    totalAssets: '270',
+    retainedPrior: '421a',
+    retainedCurrent: '421b',
+    prepaidShort: '151',
+    prepaidLong: '261',
+    loanShort: '320',
+    loanLong: '338',
+    financeCost: '22',
+    interest: '23'
+  },
+  propertySale: { revenue: [], cost: [] },
   fiscalYearStartMonth: 1,
   cashFlow: DEFAULT_CASH_FLOW,
   interestExpensePrefixes: []
@@ -694,7 +758,8 @@ export function buildClosingLines(ledger: GeneralLedger, period: DateRange, reta
 export function reportIssues(
   sheet: BalanceSheet,
   income: StatementRow[],
-  cash: CashFlowResult
+  cash: CashFlowResult,
+  config: ReportConfig = DEFAULT_REPORT_CONFIG
 ): LedgerIssue[] {
   const issues: LedgerIssue[] = [];
   const fmt = (n: number) => n.toLocaleString('vi-VN');
@@ -707,7 +772,7 @@ export function reportIssues(
     issues.push({
       level: 'warning',
       code: 'NOT_CLOSED',
-      message: `Chưa kết chuyển cuối kỳ: ${fmt(sheet.provisional.current)} đ lãi lỗ tạm tính đã đưa vào mã 421b.`,
+      message: `Chưa kết chuyển cuối kỳ: ${fmt(sheet.provisional.current)} đ lãi lỗ tạm tính đã đưa vào mã ${config.codes.retainedCurrent}.`,
       amount: sheet.provisional.current
     });
   }
@@ -715,7 +780,11 @@ export function reportIssues(
     issues.push({
       level: 'error',
       code: 'UNMAPPED',
-      message: `TK ${item.code} có số dư ${fmt(item.balance)} đ nhưng chưa thuộc chỉ tiêu nào của B01. Nếu đang ghi vào tài khoản tổng hợp thì chuyển sang tài khoản chi tiết của nó.`,
+      message: `TK ${item.code} có số dư ${fmt(item.balance)} đ nhưng chưa thuộc chỉ tiêu nào của B01. ${
+        config.regime === 'TT99' && (TT99_DROPPED.has(item.code) || TT99_DROPPED.has(item.code.slice(0, 3)))
+          ? 'Thông tư 99 đã bỏ tài khoản này, cần chuyển số dư sang tài khoản khác.'
+          : 'Nếu đang ghi vào tài khoản tổng hợp thì chuyển sang tài khoản chi tiết của nó.'
+      }`,
       amount: item.balance
     });
   }
@@ -734,6 +803,18 @@ export function reportIssues(
       code: 'PRODUCTION_OPEN',
       message: `Chi phí sản xuất (TK 621, 622, 623, 627) còn ${fmt(sheet.production.current)} đ chưa kết chuyển sang 154, tạm trình bày ở hàng tồn kho mã 141. Vào màn Giá thành (TK 154) để kết chuyển.`,
       amount: sheet.production.current
+    });
+  }
+  if (cash.supplierDoubts.length) {
+    const total = cash.supplierDoubts.reduce((sum, item) => sum + item.amount, 0);
+    issues.push({
+      level: 'warning',
+      code: 'CF_SUPPLIER',
+      message: `Trả ${fmt(total)} đ cho nhà cung cấp có bán tài sản cố định (${cash.supplierDoubts
+        .slice(0, 5)
+        .map((item) => item.partner || 'không ghi tên')
+        .join(', ')}) đang để ở mã 02 của B03 vì không chắc trả cho khoản nào. Phần trả tiền mua tài sản cố định phải ở mã 21: ghi nợ mua tài sản bằng một đối tượng riêng thì phần mềm tự xếp đúng.`,
+      amount: total
     });
   }
   if (cash.unclassified.length) {

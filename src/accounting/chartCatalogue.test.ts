@@ -374,7 +374,7 @@ const voucher = cashVoucherForExpense(
   [catalogue]
 );
 assert.equal(voucher.posting.debitName, 'Tiền mặt quỹ cửa hàng');
-assert.equal(voucher.posting.creditName, 'Ngoài danh mục Thông tư 200');
+assert.equal(voucher.posting.creditName, 'Ngoài hệ thống tài khoản');
 
 assert.equal(resolveChartCatalogueId('MIG'), 'chart-catalogue-MIG');
 const canonical = { ...chartCataloguePayload('MIG', [cashShop]), updatedAt: '2020-01-01T00:00:00.000Z' };

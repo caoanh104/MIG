@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { FileSpreadsheet, Printer, X } from 'lucide-react';
-import { formatExchangeRate, formatVoucherAmount, VOUCHER_FORM_CITATION, type CashVoucher } from '../../../accounting/cashVoucher';
+import { formatExchangeRate, formatVoucherAmount, type CashVoucher } from '../../../accounting/cashVoucher';
 import { printCashVoucher } from '../../../accounting/cashVoucherPrint';
 import { xlsxFailureMessage } from '../../../utils/xlsxExport';
 import { Modal } from '../../common/Modal';
@@ -100,7 +100,7 @@ export const CashVoucherDialog: React.FC<CashVoucherDialogProps> = ({ voucher, l
               </div>
               <div className="text-right max-w-[240px]">
                 <div className="font-bold">Mẫu số: {voucher.formCode}</div>
-                <div className="italic text-[12px]">{VOUCHER_FORM_CITATION}</div>
+                <div className="italic text-[12px]">{voucher.citation}</div>
               </div>
             </div>
             <h2 className="text-center text-2xl font-bold tracking-wide mt-5">{voucher.title}</h2>

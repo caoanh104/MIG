@@ -215,7 +215,8 @@ export default function ChartOfAccountsPanel({
         <div>
           <h4 className="text-sm font-bold text-slate-900">Hệ thống tài khoản</h4>
           <p className="text-[11px] text-slate-500 mt-0.5 max-w-2xl">
-            Danh mục Thông tư 200 là gốc. Pháp nhân {entity} thêm tài khoản cấp 1 (3 số), cấp 2 (4 số), cấp 3 (5 số) và cấp 4 (6 số) chưa có trong Thông tư 200, hoặc đổi tên tài khoản có sẵn.
+            Danh mục theo Thông tư 99, áp dụng cho chứng từ từ 01/01/2026. Tài khoản chỉ có ở Thông tư 200 vẫn giữ để đọc chứng từ cũ, muốn ghi tiếp thì bấm Dùng lại.
+            Pháp nhân {entity} thêm tài khoản cấp 1 (3 số), cấp 2 (4 số), cấp 3 (5 số) và cấp 4 (6 số) chưa có trong danh mục, hoặc đổi tên tài khoản có sẵn.
             Tài khoản cấp 2 phải có cấp 1 tương ứng. Tài khoản ngừng theo dõi không hiện khi định khoản, chứng từ cũ vẫn đọc được tên.
           </p>
         </div>
@@ -340,7 +341,7 @@ export default function ChartOfAccountsPanel({
               <span className="block mt-1 text-[10px] text-slate-500">
                 {editor.parent
                   ? 'Mã 4 đến 6 số, bắt đầu bằng tài khoản cha. Giữ số 0 đầu nếu có.'
-                  : 'Mã cấp 1 gồm 3 số, chưa có trong Thông tư 200. Giữ số 0 đầu, ví dụ 002.'}
+                  : 'Mã cấp 1 gồm 3 số, chưa có trong danh mục. Giữ số 0 đầu, ví dụ 002.'}
               </span>
             </label>
           )}
@@ -445,7 +446,7 @@ export default function ChartOfAccountsPanel({
           <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-3xl max-h-[90vh] overflow-y-auto">
             <div className="bg-slate-900 text-white px-5 py-3.5">
               <h4 className="text-sm font-bold">Xem trước trước khi ghi — {entity}</h4>
-              <p className="text-[11px] text-slate-300 mt-0.5">Chưa ghi gì. Tài khoản mới sẽ được thêm. Tên khác Thông tư 200 chỉ đổi khi bạn chọn.</p>
+              <p className="text-[11px] text-slate-300 mt-0.5">Chưa ghi gì. Tài khoản mới sẽ được thêm. Tên khác danh mục chỉ đổi khi bạn chọn.</p>
             </div>
             <div className="p-4 space-y-4 text-xs">
               {renameRows.some((row) => row.notable) && (
@@ -548,7 +549,7 @@ function DiffLine({ row }: { row: ChartDiffRow }) {
   return (
     <span className="block">
       <span className="font-mono font-bold">{row.code || '—'}</span> {row.name}
-      {row.baseName && row.baseName !== row.name ? <span className="text-slate-600"> · Thông tư 200: {row.baseName}</span> : ''}
+      {row.baseName && row.baseName !== row.name ? <span className="text-slate-600"> · Tên theo chế độ kế toán: {row.baseName}</span> : ''}
       {row.currentName && row.currentName !== row.name && row.currentName !== row.baseName ? (
         <span className="text-slate-600"> · Đang dùng: {row.currentName}</span>
       ) : ''}
@@ -620,8 +621,8 @@ function TreeBranch({
                 Cấp {account.level}
                 {account.nature ? ` · ${account.nature}` : ''}
                 {account.nameEn ? ` · ${account.nameEn}` : ''}
-                {renamed ? ` · Tên Thông tư 200: ${account.baseName}` : ''}
-                {inactive ? ' · Ngừng theo dõi' : ''}
+                {renamed ? ` · Tên theo chế độ kế toán: ${account.baseName}` : ''}
+                {inactive ? (account.outside ? ' · Thông tư 99 đã bỏ, không chọn được cho chứng từ từ 2026' : ' · Ngừng theo dõi') : ''}
               </div>
               {editable && (
                 <div className="mt-1 flex flex-wrap gap-2">
@@ -642,7 +643,7 @@ function TreeBranch({
           </div>
         </div>
         <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full h-fit ${account.origin === 'COMPANY' ? 'bg-blue-50 text-blue-800' : 'bg-slate-100 text-slate-600'}`}>
-          {account.origin === 'COMPANY' ? 'Doanh nghiệp' : 'Thông tư 200'}
+          {account.origin === 'COMPANY' ? 'Doanh nghiệp' : account.outside ? 'Chỉ Thông tư 200' : 'Thông tư 99'}
         </span>
       </div>
       {open &&

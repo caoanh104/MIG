@@ -35,7 +35,7 @@ export const PARTNER_DETAIL_PREFIXES: readonly string[] = ['131', '331', '136', 
  * doanh thu chưa thực hiện. Trích bảo hiểm không ghi đối tượng, nộp bảo hiểm ghi tên cơ quan nhận tiền: tách theo
  * đối tượng thì khoản đã nộp đủ vẫn hiện ở cả phải thu lẫn phải trả.
  */
-export const NOT_PARTNER_DETAIL: readonly string[] = ['1381', '3381', '3382', '3383', '3384', '3386', '3387'];
+export const NOT_PARTNER_DETAIL: readonly string[] = ['1381', '1383', '3381', '3382', '3383', '3384', '3386', '3387'];
 
 /** Cùng một đối tượng dù khác hoa thường, dấu cách thừa hay kiểu gõ dấu. */
 export function partnerKey(name: string): string {
