@@ -667,6 +667,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       {/* 02: CMS QUẢN TRỊ WEBSITE */}
       {activeSubsystem === '02_CMS' && (
         <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-6">
+          <DemoDataBanner message="Website công khai chưa nối với phần này: banner, bài viết đã xuất bản và danh sách sản phẩm ở đây mới lưu trong hệ thống, khách chưa nhìn thấy." />
           <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-slate-200">
             <div>
               <h3 className="text-base font-bold text-slate-900">Quản Trị Xuất Bản Nội Dung Website Công Khai (CMS)</h3>
@@ -760,8 +761,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               </p>
               <div className="space-y-1.5 max-h-48 overflow-y-auto">
                 {PRODUCTS_LIST.map((p) => (
-                  <label key={p.id} className="flex items-center gap-2 p-2 bg-white rounded-lg border border-slate-200 cursor-pointer">
-                    <input type="checkbox" defaultChecked={p.publishedOnWebsite} className="rounded text-blue-600" />
+                  <label key={p.id} className="flex items-center gap-2 p-2 bg-white rounded-lg border border-slate-200">
+                    <input type="checkbox" checked={Boolean(p.publishedOnWebsite)} disabled className="rounded text-blue-600" />
                     <span className="font-semibold text-slate-800">{p.code}</span>
                     <span className="text-[10px] text-slate-500 truncate">- {p.name}</span>
                   </label>
@@ -1760,9 +1761,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               <button
                 onClick={() => {
                   const firstContract = erpContracts[0];
-                  if (firstContract) {
-                    openOnlineSigning('contract', firstContract.id);
-                  }
+                  if (firstContract) openOnlineSigning('contract', firstContract.id);
+                  else handleToast('Chưa có hợp đồng nào để mở cổng ký.', 'info');
                 }}
                 className="px-3.5 py-1.5 rounded-xl font-bold bg-red-600 hover:bg-red-700 text-white text-xs shadow-xs transition-colors flex items-center gap-1.5"
               >

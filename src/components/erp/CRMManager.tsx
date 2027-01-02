@@ -4,6 +4,7 @@ import { useDraftAutosave } from '../../hooks/useDraftAutosave';
 import React, { useState, useRef } from 'react';
 import { useERP } from '../../context/ERPContext';
 import { vietnamIso, vietnamYear } from '../../utils/vietnamYear';
+import { saveErrorText } from '../../utils/saveErrorText';
 import { nextSeriesCode, nextSeriesCodes } from '../../utils/seriesCode';
 import { csvImportIssue, CSV_IMPORT_MAX_BYTES } from '../../utils/uploadLimits';
 import { downloadXlsx, readXlsxMatrix, xlsxFailureMessage } from '../../utils/xlsxExport';
@@ -707,6 +708,11 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
   // ============================================================================
   // SINGLE CREATE HANDLERS
   // ============================================================================
+  // Đổi loại đơn, đổi bước ngay trên bảng: lưu không được thì phải báo, nếu không ô chọn chỉ lặng lẽ quay về giá trị cũ.
+  const saveLeadChange = (next: ERPLead) => {
+    upsertLead(next).catch((error: unknown) => onShowToast(saveErrorText(error, 'Chưa lưu được thay đổi của cơ hội. Thử lại sau.'), 'error'));
+  };
+
   const handleCreateLead = async (e: React.FormEvent) => {
     e.preventDefault();
     const resolved = resolveLeadCustomer({
@@ -1029,7 +1035,7 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
                         entity={lead.entity}
                         value={lead.orderType}
                         onChange={(orderType) =>
-                          upsertLead({ ...lead, orderType, updatedAt: new Date().toISOString() })
+                          saveLeadChange({ ...lead, orderType, updatedAt: new Date().toISOString() })
                         }
                       />
                       <FeasibilityActions lead={lead} onToast={onShowToast} />
@@ -1048,7 +1054,7 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
                             onShowToast(blocked, 'error');
                             return;
                           }
-                          upsertLead({ ...lead, stage: next, updatedAt: new Date().toISOString() });
+                          saveLeadChange({ ...lead, stage: next, updatedAt: new Date().toISOString() });
                         }}
                         className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border border-slate-200 ${
                           STAGE_META[lead.stage]?.colorClass || 'bg-slate-100 text-slate-800'
