@@ -31,6 +31,7 @@ import {
 } from './stockPurchase';
 import { itemKey } from './stock';
 import { planSaleDelivery } from './selfDevDelivery';
+import { planFinishedCost } from './stockFinishedCost';
 import {
   BACKDATE_MONTHS_MAX,
   canKeepStock,
@@ -66,6 +67,7 @@ export type StockQuery = (collection: string, equals: Record<string, string>, ma
 export const STOCK_ACTIONS = [
   'itemSave', 'warehouseSave', 'settingsSave', 'voucherPost', 'periodClose', 'periodReopen', 'reserveFromBom', 'reserveRelease',
   'prFromBom', 'prSave', 'prSubmit', 'prDecide', 'prCancel', 'poCreate', 'poUpdate', 'poReceive', 'purchaseSettingsSave',
+  'finishedCostApply',
 ] as const;
 
 /** Mục đích phiếu được gắn hợp đồng / lô. */
@@ -229,6 +231,7 @@ export async function planStockWrite(
   }
   const period = typeof input.period === 'string' ? input.period : '';
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(period)) return bad('Kỳ không hợp lệ (năm-tháng).');
+  if (action === 'finishedCostApply') return planFinishedCost(w, { entity, period }, read, query, now);
   if (action === 'periodReopen') {
     const [settings, current] = await Promise.all([read(stockPath(settingsDocId(entity))), read(stockPath(periodDocId(entity, period)))]);
     return reopenPeriod(w, { entity, period, reason: input.reason }, { settings, current }, now);

@@ -2,11 +2,13 @@ import React, { useMemo, useState } from 'react';
 import { AlertTriangle, Download } from 'lucide-react';
 import { periodBounds, periodLabel } from '../../../accounting/bankLedger';
 import { downloadXlsx } from '../../../accounting/bankLedgerExport';
-import { buildGeneralLedger, MAX_JOURNAL_LINES, type StoredJournalDoc } from '../../../accounting/generalLedger';
+import { buildGeneralLedger, MAX_JOURNAL_LINES, type StoredJournalDoc, type StoredJournalLine } from '../../../accounting/generalLedger';
 import { journalPayload } from '../../../accounting/journalDocs';
-import { adaptStockIssues, issueJournalLines, MATERIAL_ISSUE_PURPOSE, unpostedIssues, type MaterialIssue } from '../../../accounting/materialIssues';
-import { pendingCosting, repricedIssues, repricedLines } from '../../../accounting/costingGuards';
-import { useStockDocs } from '../../../lib/stockApi';
+import { adaptStockIssues, MATERIAL_ISSUE_PURPOSE } from '../../../accounting/materialIssues';
+import { pendingCosting, pendingMaterialDocs, repricedIssues, repricedLines, stockCostingBlock, stockDestinationNotes, warehouseOrders } from '../../../accounting/costingGuards';
+import { isStockJournal, STOCK_PURPOSE, stockMoves } from '../../../accounting/stockLedger';
+import type { StockFeed } from '../../../lib/stockLedgerFeed';
+import FinishedCostSection from './FinishedCostSection';
 import {
   BASIS_LABELS,
   contractsWithCost,
@@ -24,31 +26,31 @@ import type { CompanyEntity, PeriodMode } from '../../../accounting/types';
 import { saveErrorText } from '../../../utils/saveErrorText';
 
 interface CostingPanelProps {
+  /** Chứng từ đã ghép phần kho tự lên sổ. */
   entries: readonly StoredJournalDoc[];
+  stock: StockFeed;
   entity: CompanyEntity;
   todayIso: string;
   mayPrepare: boolean;
   actorName: string;
   onSave: (entry: { id: string } & Record<string, unknown>) => Promise<void>;
   onShowToast: (msg: string, type?: 'success' | 'info' | 'error') => void;
-  /** Thay nguồn dòng thẻ kho (dùng khi thử). Mặc định đọc erp_stock kind MOVE của pháp nhân. */
-  materialIssues?: readonly MaterialIssue[];
 }
 
 const cls = 'p-2 bg-slate-50 border border-slate-300 rounded-lg text-xs';
 const vnd = (n: number) => (n ? n.toLocaleString('vi-VN') : '-');
 
-export default function CostingPanel({ entries, entity, todayIso, mayPrepare, actorName, onSave, onShowToast, materialIssues }: CostingPanelProps) {
-  // Dòng thẻ kho của phân hệ Kho (functions/src/stock.ts). Không có quyền đọc kho thì báo, không chặn tính giá thành.
-  const stock = useStockDocs(entity, 'MOVE', {}, !materialIssues);
-  const issuesSource = useMemo(() => materialIssues || adaptStockIssues(stock.docs), [materialIssues, stock.docs]);
+export default function CostingPanel({ entries, stock, entity, todayIso, mayPrepare, actorName, onSave, onShowToast }: CostingPanelProps) {
+  // Xuất kho cho sản xuất đã tự lên sổ (stockLedger.ts). Dòng thẻ kho ở đây chỉ để đối chiếu chứng từ ghi sổ xuất kho lập tay trước kia.
+  const manual = useMemo(() => entries.filter((entry) => !isStockJournal(entry)), [entries]);
+  const issuesSource = useMemo(() => adaptStockIssues(stockMoves(stock.lines, entity, stock.settings.lastClosed)), [stock.lines, entity, stock.settings.lastClosed]);
   const [mode, setMode] = useState<PeriodMode>('month');
   const [year, setYear] = useState(Number(todayIso.slice(0, 4)));
   const [month, setMonth] = useState(Number(todayIso.slice(5, 7)));
   const [quarter, setQuarter] = useState(Math.floor((Number(todayIso.slice(5, 7)) - 1) / 3) + 1);
   const [basis, setBasis] = useState<AllocationBasis>(DEFAULT_COSTING_CONFIG.basis);
   const [wipMethod, setWipMethod] = useState<WipMethod>(DEFAULT_COSTING_CONFIG.wipMethod);
-  const [inputs, setInputs] = useState<Record<string, OrderCostInput>>({});
+  const [inputs, setInputs] = useState<Record<string, Partial<OrderCostInput>>>({});
   const [extra, setExtra] = useState('');
   const [busy, setBusy] = useState(false);
   const range = periodBounds({ mode, year, month, quarter, customFrom: '', customTo: '' });
@@ -60,23 +62,34 @@ export default function CostingPanel({ entries, entity, todayIso, mayPrepare, ac
     for (const code of Object.keys(inputs)) if (!found.includes(code)) found.push(code);
     return found;
   }, [ledger, range?.to, config, inputs]);
-  const orders: OrderCostInput[] = codes.map(
-    (code) => inputs[code] || { contractCode: code, status: 'WIP', finishedAccount: '632' }
-  );
+  // Đơn đã có phiếu nhập kho thành phẩm hoặc xuất bán từ kho thì giá thành vào 155, giá vốn lấy từ phiếu xuất bán.
+  const viaStock = useMemo(() => warehouseOrders(stock.lines, range?.to || ''), [stock.lines, range?.to]);
+  const blank = (code: string): OrderCostInput => ({ contractCode: code, status: 'WIP', finishedAccount: viaStock.has(code) ? '155' : '632' });
+  // Chỉ giữ ô người dùng đã nhập: sửa đơn lúc kho chưa đọc xong thì tài khoản nhận vẫn theo kho khi đọc xong.
+  const orders: OrderCostInput[] = codes.map((code) => ({ ...blank(code), ...inputs[code] }));
   const result = useMemo(
     () => (range ? runCosting({ ledger, entries, period: range, orders, config }) : null),
     [ledger, entries, range?.from, range?.to, JSON.stringify(orders), config]
   );
-  const unposted = useMemo(() => unpostedIssues(issuesSource, entries, entity, range?.to), [issuesSource, entries, entity, range?.to]);
-  const pendingIssues = unposted.filter((i) => i.costFinal);
-  const waitingIssues = unposted.filter((i) => !i.costFinal);
-  const repriced = useMemo(() => repricedIssues(issuesSource, entries, entity, range?.to), [issuesSource, entries, entity, range?.to]);
+  // Chi phí sản xuất từ phiếu kho trong kỳ: xuất là cộng, sản xuất trả lại là trừ.
+  const posted = useMemo(() => {
+    const cost = (code: string) => /^(621|627|154)/.test(code);
+    return ledger.lines
+      .filter((l) => l.purpose === STOCK_PURPOSE && range && l.date >= range.from && l.date <= range.to)
+      .map((l) => (cost(l.debitAccount) ? l.amount : cost(l.creditAccount) ? -l.amount : 0))
+      .filter(Boolean);
+  }, [ledger, range?.from, range?.to]);
+  const postedTotal = posted.reduce((sum, amount) => sum + amount, 0);
+  const oldPending = useMemo(() => pendingMaterialDocs(manual, entity), [manual, entity]);
+  const blocked = range ? stockCostingBlock(stock, range.to) : '';
+  const destination = range ? stockDestinationNotes(orders, stock.lines, range) : [];
+  const repriced = useMemo(() => repricedIssues(issuesSource, manual, entity, range?.to), [issuesSource, manual, entity, range?.to]);
   const waitingCosting = useMemo(() => pendingCosting(entries, entity), [entries, entity]);
 
   const patch = (code: string, next: Partial<OrderCostInput>) =>
-    setInputs((prev) => ({ ...prev, [code]: { ...(prev[code] || { contractCode: code, status: 'WIP', finishedAccount: '632' }), ...next } }));
+    setInputs((prev) => ({ ...prev, [code]: { ...prev[code], ...next } }));
 
-  const saveJournal = async (lines: ReturnType<typeof issueJournalLines>, note: string, purpose: string, more: Record<string, unknown> = {}) => {
+  const saveJournal = async (lines: StoredJournalLine[], note: string, purpose: string, more: Record<string, unknown> = {}) => {
     if (!range || !lines.length) return;
     if (lines.length > MAX_JOURNAL_LINES) {
       onShowToast(`Một chứng từ tối đa ${MAX_JOURNAL_LINES} dòng. Tính giá thành theo nhóm đơn nhỏ hơn.`, 'error');
@@ -159,36 +172,27 @@ export default function CostingPanel({ entries, entity, todayIso, mayPrepare, ac
       </div>
 
       <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-slate-700">
-        {stock.capped && !materialIssues && (
-          <p role="alert" className="mb-1 font-semibold text-amber-900">
-            Thẻ kho đã chạm mức 1.000 dòng mà phần mềm tải một lần: có thể còn dòng xuất kho chưa hiện ở đây và chưa được ghi sổ. Báo quản trị trước khi kết chuyển giá thành.
-          </p>
-        )}
-        {stock.failed ? (
-          <>Không đọc được thẻ kho (cần quyền xem Kho). Vẫn tính được giá thành từ chứng từ đã ghi Nợ 621.</>
-        ) : stock.loading && !materialIssues ? (
-          <>Đang đọc thẻ kho…</>
-        ) : (
-          <div className="flex flex-wrap items-center gap-2">
-            <span>
-              {pendingIssues.length === 0
-                ? 'Thẻ kho: không còn dòng xuất cho sản xuất (621, 627) chưa ghi sổ đến cuối kỳ.'
-                : `Thẻ kho: ${pendingIssues.length} dòng xuất / trả lại cho sản xuất chưa ghi sổ (${vnd(pendingIssues.reduce((s, i) => s + (i.outbound ? i.amount : -i.amount), 0))} đ).`}
-              {waitingIssues.length > 0 && ` ${waitingIssues.length} dòng chờ khóa sổ kho kỳ này để chốt giá xuất (Kế toán hoặc Ban TGĐ bấm Khóa sổ ở phân hệ 09, tab Khóa sổ).`}
-            </span>
-            {mayPrepare && pendingIssues.length > 0 && (
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => saveJournal(issueJournalLines(pendingIssues.slice(0, MAX_JOURNAL_LINES)), `Ghi sổ xuất kho cho sản xuất ${label}`, MATERIAL_ISSUE_PURPOSE)}
-                className="px-2 py-1 rounded-lg bg-emerald-600 text-white font-bold"
-              >
-                {pendingIssues.length > MAX_JOURNAL_LINES ? `Ghi sổ ${MAX_JOURNAL_LINES} dòng đầu` : 'Lập chứng từ ghi sổ xuất kho'}
-              </button>
-            )}
-          </div>
-        )}
+        {stock.status === 'denied'
+          ? 'Tài khoản của bạn không được xem kho nên thiếu phần vật tư xuất kho. Vẫn tính được giá thành từ chứng từ đã ghi Nợ 621 bằng tay.'
+          : stock.status === 'ready'
+          ? posted.length
+            ? `Kho đã tự lên sổ ${posted.length.toLocaleString('vi-VN')} dòng xuất, trả lại cho sản xuất trong kỳ (${vnd(postedTotal)} đ), không cần lập chứng từ.`
+            : 'Kho không có dòng xuất cho sản xuất trong kỳ này.'
+          : stock.status === 'loading'
+          ? 'Đang đọc phiếu kho…'
+          : 'Chưa đọc được phiếu kho.'}
       </div>
+      {blocked && (
+        <div role="alert" className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-amber-950">
+          <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden /> {blocked}
+        </div>
+      )}
+      {oldPending.length > 0 && (
+        <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-amber-950">
+          <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden />
+          Chứng từ ghi sổ xuất kho {oldPending.map((e) => e.code || e.id).join(', ')} lập tay trước đây còn chờ duyệt nên các dòng kho trong đó chưa vào sổ. Từ chối ở tab Chứng từ tổng hợp thì kho tự lên sổ, hoặc duyệt nếu muốn giữ chứng từ đó.
+        </div>
+      )}
 
       {repriced.length > 0 && (
         <div className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-amber-950">
@@ -216,6 +220,11 @@ export default function CostingPanel({ entries, entity, todayIso, mayPrepare, ac
         </div>
       )}
 
+      {destination.map((note) => (
+        <div key={note} className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-amber-950">
+          <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden /> {note}
+        </div>
+      ))}
       {result?.issues.map((issue, i) => (
         <div key={i} className={`flex items-start gap-2 rounded-lg border px-3 py-2 ${issue.level === 'error' ? 'border-red-200 bg-red-50 text-red-900' : 'border-amber-200 bg-amber-50 text-amber-950'}`}>
           <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden /> {issue.message}
@@ -315,7 +324,7 @@ export default function CostingPanel({ entries, entity, todayIso, mayPrepare, ac
         {mayPrepare && result && (
           <button
             type="button"
-            disabled={busy || waitingCosting.length > 0 || !result.lines.length || result.issues.some((i) => i.level === 'error')}
+            disabled={busy || Boolean(blocked) || waitingCosting.length > 0 || !result.lines.length || result.issues.some((i) => i.level === 'error')}
             onClick={() =>
               saveJournal(result.lines, `Kết chuyển chi phí, tính giá thành ${label}`, COSTING_PURPOSE, {
                 costing: costingRecord(result.orders),
@@ -328,6 +337,7 @@ export default function CostingPanel({ entries, entity, todayIso, mayPrepare, ac
           </button>
         )}
       </div>
+      {mode === 'month' && range && <FinishedCostSection entity={entity} month={range.to.slice(0, 7)} entries={manual} feed={stock} onShowToast={onShowToast} />}
     </div>
   );
 }
