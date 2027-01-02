@@ -21,6 +21,7 @@ import {
   settingsPayload,
   validateInvoice,
   withCurrentRates,
+  withIssueDate,
   type EInvoice,
   type InvoiceLine
 } from './eInvoice';
@@ -197,6 +198,17 @@ assert.equal(readInvoice(JSON.parse(JSON.stringify(invoicePayload(replacement)))
 // Bản lưu cũ chưa có ô hóa đơn cũ vẫn mở được.
 const { originalInvoice: _none, ...legacy } = invoicePayload(lastDay) as Record<string, unknown>;
 assert.equal(readInvoice(legacy)?.originalInvoice, '');
+
+// --- Đổi ngày lập qua năm khác: ký hiệu theo năm mới, đánh lại số ---
+const january: EInvoice = { ...newYear, number: 5 };
+const back31 = withIssueDate(january, '2026-12-31');
+assert.equal(back31.series, 'C26TMV');
+assert.equal(back31.number, 0);
+assert.equal(validateInvoice(back31), null);
+assert.equal(withIssueDate({ ...lastDay, series: 'C26TMV', number: 9 }, '2027-01-02').series, 'C27TMV');
+const sameYear = withIssueDate(january, '2027-02-01');
+assert.deepEqual([sameYear.series, sameYear.number], ['C27TMV', 5], 'cùng năm thì giữ ký hiệu và số');
+assert.equal(withIssueDate(january, '').series, 'C27TMV', 'đang xóa ngày thì chưa đổi ký hiệu');
 
 // --- Bút toán doanh thu ---
 const rev = revenueLines({ ...fromRequest, number: 3, series: 'C26TMV' });

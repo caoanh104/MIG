@@ -178,6 +178,17 @@ export function hasExpiredRate(invoice: Pick<EInvoice, 'issueDate' | 'originalIn
   return !mayUseReducedRate(invoice) && invoice.lines.some((line) => line.nature !== 4 && line.taxRate === '8%');
 }
 
+/**
+ * Đổi ngày lập. Ký hiệu chứa năm lập nên sang năm khác thì ký hiệu đổi theo và số phải đánh lại,
+ * nếu không hóa đơn không xuất được file mà màn hình không có chỗ sửa ký hiệu.
+ */
+export function withIssueDate(invoice: EInvoice, issueDate: string): EInvoice {
+  const next = { ...invoice, issueDate };
+  if (!/^20\d{2}-\d{2}-\d{2}$/.test(issueDate) || !SERIES.test(invoice.series)) return next;
+  const series = `${invoice.series.charAt(0)}${issueDate.slice(2, 4)}${invoice.series.slice(3)}`;
+  return series === invoice.series ? next : { ...next, series, number: 0 };
+}
+
 export function withCurrentRates(invoice: EInvoice): EInvoice {
   return { ...invoice, lines: invoice.lines.map((line) => ({ ...line, taxRate: taxRateOn(line.taxRate, invoice.issueDate) })) };
 }

@@ -29,6 +29,7 @@ import {
   TAX_RATES,
   validateInvoice,
   withCurrentRates,
+  withIssueDate,
   type EInvoice,
   type InvoiceLine,
   type InvoiceSettings,
@@ -378,11 +379,11 @@ function InvoiceEditor({ invoice, onChange, onCancel, onSave, busy }: { invoice:
       <div className="flex flex-wrap gap-2">
         <label className="flex flex-col gap-1 font-semibold">
           Ngày lập
-          <input type="date" value={invoice.issueDate} onChange={(e) => onChange({ ...invoice, issueDate: e.target.value })} className={cls} />
+          <input type="date" value={invoice.issueDate} onChange={(e) => onChange(withIssueDate(invoice, e.target.value))} className={cls} />
         </label>
         {field('Hình thức thanh toán', invoice.paymentMethod, (v) => onChange({ ...invoice, paymentMethod: v }), 'w-32')}
         <div className="text-slate-500 self-end pb-2">
-          Người bán: {invoice.seller.name} · MST {invoice.seller.taxId}
+          Ký hiệu {invoice.series} · Người bán: {invoice.seller.name} · MST {invoice.seller.taxId}
         </div>
       </div>
       <div className="flex flex-wrap gap-2">
