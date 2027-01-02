@@ -150,7 +150,9 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
   const filteredPayments = payments.filter(
     (p) => selectedEntity === 'ALL' || p.entity === selectedEntity
   );
-  const filteredExpenses = expenses.filter(
+  // Sổ chưa tải xong hoặc tải lỗi thì danh sách trong bộ nhớ còn là dữ liệu mẫu: không hiện như số thật.
+  const ledgerEntries = financeLedgerReady ? financeEntries : [];
+  const filteredExpenses = (financeLedgerReady ? expenses : []).filter(
     (e) => (selectedEntity === 'ALL' || e.entity === selectedEntity) && isOperatingExpense(e)
   );
   const receiptEntity = asCompanyEntity(receiptContract ? receiptContract.entity : selectedEntity);
@@ -180,7 +182,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
   // Chỉ cộng tiền thật ra vào: quyết toán tạm ứng, chuyển nội bộ, bù trừ không phải tiền (utils/cashTotals.ts).
   const cash = cashTotals(
     filteredPayments,
-    financeEntries.filter((e) => selectedEntity === 'ALL' || asCompanyEntity(e.entity) === selectedEntity)
+    ledgerEntries.filter((e) => selectedEntity === 'ALL' || asCompanyEntity(e.entity) === selectedEntity)
   );
   // Cùng cách tính với bảng tuổi nợ bên dưới: bỏ hợp đồng chưa ký / bị từ chối, trừ giảm trừ công nợ đã duyệt.
   const debts = useMemo(
@@ -639,6 +641,14 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
           </div>
         )}
 
+        {!financeLedgerReady && (
+          <div role="alert" className="p-3 rounded-xl border border-amber-300 bg-amber-50 text-xs font-semibold text-amber-900">
+            {financeLedgerFailed
+              ? 'Không tải được sổ kế toán. Tổng chi và sổ phiếu chi chưa có số liệu. Tải lại trang rồi thử lại.'
+              : 'Đang tải sổ kế toán. Tổng chi và sổ phiếu chi chưa có số liệu.'}
+          </div>
+        )}
+
         {/* Summary KPI Strip */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <div className="p-4 bg-emerald-50/70 rounded-xl border border-emerald-200">
@@ -692,7 +702,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
             <div className="text-xl font-black text-amber-700 font-mono mt-1 tabular-nums">
               {totalReceivable.toLocaleString('vi-VN')} đ
             </div>
-            <span className="text-[11px] text-amber-700">Theo tiến độ nghiệm thu HĐ</span>
+            <span className="text-[11px] text-amber-700">Giá trị hợp đồng đã ký, trừ đã thu và giảm trừ</span>
           </div>
         </div>
 
