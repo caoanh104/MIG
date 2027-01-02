@@ -208,6 +208,35 @@ async function main() {
       await expectAllow(`Ke toan truong ghi ${entry.advanceRole} (Co 141)`, setDoc(doc(ktt, 'erp_finance_entries', entry.id), plain(entry)));
     }
 
+    // 5. Hóa đơn đầu vào đã vào sổ: kế toán viên chỉ gắn thêm phiếu nhập; số dư đầu kỳ nhập sai thì sửa được tổng
+    const ledger = (fs: ReturnType<typeof db>, id: string) => doc(fs, 'erp_finance_entries', id);
+    const invoice = { kind: 'GOODS', series: 'C26TAA', number: '12', taxId: '0101234567', net: 10_000_000, tax: 1_000_000, total: 11_000_000, cancelled: false, receipts: [] };
+    const posted = {
+      id: 'gj-hdv-thu', kind: 'GENERAL_JOURNAL', purpose: 'INPUT_INVOICE', code: 'HDV-12', entryCode: 'HDV-12', entity: 'MIG', entryDate: '2026-12-16',
+      sourceRef: '', amount: 1_000_000, status: 'PENDING', lines: [{ debitAccount: '1331', creditAccount: '331', amount: 1_000_000 }], inputInvoice: invoice
+    };
+    await expectAllow('Ke toan vien nhap hoa don dau vao', setDoc(ledger(kt, posted.id), posted));
+    await expectAllow('Chua duyet thi ke toan vien sua duoc', updateDoc(ledger(kt, posted.id), { inputInvoice: { ...invoice, number: '13' } }));
+    await expectAllow('Ke toan truong duyet hoa don', updateDoc(ledger(ktt, posted.id), { status: 'APPROVED', approvedBy: 'ff-ktt' }));
+    const now = { ...invoice, number: '13' };
+    await expectAllow('Da duyet: gan them phieu nhap', updateDoc(ledger(kt, posted.id), { inputInvoice: { ...now, receipts: [{ id: 'v1', code: 'PN-1', amount: 10_000_000 }] }, updatedAt: '2026-12-17T05:00:00.000Z' }));
+    for (const patch of [{ cancelled: true }, { number: '14' }, { taxId: '0109999999' }, { tax: 0 }]) {
+      await expectDeny(`Da duyet: khong sua ${Object.keys(patch)[0]}`, updateDoc(ledger(kt, posted.id), { inputInvoice: { ...now, ...patch } }));
+    }
+    await expectDeny('Da duyet: khong doi ngay', updateDoc(ledger(kt, posted.id), { entryDate: '2026-11-30' }));
+    await expectDeny('Da duyet: khong doi loai', updateDoc(ledger(kt, posted.id), { purpose: 'MANUAL' }));
+    await expectAllow('Ke toan truong huy ghi so', updateDoc(ledger(ktt, posted.id), { status: 'REJECTED', rejectReason: 'Nhap nham hoa don' }));
+
+    const opening = (amount: number, status = 'PENDING') => ({ id: 'opening-balance-MIG', kind: 'OPENING_BALANCE', code: 'SDDK-MIG', entryCode: 'SDDK-MIG', entity: 'MIG', entryDate: '2026-12-31', amount, status, lines: [{ account: '1111', debit: amount, credit: 0 }] });
+    await expectAllow('Ke toan vien nhap so du dau ky', setDoc(ledger(kt, 'opening-balance-MIG'), opening(100)));
+    await expectAllow('Chua duyet: ke toan vien sua tong', setDoc(ledger(kt, 'opening-balance-MIG'), opening(120)));
+    await expectAllow('Ke toan truong duyet so du', updateDoc(ledger(ktt, 'opening-balance-MIG'), { status: 'APPROVED' }));
+    await expectDeny('Da duyet: ke toan vien khong sua tong', setDoc(ledger(kt, 'opening-balance-MIG'), opening(130)));
+    await expectDeny('Da duyet: ke toan vien khong sua dong', updateDoc(ledger(kt, 'opening-balance-MIG'), { lines: [] }));
+    await expectAllow('Da duyet: ke toan truong sua tong', setDoc(ledger(ktt, 'opening-balance-MIG'), opening(150)));
+    await expectDeny('Chung tu khac van khoa so tien', updateDoc(ledger(ktt, posted.id), { amount: 5 }));
+    await expectDeny('Khong doi chung tu khac thanh so du dau ky de sua tien', updateDoc(ledger(ktt, posted.id), { amount: 5, kind: 'OPENING_BALANCE' }));
+
     console.log('financeFlow.rules.test.ts: passed');
   } finally {
     await env.cleanup();

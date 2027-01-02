@@ -2957,6 +2957,13 @@ match /erp_employee_change_logs/{docId} {
 
 
 
+      // Đã vào sổ: không đổi ngày, loại chứng từ tổng hợp; hóa đơn đầu vào chỉ được gắn thêm phiếu nhập.
+      function postedHeadKept(data) {
+        return (data.get('kind', '') != 'GENERAL_JOURNAL' ||
+            !incoming().diff(data).affectedKeys().hasAny(['kind', 'purpose', 'entryDate', 'sourceRef'])) &&
+          incoming().get('inputInvoice', {}).diff(data.get('inputInvoice', {})).affectedKeys().hasOnly(['receipts']);
+      }
+
       function financeLedgerUpdateAllowed(data, id) {
         let admin = subsystemCanonicalAdmin();
         let actor = admin ? {} : subsystemActor();
@@ -2964,16 +2971,18 @@ match /erp_employee_change_logs/{docId} {
         let amountLocked = incoming().get('amount', 0) == existing().get('amount', 0);
         let statusLocked = incoming().get('status', '') == existing().get('status', '');
         let cashier = admin || cashProfile(actor);
+        // Số dư đầu kỳ nhập sai thì phải sửa được tổng: kế toán viên khi chưa duyệt, kế toán trưởng cả khi đã duyệt.
+        let opening = data.get('kind', '') == 'OPENING_BALANCE' && incoming().get('kind', '') == 'OPENING_BALANCE';
         // Re-use the admin result; calling entityUnchanged() here would
         // repeat authorization lookups and exceed the legacy email-path budget.
         return chartCatalogueGate(incoming(), id, cashier) && chartCatalogueGate(data, id, cashier) &&
           scoped && (admin ||
           incoming().get('entity', 'MIG') == existing().get('entity', 'MIG')) && (
           (actor.get('departmentCode', '') == 'PHONG_TAI_CHINH_KE_TOAN' &&
-            amountLocked && statusLocked &&
+            (amountLocked || (opening && data.get('status', '') == 'PENDING')) && statusLocked &&
             // Chứng từ tổng hợp / số dư đầu kỳ đã duyệt: kế toán viên không sửa dòng.
-            (data.get('status', '') != 'APPROVED' || incoming().get('lines', 0) == data.get('lines', 0))) ||
-          (cashier && (admin || amountLocked) && rejectReasonOk())
+            (data.get('status', '') != 'APPROVED' || (incoming().get('lines', 0) == data.get('lines', 0) && postedHeadKept(data)))) ||
+          (cashier && (admin || amountLocked || opening) && rejectReasonOk())
         );
       }
 
