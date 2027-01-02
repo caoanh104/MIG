@@ -164,7 +164,7 @@ export const PartnerPortal: React.FC<PartnerPortalProps> = ({
 
           <button
             type="button"
-            onClick={() => openSupportDesk('compose')}
+            onClick={() => (currentUser ? openSupportDesk('compose') : onOpenLogin?.())}
             className="rounded-xl bg-white px-3 py-2 text-xs font-bold text-slate-900"
           >
             Góp ý

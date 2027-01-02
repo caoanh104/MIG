@@ -1407,7 +1407,10 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
   // Inline quick handlers on each product card so user can add/remove HW/SW features & Smart Systems with 1 click
   const handleQuickAddHwFeature = async (pol: ERPPricePolicy) => {
     const val = (inlineHwInputs[pol.id] || '').trim();
-    if (!val) return;
+    if (!val) {
+      onShowToast('Nhập tên tính năng trước khi bấm Thêm.', 'info');
+      return;
+    }
     const rich = resolvePolicyRichProfile(pol);
     const updated: ERPPricePolicy = {
       ...pol,
@@ -1439,7 +1442,10 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
 
   const handleQuickAddSwFeature = async (pol: ERPPricePolicy) => {
     const val = (inlineSwInputs[pol.id] || '').trim();
-    if (!val) return;
+    if (!val) {
+      onShowToast('Nhập tên tính năng trước khi bấm Thêm.', 'info');
+      return;
+    }
     const rich = resolvePolicyRichProfile(pol);
     const updated: ERPPricePolicy = {
       ...pol,
@@ -4027,7 +4033,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
                           if (newHwFeatureInput.trim()) {
                             setPolHwFeatures((prev) => [...prev, newHwFeatureInput.trim()]);
                             setNewHwFeatureInput('');
-                          }
+                          } else onShowToast('Nhập tên tính năng trước khi bấm Thêm.', 'info');
                         }}
                         className="px-3 py-2 bg-sky-600 hover:bg-sky-700 text-white rounded-lg font-bold whitespace-nowrap"
                       >
@@ -4124,7 +4130,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
                           if (newSwFeatureInput.trim()) {
                             setPolSwFeatures((prev) => [...prev, newSwFeatureInput.trim()]);
                             setNewSwFeatureInput('');
-                          }
+                          } else onShowToast('Nhập tên tính năng trước khi bấm Thêm.', 'info');
                         }}
                         className="px-3 py-2 bg-purple-600 hover:bg-purple-700 text-white rounded-lg font-bold whitespace-nowrap"
                       >
