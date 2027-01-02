@@ -215,7 +215,7 @@ export default function ChartOfAccountsPanel({
         <div>
           <h4 className="text-sm font-bold text-slate-900">Hệ thống tài khoản</h4>
           <p className="text-[11px] text-slate-500 mt-0.5 max-w-2xl">
-            Danh mục theo Thông tư 99, áp dụng cho chứng từ từ 01/01/2026. Tài khoản chỉ có ở Thông tư 200 vẫn giữ để đọc chứng từ cũ, muốn ghi tiếp thì bấm Dùng lại.
+            Danh mục theo Thông tư 99, áp dụng cho chứng từ từ 01/01/2026. Tài khoản cũ không còn trong Thông tư 99 vẫn giữ để đọc chứng từ đã ghi, muốn ghi tiếp thì bấm Dùng lại.
             Pháp nhân {entity} thêm tài khoản cấp 1 (3 số), cấp 2 (4 số), cấp 3 (5 số) và cấp 4 (6 số) chưa có trong danh mục, hoặc đổi tên tài khoản có sẵn.
             Tài khoản cấp 2 phải có cấp 1 tương ứng. Tài khoản ngừng theo dõi không hiện khi định khoản, chứng từ cũ vẫn đọc được tên.
           </p>
@@ -449,16 +449,6 @@ export default function ChartOfAccountsPanel({
               <p className="text-[11px] text-slate-300 mt-0.5">Chưa ghi gì. Tài khoản mới sẽ được thêm. Tên khác danh mục chỉ đổi khi bạn chọn.</p>
             </div>
             <div className="p-4 space-y-4 text-xs">
-              {renameRows.some((row) => row.notable) && (
-                <div className="p-3 rounded-xl border border-amber-300 bg-amber-50 text-amber-950 space-y-1">
-                  <div className="font-bold">Khác nghĩa với Thông tư 200</div>
-                  {renameRows
-                    .filter((row) => row.notable)
-                    .map((row) => (
-                      <p key={row.code}>{row.notable}</p>
-                    ))}
-                </div>
-              )}
               <DiffBlock title={`Tài khoản mới (${newRows.length})`} empty="Không có tài khoản mới hợp lệ.">
                 {newRows.map((row) => (
                   <DiffLine key={`${row.line}-${row.code}`} row={row} />
@@ -466,7 +456,7 @@ export default function ChartOfAccountsPanel({
               </DiffBlock>
               <DiffBlock title={`Khác tên (${renameRows.length})`} empty="Không có tên khác với danh mục đang dùng.">
                 {renameRows.map((row) => (
-                  <label key={`${row.line}-${row.code}`} className={`flex gap-2 p-2 rounded-lg border ${row.notable ? 'border-amber-300 bg-amber-50' : 'border-slate-200'}`}>
+                  <label key={`${row.line}-${row.code}`} className="flex gap-2 p-2 rounded-lg border border-slate-200">
                     <input
                       type="checkbox"
                       className="mt-1"
@@ -622,7 +612,7 @@ function TreeBranch({
                 {account.nature ? ` · ${account.nature}` : ''}
                 {account.nameEn ? ` · ${account.nameEn}` : ''}
                 {renamed ? ` · Tên theo chế độ kế toán: ${account.baseName}` : ''}
-                {inactive ? (account.outside ? ' · Thông tư 99 đã bỏ, không chọn được cho chứng từ từ 2026' : ' · Ngừng theo dõi') : ''}
+                {inactive ? (account.outside ? ' · Không thuộc Thông tư 99, không chọn được cho chứng từ từ 2026' : ' · Ngừng theo dõi') : ''}
               </div>
               {editable && (
                 <div className="mt-1 flex flex-wrap gap-2">
@@ -643,7 +633,7 @@ function TreeBranch({
           </div>
         </div>
         <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full h-fit ${account.origin === 'COMPANY' ? 'bg-blue-50 text-blue-800' : 'bg-slate-100 text-slate-600'}`}>
-          {account.origin === 'COMPANY' ? 'Doanh nghiệp' : account.outside ? 'Chỉ Thông tư 200' : 'Thông tư 99'}
+          {account.origin === 'COMPANY' ? 'Doanh nghiệp' : account.outside ? 'Chỉ đọc chứng từ cũ' : 'Thông tư 99'}
         </span>
       </div>
       {open &&

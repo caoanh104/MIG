@@ -36,6 +36,8 @@ const income = (r: FinancialReport, code: string) => r.income.find((x) => x.code
 const cash = (r: FinancialReport, code: string) => r.cashFlow.find((x) => x.code === code)!.current;
 const codes = (r: FinancialReport) => r.issues.map((i) => i.code);
 
+let rows: CompanyChartAccount[] = [];
+
 // --- Chọn chế độ theo ngày ---
 assert.deepEqual(['2025-12-31', '2026-01-01', '', null, 'sai'].map((d) => regimeOfDay(d)), ['TT200', 'TT99', 'TT99', 'TT99', 'TT99']);
 assert.equal(report([], 2025).regime, 'TT200');
@@ -46,9 +48,11 @@ for (const items of [B01_TT99, B01_ITEMS]) {
   const all = new Set(items.map((item) => item.code));
   assert.equal(all.size, items.length);
   const parts = items.flatMap((item) => item.sum || []);
+  const memo = items.filter((item) => item.memo).map((item) => item.code);
+  assert.deepEqual(memo, items === B01_TT99 ? ['411a', '411b'] : []);
   assert.deepEqual(parts.filter((code) => !all.has(code)), []);
   assert.equal(new Set(parts).size, parts.length);
-  assert.deepEqual([...all].filter((code) => !parts.includes(code)).sort(), [items === B01_TT99 ? '280' : '270', '440']);
+  assert.deepEqual([...all].filter((code) => !parts.includes(code) && !memo.includes(code)).sort(), [items === B01_TT99 ? '280' : '270', '440']);
 }
 assert.equal(new Set(B02_TT99.map(([code]) => code)).size, B02_TT99.length);
 assert.equal(B03_TT99.find(([code]) => code === '04')?.[1], '4. Chi phí đi vay đã trả');
@@ -56,10 +60,10 @@ assert.equal(B03_TT99.find(([code]) => code === '04')?.[1], '4. Chi phí đi vay
 // --- Mọi tài khoản dùng chung hai chế độ: số dư thường lên bảng như nhau, tổng bằng nhau ---
 const dropped = new Set(standardAccounts('TT99').filter((a) => a.outside).map((a) => a.code));
 const added = new Set(standardAccounts('TT200').filter((a) => a.outside).map((a) => a.code));
-assert.deepEqual([...added].sort(), ['1383', '215', '2151', '2152', '2153', '2295', '2414', '332', '3525', '6275', '82111', '82112']);
-assert.deepEqual([...dropped].sort(), ['1113', '1123', '1385', '161', '1611', '1612', '3385', '3524', '417', '441', '611', '631']);
+assert.deepEqual([...added].sort(), ['1383', '215', '2151', '21511', '21512', '2152', '2153', '2295', '2414', '332', '3433', '3525', '6275', '82111', '82112']);
+assert.deepEqual([...dropped].sort(), ['1113', '1123', '1385', '161', '1611', '1612', '3385', '3433', '3524', '417', '441', '611', '631']);
 for (const { code } of standardAccounts('TT99')) {
-  if (dropped.has(code) || added.has(code) || code.startsWith('4111') || code.startsWith('343')) continue;
+  if (dropped.has(code) || added.has(code) || code.startsWith('4111')) continue;
   for (const line of [[code, '4111', M], ['4111', code, M]] as L[]) {
     const [now, old] = [report([gj('2026-03-01', [line])]), report([gj('2025-03-01', [line])], 2025)];
     assert.equal(now.balanceSheet.difference.current, old.balanceSheet.difference.current, `TK ${code}`);
@@ -67,11 +71,27 @@ for (const { code } of standardAccounts('TT99')) {
   }
 }
 // Tài khoản mới và trái phiếu lên đúng dòng.
-for (const [code, item, side] of [['2151', '231', 1], ['2152', '151', 1], ['2153', '152', 1], ['1383', '163', 1], ['332', '313', -1], ['3431', '321', -1], ['2414', '252', 1], ['3525', '322', -1]] as const) {
+for (const [code, item, side] of [['21511', '232', 1], ['21512', '234', 1], ['2152', '151', 1], ['2153', '152', 1], ['1383', '163', 1], ['332', '313', -1], ['3431', '321', -1], ['2414', '252', 1], ['3525', '322', -1]] as const) {
   const r = report([gj('2026-03-01', [side > 0 ? [code, '4111', M] : ['4111', code, M]])]);
   assert.deepEqual([at(r, item), r.balanceSheet.difference.current], [M, 0], `TK ${code}`);
 }
 assert.equal(at(report([gj('2026-03-01', [['632', '2295', M]])]), '153'), -M);
+// Ghi 2151 mà không rõ giai đoạn: báo ghi vào tài khoản chi tiết, không tự chọn dòng.
+const herd = report([gj('2026-03-01', [['2151', '4111', M]])]);
+assert.deepEqual(herd.balanceSheet.unmapped, [{ code: '2151', balance: M }]);
+assert.equal(at(report([gj('2026-03-01', [['21511', '4111', M], ['21512', '4111', 2 * M]])]), '230'), 3 * M);
+// 411a, 411b là dòng "trong đó" của 411, không cộng thêm vào tổng.
+const shares = report([gj('2026-03-01', [['131', '41111', 7 * M, 'A'], ['131', '41112', 3 * M, 'A']])]);
+assert.deepEqual([...['411', '411a', '411b', '341', '400', '440'].map((code) => at(shares, code)), shares.balanceSheet.difference.current], [10 * M, 7 * M, 3 * M, 0, 10 * M, 10 * M, 0]);
+// TK 343: trái phiếu thường lấy số thuần (mệnh giá - chiết khấu + phụ trội) cùng dòng vay, trái phiếu chuyển đổi dòng riêng.
+const bonds: L[] = [['131', '34311', 100 * M, 'A'], ['34312', '131', 4 * M, 'A'], ['131', '34313', 1 * M, 'A'], ['131', '3432', 30 * M, 'A'], ['131', '3411', 9 * M, 'A']];
+for (const [year, loan, convertible] of [[2026, '321', '340'], [2025, '320', '339']] as const) {
+  const r = report([gj(`${year}-03-01`, bonds)], year);
+  assert.deepEqual([at(r, loan), at(r, convertible), r.balanceSheet.difference.current], [106 * M, 30 * M, 0], `TK 343 năm ${year}`);
+}
+rows = open([], '34314', 'Trái phiếu thường dài hạn', '3431');
+const longBond = report([chartDoc(rows), gj('2026-03-01', [['131', '34314', 60 * M, 'A'], ['131', '3431', 5 * M, 'A']])]);
+assert.deepEqual([at(longBond, '339'), at(longBond, '321')], [60 * M, 5 * M]);
 // Cổ tức còn ghi ở 338 thì vẫn ở phải trả khác.
 assert.equal(at(report([gj('2026-03-01', [['4211', '3388', M, 'Cổ đông']])]), '320'), M);
 // Tài khoản đã bỏ mà còn số dư: báo rõ, không âm thầm bỏ qua.
@@ -93,7 +113,7 @@ const sale: L[] = [['131', '5117', 90 * M, 'A'], ['632', '217', 60 * M]];
 const plain = report([gj('2026-03-01', sale)]);
 assert.deepEqual(['01', '11', '21', '30'].map((code) => income(plain, code)), [90 * M, 60 * M, 0, 30 * M]);
 assert.match(plain.notes.b02[0], /Mã 21 đang để 0/);
-let rows = open([], '51172', 'Doanh thu thanh lý bất động sản đầu tư', '5117');
+rows = open([], '51172', 'Doanh thu thanh lý bất động sản đầu tư', '5117');
 rows = open(rows, '6322', 'Giá vốn thanh lý bất động sản đầu tư', '632');
 const named = report([chartDoc(rows), gj('2026-03-01', [['131', '51172', 90 * M, 'A'], ['6322', '217', 60 * M], ['131', '511', 10 * M, 'A']])]);
 assert.deepEqual(['01', '11', '20', '21', '30', '60'].map((code) => income(named, code)), [10 * M, 0, 10 * M, 30 * M, 40 * M, 40 * M]);
@@ -114,6 +134,13 @@ for (const [year, want] of [[2026, { '161': 4, '271': 6, '321': 25, '339': 50 }]
   assert.deepEqual([r.balanceSheet.difference.current, r.balanceSheet.reversed, r.balanceSheet.unmapped], [0, [], []]);
 }
 
+// Tên lồng nhau: con của mã "đến hạn trả" lại ghi dài hạn thì vẫn phải có chỗ trên B01.
+rows = open([], '3413', 'Vay dài hạn', '341');
+rows = open(rows, '34131', 'Vay dài hạn đến hạn trả trong năm', '3413');
+rows = open(rows, '341311', 'Phần gia hạn thành dài hạn', '34131');
+const nested = report([chartDoc(rows), gj('2026-03-01', [['4111', '3413', 50 * M], ['4111', '34131', 5 * M], ['4111', '341311', 2 * M]])]);
+assert.deepEqual([at(nested, '339'), at(nested, '321'), nested.balanceSheet.difference.current, nested.balanceSheet.unmapped], [52 * M, 5 * M, 0, []]);
+
 // --- B03: trả tiền mua tài sản cố định qua 331 ---
 const start: StoredJournalDoc = { id: 'opening-balance-MIG', kind: 'OPENING_BALANCE', entity: 'MIG', entryDate: '2026-01-01', status: 'APPROVED', lines: [{ account: '1121', debit: 900 * M, credit: 0 }, { account: '331', partner: 'NCC Cũ', debit: 0, credit: 100 * M }, { account: '4111', debit: 0, credit: 800 * M }] };
 const machine = (partner: string): L[] => [['2112', '331', 50 * M, partner], ['1332', '331', 5 * M, partner]];
@@ -129,6 +156,9 @@ assert.deepEqual([cash(owed, '21'), codes(owed).includes('CF_SUPPLIER')], [0, tr
 // Trả quá giá mua: phần vượt để mã 02. Kỳ sau chỉ còn phần chưa trả.
 const over = report([start, gj('2026-02-01', machine('NCC Máy')), pc('2026-02-10', '331', '1121', 40 * M, 'NCC Máy'), pc('2026-04-10', '331', '1121', 25 * M, 'NCC Máy')], 2026, { from: '2026-04-01', to: '2026-06-30' });
 assert.deepEqual([cash(over, '21'), cash(over, '02')], [-15 * M, -10 * M]);
+// Trả lại máy, bù trừ công nợ: giảm phần còn phải trả cho tài sản. Mua 55, trả lại 22, chi 55 thì chỉ 33 ở mã 21.
+const returned = report([start, gj('2026-02-01', machine('NCC Máy')), gj('2026-02-05', [['331', '2112', 20 * M, 'NCC Máy'], ['331', '1332', 2 * M, 'NCC Máy']]), pc('2026-02-10', '331', '1121', 55 * M, 'NCC Máy')]);
+assert.deepEqual([cash(returned, '21'), cash(returned, '02')], [-33 * M, -22 * M]);
 // Nhà cung cấp hàng hóa bình thường thì không bị báo.
 assert.ok(!codes(report([start, gj('2026-02-01', [['152', '331', 9 * M, 'NCC Vải']]), pc('2026-02-10', '331', '1121', 9 * M, 'NCC Vải')])).includes('CF_SUPPLIER'));
 // Thanh lý: nhắc khi mã 22 bằng 0, lên đúng mã khi có tài khoản con của 711.
@@ -143,12 +173,16 @@ const name = (list: ReturnType<typeof effectiveChart>, code: string) => list.fin
 const [now, old] = [effectiveChart([]), effectiveChart([], 'TT200')];
 assert.deepEqual(['112', '155', '242', '419'].map((c) => name(now, c)), ['Tiền gửi không kỳ hạn', 'Sản phẩm', 'Chi phí chờ phân bổ', 'Cổ phiếu mua lại của chính mình']);
 assert.deepEqual(['112', '155', '242', '419'].map((c) => name(old, c)), ['Tiền gửi Ngân hàng', 'Thành phẩm', 'Chi phí trả trước', 'Cổ phiếu quỹ']);
-assert.equal(chartAccount('3431')?.name, 'Mệnh giá trái phiếu');
+assert.deepEqual(['1383', '2151', '2414', '3525', '6275', '6415', '82112'].map((c) => name(now, c)), ['Thuế tiêu thụ đặc biệt của hàng nhập khẩu', 'Súc vật nuôi cho sản phẩm định kỳ', 'Nâng cấp, cải tạo tài sản cố định', 'Dự phòng phải trả khác', 'Thuế, phí, lệ phí', 'Thuế, phí, lệ phí', 'Chi phí thuế thu nhập doanh nghiệp bổ sung theo quy định về thuế tối thiểu toàn cầu']);
+assert.equal(name(old, '6415'), 'Chi phí bảo hành');
+assert.ok(![...now, ...old].some((a) => /chờ đối chiếu/.test(a.name)) && !B01_TT99.some((item) => /TK \d/.test(item.label)));
 assert.deepEqual([chartAccount('82111')?.parent, chartAccount('82111')?.level], ['8211', 3]);
 const selectable = (list: ReturnType<typeof effectiveChart>, code: string) => openAccounts(list).some((a) => a.code === code);
 // Tài khoản đã bỏ: đọc được tên, không chọn được từ 2026; năm 2025 vẫn chọn được. Tài khoản mới thì ngược lại.
 assert.deepEqual([name(now, '441') !== undefined, selectable(now, '441'), selectable(old, '441')], [true, false, true]);
 assert.deepEqual([selectable(now, '332'), selectable(old, '332')], [true, false]);
+// 3433 không thuộc thông tư nào: đọc được, không chọn mới ở cả hai năm.
+assert.deepEqual([name(now, '3433'), selectable(now, '3433'), selectable(old, '3433'), selectable(now, '34313'), selectable(old, '34313')], ['Phụ trội trái phiếu', false, false, true, true]);
 // Pháp nhân tự mở lại thì chọn được, và đổi tên không làm mất trạng thái đó.
 const reopened = setAccountActive([], '441', true, audit);
 assert.ok(reopened.ok && selectable(effectiveChart(reopened.rows), '441'));

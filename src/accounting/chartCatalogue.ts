@@ -51,8 +51,6 @@ export interface ChartDiffRow {
   reason: string;
   baseName: string;
   currentName: string;
-  /** Cảnh báo khi mã Thông tư 200 bị file đặt nghĩa khác, nhất là 3431/3432. */
-  notable: string;
 }
 
 export interface ChartImportDiff {
@@ -103,21 +101,6 @@ export function parentCodeFor(code: string, known: ReadonlySet<string>): string 
 function cleanText(value: unknown, max: number): string {
   if (typeof value !== 'string') return '';
   return value.trim().replace(/\s+/g, ' ').slice(0, max);
-}
-
-/**
- * 3431/3432 của MVN không cùng nghĩa với Thông tư 200.
- * Preview phải chỉ rõ hai tên, và không ghi đè tên Thông tư 200 nếu người dùng không chọn.
- */
-export function notableNameGap(code: string, baseName: string, fileName: string): string {
-  if (sameAccountName(baseName, fileName)) return '';
-  if (code === '3431') {
-    return `Mã 3431 theo Thông tư 200 là «${baseName}» (mệnh giá). MVN dùng mã này cho trái phiếu thường, không phải mệnh giá. File đang ghi «${fileName}». Giữ tên Thông tư 200 nếu không chọn dùng tên trong file.`;
-  }
-  if (code === '3432') {
-    return `Mã 3432 theo Thông tư 200 là «${baseName}» (chiết khấu). MVN dùng mã này cho trái phiếu chuyển đổi, không phải chiết khấu. File đang ghi «${fileName}». Giữ tên Thông tư 200 nếu không chọn dùng tên trong file.`;
-  }
-  return '';
 }
 
 export function chartDocId(entity: CompanyEntity): string {
@@ -499,11 +482,10 @@ function isSummaryLine(cells: readonly string[], codeIndex: number): boolean {
   return false;
 }
 
-function blankDiff(partial: Omit<ChartDiffRow, 'reason' | 'baseName' | 'currentName' | 'notable' | 'parent' | 'level'> & {
+function blankDiff(partial: Omit<ChartDiffRow, 'reason' | 'baseName' | 'currentName' | 'parent' | 'level'> & {
   reason?: string;
   baseName?: string;
   currentName?: string;
-  notable?: string;
   parent?: string;
   level?: AccountLevel | null;
 }): ChartDiffRow {
@@ -513,7 +495,6 @@ function blankDiff(partial: Omit<ChartDiffRow, 'reason' | 'baseName' | 'currentN
     reason: '',
     baseName: '',
     currentName: '',
-    notable: '',
     ...partial
   };
 }
@@ -609,7 +590,6 @@ export function diffChartImport(matrix: readonly (readonly string[])[], current:
     if (base || stored) {
       const baseName = base?.name || '';
       const currentName = stored?.name || baseName;
-      const notable = base ? notableNameGap(row.code, base.name, row.name) : '';
       if (sameAccountName(row.name, currentName)) {
         rows.push(
           blankDiff({
@@ -619,7 +599,6 @@ export function diffChartImport(matrix: readonly (readonly string[])[], current:
             parent: base?.parent || stored?.parent || '',
             baseName,
             currentName,
-            notable: base && !sameAccountName(row.name, base.name) ? notable : '',
             reason: 'Đã có, cùng tên đang dùng.'
           })
         );
@@ -637,7 +616,6 @@ export function diffChartImport(matrix: readonly (readonly string[])[], current:
             parent: base.parent || '',
             baseName,
             currentName,
-            notable,
             reason: `Tên trong file khác tên theo chế độ kế toán «${baseName}». ${keep}`
           })
         );

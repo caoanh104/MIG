@@ -19,6 +19,7 @@ import type {
   UnassignedBankLine
 } from './types';
 import { asCompanyEntity, isStoredCatalogue, receiptJournalId, roundMoney } from './posting';
+import { regimeOfDay } from './regime';
 
 export function isoDate(year: number, month: number, day: number): string {
   const m = String(month).padStart(2, '0');
@@ -205,7 +206,7 @@ export function buildBankDetail(
   if (period.to < account.openingDate) {
     return { account, period, opening: 0, lines: [], periodDebit: 0, periodCredit: 0, closing: 0 };
   }
-  const chart = effectiveChartFor(entries, account.entity);
+  const chart = effectiveChartFor(entries, account.entity, regimeOfDay(period.to));
   const movements = entries
     .map((entry) => movementForAccount(entry, account, chart, banks))
     .filter((item): item is Movement => item !== null)

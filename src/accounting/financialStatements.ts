@@ -49,6 +49,8 @@ export interface StatementItem {
   provisionalResult?: boolean;
   /** Mã 141: cộng chi phí sản xuất chưa kết chuyển sang 154. */
   provisionalWip?: boolean;
+  /** Dòng "trong đó" (411a, 411b): số đã nằm ở dòng trên, không cộng vào tổng. */
+  memo?: boolean;
 }
 
 export const D = (...prefixes: string[]): LineSource => ({ side: 'D', prefixes });
@@ -137,7 +139,8 @@ export const B01_ITEMS: readonly StatementItem[] = [
     label: '9. Phải trả ngắn hạn khác',
     sources: [{ side: 'C', prefixes: ['338', '138', '141', '344'], exclude: ['3387'] }]
   },
-  { code: '320', label: '10. Vay và nợ thuê tài chính ngắn hạn', sources: [C('341')] },
+  // Trái phiếu thường lấy số thuần: mệnh giá trừ chiết khấu cộng phụ trội.
+  { code: '320', label: '10. Vay và nợ thuê tài chính ngắn hạn', sources: [{ side: 'C', prefixes: ['341', '343'], exclude: ['3432'] }] },
   { code: '321', label: '11. Dự phòng phải trả ngắn hạn', sources: [C('352')] },
   { code: '322', label: '12. Quỹ khen thưởng, phúc lợi', sources: [C('353')] },
   { code: '323', label: '13. Quỹ bình ổn giá', sources: [C('357')] },
@@ -359,7 +362,7 @@ function balanceValues(balances: Balances, items: readonly StatementItem[], prov
 
 /** Số dư cuối kỳ không lên chỉ tiêu nào của B01: TK chưa có chỉ tiêu, hoặc dư ngược tính chất. */
 function uncovered(balances: Balances, items: readonly StatementItem[]): Pick<BalanceSheet, 'unmapped' | 'reversed'> {
-  const sources = items.flatMap((item) => (item.sources || []).map((source) => ({ source, sign: Number(item.code.charAt(0)) <= 2 ? 1 : -1 })));
+  const sources = items.filter((item) => !item.memo).flatMap((item) => (item.sources || []).map((source) => ({ source, sign: Number(item.code.charAt(0)) <= 2 ? 1 : -1 })));
   const groups = new Map<string, { mapped: boolean; leaves: NodeTotals[] }>();
   for (const n of balances.leaves.values()) {
     if (RESULT_CLASS_DIGITS.includes(n.code.charAt(0))) continue;

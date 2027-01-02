@@ -128,9 +128,8 @@ const ROWS: readonly (readonly [string, string])[] = [
   ['3411', 'Các khoản đi vay'],
   ['3412', 'Nợ thuê tài chính'],
   ['343', 'Trái phiếu phát hành'],
-  ['3431', 'Mệnh giá trái phiếu'],
-  ['3432', 'Chiết khấu trái phiếu'],
-  ['3433', 'Phụ trội trái phiếu'],
+  ['3431', 'Trái phiếu thường'],
+  ['3432', 'Trái phiếu chuyển đổi'],
   ['344', 'Nhận ký quỹ, ký cược'],
   ['347', 'Thuế thu nhập hoãn lại phải trả'],
   ['352', 'Dự phòng phải trả'],
@@ -233,14 +232,25 @@ export function standardAccounts(regime: Regime = 'TT99'): readonly ChartAccount
   return STANDARD[regime];
 }
 
+/** Cấp 3 dùng chung cho cả hai thông tư. */
+const DETAIL_ROWS: readonly (readonly [string, string])[] = [
+  ['34311', 'Mệnh giá trái phiếu'],
+  ['34312', 'Chiết khấu trái phiếu'],
+  ['34313', 'Phụ trội trái phiếu']
+];
+
+/** Mã phần mềm từng có nhưng không thuộc thông tư nào: chỉ giữ để đọc chứng từ đã ghi. */
+const RETIRED_ROWS: readonly (readonly [string, string])[] = [['3433', 'Phụ trội trái phiếu']];
+const RETIRED_CODES = new Set(RETIRED_ROWS.map(([code]) => code));
+
 const ADDED_CODES = new Set(TT99_ADDED.map(([code]) => code));
 
 function standardFor(regime: Regime): readonly ChartAccount[] {
-  const added = TT99_ADDED.map(([code, name]) => toAccount(code, name));
+  const added = [...DETAIL_ROWS, ...RETIRED_ROWS, ...TT99_ADDED].map(([code, name]) => toAccount(code, name));
   return [...CHART_OF_ACCOUNTS, ...added]
     .map((account) => {
       const name = regime === 'TT99' ? TT99_RENAMED[account.code] || account.name : account.name;
-      const outside = regime === 'TT99' ? TT99_DROPPED.has(account.code) : ADDED_CODES.has(account.code);
+      const outside = RETIRED_CODES.has(account.code) || (regime === 'TT99' ? TT99_DROPPED.has(account.code) : ADDED_CODES.has(account.code));
       return outside ? { ...account, name, outside } : { ...account, name };
     })
     .sort((a, b) => a.code.localeCompare(b.code));

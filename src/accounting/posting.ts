@@ -277,6 +277,7 @@ export function isStoredCatalogue(entry: { id?: string; kind?: string; voucherKi
 
 /** Câu báo khi chọn mã không thuộc chế độ kế toán của ngày chứng từ (Thông tư 99 áp dụng từ 01/01/2026). */
 export function outsideAccountMessage(code: string): string {
+  if (code === '3433') return 'Tài khoản 3433 không có trong chế độ kế toán. Phụ trội trái phiếu ghi vào 34313.';
   if (!TT99_DROPPED.has(code)) return `Tài khoản ${code} chỉ có từ Thông tư 99, áp dụng cho chứng từ từ 01/01/2026.`;
   return `Tài khoản ${code} đã bỏ theo Thông tư 99, không dùng cho chứng từ từ 01/01/2026. Nếu cần ghi để chuyển số dư cũ, Kế toán trưởng bấm Dùng lại ở Hệ thống tài khoản.`;
 }
