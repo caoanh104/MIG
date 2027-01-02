@@ -140,6 +140,16 @@ export async function planStockWrite(
   if (action === 'voucherPost') {
     const v = cleanVoucher(input as unknown as VoucherInput, now);
     if (typeof v === 'string') return bad(v);
+    // Khóa lần gửi do giao diện đặt: mất mạng rồi bấm ghi lại thì trả phiếu đã ghi, không ghi phiếu thứ hai.
+    const requestKey = typeof input.requestKey === 'string' && /^[A-Za-z0-9-]{8,64}$/.test(input.requestKey) ? input.requestKey : '';
+    const voucherId = requestKey ? `vc-${entity}-${requestKey}` : newId('vc');
+    if (requestKey) {
+      const done = await read(stockPath(voucherId));
+      if (done) {
+        if (done.createdByUid !== w.uid) return bad('Khóa lần gửi đã được dùng. Mở lại form lập phiếu rồi ghi lại.');
+        return { ok: true, id: voucherId, writes: [] };
+      }
+    }
     const contractId = idOk(input.contractId) ? input.contractId : '';
     const lotId = idOk(input.lotId) ? input.lotId : '';
     const orderPurpose = (ORDER_PURPOSES[v.type] || []).includes(v.purpose);
@@ -147,13 +157,13 @@ export async function planStockWrite(
     if (v.type === 'XUAT' && v.purpose === 'BAN_HANG' && contractId) {
       if (lotId) return bad('Phiếu xuất bán không gắn lô sản xuất.');
       const callOffId = idOk(input.callOffId) ? input.callOffId : '';
-      return planSaleDelivery(w, v, await loadVoucherLook(v, read, query, now), { contractId, callOffId }, read, query, now, newId('vc'));
+      return planSaleDelivery(w, v, await loadVoucherLook(v, read, query, now), { contractId, callOffId }, read, query, now, voucherId);
     }
     if (v.purpose === 'SX_DON' && !contractId) return bad('Xuất sản xuất theo đơn: chọn hợp đồng.');
     if ((contractId || lotId) && !orderPurpose) return bad('Chỉ phiếu xuất sản xuất theo đơn, nhập thành phẩm, trả lại vật tư mới gắn hợp đồng.');
     if (lotId && !contractId) return bad('Chọn hợp đồng của lô.');
     const look = await loadVoucherLook(v, read, query, now);
-    if (!contractId) return postVoucher(w, v, look, now, newId('vc'));
+    if (!contractId) return postVoucher(w, v, look, now, voucherId);
 
     const [contract, bom, lot, reservation] = await Promise.all([
       read(`${CONTRACT_COLLECTION}/${contractId}`),
@@ -168,7 +178,6 @@ export async function planStockWrite(
       if (gate) return { ok: false, code: 'failed-precondition', message: gate };
     }
     if (lotId && (!lot || lot.contractId !== contractId)) return bad('Lô không thuộc hợp đồng đã chọn.');
-    const voucherId = newId('vc');
     const posted = postVoucher(w, v, look, now, voucherId, {
       links: { contractId, contractCode: String(contract.code || '').slice(0, 64), lotId, lotCode: lot ? String(lot.lotCode || '').slice(0, 64) : '' },
       ownReserved: v.purpose === 'SX_DON' ? ownReserved(reservation) : undefined,

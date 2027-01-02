@@ -136,6 +136,20 @@ export function voucherDraftIssue(input: {
   return '';
 }
 
+export interface SendAttempt {
+  key: string;
+  body: string;
+}
+
+/**
+ * Khóa lần gửi phiếu kho. Gửi lỗi (mất mạng) rồi bấm lại với đúng nội dung cũ thì dùng lại khóa, máy chủ nhận ra phiếu
+ * đã ghi và không ghi lần hai. Nội dung đổi thì là phiếu khác, sinh khóa mới. Ghi xong thì giao diện bỏ khóa.
+ */
+export function sendAttempt(previous: SendAttempt | null, payload: unknown, newKey: () => string): SendAttempt {
+  const body = JSON.stringify(payload);
+  return previous && previous.body === body ? previous : { key: newKey(), body };
+}
+
 /** Kho ghi phiếu: kho đã chọn, hoặc kho duy nhất đang dùng. */
 export function voucherWarehouse(picked: string, activeWarehouseCodes: readonly string[]): string {
   return picked || (activeWarehouseCodes.length === 1 ? activeWarehouseCodes[0] : '');
