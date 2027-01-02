@@ -151,7 +151,9 @@ export default function InputInvoiceList(props: Props) {
               )}
               {open !== 0 && (
                 <div className="mt-1 text-amber-800">
-                  {inv.receipts.length ? `Còn ${vnd(open)} đ tiền hàng chưa có phiếu nhập.` : 'Chưa có phiếu nhập kho.'} Tiền hàng chỉ lên sổ khi có phiếu nhập.
+                  {open < 0
+                    ? `Phiếu nhập đã gắn cao hơn hóa đơn ${vnd(-open)} đ, chưa ghi chênh lệch.`
+                    : `${inv.receipts.length ? `Còn ${vnd(open)} đ tiền hàng chưa có phiếu nhập.` : 'Chưa có phiếu nhập kho.'} Tiền hàng chỉ lên sổ khi có phiếu nhập.`}
                 </div>
               )}
               <div className="mt-2 flex flex-wrap items-start gap-2 empty:hidden">
@@ -169,9 +171,9 @@ export default function InputInvoiceList(props: Props) {
                     onConfirm={(reason) => reject(item, reason)}
                   />
                 )}
-                {mayPrepare && open > 0 && (
+                {mayPrepare && (open > 0 || (open < 0 && inv.receipts.length > 0)) && (
                   <button type="button" onClick={() => setAttaching(attaching === item.id ? '' : item.id)} className="rounded-lg border border-slate-300 bg-white px-2 py-1">
-                    Gắn phiếu nhập
+                    {inv.receipts.length ? 'Xử lý phần lệch' : 'Gắn phiếu nhập'}
                   </button>
                 )}
                 {mayPrepare && isLiveInvoice(item) && inv.waiting && (
@@ -220,9 +222,11 @@ function AttachReceipts({ item, open, entries, entity, todayIso, actorName, rece
   const coverage = receiptCoverage(invoices);
   const left = (r: PurchaseReceipt) => r.total - (coverage.get(r.id) || 0);
   const key = partnerKey(item.invoice.supplier);
-  const rows = receipts.filter((r) => !paidByAdvance(r) && left(r) > 0 && (!r.supplier || partnerKey(r.supplier) === key));
+  const linked = item.invoice.receipts.length > 0;
+  const rows = receipts.filter((r) => open > 0 && !paidByAdvance(r) && left(r) > 0 && (!r.supplier || partnerKey(r.supplier) === key));
   const chosen = rows.filter((r) => ids.includes(r.id));
   const match = matchGoods(open, chosen, coverage);
+  const ready = chosen.length > 0 || (linked && difference === 'POST');
 
   const save = async () => {
     const plan = planAttach({ item, entries, receipts: chosen, difference, differenceAccount: account, entryDate, knownAccount: (code) => accounts.some((a) => a.code === code), preparedBy: actorName });
@@ -232,9 +236,17 @@ function AttachReceipts({ item, open, entries, entity, todayIso, actorName, rece
     }
     setBusy(true);
     try {
-      if (plan.journal) await onSave(plan.journal);
-      await onSave(plan.update);
-      onShowToast(plan.journal ? 'Đã gắn phiếu nhập. Phần chênh lệch chờ Kế toán trưởng duyệt.' : 'Đã gắn phiếu nhập vào hóa đơn.', 'success');
+      // Gắn phiếu trước, ghi chênh lệch sau: lỗi giữa chừng thì phần lệch vẫn hiện trên hóa đơn để lập lại, không có chứng từ mồ côi.
+      if (plan.update) await onSave(plan.update);
+      if (plan.journal) {
+        try {
+          await onSave(plan.journal);
+        } catch (error) {
+          onShowToast(`${plan.update ? 'Đã gắn phiếu nhập nhưng chưa' : 'Chưa'} lập được phần chênh lệch. ${saveErrorText(error, 'Bấm Xử lý phần lệch để lập lại.')}`, 'error');
+          return;
+        }
+      }
+      onShowToast(plan.journal ? `${plan.update ? 'Đã gắn phiếu nhập. Phần' : 'Đã lập phần'} chênh lệch chờ Kế toán trưởng duyệt.` : 'Đã gắn phiếu nhập vào hóa đơn.', 'success');
       onClose();
     } catch (error) {
       onShowToast(saveErrorText(error, 'Không gắn được phiếu nhập.'), 'error');
@@ -245,8 +257,8 @@ function AttachReceipts({ item, open, entries, entity, todayIso, actorName, rece
 
   return (
     <div className="mt-2 space-y-2 rounded-lg border border-slate-300 bg-slate-50 p-2">
-      <div className="font-semibold">Chọn phiếu nhập của {item.invoice.supplier} (hóa đơn còn {vnd(open)} đ tiền hàng)</div>
-      {rows.length === 0 && <p className="text-slate-600">Chưa có phiếu nhập nào của nhà cung cấp này còn thiếu hóa đơn.</p>}
+      <div className="font-semibold">{open > 0 ? `Chọn phiếu nhập của ${item.invoice.supplier} (hóa đơn còn ${vnd(open)} đ tiền hàng)` : 'Ghi phần chênh lệch với phiếu nhập đã gắn'}</div>
+      {open > 0 && rows.length === 0 && <p className="text-slate-600">Chưa có phiếu nhập nào của nhà cung cấp này còn thiếu hóa đơn.</p>}
       {rows.map((r) => (
         <label key={r.id} className="flex items-start gap-2 rounded-lg bg-white px-2 py-1.5">
           <input
@@ -263,15 +275,17 @@ function AttachReceipts({ item, open, entries, entity, todayIso, actorName, rece
           </span>
         </label>
       ))}
-      {chosen.length > 0 && match.difference !== 0 && (
+      {(chosen.length > 0 || linked) && match.difference !== 0 && (
         <Notice>
           <div className="font-bold">
             Tiền hàng hóa đơn {match.difference > 0 ? 'cao hơn' : 'thấp hơn'} phiếu nhập {vnd(Math.abs(match.difference))} đ.
           </div>
-          <label className="mt-1 flex items-center gap-2">
-            <input type="radio" name={`attach-${item.id}`} checked={difference === 'PARTIAL'} onChange={() => setDifference('PARTIAL')} />
-            {match.difference > 0 ? 'Phần còn lại sẽ có phiếu nhập sau' : 'Phần còn lại của phiếu nhập sẽ có hóa đơn khác'}
-          </label>
+          {chosen.length > 0 && (
+            <label className="mt-1 flex items-center gap-2">
+              <input type="radio" name={`attach-${item.id}`} checked={difference === 'PARTIAL'} onChange={() => setDifference('PARTIAL')} />
+              {match.difference > 0 ? 'Phần còn lại sẽ có phiếu nhập sau' : 'Phần còn lại của phiếu nhập sẽ có hóa đơn khác'}
+            </label>
+          )}
           <label className="mt-1 flex items-center gap-2">
             <input type="radio" name={`attach-${item.id}`} checked={difference === 'POST'} onChange={() => setDifference('POST')} /> Ghi chênh lệch vào tài khoản
           </label>
@@ -287,8 +301,8 @@ function AttachReceipts({ item, open, entries, entity, todayIso, actorName, rece
         <button type="button" onClick={onClose} className={btn}>
           Đóng
         </button>
-        <button type="button" onClick={save} disabled={busy || !chosen.length} title={chosen.length ? undefined : 'Chọn phiếu nhập trước'} className={btnDark}>
-          {busy ? 'Đang lưu…' : 'Gắn vào hóa đơn'}
+        <button type="button" onClick={save} disabled={busy || !ready} title={ready ? undefined : linked ? 'Chọn phiếu nhập hoặc cách ghi phần lệch' : 'Chọn phiếu nhập trước'} className={btnDark}>
+          {busy ? 'Đang lưu…' : chosen.length ? 'Gắn vào hóa đơn' : 'Lập phần chênh lệch'}
         </button>
       </div>
     </div>

@@ -322,7 +322,7 @@ const undecided = planAttach({ ...attachInput, difference: '' });
 assert.ok(!undecided.ok && /lệch 500\.000 đ/.test(undecided.error));
 const attach = planAttach({ ...attachInput, difference: 'POST' });
 assert.ok(attach.ok && attach.journal);
-if (attach.ok && attach.journal) {
+if (attach.ok && attach.journal && attach.update) {
   assert.deepEqual(short(attach.journal as unknown as StoredJournalDoc), ['632/331 500000']);
   assert.equal(attach.journal.id, `${hd7.id}-cl`);
   assert.deepEqual([attach.update.amount, attach.update.status, attach.update.lines], [hd7.amount, hd7.status, hd7.lines], 'gắn phiếu không đổi số tiền, trạng thái, bút toán');
@@ -330,7 +330,30 @@ if (attach.ok && attach.journal) {
 }
 assert.equal(openGoods(item7(), entries), 0);
 // Chênh lệch bị Kế toán trưởng từ chối thì 500.000 lại hiện là chưa xử lý.
-assert.equal(openGoods(item7(), entries.map((e) => (e.id === `${hd7.id}-cl` ? ({ ...e, status: 'REJECTED' } as StoredJournalDoc) : e))), 500 * K);
+const refused = entries.map((e) => (e.id === `${hd7.id}-cl` ? ({ ...e, status: 'REJECTED' } as StoredJournalDoc) : e));
+assert.equal(openGoods(item7(), refused), 500 * K);
+// Phiếu nhập đã gắn đủ nên không còn phiếu để chọn: lập lại riêng phần lệch, id mới, không đụng hóa đơn.
+const retry = planAttach({ ...attachInput, item: item7(), entries: refused, receipts: [], difference: 'POST' });
+assert.ok(retry.ok && retry.journal && retry.update === null);
+if (retry.ok && retry.journal) {
+  assert.deepEqual([retry.journal.id, ...short(retry.journal as unknown as StoredJournalDoc)], [`${hd7.id}-cl-2`, '632/331 500000']);
+  const again = [...refused, retry.journal as unknown as StoredJournalDoc];
+  assert.equal(openGoods(item7(), again), 0);
+  // Đã xử lý xong thì bấm lại không ghi lần hai.
+  const twice = planAttach({ ...attachInput, item: item7(), entries: again, receipts: [], difference: 'POST' });
+  assert.ok(!twice.ok && /không còn lệch/.test(twice.error));
+}
+// Hóa đơn chưa gắn phiếu nhập nào thì không ghi lệch suông.
+assert.ok(!planAttach({ ...attachInput, receipts: [], difference: 'POST' }).ok);
+// Gắn phiếu xong mà chứng từ chênh lệch chưa lưu được: phần lệch vẫn còn để lập lại, không có chứng từ thừa.
+if (attach.ok && attach.update) assert.equal(openGoods(item7(), entries.filter((e) => e.id !== `${hd7.id}-cl`)), 500 * K);
+// Hóa đơn thấp hơn phiếu nhập: 8.000.000 so với 8.500.000, ghi Nợ 331 Có 632.
+{
+  const low = { ...attachInput.item, invoice: { ...attachInput.item.invoice, net: 8 * M } };
+  const down = planAttach({ ...attachInput, entries: [low.doc], item: low, difference: 'POST' });
+  assert.ok(down.ok && down.journal);
+  if (down.ok && down.journal) assert.deepEqual(short(down.journal as unknown as StoredJournalDoc), ['331/632 500000']);
+}
 
 // --- Một phiếu nhập hai hóa đơn: 4.000.000 = 1.500.000 + 2.500.000 ---
 const part = { supplier: BAO_BI, taxId: '0313334445', series: 'C26TBB', receiptIds: ['v3'] };

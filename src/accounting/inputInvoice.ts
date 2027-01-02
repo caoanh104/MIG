@@ -779,7 +779,11 @@ export function inputInvoicePayload(input: {
   };
 }
 
-/** Gắn phiếu nhập về sau vào hóa đơn đã nhập. Phần lệch: để chờ phiếu, hóa đơn khác (PARTIAL) hoặc ghi sổ (POST). */
+/**
+ * Gắn phiếu nhập về sau vào hóa đơn đã nhập. Phần lệch: để chờ phiếu, hóa đơn khác (PARTIAL) hoặc ghi sổ (POST).
+ * Không chọn thêm phiếu nhập (`update` null): chỉ ghi phần còn lệch của hóa đơn đã có phiếu nhập, khi chứng từ chênh lệch
+ * trước bị từ chối hoặc phần hàng còn lại không về nữa.
+ */
 export function planAttach(input: {
   item: StoredInputInvoice;
   entries: readonly StoredJournalDoc[];
@@ -789,10 +793,11 @@ export function planAttach(input: {
   entryDate: string;
   knownAccount: (code: string) => boolean;
   preparedBy: string;
-}): { ok: false; error: string } | { ok: true; update: { id: string } & Record<string, unknown>; journal: ({ id: string } & Record<string, unknown>) | null } {
+}): { ok: false; error: string } | { ok: true; update: ({ id: string } & Record<string, unknown>) | null; journal: ({ id: string } & Record<string, unknown>) | null } {
   const { item, entries, receipts: chosen } = input;
   const fail = (error: string) => ({ ok: false as const, error });
-  if (!chosen.length) return fail('Chọn phiếu nhập.');
+  const remainderOnly = !chosen.length && item.invoice.receipts.length > 0 && input.difference === 'POST';
+  if (!chosen.length && !remainderOnly) return fail('Chọn phiếu nhập.');
   if (chosen.some(paidByAdvance)) return fail('Phiếu nhập mua bằng tiền tạm ứng không thuộc công nợ nhà cung cấp.');
   const wrong = chosen.find((r) => r.supplier && partnerKey(r.supplier) !== partnerKey(item.invoice.supplier));
   if (wrong) return fail(`Phiếu nhập ${wrong.code} của "${wrong.supplier}", hóa đơn của "${item.invoice.supplier}".`);
@@ -808,7 +813,8 @@ export function planAttach(input: {
       if (!isIsoDate(input.entryDate)) return fail('Chọn ngày hạch toán.');
       const up = match.difference > 0;
       links = chosen.map((r) => ({ id: r.id, code: r.code, amount: r.total - (coverage.get(r.id) || 0) }));
-      const note = `Chênh lệch tiền hàng hóa đơn ${invoiceLabel(item.invoice)} so với phiếu nhập ${chosen.map((r) => r.code).join(', ')}`;
+      const codes = [...item.invoice.receipts.map((r) => r.code || r.id), ...chosen.map((r) => r.code)];
+      const note = `Chênh lệch tiền hàng hóa đơn ${invoiceLabel(item.invoice)} so với phiếu nhập ${[...new Set(codes)].join(', ')}`;
       journal = {
         ...journalPayload({
           entity: item.entity,
@@ -825,6 +831,7 @@ export function planAttach(input: {
       return fail(`Tiền hàng lệch ${fmt(Math.abs(match.difference))} đ. Chọn cách xử lý phần lệch.`);
     }
   }
+  if (remainderOnly) return journal ? { ok: true, journal, update: null } : fail('Hóa đơn này không còn lệch tiền hàng.');
   const merged = new Map(item.invoice.receipts.map((r) => [r.id, { ...r }]));
   for (const link of links) merged.set(link.id, { ...link, amount: link.amount + (merged.get(link.id)?.amount || 0) });
   return {
