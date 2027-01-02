@@ -650,7 +650,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
   const [careCustId, setCareCustId] = useState('');
   const [careTitle, setCareTitle] = useState('');
   const [careType, setCareType] = useState<ERPCustomerCareRecord['type']>('RENEWAL');
-  const [careCsat, setCareCsat] = useState<number>(5);
+  const [careCsat, setCareCsat] = useState<number | ''>('');
   const [careActionPlan, setCareActionPlan] = useState('');
 
   // --- KD11 State: New Warranty Ticket ---
@@ -948,7 +948,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
         bomSummary: reportSurveyBom.trim(),
         salesOwner: act.assignedTo || actorName,
         technicalEngineer: 'Đội Kỹ thuật Triển khai & R&D MIG',
-        status: 'SOLUTION_APPROVED',
+        status: 'PROPOSED',
         entity: act.entity,
         updatedAt: new Date().toISOString()
       };
@@ -2047,8 +2047,8 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
       type: careType || 'PERIODIC_CARE',
       title: careTitle.trim(),
       careDate: new Date().toLocaleDateString('vi-VN'),
-      csatScore: Number.isFinite(careCsat) ? careCsat : undefined,
-      feedback: careActionPlan.trim() || 'Khách hàng hài lòng với độ ổn định của thiết bị và nền tảng MIG.',
+      csatScore: careType === 'CSAT_SURVEY' && careCsat !== '' ? careCsat : undefined,
+      feedback: careActionPlan.trim(),
       actionPlan: `Theo dõi định kỳ và đề xuất gói mở rộng dịch vụ năm ${vietnamYear() + 1}`,
       renewalDate: endOfYear(),
       status: 'IN_PROGRESS',
@@ -2060,6 +2060,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
       await upsertCustomerCare(newCare);
       setCareTitle('');
       setCareActionPlan('');
+      setCareCsat('');
       careDraft.clearSavedDraft();
       onShowToast(`Đã ghi nhận phiếu Chăm sóc / Tái ký ${newCare.code}!`, 'success');
     } catch (err) {
@@ -2182,14 +2183,13 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
       warrantyCoverage: owner ? (isUnderWarranty ? 'FREE_WARRANTY' : 'PAID_SERVICE') : 'PENDING_VERIFICATION',
       warrantyExpireDate: owner?.warrantyExpireDate || 'Chưa cập nhật',
       issueDescription: wtIssue.trim(),
-      technicalDiagnosis: 'Đang kiểm tra log thiết bị và đo kiểm bo mạch tại Trung tâm Bảo hành MIG.',
+      technicalDiagnosis: 'Chưa có kết quả kiểm tra.',
       solution: solution || undefined,
       step: 'RECEIVED',
       priority: wtPriority,
       slaTargetHours: 2,
-      slaActualHours: 0.5,
-      repairFee: owner && !isUnderWarranty ? 450000 : 0,
-      assignedEngineer: 'KS. Trần Quốc Bảo (TT Bảo hành & Dịch vụ KT)',
+      repairFee: 0,
+      assignedEngineer: 'Chưa phân công',
       receivedDate: new Date().toLocaleDateString('vi-VN'),
       entity: owner?.entity || 'MIG',
       ownerUnitId: defaultWarrantyOwner(owner?.entity || 'MIG', currentUser)?.id,
@@ -6235,6 +6235,27 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
               className="p-2 bg-white border border-slate-300 rounded-lg lg:col-span-2"
               required
             />
+            <input
+              type="text"
+              value={careActionPlan}
+              onChange={(e) => setCareActionPlan(e.target.value)}
+              aria-label="Ý kiến của khách"
+              placeholder="Ý kiến của khách (nếu có)..."
+              className="p-2 bg-white border border-slate-300 rounded-lg lg:col-span-3"
+            />
+            {careType === 'CSAT_SURVEY' && (
+              <select
+                value={careCsat}
+                onChange={(e) => setCareCsat(e.target.value ? Number(e.target.value) : '')}
+                aria-label="Điểm hài lòng khách chấm"
+                className="p-2 bg-white border border-slate-300 rounded-lg font-semibold"
+              >
+                <option value="">Khách chưa chấm điểm</option>
+                {[5, 4, 3, 2, 1].map((score) => (
+                  <option key={score} value={score}>{score}/5 điểm</option>
+                ))}
+              </select>
+            )}
             <button
               type="submit"
               className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg font-bold flex items-center justify-center gap-1.5"
@@ -6265,7 +6286,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
                   <strong>{c.renewalDate || c.expiryOrRenewalDate || '—'}</strong>
                 </div>
                 <p className="text-[11px] text-slate-600 bg-white p-2.5 rounded-lg border border-slate-200">
-                  {c.feedback || c.feedbackSummary}
+                  {c.feedback || c.feedbackSummary || 'Chưa ghi ý kiến của khách.'}
                 </p>
                 <div className="flex items-center justify-between pt-2">
                   <span className="text-[11px] text-slate-500">Phụ trách: {c.assignedTo}</span>
@@ -6305,12 +6326,13 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
             </h4>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               {entTargets.map((t) => {
-                const targetVal = t.targetRevenue ?? t.targetSignedContractValue ?? 20000000000;
-                const signedVal =
-                  t.signedRevenue ?? Math.round((t.targetSignedContractValue ?? 20000000000) * 0.84);
-                const cashVal = t.collectedCash ?? t.targetCollectedCash ?? 15000000000;
-                const signedPct = Math.min(100, Math.round((signedVal / Math.max(1, targetVal)) * 100));
-                const cashPct = Math.min(100, Math.round((cashVal / Math.max(1, targetVal)) * 100));
+                // Chỉ hiện số đã ghi. Chưa có số thực tế thì nói rõ, không suy từ chỉ tiêu.
+                const targetVal = t.targetRevenue ?? t.targetSignedContractValue;
+                const percentOf = (value: number | undefined) =>
+                  value !== undefined && targetVal ? Math.min(100, Math.round((value / targetVal) * 100)) : null;
+                const signedPct = percentOf(t.signedRevenue);
+                const cashPct = percentOf(t.collectedCash);
+                const amountText = (value: number | undefined) => (value === undefined ? 'Chưa có số' : `${value.toLocaleString('vi-VN')} đ`);
                 return (
                   <div key={t.id} className="p-4 bg-slate-50 rounded-xl border border-slate-200 space-y-2.5">
                     <div className="flex items-center justify-between">
@@ -6325,25 +6347,21 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
                     <div className="space-y-1 text-[11px]">
                       <div className="flex justify-between">
                         <span className="text-slate-500">Chỉ tiêu (Target):</span>
-                        <strong className="font-mono">{targetVal.toLocaleString('vi-VN')} đ</strong>
+                        <strong className="font-mono">{amountText(targetVal)}</strong>
                       </div>
                       <div className="flex justify-between">
-                        <span className="text-slate-500">Doanh số đã ký ({signedPct}%):</span>
-                        <strong className="font-mono text-indigo-700">
-                          {signedVal.toLocaleString('vi-VN')} đ
-                        </strong>
+                        <span className="text-slate-500">Doanh số đã ký{signedPct === null ? '' : ` (${signedPct}%)`}:</span>
+                        <strong className="font-mono text-indigo-700">{amountText(t.signedRevenue)}</strong>
                       </div>
                       <div className="flex justify-between">
-                        <span className="text-slate-500">Tiền thực thu ({cashPct}%):</span>
-                        <strong className="font-mono text-emerald-700">
-                          {cashVal.toLocaleString('vi-VN')} đ
-                        </strong>
+                        <span className="text-slate-500">Tiền thực thu{cashPct === null ? '' : ` (${cashPct}%)`}:</span>
+                        <strong className="font-mono text-emerald-700">{amountText(t.collectedCash)}</strong>
                       </div>
                     </div>
                     <div className="w-full h-2 bg-slate-200 rounded-full overflow-hidden">
                       <div
                         className="h-full bg-gradient-to-r from-indigo-600 to-emerald-500"
-                        style={{ width: `${signedPct}%` }}
+                        style={{ width: `${signedPct ?? 0}%` }}
                       />
                     </div>
                   </div>
@@ -6578,7 +6596,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
                             : 'Ngoài hạn BH (Có phí)'}
                         </span>
                         <div className="font-mono font-bold text-slate-800 mt-1">
-                          Phí: {feeVal.toLocaleString('vi-VN')} đ
+                          Phí: {feeVal > 0 || isFreeWarranty ? `${feeVal.toLocaleString('vi-VN')} đ` : 'chưa báo phí'}
                         </div>
                       </td>
                       <td className="p-3 font-mono text-[11px] text-slate-600 whitespace-nowrap">
