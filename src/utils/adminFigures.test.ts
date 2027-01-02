@@ -8,6 +8,8 @@ import { buildExportRows } from './subsystemExport';
 assert.equal(isOpenWarrantyTicket({ step: 'PROCESSING', status: 'RESOLVED' }), true);
 assert.equal(isOpenWarrantyTicket({ step: 'DELIVERED', status: 'IN_PROGRESS' }), false);
 assert.equal(isOpenWarrantyTicket({ status: 'CLOSED' }), false);
+assert.equal(isOpenWarrantyTicket({ step: 'PROCESSING', status: 'CLOSED' }), false);
+assert.equal(isOpenWarrantyTicket({ step: 'COMPLETED' }), true, 'sửa xong chưa trả khách vẫn còn việc');
 assert.equal(isOpenWarrantyTicket({}), true);
 
 const contract = {

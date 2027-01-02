@@ -187,7 +187,7 @@ export function watchAllTickets(
   onError?: (message: string) => void
 ): Unsubscribe {
   // Mới nhất trước: không xếp thì máy chủ trả theo mã tăng dần, quá 300 phiếu là phiếu mới không hiện.
-  const q = query(collection(db, 'support_tickets'), orderBy('createdAt', 'desc'), limit(300));
+  const q = query(collection(db, 'support_tickets'), orderBy('code', 'desc'), limit(300));
   return onSnapshot(
     q,
     (snap) => {

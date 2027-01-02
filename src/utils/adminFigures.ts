@@ -8,7 +8,7 @@ const DONE: readonly string[] = ['DELIVERED', 'RESOLVED', 'CLOSED'];
 
 /** Phiếu còn phải làm. Phiếu có bước xử lý thì tính theo bước, phiếu cũ thì theo trạng thái. */
 export function isOpenWarrantyTicket(ticket: Pick<ERPWarrantyTicket, 'step' | 'status'>): boolean {
-  return !DONE.includes(ticket.step || ticket.status || '');
+  return ticket.status !== 'CLOSED' && !DONE.includes(ticket.step || ticket.status || '');
 }
 
 export interface ContractSerialRow {

@@ -767,6 +767,7 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
                     fillOpacity={1}
                     fill="url(#colorThucThu)"
                   />
+                  {seeGroupFinance && (
                   <Area isAnimationActive={false}
                     type="monotone"
                     dataKey="chiPhi"
@@ -776,6 +777,7 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
                     fillOpacity={1}
                     fill="url(#colorChiPhi)"
                   />
+                  )}
                 </AreaChart>
               </ResponsiveContainer>
             </div>

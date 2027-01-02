@@ -358,12 +358,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       handleToast('Tài khoản của bạn không có quyền xuất dữ liệu của phân hệ này.', 'error');
       return;
     }
-    let rows = buildExportRows(getExportSections(activeSubsystem), {
+    const sections = getExportSections(activeSubsystem);
+    let rows = buildExportRows(sections, {
       entity: selectedEntity,
       includeCost: canViewCostAndProfit,
       includeCommission: canViewCommission
     });
-    if (rows.length === 0) {
+    // Chỉ chép bảng trên màn hình khi phân hệ không có danh sách riêng: bảng đó có thể còn dòng minh họa.
+    if (rows.length === 0 && sections.length === 0) {
       rows = sectionsFromDomTables(contentRootRef.current);
     }
     if (rows.length === 0) {
@@ -1452,7 +1454,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       customerName: item.customerName,
                       warrantyExpireDate: item.warrantyExpireDate
                     })),
-                    ...contractSerialRows(erpContracts)
+                    ...deliveredSerials
                   ].map((item) => (
                     <tr key={item.serialNumber} className="hover:bg-slate-50">
                       <td className="p-3 font-mono font-bold text-blue-700">{item.serialNumber}</td>
