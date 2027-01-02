@@ -7,6 +7,7 @@ import { downloadXlsx } from '../../../accounting/bankLedgerExport';
 import { viFromIso } from '../../../accounting/bankCatalogue';
 import {
   blankInvoice,
+  contractInvoiced,
   duplicateNumbers,
   hasExpiredRate,
   invoiceFileName,
@@ -22,6 +23,7 @@ import {
   readSettings,
   REVENUE_PURPOSE,
   revenueLines,
+  revenuePosted,
   seriesValid,
   settingsPayload,
   STATE_LABELS,
@@ -30,6 +32,7 @@ import {
   validateInvoice,
   withCurrentRates,
   withIssueDate,
+  withLines,
   type EInvoice,
   type InvoiceLine,
   type InvoiceSettings,
@@ -93,6 +96,7 @@ export default function InvoicePanel({ entries, entity, todayIso, mayPrepare, ma
   const provider = providerFor(settings);
   const entityContracts = contracts.filter((c) => c.entity === entity);
   const contract = entityContracts.find((c) => c.id === source.contractId);
+  const contractNotice = editing ? overInvoicedNotice(editing, invoices, contracts.find((c) => c.id === editing.contractId)?.value || 0) : '';
 
   const run = async (work: () => Promise<void>, ok: string) => {
     setBusy(true);
@@ -261,8 +265,8 @@ export default function InvoicePanel({ entries, entity, todayIso, mayPrepare, ma
                   </tr>
                 )}
                 {invoices.map((inv) => {
-                  const total = invoiceTotals(inv.lines).total;
-                  const revenueRef = `HD:${inv.series}-${inv.number}`;
+                  const total = invoiceTotals(inv.lines, inv.taxRounding).total;
+                  const posted = revenuePosted(inv, entries, usedRefs);
                   return (
                     <tr key={inv.id} className="align-top">
                       <td className="p-2 font-mono">
@@ -305,12 +309,12 @@ export default function InvoicePanel({ entries, entity, todayIso, mayPrepare, ma
                               Ghi số đã phát hành
                             </button>
                           )}
-                          {mayPrepare && inv.state === 'ISSUED' && !inv.revenueJournalId && !usedRefs.has(revenueRef) && (
+                          {mayPrepare && inv.state === 'ISSUED' && !posted && (
                             <button type="button" disabled={busy} onClick={() => postRevenue(inv)} className="px-2 py-1 rounded-lg border border-emerald-600 text-emerald-700 font-bold">
                               Lập bút toán doanh thu
                             </button>
                           )}
-                          {inv.state === 'ISSUED' && (inv.revenueJournalId || usedRefs.has(revenueRef)) && <span className="text-slate-500">Đã lập bút toán</span>}
+                          {inv.state === 'ISSUED' && posted && <span className="text-slate-500">Đã lập bút toán</span>}
                         </div>
                       </td>
                     </tr>
@@ -353,6 +357,9 @@ export default function InvoicePanel({ entries, entity, todayIso, mayPrepare, ma
         </div>
       )}
 
+      {view === 'list' && editing && contractNotice && (
+        <div role="alert" className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-amber-950">{contractNotice}</div>
+      )}
       {view === 'list' && editing && <InvoiceEditor invoice={editing} onChange={setEditing} onCancel={() => setEditing(null)} onSave={saveDraft} busy={busy} />}
       {view === 'vat' && <VatLedgerView invoices={invoices} entity={entity} todayIso={todayIso} onShowToast={onShowToast} />}
       {view === 'settings' && <SettingsView settings={settings} entity={entity} mayEdit={mayApprove} onSave={(next) => run(() => onSave(settingsPayload(entity, next)), 'Đã lưu cấu hình hóa đơn.')} />}
@@ -360,14 +367,23 @@ export default function InvoicePanel({ entries, entity, todayIso, mayPrepare, ma
   );
 }
 
+/** Nhắc khi hóa đơn đang lập trùng đợt thanh toán hoặc làm tổng hóa đơn vượt giá trị hợp đồng. Chỉ nhắc, không chặn. */
+function overInvoicedNotice(invoice: EInvoice, invoices: readonly EInvoice[], contractValue: number): string {
+  const others = contractInvoiced(invoices, invoice);
+  if (others.sameRequest) return 'Đợt thanh toán này đã có hóa đơn khác. Kiểm tra danh sách hóa đơn trước khi lập thêm.';
+  const total = others.total + invoiceTotals(invoice.lines, invoice.taxRounding).total;
+  if (!others.total || !contractValue || total <= contractValue) return '';
+  return `Hợp đồng ${invoice.contractCode} trị giá ${vnd(contractValue)} đ, đã lập hóa đơn ${vnd(others.total)} đ. Thêm hóa đơn này là ${vnd(total)} đ, vượt giá trị hợp đồng.`;
+}
+
 function emptyLine(rate: TaxRate = '10%'): InvoiceLine {
   return { nature: 1, code: '', name: '', unit: '', quantity: 1, unitPrice: 0, discount: 0, taxRate: rate };
 }
 
 function InvoiceEditor({ invoice, onChange, onCancel, onSave, busy }: { invoice: EInvoice; onChange: (next: EInvoice) => void; onCancel: () => void; onSave: (inv: EInvoice) => void; busy: boolean }) {
-  const totals = invoiceTotals(invoice.lines);
+  const totals = invoiceTotals(invoice.lines, invoice.taxRounding);
   const setBuyer = (patch: Partial<EInvoice['buyer']>) => onChange({ ...invoice, buyer: { ...invoice.buyer, ...patch } });
-  const setLine = (index: number, patch: Partial<InvoiceLine>) => onChange({ ...invoice, lines: invoice.lines.map((l, i) => (i === index ? { ...l, ...patch } : l)) });
+  const setLine = (index: number, patch: Partial<InvoiceLine>) => onChange(withLines(invoice, invoice.lines.map((l, i) => (i === index ? { ...l, ...patch } : l))));
   const field = (label: string, value: string, onValue: (v: string) => void, width = 'w-56') => (
     <label className="flex flex-col gap-1 font-semibold">
       {label}
@@ -457,7 +473,7 @@ function InvoiceEditor({ invoice, onChange, onCancel, onSave, busy }: { invoice:
                   </select>
                 </td>
                 <td className="p-1">
-                  <button type="button" aria-label={`Xóa dòng ${index + 1}`} onClick={() => onChange({ ...invoice, lines: invoice.lines.filter((_, i) => i !== index) })} className="p-1.5 text-slate-500 hover:text-red-600">
+                  <button type="button" aria-label={`Xóa dòng ${index + 1}`} onClick={() => onChange(withLines(invoice, invoice.lines.filter((_, i) => i !== index)))} className="p-1.5 text-slate-500 hover:text-red-600">
                     <Trash2 className="w-3.5 h-3.5" aria-hidden />
                   </button>
                 </td>
@@ -466,7 +482,7 @@ function InvoiceEditor({ invoice, onChange, onCancel, onSave, busy }: { invoice:
           </tbody>
         </table>
       </div>
-      <button type="button" onClick={() => onChange({ ...invoice, lines: [...invoice.lines, emptyLine(invoice.lines[0]?.taxRate)] })} className="font-bold text-blue-700">
+      <button type="button" onClick={() => onChange(withLines(invoice, [...invoice.lines, emptyLine(invoice.lines[0]?.taxRate)]))} className="font-bold text-blue-700">
         + Thêm dòng
       </button>
       <div className="grid sm:grid-cols-2 gap-2">

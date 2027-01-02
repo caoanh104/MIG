@@ -108,6 +108,11 @@ export interface EInvoice {
   revenueJournalId: string;
   /** Hóa đơn cũ (ký hiệu, số, ngày) mà hóa đơn này điều chỉnh hoặc thay thế. Trống: hóa đơn thường. */
   originalInvoice?: string;
+  /**
+   * Chênh lệch làm tròn cộng vào tiền thuế (-1, 0 hoặc 1 đồng) để tổng thanh toán khớp đúng đề nghị thanh toán đã gồm thuế.
+   * Sửa dòng hàng thì về 0.
+   */
+  taxRounding?: number;
 }
 
 export interface RateTotal {
@@ -144,8 +149,13 @@ export function lineAmount(line: Pick<InvoiceLine, 'quantity' | 'unitPrice' | 'd
   return line.nature === 3 ? -Math.abs(value) : line.nature === 2 ? 0 : value;
 }
 
-/** Tổng theo từng thuế suất; thuế tính trên tổng thành tiền của nhóm, làm tròn đồng. */
-export function invoiceTotals(lines: readonly InvoiceLine[]): InvoiceTotals {
+function roundingOf(value: unknown): number {
+  const x = Math.round(Number(value) || 0);
+  return Math.abs(x) === 1 ? x : 0;
+}
+
+/** Tổng theo từng thuế suất; thuế tính trên tổng thành tiền của nhóm, làm tròn đồng. `taxRounding`: xem EInvoice. */
+export function invoiceTotals(lines: readonly InvoiceLine[], taxRounding = 0): InvoiceTotals {
   const groups = new Map<TaxRate, number>();
   let discount = 0;
   for (const line of lines) {
@@ -157,6 +167,8 @@ export function invoiceTotals(lines: readonly InvoiceLine[]): InvoiceTotals {
     const net = groups.get(rate) || 0;
     return { rate, net, tax: Math.round(net * RATE_VALUE[rate]) };
   });
+  const taxed = byRate.find((r) => r.tax > 0);
+  if (taxed) taxed.tax += roundingOf(taxRounding);
   const net = byRate.reduce((s, r) => s + r.net, 0);
   const tax = byRate.reduce((s, r) => s + r.tax, 0);
   const total = net + tax;
@@ -189,8 +201,13 @@ export function withIssueDate(invoice: EInvoice, issueDate: string): EInvoice {
   return series === invoice.series ? next : { ...next, series, number: 0 };
 }
 
+/** Sửa dòng hàng: bỏ phần chênh lệch làm tròn của đề nghị thanh toán cũ. */
+export function withLines(invoice: EInvoice, lines: InvoiceLine[]): EInvoice {
+  return { ...invoice, lines, taxRounding: 0 };
+}
+
 export function withCurrentRates(invoice: EInvoice): EInvoice {
-  return { ...invoice, lines: invoice.lines.map((line) => ({ ...line, taxRate: taxRateOn(line.taxRate, invoice.issueDate) })) };
+  return withLines(invoice, invoice.lines.map((line) => ({ ...line, taxRate: taxRateOn(line.taxRate, invoice.issueDate) })));
 }
 
 const TAX_ID = /^\d{10}(-\d{3})?$/;
@@ -218,12 +235,15 @@ export function validateInvoice(invoice: EInvoice): string | null {
     if (!line.unit.trim()) return `Dòng ${i + 1}: nhập đơn vị tính.`;
     if (!(line.quantity > 0)) return `Dòng ${i + 1}: số lượng phải lớn hơn 0.`;
     if (!(line.unitPrice >= 0) || !Number.isFinite(line.unitPrice)) return `Dòng ${i + 1}: đơn giá không hợp lệ.`;
+    if (!(line.discount >= 0) || line.discount > Math.round(line.quantity * line.unitPrice)) {
+      return `Dòng ${i + 1}: chiết khấu không được âm hoặc lớn hơn tiền hàng của dòng.`;
+    }
     if (!TAX_RATES.includes(line.taxRate)) return `Dòng ${i + 1}: chọn thuế suất.`;
     if (line.taxRate === '8%' && !mayUseReducedRate(invoice)) {
       return `Dòng ${i + 1}: thuế suất 8% chỉ dùng cho hóa đơn lập đến hết ngày 31/12/2026. Đổi sang 10%, hoặc ghi hóa đơn cũ nếu đây là hóa đơn điều chỉnh, thay thế.`;
     }
   }
-  if (!(invoiceTotals(invoice.lines).total > 0)) return 'Tổng tiền thanh toán phải lớn hơn 0.';
+  if (!(invoiceTotals(invoice.lines, invoice.taxRounding).total > 0)) return 'Tổng tiền thanh toán phải lớn hơn 0.';
   return null;
 }
 
@@ -293,7 +313,7 @@ function party(name: 'NBan' | 'NMua', p: InvoiceParty): string {
 
 /** Dữ liệu hóa đơn dạng XML để nạp vào phần mềm hóa đơn. Chưa ký số, chưa có mã CQT. */
 export function invoiceXml(invoice: EInvoice, settings: Pick<InvoiceSettings, 'formatVersion' | 'providerTaxId'>): string {
-  const totals = invoiceTotals(invoice.lines);
+  const totals = invoiceTotals(invoice.lines, invoice.taxRounding);
   let stt = 0;
   const items = invoice.lines
     .map((line) => {
@@ -439,7 +459,8 @@ export function readInvoice(raw: Record<string, unknown>): EInvoice | null {
     note: str(raw.note, 2000),
     exportedAt: str(raw.exportedAt, 40),
     revenueJournalId: str(raw.revenueJournalId, 120),
-    originalInvoice: str(raw.originalInvoice, 200)
+    originalInvoice: str(raw.originalInvoice, 200),
+    taxRounding: roundingOf(raw.taxRounding)
   };
 }
 
@@ -452,7 +473,7 @@ export function readInvoices(entries: readonly Record<string, unknown>[]): EInvo
 
 /** Bản ghi lưu vào erp_finance_entries. `amount` = 0: hóa đơn không phải chứng từ ghi sổ. */
 export function invoicePayload(invoice: EInvoice, extra: { preparedBy?: string; status?: string } = {}): { id: string } & Record<string, unknown> {
-  const totals = invoiceTotals(invoice.lines);
+  const totals = invoiceTotals(invoice.lines, invoice.taxRounding);
   return {
     id: invoice.id,
     kind: E_INVOICE_KIND,
@@ -486,6 +507,7 @@ export function invoicePayload(invoice: EInvoice, extra: { preparedBy?: string; 
     exportedAt: invoice.exportedAt,
     revenueJournalId: invoice.revenueJournalId,
     originalInvoice: (invoice.originalInvoice || '').trim(),
+    taxRounding: roundingOf(invoice.taxRounding),
     ...(extra.preparedBy ? { preparedBy: extra.preparedBy } : {})
   };
 }
@@ -560,7 +582,8 @@ export function blankInvoice(entity: CompanyEntity, settings: InvoiceSettings, s
     note: '',
     exportedAt: '',
     revenueJournalId: '',
-    originalInvoice: ''
+    originalInvoice: '',
+    taxRounding: 0
   };
 }
 
@@ -585,6 +608,7 @@ export function invoiceFromContract(
   };
   const request = paymentRequestId ? (contract.paymentRequests || []).find((r) => r.id === paymentRequestId) : undefined;
   let lines: InvoiceLine[];
+  let taxRounding = 0;
   if (request) {
     const gross = Math.round(Number(request.requestedAmount) || 0);
     const net = Math.round(gross / (1 + RATE_VALUE[rate]));
@@ -600,6 +624,8 @@ export function invoiceFromContract(
         taxRate: rate
       }
     ];
+    // Tách ngược rồi làm tròn có thể lệch 1 đồng so với số khách phải trả; đổi thuế suất theo ngày lập thì tổng đã khác hẳn.
+    if (taxRateOn(rate, base.issueDate) === rate) taxRounding = roundingOf(gross - invoiceTotals(lines).total);
   } else {
     lines = (contract.items || []).map((item) => ({
       nature: 1 as LineNature,
@@ -617,6 +643,7 @@ export function invoiceFromContract(
     entity: contract.entity,
     buyer,
     lines: lines.map((line) => ({ ...line, taxRate: taxRateOn(line.taxRate, base.issueDate) })),
+    taxRounding,
     contractId: contract.id,
     contractCode: contract.code,
     paymentRequestId: request?.id || '',
@@ -630,7 +657,7 @@ export function invoiceFromContract(
 
 /** Nợ 131 / Có 5111..5113 (giá chưa thuế) và Nợ 131 / Có 3331 (thuế), gắn người mua, mã hợp đồng, tham chiếu hóa đơn. */
 export function revenueLines(invoice: EInvoice, revenueAccount = '511', outputVatAccount = '3331') {
-  const totals = invoiceTotals(invoice.lines);
+  const totals = invoiceTotals(invoice.lines, invoice.taxRounding);
   const partner = invoice.buyer.name || invoice.buyer.buyerName || '';
   const ref = `HD:${invoice.series}-${invoice.number}`;
   const label = `HĐ ${invoice.series} số ${invoice.number}`;
@@ -644,6 +671,34 @@ export function revenueLines(invoice: EInvoice, revenueAccount = '511', outputVa
     lines.push({ debitAccount: '131', creditAccount: outputVatAccount, amount: totals.tax, partner, contractCode: invoice.contractCode, note: `Thuế GTGT đầu ra ${label}`, ref });
   }
   return lines;
+}
+
+/**
+ * Hóa đơn đã có bút toán doanh thu chưa. Bút toán bị Kế toán trưởng từ chối thì coi như chưa có, để lập lại được.
+ * Không thấy chứng từ trong danh sách đang tải thì coi là đã có, tránh ghi doanh thu hai lần.
+ */
+export function revenuePosted(
+  invoice: Pick<EInvoice, 'series' | 'number' | 'revenueJournalId'>,
+  entries: readonly { id?: string; status?: string }[],
+  usedRefs: ReadonlySet<string>
+): boolean {
+  if (usedRefs.has(`HD:${invoice.series}-${invoice.number}`)) return true;
+  if (!invoice.revenueJournalId) return false;
+  return !entries.some((entry) => entry.id === invoice.revenueJournalId && entry.status === 'REJECTED');
+}
+
+/** Các hóa đơn khác (trừ bản đã hủy) của cùng hợp đồng: tổng đã lập và có trùng đợt thanh toán không. */
+export function contractInvoiced(
+  invoices: readonly EInvoice[],
+  current: Pick<EInvoice, 'id' | 'contractId' | 'paymentRequestId'>
+): { total: number; sameRequest: boolean } {
+  const others = current.contractId
+    ? invoices.filter((inv) => inv.contractId === current.contractId && inv.id !== current.id && inv.state !== 'CANCELLED')
+    : [];
+  return {
+    total: others.reduce((sum, inv) => sum + invoiceTotals(inv.lines, inv.taxRounding).total, 0),
+    sameRequest: Boolean(current.paymentRequestId) && others.some((inv) => inv.paymentRequestId === current.paymentRequestId)
+  };
 }
 
 export interface OutputVatRow {
@@ -675,7 +730,7 @@ export function outputVatLedger(invoices: readonly EInvoice[], entity: CompanyEn
       notIssued.push(invoice);
       continue;
     }
-    for (const part of invoiceTotals(invoice.lines).byRate) {
+    for (const part of invoiceTotals(invoice.lines, invoice.taxRounding).byRate) {
       rows.push({ invoice, rate: part.rate, net: part.net, tax: part.tax });
       const g = groups.get(part.rate) || { rate: part.rate, net: 0, tax: 0 };
       g.net += part.net;

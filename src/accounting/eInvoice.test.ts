@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {
   blankInvoice,
+  contractInvoiced,
   contractRate,
   DEFAULT_SETTINGS,
   duplicateNumbers,
@@ -18,10 +19,12 @@ import {
   readInvoices,
   readSettings,
   revenueLines,
+  revenuePosted,
   settingsPayload,
   validateInvoice,
   withCurrentRates,
   withIssueDate,
+  withLines,
   type EInvoice,
   type InvoiceLine
 } from './eInvoice';
@@ -217,6 +220,44 @@ assert.deepEqual(rev.map((l) => [l.debitAccount, l.creditAccount, l.amount, l.re
   ['131', '3331', 2_400_000, 'HD:C26TMV-3']
 ]);
 assert.equal(validateJournalLines(rev), null);
+
+// --- Đề nghị thanh toán đã gồm thuế: tổng hóa đơn khớp đúng từng đồng ---
+const ten = { ...contract, subtotalValue: 100_000_000, taxAmount: 10_000_000, value: 110_000_000, items: [] };
+for (let gross = 1_000_000; gross < 1_002_000; gross += 1) {
+  const draft = invoiceFromContract(
+    { ...ten, paymentRequests: [{ id: 'pr-x', requestedAmount: gross }] },
+    blankInvoice('MVN', settings27, seller, '2027-01-02'),
+    'pr-x'
+  );
+  assert.equal(invoiceTotals(draft.lines, draft.taxRounding).total, gross, `đề nghị ${gross}`);
+}
+const odd = {
+  ...invoiceFromContract({ ...ten, paymentRequests: [{ id: 'pr-x', requestedAmount: 1_000_070 }] }, blankInvoice('MVN', settings27, seller, '2027-01-02'), 'pr-x'),
+  number: 8
+};
+assert.deepEqual(revenueLines(odd).map((l) => l.amount), [909_155, 90_915], 'bút toán, XML, sổ thuế cùng một số');
+assert.ok(invoiceXml(odd, settings27).includes('<TgTTTBSo>1000070</TgTTTBSo>'));
+assert.equal(readInvoice(JSON.parse(JSON.stringify(invoicePayload(odd))))?.taxRounding, -1);
+assert.equal(invoicePayload(odd).totalAmount, 1_000_070);
+assert.equal(withLines(odd, odd.lines).taxRounding, 0);
+
+// --- Chiết khấu dòng không được lớn hơn tiền hàng ---
+assert.match(validateInvoice({ ...newYear, lines: [line({ unitPrice: 100, discount: 500 }), line({ unitPrice: 10_000 })] }) || '', /Dòng 1: chiết khấu/);
+assert.equal(validateInvoice({ ...newYear, lines: [line({ unitPrice: 100, discount: 100 }), line({ unitPrice: 10_000 })] }), null);
+
+// --- Bút toán doanh thu bị từ chối thì lập lại được ---
+const posted = { ...odd, revenueJournalId: 'gj-1' };
+assert.equal(revenuePosted({ ...odd, revenueJournalId: '' }, [], new Set()), false);
+assert.equal(revenuePosted(posted, [{ id: 'gj-1', status: 'PENDING' }], new Set()), true);
+assert.equal(revenuePosted(posted, [{ id: 'gj-1', status: 'REJECTED' }], new Set()), false);
+assert.equal(revenuePosted(posted, [], new Set()), true, 'chưa tải được chứng từ thì không cho ghi lần hai');
+assert.equal(revenuePosted(posted, [{ id: 'gj-1', status: 'REJECTED' }], new Set(['HD:C27TMV-8'])), true);
+
+// --- Hóa đơn đã lập của hợp đồng ---
+const first = { ...fromRequest, id: 'einv-a' };
+assert.deepEqual(contractInvoiced([first, { ...fromItems, id: 'einv-b', state: 'CANCELLED' }], { ...fromItems, id: 'einv-c' }), { total: 32_400_000, sameRequest: false });
+assert.equal(contractInvoiced([first], { ...fromRequest, id: 'einv-d' }).sameRequest, true);
+assert.deepEqual(contractInvoiced([first], first), { total: 0, sameRequest: false }, 'không tính chính nó');
 
 // --- Sổ thuế GTGT đầu ra ---
 const invoices = readInvoices([
