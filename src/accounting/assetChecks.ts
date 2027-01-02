@@ -7,6 +7,7 @@ import { vietnamToday, viFromIso } from './bankCatalogue';
 import {
   addMonths,
   assetCards,
+  expenseAccountFits,
   inMonth,
   isAssetCardEntry,
   isPrepaidType,
@@ -197,7 +198,7 @@ export function otherCharges(ledger: GeneralLedger, month: string): Array<{ grou
   const sums = { [DEPRECIATION_PURPOSE]: { amount: 0, codes: new Set<string>() }, [PREPAID_PURPOSE]: { amount: 0, codes: new Set<string>() } };
   for (const line of ledger.lines) {
     if (line.date.slice(0, 7) !== month || OWN_PURPOSES.includes(line.purpose) || line.purpose === 'STOCK') continue;
-    if (!/^(154|6|811)/.test(line.debitAccount)) continue;
+    if (!expenseAccountFits(line.debitAccount)) continue;
     const group = /^214([13]|$)/.test(line.creditAccount) ? DEPRECIATION_PURPOSE : line.creditAccount.startsWith('242') ? PREPAID_PURPOSE : '';
     if (!group) continue;
     sums[group].amount += line.amount;
@@ -242,7 +243,7 @@ export function depreciationIssues(
   ] as const) {
     const open = charges.filter((row) => row.state === state && row.amount > 0);
     if (!open.length) continue;
-    const others = state === 'NONE' ? [...new Set(open.map((row) => row.month))].flatMap((month) => otherCharges(ledger, month)) : [];
+    const others = [...new Set(open.map((row) => row.month))].flatMap((month) => otherCharges(ledger, month));
     const manual = others.reduce((sum, row) => sum + row.amount, 0);
     issues.push({
       level: 'warning',

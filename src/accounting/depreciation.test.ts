@@ -1,7 +1,7 @@
 /** Chạy: tsx src/accounting/depreciation.test.ts — đáp án tính tay ghi cạnh từng phép thử. */
 import assert from 'node:assert/strict';
 import { bookValues, depreciationIssues, increaseSources, lastFullMonth, otherCharges, reconcileAssets, unlinkedIncreases } from './assetChecks';
-import { buildAdjustJournal, buildDisposalJournal, buildMonthJournal, chargeDrift, disposalError, journalConflict, lastBookedMonth, monthCharges, monthDoc, type JournalResult } from './assetJournals';
+import { buildAdjustJournal, buildDisposalJournal, buildMonthJournal, cardBooked, chargeDrift, disposalError, doubleLinked, journalConflict, lastBookedMonth, monthCharges, monthDoc, type JournalResult } from './assetJournals';
 import {
   addMonths,
   assetCardError,
@@ -302,6 +302,11 @@ for (const month of ['2026-01', '2026-02', '2026-03']) {
   const both = [...entries, manual];
   assert.deepEqual(otherCharges(buildGeneralLedger(both, 'MIG'), '2026-04'), [{ group: 'DEPRECIATION', amount: 12 * M, codes: ['TH-1'] }]);
   assert.match(depreciationIssues(both, buildGeneralLedger(both, 'MIG'), quarter, '2026-05-02')[0].message, /trích hai lần/);
+  // Lập rồi, chờ duyệt thì vẫn phải nhắc. TK chi phí 241 cũng tính.
+  const bothWaiting = [...both, ...waiting.slice(-2)];
+  assert.match(depreciationIssues(bothWaiting, buildGeneralLedger(bothWaiting, 'MIG'), quarter, '2026-05-02')[0].message, /chờ Kế toán trưởng duyệt.*trích hai lần/);
+  const building = { ...manual, lines: [{ debitAccount: '2412', creditAccount: '2141', amount: 5 * M }] };
+  assert.equal(otherCharges(buildGeneralLedger([building], 'MIG'), '2026-04')[0].amount, 5 * M);
   // Vào được phần kiểm tra của báo cáo (các tháng đã qua so với ngày máy).
   const report = buildFinancialReport(entries, 'MIG', quarter, 'Quý 2/2026');
   assert.ok(report.issues.some((i) => i.code === 'DEPRECIATION_MISSING' && i.amount === 42 * M), 'báo cáo quý 2 nhắc 3 tháng × 14 triệu');
@@ -350,7 +355,9 @@ for (const month of ['2026-01', '2026-02', '2026-03']) {
   // Điều chỉnh vào tháng 3: Nợ 6274 / Có 2141 1 triệu; lập xong hết lệch, kể cả khi còn chờ duyệt; bấm lần nữa không có gì để lập.
   const fix = (list: StoredJournalDoc[]) => buildAdjustJournal({ entries: list, entity: 'MIG', month: '2026-03', group: 'DEPRECIATION', actorName: 'KT', knownAccount: any });
   const up = make(fix(edited));
-  assert.equal(up.id, 'gj-kh-MIG-2026-03-dc');
+  assert.equal(up.id, 'gj-kh-MIG-dc');
+  // Người khác cùng bấm mà chọn tháng khác: vẫn là một chứng từ.
+  assert.equal(make(buildAdjustJournal({ entries: edited, entity: 'MIG', month: '2026-04', group: 'DEPRECIATION', actorName: 'KT2', knownAccount: any })).id, up.id);
   assert.deepEqual((up.lines as Array<Record<string, unknown>>).map((l) => [l.debitAccount, l.creditAccount, l.amount, l.contractCode]), [['6274', '2141', 1 * M, 'HD-1']]);
   const fixed = [...edited, { ...up, status: 'APPROVED' }];
   assert.deepEqual(chargeDrift([...edited, up], 'MIG'), []);
@@ -361,7 +368,7 @@ for (const month of ['2026-01', '2026-02', '2026-03']) {
   // Sửa thẻ về 120 triệu: sổ ghi thừa 1 triệu, điều chỉnh ngược bằng số chứng từ kế tiếp.
   const back = swap(fixed, newMachine);
   const down = make(fix(back));
-  assert.equal(down.id, 'gj-kh-MIG-2026-03-dc-2');
+  assert.equal(down.id, 'gj-kh-MIG-dc-2');
   assert.deepEqual((down.lines as Array<Record<string, unknown>>).map((l) => [l.debitAccount, l.creditAccount, l.amount]), [['2141', '6274', 1 * M]]);
   assert.deepEqual(chargeDrift([...back, { ...down, status: 'APPROVED' }], 'MIG'), []);
   // Thẻ bổ sung sau vào tháng đã trích cũng ra phần thiếu: 36 triệu / 36 tháng, tháng 3.
@@ -369,6 +376,16 @@ for (const month of ['2026-01', '2026-02', '2026-03']) {
   assert.deepEqual(chargeDrift([...entries, ...store(late)], 'MIG').map((r) => [r.card.assetCode, r.diff]), [['BO-SUNG', 1 * M]]);
   assert.equal(lastBookedMonth(entries, newMachine), '2026-03');
   assert.equal(lastBookedMonth(entries, late), '');
+  // Đang có điều chỉnh chờ duyệt thì không lập thêm; ghi bù xong thì thẻ coi như đã trích, không hủy được.
+  const pendingFix = make(fix([...entries, ...store(late)]));
+  const withFix = [...entries, ...store(late), pendingFix];
+  assert.equal(lastBookedMonth(withFix, late), '2026-03');
+  assert.deepEqual([cardBooked(entries, late), cardBooked(withFix, late), cardBooked(withFix, newMachine)], [false, true, true]);
+  const blocked = fix(swap(withFix, { ...newMachine, originalCost: 180 * M }));
+  assert.ok(blocked && !blocked.ok && /đang chờ duyệt/.test((blocked as { message: string }).message));
+  // Hai thẻ cùng gắn một tài sản.
+  assert.deepEqual(doubleLinked([oldMachine, newMachine]), []);
+  assert.equal(doubleLinked([oldMachine, { ...newMachine, assetId: 'ast-cu' }]).length, 1);
   // Đổi TK chi phí không làm lệch số đã ghi.
   assert.deepEqual(chargeDrift(swap(entries, { ...newMachine, expenseAccount: '6424' }), 'MIG'), []);
   // Chứng từ còn chờ duyệt mà thẻ đã đổi: báo phải lập lại.
@@ -470,7 +487,7 @@ assert.deepEqual([...bookValues(entries, '2026-03')].sort(), [['ast-cu', 330 * M
   const doc = make(buildMonthJournal({ entries: [], cards: many, entity: 'MIG', month: '2026-01', group: 'DEPRECIATION', actorName: 'KT', knownAccount: any }));
   assert.deepEqual((doc.lines as Array<Record<string, unknown>>).map((l) => [l.contractCode, l.amount, l.ref]), [['HD-A', 100 * M, undefined], [undefined, 150 * M, undefined]]);
   assert.equal(doc.amount, 250 * M);
-  assert.equal(groupChargeLines(chargeLines(many.slice(0, 200), '2026-01', 'DEPRECIATION'), '2026-01', 'DEPRECIATION', 200).length, 200);
+  assert.equal(groupChargeLines(chargeLines(many.slice(0, 200), '2026-01', 'DEPRECIATION'), 200, '').length, 200);
   const saved = [...store(...many), { ...doc, status: 'APPROVED' }];
   assert.deepEqual(monthCharges(saved, 'MIG', '2026-01').map((r) => r.state), ['POSTED']);
   assert.deepEqual(chargeDrift(saved, 'MIG'), []);

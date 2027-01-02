@@ -101,8 +101,8 @@ export interface FormContext {
   openingDate: string;
   entries: readonly StoredJournalDoc[];
   cards: readonly AssetCard[];
-  /** TK đang mở của pháp nhân. */
-  accounts: readonly ChartAccount[];
+  /** TK đang mở của pháp nhân theo chế độ kế toán của một tháng. */
+  accountsOf: (month: string) => readonly ChartAccount[];
   sources: readonly IncreaseSource[];
   busy: boolean;
   onError: (message: string) => void;
@@ -132,9 +132,16 @@ export function AssetCardForm({
   contractCodes: readonly string[];
   onSave: (card: AssetCard) => void;
 }) {
-  const { openingDate, accounts } = ctx;
+  const { openingDate } = ctx;
+  const codesOf = (month: string) => new Set(ctx.accountsOf(month).map((a) => a.code));
+  const [card, setCard] = useState<AssetCard>(() => {
+    if (initial) return initial;
+    const usual = codesOf(ctx.todayIso.slice(0, 7));
+    return fromSource(blankCard(ctx.entity, ctx.todayIso, usual), initialSource, usual, openingDate);
+  });
+  // TK theo tháng bắt đầu trích của chính thẻ, không theo tháng đang xem ở bảng.
+  const accounts = ctx.accountsOf(card.startMonth || ctx.todayIso.slice(0, 7));
   const open = useMemo(() => new Set(accounts.map((a) => a.code)), [accounts]);
-  const [card, setCard] = useState<AssetCard>(() => initial || fromSource(blankCard(ctx.entity, ctx.todayIso, open), initialSource, open, openingDate));
   const [months, setMonths] = useState(initial ? String(initial.months) : '');
   const patch = (next: Partial<AssetCard>) => setCard((prev) => ({ ...prev, ...next }));
   const draft: AssetCard = { ...card, months: Number(months) || 0 };
@@ -302,7 +309,7 @@ export function UpgradeForm({ ctx, card, onSave }: { ctx: FormContext; card: Ass
       ctx.onError(`Thẻ này đã trích đến tháng ${monthText(booked)}. Chọn tháng sau đó.`);
       return;
     }
-    const open = new Set(ctx.accounts.map((a) => a.code));
+    const open = new Set(ctx.accountsOf(month).map((a) => a.code));
     const error = assetCardError(next, { cards: ctx.cards, knownAccount: (code) => open.has(code), openingDate: ctx.openingDate });
     if (error) ctx.onError(error);
     else onSave(next);

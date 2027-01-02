@@ -354,8 +354,8 @@ export function chargeLines(cards: readonly AssetCard[], month: string, group: A
     }));
 }
 
-/** Quá số dòng cho phép thì gộp theo cặp TK và mã đơn. */
-export function groupChargeLines(lines: readonly StoredJournalLine[], month: string, group: AssetGroup, max: number): StoredJournalLine[] {
+/** Quá số dòng cho phép thì gộp theo cặp TK và mã đơn. `label` là phần đầu diễn giải của dòng gộp. */
+export function groupChargeLines(lines: readonly StoredJournalLine[], max: number, label: string): StoredJournalLine[] {
   if (lines.length <= max) return [...lines];
   const groups = new Map<string, StoredJournalLine & { count: number }>();
   for (const line of lines) {
@@ -366,8 +366,7 @@ export function groupChargeLines(lines: readonly StoredJournalLine[], month: str
       found.count += 1;
     } else groups.set(key, { debitAccount: line.debitAccount, creditAccount: line.creditAccount, contractCode: line.contractCode, amount: line.amount, count: 1 });
   }
-  const verb = group === 'DEPRECIATION' ? 'Khấu hao' : 'Phân bổ';
-  return [...groups.values()].map(({ count, ...line }) => ({ ...line, note: `${verb} tháng ${monthText(month)}, gộp ${count} thẻ` }));
+  return [...groups.values()].map(({ count, ...line }) => ({ ...line, note: `${label}, gộp ${count} thẻ` }));
 }
 
 /** Ghi giảm: xóa nguyên giá và hao mòn, phần còn lại vào 811; TK 242 thì phần còn lại vào chi phí. */

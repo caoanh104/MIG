@@ -8,10 +8,11 @@ import {
   buildAdjustJournal,
   buildDisposalJournal,
   buildMonthJournal,
+  cardBooked,
   chargeDrift,
   disposalDoc,
+  doubleLinked,
   GROUP_LABEL,
-  lastBookedMonth,
   monthCharges,
   type JournalDraft,
   type MonthCharge
@@ -164,10 +165,16 @@ export default function FixedAssetsPanel({ entries, entity, todayIso, mayPrepare
   const drift = useMemo(() => chargeDrift(entries, entity), [entries, entity]);
   const checks = useMemo(() => reconcileAssets(entries, ledger, month), [entries, ledger, month]);
   const loose = useMemo(() => unlinkedIncreases(increaseSources(entries, entity, openingDate), cards), [entries, entity, openingDate, cards]);
-  const accounts = useMemo(() => openAccounts(effectiveChartFor(entries, entity, regimeOfDay(monthEnd(month)))), [entries, entity, month]);
+  const charts = useMemo(
+    () => ({ TT200: openAccounts(effectiveChartFor(entries, entity, 'TT200')), TT99: openAccounts(effectiveChartFor(entries, entity, 'TT99')) }),
+    [entries, entity]
+  );
   const others = useMemo(() => otherCharges(ledger, month), [ledger, month]);
 
-  const known = (code: string) => accounts.some((a) => a.code === code);
+  const accountsOf = (at: string) => charts[regimeOfDay(monthEnd(at))];
+  /** TK dùng được theo tháng của chính chứng từ. */
+  const knownAt = (at: string) => (code: string) => accountsOf(at).some((a) => a.code === code);
+  const doubled = doubleLinked(cards);
   const stateOf = (group: AssetGroup) => charges.find((row) => row.month === month && row.group === group);
   const now = charges.filter((row) => row.month === month && row.amount > 0);
   const missing = charges.filter((row) => row.month < month && row.state === 'NONE' && row.amount > 0);
@@ -215,27 +222,27 @@ export default function FixedAssetsPanel({ entries, entity, todayIso, mayPrepare
 
   const createMonth = () =>
     saveJournals(
-      todo.map((row) => buildMonthJournal({ entries, cards, entity, month, group: row.group, actorName, knownAccount: known })),
+      todo.map((row) => buildMonthJournal({ entries, cards, entity, month, group: row.group, actorName, knownAccount: knownAt(month) })),
       (codes) => `Đã lập ${codes}. Kế toán trưởng duyệt ở tab Chứng từ tổng hợp thì mới vào sổ.`,
       `Tháng ${monthText(month)} không có gì phải trích.`
     );
 
   const createAdjust = () =>
     saveJournals(
-      ASSET_GROUPS.map((group) => buildAdjustJournal({ entries, entity, month, group, actorName, knownAccount: known })),
+      ASSET_GROUPS.map((group) => buildAdjustJournal({ entries, entity, month, group, actorName, knownAccount: knownAt(month) })),
       (codes) => `Đã lập ${codes} điều chỉnh phần chênh, chờ Kế toán trưởng duyệt.`,
       'Số đã ghi sổ không còn lệch.'
     );
 
   const createDisposal = (card: AssetCard) =>
-    saveJournals([buildDisposalJournal({ entries, card, actorName, knownAccount: known })], (codes) => `Đã lập ${codes}, chờ Kế toán trưởng duyệt.`, 'Đã phân bổ hết, không cần chứng từ ghi giảm.');
+    saveJournals([buildDisposalJournal({ entries, card, actorName, knownAccount: knownAt(card.disposalDate.slice(0, 7)) })], (codes) => `Đã lập ${codes}, chờ Kế toán trưởng duyệt.`, 'Đã phân bổ hết, không cần chứng từ ghi giảm.');
 
   const saveCard = async (card: AssetCard, seen: string | undefined, text: string) => {
     if (await run(async () => saveAssetCard(card, seen).then(() => text))) setEditing(null);
   };
 
   const dispose = async (card: AssetCard) => {
-    const journal = buildDisposalJournal({ entries, card, actorName, knownAccount: known });
+    const journal = buildDisposalJournal({ entries, card, actorName, knownAccount: knownAt(card.disposalDate.slice(0, 7)) });
     if (journal && journal.ok === false) {
       fail(journal.message);
       return;
@@ -264,7 +271,7 @@ export default function FixedAssetsPanel({ entries, entity, todayIso, mayPrepare
     }
   };
 
-  const ctx: FormContext = { entity, todayIso, openingDate, entries, cards, accounts, sources: loose, busy, onError: fail, onCancel: () => setEditing(null) };
+  const ctx: FormContext = { entity, todayIso, openingDate, entries, cards, accountsOf, sources: loose, busy, onError: fail, onCancel: () => setEditing(null) };
   const target = editing && editing.mode !== 'new' ? cards.find((card) => card.id === editing.id) : undefined;
   const freeAssets = assets.filter((asset) => asset.entity === entity && asset.status !== 'LIQUIDATED' && !cards.some((card) => card.assetId === asset.id));
   const needle = query.trim().toLocaleLowerCase('vi');
@@ -396,11 +403,12 @@ export default function FixedAssetsPanel({ entries, entity, todayIso, mayPrepare
           )}
         </Notice>
       )}
-      {todo.some((row) => row.state === 'NONE') &&
-        others.map((row) => (
+      {others
+        .filter((row) => now.some((item) => item.group === row.group))
+        .map((row) => (
           <Notice key={row.group}>
             Tháng {monthText(month)} đã có {vnd(row.amount)} {GROUP_LABEL[row.group]} ghi từ chứng từ khác ({row.codes.slice(0, 3).join(', ')}
-            {row.codes.length > 3 ? '…' : ''}). Kiểm tra trước khi lập, để không trích hai lần.
+            {row.codes.length > 3 ? '…' : ''}). Kiểm tra trước khi lập và duyệt, để không trích hai lần.
           </Notice>
         ))}
       {early.length > 0 && (
@@ -410,6 +418,9 @@ export default function FixedAssetsPanel({ entries, entity, todayIso, mayPrepare
           {monthText(openingDate.slice(0, 7))}.
         </Notice>
       )}
+      {doubled.map((group) => (
+        <Notice key={group[0].assetId}>Thẻ {group.map((card) => card.assetCode).join(' và ')} cùng gắn một tài sản nên đang trích hai lần. Giữ một thẻ, hủy thẻ kia ở danh sách thẻ.</Notice>
+      ))}
       {undisposed.map((card) => (
         <Notice key={card.id}>
           <span>{card.assetCode} đã ghi giảm trên thẻ nhưng chưa có chứng từ.</span>
@@ -493,7 +504,7 @@ export default function FixedAssetsPanel({ entries, entity, todayIso, mayPrepare
                                 <button type="button" className={small} onClick={() => setEditing({ mode: 'dispose', id: card.id })}>
                                   Ghi giảm
                                 </button>
-                                {!lastBookedMonth(entries, card) && (
+                                {!cardBooked(entries, card) && (
                                   <button
                                     type="button"
                                     className={`${small} text-red-700`}
