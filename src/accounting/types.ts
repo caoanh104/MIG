@@ -71,6 +71,8 @@ export interface PostingDraft {
   creditAccount: string;
   bankAccountId: string;
   manualAccounts: boolean;
+  /** Ngày hạch toán (YYYY-MM-DD): ngày tiền về hoặc ngày chi. Trống thì lấy ngày trên phiếu. */
+  entryDate?: string;
 }
 
 export interface ResolvedPosting {
