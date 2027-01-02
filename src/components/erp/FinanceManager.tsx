@@ -7,7 +7,10 @@ import { ERPPayment, ERPExpense } from '../../types/erp';
 import { LegalEntityId } from '../../types/mig';
 import { getCompanyProfile, numberToVietnameseWords } from '../../config/company';
 import { buildApprovalRequest } from '../../utils/approvals';
-import { isBookedExpense, isConfirmedReceipt, isPendingAccountingReceipt } from '../../utils/financeReceipt';
+import { isConfirmedReceipt, isPendingAccountingReceipt } from '../../utils/financeReceipt';
+import { cashTotals } from '../../utils/cashTotals';
+import { approvedCredits } from '../../utils/afterSale';
+import { agingReport, vietnamTodayIso } from '../../utils/receivables';
 import { pickReceiptContract, receiptContractChoices } from '../../utils/receiptContracts';
 import { canEditChart, canPrepareFinance, listEntityScope, recordEntityFor } from '../../utils/dutyRoles';
 import { canReadEmployeeHrData } from '../../utils/hrAccess';
@@ -89,7 +92,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
   selectedEntity,
   onShowToast
 }) => {
-  const { contracts, payments, expenses, financeEntries, financeLedgerReady, financeLedgerFailed, addPayment, addExpense, upsertFinanceEntry, canConfirmAccountingCash, currentUser, upsertApproval } = useERP();
+  const { contracts, payments, expenses, approvals, financeEntries, financeLedgerReady, financeLedgerFailed, addPayment, addExpense, upsertFinanceEntry, canConfirmAccountingCash, currentUser, upsertApproval } = useERP();
   const mayPrepareFinance = canPrepareFinance(currentUser);
   const mayEditChart = canEditChart(currentUser);
   const [activeTab, setActiveTab] = useState<'cashflow' | 'debts' | 'advances' | 'banks' | 'chart' | 'audited'>('cashflow');
@@ -148,7 +151,9 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
   const filteredPayments = payments.filter(
     (p) => selectedEntity === 'ALL' || p.entity === selectedEntity
   );
-  const filteredExpenses = expenses.filter(
+  // Sổ chưa tải xong hoặc tải lỗi thì danh sách trong bộ nhớ còn là dữ liệu mẫu: không hiện như số thật.
+  const ledgerEntries = financeLedgerReady ? financeEntries : [];
+  const filteredExpenses = (financeLedgerReady ? expenses : []).filter(
     (e) => (selectedEntity === 'ALL' || e.entity === selectedEntity) && isOperatingExpense(e)
   );
   const receiptEntity = asCompanyEntity(receiptContract ? receiptContract.entity : selectedEntity);
@@ -177,22 +182,25 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
     const expense = expenses.find((item) => item.id === openVoucher.id);
     return expense ? cashVoucherForExpense(expense, financeEntries) : null;
   }, [openVoucher, payments, expenses, financeEntries, contracts]);
-  const filteredContracts = contracts.filter(
-    (c) => selectedEntity === 'ALL' || c.entity === selectedEntity
-  );
-
-  const confirmedReceipts = filteredPayments.filter(isConfirmedReceipt);
   const pendingReceipts = filteredPayments.filter(isPendingAccountingReceipt);
-  // Phiếu hoàn tiền cho khách là tiền ra: trừ khỏi tổng thu.
-  const totalReceipts = confirmedReceipts.reduce((s, p) => s + (p.paymentType === 'REFUND' ? -Math.abs(p.amount || 0) : p.amount || 0), 0);
   const pendingReceiptTotal = pendingReceipts.reduce((s, p) => s + (p.amount || 0), 0);
-  const bookedExpenses = filteredExpenses.filter(isBookedExpense);
-  const totalOutflows = bookedExpenses.reduce((s, e) => s + (e.amount || 0), 0);
-  const netCashflow = totalReceipts - totalOutflows;
-  const totalReceivable = filteredContracts.reduce(
-    (s, c) => s + Math.max(0, c.value - (c.paidAmount || 0)),
-    0
+  // Chỉ cộng tiền thật ra vào: quyết toán tạm ứng, chuyển nội bộ, bù trừ không phải tiền (utils/cashTotals.ts).
+  const cash = cashTotals(
+    filteredPayments,
+    ledgerEntries.filter((e) => selectedEntity === 'ALL' || asCompanyEntity(e.entity) === selectedEntity)
   );
+  // Cùng cách tính với bảng tuổi nợ bên dưới: bỏ hợp đồng chưa ký / bị từ chối, trừ giảm trừ công nợ đã duyệt.
+  const debts = useMemo(
+    () =>
+      agingReport({
+        asOf: vietnamTodayIso(),
+        contracts: contracts.filter((c) => selectedEntity === 'ALL' || c.entity === selectedEntity),
+        credits: approvedCredits(approvals as unknown as Array<Record<string, unknown>>),
+        includeSettled: true
+      }),
+    [contracts, approvals, selectedEntity]
+  );
+  const totalReceivable = debts.totals.outstanding;
 
   const ledgerState = financeLedgerFailed ? 'failed' : financeLedgerReady ? 'ready' : 'loading';
   const capWarning = listCapWarning(
@@ -638,6 +646,14 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
           </div>
         )}
 
+        {!financeLedgerReady && (
+          <div role="alert" className="p-3 rounded-xl border border-amber-300 bg-amber-50 text-xs font-semibold text-amber-900">
+            {financeLedgerFailed
+              ? 'Không tải được sổ kế toán. Tổng chi và sổ phiếu chi chưa có số liệu. Tải lại trang rồi thử lại.'
+              : 'Đang tải sổ kế toán. Tổng chi và sổ phiếu chi chưa có số liệu.'}
+          </div>
+        )}
+
         {/* Summary KPI Strip */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <div className="p-4 bg-emerald-50/70 rounded-xl border border-emerald-200">
@@ -646,10 +662,10 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
               <ArrowUpRight className="w-4 h-4 text-emerald-600" />
             </span>
             <div className="text-xl font-black text-emerald-700 font-mono mt-1 tabular-nums">
-              {totalReceipts.toLocaleString('vi-VN')} đ
+              {cash.cashIn.toLocaleString('vi-VN')} đ
             </div>
             <span className="text-[11px] text-emerald-600">
-              {confirmedReceipts.length} phiếu đã xác nhận
+              {cash.cashInCount} phiếu đã xác nhận
             </span>
             {pendingReceipts.length > 0 && (
               <div className="mt-1 text-[11px] font-semibold text-amber-700">
@@ -664,9 +680,14 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
               <ArrowDownRight className="w-4 h-4 text-red-600" />
             </span>
             <div className="text-xl font-black text-red-600 font-mono mt-1 tabular-nums">
-              {totalOutflows.toLocaleString('vi-VN')} đ
+              {cash.cashOut.toLocaleString('vi-VN')} đ
             </div>
-            <span className="text-[11px] text-red-600">{bookedExpenses.length} phiếu chi đã ghi nhận</span>
+            <span className="text-[11px] text-red-600">{cash.cashOutCount} phiếu chi đã ghi nhận</span>
+            {cash.nonCash > 0 && (
+              <div className="mt-1 text-[11px] text-slate-600">
+                Không tính {cash.nonCash.toLocaleString('vi-VN')} đ quyết toán tạm ứng, chuyển nội bộ, bù trừ (không phải tiền ra)
+              </div>
+            )}
           </div>
 
           <div className="p-4 bg-blue-50/70 rounded-xl border border-blue-200">
@@ -674,7 +695,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
               Thặng Dư Dòng Tiền Ròng
             </span>
             <div className="text-xl font-black text-blue-700 font-mono mt-1 tabular-nums">
-              {netCashflow.toLocaleString('vi-VN')} đ
+              {cash.net.toLocaleString('vi-VN')} đ
             </div>
             <span className="text-[11px] text-blue-600">STK: {getCompanyProfile(selectedEntity).bankAccount}</span>
           </div>
@@ -686,7 +707,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
             <div className="text-xl font-black text-amber-700 font-mono mt-1 tabular-nums">
               {totalReceivable.toLocaleString('vi-VN')} đ
             </div>
-            <span className="text-[11px] text-amber-700">Theo tiến độ nghiệm thu HĐ</span>
+            <span className="text-[11px] text-amber-700">Giá trị hợp đồng đã ký, trừ đã thu và giảm trừ</span>
           </div>
         </div>
 
@@ -884,22 +905,24 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200">
-                {filteredContracts.map((c) => {
-                  const paid = c.paidAmount || 0;
-                  const remain = Math.max(0, c.value - paid);
-                  const ratio = c.value > 0 ? Math.min(100, Math.round((paid / c.value) * 100)) : 100;
+                {debts.contracts.map((c) => {
+                  const collected = c.paid + c.credits;
+                  const ratio = c.contractValue > 0 ? Math.min(100, Math.floor((collected / c.contractValue) * 100)) : 100;
                   return (
-                    <tr key={c.id} className="hover:bg-slate-50">
-                      <td className="p-3 font-mono font-bold text-blue-700">{c.code}</td>
-                      <td className="p-3 font-bold text-slate-900">{c.partnerName}</td>
+                    <tr key={c.contractId} className="hover:bg-slate-50">
+                      <td className="p-3 font-mono font-bold text-blue-700">{c.contractCode}</td>
+                      <td className="p-3 font-bold text-slate-900">{c.customerName}</td>
                       <td className="p-3 text-right font-mono font-bold tabular-nums">
-                        {c.value.toLocaleString('vi-VN')} đ
+                        {c.contractValue.toLocaleString('vi-VN')} đ
                       </td>
                       <td className="p-3 text-right font-mono font-bold text-emerald-700 tabular-nums">
-                        {paid.toLocaleString('vi-VN')} đ
+                        {c.paid.toLocaleString('vi-VN')} đ
+                        {c.credits > 0 && (
+                          <div className="font-sans text-[11px] font-normal text-amber-700">Giảm trừ {c.credits.toLocaleString('vi-VN')} đ</div>
+                        )}
                       </td>
                       <td className="p-3 text-right font-mono font-bold text-red-600 tabular-nums">
-                        {remain.toLocaleString('vi-VN')} đ
+                        {c.outstanding.toLocaleString('vi-VN')} đ
                       </td>
                       <td className="p-3 text-center font-mono font-bold">
                         <span className={ratio === 100 ? 'text-emerald-700' : 'text-blue-700'}>

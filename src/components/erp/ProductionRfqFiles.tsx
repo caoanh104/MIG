@@ -2,6 +2,8 @@ import React, { useRef, useState } from 'react';
 import { useERP } from '../../context/ERPContext';
 import type { ERPLead } from '../../types/erp';
 import { openProductionRfqFile, uploadProductionRfqFiles } from '../../lib/productionRfqFile';
+import { saveProductionRfqFiles } from '../../lib/productionRfqSave';
+import { saveErrorText } from '../../utils/saveErrorText';
 import { canAttachProductionRfq, canViewProductionRfq } from '../../utils/productionRfq';
 import {
   productionRfqFileIssue,
@@ -64,18 +66,13 @@ function FileRow({
 
 /** Kinh doanh đính tài liệu yêu cầu báo giá trên cơ hội. */
 export function ProductionRfqEditor({ lead, onToast }: { lead: ERPLead; onToast: Toast }) {
-  const { currentUser, upsertLead, leads } = useERP();
+  const { currentUser, leads } = useERP();
   const live = leads.find((item) => item.id === lead.id) || lead;
   const files = productionRfqFiles(live);
   const canAttach = canAttachProductionRfq(currentUser, live.entity);
   const canView = canViewProductionRfq(currentUser, live.entity);
   const [busy, setBusy] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
-
-  const save = async (next: ProductionRfqAttachment[]) => {
-    const latest = leads.find((item) => item.id === lead.id) || live;
-    await upsertLead({ ...latest, productionRfqFiles: next, updatedAt: new Date().toISOString() });
-  };
 
   const choose = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const picked = Array.from(event.target.files || []);
@@ -105,10 +102,10 @@ export function ProductionRfqEditor({ lead, onToast }: { lead: ERPLead; onToast:
         return;
       }
       const uploaded = await uploadProductionRfqFiles(lead.id, picked, current.length);
-      await save([...current, ...uploaded]);
+      await saveProductionRfqFiles(lead.id, { add: uploaded });
       onToast(`Đã gửi ${uploaded.length} tài liệu của ${lead.code} cho sản xuất.`, 'success');
     } catch (error) {
-      onToast(error instanceof Error ? error.message : 'Không tải được tệp.', 'error');
+      onToast(saveErrorText(error, 'Không tải được tệp.'), 'error');
     } finally {
       setBusy(false);
     }
@@ -118,11 +115,10 @@ export function ProductionRfqEditor({ lead, onToast }: { lead: ERPLead; onToast:
     if (!canAttach) return;
     setBusy(true);
     try {
-      const latest = leads.find((item) => item.id === lead.id) || live;
-      await save(productionRfqFiles(latest).filter((item) => item.storagePath !== path));
+      await saveProductionRfqFiles(lead.id, { removePath: path });
       onToast('Đã gỡ tài liệu khỏi yêu cầu báo giá.', 'success');
     } catch (error) {
-      onToast(error instanceof Error ? error.message : 'Không gỡ được tệp.', 'error');
+      onToast(saveErrorText(error, 'Không gỡ được tệp.'), 'error');
     } finally {
       setBusy(false);
     }

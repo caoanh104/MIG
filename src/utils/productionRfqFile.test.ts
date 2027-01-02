@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {
   RFQ_MAX_BYTES,
+  changeRfqFiles,
   productionRfqContentType,
   productionRfqFileIssue,
   productionRfqFiles,
@@ -43,5 +44,16 @@ assert.equal(canViewProductionRfq(user('STAFF', 'PHONG_QA_QC', 'ALL'), 'MIG'), f
 assert.equal(canViewProductionRfq(user('STAFF', 'KHOI_SAN_XUAT_MES', 'ALL'), 'MIG'), true);
 assert.equal(canViewProductionRfq(user('STAFF', 'KHOI_SAN_XUAT_MES', 'MVN'), 'MIG'), false);
 assert.equal(canAttachProductionRfq(user('SUPREME_ADMIN', 'BAN_TONG_GIAM_DOC', 'ALL'), 'MSG'), true);
+
+// Lưu danh sách: đọc bản mới nhất, giữ tệp người khác vừa đính trong lúc mình đang tải lên.
+const rfq = (n: number, uid = 'u1') => ({
+  name: `t${n}.pdf`, storagePath: `mig-rfq/MIG/lead-1/${uid}/tepsothu${String(n).padStart(2, '0')}.pdf`, contentType: 'application/pdf', size: 10, uploaderUid: uid
+});
+const latest = { id: 'lead-1', productionRfqFiles: [rfq(1), rfq(2, 'u2')] };
+assert.deepEqual(changeRfqFiles(latest, { add: [rfq(3)] }).map((f) => f.name), ['t1.pdf', 't2.pdf', 't3.pdf']);
+assert.deepEqual(changeRfqFiles(latest, { add: [rfq(1)] }).length, 2, 'gửi lại không sinh dòng thứ hai');
+assert.deepEqual(changeRfqFiles(latest, { removePath: rfq(1).storagePath }).map((f) => f.name), ['t2.pdf']);
+assert.deepEqual(changeRfqFiles({ id: 'lead-1' }, { add: [rfq(1)] }).length, 1, 'cơ hội cũ chưa có danh sách');
+assert.throws(() => changeRfqFiles({ id: 'lead-1', productionRfqFiles: Array.from({ length: 9 }, (_, i) => rfq(i + 1)) }, { add: [rfq(20), rfq(21)] }), /tối đa 10 tệp/);
 
 console.log('productionRfqFile.test.ts: ok');

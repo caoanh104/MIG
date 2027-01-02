@@ -10,6 +10,7 @@
  */
 import type { ERPApprovalRequest, ERPQuote, PriceCostLine } from '../types/erp';
 import { priceSheetTotals, resubmitSalesApproval } from './salesProcess';
+import { vatPercentOn, vietnamIsoDay } from '../../functions/src/vatRate';
 
 export type QuoteIssueStep =
   | 'UNGOVERNED'
@@ -172,9 +173,14 @@ export function sellingTotals(lines: PriceCostLine[], vatRate = 10) {
 /** Ghi lại giá bán lên báo giá và đưa về chờ duyệt, trừ khi khách đã chấp thuận hoặc đã lên hợp đồng. */
 export function applyPriceRevision<T extends IssueQuote>(
   quote: T,
-  lines: PriceCostLine[]
+  lines: PriceCostLine[],
+  /** Ngày trình lại giá (YYYY-MM-DD, giờ Việt Nam). */
+  today = vietnamIsoDay(Date.now())
 ): T & { totalAmount: number; subtotal: number; vatAmount: number; status: string } {
-  const rate = typeof quote.vatRate === 'number' ? quote.vatRate : 10;
+  const locked = quote.status === 'ACCEPTED' || quote.status === 'CONVERTED';
+  const stored = typeof quote.vatRate === 'number' ? quote.vatRate : 10;
+  // Báo giá cũ tính 8% mà sửa giá trình lại từ 01/01/2027 thì về 10%. Báo giá khách đã chấp thuận giữ nguyên.
+  const rate = locked ? stored : vatPercentOn(stored, today);
   const money = sellingTotals(lines, rate);
   const current = Array.isArray(quote.items) ? quote.items : [];
   const items = lines.map((line) => {
@@ -194,7 +200,6 @@ export function applyPriceRevision<T extends IssueQuote>(
       warrantyMonths: previous?.warrantyMonths ?? 24
     };
   });
-  const locked = quote.status === 'ACCEPTED' || quote.status === 'CONVERTED';
   return {
     ...quote,
     items,

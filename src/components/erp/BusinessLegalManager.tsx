@@ -6,6 +6,10 @@ import React, { useState } from 'react';
 import { useERP } from '../../context/ERPContext';
 import { ERPQuote, ERPContract, QuoteLineItem, ERPLead } from '../../types/erp';
 import { defaultContractPeriod, vietnamDate, vietnamYear } from '../../utils/vietnamYear';
+import { withLeadStage } from '../../utils/leadStageChange';
+import { approvedCredits } from '../../utils/afterSale';
+import { saveErrorText } from '../../utils/saveErrorText';
+import { agingReport, isReceivableContract, vietnamTodayIso } from '../../utils/receivables';
 import { shouldAdvanceLeadStage } from '../../utils/pipeline';
 import { auth } from '../../lib/firebase';
 import { buildSalesApproval, priceSheetTotals, resolveSalesSettings } from '../../utils/salesProcess';
@@ -162,9 +166,15 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
     (q) => selectedEntity === 'ALL' || q.entity === selectedEntity
   );
 
-  const totalContractValue = filteredContracts.reduce((s, c) => s + (c.value || 0), 0);
+  // Chỉ hợp đồng đã ký mới là "đã ký" và mới có công nợ; cùng cách tính với báo cáo công nợ (src/utils/receivables.ts).
+  const signedContracts = filteredContracts.filter(isReceivableContract);
+  const totalContractValue = signedContracts.reduce((s, c) => s + (c.value || 0), 0);
   const totalCollected = filteredContracts.reduce((s, c) => s + (c.paidAmount || 0), 0);
-  const totalReceivable = Math.max(0, totalContractValue - totalCollected);
+  const totalReceivable = agingReport({
+    asOf: vietnamTodayIso(),
+    contracts: filteredContracts,
+    credits: approvedCredits(approvals as unknown as Array<Record<string, unknown>>)
+  }).totals.outstanding;
 
   const releaseBlocked = (quote: ERPQuote) => {
     const message = !quoteMayPublish(quote)
@@ -228,29 +238,30 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
         (l) => l.customerId === customerId && l.stage !== 'LOST' && l.stage !== 'WON' && l.stage !== 'ON_HOLD'
       );
     if (!linked || !shouldAdvanceLeadStage(linked.stage, 'QUOTING')) return linked;
-    const next: ERPLead = {
-      ...linked,
-      stage: 'QUOTING',
-      stageHistory: [
-        ...(linked.stageHistory || []),
-        {
-          id: `stg-${Date.now()}`,
-          fromStage: linked.stage,
-          toStage: 'QUOTING',
-          changedAt: new Date().toLocaleString('vi-VN'),
-          changedBy: currentUser?.fullName || 'Kinh doanh MIG',
-          durationDays: 0,
-          note: 'Tự động chuyển bước khi lập báo giá'
-        }
-      ],
-      updatedAt: new Date().toISOString()
-    };
+    const next: ERPLead = withLeadStage(linked, 'QUOTING', currentUser?.fullName || 'Kinh doanh MIG', 'Tự động chuyển bước khi lập báo giá');
     await upsertLead(next);
     return next;
   };
 
-  const handleCreateQuote = async (e: React.FormEvent) => {
+  /** Một lần lưu tại một thời điểm: bấm nhanh hai lần từng sinh hai báo giá, hai hợp đồng cùng số. Lỗi lưu phải báo. */
+  const savingFormRef = React.useRef(false);
+  const [savingForm, setSavingForm] = useState(false);
+  const submitOnce = async (e: React.FormEvent, work: () => Promise<void>) => {
     e.preventDefault();
+    if (savingFormRef.current) return;
+    savingFormRef.current = true;
+    setSavingForm(true);
+    try {
+      await work();
+    } catch (error) {
+      onShowToast(saveErrorText(error, 'Chưa lưu được. Kiểm tra mạng rồi thử lại.'), 'error');
+    } finally {
+      savingFormRef.current = false;
+      setSavingForm(false);
+    }
+  };
+
+  const createQuote = async () => {
     const cust = customers.find((c) => c.id === qCustomerId) || customers[0];
     if (!cust) {
       onShowToast('Vui lòng tạo hồ sơ Khách hàng trong phân hệ CRM trước khi lập Báo giá!', 'error');
@@ -354,30 +365,39 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
     };
 
     await upsertQuote(newQuote);
-    await advanceLeadForQuote(cust.id, linkedLead.id);
-    await upsertApproval(
-      buildSalesApproval({
-        id: `apr-quote-${newQuote.id}`,
-        title: `Tờ trình giá ${newQuote.code} — ${newQuote.customerName}`,
-        dept: currentUser?.departmentName || 'Phòng Kinh doanh',
-        requester: currentUser?.fullName || 'Kinh doanh MIG',
-        requesterUid: currentUser?.id,
-        createdByUid: auth.currentUser?.uid || currentUser?.id,
-        entity,
-        sourceType: 'erp_quotes',
-        sourceId: newQuote.id,
-        moduleCode: 'KD05',
-        kind: 'PRICE_SHEET',
-        amountVnd: money.totalAmount,
-        orderType: newQuote.orderType,
-        thresholdVnd: settings.amountThresholdVnd,
-        slaWorkingDays: settings.slaWorkingDays,
-        priceLines: costLines,
-        quoteItems: items
-      })
-    );
     setIsNewQuoteOpen(false);
     quoteDraft.clearSavedDraft();
+    // Báo giá đã lưu: bước sau lỗi thì báo cách làm tiếp, không để người dùng lập báo giá thứ hai.
+    try {
+      await upsertApproval(
+        buildSalesApproval({
+          id: `apr-quote-${newQuote.id}`,
+          title: `Tờ trình giá ${newQuote.code} — ${newQuote.customerName}`,
+          dept: currentUser?.departmentName || 'Phòng Kinh doanh',
+          requester: currentUser?.fullName || 'Kinh doanh MIG',
+          requesterUid: currentUser?.id,
+          createdByUid: auth.currentUser?.uid || currentUser?.id,
+          entity,
+          sourceType: 'erp_quotes',
+          sourceId: newQuote.id,
+          moduleCode: 'KD05',
+          kind: 'PRICE_SHEET',
+          amountVnd: money.totalAmount,
+          orderType: newQuote.orderType,
+          thresholdVnd: settings.amountThresholdVnd,
+          slaWorkingDays: settings.slaWorkingDays,
+          priceLines: costLines,
+          quoteItems: items
+        })
+      );
+    } catch {
+      onShowToast(
+        `Báo giá ${newQuote.code} đã lưu nhưng chưa trình được tờ trình giá. Mở báo giá này, bấm "Sửa giá bán" rồi "Lưu giá và trình lại"; không lập báo giá mới.`,
+        'error'
+      );
+      return;
+    }
+    await advanceLeadForQuote(cust.id, linkedLead.id);
     onShowToast(`Đã trình tờ trình giá ${newQuote.code} (giá vốn, biên và giá bán trên một phiếu).`, 'success');
   };
 
@@ -414,8 +434,7 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
     setIsNewContractOpen(true);
   };
 
-  const handleCreateContract = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const createContract = async () => {
     if (!canCreateEdit) {
       onShowToast('Bạn không có quyền tạo hoặc sửa hợp đồng kinh tế!', 'error');
       return;
@@ -530,22 +549,30 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
     };
 
     await upsertContract(newContract);
-    await upsertApproval(
-      buildApprovalRequest({
-        id: `apr-contract-${newContract.id}`,
-        title: `Trình duyệt hợp đồng ${newContract.code} — ${newContract.partnerName}`,
-        dept: currentUser?.departmentName || 'Phòng Kinh doanh',
-        requester: currentUser?.fullName || 'Kinh doanh MIG',
-        requesterUid: currentUser?.id,
-        entity,
-        sourceType: 'erp_contracts',
-        sourceId: newContract.id,
-        moduleCode: 'KD06'
-      })
-    );
     setIsNewContractOpen(false);
     setCSignDate(null);
     contractDraft.clearSavedDraft();
+    try {
+      await upsertApproval(
+        buildApprovalRequest({
+          id: `apr-contract-${newContract.id}`,
+          title: `Trình duyệt hợp đồng ${newContract.code} — ${newContract.partnerName}`,
+          dept: currentUser?.departmentName || 'Phòng Kinh doanh',
+          requester: currentUser?.fullName || 'Kinh doanh MIG',
+          requesterUid: currentUser?.id,
+          entity,
+          sourceType: 'erp_contracts',
+          sourceId: newContract.id,
+          moduleCode: 'KD06'
+        })
+      );
+    } catch {
+      onShowToast(
+        `Hợp đồng ${newContract.code} đã lưu nhưng chưa trình được Ban TGĐ. Trình lại ở mục "Duyệt hợp đồng, đặt cọc, PO" của hợp đồng này; không lập hợp đồng mới.`,
+        'error'
+      );
+      return;
+    }
     onShowToast(`Đã khởi tạo Hợp đồng kinh tế ${newContract.code} (Chờ ký số 2 bên)!`, 'success');
   };
 
@@ -660,7 +687,7 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
               {totalContractValue.toLocaleString('vi-VN')} đ
             </div>
             <span className="text-[11px] text-slate-500">
-              {filteredContracts.length} Hợp đồng kinh tế B2B
+              {signedContracts.length} hợp đồng đã ký, {filteredContracts.length - signedContracts.length} chưa ký hoặc bị trả lại
             </span>
           </div>
           <div className="p-4 bg-emerald-50/70 rounded-xl border border-emerald-200">
@@ -1289,7 +1316,7 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <form onSubmit={handleCreateQuote} className="p-5 space-y-3.5 text-xs overflow-y-auto">
+            <form onSubmit={(e) => void submitOnce(e, createQuote)} className="p-5 space-y-3.5 text-xs overflow-y-auto">
               <DraftRestoreNotice
                 visible={!!quoteDraft.savedDraft}
                 onDismiss={quoteDraft.dismissDraft}
@@ -1312,6 +1339,8 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
                   onChange={(e) => {
                     setQCustomerId(e.target.value);
                     setQLeadId('');
+                    // Đổi khách thì cơ hội đổi theo: gợi ý lại loại báo giá, không giữ loại của khách trước.
+                    setQQuoteType(defaultQuoteType(quoteCandidateLeads(leads, e.target.value)[0]?.orderType));
                   }}
                   className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg font-semibold"
                 >
@@ -1508,9 +1537,10 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-bold"
+                  disabled={savingForm}
+                  className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-bold disabled:opacity-60"
                 >
-                  Lưu & Phát Hành Báo Giá
+                  {savingForm ? 'Đang lưu...' : 'Lưu và trình duyệt giá'}
                 </button>
               </div>
             </form>
@@ -1530,7 +1560,7 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <form onSubmit={handleCreateContract} className="p-5 space-y-3.5 text-xs">
+            <form onSubmit={(e) => void submitOnce(e, createContract)} className="p-5 space-y-3.5 text-xs">
               {!editingContractId && (
               <DraftRestoreNotice
                 visible={!!contractDraft.savedDraft}
@@ -1638,7 +1668,7 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
                 </button>
                 <button
                   type="submit"
-                  disabled={editingLocked}
+                  disabled={editingLocked || savingForm}
                   className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-bold disabled:bg-slate-300 disabled:text-slate-500"
                 >
                   {editingContractId

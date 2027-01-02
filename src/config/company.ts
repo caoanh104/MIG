@@ -238,7 +238,7 @@ export function numberToVietnameseWords(amount: number): string {
     ? absAmount.toFixed(2).split('.')[1].replace(/0+$/, '')
     : '';
 
-  const units = ['', 'nghìn', 'triệu', 'tỷ', 'nghìn tỷ', 'triệu tỷ', 'tỷ tỷ'];
+  const units = ['', 'nghìn', 'triệu', 'tỷ', 'nghìn', 'triệu', 'tỷ'];
   const digits = ['không', 'một', 'hai', 'ba', 'bốn', 'năm', 'sáu', 'bảy', 'tám', 'chín'];
 
   const readThreeDigits = (num: number, showZeroHundred: boolean): string => {
@@ -284,7 +284,9 @@ export function numberToVietnameseWords(amount: number): string {
     if (grp > 0) {
       const showZero = i < groups.length - 1;
       const grpText = readThreeDigits(grp, showZero);
-      const unitLabel = units[i] || '';
+      // Từ nghìn tỷ trở lên: chữ "tỷ" chỉ đọc một lần ở nhóm cuối cùng còn số, ví dụ "một nghìn năm trăm tỷ".
+      const billions = i > 3 && !groups.slice(3, i).some((g) => g > 0) ? ' tỷ' : '';
+      const unitLabel = `${units[i] || ''}${billions}`;
       textParts.push(`${grpText} ${unitLabel}`.trim());
     }
   }

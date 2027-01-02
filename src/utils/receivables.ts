@@ -10,6 +10,7 @@
  * - Giảm trừ công nợ: tờ trình giảm trừ (sau giao hàng) đã được Kế toán trưởng / Ban TGĐ duyệt, xem afterSale.ts.
  */
 import { escapeHtmlStrict } from '../config/company';
+import { contractInForce, type InForceContract } from './contractInForce';
 import { isConfirmedReceipt } from './financeReceipt';
 import type { XlsxRow } from './xlsxExport';
 
@@ -45,6 +46,10 @@ export interface ReceivableContract {
     requestedAmount?: number;
     status?: string;
   }>;
+  partyASignature?: InForceContract['partyASignature'];
+  partyBSignature?: InForceContract['partyBSignature'];
+  signedCopyAttachment?: string;
+  contractFiles?: InForceContract['contractFiles'];
 }
 
 export interface ReceivablePayment {
@@ -105,6 +110,8 @@ export interface ContractAging {
 
 export interface CustomerAging {
   customerKey: string;
+  /** Mỗi pháp nhân bán hàng là một sổ công nợ riêng: một khách mua của hai pháp nhân thành hai dòng. */
+  entity: string;
   customerName: string;
   salesOwners: string[];
   contracts: ContractAging[];
@@ -173,10 +180,9 @@ export function isoToVi(iso: string): string {
   return m ? `${m[3]}/${m[2]}/${m[1]}` : iso;
 }
 
-/** Hợp đồng chưa ký (pending) hoặc bị từ chối chưa phát sinh công nợ. */
-export function isReceivableContract(contract: Pick<ReceivableContract, 'status' | 'approvalStatus'>): boolean {
-  if (contract.approvalStatus === 'REJECTED') return false;
-  return contract.status !== 'pending';
+/** Hợp đồng chưa ký hoặc bị từ chối chưa phát sinh công nợ (src/utils/contractInForce.ts). */
+export function isReceivableContract(contract: InForceContract): boolean {
+  return contractInForce(contract);
 }
 
 function isRejected(payment: ReceivablePayment): boolean {
@@ -315,10 +321,21 @@ export function contractAging(
   };
 }
 
+/** Hợp đồng khách đã trả (cộng giảm trừ đã duyệt) nhiều hơn giá trị: công ty còn nợ lại khách. */
+export interface OverpaidContract {
+  contractId: string;
+  contractCode: string;
+  entity: string;
+  customerName: string;
+  amount: number;
+}
+
 export interface AgingReport {
   asOf: string;
   contracts: ContractAging[];
   customers: CustomerAging[];
+  /** Không bù trừ vào nợ của hợp đồng khác. */
+  overpaid: OverpaidContract[];
   totals: { outstanding: number; buckets: Record<AgingBucket, number>; unscheduled: number; overdue: number };
 }
 
@@ -359,7 +376,7 @@ export function agingReport(input: {
   const credit = creditsByContract(input.credits || []);
   const customers = input.customers || [];
   const handovers = input.handovers || [];
-  const rows = input.contracts
+  const all = input.contracts
     .filter(isReceivableContract)
     .map((contract) => {
       const customer =
@@ -372,17 +389,33 @@ export function agingReport(input: {
         customerName: customer?.name || contract.partnerName,
         salesOwner: salesOwnerFor(contract, customers, handovers)
       });
-    })
+    });
+  // Hợp đồng khung chưa có giá trị thì chưa biết thừa hay thiếu.
+  const overpaid: OverpaidContract[] = all
+    .filter((row) => row.contractValue > 0)
+    .map((row) => ({
+      contractId: row.contractId,
+      contractCode: row.contractCode,
+      entity: row.entity,
+      customerName: row.customerName,
+      amount: row.paid + row.credits - row.contractValue
+    }))
+    .filter((row) => row.amount > 0)
+    .sort((a, b) => b.amount - a.amount);
+  const rows = all
     .filter((row) => input.includeSettled || row.outstanding > 0)
     .sort((a, b) => b.maxDaysPastDue - a.maxDaysPastDue || b.outstanding - a.outstanding);
 
   const groups = new Map<string, CustomerAging>();
   const totals = { outstanding: 0, buckets: emptyBuckets(), unscheduled: 0, overdue: 0 };
   for (const row of rows) {
+    const entity = row.entity || 'MIG';
+    const groupKey = `${entity}|${row.customerKey}`;
     const group =
-      groups.get(row.customerKey) ||
+      groups.get(groupKey) ||
       ({
         customerKey: row.customerKey,
+        entity,
         customerName: row.customerName,
         salesOwners: [],
         contracts: [],
@@ -402,13 +435,13 @@ export function agingReport(input: {
     }
     totals.outstanding += row.outstanding;
     totals.unscheduled += row.unscheduled;
-    groups.set(row.customerKey, group);
+    groups.set(groupKey, group);
   }
   totals.overdue = totals.outstanding - totals.buckets.CURRENT;
   const customerRows = [...groups.values()].sort(
     (a, b) => b.maxDaysPastDue - a.maxDaysPastDue || b.outstanding - a.outstanding
   );
-  return { asOf: input.asOf, contracts: rows, customers: customerRows, totals };
+  return { asOf: input.asOf, contracts: rows, customers: customerRows, overpaid, totals };
 }
 
 export type ReminderLevel = 'OVERDUE' | 'DUE_TODAY' | 'DUE_SOON';
@@ -751,6 +784,10 @@ export function agingXlsxRows(report: AgingReport): XlsxRow[] {
     ...AGING_BUCKETS.map((b) => report.totals.buckets[b]),
     report.totals.unscheduled
   ]);
+  if (report.overpaid.length) {
+    rows.push([], ['Khách đã trả thừa (công ty còn nợ lại khách)'], ['Khách hàng', 'Hợp đồng', 'Pháp nhân', 'Số trả thừa']);
+    for (const row of report.overpaid) rows.push([row.customerName, row.contractCode, row.entity, row.amount]);
+  }
   return rows;
 }
 

@@ -20,6 +20,7 @@ import {
   numberToVietnameseWords
 } from '../../config/company';
 import { representativeSignature } from '../../utils/companyRepresentative';
+import { remainingToRequest } from '../../utils/paperDefaults';
 import { RepresentativeNotice } from './RepresentativeNotice';
 import {
   printPaymentRequestA4,
@@ -77,9 +78,9 @@ export const ContractPaymentRequestModal: React.FC<ContractPaymentRequestModalPr
   const [milestoneName, setMilestoneName] = useState(
     `Đề nghị thanh toán Đợt ${nextBatch} theo tiến độ Hợp đồng số ${contract.code}`
   );
-  const [requestedAmount, setRequestedAmount] = useState<number>(
-    remainingDebt > 0 ? remainingDebt : Math.round(contract.value * 0.3)
-  );
+  // null = chưa ai sửa: gợi ý phần còn nợ trừ các đề nghị đang chờ thu.
+  const [typedAmount, setTypedAmount] = useState<number | null>(null);
+  const requestedAmount = typedAmount ?? remainingToRequest(contract);
   const [supportingDocs, setSupportingDocs] = useState(
     `Hợp đồng kinh tế số ${contract.code}; Biên bản nghiệm thu bàn giao thiết bị; Hóa đơn GTGT điện tử.`
   );
@@ -170,6 +171,7 @@ export const ContractPaymentRequestModal: React.FC<ContractPaymentRequestModalPr
       attemptIdRef.current = null;
       setUnconfirmed(null);
       setTypedCode(null);
+      setTypedAmount(null);
       setSelectedPR(pr);
       setIsCreating(false);
     } catch (error) {
@@ -198,6 +200,10 @@ export const ContractPaymentRequestModal: React.FC<ContractPaymentRequestModalPr
     e.preventDefault();
     if (locked) return;
     setFormError('');
+    if (!(Number(requestedAmount) > 0)) {
+      setFormError('Nhập số tiền đề nghị thanh toán lớn hơn 0.');
+      return;
+    }
     const requestCode = code.trim();
     const owner = paymentRequestCodeOwner(requestCode, '', contracts, payments);
     if (owner) {
@@ -218,6 +224,8 @@ export const ContractPaymentRequestModal: React.FC<ContractPaymentRequestModalPr
       status: 'PENDING',
       partyBSignature: representativeSignature(contract.entity)
     };
+    // Giữ số vừa gửi trên form: hợp đồng đang mở có thể nhận ngay đề nghị này và đổi số gợi ý.
+    setTypedAmount(newPR.requestedAmount);
     await whileSaving(() => saveRequest(newPR, false));
   };
 
@@ -251,6 +259,7 @@ export const ContractPaymentRequestModal: React.FC<ContractPaymentRequestModalPr
               onClick={() => {
                 const n = list.length + 1;
                 setTypedCode(null);
+                setTypedAmount(null);
                 setFormError('');
                 setSavedNotice('');
                 setMilestoneName(`Đề nghị thanh toán Đợt ${n} theo Hợp đồng số ${contract.code}`);
@@ -402,7 +411,7 @@ export const ContractPaymentRequestModal: React.FC<ContractPaymentRequestModalPr
                     type="number"
                     required
                     value={requestedAmount}
-                    onChange={(e) => setRequestedAmount(Number(e.target.value))}
+                    onChange={(e) => setTypedAmount(Number(e.target.value))}
                     className="w-full p-2.5 bg-amber-50/50 border border-amber-400 rounded-lg font-mono font-black text-base text-slate-900"
                   />
                   <div className="text-xs text-emerald-800 bg-emerald-50 p-2.5 rounded-lg border border-emerald-200">
