@@ -317,6 +317,12 @@ assert.deepEqual([at(paid338, '136'), at(paid338, '319')], [0, 0]);
 const deferred = small([journal('2026-01-05', '', [line('338', '711', 10 * M), line('131', '3387', 10 * M, AN_PHAT), line('3341', '711', 2 * M), line('642', '3348', 7 * M)])]);
 assert.deepEqual(['136', '318', '314'].map((code) => at(deferred, code)), [12 * M, 10 * M, 7 * M]);
 assert.equal(deferred.balanceSheet.difference.current, 0);
+// Đối tượng trùng tên bù trước, kết quả như nhau dù ghi sổ theo thứ tự nào.
+const mixed = [line('642', '3388', 5 * M), line('642', '3388', 5 * M, 'B'), line('338', '711', 5 * M, 'B')];
+for (const lines of [mixed, [...mixed].reverse()]) {
+  const r = small([journal('2026-01-05', '', lines)]);
+  assert.deepEqual([at(r, '136'), at(r, '319')], [0, 5 * M]);
+}
 // Hai loại thuế khác nhau thì không bù: nộp thừa TNDN là phải thu, còn nợ GTGT là phải trả.
 const twoTaxes = small([journal('2026-01-05', '', [line('131', '3331', 10 * M, AN_PHAT), line('3334', '711', 3 * M)])]);
 assert.deepEqual([at(twoTaxes, '153'), at(twoTaxes, '313')], [3 * M, 10 * M]);

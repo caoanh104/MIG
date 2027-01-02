@@ -219,16 +219,19 @@ function offsetParent(groups: Map<string, Map<string, number>>) {
   for (const head of SPLIT_BY_LEVEL_2) {
     const parent = groups.get(head);
     if (!parent) continue;
-    for (const [key, group] of groups) {
-      if (key === head || !key.startsWith(head) || key.startsWith('3387')) continue;
-      for (const partner of [...group.keys()]) {
-        for (const from of partner ? [partner] : [...parent.keys()]) {
-          const value = group.get(partner) || 0;
-          const rest = parent.get(from) || 0;
-          if (rest * value >= 0) continue;
-          const moved = Math.sign(rest) * Math.min(Math.abs(rest), Math.abs(value));
-          parent.set(from, rest - moved);
-          group.set(partner, value + moved);
+    const children = [...groups].filter(([key]) => key !== head && key.startsWith(head) && !key.startsWith('3387')).sort(([a], [b]) => a.localeCompare(b));
+    // Cùng tên đối tượng bù trước, phần không ghi tên bù sau; xếp theo mã để kết quả không phụ thuộc thứ tự ghi sổ.
+    for (const named of [true, false]) {
+      for (const [, group] of children) {
+        for (const partner of [...group.keys()].filter((name) => Boolean(name) === named).sort()) {
+          for (const from of named ? [partner] : [...parent.keys()].sort()) {
+            const value = group.get(partner) || 0;
+            const rest = parent.get(from) || 0;
+            if (rest * value >= 0) continue;
+            const moved = Math.sign(rest) * Math.min(Math.abs(rest), Math.abs(value));
+            parent.set(from, rest - moved);
+            group.set(partner, value + moved);
+          }
         }
       }
     }
