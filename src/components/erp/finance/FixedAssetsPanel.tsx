@@ -344,7 +344,7 @@ export default function FixedAssetsPanel({ entries, entity, todayIso, mayPrepare
       <div ref={formRef} className="scroll-mt-20 empty:hidden">
         {editing?.mode === 'new' && (
           <AssetCardForm
-            key={`new-${entity}-${editing.source?.docId || ''}`}
+            key={`new-${entity}-${editing.source?.docId || ''}-${editing.source?.account || ''}`}
             ctx={ctx}
             initialSource={editing.source}
             assets={freeAssets}
@@ -361,11 +361,12 @@ export default function FixedAssetsPanel({ entries, entity, todayIso, mayPrepare
             assets={[]}
             departments={deptPermissions.map((d) => d.deptName)}
             contractCodes={contracts.filter((c) => c.entity === entity).map((c) => c.code)}
-            onSave={(card) => saveCard(card, target.updatedAt, `Đã lưu thẻ ${card.assetCode}.`)}
+            // Bản thẻ lúc mở biểu mẫu, không phải bản mới nhất trên màn hình: người khác vừa sửa thì phải báo.
+            onSave={(card) => saveCard(card, card.updatedAt, `Đã lưu thẻ ${card.assetCode}.`)}
           />
         )}
         {target && editing?.mode === 'upgrade' && (
-          <UpgradeForm key={target.id} ctx={ctx} card={target} onSave={(card) => saveCard(card, target.updatedAt, `Đã lưu thay đổi của thẻ ${card.assetCode}.`)} />
+          <UpgradeForm key={target.id} ctx={ctx} card={target} onSave={(card) => saveCard(card, card.updatedAt, `Đã lưu thay đổi của thẻ ${card.assetCode}.`)} />
         )}
         {target && editing?.mode === 'dispose' && <DisposalForm key={target.id} ctx={ctx} card={target} onSave={dispose} />}
       </div>
