@@ -132,6 +132,18 @@ async function main() {
   assert.ok(dec.result, JSON.stringify(dec));
   assert.equal((await db.collection('erp_approvals').doc(`apr-stk-${prId}-1`).get()).get('status'), 'Đã phê duyệt');
 
+  // Gửi hai lần cùng khóa (bấm lại khi mạng chập chờn), kể cả chạy song song: một phiếu, tồn cộng một lần.
+  const keyed = { action: 'voucherPost', entity: 'MIG', type: 'NHAP', purpose: 'MUA_HANG', date, warehouseCode: 'EM-KHO', lines: [{ itemCode: 'EM-1', qty: 9, unitCost: 1000 }], requestKey: 'emu-gui-lai-0001' };
+  const beforeQty = Number((await db.collection('erp_stock').doc('bal-MIG-EM-KHO-EM-1').get()).get('qty'));
+  const sent = await Promise.all([call('writeStock', mh, keyed), call('writeStock', mh, keyed)]);
+  sent.push(await call('writeStock', mh, keyed));
+  assert.deepEqual([...new Set(sent.map((r) => r.result?.id))], ['vc-MIG-emu-gui-lai-0001'], JSON.stringify(sent));
+  assert.equal(Number((await db.collection('erp_stock').doc('bal-MIG-EM-KHO-EM-1').get()).get('qty')), beforeQty + 9);
+  // Hàng vừa nhập hôm nay không xuất được cho hôm qua (đọc thẻ kho theo kỳ trong giao dịch).
+  const yesterday = new Date(Date.now() + 7 * 3600 * 1000 - 86_400_000).toISOString().slice(0, 10);
+  const early = await call('writeStock', mh, { ...out, date: yesterday, lines: [{ itemCode: 'EM-1', qty: 1 }] });
+  assert.equal(early.error?.status, 'FAILED_PRECONDITION', JSON.stringify(early));
+
   console.log('stock.emulator.test.ts: passed');
 }
 

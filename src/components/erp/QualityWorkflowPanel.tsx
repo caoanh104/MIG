@@ -277,7 +277,8 @@ export const QualityWorkflowPanel: React.FC<QualityWorkflowPanelProps> = ({
       }),
       updatedAt: new Date().toISOString()
     };
-    await save(record, `Đã lưu nháp ${code}.`);
+    // Lưu hỏng thì giữ nguyên form để bấm lại, không tải tệp và không xóa nội dung đã gõ.
+    if (!(await save(record, `Đã lưu nháp ${code}.`))) return;
     void downloadXlsx(`${code}.xlsx`, [
       ['Mã', 'Sản phẩm', 'Nội dung', 'Trạng thái'],
       [code, record.productCode, record.description, 'Nháp']
@@ -421,7 +422,7 @@ export const QualityWorkflowPanel: React.FC<QualityWorkflowPanelProps> = ({
       }),
       updatedAt: new Date().toISOString()
     };
-    await save(record, `Đã ghi nhận quét mã ${code}, chờ xác nhận.`);
+    if (!(await save(record, `Đã ghi nhận quét mã ${code}, chờ xác nhận.`))) return;
     await submitForApproval(record, `Xác nhận quét mã ${code} — ${record.stepName}`);
     void downloadXlsx(`${code}.xlsx`, [
       ['Công đoạn', 'Mã quét', 'Quyết định', 'Trạng thái'],
@@ -471,7 +472,7 @@ export const QualityWorkflowPanel: React.FC<QualityWorkflowPanelProps> = ({
       approvedAt: to === 'APPROVED' || to === 'CLOSED' || to === 'CONFIRMED' ? new Date().toLocaleString('vi-VN') : (row as { approvedAt?: string }).approvedAt,
       updatedAt: new Date().toISOString()
     } as EcnRecord | NcrRecord | ScanRecord;
-    await save(next, `${next.code}: ${viLabel(from) || 'Mới'} → ${viLabel(to)}.`);
+    if (!(await save(next, `${next.code}: ${viLabel(from) || 'Mới'} → ${viLabel(to)}.`))) return;
     if (to === 'PENDING_APPROVAL' || to === 'PENDING_CLOSE') {
       await submitForApproval(next, `${kind === 'ecn' ? 'Duyệt ECN' : 'Duyệt đóng NCR'} ${next.code}`);
     }

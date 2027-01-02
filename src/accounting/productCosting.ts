@@ -258,8 +258,13 @@ export function runCosting(input: {
           wipEnd.overhead = share(total.overhead, left * pct);
         }
       }
-      if (!(done > 0)) {
-        issues.push({ level: 'warning', code: 'PARTIAL_QTY', message: `Đơn ${order.contractCode}: nhập số lượng hoàn thành để tính giá đơn vị.` });
+      // Thiếu một trong hai số thì công thức đẩy toàn bộ chi phí sang giá thành: chặn lập bút toán.
+      if (!(done > 0) || !(left > 0)) {
+        issues.push({
+          level: 'error',
+          code: 'PARTIAL_QTY',
+          message: `Đơn ${order.contractCode} xong một phần: nhập cả số lượng xong và số lượng dở. Chưa xong sản phẩm nào thì chọn "Đang làm", xong hết thì chọn "Đã xong".`
+        });
       }
     }
     const finished: CostElements = {

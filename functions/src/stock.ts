@@ -438,6 +438,56 @@ export interface VoucherLook {
   /** Theo id tài liệu tồn (balanceDocId). */
   balances: Record<string, Doc | null>;
   counter: Doc | null;
+  /** Chỉ có khi phiếu xuất / điều chuyển / kiểm kê ghi lùi ngày: phát sinh sau ngày chứng từ (laterStock). */
+  later?: Record<string, LaterStock>;
+  /** Một kỳ có nhiều dòng thẻ kho hơn mức đọc được: không tính chắc được tồn tại ngày chứng từ. */
+  laterCapped?: boolean;
+}
+
+/** Phiếu xuất, điều chuyển, kiểm kê ghi lùi tối đa bấy nhiêu tháng (mỗi tháng phải đọc thẻ kho một lần). */
+export const BACKDATE_MONTHS_MAX = 24;
+
+/** Phát sinh của một vật tư tại kho ghi phiếu, tính từ sau ngày chứng từ đến nay. */
+export interface LaterStock {
+  /** Nhập − xuất sau ngày chứng từ. Tồn cuối ngày chứng từ = tồn hiện tại − net. */
+  net: number;
+  /** Mức thấp nhất của tồn cuối ngày (kể từ ngày chứng từ) so với tồn hiện tại, luôn ≤ 0. */
+  low: number;
+}
+
+/**
+ * Phiếu ghi lùi ngày phải xét tồn tại ngày chứng từ, không xét tồn lúc bấm ghi: hàng nhập ngày 10 không xuất được
+ * cho ngày 5, và số sổ của biên bản kiểm kê 31/12 không tính hàng nhập từ 01/01.
+ */
+export function laterStock(moves: Doc[], warehouseCode: string, date: string): Record<string, LaterStock> {
+  const byItem: Record<string, Record<string, number>> = {};
+  for (const m of moves) {
+    const d = text(m.date);
+    if (m.kind !== 'MOVE' || m.warehouseCode !== warehouseCode || d <= date) continue;
+    const days = (byItem[text(m.itemKey)] ||= {});
+    days[d] = r3((days[d] || 0) + (m.direction === 'IN' ? n0(m.qty) : -n0(m.qty)));
+  }
+  const out: Record<string, LaterStock> = {};
+  for (const [key, days] of Object.entries(byItem)) {
+    let after = 0;
+    let low = 0;
+    // Đi ngược từ ngày mới nhất: tồn cuối ngày D = tồn hiện tại − phát sinh sau ngày D.
+    for (const d of Object.keys(days).sort().reverse()) {
+      after = r3(after + days[d]);
+      low = Math.min(low, -after);
+    }
+    out[key] = { net: after, low };
+  }
+  return out;
+}
+
+/** Các kỳ cần đọc phát sinh khi phiếu ghi lùi ngày; rỗng khi không cần (phiếu nhập, hoặc phiếu ngày hôm nay). */
+export function laterPeriods(v: { type: VoucherType; date: string; period: string }, now: string): string[] {
+  const today = new Date(Date.parse(now) + 7 * 3600 * 1000).toISOString().slice(0, 10);
+  if (v.type === 'NHAP' || v.date >= today) return [];
+  const out: string[] = [];
+  for (let p = v.period; p <= today.slice(0, 7); p = nextPeriod(p)) out.push(p);
+  return out;
 }
 
 /** Phần gắn thêm vào phiếu và dòng thẻ kho (đơn hàng, lô, PO...) do các bước sau truyền vào. */
@@ -595,6 +645,9 @@ export function postVoucher(
       return deny('Kiểm kê điều chỉnh do Trưởng P. Mua hàng / Trưởng khối Sản xuất, P. TC-KT hoặc Ban TGĐ ghi.');
     }
   }
+  if (look.laterCapped) {
+    return pre('Kho có quá nhiều phát sinh từ ngày chứng từ đến nay để kiểm tra tồn lùi ngày. Chọn ngày gần hơn hoặc liên hệ quản trị.');
+  }
   if (periodLocked(look.settings, v.period)) {
     return pre(`Kỳ ${v.period} đã khóa sổ kho. Chọn ngày sau kỳ đã khóa hoặc nhờ Kế toán trưởng mở lại kỳ.`);
   }
@@ -699,6 +752,10 @@ export function postVoucher(
       if (line.qty > have + 1e-9) {
         return pre(`Không đủ tồn: ${line.itemCode} ở kho ${v.warehouseCode} còn ${have} ${text(item.unit)}, cần xuất ${line.qty}.`);
       }
+      const onDate = r3(have + (look.later?.[line.key]?.low || 0));
+      if (line.qty > onDate + 1e-9) {
+        return pre(`${line.itemCode}: ghi lùi về ngày ${v.date.split('-').reverse().join('/')} thì kho ${v.warehouseCode} chỉ xuất được ${Math.max(0, onDate)} ${text(item.unit)} (hàng nhập sau ngày đó hoặc đã xuất trước). Chọn ngày sau ngày nhập hàng.`);
+      }
       if (v.type === 'XUAT') {
         // Không xuất vào phần đang giữ chỗ cho đơn khác.
         const reservedOthers = Math.max(0, n0(item.reservedQty) - n0(opts.ownReserved?.[line.key]));
@@ -727,15 +784,20 @@ export function postVoucher(
       continue;
     }
 
-    // KIEM_KE
-    const book = n0(bal.qty);
+    // KIEM_KE: số sổ là tồn cuối ngày kiểm kê; phát sinh sau ngày đó (nếu ghi muộn) giữ nguyên.
+    const later = look.later?.[line.key];
+    const before = n0(bal.qty);
+    const book = r3(before - (later?.net || 0));
     const diff = r3(line.countedQty - book);
+    if (diff < 0 && -diff > r3(before + (later?.low || 0)) + 1e-9) {
+      return pre(`${line.itemCode}: sau ngày kiểm kê đã xuất nhiều hơn số đếm được. Kiểm tra lại số đếm hoặc các phiếu xuất sau ngày ${v.date.split('-').reverse().join('/')}.`);
+    }
     let amount = 0;
     if (diff > 0) {
       const cost = line.unitCost ?? averageCost(item);
       if (!(cost > 0) && line.unitCost === null) return bad(`Nhập đơn giá cho phần thừa của ${line.itemCode} (vật tư chưa có giá).`);
       amount = money(diff * cost);
-      bal.qty = r3(book + diff);
+      bal.qty = r3(before + diff);
       bal.value = n0(bal.value) + amount;
       item.qty = r3(n0(item.qty) + diff);
       item.value = n0(item.value) + amount;
@@ -744,7 +806,7 @@ export function postVoucher(
       const out = -diff;
       const emptying = Math.abs(n0(item.qty) - out) < 1e-9;
       amount = emptying ? n0(item.value) : money(out * averageCost(item));
-      bal.qty = r3(book - out);
+      bal.qty = r3(before - out);
       bal.value = Math.abs(n0(bal.qty)) < 1e-9 ? 0 : n0(bal.value) - amount;
       item.qty = r3(n0(item.qty) - out);
       item.value = Math.abs(n0(item.qty)) < 1e-9 ? 0 : n0(item.value) - amount;

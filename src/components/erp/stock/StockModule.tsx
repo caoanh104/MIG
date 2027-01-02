@@ -2,7 +2,7 @@
  * Phân hệ 09 Kho: tồn kho thật (theo phiếu), phiếu nhập / xuất / điều chuyển / kiểm kê, thẻ kho, danh mục, khóa sổ.
  * Ghi qua hàm máy chủ writeStock; số tồn không sửa tay được.
  */
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, Boxes, ClipboardList, Download, FileText, Link2, Lock, Plus, Warehouse } from 'lucide-react';
 import { useERP } from '../../../context/ERPContext';
 import { useStockDocs, writeStock } from '../../../lib/stockApi';
@@ -12,7 +12,7 @@ import { orderEntities } from '../../../../functions/src/stockOrders';
 import { listEntityScope } from '../../../utils/dutyRoles';
 import { downloadXlsx, xlsxFailureMessage } from '../../../utils/xlsxExport';
 import { STOCK_LIST_CAP, listCapWarning } from '../../../utils/listCap';
-import { cardRows, cardTotals, stockAbilities, stockRows, vnPeriod, vnToday, voucherDraftIssue, voucherWarehouse } from '../../../utils/stockView';
+import { cardRows, cardTotals, sendAttempt, type SendAttempt, stockAbilities, stockRows, vnPeriod, vnToday, voucherDraftIssue, voucherWarehouse } from '../../../utils/stockView';
 import {
   COST_METHODS,
   COUNTER_ACCOUNTS,
@@ -138,7 +138,9 @@ const StockModule: React.FC<Props> = ({ onShowToast }) => {
   }, [pickedContract?.id, pickedContract?.entity]);
   const purposes = vType === 'NHAP' || vType === 'XUAT' ? PURPOSES[vType] : null;
 
+  const attempt = useRef<SendAttempt | null>(null);
   const resetVoucher = () => {
+    attempt.current = null;
     setVLines([emptyLine()]);
     setVRef('');
     setVPartner('');
@@ -162,8 +164,9 @@ const StockModule: React.FC<Props> = ({ onShowToast }) => {
         ...(vType === 'KIEM_KE' ? { countedQty: Number(l.qty) } : { qty: Number(l.qty) }),
         ...(l.unitCost !== '' ? { unitCost: Number(l.unitCost) } : {})
       }));
-    void run(`Đã ghi ${VOUCHER_TYPES[vType].label.toLowerCase()}.`, {
+    const payload = {
       action: 'voucherPost',
+      entity,
       type: vType,
       date: vDate,
       warehouseCode: voucherWarehouse(vWh, whCodes),
@@ -175,7 +178,9 @@ const StockModule: React.FC<Props> = ({ onShowToast }) => {
       reason: vReason,
       ...(orderPurpose && vContract ? { contractId: vContract, lotId: vLot } : {}),
       lines
-    }, resetVoucher);
+    };
+    attempt.current = sendAttempt(attempt.current, payload, () => crypto.randomUUID());
+    void run(`Đã ghi ${VOUCHER_TYPES[vType].label.toLowerCase()}.`, { ...payload, requestKey: attempt.current.key }, resetVoucher);
   };
 
   // ---- Danh mục ----
@@ -184,8 +189,11 @@ const StockModule: React.FC<Props> = ({ onShowToast }) => {
 
   const exportStock = () => {
     void downloadXlsx(`Ton-kho-${entity}-${vnToday()}.xlsx`, [
-      ['Mã', 'Tên', 'ĐVT', 'TK', 'Tồn', 'Giữ chỗ', 'Khả dụng', 'Tối thiểu', 'Đơn giá BQ', 'Giá trị', 'Dưới mức'],
-      ...rows.map((r) => [r.code, r.name, r.unit, r.account, r.qty, r.reserved, r.available, r.minQty, Math.round(r.avgCost), Math.round(r.value), r.low ? 'Có' : ''])
+      ['Mã', 'Tên', 'ĐVT', 'TK', 'Tồn', 'Giữ chỗ', 'Khả dụng', 'Tối thiểu', 'Đơn giá BQ', 'Giá trị', 'Theo kho', 'Dưới mức'],
+      ...shown.map((r) => [
+        r.code, r.name, r.unit, r.account, r.qty, r.reserved, r.available, r.minQty, Math.round(r.avgCost), Math.round(r.value),
+        balancesOf(r.key).map((b) => `${s(b.warehouseCode)}: ${qtyText(n(b.qty))}`).join('; '), r.low ? 'Có' : ''
+      ])
     ], { sheetName: 'Ton kho' })
       .then(() => onShowToast('Đã tải bảng tồn kho.', 'success'))
       .catch((error: unknown) => onShowToast(xlsxFailureMessage(error), 'error'));
@@ -732,7 +740,13 @@ const PeriodPanel: React.FC<{
           Khi khóa sổ, máy chủ tính lại đơn giá bình quân cả tháng cho từng vật tư và sửa giá trị mọi phiếu xuất trong tháng.
         </p>
         {can.close && (
-          <select className={input + ' max-w-xs'} value={method} disabled={busy} onChange={(e) => void run('Đã đổi phương pháp tính giá.', { action: 'settingsSave', costMethod: e.target.value })}>
+          <select className={input + ' max-w-xs'} value={method} disabled={busy} onChange={(e) => {
+            const picked = e.target.value as keyof typeof COST_METHODS;
+            // Phương pháp tính giá dùng nhất quán trong năm; đổi sẽ tính lại giá xuất của mọi tháng chưa khóa.
+            if (window.confirm(`Đổi sang "${COST_METHODS[picked]}"? Giá xuất của các tháng chưa khóa sẽ tính theo cách mới.`)) {
+              void run('Đã đổi phương pháp tính giá.', { action: 'settingsSave', costMethod: picked });
+            }
+          }}>
             {(Object.keys(COST_METHODS) as Array<keyof typeof COST_METHODS>).map((k) => <option key={k} value={k}>{COST_METHODS[k]}</option>)}
           </select>
         )}

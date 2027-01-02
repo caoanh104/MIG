@@ -7,7 +7,7 @@ import { ERPAsset, AssetAssignmentRecord } from '../../types/erp';
 import { LegalEntityId } from '../../types/mig';
 import { RD_EQUIPMENT_BY_DEPT } from '../../data/migData';
 import { DemoDataBanner } from '../common/DemoDataBanner';
-import { generateAutoSignatureDataUrl, getCompanyProfile } from '../../config/company';
+import { getCompanyProfile } from '../../config/company';
 import { vietnamDate, vietnamYear } from '../../utils/vietnamYear';
 import { representativeSignature } from '../../utils/companyRepresentative';
 import { buildAssetQrLabelHtml } from '../../utils/assetQrLabel';
@@ -15,7 +15,8 @@ import {
   buildAssetHandoverHtml
 } from '../../utils/wordExportUtils';
 import { buildMovementHtml, downloadMovementWord, printMovementA4 } from './officeAssets/officePrint';
-import { isOfficeAsset, movementLabel } from '../../utils/officeAssets';
+import { duplicateCode, isOfficeAsset, movementLabel } from '../../utils/officeAssets';
+import { handoverCodeFor, nextTechnicalCode } from '../../utils/technicalAsset';
 import { printHtmlDocument } from '../../utils/printUtils';
 import { generateQrSvg } from '../../utils/qrCode';
 import { buildApprovalRequest } from '../../utils/approvals';
@@ -89,12 +90,12 @@ export const AssetManager: React.FC<AssetManagerProps> = ({
   const [purpose, setPurpose] = useState('Cấp phát phục vụ nghiên cứu R&D và kiểm định sản xuất');
 
   // New Asset Form State
-  const [newCode, setNewCode] = useState(`MIG-AST-RD-00${assets.length + 5}`);
+  const [newCode, setNewCode] = useState(() => nextTechnicalCode(recordEntityFor(currentUser, selectedEntity), assets.map((a) => a.assetCode)));
   const [newName, setNewName] = useState('');
   const [newCategory, setNewCategory] = useState<ERPAsset['category']>('Thiết bị Đo kiểm R&D');
   const [newModel, setNewModel] = useState('');
   const [newSerial, setNewSerial] = useState('');
-  const [newValue, setNewValue] = useState<number>(185000000);
+  const [newValue, setNewValue] = useState<number>(0);
   const [newSpecs, setNewSpecs] = useState('');
   const assetDraft = useDraftAutosave('asset-create', { newCode, newName, newModel, newSerial, newValue, newSpecs });
 
@@ -125,7 +126,7 @@ export const AssetManager: React.FC<AssetManagerProps> = ({
     e.preventDefault();
     if (!assignModalAsset) return;
 
-    const handoverCode = `BBBG-TS-${vietnamYear()}-0${(assignModalAsset.assignmentHistory?.length || 0) + 1}`;
+    const handoverCode = handoverCodeFor(assignModalAsset.assetCode, assignModalAsset.assignmentHistory?.length || 0);
     const newRecord: AssetAssignmentRecord = {
       id: `ah-${Date.now()}`,
       handoverCode,
@@ -138,21 +139,8 @@ export const AssetManager: React.FC<AssetManagerProps> = ({
       condition,
       purpose,
       approvalStatus: 'PENDING',
-      giverSignature: canSignSeal ? representativeSignature(assignModalAsset.entity) : undefined,
-      receiverSignature: {
-        signed: true,
-        signerName: toPerson,
-        signerTitle: toPosition,
-        signedAt: new Date().toLocaleString('vi-VN'),
-        signatureDataUrl: generateAutoSignatureDataUrl(
-          toPerson,
-          toPosition,
-          false,
-          assignModalAsset.entity
-        ),
-        method: 'auto',
-        hasRedSeal: false
-      }
+      // Người nhận ký tay trên bản in: không tự tạo chữ ký thay người chưa ký.
+      giverSignature: canSignSeal ? representativeSignature(assignModalAsset.entity) : undefined
     };
 
     const updatedAsset: ERPAsset = {
@@ -166,31 +154,51 @@ export const AssetManager: React.FC<AssetManagerProps> = ({
       updatedAt: new Date().toISOString()
     };
 
-    await upsertAsset(updatedAsset);
-    await upsertApproval(
-      buildApprovalRequest({
-        id: `apr-asset-${newRecord.id}`,
-        title: `Trình duyệt bàn giao ${updatedAsset.assetCode} cho ${toPerson}`,
-        dept: currentUser?.departmentName || 'Quản lý tài sản',
-        requester: currentUser?.fullName || 'Quản trị thiết bị',
-        requesterUid: currentUser?.id,
-        entity: updatedAsset.entity,
-        sourceType: 'asset_handover',
-        sourceId: `${updatedAsset.id}/${newRecord.id}`,
-        moduleCode: '17_TAI_SAN'
-      })
-    );
+    setSavingAsset(true);
+    try {
+      await upsertAsset(updatedAsset);
+    } catch (err) {
+      onShowToast(err instanceof Error ? err.message : 'Không lưu được bàn giao.', 'error');
+      setSavingAsset(false);
+      return;
+    }
+    let filed = true;
+    try {
+      await upsertApproval(
+        buildApprovalRequest({
+          id: `apr-asset-${newRecord.id}`,
+          title: `Trình duyệt bàn giao ${updatedAsset.assetCode} cho ${toPerson}`,
+          dept: currentUser?.departmentName || 'Quản lý tài sản',
+          requester: currentUser?.fullName || 'Quản trị thiết bị',
+          requesterUid: currentUser?.id,
+          entity: updatedAsset.entity,
+          sourceType: 'asset_handover',
+          sourceId: `${updatedAsset.id}/${newRecord.id}`,
+          moduleCode: '17_TAI_SAN'
+        })
+      );
+    } catch {
+      filed = false;
+    } finally {
+      setSavingAsset(false);
+    }
     setAssignModalAsset(null);
     setHistoryModalAsset(updatedAsset);
     onShowToast(
-      `Đã cấp phát tài sản ${updatedAsset.assetCode} cho ${toPerson} và lập Biên bản bàn giao ${handoverCode}!`,
-      'success'
+      filed
+        ? `Đã cấp phát tài sản ${updatedAsset.assetCode} cho ${toPerson} và lập Biên bản bàn giao ${handoverCode}!`
+        : `Đã ghi bàn giao ${handoverCode}. Tờ trình chưa gửi được, không bấm bàn giao lại.`,
+      filed ? 'success' : 'info'
     );
   };
 
   const handleCreateAsset = async (e: React.FormEvent) => {
     e.preventDefault();
     const entity = recordEntityFor(currentUser, selectedEntity);
+    if (duplicateCode(newCode, assets)) {
+      onShowToast(`Mã ${newCode.trim()} đã có. Đặt mã khác.`, 'error');
+      return;
+    }
     const created: ERPAsset = {
       id: `ast-${Date.now()}`,
       assetCode: newCode,
@@ -204,9 +212,10 @@ export const AssetManager: React.FC<AssetManagerProps> = ({
       purchaseDate: vietnamDate(),
       warrantyUntil: `31/12/${vietnamYear() + 2}`,
       calibrationDate: vietnamDate(),
-      status: 'IN_USE',
-      holderName: handoverStaff[0]?.fullName || 'Chưa bàn giao',
-      holderPosition: handoverStaff[0]?.title || '',
+      // Thiết bị mới chưa giao cho ai: không gán người đầu danh sách làm người giữ.
+      status: 'AVAILABLE',
+      holderName: 'Chưa bàn giao',
+      holderPosition: '',
       holderDept: 'Khối Phần cứng (Hardware R&D)',
       location: 'Phòng Lab R&D Trung Văn, Hà Nội',
       specsSummary: newSpecs || 'Thiết bị tiêu chuẩn đo kiểm phòng Lab R&D MIG',
@@ -244,7 +253,7 @@ export const AssetManager: React.FC<AssetManagerProps> = ({
 
           <button
             onClick={() => {
-              setNewCode(`MIG-AST-RD-00${assets.length + 5}`);
+              setNewCode(nextTechnicalCode(recordEntityFor(currentUser, selectedEntity), assets.map((a) => a.assetCode)));
               setIsNewAssetOpen(true);
             }}
             className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5"
@@ -343,7 +352,7 @@ export const AssetManager: React.FC<AssetManagerProps> = ({
                       className="px-2.5 py-1.5 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 rounded-lg font-semibold text-[11px] inline-flex items-center gap-1"
                     >
                       <History className="w-3.5 h-3.5 text-purple-600" /> Lịch Sử & Biên Bản A4 (
-                      {asset.assignmentHistory?.length || 1})
+                      {asset.assignmentHistory?.length || 0})
                     </button>
                   </div>
 
@@ -513,7 +522,8 @@ export const AssetManager: React.FC<AssetManagerProps> = ({
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-bold"
+                  disabled={savingAsset}
+                  className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-bold disabled:opacity-50"
                 >
                   Xác Nhận Bàn Giao & Tạo Biên Bản A4
                 </button>
@@ -562,7 +572,7 @@ export const AssetManager: React.FC<AssetManagerProps> = ({
               {/* Assignment History Timeline */}
               <div className="space-y-2">
                 <div className="text-xs font-bold uppercase text-slate-500">
-                  Nhật ký luân chuyển & cấp phát thiết bị ({historyModalAsset.assignmentHistory?.length || 1} lần)
+                  Nhật ký luân chuyển & cấp phát thiết bị ({historyModalAsset.assignmentHistory?.length || 0} lần)
                 </div>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                   {(historyModalAsset.assignmentHistory || []).map((rec) => (
