@@ -206,4 +206,32 @@ assert.equal(stockRun.pooled.overhead, 90 + 50_000);
 const bytes = await buildCostingXlsx(result, 'MIG', 'Tháng 12/2026', DEFAULT_COSTING_CONFIG);
 assert.ok(bytes.byteLength > 1000);
 
+// Chi phí ghi ở tài khoản con (khấu hao 6274, lương quản đốc 6271, nhân công 6221): kết chuyển đúng tài khoản con đó.
+// Giờ công A 20, B 10. 6271 có 5 đ chia 3 và 2; 6274 có 10 đ chia 7 và 3; 6274 ghi thẳng cho B 4 đ.
+{
+  const docs = [
+    gj('gj-sub', '2026-12-31', [
+      { debitAccount: '6274', creditAccount: '2141', amount: 10 },
+      { debitAccount: '6271', creditAccount: '334', amount: 5 },
+      { debitAccount: '6274', creditAccount: '2141', amount: 4, contractCode: 'B' },
+      { debitAccount: '6221', creditAccount: '334', amount: 8, contractCode: 'A' }
+    ])
+  ];
+  const orders: OrderCostInput[] = [
+    { contractCode: 'A', status: 'DONE', labourHours: 20, finishedAccount: '155' },
+    { contractCode: 'B', status: 'DONE', labourHours: 10, finishedAccount: '155' }
+  ];
+  const sub = runCosting({ ledger: buildGeneralLedger(docs, 'MIG'), entries: docs, period: DEC, orders });
+  assert.deepEqual(sub.orders.map((o) => [o.direct.labour, o.direct.overhead, o.allocated.overhead, o.finishedTotal]), [[8, 0, 10, 18], [0, 4, 5, 9]]);
+  const credits = new Map<string, number>();
+  for (const line of sub.lines) if (line.debitAccount === '154') credits.set(line.creditAccount || '', (credits.get(line.creditAccount || '') || 0) + (line.amount || 0));
+  assert.deepEqual([...credits].sort(), [['6221', 8], ['6271', 5], ['6274', 14]]);
+  const closed = buildGeneralLedger([...docs, gj('gj-sub-gt', '2026-12-31', sub.lines, { purpose: COSTING_PURPOSE })], 'MIG');
+  const leaves = computeBalances(closed, DEC).leaves;
+  assert.deepEqual(['6221', '6271', '6274', '627', '622', '154'].map((code) => leaves.get(code)?.closing || 0), [0, 0, 0, 0, 0, 0]);
+  assert.equal(leaves.get('155')?.closing, 27);
+  // Tính lại sau khi đã kết chuyển: không còn gì để chuyển.
+  assert.equal(runCosting({ ledger: closed, entries: docs, period: DEC, orders }).lines.length, 0);
+}
+
 console.log('productCosting.test: ok');
