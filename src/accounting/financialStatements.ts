@@ -200,7 +200,7 @@ export interface StatementRow {
 }
 
 /** TK có số dư hai bên theo từng TK cấp 2 (từng loại thuế, từng khoản phải thu, phải trả): không bù trừ giữa các TK cấp 2. */
-const SPLIT_BY_LEVEL_2: readonly string[] = ['333', '136', '336', '138', '338'];
+const SPLIT_BY_LEVEL_2: readonly string[] = ['333', '334', '136', '336', '138', '338'];
 
 /**
  * Nhóm các mã của cùng một tài khoản: số dư đầu kỳ ghi ở 152 mà xuất ở 1521, đầu kỳ ghi 3331 mà nộp ở 33311
@@ -211,19 +211,25 @@ function accountGroup(code: string, prefix: string): string {
   return code.slice(0, length);
 }
 
-/** Phần ghi thẳng vào TK cấp 1 (333, 338…) chưa rõ TK cấp 2: bù với TK con ngược dấu của cùng đối tượng. */
+/**
+ * Phần ghi thẳng vào TK cấp 1 (333, 338…) chưa rõ TK cấp 2: bù với TK con ngược dấu của cùng đối tượng,
+ * hoặc TK con không theo dõi đối tượng (3383…). Không bù với 3387 vì doanh thu chưa thực hiện có chỉ tiêu riêng.
+ */
 function offsetParent(groups: Map<string, Map<string, number>>) {
   for (const head of SPLIT_BY_LEVEL_2) {
     const parent = groups.get(head);
     if (!parent) continue;
     for (const [key, group] of groups) {
-      if (key === head || !key.startsWith(head)) continue;
-      for (const [partner, value] of group) {
-        const rest = parent.get(partner) || 0;
-        if (rest * value >= 0) continue;
-        const moved = Math.sign(rest) * Math.min(Math.abs(rest), Math.abs(value));
-        parent.set(partner, rest - moved);
-        group.set(partner, value + moved);
+      if (key === head || !key.startsWith(head) || key.startsWith('3387')) continue;
+      for (const partner of [...group.keys()]) {
+        for (const from of partner ? [partner] : [...parent.keys()]) {
+          const value = group.get(partner) || 0;
+          const rest = parent.get(from) || 0;
+          if (rest * value >= 0) continue;
+          const moved = Math.sign(rest) * Math.min(Math.abs(rest), Math.abs(value));
+          parent.set(from, rest - moved);
+          group.set(partner, value + moved);
+        }
       }
     }
   }

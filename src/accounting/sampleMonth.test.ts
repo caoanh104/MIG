@@ -311,6 +311,12 @@ assert.deepEqual([at(subAccount, '141'), at(subAccount, '153'), at(subAccount, '
 const level1 = small([journal('2026-01-05', '', [line('642', '333', 10 * M), line('3331', '711', 10 * M), line('642', '334', 45 * M), line('3341', '711', 45 * M), line('642', '338', 9 * M), line('3383', '711', 9 * M)])]);
 assert.deepEqual(['153', '136', '313', '314', '319'].map((code) => at(level1, code)), [0, 0, 0, 0, 0]);
 assert.deepEqual([level1.balanceSheet.difference.current, level1.balanceSheet.reversed], [0, []]);
+// Nộp bảo hiểm ghi TK 338 kèm tên cơ quan nhận: vẫn bù với 3383. Không bù với 3387, không bù 3341 với 3348.
+const paid338 = small([journal('2026-01-05', '', [line('642', '3383', 9 * M)]), voucher('2026-01-10', '338', '1121', 9 * M, 'Bảo hiểm xã hội Hà Nội')]);
+assert.deepEqual([at(paid338, '136'), at(paid338, '319')], [0, 0]);
+const deferred = small([journal('2026-01-05', '', [line('338', '711', 10 * M), line('131', '3387', 10 * M, AN_PHAT), line('3341', '711', 2 * M), line('642', '3348', 7 * M)])]);
+assert.deepEqual(['136', '318', '314'].map((code) => at(deferred, code)), [12 * M, 10 * M, 7 * M]);
+assert.equal(deferred.balanceSheet.difference.current, 0);
 // Hai loại thuế khác nhau thì không bù: nộp thừa TNDN là phải thu, còn nợ GTGT là phải trả.
 const twoTaxes = small([journal('2026-01-05', '', [line('131', '3331', 10 * M, AN_PHAT), line('3334', '711', 3 * M)])]);
 assert.deepEqual([at(twoTaxes, '153'), at(twoTaxes, '313')], [3 * M, 10 * M]);
