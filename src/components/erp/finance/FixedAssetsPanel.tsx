@@ -59,6 +59,9 @@ const vnd = (n: number) => `${n.toLocaleString('vi-VN')} đ`;
 const STATE_TEXT: Readonly<Record<MonthCharge['state'], string>> = { NONE: 'chưa lập bút toán', PENDING: 'chờ Kế toán trưởng duyệt', POSTED: 'đã vào sổ' };
 const small = 'px-2 py-1 rounded-lg border border-slate-300 bg-white text-[11px] font-bold disabled:opacity-50';
 
+/** Đúng bản thẻ đang hiện: lập lại thẻ cùng mã thì là bản khác. */
+const versionOf = (card: AssetCard) => `${card.id}|${card.updatedAt}`;
+
 function Notice({ tone = 'warn', children }: { tone?: 'warn' | 'ok' | 'info'; children: React.ReactNode }) {
   const look = tone === 'ok' ? 'border-emerald-200 bg-emerald-50 text-emerald-900' : tone === 'info' ? 'border-slate-200 bg-slate-50 text-slate-700' : 'border-amber-200 bg-amber-50 text-amber-950';
   const Icon = tone === 'ok' ? CheckCircle2 : AlertTriangle;
@@ -176,7 +179,7 @@ export default function FixedAssetsPanel({ entries, entity, todayIso, mayPrepare
   const accountsOf = (at: string) => charts[regimeOfDay(monthEnd(at))];
   /** TK dùng được theo tháng của chính chứng từ. */
   const knownAt = (at: string) => (code: string) => accountsOf(at).some((a) => a.code === code);
-  const doubled = doubleLinked(cards.filter((card) => !dropped.includes(card.id)));
+  const doubled = doubleLinked(cards.filter((card) => !dropped.includes(versionOf(card))));
   const stateOf = (group: AssetGroup) => charges.find((row) => row.month === month && row.group === group);
   const now = charges.filter((row) => row.month === month && row.amount > 0);
   const missing = charges.filter((row) => row.month < month && row.state === 'NONE' && row.amount > 0);
@@ -241,10 +244,7 @@ export default function FixedAssetsPanel({ entries, entity, todayIso, mayPrepare
 
   const saveCard = async (card: AssetCard, seen: string | undefined, text: string) => {
     const saved = await run(async () => saveAssetCard(card, seen).then(() => text));
-    if (saved) {
-      setEditing(null);
-      if (!card.voided) setDropped((ids) => ids.filter((id) => id !== card.id));
-    }
+    if (saved) setEditing(null);
     return saved;
   };
 
@@ -511,16 +511,16 @@ export default function FixedAssetsPanel({ entries, entity, todayIso, mayPrepare
                                 <button type="button" className={small} onClick={() => setEditing({ mode: 'dispose', id: card.id })}>
                                   Ghi giảm
                                 </button>
-                                {!dropped.includes(card.id) && (!cardBooked(entries, card) || doubled.some((group) => group.includes(card))) && (
+                                {!dropped.includes(versionOf(card)) && (!cardBooked(entries, card) || doubled.some((group) => group.includes(card))) && (
                                   <button
                                     type="button"
                                     className={`${small} text-red-700`}
                                     disabled={busy}
                                     onClick={() => {
                                       if (window.confirm(`Hủy thẻ ${card.assetCode}? Chỉ hủy thẻ lập nhầm. Tài sản đã bán hoặc hỏng thì bấm Ghi giảm.`)) {
-                                        setDropped((ids) => [...ids, card.id]);
+                                        setDropped((keys) => [...keys, versionOf(card)]);
                                         void saveCard({ ...card, voided: true }, card.updatedAt, `Đã hủy thẻ ${card.assetCode}.`).then((saved) => {
-                                          if (!saved) setDropped((ids) => ids.filter((id) => id !== card.id));
+                                          if (!saved) setDropped((keys) => keys.filter((key) => key !== versionOf(card)));
                                         });
                                       }
                                     }}
