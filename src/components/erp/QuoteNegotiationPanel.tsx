@@ -9,6 +9,7 @@ import { useERP } from '../../context/ERPContext';
 import type { ERPApprovalRequest, ERPQuote } from '../../types/erp';
 import { isExecutiveUser } from '../../utils/dutyRoles';
 import { isDeptMember } from '../../utils/extraDepartments';
+import { withLeadStage } from '../../utils/leadStageChange';
 import { shouldAdvanceLeadStage } from '../../utils/pipeline';
 import { pricesMatchSheet } from '../../utils/quoteIssue';
 import {
@@ -97,7 +98,7 @@ export function QuoteNegotiationBlock({
               await upsertQuote(recordCustomerCounter(quote, request, targetTotal, by));
               const lead = leads.find((item) => item.id === quote.opportunityId);
               if (lead && shouldAdvanceLeadStage(lead.stage, 'NEGOTIATION')) {
-                await upsertLead({ ...lead, stage: 'NEGOTIATION', updatedAt: new Date().toISOString() });
+                await upsertLead(withLeadStage(lead, 'NEGOTIATION', by, 'Khách đề nghị chỉnh giá'));
               }
               setOpen(false);
               setRequest('');

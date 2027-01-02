@@ -39,6 +39,7 @@ import { rdContractModelIssue } from '../../utils/rdOrder';
 import { buildPriceConfirm, buildPriceRejection, canConfirmPrice, canRejectPrice, priceConfirmIssue, priceRejectIssue } from '../../utils/priceConfirm';
 import { applyPriceRevision, priceRevisionMessage, quoteIssueLabel, quoteIssueStep, sellingTotals } from '../../utils/quoteIssue';
 import { leadQuoteBlock, leadQuoteId } from '../../utils/leadQuoteGuard';
+import { withLeadStage } from '../../utils/leadStageChange';
 import { defaultQuoteType, QUOTE_TYPE_LABELS, QUOTE_TYPES, type QuoteType } from '../../utils/quoteType';
 import { headReviewBlocksApproval, headReviewReturned, isRdOrderType, rdTechGateIssue } from '../../utils/rdHeadReview';
 import { HeadReviewBlock } from './HeadReviewBlock';
@@ -1049,7 +1050,7 @@ export function OpportunityQuoteButton({
                   })
                 );
                 if (shouldAdvanceLeadStage(lead.stage, 'QUOTING')) {
-                  await upsertLead({ ...lead, stage: 'QUOTING', updatedAt: new Date().toISOString() });
+                  await upsertLead(withLeadStage(lead, 'QUOTING', currentUser.fullName || 'Kinh doanh', 'Tự động chuyển bước khi lập báo giá'));
                 }
                 setOpen(false);
                 onToast(`Đã lập tờ trình giá ${quote.code}.`, 'success');

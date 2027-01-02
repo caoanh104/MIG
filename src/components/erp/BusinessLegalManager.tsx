@@ -6,6 +6,7 @@ import React, { useState } from 'react';
 import { useERP } from '../../context/ERPContext';
 import { ERPQuote, ERPContract, QuoteLineItem, ERPLead } from '../../types/erp';
 import { defaultContractPeriod, vietnamDate, vietnamYear } from '../../utils/vietnamYear';
+import { withLeadStage } from '../../utils/leadStageChange';
 import { shouldAdvanceLeadStage } from '../../utils/pipeline';
 import { auth } from '../../lib/firebase';
 import { buildSalesApproval, priceSheetTotals, resolveSalesSettings } from '../../utils/salesProcess';
@@ -228,23 +229,7 @@ export const BusinessLegalManager: React.FC<BusinessLegalManagerProps> = ({
         (l) => l.customerId === customerId && l.stage !== 'LOST' && l.stage !== 'WON' && l.stage !== 'ON_HOLD'
       );
     if (!linked || !shouldAdvanceLeadStage(linked.stage, 'QUOTING')) return linked;
-    const next: ERPLead = {
-      ...linked,
-      stage: 'QUOTING',
-      stageHistory: [
-        ...(linked.stageHistory || []),
-        {
-          id: `stg-${Date.now()}`,
-          fromStage: linked.stage,
-          toStage: 'QUOTING',
-          changedAt: new Date().toLocaleString('vi-VN'),
-          changedBy: currentUser?.fullName || 'Kinh doanh MIG',
-          durationDays: 0,
-          note: 'Tự động chuyển bước khi lập báo giá'
-        }
-      ],
-      updatedAt: new Date().toISOString()
-    };
+    const next: ERPLead = withLeadStage(linked, 'QUOTING', currentUser?.fullName || 'Kinh doanh MIG', 'Tự động chuyển bước khi lập báo giá');
     await upsertLead(next);
     return next;
   };

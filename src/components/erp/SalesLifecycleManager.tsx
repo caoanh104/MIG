@@ -32,6 +32,7 @@ import {
 } from '../../utils/activityCustomer';
 import { customerAssigneeLabel } from '../../utils/customerProfile';
 import { clampLeadStageForQuoteGate, funnelDisplayStage } from '../../utils/leadFunnelStage';
+import { leadForReport, pipelineTotals, suggestedReportStage, withLeadStage } from '../../utils/leadStageChange';
 import { isConfirmedReceipt } from '../../utils/financeReceipt';
 import { financeDutyOf, recordEntityFor } from '../../utils/dutyRoles';
 import { kd04CommittedPrices, kd04DiscountCapIssue, kd04PersistedPrices } from '../../utils/kd04PricePolicy';
@@ -788,9 +789,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
 
   const openReportActivityModal = (act: ERPSalesActivity) => {
     const cust = customers.find((c) => c.id === act.customerId);
-    const linkedLead =
-      leads.find((l) => l.id === act.opportunityId) ||
-      leads.find((l) => l.customerId === act.customerId);
+    const linkedLead = leadForReport(leads, act);
     setReportingActId(act.id);
     setReportOutcome(
       act.outcome ||
@@ -810,17 +809,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
     } else {
       setReportChainMode('SURVEY_KD05');
     }
-    setReportTargetLeadStage(
-      !linkedLead
-        ? 'SOLUTION'
-        : linkedLead.stage === 'NEW'
-        ? 'QUALIFIED'
-        : linkedLead.stage === 'QUALIFIED'
-        ? 'SOLUTION'
-        : linkedLead.stage === 'SOLUTION'
-        ? 'QUOTING'
-        : 'NEGOTIATION'
-    );
+    setReportTargetLeadStage(suggestedReportStage(linkedLead));
     setReportEstimatedValue(linkedLead?.estimatedValue || 0);
     setReportSurveyAddress(cust?.address || 'Trụ sở / Hiện trường xe & trạm của khách hàng');
     setReportSurveyBom('Thiết bị MIG-4G-C8i + Camera AI MVN-C2i + SIM M2M APN riêng');
@@ -872,9 +861,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
 
     // 2. Chain to Create or Advance Opportunity in KD03
     if (reportChainMode === 'OPPORTUNITY_KD03') {
-      const existingLead =
-        leads.find((l) => l.id === act.opportunityId) ||
-        leads.find((l) => l.customerId === act.customerId);
+      const existingLead = leadForReport(leads, act);
       const clamped = clampLeadStageForQuoteGate(existingLead, reportTargetLeadStage, quotes);
       const appliedStage = clamped.stage as LeadStage;
       const stageMeta =
@@ -890,33 +877,12 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
         if (stageUnchanged && !heldStageNote) {
           heldStageNote = 'Bước phễu giữ nguyên.';
         }
-        const updatedLead: ERPLead = stageUnchanged
-          ? {
-              ...existingLead,
-              estimatedValue: nextValue,
-              notes: reportNote,
-              updatedAt: new Date().toISOString()
-            }
-          : {
-              ...existingLead,
-              stage: appliedStage,
-              probability: stageMeta.prob,
-              estimatedValue: nextValue,
-              notes: reportNote,
-              stageHistory: [
-                ...(existingLead.stageHistory || []),
-                {
-                  id: `stg-${Date.now()}`,
-                  fromStage: existingLead.stage,
-                  toStage: appliedStage,
-                  changedAt: new Date().toLocaleDateString('vi-VN'),
-                  changedBy: actorName,
-                  durationDays: 2,
-                  note: `Chuyển bước từ kết quả hoạt động ${act.code}: ${reportOutcome.trim()}`
-                }
-              ],
-              updatedAt: new Date().toISOString()
-            };
+        const updatedLead: ERPLead = {
+          ...withLeadStage(existingLead, appliedStage, actorName, `Chuyển bước từ kết quả hoạt động ${act.code}: ${reportOutcome.trim()}`),
+          estimatedValue: nextValue,
+          notes: reportNote,
+          updatedAt: new Date().toISOString()
+        };
         await upsertLead(updatedLead);
         linkedOpportunityId = updatedLead.id;
         linkedOpportunityCode = updatedLead.code;
@@ -2838,7 +2804,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
                       onChange={(e) => {
                         const newCustId = e.target.value;
                         setActCustId(newCustId);
-                        const matchingLead = entLeads.find((l) => l.customerId === newCustId);
+                        const matchingLead = leadForReport(entLeads, { customerId: newCustId });
                         setActOpportunityId(matchingLead ? matchingLead.id : '');
                       }}
                       className="w-full p-2.5 bg-white border border-slate-300 rounded-xl font-semibold text-slate-900"
@@ -3579,7 +3545,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
                     Tổng giá trị phễu dự kiến
                   </span>
                   <span className="font-mono font-black text-sm text-indigo-950">
-                    {entLeads.reduce((s, l) => s + (l.estimatedValue || 0), 0).toLocaleString('vi-VN')} đ
+                    {pipelineTotals(entLeads).value.toLocaleString('vi-VN')} đ
                   </span>
                 </div>
                 <div className="px-3.5 py-2 bg-emerald-50 rounded-xl border border-emerald-200">
@@ -3587,13 +3553,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
                     Doanh Thu Trọng Số (Weighted)
                   </span>
                   <span className="font-mono font-black text-sm text-emerald-900">
-                    {Math.round(
-                      entLeads.reduce(
-                        (s, l) => s + (l.estimatedValue || 0) * ((l.probability ?? 60) / 100),
-                        0
-                      )
-                    ).toLocaleString('vi-VN')}{' '}
-                    đ
+                    {pipelineTotals(entLeads).weighted.toLocaleString('vi-VN')} đ
                   </span>
                 </div>
               </div>
@@ -3637,7 +3597,7 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
                             <div className="font-bold text-slate-900 leading-snug">{ld.customerName}</div>
                             <div className="text-[11px] text-slate-600 line-clamp-2">{ld.title}</div>
                             <div className="font-mono font-bold text-slate-900 text-[11px]">
-                              {ld.estimatedValue.toLocaleString('vi-VN')} đ
+                              {(ld.estimatedValue || 0).toLocaleString('vi-VN')} đ
                             </div>
                             <div className="pt-1 border-t border-slate-100 flex items-center justify-between gap-1">
                               <button
