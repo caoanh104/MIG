@@ -1108,7 +1108,7 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
                   <div>
                     Người đại diện: <strong className="text-slate-900">{cust.representative}</strong> ({cust.position})
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <span className="flex items-center gap-1 whitespace-nowrap">
                       <Phone className="w-3 h-3 text-blue-600 shrink-0" /> {cust.phone}
                     </span>

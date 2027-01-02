@@ -2241,13 +2241,13 @@ export const SalesLifecycleManager: React.FC<SalesLifecycleManagerProps> = ({
             </span>
 
             {/* Dropdown Trigger */}
-            <div className="relative">
+            <div className="relative max-w-full">
               <button
                 type="button"
                 onClick={() => setIsKdDropdownOpen((prev) => !prev)}
-                className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white border border-indigo-400/60 font-bold text-xs flex items-center gap-2.5 shadow-sm transition-colors min-w-[270px] justify-between"
+                className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white border border-indigo-400/60 font-bold text-xs flex items-center gap-2.5 shadow-sm transition-colors max-w-full min-w-[270px] justify-between"
               >
-                <div className="flex items-center gap-2 truncate">
+                <div className="flex items-center gap-2 min-w-0">
                   <span className="p-1 rounded-md bg-white/15 shrink-0">{activeTabObj.icon}</span>
                   <span className="truncate">
                     {activeTabObj.code} — {activeTabObj.fullTitle}
