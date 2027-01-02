@@ -360,6 +360,38 @@ async function main() {
       'ke toan truong sua dong chung tu da duyet',
       updateDoc(doc(chiefDb, 'erp_finance_entries', gj.id), { lines: [{ debitAccount: '131', creditAccount: '511', amount: 500 }] })
     );
+    // Thẻ tài sản (amount luôn 0, chờ duyệt): kế toán viên lập và sửa được. Bút toán khấu hao có id cố định theo tháng.
+    const assetCard = {
+      id: 'fa-MIG-TS-01-abc',
+      kind: 'FIXED_ASSET',
+      code: 'TS-01',
+      entryCode: 'TS-01',
+      entity: 'MIG',
+      amount: 0,
+      status: 'PENDING',
+      assetType: 'TANGIBLE',
+      assetName: 'May han',
+      originalCost: 120000000,
+      changes: []
+    };
+    await expectAllow('ke toan vien lap the tai san', setDoc(doc(clerk, 'erp_finance_entries', assetCard.id), assetCard));
+    await expectAllow(
+      'ke toan vien sua the tai san, ghi giam',
+      setDoc(doc(clerk, 'erp_finance_entries', assetCard.id), { ...assetCard, originalCost: 130000000, disposalDate: '2026-12-20' }, { merge: true })
+    );
+    await expectDeny('kinh doanh khong lap the tai san', setDoc(doc(sales, 'erp_finance_entries', 'fa-MIG-X'), { ...assetCard, id: 'fa-MIG-X' }));
+    await expectDeny('kinh doanh khong doc the tai san', getDoc(doc(sales, 'erp_finance_entries', assetCard.id)));
+    const charge = { ...gj, id: 'gj-kh-MIG-2026-12', purpose: 'DEPRECIATION', sourceRef: '2026-12', lines: [{ debitAccount: '6274', creditAccount: '2141', amount: 500 }], cardCharges: null };
+    await expectAllow('doc truoc chung tu chua co', getDoc(doc(clerk, 'erp_finance_entries', charge.id)));
+    await expectAllow('ke toan vien lap but toan khau hao', setDoc(doc(clerk, 'erp_finance_entries', charge.id), charge));
+    await expectAllow('nguoi thu hai bam cung so tien: ghi de chinh no', setDoc(doc(clerk, 'erp_finance_entries', charge.id), charge, { merge: true }));
+    await expectDeny('khac so tien thi khong ghi de', setDoc(doc(clerk, 'erp_finance_entries', charge.id), { ...charge, amount: 600 }, { merge: true }));
+    await expectAllow(
+      'ke toan truong tu choi but toan khau hao',
+      updateDoc(doc(chiefDb, 'erp_finance_entries', charge.id), { status: 'REJECTED', rejectReason: 'Sai so thang' })
+    );
+    await expectDeny('tu choi roi thi khong mo lai cung so', setDoc(doc(clerk, 'erp_finance_entries', charge.id), charge, { merge: true }));
+    await expectAllow('lap lai bang so lan ke tiep', setDoc(doc(clerk, 'erp_finance_entries', `${charge.id}-2`), { ...charge, id: `${charge.id}-2`, amount: 600 }));
     console.log('bankLedger.rules.test.ts ok');
   } finally {
     await env.cleanup();

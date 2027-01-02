@@ -34,8 +34,10 @@ import { FORM_CITATIONS, REGIME_NAMES, regimeOfDay, TT133_REMINDER } from '../..
 import type { ChartAccount, CompanyEntity, PeriodMode } from '../../../accounting/types';
 import type { LegalEntityId } from '../../../types/mig';
 import CostingPanel from './CostingPanel';
+import FixedAssetsPanel from './FixedAssetsPanel';
 import InvoicePanel from './InvoicePanel';
 import PurchasePanel from './PurchasePanel';
+import { assetApprovalBlock } from '../../../accounting/assetJournals';
 import { purchaseApprovalBlock, rejectedTogether } from '../../../accounting/journalDecision';
 import StockLedgerPanel from './StockLedgerPanel';
 import { StockFeedNotice } from './StockFeedNotice';
@@ -145,7 +147,7 @@ export default function FinancialReportsPanel(source: FinancialReportsPanelProps
   const locked = selectedEntity === 'MIG' || selectedEntity === 'MVN' || selectedEntity === 'MSG';
   const [pick, setPick] = useState<CompanyEntity>('MIG');
   const entity: CompanyEntity = locked ? (selectedEntity as CompanyEntity) : pick;
-  const [screen, setScreen] = useState<'reports' | 'journals' | 'opening' | 'costing' | 'invoices' | 'stock' | 'purchase'>('reports');
+  const [screen, setScreen] = useState<'reports' | 'journals' | 'opening' | 'costing' | 'invoices' | 'stock' | 'purchase' | 'assets'>('reports');
   // Phiếu kho tự lên sổ: ghép một lần ở đây, mọi màn bên dưới dùng chung.
   const stock = useStockLedger(entity);
   const entries = useMemo(() => mergeStockJournals(source.entries, stock.journals), [source.entries, stock.journals]);
@@ -170,7 +172,8 @@ export default function FinancialReportsPanel(source: FinancialReportsPanelProps
               ['costing', 'Giá thành (TK 154)'],
               ['invoices', 'Hóa đơn GTGT'],
               ['purchase', 'Mua hàng, phải trả'],
-              ['stock', 'Kho lên sổ']
+              ['stock', 'Kho lên sổ'],
+              ['assets', 'Tài sản, khấu hao']
             ] as const
           ).map(([id, label]) => (
             <button
@@ -229,6 +232,17 @@ export default function FinancialReportsPanel(source: FinancialReportsPanelProps
           mayApprove={props.mayApprove}
           actorName={props.actorName}
           onSave={props.onSave}
+          onShowToast={props.onShowToast}
+        />
+      )}
+      {screen === 'assets' && (
+        <FixedAssetsPanel
+          key={entity}
+          entries={entries}
+          entity={entity}
+          todayIso={today.iso}
+          mayPrepare={props.mayPrepare}
+          actorName={props.actorName}
           onShowToast={props.onShowToast}
         />
       )}
@@ -555,7 +569,7 @@ function JournalsView({ entries, stock, entity, todayIso, mayPrepare, mayApprove
       onShowToast('Không duyệt được: lợi nhuận năm trước ở TK 4212 đã chuyển hoặc đã đổi từ lúc lập bút toán này. Từ chối rồi lập lại.', 'error');
       return;
     }
-    const blocked = status === 'APPROVED' ? purchaseApprovalBlock(entries, doc, () => buildGeneralLedger(entries, entity)) : '';
+    const blocked = status === 'APPROVED' ? purchaseApprovalBlock(entries, doc, () => buildGeneralLedger(entries, entity)) || assetApprovalBlock(entries, doc) : '';
     if (blocked) {
       onShowToast(blocked, 'error');
       return;
