@@ -151,3 +151,6 @@ console.log('tutorialBugs.test.ts: all assertions passed');
   assert.equal(record.warrantyStatus, 'ACTIVE');
   assert.equal(record.warrantyExpireDate, '01/01/2028 (đã tạm tính 12 tháng)');
 }
+assert.equal(serialInSpec('SN-10', 'SN-9 → SN-12'), true);
+assert.equal(serialInSpec('SN-13', 'SN-9 → SN-12'), false);
+assert.equal(serialInSpec('SN-010', 'SN-9 → SN-12'), false);

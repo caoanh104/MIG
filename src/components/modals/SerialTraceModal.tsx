@@ -60,7 +60,8 @@ export const SerialTraceModal: React.FC<SerialTraceModalProps> = ({
       (s) => safeText(s.serialNumber).toLowerCase() === key || (s.imei && safeText(s.imei).toLowerCase() === key)
     );
     if (known) return known;
-    const owner = findSerialOwner(raw.trim(), { contracts, customers });
+    const owner =
+      findSerialOwner(raw.trim(), { contracts, customers }) || findSerialOwner(raw.trim().toUpperCase(), { contracts, customers });
     return owner ? traceRecordFromOwner(owner) : null;
   };
 
