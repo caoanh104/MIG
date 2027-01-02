@@ -262,6 +262,8 @@ export function monthCharges(entries: readonly StoredJournalDoc[], entity: Compa
   const out: MonthCharge[] = [];
   let first = monthIndex(through) + 1;
   for (const card of cards) if (card.startMonth) first = Math.min(first, monthIndex(card.startMonth));
+  // Thẻ bị hủy có thể còn nằm trên chứng từ chờ duyệt của tháng sớm hơn mọi thẻ còn lại.
+  for (const doc of booked.values()) first = Math.min(first, monthIndex(doc.sourceRef || ''));
   for (let index = first; index <= monthIndex(through); index += 1) {
     const month = monthFromIndex(index);
     if (openingDate && monthEnd(month) < openingDate) continue;

@@ -387,6 +387,9 @@ for (const month of ['2026-01', '2026-02', '2026-03']) {
   const cancelled = swap(entries, { ...newMachine, voided: true });
   assert.deepEqual(chargeDrift(cancelled, 'MIG').map((r) => [r.card.assetCode, r.diff]), [['MAY-MOI', -2 * M]]);
   assert.deepEqual((make(fix(cancelled)).lines as Array<Record<string, unknown>>).map((l) => [l.debitAccount, l.creditAccount, l.amount]), [['2141', '6274', 2 * M]]);
+  // Hủy thẻ khi chứng từ tháng còn chờ duyệt, dù không còn thẻ nào khác: vẫn báo phải từ chối.
+  const only = [assetCardPayload({ ...newMachine, voided: true }) as StoredJournalDoc, book(store(newMachine), '2026-03', 'DEPRECIATION', 'PENDING')];
+  assert.deepEqual(monthCharges(only, 'MIG', '2026-05').map((r) => [r.month, r.stale]), [['2026-03', true]]);
   // Hai thẻ cùng gắn một tài sản.
   assert.deepEqual(doubleLinked([oldMachine, newMachine]), []);
   assert.equal(doubleLinked([oldMachine, { ...newMachine, assetId: 'ast-cu' }]).length, 1);
