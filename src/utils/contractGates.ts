@@ -11,6 +11,7 @@
  * - Khi Ban TGĐ duyệt hợp đồng: báo Ban Công nghệ (chuẩn bị BOM, tài liệu) và Kế toán (theo dõi cọc, công nợ).
  * - Kế hoạch: khách đã đồng ý tiến độ, tổng dự toán chi phí, leadtime Mua hàng / Công nghệ / nhà cung cấp.
  */
+import { vietnamIso } from './vietnamYear';
 import type {
   ContractDepositRequirement,
   ContractFile,
@@ -151,7 +152,7 @@ export interface DepositStatus {
 export function depositStatus(
   contract: Pick<ERPContract, 'id' | 'depositRequirement' | 'depositWaiver'>,
   payments: readonly Payment[],
-  today: string = new Date().toISOString().slice(0, 10),
+  today: string = vietnamIso(),
   waiverOk: (stamp: ContractGateStamp) => boolean = () => true
 ): DepositStatus {
   const req = contract.depositRequirement || null;

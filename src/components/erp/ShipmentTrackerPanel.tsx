@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Ship, Plus, AlertTriangle } from 'lucide-react';
 import { useERP } from '../../context/ERPContext';
+import { vietnamIso } from '../../utils/vietnamYear';
 import { auth, saveErpDocument, subscribeErpCollection } from '../../lib/firebase';
 import { downloadXlsx, xlsxFailureMessage } from '../../utils/xlsxExport';
 import { listEntityScope } from '../../utils/dutyRoles';
@@ -98,7 +99,7 @@ const ShipmentTrackerPanel: React.FC<Props> = ({ onShowToast }) => {
   const scope = listEntityScope(currentUser);
   const writable = canWriteShipments(currentUser);
   const actor = currentUser?.fullName || 'Nhân sự MIG';
-  const today = new Date().toISOString().slice(0, 10);
+  const today = vietnamIso();
 
   useEffect(() => {
     const constraints = [

@@ -6,7 +6,7 @@ import { useERP } from '../../context/ERPContext';
 import { ERPTask, ERPEmployee } from '../../types/erp';
 import { LegalEntityId } from '../../types/mig';
 import { DemoDataBanner } from '../common/DemoDataBanner';
-import { vietnamDate, vietnamYear } from '../../utils/vietnamYear';
+import { vietnamDate, vietnamIso, vietnamYear } from '../../utils/vietnamYear';
 import { buildApprovalRequest } from '../../utils/approvals';
 import { isAssigned } from '../../utils/assignedTask';
 import { withoutLegacyTwins } from '../../utils/loginProfiles';
@@ -464,7 +464,7 @@ export const ProjectHRManager: React.FC<ProjectHRManagerProps> = ({
   // HR Mode
   const pendingEmployeeCount = employees.filter((emp) => emp.status === 'PENDING_APPROVAL').length;
   const secondmentRows = collectSecondments(employees);
-  const todayHr = new Date().toISOString().slice(0, 10);
+  const todayHr = vietnamIso();
   const concurrentUnits = (emp: ERPEmployee) =>
     secondmentsOfPerson(secondmentRows, emp.fullName)
       .filter((s) => isSecondmentActive(s, todayHr))

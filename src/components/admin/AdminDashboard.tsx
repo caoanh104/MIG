@@ -18,6 +18,7 @@ import { DemoDataBanner } from '../common/DemoDataBanner';
 import { NPI_DEMO_NOTICE } from '../../utils/rdOrder';
 import { ConfirmDialog } from '../common/ConfirmDialog';
 import { contractSerialRows, isOpenWarrantyTicket, serialExportRows } from '../../utils/adminFigures';
+import { vietnamIso } from '../../utils/vietnamYear';
 import { viLabel } from '../../lib/viLabels';
 import { friendlyError } from '../../utils/friendlyError';
 import { canPublishCmsPost, isPublishedCmsStatus } from '../../utils/cmsAccess';
@@ -370,7 +371,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       return;
     }
     void downloadXlsx(
-      `phan-he-${currentMeta.number}-${new Date().toISOString().slice(0, 10)}.xlsx`,
+      `phan-he-${currentMeta.number}-${vietnamIso()}.xlsx`,
       rows,
       { sheetName: `Phân hệ ${currentMeta.number}` }
     )

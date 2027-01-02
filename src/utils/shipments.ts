@@ -5,6 +5,7 @@
  * nộp thuế, thông quan → giao kho → hoàn tất hồ sơ. Mỗi lần đổi bước hoặc cập nhật vị trí
  * đều ghi một dòng nhật ký, không ghi đè.
  */
+import { vietnamYear } from './vietnamYear';
 export type ShipmentDirection = 'NHAP' | 'XUAT';
 export type ShipmentMode = 'EXPRESS' | 'AIR' | 'SEA' | 'ROAD';
 export type ImportStage = 'CHO_SHIP' | 'DA_SHIP' | 'DANG_VAN_CHUYEN' | 'DA_VE_VN' | 'DA_MO_TK' | 'DA_THONG_QUAN' | 'DA_GIAO_KHO' | 'HOAN_TAT';
@@ -208,7 +209,8 @@ function oneOf<T extends string>(value: unknown, allowed: readonly T[], fallback
 
 /** Mã lô: NK-2026-AB12CD (nhập) hoặc XK-... (xuất). */
 export function shipmentCode(direction: ShipmentDirection, nowIso: string, random: () => number = Math.random): string {
-  const year = nowIso.slice(0, 4);
+  const at = Date.parse(nowIso);
+  const year = Number.isFinite(at) ? vietnamYear(new Date(at)) : nowIso.slice(0, 4);
   const tail = Math.floor(random() * 36 ** 6).toString(36).toUpperCase().padStart(6, '0');
   return `${direction === 'XUAT' ? 'XK' : 'NK'}-${year}-${tail}`;
 }

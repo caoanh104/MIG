@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { useERP } from '../../context/ERPContext';
+import { vietnamIso } from '../../utils/vietnamYear';
 import {
   SECONDMENT_KINDS,
   SECONDMENT_PRINCIPLE,
@@ -27,7 +28,7 @@ import type { ERPDepartmentCode } from '../../types/erp';
 
 const ENTITIES: SecondmentEntity[] = ['MIG', 'MVN', 'MSG'];
 const inputCls = 'w-full rounded-lg border border-slate-300 bg-white p-2 text-xs';
-const today = () => new Date().toISOString().slice(0, 10);
+const today = () => vietnamIso();
 
 /** Nhân sự kiêm nhiệm, điều chuyển, biệt phái giữa MIG, MVN, MSG. Lưu trên hồ sơ nhân sự của công ty gốc. */
 export const PersonnelSecondmentPanel: React.FC = () => {

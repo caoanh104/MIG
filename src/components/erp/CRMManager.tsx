@@ -3,7 +3,7 @@ import { DraftRestoreNotice } from '../common/DraftRestoreNotice';
 import { useDraftAutosave } from '../../hooks/useDraftAutosave';
 import React, { useState, useRef } from 'react';
 import { useERP } from '../../context/ERPContext';
-import { vietnamYear } from '../../utils/vietnamYear';
+import { vietnamIso, vietnamYear } from '../../utils/vietnamYear';
 import { nextSeriesCode, nextSeriesCodes } from '../../utils/seriesCode';
 import { csvImportIssue, CSV_IMPORT_MAX_BYTES } from '../../utils/uploadLimits';
 import { downloadXlsx, readXlsxMatrix, xlsxFailureMessage } from '../../utils/xlsxExport';
@@ -359,7 +359,7 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
     ]);
 
     void downloadXlsx(
-      `Danh_Ba_Khach_Hang_B2B_MIG_${new Date().toISOString().slice(0, 10)}.xlsx`,
+      `Danh_Ba_Khach_Hang_B2B_MIG_${vietnamIso()}.xlsx`,
       [headers, ...rows],
       { sheetName: 'Khách hàng' }
     )
