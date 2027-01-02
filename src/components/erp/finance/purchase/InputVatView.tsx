@@ -4,7 +4,8 @@ import { viFromIso } from '../../../../accounting/bankCatalogue';
 import { downloadXlsx } from '../../../../accounting/bankLedgerExport';
 import { parseJournalLines, type GeneralLedger, type StoredJournalDoc } from '../../../../accounting/generalLedger';
 import { INPUT_RATE_LABELS } from '../../../../accounting/inputInvoice';
-import { buildInputVat, buildVatOffset, vatOffsetBlocked, vatOffsetDocs, vatOffsetOverrun, vatOffsetPayload } from '../../../../accounting/inputVat';
+import { buildInputVat, buildVatOffset, vatOffsetBlocked, vatOffsetDocs, vatOffsetPayload } from '../../../../accounting/inputVat';
+import { purchaseApprovalBlock } from '../../../../accounting/journalDecision';
 import { buildInputVatXlsx } from '../../../../accounting/purchaseExport';
 import type { DateRange, PeriodMode } from '../../../../accounting/types';
 import { saveErrorText } from '../../../../utils/saveErrorText';
@@ -43,8 +44,9 @@ export default function InputVatView({ entries, entity, mayPrepare, mayApprove, 
     void run(() => onSave(vatOffsetPayload(entries, entity, offset, label, actorName)), 'Đã lập bút toán khấu trừ thuế, chờ Kế toán trưởng duyệt.');
   };
   const decide = (doc: StoredJournalDoc, status: 'APPROVED' | 'REJECTED', reason = '') => {
-    if (status === 'APPROVED' && vatOffsetOverrun(ledger, doc)) {
-      onShowToast('Không duyệt được: thuế đầu vào, đầu ra của kỳ đã đổi từ lúc lập bút toán này. Từ chối rồi lập lại.', 'error');
+    const reasonBlocked = status === 'APPROVED' ? purchaseApprovalBlock(entries, doc, () => ledger) : '';
+    if (reasonBlocked) {
+      onShowToast(reasonBlocked, 'error');
       return;
     }
     void run(

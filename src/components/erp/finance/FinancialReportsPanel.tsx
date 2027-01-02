@@ -36,6 +36,7 @@ import type { LegalEntityId } from '../../../types/mig';
 import CostingPanel from './CostingPanel';
 import InvoicePanel from './InvoicePanel';
 import PurchasePanel from './PurchasePanel';
+import { purchaseApprovalBlock, rejectedTogether } from '../../../accounting/journalDecision';
 import StockLedgerPanel from './StockLedgerPanel';
 import { StockFeedNotice } from './StockFeedNotice';
 import { isStockJournal, mergeStockJournals, monthNames, provisionalMonths } from '../../../accounting/stockLedger';
@@ -220,6 +221,7 @@ export default function FinancialReportsPanel(source: FinancialReportsPanelProps
       )}
       {screen === 'purchase' && (
         <PurchasePanel
+          key={entity}
           entries={entries}
           entity={entity}
           todayIso={today.iso}
@@ -553,10 +555,21 @@ function JournalsView({ entries, stock, entity, todayIso, mayPrepare, mayApprove
       onShowToast('Không duyệt được: lợi nhuận năm trước ở TK 4212 đã chuyển hoặc đã đổi từ lúc lập bút toán này. Từ chối rồi lập lại.', 'error');
       return;
     }
+    const blocked = status === 'APPROVED' ? purchaseApprovalBlock(entries, doc, () => buildGeneralLedger(entries, entity)) : '';
+    if (blocked) {
+      onShowToast(blocked, 'error');
+      return;
+    }
     setBusy(true);
     try {
+      const rejectReason = 'Kế toán trưởng không duyệt chứng từ tổng hợp.';
+      if (status === 'REJECTED') {
+        for (const linked of rejectedTogether(entries, doc)) {
+          await onSave({ ...(linked as Record<string, unknown>), id: linked.id || '', status, approvedBy: '', rejectReason });
+        }
+      }
       const next: { id: string } & Record<string, unknown> = { ...(doc as Record<string, unknown>), id: doc.id || '', status, approvedBy: status === 'APPROVED' ? actorName : '' };
-      if (status === 'REJECTED') next.rejectReason = 'Kế toán trưởng không duyệt chứng từ tổng hợp.';
+      if (status === 'REJECTED') next.rejectReason = rejectReason;
       await onSave(next);
       onShowToast(status === 'APPROVED' ? 'Đã duyệt, chứng từ đã vào sổ.' : 'Đã từ chối chứng từ.', 'success');
     } catch (err) {

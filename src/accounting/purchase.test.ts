@@ -13,6 +13,7 @@ import {
 } from './inputInvoice';
 import { buildInputVat, buildVatOffset, VAT_OFFSET_PURPOSE, vatOffsetBlocked, vatOffsetOverrun, vatOffsetPayload } from './inputVat';
 import { journalPayload, openingPayload } from './journalDocs';
+import { purchaseApprovalBlock, rejectedTogether } from './journalDecision';
 import { buildPayables, dueDatesOf, payableBucket, similarSupplier, unknownPayees } from './payables';
 import { isOperatingExpense } from './posting';
 import { cashLimitOn, cashPaidInvoices, duplicateInvoices, invoiceGaps, needsBankPayment, paidWithoutInvoice, purchaseIssues, receiptGaps } from './purchaseChecks';
@@ -369,6 +370,25 @@ const again = save({ ...part, invoiceDate: '2026-12-22', number: '61', taxes: [{
 assert.equal(again.id, `${second.id}-2`);
 assert.deepEqual(duplicateInvoices(readInputInvoices(entries)), []);
 assert.equal(buildInputVat(entries, buildGeneralLedger(entries, 'MIG'), DEC).pending.length, 1);
+
+// --- Duyệt, từ chối ở danh sách Chứng từ tổng hợp qua cùng kiểm tra với tab Mua hàng ---
+{
+  const book = () => buildGeneralLedger(entries, 'MIG');
+  const offset = buildVatOffset(book(), DEC);
+  const doc = (amount: number) =>
+    ({ id: 'gj-vat-thu', kind: 'GENERAL_JOURNAL', purpose: 'VAT_OFFSET', status: 'PENDING', entity: 'MIG', entryDate: DEC.to, sourceRef: `${DEC.from}_${DEC.to}`, lines: [{ debitAccount: '33311', creditAccount: '1331', amount }] }) as unknown as StoredJournalDoc;
+  assert.match(purchaseApprovalBlock(entries, doc(offset.amount + 1), book), /đã đổi từ lúc lập/);
+  assert.equal(purchaseApprovalBlock(entries, doc(offset.amount), book), '');
+  const invoice = { id: 'gj-hdv-a', kind: 'GENERAL_JOURNAL', purpose: 'INPUT_INVOICE', status: 'APPROVED' } as StoredJournalDoc;
+  const diff = (id: string, status: string) => ({ id, kind: 'GENERAL_JOURNAL', purpose: 'INPUT_INVOICE_DIFF', status, sourceRef: 'gj-hdv-a' }) as StoredJournalDoc;
+  const set = [invoice, diff('d1', 'PENDING'), diff('d2', 'APPROVED'), diff('d3', 'REJECTED'), { ...diff('d4', 'PENDING'), sourceRef: 'gj-hdv-b' }];
+  assert.deepEqual(rejectedTogether(set, invoice).map((e) => e.id), ['d1', 'd2']);
+  assert.deepEqual(rejectedTogether(set, set[1]), []);
+  assert.equal(purchaseApprovalBlock(set, set[1], book), '');
+  assert.match(purchaseApprovalBlock([{ ...invoice, status: 'REJECTED' }, set[1]], set[1], book), /đã bị từ chối/);
+  assert.match(purchaseApprovalBlock(entries.map((e) => (e.id === second.id ? { ...e, status: 'APPROVED' } : e)), entries.find((e) => e.id === again.id)!, book), /đã có chứng từ khác/);
+  assert.equal(purchaseApprovalBlock(entries, { id: 'x', kind: 'GENERAL_JOURNAL', purpose: 'MANUAL' } as StoredJournalDoc, () => assert.fail('không cần dựng sổ')), '');
+}
 
 // --- Kỳ 2025 theo Thông tư 200: cùng bút toán, ngưỡng tiền mặt cũ ---
 const y25 = plan({ ...svc, invoiceDate: '2025-03-10', number: '8', costs: [{ account: '6417', amount: 6 * M, contractCode: '', note: '' }] }, context(stock, '2025-03-10'));

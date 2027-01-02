@@ -8,7 +8,6 @@ import {
   differenceAccountAllowed,
   draftFromInvoice,
   findDuplicate,
-  INPUT_INVOICE_DIFF_PURPOSE,
   INPUT_KIND_LABELS,
   invoiceLabel,
   isLiveInvoice,
@@ -22,7 +21,8 @@ import {
   type PurchaseReceipt,
   type StoredInputInvoice
 } from '../../../../accounting/inputInvoice';
-import { partnerKey } from '../../../../accounting/generalLedger';
+import { buildGeneralLedger, partnerKey } from '../../../../accounting/generalLedger';
+import { purchaseApprovalBlock, rejectedTogether } from '../../../../accounting/journalDecision';
 import { regimeOfDay } from '../../../../accounting/regime';
 import type { DateRange } from '../../../../accounting/types';
 import { saveErrorText } from '../../../../utils/saveErrorText';
@@ -72,9 +72,9 @@ export default function InputInvoiceList(props: Props) {
   };
 
   const approve = (item: StoredInputInvoice) => {
-    const other = findDuplicate(entries, item.invoice, item.id);
-    if (other && !other.invoice.waiting) {
-      onShowToast(`Không duyệt được: hóa đơn ${invoiceLabel(item.invoice)} của người bán này đã có chứng từ khác. Từ chối một trong hai.`, 'error');
+    const blocked = purchaseApprovalBlock(entries, item.doc, () => buildGeneralLedger(entries, entity));
+    if (blocked) {
+      onShowToast(blocked, 'error');
       return;
     }
     void run(() => onSave({ ...(item.doc as Record<string, unknown>), id: item.id, status: 'APPROVED', approvedBy: actorName }), item.journal ? 'Đã duyệt, hóa đơn đã vào sổ.' : 'Đã duyệt hóa đơn.');
@@ -83,10 +83,8 @@ export default function InputInvoiceList(props: Props) {
   const reject = (item: StoredInputInvoice, reason: string) =>
     void run(async () => {
       // Chênh lệch ghi sau của hóa đơn này hết hiệu lực theo hóa đơn.
-      for (const entry of entries) {
-        if (entry.purpose === INPUT_INVOICE_DIFF_PURPOSE && entry.sourceRef === item.id && entry.status !== 'REJECTED') {
-          await onSave({ ...(entry as Record<string, unknown>), id: entry.id || '', status: 'REJECTED', rejectReason: reason, approvedBy: '' });
-        }
+      for (const entry of rejectedTogether(entries, item.doc)) {
+        await onSave({ ...(entry as Record<string, unknown>), id: entry.id || '', status: 'REJECTED', rejectReason: reason, approvedBy: '' });
       }
       await onSave({ ...(item.doc as Record<string, unknown>), id: item.id, status: 'REJECTED', rejectReason: reason, approvedBy: '' });
     }, item.status === 'APPROVED' ? 'Đã hủy ghi sổ hóa đơn.' : 'Đã từ chối hóa đơn.');
