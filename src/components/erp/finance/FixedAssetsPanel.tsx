@@ -419,7 +419,7 @@ export default function FixedAssetsPanel({ entries, entity, todayIso, mayPrepare
         </Notice>
       )}
       {doubled.map((group) => (
-        <Notice key={group[0].assetId}>Thẻ {group.map((card) => card.assetCode).join(' và ')} cùng gắn một tài sản nên đang trích hai lần. Giữ một thẻ, hủy thẻ kia ở danh sách thẻ.</Notice>
+        <Notice key={group[0].assetId}>Thẻ {group.map((card) => card.assetCode).join(' và ')} cùng gắn một tài sản nên đang trích hai lần. Giữ một thẻ, hủy thẻ kia ở danh sách thẻ. Phần đã ghi sổ của thẻ bị hủy sẽ hiện ở đây để lập điều chỉnh ghi ngược.</Notice>
       ))}
       {undisposed.map((card) => (
         <Notice key={card.id}>
@@ -504,7 +504,7 @@ export default function FixedAssetsPanel({ entries, entity, todayIso, mayPrepare
                                 <button type="button" className={small} onClick={() => setEditing({ mode: 'dispose', id: card.id })}>
                                   Ghi giảm
                                 </button>
-                                {!cardBooked(entries, card) && (
+                                {(!cardBooked(entries, card) || doubled.some((group) => group.includes(card))) && (
                                   <button
                                     type="button"
                                     className={`${small} text-red-700`}

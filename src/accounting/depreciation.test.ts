@@ -383,6 +383,10 @@ for (const month of ['2026-01', '2026-02', '2026-03']) {
   assert.deepEqual([cardBooked(entries, late), cardBooked(withFix, late), cardBooked(withFix, newMachine)], [false, true, true]);
   const blocked = fix(swap(withFix, { ...newMachine, originalCost: 180 * M }));
   assert.ok(blocked && !blocked.ok && /đang chờ duyệt/.test((blocked as { message: string }).message));
+  // Hủy thẻ trùng đã trích: cả 2 triệu đã ghi thành phần thừa, điều chỉnh ghi ngược Nợ 2141 / Có 6274.
+  const cancelled = swap(entries, { ...newMachine, voided: true });
+  assert.deepEqual(chargeDrift(cancelled, 'MIG').map((r) => [r.card.assetCode, r.diff]), [['MAY-MOI', -2 * M]]);
+  assert.deepEqual((make(fix(cancelled)).lines as Array<Record<string, unknown>>).map((l) => [l.debitAccount, l.creditAccount, l.amount]), [['2141', '6274', 2 * M]]);
   // Hai thẻ cùng gắn một tài sản.
   assert.deepEqual(doubleLinked([oldMachine, newMachine]), []);
   assert.equal(doubleLinked([oldMachine, { ...newMachine, assetId: 'ast-cu' }]).length, 1);
