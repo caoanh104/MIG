@@ -4,7 +4,6 @@ import {
   LEGAL_ENTITIES,
   SUBSYSTEMS,
   PRODUCTS_LIST,
-  CONTRACTS_LIST,
   FINANCIAL_DATA,
   PRODUCTION_11_STEPS,
   NPI_PHASES,
@@ -18,8 +17,7 @@ import { buildExportRows, sectionsFromDomTables, type ExportSection } from '../.
 import { DemoDataBanner } from '../common/DemoDataBanner';
 import { NPI_DEMO_NOTICE } from '../../utils/rdOrder';
 import { ConfirmDialog } from '../common/ConfirmDialog';
-import { expandSerialRange } from '../../utils/serials';
-import { addMonthsToViDate } from '../../utils/viDate';
+import { contractSerialRows, isOpenWarrantyTicket, serialExportRows } from '../../utils/adminFigures';
 import { viLabel } from '../../lib/viLabels';
 import { friendlyError } from '../../utils/friendlyError';
 import { canPublishCmsPost, isPublishedCmsStatus } from '../../utils/cmsAccess';
@@ -237,16 +235,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const showCoverQueue = seesSalesCoverQueue(currentUser);
   const coverApprovals = showCoverQueue ? approvalQueue.filter((ap) => isSalesCoverItem(ap)) : [];
   const primaryApprovals = showCoverQueue ? approvalQueue.filter((ap) => !isSalesCoverItem(ap)) : approvalQueue;
-  const filteredContracts = erpContracts.length > 0 ? filterByEntity(erpContracts) : filterByEntity(CONTRACTS_LIST);
-  const activeProjectsCount = filteredContracts.length;
-  const activeCustomerTickets = 6; // Active tickets across B2B partners (Sao Mộc, AVIC, C08, EVN)
+  const activeProjectsCount = filterByEntity(erpContracts).length;
+  const openWarranty = filterByEntity(erpWarrantyTickets).filter(isOpenWarrantyTicket).length;
+  const deliveredSerials = contractSerialRows(filterByEntity(erpContracts));
 
   const getExportSections = (code: SubsystemCode): ExportSection[] => {
-    const contractsSource = erpContracts.length > 0 ? erpContracts : CONTRACTS_LIST;
     switch (code) {
       case '01_DIEU_HANH':
         return [
-          { title: 'Hợp đồng', items: contractsSource },
+          { title: 'Hợp đồng', items: erpContracts },
           { title: 'Phê duyệt', items: erpApprovals },
           { title: 'Công việc', items: erpTasks }
         ];
@@ -269,10 +266,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         ];
       case 'KD06':
       case '05_BAO_GIA_HOP_DONG':
-        return [{ title: 'Hợp đồng & Đơn hàng', items: contractsSource }];
+        return [{ title: 'Hợp đồng & Đơn hàng', items: erpContracts }];
       case 'KD07':
         return [
-          { title: 'Hợp đồng / Dự án', items: contractsSource },
+          { title: 'Hợp đồng / Dự án', items: erpContracts },
           { title: 'Chi phí', items: erpExpenses },
           { title: 'Công việc dự án', items: erpTasks }
         ];
@@ -296,7 +293,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         return [{ title: 'Pháp nhân', items: LEGAL_ENTITIES }];
       case '06_RD_NPI':
         return [
-          { title: 'Giai đoạn NPI', items: NPI_PHASES },
+          { title: 'Giai đoạn NPI (dữ liệu minh họa)', items: NPI_PHASES },
           { title: 'Thiết bị R&D', items: RD_EQUIPMENT_BY_DEPT }
         ];
       case '07_SAN_PHAM_CAU_HINH':
@@ -305,7 +302,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           { title: 'Nền tảng lõi', items: CORE_PLATFORMS }
         ];
       case '09_KHO_TRUY_XUAT':
-        return [{ title: 'Serial truy xuất', items: SAMPLE_SERIAL_DATABASE }];
+        return [{ title: 'Serial đã bàn giao', items: serialExportRows(deliveredSerials) }];
       case '11_THUC_HIEN_SX':
         return [{ title: '11 công đoạn sản xuất', items: PRODUCTION_11_STEPS }];
       case '13_TRIEN_KHAI_DA':
@@ -451,7 +448,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 {activeProjectsCount}
               </span>
               <span className="text-[11px] font-semibold text-blue-600">
-                Đang triển khai
+                Hợp đồng
               </span>
             </div>
             <svg className="w-16 h-7 text-blue-600 shrink-0" viewBox="0 0 64 28" fill="none">
@@ -481,7 +478,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         >
           <div className="flex items-center justify-between gap-2 mb-2">
             <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider leading-tight">
-              Yêu Cầu Chăm Sóc Khách Hàng
+              Phiếu Bảo Hành Đang Xử Lý
             </span>
             <div className="w-8 h-8 rounded-xl bg-purple-100 text-purple-700 flex items-center justify-center shrink-0">
               <Headphones className="w-4 h-4" />
@@ -490,10 +487,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           <div className="flex items-end justify-between gap-2">
             <div className="flex items-baseline gap-2">
               <span className="text-2xl font-black text-slate-900 font-mono">
-                {activeCustomerTickets}
+                {openWarranty}
               </span>
               <span className="text-[11px] font-semibold text-purple-600">
-                100% SLA &le; 2h
+                Chưa xong
               </span>
             </div>
             <svg className="w-16 h-7 text-purple-600 shrink-0" viewBox="0 0 64 28" fill="none">
@@ -534,8 +531,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               <span className="text-2xl font-black text-emerald-600 font-mono">
                 99,61%
               </span>
-              <span className="text-[11px] font-semibold text-slate-500">
-                23 Line SMT
+              <span className="text-[11px] font-semibold text-amber-700">
+                Số minh họa
               </span>
             </div>
             <svg className="w-16 h-7 text-emerald-600 shrink-0" viewBox="0 0 64 28" fill="none">
@@ -619,7 +616,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           </div>
           <p className="text-red-800 leading-relaxed">
             Email <strong>{currentUser?.email}</strong> đã đăng nhập nhưng chưa được Quản trị viên liên kết
-            hồ sơ nhân sự. Dữ liệu nội bộ sẽ không tải được và số liệu đang hiển thị chỉ là dữ liệu mẫu.
+            hồ sơ nhân sự. Dữ liệu nội bộ sẽ không tải được nên các danh sách đang để trống.
             Vui lòng liên hệ Quản trị viên (Phân hệ 20) để được cấp quyền.
           </p>
         </div>
@@ -1453,28 +1450,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       customerName: item.customerName,
                       warrantyExpireDate: item.warrantyExpireDate
                     })),
-                    ...erpContracts.flatMap((contract) =>
-                      (contract.acceptances || []).flatMap((acceptance) =>
-                        (acceptance.items || []).flatMap((item) =>
-                          expandSerialRange(item.serialRange).map((serialNumber) => ({
-                            serialNumber,
-                            productName: item.name,
-                            manufacturingOrder: acceptance.code,
-                            firmwareVersion: contract.code,
-                            customerName: contract.partnerName,
-                            warrantyExpireDate: (() => {
-                              const start = (acceptance.date || '').trim();
-                              if (!start) return 'Chưa có ngày';
-                              const rawMonths = Number(contract.warrantyMonths);
-                              const assumed = !Number.isFinite(rawMonths) || rawMonths <= 0;
-                              const end = addMonthsToViDate(start, assumed ? 12 : rawMonths);
-                              if (!end) return 'Chưa có ngày';
-                              return assumed ? `${end} (đã tạm tính 12 tháng)` : end;
-                            })()
-                          }))
-                        )
-                      )
-                    )
+                    ...contractSerialRows(erpContracts)
                   ].map((item) => (
                     <tr key={item.serialNumber} className="hover:bg-slate-50">
                       <td className="p-3 font-mono font-bold text-blue-700">{item.serialNumber}</td>
@@ -1510,6 +1486,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       {/* 10: KE HOACH SAN XUAT (MRP & 23 LINES) */}
       {activeSubsystem === '10_KE_HOACH_SX' && (
         <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-6">
+          <DemoDataBanner message="Dữ liệu minh họa: lệnh sản xuất và cảnh báo thiếu vật tư dưới đây chưa nối dữ liệu thật." />
           <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-slate-200">
             <div>
               <h3 className="text-base font-bold text-slate-900">Hoạch Định Nhu Cầu Vật Tư (MRP) & Lịch Trình 23 Dây Chuyền</h3>
@@ -1577,7 +1554,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               </div>
             </div>
             <span className="px-3 py-1 bg-emerald-100 text-emerald-800 rounded-full font-mono text-xs font-bold">
-              Tỷ lệ đạt lần đầu (FPY): 99,61%
+              Tỷ lệ đạt lần đầu (FPY): 99,61% (số minh họa)
             </span>
           </div>
 
@@ -1633,6 +1610,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           </div>
           <QualityWorkflowPanel kind="ncr" onShowToast={handleToast} />
 
+          <DemoDataBanner message="Số liệu minh họa: ba ô tỷ lệ lỗi, tỷ lệ đạt và số lô dưới đây chưa tính từ phiếu lỗi thật." />
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
             <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 space-y-2 text-xs">
               <span className="text-slate-500 font-semibold block">Tỷ lệ lỗi (NG Rate)</span>
@@ -2103,6 +2081,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   <Settings className="w-4 h-4 text-indigo-600" />
                   Trạng Thái Kết Nối Các Nền Tảng (Integrations)
                 </h4>
+                <DemoDataBanner message="Trạng thái minh họa: phần mềm chưa nối và chưa kiểm tra các nền tảng này." />
                 <div className="space-y-2 text-[11px]">
                   <div className="p-2.5 bg-white rounded-lg border border-slate-200 flex justify-between items-center">
                     <div>

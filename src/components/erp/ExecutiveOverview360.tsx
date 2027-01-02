@@ -14,6 +14,7 @@ import {
 import { useERP } from '../../context/ERPContext';
 import { selectPendingApprovals } from '../../utils/pendingApprovals';
 import { isBookedExpense, isConfirmedReceipt } from '../../utils/financeReceipt';
+import { quarterlyCashflow } from '../../utils/executiveCashflow';
 import { DemoDataBanner } from '../common/DemoDataBanner';
 import { getSubsystemTheme } from '../../config/subsystemColors';
 import {
@@ -167,7 +168,8 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
         0
       )
     : 0;
-  const totalExpenseValue = expenses.filter(isBookedExpense).reduce((sum, e) => sum + (e.amount || 0), 0);
+  const bookedExpenses = inScope(expenses).filter(isBookedExpense);
+  const totalExpenseValue = bookedExpenses.reduce((sum, e) => sum + (e.amount || 0), 0);
   const totalReceiptsCount = seeCommercial ? scopedPayments.filter(isConfirmedReceipt).length : 0;
 
   // Closed-loop legal document counts across the caller's scope
@@ -307,20 +309,11 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
   ];
 
   // Cashflow & Commercial Pipeline Trend across Quarters (in Billion VND)
-  const cashflowTrendData = [
-    { quarter: 'Q1/2025', kyMoi: 52.4, thucThu: 44.8, chiPhi: 36.2, luyKeLN: 6.1 },
-    { quarter: 'Q2/2025', kyMoi: 68.2, thucThu: 59.5, chiPhi: 47.1, luyKeLN: 13.4 },
-    { quarter: 'Q3/2025', kyMoi: 79.8, thucThu: 71.2, chiPhi: 55.8, luyKeLN: 21.2 },
-    { quarter: 'Q4/2025', kyMoi: 90.5, thucThu: 84.6, chiPhi: 64.9, luyKeLN: 29.35 },
-    { quarter: 'Q1/2026', kyMoi: 86.0, thucThu: 78.4, chiPhi: 58.2, luyKeLN: 34.8 },
-    {
-      quarter: 'Quý 2/2026 (đang chạy)',
-      kyMoi: Number(Math.max(94.5, totalContractValue / 1e9 + 88).toFixed(2)),
-      thucThu: Number(Math.max(85.2, totalPaidValue / 1e9 + 82).toFixed(2)),
-      chiPhi: 62.4,
-      luyKeLN: 41.6
-    }
-  ];
+  const cashflowTrendData = quarterlyCashflow({
+    contracts: seeCommercial ? scopedContracts : [],
+    payments: seeCommercial ? scopedPayments : [],
+    expenses: seeGroupFinance ? inScope(expenses) : []
+  });
 
   // 11-Step MES Electronic Production Output & First Pass Yield (FPY %)
   const mesStepChartData = [
@@ -378,7 +371,7 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
       id: 'BUSINESS_LEGAL',
       label: '2. Kinh Doanh & Pháp Lý Ký Số',
       shortDesc: 'Phễu CRM → Báo giá → Hợp đồng → Nghiệm thu → Thanh lý',
-      badge: `${contracts.length} HĐKT`,
+      badge: `${scopedContracts.length} HĐKT`,
       colorClass: 'text-slate-700 bg-white border-slate-200 hover:bg-slate-50',
       activeClass: 'bg-blue-700 text-white border-transparent',
       icon: null
@@ -426,7 +419,7 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
 
   return (
     <div className="space-y-6">
-      <DemoDataBanner />
+      <DemoDataBanner message="Số thật: hợp đồng, báo giá, cơ hội, thực thu, công nợ, phiếu chi, phê duyệt, tài khoản, biểu đồ 02. Còn lại là số minh họa gõ sẵn: doanh thu và lợi nhuận 2023–2026, sản xuất, R&D, tài sản, nhân sự." />
       {/* 1. 6-PILLAR PULSE STRIP WITH REAL-TIME TELEMETRY SPARKLINES */}
       <div className="bg-slate-900 text-white rounded-2xl border border-slate-800 overflow-hidden">
         <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 divide-y md:divide-y-0 md:divide-x divide-slate-800/90 bg-slate-900/60">
@@ -708,7 +701,7 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
                   Biểu Đồ 02 • Dòng Tiền Thực Thu & Giá Trị Ký Kết Theo Quý
                 </span>
                 <h4 className="text-sm font-black text-slate-900 mt-1">
-                  Đồ Thị Doanh Số Ký Hợp Đồng, Thực Thu & Chi Phí Vận Hành (Q1/2025 – Q2/2026)
+                  Doanh Số Ký Hợp Đồng, Thực Thu & Phiếu Chi Đã Duyệt, 6 Quý Gần Nhất (Số Liệu Thật)
                 </h4>
               </div>
               <div className="text-right">
@@ -755,7 +748,7 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
                   <Area isAnimationActive={false}
                     type="monotone"
                     dataKey="kyMoi"
-                    name="Giá trị HĐ Ký mới"
+                    name="Giá trị hợp đồng theo ngày ký"
                     stroke={UI_BRAND}
                     strokeWidth={2.5}
                     fillOpacity={1}
@@ -773,7 +766,7 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
                   <Area isAnimationActive={false}
                     type="monotone"
                     dataKey="chiPhi"
-                    name="Chi phí Vận hành & Giá vốn"
+                    name="Phiếu chi đã duyệt"
                     stroke={UI_DANGER}
                     strokeWidth={2}
                     fillOpacity={1}
@@ -794,7 +787,7 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
               </div>
               <div className="px-2.5 py-1.5 rounded-lg bg-amber-50/70 border border-amber-100 flex items-center justify-between">
                 <span className="text-slate-600 font-semibold">Đã ký số 2 bên:</span>
-                <span className="font-mono font-bold text-amber-800">{fullySignedContracts}/{contracts.length} HĐ</span>
+                <span className="font-mono font-bold text-amber-800">{fullySignedContracts}/{scopedContracts.length} HĐ</span>
               </div>
             </div>
           </div>
@@ -1020,7 +1013,7 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
                     <div className="text-sm font-black font-mono text-emerald-950 mt-0.5">
                       {formatBillion(totalContractValue)}
                     </div>
-                    <div className="text-[10px] text-emerald-700 mt-0.5">{contracts.length} hợp đồng kinh tế</div>
+                    <div className="text-[10px] text-emerald-700 mt-0.5">{scopedContracts.length} hợp đồng kinh tế</div>
                   </div>
                   <div className="p-3 rounded-xl bg-teal-50/70 border border-teal-200/80">
                     <div className="text-[10px] font-bold text-teal-800 uppercase">Thực Thu ({totalReceiptsCount} đợt)</div>
@@ -1045,7 +1038,7 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
                     <div className="text-sm font-black font-mono text-rose-950 mt-0.5">
                       {formatCurrency(totalExpenseValue)}
                     </div>
-                    <div className="text-[10px] text-rose-700 mt-0.5">{expenses.length} phiếu chi đã duyệt</div>
+                    <div className="text-[10px] text-rose-700 mt-0.5">{bookedExpenses.length} phiếu chi đã duyệt</div>
                   </div>
                 </div>
 
@@ -1191,13 +1184,13 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
                     onClick={() => onSelectSubsystem('04_CRM')}
                     className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-bold"
                   >
-                    04. CRM ({leads.length})
+                    04. CRM ({scopedLeads.length})
                   </button>
                   <button
                     onClick={() => onSelectSubsystem('05_BAO_GIA_HOP_DONG')}
                     className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold flex items-center gap-1"
                   >
-                    05. Báo giá & HĐ ({contracts.length}) <ArrowUpRight className="w-3.5 h-3.5" />
+                    05. Báo giá & HĐ ({scopedContracts.length}) <ArrowUpRight className="w-3.5 h-3.5" />
                   </button>
                 </div>
               </div>
@@ -1210,7 +1203,7 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
                     className="p-2.5 rounded-xl bg-indigo-50/80 border border-indigo-200/80 cursor-pointer hover:bg-indigo-100/70 transition-colors text-center"
                   >
                     <div className="text-[10px] font-bold text-indigo-700 uppercase">1. Cơ Hội</div>
-                    <div className="text-lg font-black font-mono text-indigo-950">{leads.length}</div>
+                    <div className="text-lg font-black font-mono text-indigo-950">{scopedLeads.length}</div>
                     <div className="text-[10px] text-indigo-600 truncate">{formatBillion(totalPipelineValue)}</div>
                   </div>
                   <div
@@ -1218,7 +1211,7 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
                     className="p-2.5 rounded-xl bg-blue-50/80 border border-blue-200/80 cursor-pointer hover:bg-blue-100/70 transition-colors text-center"
                   >
                     <div className="text-[10px] font-bold text-blue-700 uppercase">2. Báo Giá</div>
-                    <div className="text-lg font-black font-mono text-blue-950">{quotes.length}</div>
+                    <div className="text-lg font-black font-mono text-blue-950">{scopedQuotes.length}</div>
                     <div className="text-[10px] text-blue-600 truncate">{formatBillion(totalQuoteValue)}</div>
                   </div>
                   <div
@@ -1226,7 +1219,7 @@ export const ExecutiveOverview360: React.FC<ExecutiveOverview360Props> = ({
                     className="p-2.5 rounded-xl bg-violet-50/80 border border-violet-200/80 cursor-pointer hover:bg-violet-100/70 transition-colors text-center"
                   >
                     <div className="text-[10px] font-bold text-violet-700 uppercase">3. Hợp Đồng</div>
-                    <div className="text-lg font-black font-mono text-violet-950">{contracts.length}</div>
+                    <div className="text-lg font-black font-mono text-violet-950">{scopedContracts.length}</div>
                     <div className="text-[10px] text-violet-600 truncate">+{totalAnnexes} Phụ lục</div>
                   </div>
                   <div
