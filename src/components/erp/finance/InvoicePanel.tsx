@@ -118,7 +118,7 @@ export default function InvoicePanel({ entries, entity, todayIso, mayPrepare, ma
     const base = blankInvoice(entity, settings, sellerOf(entity), todayIso);
     const next = contract ? invoiceFromContract(contract, base, source.requestId || undefined) : base;
     setEditing({ ...next, entity, seller: sellerOf(entity), lines: next.lines.length ? next.lines : [emptyLine()] });
-    const notice = contract ? raisedRateNotice(contract, todayIso) : '';
+    const notice = contract ? raisedRateNotice(contract, todayIso, source.requestId) : '';
     if (notice) onShowToast(notice, 'info');
   };
 
@@ -416,7 +416,7 @@ function InvoiceEditor({ invoice, requested, onChange, onCancel, onSave, busy }:
       )}
       {hasExpiredRate(invoice) && (
         <div role="alert" className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-amber-950">
-          <span>{REDUCED_VAT_ENDED} Muốn giữ 8%: ghi ngày giao hàng nếu đã giao hoặc hoàn thành trong năm 2026, hoặc ghi hóa đơn cũ nếu đây là hóa đơn điều chỉnh, thay thế.</span>
+          <span>{REDUCED_VAT_ENDED} Muốn giữ 8%: ghi ngày giao hàng nếu đã giao hoặc hoàn thành trong năm 2026, hoặc ghi hóa đơn cũ nếu đây là hóa đơn điều chỉnh, thay thế. Đổi sang 10% thì tổng tiền tăng, báo lại khách trước khi phát hành.</span>
           <button type="button" onClick={() => onChange(withCurrentRates(invoice, requested))} className="rounded-lg bg-amber-700 px-2 py-1 font-bold text-white">
             Đổi các dòng 8% sang 10%
           </button>

@@ -574,8 +574,9 @@ export function contractRate(contract: ContractLike): TaxRate {
 }
 
 /** Lời nhắc khi hợp đồng tính thuế 8% mà hóa đơn phải lập 10%. Rỗng nếu không đổi thuế suất. */
-export function raisedRateNotice(contract: ContractLike, issueDate: string): string {
-  const reduced = contractRate(contract) === '8%' || (contract.items || []).some((item) => item.taxRate === 8);
+export function raisedRateNotice(contract: ContractLike, issueDate: string, paymentRequestId?: string): string {
+  // Lập theo đợt thì cả đợt dùng thuế suất chung của hợp đồng; lập theo dòng hàng thì xét từng dòng.
+  const reduced = contractRate(contract) === '8%' || (!paymentRequestId && (contract.items || []).some((item) => item.taxRate === 8));
   if (!reduced || reducedVatAllowed(issueDate)) return '';
   return 'Hợp đồng này tính thuế 8%. Hóa đơn lập từ 01/01/2027 phải tính 10%, nên giá chưa thuế giữ nguyên và tổng tiền cao hơn số đã báo khách. Báo lại khách trước khi phát hành. Nếu hàng đã giao hoặc nghiệm thu trong năm 2026, ghi ngày giao để chọn lại 8%.';
 }
@@ -710,13 +711,16 @@ export function revenuePosted(
   return !entries.some((entry) => entry.id === invoice.revenueJournalId && entry.status === 'REJECTED');
 }
 
-/** Các hóa đơn khác (trừ bản đã hủy) của cùng hợp đồng: tổng đã lập và có trùng đợt thanh toán không. */
+/**
+ * Các hóa đơn khác của cùng hợp đồng: tổng đã lập và có trùng đợt thanh toán không.
+ * Bỏ bản đã hủy, và hóa đơn điều chỉnh / thay thế vì hóa đơn cũ đã được tính.
+ */
 export function contractInvoiced(
   invoices: readonly EInvoice[],
   current: Pick<EInvoice, 'id' | 'contractId' | 'paymentRequestId'>
 ): { total: number; net: number; sameRequest: boolean } {
   const others = current.contractId
-    ? invoices.filter((inv) => inv.contractId === current.contractId && inv.id !== current.id && inv.state !== 'CANCELLED')
+    ? invoices.filter((inv) => inv.contractId === current.contractId && inv.id !== current.id && inv.state !== 'CANCELLED' && !inv.originalInvoice?.trim())
     : [];
   return {
     total: others.reduce((sum, inv) => sum + invoiceTotals(inv.lines, inv.taxRounding).total, 0),
@@ -735,7 +739,7 @@ export function overInvoicedNotice(
   invoices: readonly EInvoice[],
   contract: Pick<ContractLike, 'value'> & Partial<Pick<ContractLike, 'code' | 'subtotalValue' | 'taxAmount' | 'items'>> | undefined
 ): string {
-  if (!contract) return '';
+  if (!contract || invoice.originalInvoice?.trim()) return '';
   const others = contractInvoiced(invoices, invoice);
   if (others.sameRequest) return 'Đợt thanh toán này đã có hóa đơn khác. Kiểm tra danh sách hóa đơn trước khi lập thêm.';
   const own = invoiceTotals(invoice.lines, invoice.taxRounding);

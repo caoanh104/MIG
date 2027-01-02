@@ -292,6 +292,12 @@ assert.match(overInvoicedNotice(newYear, [first], contract), /đã lập hóa đ
 assert.match(overInvoicedNotice({ ...fromRequest, id: 'einv-d' }, [first], contract), /đã có hóa đơn khác/);
 assert.match(overInvoicedNotice(newYear, [], { code: 'HD', value: 50_000_000 }), /vượt/);
 assert.equal(overInvoicedNotice(newYear, [], undefined), '');
+const swap: EInvoice = { ...fromRequest, id: 'einv-e', originalInvoice: 'C26TMV số 3' };
+assert.equal(overInvoicedNotice(swap, [first], contract), '', 'hóa đơn thay thế không bị báo trùng đợt');
+assert.equal(contractInvoiced([first, swap], newYear).net, 30_000_000, 'hóa đơn thay thế không cộng thêm');
+const mixed = { ...contract, subtotalValue: 200_000_000, taxAmount: 18_000_000, items: [{ taxRate: 8 }, { taxRate: 10 }] };
+assert.equal(raisedRateNotice(mixed, '2027-01-02', 'pr-1'), '');
+assert.match(raisedRateNotice(mixed, '2027-01-02'), /phải tính 10%/);
 const noSubtotal = { ...contract, subtotalValue: undefined, taxAmount: undefined };
 assert.equal(overInvoicedNotice(newYear, [], noSubtotal), '', 'hợp đồng cũ thiếu giá chưa thuế: không báo vượt vì thuế suất đổi');
 assert.match(overInvoicedNotice(tooMany, [], noSubtotal), /vượt giá trị hợp đồng/);
