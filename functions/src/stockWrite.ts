@@ -147,11 +147,11 @@ export async function planStockWrite(
     const v = cleanVoucher(input as unknown as VoucherInput, now);
     if (typeof v === 'string') return bad(v);
     // Phiếu lùi ngày đọc thẻ kho nhiều kỳ: xét quyền và giới hạn số tháng trước khi đọc.
-    const back = laterPeriods(v, now).length;
+    const back = laterPeriods(v, now).length; // tính cả tháng chứng từ và tháng hiện tại
     if (back > 0 && !canKeepStock(w, v.entity, Date.parse(now))) {
       return { ok: false, code: 'permission-denied', message: 'Chỉ P. Mua hàng, khối Sản xuất, P. TC-KT hoặc Ban TGĐ ghi phiếu kho.' };
     }
-    if (back > BACKDATE_MONTHS_MAX) return bad(`Chỉ ghi phiếu lùi tối đa ${BACKDATE_MONTHS_MAX} tháng.`);
+    if (back - 1 > BACKDATE_MONTHS_MAX) return bad(`Chỉ ghi phiếu lùi tối đa ${BACKDATE_MONTHS_MAX} tháng.`);
     // Khóa lần gửi do giao diện đặt: mất mạng rồi bấm ghi lại thì trả phiếu đã ghi, không ghi phiếu thứ hai.
     const requestKey = typeof input.requestKey === 'string' && /^[A-Za-z0-9-]{8,64}$/.test(input.requestKey) ? input.requestKey : '';
     const voucherId = requestKey ? `vc-${entity}-${requestKey}` : newId('vc');
