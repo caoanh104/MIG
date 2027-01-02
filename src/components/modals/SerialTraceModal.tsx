@@ -5,7 +5,8 @@ import { SAMPLE_SERIAL_DATABASE } from '../../data/migData';
 import { DemoDataBanner } from '../common/DemoDataBanner';
 import { SerialTraceInfo } from '../../types/mig';
 import { useERP } from '../../context/ERPContext';
-import { safeText, traceRecordFromAsset, traceRecordFromWarranty } from '../../utils/serialTraceSafe';
+import { safeText, traceRecordFromAsset, traceRecordFromOwner, traceRecordFromWarranty } from '../../utils/serialTraceSafe';
+import { viLabel } from '../../lib/viLabels';
 import { findSerialOwner } from '../../utils/serialOwner';
 interface SerialTraceModalProps {
   isOpen: boolean;
@@ -51,6 +52,17 @@ export const SerialTraceModal: React.FC<SerialTraceModalProps> = ({
       });
   }, [assets, warrantyTickets, contracts, customers]);
 
+  // Serial nằm trong dải của biên bản nghiệm thu: bảng ở phân hệ 09 có nút Truy xuất nên phải tra ra, không báo "không tìm thấy".
+  const lookup = (raw: string): SerialTraceInfo | null => {
+    const key = raw.trim().toLowerCase();
+    const known = mergedDatabase.find(
+      (s) => safeText(s.serialNumber).toLowerCase() === key || (s.imei && safeText(s.imei).toLowerCase() === key)
+    );
+    if (known) return known;
+    const owner = findSerialOwner(raw.trim(), { contracts, customers });
+    return owner ? traceRecordFromOwner(owner) : null;
+  };
+
   const [searchTerm, setSearchTerm] = useState(initialSerial || 'MIG-C8I-2025-0892');
   const [activeRecord, setActiveRecord] = useState<SerialTraceInfo | null>(
     mergedDatabase.find(s => s.serialNumber === initialSerial) || mergedDatabase[0]
@@ -62,11 +74,7 @@ export const SerialTraceModal: React.FC<SerialTraceModalProps> = ({
     const targetSerial = (initialSerial || '').trim();
     if (targetSerial) {
       setSearchTerm(targetSerial);
-      const matched = mergedDatabase.find(
-        (s) =>
-          safeText(s.serialNumber).toLowerCase() === targetSerial.toLowerCase() ||
-          (s.imei && safeText(s.imei).toLowerCase() === targetSerial.toLowerCase())
-      );
+      const matched = lookup(targetSerial);
       if (matched) {
         setActiveRecord(matched);
         setErrorMessage('');
@@ -91,9 +99,7 @@ export const SerialTraceModal: React.FC<SerialTraceModalProps> = ({
       setErrorMessage('Vui lòng nhập số Serial hoặc IMEI cần tra cứu.');
       return;
     }
-    const found = mergedDatabase.find(
-      (s) => safeText(s.serialNumber).toLowerCase() === term || (s.imei && safeText(s.imei).toLowerCase() === term)
-    );
+    const found = lookup(searchTerm);
     if (found) {
       setActiveRecord(found);
       setErrorMessage('');
@@ -248,6 +254,9 @@ export const SerialTraceModal: React.FC<SerialTraceModalProps> = ({
                 </div>
 
                 <div className="space-y-3 relative before:absolute before:inset-0 before:left-3.5 before:w-0.5 before:bg-slate-200">
+                  {!(activeRecord.processHistory || []).length && (
+                    <p className="pl-8 text-xs text-slate-500">Chưa có dữ liệu sản xuất của serial này.</p>
+                  )}
                   {(activeRecord.processHistory || []).map((item, idx) => (
                     <div key={idx} className="relative flex items-start gap-4 pl-8">
                       <div className="absolute left-2 top-1 -translate-x-1/2 w-4 h-4 rounded-full bg-emerald-500 border-2 border-white flex items-center justify-center text-white">
@@ -261,9 +270,11 @@ export const SerialTraceModal: React.FC<SerialTraceModalProps> = ({
                         <div className="flex flex-wrap items-center gap-4 mt-1 text-slate-600 text-[11px]">
                           <span>Kỹ thuật viên: <strong className="text-slate-700">{item.operator}</strong></span>
                           <span>Trạm máy: <strong className="text-slate-700">{item.lineName}</strong></span>
-                          <span className="px-1.5 py-0.2 bg-emerald-100 text-emerald-800 font-bold rounded">
-                            {item.result}
-                          </span>
+                          {item.result && (
+                            <span className="px-1.5 py-0.2 bg-emerald-100 text-emerald-800 font-bold rounded">
+                              {viLabel(item.result)}
+                            </span>
+                          )}
                         </div>
                         {item.notes && (
                           <div className="mt-1 text-[11px] text-slate-600 italic bg-white/70 p-1.5 rounded border border-slate-200/50">
@@ -293,6 +304,9 @@ export const SerialTraceModal: React.FC<SerialTraceModalProps> = ({
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
+                      {!(activeRecord.lotComponents || []).length && (
+                        <tr><td colSpan={4} className="p-2.5 text-slate-500">Chưa có dữ liệu lô linh kiện của serial này.</td></tr>
+                      )}
                       {(activeRecord.lotComponents || []).map((comp, idx) => (
                         <tr key={idx} className="hover:bg-slate-50">
                           <td className="p-2.5 font-medium text-slate-900">{comp.partName}</td>
@@ -332,7 +346,7 @@ export const SerialTraceModal: React.FC<SerialTraceModalProps> = ({
                     <div className="flex items-center gap-2">
                       <span className="text-slate-600">Trạng thái bảo hành:</span>
                       <span className="px-2 py-0.5 bg-emerald-600 text-white font-bold rounded text-[11px]">
-                        {activeRecord.warrantyStatus === 'ACTIVE' ? 'Đang hiệu lực (SLA)' : 'Hết hạn'}
+                        {activeRecord.warrantyStatus === 'ACTIVE' ? 'Đang hiệu lực' : activeRecord.warrantyStatus === 'UNKNOWN' ? 'Chưa rõ hạn' : 'Hết hạn'}
                       </span>
                     </div>
                   </div>
