@@ -52,6 +52,7 @@ export const WarrantySerialLookup: React.FC<WarrantySerialLookupProps> = ({ open
               value={serial}
               onChange={(event) => setSerial(event.target.value)}
               placeholder="Nhập số serial, ví dụ DX1-2611-0212"
+              required
               className="flex-1 rounded-lg border border-slate-300 bg-slate-50 p-2.5 font-mono"
               autoFocus
             />

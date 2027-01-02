@@ -309,7 +309,7 @@ export const PartnerPortal: React.FC<PartnerPortalProps> = ({
                               }
                               className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-lg flex items-center gap-1.5 transition-colors"
                             >
-                              <PenTool className="w-3.5 h-3.5" /> Ký số Bên A
+                              <PenTool className="w-3.5 h-3.5" /> Xem bản ký số
                             </button>
                           </>
                         )}

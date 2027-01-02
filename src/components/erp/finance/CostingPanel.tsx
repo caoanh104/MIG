@@ -306,7 +306,9 @@ export default function CostingPanel({ entries, entity, todayIso, mayPrepare, ac
             if (code) patch(code, {});
             setExtra('');
           }}
-          className="px-3 py-2 rounded-xl border border-slate-300 font-bold"
+          disabled={!extra.trim()}
+          title={extra.trim() ? undefined : 'Nhập mã đơn trước'}
+          className="px-3 py-2 rounded-xl border border-slate-300 font-bold disabled:opacity-50"
         >
           Thêm đơn
         </button>

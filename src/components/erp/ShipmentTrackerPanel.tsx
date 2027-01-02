@@ -697,7 +697,7 @@ function Detail({ shipment, writable, busy, actor, today, projectSuggestions, on
             }}>
               <input aria-label="Vấn đề mới" placeholder="Vấn đề (vd: sai mã HS, thiếu C/O, hàng chậm)" value={issue.text} onChange={(e) => setIssue({ ...issue, text: e.target.value })} className={input} />
               <input aria-label="Người xử lý" placeholder="Người xử lý" value={issue.owner} onChange={(e) => setIssue({ ...issue, owner: e.target.value })} className={input} />
-              <button disabled={busy} className="rounded-lg border border-amber-400 px-3 py-1 font-bold text-amber-800">Ghi vấn đề</button>
+              <button disabled={busy || !issue.text.trim()} className="rounded-lg border border-amber-400 px-3 py-1 font-bold text-amber-800 disabled:opacity-40">Ghi vấn đề</button>
             </form>
           )}
         </div>

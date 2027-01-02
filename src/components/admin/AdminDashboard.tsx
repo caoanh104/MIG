@@ -637,6 +637,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               Bạn đang đăng nhập dưới tài khoản <strong>{currentUser?.fullName}</strong> thuộc <strong>{currentUser?.departmentName}</strong>. Vui lòng liên hệ Ban Tổng Giám Đốc (TS. Hà Trần Minh, ThS. Sử Từ Tân) hoặc Quản trị viên Hệ thống để được cấp thêm quyền truy cập phân hệ này.
             </p>
           </div>
+          {canAccessSubsystem('20_QUAN_TRI_HE_THONG') && (
           <div className="flex flex-wrap items-center gap-2">
             <button
               onClick={() => onSelectSubsystem('20_QUAN_TRI_HE_THONG')}
@@ -645,6 +646,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               <KeyRound className="w-4 h-4 text-amber-400" /> Mở Quản Trị Phân Quyền (Phân Hệ 20)
             </button>
           </div>
+          )}
         </div>
       )}
 
@@ -806,7 +808,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 <form
                   onSubmit={async (e) => {
                     e.preventDefault();
-                    if (!newCmsTitle.trim()) return;
+                    if (!newCmsTitle.trim()) {
+                      handleToast('Nhập tiêu đề bài viết trước khi bấm Tạo Bài Viết.', 'info');
+                      return;
+                    }
                     try {
                       await upsertCmsPost({
                         id: `cms-${Date.now()}`,
