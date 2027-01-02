@@ -136,6 +136,20 @@ export function voucherDraftIssue(input: {
   return '';
 }
 
+export interface SendAttempt {
+  key: string;
+  body: string;
+}
+
+/**
+ * Khóa lần gửi phiếu kho. Gửi lỗi (mất mạng) rồi bấm lại với đúng nội dung cũ thì dùng lại khóa, máy chủ nhận ra phiếu
+ * đã ghi và không ghi lần hai. Nội dung đổi thì là phiếu khác, sinh khóa mới. Ghi xong thì giao diện bỏ khóa.
+ */
+export function sendAttempt(previous: SendAttempt | null, payload: unknown, newKey: () => string): SendAttempt {
+  const body = JSON.stringify(payload);
+  return previous && previous.body === body ? previous : { key: newKey(), body };
+}
+
 /** Kho ghi phiếu: kho đã chọn, hoặc kho duy nhất đang dùng. */
 export function voucherWarehouse(picked: string, activeWarehouseCodes: readonly string[]): string {
   return picked || (activeWarehouseCodes.length === 1 ? activeWarehouseCodes[0] : '');
@@ -148,6 +162,16 @@ export function vnPeriod(now: Date = new Date()): string {
 
 export function vnToday(now: Date = new Date()): string {
   return new Date(now.getTime() + 7 * 3600 * 1000).toISOString().slice(0, 10);
+}
+
+/** Số nhận gợi ý theo PO: cộng phần còn phải giao của mọi dòng cùng mã (một mã có thể gom từ nhiều đề nghị mua). */
+export function receiveDefaults(poLines: D[]): Record<string, string> {
+  const sum: Record<string, number> = {};
+  for (const l of poLines) {
+    const key = t(l.itemKey);
+    sum[key] = r3((sum[key] || 0) + Math.max(0, n(l.qty) - n(l.receivedQty)));
+  }
+  return Object.fromEntries(Object.entries(sum).map(([key, qty]) => [key, String(qty)]));
 }
 
 export interface ReserveRow {

@@ -963,13 +963,14 @@ function PnlSection({
             void onRun(async () => {
               const next = applyPnlActuals(pnl, {
                 actualRevenue: revenue.actualRevenue,
-                materials: Number(costs.materials || 0),
-                labour: Number(costs.labour || 0),
-                overhead: Number(costs.overhead || 0),
-                logistics: Number(costs.logistics || 0),
-                customsFees: Number(costs.customsFees || 0),
+                // Ô để trống là giữ số đã lưu. Muốn xóa một khoản thì ghi 0.
+                materials: Number(costs.materials || pnl.materials),
+                labour: Number(costs.labour || pnl.labour),
+                overhead: Number(costs.overhead || pnl.overhead),
+                logistics: Number(costs.logistics || pnl.logistics),
+                customsFees: Number(costs.customsFees || pnl.customsFees),
                 paymentIds: revenue.paymentIds,
-                note: costs.note
+                note: costs.note || pnl.note
               }, uidOf(currentUser?.id));
               if (!next.ok) throw new Error(next.message);
               await saveErpDocument('erp_order_pnl', next.value);
@@ -993,11 +994,11 @@ function PnlSection({
               </button>
             </div>
           )}
-          <Cost label="Nguyên vật liệu" value={costs.materials} onChange={(value) => setCosts({ ...costs, materials: value })} />
-          <Cost label="Nhân công" value={costs.labour} onChange={(value) => setCosts({ ...costs, labour: value })} />
-          <Cost label="Chi phí chung" value={costs.overhead} onChange={(value) => setCosts({ ...costs, overhead: value })} />
-          <Cost label="Logistics" value={costs.logistics} onChange={(value) => setCosts({ ...costs, logistics: value })} />
-          <Cost label="Phí hải quan" value={costs.customsFees} onChange={(value) => setCosts({ ...costs, customsFees: value })} />
+          <Cost label="Nguyên vật liệu" saved={pnl.materials} value={costs.materials} onChange={(value) => setCosts({ ...costs, materials: value })} />
+          <Cost label="Nhân công" saved={pnl.labour} value={costs.labour} onChange={(value) => setCosts({ ...costs, labour: value })} />
+          <Cost label="Chi phí chung" saved={pnl.overhead} value={costs.overhead} onChange={(value) => setCosts({ ...costs, overhead: value })} />
+          <Cost label="Logistics" saved={pnl.logistics} value={costs.logistics} onChange={(value) => setCosts({ ...costs, logistics: value })} />
+          <Cost label="Phí hải quan" saved={pnl.customsFees} value={costs.customsFees} onChange={(value) => setCosts({ ...costs, customsFees: value })} />
           <input value={costs.note} onChange={(event) => setCosts({ ...costs, note: event.target.value })} placeholder="Ghi chú kế toán" className="rounded-lg border border-slate-300 p-2" />
           <button type="submit" disabled={busy} className="rounded-lg bg-emerald-700 px-3 py-1.5 font-bold text-white sm:col-span-2">
             Lưu chi phí thực tế
@@ -1078,11 +1079,11 @@ function AttachmentList({
   );
 }
 
-function Cost({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) {
+function Cost({ label, saved, value, onChange }: { label: string; saved?: number; value: string; onChange: (value: string) => void }) {
   return (
     <label className="block text-slate-500">
-      {label}
-      <input value={value} onChange={(event) => onChange(event.target.value)} inputMode="numeric" className="mt-1 w-full rounded-lg border border-slate-300 p-2 text-slate-800" />
+      {label}{saved ? ` (đã lưu ${money(saved)})` : ''}
+      <input value={value} placeholder={saved ? 'Để trống là giữ số đã lưu' : ''} onChange={(event) => onChange(event.target.value)} inputMode="numeric" className="mt-1 w-full rounded-lg border border-slate-300 p-2 text-slate-800" />
     </label>
   );
 }

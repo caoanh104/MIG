@@ -8,6 +8,7 @@ import {
   OFFICE_COLLECTION,
   codesFromSerial,
   compactOfficeDoc,
+  mergeStocktake,
   officeCodeSpan,
   officeSerial,
   receiptChunks,
@@ -48,6 +49,26 @@ export function subscribeOfficeDocs(
 export async function saveOfficeDoc(record: OfficeDoc): Promise<void> {
   const payload = compactOfficeDoc({ ...record, updatedAt: new Date().toISOString() });
   await writeAssetOfficeDocs([{ id: payload.id, data: payload as unknown as Record<string, unknown>, merge: false }]);
+}
+
+/** Lưu phiên kiểm kê nhiều người cùng làm: người khác vừa ghi thì đọc lại, ghép kết quả hai bên rồi ghi lại, tối đa 3 lần. */
+export async function saveStocktakeDoc(base: OfficeDoc, next: OfficeDoc): Promise<void> {
+  let seen = base;
+  let want = next;
+  for (let attempt = 0; ; attempt += 1) {
+    const payload = compactOfficeDoc({ ...want, updatedAt: new Date().toISOString() });
+    try {
+      await writeAssetOfficeDocs([{ id: payload.id, data: payload as unknown as Record<string, unknown>, merge: false, ifMatch: seen.updatedAt || '' }]);
+      return;
+    } catch (error) {
+      if (!isAssetOfficeConflict(error) || attempt >= 2) throw error;
+      const snap = await getDoc(doc(db, OFFICE_COLLECTION, want.id));
+      if (!snap.exists()) throw error;
+      const remote = snap.data() as OfficeDoc;
+      want = mergeStocktake(seen, want, remote);
+      seen = remote;
+    }
+  }
 }
 
 /**

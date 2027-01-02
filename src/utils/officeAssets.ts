@@ -1,6 +1,7 @@
 // Vòng đời tài sản văn phòng. Thẻ nằm trên erp_assets; hồ sơ mua sắm, nhật ký,
 // bảo trì, kiểm kê và thanh lý nằm trên một collection erp_asset_office (trường kind).
 import type { AssetAssignmentRecord, ERPAsset } from '../types/erp';
+import { officeAssetVisibleDeptName } from './officeAssetDept';
 
 export const OFFICE_COLLECTION = 'erp_asset_office';
 
@@ -495,9 +496,12 @@ export function officeAssetIssue(asset: Pick<ERPAsset, 'assetCode' | 'name' | 'c
   return '';
 }
 
-/** Thu hồi: bên giao là người đang giữ, không phải nhân sự hành chính đang thao tác. */
-export function movementFrom(asset: Pick<ERPAsset, 'holderName' | 'holderDept' | 'department'>, kind: MovementKind, actorName: string): { fromPerson: string; fromDepartment: string } {
-  if (kind === 'THU_HOI') {
+/**
+ * Thu hồi, điều chuyển: bên giao là người đang giữ, không phải nhân sự hành chính đang thao tác.
+ * Cấp phát: bên giao là người hành chính đang thao tác, kèm phòng của chính người đó.
+ */
+export function movementFrom(asset: Pick<ERPAsset, 'holderName' | 'holderDept' | 'department'>, kind: MovementKind, actorName: string, actorDept = ''): { fromPerson: string; fromDepartment: string } {
+  if (kind === 'THU_HOI' || kind === 'DIEU_CHUYEN') {
     return {
       fromPerson: asset.holderName.trim() || 'Người đang giữ',
       fromDepartment: (asset.holderDept || asset.department || '').trim(),
@@ -505,7 +509,7 @@ export function movementFrom(asset: Pick<ERPAsset, 'holderName' | 'holderDept' |
   }
   return {
     fromPerson: actorName.trim() || 'Hành chính',
-    fromDepartment: (asset.holderDept || asset.department || '').trim(),
+    fromDepartment: (actorDept || asset.holderDept || asset.department || '').trim(),
   };
 }
 
@@ -670,10 +674,33 @@ export interface StockAsset {
   room?: string;
 }
 
+/** Thẻ cũ ghi "Phòng hành chính nhân sự", thẻ mới ghi "Văn phòng": cùng một phòng, kiểm kê phải gom chung. */
+function deptKey(value: string | undefined): string {
+  return officeAssetVisibleDeptName('', (value || '').trim()).toLowerCase();
+}
+
 export function stockDepartmentMatch(asset: StockAsset, departmentName: string): boolean {
   if (!departmentName.trim()) return true;
-  const key = departmentName.trim().toLowerCase();
-  return [asset.department, asset.holderDept, asset.room].some((value) => (value || '').trim().toLowerCase() === key);
+  const key = deptKey(departmentName);
+  return [asset.department, asset.holderDept, asset.room].some((value) => deptKey(value) === key);
+}
+
+/** Danh sách phòng để chọn khi mở phiên kiểm kê: mỗi phòng một dòng, không lặp theo tên cũ và tên mới. */
+export function stockDepartmentNames(names: readonly (string | undefined)[]): string[] {
+  const seen = new Map<string, string>();
+  for (const raw of names) {
+    const name = officeAssetVisibleDeptName('', (raw || '').trim());
+    if (name && !seen.has(name.toLowerCase())) seen.set(name.toLowerCase(), name);
+  }
+  return [...seen.values()];
+}
+
+/** Số tiền gõ vào hộp hỏi: nhận 1500000, 1.500.000 hoặc 1,500,000. null khi không đọc được. */
+export function parseVnd(raw: string): number | null {
+  const text = raw.trim().replace(/\s|đ$/gi, '');
+  if (text === '') return 0;
+  if (!/^(\d+|\d{1,3}([.,]\d{3})+)$/.test(text)) return null;
+  return Number(text.replace(/[.,]/g, ''));
 }
 
 export function seedStockLines(
@@ -774,6 +801,20 @@ export function mergeStockLines(base: readonly StockLine[], local: readonly Stoc
 
 export function closeStockLines(lines: readonly StockLine[]): StockLine[] {
   return lines.map((line) => (line.result === 'CHUA' ? { ...line, result: 'THIEU' as const } : line));
+}
+
+/**
+ * Người khác vừa ghi phiên kiểm kê: ghép phần mình đổi vào bản mới nhất. Khi chốt phiên, dòng mình chưa kiểm
+ * (thành "thiếu" lúc chốt) không được đè lên kết quả người kia vừa tick.
+ */
+export function mergeStocktake(base: OfficeDoc, next: OfficeDoc, remote: OfficeDoc): OfficeDoc {
+  const closing = next.status === 'CLOSED';
+  const before = new Map((base.lines || []).map((line) => [line.assetCode, line.result]));
+  const mine = closing
+    ? (next.lines || []).map((line) => (line.result === 'THIEU' && before.get(line.assetCode) === 'CHUA' ? { ...line, result: 'CHUA' as const } : line))
+    : next.lines || [];
+  const merged = mergeStockLines(base.lines || [], mine, remote.lines || []);
+  return { ...next, lines: closing ? closeStockLines(merged) : merged, rev: (remote.rev || 0) + 1 };
 }
 
 export function stockSummary(lines: readonly StockLine[]): Record<StockResult, number> {

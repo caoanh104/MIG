@@ -43,6 +43,7 @@ import {
   officeSaveError,
   officeStatusLabel,
   planIssue,
+  parseVnd,
   purchaseIssue,
   purchaseTotal,
   receiptDone,
@@ -50,6 +51,7 @@ import {
   repairCloseIssue,
   repairIssue,
   seedStockLines,
+  stockDepartmentNames,
   stockResultLabel,
   stockSummary,
   stocktakeSheet,
@@ -61,7 +63,7 @@ import {
   type StockResult,
 } from '../../../utils/officeAssets';
 import { markAssetQrLiquidated } from '../../../lib/firebase';
-import { allocateOfficeCodes, commitDisposal, commitReceipt } from '../../../lib/officeAssetApi';
+import { allocateOfficeCodes, commitDisposal, commitReceipt, saveStocktakeDoc } from '../../../lib/officeAssetApi';
 import { officePrintRecord, printMovementA4, printStocktakeA4 } from './officePrint';
 import { compressPhoto } from './photo';
 
@@ -693,7 +695,7 @@ function DocTable({ docs, approvals, extra, deptName }: { docs: OfficeDoc[]; app
 function Movement(props: PanelProps) {
   const [assetId, setAssetId] = useState('');
   const [kind, setKind] = useState<'CAP_PHAT' | 'THU_HOI' | 'DIEU_CHUYEN'>('CAP_PHAT');
-  const [personId, setPersonId] = useState(props.people[0]?.id || '');
+  const [personId, setPersonId] = useState('');
   const [toDepartment, setToDepartment] = useState(officeAssetVisibleDeptName(props.departmentCode, props.departmentName));
   const [location, setLocation] = useState('Kho hành chính');
   const [room, setRoom] = useState('');
@@ -709,7 +711,7 @@ function Movement(props: PanelProps) {
     const blocked = movementBlocked(asset);
     if (blocked) { props.onShowToast(blocked, 'error'); return; }
     const toPerson = kind === 'THU_HOI' ? 'Kho hành chính' : (person?.fullName || '');
-    const giver = movementFrom(asset, kind, props.actorName);
+    const giver = movementFrom(asset, kind, props.actorName, officeAssetVisibleDeptName(props.departmentCode, props.departmentName));
     const record = buildMovementRecord({
       id: nid('mv'),
       kind,
@@ -773,7 +775,8 @@ function Movement(props: PanelProps) {
                 setPersonId(event.target.value);
                 const picked = props.people.find((item) => item.id === event.target.value);
                 if (picked) setToDepartment(officeAssetVisibleDeptName('', picked.departmentName));
-              }}>
+              }} required>
+                <option value="">Chọn người nhận</option>
                 {props.people.map((item) => <option key={item.id} value={item.id}>{item.fullName}</option>)}
               </select>
             </Field>
@@ -1007,8 +1010,13 @@ function Maintenance(props: PanelProps) {
             <span><strong>{plan.assetCode}</strong> · {plan.title} · mỗi {plan.cycleEvery} {plan.cycleUnit === 'DAY' ? 'ngày' : 'tháng'} · {dueLabel(plan.nextDue || '', today)} {formatViDate(plan.nextDue)}</span>
             {props.manager && plan.status === 'ACTIVE' && (
               <button type="button" className={ghost} onClick={() => {
-                const note = window.prompt('Ghi chú lần bảo dưỡng', 'Đã bảo dưỡng') || '';
-                const cost = Number(window.prompt('Chi phí (đồng)', '0') || 0);
+                // Bấm Hủy ở hộp hỏi là không ghi, không được tính là đã bảo dưỡng.
+                const note = window.prompt('Ghi chú lần bảo dưỡng', 'Đã bảo dưỡng');
+                if (note === null) return;
+                const typed = window.prompt('Chi phí (đồng)', '0');
+                if (typed === null) return;
+                const cost = parseVnd(typed);
+                if (cost === null) { props.onShowToast('Chi phí không đọc được. Ghi số tiền bằng chữ số, ví dụ 1500000.', 'error'); return; }
                 const next = completePlan(plan, today, note, props.actorName, cost, new Date().toISOString());
                 void run(() => props.saveDoc(next), props.onShowToast, 'Đã ghi nhận và tính hạn mới.').then((ok) => {
                   if (ok) props.audit('BAO_DUONG_XONG', plan.id, plan.assetCode || '', note, plan.entity);
@@ -1113,11 +1121,11 @@ function Stocktake(props: PanelProps) {
   const [busy, setBusy] = useState(false);
   const [localLines, setLocalLines] = useState<OfficeDoc['lines']>([]);
   const dirty = useRef(false);
-  const names = useMemo(() => Array.from(new Set([
+  const names = useMemo(() => stockDepartmentNames([
     ...DOC_DEPARTMENTS.map((item) => item.label),
     ...props.assets.map((asset) => asset.department),
     ...props.assets.map((asset) => asset.holderDept),
-  ].filter(Boolean))), [props.assets]);
+  ]), [props.assets]);
   const current = sessions.find((doc) => doc.id === openId);
   useEffect(() => {
     if (dirty.current) return;
@@ -1167,7 +1175,7 @@ function Stocktake(props: PanelProps) {
     setLocalLines(merged);
     setBusy(true);
     try {
-      await props.saveDoc({ ...latest, ...doc, lines: merged, rev: (latest.rev || 0) + 1, status: doc.status });
+      await saveStocktakeDoc(latest, { ...latest, ...doc, lines: merged, rev: (latest.rev || 0) + 1, status: doc.status });
       if (message) props.onShowToast(message, 'success');
       return true;
     } catch (error) {

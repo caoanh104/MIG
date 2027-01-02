@@ -10,7 +10,7 @@ import { auth } from '../../../lib/firebase';
 import { useSuppliers } from '../../../hooks/useSuppliers';
 import { listEntityScope } from '../../../utils/dutyRoles';
 import { downloadXlsx, xlsxFailureMessage } from '../../../utils/xlsxExport';
-import { vnToday, whoOf } from '../../../utils/stockView';
+import { receiveDefaults, vnToday, whoOf } from '../../../utils/stockView';
 import { orderEntities } from '../../../../functions/src/stockOrders';
 import {
   canBuy,
@@ -244,7 +244,8 @@ const PurchaseModule: React.FC<Props> = ({ onShowToast }) => {
         {prs.length === 0 && !prQ.loading && <p className="text-slate-500">Chưa có đề nghị mua.</p>}
         {prs.map((p) => {
           const status = s(p.status) as PrStatus;
-          const mine = p.createdByUid === currentUser?.id;
+          // Máy chủ ghi người lập bằng mã đăng nhập; mã hồ sơ nhân sự có thể khác (whoOf).
+          const mine = p.createdByUid === who.uid;
           const editable = (status === 'NHAP' || status === 'TU_CHOI') && (mine || may.buy);
           return (
             <div key={p.id} className="p-3 rounded-xl border border-slate-200 space-y-2">
@@ -391,15 +392,17 @@ const PurchaseModule: React.FC<Props> = ({ onShowToast }) => {
               <table className="w-full text-left">
                 <thead className="bg-slate-50 text-slate-600"><tr><th className="p-1">Mã</th><th className="p-1">Tên</th><th className="p-1 text-right">Đặt</th><th className="p-1 text-right">Đã nhận</th><th className="p-1 text-right">Đơn giá</th><th className="p-1">Đề nghị / HĐ</th>{recv?.id === po.id && <th className="p-1">Thực nhận lần này</th>}</tr></thead>
                 <tbody>
-                  {linesOf(po).map((l) => (
-                    <tr key={s(l.itemKey)}>
+                  {linesOf(po).map((l, i, all) => (
+                    <tr key={`${s(l.prId)}|${s(l.itemKey)}`}>
                       <td className="p-1 font-mono">{s(l.itemCode)}</td><td className="p-1">{s(l.name)}</td>
                       <td className="p-1 text-right">{q(n(l.qty))} {s(l.unit)}</td>
                       <td className={`p-1 text-right ${n(l.receivedQty) < n(l.qty) ? 'text-amber-700' : 'text-emerald-700'}`}>{q(n(l.receivedQty))}</td>
                       <td className="p-1 text-right">{vnd(n(l.unitPrice))}{typeof l.quotePrice === 'number' && l.quotePrice !== l.unitPrice ? <span className="text-[10px] text-slate-500"> (báo giá {vnd(n(l.quotePrice))})</span> : ''}</td>
                       <td className="p-1 text-[11px] text-slate-500">{s(l.prCode)}{s(l.contractCode) ? ` · HĐ ${s(l.contractCode)}` : ''}</td>
                       {recv?.id === po.id && (
-                        <td className="p-1"><input className={input + ' w-24'} type="number" min="0" step="any" value={recv.qty[s(l.itemKey)] ?? ''} onChange={(e) => setRecv({ ...recv, qty: { ...recv.qty, [s(l.itemKey)]: e.target.value } })} /></td>
+                        all.findIndex((x) => x.itemKey === l.itemKey) < i
+                          ? <td className="p-1 text-[11px] text-slate-500">Ghi chung ở dòng trên</td>
+                          : <td className="p-1"><input className={input + ' w-24'} type="number" min="0" step="any" value={recv.qty[s(l.itemKey)] ?? ''} onChange={(e) => setRecv({ ...recv, qty: { ...recv.qty, [s(l.itemKey)]: e.target.value } })} /></td>
                       )}
                     </tr>
                   ))}
@@ -429,7 +432,7 @@ const PurchaseModule: React.FC<Props> = ({ onShowToast }) => {
                 ) : (
                   <button type="button" className={`${btn} bg-emerald-50 text-emerald-800 flex items-center gap-1`} onClick={() => setRecv({
                     id: po.id, date: vnToday(), warehouseCode: s(po.warehouseCode), refNo: '', reason: '', ifMatch: s(po.updatedAt),
-                    qty: Object.fromEntries(linesOf(po).map((l) => [s(l.itemKey), String(Math.max(0, n(l.qty) - n(l.receivedQty)))]))
+                    qty: receiveDefaults(linesOf(po))
                   })}><PackageCheck className="w-3.5 h-3.5" /> Nhận hàng, kiểm đếm</button>
                 ))}
                 {may.buy && open && (
