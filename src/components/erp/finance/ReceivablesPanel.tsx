@@ -101,7 +101,7 @@ export default function ReceivablesPanel({
   };
 
   const statementFor = (customer: CustomerAging) => {
-    const entity = customer.contracts[0]?.entity || 'MIG';
+    const entity = customer.entity;
     return {
       entity,
       statement: buildReconciliationStatement({ asOf, entity, customer, contracts, payments })
@@ -245,6 +245,19 @@ export default function ReceivablesPanel({
         </p>
       )}
 
+      {report.overpaid.length > 0 && (
+        <div role="note" className="rounded-lg border border-amber-200 bg-amber-50 p-2 text-amber-900">
+          <strong>Khách đã trả thừa, công ty còn nợ lại khách.</strong> Chưa trừ vào nợ của hợp đồng khác:
+          <ul className="mt-1 space-y-0.5">
+            {report.overpaid.map((row) => (
+              <li key={row.contractId}>
+                {row.contractCode} · {row.customerName} · thừa {money(row.amount)} đ
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
       <div className="overflow-x-auto rounded-xl border border-slate-200">
         <table className="w-full text-left">
           <thead className="bg-slate-100 text-[11px] font-bold uppercase text-slate-700">
@@ -281,15 +294,19 @@ export default function ReceivablesPanel({
               ))}
             {view === 'customer' &&
               report.customers.map((cust) => {
+                const rowKey = `${cust.entity}|${cust.customerKey}`;
                 const mine = records
-                  .filter((r) => r.customerKey === cust.customerKey)
+                  .filter((r) => r.customerKey === cust.customerKey && (r.entity || 'MIG') === cust.entity)
                   .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
-                const expanded = openCustomer === cust.customerKey;
+                const expanded = openCustomer === rowKey;
                 return (
-                  <React.Fragment key={cust.customerKey}>
+                  <React.Fragment key={rowKey}>
                     <tr className="border-t border-slate-100">
                       <td className="p-2">
-                        <div className="font-bold">{cust.customerName}</div>
+                        <div className="font-bold">
+                          {cust.customerName}
+                          {selectedEntity === 'ALL' ? ` · ${cust.entity}` : ''}
+                        </div>
                         <div className="text-slate-500">{cust.contracts.map((c) => c.contractCode).join(', ')}</div>
                         <OpenItems contracts={cust.contracts} showContract={cust.contracts.length > 1} />
                       </td>
@@ -301,7 +318,7 @@ export default function ReceivablesPanel({
                         </td>
                       ))}
                       <td className="p-2">
-                        <button type="button" className="font-bold text-indigo-700 underline" onClick={() => setOpenCustomer(expanded ? null : cust.customerKey)}>
+                        <button type="button" className="font-bold text-indigo-700 underline" onClick={() => setOpenCustomer(expanded ? null : rowKey)}>
                           {expanded ? 'Đóng' : `Biên bản (${mine.length})`}
                         </button>
                       </td>
