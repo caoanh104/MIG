@@ -923,6 +923,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
             <FinancialReportsPanel
               selectedEntity={selectedEntity}
               entries={annotateReceiptJournals(financeEntries, payments)}
+              payments={payments}
               ledgerReady={financeLedgerReady}
               ledgerFailed={financeLedgerFailed}
               mayPrepare={mayPrepareFinance}

@@ -10,8 +10,10 @@ import {
   financialReportFileName
 } from '../../../accounting/financialReportExport';
 import { buildClosingLines, CLOSING_PURPOSE, type StatementRow } from '../../../accounting/financialStatements';
+import { buildRetainedLines, closingOverrun, pendingPeriodEnd, priorYearUnclosed, RETAINED_PURPOSE } from '../../../accounting/periodEnd';
 import {
   buildGeneralLedger,
+  isCashAccount,
   isGeneralJournal,
   isOpeningBalance,
   openingDocId,
@@ -26,11 +28,14 @@ import {
 } from '../../../accounting/generalLedger';
 import { journalPayload, journalTotal, openingPayload, validateOpening } from '../../../accounting/journalDocs';
 import { downloadXlsx } from '../../../accounting/bankLedgerExport';
+import { asCompanyEntity } from '../../../accounting/posting';
 import type { CompanyEntity, PeriodMode } from '../../../accounting/types';
 import type { LegalEntityId } from '../../../types/mig';
 import CostingPanel from './CostingPanel';
 import InvoicePanel from './InvoicePanel';
 import { saveErrorText } from '../../../utils/saveErrorText';
+import { CONTEXT_LIST_CAP } from '../../../utils/listCap';
+import type { ERPPayment } from '../../../types/erp';
 
 type SaveEntry = (entry: { id: string } & Record<string, unknown>) => Promise<void>;
 
@@ -38,6 +43,8 @@ interface FinancialReportsPanelProps {
   selectedEntity: LegalEntityId;
   /** Đã qua annotateReceiptJournals. */
   entries: readonly StoredJournalDoc[];
+  /** Phiếu thu, để báo phiếu đã xác nhận tiền mà chưa vào sổ. */
+  payments: readonly ERPPayment[];
   ledgerReady: boolean;
   ledgerFailed?: boolean;
   /** Kế toán viên, Kế toán trưởng, Ban TGĐ: lập chứng từ tổng hợp. */
@@ -244,11 +251,14 @@ function usePeriod(todayIso: string) {
   return { range, label, controls };
 }
 
-function ReportsView({ entries, entity, todayIso, onShowToast }: ViewProps) {
+function ReportsView({ entries, payments, entity, todayIso, onShowToast }: ViewProps) {
   const { range, label, controls } = usePeriod(todayIso);
   const [tab, setTab] = useState<'b01' | 'b02' | 'b03' | 'tb'>('b01');
   const [exporting, setExporting] = useState(false);
-  const report = useMemo(() => (range ? buildFinancialReport(entries, entity, range, label) : null), [entries, entity, range?.from, range?.to, label]);
+  const report = useMemo(
+    () => (range ? buildFinancialReport(entries, entity, range, label, undefined, { payments, cap: CONTEXT_LIST_CAP }) : null),
+    [entries, payments, entity, range?.from, range?.to, label]
+  );
 
   const exportXlsx = async () => {
     if (!report) return;
@@ -307,11 +317,11 @@ function ReportsView({ entries, entity, todayIso, onShowToast }: ViewProps) {
             ))}
           </div>
           {tab === 'b01' && <StatementTable rows={report.balanceSheet.rows} currentLabel="Số cuối kỳ" compareLabel="Số đầu năm" />}
-          {tab === 'b02' && <StatementTable rows={report.income} currentLabel={label} compareLabel="Lũy kế từ đầu năm" />}
+          {tab === 'b02' && <StatementTable rows={report.income} currentLabel={label} compareLabel={report.compareLabel} />}
           {tab === 'b03' && (
             <>
               <p className="text-[11px] text-slate-500">Phương pháp trực tiếp: phân loại theo tài khoản đối ứng với tiền mặt, tiền gửi.</p>
-              <StatementTable rows={report.cashFlow} currentLabel={label} compareLabel="Lũy kế từ đầu năm" />
+              <StatementTable rows={report.cashFlow} currentLabel={label} compareLabel={report.compareLabel} />
             </>
           )}
           {tab === 'tb' && (
@@ -374,10 +384,12 @@ const EMPTY_LINE: StoredJournalLine = { debitAccount: '', creditAccount: '', amo
 function JournalsView({ entries, entity, todayIso, mayPrepare, mayApprove, actorName, onSave, onShowToast }: ViewProps) {
   const chart = useMemo(() => openAccounts(effectiveChartFor(entries, entity)), [entries, entity]);
   const known = useMemo(() => new Set(chart.map((a) => a.code)), [chart]);
+  // Tiền mặt, tiền gửi chỉ ghi bằng phiếu thu, phiếu chi: không cho chọn rồi mới báo lỗi lúc lưu.
+  const choices = useMemo(() => chart.filter((a) => !isCashAccount(a.code)), [chart]);
   const docs = useMemo(
     () =>
       entries
-        .filter((e) => isGeneralJournal(e) && (e.entity || 'MIG') === entity)
+        .filter((e) => isGeneralJournal(e) && asCompanyEntity(e.entity) === entity)
         .sort((a, b) => String(b.entryDate || '').localeCompare(String(a.entryDate || ''))),
     [entries, entity]
   );
@@ -385,9 +397,34 @@ function JournalsView({ entries, entity, todayIso, mayPrepare, mayApprove, actor
   const [draft, setDraft] = useState<{ date: string; note: string; lines: StoredJournalLine[]; purpose: string } | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const startClosing = () => {
-    if (!range) return;
+  const waitingPeriodEnd = (purpose: string) => {
+    const waiting = pendingPeriodEnd(entries, entity, purpose);
+    if (waiting) onShowToast(`Chứng từ ${waiting.code || ''} cùng loại đang chờ duyệt. Duyệt hoặc từ chối chứng từ đó trước, tránh kết chuyển hai lần.`, 'error');
+    return Boolean(waiting);
+  };
+
+  const startRetained = () => {
+    if (!range || waitingPeriodEnd(RETAINED_PURPOSE) || waitingPeriodEnd(CLOSING_PURPOSE)) return;
     const ledger = buildGeneralLedger(entries, entity);
+    if (priorYearUnclosed(ledger, range)) {
+      onShowToast('Năm trước chưa kết chuyển doanh thu, chi phí. Lập bút toán kết chuyển cuối kỳ của năm trước, duyệt xong rồi làm bước này.', 'error');
+      return;
+    }
+    const retained = buildRetainedLines(ledger, range);
+    if (!retained.lines.length) {
+      onShowToast('TK 4212 không còn lợi nhuận năm trước, không cần kết chuyển.', 'info');
+      return;
+    }
+    setDraft({ date: retained.date, note: `Kết chuyển lợi nhuận năm trước sang TK 4211 đầu năm ${retained.date.slice(0, 4)}`, lines: retained.lines, purpose: RETAINED_PURPOSE });
+  };
+
+  const startClosing = () => {
+    if (!range || waitingPeriodEnd(CLOSING_PURPOSE)) return;
+    const ledger = buildGeneralLedger(entries, entity);
+    if (priorYearUnclosed(ledger, range)) {
+      onShowToast(`Năm trước chưa kết chuyển. Chọn kỳ Năm ${Number(range.from.slice(0, 4)) - 1} để lập và duyệt trước, nếu không lãi lỗ hai năm bị gộp.`, 'error');
+      return;
+    }
     const closing = buildClosingLines(ledger, range);
     if (!closing.lines.length) {
       onShowToast('Các tài khoản doanh thu, chi phí đã kết chuyển hết, không cần bút toán mới.', 'info');
@@ -423,6 +460,13 @@ function JournalsView({ entries, entity, todayIso, mayPrepare, mayApprove, actor
   };
 
   const decide = async (doc: StoredJournalDoc, status: 'APPROVED' | 'REJECTED') => {
+    if (status === 'APPROVED' && doc.purpose === CLOSING_PURPOSE) {
+      const code = closingOverrun(buildGeneralLedger(entries, entity), doc);
+      if (code) {
+        onShowToast(`Không duyệt được: TK ${code} đã kết chuyển hoặc số dư đã đổi từ lúc lập bút toán này. Từ chối rồi lập lại.`, 'error');
+        return;
+      }
+    }
     setBusy(true);
     try {
       const next: { id: string } & Record<string, unknown> = { ...(doc as Record<string, unknown>), id: doc.id || '', status, approvedBy: status === 'APPROVED' ? actorName : '' };
@@ -457,6 +501,9 @@ function JournalsView({ entries, entity, todayIso, mayPrepare, mayApprove, actor
           {controls}
           <button type="button" onClick={startClosing} disabled={!range} className="px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold">
             Lập bút toán kết chuyển cuối kỳ
+          </button>
+          <button type="button" onClick={startRetained} disabled={!range} className="px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold">
+            Kết chuyển lợi nhuận năm trước
           </button>
         </div>
       )}
@@ -497,7 +544,7 @@ function JournalsView({ entries, entity, todayIso, mayPrepare, mayApprove, actor
                           className={`${inputCls} font-mono w-36`}
                         >
                           <option value="">Chọn</option>
-                          {chart.map((a) => (
+                          {choices.map((a) => (
                             <option key={a.code} value={a.code}>
                               {a.code} {a.name}
                             </option>
