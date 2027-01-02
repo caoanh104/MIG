@@ -264,15 +264,15 @@ export function canRevisePostedLines(posted: boolean, cashier: boolean): boolean
   return !posted || cashier;
 }
 
-const STORED_CATALOGUE_KINDS = new Set(['BANK_CATALOGUE', 'CHART_CATALOGUE']);
+const STORED_CATALOGUE_KINDS = new Set(['BANK_CATALOGUE', 'CHART_CATALOGUE', 'FIXED_ASSET']);
 
-/** Danh mục ngân hàng và hệ thống tài khoản không phải chứng từ phát sinh. */
+/** Danh mục ngân hàng, hệ thống tài khoản và thẻ kế toán của tài sản (depreciation.ts) không phải chứng từ phát sinh. */
 export function isStoredCatalogue(entry: { id?: string; kind?: string; voucherKind?: string }): boolean {
   if ((entry.kind && STORED_CATALOGUE_KINDS.has(entry.kind)) || (entry.voucherKind && STORED_CATALOGUE_KINDS.has(entry.voucherKind))) {
     return true;
   }
   const id = entry.id || '';
-  return id.startsWith('bank-catalogue-') || id.startsWith('chart-catalogue-');
+  return id.startsWith('bank-catalogue-') || id.startsWith('chart-catalogue-') || id.startsWith('fa-');
 }
 
 /** Câu báo khi chọn mã không thuộc chế độ kế toán của ngày chứng từ (Thông tư 99 áp dụng từ 01/01/2026). */

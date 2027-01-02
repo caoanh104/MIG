@@ -3,6 +3,7 @@ import { DraftRestoreNotice } from '../common/DraftRestoreNotice';
 import { useDraftAutosave } from '../../hooks/useDraftAutosave';
 import React, { useEffect, useState } from 'react';
 import { useERP } from '../../context/ERPContext';
+import { useAssetBookText } from '../../hooks/useAssetBookValues';
 import { ERPAsset, AssetAssignmentRecord } from '../../types/erp';
 import { LegalEntityId } from '../../types/mig';
 import { RD_EQUIPMENT_BY_DEPT } from '../../data/migData';
@@ -74,6 +75,7 @@ export const AssetManager: React.FC<AssetManagerProps> = ({
     openAssetVerification,
     getPublicAssetQrUrl
   } = useERP();
+  const bookText = useAssetBookText();
 
   const [assignModalAsset, setAssignModalAsset] = useState<ERPAsset | null>(null);
   const [historyModalAsset, setHistoryModalAsset] = useState<ERPAsset | null>(null);
@@ -298,6 +300,7 @@ export const AssetManager: React.FC<AssetManagerProps> = ({
                       </span>
                       <span className="font-mono font-bold text-emerald-700 tabular-nums">
                         {asset.value.toLocaleString('vi-VN')} đ
+                        {bookText(asset.id) && <span className="block text-right text-[11px] font-semibold text-slate-600">{bookText(asset.id)}</span>}
                       </span>
                     </div>
 

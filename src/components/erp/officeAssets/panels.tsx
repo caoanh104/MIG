@@ -67,6 +67,7 @@ import { markAssetQrLiquidated } from '../../../lib/firebase';
 import { allocateOfficeCodes, commitDisposal, commitReceipt, saveStocktakeDoc } from '../../../lib/officeAssetApi';
 import { officePrintRecord, printMovementA4, printStocktakeA4 } from './officePrint';
 import { compressPhoto } from './photo';
+import { useAssetBookText } from '../../../hooks/useAssetBookValues';
 
 const input = 'w-full rounded-lg border border-slate-300 bg-white p-2 text-xs';
 const primary = 'rounded-lg bg-blue-600 px-3 py-2 text-xs font-bold text-white disabled:opacity-50';
@@ -185,6 +186,7 @@ export default OfficePanels;
 
 function Catalog(props: PanelProps) {
   const today = todayIso();
+  const bookText = useAssetBookText();
   const rows = props.assets.filter(isOfficeAsset);
   const [query, setQuery] = useState('');
   const [group, setGroup] = useState('');
@@ -404,7 +406,10 @@ function Catalog(props: PanelProps) {
                 <td className="p-2 font-mono font-bold text-blue-700">{asset.assetCode}</td>
                 <td className="p-2">{asset.category}</td>
                 <td className="p-2 font-semibold">{asset.name}{asset.shared ? ' · dùng chung' : ''}</td>
-                <td className="p-2 text-right">{vnd(asset.value)}</td>
+                <td className="p-2 text-right">
+                  {vnd(asset.value)}
+                  {bookText(asset.id) && <div className="text-[11px] text-slate-500">{bookText(asset.id)}</div>}
+                </td>
                 <td className="p-2">{formatViDate(asset.purchaseDate)}</td>
                 <td className="p-2">{asset.supplier || '—'}</td>
                 <td className="p-2">{formatViDate(asset.warrantyUntil)}</td>

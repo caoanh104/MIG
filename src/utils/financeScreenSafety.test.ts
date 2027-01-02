@@ -26,6 +26,7 @@ const screens = [
   'FinanceManager.tsx',
   'finance/AdvancePanel.tsx',
   'finance/CostingPanel.tsx',
+  'finance/FixedAssetsPanel.tsx',
   'finance/FinancialReportsPanel.tsx',
   'finance/InvoicePanel.tsx',
   'finance/purchase/InputInvoiceForm.tsx',

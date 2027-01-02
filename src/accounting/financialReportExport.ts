@@ -24,6 +24,7 @@ import {
   type ReportConfig,
   type StatementRow
 } from './financialStatements';
+import { depreciationIssues } from './assetChecks';
 import { periodIssues, sourceIssues } from './periodEnd';
 import { purchaseIssues } from './purchaseChecks';
 import { FORM_CITATIONS, REGIME_NAMES, regimeOfDay, type Regime } from './regime';
@@ -86,6 +87,7 @@ export function buildFinancialReport(
     ...ledger.issues,
     ...reportIssues(balanceSheet, income, cash.current, config),
     ...periodIssues(ledger, period, config.fiscalYearStartMonth, config.codes),
+    ...depreciationIssues(entries, ledger, period),
     ...purchaseIssues(entries, ledger, period)
   ];
   const disposal = disposalIssue(ledger, period, cash.current.values.get('22') || 0);
