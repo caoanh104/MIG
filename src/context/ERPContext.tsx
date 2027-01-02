@@ -132,6 +132,7 @@ import {
   triggerPasswordResetEmail,
   signOutFirebase
 } from '../lib/firebase';
+import { readsInFull, subscribeErpCollectionInFull } from '../lib/fullCollection';
 
 export interface ActiveSigningTarget {
   type: SigningDocumentType;
@@ -724,7 +725,8 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     ) => {
       const equals = equalsOverride ?? (entityScoped.has(colName) ? entityEquals : []);
       let sawSnapshot = false;
-      return subscribeErpCollection<T>(
+      const listen = readsInFull(colName) ? subscribeErpCollectionInFull : subscribeErpCollection;
+      return listen<T>(
         colName,
         async (items) => {
         const firstOfThisListen = !sawSnapshot;
