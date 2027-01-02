@@ -54,6 +54,7 @@ import {
   DigitalSignatureInfo,
 } from '../../types/erp';
 import { customerReleaseBlock, quoteMayPublish } from '../../utils/quoteIssue';
+import { friendlyError } from '../../utils/friendlyError';
 import { copyContractLink, copyQuoteLink } from '../../lib/signingSnapshotApi';
 import { placeCustomerSignature, signatureFor } from '../../utils/customerSignature';
 
@@ -208,9 +209,15 @@ export const OnlineSigningPortal: React.FC<OnlineSigningPortalProps> = ({
       ? 'biên bản thanh lý'
       : '';
 
-  const isInternalAuthorized = Boolean(currentUser);
+  // Khách đăng nhập cổng không phải nhân sự: rules chỉ nhận chữ ký Bên A từ liên kết MIG gửi, mở khi chưa đăng nhập.
+  const isPortalCustomer = Boolean(currentUser) && !isStaff;
+  const portalSignNote = isPortalCustomer
+    ? `Tài khoản cổng khách chỉ xem được chứng từ, chưa ký được. Để ký, hãy bấm Thoát rồi mở liên kết ký mà ${company.shortName} đã gửi cho anh/chị.`
+    : '';
+  const isInternalAuthorized = isStaff;
   const isTokenValid = Boolean(
     isInternalAuthorized ||
+      isPortalCustomer ||
       tokenVerifiedFromFirestore ||
       (rootDoc && rootDoc.signToken && effectiveToken && rootDoc.signToken === effectiveToken)
   );
@@ -418,7 +425,7 @@ export const OnlineSigningPortal: React.FC<OnlineSigningPortalProps> = ({
               onClick={onClose}
               className="px-5 py-2.5 bg-blue-600 hover:bg-blue-500 text-white rounded-xl font-semibold text-sm"
             >
-              Quay lại ERP
+              {isStaff ? 'Quay lại ERP' : 'Quay lại'}
             </button>
           )}
         </div>
@@ -458,12 +465,12 @@ export const OnlineSigningPortal: React.FC<OnlineSigningPortalProps> = ({
             Hợp đồng <span className="text-white font-mono">{contract?.code}</span> trên liên kết này chưa được cập nhật hoặc chứng từ đã bị
             hủy. {isInternalAuthorized ? 'Hãy mở lại hợp đồng để kiểm tra.' : `Vui lòng liên hệ ${company.shortName} để nhận bản mới.`}
           </p>
-          {onClose && isInternalAuthorized && (
+          {onClose && currentUser && (
             <button
               onClick={onClose}
               className="px-5 py-2.5 bg-blue-600 hover:bg-blue-500 text-white rounded-xl font-semibold text-sm"
             >
-              Quay lại ERP
+              {isStaff ? 'Quay lại ERP' : 'Quay lại'}
             </button>
           )}
         </div>
@@ -517,6 +524,10 @@ export const OnlineSigningPortal: React.FC<OnlineSigningPortalProps> = ({
       const msg = 'Nhân viên nội bộ không được ký thay khách hàng (Bên A). Chỉ khách hàng mới ký tư cách Bên A.';
       setSignError(msg);
       if (onShowToast) onShowToast(msg, 'error');
+      return;
+    }
+    if (portalSignNote) {
+      setSignError(portalSignNote);
       return;
     }
     if (selectedParty === 'PARTY_B' && !canSignAsPartyB) {
@@ -751,10 +762,9 @@ export const OnlineSigningPortal: React.FC<OnlineSigningPortalProps> = ({
       }
     } catch (err: any) {
       const msg =
-        (!isInternalAuthorized && /permission/i.test(`${err?.code} ${err?.message}`)
+        !isInternalAuthorized && /permission/i.test(`${err?.code} ${err?.message}`)
           ? `Liên kết này đã được thay bằng liên kết khác hoặc đã bị thu hồi. Vui lòng liên hệ ${company.shortName} để nhận liên kết mới.`
-          : err?.message) ||
-        'Không thể lưu chữ ký điện tử lên hệ thống. Vui lòng kiểm tra kết nối hoặc quyền truy cập.';
+          : friendlyError(err, 'Chưa lưu được chữ ký. Kiểm tra mạng rồi thử lại.');
       setSignError(msg);
       if (onShowToast) onShowToast(msg, 'error');
     } finally {
@@ -876,7 +886,7 @@ export const OnlineSigningPortal: React.FC<OnlineSigningPortalProps> = ({
                 className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold transition"
               >
                 <ArrowLeft className="w-4 h-4" />
-                Quay lại ERP
+                {isStaff ? 'Quay lại ERP' : 'Quay lại'}
               </button>
             )}
             <div className="flex items-center gap-2.5">
@@ -1224,10 +1234,10 @@ export const OnlineSigningPortal: React.FC<OnlineSigningPortalProps> = ({
             </div>
           </div>
 
-          {signError && (
-            <div className="p-3.5 rounded-xl bg-rose-950/70 border border-rose-500/50 text-rose-200 text-xs flex items-start gap-2.5">
+          {(signError || portalSignNote) && (
+            <div role="alert" className="p-3.5 rounded-xl bg-rose-950/70 border border-rose-500/50 text-rose-200 text-xs flex items-start gap-2.5">
               <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
-              <span>{signError}</span>
+              <span>{signError || portalSignNote}</span>
             </div>
           )}
 
@@ -1510,8 +1520,8 @@ export const OnlineSigningPortal: React.FC<OnlineSigningPortalProps> = ({
             <button
               type="button"
               onClick={handleConfirmSign}
-              disabled={isSubmitting}
-              className={`w-full py-3.5 px-5 rounded-xl font-extrabold text-sm text-white shadow-xl transition flex items-center justify-center gap-2 ${
+              disabled={isSubmitting || Boolean(portalSignNote)}
+              className={`w-full disabled:opacity-50 py-3.5 px-5 rounded-xl font-extrabold text-sm text-white shadow-xl transition flex items-center justify-center gap-2 ${
                 selectedParty === 'PARTY_B'
                   ? 'bg-gradient-to-r from-red-600 to-rose-600 hover:from-red-500 hover:to-rose-500 shadow-red-600/25'
                   : 'bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 shadow-blue-600/25'
