@@ -47,6 +47,7 @@ export const SerialTraceModal: React.FC<SerialTraceModalProps> = ({
           contractCode: owner.contractCode || item.contractCode,
           deliveryDate: owner.handoverDate || item.deliveryDate,
           warrantyExpireDate: owner.warrantyExpireDate || item.warrantyExpireDate,
+          warrantyStatus: owner.warrantyExpireDate ? (owner.warrantyActive ? 'ACTIVE' as const : 'EXPIRED' as const) : item.warrantyStatus,
           installationSite: owner.installationSite || item.installationSite
         };
       });
@@ -200,9 +201,11 @@ export const SerialTraceModal: React.FC<SerialTraceModalProps> = ({
                       <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-blue-100 text-blue-800">
                         {activeRecord.productCode}
                       </span>
-                      <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800 flex items-center gap-1">
+                      {(activeRecord.processHistory || []).some((step) => step.result === 'PASS') && (
+                        <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800 flex items-center gap-1">
                         <ShieldCheck className="w-3.5 h-3.5" /> Xuất xưởng Hợp lệ
                       </span>
+                      )}
                     </div>
                     <h4 className="text-lg font-bold text-slate-900 mt-1">{activeRecord.productName}</h4>
                     <p className="text-xs text-slate-500 flex items-center gap-1 mt-0.5">
