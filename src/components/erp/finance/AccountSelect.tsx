@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
-import { ACCOUNT_CLASSES, CHART_OF_ACCOUNTS } from '../../../accounting/chartOfAccounts';
-import { foldAccountText, openAccounts } from '../../../accounting/chartCatalogue';
+import { ACCOUNT_CLASSES } from '../../../accounting/chartOfAccounts';
+import { effectiveChart, foldAccountText, openAccounts } from '../../../accounting/chartCatalogue';
 import type { ChartAccount } from '../../../accounting/types';
 
 interface AccountSelectProps {
@@ -8,14 +8,14 @@ interface AccountSelectProps {
   label: string;
   value: string;
   onChange: (code: string) => void;
-  /** Hệ thống tài khoản hiệu lực của pháp nhân. Mặc định là Thông tư 200. */
+  /** Hệ thống tài khoản hiệu lực của pháp nhân. Mặc định là danh mục chế độ kế toán. */
   accounts?: readonly ChartAccount[];
 }
 
 export const AccountSelect: React.FC<AccountSelectProps> = ({ id, label, value, onChange, accounts }) => {
   const [query, setQuery] = useState('');
   const needle = foldAccountText(query.trim());
-  const source = accounts ?? CHART_OF_ACCOUNTS;
+  const source = useMemo(() => accounts ?? effectiveChart([]), [accounts]);
   const options = useMemo(() => {
     const open = openAccounts(source).filter((account) => {
       if (!needle) return true;
@@ -26,7 +26,7 @@ export const AccountSelect: React.FC<AccountSelectProps> = ({ id, label, value, 
       open.unshift(
         current || {
           code: value,
-          name: 'Ngoài danh mục Thông tư 200',
+          name: 'Ngoài hệ thống tài khoản',
           level: 1
         }
       );

@@ -1,6 +1,6 @@
 /**
- * Bộ chứng từ mẫu một tháng (01/2026) của một công ty lắp ráp nhỏ, đáp án tính tay theo nguyên tắc Thông tư 200
- * và cách MISA trình bày. Mọi số là số giả định, đơn vị đồng. Chạy: npx tsx src/accounting/sampleMonth.test.ts
+ * Bộ chứng từ mẫu một tháng (01/2026) của một công ty lắp ráp nhỏ, đáp án tính tay theo mã chỉ tiêu Thông tư 99
+ * và cách MISA trình bày. Cùng bộ đó đặt ở năm 2025 phải ra mã Thông tư 200. Mọi số là số giả định, đơn vị đồng. Chạy: npx tsx src/accounting/sampleMonth.test.ts
  *
  * Chứng từ dựng đúng dạng phần mềm lưu: phiếu thu (ptj-… kèm phiếu thanh toán), phiếu chi, chứng từ tổng hợp, số dư đầu kỳ.
  */
@@ -118,19 +118,40 @@ const B01_END: Record<string, number> = {
   '100': 1_339_625 * K, '110': 871_500 * K, '111': 871_500 * K,
   '130': 283 * M, '131': 238 * M, '132': 45 * M,
   '140': 185_125 * K, '141': 185_125 * K,
+  '200': 460 * M, '220': 438 * M, '221': 438 * M, '222': 600 * M, '223': -162 * M, '270': 22 * M, '271': 22 * M,
+  '280': 1_799_625 * K,
+  '300': 597_405 * K, '310': 597_405 * K, '311': 160 * M, '312': 90 * M, '314': 32_555 * K, '315': 97_450 * K, '320': 37_400 * K, '321': 180 * M,
+  '400': 1_202_220 * K, '411': 1_100 * M, '420': 102_220 * K, '420a': 40 * M, '420b': 62_220 * K,
+  '440': 1_799_625 * K
+};
+const B01_START: Record<string, number> = {
+  '100': 755 * M, '110': 500 * M, '111': 500 * M, '130': 135 * M, '131': 120 * M, '132': 15 * M, '140': 120 * M, '141': 120 * M,
+  '200': 474 * M, '220': 450 * M, '221': 450 * M, '222': 600 * M, '223': -150 * M, '270': 24 * M, '271': 24 * M, '280': 1_229 * M,
+  '300': 389 * M, '310': 389 * M, '311': 90 * M, '312': 30 * M, '314': 15 * M, '315': 45 * M, '320': 9 * M, '321': 200 * M,
+  '400': 840 * M, '411': 800 * M, '420': 40 * M, '420a': 40 * M, '440': 1_229 * M
+};
+/** Cùng số liệu theo mã Thông tư 200. */
+const B01_END_200: Record<string, number> = {
+  '100': 1_339_625 * K, '110': 871_500 * K, '111': 871_500 * K,
+  '130': 283 * M, '131': 238 * M, '132': 45 * M,
+  '140': 185_125 * K, '141': 185_125 * K,
   '200': 460 * M, '220': 438 * M, '221': 438 * M, '222': 600 * M, '223': -162 * M, '260': 22 * M, '261': 22 * M,
   '270': 1_799_625 * K,
   '300': 597_405 * K, '310': 597_405 * K, '311': 160 * M, '312': 90 * M, '313': 32_555 * K, '314': 97_450 * K, '319': 37_400 * K, '320': 180 * M,
   '400': 1_202_220 * K, '410': 1_202_220 * K, '411': 1_100 * M, '421': 102_220 * K, '421a': 40 * M, '421b': 62_220 * K,
   '440': 1_799_625 * K
 };
-const B01_START: Record<string, number> = {
+const B01_START_200: Record<string, number> = {
   '100': 755 * M, '110': 500 * M, '111': 500 * M, '130': 135 * M, '131': 120 * M, '132': 15 * M, '140': 120 * M, '141': 120 * M,
   '200': 474 * M, '220': 450 * M, '221': 450 * M, '222': 600 * M, '223': -150 * M, '260': 24 * M, '261': 24 * M, '270': 1_229 * M,
   '300': 389 * M, '310': 389 * M, '311': 90 * M, '312': 30 * M, '313': 15 * M, '314': 45 * M, '319': 9 * M, '320': 200 * M,
   '400': 840 * M, '410': 840 * M, '411': 800 * M, '421': 40 * M, '421a': 40 * M, '440': 1_229 * M
 };
 const B02: Record<string, number> = {
+  '01': 400 * M, '02': 20 * M, '10': 380 * M, '11': 237_500 * K, '20': 142_500 * K, '22': 500 * K, '23': 2 * M, '24': 2 * M,
+  '25': 21_350 * K, '26': 45_875 * K, '30': 73_775 * K, '31': 5 * M, '32': 1 * M, '40': 4 * M, '50': 77_775 * K, '51': 15_555 * K, '60': 62_220 * K
+};
+const B02_200: Record<string, number> = {
   '01': 400 * M, '02': 20 * M, '10': 380 * M, '11': 237_500 * K, '20': 142_500 * K, '21': 500 * K, '22': 2 * M, '23': 2 * M,
   '25': 21_350 * K, '26': 45_875 * K, '30': 73_775 * K, '31': 5 * M, '32': 1 * M, '40': 4 * M, '50': 77_775 * K, '51': 15_555 * K, '60': 62_220 * K
 };
@@ -191,6 +212,22 @@ const entries = annotateReceiptJournals(documents, payments);
 const source = { payments, cap: 500 };
 const report = buildFinancialReport(entries, 'MIG', JAN, 'Tháng 1/2026', undefined, source);
 assert.deepEqual(check(report, { end: B01_END, start: B01_START, income: B02, cash: B03 }), []);
+assert.deepEqual([report.regime, report.b01Title], ['TT99', 'BÁO CÁO TÌNH HÌNH TÀI CHÍNH']);
+
+// --- Cùng bộ chứng từ đặt ở năm 2025: mẫu và mã Thông tư 200, mọi tổng giữ nguyên ---
+const to2025 = <T extends { entryDate?: string; date?: string }>(doc: T): T => ({ ...doc, entryDate: doc.entryDate?.replace('2026', '2025'), date: doc.date?.replace('2026', '2025') });
+const JAN_25 = { from: '2025-01-01', to: '2025-01-31' };
+const report25 = buildFinancialReport(annotateReceiptJournals(documents.map(to2025), payments.map(to2025)), 'MIG', JAN_25, 'Tháng 1/2025', undefined, source);
+assert.deepEqual(check(report25, { end: B01_END_200, start: B01_START_200, income: B02_200, cash: B03 }), []);
+assert.deepEqual([report25.regime, report25.b01Title], ['TT200', 'BẢNG CÂN ĐỐI KẾ TOÁN']);
+const total = (r: FinancialReport, code: string) => r.balanceSheet.rows.find((row) => row.code === code)!;
+for (const [now, old] of [['280', '270'], ['100', '100'], ['200', '200'], ['300', '300'], ['400', '400'], ['440', '440']]) {
+  assert.deepEqual([total(report, now).current, total(report, now).compare], [total(report25, old).current, total(report25, old).compare], `tổng ${now}`);
+}
+assert.deepEqual([report.balanceSheet.difference, report25.balanceSheet.difference], [{ current: 0, compare: 0 }, { current: 0, compare: 0 }]);
+// Tên tài khoản trên bảng cân đối phát sinh theo năm.
+assert.equal(report.trial.rows.find((r) => r.code === '242')?.name, 'Chi phí chờ phân bổ');
+assert.equal(report25.trial.rows.find((r) => r.code === '242')?.name, 'Chi phí trả trước');
 
 // --- Bảng cân đối số phát sinh ---
 const top = report.trial.rows.filter((r) => r.level === 1);
@@ -262,12 +299,12 @@ assert.ok(notClosed.issues.some((i) => i.code === 'PRIOR_YEAR_OPEN'));
 const next = [...entries, closingDoc, sale27];
 const before = buildFinancialReport(next, 'MIG', Q1_27, 'Quý 1/2027');
 assert.equal(before.issues.find((i) => i.code === 'RETAINED_OPEN')?.amount, 62_220 * K);
-assert.equal(at(before, '421b'), 112_220 * K);
+assert.equal(at(before, '420b'), 112_220 * K);
 const retained = buildRetainedLines(before.ledger, Q1_27);
 assert.deepEqual(retained, { date: '2027-01-01', amount: 62_220 * K, lines: [{ debitAccount: '4212', creditAccount: '4211', amount: 62_220 * K, note: 'Kết chuyển lợi nhuận chưa phân phối năm trước' }] });
 const after = buildFinancialReport([...next, journal(retained.date, 'Đầu năm', retained.lines, RETAINED_PURPOSE)], 'MIG', Q1_27, 'Quý 1/2027');
-assert.equal(at(after, '421a'), 102_220 * K);
-assert.equal(at(after, '421b'), 50 * M);
+assert.equal(at(after, '420a'), 102_220 * K);
+assert.equal(at(after, '420b'), 50 * M);
 assert.equal(after.balanceSheet.difference.current, 0);
 assert.ok(!after.issues.some((i) => i.code === 'RETAINED_OPEN'));
 assert.deepEqual(buildRetainedLines(after.ledger, Q1_27).lines, []);
@@ -295,7 +332,7 @@ assert.deepEqual([at(sameName, '131'), at(sameName, '312')], [0, 0]);
 assert.ok(codes(small([journal('2026-01-05', '', [line('131', '511', 100 * M)])])).includes('NO_PARTNER'));
 // Chi phí sản xuất chưa chuyển sang 154: là dở dang, không phải lỗ. B01 và B02 cùng lợi nhuận.
 const openCost = small([journal('2026-01-05', '', [line('152', '331', 100 * M, LINH_KIEN), line('621', '152', 60 * M)])]);
-assert.deepEqual([at(openCost, '141'), at(openCost, '421b'), openCost.income.at(-1)?.current], [100 * M, 0, 0]);
+assert.deepEqual([at(openCost, '141'), at(openCost, '420b'), openCost.income.at(-1)?.current], [100 * M, 0, 0]);
 assert.equal(openCost.balanceSheet.difference.current, 0);
 assert.ok(codes(openCost).includes('PRODUCTION_OPEN'));
 // Khấu hao ghi vào TK cấp 1 (214) vẫn lên mã 223.
@@ -306,33 +343,33 @@ const subAccount = small([
   { ...openingPayload({ entity: 'MIG', date: '2026-01-01', preparedBy: '', lines: [{ account: '152', partner: '', debit: 80 * M, credit: 0 }, { account: '3331', partner: '', debit: 0, credit: 10 * M }, { account: '4111', partner: '', debit: 0, credit: 70 * M }] }), status: 'APPROVED' } as StoredJournalDoc,
   journal('2026-01-05', '', [line('632', '1521', 60 * M), line('33311', '711', 10 * M)])
 ]);
-assert.deepEqual([at(subAccount, '141'), at(subAccount, '153'), at(subAccount, '313'), subAccount.balanceSheet.difference.current], [20 * M, 0, 0, 0]);
+assert.deepEqual([at(subAccount, '141'), at(subAccount, '163'), at(subAccount, '314'), subAccount.balanceSheet.difference.current], [20 * M, 0, 0, 0]);
 // Đầu kỳ ghi thẳng 333, 334, 338 mà nộp, trả ở TK con: cũng bù nhau.
 const level1 = small([journal('2026-01-05', '', [line('642', '333', 10 * M), line('3331', '711', 10 * M), line('642', '334', 45 * M), line('3341', '711', 45 * M), line('642', '338', 9 * M), line('3383', '711', 9 * M)])]);
-assert.deepEqual(['153', '136', '313', '314', '319'].map((code) => at(level1, code)), [0, 0, 0, 0, 0]);
+assert.deepEqual(['163', '135', '314', '315', '320'].map((code) => at(level1, code)), [0, 0, 0, 0, 0]);
 assert.deepEqual([level1.balanceSheet.difference.current, level1.balanceSheet.reversed], [0, []]);
 // Nộp bảo hiểm ghi TK 338 kèm tên cơ quan nhận: vẫn bù với 3383. Không bù với 3387, không bù 3341 với 3348.
 const paid338 = small([journal('2026-01-05', '', [line('642', '3383', 9 * M)]), voucher('2026-01-10', '338', '1121', 9 * M, 'Bảo hiểm xã hội Hà Nội')]);
-assert.deepEqual([at(paid338, '136'), at(paid338, '319')], [0, 0]);
+assert.deepEqual([at(paid338, '135'), at(paid338, '320')], [0, 0]);
 const deferred = small([journal('2026-01-05', '', [line('338', '711', 10 * M), line('131', '3387', 10 * M, AN_PHAT), line('3341', '711', 2 * M), line('642', '3348', 7 * M)])]);
-assert.deepEqual(['136', '318', '314'].map((code) => at(deferred, code)), [12 * M, 10 * M, 7 * M]);
+assert.deepEqual(['135', '319', '315'].map((code) => at(deferred, code)), [12 * M, 10 * M, 7 * M]);
 assert.equal(deferred.balanceSheet.difference.current, 0);
 // Đối tượng trùng tên bù trước, kết quả như nhau dù ghi sổ theo thứ tự nào.
 const mixed = [line('642', '3388', 5 * M), line('642', '3388', 5 * M, 'B'), line('338', '711', 5 * M, 'B')];
 for (const lines of [mixed, [...mixed].reverse()]) {
   const r = small([journal('2026-01-05', '', lines)]);
-  assert.deepEqual([at(r, '136'), at(r, '319')], [0, 5 * M]);
+  assert.deepEqual([at(r, '135'), at(r, '320')], [0, 5 * M]);
 }
 // Hai loại thuế khác nhau thì không bù: nộp thừa TNDN là phải thu, còn nợ GTGT là phải trả.
 const twoTaxes = small([journal('2026-01-05', '', [line('131', '3331', 10 * M, AN_PHAT), line('3334', '711', 3 * M)])]);
-assert.deepEqual([at(twoTaxes, '153'), at(twoTaxes, '313')], [3 * M, 10 * M]);
+assert.deepEqual([at(twoTaxes, '163'), at(twoTaxes, '314')], [3 * M, 10 * M]);
 // Xuất kho mà chưa ghi nhập kho: nói rõ tài khoản nào dư ngược.
 const reversed = small([journal('2026-01-05', '', [line('632', '152', 60 * M)])]);
 assert.deepEqual(reversed.balanceSheet.reversed, [{ code: '152', balance: -60 * M }]);
 assert.match(reversed.issues.find((i) => i.code === 'REVERSED')?.message || '', /TK 152 dư Có 60\.000\.000/);
 // Chi vượt tạm ứng: công ty còn nợ người ứng, nằm ở phải trả khác.
 const overspent = small([journal('2026-01-05', '', [line('642', '141', 3 * M, 'Nguyễn Văn A')])]);
-assert.deepEqual([at(overspent, '319'), overspent.balanceSheet.difference.current], [3 * M, 0]);
+assert.deepEqual([at(overspent, '320'), overspent.balanceSheet.difference.current], [3 * M, 0]);
 // Chứng từ nháp, bị từ chối, của công ty khác, phiếu thu chưa xác nhận: không lên báo cáo.
 const noise: StoredJournalDoc[] = [
   { ...voucher('2026-01-15', '642', '1111', 7 * M, 'X'), status: 'PENDING' },

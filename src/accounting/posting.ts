@@ -1,4 +1,5 @@
 import { isChartAccount } from './chartOfAccounts';
+import { TT99_DROPPED } from './chartTt99';
 import { bankCodeIssue, findBankSource } from './bankSide';
 import type {
   BankLedgerAccount,
@@ -163,8 +164,8 @@ export function resolvePosting(input: {
   lockedMoney?: { currency: LedgerCurrency; originalAmount: number; exchangeRate: number };
   banks: readonly BankSource[];
   voucherKind: VoucherKind;
-  /** Hệ thống tài khoản hiệu lực của pháp nhân. Bỏ trống thì chỉ nhận danh mục Thông tư 200. */
-  accounts?: readonly { code: string; active?: boolean }[];
+  /** Hệ thống tài khoản hiệu lực của pháp nhân theo ngày hạch toán. Bỏ trống thì chỉ nhận danh mục chế độ kế toán. */
+  accounts?: readonly { code: string; active?: boolean; outside?: boolean }[];
 }): { ok: true; posting: ResolvedPosting } | { ok: false; error: string } {
   const frozen = input.amountLocked && input.lockedMoney ? input.lockedMoney : null;
   const currency = frozen ? frozen.currency : input.draft.currency === 'USD' ? 'USD' : 'VND';
@@ -174,14 +175,15 @@ export function resolvePosting(input: {
   const creditState = postingAccountState(creditAccount, input.accounts);
   if (debitState === 'inactive' || creditState === 'inactive') {
     const code = debitState === 'inactive' ? debitAccount : creditAccount;
-    return { ok: false, error: `Tài khoản ${code} đã ngừng theo dõi.` };
+    const outside = input.accounts?.find((account) => account.code === code)?.outside;
+    return { ok: false, error: outside ? outsideAccountMessage(code) : `Tài khoản ${code} đã ngừng theo dõi.` };
   }
   if (debitState !== 'ok' || creditState !== 'ok') {
     return {
       ok: false,
       error: input.accounts
         ? 'Chọn TK Nợ và TK Có trong hệ thống tài khoản của pháp nhân.'
-        : 'Chọn TK Nợ và TK Có trong hệ thống tài khoản Thông tư 200.'
+        : 'Chọn TK Nợ và TK Có trong hệ thống tài khoản.'
     };
   }
   if (debitAccount === creditAccount) {
@@ -271,6 +273,13 @@ export function isStoredCatalogue(entry: { id?: string; kind?: string; voucherKi
   }
   const id = entry.id || '';
   return id.startsWith('bank-catalogue-') || id.startsWith('chart-catalogue-');
+}
+
+/** Câu báo khi chọn mã không thuộc chế độ kế toán của ngày chứng từ (Thông tư 99 áp dụng từ 01/01/2026). */
+export function outsideAccountMessage(code: string): string {
+  if (code === '3433') return 'Tài khoản 3433 không có trong chế độ kế toán. Phụ trội trái phiếu ghi vào 34313.';
+  if (!TT99_DROPPED.has(code)) return `Tài khoản ${code} chỉ có từ Thông tư 99, áp dụng cho chứng từ từ 01/01/2026.`;
+  return `Tài khoản ${code} đã bỏ theo Thông tư 99, không dùng cho chứng từ từ 01/01/2026. Nếu cần ghi để chuyển số dư cũ, Kế toán trưởng bấm Dùng lại ở Hệ thống tài khoản.`;
 }
 
 function postingAccountState(

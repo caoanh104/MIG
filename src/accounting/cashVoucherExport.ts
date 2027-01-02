@@ -1,5 +1,5 @@
 import { createXlsxWorkbook, xlsxFilename } from '../utils/xlsxExport';
-import { VOUCHER_FORM_CITATION, cashVoucherFileName, type CashVoucher } from './cashVoucher';
+import { cashVoucherFileName, type CashVoucher } from './cashVoucher';
 import type { LedgerCurrency } from './types';
 
 const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
@@ -97,7 +97,7 @@ export async function buildCashVoucherXlsx(voucher: CashVoucher): Promise<Uint8A
   mergeWrite(sheet, 1, 1, 6, voucher.companyName, { bold: true, size: 13 });
   mergeWrite(sheet, 1, 7, 10, `Mẫu số: ${voucher.formCode}`, { bold: true, align: 'right' });
   mergeWrite(sheet, 2, 1, 6, `Địa chỉ: ${voucher.companyAddress}`, { wrap: true });
-  mergeWrite(sheet, 2, 7, 10, VOUCHER_FORM_CITATION, { italic: true, size: 10, align: 'right', wrap: true });
+  mergeWrite(sheet, 2, 7, 10, voucher.citation, { italic: true, size: 10, align: 'right', wrap: true });
   sheet.getRow(2).height = 32;
   mergeWrite(sheet, 3, 1, 6, `Mã số thuế: ${voucher.taxId} · Pháp nhân: ${voucher.entity}`);
   mergeWrite(sheet, 5, 1, 10, voucher.title, { bold: true, size: 20, align: 'center' });

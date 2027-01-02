@@ -285,7 +285,7 @@ export const ProjectHRManager: React.FC<ProjectHRManagerProps> = ({
             onClick={() => setIsTaskModalOpen(true)}
             className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5"
           >
-            <Plus className="w-4 h-4" /> + Giao Việc Mới (Task)
+            <Plus className="w-4 h-4" /> Giao Việc Mới (Task)
           </button>
         </div>
 
@@ -528,7 +528,7 @@ export const ProjectHRManager: React.FC<ProjectHRManagerProps> = ({
               onClick={() => setIsEmpModalOpen(true)}
               className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5"
             >
-              <Plus className="w-4 h-4" /> + Thêm Hồ Sơ Nhân Sự
+              <Plus className="w-4 h-4" /> Thêm Hồ Sơ Nhân Sự
             </button>
           )}
         </div>
