@@ -237,7 +237,8 @@ assert.deepEqual(
 );
 assert.deepEqual(report.trial.balanced, { opening: true, turnover: true, closing: true });
 assert.equal(report.trial.totals.openingDebit, 1_379 * M);
-assert.deepEqual(report.issues.map((i) => i.code).sort(), ['CF_DEFAULT', 'NOT_CLOSED']);
+// Sổ mẫu có TK 211 mà chưa lập thẻ tài sản: thêm một ghi chú nhắc lập thẻ.
+assert.deepEqual(report.issues.map((i) => i.code).sort(), ['CF_DEFAULT', 'NOT_CLOSED', 'NO_ASSET_CARDS'].sort());
 
 // --- Sổ cái vài tài khoản: số dư lũy kế sau từng chứng từ ---
 function running(code: string, opening: number, partner = ''): number[] {

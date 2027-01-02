@@ -1,0 +1,367 @@
+/**
+ * Chứng từ tổng hợp của tài sản: trích khấu hao (`DEPRECIATION`), phân bổ TK 242 (`PREPAID_ALLOCATION`) theo tháng,
+ * và ghi giảm (`ASSET_DISPOSAL`). Lập ở trạng thái chờ duyệt; Kế toán trưởng duyệt mới vào sổ.
+ *
+ * Id cố định theo tháng và pháp nhân (`gj-kh-MIG-2026-12`), nên bấm hai lần hay hai người cùng bấm chỉ ra một chứng từ.
+ * Chứng từ bị từ chối giữ nguyên làm dấu vết: lần lập lại dùng id có số lần (`…-2`), vì máy chủ không cho đổi số tiền
+ * của chứng từ đã lưu.
+ */
+import {
+  assetCards,
+  chargeLines,
+  creditAccountOf,
+  disposalLines,
+  groupChargeLines,
+  isMonth,
+  isPrepaidType,
+  monthEnd,
+  monthFromIndex,
+  monthIndex,
+  monthText,
+  type AssetCard,
+  type AssetGroup
+} from './depreciation';
+import { isIsoDate, viFromIso } from './bankCatalogue';
+import { isGeneralJournal, MAX_JOURNAL_LINES, parseJournalLines, validateJournalLines, type StoredJournalDoc, type StoredJournalLine } from './generalLedger';
+import { journalPayload, journalTotal } from './journalDocs';
+import { asCompanyEntity } from './posting';
+import type { CompanyEntity } from './types';
+
+export const DEPRECIATION_PURPOSE = 'DEPRECIATION';
+export const PREPAID_PURPOSE = 'PREPAID_ALLOCATION';
+export const DISPOSAL_PURPOSE = 'ASSET_DISPOSAL';
+export const ASSET_GROUPS: readonly AssetGroup[] = [DEPRECIATION_PURPOSE, PREPAID_PURPOSE];
+
+const GROUP_VERB: Readonly<Record<AssetGroup, string>> = { DEPRECIATION: 'khấu hao', PREPAID_ALLOCATION: 'phân bổ' };
+const GROUP_CODE: Readonly<Record<AssetGroup, string>> = { DEPRECIATION: 'kh', PREPAID_ALLOCATION: 'pb' };
+export const GROUP_LABEL: Readonly<Record<AssetGroup, string>> = {
+  DEPRECIATION: 'khấu hao tài sản cố định',
+  PREPAID_ALLOCATION: 'phân bổ công cụ dụng cụ, chi phí chờ phân bổ'
+};
+
+const fmt = (n: number) => n.toLocaleString('vi-VN');
+
+export type JournalDraft = { id: string } & Record<string, unknown>;
+export type JournalResult = { ok: true; value: JournalDraft } | { ok: false; message: string };
+
+/** Chứng từ cùng loại, cùng nguồn (tháng hoặc thẻ), kể cả đã từ chối. */
+function docsOf(entries: readonly StoredJournalDoc[], entity: CompanyEntity, purpose: string, sourceRef: string): StoredJournalDoc[] {
+  return entries.filter(
+    (entry) => isGeneralJournal(entry) && asCompanyEntity(entry.entity) === entity && entry.purpose === purpose && entry.sourceRef === sourceRef
+  );
+}
+
+/** Chứng từ đang có hiệu lực (chờ duyệt hoặc đã vào sổ) của tháng. */
+export function monthDoc(entries: readonly StoredJournalDoc[], entity: CompanyEntity, group: AssetGroup, month: string): StoredJournalDoc | undefined {
+  const docs = docsOf(entries, entity, group, month).filter((doc) => doc.status !== 'REJECTED');
+  return docs.find((doc) => doc.status === 'APPROVED') || docs[0];
+}
+
+export function disposalDoc(entries: readonly StoredJournalDoc[], card: AssetCard): StoredJournalDoc | undefined {
+  const docs = docsOf(entries, card.entity, DISPOSAL_PURPOSE, card.id).filter((doc) => doc.status !== 'REJECTED');
+  return docs.find((doc) => doc.status === 'APPROVED') || docs[0];
+}
+
+/** Id và số chứng từ: lần đầu là id gốc, sau mỗi lần bị từ chối thì thêm số lần. */
+function fixedKeys(base: string, code: string, earlier: readonly StoredJournalDoc[], skipApproved = false): { id: string; code: string } {
+  const rejected = new Set(earlier.filter((doc) => doc.status === 'REJECTED' || (skipApproved && doc.status === 'APPROVED')).map((doc) => doc.id));
+  let turn = 1;
+  const idOf = (n: number) => (n === 1 ? base : `${base}-${n}`);
+  while (rejected.has(idOf(turn))) turn += 1;
+  return { id: idOf(turn), code: turn === 1 ? code : `${code}-${turn}` };
+}
+
+/**
+ * Đọc lại chứng từ trên máy chủ ngay trước khi ghi. Trả câu báo nếu không được ghi đè, '' nếu ghi được.
+ * Chờ duyệt mà số tiền bằng nhau thì ghi đè chính nó.
+ */
+export function journalConflict(stored: Record<string, unknown> | null, next: Record<string, unknown>): string {
+  if (!stored) return '';
+  const code = String(stored.code || next.code || '');
+  if (stored.status === 'PENDING') {
+    return Number(stored.amount) === Number(next.amount)
+      ? ''
+      : `Chứng từ ${code} đang chờ duyệt với số tiền ${fmt(Number(stored.amount) || 0)} đ, khác số tính lại. Nhờ Kế toán trưởng từ chối chứng từ đó rồi lập lại.`;
+  }
+  return stored.status === 'REJECTED'
+    ? `Chứng từ ${code} vừa bị từ chối. Đợi màn hình cập nhật rồi bấm lập lại.`
+    : `Chứng từ ${code} đã duyệt, không lập lại.`;
+}
+
+function finish(input: {
+  entity: CompanyEntity;
+  date: string;
+  note: string;
+  lines: StoredJournalLine[];
+  purpose: string;
+  sourceRef: string;
+  keys: { id: string; code: string };
+  actorName: string;
+  knownAccount: (code: string) => boolean;
+  now?: number;
+}): JournalResult {
+  const error = validateJournalLines(input.lines, input.knownAccount);
+  if (error) {
+    const index = Number(/^Dòng (\d+)/.exec(error)?.[1] || 0) - 1;
+    const about = input.lines[index]?.note;
+    return { ok: false, message: about ? `${about}. ${error}` : error };
+  }
+  const payload = journalPayload({
+    entity: input.entity,
+    date: input.date,
+    note: input.note,
+    lines: input.lines,
+    purpose: input.purpose,
+    sourceRef: input.sourceRef,
+    preparedBy: input.actorName,
+    now: input.now
+  });
+  return { ok: true, value: { ...payload, id: input.keys.id, code: input.keys.code, entryCode: input.keys.code } };
+}
+
+/** Chứng từ trích của một tháng. `null`: tháng này nhóm này không có gì để trích. */
+export function buildMonthJournal(input: {
+  entries: readonly StoredJournalDoc[];
+  cards: readonly AssetCard[];
+  entity: CompanyEntity;
+  month: string;
+  group: AssetGroup;
+  actorName: string;
+  knownAccount: (code: string) => boolean;
+  now?: number;
+}): JournalResult | null {
+  const { entity, month, group } = input;
+  const detail = chargeLines(input.cards, month, group);
+  if (!detail.length) return null;
+  const active = monthDoc(input.entries, entity, group, month);
+  if (active) {
+    const conflict = journalConflict(active as Record<string, unknown>, { amount: journalTotal(detail) });
+    if (conflict) return { ok: false, message: conflict };
+  }
+  const lines = groupChargeLines(detail, month, group, MAX_JOURNAL_LINES);
+  const code = GROUP_CODE[group];
+  const keys = active
+    ? { id: active.id || '', code: active.code || '' }
+    : fixedKeys(`gj-${code}-${entity}-${month}`, `${code.toUpperCase()}-${entity}-${month}`, docsOf(input.entries, entity, group, month));
+  const label = group === 'DEPRECIATION' ? 'Trích khấu hao tài sản cố định' : 'Phân bổ công cụ dụng cụ, chi phí chờ phân bổ';
+  const made = finish({ ...input, date: monthEnd(month), note: `${label} tháng ${monthText(month)}`, lines, purpose: group, sourceRef: month, keys });
+  // Đã gộp dòng thì ghi kèm số của từng thẻ để sau này đối chiếu được.
+  if (made.ok) made.value.cardCharges = lines.length < detail.length ? detail.map((line) => ({ id: line.ref, amount: line.amount })) : null;
+  return made;
+}
+
+/** Chứng từ ghi giảm của một thẻ đã có ngày ghi giảm. `null`: không còn số nào phải ghi (CCDC đã phân bổ hết). */
+export function buildDisposalJournal(input: {
+  entries: readonly StoredJournalDoc[];
+  card: AssetCard;
+  actorName: string;
+  knownAccount: (code: string) => boolean;
+  now?: number;
+}): JournalResult | null {
+  const { card } = input;
+  const lines = disposalLines(card);
+  if (!lines.length) return null;
+  const active = disposalDoc(input.entries, card);
+  if (active) {
+    const conflict = journalConflict(active as Record<string, unknown>, { amount: journalTotal(lines) });
+    if (conflict) return { ok: false, message: conflict };
+  }
+  const key = card.id.replace(/^fa-/, '');
+  const keys = active
+    ? { id: active.id || '', code: active.code || '' }
+    : fixedKeys(`gj-gg-${key}`, `GG-${card.assetCode}`.slice(0, 56), docsOf(input.entries, card.entity, DISPOSAL_PURPOSE, card.id));
+  const reason = card.disposalReason ? `: ${card.disposalReason}` : '';
+  return finish({
+    ...input,
+    entity: card.entity,
+    date: card.disposalDate,
+    note: `Ghi giảm ${card.assetCode} ${card.assetName}${reason}`,
+    lines,
+    purpose: DISPOSAL_PURPOSE,
+    sourceRef: card.id,
+    keys
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Tháng chưa lập
+// ---------------------------------------------------------------------------
+
+export interface MonthCharge {
+  month: string;
+  group: AssetGroup;
+  /** Số phải trích tính theo thẻ. */
+  amount: number;
+  state: 'NONE' | 'PENDING' | 'POSTED';
+  docCode: string;
+  /** Chứng từ chờ duyệt không còn khớp thẻ: phải từ chối rồi lập lại. */
+  stale: boolean;
+}
+
+/** Chứng từ trích theo tháng đang có hiệu lực, mỗi tháng mỗi nhóm một chứng từ. */
+function monthDocs(entries: readonly StoredJournalDoc[], entity: CompanyEntity): Map<string, StoredJournalDoc> {
+  const out = new Map<string, StoredJournalDoc>();
+  for (const entry of entries) {
+    if (!isChargeDoc(entry, entity) || !isMonth(entry.sourceRef || '')) continue;
+    const key = `${entry.purpose}|${entry.sourceRef}`;
+    if (!out.has(key) || entry.status === 'APPROVED') out.set(key, entry);
+  }
+  return out;
+}
+
+function isChargeDoc(entry: StoredJournalDoc, entity: CompanyEntity): boolean {
+  return isGeneralJournal(entry) && entry.status !== 'REJECTED' && ASSET_GROUPS.includes(entry.purpose as AssetGroup) && asCompanyEntity(entry.entity) === entity;
+}
+
+/** Số đã ghi của từng thẻ trên một chứng từ. Dòng ghi ngược (điều chỉnh giảm) là số âm. */
+function bookedByCard(doc: StoredJournalDoc): Map<string, number> {
+  const out = new Map<string, number>();
+  const add = (id: string, amount: number) => out.set(id, (out.get(id) || 0) + amount);
+  const grouped = (doc as { cardCharges?: unknown }).cardCharges;
+  if (Array.isArray(grouped)) {
+    for (const item of grouped as Array<{ id?: unknown; amount?: unknown }>) if (item && typeof item.id === 'string') add(item.id, Math.round(Number(item.amount)) || 0);
+    return out;
+  }
+  for (const line of parseJournalLines(doc.lines)) {
+    const forward = /^(214|242)/.test(line.creditAccount || '');
+    add(line.ref || '', forward ? line.amount || 0 : -(line.amount || 0));
+  }
+  return out;
+}
+
+function sameCharges(doc: StoredJournalDoc, lines: readonly StoredJournalLine[]): boolean {
+  const left = bookedByCard(doc);
+  for (const line of lines) left.set(line.ref || '', (left.get(line.ref || '') || 0) - (line.amount || 0));
+  return [...left.values()].every((value) => value === 0);
+}
+
+/**
+ * Mọi tháng có số phải trích từ tháng đầu của thẻ đến hết `through`. Tháng kết thúc trước ngày số dư đầu kỳ không xét:
+ * phần đó đã nằm trong số dư.
+ */
+export function monthCharges(entries: readonly StoredJournalDoc[], entity: CompanyEntity, through: string, openingDate = ''): MonthCharge[] {
+  const cards = assetCards(entries, entity);
+  const booked = monthDocs(entries, entity);
+  const out: MonthCharge[] = [];
+  let first = monthIndex(through) + 1;
+  for (const card of cards) if (card.startMonth) first = Math.min(first, monthIndex(card.startMonth));
+  for (let index = first; index <= monthIndex(through); index += 1) {
+    const month = monthFromIndex(index);
+    if (openingDate && monthEnd(month) < openingDate) continue;
+    for (const group of ASSET_GROUPS) {
+      const doc = booked.get(`${group}|${month}`);
+      const lines = chargeLines(cards, month, group);
+      if (!doc && !lines.length) continue;
+      const state = !doc ? 'NONE' : doc.status === 'APPROVED' ? 'POSTED' : 'PENDING';
+      out.push({ month, group, amount: journalTotal(lines), state, docCode: doc?.code || '', stale: state === 'PENDING' && !sameCharges(doc!, lines) });
+    }
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// Số đã ghi sổ khác số tính lại
+// ---------------------------------------------------------------------------
+
+export interface ChargeDrift {
+  card: AssetCard;
+  group: AssetGroup;
+  /** Cộng mọi tháng đã vào sổ và các lần điều chỉnh. */
+  booked: number;
+  /** Tính lại theo thẻ cho đúng các tháng đó. */
+  computed: number;
+  /** computed − booked. Dương: sổ ghi thiếu. */
+  diff: number;
+}
+
+/**
+ * Thẻ sửa sau khi đã ghi sổ (đổi nguyên giá, số tháng, thêm thẻ vào tháng đã trích) thì tổng đã ghi khác tổng tính lại.
+ * Xét lũy kế mọi tháng đã vào sổ, cộng chứng từ điều chỉnh, nên lập điều chỉnh xong là hết báo lệch.
+ */
+export function chargeDrift(entries: readonly StoredJournalDoc[], entity: CompanyEntity): ChargeDrift[] {
+  const cards = assetCards(entries, entity, true);
+  const sums = new Map<string, { booked: number; computed: number }>();
+  const add = (group: AssetGroup, id: string, field: 'booked' | 'computed', value: number) => {
+    const key = `${group}|${id}`;
+    const found = sums.get(key) || { booked: 0, computed: 0 };
+    found[field] += value;
+    sums.set(key, found);
+  };
+  for (const doc of monthDocs(entries, entity).values()) {
+    if (doc.status !== 'APPROVED') continue;
+    const group = doc.purpose as AssetGroup;
+    for (const line of chargeLines(cards, doc.sourceRef || '', group)) add(group, line.ref || '', 'computed', line.amount || 0);
+    for (const [id, amount] of bookedByCard(doc)) add(group, id, 'booked', amount);
+  }
+  for (const doc of entries) {
+    if (!isChargeDoc(doc, entity) || !(doc.sourceRef || '').startsWith(ADJUST_REF)) continue;
+    for (const [id, amount] of bookedByCard(doc)) add(doc.purpose as AssetGroup, id, 'booked', amount);
+  }
+  const out: ChargeDrift[] = [];
+  for (const group of ASSET_GROUPS) {
+    for (const card of cards) {
+      const sum = sums.get(`${group}|${card.id}`);
+      if (sum && sum.booked !== sum.computed) out.push({ card, group, ...sum, diff: sum.computed - sum.booked });
+    }
+  }
+  return out;
+}
+
+const ADJUST_REF = 'DC-';
+
+/** Chứng từ điều chỉnh phần lệch, ghi vào cuối tháng `month`. `null`: nhóm này không lệch. */
+export function buildAdjustJournal(input: {
+  entries: readonly StoredJournalDoc[];
+  entity: CompanyEntity;
+  month: string;
+  group: AssetGroup;
+  actorName: string;
+  knownAccount: (code: string) => boolean;
+  now?: number;
+}): JournalResult | null {
+  const { entries, entity, month, group } = input;
+  const rows = chargeDrift(entries, entity).filter((row) => row.group === group);
+  if (!rows.length) return null;
+  if (rows.length > MAX_JOURNAL_LINES) return { ok: false, message: `Có ${rows.length} thẻ bị lệch, một chứng từ tối đa ${MAX_JOURNAL_LINES} dòng. Kiểm tra lại thẻ trước khi điều chỉnh.` };
+  const lines = rows.map(({ card, diff }): StoredJournalLine => {
+    const wear = creditAccountOf(card);
+    return {
+      debitAccount: diff > 0 ? card.expenseAccount : wear,
+      creditAccount: diff > 0 ? wear : card.expenseAccount,
+      amount: Math.abs(diff),
+      contractCode: card.contractCode,
+      note: `Điều chỉnh ${GROUP_VERB[group]} đã ghi sổ: ${card.assetCode} ${card.assetName}`.trim(),
+      ref: card.id
+    };
+  });
+  const sourceRef = `${ADJUST_REF}${month}`;
+  const code = GROUP_CODE[group];
+  // Trong một tháng có thể điều chỉnh nhiều lần: bản đã duyệt hoặc bị từ chối thì sang số lần kế tiếp.
+  const keys = fixedKeys(`gj-${code}-${entity}-${month}-dc`, `${code.toUpperCase()}-${entity}-${month}-DC`, docsOf(entries, entity, group, sourceRef), true);
+  return finish({ ...input, date: monthEnd(month), note: `Điều chỉnh ${GROUP_LABEL[group]} theo thẻ tài sản`, lines, purpose: group, sourceRef, keys });
+}
+
+/** Tháng cuối cùng thẻ này đã có trong chứng từ chờ duyệt hoặc đã duyệt, '' nếu chưa. */
+export function lastBookedMonth(entries: readonly StoredJournalDoc[], card: AssetCard): string {
+  let last = '';
+  for (const doc of monthDocs(entries, card.entity).values()) {
+    const month = doc.sourceRef || '';
+    if (month > last && bookedByCard(doc).has(card.id)) last = month;
+  }
+  return last;
+}
+
+/** Lỗi khi ghi giảm vào ngày `date`, '' nếu được. */
+export function disposalError(input: { entries: readonly StoredJournalDoc[]; card: AssetCard; date: string; reason: string; today: string; openingDate?: string }): string {
+  const { card, date } = input;
+  if (!isIsoDate(date)) return 'Chọn ngày ghi giảm.';
+  if (date > input.today) return 'Ngày ghi giảm không được sau hôm nay.';
+  if (card.increaseDate && date < card.increaseDate) return `Ngày ghi giảm không được trước ngày ghi tăng ${viFromIso(card.increaseDate)}.`;
+  if (input.openingDate && date < input.openingDate) return `Ngày ghi giảm không được trước ngày số dư đầu kỳ ${viFromIso(input.openingDate)}.`;
+  if (!input.reason.trim()) return 'Nhập lý do ghi giảm.';
+  const booked = lastBookedMonth(input.entries, card);
+  if (booked > date.slice(0, 7)) {
+    return `Thẻ này đã trích đến tháng ${monthText(booked)}. Chọn ngày ghi giảm từ tháng đó trở đi, hoặc nhờ Kế toán trưởng từ chối chứng từ các tháng sau nếu còn chờ duyệt.`;
+  }
+  return '';
+}
