@@ -61,9 +61,7 @@ import {
   INITIAL_EXPENSES,
   INITIAL_TASKS,
   INITIAL_EMPLOYEES,
-  INITIAL_ASSETS
-} from '../data/erpSeedData';
-import {
+  INITIAL_ASSETS,
   INITIAL_SALES_ACTIVITIES,
   INITIAL_PRICE_POLICIES,
   INITIAL_SURVEYS,
@@ -73,14 +71,14 @@ import {
   INITIAL_COMMISSIONS,
   INITIAL_WARRANTY_TICKETS,
   INITIAL_MAINTENANCE_SCHEDULES,
-  INITIAL_AUDIT_LOGS
-} from '../data/salesLifecycleSeedData';
+  INITIAL_AUDIT_LOGS,
+  INITIAL_LOGIN_LOGS,
+  INITIAL_CMS_POSTS
+} from '../data/visibleSeeds';
 import {
   INITIAL_USERS,
   INITIAL_DEPT_PERMISSIONS,
-  INITIAL_LOGIN_LOGS,
   INITIAL_APPROVALS,
-  INITIAL_CMS_POSTS,
   ALL_SUBSYSTEM_CODES
 } from '../data/rbacSeedData';
 import { defaultContractPeriod, quarterLabel, vietnamDate, vietnamYear } from '../utils/vietnamYear';
