@@ -234,6 +234,8 @@ export function standardAccounts(regime: Regime = 'TT99'): readonly ChartAccount
 
 /** Cấp 3 dùng chung cho cả hai thông tư. */
 const DETAIL_ROWS: readonly (readonly [string, string])[] = [
+  ['33311', 'Thuế giá trị gia tăng đầu ra'],
+  ['33312', 'Thuế giá trị gia tăng hàng nhập khẩu'],
   ['34311', 'Mệnh giá trái phiếu'],
   ['34312', 'Chiết khấu trái phiếu'],
   ['34313', 'Phụ trội trái phiếu']
