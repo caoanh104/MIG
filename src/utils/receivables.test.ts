@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {
+  agingXlsxRows,
   agedItemDueText,
   agingDetailXlsxRows,
   agingReport,
@@ -286,6 +287,31 @@ if (created.ok) {
   assert.equal(sheet.length, 2 + lines.length + 1);
   assert.equal(sheet[sheet.length - 1][5], report.totals.outstanding);
   assert.equal(sheet.slice(2, -1).reduce((sum, r) => sum + Number(r[5]), 0), report.totals.outstanding);
+}
+
+// --- Một khách mua của hai pháp nhân: hai sổ công nợ, biên bản đối chiếu không trộn ---
+{
+  const mvn = { ...base, id: 'ct-mvn', code: 'HD-MVN', entity: 'MVN', paymentRequests: [], value: 700, paidAmount: 0 };
+  const two = agingReport({ asOf: '2026-11-26', contracts: [base, mvn] });
+  const mine = two.customers.filter((c) => c.customerKey === 'cus-1');
+  assert.deepEqual(mine.map((c) => [c.entity, c.outstanding]).sort(), [['MIG', base.value - base.paidAmount], ['MVN', 700]]);
+  const migOnly = buildReconciliationStatement({ asOf: '2026-11-26', entity: 'MIG', customer: mine.find((c) => c.entity === 'MIG')!, contracts: [base, mvn] });
+  assert.deepEqual(migOnly.lines.map((l) => l.contractCode), ['HD-001']);
+  assert.equal(migOnly.totals.outstanding, base.value - base.paidAmount);
+  assert.equal(two.totals.outstanding, base.value - base.paidAmount + 700);
+}
+
+// --- Khách trả thừa, trả hàng sau khi đã thu đủ: không bù vào hợp đồng khác, không mất dấu ---
+{
+  const over = { ...base, id: 'ct-over', code: 'HD-OVER', paymentRequests: [], value: 100, paidAmount: 130 };
+  const returned = { ...base, id: 'ct-ret', code: 'HD-RET', paymentRequests: [], value: 100, paidAmount: 100 };
+  const frame = { ...base, id: 'ct-frame', code: 'HD-KHUNG', paymentRequests: [], value: 0, paidAmount: 50 };
+  const owes = { ...base, id: 'ct-owe', code: 'HD-OWE', paymentRequests: [], value: 100, paidAmount: 0 };
+  const rep = agingReport({ asOf: '2026-11-26', contracts: [over, returned, frame, owes], credits: [{ contractId: 'ct-ret', amount: 20 }] });
+  assert.equal(rep.totals.outstanding, 100);
+  assert.deepEqual(rep.overpaid.map((r) => [r.contractCode, r.amount]), [['HD-OVER', 30], ['HD-RET', 20]]);
+  assert.ok(agingXlsxRows(rep).some((row) => row[1] === 'HD-OVER' && row[3] === 30), 'Excel có phần trả thừa');
+  assert.ok(!agingXlsxRows(agingReport({ asOf: '2026-11-26', contracts: [owes] })).some((row) => String(row[0]).startsWith('Khách đã trả thừa')));
 }
 
 console.log('receivables tests passed');

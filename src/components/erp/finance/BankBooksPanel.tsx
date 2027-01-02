@@ -21,6 +21,7 @@ import {
   balanceSide,
   buildBankDetail,
   buildBankSummary,
+  firstNegativeBalance,
   formatBalance,
   formatMoney,
   periodBounds,
@@ -324,6 +325,7 @@ function DetailScreen(props: {
     );
   }
   const detail = props.detail;
+  const negative = detail ? firstNegativeBalance(detail) : null;
   return (
     <div className="space-y-3">
       <label className="block text-xs font-semibold text-slate-700">
@@ -350,6 +352,13 @@ function DetailScreen(props: {
                 }: ${formatBalance(detail.account.openingBalance, detail.account.currency)}`
               : 'Chưa khai số dư đầu kỳ. Muốn có số dư đầu kỳ, thêm số tài khoản này ở Danh mục tài khoản.'}
           </div>
+          {negative && (
+            <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-900">
+              Số dư tiền gửi bị âm {formatMoney(Math.abs(negative.balance), detail.account.currency)} từ ngày {negative.dateLabel}
+              {negative.voucherNo ? `, sau chứng từ ${negative.voucherNo}` : ' (đầu kỳ)'}. Kiểm tra phiếu thu chưa xác nhận, phiếu chi ghi nhầm
+              tài khoản hoặc số dư đầu kỳ.
+            </p>
+          )}
           <div className="overflow-x-auto border border-slate-200 rounded-xl">
             <table className="w-full text-xs text-left">
               <thead className="bg-slate-100 text-slate-700 font-bold uppercase text-[10px]">
