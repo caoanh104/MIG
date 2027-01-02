@@ -26,8 +26,9 @@ async function callable<I, O>(name: string) {
 
 export type StockWriteInput = { action: string; entity: string } & Record<string, unknown>;
 
-export async function writeStock(input: StockWriteInput): Promise<{ id: string }> {
-  const call = await callable<StockWriteInput, { id: string }>('writeStock');
+/** `info`: câu báo kết quả của máy chủ, nếu thao tác có. */
+export async function writeStock(input: StockWriteInput): Promise<{ id: string; info?: string }> {
+  const call = await callable<StockWriteInput, { id: string; info?: string }>('writeStock');
   try {
     const result = await call(JSON.parse(JSON.stringify(input)) as StockWriteInput);
     return result.data;
