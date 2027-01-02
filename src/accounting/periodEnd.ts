@@ -18,6 +18,7 @@ import {
 } from './generalLedger';
 import { CLOSING_PURPOSE, comparePeriod, DEFAULT_REPORT_CONFIG, fiscalYearStart, unclosedResult, type StatementCodes } from './financialStatements';
 import { asCompanyEntity, receiptJournalId } from './posting';
+import { isStockJournal } from './stockLedger';
 import type { CompanyEntity, DateRange, LedgerEntry } from './types';
 import { isConfirmedReceipt } from '../utils/financeReceipt';
 
@@ -214,7 +215,8 @@ export function sourceIssues(input: {
 }): LedgerIssue[] {
   const issues: LedgerIssue[] = [];
   const capped = [
-    input.entries.length >= input.cap ? 'sổ chứng từ kế toán' : '',
+    // Chứng từ kho tự sinh không nằm trong danh sách tải về.
+    input.entries.filter((entry) => !isStockJournal(entry)).length >= input.cap ? 'sổ chứng từ kế toán' : '',
     input.payments.length >= input.cap ? 'sổ phiếu thu' : ''
   ].filter(Boolean);
   if (capped.length) {

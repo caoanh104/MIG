@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { initializeTestEnvironment, type RulesTestEnvironment } from '@firebase/rules-unit-testing';
-import { collection, deleteDoc, doc, getDoc, getDocs, query, setDoc, updateDoc, where } from 'firebase/firestore';
+import { collection, deleteDoc, doc, documentId, getDoc, getDocs, limit, orderBy, query, setDoc, startAfter, updateDoc, where } from 'firebase/firestore';
 
 async function main() {
   const rules = readFileSync('firestore.rules', 'utf8');
@@ -73,6 +73,14 @@ async function main() {
     await expectDeny('Tài khoản khóa', getDoc(doc(db('st-off'), 'erp_stock', 'it-MIG-R')));
     await expectDeny('Tài khoản khách', getDoc(doc(db('st-cus'), 'erp_stock', 'it-MIG-R')));
     await expectDeny('Chưa đăng nhập', getDoc(doc(testEnv.unauthenticatedContext().firestore(), 'erp_stock', 'it-MIG-R')));
+
+    // Báo cáo kế toán đọc phiếu kho theo trang (src/lib/stockLedgerFeed.ts): kế toán đúng pháp nhân đọc được, người khác thì không.
+    const voucherPage = (fs: ReturnType<typeof db>, entity: string, after: string) =>
+      getDocs(query(collection(fs, 'erp_stock'), where('entity', '==', entity), where('kind', '==', 'ITEM'), orderBy(documentId()), startAfter(after), limit(1000)));
+    assert.equal((await expectAllow('KT đọc trang đầu', voucherPage(db('st-kt'), 'MIG', 'a'))).size, 1);
+    assert.equal((await expectAllow('KT đọc trang sau', voucherPage(db('st-kt'), 'MIG', 'it-MIG-R'))).size, 0);
+    await expectDeny('KT MIG đọc kho MVN theo trang', voucherPage(db('st-kt'), 'MVN', 'a'));
+    await expectDeny('Phòng khác đọc theo trang', voucherPage(db('st-hc'), 'MIG', 'a'));
 
     // Không ai ghi trực tiếp, kể cả Ban TGĐ: số tồn chỉ đổi qua phiếu (hàm máy chủ).
     for (const uid of ['st-mh', 'st-kt', 'st-bgd']) {

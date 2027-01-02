@@ -9,6 +9,7 @@ import { useStockDocs, writeStock } from '../../../lib/stockApi';
 import { subscribeErpCollection } from '../../../lib/firebase';
 import OrderStockTab from './OrderStockTab';
 import { orderEntities } from '../../../../functions/src/stockOrders';
+import { isSelfDevContract } from '../../../../functions/src/selfDevProduct';
 import { listEntityScope } from '../../../utils/dutyRoles';
 import { downloadXlsx, xlsxFailureMessage } from '../../../utils/xlsxExport';
 import { STOCK_LIST_CAP, listCapWarning } from '../../../utils/listCap';
@@ -29,8 +30,8 @@ interface Props {
 }
 
 type Tab = 'TON' | 'DON' | 'PHIEU' | 'THE' | 'DANH_MUC' | 'KY';
-/** Mục đích phiếu gắn hợp đồng / lô (khớp ORDER_PURPOSES ở functions/src/stockWrite.ts). */
-const ORDER_PURPOSES = ['SX_DON', 'SX_HOAN_THANH', 'TRA_LAI_SX'];
+/** Mục đích phiếu gắn hợp đồng / lô (khớp ORDER_PURPOSES ở functions/src/stockWrite.ts). Xuất bán gắn hợp đồng để giá vốn vào đúng đơn, không gắn lô. */
+const ORDER_PURPOSES = ['SX_DON', 'SX_HOAN_THANH', 'TRA_LAI_SX', 'BAN_HANG'];
 type D = Record<string, unknown>;
 
 const input = 'w-full rounded-lg border border-slate-300 bg-white p-2 text-xs';
@@ -121,8 +122,9 @@ const StockModule: React.FC<Props> = ({ onShowToast }) => {
   const [lots, setLots] = useState<Array<{ id: string; lotCode?: string }>>([]);
   const orderPurpose = ORDER_PURPOSES.includes(vPurpose) && (vType === 'NHAP' || vType === 'XUAT');
   const orderContracts = useMemo(
-    () => contracts.filter((c) => orderEntities(c as unknown as D).includes(entity)),
-    [contracts, entity]
+    // Hợp đồng giao theo đợt (sản phẩm tự phát triển): phiếu xuất bán lập ở màn hợp đồng vì phải chọn đợt.
+    () => contracts.filter((c) => orderEntities(c as unknown as D).includes(entity) && (vPurpose !== 'BAN_HANG' || !isSelfDevContract(c as unknown as D))),
+    [contracts, entity, vPurpose]
   );
   const pickedContract = orderContracts.find((c) => c.id === vContract);
   useEffect(() => {
@@ -176,7 +178,7 @@ const StockModule: React.FC<Props> = ({ onShowToast }) => {
       refNo: vRef,
       partner: vPartner,
       reason: vReason,
-      ...(orderPurpose && vContract ? { contractId: vContract, lotId: vLot } : {}),
+      ...(orderPurpose && vContract && pickedContract ? { contractId: vContract, lotId: vPurpose === 'BAN_HANG' ? '' : vLot } : {}),
       lines
     };
     attempt.current = sendAttempt(attempt.current, payload, () => crypto.randomUUID());
@@ -412,7 +414,7 @@ const StockModule: React.FC<Props> = ({ onShowToast }) => {
                         {orderContracts.map((c) => <option key={c.id} value={c.id}>{c.code} – {c.partnerName}</option>)}
                       </select>
                     </label>
-                    {vContract && (
+                    {vContract && vPurpose !== 'BAN_HANG' && (
                       <label className="space-y-1">
                         <span className="font-semibold">Lô sản xuất (tùy chọn)</span>
                         <select className={input} value={vLot} onChange={(e) => setVLot(e.target.value)}>

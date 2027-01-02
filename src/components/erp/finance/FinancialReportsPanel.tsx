@@ -36,6 +36,10 @@ import type { LegalEntityId } from '../../../types/mig';
 import CostingPanel from './CostingPanel';
 import InvoicePanel from './InvoicePanel';
 import PurchasePanel from './PurchasePanel';
+import StockLedgerPanel from './StockLedgerPanel';
+import { StockFeedNotice } from './StockFeedNotice';
+import { isStockJournal, mergeStockJournals, monthNames, provisionalMonths } from '../../../accounting/stockLedger';
+import { useStockLedger, type StockFeed } from '../../../lib/stockLedgerFeed';
 import { saveErrorText } from '../../../utils/saveErrorText';
 import { CONTEXT_LIST_CAP } from '../../../utils/listCap';
 import type { ERPPayment } from '../../../types/erp';
@@ -134,13 +138,17 @@ function StatementHeading({ report, tab }: { report: FinancialReport; tab: 'b01'
   );
 }
 
-export default function FinancialReportsPanel(props: FinancialReportsPanelProps) {
-  const { selectedEntity, entries, ledgerReady, ledgerFailed } = props;
+export default function FinancialReportsPanel(source: FinancialReportsPanelProps) {
+  const { selectedEntity, ledgerReady, ledgerFailed } = source;
   const today = vietnamToday();
   const locked = selectedEntity === 'MIG' || selectedEntity === 'MVN' || selectedEntity === 'MSG';
   const [pick, setPick] = useState<CompanyEntity>('MIG');
   const entity: CompanyEntity = locked ? (selectedEntity as CompanyEntity) : pick;
-  const [screen, setScreen] = useState<'reports' | 'journals' | 'opening' | 'costing' | 'invoices' | 'purchase'>('reports');
+  const [screen, setScreen] = useState<'reports' | 'journals' | 'opening' | 'costing' | 'invoices' | 'stock' | 'purchase'>('reports');
+  // Phiếu kho tự lên sổ: ghép một lần ở đây, mọi màn bên dưới dùng chung.
+  const stock = useStockLedger(entity);
+  const entries = useMemo(() => mergeStockJournals(source.entries, stock.journals), [source.entries, stock.journals]);
+  const props = { ...source, entries };
 
   if (ledgerFailed) {
     return <div className="p-4 text-xs text-red-700 bg-red-50 border border-red-200 rounded-xl">Không đọc được sổ kế toán. Tải lại trang rồi thử lại.</div>;
@@ -160,7 +168,8 @@ export default function FinancialReportsPanel(props: FinancialReportsPanelProps)
               ['opening', 'Số dư đầu kỳ'],
               ['costing', 'Giá thành (TK 154)'],
               ['invoices', 'Hóa đơn GTGT'],
-              ['purchase', 'Mua hàng, phải trả']
+              ['purchase', 'Mua hàng, phải trả'],
+              ['stock', 'Kho lên sổ']
             ] as const
           ).map(([id, label]) => (
             <button
@@ -192,9 +201,11 @@ export default function FinancialReportsPanel(props: FinancialReportsPanelProps)
         </label>
         {!locked && <span className="text-[11px] text-slate-500">Báo cáo lập riêng từng pháp nhân, không cộng gộp.</span>}
       </div>
-      {screen === 'reports' && <ReportsView {...props} entity={entity} todayIso={today.iso} />}
-      {screen === 'journals' && <JournalsView {...props} entity={entity} todayIso={today.iso} />}
-      {screen === 'opening' && <OpeningView {...props} entity={entity} todayIso={today.iso} />}
+      <StockFeedNotice feed={stock} />
+      {screen === 'reports' && <ReportsView {...props} stock={stock} entity={entity} todayIso={today.iso} />}
+      {screen === 'journals' && <JournalsView {...props} stock={stock} entity={entity} todayIso={today.iso} />}
+      {screen === 'opening' && <OpeningView {...props} stock={stock} entity={entity} todayIso={today.iso} />}
+      {screen === 'stock' && <StockLedgerPanel entries={entries} feed={stock} entity={entity} todayIso={today.iso} onShowToast={props.onShowToast} />}
       {screen === 'invoices' && (
         <InvoicePanel
           entries={entries}
@@ -222,6 +233,7 @@ export default function FinancialReportsPanel(props: FinancialReportsPanelProps)
       {screen === 'costing' && (
         <CostingPanel
           entries={entries}
+          stock={stock}
           entity={entity}
           todayIso={today.iso}
           mayPrepare={props.mayPrepare}
@@ -234,7 +246,7 @@ export default function FinancialReportsPanel(props: FinancialReportsPanelProps)
   );
 }
 
-type ViewProps = FinancialReportsPanelProps & { entity: CompanyEntity; todayIso: string };
+type ViewProps = FinancialReportsPanelProps & { entity: CompanyEntity; todayIso: string; stock: StockFeed };
 
 function usePeriod(todayIso: string) {
   const [mode, setMode] = useState<PeriodMode>('quarter');
@@ -282,13 +294,13 @@ function usePeriod(todayIso: string) {
   return { range, label, controls };
 }
 
-function ReportsView({ entries, payments, entity, todayIso, onShowToast }: ViewProps) {
+function ReportsView({ entries, payments, stock, entity, todayIso, onShowToast }: ViewProps) {
   const { range, label, controls } = usePeriod(todayIso);
   const [tab, setTab] = useState<'b01' | 'b02' | 'b03' | 'tb'>('b01');
   const [exporting, setExporting] = useState(false);
   const report = useMemo(
-    () => (range ? buildFinancialReport(entries, entity, range, label, undefined, { payments, cap: CONTEXT_LIST_CAP }) : null),
-    [entries, payments, entity, range?.from, range?.to, label]
+    () => (range ? buildFinancialReport(entries, entity, range, label, undefined, { payments, cap: CONTEXT_LIST_CAP, stock }) : null),
+    [entries, payments, stock.status, stock.truncated, stock.settings, stock.lines, entity, range?.from, range?.to, label]
   );
 
   const exportXlsx = async () => {
@@ -322,7 +334,7 @@ function ReportsView({ entries, payments, entity, todayIso, onShowToast }: ViewP
       ) : (
         <>
           <p className="text-[11px] text-slate-500">
-            Số liệu lấy từ chứng từ đã duyệt trên hệ thống (phiếu thu đã xác nhận tiền, phiếu chi, chứng từ tổng hợp, số dư đầu kỳ). Mẫu biểu theo{' '}
+            Số liệu lấy từ chứng từ đã duyệt trên hệ thống (phiếu thu đã xác nhận tiền, phiếu chi, chứng từ tổng hợp, số dư đầu kỳ) và phiếu kho. Mẫu biểu theo{' '}
             {REGIME_NAMES[report.regime]}. {TT133_REMINDER}
           </p>
           <IssueList issues={report.issues} />
@@ -423,7 +435,11 @@ function outsideCode(chart: readonly ChartAccount[], codes: readonly string[]): 
 
 const EMPTY_LINE: StoredJournalLine = { debitAccount: '', creditAccount: '', amount: 0, partner: '', note: '' };
 
-function JournalsView({ entries, entity, todayIso, mayPrepare, mayApprove, actorName, onSave, onShowToast }: ViewProps) {
+/** Số chứng từ hiện mỗi lần trong danh sách. */
+const LIST_STEP = 200;
+const waitingApproval = (doc: StoredJournalDoc) => doc.status !== 'APPROVED' && doc.status !== 'REJECTED';
+
+function JournalsView({ entries, stock, entity, todayIso, mayPrepare, mayApprove, actorName, onSave, onShowToast }: ViewProps) {
   const [draft, setDraft] = useState<{ date: string; note: string; lines: StoredJournalLine[]; purpose: string } | null>(null);
   // Tài khoản theo ngày chứng từ đang lập: trước 2026 theo Thông tư 200, từ 2026 theo Thông tư 99.
   const regime = regimeOfDay(draft?.date || todayIso);
@@ -432,13 +448,23 @@ function JournalsView({ entries, entity, todayIso, mayPrepare, mayApprove, actor
   const known = useMemo(() => new Set(chart.map((a) => a.code)), [chart]);
   // Tiền mặt, tiền gửi chỉ ghi bằng phiếu thu, phiếu chi: không cho chọn rồi mới báo lỗi lúc lưu.
   const choices = useMemo(() => chart.filter((a) => !isCashAccount(a.code)), [chart]);
+  const [origin, setOrigin] = useState<'MANUAL' | 'STOCK' | 'ALL'>('ALL');
+  const [limit, setLimit] = useState(LIST_STEP);
   const docs = useMemo(
     () =>
       entries
-        .filter((e) => isGeneralJournal(e) && asCompanyEntity(e.entity) === entity)
-        .sort((a, b) => String(b.entryDate || '').localeCompare(String(a.entryDate || ''))),
-    [entries, entity]
+        .filter((e) => isGeneralJournal(e) && asCompanyEntity(e.entity) === entity && (origin === 'ALL' || isStockJournal(e) === (origin === 'STOCK')))
+        // Chờ duyệt lên đầu: nhiều phiếu kho cũng không che mất việc cần làm.
+        .sort((a, b) => Number(waitingApproval(b)) - Number(waitingApproval(a)) || String(b.entryDate || '').localeCompare(String(a.entryDate || ''))),
+    [entries, entity, origin]
   );
+  /** Kết chuyển khi chưa có phần kho thì thiếu giá vốn: chờ đọc xong. */
+  const stockWaiting = () => {
+    if (stock.status !== 'loading' && stock.status !== 'failed') return false;
+    onShowToast(stock.status === 'loading' ? 'Đang đọc phiếu kho, chờ vài giây rồi bấm lại.' : 'Chưa đọc được phiếu kho nên thiếu giá vốn. Bấm Đọc lại kho rồi thử lại.', 'error');
+    return true;
+  };
+  const stockHint = stock.status === 'denied' ? ` Tài khoản của bạn không xem được kho của ${entity} nên sổ đang thiếu phần kho; nhờ người xem được kho làm bước này.` : '';
   const { range, label, controls } = usePeriod(todayIso);
   const [busy, setBusy] = useState(false);
 
@@ -449,7 +475,7 @@ function JournalsView({ entries, entity, todayIso, mayPrepare, mayApprove, actor
   };
 
   const startRetained = () => {
-    if (!range || waitingPeriodEnd(RETAINED_PURPOSE) || waitingPeriodEnd(CLOSING_PURPOSE)) return;
+    if (!range || stockWaiting() || waitingPeriodEnd(RETAINED_PURPOSE) || waitingPeriodEnd(CLOSING_PURPOSE)) return;
     const ledger = buildGeneralLedger(entries, entity);
     if (priorYearUnclosed(ledger, range)) {
       onShowToast('Năm trước chưa kết chuyển doanh thu, chi phí. Lập bút toán kết chuyển cuối kỳ của năm trước, duyệt xong rồi làm bước này.', 'error');
@@ -464,7 +490,7 @@ function JournalsView({ entries, entity, todayIso, mayPrepare, mayApprove, actor
   };
 
   const startClosing = () => {
-    if (!range || waitingPeriodEnd(CLOSING_PURPOSE)) return;
+    if (!range || stockWaiting() || waitingPeriodEnd(CLOSING_PURPOSE)) return;
     const ledger = buildGeneralLedger(entries, entity);
     if (priorYearUnclosed(ledger, range)) {
       onShowToast(`Năm trước chưa kết chuyển. Chọn kỳ Năm ${Number(range.from.slice(0, 4)) - 1} để lập và duyệt trước, nếu không lãi lỗ hai năm bị gộp.`, 'error');
@@ -481,6 +507,10 @@ function JournalsView({ entries, entity, todayIso, mayPrepare, mayApprove, actor
     }
     if (closing.skippedProduction.length) {
       onShowToast(`TK ${closing.skippedProduction.map((x) => x.code).join(', ')} còn số dư, cần kết chuyển vào 154 trước.`, 'info');
+    }
+    const open = provisionalMonths(stock.lines, stock.settings, range.to);
+    if (open.length || stockHint) {
+      onShowToast(open.length ? `Kho tháng ${monthNames(open)} chưa khóa sổ, giá vốn đang là giá tạm. Nên khóa sổ kho trước khi lưu bút toán này.` : stockHint.trim(), 'info');
     }
     setDraft({ date: range.to, note: `Kết chuyển xác định kết quả kinh doanh ${label}`, lines: closing.lines, purpose: CLOSING_PURPOSE });
   };
@@ -510,10 +540,12 @@ function JournalsView({ entries, entity, todayIso, mayPrepare, mayApprove, actor
   };
 
   const decide = async (doc: StoredJournalDoc, status: 'APPROVED' | 'REJECTED') => {
+    if (isStockJournal(doc)) return;
+    if (status === 'APPROVED' && (doc.purpose === CLOSING_PURPOSE || doc.purpose === RETAINED_PURPOSE) && stockWaiting()) return;
     if (status === 'APPROVED' && doc.purpose === CLOSING_PURPOSE) {
       const code = closingOverrun(buildGeneralLedger(entries, entity), doc);
       if (code) {
-        onShowToast(`Không duyệt được: TK ${code} đã kết chuyển hoặc số dư đã đổi từ lúc lập bút toán này. Từ chối rồi lập lại.`, 'error');
+        onShowToast(`Không duyệt được: TK ${code} đã kết chuyển hoặc số dư đã đổi từ lúc lập bút toán này. Từ chối rồi lập lại.${stockHint}`, 'error');
         return;
       }
     }
@@ -540,8 +572,24 @@ function JournalsView({ entries, entity, todayIso, mayPrepare, mayApprove, actor
   return (
     <div className="space-y-3">
       <p className="text-[11px] text-slate-500">
-        Bút toán không đi qua tiền: ghi nhận doanh thu, khấu hao, phân bổ, kết chuyển. Tiền mặt và tiền gửi vẫn ghi bằng phiếu thu, phiếu chi.
+        Bút toán không đi qua tiền: ghi nhận doanh thu, khấu hao, phân bổ, kết chuyển. Tiền mặt và tiền gửi vẫn ghi bằng phiếu thu, phiếu chi. Phiếu nhập,
+        xuất kho tự lên sổ, không cần lập lại ở đây.
       </p>
+      <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+        Hiện
+        <select
+          value={origin}
+          onChange={(e) => {
+            setOrigin(e.target.value as typeof origin);
+            setLimit(LIST_STEP);
+          }}
+          className={inputCls}
+        >
+          <option value="ALL">Tất cả chứng từ</option>
+          <option value="MANUAL">Chứng từ kế toán lập</option>
+          <option value="STOCK">Tự động từ kho</option>
+        </select>
+      </label>
       {mayPrepare && !draft && (
         <div className="flex flex-wrap items-center gap-2">
           <button
@@ -676,7 +724,7 @@ function JournalsView({ entries, entity, todayIso, mayPrepare, mayApprove, actor
                 </td>
               </tr>
             )}
-            {docs.map((doc) => {
+            {docs.slice(0, limit).map((doc) => {
               const lines = parseJournalLines(doc.lines);
               return (
                 <tr key={doc.id} className="align-top">
@@ -695,7 +743,9 @@ function JournalsView({ entries, entity, todayIso, mayPrepare, mayApprove, actor
                   </td>
                   <td className="p-2 text-right font-mono">{Number(doc.amount || 0).toLocaleString('vi-VN')}</td>
                   <td className="p-2">
-                    {doc.status === 'APPROVED' ? (
+                    {isStockJournal(doc) ? (
+                      <span className="text-sky-800 font-semibold">Tự động từ kho</span>
+                    ) : doc.status === 'APPROVED' ? (
                       <span className="text-emerald-700 font-bold">Đã vào sổ</span>
                     ) : doc.status === 'REJECTED' ? (
                       <span className="text-red-700">Đã từ chối</span>
@@ -718,6 +768,11 @@ function JournalsView({ entries, entity, todayIso, mayPrepare, mayApprove, actor
           </tbody>
         </table>
       </div>
+      {docs.length > limit && (
+        <button type="button" onClick={() => setLimit((n) => n + LIST_STEP)} className="px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold">
+          Hiện thêm (còn {(docs.length - limit).toLocaleString('vi-VN')} chứng từ)
+        </button>
+      )}
     </div>
   );
 }

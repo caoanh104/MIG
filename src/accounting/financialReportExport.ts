@@ -28,6 +28,7 @@ import { periodIssues, sourceIssues } from './periodEnd';
 import { purchaseIssues } from './purchaseChecks';
 import { FORM_CITATIONS, REGIME_NAMES, regimeOfDay, type Regime } from './regime';
 import { disposalIssue, reportConfigFor, reportNotes } from './reportSetup';
+import { stockLedgerIssues, type StockSource } from './stockReconcile';
 import type { CompanyEntity, DateRange } from './types';
 import { getCompanyProfile } from '../config/company';
 import { createXlsxWorkbook } from '../utils/xlsxExport';
@@ -56,6 +57,8 @@ export interface ReportSource {
   payments: Parameters<typeof sourceIssues>[0]['payments'];
   /** Số dòng tối đa tải về một lần. */
   cap: number;
+  /** Phần kho đã ghép vào `entries`. Bỏ trống: không xét kho. */
+  stock?: StockSource;
 }
 
 export function buildFinancialReport(
@@ -79,6 +82,7 @@ export function buildFinancialReport(
   const cash = buildCashFlowStatement(ledger, period, config);
   const issues = [
     ...(source ? sourceIssues({ entries, entity, period, openingDate: ledger.opening?.date, ...source }) : []),
+    ...stockLedgerIssues({ source: source?.stock, entries, ledger, entity, period }),
     ...ledger.issues,
     ...reportIssues(balanceSheet, income, cash.current, config),
     ...periodIssues(ledger, period, config.fiscalYearStartMonth, config.codes),

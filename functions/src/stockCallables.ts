@@ -56,8 +56,8 @@ export const writeStock = onCall({ region: 'asia-southeast1', serviceAccount: CH
       return { ok: false as const, code: 'internal' as const, message: 'Ghi sai collection.' };
     }
     for (const w of planned.writes) tx.set(store.collection(w.collection || STOCK_COLLECTION).doc(w.id), w.data);
-    return { ok: true as const, id: planned.id, count: planned.writes.length };
+    return { ok: true as const, id: planned.id, count: planned.writes.length, info: planned.info || '' };
   });
   if (!result.ok) throw new HttpsError(result.code, result.message);
-  return { id: result.id, count: result.count };
+  return { id: result.id, count: result.count, info: result.info };
 });
