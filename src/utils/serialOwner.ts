@@ -75,7 +75,9 @@ export function serialInSpec(serial: string, spec: string): boolean {
   if (!Number.isFinite(start) || !Number.isFinite(end) || !Number.isFinite(value) || end < start) {
     return false;
   }
-  if (targetMatch[2].length !== startMatch[2].length) return false;
+  // Dải SN-9 → SN-10 tăng thêm chữ số: số dài hơn vẫn hợp lệ nếu không phải do thêm số 0 ở đầu.
+  const wider = targetMatch[2].length > startMatch[2].length && !targetMatch[2].startsWith('0');
+  if (targetMatch[2].length !== startMatch[2].length && !wider) return false;
   return value >= start && value <= end;
 }
 

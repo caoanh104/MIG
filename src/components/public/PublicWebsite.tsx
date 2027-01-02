@@ -85,7 +85,7 @@ export const PublicWebsite: React.FC<PublicWebsiteProps> = ({ onOpenQuoteModal }
   return (
     <div className="bg-slate-50 text-slate-900 selection:bg-blue-600 selection:text-white">
       {/* 1. Thanh thông tin tĩnh */}
-      <div className="relative overflow-x-auto bg-gradient-to-r from-blue-700 via-indigo-700 to-cyan-700 text-white py-2.5 border-b border-blue-400/30 shadow-md">
+      <div className="relative overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden bg-gradient-to-r from-blue-700 via-indigo-700 to-cyan-700 text-white py-2.5 border-b border-blue-400/30 shadow-md">
         <div className="flex items-center gap-10 text-xs font-extrabold tracking-wide uppercase w-max px-4">
           {RUNNING_TICKER_ITEMS.map((item, idx) => (
             <div key={idx} className="flex items-center gap-3 whitespace-nowrap">

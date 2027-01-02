@@ -10,6 +10,7 @@
  * Ban TGĐ hoặc người có quyền xác nhận tiền duyệt. Số tiền giảm trừ lấy từ trường `amount` của tờ trình (rules khóa sau
  * khi duyệt), hợp đồng lấy từ `sourceId` (rules cũng khóa), không lấy từ hồ sơ còn sửa được.
  */
+import { vietnamYear } from './vietnamYear';
 import type { ERPApprovalRequest } from '../types/erp';
 import type { ReceivableCredit } from './receivables';
 
@@ -155,7 +156,7 @@ export function newAfterSaleIssue(input: {
     ok: true,
     value: {
       id: `asi-${stamp}-${tail}`,
-      code: `XLSG-${now.slice(0, 4)}-${tail}`,
+      code: `XLSG-${vietnamYear(new Date(stamp))}-${tail}`,
       recordKind: AFTERSALE_KIND,
       title,
       description: `${ISSUE_TYPE_LABELS[type]}: ${input.draft.cause.trim()}`.slice(0, 4000),

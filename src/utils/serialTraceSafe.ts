@@ -1,5 +1,20 @@
 import type { SerialTraceInfo } from '../types/mig';
 import type { ERPAsset, ERPWarrantyTicket } from '../types/erp';
+import { vietnamIso } from './vietnamYear';
+import { toIsoDay } from './receivables';
+import type { SerialOwner } from './serialOwner';
+
+/**
+ * Hồ sơ truy xuất dựng từ thẻ tài sản và phiếu bảo hành thật. Hai nguồn này không có lệnh sản xuất, firmware, lô linh kiện
+ * hay kết quả kiểm tra: trước đây các ô đó được điền số bịa giống nhau cho mọi thiết bị, khách tra cũng thấy. Nay để trống.
+ */
+const NO_DATA = 'Chưa có dữ liệu';
+
+function warrantyState(until: string, today = vietnamIso()): SerialTraceInfo['warrantyStatus'] {
+  const end = toIsoDay(until);
+  if (!end) return 'UNKNOWN';
+  return end >= today ? 'ACTIVE' : 'EXPIRED';
+}
 
 export function safeText(value: unknown, fallback = ''): string {
   if (value == null) return fallback;
@@ -10,52 +25,30 @@ export function safeText(value: unknown, fallback = ''): string {
 export function traceRecordFromAsset(asset: ERPAsset): SerialTraceInfo | null {
   const serialNumber = safeText(asset?.serialNumber);
   if (!serialNumber) return null;
-  const purchaseDate = safeText(asset.purchaseDate, '01/01/2026');
+  const purchaseDate = safeText(asset.purchaseDate, NO_DATA);
   const holderDept = safeText(asset.holderDept, 'Chưa rõ bộ phận');
   const location = safeText(asset.location, 'Chưa rõ vị trí');
   const warrantyUntil = safeText(asset.warrantyUntil, 'Chưa cập nhật');
-  const model = safeText(asset.model, 'STD');
   const assetCode = safeText(asset.assetCode, 'TAI-SAN');
-  const digits = purchaseDate.replace(/\D/g, '').slice(0, 6) || '202601';
   return {
     serialNumber,
     productCode: assetCode,
     productName: safeText(asset.name, 'Thiết bị MIG'),
-    manufacturingOrder: `MO-${digits}`,
-    factory:
-      asset.entity === 'MSG'
-        ? 'Nhà máy Meritronics Sài Gòn (Đồng Nai)'
-        : ' Trung tâm R&D & Sản xuất MIG Hà Nội',
-    productionDate: purchaseDate,
-    firmwareVersion: 'v4.2.0-MIG-Signed',
-    gitCommit: '8f91c4e2',
-    bomVersion: `BOM-${model}`,
-    contractCode: 'HĐ-MIG-ASSET',
+    manufacturingOrder: NO_DATA,
+    factory: 'Tài sản công ty',
+    productionDate: NO_DATA,
+    firmwareVersion: NO_DATA,
+    gitCommit: NO_DATA,
+    bomVersion: NO_DATA,
+    contractCode: NO_DATA,
     customerName: `${holderDept} (${safeText(asset.entity, 'MIG')})`,
     installationSite: location,
     deliveryDate: purchaseDate,
     warrantyExpireDate: warrantyUntil,
-    warrantyStatus: 'ACTIVE',
+    warrantyStatus: warrantyState(warrantyUntil),
     supportTicketsCount: 0,
-    lotComponents: [
-      {
-        partName: model === 'STD' ? 'Mainboard MCU' : model,
-        lotCode: `LOT-${assetCode}`,
-        supplier: 'MIG / Meritronics',
-        origin: 'Tự chủ Thiết kế Việt Nam',
-      },
-    ],
-    processHistory: [
-      {
-        stepIndex: 1,
-        stepName: 'Kiểm tra xuất xưởng OQC & Cấp mã QR định danh',
-        timestamp: purchaseDate,
-        operator: 'Phòng QA/QC MIG',
-        lineName: 'Line 01',
-        result: 'PASS',
-        notes: safeText(asset.specsSummary),
-      },
-    ],
+    lotComponents: [],
+    processHistory: [],
   };
 }
 
@@ -66,29 +59,22 @@ export function traceRecordFromWarranty(ticket: ERPWarrantyTicket): SerialTraceI
   const handover = safeText(ticket.handoverDate);
   return {
     serialNumber,
-    productCode: safeText(ticket.productCode, 'MIG-IOT'),
-    productName: safeText(ticket.productName, 'Thiết bị Điện tử Chuyên dụng MIG'),
-    manufacturingOrder: 'MO-2026-WARRANTY',
-    factory: 'Nhà máy Meritronics Sài Gòn (Đồng Nai)',
-    productionDate: 'Chưa cập nhật',
-    firmwareVersion: safeText(ticket.softwareVersion, 'v4.1.8-OTA'),
-    gitCommit: 'a42b901c',
-    bomVersion: 'BOM-REV3.2',
+    productCode: safeText(ticket.productCode, NO_DATA),
+    productName: safeText(ticket.productName || ticket.modelOrSoftwareName, 'Thiết bị MIG'),
+    manufacturingOrder: NO_DATA,
+    factory: 'Theo phiếu bảo hành',
+    productionDate: NO_DATA,
+    firmwareVersion: safeText(ticket.softwareVersion, NO_DATA),
+    gitCommit: NO_DATA,
+    bomVersion: NO_DATA,
     contractCode: safeText(ticket.contractCode),
     customerName: safeText(ticket.customerName, 'Khách hàng'),
     installationSite: safeText(ticket.installationSite, 'Hiện trường Khách hàng'),
     deliveryDate: handover || 'Chưa có ngày bàn giao',
     warrantyExpireDate: safeText(ticket.warrantyExpireDate, 'Chưa cập nhật'),
-    warrantyStatus: ticket.warrantyStatus === 'OUT_OF_WARRANTY' ? 'EXPIRED' : 'ACTIVE',
+    warrantyStatus: ticket.warrantyStatus === 'OUT_OF_WARRANTY' ? 'EXPIRED' : warrantyState(safeText(ticket.warrantyExpireDate)),
     supportTicketsCount: 1,
-    lotComponents: [
-      {
-        partName: 'Bo mạch chính SMT',
-        lotCode: 'LOT-2026-MIG',
-        supplier: 'Meritronics VN',
-        origin: 'Sản xuất tại Việt Nam',
-      },
-    ],
+    lotComponents: [],
     processHistory: [
       {
         stepIndex: 1,
@@ -96,9 +82,34 @@ export function traceRecordFromWarranty(ticket: ERPWarrantyTicket): SerialTraceI
         timestamp: received,
         operator: safeText(ticket.assignedEngineer, 'Kỹ thuật MIG'),
         lineName: 'Trung tâm Bảo hành MIG',
-        result: 'PASS',
         notes: safeText(ticket.solution || ticket.technicalDiagnosis),
       },
     ],
+  };
+}
+
+/** Serial đã bàn giao theo biên bản nghiệm thu mà chưa có phiếu bảo hành hay thẻ tài sản. */
+export function traceRecordFromOwner(owner: SerialOwner): SerialTraceInfo {
+  return {
+    serialNumber: owner.serialNumber,
+    productCode: NO_DATA,
+    productName: owner.productName,
+    manufacturingOrder: NO_DATA,
+    factory: 'Theo biên bản bàn giao',
+    productionDate: NO_DATA,
+    firmwareVersion: NO_DATA,
+    gitCommit: NO_DATA,
+    bomVersion: NO_DATA,
+    contractCode: owner.contractCode,
+    customerName: owner.customerName,
+    installationSite: owner.installationSite || 'Chưa rõ vị trí',
+    deliveryDate: owner.handoverDate || 'Chưa có ngày bàn giao',
+    warrantyExpireDate: owner.warrantyExpireDate
+      ? `${owner.warrantyExpireDate}${owner.warrantyMonthsAssumed ? ' (đã tạm tính 12 tháng)' : ''}`
+      : 'Chưa cập nhật',
+    warrantyStatus: !owner.warrantyKnown ? 'UNKNOWN' : owner.warrantyActive ? 'ACTIVE' : 'EXPIRED',
+    supportTicketsCount: 0,
+    lotComponents: [],
+    processHistory: [],
   };
 }

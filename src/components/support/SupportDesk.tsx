@@ -78,6 +78,8 @@ interface PendingFile {
   progress: number;
 }
 
+const LOAD_FAILED = 'Không tải được danh sách phiếu góp ý. Kiểm tra mạng rồi tải lại trang.';
+
 const emptyDraft = (): TicketDraft => {
   const route = getSupportRouteContext();
   return {
@@ -169,7 +171,7 @@ export const SupportDesk: React.FC = () => {
 
   useEffect(() => {
     if (!currentUser || !auth.currentUser) return;
-    return watchMyTickets(auth.currentUser.uid, setMyTickets, () => setMyTickets([]));
+    return watchMyTickets(auth.currentUser.uid, setMyTickets, () => setError(LOAD_FAILED));
   }, [currentUser]);
 
   useEffect(() => {
@@ -177,8 +179,8 @@ export const SupportDesk: React.FC = () => {
       setScopedTickets([]);
       return;
     }
-    if (operator || executive) return watchAllTickets(setScopedTickets, () => setScopedTickets([]));
-    if (deptHead) return watchDepartmentTickets(currentUser.departmentCode, setScopedTickets, () => setScopedTickets([]));
+    if (operator || executive) return watchAllTickets(setScopedTickets, () => setError(LOAD_FAILED));
+    if (deptHead) return watchDepartmentTickets(currentUser.departmentCode, setScopedTickets, () => setError(LOAD_FAILED));
     return;
   }, [currentUser, canSeeOthers, operator, executive, deptHead]);
 
@@ -300,6 +302,8 @@ function Composer({ onCreated, onError }: { onCreated: (ticket: SupportTicket) =
   );
   const [files, setFiles] = useState<PendingFile[]>([]);
   const [busy, setBusy] = useState(false);
+  // Phiếu đã tạo nhưng tệp chưa lên được: bấm gửi lại chỉ gửi tiếp tệp, không tạo phiếu thứ hai.
+  const [created, setCreated] = useState<SupportTicket | null>(null);
   const [recording, setRecording] = useState<{ stop: () => Promise<File>; cancel: () => void } | null>(null);
 
   useEffect(() => {
@@ -358,9 +362,9 @@ function Composer({ onCreated, onError }: { onCreated: (ticket: SupportTicket) =
     }
     setBusy(true);
     onError('');
-    let createdCode = '';
+    let createdCode = created?.code || '';
     try {
-      const ticket = await createSupportTicket({
+      const ticket = created || await createSupportTicket({
         ...draft,
         reporterUid: currentUser.id,
         reporterName: currentUser.fullName,
@@ -371,6 +375,7 @@ function Composer({ onCreated, onError }: { onCreated: (ticket: SupportTicket) =
         reporterKind: draft.reporterKind,
       });
       createdCode = ticket.code;
+      setCreated(ticket);
       if (files.length > 0) {
         const uid = auth.currentUser?.uid || '';
         if (!uid) throw new Error('Phiên đăng nhập chưa sẵn sàng. Hãy đăng nhập lại rồi gửi phiếu.');
@@ -379,7 +384,9 @@ function Composer({ onCreated, onError }: { onCreated: (ticket: SupportTicket) =
           const file = await compressImageFile(item.file);
           const sizeIssue = supportFileSizeIssue(file);
           if (sizeIssue) throw new Error(sizeIssue);
-          prepared.push({ item, file, leaf: supportFileLeaf(item.id, file.name) });
+          // Mỗi lần gửi một mã tệp mới, gửi lại không đụng tệp đã lên dở.
+          const uploadId = newReplyUploadId();
+          prepared.push({ item, file, uploadId, leaf: supportFileLeaf(uploadId, file.name) });
         }
         await grantSupportUpload(
           ticket.id,
@@ -394,7 +401,7 @@ function Composer({ onCreated, onError }: { onCreated: (ticket: SupportTicket) =
           for (const row of prepared) {
             const uploaded = await uploadSupportFile({
               ticketId: ticket.id,
-              fileId: row.item.id,
+              fileId: row.uploadId,
               file: row.file,
               uploaderUid: uid,
               alreadyPrepared: true,
@@ -403,7 +410,7 @@ function Composer({ onCreated, onError }: { onCreated: (ticket: SupportTicket) =
               },
             });
             attachments.push({
-              id: row.item.id,
+              id: row.uploadId,
               name: uploaded.name,
               contentType: uploaded.contentType,
               size: uploaded.size,
@@ -412,20 +419,25 @@ function Composer({ onCreated, onError }: { onCreated: (ticket: SupportTicket) =
           }
         } catch (uploadError) {
           if (attachments.length > 0) {
-            await addReporterMessage(ticket, 'Tệp đính kèm khi gửi phiếu.', attachments).catch(() => undefined);
+            // Tệp đã gắn vào phiếu thì bỏ khỏi danh sách chờ, bấm gửi lại chỉ gửi phần còn thiếu.
+            const sent = new Set(prepared.filter((row) => attachments.some((file) => file.id === row.uploadId)).map((row) => row.item.id));
+            await addReporterMessage(ticket, 'Tệp đính kèm khi gửi phiếu.', attachments)
+              .then(() => setFiles((prev) => prev.filter((entry) => !sent.has(entry.id))))
+              .catch(() => undefined);
           }
           throw uploadError;
         }
         await addReporterMessage(ticket, 'Tệp đính kèm khi gửi phiếu.', attachments);
       }
       clearSavedDraft();
+      setCreated(null);
       setDraft(emptyDraft());
       onCreated(ticket);
     } catch (err) {
       const raw = err instanceof Error ? err.message : '';
       const prefix = createdCode ? `Đã tạo phiếu ${createdCode}. ` : '';
       const known = raw.startsWith('Tệp vượt') || raw.startsWith('Chưa cấu hình') || raw.startsWith('Nhập ') || raw.startsWith('Với ') || raw.startsWith('Phiên ') || raw.startsWith('Chưa bật') || raw.startsWith('Email chưa') || raw.startsWith('Tài khoản') || raw.startsWith('Không thấy phiếu') || raw.startsWith('Không cấp') || raw.startsWith('Bạn không') || raw.startsWith('Chỉ nhận') || raw.startsWith('Tên tệp') || raw.startsWith('Mỗi ') || raw.startsWith('Mã phiếu') || raw.startsWith('Cần đăng nhập') || raw.startsWith('Đường dẫn');
-      onError(known ? `${prefix}${raw}` : (createdCode ? `${prefix}Phiếu đã lưu nhưng chưa đính kèm được file. Hãy thử lại.` : 'Không gửi được phiếu hoặc tệp đính kèm. Hãy thử lại.'));
+      onError(known ? `${prefix}${raw}` : (createdCode ? `${prefix}Phiếu đã lưu nhưng chưa đính kèm được tệp. Bấm gửi lần nữa để gửi tiếp tệp vào phiếu này.` : 'Không gửi được phiếu hoặc tệp đính kèm. Hãy thử lại.'));
     } finally {
       setBusy(false);
     }
@@ -590,7 +602,7 @@ function Composer({ onCreated, onError }: { onCreated: (ticket: SupportTicket) =
         Hệ thống tự ghi người gửi, phòng ban, vai trò, địa chỉ màn hình, trình duyệt, kích thước màn hình và phiên bản ứng dụng. Bạn không cần nhập các mục này.
       </p>
       <button type="submit" disabled={busy} className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-indigo-600 px-3 py-2.5 text-xs font-bold text-white hover:bg-indigo-700 disabled:opacity-60">
-        <Send className="h-3.5 w-3.5" /> {busy ? 'Đang gửi...' : 'Gửi phiếu góp ý'}
+        <Send className="h-3.5 w-3.5" /> {busy ? 'Đang gửi...' : created ? `Gửi tiếp tệp cho phiếu ${created.code}` : 'Gửi phiếu góp ý'}
       </button>
     </form>
   );

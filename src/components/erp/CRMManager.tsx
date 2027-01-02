@@ -3,7 +3,8 @@ import { DraftRestoreNotice } from '../common/DraftRestoreNotice';
 import { useDraftAutosave } from '../../hooks/useDraftAutosave';
 import React, { useState, useRef } from 'react';
 import { useERP } from '../../context/ERPContext';
-import { vietnamYear } from '../../utils/vietnamYear';
+import { vietnamIso, vietnamYear } from '../../utils/vietnamYear';
+import { saveErrorText } from '../../utils/saveErrorText';
 import { nextSeriesCode, nextSeriesCodes } from '../../utils/seriesCode';
 import { csvImportIssue, CSV_IMPORT_MAX_BYTES } from '../../utils/uploadLimits';
 import { downloadXlsx, readXlsxMatrix, xlsxFailureMessage } from '../../utils/xlsxExport';
@@ -360,7 +361,7 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
     ]);
 
     void downloadXlsx(
-      `Danh_Ba_Khach_Hang_B2B_MIG_${new Date().toISOString().slice(0, 10)}.xlsx`,
+      `Danh_Ba_Khach_Hang_B2B_MIG_${vietnamIso()}.xlsx`,
       [headers, ...rows],
       { sheetName: 'Khách hàng' }
     )
@@ -708,6 +709,11 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
   // ============================================================================
   // SINGLE CREATE HANDLERS
   // ============================================================================
+  // Đổi loại đơn, đổi bước ngay trên bảng: lưu không được thì phải báo, nếu không ô chọn chỉ lặng lẽ quay về giá trị cũ.
+  const saveLeadChange = (next: ERPLead) => {
+    upsertLead(next).catch((error: unknown) => onShowToast(saveErrorText(error, 'Chưa lưu được thay đổi của cơ hội. Thử lại sau.'), 'error'));
+  };
+
   const handleCreateLead = async (e: React.FormEvent) => {
     e.preventDefault();
     const resolved = resolveLeadCustomer({
@@ -1031,7 +1037,7 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
                         entity={lead.entity}
                         value={lead.orderType}
                         onChange={(orderType) =>
-                          upsertLead({ ...lead, orderType, updatedAt: new Date().toISOString() })
+                          saveLeadChange({ ...lead, orderType, updatedAt: new Date().toISOString() })
                         }
                       />
                       <FeasibilityActions lead={lead} onToast={onShowToast} />

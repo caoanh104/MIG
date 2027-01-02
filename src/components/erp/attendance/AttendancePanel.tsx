@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useERP } from '../../../context/ERPContext';
+import { vietnamIso } from '../../../utils/vietnamYear';
 import { auth } from '../../../lib/firebase';
 import { readCalendar, readLock, subscribeDepartment, subscribeEntity, subscribeMine } from '../../../lib/attendanceApi';
 import { DEFAULT_CALENDAR, entityCode, isBoardActor, isHrActor, type AttendanceDoc, type AttActor, type CalendarDoc, type EntityCode, type LeaveDoc, type LockDoc, type OtDoc, type QuotaDoc, type TimesheetDoc, type WorkCalendar } from '../../../utils/attendance';
@@ -56,7 +57,7 @@ const AttendancePanel: React.FC<Props> = ({ selectedEntity, onShowToast }) => {
   }, [actor, entity, hr, head, uid]);
 
   const [extraLock, setExtraLock] = useState<LockDoc | null>(null);
-  const lockMonth = new Date().toISOString().slice(0, 7);
+  const lockMonth = vietnamIso().slice(0, 7);
   useEffect(() => {
     if (hr) return undefined;
     let stop = false;

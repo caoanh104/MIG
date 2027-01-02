@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { PackageCheck } from 'lucide-react';
 import { downloadXlsx, xlsxFailureMessage } from '../../../utils/xlsxExport';
+import { vietnamIso } from '../../../utils/vietnamYear';
 import { gateMilestoneLabel } from '../../../utils/gateReviews';
 import { teamsOfUnit } from '../../../utils/orgTeams';
 import {
@@ -51,7 +52,7 @@ type Form = {
   description: string;
 };
 
-const today = () => new Date().toISOString().slice(0, 10);
+const today = () => vietnamIso();
 const EMPTY: Form = { productName: '', productCode: '', version: '', documents: '', handoverDate: today(), teamId: '', ideaId: '', gateReviewId: '', description: '' };
 
 const toneOf = (stage: HandoverStage) =>

@@ -1,6 +1,7 @@
 import React, { useMemo } from 'react';
 import { legacyPicks } from '../../../utils/loginProfiles';
 import { useERP } from '../../../context/ERPContext';
+import { vietnamIso } from '../../../utils/vietnamYear';
 import { concurrentLinks, concurrentLabel, isOwnPrimaryUnit } from '../../../utils/deptMembership';
 import { collectSecondments } from '../../../utils/personnelSecondment';
 import { DEPARTMENT_LABELS, isDepartmentCode } from '../../../utils/secondmentDept';
@@ -20,7 +21,7 @@ interface Props {
   onChange: (ids: string[]) => void;
 }
 
-const todayIso = () => new Date().toISOString().slice(0, 10);
+const todayIso = () => vietnamIso();
 const deptLabel = (code: string) => (isDepartmentCode(code) ? DEPARTMENT_LABELS[code] : code);
 
 /**

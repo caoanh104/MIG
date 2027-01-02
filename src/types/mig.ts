@@ -153,7 +153,7 @@ export interface SerialTraceInfo {
     timestamp: string;
     operator: string;
     lineName: string;
-    result: 'PASS' | 'FAIL' | 'REWORK';
+    result?: 'PASS' | 'FAIL' | 'REWORK';
     notes?: string;
   }[];
   contractCode: string;
@@ -161,7 +161,8 @@ export interface SerialTraceInfo {
   deliveryDate: string;
   installationSite: string;
   warrantyExpireDate: string;
-  warrantyStatus: 'ACTIVE' | 'EXPIRED' | 'UNDER_REPAIR';
+  /** UNKNOWN: chưa ghi hạn bảo hành. */
+  warrantyStatus: 'ACTIVE' | 'EXPIRED' | 'UNDER_REPAIR' | 'UNKNOWN';
   supportTicketsCount: number;
 }
 

@@ -7,8 +7,11 @@ import {
   quarterLabel,
   startOfYear,
   vietnamDate,
+  vietnamIso,
   vietnamYear,
 } from './vietnamYear';
+import { depositStatus } from './contractGates';
+import { shipmentCode } from './shipments';
 
 const last = new Date('2026-12-31T23:59:00+07:00');
 const first = new Date('2027-01-01T00:01:00+07:00');
@@ -60,3 +63,17 @@ walk('src');
 assert.deepEqual(offenders.filter((item) => !item.startsWith('src/utils/serialTraceSafe.ts')), []);
 
 console.log('vietnamYear.test.ts: all assertions passed');
+
+// Giao thừa theo giờ Việt Nam: 00:30 ngày 01/01/2027 là 17:30 ngày 31/12/2026 giờ quốc tế.
+{
+  const lateEve = new Date('2026-12-31T16:30:00Z');
+  const afterMidnight = new Date('2026-12-31T17:30:00Z');
+  assert.equal(vietnamIso(lateEve), '2026-12-31');
+  assert.equal(vietnamIso(afterMidnight), '2027-01-01');
+  assert.match(shipmentCode('NHAP', lateEve.toISOString(), () => 0.5), /^NK-2026-/);
+  assert.match(shipmentCode('XUAT', afterMidnight.toISOString(), () => 0.5), /^XK-2027-/, 'mã lô không lùi về năm cũ');
+  // Cọc hạn 31/12/2026: sáng 01/01 đã quá hạn, dù giờ quốc tế còn là 31/12.
+  const contract = { id: 'ct', depositRequirement: { amountVnd: 100, dueDate: '2026-12-31' } } as unknown as Parameters<typeof depositStatus>[0];
+  assert.equal(depositStatus(contract, [], vietnamIso(lateEve)).overdue, false);
+  assert.equal(depositStatus(contract, [], vietnamIso(afterMidnight)).overdue, true);
+}

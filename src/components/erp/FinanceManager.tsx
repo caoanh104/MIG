@@ -617,7 +617,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
               }}
               className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0"
             >
-              <Plus className="w-3.5 h-3.5" /> + Lập Phiếu Thu
+              <Plus className="w-3.5 h-3.5" /> Lập Phiếu Thu
             </button>
             <button
               disabled={!mayPrepareFinance}
@@ -635,7 +635,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
               }}
               className="px-3.5 py-2 bg-red-600 hover:bg-red-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0"
             >
-              <Plus className="w-3.5 h-3.5" /> + Lập Phiếu Chi
+              <Plus className="w-3.5 h-3.5" /> Lập Phiếu Chi
             </button>
           </div>
         </div>
