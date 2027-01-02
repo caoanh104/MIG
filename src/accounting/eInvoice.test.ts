@@ -12,6 +12,7 @@ import {
   invoicePayload,
   invoiceTotals,
   invoiceXml,
+  lateInvoiceNotice,
   nextInvoiceNumber,
   outputVatLedger,
   overInvoicedNotice,
@@ -199,6 +200,22 @@ const replacement: EInvoice = { ...moved, originalInvoice: 'C26TMV số 12 ngày
 assert.equal(hasExpiredRate(replacement), false);
 assert.equal(validateInvoice(replacement), null);
 assert.equal(readInvoice(JSON.parse(JSON.stringify(invoicePayload(replacement))))?.originalInvoice, 'C26TMV số 12 ngày 20/12/2026');
+// Hàng giao tới hết 31/12/2026, tháng 1/2027 mới lập hóa đơn: vẫn 8% khi kế toán ghi ngày giao; giao từ 01/01/2027 thì không.
+const late2026: EInvoice = { ...moved, deliveryDate: '2026-12-31' };
+assert.equal(hasExpiredRate(late2026), false);
+assert.equal(validateInvoice(late2026), null);
+assert.equal(invoiceTotals(late2026.lines).total, 108_000_000);
+assert.match(lateInvoiceNotice(late2026), /lập muộn hơn ngày giao, hỏi kế toán trưởng/);
+const delivered2027: EInvoice = { ...moved, deliveryDate: '2027-01-01' };
+assert.equal(hasExpiredRate(delivered2027), true);
+assert.match(validateInvoice(delivered2027) || '', /ghi ngày giao hàng/);
+assert.equal(hasExpiredRate({ ...moved, deliveryDate: '' }), true, 'trống thì theo ngày lập');
+assert.equal(lateInvoiceNotice({ ...moved, deliveryDate: '' }), '');
+assert.equal(lateInvoiceNotice({ ...moved, deliveryDate: moved.issueDate }), '');
+assert.equal(newYear.deliveryDate, '', 'hóa đơn tạo từ hợp đồng không tự điền ngày giao');
+assert.equal(newYearRequest.deliveryDate, '');
+assert.equal(readInvoice(JSON.parse(JSON.stringify(invoicePayload(late2026))))?.deliveryDate, '2026-12-31');
+assert.equal(readInvoice({ ...invoicePayload(lastDay), deliveryDate: undefined })?.deliveryDate, '', 'bản lưu cũ thiếu ô này');
 // Bản lưu cũ chưa có ô hóa đơn cũ vẫn mở được.
 const { originalInvoice: _none, ...legacy } = invoicePayload(lastDay) as Record<string, unknown>;
 assert.equal(readInvoice(legacy)?.originalInvoice, '');

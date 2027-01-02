@@ -14,6 +14,7 @@ import {
   invoicePayload,
   invoiceTotals,
   invoiceXml,
+  lateInvoiceNotice,
   mayUseReducedRate,
   nextInvoiceNumber,
   outputVatLedger,
@@ -373,6 +374,7 @@ function emptyLine(rate: TaxRate = '10%'): InvoiceLine {
 
 function InvoiceEditor({ invoice, onChange, onCancel, onSave, busy }: { invoice: EInvoice; onChange: (next: EInvoice) => void; onCancel: () => void; onSave: (inv: EInvoice) => void; busy: boolean }) {
   const totals = invoiceTotals(invoice.lines, invoice.taxRounding);
+  const lateNotice = lateInvoiceNotice(invoice);
   const setBuyer = (patch: Partial<EInvoice['buyer']>) => onChange({ ...invoice, buyer: { ...invoice.buyer, ...patch } });
   const setLine = (index: number, patch: Partial<InvoiceLine>) => onChange(withLines(invoice, invoice.lines.map((l, i) => (i === index ? { ...l, ...patch } : l))));
   const field = (label: string, value: string, onValue: (v: string) => void, width = 'w-56') => (
@@ -388,6 +390,10 @@ function InvoiceEditor({ invoice, onChange, onCancel, onSave, busy }: { invoice:
           Ngày lập
           <input type="date" value={invoice.issueDate} onChange={(e) => onChange(withIssueDate(invoice, e.target.value))} className={cls} />
         </label>
+        <label className="flex flex-col gap-1 font-semibold">
+          Ngày giao hàng / hoàn thành (trống = ngày lập)
+          <input type="date" value={invoice.deliveryDate || ''} onChange={(e) => onChange({ ...invoice, deliveryDate: e.target.value })} className={cls} />
+        </label>
         {field('Hình thức thanh toán', invoice.paymentMethod, (v) => onChange({ ...invoice, paymentMethod: v }), 'w-32')}
         <div className="text-slate-500 self-end pb-2">
           Ký hiệu {invoice.series} · Người bán: {invoice.seller.name} · MST {invoice.seller.taxId}
@@ -402,9 +408,12 @@ function InvoiceEditor({ invoice, onChange, onCancel, onSave, busy }: { invoice:
         {field('Email nhận hóa đơn', invoice.buyer.email || '', (v) => setBuyer({ email: v }))}
         {field('Điều chỉnh, thay thế cho hóa đơn cũ (ký hiệu, số, ngày)', invoice.originalInvoice || '', (v) => onChange({ ...invoice, originalInvoice: v }), 'w-96')}
       </div>
+      {lateNotice && (
+        <div role="alert" className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-amber-950">{lateNotice}</div>
+      )}
       {hasExpiredRate(invoice) && (
         <div role="alert" className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-amber-950">
-          <span>{REDUCED_VAT_ENDED} Nếu đây là hóa đơn điều chỉnh, thay thế cho hóa đơn cũ thì ghi hóa đơn cũ vào ô phía trên để giữ 8%.</span>
+          <span>{REDUCED_VAT_ENDED} Muốn giữ 8%: ghi ngày giao hàng nếu đã giao hoặc hoàn thành trong năm 2026, hoặc ghi hóa đơn cũ nếu đây là hóa đơn điều chỉnh, thay thế.</span>
           <button type="button" onClick={() => onChange(withCurrentRates(invoice))} className="rounded-lg bg-amber-700 px-2 py-1 font-bold text-white">
             Đổi các dòng 8% sang 10%
           </button>
