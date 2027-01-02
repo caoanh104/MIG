@@ -93,12 +93,17 @@ export function warehouseOrders(lines: readonly StockLine[], to: string): Set<st
 /** Nhắc khi tài khoản nhận giá thành không khớp đường đi của hàng. */
 export function stockDestinationNotes(orders: readonly OrderCostInput[], lines: readonly StockLine[], period: DateRange): string[] {
   const viaStock = warehouseOrders(lines, period.to);
-  const received = new Set(lines.filter((l) => l.purpose === FINISHED_GOODS_PURPOSE && l.date >= period.from && l.date <= period.to).map((l) => l.contractCode));
+  const receipts = lines.filter((l) => l.purpose === FINISHED_GOODS_PURPOSE && l.date <= period.to);
+  const everReceived = new Set(receipts.map((l) => l.contractCode));
+  const received = new Set(receipts.filter((l) => l.date >= period.from).map((l) => l.contractCode));
   const done = orders.filter((order) => order.status !== 'WIP');
   const direct = done.filter((order) => order.finishedAccount === '632' && viaStock.has(order.contractCode)).map((order) => order.contractCode);
-  const empty = done.filter((order) => order.finishedAccount === '155' && !received.has(order.contractCode)).map((order) => order.contractCode);
+  const toStock = done.filter((order) => order.finishedAccount === '155').map((order) => order.contractCode);
+  const empty = toStock.filter((code) => !everReceived.has(code));
+  const earlier = toStock.filter((code) => everReceived.has(code) && !received.has(code));
   const notes: string[] = [];
   if (direct.length) notes.push(`Đơn ${direct.join(', ')} có hàng đi qua kho thành phẩm. Chọn 155 Thành phẩm: phiếu xuất bán đã tự ghi giá vốn 632, kết chuyển thẳng vào 632 nữa là ghi hai lần.`);
-  if (empty.length) notes.push(`Đơn ${empty.join(', ')} đưa giá thành vào 155 nhưng trong kỳ không có phiếu nhập kho "Thành phẩm sản xuất xong" ghi mã đơn này. Lập phiếu nhập kho, hoặc chọn 632 nếu giao thẳng cho khách.`);
+  if (empty.length) notes.push(`Đơn ${empty.join(', ')} đưa giá thành vào 155 nhưng chưa có phiếu nhập kho "Thành phẩm sản xuất xong" nào ghi mã đơn này. Lập phiếu nhập kho, hoặc chọn 632 nếu giao thẳng cho khách.`);
+  if (earlier.length) notes.push(`Đơn ${earlier.join(', ')} nhập kho thành phẩm từ trước kỳ này, trong kỳ không nhập thêm. Giá thành lập ở kỳ này không tự chia vào phiếu nhập cũ được: nên tính giá thành trong đúng tháng nhập kho.`);
   return notes;
 }

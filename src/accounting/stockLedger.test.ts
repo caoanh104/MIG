@@ -211,7 +211,10 @@ for (const [year, regime] of [[2026, 'TT99'], [2025, 'TT200']] as const) {
   const order = (contractCode: string, finishedAccount: '155' | '632', status: 'DONE' | 'WIP' = 'DONE') => ({ contractCode, finishedAccount, status });
   assert.match(stockDestinationNotes([order('HD-A', '632')], lines, range)[0], /HD-A có hàng đi qua kho thành phẩm/);
   assert.deepEqual(stockDestinationNotes([order('HD-A', '155'), order('HD-C', '632'), order('HD-A', '632', 'WIP')], lines, range), []);
-  assert.match(stockDestinationNotes([order('HD-C', '155')], lines, range)[0], /không có phiếu nhập kho/);
+  assert.match(stockDestinationNotes([order('HD-C', '155')], lines, range)[0], /HD-C đưa giá thành vào 155 nhưng chưa có phiếu nhập kho/);
+  // Hàng nhập tháng trước: không bảo chuyển sang 632 (sẽ ghi giá vốn hai lần), chỉ nhắc tính đúng tháng.
+  const january = stockDestinationNotes([order('HD-A', '155')], lines, { from: '2027-01-01', to: '2027-01-31' });
+  assert.ok(january.length === 1 && /nhập kho thành phẩm từ trước kỳ này/.test(january[0]) && !/632/.test(january[0]), january.join());
 
   // Tính giá thành khi kho chưa khóa: chặn; khóa rồi thì cho; không có quyền xem kho thì không chặn.
   const block = (over: Partial<StockSource>) => stockCostingBlock({ status: 'ready', truncated: false, settings: stockSettings(null), lines, ...over }, range.to);

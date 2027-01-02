@@ -50,7 +50,7 @@ export default function CostingPanel({ entries, stock, entity, todayIso, mayPrep
   const [quarter, setQuarter] = useState(Math.floor((Number(todayIso.slice(5, 7)) - 1) / 3) + 1);
   const [basis, setBasis] = useState<AllocationBasis>(DEFAULT_COSTING_CONFIG.basis);
   const [wipMethod, setWipMethod] = useState<WipMethod>(DEFAULT_COSTING_CONFIG.wipMethod);
-  const [inputs, setInputs] = useState<Record<string, OrderCostInput>>({});
+  const [inputs, setInputs] = useState<Record<string, Partial<OrderCostInput>>>({});
   const [extra, setExtra] = useState('');
   const [busy, setBusy] = useState(false);
   const range = periodBounds({ mode, year, month, quarter, customFrom: '', customTo: '' });
@@ -65,7 +65,8 @@ export default function CostingPanel({ entries, stock, entity, todayIso, mayPrep
   // Đơn đã có phiếu nhập kho thành phẩm hoặc xuất bán từ kho thì giá thành vào 155, giá vốn lấy từ phiếu xuất bán.
   const viaStock = useMemo(() => warehouseOrders(stock.lines, range?.to || ''), [stock.lines, range?.to]);
   const blank = (code: string): OrderCostInput => ({ contractCode: code, status: 'WIP', finishedAccount: viaStock.has(code) ? '155' : '632' });
-  const orders: OrderCostInput[] = codes.map((code) => inputs[code] || blank(code));
+  // Chỉ giữ ô người dùng đã nhập: sửa đơn lúc kho chưa đọc xong thì tài khoản nhận vẫn theo kho khi đọc xong.
+  const orders: OrderCostInput[] = codes.map((code) => ({ ...blank(code), ...inputs[code] }));
   const result = useMemo(
     () => (range ? runCosting({ ledger, entries, period: range, orders, config }) : null),
     [ledger, entries, range?.from, range?.to, JSON.stringify(orders), config]
@@ -86,7 +87,7 @@ export default function CostingPanel({ entries, stock, entity, todayIso, mayPrep
   const waitingCosting = useMemo(() => pendingCosting(entries, entity), [entries, entity]);
 
   const patch = (code: string, next: Partial<OrderCostInput>) =>
-    setInputs((prev) => ({ ...prev, [code]: { ...(prev[code] || blank(code)), ...next } }));
+    setInputs((prev) => ({ ...prev, [code]: { ...prev[code], ...next } }));
 
   const saveJournal = async (lines: StoredJournalLine[], note: string, purpose: string, more: Record<string, unknown> = {}) => {
     if (!range || !lines.length) return;

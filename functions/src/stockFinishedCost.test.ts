@@ -201,6 +201,27 @@ async function moving() {
   }
 }
 
+/** Kiểm kê thừa không gõ đơn giá lấy giá bình quân: đổi giá thành thì phần thừa đổi theo; gõ đơn giá thì giữ nguyên. */
+async function surplus() {
+  for (const method of ['BQ_TUC_THOI', 'BQ_THANG'] as const) {
+    const k = lab();
+    await k.setup(['TP1', 'TP2']);
+    await k.ok('kt', { action: 'settingsSave', costMethod: method });
+    await k.post('NHAP', 'SX_HOAN_THANH', '2026-11-05', [['TP1', 10, 100], ['TP2', 10, 100]], { contractId: 'HD-A' });
+    const count = await k.post('KIEM_KE', '', '2026-11-10', [['TP1', 12], ['TP2', 12, 70]]);
+    const out = await k.post('XUAT', 'BAN_HANG', '2026-11-12', [['TP1', 4]]);
+    assert.deepEqual((k.get(count).lines as Doc[]).map((l) => l.amount), [200, 140]);
+    // Giá thành 30.000 cho 20 cái = 1.500 một cái: thừa 2 cái TP1 = 3.000, TP2 giữ 140; xuất 4 cái = 6.000, còn 8 cái = 12.000.
+    k.costing('GT-1', '2026-11-30', [['HD-A', 30_000]]);
+    await k.ok('kt', apply);
+    assert.deepEqual((k.get(count).lines as Doc[]).map((l) => l.amount), [3_000, 140], method);
+    assert.deepEqual([amount(k.get(out)), k.get(itemDocId('MIG', 'TP1')).value], [6_000, 12_000], method);
+    k.consistent(`kiểm kê thừa ${method}`);
+    await k.ok('kt', { action: 'periodClose', period: '2026-11' });
+    assert.deepEqual([amount(k.get(out)), k.get(itemDocId('MIG', 'TP1')).value], [6_000, 12_000], `${method} khóa sổ`);
+  }
+}
+
 /** Các trường hợp từ chối hoặc bỏ qua, kèm lời giải thích. */
 async function refusals() {
   const k = lab();
@@ -269,7 +290,8 @@ async function against() {
         have.K1 -= qty;
         have.K2 += qty;
       } else if (pick === 2 && have.K1 > 0) {
-        const counted = rnd(have.K1 + 1);
+        // Bình quân tháng: phần thừa lúc ghi lấy giá tạm trong tháng, gõ đúng giá từ đầu cũng ra số khác, nên chỉ thử thiếu (phần thừa ở surplus()).
+        const counted = rnd(have.K1 + (method === 'BQ_TUC_THOI' ? 6 : 1));
         plan.push({ type: 'KIEM_KE', purpose: '', date, lines: [['TP1', counted]] });
         have.K1 = counted;
       } else {
@@ -309,6 +331,7 @@ async function against() {
 async function main() {
   await monthly();
   await moving();
+  await surplus();
   await refusals();
   await against();
   console.log('stockFinishedCost.test.ts: passed');

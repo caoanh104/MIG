@@ -182,6 +182,25 @@ export function splitFinishedCost(docs: readonly Doc[], vouchers: readonly Doc[]
   return out;
 }
 
+/**
+ * Phần thừa kiểm kê không gõ đơn giá (atAverage) lấy lại giá bình quân của tháng, tính trên tồn đầu và hàng nhập khác.
+ * Ghi tiền mới vào `out`, trả danh sách dòng của tháng với tiền đã đổi.
+ */
+function surplusAtAverage(open: { qty: number; value: number }, moves: Doc[], out: Record<string, number>): Doc[] {
+  let { qty, value } = open;
+  for (const m of moves) {
+    if (m.direction !== 'IN' || m.leg === 'TRANSFER' || m.atAverage === true) continue;
+    qty = r3(qty + n0(m.qty));
+    value += n0(m.amount);
+  }
+  if (!(qty > 0)) return moves;
+  return moves.map((m) => {
+    if (m.atAverage !== true) return m;
+    out[text(m.id)] = money((n0(m.qty) * value) / qty);
+    return { ...m, amount: out[text(m.id)] };
+  });
+}
+
 export interface RecostInput {
   /** Mọi dòng thẻ kho của một vật tư, từ trước tới nay. */
   moves: Doc[];
@@ -213,7 +232,7 @@ export function recostItem(input: RecostInput): Record<string, number> {
       value += sign * n0(m.amount);
     }
     for (const p of [...new Set(moves.map((m) => text(m.period)).filter((x) => x >= period))].sort()) {
-      const cost = costItemMonth({ qty, value }, moves.filter((m) => m.period === p), method);
+      const cost = costItemMonth({ qty, value }, surplusAtAverage({ qty, value }, moves.filter((m) => m.period === p), out), method);
       Object.assign(out, cost.amounts);
       qty = cost.closeQty;
       value = cost.closeValue;
@@ -232,6 +251,7 @@ export function recostItem(input: RecostInput): Record<string, number> {
       continue;
     }
     if (m.direction === 'IN') {
+      if (reprice && m.atAverage === true && qty > 0) out[id] = money((n0(m.qty) * value) / qty);
       qty = r3(qty + n0(m.qty));
       value += out[id];
       continue;

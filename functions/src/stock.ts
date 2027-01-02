@@ -801,7 +801,8 @@ export function postVoucher(
       bal.value = n0(bal.value) + amount;
       item.qty = r3(n0(item.qty) + diff);
       item.value = n0(item.value) + amount;
-      move(i, '', item, bal, 'IN', diff, amount, 'NORMAL', { counterAccount: '3381' });
+      // atAverage: phần thừa không gõ đơn giá, lấy giá bình quân lúc ghi; đổi giá thành phẩm thì tính lại theo (stockFinishedCost.ts).
+      move(i, '', item, bal, 'IN', diff, amount, 'NORMAL', { counterAccount: '3381', ...(line.unitCost === null ? { atAverage: true } : {}) });
     } else if (diff < 0) {
       const out = -diff;
       const emptying = Math.abs(n0(item.qty) - out) < 1e-9;
