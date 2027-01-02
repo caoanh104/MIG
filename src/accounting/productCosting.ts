@@ -78,6 +78,16 @@ export interface OrderCostResult {
   unitCost: number | null;
   finishedAccount: FinishedAccount;
   basisValue: number;
+  /** Số kết chuyển sang 154 theo đúng tài khoản đã ghi (6271, 6274…), để từng tài khoản con đều hết số dư. */
+  transfers?: CostTransfer[];
+}
+
+/** Một khoản chi phí của đơn nằm ở một tài khoản chi tiết. `pooled`: phần chi phí chung được phân bổ. */
+export interface CostTransfer {
+  element: keyof CostElements;
+  account: string;
+  amount: number;
+  pooled: boolean;
 }
 
 export interface CostingResult {
@@ -92,26 +102,39 @@ const zero = (): CostElements => ({ material: 0, labour: 0, overhead: 0 });
 const sum = (c: CostElements) => c.material + c.labour + c.overhead;
 
 /** Số dư (Nợ − Có) theo mã đơn của các TK chi phí, tính đến cuối kỳ. Khóa '' = không gắn đơn. */
-function netByContract(ledger: GeneralLedger, account: string, to: string): Map<string, number> {
+function netByContract(ledger: GeneralLedger, account: string, to: string, exact = false): Map<string, number> {
   const out = new Map<string, number>();
   const start = ledger.opening?.date || '';
+  const hit = (code: string) => (exact ? code === account : code.startsWith(account));
   for (const line of ledger.lines) {
     if (line.date > to || (start && line.date < start)) continue;
-    const d = line.debitAccount.startsWith(account);
-    const c = line.creditAccount.startsWith(account);
+    const d = hit(line.debitAccount);
+    const c = hit(line.creditAccount);
     if (d === c) continue;
     const key = c && line.ref === POOL_REF ? '' : line.contractCode || '';
     out.set(key, (out.get(key) || 0) + (d ? line.amount : -line.amount));
   }
   if (ledger.opening && ledger.opening.date <= to) {
     for (const line of ledger.opening.lines) {
-      if (!line.account.startsWith(account)) continue;
+      if (!hit(line.account)) continue;
       // Số dư đầu kỳ TK 154: cột "Đối tượng" ghi mã đơn.
       const key = line.partner || '';
       out.set(key, (out.get(key) || 0) + line.debit - line.credit);
     }
   }
   return out;
+}
+
+/** Số dư theo mã đơn, tách theo từng tài khoản chi tiết đã ghi, xếp theo mã. */
+function netByLeaf(ledger: GeneralLedger, account: string, to: string): Array<[string, Map<string, number>]> {
+  const codes = new Set<string>();
+  const add = (code: string) => code.startsWith(account) && codes.add(code);
+  for (const line of ledger.lines) {
+    add(line.debitAccount);
+    add(line.creditAccount);
+  }
+  for (const line of ledger.opening?.lines || []) add(line.account);
+  return [...codes].sort().map((code) => [code, netByContract(ledger, code, to, true)]);
 }
 
 /** Doanh thu (Có 511 thuần, trừ kết chuyển 911) theo mã đơn trong kỳ. */
@@ -213,8 +236,30 @@ export function runCosting(input: {
   };
   const weights = input.orders.map(basisValue);
   const hasBasis = weights.some((w) => w > 0);
-  const overheadShare = hasBasis ? allocate(pooled.overhead, weights) : weights.map(() => 0);
-  const labourShare = hasBasis && config.allocatePooledLabour ? allocate(pooled.labour, weights) : weights.map(() => 0);
+  const transfers: CostTransfer[][] = input.orders.map(() => []);
+  const leaves = { material: netByLeaf(ledger, acc.material, period.to), labour: netByLeaf(ledger, acc.labour, period.to), overhead: netByLeaf(ledger, acc.overhead, period.to) };
+  for (const element of ['material', 'labour', 'overhead'] as const) {
+    for (const [account, map] of leaves[element]) {
+      input.orders.forEach((order, index) => {
+        const amount = map.get(order.contractCode) || 0;
+        if (amount) transfers[index].push({ element, account, amount, pooled: false });
+      });
+    }
+  }
+  /** Phân bổ từng tài khoản chi tiết rồi cộng lại, để tài khoản nào cũng kết chuyển hết số của nó. */
+  const sharePool = (element: 'labour' | 'overhead'): number[] => {
+    const shares = weights.map(() => 0);
+    if (!hasBasis) return shares;
+    for (const [account, map] of leaves[element]) {
+      allocate(pooledOf(map), weights).forEach((amount, index) => {
+        shares[index] += amount;
+        if (amount) transfers[index].push({ element, account, amount, pooled: true });
+      });
+    }
+    return shares;
+  };
+  const overheadShare = sharePool('overhead');
+  const labourShare = config.allocatePooledLabour ? sharePool('labour') : weights.map(() => 0);
 
   if ((pooled.overhead || (config.allocatePooledLabour && pooled.labour)) && !hasBasis && input.orders.length) {
     issues.push({
@@ -285,7 +330,8 @@ export function runCosting(input: {
       finishedTotal,
       unitCost: qty > 0 && finishedTotal ? Math.round(finishedTotal / qty) : null,
       finishedAccount: order.finishedAccount,
-      basisValue: weights[index]
+      basisValue: weights[index],
+      transfers: transfers[index]
     };
   });
 
@@ -301,18 +347,26 @@ export function runCosting(input: {
   return { period, orders, pooled, issues, lines: costingLines(orders, config) };
 }
 
+const ELEMENT_LABELS: Record<keyof CostElements, string> = { material: 'NVL', labour: 'nhân công', overhead: 'sản xuất chung' };
+
 /** Bút toán kết chuyển: Nợ 154 / Có 621, 622, 627 theo đơn; Nợ 155 hoặc 632 / Có 154 phần hoàn thành. */
 export function costingLines(orders: readonly OrderCostResult[], config: CostingConfig = DEFAULT_COSTING_CONFIG): StoredJournalLine[] {
   const acc = config.accounts;
   const lines: StoredJournalLine[] = [];
   for (const order of orders) {
-    const moved: Array<[string, number, string, string]> = [
-      [acc.material, order.direct.material, 'NVL trực tiếp', ''],
-      [acc.labour, order.direct.labour, 'nhân công trực tiếp', ''],
-      [acc.labour, order.allocated.labour, 'nhân công phân bổ', POOL_REF],
-      [acc.overhead, order.direct.overhead, 'sản xuất chung', ''],
-      [acc.overhead, order.allocated.overhead, 'sản xuất chung phân bổ', POOL_REF]
-    ];
+    const parts = order.transfers || [
+      { element: 'material', account: acc.material, amount: order.direct.material, pooled: false },
+      { element: 'labour', account: acc.labour, amount: order.direct.labour, pooled: false },
+      { element: 'labour', account: acc.labour, amount: order.allocated.labour, pooled: true },
+      { element: 'overhead', account: acc.overhead, amount: order.direct.overhead, pooled: false },
+      { element: 'overhead', account: acc.overhead, amount: order.allocated.overhead, pooled: true }
+    ] satisfies CostTransfer[];
+    const moved = parts.map(({ element, account, amount, pooled }): [string, number, string, string] => [
+      account,
+      amount,
+      `${ELEMENT_LABELS[element]}${pooled ? ' phân bổ' : element === 'overhead' ? '' : ' trực tiếp'}`,
+      pooled ? POOL_REF : ''
+    ]);
     for (const [account, amount, label, ref] of moved) {
       const base = { contractCode: order.contractCode, ...(ref ? { ref } : {}) };
       if (amount > 0) {
