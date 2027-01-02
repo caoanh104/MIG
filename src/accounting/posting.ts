@@ -300,9 +300,12 @@ export function isLedgerOnlyEntry(entry: { id?: string; kind?: string }): boolea
   return id.startsWith('gj-') || id.startsWith('opening-balance-');
 }
 
-/** Hóa đơn GTGT điện tử và cấu hình ký hiệu: không phải chứng từ ghi sổ (xem eInvoice.ts). */
+/** Hóa đơn đầu vào chỉ để theo dõi, không có bút toán (xem inputInvoice.ts). */
+export const INPUT_INVOICE_KIND = 'INPUT_INVOICE';
+
+/** Hóa đơn GTGT điện tử, cấu hình ký hiệu và hóa đơn đầu vào không có bút toán: không phải chứng từ ghi sổ. */
 export function isInvoiceDocument(entry: { id?: string; kind?: string }): boolean {
-  if (entry.kind === 'E_INVOICE' || entry.kind === 'E_INVOICE_CONFIG') return true;
+  if (entry.kind === 'E_INVOICE' || entry.kind === 'E_INVOICE_CONFIG' || entry.kind === INPUT_INVOICE_KIND) return true;
   const id = entry.id || '';
   return id.startsWith('einv-') || id.startsWith('einvoice-config-');
 }

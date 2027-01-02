@@ -35,6 +35,7 @@ import type { ChartAccount, CompanyEntity, PeriodMode } from '../../../accountin
 import type { LegalEntityId } from '../../../types/mig';
 import CostingPanel from './CostingPanel';
 import InvoicePanel from './InvoicePanel';
+import PurchasePanel from './PurchasePanel';
 import { saveErrorText } from '../../../utils/saveErrorText';
 import { CONTEXT_LIST_CAP } from '../../../utils/listCap';
 import type { ERPPayment } from '../../../types/erp';
@@ -139,7 +140,7 @@ export default function FinancialReportsPanel(props: FinancialReportsPanelProps)
   const locked = selectedEntity === 'MIG' || selectedEntity === 'MVN' || selectedEntity === 'MSG';
   const [pick, setPick] = useState<CompanyEntity>('MIG');
   const entity: CompanyEntity = locked ? (selectedEntity as CompanyEntity) : pick;
-  const [screen, setScreen] = useState<'reports' | 'journals' | 'opening' | 'costing' | 'invoices'>('reports');
+  const [screen, setScreen] = useState<'reports' | 'journals' | 'opening' | 'costing' | 'invoices' | 'purchase'>('reports');
 
   if (ledgerFailed) {
     return <div className="p-4 text-xs text-red-700 bg-red-50 border border-red-200 rounded-xl">Không đọc được sổ kế toán. Tải lại trang rồi thử lại.</div>;
@@ -151,14 +152,15 @@ export default function FinancialReportsPanel(props: FinancialReportsPanelProps)
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
-        <div className="flex items-center bg-slate-100 p-1 rounded-xl" role="tablist">
+        <div className="flex flex-wrap items-center bg-slate-100 p-1 rounded-xl" role="tablist">
           {(
             [
               ['reports', 'Báo cáo tài chính'],
               ['journals', 'Chứng từ tổng hợp'],
               ['opening', 'Số dư đầu kỳ'],
               ['costing', 'Giá thành (TK 154)'],
-              ['invoices', 'Hóa đơn GTGT']
+              ['invoices', 'Hóa đơn GTGT'],
+              ['purchase', 'Mua hàng, phải trả']
             ] as const
           ).map(([id, label]) => (
             <button
@@ -195,6 +197,18 @@ export default function FinancialReportsPanel(props: FinancialReportsPanelProps)
       {screen === 'opening' && <OpeningView {...props} entity={entity} todayIso={today.iso} />}
       {screen === 'invoices' && (
         <InvoicePanel
+          entries={entries}
+          entity={entity}
+          todayIso={today.iso}
+          mayPrepare={props.mayPrepare}
+          mayApprove={props.mayApprove}
+          actorName={props.actorName}
+          onSave={props.onSave}
+          onShowToast={props.onShowToast}
+        />
+      )}
+      {screen === 'purchase' && (
+        <PurchasePanel
           entries={entries}
           entity={entity}
           todayIso={today.iso}
