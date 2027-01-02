@@ -7,6 +7,7 @@ import { buildApprovalRequest } from '../../utils/approvals';
 import { ERPContract, ContractAcceptance } from '../../types/erp';
 import { getCompanyProfile } from '../../config/company';
 import { representativeSignature } from '../../utils/companyRepresentative';
+import { acceptedSoFar, remainingToAccept } from '../../utils/paperDefaults';
 import { RepresentativeNotice } from './RepresentativeNotice';
 import { copyContractLink } from '../../lib/signingSnapshotApi';
 import {
@@ -60,8 +61,12 @@ export const ContractAcceptanceModal: React.FC<ContractAcceptanceModalProps> = (
   const [itemName, setItemName] = useState(contract.description);
   const [contractQty, setContractQty] = useState<number>(contract.items[0]?.quantity || 100);
   const [acceptedQty, setAcceptedQty] = useState<number>(contract.items[0]?.quantity || 100);
-  const [serialRange, setSerialRange] = useState(`MIG-SN-${vietnamYear()}-0001 → MIG-SN-${vietnamYear()}-0${contract.items[0]?.quantity || 100}`);
-  const [acceptedValue, setAcceptedValue] = useState<number>(contract.value);
+  // Để trống: dải serial điền sẵn giống nhau ở mọi hợp đồng từng làm phiếu bảo hành tra ra khách khác.
+  const [serialRange, setSerialRange] = useState('');
+  // null = chưa ai sửa: gợi ý phần chưa nghiệm thu của hợp đồng.
+  const [typedValue, setTypedValue] = useState<number | null>(null);
+  const acceptedValue = typedValue ?? remainingToAccept(contract, docType);
+  const overAccepted = acceptedSoFar(contract, docType) + acceptedValue > contract.value;
   const [notes, setNotes] = useState(
     `Thiết bị mới 100%, đã vượt qua 11 công đoạn kiểm định FCT/OQC của ${company.id} và kích hoạt bảo hành điện tử theo mã Serial.`
   );
@@ -142,6 +147,8 @@ export const ContractAcceptanceModal: React.FC<ContractAcceptanceModalProps> = (
       setSelectedDoc(newAcc);
       setIsCreating(false);
       setTypedCode(null);
+      setTypedValue(null);
+      setSerialRange('');
     } finally {
       setSaving(false);
     }
@@ -341,6 +348,7 @@ export const ContractAcceptanceModal: React.FC<ContractAcceptanceModalProps> = (
                         required
                         value={serialRange}
                         onChange={(e) => setSerialRange(e.target.value)}
+                        placeholder={`VD: MIG-SN-${vietnamYear()}-0001 → MIG-SN-${vietnamYear()}-0050, hoặc ghi: không có serial`}
                         className="w-full p-2 border border-slate-300 rounded-lg font-mono"
                       />
                     </div>
@@ -370,9 +378,14 @@ export const ContractAcceptanceModal: React.FC<ContractAcceptanceModalProps> = (
                       <input
                         type="number"
                         value={acceptedValue}
-                        onChange={(e) => setAcceptedValue(Number(e.target.value))}
+                        onChange={(e) => setTypedValue(Number(e.target.value))}
                         className="w-full p-2 border border-slate-300 rounded-lg font-mono font-bold text-blue-700"
                       />
+                      {overAccepted && (
+                        <p role="alert" className="mt-1 font-semibold text-amber-800">
+                          Cộng các đợt đã lập thì vượt giá trị hợp đồng. Kiểm tra lại số tiền đợt này.
+                        </p>
+                      )}
                     </div>
                   </div>
                 </div>

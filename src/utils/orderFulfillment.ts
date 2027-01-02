@@ -807,6 +807,9 @@ export function pnlView(pnl: Pick<OrderPnl, 'plannedRevenue' | 'plannedCost' | '
 export function revenueShareOfReceipts(contract: { value?: number; subtotalValue?: number; taxAmount?: number } | null | undefined): number {
   const total = Number(contract?.value) || 0;
   const subtotal = Number(contract?.subtotalValue);
+  // Phụ lục chỉ đổi tổng giá trị, không đổi tiền hàng và thuế đã tách: tỷ lệ lấy từ hai số đã tách.
+  const split = Number(contract?.taxAmount);
+  if (subtotal > 0 && split > 0) return subtotal / (subtotal + split);
   if (total > 0 && Number.isFinite(subtotal) && subtotal > 0 && subtotal <= total) return subtotal / total;
   const tax = Number(contract?.taxAmount);
   if (total > 0 && Number.isFinite(tax) && tax > 0 && tax < total) return (total - tax) / total;
