@@ -47,7 +47,7 @@ export const SerialTraceModal: React.FC<SerialTraceModalProps> = ({
           contractCode: owner.contractCode || item.contractCode,
           deliveryDate: owner.handoverDate || item.deliveryDate,
           warrantyExpireDate: owner.warrantyExpireDate || item.warrantyExpireDate,
-          warrantyStatus: owner.warrantyExpireDate ? (owner.warrantyActive ? 'ACTIVE' as const : 'EXPIRED' as const) : item.warrantyStatus,
+          warrantyStatus: owner.source === 'contract' && owner.warrantyExpireDate ? (owner.warrantyActive ? 'ACTIVE' as const : 'EXPIRED' as const) : item.warrantyStatus,
           installationSite: owner.installationSite || item.installationSite
         };
       });
