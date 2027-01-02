@@ -691,14 +691,38 @@ export function revenuePosted(
 export function contractInvoiced(
   invoices: readonly EInvoice[],
   current: Pick<EInvoice, 'id' | 'contractId' | 'paymentRequestId'>
-): { total: number; sameRequest: boolean } {
+): { total: number; net: number; sameRequest: boolean } {
   const others = current.contractId
     ? invoices.filter((inv) => inv.contractId === current.contractId && inv.id !== current.id && inv.state !== 'CANCELLED')
     : [];
   return {
     total: others.reduce((sum, inv) => sum + invoiceTotals(inv.lines, inv.taxRounding).total, 0),
+    net: others.reduce((sum, inv) => sum + invoiceTotals(inv.lines).net, 0),
     sameRequest: Boolean(current.paymentRequestId) && others.some((inv) => inv.paymentRequestId === current.paymentRequestId)
   };
+}
+
+/**
+ * Nhắc khi hóa đơn đang lập trùng đợt thanh toán hoặc làm tổng hóa đơn vượt giá trị hợp đồng. Chỉ nhắc, không chặn.
+ * So giá chưa thuế khi hợp đồng có ghi, để hợp đồng 8% lập hóa đơn 10% không bị báo vượt chỉ vì thuế suất đổi.
+ */
+export function overInvoicedNotice(
+  invoice: EInvoice,
+  invoices: readonly EInvoice[],
+  contract: { code?: string; value?: number; subtotalValue?: number } | undefined
+): string {
+  if (!contract) return '';
+  const others = contractInvoiced(invoices, invoice);
+  if (others.sameRequest) return 'Đợt thanh toán này đã có hóa đơn khác. Kiểm tra danh sách hóa đơn trước khi lập thêm.';
+  const own = invoiceTotals(invoice.lines, invoice.taxRounding);
+  const beforeTax = Number(contract.subtotalValue) > 0;
+  const limit = beforeTax ? Number(contract.subtotalValue) : Number(contract.value) || 0;
+  const before = beforeTax ? others.net : others.total;
+  const total = before + (beforeTax ? own.net : own.total);
+  // Cho lệch vài đồng do làm tròn từng đợt.
+  if (!(limit > 0) || total <= limit + 10) return '';
+  const vnd = (value: number) => `${Math.round(value).toLocaleString('vi-VN')} đ`;
+  return `Hợp đồng ${contract.code || invoice.contractCode} trị giá ${vnd(limit)}${beforeTax ? ' chưa thuế' : ''}, đã lập hóa đơn ${vnd(before)}. Thêm hóa đơn này là ${vnd(total)}, vượt giá trị hợp đồng.`;
 }
 
 export interface OutputVatRow {

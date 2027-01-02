@@ -14,6 +14,7 @@ import {
   invoiceXml,
   nextInvoiceNumber,
   outputVatLedger,
+  overInvoicedNotice,
   raisedRateNotice,
   readInvoice,
   readInvoices,
@@ -255,9 +256,17 @@ assert.equal(revenuePosted(posted, [{ id: 'gj-1', status: 'REJECTED' }], new Set
 
 // --- Hóa đơn đã lập của hợp đồng ---
 const first = { ...fromRequest, id: 'einv-a' };
-assert.deepEqual(contractInvoiced([first, { ...fromItems, id: 'einv-b', state: 'CANCELLED' }], { ...fromItems, id: 'einv-c' }), { total: 32_400_000, sameRequest: false });
+assert.deepEqual(contractInvoiced([first, { ...fromItems, id: 'einv-b', state: 'CANCELLED' }], { ...fromItems, id: 'einv-c' }), { total: 32_400_000, net: 30_000_000, sameRequest: false });
 assert.equal(contractInvoiced([first], { ...fromRequest, id: 'einv-d' }).sameRequest, true);
-assert.deepEqual(contractInvoiced([first], first), { total: 0, sameRequest: false }, 'không tính chính nó');
+assert.deepEqual(contractInvoiced([first], first), { total: 0, net: 0, sameRequest: false }, 'không tính chính nó');
+
+assert.equal(overInvoicedNotice(newYear, [], contract), '', 'hợp đồng 8% lập hóa đơn 10%: không báo vượt vì thuế suất đổi');
+const tooMany: EInvoice = { ...newYear, lines: [line({ quantity: 11, unitPrice: 10_000_000 })] };
+assert.match(overInvoicedNotice(tooMany, [], contract), /vượt giá trị hợp đồng/, 'hóa đơn đầu tiên cũng được nhắc');
+assert.match(overInvoicedNotice(newYear, [first], contract), /đã lập hóa đơn 30\.000\.000 đ.*130\.000\.000 đ/);
+assert.match(overInvoicedNotice({ ...fromRequest, id: 'einv-d' }, [first], contract), /đã có hóa đơn khác/);
+assert.match(overInvoicedNotice(newYear, [], { code: 'HD', value: 50_000_000 }), /vượt/);
+assert.equal(overInvoicedNotice(newYear, [], undefined), '');
 
 // --- Sổ thuế GTGT đầu ra ---
 const invoices = readInvoices([

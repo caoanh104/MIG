@@ -7,7 +7,6 @@ import { downloadXlsx } from '../../../accounting/bankLedgerExport';
 import { viFromIso } from '../../../accounting/bankCatalogue';
 import {
   blankInvoice,
-  contractInvoiced,
   duplicateNumbers,
   hasExpiredRate,
   invoiceFileName,
@@ -18,6 +17,7 @@ import {
   mayUseReducedRate,
   nextInvoiceNumber,
   outputVatLedger,
+  overInvoicedNotice,
   raisedRateNotice,
   readInvoices,
   readSettings,
@@ -96,7 +96,7 @@ export default function InvoicePanel({ entries, entity, todayIso, mayPrepare, ma
   const provider = providerFor(settings);
   const entityContracts = contracts.filter((c) => c.entity === entity);
   const contract = entityContracts.find((c) => c.id === source.contractId);
-  const contractNotice = editing ? overInvoicedNotice(editing, invoices, contracts.find((c) => c.id === editing.contractId)?.value || 0) : '';
+  const contractNotice = editing ? overInvoicedNotice(editing, invoices, contracts.find((c) => c.id === editing.contractId)) : '';
 
   const run = async (work: () => Promise<void>, ok: string) => {
     setBusy(true);
@@ -365,15 +365,6 @@ export default function InvoicePanel({ entries, entity, todayIso, mayPrepare, ma
       {view === 'settings' && <SettingsView settings={settings} entity={entity} mayEdit={mayApprove} onSave={(next) => run(() => onSave(settingsPayload(entity, next)), 'Đã lưu cấu hình hóa đơn.')} />}
     </div>
   );
-}
-
-/** Nhắc khi hóa đơn đang lập trùng đợt thanh toán hoặc làm tổng hóa đơn vượt giá trị hợp đồng. Chỉ nhắc, không chặn. */
-function overInvoicedNotice(invoice: EInvoice, invoices: readonly EInvoice[], contractValue: number): string {
-  const others = contractInvoiced(invoices, invoice);
-  if (others.sameRequest) return 'Đợt thanh toán này đã có hóa đơn khác. Kiểm tra danh sách hóa đơn trước khi lập thêm.';
-  const total = others.total + invoiceTotals(invoice.lines, invoice.taxRounding).total;
-  if (!others.total || !contractValue || total <= contractValue) return '';
-  return `Hợp đồng ${invoice.contractCode} trị giá ${vnd(contractValue)} đ, đã lập hóa đơn ${vnd(others.total)} đ. Thêm hóa đơn này là ${vnd(total)} đ, vượt giá trị hợp đồng.`;
 }
 
 function emptyLine(rate: TaxRate = '10%'): InvoiceLine {
