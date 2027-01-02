@@ -46,7 +46,8 @@ const LABELS = new Map<string, string>(
 const INTERNAL = /^(id|.*(Id|Ids|Uid|Uids)|updatedAt|createKey|receiptCode|entryCode|ticketCode|roleCode|englishName|gitlabRef|viewerEmails|versionHistory|history|members|assigned|open|budget|moduleCode|subsystem|sourceType|actionType)$/;
 
 export function isInternalColumn(key: string): boolean {
-  return INTERNAL.test(key);
+  // Cột đã đặt tên thì luôn xuất: taxId là mã số thuế, không phải mã nội bộ.
+  return !LABELS.has(key) && INTERNAL.test(key);
 }
 
 export function columnLabel(key: string): string {

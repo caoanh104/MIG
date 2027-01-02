@@ -384,7 +384,9 @@ function Composer({ onCreated, onError }: { onCreated: (ticket: SupportTicket) =
           const file = await compressImageFile(item.file);
           const sizeIssue = supportFileSizeIssue(file);
           if (sizeIssue) throw new Error(sizeIssue);
-          prepared.push({ item, file, leaf: supportFileLeaf(item.id, file.name) });
+          // Mỗi lần gửi một mã tệp mới, gửi lại không đụng tệp đã lên dở.
+          const uploadId = newReplyUploadId();
+          prepared.push({ item, file, uploadId, leaf: supportFileLeaf(uploadId, file.name) });
         }
         await grantSupportUpload(
           ticket.id,
@@ -399,7 +401,7 @@ function Composer({ onCreated, onError }: { onCreated: (ticket: SupportTicket) =
           for (const row of prepared) {
             const uploaded = await uploadSupportFile({
               ticketId: ticket.id,
-              fileId: row.item.id,
+              fileId: row.uploadId,
               file: row.file,
               uploaderUid: uid,
               alreadyPrepared: true,
@@ -408,7 +410,7 @@ function Composer({ onCreated, onError }: { onCreated: (ticket: SupportTicket) =
               },
             });
             attachments.push({
-              id: row.item.id,
+              id: row.uploadId,
               name: uploaded.name,
               contentType: uploaded.contentType,
               size: uploaded.size,
@@ -417,7 +419,11 @@ function Composer({ onCreated, onError }: { onCreated: (ticket: SupportTicket) =
           }
         } catch (uploadError) {
           if (attachments.length > 0) {
-            await addReporterMessage(ticket, 'Tệp đính kèm khi gửi phiếu.', attachments).catch(() => undefined);
+            // Tệp đã gắn vào phiếu thì bỏ khỏi danh sách chờ, bấm gửi lại chỉ gửi phần còn thiếu.
+            const sent = new Set(prepared.filter((row) => attachments.some((file) => file.id === row.uploadId)).map((row) => row.item.id));
+            await addReporterMessage(ticket, 'Tệp đính kèm khi gửi phiếu.', attachments)
+              .then(() => setFiles((prev) => prev.filter((entry) => !sent.has(entry.id))))
+              .catch(() => undefined);
           }
           throw uploadError;
         }
