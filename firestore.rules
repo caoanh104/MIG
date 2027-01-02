@@ -2976,17 +2976,19 @@ match /erp_employee_change_logs/{docId} {
         let statusLocked = incoming().get('status', '') == existing().get('status', '');
         let cashier = admin || cashProfile(actor);
         // Số dư đầu kỳ nhập sai thì phải sửa được tổng: kế toán viên khi chưa duyệt, kế toán trưởng cả khi đã duyệt.
-        let opening = data.get('kind', '') == 'OPENING_BALANCE' && incoming().get('kind', '') == 'OPENING_BALANCE';
+        // Nhận theo mã tài liệu (không đổi được) và bản sửa phải quay về chờ duyệt.
+        let openingEdit = id.matches('opening-balance-.*') && incoming().get('kind', '') == 'OPENING_BALANCE' &&
+          incoming().get('status', '') == 'PENDING';
         // Re-use the admin result; calling entityUnchanged() here would
         // repeat authorization lookups and exceed the legacy email-path budget.
         return chartCatalogueGate(incoming(), id, cashier) && chartCatalogueGate(data, id, cashier) &&
           scoped && (admin ||
           incoming().get('entity', 'MIG') == existing().get('entity', 'MIG')) && (
           (actor.get('departmentCode', '') == 'PHONG_TAI_CHINH_KE_TOAN' &&
-            (amountLocked || (opening && data.get('status', '') == 'PENDING')) && statusLocked &&
+            (amountLocked || openingEdit) && statusLocked &&
             // Chứng từ tổng hợp / số dư đầu kỳ đã duyệt: kế toán viên không sửa dòng.
             (data.get('status', '') != 'APPROVED' || (incoming().get('lines', 0) == data.get('lines', 0) && postedHeadKept(data)))) ||
-          (cashier && (admin || amountLocked || opening) && rejectReasonOk())
+          (cashier && (admin || amountLocked || openingEdit) && rejectReasonOk())
         );
       }
 

@@ -233,9 +233,10 @@ async function main() {
     await expectAllow('Ke toan truong duyet so du', updateDoc(ledger(ktt, 'opening-balance-MIG'), { status: 'APPROVED' }));
     await expectDeny('Da duyet: ke toan vien khong sua tong', setDoc(ledger(kt, 'opening-balance-MIG'), opening(130)));
     await expectDeny('Da duyet: ke toan vien khong sua dong', updateDoc(ledger(kt, 'opening-balance-MIG'), { lines: [] }));
-    await expectAllow('Da duyet: ke toan truong sua tong', setDoc(ledger(ktt, 'opening-balance-MIG'), opening(150)));
+    await expectDeny('Da duyet: sua tong ma van de da duyet', setDoc(ledger(ktt, 'opening-balance-MIG'), opening(150, 'APPROVED')));
+    await expectAllow('Da duyet: ke toan truong sua tong, quay ve cho duyet', setDoc(ledger(ktt, 'opening-balance-MIG'), opening(150)));
     await expectDeny('Chung tu khac van khoa so tien', updateDoc(ledger(ktt, posted.id), { amount: 5 }));
-    await expectDeny('Khong doi chung tu khac thanh so du dau ky de sua tien', updateDoc(ledger(ktt, posted.id), { amount: 5, kind: 'OPENING_BALANCE' }));
+    await expectDeny('Khong doi chung tu khac thanh so du dau ky de sua tien', updateDoc(ledger(ktt, posted.id), { amount: 5, kind: 'OPENING_BALANCE', status: 'PENDING' }));
 
     // 6. Thẻ tài sản nằm chung sổ nhưng không phải chứng từ
     const card = { id: 'fa-MIG-MAY01-x', kind: 'FIXED_ASSET', code: 'MAY01', entryCode: 'MAY01', entity: 'MIG', amount: 0, status: 'PENDING', originalCost: 36_000_000, months: 36 };
