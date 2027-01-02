@@ -391,7 +391,7 @@ export default function FixedAssetsPanel({ entries, entity, todayIso, mayPrepare
       )}
       {stale.map((row) => (
         <Notice key={`${row.group}-${row.month}`}>
-          Chứng từ {row.docCode} chờ duyệt không còn khớp với thẻ tài sản. Nhờ Kế toán trưởng từ chối ở tab Chứng từ tổng hợp rồi lập lại.
+          Chứng từ {row.docCode} chờ duyệt không còn khớp với thẻ tài sản nên không duyệt được. Mở tháng {monthText(row.month)} rồi lập lại; nếu số tiền đã đổi thì Kế toán trưởng từ chối chứng từ cũ trước.
         </Notice>
       ))}
       {drift.length > 0 && (

@@ -29,6 +29,10 @@ const screens = [
   'finance/FixedAssetsPanel.tsx',
   'finance/FinancialReportsPanel.tsx',
   'finance/InvoicePanel.tsx',
+  'finance/purchase/InputInvoiceForm.tsx',
+  'finance/purchase/InputInvoiceList.tsx',
+  'finance/purchase/InputVatView.tsx',
+  'finance/purchase/PayablesView.tsx',
   'finance/BankBooksPanel.tsx',
   'finance/ReceivablesPanel.tsx',
   'fulfillment/AfterSaleSection.tsx'

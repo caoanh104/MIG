@@ -246,10 +246,23 @@ function bookedByCard(doc: StoredJournalDoc): Map<string, number> {
   return out;
 }
 
+/** Chứng từ còn đúng với các dòng tính lại: cùng số của từng thẻ, cùng TK Nợ, TK Có và mã đơn. */
 function sameCharges(doc: StoredJournalDoc, lines: readonly StoredJournalLine[]): boolean {
   const left = bookedByCard(doc);
-  for (const line of lines) left.set(line.ref || '', (left.get(line.ref || '') || 0) - (line.amount || 0));
-  return [...left.values()].every((value) => value === 0);
+  for (const line of lines) left.set(line.ref || '', (left.get(line.ref || '') || 0) - signedCharge(line));
+  return [...left.values()].every((value) => value === 0) && sameAccounts(parseJournalLines(doc.lines), lines);
+}
+
+/** Hai bộ dòng cộng theo cặp TK và mã đơn có bằng nhau không. Chứng từ gộp dòng vẫn so được. */
+function sameAccounts(left: readonly StoredJournalLine[], right: readonly StoredJournalLine[]): boolean {
+  const sums = new Map<string, number>();
+  for (const [lines, sign] of [[left, 1], [right, -1]] as const) {
+    for (const line of lines) {
+      const key = [line.debitAccount, line.creditAccount, line.contractCode || ''].join('|');
+      sums.set(key, (sums.get(key) || 0) + sign * (line.amount || 0));
+    }
+  }
+  return [...sums.values()].every((value) => value === 0);
 }
 
 /**
@@ -407,6 +420,38 @@ export function disposalError(input: { entries: readonly StoredJournalDoc[]; car
   const booked = lastBookedMonth(input.entries, card);
   if (booked > date.slice(0, 7)) {
     return `Thẻ này đã trích đến tháng ${monthText(booked)}. Chọn ngày ghi giảm từ tháng đó trở đi, hoặc nhờ Kế toán trưởng từ chối chứng từ các tháng sau nếu còn chờ duyệt.`;
+  }
+  return '';
+}
+
+/**
+ * Lý do không duyệt được chứng từ trích, điều chỉnh, ghi giảm; '' nếu duyệt được hoặc không phải chứng từ của tài sản.
+ * Thẻ đổi hoặc bị hủy sau lúc lập thì chứng từ mang số cũ, duyệt vào là sổ lệch thẻ.
+ */
+export function assetApprovalBlock(entries: readonly StoredJournalDoc[], doc: StoredJournalDoc): string {
+  const entity = asCompanyEntity(doc.entity);
+  const source = doc.sourceRef || '';
+  const old = 'Không duyệt được: thẻ tài sản đã đổi từ lúc lập chứng từ này. Từ chối rồi lập lại ở tab Tài sản, khấu hao.';
+  if (doc.purpose === DISPOSAL_PURPOSE) {
+    const card = assetCards(entries, entity).find((item) => item.id === source);
+    if (!card || !card.disposalDate) return 'Không duyệt được: thẻ tài sản đã hủy hoặc đã bỏ ghi giảm. Từ chối chứng từ này.';
+    if (docsOf(entries, entity, DISPOSAL_PURPOSE, source).some((other) => other.id !== doc.id && other.status === 'APPROVED')) {
+      return `Không duyệt được: ${card.assetCode} đã có chứng từ ghi giảm vào sổ. Từ chối chứng từ này.`;
+    }
+    return doc.entryDate === card.disposalDate && sameAccounts(parseJournalLines(doc.lines), disposalLines(card)) ? '' : old;
+  }
+  if (!ASSET_GROUPS.includes(doc.purpose as AssetGroup)) return '';
+  const group = doc.purpose as AssetGroup;
+  if (isMonth(source)) {
+    if (docsOf(entries, entity, group, source).some((other) => other.id !== doc.id && other.status === 'APPROVED')) {
+      return `Không duyệt được: tháng ${monthText(source)} đã có chứng từ ${GROUP_LABEL[group]} vào sổ. Từ chối chứng từ này.`;
+    }
+    return sameCharges(doc, chargeLines(assetCards(entries, entity), source, group)) ? '' : old;
+  }
+  if (source.startsWith(ADJUST_REF)) {
+    // Phần lệch đã cộng cả chứng từ này: còn lệch ở thẻ nó ghi nghĩa là số điều chỉnh không còn đúng.
+    const mine = bookedByCard(doc);
+    return chargeDrift(entries, entity).some((row) => row.group === group && mine.has(row.card.id)) ? old : '';
   }
   return '';
 }

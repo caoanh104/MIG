@@ -1,7 +1,7 @@
 /** Chạy: tsx src/accounting/depreciation.test.ts — đáp án tính tay ghi cạnh từng phép thử. */
 import assert from 'node:assert/strict';
 import { bookValues, depreciationIssues, increaseSources, lastFullMonth, otherCharges, reconcileAssets, unlinkedIncreases } from './assetChecks';
-import { buildAdjustJournal, buildDisposalJournal, buildMonthJournal, cardBooked, chargeDrift, disposalError, doubleLinked, journalConflict, lastBookedMonth, monthCharges, monthDoc, type JournalResult } from './assetJournals';
+import { assetApprovalBlock, buildAdjustJournal, buildDisposalJournal, buildMonthJournal, cardBooked, chargeDrift, disposalError, doubleLinked, journalConflict, lastBookedMonth, monthCharges, monthDoc, type JournalResult } from './assetJournals';
 import {
   addMonths,
   assetCardError,
@@ -435,6 +435,43 @@ for (const month of ['2026-01', '2026-02', '2026-03']) {
   assert.equal(bookValues(next, '2026-04').get('ast-cu'), 0);
   // Duyệt rồi thì không lập lại.
   assert.equal(buildDisposalJournal({ entries: next, card: sold, actorName: 'KT', knownAccount: any })?.ok, false);
+}
+
+// Duyệt từ danh sách Chứng từ tổng hợp: thẻ đổi hoặc bị hủy sau lúc lập thì chặn.
+{
+  const swap = (list: StoredJournalDoc[], next: AssetCard) => list.map((e) => (e.id === next.id ? (assetCardPayload(next) as StoredJournalDoc) : e));
+  const april = book(entries, '2026-04', 'DEPRECIATION', 'PENDING');
+  const list = [...entries, april];
+  assert.equal(assetApprovalBlock(list, april), '');
+  // Đổi nguyên giá, hủy thẻ, hoặc chỉ đổi TK chi phí (tổng tiền không đổi).
+  for (const next of [{ ...newMachine, originalCost: 180 * M }, { ...newMachine, voided: true }, { ...newMachine, expenseAccount: '6424' }, { ...newMachine, contractCode: 'HD-2' }]) {
+    assert.match(assetApprovalBlock(swap(list, next), april), /thẻ tài sản đã đổi/);
+    assert.deepEqual(monthCharges(swap(list, next), 'MIG', '2026-04').filter((r) => r.stale).map((r) => r.month), ['2026-04']);
+  }
+  // Chỉ đổi TK chi phí thì tổng tiền như cũ: lập lại ghi đè được chứng từ đang chờ.
+  const renamed = swap(list, { ...newMachine, expenseAccount: '6424' });
+  const again = book(renamed, '2026-04', 'DEPRECIATION', 'PENDING');
+  assert.equal(again.id, april.id);
+  assert.equal(assetApprovalBlock([...renamed.filter((e) => e.id !== april.id), again], again), '');
+  // Tháng đã có chứng từ khác vào sổ.
+  assert.match(assetApprovalBlock([...list, { ...april, id: 'gj-kh-MIG-2026-04-2', status: 'APPROVED' }], april), /đã có chứng từ/);
+  // Điều chỉnh: còn đúng thì duyệt được, thẻ đổi tiếp thì chặn; thẻ khác lệch thêm thì không liên quan.
+  const edited = swap(entries, { ...newMachine, originalCost: 180 * M });
+  const fix = { ...make(buildAdjustJournal({ entries: edited, entity: 'MIG', month: '2026-03', group: 'DEPRECIATION', actorName: 'KT', knownAccount: any })), status: 'PENDING' };
+  assert.equal(assetApprovalBlock([...edited, fix], fix), '');
+  assert.match(assetApprovalBlock(swap([...edited, fix], newMachine), fix), /thẻ tài sản đã đổi/);
+  assert.equal(assetApprovalBlock(swap([...edited, fix], { ...oldMachine, months: 72 }), fix), '');
+  // Ghi giảm: bỏ ghi giảm, đổi ngày, đổi số.
+  const sold = { ...oldMachine, disposalDate: '2026-04-20', disposalReason: 'Bán' };
+  const gone = swap(list, sold);
+  const out = { ...make(buildDisposalJournal({ entries: gone, card: sold, actorName: 'KT', knownAccount: any })), status: 'PENDING' };
+  assert.equal(assetApprovalBlock([...gone, out], out), '');
+  assert.match(assetApprovalBlock([...list, out], out), /đã bỏ ghi giảm/);
+  assert.match(assetApprovalBlock(swap([...gone, out], { ...sold, disposalDate: '2026-05-04' }), out), /thẻ tài sản đã đổi/);
+  assert.match(assetApprovalBlock(swap([...gone, out], { ...sold, originalCost: 660 * M }), out), /thẻ tài sản đã đổi/);
+  assert.match(assetApprovalBlock([...gone, out, { ...out, id: 'khac', status: 'APPROVED' }], out), /đã có chứng từ ghi giảm/);
+  // Chứng từ không phải của tài sản: không can thiệp.
+  assert.equal(assetApprovalBlock(list, invoice), '');
 }
 
 // Chứng từ mua và thẻ.
