@@ -237,6 +237,21 @@ async function main() {
     await expectDeny('Chung tu khac van khoa so tien', updateDoc(ledger(ktt, posted.id), { amount: 5 }));
     await expectDeny('Khong doi chung tu khac thanh so du dau ky de sua tien', updateDoc(ledger(ktt, posted.id), { amount: 5, kind: 'OPENING_BALANCE' }));
 
+    // 6. Thẻ tài sản nằm chung sổ nhưng không phải chứng từ
+    const card = { id: 'fa-MIG-MAY01-x', kind: 'FIXED_ASSET', code: 'MAY01', entryCode: 'MAY01', entity: 'MIG', amount: 0, status: 'PENDING', originalCost: 36_000_000, months: 36 };
+    await expectAllow('Ke toan vien lap the tai san', setDoc(ledger(kt, card.id), card));
+    await expectAllow('Ke toan vien sua the tai san', updateDoc(ledger(kt, card.id), { months: 48 }));
+    await expectDeny('The tai san khong mang so tien', setDoc(ledger(kt, 'fa-MIG-MAY02-x'), { ...card, id: 'fa-MIG-MAY02-x', amount: 5_000_000 }));
+    await expectDeny('Phieu chi khong dung ma the tai san', setDoc(ledger(kt, 'fa-MIG-PC-x'), { ...card, id: 'fa-MIG-PC-x', kind: '', voucherKind: 'PHIEU_CHI' }));
+    await expectDeny('The tai san phai dung ma the', setDoc(ledger(kt, 'exp-the'), { ...card, id: 'exp-the' }));
+    const voucher = { id: 'exp-thu-1', code: 'PC-1', entryCode: 'PC-1', entity: 'MIG', amount: 700_000, status: 'PENDING', voucherKind: 'PHIEU_CHI' };
+    await expectAllow('Ke toan vien lap phieu chi', setDoc(ledger(kt, voucher.id), voucher));
+    await expectAllow('Ke toan truong duyet phieu chi', updateDoc(ledger(ktt, voucher.id), { status: 'APPROVED' }));
+    await expectAllow('Da duyet, chua dinh khoan: ke toan vien dinh khoan duoc', updateDoc(ledger(kt, voucher.id), { debitAccount: '6428', creditAccount: '1111', entryDate: '2026-12-17' }));
+    for (const patch of [{ voucherKind: 'FIXED_ASSET' }, { kind: 'FIXED_ASSET' }, { kind: 'E_INVOICE' }, { kind: 'INPUT_INVOICE' }]) {
+      await expectDeny(`Phieu chi da duyet khong doi loai thanh ${Object.values(patch)[0]}`, updateDoc(ledger(kt, voucher.id), patch));
+    }
+
     console.log('financeFlow.rules.test.ts: passed');
   } finally {
     await env.cleanup();

@@ -2939,7 +2939,10 @@ match /erp_employee_change_logs/{docId} {
       function chartCatalogueGate(data, id, cashier) {
         let chart = data.get('kind', '') == 'CHART_CATALOGUE';
         let canonical = id == 'chart-catalogue-' + data.get('entity', '');
-        return chart ? cashier && canonical : !id.matches('chart-catalogue-.*');
+        // Thẻ tài sản không phải chứng từ: mã fa- đi với loại FIXED_ASSET và số tiền 0, chứng từ khác không đổi thành thẻ được.
+        let card = data.get('kind', '') == 'FIXED_ASSET' || data.get('voucherKind', '') == 'FIXED_ASSET';
+        return (chart ? cashier && canonical : !id.matches('chart-catalogue-.*')) &&
+          card == id.matches('fa-.*') && (!card || data.get('amount', 0) == 0);
       }
 
       function financeLedgerCreateAllowed(data, id) {
@@ -2957,10 +2960,11 @@ match /erp_employee_change_logs/{docId} {
 
 
 
-      // Đã vào sổ: không đổi ngày, loại chứng từ tổng hợp; hóa đơn đầu vào chỉ được gắn thêm phiếu nhập.
+      // Đã vào sổ: không đổi loại chứng từ, ngày của chứng từ tổng hợp; hóa đơn đầu vào chỉ được gắn thêm phiếu nhập.
       function postedHeadKept(data) {
-        return (data.get('kind', '') != 'GENERAL_JOURNAL' ||
-            !incoming().diff(data).affectedKeys().hasAny(['kind', 'purpose', 'entryDate', 'sourceRef'])) &&
+        return incoming().get('kind', '') == data.get('kind', '') &&
+          (data.get('kind', '') != 'GENERAL_JOURNAL' ||
+            !incoming().diff(data).affectedKeys().hasAny(['purpose', 'entryDate', 'sourceRef'])) &&
           incoming().get('inputInvoice', {}).diff(data.get('inputInvoice', {})).affectedKeys().hasOnly(['receipts']);
       }
 
