@@ -825,11 +825,6 @@ function OpeningView({ entries, entity, todayIso, mayPrepare, mayApprove, actorN
       onShowToast(error, 'error');
       return;
     }
-    const nextTotal = openingTotals(editing.lines).debit;
-    if (stored && !mayApprove && nextTotal !== Number(stored.amount || 0)) {
-      onShowToast('Đổi tổng số dư đã lưu cần Kế toán trưởng thực hiện.', 'error');
-      return;
-    }
     setBusy(true);
     try {
       await onSave(openingPayload({ entity, date: editing.date, lines: editing.lines, preparedBy: actorName }));
