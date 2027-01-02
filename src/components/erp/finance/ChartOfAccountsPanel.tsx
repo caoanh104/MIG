@@ -633,7 +633,7 @@ function TreeBranch({
           </div>
         </div>
         <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full h-fit ${account.origin === 'COMPANY' ? 'bg-blue-50 text-blue-800' : 'bg-slate-100 text-slate-600'}`}>
-          {account.origin === 'COMPANY' ? 'Doanh nghiệp' : account.outside ? 'Chỉ đọc chứng từ cũ' : 'Thông tư 99'}
+          {account.origin === 'COMPANY' ? 'Doanh nghiệp' : account.outside ? (inactive ? 'Chỉ đọc chứng từ cũ' : 'Công ty mở lại') : 'Thông tư 99'}
         </span>
       </div>
       {open &&

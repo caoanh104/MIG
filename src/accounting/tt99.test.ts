@@ -98,6 +98,26 @@ assert.equal(at(report([gj('2026-03-01', [['4211', '3388', M, 'Cổ đông']])])
 const old441 = report([gj('2026-03-01', [['4111', '441', M]])]);
 assert.match(old441.issues.find((i) => i.code === 'UNMAPPED')?.message || '', /TK 441 .*Thông tư 99 đã bỏ/);
 
+// Tài khoản đã bỏ nhưng vẫn lên được một chỉ tiêu (1113 ở Tiền, 3385 ở Phải trả khác): vẫn nhắc chuyển số dư.
+const leftovers = report([gj('2026-03-01', [['131', '3385', M, 'A'], ['611', '131', M, 'A']])]);
+assert.match(leftovers.issues.find((i) => i.code === 'DROPPED_BALANCE')?.message || '', /TK 3385, 611 còn số dư/);
+assert.ok(!codes(report([gj('2025-03-01', [['131', '3385', M, 'A']])], 2025)).includes('DROPPED_BALANCE'));
+
+// --- Bảng cân đối số phát sinh: 338 có cả phần theo đối tượng (3388) và phần không theo đối tượng (3383, 3387) ---
+const payables = report([gj('2026-03-01', [['642', '3383', 9 * M], ['131', '3387', 4 * M, 'A'], ['3388', '711', 5 * M, 'B'], ['642', '3388', 2 * M, 'C']])]);
+const row338 = payables.trial.rows.find((row) => row.code === '338')!;
+assert.deepEqual([row338.closingDebit, row338.closingCredit], [5 * M, 15 * M]);
+assert.deepEqual(payables.trial.balanced, { opening: true, turnover: true, closing: true });
+// Số dư đầu kỳ lệch hai bên thì bảng cân đối phát sinh báo lỗi.
+const crooked = report([{ id: 'opening-balance-MIG', kind: 'OPENING_BALANCE', entity: 'MIG', entryDate: '2026-01-01', status: 'APPROVED', lines: [{ account: '1121', debit: 9 * M, credit: 0 }, { account: '4111', debit: 0, credit: 8 * M }] }]);
+assert.deepEqual(crooked.issues.filter((i) => i.code === 'TB_BALANCE').map((i) => [i.level, i.amount]), [['error', M], ['error', M]]);
+
+// --- B02: chuyển qua lại giữa 511 và 521 không làm đổi doanh thu thuần ---
+for (const swap of [['5211', '5112', 6 * M], ['5112', '5211', 6 * M]] as L[]) {
+  const swapped = report([gj('2026-03-01', [['131', '5112', 100 * M, 'A'], ['5211', '131', 10 * M, 'A'], swap])]);
+  assert.deepEqual(['01', '02', '10', '30'].map((code) => income(swapped, code)), [100 * M, 10 * M, 90 * M, 90 * M]);
+}
+
 // --- Năm đầu áp dụng: cột năm trước cũng theo chỉ tiêu mới ---
 const twoYears = [gj('2025-06-01', [['131', '511', 200 * M, 'A'], ['635', '335', 3 * M]]), pc('2025-07-01', '1121', '515', 5 * M), gj('2026-06-01', [['131', '511', 50 * M, 'A']])];
 const first = report(twoYears);

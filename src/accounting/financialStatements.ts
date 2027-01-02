@@ -12,15 +12,19 @@
 import { splitSupplierPayments, type SupplierPaymentDoubt } from './cashFlowCapital';
 import { chartAccount } from './chartOfAccounts';
 import {
+  accountGroup,
   computeBalances,
   netOf,
   turnover,
   isCashAccount,
+  SPLIT_BY_LEVEL_2,
+  splitSides,
   type Balances,
   type GeneralLedger,
   type JournalLine,
   type LedgerIssue,
   type NodeTotals,
+  type SidePart,
   type StoredJournalLine
 } from './generalLedger';
 import { TT99_DROPPED } from './chartTt99';
@@ -228,45 +232,6 @@ export interface StatementRow {
   compare: number;
 }
 
-/** TK có số dư hai bên theo từng TK cấp 2 (từng loại thuế, từng khoản phải thu, phải trả): không bù trừ giữa các TK cấp 2. */
-const SPLIT_BY_LEVEL_2: readonly string[] = ['333', '334', '136', '336', '138', '338'];
-
-/**
- * Nhóm các mã của cùng một tài khoản: số dư đầu kỳ ghi ở 152 mà xuất ở 1521, đầu kỳ ghi 3331 mà nộp ở 33311
- * thì phải bù nhau trước khi xét dư Nợ hay dư Có.
- */
-function accountGroup(code: string, prefix: string): string {
-  const length = SPLIT_BY_LEVEL_2.includes(code.slice(0, 3)) ? Math.max(4, prefix.length) : prefix.length;
-  return code.slice(0, length);
-}
-
-/**
- * Phần ghi thẳng vào TK cấp 1 (333, 338…) chưa rõ TK cấp 2: bù với TK con ngược dấu của cùng đối tượng,
- * hoặc TK con không theo dõi đối tượng (3383…). Không bù với 3387 vì doanh thu chưa thực hiện có chỉ tiêu riêng.
- */
-function offsetParent(groups: Map<string, Map<string, number>>) {
-  for (const head of SPLIT_BY_LEVEL_2) {
-    const parent = groups.get(head);
-    if (!parent) continue;
-    const children = [...groups].filter(([key]) => key !== head && key.startsWith(head) && !key.startsWith('3387')).sort(([a], [b]) => a.localeCompare(b));
-    // Cùng tên đối tượng bù trước, phần không ghi tên bù sau; xếp theo mã để kết quả không phụ thuộc thứ tự ghi sổ.
-    for (const named of [true, false]) {
-      for (const [, group] of children) {
-        for (const partner of [...group.keys()].filter((name) => Boolean(name) === named).sort()) {
-          for (const from of named ? [partner] : [...parent.keys()].sort()) {
-            const value = group.get(partner) || 0;
-            const rest = parent.get(from) || 0;
-            if (rest * value >= 0) continue;
-            const moved = Math.sign(rest) * Math.min(Math.abs(rest), Math.abs(value));
-            parent.set(from, rest - moved);
-            group.set(partner, value + moved);
-          }
-        }
-      }
-    }
-  }
-}
-
 function matchedPrefix(code: string, source: LineSource): string {
   if (source.exact?.includes(code)) return code;
   if (source.exclude?.some((p) => code.startsWith(p))) return '';
@@ -274,26 +239,12 @@ function matchedPrefix(code: string, source: LineSource): string {
 }
 
 function sideValue(leaves: Iterable<NodeTotals>, source: LineSource): number {
-  const groups = new Map<string, Map<string, number>>();
+  const parts: SidePart[] = [];
   for (const n of leaves) {
     const prefix = matchedPrefix(n.code, source);
-    if (!prefix) continue;
-    const key = accountGroup(n.code, prefix);
-    const group = groups.get(key) || new Map<string, number>();
-    groups.set(key, group);
-    // Phần số dư không gắn đối tượng nằm trong khóa ''.
-    const parts = n.partnerClosing && n.partnerClosing.size ? n.partnerClosing : new Map([['', n.closing]]);
-    for (const [partner, value] of parts) group.set(partner, (group.get(partner) || 0) + value);
+    if (prefix) parts.push({ group: accountGroup(n.code, prefix), net: n.closing, partners: n.partnerClosing });
   }
-  offsetParent(groups);
-  let debit = 0;
-  let credit = 0;
-  for (const group of groups.values()) {
-    for (const value of group.values()) {
-      if (value > 0) debit += value;
-      else credit -= value;
-    }
-  }
+  const { debit, credit } = splitSides(parts);
   switch (source.side) {
     case 'D':
       return debit;
@@ -348,6 +299,12 @@ export interface BalanceSheet {
   unmapped: Array<{ code: string; balance: number }>;
   /** TK có phần số dư ngược tính chất, không lên chỉ tiêu nào (ví dụ 152 dư Có). `balance` có dấu: âm là dư Có. */
   reversed: Array<{ code: string; balance: number }>;
+  /** Thông tư 99: TK đã bỏ mà còn số dư, kể cả khi vẫn lên được một chỉ tiêu. */
+  dropped: string[];
+}
+
+function isDropped(code: string): boolean {
+  return TT99_DROPPED.has(code) || TT99_DROPPED.has(code.slice(0, 4)) || TT99_DROPPED.has(code.slice(0, 3));
 }
 
 function balanceValues(balances: Balances, items: readonly StatementItem[], provisional: number, production: number): Map<string, number> {
@@ -414,7 +371,8 @@ export function buildBalanceSheet(ledger: GeneralLedger, period: DateRange, conf
       current: (current.get(config.codes.totalAssets) || 0) - (current.get('440') || 0),
       compare: (compare.get(config.codes.totalAssets) || 0) - (compare.get('440') || 0)
     },
-    ...uncovered(closing, config.b01)
+    ...uncovered(closing, config.b01),
+    dropped: config.regime === 'TT99' ? [...closing.leaves.values()].filter((n) => n.closing && isDropped(n.code)).map((n) => n.code).sort() : []
   };
 }
 
@@ -460,16 +418,15 @@ export function buildIncomeValues(ledger: GeneralLedger, period: DateRange, conf
     return x.debit - x.credit;
   };
   const v = new Map<string, number>();
-  // 01: phát sinh Có 511 (trừ kết chuyển 911). 02: Nợ 511 không qua 521 + 521 thuần (không tính 521 → 511 để khỏi trùng).
-  const sales = t(['511'], { excludeContra: CLOSE });
-  const directDeductions = t(['511'], { excludeContra: ['911', '521'] });
+  // 01: phát sinh Có 511. 02: Nợ 511 + 521 thuần. Chuyển qua lại giữa 511 và 521, kết chuyển 911 không tính ở cả hai mã.
+  const sales = t(['511'], { excludeContra: ['911', '521'] });
   const d521 = t(['521'], { excludeContra: ['911', '511'] });
   const tt99 = config.regime === 'TT99';
   // Bán, thanh lý bất động sản đầu tư trình bày số thuần ở mã 21 (Thông tư 99), không nằm trong 01, 02, 11.
   const property = tt99 ? t([...config.propertySale.revenue], { excludeContra: ['911', '521'] }) : { debit: 0, credit: 0 };
   const propertyCost = tt99 ? netDebit([...config.propertySale.cost]) : 0;
   v.set('01', sales.credit - property.credit);
-  v.set('02', directDeductions.debit - property.debit + d521.debit - d521.credit);
+  v.set('02', sales.debit - property.debit + d521.debit - d521.credit);
   v.set('10', v.get('01')! - v.get('02')!);
   v.set('11', netDebit(['632']) - propertyCost);
   v.set('20', v.get('10')! - v.get('11')!);
@@ -784,11 +741,19 @@ export function reportIssues(
       level: 'error',
       code: 'UNMAPPED',
       message: `TK ${item.code} có số dư ${fmt(item.balance)} đ nhưng chưa thuộc chỉ tiêu nào của B01. ${
-        config.regime === 'TT99' && (TT99_DROPPED.has(item.code) || TT99_DROPPED.has(item.code.slice(0, 3)))
+        config.regime === 'TT99' && isDropped(item.code)
           ? 'Thông tư 99 đã bỏ tài khoản này, cần chuyển số dư sang tài khoản khác.'
           : 'Nếu đang ghi vào tài khoản tổng hợp thì chuyển sang tài khoản chi tiết của nó.'
       }`,
       amount: item.balance
+    });
+  }
+  const moved = sheet.dropped.filter((code) => !sheet.unmapped.some((item) => item.code === code));
+  if (moved.length) {
+    issues.push({
+      level: 'warning',
+      code: 'DROPPED_BALANCE',
+      message: `TK ${moved.join(', ')} còn số dư nhưng Thông tư 99 đã bỏ. Lập chứng từ chuyển số dư sang tài khoản đang dùng.`
     });
   }
   for (const item of sheet.reversed) {

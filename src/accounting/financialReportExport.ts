@@ -94,6 +94,19 @@ export function buildFinancialReport(
   if (!trial.balanced.turnover) {
     issues.push({ level: 'error', code: 'TB_TURNOVER', message: 'Tổng phát sinh Nợ khác tổng phát sinh Có.' });
   }
+  const t = trial.totals;
+  for (const [ok, when, debit, credit] of [
+    [trial.balanced.opening, 'đầu kỳ', t.openingDebit, t.openingCredit],
+    [trial.balanced.closing, 'cuối kỳ', t.closingDebit, t.closingCredit]
+  ] as const) {
+    if (ok) continue;
+    issues.push({
+      level: 'error',
+      code: 'TB_BALANCE',
+      message: `Bảng cân đối số phát sinh: tổng dư Nợ ${when} ${debit.toLocaleString('vi-VN')} đ khác tổng dư Có ${credit.toLocaleString('vi-VN')} đ. Kiểm tra số dư đầu kỳ.`,
+      amount: debit - credit
+    });
+  }
   const compareLabel = comparePeriod(period, config.fiscalYearStartMonth).label;
   return {
     entity,
