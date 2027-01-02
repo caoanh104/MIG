@@ -37,6 +37,8 @@ import {
   counterDocId,
   entityOf,
   itemDocId,
+  laterPeriods,
+  laterStock,
   periodDocId,
   postVoucher,
   prevPeriod,
@@ -78,17 +80,19 @@ export function stockPath(id: string): string {
   return `${STOCK_COLLECTION}/${id}`;
 }
 
-/** Đọc phần tài liệu một phiếu cần (kho, vật tư, tồn, số chứng từ, cài đặt). */
-export async function loadVoucherLook(v: ReturnType<typeof cleanVoucher> & object, read: Reader): Promise<VoucherLook> {
+/** Đọc phần tài liệu một phiếu cần (kho, vật tư, tồn, số chứng từ, cài đặt; phiếu lùi ngày thì thêm phát sinh sau ngày đó). */
+export async function loadVoucherLook(v: ReturnType<typeof cleanVoucher> & object, read: Reader, query: StockQuery, now: string): Promise<VoucherLook> {
   const ids = voucherReads(v);
   const prefix = VOUCHER_TYPES[v.type].prefix;
-  const [settings, warehouse, toWarehouse, counter, itemDocs, balDocs] = await Promise.all([
+  const periods = laterPeriods(v, now);
+  const [settings, warehouse, toWarehouse, counter, itemDocs, balDocs, moveDocs] = await Promise.all([
     read(stockPath(settingsDocId(v.entity))),
     read(stockPath(warehouseDocId(v.entity, v.warehouseCode))),
     v.toWarehouseCode ? read(stockPath(warehouseDocId(v.entity, v.toWarehouseCode))) : Promise.resolve(null),
     read(stockPath(counterDocId(v.entity, prefix, v.date.slice(0, 4)))),
     Promise.all(ids.items.map((id) => read(stockPath(id)))),
     Promise.all(ids.balances.map((id) => read(stockPath(id)))),
+    Promise.all(periods.map((period) => query(STOCK_COLLECTION, { entity: v.entity, kind: 'MOVE', period }, 6000))),
   ]);
   const items: Record<string, Doc | null> = {};
   v.lines.forEach((l, i) => {
@@ -98,7 +102,8 @@ export async function loadVoucherLook(v: ReturnType<typeof cleanVoucher> & objec
   ids.balances.forEach((id, i) => {
     balances[id] = balDocs[i];
   });
-  return { settings, warehouse, toWarehouse, items, balances, counter };
+  const later = periods.length ? laterStock(moveDocs.flat(), v.warehouseCode, v.date) : undefined;
+  return { settings, warehouse, toWarehouse, items, balances, counter, later };
 }
 
 export async function planStockWrite(
@@ -142,12 +147,12 @@ export async function planStockWrite(
     if (v.type === 'XUAT' && v.purpose === 'BAN_HANG' && contractId) {
       if (lotId) return bad('Phiếu xuất bán không gắn lô sản xuất.');
       const callOffId = idOk(input.callOffId) ? input.callOffId : '';
-      return planSaleDelivery(w, v, await loadVoucherLook(v, read), { contractId, callOffId }, read, query, now, newId('vc'));
+      return planSaleDelivery(w, v, await loadVoucherLook(v, read, query, now), { contractId, callOffId }, read, query, now, newId('vc'));
     }
     if (v.purpose === 'SX_DON' && !contractId) return bad('Xuất sản xuất theo đơn: chọn hợp đồng.');
     if ((contractId || lotId) && !orderPurpose) return bad('Chỉ phiếu xuất sản xuất theo đơn, nhập thành phẩm, trả lại vật tư mới gắn hợp đồng.');
     if (lotId && !contractId) return bad('Chọn hợp đồng của lô.');
-    const look = await loadVoucherLook(v, read);
+    const look = await loadVoucherLook(v, read, query, now);
     if (!contractId) return postVoucher(w, v, look, now, newId('vc'));
 
     const [contract, bom, lot, reservation] = await Promise.all([
@@ -359,7 +364,7 @@ async function planPurchase(
   if (!plan.ok) return plan.result;
   const v = cleanVoucher(plan.voucher as unknown as VoucherInput, now);
   if (typeof v === 'string') return bad(v);
-  const look = await loadVoucherLook(v, read);
+  const look = await loadVoucherLook(v, read, query, now);
   const voucherId = newId('vc');
   const posted = postVoucher(w, v, look, now, voucherId, { links: plan.links, docQty: plan.docQty });
   if (!posted.ok) return posted;
